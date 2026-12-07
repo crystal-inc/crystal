@@ -14,6 +14,9 @@ await build({
   platform: 'node',
   target: 'node22',
   format: 'esm',
+  // ES modules first: a package's UMD build (jsonc-parser's) loads its own files through a
+  // `require` it is handed at run time, which a bundle cannot follow.
+  mainFields: ['module', 'main'],
   banner: {
     js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);",
   },

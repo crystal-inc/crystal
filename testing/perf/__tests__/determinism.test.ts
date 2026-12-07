@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createNode } from '@repo/engine/nodes';
 import { DEFAULT_VIEWPORT, worldToScreen } from '@repo/engine/geometry';
+import { createNode } from '@repo/engine/nodes';
 import { bootEditor } from '../src/boot/bootEditor';
 import type { HostCounts } from '../src/host/recordingHost';
 
@@ -97,16 +97,19 @@ async function clickSelectRunThenPanAway(workspaceId: string): Promise<HostCount
     booted.flushFrames(3);
     booted.resetCounters();
 
-    // The rect's middle at the default camera; empty canvas under any other one.
-    const { x, y } = worldToScreen({ x: 200, y: 200 }, DEFAULT_VIEWPORT);
-    pointer(booted.canvas, 'pointerdown', x, y);
-    pointer(booted.canvas, 'pointerup', x, y);
+    // Project the document-space click using the camera a fresh editor should have.
+    // Leave the actual camera untouched so an inherited pan still makes this click miss.
+    const click = worldToScreen({ x: 200, y: 200 }, DEFAULT_VIEWPORT);
+    pointer(booted.canvas, 'pointerdown', click.x, click.y);
+    pointer(booted.canvas, 'pointerup', click.x, click.y);
     booted.flushFrames(3);
+    expect(booted.selectionCount()).toBe(1);
     const measured = { ...booted.counts };
 
     // Disturb, AFTER measuring, for whoever runs next.
     for (let i = 0; i < 5; i += 1) wheel(booted.canvas, 300, 300);
     booted.flushFrames(2);
+    expect(booted.counts.viewportPushes).toBeGreaterThan(measured.viewportPushes);
 
     return measured;
   } finally {

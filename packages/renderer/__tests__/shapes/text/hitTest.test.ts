@@ -5,7 +5,11 @@ import {
   screenPosToPMPos,
   axisAlignedScreenToLocal,
 } from '../../../src/shapes/text/hitTest';
-import { NO_WRAP_OPTS, makeFragmentFromPlainText, makeFragmentFromParagraphs } from './_fixtures';
+import {
+  NO_WRAP_OPTS,
+  makeFragmentFromPlainText,
+  makeFragmentFromParagraphs,
+} from './_fixtures';
 import type { LayoutOptions } from '../../../src/shapes/text/types';
 
 const HOST = { left: 100, top: 50, width: 200, height: 100 };
@@ -15,112 +19,111 @@ function layoutOf(text: string) {
 }
 
 describe('screenPosToPMPos', () => {
-  it('click at host top-left returns first-line start position', () => {
+  it('clamps a click around a line and below a document', () => {
     const layout = layoutOf('hello');
-    const pos = screenPosToPMPos({
-      screenX: HOST.left,
-      screenY: HOST.top,
-      layout,
-      screenToLocal: axisAlignedScreenToLocal(HOST.left, HOST.top, 1),
-      containerInlineSize: HOST.width,
-    });
-    expect(pos).toBe(layout.lines[0]!.pmStart);
-  });
-
-  it('click far right of first line returns line end', () => {
-    const layout = layoutOf('hello');
-    const pos = screenPosToPMPos({
-      screenX: HOST.left + HOST.width - 1,
-      screenY: HOST.top + 5,
-      layout,
-      screenToLocal: axisAlignedScreenToLocal(HOST.left, HOST.top, 1),
-      containerInlineSize: HOST.width,
-    });
-    expect(pos).toBe(layout.lines[0]!.pmEnd);
-  });
-
-  it('click below all lines clamps to last line', () => {
-    const layout = layoutOf('hello');
-    const last = layout.lines[layout.lines.length - 1]!;
-    const pos = screenPosToPMPos({
-      screenX: HOST.left + 10,
-      screenY: HOST.top + HOST.height + 100,
-      layout,
-      screenToLocal: axisAlignedScreenToLocal(HOST.left, HOST.top, 1),
-      containerInlineSize: HOST.width,
-    });
-    expect(pos).toBe(last.pmEnd);
-  });
-
-  it('scale > 1 is undone correctly', () => {
-    const layout = layoutOf('hello');
-    const hostScaled = { ...HOST, width: HOST.width * 2, height: HOST.height * 2 };
-    const pos = screenPosToPMPos({
-      screenX: hostScaled.left + 1,
-      screenY: hostScaled.top + 1,
-      layout,
-      screenToLocal: axisAlignedScreenToLocal(hostScaled.left, hostScaled.top, 2),
-      containerInlineSize: HOST.width,
-    });
-    expect(pos).toBe(layout.lines[0]!.pmStart);
-  });
-
-  it('scale=0 falls back to scale=1 (guards degenerate)', () => {
-    const layout = layoutOf('hello');
-    expect(() =>
+    const line = layout.lines[0]!;
+    const screenToLocal = axisAlignedScreenToLocal(HOST.left, HOST.top, 1);
+    const click = (screenX: number, screenY: number) =>
       screenPosToPMPos({
-        screenX: HOST.left + 1,
-        screenY: HOST.top + 1,
+        screenX,
+        screenY,
         layout,
-        screenToLocal: axisAlignedScreenToLocal(HOST.left, HOST.top, 0),
+        screenToLocal,
+        containerInlineSize: HOST.width,
+      });
+    expect(click(HOST.left, HOST.top)).toBe(line.pmStart);
+    expect(click(HOST.left + HOST.width - 1, HOST.top + 5)).toBe(line.pmEnd);
+    expect(click(HOST.left + 10, HOST.top + HOST.height + 100)).toBe(
+      line.pmEnd,
+    );
+    expect(click(HOST.left - 200, HOST.top + 5)).toBe(line.pmStart);
+    const above = click(HOST.left + 5, HOST.top - 50);
+    expect(above).toBeGreaterThanOrEqual(line.pmStart);
+    expect(above).toBeLessThanOrEqual(line.pmEnd);
+  });
+
+  it('maps the same internal caret at ordinary, scaled, and negative host origins', () => {
+    const layout = layoutOf('hello');
+    const pmPos = layout.lines[0]!.pmStart + 2;
+    const caret = mapPMPosToLayout({
+      pmPos,
+      layout,
+      containerInlineSize: HOST.width,
+      storedMarks: null,
+    });
+    for (const [left, top, scale] of [
+      [HOST.left, HOST.top, 2],
+      [HOST.left, HOST.top, 0.5],
+      [-50, -25, 1],
+    ] as const) {
+      expect(
+        screenPosToPMPos({
+          screenX: left + caret.inlineStart * scale,
+          screenY: top + (caret.blockStart + caret.blockSize / 2) * scale,
+          layout,
+          screenToLocal: axisAlignedScreenToLocal(left, top, scale),
+          containerInlineSize: HOST.width,
+        }),
+      ).toBe(pmPos);
+    }
+  });
+
+  it('sanitizes degenerate scale, screen position and host origin', () => {
+    const layout = layoutOf('hello');
+    const line = layout.lines[0]!;
+    const caret = mapPMPosToLayout({
+      pmPos: line.pmStart + 2,
+      layout,
+      containerInlineSize: HOST.width,
+      storedMarks: null,
+    });
+    const click = (
+      screenX: number,
+      screenY: number,
+      left = HOST.left,
+      top = HOST.top,
+      scale = 1,
+    ) =>
+      screenPosToPMPos({
+        screenX,
+        screenY,
+        layout,
+        screenToLocal: axisAlignedScreenToLocal(left, top, scale),
+        containerInlineSize: HOST.width,
+      });
+    for (const scale of [0, NaN, -2]) {
+      expect(
+        click(
+          HOST.left + caret.inlineStart,
+          HOST.top + 1,
+          HOST.left,
+          HOST.top,
+          scale,
+        ),
+      ).toBe(line.pmStart + 2);
+    }
+    for (const [actual, fallback] of [
+      [click(NaN, HOST.top + 5), click(0, HOST.top + 5)],
+      [click(HOST.left + 5, NaN), click(HOST.left + 5, 0)],
+      [click(10, 5, NaN, NaN), click(10, 5, 0, 0)],
+      [click(Infinity, -Infinity), click(0, 0)],
+    ]) {
+      expect(Number.isFinite(actual)).toBe(true);
+      expect(actual).toBe(fallback);
+    }
+  });
+
+  it('returns a valid position when the text has no content', () => {
+    const layout = layoutOf('');
+    expect(
+      screenPosToPMPos({
+        screenX: HOST.left + 5,
+        screenY: HOST.top + 5,
+        layout,
+        screenToLocal: axisAlignedScreenToLocal(HOST.left, HOST.top, 1),
         containerInlineSize: HOST.width,
       }),
-    ).not.toThrow();
-  });
-
-  it('empty layout returns 0', () => {
-    const layout = layoutTextDoc(makeFragmentFromPlainText(''), NO_WRAP_OPTS);
-    const pos = screenPosToPMPos({
-      screenX: HOST.left + 5,
-      screenY: HOST.top + 5,
-      layout,
-      screenToLocal: axisAlignedScreenToLocal(HOST.left, HOST.top, 1),
-      containerInlineSize: HOST.width,
-    });
-    // Empty doc — position 0 (PM doc start is at 0 or 1 depending on schema;
-    // for an empty paragraph fragment, position 0 should be acceptable).
-    expect(pos).toBeGreaterThanOrEqual(0);
-  });
-});
-
-describe('screenPosToPMPos — edge cases', () => {
-  it('click above the first line still attributes to line 0 (no above-content special-casing)', () => {
-    const layout = layoutOf('hello');
-    const firstLine = layout.lines[0]!;
-    const pos = screenPosToPMPos({
-      screenX: HOST.left + 5,
-      screenY: HOST.top - 50,
-      layout,
-      screenToLocal: axisAlignedScreenToLocal(HOST.left, HOST.top, 1),
-      containerInlineSize: HOST.width,
-    });
-    // The position resolves to somewhere on line 0 — between pmStart and
-    // pmEnd inclusive. The helper deliberately does NOT do snap-to-start
-    // for above-content clicks (only below-content gets snap-to-end UX).
-    expect(pos).toBeGreaterThanOrEqual(firstLine.pmStart);
-    expect(pos).toBeLessThanOrEqual(firstLine.pmEnd);
-  });
-
-  it('click far left of host clamps to start of nearest line', () => {
-    const layout = layoutOf('hello');
-    const pos = screenPosToPMPos({
-      screenX: HOST.left - 200,
-      screenY: HOST.top + 5,
-      layout,
-      screenToLocal: axisAlignedScreenToLocal(HOST.left, HOST.top, 1),
-      containerInlineSize: HOST.width,
-    });
-    expect(pos).toBe(layout.lines[0]!.pmStart);
+    ).toBe(layout.lines[0]!.pmStart);
   });
 
   it('click between two paragraphs attributes to the line whose blockStart+blockSize contains the Y', () => {
@@ -164,113 +167,6 @@ describe('screenPosToPMPos — edge cases', () => {
       containerInlineSize: HOST.width,
     });
     expect(pos).toBe(empty.pmStart);
-  });
-
-  it('scale=0.5 (zoomed out) recovers correct position', () => {
-    const layout = layoutOf('hello');
-    // At scale 0.5 the host visually appears half-size; a click 10 screen-px
-    // right of the host-left corresponds to 20 doc-px from the doc origin.
-    const pos = screenPosToPMPos({
-      screenX: HOST.left + 1,
-      screenY: HOST.top + 1,
-      layout,
-      screenToLocal: axisAlignedScreenToLocal(HOST.left, HOST.top, 0.5),
-      containerInlineSize: HOST.width,
-    });
-    expect(pos).toBeGreaterThanOrEqual(layout.lines[0]!.pmStart);
-  });
-
-  it('NaN scale falls back gracefully (does not throw)', () => {
-    const layout = layoutOf('hello');
-    expect(() =>
-      screenPosToPMPos({
-        screenX: HOST.left + 5,
-        screenY: HOST.top + 5,
-        layout,
-        screenToLocal: axisAlignedScreenToLocal(HOST.left, HOST.top, Number.NaN),
-        containerInlineSize: HOST.width,
-      }),
-    ).not.toThrow();
-  });
-
-  it('negative scale falls back to 1 (acts as guard for degenerate input)', () => {
-    const layout = layoutOf('hello');
-    const ref = screenPosToPMPos({
-      screenX: HOST.left,
-      screenY: HOST.top,
-      layout,
-      screenToLocal: axisAlignedScreenToLocal(HOST.left, HOST.top, 1),
-      containerInlineSize: HOST.width,
-    });
-    const withNeg = screenPosToPMPos({
-      screenX: HOST.left,
-      screenY: HOST.top,
-      layout,
-      screenToLocal: axisAlignedScreenToLocal(HOST.left, HOST.top, -2),
-      containerInlineSize: HOST.width,
-    });
-    expect(withNeg).toBe(ref);
-  });
-
-  it('hostRect with negative left/top still produces a sensible local coord', () => {
-    const layout = layoutOf('hello');
-    const oddHost = { left: -50, top: -25, width: 200, height: 100 };
-    const pos = screenPosToPMPos({
-      screenX: -49,
-      screenY: -24,
-      layout,
-      screenToLocal: axisAlignedScreenToLocal(oddHost.left, oddHost.top, 1),
-      containerInlineSize: oddHost.width,
-    });
-    expect(pos).toBe(layout.lines[0]!.pmStart);
-  });
-
-  it('NaN screenX falls back to 0 (does not throw, does not return NaN)', () => {
-    const layout = layoutOf('hello');
-    const result = screenPosToPMPos({
-      screenX: Number.NaN,
-      screenY: HOST.top + 5,
-      layout,
-      screenToLocal: axisAlignedScreenToLocal(HOST.left, HOST.top, 1),
-      containerInlineSize: HOST.width,
-    });
-    expect(Number.isFinite(result)).toBe(true);
-  });
-
-  it('NaN screenY falls back to 0 (does not throw, does not return NaN)', () => {
-    const layout = layoutOf('hello');
-    const result = screenPosToPMPos({
-      screenX: HOST.left + 5,
-      screenY: Number.NaN,
-      layout,
-      screenToLocal: axisAlignedScreenToLocal(HOST.left, HOST.top, 1),
-      containerInlineSize: HOST.width,
-    });
-    expect(Number.isFinite(result)).toBe(true);
-  });
-
-  it('NaN hostRect coords fall back gracefully', () => {
-    const layout = layoutOf('hello');
-    const result = screenPosToPMPos({
-      screenX: 10,
-      screenY: 5,
-      layout,
-      screenToLocal: axisAlignedScreenToLocal(Number.NaN, Number.NaN, 1),
-      containerInlineSize: 200,
-    });
-    expect(Number.isFinite(result)).toBe(true);
-  });
-
-  it('Infinity screen coords fall back gracefully', () => {
-    const layout = layoutOf('hello');
-    const result = screenPosToPMPos({
-      screenX: Number.POSITIVE_INFINITY,
-      screenY: Number.NEGATIVE_INFINITY,
-      layout,
-      screenToLocal: axisAlignedScreenToLocal(HOST.left, HOST.top, 1),
-      containerInlineSize: HOST.width,
-    });
-    expect(Number.isFinite(result)).toBe(true);
   });
 
   it('center-aligned text in a wider box: click in empty space left of the text maps to line start, not inside the run', () => {

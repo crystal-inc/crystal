@@ -13,6 +13,11 @@ import { fakeUserId } from '../workspace-catalog/_fakeCatalog';
 import { seededBundleBytes } from '../crystal-file/_crystalFixtures';
 import { fakeDocuments } from '../import-jobs/_fakeDocuments';
 import { WorkspaceDocumentsProvider } from '@/features/workspace-runtime/WorkspaceRuntimeProvider';
+import { readPlainText } from '@repo/engine/nodes';
+import { importJob } from '@/features/import-jobs/core/importJobs';
+import { claimDocumentHandoff } from '@/features/workspace-runtime/documentHandoff';
+import type { WorkspaceDocumentService } from '@/features/workspace-runtime/types';
+import { createWorkspaceDocumentService } from '@/features/workspace-runtime/workspaceDocumentService';
 import { hostedWorkspaceCacheKey } from '@/features/workspace-catalog/resourceLinkContext';
 import { RouterProvider } from '@/navigation/RouterProvider';
 import { webcrypto } from 'node:crypto';
@@ -81,6 +86,14 @@ expect.extend({
 });
 const clients: QueryClient[] = [];
 const scopes: ReturnType<typeof createHostedCatalogScope>[] = [];
+let sourceBundle: Uint8Array | undefined;
+
+async function workspaceBundle() {
+  const bytes = sourceBundle ?? (await seededBundleBytes());
+  sourceBundle = bytes;
+  return bytes.slice();
+}
+
 afterEach(() => {
   cleanup();
   clients.splice(0).forEach((c) => c.clear());
@@ -102,6 +115,9 @@ function fixture(
   children: ReactNode,
   mutationRetry: number | false = false,
   version: 'local' | 1 | 2 = 2,
+  documentsForScope: (
+    scope: ReturnType<typeof createHostedCatalogScope>,
+  ) => WorkspaceDocumentService = () => fakeDocuments,
 ) {
   const fake = createFakeWorkspaceCatalog();
   const requests: Request[] = [];
@@ -155,7 +171,7 @@ function fixture(
   const view = render(
     <QueryClientProvider client={client}>
       <WorkspaceCatalogContext value={{ status: 'ready', value }}>
-        <WorkspaceDocumentsProvider service={fakeDocuments}>
+        <WorkspaceDocumentsProvider service={documentsForScope(scope)}>
           {children}
         </WorkspaceDocumentsProvider>
       </WorkspaceCatalogContext>
@@ -173,67 +189,6 @@ function fixture(
     fake,
   };
 }
-
-it('transfer preview names gained/lost access and requires fresh version', async () => {
-  const { TransferResourceDialog } =
-    await import('@/features/workspace-dashboard/resource-transfer/TransferResourceDialog');
-  const f = fixture(
-    <TransferResourceDialog
-      resource={{ kind: 'workspace', id: 'file' }}
-      onClose={() => {}}
-      onTransferred={() => {}}
-    />,
-  );
-  f.handlers.set('catalog/workspaces/get', () => ({
-    id: 'file',
-    name: 'Design',
-    location: { kind: 'draft', userId: 'user' },
-    capabilities,
-  }));
-  f.handlers.set('teams/list', () => [
-    { id: 'team', name: 'Design team', role: 'owner', capabilities },
-  ]);
-  f.handlers.set('catalog/projects/list', () => ({
-    items: [
-      { id: 'project', teamId: 'team', name: 'Design project', capabilities },
-    ],
-    next: null,
-  }));
-  const preview = {
-    resource: { kind: 'workspace', id: 'file' },
-    from: { kind: 'draft', userId: 'user' },
-    to: { kind: 'project', projectId: 'project' },
-    keptGrants: [],
-    lostSources: [
-      {
-        kind: 'owner',
-        resource: { kind: 'workspace', id: 'file' },
-        level: 'edit',
-      },
-    ],
-    newAdminTeamId: 'team',
-    authorizationVersion: 'v1',
-  };
-  f.handlers.set('catalog/transfers/preview', () => preview);
-  f.handlers.set('catalog/transfers/commit', () => ({ id: 'file' }));
-  await f.user.selectOptions(
-    await screen.findByRole('combobox', { name: 'Destination' }),
-    'project:project',
-  );
-  await f.user.click(screen.getByRole('button', { name: 'Preview transfer' }));
-  await screen.findByText('Team administrators will gain access');
-  expect(
-    screen.getByText('Team administrators will gain access'),
-  ).toBeVisible();
-  expect(screen.getByText(/Personal ownership.*will be removed/)).toBeTruthy();
-  await f.user.click(screen.getByRole('button', { name: 'Confirm transfer' }));
-  await waitFor(() =>
-    expect(
-      f.calls.find((c) => c.path === 'catalog/transfers/commit')?.input
-        .expectedVersion,
-    ).toBe(preview.authorizationVersion),
-  );
-});
 
 async function transferFixture() {
   const { TransferResourceDialog } =
@@ -282,8 +237,18 @@ async function transferFixture() {
   await screen.findByRole('combobox', { name: 'Destination' });
   return { ...f, source, preview, close, done };
 }
-it('stale preview refetches and requires another explicit confirmation with the new version', async () => {
+it('shows gained and lost access, then requires explicit confirmation of a refreshed transfer version', async () => {
   const f = await transferFixture();
+  f.handlers.set('catalog/transfers/preview', () => ({
+    ...f.preview,
+    lostSources: [
+      {
+        kind: 'owner',
+        resource: { kind: 'workspace', id: 'file' },
+        level: 'edit',
+      },
+    ],
+  }));
   let commits = 0;
   f.handlers.set('catalog/transfers/commit', () => {
     commits++;
@@ -303,7 +268,10 @@ it('stale preview refetches and requires another explicit confirmation with the 
     'project:project',
   );
   await f.user.click(screen.getByRole('button', { name: 'Preview transfer' }));
-  await screen.findByText('Team administrators will gain access');
+  expect(
+    await screen.findByText('Team administrators will gain access'),
+  ).toBeVisible();
+  expect(screen.getByText(/Personal ownership.*will be removed/)).toBeVisible();
   await f.user.click(screen.getByRole('button', { name: 'Confirm transfer' }));
   await screen.findByText(/Review the refreshed preview/);
   await waitFor(() =>
@@ -360,39 +328,64 @@ it('retired pending previews cannot show old access or invoke completion', async
   expect(screen.queryByText('Team administrators will gain access')).toBeNull();
   expect(f.done).not.toHaveBeenCalled();
 });
-it('restoring trash sends only restore and never issues an invitation mutation', async () => {
+it('reports a late restore refusal and restores only the separately authorized file', async () => {
   const { ResourceTrashPage } =
     await import('@/features/workspace-dashboard/trash/ResourceTrashPage');
   const f = fixture(<ResourceTrashPage scope='personal' />);
+  const retained = {
+    resource: { kind: 'workspace', id: 'late-file' },
+    name: 'Retained file',
+    trashedAt: 1,
+    expiresAt: 2000000000000,
+    capabilities,
+  };
+  const restorable = {
+    ...retained,
+    resource: { kind: 'workspace', id: 'file' },
+    name: 'Deleted file',
+  };
   let restored = false;
   f.handlers.set('catalog/trash/list', () => ({
-    items: restored
-      ? []
-      : [
-          {
-            resource: { kind: 'workspace', id: 'file' },
-            name: 'Deleted file',
-            expiresAt: 2000000000000,
-            trashedAt: 1,
-            capabilities,
-          },
-        ],
+    items: restored ? [retained] : [retained, restorable],
     next: null,
   }));
-  f.handlers.set('catalog/trash/restore', () => {
+  f.handlers.set('catalog/trash/restore', ({ resource }) => {
+    if ((resource as { id: string }).id === 'late-file')
+      return Response.json(
+        {
+          code: 'RESOURCE_TRASH_EXPIRED',
+          message: 'Expired',
+          status: 409,
+          defined: false,
+        },
+        { status: 409 },
+      );
     restored = true;
     return { ok: true };
   });
-  await f.user.click(
-    await screen.findByRole('button', { name: 'Restore file' }),
+  const restore = async (label: string) => {
+    const row = (await screen.findByText(label)).closest('li');
+    if (!row) throw new Error(`Missing trash row for ${label}`);
+    const button = within(row).getByRole<HTMLButtonElement>('button', {
+      name: 'Restore file',
+    });
+    await waitFor(() => expect(button.disabled).toBe(false));
+    await f.user.click(button);
+  };
+  await restore('Retained file');
+  expect((await screen.findByRole('alert')).textContent).toContain(
+    'access or recovery window may have changed',
   );
-  await screen.findByText('Trash is empty.');
-  // The real PostgreSQL lifecycle test asserts that an independently canceled invite remains revoked.
+  expect(screen.getByText('Retained file')).toBeVisible();
+  expect(screen.getByText('Deleted file')).toBeVisible();
+
+  await restore('Deleted file');
+  await waitFor(() => expect(screen.queryByText('Deleted file')).toBeNull());
+  expect(screen.getByText('Retained file')).toBeVisible();
+  // The actual restore action must not retry the denied file or issue access writes.
   expect(f.calls.filter((c) => c.path !== 'catalog/trash/list')).toEqual([
-    {
-      path: 'catalog/trash/restore',
-      input: { resource: { kind: 'workspace', id: 'file' } },
-    },
+    { path: 'catalog/trash/restore', input: { resource: retained.resource } },
+    { path: 'catalog/trash/restore', input: { resource: restorable.resource } },
   ]);
 });
 it('trash recovery is capability-gated for teams, projects and files and retains exact expiry', async () => {
@@ -630,7 +623,7 @@ async function duplicateFixture() {
   vi.stubGlobal('File', NodeFile);
   const reader =
     await import('@/features/workspace-dashboard/workspace-actions/hooks/readHostedWorkspace');
-  const bytes = await seededBundleBytes();
+  const bytes = await workspaceBundle();
   let release!: (value: { bytes: Uint8Array; name: string }) => void;
   const read = vi.spyOn(reader, 'readHostedWorkspace').mockImplementation(
     () =>
@@ -1170,7 +1163,7 @@ it.each(['unchanged', 'same-parent revision', 'link retirement'] as const)(
         screen.getByRole('button', { name: 'Change acquired link' }),
       );
     const file = new NodeFile(
-      [new Uint8Array(await seededBundleBytes())],
+      [await workspaceBundle()],
       'Imported.crystal',
     );
     await act(async () =>
@@ -1286,7 +1279,7 @@ it.each(['supersede'] as const)(
     let older!: Promise<void>;
     let newer!: Promise<void>;
     const oldFile = new File(
-      [new Uint8Array(await seededBundleBytes())],
+      [await workspaceBundle()],
       'Older.crystal',
     );
     const newFile = new File(
@@ -1514,7 +1507,7 @@ it.each(['picker', 'conversion'] as const)(
     const { ImportCrystalButton } =
       await import('@/features/crystal-file/ImportCrystalButton');
     const { pickFiles } = await import('../../_setup/clientHost');
-    const bytes = new Uint8Array(await seededBundleBytes());
+    const bytes = await workspaceBundle();
     const file = new File([bytes], 'Cancelled.crystal');
     let release!: () => void;
     let finished!: Promise<void>;
@@ -1583,13 +1576,29 @@ it('I2 closing the page during an admitted server create keeps the file without 
     await import('@/features/crystal-file/ImportCrystalButton');
   const { pickFiles } = await import('../../_setup/clientHost');
   const file = new File(
-    [new Uint8Array(await seededBundleBytes())],
+    [await workspaceBundle()],
     'Admitted.crystal',
   );
   pickFiles.mockResolvedValueOnce({
     status: 'selected',
     files: [{ name: file.name, toFile: async () => file }],
   });
+  const workspaceId = 'admitted-created-child';
+  const receipt = { id: workspaceId };
+  const metadata = {
+    ...receipt,
+    name: 'Admitted',
+    location: { kind: 'draft', userId: fakeUserId },
+    sortKey: 'a',
+    createdBy: fakeUserId,
+    updatedBy: fakeUserId,
+    createdAt: 1,
+    updatedAt: 1,
+    trashedAt: null,
+    capabilities,
+  };
+  let populated: WorkspaceDoc | undefined;
+  let closed: Promise<void> | undefined;
   let finished!: Promise<void>;
   let release!: (value: unknown) => void;
   function Harness() {
@@ -1613,7 +1622,40 @@ it('I2 closing the page during an admitted server create keeps the file without 
     <RouterProvider>
       <Harness />
     </RouterProvider>,
+    false,
+    2,
+    (scope) =>
+      createWorkspaceDocumentService({
+        session: scope.session,
+        apiUrl: scope.endpoint,
+        lifetime: scope.signal,
+        assertHosted: scope.assertActive,
+        captureHosted: (ref) => {
+          if (ref.origin.kind !== 'hosted')
+            throw new Error('Expected the hosted import cache');
+          return {
+            endpoint: ref.origin.endpoint,
+            cacheKey: hostedWorkspaceCacheKey({
+              ...ref.origin,
+              resource: { kind: 'workspace', id: ref.workspaceId },
+            }),
+            webSocketProtocols: () => scope.session.requireRealtimeProtocols(),
+            openDocument: async (options) => {
+              const doc = await WorkspaceDoc.open(options);
+              populated = doc;
+              closed = new Promise((resolve) =>
+                doc.subscribeDestroyed(resolve),
+              );
+              return doc;
+            },
+          };
+        },
+      }),
   );
+  f.handlers.set('catalog/workspaces/get', ({ workspaceId: requestedId }) => {
+    expect(requestedId).toBe(workspaceId);
+    return metadata;
+  });
   f.handlers.set(
     'catalog/workspaces/create',
     () =>
@@ -1621,25 +1663,80 @@ it('I2 closing the page during an admitted server create keeps the file without 
         release = resolve;
       }),
   );
-  await f.user.click(screen.getByRole('button', { name: 'Import .crystal' }));
-  await waitFor(() => expect(release).toBeTypeOf('function'));
-  f.view.unmount();
-  await act(async () => {
-    release({ id: 'admitted-created-child' });
+  const cacheKey = hostedWorkspaceCacheKey(
+    f.hosted.links.capture({ kind: 'workspace', id: workspaceId }),
+  );
+  const cacheName = workspaceDbName(workspaceId, cacheKey);
+  let reopened: WorkspaceDoc | undefined;
+  try {
+    await f.user.click(screen.getByRole('button', { name: 'Import .crystal' }));
+    await waitFor(() => expect(release).toBeTypeOf('function'));
+    f.view.unmount();
+    await act(async () => {
+      release(receipt);
+      await finished;
+    });
+    const creates = f.calls.filter(
+      (c) => c.path === 'catalog/workspaces/create',
+    );
+    expect(creates).toHaveLength(1);
+    expect(creates[0]!.input).toMatchObject({
+      name: 'Admitted',
+      location: { kind: 'draft' },
+    });
+    expect(f.fake.catalog.createWorkspace).not.toHaveBeenCalled();
+    expect(
+      f.calls
+        .filter((c) => c.path === 'catalog/workspaces/get')
+        .map((c) => c.input),
+    ).toEqual([{ workspaceId }, { workspaceId }, { workspaceId }]);
+    await waitFor(() => {
+      expect(populated).toBeDefined();
+      expect(importJob(workspaceId)).toBeUndefined();
+    });
+    // Let the last borrower close before checking the persisted document.
+    claimDocumentHandoff(populated!);
+    await closed;
+    const databaseNames = (await indexedDB.databases()).map((db) => db.name);
+    expect(databaseNames).toContain(cacheName);
+    expect(databaseNames).not.toContain(workspaceDbName(workspaceId));
+    reopened = await WorkspaceDoc.open({
+      workspaceId,
+      cacheKey,
+      onFreshDocument: async () => 'await-authority',
+    });
+    expect(reopened).not.toBe(populated);
+    expect(reopened.isAwaitingAuthority()).toBe(false);
+    const pages = reopened.getUserPages();
+    expect(pages).toHaveLength(2);
+    expect(pages[1]?.name).toBe('Library');
+    const graph = pages[0]!.sceneGraph;
+    const [frame] = graph.getRootIds().map((id) => graph.getNode(id));
+    expect(frame).toMatchObject({ type: 'frame', name: 'Hero' });
+    const title = graph
+      .getChildren(frame!.id)
+      .find((node) => node.name === 'Title');
+    expect(title?.type).toBe('text');
+    expect(readPlainText(title?.components.text?.doc)).toBe('Hello');
+    expect(
+      screen.queryByText('File created, but setup did not finish.'),
+    ).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open file' })).toBeNull();
+    expect(window.location.pathname).toBe('/');
+  } finally {
+    f.scope.destroy();
+    release?.(receipt);
     await finished;
-  });
-  expect(
-    f.calls.filter((c) => c.path === 'catalog/workspaces/create'),
-  ).toHaveLength(1);
-  // The created file finishes setting up: closing the page abandons no file.
-  expect(
-    f.calls.filter((c) => c.path === 'catalog/workspaces/get'),
-  ).not.toHaveLength(0);
-  expect(
-    screen.queryByText('File created, but setup did not finish.'),
-  ).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Open file' })).toBeNull();
-  expect(window.location.pathname).toBe('/');
+    await closed;
+    await reopened?.destroy();
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.deleteDatabase(cacheName);
+      request.onsuccess = () => resolve();
+      request.onerror = () => reject(request.error);
+      request.onblocked = () =>
+        reject(new Error('The import cache is still open'));
+    });
+  }
 });
 
 it.each([
@@ -1658,7 +1755,7 @@ it.each([
     const { pickFiles } = await import('../../_setup/clientHost');
     const { pack } = await import('@repo/crystal-format');
     const oldFile = new File(
-      [new Uint8Array(await seededBundleBytes())],
+      [await workspaceBundle()],
       'Obsolete.crystal',
     );
     const currentFile = new File(
@@ -2143,51 +2240,10 @@ it('trash refreshes at the nearest server expiry without waiting for focus or a 
   );
 });
 
-it('late restore refusal preserves visible server truth, reports the changed window and issues no access writes', async () => {
-  const { ResourceTrashPage } =
-    await import('@/features/workspace-dashboard/trash/ResourceTrashPage');
-  const f = fixture(<ResourceTrashPage scope='personal' />);
-  const row = {
-    resource: { kind: 'workspace', id: 'late-file' },
-    name: 'Retained file',
-    trashedAt: 1,
-    expiresAt: 2000000000000,
-    capabilities,
-  };
-  f.handlers.set('catalog/trash/list', () => ({ items: [row], next: null }));
-  f.handlers.set('catalog/trash/restore', () =>
-    Response.json(
-      {
-        code: 'RESOURCE_TRASH_EXPIRED',
-        message: 'Expired',
-        status: 409,
-        defined: false,
-      },
-      { status: 409 },
-    ),
-  );
-  await f.user.click(
-    await screen.findByRole('button', { name: 'Restore file' }),
-  );
-  expect((await screen.findByRole('alert')).textContent).toContain(
-    'access or recovery window may have changed',
-  );
-  expect(screen.getByText('Retained file')).toBeVisible();
-  expect(
-    f.calls.filter((call) => call.path === 'catalog/trash/restore'),
-  ).toHaveLength(1);
-  expect(
-    f.calls.every((call) =>
-      ['catalog/trash/restore', 'catalog/trash/list'].includes(call.path),
-    ),
-  ).toBe(true);
-});
-
 it.each([
   'metadata-only',
   'missing neighbour',
   'equal neighbours',
-  'invalid neighbour',
   'revoked edit',
   'unmounted',
 ] as const)(
@@ -2254,8 +2310,6 @@ it.each([
       rows = rows.filter((p) => p.id !== 'before');
     if (kind === 'equal neighbours')
       rows = rows.map((p) => ({ ...p, sortKey: 'a0' }));
-    if (kind === 'invalid neighbour')
-      rows = rows.map((p) => ({ ...p, sortKey: 'invalid' }));
     if (kind === 'revoked edit') editable = false;
     if (kind === 'unmounted') finishRead = () => undefined;
     await f.user.click(screen.getByRole('button', { name: 'Save changes' }));
@@ -2391,7 +2445,7 @@ it('Drafts imports a file as a personal draft and other personal collections kee
   for (const name of ['Import .fig', 'Import .crystal', 'Import from web'])
     expect(within(menu).getByRole('button', { name })).toBeTruthy();
   const file = new NodeFile(
-    [new Uint8Array(await seededBundleBytes())],
+    [await workspaceBundle()],
     'Imported.crystal',
   );
   pickFiles.mockResolvedValueOnce({

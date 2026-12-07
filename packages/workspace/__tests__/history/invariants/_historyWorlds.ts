@@ -84,7 +84,7 @@ export interface World {
   readonly local: WorkspaceDoc;
   readonly remote: WorkspaceDoc;
   /**
-   * Set once `Y.UndoManager` has produced one of its known defects in
+   * Set once `Y.UndoManager` has produced one of its two known defects in
    * this world (see `history-semantics.test.ts`). The history manager does
    * not reproduce them, so the worlds deliberately part from there on.
    */
@@ -143,7 +143,7 @@ function createdItems(transaction: Y.Transaction): Y.Item[] {
 }
 
 /**
- * Watch the Yjs world for the three `Y.UndoManager` defects the history
+ * Watch the Yjs world for the two `Y.UndoManager` defects the history
  * manager deliberately does not share:
  *
  * 1. A peer wrote into an entity this document had removed, and undo later
@@ -152,9 +152,6 @@ function createdItems(transaction: Y.Transaction): Y.Item[] {
  * 2. Undo restored a key of an entity removed in the same entry, anchoring the
  *    restored value to the old incarnation: the update does not converge —
  *    every peer, this one included after the next sync, loses the value.
- * 3. A text edit made before its node was removed and restored: the restore is
- *    a new incarnation of the body's carrier, the edit's log entry stays on
- *    the old one, and undo leaves the edit in the body.
  */
 function watchYjsDefects(world: World): void {
   const tainted = new Set<Y.Item>();
@@ -177,8 +174,6 @@ function watchYjsDefects(world: World): void {
       )
         world.yjsDefect.current ??= 'undo anchored a value to a removed incarnation';
     }
-    if (oracleOf(world).lostTextRevert)
-      world.yjsDefect.current ??= 'undo could not reach a restored text body';
     if (fromUndo)
       for (const item of tainted)
         if (item.redone !== null)
@@ -544,8 +539,12 @@ export async function runInBoth(
         ? history.local.undo.history.peekRedo()
         : undefined;
   const predictions = entry ? predict(entry.steps, history.local.undo.target) : [];
+  const manager = history.local.undo.history;
+  const depth = () => (kind === 'undo' ? manager.undoDepth : manager.redoDepth);
+  const depthBefore = depth();
   await deterministic(seed, () => runAction(yjs, action));
   let ruleDifference = false;
+  let oracleSkipped = false;
   if (entry) {
     const oracle = oracleOf(yjs);
     const undone =
@@ -553,8 +552,19 @@ export async function runInBoth(
       oracle.lastAction.top !== null &&
       oracle.lastAction.popped === oracle.lastAction.top;
     ruleDifference = differs(predictions, undone, oracle.target);
+    oracleSkipped = !undone && oracle.lastAction?.popped != null;
   }
   await deterministic(seed, () => runAction(history, action));
+  // A dead entry a write outside history replaced is consumed as its own step
+  // (`HistoryManager.pop`), where the oracle skips past it to an older one.
+  if (
+    entry &&
+    !ruleDifference &&
+    oracleSkipped &&
+    !predictions.some((prediction) => prediction.writes) &&
+    depth() === depthBefore - 1
+  )
+    ruleDifference = true;
   return { ruleDifference };
 }
 

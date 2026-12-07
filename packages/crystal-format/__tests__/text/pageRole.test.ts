@@ -12,7 +12,7 @@ const TEXT = `<Crystal version="1" baseFontSize={16}>
 `;
 
 describe('a page role in .crystal', () => {
-  it('round-trips through parse and print', () => {
+  it('round-trips a library page and carries its role on a page add', () => {
     const parsed = parse(TEXT, { mode: 'strict' });
     expect(parsed.ok).toBe(true);
     expect(parsed.doc.pages).toEqual([
@@ -20,6 +20,10 @@ describe('a page role in .crystal', () => {
       { id: 'lib', name: 'Library components', role: 'library' },
     ]);
     expect(print(parsed.doc)).toBe(TEXT);
+    const empty = emptyDocument();
+    const patch = diff(empty, parsed.doc);
+    expect(patch).toContainEqual(expect.objectContaining({ op: 'page', action: 'add', id: 'lib', role: 'library' }));
+    expect(documentEquals(applyPatchToModel(empty, patch), parsed.doc)).toBe(true);
   });
 
   it('reads a role it does not know as an ordinary page, as a newer file may carry one', () => {
@@ -30,12 +34,5 @@ describe('a page role in .crystal', () => {
       expect(parsed.doc.pages[1]).toEqual({ id: 'lib', name: 'Library components' });
       expect(parsed.diagnostics).toEqual([]);
     }
-  });
-
-  it('carries the role on a page add', () => {
-    const target = parse(TEXT, { mode: 'strict' }).doc;
-    const patch = diff(emptyDocument(), target);
-    expect(patch).toContainEqual(expect.objectContaining({ op: 'page', action: 'add', id: 'lib', role: 'library' }));
-    expect(documentEquals(applyPatchToModel(emptyDocument(), patch), target)).toBe(true);
   });
 });

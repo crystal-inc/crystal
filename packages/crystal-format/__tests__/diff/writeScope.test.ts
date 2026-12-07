@@ -65,33 +65,36 @@ describe('write scope', () => {
     expect(isWithinScope('a', 'frame', (id) => id === 'a' ? 'b' : 'a')).toBe(false);
   });
 
-  it.each<[string, CrystalPatchOp, boolean]>([
-    ['add under the frame', { op: 'add', node: node('n', 'frame'), index: 0 }, true],
-    ['add deep inside', { op: 'add', node: node('n', 'card'), index: 0 }, true],
-    ['add beside the frame', { op: 'add', node: node('n', 'screen'), index: 0 }, false],
-    ['add a page root', { op: 'add', node: node('n', null), index: 0 }, false],
-    ['set the frame', { op: 'set', id: 'frame', attrs: { h: 900 }, unset: [] }, true],
-    ['move the frame horizontally', { op: 'set', id: 'frame', attrs: { x: 0 }, unset: [] }, false],
-    ['move the frame vertically', { op: 'set', id: 'frame', attrs: { y: 0 }, unset: [] }, false],
-    ['unset the frame position', { op: 'set', id: 'frame', attrs: {}, unset: ['x'] }, false],
-    ['set inside', { op: 'set', id: 'card', attrs: { x: 4 }, unset: [] }, true],
-    ['set outside', { op: 'set', id: 'sibling', attrs: { x: 4 }, unset: [] }, false],
-    ['text inside', { op: 'text', id: 'title', doc: emptyTextDoc() }, true],
-    ['remove inside', { op: 'remove', id: 'card' }, true],
-    ['remove the frame', { op: 'remove', id: 'frame' }, false],
-    ['move within', { op: 'move', id: 'title', pageId: 'p', parentId: 'frame', index: 0 }, true],
-    ['move out', { op: 'move', id: 'title', pageId: 'p', parentId: 'screen', index: 0 }, false],
-    ['move in', { op: 'move', id: 'sibling', pageId: 'p', parentId: 'frame', index: 0 }, false],
-    ['move root', { op: 'move', id: 'frame', pageId: 'p', parentId: 'card', index: 0 }, false],
-    ['reorder inside', { op: 'reorder', pageId: 'p', parentId: 'frame', order: ['card'] }, true],
-    ['reorder page roots', { op: 'reorder', pageId: 'p', parentId: null, order: ['screen'] }, false],
-    ['add page', { op: 'page', action: 'add', id: 'p2', name: 'Two', index: 1 }, false],
-    ['remove token', { op: 'token', action: 'remove', setId: 's', path: 'a' }, false],
-    ['update token set', { op: 'tokenSet', action: 'update', id: 's', name: 'S' }, false],
-    ['themes', { op: 'themes', groups: [] }, false],
-    ['base font', { op: 'baseFontSize', value: 16 }, false],
-  ])('%s', (_label, op, allowed) => {
-    expect(writeScopeAllows(op, 'frame', parentOf)).toBe(allowed);
+  it('applies the granted frame boundary across operation kinds', () => {
+    const operations: Array<[string, CrystalPatchOp, boolean]> = [
+      ['add under the frame', { op: 'add', node: node('n', 'frame'), index: 0 }, true],
+      ['add deep inside', { op: 'add', node: node('n', 'card'), index: 0 }, true],
+      ['add beside the frame', { op: 'add', node: node('n', 'screen'), index: 0 }, false],
+      ['add a page root', { op: 'add', node: node('n', null), index: 0 }, false],
+      ['set the frame', { op: 'set', id: 'frame', attrs: { h: 900 }, unset: [] }, true],
+      ['move the frame horizontally', { op: 'set', id: 'frame', attrs: { x: 0 }, unset: [] }, false],
+      ['move the frame vertically', { op: 'set', id: 'frame', attrs: { y: 0 }, unset: [] }, false],
+      ['unset the frame position', { op: 'set', id: 'frame', attrs: {}, unset: ['x'] }, false],
+      ['set inside', { op: 'set', id: 'card', attrs: { x: 4 }, unset: [] }, true],
+      ['set outside', { op: 'set', id: 'sibling', attrs: { x: 4 }, unset: [] }, false],
+      ['text inside', { op: 'text', id: 'title', doc: emptyTextDoc() }, true],
+      ['remove inside', { op: 'remove', id: 'card' }, true],
+      ['remove the frame', { op: 'remove', id: 'frame' }, false],
+      ['move within', { op: 'move', id: 'title', pageId: 'p', parentId: 'frame', index: 0 }, true],
+      ['move out', { op: 'move', id: 'title', pageId: 'p', parentId: 'screen', index: 0 }, false],
+      ['move in', { op: 'move', id: 'sibling', pageId: 'p', parentId: 'frame', index: 0 }, false],
+      ['move root', { op: 'move', id: 'frame', pageId: 'p', parentId: 'card', index: 0 }, false],
+      ['reorder inside', { op: 'reorder', pageId: 'p', parentId: 'frame', order: ['card'] }, true],
+      ['reorder page roots', { op: 'reorder', pageId: 'p', parentId: null, order: ['screen'] }, false],
+      ['add page', { op: 'page', action: 'add', id: 'p2', name: 'Two', index: 1 }, false],
+      ['remove token', { op: 'token', action: 'remove', setId: 's', path: 'a' }, false],
+      ['update token set', { op: 'tokenSet', action: 'update', id: 's', name: 'S' }, false],
+      ['themes', { op: 'themes', groups: [] }, false],
+      ['base font', { op: 'baseFontSize', value: 16 }, false],
+    ];
+    for (const [label, operation, allowed] of operations) {
+      expect(writeScopeAllows(operation, 'frame', parentOf), label).toBe(allowed);
+    }
   });
 
   it('allows a scoped writer to add a new program only, and only when it can ask what exists', () => {

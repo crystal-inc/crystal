@@ -1,5 +1,4 @@
 import { useWindowEvent } from '@repo/shared/react';
-import { CrystalMark } from '@/shared/components/CrystalMark';
 import {
   useOnboardingSession,
   type OnboardingSessionValue,
@@ -16,6 +15,8 @@ import {
   OnboardingQuietAction,
 } from './OnboardingActions';
 import { ConnectAiProviders } from './ConnectAiStep';
+import { McpSetupStep } from './McpSetupStep';
+import { OnboardingStepHeader as StepHeader } from './OnboardingStepHeader';
 import {
   useCanvasPanZoom,
   type PanZoomLimits,
@@ -139,6 +140,12 @@ export function OnboardingCanvas() {
       >
         {isQuestionStep(session.current) ? (
           <QuestionStep session={session} step={session.current} />
+        ) : session.current === 'mcp' && session.device ? (
+          <McpSetupStep
+            key={session.current}
+            session={session}
+            device={session.device}
+          />
         ) : (
           <ConnectStep session={session} />
         )}
@@ -152,32 +159,6 @@ export function OnboardingCanvas() {
         ) : null}
       </section>
     </div>
-  );
-}
-
-function StepHeader({
-  title,
-  description,
-}: {
-  title: string;
-  description: string;
-}) {
-  return (
-    <header className='flex w-full flex-col items-center gap-6'>
-      <CrystalMark
-        solid
-        aria-hidden='true'
-        className='size-12 text-[var(--onboarding-text)]'
-      />
-      <div className='flex w-full flex-col items-center gap-2 text-center'>
-        <h1 className='text-[24px] leading-8 font-semibold tracking-[-0.025em] text-[var(--onboarding-text)]'>
-          {title}
-        </h1>
-        <p className='text-[14px] leading-5 text-[var(--onboarding-text-tertiary)]'>
-          {description}
-        </p>
-      </div>
-    </header>
   );
 }
 
@@ -268,24 +249,25 @@ function ConnectStep({
 }: {
   readonly session: OnboardingSessionValue;
 }) {
+  const last = session.steps[session.steps.length - 1] === session.current;
   return (
     <>
       <StepHeader
-        title='Connect your AI'
-        description='Use your Claude or ChatGPT plan. We open your browser to sign in.'
+        title='Connect agents'
+        description='Use Claude Code or Codex right inside Crystal, on your own plan. We open your browser to sign in.'
       />
       <ConnectAiProviders />
       <div className='flex w-full flex-col gap-6'>
         <OnboardingPrimaryButton
           disabled={session.saving}
-          onClick={session.finish}
+          onClick={last ? session.finish : session.next}
         >
-          {session.saving ? 'Saving…' : 'Start designing'}
+          {session.saving ? 'Saving…' : last ? 'Start designing' : 'Continue'}
         </OnboardingPrimaryButton>
         <OnboardingQuietAction
-          action='Set up later'
+          action={last ? 'Set up later' : 'Skip for now'}
           disabled={session.saving}
-          onClick={session.finish}
+          onClick={last ? session.finish : session.skipStep}
         />
       </div>
     </>

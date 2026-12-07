@@ -12,16 +12,15 @@ vi.mock('@/features/auth/account-menu/AccountMenu', () => ({
   AccountMenu: () => null,
 }));
 
-import type { ComponentProps, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { QueryClient } from '@tanstack/react-query';
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { WorkspaceCatalog, WorkspacePage } from '@repo/workspace';
+import type { WorkspaceCatalog, WorkspaceDoc } from '@repo/workspace';
 import type { WorkspacePreviewService } from '@/composition';
 import type { WorkspacePreviewRenderer } from '@/features/workspace-preview/generation/types';
 import { WorkspaceCatalogProvider } from '@/features/workspace-catalog';
 import { WorkspacePreviewRuntimeProvider } from '@/features/workspace-preview';
-import type { WorkspacePreviewLifecycle } from '@/features/workspace-preview';
 import { createTestProductServices } from '@test/features/product-access/_testProductComposition';
 import {
   createFakeWorkspaceCatalog,
@@ -33,30 +32,33 @@ import { renderWithProductData } from '../../../_test-utils';
  * What the editor does with the two product-wide acquisitions it feeds, wired
  * the way `ProductApp` wires them.
  *
- * The document is stubbed and the canvas chrome is mocked away — neither
- * decides this. What decides it is that the editor route commits BEFORE either
+ * The editor uses a real in-memory document while canvas chrome is stubbed.
+ * What matters is that the editor route commits BEFORE either
  * acquisition lands, which is exactly a cold deep link to `/editor/:id` and an
  * in-editor refresh. A binding that read the acquisition once at its own mount
  * would read `null` and never run again, and every one of these assertions
  * would still pass if it were mounted from the dashboard first.
  */
 
-const bootstrap = vi.hoisted(() => ({
-  current: {
-    state: 'ready',
-    doc: {},
-    surface: {},
-  } as
-    | { state: 'ready'; doc: object; surface: object }
-    | { state: 'error'; error: string },
-}));
+const bootstrap = vi.hoisted(() => ({ error: null as string | null }));
 
-vi.mock('@/features/editor/core/workspace/useBootstrapWorkspace', () => ({
-  useBootstrapWorkspace: () => bootstrap.current,
-}));
+vi.mock('@/features/editor/core/workspace/useBootstrapWorkspace', async () => {
+  const { useWorkspaceDoc } =
+    await import('@/features/editor/core/workspace/WorkspaceDocContext');
+  const { useWorkspaceSurface } =
+    await import('@/features/editor/core/workspace/useWorkspaceSurface');
+  return {
+    useBootstrapWorkspace: () => {
+      const doc = useWorkspaceDoc();
+      const surface = useWorkspaceSurface();
+      return bootstrap.error === null
+        ? { state: 'ready', doc, surface }
+        : { state: 'error', error: bootstrap.error };
+    },
+  };
+});
 vi.mock('@/features/tokens/canvas/components/CanvasTokensModule', () => ({
-  // This file is about where the shell puts its chrome. The Tokens module reads
-  // the Token store, which these tests deliberately do not stand up.
+  // Canvas token presentation is outside the acquisition lifecycle.
   CanvasTokensModule: () => null,
 }));
 vi.mock('@/features/tokens/panel', () => ({
@@ -64,10 +66,7 @@ vi.mock('@/features/tokens/panel', () => ({
   TokensView: () => null,
 }));
 vi.mock('@/features/tokens/shared/hooks', async (importOriginal) => ({
-  // The canvas column reads the same store for itself now: a module with
-  // nothing to scale offers no rule, and only the Token store knows whether
-  // there is anything in it. An empty answer is the honest one for a shell
-  // with no document — everything else in the barrel stays real.
+  // This fixture opens an empty document without showing the canvas module.
   ...(await importOriginal<typeof import('@/features/tokens/shared/hooks')>()),
   useActiveSetApplicableTokens: () => ({
     setName: null,
@@ -76,26 +75,8 @@ vi.mock('@/features/tokens/shared/hooks', async (importOriginal) => ({
     emptyReason: 'no-sets' as const,
   }),
 }));
-vi.mock(
-  '@/features/editor/core/workspace/WorkspaceDocContext',
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import('@/features/editor/core/workspace/WorkspaceDocContext')
-    >()),
-    WorkspaceDocProvider: ({ children }: { children: ReactNode }) => children,
-    // The shell holds no document here, but chrome inside it reads the open
-    // workspace's identity to scope per-document preferences (the canvas
-    // column's module heights). Its id is all any of them needs.
-    useWorkspaceDoc: () => ({ id: 'workspace-1' }),
-    useOptionalWorkspaceDoc: () => null,
-  }),
-);
-vi.mock('@/features/editor/core/workspace/WorkspaceSurfaceProvider', () => ({
-  WorkspaceSurfaceProvider: ({ children }: { children: ReactNode }) => children,
-}));
 vi.mock('@/features/canvas-autocomplete/CanvasAutocomplete', () => ({
-  // Autocomplete requires a live Yjs document and is outside these shell
-  // acquisition assertions, just like the canvas itself.
+  // Autocomplete is separate from the shell acquisition lifecycle.
   CanvasAutocomplete: () => null,
 }));
 vi.mock('@/features/editor/core/hooks', () => ({
@@ -155,31 +136,7 @@ import { PrimaryLayout } from '@/features/editor/templates/primary/Layout';
 
 const workspaceId = 'workspace-1';
 
-type LifecycleWorkspace = ComponentProps<
-  typeof WorkspacePreviewLifecycle
->['workspace'];
-
-function fakeDocument() {
-  const detachRevision = vi.fn();
-  const subscribeRevision = vi.fn(() => detachRevision);
-  return {
-    subscribeRevision,
-    doc: {
-      subscribeRevision,
-      captureSnapshot: () => ({
-        workspaceId,
-        update: new Uint8Array([1]),
-        revision: 'revision-1',
-      }),
-      // The lifecycle reads `getUserPages()[0]?.id` and nothing else; a real
-      // `WorkspacePage` would need the live scene graph this stub avoids.
-      getUserPages: () => [
-        { id: `${workspaceId}/first` } as unknown as WorkspacePage,
-      ],
-      getRevision: () => 'revision-1',
-    } satisfies LifecycleWorkspace,
-  };
-}
+let openedDocument: WorkspaceDoc | undefined;
 
 function previewService(): WorkspacePreviewService {
   const renderer: WorkspacePreviewRenderer = {
@@ -223,16 +180,23 @@ async function renderEditorAheadOfItsCatalog() {
       >
         <WorkspacePreviewRuntimeProvider service={previewService()}>
           <EditorTabsProvider
-            ownerId='test'
-            createBrowser={() => null}
+            ownerId='workspace-bindings-test'
             createCanvas={() => null}
+            createBrowser={() => null}
           >
             <PrimaryLayout workspaceId={workspaceId} />
           </EditorTabsProvider>
         </WorkspacePreviewRuntimeProvider>
       </WorkspaceDocumentsProvider>
     </WorkspaceCatalogProvider>,
-    { queryClient },
+    {
+      queryClient,
+      workspaceId,
+      setup: (doc) => {
+        openedDocument = doc;
+        vi.spyOn(doc, 'subscribeRevision');
+      },
+    },
   );
 
   return {
@@ -243,21 +207,19 @@ async function renderEditorAheadOfItsCatalog() {
   };
 }
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
-  bootstrap.current = { state: 'ready', doc: {}, surface: {} };
+  await openedDocument?.destroy();
+  openedDocument = undefined;
+  bootstrap.error = null;
+  vi.restoreAllMocks();
   vi.clearAllMocks();
 });
 
 describe('editor workspace bindings', () => {
   it('records the visit and starts baking when the acquisitions land after the editor is open', async () => {
-    const document = fakeDocument();
-    bootstrap.current = {
-      state: 'ready',
-      doc: document.doc,
-      surface: {},
-    };
     const view = await renderEditorAheadOfItsCatalog();
+    const subscribeRevision = vi.mocked(view.doc.subscribeRevision);
 
     // The editor is on screen with neither acquisition — it must never wait
     // for storage that its own document does not live in.
@@ -265,7 +227,7 @@ describe('editor workspace bindings', () => {
       await screen.findByRole('region', { name: 'Editor shell' }),
     ).toBeTruthy();
     expect(view.catalog.recordVisit).not.toHaveBeenCalled();
-    expect(document.subscribeRevision).not.toHaveBeenCalled();
+    expect(subscribeRevision).not.toHaveBeenCalled();
 
     view.landCatalog();
 
@@ -277,13 +239,11 @@ describe('editor workspace bindings', () => {
         { signal: expect.any(AbortSignal) },
       ),
     );
-    await waitFor(() =>
-      expect(document.subscribeRevision).toHaveBeenCalledOnce(),
-    );
+    await waitFor(() => expect(subscribeRevision).toHaveBeenCalledOnce());
   });
 
   it('records no visit for a document that failed to open', async () => {
-    bootstrap.current = { state: 'error', error: 'Unavailable' };
+    bootstrap.error = 'Unavailable';
     const view = await renderEditorAheadOfItsCatalog();
 
     view.landCatalog();

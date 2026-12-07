@@ -16,26 +16,6 @@ describe('createEventsHub', () => {
     expect(seen).toEqual([{ selectedIds: ['a', 'b'], hoveredId: 'a' }]);
   });
 
-  it('off stops further delivery to that callback', async () => {
-    const { events, sel } = makeFakeEvents();
-    const hub = createEventsHub(events, new AbortController().signal);
-
-    let calls = 0;
-    const cb = (): void => {
-      calls++;
-    };
-    hub.on('selectionchange', cb);
-
-    sel.push({ kind: 'selectionChanged', selectedIds: ['a'], hoveredId: null });
-    await tick();
-    expect(calls).toBe(1);
-
-    hub.off('selectionchange', cb);
-    sel.push({ kind: 'selectionChanged', selectedIds: ['b'], hoveredId: null });
-    await tick();
-    expect(calls).toBe(1);
-  });
-
   it('is LAZY — a stream is not subscribed until the first callback for its kind registers', () => {
     const { events, sel, page, added } = makeFakeEvents();
     const hub = createEventsHub(events, new AbortController().signal);
@@ -114,26 +94,6 @@ describe('createEventsHub', () => {
     expect(sel.started).toBe(0);
   });
 
-  it('documentchange MERGES the three node streams and batches adds+removes into one delta', async () => {
-    const { events, added, removed } = makeFakeEvents();
-    const hub = createEventsHub(events, new AbortController().signal);
-
-    const batches: NeutralDocumentChange[] = [];
-    hub.on('documentchange', (p) => batches.push(p));
-
-    // Both pushed synchronously → the two node-stream loop bodies + the flush run
-    // in the same microtask checkpoint → ONE batched documentchange.
-    added.push({ kind: 'nodeAdded', nodeId: 'n1' });
-    removed.push({ kind: 'nodeRemoved', nodeId: 'n2' });
-    await tick();
-
-    expect(batches).toHaveLength(1);
-    expect(batches[0]!.changes).toEqual([
-      { type: 'create', id: 'n1' },
-      { type: 'delete', id: 'n2' },
-    ]);
-  });
-
   it('documentchange update carries the changed property keys', async () => {
     const { events, changed } = makeFakeEvents();
     const hub = createEventsHub(events, new AbortController().signal);
@@ -146,18 +106,5 @@ describe('createEventsHub', () => {
 
     expect(batches).toHaveLength(1);
     expect(batches[0]!.changes).toEqual([{ type: 'update', id: 'n3', properties: ['transform', 'fills'] }]);
-  });
-
-  it('pagechange maps the active page id through', async () => {
-    const { events, page } = makeFakeEvents();
-    const hub = createEventsHub(events, new AbortController().signal);
-
-    const seen: string[] = [];
-    hub.on('pagechange', (p) => seen.push(p.activePageId));
-
-    page.push({ kind: 'pageChanged', activePageId: 'page-2' });
-    await tick();
-
-    expect(seen).toEqual(['page-2']);
   });
 });

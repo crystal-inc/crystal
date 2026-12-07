@@ -14,7 +14,12 @@ import {
   writeFile,
   stat,
 } from 'node:fs/promises';
-import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
+import {
+  createServer,
+  request,
+  type IncomingHttpHeaders,
+  type Server,
+} from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -70,6 +75,19 @@ function textOf(result: CallToolResult): string {
   return first.text;
 }
 
+/**
+ * The agent apps' CLIs "installed" in this test's home, and the native input that confines the
+ * search to it, so nothing on the real Mac is found.
+ */
+async function installedClis(home: string, commands: readonly string[]) {
+  await mkdir(join(home, 'bin'), { recursive: true });
+  for (const command of commands) {
+    await writeFile(join(home, 'bin', command), '#!/bin/sh\n');
+    await chmod(join(home, 'bin', command), 0o755);
+  }
+  return { applications: [join(home, 'Applications')], commands: [join(home, 'bin')] };
+}
+
 // Exercises the distributed executable and real MCP/host HTTP transports.
 // Serial reconnect grace periods need a cumulative budget beyond 60 seconds.
 test('packaged native and stdio transports preserve discovery, ownership and reconnects', async () => {
@@ -122,6 +140,7 @@ test('packaged native and stdio transports preserve discovery, ownership and rec
     );
     await mkdir(join(home, '.codex'));
     await mkdir(join(home, '.cursor'));
+    const searchPlaces = await installedClis(home, ['claude', 'codex', 'cursor']);
     await writeFile(
       join(home, '.codex/config.toml'),
       '# Keep this comment\nmodel = "test-model"\n[mcp_servers.other]\nurl = "https://example.com/mcp"\n',
@@ -238,20 +257,38 @@ syncBuiltinESMExports();
           port: 0,
           applicationPath: opener + '.app',
           webOrigin: 'http://localhost:5173',
+          // The clients the user chose to add Crystal to on this device.
+          configureClients: ['codex', 'claude-code', 'cursor'],
+          searchPlaces,
           ...input,
         }) + '\n',
       );
-      const result: { origin: string; clients: { status: string }[] } =
-        await ready;
+      const result: { origin: string } = await ready;
       assert.match(result.origin, /^http:\/\/127\.0\.0\.1:\d+$/);
-      assert.deepEqual(
-        result.clients.map((c) => c.status),
-        statuses,
-      );
+      // A start only repairs; the shell applies the user's choice through the control pipe.
+      const chosen = (input as { configureClients?: unknown }).configureClients ?? [
+        'codex',
+        'claude-code',
+        'cursor',
+      ];
+      if (chosen !== false) {
+        const id = randomUUID();
+        const answer = once(lines, 'line');
+        process.stdin.write(
+          JSON.stringify({ id, action: 'configure-clients', clients: chosen }) + '\n',
+        );
+        const applied: { result: { clients: { status: string }[] } } = JSON.parse(
+          (await answer)[0],
+        );
+        assert.deepEqual(
+          applied.result.clients.map((c) => c.status),
+          statuses,
+        );
+      }
       lines.close();
       return result.origin;
     }
-    await start(undefined, {
+    const devOrigin = await start(undefined, {
       clientName: 'crystal-dev-3111',
       dataDirectory: join(home, 'dev-data'),
     });
@@ -259,14 +296,9 @@ syncBuiltinESMExports();
       await readFile(join(home, '.codex/config.toml'), 'utf8'),
     );
     assert.ok(isJsonObject(devConfig.mcp_servers));
+    // Agents reach an installation by its address, as any local design tool.
     assert.deepEqual(devConfig.mcp_servers['crystal-dev-3111'], {
-      command: process.execPath,
-      args: [
-        executable,
-        '--stdio',
-        '--connection',
-        join(home, 'dev-data/connection.json'),
-      ],
+      url: devOrigin + '/mcp',
     });
     assert.equal(devConfig.mcp_servers.crystal, undefined);
     const devStopped = once(currentChild(), 'exit');
@@ -293,28 +325,40 @@ syncBuiltinESMExports();
     );
     assert.equal(codex.model, 'test-model');
     assert.equal(codex.mcp_servers.other.url, 'https://example.com/mcp');
-    assert.equal(codex.mcp_servers.crystal.command, process.execPath);
-    assert.deepEqual(codex.mcp_servers.crystal.args, [
-      executable,
-      '--stdio',
-      '--connection',
-      join(home, 'app-data/connection.json'),
-    ]);
-    assert.equal(codex.mcp_servers.crystal.url, undefined);
-    for (const path of ['.claude.json', '.cursor/mcp.json']) {
+    assert.deepEqual(codex.mcp_servers.crystal, { url: origin + '/mcp' });
+    for (const [path, entry] of [
+      ['.claude.json', { type: 'http', url: origin + '/mcp' }],
+      ['.cursor/mcp.json', { url: origin + '/mcp' }],
+    ] as const) {
       const config = JSON.parse(await readFile(join(home, path), 'utf8'));
-      assert.equal(config.mcpServers.crystal.command, process.execPath);
-      assert.deepEqual(
-        config.mcpServers.crystal.args,
-        codex.mcp_servers.crystal.args,
-      );
-      assert.equal(config.mcpServers.crystal.headers, undefined);
+      assert.deepEqual(config.mcpServers.crystal, entry);
       assert.equal(config.mcpServers.other.url, 'https://example.com/mcp');
     }
     assert.equal((await fetch(origin + '/health')).status, 200);
+    // A web page never drives Crystal: browsers name their origin, rebinding names another host.
     assert.equal(
-      (await fetch(origin + '/mcp', { method: 'POST' })).status,
-      401,
+      (
+        await fetch(origin + '/mcp', {
+          method: 'POST',
+          headers: { Origin: 'https://untrusted.example' },
+        })
+      ).status,
+      403,
+    );
+    assert.equal(
+      await new Promise<number | undefined>((resolve, reject) =>
+        request(origin + '/mcp', {
+          method: 'POST',
+          headers: { Host: 'rebound.example:' + new URL(origin).port },
+        })
+          .once('response', (response) => {
+            response.resume();
+            resolve(response.statusCode);
+          })
+          .once('error', reject)
+          .end(),
+      ),
+      421,
     );
     assert.equal(
       (
@@ -432,6 +476,18 @@ syncBuiltinESMExports();
       nodeIds: ['example'],
     });
     assert.ok(calls.some((call) => call.name === 'read'));
+    // An agent configured with the address alone connects without credentials.
+    const anonymous = new Client({ name: 'crystal-address-check', version: '1' });
+    const anonymousTransport = new StreamableHTTPClientTransport(
+      new URL(origin + '/mcp'),
+    );
+    await anonymous.connect(anonymousTransport);
+    assert.deepEqual(
+      (await anonymous.listTools()).tools.map((tool) => tool.name),
+      ['read'],
+    );
+    await anonymousTransport.terminateSession();
+    await anonymous.close();
     const nativeImageUri = await checkImage(client, join(home, 'app-data'));
     await transport.terminateSession();
     await client.close();
@@ -772,7 +828,9 @@ syncBuiltinESMExports();
       '[mcp_servers.crystal]\nurl = "https://example.com/mcp"\n',
     );
     await writeFile(join(home, '.claude.json'), 'invalid json');
+    // Cursor is uninstalled: its CLI and its settings go.
     await rm(join(home, '.cursor'), { recursive: true });
+    await rm(join(home, 'bin/cursor'));
     const conflictConfig = await readFile(
       join(home, '.codex/config.toml'),
       'utf8',
@@ -895,10 +953,12 @@ syncBuiltinESMExports();
       });
       restartBlocker.listen(Number(new URL(beforeRestart).port), '127.0.0.1');
       await once(restartBlocker, 'listening');
+      // The installation's own address is the one it moved to; something else now holds it.
       const afterRestart = await start(
         ['conflict', 'failed', 'not-installed'],
         {
           port: undefined,
+          defaultPort: Number(new URL(beforeRestart).port),
         },
       );
       assert.equal(
@@ -957,6 +1017,14 @@ syncBuiltinESMExports();
       ['conflict', 'failed', 'not-installed'],
       {
         port: undefined,
+        // This installation's own address is the one the stdio client serves on.
+        defaultPort: Number(
+          new URL(
+            JSON.parse(
+              await readFile(join(home, 'app-data/connection.json'), 'utf8'),
+            ).origin,
+          ).port,
+        ),
       },
     );
     await stdioClient.close();
@@ -966,6 +1034,11 @@ syncBuiltinESMExports();
     );
     restartBlocker.listen(Number(new URL(borrowedOrigin).port), '127.0.0.1');
     await once(restartBlocker, 'listening');
+    // An agent app was pointed at the borrowed relay; it has to follow the move.
+    await writeFile(
+      join(home, '.codex/config.toml'),
+      `[mcp_servers.crystal]\nurl = "${borrowedOrigin}/mcp"\n`,
+    );
     // This is the same resolve message the still-running desktop helper receives
     // when its editor loses a borrowed relay. No desktop/helper restart occurs.
     const updates = createInterface({ input: currentChild().stdout });
@@ -990,6 +1063,10 @@ syncBuiltinESMExports();
       JSON.parse(await readFile(join(home, 'app-data/connection.json'), 'utf8'))
         .origin,
       refreshed.origin,
+    );
+    assert.equal(
+      await readFile(join(home, '.codex/config.toml'), 'utf8'),
+      `[mcp_servers.crystal]\nurl = "${refreshed.origin}/mcp"\n`,
     );
     const freshClientTransport = new StdioClientTransport({
       command: process.execPath,
@@ -1162,3 +1239,240 @@ test('native control pipe mints scoped proofs only for an authenticated installa
     await rm(home, { recursive: true, force: true });
   }
 }, 20_000);
+
+test('a native start adds Crystal to no client until the user chooses, then only to the chosen', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'crystal-mcp-client-setup-'));
+  await mkdir(join(home, '.codex'));
+  await mkdir(join(home, '.cursor'));
+  await writeFile(join(home, '.claude.json'), '{}');
+  const searchPlaces = await installedClis(home, ['claude', 'codex', 'cursor']);
+  const child = spawn(
+    process.execPath,
+    [fileURLToPath(new URL('../dist/mcp.mjs', import.meta.url)), '--native'],
+    { env: { HOME: home }, stdio: ['pipe', 'pipe', 'pipe'] },
+  );
+  const lines = createInterface({ input: child.stdout });
+  const replies: unknown[] = [];
+  lines.on('line', (line) => replies.push(JSON.parse(line)));
+  async function next(): Promise<any> {
+    const deadline = Date.now() + 10_000;
+    while (!replies.length) {
+      if (child.exitCode !== null) throw new Error('native helper exited');
+      if (Date.now() > deadline)
+        throw new Error('native control reply timeout');
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    return replies.shift();
+  }
+  const claudeServers = async () =>
+    JSON.parse(await readFile(join(home, '.claude.json'), 'utf8')).mcpServers;
+  try {
+    child.stdin.write(
+      JSON.stringify({
+        apiOrigin: 'https://api.example.test',
+        hostOrigin: 'tauri://localhost',
+        dataDirectory: join(home, 'data'),
+        clientName: 'crystal',
+        port: 0,
+        searchPlaces,
+      }) + '\n',
+    );
+    assert.deepEqual((await next()).clients, []);
+    assert.equal(await claudeServers(), undefined);
+    const inspectId = randomUUID();
+    child.stdin.write(
+      JSON.stringify({ id: inspectId, action: 'inspect-clients' }) + '\n',
+    );
+    const inspection = await next();
+    assert.equal(inspection.id, inspectId);
+    assert.equal(inspection.result.entry.name, 'crystal');
+    assert.match(inspection.result.entry.url, /^http:\/\/127\.0\.0\.1:\d+\/mcp$/);
+    assert.deepEqual(
+      inspection.result.clients
+        .filter((client: { installed: boolean }) => client.installed)
+        .map((client: { client: string; status: string }) => [
+          client.client,
+          client.status,
+        ]),
+      [
+        ['claude-code', 'absent'],
+        ['codex', 'absent'],
+        ['cursor', 'absent'],
+      ],
+    );
+    const configureId = randomUUID();
+    child.stdin.write(
+      JSON.stringify({
+        id: configureId,
+        action: 'configure-clients',
+        clients: ['cursor'],
+      }) + '\n',
+    );
+    assert.deepEqual(await next(), {
+      id: configureId,
+      result: { clients: [{ client: 'cursor', status: 'configured' }] },
+    });
+    const cursor = JSON.parse(
+      await readFile(join(home, '.cursor/mcp.json'), 'utf8'),
+    );
+    assert.deepEqual(cursor.mcpServers.crystal, {
+      url: inspection.result.entry.url,
+    });
+    assert.equal(await claudeServers(), undefined);
+    // A client a newer build added is left to that build; a malformed request fails.
+    const unknownId = randomUUID();
+    child.stdin.write(
+      JSON.stringify({
+        id: unknownId,
+        action: 'configure-clients',
+        clients: ['some-new-agent'],
+      }) + '\n',
+    );
+    assert.deepEqual(await next(), { id: unknownId, result: { clients: [] } });
+    const invalidId = randomUUID();
+    child.stdin.write(
+      JSON.stringify({
+        id: invalidId,
+        action: 'configure-clients',
+        clients: 'codex',
+      }) + '\n',
+    );
+    assert.deepEqual(await next(), {
+      id: invalidId,
+      error: 'MCP_CLIENT_SETUP_FAILED',
+    });
+  } finally {
+    lines.close();
+    child.kill('SIGKILL');
+    await rm(home, { recursive: true, force: true });
+  }
+}, 60_000);
+
+test('an agent connecting by address starts while no editor is connected', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'crystal-mcp-no-editor-'));
+  const data = join(home, 'data');
+  const child = spawn(
+    process.execPath,
+    [fileURLToPath(new URL('../dist/mcp.mjs', import.meta.url)), '--native'],
+    { env: { HOME: home }, stdio: ['pipe', 'pipe', 'pipe'] },
+  );
+  const lines = createInterface({ input: child.stdout });
+  const started = new Promise<{ origin: string }>((resolve) =>
+    lines.once('line', (line) => resolve(JSON.parse(line))),
+  );
+  const connect = async (origin: string) => {
+    const client = new Client({ name: 'crystal-no-editor-check', version: '1' });
+    const transport = new StreamableHTTPClientTransport(new URL(origin + '/mcp'));
+    await client.connect(transport);
+    return { client, transport };
+  };
+  try {
+    child.stdin.write(
+      JSON.stringify({
+        apiOrigin: 'https://api.example.test',
+        hostOrigin: 'tauri://localhost',
+        dataDirectory: data,
+        clientName: 'crystal-test',
+        configureClients: false,
+        port: 0,
+      }) + '\n',
+    );
+    const { origin } = await started;
+    // Never described: it starts and says Crystal has to be open.
+    const first = await connect(origin);
+    assert.match(first.client.getInstructions() ?? '', /Crystal is not open/);
+    assert.deepEqual((await first.client.listTools()).tools, []);
+    await first.transport.terminateSession();
+    await first.client.close();
+    // Described before: the tools the last editor described.
+    await writeFile(
+      join(data, 'catalog.json'),
+      JSON.stringify({
+        tools: [{ name: 'read', inputSchema: { type: 'object' } }],
+        instructions: 'Crystal tools',
+      }),
+    );
+    const second = await connect(origin);
+    assert.equal(second.client.getInstructions(), 'Crystal tools');
+    assert.deepEqual(
+      (await second.client.listTools()).tools.map((tool) => tool.name),
+      ['read'],
+    );
+    // A call still needs the editor, and says so.
+    await assert.rejects(
+      second.client.callTool({ name: 'read', arguments: {} }),
+      /No authenticated Crystal host is connected/,
+    );
+    await second.transport.terminateSession();
+    await second.client.close();
+  } finally {
+    child.stdin.end();
+    lines.close();
+    child.kill('SIGKILL');
+    await rm(home, { recursive: true, force: true });
+  }
+}, 60_000);
+
+test('a native relay brings agent apps back when another process moved them away', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'crystal-mcp-displaced-'));
+  await mkdir(join(home, '.codex'));
+  const searchPlaces = await installedClis(home, ['codex']);
+  const child = spawn(
+    process.execPath,
+    [fileURLToPath(new URL('../dist/mcp.mjs', import.meta.url)), '--native'],
+    { env: { HOME: home }, stdio: ['pipe', 'pipe', 'pipe'] },
+  );
+  const lines = createInterface({ input: child.stdout });
+  const replies: unknown[] = [];
+  lines.on('line', (line) => replies.push(JSON.parse(line)));
+  async function next(): Promise<any> {
+    const deadline = Date.now() + 10_000;
+    while (!replies.length) {
+      if (child.exitCode !== null) throw new Error('native helper exited');
+      if (Date.now() > deadline)
+        throw new Error('native control reply timeout');
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    return replies.shift();
+  }
+  const codex = join(home, '.codex/config.toml');
+  const connection = join(home, 'data/connection.json');
+  try {
+    child.stdin.write(
+      JSON.stringify({
+        apiOrigin: 'https://api.example.test',
+        hostOrigin: 'tauri://localhost',
+        dataDirectory: join(home, 'data'),
+        clientName: 'crystal',
+        port: 0,
+        searchPlaces,
+      }) + '\n',
+    );
+    const { origin } = await next();
+    // An older stdio bridge took this relay for foreign, started its own and moved
+    // discovery and the agent apps there.
+    const elsewhere = 'http://127.0.0.1:1';
+    const saved = JSON.parse(await readFile(connection, 'utf8'));
+    await writeFile(connection, JSON.stringify({ ...saved, origin: elsewhere }));
+    await writeFile(codex, `[mcp_servers.crystal]\nurl = "${elsewhere}/mcp"\n`);
+    const resolveId = randomUUID();
+    child.stdin.write(
+      JSON.stringify({ id: resolveId, action: 'resolve' }) + '\n',
+    );
+    assert.equal((await next()).result.origin, origin);
+    assert.equal(JSON.parse(await readFile(connection, 'utf8')).origin, origin);
+    // The apps follow right after the answer.
+    const deadline = Date.now() + 5_000;
+    const expected = `[mcp_servers.crystal]\nurl = "${origin}/mcp"\n`;
+    while (
+      (await readFile(codex, 'utf8')) !== expected &&
+      Date.now() < deadline
+    )
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(await readFile(codex, 'utf8'), expected);
+  } finally {
+    lines.close();
+    child.kill('SIGKILL');
+    await rm(home, { recursive: true, force: true });
+  }
+}, 30_000);

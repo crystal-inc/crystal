@@ -105,12 +105,6 @@ impl AssetEntry {
 /// MIN (mipmap gate — FIX #6) rollup, not a single `(w, h)` pair.
 type AssetFootprints = std::collections::HashMap<u32, AssetFootprint>;
 
-/// FIX #17 — CPU-SIDE ASSET BUDGET: the byte cap on the RE-DERIVABLE decoded
-/// rasters (`cpu_source` of ENCODED-path entries). 128 MiB ≈ 32 full-HD RGBA
-/// rasters — roomy for a heavy editing session, small next to the wasm heap
-/// ceiling the unbounded growth was marching toward. (Flutter's `ImageCache`
-/// ships 100 MB for the same role; we round to a power of two.)
-
 /// Estimated CPU bytes a resident `cpu_source` holds: `w × h × 4`. For the RGBA
 /// path this is exact (a real raster); for the encoded path `cpu_source` is a
 /// lazy image whose decoded plane materializes in Skia's CPU cache while in use

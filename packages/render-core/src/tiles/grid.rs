@@ -555,7 +555,7 @@ mod tests {
     }
 
     #[test]
-    fn update_dirties_union_of_old_and_new_tiles() {
+    fn moving_and_removing_a_shape_dirty_its_occupied_tiles() {
         let mut grid = TileGrid::new();
         grid.insert(1, one(0, 0));
         // Drain the insert's dirty so we isolate the update's contribution.
@@ -570,13 +570,9 @@ mod tests {
         // The shape is now in (5,5) and no longer in (0,0).
         assert!(grid.ids_in((5, 5)).unwrap().contains(&1));
         assert!(grid.ids_in((0, 0)).is_none());
-    }
 
-    #[test]
-    fn remove_dirties_old_tiles() {
-        let mut grid = TileGrid::new();
         grid.insert(
-            1,
+            2,
             TileRange {
                 min_col: 0,
                 min_row: 0,
@@ -586,7 +582,7 @@ mod tests {
         );
         let _ = grid.take_dirty();
 
-        grid.remove(1);
+        grid.remove(2);
         let mut dirty = grid.take_dirty();
         dirty.sort_unstable();
         assert_eq!(dirty, vec![(0, 0), (0, 1)]);
@@ -594,7 +590,8 @@ mod tests {
         // Id no longer present in either tile.
         assert!(grid.ids_in((0, 0)).is_none());
         assert!(grid.ids_in((0, 1)).is_none());
-        assert!(grid.tiles_of(1).is_none());
+        assert!(grid.tiles_of(2).is_none());
+        assert_eq!(grid.tiles_of(1), Some(one(5, 5)));
     }
 
     #[test]

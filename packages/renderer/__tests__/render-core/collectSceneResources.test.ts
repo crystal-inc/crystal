@@ -1096,19 +1096,15 @@ function highCardinalityMissingImageFixture(referenceCount: number) {
 }
 
 describe('collectSceneResources', () => {
-  it('W1 exposes the selected-root resource collector', () => {
-    // Mutation caught: remove or rename the collector module or symbol.
-    expect(collectSceneResources).toBeTypeOf('function');
-  });
-
   it('W1 reuses the codec closure for selected roots and canonicalizes set-like output', () => {
     // Mutations caught: traverse snapshot.rootIds or preserve selection iteration order.
     const snapshot = selectedRootFixture();
     const bundle = emptyBundle();
 
-    const onlyA = collectSceneResources(snapshot, bundle, {
-      rootIds: ['root-a'],
-    });
+    const onlyA: CollectedSceneResourcesV1 =
+      rendererPublicApi.collectSceneResources(snapshot, bundle, {
+        rootIds: ['root-a'],
+      });
     expect(onlyA.nodeIds).toEqual([
       'child-a',
       'component-a',
@@ -1259,7 +1255,10 @@ describe('collectSceneResources', () => {
         kind: 'missing-resource',
         resourceKind: 'font',
         resourceId: missingFontId,
-        referencedBy: { kind: 'node', id: 'text-a' },
+        referencedBy: {
+          kind: 'node',
+          id: 'text-a',
+        } satisfies SceneResourceReferenceV1,
       },
       {
         kind: 'missing-resource',
@@ -1303,7 +1302,7 @@ describe('collectSceneResources', () => {
         resourceId: 'missing.var',
         referencedBy: { kind: 'node', id: 'token-b' },
       },
-    ]);
+    ] satisfies SceneResourceCollectionDiagnosticV1[]);
   });
 
   it('W4 inherits the codec component closure and ignores ordinary text property values', () => {
@@ -1569,6 +1568,8 @@ describe('collectSceneResources', () => {
     expect(Object.isFrozen(NATIVE_SCENE_RESOURCE_COMPONENT_POLICY_V1)).toBe(
       true,
     );
+    expect('NATIVE_SCENE_RESOURCE_COMPONENT_POLICY_V1' in rendererPublicApi)
+      .toBe(false);
   });
 
   it('W6 collects generic resources from codec-produced polygon and star snapshots', () => {
@@ -1602,29 +1603,6 @@ describe('collectSceneResources', () => {
         { kind: 'image', id: STAR_IMAGE_RESOURCE_ID },
       ]);
     expect(result.diagnostics).toEqual([]);
-  });
-
-  it('W6 root-exports only the collector public API, not its traversal policy', () => {
-    // Mutation caught: omit a public collector contract or leak the deep-only
-    // schema-drift sentinel through the package barrel.
-    const result: CollectedSceneResourcesV1 =
-      rendererPublicApi.collectSceneResources(
-        selectedRootFixture(),
-        emptyBundle(),
-        { rootIds: ['root-a'] },
-      );
-    const reference: SceneResourceReferenceV1 = { kind: 'node', id: 'root-a' };
-    const diagnostic: SceneResourceCollectionDiagnosticV1 = {
-      kind: 'missing-resource',
-      resourceKind: 'image',
-      resourceId: 'missing',
-      referencedBy: reference,
-    };
-
-    expect(result.nodeIds).toContain('root-a');
-    expect(diagnostic.referencedBy).toEqual(reference);
-    expect('NATIVE_SCENE_RESOURCE_COMPONENT_POLICY_V1' in rendererPublicApi)
-      .toBe(false);
   });
 
   it('W7 returns a canonical, deeply frozen, detached, deterministic result without mutating inputs', () => {

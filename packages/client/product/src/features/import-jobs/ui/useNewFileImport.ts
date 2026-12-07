@@ -1,5 +1,4 @@
 import { useRef } from 'react';
-import { useMutation } from '@tanstack/react-query';
 import { useMountEffect } from '@repo/shared/react';
 import type { WorkspaceLocation } from '@repo/workspace';
 import { useNavigation } from '@/navigation/RouterProvider';
@@ -9,7 +8,6 @@ import { observeProduct } from '@/features/product-analytics/core/observe';
 import { ProductCapabilityUnavailableError } from '@/features/product-access/useProductAccess';
 import { useOptionalWorkspaceDocumentService } from '@/features/workspace-runtime/WorkspaceRuntimeProvider';
 import {
-  CommittedWorkspaceError,
   useWorkspaceCatalog,
   workspaceReferenceForCatalog,
   type ResourceOrigin,
@@ -18,6 +16,7 @@ import type {
   ImportIntoNewFileDeps,
   NewFileImportResult,
 } from '../core/importIntoNewFile';
+import { useNewFileImportMutation } from '../mutations/useNewFileImportMutation';
 
 /** Imports a file into a new workspace and opens it; each picked file completes, the latest opens. */
 export interface NewFileImporter {
@@ -65,17 +64,7 @@ export function useNewFileImport({
       latest.current += 1;
     };
   });
-  const mutation = useMutation({
-    ...mutationOptions,
-    mutationFn: (input: { file: File; options: ImportIntoNewFileDeps }) =>
-      importer(input.file, input.options),
-    // Re-running a committed mutation would create another resource.
-    retry: (failureCount, error) =>
-      !(error instanceof CommittedWorkspaceError) &&
-      (mutationOptions.retry === true ||
-        (typeof mutationOptions.retry === 'number' &&
-          failureCount < mutationOptions.retry)),
-  });
+  const mutation = useNewFileImportMutation(importer, mutationOptions);
   // An attempt lives as long as the account it was started for.
   const live = () => !hosted?.scope.signal.aborted;
   const assertLive = () => {

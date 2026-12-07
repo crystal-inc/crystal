@@ -1,5 +1,5 @@
 import { creationPropertyMemory } from '@/features/editor/core/creation-property-memory/creationPropertyMemory';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { InteractionLayer, SelectionHandler } from '@repo/renderer';
 import { createTestNode } from '@repo/engine/testing';
@@ -26,6 +26,7 @@ afterEach(() => {
   setCurrentDoc(null);
   useActivePageStore.getState().setActivePageId(null);
   useSelectionStore.getState().clearSelection();
+  useViewportStore.getState().resetViewport();
 });
 async function canvasSelection() {
   const doc = await WorkspaceTesting.open({
@@ -47,6 +48,8 @@ async function canvasSelection() {
   setCurrentDoc(doc);
   useActivePageStore.getState().setActivePageId(page.id);
   useSelectionStore.getState().clearSelection();
+  // These pointer coordinates are authored against a 1:1 canvas camera.
+  useViewportStore.getState().setViewport({ x: 0, y: 0, scale: 1 });
   const state = createStateProvider(),
     context = interactionContext(state, graph, new WorldTransformCache());
   for (const [id, x] of [
@@ -162,12 +165,20 @@ it.each(['window-blur', 'page-hidden', 'reset'] as const)(
     };
     try {
       layer.route(pointer('pointerdown', { x: 20, y: 20 }), context.canvas);
+      expect([...state.getSelection().targets.values()]).toEqual([
+        { kind: 'node', nodeId: 'a' },
+      ]);
       layer.route(pointer('pointermove', { x: 120, y: 120 }), context.canvas);
       layer.route(pointer('pointerup', { x: 120, y: 120 }), context.canvas);
-      await applied;
+      const settled = context.interactionTasks.awaitCurrentTasks();
+      const enteredPersistence = await Promise.race([
+        applied.then(() => true),
+        settled.then(() => false),
+      ]);
+      expect(enteredPersistence).toBe(true);
       layer.cancelActive(reason);
       release();
-      await context.interactionTasks.awaitCurrentTasks();
+      await settled;
       expect(useSelectionStore.getState().selectionCommitVersion).toBe(version);
     } finally {
       release();
@@ -208,6 +219,7 @@ it.each([0, 1])(
 it('ordinary marquee recaptures updated creation properties without republishing identical members', async () => {
   const { handler, context, state, close } = await canvasSelection();
   const graph = state.getGraph();
+  const select = vi.spyOn(state, 'select');
   graph.addNode({
     ...createTestNode('frame', {
       transform: { x: 10, y: 60, width: 20, height: 20 },
@@ -234,6 +246,14 @@ it('ordinary marquee recaptures updated creation properties without republishing
       height: 20,
     });
     const selection = useSelectionStore.getState().selection;
+    expect(select).toHaveBeenCalledTimes(1);
+
+    handler.onPointerMove(
+      pointer('pointermove', { x: 105, y: 105 }),
+      context.canvas,
+    );
+    expect(select).toHaveBeenCalledTimes(1);
+
     graph.updateComponent('memory-frame', 'transform', { width: 30 });
     handler.onPointerMove(
       pointer('pointermove', { x: 110, y: 110 }),
@@ -244,11 +264,20 @@ it('ordinary marquee recaptures updated creation properties without republishing
       width: 30,
       height: 20,
     });
+    expect(select).toHaveBeenCalledTimes(1);
+
+    handler.onPointerMove(
+      pointer('pointermove', { x: 115, y: 115 }),
+      context.canvas,
+    );
+    expect(select).toHaveBeenCalledTimes(1);
+    expect(useSelectionStore.getState().selection).toBe(selection);
     await handler.onPointerUp(
-      pointer('pointerup', { x: 110, y: 110 }),
+      pointer('pointerup', { x: 115, y: 115 }),
       context.canvas,
     );
   } finally {
+    select.mockRestore();
     creationPropertyMemory.reset('frame');
     await close();
   }

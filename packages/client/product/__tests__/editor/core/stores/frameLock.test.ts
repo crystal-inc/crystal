@@ -6,10 +6,6 @@ describe('frameLock store', () => {
     useFrameLockStore.setState({ locks: new Map() });
   });
 
-  it('starts with no locks', () => {
-    expect(useFrameLockStore.getState().locks.size).toBe(0);
-  });
-
   describe('setLock / clearLock', () => {
     it('sets an escape lock', () => {
       useFrameLockStore.getState().setLock('node1', 'frame1', 'escape');

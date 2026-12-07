@@ -3,7 +3,7 @@ import { createWorkspacePreviewSource } from '@/features/workspace-preview/gener
 import { createWorkspaceDocumentService } from '@/features/workspace-runtime/workspaceDocumentService';
 import { localLibraryFixture } from '../../workspace-runtime/_library';
 describe('workspace preview source', () => {
-  it('never seeds a missing native document', async () => {
+  it('never seeds a missing document and waits for pending bytes of an existing document', async () => {
     const lib = localLibraryFixture(),
       documents = createWorkspaceDocumentService({ localLibrary: lib.host });
     await expect(
@@ -13,10 +13,8 @@ describe('workspace preview source', () => {
       }),
     ).rejects.toThrow();
     expect(lib.journal.append).not.toHaveBeenCalled();
-  });
-  it('waits for pending document bytes and closes its service borrower', async () => {
-    const lib = localLibraryFixture(),
-      documents = createWorkspaceDocumentService({ localLibrary: lib.host });
+    expect(lib.close).toHaveBeenCalledOnce();
+
     const editor = await documents.open(lib.ref, new AbortController().signal);
     await editor.doc.flushPersistence();
     const original = vi.mocked(lib.journal.append).getMockImplementation();
@@ -41,8 +39,9 @@ describe('workspace preview source', () => {
     const opened = await pending;
     expect(opened.doc.getUserPages()[0]?.name).toBe('Ready for preview');
     await opened.close();
+    expect(lib.close).toHaveBeenCalledOnce();
     lib.journal.append = original;
     await editor.close();
-    expect(lib.close).toHaveBeenCalledOnce();
+    expect(lib.close).toHaveBeenCalledTimes(2);
   });
 });

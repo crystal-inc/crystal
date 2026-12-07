@@ -41,7 +41,7 @@ async function seed(): Promise<string> {
   return page.id;
 }
 
-it('prints only the nodes that changed since the previous fingerprint', async () => {
+it('reprints an edited node and follows a later in-place text edit', async () => {
   const pageId = await seed();
   workspacePageFingerprint(doc, pageId);
   printed.count = 0;
@@ -53,10 +53,7 @@ it('prints only the nodes that changed since the previous fingerprint', async ()
   });
   workspacePageFingerprint(doc, pageId);
   expect(printed.count).toBe(1);
-});
 
-it('follows a text body edited in place', async () => {
-  const pageId = await seed();
   const before = workspacePageFingerprint(doc, pageId);
   await doc.atomic('type', () => {
     doc.getPage(pageId)!.sceneGraph.editTextBody('copy', (body) => body.setPlainText('Goodbye'));

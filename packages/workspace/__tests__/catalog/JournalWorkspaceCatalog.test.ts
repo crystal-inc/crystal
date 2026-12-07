@@ -4,7 +4,6 @@ import {
   getLocalWorkspaceCatalogBinding,
 } from '../../src/catalog';
 import { defineWorkspaceCatalogContract } from './_WorkspaceCatalog.contract';
-import { createJournalWorkspaceStorage } from '../../src/persistence/createJournalWorkspaceStorage';
 import { createVersionedKeyedValueStore } from '../../src/persistence/KeyedValueStore';
 import { durableStorageRig } from '../persistence/_durableStorageRig';
 defineWorkspaceCatalogContract((scope) => {
@@ -76,7 +75,7 @@ describe('journal catalog barriers', () => {
     }
     expect(releaseOwner).toHaveBeenCalledOnce();
   });
-  it('returns rename and trash only after disk acknowledgement, including a reopen', async () => {
+  it('durably renames and trashes a workspace while keeping the reopened library isolated', async () => {
     const rig = durableStorageRig('barrier');
     let catalog = await createLocalWorkspaceCatalog({
       storage: rig.storage,
@@ -115,13 +114,28 @@ describe('journal catalog barriers', () => {
     resume();
     await rename;
     await catalog.destroy();
+    const resourceKey = 'shared';
     catalog = await createLocalWorkspaceCatalog({
       storage: rig.storage,
       values: rig.values,
+      resourceKey,
     });
-    expect(await catalog.getWorkspace(workspace.id)).toMatchObject({
-      name: 'Durable',
+    const isolatedRig = durableStorageRig('two');
+    const isolated = await createLocalWorkspaceCatalog({
+      storage: isolatedRig.storage,
+      values: isolatedRig.values,
+      resourceKey,
     });
+    try {
+      expect(await catalog.getLocalIdentity()).toEqual(identity);
+      expect(await isolated.getLocalIdentity()).not.toEqual(identity);
+      expect(await catalog.getWorkspace(workspace.id)).toMatchObject({
+        name: 'Durable',
+      });
+      expect(await isolated.getWorkspace(workspace.id)).toBeNull();
+    } finally {
+      await isolated.destroy();
+    }
     await catalog.trashWorkspace(workspace.id, identity.userId, 3);
     await catalog.destroy();
     catalog = await createLocalWorkspaceCatalog({
@@ -130,25 +144,6 @@ describe('journal catalog barriers', () => {
     });
     expect(await catalog.getWorkspace(workspace.id)).toBeNull();
     await catalog.destroy();
-  });
-  it('never pools two libraries under the same optional resource key', async () => {
-    const one = durableStorageRig('one'),
-      two = durableStorageRig('two');
-    const first = await createLocalWorkspaceCatalog({
-      storage: one.storage,
-      values: one.values,
-      resourceKey: 'shared',
-    });
-    const second = await createLocalWorkspaceCatalog({
-      storage: two.storage,
-      values: two.values,
-      resourceKey: 'shared',
-    });
-    expect(await first.getLocalIdentity()).not.toEqual(
-      await second.getLocalIdentity(),
-    );
-    await first.destroy();
-    await second.destroy();
   });
   it('binary_values_survive_reopen and CAS conflicts rerun the local callback', async () => {
     const rig = durableStorageRig('bytes');
@@ -166,7 +161,6 @@ describe('journal catalog barriers', () => {
       ),
     );
     expect(await values.get('count')).toBe(12);
-    expect(createJournalWorkspaceStorage).toBeTypeOf('function');
   });
 });
 it('retains and drains the exact unpublished catalog owner after an initial disk failure', async () => {

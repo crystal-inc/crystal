@@ -1,7 +1,11 @@
 import { AtomicError, type WorkspaceDoc } from '@repo/workspace';
 import type { OperationResult } from '@repo/workspace/operations';
 import type { NodeId } from '@repo/engine/nodes';
-import { createSetPropertyIntent } from '@repo/engine/operations';
+import {
+  createSetPropertyIntent,
+  EditIntentRejectedError,
+  type EditIntent,
+} from '@repo/engine/operations';
 import type { DocumentComponentEntry } from '../../components/documentComponents';
 import { submitWorkspaceAction } from '../../workspace/workspaceActions';
 import {
@@ -83,31 +87,49 @@ async function renameAll(
   label: string,
   renames: readonly (readonly [DocumentComponentEntry, string])[],
 ): Promise<OperationResult> {
-  const changed = renames.filter(([entry, name]) => entry.name !== name);
-  if (changed.length === 0) return { ok: true };
+  const byPage = new Map<string, EditIntent[]>();
+  for (const [entry, name] of renames) {
+    if (entry.name === name) continue;
+    const intents = byPage.get(entry.pageId) ?? [];
+    intents.push(renameComponentIntent(entry.componentSetId as NodeId, name));
+    byPage.set(entry.pageId, intents);
+  }
+  if (byPage.size === 0) return { ok: true };
   try {
     await submitWorkspaceAction(doc, label, (mutation) => {
-      for (const [entry, name] of changed) {
-        const page = doc.getPage(entry.pageId);
+      // Check every page before the first write, after earlier actions settle.
+      const edits: { pageId: string; intents: EditIntent[] }[] = [];
+      for (const [pageId, intents] of byPage) {
+        const page = doc.getPage(pageId);
         if (!page) continue;
-        const intents = [
-          createSetPropertyIntent(
-            { kind: 'node', nodeId: entry.componentSetId as NodeId },
-            { kind: 'node-field', field: 'name' },
-            name,
-          ),
-        ];
-        if (planPageEditIntents(doc, page.id, page.sceneGraph, intents))
-          applyPageEditIntents(doc, mutation, page.id, intents);
+        if (planPageEditIntents(doc, pageId, page.sceneGraph, intents))
+          edits.push({ pageId, intents });
       }
+      for (const edit of edits)
+        applyPageEditIntents(doc, mutation, edit.pageId, edit.intents);
     });
     return { ok: true };
   } catch (error) {
-    const cause = error instanceof AtomicError ? error.cause : error;
-    return invalid(cause instanceof Error ? cause.message : String(cause));
+    const cause =
+      error instanceof AtomicError && error.cause instanceof EditIntentRejectedError
+        ? error.cause
+        : error;
+    return failed(cause instanceof Error ? cause.message : String(cause));
   }
 }
 
 function invalid(message: string): OperationResult {
   return { ok: false, error: { code: 'invalid-name', message } };
+}
+
+function renameComponentIntent(nodeId: NodeId, name: string): EditIntent {
+  return createSetPropertyIntent(
+    { kind: 'node', nodeId },
+    { kind: 'node-field', field: 'name' },
+    name,
+  );
+}
+
+function failed(message: string): OperationResult {
+  return { ok: false, error: { code: 'update-node-failed', message } };
 }

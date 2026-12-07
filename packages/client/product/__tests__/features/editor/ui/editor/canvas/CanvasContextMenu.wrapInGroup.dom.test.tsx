@@ -1,6 +1,6 @@
 import { nodeSceneTargets } from '@repo/engine/scene';
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, screen } from '@testing-library/react';
+import { act, cleanup, screen } from '@testing-library/react';
 import { renderWithDoc } from '../../../../../_test-utils';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import {
@@ -31,7 +31,7 @@ afterEach(() => {
 });
 
 describe('CanvasContextMenu — "Wrap in group" eligibility (meta.canGroup)', () => {
-  it('is eligible for a normal multi-selection sharing a parent', async () => {
+  it('distinguishes same-container, cross-container and root-only selections in the real panel', async () => {
     await renderWithDoc(
       <CanvasContextMenuProvider>
         <Probe />
@@ -44,31 +44,14 @@ describe('CanvasContextMenu — "Wrap in group" eligibility (meta.canGroup)', ()
             ...createNode('rect', {
               transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
             }),
-            id: 'a',
+            id: 'root-a',
           });
           page.sceneGraph.addNode({
             ...createNode('rect', {
               transform: { x: 100, y: 0, width: 10, height: 10, rotation: 0 },
             }),
-            id: 'b',
+            id: 'root-b',
           });
-          useSelectionStore.setState(selectionState(['a', 'b']));
-        },
-      },
-    );
-
-    expect(screen.getByText('can-group')).toBeTruthy();
-  });
-
-  it('is eligible for a CROSS-PARENT multi-selection (nodes in different frames)', async () => {
-    await renderWithDoc(
-      <CanvasContextMenuProvider>
-        <Probe />
-      </CanvasContextMenuProvider>,
-      {
-        setup: (d) => {
-          const page = d.getPages()[0];
-          attachSceneGraph(page.sceneGraph);
           page.sceneGraph.addNode({
             ...createNode('frame', {
               transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
@@ -99,35 +82,23 @@ describe('CanvasContextMenu — "Wrap in group" eligibility (meta.canGroup)', ()
             },
             'fb',
           );
-          // Two rects living in DIFFERENT frames.
-          useSelectionStore.setState(selectionState(['a', 'b']));
-        },
-      },
-    );
-
-    expect(screen.getByText('can-group')).toBeTruthy();
-  });
-
-  it('is NOT eligible when the selection contains a rootOnly node (slice)', async () => {
-    await renderWithDoc(
-      <CanvasContextMenuProvider>
-        <Probe />
-      </CanvasContextMenuProvider>,
-      {
-        setup: (d) => {
-          const page = d.getPages()[0];
-          attachSceneGraph(page.sceneGraph);
           page.sceneGraph.addNode({
             ...createNode('slice', {
               transform: { x: 0, y: 0, width: 40, height: 40, rotation: 0 },
             }),
             id: 's',
           });
-          useSelectionStore.setState(selectionState(['s']));
+          useSelectionStore.setState(selectionState(['root-a', 'root-b']));
         },
       },
     );
 
+    expect(screen.getByText('can-group')).toBeTruthy();
+    act(() => useSelectionStore.setState(selectionState(['s'])));
     expect(screen.getByText('no-group')).toBeTruthy();
+
+    // Different frames must qualify again after a genuinely ineligible selection.
+    act(() => useSelectionStore.setState(selectionState(['a', 'b'])));
+    expect(screen.getByText('can-group')).toBeTruthy();
   });
 });

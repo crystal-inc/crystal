@@ -37,10 +37,11 @@ describe.each(engines)('Browser presentation (%s)', (_engine, open) => {
     await child.locator('#counter').click();
     await expect.poll(() => child.locator('#counter').textContent()).toBe('1');
     const frame = page.frames().find((frame) => frame.parentFrame())!;
-    // Fit width is the default since 1c073ffe3; H applies in Fit viewport.
+    // Fit width is the default; H applies in Fit viewport.
     expect(await page.getByLabel('Preview scale').inputValue()).toBe(
       'fit-width',
     );
+    expect(await page.getByLabel('Preview height').isDisabled()).toBe(true);
     await page.getByLabel('Preview scale').selectOption('fit-viewport');
     await expect.poll(() => frame.evaluate(() => innerHeight)).toBe(700);
     await frame.evaluate(() => scrollTo(0, 300));

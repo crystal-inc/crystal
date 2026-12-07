@@ -3,6 +3,8 @@ name: 'Shipped client compatibility'
 description: 'Preserve released API, sync and persisted-data contracts when evolving Crystal'
 globs: '**/*.{ts,tsx,js,rs,sql,json,yml,yaml}'
 applyTo: '**/*.{ts,tsx,js,rs,sql,json,yml,yaml}'
+paths:
+  - "**/*.{ts,tsx,js,rs,sql,json,yml,yaml}"
 ---
 
 # Preserve shipped clients

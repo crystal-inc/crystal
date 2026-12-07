@@ -146,7 +146,7 @@ describe('PropertyInput — sourceable delegation', () => {
     expect(trigger.getAttribute('value')).toBe('unbound');
   });
 
-  it('routes a sourceable field through SourceablePropertyInput: `25+3` → 28 + stored entry', async () => {
+  it('routes plain numbers and expressions through the real property input', async () => {
     const user = userEvent.setup();
     const { doc } = await renderWithDoc(<div />);
     const { page, rect } = seedRect(doc, 100);
@@ -158,6 +158,17 @@ describe('PropertyInput — sourceable delegation', () => {
     expect(input.getAttribute('aria-label')).toBe('Width');
     expect(input.value).toBe('100');
 
+    await user.click(input);
+    await user.clear(input);
+    await user.type(input, '50');
+    await user.tab();
+
+    await waitFor(() => {
+      const stored = page.sceneGraph.getNode(rect.id);
+      expect(stored?.components.transform.width).toBe(50);
+      expect(stored?.components.valueSources?.sources['transform:width']).toBeUndefined();
+    });
+    expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe('50');
     await user.click(input);
     await user.clear(input);
     await user.type(input, '25+3');
@@ -174,27 +185,6 @@ describe('PropertyInput — sourceable delegation', () => {
     expect(stored?.components.valueSources?.sources).toMatchObject({
       'transform:width': { source: '25+3' },
     });
-  });
-
-  it('a plain number leaves no valueSources entry', async () => {
-    const user = userEvent.setup();
-    const { doc } = await renderWithDoc(<div />);
-    const { page, rect } = seedRect(doc, 100);
-    cleanup();
-    render(<Harness doc={doc} nodeId={rect.id} />);
-
-    const input = screen.getByLabelText('Width') as HTMLInputElement;
-    await user.click(input);
-    await user.clear(input);
-    await user.type(input, '50');
-    await user.tab();
-
-    await waitFor(() => {
-      const stored = page.sceneGraph.getNode(rect.id);
-      expect(stored?.components.transform.width).toBe(50);
-      expect(stored?.components.valueSources?.sources['transform:width']).toBeUndefined();
-    });
-    expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe('50');
   });
 
   it('a pure-reference binding still shows the token pill (owned by PropertyInput), no `=` glyph', async () => {

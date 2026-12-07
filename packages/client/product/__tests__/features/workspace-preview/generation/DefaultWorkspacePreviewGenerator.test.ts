@@ -122,19 +122,10 @@ describe('DefaultWorkspacePreviewGenerator', () => {
         sourceRevision: 'revision-1',
         firstPageId: 'page-1',
         at: 100,
+        rendererVersion: '8:dark',
       }),
     );
     expect(f.repository.getManifest).not.toHaveBeenCalled();
-  });
-
-  it('bakes the dark default canvas into workspace previews', async () => {
-    const f = fixture();
-
-    await f.generator.generateSnapshot(checkpoint());
-
-    expect(f.repository.markStale).toHaveBeenCalledWith(
-      expect.objectContaining({ rendererVersion: '8:dark' }),
-    );
     expect(f.renderer.render).toHaveBeenCalledWith(
       expect.objectContaining({ background: '#2a2a2a' }),
     );
@@ -184,7 +175,7 @@ describe('DefaultWorkspacePreviewGenerator', () => {
     );
   });
 
-  it('returns the durable throttle deadline from a recently generated manifest', async () => {
+  it('reports the durable throttle deadline and bypasses it only for a final flush', async () => {
     const f = fixture({
       markStale: vi.fn(async () => manifest({ generatedAt: 50 })),
     });
@@ -194,6 +185,13 @@ describe('DefaultWorkspacePreviewGenerator', () => {
       retryAt: 60_050,
     });
     expect(f.repository.beginGeneration).not.toHaveBeenCalled();
+
+    await expect(
+      f.generator.generateSnapshot(checkpoint(), {
+        bypassMinInterval: true,
+      }),
+    ).resolves.toEqual({ status: 'committed' });
+    expect(f.repository.beginGeneration).toHaveBeenCalledOnce();
   });
 
   it('rebakes a stale preview of the same revision immediately after an appearance change', async () => {
@@ -211,19 +209,6 @@ describe('DefaultWorkspacePreviewGenerator', () => {
       status: 'committed',
     });
     expect(f.renderer.render).toHaveBeenCalledOnce();
-  });
-
-  it('bypasses only the minimum interval for a final lifecycle flush', async () => {
-    const f = fixture({
-      markStale: vi.fn(async () => manifest({ generatedAt: 50 })),
-    });
-
-    await expect(
-      f.generator.generateSnapshot(checkpoint(), {
-        bypassMinInterval: true,
-      }),
-    ).resolves.toEqual({ status: 'committed' });
-    expect(f.repository.beginGeneration).toHaveBeenCalledOnce();
   });
 
   it('skips a manifest already rendered at this revision', async () => {
@@ -289,27 +274,10 @@ describe('DefaultWorkspacePreviewGenerator', () => {
     });
   });
 
-  it('releases the lease on a render failure and stays capturable afterwards', async () => {
-    const f = fixture();
-    vi.mocked(f.renderer.render).mockRejectedValueOnce(
-      new Error('context lost'),
-    );
-
-    await expect(f.generator.generateSnapshot(checkpoint())).rejects.toThrow(
-      'context lost',
-    );
-    expect(f.repository.failGeneration).toHaveBeenCalledOnce();
-    expect(f.repository.commitGeneration).not.toHaveBeenCalled();
-
-    await expect(
-      f.generator.generateSnapshot(checkpoint('revision-2')),
-    ).resolves.toEqual({ status: 'committed' });
-  });
-
-  it('never settles a failed lease before the generator clock used to acquire it', async () => {
+  it('releases a failed lease without backdating it and stays capturable afterwards', async () => {
     let now = 100;
     const f = fixture({}, () => now);
-    vi.mocked(f.renderer.render).mockImplementation(async () => {
+    vi.mocked(f.renderer.render).mockImplementationOnce(async () => {
       now = 10;
       throw new Error('context lost');
     });
@@ -317,9 +285,15 @@ describe('DefaultWorkspacePreviewGenerator', () => {
     await expect(f.generator.generateSnapshot(checkpoint())).rejects.toThrow(
       'context lost',
     );
-    expect(f.repository.failGeneration).toHaveBeenCalledWith(
+    expect(f.repository.failGeneration).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ at: 100 }),
     );
+    expect(f.repository.commitGeneration).not.toHaveBeenCalled();
+
+    now = 100;
+    await expect(
+      f.generator.generateSnapshot(checkpoint('revision-2')),
+    ).resolves.toEqual({ status: 'committed' });
   });
 
   it('skips repairing a document still awaiting its authoritative state', async () => {

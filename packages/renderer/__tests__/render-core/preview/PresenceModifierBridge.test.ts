@@ -529,30 +529,6 @@ describe('PresenceModifierBridge', () => {
     },
   );
 
-  it('dispatches resize → setModifierBox with the local box', () => {
-    const { sink, calls } = recordingSink();
-    const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox);
-
-    bridge.apply(presence('resize', [['a', boxOverride(5, 6, 40, 50, 0)]]));
-
-    // Each apply re-applies from a clean slate, then sets the overrides. Committed
-    // parent = root (offset 0), so the world box x/y pass through as local x/y.
-    expect(calls).toEqual([
-      { kind: 'clean' },
-      {
-        kind: 'box',
-        id: 1,
-        x: 5,
-        y: 6,
-        w: 40,
-        h: 50,
-        rotation: 0,
-        skew: 0,
-        flipHorizontal: false,
-      },
-    ]);
-  });
-
   it('resize with a committed-parent offset: world box x/y convert to committed-local', () => {
     const { sink, calls } = recordingSink();
     // Node 'a' committed inside a frame at world (100, 50). The override box x/y are
@@ -766,50 +742,6 @@ describe('PresenceModifierBridge', () => {
     ]);
   });
 
-  it('dispatches rotate → setModifierBox', () => {
-    const { sink, calls } = recordingSink();
-    const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox);
-
-    bridge.apply(presence('rotate', [['a', boxOverride(0, 0, 30, 30, 45)]]));
-
-    expect(calls).toEqual([
-      { kind: 'clean' },
-      {
-        kind: 'box',
-        id: 1,
-        x: 0,
-        y: 0,
-        w: 30,
-        h: 30,
-        rotation: 45,
-        skew: 0,
-        flipHorizontal: false,
-      },
-    ]);
-  });
-
-  it('dispatches scale → setModifierBox', () => {
-    const { sink, calls } = recordingSink();
-    const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox);
-
-    bridge.apply(presence('scale', [['a', boxOverride(1, 2, 80, 90, 10)]]));
-
-    expect(calls).toEqual([
-      { kind: 'clean' },
-      {
-        kind: 'box',
-        id: 1,
-        x: 1,
-        y: 2,
-        w: 80,
-        h: 90,
-        rotation: 10,
-        skew: 0,
-        flipHorizontal: false,
-      },
-    ]);
-  });
-
   it('fills every box field from the committed base when the override omits the transform', () => {
     const { sink, calls } = recordingSink();
     const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox);
@@ -834,7 +766,7 @@ describe('PresenceModifierBridge', () => {
     ]);
   });
 
-  it('dispatches corner-radius (scalar) → setModifierCorner as a 4-tuple', () => {
+  it('sends scalar and per-corner radius through their exact modifier tuples', () => {
     const { sink, calls } = recordingSink();
     const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox);
 
@@ -843,18 +775,18 @@ describe('PresenceModifierBridge', () => {
         ['a', { cornerRadius: { cornerRadius: uniformValue(8) } }],
       ]),
     );
-
     expect(calls).toEqual([
       { kind: 'clean' },
       { kind: 'corner', id: 1, r0: 8, r1: 8, r2: 8, r3: 8 },
     ]);
-  });
+    calls.length = 0;
 
-  it('dispatches corner-radius (per-corner tuple) → setModifierCorner verbatim', () => {
-    const { sink, calls } = recordingSink();
-    const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox);
-
-    bridge.apply(
+    const tupleBridge = createPresenceModifierBridge(
+      sink,
+      resolver,
+      baseLocalBox,
+    );
+    tupleBridge.apply(
       presence('corner-radius', [
         [
           'a',
@@ -871,24 +803,9 @@ describe('PresenceModifierBridge', () => {
         ],
       ]),
     );
-
     expect(calls).toEqual([
       { kind: 'clean' },
       { kind: 'corner', id: 1, r0: 1, r1: 2, r2: 3, r3: 4 },
-    ]);
-  });
-
-  it('dispatches drag → setModifier with the translation delta (world override − committed)', () => {
-    const { sink, calls } = recordingSink();
-    const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox);
-
-    // base a = (10, 20); WORLD override (15, 26), committed parent = root (offset 0)
-    // → delta = world − offset − base = (5, 6).
-    bridge.apply(presence('drag', [['a', boxOverride(15, 26, 40, 50, 0)]]));
-
-    expect(calls).toEqual([
-      { kind: 'clean' },
-      { kind: 'modifier', id: 1, tx: 5, ty: 6 },
     ]);
   });
 
@@ -917,19 +834,6 @@ describe('PresenceModifierBridge', () => {
     ]);
   });
 
-  it('drag with no committed-parent offset (root default): world override = plain delta off base', () => {
-    const { sink, calls } = recordingSink();
-    // Default committedParentOffset = root (0, 0): tx = world − base.
-    const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox);
-
-    bridge.apply(presence('drag', [['a', boxOverride(15, 26, 40, 50, 0)]]));
-
-    expect(calls).toEqual([
-      { kind: 'clean' },
-      { kind: 'modifier', id: 1, tx: 5, ty: 6 },
-    ]);
-  });
-
   it('drag override with no transform component → zero translation (tx/ty 0)', () => {
     const { sink, calls } = recordingSink();
     const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox);
@@ -944,25 +848,37 @@ describe('PresenceModifierBridge', () => {
     ]);
   });
 
-  it('emits one modifier call per overridden id for multi-id gestures', () => {
+  it('sends local boxes for resize, rotate and scale and skips unresolvable ids', () => {
     const { sink, calls } = recordingSink();
+    const unknownOnly = createPresenceModifierBridge(
+      sink,
+      resolver,
+      baseLocalBox,
+    );
+    unknownOnly.apply(
+      presence('resize', [['unknown', boxOverride(0, 0, 10, 10, 0)]]),
+    );
+    expect(calls).toEqual([{ kind: 'clean' }]);
+    calls.length = 0;
+
     const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox);
 
     bridge.apply(
       presence('resize', [
-        ['a', boxOverride(0, 0, 10, 10, 0)],
+        ['a', boxOverride(5, 6, 40, 50, 0)],
         ['b', boxOverride(5, 5, 20, 20, 0)],
+        ['unknown', boxOverride(30, 30, 10, 10, 0)],
       ]),
     );
 
-    expect(calls).toContainEqual({ kind: 'clean' });
+    expect(calls[0]).toEqual({ kind: 'clean' });
     expect(calls).toContainEqual({
       kind: 'box',
       id: 1,
-      x: 0,
-      y: 0,
-      w: 10,
-      h: 10,
+      x: 5,
+      y: 6,
+      w: 40,
+      h: 50,
       rotation: 0,
       skew: 0,
       flipHorizontal: false,
@@ -978,20 +894,59 @@ describe('PresenceModifierBridge', () => {
       skew: 0,
       flipHorizontal: false,
     });
-    // Exactly: one clean + two boxes.
+    // Exactly: one clean + two boxes, with no call for an unknown id.
     expect(calls).toHaveLength(3);
-  });
-
-  it('cleans on null presence (gesture ended)', () => {
-    const { sink, calls } = recordingSink();
-    const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox);
-
-    // First a live edit, then end it.
-    bridge.apply(presence('resize', [['a', boxOverride(0, 0, 10, 10, 0)]]));
     calls.length = 0;
     bridge.apply(null);
-
     expect(calls).toEqual([{ kind: 'clean' }]);
+    calls.length = 0;
+
+    const rotateBridge = createPresenceModifierBridge(
+      sink,
+      resolver,
+      baseLocalBox,
+    );
+    rotateBridge.apply(
+      presence('rotate', [['a', boxOverride(0, 0, 30, 30, 45)]]),
+    );
+    expect(calls).toEqual([
+      { kind: 'clean' },
+      {
+        kind: 'box',
+        id: 1,
+        x: 0,
+        y: 0,
+        w: 30,
+        h: 30,
+        rotation: 45,
+        skew: 0,
+        flipHorizontal: false,
+      },
+    ]);
+    calls.length = 0;
+
+    const scaleBridge = createPresenceModifierBridge(
+      sink,
+      resolver,
+      baseLocalBox,
+    );
+    scaleBridge.apply(
+      presence('scale', [['a', boxOverride(1, 2, 80, 90, 10)]]),
+    );
+    expect(calls).toEqual([
+      { kind: 'clean' },
+      {
+        kind: 'box',
+        id: 1,
+        x: 1,
+        y: 2,
+        w: 80,
+        h: 90,
+        rotation: 10,
+        skew: 0,
+        flipHorizontal: false,
+      },
+    ]);
   });
 
   it('does not re-emit clean for repeated null applies (idle)', () => {
@@ -1006,19 +961,7 @@ describe('PresenceModifierBridge', () => {
     expect(calls).toEqual([{ kind: 'clean' }]);
   });
 
-  it('skips ids the resolver cannot intern', () => {
-    const { sink, calls } = recordingSink();
-    const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox);
-
-    bridge.apply(
-      presence('resize', [['unknown', boxOverride(0, 0, 10, 10, 0)]]),
-    );
-
-    // Only the clean fired — the unresolvable id produced no box call.
-    expect(calls).toEqual([{ kind: 'clean' }]);
-  });
-
-  it('skips a drag id whose base box is unknown (no delta computable)', () => {
+  it('skips drag without a base box and resize without either source of dimensions', () => {
     const { sink, calls } = recordingSink();
     const bridge = createPresenceModifierBridge(
       sink,
@@ -1027,22 +970,15 @@ describe('PresenceModifierBridge', () => {
     );
 
     bridge.apply(presence('drag', [['a', boxOverride(15, 26, 40, 50, 0)]]));
-
     expect(calls).toEqual([{ kind: 'clean' }]);
-  });
+    calls.length = 0;
 
-  it('skips a box dispatch when the override omits the transform AND the base is unknown', () => {
-    const { sink, calls } = recordingSink();
-    // base resolver returns undefined → no fallback dims available, and the
-    // override carries no transform → nothing supplies the box dims.
-    const bridge = createPresenceModifierBridge(
+    const resizeBridge = createPresenceModifierBridge(
       sink,
       resolver,
       () => undefined,
     );
-
-    bridge.apply(presence('resize', [['a', {}]]));
-
+    resizeBridge.apply(presence('resize', [['a', {}]]));
     expect(calls).toEqual([{ kind: 'clean' }]);
   });
 });
@@ -1086,20 +1022,6 @@ describe('PresenceModifierBridge — frame-to-frame diffing (P0 #20)', () => {
     expect(calls.slice(1)).toEqual([
       { kind: 'corner', id: 1, r0: 8, r1: 8, r2: 8, r3: 8 },
     ]);
-  });
-
-  it('re-applying an identical presence on the next frame emits zero FFI calls', () => {
-    const { sink, calls } = recordingSink();
-    const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox);
-
-    bridge.apply(presence('drag', [['a', boxOverride(15, 26, 40, 50, 0)]]));
-    calls.length = 0;
-
-    // A FRESH presence object (as a gesture would republish on a frame with no
-    // pointer movement) carrying byte-identical values.
-    bridge.apply(presence('drag', [['a', boxOverride(15, 26, 40, 50, 0)]]));
-
-    expect(calls).toEqual([]);
   });
 
   it('only the changed node among three gets re-dispatched; the other two stay silent', () => {
@@ -1194,30 +1116,30 @@ describe('PresenceModifierBridge — frame-to-frame diffing (P0 #20)', () => {
     ]);
   });
 
-  it('end of gesture after several unchanged frames still cleans exactly once', () => {
+  it('sends a single changed drag delta after idle frames and cleans once on completion', () => {
     const { sink, calls } = recordingSink();
     const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox);
 
+    // Every frame carries a fresh presence object, even when the pointer is still.
     bridge.apply(presence('drag', [['a', boxOverride(15, 26, 40, 50, 0)]]));
-    bridge.apply(presence('drag', [['a', boxOverride(15, 26, 40, 50, 0)]]));
-    bridge.apply(presence('drag', [['a', boxOverride(15, 26, 40, 50, 0)]]));
+    expect(calls).toEqual([
+      { kind: 'clean' },
+      { kind: 'modifier', id: 1, tx: 5, ty: 6 },
+    ]);
     calls.length = 0;
+    for (let frame = 0; frame < 2; frame++) {
+      bridge.apply(presence('drag', [['a', boxOverride(15, 26, 40, 50, 0)]]));
+      expect(calls).toEqual([]);
+    }
 
-    bridge.apply(null);
-
-    expect(calls).toEqual([{ kind: 'clean' }]);
-  });
-
-  it('a value change after several unchanged frames still emits exactly one call, no clean', () => {
-    const { sink, calls } = recordingSink();
-    const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox);
-
-    bridge.apply(presence('drag', [['a', boxOverride(15, 26, 40, 50, 0)]]));
-    bridge.apply(presence('drag', [['a', boxOverride(15, 26, 40, 50, 0)]]));
+    bridge.apply(presence('drag', [['a', boxOverride(20, 26, 40, 50, 0)]]));
+    expect(calls).toEqual([{ kind: 'modifier', id: 1, tx: 10, ty: 6 }]);
     calls.length = 0;
 
     bridge.apply(presence('drag', [['a', boxOverride(20, 26, 40, 50, 0)]]));
-
-    expect(calls).toEqual([{ kind: 'modifier', id: 1, tx: 10, ty: 6 }]);
+    expect(calls).toEqual([]);
+    bridge.apply(null);
+    bridge.apply(null);
+    expect(calls).toEqual([{ kind: 'clean' }]);
   });
 });

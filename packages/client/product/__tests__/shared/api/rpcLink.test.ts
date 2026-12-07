@@ -7,6 +7,7 @@ import {
   type RpcSessionAuthority,
 } from '@/features/auth/authSession';
 import { createPasswordAuthApi } from '@/features/auth/api/passwordAuthApi';
+import { readKeptRefresh } from '@/features/auth/refreshRecovery';
 import {
   BASE_URL,
   createFakeAuthServer,
@@ -320,19 +321,30 @@ describe('a bearer session behind the RPC link', () => {
     expect(keychain.stored()).toBeNull();
   });
 
-  // An unreachable refresh is temporary (d3d27fa96): the session stays signed in and retries.
-  it('keeps the session and the token when the refresh cannot reach the server', async () => {
-    const { session, keychain, call, takeRefreshOffline } = await wokenFromSleep();
+  it('fails the RPC while offline and retains the signed-in session and pending refresh', async () => {
+    const { session, keychain, call, server, takeRefreshOffline } =
+      await wokenFromSleep();
+    const signedIn = session.getSnapshot();
+    expect(signedIn.status).toBe('authenticated');
     const kept = keychain.stored();
+    if (kept === null) throw new Error('The signed-in session has no refresh token');
+    const received = server.received.length;
     takeRefreshOffline();
 
-    await expect(call()).rejects.toBeDefined();
+    await expect(call()).rejects.toThrow('AUTH_REFRESH_TEMPORARILY_UNAVAILABLE');
 
-    expect(session.getSnapshot().status).toBe('authenticated');
+    expect(server.received.slice(received)).toEqual([
+      'POST /rpc/agent/listSessions',
+    ]);
+    expect(session.getSnapshot()).toEqual(signedIn);
+    const pending = keychain.stored();
+    if (pending === null) throw new Error('The failed refresh was discarded');
+    expect(readKeptRefresh(pending)).toEqual({
+      token: kept,
+      attemptId: expect.any(String),
+    });
     await expect(session.getRequestAuthorization()).rejects.toThrow(
       'AUTH_REFRESH_TEMPORARILY_UNAVAILABLE',
     );
-    // Kept with the claimed attempt (2f76f2dc3), so its retry presents the same nonce.
-    expect(JSON.parse(keychain.stored()!).token).toBe(kept);
   });
 });

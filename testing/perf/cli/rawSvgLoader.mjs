@@ -3,36 +3,38 @@ import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { URL } from 'node:url';
 
-// The real editor imports cursor SVGs as Vite ?raw modules and bundled assets
-// (fonts) as ?url modules. The headless perf runner uses Node directly, so teach
-// only this runner those two imports: ?raw is the file's text, ?url its address.
+// The real editor imports assets through Vite. Model its cursor text and bundled
+// font URLs when the headless perf runner loads that same editor through Node.
 const PRODUCTION_ENV = '({DEV:false,PROD:true,MODE:"production"})';
-
-function moduleExporting(value) {
-  const source = `export default ${JSON.stringify(value)};`;
-  return {
-    url: `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`,
-    shortCircuit: true,
-  };
-}
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
-    if (specifier.endsWith('?url')) {
-      const resolved = nextResolve(specifier.slice(0, -'?url'.length), context);
-      return moduleExporting(resolved.url);
-    }
     if (!specifier.endsWith('.svg?raw')) {
       return nextResolve(specifier, context);
     }
     const svg = readFileSync(new URL(specifier, context.parentURL), 'utf8');
-    return moduleExporting(svg);
+    const source = `export default ${JSON.stringify(svg)};`;
+    return {
+      url: `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`,
+      shortCircuit: true,
+    };
   },
   // Product modules read Vite's `import.meta.env` build constants, some of
   // them at module scope. Node defines no such object, so give this runner the
   // values a production build has: every DEV-only branch stays off, which is
   // also what keeps the measured path the shipped one.
   load(url, context, nextLoad) {
+    if (url.startsWith('file:') && url.endsWith('.ttf?url')) {
+      const asset = new URL(url);
+      asset.search = '';
+      const fontUrl = `data:font/ttf;base64,${readFileSync(asset).toString('base64')}`;
+      return {
+        format: 'module',
+        source: `export default ${JSON.stringify(fontUrl)};`,
+        shortCircuit: true,
+      };
+    }
+
     const loaded = nextLoad(url, context);
     if (
       !url.startsWith('file:') ||

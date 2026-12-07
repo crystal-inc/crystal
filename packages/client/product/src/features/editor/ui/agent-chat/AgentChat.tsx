@@ -52,7 +52,7 @@ import {
   AiNotices,
   aiNoticesDescriptionId,
 } from '@/features/editor/ui/ai';
-import type { useWorkspaceProjects } from '@/features/editor/core/code-projects/useWorkspaceProjects';
+import type { useWorkspaceProjects } from '@/features/editor/core/code-projects/mutations/useWorkspaceProjects';
 import { AgentChatAttachmentMenu } from './AgentChatAttachmentMenu';
 import { AgentChatProjects } from './AgentChatProjects';
 import {
@@ -997,6 +997,8 @@ function ToolCard({
 }
 
 function photoCredits(item: Extract<AgentChatItemView, { kind: 'tool' }>) {
+  // The single `photoAttribution` predates thumbnails; read both as the list's
+  // attribution, whose thumbnail is optional.
   const photos: readonly Readonly<AgentPhotoAttribution>[] = item
     .photoAttributions?.length
     ? item.photoAttributions

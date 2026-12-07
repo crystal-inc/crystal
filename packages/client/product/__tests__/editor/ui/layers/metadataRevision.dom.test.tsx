@@ -138,7 +138,7 @@ describe('Layers canonical metadata revision', () => {
     expect(graph.getNode(visible.id)?.type).toBe('ellipse');
   });
 
-  it('refreshes hierarchy ordering and a same-ID node recreation', async () => {
+  it('refreshes reordered and recreated layers and revokes position-only optimization after a rejected publication', async () => {
     const rendered = await mountTree((doc) => {
       const graph = doc.getPages()[0]!.sceneGraph;
       graph.addNode({
@@ -186,6 +186,22 @@ describe('Layers canonical metadata revision', () => {
         .getByRole('treeitem', { name: 'Recreated' })
         .getAttribute('aria-level'),
     ).toBe('1');
+
+    expect(graph.hasCompleteShadowProjection()).toBe(true);
+    projection.mockClear();
+    act(() => graph.updateComponent('a', 'transform', { x: 10 }));
+    expect(projection).not.toHaveBeenCalled();
+
+    const raw = rendered.doc.getPages()[0]!.yNodes.get('a')!;
+    expect(() =>
+      act(() => raw.set(TRANSFORM_BASIS, { rotation: 'bad', skew: 0 })),
+    ).toThrow();
+    act(() => raw.set(TRANSFORM_BASIS, { rotation: 0, skew: 0 }));
+    expect(graph.hasCompleteShadowProjection()).toBe(false);
+    projection.mockClear();
+    act(() => graph.updateComponent('a', 'transform', { x: 20 }));
+    expect(projection).toHaveBeenCalled();
+    expect(graph.getNode('a')?.components.transform.x).toBe(20);
   });
 
   it('updates a layer name without remeasuring off-screen fixed-height rows', async () => {
@@ -291,25 +307,6 @@ describe('Layers canonical metadata revision', () => {
     expect(
       screen.queryByRole('treeitem', { name: 'Foreign renamed' }),
     ).toBeNull();
-  });
-
-  it('revokes ordinary optimization after a rejected shadow publication', async () => {
-    const rendered = await mountTree((doc) =>
-      doc
-        .getPages()[0]!
-        .sceneGraph.addNode({ ...createTestNode('rect'), id: 'a' }),
-    );
-    const page = rendered.doc.getPages()[0]!,
-      graph = page.sceneGraph,
-      raw = page.yNodes.get('a')!;
-    expect(() =>
-      act(() => raw.set(TRANSFORM_BASIS, { rotation: 'bad', skew: 0 })),
-    ).toThrow();
-    act(() => raw.set(TRANSFORM_BASIS, { rotation: 0, skew: 0 }));
-    expect(graph.hasCompleteShadowProjection()).toBe(false);
-    projection.mockClear();
-    act(() => graph.updateComponent('a', 'transform', { x: 20 }));
-    expect(projection).toHaveBeenCalled();
   });
 });
 

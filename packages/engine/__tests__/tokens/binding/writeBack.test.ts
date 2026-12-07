@@ -105,7 +105,7 @@ describe('writeResolvedValue', () => {
       },
     );
 
-    it('writes width', () => {
+    it('writes sizing, placement and appearance without replacing sibling values', () => {
       const graph = createStandaloneSceneGraph();
       const id = addRect(graph);
       writeResolvedValue(
@@ -114,57 +114,62 @@ describe('writeResolvedValue', () => {
         { kind: 'transform', field: 'width' },
         dim(250),
       );
-      expect(graph.getNode(id)?.components.transform.width).toBe(250);
-    });
-
-    it('writes x', () => {
-      const graph = createStandaloneSceneGraph();
-      const id = addRect(graph);
+      expect(graph.getNode(id)?.components.transform).toMatchObject({
+        width: 250,
+        x: 10,
+      });
       writeResolvedValue(graph, id, { kind: 'transform', field: 'x' }, dim(42));
-      expect(graph.getNode(id)?.components.transform.x).toBe(42);
-    });
-  });
+      expect(graph.getNode(id)?.components.transform).toMatchObject({
+        width: 250,
+        x: 42,
+      });
 
-  describe('appearance', () => {
-    it('writes opacity', () => {
-      const graph = createStandaloneSceneGraph();
-      const id = addRect(graph);
       writeResolvedValue(
         graph,
         id,
         { kind: 'appearance', field: 'opacity' },
         dim(0.5),
       );
-      expect(graph.getNode(id)?.components.appearance.opacity).toBe(0.5);
-    });
-  });
-
-  describe('appearance-visibility', () => {
-    it('writes visible', () => {
-      const graph = createStandaloneSceneGraph();
-      const id = addRect(graph);
+      expect(graph.getNode(id)?.components.appearance).toMatchObject({
+        opacity: 0.5,
+        visible: true,
+      });
       writeResolvedValue(
         graph,
         id,
         { kind: 'appearance-visibility' },
         bool(false),
       );
-      expect(graph.getNode(id)?.components.appearance.visible).toBe(false);
+      expect(graph.getNode(id)?.components.appearance).toMatchObject({
+        opacity: 0.5,
+        visible: false,
+      });
     });
   });
 
   describe('fill', () => {
-    it('writes paint as solid color by referenceId', () => {
+    it('writes fill paint and opacity only to the addressed row', () => {
       const graph = createStandaloneSceneGraph();
-      const id = addRect(graph, {
-        fills: [
-          {
-            paint: { type: 'solid', color: BLACK },
-            opacity: 1,
-            visible: true,
-            referenceId: 'f1',
-          },
-        ],
+      const original: Fill = {
+        paint: { type: 'solid', color: BLACK },
+        opacity: 1,
+        visible: true,
+        referenceId: 'f1',
+      };
+      const id = addRect(graph, { fills: [original] });
+      const fills = () => graph.getNode(id)?.components.fills?.fills;
+      const version = graph.getVersion();
+      writeResolvedValue(
+        graph,
+        id,
+        { kind: 'fill', fillKey: 'missing', field: 'paint' },
+        color(RED),
+      );
+      expect(graph.getVersion()).toBe(version);
+      expect(fills()).toHaveLength(1);
+      expect(fills()?.[0]?.paint).toEqual({
+        type: 'solid',
+        color: { r: 0, g: 0, b: 0, a: 1 },
       });
 
       writeResolvedValue(
@@ -173,135 +178,66 @@ describe('writeResolvedValue', () => {
         { kind: 'fill', fillKey: 'f1', field: 'paint' },
         color(RED),
       );
-
-      const fill = graph.getNode(id)?.components.fills?.fills[0];
-      expect(fill?.paint).toEqual({ type: 'solid', color: RED });
-    });
-
-    it('writes fill opacity by referenceId', () => {
-      const graph = createStandaloneSceneGraph();
-      const id = addRect(graph, {
-        fills: [
-          {
-            paint: { type: 'solid', color: BLACK },
-            opacity: 1,
-            visible: true,
-            referenceId: 'f1',
-          },
-        ],
+      expect(fills()).toHaveLength(1);
+      expect(fills()?.[0]).toMatchObject({
+        ...original,
+        paint: { type: 'solid', color: RED },
       });
-
       writeResolvedValue(
         graph,
         id,
         { kind: 'fill', fillKey: 'f1', field: 'opacity' },
         dim(0.3),
       );
-
-      expect(graph.getNode(id)?.components.fills?.fills[0]?.opacity).toBe(0.3);
-    });
-
-    it('does not change fills without matching referenceId', () => {
-      const graph = createStandaloneSceneGraph();
-      const originalFill: Fill = {
-        paint: { type: 'solid', color: BLACK },
-        opacity: 1,
-        visible: true,
-        referenceId: 'f2',
-      };
-      const id = addRect(graph, { fills: [originalFill] });
-
-      writeResolvedValue(
-        graph,
-        id,
-        { kind: 'fill', fillKey: 'f1', field: 'paint' },
-        color(RED),
-      );
-
-      const fill = graph.getNode(id)?.components.fills?.fills[0];
-      expect(fill?.paint).toEqual(originalFill.paint);
+      expect(fills()).toHaveLength(1);
+      expect(fills()?.[0]).toMatchObject({
+        ...original,
+        paint: { type: 'solid', color: RED },
+        opacity: 0.3,
+      });
     });
   });
 
   describe('stroke', () => {
-    it('writes stroke paint by referenceId', () => {
+    it('writes paint, width and opacity while preserving the other stroke fields', () => {
       const graph = createStandaloneSceneGraph();
-      const id = addRect(graph, {
-        strokes: [
-          {
-            paint: { type: 'solid', color: BLACK },
-            weight: uniformValue(1),
-            opacity: 1,
-            position: 'center',
-            visible: true,
-            referenceId: 's1',
-          },
-        ],
-      });
-
+      const original: Stroke = {
+        paint: { type: 'solid', color: BLACK },
+        weight: uniformValue(1),
+        opacity: 1,
+        position: 'center',
+        visible: true,
+        referenceId: 's1',
+      };
+      const id = addRect(graph, { strokes: [original] });
+      const strokes = () => graph.getNode(id)?.components.strokes?.strokes;
+      const red = { ...original, paint: { type: 'solid', color: RED } };
       writeResolvedValue(
         graph,
         id,
         { kind: 'stroke', strokeKey: 's1', field: 'paint' },
         color(RED),
       );
-
-      const stroke = graph.getNode(id)?.components.strokes?.strokes[0];
-      expect(stroke?.paint).toEqual({ type: 'solid', color: RED });
-    });
-
-    it('writes stroke width by referenceId', () => {
-      const graph = createStandaloneSceneGraph();
-      const id = addRect(graph, {
-        strokes: [
-          {
-            paint: { type: 'solid', color: BLACK },
-            weight: uniformValue(1),
-            opacity: 1,
-            position: 'center',
-            visible: true,
-            referenceId: 's1',
-          },
-        ],
-      });
-
+      expect(strokes()?.[0]).toMatchObject(red);
       writeResolvedValue(
         graph,
         id,
         { kind: 'stroke', strokeKey: 's1', field: 'width' },
         dim(5),
       );
-
-      expect(graph.getNode(id)?.components.strokes?.strokes[0]?.weight).toEqual(
-        uniformValue(5),
-      );
-    });
-
-    it('writes stroke opacity by referenceId', () => {
-      const graph = createStandaloneSceneGraph();
-      const id = addRect(graph, {
-        strokes: [
-          {
-            paint: { type: 'solid', color: BLACK },
-            weight: uniformValue(1),
-            opacity: 1,
-            position: 'center',
-            visible: true,
-            referenceId: 's1',
-          },
-        ],
-      });
-
+      expect(strokes()?.[0]).toMatchObject({ ...red, weight: uniformValue(5) });
       writeResolvedValue(
         graph,
         id,
         { kind: 'stroke', strokeKey: 's1', field: 'opacity' },
         dim(0.7),
       );
-
-      expect(graph.getNode(id)?.components.strokes?.strokes[0]?.opacity).toBe(
-        0.7,
-      );
+      expect(strokes()).toHaveLength(1);
+      expect(strokes()?.[0]).toMatchObject({
+        ...red,
+        weight: uniformValue(5),
+        opacity: 0.7,
+      });
     });
 
     it('self-heals: writes stroke width onto an UNSTAMPED stroke, adopting the target key', () => {
@@ -328,7 +264,9 @@ describe('writeResolvedValue', () => {
         dim(8),
       );
 
-      const stroke = graph.getNode(id)?.components.strokes?.strokes[0];
+      const strokes = graph.getNode(id)?.components.strokes?.strokes;
+      expect(strokes).toHaveLength(1);
+      const stroke = strokes?.[0];
       expect(stroke?.weight).toEqual(uniformValue(8));
       // The item adopted the target key so subsequent lookups stay stable.
       expect(stroke?.referenceId).toBe('fabricated');
@@ -336,84 +274,78 @@ describe('writeResolvedValue', () => {
   });
 
   describe('effect', () => {
-    it('writes effect color by referenceId', () => {
+    it('writes only the addressed effect fields and initializes a missing offset', () => {
       const graph = createStandaloneSceneGraph();
-      const id = addRect(graph, {
-        effects: [
-          {
-            type: 'dropShadow',
-            visible: true,
-            radius: 4,
-            color: { r: 0, g: 0, b: 0, a: 0.25 },
-            offset: { x: 0, y: 4 },
-            referenceId: 'e1',
-          },
-        ],
-      });
-
+      const original: BuiltinEffect = {
+        type: 'dropShadow',
+        visible: true,
+        radius: 4,
+        color: { r: 0, g: 0, b: 0, a: 0.25 },
+        offset: { x: 0, y: 4 },
+        referenceId: 'e1',
+      };
+      const id = addRect(graph, { effects: [original] });
+      const effects = () => graph.getNode(id)?.components.effects?.effects;
+      const version = graph.getVersion();
+      writeResolvedValue(
+        graph,
+        id,
+        { kind: 'effect', effectKey: 'missing', field: 'radius' },
+        dim(99),
+      );
+      expect(graph.getVersion()).toBe(version);
+      expect(effects()).toHaveLength(1);
+      expect(effects()?.[0]).toMatchObject({ radius: 4, referenceId: 'e1' });
       writeResolvedValue(
         graph,
         id,
         { kind: 'effect', effectKey: 'e1', field: 'color' },
         color(RED),
       );
-
-      expect((graph.getNode(id)?.components.effects?.effects[0] as BuiltinEffect | undefined)?.color).toEqual(
-        RED,
-      );
-    });
-
-    it('writes effect radius by referenceId', () => {
-      const graph = createStandaloneSceneGraph();
-      const id = addRect(graph, {
-        effects: [
-          { type: 'dropShadow', visible: true, radius: 4, referenceId: 'e1' },
-        ],
-      });
-
-      writeResolvedValue(
-        graph,
-        id,
-        { kind: 'effect', effectKey: 'e1', field: 'radius' },
-        dim(12),
-      );
-
-      expect((graph.getNode(id)?.components.effects?.effects[0] as BuiltinEffect | undefined)?.radius).toBe(
-        12,
-      );
-    });
-
-    it('writes effect offsetX by referenceId', () => {
-      const graph = createStandaloneSceneGraph();
-      const id = addRect(graph, {
-        effects: [
-          {
-            type: 'dropShadow',
-            visible: true,
-            radius: 4,
-            offset: { x: 0, y: 4 },
-            referenceId: 'e1',
-          },
-        ],
-      });
-
+      expect(effects()?.[0]).toMatchObject({ ...original, color: RED });
       writeResolvedValue(
         graph,
         id,
         { kind: 'effect', effectKey: 'e1', field: 'offsetX' },
         dim(10),
       );
+      expect(effects()).toHaveLength(1);
+      expect(effects()?.[0]).toMatchObject({
+        ...original,
+        color: RED,
+        offset: { x: 10, y: 4 },
+      });
 
-      const effect = graph.getNode(id)?.components.effects?.effects[0] as
-        | BuiltinEffect
-        | undefined;
-      expect(effect?.offset?.x).toBe(10);
-      expect(effect?.offset?.y).toBe(4);
-    });
+      const plain = addRect(graph, {
+        effects: [
+          { type: 'dropShadow', visible: true, radius: 4, referenceId: 'e1' },
+        ],
+      });
+      const plainEffect = () =>
+        graph.getNode(plain)?.components.effects?.effects[0] as
+          | BuiltinEffect
+          | undefined;
+      expect(plainEffect()?.offset).toBeUndefined();
+      writeResolvedValue(
+        graph,
+        plain,
+        { kind: 'effect', effectKey: 'e1', field: 'radius' },
+        dim(12),
+      );
+      expect(plainEffect()?.radius).toBe(12);
+      writeResolvedValue(
+        graph,
+        plain,
+        { kind: 'effect', effectKey: 'e1', field: 'spread' },
+        dim(3),
+      );
+      expect(plainEffect()).toMatchObject({
+        radius: 12,
+        spread: 3,
+        referenceId: 'e1',
+      });
 
-    it('writes effect offsetY with no existing offset (defaults x to 0)', () => {
-      const graph = createStandaloneSceneGraph();
-      const id = addRect(graph, {
+      const blur = addRect(graph, {
         effects: [
           { type: 'blur', visible: true, radius: 4, referenceId: 'e1' },
         ],
@@ -421,51 +353,15 @@ describe('writeResolvedValue', () => {
 
       writeResolvedValue(
         graph,
-        id,
+        blur,
         { kind: 'effect', effectKey: 'e1', field: 'offsetY' },
         dim(8),
       );
 
-      const effect = graph.getNode(id)?.components.effects?.effects[0] as
+      const effect = graph.getNode(blur)?.components.effects?.effects[0] as
         | BuiltinEffect
         | undefined;
       expect(effect?.offset).toEqual({ x: 0, y: 8 });
-    });
-
-    it('writes effect spread by referenceId', () => {
-      const graph = createStandaloneSceneGraph();
-      const id = addRect(graph, {
-        effects: [
-          { type: 'dropShadow', visible: true, radius: 4, referenceId: 'e1' },
-        ],
-      });
-
-      writeResolvedValue(
-        graph,
-        id,
-        { kind: 'effect', effectKey: 'e1', field: 'spread' },
-        dim(3),
-      );
-
-      expect((graph.getNode(id)?.components.effects?.effects[0] as BuiltinEffect | undefined)?.spread).toBe(3);
-    });
-
-    it('does not change effects without matching referenceId', () => {
-      const graph = createStandaloneSceneGraph();
-      const id = addRect(graph, {
-        effects: [
-          { type: 'dropShadow', visible: true, radius: 4, referenceId: 'e2' },
-        ],
-      });
-
-      writeResolvedValue(
-        graph,
-        id,
-        { kind: 'effect', effectKey: 'e1', field: 'radius' },
-        dim(99),
-      );
-
-      expect((graph.getNode(id)?.components.effects?.effects[0] as BuiltinEffect | undefined)?.radius).toBe(4);
     });
   });
 
@@ -601,66 +497,36 @@ describe('writeResolvedValue', () => {
       expect(strokes[0]?.referenceId).toBe('kA');
       expect(strokes[1]?.referenceId).toBe('kB');
     });
-
-    it('no itemIndex → first-unstamped fallback (single-item self-heal, 8291d49a, unchanged)', () => {
-      // Guards the 8291d49a single-stroke path: with ONE unstamped stroke and
-      // no positional hint, the write still self-heals onto strokes[0].
-      const graph = createStandaloneSceneGraph();
-      const id = addRect(graph, {
-        strokes: [
-          {
-            paint: solid,
-            weight: uniformValue(1),
-            opacity: 1,
-            position: 'center',
-            visible: true,
-          },
-        ],
-      });
-
-      writeResolvedValue(
-        graph,
-        id,
-        { kind: 'stroke', strokeKey: 'sole', field: 'width' },
-        dim(7),
-      );
-
-      const strokes = graph.getNode(id)!.components.strokes!.strokes;
-      expect(strokes[0]?.weight).toEqual(uniformValue(7));
-      expect(strokes[0]?.referenceId).toBe('sole');
-    });
   });
 
   describe('cornerRadius', () => {
-    it('writes all as number', () => {
+    it('clamps a negative uniform radius and preserves the other corners on individual writes', () => {
       const graph = createStandaloneSceneGraph();
       const id = addRect(graph);
+      const read = () =>
+        graph.getNode(id)?.components.cornerRadius?.cornerRadius;
+
       writeResolvedValue(
         graph,
         id,
         { kind: 'cornerRadius', field: 'all' },
         dim(16),
       );
-      expect(graph.getNode(id)?.components.cornerRadius?.cornerRadius).toEqual(
-        uniformValue(16),
+      expect(read()).toEqual(uniformValue(16));
+      writeResolvedValue(
+        graph,
+        id,
+        { kind: 'cornerRadius', field: 'all' },
+        dim(-5),
       );
-    });
-
-    it('converts number to tuple when writing individual corner', () => {
-      const graph = createStandaloneSceneGraph();
-      const id = addRect(graph);
-      graph.updateComponent(id, 'cornerRadius', {
-        cornerRadius: uniformValue(0),
-      });
-
+      expect(read()).toEqual(uniformValue(0));
       writeResolvedValue(
         graph,
         id,
         { kind: 'cornerRadius', field: 'topLeft' },
         dim(8),
       );
-
-      expect(graph.getNode(id)?.components.cornerRadius?.cornerRadius).toEqual(
+      expect(read()).toEqual(
         perCornerValue({
           topLeft: 8,
           topRight: 0,
@@ -668,11 +534,42 @@ describe('writeResolvedValue', () => {
           bottomLeft: 0,
         }),
       );
-    });
 
-    it('preserves existing tuple when writing individual corner', () => {
-      const graph = createStandaloneSceneGraph();
-      const id = addRect(graph);
+      graph.updateComponent(id, 'cornerRadius', {
+        cornerRadius: uniformValue(0),
+      });
+      writeResolvedValue(
+        graph,
+        id,
+        { kind: 'cornerRadius', field: 'bottomLeft' },
+        dim(10),
+      );
+      expect(read()).toEqual(
+        perCornerValue({
+          topLeft: 0,
+          topRight: 0,
+          bottomRight: 0,
+          bottomLeft: 10,
+        }),
+      );
+      graph.updateComponent(id, 'cornerRadius', {
+        cornerRadius: uniformValue(5),
+      });
+      writeResolvedValue(
+        graph,
+        id,
+        { kind: 'cornerRadius', field: 'topRight' },
+        dim(20),
+      );
+      expect(read()).toEqual(
+        perCornerValue({
+          topLeft: 5,
+          topRight: 20,
+          bottomRight: 5,
+          bottomLeft: 5,
+        }),
+      );
+
       graph.updateComponent(id, 'cornerRadius', {
         cornerRadius: perCornerValue({
           topLeft: 4,
@@ -681,85 +578,19 @@ describe('writeResolvedValue', () => {
           bottomLeft: 16,
         }),
       });
-
       writeResolvedValue(
         graph,
         id,
         { kind: 'cornerRadius', field: 'bottomRight' },
         dim(99),
       );
-
-      expect(graph.getNode(id)?.components.cornerRadius?.cornerRadius).toEqual(
+      expect(read()).toEqual(
         perCornerValue({
           topLeft: 4,
           topRight: 8,
           bottomRight: 99,
           bottomLeft: 16,
         }),
-      );
-    });
-
-    it('writes topRight corner', () => {
-      const graph = createStandaloneSceneGraph();
-      const id = addRect(graph);
-      graph.updateComponent(id, 'cornerRadius', {
-        cornerRadius: uniformValue(5),
-      });
-
-      writeResolvedValue(
-        graph,
-        id,
-        { kind: 'cornerRadius', field: 'topRight' },
-        dim(20),
-      );
-
-      expect(graph.getNode(id)?.components.cornerRadius?.cornerRadius).toEqual(
-        perCornerValue({
-          topLeft: 5,
-          topRight: 20,
-          bottomRight: 5,
-          bottomLeft: 5,
-        }),
-      );
-    });
-
-    it('writes bottomLeft corner', () => {
-      const graph = createStandaloneSceneGraph();
-      const id = addRect(graph);
-      graph.updateComponent(id, 'cornerRadius', {
-        cornerRadius: uniformValue(0),
-      });
-
-      writeResolvedValue(
-        graph,
-        id,
-        { kind: 'cornerRadius', field: 'bottomLeft' },
-        dim(10),
-      );
-
-      expect(graph.getNode(id)?.components.cornerRadius?.cornerRadius).toEqual(
-        perCornerValue({
-          topLeft: 0,
-          topRight: 0,
-          bottomRight: 0,
-          bottomLeft: 10,
-        }),
-      );
-    });
-
-    it('clamps negative resolved radii at the canonical model boundary', () => {
-      const graph = createStandaloneSceneGraph();
-      const id = addRect(graph);
-
-      writeResolvedValue(
-        graph,
-        id,
-        { kind: 'cornerRadius', field: 'all' },
-        dim(-5),
-      );
-
-      expect(graph.getNode(id)?.components.cornerRadius?.cornerRadius).toEqual(
-        uniformValue(0),
       );
     });
   });
@@ -780,56 +611,46 @@ describe('writeResolvedValue', () => {
       return node.id;
     }
 
-    it('writes layout.paddingTop into ChildrenComponent.flexLayout', () => {
+    it('writes every physical padding edge and the gap without replacing layout siblings', () => {
       const graph = createStandaloneSceneGraph();
       const id = addFrameWithLayout(graph);
+      const read = () => graph.getNode(id)?.components.children?.flexLayout;
+      writeResolvedValue(graph, id, { kind: 'layout', field: 'gap' }, dim(12));
+      expect(read()?.distribution.gap).toBe(12);
+      expect(read()?.direction).toBe('horizontal');
+      expect(read()?.padding.top).toBe(DEFAULT_FLEX_LAYOUT.padding.top);
+
       writeResolvedValue(
         graph,
         id,
         { kind: 'layout', field: 'paddingTop' },
+        dim(4),
+      );
+      expect(read()?.padding.top).toBe(4);
+      writeResolvedValue(
+        graph,
+        id,
+        { kind: 'layout', field: 'paddingRight' },
+        dim(8),
+      );
+      writeResolvedValue(
+        graph,
+        id,
+        { kind: 'layout', field: 'paddingBottom' },
+        dim(12),
+      );
+      writeResolvedValue(
+        graph,
+        id,
+        { kind: 'layout', field: 'paddingLeft' },
         dim(16),
       );
-      expect(
-        graph.getNode(id)?.components.children?.flexLayout?.padding.top,
-      ).toBe(16);
-    });
-
-    it('writes all 5 layout fields', () => {
-      const fields = [
-        'paddingTop',
-        'paddingRight',
-        'paddingBottom',
-        'paddingLeft',
-        'gap',
-      ] as const;
-      for (const [i, field] of fields.entries()) {
-        const graph = createStandaloneSceneGraph();
-        const id = addFrameWithLayout(graph);
-        const value = (i + 1) * 4;
-        writeResolvedValue(graph, id, { kind: 'layout', field }, dim(value));
-        const layout = graph.getNode(id)?.components.children?.flexLayout;
-        const actual =
-          field === 'gap'
-            ? layout?.distribution.gap
-            : layout?.padding[
-                field.slice('padding'.length).toLowerCase() as
-                  | 'top'
-                  | 'right'
-                  | 'bottom'
-                  | 'left'
-              ];
-        expect(actual).toBe(value);
-      }
-    });
-
-    it('preserves other layout fields when writing one', () => {
-      const graph = createStandaloneSceneGraph();
-      const id = addFrameWithLayout(graph);
-      writeResolvedValue(graph, id, { kind: 'layout', field: 'gap' }, dim(12));
-      const layout = graph.getNode(id)?.components.children?.flexLayout;
-      expect(layout?.distribution.gap).toBe(12);
-      expect(layout?.direction).toBe('horizontal');
-      expect(layout?.padding.top).toBe(DEFAULT_FLEX_LAYOUT.padding.top);
+      writeResolvedValue(graph, id, { kind: 'layout', field: 'gap' }, dim(20));
+      expect(read()).toMatchObject({
+        direction: 'horizontal',
+        padding: { top: 4, right: 8, bottom: 12, left: 16 },
+        distribution: { gap: 20 },
+      });
     });
 
     it('layout writeBack no-ops when frame has no auto-layout', () => {
@@ -889,19 +710,7 @@ describe('writeResolvedValue', () => {
     });
   });
 
-  describe('transform.rotation + layout bounds', () => {
-    it('writes transform.rotation', () => {
-      const graph = createStandaloneSceneGraph();
-      const id = addRect(graph);
-      writeResolvedValue(
-        graph,
-        id,
-        { kind: 'transform', field: 'rotation' },
-        dim(45),
-      );
-      expect(graph.getNode(id)?.components.transform.rotation).toBe(45);
-    });
-
+  describe('layout bounds', () => {
     it('writes physical min/max bounds without replacing sibling bounds', () => {
       const graph = createStandaloneSceneGraph();
       const node = createNode('rect', {
@@ -937,71 +746,48 @@ describe('writeResolvedValue', () => {
     });
   });
 
-  describe('edge cases', () => {
-    it('is a no-op for missing node', () => {
-      const graph = createStandaloneSceneGraph();
-      writeResolvedValue(
-        graph,
-        'nonexistent',
-        { kind: 'transform', field: 'width' },
-        dim(100),
-      );
+  it('does not publish a write for missing nodes or unsupported collections', () => {
+    const graph = createStandaloneSceneGraph();
+    const line = createNode('line', {
+      transform: { x: 0, y: 0, width: 100, height: 0, rotation: 0 },
     });
-
-    it('is a no-op for fill target on node without fills', () => {
-      const graph = createStandaloneSceneGraph();
-      const node = createNode('line', {
-        transform: { x: 0, y: 0, width: 100, height: 0, rotation: 0 },
-      });
-      graph.addNode(node);
-      const v = graph.getVersion();
-
-      writeResolvedValue(
-        graph,
-        node.id,
-        { kind: 'fill', fillKey: 'f1', field: 'paint' },
-        color(RED),
-      );
-
-      expect(graph.getVersion()).toBe(v);
+    const text = createNode('text', {
+      transform: { x: 0, y: 0, width: 100, height: 40, rotation: 0 },
     });
+    const rect = addRect(graph);
+    graph.addNode(line);
+    graph.addNode(text);
+    graph.removeComponent(rect, 'effects');
+    const version = graph.getVersion();
 
-    it('is a no-op for stroke target on node without strokes', () => {
-      const graph = createStandaloneSceneGraph();
-      const node = createNode('text', {
-        transform: { x: 0, y: 0, width: 100, height: 40, rotation: 0 },
-      });
-      graph.addNode(node);
-      const v = graph.getVersion();
-
-      writeResolvedValue(
-        graph,
-        node.id,
-        { kind: 'stroke', strokeKey: 's1', field: 'width' },
-        dim(5),
-      );
-
-      expect(graph.getVersion()).toBe(v);
-    });
-
-    it('is a no-op for effect target on node without effects component', () => {
-      const graph = createStandaloneSceneGraph();
-      const node = createNode('rect', {
-        transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-      });
-      graph.addNode(node);
-      graph.removeComponent(node.id, 'effects');
-      const v = graph.getVersion();
-
-      writeResolvedValue(
-        graph,
-        node.id,
-        { kind: 'effect', effectKey: 'e1', field: 'radius' },
-        dim(10),
-      );
-
-      expect(graph.getVersion()).toBe(v);
-    });
+    writeResolvedValue(
+      graph,
+      'nonexistent',
+      { kind: 'transform', field: 'width' },
+      dim(100),
+    );
+    expect(graph.getVersion()).toBe(version);
+    writeResolvedValue(
+      graph,
+      line.id,
+      { kind: 'fill', fillKey: 'f1', field: 'paint' },
+      color(RED),
+    );
+    expect(graph.getVersion()).toBe(version);
+    writeResolvedValue(
+      graph,
+      text.id,
+      { kind: 'stroke', strokeKey: 's1', field: 'width' },
+      dim(5),
+    );
+    expect(graph.getVersion()).toBe(version);
+    writeResolvedValue(
+      graph,
+      rect,
+      { kind: 'effect', effectKey: 'e1', field: 'radius' },
+      dim(10),
+    );
+    expect(graph.getVersion()).toBe(version);
   });
 });
 

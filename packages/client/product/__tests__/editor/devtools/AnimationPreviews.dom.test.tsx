@@ -33,7 +33,10 @@ import {
   SCRIPTED_MODEL,
 } from '../../features/agent/_fakeAgentSessionService';
 import { AnimationsTab } from '@/features/editor/devtools/tabs/animations/AnimationsTab';
-import { subscribeAnimationPreviewTarget } from '@/features/editor/devtools/tabs/animations/animationPreviewTarget';
+import {
+  readAnimationPreviewTarget,
+  subscribeAnimationPreviewTarget,
+} from '@/features/editor/devtools/tabs/animations/animationPreviewTarget';
 
 const canvasInstances = new Map<
   HTMLElement,
@@ -425,31 +428,61 @@ it('publishes devtools work to the document activity used by page chrome and cle
   expect(document.querySelector('[data-ai-flow-task-loading]')).toBeNull();
 });
 
-it.each(['Read', 'Look', 'Review', 'Create', 'Edit', 'Resize', 'Delete'])(
-  'publishes %s through the shared canvas/page lifecycle and retires it without scene writes',
-  async (name) => {
-    const f = await fixture();
-    vi.useRealTimers();
-    const user = userEvent.setup();
-    const original = JSON.stringify([...f.page.sceneGraph.getAllNodes()]);
+it('runs each animation preview through the shared canvas and retires it on tab unmount', async () => {
+  const f = await fixture();
+  const original = JSON.stringify([...f.page.sceneGraph.getAllNodes()]);
+  const store = f.fake.service.canvas.peek(f.doc)!;
+  const selection = f.view.session.binding.state.selection;
+  const originalSelection = selection.getState().selection;
+  const expectedTargets = [nodeSceneTarget(f.child.id)];
+  for (const name of [
+    'Read',
+    'Look',
+    'Review',
+    'Create',
+    'Edit',
+    'Resize',
+    'Delete',
+  ]) {
+    // The tab owns a fresh player per preview. Keep the actual canvas, and
+    // settle the preceding run's visual tail before admitting the next one.
+    expect(store.getSnapshot().runs, name).toHaveLength(0);
+    expect(loader(f.host), name).toBeUndefined();
+    expect(outline(f.host), name).toBeNull();
+    expect([...selection.getState().selection.targets.values()], name).toEqual(
+      expectedTargets,
+    );
+    expect(readAnimationPreviewTarget()?.frameId, name).toBe(f.frame.id);
     const ui = render(
       <AgentSessionProvider service={f.fake.service}>
         <PageAgentWorkIndicator document={f.doc} pageId={f.page.id} />
         <AnimationsTab />
       </AgentSessionProvider>,
     );
-    await user.click(screen.getByRole('button', { name }));
-    expect(screen.getByRole('status', { name: 'Agent working' })).toBeTruthy();
-    expect(!loader(f.host)).toBe(name === 'Read');
-    expect(outline(f.host)).not.toBeNull();
-    expect(f.host.querySelectorAll('.agent-canvas-overlay')).toHaveLength(1);
-    expect(JSON.stringify([...f.page.sceneGraph.getAllNodes()])).toBe(original);
-    ui.unmount();
-    expect(f.fake.service.canvas.peek(f.doc)!.getSnapshot().runs).toHaveLength(
-      0,
+    fireEvent.click(screen.getByRole('button', { name }));
+    expect(selection.getState().selection, name).toBe(originalSelection);
+    expect(
+      screen.getByRole('status', { name: 'Agent working' }),
+      name,
+    ).toBeTruthy();
+    expect(!loader(f.host), name).toBe(name === 'Read');
+    expect(outline(f.host), name).not.toBeNull();
+    expect(f.host.querySelectorAll('.agent-canvas-overlay'), name).toHaveLength(
+      1,
     );
-  },
-);
+    expect(JSON.stringify([...f.page.sceneGraph.getAllNodes()]), name).toBe(
+      original,
+    );
+    ui.unmount();
+    expect(store.getSnapshot().runs, name).toHaveLength(0);
+    act(() => vi.advanceTimersByTime(3500));
+    expect(selection.getState().selection, name).toBe(originalSelection);
+    expect([...selection.getState().selection.targets.values()], name).toEqual(
+      expectedTargets,
+    );
+    expect(readAnimationPreviewTarget()?.frameId, name).toBe(f.frame.id);
+  }
+});
 
 it('stopping a preview does not clear a concurrent real agent run', async () => {
   const f = await fixture();
@@ -472,11 +505,35 @@ it('stopping a preview does not clear a concurrent real agent run', async () => 
   expect(!loader(f.host)).toBe(false);
 });
 
-it.each(['create', 'edit', 'delete'] as const)(
-  'settles animation target notifications after a canonical %s',
-  async (change) => {
-    const f = await fixture();
-    releases.push(f.view.attach());
+it('settles fresh animation target subscriptions after canonical create, edit and delete', async () => {
+  const f = await fixture();
+  releases.push(f.view.attach());
+  const graph = f.page.sceneGraph;
+  const readGraph = () => JSON.stringify([...graph.getAllNodes()]);
+  const originalGraph = readGraph();
+  const originalName = f.frame.name;
+  const added = createNode('rect');
+  const mutations = [
+    {
+      name: 'create',
+      apply: () => graph.addNode(added, f.frame.id),
+      verify: () => expect(graph.getNode(added.id)?.parentId).toBe(f.frame.id),
+      restore: () => graph.removeNode(added.id),
+    },
+    {
+      name: 'edit',
+      apply: () => graph.updateNode(f.frame.id, { name: 'Renamed frame' }),
+      verify: () => expect(graph.getNode(f.frame.id)?.name).toBe('Renamed frame'),
+      restore: () => graph.updateNode(f.frame.id, { name: originalName }),
+    },
+    {
+      name: 'delete',
+      apply: () => graph.removeNode(f.child.id),
+      verify: () => expect(graph.getNode(f.child.id)).toBeUndefined(),
+    },
+  ];
+  for (const { name, apply, verify, restore } of mutations) {
+    expect(readGraph(), name).toBe(originalGraph);
     const changed = vi.fn(() => {
       // Fail a notification loop without hanging the test worker.
       if (changed.mock.calls.length > 20)
@@ -485,26 +542,23 @@ it.each(['create', 'edit', 'delete'] as const)(
     const unsubscribe = subscribeAnimationPreviewTarget(changed);
     changed.mockClear();
     try {
-      expect(() => {
-        switch (change) {
-          case 'create':
-            f.page.sceneGraph.addNode(createNode('rect'), f.frame.id);
-            break;
-          case 'edit':
-            f.page.sceneGraph.updateNode(f.frame.id, { name: 'Renamed frame' });
-            break;
-          case 'delete':
-            f.page.sceneGraph.removeNode(f.child.id);
-            break;
-        }
-      }).not.toThrow();
-      expect(changed.mock.calls.length).toBeGreaterThan(0);
-      expect(changed.mock.calls.length).toBeLessThan(5);
+      expect(apply, name).not.toThrow();
+      verify();
+      expect(changed.mock.calls.length, name).toBeGreaterThan(0);
+      expect(changed.mock.calls.length, name).toBeLessThan(5);
     } finally {
       unsubscribe();
     }
-  },
-);
+    // Restore only after disconnecting this observer so the next subscriber
+    // starts from the original graph and sees only its own mutation.
+    if (restore) {
+      changed.mockClear();
+      restore();
+      expect(readGraph(), name).toBe(originalGraph);
+      expect(changed, name).not.toHaveBeenCalled();
+    }
+  }
+});
 
 it('keeps the agent canvas subscribed to its graph while the agent edits it', async () => {
   const f = await fixture();

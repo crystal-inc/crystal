@@ -32,13 +32,14 @@ interface Block {
 async function setup(): Promise<{
   doc: WorkspaceDoc;
   graph: SceneGraph;
+  detach: () => void;
   wrapper: ({ children }: { children: ReactNode }) => React.JSX.Element;
 }> {
   const doc = await WorkspaceTesting.open({
     workspaceId: `t-${crypto.randomUUID()}`,
   });
   const page = doc.getPages()[0];
-  attachSceneGraph(page.sceneGraph);
+  const detach = attachSceneGraph(page.sceneGraph);
   const wrapper = ({ children }: { children: ReactNode }) => (
     <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
   );
@@ -49,7 +50,7 @@ async function setup(): Promise<{
     selectionStart: null,
     selectionEnd: null,
   });
-  return { doc, graph: page.sceneGraph, wrapper };
+  return { doc, graph: page.sceneGraph, detach, wrapper };
 }
 
 /** Insert a text node whose doc comes straight from the `.fig` import path. */
@@ -66,60 +67,67 @@ function addImportedTextNode(
 const BOLD = { family: 'Inter', style: 'Bold', postscript: 'Inter-Bold' };
 
 describe('imported .fig text is editable in the existing UI', () => {
-  it('mixed per-run styles surface as MIXED in the property panel (useText)', async () => {
-    const { graph, wrapper } = await setup();
-    // "Aa" — 'A' base weight 400, 'a' overridden to Bold (700).
-    addImportedTextNode(graph, 't1', {
-      type: 'TEXT',
-      textData: {
-        characters: 'Aa',
-        characterStyleIDs: [0, 1],
-        styleOverrideTable: [{ styleID: 1, fontName: BOLD }],
-      },
-    } as FigmaNodeChange);
+  it('reads mixed and uniform imported weights and the hydrated bullet list', async () => {
+    const { doc, graph, detach, wrapper } = await setup();
+    try {
+      // "Aa" — 'A' base weight 400, 'a' overridden to Bold (700).
+      addImportedTextNode(graph, 'mixed-text', {
+        type: 'TEXT',
+        textData: {
+          characters: 'Aa',
+          characterStyleIDs: [0, 1],
+          styleOverrideTable: [{ styleID: 1, fontName: BOLD }],
+        },
+      } as FigmaNodeChange);
+      addImportedTextNode(graph, 'bold-text', {
+        type: 'TEXT',
+        textData: { characters: 'uniform' },
+        fontName: BOLD,
+      } as FigmaNodeChange);
+      addImportedTextNode(graph, 'list-text', {
+        type: 'TEXT',
+        textData: {
+          characters: 'one\ntwo',
+          lines: [
+            { lineType: 'UNORDERED_LIST' },
+            { lineType: 'UNORDERED_LIST' },
+          ],
+        },
+      } as FigmaNodeChange);
 
-    const { result } = renderHook(
-      () => useText(useResolvedNodeTargets(['t1'])),
-      { wrapper },
-    );
-    expect(result.current).not.toBeNull();
-    // The panel's two-level reduction reads the two imported runs → MIXED weight.
-    expect(result.current!.fontWeight).toBe(MIXED);
-  });
+      const mixed = renderHook(
+        () => useText(useResolvedNodeTargets(['mixed-text'])),
+        { wrapper },
+      );
+      try {
+        expect(mixed.result.current?.fontWeight).toBe(MIXED);
+      } finally {
+        mixed.unmount();
+      }
+      const bold = renderHook(
+        () => useText(useResolvedNodeTargets(['bold-text'])),
+        { wrapper },
+      );
+      try {
+        expect(bold.result.current?.fontWeight).toBe(700);
+      } finally {
+        bold.unmount();
+      }
 
-  it('a uniform imported run reads a single concrete weight (not MIXED)', async () => {
-    const { graph, wrapper } = await setup();
-    addImportedTextNode(graph, 't1', {
-      type: 'TEXT',
-      textData: { characters: 'uniform' },
-      fontName: BOLD,
-    } as FigmaNodeChange);
-
-    const { result } = renderHook(
-      () => useText(useResolvedNodeTargets(['t1'])),
-      { wrapper },
-    );
-    expect(result.current!.fontWeight).toBe(700);
-  });
-
-  it('imported list lines round-trip as bullet_list nodes the editor recognizes', async () => {
-    const { graph } = await setup();
-    addImportedTextNode(graph, 't1', {
-      type: 'TEXT',
-      textData: {
-        characters: 'one\ntwo',
-        lines: [{ lineType: 'UNORDERED_LIST' }, { lineType: 'UNORDERED_LIST' }],
-      },
-    } as FigmaNodeChange);
-
-    // Read the LIVE node's doc (hydrated into the workspace Y.Doc by addNode).
-    const live = graph.getNode('t1');
-    const json = yXmlFragmentToProsemirrorJSON(
-      live!.components.text!.doc,
-    ) as Block;
-    const list = json.content?.[0];
-    expect(list?.type).toBe('bullet_list');
-    expect(list?.content).toHaveLength(2);
-    expect(list?.content?.[0]?.type).toBe('list_item');
+      // Read the LIVE node's doc (hydrated into the workspace Y.Doc by addNode).
+      const live = graph.getNode('list-text');
+      const json = yXmlFragmentToProsemirrorJSON(
+        live!.components.text!.doc,
+      ) as Block;
+      const list = json.content?.[0];
+      expect(list?.type).toBe('bullet_list');
+      expect(list?.content?.map((item) => item.type)).toEqual([
+        'list_item',
+        'list_item',
+      ]);
+    } finally {
+      detach();
+      await doc.destroy();
+    }
   });
 });

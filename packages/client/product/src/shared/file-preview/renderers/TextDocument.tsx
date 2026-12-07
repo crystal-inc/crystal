@@ -6,7 +6,7 @@ import {
   FailedPreview,
   type DocumentRendererProps,
 } from '../DocumentSurface';
-import { usePreviewBytes } from '../usePreviewBytes';
+import { usePreviewBytes } from '../queries/usePreviewBytes';
 
 export default function TextDocument({
   kind,

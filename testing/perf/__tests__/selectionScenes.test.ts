@@ -128,17 +128,11 @@ describe('selection benchmark scenarios', () => {
         const results = await runScenario({ scene: scene.id, script });
         expect(results.some((row) => row.phase === 'cold')).toBe(true);
         expect(results.some((row) => row.phase === 'warm')).toBe(true);
+        if (scene.id === 'selection-mixed-1000' && footprint === 'small') {
+          const repeated = await runScenario({ scene: scene.id, script });
+          expect(repeated).toEqual(results);
+        }
       }, 60000);
     }
   }
-
-  it('repeats the mixed small-marquee work counts deterministically', async () => {
-    const scene = SELECTION_SCENES.find(
-      (scene) => scene.id === 'selection-mixed-1000',
-    )!;
-    const script = marqueeScenario(scene, 'small');
-    const first = await runScenario({ scene: script.scene, script });
-    const second = await runScenario({ scene: script.scene, script });
-    expect(second).toEqual(first);
-  }, 60_000);
 });

@@ -324,49 +324,24 @@ describe('ComponentRegistry', () => {
       });
     });
 
-    it('onNodeAdded indexes a componentSet node', () => {
-      const { graph } = freshGraph();
-      const registry = new ComponentRegistry();
-      graph.setHooks(registry.createHooksForPage('p1', () => graph));
-      graph.addNode(frameWithComponentSet('set1', 'v1'));
-      expect([...registry.getComponentSetIds('p1')]).toEqual(['set1']);
-    });
-
-    it('ignores plain nodes (no componentSet component)', () => {
+    it('follows component sets through node addition, component edits and deletion', () => {
       const { graph } = freshGraph();
       const registry = new ComponentRegistry();
       graph.setHooks(registry.createHooksForPage('p1', () => graph));
       graph.addNode(plainRect('n1'));
       expect([...registry.getComponentSetIds('p1')]).toEqual([]);
-    });
 
-    it('onComponentChanged adds entry when componentSet appears on an existing node', () => {
-      const { graph } = freshGraph();
-      const registry = new ComponentRegistry();
-      graph.setHooks(registry.createHooksForPage('p1', () => graph));
-      graph.addNode(plainRect('n1'));
-      expect([...registry.getComponentSetIds('p1')]).toEqual([]);
-      graph.updateComponent('n1', 'componentSet', { defaultVariantId: 'v1' });
-      expect([...registry.getComponentSetIds('p1')]).toEqual(['n1']);
-    });
-
-    it('onComponentChanged removes entry when componentSet is cleared', () => {
-      const { graph } = freshGraph();
-      const registry = new ComponentRegistry();
-      graph.setHooks(registry.createHooksForPage('p1', () => graph));
       graph.addNode(frameWithComponentSet('set1', 'v1'));
       expect([...registry.getComponentSetIds('p1')]).toEqual(['set1']);
       graph.removeComponent('set1', 'componentSet');
       expect([...registry.getComponentSetIds('p1')]).toEqual([]);
-    });
 
-    it('onNodeRemoved drops the entry', () => {
-      const { graph } = freshGraph();
-      const registry = new ComponentRegistry();
-      graph.setHooks(registry.createHooksForPage('p1', () => graph));
-      graph.addNode(frameWithComponentSet('set1', 'v1'));
-      graph.removeNode('set1');
-      expect([...registry.getComponentSetIds('p1')]).toEqual([]);
+      graph.updateComponent('n1', 'componentSet', { defaultVariantId: 'v1' });
+      expect([...registry.getComponentSetIds('p1')]).toEqual(['n1']);
+      graph.addNode(frameWithComponentSet('set2', 'v2'));
+      expect(registry.getComponentSetIds('p1')).toEqual(new Set(['n1', 'set2']));
+      graph.removeNode('set2');
+      expect([...registry.getComponentSetIds('p1')]).toEqual(['n1']);
     });
 
     it('indexes one added node without rescanning every added subtree or rebuilding reverse lookups repeatedly', () => {
@@ -636,27 +611,18 @@ describe('ComponentRegistry', () => {
   });
 
   describe('rebuildPage', () => {
-    it('seeds the index from graph contents', () => {
+    it('seeds a populated graph and clears rebuilt and hook-added entries on an empty rebuild', () => {
       const { graph } = freshGraph();
       graph.addNode(frameWithComponentSet('set1', 'v1'));
       graph.addNode(plainRect('n1'));
       const registry = new ComponentRegistry();
       registry.rebuildPage('p1', graph);
       expect([...registry.getComponentSetIds('p1')]).toEqual(['set1']);
-    });
 
-    it('clears stale ids when rebuild produces an empty set', () => {
-      // Regression: prior to the clear-first fix, a rebuild that produced
-      // no componentSet nodes silently preserved the previous set.
-      const { graph } = freshGraph();
-      const registry = new ComponentRegistry();
-      registry.rebuildPage('p1', graph); // starts empty
-      // Seed a stale id manually via the hook path, then rebuild with an
-      // empty graph.
       graph.setHooks(registry.createHooksForPage('p1', () => graph));
-      graph.addNode(frameWithComponentSet('stale', 'v1'));
-      expect(registry.getComponentSetIds('p1').size).toBe(1);
-      // Simulate external forced rebuild with an empty graph snapshot.
+      graph.addNode(frameWithComponentSet('stale', 'v2'));
+      expect(registry.getComponentSetIds('p1')).toEqual(new Set(['set1', 'stale']));
+      // An external authoritative rebuild has no nodes for this page.
       const { graph: emptyGraph } = freshGraph();
       registry.rebuildPage('p1', emptyGraph);
       expect(registry.getComponentSetIds('p1').size).toBe(0);
@@ -683,19 +649,6 @@ describe('ComponentRegistry', () => {
   });
 
   describe('removePage', () => {
-    it('drops only the target page, leaves others', () => {
-      const registry = new ComponentRegistry();
-      const { graph: g1 } = freshGraph();
-      const { graph: g2 } = freshGraph();
-      g1.setHooks(registry.createHooksForPage('p1', () => g1));
-      g2.setHooks(registry.createHooksForPage('p2', () => g2));
-      g1.addNode(frameWithComponentSet('a', 'v'));
-      g2.addNode(frameWithComponentSet('b', 'v'));
-      registry.removePage('p1');
-      expect(registry.getComponentSetIds('p1').size).toBe(0);
-      expect([...registry.getComponentSetIds('p2')]).toEqual(['b']);
-    });
-
     it('publishes page-qualified dependent instances before their source page disappears', () => {
       const registry = new ComponentRegistry();
       const { graph: source } = freshGraph();
@@ -705,12 +658,15 @@ describe('ComponentRegistry', () => {
         registry.createHooksForPage('consumer', () => consumer),
       );
       addFamily(source, 'set', 'variant');
+      addFamily(consumer, 'kept-set', 'kept-variant');
       consumer.addNode(instance('instance', 'set', 'variant'));
       const listener = vi.fn();
       registry.subscribeComponentIndex(listener);
 
       registry.removePage('source');
 
+      expect(registry.getComponentSetIds('source').size).toBe(0);
+      expect([...registry.getComponentSetIds('consumer')]).toEqual(['kept-set']);
       expect(listener).toHaveBeenCalledWith({
         pageId: 'source',
         componentSetIds: new Set(['set']),

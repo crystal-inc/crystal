@@ -6,22 +6,45 @@ import {
   type OnboardingQuestionStep,
 } from '../onboarding.definition';
 
-/** The steps the editor walks through: the server's questions, then optionally Connect AI. */
-export type OnboardingFlowStep = OnboardingQuestionStep | 'connect_ai';
+/** The device's own steps: sign in to its agents, then add Crystal to its agent apps. */
+export type DeviceSetupStep = 'connect_ai' | 'mcp';
+
+/** The steps the editor walks through: the server's questions, then the device's setup. */
+export type OnboardingFlowStep = OnboardingQuestionStep | DeviceSetupStep;
 
 export function isQuestionStep(
   step: OnboardingFlowStep,
 ): step is OnboardingQuestionStep {
-  return step !== 'connect_ai';
+  return step !== 'connect_ai' && step !== 'mcp';
 }
 
-export function onboardingFlowSteps(
-  connectAvailable: boolean,
-): readonly OnboardingFlowStep[] {
-  const questions = getOnboardingSteps().filter(
-    (step): step is OnboardingQuestionStep => step in onboardingQuestions,
-  );
-  return connectAvailable ? [...questions, 'connect_ai'] : questions;
+/**
+ * Whether this device still has its setup to do. `unavailable`: the shell cannot add Crystal to
+ * agent apps, so an account onboarding keeps its plain Connect AI step where the host has one.
+ */
+export type DeviceSetupStatus = 'pending' | 'done' | 'unavailable';
+
+export function onboardingFlowSteps({
+  questions,
+  connect,
+  device,
+}: {
+  /** The account has its questionnaire to answer. */
+  readonly questions: boolean;
+  /** The host can sign in device agents. */
+  readonly connect: boolean;
+  readonly device: DeviceSetupStatus;
+}): readonly OnboardingFlowStep[] {
+  const asked = questions
+    ? getOnboardingSteps().filter(
+        (step): step is OnboardingQuestionStep => step in onboardingQuestions,
+      )
+    : [];
+  if (device === 'pending')
+    return [...asked, ...(connect ? (['connect_ai'] as const) : []), 'mcp'];
+  // The device is set up once, whichever account does it.
+  if (device === 'done') return asked;
+  return questions && connect ? [...asked, 'connect_ai'] : asked;
 }
 
 /**
@@ -29,7 +52,11 @@ export function onboardingFlowSteps(
  * be parked on a step that is no longer asked; it resumes at the first unanswered question.
  */
 export function resumablePending(state: PendingOnboarding): PendingOnboarding {
-  const questions = onboardingFlowSteps(false) as readonly OnboardingQuestionStep[];
+  const questions = onboardingFlowSteps({
+    questions: true,
+    connect: false,
+    device: 'done',
+  }) as readonly OnboardingQuestionStep[];
   if ((questions as readonly string[]).includes(state.currentStep)) return state;
   const next =
     questions.find((step) => onboardingAnswerOf(step, state.answers) === null) ??
@@ -49,5 +76,7 @@ export function withAnswer(
 
 /** A step's name where steps are listed: the Tasks card and the editor's tabs. */
 export function onboardingStepLabel(step: OnboardingFlowStep): string {
-  return isQuestionStep(step) ? onboardingQuestions[step].taskLabel : 'Connect AI';
+  if (step === 'connect_ai') return 'Connect agents';
+  if (step === 'mcp') return 'Connect MCP';
+  return onboardingQuestions[step].taskLabel;
 }

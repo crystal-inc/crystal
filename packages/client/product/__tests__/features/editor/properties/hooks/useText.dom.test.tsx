@@ -130,26 +130,25 @@ function makeWithinNodeMixed(
 }
 
 describe('useText', () => {
-  it('returns null when no selected node has a text component', async () => {
-    const { graph, wrapper } = await setup();
+  it('ignores non-text nodes and reads the text defaults and authored marks when selected', async () => {
+    const { doc, graph, wrapper } = await setup();
     graph.addNode({ ...createTestNode('rect'), id: 'r1' });
-    const { result } = renderHook(
-      () => useText(useResolvedNodeTargets(['r1'])),
-      { wrapper },
+    graph.addNode({ ...createTestNode('text'), id: 't1' });
+    const { result, rerender } = renderHook(
+      ({ ids }) => useText(useResolvedNodeTargets(ids)),
+      { wrapper, initialProps: { ids: ['r1'] } },
     );
     expect(result.current).toBeNull();
-  });
 
-  it('returns the common value for a single text node with uniform marks', async () => {
-    const { graph, wrapper } = await setup();
-    graph.addNode({ ...createTestNode('text'), id: 't1' });
-    const { result } = renderHook(
-      () => useText(useResolvedNodeTargets(['t1'])),
-      { wrapper },
-    );
-    expect(result.current).not.toBeNull();
-    expect(result.current!.fontSize).toBe(16);
-    expect(result.current!.textAlign).toBe('left');
+    rerender({ ids: ['t1'] });
+    expect(result.current).toMatchObject({ fontSize: 16, textAlign: 'left' });
+
+    act(() => {
+      seedText(doc, graph, 't1', 'hello');
+      setMarkOnAll(doc, graph, 't1', 'fontSize', 24);
+    });
+    rerender({ ids: ['r1', 't1'] });
+    expect(result.current!.fontSize).toBe(24);
   });
 
   it('re-reads live cursor marks when the active ProseMirror context changes', async () => {
@@ -201,19 +200,6 @@ describe('useText', () => {
     expect(result.current!.fontSize).toBe(30);
   });
 
-  it('within-node MIXED: differing marks across runs of one node surface MIXED', async () => {
-    const { doc, graph, wrapper } = await setup();
-    graph.addNode({ ...createTestNode('text'), id: 't1' });
-    seedText(doc, graph, 't1', 'hello world');
-    makeWithinNodeMixed(doc, graph, 't1', 'fontSize', 24);
-
-    const { result } = renderHook(
-      () => useText(useResolvedNodeTargets(['t1'])),
-      { wrapper },
-    );
-    expect(result.current!.fontSize).toBe(MIXED);
-  });
-
   it('treats an absent letterSpacing mark as the canonical explicit zero percent', async () => {
     const { doc, graph, wrapper } = await setup();
     graph.addNode({ ...createTestNode('text'), id: 't1' });
@@ -240,7 +226,7 @@ describe('useText', () => {
     });
   });
 
-  it('cross-node common: two text nodes with the same mark value give a common result', async () => {
+  it('reports fields independently and detects Mixed both across nodes and inside a node', async () => {
     const { doc, graph, wrapper } = await setup();
     graph.addNode({ ...createTestNode('text'), id: 't1' });
     graph.addNode({ ...createTestNode('text'), id: 't2' });
@@ -248,72 +234,28 @@ describe('useText', () => {
     seedText(doc, graph, 't2', 'world');
     setMarkOnAll(doc, graph, 't1', 'fontSize', 24);
     setMarkOnAll(doc, graph, 't2', 'fontSize', 24);
-
-    const { result } = renderHook(
-      () => useText(useResolvedNodeTargets(['t1', 't2'])),
-      { wrapper },
-    );
-    expect(result.current!.fontSize).toBe(24);
-  });
-
-  it('cross-node MIXED: two text nodes with different mark values surface MIXED', async () => {
-    const { doc, graph, wrapper } = await setup();
-    graph.addNode({ ...createTestNode('text'), id: 't1' });
-    graph.addNode({ ...createTestNode('text'), id: 't2' });
-    seedText(doc, graph, 't1', 'hello');
-    seedText(doc, graph, 't2', 'world');
-    setMarkOnAll(doc, graph, 't1', 'fontSize', 16);
-    setMarkOnAll(doc, graph, 't2', 'fontSize', 24);
-
-    const { result } = renderHook(
-      () => useText(useResolvedNodeTargets(['t1', 't2'])),
-      { wrapper },
-    );
-    expect(result.current!.fontSize).toBe(MIXED);
-  });
-
-  it('within-node MIXED propagates across selection: one MIXED node forces the whole selection to MIXED', async () => {
-    const { doc, graph, wrapper } = await setup();
-    graph.addNode({ ...createTestNode('text'), id: 't1' });
-    graph.addNode({ ...createTestNode('text'), id: 't2' });
-    seedText(doc, graph, 't1', 'hello');
-    seedText(doc, graph, 't2', 'world');
-    setMarkOnAll(doc, graph, 't1', 'fontSize', 16);
-    makeWithinNodeMixed(doc, graph, 't2', 'fontSize', 24);
-
-    const { result } = renderHook(
-      () => useText(useResolvedNodeTargets(['t1', 't2'])),
-      { wrapper },
-    );
-    expect(result.current!.fontSize).toBe(MIXED);
-  });
-
-  it('paragraph attrs: cross-node MIXED for textAlign', async () => {
-    const { doc, graph, wrapper } = await setup();
-    graph.addNode({ ...createTestNode('text'), id: 't1' });
-    graph.addNode({ ...createTestNode('text'), id: 't2' });
     setParagraphAttrOnAll(doc, graph, 't1', 'textAlign', 'left');
     setParagraphAttrOnAll(doc, graph, 't2', 'textAlign', 'right');
-
-    const { result } = renderHook(
-      () => useText(useResolvedNodeTargets(['t1', 't2'])),
-      { wrapper },
-    );
-    expect(result.current!.textAlign).toBe(MIXED);
-  });
-
-  it('container fields: differing autoResize across nodes surface MIXED', async () => {
-    const { graph, wrapper } = await setup();
-    graph.addNode({ ...createTestNode('text'), id: 't1' });
-    graph.addNode({ ...createTestNode('text'), id: 't2' });
     graph.updateComponent('t1', 'text', { autoResize: 'auto-width' });
     graph.updateComponent('t2', 'text', { autoResize: 'fixed' });
 
-    const { result } = renderHook(
-      () => useText(useResolvedNodeTargets(['t1', 't2'])),
-      { wrapper },
+    const { result, rerender } = renderHook(
+      ({ ids }) => useText(useResolvedNodeTargets(ids)),
+      { wrapper, initialProps: { ids: ['t1', 't2'] } },
     );
+    expect(result.current!.fontSize).toBe(24);
+    expect(result.current!.textAlign).toBe(MIXED);
     expect(result.current!.autoResize).toBe(MIXED);
+
+    act(() => setMarkOnAll(doc, graph, 't1', 'fontSize', 16));
+    expect(result.current!.fontSize).toBe(MIXED);
+
+    act(() => setMarkOnAll(doc, graph, 't2', 'fontSize', 16));
+    expect(result.current!.fontSize).toBe(16);
+    act(() => makeWithinNodeMixed(doc, graph, 't2', 'fontSize', 24));
+    expect(result.current!.fontSize).toBe(MIXED);
+    rerender({ ids: ['t2'] });
+    expect(result.current!.fontSize).toBe(MIXED);
   });
 
   describe('PM-selection-scoped reads (active editing)', () => {
@@ -371,43 +313,25 @@ describe('useText', () => {
       });
       rerender();
       expect(result.current!.fontWeight).toBe(MIXED);
-    });
 
-    it('collapsed PM selection (cursor only) reads marks at the cursor position', async () => {
-      const { doc, graph, wrapper } = await setup();
-      graph.addNode({ ...createTestNode('text'), id: 't1' });
-      seedText(doc, graph, 't1', 'hello world');
-      doc.ephemeralLive(() => {
-        const node = graph.getNode('t1');
-        applyMarkToYFragment(node!.components.text!.doc, 'fontWeight', 700, {
-          range: { from: 1, to: 6 },
-        });
-      });
-
-      // Cursor inside the bold "hello" run — `$pos.marks()` reports bold,
-      // matching the design-tool convention "what the caret is sitting in
-      // wins". Whole-doc reduction is *not* used for cursor mode.
-      useEditingStore.setState({
-        nodeId: 't1',
-        cursorPos: 3,
-        selectionStart: 3,
-        selectionEnd: 3,
-      });
-      const { result, rerender } = renderHook(
-        () => useText(useResolvedNodeTargets(['t1'])),
-        { wrapper },
+      // A collapsed selection reads the caret's run rather than the whole document.
+      act(() =>
+        useEditingStore.setState({
+          nodeId: 't1',
+          cursorPos: 3,
+          selectionStart: 3,
+          selectionEnd: 3,
+        }),
       );
       expect(result.current!.fontWeight).toBe(700);
-
-      // Move the caret into the non-bold " world" run — panel now reports
-      // the default weight 400.
-      useEditingStore.setState({
-        nodeId: 't1',
-        cursorPos: 9,
-        selectionStart: 9,
-        selectionEnd: 9,
-      });
-      rerender();
+      act(() =>
+        useEditingStore.setState({
+          nodeId: 't1',
+          cursorPos: 9,
+          selectionStart: 9,
+          selectionEnd: 9,
+        }),
+      );
       expect(result.current!.fontWeight).toBe(400);
     });
 
@@ -437,19 +361,5 @@ describe('useText', () => {
       // t2 is unedited with the default fontWeight 400 (no marks at all in the default doc).
       expect(result.current!.fontWeight).toBe(400);
     });
-  });
-
-  it('skips non-text nodes — selection mixing a rect and a text node reads only the text', async () => {
-    const { doc, graph, wrapper } = await setup();
-    graph.addNode({ ...createTestNode('rect'), id: 'r1' });
-    graph.addNode({ ...createTestNode('text'), id: 't1' });
-    seedText(doc, graph, 't1', 'hello');
-    setMarkOnAll(doc, graph, 't1', 'fontSize', 24);
-
-    const { result } = renderHook(
-      () => useText(useResolvedNodeTargets(['r1', 't1'])),
-      { wrapper },
-    );
-    expect(result.current!.fontSize).toBe(24);
   });
 });

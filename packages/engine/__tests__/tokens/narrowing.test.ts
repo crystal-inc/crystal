@@ -1,201 +1,87 @@
-import { describe, it, expect } from 'vitest';
+import { expect, it } from 'vitest';
 import {
   DEFAULT_BASE_FONT_SIZE,
-  narrowDimension,
-  narrowColor,
   narrowBoolean,
-  narrowString,
+  narrowColor,
+  narrowDimension,
   narrowNumber,
   narrowPaint,
+  narrowString,
 } from '../../src/tokens/narrowing';
 import type { ParsedLiteral } from '../../src/tokens/source/literalParsers';
 
-// ─── helpers ──────────────────────────────────────────────────────────────────
-
-function dim(value: number, unit: 'px' | 'rem' | 'em' | '%' | null): ParsedLiteral {
+function dimension(
+  value: number,
+  unit: 'px' | 'rem' | 'em' | '%' | null,
+): ParsedLiteral {
   return { type: 'dimension', value, unit };
 }
 
-function colorLiteral(r: number, g: number, b: number, a = 1): ParsedLiteral {
-  return { type: 'color', rgba: { r, g, b, a } };
-}
-
-// ─── narrowDimension ──────────────────────────────────────────────────────────
-
-describe('narrowDimension', () => {
-  it.each([
-    // px — returned as-is
-    [dim(16, 'px'), 16, 16],
-    [dim(0, 'px'), 16, 0],
-    [dim(24, 'px'), 16, 24],
-    // unitless (null) — treated as px, returned as-is
-    [dim(16, null), 16, 16],
-    [dim(8, null), 20, 8],
-    // rem — multiplied by baseFontSize
-    [dim(1, 'rem'), 16, 16],
-    [dim(1, 'rem'), 20, 20],
-    [dim(0.5, 'rem'), 16, 8],
-    [dim(2, 'rem'), 16, 32],
-    // em — treated same as rem
-    [dim(1, 'em'), 16, 16],
-    [dim(0.5, 'em'), 16, 8],
-    // % — divided by 100
-    [dim(50, '%'), 16, 0.5],
-    [dim(100, '%'), 16, 1],
-    [dim(0, '%'), 16, 0],
-  ] as const)('narrowDimension(%o, base=%s) → %s', (literal, base, expected) => {
-    expect(narrowDimension(literal, base)).toBe(expected);
-  });
-
-  it('measures rem against DEFAULT_BASE_FONT_SIZE when there is no document', () => {
-    // There is no default parameter any more — the caller has to SAY it is
-    // resolving without a document. That is the whole point: the silent 16 is
-    // what made the read path disagree with the write path.
-    expect(narrowDimension(dim(1, 'rem'), DEFAULT_BASE_FONT_SIZE)).toBe(16);
-  });
-
-  it('throws when given a non-dimension literal', () => {
-    const literal: ParsedLiteral = { type: 'boolean', value: true };
-    expect(() => narrowDimension(literal, 16)).toThrow('narrowDimension');
-  });
-
-  it('throws when given a color literal', () => {
-    const literal: ParsedLiteral = colorLiteral(1, 0, 0);
-    expect(() => narrowDimension(literal, 16)).toThrow('narrowDimension');
-  });
-
-  it('throws when given a string literal', () => {
-    const literal: ParsedLiteral = { type: 'string', value: 'hello' };
-    expect(() => narrowDimension(literal, 16)).toThrow('narrowDimension');
-  });
+it('narrows pixels and unitless lengths independently of the document base', () => {
+  expect(narrowDimension(dimension(24, 'px'), 20)).toBe(24);
+  expect(narrowDimension(dimension(0, 'px'), 16)).toBe(0);
+  expect(narrowDimension(dimension(8, null), 20)).toBe(8);
 });
 
-// ─── narrowColor ──────────────────────────────────────────────────────────────
-
-describe('narrowColor', () => {
-  it('returns rgba from a color literal', () => {
-    const literal = colorLiteral(1, 0, 0);
-    expect(narrowColor(literal)).toEqual({ r: 1, g: 0, b: 0, a: 1 });
-  });
-
-  it('returns rgba with alpha', () => {
-    const literal = colorLiteral(0, 0.5, 1, 0.8);
-    expect(narrowColor(literal)).toEqual({ r: 0, g: 0.5, b: 1, a: 0.8 });
-  });
-
-  it('throws when given a dimension literal', () => {
-    expect(() => narrowColor(dim(16, 'px'))).toThrow('narrowColor');
-  });
-
-  it('throws when given a boolean literal', () => {
-    const literal: ParsedLiteral = { type: 'boolean', value: false };
-    expect(() => narrowColor(literal)).toThrow('narrowColor');
-  });
-
-  it('throws when given a string literal', () => {
-    const literal: ParsedLiteral = { type: 'string', value: 'red' };
-    expect(() => narrowColor(literal)).toThrow('narrowColor');
-  });
+it('uses the supplied document base for relative lengths and the explicit fallback without a document', () => {
+  const rem = dimension(1, 'rem');
+  expect(narrowDimension(rem, 20)).toBe(20);
+  expect(narrowDimension(rem, DEFAULT_BASE_FONT_SIZE)).toBe(16);
+  expect(narrowDimension(dimension(0.5, 'rem'), 20)).toBe(10);
+  expect(narrowDimension(dimension(0.5, 'em'), 20)).toBe(10);
 });
 
-// ─── narrowPaint ──────────────────────────────────────────────────────────────
-
-describe('narrowPaint', () => {
-  it('returns a solid paint wrapping the rgba', () => {
-    const literal = colorLiteral(1, 0, 0);
-    expect(narrowPaint(literal)).toEqual({
-      type: 'solid',
-      color: { r: 1, g: 0, b: 0, a: 1 },
-    });
-  });
-
-  it('throws (via narrowColor) when given a non-color literal', () => {
-    expect(() => narrowPaint(dim(16, 'px'))).toThrow('narrowColor');
-  });
+it('narrows a percentage to a unitless ratio independently of the document base', () => {
+  expect(narrowDimension(dimension(50, '%'), 24)).toBe(0.5);
+  expect(narrowDimension(dimension(0, '%'), 24)).toBe(0);
+  expect(narrowDimension(dimension(100, '%'), 24)).toBe(1);
 });
 
-// ─── narrowBoolean ────────────────────────────────────────────────────────────
-
-describe('narrowBoolean', () => {
-  it('returns true for a true boolean literal', () => {
-    const literal: ParsedLiteral = { type: 'boolean', value: true };
-    expect(narrowBoolean(literal)).toBe(true);
-  });
-
-  it('returns false for a false boolean literal', () => {
-    const literal: ParsedLiteral = { type: 'boolean', value: false };
-    expect(narrowBoolean(literal)).toBe(false);
-  });
-
-  it('throws when given a dimension literal', () => {
-    expect(() => narrowBoolean(dim(1, 'px'))).toThrow('narrowBoolean');
-  });
-
-  it('throws when given a string literal', () => {
-    const literal: ParsedLiteral = { type: 'string', value: 'true' };
-    expect(() => narrowBoolean(literal)).toThrow('narrowBoolean');
-  });
+it('narrows dimension values and leaves font weight independent of the document base', () => {
+  expect(narrowNumber(dimension(16, 'px'), 20)).toBe(16);
+  expect(narrowNumber(dimension(1, 'rem'), 20)).toBe(20);
+  expect(narrowNumber(dimension(50, '%'), 20)).toBe(0.5);
+  expect(narrowNumber({ type: 'fontWeight', value: 400 }, 20)).toBe(400);
+  expect(narrowNumber({ type: 'fontWeight', value: 700 }, 16)).toBe(700);
 });
 
-// ─── narrowString ─────────────────────────────────────────────────────────────
-
-describe('narrowString', () => {
-  it('returns the string value from a string literal', () => {
-    const literal: ParsedLiteral = { type: 'string', value: 'Inter' };
-    expect(narrowString(literal)).toBe('Inter');
-  });
-
-  it('returns empty string', () => {
-    const literal: ParsedLiteral = { type: 'string', value: '' };
-    expect(narrowString(literal)).toBe('');
-  });
-
-  it('throws when given a boolean literal', () => {
-    const literal: ParsedLiteral = { type: 'boolean', value: true };
-    expect(() => narrowString(literal)).toThrow('narrowString');
-  });
-
-  it('throws when given a dimension literal', () => {
-    expect(() => narrowString(dim(16, 'px'))).toThrow('narrowString');
-  });
+it('preserves RGBA channels and alpha when wrapping color in a solid paint', () => {
+  const rgba = { r: 0, g: 0.5, b: 1, a: 0.8 };
+  const literal: ParsedLiteral = { type: 'color', rgba: { ...rgba } };
+  expect(narrowColor(literal)).toEqual(rgba);
+  const opaque = { r: 1, g: 0, b: 0, a: 1 };
+  const opaqueLiteral: ParsedLiteral = { type: 'color', rgba: { ...opaque } };
+  expect(narrowColor(opaqueLiteral)).toEqual(opaque);
+  expect(narrowPaint(opaqueLiteral)).toEqual({ type: 'solid', color: opaque });
+  expect(narrowPaint(literal)).toEqual({ type: 'solid', color: rgba });
 });
 
-// ─── narrowNumber ─────────────────────────────────────────────────────────────
+it('returns both boolean values and keeps an authored empty string', () => {
+  expect(narrowBoolean({ type: 'boolean', value: true })).toBe(true);
+  expect(narrowBoolean({ type: 'boolean', value: false })).toBe(false);
+  expect(narrowString({ type: 'string', value: 'Inter' })).toBe('Inter');
+  expect(narrowString({ type: 'string', value: '' })).toBe('');
+});
 
-describe('narrowNumber', () => {
-  it.each([
-    // dimension px → same value
-    [dim(16, 'px'), 16, 16],
-    // dimension rem → scaled
-    [dim(1, 'rem'), 16, 16],
-    [dim(1, 'rem'), 20, 20],
-    // dimension % → divided by 100
-    [dim(50, '%'), 16, 0.5],
-  ] as const)('dimension %o (base=%s) → %s', (literal, base, expected) => {
-    expect(narrowNumber(literal, base)).toBe(expected);
-  });
-
-  it('handles fontWeight literal', () => {
-    const literal: ParsedLiteral = { type: 'fontWeight', value: 700 };
-    expect(narrowNumber(literal, 16)).toBe(700);
-  });
-
-  it('fontWeight ignores baseFontSize', () => {
-    const literal: ParsedLiteral = { type: 'fontWeight', value: 400 };
-    expect(narrowNumber(literal, 20)).toBe(400);
-  });
-
-  it('throws when given a boolean literal', () => {
-    const literal: ParsedLiteral = { type: 'boolean', value: true };
-    expect(() => narrowNumber(literal, 16)).toThrow('narrowNumber');
-  });
-
-  it('throws when given a color literal', () => {
-    expect(() => narrowNumber(colorLiteral(1, 0, 0), 16)).toThrow('narrowNumber');
-  });
-
-  it('throws when given a string literal', () => {
-    const literal: ParsedLiteral = { type: 'string', value: '16px' };
-    expect(() => narrowNumber(literal, 16)).toThrow('narrowNumber');
-  });
+it('preserves the typed literal boundary instead of coercing values between types', () => {
+  const length = dimension(16, 'px');
+  expect(() => narrowDimension({ type: 'string', value: '16px' }, 16)).toThrow(
+    'narrowDimension',
+  );
+  expect(() => narrowNumber({ type: 'string', value: '16px' }, 16)).toThrow(
+    'narrowNumber',
+  );
+  expect(() => narrowColor(length)).toThrow('narrowColor');
+  expect(() => narrowColor({ type: 'string', value: 'red' })).toThrow(
+    'narrowColor',
+  );
+  expect(() => narrowPaint(length)).toThrow('narrowColor');
+  expect(() => narrowBoolean(dimension(1, 'px'))).toThrow('narrowBoolean');
+  expect(() => narrowBoolean({ type: 'string', value: 'true' })).toThrow(
+    'narrowBoolean',
+  );
+  expect(() => narrowString(length)).toThrow('narrowString');
+  expect(() => narrowString({ type: 'boolean', value: true })).toThrow(
+    'narrowString',
+  );
 });

@@ -109,6 +109,25 @@ async function withTempDirectory(
   }
 }
 
+async function expectRejectedMarker(
+  scan: ProductionBoundaryModule['assertEmittedJavaScriptClean'],
+  directory: string,
+  chunk: string,
+  marker: string,
+): Promise<void> {
+  const uppercase = marker.toUpperCase();
+  const emitted = uppercase === marker ? marker.toLowerCase() : uppercase;
+  await writeFile(
+    join(directory, chunk),
+    `export const fixture = ${JSON.stringify(emitted)};`,
+  );
+  await expect
+    .soft(scan('fixture', directory), `${chunk}: ${marker}`)
+    .rejects.toMatchObject({
+      message: `fixture production bundle contains development-only marker: ${marker}`,
+    });
+}
+
 describe('production bundle targets', () => {
   it('runs the generalized development-boundary script', () => {
     expect(packageJson.scripts['test:production-bundles']).toBe(
@@ -193,27 +212,40 @@ describe('production bundle targets', () => {
     });
   });
 
-  it.each(
-    expectedForbiddenMarkers.flatMap((marker) =>
-      ['js', 'mjs', 'cjs'].map((extension) => [marker, extension] as const),
-    ),
-  )(
-    'rejects the emitted development-only marker %s case-insensitively from .%s',
-    async (marker, extension) => {
+  it('rejects every development-only marker with its exact diagnostic', async () => {
+    expect(boundary?.assertEmittedJavaScriptClean).toBeTypeOf('function');
+    const { assertEmittedJavaScriptClean, forbiddenMarkers } = boundary!;
+
+    await withTempDirectory(async (directory) => {
+      // Each write truncates the previous chunk. Only the current marker can match.
+      for (const marker of forbiddenMarkers) {
+        await expectRejectedMarker(
+          assertEmittedJavaScriptClean,
+          directory,
+          'chunk.js',
+          marker,
+        );
+      }
+    });
+  });
+
+  it.each(['js', 'mjs', 'cjs'] as const)(
+    'rejects a development-only marker in an isolated .%s chunk regardless of extension case',
+    async (extension) => {
       expect(boundary?.assertEmittedJavaScriptClean).toBeTypeOf('function');
-      if (!boundary) return;
+      const { assertEmittedJavaScriptClean } = boundary!;
 
       await withTempDirectory(async (directory) => {
-        await writeFile(
-          join(directory, `chunk.${extension}`),
-          `export const fixture = ${JSON.stringify(marker.toUpperCase())};`,
-        );
-
-        await expect(
-          boundary!.assertEmittedJavaScriptClean('fixture', directory),
-        ).rejects.toThrow(
-          `fixture production bundle contains development-only marker: ${marker}`,
-        );
+        for (const suffix of [extension, extension.toUpperCase()]) {
+          const chunk = `chunk.${suffix}`;
+          await expectRejectedMarker(
+            assertEmittedJavaScriptClean,
+            directory,
+            chunk,
+            expectedForbiddenMarkers[0],
+          );
+          await rm(join(directory, chunk));
+        }
       });
     },
   );

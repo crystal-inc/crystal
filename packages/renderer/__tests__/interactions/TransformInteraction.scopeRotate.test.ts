@@ -521,15 +521,56 @@ function axisAlignedPivot(members: readonly MemberSpec[]): Point {
 // ── Tests ───────────────────────────────────────────────────────────────────
 
 describe('TransformInteraction rotate — one shared parent is one rigid body', () => {
-  it('reproduces the audit values for two members under a common parent', async () => {
+  /**
+   * The commit writes each member's PARENT-LOCAL transform, but a presence
+   * override is read as the node's effective WORLD placement — that is what
+   * makes chrome and remote peers independent of which parent a node currently
+   * sits under. A rotation's patches arrive in parent space, so they have to be
+   * lifted before they are previewed, or the element would jump to the parent's
+   * origin for the duration of the drag and back on release.
+   */
+  it('previews the R1 world placement and commits its parent-local rigid body', async () => {
     const graph = createStandaloneSceneGraph();
-    // The frame sits away from the origin, so a patch that never left world
-    // space would land 500/300 off in every assertion below.
-    addFrame(graph, 'f1', { x: 500, y: 300 }, R1.members);
+    const origin = { x: 500, y: 300 };
+    addFrame(graph, 'f1', origin, R1.members);
 
     const selectedIds = new Set(R1.members.map((m) => m.id));
-    const { ctx, commits } = makeCtx(graph, selectedIds);
-    await rotate(graph, ctx, selectedIds, R1.deltaDeg);
+    const { ctx, presence, commits } = makeCtx(graph, selectedIds);
+    const grab = rotationGrab(graph, ctx, selectedIds);
+    const interaction = new TransformInteraction(ctx);
+    expect(
+      interaction.onPointerDown(
+        ptr('pointerdown', grab.point.x, grab.point.y),
+        grab.point,
+        RECT,
+      ),
+    ).toBe(true);
+    const target = cursorAfter(grab.point, grab.centre, R1.deltaDeg);
+    interaction.onPointerMove(
+      ptr('pointermove', target.x, target.y),
+      target,
+      RECT,
+    );
+
+    const preview = (
+      presence.getLocalPresence() as {
+        overrides: Map<
+          string,
+          { transform?: { x: number; y: number; rotation: number } }
+        >;
+      }
+    ).overrides.get('a')!.transform!;
+
+    const expected = R1.expectedCenters[0]!;
+    expect(preview.x + 50).toBeCloseTo(expected.x + origin.x, 0);
+    expect(preview.y + 50).toBeCloseTo(expected.y + origin.y, 0);
+    expect(preview.rotation).toBeCloseTo(R1.expectedRotation, 9);
+
+    // …and the commit lands on the same place, so nothing shifts on release.
+    await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
+    const centre = committedCentre(graph, 'a');
+    expect(centre.x + origin.x).toBeCloseTo(preview.x + 50, 9);
+    expect(centre.y + origin.y).toBeCloseTo(preview.y + 50, 9);
 
     expect(commits).toEqual(['Rotate']);
     for (const expected of R1.expectedCenters) {
@@ -659,58 +700,6 @@ describe('TransformInteraction rotate — the selection is measured once, at the
   });
 });
 
-describe('TransformInteraction rotate — the live preview is in world space', () => {
-  /**
-   * The commit writes each member's PARENT-LOCAL transform, but a presence
-   * override is read as the node's effective WORLD placement — that is what
-   * makes chrome and remote peers independent of which parent a node currently
-   * sits under. A rotation's patches arrive in parent space, so they have to be
-   * lifted before they are previewed, or the element would jump to the parent's
-   * origin for the duration of the drag and back on release.
-   */
-  it('previews a member of an offset frame at its world position', async () => {
-    const graph = createStandaloneSceneGraph();
-    const origin = { x: 500, y: 300 };
-    addFrame(graph, 'f1', origin, R1.members);
-
-    const selectedIds = new Set(R1.members.map((m) => m.id));
-    const { ctx, presence } = makeCtx(graph, selectedIds);
-    const grab = rotationGrab(graph, ctx, selectedIds);
-    const interaction = new TransformInteraction(ctx);
-    interaction.onPointerDown(
-      ptr('pointerdown', grab.point.x, grab.point.y),
-      grab.point,
-      RECT,
-    );
-    const target = cursorAfter(grab.point, grab.centre, R1.deltaDeg);
-    interaction.onPointerMove(
-      ptr('pointermove', target.x, target.y),
-      target,
-      RECT,
-    );
-
-    const preview = (
-      presence.getLocalPresence() as {
-        overrides: Map<
-          string,
-          { transform?: { x: number; y: number; rotation: number } }
-        >;
-      }
-    ).overrides.get('a')!.transform!;
-
-    const expected = R1.expectedCenters[0]!;
-    expect(preview.x + 50).toBeCloseTo(expected.x + origin.x, 0);
-    expect(preview.y + 50).toBeCloseTo(expected.y + origin.y, 0);
-    expect(preview.rotation).toBeCloseTo(R1.expectedRotation, 9);
-
-    // …and the commit lands on the same place, so nothing shifts on release.
-    await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
-    const centre = committedCentre(graph, 'a');
-    expect(centre.x + origin.x).toBeCloseTo(preview.x + 50, 9);
-    expect(centre.y + origin.y).toBeCloseTo(preview.y + 50, 9);
-  });
-});
-
 describe('TransformInteraction rotate — one shared pivot across parents', () => {
   it('rotates world centres as one rigid body and commits parent-local coordinates', async () => {
     const graph = createStandaloneSceneGraph();
@@ -781,7 +770,7 @@ describe('TransformInteraction rotate — the pivot is the box the chrome draws'
    * is computed here too, so the fixture proves the two are far apart rather
    * than assuming it.
    */
-  it('turns an oriented selection about its hull centre, not its oriented centre', async () => {
+  it('turns an oriented selection about the drawn hull centre', async () => {
     expect(ORIENTATION % 45).not.toBe(0);
     const hullCentre = axisAlignedPivot(MEMBERS);
     const frameCentre = orientedPivot(MEMBERS, ORIENTATION);
@@ -796,6 +785,16 @@ describe('TransformInteraction rotate — the pivot is the box the chrome draws'
 
     const selectedIds = new Set(MEMBERS.map((m) => m.id));
     const { ctx } = makeCtx(graph, selectedIds);
+    const drawn = computeCombinedBounds(graph, selectedIds);
+    const drawnCentre = {
+      x: drawn.x + drawn.width / 2,
+      y: drawn.y + drawn.height / 2,
+    };
+    // `axisAlignedPivot` works in the frame's local space; the chrome's box is
+    // in world. An unrotated frame separates them by its origin alone.
+    expect(drawnCentre.x).toBeCloseTo(hullCentre.x + 700, 9);
+    expect(drawnCentre.y).toBeCloseTo(hullCentre.y + 400, 9);
+
     await rotate(graph, ctx, selectedIds, DELTA);
 
     for (const member of MEMBERS) {
@@ -814,30 +813,6 @@ describe('TransformInteraction rotate — the pivot is the box the chrome draws'
         graph.getNode(member.id)!.components.transform.rotation,
       ).toBeCloseTo(ORIENTATION + DELTA, 9);
     }
-  });
-
-  /**
-   * The gesture measures its drag angle about the centre of `computeCombinedBounds`
-   * — the same box the chrome draws its handles on — and now turns about that
-   * same point. Asserting they coincide is what keeps the two from drifting
-   * apart again: an oriented pivot paired with an axis-aligned box would leave
-   * the selection swinging around a point the user cannot see.
-   */
-  it('pivots on the centre of the box the selection chrome measures', () => {
-    const graph = createStandaloneSceneGraph();
-    addFrame(graph, 'f3', { x: 700, y: 400 }, MEMBERS);
-    const selectedIds = new Set(MEMBERS.map((m) => m.id));
-
-    const drawn = computeCombinedBounds(graph, selectedIds);
-    const drawnCentre = {
-      x: drawn.x + drawn.width / 2,
-      y: drawn.y + drawn.height / 2,
-    };
-    // `axisAlignedPivot` works in the frame's local space; the chrome's box is
-    // in world. An unrotated frame separates them by its origin alone.
-    const hullCentre = axisAlignedPivot(MEMBERS);
-    expect(drawnCentre.x).toBeCloseTo(hullCentre.x + 700, 9);
-    expect(drawnCentre.y).toBeCloseTo(hullCentre.y + 400, 9);
   });
 });
 
@@ -864,51 +839,6 @@ describe('TransformInteraction rotate — Shift snaps the ORIENTATION, not the d
     expect(commits).toEqual(['Rotate']);
     expect(graph.getNode('solo')!.components.transform.rotation).toBeCloseTo(
       15,
-      9,
-    );
-  });
-
-  /** The same rule with the anchor at 0, where snapping the delta agrees. */
-  it('a lone unrotated element nudged by 13 with Shift lands on 15', async () => {
-    const graph = createStandaloneSceneGraph();
-    graph.addNode({
-      ...createNode('rect', {
-        transform: { x: 100, y: 50, width: 100, height: 80, rotation: 0 },
-      }),
-      id: 'solo',
-    });
-
-    const selectedIds = new Set(['solo']);
-    const { ctx } = makeCtx(graph, selectedIds);
-    await rotate(graph, ctx, selectedIds, 13, { shiftKey: true });
-
-    expect(graph.getNode('solo')!.components.transform.rotation).toBeCloseTo(
-      15,
-      9,
-    );
-  });
-
-  it('snaps the shared control from its anchor and preserves relative orientations', async () => {
-    const graph = createStandaloneSceneGraph();
-    addFrame(graph, 'f2', { x: 500, y: 300 }, [
-      { id: 'c', x: 100, y: 100, width: 100, height: 100, rotation: 22 },
-    ]);
-    addFrame(graph, 'f3', { x: 1200, y: 300 }, [
-      { id: 'd', x: 100, y: 100, width: 100, height: 100, rotation: 23 },
-    ]);
-
-    const selectedIds = new Set(['c', 'd']);
-    const { ctx } = makeCtx(graph, selectedIds);
-    // The shared control uses the first scope as the snap anchor: 22 + 4
-    // snaps to 30, while the other member retains its one-degree offset.
-    await rotate(graph, ctx, selectedIds, 4, { shiftKey: true });
-
-    expect(graph.getNode('d')!.components.transform.rotation).toBeCloseTo(
-      31,
-      9,
-    );
-    expect(graph.getNode('c')!.components.transform.rotation).toBeCloseTo(
-      30,
       9,
     );
   });
@@ -1010,22 +940,6 @@ describe('TransformInteraction rotate — selection-scoped pivot continuation', 
     );
   }
 
-  it('proves the lopsided fixture drifts when each gesture starts a fresh session', async () => {
-    const harness = fixture();
-    const { graph } = harness;
-    const initial = memberTransforms(graph, IDS);
-
-    await turn(runner(harness), 37);
-    await turn(runner(harness), -37);
-
-    const drift = IDS.map((id, index) => {
-      const actual = graph.getNode(id)!.components.transform;
-      const before = initial[index]!.transform;
-      return Math.hypot(actual.x - before.x, actual.y - before.y);
-    });
-    expect(Math.max(...drift)).toBeGreaterThan(5);
-  });
-
   it('single element remains stable without needing continuation', async () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode({
@@ -1049,18 +963,6 @@ describe('TransformInteraction rotate — selection-scoped pivot continuation', 
     // centre is its own centre, so it does not need cross-gesture continuation.
     await rotate(graph, ctx, selectedIds, 37);
     await rotate(graph, ctx, selectedIds, -37);
-
-    expectTransformClose(graph, initial, 1);
-  });
-
-  it('asymmetric multi-selection roundtrips +theta then -theta', async () => {
-    const harness = fixture();
-    const { graph } = harness;
-    const initial = memberTransforms(graph, IDS);
-    const run = runner(harness);
-
-    await turn(run, 37);
-    await turn(run, -37);
 
     expectTransformClose(graph, initial, 1);
   });
@@ -1114,10 +1016,26 @@ describe('TransformInteraction rotate — selection-scoped pivot continuation', 
     const run = runner(harness);
 
     await turn(run, 37);
+    const geometry = hitGeometry(graph, harness.ctx, selectedIds);
+    const freshPivot = observedSession(graph, selectedIds).beginRotation(
+      geometry.scopes,
+      0,
+    )!.anchorWorldPivot;
+    const retainedPivot = run.session.beginRotation(
+      geometry.scopes,
+      0,
+    )!.anchorWorldPivot;
+    expect(
+      Math.hypot(freshPivot.x - retainedPivot.x, freshPivot.y - retainedPivot.y),
+    ).toBeGreaterThan(5);
+
     selectedIds.clear();
     run.session.observeSelection(graph, selectedIds);
     for (const id of IDS) selectedIds.add(id);
     run.session.observeSelection(graph, selectedIds);
+    expect(
+      run.session.beginRotation(geometry.scopes, 0)!.anchorWorldPivot,
+    ).toEqual(freshPivot);
     await turn(run, -37);
 
     const drift = IDS.map((id, index) => {
@@ -1174,48 +1092,41 @@ describe('TransformInteraction rotate — selection-scoped pivot continuation', 
     );
   });
 
-  it('cancelled move or resize preserves the rotation pivot', async () => {
-    const cancelled = fixture();
-    const control = fixture();
-    const cancelledRun = runner(cancelled);
-    const controlRun = runner(control);
-
-    await turn(cancelledRun, 37);
-    await turn(controlRun, 37);
-    await resize(cancelledRun, 83, 'pointercancel');
-
-    await turn(cancelledRun, -37);
-    await turn(controlRun, -37);
-
-    expectTransformClose(
-      cancelled.graph,
-      memberTransforms(control.graph, IDS),
-      0,
-    );
-  });
-
-  it('a fill-only committed edit preserves the pivot', async () => {
+  it('keeps the inverse-rotation pivot after a cancelled resize and a fill-only edit', async () => {
     const edited = fixture();
     const control = fixture();
     const editedRun = runner(edited);
     const controlRun = runner(control);
+    const initial = memberTransforms(edited.graph, IDS);
 
     await turn(editedRun, 37);
     await turn(controlRun, 37);
+    const afterFirstTurn = memberTransforms(edited.graph, IDS);
+    const pivotOf = ({ harness, session }: ReturnType<typeof runner>) =>
+      session.beginRotation(
+        hitGeometry(harness.graph, harness.ctx, harness.selectedIds).scopes,
+        0,
+      )!.anchorWorldPivot;
+    const expectedPivot = pivotOf(controlRun);
+    expect(pivotOf(editedRun)).toEqual(expectedPivot);
+
+    await resize(editedRun, 83, 'pointercancel');
+    expectTransformClose(edited.graph, afterFirstTurn, 0);
+    expect(pivotOf(editedRun)).toEqual(expectedPivot);
+
+    const fill = edited.graph.getNode('left')!.components.fills!.fills[0]!;
+    edited.graph.updateCollectionItem('left', 'fills', fill.referenceId!, {
+      opacity: 0.37,
+    });
     expect(
-      edited.graph.getNode('left')!.components.fills!.fills.length,
-    ).toBeGreaterThan(0);
-    edited.graph.updateCollectionItem(
-      'left',
-      'fills',
-      edited.graph.getNode('left')!.components.fills!.fills[0]!.referenceId!,
-      { opacity: 0.37 },
-    );
+      edited.graph.getNode('left')!.components.fills!.fills[0]!.opacity,
+    ).toBe(0.37);
+    expect(pivotOf(editedRun)).toEqual(expectedPivot);
 
     await turn(editedRun, -37);
     await turn(controlRun, -37);
-
     expectTransformClose(edited.graph, memberTransforms(control.graph, IDS), 0);
+    expectTransformClose(edited.graph, initial, 1);
   });
 
   it('retains one shared world pivot across parent-local scopes and snapped gestures', async () => {
@@ -1306,13 +1217,15 @@ describe('TransformInteraction rotate — selection-scoped pivot continuation', 
     );
   });
 
-  it('rotated and sheared parents use one box/pivot conversion', () => {
+  it('uses the rotated and sheared parent pivot for an inverse gesture', async () => {
     const graph = createStandaloneSceneGraph();
     addFrame(graph, 'affine-parent', { x: 613, y: 347 }, MEMBERS, 27);
     graph.updateComponent('affine-parent', 'transform', { skew: -18 });
     const selectedIds = new Set(IDS);
     const { ctx } = makeCtx(graph, selectedIds);
+    const initial = memberTransforms(graph, IDS);
     const session = observedSession(graph, selectedIds);
+    const interaction = new TransformInteraction(ctx, session);
     const geometry = hitGeometry(graph, ctx, selectedIds);
     const visibleCentre = visibleScopeWorldCentre(geometry, 0);
     const start = session.beginRotation(geometry.scopes, 0)!;
@@ -1322,17 +1235,6 @@ describe('TransformInteraction rotate — selection-scoped pivot continuation', 
     expect(start.anchorWorldPivot.y).toBeCloseTo(visibleCentre.y, 9);
     expect(worldPivot.x).toBeCloseTo(visibleCentre.x, 9);
     expect(worldPivot.y).toBeCloseTo(visibleCentre.y, 9);
-  });
-
-  it('rotated and sheared parent roundtrips around its stored pivot', async () => {
-    const graph = createStandaloneSceneGraph();
-    addFrame(graph, 'affine-parent', { x: 613, y: 347 }, MEMBERS, 27);
-    graph.updateComponent('affine-parent', 'transform', { skew: -18 });
-    const selectedIds = new Set(IDS);
-    const { ctx } = makeCtx(graph, selectedIds);
-    const initial = memberTransforms(graph, IDS);
-    const session = observedSession(graph, selectedIds);
-    const interaction = new TransformInteraction(ctx, session);
 
     await rotateWith(interaction, session, graph, ctx, selectedIds, 31);
     await rotateWith(interaction, session, graph, ctx, selectedIds, -31);

@@ -119,7 +119,7 @@ export function OnboardingSurface({
                   {/* Where the editor names its file: a plain label, since
                       there is no file to switch to yet. */}
                   <span className='flex h-[30px] shrink-0 translate-y-px items-center px-1.5 text-label font-medium text-foreground'>
-                    Onboarding
+                    {session.questions ? 'Onboarding' : 'Setup'}
                   </span>
                   <div
                     role='separator'

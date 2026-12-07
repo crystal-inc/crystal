@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  DEFAULT_FRAME_CREATION_PROPERTIES,
   DEFAULT_TEXT_CREATION_PROPERTIES,
   createNode,
   type TextCreationProperties,
@@ -87,11 +88,15 @@ describe('captureCreationPropertySession', () => {
     expect(node.components.text?.verticalAlign).toBe('bottom');
   });
 
-  it('captures and forwards null through the same generic path for rect', () => {
+  it('lazily resolves sticky defaults and forwards null through rect creation', () => {
     const readTextProperties = vi.fn(() => DEFAULT_TEXT_CREATION_PROPERTIES);
     const resolveProperties = createCreationPropertiesResolver({
       text: readTextProperties,
     });
+
+    expect(resolveProperties('rect')).toBeNull();
+    expect(readTextProperties).not.toHaveBeenCalled();
+    expect(resolveProperties('frame')).toBe(DEFAULT_FRAME_CREATION_PROPERTIES);
 
     const session = captureCreationPropertySession(
       'rect',
@@ -107,5 +112,8 @@ describe('captureCreationPropertySession', () => {
     }
     expect(session.properties).toBeNull();
     expect(node.type).toBe('rect');
+
+    expect(resolveProperties('text')).toBe(DEFAULT_TEXT_CREATION_PROPERTIES);
+    expect(readTextProperties).toHaveBeenCalledOnce();
   });
 });

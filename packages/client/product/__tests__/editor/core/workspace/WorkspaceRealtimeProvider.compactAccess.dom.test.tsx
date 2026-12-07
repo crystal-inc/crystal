@@ -3,7 +3,7 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { useMountEffect } from '@repo/shared/react';
-import { Toaster } from '@repo/ui-kit/feedback/Toaster';
+import { CanvasToaster } from '@repo/ui-kit/feedback/Toaster';
 import { clearAllToasts } from '@repo/ui-kit/feedback/notify';
 import {
   WorkspaceRealtimeProvider,
@@ -113,12 +113,10 @@ it.each([
   async ({ canEdit, closeCode }) => {
     const fixture = await editorFixture();
     render(
-      <>
-        <Toaster />
-        <WorkspaceRealtimeProvider {...fixture.props}>
-          <AccessProbe />
-        </WorkspaceRealtimeProvider>
-      </>,
+      <WorkspaceRealtimeProvider {...fixture.props}>
+        <CanvasToaster />
+        <AccessProbe />
+      </WorkspaceRealtimeProvider>,
     );
     await screen.findByText('access:edit');
     fixture.failAccess();
@@ -129,7 +127,6 @@ it.each([
     act(() => oldSocket.close(closeCode, 'Connection interrupted'));
     await waitFor(() => expect(fixture.readAccess).toHaveBeenCalledTimes(3));
     await screen.findByText(canEdit ? 'access:edit' : 'access:view');
-    // The toast leaves with Sonner's exit animation.
     await waitFor(() =>
       expect(
         screen.queryByText('Access could not be checked. Editing is paused.'),

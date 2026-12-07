@@ -9,13 +9,10 @@ import type {
   FrozenSceneResourceSourceV1 as PublicFrozenSceneResourceSourceV1,
   SceneFontKeyV1 as PublicSceneFontKeyV1,
 } from '../../src';
-import type { CandidateRenderRequiredResourceV1 } from '../../src/render-core/candidateRenderContracts';
 import {
   createFrozenSceneResourceSource,
   createRasterByteSource,
   isVerifiedSceneResourceSource,
-  type FrozenSceneFontResourceV1,
-  type FrozenSceneImageResourceV1,
 } from '../../src/render-core/SceneResourceSource';
 
 function resourceBundle() {
@@ -127,11 +124,6 @@ describe('createFrozenSceneResourceSource', () => {
     expect(() => createFrozenSceneResourceSource({ ...bundle, images: bundle.images.map(image => ({ ...image, bytes: [99] })) })).toThrow(/hash mismatch/);
   });
 
-  it('S1 exposes the frozen resource source constructor', () => {
-    // Mutation caught: remove or rename the public constructor.
-    expect(createFrozenSceneResourceSource).toBeTypeOf('function');
-  });
-
   it('normalizes false fallback metadata without changing the candidate resource hash', () => {
     const bundle = createNativeSceneResourceBundle({
       schemaVersion: 2,
@@ -193,67 +185,39 @@ describe('createFrozenSceneResourceSource', () => {
     );
   });
 
-  it('S1 returns fresh tuple-lookup font wrappers and bytes', () => {
-    // Mutation caught: return the internally owned tuple-match wrapper or bytes.
+  it('S1 returns fresh lookup and list wrappers with privately owned bytes', () => {
     const source = createFrozenSceneResourceSource(resourceBundle());
-    const key = { family: 'Inter', weight: 400, style: 'normal' } as const;
-    const first = source.getFont(key)!;
-    first.bytes[0] = 99;
-    const second = source.getFont(key)!;
+    const fontKey = { family: 'Inter', weight: 400, style: 'normal' } as const;
+    const fontBytes = new Uint8Array([1, 2, 3]);
+    const imageBytes = new Uint8Array([4, 5, 6, 7]);
 
-    expect(second).not.toBe(first);
-    expect(second.bytes).not.toBe(first.bytes);
-    expect(second.bytes).toEqual(new Uint8Array([1, 2, 3]));
-  });
+    for (const [label, read, offset, expected] of [
+      ['font tuple', () => source.getFont(fontKey)!, 0, fontBytes],
+      ['font id', () => source.getFontById('font-a')!, 1, fontBytes],
+      ['image id', () => source.getImage('image-a')!, 2, imageBytes],
+    ] as const) {
+      const first = read();
+      first.bytes[offset] = 99;
+      const second = read();
 
-  it('S1 returns fresh id-lookup font wrappers and bytes', () => {
-    // Mutation caught: return the internally owned id-match wrapper or bytes.
-    const source = createFrozenSceneResourceSource(resourceBundle());
-    const first = source.getFontById('font-a')!;
-    first.bytes[1] = 99;
-    const second = source.getFontById('font-a')!;
+      expect(second, label).not.toBe(first);
+      expect(second.bytes, label).not.toBe(first.bytes);
+      expect(second.bytes, label).toEqual(expected);
+    }
 
-    expect(second).not.toBe(first);
-    expect(second.bytes).not.toBe(first.bytes);
-    expect(second.bytes).toEqual(new Uint8Array([1, 2, 3]));
-  });
+    for (const [label, list, offset, expected] of [
+      ['fonts', () => source.listFonts(), 0, fontBytes],
+      ['images', () => source.listImages(), 3, imageBytes],
+    ] as const) {
+      const first = list();
+      first[0]!.bytes[offset] = 99;
+      const second = list();
 
-  it('S1 returns fresh image wrappers and bytes', () => {
-    // Mutation caught: return the internally owned image wrapper or bytes.
-    const source = createFrozenSceneResourceSource(resourceBundle());
-    const first = source.getImage('image-a')!;
-    first.bytes[2] = 99;
-    const second = source.getImage('image-a')!;
-
-    expect(second).not.toBe(first);
-    expect(second.bytes).not.toBe(first.bytes);
-    expect(second.bytes).toEqual(new Uint8Array([4, 5, 6, 7]));
-  });
-
-  it('S1 returns fresh font lists, wrappers, and bytes', () => {
-    // Mutation caught: return the internal font list, wrapper, or byte array.
-    const source = createFrozenSceneResourceSource(resourceBundle());
-    const first = source.listFonts();
-    first[0]!.bytes[0] = 99;
-    const second = source.listFonts();
-
-    expect(second).not.toBe(first);
-    expect(second[0]).not.toBe(first[0]);
-    expect(second[0]!.bytes).not.toBe(first[0]!.bytes);
-    expect(second[0]!.bytes).toEqual(new Uint8Array([1, 2, 3]));
-  });
-
-  it('S1 returns fresh image lists, wrappers, and bytes', () => {
-    // Mutation caught: return the internal image list, wrapper, or byte array.
-    const source = createFrozenSceneResourceSource(resourceBundle());
-    const first = source.listImages();
-    first[0]!.bytes[3] = 99;
-    const second = source.listImages();
-
-    expect(second).not.toBe(first);
-    expect(second[0]).not.toBe(first[0]);
-    expect(second[0]!.bytes).not.toBe(first[0]!.bytes);
-    expect(second[0]!.bytes).toEqual(new Uint8Array([4, 5, 6, 7]));
+      expect(second, label).not.toBe(first);
+      expect(second[0], label).not.toBe(first[0]);
+      expect(second[0]!.bytes, label).not.toBe(first[0]!.bytes);
+      expect(second[0]!.bytes, label).toEqual(expected);
+    }
   });
 
   it('S2 returns undefined for missing ids and font tuples', () => {
@@ -267,7 +231,7 @@ describe('createFrozenSceneResourceSource', () => {
     expect(source.getImage('missing-image')).toBeUndefined();
   });
 
-  it('S2 preserves exact id metadata and derives byte lengths from bytes', () => {
+  it('S2 preserves resource metadata and orders tuple matches and lists canonically', () => {
     // Mutation caught: trust another length unit or normalize resource metadata.
     const bundle = orderedResourceBundle();
     const source = createFrozenSceneResourceSource(bundle);
@@ -294,21 +258,11 @@ describe('createFrozenSceneResourceSource', () => {
       declaredHeight: 8,
       bytes: new Uint8Array([20, 21]),
     });
-  });
-
-  it('S2 chooses the lowest code-unit id for duplicate font tuples', () => {
-    // Mutation caught: choose the last matching tuple or bundle insertion order.
-    const source = createFrozenSceneResourceSource(orderedResourceBundle());
 
     expect(
       source.getFont({ family: 'Alpha', weight: 400, style: 'normal' })?.id,
     ).toBe('a-font');
     expect(source.getFontById('z-font')?.id).toBe('z-font');
-  });
-
-  it('S2 orders fonts by tuple, normal before italic, then id', () => {
-    // Mutation caught: preserve bundle id order instead of font tuple order.
-    const source = createFrozenSceneResourceSource(orderedResourceBundle());
 
     expect(source.listFonts().map(({ id }) => id)).toEqual([
       'c-font',
@@ -318,11 +272,6 @@ describe('createFrozenSceneResourceSource', () => {
       'd-font',
       'm-font',
     ]);
-  });
-
-  it('S2 orders images by code-unit id', () => {
-    // Mutation caught: reverse or preserve non-canonical caller image order.
-    const source = createFrozenSceneResourceSource(orderedResourceBundle());
 
     expect(source.listImages().map(({ id }) => id)).toEqual([
       'a-image',
@@ -330,7 +279,7 @@ describe('createFrozenSceneResourceSource', () => {
     ]);
   });
 
-  it('S3 freezes the source and every wrapper without freezing typed arrays', () => {
+  it('S3 freezes the read-only source and its wrappers, leaving copied bytes writable', () => {
     // Mutation caught: omit Object.freeze on the public source or wrappers.
     const source = createFrozenSceneResourceSource(resourceBundle());
     const wrappers = [
@@ -346,21 +295,6 @@ describe('createFrozenSceneResourceSource', () => {
       expect(Object.isFrozen(wrapper)).toBe(true);
       expect(Object.isFrozen(wrapper.bytes)).toBe(false);
     }
-  });
-
-  it('S3 keeps frozen resources assignable to candidate required-resource arms', () => {
-    // Mutation caught: drift a public resource DTO away from candidate contracts.
-    expectTypeOf<Omit<FrozenSceneFontResourceV1, 'bytes'>>().toMatchTypeOf<
-      Extract<CandidateRenderRequiredResourceV1, { kind: 'font' }>
-    >();
-    expectTypeOf<Omit<FrozenSceneImageResourceV1, 'bytes'>>().toMatchTypeOf<
-      Extract<CandidateRenderRequiredResourceV1, { kind: 'image' }>
-    >();
-  });
-
-  it('S3 exposes only frozen read APIs and no live-loader surface', () => {
-    // Mutation caught: add acquire, subscribe, product, or a visible registry adapter.
-    const source = createFrozenSceneResourceSource(resourceBundle());
 
     expect(Object.keys(source).sort()).toEqual([
       'getFont',

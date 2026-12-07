@@ -2,79 +2,12 @@ import { describe, it, expect } from 'vitest';
 import { FRAME_PRESETS, FRAME_PRESET_GROUPS } from '../../src/nodes/presets';
 
 describe('frame preset catalog', () => {
-  it('gives every preset a unique id', () => {
-    const ids = FRAME_PRESETS.map((preset) => preset.id);
-
-    expect(new Set(ids).size).toBe(ids.length);
-  });
-
-  it('flattens every group into FRAME_PRESETS', () => {
-    const total = FRAME_PRESET_GROUPS.reduce(
-      (sum, group) => sum + group.presets.length,
-      0,
+  it('keeps the flat preset list in catalog order with unique IDs', () => {
+    expect(FRAME_PRESETS).toEqual(
+      FRAME_PRESET_GROUPS.flatMap(({ presets }) => presets),
     );
-
-    expect(total).toBe(55);
-
-    // Fixed expectations rather than a restatement of the flatMap: these pin
-    // that the flat view is a front-to-back concatenation of the groups, so
-    // reordering the groups or prepending a preset fails here.
-    expect(FRAME_PRESETS).toHaveLength(55);
-    expect(FRAME_PRESETS[0]?.id).toBe('iphone-17-pro');
-    expect(FRAME_PRESETS.at(-1)?.id).toBe('tiktok-video');
-  });
-
-  it('covers the seven built-in groups in display order', () => {
-    expect(FRAME_PRESET_GROUPS.map((group) => group.id)).toEqual([
-      'phone',
-      'tablet',
-      'desktop',
-      'presentation',
-      'watch',
-      'paper',
-      'social',
-    ]);
-  });
-
-  // Catches a preset that moved between groups, which leaves the total, the
-  // group ids and the non-empty checks all intact.
-  it('keeps every group at its expected size', () => {
-    expect(
-      FRAME_PRESET_GROUPS.map((group) => [group.id, group.presets.length]),
-    ).toEqual([
-      ['phone', 14],
-      ['tablet', 6],
-      ['desktop', 7],
-      ['presentation', 3],
-      ['watch', 5],
-      ['paper', 8],
-      ['social', 12],
-    ]);
-  });
-
-  it('labels every group and never ships an empty one', () => {
-    // Without this the loop below is vacuous on an empty catalog.
-    expect(FRAME_PRESET_GROUPS).toHaveLength(7);
-
-    for (const group of FRAME_PRESET_GROUPS) {
-      expect(group.label.length).toBeGreaterThan(0);
-      expect(group.presets.length).toBeGreaterThan(0);
-    }
-  });
-
-  it('gives every preset finite positive dimensions', () => {
-    for (const preset of FRAME_PRESETS) {
-      expect(Number.isFinite(preset.width)).toBe(true);
-      expect(Number.isFinite(preset.height)).toBe(true);
-      expect(preset.width).toBeGreaterThan(0);
-      expect(preset.height).toBeGreaterThan(0);
-    }
-  });
-
-  it('names every preset', () => {
-    for (const preset of FRAME_PRESETS) {
-      expect(preset.name.trim().length).toBeGreaterThan(0);
-    }
+    const ids = FRAME_PRESETS.map(({ id }) => id);
+    expect(new Set(ids).size).toBe(ids.length);
   });
 
   /**

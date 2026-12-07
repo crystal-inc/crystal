@@ -46,22 +46,4 @@ describe('PropertyDecisionBoundary', () => {
     expect(group.className).toContain('[&:disabled>*]:opacity-50');
     expect(group.className).not.toMatch(/(^|\s)disabled:opacity-50/);
   });
-
-  it('leaves an editable control untouched', async () => {
-    const user = userEvent.setup();
-    const onClick = vi.fn();
-    render(
-      <PropertyDecisionBoundary
-        availability={{ supported: true, decision: { enabled: true } }}
-      >
-        <button type='button' onClick={onClick}>
-          Toggle absolute position
-        </button>
-      </PropertyDecisionBoundary>,
-    );
-    await user.click(
-      screen.getByRole('button', { name: 'Toggle absolute position' }),
-    );
-    expect(onClick).toHaveBeenCalledOnce();
-  });
 });

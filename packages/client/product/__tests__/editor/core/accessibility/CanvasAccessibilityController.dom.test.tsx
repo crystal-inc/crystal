@@ -1205,29 +1205,6 @@ describe('CanvasAccessibilityController', () => {
     expect(host.querySelector('[aria-label="Two changed"]')).not.toBeNull();
   });
 
-  it('updates a viewport in O(1) without upserting nodes or changing node styles', () => {
-    const graph = createStandaloneSceneGraph();
-    graph.addNode(sceneNode('frame', 'frame'));
-    graph.addNode(sceneNode('child'), 'frame');
-    const host = document.createElement('div');
-    const state = makeProvider(graph);
-    new CanvasAccessibilityController(host, state.provider).start();
-    const child = host.querySelector<HTMLElement>('[data-node-id="child"]')!;
-    const transform = child.style.transform;
-    const upsert = vi.spyOn(SpatialMirrorDom.prototype, 'upsert');
-
-    state.setViewport({ x: 10, y: 20, scale: 2 });
-    state.notify();
-
-    expect(
-      host.querySelector<HTMLElement>('[data-canvas-accessibility-scene]')
-        ?.style.transform,
-    ).toBe('translate(10px, 20px) scale(2)');
-    expect(child.style.transform).toBe(transform);
-    expect(upsert).not.toHaveBeenCalled();
-    expect(requestAnimationFrame).not.toHaveBeenCalled();
-  });
-
   it('reprojects contextual controls when only hover presentation changes', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode(sceneNode('selected'));
@@ -1804,6 +1781,8 @@ describe('CanvasAccessibilityController', () => {
     const child = host.querySelector<HTMLElement>('[data-node-id="child"]')!;
     const upsert = vi.spyOn(SpatialMirrorDom.prototype, 'upsert');
 
+    expect(requestAnimationFrame).not.toHaveBeenCalled();
+
     // A single-node update writes exactly one node's style.
     graph.updateComponent('child', 'transform', { x: 42, y: 7 });
     flushFrame();
@@ -1814,10 +1793,12 @@ describe('CanvasAccessibilityController', () => {
 
     // A viewport change writes zero node styles — the node transform is untouched.
     upsert.mockClear();
+    vi.mocked(requestAnimationFrame).mockClear();
     state.setViewport({ x: 10, y: 20, scale: 2 });
     state.notify();
     expect(upsert).not.toHaveBeenCalled();
     expect(child.style.transform).toBe(settledTransform);
+    expect(requestAnimationFrame).not.toHaveBeenCalled();
     expect(
       host.querySelector<HTMLElement>('[data-canvas-accessibility-scene]')
         ?.style.transform,

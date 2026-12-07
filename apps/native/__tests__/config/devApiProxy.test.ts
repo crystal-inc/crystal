@@ -168,47 +168,55 @@ it('forwards hosted turn MCP requests to the API with their credentials and body
   });
 });
 
-it.each(['/rpc/probe', '/mcp/probe', '/auth/probe', '/design-assets/probe'])(
-  'closes an interrupted upstream response on %s so consumers can reconnect',
-  async (path) => {
-    let interrupt: (() => void) | undefined;
-    let calls = 0;
-    const backend = createHttpServer((_request, response) => {
-      if (++calls > 1) {
-        response.end('reconnected');
-        return;
-      }
-      response.writeHead(200, { 'Content-Type': 'text/event-stream' });
-      response.write('data: connected\n\n');
-      interrupt = () => response.destroy();
-    });
-    const apiOrigin = await listen(backend);
-    const frontend = createHttpServer();
-    const publicOrigin = await listen(frontend);
-    const vite = await createViteServer({
-      configFile: false,
-      envDir: false,
-      appType: 'custom',
-      optimizeDeps: { noDiscovery: true },
-      server: {
-        middlewareMode: true,
-        hmr: false,
-        proxy: devApiProxy(apiOrigin, publicOrigin),
-      },
-    });
-    cleanups.push(() => vite.close());
-    frontend.on('request', (request, response) =>
-      vite.middlewares(request, response),
-    );
+it('closes interrupted RPC, MCP, auth and asset responses so clients can reconnect', async () => {
+  const interrupts = new Map<string, () => void>();
+  const backend = createHttpServer((request, response) => {
+    const path = request.url!;
+    if (interrupts.has(path)) {
+      response.end('reconnected');
+      return;
+    }
+    response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    response.write('data: connected\n\n');
+    interrupts.set(path, () => response.destroy());
+  });
+  const apiOrigin = await listen(backend);
+  const frontend = createHttpServer();
+  const publicOrigin = await listen(frontend);
+  const vite = await createViteServer({
+    configFile: false,
+    envDir: false,
+    appType: 'custom',
+    optimizeDeps: { noDiscovery: true },
+    server: {
+      middlewareMode: true,
+      hmr: false,
+      proxy: devApiProxy(apiOrigin, publicOrigin),
+    },
+  });
+  cleanups.push(() => vite.close());
+  frontend.on('request', (request, response) =>
+    vite.middlewares(request, response),
+  );
+
+  for (const path of [
+    '/rpc/probe',
+    '/mcp/probe',
+    '/auth/probe',
+    '/design-assets/probe',
+  ]) {
     const controller = new AbortController();
     try {
       const response = await fetch(`${publicOrigin}${path}`, {
         signal: controller.signal,
       });
       const reader = response.body!.getReader();
-      expect(new TextDecoder().decode((await reader.read()).value)).toBe(
+      const initial = await reader.read();
+      expect(new TextDecoder().decode(initial.value), path).toBe(
         'data: connected\n\n',
       );
+      const interrupt = interrupts.get(path);
+      expect(interrupt, path).toBeTypeOf('function');
       interrupt!();
       let timeout: ReturnType<typeof setTimeout> | undefined;
       try {
@@ -221,15 +229,14 @@ it.each(['/rpc/probe', '/mcp/probe', '/auth/probe', '/design-assets/probe'])(
             timeout = setTimeout(() => resolve('stalled'), 500);
           }),
         ]);
-        expect(['closed', 'rejected']).toContain(result);
+        expect(['closed', 'rejected'], path).toContain(result);
       } finally {
         clearTimeout(timeout);
       }
-      expect(await (await fetch(`${publicOrigin}${path}`)).text()).toBe(
-        'reconnected',
-      );
+      const reconnected = await fetch(`${publicOrigin}${path}`);
+      expect(await reconnected.text(), path).toBe('reconnected');
     } finally {
       controller.abort();
     }
-  },
-);
+  }
+});

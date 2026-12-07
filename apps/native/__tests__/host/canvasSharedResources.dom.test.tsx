@@ -353,14 +353,16 @@ it.each(cases)(
         () => true,
       ),
     ];
-    for (const view of owned) {
-      disposers.push(() => view.close());
-      disposers.push(view.attach());
-    }
     const dimensions: Geometry[] = [
       { width: 800, height: 800, x: 0, y: 0, scale: 1, visible: true },
       { width: 400, height: 800, x: 0, y: 0, scale: 1, visible: true },
     ];
+    for (const [index, view] of owned.entries()) {
+      disposers.push(() => view.close());
+      const { x, y, scale } = dimensions[index]!;
+      view.session.state.setViewport({ x, y, scale });
+      disposers.push(view.attach());
+    }
     const calls: Array<
       Array<{
         command: string;

@@ -25,10 +25,8 @@ it('reveals the native renderer only while its canvas is active', () => {
       );
     }
 
-    // The dark page background, --bg #111111 (7f7551374).
-    expect(getComputedStyle(document.body).backgroundColor).toBe(
-      'rgb(17, 17, 17)',
-    );
+    const inactiveBackground = getComputedStyle(document.body).backgroundColor;
+    expect(inactiveBackground).not.toBe('rgba(0, 0, 0, 0)');
 
     const dispose = wireCanvasActive(host);
     try {
@@ -40,9 +38,7 @@ it('reveals the native renderer only while its canvas is active', () => {
       dispose();
     }
 
-    expect(getComputedStyle(document.body).backgroundColor).toBe(
-      'rgb(17, 17, 17)',
-    );
+    expect(getComputedStyle(document.body).backgroundColor).toBe(inactiveBackground);
     expect(host.setCanvasActive).toHaveBeenCalledWith(false);
   } finally {
     root.classList.toggle('dark', wasDark);

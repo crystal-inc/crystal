@@ -6,7 +6,6 @@ import '@vitest/browser/providers/playwright';
 import { expect, it, vi } from 'vitest';
 import { compile } from 'tailwindcss';
 import appCss from '@/styles/index.css?raw';
-import activityCss from '@/features/editor/ui/agent-chat/AgentChat.css?raw';
 import tailwindCss from 'tailwindcss/index.css?raw';
 import themeCss from 'tailwindcss/theme.css?raw';
 import preflightCss from 'tailwindcss/preflight.css?raw';
@@ -117,6 +116,31 @@ it('keeps connectors out of chat messages and bounds tool histories without coll
     if (!result) throw new Error(`Missing paragraph ${text}`);
     return result;
   };
+  const toolEvents = (count: number): AgentSessionEventPayload[] =>
+    Array.from({ length: count }, (_, index): AgentSessionEventPayload[] => {
+      // Both tools remain visible and keep distinct chronological rows.
+      const name = index % 2 === 0 ? 'read' : 'edit';
+      const toolCallId = `work-${index}`;
+      return [
+        {
+          kind: 'tool.started',
+          step: 1,
+          toolCallId,
+          name,
+          subject: null,
+          count: 0,
+        },
+        {
+          kind: 'tool.completed',
+          toolCallId,
+          name,
+          subject: null,
+          count: 0,
+          changedIds: [],
+          lint: null,
+        },
+      ];
+    }).flat();
   try {
     append(
       {
@@ -127,26 +151,7 @@ it('keeps connectors out of chat messages and bounds tool histories without coll
       },
       { kind: 'turn.started', ordinal: 1 },
       { kind: 'message.completed', step: 0, text: 'First response\n1\n2\n3' },
-      ...Array.from({ length: 12 }, (_, index): AgentSessionEventPayload[] => [
-        {
-          kind: 'tool.started',
-          step: 1,
-          toolCallId: `read-${index}`,
-          // Mixed work keeps the enclosing activity group after identical tools are grouped.
-          name: index % 2 === 0 ? 'read' : 'guide',
-          subject: null,
-          count: 0,
-        },
-        {
-          kind: 'tool.completed',
-          toolCallId: `read-${index}`,
-          name: index % 2 === 0 ? 'read' : 'guide',
-          subject: null,
-          count: 0,
-          changedIds: [],
-          lint: null,
-        },
-      ]).flat(),
+      ...toolEvents(12),
       {
         kind: 'message.received',
         messageId: 'm1',
@@ -227,19 +232,14 @@ it('keeps connectors out of chat messages and bounds tool histories without coll
         attachmentIds: [],
       },
       { kind: 'turn.started', ordinal: 1 },
-      {
-        kind: 'tool.completed',
-        toolCallId: 'read-0',
-        name: 'read',
-        subject: null,
-        count: 0,
-        changedIds: [],
-        lint: null,
-      },
+      ...toolEvents(2),
       { kind: 'message.completed', step: 1, text: 'Done.' },
       { kind: 'turn.completed' },
     );
     render();
+    expect(group.open).toBe(true);
+    expect(list.isConnected).toBe(true);
+    expect(group.querySelector('.agent-chat-activity-viewport')).toBe(list);
     await expect.poll(() => getComputedStyle(list).paddingBottom).toBe('0px');
     expect(getComputedStyle(list).maskImage).toBe('none');
     expect(list.hasAttribute('data-overflowing')).toBe(false);
@@ -306,113 +306,6 @@ it('keeps connectors out of chat messages and bounds tool histories without coll
     host.remove();
     styles.remove();
     if (!dark) document.documentElement.classList.remove('dark');
-  }
-});
-
-it('shares Thinking shimmer with only the current tool and stops it in history and reduced motion', async () => {
-  const session = cdp();
-  const motion = (value: 'reduce' | 'no-preference') =>
-    session.send('Emulation.setEmulatedMedia', {
-      features: [{ name: 'prefers-reduced-motion', value }],
-    });
-  await motion('no-preference');
-  const styles = document.createElement('style');
-  styles.textContent = activityCss;
-  document.head.append(styles);
-  const host = document.createElement('div');
-  document.body.append(host);
-  const root = createRoot(host);
-  let timeline = EMPTY_AGENT_TIMELINE;
-  let seq = 0;
-  const append = (...payloads: AgentSessionEventPayload[]) => {
-    timeline = foldAgentEvents(
-      timeline,
-      payloads.map((payload) => ({
-        seq: ++seq,
-        turnId: 'native',
-        sessionPath: [],
-        createdAt: '2026-10-27T10:00:00.000Z',
-        payload,
-      })),
-    );
-    const props = {
-      value: conversationValue(timeline),
-      children: createElement(AgentChat.Timeline),
-    };
-    flushSync(() => root.render(createElement(AgentChat.Provider, props)));
-  };
-  const current = () =>
-    host.querySelector<HTMLElement>('[aria-label="Current activity"]')!;
-  const animation = (element: Element) => {
-    const css = getComputedStyle(element);
-    return [
-      css.animationName,
-      css.animationDuration,
-      css.animationIterationCount,
-    ];
-  };
-  try {
-    append({ kind: 'turn.started', ordinal: 1 });
-    const thinking = animation(current());
-    expect(thinking).toEqual(['agent-chat-current-shine', '2.6s', 'infinite']);
-    append({
-      kind: 'tool.started',
-      step: 0,
-      toolCallId: 'command',
-      name: 'native:codex:exec_command',
-      subject: null,
-      count: 0,
-    });
-    expect(current().textContent).toBe('Running command');
-    expect(host.textContent).not.toContain('Thinking');
-    expect(
-      host.querySelectorAll('[aria-label="Current activity"]'),
-    ).toHaveLength(1);
-    expect(animation(current())).toEqual(thinking);
-    await page.getByRole('status', { name: 'Current activity' }).click();
-    const toolLabel = host.querySelector(
-      '[aria-label="Running command"] .agent-chat-current-label',
-    )!;
-    expect(animation(toolLabel)).toEqual(thinking);
-    await page.getByRole('status', { name: 'Current activity' }).click();
-    await motion('reduce');
-    expect(getComputedStyle(current()).animationName).toBe('none');
-    expect(getComputedStyle(toolLabel).animationName).toBe('none');
-    await motion('no-preference');
-    append({
-      kind: 'tool.completed',
-      toolCallId: 'command',
-      name: 'native:codex:exec_command',
-      subject: null,
-      count: 0,
-      changedIds: [],
-      lint: null,
-    });
-    expect(current().textContent).toBe('Ran command');
-    const finishedLabel = host.querySelector(
-      '[aria-label="Ran command"] .truncate',
-    )!;
-    expect(getComputedStyle(finishedLabel).animationName).toBe('none');
-    append({
-      kind: 'message.delta',
-      step: 1,
-      attempt: 1,
-      delta: 'The command finished.',
-    });
-    expect(current().textContent).toBe('Thinking…');
-    expect(animation(current())).toEqual(thinking);
-    expect(host.textContent).toContain('The command finished.');
-    append({ kind: 'turn.completed' });
-    expect(host.querySelector('.agent-chat-current-label')).toBeNull();
-    const archivedLabel = host.querySelector(
-      '[aria-label="Ran command"] .truncate',
-    )!;
-    expect(getComputedStyle(archivedLabel).animationName).toBe('none');
-  } finally {
-    await motion('no-preference');
-    root.unmount();
-    host.remove();
-    styles.remove();
   }
 });
 

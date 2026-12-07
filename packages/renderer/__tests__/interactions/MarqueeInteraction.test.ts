@@ -112,24 +112,6 @@ function hierarchy(type: NodeType, rotation = 0) {
 }
 
 describe('MarqueeInteraction — spatial-index-backed selection', () => {
-  it('selects a node inside the rect and excludes ones outside', () => {
-    const { drag } = setup();
-    const selected = drag({ x: -10, y: -10, width: 120, height: 120 }); // covers 'a' only
-    expect(selected).toEqual(new Set(['a']));
-  });
-
-  it('selects a partially intersected child without selecting its frame', () => {
-    const { drag } = setup((graph) => {
-      graph.addNode({ ...createNode('frame', {
-        transform: { x: 800, y: 0, width: 200, height: 200, rotation: 0 },
-      }), id: 'parent' });
-      graph.addNode({ ...createNode('rect', {
-        transform: { x: 50, y: 50, width: 100, height: 100, rotation: 0 },
-      }), id: 'child' }, 'parent');
-    });
-    expect(drag({ x: 840, y: 40, width: 20, height: 20 })).toEqual(new Set(['child']));
-  });
-
   it.each(['frame', 'section'] as const)(
     'requires full enclosure of a %s with children',
     (type) => {
@@ -142,17 +124,27 @@ describe('MarqueeInteraction — spatial-index-backed selection', () => {
     },
   );
 
-  it.each(NODE_TYPES.filter((type) => type !== 'slice'))(
-    'partially selects a childless %s regardless of its click policy',
-    (type) => {
-      const { drag } = setup((graph) => {
-        graph.addNode({ ...createNode(type, {
-          transform: { x: 800, y: 0, width: 200, height: 200, rotation: 0 },
-        }), id: 'leaf' });
-      });
-      expect(drag({ x: 790, y: -10, width: 20, height: 20 })).toEqual(new Set(['leaf']));
-    },
-  );
+  it('partially selects childless nodes regardless of their click policy', () => {
+    const leaves = NODE_TYPES.filter((type) => type !== 'slice').map(
+      (type, index) => ({ type, x: 800 + index * 400 }),
+    );
+    const { drag } = setup((graph) => {
+      for (const { type, x } of leaves) {
+        graph.addNode({
+          ...createNode(type, {
+            transform: { x, y: 0, width: 200, height: 200, rotation: 0 },
+          }),
+          id: type,
+        });
+      }
+    });
+
+    for (const { type, x } of leaves) {
+      expect(drag({ x: x - 10, y: -10, width: 20, height: 20 }), type).toEqual(
+        new Set([type]),
+      );
+    }
+  });
 
   it('reaches a nested frame without selecting its partially covered outer frame', () => {
     const { drag } = setup((graph) => {
@@ -295,15 +287,8 @@ describe('MarqueeInteraction — spatial-index-backed selection', () => {
     expect(drag({ x: 840, y: 40, width: 20, height: 20 }, true)).toEqual(new Set(['parent']));
   });
 
-  it('keeps the configured outline-only exception for slices', () => {
-    const { drag } = setup();
-    expect(drag({ x: 20, y: 320, width: 20, height: 20 })).toEqual(new Set());
-    expect(drag({ x: -10, y: 290, width: 20, height: 20 })).toEqual(new Set(['s']));
-    expect(drag({ x: 0, y: 300, width: 120, height: 80 })).toEqual(new Set(['s']));
-  });
-
-  it('matches the brute-force scan for a variety of marquee rects (equivalence)', () => {
-    const { graph, drag } = setup();
+  it('matches the brute-force scan and retains rectangle, slice and Shift semantics', () => {
+    const { graph, drag, selectedIds } = setup();
     const rects: Bounds[] = [
       { x: -10, y: -10, width: 120, height: 120 },   // 'a'
       { x: -10, y: -10, width: 300, height: 300 },   // 'a' + 'b' + 's'
@@ -312,17 +297,19 @@ describe('MarqueeInteraction — spatial-index-backed selection', () => {
       { x: 10, y: 10, width: 5, height: 5 },          // fully inside 'a'
       { x: 1000, y: 1000, width: 50, height: 50 },    // empty region
     ];
+    expect(drag(rects[0]!)).toEqual(new Set(['a']));
     for (const r of rects) {
       expect(drag(r)).toEqual(bruteForceSelection(graph, r));
     }
+    expect(drag({ x: 20, y: 320, width: 20, height: 20 })).toEqual(new Set());
+    expect(drag({ x: -10, y: 290, width: 20, height: 20 })).toEqual(new Set(['s']));
+    expect(drag({ x: 0, y: 300, width: 120, height: 80 })).toEqual(new Set(['s']));
+
+    selectedIds.clear();
+    selectedIds.add('c');
+    expect(drag(rects[0]!, true)).toEqual(new Set(['a', 'c']));
   });
 
-  it('shift-drag unions the new hits with the prior selection', () => {
-    const { drag, selectedIds } = setup();
-    selectedIds.add('c'); // pretend 'c' was already selected
-    const selected = drag({ x: -10, y: -10, width: 120, height: 120 }, true); // covers 'a'
-    expect(selected).toEqual(new Set(['a', 'c']));
-  });
 });
 
 describe('MarqueeInteraction — creation defaults on an unchanged selection', () => {
@@ -361,18 +348,20 @@ describe('MarqueeInteraction — coincident parent entry', () => {
     });
   }
 
-  it('takes the frame when only part of its coincident child is covered', () => {
-    const { drag } = coincident();
-    expect(drag({ x: 790, y: -10, width: 30, height: 30 })).toEqual(new Set(['parent']));
+  it('prefers the coincident frame until the same authored child width or position changes', () => {
+    const { drag, graph, marquee, spatialIndex } = coincident();
+    const partial = { x: 790, y: -10, width: 30, height: 30 };
+    expect(drag(partial)).toEqual(new Set(['parent']));
     expect(drag({ x: 820, y: 20, width: -30, height: -30 })).toEqual(new Set(['parent']));
-  });
+    expect(marquee.getState()).toBeNull();
 
-  it.each([[199, 0], [200, 1], [201, 0]])(
-    'keeps a child that has a different box (%s wide, x%s)', (width, x) => {
-      const { drag } = coincident(width, x);
-      expect(drag({ x: 790, y: -10, width: 30, height: 30 })).toEqual(new Set(['child']));
-    },
-  );
+    for (const [width, x] of [[199, 0], [200, 1], [201, 0]] as const) {
+      graph.updateComponent('child', 'transform', { width, x });
+      reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
+      expect(drag(partial), `width ${width}, x ${x}`).toEqual(new Set(['child']));
+      expect(marquee.getState()).toBeNull();
+    }
+  });
 
   it.each(['text', 'path'] as const)(
     'preserves the %s child exception even with coincident boxes', (type) => {
@@ -459,6 +448,20 @@ it('applies coincident entry to the default depth after shared rotation', () => 
 });
 
 describe('MarqueeInteraction — consistent whole-frame selection', () => {
+  function checkCandidateOrders(f: ReturnType<typeof setup>, verify: () => void) {
+    verify();
+    f.selectedIds.clear();
+    const search = f.spatialIndex.search.bind(f.spatialIndex);
+    const reversed = vi.spyOn(f.spatialIndex, 'search').mockImplementation(
+      (bounds) => search(bounds).reverse(),
+    );
+    try {
+      verify();
+    } finally {
+      reversed.mockRestore();
+    }
+  }
+
   function frames(emptyAnchor = false, otherType: NodeType = 'frame') {
     return setup((graph) => {
       graph.addNode({
@@ -501,46 +504,30 @@ describe('MarqueeInteraction — consistent whole-frame selection', () => {
     });
   }
 
-  it.each([
-    [false, false],
-    [false, true],
-    [true, false],
-    [true, true],
-  ])(
-    'promotes touched frames with empty anchor=%s and reversed candidates=%s',
-    (empty, reverse) => {
-      const f = frames(empty);
-      if (reverse) {
-        const search = f.spatialIndex.search.bind(f.spatialIndex);
-        vi.spyOn(f.spatialIndex, 'search').mockImplementation((bounds) =>
-          search(bounds).reverse(),
-        );
-      }
-      expect(f.drag({ x: 790, y: -10, width: 300, height: 120 })).toEqual(
-        new Set(['anchor', 'other']),
-      );
-    },
-  );
-
-  it('promotes a touched frame even when its children are outside the marquee', () => {
+  it('compares populated and empty frame whole-selection through real graph edits', () => {
     const f = frames();
+    const whole = { x: 790, y: -10, width: 300, height: 120 };
+    checkCandidateOrders(f, () => {
+      expect(f.drag(whole)).toEqual(new Set(['anchor', 'other']));
+    });
+    expect(f.drag({ x: 810, y: 10, width: 280, height: 80 })).toEqual(
+      new Set(['anchor-child', 'other-child']),
+    );
+
     f.graph.updateComponent('other-child', 'transform', { y: 150 });
+    reconcileSpatialIndex(f.graph, f.spatialIndex, new Set(['__all__']));
     expect(f.drag({ x: 790, y: -10, width: 230, height: 120 })).toEqual(
       new Set(['anchor', 'other']),
     );
-  });
 
-  it('treats an overlapped empty frame as a whole-frame anchor', () => {
-    const f = frames(true);
+    f.graph.updateComponent('other-child', 'transform', { y: 50 });
+    f.graph.removeNode('anchor-child');
+    reconcileSpatialIndex(f.graph, f.spatialIndex, new Set(['__all__']));
+    checkCandidateOrders(f, () => {
+      expect(f.drag(whole)).toEqual(new Set(['anchor', 'other']));
+    });
     expect(f.drag({ x: 850, y: 40, width: 240, height: 30 })).toEqual(
       new Set(['anchor', 'other']),
-    );
-  });
-
-  it('retains child selection when neither populated frame is enclosed', () => {
-    const f = frames();
-    expect(f.drag({ x: 810, y: 10, width: 280, height: 80 })).toEqual(
-      new Set(['anchor-child', 'other-child']),
     );
   });
 
@@ -554,15 +541,9 @@ describe('MarqueeInteraction — consistent whole-frame selection', () => {
     },
   );
 
-  it.each(
-    [false, true].flatMap((setIsAnchor) =>
-      [230, 280].flatMap((width) =>
-        [false, true].map((reverse) => ({ setIsAnchor, width, reverse })),
-      ),
-    ),
-  )(
-    'includes ComponentSet: set anchor=$setIsAnchor, width=$width, reversed=$reverse',
-    ({ setIsAnchor, width, reverse }) => {
+  it.each([false, true])(
+    'includes a ComponentSet at both widths in either order, set anchor=%s',
+    (setIsAnchor) => {
       const f = setup((graph) => {
         for (const id of ['anchor', 'other']) {
           const isSet = (id === 'anchor') === setIsAnchor;
@@ -598,25 +579,19 @@ describe('MarqueeInteraction — consistent whole-frame selection', () => {
           );
         }
       });
-      if (reverse) {
-        const search = f.spatialIndex.search.bind(f.spatialIndex);
-        vi.spyOn(f.spatialIndex, 'search').mockImplementation((bounds) =>
-          search(bounds).reverse(),
-        );
-      }
-      expect(f.drag({ x: 790, y: -10, width, height: 120 })).toEqual(
-        new Set(['anchor', 'other']),
-      );
+      checkCandidateOrders(f, () => {
+        for (const width of [230, 280]) {
+          expect(f.drag({ x: 790, y: -10, width, height: 120 })).toEqual(
+            new Set(['anchor', 'other']),
+          );
+        }
+      });
     },
   );
 
-  it.each(
-    (['rect', 'frame'] as const).flatMap((childType) =>
-      [false, true].map((reverse) => ({ childType, reverse })),
-    ),
-  )(
-    'keeps variant and $childType child hits until the set is enclosed, reversed=$reverse',
-    ({ childType, reverse }) => {
+  it.each(['rect', 'frame'] as const)(
+    'keeps variant and %s child hits until enclosure in either candidate order',
+    (childType) => {
       const f = setup((graph) => {
         graph.addNode({ ...createNode('frame', {
           transform: { x: 800, y: 0, width: 260, height: 140, rotation: 0 },
@@ -640,27 +615,23 @@ describe('MarqueeInteraction — consistent whole-frame selection', () => {
           }), id: 'deep-child' }, 'other-child');
         }
       });
-      if (reverse) {
-        const search = f.spatialIndex.search.bind(f.spatialIndex);
-        vi.spyOn(f.spatialIndex, 'search').mockImplementation((bounds) =>
-          search(bounds).reverse(),
+      checkCandidateOrders(f, () => {
+        f.marquee.onPointerDown(
+          { shiftKey: false } as PointerEvent,
+          { x: 790, y: -10 },
+          {} as DOMRect,
         );
-      }
-      f.marquee.onPointerDown(
-        { shiftKey: false } as PointerEvent,
-        { x: 790, y: -10 },
-        {} as DOMRect,
-      );
-      for (const [point, expected] of [
-        [{ x: 1045, y: 80 }, ['first', 'second']],
-        [{ x: 1225, y: 80 }, ['first', 'second', 'other-child']],
-        [{ x: 1225, y: 160 }, ['set', 'other']],
-        [{ x: 1225, y: 80 }, ['first', 'second', 'other-child']],
-      ] as const) {
-        f.marquee.onPointerMove({} as PointerEvent, point, {} as DOMRect);
-        expect(f.selectedIds).toEqual(new Set(expected));
-      }
-      f.marquee.onPointerUp({} as PointerEvent);
+        for (const [point, expected] of [
+          [{ x: 1045, y: 80 }, ['first', 'second']],
+          [{ x: 1225, y: 80 }, ['first', 'second', 'other-child']],
+          [{ x: 1225, y: 160 }, ['set', 'other']],
+          [{ x: 1225, y: 80 }, ['first', 'second', 'other-child']],
+        ] as const) {
+          f.marquee.onPointerMove({} as PointerEvent, point, {} as DOMRect);
+          expect(f.selectedIds).toEqual(new Set(expected));
+        }
+        f.marquee.onPointerUp({} as PointerEvent);
+      });
     },
   );
 
@@ -682,12 +653,15 @@ describe('MarqueeInteraction — consistent whole-frame selection', () => {
     f.marquee.onPointerUp({} as PointerEvent);
   });
 
-  it('uses a prior whole frame when extending selection with a marquee', () => {
+  it('uses a selected whole frame but not a selected child as the Shift anchor', () => {
     const f = frames();
+    const next = { x: 1040, y: 40, width: 30, height: 30 };
     f.selectedIds.add('anchor');
-    expect(f.drag({ x: 1040, y: 40, width: 30, height: 30 }, true)).toEqual(
-      new Set(['anchor', 'other']),
-    );
+    expect(f.drag(next, true)).toEqual(new Set(['anchor', 'other']));
+
+    f.selectedIds.clear();
+    f.selectedIds.add('anchor-child');
+    expect(f.drag(next, true)).toEqual(new Set(['anchor-child', 'other-child']));
   });
 
   it('keeps standalone shapes alongside preferred frames', () => {
@@ -704,13 +678,7 @@ describe('MarqueeInteraction — consistent whole-frame selection', () => {
     );
   });
 
-  it('does not treat previously selected children as whole-frame anchors', () => {
-    const f = frames();
-    f.selectedIds.add('anchor-child');
-    expect(f.drag({ x: 1040, y: 40, width: 30, height: 30 }, true)).toEqual(
-      new Set(['anchor-child', 'other-child']),
-    );
-  });
+
 });
 
 
@@ -935,21 +903,22 @@ describe('MarqueeInteraction — default pointing depth', () => {
     }
   });
 
-  it.each([false, true])(
-    'keeps default depth with a previously selected deep child, Shift=%s',
-    (shift) => {
-      const f = nested('frame');
-      try {
+  it('keeps default depth with the same prior deep child in ordinary and Shift drags', () => {
+    const f = nested('frame');
+    try {
+      for (const shift of [false, true]) {
+        f.selectedIds.clear();
         f.selectedIds.add('deep-child');
         expect(f.drag({ x: 840, y: 40, width: 50, height: 50 }, shift)).toEqual(
           new Set(['container']),
         );
-      } finally {
-        f.marquee.destroy();
-        f.graph.destroy();
+        expect(f.marquee.getState()).toBeNull();
       }
-    },
-  );
+    } finally {
+      f.marquee.destroy();
+      f.graph.destroy();
+    }
+  });
 
   it('does not reach an overflowing deep child or select its untouched container', () => {
     const f = nested('frame');

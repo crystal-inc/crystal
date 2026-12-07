@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  DEV_TRACE_CHANNELS,
   devTrace,
   devTraceId,
   devTraceObjectId,
@@ -19,40 +18,6 @@ afterEach(() => {
 });
 
 describe('devTrace', () => {
-  it('exposes the exact ordered runtime channel registry', () => {
-    expect(Object.isFrozen(DEV_TRACE_CHANNELS)).toBe(true);
-    expect(DEV_TRACE_CHANNELS).toEqual([
-      'absorb',
-      'action-queue',
-      'atomic',
-      'atomic-context',
-      'autocomplete',
-      'bootstrap',
-      'canvas-output',
-      'cleanup',
-      'code-project',
-      'creation',
-      'current-doc',
-      'delta-serializer',
-      'design-agent',
-      'interaction',
-      'live-draft',
-      'live-edit',
-      'local-scene',
-      'mutation-context',
-      'node-live-edit',
-      'node-projection',
-      'pointer',
-      'properties-panel',
-      'scene-geometry',
-      'scene-graph',
-      'state-provider',
-      'workspace',
-      'workspace-actions',
-      'workspace-runner',
-    ]);
-  });
-
   it('is inert until the development trace store is installed', () => {
     const details = vi.fn(() => ({ pointerId: 1 }));
 

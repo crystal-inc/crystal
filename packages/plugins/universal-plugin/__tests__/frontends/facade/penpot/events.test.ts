@@ -70,17 +70,11 @@ describe('penpot.on / off', () => {
     expect(seen).toEqual(['page-9']);
   });
 
-  it('penpot.on("themechange") throws Unimplemented (no theme stream on the surface)', () => {
+  it('rejects unsupported penpot events', () => {
     const { events } = makeFakeEvents();
     const hub = createEventsHub(events, new AbortController().signal);
     const penpot = penpotWithHub(hub);
     expect(() => penpot.on('themechange', () => {})).toThrow(Unimplemented);
-  });
-
-  it('penpot.on("filechange") throws Unimplemented (no neutral backing in R2)', () => {
-    const { events } = makeFakeEvents();
-    const hub = createEventsHub(events, new AbortController().signal);
-    const penpot = penpotWithHub(hub);
     expect(() => penpot.on('filechange', () => {})).toThrow(Unimplemented);
   });
 

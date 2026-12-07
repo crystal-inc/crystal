@@ -72,26 +72,24 @@ function endpoints(record: {
 }
 
 describe('remote canonical text chrome', () => {
-  it('defers an unavailable snapshot without inventing glyph positions', () => {
+  it('waits for canonical layout and then maps caret and range through the same full affine', () => {
     const f = fixture();
+    const cache = new WorldTransformCache();
+    const frame = createEffectiveTransformFrame(null);
     expect(
       collectRemoteTextChrome(
         f.graph,
-        new WorldTransformCache(),
+        cache,
         { ...peer, textSelection: { nodeId: f.node.id, from: 2, to: 2 } },
-        createEffectiveTransformFrame(null),
+        frame,
       ),
     ).toEqual({ outlines: [], pendingNodeId: f.node.id });
-  });
-
-  it('maps the canonical glyph caret through the complete parent/child affine', () => {
-    const f = fixture();
     setActiveTextLayoutSource({ getLayoutSnapshot: () => f.layout });
     const result = collectRemoteTextChrome(
       f.graph,
-      new WorldTransformCache(),
+      cache,
       { ...peer, textSelection: { nodeId: f.node.id, from: 2, to: 2 } },
-      createEffectiveTransformFrame(null),
+      frame,
     );
     expect(result.outlines).toHaveLength(1);
     const line = f.layout.lines[0]!;
@@ -105,23 +103,17 @@ describe('remote canonical text chrome', () => {
       expect(point.y).toBeCloseTo(expected[i]!.y, 8);
     });
     expect(result.outlines[0]!.color).toBe(peer.color);
-  });
-
-  it('outlines each selected line using affine edges in the collaborator color', () => {
-    const f = fixture();
-    setActiveTextLayoutSource({ getLayoutSnapshot: () => f.layout });
-    const result = collectRemoteTextChrome(
+    const selected = collectRemoteTextChrome(
       f.graph,
-      new WorldTransformCache(),
+      cache,
       { ...peer, textSelection: { nodeId: f.node.id, from: 1, to: 3 } },
-      createEffectiveTransformFrame(null),
+      frame,
     );
-    expect(result.outlines).toHaveLength(4);
+    expect(selected.outlines).toHaveLength(4);
     expect(
-      result.outlines.every((outline) => outline.color === peer.color),
+      selected.outlines.every((outline) => outline.color === peer.color),
     ).toBe(true);
-    const first = endpoints(result.outlines[0]!);
-    const affine = nodeWorldAffine(f.graph, f.node.id);
+    const first = endpoints(selected.outlines[0]!);
     expect(first[1]!.x).toBeCloseTo(
       mapAffinePoint(affine, { x: 16, y: f.layout.lines[0]!.blockStart }).x,
       8,

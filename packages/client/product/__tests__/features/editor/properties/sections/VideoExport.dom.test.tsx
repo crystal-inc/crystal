@@ -67,8 +67,16 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe('video export control', () => {
-  it('shows the defaults and leaves the image rows alone', async () => {
-    await renderRect();
+  it('exports with progress, then saves the mp4', async () => {
+    let finish!: (v: unknown) => void;
+    mocks.run.mockImplementation(
+      (input: VideoExportInput) =>
+        new Promise((resolve) => {
+          input.onProgress?.(12, 150);
+          finish = resolve;
+        }),
+    );
+    const { user } = await renderRect();
     expect((screen.getByLabelText('Duration') as HTMLInputElement).value).toBe(
       '5.0',
     );
@@ -85,18 +93,6 @@ describe('video export control', () => {
     expect(
       screen.getByRole('button', { name: /^Export (?!video)/ }),
     ).toBeTruthy();
-  });
-
-  it('exports with progress, then saves the mp4', async () => {
-    let finish!: (v: unknown) => void;
-    mocks.run.mockImplementation(
-      (input: VideoExportInput) =>
-        new Promise((resolve) => {
-          input.onProgress?.(12, 150);
-          finish = resolve;
-        }),
-    );
-    const { user } = await renderRect();
     await user.click(screen.getByRole('button', { name: 'Export video' }));
 
     expect(await screen.findByText('Exporting 12 / 150')).toBeTruthy();
@@ -252,7 +248,7 @@ describe('video export control', () => {
     ).toBeTruthy();
   });
 
-  it('keeps the previous value for non-finite duration input', async () => {
+  it('rejects invalid duration input and snaps a valid edit to half-second steps', async () => {
     const { user } = await renderRect();
     const input = screen.getByLabelText('Duration') as HTMLInputElement;
     await user.click(input);
@@ -261,11 +257,6 @@ describe('video export control', () => {
     await user.type(input, 'abc');
     await user.tab();
     expect(input.value).toBe('5.0');
-  });
-
-  it('snaps duration to half-second steps', async () => {
-    const { user } = await renderRect();
-    const input = screen.getByLabelText('Duration') as HTMLInputElement;
     await user.click(input);
     await waitFor(() => expect(document.activeElement).toBe(input));
     await user.clear(input);

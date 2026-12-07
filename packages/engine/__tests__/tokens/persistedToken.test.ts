@@ -26,278 +26,355 @@ const PRIMITIVE_TYPES: readonly TokenType[] = [
   'boolean',
 ];
 
-function record(
-  type: TokenType,
-  value: unknown,
-  attach = true,
-): Y.Map<unknown> {
+function record(type: TokenType, value: unknown): Y.Map<unknown> {
   const result = new Y.Map<unknown>();
   result.set('path', 'token.path');
   result.set('type', type);
   result.set('value', value);
   result.set('description', 'description');
-  if (attach) {
-    const doc = new Y.Doc();
-    doc.getMap<Y.Map<unknown>>('records').set('record', result);
-  }
   return result;
 }
 
-function decode(type: TokenType, value: unknown) {
-  return decodePersistedTokenRecord(record(type, value), {
-    setId: 'set',
-    tokenId: 'var_id',
-  });
+function readRecords() {
+  const doc = new Y.Doc();
+  const records = doc.getMap<Y.Map<unknown>>('records');
+  return {
+    add(type: TokenType, value: unknown): Y.Map<unknown> {
+      const row = record(type, value);
+      records.set(String(records.size), row);
+      return row;
+    },
+    close: () => doc.destroy(),
+  };
+}
+
+function decode(record: Y.Map<unknown>, tokenId = 'var_id') {
+  return decodePersistedTokenRecord(record, { setId: 'set', tokenId });
 }
 
 describe('persisted token decoder', () => {
-  it('rejects the removed legacy scopes field', () => {
-    const yRecord = record('number', { type: 'number', source: '1' });
-    yRecord.set('scopes', ['GAP']);
-    expect(() =>
-      decodePersistedTokenRecord(yRecord, {
-        setId: 'set',
-        tokenId: 'var_id',
-      }),
-    ).toThrow(PersistedTokenDecodeError);
-  });
-
-  it.each([
-    ['NONE', 'GAP'],
-    ['ALL_SCOPES', 'GAP'],
-    ['NONE', 'ALL_SCOPES'],
-  ])(
-    'rejects exclusive general scope %s combined with %s',
-    (general, other) => {
-      const yRecord = record('number', { type: 'number', source: '1' });
-      yRecord.set('scopes', [general, other]);
-      expect(() =>
-        decodePersistedTokenRecord(yRecord, {
-          setId: 'set',
-          tokenId: 'var_id',
+  it('rejects a retired scopes field at the record boundary', () => {
+    const records = readRecords();
+    try {
+      const row = records.add('number', { type: 'number', source: '1' });
+      row.set('scopes', ['GAP']);
+      expect(() => decode(row)).toThrow(
+        expect.objectContaining({
+          code: 'InvalidPersistedToken',
+          failure: {
+            reason: 'InvalidPersistedToken',
+            detail: 'unsupported record field',
+          },
         }),
-      ).toThrow(PersistedTokenDecodeError);
-    },
-  );
-
-  it.each(PRIMITIVE_TYPES)('accepts the declared primitive type %s', (type) => {
-    const value = { type, source: 'literal' };
-    expect(decode(type, value).value).toEqual(value);
-  });
-
-  it.each([
-    [
-      'typography source',
-      'typography',
-      { type: 'typography', source: '{type.base}' },
-    ],
-    [
-      'typography parts',
-      'typography',
-      {
-        type: 'typography',
-        parts: {
-          fontFamily: 'Inter',
-          fontSize: '16',
-          fontWeight: '500',
-          lineHeight: '24',
-          letterSpacing: '0',
-          paragraphSpacing: '8',
-          paragraphIndent: '2',
-          textCase: 'none',
-          textDecoration: 'underline',
-        },
-      },
-    ],
-    ['border source', 'stroke', { type: 'stroke', source: '{border.base}' }],
-    [
-      'border parts',
-      'stroke',
-      {
-        type: 'stroke',
-        parts: { color: '#fff', width: '1', style: 'solid' },
-      },
-    ],
-    ['shadow source', 'effect', { type: 'effect', source: '{shadow.base}' }],
-    [
-      'shadow object parts',
-      'effect',
-      {
-        type: 'effect',
-        parts: {
-          type: 'dropShadow',
-          color: '#000',
-          x: '0',
-          y: '1',
-          radius: '2',
-          spread: '0',
-        },
-      },
-    ],
-    [
-      'blur effect',
-      'effect',
-      { type: 'effect', parts: { type: 'blur', radius: '12' } },
-    ],
-  ] as const)('accepts %s', (_label, type, value) => {
-    expect(decode(type, value).value).toEqual(value);
-  });
-
-  it('accepts every color modifier discriminant with exact fields', () => {
-    for (const modifier of [
-      { type: 'lighten', value: '0.1', space: 'srgb' },
-      { type: 'darken', value: '0.1', space: 'hsl' },
-      { type: 'alpha', value: '0.5', space: 'lch' },
-      { type: 'mix', value: '0.5', space: 'p3', color: '#fff' },
-    ] as const) {
-      const value: TokenValue = {
-        type: 'color',
-        source: '#000',
-        modifier,
-      };
-      expect(decode('color', value).value).toEqual(value);
+      );
+    } finally {
+      records.close();
     }
   });
 
-  it.each([
-    [
-      'empty id',
-      'fontFamily',
-      { type: 'fontFamily', source: 'x' },
-      { tokenId: '' },
-    ],
-    [
-      'non-string path',
-      'fontFamily',
-      { type: 'fontFamily', source: 'x' },
-      { path: 1 },
-    ],
-    [
-      'unknown record field',
-      'fontFamily',
-      { type: 'fontFamily', source: 'x' },
-      { unknown: true },
-    ],
-    ['null composite parts', 'effect', { type: 'effect', parts: null }, {}],
-    [
-      'unknown value field',
-      'fontFamily',
-      { type: 'fontFamily', source: 'x', extra: true },
-      {},
-    ],
-    [
-      'wrong primitive source',
-      'fontFamily',
-      { type: 'fontFamily', source: 1 },
-      {},
-    ],
-    [
-      'wrong modifier type',
-      'color',
-      {
-        type: 'color',
-        source: '#000',
-        modifier: { type: 'rotate', value: '1', space: 'srgb' },
-      },
-      {},
-    ],
-    [
-      'wrong modifier space',
-      'color',
-      {
-        type: 'color',
-        source: '#000',
-        modifier: { type: 'alpha', value: '1', space: 'xyz' },
-      },
-      {},
-    ],
-    [
-      'missing mix color',
-      'color',
-      {
-        type: 'color',
-        source: '#000',
-        modifier: { type: 'mix', value: '1', space: 'srgb' },
-      },
-      {},
-    ],
-    [
-      'unknown typography part',
-      'typography',
-      {
-        type: 'typography',
-        parts: { fontSize: '12', unknown: 'x' },
-      },
-      {},
-    ],
-    [
-      'invalid shadow part',
-      'effect',
-      {
-        type: 'effect',
-        parts: {
-          type: 'glow',
-          color: '#000',
-          x: '0',
-          y: '0',
-          radius: '0',
-          spread: '0',
-        },
-      },
-      {},
-    ],
-    [
-      'non-string scopes',
-      'fontFamily',
-      { type: 'fontFamily', source: 'x' },
-      { scopes: ['ok', 1] },
-    ],
-  ] as const)('rejects %s', (_label, type, value, mutation) => {
-    const yRecord = record(type, value);
-    const options = { setId: 'set', tokenId: 'var_id' };
-    if ('tokenId' in mutation) options.tokenId = mutation.tokenId;
-    if ('path' in mutation) yRecord.set('path', mutation.path);
-    if ('unknown' in mutation) yRecord.set('unknown', mutation.unknown);
-    if ('scopes' in mutation) yRecord.set('scopes', mutation.scopes);
-    expect(() => decodePersistedTokenRecord(yRecord, options)).toThrow(
-      PersistedTokenDecodeError,
-    );
+  it('accepts each declared primitive without changing its authored text', () => {
+    const records = readRecords();
+    try {
+      for (const type of PRIMITIVE_TYPES) {
+        const value = { type, source: 'literal' };
+        expect(decode(records.add(type, value)).value, type).toEqual(value);
+      }
+    } finally {
+      records.close();
+    }
   });
 
-  it.each(['cyclic', 'shared', 'accessor', 'Yjs'] as const)(
-    'rejects hostile %s values',
-    (kind) => {
-      let value: unknown;
-      if (kind === 'cyclic') {
-        const cyclic: Record<string, unknown> = {
-          type: 'fontFamily',
-          source: 'x',
-        };
-        cyclic.self = cyclic;
-        value = cyclic;
-      } else if (kind === 'shared') {
-        const shared = { nested: true };
-        value = { type: 'fontFamily', source: 'x', a: shared, b: shared };
-      } else if (kind === 'accessor') {
-        value = Object.defineProperty({ type: 'fontFamily' }, 'source', {
-          get: () => 'x',
-        });
-      } else {
-        value = new Y.Map<unknown>();
+  it('accepts referenced and authored Typography, Border, Shadow and Blur values', () => {
+    const records = readRecords();
+    try {
+      const cases = [
+        [
+          'typography source',
+          'typography',
+          { type: 'typography', source: '{type.base}' },
+        ],
+        [
+          'typography parts',
+          'typography',
+          {
+            type: 'typography',
+            parts: {
+              fontFamily: 'Inter',
+              fontSize: '16',
+              fontWeight: '500',
+              lineHeight: '24',
+              letterSpacing: '0',
+              paragraphSpacing: '8',
+              paragraphIndent: '2',
+              textCase: 'none',
+              textDecoration: 'underline',
+            },
+          },
+        ],
+        [
+          'border source',
+          'stroke',
+          { type: 'stroke', source: '{border.base}' },
+        ],
+        [
+          'border parts',
+          'stroke',
+          {
+            type: 'stroke',
+            parts: { color: '#fff', width: '1', style: 'solid' },
+          },
+        ],
+        [
+          'shadow source',
+          'effect',
+          { type: 'effect', source: '{shadow.base}' },
+        ],
+        [
+          'shadow object parts',
+          'effect',
+          {
+            type: 'effect',
+            parts: {
+              type: 'dropShadow',
+              color: '#000',
+              x: '0',
+              y: '1',
+              radius: '2',
+              spread: '0',
+            },
+          },
+        ],
+        [
+          'blur effect',
+          'effect',
+          { type: 'effect', parts: { type: 'blur', radius: '12' } },
+        ],
+      ] as const;
+      for (const [label, type, value] of cases) {
+        expect(decode(records.add(type, value)).value, label).toEqual(value);
       }
-      expect(() => decode('fontFamily', value)).toThrow(
-        PersistedTokenDecodeError,
-      );
-    },
-  );
+    } finally {
+      records.close();
+    }
+  });
+
+  it('accepts every color modifier discriminant with exact fields', () => {
+    const records = readRecords();
+    try {
+      for (const modifier of [
+        { type: 'lighten', value: '0.1', space: 'srgb' },
+        { type: 'darken', value: '0.1', space: 'hsl' },
+        { type: 'alpha', value: '0.5', space: 'lch' },
+        { type: 'mix', value: '0.5', space: 'p3', color: '#fff' },
+      ] as const) {
+        const value: TokenValue = {
+          type: 'color',
+          source: '#000',
+          modifier,
+        };
+        expect(decode(records.add('color', value)).value).toEqual(value);
+      }
+    } finally {
+      records.close();
+    }
+  });
+
+  it('rejects malformed record identity, value shapes and modifier fields for each input', () => {
+    const records = readRecords();
+    try {
+      const cases = [
+        [
+          'empty id',
+          'fontFamily',
+          { type: 'fontFamily', source: 'x' },
+          { tokenId: '' },
+        ],
+        [
+          'non-string path',
+          'fontFamily',
+          { type: 'fontFamily', source: 'x' },
+          { path: 1 },
+        ],
+        [
+          'unknown record field',
+          'fontFamily',
+          { type: 'fontFamily', source: 'x' },
+          { unknown: true },
+        ],
+        ['null composite parts', 'effect', { type: 'effect', parts: null }, {}],
+        [
+          'unknown value field',
+          'fontFamily',
+          { type: 'fontFamily', source: 'x', extra: true },
+          {},
+        ],
+        [
+          'wrong primitive source',
+          'fontFamily',
+          { type: 'fontFamily', source: 1 },
+          {},
+        ],
+        [
+          'wrong modifier type',
+          'color',
+          {
+            type: 'color',
+            source: '#000',
+            modifier: { type: 'rotate', value: '1', space: 'srgb' },
+          },
+          {},
+        ],
+        [
+          'wrong modifier space',
+          'color',
+          {
+            type: 'color',
+            source: '#000',
+            modifier: { type: 'alpha', value: '1', space: 'xyz' },
+          },
+          {},
+        ],
+        [
+          'missing mix color',
+          'color',
+          {
+            type: 'color',
+            source: '#000',
+            modifier: { type: 'mix', value: '1', space: 'srgb' },
+          },
+          {},
+        ],
+        [
+          'unknown typography part',
+          'typography',
+          {
+            type: 'typography',
+            parts: { fontSize: '12', unknown: 'x' },
+          },
+          {},
+        ],
+        [
+          'invalid shadow part',
+          'effect',
+          {
+            type: 'effect',
+            parts: {
+              type: 'glow',
+              color: '#000',
+              x: '0',
+              y: '0',
+              radius: '0',
+              spread: '0',
+            },
+          },
+          {},
+        ],
+      ] as const;
+      for (const [label, type, value, mutation] of cases) {
+        const row = records.add(type, value);
+        if ('path' in mutation) row.set('path', mutation.path);
+        if ('unknown' in mutation) row.set('unknown', mutation.unknown);
+        const tokenId = 'tokenId' in mutation ? mutation.tokenId : undefined;
+        expect(() => decode(row, tokenId), label).toThrow(
+          PersistedTokenDecodeError,
+        );
+      }
+    } finally {
+      records.close();
+    }
+  });
+
+  it('rejects malformed, hidden, and accessor values without invoking getters', () => {
+    const records = readRecords();
+    const shared = { nested: true };
+    const cyclic: Record<string, unknown> = {
+      type: 'fontFamily',
+      source: 'x',
+    };
+    cyclic.self = cyclic;
+    let fieldReads = 0;
+    const fieldAccessor = Object.defineProperty(
+      { type: 'fontFamily' },
+      'source',
+      {
+        enumerable: true,
+        get: () => {
+          fieldReads += 1;
+          return 'x';
+        },
+      },
+    );
+    const hiddenField = Object.defineProperty(
+      { type: 'fontFamily', source: 'x' },
+      'metadata',
+      { enumerable: false, value: 'hidden' },
+    );
+    let arrayReads = 0;
+    const arrayAccessor: string[] = [];
+    Object.defineProperty(arrayAccessor, '0', {
+      enumerable: true,
+      get: () => {
+        arrayReads += 1;
+        return 'x';
+      },
+    });
+    const nestedValue = (data: unknown) => ({
+      type: 'fontFamily',
+      source: 'x',
+      data,
+    });
+    const cases = [
+      ['cyclic value', cyclic, 'shared or cyclic value'],
+      [
+        'shared value',
+        { ...nestedValue(shared), other: shared },
+        'shared or cyclic value',
+      ],
+      [
+        'object accessor',
+        fieldAccessor,
+        'unsupported accessor or hidden property',
+      ],
+      [
+        'hidden data property',
+        hiddenField,
+        'unsupported accessor or hidden property',
+      ],
+      ['nested Yjs value', new Y.Map<unknown>(), 'attached Yjs value'],
+      ['sparse array', nestedValue(new Array<string>(1)), 'sparse array'],
+      [
+        'array accessor',
+        nestedValue(arrayAccessor),
+        'unsupported accessor or hidden property',
+      ],
+    ] as const;
+    try {
+      for (const [label, value, detail] of cases) {
+        const row = records.add('fontFamily', value);
+        expect(() => decode(row), label).toThrow(
+          expect.objectContaining({
+            code: 'InvalidPersistedToken',
+            failure: { reason: 'InvalidPersistedToken', detail },
+          }),
+        );
+      }
+      expect(fieldReads).toBe(0);
+      expect(arrayReads).toBe(0);
+    } finally {
+      records.close();
+    }
+  });
 
   it('exposes a closed frozen typed decode failure without freezing caller input', () => {
     const callerValue = { type: 'fontFamily', source: 'x', unsupported: true };
+    const records = readRecords();
     let caught: unknown;
     try {
-      decode('fontFamily', callerValue);
+      decode(records.add('fontFamily', callerValue));
     } catch (error) {
       caught = error;
+    } finally {
+      records.close();
     }
 
     expect(caught).toMatchObject({
@@ -315,52 +392,13 @@ describe('persisted token decoder', () => {
     callerValue.source = 'caller-can-still-edit';
   });
 
-  it('rejects sparse arrays instead of silently accepting missing scope entries', () => {
-    const yRecord = record('fontFamily', { type: 'fontFamily', source: 'x' });
-    yRecord.set('scopes', new Array<string>(1));
-
-    expect(() =>
-      decodePersistedTokenRecord(yRecord, {
-        setId: 'set',
-        tokenId: 'var_id',
-      }),
-    ).toThrow(PersistedTokenDecodeError);
-  });
-
-  it('rejects array accessors without invoking them', () => {
-    let invocations = 0;
-    const scopes: string[] = [];
-    Object.defineProperty(scopes, '0', {
-      configurable: true,
-      enumerable: true,
-      get: () => {
-        invocations += 1;
-        return 'ALL_FILLS';
-      },
-    });
-    scopes.length = 1;
-    const yRecord = record('fontFamily', { type: 'fontFamily', source: 'x' });
-    yRecord.set('scopes', scopes);
-
-    expect(() =>
-      decodePersistedTokenRecord(yRecord, {
-        setId: 'set',
-        tokenId: 'var_id',
-      }),
-    ).toThrow(PersistedTokenDecodeError);
-    expect(invocations).toBe(0);
-  });
-
   it('makes TokenStore shadow rebuilding fail closed on malformed canonical tokens', () => {
     const doc = new Y.Doc();
     const set = new Y.Map<unknown>();
     set.set('sys:id', 'set');
     set.set('sys:name', 'Set');
     const tokens = new Y.Map<Y.Map<unknown>>();
-    tokens.set(
-      'var_id',
-      record('effect', { type: 'effect', parts: null }, false),
-    );
+    tokens.set('var_id', record('effect', { type: 'effect', parts: null }));
     set.set('tokens', tokens);
     doc.getMap<Y.Map<unknown>>('tokenSets').set('set', set);
 

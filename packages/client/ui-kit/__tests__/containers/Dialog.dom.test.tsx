@@ -54,22 +54,7 @@ describe('Dialog — Escape', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it('closes while focus is still inside', async () => {
-    const user = userEvent.setup();
-    const onClose = vi.fn();
-    render(
-      <Dialog open onClose={onClose} ariaLabel='Themes'>
-        <button type='button'>Save</button>
-      </Dialog>,
-    );
-
-    await user.click(screen.getByRole('button', { name: 'Save' }));
-    await user.keyboard('{Escape}');
-
-    expect(onClose).toHaveBeenCalled();
-  });
-
-  it('is not dismissed by any other key', async () => {
+  it('ignores other keys and closes on Escape while focus is inside', async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
     render(
@@ -80,8 +65,14 @@ describe('Dialog — Escape', () => {
 
     await user.keyboard('{Enter}');
     await user.keyboard('a');
-
     expect(onClose).not.toHaveBeenCalled();
+
+    const save = screen.getByRole('button', { name: 'Save' });
+    await user.click(save);
+    expect(document.activeElement).toBe(save);
+
+    await user.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledOnce();
   });
 });
 
@@ -93,46 +84,29 @@ describe('Dialog — outside press', () => {
 
   // Outside-press is still this component's own: the floating element IS the
   // backdrop, so "outside" has to be read from the backdrop's own press.
-  it('closes on a backdrop press when asked to', async () => {
+  it('closes on a backdrop press only when enabled and stays open on an inside press', async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
-    render(
-      <Dialog open onClose={onClose} ariaLabel='Themes' closeOnOutsideClick>
-        <button type='button'>Save</button>
-      </Dialog>,
-    );
-
-    await user.click(screen.getByRole('dialog'));
-
-    expect(onClose).toHaveBeenCalled();
-  });
-
-  it('ignores a backdrop press otherwise', async () => {
-    const user = userEvent.setup();
-    const onClose = vi.fn();
-    render(
+    const content = <button type='button'>Save</button>;
+    const { rerender } = render(
       <Dialog open onClose={onClose} ariaLabel='Themes'>
-        <button type='button'>Save</button>
+        {content}
       </Dialog>,
     );
 
     await user.click(screen.getByRole('dialog'));
-
     expect(onClose).not.toHaveBeenCalled();
-  });
 
-  it('ignores a press on the surface inside it', async () => {
-    const user = userEvent.setup();
-    const onClose = vi.fn();
-    render(
+    rerender(
       <Dialog open onClose={onClose} ariaLabel='Themes' closeOnOutsideClick>
-        <button type='button'>Save</button>
+        {content}
       </Dialog>,
     );
-
     await user.click(screen.getByRole('button', { name: 'Save' }));
-
     expect(onClose).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('dialog'));
+    expect(onClose).toHaveBeenCalledOnce();
   });
 });
 

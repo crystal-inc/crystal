@@ -89,108 +89,139 @@ describe('TokenStore canonical preparation', () => {
     }
   });
 
-  it.each([
-    ['set root identity', 'set-id', 'other-id', 'Set', undefined],
-    ['set numeric name', 'set-id', 'set-id', 42, undefined],
-    ['set missing name', 'set-id', 'set-id', undefined, undefined],
-    ['set invalid name', 'set-id', 'set-id', '{bad}', undefined],
-    ['mode root identity', 'mode-id', 'other-id', 'Mode', 'Group'],
-    ['mode empty name', 'mode-id', 'mode-id', '', 'Group'],
-    ['mode empty group', 'mode-id', 'mode-id', 'Mode', ''],
-    ['mode malformed group', 'mode-id', 'mode-id', 'Mode', '\uD800'],
-    ['collection root identity', 'collection-id', 'other-id', 'Collection', undefined],
-    ['collection numeric name', 'collection-id', 'collection-id', 42, undefined],
-    ['collection invalid name', 'collection-id', 'collection-id', 'bad/name', undefined],
-  ])('fails closed on remote %s data', (label, rootId, embeddedId, name, group) => {
+  it('fails closed independently for each remote Set, Theme, and Group record', () => {
     const ydoc = new Y.Doc();
     const ySets = ydoc.getMap<Y.Map<unknown>>('tokenSets');
     const yTokenThemes = ydoc.getMap<Y.Map<unknown>>('themes');
     const yTokenThemeGroups = ydoc.getMap<Y.Map<unknown>>('themeGroups');
-    const record = new Y.Map<unknown>();
-    record.set(SYS_ID, embeddedId);
-    if (name !== undefined) record.set(SYS_NAME, name);
-    if (label.startsWith('set')) record.set(SET_TOKENS, new Y.Map());
-    if (label.startsWith('mode')) {
-      record.set('themeGroupId', group);
-      record.set('tokenSetStatuses', []);
-      yTokenThemes.set(rootId, record);
-    } else if (label.startsWith('collection')) {
-      record.set('themeIds', []);
-      yTokenThemeGroups.set(rootId, record);
-    } else {
-      ySets.set(rootId, record);
-    }
-
-    let caught: unknown;
+    const cases = [
+      ['set root identity', 'set-id', 'other-id', 'Set', undefined],
+      ['set numeric name', 'set-id', 'set-id', 42, undefined],
+      ['set missing name', 'set-id', 'set-id', undefined, undefined],
+      ['set invalid name', 'set-id', 'set-id', '{bad}', undefined],
+      ['mode root identity', 'mode-id', 'other-id', 'Mode', 'Group'],
+      ['mode empty name', 'mode-id', 'mode-id', '', 'Group'],
+      ['mode empty group', 'mode-id', 'mode-id', 'Mode', ''],
+      ['mode malformed group', 'mode-id', 'mode-id', 'Mode', '\uD800'],
+      [
+        'collection root identity',
+        'collection-id',
+        'other-id',
+        'Collection',
+        undefined,
+      ],
+      [
+        'collection numeric name',
+        'collection-id',
+        'collection-id',
+        42,
+        undefined,
+      ],
+      [
+        'collection invalid name',
+        'collection-id',
+        'collection-id',
+        'bad/name',
+        undefined,
+      ],
+    ] as const;
     try {
-      Reflect.construct(TokenStore, [
-        ydoc,
-        ySets,
-        yTokenThemes,
-        yTokenThemeGroups,
-        ydoc.getMap<string>('activeThemes'),
-        ydoc.getMap<string>('tokenSetStatuses'),
-        Symbol('test'),
-      ]);
-    } catch (error) {
-      caught = error;
-    }
-    expect(caught).toMatchObject({
-      name: 'TokenDataValidationError',
-      code: 'TokenDataValidationFailed',
-    });
-    const typed = caught as Error & { failure: object };
-    expect(typed.cause).toBe(typed.failure);
-    expect(Object.isFrozen(typed.failure)).toBe(true);
-  });
+      for (const [label, rootId, embeddedId, name, group] of cases) {
+        const record = new Y.Map<unknown>();
+        record.set(SYS_ID, embeddedId);
+        if (name !== undefined) record.set(SYS_NAME, name);
 
-  it('rejects an invalid remote set status instead of exposing the cast value', () => {
-    const { store } = freshStore();
-    const statuses = (store as any).ySetStatuses as Y.Map<string>;
-    statuses.set('set', 'invalid');
-    expect(() => store.getTokenSetStatus('set')).toThrow(
-      expect.objectContaining({
-        name: 'TokenDataValidationError',
-        code: 'TokenDataValidationFailed',
-        failure: expect.objectContaining({ reason: 'InvalidRelation' }),
-      }),
-    );
-  });
+        let domain = ySets;
+        if (label.startsWith('mode')) {
+          domain = yTokenThemes;
+          record.set('themeGroupId', group);
+          record.set('tokenSetStatuses', []);
+        } else if (label.startsWith('collection')) {
+          domain = yTokenThemeGroups;
+          record.set('themeIds', []);
+        } else {
+          record.set(SET_TOKENS, new Y.Map());
+        }
+        expect(
+          [ySets.size, yTokenThemes.size, yTokenThemeGroups.size],
+          label,
+        ).toEqual([0, 0, 0]);
+        domain.set(rootId, record);
 
-  it.each([
-    ['Token Set', 'tokenSets', 'variables'],
-    ['Theme Group', 'themeGroups', 'modeIds'],
-  ] as const)(
-    'rejects a forged canonical %s record containing a nested legacy field',
-    (_label, rootName, legacyField) => {
-      const ydoc = new Y.Doc();
-      const record = new Y.Map<unknown>();
-      record.set(SYS_ID, 'legacy');
-      record.set(SYS_NAME, 'Legacy');
-      record.set(legacyField, legacyField === 'variables' ? new Y.Map() : []);
-      ydoc.getMap<Y.Map<unknown>>(rootName).set('legacy', record);
-
-      expect(() =>
-        Reflect.construct(TokenStore, [
-          ydoc,
-          ydoc.getMap<Y.Map<unknown>>('tokenSets'),
-          ydoc.getMap<Y.Map<unknown>>('themes'),
-          ydoc.getMap<Y.Map<unknown>>('themeGroups'),
-          ydoc.getMap<string>('activeThemes'),
-          ydoc.getMap<string>('tokenSetStatuses'),
-          Symbol('test'),
-        ]),
-      ).toThrow(
-        expect.objectContaining({
+        let caught: unknown;
+        let opened: TokenStore | undefined;
+        try {
+          opened = new TokenStore(
+            ydoc,
+            ySets,
+            yTokenThemes,
+            yTokenThemeGroups,
+            ydoc.getMap<string>('activeThemes'),
+            ydoc.getMap<string>('tokenSetStatuses'),
+            Symbol('test'),
+          );
+        } catch (error) {
+          caught = error;
+        } finally {
+          opened?.destroy();
+          domain.delete(rootId);
+        }
+        expect(caught, label).toMatchObject({
           name: 'TokenDataValidationError',
           code: 'TokenDataValidationFailed',
-          failure: expect.objectContaining({ reason: 'InvalidRelation' }),
-        }),
-      );
-    },
-  );
+        });
+        const typed = caught as Error & { failure: object };
+        expect(typed.cause, label).toBe(typed.failure);
+        expect(Object.isFrozen(typed.failure), label).toBe(true);
+      }
+    } finally {
+      ydoc.destroy();
+    }
+  });
 
-  it('returns frozen InvalidName results for non-string public add and update names', () => {
+  it('rejects both forged canonical records with unexpected legacy keys', () => {
+    const ydoc = new Y.Doc();
+    try {
+      for (const [rootName, legacyField] of [
+        ['tokenSets', 'variables'],
+        ['themeGroups', 'modeIds'],
+      ] as const) {
+        const records = ydoc.getMap<Y.Map<unknown>>(rootName);
+        const record = new Y.Map<unknown>();
+        record.set(SYS_ID, 'legacy');
+        record.set(SYS_NAME, 'Legacy');
+        record.set(legacyField, legacyField === 'variables' ? new Y.Map() : []);
+        records.set('legacy', record);
+        let opened: TokenStore | undefined;
+        try {
+          expect(() => {
+            opened = new TokenStore(
+              ydoc,
+              ydoc.getMap<Y.Map<unknown>>('tokenSets'),
+              ydoc.getMap<Y.Map<unknown>>('themes'),
+              ydoc.getMap<Y.Map<unknown>>('themeGroups'),
+              ydoc.getMap<string>('activeThemes'),
+              ydoc.getMap<string>('tokenSetStatuses'),
+              Symbol('test'),
+            );
+          }, rootName).toThrow(
+            expect.objectContaining({
+              name: 'TokenDataValidationError',
+              code: 'TokenDataValidationFailed',
+              failure: expect.objectContaining({ reason: 'InvalidRelation' }),
+            }),
+          );
+        } finally {
+          opened?.destroy();
+          records.delete('legacy');
+        }
+      }
+    } finally {
+      ydoc.destroy();
+    }
+  });
+
+  it('returns frozen InvalidName results for non-string public names and token paths', () => {
     const { ydoc, store } = freshStore();
     store.addSet({ id: 'set', name: 'Set', tokens: {} });
     store.addTokenTheme({
@@ -223,6 +254,11 @@ describe('TokenStore canonical preparation', () => {
       () => store.updateSet('set', { name: 42 as never }),
       () => store.updateTokenTheme('mode', { name: 42 as never }),
       () => store.updateTokenThemeGroup('collection', { name: 42 as never }),
+      () =>
+        store.setToken('set', 'token' as TokenId, {
+          ...numberToken('token', 'set', 'valid'),
+          path: 42 as never,
+        }),
     ];
 
     for (const action of actions) {
@@ -234,111 +270,117 @@ describe('TokenStore canonical preparation', () => {
     }
   });
 
-  it('returns frozen InvalidName results for non-string public token paths', () => {
-    const { ydoc, store } = freshStore();
-    store.addSet({ id: 'set', name: 'Set', tokens: {} });
-    const before = stateOf(ydoc);
-
-    const result = store.setToken('set', 'token' as TokenId, {
-      ...numberToken('token', 'set', 'valid'),
-      path: 42 as never,
-    });
-
-    expect(result).toMatchObject({ ok: false, reason: 'InvalidName' });
-    expect(Object.isFrozen(result)).toBe(true);
-    expect(stateOf(ydoc)).toEqual(before);
-  });
-
-  it.each([
-    ['set', '', (store: TokenStore) => store.addSet({ id: '', name: 'Set', tokens: {} })],
-    [
-      'set',
-      '\uD800',
-      (store: TokenStore) => store.addSet({ id: '\uD800', name: 'Set', tokens: {} }),
-    ],
-    [
-      'mode',
-      '',
-      (store: TokenStore) =>
-        store.addTokenTheme({
-          id: '',
-          name: 'Mode',
-          groupId: 'Group',
-          sets: [],
-        }),
-    ],
-    [
-      'mode',
-      '\uD800',
-      (store: TokenStore) =>
-        store.addTokenTheme({
-          id: '\uD800',
-          name: 'Mode',
-          groupId: 'Group',
-          sets: [],
-        }),
-    ],
-    [
-      'collection',
-      '',
-      (store: TokenStore) =>
-        store.addTokenThemeGroup({
-          id: '',
-          name: 'Collection',
-          themeIds: [],
-        }),
-    ],
-    [
-      'collection',
-      '\uD800',
-      (store: TokenStore) =>
-        store.addTokenThemeGroup({
-          id: '\uD800',
-          name: 'Collection',
-          themeIds: [],
-        }),
-    ],
-  ])('rejects invalid %s identity %j without a write or notification', (_kind, _id, mutate) => {
+  it('rejects invalid set, mode and collection identities without a write or notification', () => {
     const { ydoc, store } = freshStore();
     const before = stateOf(ydoc);
     const listener = vi.fn();
     store.subscribe(listener);
 
-    expect(() => mutate(store)).toThrow(
-      expect.objectContaining({
-        code: 'TokenDataValidationFailed',
-      }),
-    );
-
-    expect(stateOf(ydoc)).toEqual(before);
-    expect(listener).not.toHaveBeenCalled();
+    for (const [kind, id, mutate] of [
+      ['set', '', (store: TokenStore) => store.addSet({ id: '', name: 'Set', tokens: {} })],
+      [
+        'set',
+        '\uD800',
+        (store: TokenStore) => store.addSet({ id: '\uD800', name: 'Set', tokens: {} }),
+      ],
+      [
+        'mode',
+        '',
+        (store: TokenStore) =>
+          store.addTokenTheme({
+            id: '',
+            name: 'Mode',
+            groupId: 'Group',
+            sets: [],
+          }),
+      ],
+      [
+        'mode',
+        '\uD800',
+        (store: TokenStore) =>
+          store.addTokenTheme({
+            id: '\uD800',
+            name: 'Mode',
+            groupId: 'Group',
+            sets: [],
+          }),
+      ],
+      [
+        'collection',
+        '',
+        (store: TokenStore) =>
+          store.addTokenThemeGroup({
+            id: '',
+            name: 'Collection',
+            themeIds: [],
+          }),
+      ],
+      [
+        'collection',
+        '\uD800',
+        (store: TokenStore) =>
+          store.addTokenThemeGroup({
+            id: '\uD800',
+            name: 'Collection',
+            themeIds: [],
+          }),
+      ],
+    ] as const) {
+      expect(() => mutate(store), `${kind} ${JSON.stringify(id)}`).toThrow(
+        expect.objectContaining({ code: 'TokenDataValidationFailed' }),
+      );
+      expect(stateOf(ydoc)).toEqual(before);
+      expect(listener).not.toHaveBeenCalled();
+    }
   });
 
-  it.each([
-    ['token.id', { id: 'other' }],
-    ['token.setId', { setId: 'other-set' }],
-  ])('rejects mismatched %s instead of overwriting the supplied identity', (_field, identity) => {
+  it('rejects invalid token records without a write or notification', () => {
     const { ydoc, store } = freshStore();
     store.addSet({ id: 'set', name: 'Set', tokens: {} });
     const before = stateOf(ydoc);
     const listener = vi.fn();
     store.subscribe(listener);
+
+    for (const [field, identity] of [
+      ['token.id', { id: 'other' }],
+      ['token.setId', { setId: 'other-set' }],
+    ] as const) {
+      expect(
+        () =>
+          store.setToken('set', 'token' as TokenId, {
+            ...numberToken('token', 'set', 'value'),
+            ...identity,
+          } as never),
+        field,
+      ).toThrow(
+        expect.objectContaining({
+          code: 'TokenDataValidationFailed',
+          failure: expect.objectContaining({ reason: 'IdentityMismatch' }),
+        }),
+      );
+      expect(stateOf(ydoc)).toEqual(before);
+      expect(listener).not.toHaveBeenCalled();
+    }
 
     expect(() =>
       store.setToken(
         'set',
-        'token' as TokenId,
-        {
-          ...numberToken('token', 'set', 'value'),
-          ...identity,
-        } as never,
+        'var-bad' as TokenId,
+        numberToken('var-bad', 'set', 'bad', '\uD800'),
       ),
-    ).toThrow(
-      expect.objectContaining({
-        code: 'TokenDataValidationFailed',
-        failure: expect.objectContaining({ reason: 'IdentityMismatch' }),
+    ).toThrow(PersistedTokenDecodeError);
+    expect(stateOf(ydoc)).toEqual(before);
+    expect(store.getToken('var-bad' as TokenId)).toBeUndefined();
+    expect(listener).not.toHaveBeenCalled();
+
+    const attachedDoc = new Y.Doc();
+    const attached = attachedDoc.getMap('attached');
+    expect(() =>
+      store.setToken('set', 'var-y' as TokenId, {
+        ...numberToken('var-y', 'set', 'y'),
+        value: { type: 'number', source: attached } as never,
       }),
-    );
+    ).toThrow(PersistedTokenDecodeError);
     expect(stateOf(ydoc)).toEqual(before);
     expect(listener).not.toHaveBeenCalled();
   });
@@ -371,87 +413,95 @@ describe('TokenStore canonical preparation', () => {
     expect(stateOf(ydoc)).toEqual(before);
   });
 
-  it('add mode clones sets without freezing caller-owned input', () => {
-    const { yTokenThemes, store } = freshStore();
-    const selected: { setId: string; status: TokenSetStatus } = {
-      setId: 'set',
-      status: 'enabled',
-    };
-    const mode = {
-      id: 'mode',
-      name: 'Mode',
-      groupId: 'Group',
-      sets: [selected],
-    };
+  it('add and update Theme preserve caller-owned records while persisting owned copies', () => {
+    const { ydoc, yTokenThemes, store } = freshStore();
+    try {
+      const selected: { setId: string; status: TokenSetStatus } = {
+        setId: 'set',
+        status: 'enabled',
+      };
+      const mode = {
+        id: 'mode',
+        name: 'Mode',
+        groupId: 'Group',
+        sets: [selected],
+      };
 
-    store.addTokenTheme(mode);
-    selected.status = 'disabled';
-    mode.sets.push({ setId: 'other', status: 'reference-only' });
+      store.addTokenTheme(mode);
+      selected.status = 'disabled';
+      mode.sets.push({ setId: 'other', status: 'reference-only' });
 
-    expect(Object.isFrozen(mode)).toBe(false);
-    expect(Object.isFrozen(mode.sets)).toBe(false);
-    expect(Object.isFrozen(selected)).toBe(false);
-    expect(store.getTokenTheme('mode')?.sets).toEqual([
-      { setId: 'set', status: 'enabled' },
-    ]);
-    expect(yTokenThemes.get('mode')?.get('tokenSetStatuses')).toEqual([
-      { tokenSetId: 'set', status: 'enabled' },
-    ]);
-  });
-
-  it('update mode clones sets without freezing caller-owned input', () => {
-    const { yTokenThemes, store } = freshStore();
-    store.addTokenTheme({
-      id: 'mode',
-      name: 'Mode',
-      groupId: 'Group',
-      sets: [],
-    });
-    const selected: { setId: string; status: TokenSetStatus } = {
-      setId: 'set',
-      status: 'reference-only',
-    };
-    const sets = [selected];
-
-    store.updateTokenTheme('mode', { sets });
-    selected.status = 'disabled';
-    sets.push({ setId: 'other', status: 'enabled' });
-
-    expect(Object.isFrozen(sets)).toBe(false);
-    expect(Object.isFrozen(selected)).toBe(false);
-    expect(store.getTokenTheme('mode')?.sets).toEqual([
-      { setId: 'set', status: 'reference-only' },
-    ]);
-    expect(yTokenThemes.get('mode')?.get('tokenSetStatuses')).toEqual([
-      { tokenSetId: 'set', status: 'reference-only' },
-    ]);
-  });
-
-  it.each([
-    ['invalid status', [{ setId: 'set', status: 'invalid' }]],
-    [
-      'duplicate set',
-      [
+      expect(Object.isFrozen(mode)).toBe(false);
+      expect(Object.isFrozen(mode.sets)).toBe(false);
+      expect(Object.isFrozen(selected)).toBe(false);
+      expect(store.getTokenTheme('mode')?.sets).toEqual([
         { setId: 'set', status: 'enabled' },
-        { setId: 'set', status: 'disabled' },
-      ],
-    ],
-  ])('rejects add mode %s through canonical preparation without a write', (_case, sets) => {
+      ]);
+      expect(yTokenThemes.get('mode')?.get('tokenSetStatuses')).toEqual([
+        { tokenSetId: 'set', status: 'enabled' },
+      ]);
+
+      store.addTokenTheme({
+        id: 'updated',
+        name: 'Updated',
+        groupId: 'Group',
+        sets: [],
+      });
+      const entry: { setId: string; status: TokenSetStatus } = {
+        setId: 'set',
+        status: 'reference-only',
+      };
+      const sets = [entry];
+      store.updateTokenTheme('updated', { sets });
+      entry.status = 'disabled';
+      sets.push({ setId: 'other', status: 'enabled' });
+
+      expect(Object.isFrozen(sets)).toBe(false);
+      expect(Object.isFrozen(entry)).toBe(false);
+      expect(store.getTokenTheme('updated')?.sets).toEqual([
+        { setId: 'set', status: 'reference-only' },
+      ]);
+      expect(yTokenThemes.get('updated')?.get('tokenSetStatuses')).toEqual([
+        { tokenSetId: 'set', status: 'reference-only' },
+      ]);
+      expect(store.getTokenTheme('mode')?.sets).toEqual([
+        { setId: 'set', status: 'enabled' },
+      ]);
+    } finally {
+      store.destroy();
+      ydoc.destroy();
+    }
+  });
+
+  it('rejects invalid and duplicate add-mode set relations before writing', () => {
     const { ydoc, store } = freshStore();
     const before = stateOf(ydoc);
     const listener = vi.fn();
     store.subscribe(listener);
 
-    expect(() =>
-      store.addTokenTheme({
-        id: 'mode',
-        name: 'Mode',
-        groupId: 'Group',
-        sets,
-      } as never),
-    ).toThrow(expect.objectContaining({ code: 'TokenDataValidationFailed' }));
-    expect(stateOf(ydoc)).toEqual(before);
-    expect(listener).not.toHaveBeenCalled();
+    for (const [label, sets] of [
+      ['invalid status', [{ setId: 'set', status: 'invalid' }]],
+      [
+        'duplicate set',
+        [
+          { setId: 'set', status: 'enabled' },
+          { setId: 'set', status: 'disabled' },
+        ],
+      ],
+    ] as const) {
+      expect(
+        () =>
+          store.addTokenTheme({
+            id: 'mode',
+            name: 'Mode',
+            groupId: 'Group',
+            sets,
+          } as never),
+        label,
+      ).toThrow(expect.objectContaining({ code: 'TokenDataValidationFailed' }));
+      expect(stateOf(ydoc)).toEqual(before);
+      expect(listener).not.toHaveBeenCalled();
+    }
   });
 
   it('rejects invalid sets through update without a write', () => {
@@ -496,6 +546,8 @@ describe('TokenStore canonical preparation', () => {
         themeIds: ['mode', 'mode'],
       }),
     ).toThrow(expect.objectContaining({ code: 'TokenDataValidationFailed' }));
+    expect(stateOf(ydoc)).toEqual(before);
+    expect(listener).not.toHaveBeenCalled();
     expect(() =>
       store.updateTokenThemeGroup('existing', {
         themeIds: ['mode', 'mode'],
@@ -505,11 +557,7 @@ describe('TokenStore canonical preparation', () => {
     expect(listener).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ['missing collection', 'missing', 'mode'],
-    ['missing mode', 'collection', 'missing'],
-    ['mode outside collection', 'collection', 'other-mode'],
-  ])('rejects active-mode relationship context: %s', (_case, themeGroupId, themeId) => {
+  it('rejects active-mode relationships without a collection member', () => {
     const { ydoc, store } = freshStore();
     store.addTokenTheme({
       id: 'mode',
@@ -530,30 +578,47 @@ describe('TokenStore canonical preparation', () => {
     });
     const before = stateOf(ydoc);
 
-    expect(() => store.setActiveTokenTheme(themeGroupId, themeId)).toThrow(
-      expect.objectContaining({ code: 'TokenDataValidationFailed' }),
-    );
-    expect(stateOf(ydoc)).toEqual(before);
+    for (const [label, themeGroupId, themeId] of [
+      ['missing collection', 'missing', 'mode'],
+      ['missing mode', 'collection', 'missing'],
+      ['mode outside collection', 'collection', 'other-mode'],
+    ] as const) {
+      expect(() => store.setActiveTokenTheme(themeGroupId, themeId), label).toThrow(
+        expect.objectContaining({ code: 'TokenDataValidationFailed' }),
+      );
+      expect(stateOf(ydoc)).toEqual(before);
+    }
   });
 
-  it('rejects an invalid runtime set status without a write', () => {
+  it('rejects bad statuses at runtime and on raw persisted reads', () => {
     const { ydoc, store } = freshStore();
-    store.addSet({ id: 'set', name: 'Set', tokens: {} });
-    const before = stateOf(ydoc);
+    try {
+      store.addSet({ id: 'set', name: 'Set', tokens: {} });
+      const before = stateOf(ydoc);
+      expect(() => store.setTokenSetStatus('set', 'invalid' as never)).toThrow(
+        expect.objectContaining({ code: 'TokenDataValidationFailed' }),
+      );
+      expect(stateOf(ydoc)).toEqual(before);
 
-    expect(() => store.setTokenSetStatus('set', 'invalid' as never)).toThrow(
-      expect.objectContaining({ code: 'TokenDataValidationFailed' }),
-    );
-    expect(stateOf(ydoc)).toEqual(before);
+      const statuses = ydoc.getMap<string>('tokenSetStatuses');
+      statuses.set('missing-set', 'invalid');
+      expect(() => store.getTokenSetStatus('missing-set')).toThrow(
+        expect.objectContaining({
+          name: 'TokenDataValidationError',
+          code: 'TokenDataValidationFailed',
+          failure: expect.objectContaining({ reason: 'InvalidRelation' }),
+        }),
+      );
+    } finally {
+      store.destroy();
+      ydoc.destroy();
+    }
   });
 
   // Scopes are not part of the Token model. The type no longer admits the
   // field, so this covers the dynamic boundary: a record smuggling one in is
   // written without it rather than carrying it into persistence.
-  it.each([
-    ['unknown', ['NOT_A_SCOPE']],
-    ['inapplicable', ['ALL_FILLS']],
-  ])('drops a smuggled %s scopes field instead of persisting it', (_case, scopes) => {
+  it('drops unknown and inapplicable scopes fields from the same atomic add', () => {
     const { yTokens, store } = freshStore();
     const listener = vi.fn();
     store.subscribe(listener);
@@ -563,19 +628,24 @@ describe('TokenStore canonical preparation', () => {
         id: 'set',
         name: 'Set',
         tokens: {
-          token: {
-            ...numberToken('token', 'set', 'value'),
-            scopes,
+          unknown: {
+            ...numberToken('unknown', 'set', 'unknown'),
+            scopes: ['NOT_A_SCOPE'],
+          } as never,
+          inapplicable: {
+            ...numberToken('inapplicable', 'set', 'inapplicable'),
+            scopes: ['ALL_FILLS'],
           } as never,
         },
       }),
     ).toEqual({ ok: true, setId: 'set' });
 
-    const stored = store.getToken('token' as TokenId);
-    expect(stored).toBeDefined();
-    expect(Object.hasOwn(stored as object, 'scopes')).toBe(false);
-    const raw = yTokens.get('token');
-    expect(raw?.has('scopes')).toBe(false);
+    for (const id of ['unknown', 'inapplicable']) {
+      const stored = store.getToken(id as TokenId);
+      expect(stored).toMatchObject({ id, setId: 'set', path: id, type: 'number' });
+      expect(Object.hasOwn(stored as object, 'scopes')).toBe(false);
+      expect(yTokens.get(id)?.has('scopes')).toBe(false);
+    }
     expect(listener).toHaveBeenCalledOnce();
   });
 
@@ -586,26 +656,6 @@ describe('TokenStore canonical preparation', () => {
       setId: '__proto__',
     });
     expect(store.getSet('__proto__')?.id).toBe('__proto__');
-  });
-
-  it('rejects malformed source text before setToken writes or notifies', () => {
-    const { ydoc, store } = freshStore();
-    store.addSet({ id: 'set', name: 'Set', tokens: {} });
-    const before = stateOf(ydoc);
-    const listener = vi.fn();
-    store.subscribe(listener);
-
-    expect(() =>
-      store.setToken(
-        'set',
-        'var-bad' as TokenId,
-        numberToken('var-bad', 'set', 'bad', '\uD800'),
-      ),
-    ).toThrow(PersistedTokenDecodeError);
-
-    expect(stateOf(ydoc)).toEqual(before);
-    expect(store.getToken('var-bad' as TokenId)).toBeUndefined();
-    expect(listener).not.toHaveBeenCalled();
   });
 
   it('prepares every addSet token before persisting any set data', () => {
@@ -634,48 +684,7 @@ describe('TokenStore canonical preparation', () => {
     expect(store.getSet('set')).toBeUndefined();
   });
 
-  it('rejects attached Yjs values before writing a token record', () => {
-    const { ydoc, store } = freshStore();
-    store.addSet({ id: 'set', name: 'Set', tokens: {} });
-    const attachedDoc = new Y.Doc();
-    const attached = attachedDoc.getMap('attached');
-    const before = stateOf(ydoc);
-
-    expect(() =>
-      store.setToken('set', 'var-y' as TokenId, {
-        ...numberToken('var-y', 'set', 'y'),
-        value: { type: 'number', source: attached } as never,
-      }),
-    ).toThrow(PersistedTokenDecodeError);
-
-    expect(stateOf(ydoc)).toEqual(before);
-  });
-
-  it.each([
-    [
-      'legacy token shape',
-      (store: TokenStore) =>
-        store.addSet({
-          id: 'next',
-          name: 'Next',
-          tokens: {
-            token: {
-              ...numberToken('token', 'next', 'path'),
-              path: undefined,
-            },
-          },
-        } as never),
-    ],
-    [
-      'already-live token identity',
-      (store: TokenStore) =>
-        store.addSet({
-          id: 'next',
-          name: 'Next',
-          tokens: { live: numberToken('live', 'next', 'path') },
-        }),
-    ],
-  ])('throws a typed frozen set-preparation error for %s', (_case, mutate) => {
+  it('throws typed frozen errors for invalid set preparation', () => {
     const { ydoc, store } = freshStore();
     store.addSet({
       id: 'existing',
@@ -684,17 +693,43 @@ describe('TokenStore canonical preparation', () => {
     });
     const before = stateOf(ydoc);
 
-    let caught: unknown;
-    try {
-      mutate(store);
-    } catch (error) {
-      caught = error;
+    for (const [label, mutate] of [
+      [
+        'legacy token shape',
+        (store: TokenStore) =>
+          store.addSet({
+            id: 'next',
+            name: 'Next',
+            tokens: {
+              token: {
+                ...numberToken('token', 'next', 'path'),
+                path: undefined,
+              },
+            },
+          } as never),
+      ],
+      [
+        'already-live token identity',
+        (store: TokenStore) =>
+          store.addSet({
+            id: 'next',
+            name: 'Next',
+            tokens: { live: numberToken('live', 'next', 'path') },
+          }),
+      ],
+    ] as const) {
+      let caught: unknown;
+      try {
+        mutate(store);
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught, label).toMatchObject({ code: 'TokenSetPreparationFailed' });
+      const typed = caught as Error & { failure: object };
+      expect(typed.cause).toBe(typed.failure);
+      expect(Object.isFrozen(typed.failure)).toBe(true);
+      expect(stateOf(ydoc)).toEqual(before);
     }
-    expect(caught).toMatchObject({ code: 'TokenSetPreparationFailed' });
-    const typed = caught as Error & { failure: object };
-    expect(typed.cause).toBe(typed.failure);
-    expect(Object.isFrozen(typed.failure)).toBe(true);
-    expect(stateOf(ydoc)).toEqual(before);
   });
 
   it('decodes a corrupt duplicate source before persisting a copy', () => {
@@ -928,17 +963,6 @@ describe('TokenStore immutable ownership views', () => {
     expect(store.getTokenThemeGroups()).not.toBe(initialCollections);
     expect(store.getTokenThemes()).toBe(renamedModes);
     expect(store.getActiveTokenThemes()).toBe(activeModes);
-  });
-
-  it('returns a runtime-frozen cached set order', () => {
-    const { store } = freshStore();
-    store.addSet({ id: 'first', name: 'First', tokens: {} });
-    store.addSet({ id: 'second', name: 'Second', tokens: {} });
-
-    const order = store.getSetOrder();
-    expect(Object.isFrozen(order)).toBe(true);
-    expect(() => (order as string[]).splice(0, 1)).toThrow();
-    expect(store.getSetOrder()).toEqual(['first', 'second']);
   });
 
   it('freezes canonical shadows deeply and never exposes the owning maps', () => {

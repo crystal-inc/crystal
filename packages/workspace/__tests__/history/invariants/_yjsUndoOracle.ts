@@ -26,7 +26,7 @@ import {
   type UndoStackItem,
 } from '../../../src/undo/Undo';
 import type { WorkspaceUndoFactory } from '../../../src/design-document/WorkspaceDoc';
-import { installTextBodyUndo, popTextOnlyItem } from './_yjsOracleTextBodies';
+import { installTextBodyUndo } from './_yjsOracleTextBodies';
 
 type NativeItem = Y.UndoManager['redoStack'][number];
 
@@ -57,8 +57,6 @@ export class YjsOracleUndo extends Undo {
   /** The top item before the last undo / redo, and the item it popped. */
   lastAction: { top: NativeItem | null; popped: NativeItem | null } | null =
     null;
-  /** An undone text edit belonged to a removed body incarnation (a Yjs defect). */
-  lostTextRevert = false;
   private readonly sidecars = new WeakMap<NativeItem, Sidecar>();
   private readonly receiptsByItem = new WeakMap<NativeItem, HistoryReceipt>();
   private readonly localItems = new WeakSet<NativeItem>();
@@ -80,9 +78,7 @@ export class YjsOracleUndo extends Undo {
       trackedOrigins: new Set([trackedOrigin]),
       captureTimeout: 500,
     });
-    installTextBodyUndo(this.manager, () => {
-      this.lostTextRevert = true;
-    });
+    installTextBodyUndo(this.manager);
     this.manager.on(
       'stack-item-added',
       (event: { stackItem: NativeItem; origin: unknown }) => {
@@ -266,7 +262,6 @@ export class YjsOracleUndo extends Undo {
       this.popLocal(kind);
       return;
     }
-    if (popTextOnlyItem(this.manager, kind)) return;
     const hidden = localIndex >= 0 ? stack.splice(0, localIndex + 1) : [];
     let popped: unknown;
     try {

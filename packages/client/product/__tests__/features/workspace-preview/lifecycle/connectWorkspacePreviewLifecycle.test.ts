@@ -65,7 +65,7 @@ function fixture(visibilityState: DocumentVisibilityState = 'visible') {
 }
 
 describe('workspacePreviewCheckpoint', () => {
-  it('pairs the captured bytes with the first page observed alongside them', () => {
+  it('pairs captured bytes only with an existing user page', () => {
     const f = fixture();
 
     expect(workspacePreviewCheckpoint(f.workspace as never)).toEqual({
@@ -76,30 +76,23 @@ describe('workspacePreviewCheckpoint', () => {
       },
       firstPageId: 'page-1',
     });
-  });
 
-  it('reports a page-less document rather than inventing a first page', () => {
-    const f = fixture();
     f.workspace.getUserPages.mockReturnValue([]);
 
-    expect(workspacePreviewCheckpoint(f.workspace as never).firstPageId).toBeNull();
+    expect(
+      workspacePreviewCheckpoint(f.workspace as never).firstPageId,
+    ).toBeNull();
   });
 });
 
 describe('connectWorkspacePreviewLifecycle', () => {
-  it('schedules the current revision after subscribing even when the workspace is never edited', () => {
+  it('schedules the initial revision, then forwards only the settled revision once per task', async () => {
     const f = fixture();
-
     f.connect();
 
     expect(f.workspace.subscribeRevision).toHaveBeenCalledOnce();
     expect(f.workspace.getRevision).toHaveBeenCalledOnce();
-    expect(f.scheduler.documentChanged).toHaveBeenCalledWith('r1');
-  });
-
-  it('forwards the settled revision once per task without materializing the document', async () => {
-    const f = fixture();
-    f.connect();
+    expect(f.scheduler.documentChanged).toHaveBeenCalledExactlyOnceWith('r1');
 
     f.publish('r2');
     f.publish('r3');
@@ -116,7 +109,7 @@ describe('connectWorkspacePreviewLifecycle', () => {
     expect(f.workspace.captureSnapshot).not.toHaveBeenCalled();
   });
 
-  it('allows a bake only while the editor is hidden, never while it is on screen', () => {
+  it('allows background bakes and still flushes if pagehide follows visibilitychange', () => {
     // A bake serializes, rebuilds and renders the whole document on the
     // editor's thread; the card it feeds is only seen outside the editor.
     const f = fixture('visible');
@@ -129,15 +122,10 @@ describe('connectWorkspacePreviewLifecycle', () => {
 
     f.setVisibility('visible');
     expect(f.scheduler.setCaptureAllowed).toHaveBeenNthCalledWith(3, false);
-  });
 
-  it('flushes on page hide even though the tab is already hidden', () => {
-    const f = fixture();
-    f.connect();
-
-    // Browsers fire `visibilitychange` → hidden BEFORE `pagehide`, so this is
-    // the exact ordering the flush has to survive.
     f.setVisibility('hidden');
+    expect(f.scheduler.setCaptureAllowed).toHaveBeenNthCalledWith(4, true);
+
     f.window.dispatchEvent(new Event('pagehide'));
 
     expect(f.scheduler.flushBestEffort).toHaveBeenCalledOnce();

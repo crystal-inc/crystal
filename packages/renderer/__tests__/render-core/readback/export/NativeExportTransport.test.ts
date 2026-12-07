@@ -12,19 +12,6 @@ const NODE: ExportRequest = {
   contentsOnly: true,
 };
 
-it('receives request-owned raster bytes as a binary native response', async () => {
-  // v1, completed, no node geometry, unchanged image payload.
-  const response = Uint8Array.of(1, 3, 0, 3, 1, 4);
-  const transport = new NativeExportTransport({
-    orderedInvoke: vi.fn().mockResolvedValue(17),
-    invoke: vi.fn().mockResolvedValue(response.buffer),
-  });
-  const outcome = await transport.submit(NODE).result;
-  expect(outcome).toEqual({ kind: 'completed', bytes: Uint8Array.of(3, 1, 4) });
-  response.fill(0);
-  expect(outcome).toEqual({ kind: 'completed', bytes: Uint8Array.of(3, 1, 4) });
-});
-
 function rasterReply(bytes: number[], geometry?: number[]): Uint8Array {
   const frame = new Uint8Array(3 + (geometry ? 16 : 0) + bytes.length);
   frame.set([1, 3, geometry ? 1 : 0]);
@@ -51,14 +38,41 @@ propertyIt.prop([
   });
 });
 
-it('sends the program time and raw format to begin_export_node', async () => {
-  const orderedInvoke = vi.fn().mockResolvedValue(17);
-  const invoke = vi.fn().mockResolvedValue(rasterReply([1, 2, 3, 255]));
+it('pairs plain and timed requests with owned bytes and signed device geometry', async () => {
+  const plainFrame = Uint8Array.of(1, 3, 0, 3, 1, 4);
+  const orderedInvoke = vi
+    .fn()
+    .mockResolvedValueOnce(17)
+    .mockResolvedValueOnce(18)
+    .mockResolvedValueOnce(19);
+  const invoke = vi
+    .fn()
+    .mockResolvedValueOnce(plainFrame.buffer)
+    .mockResolvedValueOnce(rasterReply([1, 2, 3, 255]))
+    .mockResolvedValueOnce(rasterReply([3, 1, 4], [-7, -9, 23, 11]));
   const transport = new NativeExportTransport({ orderedInvoke, invoke });
 
-  await transport.submit({ ...NODE, format: 2, timeS: 0.5 }).result;
+  const outcome = await transport.submit(NODE).result;
+  expect(outcome).toEqual({ kind: 'completed', bytes: Uint8Array.of(3, 1, 4) });
+  plainFrame.fill(0);
+  expect(outcome).toEqual({ kind: 'completed', bytes: Uint8Array.of(3, 1, 4) });
+  expect(orderedInvoke).toHaveBeenNthCalledWith(1, 'begin_export_node', {
+    id: 8,
+    scale: 2,
+    format: 0,
+    quality: 90,
+    contentsOnly: true,
+  });
+  expect(orderedInvoke.mock.calls[0]?.[1]).not.toHaveProperty('timeS');
+  expect(invoke).toHaveBeenNthCalledWith(1, 'await_export', { id: 17 });
 
-  expect(orderedInvoke).toHaveBeenCalledWith('begin_export_node', {
+  await expect(
+    transport.submit({ ...NODE, format: 2, timeS: 0.5 }).result,
+  ).resolves.toEqual({
+    kind: 'completed',
+    bytes: Uint8Array.of(1, 2, 3, 255),
+  });
+  expect(orderedInvoke).toHaveBeenNthCalledWith(2, 'begin_export_node', {
     id: 8,
     scale: 2,
     format: 2,
@@ -66,35 +80,70 @@ it('sends the program time and raw format to begin_export_node', async () => {
     contentsOnly: true,
     timeS: 0.5,
   });
+  expect(invoke).toHaveBeenNthCalledWith(2, 'await_export', { id: 18 });
+
+  await expect(transport.submit(NODE).result).resolves.toEqual({
+    kind: 'completed',
+    bytes: Uint8Array.of(3, 1, 4),
+    geometry: {
+      deviceLeft: -7,
+      deviceTop: -9,
+      deviceWidth: 23,
+      deviceHeight: 11,
+    },
+  });
+  expect(orderedInvoke).toHaveBeenNthCalledWith(3, 'begin_export_node', {
+    id: 8,
+    scale: 2,
+    format: 0,
+    quality: 90,
+    contentsOnly: true,
+  });
+  expect(orderedInvoke.mock.calls[2]?.[1]).not.toHaveProperty('timeS');
+  expect(invoke).toHaveBeenNthCalledWith(3, 'await_export', { id: 19 });
+  expect(orderedInvoke).toHaveBeenCalledTimes(3);
+  expect(invoke).toHaveBeenCalledTimes(3);
 });
 
-it('omits timeS for a plain request so older hosts see the old payload', async () => {
-  const orderedInvoke = vi.fn().mockResolvedValue(17);
-  const invoke = vi.fn().mockResolvedValue(rasterReply([3]));
+it('rejects malformed or nonterminal frames without poisoning later addressed raster jobs', async () => {
+  const malformedFrames = [
+    [], [1], [1, 3], [2, 3, 0, 7], [1, 3, 2, 7], [1, 0, 0],
+    [1, 1, 0], [1, 2, 0], [1, 3, 0], [1, 3, 1, 7], [1, 5, 0, 7], [1, 5, 1],
+  ];
+  const terminalStatuses = [
+    [4, { kind: 'rejected' }],
+    [5, { kind: 'cancelled' }],
+    [6, { kind: 'failed' }],
+  ] as const;
+  const orderedInvoke = vi.fn();
+  const invoke = vi.fn();
   const transport = new NativeExportTransport({ orderedInvoke, invoke });
-  await transport.submit(NODE).result;
-  expect(Object.keys(orderedInvoke.mock.calls[0]![1] as object)).not.toContain('timeS');
-});
+  let remoteId = 16;
+  const submitFrame = async (frame: Uint8Array | ArrayBuffer) => {
+    remoteId++;
+    orderedInvoke.mockResolvedValueOnce(remoteId);
+    invoke.mockResolvedValueOnce(frame);
+    const result = await transport.submit(NODE).result;
+    expect(invoke).toHaveBeenLastCalledWith('await_export', { id: remoteId });
+    return result;
+  };
 
-it.each([
-  [], [1], [1, 3], [2, 3, 0, 7], [1, 3, 2, 7], [1, 0, 0],
-  [1, 1, 0], [1, 2, 0], [1, 3, 0], [1, 3, 1, 7], [1, 5, 0, 7], [1, 5, 1],
-])('rejects malformed or nonterminal native raster frame %j', async (...frame) => {
-  const transport = new NativeExportTransport({
-    orderedInvoke: vi.fn().mockResolvedValue(17),
-    invoke: vi.fn().mockResolvedValue(Uint8Array.from(frame)),
-  });
-  expect(await transport.submit(NODE).result).toMatchObject({ kind: 'failed' });
-});
+  for (const frame of malformedFrames) {
+    expect(await submitFrame(Uint8Array.from(frame)), JSON.stringify(frame)).toMatchObject({
+      kind: 'failed',
+    });
+  }
+  for (const [status, expected] of terminalStatuses) {
+    expect(await submitFrame(Uint8Array.of(1, status, 0).buffer), String(status)).toMatchObject(expected);
+  }
 
-it.each([4, 5, 6])('keeps terminal native raster outcome %i', async (status) => {
-  const transport = new NativeExportTransport({
-    orderedInvoke: vi.fn().mockResolvedValue(17),
-    invoke: vi.fn().mockResolvedValue(Uint8Array.of(1, status, 0).buffer),
+  expect(await submitFrame(rasterReply([3, 1, 4]))).toEqual({
+    kind: 'completed',
+    bytes: Uint8Array.of(3, 1, 4),
   });
-  expect(await transport.submit(NODE).result).toMatchObject({
-    kind: status === 4 ? 'rejected' : status === 5 ? 'cancelled' : 'failed',
-  });
+  expect(orderedInvoke).toHaveBeenCalledTimes(16);
+  expect(invoke).toHaveBeenCalledTimes(16);
+  transport.dispose();
 });
 
 describe('NativeExportTransport', () => {
@@ -108,60 +157,34 @@ describe('NativeExportTransport', () => {
     expect(invoke).toHaveBeenCalledWith('await_export', { id: 17 });
   });
 
-  it('begins and awaits an addressed raster request', async () => {
-    const orderedInvoke = vi.fn().mockResolvedValue(17);
-    const invoke = vi
-      .fn()
-      .mockResolvedValue(rasterReply([3, 1, 4]));
-    const transport = new NativeExportTransport({ orderedInvoke, invoke });
-
-    const ticket = transport.submit(NODE);
-
-    await expect(ticket.result).resolves.toEqual({
-      kind: 'completed',
-      bytes: Uint8Array.from([3, 1, 4]),
-    });
-    expect(orderedInvoke).toHaveBeenCalledWith('begin_export_node', {
-      id: 8,
-      scale: 2,
-      format: 0,
-      quality: 90,
-      contentsOnly: true,
-    });
-    expect(invoke).toHaveBeenCalledWith('await_export', { id: 17 });
-  });
-
-  it.each([
-    [
-      Uint8Array.of(1, 7, 0),
-      {
+  it('preserves independent scene, byte-budget and cycle outcomes on one raster transport', async () => {
+    const cases = [
+      [7, {
         kind: 'resource-limit',
         limit: 'scene',
         detail: 'render-core scene walk exceeded its export limit',
-      },
-    ],
-    [
-      Uint8Array.of(1, 9, 0),
-      {
+      }],
+      [9, {
         kind: 'resource-limit',
         limit: 'bytes',
         detail: 'render-core raster export exceeded its byte budget',
-      },
-    ],
-    [
-      Uint8Array.of(1, 8, 0),
-      {
+      }],
+      [8, {
         kind: 'failed',
         detail: 'render-core export scene contains a cycle',
-      },
-    ],
-  ])('preserves native terminal scene outcome %o', async (remote, expected) => {
-    const transport = new NativeExportTransport({
-      orderedInvoke: vi.fn().mockResolvedValue(17),
-      invoke: vi.fn().mockResolvedValue(remote),
-    });
+      }],
+    ] as const;
+    const orderedInvoke = vi.fn().mockResolvedValueOnce(17).mockResolvedValueOnce(18).mockResolvedValueOnce(19);
+    const invoke = vi.fn();
+    const transport = new NativeExportTransport({ orderedInvoke, invoke });
 
-    await expect(transport.submit(NODE).result).resolves.toEqual(expected);
+    for (const [index, [status, expected]] of cases.entries()) {
+      invoke.mockResolvedValueOnce(Uint8Array.of(1, status, 0));
+      expect(await transport.submit(NODE).result, String(status)).toEqual(expected);
+      expect(invoke).toHaveBeenNthCalledWith(index + 1, 'await_export', { id: index + 17 });
+    }
+    expect(invoke).toHaveBeenCalledTimes(cases.length);
+    transport.dispose();
   });
 
   it('cancels the remote request once even while its await is outstanding', async () => {
@@ -388,18 +411,6 @@ describe('NativeExportTransport', () => {
       invoke.mock.calls.filter(([cmd]) => cmd === 'cancel_export'),
     ).toHaveLength(1);
     expect(onHostDead).toHaveBeenCalledTimes(1);
-  });
-});
-
-
-it('preserves final signed device framing from the same native completed outcome', async () => {
-  const transport = new NativeExportTransport({
-    orderedInvoke: vi.fn().mockResolvedValue(17),
-    invoke: vi.fn().mockResolvedValue(rasterReply([3, 1, 4], [-7, -9, 23, 11])),
-  });
-  await expect(transport.submit(NODE).result).resolves.toEqual({
-    kind: 'completed', bytes: Uint8Array.from([3, 1, 4]),
-    geometry: { deviceLeft: -7, deviceTop: -9, deviceWidth: 23, deviceHeight: 11 },
   });
 });
 

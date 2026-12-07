@@ -17,27 +17,7 @@ afterEach(() => {
 });
 
 describe('insertNode (canonical)', () => {
-  it('inserts a frame as a root child when parentId is null', async () => {
-    const { doc } = await renderWithDoc(<div />);
-    const page = doc.getPages()[0]!;
-    useSceneStore.setState({ graph: page.sceneGraph } as any);
-
-    const result = await insertNode({
-      parentId: null,
-      node: {
-        type: 'frame',
-        components: {
-          transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-        },
-      } as never,
-    });
-
-    expect(result.ok).toBe(true);
-    expect(result.data?.nodeId).toBeDefined();
-    expect(page.sceneGraph.getRootIds()).toContain(result.data!.nodeId);
-  });
-
-  it('inserts as a child of an existing frame when parentId is set', async () => {
+  it('inserts a root frame and preserves the explicit empty name on its child', async () => {
     const { doc } = await renderWithDoc(<div />);
     const page = doc.getPages()[0]!;
     useSceneStore.setState({ graph: page.sceneGraph } as any);
@@ -52,10 +32,16 @@ describe('insertNode (canonical)', () => {
       } as never,
     });
 
+    expect(parent.ok).toBe(true);
+    expect(parent.data?.nodeId).toBeDefined();
+    const parentId = parent.data!.nodeId;
+    expect(page.sceneGraph.getRootIds()).toContain(parentId);
+
     const child = await insertNode({
-      parentId: parent.data!.nodeId,
+      parentId,
       node: {
         type: 'rect',
+        name: '',
         components: {
           transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 },
         },
@@ -63,9 +49,8 @@ describe('insertNode (canonical)', () => {
     });
 
     expect(child.ok).toBe(true);
-    expect(page.sceneGraph.getChildIds(parent.data!.nodeId)).toContain(
-      child.data!.nodeId,
-    );
+    expect(page.sceneGraph.getNode(child.data!.nodeId)?.name).toBe('');
+    expect(page.sceneGraph.getChildIds(parentId)).toContain(child.data!.nodeId);
   });
 
   it('settles a child insertion into a Hug parent in the same undo receipt', async () => {

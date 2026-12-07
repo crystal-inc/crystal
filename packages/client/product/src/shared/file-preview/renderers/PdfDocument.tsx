@@ -12,7 +12,7 @@ import { TilingPluginPackage } from '@embedpdf/plugin-tiling/react';
 import { ViewportPluginPackage } from '@embedpdf/plugin-viewport/react';
 import { ZoomMode, ZoomPluginPackage } from '@embedpdf/plugin-zoom/react';
 import { FailedPreview, type DocumentRendererProps } from '../DocumentSurface';
-import { usePreviewBytes } from '../usePreviewBytes';
+import { usePreviewBytes } from '../queries/usePreviewBytes';
 import { LoadingPdf, PdfRuntime } from './pdf/PdfEngine';
 import { PdfViewport } from './pdf/PdfViewport';
 

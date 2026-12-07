@@ -107,32 +107,25 @@ it('keeps the connected contour in place when activity appears and disappears in
 });
 
 describe('page-tab work-surface position tracking', () => {
-  it('follows workspace crumbs that appear after the initial measurement settles', async () => {
+  it('tracks late titlebar changes and measures only while connected and changing', async () => {
     const fixture = mountTitlebar();
     await settleLayout();
-    const before = fixture.bounds();
-    expect(fixture.geometry()?.left).toBe(before.left);
+    fixture.measureCandidate.mockClear();
+    await settleLayout();
+    expect(fixture.measureCandidate).not.toHaveBeenCalled();
 
+    const initial = fixture.bounds();
+    expect(fixture.geometry()?.left).toBe(initial.left);
     const crumbs = document.createElement('button');
     crumbs.textContent = "Default's / Untitled";
     crumbs.style.width = '135px';
     fixture.workspace.append(crumbs);
-    const after = fixture.bounds();
-    expect(after.left).toBeGreaterThan(before.left);
-    expect(after.width).toBe(before.width);
-    expect(after.frameWidth).toBe(before.frameWidth);
-
-    await vi.waitFor(() => expect(fixture.geometry()?.left).toBe(after.left));
-  });
-
-  it('follows entering and leaving workspace rename without a tab or frame resize', async () => {
-    const fixture = mountTitlebar();
-    const crumbs = document.createElement('button');
-    crumbs.textContent = 'Untitled';
-    crumbs.style.width = '100px';
-    fixture.workspace.append(crumbs);
+    const loaded = fixture.bounds();
+    expect(loaded.left).toBeGreaterThan(initial.left);
+    expect(loaded.width).toBe(initial.width);
+    expect(loaded.frameWidth).toBe(initial.frameWidth);
+    await vi.waitFor(() => expect(fixture.geometry()?.left).toBe(loaded.left));
     await settleLayout();
-    const before = fixture.bounds();
 
     const input = document.createElement('input');
     input.setAttribute('aria-label', 'File name');
@@ -140,9 +133,9 @@ describe('page-tab work-surface position tracking', () => {
     input.style.cssText = 'box-sizing:border-box;width:240px';
     crumbs.replaceWith(input);
     const editing = fixture.bounds();
-    expect(editing.left).toBeGreaterThan(before.left);
-    expect(editing.width).toBe(before.width);
-    expect(editing.frameWidth).toBe(before.frameWidth);
+    expect(editing.left).toBeGreaterThan(loaded.left);
+    expect(editing.width).toBe(loaded.width);
+    expect(editing.frameWidth).toBe(loaded.frameWidth);
     await vi.waitFor(() => expect(fixture.geometry()?.left).toBe(editing.left));
     await settleLayout();
 
@@ -152,6 +145,12 @@ describe('page-tab work-surface position tracking', () => {
     const renamed = fixture.bounds();
     expect(renamed.left).not.toBe(editing.left);
     await vi.waitFor(() => expect(fixture.geometry()?.left).toBe(renamed.left));
+
+    fixture.measureCandidate.mockClear();
+    disconnects.pop()?.();
+    fixture.workspace.append(document.createTextNode('Late workspace name'));
+    await settleLayout();
+    expect(fixture.measureCandidate).not.toHaveBeenCalled();
   });
 
   it('keeps the contour aligned throughout a scroll without repeated idle measurements', async () => {
@@ -296,18 +295,5 @@ describe('page-tab work-surface position tracking', () => {
 
     viewport.scrollLeft = 0;
     await vi.waitFor(() => expect(findTabShadow()).not.toBeNull());
-  });
-
-  it('stops measuring once titlebar layout settles and when disconnected', async () => {
-    const fixture = mountTitlebar();
-    await settleLayout();
-    fixture.measureCandidate.mockClear();
-    await settleLayout();
-    expect(fixture.measureCandidate).not.toHaveBeenCalled();
-
-    disconnects.pop()?.();
-    fixture.workspace.append(document.createTextNode('Late workspace name'));
-    await settleLayout();
-    expect(fixture.measureCandidate).not.toHaveBeenCalled();
   });
 });

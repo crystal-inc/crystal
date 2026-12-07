@@ -91,8 +91,15 @@ async function setup(
 
 const completeMock = (transport: AutocompleteTransport) =>
   transport.complete as ReturnType<typeof vi.fn>;
-const reportMock = (transport: AutocompleteTransport) =>
-  transport.report as ReturnType<typeof vi.fn>;
+function allSlots(
+  text: string,
+  finishReason: 'stop' | 'length' | 'error' = 'stop',
+): CanvasAutocompleteCompleteResponse {
+  return {
+    completions: [0, 1, 2].map(() => ({ text, finishReason, latencyMs: 1 })),
+    timings: { totalMs: 1, providerMs: 1 },
+  };
+}
 
 describe('autocomplete session', () => {
   it('waits for the rate-limit window before requesting again after a 429', async () => {
@@ -124,8 +131,9 @@ describe('autocomplete session', () => {
     expect(session.getSnapshot().status).toBe('ready');
   });
 
-  it('debounces, requests k=3, votes and shows a ghost', async () => {
-    const { session, transport, local } = await setup();
+  it('debounces, votes across generated IDs and accepts the selected ghost', async () => {
+    const onApplied = vi.fn();
+    const { session, transport, page, local } = await setup({ onApplied });
     session.schedule({ kind: 'selection' });
     expect(session.getSnapshot().status).toBe('idle');
     await vi.advanceTimersByTimeAsync(150);
@@ -140,13 +148,30 @@ describe('autocomplete session', () => {
     const snapshot = session.getSnapshot();
     expect(snapshot.status).toBe('ready');
     expect(snapshot.suggestion?.votes).toBe(2);
+    expect(snapshot.suggestion?.completion.addedIds).toEqual(['m1']);
     expect(local.size().ghosts).toBe(1);
+
+    await session.accept();
+    expect(page.sceneGraph.getNode('m1')?.parentId).toBe('f1');
+    expect(local.isEmpty()).toBe(true);
+    expect(transport.report).toHaveBeenCalledWith({
+      workspaceId: expect.any(String),
+      requestId: 'r1',
+      decision: 'accepted',
+    });
+    expect(onApplied).toHaveBeenCalledWith(['m1']);
+    await vi.runAllTimersAsync();
+    expect(transport.complete).toHaveBeenCalledTimes(2);
+    expect(completeMock(transport).mock.calls[1]![0].prompt).toContain(
+      'id="m1"',
+    );
   });
 
-  it('does not replay an old edit after selection moves to an unrelated parent', async () => {
+  it('uses the same recent edit only when focus moves to a sibling', async () => {
+    let focusId = 'unrelated';
     const { doc, page, session, transport } = await setup({
       propagationEnabled: () => true,
-      getFocusIds: () => ['unrelated'],
+      getFocusIds: () => [focusId],
     });
     page.sceneGraph.addNode(
       {
@@ -165,26 +190,18 @@ describe('autocomplete session', () => {
     session.schedule({ kind: 'selection' });
     await vi.advanceTimersByTimeAsync(150);
     expect(completeMock(transport).mock.calls[0]![0].shape).toBe('insert');
-  });
 
-  it('places next-edit at the currently selected sibling of the recent edit', async () => {
-    const { doc, page, session, transport } = await setup({
-      propagationEnabled: () => true,
-      getFocusIds: () => ['a'],
-    });
-    await runWorkspaceAction(doc, 'Change card radius', (m) => {
-      m.scene(page.id).updateComponent('b', 'cornerRadius', {
-        cornerRadius: uniformValue(12),
-      });
-    });
+    session.invalidate();
+    focusId = 'a';
     session.schedule({ kind: 'selection' });
     await vi.advanceTimersByTimeAsync(150);
-    const input = completeMock(transport).mock.calls[0]![0];
+    expect(transport.complete).toHaveBeenCalledTimes(2);
+    const input = completeMock(transport).mock.calls[1]![0];
     expect(input.shape).toBe('edit');
     expect(input.region).toContain('id="a"');
-    expect(input.region.indexOf('<|cursor|>')).toBeLessThan(
-      input.region.indexOf('id="b"'),
-    );
+    const cursorAt = input.region.indexOf('<|cursor|>');
+    expect(cursorAt).toBeGreaterThan(input.region.indexOf('id="a"'));
+    expect(cursorAt).toBeLessThan(input.region.indexOf('id="b"'));
   });
 
   it('propagates a recent radius edit across equivalent peers beyond the model rewrite', async () => {
@@ -223,16 +240,21 @@ describe('autocomplete session', () => {
     expect(session.getSnapshot().suggestion?.completion.changedIds).toEqual(['b', 'c', 'd', 'e']);
   });
 
-  it('does not preview a token-limited reply with no complete node', async () => {
-    const transport: AutocompleteTransport = {
-      complete: vi.fn(async () => ({
+  it('abstains from a cut-off node and previews complete cards before a token-limited tail', async () => {
+    const complete = vi.fn<AutocompleteTransport['complete']>()
+      .mockResolvedValueOnce(
+        allSlots('      <Rect id="cut" name="Cut" x={240', 'length'),
+      )
+      .mockResolvedValueOnce({
         ...fixture,
-        completions: fixture.completions.map((c) => ({
-          ...c,
-          text: '      <Rect id="cut" name="Cut" x={240',
+        completions: fixture.completions.map((completion) => ({
+          ...completion,
+          text: completion.text + '      <Rect id="cut" name="Cut" x={360',
           finishReason: 'length' as const,
         })),
-      })),
+      });
+    const transport: AutocompleteTransport = {
+      complete,
       report: vi.fn(async () => undefined),
     };
     const { session, local } = await setup({ transport });
@@ -247,37 +269,30 @@ describe('autocomplete session', () => {
     expect(transport.report).toHaveBeenCalledWith(
       expect.objectContaining({ decision: 'rejected', rejection: 'budget' }),
     );
-  });
 
-  it('offers complete cards before a token-limited tail', async () => {
-    const transport: AutocompleteTransport = {
-      complete: vi.fn(async () => ({
-        ...fixture,
-        completions: fixture.completions.map((c) => ({
-          ...c,
-          text: c.text + '      <Rect id="cut" name="Cut" x={360',
-          finishReason: 'length' as const,
-        })),
-      })),
-      report: vi.fn(async () => undefined),
-    };
-    const { session, local } = await setup({ transport });
+    session.invalidate();
     session.schedule({ kind: 'selection' });
     await vi.runAllTimersAsync();
+    expect(complete).toHaveBeenCalledTimes(2);
     expect(session.getSnapshot().status).toBe('ready');
     expect(session.getSnapshot().suggestion?.completion.addedIds).toHaveLength(1);
     expect(local.size().ghosts).toBe(1);
   });
 
-  it('shows a safe geometric gap when the provider returns empty completions', async () => {
+  it('uses the safe gap only for abstaining replies, never for a provider failure', async () => {
+    const complete = vi.fn<AutocompleteTransport['complete']>()
+      .mockResolvedValueOnce(allSlots('', 'error'))
+      .mockResolvedValueOnce(allSlots(''))
+      .mockResolvedValueOnce(
+        allSlots(
+          '      <Rect id="wrong" name="wrong" x={120} y={0} w={100} h={80} />\n',
+        ),
+      );
     const transport: AutocompleteTransport = {
-      complete: vi.fn(async () => ({
-        completions: [0, 1, 2].map(() => ({ text: '', finishReason: 'stop' as const, latencyMs: 1 })),
-        timings: { totalMs: 1, providerMs: 1 },
-      })),
+      complete,
       report: vi.fn(async () => undefined),
     };
-    const { page, session } = await setup({ transport });
+    const { page, session, local } = await setup({ transport });
     page.sceneGraph.addNode(
       {
         ...createNode('rect', {
@@ -290,74 +305,35 @@ describe('autocomplete session', () => {
     );
     session.schedule({ kind: 'selection' });
     await vi.runAllTimersAsync();
-    expect(session.getSnapshot().status).toBe('ready');
-    expect(session.getSnapshot().suggestion?.votes).toBe(0);
-    expect(session.getSnapshot().suggestion?.completion.patch).toEqual([
-      expect.objectContaining({ op: 'add', node: expect.objectContaining({ attrs: expect.objectContaining({ x: 240 }) }) }),
-    ]);
-  });
+    expect(session.getSnapshot()).toMatchObject({
+      status: 'idle',
+      suggestion: null,
+      lastRejection: 'provider-error',
+    });
+    expect(local.isEmpty()).toBe(true);
+    expect(transport.report).toHaveBeenCalledWith({
+      workspaceId: expect.any(String),
+      requestId: 'r1',
+      decision: 'rejected',
+    });
 
-  it('shows a safe geometric gap when every model completion collides', async () => {
-    const transport: AutocompleteTransport = {
-      complete: vi.fn(async () => ({
-        completions: [0, 1, 2].map(() => ({
-          text: '      <Rect id="wrong" name="wrong" x={120} y={0} w={100} h={80} />\n',
-          finishReason: 'stop' as const,
-          latencyMs: 1,
-        })),
-        timings: { totalMs: 1, providerMs: 1 },
-      })),
-      report: vi.fn(async () => undefined),
-    };
-    const { page, session } = await setup({ transport });
-    page.sceneGraph.addNode(
-      {
-        ...createNode('rect', {
-          transform: { x: 360, y: 0, width: 100, height: 80, rotation: 0 },
-          cornerRadius: { cornerRadius: uniformValue(0) },
+    for (const requestCount of [2, 3]) {
+      session.invalidate();
+      expect(local.isEmpty()).toBe(true);
+      session.schedule({ kind: 'selection' });
+      await vi.runAllTimersAsync();
+      expect(complete).toHaveBeenCalledTimes(requestCount);
+      expect(session.getSnapshot().status).toBe('ready');
+      expect(session.getSnapshot().suggestion?.votes).toBe(0);
+      expect(session.getSnapshot().suggestion?.completion.patch).toEqual([
+        expect.objectContaining({
+          op: 'add',
+          node: expect.objectContaining({
+            attrs: expect.objectContaining({ x: 240 }),
+          }),
         }),
-        id: 'c',
-      },
-      'f1',
-    );
-    session.schedule({ kind: 'selection' });
-    await vi.runAllTimersAsync();
-    expect(session.getSnapshot().status).toBe('ready');
-    expect(session.getSnapshot().suggestion?.votes).toBe(0);
-    expect(session.getSnapshot().suggestion?.completion.patch).toEqual([
-      expect.objectContaining({
-        op: 'add',
-        node: expect.objectContaining({ attrs: expect.objectContaining({ x: 240 }) }),
-      }),
-    ]);
-  });
-
-  it('does not substitute geometry for a provider failure', async () => {
-    const transport: AutocompleteTransport = {
-      complete: vi.fn(async () => ({
-        completions: [0, 1, 2].map(() => ({
-          text: '',
-          finishReason: 'error' as const,
-          latencyMs: 1,
-        })),
-        timings: { totalMs: 1, providerMs: 1 },
-      })),
-      report: vi.fn(async () => undefined),
-    };
-    const { page, session } = await setup({ transport });
-    page.sceneGraph.addNode(
-      {
-        ...createNode('rect', {
-          transform: { x: 360, y: 0, width: 100, height: 80, rotation: 0 },
-          cornerRadius: { cornerRadius: uniformValue(0) },
-        }),
-        id: 'c',
-      },
-      'f1',
-    );
-    session.schedule({ kind: 'selection' });
-    await vi.runAllTimersAsync();
-    expect(session.getSnapshot()).toMatchObject({ status: 'idle', suggestion: null });
+      ]);
+    }
   });
 
   it('keeps the visible prefix when a row continuation reaches a clipping frame edge', async () => {
@@ -422,27 +398,6 @@ describe('autocomplete session', () => {
     expect(session.getSnapshot().suggestion?.requestId).toBe('r2');
   });
 
-  it('accept applies the patch, reports accepted and schedules a follow-up on the new node', async () => {
-    const onApplied = vi.fn();
-    const { session, transport, page, local } = await setup({ onApplied });
-    session.schedule({ kind: 'selection' });
-    await vi.runAllTimersAsync();
-    await session.accept();
-    expect(page.sceneGraph.getNode('m1')?.parentId).toBe('f1');
-    expect(local.isEmpty()).toBe(true);
-    expect(transport.report).toHaveBeenCalledWith({
-      workspaceId: expect.any(String),
-      requestId: 'r1',
-      decision: 'accepted',
-    });
-    expect(onApplied).toHaveBeenCalledWith(['m1']);
-    await vi.runAllTimersAsync();
-    expect(transport.complete).toHaveBeenCalledTimes(2);
-    expect(completeMock(transport).mock.calls[1]![0].prompt).toContain(
-      'id="m1"',
-    );
-  });
-
   it('dismiss silences the same patch for the page and reports dismissed', async () => {
     const { session, transport, local } = await setup();
     session.schedule({ kind: 'selection' });
@@ -475,107 +430,57 @@ describe('autocomplete session', () => {
     expect(session.getSnapshot().status).toBe('idle');
   });
 
-  it('swallows a transport failure and records nothing visible', async () => {
-    const { session, local } = await setup({
-      transport: {
-        complete: vi.fn(async () => {
-          throw new Error('PROVIDER_UNAVAILABLE');
-        }),
-        report: vi.fn(async () => undefined),
-      },
-    });
+  it('keeps rejected completion diagnostics typed and free of provider content', async () => {
+    const complete = vi.fn<AutocompleteTransport['complete']>()
+      .mockRejectedValueOnce(new Error('PROVIDER_UNAVAILABLE'))
+      .mockResolvedValueOnce(allSlots('      <Rect id="x" w={oops\n'))
+      .mockResolvedValueOnce(
+        allSlots(
+          '    <Rect id="bad" name="Bad width" x={240} y={0} w="wide" h={80} />\n',
+        ),
+      );
+    const report = vi.fn<AutocompleteTransport['report']>(async () => undefined);
+    const { session, local } = await setup({ transport: { complete, report } });
     session.schedule({ kind: 'selection' });
     await vi.runAllTimersAsync();
     expect(session.getSnapshot().status).toBe('idle');
     expect(local.isEmpty()).toBe(true);
-  });
 
-  it('reports a rejected reply with a reason from the closed set only', async () => {
-    const rejectedReply: CanvasAutocompleteCompleteResponse = {
-      completions: [0, 1, 2].map(() => ({
-        text: '      <Rect id="x" w={oops\n',
-        finishReason: 'stop' as const,
-        latencyMs: 1,
-      })),
-      timings: { totalMs: 1, providerMs: 1 },
-    };
-    const transport: AutocompleteTransport = {
-      complete: vi.fn(async () => rejectedReply),
-      report: vi.fn(async () => undefined),
-    };
-    const { session } = await setup({ transport });
+    session.invalidate();
+    report.mockClear();
     session.schedule({ kind: 'selection' });
     await vi.runAllTimersAsync();
+    expect(complete).toHaveBeenCalledTimes(2);
     expect(session.getSnapshot()).toMatchObject({
       status: 'idle',
       suggestion: null,
       lastRejection: 'unparseable',
     });
-    expect(transport.report).toHaveBeenCalledWith({
+    expect(report).toHaveBeenCalledWith({
       workspaceId: expect.any(String),
       requestId: 'r1',
       decision: 'rejected',
       rejection: 'unparseable',
     });
-    for (const [report] of reportMock(transport).mock.calls)
-      expect(Object.keys(report).sort()).toEqual([
+    for (const [event] of report.mock.calls)
+      expect(Object.keys(event).sort()).toEqual([
         'decision',
         'rejection',
         'requestId',
         'workspaceId',
       ]);
-  });
 
-  it('reports a content-free diagnostic for an invalid completion', async () => {
-    const transport: AutocompleteTransport = {
-      complete: vi.fn(async () => ({
-        completions: [0, 1, 2].map(() => ({
-          text: '    <Rect id="bad" name="Bad width" x={240} y={0} w="wide" h={80} />\n',
-          finishReason: 'stop' as const,
-          latencyMs: 1,
-        })),
-        timings: { totalMs: 1, providerMs: 1 },
-      })),
-      report: vi.fn(async () => undefined),
-    };
-    const { session } = await setup({ transport });
+    session.invalidate();
+    report.mockClear();
     session.schedule({ kind: 'selection' });
     await vi.runAllTimersAsync();
-    expect(transport.report).toHaveBeenCalledWith({
+    expect(complete).toHaveBeenCalledTimes(3);
+    expect(report).toHaveBeenCalledWith({
       workspaceId: expect.any(String),
       requestId: 'r1',
       decision: 'rejected',
       rejection: 'invalid-attrs',
       rejectionDetail: 'parse-invalid-attr',
-    });
-  });
-
-  it('keeps provider failures apart from unparseable output and reports them bare', async () => {
-    const failedReply: CanvasAutocompleteCompleteResponse = {
-      completions: [0, 1, 2].map(() => ({
-        text: '',
-        finishReason: 'error' as const,
-        latencyMs: 1,
-      })),
-      timings: { totalMs: 1, providerMs: 1 },
-    };
-    const transport: AutocompleteTransport = {
-      complete: vi.fn(async () => failedReply),
-      report: vi.fn(async () => undefined),
-    };
-    const { session } = await setup({ transport });
-    session.schedule({ kind: 'selection' });
-    await vi.runAllTimersAsync();
-    expect(session.getSnapshot()).toMatchObject({
-      status: 'idle',
-      suggestion: null,
-      lastRejection: 'provider-error',
-    });
-    // `provider-error` is not in the contract's closed set: the report carries no reason at all.
-    expect(transport.report).toHaveBeenCalledWith({
-      workspaceId: expect.any(String),
-      requestId: 'r1',
-      decision: 'rejected',
     });
   });
 

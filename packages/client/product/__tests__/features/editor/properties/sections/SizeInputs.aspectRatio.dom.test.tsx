@@ -62,7 +62,7 @@ const size = (rendered: Awaited<ReturnType<typeof renderSize>>, id: string) => {
 };
 
 describe('SizeInputs — aspect ratio lock', () => {
-  it('leaves the other side alone while unlocked', async () => {
+  it('keeps unlocked width independent and locks either edit axis in the same sidebar', async () => {
     const rendered = await renderSize(['wide']);
     const lock = screen.getByRole('button', { name: 'Lock aspect ratio' });
     expect(lock.getAttribute('aria-pressed')).toBe('false');
@@ -72,11 +72,12 @@ describe('SizeInputs — aspect ratio lock', () => {
     await waitFor(() =>
       expect(size(rendered, 'wide')).toEqual({ width: 400, height: 100 }),
     );
-  });
 
-  it('scales the other side in one undo step while locked', async () => {
-    const rendered = await renderSize(['wide']);
-    const lock = screen.getByRole('button', { name: 'Lock aspect ratio' });
+    act(() => rendered.doc.undo.undo());
+    await waitFor(() =>
+      expect(size(rendered, 'wide')).toEqual({ width: 200, height: 100 }),
+    );
+    expect(lock.getAttribute('aria-pressed')).toBe('false');
     await rendered.user.click(lock);
     expect(lock.getAttribute('aria-pressed')).toBe('true');
     const undoBefore = rendered.doc.undo.undoStackLength;

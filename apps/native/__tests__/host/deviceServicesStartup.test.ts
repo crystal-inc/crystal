@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { MCP_LOCAL_ORIGIN } from '@repo/api-contracts/mcp-host/relay';
 import { startNativeMcpHost } from '../../src/host/localMcpHost';
 import { createDeviceServicesRuntime } from '../../src/host/deviceServicesRuntime';
 
@@ -50,18 +51,22 @@ it('preserves configuration warnings and allows device startup when MCP is unava
   expect(warn).toHaveBeenCalledWith(
     '[crystal-native] MCP configuration failed: broken',
   );
+  warn.mockClear();
   const error = new Error('Unavailable');
-  expect(
-    await startNativeMcpHost({
-      invoke: async () => {
-        throw error;
-      },
-      apiOrigin: '',
-      hostOrigin: '',
-    }),
-  ).toBeUndefined();
-  expect(warn).toHaveBeenCalledWith(
-    '[crystal-native] Local MCP unavailable',
+  const host = await startNativeMcpHost({
+    invoke: async () => {
+      throw error;
+    },
+    apiOrigin: '',
+    hostOrigin: '',
+  });
+  expect(host).toMatchObject({
+    relayOrigin: MCP_LOCAL_ORIGIN,
+    resolveRelayOrigin: expect.any(Function),
+    authorizeLocalHost: expect.any(Function),
+  });
+  expect(warn).toHaveBeenCalledExactlyOnceWith(
+    '[crystal-native] Local MCP not started yet',
     error,
   );
 });

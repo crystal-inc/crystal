@@ -7,7 +7,11 @@ import {
   SELECTION_ROTATE_ZONE,
 } from '@repo/renderer/config';
 import { createTestNode } from '@repo/engine/testing';
-import { WorldTransformCache, type Point } from '@repo/engine/geometry';
+import {
+  WorldTransformCache,
+  worldToScreen,
+  type Point,
+} from '@repo/engine/geometry';
 import { nodeSceneTargets } from '@repo/engine/scene';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
@@ -127,7 +131,11 @@ describe('CanvasStateProvider transform notifications — real canvas gestures',
       transformInteraction.state?.rotatePivot,
     );
     if (!stablePivot) throw new Error('rotation did not capture a pivot');
-    const firstTarget = rotatePoint(firstControl, stablePivot, 37);
+    const firstTarget = rotatePoint(
+      firstControl,
+      worldToScreen(stablePivot, state.getViewport()),
+      37,
+    );
     handler.onPointerMove(pointer('pointermove', firstTarget), context.canvas);
     await handler.onPointerUp(
       pointer('pointerup', firstTarget),

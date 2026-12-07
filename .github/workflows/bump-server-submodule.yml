@@ -26,12 +26,11 @@ on:
   repository_dispatch:
     types: [crystal-server-updated]
 
-# Temporarily paused to conserve GitHub Actions minutes.
-# Automatic notifications remain paused; a maintainer can run a reviewed
-# pointer update explicitly. This job only opens a pointer PR, never builds/deploys.
+# A maintainer can also run it by hand with a reviewed server SHA. Either way
+# it only opens a pointer PR; it never builds or deploys.
 jobs:
   bump:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'repository_dispatch' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     # This job is the ONLY sanctioned submodule-pointer bumper — locally the
     # pre-commit guard drops the pointer from commits, so devs never bump by
@@ -55,7 +54,7 @@ jobs:
           echo "FULL_SHA=$PAYLOAD_SHA" >> "$GITHUB_ENV"
 
       - name: Checkout crystal
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: main
           submodules: false
@@ -71,7 +70,7 @@ jobs:
 
       - name: Generate App token (for crystal-server access)
         id: app-token
-        uses: actions/create-github-app-token@v1
+        uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
         with:
           # Still GLAZE_*: GitHub cannot rename a secret, and its value is write-only.
           app-id: ${{ secrets.GLAZE_SYNC_BOT_APP_ID }}
@@ -160,26 +159,16 @@ jobs:
           done <<< "$stale"
 
       # PRs opened with the default GITHUB_TOKEN do NOT trigger `pull_request`
-      # workflows — GitHub's recursion guard. That silently exempted every
-      # submodule-bump PR from CI, including contract-drift.yml, whose entire
-      # purpose is to vet THIS EXACT PR (new server vs current contracts).
-      # Once contract-drift is a required check, a GITHUB_TOKEN-authored PR is
-      # worse than unchecked: it never reports at all, so the PR deadlocks on
-      # "Expected — waiting for status".
+      # workflows — GitHub's recursion guard. That would silently exempt every
+      # submodule-bump PR from CI, and once any check is required a
+      # GITHUB_TOKEN-authored PR is worse than unchecked: it never reports at
+      # all, so the PR deadlocks on "Expected — waiting for status".
       #
       # A GitHub App installation token is not subject to that guard, so the PR
       # it opens triggers workflows normally.
-      #
-      # PREREQUISITE: crystal-sync-bot must hold `pull_requests: write` alongside
-      # its existing `contents: write`. As of writing it does NOT (the org
-      # installation grants contents:write + metadata:read only). Requesting the
-      # permissions explicitly below makes this step fail LOUDLY at token-mint
-      # time — the API returns 422 naming the missing permission — instead of
-      # failing cryptically with a 403 at PR creation. Grant it in the App's
-      # settings, then approve the permission update on the org installation.
       - name: Generate App token (for opening the PR in crystal)
         id: pr-token
-        uses: actions/create-github-app-token@v1
+        uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
         with:
           # Still GLAZE_*: GitHub cannot rename a secret, and its value is write-only.
           app-id: ${{ secrets.GLAZE_SYNC_BOT_APP_ID }}
@@ -190,7 +179,7 @@ jobs:
           permission-pull-requests: write
 
       - name: Create bump PR
-        uses: peter-evans/create-pull-request@v6
+        uses: peter-evans/create-pull-request@c5a7806660adbe173f04e3e038b0ccdcd758773c # v6
         with:
           token: ${{ steps.pr-token.outputs.token }}
           branch: submodule-bump/crystal-server/${{ env.SHORT_SHA }}

@@ -25,9 +25,6 @@ afterEach(() => {
 });
 
 describe('page group collapse store', () => {
-  it('defaults an unknown group to expanded', () => {
-    expect(usePageGroupCollapseStore.getState().collapsed.g1).toBeUndefined();
-  });
 
   it('persists collapsed state under the active workspace', () => {
     usePageGroupCollapseStore.getState().setWorkspaceId('w1');

@@ -4,58 +4,182 @@ import {
   compatibleTargetsForToken,
   defaultTargetsForToken,
 } from '../../src/tokens/apply';
+import type { BindingTarget } from '../../src/tokens/binding/targets';
 import { createNode } from '../../src/nodes/factory';
 import { DEFAULT_FLEX_LAYOUT } from '../../src/layout/defaults';
 
-// Default-target coverage lives in `./defaultTargets.test.ts` — that file
-// owns the single source of truth for left-click apply behaviour.
+const transform = { x: 0, y: 0, width: 100, height: 100, rotation: 0 };
 
-describe('compatibleTargetsForToken — Phase 3 expansions', () => {
-  it.each(['number', 'dimension'] as const)(
-    '%s preserves Width as its default application target',
-    (type) => {
-      const rect = createNode('rect', {
-        transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
-      });
+const positionTargets = [
+  { kind: 'transform', field: 'x' },
+  { kind: 'transform', field: 'y' },
+] satisfies BindingTarget[];
 
-      expect(defaultTargetsForToken(rect, type)).toEqual([
+const cornerTargets = [
+  { kind: 'cornerRadius', field: 'all' },
+  { kind: 'cornerRadius', field: 'topLeft' },
+  { kind: 'cornerRadius', field: 'topRight' },
+  { kind: 'cornerRadius', field: 'bottomRight' },
+  { kind: 'cornerRadius', field: 'bottomLeft' },
+] satisfies BindingTarget[];
+
+const layoutTargets = [
+  { kind: 'layout', field: 'gap' },
+  { kind: 'layout', field: 'counterAxisSpacing' },
+  { kind: 'layout', field: 'paddingTop' },
+  { kind: 'layout', field: 'paddingRight' },
+  { kind: 'layout', field: 'paddingBottom' },
+  { kind: 'layout', field: 'paddingLeft' },
+] satisfies BindingTarget[];
+
+describe('compatibleTargetsForToken', () => {
+  it('distinguishes spacing, corners, dimension and number on a plain rectangle', () => {
+    const rect = createNode('rect', { transform });
+    expect(compatibleTargetsForToken(rect, 'spacing')).toEqual(positionTargets);
+    expect(compatibleTargetsForToken(rect, 'borderRadius')).toEqual(
+      cornerTargets,
+    );
+
+    const dimension = compatibleTargetsForToken(rect, 'dimension');
+    expect(dimension).toEqual(
+      expect.arrayContaining([
         { kind: 'transform', field: 'width' },
-      ]);
-    },
-  );
+        { kind: 'transform', field: 'height' },
+        ...cornerTargets,
+        ...positionTargets,
+      ]),
+    );
+    expect(dimension.filter((target) => target.kind === 'layout')).toEqual([]);
+    expect(dimension).not.toContainEqual({
+      kind: 'appearance',
+      field: 'opacity',
+    });
+    expect(dimension).not.toContainEqual({
+      kind: 'transform',
+      field: 'rotation',
+    });
 
-  it.each([
-    ['dropShadow', ['radius', 'spread', 'offsetX', 'offsetY']],
-    ['innerShadow', ['radius', 'spread', 'offsetX', 'offsetY']],
-    ['blur', ['radius']],
-    ['backgroundBlur', ['radius']],
-  ] as const)(
-    'advertises only applicable fields for %s effects',
-    (effectType, expectedFields) => {
-      const rect = createNode('rect', {
-        transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
-      });
-      rect.components.effects = {
+    const number = compatibleTargetsForToken(rect, 'number');
+    expect(number).toEqual(
+      expect.arrayContaining([
+        ...dimension,
+        { kind: 'appearance', field: 'opacity' },
+        { kind: 'transform', field: 'rotation' },
+      ]),
+    );
+
+    const width = [{ kind: 'transform', field: 'width' }];
+    expect(defaultTargetsForToken(rect, 'number')).toEqual(width);
+    expect(defaultTargetsForToken(rect, 'dimension')).toEqual(width);
+  });
+
+  it('excludes the corner targets on a shape without corners', () => {
+    const ellipse = createNode('ellipse', { transform });
+    expect(compatibleTargetsForToken(ellipse, 'borderRadius')).toEqual([]);
+    expect(
+      compatibleTargetsForToken(ellipse, 'dimension').filter(
+        (target) => target.kind === 'cornerRadius',
+      ),
+    ).toEqual([]);
+  });
+
+  it('adds gap, counter-axis spacing and four paddings only to the auto-layout frame', () => {
+    const plain = createNode('frame', { transform });
+    const auto = createNode('frame', {
+      transform,
+      children: { clipContent: true, flexLayout: { ...DEFAULT_FLEX_LAYOUT } },
+    });
+
+    expect(compatibleTargetsForToken(plain, 'spacing')).toEqual(
+      positionTargets,
+    );
+    expect(compatibleTargetsForToken(auto, 'spacing')).toEqual([
+      ...layoutTargets,
+      ...positionTargets,
+    ]);
+    expect(
+      compatibleTargetsForToken(plain, 'dimension').filter(
+        (target) => target.kind === 'layout',
+      ),
+    ).toEqual([]);
+    expect(
+      compatibleTargetsForToken(auto, 'dimension').filter(
+        (target) => target.kind === 'layout',
+      ),
+    ).toEqual(layoutTargets);
+    expect(compatibleTargetsForToken(auto, 'number')).toEqual(
+      expect.arrayContaining([
+        { kind: 'layout', field: 'gap' },
+        { kind: 'transform', field: 'rotation' },
+      ]),
+    );
+  });
+
+  it('advertises only the applicable fields for each effect at its own identity and index', () => {
+    const rect = createNode('rect', {
+      transform,
+      effects: {
         effects: [
           {
-            referenceId: 'effect-1',
-            type: effectType,
+            referenceId: 'outer',
+            type: 'dropShadow',
             visible: true,
             radius: 12,
           },
+          {
+            referenceId: 'inner',
+            type: 'innerShadow',
+            visible: true,
+            radius: 12,
+          },
+          { referenceId: 'blur', type: 'blur', visible: true, radius: 12 },
+          {
+            referenceId: 'behind',
+            type: 'backgroundBlur',
+            visible: true,
+            radius: 4,
+          },
         ],
-      };
+      },
+    });
 
-      const targets = compatibleTargetsForToken(rect, 'number').filter(
-        (target) => target.kind === 'effect',
-      );
-      expect(targets.map(({ field }) => field)).toEqual(expectedFields);
-    },
-  );
+    function effectTargets(type: 'number' | 'color') {
+      return compatibleTargetsForToken(rect, type)
+        .filter((target) => target.kind === 'effect')
+        .map(({ effectKey, itemIndex, field }) => [
+          effectKey,
+          itemIndex,
+          field,
+        ]);
+    }
+
+    expect(effectTargets('number')).toEqual([
+      ['outer', 0, 'radius'],
+      ['outer', 0, 'spread'],
+      ['outer', 0, 'offsetX'],
+      ['outer', 0, 'offsetY'],
+      ['inner', 1, 'radius'],
+      ['inner', 1, 'spread'],
+      ['inner', 1, 'offsetX'],
+      ['inner', 1, 'offsetY'],
+      ['blur', 2, 'radius'],
+      ['behind', 3, 'radius'],
+    ]);
+    expect(effectTargets('color')).toEqual([
+      ['outer', 0, 'color'],
+      ['inner', 1, 'color'],
+    ]);
+    expect(compatibleTargetsForToken(rect, 'dimension')).toContainEqual({
+      kind: 'effect',
+      effectKey: 'behind',
+      field: 'radius',
+      itemIndex: 3,
+    });
+  });
 
   it('does not advertise color paint targets for gradients or images', () => {
     const rect = createNode('rect', {
-      transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
+      transform,
       fills: {
         fills: [
           {
@@ -77,162 +201,9 @@ describe('compatibleTargetsForToken — Phase 3 expansions', () => {
     expect(compatibleTargetsForToken(rect, 'color')).toEqual([]);
   });
 
-  it.each([
-    ['dropShadow', ['color']],
-    ['innerShadow', ['color']],
-    ['blur', []],
-    ['backgroundBlur', []],
-  ] as const)(
-    'advertises only applicable color fields for %s effects',
-    (effectType, expectedFields) => {
-      const rect = createNode('rect', {
-        transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
-      });
-      rect.components.effects = {
-        effects: [
-          {
-            referenceId: 'effect-1',
-            type: effectType,
-            visible: true,
-            radius: 12,
-          },
-        ],
-      };
-
-      const targets = compatibleTargetsForToken(rect, 'color').filter(
-        (target) => target.kind === 'effect',
-      );
-      expect(targets.map(({ field }) => field)).toEqual(expectedFields);
-    },
-  );
-  // 3.2
-  it('borderRadius → all + 4 corners on rect with cornerRadius', () => {
+  it('advertises dimension widths for strokes by their stable identity', () => {
     const rect = createNode('rect', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-    });
-    const targets = compatibleTargetsForToken(rect, 'borderRadius');
-    expect(targets).toEqual([
-      { kind: 'cornerRadius', field: 'all' },
-      { kind: 'cornerRadius', field: 'topLeft' },
-      { kind: 'cornerRadius', field: 'topRight' },
-      { kind: 'cornerRadius', field: 'bottomRight' },
-      { kind: 'cornerRadius', field: 'bottomLeft' },
-    ]);
-  });
-
-  it('borderRadius → empty on node without cornerRadius (ellipse)', () => {
-    const ellipse = createNode('ellipse', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-    });
-    expect(compatibleTargetsForToken(ellipse, 'borderRadius')).toEqual([]);
-  });
-
-  // 3.3
-  it('spacing → layout fields and position when auto-layout present', () => {
-    const frame = createNode('frame', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      children: { clipContent: true, flexLayout: { ...DEFAULT_FLEX_LAYOUT } },
-    });
-    expect(compatibleTargetsForToken(frame, 'spacing')).toEqual([
-      { kind: 'layout', field: 'gap' },
-      { kind: 'layout', field: 'counterAxisSpacing' },
-      { kind: 'layout', field: 'paddingTop' },
-      { kind: 'layout', field: 'paddingRight' },
-      { kind: 'layout', field: 'paddingBottom' },
-      { kind: 'layout', field: 'paddingLeft' },
-      { kind: 'transform', field: 'x' },
-      { kind: 'transform', field: 'y' },
-    ]);
-  });
-
-  it('spacing → position when no auto-layout', () => {
-    const frame = createNode('frame', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-    });
-    expect(compatibleTargetsForToken(frame, 'spacing')).toEqual([
-      { kind: 'transform', field: 'x' },
-      { kind: 'transform', field: 'y' },
-    ]);
-  });
-
-  it('spacing → position for non-frame nodes', () => {
-    const rect = createNode('rect', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-    });
-    expect(compatibleTargetsForToken(rect, 'spacing')).toEqual([
-      { kind: 'transform', field: 'x' },
-      { kind: 'transform', field: 'y' },
-    ]);
-  });
-
-  // 3.5
-  it('dimension umbrella covers expected slots on rect', () => {
-    const rect = createNode('rect', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-    });
-    const targets = compatibleTargetsForToken(rect, 'dimension');
-    expect(targets).toContainEqual({ kind: 'transform', field: 'width' });
-    expect(targets).toContainEqual({ kind: 'transform', field: 'height' });
-    expect(targets).toContainEqual({ kind: 'cornerRadius', field: 'all' });
-    expect(targets).toContainEqual({ kind: 'cornerRadius', field: 'topLeft' });
-    expect(targets).toContainEqual({ kind: 'cornerRadius', field: 'topRight' });
-    expect(targets).toContainEqual({
-      kind: 'cornerRadius',
-      field: 'bottomRight',
-    });
-    expect(targets).toContainEqual({
-      kind: 'cornerRadius',
-      field: 'bottomLeft',
-    });
-    expect(targets).toContainEqual({ kind: 'transform', field: 'x' });
-    expect(targets).toContainEqual({ kind: 'transform', field: 'y' });
-    expect(targets).not.toContainEqual({
-      kind: 'appearance',
-      field: 'opacity',
-    });
-    expect(targets).not.toContainEqual({
-      kind: 'transform',
-      field: 'rotation',
-    });
-  });
-
-  it('dimension umbrella excludes layout fields when no auto-layout', () => {
-    const rect = createNode('rect', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-    });
-    const targets = compatibleTargetsForToken(rect, 'dimension');
-    expect(targets).not.toContainEqual({ kind: 'layout', field: 'gap' });
-    expect(targets).not.toContainEqual({ kind: 'layout', field: 'paddingTop' });
-  });
-
-  it('dimension umbrella includes layout fields when auto-layout present', () => {
-    const frame = createNode('frame', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      children: { clipContent: true, flexLayout: { ...DEFAULT_FLEX_LAYOUT } },
-    });
-    const targets = compatibleTargetsForToken(frame, 'dimension');
-    expect(targets).toContainEqual({ kind: 'layout', field: 'gap' });
-    expect(targets).toContainEqual({ kind: 'layout', field: 'paddingTop' });
-    expect(targets).toContainEqual({ kind: 'layout', field: 'paddingRight' });
-    expect(targets).toContainEqual({ kind: 'layout', field: 'paddingBottom' });
-    expect(targets).toContainEqual({ kind: 'layout', field: 'paddingLeft' });
-    expect(targets).toContainEqual({
-      kind: 'layout',
-      field: 'counterAxisSpacing',
-    });
-  });
-
-  it('dimension umbrella excludes cornerRadius targets when node lacks cornerRadius (ellipse)', () => {
-    const ellipse = createNode('ellipse', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-    });
-    const targets = compatibleTargetsForToken(ellipse, 'dimension');
-    expect(targets).not.toContainEqual({ kind: 'cornerRadius', field: 'all' });
-  });
-
-  it('dimension umbrella includes stroke width target when strokes exist', () => {
-    const rect = createNode('rect', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      transform,
       strokes: {
         strokes: [
           {
@@ -246,57 +217,11 @@ describe('compatibleTargetsForToken — Phase 3 expansions', () => {
         ],
       },
     });
-    const targets = compatibleTargetsForToken(rect, 'dimension');
-    expect(targets).toContainEqual({
+    expect(compatibleTargetsForToken(rect, 'dimension')).toContainEqual({
       kind: 'stroke',
       strokeKey: 'stroke-1',
       field: 'width',
       itemIndex: 0,
     });
-  });
-
-  it('dimension umbrella includes background-blur effect radius when present', () => {
-    const rect = createNode('rect', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      effects: {
-        effects: [
-          {
-            referenceId: 'effect-bg',
-            type: 'backgroundBlur',
-            visible: true,
-            radius: 4,
-          },
-        ],
-      },
-    });
-    const targets = compatibleTargetsForToken(rect, 'dimension');
-    expect(targets).toContainEqual({
-      kind: 'effect',
-      effectKey: 'effect-bg',
-      field: 'radius',
-      itemIndex: 0,
-    });
-  });
-
-  // 3.6
-  it('number umbrella includes dimension, opacity, and rotation targets', () => {
-    const rect = createNode('rect', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-    });
-    const dim = compatibleTargetsForToken(rect, 'dimension');
-    const num = compatibleTargetsForToken(rect, 'number');
-    for (const target of dim) expect(num).toContainEqual(target);
-    expect(num).toContainEqual({ kind: 'appearance', field: 'opacity' });
-    expect(num).toContainEqual({ kind: 'transform', field: 'rotation' });
-  });
-
-  it('number umbrella on auto-layout frame includes layout + rotation', () => {
-    const frame = createNode('frame', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      children: { clipContent: true, flexLayout: { ...DEFAULT_FLEX_LAYOUT } },
-    });
-    const targets = compatibleTargetsForToken(frame, 'number');
-    expect(targets).toContainEqual({ kind: 'layout', field: 'gap' });
-    expect(targets).toContainEqual({ kind: 'transform', field: 'rotation' });
   });
 });

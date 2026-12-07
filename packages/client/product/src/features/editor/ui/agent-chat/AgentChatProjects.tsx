@@ -2,7 +2,7 @@ import { ContextMenu } from '@repo/ui-kit/overlays';
 import { TextWithLinks } from '@/shared/markdown/TextWithLinks';
 import { OverflowFadeText } from '@/shared/styles/OverflowFadeText';
 import { ChevronDown, Folder, X } from '@repo/ui-kit/icons';
-import type { WorkspaceProject } from '@/features/editor/core/code-projects/useWorkspaceProjects';
+import type { WorkspaceProject } from '@/features/editor/core/code-projects/mutations/useWorkspaceProjects';
 
 export function AgentChatProjects({
   projects,

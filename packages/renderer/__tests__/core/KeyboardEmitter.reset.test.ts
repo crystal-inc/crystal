@@ -106,37 +106,42 @@ describe('KeyboardEmitter reset gate', () => {
     }
   });
 
-  it.each(['input', 'textarea', 'select', 'contenteditable'] as const)(
-    'yields keydown to a focused %s even when the event targets window, and still releases held keys',
-    (kind) => {
-      const input = document.createElement(
-        kind === 'contenteditable' ? 'div' : kind,
-      );
-      if (kind === 'contenteditable') {
-        input.setAttribute('contenteditable', 'true');
-        input.tabIndex = 0;
+  it('yields window keydown to each editable surface and still releases held keys', () => {
+    const emitter = new KeyboardEmitter();
+    const keydown = vi.fn();
+    const keyup = vi.fn();
+    emitter.onKeydown(keydown);
+    emitter.onKeyup(keyup);
+    emitter.start();
+    try {
+      for (const kind of ['input', 'textarea', 'select', 'contenteditable'] as const) {
+        const input = document.createElement(
+          kind === 'contenteditable' ? 'div' : kind,
+        );
+        if (kind === 'contenteditable') {
+          input.setAttribute('contenteditable', 'true');
+          input.tabIndex = 0;
+        }
+        document.body.append(input);
+        try {
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }));
+          input.focus();
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: 't' }));
+          window.dispatchEvent(new KeyboardEvent('keyup', { key: ' ' }));
+          expect(keydown, kind).toHaveBeenCalledTimes(1);
+          expect(keyup, kind).toHaveBeenCalledTimes(1);
+          input.blur();
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: 't' }));
+          expect(keydown, kind).toHaveBeenCalledTimes(2);
+          window.dispatchEvent(new KeyboardEvent('keyup', { key: 't' }));
+          keydown.mockClear();
+          keyup.mockClear();
+        } finally {
+          input.remove();
+        }
       }
-      document.body.append(input);
-      const emitter = new KeyboardEmitter();
-      const keydown = vi.fn();
-      const keyup = vi.fn();
-      emitter.onKeydown(keydown);
-      emitter.onKeyup(keyup);
-      emitter.start();
-      try {
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }));
-        input.focus();
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: 't' }));
-        window.dispatchEvent(new KeyboardEvent('keyup', { key: ' ' }));
-        expect(keydown).toHaveBeenCalledTimes(1);
-        expect(keyup).toHaveBeenCalledTimes(1);
-        input.blur();
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: 't' }));
-        expect(keydown).toHaveBeenCalledTimes(2);
-      } finally {
-        emitter.destroy();
-        input.remove();
-      }
-    },
-  );
+    } finally {
+      emitter.destroy();
+    }
+  });
 });

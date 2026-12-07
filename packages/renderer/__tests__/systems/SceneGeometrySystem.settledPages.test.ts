@@ -112,7 +112,7 @@ function setup() {
 describe('SceneGeometrySystem settled pages', () => {
   afterEach(() => clearFontRegistry());
 
-  it('restores an unchanged page without projecting it, exactly as projected', () => {
+  it('restores the unchanged page exactly and does not echo restored overrides', () => {
     const { owner, projections, show, boxes } = setup();
     try {
       show('a');
@@ -120,39 +120,29 @@ describe('SceneGeometrySystem settled pages', () => {
       // The stored column is 400 × 200; its cards were placed by layout.
       expect(projected.find(([id]) => id === 'a-card-1')![1].y).not.toBe(5);
       show('b');
-      projections.length = 0;
-      show('a');
-      expect(projections).toEqual([]);
-      expect(boxes()).toEqual(projected);
-    } finally {
-      owner.close();
-    }
-  });
 
-  it('hands a restored page to the frame instead of echoing it back as LocalScene changes', () => {
-    // A page switch is a whole-scene frame: the bulk it triggers already
-    // carries every restored override. Forwarding the restore's own LocalScene
-    // writes into the next frame re-encoded every restored node a second time.
-    const { owner, show } = setup();
-    try {
-      show('a');
-      show('b');
       const echoed: string[] = [];
       const stop = owner.local.subscribe((change) => {
         if (!owner.system.refeedsLocalSceneChange(change))
           echoed.push(...change.affectedIds);
       });
-      show('a');
-      stop();
-      // The overlay's own rebind releases page b; nothing of page a may echo.
-      expect(echoed.filter((id) => id.startsWith('a-'))).toEqual([]);
+      try {
+        projections.length = 0;
+        show('a');
+        expect(projections).toEqual([]);
+        expect(boxes()).toEqual(projected);
+        // Rebind can release page b. The restored overrides of a may not echo.
+        expect(echoed.filter((id) => id.startsWith('a-'))).toEqual([]);
+      } finally {
+        stop();
+      }
     } finally {
       owner.close();
     }
   });
 
-  it('projects a page edited while it was away', () => {
-    const { owner, pages, projections, show, boxes } = setup();
+  it('reprojects after a hidden page edit and independently after an index notification', () => {
+    const { owner, pages, projections, show, boxes, changeComponents } = setup();
     try {
       show('a');
       show('b');
@@ -163,15 +153,12 @@ describe('SceneGeometrySystem settled pages', () => {
       expect(boxes().find(([id]) => id === 'a-card-1')![1].y).toBeGreaterThan(
         90,
       );
-    } finally {
-      owner.close();
-    }
-  });
 
-  it('projects again after any component index change', () => {
-    const { owner, projections, show, changeComponents } = setup();
-    try {
+      show('b');
+      projections.length = 0;
       show('a');
+      expect(projections).toEqual([]);
+
       show('b');
       changeComponents();
       projections.length = 0;
@@ -182,7 +169,7 @@ describe('SceneGeometrySystem settled pages', () => {
     }
   });
 
-  it('restores after font lookups reorder the registry', async () => {
+  it('restores after font lookups reorder the registry and reprojects for a new face', async () => {
     await registerFont('Settled A', interBytes());
     await registerFont('Settled B', interBytes());
     const { owner, projections, show, boxes } = setup();
@@ -196,18 +183,9 @@ describe('SceneGeometrySystem settled pages', () => {
       show('a');
       expect(projections).toEqual([]);
       expect(boxes()).toEqual(projected);
-    } finally {
-      owner.close();
-    }
-  });
 
-  it('projects again after a face is registered while away', async () => {
-    await registerFont('Settled A', interBytes());
-    const { owner, projections, show } = setup();
-    try {
-      show('a');
       show('b');
-      await registerFont('Settled B', interBytes());
+      await registerFont('Settled C', interBytes());
       projections.length = 0;
       show('a');
       expect(projections.length).toBeGreaterThan(0);

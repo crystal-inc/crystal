@@ -60,7 +60,8 @@ function ImportSkeletonVeil({ tints }: { tints: readonly number[] }) {
       {
         placeholderIds: () => pendingImports.placeholderIds(),
         readQuad: (id) => geometry.read(id),
-        // A detached canvas shows no page; getGraph() would throw.
+        // Scene detach is published while the overlay is still subscribed, and a
+        // detached canvas shows no page: getGraph() would throw.
         showing: () => session.binding.state.scene.getState().graph,
         transitions: () =>
           session.getEngine()?.canvasAnimations?.supportsInstanceTransitions ===

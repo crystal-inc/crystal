@@ -59,12 +59,12 @@ describe('programDefinitionCodec', () => {
     expect(bytes.byteLength).toBe(18 + source.length);
   });
 
-  it('writes one float per number, choice and toggle, two per point, four per color', () => {
+  it('counts UTF-8 source bytes before the exact float widths of all five input kinds', () => {
     const def: ProgramDefinition = {
       id: 'k',
       name: 'K',
       role: 'effect',
-      source: 's',
+      source: '// é\n',
       inputs: [
         { name: 'a', label: 'A', type: 'number', min: 0, max: 1, default: 0 },
         {
@@ -80,9 +80,15 @@ describe('programDefinitionCodec', () => {
       ],
     };
     const bytes = encodeProgramDefinition(def, 1);
-    // header 12 + sourceLen 4 + "s" 1 + inputCount 2, then 5 × (2 + 1 + 1)
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const sourceLength = 6;
+    expect(view.getUint32(12, true)).toBe(sourceLength);
+    expect(new TextDecoder().decode(bytes.subarray(16, 16 + sourceLength))).toBe(
+      def.source,
+    );
+    expect(view.getUint16(16 + sourceLength, true)).toBe(5);
     const counts: number[] = [];
-    let at = 19;
+    let at = 18 + sourceLength;
     for (let i = 0; i < 5; i++) {
       at += 2 + 1; // nameLen + one-letter name
       counts.push(bytes[at]!);
@@ -90,14 +96,5 @@ describe('programDefinitionCodec', () => {
     }
     expect(counts).toEqual([1, 1, 1, 2, 4]);
     expect(at).toBe(bytes.byteLength);
-  });
-
-  it('counts source lengths in UTF-8 bytes', () => {
-    const bytes = encodeProgramDefinition(
-      { id: 'u', name: 'U', role: 'effect', source: '// é\n', inputs: [] },
-      2,
-    );
-    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    expect(view.getUint32(12, true)).toBe(6);
   });
 });

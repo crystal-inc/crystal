@@ -11,7 +11,14 @@ import {
   SURFACE_BUTTON_CLASS,
   SURFACE_BUTTON_STYLE,
 } from '@/shared/app-shell/controls/surfaceButton';
-import { SettingsGroup, SettingsSection } from './components/SettingsGroup';
+import { AiProviderLogo } from '@/features/ai-agent/connectors/ui/AiProviderLogo';
+import { AppMark } from './components/AppMark';
+import {
+  SettingsGroup,
+  SettingsSubsection,
+} from './components/SettingsGroup';
+
+const TITLE = 'Integrated agents';
 
 const READINESS_LABEL: Record<ProviderReadiness, string> = {
   ready: 'Ready',
@@ -34,7 +41,7 @@ export function AgentsSettings() {
   const localAi = getClientHost().localAi;
   if (!localAi?.prepareProvider || !localAi.connectProvider) {
     return (
-      <SettingsSection title='Agents'>
+      <SettingsSubsection title={TITLE}>
         <SettingsGroup>
           <div className='flex flex-col gap-0.5 py-4'>
             <h2 className='text-[13px] font-medium leading-5 text-[var(--dashboard-text)]'>
@@ -46,7 +53,7 @@ export function AgentsSettings() {
             </p>
           </div>
         </SettingsGroup>
-      </SettingsSection>
+      </SettingsSubsection>
     );
   }
   return (
@@ -66,10 +73,7 @@ function ManagedAgentsSettings({
 }) {
   const { unavailable, readinessOf, refetch } = useProviderReadiness();
   return (
-    <SettingsSection
-      title='Agents'
-      description='Agents run on your Mac with your own account. Connect them to use them in Crystal.'
-    >
+    <SettingsSubsection title={TITLE}>
       {unavailable ? (
         <ModelCatalogErrorToast onReload={() => void refetch()} />
       ) : null}
@@ -90,13 +94,18 @@ function ManagedAgentsSettings({
               className='border-b border-[var(--dashboard-border-subtle)] last:border-b-0 [&>summary]:list-none [&>summary::-webkit-details-marker]:hidden [&>div]:mb-5 [&>div]:max-w-[380px]'
               summary={
                 <div className='flex flex-wrap items-center justify-between gap-4 py-4'>
-                  <div className='flex min-w-0 flex-col gap-0.5'>
-                    <h2 className='text-[13px] font-medium leading-5 text-[var(--dashboard-text)]'>
-                      {name}
-                    </h2>
-                    <p className='text-[12px] leading-4 text-[var(--dashboard-text-tertiary)]'>
-                      {company}
-                    </p>
+                  <div className='flex min-w-0 items-center gap-3'>
+                    <AppMark>
+                      <AiProviderLogo provider={provider} className='size-4' />
+                    </AppMark>
+                    <div className='flex min-w-0 flex-col gap-0.5'>
+                      <h2 className='text-[13px] font-medium leading-5 text-[var(--dashboard-text)]'>
+                        {name}
+                      </h2>
+                      <p className='text-[12px] leading-4 text-[var(--dashboard-text-tertiary)]'>
+                        {company}
+                      </p>
+                    </div>
                   </div>
                   <div className='flex items-center gap-3'>
                     <span
@@ -129,6 +138,6 @@ function ManagedAgentsSettings({
           );
         })}
       </SettingsGroup>
-    </SettingsSection>
+    </SettingsSubsection>
   );
 }

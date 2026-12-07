@@ -34,6 +34,31 @@ export function SettingsSection({
   );
 }
 
+/**
+ * A part of a section that holds its own card under a small heading, so one section can name
+ * two kinds of the same thing.
+ */
+export function SettingsSubsection({
+  title,
+  children,
+}: {
+  title: string;
+  children: ReactNode;
+}) {
+  const headingId = useId();
+  return (
+    <section aria-labelledby={headingId} className='flex flex-col gap-3'>
+      <h3
+        id={headingId}
+        className='px-0.5 text-[12px] leading-4 text-[var(--dashboard-text-tertiary)]'
+      >
+        {title}
+      </h3>
+      {children}
+    </section>
+  );
+}
+
 /** The card a section's rows sit on: `color.bg.surface`, `radius.card`, the ring + drop shadow. */
 export function SettingsGroup({ children }: { children: ReactNode }) {
   return (

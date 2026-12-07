@@ -2,15 +2,19 @@ import { describe, it, expect, vi } from 'vitest';
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import {
+  buildTextDocFragment,
   createNode as createEngineNode,
   createInstanceNode,
+  textFragmentToPmJson,
   type BaseNode,
   type CreateNodeInit,
   type NodeType,
   type TransformComponent,
 } from '@repo/engine/nodes';
 import { LocalScene } from '@repo/engine/scene';
+import { createTokenId } from '@repo/engine/tokens';
 import { applyOpToLocalScene } from '../../src/operations/applyOpToLocalScene';
+import type { Operation } from '../../src/operations/types';
 
 const TEST_TRANSFORM: TransformComponent = {
   x: 0,
@@ -244,36 +248,70 @@ const throwingNestedNodeCases = [
   ],
 ] as const;
 
+function readPreview(
+  graph: ReturnType<typeof createStandaloneSceneGraph>,
+  op: Operation,
+) {
+  const localScene = new LocalScene(graph);
+  applyOpToLocalScene(op, localScene.forOwner('test'), graph);
+  return localScene;
+}
+
+function expectRejectedPreview(
+  graph: ReturnType<typeof createStandaloneSceneGraph>,
+  input: unknown,
+  label: string,
+) {
+  const localScene = new LocalScene(graph);
+  expect(
+    () => applyOpToLocalScene(input as Operation, localScene.forOwner('test'), graph),
+    label,
+  ).not.toThrow();
+  expect(localScene.isEmpty(), label).toBe(true);
+}
+
 describe('applyOpToLocalScene', () => {
+  it('rejects malformed or unreadable nodes in direct and point ghost insertion', () => {
+    const graph = createStandaloneSceneGraph();
+    const cases = [
+      ['missing geometry', () => ({ type: 'rect', components: {} })],
+      ['non-finite direct geometry', () => ({
+        type: 'rect',
+        components: { transform: { ...TEST_TRANSFORM, width: Infinity } },
+      })],
+      ['non-finite point geometry', () => ({
+        type: 'rect',
+        components: { transform: { width: 80, height: NaN, rotation: 0 } },
+      })],
+      ...throwingTransformCases.map(([label, makeTransform]) => [
+        label,
+        () => ({ type: 'rect', components: { transform: makeTransform() } }),
+      ] as const),
+      ...throwingNestedNodeCases,
+    ] as const;
+    for (const [label, makeNode] of cases) {
+      expectRejectedPreview(graph, {
+        kind: 'insertNode',
+        input: { parentId: null, node: makeNode() },
+      }, label + ' at root');
+      expectRejectedPreview(graph, {
+        kind: 'insertNodeAtPoint',
+        input: { worldX: 20, worldY: 30, node: makeNode() },
+      }, label + ' at a world point');
+    }
+    expect(graph.getRootIds()).toEqual([]);
+  });
   describe('Group A — new ghost node insertions', () => {
-    it('insertNode adds a ghost to LocalScene with parent id from the op', () => {
+    it('inserts a named root ghost and places a ghost among real siblings', () => {
       const graph = createStandaloneSceneGraph();
       const parent = createNode('frame');
+      const first = createNode('rect');
+      const last = createNode('rect');
       graph.addNode(parent);
+      graph.addNode(first, parent.id);
+      graph.addNode(last, parent.id);
       const localScene = new LocalScene(graph);
-
-      applyOpToLocalScene(
-        {
-          kind: 'insertNode',
-          input: {
-            parentId: parent.id,
-            node: { type: 'rect', components: { transform: TEST_TRANSFORM } },
-          },
-        },
-        localScene.forOwner('test'),
-        graph,
-      );
-
-      expect(localScene.size().ghosts).toBe(1);
-      const ghostId = [...localScene.ghostIds()][0]!;
-      const ghost = localScene.getNode(ghostId)!;
-      expect(ghost.type).toBe('rect');
-      expect(ghost.parentId).toBe(parent.id);
-    });
-
-    it('insertNode threads node.name onto the ghost so the preview label matches', () => {
-      const graph = createStandaloneSceneGraph();
-      const localScene = new LocalScene(graph);
+      const preview = localScene.forOwner('test');
 
       applyOpToLocalScene(
         {
@@ -287,26 +325,19 @@ describe('applyOpToLocalScene', () => {
             },
           },
         },
-        localScene.forOwner('test'),
+        preview,
         graph,
       );
 
-      const ghost = localScene.getNode([...localScene.ghostIds()][0]!)!;
-      expect(ghost.name).toBe('Hero');
-    });
+      expect(localScene.size().ghosts).toBe(1);
+      const [rootGhostId] = localScene.ghostIds();
+      const rootGhost = localScene.getNode(rootGhostId!)!;
+      expect(rootGhost.name).toBe('Hero');
+      expect(rootGhost.parentId).toBeNull();
+      expect(
+        localScene.getEffectiveChildEntries(null).map((entry) => entry.id),
+      ).toContain(rootGhostId);
 
-    it('insertNode places the ghost at the requested numeric index among real siblings', () => {
-      const graph = createStandaloneSceneGraph();
-      const parent = createNode('frame');
-      graph.addNode(parent);
-      const a = createNode('rect');
-      const b = createNode('rect');
-      const c = createNode('rect');
-      graph.addNode(a, parent.id);
-      graph.addNode(b, parent.id);
-      graph.addNode(c, parent.id);
-
-      const localScene = new LocalScene(graph);
       applyOpToLocalScene(
         {
           kind: 'insertNode',
@@ -316,14 +347,21 @@ describe('applyOpToLocalScene', () => {
             index: 1,
           },
         },
-        localScene.forOwner('test'),
+        preview,
         graph,
       );
 
-      const merged = localScene.getEffectiveChildEntries(parent.id);
-      const ghostId = [...localScene.ghostIds()][0]!;
-      const ghostPos = merged.findIndex((e) => e.id === ghostId);
-      expect(ghostPos).toBe(1);
+      const siblingIds = localScene
+        .getEffectiveChildEntries(parent.id)
+        .map((entry) => entry.id);
+      const ghostId = siblingIds[1]!;
+      expect(localScene.size().ghosts).toBe(2);
+      expect(siblingIds).toEqual([first.id, ghostId, last.id]);
+      expect([...localScene.ghostIds()]).toContain(ghostId);
+      expect(localScene.getNode(ghostId!)).toMatchObject({
+        type: 'rect',
+        parentId: parent.id,
+      });
     });
 
     it('insertNode still places the ghost even when the real parent is missing', () => {
@@ -346,224 +384,78 @@ describe('applyOpToLocalScene', () => {
       expect(localScene.getNode(ghostId)!.parentId).toBe('missing');
     });
 
-    it.each([
-      ['missing geometry', { type: 'rect', components: {} }],
-      [
-        'non-finite geometry',
-        {
-          type: 'rect',
-          components: {
-            transform: {
-              x: 0,
-              y: 0,
-              width: Number.POSITIVE_INFINITY,
-              height: 100,
-              rotation: 0,
-            },
-          },
-        },
-      ],
-    ])(
-      'insertNode skips a ghost with %s from an untyped operation',
-      (_label, node) => {
-        const graph = createStandaloneSceneGraph();
-        const localScene = new LocalScene(graph);
-        const operation: unknown = {
-          kind: 'insertNode',
-          input: { parentId: null, node },
-        };
 
-        expect(() =>
-          applyOpToLocalScene(
-            operation as never,
-            localScene.forOwner('test'),
-            graph,
-          ),
-        ).not.toThrow();
-        expect(localScene.size().ghosts).toBe(0);
-      },
-    );
 
-    it.each(throwingTransformCases)(
-      'insertNode skips a %s without throwing',
-      (_label, makeTransform) => {
-        const graph = createStandaloneSceneGraph();
-        const localScene = new LocalScene(graph);
-        const operation: unknown = {
-          kind: 'insertNode',
-          input: {
-            parentId: null,
-            node: {
-              type: 'rect',
-              components: { transform: makeTransform() },
-            },
-          },
-        };
-
-        expect(() =>
-          applyOpToLocalScene(
-            operation as never,
-            localScene.forOwner('test'),
-            graph,
-          ),
-        ).not.toThrow();
-        expect(localScene.size().ghosts).toBe(0);
-      },
-    );
-
-    it.each(throwingNestedNodeCases)(
-      'insertNode skips a %s without throwing',
-      (_label, makeNode) => {
-        const graph = createStandaloneSceneGraph();
-        const localScene = new LocalScene(graph);
-        const operation: unknown = {
-          kind: 'insertNode',
-          input: { parentId: null, node: makeNode() },
-        };
-
-        expect(() =>
-          applyOpToLocalScene(
-            operation as never,
-            localScene.forOwner('test'),
-            graph,
-          ),
-        ).not.toThrow();
-        expect(localScene.size().ghosts).toBe(0);
-      },
-    );
-
-    it('addVariant clones the default variant of a ComponentSet and reparents the clone to the set', () => {
+    it('previews a cloned Variant and a default Instance from the same ComponentSet', () => {
       const graph = createStandaloneSceneGraph();
-      const variantBase = createNode('frame');
-      const variant = {
-        ...variantBase,
-        name: 'Default',
-        components: {
-          ...variantBase.components,
-          componentVariant: { coordinates: {} },
-        },
-      };
-      graph.addNode(variant);
-      const setBase = createNode('frame');
-      const set = {
-        ...setBase,
-        name: 'btn',
-        components: {
-          ...setBase.components,
-          componentSet: { defaultVariantId: variant.id, variantAxes: [] },
-        },
-      };
-      graph.addNode(set);
-      // Move variant under set so addVariant can clone the subtree.
-      graph.moveNode(variant.id, set.id);
-
-      const localScene = new LocalScene(graph);
-      applyOpToLocalScene(
-        { kind: 'addVariant', input: { setId: set.id } },
-        localScene.forOwner('test'),
-        graph,
-      );
-
-      expect(localScene.size().ghosts).toBeGreaterThanOrEqual(1);
-      const firstGhost = localScene.getNode([...localScene.ghostIds()][0]!)!;
-      expect(firstGhost.parentId).toBe(set.id);
-    });
-
-    it('createInstance produces an instance ghost referencing the main component', () => {
-      const graph = createStandaloneSceneGraph();
-      const variantBase = createNode('frame', {
+      const variant = createNode('frame', {
         transform: { x: 0, y: 0, width: 240, height: 72, rotation: 0 },
+        componentVariant: { coordinates: {} },
       });
-      const variant = {
-        ...variantBase,
-        components: {
-          ...variantBase.components,
-          componentVariant: { coordinates: {} },
-        },
-      };
+      const set = createNode('frame', {
+        componentSet: { defaultVariantId: variant.id, variantAxes: [] },
+      });
       graph.addNode(variant);
-      const setBase = createNode('frame');
-      const set = {
-        ...setBase,
-        components: {
-          ...setBase.components,
-          componentSet: { defaultVariantId: variant.id, variantAxes: [] },
-        },
-      };
       graph.addNode(set);
       graph.moveNode(variant.id, set.id);
 
-      const localScene = new LocalScene(graph);
-      applyOpToLocalScene(
-        {
-          kind: 'createInstance',
-          input: { componentSetId: set.id, position: { x: 100, y: 50 } },
-        },
-        localScene.forOwner('test'),
-        graph,
-      );
+      const variantPreview = readPreview(graph, {
+        kind: 'addVariant', input: { setId: set.id },
+      });
+      expect(variantPreview.size().ghosts).toBeGreaterThanOrEqual(1);
+      const [copiedId] = variantPreview.ghostIds();
+      const copy = variantPreview.getNode(copiedId!)!;
+      expect(copy.parentId).toBe(set.id);
+      expect(copy.id).not.toBe(variant.id);
+      expect(copy.components.componentVariant).toBeDefined();
 
-      const ghostId = [...localScene.ghostIds()][0]!;
-      const ghost = localScene.getNode(ghostId)!;
-      expect(ghost.type).toBe('frame');
-      expect(ghost.components.instance).toBeTruthy();
-      expect(ghost.components.instance?.componentSetId).toBe(set.id);
-      // When variantId is omitted, the ghost resolves it from the set's
-      // defaultVariantId — matches real createInstance semantics.
-      expect(ghost.components.instance?.variantId).toBe(variant.id);
-      expect(ghost.components.transform.x).toBe(100);
-      expect(ghost.components.transform.y).toBe(50);
-      expect(ghost.components.transform.width).toBe(240);
-      expect(ghost.components.transform.height).toBe(72);
+      const instancePreview = readPreview(graph, {
+        kind: 'createInstance',
+        input: { componentSetId: set.id, position: { x: 100, y: 50 } },
+      });
+      const [instanceId] = instancePreview.ghostIds();
+      const instance = instancePreview.getNode(instanceId!)!;
+      expect(instance.type).toBe('frame');
+      expect(instance.components.instance).toMatchObject({
+        componentSetId: set.id, variantId: variant.id,
+      });
+      expect(instance.components.transform).toMatchObject({
+        x: 100, y: 50, width: 240, height: 72,
+      });
+      expect(graph.getChildIds(set.id)).toEqual([variant.id]);
+      expect(graph.getNode(copy.id)).toBeUndefined();
+      expect(graph.getNode(instance.id)).toBeUndefined();
     });
 
-    it('createInstance no-ops with a warning when the componentSet is missing', () => {
+    it('does not ghost an instance when its set or its default variant is missing', () => {
       const graph = createStandaloneSceneGraph();
-      const localScene = new LocalScene(graph);
-      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-
-      applyOpToLocalScene(
-        {
+      const incomplete = createNode('frame', {
+        componentSet: { defaultVariantId: 'missing-variant', variantAxes: [] },
+      });
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        expect(readPreview(graph, {
           kind: 'createInstance',
           input: { componentSetId: 'missing', position: { x: 0, y: 0 } },
-        },
-        localScene.forOwner('test'),
-        graph,
-      );
+        }).size().ghosts).toBe(0);
+        expect(warn).toHaveBeenLastCalledWith(
+          '[applyOpToLocalScene] createInstance: componentSet not found',
+          'missing',
+        );
+        warn.mockClear();
 
-      expect(localScene.size().ghosts).toBe(0);
-      expect(warnSpy).toHaveBeenCalled();
-      warnSpy.mockRestore();
-    });
-
-    it('createInstance no-ops with a warning when the active variant is missing', () => {
-      const graph = createStandaloneSceneGraph();
-      const setBase = createNode('frame');
-      graph.addNode({
-        ...setBase,
-        components: {
-          ...setBase.components,
-          componentSet: {
-            defaultVariantId: 'missing-variant',
-            variantAxes: [],
-          },
-        },
-      });
-      const localScene = new LocalScene(graph);
-      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-
-      applyOpToLocalScene(
-        {
+        graph.addNode(incomplete);
+        expect(readPreview(graph, {
           kind: 'createInstance',
-          input: { componentSetId: setBase.id, position: { x: 0, y: 0 } },
-        },
-        localScene.forOwner('test'),
-        graph,
-      );
-
-      expect(localScene.size().ghosts).toBe(0);
-      expect(warnSpy).toHaveBeenCalled();
-      warnSpy.mockRestore();
+          input: { componentSetId: incomplete.id, position: { x: 0, y: 0 } },
+        }).size().ghosts).toBe(0);
+        expect(warn).toHaveBeenLastCalledWith(
+          '[applyOpToLocalScene] createInstance: variant not found',
+          'missing-variant',
+        );
+      } finally {
+        warn.mockRestore();
+      }
     });
 
     it('createComponent builds a ghost componentSet and virtually reparents source nodes into it', () => {
@@ -777,91 +669,50 @@ describe('applyOpToLocalScene', () => {
   });
 
   describe('Group B — structural reparent', () => {
-    it('wrapInContainer creates a ghost frame and virtually reparents targets into it', () => {
+    it('wraps the same roots in either a default Frame or an explicit Group preview', () => {
       const graph = createStandaloneSceneGraph();
       const a = createNode('rect');
       const b = createNode('rect');
       graph.addNode(a);
       graph.addNode(b);
-      const localScene = new LocalScene(graph);
-
-      applyOpToLocalScene(
-        { kind: 'wrapInContainer', input: { nodeIds: [a.id, b.id] } },
-        localScene.forOwner('test'),
-        graph,
-      );
-
-      expect(localScene.size().ghosts).toBe(1);
-      const containerId = [...localScene.ghostIds()][0]!;
-      expect(localScene.getNode(containerId)!.type).toBe('frame');
-      expect(localScene.getEffectiveParentId(a.id)).toBe(containerId);
-      expect(localScene.getEffectiveParentId(b.id)).toBe(containerId);
-    });
-
-    it('wrapInContainer with type "group" ghosts a GROUP container (Cmd+G preview path)', () => {
-      const graph = createStandaloneSceneGraph();
-      const a = createNode('rect');
-      const b = createNode('rect');
-      graph.addNode(a);
-      graph.addNode(b);
-      const localScene = new LocalScene(graph);
-
-      applyOpToLocalScene(
-        {
+      const nodeIds = [a.id, b.id];
+      for (const type of ['frame', 'group'] as const) {
+        const localScene = readPreview(graph, {
           kind: 'wrapInContainer',
-          input: { nodeIds: [a.id, b.id], type: 'group' },
-        },
-        localScene.forOwner('test'),
-        graph,
-      );
-
-      expect(localScene.size().ghosts).toBe(1);
-      const containerId = [...localScene.ghostIds()][0]!;
-      // The widened WrapInContainerInput.type flows through createNode(type)
-      // generically — the ghost is a GROUP, not the default frame.
-      expect(localScene.getNode(containerId)!.type).toBe('group');
-      expect(localScene.getEffectiveParentId(a.id)).toBe(containerId);
-      expect(localScene.getEffectiveParentId(b.id)).toBe(containerId);
+          input: type === 'frame' ? { nodeIds } : { nodeIds, type },
+        });
+        expect(localScene.size().ghosts, type).toBe(1);
+        const [containerId] = localScene.ghostIds();
+        expect(localScene.getNode(containerId!)!.type, type).toBe(type);
+        expect(localScene.getEffectiveParentId(a.id), type).toBe(containerId);
+        expect(localScene.getEffectiveParentId(b.id), type).toBe(containerId);
+        expect(graph.getRootIds()).toEqual(nodeIds);
+      }
     });
 
-    it('moveNode reparents a real node onto a real parent (ghost claim)', () => {
+    it('moves a root into a Frame and a different authored child out to root', () => {
       const graph = createStandaloneSceneGraph();
-      const a = createNode('rect');
-      const b = createNode('frame');
-      graph.addNode(a);
-      graph.addNode(b);
-      const localScene = new LocalScene(graph);
-
-      applyOpToLocalScene(
-        { kind: 'moveNode', input: { nodeId: a.id, newParentId: b.id } },
-        localScene.forOwner('test'),
-        graph,
-      );
-
-      expect(localScene.isReparented(a.id)).toBe(true);
-      expect(localScene.getEffectiveParentId(a.id)).toBe(b.id);
-      // Real graph untouched.
-      expect(graph.getNode(a.id)!.parentId).toBe(null);
-    });
-
-    it('moveNode reparents a real node onto the root (null parent)', () => {
-      const graph = createStandaloneSceneGraph();
-      const parent = createNode('frame');
+      const root = createNode('rect');
+      const frame = createNode('frame');
       const child = createNode('rect');
-      graph.addNode(parent);
-      graph.addNode(child, parent.id);
-      const localScene = new LocalScene(graph);
+      graph.addNode(root);
+      graph.addNode(frame);
+      graph.addNode(child, frame.id);
 
-      applyOpToLocalScene(
-        { kind: 'moveNode', input: { nodeId: child.id, newParentId: null } },
-        localScene.forOwner('test'),
-        graph,
-      );
+      const inside = readPreview(graph, {
+        kind: 'moveNode', input: { nodeId: root.id, newParentId: frame.id },
+      });
+      expect(inside.isReparented(root.id)).toBe(true);
+      expect(inside.getEffectiveParentId(root.id)).toBe(frame.id);
+      expect(graph.getNode(root.id)!.parentId).toBeNull();
 
-      expect(localScene.getEffectiveParentId(child.id)).toBe(null);
-      expect(
-        localScene.getEffectiveChildEntries(null).map((e) => e.id),
-      ).toContain(child.id);
+      const outside = readPreview(graph, {
+        kind: 'moveNode', input: { nodeId: child.id, newParentId: null },
+      });
+      expect(outside.getEffectiveParentId(child.id)).toBeNull();
+      expect(outside.getEffectiveChildEntries(null).map((entry) => entry.id))
+        .toContain(child.id);
+      expect(graph.getNode(child.id)!.parentId).toBe(frame.id);
     });
   });
 
@@ -892,21 +743,6 @@ describe('applyOpToLocalScene', () => {
       expect(graph.getNode(rect.id)!.components.transform.x).toBe(10);
     });
 
-    it('updateComponent no-ops on a missing node', () => {
-      const graph = createStandaloneSceneGraph();
-      const localScene = new LocalScene(graph);
-
-      applyOpToLocalScene(
-        {
-          kind: 'updateComponent',
-          input: { nodeId: 'missing', key: 'transform', patch: { x: 1 } },
-        },
-        localScene.forOwner('test'),
-        graph,
-      );
-
-      expect(localScene.isEmpty()).toBe(true);
-    });
   });
 
   describe('9b — collection-item ghosts (override)', () => {
@@ -916,126 +752,59 @@ describe('applyOpToLocalScene', () => {
       visible: true,
     });
 
-    it('insertCollectionItem appends to the effective fills array without touching the real node', () => {
+    it('previews append, indexed insert, update, and removal against unchanged authored fills', () => {
       const graph = createStandaloneSceneGraph();
-      const rect = createNode('rect', { fills: { fills: [solidFill(1)] } });
-      graph.addNode(rect);
-      const localScene = new LocalScene(graph);
+      const single = createNode('rect', { fills: { fills: [solidFill(1)] } });
+      const pair = createNode('rect', { fills: { fills: [solidFill(1), solidFill(0)] } });
+      graph.addNode(single);
+      graph.addNode(pair);
+      const itemId = graph.getNode(pair.id)!.components.fills!.fills[0]!.referenceId!;
+      expect(itemId).toBeTruthy();
+      const base = (nodeId: string) => ({ nodeId, collection: 'fills' as const });
+      const fills = (nodeId: string, operation: Operation) =>
+        readPreview(graph, operation).getEffectiveNode(nodeId)!.components.fills!.fills;
 
-      applyOpToLocalScene(
-        {
-          kind: 'insertCollectionItem',
-          input: { nodeId: rect.id, collection: 'fills', item: solidFill(0.5) },
-        },
-        localScene.forOwner('test'),
-        graph,
-      );
-
-      const eff = localScene.getEffectiveNode(rect.id)!;
-      expect(eff.components.fills?.fills).toHaveLength(2);
-      // Real node untouched.
-      expect(graph.getNode(rect.id)!.components.fills?.fills).toHaveLength(1);
-    });
-
-    it('insertCollectionItem honors the explicit index', () => {
-      const graph = createStandaloneSceneGraph();
-      const rect = createNode('rect', {
-        fills: { fills: [solidFill(1), solidFill(0)] },
+      const appended = fills(single.id, {
+        kind: 'insertCollectionItem', input: { ...base(single.id), item: solidFill(0.5) },
       });
-      graph.addNode(rect);
-      const localScene = new LocalScene(graph);
+      expect(appended.map(({ paint }) => paint)).toEqual([
+        solidFill(1).paint, solidFill(0.5).paint,
+      ]);
 
-      applyOpToLocalScene(
-        {
-          kind: 'insertCollectionItem',
-          input: {
-            nodeId: rect.id,
-            collection: 'fills',
-            item: solidFill(0.25),
-            index: 1,
-          },
-        },
-        localScene.forOwner('test'),
-        graph,
-      );
-
-      const fills = localScene.getEffectiveNode(rect.id)!.components.fills!
-        .fills;
-      expect(fills).toHaveLength(3);
-      expect((fills[1]!.paint as { color: { r: number } }).color.r).toBe(0.25);
-    });
-
-    it('updateCollectionItem patches a single item by its id', () => {
-      const graph = createStandaloneSceneGraph();
-      const rect = createNode('rect', {
-        fills: { fills: [solidFill(1), solidFill(0)] },
+      const indexed = fills(pair.id, {
+        kind: 'insertCollectionItem',
+        input: { ...base(pair.id), item: solidFill(0.25), index: 1 },
       });
-      graph.addNode(rect);
-      const localScene = new LocalScene(graph);
+      expect(indexed.map(({ paint }) => paint)).toEqual([
+        solidFill(1).paint, solidFill(0.25).paint, solidFill(0).paint,
+      ]);
 
-      applyOpToLocalScene(
-        {
-          kind: 'updateCollectionItem',
-          input: {
-            nodeId: rect.id,
-            collection: 'fills',
-            itemId: graph.getNode(rect.id)!.components.fills!.fills[0]!
-              .referenceId!,
-            patch: { opacity: 0.2 },
-          },
-        },
-        localScene.forOwner('test'),
-        graph,
-      );
-
-      const fills = localScene.getEffectiveNode(rect.id)!.components.fills!
-        .fills;
-      expect(fills[0]!.opacity).toBe(0.2);
-      expect(fills[1]!.opacity).toBe(1);
-    });
-
-    it('removeCollectionItem drops the item with that id', () => {
-      const graph = createStandaloneSceneGraph();
-      const rect = createNode('rect', {
-        fills: { fills: [solidFill(1), solidFill(0)] },
+      const updated = fills(pair.id, {
+        kind: 'updateCollectionItem', input: { ...base(pair.id), itemId, patch: { opacity: 0.2 } },
       });
-      graph.addNode(rect);
-      const localScene = new LocalScene(graph);
+      expect(updated.map(({ opacity }) => opacity)).toEqual([0.2, 1]);
 
-      applyOpToLocalScene(
-        {
-          kind: 'removeCollectionItem',
-          input: {
-            nodeId: rect.id,
-            collection: 'fills',
-            itemId: graph.getNode(rect.id)!.components.fills!.fills[0]!
-              .referenceId!,
-          },
-        },
-        localScene.forOwner('test'),
-        graph,
-      );
-
-      const fills = localScene.getEffectiveNode(rect.id)!.components.fills!
-        .fills;
-      expect(fills).toHaveLength(1);
-      expect((fills[0]!.paint as { color: { r: number } }).color.r).toBe(0);
+      const removed = fills(pair.id, {
+        kind: 'removeCollectionItem', input: { ...base(pair.id), itemId },
+      });
+      expect(removed.map(({ paint }) => paint)).toEqual([solidFill(0).paint]);
+      expect(graph.getNode(single.id)!.components.fills?.fills).toMatchObject([solidFill(1)]);
+      expect(graph.getNode(pair.id)!.components.fills?.fills).toMatchObject([
+        solidFill(1), solidFill(0),
+      ]);
     });
 
-    it('collection-item ops no-op on a missing node', () => {
+    it('leaves a fresh overlay empty for a missing node or an empty reorder', () => {
       const graph = createStandaloneSceneGraph();
-      const localScene = new LocalScene(graph);
-
-      applyOpToLocalScene(
-        {
-          kind: 'insertCollectionItem',
-          input: { nodeId: 'missing', collection: 'fills', item: solidFill(1) },
-        },
-        localScene.forOwner('test'),
-        graph,
-      );
-
-      expect(localScene.isEmpty()).toBe(true);
+      const operations = [
+        { kind: 'updateComponent', input: { nodeId: 'missing', key: 'transform', patch: { x: 1 } } },
+        { kind: 'insertCollectionItem', input: { nodeId: 'missing', collection: 'fills', item: solidFill(1) } },
+        { kind: 'removeNode', input: { nodeIds: ['missing'] } },
+        { kind: 'reorderChildren', input: { parentId: null, orderedChildIds: [] } },
+      ] satisfies Operation[];
+      for (const op of operations) {
+        expect(readPreview(graph, op).isEmpty(), op.kind).toBe(true);
+      }
     });
   });
 
@@ -1068,18 +837,6 @@ describe('applyOpToLocalScene', () => {
       expect(graph.getNode(a.id)).toBeTruthy();
     });
 
-    it('removeNode no-ops on missing ids', () => {
-      const graph = createStandaloneSceneGraph();
-      const localScene = new LocalScene(graph);
-
-      applyOpToLocalScene(
-        { kind: 'removeNode', input: { nodeIds: ['missing'] } },
-        localScene.forOwner('test'),
-        graph,
-      );
-
-      expect(localScene.isEmpty()).toBe(true);
-    });
   });
 
   describe('9e — reorderChildren ghost (reorder)', () => {
@@ -1113,212 +870,79 @@ describe('applyOpToLocalScene', () => {
       expect(graph.getChildIds(parent.id)).toEqual([a.id, b.id, c.id]);
     });
 
-    it('reorderChildren no-ops on an empty order', () => {
-      const graph = createStandaloneSceneGraph();
-      const localScene = new LocalScene(graph);
-
-      applyOpToLocalScene(
-        {
-          kind: 'reorderChildren',
-          input: { parentId: null, orderedChildIds: [] },
-        },
-        localScene.forOwner('test'),
-        graph,
-      );
-
-      expect(localScene.isEmpty()).toBe(true);
-    });
   });
 
-  describe('9f — auto-layout + token-binding ghosts', () => {
-    it('applyAutoLayout overrides a host frame children.flexLayout', () => {
-      const graph = createStandaloneSceneGraph();
-      const frame = createNode('frame');
-      graph.addNode(frame);
-      const localScene = new LocalScene(graph);
-
-      applyOpToLocalScene(
-        { kind: 'applyAutoLayout', input: { nodeIds: [frame.id] } },
-        localScene.forOwner('test'),
-        graph,
-      );
-
-      const eff = localScene.getEffectiveNode(frame.id)!;
-      expect(eff.components.children?.flexLayout).toBeTruthy();
-      expect(eff.components.children?.flexLayout?.mode).toBeTruthy();
-      // Real node untouched.
-      expect(
-        graph.getNode(frame.id)!.components.children?.flexLayout ?? null,
-      ).toBe(null);
+  it('previews default, customized, cleared, and toggled layout without editing authored layout', () => {
+    const graph = createStandaloneSceneGraph();
+    const bare = createNode('frame');
+    const layouted = createNode('frame', {
+      children: { flexLayout: DEFAULT_FLEX_LAYOUT },
     });
+    graph.addNode(bare);
+    graph.addNode(layouted);
+    const layout = (scene: LocalScene, id: string) =>
+      scene.getEffectiveNode(id)!.components.children?.flexLayout ?? null;
 
-    it('applyAutoLayout merges a config override onto the default layout', () => {
-      const graph = createStandaloneSceneGraph();
-      const frame = createNode('frame');
-      graph.addNode(frame);
-      const localScene = new LocalScene(graph);
-
-      applyOpToLocalScene(
-        {
-          kind: 'applyAutoLayout',
-          input: {
-            nodeIds: [frame.id],
-            config: { distribution: { mode: 'packed', gap: 24 } },
-          },
-        },
-        localScene.forOwner('test'),
-        graph,
-      );
-
-      expect(
-        localScene.getEffectiveNode(frame.id)!.components.children?.flexLayout
-          ?.distribution.gap,
-      ).toBe(24);
+    const applied = readPreview(graph, {
+      kind: 'applyAutoLayout', input: { nodeIds: [bare.id] },
     });
+    expect(layout(applied, bare.id)?.mode).toBe(DEFAULT_FLEX_LAYOUT.mode);
 
-    it('removeAutoLayout clears children.flexLayout to null on a host frame', () => {
-      const graph = createStandaloneSceneGraph();
-      const frame = createNode('frame', {
-        children: { flexLayout: DEFAULT_FLEX_LAYOUT },
-      });
-      graph.addNode(frame);
-      const localScene = new LocalScene(graph);
-
-      applyOpToLocalScene(
-        { kind: 'removeAutoLayout', input: { nodeIds: [frame.id] } },
-        localScene.forOwner('test'),
-        graph,
-      );
-
-      expect(
-        localScene.getEffectiveNode(frame.id)!.components.children
-          ?.flexLayout ?? null,
-      ).toBe(null);
+    const customized = readPreview(graph, {
+      kind: 'applyAutoLayout',
+      input: { nodeIds: [bare.id], config: { distribution: { mode: 'packed', gap: 24 } } },
     });
+    expect(layout(customized, bare.id)?.distribution.gap).toBe(24);
 
-    it('toggleAutoLayout adds layout when none, removes it when present', () => {
-      const graph = createStandaloneSceneGraph();
-      const bare = createNode('frame');
-      const layouted = createNode('frame', {
-        children: { flexLayout: DEFAULT_FLEX_LAYOUT },
-      });
-      graph.addNode(bare);
-      graph.addNode(layouted);
-      const localScene = new LocalScene(graph);
-
-      applyOpToLocalScene(
-        { kind: 'toggleAutoLayout', input: { nodeIds: [bare.id] } },
-        localScene.forOwner('test'),
-        graph,
-      );
-      applyOpToLocalScene(
-        { kind: 'toggleAutoLayout', input: { nodeIds: [layouted.id] } },
-        localScene.forOwner('test'),
-        graph,
-      );
-
-      expect(
-        localScene.getEffectiveNode(bare.id)!.components.children?.flexLayout,
-      ).toBeTruthy();
-      expect(
-        localScene.getEffectiveNode(layouted.id)!.components.children
-          ?.flexLayout ?? null,
-      ).toBe(null);
+    const removed = readPreview(graph, {
+      kind: 'removeAutoLayout', input: { nodeIds: [layouted.id] },
     });
+    expect(layout(removed, layouted.id)).toBeNull();
 
-    it('applyToken / clearTokenBinding are intentional no-ops (no store access, binding metadata is invisible)', () => {
-      const graph = createStandaloneSceneGraph();
-      const rect = createNode('rect');
-      graph.addNode(rect);
-      const localScene = new LocalScene(graph);
-
-      applyOpToLocalScene(
-        {
-          kind: 'applyToken',
-          input: {
-            nodeId: rect.id,
-            tokenPath: 'color.primary',
-            tokenSetId: 's1',
-            target: { kind: 'fill', field: '0.color' },
-          },
-        },
-        localScene.forOwner('test'),
-        graph,
-      );
-      applyOpToLocalScene(
-        {
-          kind: 'clearTokenBinding',
-          input: {
-            nodeId: rect.id,
-            target: { kind: 'fill', field: '0.color' },
-          },
-        },
-        localScene.forOwner('test'),
-        graph,
-      );
-
-      expect(localScene.isEmpty()).toBe(true);
+    const toggled = readPreview(graph, {
+      kind: 'toggleAutoLayout', input: { nodeIds: [bare.id] },
     });
+    applyOpToLocalScene(
+      { kind: 'toggleAutoLayout', input: { nodeIds: [layouted.id] } },
+      toggled.forOwner('test'), graph,
+    );
+    expect(layout(toggled, bare.id)?.mode).toBe(DEFAULT_FLEX_LAYOUT.mode);
+    expect(layout(toggled, layouted.id)).toBeNull();
+    expect(graph.getNode(bare.id)!.components.children?.flexLayout ?? null).toBeNull();
+    expect(graph.getNode(layouted.id)!.components.children?.flexLayout)
+      .toMatchObject(DEFAULT_FLEX_LAYOUT);
   });
 
-  describe('9g — setTextContent + convertNodeType ghosts', () => {
-    it('setTextContent overrides the text component with a fresh fragment, leaving the real doc untouched', () => {
-      const graph = createStandaloneSceneGraph();
-      const text = createNode('text');
-      graph.addNode(text);
-      const realDoc = graph.getNode(text.id)!.components.text!.doc;
-      const localScene = new LocalScene(graph);
+  it('previews real content and formatting against the same unchanged text body', () => {
+    const graph = createStandaloneSceneGraph();
+    const rect = createNode('rect');
+    const text = createNode('text');
+    text.components.text!.doc = buildTextDocFragment([{ runs: [{ text: 'Original', marks: [] }] }]);
+    graph.addNode(text);
+    graph.addNode(rect);
+    const realDoc = graph.getNode(text.id)!.components.text!.doc;
+    const before = textFragmentToPmJson(realDoc);
 
-      applyOpToLocalScene(
-        {
-          kind: 'setTextContent',
-          input: { nodeId: text.id, text: 'Hello ghost' },
-        },
-        localScene.forOwner('test'),
-        graph,
-      );
-
-      const eff = localScene.getEffectiveNode(text.id)!;
-      const ghostFragment = eff.components.text!.doc;
-      // The override carries a NEW fragment, not the real node's one.
-      expect(ghostFragment).not.toBe(realDoc);
-      expect(ghostFragment.toString()).toContain('Hello ghost');
-      // Real fragment is not mutated.
-      expect(graph.getNode(text.id)!.components.text!.doc).toBe(realDoc);
-    });
-
-    it('setTextContent no-ops on a non-text node', () => {
-      const graph = createStandaloneSceneGraph();
-      const rect = createNode('rect');
-      graph.addNode(rect);
-      const localScene = new LocalScene(graph);
-
-      applyOpToLocalScene(
-        { kind: 'setTextContent', input: { nodeId: rect.id, text: 'nope' } },
-        localScene.forOwner('test'),
-        graph,
-      );
-
-      expect(localScene.isEmpty()).toBe(true);
-    });
-
-    it('convertNodeType is an intentional no-op (type is not a component; patch cannot carry it)', () => {
-      const graph = createStandaloneSceneGraph();
-      const frame = createNode('frame');
-      graph.addNode(frame);
-      const localScene = new LocalScene(graph);
-
-      applyOpToLocalScene(
-        {
-          kind: 'convertNodeType',
-          input: { nodeIds: [frame.id], targetType: 'section' },
-        },
-        localScene.forOwner('test'),
-        graph,
-      );
-
-      expect(localScene.isEmpty()).toBe(true);
-    });
+    const cases = [
+      [{ kind: 'setTextContent', input: { nodeId: text.id, text: 'Hello ghost' } },
+        { content: [{ content: [{ text: 'Hello ghost' }] }] }],
+      [{ kind: 'applyTextMark', input: { nodeIds: [text.id], markName: 'fontWeight', value: 700 } },
+        { content: [{ content: [{ marks: [expect.objectContaining({ type: 'fontWeight', attrs: expect.objectContaining({ value: 700 }) })] }] }] }],
+      [{ kind: 'applyParagraphAttr', input: { nodeIds: [text.id], attrName: 'textAlign', value: 'center' } },
+        { content: [{ attrs: { textAlign: 'center' } }] }],
+      [{ kind: 'applyListKind', input: { nodeIds: [text.id], kind: 'bullet' } },
+        { content: [{ type: 'bullet_list', content: [{ type: 'list_item' }] }] }],
+    ] satisfies [Operation, unknown][];
+    for (const [op, expected] of cases) {
+      const output = readPreview(graph, op).getEffectiveNode(text.id)!.components.text!.doc;
+      expect(output, op.kind).not.toBe(realDoc);
+      expect(textFragmentToPmJson(output), op.kind).toMatchObject(expected);
+      expect(graph.getNode(text.id)!.components.text!.doc, op.kind).toBe(realDoc);
+      expect(textFragmentToPmJson(realDoc), op.kind).toEqual(before);
+    }
+    expect(readPreview(graph, {
+      kind: 'setTextContent', input: { nodeId: rect.id, text: 'nope' },
+    }).isEmpty()).toBe(true);
   });
 
   describe('9h — remaining ops', () => {
@@ -1365,170 +989,46 @@ describe('applyOpToLocalScene', () => {
       expect(ghost.components.transform.flipHorizontal).toBe(true);
     });
 
-    it.each([
-      ['worldX', Number.NaN],
-      ['worldX', Number.POSITIVE_INFINITY],
-      ['worldX', Number.NEGATIVE_INFINITY],
-      ['worldX', '150'],
-      ['worldX', null],
-      ['worldY', Number.NaN],
-      ['worldY', Number.POSITIVE_INFINITY],
-      ['worldY', Number.NEGATIVE_INFINITY],
-      ['worldY', '100'],
-      ['worldY', false],
-    ] as const)(
-      'insertNodeAtPoint skips invalid %s (%s) without throwing',
-      (field, value) => {
-        const graph = createStandaloneSceneGraph();
-        const localScene = new LocalScene(graph);
-        const operation: unknown = {
-          kind: 'insertNodeAtPoint',
-          input: {
-            worldX: 150,
-            worldY: 100,
-            [field]: value,
-            node: {
-              type: 'rect',
-              components: {
-                transform: { width: 80, height: 40, rotation: 0 },
-              },
-            },
-          },
-        };
-
-        expect(() =>
-          applyOpToLocalScene(
-            operation as never,
-            localScene.forOwner('test'),
-            graph,
-          ),
-        ).not.toThrow();
-        expect(localScene.size().ghosts).toBe(0);
-      },
-    );
-
-    it.each([
-      ['missing geometry', { type: 'rect', components: {} }],
-      [
-        'non-finite geometry',
-        {
+    it('rejects malformed or unreadable world coordinates before adding a ghost', () => {
+      const graph = createStandaloneSceneGraph();
+      const origin = {
+        worldX: 150,
+        worldY: 100,
+        node: {
           type: 'rect',
-          components: {
-            transform: {
-              width: 80,
-              height: Number.NaN,
-              rotation: 0,
-            },
-          },
+          components: { transform: { width: 80, height: 40, rotation: 0 } },
         },
-      ],
-    ])(
-      'insertNodeAtPoint skips a ghost with %s from an untyped operation',
-      (_label, node) => {
-        const graph = createStandaloneSceneGraph();
-        const localScene = new LocalScene(graph);
-        const operation: unknown = {
+      };
+      const invalid = [
+        ['worldX', NaN],
+        ['worldX', Infinity],
+        ['worldX', -Infinity],
+        ['worldX', '150'],
+        ['worldX', null],
+        ['worldY', NaN],
+        ['worldY', Infinity],
+        ['worldY', -Infinity],
+        ['worldY', '100'],
+        ['worldY', false],
+      ] as const;
+      for (const [field, value] of invalid) {
+        expectRejectedPreview(graph, {
           kind: 'insertNodeAtPoint',
-          input: { worldX: 20, worldY: 30, node },
-        };
-
-        expect(() =>
-          applyOpToLocalScene(
-            operation as never,
-            localScene.forOwner('test'),
-            graph,
-          ),
-        ).not.toThrow();
-        expect(localScene.size().ghosts).toBe(0);
-      },
-    );
-
-    it.each(throwingTransformCases)(
-      'insertNodeAtPoint skips a %s without throwing',
-      (_label, makeTransform) => {
-        const graph = createStandaloneSceneGraph();
-        const localScene = new LocalScene(graph);
-        const operation: unknown = {
-          kind: 'insertNodeAtPoint',
-          input: {
-            worldX: 20,
-            worldY: 30,
-            node: {
-              type: 'rect',
-              components: { transform: makeTransform() },
-            },
-          },
-        };
-
-        expect(() =>
-          applyOpToLocalScene(
-            operation as never,
-            localScene.forOwner('test'),
-            graph,
-          ),
-        ).not.toThrow();
-        expect(localScene.size().ghosts).toBe(0);
-      },
-    );
-
-    it.each(throwingNestedNodeCases)(
-      'insertNodeAtPoint skips a %s without throwing',
-      (_label, makeNode) => {
-        const graph = createStandaloneSceneGraph();
-        const localScene = new LocalScene(graph);
-        const operation: unknown = {
-          kind: 'insertNodeAtPoint',
-          input: { worldX: 20, worldY: 30, node: makeNode() },
-        };
-
-        expect(() =>
-          applyOpToLocalScene(
-            operation as never,
-            localScene.forOwner('test'),
-            graph,
-          ),
-        ).not.toThrow();
-        expect(localScene.size().ghosts).toBe(0);
-      },
-    );
-
-    it.each([
-      ['throwing point descriptor trap', 'getOwnPropertyDescriptor'],
-      ['throwing point get trap', 'get'],
-    ] as const)(
-      'insertNodeAtPoint skips a %s without throwing',
-      (_label, trap) => {
-        const graph = createStandaloneSceneGraph();
-        const localScene = new LocalScene(graph);
+          input: { ...origin, [field]: value },
+        }, `${field}: ${String(value)} (${typeof value})`);
+      }
+      for (const trap of ['getOwnPropertyDescriptor', 'get'] as const) {
         const input = new Proxy(
-          {
-            worldX: 20,
-            worldY: 30,
-            node: {
-              type: 'rect',
-              components: {
-                transform: { width: 80, height: 40, rotation: 0 },
-              },
-            },
-          },
+          { ...origin, worldX: 20, worldY: 30 },
           {
             [trap]: () => {
               throw new Error('cannot inspect point');
             },
           },
         );
-        const operation: unknown = { kind: 'insertNodeAtPoint', input };
-
-        expect(() =>
-          applyOpToLocalScene(
-            operation as never,
-            localScene.forOwner('test'),
-            graph,
-          ),
-        ).not.toThrow();
-        expect(localScene.size().ghosts).toBe(0);
-      },
-    );
+        expectRejectedPreview(graph, { kind: 'insertNodeAtPoint', input }, trap);
+      }
+    });
 
     it('createPresetFrame ghosts a frame at the resolved drop point with preset dimensions', () => {
       const graph = createStandaloneSceneGraph();
@@ -1724,33 +1224,7 @@ describe('applyOpToLocalScene', () => {
       expect(localScene.isEmpty()).toBe(true);
     });
 
-    it('alignSelection overrides transforms to align the selection', () => {
-      const graph = createStandaloneSceneGraph();
-      const a = createNode('rect', {
-        transform: { x: 0, y: 0, width: 100, height: 50 },
-      });
-      const b = createNode('rect', {
-        transform: { x: 200, y: 100, width: 100, height: 50 },
-      });
-      graph.addNode(a);
-      graph.addNode(b);
-      const localScene = new LocalScene(graph);
-
-      applyOpToLocalScene(
-        {
-          kind: 'alignSelection',
-          input: { nodeIds: [a.id, b.id], axis: 'horizontal', anchor: 'start' },
-        },
-        localScene.forOwner('test'),
-        graph,
-      );
-
-      // align-left → both share the min x (0).
-      expect(localScene.getEffectiveNode(a.id)!.components.transform.x).toBe(0);
-      expect(localScene.getEffectiveNode(b.id)!.components.transform.x).toBe(0);
-    });
-
-    it('distributeSelection overrides interior transforms for equal spacing', () => {
+    it('aligns, distributes, and reparents authored selections only within independent previews', () => {
       const graph = createStandaloneSceneGraph();
       const a = createNode('rect', {
         transform: { x: 0, y: 0, width: 100, height: 50 },
@@ -1761,117 +1235,37 @@ describe('applyOpToLocalScene', () => {
       const c = createNode('rect', {
         transform: { x: 400, y: 0, width: 100, height: 50 },
       });
-      graph.addNode(a);
-      graph.addNode(b);
-      graph.addNode(c);
-      const localScene = new LocalScene(graph);
-
-      applyOpToLocalScene(
-        {
-          kind: 'distributeSelection',
-          input: { nodeIds: [a.id, b.id, c.id], axis: 'horizontal' },
-        },
-        localScene.forOwner('test'),
-        graph,
-      );
-
-      // Interior node 'b' should be repositioned (a and c are endpoints).
-      const bx = localScene.getEffectiveNode(b.id)!.components.transform.x;
-      expect(bx).not.toBe(120);
-    });
-
-    it('moveSelection reparents every selected node onto the target parent', () => {
-      const graph = createStandaloneSceneGraph();
-      const a = createNode('rect');
-      const b = createNode('rect');
+      const displaced = createNode('rect', {
+        transform: { x: 200, y: 100, width: 100, height: 50 },
+      });
       const target = createNode('frame');
-      graph.addNode(a);
-      graph.addNode(b);
-      graph.addNode(target);
-      const localScene = new LocalScene(graph);
+      for (const node of [a, b, c, displaced, target]) graph.addNode(node);
+      const x = (preview: LocalScene, id: string) =>
+        preview.getEffectiveNode(id)!.components.transform.x;
 
-      applyOpToLocalScene(
-        {
-          kind: 'moveSelection',
-          input: {
-            nodeIds: [a.id, b.id],
-            anchorId: a.id,
-            targetParentId: target.id,
-            dropIndex: 0,
-          },
-        },
-        localScene.forOwner('test'),
-        graph,
-      );
+      const aligned = readPreview(graph, {
+        kind: 'alignSelection',
+        input: { nodeIds: [a.id, displaced.id], axis: 'horizontal', anchor: 'start' },
+      });
+      expect(x(aligned, a.id)).toBe(0);
+      expect(x(aligned, displaced.id)).toBe(0);
 
-      expect(localScene.getEffectiveParentId(a.id)).toBe(target.id);
-      expect(localScene.getEffectiveParentId(b.id)).toBe(target.id);
-    });
+      const distributed = readPreview(graph, {
+        kind: 'distributeSelection',
+        input: { nodeIds: [a.id, b.id, c.id], axis: 'horizontal' },
+      });
+      expect([x(distributed, a.id), x(distributed, b.id), x(distributed, c.id)])
+        .toEqual([0, 200, 400]);
 
-    it('applyTextMark overrides the text component with a marked fragment, leaving the real doc untouched', () => {
-      const graph = createStandaloneSceneGraph();
-      const text = createNode('text');
-      graph.addNode(text);
-      const realDoc = graph.getNode(text.id)!.components.text!.doc;
-      const localScene = new LocalScene(graph);
-
-      applyOpToLocalScene(
-        {
-          kind: 'applyTextMark',
-          input: { nodeIds: [text.id], markName: 'fontWeight', value: 700 },
-        },
-        localScene.forOwner('test'),
-        graph,
-      );
-
-      const ghostDoc = localScene.getEffectiveNode(text.id)!.components.text!
-        .doc;
-      expect(ghostDoc).not.toBe(realDoc);
-      expect(graph.getNode(text.id)!.components.text!.doc).toBe(realDoc);
-    });
-
-    it('applyParagraphAttr overrides the text component without touching the real doc', () => {
-      const graph = createStandaloneSceneGraph();
-      const text = createNode('text');
-      graph.addNode(text);
-      const realDoc = graph.getNode(text.id)!.components.text!.doc;
-      const localScene = new LocalScene(graph);
-
-      applyOpToLocalScene(
-        {
-          kind: 'applyParagraphAttr',
-          input: { nodeIds: [text.id], attrName: 'textAlign', value: 'center' },
-        },
-        localScene.forOwner('test'),
-        graph,
-      );
-
-      expect(
-        localScene.getEffectiveNode(text.id)!.components.text!.doc,
-      ).not.toBe(realDoc);
-      expect(graph.getNode(text.id)!.components.text!.doc).toBe(realDoc);
-    });
-
-    it('applyListKind overrides the text component without touching the real doc', () => {
-      const graph = createStandaloneSceneGraph();
-      const text = createNode('text');
-      graph.addNode(text);
-      const realDoc = graph.getNode(text.id)!.components.text!.doc;
-      const localScene = new LocalScene(graph);
-
-      applyOpToLocalScene(
-        {
-          kind: 'applyListKind',
-          input: { nodeIds: [text.id], kind: 'bullet' },
-        },
-        localScene.forOwner('test'),
-        graph,
-      );
-
-      expect(
-        localScene.getEffectiveNode(text.id)!.components.text!.doc,
-      ).not.toBe(realDoc);
-      expect(graph.getNode(text.id)!.components.text!.doc).toBe(realDoc);
+      const moved = readPreview(graph, {
+        kind: 'moveSelection',
+        input: { nodeIds: [a.id, b.id], anchorId: a.id, targetParentId: target.id, dropIndex: 0 },
+      });
+      expect(moved.getEffectiveParentId(a.id)).toBe(target.id);
+      expect(moved.getEffectiveParentId(b.id)).toBe(target.id);
+      expect(graph.getRootIds()).toEqual([a.id, b.id, c.id, displaced.id, target.id]);
+      expect(graph.getNode(displaced.id)!.components.transform.x).toBe(200);
+      expect(graph.getNode(b.id)!.components.transform.x).toBe(120);
     });
 
     it('wrapVariantInComponentSet ghosts a componentSet wrapping the variant', () => {
@@ -1899,92 +1293,100 @@ describe('applyOpToLocalScene', () => {
       expect(setGhostId).toBeTruthy();
       expect(localScene.getEffectiveParentId(variant.id)).toBe(setGhostId);
     });
-
-    it('renameSelection is an intentional no-op (name is not a component slot)', () => {
-      const graph = createStandaloneSceneGraph();
-      const a = createNode('rect');
-      graph.addNode(a);
-      const localScene = new LocalScene(graph);
-
-      applyOpToLocalScene(
-        {
-          kind: 'renameSelection',
-          input: { nodeIds: [a.id], pattern: 'Card' },
-        },
-        localScene.forOwner('test'),
-        graph,
-      );
-
-      expect(localScene.isEmpty()).toBe(true);
-    });
-
-    it('detachInstance is an intentional no-op (rendered appearance is unchanged by detach)', () => {
-      const graph = createStandaloneSceneGraph();
-      const inst = createNode('frame');
-      graph.addNode(inst);
-      const localScene = new LocalScene(graph);
-
-      applyOpToLocalScene(
-        { kind: 'detachInstance', input: { instanceId: inst.id } },
-        localScene.forOwner('test'),
-        graph,
-      );
-
-      expect(localScene.isEmpty()).toBe(true);
-    });
   });
 
-  describe('Group D — invisible lock ops', () => {
-    it.each(['setEscapeLock', 'setEnterLock', 'clearLocks'] as const)(
-      '%s does not mutate LocalScene',
-      (kind) => {
-        const graph = createStandaloneSceneGraph();
-        const localScene = new LocalScene(graph);
-        const op =
-          kind === 'clearLocks'
-            ? { kind, input: { nodeId: 'n1' } }
-            : { kind, input: { nodeId: 'n1', parentId: 'p1' } };
-
-        applyOpToLocalScene(op as never, localScene.forOwner('test'), graph);
-
-        expect(localScene.isEmpty()).toBe(true);
+  it('leaves the live preview empty for operations with no canvas preview', () => {
+    const { graph, set, instance } = setWithExternalInstance();
+    const frame = createNode('frame');
+    const rect = createNode('rect');
+    graph.addNode(frame);
+    graph.addNode(rect, frame.id);
+    const initialName = graph.getNode(rect.id)?.name;
+    const localScene = new LocalScene(graph);
+    const preview = localScene.forOwner('test');
+    const target = { kind: 'fill', field: '0.color' } as const;
+    const operations: Operation[] = [
+      {
+        kind: 'convertNodeType',
+        input: { nodeIds: [frame.id], targetType: 'section' },
       },
-    );
+      {
+        kind: 'renameSelection',
+        input: { nodeIds: [rect.id], pattern: 'Card' },
+      },
+      { kind: 'detachInstance', input: { instanceId: instance.id } },
+      {
+        kind: 'applyToken',
+        input: {
+          nodeId: rect.id,
+          tokenPath: 'color.primary',
+          tokenSetId: 's1',
+          target,
+        },
+      },
+      { kind: 'clearTokenBinding', input: { nodeId: rect.id, target } },
+      { kind: 'setEscapeLock', input: { nodeId: rect.id, parentId: frame.id } },
+      { kind: 'setEnterLock', input: { nodeId: rect.id, parentId: frame.id } },
+      { kind: 'clearLocks', input: { nodeId: rect.id } },
+    ];
+
+    for (const operation of operations) {
+      applyOpToLocalScene(operation, preview, graph);
+      expect(localScene.isEmpty(), operation.kind).toBe(true);
+    }
+
+    expect(graph.getNode(frame.id)?.type).toBe('frame');
+    expect(graph.getNode(rect.id)?.name).toBe(initialName);
+    expect(
+      graph.getNode(instance.id)?.components.instance?.componentSetId,
+    ).toBe(set.id);
   });
 
-  describe('Group F — token-authoring no-ops (TokenStore-only, no node visual)', () => {
-    const cases = [
+  it('does not add scene changes or warn for Token authoring', () => {
+    const graph = createStandaloneSceneGraph();
+    const localScene = new LocalScene(graph);
+    const preview = localScene.forOwner('test');
+    const tokenId = createTokenId();
+    const token = {
+      name: 'Accent',
+      type: 'color',
+      value: { type: 'color', source: '#ff0000' },
+    } as const;
+    const operations: Operation[] = [
       {
         kind: 'createTokenSet',
-        input: { set: { id: 's', name: 'X', tokens: {} } },
+        input: { set: { id: 's', name: 'Core', tokens: {} } },
       },
-      { kind: 'setToken', input: { setId: 's', path: 'a', token: {} } },
-      { kind: 'removeToken', input: { setId: 's', path: 'a' } },
+      { kind: 'setToken', input: { setId: 's', tokenId, path: 'a', token } },
+      { kind: 'removeToken', input: { tokenId } },
+      { kind: 'renameToken', input: { tokenId, oldPath: 'a', newPath: 'b' } },
       {
-        kind: 'renameToken',
-        input: { setId: 's', oldPath: 'a', newPath: 'b' },
+        kind: 'createThemeGroup',
+        input: { themeGroup: { id: 'g', name: 'Colors', themeIds: [] } },
       },
-      { kind: 'createThemeGroup', input: { collection: {} } },
-      { kind: 'addTheme', input: { tokenTheme: {} } },
       {
-        kind: 'setActiveTheme',
-        input: { themeGroupId: 'c', themeId: 'm' },
+        kind: 'addTheme',
+        input: {
+          theme: {
+            id: 'm',
+            name: 'Dark',
+            groupId: 'g',
+            sets: [{ setId: 's', status: 'enabled' }],
+          },
+        },
       },
-    ] as const;
+      { kind: 'setActiveTheme', input: { themeGroupId: 'g', themeId: 'm' } },
+    ];
 
-    it.each(cases)(
-      '$kind does not mutate LocalScene and does not warn',
-      (op) => {
-        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-        const graph = createStandaloneSceneGraph();
-        const localScene = new LocalScene(graph);
-
-        applyOpToLocalScene(op as never, localScene.forOwner('test'), graph);
-
-        expect(localScene.isEmpty()).toBe(true);
-        expect(warn).not.toHaveBeenCalled();
-        warn.mockRestore();
-      },
-    );
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      for (const operation of operations) {
+        applyOpToLocalScene(operation, preview, graph);
+        expect(localScene.isEmpty(), operation.kind).toBe(true);
+        expect(warn, operation.kind).not.toHaveBeenCalled();
+      }
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

@@ -35,6 +35,7 @@ import { ProductApp } from '@/ProductApp';
 import { createTestProductServices } from '@test/features/product-access/_testProductComposition';
 import { fakeTeamId, fakeUserId } from '../../workspace-catalog/_fakeCatalog';
 import { signedInProductAuth } from '../../auth/_testProductRuntime';
+import { createFakeAgentSessionService } from '../../agent/_fakeAgentSessionService';
 import { save } from '../../../_setup/clientHost';
 
 const editorScreen = vi.hoisted(() =>
@@ -228,12 +229,17 @@ function createStatefulCatalog(options: {
   return { catalog, projects, workspaces };
 }
 
+const agentDisposals: (() => void)[] = [];
+
 function renderRoute(
   path: '/' | '/projects/launch-project',
   catalog: WorkspaceCatalog,
 ) {
   window.history.replaceState(null, '', path);
   const localServices = createTestProductServices();
+  // ProductApp starts model discovery even when the test only uses the dashboard.
+  const { service: agent } = createFakeAgentSessionService();
+  agentDisposals.push(agent.dispose);
   const auth = signedInProductAuth();
   const documents = createWorkspaceDocumentService({
     session: auth.session,
@@ -266,7 +272,7 @@ function renderRoute(
           services: {
             auth,
             documents,
-            agent: localServices.agent,
+            agent,
             workspaceCatalog: {
               ...localServices.workspaceCatalog,
               createWorkspaceCatalog: async () => catalog,
@@ -288,10 +294,12 @@ async function openOverflow(name: string) {
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((nextResolve) => {
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((nextResolve, nextReject) => {
     resolve = nextResolve;
+    reject = nextReject;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 const openedWorkspaceIds = new Set<string>();
@@ -320,6 +328,7 @@ afterEach(async () => {
 
 afterEach(() => {
   cleanup();
+  for (const dispose of agentDisposals.splice(0)) dispose();
   clearAllToasts();
   onlineManager.setOnline(true);
   Object.defineProperty(navigator, 'onLine', {
@@ -333,7 +342,7 @@ afterEach(() => {
 });
 
 describe('workspace collection actions', () => {
-  it('offers the same keyboard-reachable actions from overflow and the card context menu without opening the card', async () => {
+  it('opens the same file actions from the keyboard, the overflow gesture, and the card context menu', async () => {
     const user = userEvent.setup();
     const state = createStatefulCatalog({
       workspaces: [
@@ -401,6 +410,7 @@ describe('workspace collection actions', () => {
       within(renameDialog).getByRole('button', { name: 'Cancel' }),
     );
 
+    expect(screen.queryByRole('menu')).toBeNull();
     fireEvent.contextMenu(cardLink, { clientX: 40, clientY: 30 });
     menu = await screen.findByRole('menu');
     expect(
@@ -410,55 +420,24 @@ describe('workspace collection actions', () => {
     ).toEqual(overflowActions);
     expect(window.location.pathname).toBe('/');
     expect(editorScreen).not.toHaveBeenCalled();
-  });
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
 
-  it('answers a right click on the overflow button with the app menu rather than the browser one', async () => {
-    const user = userEvent.setup();
-    const state = createStatefulCatalog({
-      workspaces: [
-        workspace('launch-brief', 'Launch brief', {
-          kind: 'project',
-          teamId: fakeTeamId,
-          projectId: launchId,
-        }),
-      ],
-    });
-    renderRoute('/', state.catalog);
-
-    const overflow = await screen.findByRole(
-      'button',
-      { name: 'Actions for Launch brief' },
-      { timeout: 5_000 },
-    );
-
-    // The whole gesture, not a lone `fireEvent.contextMenu`. A right click also
-    // dispatches pointerdown / mousedown / auxclick at the button, and it is
-    // those — not `contextmenu` — that could reach the button's own open/close
-    // handler and shut the menu again on the way in.
+    // Exercise the full right-click gesture: pointer or auxiliary events can
+    // accidentally toggle the overflow menu in addition to the context menu.
     await user.pointer({ keys: '[MouseRight]', target: overflow });
-
-    const menu = await screen.findByRole('menu');
+    menu = await screen.findByRole('menu');
     expect(
       within(menu)
         .getAllByRole('menuitem')
         .map((item) => item.textContent),
-    ).toEqual([
-      'Rename',
-      'Move…',
-      'Show in project',
-      'Export .crystal',
-      'Move to trash',
-    ]);
-    // The button sits OUTSIDE the card's own context-menu trigger in the DOM,
-    // so this gesture belongs to one menu and reaches no other.
+    ).toEqual(overflowActions);
     expect(screen.getAllByRole('menu')).toHaveLength(1);
     expect(window.location.pathname).toBe('/');
 
-    // And a second right click cannot shut what the first opened. This is the
-    // half the opening gesture alone cannot prove: with the menu already open,
-    // one stray `click` reaching the button would toggle it closed.
     await user.pointer({ keys: '[MouseRight]', target: overflow });
     expect(screen.getAllByRole('menu')).toHaveLength(1);
+    expect(editorScreen).not.toHaveBeenCalled();
   });
 
   it('preselects and trims a rename, rejects blank names, permits duplicate names, and stays on the current route', async () => {
@@ -651,41 +630,7 @@ describe('workspace collection actions', () => {
     expect(save).not.toHaveBeenCalled();
   });
 
-  it('associates a failed rename mutation with the invalid input and does not retry it', async () => {
-    const user = userEvent.setup();
-    const state = createStatefulCatalog({
-      workspaces: [
-        workspace('failed-rename', 'Original name', {
-          kind: 'project',
-          teamId: fakeTeamId,
-          projectId: launchId,
-        }),
-      ],
-    });
-    state.catalog.renameWorkspace = vi.fn(async () => {
-      throw new Error('Nope');
-    });
-    renderRoute('/projects/launch-project', state.catalog);
-
-    await openOverflow('Original name');
-    await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
-    const input = await screen.findByRole('textbox', {
-      name: 'File name',
-    });
-    await user.clear(input);
-    await user.type(input, 'Changed name');
-    await user.click(screen.getByRole('button', { name: 'Rename' }));
-
-    const mutationAlert = await screen.findByRole('alert');
-    expect(mutationAlert.textContent).toContain(
-      "Couldn't rename file. Try again.",
-    );
-    expect(input.getAttribute('aria-invalid')).toBe('true');
-    expect(input.getAttribute('aria-describedby')).toBe(mutationAlert.id);
-    expect(state.catalog.renameWorkspace).toHaveBeenCalledOnce();
-  });
-
-  it('keeps a rename dialog mounted and non-dismissible until its mutation settles', async () => {
+  it('keeps a pending rename open and associates a rejected rename with its input', async () => {
     const user = userEvent.setup();
     const pending = deferred<void>();
     const state = createStatefulCatalog({
@@ -720,104 +665,12 @@ describe('workspace collection actions', () => {
     fireEvent.keyDown(dialog, { key: 'Escape' });
     expect(screen.getByRole('dialog', { name: 'Rename file' })).toBeTruthy();
 
-    pending.resolve();
-    await waitFor(() =>
-      expect(screen.queryByRole('dialog', { name: 'Rename file' })).toBeNull(),
-    );
-  });
-
-  it('keeps a move dialog mounted and non-dismissible until its mutation settles', async () => {
-    const user = userEvent.setup();
-    const pending = deferred<void>();
-    const state = createStatefulCatalog({
-      workspaces: [
-        workspace('slow-move', 'Slow move', {
-          kind: 'project',
-          teamId: fakeTeamId,
-          projectId: launchId,
-        }),
-      ],
-    });
-    state.catalog.moveWorkspace = vi.fn(() => pending.promise);
-    renderRoute('/projects/launch-project', state.catalog);
-
-    await openOverflow('Slow move');
-    await user.click(screen.getByRole('menuitem', { name: 'Move…' }));
-    await user.click(
-      await screen.findByRole('radio', { name: 'Archive, Project' }),
-    );
-    await user.click(screen.getByRole('button', { name: 'Move' }));
-
-    const dialog = screen.getByRole('dialog', { name: 'Move file' });
-    expect(
-      (
-        within(dialog).getByRole('button', {
-          name: 'Close',
-        }) as HTMLButtonElement
-      ).disabled,
-    ).toBe(true);
-    fireEvent.keyDown(dialog, { key: 'Escape' });
-    expect(screen.getByRole('dialog', { name: 'Move file' })).toBeTruthy();
-
-    pending.resolve();
-    await waitFor(() =>
-      expect(screen.queryByRole('dialog', { name: 'Move file' })).toBeNull(),
-    );
-  });
-
-  it('lists only valid alternative destinations and moves a workspace into another Project', async () => {
-    const user = userEvent.setup();
-    const state = createStatefulCatalog({
-      workspaces: [
-        workspace('launch-brief', 'Launch brief', {
-          kind: 'project',
-          teamId: fakeTeamId,
-          projectId: launchId,
-        }),
-      ],
-    });
-    renderRoute('/projects/launch-project', state.catalog);
-
-    await openOverflow('Launch brief');
-    await user.click(screen.getByRole('menuitem', { name: 'Move…' }));
-    const dialog = await screen.findByRole('dialog', {
-      name: 'Move file',
-    });
-    expect(
-      within(dialog).getByRole('radio', { name: 'Archive, Project' }),
-    ).toBeTruthy();
-    expect(
-      within(dialog).queryByRole('radio', { name: 'Launch, Project' }),
-    ).toBeNull();
-    expect(within(dialog).queryByRole('radio', { name: /Trashed/ })).toBeNull();
-    expect(within(dialog).queryByRole('radio', { name: /Foreign/ })).toBeNull();
-
-    await user.click(
-      within(dialog).getByRole('radio', { name: 'Archive, Project' }),
-    );
-    await user.click(within(dialog).getByRole('button', { name: 'Move' }));
-
-    await waitFor(() =>
-      expect(state.catalog.moveWorkspace).toHaveBeenCalledWith(
-        expect.objectContaining({
-          id: 'launch-brief',
-          actorId: fakeUserId,
-          location: {
-            kind: 'project',
-            teamId: fakeTeamId,
-            projectId: archiveId,
-          },
-        }),
-      ),
-    );
-    expect(
-      await screen.findByRole('heading', { name: 'No files yet' }),
-    ).toBeTruthy();
-    expect(
-      screen.queryByRole('link', {
-        name: 'Open Launch brief, Project file',
-      }),
-    ).toBeNull();
+    pending.reject(new Error('Nope'));
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert.textContent).toContain("Couldn't rename file. Try again.");
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(input.getAttribute('aria-describedby')).toBe(alert.id);
+    expect(state.catalog.renameWorkspace).toHaveBeenCalledOnce();
   });
 
   it('disables Move when no valid alternative destination exists', async () => {
@@ -853,16 +706,22 @@ describe('workspace collection actions', () => {
     ).toBe(true);
   });
 
-  it('distinguishes same-named Projects and moves by exact Project ID when names collide', async () => {
+  it('filters invalid destinations and moves to the exact selected Project after the write settles', async () => {
     const user = userEvent.setup();
+    const pending = deferred<void>();
     const sharedAlphaId = 'shared-alpha-project' as ProjectId;
     const sharedBetaId = 'shared-beta-project' as ProjectId;
+    const projects = [
+      project(launchId, 'Launch'),
+      project(sharedAlphaId, 'Shared'),
+      project(sharedBetaId, 'Shared'),
+      project('trashed-project' as ProjectId, 'Trashed', { trashedAt: 20 }),
+      project('foreign-project' as ProjectId, 'Foreign', {
+        teamId: otherTeamId,
+      }),
+    ];
     const state = createStatefulCatalog({
-      projects: [
-        project(launchId, 'Launch'),
-        project(sharedAlphaId, 'Shared'),
-        project(sharedBetaId, 'Shared'),
-      ],
+      projects,
       workspaces: [
         workspace('ambiguous-workspace', 'Ambiguous workspace', {
           kind: 'project',
@@ -870,6 +729,14 @@ describe('workspace collection actions', () => {
           projectId: launchId,
         }),
       ],
+    });
+    vi.mocked(state.catalog.listProjects).mockResolvedValue(projects);
+    const move = vi
+      .mocked(state.catalog.moveWorkspace)
+      .getMockImplementation()!;
+    vi.mocked(state.catalog.moveWorkspace).mockImplementation(async (input) => {
+      await pending.promise;
+      return move(input);
     });
     renderRoute('/projects/launch-project', state.catalog);
 
@@ -879,6 +746,9 @@ describe('workspace collection actions', () => {
       name: 'Move file',
     });
 
+    for (const name of [/Launch, Project/, /Trashed/, /Foreign/]) {
+      expect(within(dialog).queryByRole('radio', { name })).toBeNull();
+    }
     expect(within(dialog).getByText('Project · shared-a')).toBeTruthy();
     expect(within(dialog).getByText('Project · shared-b')).toBeTruthy();
     expect(
@@ -891,12 +761,26 @@ describe('workspace collection actions', () => {
     });
 
     await user.click(sharedBeta);
-    await user.click(within(dialog).getByRole('button', { name: 'Move' }));
+    try {
+      await user.click(within(dialog).getByRole('button', { name: 'Move' }));
+      expect(
+        (
+          within(dialog).getByRole('button', {
+            name: 'Close',
+          }) as HTMLButtonElement
+        ).disabled,
+      ).toBe(true);
+      await user.keyboard('{Escape}');
+      expect(screen.getByRole('dialog', { name: 'Move file' })).toBe(dialog);
+    } finally {
+      pending.resolve();
+    }
 
     await waitFor(() =>
       expect(state.catalog.moveWorkspace).toHaveBeenCalledWith(
         expect.objectContaining({
           id: 'ambiguous-workspace',
+          actorId: fakeUserId,
           location: {
             kind: 'project',
             teamId: fakeTeamId,
@@ -905,9 +789,16 @@ describe('workspace collection actions', () => {
         }),
       ),
     );
+    await screen.findByRole('heading', { name: 'No files yet' });
+    expect(screen.queryByRole('dialog', { name: 'Move file' })).toBeNull();
+    expect(
+      screen.queryByRole('link', {
+        name: 'Open Ambiguous workspace, Project file',
+      }),
+    ).toBeNull();
   });
 
-  it('keeps a moved workspace in Recent with its updated location', async () => {
+  it('keeps a moved workspace in Recents and opens its updated Project location', async () => {
     const user = userEvent.setup();
     const state = createStatefulCatalog({
       workspaces: [
@@ -921,6 +812,11 @@ describe('workspace collection actions', () => {
     renderRoute('/', state.catalog);
 
     await openOverflow('Visited draft');
+    const recentReads = () =>
+      vi
+        .mocked(state.catalog.listWorkspaces)
+        .mock.calls.filter(([query]) => query.kind === 'recent').length;
+    const readsBeforeMove = recentReads();
     await user.click(screen.getByRole('menuitem', { name: 'Move…' }));
     await user.click(
       await screen.findByRole('radio', { name: 'Archive, Project' }),
@@ -936,6 +832,18 @@ describe('workspace collection actions', () => {
       }),
     ).toBeTruthy();
     expect(window.location.pathname).toBe('/');
+    await waitFor(() => expect(recentReads()).toBeGreaterThan(readsBeforeMove));
+    await openOverflow('Visited draft');
+    await user.click(screen.getByRole('menuitem', { name: 'Show in project' }));
+    expect(window.location.pathname).toBe(`/projects/${archiveId}`);
+    const collection = await screen.findByRole('region', {
+      name: 'Archive file collection',
+    });
+    expect(
+      await within(collection).findByRole('link', {
+        name: 'Open Visited draft, Project file',
+      }),
+    ).toBeTruthy();
   });
 
   it('trashes through confirmation using only catalog metadata and shows the empty collection state', async () => {
@@ -975,34 +883,5 @@ describe('workspace collection actions', () => {
     expect(deleteDatabase).not.toHaveBeenCalled();
     expect(state.catalog.destroy).not.toHaveBeenCalled();
     expect(editorScreen).not.toHaveBeenCalled();
-  });
-
-  it('offers Show in project on the dashboard and navigates to the typed Project route', async () => {
-    const user = userEvent.setup();
-    const state = createStatefulCatalog({
-      workspaces: [
-        workspace('project-workspace', 'Project file', {
-          kind: 'project',
-          teamId: fakeTeamId,
-          projectId: launchId,
-        }),
-        workspace('other-workspace', 'Other workspace', {
-          kind: 'project',
-          teamId: fakeTeamId,
-          projectId: launchId,
-        }),
-      ],
-    });
-    renderRoute('/', state.catalog);
-
-    await openOverflow('Project file');
-    await user.click(screen.getByRole('menuitem', { name: 'Show in project' }));
-
-    expect(window.location.pathname).toBe('/projects/launch-project');
-    expect(
-      await screen.findByRole('region', {
-        name: 'Launch file collection',
-      }),
-    ).toBeTruthy();
   });
 });

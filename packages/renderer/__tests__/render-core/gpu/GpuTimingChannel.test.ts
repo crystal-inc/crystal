@@ -1,8 +1,12 @@
 // packages/renderer/__tests__/render-core/gpu/GpuTimingChannel.test.ts
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createGpuTimingChannel } from '../../../src/render-core/gpu/GpuTimingChannel';
 import { GPU_TIMING_DESCRIPTORS } from '../../../src/render-core/gpu/gpuFrameTiming';
-import { FakeTimerQueryContext } from './_fakeTimerQueryContext';
+import {
+  FakeTimerQueryContext,
+  GPU_DISJOINT_EXT,
+  TIME_ELAPSED_EXT,
+} from './_fakeTimerQueryContext';
 
 /** A clock a test drives by hand. */
 function fakeClock(): { now: () => number; advance: (ms: number) => void } {
@@ -15,124 +19,76 @@ function fakeClock(): { now: () => number; advance: (ms: number) => void } {
   };
 }
 
-describe('createGpuTimingChannel — off by default', () => {
-  it('measures nothing until it is switched on', () => {
-    const gl = new FakeTimerQueryContext();
+describe('createGpuTimingChannel — query admission', () => {
+  it('stays dormant until enabled, drops work when disabled and resumes after re-enabling', () => {
+    const gl = new FakeTimerQueryContext({ autoResolve: false });
     const channel = createGpuTimingChannel({ gl });
-
+    expect(gl.extensionRequests).toBe(0);
     channel.beginFrame();
     channel.endFrame();
-
+    expect(gl.extensionRequests).toBe(0);
     expect(channel.isEnabled()).toBe(false);
     expect(channel.takeFrameTiming()).toBeNull();
     expect(gl.queries).toHaveLength(0);
     expect(channel.descriptor()).toBeNull();
     expect(channel.state().method).toBeNull();
     expect(channel.state().unavailableReason).toBe('disabled');
-  });
-
-  it('does not even ask for the extension while disabled', () => {
-    const gl = new FakeTimerQueryContext();
-    createGpuTimingChannel({ gl });
-
-    expect(gl.extensionRequests).toBe(0);
-  });
-
-  it('probes the extension when enabled and reports the method', () => {
-    const gl = new FakeTimerQueryContext();
-    const channel = createGpuTimingChannel({ gl });
 
     channel.setEnabled(true);
-
     expect(gl.extensionRequests).toBe(1);
     expect(channel.state().timerQueryAvailable).toBe(true);
     expect(channel.descriptor()).toBe(GPU_TIMING_DESCRIPTORS['timer-query']);
     expect(channel.state().unavailableReason).toBeNull();
-  });
-});
 
-describe('createGpuTimingChannel — timer queries', () => {
-  it('reports GPU elapsed time in milliseconds', () => {
-    const gl = new FakeTimerQueryContext({ autoResolve: false });
-    const channel = createGpuTimingChannel({ gl, enabled: true });
-
-    const frameId = channel.beginFrame();
-    channel.endFrame();
-    gl.resolve(0, 4_500_000); // 4.5 ms in nanoseconds
-
-    const sample = channel.takeFrameTiming();
-
-    expect(sample).not.toBeNull();
-    expect(sample?.kind).toBe('measured');
-    expect(sample?.method).toBe('timer-query');
-    expect(sample?.gpuMs).toBeCloseTo(4.5, 6);
-    expect(sample?.frameId).toBe(frameId);
-  });
-
-  it('attributes a late result backwards to the frame it timed', () => {
-    const gl = new FakeTimerQueryContext({ autoResolve: false });
-    const channel = createGpuTimingChannel({ gl, enabled: true });
-
-    const first = channel.beginFrame();
-    channel.endFrame();
-    expect(channel.takeFrameTiming()).toBeNull();
-
-    // Two more frames run before the first one's query answers.
     channel.beginFrame();
-    channel.endFrame();
-    channel.beginFrame();
-    channel.endFrame();
-    gl.resolve(0, 8_000_000);
-
-    const sample = channel.takeFrameTiming();
-
-    expect(sample?.frameId).toBe(first);
-    expect(sample?.frameId).not.toBe(channel.currentFrameId());
-    expect(sample?.lagFrames).toBe(2);
-  });
-
-  it('drains one sample per call, oldest first', () => {
-    const gl = new FakeTimerQueryContext({ autoResolve: false });
-    const channel = createGpuTimingChannel({ gl, enabled: true });
-
-    const first = channel.beginFrame();
-    channel.endFrame();
-    const second = channel.beginFrame();
     channel.endFrame();
     gl.resolve(0, 1_000_000);
-    gl.resolve(1, 2_000_000);
-
-    expect(channel.takeFrameTiming()?.frameId).toBe(first);
-    expect(channel.takeFrameTiming()?.frameId).toBe(second);
+    channel.setEnabled(false);
     expect(channel.takeFrameTiming()).toBeNull();
-  });
-
-  it('holds back a result that is not available yet', () => {
-    const gl = new FakeTimerQueryContext({ autoResolve: false });
-    const channel = createGpuTimingChannel({ gl, enabled: true });
-
+    expect(gl.liveQueries()).toBe(0);
+    expect(channel.state().discardedSamples).toBe(0);
     channel.beginFrame();
     channel.endFrame();
+    expect(gl.queries).toHaveLength(1);
 
-    expect(channel.takeFrameTiming()).toBeNull();
-    expect(channel.state().pendingQueries).toBe(1);
+    channel.setEnabled(true);
+    const frameId = channel.beginFrame();
+    channel.endFrame();
+    gl.resolve(1, 6_000_000);
+    expect(channel.takeFrameTiming()).toMatchObject({
+      kind: 'measured', frameId, gpuMs: 6,
+    });
   });
 
-  it('deletes every query it reads back', () => {
-    const gl = new FakeTimerQueryContext();
+  it('consumes only the oldest available result and deletes each returned query', () => {
+    const gl = new FakeTimerQueryContext({ autoResolve: false });
     const channel = createGpuTimingChannel({ gl, enabled: true });
+    const first = channel.beginFrame();
+    channel.endFrame();
+    expect(channel.takeFrameTiming()).toBeNull();
+    expect(channel.state().pendingQueries).toBe(1);
+    const second = channel.beginFrame();
+    channel.endFrame();
+    const third = channel.beginFrame();
+    channel.endFrame();
+    expect([first, second, third]).toEqual([1, 2, 3]);
+    expect(channel.currentFrameId()).toBe(3);
 
-    for (let i = 0; i < 3; i += 1) {
-      channel.beginFrame();
-      channel.endFrame();
-      channel.takeFrameTiming();
-    }
-
+    gl.resolve(1, 1_000_000);
+    gl.resolve(2, 2_000_000);
+    expect(channel.takeFrameTiming()).toBeNull();
+    gl.resolve(0, 4_500_000);
+    expect(channel.takeFrameTiming()).toEqual({
+      kind: 'measured', method: 'timer-query', frameId: first, lagFrames: 2, gpuMs: 4.5,
+    });
+    expect(channel.takeFrameTiming()).toMatchObject({ frameId: second, gpuMs: 1 });
+    expect(channel.takeFrameTiming()).toMatchObject({ frameId: third, gpuMs: 2 });
+    expect(channel.takeFrameTiming()).toBeNull();
     expect(gl.queries).toHaveLength(3);
     expect(gl.liveQueries()).toBe(0);
   });
 
-  it('stops issuing queries once too many are in flight', () => {
+  it('caps the in-flight queue and abandons queries the driver never answers', () => {
     const gl = new FakeTimerQueryContext({ autoResolve: false });
     const channel = createGpuTimingChannel({ gl, enabled: true });
 
@@ -140,43 +96,76 @@ describe('createGpuTimingChannel — timer queries', () => {
       channel.beginFrame();
       channel.endFrame();
     }
-
     expect(gl.queries.length).toBeLessThanOrEqual(6);
     expect(channel.state().skippedFrames).toBeGreaterThan(0);
-  });
 
-  it('abandons a query the driver never answers', () => {
-    const gl = new FakeTimerQueryContext({ autoResolve: false });
-    const channel = createGpuTimingChannel({ gl, enabled: true });
-
-    channel.beginFrame();
-    channel.endFrame();
     for (let i = 0; i < 40; i += 1) {
       channel.beginFrame();
       channel.endFrame();
-      channel.takeFrameTiming();
+      expect(channel.takeFrameTiming()).toBeNull();
     }
-
     expect(channel.state().discardedSamples).toBeGreaterThan(0);
     expect(channel.state().pendingQueries).toBeLessThanOrEqual(6);
+  });
+
+  it('uses spec enums for bare extensions and honors explicit driver enums', () => {
+    const gl = new FakeTimerQueryContext();
+    const request = vi.spyOn(gl, 'getExtension').mockReturnValue({});
+    const begin = vi.spyOn(gl, 'beginQuery');
+    const parameter = vi.spyOn(gl, 'getParameter');
+    const channel = createGpuTimingChannel({ gl, enabled: true });
+    const frameId = channel.beginFrame();
+    channel.endFrame();
+
+    expect(request).toHaveBeenCalledWith('EXT_disjoint_timer_query_webgl2');
+    expect(begin).toHaveBeenCalledWith(TIME_ELAPSED_EXT, gl.queries[0]);
+    expect(parameter).toHaveBeenCalledWith(GPU_DISJOINT_EXT);
+    expect(channel.takeFrameTiming()).toMatchObject({
+      kind: 'measured', method: 'timer-query', frameId, gpuMs: 1,
+    });
+
+    const custom = new FakeTimerQueryContext();
+    vi.spyOn(custom, 'getExtension').mockReturnValue({
+      TIME_ELAPSED_EXT: 123,
+      GPU_DISJOINT_EXT: 456,
+    });
+    const customBegin = vi.spyOn(custom, 'beginQuery');
+    const customParameter = vi.spyOn(custom, 'getParameter');
+    channel.setContext(custom);
+    const customFrame = channel.beginFrame();
+    channel.endFrame();
+    expect(customBegin).toHaveBeenCalledWith(123, custom.queries[0]);
+    expect(customParameter).toHaveBeenCalledWith(456);
+    expect(channel.takeFrameTiming()).toMatchObject({
+      kind: 'measured', frameId: customFrame, gpuMs: 1,
+    });
   });
 });
 
 describe('createGpuTimingChannel — disjoint', () => {
-  it('discards every in-flight result and counts the event', () => {
+  it('discards a disjoint result once and recovers on the following frame', () => {
     const gl = new FakeTimerQueryContext({ autoResolve: false });
     const channel = createGpuTimingChannel({ gl, enabled: true });
 
     channel.beginFrame();
     channel.endFrame();
+    expect(channel.takeFrameTiming()).toBeNull();
+    expect(gl.disjointReads).toBe(2);
+
     gl.resolve(0, 3_000_000);
-
     gl.raiseDisjoint();
-
     expect(channel.takeFrameTiming()).toBeNull();
     expect(channel.state().disjointEvents).toBe(1);
     expect(channel.state().discardedSamples).toBe(1);
     expect(gl.liveQueries()).toBe(0);
+
+    const recovered = channel.beginFrame();
+    channel.endFrame();
+    gl.resolve(1, 2_000_000);
+    expect(channel.takeFrameTiming()).toMatchObject({
+      frameId: recovered, gpuMs: 2,
+    });
+    expect(channel.state().disjointEvents).toBe(1);
   });
 
   it('drops the query that is open when the disjoint is observed', () => {
@@ -192,39 +181,6 @@ describe('createGpuTimingChannel — disjoint', () => {
 
     expect(channel.state().disjointEvents).toBe(1);
     expect(gl.queries[0]!.deleted).toBe(true);
-  });
-
-  it('reads the disjoint flag once per frame, since reading clears it', () => {
-    const gl = new FakeTimerQueryContext({ autoResolve: false });
-    const channel = createGpuTimingChannel({ gl, enabled: true });
-
-    channel.beginFrame();
-    channel.endFrame();
-    channel.takeFrameTiming();
-
-    // One read at `beginFrame`, one at `takeFrameTiming` — both belong to the
-    // channel, which is the point: nothing else in the process may read it.
-    expect(gl.disjointReads).toBe(2);
-  });
-
-  it('recovers on the frame after the disjoint', () => {
-    const gl = new FakeTimerQueryContext({ autoResolve: false });
-    const channel = createGpuTimingChannel({ gl, enabled: true });
-
-    channel.beginFrame();
-    channel.endFrame();
-    gl.raiseDisjoint();
-    expect(channel.takeFrameTiming()).toBeNull();
-
-    const recovered = channel.beginFrame();
-    channel.endFrame();
-    const index = gl.queries.length - 1;
-    gl.resolve(index, 2_000_000);
-
-    const sample = channel.takeFrameTiming();
-    expect(sample?.frameId).toBe(recovered);
-    expect(sample?.gpuMs).toBeCloseTo(2, 6);
-    expect(channel.state().disjointEvents).toBe(1);
   });
 
   it('treats a context that cannot answer the flag as disjoint', () => {
@@ -245,118 +201,77 @@ describe('createGpuTimingChannel — disjoint', () => {
 });
 
 describe('createGpuTimingChannel — context loss', () => {
-  it('drops in-flight queries when the context is lost', () => {
-    const gl = new FakeTimerQueryContext({ autoResolve: false });
-    const channel = createGpuTimingChannel({ gl, enabled: true });
-
-    channel.beginFrame();
-    channel.endFrame();
-    gl.loseContext();
-
-    expect(channel.takeFrameTiming()).toBeNull();
-    expect(channel.state().pendingQueries).toBe(0);
-    expect(channel.state().unavailableReason).toBe('context-lost');
-  });
-
-  it('re-probes and starts clean on a restored context', () => {
-    const lost = new FakeTimerQueryContext({ autoResolve: false });
-    const channel = createGpuTimingChannel({ gl: lost, enabled: true });
+  it('drops the old host queries on replacement and reports later loss and removal', () => {
+    const old = new FakeTimerQueryContext({ autoResolve: false });
+    const channel = createGpuTimingChannel({ gl: old, enabled: true });
     channel.beginFrame();
     channel.endFrame();
 
     const restored = new FakeTimerQueryContext({ autoResolve: false });
     channel.setContext(restored);
-
+    expect(old.liveQueries()).toBe(0);
     const frameId = channel.beginFrame();
     channel.endFrame();
     restored.resolve(0, 5_000_000);
+    expect(channel.takeFrameTiming()).toMatchObject({ frameId, gpuMs: 5 });
 
-    const sample = channel.takeFrameTiming();
-    expect(sample?.frameId).toBe(frameId);
-    expect(sample?.gpuMs).toBeCloseTo(5, 6);
-  });
-
-  it('reports no-context and measures nothing after the context is dropped', () => {
-    const gl = new FakeTimerQueryContext();
-    const channel = createGpuTimingChannel({ gl, enabled: true });
+    channel.beginFrame();
+    channel.endFrame();
+    restored.loseContext();
+    expect(channel.takeFrameTiming()).toBeNull();
+    expect(channel.state().pendingQueries).toBe(0);
+    expect(channel.state().unavailableReason).toBe('context-lost');
 
     channel.setContext(null);
-
     expect(channel.state().timerQueryAvailable).toBe(false);
     expect(channel.state().unavailableReason).toBe('no-context');
   });
 });
 
 describe('createGpuTimingChannel — the fallback bound', () => {
-  it('bounds the frame from submit-return to the next loop entry', () => {
+  it('produces a bound only at loop entry or next render when the extension is absent', () => {
     const gl = new FakeTimerQueryContext({ extension: false });
     const clock = fakeClock();
-    const channel = createGpuTimingChannel({
-      gl,
-      enabled: true,
-      now: clock.now,
-    });
-
-    const frameId = channel.beginFrame();
-    clock.advance(3); // the render call itself
-    channel.endFrame(); // submit returns here
-    clock.advance(9); // GPU + compositor + idle
-    channel.noteLoopEntry();
-
-    const sample = channel.takeFrameTiming();
-
-    expect(sample?.kind).toBe('bound');
-    expect(sample?.method).toBe('loop-bound');
-    expect(sample?.gpuMs).toBeCloseTo(9, 6);
-    expect(sample?.frameId).toBe(frameId);
-    expect(sample && sample.kind === 'bound' && sample.closedBy).toBe(
-      'loop-entry',
-    );
-  });
-
-  it('is labelled a bound, never a measurement', () => {
-    const gl = new FakeTimerQueryContext({ extension: false });
-    const channel = createGpuTimingChannel({ gl, enabled: true });
-
+    const channel = createGpuTimingChannel({ gl, enabled: true, now: clock.now });
     expect(channel.descriptor()).toBe(GPU_TIMING_DESCRIPTORS['loop-bound']);
     expect(channel.descriptor()?.measured).toBe(false);
     expect(channel.state().unavailableReason).toBe('extension-missing');
-  });
 
-  it('closes a bound at the next render when no loop entry is reported, and says so', () => {
-    const gl = new FakeTimerQueryContext({ extension: false });
-    const clock = fakeClock();
-    const channel = createGpuTimingChannel({
-      gl,
-      enabled: true,
-      now: clock.now,
+    const atLoop = channel.beginFrame();
+    clock.advance(3);
+    channel.endFrame();
+    clock.advance(9);
+    expect(channel.takeFrameTiming()).toBeNull();
+
+    channel.noteLoopEntry();
+    expect(channel.takeFrameTiming()).toMatchObject({
+      kind: 'bound', method: 'loop-bound', gpuMs: 9, frameId: atLoop, closedBy: 'loop-entry',
     });
 
-    const first = channel.beginFrame();
+    const atRender = channel.beginFrame();
     channel.endFrame();
     clock.advance(20);
     channel.beginFrame();
-
-    const sample = channel.takeFrameTiming();
-
-    expect(sample?.frameId).toBe(first);
-    expect(sample?.gpuMs).toBeCloseTo(20, 6);
-    expect(sample && sample.kind === 'bound' && sample.closedBy).toBe(
-      'next-render',
-    );
+    expect(channel.takeFrameTiming()).toMatchObject({
+      kind: 'bound', method: 'loop-bound', gpuMs: 20, frameId: atRender, closedBy: 'next-render',
+    });
   });
 
-  it('never schedules work of its own to close the bound', () => {
-    // The bound must not be closed by a timer or a rAF the channel registers
-    // itself: that would keep a render-on-demand loop awake and change the
-    // measurement. With no report from the caller, nothing is ready.
-    const gl = new FakeTimerQueryContext({ extension: false });
-    const channel = createGpuTimingChannel({ gl, enabled: true });
-
-    channel.beginFrame();
+  it('falls back to a real bound when probing the extension throws', () => {
+    const gl = new FakeTimerQueryContext();
+    vi.spyOn(gl, 'getExtension').mockImplementation(() => {
+      throw new Error('extension unavailable');
+    });
+    const clock = fakeClock();
+    const channel = createGpuTimingChannel({ gl, enabled: true, now: clock.now });
+    expect(channel.state().unavailableReason).toBe('extension-missing');
+    const frameId = channel.beginFrame();
     channel.endFrame();
-
-    expect(channel.takeFrameTiming()).toBeNull();
+    clock.advance(7);
+    channel.noteLoopEntry();
+    expect(channel.takeFrameTiming()).toMatchObject({
+      kind: 'bound', frameId, gpuMs: 7,
+    });
   });
 
   it('discards a bound whose clock ran backwards', () => {
@@ -379,37 +294,6 @@ describe('createGpuTimingChannel — the fallback bound', () => {
 });
 
 describe('createGpuTimingChannel — lifecycle', () => {
-  it('drops everything when switched off and stays quiet', () => {
-    const gl = new FakeTimerQueryContext({ autoResolve: false });
-    const channel = createGpuTimingChannel({ gl, enabled: true });
-
-    channel.beginFrame();
-    channel.endFrame();
-    gl.resolve(0, 1_000_000);
-    channel.setEnabled(false);
-
-    expect(channel.takeFrameTiming()).toBeNull();
-    expect(gl.liveQueries()).toBe(0);
-    // Turning it off is not a measurement failure.
-    expect(channel.state().discardedSamples).toBe(0);
-
-    channel.beginFrame();
-    channel.endFrame();
-    expect(gl.queries).toHaveLength(1);
-  });
-
-  it('measures again after being switched back on', () => {
-    const gl = new FakeTimerQueryContext({ autoResolve: false });
-    const channel = createGpuTimingChannel({ gl });
-
-    channel.setEnabled(true);
-    const frameId = channel.beginFrame();
-    channel.endFrame();
-    gl.resolve(0, 6_000_000);
-
-    expect(channel.takeFrameTiming()?.frameId).toBe(frameId);
-  });
-
   it('releases its queries on dispose and answers nothing afterwards', () => {
     const gl = new FakeTimerQueryContext({ autoResolve: false });
     const channel = createGpuTimingChannel({ gl, enabled: true });
@@ -423,22 +307,6 @@ describe('createGpuTimingChannel — lifecycle', () => {
     channel.beginFrame();
     channel.endFrame();
     expect(gl.queries).toHaveLength(1);
-  });
-
-  it('assigns a monotonic id to every rendered frame', () => {
-    const channel = createGpuTimingChannel({
-      gl: new FakeTimerQueryContext(),
-      enabled: true,
-    });
-
-    const ids = [
-      channel.beginFrame(),
-      channel.beginFrame(),
-      channel.beginFrame(),
-    ];
-
-    expect(ids).toEqual([1, 2, 3]);
-    expect(channel.currentFrameId()).toBe(3);
   });
 
   it('works with no context at all, reporting a bound', () => {

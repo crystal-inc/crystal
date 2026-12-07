@@ -17,36 +17,23 @@ const baseLayout: FlexLayout = {
   padding: { top: 8, right: 8, bottom: 8, left: 8 },
 };
 
-/** A top-level frame `a`, optionally auto layout, optionally inside one. */
-async function renderFrame({
-  autoLayout = true,
-  insideAutoLayout = false,
-}: { autoLayout?: boolean; insideAutoLayout?: boolean } = {}) {
+/** One top-level frame, with or without auto layout at mount. */
+async function renderFrame({ autoLayout = true } = {}) {
   const utils = await renderWithDoc(
     <PropertyPanelSelectionHarness ids={['a']} component={LayoutSection} />,
     {
       setup: (doc) => {
         const graph = attachLiveTestScene(doc).sceneGraph;
-        if (insideAutoLayout)
-          graph.addNode({
-            ...createTestNode('frame', {
-              children: { clipContent: true, flexLayout: baseLayout },
-            }),
-            id: 'parent',
-          });
-        graph.addNode(
-          {
-            ...createTestNode('frame', {
-              transform: { x: 0, y: 0, width: 200, height: 100 },
-              children: {
-                clipContent: true,
-                ...(autoLayout ? { flexLayout: baseLayout } : {}),
-              },
-            }),
-            id: 'a',
-          },
-          insideAutoLayout ? 'parent' : undefined,
-        );
+        graph.addNode({
+          ...createTestNode('frame', {
+            transform: { x: 0, y: 0, width: 200, height: 100 },
+            children: {
+              clipContent: true,
+              ...(autoLayout ? { flexLayout: baseLayout } : {}),
+            },
+          }),
+          id: 'a',
+        });
       },
     },
   );
@@ -54,6 +41,7 @@ async function renderFrame({
   utils.doc.undo.stopCapturing();
   return {
     ...utils,
+    graph,
     readBounds: () => graph.getNode('a')?.components.layoutChild?.bounds,
     readWidth: () => graph.getNode('a')?.components.transform.width,
   };
@@ -68,29 +56,36 @@ afterEach(() => {
 });
 
 describe('Layout section — min/max on an auto layout frame', () => {
-  it('offers size limits on a top-level auto layout frame, collapsed by default', async () => {
-    const { user } = await renderFrame();
-    expect(screen.queryByLabelText('Max width')).toBeNull();
-
-    await user.click(limitsToggle()!);
-
-    expect(screen.getByLabelText('Min width')).toBeTruthy();
-    expect(screen.getByLabelText('Max width')).toBeTruthy();
-    expect(screen.getByLabelText('Min height')).toBeTruthy();
-    expect(screen.getByLabelText('Max height')).toBeTruthy();
-  });
-
-  it('is not offered on a frame without auto layout', async () => {
-    await renderFrame({ autoLayout: false });
+  it('exposes one size-limit control as a plain frame becomes an auto-layout child and owner', async () => {
+    const { user, graph, readBounds } = await renderFrame({ autoLayout: false });
     expect(limitsToggle()).toBeNull();
-  });
 
-  it('offers the limits once on an auto layout frame that is also a layout child', async () => {
-    const { user, readBounds } = await renderFrame({ insideAutoLayout: true });
+    act(() => {
+      graph.addNode({
+        ...createTestNode('frame', {
+          children: { clipContent: true, flexLayout: baseLayout },
+        }),
+        id: 'parent',
+      });
+      graph.moveNode('a', 'parent');
+    });
+    expect(limitsToggle()).not.toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Auto layout settings' }),
+    ).toBeNull();
+
+    act(() => graph.updateComponent('a', 'children', { flexLayout: baseLayout }));
+    expect(graph.getNode('a')?.components.children?.flexLayout).toEqual(
+      baseLayout,
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Auto layout settings' }),
+      ).toBeTruthy(),
+    );
     expect(
       screen.getAllByRole('button', { name: 'Toggle size limits' }),
     ).toHaveLength(1);
-
     await user.click(limitsToggle()!);
     expect(screen.getAllByLabelText('Max width')).toHaveLength(1);
     const input = screen.getByLabelText('Max width');
@@ -99,14 +94,13 @@ describe('Layout section — min/max on an auto layout frame', () => {
     await waitFor(() => expect(readBounds()?.horizontal.max).toBe(150));
   });
 
-  it('offers the limits on a plain frame inside auto layout', async () => {
-    await renderFrame({ autoLayout: false, insideAutoLayout: true });
-    expect(limitsToggle()).not.toBeNull();
-  });
-
   it('writes a typed max width to the frame and clamps it, as one undo step', async () => {
     const { user, readBounds, readWidth, doc } = await renderFrame();
+    expect(screen.queryByLabelText('Max width')).toBeNull();
     await user.click(limitsToggle()!);
+    expect(screen.getByLabelText('Min width')).toBeTruthy();
+    expect(screen.getByLabelText('Min height')).toBeTruthy();
+    expect(screen.getByLabelText('Max height')).toBeTruthy();
     const before = doc.undo.undoStackLength;
 
     const input = screen.getByLabelText('Max width');

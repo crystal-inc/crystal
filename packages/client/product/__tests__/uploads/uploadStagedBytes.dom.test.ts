@@ -6,11 +6,12 @@ import {
   cookieAuthorization,
 } from '../features/auth/_requestAuthorization';
 
-// Vitest resolves the package's Node entry even in jsdom. Production Vite uses
-// the browser field, so exercise that same transport here.
-vi.mock('tus-js-client', async () =>
-  vi.importActual('tus-js-client/lib/browser/index.js'),
-);
+// The DOM runner resolves Tus's CommonJS Node main. The package's browser
+// table pairs that main with this compiled browser module, including XHR.
+vi.mock('tus-js-client', async () => {
+  const { createRequire } = await import('node:module');
+  return createRequire(import.meta.url)('tus-js-client/lib.es5/browser/index.js');
+});
 
 const sockets: Array<ReturnType<typeof createServer>> = [];
 afterEach(async () => {

@@ -174,6 +174,9 @@ describe('tokens canonical ops', () => {
       } as never,
     });
     expect(inserted.ok).toBe(true);
+    const originalShadow = structuredClone(
+      page.sceneGraph.getNode(inserted.data!.nodeId)!.components.effects!.effects[0]!,
+    );
 
     const result = await applyToken({
       nodeId: inserted.data!.nodeId,
@@ -182,11 +185,24 @@ describe('tokens canonical ops', () => {
     });
     expect(result.ok).toBe(true);
     const node = page.sceneGraph.getNode(inserted.data!.nodeId)!;
-    expect(node.components.effects!.effects).toMatchObject([
-      { referenceId: 'shadow-a', type: 'innerShadow', radius: 3 },
-    ]);
-    expect(node.components.effects!.effects).toHaveLength(1);
-    expect(Object.keys(node.components.valueSources!.sources)).toHaveLength(6);
+    const effects = node.components.effects!.effects;
+    expect(effects).toHaveLength(2);
+    expect(effects[0]).toEqual(originalShadow);
+    expect(effects[1]).toMatchObject({
+      referenceId: expect.any(String),
+      type: 'innerShadow',
+      radius: 3,
+      spread: -1,
+      offset: { x: 1, y: 2 },
+    });
+    const effectId = effects[1]!.referenceId;
+    expect(effectId).not.toBe(originalShadow.referenceId);
+    const sources = node.components.valueSources!.sources;
+    expect(Object.keys(sources)).toHaveLength(6);
+    expect(sources[`effect:${effectId}:radius`]).toEqual({
+      source: '{shadow.card}',
+      subField: 'radius',
+    });
   });
 
   it('clearTokenBinding returns ok for a node (even with no binding at that target)', async () => {

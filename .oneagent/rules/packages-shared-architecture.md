@@ -3,6 +3,8 @@ name: "@repo/shared architecture"
 description: "Architecture and API docs for @repo/shared"
 globs: "packages/shared/**"
 applyTo: "packages/shared/**"
+paths:
+  - "packages/shared/**"
 ---
 
 # @repo/shared

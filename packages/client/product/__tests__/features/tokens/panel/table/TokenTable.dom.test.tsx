@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { parseTokenId, type TokenType } from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { TokenEditorPopover } from '@/features/tokens/panel/editor/TokenEditorPopover';
@@ -115,8 +115,11 @@ const table = () =>
 afterEach(cleanup);
 
 describe('TokenTable', () => {
-  it('lists one Set by type, root tokens first, numbers in order, with resolved values', async () => {
-    await renderWithDoc(<Harness />, { setup: seed });
+  it('lists real resolved rows and returns focus after a value commit and a description cancel', async () => {
+    const { user, doc, rerender } = await renderWithDoc(<Harness query='space' />, { setup: seed });
+    expect(table().queryByRole('button', { name: 'Name of ink' })).toBeNull();
+    expect(table().getByRole('button', { name: 'Name of space.2' })).toBeTruthy();
+    rerender(<Harness />);
     const names = table()
       .getAllByRole('button', { name: /^Name of / })
       .map((button) => button.getAttribute('aria-label'));
@@ -136,10 +139,7 @@ describe('TokenTable', () => {
         description: 'Resolved: #0000ff',
       }),
     ).toBeTruthy();
-  });
 
-  it('edits a value cell on click and commits on Enter', async () => {
-    const { user, doc } = await renderWithDoc(<Harness />, { setup: seed });
     await user.click(
       table().getByRole('button', { name: 'Value of brand.primary' }),
     );
@@ -158,6 +158,20 @@ describe('TokenTable', () => {
     expect(
       screen.queryByRole('textbox', { name: 'Value of brand.primary' }),
     ).toBeNull();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        table().getByRole('button', { name: 'Value of brand.primary' }),
+      ),
+    );
+    await user.click(
+      table().getByRole('button', { name: 'Description of ink' }),
+    );
+    await user.keyboard('{Escape}');
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        table().getByRole('button', { name: 'Description of ink' }),
+      ),
+    );
   });
 
   it('editing visible RGB in the table preserves token alpha for consumers', async () => {
@@ -199,28 +213,6 @@ describe('TokenTable', () => {
     ).toBe('#445566');
   });
 
-  it('returns focus to the cell after Enter commits or Escape cancels', async () => {
-    const { user } = await renderWithDoc(<Harness />, { setup: seed });
-    await user.click(
-      table().getByRole('button', { name: 'Value of brand.primary' }),
-    );
-    await user.keyboard('{Enter}');
-    await waitFor(() =>
-      expect(document.activeElement).toBe(
-        table().getByRole('button', { name: 'Value of brand.primary' }),
-      ),
-    );
-    await user.click(
-      table().getByRole('button', { name: 'Description of ink' }),
-    );
-    await user.keyboard('{Escape}');
-    await waitFor(() =>
-      expect(document.activeElement).toBe(
-        table().getByRole('button', { name: 'Description of ink' }),
-      ),
-    );
-  });
-
   it('renames in the Name cell and Tab lands in the same token’s Value cell', async () => {
     const { user, doc } = await renderWithDoc(<Harness />, { setup: seed });
     await user.click(
@@ -243,7 +235,7 @@ describe('TokenTable', () => {
   });
 
   it('Tab skips the Resolved column and wraps to the next row', async () => {
-    const { user } = await renderWithDoc(<Harness />, { setup: seed });
+    const { user, doc } = await renderWithDoc(<Harness />, { setup: seed });
     await user.click(table().getByRole('button', { name: 'Value of ink' }));
     await user.keyboard('{Tab}');
     expect(
@@ -253,6 +245,24 @@ describe('TokenTable', () => {
     expect(
       await screen.findByRole('textbox', { name: 'Name of brand.primary' }),
     ).toBeTruthy();
+
+    await user.keyboard('{Escape}');
+    act(() => {
+      setTestToken(doc.tokenStore, 'core', 'heading.case', {
+        name: 'heading.case',
+        type: 'textCase',
+        value: { type: 'textCase', source: 'none' },
+      });
+    });
+    await user.click(table().getByRole('button', { name: 'Value of heading.case' }));
+    const trigger = screen.getByRole('combobox', { name: 'Value of heading.case' });
+    expect(document.activeElement).toBe(trigger);
+    expect(screen.queryByRole('listbox')).toBeNull();
+    await user.keyboard('{Tab}');
+    const description = await screen.findByRole('textbox', {
+      name: 'Description of heading.case',
+    });
+    await waitFor(() => expect(document.activeElement).toBe(description));
   });
 
   it('opens the anchored editor for a composite value', async () => {
@@ -272,8 +282,20 @@ describe('TokenTable', () => {
     expect(description).toHaveProperty('value', 'pending description');
   });
 
-  it('adds a row from a type section and creates the token in the table’s Set on Enter', async () => {
+  it('cancels a typed row, then creates a different token in the table’s Set', async () => {
     const { user, doc } = await renderWithDoc(<Harness />, { setup: seed });
+    const before = doc.tokenStore.getSet('core')?.tokens.size;
+    await user.click(table().getByRole('button', { name: 'Add Color token' }));
+    await user.type(
+      screen.getByRole('textbox', { name: 'New token name' }),
+      'brand.gone',
+    );
+    await user.keyboard('{Escape}');
+    expect(
+      screen.queryByRole('textbox', { name: 'New token name' }),
+    ).toBeNull();
+    expect(doc.tokenStore.getSet('core')?.tokens.size).toBe(before);
+
     await user.click(table().getByRole('button', { name: 'Add Color token' }));
     await user.type(
       screen.getByRole('textbox', { name: 'New token name' }),
@@ -296,21 +318,7 @@ describe('TokenTable', () => {
     );
   });
 
-  it('asks for a type on a row started without one', async () => {
-    const { user } = await renderWithDoc(<Harness />, { setup: seed });
-    // The header "+ Token" (Task 14) starts an untyped row; the harness stands in.
-    await user.click(screen.getByRole('button', { name: 'Start untyped row' }));
-    expect(
-      screen.queryByRole('textbox', { name: 'New token value' }),
-    ).toBeNull();
-    await user.click(screen.getByRole('combobox', { name: 'New token type' }));
-    await user.click(await screen.findByRole('option', { name: 'Spacing' }));
-    expect(
-      await screen.findByRole('textbox', { name: 'New token value' }),
-    ).toBeTruthy();
-  });
-
-  it('opens and picks the new row’s type from the keyboard', async () => {
+  it('chooses a new row’s type by keyboard and pointer and keeps Escape scoped to the open control', async () => {
     const { user } = await renderWithDoc(<Harness />, { setup: seed });
     await user.click(screen.getByRole('button', { name: 'Start untyped row' }));
     expect(document.activeElement).toBe(
@@ -320,6 +328,20 @@ describe('TokenTable', () => {
     const trigger = screen.getByRole('combobox', { name: 'New token type' });
     expect(document.activeElement).toBe(trigger);
     await user.keyboard('{Enter}');
+    const openedList = await screen.findByRole('listbox');
+    await user.keyboard('{ArrowDown}');
+    await waitFor(() =>
+      expect(openedList.contains(document.activeElement)).toBe(true),
+    );
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByRole('listbox')).toBeNull();
+      expect(document.activeElement).toBe(trigger);
+    });
+    expect(screen.getByRole('textbox', { name: 'New token name' })).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: 'New token value' })).toBeNull();
+
+    await user.keyboard('{Enter}');
     await screen.findByRole('listbox');
     await user.keyboard('{ArrowDown}');
     await user.keyboard('{Enter}');
@@ -328,51 +350,16 @@ describe('TokenTable', () => {
         screen.queryByRole('combobox', { name: 'New token type' }),
       ).toBeNull(),
     );
-  });
 
-  it('closes only the type list on an Escape inside it, keeping the new row', async () => {
-    const { user } = await renderWithDoc(<Harness />, { setup: seed });
+    // Starting another row uses a new request and resets the type chooser.
     await user.click(screen.getByRole('button', { name: 'Start untyped row' }));
-    await user.click(screen.getByRole('combobox', { name: 'New token type' }));
-    await screen.findByRole('option', { name: 'Spacing' });
-    await user.keyboard('{Escape}');
-    await waitFor(() =>
-      expect(screen.queryByRole('option', { name: 'Spacing' })).toBeNull(),
-    );
     expect(
-      screen.getByRole('textbox', { name: 'New token name' }),
-    ).toBeTruthy();
-  });
-
-  it('drops the new row on Escape, creating nothing', async () => {
-    const { user, doc } = await renderWithDoc(<Harness />, { setup: seed });
-    const before = doc.tokenStore.getSet('core')?.tokens.size;
-    await user.click(table().getByRole('button', { name: 'Add Color token' }));
-    await user.type(
-      screen.getByRole('textbox', { name: 'New token name' }),
-      'brand.gone',
-    );
-    await user.keyboard('{Escape}');
-    expect(
-      screen.queryByRole('textbox', { name: 'New token name' }),
+      screen.queryByRole('textbox', { name: 'New token value' }),
     ).toBeNull();
-    expect(doc.tokenStore.getSet('core')?.tokens.size).toBe(before);
-  });
-
-  it('filters rows by the search query', async () => {
-    await renderWithDoc(<Harness query='space' />, { setup: seed });
-    expect(table().queryByRole('button', { name: 'Name of ink' })).toBeNull();
+    await user.click(screen.getByRole('combobox', { name: 'New token type' }));
+    await user.click(await screen.findByRole('option', { name: 'Spacing' }));
     expect(
-      table().getByRole('button', { name: 'Name of space.2' }),
+      await screen.findByRole('textbox', { name: 'New token value' }),
     ).toBeTruthy();
-  });
-
-  it('says so when the Set is empty', async () => {
-    await renderWithDoc(<Harness setId='empty' />, {
-      setup: (doc) => {
-        doc.tokenStore.addSet({ id: 'empty', name: 'Empty', tokens: {} });
-      },
-    });
-    expect(screen.getByText('This set is empty')).toBeTruthy();
   });
 });

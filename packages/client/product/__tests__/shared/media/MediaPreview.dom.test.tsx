@@ -15,9 +15,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it('opens the original image in the shared modal and restores focus after Escape', async () => {
+it('zooms the original image, restores focus on Escape, and closes or reports failure when reopened', async () => {
   const user = userEvent.setup();
-  render(<FilePreview src='asset://photo' alt='Gym photo' />);
+  const onError = vi.fn();
+  render(<FilePreview src='asset://photo' alt='Gym photo' onError={onError} />);
   const trigger = screen.getByRole('button', { name: 'Open image: Gym photo' });
   await user.click(trigger);
   const dialog = screen.getByRole('dialog', { name: 'Gym photo' });
@@ -37,32 +38,28 @@ it('opens the original image in the shared modal and restores focus after Escape
   await user.keyboard('{Escape}');
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   await waitFor(() => expect(document.activeElement).toBe(trigger));
-});
 
-it('closes with the shared close control and safely dismisses an unavailable original', async () => {
-  const user = userEvent.setup();
-  const onError = vi.fn();
-  render(<FilePreview src='asset://photo' alt='Photo' onError={onError} />);
-  await user.click(screen.getByRole('button', { name: 'Open image: Photo' }));
-  await user.click(screen.getByRole('button', { name: 'Close image preview' }));
-  expect(screen.queryByRole('dialog')).toBeNull();
-  await user.click(screen.getByRole('button', { name: 'Open image: Photo' }));
-  fireEvent.error(within(screen.getByRole('dialog')).getByRole('img'));
+  await user.click(trigger);
+  const reopened = await screen.findByRole('dialog', { name: 'Gym photo' });
+  await user.click(within(reopened).getByRole('img'));
+  expect(screen.getByRole('dialog', { name: 'Gym photo' })).toBe(reopened);
+  await user.click(
+    within(reopened).getByRole('group', { name: 'Image viewport' }),
+  );
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+  await user.click(trigger);
+  await user.click(
+    await screen.findByRole('button', { name: 'Close image preview' }),
+  );
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(onError).not.toHaveBeenCalled();
+
+  await user.click(trigger);
+  const unavailable = await screen.findByRole('dialog', { name: 'Gym photo' });
+  fireEvent.error(within(unavailable).getByRole('img'));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(onError).toHaveBeenCalledOnce();
-});
-
-it('closes from the background while clicks on the image keep it open', async () => {
-  const user = userEvent.setup();
-  render(<FilePreview src='asset://photo' alt='Photo' />);
-  await user.click(screen.getByRole('button', { name: 'Open image: Photo' }));
-  const dialog = screen.getByRole('dialog', { name: 'Photo' });
-  await user.click(within(dialog).getByRole('img'));
-  expect(screen.getByRole('dialog', { name: 'Photo' })).toBeTruthy();
-  await user.click(
-    within(dialog).getByRole('group', { name: 'Image viewport' }),
-  );
-  expect(screen.queryByRole('dialog')).toBeNull();
 });
 
 it('controls video playback, seeking and mute, and pauses on dismissal', async () => {

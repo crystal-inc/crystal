@@ -98,17 +98,32 @@ afterEach(() => {
 });
 
 describe('useWorkspaceSummary', () => {
-  it('uses identity and workspace metadata independently of selected Team', async () => {
+  it('skips an absent workspace and reads selected metadata without requiring a team or visit', async () => {
     const fake = createFakeWorkspaceCatalog();
     const workspaceId = 'workspace-1' as WorkspaceId;
     const summary = workspaceSummary(workspaceId);
     vi.mocked(fake.catalog.getWorkspace).mockResolvedValue(summary);
     const harness = catalogHarness(contextValue(fake.catalog));
-    const { result } = renderHook(() => useWorkspaceSummary(workspaceId), {
+    const { result, rerender } = renderHook<
+      ReturnType<typeof useWorkspaceSummary>,
+      WorkspaceId | null
+    >((id) => useWorkspaceSummary(id), {
+      initialProps: null,
       wrapper: harness.wrapper,
     });
 
+    expect(result.current.fetchStatus).toBe('idle');
+    expect(fake.catalog.getWorkspace).not.toHaveBeenCalled();
+    expect(fake.catalog.getCurrentTeam).not.toHaveBeenCalled();
+    expect(fake.catalog.listWorkspaces).not.toHaveBeenCalled();
+
+    rerender(workspaceId);
     await waitFor(() => expect(result.current.data).toEqual(summary));
+    expect(fake.catalog.getWorkspace).toHaveBeenCalledExactlyOnceWith(
+      workspaceId,
+    );
+    expect(fake.catalog.getCurrentTeam).not.toHaveBeenCalled();
+    expect(fake.catalog.listWorkspaces).not.toHaveBeenCalled();
     expect(
       harness.queryClient.getQueryState(
         workspaceCatalogQueryKeys.workspaceSummary(
@@ -162,59 +177,31 @@ describe('useWorkspaceSummary', () => {
     );
   });
 
-  it('does not read the catalog for a null workspace id', () => {
+  it('distinguishes a missing workspace from a failed lookup when the requested file changes', async () => {
     const fake = createFakeWorkspaceCatalog();
-    const harness = catalogHarness(contextValue(fake.catalog));
-    const { result } = renderHook(() => useWorkspaceSummary(null), {
-      wrapper: harness.wrapper,
+    const missing = 'unknown-workspace' as WorkspaceId;
+    const failing = 'unreadable-workspace' as WorkspaceId;
+    const error = new Error('Unable to read workspace metadata');
+    vi.mocked(fake.catalog.getWorkspace).mockImplementation(async (id) => {
+      if (id === failing) throw error;
+      return null;
     });
-
-    expect(result.current.fetchStatus).toBe('idle');
-    expect(fake.catalog.getCurrentTeam).not.toHaveBeenCalled();
-    expect(fake.catalog.listWorkspaces).not.toHaveBeenCalled();
-  });
-
-  it('resolves a workspace directly without a visit or Team preference', async () => {
-    const fake = createFakeWorkspaceCatalog();
-    const workspaceId = 'workspace-1' as WorkspaceId;
-    const summary = workspaceSummary(workspaceId);
-    vi.mocked(fake.catalog.getWorkspace).mockResolvedValue(summary);
     const harness = catalogHarness(contextValue(fake.catalog));
-    const { result } = renderHook(() => useWorkspaceSummary(workspaceId), {
-      wrapper: harness.wrapper,
-    });
-
-    await waitFor(() => expect(result.current.data).toEqual(summary));
-    expect(fake.catalog.getWorkspace).toHaveBeenCalledWith(workspaceId);
-    expect(fake.catalog.listWorkspaces).not.toHaveBeenCalled();
-    expect(fake.catalog.getCurrentTeam).not.toHaveBeenCalled();
-  });
-
-  it('returns null without creating metadata for an unknown workspace id', async () => {
-    const fake = createFakeWorkspaceCatalog();
-    const workspaceId = 'unknown-workspace' as WorkspaceId;
-    const harness = catalogHarness(contextValue(fake.catalog));
-    const { result } = renderHook(() => useWorkspaceSummary(workspaceId), {
-      wrapper: harness.wrapper,
-    });
+    const { result, rerender } = renderHook(
+      (id: WorkspaceId) => useWorkspaceSummary(id),
+      { initialProps: missing, wrapper: harness.wrapper },
+    );
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toBeNull();
+    expect(fake.catalog.getWorkspace).toHaveBeenCalledExactlyOnceWith(missing);
     expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
-  });
 
-  it('surfaces a direct metadata lookup failure through the summary query', async () => {
-    const fake = createFakeWorkspaceCatalog();
-    const workspaceId = 'workspace-1' as WorkspaceId;
-    const error = new Error('Unable to read workspace metadata');
-    vi.mocked(fake.catalog.getWorkspace).mockRejectedValue(error);
-    const harness = catalogHarness(contextValue(fake.catalog));
-    const { result } = renderHook(() => useWorkspaceSummary(workspaceId), {
-      wrapper: harness.wrapper,
-    });
-
+    rerender(failing);
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(result.current.error).toBe(error);
+    expect(fake.catalog.getWorkspace).toHaveBeenCalledTimes(2);
+    expect(fake.catalog.getWorkspace).toHaveBeenLastCalledWith(failing);
     expect(fake.catalog.listWorkspaces).not.toHaveBeenCalled();
   });
 });

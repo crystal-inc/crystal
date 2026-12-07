@@ -5,30 +5,21 @@ import { Popover } from '../../src/containers/Popover';
 afterEach(cleanup);
 
 describe('<Popover focusTransparent>', () => {
-  it('does not steal focus from the anchor when mounted', () => {
+  it('keeps focus on the anchor and ignores pointer events', () => {
     const input = document.createElement('input');
     document.body.appendChild(input);
     input.focus();
-    render(
-      <Popover anchor={input} onClose={() => {}} focusTransparent>
-        contents
-      </Popover>,
-    );
-    expect(document.activeElement).toBe(input);
-    document.body.removeChild(input);
-  });
-
-  it('content has pointer-events: none when focusTransparent', () => {
-    const anchor = document.createElement('div');
-    document.body.appendChild(anchor);
-    render(
-      <Popover anchor={anchor} onClose={() => {}} focusTransparent>
-        contents
-      </Popover>,
-    );
-    const content = document.querySelector('[data-popover-content]') as HTMLElement | null;
-    expect(content).not.toBeNull();
-    expect(content!.style.pointerEvents).toBe('none');
-    document.body.removeChild(anchor);
+    try {
+      render(
+        <Popover anchor={input} onClose={() => {}} focusTransparent>
+          contents
+        </Popover>,
+      );
+      expect(document.activeElement).toBe(input);
+      const content = document.querySelector<HTMLElement>('[data-popover-content]');
+      expect(content?.style.pointerEvents).toBe('none');
+    } finally {
+      input.remove();
+    }
   });
 });

@@ -742,13 +742,14 @@ describe('PropertiesPanel — live authored edits', () => {
         normalX: 0,
         normalY: 1,
       }),
-      // The new frame's name, above it. Labels are no longer gated by LOD here;
-      // render-core shows one only where it fits (92f76b874).
+      // The held root frame also publishes its name above its live top edge.
       expect.objectContaining({
-        text: 'Frame 1',
+        text: created.name,
         anchorX: 0,
         anchorY: 0,
+        tangentX: 1,
         normalY: -1,
+        align: 'start',
         fitBasedVisibility: true,
       }),
     ]);

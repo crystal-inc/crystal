@@ -95,51 +95,51 @@ describe('ClipboardHandler reset boundary', () => {
     ]);
   });
 
-  it.each(['copy', 'cut', 'paste'] as const)(
-    'does not take %s already handled by another surface',
-    (type) => {
-      const captureOperationState = vi.fn(() => null);
-      const handler = new ClipboardHandler();
-      handlers.push(handler);
-      handler.init({
-        canvas: document.createElement('canvas'),
-        interactionTasks: new InteractionTaskScope(),
-        state: { captureOperationState },
-      } as unknown as SharedEngineContext);
+  it('leaves copy, cut and paste already handled by another surface alone', () => {
+    const captureOperationState = vi.fn(() => null);
+    const handler = new ClipboardHandler();
+    handlers.push(handler);
+    handler.init({
+      canvas: document.createElement('canvas'),
+      interactionTasks: new InteractionTaskScope(),
+      state: { captureOperationState },
+    } as unknown as SharedEngineContext);
+
+    for (const type of ['copy', 'cut', 'paste']) {
       const event = new Event(type, { cancelable: true });
       event.preventDefault();
       window.dispatchEvent(event);
-      expect(captureOperationState).not.toHaveBeenCalled();
-    },
-  );
+      expect(captureOperationState, type).not.toHaveBeenCalled();
+    }
+  });
 
-  it.each(['copy', 'cut', 'paste'] as const)(
-    'retains the editing surface ownership of %s when a transaction removes the target',
-    (type) => {
-      const captureOperationState = vi.fn(() => null);
-      const handler = new ClipboardHandler();
-      handlers.push(handler);
-      handler.init({
-        canvas: document.createElement('canvas'),
-        interactionTasks: new InteractionTaskScope(),
-        state: { captureOperationState },
-      } as unknown as SharedEngineContext);
-      const editor = document.createElement('div');
-      editor.contentEditable = 'true';
-      editor.setAttribute('contenteditable', 'true');
-      const target = editor.appendChild(document.createElement('p'));
-      document.body.append(editor);
-      target.addEventListener(type, () => target.remove());
-      try {
+  it('leaves clipboard events with the editing surface when a transaction removes the target', () => {
+    const captureOperationState = vi.fn(() => null);
+    const handler = new ClipboardHandler();
+    handlers.push(handler);
+    handler.init({
+      canvas: document.createElement('canvas'),
+      interactionTasks: new InteractionTaskScope(),
+      state: { captureOperationState },
+    } as unknown as SharedEngineContext);
+    const editor = document.createElement('div');
+    editor.contentEditable = 'true';
+    editor.setAttribute('contenteditable', 'true');
+    document.body.append(editor);
+
+    try {
+      for (const type of ['copy', 'cut', 'paste']) {
+        const target = editor.appendChild(document.createElement('p'));
+        target.addEventListener(type, () => target.remove());
         target.dispatchEvent(
           new Event(type, { bubbles: true, cancelable: true }),
         );
-        expect(captureOperationState).not.toHaveBeenCalled();
-      } finally {
-        editor.remove();
+        expect(captureOperationState, type).not.toHaveBeenCalled();
       }
-    },
-  );
+    } finally {
+      editor.remove();
+    }
+  });
 
   it('does not partially copy the concrete node in a mixed exact selection', () => {
     const graph = createStandaloneSceneGraph();
@@ -188,6 +188,7 @@ describe('ClipboardHandler reset boundary', () => {
       graph.addNode(node);
       const stored = graph.getNode(node.id);
       const selectedIds = new Set([node.id]);
+      const clearLock = vi.fn();
       const commitLabels: string[] = [];
       const interactionTasks = new InteractionTaskScope();
       const handler = new ClipboardHandler();
@@ -211,11 +212,12 @@ describe('ClipboardHandler reset boundary', () => {
             commitLabels.push(label);
             await action(graph, createTestSceneGraphsByPage(graph));
           },
-          clearLock: () => undefined,
-          deselect: (
-            target: Parameters<SharedEngineContext['state']['deselect']>[0],
+          clearLock,
+          select: (
+            targets: Parameters<SharedEngineContext['state']['select']>[0],
           ) => {
-            if (target.kind === 'node') selectedIds.delete(target.nodeId);
+            selectedIds.clear();
+            for (const id of nodeIdsFromTargets(targets)) selectedIds.add(id);
           },
         },
       } as unknown as SharedEngineContext);
@@ -224,17 +226,20 @@ describe('ClipboardHandler reset boundary', () => {
       Object.defineProperty(event, 'clipboardData', { value: { setData } });
 
       window.dispatchEvent(event);
+      await interactionTasks.awaitCurrentTasks();
       if (permission !== 'editable') {
-        await interactionTasks.awaitCurrentTasks();
         expect(graph.getNode(node.id)).toEqual(stored);
         expect(selectedIds).toEqual(new Set([node.id]));
         expect(commitLabels).toEqual([]);
+        expect(clearLock).not.toHaveBeenCalled();
         expect(getInternalClipboard()).toEqual([]);
         expect(setData).not.toHaveBeenCalled();
         expect(event.defaultPrevented).toBe(false);
         return;
       }
-      await vi.waitFor(() => expect(graph.getNode(node.id)).toBeUndefined());
+      expect(graph.getNode(node.id)).toBeUndefined();
+      expect(selectedIds.size).toBe(0);
+      expect(clearLock).toHaveBeenCalledExactlyOnceWith(node.id);
 
       expect(event.defaultPrevented).toBe(true);
       expect(setData).toHaveBeenCalledWith('text/plain', '');
@@ -452,6 +457,78 @@ describe('ClipboardHandler reset boundary', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(commit).not.toHaveBeenCalled();
+  });
+
+  it('cancels a pending image insertion and still places a later image', async () => {
+    const graph = createStandaloneSceneGraph();
+    const interactionTasks = new InteractionTaskScope();
+    const canvas = document.createElement('canvas');
+    canvas.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, width: 800, height: 600 }) as DOMRect;
+    mockedGetImageDimensions
+      .mockResolvedValueOnce({ width: 40, height: 20 })
+      .mockResolvedValueOnce({ width: 40, height: 20 });
+    let enteredRead!: () => void;
+    const reading = new Promise<void>((resolve) => {
+      enteredRead = resolve;
+    });
+    let releaseRead!: () => void;
+    const stageImage = vi
+      .fn(async (file: File) => file.name)
+      .mockImplementationOnce(
+        (file) =>
+          new Promise<string>((resolve) => {
+            releaseRead = () => resolve(file.name);
+            enteredRead();
+          }),
+      );
+    const commit = vi.fn(async (_label: string, write: () => void) => write());
+    const handler = new ClipboardHandler({ stageImage });
+    handlers.push(handler);
+    handler.init({
+      canvas,
+      interactionTasks,
+      state: {
+        getSelection: () => nodeSelection(),
+        getViewport: () => ({ x: 0, y: 0, scale: 1 }),
+        getGraph: () => graph,
+        select: () => {},
+        commit,
+      },
+    } as unknown as SharedEngineContext);
+
+    const pasteImage = (name: string) => {
+      const file = new File(['image'], name, { type: 'image/png' });
+      const event = new Event('paste', { cancelable: true });
+      Object.defineProperty(event, 'clipboardData', {
+        value: {
+          items: [{ kind: 'file', type: file.type, getAsFile: () => file }],
+        },
+      });
+      window.dispatchEvent(event);
+    };
+    pasteImage('cancelled.png');
+    await reading;
+    try {
+      handler.cancelPendingImagePastes();
+      pasteImage('next.png');
+      expect(graph.getRootIds()).toEqual([]);
+    } finally {
+      releaseRead();
+    }
+    await interactionTasks.awaitCurrentTasks();
+
+    expect(stageImage.mock.calls.map(([file]) => file.name)).toEqual([
+      'cancelled.png',
+      'next.png',
+    ]);
+    expect(commit).toHaveBeenCalledExactlyOnceWith(
+      'Add image',
+      expect.any(Function),
+    );
+    const roots = graph.getRootIds();
+    expect(roots).toHaveLength(1);
+    expect(graph.getNode(roots[0]!)?.components.image?.src).toBe('next.png');
   });
 
   it('settles a current-only Hug parent inside an external paste receipt', async () => {

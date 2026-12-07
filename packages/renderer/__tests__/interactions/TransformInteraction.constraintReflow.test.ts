@@ -194,9 +194,21 @@ describe('TransformInteraction — frame constraint children reflow LIVE during 
 
     const t = new TransformInteraction(ctx);
     resizeFrameWide(t);
-    await t.onPointerUp(ptr('pointerup', 200, 50));
+    const observed: number[][] = [];
+    const unsubscribe = graph.subscribeNodes(['f', 'a'], () => {
+      observed.push([
+        graph.getNode('f')!.components.transform.width,
+        graph.getNode('a')!.components.transform.x,
+      ]);
+    });
+    try {
+      await t.onPointerUp(ptr('pointerup', 200, 50));
+    } finally {
+      unsubscribe();
+    }
 
-    expect(commit).toHaveBeenCalledTimes(1);
+    expect(observed).toEqual([[200, 160]]);
+    expect(commit.mock.calls.map(([label]) => label)).toEqual(['Resize']);
     expect(graph.getNode('f')?.components.transform.width).toBe(200);
     expect(graph.getNode('a')?.components.transform.x).toBe(160);
     const versionAfterAtomic = graph.getVersion();

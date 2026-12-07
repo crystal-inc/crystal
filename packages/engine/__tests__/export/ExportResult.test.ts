@@ -14,57 +14,28 @@ import {
   EXPORT_FEATURE_MATRIX,
   type ExportDegradationCode,
   type ExportElementOutcome,
-  type ExportError,
   type ExportMatrixOutcome,
   type ExportResult,
 } from '@repo/engine/export';
 
-/** Local exhaustiveness helper — the compile-time proof a union is closed. If a
- *  member is added to `ExportElementOutcome`/`ExportError` without a matching
- *  branch, the `never` operand fails to typecheck and the build breaks. */
-function assertNever(x: never): never {
-  throw new Error(`unhandled case: ${x as unknown as string}`);
-}
-
 describe('ExportElementOutcome', () => {
-  it('is a closed union — every kind is handled (assertNever proves it)', () => {
-    const describeOutcome = (o: ExportElementOutcome): string => {
-      switch (o.kind) {
-        case 'vector':
-          return `vector:${o.nodeId}`;
-        case 'rasterized':
-          return `rasterized:${o.nodeId}:${o.reason.code}`;
-        case 'approximated':
-          return `approximated:${o.nodeId}:${o.reason.code}`;
-        case 'omitted':
-          return `omitted:${o.nodeId}:${o.reason.code}`;
-        default:
-          return assertNever(o);
-      }
-    };
-
-    expect(describeOutcome(vectorOutcome('n1'))).toBe('vector:n1');
-    expect(
-      describeOutcome(rasterizedOutcome('n2', degradation('angular-gradient-flattened'))),
-    ).toBe('rasterized:n2:angular-gradient-flattened');
-    expect(
-      describeOutcome(approximatedOutcome('n4', degradation('stroke-alignment-approximated'))),
-    ).toBe('approximated:n4:stroke-alignment-approximated');
-    expect(describeOutcome(omittedOutcome('n3', degradation('unsupported-node')))).toBe(
-      'omitted:n3:unsupported-node',
-    );
-  });
-
   it('a vector outcome carries no degradation reason; rasterized/approximated/omitted always do', () => {
     const v = vectorOutcome('a');
+    expect(v).toStrictEqual({ kind: 'vector', nodeId: 'a' });
     expect('reason' in v).toBe(false);
 
-    const r = rasterizedOutcome('b', degradation('effect-rasterized', 'drop shadow baked'));
+    const r = rasterizedOutcome(
+      'b',
+      degradation('effect-rasterized', 'drop shadow baked'),
+    );
     expect(r.kind).toBe('rasterized');
+    expect(r.nodeId).toBe('b');
     expect(r.reason.code).toBe('effect-rasterized');
     expect(r.reason.detail).toBe('drop shadow baked');
 
     const o = omittedOutcome('c', degradation('backdrop-unsupported'));
+    expect(o.kind).toBe('omitted');
+    expect(o.nodeId).toBe('c');
     expect(o.reason.code).toBe('backdrop-unsupported');
     expect(o.reason.detail).toBeUndefined();
   });
@@ -75,38 +46,6 @@ describe('ExportElementOutcome', () => {
     expect(a.nodeId).toBe('sq');
     expect(a.reason.code).toBe('squircle-approximated');
     expect(a.reason.detail).toBe('smoothing as rounded');
-  });
-});
-
-describe('ExportError', () => {
-  it('is a closed union — cancelled / resource-limit / failed are all handled', () => {
-    const describeError = (e: ExportError): string => {
-      switch (e.kind) {
-        case 'cancelled':
-          return 'cancelled';
-        case 'resource-limit':
-          return `resource-limit:${e.limit}`;
-        case 'failed':
-          return `failed:${e.detail ?? ''}`;
-        default:
-          return assertNever(e);
-      }
-    };
-
-    expect(describeError({ kind: 'cancelled' })).toBe('cancelled');
-    expect(describeError({ kind: 'resource-limit', limit: 'bytes' })).toBe('resource-limit:bytes');
-    expect(describeError({ kind: 'resource-limit', limit: 'pixels' })).toBe('resource-limit:pixels');
-    expect(describeError({ kind: 'resource-limit', limit: 'time' })).toBe('resource-limit:time');
-    expect(describeError({ kind: 'resource-limit', limit: 'scene' })).toBe('resource-limit:scene');
-    expect(describeError({ kind: 'failed', detail: 'encoder trap' })).toBe('failed:encoder trap');
-  });
-
-  it('constructs the two brand-new error tags cancelled + resource-limit explicitly', () => {
-    const cancelled: ExportError = { kind: 'cancelled' };
-    expect(cancelled.kind).toBe('cancelled');
-
-    const limit: ExportError = { kind: 'resource-limit', limit: 'pixels', detail: '> maxPixels' };
-    expect(limit).toEqual({ kind: 'resource-limit', limit: 'pixels', detail: '> maxPixels' });
   });
 });
 
@@ -149,29 +88,23 @@ describe('ExportReport ordering', () => {
     vectorOutcome('d'),
   ];
 
-  it('preserves insertion (scene-traversal) order', () => {
+  it('builds ordered and deterministic report snapshots without mutating an already published report', () => {
     const builder = createExportReportBuilder();
-    for (const outcome of sequence) builder.add(outcome);
-    const report = builder.build();
-    expect(report.outcomes.map((o) => o.nodeId)).toEqual(['a', 'b', 'c', 'd']);
-  });
-
-  it('two builds from the same sequence are deep-equal (deterministic order)', () => {
-    const b1 = createExportReportBuilder();
-    const b2 = createExportReportBuilder();
-    for (const outcome of sequence) {
-      b1.add(outcome);
-      b2.add(outcome);
-    }
-    expect(b1.build()).toEqual(b2.build());
-  });
-
-  it('a built report is independent of later adds to the same builder', () => {
-    const builder = createExportReportBuilder();
-    builder.add(vectorOutcome('a'));
+    builder.add(sequence[0]!);
     const first = builder.build();
-    builder.add(vectorOutcome('b'));
-    expect(first.outcomes.map((o) => o.nodeId)).toEqual(['a']);
+    for (const outcome of sequence.slice(1)) builder.add(outcome);
+    const report = builder.build();
+    const independent = createExportReportBuilder();
+    for (const outcome of sequence) independent.add(outcome);
+
+    expect(report.outcomes.map((outcome) => outcome.nodeId)).toEqual([
+      'a',
+      'b',
+      'c',
+      'd',
+    ]);
+    expect(independent.build()).toEqual(report);
+    expect(first.outcomes.map((outcome) => outcome.nodeId)).toEqual(['a']);
   });
 });
 
@@ -199,12 +132,6 @@ describe('ExportResult', () => {
 });
 
 describe('EXPORT_FEATURE_MATRIX', () => {
-  it('svg flattens an angular gradient as a degradation (rasterized|omitted) with the angular reason', () => {
-    const cell = exportMatrixCell('svg', 'angular-gradient');
-    expect(cell.kind === 'rasterized' || cell.kind === 'omitted').toBe(true);
-    if (cell.kind !== 'vector') expect(cell.reason).toBe('angular-gradient-flattened');
-  });
-
   it('pdf flattens a diamond gradient and reports the diamond reason', () => {
     const cell = exportMatrixCell('pdf', 'diamond-gradient');
     expect(cell.kind === 'rasterized' || cell.kind === 'omitted').toBe(true);

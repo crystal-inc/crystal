@@ -2,39 +2,38 @@ import { describe, it, expect, vi } from 'vitest';
 import { parseStyleSheet, matchDeclarations, classesOf } from '../../src/svg-import/styleSheet';
 
 describe('parseStyleSheet', () => {
-  it('parses a single class rule', () => {
-    const rules = parseStyleSheet('.a { fill: red; stroke: blue; }');
-    expect(rules).toHaveLength(1);
-    expect(rules[0]!.selectors).toEqual([{ type: 'class', name: 'a' }]);
-    expect(rules[0]!.declarations).toEqual({ fill: 'red', stroke: 'blue' });
-  });
-
-  it('parses element, id, universal selectors', () => {
-    const rules = parseStyleSheet('path { fill:red; } #ring { stroke:blue; } * { opacity:0.5; }');
-    expect(rules[0]!.selectors).toEqual([{ type: 'element', name: 'path' }]);
-    expect(rules[1]!.selectors).toEqual([{ type: 'id', name: 'ring' }]);
-    expect(rules[2]!.selectors).toEqual([{ type: 'universal' }]);
-  });
-
-  it('expands comma-separated selector lists', () => {
-    const rules = parseStyleSheet('.a, .b, path { fill: red; }');
-    expect(rules).toHaveLength(1);
-    expect(rules[0]!.selectors).toEqual([
-      { type: 'class', name: 'a' },
-      { type: 'class', name: 'b' },
-      { type: 'element', name: 'path' },
+  it('emits every supported top-level selector and omits comments and empty rules', () => {
+    const rules = parseStyleSheet(`
+      /* leading */ .a { /* inside */ fill: red; stroke: blue; } /* trailing */
+      .empty {}
+      PATH { fill: red; }
+      #ring { stroke: blue; }
+      * { opacity: 0.5; }
+      .a, .b, path { fill: red; }
+    `);
+    expect(rules).toEqual([
+      {
+        selectors: [{ type: 'class', name: 'a' }],
+        declarations: { fill: 'red', stroke: 'blue' },
+      },
+      {
+        selectors: [{ type: 'element', name: 'path' }],
+        declarations: { fill: 'red' },
+      },
+      {
+        selectors: [{ type: 'id', name: 'ring' }],
+        declarations: { stroke: 'blue' },
+      },
+      { selectors: [{ type: 'universal' }], declarations: { opacity: '0.5' } },
+      {
+        selectors: [
+          { type: 'class', name: 'a' },
+          { type: 'class', name: 'b' },
+          { type: 'element', name: 'path' },
+        ],
+        declarations: { fill: 'red' },
+      },
     ]);
-  });
-
-  it('strips CSS comments', () => {
-    const rules = parseStyleSheet('/* leading */ .a { /* inside */ fill: red; } /* trailing */');
-    expect(rules).toHaveLength(1);
-    expect(rules[0]!.declarations).toEqual({ fill: 'red' });
-  });
-
-  it('lower-cases element selector names', () => {
-    const rules = parseStyleSheet('PATH { fill: red; }');
-    expect(rules[0]!.selectors).toEqual([{ type: 'element', name: 'path' }]);
   });
 
   it('reports complex selectors via onComplex and drops the rule', () => {
@@ -62,64 +61,41 @@ describe('parseStyleSheet', () => {
     expect(rules).toHaveLength(1);
     expect(rules[0]!.selectors).toEqual([{ type: 'class', name: 'a' }]);
   });
-
-  it('drops rules with empty declaration body', () => {
-    const rules = parseStyleSheet('.a {} .b { fill: red; }');
-    expect(rules).toHaveLength(1);
-    expect(rules[0]!.selectors).toEqual([{ type: 'class', name: 'b' }]);
-  });
 });
 
 describe('matchDeclarations', () => {
-  const rules = parseStyleSheet(`
-    * { opacity: 0.5; }
-    path { fill: red; }
-    .accent { fill: blue; }
-    #ring { stroke: green; }
-    .accent { stroke-width: 3; }
-  `);
-
-  it('applies universal selectors to anything', () => {
-    const m = matchDeclarations(rules, { name: 'rect', classes: [] });
-    expect(m).toMatchObject({ opacity: '0.5' });
-  });
-
-  it('matches by element name', () => {
-    const m = matchDeclarations(rules, { name: 'path', classes: [] });
-    expect(m).toMatchObject({ fill: 'red' });
-  });
-
-  it('matches by class', () => {
-    const m = matchDeclarations(rules, { name: 'path', classes: ['accent'] });
-    // class .accent overrides element-rule fill because class rule comes later
-    expect(m.fill).toBe('blue');
-    expect(m['stroke-width']).toBe('3');
-  });
-
-  it('matches by id', () => {
-    const m = matchDeclarations(rules, { name: 'path', id: 'ring', classes: [] });
-    expect(m.stroke).toBe('green');
-  });
-
-  it('returns empty bag when no rule matches', () => {
-    expect(matchDeclarations([], { name: 'path', classes: [] })).toEqual({});
-  });
-
-  it('last matching rule wins (source order)', () => {
-    const r = parseStyleSheet('.a { fill: red; } .a { fill: blue; }');
-    const m = matchDeclarations(r, { name: 'path', classes: ['a'] });
-    expect(m.fill).toBe('blue');
+  it('applies matching rules only, taking the last declaration for a shared property', () => {
+    const rules = parseStyleSheet(`
+      * { opacity: 0.5; }
+      path { fill: red; }
+      .accent { fill: red; }
+      .accent { fill: blue; }
+      #ring { stroke: green; }
+      .accent { stroke-width: 3; }
+    `);
+    expect([
+      matchDeclarations(rules, { name: 'rect', classes: [] }),
+      matchDeclarations(rules, { name: 'path', classes: [] }),
+      matchDeclarations(rules, { name: 'path', classes: ['accent'] }),
+      matchDeclarations(rules, { name: 'path', id: 'ring', classes: [] }),
+      matchDeclarations([], { name: 'path', classes: [] }),
+    ]).toEqual([
+      { opacity: '0.5' },
+      { opacity: '0.5', fill: 'red' },
+      { opacity: '0.5', fill: 'blue', 'stroke-width': '3' },
+      { opacity: '0.5', fill: 'red', stroke: 'green' },
+      {},
+    ]);
   });
 });
 
 describe('classesOf', () => {
-  it('splits on whitespace', () => {
-    expect(classesOf('a b  c')).toEqual(['a', 'b', 'c']);
-  });
-
-  it('returns empty for missing class attr', () => {
-    expect(classesOf(undefined)).toEqual([]);
-    expect(classesOf('')).toEqual([]);
-    expect(classesOf('   ')).toEqual([]);
+  it('splits nonempty values on whitespace and gives blank attributes no classes', () => {
+    expect(['a b  c', undefined, '', '   '].map(classesOf)).toEqual([
+      ['a', 'b', 'c'],
+      [],
+      [],
+      [],
+    ]);
   });
 });

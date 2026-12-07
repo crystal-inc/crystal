@@ -1,12 +1,15 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, screen } from '@testing-library/react';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { renderWithDoc } from '../../../../../_test-utils';
 import {
   attachSceneGraph,
   useSceneStore,
 } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
+import {
+  createSceneSelection,
+  sceneSelectionNodeIds,
+} from '@/features/editor/core/selection/sceneSelection';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 import {
   useCustomFramePresetsStore,
@@ -65,64 +68,47 @@ function frameSizes(doc: Awaited<ReturnType<typeof renderPanel>>['doc']) {
 }
 
 describe('Custom frame presets', () => {
-  it('reports an empty Custom group', async () => {
-    const { user } = await renderPanel();
+  it('opens and focuses a draft from the collapsed group, then creates the selected size', async () => {
+    const { user, doc } = await renderPanel();
 
-    await user.click(screen.getByRole('button', { name: 'Custom' }));
-
-    expect(screen.getByText('No custom sizes')).toBeTruthy();
-  });
-
-  it('expands the collapsed Custom group when its + is clicked', async () => {
-    const { user } = await renderPanel();
-
-    // The panel opens on Desktop, so Custom is collapsed and `Section` renders no
-    // body. One click has to do both jobs — expand the group AND start the
-    // entry — or the form is mounted somewhere the user cannot see it.
+    // The panel opens on Desktop. The + must open the group and start a draft.
     expect(
       screen.getByRole('button', { name: 'Custom', expanded: false }),
     ).toBeTruthy();
-
     await openDraft(user);
-
     expect(
       screen.getByRole('button', { name: 'Custom', expanded: true }),
     ).toBeTruthy();
-    expect(screen.getByLabelText('Name')).toBeTruthy();
-  });
 
-  it('focuses the name field so the draft can be typed straight away', async () => {
-    const { user } = await renderPanel();
-
-    await openDraft(user);
-    // No click on a field first: the `+` has to hand focus to the form, or the
-    // keystrokes go to the button the user just pressed.
+    // No click on a field first: the + must hand focus to the form.
+    const name = screen.getByLabelText('Name') as HTMLInputElement;
+    expect(document.activeElement).toBe(name);
     await user.keyboard('Hero');
+    expect(name.value).toBe('Hero');
 
-    expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe(
-      'Hero',
-    );
-  });
-
-  it('adds a named size and makes it usable', async () => {
-    const { user, doc } = await renderPanel();
-
-    await openDraft(user);
-    await user.type(screen.getByLabelText('Name'), 'Hero');
     await user.type(screen.getByLabelText('Width'), '1200');
     await user.type(screen.getByLabelText('Height'), '400');
     await user.keyboard('{Enter}');
 
-    const row = await screen.findByRole('button', {
-      name: /^Hero 1200 × 400$/,
-    });
-    // A committed draft closes: leaving it open would stack a second empty form
-    // under the row the user just created.
+    await screen.findByRole('button', { name: /^Hero 1200 × 400$/ });
     expect(screen.queryByLabelText('Name')).toBeNull();
 
-    await user.click(row);
+    await user.type(screen.getByLabelText('Search sizes'), 'hero');
+    expect(screen.queryByRole('button', { name: 'Phone' })).toBeNull();
+    act(() => useToolStore.getState().setTool('frame'));
+    expect(useToolStore.getState().activeTool).toBe('frame');
+    await user.click(screen.getByRole('button', { name: /^Hero 1200 × 400$/ }));
 
-    expect(frameSizes(doc)).toEqual([[1200, 400]]);
+    await waitFor(() => {
+      expect(frameSizes(doc)).toEqual([[1200, 400]]);
+      const frame = [
+        ...doc.getPages()[0]!.sceneGraph.getAllNodes().values(),
+      ].find((node) => node.type === 'frame')!;
+      expect([
+        ...sceneSelectionNodeIds(useSelectionStore.getState().selection),
+      ]).toEqual([frame.id]);
+      expect(useToolStore.getState().activeTool).toBe('move');
+    });
   });
 
   it('names an unnamed size after its dimensions', async () => {
@@ -144,31 +130,17 @@ describe('Custom frame presets', () => {
     );
   });
 
-  it('keeps the draft and flags the field when a dimension is unusable', async () => {
+  it('keeps an invalid draft and clears its marker only when the flagged field is fixed', async () => {
     const { user } = await renderPanel();
 
     await openDraft(user);
     await user.type(screen.getByLabelText('Width'), 'wide');
     await user.type(screen.getByLabelText('Height'), '400');
     await user.keyboard('{Enter}');
-
     expect(screen.getByLabelText('Width').getAttribute('aria-invalid')).toBe(
       'true',
     );
-    expect(screen.getByLabelText('Width')).toBeTruthy();
     expect(useCustomFramePresetsStore.getState().presets).toHaveLength(0);
-  });
-
-  it('clears the invalid marker when the flagged field is fixed', async () => {
-    const { user } = await renderPanel();
-
-    await openDraft(user);
-    await user.type(screen.getByLabelText('Width'), 'wide');
-    await user.type(screen.getByLabelText('Height'), '400');
-    await user.keyboard('{Enter}');
-    expect(screen.getByLabelText('Width').getAttribute('aria-invalid')).toBe(
-      'true',
-    );
 
     // Editing the OTHER dimension must leave the marker alone — the width is
     // still unusable, so unflagging it here would drop the only feedback the
@@ -206,6 +178,9 @@ describe('Custom frame presets', () => {
   it('does not reopen a draft the collapsed group threw away', async () => {
     const { user } = await renderPanel();
 
+    await user.click(screen.getByRole('button', { name: 'Custom' }));
+    expect(screen.getByText('No custom sizes')).toBeTruthy();
+
     await openDraft(user);
     await user.type(screen.getByLabelText('Name'), 'Hero');
 
@@ -237,33 +212,13 @@ describe('Custom frame presets', () => {
     expect(screen.getByText('No custom sizes')).toBeTruthy();
   });
 
-  it('removes a size without creating a frame', async () => {
-    const { user, doc } = await renderPanel();
-
-    await openDraft(user);
-    await user.type(screen.getByLabelText('Name'), 'Hero');
-    await user.type(screen.getByLabelText('Width'), '1200');
-    await user.type(screen.getByLabelText('Height'), '400');
-    await user.keyboard('{Enter}');
-    await screen.findByRole('button', { name: /^Hero 1200 × 400$/ });
-
-    await user.click(screen.getByRole('button', { name: 'Remove Hero' }));
-
-    expect(
-      screen.queryByRole('button', { name: /^Hero 1200 × 400$/ }),
-    ).toBeNull();
-    // The remove control sits BESIDE the row button, never inside it — a click
-    // that also reached the row would leave a frame behind.
-    expect(frameSizes(doc)).toEqual([]);
-  });
-
-  it('removes only the size whose control was clicked', async () => {
+  it('removes only the chosen size without creating a frame', async () => {
     seed(
       { name: 'Hero', width: 1200, height: 400 },
       { name: 'Wide', width: 1600, height: 1000 },
       { name: 'Tall', width: 500, height: 1600 },
     );
-    const { user } = await renderPanel();
+    const { user, doc } = await renderPanel();
     await user.click(screen.getByRole('button', { name: 'Custom' }));
 
     // The MIDDLE size, so a control wired to the first entry, the last entry, or
@@ -282,69 +237,33 @@ describe('Custom frame presets', () => {
     expect(
       useCustomFramePresetsStore.getState().presets.map(({ name }) => name),
     ).toEqual(['Hero', 'Tall']);
+    // Removing a size must never also invoke the adjacent create action.
+    expect(frameSizes(doc)).toEqual([]);
   });
 
-  it('includes custom sizes in search results', async () => {
-    const { user } = await renderPanel();
-
-    await openDraft(user);
-    await user.type(screen.getByLabelText('Name'), 'Hero');
-    await user.type(screen.getByLabelText('Width'), '1200');
-    await user.type(screen.getByLabelText('Height'), '400');
-    await user.keyboard('{Enter}');
-    await screen.findByRole('button', { name: /^Hero 1200 × 400$/ });
-
-    await user.type(screen.getByLabelText('Search sizes'), 'hero');
-
-    expect(
-      screen.getByRole('button', { name: /^Hero 1200 × 400$/ }),
-    ).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Phone' })).toBeNull();
-  });
-
-  it('hides the custom sizes a query misses', async () => {
+  it('filters custom rows and built-in groups without reporting a false miss', async () => {
     seed(
       { name: 'Hero', width: 1200, height: 400 },
       { name: 'Wide', width: 1600, height: 1000 },
     );
     const { user } = await renderPanel();
+    const search = screen.getByLabelText('Search sizes');
 
-    await user.type(screen.getByLabelText('Search sizes'), 'hero');
+    await user.type(search, 'hero');
 
     expect(
       screen.getByRole('button', { name: /^Hero 1200 × 400$/ }),
     ).toBeTruthy();
-    // A group that renders its rows unfiltered would still show this one.
     expect(
       screen.queryByRole('button', { name: /^Wide 1600 × 1000$/ }),
     ).toBeNull();
-  });
-
-  it('does not report a miss when only a custom size matches', async () => {
-    seed({ name: 'Hero', width: 1200, height: 400 });
-    const { user } = await renderPanel();
-
-    await user.type(screen.getByLabelText('Search sizes'), 'hero');
-
-    // No built-in size is named "hero", so a panel that judges emptiness by the
-    // built-in groups alone prints "nothing found" directly above a found row.
+    expect(screen.queryByRole('button', { name: 'Phone' })).toBeNull();
     expect(screen.queryByText('No sizes match')).toBeNull();
-    expect(
-      screen.getByRole('button', { name: /^Hero 1200 × 400$/ }),
-    ).toBeTruthy();
-  });
 
-  it('does not match every custom size for a query with no digits', async () => {
-    seed(
-      { name: 'Hero', width: 1200, height: 400 },
-      { name: 'Wide', width: 1600, height: 1000 },
-    );
-    const { user } = await renderPanel();
-
-    // `x` is a substring of the `WxH` spelling of every size, so a hand-rolled
-    // `includes` filter over the custom list turns this query into
-    // "show everything" for user-defined sizes only.
-    await user.type(screen.getByLabelText('Search sizes'), 'x');
+    await user.clear(search);
+    // The dimension spelling of every size contains x. A name-only query
+    // must not match that spelling.
+    await user.type(search, 'x');
 
     expect(screen.queryByRole('button', { name: 'Custom' })).toBeNull();
     expect(
@@ -353,7 +272,6 @@ describe('Custom frame presets', () => {
     expect(
       screen.queryByRole('button', { name: /^Wide 1600 × 1000$/ }),
     ).toBeNull();
-    // The query did reach the filter: the built-in name hits are still listed.
     expect(
       screen.getByRole('button', { name: /^X post 1600 × 900$/ }),
     ).toBeTruthy();

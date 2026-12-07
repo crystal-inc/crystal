@@ -341,79 +341,43 @@ describe('Undo', () => {
     await doc.destroy();
   });
 
-  it('peekUndoLabel returns label of top stack item', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
+  it('reports labels and depths, clears redo alone, and can clear both stacks', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'undo-inspect-and-clear' });
     const page = doc.getPages()[0]!;
-    await doc.atomic('First', () => page.sceneGraph.addNode(rect('n1')));
-    await doc.atomic('Second', () => page.sceneGraph.addNode(rect('n2')));
-    expect(doc.undo.peekUndoLabel()).toBe('Second');
-    doc.undo.undo();
-    expect(doc.undo.peekUndoLabel()).toBe('First');
-    expect(doc.undo.peekRedoLabel()).toBe('Second');
-    await doc.destroy();
-  });
+    try {
+      expect(doc.undo.undoStackLength).toBe(0);
+      await doc.atomic('First', () => page.sceneGraph.addNode(rect('n1')));
+      expect(doc.undo.undoStackLength).toBe(1);
+      await doc.atomic('Second', () => page.sceneGraph.addNode(rect('n2')));
+      expect(doc.undo.undoStackLength).toBe(2);
+      expect(doc.undo.peekUndoLabel()).toBe('Second');
 
-  it('undoStackLength reflects the current undo stack depth', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'undo-len' });
-    const page = doc.getPages()[0]!;
-    expect(doc.undo.undoStackLength).toBe(0);
-    await doc.atomic('a', () => {
-      page.sceneGraph.addNode(rect('n1'));
-    });
-    expect(doc.undo.undoStackLength).toBe(1);
-    await doc.atomic('b', () => {
-      page.sceneGraph.addNode(rect('n2'));
-    });
-    expect(doc.undo.undoStackLength).toBe(2);
-    doc.undo.undo();
-    expect(doc.undo.undoStackLength).toBe(1);
-    await doc.destroy();
-  });
+      doc.undo.undo();
+      expect(doc.undo.undoStackLength).toBe(1);
+      expect(doc.undo.peekUndoLabel()).toBe('First');
+      expect(doc.undo.peekRedoLabel()).toBe('Second');
 
-  it('clearRedo drops all redo entries without touching undo stack', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'undo-clear-redo' });
-    const page = doc.getPages()[0]!;
-    // Add three items, undo the last two so the undo stack still has one
-    // and the redo stack has two. clearRedo must drop redo but keep undo.
-    await doc.atomic('a', () => {
-      page.sceneGraph.addNode(rect('n1'));
-    });
-    await doc.atomic('b', () => {
-      page.sceneGraph.addNode(rect('n2'));
-    });
-    await doc.atomic('c', () => {
-      page.sceneGraph.addNode(rect('n3'));
-    });
-    doc.undo.undo();
-    doc.undo.undo();
-    expect(doc.undo.canRedo()).toBe(true);
-    expect(doc.undo.undoStackLength).toBe(1);
+      doc.undo.redo();
+      await doc.atomic('Third', () => page.sceneGraph.addNode(rect('n3')));
+      doc.undo.undo();
+      doc.undo.undo();
+      expect(doc.undo.canRedo()).toBe(true);
+      expect(doc.undo.undoStackLength).toBe(1);
 
-    doc.undo.clearRedo();
+      doc.undo.clearRedo();
+      expect(doc.undo.canRedo()).toBe(false);
+      expect(doc.undo.undoStackLength).toBe(1);
 
-    expect(doc.undo.canRedo()).toBe(false);
-    // Critical: undo stack must NOT be cleared by clearRedo.
-    expect(doc.undo.undoStackLength).toBe(1);
-    await doc.destroy();
-  });
+      await doc.atomic('Fourth', () => page.sceneGraph.addNode(rect('n4')));
+      doc.undo.undo();
+      expect(doc.undo.canUndo()).toBe(true);
+      expect(doc.undo.canRedo()).toBe(true);
 
-  it('clear drops both undo and redo history', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'undo-clear-all' });
-    const page = doc.getPages()[0]!;
-    await doc.atomic('a', () => {
-      page.sceneGraph.addNode(rect('n1'));
-    });
-    await doc.atomic('b', () => {
-      page.sceneGraph.addNode(rect('n2'));
-    });
-    doc.undo.undo();
-    expect(doc.undo.canUndo()).toBe(true);
-    expect(doc.undo.canRedo()).toBe(true);
-
-    doc.undo.clear();
-
-    expect(doc.undo.canUndo()).toBe(false);
-    expect(doc.undo.canRedo()).toBe(false);
-    await doc.destroy();
+      doc.undo.clear();
+      expect(doc.undo.canUndo()).toBe(false);
+      expect(doc.undo.canRedo()).toBe(false);
+    } finally {
+      await doc.destroy();
+    }
   });
 });

@@ -1,89 +1,49 @@
-// packages/renderer/__tests__/core/RenderScheduler.test.ts
-import { describe, it, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { RenderScheduler } from '../../src/core/RenderScheduler';
 
 describe('RenderScheduler', () => {
-  it('starts idle — does not run, does not keep looping', () => {
-    const s = new RenderScheduler();
-    expect(s.shouldRun(true, false)).toBe(false);
-    expect(s.shouldKeepLooping(false)).toBe(false);
+  it('sleeps until dirty work is present and only re-arms for pending work', () => {
+    const scheduler = new RenderScheduler();
+    expect(scheduler.shouldRun(true, false)).toBe(false);
+    expect(scheduler.shouldKeepLooping(false)).toBe(false);
+    expect(scheduler.shouldRun(false, false)).toBe(true);
+    expect(scheduler.shouldRun(true, true)).toBe(true);
+    expect(scheduler.shouldKeepLooping(true)).toBe(true);
+    expect(scheduler.shouldKeepLooping(false)).toBe(false);
   });
 
-  it('invalidate → shouldRun true → consume → sleeps', () => {
-    const s = new RenderScheduler();
-    s.invalidate();
-    expect(s.needsRender).toBe(true);
-    expect(s.shouldRun(true, false)).toBe(true);
+  it('consumes a one-shot render and retains a new request arriving during it', () => {
+    const scheduler = new RenderScheduler();
+    scheduler.invalidate();
+    expect(scheduler.needsRender).toBe(true);
+    expect(scheduler.shouldRun(true, false)).toBe(true);
+    scheduler.consumeRender();
+    expect(scheduler.needsRender).toBe(false);
+    expect(scheduler.shouldKeepLooping(true)).toBe(true);
+    expect(scheduler.shouldKeepLooping(false)).toBe(false);
 
-    s.consumeRender();
-    expect(s.needsRender).toBe(false);
-    // Nothing else queued → goes back to sleep.
-    expect(s.shouldKeepLooping(false)).toBe(false);
+    scheduler.invalidate();
+    expect(scheduler.shouldKeepLooping(false)).toBe(true);
+    expect(scheduler.shouldRun(true, false)).toBe(true);
+    scheduler.consumeRender();
+    expect(scheduler.shouldKeepLooping(false)).toBe(false);
   });
 
-  it('runs when the dirty flags are non-empty even without an explicit invalidate', () => {
-    const s = new RenderScheduler();
-    expect(s.shouldRun(false, false)).toBe(true);
-  });
+  it('keeps painting until the last distinct animation finishes', () => {
+    const scheduler = new RenderScheduler();
+    const first = Symbol('blink');
+    const second = 'second';
+    scheduler.addAnimation(first);
+    expect(scheduler.shouldRun(true, false)).toBe(true);
+    expect(scheduler.shouldKeepLooping(false)).toBe(true);
 
-  it('runs when the tracker has pending work even with empty flushed flags', () => {
-    const s = new RenderScheduler();
-    expect(s.shouldRun(true, true)).toBe(true);
-  });
-
-  describe('animations', () => {
-    it('keeps looping while an animation is active', () => {
-      const s = new RenderScheduler();
-      const token = Symbol('blink');
-      s.addAnimation(token);
-      // No invalidate, no dirty, no pending — animation alone keeps it alive.
-      expect(s.shouldRun(true, false)).toBe(true);
-      expect(s.shouldKeepLooping(false)).toBe(true);
-
-      s.removeAnimation(token);
-      expect(s.shouldRun(true, false)).toBe(false);
-      expect(s.shouldKeepLooping(false)).toBe(false);
-    });
-
-    it('dedupes the same token and tracks distinct tokens independently', () => {
-      const s = new RenderScheduler();
-      const a = Symbol('a');
-      const b = 'b';
-      s.addAnimation(a);
-      s.addAnimation(a); // idempotent
-      s.addAnimation(b);
-      expect(s.shouldKeepLooping(false)).toBe(true);
-
-      s.removeAnimation(a);
-      // b still active.
-      expect(s.shouldKeepLooping(false)).toBe(true);
-
-      s.removeAnimation(b);
-      expect(s.shouldKeepLooping(false)).toBe(false);
-    });
-  });
-
-  it('mid-render invalidation re-arms: invalidate AFTER consume keeps it looping', () => {
-    const s = new RenderScheduler();
-    s.invalidate();
-    expect(s.shouldRun(true, false)).toBe(true);
-
-    // Mirror the frame ordering: consume BEFORE running the render work.
-    s.consumeRender();
-    // A change arrives while the render is executing.
-    s.invalidate();
-
-    // The loop must re-arm to paint the new state next frame.
-    expect(s.shouldKeepLooping(false)).toBe(true);
-  });
-
-  it('trackerHasPending keeps the loop alive for a markAll fired during a frame', () => {
-    const s = new RenderScheduler();
-    s.invalidate();
-    s.consumeRender();
-    // No new invalidate, but error recovery queued markAll after flush.
-    expect(s.shouldKeepLooping(true)).toBe(true);
-    // Once that work is drained, it sleeps.
-    expect(s.shouldKeepLooping(false)).toBe(false);
+    scheduler.addAnimation(first);
+    scheduler.addAnimation(second);
+    scheduler.removeAnimation(first);
+    expect(scheduler.shouldKeepLooping(false)).toBe(true);
+    expect(scheduler.shouldRun(true, false)).toBe(true);
+    scheduler.removeAnimation(second);
+    expect(scheduler.shouldRun(true, false)).toBe(false);
+    expect(scheduler.shouldKeepLooping(false)).toBe(false);
   });
 });

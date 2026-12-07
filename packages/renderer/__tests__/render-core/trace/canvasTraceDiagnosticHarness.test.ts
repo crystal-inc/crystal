@@ -83,8 +83,9 @@ describe('canvas trace diagnostic execution', () => {
     expect(Object.isFrozen(CANVAS_TRACE_DIAGNOSTIC_POLICY)).toBe(true);
   });
 
-  it('reads the injected monotonic clock for both LIGHT records inside the outer observation reads', async () => {
+  it('uses the injected clock at each observation boundary and snapshots its result', async () => {
     let reading = 0;
+    const workloadAllocation = { allocations: 9 };
     let activeObservation = '';
     const events = new Map<string, string[]>();
     const event = (name: string): void => {
@@ -106,6 +107,7 @@ describe('canvas trace diagnostic execution', () => {
       },
       workload: () => {
         event('workload');
+        return workloadAllocation;
       },
       afterObservation: () => {
         activeObservation = '';
@@ -125,40 +127,63 @@ describe('canvas trace diagnostic execution', () => {
         pairs.map(({ off, light }) => [off.durationMs, light.durationMs]),
       ),
     ).toEqual(Array.from({ length: 8 }, () => [1, 3]));
+    workloadAllocation.allocations = 99;
+    expect(result.allocations?.off.median).toBe(9);
+    expect(Object.isFrozen(result)).toBe(true);
+    expect(Object.isFrozen(result.sweeps)).toBe(true);
+    expect(Object.isFrozen(result.sweeps[0]!.pairs)).toBe(true);
   });
 
-  it('balances mode order, excludes warmup, and uses one LIGHT recorder session per sweep', async () => {
+  it('balances full sweeps and records only measured case time, bytes and allocations', async () => {
     let now = 0;
+    let measuredEncodedBytes = 0;
     const calls: string[] = [];
-    const recorderCalls = {
-      constructed: 0,
-      started: 0,
-      recorded: 0,
-      stopped: 0,
-    };
+    const teardowns: string[] = [];
+    const recorderCalls = { constructed: 0, started: 0, recorded: 0, stopped: 0 };
 
     const result = await runCanvasTraceDiagnostic({
       caseIds: ['alpha', 'beta'],
       clock: () => now,
+      beforeObservation: () => {
+        now += 50;
+      },
       workload: ({ mode, phase, sweepIndex, caseIndex, caseId }) => {
         calls.push(`${phase}:${sweepIndex}:${caseIndex}:${caseId}:${mode}`);
-        now += mode === 'off' ? 10 : 11;
+        now += mode === 'off' ? 10 : 20;
         return { allocations: mode === 'off' ? 4 : 5 };
       },
-      createLightRecorder: (options) => {
+      afterObservation: ({ mode, phase, sweepIndex, caseIndex, caseId }) => {
+        teardowns.push(`${phase}:${sweepIndex}:${caseIndex}:${caseId}:${mode}`);
+        now += 75;
+      },
+      createLightRecorder: (options, { phase }) => {
         recorderCalls.constructed += 1;
-        const recorder = new CanvasTraceRecorder(options);
+        now += 100;
+        const recorder = new CanvasTraceRecorder({
+          ...options,
+          encodeRecord(record) {
+            const encoded = options.encodeRecord(record);
+            if (phase === 'measured') measuredEncodedBytes += encoded.byteLength;
+            return encoded;
+          },
+        });
         return {
           startLight(context) {
             recorderCalls.started += 1;
+            now += 100;
+            const beforeStartup = measuredEncodedBytes;
             recorder.startLight(context);
+            // Session capabilities are encoded once, outside per-case bytes.
+            measuredEncodedBytes = beforeStartup;
           },
           record(input) {
             recorderCalls.recorded += 1;
+            now += 1;
             return recorder.record(input);
           },
           stop() {
             recorderCalls.stopped += 1;
+            now += 100;
             return recorder.stop();
           },
         };
@@ -172,12 +197,8 @@ describe('canvas trace diagnostic execution', () => {
       'warmup:0:0:alpha:light',
       'warmup:0:1:beta:light',
     ]);
-    expect(recorderCalls).toEqual({
-      constructed: 9,
-      started: 9,
-      recorded: 36,
-      stopped: 9,
-    });
+    expect(teardowns).toEqual(calls);
+    expect(recorderCalls).toEqual({ constructed: 9, started: 9, recorded: 36, stopped: 9 });
     expect(result.warmupSweeps).toHaveLength(1);
     expect(result.sweeps).toHaveLength(8);
     expect(result.measuredSweepCount).toBe(8);
@@ -186,107 +207,19 @@ describe('canvas trace diagnostic execution', () => {
       off: { sampleCount: 16, median: 4, p95: 4 },
       light: { sampleCount: 16, median: 5, p95: 5 },
     });
-    expect(result.profiler.encodedBytes).toBeGreaterThan(0);
-    expect(result.profiler.drops).toBe(0);
+
+    const measured = result.sweeps.flatMap(({ pairs }) => pairs);
+    expect(measured.map(({ off, light }) => [off.durationMs, light.durationMs]))
+      .toEqual(Array.from({ length: 16 }, () => [10, 22]));
+    expect(measured.every(({ light }) => light.profilerEncodedBytes > 0)).toBe(true);
+    expect(result.profiler).toEqual({ encodedBytes: measuredEncodedBytes, drops: 0 });
 
     for (const caseId of result.caseIds) {
-      const orders = result.sweeps.map(
-        (candidate) =>
-          candidate.pairs.find((value) => value.caseId === caseId)!
-            .executionOrder,
-      );
+      const orders = measured.filter((value) => value.caseId === caseId)
+        .map((value) => value.executionOrder);
       expect(orders.filter(([first]) => first === 'off')).toHaveLength(4);
       expect(orders.filter(([first]) => first === 'light')).toHaveLength(4);
     }
-  });
-
-  it('keeps setup, teardown, and LIGHT session lifecycle outside case timing', async () => {
-    let now = 0;
-    const teardowns: string[] = [];
-    const result = await runCanvasTraceDiagnostic({
-      caseIds: ['case'],
-      clock: () => now,
-      beforeObservation: () => {
-        now += 50;
-      },
-      workload: ({ mode }) => {
-        now += mode === 'off' ? 10 : 20;
-      },
-      afterObservation: ({ mode, phase, sweepIndex }) => {
-        teardowns.push(`${phase}:${sweepIndex}:${mode}`);
-        now += 75;
-      },
-      createLightRecorder: (options) => {
-        now += 100;
-        const recorder = new CanvasTraceRecorder(options);
-        return {
-          startLight(context) {
-            now += 100;
-            recorder.startLight(context);
-          },
-          record(input) {
-            now += 1;
-            return recorder.record(input);
-          },
-          stop() {
-            now += 100;
-            return recorder.stop();
-          },
-        };
-      },
-    });
-
-    expect(
-      result.sweeps.flatMap(({ pairs }) =>
-        pairs.map(({ off, light }) => [off.durationMs, light.durationMs]),
-      ),
-    ).toEqual(Array.from({ length: 8 }, () => [10, 22]));
-    expect(teardowns).toHaveLength(18);
-  });
-
-  it('reports exact measured LIGHT encoded bytes and drops', async () => {
-    let now = 0;
-    let measuredEncodedBytes = 0;
-    const result = await runCanvasTraceDiagnostic({
-      caseIds: ['alpha', 'beta'],
-      clock: () => now,
-      workload: ({ mode }) => {
-        now += mode === 'off' ? 100 : 101;
-      },
-      createLightRecorder: (options, observation) => {
-        const recorder = new CanvasTraceRecorder({
-          ...options,
-          encodeRecord(record) {
-            const encoded = options.encodeRecord(record);
-            if (observation.phase === 'measured') {
-              measuredEncodedBytes += encoded.byteLength;
-            }
-            return encoded;
-          },
-        });
-        return {
-          startLight(context) {
-            const beforeStartup = measuredEncodedBytes;
-            recorder.startLight(context);
-            // The harness reports per-case bytes; exclude the one-time
-            // capability encoding while retaining it in recorder health.
-            measuredEncodedBytes = beforeStartup;
-          },
-          record: (input) => recorder.record(input),
-          stop: () => recorder.stop(),
-        };
-      },
-    });
-
-    expect(result.profiler).toEqual({
-      encodedBytes: measuredEncodedBytes,
-      drops: 0,
-    });
-    expect(
-      result.sweeps
-        .flatMap(({ pairs }) => pairs)
-        .every(({ light }) => light.profilerEncodedBytes > 0),
-    ).toBe(true);
   });
 
   it('stops LIGHT and tears down exactly once when workload or record fails', async () => {
@@ -393,24 +326,6 @@ describe('canvas trace diagnostic execution', () => {
     ).rejects.toThrow(/clock.*monotonic/i);
   });
 
-  it('returns a deeply frozen result without retaining workload aliases', async () => {
-    let now = 0;
-    const allocation = { allocations: 9 };
-    const result = await runCanvasTraceDiagnostic({
-      caseIds: ['case'],
-      clock: () => now,
-      workload: () => {
-        now += 1;
-        return allocation;
-      },
-    });
-    allocation.allocations = 99;
-
-    expect(result.allocations?.off.median).toBe(9);
-    expect(Object.isFrozen(result)).toBe(true);
-    expect(Object.isFrozen(result.sweeps)).toBe(true);
-    expect(Object.isFrozen(result.sweeps[0]!.pairs)).toBe(true);
-  });
 });
 
 describe('canvas trace diagnostic statistics', () => {

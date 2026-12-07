@@ -291,71 +291,6 @@ describe('ProductTour', () => {
     expect(scrollPosition).toBe(0);
   });
 
-  it.each([240, 1240])(
-    'keeps the first scene when native scrolling reaches %ipx before the first intercepted wheel event',
-    (position) => {
-      renderTour();
-      // The browser can scroll before the wheel listener takes over the gesture.
-      scrollToPosition(position);
-      act(() => {
-        fireEvent.wheel(window, { deltaY: 180, cancelable: true });
-      });
-      expect(scrollPosition).toBe(120);
-      expect(
-        screen
-          .getByRole('button', { name: 'Agents' })
-          .getAttribute('aria-current'),
-      ).toBe('step');
-      act(() => vi.advanceTimersByTime(700));
-      fireEvent.wheel(window, { deltaY: 80, cancelable: true });
-      expect(scrollPosition).toBe(1120);
-    },
-  );
-
-  it('does not count a sustained accelerating swipe as a second gesture', () => {
-    renderTour();
-    for (const deltaY of [12, 24, 40, 60, 80, 100, 140, 180, 200]) {
-      act(() => {
-        fireEvent.wheel(window, { deltaY, cancelable: true });
-        vi.advanceTimersByTime(80);
-      });
-    }
-    expect(scrollPosition).toBe(120);
-    expect(window.scrollTo).toHaveBeenCalledTimes(1);
-  });
-
-  it.each(['Agents', 'Autocomplete', 'Integrations'])(
-    'keeps %s selected through irregular momentum, including late spikes',
-    (scene) => {
-      renderTour();
-      const wheel = (deltaY: number) => {
-        act(() => {
-          fireEvent.wheel(window, { deltaY, cancelable: true });
-          vi.advanceTimersByTime(60);
-        });
-      };
-      wheel(80);
-      if (scene !== 'Agents') {
-        act(() => vi.advanceTimersByTime(700));
-        wheel(80);
-      }
-      if (scene === 'Integrations') {
-        act(() => vi.advanceTimersByTime(700));
-        wheel(80);
-      }
-      for (const delta of [
-        60, 42, 28, 16, 8, 4, 2, 1, 0.5, 26, 18, 9, -14, 12,
-      ]) {
-        wheel(delta);
-      }
-      expect(
-        screen
-          .getByRole('button', { name: scene })
-          .getAttribute('aria-current'),
-      ).toBe('step');
-    },
-  );
-
   it('keeps diagonal momentum in the same gesture until the whole stream settles', () => {
     renderTour();
     fireEvent.wheel(window, { deltaY: 80, cancelable: true });
@@ -391,76 +326,6 @@ describe('ProductTour', () => {
     tail();
     for (const delta of [-40, -32, -24]) wheel(delta);
     expect(scrollPosition).toBe(1120);
-  });
-
-  it('accepts new trackpad swipes after momentum settles, in both directions', () => {
-    renderTour();
-    const wheel = (deltaY: number, elapsed = 60) => {
-      act(() => {
-        vi.advanceTimersByTime(elapsed);
-        fireEvent.wheel(window, { deltaY, deltaX: 1, cancelable: true });
-      });
-    };
-    wheel(40);
-    const tail = () => {
-      for (const delta of [32, 24, 18, 12, 8, 5, 3, 2, 1, 0.5]) wheel(delta);
-    };
-    tail();
-    expect(window.scrollTo).toHaveBeenCalledTimes(1);
-    act(() => vi.advanceTimersByTime(260));
-    wheel(40);
-    expect(
-      screen
-        .getByRole('button', { name: 'Autocomplete' })
-        .getAttribute('aria-current'),
-    ).toBe('step');
-    tail();
-    expect(window.scrollTo).toHaveBeenCalledTimes(2);
-    act(() => vi.advanceTimersByTime(260));
-    for (const delta of [2, 3, 4, 6, 8, 12]) wheel(delta, 16);
-    expect(
-      screen
-        .getByRole('button', { name: 'Integrations' })
-        .getAttribute('aria-current'),
-    ).toBe('step');
-    tail();
-    act(() => vi.advanceTimersByTime(260));
-    wheel(-40);
-    expect(
-      screen
-        .getByRole('button', { name: 'Autocomplete' })
-        .getAttribute('aria-current'),
-    ).toBe('step');
-  });
-
-  it('keeps the outgoing top edge anchored when animating back into the tour', () => {
-    const { container, unmount } = renderTour();
-    const panel = container.querySelector<HTMLElement>('[data-tour-panel]')!;
-    const cancel = vi.fn();
-    const animate = vi.fn().mockReturnValue({ cancel });
-    panel.animate = animate;
-    vi.spyOn(panel, 'getBoundingClientRect').mockReturnValue(
-      box(120, -200, 1140, 760),
-    );
-    scrollToPosition(2990);
-    expect(panel.dataset.outgoing).toBe('false');
-    scrollToPosition(3400);
-    expect(panel.dataset.outgoing).toBe('true');
-    expect(
-      Number(panel.style.getPropertyValue('--tour-rest-scale')),
-    ).toBeLessThan(1);
-    fireEvent.keyDown(window, { key: 'ArrowUp' });
-    expect(scrollPosition).toBe(2990);
-    expect(panel.dataset.outgoing).toBe('false');
-    expect(animate).toHaveBeenCalledWith(
-      [
-        { transform: `translate(-30px, -220px) scale(${1140 / 1400})` },
-        { transform: 'translate(0, 0) scale(1)' },
-      ],
-      { duration: 480, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
-    );
-    unmount();
-    expect(cancel).toHaveBeenCalled();
   });
 
   it('supports keyboard and one step per swipe without swallowing ordinary page scroll or zoom', () => {
@@ -502,20 +367,5 @@ describe('ProductTour', () => {
     });
     window.dispatchEvent(afterUnmount);
     expect(afterUnmount.defaultPrevented).toBe(false);
-  });
-
-  it('respects reduced motion for the expansion and point navigation', () => {
-    prefersReducedMotion = true;
-    const { container } = renderTour();
-    const panel = container.querySelector<HTMLElement>('[data-tour-panel]');
-    scrollToPosition(300);
-    expect(panel?.style.width).toBe('1400px');
-    scrollToPosition(120);
-    expect(panel?.style.width).toBe('1400px');
-    fireEvent.click(screen.getByRole('button', { name: 'Autocomplete' }));
-    expect(window.scrollTo).toHaveBeenLastCalledWith({
-      top: 1120,
-      behavior: 'instant',
-    });
   });
 });

@@ -90,24 +90,26 @@ describe('Token editor — create flow', () => {
   });
 
   it.each([
-    { type: 'color', text: '', alpha: 'ff' },
-    { type: 'color', text: 'not a color', alpha: 'ff' },
-    { type: 'effect', text: '', alpha: '40' },
-    { type: 'effect', text: 'not a color', alpha: '40' },
+    { type: 'color', alpha: 'ff' },
+    { type: 'effect', alpha: '40' },
   ] as const)(
-    'blocks $type creation for color draft "$text" and allows correction',
-    async ({ type, text, alpha }) => {
+    'blocks $type creation for empty and malformed colors and allows correction',
+    async ({ type, alpha }) => {
       const { user, doc } = await openCreateModal(type);
       await typeName(user, 'example');
       const create = screen.getByRole('button', { name: 'Create' });
       expect(create).toHaveProperty('disabled', false);
       const color = screen.getByRole('textbox', { name: 'Color value' });
+      const expectBlocked = async () => {
+        expect(create).toHaveProperty('disabled', true);
+        await user.keyboard('{Enter}');
+        expect(getTestToken(doc.tokenStore, SET_ID, 'example')).toBeUndefined();
+        expect(screen.getByRole('dialog', { name: 'New Token' })).toBeTruthy();
+      };
       await user.clear(color);
-      if (text) await user.type(color, text);
-      expect(create).toHaveProperty('disabled', true);
-      await user.keyboard('{Enter}');
-      expect(getTestToken(doc.tokenStore, SET_ID, 'example')).toBeUndefined();
-      expect(screen.getByRole('dialog', { name: 'New Token' })).toBeTruthy();
+      await expectBlocked();
+      await user.type(color, 'not a color');
+      await expectBlocked();
 
       await user.clear(color);
       await user.type(color, '#112233');
@@ -267,20 +269,6 @@ describe('Token editor — create flow', () => {
     },
   );
 
-  it('stores the type the form was opened for', async () => {
-    const { user, doc } = await openCreateModal('spacing');
-    expect(screen.queryByRole('radiogroup', { name: 'Type' })).toBeNull();
-    expect(
-      screen.queryByRole('combobox', { name: 'More token types' }),
-    ).toBeNull();
-
-    await typeName(user, 'gap');
-    await typeValue(user, '8');
-    await user.click(screen.getByRole('button', { name: 'Create' }));
-
-    expect(getTestToken(doc.tokenStore, SET_ID, 'gap')?.type).toBe('spacing');
-  });
-
   it.each([
     {
       type: 'typography',
@@ -345,33 +333,18 @@ describe('Token editor — create flow', () => {
     },
   );
 
-  it('numeric value typed then Create (without Enter/blur-commit) persists the typed value', async () => {
-    const { user, doc } = await openCreateModal('spacing');
-
-    await typeName(user, 'gap');
-
-    const valueInput = screen.getByLabelText('Value') as HTMLInputElement;
-    await user.click(valueInput);
-    await user.clear(valueInput);
-    await user.keyboard('16');
-
-    // Click Create WITHOUT first pressing Enter/Tab. The blur-commit is debounced,
-    // so Create must still persist the typed value — not the default.
-    await user.click(screen.getByRole('button', { name: 'Create' }));
-
-    expect(getTestToken(doc.tokenStore, SET_ID, 'gap')?.value).toMatchObject({
-      source: '16',
-    });
-  });
-
   /**
    * A cleared numeric value is a QUESTION, not a zero. The form used to
    * normalize it to '0' so that saving could never persist an unresolvable
    * source; it now refuses the save instead, which keeps the store just as
    * clean without inventing a number the designer never typed.
    */
-  it('clearing a numeric value blocks Create rather than persisting a 0', async () => {
+  it('blocks a cleared value before a direct click saves the typed spacing token', async () => {
     const { user, doc } = await openCreateModal('spacing');
+    expect(screen.queryByRole('radiogroup', { name: 'Type' })).toBeNull();
+    expect(
+      screen.queryByRole('combobox', { name: 'More token types' }),
+    ).toBeNull();
 
     await typeName(user, 'gap');
     await typeValue(user, '16');
@@ -387,6 +360,19 @@ describe('Token editor — create flow', () => {
     await user.click(save);
 
     expect(getTestToken(doc.tokenStore, SET_ID, 'gap')).toBeUndefined();
+
+    await user.click(valueInput);
+    await user.clear(valueInput);
+    await user.keyboard('16');
+
+    // Click Create WITHOUT first pressing Enter/Tab. The blur-commit is debounced,
+    // so Create must still persist the typed value — not the default.
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+
+    expect(getTestToken(doc.tokenStore, SET_ID, 'gap')?.value).toMatchObject({
+      type: 'spacing',
+      source: '16',
+    });
   });
 
   it('offers no scope selection at all', async () => {

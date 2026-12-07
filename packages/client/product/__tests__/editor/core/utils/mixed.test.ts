@@ -16,6 +16,14 @@ describe('commonOrMixed', () => {
     const read = vi.fn((target: { value: number }) => target.value);
     expect(commonOrMixed(targets, read)).toBe(MIXED);
     expect(read).toHaveBeenCalledTimes(2);
+
+    read.mockClear();
+    const readAlreadyMixed = (target: { value: number }): WithMixed<number> =>
+      target === targets[0] ? MIXED : read(target);
+    const eq = vi.fn((a: number, b: number) => a === b);
+    expect(commonOrMixed(targets, readAlreadyMixed, eq)).toBe(MIXED);
+    expect(read).not.toHaveBeenCalled();
+    expect(eq).not.toHaveBeenCalled();
   });
 
   it('reads every target when all values match, including a different final value', () => {
@@ -45,7 +53,7 @@ describe('commonOrMixed', () => {
   it('uses provided equality predicate', () => {
     const eq = (a: { x: number }, b: { x: number }) => a.x === b.x;
     const values: Record<string, { x: number }> = { a: { x: 1 }, b: { x: 1 } };
-    expect(commonOrMixed(['a', 'b'], (id) => values[id], eq)).toEqual({ x: 1 });
+    expect(commonOrMixed(['a', 'b'], (id: string) => values[id]!, eq)).toEqual({ x: 1 });
   });
 
   it('handles single-id selection without invoking eq', () => {

@@ -406,16 +406,39 @@ it('opens the local editor during an unresolved probe without capturing or start
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
-it('connects an existing server document without capturing its snapshot', async () => {
+it('opens an offline draft, edits it through a pending probe, and connects to the existing document without a capture', async () => {
   const f = await fixture();
+  const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+  let finishProbe!: () => void;
+  f.probe.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finishProbe = () => resolve({ status: 'existing' });
+      }),
+  );
   render(<f.App />);
-  await screen.findByRole('banner', { name: 'Editor titlebar' });
+  const editor = await screen.findByRole('banner', { name: 'Editor titlebar' });
+  expect(editor.textContent).toBe(f.doc.id);
+  f.doc.ydoc.getMap('meta').set('text', 'Local change');
+  expect(f.probe).not.toHaveBeenCalled();
+  expect(f.start).not.toHaveBeenCalled();
+
+  online.mockReturnValue(true);
+  await act(async () => window.dispatchEvent(new Event('online')));
+  await waitFor(() => expect(f.probe).toHaveBeenCalledOnce());
+  expect(screen.getByRole('banner', { name: 'Editor titlebar' })).toBe(editor);
+  expect(f.capture).not.toHaveBeenCalled();
+  expect(f.start).not.toHaveBeenCalled();
+  expect(screen.queryByRole('alert')).toBeNull();
+
+  await act(async () => finishProbe());
   await waitFor(() => expect(f.start).toHaveBeenCalledOnce());
   expect(f.capture).not.toHaveBeenCalled();
   expect(f.upload).not.toHaveBeenCalled();
+  expect(f.doc.ydoc.getMap('meta').get('text')).toBe('Local change');
 });
 
-it('keeps a frozen seed uploading across dashboard navigation and starts realtime only after commit', async () => {
+it('keeps a seed and its readiness waiter across navigation, then starts realtime after commit', async () => {
   const f = await fixture();
   f.probe.mockResolvedValue({ status: 'missing' });
   let finish!: () => void;
@@ -432,32 +455,7 @@ it('keeps a frozen seed uploading across dashboard navigation and starts realtim
   expect(seed?.bytes.length).toBeGreaterThan(0);
   f.doc.ydoc.getMap('meta').set('text', 'Edited after freezing');
   expect((await f.outbox.list('account-a'))[0]?.bytes).toEqual(seed?.bytes);
-  view.rerender(<f.App editor={false} />);
-  expect(await screen.findByText('Dashboard')).toBeTruthy();
-  await act(async () => finish());
-  await waitFor(() => expect(f.commit).toHaveBeenCalledOnce());
-  expect(f.start).not.toHaveBeenCalled();
-  view.rerender(<f.App />);
-  await screen.findByRole('banner', { name: 'Editor titlebar' });
-  await waitFor(() => expect(f.start).toHaveBeenCalledOnce());
-  expect(f.createDocumentSync).toHaveBeenCalledOnce();
-  expect(f.probe).toHaveBeenCalledOnce();
-  expect(f.capture).toHaveBeenCalledOnce();
-  expect(screen.queryByRole('alert')).toBeNull();
-});
 
-it('waits for a missing document to be seeded before releasing agent creation', async () => {
-  const f = await fixture();
-  f.probe.mockResolvedValue({ status: 'missing' });
-  let finish!: () => void;
-  f.upload.mockImplementation(
-    () =>
-      new Promise((resolve) => {
-        finish = () => resolve({ uploadId: 'ticket' });
-      }),
-  );
-  render(<f.App />);
-  await waitFor(() => expect(f.upload).toHaveBeenCalledOnce());
   const runtime = f.createDocumentSync.mock.results[0]!.value;
   let ready = false;
   const waiting = runtime.waitForReady(f.doc.id).then(() => {
@@ -467,25 +465,21 @@ it('waits for a missing document to be seeded before releasing agent creation', 
     await Promise.resolve();
   });
   expect(ready).toBe(false);
+  view.rerender(<f.App editor={false} />);
+  expect(await screen.findByText('Dashboard')).toBeTruthy();
+  expect(ready).toBe(false);
   await act(async () => finish());
   await waiting;
   expect(ready).toBe(true);
   expect(f.commit).toHaveBeenCalledOnce();
-});
-
-it('renders offline and connects on recovery without losing local edits', async () => {
-  const f = await fixture();
-  const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
-  render(<f.App />);
+  expect(f.start).not.toHaveBeenCalled();
+  view.rerender(<f.App />);
   await screen.findByRole('banner', { name: 'Editor titlebar' });
-  f.doc.ydoc.getMap('meta').set('text', 'Local change');
-  expect(f.probe).not.toHaveBeenCalled();
-  online.mockReturnValue(true);
-  await act(async () => {
-    window.dispatchEvent(new Event('online'));
-  });
   await waitFor(() => expect(f.start).toHaveBeenCalledOnce());
-  expect(f.doc.ydoc.getMap('meta').get('text')).toBe('Local change');
+  expect(f.createDocumentSync).toHaveBeenCalledOnce();
+  expect(f.probe).toHaveBeenCalledOnce();
+  expect(f.capture).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('alert')).toBeNull();
 });
 
 it('pauses revoked authentication with frozen bytes intact and no sync alert', async () => {

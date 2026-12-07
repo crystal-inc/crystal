@@ -17,14 +17,16 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('requests editable design layers at the original viewport', async () => {
-  capture.mockResolvedValueOnce({
+it('requests editable design layers at the supplied width with default and current density', async () => {
+  capture.mockResolvedValue({
     layerTree: { root: {} },
     warnings: [],
     metrics: {},
   });
+
+  vi.stubGlobal('devicePixelRatio', undefined);
   await renderWebLayers('https://example.com', 800);
-  expect(capture).toHaveBeenCalledWith(
+  expect(capture).toHaveBeenCalledExactlyOnceWith(
     {
       url: 'https://example.com',
       viewport: { width: 800, height: 900, pixelRatio: 1, fullHeight: true },
@@ -32,20 +34,14 @@ it('requests editable design layers at the original viewport', async () => {
     },
     {},
   );
-});
 
-it('requests current display density while preserving editable design layers', async () => {
   vi.stubGlobal('devicePixelRatio', 2);
-  capture.mockResolvedValueOnce({
-    layerTree: { root: {} },
-    warnings: [],
-    metrics: {},
-  });
-  await renderWebLayers('https://example.com');
+  await renderWebLayers('https://example.com', 800);
+  expect(capture).toHaveBeenCalledTimes(2);
   expect(capture).toHaveBeenLastCalledWith(
     {
       url: 'https://example.com',
-      viewport: { width: 1440, height: 900, pixelRatio: 2, fullHeight: true },
+      viewport: { width: 800, height: 900, pixelRatio: 2, fullHeight: true },
       formatVersion: 2,
     },
     {},

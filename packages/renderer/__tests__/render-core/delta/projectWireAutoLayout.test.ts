@@ -77,14 +77,48 @@ describe('projectWireAutoLayout', () => {
     expect(graph.getNode(nested.id)?.components.transform.width).toBe(100);
   });
 
-  it('keeps the stored geometry of a layout that never settles instead of throwing', () => {
+  it('keeps a nonconvergent row on the wire and settles it after an authored wrap-basis repair', () => {
     const { graph, ids } = alternatingLayoutScene();
-    const projection = projectWireAutoLayout(inputs(graph, ids), graph, undefined);
-    expect(projection.converged).toBe(false);
-    for (const id of ids)
-      expect(projection.nodes.get(id)!.components.transform).toEqual(
-        graph.getNode(id)!.components.transform,
+    try {
+      const readTransforms = () =>
+        ids.map((id) => ({ ...graph.getNode(id)!.components.transform }));
+      const original = readTransforms();
+      const projection = projectWireAutoLayout(
+        inputs(graph, ids),
+        graph,
+        undefined,
       );
+      expect(projection.converged).toBe(false);
+      expect(
+        ids.map((id) => projection.nodes.get(id)!.components.transform),
+      ).toEqual(original);
+      expect(readTransforms()).toEqual(original);
+
+      const other = createNode('rect', {
+        transform: { x: 300, y: 0, width: 40, height: 40 },
+      });
+      graph.addNode(other, null);
+      const serializer = new DeltaSerializerV2(graph, new LocalScene(graph));
+      try {
+        const pool = new DecodedPoolV2();
+        applyDeltaV2ToPool(pool, serializer.serializeBulk());
+        expect(pool.sortedIds()).toHaveLength(ids.length + 1);
+        expect(pool.get(serializer.internedId(other.id)!)?.w).toBe(40);
+      } finally {
+        serializer.dispose();
+      }
+      expect(readTransforms()).toEqual(original);
+
+      for (const id of ids.slice(1)) {
+        graph.updateComponent(id, 'layoutChild', { wrapBasis: 118 });
+        expect(graph.getNode(id)?.components.layoutChild?.wrapBasis).toBe(118);
+      }
+      expect(
+        projectWireAutoLayout(inputs(graph, ids), graph, undefined).converged,
+      ).toBe(true);
+    } finally {
+      graph.destroy();
+    }
   });
 
   it('bounds an oscillating row independently of unrelated settled containers', () => {
@@ -108,48 +142,6 @@ describe('projectWireAutoLayout', () => {
     } finally {
       graph.destroy();
     }
-  });
-
-  it('settles the same wrapped row once its Fill items keep a wrap basis', () => {
-    const { graph, ids } = alternatingLayoutScene(118);
-    const projection = projectWireAutoLayout(inputs(graph, ids), graph, undefined);
-    expect(projection.converged).toBe(true);
-  });
-
-  it('reports a settled layout as converged', () => {
-    const graph = createStandaloneSceneGraph();
-    const container = createNode('frame', {
-      transform: { x: 0, y: 0, width: 200, height: 40 },
-      children: {
-        clipContent: false,
-        flexLayout: { ...DEFAULT_FLEX_LAYOUT, direction: 'horizontal' },
-      },
-    });
-    graph.addNode(container, null);
-    const child = createNode('frame', {
-      transform: { x: 0, y: 0, width: 20, height: 20 },
-    });
-    graph.addNode(child, container.id);
-    const projection = projectWireAutoLayout(
-      inputs(graph, [container.id, child.id]),
-      graph,
-      undefined,
-    );
-    expect(projection.converged).toBe(true);
-  });
-
-  it('still mirrors the whole page when one layout never settles', () => {
-    const { graph, ids } = alternatingLayoutScene();
-    const other = createNode('rect', {
-      transform: { x: 300, y: 0, width: 40, height: 40 },
-    });
-    graph.addNode(other, null);
-    const pool = new DecodedPoolV2();
-    applyDeltaV2ToPool(
-      pool,
-      new DeltaSerializerV2(graph, new LocalScene(graph)).serializeBulk(),
-    );
-    expect(pool.sortedIds()).toHaveLength(ids.length + 1);
   });
 });
 

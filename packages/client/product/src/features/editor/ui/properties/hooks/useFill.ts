@@ -10,6 +10,7 @@ import {
   MIXED,
   commonOrMixed,
   isMixed,
+  type WithMixed,
 } from '@/features/editor/core/utils/mixed';
 import {
   isProgramPaint,
@@ -49,7 +50,10 @@ export function useFill(targets: readonly ResolvedSceneTarget[]) {
     itemId: getItemId,
     collapseId,
   } = useInstanceCollections(targets, 'fills');
-  const effectiveFills = ({ target, node }: ResolvedSceneTarget) => {
+  const effectiveFills = ({
+    target,
+    node,
+  }: ResolvedSceneTarget): WithMixed<readonly Fill[]> => {
     const defaults = itemsByTarget.get(sceneTargetKey(target)) ?? EMPTY_FILLS;
     return node.components.text
       ? (readTextRangeFills(node.components.text.doc, defaults) ?? MIXED)
@@ -66,17 +70,9 @@ export function useFill(targets: readonly ResolvedSceneTarget[]) {
       [...update(isMixed(current) ? EMPTY_FILLS : current)],
     );
   };
-  // Read target by target and stop at the first difference: a large selection
-  // that is already mixed must not read every remaining target's fills.
   const fillsOrMixed =
-    commonOrMixed(
-      targets,
-      effectiveFills,
-      (left, right) =>
-        !isMixed(left) &&
-        !isMixed(right) &&
-        equalFillListsAcrossPrograms(left, right),
-    ) ?? EMPTY_FILLS;
+    commonOrMixed(targets, effectiveFills, equalFillListsAcrossPrograms) ??
+    EMPTY_FILLS;
   const mixed = isMixed(fillsOrMixed);
   const fills = mixed ? EMPTY_FILLS : fillsOrMixed;
 

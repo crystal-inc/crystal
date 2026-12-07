@@ -1,18 +1,17 @@
-import { describe, it, expect } from 'vitest';
+import { it, expect } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
 import { effectiveBodyParentOffset } from '../../../src/render-core/preview/effectiveBodyParentOffset';
 
 /**
- * The bridge subtracts this offset to convert a WORLD override into render-core's
- * local frame. render-core's serializer upserts the body under its EFFECTIVE parent
- * (the LocalScene reparent target), so this offset MUST follow the effective parent,
- * not the committed one — else a drag-into-frame lands the body a frame-offset away.
+ * The bridge converts a WORLD override into render-core's local frame.
+ * Its offset follows the effective parent the serializer draws, even when
+ * the preview moves the body out of its committed parent.
  */
-describe('effectiveBodyParentOffset', () => {
-  function setup() {
-    const graph = createStandaloneSceneGraph();
+it('uses the effective parent offset when the body previews in both directions', () => {
+  const graph = createStandaloneSceneGraph();
+  try {
     const frame = createNode('frame', {
       transform: { x: 360, y: 120, width: 320, height: 320, rotation: 0 },
     });
@@ -22,47 +21,35 @@ describe('effectiveBodyParentOffset', () => {
     });
     rect.id = 'rect';
     graph.addNode(frame, null);
-    graph.addNode(rect, null); // committed at root
-    const localScene = new LocalScene(graph);
-    return { graph, localScene };
-  }
+    graph.addNode(rect, null);
 
-  it('no reparent → the committed parent (root) offset {0,0}', () => {
-    const { graph, localScene } = setup();
-    expect(effectiveBodyParentOffset(graph, localScene, 'rect')).toEqual({
+    const entering = new LocalScene(graph);
+    expect(effectiveBodyParentOffset(graph, entering, 'nope')).toEqual({
       x: 0,
       y: 0,
     });
-  });
+    expect(effectiveBodyParentOffset(graph, entering, 'rect')).toEqual({
+      x: 0,
+      y: 0,
+    });
 
-  it('reparent-previewed INTO a frame → the FRAME world offset (not committed root)', () => {
-    const { graph, localScene } = setup();
-    localScene.forOwner('test').reparent('rect', 'frame'); // drag-into-frame preview claim
-    // The serializer mirrors the body under 'frame', so its parent offset is the
-    // frame's world origin (360,120) — NOT root (0,0). Using root here is the bug
-    // that pushed the body a frame-offset off-screen.
-    expect(effectiveBodyParentOffset(graph, localScene, 'rect')).toEqual({
+    const preview = entering.forOwner('test');
+    preview.reparent('rect', 'frame');
+    expect(effectiveBodyParentOffset(graph, entering, 'rect')).toEqual({
       x: 360,
       y: 120,
     });
-  });
+    preview.clear();
 
-  it('reparent-previewed OUT to root (null) → {0,0} (symmetric)', () => {
-    const { graph, localScene } = setup();
-    // Start committed inside the frame, preview a move OUT to root.
     graph.moveNode('rect', 'frame');
-    localScene.forOwner('test').reparent('rect', null);
-    expect(effectiveBodyParentOffset(graph, localScene, 'rect')).toEqual({
+    expect(graph.getNode('rect')?.parentId).toBe('frame');
+    const leaving = new LocalScene(graph);
+    leaving.forOwner('test').reparent('rect', null);
+    expect(effectiveBodyParentOffset(graph, leaving, 'rect')).toEqual({
       x: 0,
       y: 0,
     });
-  });
-
-  it('unknown node → {0,0} (defensive)', () => {
-    const { graph, localScene } = setup();
-    expect(effectiveBodyParentOffset(graph, localScene, 'nope')).toEqual({
-      x: 0,
-      y: 0,
-    });
-  });
+  } finally {
+    graph.destroy();
+  }
 });

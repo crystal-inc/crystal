@@ -401,11 +401,10 @@ observers do not write authority or repair canonical data.
 
 The pending-origin proxy keeps the public API/Host/callback/upload namespace and forwards real protocol bytes unchanged. It retires both ends of the positively acquired actor writer, refuses that credential's reconnects, and blocks only its document publication HTTP. Other actors/new credentials, auth, catalog and transfer stay online. Selection uses a per-run HMAC of the actual cookie or native opaque second protocol credential matched to HTTP Bearer; it does not infer a SID. A separate runner-only loopback capability owns exact fault leases/cleanup; no page hooks or IDB/authority mutations. Native transport support alone is not native UI/outbox evidence.
 
-Runtime acceptance is deferred by explicit user instruction. The macos-mac2 file
-currently maintains the native login/Share/clipboard/paired-browser case; native
-picker/plugin and native provider-return bodies still need implementation after
-E2E resumes. E2E-only provider capture and safe handoff transport are implemented
-and independently tested, but are not proof of native UI or OS callback delivery.
+The macos-mac2 file covers native login, Share, clipboard and the paired
+browser. Native picker/plugin and native provider-return cases are not written
+yet. E2E-only provider capture and handoff transport have their own tests, but
+those do not prove native UI or OS callback delivery.
 No suite eligibility, Node check or skipped profile is reported as a runtime pass.
 
 `editor/perf/canvas-perf.gate.e2e.ts` is an explicit-only measurement rig on `macos-embedded`, not a product rule: it loads a huge scene (`modern-100k`, `mixed-100k`) into the E2E workspace, drives pan, zoom, hover, single and multi-select drag, Option-drag, copy/paste, delete/undo and select-all with the real native pointer and keyboard, and writes what the in-page probe measured (frame gaps, TS engine stage time, render-core time, input dispatch time) to `CRYSTAL_PERF_OUT`. It asserts nothing about speed. `CRYSTAL_E2E_ACCOUNT_EDITION=free` runs it on a local-library document. Read a report with `node scripts/summarizeCanvasPerf.mjs`.

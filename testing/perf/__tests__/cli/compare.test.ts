@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -34,6 +34,8 @@ describe('runAtCommit — missing CLI at ref (fast, repo-independent failure pat
     // of this repository — keeps the test fast (fails before install/scenario) and immune to
     // this branch's own history being rebased or squashed.
     const fixtureRepo = mkdtempSync(join(tmpdir(), 'crystal-perf-fixture-repo-'));
+    // This disposable repository has its own Git configuration.
+    vi.stubEnv('GIT_CONFIG_COUNT', '0');
     try {
       execFileSync('git', ['init', '--quiet'], { cwd: fixtureRepo });
       execFileSync('git', ['config', 'user.email', 'perf-test@example.com'], { cwd: fixtureRepo });
@@ -53,6 +55,7 @@ describe('runAtCommit — missing CLI at ref (fast, repo-independent failure pat
       expect(compareTempDirs()).toEqual(tempDirsBefore);
       expect(worktreeCount(fixtureRepo)).toBe(worktreesBefore);
     } finally {
+      vi.unstubAllEnvs();
       rmSync(fixtureRepo, { recursive: true, force: true });
     }
   });

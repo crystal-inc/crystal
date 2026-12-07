@@ -55,30 +55,30 @@ describe('sorted child entries', () => {
   });
 });
 
-describe('effective child entries without an overlay', () => {
-  it('equal the committed children with their nodes, in index order', () => {
+describe('effective child entries', () => {
+  it('matches committed entries without an owner and excludes a hidden child for a new owner', () => {
     const { graph, parentId, childIds } = parentWithChildren(5);
-    const scene = new LocalScene(graph);
+    try {
+      const scene = new LocalScene(graph);
+      const entries = scene.getEffectiveChildEntries(parentId);
+      expect(entries).toEqual(
+        graph.getChildEntries(parentId).map(({ id, index }) => ({
+          id,
+          index,
+          node: graph.getNode(id),
+        })),
+      );
+      expect(entries.map(({ id }) => id)).toEqual(childIds);
 
-    const entries = scene.getEffectiveChildEntries(parentId);
-
-    expect(entries).toEqual(
-      graph.getChildEntries(parentId).map(({ id, index }) => ({
-        id,
-        index,
-        node: graph.getNode(id),
-      })),
-    );
-    expect(entries.map(({ id }) => id)).toEqual(childIds);
-  });
-
-  it('still applies an owner once one exists', () => {
-    const { graph, parentId, childIds } = parentWithChildren(3);
-    const scene = new LocalScene(graph);
-    scene.forOwner('preview').setHidden(childIds[1]!, true);
-
-    expect(scene.getEffectiveChildEntries(parentId).map(({ id }) => id)).toEqual(
-      [childIds[0], childIds[2]],
-    );
+      const preview = new LocalScene(graph);
+      const [first, hidden, third, fourth, fifth] = childIds;
+      preview.forOwner('preview').setHidden(hidden!, true);
+      expect(
+        preview.getEffectiveChildEntries(parentId).map(({ id }) => id),
+      ).toEqual([first, third, fourth, fifth]);
+      expect(graph.getChildIds(parentId)).toEqual(childIds);
+    } finally {
+      graph.destroy();
+    }
   });
 });

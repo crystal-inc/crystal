@@ -14,20 +14,26 @@ const valid = (x: number): ValidCompletion => ({
 const rejected: CompletionVerdict = { kind: 'rejected', reason: 'unparseable' };
 
 describe('selectWinner', () => {
-  it('needs two agreeing patches out of three', () => {
-    const win = selectWinner([valid(10), valid(10), valid(50)], 3);
-    expect('votes' in win && win.votes).toBe(2);
-    expect(selectWinner([valid(10), valid(20), valid(30)], 3)).toEqual({ reason: 'no-consensus' });
-  });
-  it('treats rejected slots as abstentions and reports none-valid when all abstain', () => {
-    const win = selectWinner([valid(10), rejected, valid(10)], 3);
-    expect('votes' in win && win.votes).toBe(2);
-    expect(selectWinner([valid(10), rejected, rejected], 3)).toEqual({ reason: 'no-consensus' });
-    expect(selectWinner([rejected, rejected, rejected], 3)).toEqual({ reason: 'none-valid' });
-  });
-  it('accepts the only valid reply when k is 1', () => {
-    const win = selectWinner([valid(10)], 1);
-    expect('votes' in win && win.votes).toBe(1);
+  it('requires a majority of requested slots and counts rejected replies as abstentions', () => {
+    const first = valid(10);
+    const agreement = valid(10);
+    const third = valid(50);
+    const majority = selectWinner([first, agreement, third], 3);
+    expect('votes' in majority && majority.votes).toBe(2);
+    expect(selectWinner([first, valid(20), valid(30)], 3)).toEqual({
+      reason: 'no-consensus',
+    });
+    const withAbstention = selectWinner([first, rejected, agreement], 3);
+    expect('votes' in withAbstention && withAbstention.votes).toBe(2);
+    expect(selectWinner([first, rejected, rejected], 3)).toEqual({
+      reason: 'no-consensus',
+    });
+    expect(selectWinner([rejected, rejected, rejected], 3)).toEqual({
+      reason: 'none-valid',
+    });
+
+    const single = selectWinner([first], 1);
+    expect('votes' in single && single.votes).toBe(1);
     expect(selectWinner([rejected], 1)).toEqual({ reason: 'none-valid' });
   });
   it('resolves a vote whose slots carry a text doc longer than an ordinary canonical field', () => {

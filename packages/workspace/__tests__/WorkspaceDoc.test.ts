@@ -71,13 +71,26 @@ const unusedPersistenceLifecycle = {
 };
 
 describe('WorkspaceDoc', () => {
-  it('writes exactly schema version 6 for a fresh workspace', async () => {
-    const doc = await WorkspaceTesting.open({
-      workspaceId: 'fresh-schema-version',
-    });
+  it('seeds the current document and tracks new pages through rename and removal', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
+    try {
+      expect(doc.ydoc.getMap<unknown>('meta').get('storeVersion')).toBe(6);
+      expect(doc.ydoc.share.has('canvasBackground')).toBe(false);
+      expect(doc.getPages()).toHaveLength(1);
+      expect(doc.tokenStore.getSets().size).toBe(0);
+      expect(doc.undo.canUndo()).toBe(false);
+      expect(doc.getPages()[0]?.emptyCanvasIntroPending).toBe(true);
 
-    expect(doc.ydoc.getMap<unknown>('meta').get('storeVersion')).toBe(6);
-    await doc.destroy();
+      const id = doc.addPage('Page 2');
+      expect(doc.getPages()).toHaveLength(2);
+      expect(doc.getPage(id)?.emptyCanvasIntroPending).toBe(true);
+      doc.renamePage(id, 'Renamed');
+      expect(doc.getPage(id)?.name).toBe('Renamed');
+      doc.removePage(id);
+      expect(doc.getPage(id)).toBeUndefined();
+    } finally {
+      await doc.destroy();
+    }
   });
 
   it('persists only the canonical Token, Theme, and Theme Group vocabulary', async () => {
@@ -297,35 +310,6 @@ describe('WorkspaceDoc', () => {
     ).toContain(cleanupFailure);
   });
 
-  it('open() creates a doc with a seeded default page and no Token Sets', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
-    expect(doc.getPages()).toHaveLength(1);
-    expect(doc.tokenStore.getSets().size).toBe(0);
-    await doc.destroy();
-  });
-
-  it('addPage creates a new WorkspacePage; renamePage updates name', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
-    const id = doc.addPage('Page 2');
-    expect(doc.getPages()).toHaveLength(2);
-    doc.renamePage(id, 'Renamed');
-    expect(doc.getPage(id)?.name).toBe('Renamed');
-    await doc.destroy();
-  });
-
-  it('starts the first page and every newly added page in the empty-canvas intro', async () => {
-    const doc = await WorkspaceTesting.open({
-      workspaceId: 'empty-intro-pages',
-    });
-    const firstPage = doc.getPages()[0]!;
-    const secondPageId = doc.addPage('Page 2');
-
-    expect(firstPage.emptyCanvasIntroPending).toBe(true);
-    expect(doc.getPage(secondPageId)?.emptyCanvasIntroPending).toBe(true);
-
-    await doc.destroy();
-  });
-
   it('consumes the empty-canvas intro permanently when the first node is created', async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: 'empty-intro-consumed',
@@ -430,14 +414,6 @@ describe('WorkspaceDoc', () => {
     await doc.destroy();
   });
 
-  it('removePage clears from index + registries', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
-    const id = doc.addPage('Extra');
-    doc.removePage(id);
-    expect(doc.getPage(id)).toBeUndefined();
-    await doc.destroy();
-  });
-
   it('undo reverts a node add', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     const page = doc.getPages()[0]!;
@@ -459,15 +435,6 @@ describe('WorkspaceDoc', () => {
     expect(page.sceneGraph.getNode('n1')).toBeDefined();
     doc.undo.undo();
     expect(page.sceneGraph.getNode('n1')).toBeUndefined();
-    await doc.destroy();
-  });
-
-  it('bootstrap writes are not tracked by undo', async () => {
-    // Seed runs through a dedicated origin. User's first undo must not
-    // revert the default page.
-    const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
-    expect(doc.getPages()).toHaveLength(1);
-    expect(doc.undo.canUndo()).toBe(false);
     await doc.destroy();
   });
 
@@ -711,12 +678,6 @@ describe('WorkspaceDoc', () => {
     } finally {
       await doc.destroy();
     }
-  });
-
-  it('does not put per-user canvas preferences in the document schema', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
-    expect(doc.ydoc.share.has('canvasBackground')).toBe(false);
-    await doc.destroy();
   });
 
   it('atomic forces a coalesce boundary between calls', async () => {

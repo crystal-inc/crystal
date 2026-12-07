@@ -1162,6 +1162,9 @@ describe('Sizing Property-source public lifecycle', () => {
     await doc.atomic('Add composite target', () =>
       page.sceneGraph.addNode(card),
     );
+    const originalShadow = structuredClone(
+      page.sceneGraph.getNode(card.id)!.components.effects!.effects[0]!,
+    );
     useSelectionStore.getState().setSelection([nodeSceneTarget(card.id)]);
     const wrapper = ({ children }: { children: ReactNode }) => (
       <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
@@ -1181,19 +1184,25 @@ describe('Sizing Property-source public lifecycle', () => {
       total: 1,
       alreadyApplied: false,
     });
-    expect(
-      page.sceneGraph.getNode(card.id)!.components.effects!.effects,
-    ).toMatchObject([
-      { referenceId: 'shadow-a', type: 'innerShadow', radius: 3 },
-    ]);
+    const effects = page.sceneGraph.getNode(card.id)!.components.effects!.effects;
+    expect(effects).toHaveLength(2);
+    expect(effects[0]).toEqual(originalShadow);
+    expect(effects[1]).toMatchObject({
+      referenceId: expect.any(String),
+      type: 'innerShadow',
+      radius: 3,
+      spread: -1,
+      offset: { x: 1, y: 2 },
+    });
+    expect(effects[1]!.referenceId).not.toBe(originalShadow.referenceId);
     expect(
       Object.values(
         page.sceneGraph.getNode(card.id)!.components.valueSources!.sources,
       ),
     ).toHaveLength(6);
 
-    await doc.atomic('Remove bound shadow shapes', () =>
-      page.sceneGraph.replaceCollectionItems(card.id, 'effects', []),
+    await doc.atomic('Remove bound shadow', () =>
+      page.sceneGraph.replaceCollectionItems(card.id, 'effects', [originalShadow]),
     );
 
     const unbind = renderHook(() => useUnbindToken(), { wrapper });
@@ -1209,6 +1218,10 @@ describe('Sizing Property-source public lifecycle', () => {
     expect(
       page.sceneGraph.getNode(card.id)!.components.valueSources,
     ).toBeUndefined();
+
+    expect(page.sceneGraph.getNode(card.id)!.components.effects!.effects).toEqual([
+      originalShadow,
+    ]);
 
     apply.unmount();
     detachGraph();

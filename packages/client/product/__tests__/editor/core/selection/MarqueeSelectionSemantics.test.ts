@@ -105,6 +105,7 @@ function setup(graph: Graph) {
     refresh,
     begin,
     move,
+    state: () => marquee.getState(),
     selection: () => selection,
     // Simulate the authoritative selection pruning that follows a scene edit.
     prune: (target: SceneTarget) => {
@@ -161,7 +162,7 @@ function instanceFixture() {
 const empty = { x: 9000, y: 9000, width: 10, height: 10 };
 
 describe('Marquee selection identity and ancestor acceptance', () => {
-  it('retains two valid exact instance-layer siblings during Shift marquee', () => {
+  it('retains exact instance-layer siblings on empty Shift marquee and when adding an unrelated node', () => {
     const { graph, targets } = instanceFixture();
     const driver = setup(graph);
     for (const target of targets) {
@@ -175,16 +176,12 @@ describe('Marquee selection identity and ancestor acceptance', () => {
       ).toBeDefined();
     }
     expect(driver.drag(empty, targets)).toEqual(createSceneSelection(targets));
-  });
 
-  it('retains exact instance-layer siblings when Shift adds a concrete node', () => {
-    const { graph, targets } = instanceFixture();
     add(graph, 'outside', 500, 500);
-    const driver = setup(graph);
-    const expected = [...targets, nodeSceneTarget('outside')];
-    expect(
-      driver.drag({ x: 505, y: 505, width: 10, height: 10 }, targets),
-    ).toEqual(createSceneSelection(expected));
+    driver.refresh();
+    expect(driver.drag({ x: 505, y: 505, width: 10, height: 10 }, targets)).toEqual(
+      createSceneSelection([...targets, nodeSceneTarget('outside')]),
+    );
   });
 
   it('retains prior deep selection without opening that scope for Shift marquee', () => {
@@ -203,24 +200,16 @@ describe('Marquee selection identity and ancestor acceptance', () => {
     );
   });
 
-  it('keeps a previously selected parent when Shift hits its overflowing child', () => {
+  it('hits an overflowing child ordinarily and preserves its parent when Shift starts with that parent', () => {
     const graph = createStandaloneSceneGraph();
     add(graph, 'parent', 0, 0, undefined, 'frame');
     add(graph, 'child', 200, 0, 'parent');
     const driver = setup(graph);
     const bounds = { x: 205, y: 5, width: 10, height: 10 };
     expect(driver.spatialIndex.search(bounds)).not.toContain('parent');
+    expect(driver.drag(bounds)).toEqual(createSceneSelection([nodeSceneTarget('child')]));
     expect(driver.drag(bounds, [nodeSceneTarget('parent')])).toEqual(
       createSceneSelection([nodeSceneTarget('parent')]),
-    );
-  });
-
-  it('selects an overflowing child when its unselected parent is outside the query', () => {
-    const graph = createStandaloneSceneGraph();
-    add(graph, 'parent', 0, 0, undefined, 'frame');
-    add(graph, 'child', 200, 0, 'parent');
-    expect(setup(graph).drag({ x: 205, y: 5, width: 10, height: 10 })).toEqual(
-      createSceneSelection([nodeSceneTarget('child')]),
     );
   });
 
@@ -262,25 +251,20 @@ describe('Marquee selection identity and ancestor acceptance', () => {
     ]);
   });
 
-  it('preserves prior members when Shift finds no new hits', () => {
-    const graph = createStandaloneSceneGraph();
-    add(graph, 'a', 0, 0);
-    add(graph, 'b', 200, 0);
-    const prior = [nodeSceneTarget('b'), nodeSceneTarget('a')];
-    expect(setup(graph).drag(empty, prior)).toEqual(
-      createSceneSelection(prior),
-    );
-  });
-
-  it('preserves prior members when Shift leaves the selection unchanged', () => {
+  it('preserves prior member order through both a completed empty drag and a live move with no hits', () => {
     const graph = createStandaloneSceneGraph();
     add(graph, 'a', 0, 0);
     add(graph, 'b', 200, 0);
     const driver = setup(graph);
-    const prior = [nodeSceneTarget('a'), nodeSceneTarget('b')];
-    driver.begin({ x: 9000, y: 9000 }, prior);
+    const reversed = [nodeSceneTarget('b'), nodeSceneTarget('a')];
+    expect([...driver.drag(empty, reversed).targets.values()]).toEqual(reversed);
+    expect(driver.state()).toBeNull();
+
+    const forward = [nodeSceneTarget('a'), nodeSceneTarget('b')];
+    driver.begin({ x: 9000, y: 9000 }, forward);
     driver.move({ x: 9010, y: 9010 });
-    expect(driver.selection()).toEqual(createSceneSelection(prior));
+    expect(driver.state()).not.toBeNull();
+    expect([...driver.selection().targets.values()]).toEqual(forward);
   });
 
   it('restores prior members after the Shift union grows and shrinks', () => {

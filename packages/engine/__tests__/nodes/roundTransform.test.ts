@@ -33,14 +33,20 @@ describe('roundTransform', () => {
  * first (a resize dragged onto its own anchor is only the easiest way).
  */
 describe('roundTransform keeps a positive extent positive', () => {
-  it.each([
-    { name: 'a hair above zero', extent: 1e-6 },
-    { name: 'the resize scale floor on a 400-wide box', extent: 400 * 1e-4 },
-    { name: 'just under half a pixel', extent: 0.499999 },
-  ])('$name → 1, not 0', ({ extent }) => {
-    expect(Math.round(extent)).toBe(0); // the case is not vacuous
-    expect(roundTransform({ width: extent }).width).toBe(1);
-    expect(roundTransform({ height: extent }).height).toBe(1);
+  it('keeps both positive extents when standard rounding would erase them', () => {
+    for (const { name, extent } of [
+      { name: 'a hair above zero', extent: 1e-6 },
+      { name: 'the resize scale floor on a 400-wide box', extent: 400 * 1e-4 },
+      { name: 'just under half a pixel', extent: 0.499999 },
+    ]) {
+      expect(Math.round(extent), name).toBe(0);
+      expect(roundTransform({ width: extent, height: extent }), name).toEqual({
+        width: 1,
+        height: 1,
+      });
+    }
+    expect(roundTransform({ width: 1e-6 })).toEqual({ width: 1 });
+    expect(roundTransform({ height: 1e-6 })).toEqual({ height: 1 });
   });
 
   it('leaves a genuine zero at zero', () => {
@@ -63,14 +69,15 @@ describe('roundTransform keeps a positive extent positive', () => {
  * not live in the gesture that first needed it.
  */
 describe('normalizeTransformForWrite applies the guard per node type', () => {
-  it('clamps a rounded type', () => {
+  it('clamps a rectangle and preserves the exact line and arrow geometry', () => {
+    const subpixel = { width: 0.04, height: 0 };
     expect(normalizeTransformForWrite('rect', { width: 0.04 }).width).toBe(1);
-  });
-
-  it.each(['line', 'arrow'] as const)('leaves an exact type untouched: %s', (type) => {
-    expect(normalizeTransformForWrite(type, { width: 0.04, height: 0 })).toEqual({
-      width: 0.04,
-      height: 0,
-    });
+    for (const type of ['line', 'arrow'] as const) {
+      expect(normalizeTransformForWrite(type, subpixel), type).toEqual({
+        width: 0.04,
+        height: 0,
+      });
+      expect(subpixel, type).toEqual({ width: 0.04, height: 0 });
+    }
   });
 });

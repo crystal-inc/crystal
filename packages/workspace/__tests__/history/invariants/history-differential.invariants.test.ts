@@ -107,6 +107,73 @@ describe('differential harness sanity', () => {
     }
   });
 
+  it('keeps older Undo history when compensating text beside a peer move, and consumes a move the peer replaced', async () => {
+    const { yjs, history } = await createWorlds();
+    try {
+      const steps: readonly Action[] = [
+        { kind: 'local', edit: { kind: 'rename', target: 'n3', name: 'Earlier' } },
+        {
+          kind: 'atomic',
+          edits: [
+            { kind: 'textSet', target: 'n2', text: 'a' },
+            { kind: 'move', target: 'n2', x: 1 },
+          ],
+        },
+        { kind: 'remote', edit: { kind: 'move', target: 'n2', x: 2 } },
+        { kind: 'pull' },
+        { kind: 'undo' },
+        { kind: 'redo' },
+        { kind: 'local', edit: { kind: 'move', target: 'n2', x: 3 } },
+        { kind: 'remote', edit: { kind: 'move', target: 'n2', x: 4 } },
+        { kind: 'pull' },
+        { kind: 'undo' },
+      ];
+      for (const [index, step] of steps.entries()) {
+        vi.setSystemTime(1_000_000 + (index + 1) * 10);
+        const { ruleDifference } = await runInBoth(yjs, history, step, index + 1);
+        expect(yjs.yjsDefect.current).toBeNull();
+        const context = `after action ${index}: ${step.kind}`;
+        if (index === steps.length - 1) {
+          // The peer replaced the local move, so history consumes that entry
+          // as its own step; the oracle reaches past it into the Batch.
+          expect(ruleDifference, context).toBe(true);
+          const graph = history.local.getPages()[0]!.sceneGraph;
+          expect(graph.getNode('n3')?.name, context).toBe('Earlier');
+          expect(graph.getNode('n2')?.components.transform.x, context).toBe(4);
+          expect(graph.readTextBody('n2'), context).toMatchObject({
+            content: [{ content: [{ text: 'a' }] }],
+          });
+          expect(history.local.undo.undoStackLength, context).toBe(2);
+          expect(history.local.undo.peekUndoLabel(), context).toBe('Batch');
+          continue;
+        }
+        expect(ruleDifference).toBe(false);
+        expect(documentState(history.local), context).toEqual(
+          documentState(yjs.local),
+        );
+        expect(historyState(history.local), context).toEqual(
+          historyState(yjs.local),
+        );
+        if (step.kind !== 'undo' && step.kind !== 'redo') continue;
+        for (const world of [history, yjs]) {
+          const graph = world.local.getPages()[0]!.sceneGraph;
+          expect(graph.getNode('n3')?.name, context).toBe('Earlier');
+          expect(graph.getNode('n2')?.components.transform.x, context).toBe(2);
+          expect(graph.readTextBody('n2'), context).toMatchObject({
+            content: [{ content: [{ text: step.kind === 'undo' ? 'hello' : 'a' }] }],
+          });
+          expect(historyState(world.local), context).toEqual(
+            step.kind === 'undo'
+              ? { undo: 1, canRedo: true, undoLabel: 'rename', redoLabel: 'Batch' }
+              : { undo: 2, canRedo: false, undoLabel: 'Batch', redoLabel: undefined },
+          );
+        }
+      }
+    } finally {
+      await destroyWorlds(yjs, history);
+    }
+  });
+
   it('runs both histories on the same clock (coalescing follows it)', async () => {
     const { yjs, history } = await createWorlds();
     try {

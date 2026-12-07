@@ -4,11 +4,17 @@ import { dirname } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { PingRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import {
+  ErrorCode,
+  McpError,
+  PingRequestSchema,
+} from '@modelcontextprotocol/sdk/types.js';
+import { CALL_TIMEOUT_MESSAGE, WORKER_CALL_MS } from './callBudget.js';
 import { createMcpServer, type DesignMcpRuntime } from './registerServer.js';
 import { acquireLocalRelay } from './localRelayConnection.js';
 import {
-  readCatalog,
+  catalogWithoutEditor,
   readLocalConfiguration,
   writeCatalog,
 } from './localConfiguration.js';
@@ -29,6 +35,13 @@ import {
   upstreamSessionAlive,
   type UpstreamConnection,
 } from './upstreamMcpConnection.js';
+
+const RELAY_FULL_MESSAGE =
+  'The Crystal MCP relay already serves its limit of 64 agent sessions. Close agent sessions you no longer use, then retry.';
+/** The relay refused a new session because every slot is taken. */
+function relayFull(error: unknown) {
+  return error instanceof StreamableHTTPError && error.code === 503;
+}
 
 async function openApplication(path: string): Promise<void> {
   if (path.endsWith('.app')) {
@@ -142,7 +155,7 @@ export async function startStdio(
         if (changed) {
           const current = connected;
           connected = undefined;
-          await current?.client.close();
+          if (current) await terminate(current);
         }
         // A previously owned listener may be rediscovered after visiting a
         // native relay. Restore its ownership as well as its close handle.
@@ -207,14 +220,22 @@ export async function startStdio(
     // A later ping will reconnect if the relay itself is no longer reachable.
     if (!current || current.preserveBinding) return;
     if (connected === current) connected = undefined;
+    // Terminate rather than drop: a dropped session holds a relay slot.
+    await terminate(current);
+  }
+  /** End a session this process opened, so the relay frees its slot now. */
+  async function terminate(current: UpstreamConnection) {
+    if (!current.borrowedSession)
+      await current.transport.terminateSession().catch(() => undefined);
     await current.client.close();
   }
   async function ready(signal: AbortSignal) {
     try {
       await discoverRelay();
       return await connect(signal);
-    } catch {
+    } catch (error) {
       signal.throwIfAborted();
+      if (relayFull(error)) throw new McpToolError(RELAY_FULL_MESSAGE);
     }
     // Give an already open web tab time to reconnect before opening the app.
     const deadline = Date.now() + 30_000;
@@ -233,20 +254,15 @@ export async function startStdio(
       try {
         await discoverRelay();
         return await connect(signal);
-      } catch {
+      } catch (error) {
         signal.throwIfAborted();
+        if (relayFull(error)) throw new McpToolError(RELAY_FULL_MESSAGE);
       }
     }
     throw new Error(
       'Crystal is not ready. Open a workspace in the configured application, then retry.',
     );
   }
-  /** What discovery answers before an editor has ever described its tools. */
-  const EDITOR_CLOSED_CATALOG = {
-    tools: [],
-    instructions:
-      'Crystal is not open. Open Crystal and a workspace, then reload this MCP server to see its tools.',
-  };
   const runtime: DesignMcpRuntime = {
     async readResource(uri, context) {
       const signal = AbortSignal.any([lifetime.signal, context.signal]);
@@ -276,7 +292,7 @@ export async function startStdio(
         // tools as it starts, so launching here reopened Crystal once per
         // session, whether or not anyone meant to use it. Only a tool call
         // — someone asking Crystal to do something — opens it (`ready`).
-        return (await readCatalog(directory)) ?? EDITOR_CLOSED_CATALOG;
+        return catalogWithoutEditor(directory);
       }
     },
     async call(name, input, context) {
@@ -287,17 +303,23 @@ export async function startStdio(
         return parseHostResult(
           await current.client.callTool({ name, arguments: input }, undefined, {
             signal,
+            timeout: WORKER_CALL_MS,
           }),
         );
       } catch (error) {
         await closeAfterRequestFailure(current);
+        if (
+          error instanceof McpError &&
+          error.code === ErrorCode.RequestTimeout
+        )
+          throw new McpToolError(CALL_TIMEOUT_MESSAGE);
         throw error;
       }
     },
   };
   const connectionId = randomUUID();
   const initial = options?.standby
-    ? ((await readCatalog(directory)) ?? EDITOR_CLOSED_CATALOG)
+    ? await catalogWithoutEditor(directory)
     : await runtime.describe({ connectionId, signal: lifetime.signal });
   const server = await createMcpServer(
     runtime,

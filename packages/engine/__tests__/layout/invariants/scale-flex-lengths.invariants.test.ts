@@ -99,3 +99,50 @@ it.prop([item, scaleFactor, scaleFactor])(
     expect(intermediate.participation).toBe(authored.participation);
   },
 );
+
+const layoutFixture: FlexLayout = {
+  mode: 'flex',
+  direction: 'horizontal',
+  sizing: { horizontal: 'hug', vertical: 'fixed' },
+  alignment: { horizontal: 'center', vertical: 'baseline' },
+  distribution: { mode: 'around', gap: -12 },
+  wrap: true,
+  counterAxis: { mode: 'auto' },
+  stacking: 'first-on-top',
+  padding: { top: -4, right: 6, bottom: 8, left: 10 },
+  strokesIncludedInLayout: true,
+};
+
+const itemFixture: FlexItemLayout = {
+  sizing: { horizontal: 'fill', vertical: 'hug' },
+  participation: 'absolute',
+  bounds: { horizontal: {}, vertical: {} },
+};
+
+it('rejects invalid factors at the shared layout and item scaling boundary', () => {
+  const message = 'Flex length scale factor must be positive and finite';
+  for (const factor of [0, -1, Number.NaN]) {
+    expect(() => scaleFlexLayoutLengths(layoutFixture, factor), String(factor))
+      .toThrow(message);
+    expect(() => scaleFlexItemBounds(itemFixture, factor), String(factor))
+      .toThrow(message);
+  }
+  expect(() => scaleFlexLayoutLengths(layoutFixture, Number.POSITIVE_INFINITY))
+    .toThrow(message);
+  expect(() => scaleFlexItemBounds(itemFixture, Number.NEGATIVE_INFINITY))
+    .toThrow(message);
+});
+
+it('preserves modes and an omitted linked gap while scaling layout lengths', () => {
+  expect(scaleFlexLayoutLengths(layoutFixture, 1)).toEqual(layoutFixture);
+  expect(scaleFlexLayoutLengths(layoutFixture, 2).counterAxis).toEqual({
+    mode: 'auto',
+  });
+});
+
+it('leaves both axes unbounded when scaling an entirely unbounded item', () => {
+  expect(scaleFlexItemBounds(itemFixture, 3)).toEqual({
+    horizontal: {},
+    vertical: {},
+  });
+});

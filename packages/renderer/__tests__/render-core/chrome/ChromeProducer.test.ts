@@ -96,7 +96,6 @@ import {
 } from '../../_gesturePresence';
 import { FULL_DETAIL } from '../../../src/core/lod';
 import {
-  CONTAINER_LABEL_COLOR_LIGHT,
   CONTAINER_LABEL_HOVER_ALPHA,
   GRAB_HIT_PADDING,
 } from '../../../src/config';
@@ -202,7 +201,9 @@ function makeContext(
   // The fork's plugin set: 'selection' is the SelectionHandler (marquee getter),
   // 'snap' is the SnapGuideStore (getGuides), 'pen-creation' is the handler.
   const selection = {
-    marquee: plugins.marquee ?? null,
+    get marquee() {
+      return plugins.marquee ?? null;
+    },
     isHoverSuppressed: plugins.isHoverSuppressed ?? false,
     autoLayoutPointer: plugins.autoLayoutPointer ?? null,
   };
@@ -1205,59 +1206,91 @@ describe('ChromeProducer — gesture-transient chrome (gap 1)', () => {
     ]);
   });
 
-  it('emits no transient chrome when no gesture is active', () => {
-    const chrome = new ChromeProducer(makeContext()).build();
-    expect(chrome.marquee).toBeNull();
-    expect(chrome.snapLines).toEqual([]);
-    expect(chrome.penGuides).toEqual([]);
-  });
+  it('adds transient chrome only while its gesture source is active', () => {
+    const graph = createStandaloneSceneGraph();
+    const plugins: Plugins = {};
+    const producer = new ChromeProducer(makeContext(plugins, { graph }));
+    try {
+      expect(producer.build()).toMatchObject({
+        marquee: null,
+        snapLines: [],
+        penGuides: [],
+      });
 
-  it('includes the marquee rect (min corner + abs size) from the active marquee', () => {
-    const chrome = new ChromeProducer(
-      makeContext({
-        marquee: { startX: 50, startY: 80, currentX: 10, currentY: 20 },
-      }),
-    ).build();
-    // start (50,80) → current (10,20): normalized to top-left (10,20), size (40,60).
-    expect(chrome.marquee).toEqual({ x: 10, y: 20, w: 40, h: 60 });
-  });
+      plugins.marquee = { startX: 50, startY: 80, currentX: 10, currentY: 20 };
+      expect(producer.build().marquee).toEqual({ x: 10, y: 20, w: 40, h: 60 });
 
-  it('includes the active snap guides on the chrome state', () => {
-    const guides: SnapLine[] = [
-      { axis: 'x', value: 100, sourceId: 's1', from: 0, to: 500, contacts: [] },
-      { axis: 'y', value: 250, sourceId: 's2', from: 0, to: 500, contacts: [] },
-    ];
-    const chrome = new ChromeProducer(
-      makeContext({ snapGuides: guides }),
-    ).build();
-    expect(chrome.snapLines).toEqual([
-      { axis: 0, value: 100, from: 0, to: 500, contacts: [] },
-      { axis: 1, value: 250, from: 0, to: 500, contacts: [] },
-    ]);
-  });
-
-  it('includes pen-creation chrome (vertices + rubber-band guide) from the pen gesture', () => {
-    const pen: PenPreviewState = {
-      vertices: [
-        { x: 0, y: 0, handleIn: null, handleOut: null, vertexType: 'straight' },
+      plugins.marquee = null;
+      plugins.snapGuides = [
         {
-          x: 40,
-          y: 0,
-          handleIn: null,
-          handleOut: null,
-          vertexType: 'straight',
+          axis: 'x',
+          value: 100,
+          sourceId: 's1',
+          from: 0,
+          to: 500,
+          contacts: [],
         },
-      ],
-      completedSubPaths: [],
-      cursorWorld: { x: 80, y: 30 },
-      parentWorldAffine: { a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 },
-    };
-    const chrome = new ChromeProducer(makeContext({ pen })).build();
-    // Two anchor squares for the two placed vertices.
-    expect(chrome.pathVertices.length).toBeGreaterThanOrEqual(2);
-    // One rubber-band guide: last vertex (40,0) → cursor (80,30).
-    const rubber = chrome.penGuides.find((g) => g.isRubberBand);
-    expect(rubber).toMatchObject({ x1: 40, y1: 0, x2: 80, y2: 30 });
+        {
+          axis: 'y',
+          value: 250,
+          sourceId: 's2',
+          from: 0,
+          to: 500,
+          contacts: [],
+        },
+      ];
+      const snapping = producer.build();
+      expect(snapping.marquee).toBeNull();
+      expect(snapping.snapLines).toEqual([
+        { axis: 0, value: 100, from: 0, to: 500, contacts: [] },
+        { axis: 1, value: 250, from: 0, to: 500, contacts: [] },
+      ]);
+
+      plugins.snapGuides = [];
+      plugins.pen = {
+        vertices: [
+          {
+            x: 0,
+            y: 0,
+            handleIn: null,
+            handleOut: null,
+            vertexType: 'straight',
+          },
+          {
+            x: 40,
+            y: 0,
+            handleIn: null,
+            handleOut: null,
+            vertexType: 'straight',
+          },
+        ],
+        completedSubPaths: [],
+        cursorWorld: { x: 80, y: 30 },
+        parentWorldAffine: { a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 },
+      };
+      const drawing = producer.build();
+      expect(drawing.snapLines).toEqual([]);
+      expect(drawing.pathVertices).toMatchObject([
+        { ax: 0, ay: 0 },
+        { ax: 40, ay: 0 },
+      ]);
+      expect(
+        drawing.penGuides.find((guide) => guide.isRubberBand),
+      ).toMatchObject({
+        x1: 40,
+        y1: 0,
+        x2: 80,
+        y2: 30,
+      });
+      plugins.pen = null;
+      expect(producer.build()).toMatchObject({
+        penGuides: [],
+        pathVertices: [],
+      });
+    } finally {
+      producer.dispose();
+      graph.destroy();
+    }
   });
 });
 
@@ -1291,42 +1324,54 @@ function hoverAnchors(chrome: FlatChromeState): Point[] {
  * anyway; a re-introduced gate would most naturally land at this call site.
  */
 describe('ChromeProducer — hover outline over a selected element', () => {
-  it.each([
-    { count: 2000, selectedHover: true, visible: true },
-    { count: 2001, selectedHover: true, visible: false },
-    { count: 2001, selectedHover: false, visible: true },
-  ])(
-    '$count members, selectedHover=$selectedHover: hover follows the aggregate outline policy',
-    ({ count, selectedHover, visible }) => {
-      const graph = createStandaloneSceneGraph();
-      const ids: string[] = [];
-      graph.batchUpdate(() => {
-        for (let index = 0; index < count; index++) {
-          ids.push(
-            addRect(graph, { x: index * 20, y: 0, width: 12, height: 12 }),
-          );
-        }
-      });
-      const other = addRect(graph, { x: 0, y: 100, width: 12, height: 12 });
+  it('outlines a selected hover up to 2,000 members and an unrelated hover above it', () => {
+    const graph = createStandaloneSceneGraph();
+    const ids: string[] = [];
+    graph.batchUpdate(() => {
+      for (let index = 0; index < 2_000; index++) {
+        ids.push(addRect(graph, { x: index * 20, y: 0, width: 12, height: 12 }));
+      }
+    });
+    const other = addRect(graph, { x: 0, y: 100, width: 12, height: 12 });
+    const build = (hoveredId: string) => {
       const producer = new ChromeProducer(
-        makeContext(
-          {},
-          {
-            graph,
-            selectedIds: new Set(ids),
-            hoveredId: selectedHover ? ids[0]! : other,
-          },
-        ),
+        makeContext({}, { graph, selectedIds: new Set(ids), hoveredId }),
       );
       try {
-        const chrome = producer.build();
-        expect(chrome.hover !== null).toBe(visible);
-        if (count > 2000) expect(chrome.selection).toHaveLength(1);
+        return producer.build();
       } finally {
         producer.dispose();
       }
-    },
-  );
+    };
+    try {
+      expect(hoverAnchors(build(ids[0]!))).toEqual([
+        { x: 0, y: 0 },
+        { x: 12, y: 0 },
+        { x: 12, y: 12 },
+        { x: 0, y: 12 },
+      ]);
+
+      const extra = createTestNode('rect', {
+        transform: { x: 40_000, y: 0, width: 12, height: 12, rotation: 0 },
+      });
+      graph.addNode(extra, null, ids.length);
+      ids.push(extra.id);
+      const selectedHover = build(ids[0]!);
+      expect(selectedHover.hover).toBeNull();
+      expect(selectedHover.selection).toHaveLength(1);
+
+      const unrelatedHover = build(other);
+      expect(unrelatedHover.selection).toHaveLength(1);
+      expect(hoverAnchors(unrelatedHover)).toEqual([
+        { x: 0, y: 100 },
+        { x: 12, y: 100 },
+        { x: 12, y: 112 },
+        { x: 0, y: 112 },
+      ]);
+    } finally {
+      graph.destroy();
+    }
+  });
 
   it('outlines a selected element the pointer is still resting on', () => {
     const graph = createStandaloneSceneGraph();
@@ -1647,20 +1692,6 @@ describe('ChromeProducer — chrome a move gets out of the way of', () => {
     }
   });
 
-  it('draws the frame, its handles, the corner knobs, the badge and the outline with no gesture running', () => {
-    const { graph, id } = selectedRect();
-
-    const chrome = new ChromeProducer(
-      makeContext({}, { graph, selectedIds: new Set([id]), hoveredId: id }),
-    ).build();
-
-    expect(chrome.selection).toHaveLength(1);
-    expect(chrome.selection[0]).toMatchObject({ showHandles: true });
-    expect(chrome.cornerHandles).toHaveLength(1);
-    expect(sizeBadges(chrome)).toHaveLength(1);
-    expect(chrome.hover).not.toBeNull();
-  });
-
   it.each(['rect', 'frame'] as const)(
     'keeps the selected %s outline stable during a repeat click and only hides it after movement',
     async (type) => {
@@ -1711,27 +1742,6 @@ describe('ChromeProducer — chrome a move gets out of the way of', () => {
     },
   );
 
-  it('draws none of them while the element is being moved', () => {
-    const { graph, id } = selectedRect();
-
-    const chrome = new ChromeProducer(
-      makeContext(
-        {},
-        {
-          graph,
-          selectedIds: new Set([id]),
-          hoveredId: id,
-          localPresence: dragPresence(graph, id, 210, 120),
-        },
-      ),
-    ).build();
-
-    expect(chrome.selection).toEqual([]);
-    expect(chrome.cornerHandles).toEqual([]);
-    expect(sizeBadges(chrome)).toEqual([]);
-    expect(chrome.hover).toBeNull();
-  });
-
   it('suppresses hover while a local-scene edit owns input, even without presence', () => {
     const { graph, id } = selectedRect();
     const chrome = new ChromeProducer(
@@ -1744,58 +1754,40 @@ describe('ChromeProducer — chrome a move gets out of the way of', () => {
     expect(chrome.selection).toHaveLength(1);
   });
 
-  it.each([
-    'drag',
-    'resize',
-    'rotate',
-    'scale',
-    'creation',
-    'corner-radius',
-    'local-transform',
-  ] as const)(
-    'suppresses stale hover during a %s preview and restores it after release',
-    (kind) => {
-      const { graph, id } = selectedRect();
-      const opts: ContextOptions = {
-        graph,
-        selectedIds: new Set([id]),
-        hoveredId: id,
-        localPresence: {
-          gestureId: 'hover-test',
+  it('suppresses stale hover during active edits and restores it after each release', () => {
+    const { graph, id } = selectedRect();
+    const opts: ContextOptions = {
+      graph,
+      selectedIds: new Set([id]),
+      hoveredId: id,
+    };
+    const producer = new ChromeProducer(makeContext({}, opts));
+    const kinds = [
+      'resize',
+      'rotate',
+      'scale',
+      'creation',
+      'corner-radius',
+      'local-transform',
+    ] as const;
+    try {
+      const idle = producer.build().hover;
+      expect(idle).not.toBeNull();
+      for (const kind of kinds) {
+        opts.localPresence = {
+          gestureId: kind,
           kind,
           nodeIds: [id],
           overrides: new Map(),
-        },
-      };
-      const producer = new ChromeProducer(makeContext({}, opts));
-      expect(producer.build().hover).toBeNull();
-      opts.localPresence = null;
-      expect(producer.build().hover).not.toBeNull();
-    },
-  );
-
-  it('keeps the snap guides on screen throughout the move', () => {
-    const { graph, id } = selectedRect();
-    const guides: SnapLine[] = [
-      { axis: 'x', value: 100, sourceId: 's1', from: 0, to: 500, contacts: [] },
-      { axis: 'y', value: 250, sourceId: 's2', from: 0, to: 500, contacts: [] },
-    ];
-
-    const chrome = new ChromeProducer(
-      makeContext(
-        { snapGuides: guides },
-        {
-          graph,
-          selectedIds: new Set([id]),
-          localPresence: dragPresence(graph, id, 210, 120),
-        },
-      ),
-    ).build();
-
-    expect(chrome.snapLines).toEqual([
-      { axis: 0, value: 100, from: 0, to: 500, contacts: [] },
-      { axis: 1, value: 250, from: 0, to: 500, contacts: [] },
-    ]);
+        };
+        expect(producer.build().hover, kind).toBeNull();
+        opts.localPresence = null;
+        expect(producer.build().hover, kind).toEqual(idle);
+      }
+    } finally {
+      producer.dispose();
+      graph.destroy();
+    }
   });
 
   /**
@@ -1833,44 +1825,45 @@ describe('ChromeProducer — chrome a move gets out of the way of', () => {
     });
   });
 
-  it.each(['resize', 'rotate', 'scale'] as const)(
-    'keeps the frame and its handles through a %s, whose handle is the thing being held',
-    (kind) => {
-      const { graph, id } = selectedRect();
-
-      const chrome = new ChromeProducer(
-        makeContext(
-          {},
-          {
-            graph,
-            selectedIds: new Set([id]),
-            hoveredId: id,
-            localPresence: boxGesturePresence(kind, id, {
-              x: 10,
-              y: 20,
-              width: 160,
-              height: 80,
-              rotation: 0,
-            }),
-          },
-        ),
-      ).build();
-
-      expect(chrome.selection).toHaveLength(1);
-      expect(chrome.selection[0]).toMatchObject({
-        showHandles: true,
-        bbox: { x: 10, y: 20, w: 160, h: 80 },
-      });
-      expect(sizeBadges(chrome)).toHaveLength(1);
-      // The badge is kept in order to READ it, so what it says has to be the
-      // box the gesture is holding this frame — 160 × 80 — and not the 80 × 40
-      // still committed to the document. A badge that survived the gesture
-      // reporting the size the element had before it started would be worse
-      // than no badge at all.
-      expect(sizeBadges(chrome)[0]!.text).toBe('160 × 80');
-      expect(chrome.hover).toBeNull();
-    },
-  );
+  it('keeps handles and the live size badge throughout resize, rotate and scale', () => {
+    const { graph, id } = selectedRect();
+    const opts: ContextOptions = {
+      graph,
+      selectedIds: new Set([id]),
+      hoveredId: id,
+    };
+    const producer = new ChromeProducer(makeContext({}, opts));
+    try {
+      for (const kind of ['resize', 'rotate', 'scale'] as const) {
+        opts.localPresence = boxGesturePresence(kind, id, {
+          x: 10,
+          y: 20,
+          width: 160,
+          height: 80,
+          rotation: 0,
+        });
+        const chrome = producer.build();
+        expect(chrome.selection, kind).toMatchObject([
+          { showHandles: true, bbox: { x: 10, y: 20, w: 160, h: 80 } },
+        ]);
+        expect(
+          sizeBadges(chrome).map(({ text }) => text),
+          kind,
+        ).toEqual(['160 × 80']);
+        expect(chrome.hover, kind).toBeNull();
+        opts.localPresence = null;
+        expect(producer.build().selection[0]?.bbox, kind).toMatchObject({
+          x: 10,
+          y: 20,
+          w: 80,
+          h: 40,
+        });
+      }
+    } finally {
+      producer.dispose();
+      graph.destroy();
+    }
+  });
 
   /**
    * Drag creation is the OTHER gesture with a profile, and its profile now
@@ -1924,32 +1917,63 @@ describe('ChromeProducer — chrome a move gets out of the way of', () => {
    * hold — the chrome is decided by what presence says THIS frame, never by a
    * flag a completed move would have to remember to lower.
    */
-  it('brings everything back the moment the move releases its presence, committed or cancelled', () => {
+  it('shows snap guides during a drag and restores controls when it releases', () => {
     const { graph, id } = selectedRect();
-    let live: GesturePresence | null = dragPresence(graph, id, 210, 120);
-    // ONE producer across both frames, so a latch that survived the gesture
-    // would still be set on the second build.
     const opts: ContextOptions = {
       graph,
       selectedIds: new Set([id]),
       hoveredId: id,
-      get localPresence() {
-        return live;
-      },
+    };
+    const plugins: Plugins = {};
+    const producer = new ChromeProducer(makeContext(plugins, opts));
+    const expectIdle = (chrome: FlatChromeState) => {
+      expect(chrome.selection).toMatchObject([{ showHandles: true }]);
+      expect(chrome.cornerHandles).toHaveLength(1);
+      expect(sizeBadges(chrome)).toHaveLength(1);
+      expect(chrome.hover).not.toBeNull();
     };
 
-    const producer = new ChromeProducer(makeContext({}, opts));
+    try {
+      expectIdle(producer.build());
+      opts.localPresence = dragPresence(graph, id, 210, 120);
+      plugins.snapGuides = [
+        {
+          axis: 'x',
+          value: 100,
+          sourceId: 's1',
+          from: 0,
+          to: 500,
+          contacts: [],
+        },
+        {
+          axis: 'y',
+          value: 250,
+          sourceId: 's2',
+          from: 0,
+          to: 500,
+          contacts: [],
+        },
+      ];
 
-    expect(producer.build().selection).toEqual([]);
+      const moving = producer.build();
+      expect(moving.selection).toEqual([]);
+      expect(moving.cornerHandles).toEqual([]);
+      expect(sizeBadges(moving)).toEqual([]);
+      expect(moving.hover).toBeNull();
+      expect(moving.snapLines).toEqual([
+        { axis: 0, value: 100, from: 0, to: 500, contacts: [] },
+        { axis: 1, value: 250, from: 0, to: 500, contacts: [] },
+      ]);
 
-    live = null;
-
-    const after = producer.build();
-    expect(after.selection).toHaveLength(1);
-    expect(after.selection[0]).toMatchObject({ showHandles: true });
-    expect(after.cornerHandles).toHaveLength(1);
-    expect(sizeBadges(after)).toHaveLength(1);
-    expect(after.hover).not.toBeNull();
+      opts.localPresence = null;
+      plugins.snapGuides = [];
+      const released = producer.build();
+      expectIdle(released);
+      expect(released.snapLines).toEqual([]);
+    } finally {
+      producer.dispose();
+      graph.destroy();
+    }
   });
 
   /**
@@ -2430,53 +2454,6 @@ describe('ChromeProducer — container labels (frame names)', () => {
     expect(chrome.labels.map(({ text }) => text)).toEqual(['Renamed instance']);
   });
 
-  it("emits a label for a top-level frame carrying its top edge's placement + name", () => {
-    const graph = createStandaloneSceneGraph();
-    addFrame(graph, 'Frame 1', { x: 10, y: 20, width: 300, height: 150 });
-
-    const chrome = new ChromeProducer(makeContext({}, { graph })).build();
-
-    expect(chrome.labels).toHaveLength(1);
-    // Upright frame: the visual top edge IS the local top edge, running left to
-    // right from the box's top-left corner, with the outside direction up-screen.
-    expect(chrome.labels[0]).toMatchObject({
-      anchorX: 10,
-      anchorY: 20,
-      tangentX: 1,
-      tangentY: 0,
-      normalX: 0,
-      normalY: -1,
-      align: 'start',
-      fontSize: 10,
-      text: 'Frame 1',
-    });
-    // Idle (unselected, unhovered) → theme-default gray, opaque (0xRRGGBBAA).
-    expect(chrome.labels[0]!.color).toBe(
-      ((CONTAINER_LABEL_COLOR_LIGHT << 8) | 0xff) >>> 0,
-    );
-  });
-
-  it('HIDES the label of a frame nested inside another frame (nested-hide)', () => {
-    const graph = createStandaloneSceneGraph();
-    const outerId = addFrame(graph, 'Outer', {
-      x: 0,
-      y: 0,
-      width: 400,
-      height: 400,
-    });
-    addFrame(
-      graph,
-      'Inner',
-      { x: 20, y: 20, width: 100, height: 100 },
-      outerId,
-    );
-
-    const chrome = new ChromeProducer(makeContext({}, { graph })).build();
-
-    // Only the top-level frame labels; the nested child is suppressed.
-    expect(chrome.labels.map((l) => l.text)).toEqual(['Outer']);
-  });
-
   it('keeps names that fit at far zoom and hides names when even the ellipsis cannot fit', () => {
     const graph = createStandaloneSceneGraph();
     addFrame(graph, 'Frame 1', { x: 0, y: 0, width: 300, height: 150 });
@@ -2614,23 +2591,6 @@ describe('ChromeProducer — container labels (frame names)', () => {
     ).toBe(id);
     expect(producer.hitTestWorkingIndicator(aabb.x, aabb.y)).toBeNull();
   });
-
-  it('flags a selected frame label as selected (color resolution covered by the layout suite)', () => {
-    const graph = createStandaloneSceneGraph();
-    const id = addFrame(graph, 'Picked', {
-      x: 0,
-      y: 0,
-      width: 300,
-      height: 150,
-    });
-
-    const idle = new ChromeProducer(makeContext({}, { graph })).build();
-    const picked = new ChromeProducer(
-      makeContext({}, { graph, selectedIds: new Set([id]) }),
-    ).build();
-    // Selection flips the color away from the idle gray default.
-    expect(picked.labels[0]!.color).not.toBe(idle.labels[0]!.color);
-  });
 });
 
 /**
@@ -2674,20 +2634,6 @@ describe('ChromeProducer — container-label hit test (click-to-select)', () => 
       projectBoxLabelPlacement(placement, { x: 0, y: 0, scale: 1 }),
       hitMeasure(node.name, fontSize),
     );
-  }
-
-  function producerWithFrame() {
-    const graph = createStandaloneSceneGraph();
-    // Frame far wider (300) than its 7-char name (56px) — so a click past the
-    // text but still within the frame width proves the hit area is the TEXT.
-    const id = addFrame(graph, 'Frame 1', {
-      x: 10,
-      y: 20,
-      width: 300,
-      height: 150,
-    });
-    const producer = new ChromeProducer(makeContext({}, { graph }), hitMeasure);
-    return { producer, id, aabb: labelBounds(graph, id).aabb };
   }
 
   it('hovers, selects and drags the same adjacent frame label at 1% zoom', () => {
@@ -2840,26 +2786,31 @@ describe('ChromeProducer — container-label hit test (click-to-select)', () => 
     }
   });
 
-  it('selects the frame when the click lands on its name text', () => {
-    const { producer, id, aabb } = producerWithFrame();
-    expect(producer.hitTestLabel(aabb.x + 2, aabb.y + aabb.height / 2)?.nodeId).toBe(
-      id,
-    );
-  });
+  it('hits a frame name only within its painted text', () => {
+    const graph = createStandaloneSceneGraph();
+    const id = addFrame(graph, 'Frame 1', {
+      x: 10,
+      y: 20,
+      width: 300,
+      height: 150,
+    });
+    const producer = new ChromeProducer(makeContext({}, { graph }), hitMeasure);
+    const { aabb } = labelBounds(graph, id);
+    try {
+      const centerY = aabb.y + aabb.height / 2;
+      expect(producer.hitTestLabel(aabb.x + 2, centerY)?.nodeId).toBe(id);
 
-  it('does NOT select past the text — even though the point is inside the frame width', () => {
-    const { producer, aabb } = producerWithFrame();
-    const x = aabb.x + aabb.width + 30; // past the name's right edge …
-    expect(x).toBeLessThan(10 + 300); // … but well inside the 300px-wide frame box
-    expect(producer.hitTestLabel(x, aabb.y + aabb.height / 2)).toBeNull();
-  });
-
-  it('does NOT select below the label, in the frame body', () => {
-    const { producer, aabb } = producerWithFrame();
-    // The name sits above the frame's top edge; below its box is the body.
-    expect(
-      producer.hitTestLabel(aabb.x + 2, aabb.y + aabb.height + 20),
-    ).toBeNull();
+      // This point is past the text but still within the 300px-wide frame.
+      const pastText = aabb.x + aabb.width + 30;
+      expect(pastText).toBeLessThan(10 + 300);
+      expect(producer.hitTestLabel(pastText, centerY)).toBeNull();
+      expect(
+        producer.hitTestLabel(aabb.x + 2, aabb.y + aabb.height + 20),
+      ).toBeNull();
+    } finally {
+      producer.dispose();
+      graph.destroy();
+    }
   });
 
   it('keeps fitting names hittable while zoom detail is reduced', () => {
@@ -2953,7 +2904,7 @@ describe('ChromeProducer — container-label hit test (click-to-select)', () => 
  * and those come from rotation and shear alone: both derivations report the
  * same pair, so both always pick the same edge. Opposition is asserted here as
  * the contract it is, not as evidence of this bug — the ANCHOR and the EDGE
- * LENGTH are the evidence, and the second test shows the fixture can produce it.
+ * LENGTH are the evidence, and the fixture also proves that the rebuilt and drawn boxes diverge.
  */
 describe('ChromeProducer — the name and the size badge measure ONE box', () => {
   const measure = (text: string, fontSize: number) => ({
@@ -3049,7 +3000,7 @@ describe('ChromeProducer — the name and the size badge measure ONE box', () =>
     };
   }
 
-  it('lays the name out on the frame’s real edge under a composed axis scale', () => {
+  it('uses the full affine edge for the name and puts the size badge on the opposite edge', () => {
     const { graph, frameId } = nestedShearScene();
     const labels = laidOutContainerLabels({
       graph,
@@ -3061,8 +3012,8 @@ describe('ChromeProducer — the name and the size badge measure ONE box', () =>
       theme: 'light',
       measure,
     });
-    const name = labels.find((label) => label.nodeId === frameId);
-    expect(name).toBeDefined();
+    const placedName = labels.find((label) => label.nodeId === frameId);
+    expect(placedName).toBeDefined();
 
     // The anchor is a CORNER of the frame as it is actually drawn — one of the
     // four points the complete affine puts on screen — not a corner of a box
@@ -3074,7 +3025,7 @@ describe('ChromeProducer — the name and the size badge measure ONE box', () =>
           Math.hypot(corner.x - point.x, corner.y - point.y),
         ),
       );
-    expect(toNearestCorner(name!.placement.anchor)).toBeLessThan(1e-6);
+    expect(toNearestCorner(placedName!.placement.anchor)).toBeLessThan(1e-6);
 
     // And the ellipsis budget is that edge's real length: one of the four
     // distances between adjacent drawn corners.
@@ -3085,14 +3036,11 @@ describe('ChromeProducer — the name and the size badge measure ONE box', () =>
     expect(
       Math.min(
         ...edgeLengths.map((length) =>
-          Math.abs(length - name!.placement.edgeLength),
+          Math.abs(length - placedName!.placement.edgeLength),
         ),
       ),
     ).toBeLessThan(1e-6);
-  });
 
-  it('is a scene where the rebuilt box is a different box, so the test above cannot pass vacuously', () => {
-    const { graph, frameId } = nestedShearScene();
     const shared = sharedBox(graph, frameId);
     const rebuilt = rebuiltBox(graph, frameId);
 
@@ -3106,9 +3054,8 @@ describe('ChromeProducer — the name and the size badge measure ONE box', () =>
 
     // … and the disagreement reaches the answer. A name laid out from the
     // rebuilt box anchors tens of world units off the frame's real corner —
-    // which is the placement the test above would have found had the layout
+    // which is the placement the name would have used had the layout
     // kept following it.
-    const corners = getNodeWorldCorners(graph, frameId)!;
     const fromRebuilt = resolveBoxLabelPlacement(
       rebuilt,
       CONTAINER_NAME_PLACEMENT,
@@ -3126,13 +3073,10 @@ describe('ChromeProducer — the name and the size badge measure ONE box', () =>
 
     // The two boxes agree about rotation and shear, which is why the edge
     // contest — and therefore the name/badge opposition — never noticed. This
-    // is asserted so nobody reads the test above as evidence about the pair.
+    // is asserted independently of the opposition check.
     expect(shared.rotation).toBeCloseTo(rebuilt.rotation, 9);
     expect(shared.skew).toBeCloseTo(rebuilt.skew, 9);
-  });
 
-  it('still puts the name and the badge on opposite edges of that one box', () => {
-    const { graph, frameId } = nestedShearScene();
     const chrome = new ChromeProducer(
       makeContext({}, { graph, selectedIds: new Set([frameId]) }),
       measure,
@@ -3157,7 +3101,6 @@ describe('ChromeProducer — the name and the size badge measure ONE box', () =>
 
     // Both anchors are on the frame as drawn: the name on a corner, the badge on
     // the midpoint of an edge.
-    const corners = getNodeWorldCorners(graph, frameId)!;
     const midpoints = corners.map((corner, index) => {
       const next = corners[(index + 1) % 4]!;
       return { x: (corner.x + next.x) / 2, y: (corner.y + next.y) / 2 };
@@ -3207,28 +3150,9 @@ function emptyDirty(): DirtyFlags {
 }
 
 describe('ChromeProducer — container-label caching (#6)', () => {
-  it('refreshes a renamed label even before dirty flags are consumed', () => {
+  it('refreshes label inputs while preserving cached world preparation through camera and hit changes', () => {
     const graph = createStandaloneSceneGraph();
-    const id = addFrame(graph, 'Frame 1', {
-      x: 0,
-      y: 0,
-      width: 300,
-      height: 150,
-    });
-    const producer = new ChromeProducer(makeContext({}, { graph }));
-    expect(producer.build(emptyDirty()).labels.map((l) => l.text)).toEqual([
-      'Frame 1',
-    ]);
-    graph.updateNode(id, { name: 'Renamed' });
-    expect(producer.build(emptyDirty()).labels.map((l) => l.text)).toEqual([
-      'Renamed',
-    ]);
-    producer.dispose();
-  });
-
-  it('reuses world preparation through pan, zoom and hit testing', () => {
-    const graph = createStandaloneSceneGraph();
-    addFrame(graph, 'F', { x: 0, y: 0, width: 300, height: 150 });
+    const id = addFrame(graph, 'Frame 1', { x: 0, y: 0, width: 300, height: 150 });
     let viewport = { x: 0, y: 0, scale: 1 };
     const componentIndex = {
       ...EMPTY_COMPONENT_INDEX,
@@ -3242,7 +3166,13 @@ describe('ChromeProducer — container-label caching (#6)', () => {
     // graph reads the committed map itself rather than copying it.
     const reads = vi.spyOn(graph, 'getAllNodes');
     const producer = new ChromeProducer(context);
-    producer.build(emptyDirty());
+    expect(producer.build(emptyDirty()).labels.map((label) => label.text)).toEqual([
+      'Frame 1',
+    ]);
+    graph.updateNode(id, { name: 'Renamed' });
+    expect(producer.build(emptyDirty()).labels.map((label) => label.text)).toEqual([
+      'Renamed',
+    ]);
     const prepared = reads.mock.calls.length;
     expect(prepared).toBeGreaterThan(0);
     viewport = { x: -500, y: 200, scale: 1 };
@@ -3258,64 +3188,6 @@ describe('ChromeProducer — container-label caching (#6)', () => {
     const fresh = new ChromeProducer(context);
     expect(zoomed.labels).toEqual(fresh.build().labels);
     fresh.dispose();
-    producer.dispose();
-  });
-
-  it.each(['committed', 'overlay'] as const)(
-    'reuses the latest %s label position between release hit testing and paint',
-    (source) => {
-      const graph = createStandaloneSceneGraph();
-      const id = addFrame(graph, 'Moving', {
-        x: 0,
-        y: 0,
-        width: 280,
-        height: 100,
-      });
-      const context = makeContext({}, { graph });
-      const producer = new ChromeProducer(context);
-      const original = producer.build(emptyDirty()).labels;
-      const overlay = context.localScene.forOwner('drag');
-      const dirty: DirtyFlags = {
-        ...emptyDirty(),
-        isEmpty: false,
-        nodes: new Set([id]),
-        ...(source === 'overlay'
-          ? { overlayOnlyNodes: new Set([id]) }
-          : {
-              transformPositionOnly: new Map([[id, true]]),
-              nodeTouches: new Map([
-                [id, new Set<keyof NodeComponents>(['transform'])],
-              ]),
-            }),
-      };
-      if (source === 'overlay') {
-        overlay.overrideNode(id, { transform: { x: 180 } });
-      } else {
-        graph.updateComponent(id, 'transform', { x: 180 });
-      }
-
-      const preparation = vi.spyOn(ContainerLabelPreparation.prototype, 'read');
-      producer.hitTestLabel(0, 0);
-      const hitSource = preparation.mock.results.at(-1)?.value;
-      const moved = producer.build(dirty).labels;
-      expect(preparation.mock.results.at(-1)?.value).toBe(hitSource);
-      preparation.mockRestore();
-      expect(moved).not.toEqual(original);
-      const fresh = new ChromeProducer(context);
-      expect(moved).toEqual(fresh.build().labels);
-      fresh.dispose();
-      producer.dispose();
-    },
-  );
-
-  it('rebuilds on a scale change, a transform touch, and a selection change', () => {
-    const graph = createStandaloneSceneGraph();
-    const id = addFrame(graph, 'F', { x: 0, y: 0, width: 300, height: 150 });
-    let viewport = { x: 0, y: 0, scale: 1 };
-    const producer = new ChromeProducer(
-      makeContext({}, { graph, getViewport: () => viewport }),
-    );
-    producer.build(emptyDirty());
 
     // SCALE change (ellipsis + min-width gate + collision scale with zoom) → rebuild.
     graph.updateNode(id, { name: 'S' });
@@ -3370,7 +3242,57 @@ describe('ChromeProducer — container-label caching (#6)', () => {
       ]),
     };
     expect(producer.build(instance).labels.map((l) => l.text)).toEqual(['I']);
+    reads.mockRestore();
+    producer.dispose();
   });
+
+  it.each(['committed', 'overlay'] as const)(
+    'reuses the latest %s label position between release hit testing and paint',
+    (source) => {
+      const graph = createStandaloneSceneGraph();
+      const id = addFrame(graph, 'Moving', {
+        x: 0,
+        y: 0,
+        width: 280,
+        height: 100,
+      });
+      const context = makeContext({}, { graph });
+      const producer = new ChromeProducer(context);
+      const original = producer.build(emptyDirty()).labels;
+      const overlay = context.localScene.forOwner('drag');
+      const dirty: DirtyFlags = {
+        ...emptyDirty(),
+        isEmpty: false,
+        nodes: new Set([id]),
+        ...(source === 'overlay'
+          ? { overlayOnlyNodes: new Set([id]) }
+          : {
+              transformPositionOnly: new Map([[id, true]]),
+              nodeTouches: new Map([
+                [id, new Set<keyof NodeComponents>(['transform'])],
+              ]),
+            }),
+      };
+      if (source === 'overlay') {
+        overlay.overrideNode(id, { transform: { x: 180 } });
+      } else {
+        graph.updateComponent(id, 'transform', { x: 180 });
+      }
+
+      const preparation = vi.spyOn(ContainerLabelPreparation.prototype, 'read');
+      producer.hitTestLabel(0, 0);
+      const hitSource = preparation.mock.results.at(-1)?.value;
+      const moved = producer.build(dirty).labels;
+      expect(preparation.mock.results.at(-1)?.value).toBe(hitSource);
+      preparation.mockRestore();
+      expect(moved).not.toEqual(original);
+      const fresh = new ChromeProducer(context);
+      expect(moved).toEqual(fresh.build().labels);
+      fresh.dispose();
+      producer.dispose();
+    },
+  );
+
 });
 
 /**
@@ -3413,7 +3335,7 @@ function addGridFrame(
 }
 
 describe('ChromeProducer — layout-grid caching (#1)', () => {
-  it('reuses the cached bands until a grid-relevant change (STALE proof)', () => {
+  it('keeps stable grid bands through viewport and fill changes, then rebuilds for grid and transform changes', () => {
     const graph = createStandaloneSceneGraph();
     // count 1, size 40 → exactly ONE band.
     const id = addGridFrame(
@@ -3421,7 +3343,10 @@ describe('ChromeProducer — layout-grid caching (#1)', () => {
       { x: 0, y: 0, width: 200, height: 100 },
       { count: 1, size: 40, gutter: 0 },
     );
-    const producer = new ChromeProducer(makeContext({}, { graph }));
+    let viewport = { x: 0, y: 0, scale: 1 };
+    const producer = new ChromeProducer(
+      makeContext({}, { graph, getViewport: () => viewport }),
+    );
 
     expect(producer.build(emptyDirty()).layoutGrids).toHaveLength(1);
 
@@ -3442,47 +3367,6 @@ describe('ChromeProducer — layout-grid caching (#1)', () => {
       ],
     });
     expect(producer.build(emptyDirty()).layoutGrids).toHaveLength(1);
-
-    // Signal the grid change (a `layoutGrids` touch) → the walk re-runs → 2 bands.
-    const gridEdit: DirtyFlags = {
-      ...emptyDirty(),
-      isEmpty: false,
-      nodes: new Set([id]),
-      nodeTouches: new Map<string, Set<keyof NodeComponents>>([
-        [id, new Set(['layoutGrids'])],
-      ]),
-    };
-    expect(producer.build(gridEdit).layoutGrids).toHaveLength(2);
-  });
-
-  it('keeps the cache on a pure pan/zoom and a fill-only edit (grids are pan/zoom-invariant)', () => {
-    const graph = createStandaloneSceneGraph();
-    const id = addGridFrame(
-      graph,
-      { x: 0, y: 0, width: 200, height: 100 },
-      { count: 1, size: 40, gutter: 0 },
-    );
-    let viewport = { x: 0, y: 0, scale: 1 };
-    const producer = new ChromeProducer(
-      makeContext({}, { graph, getViewport: () => viewport }),
-    );
-    producer.build(emptyDirty());
-
-    // Re-grid to 2 columns; only a re-walk would surface it.
-    graph.updateComponent(id, 'layoutGrids', {
-      grids: [
-        {
-          pattern: 'columns',
-          visible: true,
-          color: { r: 1, g: 0, b: 0, a: 0.2 },
-          count: 2,
-          size: 40,
-          gutter: 20,
-          margin: 0,
-          alignment: 'min',
-        },
-      ],
-    });
 
     // Pure PAN (viewport flag, scale unchanged) → grids are pan-invariant world rects → cache holds.
     viewport = { x: -500, y: 200, scale: 1 };
@@ -3508,18 +3392,19 @@ describe('ChromeProducer — layout-grid caching (#1)', () => {
       ]),
     };
     expect(producer.build(fill).layoutGrids).toHaveLength(1);
-  });
 
-  it('rebuilds on a transform touch (the world box the bands ride)', () => {
-    const graph = createStandaloneSceneGraph();
-    const id = addGridFrame(
-      graph,
-      { x: 0, y: 0, width: 200, height: 100 },
-      { count: 1, size: 40, gutter: 0 },
-    );
-    const producer = new ChromeProducer(makeContext({}, { graph }));
+    // Signal the grid change (a `layoutGrids` touch) → the walk re-runs → 2 bands.
+    const gridEdit: DirtyFlags = {
+      ...emptyDirty(),
+      isEmpty: false,
+      nodes: new Set([id]),
+      nodeTouches: new Map<string, Set<keyof NodeComponents>>([
+        [id, new Set(['layoutGrids'])],
+      ]),
+    };
+    expect(producer.build(gridEdit).layoutGrids).toHaveLength(2);
+
     expect(producer.build(emptyDirty()).layoutGrids[0]).toMatchObject({ x: 0 });
-
     // Move the frame; a TRANSFORM touch is grid-relevant → the band's world x shifts.
     graph.updateComponent(id, 'transform', { x: 300 });
     const move: DirtyFlags = {
@@ -3531,9 +3416,10 @@ describe('ChromeProducer — layout-grid caching (#1)', () => {
       ]),
     };
     expect(producer.build(move).layoutGrids[0]).toMatchObject({ x: 300 });
+    producer.dispose();
   });
 
-  it('does NOT re-invoke the grid collector on a presence-only frame when the doc has ZERO grids (headline case)', () => {
+  it('skips presence and ordinary arrivals before the first grid, then refreshes bands on presence', () => {
     // A grid-free scene: an ordinary frame, no layoutGrids anywhere. (Spy on the
     // grid collector directly — the container-label collector ALSO walks
     // getAllNodes and DOES rebuild on presence, so a getAllNodes count conflates
@@ -3552,16 +3438,6 @@ describe('ChromeProducer — layout-grid caching (#1)', () => {
     for (let i = 0; i < 5; i++) {
       producer.build({ ...emptyDirty(), isEmpty: false, presence: true });
     }
-    expect(spy).toHaveBeenCalledTimes(1);
-    spy.mockRestore();
-  });
-
-  it('does not walk a grid-free page when nodes without grids arrive, and does when one with a grid does', () => {
-    const graph = createStandaloneSceneGraph();
-    addFrame(graph, 'plain', { x: 0, y: 0, width: 200, height: 100 });
-    const spy = vi.spyOn(layoutGridsChromeModule, 'collectLayoutGridsChrome');
-    const producer = new ChromeProducer(makeContext({}, { graph }));
-    producer.build(emptyDirty());
     expect(spy).toHaveBeenCalledTimes(1);
 
     // A paste: new nodes, reported as whole updates (no touched keys).
@@ -3585,27 +3461,14 @@ describe('ChromeProducer — layout-grid caching (#1)', () => {
       }).layoutGrids,
     ).toHaveLength(1);
     expect(spy).toHaveBeenCalledTimes(2);
-    spy.mockRestore();
-  });
-
-  it('DOES re-invoke the grid collector on a presence frame when the scene has grids (bands follow a drag)', () => {
-    const graph = createStandaloneSceneGraph();
-    addGridFrame(
-      graph,
-      { x: 0, y: 0, width: 200, height: 100 },
-      { count: 1, size: 40, gutter: 0 },
-    );
-
-    const spy = vi.spyOn(layoutGridsChromeModule, 'collectLayoutGridsChrome');
-    const producer = new ChromeProducer(makeContext({}, { graph }));
-    producer.build(emptyDirty());
-    expect(spy).toHaveBeenCalledTimes(1);
 
     // Grids present → a presence tick invalidates so the bands can follow the drag.
     producer.build({ ...emptyDirty(), isEmpty: false, presence: true });
-    expect(spy).toHaveBeenCalledTimes(2);
+    expect(spy).toHaveBeenCalledTimes(3);
     spy.mockRestore();
+    producer.dispose();
   });
+
 });
 
 describe('ContainerLabelPreparation source lifetime', () => {

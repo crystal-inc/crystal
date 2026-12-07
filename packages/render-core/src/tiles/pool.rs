@@ -258,8 +258,12 @@ mod tests {
     }
 
     #[test]
-    fn reclaim_slot_recycles_when_full_else_none() {
+    fn a_fresh_tile_pool_reuses_hits_and_recycles_at_capacity() {
         let mut p = pool8();
+        assert!(p.is_empty());
+        assert_eq!(p.len(), 0);
+        assert_eq!(p.byte_usage(), 0);
+        assert!(!p.contains((0, 0)));
         p.set_viewport_center((0, 0));
         // Not full → no surface handed back (caller allocates).
         assert_eq!(
@@ -268,7 +272,13 @@ mod tests {
             "a non-full pool allocates, no recycle"
         );
         // Fill to capacity (8 tiles along a row; (7,0) is farthest from center (0,0)).
-        for col in 0..8 {
+        p.acquire((1, 0), || 11);
+        assert_eq!(
+            *p.acquire((1, 0), || panic!("a hit must return the old handle")),
+            11
+        );
+        assert_eq!(p.len(), 1);
+        for col in [0, 2, 3, 4, 5, 6, 7] {
             p.acquire((col, 0), || col as u32);
         }
         assert_eq!(p.len(), 8);
@@ -444,26 +454,6 @@ mod tests {
     }
 
     #[test]
-    fn acquire_returns_existing_handle_without_evicting() {
-        let mut p = pool8();
-        p.set_viewport_center((0, 0));
-        p.acquire((1, 0), || 11);
-        // Re-acquiring an already-cached tile does NOT call `make` again and does
-        // not change the pool size.
-        let mut called = false;
-        let handle = p.acquire((1, 0), || {
-            called = true;
-            999
-        });
-        assert_eq!(
-            *handle, 11,
-            "existing handle is returned, make is not called"
-        );
-        assert!(!called, "make must not run for an already-cached tile");
-        assert_eq!(p.len(), 1);
-    }
-
-    #[test]
     fn remove_drops_a_specific_tile_and_returns_its_handle() {
         // C.8 step 3: explicit content invalidation drops exactly the named tile,
         // returns its handle, and is a no-op for an untracked tile.
@@ -487,14 +477,5 @@ mod tests {
             "removing an untracked tile is a no-op"
         );
         assert_eq!(p.len(), 1);
-    }
-
-    #[test]
-    fn fresh_pool_is_empty() {
-        let p = pool8();
-        assert!(p.is_empty());
-        assert_eq!(p.len(), 0);
-        assert_eq!(p.byte_usage(), 0);
-        assert!(!p.contains((0, 0)));
     }
 }

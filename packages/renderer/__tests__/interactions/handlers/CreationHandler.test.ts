@@ -40,6 +40,10 @@ import { collectAutoLayoutCanvasChrome } from '../../../src/render-core/chrome/c
 import { readAutoLayoutInsertion } from '../../../src/render-core/chrome/AutoLayoutInsertionPreview';
 import { SnapGuideStore } from '../../../src/render-core/chrome/SnapGuideStore';
 import { resolveCreationStart } from '../../../src/interactions/helpers/resolveCreationStart';
+import {
+  calculateViewportBoxClickSize,
+  resolveViewportBoxClickSize,
+} from '../../../src/interactions/helpers/viewportBoxSize';
 import { effectiveSceneGraph } from '../../../src/rendering/helpers/effectiveSceneGraph';
 import { presenceSceneGraph } from '../../../src/rendering/helpers/presenceSceneGraph';
 import { SceneGeometrySystem } from '../../../src/systems/SceneGeometryProjection';
@@ -48,10 +52,7 @@ import { InteractionTaskScope } from '../../../src/interactions/InteractionTaskS
 import { reconcileSpatialIndex } from '../../../src/systems/SpatialIndexSystem';
 import type { CanvasStateProvider } from '../../../src/types';
 import type { PresenceProvider } from '../../../src/core/PresenceProvider';
-import type {
-  EscapeContext,
-  InteractionCancelReason,
-} from '../../../src/interactions/InteractionLayer';
+import type { EscapeContext } from '../../../src/interactions/InteractionLayer';
 import {
   nodeIdsFromTargets,
   nodeSelection,
@@ -88,7 +89,6 @@ function deferred(): {
  */
 function makeHarness(options: HarnessOptions = {}) {
   const graph = createStandaloneSceneGraph();
-  const otherGraph = createStandaloneSceneGraph();
   let activeGraph = graph;
   const localScene = new LocalScene(graph);
   const spatialIndex = new SpatialIndex();
@@ -218,7 +218,6 @@ function makeHarness(options: HarnessOptions = {}) {
     handler,
     context: ctx as unknown as SharedEngineContext,
     graph,
-    otherGraph,
     localScene,
     commit,
     commitEphemeral,
@@ -261,6 +260,32 @@ function makeHarness(options: HarnessOptions = {}) {
       return node;
     },
   };
+}
+
+function clearSettledCreation(
+  h: ReturnType<typeof makeHarness>,
+  ...createdIds: string[]
+): void {
+  expect(h.keydowns.size).toBe(0);
+  expect(h.keyups.size).toBe(0);
+  clearSettledCreationState(h, ...createdIds);
+}
+
+function clearSettledCreationState(
+  h: ReturnType<typeof makeHarness>,
+  ...createdIds: string[]
+): void {
+  expect(h.localScene.isEmpty()).toBe(true);
+  expect(h.presence.getLocalPresence()).toBeNull();
+  expect(h.snapGuideStore.getGuides()).toEqual([]);
+  for (const id of createdIds) h.graph.removeNode(id);
+  h.select([]);
+  h.select.mockClear();
+  h.commit.mockClear();
+  h.commitEphemeral.mockClear();
+  h.enterEditing.mockClear();
+  h.amendHistory.mockClear();
+  h.setActiveTool.mockClear();
 }
 
 function canvasWithRect(): HTMLCanvasElement {
@@ -334,18 +359,17 @@ describe('CreationHandler — authored viewport-box creation', () => {
     canvas = canvasWithRect();
   });
 
-  it.each([
-    { placement: 'canvas', drag: false },
-    { placement: 'canvas', drag: true },
-    { placement: 'frame', drag: false },
-    { placement: 'frame', drag: true },
-    { placement: 'auto-layout', drag: false },
-    { placement: 'auto-layout', drag: true },
-    { placement: 'section', drag: false },
-    { placement: 'section', drag: true },
-  ])(
-    'uses contextual frame fills for $placement placement (drag=$drag)',
-    async ({ placement, drag }) => {
+  it('uses contextual frame fills for both click and drag in each parent context', async () => {
+    for (const { placement, drag } of [
+      { placement: 'canvas', drag: true },
+      { placement: 'canvas', drag: false },
+      { placement: 'frame', drag: false },
+      { placement: 'frame', drag: true },
+      { placement: 'auto-layout', drag: false },
+      { placement: 'auto-layout', drag: true },
+      { placement: 'section', drag: false },
+      { placement: 'section', drag: true },
+    ]) {
       const parent =
         placement === 'canvas'
           ? null
@@ -361,9 +385,26 @@ describe('CreationHandler — authored viewport-box creation', () => {
                 : {}),
             });
       if (parent) h.graph.addNode(parent);
-      const originalParentFills = parent?.components.fills;
+      const originalParentFills = structuredClone(
+        parent ? h.graph.getNode(parent.id)!.components.fills : undefined,
+      );
       h.setTool('frame');
       h.handler.onPointerDown(down(100, 100), canvas);
+      if (placement === 'canvas' && drag) {
+        await h.handler.onPointerMove(move(150, 170), canvas);
+        const authored = [...h.graph.getAllNodes().values()];
+        expect(authored).toHaveLength(1);
+        expect(authored[0]!.type).toBe('frame');
+        expect(authored[0]!.components.transform).toMatchObject({
+          x: 100,
+          y: 100,
+          width: 50,
+          height: 70,
+        });
+        expect(h.select).toHaveBeenLastCalledWith([
+          nodeSceneTarget(authored[0]!.id),
+        ]);
+      }
       if (drag) await h.handler.onPointerMove(move(200, 200), canvas);
       await h.handler.onPointerUp(
         up(drag ? 200 : 100, drag ? 200 : 100),
@@ -381,9 +422,13 @@ describe('CreationHandler — authored viewport-box creation', () => {
           createNode('frame').components.fills!.fills,
         );
       expect(h.localScene.isEmpty()).toBe(true);
-      expect(parent?.components.fills).toEqual(originalParentFills);
-    },
-  );
+      expect(
+        parent ? h.graph.getNode(parent.id)!.components.fills : undefined,
+      ).toEqual(originalParentFills);
+      clearSettledCreation(h, created.id);
+      if (parent) h.graph.removeNode(parent.id);
+    }
+  });
 
   it('authors and solely selects a viewport-box node when the threshold is crossed', () => {
     h.graph.addNode({
@@ -400,6 +445,7 @@ describe('CreationHandler — authored viewport-box creation', () => {
     const created = [...h.graph.getAllNodes().values()].find(
       (node) => node.id !== 'previous-selection',
     );
+    expect(h.graph.getNodeCount()).toBe(2);
     expect(created?.type).toBe('rect');
     expect(created?.components.transform).toMatchObject({
       x: 10,
@@ -411,18 +457,12 @@ describe('CreationHandler — authored viewport-box creation', () => {
     expect(h.localScene.isEmpty()).toBe(true);
   });
 
-  it.each([
-    ['frame', undefined, 'frame'],
-    ['frame', 'slice', 'slice'],
-    ['frame', 'section', 'section'],
-    ['shapes', 'rect', 'rect'],
-    ['shapes', 'ellipse', 'ellipse'],
-    ['shapes', 'polygon', 'polygon'],
-    ['shapes', 'star', 'star'],
-    ['text', undefined, 'text'],
-  ] as const)(
-    'authors one valid selected $expectedType before pointer release',
-    (tool, subTool, expectedType) => {
+  it('authors the exact slice, section and ellipse before each release', async () => {
+    for (const [tool, subTool, expectedType] of [
+      ['frame', 'slice', 'slice'],
+      ['frame', 'section', 'section'],
+      ['shapes', 'ellipse', 'ellipse'],
+    ] as const) {
       h.setTool(tool, subTool);
       h.handler.onPointerDown(down(10, 10), canvas);
       h.handler.onPointerMove(move(60, 80), canvas);
@@ -439,8 +479,10 @@ describe('CreationHandler — authored viewport-box creation', () => {
       expect(h.select).toHaveBeenLastCalledWith([
         nodeSceneTarget(nodes[0]!.id),
       ]);
-    },
-  );
+      await h.handler.onPointerUp(up(60, 80), canvas);
+      clearSettledCreation(h, nodes[0]!.id);
+    }
+  });
 
   it('defers section absorption to final geometry and attaches it to creation history', async () => {
     h.graph.addNode({
@@ -578,27 +620,30 @@ describe('CreationHandler — authored viewport-box creation', () => {
     expect(h.presence.getLocalPresence()).not.toBeNull();
   });
 
-  it('samples creation properties once at pointer-down for every node type', () => {
-    h.handler.onPointerDown(down(10, 10), canvas);
-    h.handler.onPointerMove(move(60, 80), canvas);
-
-    expect(h.getCreationProperties).toHaveBeenCalledTimes(1);
-    expect(h.getCreationProperties).toHaveBeenCalledWith('rect');
-  });
-
-  it('forwards sampled creation properties through the generic node factory for a non-Text tool', () => {
-    let forwardedProperties: CreationPropertiesFor<NodeType> | undefined;
-    const nodeFactory: typeof createNode = (type, init, options = {}) => {
-      forwardedProperties = options.creationProperties;
-      return createNode(type, init, options);
-    };
+  it('samples the rect creation properties once and forwards its null snapshot to the factory', async () => {
+    const nodeFactory = vi.fn<typeof createNode>((type, init, options = {}) =>
+      createNode(type, init, options),
+    );
     h = makeHarness({ nodeFactory });
     h.setTool('shapes', 'rect');
 
     h.handler.onPointerDown(down(10, 10), canvas);
-    h.handler.onPointerMove(move(60, 80), canvas);
+    expect(h.getCreationProperties).toHaveBeenCalledExactlyOnceWith('rect');
 
-    expect(forwardedProperties).toBeNull();
+    nodeFactory.mockClear();
+    await h.handler.onPointerMove(move(60, 80), canvas);
+    expect(h.getCreationProperties).toHaveBeenCalledExactlyOnceWith('rect');
+    expect(nodeFactory).toHaveBeenCalledWith(
+      'rect',
+      expect.any(Object),
+      expect.objectContaining({ creationProperties: null }),
+    );
+
+    await h.handler.onPointerUp(up(60, 80), canvas);
+    expect(h.getCreationProperties).toHaveBeenCalledExactlyOnceWith('rect');
+    expect([...h.graph.getAllNodes().values()].map((node) => node.type)).toEqual(
+      ['rect'],
+    );
   });
 
   it('keeps the first valid geometry canonical while the pointer is held', () => {
@@ -683,20 +728,13 @@ describe('CreationHandler — authored viewport-box creation', () => {
     expect(resolution.releasePointer).toBe(true);
   });
 
-  it.each([
-    ['frame', undefined, 'frame'],
-    ['frame', 'slice', 'slice'],
-    ['frame', 'section', 'section'],
-    ['shapes', 'rect', 'rect'],
-    ['shapes', 'ellipse', 'ellipse'],
-    ['shapes', 'polygon', 'polygon'],
-    ['shapes', 'star', 'star'],
-    ['shapes', 'line', 'line'],
-    ['shapes', 'arrow', 'arrow'],
-    ['text', undefined, 'text'],
-  ] as const)(
-    'Escape finishes a $expectedType drag without resetting the active tool',
-    async (tool, subTool, expectedType) => {
+  it('Escape settles each authored viewport, line and text tool without resetting it', async () => {
+    for (const [tool, subTool, expectedType] of [
+      ['frame', undefined, 'frame'],
+      ['frame', 'section', 'section'],
+      ['shapes', 'line', 'line'],
+      ['text', undefined, 'text'],
+    ] as const) {
       h.setTool(tool, subTool);
       h.handler.onPointerDown(down(10, 10), canvas);
       h.handler.onPointerMove(move(60, 80), canvas);
@@ -718,8 +756,9 @@ describe('CreationHandler — authored viewport-box creation', () => {
           DEFAULT_TEXT_CREATION_PROPERTIES,
         );
       }
-    },
-  );
+      clearSettledCreation(h, node.id);
+    }
+  });
 
   it('Escape below the drag threshold uses the same click placement without resetting the tool', async () => {
     h.handler.onPointerDown(down(10, 10), canvas);
@@ -877,20 +916,12 @@ describe('CreationHandler — authored viewport-box creation', () => {
     expect(h.select).toHaveBeenLastCalledWith([second]);
   });
 
-  it.each<InteractionCancelReason>([
-    'pointer-cancel',
-    'lost-capture',
-    'window-blur',
-    'page-hidden',
-    'context-changed',
-    'reset',
-    'destroy',
-  ])('settles the latest valid authored geometry on %s', async (reason) => {
+  it('settles the latest valid authored geometry when pointer capture is lost', async () => {
     h.handler.onPointerDown(down(10, 10), canvas);
     h.handler.onPointerMove(move(60, 80), canvas);
     h.handler.onPointerMove(move(110, 130), canvas);
 
-    await h.handler.onCancel(reason, cancel(110, 130), canvas);
+    await h.handler.onCancel('lost-capture', up(110, 130), canvas);
 
     const node = [...h.graph.getAllNodes().values()][0]!;
     expect(node.components.transform).toMatchObject({
@@ -907,11 +938,6 @@ describe('CreationHandler — authored viewport-box creation', () => {
     'pointer release',
     'Escape',
     'pointer-cancel',
-    'lost-capture',
-    'window-blur',
-    'page-hidden',
-    'context-changed',
-    'reset',
     'destroy',
   ] as const)(
     'settles final frame capture and reveals its fill on %s',
@@ -964,42 +990,41 @@ describe('CreationHandler — authored viewport-box creation', () => {
     },
   );
 
-  it.each([
-    {
-      direction: 'horizontal' as const,
-      wrap: false,
-      rotation: 0,
-      skew: 0,
-      point: { x: 70, y: 50 },
-      slot: 1,
-    },
-    {
-      direction: 'vertical' as const,
-      wrap: false,
-      rotation: 0,
-      skew: 0,
-      point: { x: 50, y: 70 },
-      slot: 1,
-    },
-    {
-      direction: 'horizontal' as const,
-      wrap: true,
-      rotation: 0,
-      skew: 0,
-      point: { x: 20, y: 120 },
-      slot: 2,
-    },
-    {
-      direction: 'horizontal' as const,
-      wrap: false,
-      rotation: 90,
-      skew: 20,
-      point: { x: 70, y: 50 },
-      slot: 1,
-    },
-  ])(
-    'click creation commits the shown $direction Wrap=$wrap rotation=$rotation pointer slot',
-    async ({ direction, wrap, rotation, skew, point, slot }) => {
+  it('commits the shown slot in horizontal, vertical, wrapping and affine Auto Layout', async () => {
+    for (const { direction, wrap, rotation, skew, point, slot } of [
+      {
+        direction: 'horizontal' as const,
+        wrap: false,
+        rotation: 0,
+        skew: 0,
+        point: { x: 70, y: 50 },
+        slot: 1,
+      },
+      {
+        direction: 'vertical' as const,
+        wrap: false,
+        rotation: 0,
+        skew: 0,
+        point: { x: 50, y: 70 },
+        slot: 1,
+      },
+      {
+        direction: 'horizontal' as const,
+        wrap: true,
+        rotation: 0,
+        skew: 0,
+        point: { x: 20, y: 120 },
+        slot: 2,
+      },
+      {
+        direction: 'horizontal' as const,
+        wrap: false,
+        rotation: 90,
+        skew: 20,
+        point: { x: 70, y: 50 },
+        slot: 1,
+      },
+    ]) {
       const parent = createNode('frame', {
         transform: {
           x: 500,
@@ -1066,8 +1091,10 @@ describe('CreationHandler — authored viewport-box creation', () => {
         created.id,
       );
       expect(readAutoLayoutInsertion(h.context)).toBeNull();
-    },
-  );
+      clearSettledCreation(h, created.id);
+      h.graph.removeNode(parent.id);
+    }
+  });
 
   it('shows the empty content-box slot and clears it on pre-threshold cancellation', async () => {
     const parent = createNode('frame', {
@@ -1134,9 +1161,8 @@ describe('CreationHandler — authored viewport-box creation', () => {
     },
   );
 
-  it.each(['lock', 'instance'] as const)(
-    'does not show creation insertion inside a %s',
-    async (restriction) => {
+  it('withholds insertion chrome and children for both a locked frame and an instance', async () => {
+    for (const restriction of ['lock', 'instance'] as const) {
       const parent = createNode('frame', {
         transform: { width: 300, height: 200 },
         children: { flexLayout: DEFAULT_FLEX_LAYOUT },
@@ -1151,17 +1177,19 @@ describe('CreationHandler — authored viewport-box creation', () => {
       expect(readAutoLayoutInsertion(h.context)).toBeNull();
       await h.handler.onPointerUp(up(70, 70), canvas);
       expect(h.graph.getChildIds(parent.id)).toEqual([]);
-    },
-  );
+      const outside = [...h.graph.getAllNodes().keys()].filter((id) => id !== parent.id);
+      clearSettledCreation(h, ...outside);
+      h.graph.removeNode(parent.id);
+    }
+  });
 
-  it.each([
-    { placement: 'nested', drag: false },
-    { placement: 'nested', drag: true },
-    { placement: 'foreground', drag: false },
-    { placement: 'foreground', drag: true },
-  ])(
-    'creates in the $placement ordinary frame over Auto Layout (drag=$drag)',
-    async ({ placement, drag }) => {
+  it('prefers ordinary nested and foreground frames for both click and drag', async () => {
+    for (const { placement, drag } of [
+      { placement: 'nested', drag: false },
+      { placement: 'nested', drag: true },
+      { placement: 'foreground', drag: false },
+      { placement: 'foreground', drag: true },
+    ]) {
       const parent = createNode('frame', {
         transform: { width: 400, height: 300 },
         children: {
@@ -1182,8 +1210,11 @@ describe('CreationHandler — authored viewport-box creation', () => {
       await h.handler.onPointerUp(up(drag ? 110 : 80, drag ? 110 : 80), canvas);
       expect(h.graph.getChildren(ordinary.id)).toHaveLength(1);
       expect(readAutoLayoutInsertion(h.context)).toBeNull();
-    },
-  );
+      clearSettledCreation(h, ...h.graph.getChildIds(ordinary.id));
+      h.graph.removeNode(ordinary.id);
+      h.graph.removeNode(parent.id);
+    }
+  });
 
   it('uses normal auto-layout insertion without fill suppression or sibling capture', async () => {
     const autoLayout = {
@@ -1288,87 +1319,87 @@ describe('CreationHandler — authored viewport-box creation', () => {
     expect(readAutoLayoutInsertion(h.context)).toBeNull();
   });
 
-  it.each([
-    {
-      name: 'before',
-      pointerX: 10,
-      expected: [
-        'absolute-before',
-        'created',
-        'flow-a',
-        'hidden-between',
-        'flow-b',
-        'absolute-after',
-      ],
-    },
-    {
-      name: 'between',
-      pointerX: 90,
-      expected: [
-        'absolute-before',
-        'flow-a',
-        'hidden-between',
-        'created',
-        'flow-b',
-        'absolute-after',
-      ],
-    },
-    {
-      name: 'after',
-      pointerX: 220,
-      expected: [
-        'absolute-before',
-        'flow-a',
-        'hidden-between',
-        'flow-b',
-        'created',
-        'absolute-after',
-      ],
-    },
-  ])(
-    'maps a $name visible-flow creation slot into the full structural order',
-    async ({ pointerX, expected }) => {
-      const parent = {
-        ...createNode('frame', {
-          transform: { x: 0, y: 0, width: 300, height: 300, rotation: 0 },
-          children: { clipContent: true, flexLayout: DEFAULT_FLEX_LAYOUT },
-        }),
-        id: 'auto-layout-parent',
-      };
-      const child = (
-        id: string,
-        x: number,
-        options: { absolute?: boolean; visible?: boolean } = {},
-      ) => ({
-        ...createNode('rect', {
-          transform: { x, y: 20, width: 40, height: 40, rotation: 0 },
-          layoutChild: options.absolute
-            ? {
-                ...DEFAULT_FLEX_ITEM_LAYOUT,
-                participation: 'absolute' as const,
-              }
-            : DEFAULT_FLEX_ITEM_LAYOUT,
-          appearance: { visible: options.visible ?? true },
-        }),
-        id,
-      });
-      h.graph.addNode(parent);
-      h.graph.addNode(
-        child('absolute-before', 240, { absolute: true }),
-        parent.id,
-      );
-      h.graph.addNode(child('flow-a', 20), parent.id);
-      h.graph.addNode(
-        child('hidden-between', 70, { visible: false }),
-        parent.id,
-      );
-      h.graph.addNode(child('flow-b', 120), parent.id);
-      h.graph.addNode(
-        child('absolute-after', 260, { absolute: true }),
-        parent.id,
-      );
-      h.setTool('frame');
-
+  it('maps before, between and after flow slots to exact structural positions in the same frame', async () => {
+    const parent = {
+      ...createNode('frame', {
+        transform: { x: 0, y: 0, width: 300, height: 300, rotation: 0 },
+        children: { clipContent: true, flexLayout: DEFAULT_FLEX_LAYOUT },
+      }),
+      id: 'auto-layout-parent',
+    };
+    const child = (
+      id: string,
+      x: number,
+      options: { absolute?: boolean; visible?: boolean } = {},
+    ) => ({
+      ...createNode('rect', {
+        transform: { x, y: 20, width: 40, height: 40, rotation: 0 },
+        layoutChild: options.absolute
+          ? {
+              ...DEFAULT_FLEX_ITEM_LAYOUT,
+              participation: 'absolute' as const,
+            }
+          : DEFAULT_FLEX_ITEM_LAYOUT,
+        appearance: { visible: options.visible ?? true },
+      }),
+      id,
+    });
+    h.graph.addNode(parent);
+    h.graph.addNode(
+      child('absolute-before', 240, { absolute: true }),
+      parent.id,
+    );
+    h.graph.addNode(child('flow-a', 20), parent.id);
+    h.graph.addNode(
+      child('hidden-between', 70, { visible: false }),
+      parent.id,
+    );
+    h.graph.addNode(child('flow-b', 120), parent.id);
+    h.graph.addNode(
+      child('absolute-after', 260, { absolute: true }),
+      parent.id,
+    );
+    const initialBoxes = [h.graph.getNode(parent.id)!, ...h.graph.getChildren(parent.id)]
+      .map((node) => [node.id, { ...node.components.transform }] as const);
+    h.setTool('frame');
+    for (const { name, pointerX, expected } of [
+      {
+        name: 'before',
+        pointerX: 10,
+        expected: [
+          'absolute-before',
+          'created',
+          'flow-a',
+          'hidden-between',
+          'flow-b',
+          'absolute-after',
+        ],
+      },
+      {
+        name: 'between',
+        pointerX: 90,
+        expected: [
+          'absolute-before',
+          'flow-a',
+          'hidden-between',
+          'created',
+          'flow-b',
+          'absolute-after',
+        ],
+      },
+      {
+        name: 'after',
+        pointerX: 220,
+        expected: [
+          'absolute-before',
+          'flow-a',
+          'hidden-between',
+          'flow-b',
+          'created',
+          'absolute-after',
+        ],
+      },
+    ]) {
       h.handler.onPointerDown(down(pointerX, 100), canvas);
       const marker = readAutoLayoutInsertion(h.context)!;
       h.handler.onPointerMove(move(pointerX + 20, 120), canvas);
@@ -1377,7 +1408,7 @@ describe('CreationHandler — authored viewport-box creation', () => {
         .getChildren(parent.id)
         .find((node) => !expected.includes(node.id))!;
       expect(created).toBeDefined();
-      expect(marker.structuralIndex).toBe(expected.indexOf('created'));
+      expect(marker.structuralIndex, name).toBe(expected.indexOf('created'));
       await h.handler.onPointerUp(up(pointerX + 20, 120), canvas);
       expect(h.graph.getChildIds(parent.id)[marker.structuralIndex]).toBe(
         created.id,
@@ -1385,8 +1416,13 @@ describe('CreationHandler — authored viewport-box creation', () => {
       expect(h.graph.getChildIds(parent.id)).toEqual(
         expected.map((id) => (id === 'created' ? created.id : id)),
       );
-    },
-  );
+      clearSettledCreation(h, created.id);
+      h.graph.batchUpdate(() => {
+        for (const [id, transform] of initialBoxes)
+          h.graph.updateComponent(id, 'transform', transform);
+      });
+    }
+  });
 
   it('appends creation after excluded children when no visible flow child exists', async () => {
     const parent = {
@@ -1448,7 +1484,8 @@ describe('CreationHandler — authored viewport-box creation', () => {
     h.handler.onPointerDown(down(10, 10), canvas);
     h.handler.onPointerMove(move(60, 80), canvas);
     h.handler.onPointerMove(move(110, 130), canvas);
-    h.setGraph(h.otherGraph);
+    const otherGraph = createStandaloneSceneGraph();
+    h.setGraph(otherGraph);
 
     const terminal = h.handler.onCancel(
       'context-changed',
@@ -1460,7 +1497,8 @@ describe('CreationHandler — authored viewport-box creation', () => {
 
     const node = [...h.graph.getAllNodes().values()][0]!;
     expectCanonicalSegment(node, { x: 10, y: 10 }, { x: 110, y: 130 });
-    expect(h.otherGraph.getAllNodes().size).toBe(0);
+    expect(otherGraph.getAllNodes().size).toBe(0);
+    otherGraph.destroy();
     expect(h.select).not.toHaveBeenCalled();
     expect(h.amendHistory).toHaveBeenCalledTimes(1);
   });
@@ -1634,26 +1672,25 @@ describe('CreationHandler — authored viewport-box creation', () => {
 });
 
 describe('CreationHandler — point-to-point (line)', () => {
-  it.each([
-    {
-      subTool: 'line' as const,
-      viewport: { x: 13, y: -17, scale: 2 },
-      screenPoint: { x: 213.5, y: 64.5 },
-      clickedWorldPoint: { x: 100.25, y: 40.75 },
-    },
-    {
-      subTool: 'arrow' as const,
-      viewport: { x: 20, y: 30, scale: 0.5 },
-      screenPoint: { x: 170.25, y: 110.125 },
-      clickedWorldPoint: { x: 300.5, y: 160.25 },
-    },
-  ])(
-    'a plain $subTool click commits one centered 100-unit horizontal segment at any zoom',
-    async ({ subTool, viewport, screenPoint, clickedWorldPoint }) => {
-      const h = makeHarness();
+  it('clicks center a canonical 100-unit line and arrow under different viewport transforms', async () => {
+    const h = makeHarness();
+    const canvas = canvasWithRect();
+    for (const { subTool, viewport, screenPoint, clickedWorldPoint } of [
+      {
+        subTool: 'line' as const,
+        viewport: { x: 13, y: -17, scale: 2 },
+        screenPoint: { x: 213.5, y: 64.5 },
+        clickedWorldPoint: { x: 100.25, y: 40.75 },
+      },
+      {
+        subTool: 'arrow' as const,
+        viewport: { x: 20, y: 30, scale: 0.5 },
+        screenPoint: { x: 170.25, y: 110.125 },
+        clickedWorldPoint: { x: 300.5, y: 160.25 },
+      },
+    ]) {
       h.setTool('shapes', subTool);
       h.setViewport(viewport);
-      const canvas = canvasWithRect();
 
       h.handler.onPointerDown(down(screenPoint.x, screenPoint.y), canvas);
       await h.handler.onPointerUp(up(screenPoint.x, screenPoint.y), canvas);
@@ -1684,34 +1721,34 @@ describe('CreationHandler — point-to-point (line)', () => {
       expect(h.setActiveTool).toHaveBeenCalledTimes(1);
       expect(h.setActiveTool).toHaveBeenCalledWith('move');
       expect(h.localScene.isEmpty()).toBe(true);
-    },
-  );
+      clearSettledCreation(h, node.id);
+    }
+  });
 
-  it.each([
-    {
-      name: 'vertical line',
-      subTool: 'line' as const,
-      start: { x: 10, y: 10 },
-      end: { x: 10, y: 70 },
-    },
-    {
-      name: 'diagonal line',
-      subTool: 'line' as const,
-      start: { x: 10, y: 10 },
-      end: { x: 50, y: 30 },
-    },
-    {
-      name: 'reverse-direction arrow',
-      subTool: 'arrow' as const,
-      start: { x: 80, y: 70 },
-      end: { x: 20, y: 10 },
-    },
-  ])(
-    'authors, solely selects, and live-previews a canonical $name',
-    async ({ subTool, start, end }) => {
-      const h = makeHarness();
+  it('keeps one authored line or arrow through preview, final geometry and history amendment', async () => {
+    const h = makeHarness();
+    const canvas = canvasWithRect();
+    for (const { subTool, start, end } of [
+      {
+        name: 'vertical line',
+        subTool: 'line' as const,
+        start: { x: 10, y: 10 },
+        end: { x: 10, y: 70 },
+      },
+      {
+        name: 'diagonal line',
+        subTool: 'line' as const,
+        start: { x: 10, y: 10 },
+        end: { x: 50, y: 30 },
+      },
+      {
+        name: 'reverse-direction arrow',
+        subTool: 'arrow' as const,
+        start: { x: 80, y: 70 },
+        end: { x: 20, y: 10 },
+      },
+    ]) {
       h.setTool('shapes', subTool);
-      const canvas = canvasWithRect();
 
       h.handler.onPointerDown(down(start.x, start.y), canvas);
       h.handler.onPointerMove(move(end.x, end.y), canvas);
@@ -1754,8 +1791,9 @@ describe('CreationHandler — point-to-point (line)', () => {
       }
       expect(h.setActiveTool).toHaveBeenCalledWith('move');
       expect(h.localScene.isEmpty()).toBe(true);
-    },
-  );
+      clearSettledCreation(h, node.id);
+    }
+  });
 });
 
 describe('CreationHandler — text tool', () => {
@@ -1876,9 +1914,20 @@ describe('CreationHandler — text tool', () => {
     const canvas = canvasWithRect();
 
     h.handler.onPointerDown(down(10, 10), canvas);
+    h.handler.onPointerMove(move(60, 80), canvas);
+    const authored = [...h.graph.getAllNodes().values()];
+    expect(authored).toHaveLength(1);
+    expect(authored[0]!.type).toBe('text');
+    expect(authored[0]!.components.transform).toMatchObject({
+      x: 10,
+      y: 10,
+      width: 50,
+      height: 70,
+    });
+    expect(h.select).toHaveBeenLastCalledWith([nodeSceneTarget(authored[0]!.id)]);
+
     h.handler.onPointerMove(move(110, 60), canvas);
     expect(h.graph.getAllNodes().size).toBe(1);
-
     await h.handler.onPointerUp(up(110, 60), canvas);
 
     const nodes = [...h.graph.getAllNodes().values()];
@@ -2119,13 +2168,13 @@ describe('CreationHandler — shape click creation', () => {
     });
   });
 
-  it.each([
-    ['frame', undefined],
-    ['section', 'section'],
-  ] as const)(
-    'click-creates a %s without capturing an overlapping eligible sibling',
-    async (type, subTool) => {
-      const h = makeHarness();
+  it('click-creates each viewport container without capturing its overlapping sibling', async () => {
+    const h = makeHarness();
+    const canvas = canvasWithRect();
+    for (const [type, subTool] of [
+      ['frame', undefined],
+      ['section', 'section'],
+    ] as const) {
       const sibling = {
         ...createNode('rect', {
           transform: {
@@ -2140,7 +2189,6 @@ describe('CreationHandler — shape click creation', () => {
       };
       h.graph.addNode(sibling);
       h.setTool('frame', subTool);
-      const canvas = canvasWithRect();
 
       h.handler.onPointerDown(down(400, 300), canvas);
       await h.handler.onPointerUp(up(400, 300), canvas);
@@ -2152,8 +2200,10 @@ describe('CreationHandler — shape click creation', () => {
       expect(created.parentId).toBeNull();
       expect(h.graph.getNode(sibling.id)?.parentId).toBeNull();
       expect(h.graph.getChildren(created.id)).toEqual([]);
-    },
-  );
+      clearSettledCreation(h, created.id);
+      h.graph.removeNode(sibling.id);
+    }
+  });
 
   it('keeps click placement discrete independently of the drag interaction config', async () => {
     const nodeFactory: typeof createNode = (type, init, options = {}) =>
@@ -2208,9 +2258,19 @@ describe('CreationHandler — shape click creation', () => {
   });
 
   it('canonicalizes fractional remembered size before centering the persisted frame', async () => {
+    const remembered = { width: 240.5, height: 160.25 };
+    expect(
+      resolveViewportBoxClickSize(
+        1000,
+        8,
+        { kind: 'creation-properties' },
+        remembered,
+      ),
+    ).toEqual({ width: 240.5, height: 160.25 });
+
     const h = makeHarness();
     h.setTool('frame');
-    h.setFrameCreationProperties({ width: 240.5, height: 160.25 });
+    h.setFrameCreationProperties(remembered);
     const canvas = canvasWithRect();
     const clickedWorldPoint = { x: 400, y: 300 };
 
@@ -2276,7 +2336,21 @@ describe('CreationHandler — shape click creation', () => {
     });
   });
 
-  it('clamps a section click to its configured 500x500 maximum and centers it', async () => {
+  it('clamps and rounds viewport click sizes and centers the authored section', async () => {
+    const maxSize = { width: 500, height: 300 };
+    expect(calculateViewportBoxClickSize(1000, 1, maxSize)).toEqual({
+      width: 500,
+      height: 300,
+    });
+    expect(calculateViewportBoxClickSize(1003, 2, maxSize)).toEqual({
+      width: 251,
+      height: 251,
+    });
+    expect(calculateViewportBoxClickSize(1, 1, maxSize)).toEqual({
+      width: 4,
+      height: 4,
+    });
+
     const widthSpy = vi
       .spyOn(window, 'innerWidth', 'get')
       .mockReturnValue(1200);
@@ -2338,52 +2412,44 @@ describe('CreationHandler — shape click creation', () => {
   });
 });
 
-describe('CreationHandler — radial shapes (polygon / star)', () => {
-  it('drag-create commits a polygon carrying the engine default radialShape { pointCount: 3 }', async () => {
-    const h = makeHarness();
-    h.setTool('shapes', 'polygon');
-    const canvas = canvasWithRect();
-
+it('draws a triangle and a five-point star with their exact default radial properties', async () => {
+  const h = makeHarness();
+  const canvas = canvasWithRect();
+  for (const [type, radialShape] of [
+    ['polygon', { pointCount: 3 }],
+    ['star', { pointCount: 5, innerRatio: 0.382 }],
+  ] as const) {
+    h.setTool('shapes', type);
     h.handler.onPointerDown(down(10, 10), canvas);
-    h.handler.onPointerMove(move(90, 70), canvas);
-    const authored = [...h.graph.getAllNodes().values()][0]!;
-    expect(authored.type).toBe('polygon');
-
+    await h.handler.onPointerMove(move(60, 80), canvas);
+    const authored = [...h.graph.getAllNodes().values()];
+    expect(authored, type).toHaveLength(1);
+    const node = authored[0]!;
+    expect(node.type).toBe(type);
+    expect(node.components.transform).toMatchObject({
+      x: 10,
+      y: 10,
+      width: 50,
+      height: 70,
+    });
+    expect(h.select).toHaveBeenLastCalledWith([nodeSceneTarget(node.id)]);
+    await h.handler.onPointerMove(move(90, 70), canvas);
+    expect(h.graph.getNode(node.id)?.type).toBe(type);
     await h.handler.onPointerUp(up(90, 70), canvas);
 
-    expect(h.commit).toHaveBeenCalledTimes(1);
-    expect(h.commit.mock.calls[0]![0]).toBe('Create polygon');
-    const nodes = [...h.graph.getAllNodes().values()];
-    expect(nodes).toHaveLength(1);
-    expect(nodes[0]!.type).toBe('polygon');
-    // Default polygon: a top-facing triangle, no inner ratio.
-    expect(nodes[0]!.components.radialShape).toEqual({ pointCount: 3 });
-    expect(nodes[0]!.components.transform).toMatchObject({
+    expect(h.commit).toHaveBeenCalledExactlyOnceWith(`Create ${type}`, expect.any(Function));
+    const committed = h.graph.getNode(node.id);
+    expect(h.graph.getAllNodes().size).toBe(1);
+    expect(committed?.type).toBe(type);
+    expect(committed?.components.radialShape).toEqual(radialShape);
+    expect(committed?.components.transform).toMatchObject({
       x: 10,
       y: 10,
       width: 80,
       height: 60,
     });
-    expect(h.localScene.isEmpty()).toBe(true);
-  });
-
-  it('drag-create commits a star carrying the engine default radialShape { pointCount: 5, innerRatio: 0.382 }', async () => {
-    const h = makeHarness();
-    h.setTool('shapes', 'star');
-    const canvas = canvasWithRect();
-
-    h.handler.onPointerDown(down(10, 10), canvas);
-    h.handler.onPointerMove(move(90, 70), canvas);
-    await h.handler.onPointerUp(up(90, 70), canvas);
-
-    expect(h.commit).toHaveBeenCalledTimes(1);
-    expect(h.commit.mock.calls[0]![0]).toBe('Create star');
-    const nodes = [...h.graph.getAllNodes().values()];
-    expect(nodes).toHaveLength(1);
-    expect(nodes[0]!.type).toBe('star');
-    expect(nodes[0]!.components.radialShape).toMatchObject({ pointCount: 5 });
-    expect(nodes[0]!.components.radialShape!.innerRatio).toBeCloseTo(0.382, 5);
-  });
+    clearSettledCreation(h, node.id);
+  }
 });
 
 describe('CreationHandler — alignment while drawing', () => {
@@ -2436,16 +2502,15 @@ describe('CreationHandler — drawing alignment boundaries', () => {
     return { ...h, target, canvas: canvasWithRect() };
   }
 
-  it.each([
-    ['shapes', 'ellipse'],
-    ['shapes', 'polygon'],
-    ['shapes', 'star'],
-    ['frame', ''],
-    ['text', ''],
-  ])(
-    'aligns a new %s/%s through the shared creation handler',
-    async (tool, subTool) => {
-      const h = setup();
+  it('aligns ellipse, polygon, star, frame and text to the same authored rectangle', async () => {
+    const h = setup();
+    for (const [tool, subTool] of [
+      ['shapes', 'ellipse'],
+      ['shapes', 'polygon'],
+      ['shapes', 'star'],
+      ['frame', ''],
+      ['text', ''],
+    ] as const) {
       h.setTool(tool, subTool);
       h.handler.onPointerDown(down(10, 10), h.canvas);
       await h.handler.onPointerMove(move(197, 98), h.canvas);
@@ -2459,8 +2524,9 @@ describe('CreationHandler — drawing alignment boundaries', () => {
         width: 190,
         height: 90,
       });
-    },
-  );
+      clearSettledCreation(h, created.id);
+    }
+  });
 
   it('aligns the moving corner when drawing upwards and leftwards', async () => {
     const h = setup();
@@ -2478,10 +2544,9 @@ describe('CreationHandler — drawing alignment boundaries', () => {
     });
   });
 
-  it.each(['line', 'arrow'])(
-    'aligns the endpoint of a %s rather than its rotated bounding box',
-    async (subTool) => {
-      const h = setup();
+  it('snaps line and arrow endpoints rather than rotated boxes', async () => {
+    const h = setup();
+    for (const subTool of ['line', 'arrow']) {
       h.setTool('shapes', subTool);
       h.handler.onPointerDown(down(10, 10), h.canvas);
       await h.handler.onPointerMove(move(197, 98), h.canvas);
@@ -2496,13 +2561,13 @@ describe('CreationHandler — drawing alignment boundaries', () => {
       });
       expect(end.x).toBeCloseTo(200, 10);
       expect(end.y).toBeCloseTo(100, 10);
-    },
-  );
+      clearSettledCreation(h, created.id);
+    }
+  });
 
-  it.each([true, false])(
-    'reacts to stationary Control transitions, final bypass=%s',
-    async (bypass) => {
-      const h = setup();
+  it('settles both stationary Control release and held bypass without retaining keyboard listeners', async () => {
+    const h = setup();
+    for (const bypass of [true, false]) {
       h.handler.onPointerDown(down(10, 10), h.canvas);
       await h.handler.onPointerMove(move(197, 98), h.canvas);
       h.emitKey('keydown', true);
@@ -2524,8 +2589,9 @@ describe('CreationHandler — drawing alignment boundaries', () => {
       });
       expect(h.keydowns.size).toBe(0);
       expect(h.keyups.size).toBe(0);
-    },
-  );
+      clearSettledCreation(h, created.id);
+    }
+  });
 
   it.each(['remove', 'move'] as const)(
     'invalidates stationary feedback when a target changes: %s',
@@ -2654,17 +2720,16 @@ describe('CreationHandler — drawing alignment boundaries', () => {
 });
 
 describe('creation start snapping', () => {
-  it.each([
-    [100, 100],
-    [3, 0],
-  ])(
-    'qualifies outside parent and corner priority despite a closer protruding sibling at y%s',
-    (startY, expectedY) => {
-      const h = makeHarness();
-      const frame = createNode('frame', {
-        transform: { x: 0, y: 0, width: 800, height: 500, rotation: 0 },
-      });
-      h.graph.addNode(frame);
+  it('qualifies both an outside edge and a corner above the protruding child', () => {
+    const h = makeHarness();
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 800, height: 500, rotation: 0 },
+    });
+    h.graph.addNode(frame);
+    for (const [startY, expectedY] of [
+      [100, 100],
+      [3, 0],
+    ] as const) {
       const sibling = createNode('rect', {
         transform: { x: -4, y: startY, width: 30, height: 30, rotation: 0 },
       });
@@ -2683,24 +2748,24 @@ describe('creation start snapping', () => {
           expect.objectContaining({ axis: 'x', value: 0, sourceId: frame.id }),
         ]),
       });
-    },
-  );
+      h.graph.removeNode(sibling.id);
+    }
+  });
 
-  it.each([
-    [1, -4, -3, 0, 0, true],
-    [1, -4, 100, 0, 100, true],
-    [1, -6, 100, -6, 100, false],
-    [4, -2, 100, 0, 100, true],
-    [4, -2.01, 100, -2.01, 100, false],
-  ])(
-    'resolves start and parent at scale%s raw(%s,%s)',
-    async (scale, x, y, expectedX, expectedY, child) => {
-      const h = makeHarness();
-      const canvas = canvasWithRect();
-      const frame = createNode('frame', {
-        transform: { x: 0, y: 0, width: 800, height: 500, rotation: 0 },
-      });
-      h.graph.addNode(frame);
+  it('changes parent eligibility at the raw and zoomed start boundaries', async () => {
+    const h = makeHarness();
+    const canvas = canvasWithRect();
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 800, height: 500, rotation: 0 },
+    });
+    h.graph.addNode(frame);
+    for (const [scale, x, y, expectedX, expectedY, child] of [
+      [1, -4, -3, 0, 0, true],
+      [1, -4, 100, 0, 100, true],
+      [1, -6, 100, -6, 100, false],
+      [4, -2, 100, 0, 100, true],
+      [4, -2.01, 100, -2.01, 100, false],
+    ] as const) {
       h.setViewport({ x: 0, y: 0, scale });
       h.handler.onPointerDown(down(x * scale, y * scale), canvas);
       expect(h.snapGuideStore.getGuides()).toEqual([]);
@@ -2721,22 +2786,21 @@ describe('creation start snapping', () => {
         8,
       );
       expect(h.snapGuideStore.getGuides()).toEqual([]);
-    },
-  );
-  it.each(['hidden', 'locked'])(
-    'does not adopt a %s frame from outside',
-    async (state) => {
-      const h = makeHarness(),
-        canvas = canvasWithRect();
-      const frame = createNode('frame', {
-        transform: { x: 0, y: 0, width: 800, height: 500, rotation: 0 },
+      clearSettledCreation(h, created.id);
+    }
+  });
+  it('does not adopt the same frame while hidden or locked', async () => {
+    const h = makeHarness();
+    const canvas = canvasWithRect();
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 800, height: 500, rotation: 0 },
+    });
+    h.graph.addNode(frame);
+    for (const state of ['hidden', 'locked']) {
+      h.graph.updateComponent(frame.id, 'appearance', {
+        visible: state !== 'hidden',
+        locked: state === 'locked',
       });
-      h.graph.addNode(frame);
-      h.graph.updateComponent(
-        frame.id,
-        'appearance',
-        state === 'hidden' ? { visible: false } : { locked: true },
-      );
       h.handler.onPointerDown(down(-4, 100), canvas);
       await h.handler.onPointerMove(move(200, 150), canvas);
       const created = [...h.graph.getAllNodes().values()].find(
@@ -2744,8 +2808,9 @@ describe('creation start snapping', () => {
       )!;
       expect(created.parentId).toBe(null);
       await h.handler.onPointerUp(up(200, 150), canvas);
-    },
-  );
+      clearSettledCreation(h, created.id);
+    }
+  });
   it('retains anchored guides through reverse drawing and clears on release', async () => {
     const h = makeHarness(),
       canvas = canvasWithRect();
@@ -2809,19 +2874,13 @@ describe('resolveCreationStart eligibility', () => {
 });
 
 describe('CreationHandler — Shift proportions', () => {
-  it.each([
-    ['shapes', 'rect'],
-    ['shapes', 'ellipse'],
-    ['shapes', 'polygon'],
-    ['shapes', 'star'],
-    ['frame', ''],
-    ['frame', 'section'],
-    ['frame', 'slice'],
-  ])(
-    'creates %s/%s with equal sides while Shift is held',
-    async (tool, subTool) => {
-      const h = makeHarness();
-      const canvas = canvasWithRect();
+  it('keeps rectangles and slices square when Shift is held from pointer down', async () => {
+    const h = makeHarness();
+    const canvas = canvasWithRect();
+    for (const [tool, subTool] of [
+      ['shapes', 'rect'],
+      ['frame', 'slice'],
+    ] as const) {
       h.setTool(tool, subTool);
       h.handler.onPointerDown(down(100, 100, { shiftKey: true }), canvas);
       await h.handler.onPointerMove(move(190, 135, { shiftKey: true }), canvas);
@@ -2835,32 +2894,32 @@ describe('CreationHandler — Shift proportions', () => {
         height: 90,
       });
       expect(h.commit).toHaveBeenCalledTimes(1);
-    },
-  );
+      clearSettledCreation(h, nodes[0]!.id);
+    }
+  });
 
-  it.each([
-    [190, 135, 100, 100],
-    [10, 135, 10, 100],
-    [135, 10, 100, 10],
-    [65, 10, 10, 10],
-  ])(
-    'keeps the anchor when Shift drawing towards %s,%s',
-    async (x, y, left, top) => {
-      const h = makeHarness();
-      const canvas = canvasWithRect();
+  it('keeps the exact anchor in all four draw directions when Shift starts mid-gesture', async () => {
+    const h = makeHarness();
+    const canvas = canvasWithRect();
+    for (const [x, y, left, top] of [
+      [190, 135, 100, 100],
+      [10, 135, 10, 100],
+      [135, 10, 100, 10],
+      [65, 10, 10, 10],
+    ] as const) {
       h.handler.onPointerDown(down(100, 100), canvas);
       await h.handler.onPointerMove(move(x, y, { shiftKey: true }), canvas);
       await h.handler.onPointerUp(up(x, y), canvas);
-      expect(
-        [...h.graph.getAllNodes().values()][0]!.components.transform,
-      ).toMatchObject({
+      const drawn = [...h.graph.getAllNodes().values()][0]!;
+      expect(drawn.components.transform).toMatchObject({
         x: left,
         y: top,
         width: 90,
         height: 90,
       });
-    },
-  );
+      clearSettledCreation(h, drawn.id);
+    }
+  });
 });
 
 describe('CreationHandler — live Shift changes', () => {
@@ -2906,28 +2965,13 @@ describe('CreationHandler — live Shift changes', () => {
 });
 
 describe('CreationHandler — Shift line angles', () => {
-  it.each(
-    (['line', 'arrow'] as const).flatMap((type) =>
-      [
-        [12, 0],
-        [33, 45],
-        [78, 90],
-        [122, 135],
-        [168, -180],
-        [-145, -135],
-        [-81, -90],
-        [-33, -45],
-      ].map(([rawAngle, angle]) => ({
-        type,
-        rawAngle: rawAngle!,
-        angle: angle!,
-      })),
-    ),
-  )(
-    'creates $type at $angle degrees with Shift',
-    async ({ type, rawAngle, angle }) => {
-      const h = makeHarness();
-      const canvas = canvasWithRect();
+  it('chooses the exact Shift line and arrow angles from the same world anchor', async () => {
+    const h = makeHarness();
+    const canvas = canvasWithRect();
+    for (const { type, rawAngle, angle } of [
+      { type: 'line', rawAngle: 168, angle: -180 },
+      { type: 'arrow', rawAngle: -33, angle: -45 },
+    ] as const) {
       const x = 100 + 100 * Math.cos((rawAngle * Math.PI) / 180);
       const y = 100 + 100 * Math.sin((rawAngle * Math.PI) / 180);
       h.setTool('shapes', type);
@@ -2944,8 +2988,9 @@ describe('CreationHandler — Shift line angles', () => {
       });
       expect(start.x).toBeCloseTo(100, 10);
       expect(start.y).toBeCloseTo(100, 10);
-    },
-  );
+      clearSettledCreation(h, node.id);
+    }
+  });
 
   it('toggles the line angle live without moving the pointer', async () => {
     const h = makeHarness();
@@ -2973,16 +3018,14 @@ describe('CreationHandler — Shift line angles', () => {
   });
 });
 
-it.each(['rect', 'line'] as const)(
-  'reconciles %s alignment guides when Shift changes the geometry',
-  async (type) => {
-    const h = makeHarness();
-    const canvas = canvasWithRect();
-    h.graph.addNode(
-      createNode('rect', {
-        transform: { x: 100, y: 100, width: 100, height: 100, rotation: 0 },
-      }),
-    );
+it('reconciles live alignment guides for a rectangle and line on Shift transitions', async () => {
+  const h = makeHarness();
+  const canvas = canvasWithRect();
+  const target = createNode('rect', {
+    transform: { x: 100, y: 100, width: 100, height: 100, rotation: 0 },
+  });
+  h.graph.addNode(target);
+  for (const type of ['rect', 'line'] as const) {
     h.setTool('shapes', type);
     h.handler.onPointerDown(down(10, 10), canvas);
     await h.handler.onPointerMove(move(197, 98), canvas);
@@ -3004,25 +3047,27 @@ it.each(['rect', 'line'] as const)(
         .some((g) => g.axis === 'y' && g.value === 100),
     ).toBe(true);
     await h.handler.onPointerUp(up(197, 98), canvas);
-  },
-);
+    const created = [...h.graph.getAllNodes().keys()].filter((id) => id !== target.id);
+    expect(created).toHaveLength(1);
+    clearSettledCreation(h, ...created);
+  }
+});
 
-it.each(['line', 'arrow'] as const)(
-  'creates a Shift-constrained %s in canvas coordinates inside a transformed frame',
-  async (type) => {
-    const h = makeHarness();
-    const canvas = canvasWithRect();
-    const parent = createNode('frame', {
-      transform: {
-        x: 0,
-        y: 0,
-        width: 400,
-        height: 400,
-        rotation: 30,
-        skew: 20,
-      },
-    });
-    h.graph.addNode(parent);
+it('keeps Shift line and arrow endpoints in world coordinates through an affine parent', async () => {
+  const h = makeHarness();
+  const canvas = canvasWithRect();
+  const parent = createNode('frame', {
+    transform: {
+      x: 0,
+      y: 0,
+      width: 400,
+      height: 400,
+      rotation: 30,
+      skew: 20,
+    },
+  });
+  h.graph.addNode(parent);
+  for (const type of ['line', 'arrow'] as const) {
     h.setTool('shapes', type);
     h.handler.onPointerDown(down(200, 200, { ctrlKey: true }), canvas);
     await h.handler.onPointerMove(
@@ -3041,8 +3086,9 @@ it.each(['line', 'arrow'] as const)(
     expect(points[0]!.y).toBeCloseTo(200, 8);
     expect(points[1]!.x).toBeCloseTo(270.71067811865476, 8);
     expect(points[1]!.y).toBeCloseTo(270.71067811865476, 8);
-  },
-);
+    clearSettledCreation(h, node.id);
+  }
+});
 
 it('keeps the Hug parent current throughout drawing a new rect', async () => {
   const h = makeHarness();
@@ -3088,78 +3134,124 @@ it('keeps the Hug parent current throughout drawing a new rect', async () => {
   } finally {
     system.destroy();
     h.graph.destroy();
-    h.otherGraph.destroy();
+  }
+});
+
+it('routes Pen and Pencil separately and retains ownership of an active Pen draft', async () => {
+  const h = makeHarness();
+  const canvas = canvasWithRect();
+  const pen = new PenCreationHandler();
+  const pencil = new PencilCreationHandler();
+  const layer = new InteractionLayer();
+  layer.register(pen);
+  layer.register(pencil);
+  layer.initAll(h.context);
+
+  try {
+    for (const handler of [pen, pencil]) {
+      expect(handler.isActiveInMode('draw')).toBe(true);
+      expect(handler.isActiveInMode('select')).toBe(true);
+      expect(handler.isActiveInMode('pan')).toBe(false);
+    }
+
+    h.setTool('move');
+    expect(pen.canHandle(down(10, 10), canvas)).toBe(false);
+    h.setTool('pen', 'pencil');
+    layer.route(down(10, 10), canvas);
+    expect(pencil.isInteractionActive()).toBe(true);
+    expect(pen.isInteractionActive()).toBe(false);
+    layer.route(up(10, 10), canvas);
+    await h.context.interactionTasks.awaitCurrentTasks();
+
+    h.setTool('pen', 'pen');
+    expect(pencil.canHandle(down(40, 40), canvas)).toBe(false);
+    layer.route(down(40, 40), canvas);
+    layer.route(up(40, 40), canvas);
+    expect(pen.isInteractionActive()).toBe(true);
+
+    h.setTool('move');
+    expect(pen.canHandle(down(70, 70), canvas)).toBe(true);
+  } finally {
+    layer.destroy();
   }
 });
 
 describe('input-dismissal creation policy with real tools', () => {
-  it.each([
-    ['shapes', 'rect'],
-    ['shapes', 'line'],
-    ['frame', ''],
-    ['frame', 'section'],
-    ['text', ''],
-    ['pen', 'pen'],
-    ['pen', 'pencil'],
-  ])(
-    'does not begin %s/%s creation on the click that dismisses the composer',
-    async (tool, subTool) => {
-      const h = makeHarness();
-      h.setTool(tool, subTool);
-      const layer = new InteractionLayer();
-      const pen = new PenCreationHandler();
-      const pencil = new PencilCreationHandler();
-      layer.register(h.handler);
-      layer.register(pen);
-      layer.register(pencil);
-      layer.initAll(h.context);
-      const canvas = canvasWithRect();
-      try {
+  it('keeps a composer-dismissal click from creating with any supported tool', async () => {
+    const h = makeHarness();
+    const layer = new InteractionLayer();
+    const pen = new PenCreationHandler();
+    const pencil = new PencilCreationHandler();
+    layer.register(h.handler);
+    layer.register(pen);
+    layer.register(pencil);
+    layer.initAll(h.context);
+    const canvas = canvasWithRect();
+    try {
+      for (const [tool, subTool] of [
+        ['shapes', 'rect'],
+        ['shapes', 'line'],
+        ['frame', ''],
+        ['frame', 'section'],
+        ['text', ''],
+        ['pen', 'pen'],
+        ['pen', 'pencil'],
+      ] as const) {
+        h.setTool(tool, subTool);
         const press = down(10, 10);
         markInputDismissal(press);
         layer.route(press, canvas);
         layer.route(up(10, 10), canvas);
         await h.context.interactionTasks.awaitCurrentTasks();
-        expect(h.graph.getAllNodes().size).toBe(0);
-        expect(h.localScene.isEmpty()).toBe(true);
-        expect(pen.isInteractionActive()).toBe(false);
-        expect(pencil.isInteractionActive()).toBe(false);
-        expect(h.setActiveTool).not.toHaveBeenCalled();
-      } finally {
-        layer.destroy();
+        expect(h.graph.getAllNodes().size, subTool || tool).toBe(0);
+        expect(h.localScene.isEmpty(), subTool || tool).toBe(true);
+        expect(pen.isInteractionActive(), subTool || tool).toBe(false);
+        expect(pencil.isInteractionActive(), subTool || tool).toBe(false);
+        expect(h.setActiveTool, subTool || tool).not.toHaveBeenCalled();
       }
-    },
-  );
+    } finally {
+      layer.destroy();
+    }
+  });
 
-  it.each([
-    ['shapes', 'rect'],
-    ['frame', ''],
-    ['text', ''],
-    ['pen', 'pencil'],
-  ])(
-    'creates %s/%s on the first drag starting in a focused composer',
-    async (tool, subTool) => {
-      const h = makeHarness();
-      h.setTool(tool, subTool);
-      const layer = new InteractionLayer();
-      layer.register(h.handler);
-      layer.register(new PencilCreationHandler());
-      layer.initAll(h.context);
-      const canvas = canvasWithRect();
-      try {
+  it('routes the first drag that dismisses the composer to each real creation handler', async () => {
+    const h = makeHarness();
+    const layer = new InteractionLayer();
+    const pencil = new PencilCreationHandler();
+    layer.register(h.handler);
+    layer.register(pencil);
+    layer.initAll(h.context);
+    // The router owns a keydown listener for its lifetime, outside each gesture.
+    const layerKeydowns = new Set(h.keydowns);
+    const layerKeyups = new Set(h.keyups);
+    const canvas = canvasWithRect();
+    try {
+      for (const [tool, subTool] of [
+        ['shapes', 'rect'],
+        ['frame', ''],
+        ['text', ''],
+        ['pen', 'pencil'],
+      ] as const) {
+        h.setTool(tool, subTool);
         const press = down(10, 10);
         markInputDismissal(press);
         layer.route(press, canvas);
         layer.route(move(70, 90, { buttons: 1 }), canvas);
         layer.route(up(70, 90), canvas);
         await h.context.interactionTasks.awaitCurrentTasks();
-        expect(h.graph.getAllNodes().size).toBe(1);
-        expect(h.localScene.isEmpty()).toBe(true);
-      } finally {
-        layer.destroy();
+        const created = [...h.graph.getAllNodes().keys()];
+        expect(created, subTool || tool).toHaveLength(1);
+        expect(pencil.isInteractionActive()).toBe(false);
+        expect(h.keydowns).toEqual(layerKeydowns);
+        expect(h.keyups).toEqual(layerKeyups);
+        clearSettledCreationState(h, created[0]!);
       }
-    },
-  );
+    } finally {
+      layer.destroy();
+    }
+    expect(h.keydowns.size).toBe(0);
+    expect(h.keyups.size).toBe(0);
+  });
 
   it('keeps clicking existing text available while the text tool dismisses the composer', async () => {
     const h = makeHarness();

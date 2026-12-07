@@ -34,7 +34,14 @@ function colorField(): HTMLInputElement {
   return screen.getByLabelText('Color value') as HTMLInputElement;
 }
 
-function openModal(seededSource: string, modifier?: ColorModifier) {
+function openModal(
+  seededSource: string,
+  additional: ReadonlyArray<{
+    path: string;
+    source: string;
+    modifier?: ColorModifier;
+  }> = [],
+) {
   return renderTokenEditor(
     editTarget({ setId: SET_ID, tokenId: TOKEN_ID, path: TOKEN_PATH }),
     {
@@ -47,9 +54,7 @@ function openModal(seededSource: string, modifier?: ColorModifier) {
               id: TOKEN_ID,
               name: TOKEN_PATH,
               type: 'color',
-              value: modifier
-                ? { type: 'color', source: seededSource, modifier }
-                : { type: 'color', source: seededSource },
+              value: { type: 'color', source: seededSource },
             },
           },
         });
@@ -58,30 +63,43 @@ function openModal(seededSource: string, modifier?: ColorModifier) {
           type: 'color',
           value: { type: 'color', source: BASE_HEX },
         });
+        for (const { path, source, modifier } of additional) {
+          setTestToken(doc.tokenStore, SET_ID, path, {
+            name: path,
+            type: 'color',
+            value: { type: 'color', source, ...(modifier ? { modifier } : {}) },
+          });
+        }
       },
       userEventOptions: { delay: null },
     },
   );
 }
 
-function storedSource(doc: WorkspaceDoc): string | undefined {
-  const token = getTestToken(doc.tokenStore, SET_ID, TOKEN_PATH);
+function targetFor(doc: WorkspaceDoc, path: string, key: number) {
+  const located = doc.tokenStore.getTokenAtPath(SET_ID, path);
+  if (located.kind !== 'Found') throw new Error(`Missing color token ${path}`);
+  return editTarget({ setId: SET_ID, path, key, tokenId: located.tokenId });
+}
+
+function storedSource(
+  doc: WorkspaceDoc,
+  path = TOKEN_PATH,
+): string | undefined {
+  const token = getTestToken(doc.tokenStore, SET_ID, path);
   return token?.value.type === 'color' ? token.value.source : undefined;
 }
 
 describe('Token editor — a colour authored as a reference', () => {
   afterEach(() => cleanup());
 
-  it('shows six-digit hex without changing stored alpha when focused and blurred', async () => {
+  it('shows six-digit hex and retains separately authored alpha on blur and RGB editing', async () => {
     const { user, doc } = await openModal('#11223380');
     expect(colorField().value).toBe('#112233');
     await user.click(colorField());
     await user.tab();
     expect(storedSource(doc)).toBe('#11223380');
-  });
 
-  it('editing RGB keeps the separately authored alpha', async () => {
-    const { user, doc } = await openModal('#11223380');
     await user.clear(colorField());
     await user.type(colorField(), '#445566');
     await user.keyboard('{Enter}');
@@ -102,77 +120,62 @@ describe('Token editor — a colour authored as a reference', () => {
     expect(storedSource(doc)).toBe('#11223380');
   });
 
-  it('typing a {token} reference persists it verbatim', async () => {
-    const { user, doc } = await openModal('#000000ff');
-
-    const field = colorField();
-    await user.click(field);
-    await user.clear(field);
-    // userEvent treats `{` as a special-key opener; `{{` types a literal `{`.
-    await user.type(field, `{{${BASE_PATH}}`);
-    await user.keyboard('{Enter}');
-    await user.click(
-      screen.getByRole('button', { name: 'Close token editor' }),
+  it('persists brace and dollar references verbatim and normalizes a CSS literal', async () => {
+    const seed = '#000000ff';
+    const rows = [
+      {
+        path: TOKEN_PATH,
+        typed: `{{${BASE_PATH}}`,
+        persisted: `{${BASE_PATH}}`,
+      },
+      {
+        path: 'color.dollar',
+        typed: `$${BASE_PATH}`,
+        persisted: `$${BASE_PATH}`,
+      },
+      { path: 'color.literal', typed: '#ff6d00', persisted: BASE_HEX },
+    ];
+    const { user, doc, reopen } = await openModal(
+      seed,
+      rows.slice(1).map(({ path }) => ({ path, source: seed })),
     );
-
-    expect(storedSource(doc)).toBe(`{${BASE_PATH}}`);
+    for (const [index, { path, typed, persisted }] of rows.entries()) {
+      if (index > 0) await reopen(targetFor(doc, path, index + 1));
+      expect(storedSource(doc, path)).toBe(seed);
+      const field = colorField();
+      await user.click(field);
+      await user.clear(field);
+      // A doubled opening brace types a literal brace through user-event.
+      await user.type(field, typed);
+      await user.keyboard('{Enter}');
+      await user.click(
+        screen.getByRole('button', { name: 'Close token editor' }),
+      );
+      expect(storedSource(doc, path)).toBe(persisted);
+    }
   });
 
-  it('a $reference (DTCG-style) persists verbatim too', async () => {
-    const { user, doc } = await openModal('#000000ff');
-
-    const field = colorField();
-    await user.click(field);
-    await user.clear(field);
-    await user.type(field, `$${BASE_PATH}`);
-    await user.keyboard('{Enter}');
-    await user.click(
-      screen.getByRole('button', { name: 'Close token editor' }),
-    );
-
-    expect(storedSource(doc)).toBe(`$${BASE_PATH}`);
-  });
-
-  it('a CSS colour is still normalized to eight-digit hex', async () => {
-    const { user, doc } = await openModal('#000000ff');
-
-    const field = colorField();
-    await user.click(field);
-    await user.clear(field);
-    await user.type(field, '#ff6d00');
-    await user.keyboard('{Enter}');
-    await user.click(
-      screen.getByRole('button', { name: 'Close token editor' }),
-    );
-
-    expect(storedSource(doc)).toBe(BASE_HEX);
-  });
-
-  it('a reference shows the colour it resolves to', async () => {
-    await openModal(`{${BASE_PATH}}`);
-
+  it('shows separately authored resolved, modified and missing color references', async () => {
+    const reference = `{${BASE_PATH}}`;
+    const { doc, reopen } = await openModal(reference, [
+      {
+        path: 'color.modified',
+        source: reference,
+        modifier: { type: 'lighten', value: '0.35', space: 'srgb' },
+      },
+      { path: 'color.missing', source: '{palette.missing}' },
+    ]);
     expect(
-      screen.getByRole('img', { name: `Resolved color #ff6d00` }),
+      screen.getByRole('img', { name: 'Resolved color #ff6d00' }),
     ).toBeTruthy();
-  });
 
-  it("a modifier is accounted for — the form shows the Token's colour, not its base", async () => {
-    await openModal(`{${BASE_PATH}}`, {
-      type: 'lighten',
-      value: '0.35',
-      space: 'srgb',
-    });
-
+    await reopen(targetFor(doc, 'color.modified', 2));
     const swatch = screen.getByRole('img', { name: /^Resolved color #/ });
-
     expect(swatch.getAttribute('aria-label')).not.toBe(
-      `Resolved color ${BASE_HEX}`,
+      'Resolved color #ff6d00',
     );
-  });
 
-  it('a reference to nothing paints no colour and names what is missing', async () => {
-    await openModal('{palette.missing}');
-
+    await reopen(targetFor(doc, 'color.missing', 3));
     expect(
       screen.getByRole('img', {
         name: 'Unresolved color — No Token named "palette.missing"',

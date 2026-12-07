@@ -251,96 +251,48 @@ describe('LayoutLiveEditSession', () => {
     ).toBe('hug');
   });
 
-  it('reflows through the effective view without graph writes and commits the matching plan once', async () => {
-    const { graph, frame, second, localScene, state, commit } = setup();
+  it('projects a gap without canonical writes, then commits the latest plan once', async () => {
+    const { graph, frame, first, second, localScene, state, commit, notify } =
+      setup();
     const session = new LayoutLiveEditSession({
       state,
       localScene,
       owner: Symbol('layout'),
     });
     session.begin();
-    session.preview([setLayoutGap(frame.id, 20)]);
+    notify();
+    session.preview([setLayoutGap(frame.id, 8)]);
+    expect(localScene.getEffectiveNode(second.id)?.components.transform.x).toBe(18);
+    notify();
 
+    session.preview([setLayoutGap(frame.id, 20)]);
     expect(
-      graph.getNode(frame.id)?.components.children?.flexLayout?.distribution
-        .gap,
+      graph.getNode(frame.id)?.components.children?.flexLayout?.distribution.gap,
     ).toBe(8);
     expect(graph.getNode(second.id)?.components.transform.x).toBe(18);
     expect(
-      localScene.getEffectiveNode(frame.id)?.components.children?.flexLayout
-        ?.distribution.gap,
+      localScene.getEffectiveNode(frame.id)?.components.children?.flexLayout?.distribution.gap,
     ).toBe(20);
-    expect(localScene.getEffectiveNode(second.id)?.components.transform.x).toBe(
-      30,
-    );
+    expect(localScene.getEffectiveNode(second.id)?.components.transform.x).toBe(30);
 
-    await session.commit('Edit gap');
-
-    expect(commit).toHaveBeenCalledTimes(1);
-    expect(
-      graph.getNode(frame.id)?.components.children?.flexLayout?.distribution
-        .gap,
-    ).toBe(20);
-    expect(graph.getNode(second.id)?.components.transform.x).toBe(30);
-    expect(localScene.isEmpty()).toBe(true);
-  });
-
-  it('survives store notifications before its first preview and after a no-op one', async () => {
-    const { graph, frame, second, localScene, state, commit, notify } = setup();
-    const session = new LayoutLiveEditSession({
-      state,
-      localScene,
-      owner: Symbol('layout'),
-    });
-    session.begin();
-    // A hover change lands between the press and the first drag sample.
+    graph.updateComponent(frame.id, 'children', { clipContent: true });
     notify();
-    session.preview([setLayoutGap(frame.id, 8)]);
-    notify();
-    session.preview([setLayoutGap(frame.id, 20)]);
-
-    expect(localScene.getEffectiveNode(second.id)?.components.transform.x).toBe(
-      30,
-    );
-    await session.commit('Edit gap');
-    expect(commit).toHaveBeenCalledTimes(1);
-    expect(graph.getNode(second.id)?.components.transform.x).toBe(30);
-  });
-
-  it('recomputes from the latest canonical node and preserves a remote sibling-field update', async () => {
-    const { graph, frame, first, localScene, state, notify } = setup();
-    const session = new LayoutLiveEditSession({
-      state,
-      localScene,
-      owner: Symbol('layout'),
-    });
-    session.begin();
-    session.preview([setLayoutGap(frame.id, 20)]);
-
-    graph.updateComponent(frame.id, 'children', {
-      clipContent: true,
-    });
-    notify();
-
-    expect(
-      localScene.getEffectiveNode(frame.id)?.components.children?.flexLayout
-        ?.distribution.gap,
-    ).toBe(20);
-    expect(
-      localScene.getEffectiveNode(frame.id)?.components.children?.clipContent,
-    ).toBe(true);
+    const preview = localScene.getEffectiveNode(frame.id)?.components.children;
+    expect(preview?.flexLayout?.distribution.gap).toBe(20);
+    expect(preview?.clipContent).toBe(true);
     expect(localScene.getEffectiveNode(first.id)?.components.transform.y).toBe(
       0,
     );
+    expect(localScene.getEffectiveNode(second.id)?.components.transform.x).toBe(30);
+
     await session.commit('Edit gap');
 
-    expect(
-      graph.getNode(frame.id)?.components.children?.flexLayout?.distribution
-        .gap,
-    ).toBe(20);
-    expect(graph.getNode(frame.id)?.components.children?.clipContent).toBe(
-      true,
-    );
+    expect(commit).toHaveBeenCalledOnce();
+    const committed = graph.getNode(frame.id)?.components.children;
+    expect(committed?.flexLayout?.distribution.gap).toBe(20);
+    expect(committed?.clipContent).toBe(true);
+    expect(graph.getNode(second.id)?.components.transform.x).toBe(30);
+    expect(localScene.isEmpty()).toBe(true);
   });
 
   it('commits an optional layout-child field deletion with its geometry plan', async () => {
@@ -375,42 +327,32 @@ describe('LayoutLiveEditSession', () => {
     ).toBeUndefined();
   });
 
-  it('cleans every source and derived override on cancel', () => {
-    const { frame, second, localScene, state } = setup();
+  it('does not retain an invalid preview and clears a later valid preview on cancel', () => {
+    const { graph, frame, first, second, localScene, state, commit } = setup();
     const session = new LayoutLiveEditSession({
       state,
       localScene,
       owner: Symbol('layout'),
     });
     session.begin();
-    session.preview([setLayoutGap(frame.id, 20)]);
-    expect(localScene.getEffectiveNode(second.id)?.components.transform.x).toBe(
-      30,
-    );
-
-    session.cancel();
-
-    expect(localScene.isEmpty()).toBe(true);
-    expect(localScene.getEffectiveNode(second.id)?.components.transform.x).toBe(
-      18,
-    );
-  });
-
-  it('does not retain an intent whose semantic preview was rejected', () => {
-    const { frame, first, localScene, state } = setup();
-    const session = new LayoutLiveEditSession({ state, localScene });
-    session.begin();
 
     expect(() => session.preview([setLayoutGap(first.id, 20)])).toThrow(
       'Edit intent rejected: unsupported',
     );
-
-    expect(() => session.preview([setLayoutGap(frame.id, 20)])).not.toThrow();
+    expect(localScene.isEmpty()).toBe(true);
+    session.preview([setLayoutGap(frame.id, 20)]);
+    expect(localScene.getEffectiveNode(second.id)?.components.transform.x).toBe(30);
+    expect(graph.getNode(second.id)?.components.transform.x).toBe(18);
     expect(
       localScene.getEffectiveNode(frame.id)?.components.children?.flexLayout
         ?.distribution.gap,
     ).toBe(20);
+
     session.cancel();
+
+    expect(localScene.isEmpty()).toBe(true);
+    expect(localScene.getEffectiveNode(second.id)?.components.transform.x).toBe(18);
+    expect(commit).not.toHaveBeenCalled();
   });
 
   it('cancels without an empty commit when every edited target is deleted', async () => {

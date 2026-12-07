@@ -5,6 +5,7 @@ import {
   waitFor,
   render,
   screen,
+  within,
 } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ProductApp } from '@/ProductApp';
@@ -168,9 +169,12 @@ it.each(['failed', 'unauthenticated'] as const)(
         }}
       />,
     );
-    if (status === 'failed')
+    if (status === 'failed') {
       await screen.findByText('Crystal could not restore your session.');
-    else await screen.findByRole('button', { name: 'Log in' });
+    } else {
+      const login = await screen.findByRole('form', { name: 'Log in' });
+      expect(within(login).getByRole('button', { name: 'Log in' })).toBeTruthy();
+    }
     expect(createServices).not.toHaveBeenCalled();
     expect(screen.queryByText('local-library')).toBeNull();
   },

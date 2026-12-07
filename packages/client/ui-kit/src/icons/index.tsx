@@ -30,6 +30,7 @@ import {
   Component as IconoirComponent,
   ControlSlider as IconoirControlSlider,
   Copy as IconoirCopy,
+  BrainElectricity as IconoirBrainElectricity,
   Brightness as IconoirBrightness,
   BrightnessWindow as IconoirBrightnessWindow,
   Square3dFromCenter as IconoirSquare3dFromCenter,
@@ -248,6 +249,10 @@ export const Comment = createIcon(IconoirMessage, 'Comment');
 export const Component = createIcon(IconoirComponent, 'Component');
 export const Command = createIcon(IconoirKeyCommand, 'Command');
 export const Copy = createIcon(IconoirCopy, 'Copy');
+export const BrainElectricity = createIcon(
+  IconoirBrainElectricity,
+  'BrainElectricity',
+);
 export const Brightness = createIcon(IconoirBrightness, 'Brightness');
 export const BrightnessWindow = createIcon(
   IconoirBrightnessWindow,

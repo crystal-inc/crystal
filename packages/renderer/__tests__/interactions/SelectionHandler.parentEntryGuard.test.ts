@@ -126,6 +126,7 @@ function makeProvider(
     selectedTargets.filter(
       (held) => sceneTargetKey(held) !== sceneTargetKey(target),
     );
+  const components = createTestComponentIndex(graph, 'page-1');
   return canvasStateFixture({
     getScene: () => ({
       nodes: graph.getAllNodes(),
@@ -133,7 +134,7 @@ function makeProvider(
     }),
     isEditable: () => true,
     getGraph: () => graph,
-    getComponentIndex: () => createTestComponentIndex(graph, 'page-1'),
+    getComponentIndex: () => components,
     getSelection: () => targetSelection(selectedTargets),
     getViewport: () => ({ x: 0, y: 0, scale }),
     getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
@@ -368,6 +369,21 @@ function setup(
   const handler = new SelectionHandler();
   handler.init(ctx);
   return { graph, handler, state, selectedIds, selectedTargets, canvas, ctx };
+}
+
+async function withColdEntryHandler(
+  fixture: Setup,
+  selected: readonly string[],
+  exercise: (scene: Setup) => Promise<void>,
+): Promise<void> {
+  const handler = new SelectionHandler();
+  fixture.state.select(selected.map(nodeSceneTarget));
+  handler.init(fixture.ctx);
+  try {
+    await exercise({ ...fixture, handler });
+  } finally {
+    handler.destroy();
+  }
 }
 
 function instanceLayer(...path: string[]): SceneTarget {
@@ -696,24 +712,6 @@ describe('SelectionHandler — guarded entry into a parent-covering child', () =
     },
   );
 
-  it('selects the parent frame on the first click over a full-size child', async () => {
-    const s = setup();
-
-    await click(s, PRESS.full);
-
-    expect(s.selectedIds).toEqual(new Set(['frame']));
-  });
-
-  it('enters the child on the completed second click', async () => {
-    const s = setup();
-
-    await click(s, PRESS.full);
-    expect(s.selectedIds).toEqual(new Set(['frame']));
-
-    await click(s, PRESS.full);
-    expect(s.selectedIds).toEqual(new Set(['full']));
-  });
-
   it.each([false, true])(
     'reaches a full-size child of a selected root (Auto Layout: %s)',
     async (autoLayout) => {
@@ -755,36 +753,33 @@ describe('SelectionHandler — guarded entry into a parent-covering child', () =
     expect(s.selectedIds).toEqual(new Set(['full']));
   });
 
-  it('leaves a child below the threshold selectable with one click', async () => {
-    const s = setup();
-
-    await click(s, PRESS.small);
-
-    expect(s.selectedIds).toEqual(new Set(['small']));
+  it('keeps bottom-most guarded entry independent of empty, single and multiple unrelated selections', async () => {
+    const fixture = setup();
+    fixture.handler.destroy();
+    try {
+      for (const selected of [[], ['loose'], ['small', 'loose']] as const) {
+        await withColdEntryHandler(fixture, selected, async (s) => {
+          const label = selected.join(', ') || 'empty selection';
+          const setHovered = vi.mocked(s.state.setHovered);
+          setHovered.mockClear();
+          s.handler.onPointerMove(
+            pointerEvent('pointermove', {
+              clientX: PRESS.full.x,
+              clientY: PRESS.full.y,
+            }),
+            s.canvas,
+          );
+          expect
+            .soft(setHovered, label)
+            .toHaveBeenLastCalledWith(nodeSceneTarget('frame'));
+          await click(s, PRESS.full);
+          expect(s.selectedIds, label).toEqual(new Set(['frame']));
+        });
+      }
+    } finally {
+      fixture.graph.destroy();
+    }
   });
-
-  // IMPORTANT: unrelated selection must not change hover or single-click
-  // entry. Keep the same expected target for empty, single and multi-selection.
-  it.each(
-    [[], ['loose'], ['small', 'loose']].map((selected) => ({ selected })),
-  )(
-    'keeps coincident parent entry independent of unrelated selection $selected',
-    async ({ selected }) => {
-      const s = setup(selected);
-      s.handler.onPointerMove(
-        pointerEvent('pointermove', {
-          clientX: PRESS.full.x,
-          clientY: PRESS.full.y,
-        }),
-        s.canvas,
-      );
-      expect
-        .soft(s.state.setHovered)
-        .toHaveBeenLastCalledWith(nodeSceneTarget('frame'));
-      await click(s, PRESS.full);
-      expect(s.selectedIds).toEqual(new Set(['frame']));
-    },
-  );
 
   it('keeps an entered sibling reachable in a mixed selection', async () => {
     const s = setup(['front', 'loose']);
@@ -794,35 +789,45 @@ describe('SelectionHandler — guarded entry into a parent-covering child', () =
 });
 
 describe('SelectionHandler — guarded entry, modifiers and containers', () => {
-  it('Option-click follows the ordinary guarded click result', async () => {
-    // A press that never becomes a drag is a plain click: it lands on the parent.
-    const s = setup();
+  it('applies each guarded modifier to a fresh pointer stream on the same hierarchy', async () => {
+    const fixture = setup();
+    fixture.handler.destroy();
+    try {
+      await withColdEntryHandler(fixture, [], async (s) => {
+        const before = nodeIds(s);
 
-    await click(s, PRESS.full, { altKey: true });
+        await click(s, PRESS.full, { altKey: true });
 
-    expect(s.selectedIds).toEqual(new Set(['frame']));
-  });
+        expect(s.selectedIds).toEqual(new Set(['frame']));
+        expect(idsAddedSince(s, before)).toEqual([]);
+      });
+      await withColdEntryHandler(fixture, [], async (s) => {
+        // The primary modifier bypasses the guard and takes the literal hit.
 
-  it('leaves no copy behind when an Option press never becomes a drag', async () => {
-    const s = setup();
-    const before = nodeIds(s);
+        await click(s, PRESS.full, primaryModifierEvent());
 
-    await click(s, PRESS.full, { altKey: true });
+        expect(s.state.select).toHaveBeenCalledWith(
+          [nodeSceneTarget('full')],
+          'preview',
+        );
+        expect(s.selectedIds).toEqual(new Set(['full']));
 
-    expect(idsAddedSince(s, before)).toEqual([]);
-  });
+        // The modifier bypass is not half of an ordinary double-click.
+        await click(s, PRESS.full);
+        expect(s.selectedIds).toEqual(new Set(['full']));
+      });
+      await withColdEntryHandler(fixture, [], async (s) => {
+        await click(s, PRESS.full, { shiftKey: true });
 
-  it('Cmd/Ctrl-click selects the deepest raw target', async () => {
-    // The primary modifier bypasses the guard and takes the literal hit.
-    const s = setup();
-
-    await click(s, PRESS.full, primaryModifierEvent());
-
-    expect(s.state.select).toHaveBeenCalledWith(
-      [nodeSceneTarget('full')],
-      'preview',
-    );
-    expect(s.selectedIds).toEqual(new Set(['full']));
+        expect(s.state.toggleSelect).toHaveBeenCalledWith(
+          nodeSceneTarget('frame'),
+          'preview',
+        );
+        expect(s.selectedIds).toEqual(new Set(['frame']));
+      });
+    } finally {
+      fixture.graph.destroy();
+    }
   });
 
   it('Cmd/Ctrl drag without Option moves the deeply resolved target', async () => {
@@ -858,18 +863,6 @@ describe('SelectionHandler — guarded entry, modifiers and containers', () => {
     expect(transformOf(s, 'frame')).toMatchObject({ x: 0, y: 0 });
   });
 
-  it('toggles the guarded parent on Shift-click without drilling', async () => {
-    const s = setup();
-
-    await click(s, PRESS.full, { shiftKey: true });
-
-    expect(s.state.toggleSelect).toHaveBeenCalledWith(
-      nodeSceneTarget('frame'),
-      'preview',
-    );
-    expect(s.selectedIds).toEqual(new Set(['frame']));
-  });
-
   it('keeps a Shift press on the guarded parent when it follows a first click', async () => {
     const s = setup([], 1, ['frame']);
     await click(s, PRESS.full);
@@ -887,32 +880,25 @@ describe('SelectionHandler — guarded entry, modifiers and containers', () => {
     expect(s.selectedIds).toEqual(new Set());
   });
 
-  it('preserves the child after a primary-modifier bypass', async () => {
-    const s = setup();
-
-    // The bypass took the child outright. The next ordinary click is a FIRST
-    // click again — the bypass is not half of a double-click.
-    await click(s, PRESS.full, primaryModifierEvent());
-    expect(s.selectedIds).toEqual(new Set(['full']));
-
-    await click(s, PRESS.full);
-
-    expect(s.selectedIds).toEqual(new Set(['full']));
+  it('keeps each already selected child inside its coincident ancestors', async () => {
+    const fixture = setup();
+    fixture.handler.destroy();
+    try {
+      for (const [id, point] of [
+        ['full', PRESS.full],
+        ['grouped', PRESS.grouped],
+        ['inner', PRESS.inner],
+        ['cover', PRESS.variantCover],
+      ] as const) {
+        await withColdEntryHandler(fixture, [id], async (s) => {
+          await click(s, point);
+          expect(s.selectedIds, id).toEqual(new Set([id]));
+        });
+      }
+    } finally {
+      fixture.graph.destroy();
+    }
   });
-
-  it.each([
-    ['full', PRESS.full],
-    ['grouped', PRESS.grouped],
-    ['inner', PRESS.inner],
-    ['cover', PRESS.variantCover],
-  ])(
-    'preserves an already selected %s inside coincident ancestors',
-    async (id, point) => {
-      const s = setup([id]);
-      await click(s, point);
-      expect(s.selectedIds).toEqual(new Set([id]));
-    },
-  );
 
   it('drags the entered child rather than its coincident frame', async () => {
     const s = setup(['full']);
@@ -938,57 +924,48 @@ describe('SelectionHandler — guarded entry, modifiers and containers', () => {
     expect(s.selectedIds).toEqual(new Set());
   });
 
-  it('guards a single-child group the same way, before and after it opens', async () => {
-    const s = setup();
+  it('opens a guarded group and enters nested covering containers one level at a time', async () => {
+    const fixture = setup();
+    fixture.handler.destroy();
+    try {
+      await withColdEntryHandler(fixture, [], async (s) => {
+        await click(s, PRESS.grouped);
+        expect(s.selectedIds).toEqual(new Set(['group']));
 
-    await click(s, PRESS.grouped);
-    expect(s.selectedIds).toEqual(new Set(['group']));
+        await click(s, PRESS.grouped);
+        expect(s.selectedIds).toEqual(new Set(['grouped']));
+      });
+      await withColdEntryHandler(fixture, [], async (s) => {
+        await click(s, PRESS.inner);
+        expect(s.selectedIds).toEqual(new Set(['outer']));
 
-    await click(s, PRESS.grouped);
-    expect(s.selectedIds).toEqual(new Set(['grouped']));
+        await click(s, PRESS.inner);
+        expect(s.selectedIds).toEqual(new Set(['middle']));
+      });
+    } finally {
+      fixture.graph.destroy();
+    }
   });
 
-  it('enters exactly one level per double-click in nested full-size containers', async () => {
-    const s = setup();
-
-    await click(s, PRESS.inner);
-    expect(s.selectedIds).toEqual(new Set(['outer']));
-
-    await click(s, PRESS.inner);
-    expect(s.selectedIds).toEqual(new Set(['middle']));
-  });
-
-  it('leaves a full-size text child on its unguarded one-click behaviour', async () => {
-    const s = setup();
-
-    await click(s, PRESS.label);
-
-    expect(s.selectedIds).toEqual(new Set(['label']));
-  });
-
-  it('leaves a full-size path child on its unguarded one-click behaviour', async () => {
-    const s = setup();
-
-    await click(s, PRESS.pathChild);
-
-    expect(s.selectedIds).toEqual(new Set(['pathChild']));
-  });
-
-  it('leaves a child that only ALMOST fills its parent on one click', async () => {
-    // A two-unit rim is still the parent's to grab, so the guard stays out of
-    // the way — it is for the perfectly stacked pair and nothing else.
-    const short = setup();
-    await click(short, PRESS.shortChild);
-    expect(short.selectedIds).toEqual(new Set(['shortChild']));
-  });
-
-  it('leaves a child that swallows its parent on one click', async () => {
-    // It covers every pixel of the parent, which the old ratio rule counted as
-    // full coverage. Covering is not being the same box: the overhang is the
-    // child's own, and the parent is still reachable at its edge.
-    const over = setup();
-    await click(over, PRESS.overChild);
-    expect(over.selectedIds).toEqual(new Set(['overChild']));
+  it('keeps the first click available on text, path, and noncoincident children', async () => {
+    const fixture = setup();
+    fixture.handler.destroy();
+    try {
+      for (const [target, point] of [
+        ['label', PRESS.label],
+        ['pathChild', PRESS.pathChild],
+        ['shortChild', PRESS.shortChild],
+        ['overChild', PRESS.overChild],
+        ['small', PRESS.small],
+      ] as const) {
+        await withColdEntryHandler(fixture, [], async (s) => {
+          await click(s, point);
+          expect(s.selectedIds, target).toEqual(new Set([target]));
+        });
+      }
+    } finally {
+      fixture.graph.destroy();
+    }
   });
 
   it('evaluates the hit child alone, not a full-size sibling behind it', async () => {
@@ -1061,6 +1038,7 @@ describe('SelectionHandler — the child is owed the second RELEASE, not the pre
   it('still shows the parent selected between the second press and its release', async () => {
     const s = setup();
     await click(s, PRESS.full);
+    expect(s.selectedIds).toEqual(new Set(['frame']));
 
     s.handler.onPointerDown(
       pointerEvent('pointerdown', {
@@ -1084,6 +1062,7 @@ describe('SelectionHandler — the child is owed the second RELEASE, not the pre
   it('still shows the instance root selected between the second press and its release', async () => {
     const s = setup();
     await click(s, PRESS.instanceCover);
+    expect(s.selectedTargets).toEqual([nodeSceneTarget('instance')]);
 
     s.handler.onPointerDown(
       pointerEvent('pointerdown', {
@@ -1140,22 +1119,27 @@ describe('SelectionHandler — a guarded press that never completes as a click',
     expect(transformOf(s, 'full')).toMatchObject({ x: 0, y: 0 });
   });
 
-  it('does not enter the child when the second press is cancelled', async () => {
-    const s = setup();
-    await click(s, PRESS.full);
-
-    await pressThenCancel(s, PRESS.full);
-
-    expect(s.selectedIds).toEqual(new Set(['frame']));
-  });
-
-  it('does not enter a grouped child when the second press is cancelled', async () => {
-    const s = setup();
-    await click(s, PRESS.grouped);
-
-    await pressThenCancel(s, PRESS.grouped);
-
-    expect(s.selectedIds).toEqual(new Set(['group']));
+  it('keeps the guarded frame or group when the second press is cancelled and allows the frame retry', async () => {
+    const fixture = setup();
+    fixture.handler.destroy();
+    try {
+      await withColdEntryHandler(fixture, [], async (s) => {
+        await click(s, PRESS.full);
+        expect(s.selectedIds).toEqual(new Set(['frame']));
+        await pressThenCancel(s, PRESS.full);
+        expect(s.selectedIds).toEqual(new Set(['frame']));
+        await click(s, PRESS.full);
+        expect(s.selectedIds).toEqual(new Set(['full']));
+      });
+      await withColdEntryHandler(fixture, [], async (s) => {
+        await click(s, PRESS.grouped);
+        expect(s.selectedIds).toEqual(new Set(['group']));
+        await pressThenCancel(s, PRESS.grouped);
+        expect(s.selectedIds).toEqual(new Set(['group']));
+      });
+    } finally {
+      fixture.graph.destroy();
+    }
   });
 
   it('keeps the entered child on subsequent ordinary clicks', async () => {
@@ -1170,42 +1154,30 @@ describe('SelectionHandler — a guarded press that never completes as a click',
     expect(s.selectedIds).toEqual(new Set(['full']));
   });
 
-  it('re-arms the guard after an abandoned second press', async () => {
-    const s = setup();
-    await click(s, PRESS.full);
-    await pressThenCancel(s, PRESS.full);
 
-    await click(s, PRESS.full);
-
-    expect(s.selectedIds).toEqual(new Set(['full']));
-  });
 });
 
 describe('SelectionHandler — the deferred selection-box click obeys the guard', () => {
-  it('keeps initial parent entry through an unrelated overlapping selection box', async () => {
-    // The unrelated selection box covers the hit. Its deferred release must
-    // retain the same initial parent entry as a press without selection.
-    const s = setup(['loose', 'group']);
-
-    await click(s, PRESS.full);
-
-    expect(s.selectedIds).toEqual(new Set(['frame']));
+  it('keeps deferred selection-box presses subject to the same guard', async () => {
+    const fixture = setup(['loose', 'group']);
+    try {
+      await click(fixture, PRESS.full);
+      expect(fixture.selectedIds).toEqual(new Set(['frame']));
+      await click(fixture, PRESS.full);
+      expect(fixture.selectedIds).toEqual(new Set(['full']));
+    } finally {
+      fixture.handler.destroy();
+    }
+    try {
+      await withColdEntryHandler(fixture, ['loose', 'group'], async (s) => {
+        await click(s, PRESS.small);
+        expect(s.selectedIds).toEqual(new Set(['small']));
+      });
+    } finally {
+      fixture.graph.destroy();
+    }
   });
 
-  it('enters the child on a second click settled through the same box', async () => {
-    const s = setup(['loose', 'group']);
-
-    await click(s, PRESS.full);
-    await click(s, PRESS.full);
-
-    expect(s.selectedIds).toEqual(new Set(['full']));
-  });
-
-  it('reaches a smaller child of a selected root frame through the selection box', async () => {
-    const s = setup(['loose', 'group']);
-    await click(s, PRESS.small);
-    expect(s.selectedIds).toEqual(new Set(['small']));
-  });
 });
 
 describe('SelectionHandler — the guard reaches logical instance layers', () => {
@@ -1227,23 +1199,6 @@ describe('SelectionHandler — the guard reaches logical instance layers', () =>
       expect(s.selectedTargets).toEqual([nodeSceneTarget('instance')]);
     },
   );
-
-  it('selects the instance root on the first click over a covering layer', async () => {
-    const s = setup();
-
-    await click(s, PRESS.instanceCover);
-
-    expect(s.selectedTargets).toEqual([nodeSceneTarget('instance')]);
-  });
-
-  it('enters the covering logical layer on the completed second click', async () => {
-    const s = setup();
-
-    await click(s, PRESS.instanceCover);
-    await click(s, PRESS.instanceCover);
-
-    expect(s.selectedTargets).toEqual([instanceLayer('cover')]);
-  });
 
   it('does not enter the logical layer when the second press is cancelled', async () => {
     const s = setup();

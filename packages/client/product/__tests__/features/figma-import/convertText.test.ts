@@ -34,332 +34,315 @@ function makeNode(overrides: Partial<FigmaNodeChange> = {}): FigmaNodeChange {
   } as FigmaNodeChange;
 }
 
-describe('convertText — node Fill inheritance', () => {
-  it('leaves base text unmarked so it inherits the node Fill', () => {
-    const node = makeNode({ fillPaints: [{ type: 'SOLID', color: { r: 1, g: 1, b: 1, a: 1 }, visible: true }] });
-    expect(findMark(getRunMarks(convertText(node)), 'fills')).toBeUndefined();
-  });
-});
-
-describe('convertText — font weight + style from fontName.style', () => {
-  it('parses italic out of the style string and sets the fontStyle mark', () => {
-    const marks = getRunMarks(convertText(makeNode({ fontName: { family: 'Inter', style: 'Bold Italic', postscript: 'Inter-BoldItalic' } })));
-    expect(findMark(marks, 'fontStyle')?.value).toBe('italic');
-    expect(findMark(marks, 'fontWeight')?.value).toBe(700);
-  });
-
-  it('sets fontStyle "italic" for a plain Italic style (weight stays 400)', () => {
-    const marks = getRunMarks(convertText(makeNode({ fontName: { family: 'Inter', style: 'Italic', postscript: 'Inter-Italic' } })));
-    expect(findMark(marks, 'fontStyle')?.value).toBe('italic');
-    expect(findMark(marks, 'fontWeight')?.value).toBe(400);
-  });
-
-  it('defaults fontStyle to "normal" for upright styles and when fontName is absent', () => {
-    const upright = getRunMarks(convertText(makeNode({ fontName: { family: 'Inter', style: 'Regular', postscript: 'Inter-Regular' } })));
-    expect(findMark(upright, 'fontStyle')?.value).toBe('normal');
-    expect(findMark(getRunMarks(convertText(makeNode())), 'fontStyle')?.value).toBe('normal');
-  });
-});
-
-describe('convertText — autoResize 4-state mapping', () => {
-  it('maps NONE to fixed', () => {
-    expect(convertText(makeNode({ textAutoResize: 'NONE' })).autoResize).toBe('fixed');
-  });
-  it('maps HEIGHT to auto-height', () => {
-    expect(convertText(makeNode({ textAutoResize: 'HEIGHT' })).autoResize).toBe('auto-height');
-  });
-  it('maps WIDTH_AND_HEIGHT to auto-both', () => {
-    expect(convertText(makeNode({ textAutoResize: 'WIDTH_AND_HEIGHT' })).autoResize).toBe('auto-both');
-  });
-  it('maps TRUNCATE to fixed + textTruncation: "ending"', () => {
-    const t = convertText(makeNode({ textAutoResize: 'TRUNCATE' }));
-    expect(t.autoResize).toBe('fixed');
-    expect(t.textTruncation).toBe('ending');
-  });
-  it('defaults to fixed when textAutoResize is omitted', () => {
-    expect(convertText(makeNode()).autoResize).toBe('fixed');
-  });
-});
-
-describe('convertText — new container fields default sensibly when omitted', () => {
-  it('all booleans default false, textTruncation: "none", maxLines: null, leadingTrim: "none"', () => {
-    const t = convertText(makeNode());
-    expect(t.textTruncation).toBe('none');
-    expect(t.maxLines).toBeNull();
-    expect(t.leadingTrim).toBe('none');
-    expect(t.hangingPunctuation).toBe(false);
-    expect(t.hangingList).toBe(false);
-  });
-
-  it('honours explicit textTruncation ENDING even without TRUNCATE autoResize', () => {
-    const node = makeNode({ textAutoResize: 'NONE' }) as FigmaNodeChange;
-    (node as unknown as { textTruncation: string }).textTruncation = 'ENDING';
-    expect(convertText(node).textTruncation).toBe('ending');
-  });
-
-  it('clamps maxLines floor at 1 — values < 1 collapse to null', () => {
-    const okNode = makeNode() as FigmaNodeChange;
-    (okNode as unknown as { maxLines: number }).maxLines = 5;
-    expect(convertText(okNode).maxLines).toBe(5);
-
-    const zeroNode = makeNode() as FigmaNodeChange;
-    (zeroNode as unknown as { maxLines: number }).maxLines = 0;
-    expect(convertText(zeroNode).maxLines).toBeNull();
-  });
-
-  it('clamps maxLines to the canonical wire-safe limit', () => {
-    const node = makeNode() as FigmaNodeChange;
-    (node as unknown as { maxLines: number }).maxLines = MAX_TEXT_LINES + 1;
-
-    expect(convertText(node).maxLines).toBe(MAX_TEXT_LINES);
-  });
-
-  it('maps CAP_HEIGHT leadingTrim to cap-height', () => {
-    const node = makeNode() as FigmaNodeChange;
-    (node as unknown as { leadingTrim: string }).leadingTrim = 'CAP_HEIGHT';
-    expect(convertText(node).leadingTrim).toBe('cap-height');
-  });
-
-  it('passes through hangingPunctuation and hangingList when present', () => {
-    const node = makeNode() as FigmaNodeChange;
-    (node as unknown as { hangingPunctuation: boolean }).hangingPunctuation = true;
-    (node as unknown as { hangingList: boolean }).hangingList = true;
-    const t = convertText(node);
-    expect(t.hangingPunctuation).toBe(true);
-    expect(t.hangingList).toBe(true);
-  });
-});
-
-describe('convertText — paragraph attrs', () => {
-  it('paragraphSpacing and paragraphIndent default to 0', () => {
-    const para = getParagraph(convertText(makeNode()));
-    expect(para.attrs?.paragraphSpacing).toBe(0);
-    expect(para.attrs?.paragraphIndent).toBe(0);
-  });
-
-  it('honours paragraphIndent when provided on the source node', () => {
-    const node = makeNode() as FigmaNodeChange;
-    (node as unknown as { paragraphIndent: number }).paragraphIndent = 24;
-    const para = getParagraph(convertText(node));
-    expect(para.attrs?.paragraphIndent).toBe(24);
-  });
-
-  it('maps JUSTIFIED textAlignHorizontal to justify', () => {
-    const para = getParagraph(convertText(makeNode({ textAlignHorizontal: 'JUSTIFIED' })));
-    expect(para.attrs?.textAlign).toBe('justify');
-  });
-});
-
-describe('convertText — lineHeight unit union', () => {
-  it('maps PIXELS to { unit: "px", value }', () => {
-    const marks = getRunMarks(
-      convertText(makeNode({ lineHeight: { value: 24, units: 'PIXELS' } })),
-    );
-    expect(findMark(marks, 'lineHeight')?.value).toEqual({ unit: 'px', value: 24 });
-  });
-  it('maps PERCENT to { unit: "percent", value }', () => {
-    const marks = getRunMarks(
-      convertText(makeNode({ lineHeight: { value: 150, units: 'PERCENT' } })),
-    );
-    expect(findMark(marks, 'lineHeight')?.value).toEqual({ unit: 'percent', value: 150 });
-  });
-  it('defaults to { unit: "auto" } when lineHeight is absent', () => {
-    const marks = getRunMarks(convertText(makeNode()));
+describe('convertText — authored text and defaults', () => {
+  it('converts an unstyled node once with default container, paragraph and run values', () => {
+    const text = convertText(makeNode());
+    expect(text).toMatchObject({
+      autoResize: 'fixed',
+      textTruncation: 'none',
+      maxLines: null,
+      leadingTrim: 'none',
+      hangingPunctuation: false,
+      hangingList: false,
+    });
+    const paragraph = getParagraph(text);
+    expect(paragraph.attrs).toMatchObject({
+      paragraphSpacing: 0,
+      paragraphIndent: 0,
+    });
+    expect(paragraph.content).toHaveLength(1);
+    expect(paragraph.content?.[0]?.text).toBe('Hello');
+    const marks = paragraph.content?.[0]?.marks ?? [];
+    expect(findMark(marks, 'fontStyle')?.value).toBe('normal');
     expect(findMark(marks, 'lineHeight')?.value).toEqual({ unit: 'auto' });
-  });
-});
-
-describe('convertText — letterSpacing unit union', () => {
-  it('maps PIXELS to { unit: "px", value }', () => {
-    const marks = getRunMarks(
-      convertText(makeNode({ letterSpacing: { value: 0.5, units: 'PIXELS' } })),
-    );
-    expect(findMark(marks, 'letterSpacing')?.value).toEqual({ unit: 'px', value: 0.5 });
-  });
-  it('maps PERCENT to { unit: "percent", value }', () => {
-    const marks = getRunMarks(
-      convertText(makeNode({ letterSpacing: { value: 5, units: 'PERCENT' } })),
-    );
-    expect(findMark(marks, 'letterSpacing')?.value).toEqual({ unit: 'percent', value: 5 });
-  });
-  it('defaults to { unit: "px", value: 0 } when letterSpacing is absent', () => {
-    const marks = getRunMarks(convertText(makeNode()));
-    expect(findMark(marks, 'letterSpacing')?.value).toEqual({ unit: 'px', value: 0 });
-  });
-});
-
-describe('convertText — textCase mapping', () => {
-  it.each([
-    ['UPPER', 'upper'],
-    ['LOWER', 'lower'],
-    ['TITLE', 'title'],
-    ['SMALL_CAPS', 'small-caps'],
-    ['SMALL_CAPS_FORCED', 'small-caps'],
-    ['ORIGINAL', 'none'],
-    [undefined, 'none'],
-  ])('maps %s to %s', (input, expected) => {
-    const marks = getRunMarks(
-      convertText(makeNode({ textCase: input as string | undefined })),
-    );
-    expect(findMark(marks, 'textCase')?.value).toBe(expected);
-  });
-
-  it('emits textCase mark, never the retired textTransform mark', () => {
-    const marks = getRunMarks(convertText(makeNode({ textCase: 'UPPER' })));
-    expect(marks.some((m) => m.type === 'textCase')).toBe(true);
-    expect(marks.some((m) => m.type === 'textTransform')).toBe(false);
-  });
-});
-
-describe('convertText — decoration sub-marks (only emitted when present)', () => {
-  it('omits sub-decoration marks when source has none', () => {
-    const marks = getRunMarks(convertText(makeNode()));
-    for (const subMark of [
+    expect(findMark(marks, 'letterSpacing')?.value).toEqual({
+      unit: 'px',
+      value: 0,
+    });
+    expect(findMark(marks, 'textCase')?.value).toBe('none');
+    for (const mark of [
+      'hyperlink',
       'textDecorationStyle',
       'textDecorationOffset',
       'textDecorationThickness',
       'textDecorationColor',
       'textDecorationSkipInk',
     ]) {
-      expect(marks.some((m) => m.type === subMark), subMark).toBe(false);
+      expect(
+        marks.some((candidate) => candidate.type === mark),
+        mark,
+      ).toBe(false);
     }
   });
 
-  it('emits textDecorationStyle when source provides it', () => {
-    const node = makeNode() as FigmaNodeChange;
-    (node as unknown as { textDecorationStyle: string }).textDecorationStyle = 'WAVY';
-    const marks = getRunMarks(convertText(node));
-    expect(findMark(marks, 'textDecorationStyle')?.value).toBe('wavy');
+  it('keeps base text unmarked when the color belongs to the node Fill', () => {
+    const node = makeNode({
+      fillPaints: [
+        { type: 'SOLID', color: { r: 1, g: 1, b: 1, a: 1 }, visible: true },
+      ],
+    });
+    expect(findMark(getRunMarks(convertText(node)), 'fills')).toBeUndefined();
   });
 
-  it('emits textDecorationThickness and textDecorationOffset as numbers', () => {
-    const node = makeNode() as FigmaNodeChange;
-    (node as unknown as { textDecorationThickness: number }).textDecorationThickness = 2;
-    (node as unknown as { textDecorationOffset: number }).textDecorationOffset = 3;
-    const marks = getRunMarks(convertText(node));
+  it('converts authored typography and decoration into exact ProseMirror marks', () => {
+    const node = {
+      ...makeNode({
+        fontName: {
+          family: 'Inter',
+          style: 'Bold Italic',
+          postscript: 'Inter-BoldItalic',
+        },
+        textAlignHorizontal: 'JUSTIFIED',
+        textCase: 'UPPER',
+        lineHeight: { value: 24, units: 'PIXELS' },
+        letterSpacing: { value: 0.5, units: 'PIXELS' },
+      }),
+      paragraphIndent: 24,
+      textDecorationStyle: 'WAVY',
+      textDecorationThickness: 2,
+      textDecorationOffset: 3,
+      textDecorationColor: { r: 1, g: 0, b: 0, a: 1 },
+      textDecorationSkipInk: false,
+    };
+    const paragraph = getParagraph(convertText(node));
+    expect(paragraph.attrs).toMatchObject({
+      paragraphIndent: 24,
+      textAlign: 'justify',
+    });
+    const marks = paragraph.content?.[0]?.marks ?? [];
+    expect(findMark(marks, 'fontStyle')?.value).toBe('italic');
+    expect(findMark(marks, 'fontWeight')?.value).toBe(700);
+    expect(findMark(marks, 'lineHeight')?.value).toEqual({
+      unit: 'px',
+      value: 24,
+    });
+    expect(findMark(marks, 'letterSpacing')?.value).toEqual({
+      unit: 'px',
+      value: 0.5,
+    });
+    expect(findMark(marks, 'textCase')?.value).toBe('upper');
+    expect(marks.some((mark) => mark.type === 'textTransform')).toBe(false);
+    expect(findMark(marks, 'textDecorationStyle')?.value).toBe('wavy');
     expect(findMark(marks, 'textDecorationThickness')?.value).toBe(2);
     expect(findMark(marks, 'textDecorationOffset')?.value).toBe(3);
-  });
-
-  it('emits textDecorationColor as a parseable hex string, not an RGBA object', () => {
-    // The renderer reads textDecorationColor as a CSS string (parseColorToTint);
-    // an RGBA object there fails to parse and the decoration renders black.
-    const node = makeNode() as FigmaNodeChange;
-    (node as unknown as { textDecorationColor: { r: number; g: number; b: number; a: number } }).textDecorationColor = {
-      r: 1, g: 0, b: 0, a: 1,
-    };
-    const value = findMark(getRunMarks(convertText(node)), 'textDecorationColor')?.value;
-    expect(typeof value).toBe('string');
-    expect(value).toBe('#ff0000ff');
-  });
-
-  it('emits textDecorationSkipInk as boolean', () => {
-    const node = makeNode() as FigmaNodeChange;
-    (node as unknown as { textDecorationSkipInk: boolean }).textDecorationSkipInk = false;
-    const marks = getRunMarks(convertText(node));
+    expect(findMark(marks, 'textDecorationColor')?.value).toBe('#ff0000ff');
     expect(findMark(marks, 'textDecorationSkipInk')?.value).toBe(false);
-  });
-});
 
-describe('convertText — hyperlink', () => {
-  it('omits hyperlink mark when source has none', () => {
-    const marks = getRunMarks(convertText(makeNode()));
-    expect(marks.some((m) => m.type === 'hyperlink')).toBe(false);
+    // The full authored run above cannot detect a hidden dependency between
+    // decoration subfields. Observe each original sparse input on its own.
+    const sparseDecorationCases = [
+      [{ textDecorationStyle: 'WAVY' }, { textDecorationStyle: 'wavy' }],
+      [
+        { textDecorationThickness: 2, textDecorationOffset: 3 },
+        { textDecorationThickness: 2, textDecorationOffset: 3 },
+      ],
+      [
+        { textDecorationColor: { r: 1, g: 0, b: 0, a: 1 } },
+        { textDecorationColor: '#ff0000ff' },
+      ],
+      [{ textDecorationSkipInk: false }, { textDecorationSkipInk: false }],
+    ] as const;
+    for (const [source, expected] of sparseDecorationCases) {
+      const isolated = getRunMarks(convertText({ ...makeNode(), ...source }));
+      for (const [name, value] of Object.entries(expected)) {
+        expect(findMark(isolated, name)?.value, name).toBe(value);
+      }
+    }
   });
 
-  it('emits hyperlink for type URL', () => {
-    const node = makeNode() as FigmaNodeChange;
-    (node as unknown as { hyperlink: { type: string; url: string } }).hyperlink = {
-      type: 'URL',
-      url: 'https://example.com',
-    };
-    const marks = getRunMarks(convertText(node));
-    expect(findMark(marks, 'hyperlink')?.value).toEqual({
-      type: 'url',
-      value: 'https://example.com',
+  it('keeps upright and plain italic styles distinct from bold italic', () => {
+    const upright = getRunMarks(
+      convertText(
+        makeNode({
+          fontName: {
+            family: 'Inter',
+            style: 'Regular',
+            postscript: 'Inter-Regular',
+          },
+        }),
+      ),
+    );
+    expect(findMark(upright, 'fontStyle')?.value).toBe('normal');
+
+    const italic = getRunMarks(
+      convertText(
+        makeNode({
+          fontName: {
+            family: 'Inter',
+            style: 'Italic',
+            postscript: 'Inter-Italic',
+          },
+        }),
+      ),
+    );
+    expect(findMark(italic, 'fontStyle')?.value).toBe('italic');
+    expect(findMark(italic, 'fontWeight')?.value).toBe(400);
+  });
+
+  it('preserves independent relative line height and letter spacing on one run', () => {
+    const marks = getRunMarks(
+      convertText(
+        makeNode({
+          lineHeight: { value: 150, units: 'PERCENT' },
+          letterSpacing: { value: 5, units: 'PERCENT' },
+        }),
+      ),
+    );
+    expect(findMark(marks, 'lineHeight')?.value).toEqual({
+      unit: 'percent',
+      value: 150,
+    });
+    expect(findMark(marks, 'letterSpacing')?.value).toEqual({
+      unit: 'percent',
+      value: 5,
     });
   });
 
-  it('emits hyperlink for type NODE', () => {
-    const node = makeNode() as FigmaNodeChange;
-    (node as unknown as { hyperlink: { type: string; nodeID: string } }).hyperlink = {
-      type: 'NODE',
-      nodeID: 'node-123',
+  it('maps every resize mode and keeps explicit truncation independent', () => {
+    for (const [source, resize] of [
+      ['NONE', 'fixed'],
+      ['HEIGHT', 'auto-height'],
+      ['WIDTH_AND_HEIGHT', 'auto-both'],
+    ] as const) {
+      expect(
+        convertText(makeNode({ textAutoResize: source })).autoResize,
+        source,
+      ).toBe(resize);
+    }
+    const legacy = convertText(makeNode({ textAutoResize: 'TRUNCATE' }));
+    expect(legacy).toMatchObject({
+      autoResize: 'fixed',
+      textTruncation: 'ending',
+    });
+
+    const current = convertText({
+      ...makeNode({ textAutoResize: 'NONE' }),
+      textTruncation: 'ENDING',
+    } as FigmaNodeChange);
+    expect(current).toMatchObject({
+      autoResize: 'fixed',
+      textTruncation: 'ending',
+    });
+  });
+
+  it('preserves authored cap-height trim and hanging controls with a valid line cap', () => {
+    const node = {
+      ...makeNode(),
+      maxLines: 5,
+      leadingTrim: 'CAP_HEIGHT',
+      hangingPunctuation: true,
+      hangingList: true,
     };
-    const marks = getRunMarks(convertText(node));
-    expect(findMark(marks, 'hyperlink')?.value).toEqual({ type: 'node', value: 'node-123' });
+    expect(convertText(node)).toMatchObject({
+      maxLines: 5,
+      leadingTrim: 'cap-height',
+      hangingPunctuation: true,
+      hangingList: true,
+    });
+  });
+
+  it('rejects a zero line cap and clamps an oversized cap to the wire limit', () => {
+    const zero = { ...makeNode(), maxLines: 0 };
+    const oversized = { ...makeNode(), maxLines: MAX_TEXT_LINES + 1 };
+    expect(convertText(zero).maxLines).toBeNull();
+    expect(convertText(oversized).maxLines).toBe(MAX_TEXT_LINES);
+  });
+
+  it('preserves the other authored casing modes, including both small-caps encodings', () => {
+    for (const [source, expected] of [
+      ['LOWER', 'lower'],
+      ['TITLE', 'title'],
+      ['SMALL_CAPS', 'small-caps'],
+      ['SMALL_CAPS_FORCED', 'small-caps'],
+      ['ORIGINAL', 'none'],
+    ] as const) {
+      const marks = getRunMarks(convertText(makeNode({ textCase: source })));
+      expect(findMark(marks, 'textCase')?.value, source).toBe(expected);
+    }
+  });
+
+  it('distinguishes URL and node links in persisted run marks', () => {
+    const url = {
+      ...makeNode(),
+      hyperlink: { type: 'URL', url: 'https://example.com' },
+    };
+    expect(findMark(getRunMarks(convertText(url)), 'hyperlink')?.value).toEqual(
+      {
+        type: 'url',
+        value: 'https://example.com',
+      },
+    );
+
+    const node = {
+      ...makeNode(),
+      hyperlink: { type: 'NODE', nodeID: 'node-123' },
+    };
+    expect(
+      findMark(getRunMarks(convertText(node)), 'hyperlink')?.value,
+    ).toEqual({
+      type: 'node',
+      value: 'node-123',
+    });
   });
 });
 
-describe('convertText — multi-line splits into one paragraph per line', () => {
-  function getParagraphs(node: ReturnType<typeof convertText>): ParagraphJson[] {
-    const json = yXmlFragmentToProsemirrorJSON(node.doc) as { content?: ParagraphJson[] };
+describe('convertText — line and number normalization', () => {
+  function getParagraphs(
+    node: ReturnType<typeof convertText>,
+  ): ParagraphJson[] {
+    const json = yXmlFragmentToProsemirrorJSON(node.doc) as {
+      content?: ParagraphJson[];
+    };
     return json.content ?? [];
   }
 
-  it('splits \\n into one paragraph per line, preserving order', () => {
-    const paras = getParagraphs(convertText(makeNode({ textData: { characters: 'Line1\nLine2\nLine3' } })));
-    expect(paras).toHaveLength(3);
-    expect(paras[0]?.content?.[0]?.text).toBe('Line1');
-    expect(paras[1]?.content?.[0]?.text).toBe('Line2');
-    expect(paras[2]?.content?.[0]?.text).toBe('Line3');
-  });
-
-  it('splits on the U+2028 line separator (Figma soft break)', () => {
-    const paras = getParagraphs(convertText(makeNode({ textData: { characters: 'A\u2028B' } })));
-    expect(paras).toHaveLength(2);
-    expect(paras[0]?.content?.[0]?.text).toBe('A');
-    expect(paras[1]?.content?.[0]?.text).toBe('B');
-  });
-
-  it('counts CRLF as a single break and yields a blank paragraph for empty lines', () => {
-    const paras = getParagraphs(convertText(makeNode({ textData: { characters: 'A\r\n\r\nB' } })));
-    expect(paras).toHaveLength(3);
-    expect(paras[0]?.content?.[0]?.text).toBe('A');
-    expect(paras[1]?.content ?? []).toHaveLength(0);
-    expect(paras[2]?.content?.[0]?.text).toBe('B');
+  it('preserves order and blank paragraphs across LF, U+2028 and CRLF', () => {
+    const text = convertText(
+      makeNode({
+        textData: { characters: 'Line1\nLine2\u2028Line3\r\n\r\nLine4' },
+      }),
+    );
+    expect(
+      getParagraphs(text).map(({ content }) =>
+        (content ?? []).map(({ text }) => text),
+      ),
+    ).toEqual([['Line1'], ['Line2'], ['Line3'], [], ['Line4']]);
   });
 
   it('keeps a single empty paragraph for empty text', () => {
-    const paras = getParagraphs(convertText(makeNode({ textData: { characters: '' } })));
-    expect(paras).toHaveLength(1);
-    expect(paras[0]?.content ?? []).toHaveLength(0);
+    const paragraphs = getParagraphs(
+      convertText(makeNode({ textData: { characters: '' } })),
+    );
+    expect(paragraphs).toHaveLength(1);
+    expect(paragraphs[0]?.content ?? []).toHaveLength(0);
   });
-});
 
-describe('convertText — numeric fields use canonical model values', () => {
-  function withNumber(field: string, value: number): FigmaNodeChange {
-    const node = makeNode() as FigmaNodeChange;
-    (node as unknown as Record<string, number>)[field] = value;
-    return node;
-  }
-
-  it('uses the text baseline when fontSize is non-finite', () => {
-    for (const invalid of [Number.NaN, Number.POSITIVE_INFINITY]) {
-      expect(
-        findMark(getRunMarks(convertText(withNumber('fontSize', invalid))), 'fontSize')?.value,
-      ).toBe(16);
-    }
-  });
-  it('clamps finite fontSize values to the canonical range', () => {
-    for (const [input, expected] of [
+  it('canonicalizes non-finite and out-of-range sizes while retaining a valid fraction', () => {
+    for (const [fontSize, expected] of [
+      [Number.NaN, 16],
+      [Number.POSITIVE_INFINITY, 16],
       [0, 1],
       [-12, 1],
       [200_000, 100_000],
-    ] as const) {
-      expect(
-        findMark(getRunMarks(convertText(withNumber('fontSize', input))), 'fontSize')?.value,
-      ).toBe(expected);
+      [10.5, 10.5],
+    ]) {
+      const node = { ...makeNode(), fontSize };
+      const marks = getRunMarks(convertText(node));
+      expect(findMark(marks, 'fontSize')?.value, String(fontSize)).toBe(
+        expected,
+      );
     }
   });
-  it('keeps a valid fractional fontSize', () => {
-    expect(findMark(getRunMarks(convertText(withNumber('fontSize', 10.5))), 'fontSize')?.value).toBe(10.5);
-  });
+
   it('defaults paragraphSpacing and paragraphIndent to 0 when NaN', () => {
-    const para = getParagraph(convertText(withNumber('paragraphSpacing', NaN)));
-    expect(para.attrs?.paragraphSpacing).toBe(0);
-    const para2 = getParagraph(convertText(withNumber('paragraphIndent', NaN)));
-    expect(para2.attrs?.paragraphIndent).toBe(0);
+    const spacing = getParagraph(
+      convertText({ ...makeNode(), paragraphSpacing: NaN }),
+    );
+    expect(spacing.attrs?.paragraphSpacing).toBe(0);
+    const indent = getParagraph(
+      convertText({ ...makeNode(), paragraphIndent: NaN }),
+    );
+    expect(indent.attrs?.paragraphIndent).toBe(0);
   });
 });
 
@@ -390,12 +373,6 @@ describe('convertText — mixed per-run styles reach the PM fragment', () => {
     expect(runs[0]?.marks?.find((m) => m.type === 'fontWeight')?.attrs?.value).toBe(400);
     expect(runs[1]?.text).toBe('world');
     expect(runs[1]?.marks?.find((m) => m.type === 'fontWeight')?.attrs?.value).toBe(700);
-  });
-
-  it('keeps producing a single run when there is no per-run data (regression)', () => {
-    const runs = getDoc(convertText(makeNode({ textData: { characters: 'uniform' } }))).content?.[0]?.content ?? [];
-    expect(runs).toHaveLength(1);
-    expect(runs[0]?.text).toBe('uniform');
   });
 });
 

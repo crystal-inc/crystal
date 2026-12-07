@@ -184,24 +184,25 @@ function setupScopes() {
 }
 
 describe('TransformInteraction.onHover — resize cursor', () => {
-  it.each([
-    { x: -1, y: 5, position: 'nw' as const },
-    { x: -1, y: 15, position: 'w' as const },
-    { x: 3, y: -1, position: 'n' as const },
-    { x: 7, y: 5, position: 'ne' as const },
-    { x: 7, y: 15, position: 'e' as const },
-    { x: 3, y: 101, position: 's' as const },
-  ])(
-    'shows the $position cursor on a thin selection with hidden corner squares',
-    ({ x, y, position }) => {
-      const box = { x: 0, y: 0, width: 6, height: 100, rotation: 0, skew: 0 };
-      const { interaction, lastCursor } = setup([{ id: 'a', ...box }]);
+  it('changes the cursor along a thin selection with hidden corner squares', () => {
+    const box = { x: 0, y: 0, width: 6, height: 100, rotation: 0, skew: 0 };
+    const { interaction, lastCursor } = setup([{ id: 'a', ...box }]);
+
+    for (const [position, x, y] of [
+      ['nw', -1, 5],
+      ['w', -1, 15],
+      ['n', 3, -1],
+      ['ne', 7, 5],
+      ['e', 7, 15],
+      ['s', 3, 101],
+    ] as const) {
       interaction.onHover(hoverAt(x, y), RECT);
-      expect(lastCursor()).toBe(
+      expect(lastCursor(), position).toBe(
         resizeCursorForWorldBox(position, box, VIEWPORT),
       );
-    },
-  );
+    }
+    interaction.destroy();
+  });
 
   it('keeps the rotate cursor aligned with the live box during a drag', () => {
     const box = { x: 100, y: 50, width: 100, height: 80, rotation: 0, skew: 0 };
@@ -218,6 +219,9 @@ describe('TransformInteraction.onHover — resize cursor', () => {
     });
     interaction.onHover(hoverAt(grab.x, grab.y), RECT);
     expect(lastCursor()).toBe(rotateCursorForWorldBox('nw', box, VIEWPORT));
+    expect(lastCursor()).toMatch(
+      /^image-set\(url\("data:image\/svg\+xml,.+"\) 2x\) 14 14, alias$/,
+    );
     expect(
       interaction.onPointerDown(
         dragAt('pointerdown', grab.x, grab.y),
@@ -286,44 +290,6 @@ describe('TransformInteraction.onHover — resize cursor', () => {
     const upright = cursorsAt(0);
     expect(new Set(upright).size).toBe(4);
     expect(cursorsAt(40)[0]).not.toBe(upright[0]);
-  });
-
-  it('uses a drawn rotate cursor at an off-corner rotation control', () => {
-    const { interaction, lastCursor } = setup([
-      { id: 'a', x: 100, y: 50, width: 100, height: 80 },
-    ]);
-    const point = rotationControlScreenPoint({
-      pos: { x: 100, y: 50 },
-      outX: -50 / Math.hypot(50, 40),
-      outY: -40 / Math.hypot(50, 40),
-    });
-    interaction.onHover(hoverAt(point.x, point.y), RECT);
-    expect(lastCursor()).toBe(
-      rotateCursorForWorldBox(
-        'nw',
-        { x: 100, y: 50, width: 100, height: 80, rotation: 0, skew: 0 },
-        VIEWPORT,
-      ),
-    );
-    expect(lastCursor()).toMatch(
-      /^image-set\(url\("data:image\/svg\+xml,.+"\) 2x\) 14 14, alias$/,
-    );
-  });
-
-  it('hands the drawn cursor to the cursor manager, not a bare keyword', () => {
-    // A 100×80 rect at (100,50); its `e` handle midpoint is world/screen (200,90).
-    const { interaction, lastCursor } = setup([
-      { id: 'a', x: 100, y: 50, width: 100, height: 80 },
-    ]);
-    interaction.onHover(hoverAt(200, 90), RECT);
-    expect(lastCursor()).toMatch(/^image-set\(url\("data:image\/svg\+xml,/);
-    expect(lastCursor()).toBe(
-      resizeCursorForWorldBox(
-        'e',
-        { x: 100, y: 50, width: 100, height: 80, rotation: 0, skew: 0 },
-        VIEWPORT,
-      ),
-    );
   });
 
   it.each([
@@ -398,16 +364,16 @@ describe('TransformInteraction.onHover — resize cursor', () => {
     expect(lastCursor()).toBe(resizeCursorForWorldBox('e', box, VIEWPORT));
   });
 
-  it('releases the cursor once the pointer leaves the handle', () => {
-    const { interaction, lastCursor, resetCount } = setup([
-      { id: 'a', x: 100, y: 50, width: 100, height: 80 },
-    ]);
+  it('sets the drawn resize cursor on the handle and releases it off the handle', () => {
+    const box = { x: 100, y: 50, width: 100, height: 80, rotation: 0, skew: 0 };
+    const { interaction, lastCursor, resetCount } = setup([{ id: 'a', ...box }]);
     interaction.onHover(hoverAt(200, 90), RECT);
-    expect(lastCursor()).toMatch(/^image-set\(/);
+    expect(lastCursor()).toMatch(/^image-set\(url\("data:image\/svg\+xml,/);
+    expect(lastCursor()).toBe(resizeCursorForWorldBox('e', box, VIEWPORT));
 
-    // Dead centre of the rect — no handle, so the temporary cursor is dropped.
     interaction.onHover(hoverAt(150, 90), RECT);
     expect(resetCount()).toBe(1);
+    interaction.destroy();
   });
 });
 

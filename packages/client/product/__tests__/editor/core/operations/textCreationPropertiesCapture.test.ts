@@ -92,7 +92,7 @@ describe('text creation properties capture ordering', () => {
   });
 
   it.each(cases)(
-    'captures %s only after the workspace action resolves',
+    'captures %s only after success and ignores a rejected commit',
     async (_name, action) => {
       let resolveCommit: (() => void) | undefined;
       mocks.runWorkspaceAction.mockImplementation(
@@ -112,15 +112,11 @@ describe('text creation properties capture ordering', () => {
       const pending = action();
 
       expect(mocks.captureEditedTextCreationProperties).not.toHaveBeenCalled();
-      resolveCommit?.();
+      expect(resolveCommit).toBeTypeOf('function');
+      resolveCommit!();
       await pending;
       expect(mocks.captureEditedTextCreationProperties).toHaveBeenCalledOnce();
-    },
-  );
-
-  it.each(cases)(
-    'does not capture %s when the workspace action rejects after its body',
-    async (_name, action) => {
+      mocks.captureEditedTextCreationProperties.mockClear();
       mocks.runWorkspaceAction.mockImplementation(
         async (
           _doc: unknown,

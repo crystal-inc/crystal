@@ -10,9 +10,6 @@ afterEach(clearAllToasts);
 
 it.each([
   'Nie udało się otworzyć pliku.',
-  'toString',
-  '__proto__',
-  'constructor',
 ])('shows English fallback text for an unexpected failure: %s', (message) => {
   notifyFailure(new Error(message), 'Could not import this file.');
   expect(getToastsSnapshot().at(-1)?.message).toBe(

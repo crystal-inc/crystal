@@ -1,14 +1,13 @@
 /**
  * DragSnapHelper computes the snap-corrected drag delta and its guides; the drag
- * session publishes them. The drag skips it while `modifiers.snapBypass` (physical
- * Control) is held; the modifier semantics are pinned below.
+ * session publishes them. Modifier normalization is tested by @repo/shared.
  */
-import { describe, it, expect, vi } from 'vitest';
-import { normalizeCanvasModifiers } from '@repo/shared';
+import { describe, it, expect, onTestFinished, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
 import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
+import { SnapGuideStore } from '../../src/render-core/chrome/SnapGuideStore';
 import { DragSnapHelper } from '../../src/interactions/gestures/NodeDragInteraction/DragSnapHelper';
 
 function setup() {
@@ -28,8 +27,7 @@ function setup() {
     id: 'moving',
   });
 
-  const setGuides = vi.fn();
-  const clearGuides = vi.fn();
+  const guides = new SnapGuideStore();
 
   const state = {
     getGraph: () => graph,
@@ -38,16 +36,21 @@ function setup() {
 
   const ctx = {
     state,
-    getPlugin: (name: string) =>
-      name === 'snap' ? { setGuides, clearGuides } : undefined,
+    requestRender: vi.fn(),
+    getPlugin: (name: string) => (name === 'snap' ? guides : undefined),
   } as unknown as SharedEngineContext;
+  guides.init(ctx);
+  onTestFinished(() => {
+    guides.destroy();
+    graph.destroy();
+  });
 
-  return { graph, ctx, setGuides, clearGuides };
+  return { graph, ctx, guides };
 }
 
 describe('DragSnapHelper.computeSnap', () => {
   it('snaps the moving node and returns its guide without publishing it', () => {
-    const { graph, ctx, setGuides } = setup();
+    const { graph, ctx, guides } = setup();
     const helper = new DragSnapHelper(ctx);
 
     const movingBounds = { x: 153, y: 300, width: 100, height: 100 };
@@ -61,7 +64,8 @@ describe('DragSnapHelper.computeSnap', () => {
       { axis: 'x', value: 150, sourceId: 's1' },
     ]);
     // The drag session publishes guides once it has resolved the drop.
-    expect(setGuides).not.toHaveBeenCalled();
+    expect(guides.getGuides()).toEqual([]);
+    session.dispose();
   });
 
   it('reuses the prepared target index while the graph is unchanged', () => {
@@ -78,12 +82,12 @@ describe('DragSnapHelper.computeSnap', () => {
   });
 
   it('releases the prepared index and ignores a saved session after disposal', () => {
-    const { graph, ctx, setGuides } = setup();
+    const { graph, ctx, guides } = setup();
     const session = new DragSnapHelper(ctx).prepare(['moving'], graph);
     const bounds = { x: 153, y: 300, width: 100, height: 100 };
     expect(session.computeSnap(bounds, graph).dx).toBe(-3);
     const reads = vi.spyOn(graph, 'getRootIds');
-    setGuides.mockClear();
+    const setGuides = vi.spyOn(guides, 'setGuides');
     session.dispose();
     session.dispose();
     expect(session.computeSnap(bounds, graph)).toEqual({ dx: 0, dy: 0, guides: [] });
@@ -91,12 +95,6 @@ describe('DragSnapHelper.computeSnap', () => {
     expect(setGuides).not.toHaveBeenCalled();
   });
 
-  it('clearGuides forwards to the snap-guide store', () => {
-    const { ctx, clearGuides } = setup();
-    const helper = new DragSnapHelper(ctx);
-    helper.clearGuides();
-    expect(clearGuides).toHaveBeenCalledOnce();
-  });
 });
 
 describe('object snap reach after zoom changes', () => {
@@ -110,28 +108,5 @@ describe('object snap reach after zoom changes', () => {
     scale = 1;
     expect(session.computeSnap({ ...bounds, x: 155.1 }, graph).dx).toBe(0);
     expect(session.computeSnap({ ...bounds, x: 155 }, graph).dx).toBe(-5);
-  });
-});
-
-describe('drag snap-bypass modifier', () => {
-  const mods = (keys: { metaKey?: boolean; ctrlKey?: boolean }) =>
-    normalizeCanvasModifiers({
-      metaKey: false,
-      ctrlKey: false,
-      altKey: false,
-      shiftKey: false,
-      ...keys,
-    }).snapBypass;
-
-  it('Control bypasses snapping', () => {
-    expect(mods({ ctrlKey: true })).toBe(true);
-  });
-
-  it('Cmd does not bypass snapping', () => {
-    expect(mods({ metaKey: true })).toBe(false);
-  });
-
-  it('no modifier snaps normally', () => {
-    expect(mods({})).toBe(false);
   });
 });

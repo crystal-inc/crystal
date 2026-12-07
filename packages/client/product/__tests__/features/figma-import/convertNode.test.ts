@@ -18,6 +18,15 @@ function extractText(doc: TextComponent['doc']): string {
     .join('');
 }
 
+function requiredNode(
+  nodes: ReturnType<typeof convertFigmaTree>['nodes'],
+  name: string,
+) {
+  const node = nodes.find((candidate) => candidate.name === name);
+  if (!node) throw new Error(`The imported scene has no node named "${name}"`);
+  return node;
+}
+
 describe('convertFigmaTree — orphaned children on non-frame shapes', () => {
   it('preserves mixed Figma run colors at the renderer boundary', () => {
     const tree = treeNode('TEXT', 'Mixed colors', {
@@ -56,73 +65,69 @@ describe('convertFigmaTree — orphaned children on non-frame shapes', () => {
     ]);
   });
 
-  it('preserves TEXT children of a FRAME (sanity check)', () => {
-    const frameWithText = treeNode('FRAME', 'Frame', {}, [
+  it('preserves editable text beneath frames and shape-backed containers', () => {
+    const frame = treeNode('FRAME', 'Frame', { locked: true }, [
       treeNode('TEXT', 'Hello', {
         textData: { characters: 'Hello' },
         fontSize: 16,
       }),
+      treeNode('RECTANGLE', 'Locked child', { locked: true }),
     ]);
-
-    const { nodes, rootIds } = convertFigmaTree([frameWithText], [], new Map());
-    expect(rootIds).toHaveLength(1);
-    expect(nodes).toHaveLength(2);
-    const textNode = nodes.find((n) => n.type === 'text');
-    expect(textNode?.components.text?.doc).toBeDefined();
-    expect(extractText(textNode!.components.text!.doc)).toBe('Hello');
-  });
-
-  it('preserves TEXT children of a RECTANGLE (currently broken)', () => {
-    // A design tool can nest text inside a rectangle in some configurations —
-    // e.g. "shape with text" primitives. The engine needs the text to
-    // survive the import.
-    const rectWithText = treeNode('RECTANGLE', 'Button', {}, [
+    const rect = treeNode('RECTANGLE', 'Button', {}, [
       treeNode('TEXT', 'Click me', {
         textData: { characters: 'Click me' },
         fontSize: 14,
       }),
     ]);
-
-    const { nodes } = convertFigmaTree([rectWithText], [], new Map());
-    const textNode = nodes.find((n) => n.type === 'text');
-    expect(textNode, 'text child of rect must be imported').toBeDefined();
-    expect(extractText(textNode!.components.text!.doc)).toBe('Click me');
-  });
-
-  it('preserves children of an ELLIPSE', () => {
-    const ellipseWithText = treeNode('ELLIPSE', 'Badge', {}, [
+    const ellipse = treeNode('ELLIPSE', 'Badge', {}, [
       treeNode('TEXT', 'label', { textData: { characters: 'label' } }),
     ]);
-    const { nodes } = convertFigmaTree([ellipseWithText], [], new Map());
-    expect(nodes.find((n) => n.type === 'text')).toBeDefined();
-  });
+    // Image promotion must preserve the overlay; a plain image has no children.
+    const imageRect = treeNode(
+      'RECTANGLE',
+      'BgWithLabel',
+      {
+        fillPaints: [
+          { type: 'IMAGE', image: { hash: new Uint8Array([1, 2, 3]) } },
+        ],
+      },
+      [treeNode('TEXT', 'overlay', { textData: { characters: 'overlay' } })],
+    );
 
-  it('maps a Figma SECTION node to internal type "section"', () => {
-    const tree = treeNode('SECTION', 'My Section', {
-      size: { x: 200, y: 200 },
-    });
-    const result = convertFigmaTree([tree], [], new Map());
-    const section = result.nodes.find((n) => n.type === 'section');
-    expect(section).toBeDefined();
-    expect(section!.name).toBe('My Section');
-  });
-
-  it('imports locked Figma nodes as UNLOCKED so they stay selectable/editable', () => {
-    const tree = treeNode('FRAME', 'Locked bg', { locked: true }, [
-      treeNode('RECTANGLE', 'child', { locked: true }),
-    ]);
-    const { nodes } = convertFigmaTree([tree], [], new Map());
-    expect(nodes.length).toBeGreaterThan(0);
-    for (const n of nodes) {
-      expect(
-        n.components.appearance.locked,
-        `${n.name} must import unlocked`,
-      ).toBe(false);
+    const { nodes, rootIds } = convertFigmaTree(
+      [frame, rect, ellipse, imageRect],
+      [],
+      new Map(),
+    );
+    expect(rootIds).toHaveLength(4);
+    expect(nodes).toHaveLength(9);
+    for (const [parentName, label] of [
+      ['Frame', 'Hello'],
+      ['Button', 'Click me'],
+      ['Badge', 'label'],
+      ['BgWithLabel', 'overlay'],
+    ] as const) {
+      const parent = requiredNode(nodes, parentName);
+      const child = requiredNode(nodes, label);
+      expect(rootIds).toContain(parent.id);
+      expect(child.parentId).toBe(parent.id);
+      expect(child.type).toBe('text');
+      expect(extractText(child.components.text!.doc)).toBe(label);
     }
+    expect(requiredNode(nodes, 'Frame').components.appearance.locked).toBe(
+      false,
+    );
+    expect(
+      requiredNode(nodes, 'Locked child').components.appearance.locked,
+    ).toBe(false);
   });
 
-  it('attaches effects to a SECTION even though section has no default effects component', () => {
-    const tree = treeNode('SECTION', 'Shadowed', {
+  it('materializes section backgrounds/shadows and text strokes on the correct nodes', () => {
+    const backgroundOnly = treeNode('SECTION', 'My Section', {
+      size: { x: 200, y: 200 },
+      backgroundPaints: [{ type: 'SOLID', color: { r: 1, g: 0, b: 0, a: 1 } }],
+    });
+    const shadowOnly = treeNode('SECTION', 'Shadowed', {
       size: { x: 200, y: 200 },
       effects: [
         {
@@ -134,24 +139,47 @@ describe('convertFigmaTree — orphaned children on non-frame shapes', () => {
         },
       ],
     });
-    const result = convertFigmaTree([tree], [], new Map());
-    const section = result.nodes.find((n) => n.type === 'section')!;
-    expect(section.components.effects?.effects).toHaveLength(1);
-    expect(section.components.effects!.effects[0].type).toBe('dropShadow');
-  });
-
-  it('attaches strokes to a TEXT node even though text has no default strokes component', () => {
-    const tree = treeNode('TEXT', 'Outlined', {
+    const outlined = treeNode('TEXT', 'Outlined', {
       textData: { characters: 'Hi' },
       fontSize: 16,
       strokePaints: [{ type: 'SOLID', color: { r: 0, g: 0, b: 0, a: 1 } }],
       strokeWeight: 2,
       strokeAlign: 'OUTSIDE',
     });
-    const result = convertFigmaTree([tree], [], new Map());
-    const text = result.nodes.find((n) => n.type === 'text')!;
-    expect(text.components.strokes?.strokes).toHaveLength(1);
-    expect(text.components.strokes!.strokes[0].weight).toEqual(uniformValue(2));
+    const plain = treeNode('TEXT', 'Plain', {
+      textData: { characters: 'Hi' },
+      fontSize: 16,
+    });
+    const plainSibling = treeNode('TEXT', 'Plain after outlined', {
+      textData: { characters: 'Hi' },
+      fontSize: 16,
+    });
+
+    const { nodes } = convertFigmaTree(
+      [plain, backgroundOnly, shadowOnly, outlined, plainSibling],
+      [],
+      new Map(),
+    );
+    const sectionWithBackground = requiredNode(nodes, 'My Section');
+    expect(sectionWithBackground.type).toBe('section');
+    expect(sectionWithBackground.components.fills?.fills).toHaveLength(1);
+    const sectionWithShadow = requiredNode(nodes, 'Shadowed');
+    expect(sectionWithShadow.type).toBe('section');
+    expect(sectionWithShadow.components.effects?.effects).toHaveLength(1);
+    expect(sectionWithShadow.components.effects?.effects[0]?.type).toBe(
+      'dropShadow',
+    );
+
+    const outlinedText = requiredNode(nodes, 'Outlined');
+    expect(outlinedText.type).toBe('text');
+    const strokes = outlinedText.components.strokes?.strokes;
+    expect(strokes).toHaveLength(1);
+    expect(strokes?.[0]?.weight).toEqual(uniformValue(2));
+    for (const name of ['Plain', 'Plain after outlined']) {
+      const plainText = requiredNode(nodes, name);
+      expect(plainText.type).toBe('text');
+      expect(plainText.components.strokes).toBeUndefined();
+    }
   });
 
   it('[AL-IMPORT-025] preserves raw .fig per-side stroke weights', () => {
@@ -204,39 +232,20 @@ describe('convertFigmaTree — orphaned children on non-frame shapes', () => {
     ]);
   });
 
-  it('does not attach an empty strokes component to a text node without strokes', () => {
-    const tree = treeNode('TEXT', 'Plain', {
-      textData: { characters: 'Hi' },
-      fontSize: 16,
-    });
-    const result = convertFigmaTree([tree], [], new Map());
-    const text = result.nodes.find((n) => n.type === 'text')!;
-    expect(text.components.strokes).toBeUndefined();
-  });
-
-  it('promotes a section nested in a Figma frame to root with absolute coords', () => {
-    const child = treeNode('SECTION', 'Nested', {
+  it('promotes sections out of frames yet keeps section ancestry and local coordinates', () => {
+    const nested = treeNode('SECTION', 'Promoted', {
       size: { x: 100, y: 100 },
       transform: { m00: 1, m01: 0, m02: 50, m10: 0, m11: 1, m12: 50 },
     });
-    const parent = treeNode(
+    const frame = treeNode(
       'FRAME',
       'Frame',
       {
         size: { x: 500, y: 500 },
         transform: { m00: 1, m01: 0, m02: 200, m10: 0, m11: 1, m12: 200 },
       },
-      [child],
+      [nested],
     );
-
-    const result = convertFigmaTree([parent], [], new Map());
-    const section = result.nodes.find((n) => n.type === 'section')!;
-    expect(section.parentId).toBeNull();
-    expect(section.components.transform.x).toBe(250);
-    expect(section.components.transform.y).toBe(250);
-  });
-
-  it('keeps a section nested inside another section', () => {
     const inner = treeNode('SECTION', 'Inner', {
       size: { x: 50, y: 50 },
       transform: { m00: 1, m01: 0, m02: 20, m10: 0, m11: 1, m12: 20 },
@@ -251,34 +260,18 @@ describe('convertFigmaTree — orphaned children on non-frame shapes', () => {
       [inner],
     );
 
-    const result = convertFigmaTree([outer], [], new Map());
-    const innerNode = result.nodes.find((n) => n.name === 'Inner')!;
-    const outerNode = result.nodes.find((n) => n.name === 'Outer')!;
+    const { nodes, rootIds } = convertFigmaTree([frame, outer], [], new Map());
+    const promoted = requiredNode(nodes, 'Promoted');
+    expect(promoted.type).toBe('section');
+    expect(promoted.parentId).toBeNull();
+    expect(rootIds).toContain(promoted.id);
+    expect(promoted.components.transform).toMatchObject({ x: 250, y: 250 });
+
+    const innerNode = requiredNode(nodes, 'Inner');
+    const outerNode = requiredNode(nodes, 'Outer');
     expect(innerNode.parentId).toBe(outerNode.id);
+    expect(rootIds).not.toContain(innerNode.id);
     expect(innerNode.components.transform.x).toBe(20);
-  });
-
-  it('promoted sections appear in rootIds', () => {
-    const child = treeNode('SECTION', 'Nested', { size: { x: 100, y: 100 } });
-    const parent = treeNode('FRAME', 'Frame', { size: { x: 500, y: 500 } }, [
-      child,
-    ]);
-
-    const result = convertFigmaTree([parent], [], new Map());
-    const section = result.nodes.find((n) => n.type === 'section')!;
-    expect(result.rootIds).toContain(section.id);
-  });
-
-  it("imports a section's backgroundPaints as fills", () => {
-    const tree = treeNode('SECTION', 'S', {
-      size: { x: 100, y: 100 },
-      backgroundPaints: [
-        { type: 'SOLID', color: { r: 1, g: 0, b: 0, a: 1 } },
-      ] as never,
-    });
-    const result = convertFigmaTree([tree], [], new Map());
-    const section = result.nodes.find((n) => n.type === 'section')!;
-    expect(section.components.fills?.fills).toHaveLength(1);
   });
 
   it('imports a SLICE node as a slice (not skipped)', () => {
@@ -288,77 +281,42 @@ describe('convertFigmaTree — orphaned children on non-frame shapes', () => {
     expect(nodes).toHaveLength(1);
     expect(nodes[0].type).toBe('slice');
   });
-
-  it('preserves text children of an image-filled RECTANGLE (regression)', () => {
-    // Image fill normally promotes the node to 'image', which has no
-    // `children` component — children would be silently dropped. The
-    // children-bearing branch must take precedence.
-    const imageRectWithText = treeNode(
-      'RECTANGLE',
-      'BgWithLabel',
-      {
-        fillPaints: [
-          {
-            type: 'IMAGE',
-            image: { hash: new Uint8Array([1, 2, 3]) },
-          } as never,
-        ],
-      },
-      [treeNode('TEXT', 'overlay', { textData: { characters: 'overlay' } })],
-    );
-
-    const { nodes } = convertFigmaTree([imageRectWithText], [], new Map());
-    const text = nodes.find((n) => n.type === 'text');
-    expect(
-      text,
-      'text overlay must survive when parent has image fill',
-    ).toBeDefined();
-    expect(extractText(text!.components.text!.doc)).toBe('overlay');
-  });
 });
 
 describe('convertFigmaTree — image-filled ellipse rounding', () => {
-  const imageFill = [
-    { type: 'IMAGE', image: { hash: new Uint8Array([1, 2, 3]) } } as never,
-  ];
-
-  it('rounds an image-filled ELLIPSE into a circle (avatar photos)', () => {
-    // An ELLIPSE with an image fill imports as a rectangular `image` node (the
-    // engine has no elliptical image clip), so it must carry a full corner
-    // radius to read as a circle instead of a square.
+  it('clips image-filled ellipses by their shorter side and preserves an authored image radius', () => {
+    const fillPaints = [
+      { type: 'IMAGE', image: { hash: new Uint8Array([1, 2, 3]) } },
+    ];
     const avatar = treeNode('ELLIPSE', 'Ellipse 15', {
       size: { x: 46, y: 46 },
-      fillPaints: imageFill,
+      fillPaints,
     });
-    const { nodes } = convertFigmaTree([avatar], [], new Map());
-
-    const img = nodes.find((n) => n.type === 'image')!;
-    expect(
-      img,
-      'ellipse with image fill imports as an image node',
-    ).toBeDefined();
-    expect(img.components.cornerRadius?.cornerRadius).toEqual(uniformValue(23)); // 46 / 2 → circle
-  });
-
-  it('uses half the SHORTER side for a non-square image-filled ellipse', () => {
     const oval = treeNode('ELLIPSE', 'Oval', {
       size: { x: 60, y: 40 },
-      fillPaints: imageFill,
+      fillPaints,
     });
-    const { nodes } = convertFigmaTree([oval], [], new Map());
-    const img = nodes.find((n) => n.type === 'image')!;
-    expect(img.components.cornerRadius?.cornerRadius).toEqual(uniformValue(20)); // min(60,40) / 2
-  });
-
-  it("keeps a rectangle image's authored corner radius (not forced to a circle)", () => {
-    const rect = treeNode('ROUNDED_RECTANGLE', 'Figma - png', {
+    const rectangle = treeNode('ROUNDED_RECTANGLE', 'Figma - png', {
       size: { x: 70, y: 70 },
       cornerRadius: 13,
-      fillPaints: imageFill,
+      fillPaints,
     });
-    const { nodes } = convertFigmaTree([rect], [], new Map());
-    const img = nodes.find((n) => n.type === 'image')!;
-    expect(img.components.cornerRadius?.cornerRadius).toEqual(uniformValue(13));
+    const { nodes } = convertFigmaTree(
+      [avatar, oval, rectangle],
+      [],
+      new Map(),
+    );
+    for (const [name, radius] of [
+      ['Ellipse 15', 23],
+      ['Oval', 20],
+      ['Figma - png', 13],
+    ] as const) {
+      const image = requiredNode(nodes, name);
+      expect(image.type).toBe('image');
+      expect(image.components.cornerRadius?.cornerRadius).toEqual(
+        uniformValue(radius),
+      );
+    }
   });
 });
 

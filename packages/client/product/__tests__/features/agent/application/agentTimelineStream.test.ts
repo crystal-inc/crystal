@@ -159,7 +159,7 @@ describe('agent timeline stream', () => {
     expect(stream.getSnapshot().activeCanvasTargets).toEqual([]);
   });
 
-  it('delivers stream-ready markers without advancing or consuming a durable event seq', async () => {
+  it('publishes the accepted cursor and keeps folding after unsubscribe', async () => {
     const ready: AgentSessionEvent = {
       seq: 0,
       turnId: null,
@@ -167,100 +167,95 @@ describe('agent timeline stream', () => {
       payload: { kind: 'stream.ready' },
       createdAt: '2026-10-01T10:00:00.000Z',
     };
+    const start = event(1, { kind: 'turn.started', ordinal: 1 });
+    const readyAgain = { ...ready, seq: 1, createdAt: '2026-10-01T10:00:01.000Z' };
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let releaseFinal!: () => void;
+    const heldFinal = new Promise<void>((resolve) => {
+      releaseFinal = resolve;
+    });
+    const nextTurn = {
+      ...event(3, { kind: 'turn.started', ordinal: 2 }),
+      turnId: 't2',
+    };
     const stream = createAgentTimelineStream({
       open: async (_since, signal) =>
         (async function* () {
           yield ready;
-          yield event(1, { kind: 'turn.started', ordinal: 1 });
-          yield { ...ready, seq: 1, createdAt: '2026-10-01T10:00:01.000Z' };
+          yield start;
+          yield start;
+          yield readyAgain;
+          await held;
           yield event(2, { kind: 'turn.completed' });
+          await heldFinal;
+          yield nextTurn;
           yield* hangUntil(signal);
         })(),
     });
     const accepted: string[] = [];
-    stream.subscribeEvents((value) => {
+    const cursors: number[] = [];
+    const readyTimes: number[] = [];
+    const stopRecording = stream.subscribeEvents((value) => {
       accepted.push(`${value.payload.kind}:${value.seq}`);
+      cursors.push(stream.getSnapshot().timeline.lastSeq);
       if (value.payload.kind === 'stream.ready')
-        expect(stream.getSnapshot().readyAtMs).toBe(
-          Date.parse(value.createdAt),
-        );
+        readyTimes.push(stream.getSnapshot().readyAtMs!);
     });
-    await vi.waitFor(() =>
-      expect(stream.getSnapshot().timeline.lastSeq).toBe(2),
-    );
-    expect(accepted).toEqual([
-      'stream.ready:0',
-      'turn.started:1',
-      'stream.ready:1',
-      'turn.completed:2',
-    ]);
-    expect(stream.getSnapshot().timeline.turns).toHaveLength(1);
-    stream.dispose();
-  });
-
-  it('delivers only accepted raw events after the snapshot advances', async () => {
-    const events = [
-      event(1, { kind: 'turn.started', ordinal: 1 }),
-      event(1, { kind: 'turn.started', ordinal: 1 }),
-      event(2, { kind: 'turn.completed' }),
-    ];
-    const stream = createAgentTimelineStream({
-      open: async (_since, signal) =>
-        (async function* () {
-          yield* events;
-          yield* hangUntil(signal);
-        })(),
-    });
-    const accepted: number[] = [];
+    const unsubscribed: string[] = [];
     const stop = stream.subscribeEvents((value) => {
-      expect(stream.getSnapshot().timeline.lastSeq).toBe(value.seq);
-      accepted.push(value.seq);
+      unsubscribed.push(`${value.payload.kind}:${value.seq}`);
     });
-    await vi.waitFor(() => expect(accepted).toEqual([1, 2]));
-    stop();
-    stream.dispose();
+    const prefix = ['stream.ready:0', 'turn.started:1', 'stream.ready:1'];
+    try {
+      await vi.waitFor(() => expect(accepted).toEqual(prefix));
+      expect(unsubscribed).toEqual(prefix);
+      expect(cursors).toEqual([0, 1, 1]);
+      expect(readyTimes).toEqual([
+        Date.parse(ready.createdAt),
+        Date.parse(readyAgain.createdAt),
+      ]);
+      stop();
+      release();
+      await vi.waitFor(() =>
+        expect(stream.getSnapshot().timeline.lastSeq).toBe(2),
+      );
+      expect(accepted).toEqual([...prefix, 'turn.completed:2']);
+      expect(cursors).toEqual([0, 1, 1, 2]);
+      expect(unsubscribed).toEqual(prefix);
+      expect(stream.getSnapshot().timeline.turns).toHaveLength(1);
+
+      stopRecording();
+      releaseFinal();
+      await vi.waitFor(() =>
+        expect(stream.getSnapshot().timeline.lastSeq).toBe(3),
+      );
+      expect(stream.getSnapshot().timeline.turns).toMatchObject([
+        { turnId: 't1', phase: 'completed' },
+        { turnId: 't2', ordinal: 2, phase: 'running' },
+      ]);
+      expect(accepted).toEqual([...prefix, 'turn.completed:2']);
+      expect(cursors).toEqual([0, 1, 1, 2]);
+      expect(unsubscribed).toEqual(prefix);
+    } finally {
+      release();
+      releaseFinal();
+      stream.dispose();
+    }
   });
 
-  it('stops event delivery after unsubscribe while the snapshot stream continues', async () => {
-    const gate: {
-      first?: (value: AgentSessionEvent) => void;
-      second?: (value: AgentSessionEvent) => void;
-    } = {};
-    const stream = createAgentTimelineStream({
-      open: async (_since, signal) =>
-        (async function* () {
-          yield await new Promise<AgentSessionEvent>((resolve) => {
-            gate.first = resolve;
-          });
-          yield await new Promise<AgentSessionEvent>((resolve) => {
-            gate.second = resolve;
-          });
-          yield* hangUntil(signal);
-        })(),
-    });
-    const accepted: number[] = [];
-    const stop = stream.subscribeEvents((value) => {
-      accepted.push(value.seq);
-    });
-    await vi.waitFor(() => expect(gate.first).toBeDefined());
-    gate.first!(event(1, { kind: 'turn.started', ordinal: 1 }));
-    await vi.waitFor(() => expect(accepted).toEqual([1]));
-    stop();
-    gate.second!(event(2, { kind: 'turn.completed' }));
-    await vi.waitFor(() =>
-      expect(stream.getSnapshot().timeline.lastSeq).toBe(2),
-    );
-    expect(accepted).toEqual([1]);
-    stream.dispose();
-  });
-
-  it('resumes from the last seq after the stream drops', async () => {
+  it('resumes from the accepted cursor after EOF and a connection drop', async () => {
     const since: number[] = [];
     const open: OpenAgentEvents = async (sinceSeq, signal) => {
       since.push(sinceSeq);
       if (since.length === 1)
         return (async function* () {
           yield event(1, { kind: 'turn.started', ordinal: 1 });
+        })();
+      if (since.length === 2)
+        return (async function* () {
           yield event(2, {
             kind: 'message.delta',
             step: 0,
@@ -289,26 +284,11 @@ describe('agent timeline stream', () => {
     await vi.waitFor(() =>
       expect(stream.getSnapshot().timeline.lastSeq).toBe(3),
     );
-    expect(since).toEqual([0, 2]);
+    expect(since).toEqual([0, 1, 2]);
     expect(stream.getSnapshot().timeline.turns[0]!.items).toEqual([
       { kind: 'text', step: 0, attempt: 1, text: 'Hello', final: false },
     ]);
     expect(stream.getSnapshot().connection).toBe('live');
-    stream.dispose();
-  });
-
-  it('reconnects when the server ends the stream', async () => {
-    const since: number[] = [];
-    const open: OpenAgentEvents = async (sinceSeq, signal) => {
-      since.push(sinceSeq);
-      return since.length === 1
-        ? (async function* () {
-            yield event(1, { kind: 'turn.started', ordinal: 1 });
-          })()
-        : hangUntil(signal);
-    };
-    const stream = createAgentTimelineStream({ open, sleep: immediately });
-    await vi.waitFor(() => expect(since).toEqual([0, 1]));
     stream.dispose();
   });
 

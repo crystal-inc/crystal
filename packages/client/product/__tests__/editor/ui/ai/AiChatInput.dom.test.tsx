@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   cleanup,
@@ -34,6 +34,7 @@ function Harness({
   onStop,
   surface,
   attachments = [],
+  actionLeading,
   onAddAttachments,
   onRemoveAttachment,
 }: {
@@ -43,6 +44,7 @@ function Harness({
   onStop?: () => void;
   surface?: 'floating' | 'work-surface';
   attachments?: readonly AiAttachmentRef[];
+  actionLeading?: ReactNode;
   onAddAttachments?: () => void;
   onRemoveAttachment?: (attachmentId: string) => void;
 }) {
@@ -63,6 +65,7 @@ function Harness({
       surface={surface}
       autoFocus
       attachments={attachments}
+      actionLeading={actionLeading}
       onAddAttachments={onAddAttachments}
       onRemoveAttachment={onRemoveAttachment}
     />
@@ -75,57 +78,25 @@ afterEach(() => {
 });
 
 describe('AiChatInput', () => {
-  it('shows a focus ring around the prompt composer', () => {
-    render(<Harness onSubmit={vi.fn()} />);
-
-    const prompt = screen.getByRole('region', { name: 'AI prompt' });
-    expect(prompt.classList.contains('focus-within:ring-1')).toBe(true);
-    expect(prompt.classList.contains('focus-within:ring-foreground/15')).toBe(
-      true,
-    );
-    expect(prompt.style.borderRadius).toBe('12px');
-    expect(
-      screen
-        .getByRole('button', { name: 'Send' })
-        .classList.contains('rounded-[12px]'),
-    ).toBe(true);
-  });
-
-  it('shows the focus shortcut only while the prompt is empty', () => {
-    const props = {
-      id: 'test-ai-input',
-      surface: 'work-surface' as const,
-      focusHint: '⌘E to focus',
-      onValueChange: vi.fn(),
-    };
-    const view = render(<AiChatInput {...props} value='' />);
-    const input = screen.getByRole('textbox', { name: 'Ask AI' });
-    expect(screen.queryByText(props.focusHint)).not.toBeNull();
-
-    view.rerender(<AiChatInput {...props} value='Unsent draft' />);
-    expect(screen.queryByText(props.focusHint)).toBeNull();
-    expect(screen.getByRole('textbox', { name: 'Ask AI' })).toBe(input);
-
-    view.rerender(<AiChatInput {...props} value='' />);
-    expect(screen.queryByText(props.focusHint)).not.toBeNull();
-  });
-
-  it('uses the shared 14px title size for prompt text and its placeholder', () => {
-    render(<Harness onSubmit={vi.fn()} />);
-
-    const input = screen.getByRole('textbox', { name: 'Ask AI' });
-    expect(input.classList.contains('text-title')).toBe(true);
-    expect(input.classList.contains('text-label')).toBe(false);
-  });
-
-  it('shows attachment previews and forwards their composer actions', async () => {
+  it('keeps floating attachment previews usable, compact, and wired to their actions', async () => {
     const user = userEvent.setup();
     const onAddAttachments = vi.fn();
     const onRemoveAttachment = vi.fn();
-    render(
+    const longName = 'very-long-product-requirements-document.md';
+    const attachments: readonly AiAttachmentRef[] = [
+      ...ATTACHMENTS,
+      {
+        id: 'attachment-long-file',
+        path: `/Users/test/Desktop/${longName}`,
+        name: longName,
+        kind: 'file',
+      },
+    ];
+    const onSubmit = vi.fn();
+    const { rerender } = render(
       <Harness
-        onSubmit={vi.fn()}
-        attachments={ATTACHMENTS}
+        onSubmit={onSubmit}
+        attachments={attachments}
         onAddAttachments={onAddAttachments}
         onRemoveAttachment={onRemoveAttachment}
       />,
@@ -136,11 +107,26 @@ describe('AiChatInput', () => {
     });
     expect(image.src).toBe('asset://hero');
     expect(image.classList.contains('size-[84px]')).toBe(true);
-    // The tile is the box around the tooltip trigger that holds the picture.
-    const imageTile = image.closest('[data-tooltip-trigger]')?.parentElement;
+    const imageTile = Array.from(
+      screen.getByLabelText('Attached files').children,
+    ).find((tile) => tile.contains(image));
     expect(imageTile?.classList.contains('border')).toBe(true);
     expect(imageTile?.classList.contains('border-border/60')).toBe(true);
     expect(screen.getByText('brief.md')).toBeTruthy();
+    const label = screen.getByText(longName);
+    const tile = Array.from(
+      screen.getByLabelText('Attached files').children,
+    ).find((child) => child.contains(label));
+    expect(tile?.classList.contains('size-[84px]')).toBe(true);
+    expect(tile?.classList.contains('border')).toBe(true);
+    expect(tile?.classList.contains('border-border/60')).toBe(true);
+    expect(label.classList.contains('w-full')).toBe(true);
+    expect(label.classList.contains('truncate')).toBe(true);
+    expect(label.classList.contains('text-center')).toBe(true);
+    const input = screen.getByRole('textbox', { name: 'Ask AI' });
+    expect(input.classList.contains('pl-10')).toBe(false);
+    expect(input.classList.contains('pr-10')).toBe(false);
+    expect(input.classList.contains('pb-10')).toBe(false);
     expect(
       screen.getByLabelText('Attached files').classList.contains('h-[84px]'),
     ).toBe(true);
@@ -171,54 +157,60 @@ describe('AiChatInput', () => {
     expect(addAttachments.classList.contains('rounded-[12px]')).toBe(true);
     await user.click(addAttachments);
     expect(onAddAttachments).toHaveBeenCalledOnce();
+
+    rerender(<Harness onSubmit={onSubmit} attachments={attachments} />);
+    expect(
+      screen.queryByRole('button', { name: 'Remove hero.png' }),
+    ).toBeNull();
+
+    fireEvent.error(screen.getByRole('img', { name: 'hero.png' }));
+    expect(screen.queryByRole('img', { name: 'hero.png' })).toBeNull();
+    expect(
+      screen.getByRole('img', { name: 'Image file hero.png' }),
+    ).toBeTruthy();
   });
 
-  it('lays the work-surface composer out with its own placeholder, chips and labelled add control', async () => {
+  it('keeps the work-surface composer stable through hint and attachment changes', async () => {
     const user = userEvent.setup();
     const onAddAttachments = vi.fn();
     const onRemoveAttachment = vi.fn();
-    const view = render(
-      <AiChatInput
-        id='work-surface-input'
-        value=''
-        onValueChange={() => undefined}
-        onSubmit={() => undefined}
-        surface='work-surface'
-        placeholder='What do you want to create?'
-        attachments={[]}
-        onAddAttachments={onAddAttachments}
-        onRemoveAttachment={onRemoveAttachment}
-      />,
-    );
-    expect(
-      screen
-        .getByRole('textbox', { name: 'Ask AI' })
-        .getAttribute('placeholder'),
-    ).toBe('What do you want to create?');
+    const props = {
+      id: 'work-surface-input',
+      onValueChange: () => undefined,
+      onSubmit: () => undefined,
+      surface: 'work-surface' as const,
+      placeholder: 'What do you want to create?',
+      focusHint: '⌘E to focus',
+      onAddAttachments,
+      onRemoveAttachment,
+    };
+    const { rerender } = render(<AiChatInput {...props} value='' />);
+    const input = screen.getByRole('textbox', { name: 'Ask AI' });
+    expect(input.getAttribute('placeholder')).toBe(props.placeholder);
+    expect(screen.getByText(props.focusHint)).toBeTruthy();
     expect(screen.queryByLabelText('Attached files')).toBeNull();
     await user.click(
       screen.getByRole('button', { name: 'Add images or files' }),
     );
     expect(onAddAttachments).toHaveBeenCalledOnce();
 
-    view.rerender(
-      <AiChatInput
-        id='work-surface-input'
-        value=''
-        onValueChange={() => undefined}
-        onSubmit={() => undefined}
-        surface='work-surface'
-        attachments={ATTACHMENTS}
-        onAddAttachments={onAddAttachments}
-        onRemoveAttachment={onRemoveAttachment}
-      />,
-    );
+    rerender(<AiChatInput {...props} value='Unsent draft' />);
+    expect(screen.queryByText(props.focusHint)).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Ask AI' })).toBe(input);
+
+    rerender(<AiChatInput {...props} value='' />);
+    expect(screen.getByText(props.focusHint)).toBeTruthy();
+
+    rerender(<AiChatInput {...props} value='' attachments={ATTACHMENTS} />);
     const chips = screen.getByRole('list', { name: 'Attached files' });
     // Each chip is a thumbnail marked #n, named by its attachment.
     expect(within(chips).getByText('#1')).toBeTruthy();
     expect(within(chips).getByText('#2')).toBeTruthy();
     expect(
-      within(chips).getByRole('button', { name: 'Remove hero.png' }),
+      within(chips).getByRole('button', { name: 'Preview hero.png' }),
+    ).toBeTruthy();
+    expect(
+      within(chips).getByRole('button', { name: 'Preview brief.md' }),
     ).toBeTruthy();
     await user.click(
       within(chips).getByRole('button', { name: 'Remove brief.md' }),
@@ -226,148 +218,39 @@ describe('AiChatInput', () => {
     expect(onRemoveAttachment).toHaveBeenCalledWith('attachment-file');
   });
 
-  it('renders a long file name as a square, single-line attachment tile', () => {
-    const longName = 'very-long-product-requirements-document.md';
+  it('orders composer actions, keeps composition in the draft and sends trimmed text', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
     render(
       <Harness
-        onSubmit={vi.fn()}
-        attachments={[
-          {
-            id: 'attachment-long-file',
-            path: `/Users/test/Desktop/${longName}`,
-            name: longName,
-            kind: 'file',
-          },
-        ]}
+        onSubmit={onSubmit}
+        actionLeading={<span data-testid='leading-control'>Model</span>}
       />,
     );
-
-    const label = screen.getByText(longName);
-    const tile = label.parentElement?.parentElement;
-    expect(tile?.classList.contains('size-[84px]')).toBe(true);
-    expect(tile?.classList.contains('border')).toBe(true);
-    expect(tile?.classList.contains('border-border/60')).toBe(true);
-    expect(label.classList.contains('w-full')).toBe(true);
-    expect(label.classList.contains('truncate')).toBe(true);
-    expect(label.classList.contains('text-center')).toBe(true);
-  });
-
-  it('enables the primary Send action when attachments are the only content', async () => {
-    const user = userEvent.setup();
-    const onSubmit = vi.fn();
-    render(<Harness onSubmit={onSubmit} attachments={ATTACHMENTS} />);
-
     const send = screen.getByRole<HTMLButtonElement>('button', {
       name: 'Send',
     });
-    expect(send.disabled).toBe(false);
-    expect(send.classList.contains('bg-app-inverted')).toBe(true);
 
-    await user.click(send);
-    expect(onSubmit).toHaveBeenCalledWith('');
-  });
-
-  it('does not render inactive attachment removal controls without a removal handler', () => {
-    render(<Harness onSubmit={vi.fn()} attachments={ATTACHMENTS} />);
-
-    expect(
-      screen.queryByRole('button', { name: 'Remove hero.png' }),
-    ).toBeNull();
-  });
-
-  it('falls back to an image-file indicator when a preview cannot load', () => {
-    render(<Harness onSubmit={vi.fn()} attachments={ATTACHMENTS} />);
-
-    fireEvent.error(screen.getByRole('img', { name: 'hero.png' }));
-
-    expect(screen.queryByRole('img', { name: 'hero.png' })).toBeNull();
-    expect(
-      screen.getByRole('img', { name: 'Image file hero.png' }),
-    ).toBeTruthy();
-  });
-
-  it('keeps the textarea padding-free when the attachment picker is available', () => {
-    render(<Harness onSubmit={vi.fn()} onAddAttachments={vi.fn()} />);
-
-    const input = screen.getByRole('textbox', { name: 'Ask AI' });
-    expect(input.classList.contains('pl-10')).toBe(false);
-    expect(input.classList.contains('pr-10')).toBe(false);
-    expect(input.classList.contains('pb-10')).toBe(false);
-  });
-
-  it('submits a trimmed prompt with Enter and lets the owner clear it', async () => {
-    const user = userEvent.setup();
-    const onSubmit = vi.fn();
-    render(<Harness onSubmit={onSubmit} />);
     const input = screen.getByRole<HTMLTextAreaElement>('textbox', {
       name: 'Ask AI',
     });
+    const actions = screen.getByRole('group', { name: 'Composer actions' });
+    const leading = screen.getByTestId('leading-control');
+    expect(Array.from(actions.children)).toEqual([leading, send]);
+    expect(actions.parentElement?.classList.contains('justify-between')).toBe(
+      true,
+    );
+    expect(actions.classList.contains('min-w-0')).toBe(true);
 
-    await user.type(input, '  Polish spacing  {Enter}');
-
-    expect(onSubmit).toHaveBeenCalledWith('Polish spacing');
-    expect(input.value).toBe('');
-  });
-
-  it('keeps Shift+Enter as a textarea newline', async () => {
-    const user = userEvent.setup();
-    const onSubmit = vi.fn();
-    render(<Harness onSubmit={onSubmit} />);
-    const input = screen.getByRole<HTMLTextAreaElement>('textbox', {
-      name: 'Ask AI',
-    });
-
-    await user.type(input, 'Line one');
-    await user.keyboard('{Shift>}{Enter}{/Shift}');
-    await user.type(input, 'Line two');
-
-    expect(onSubmit).not.toHaveBeenCalled();
-    expect(input.value).toBe('Line one\nLine two');
-  });
-
-  it('does not submit Enter while an IME composition is active', async () => {
-    const user = userEvent.setup();
-    const onSubmit = vi.fn();
-    render(<Harness onSubmit={onSubmit} />);
-    const input = screen.getByRole<HTMLTextAreaElement>('textbox', {
-      name: 'Ask AI',
-    });
-
-    await user.type(input, 'Polish spacing');
-    fireEvent.compositionStart(input);
-    fireEvent.keyDown(input, {
-      key: 'Enter',
-      code: 'Enter',
-      isComposing: true,
-    });
-    fireEvent.compositionEnd(input);
-
-    expect(onSubmit).not.toHaveBeenCalled();
-    expect(input.value).toBe('Polish spacing');
-  });
-
-  it('trims a prompt sent by button and lets the owner clear it', async () => {
-    const user = userEvent.setup();
-    const onSubmit = vi.fn();
-    render(<Harness onSubmit={onSubmit} />);
-    const input = screen.getByRole<HTMLTextAreaElement>('textbox', {
-      name: 'Ask AI',
-    });
-
-    await user.type(input, '  Polish spacing  ');
-    await user.click(screen.getByRole('button', { name: 'Send' }));
-
-    expect(onSubmit).toHaveBeenCalledWith('Polish spacing');
-    expect(input.value).toBe('');
-  });
-
-  it('disables Send for blank and whitespace-only prompts without attachments', async () => {
-    const user = userEvent.setup();
-    const onSubmit = vi.fn();
-    render(<Harness onSubmit={onSubmit} />);
-    const send = screen.getByRole<HTMLButtonElement>('button', {
-      name: 'Send',
-    });
+    const composer = screen.getByRole('region', { name: 'AI prompt' });
+    expect(composer.classList.contains('focus-within:ring-1')).toBe(true);
+    expect(composer.classList.contains('focus-within:ring-foreground/15')).toBe(
+      true,
+    );
+    expect(composer.style.borderRadius).toBe('12px');
+    expect(send.classList.contains('rounded-[12px]')).toBe(true);
+    expect(input.classList.contains('text-title')).toBe(true);
+    expect(input.classList.contains('text-label')).toBe(false);
 
     expect(send.disabled).toBe(true);
     expect(send.classList.contains('disabled:opacity-50')).toBe(false);
@@ -383,61 +266,44 @@ describe('AiChatInput', () => {
       'M9 6L15 12L9 18',
     );
 
-    await user.type(screen.getByRole('textbox', { name: 'Ask AI' }), '   ');
+    await user.type(input, 'Line one');
+    fireEvent.compositionStart(input);
+    fireEvent.keyDown(input, {
+      key: 'Enter',
+      code: 'Enter',
+      isComposing: true,
+    });
+    fireEvent.compositionEnd(input);
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(input.value).toBe('Line one');
+
+    await user.keyboard('{Shift>}{Enter}{/Shift}');
+    await user.type(input, 'Line two');
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(input.value).toBe('Line one\nLine two');
+    await user.clear(input);
+    expect(input.value).toBe('');
+    expect(send.disabled).toBe(true);
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    await user.type(input, '   ');
 
     expect(send.disabled).toBe(true);
     await user.click(send);
     expect(onSubmit).not.toHaveBeenCalled();
-  });
 
-  it('enables Send after the prompt contains text', async () => {
-    const user = userEvent.setup();
-    const onSubmit = vi.fn();
-    render(<Harness onSubmit={onSubmit} />);
-    const send = screen.getByRole<HTMLButtonElement>('button', {
-      name: 'Send',
-    });
-
-    await user.type(
-      screen.getByRole('textbox', { name: 'Ask AI' }),
-      '  Polish spacing',
-    );
-
+    await user.type(input, 'Polish spacing  ');
     expect(send.disabled).toBe(false);
-  });
-
-  it('renders Stop as the primary action without submitting from Enter', async () => {
-    const user = userEvent.setup();
-    const onSubmit = vi.fn();
-    const onStop = vi.fn();
-    render(
-      <AiChatInput
-        id='test-ai-input'
-        value=''
-        onValueChange={vi.fn()}
-        onSubmit={onSubmit}
-        action='stop'
-        onStop={onStop}
-      />,
-    );
-
-    await user.click(screen.getByRole('textbox', { name: 'Ask AI' }));
     await user.keyboard('{Enter}');
+    expect(onSubmit).toHaveBeenNthCalledWith(1, 'Polish spacing');
+    expect(input.value).toBe('');
 
-    expect(onSubmit).not.toHaveBeenCalled();
-    expect(onStop).not.toHaveBeenCalled();
-    expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
-    const stop = screen.getByRole<HTMLButtonElement>('button', {
-      name: 'Stop generation',
-    });
-    expect(stop.disabled).toBe(false);
-    expect(stop.classList.contains('rounded-[12px]')).toBe(true);
-    expect(stop.firstElementChild?.classList.contains('rounded-[2px]')).toBe(
-      true,
-    );
-
-    await user.click(stop);
-    expect(onStop).toHaveBeenCalledOnce();
+    await user.type(input, '  Polish spacing  ');
+    await user.click(send);
+    expect(onSubmit).toHaveBeenNthCalledWith(2, 'Polish spacing');
+    expect(onSubmit).toHaveBeenCalledTimes(2);
+    expect(input.value).toBe('');
   });
 
   it.each(['floating', 'work-surface'] as const)(
@@ -459,6 +325,17 @@ describe('AiChatInput', () => {
         name: 'Stop generation',
       });
       const input = screen.getByRole('textbox', { name: 'Ask AI' });
+      expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
+      expect(action).toHaveProperty('disabled', false);
+      expect(action.classList.contains('rounded-[12px]')).toBe(true);
+      expect(
+        action.firstElementChild?.classList.contains('rounded-[2px]'),
+      ).toBe(true);
+      await user.click(input);
+      await user.keyboard('{Enter}');
+      expect(onSubmit).not.toHaveBeenCalled();
+      expect(onStop).not.toHaveBeenCalled();
+
       await user.click(action);
       expect(onStop).toHaveBeenCalledOnce();
       await user.type(input, '   ');
@@ -482,11 +359,20 @@ describe('AiChatInput', () => {
     },
   );
 
-  it('uses only Send while running with attachments and no text', async () => {
+  it('sends an attachment-only draft both before and during a run', async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn();
     const onStop = vi.fn();
-    render(
+    const { rerender } = render(
+      <Harness onSubmit={onSubmit} attachments={ATTACHMENTS} />,
+    );
+    const send = screen.getByRole('button', { name: 'Send' });
+    expect(send).toHaveProperty('disabled', false);
+    expect(send.classList.contains('bg-app-inverted')).toBe(true);
+    await user.click(send);
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith('');
+
+    rerender(
       <Harness
         onSubmit={onSubmit}
         action='stop'
@@ -495,10 +381,10 @@ describe('AiChatInput', () => {
       />,
     );
     const actions = screen.getByRole('group', { name: 'Composer actions' });
-    const send = within(actions).getByRole('button', { name: 'Send' });
-    expect(within(actions).getAllByRole('button')).toEqual([send]);
-    await user.click(send);
-    expect(onSubmit).toHaveBeenCalledExactlyOnceWith('');
+    const runningSend = within(actions).getByRole('button', { name: 'Send' });
+    expect(within(actions).getAllByRole('button')).toEqual([runningSend]);
+    await user.click(runningSend);
+    expect(onSubmit.mock.calls).toEqual([[''], ['']]);
     expect(onStop).not.toHaveBeenCalled();
   });
 
@@ -550,26 +436,6 @@ describe('AiChatInput', () => {
     vi.advanceTimersByTime(400);
     fireEvent.keyDown(input, { key: 'Escape' });
     expect(onStop).toHaveBeenCalledOnce();
-  });
-
-  it('places a leading control immediately before the primary action', () => {
-    render(
-      <AiChatInput
-        id='test-ai-input'
-        value=''
-        onValueChange={vi.fn()}
-        actionLeading={<span data-testid='leading-control'>Model</span>}
-      />,
-    );
-    const actions = screen.getByRole('group', { name: 'Composer actions' });
-    const leading = screen.getByTestId('leading-control');
-    const send = screen.getByRole('button', { name: 'Send' });
-
-    expect(Array.from(actions.children)).toEqual([leading, send]);
-    expect(actions.parentElement?.classList.contains('justify-between')).toBe(
-      true,
-    );
-    expect(actions.classList.contains('min-w-0')).toBe(true);
   });
 
   it('disables both accessible submission controls and refuses programmatic submission', () => {

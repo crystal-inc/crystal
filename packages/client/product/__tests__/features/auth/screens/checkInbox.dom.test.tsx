@@ -11,36 +11,25 @@ afterEach(() => {
 
 async function resendFor(email: string, server = createFakeAuthServer()) {
   const { user } = renderAuthScreen(<CheckInboxScreen email={email} />, server);
+  expect(screen.getByText(email, { exact: false })).toBeTruthy();
   await user.click(screen.getByRole('button', { name: 'Send again' }));
   return (await screen.findByRole('status')).textContent;
 }
 
 describe('CheckInboxScreen', () => {
-  it('names the address the link went to', () => {
-    renderAuthScreen(<CheckInboxScreen email='ada@crystal.test' />);
-
-    expect(screen.getByText(/ada@crystal\.test/)).toBeTruthy();
-  });
-
-  it('sends a new confirmation link to an account still waiting for one', async () => {
-    const server = createFakeAuthServer();
-    server.addAccount('ada@crystal.test', 'correct horse battery', false);
-
-    await resendFor('ada@crystal.test', server);
-
-    expect(server.mailbox).toEqual([
-      expect.objectContaining({ kind: 'confirm', email: 'ada@crystal.test' }),
-    ]);
-  });
-
-  it('answers the same whether or not the address has an account', async () => {
+  it('resends to the displayed pending address and gives an unknown address the same answer', async () => {
     const pending = createFakeAuthServer();
     pending.addAccount('ada@crystal.test', 'correct horse battery', false);
     const known = await resendFor('ada@crystal.test', pending);
-    cleanup();
-    const unknown = await resendFor('nobody@crystal.test');
+    expect(pending.mailbox).toEqual([
+      expect.objectContaining({ kind: 'confirm', email: 'ada@crystal.test' }),
+    ]);
 
+    cleanup();
+    const absent = createFakeAuthServer();
+    const unknown = await resendFor('nobody@crystal.test', absent);
     expect(unknown).toBe(known);
+    expect(absent.mailbox).toEqual([]);
   });
 
   it('asks for the address when the page was opened without one', async () => {

@@ -522,8 +522,10 @@ function resolveOne(
       const base = baseLocalBox(nodeId);
       if (!base) return null;
       const t = override.transform;
+      if (t?.x === undefined && t?.y === undefined)
+        return { kind: 'modifier', internedId, tx: 0, ty: 0 };
       const off = bodyParentOffset(nodeId);
-      if (off.affine && (t?.x !== undefined || t?.y !== undefined)) {
+      if (off.affine) {
         try {
           const centre = mapAffinePoint(off.affine, {
             x: base.x + base.width / 2,
@@ -544,8 +546,8 @@ function resolveOne(
           return null;
         }
       }
-      const tx = t?.x === undefined ? 0 : t.x - off.x - base.x;
-      const ty = t?.y === undefined ? 0 : t.y - off.y - base.y;
+      const tx = t.x === undefined ? 0 : t.x - off.x - base.x;
+      const ty = t.y === undefined ? 0 : t.y - off.y - base.y;
       return { kind: 'modifier', internedId, tx, ty };
     }
 

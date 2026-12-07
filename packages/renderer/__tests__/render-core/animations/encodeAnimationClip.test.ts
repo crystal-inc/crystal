@@ -12,19 +12,14 @@ describe('animation clip protocol', () => {
     );
     expect([...bytes]).toEqual([...expected]);
   });
-  it.each([NaN, Infinity, -1, 1e100])(
-    'rejects invalid duration %s',
-    (durationMs) => {
-      expect(() =>
-        encodeAnimationClip({ ...clip, durationMs }, image),
-      ).toThrow();
-    },
-  );
-  it('rejects durations that underflow on the wire but accepts positive f32 subnormals', () => {
+  it('writes only positive finite f32 durations, including subnormal values', () => {
     const empty = { ...clip, introDurationMs: 0, primitives: [] };
-    expect(() =>
-      encodeAnimationClip({ ...empty, durationMs: 1e-50 }, image),
-    ).toThrow();
+    for (const durationMs of [NaN, Infinity, -1, 1e100, 1e-50]) {
+      expect(
+        () => encodeAnimationClip({ ...empty, durationMs }, image),
+        `duration ${durationMs}`,
+      ).toThrow('Invalid canvas animation clip');
+    }
     const bytes = encodeAnimationClip({ ...empty, durationMs: 1e-40 }, image);
     expect(
       new DataView(bytes.buffer).getFloat32(

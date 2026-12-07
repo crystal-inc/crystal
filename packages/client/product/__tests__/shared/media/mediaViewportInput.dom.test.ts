@@ -27,43 +27,28 @@ function gesture(type: string, scale: number) {
   return event;
 }
 
-it('treats ordinary two-axis trackpad and mouse-wheel input as scrolling', () => {
+it('scrolls ordinary, Shift-line and page wheel input in the expected axes', () => {
   const { element, actions, cleanup } = setup();
   try {
-    const event = new WheelEvent('wheel', {
+    const ordinary = new WheelEvent('wheel', {
       deltaX: 12,
       deltaY: 30,
       cancelable: true,
     });
-    element.dispatchEvent(event);
-    expect(actions.scrollBy).toHaveBeenCalledWith(12, 30);
-    expect(actions.zoomBy).not.toHaveBeenCalled();
-    expect(event.defaultPrevented).toBe(true);
-  } finally {
-    cleanup();
-  }
-});
+    element.dispatchEvent(ordinary);
+    expect(ordinary.defaultPrevented).toBe(true);
+    expect(actions.scrollBy.mock.calls).toEqual([[12, 30]]);
 
-it('supports Shift-wheel horizontally and normalizes mouse line units', () => {
-  const { element, actions, cleanup } = setup();
-  try {
     element.dispatchEvent(
       new WheelEvent('wheel', { deltaY: 2, deltaMode: 1, shiftKey: true }),
     );
-    expect(actions.scrollBy).toHaveBeenCalledWith(40, 0);
-    expect(actions.zoomBy).not.toHaveBeenCalled();
-  } finally {
-    cleanup();
-  }
-});
+    expect(actions.scrollBy.mock.calls).toEqual([[12, 30], [40, 0]]);
 
-it('normalizes page units separately for each viewport axis', () => {
-  const { element, actions, cleanup } = setup();
-  try {
     element.dispatchEvent(
       new WheelEvent('wheel', { deltaX: 1, deltaY: 1, deltaMode: 2 }),
     );
-    expect(actions.scrollBy).toHaveBeenCalledWith(300, 200);
+    expect(actions.scrollBy.mock.calls).toEqual([[12, 30], [40, 0], [300, 200]]);
+    expect(actions.zoomBy).not.toHaveBeenCalled();
   } finally {
     cleanup();
   }

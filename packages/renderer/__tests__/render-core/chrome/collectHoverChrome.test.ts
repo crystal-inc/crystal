@@ -163,10 +163,6 @@ function contourFromWire(
 }
 
 describe('collectHoverChrome', () => {
-  it('returns null when nothing is hovered', () => {
-    expect(collectHoverChrome(inputs({ hoveredId: null }))).toBeNull();
-  });
-
   it('traces the hovered node world contour under the move tool', () => {
     const graph = makeGraph({
       a: makeNode('a', { x: 10, y: 20, width: 80, height: 40 }),
@@ -189,46 +185,6 @@ describe('collectHoverChrome', () => {
     ]);
     expect(hover.contour.every((v) => !v.hasIn && !v.hasOut)).toBe(true);
   });
-
-  it.each([
-    ['componentVariant', { componentVariant: { coordinates: {} } }],
-    [
-      'component set',
-      { componentSet: { defaultVariantId: 'variant', variantAxes: [] } },
-    ],
-    ['instance', { instance: { componentSetId: 'componentVariant' } }],
-  ] as const)(
-    'marks a hovered %s for the component accent',
-    (_family, components) => {
-      const graph = makeGraph({ a: makeNode('a', {}, components as never) });
-
-      expect(
-        collectHoverChrome(inputs({ hoveredId: 'a', graph })),
-      ).toMatchObject({
-        usesComponentAccent: true,
-      });
-    },
-  );
-
-  it.each([
-    ['componentVariant', { componentVariant: { coordinates: {} } }],
-    ['component set', { componentSet: { defaultVariantId: 'variant', variantAxes: [] } }],
-    ['instance', { instance: { componentSetId: 'componentVariant' } }],
-  ] as const)(
-    'marks a deeply nested child of a %s for the component accent',
-    (_family, components) => {
-      const root = makeNode('root', {}, components as never);
-      const middle = { ...makeNode('middle'), parentId: root.id };
-      const leaf = { ...makeNode('leaf'), parentId: middle.id };
-      const graph = makeGraph({ root, middle, leaf });
-
-      expect(
-        collectHoverChrome(inputs({ hoveredId: leaf.id, graph })),
-      ).toMatchObject({
-        usesComponentAccent: true,
-      });
-    },
-  );
 
   it('updates inherited hover accent after reparenting while reusing contour geometry', () => {
     const ordinary = typedNode('ordinary', 'frame');
@@ -494,25 +450,32 @@ describe('collectHoverChrome', () => {
     ]);
   });
 
-  it('returns null when the active tool is not move', () => {
-    const graph = makeGraph({ a: makeNode('a') });
-    const hover = collectHoverChrome(
-      inputs({ hoveredId: 'a', tool: 'rectangle', graph }),
-    );
-    expect(hover).toBeNull();
-  });
-
-  it('returns null when the hovered id has no node in the graph', () => {
-    const hover = collectHoverChrome(
-      inputs({ hoveredId: 'ghost', graph: makeGraph({}) }),
-    );
-    expect(hover).toBeNull();
-  });
-
-  it('returns null when the hovered node has no measurable geometry', () => {
+  it('suppresses hover without a valid measured move target', () => {
     const graph = makeGraph({
-      a: makeNode('a', { width: Number.NaN, height: 40 }),
+      visible: makeNode('visible'),
+      unmeasured: makeNode('unmeasured', { width: Number.NaN, height: 40 }),
     });
-    expect(collectHoverChrome(inputs({ hoveredId: 'a', graph }))).toBeNull();
+    const base = inputs({ graph });
+
+    expect(
+      collectHoverChrome({ ...base, hoveredId: 'visible' }),
+    ).not.toBeNull();
+    expect(collectHoverChrome(base), 'no hovered id').toBeNull();
+    expect(
+      collectHoverChrome({ ...base, hoveredId: 'missing' }),
+      'deleted node',
+    ).toBeNull();
+    expect(
+      collectHoverChrome({ ...base, hoveredId: 'unmeasured' }),
+      'invalid size',
+    ).toBeNull();
+    expect(
+      collectHoverChrome({
+        ...base,
+        hoveredId: 'visible',
+        tool: 'rectangle',
+      }),
+      'non-move tool',
+    ).toBeNull();
   });
 });

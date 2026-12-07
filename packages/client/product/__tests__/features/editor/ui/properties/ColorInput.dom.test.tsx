@@ -252,8 +252,9 @@ describe('ColorInput with its real document and controls', () => {
     ).toBe('data:image/png;base64,iVBORw==');
   });
 
-  it('opens the existing color surface with the shared shell width and real controls', async () => {
-    const { user } = await setup();
+  it('opens the existing color surface and cancels its preview when the popover closes', async () => {
+    const { user, doc } = await setup();
+    const original = paint(doc);
     await user.click(screen.getByRole('button', { name: 'Edit a color' }));
     const picker = screen.getByRole('dialog', { name: 'Color picker' });
     expect(picker.style.width).toBe('264px');
@@ -263,12 +264,6 @@ describe('ColorInput with its real document and controls', () => {
         name: 'Color saturation and brightness',
       }),
     ).toBeTruthy();
-  });
-
-  it('cancels an in-flight preview when the popover closes', async () => {
-    const { user, doc } = await setup();
-    const original = paint(doc);
-    await user.click(screen.getByRole('button', { name: 'Edit a color' }));
     const hue = await startHue(user);
     expect(
       localScene.getEffectiveNode('a')!.components.fills!.fills[0]!.paint,

@@ -134,9 +134,19 @@ function fixture(path: string) {
     emit: () => listeners.forEach((listener) => listener()),
   };
 }
-it('hierarchy: creating a file from a team preselects its default project, lets another be chosen, and uses the route team instead of the remembered team', async () => {
+it('hierarchy: the route team controls the sidebar and the new-file project choices', async () => {
   const app = fixture('/teams/Alpha');
   await screen.findByRole('heading', { name: 'Alpha' });
+  const sidebar = within(
+    screen.getByRole('navigation', { name: 'Dashboard navigation' }),
+  );
+  const group = within(sidebar.getByRole('group', { name: 'Projects' }));
+  expect(await group.findByRole('button', { name: 'Branding' })).toBeTruthy();
+  // One team at a time: the switcher names it, and no other team's tree shows.
+  expect(
+    sidebar.getByRole('button', { name: 'Switch team: Alpha' }),
+  ).toBeTruthy();
+  expect(sidebar.queryByRole('button', { name: 'Open Beta' })).toBeNull();
   await app.user.click(
     screen.getByRole('button', { name: /^New (workspace|file)$/ }),
   );
@@ -189,21 +199,6 @@ it('hierarchy: a new file from personal Drafts stays personal even when a team p
   );
   await screen.findByRole('heading', { name: /^Editor / });
 });
-it('hierarchy: the sidebar lists the route team projects independently of the remembered team', async () => {
-  fixture('/teams/Alpha');
-  await screen.findByRole('heading', { name: 'Alpha' });
-  const sidebar = within(
-    screen.getByRole('navigation', { name: 'Dashboard navigation' }),
-  );
-  const group = within(sidebar.getByRole('group', { name: 'Projects' }));
-  expect(await group.findByRole('button', { name: 'Branding' })).toBeTruthy();
-  // One team at a time: the switcher names it, and no other team's tree shows.
-  expect(
-    sidebar.getByRole('button', { name: 'Switch team: Alpha' }),
-  ).toBeTruthy();
-  expect(sidebar.queryByRole('button', { name: 'Open Beta' })).toBeNull();
-});
-
 it('hierarchy: opening a project from another local collection selects its owning team before creating a file', async () => {
   const app = fixture('/');
   await screen.findByRole('heading', { name: 'Recents' });

@@ -48,6 +48,7 @@ export type {
   RendererHost,
   SaveResult,
   SessionCarrier,
+  McpClientSetupHost,
   WebRenderCoreLoadCallbacksV1,
   WebRenderCoreHostV1,
 } from './ClientHost';

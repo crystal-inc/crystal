@@ -6,27 +6,27 @@ import {
 import type { TokenValue } from '../../src/tokens/types';
 
 describe('rewriteExpression', () => {
-  it.each([
-    // Brace syntax rewrite
-    ['{a.b} * 2', 'a.b', 'x.y', '{x.y} * 2'],
-    // Dollar syntax rewrite
-    ['$a.b * 2', 'a.b', 'x.y', '$x.y * 2'],
-    // Both syntaxes in one expression
-    ['$a.b * 2 + {a.b}', 'a.b', 'x.y', '$x.y * 2 + {x.y}'],
-    // No match — returns same string
-    ['plain', 'a', 'b', 'plain'],
-    // Non-matching path — no change
-    ['{other.path}', 'a.b', 'x.y', '{other.path}'],
-    // Empty string
-    ['', 'a', 'b', ''],
-    // Multiple occurrences
-    ['{a} + {a}', 'a', 'b', '{b} + {b}'],
-  ])(
-    'rewriteExpression(%j, %j, %j) → %j',
-    (expr, oldPath, newPath, expected) => {
-      expect(rewriteExpression(expr, oldPath, newPath)).toBe(expected);
-    },
-  );
+  it('rewrites exact references in both syntaxes', () => {
+    const cases = [
+      // Brace syntax rewrite
+      ['{a.b} * 2', 'a.b', 'x.y', '{x.y} * 2'],
+      // Dollar syntax rewrite
+      ['$a.b * 2', 'a.b', 'x.y', '$x.y * 2'],
+      // Both syntaxes in one expression
+      ['$a.b * 2 + {a.b}', 'a.b', 'x.y', '$x.y * 2 + {x.y}'],
+      // No match — returns same string
+      ['plain', 'a', 'b', 'plain'],
+      // Non-matching path — no change
+      ['{other.path}', 'a.b', 'x.y', '{other.path}'],
+      // Empty string
+      ['', 'a', 'b', ''],
+      // Multiple occurrences
+      ['{a} + {a}', 'a', 'b', '{b} + {b}'],
+    ] as const;
+    for (const [expression, from, to, expected] of cases) {
+      expect(rewriteExpression(expression, from, to), expression).toBe(expected);
+    }
+  });
 });
 
 describe('rewriteRefsInTokenValue', () => {

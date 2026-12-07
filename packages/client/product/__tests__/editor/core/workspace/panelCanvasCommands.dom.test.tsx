@@ -122,9 +122,13 @@ it('opens the Page context menu and edits that page', async () => {
   expect(doc.getPages()[0]!.sceneGraph.getRootIds()).toEqual([mainNode.id]);
 });
 
-it('opens the image picker from a focused Page when Main is not mounted', async () => {
+it('routes focused Page shortcuts and view options without mounting Main', async () => {
   pickFiles.mockClear();
-  await renderPagePanel();
+  const { ports } = await renderPagePanel();
+
+  fireEvent.keyDown(window, { key: 'f', altKey: true });
+  expect(screen.queryByRole('toolbar', { name: 'Focus' })).toBeNull();
+  expect(pickFiles).not.toHaveBeenCalled();
 
   fireEvent.keyDown(window, {
     key: 'k',
@@ -132,24 +136,18 @@ it('opens the image picker from a focused Page when Main is not mounted', async 
     metaKey: true,
     shiftKey: true,
   });
-
   expect(pickFiles).toHaveBeenCalledOnce();
-});
 
-it('does not open the retired Focus mode with Alt+F', async () => {
-  await renderPagePanel();
-  fireEvent.keyDown(window, { key: 'f', altKey: true });
-  expect(screen.queryByRole('toolbar', { name: 'Focus' })).toBeNull();
-});
-
-it('shows and adjusts the focused Page camera from view options', async () => {
-  const { ports } = await renderPagePanel();
   const previousMainScale = useViewportStore.getState().scale;
   fireEvent.click(
     screen.getByRole('button', { name: 'Open view options, 200%' }),
   );
+  const selection = ports.selection.getState().selection;
   fireEvent.click(screen.getByRole('button', { name: 'Zoom to 100%' }));
   expect(ports.viewport.getState().scale).toBe(1);
+  expect(
+    screen.getByRole('button', { name: 'Close view options, 100%' }),
+  ).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
   expect(ports.viewport.getState().scale).toBeGreaterThan(1);
   fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }));
@@ -165,4 +163,5 @@ it('shows and adjusts the focused Page camera from view options', async () => {
     vi.useRealTimers();
   }
   expect(useViewportStore.getState().scale).toBe(previousMainScale);
+  expect(ports.selection.getState().selection).toBe(selection);
 });

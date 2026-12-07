@@ -228,52 +228,37 @@ describe('StrokeInputs — width commit', () => {
     await waitFor(() => expect(strokeWidth(doc, nodeId)).toBe(12));
   });
 
-  it('typing into the SECOND stroke targets strokes[1], leaving strokes[0] untouched', async () => {
+  it('edits each stroke width independently without changing stroke identity', async () => {
     const { doc, user, nodeId } = await setupTwoStrokes();
     expect(strokeWidthAt(doc, nodeId, 0)).toBe(1);
     expect(strokeWidthAt(doc, nodeId, 1)).toBe(3);
+    const firstRef = strokeRefAt(doc, nodeId, 0);
+    const secondRef = strokeRefAt(doc, nodeId, 1);
+    expect(firstRef).toEqual(expect.any(String));
+    expect(firstRef).not.toBe(secondRef);
 
     await user.click(screen.getByRole('group', { name: 'Stroke 2' }));
-    const input = screen.getByLabelText('Stroke 2 width') as HTMLInputElement;
-
-    await user.click(input);
-    await user.clear(input);
-    await user.type(input, '9');
+    const secondInput = screen.getByLabelText('Stroke 2 width');
+    await user.click(secondInput);
+    await user.clear(secondInput);
+    await user.type(secondInput, '9');
     await user.keyboard('{Enter}');
 
-    // The SECOND stroke got the value; the first (where the mis-target bug
-    // used to write) is unchanged.
+    // The second row used to write into the first.
     await waitFor(() => expect(strokeWidthAt(doc, nodeId, 1)).toBe(9));
     expect(strokeWidthAt(doc, nodeId, 0)).toBe(1);
-    // Each stroke keeps its own identity.
-    expect(strokeRefAt(doc, nodeId, 0)).toEqual(expect.any(String));
-    expect(strokeRefAt(doc, nodeId, 0)).not.toBe(strokeRefAt(doc, nodeId, 1));
-  });
 
-  it('typing into strokes[0] then strokes[1] lands each value on its own stroke', async () => {
-    const { doc, user, nodeId } = await setupTwoStrokes();
-    const firstInput = screen.getByLabelText(
-      'Stroke 1 width',
-    ) as HTMLInputElement;
-
+    await user.click(screen.getByRole('group', { name: 'Stroke 1' }));
+    const firstInput = screen.getByLabelText('Stroke 1 width');
     await user.click(firstInput);
     await user.clear(firstInput);
     await user.type(firstInput, '5');
     await user.keyboard('{Enter}');
+
     await waitFor(() => expect(strokeWidthAt(doc, nodeId, 0)).toBe(5));
-
-    await user.click(screen.getByRole('group', { name: 'Stroke 2' }));
-    const secondInput = screen.getByLabelText(
-      'Stroke 2 width',
-    ) as HTMLInputElement;
-    await user.click(secondInput);
-    await user.clear(secondInput);
-    await user.type(secondInput, '7');
-    await user.keyboard('{Enter}');
-    await waitFor(() => expect(strokeWidthAt(doc, nodeId, 1)).toBe(7));
-
-    // Both persisted independently.
-    expect(strokeWidthAt(doc, nodeId, 0)).toBe(5);
+    expect(strokeWidthAt(doc, nodeId, 1)).toBe(9);
+    expect(strokeRefAt(doc, nodeId, 0)).toBe(firstRef);
+    expect(strokeRefAt(doc, nodeId, 1)).toBe(secondRef);
   });
 });
 

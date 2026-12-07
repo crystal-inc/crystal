@@ -15,7 +15,7 @@ import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerB
 import { useChatFileDrop } from '@/features/editor/ui/agent-chat/useChatFileDrop';
 import { useAgentSessionService } from '@/features/agent/context/AgentSessionContext';
 import { AgentChatImageInspection } from '@/features/editor/ui/agent-chat/AgentChatImageInspection';
-import { useWorkspaceProjects } from '@/features/editor/core/code-projects/useWorkspaceProjects';
+import { useWorkspaceProjects } from '@/features/editor/core/code-projects/mutations/useWorkspaceProjects';
 import { AgentChatProjectEvents } from '@/features/editor/core/code-projects/AgentChatProjectEvents';
 import { AgentChatWorkspaceComponent } from '@/features/editor/ui/agent-chat/cards/AgentChatWorkspaceComponent';
 import { AgentChatFile } from '@/features/editor/ui/agent-chat/AgentChatFile';

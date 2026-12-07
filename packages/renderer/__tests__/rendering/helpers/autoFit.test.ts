@@ -49,41 +49,51 @@ function fittedFractionalSet() {
 }
 
 describe('projectAutoFitContainer', () => {
-  it('preserves the exact box and zero offsets for an already fitted fractional wrapper', () => {
+  it('reuses an already fitted wrapper and retains each real fractional edit', () => {
     const { set, variants } = fittedFractionalSet();
+    const variant = variants[0]!;
+    const settled = projectAutoFitContainer(set, variants);
+    expect(settled?.transform).toBe(set.components.transform);
+    expect(settled?.childOffset).toEqual({ x: 0, y: 0 });
 
-    const projection = projectAutoFitContainer(set, variants);
-
-    expect(projection?.transform).toBe(set.components.transform);
-    expect(projection?.childOffset).toEqual({ x: 0, y: 0 });
-  });
-
-  it.each([
-    ['x', 1e-8],
-    ['x', -1e-8],
-    ['y', 1e-8],
-    ['y', -1e-8],
-    ['width', 1e-8],
-    ['height', 1e-8],
-  ] as const)('retains a real subpixel %s change of %s', (field, delta) => {
-    const { set, variants } = fittedFractionalSet();
-    variants[0]!.components.transform[field] += delta;
-
-    const projection = projectAutoFitContainer(set, variants);
-
-    expect(projection).not.toBeNull();
-    if (field === 'x' || field === 'y') {
-      expect(Math.abs(projection!.childOffset[field])).toBeGreaterThan(
-        Math.abs(delta) / 2,
-      );
-    } else {
-      expect(
-        Math.abs(
-          projection!.transform[field] - set.components.transform[field],
-        ),
-      ).toBeGreaterThan(delta / 2);
+    const edits = [
+      ['x', 1e-8],
+      ['x', -1e-8],
+      ['y', 1e-8],
+      ['y', -1e-8],
+      ['width', 1e-8],
+      ['height', 1e-8],
+    ] as const;
+    for (const [field, delta] of edits) {
+      const description = `${field} ${delta}`;
+      const edited = {
+        ...variant,
+        components: {
+          ...variant.components,
+          transform: {
+            ...variant.components.transform,
+            [field]: variant.components.transform[field] + delta,
+          },
+        },
+      };
+      const projection = projectAutoFitContainer(set, [edited]);
+      expect(projection, description).not.toBeNull();
+      if (field === 'x' || field === 'y') {
+        expect(
+          Math.abs(projection!.childOffset[field]),
+          description,
+        ).toBeGreaterThan(Math.abs(delta) / 2);
+      } else {
+        expect(
+          Math.abs(
+            projection!.transform[field] - set.components.transform[field],
+          ),
+          description,
+        ).toBeGreaterThan(delta / 2);
+      }
     }
   });
+
   it('hugs the rotated variant box rather than its unrotated dimensions', () => {
     const { set, variants } = componentSet(1);
     variants[0]!.components.transform = {
@@ -103,27 +113,17 @@ describe('projectAutoFitContainer', () => {
     expect(projection?.childOffset).toEqual({ x: 25, y: -25 });
   });
 
-  it('hugs a lone variant with no padding, so the set box IS the variant box', () => {
-    // Load-bearing beyond presentation: it makes "a set whose box coincides
-    // exactly with its child" a reachable document state, which every rule that
-    // compares a parent's box with a child's will meet — see the parent-entry
-    // guard, which answers it by asking whether the parent can be clicked at all.
-    const { set, variants } = componentSet(1);
-
-    const projection = projectAutoFitContainer(set, variants);
-
-    expect(projection?.transform).toMatchObject({ width: 200, height: 100 });
-    expect(projection?.childOffset).toEqual({ x: 20, y: 20 });
-  });
-
-  it('insets a set of two variants by its configured padding', () => {
+  it('hugs one variant exactly and insets a set of two variants', () => {
+    // Both source projections are pure. The 20-unit inset belongs only to
+    // the wrapper around multiple variants, not to the single-variant box.
     const { set, variants } = componentSet(2);
+    const single = projectAutoFitContainer(set, [variants[0]!]);
+    expect(single?.transform).toMatchObject({ width: 200, height: 100 });
+    expect(single?.childOffset).toEqual({ x: 20, y: 20 });
 
-    const projection = projectAutoFitContainer(set, variants);
-
-    // Union is 200x260; 20 units on every side make it 240x300.
-    expect(projection?.transform).toMatchObject({ width: 240, height: 300 });
-    expect(projection?.childOffset).toEqual({ x: 0, y: 0 });
+    const pair = projectAutoFitContainer(set, variants);
+    expect(pair?.transform).toMatchObject({ width: 240, height: 300 });
+    expect(pair?.childOffset).toEqual({ x: 0, y: 0 });
   });
 
   it('preserves child placement while refitting a rotated and mirrored container', () => {

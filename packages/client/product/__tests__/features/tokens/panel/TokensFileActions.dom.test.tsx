@@ -34,6 +34,7 @@ describe('Tokens file actions', () => {
       ],
     });
     const { user, doc } = await renderTokensPanel();
+    expect(screen.getByRole('button', { name: 'Export tokens' })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Import tokens' }));
     await waitFor(() =>
       expect(getToastsSnapshot().at(-1)).toMatchObject({
@@ -42,12 +43,6 @@ describe('Tokens file actions', () => {
       }),
     );
     expect(doc.tokenStore.getSets().size).toBe(0);
-  });
-
-  it('offers import and export in an empty document', async () => {
-    await renderTokensPanel();
-    expect(screen.getByRole('button', { name: 'Import tokens' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Export tokens' })).toBeTruthy();
   });
 
   it('exports the full canonical token store from the header', async () => {

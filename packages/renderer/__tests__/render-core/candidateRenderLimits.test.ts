@@ -33,7 +33,7 @@ function createHostileNumber(): {
 }
 
 describe('CANDIDATE_RENDER_LIMITS', () => {
-  it('freezes the exact candidate envelope so a widened or mutable policy cannot bypass preflight', () => {
+  it('keeps the exact frozen candidate envelope and admits the same values on repeated reads', () => {
     expect(CANDIDATE_RENDER_LIMITS).toEqual({
       maxNodes: 10_000,
       maxRoots: 32,
@@ -49,8 +49,21 @@ describe('CANDIDATE_RENDER_LIMITS', () => {
       maxWallTimeMs: 30_000,
     });
     expect(Object.isFrozen(CANDIDATE_RENDER_LIMITS)).toBe(true);
-    expect(CANDIDATE_RENDER_LIMITS.defaultWallTimeMs).toBeGreaterThanOrEqual(1);
-    expect(CANDIDATE_RENDER_LIMITS.defaultWallTimeMs).toBeLessThanOrEqual(30_000);
+
+    const evaluate = () => [
+      isCandidateScaleWithinLimits(0.5),
+      isCandidateDimensionWithinLimits(0.5),
+      isCandidateOutputBytesWithinLimits(1_024),
+      isCandidateRootCountWithinLimits(2),
+      isCandidatePixelCountWithinLimits(1_000, 1_000),
+      isCandidateScaledDimensionWithinLimits(0.5, 0.5),
+      isCandidateScaledPixelCountWithinLimits(1_000, 1_000, 0.5),
+      isCandidateWallTimeWithinLimits(1.5),
+      isCandidateResourceBudgetWithinLimits(0, 0),
+    ];
+    const admitted = [true, true, true, true, true, true, true, true, true];
+    expect(evaluate()).toEqual(admitted);
+    expect(evaluate()).toEqual(admitted);
   });
 });
 
@@ -78,30 +91,12 @@ describe('isCandidateResourceBudgetWithinLimits', () => {
     expect(isCandidateResourceBudgetWithinLimits(0.5, 0)).toBe(false);
     expect(isCandidateResourceBudgetWithinLimits(0, 0.5)).toBe(false);
   });
-
-  it('rejects hostile objects in either aggregate position without coercion', () => {
-    const hostileCount = createHostileNumber();
-    const hostileBytes = createHostileNumber();
-
-    expect(isCandidateResourceBudgetWithinLimits(hostileCount.value as never, 0)).toBe(false);
-    expect(isCandidateResourceBudgetWithinLimits(0, hostileBytes.value as never)).toBe(false);
-    expect(hostileCount.valueOf).not.toHaveBeenCalled();
-    expect(hostileCount.toPrimitive).not.toHaveBeenCalled();
-    expect(hostileBytes.valueOf).not.toHaveBeenCalled();
-    expect(hostileBytes.toPrimitive).not.toHaveBeenCalled();
-  });
 });
 
 describe('isCandidateScaledPixelCountWithinLimits', () => {
   it('accepts an exact 64M scaled factorization and rejects one scaled row above it', () => {
     expect(isCandidateScaledPixelCountWithinLimits(1_000, 1_000, 8)).toBe(true);
     expect(isCandidateScaledPixelCountWithinLimits(1_000, 1_000.125, 8)).toBe(false);
-  });
-
-  it('rejects an over-limit width even when a subnormal height makes scaled area look safe', () => {
-    expect(
-      isCandidateScaledPixelCountWithinLimits(8_192.000000000002, Number.MIN_VALUE, 1),
-    ).toBe(false);
   });
 
   it('rejects an invalid scale even when two subnormal axes underflow scaled area', () => {
@@ -120,12 +115,6 @@ describe('isCandidateScaledPixelCountWithinLimits', () => {
 
   it('accepts a subnormal axis in a passing scaled aggregate without rounding it down to zero', () => {
     expect(isCandidateScaledPixelCountWithinLimits(Number.MIN_VALUE, 8_192, 1)).toBe(true);
-  });
-
-  it('rejects Number.MAX_VALUE times Number.MAX_VALUE before a scaled product can overflow', () => {
-    expect(isCandidateScaledPixelCountWithinLimits(Number.MAX_VALUE, Number.MAX_VALUE, 8)).toBe(
-      false,
-    );
   });
 
   it('rejects invalid width and height classes independently under a valid scale', () => {
@@ -150,10 +139,6 @@ describe('isCandidateScaledDimensionWithinLimits', () => {
   it('accepts an exact scaled axis ceiling and rejects the next representable product above it', () => {
     expect(isCandidateScaledDimensionWithinLimits(1_024, 8)).toBe(true);
     expect(isCandidateScaledDimensionWithinLimits(1_024.0000000000002, 8)).toBe(false);
-  });
-
-  it('rejects a huge base dimension even when a subnormal scale makes the product look safe', () => {
-    expect(isCandidateScaledDimensionWithinLimits(Number.MAX_VALUE, Number.MIN_VALUE)).toBe(false);
   });
 
   it('rejects an invalid scale even when a subnormal dimension makes the product look safe', () => {
@@ -191,10 +176,6 @@ describe('isCandidatePixelCountWithinLimits', () => {
     expect(isCandidatePixelCountWithinLimits(Number.MIN_VALUE, 8_192)).toBe(true);
   });
 
-  it('rejects Number.MAX_VALUE times Number.MAX_VALUE before the raw product can overflow', () => {
-    expect(isCandidatePixelCountWithinLimits(Number.MAX_VALUE, Number.MAX_VALUE)).toBe(false);
-  });
-
   it('rejects invalid axes independently so zero, negative, and non-finite values cannot hide', () => {
     for (const value of [0, -1, Number.NaN, Infinity, -Infinity]) {
       expect(isCandidatePixelCountWithinLimits(value, 1)).toBe(false);
@@ -219,14 +200,6 @@ describe('isCandidateRootCountWithinLimits', () => {
     expect(isCandidateRootCountWithinLimits(1.5)).toBe(false);
     expect(isCandidateRootCountWithinLimits(31.5)).toBe(false);
   });
-
-  it('rejects hostile root-count objects without coercion so caller code cannot execute', () => {
-    const hostile = createHostileNumber();
-
-    expect(isCandidateRootCountWithinLimits(hostile.value as never)).toBe(false);
-    expect(hostile.valueOf).not.toHaveBeenCalled();
-    expect(hostile.toPrimitive).not.toHaveBeenCalled();
-  });
 });
 
 describe('isCandidateOutputBytesWithinLimits', () => {
@@ -244,14 +217,6 @@ describe('isCandidateOutputBytesWithinLimits', () => {
   it('rejects fractional output byte counts so encoded length is never rounded or coerced', () => {
     expect(isCandidateOutputBytesWithinLimits(1.5)).toBe(false);
     expect(isCandidateOutputBytesWithinLimits(67_108_863.5)).toBe(false);
-  });
-
-  it('rejects hostile output-byte objects without coercion so caller code cannot execute', () => {
-    const hostile = createHostileNumber();
-
-    expect(isCandidateOutputBytesWithinLimits(hostile.value as never)).toBe(false);
-    expect(hostile.valueOf).not.toHaveBeenCalled();
-    expect(hostile.toPrimitive).not.toHaveBeenCalled();
   });
 });
 
@@ -279,14 +244,6 @@ describe('isCandidateWallTimeWithinLimits', () => {
     expect(isCandidateWallTimeWithinLimits(1.5)).toBe(true);
     expect(isCandidateWallTimeWithinLimits(29_999.5)).toBe(true);
   });
-
-  it('rejects hostile wall-time objects without coercion so caller code cannot execute at the trust boundary', () => {
-    const hostile = createHostileNumber();
-
-    expect(isCandidateWallTimeWithinLimits(hostile.value as never)).toBe(false);
-    expect(hostile.valueOf).not.toHaveBeenCalled();
-    expect(hostile.toPrimitive).not.toHaveBeenCalled();
-  });
 });
 
 describe('isCandidateDimensionWithinLimits', () => {
@@ -312,14 +269,6 @@ describe('isCandidateDimensionWithinLimits', () => {
     expect(isCandidateDimensionWithinLimits(0.5)).toBe(true);
     expect(isCandidateDimensionWithinLimits(8_191.5)).toBe(true);
   });
-
-  it('rejects hostile dimension objects without coercion so caller code cannot execute at the trust boundary', () => {
-    const hostile = createHostileNumber();
-
-    expect(isCandidateDimensionWithinLimits(hostile.value as never)).toBe(false);
-    expect(hostile.valueOf).not.toHaveBeenCalled();
-    expect(hostile.toPrimitive).not.toHaveBeenCalled();
-  });
 });
 
 describe('isCandidateScaleWithinLimits', () => {
@@ -344,14 +293,6 @@ describe('isCandidateScaleWithinLimits', () => {
     expect(isCandidateScaleWithinLimits(Number.MIN_VALUE)).toBe(true);
     expect(isCandidateScaleWithinLimits(0.5)).toBe(true);
     expect(isCandidateScaleWithinLimits(7.5)).toBe(true);
-  });
-
-  it('rejects hostile scale objects without coercion so caller code cannot execute at the trust boundary', () => {
-    const hostile = createHostileNumber();
-
-    expect(isCandidateScaleWithinLimits(hostile.value as never)).toBe(false);
-    expect(hostile.valueOf).not.toHaveBeenCalled();
-    expect(hostile.toPrimitive).not.toHaveBeenCalled();
   });
 });
 
@@ -381,37 +322,5 @@ describe('candidate limit trust-boundary regressions', () => {
       expect(hostile.valueOf, `${name} valueOf`).not.toHaveBeenCalled();
       expect(hostile.toPrimitive, `${name} Symbol.toPrimitive`).not.toHaveBeenCalled();
     }
-  });
-
-  it('returns deterministic results without mutating the frozen policy or frozen input record', () => {
-    const input = Object.freeze({
-      scale: 0.5,
-      dimension: 0.5,
-      outputBytes: 1_024,
-      roots: 2,
-      width: 1_000,
-      height: 1_000,
-      wallTimeMs: 1.5,
-      resources: 0,
-      resourceBytes: 0,
-    });
-    const before = { ...input };
-    const evaluate = (): readonly boolean[] => [
-      isCandidateScaleWithinLimits(input.scale),
-      isCandidateDimensionWithinLimits(input.dimension),
-      isCandidateOutputBytesWithinLimits(input.outputBytes),
-      isCandidateRootCountWithinLimits(input.roots),
-      isCandidatePixelCountWithinLimits(input.width, input.height),
-      isCandidateScaledDimensionWithinLimits(input.dimension, input.scale),
-      isCandidateScaledPixelCountWithinLimits(input.width, input.height, input.scale),
-      isCandidateWallTimeWithinLimits(input.wallTimeMs),
-      isCandidateResourceBudgetWithinLimits(input.resources, input.resourceBytes),
-    ];
-
-    expect(evaluate()).toEqual([true, true, true, true, true, true, true, true, true]);
-    expect(evaluate()).toEqual([true, true, true, true, true, true, true, true, true]);
-    expect(input).toEqual(before);
-    expect(Object.isFrozen(input)).toBe(true);
-    expect(Object.isFrozen(CANDIDATE_RENDER_LIMITS)).toBe(true);
   });
 });

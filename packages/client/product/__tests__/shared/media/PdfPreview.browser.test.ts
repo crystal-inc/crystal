@@ -69,6 +69,8 @@ it('renders local PDFs offline with selection, zoom, navigation, retry and clean
   const pasteTarget = document.createElement('textarea');
   pasteTarget.setAttribute('aria-label', 'Copy verification');
   document.body.append(pasteTarget);
+  const themeClasses = document.documentElement.classList;
+  const wasDark = themeClasses.contains('dark');
   try {
     const show = (source: string) =>
       flushSync(() =>
@@ -87,6 +89,7 @@ it('renders local PDFs offline with selection, zoom, navigation, retry and clean
           ),
         ),
       );
+    themeClasses.add('dark');
     show(src);
     const pdfPage = page.getByRole('group', { name: 'Document viewport' });
     updateStyles();
@@ -97,7 +100,7 @@ it('renders local PDFs offline with selection, zoom, navigation, retry and clean
           updateStyles();
           const rendered = pdfPage
             .element()
-            .querySelector<HTMLCanvasElement | HTMLImageElement>('canvas, img');
+            .querySelector<HTMLImageElement>('[aria-label="PDF page 1"] img');
           return rendered && rendered.getBoundingClientRect().height > 0;
         },
         { timeout: 8000 },
@@ -107,6 +110,29 @@ it('renders local PDFs offline with selection, zoom, navigation, retry and clean
       name: 'PDF page 1',
       exact: true,
     });
+    expect(failed).not.toHaveBeenCalled();
+    expect(closed).not.toHaveBeenCalled();
+    await new Promise<void>((done) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => done())),
+    );
+    expect(getComputedStyle(pdfPage.element()).backgroundColor).toBe(
+      'rgba(0, 0, 0, 0)',
+    );
+    const controls = page
+      .getByRole('toolbar', { name: 'Document preview controls' })
+      .element()
+      .getBoundingClientRect();
+    expect(controls.top).toBeCloseTo(24, 0);
+    expect(controls.right).toBeCloseTo(window.innerWidth - 24, 0);
+    expect(document.querySelector('[contenteditable="true"]')).toBeNull();
+    expect(document.querySelector('input[type="file"]')).toBeNull();
+    expect(document.querySelector('iframe')).toBeNull();
+    expect(document.querySelector('.rdv-common-toolbar')).toBeNull();
+    expect(
+      document.querySelector('[role="toolbar"]')?.textContent,
+    ).not.toContain('Download');
+    themeClasses.toggle('dark', wasDark);
+
     // Fit-width is recomputed after the engine observes the scrollbar. Wait
     // for the page to actually fit before taking the baseline for zoom tests.
     const scroller = pdfPage
@@ -285,6 +311,7 @@ it('renders local PDFs offline with selection, zoom, navigation, retry and clean
       .poll(() => commands.previewWorkerCount(), { timeout: 8000 })
       .toBe(workersBefore);
   } finally {
+    themeClasses.toggle('dark', wasDark);
     window.removeEventListener('copy', canvasCopy);
     pasteTarget.remove();
     flushSync(() => root.unmount());

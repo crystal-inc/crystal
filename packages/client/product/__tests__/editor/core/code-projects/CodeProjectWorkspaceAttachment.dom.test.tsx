@@ -91,7 +91,6 @@ const project: CodeProject = {
   directory: '/local/project',
   status: 'ready',
 };
-// a780686e1 moved where the preview opens into openCodeProject itself.
 it('opens the preview through the tab actions and records it', async () => {
   const f = await attach();
   expect(mock.register).toHaveBeenCalledWith(

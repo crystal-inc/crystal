@@ -96,7 +96,6 @@ it('keeps file references inline in the sent message without a second thumbnail'
         }),
       ),
     );
-    // A .txt reference reads TXT #n (9602c094e).
     expect(host.querySelector('p')?.textContent).toBe(
       'Use #2, then TXT #1, and #2.',
     );

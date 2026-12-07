@@ -31,7 +31,7 @@ function scene() {
 }
 
 describe('parentPlacement', () => {
-  it('translates by the world offset under an ordinary parent and the root', () => {
+  it('places boxes at root and under plain, turned and Auto Layout parents', () => {
     const graph = scene();
     const affine = () => {
       return { a: 1, b: 0, c: 0, d: 1, tx: 30, ty: 40 };
@@ -45,11 +45,20 @@ describe('parentPlacement', () => {
     expect(
       parentPlacement(graph, null, affine).toLocal({ x: 5, y: 6 }),
     ).toEqual({ x: 5, y: 6 });
-  });
 
-  it('carries a box centre through an Auto Layout parent affine, both ways', () => {
-    const flow = parentPlacement(scene(), 'flow', () => TURNED);
+    const turnedPlain = parentPlacement(graph, 'plain', () => TURNED);
     const size = { width: 20, height: 10 };
+    expect(turnedPlain.toWorld({ x: 10, y: 5 }, size)).toEqual({
+      x: 80,
+      y: 65,
+    });
+    expect(turnedPlain.toLocal({ x: 80, y: 65 }, size)).toEqual({
+      x: 10,
+      y: 5,
+    });
+    expect(turnedPlain.toWorld({ x: 0, y: 0 })).toEqual({ x: 100, y: 50 });
+
+    const flow = parentPlacement(graph, 'flow', () => TURNED);
     // Local centre (20, 10) turns to world (90, 70); the top-left follows it.
     const world = flow.toWorld({ x: 10, y: 5 }, size);
     expect(world.x).toBeCloseTo(80);
@@ -58,15 +67,6 @@ describe('parentPlacement', () => {
     expect(local.x).toBeCloseTo(10);
     expect(local.y).toBeCloseTo(5);
   });
-  it('uses the same centre convention under an ordinary rotated parent', () => {
-    const graph = scene();
-    const plain = parentPlacement(graph, 'plain', () => TURNED);
-    const size = { width: 20, height: 10 };
-    expect(plain.toWorld({ x: 10, y: 5 }, size)).toEqual({ x: 80, y: 65 });
-    expect(plain.toLocal({ x: 80, y: 65 }, size)).toEqual({ x: 10, y: 5 });
-    expect(plain.toWorld({ x: 0, y: 0 })).toEqual({ x: 100, y: 50 });
-  });
-
   it('roundtrips a box through nested rotated and skewed ordinary parents', () => {
     const graph = scene();
     graph.updateComponent('plain', 'transform', { rotation: 35, skew: 25 });

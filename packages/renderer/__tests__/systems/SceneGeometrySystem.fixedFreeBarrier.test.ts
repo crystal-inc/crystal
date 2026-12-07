@@ -23,10 +23,56 @@ import {
 } from './invariants/_fixedFreeGeometryFixture';
 
 describe('fixed FREE parent barrier full-output oracle', () => {
+  it('matches FULL geometry and document bytes for each plain shape in one settled scene', () => {
+    const doc = new Y.Doc();
+    const graph = new SceneGraph(
+      doc,
+      doc.getMap<Y.Map<unknown>>('nodes'),
+      Symbol('fixed-free-shapes'),
+    );
+    let seed: Uint8Array;
+    try {
+      Y.applyUpdate(doc, source('rect', 'free', 27, -12));
+      const rect = graph.getNode('c')!;
+      for (const kind of ['ellipse', 'path'] as const) {
+        const node = createNode(kind, {
+          transform: rect.components.transform,
+          constraints: rect.components.constraints,
+        });
+        node.id = kind;
+        graph.addNode(node, 'p');
+      }
+      seed = Y.encodeStateAsUpdate(doc);
+    } finally {
+      graph.destroy();
+      doc.destroy();
+    }
+
+    withGeometryPair(
+      () => fixture(seed),
+      (a, b) => {
+        for (const [index, id] of ['c', 'ellipse', 'path'].entries()) {
+          const position = { x: 211 + index, y: -73 - index };
+          for (const owner of [a, b])
+            owner.graph.updateComponent(id, 'transform', position);
+
+          const dirty = drain(a.graph);
+          expect.soft(dirty.nodes, id).toEqual(new Set([id]));
+          a.system.update(dirty);
+          const expected = full(b);
+          expect.soft(expected.patches.size, id).toBe(0);
+          expect.soft(a.system.getDiagnostics(), id).toEqual(expected.diagnostics);
+          expect.soft(a.system.takeFrameStats().passes, id).toBe(0);
+          compare(a, b);
+          expect.soft(a.graph.getNode(id)?.components.transform, id).toMatchObject(position);
+          a.system.update();
+          expect.soft(a.system.takeFrameStats().passes, `idle after ${id}`).toBe(0);
+        }
+      },
+    );
+  });
+
   it.each([
-    ['rect', false],
-    ['ellipse', false],
-    ['path', false],
     ['text', false],
     ['frame', false],
     ['frame', true],
@@ -119,57 +165,73 @@ describe('fixed FREE parent barrier full-output oracle', () => {
       );
     },
   );
-  it.each([
-    'parent-resize',
-    'parent-resize-lost-ledger',
-    'basis',
-    'paint-lost-ledger',
-    'participation',
-    'constraints',
-    'reparent',
-  ] as const)('revokes epoch/admission after %s', (cause) => {
+  it.each([false, true])('revokes admission after parent resize (lost ledger %s)', (lostLedger) => {
     const seed = source();
     withGeometryPair(
       () => fixture(seed),
       (a, b) => {
-        for (const o of [a, b]) {
-          if (
-            cause === 'parent-resize' ||
-            cause === 'parent-resize-lost-ledger'
-          ) {
-            o.graph.updateComponent('p', 'transform', { width: 777 });
-            if (cause === 'parent-resize-lost-ledger') drain(o.graph);
-          }
-          if (cause === 'basis')
-            o.graph.updateComponent('c', 'transform', { rotation: 38 });
-          if (cause === 'paint-lost-ledger') {
-            o.graph.updateComponent('s', 'appearance', { opacity: 0.7 });
-            drain(o.graph);
-          }
-          if (cause === 'participation')
-            o.graph.updateComponent('c', 'layoutChild', {
-              participation: 'absolute',
-            });
-          if (cause === 'constraints')
-            o.graph.updateComponent('c', 'constraints', {
-              horizontal: 'min',
-              vertical: 'center',
-            });
-          if (cause === 'reparent') {
-            const random = Math.random;
-            Math.random = () => 0.5;
-            try {
-              o.graph.moveNode('c', 'outer');
-            } finally {
-              Math.random = random;
-            }
-          }
-          o.graph.updateComponent('c', 'transform', { x: 121, y: 122 });
+        for (const owner of [a, b]) {
+          owner.graph.updateComponent('p', 'transform', { width: 777 });
+          if (lostLedger) drain(owner.graph);
+          owner.graph.updateComponent('c', 'transform', { x: 121, y: 122 });
         }
         a.system.update(drain(a.graph));
         projectConservatively(b);
         compare(a, b);
         expect(a.system.takeFrameStats().passes).toBeGreaterThan(0);
+      },
+    );
+  });
+
+  it('renews admission between independent non-position invalidations', () => {
+    const seed = source();
+    const changes = [
+      ['basis', (graph: SceneGraph) =>
+        graph.updateComponent('c', 'transform', { rotation: 38 })],
+      ['paint with a drained ledger', (graph: SceneGraph) => {
+        graph.updateComponent('s', 'appearance', { opacity: 0.7 });
+        drain(graph);
+      }],
+      ['participation', (graph: SceneGraph) =>
+        graph.updateComponent('c', 'layoutChild', { participation: 'absolute' })],
+      ['constraints', (graph: SceneGraph) =>
+        graph.updateComponent('c', 'constraints', { horizontal: 'min', vertical: 'center' })],
+      ['reparent', (graph: SceneGraph) => {
+        const random = Math.random;
+        Math.random = () => 0.5;
+        try {
+          graph.moveNode('c', 'outer');
+        } finally {
+          Math.random = random;
+        }
+      }],
+    ] as const;
+    withGeometryPair(
+      () => fixture(seed),
+      (a, b) => {
+        for (const [index, [name, change]] of changes.entries()) {
+          for (const owner of [a, b]) {
+            owner.system.update(allDirty());
+            owner.system.takeFrameStats();
+            drain(owner.graph);
+            owner.graph.updateComponent('c', 'transform', { x: 120 + index * 2 });
+          }
+          a.system.update(drain(a.graph));
+          expect.soft(a.system.takeFrameStats().passes, `before ${name}`).toBe(0);
+          projectConservatively(b);
+
+          for (const owner of [a, b]) {
+            change(owner.graph);
+            owner.graph.updateComponent('c', 'transform', {
+              x: 121 + index * 2,
+              y: 122 - index,
+            });
+          }
+          a.system.update(drain(a.graph));
+          projectConservatively(b);
+          compare(a, b);
+          expect.soft(a.system.takeFrameStats().passes, name).toBeGreaterThan(0);
+        }
       },
     );
   });
@@ -190,49 +252,64 @@ describe('fixed FREE parent barrier full-output oracle', () => {
       },
     );
   });
-  it.each([
-    'editing',
-    'viewport',
-    'presence',
-    'localScene',
-    'remote',
-    'unknown-touches',
-    'unknown-reader',
-  ] as const)('retains conservative projection for %s', (cause) => {
+  it('returns to the fast path between independent conservative projection causes', () => {
+    const causes = [
+      'editing',
+      'viewport',
+      'presence',
+      'localScene',
+      'remote',
+      'unknown-touches',
+      'unknown-reader',
+    ] as const;
     const a = fixture(source());
-    let undoReader: (() => void) | undefined;
+    const overlay = a.local.forOwner(Symbol('overlay'));
+    const readNode = a.graph.getNode;
     try {
-      a.graph.updateComponent('c', 'transform', { x: 201 });
-      const dirty = drain(a.graph);
-      if (cause === 'editing') a.setEditing('c');
-      if (cause === 'viewport') Object.assign(dirty, { viewport: true });
-      if (cause === 'presence') {
-        a.setPresence(true);
-        Object.assign(dirty, { presence: true });
+      for (const [index, cause] of causes.entries()) {
+        // The previous cause must be gone and the same scene eligible again.
+        a.graph.updateComponent('c', 'transform', { x: 201 + index * 2 });
+        a.system.update(drain(a.graph));
+        expect.soft(a.system.takeFrameStats().passes, `before ${cause}`).toBe(0);
+
+        a.graph.updateComponent('c', 'transform', { x: 202 + index * 2 });
+        const dirty = drain(a.graph);
+        try {
+          if (cause === 'editing') a.setEditing('c');
+          if (cause === 'viewport') Object.assign(dirty, { viewport: true });
+          if (cause === 'presence') {
+            a.setPresence(true);
+            Object.assign(dirty, { presence: true });
+          }
+          if (cause === 'remote') {
+            a.setPresence(false, true);
+            Object.assign(dirty, { presence: true });
+          }
+          if (cause === 'localScene')
+            overlay.overrideNode('c', {
+              transform: {
+                ...a.graph.getNode('c')!.components.transform,
+                x: 1000,
+              },
+            });
+          if (cause === 'unknown-touches') dirty.nodeTouches.clear();
+          if (cause === 'unknown-reader')
+            a.graph.getNode = (id) => readNode.call(a.graph, id);
+
+          a.system.update(dirty);
+          expect.soft(a.system.takeFrameStats().passes, cause).toBeGreaterThan(0);
+        } finally {
+          if (cause === 'unknown-reader') a.graph.getNode = readNode;
+          if (cause === 'editing') a.setEditing(null);
+          if (cause === 'presence' || cause === 'remote') a.setPresence(false);
+          if (cause === 'localScene') overlay.clear();
+        }
+        // Re-establish the successful full projection once the cause is removed.
+        a.system.update(allDirty());
+        a.system.takeFrameStats();
+        drain(a.graph);
       }
-      if (cause === 'remote') {
-        a.setPresence(false, true);
-        Object.assign(dirty, { presence: true });
-      }
-      if (cause === 'localScene')
-        a.local.forOwner(Symbol('overlay')).overrideNode('c', {
-          transform: {
-            ...a.graph.getNode('c')!.components.transform,
-            x: 1000,
-          },
-        });
-      if (cause === 'unknown-touches') dirty.nodeTouches.clear();
-      if (cause === 'unknown-reader') {
-        const read = a.graph.getNode;
-        a.graph.getNode = (id) => read.call(a.graph, id);
-        undoReader = () => {
-          a.graph.getNode = read;
-        };
-      }
-      a.system.update(dirty);
-      expect(a.system.takeFrameStats().passes).toBeGreaterThan(0);
     } finally {
-      undoReader?.();
       a.close();
     }
   });

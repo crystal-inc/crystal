@@ -231,9 +231,7 @@ it('offers Settings › Agents on Free when this device runs the design agent', 
   expect(window.location.pathname).toBe('/settings/agents');
   const agents = await screen.findByRole('region', { name: 'Agents' });
   expect(
-    within(agents).getByText(
-      'Agents run on your Mac with your own account. Connect them to use them in Crystal.',
-    ),
+    within(agents).getByRole('region', { name: 'Integrated agents' }),
   ).toBeTruthy();
   expect(screen.queryByText(/requires full access/i)).toBeNull();
 });

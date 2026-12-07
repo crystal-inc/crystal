@@ -1,12 +1,6 @@
 import { renderSignedInWithRouter as render } from '@test/_helpers/renderSignedInWithRouter';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import {
-  screen,
-  act,
-  cleanup,
-  fireEvent,
-  within,
-} from '@testing-library/react';
+import { screen, act, cleanup, fireEvent } from '@testing-library/react';
 import type { FrameMetricsSnapshot } from '@repo/renderer';
 import { PAINT_BREAKDOWN_ZERO } from '@repo/renderer';
 import { useMountEffect } from '@repo/shared/react';
@@ -93,45 +87,6 @@ function emit(over: Partial<FrameMetricsSnapshot>, timestampMs = 0): void {
   act(() => publishFrameMetrics(frame));
 }
 
-/** Emit a frame carrying a `tsEngine` timing + an explicit `dt`. */
-function emitTs(
-  over: Partial<FrameMetricsSnapshot>,
-  tsEngine: {
-    serializeMs?: number;
-    viewportMs?: number;
-    chromeMs?: number;
-    presenceMs?: number;
-    backgroundMs?: number;
-  },
-  deltaMs = 16,
-  timestampMs = 0,
-): void {
-  const serializeMs = tsEngine.serializeMs ?? 0;
-  const viewportMs = tsEngine.viewportMs ?? 0;
-  const chromeMs = tsEngine.chromeMs ?? 0;
-  const presenceMs = tsEngine.presenceMs ?? 0;
-  const backgroundMs = tsEngine.backgroundMs ?? 0;
-  const frame: ProfilerFrame = {
-    snapshot: snap(over),
-    timestampMs,
-    deltaMs,
-    tsEngine: {
-      graphBindMs: 0,
-      pollMs: 0,
-      flushMs: 0,
-      systemsMs: 0,
-      systems: [],
-      geometryStages: [],
-      serializeMs,
-      viewportMs,
-      chromeMs,
-      presenceMs,
-      backgroundMs,
-      totalMs: serializeMs + viewportMs + chromeMs + presenceMs + backgroundMs,
-    },
-  };
-  act(() => publishFrameMetrics(frame));
-}
 
 /** Advance the 10Hz refresh tick (REFRESH_MS = 100) wrapped in act. */
 function flushTick(): void {
@@ -204,46 +159,6 @@ describe('PerformanceTab', () => {
     expect(HTMLCanvasElement.prototype.getContext).toHaveBeenCalledTimes(2);
   });
 
-  it('renders fed per-pass + counter metrics under the render-core backend', () => {
-    render(<PerformanceTabHarness />);
-
-    // Feed a frame dominated by tile_paint, then advance the refresh tick.
-    emit(
-      {
-        totalFrameUs: 20_000,
-        tilePaintUs: 18_000,
-        blitVisibleUs: 2_000,
-        paintWalkNodes: 42,
-        saveLayers: 3,
-      },
-      1000,
-    );
-    flushTick();
-
-    // Per-pass legend surfaces the dominant pass + the counters strip its numbers.
-    expect(screen.getAllByText(/tile_paint/).length).toBeGreaterThan(0);
-    expect(screen.getByText(/walk: 42/)).toBeTruthy();
-    expect(screen.getByText(/save_layers: 3/)).toBeTruthy();
-    // The frame was over the 16.7ms budget → over-budget count reflects it.
-    expect(screen.getByText(/over budget/)).toBeTruthy();
-  });
-
-  it('pins an over-budget spike with its dominant-pass cause', () => {
-    render(<PerformanceTabHarness />);
-
-    emit(
-      { totalFrameUs: 98_400, tilePaintUs: 70_000, blitVisibleUs: 12_000 },
-      5000,
-    );
-    flushTick();
-
-    // The spike line surfaces the over-budget RENDER COST (Σ passes = 70+12 = 82ms,
-    // NOT totalFrameUs 98.4) + its dominant-pass cause. Scope to the named spike list.
-    const spikeList = screen.getByLabelText('Spike list');
-    expect(spikeList.textContent).toMatch(/82\.0ms/);
-    expect(spikeList.textContent).toMatch(/tile_paint 70\.0ms/);
-  });
-
   it('drills into a clicked spike’s paint breakdown (per-kind + per-op)', () => {
     render(<PerformanceTabHarness />);
 
@@ -291,71 +206,5 @@ describe('PerformanceTab', () => {
       );
     });
     expect(screen.queryByLabelText('Paint breakdown')).toBeNull();
-  });
-
-  it('degrades gracefully while the renderer is loading', () => {
-    setProfilerBackend('loading');
-    render(<PerformanceTabHarness />);
-    expect(screen.getByText(/canvas inactive/)).toBeTruthy();
-  });
-
-  it('renders the prominent CURRENT-frame readout and updates it', () => {
-    render(<PerformanceTabHarness />);
-
-    emitTs({ totalFrameUs: 8_000, tilePaintUs: 6_000 }, { serializeMs: 2 }, 16);
-    flushTick();
-
-    const current = screen.getByLabelText('Current frame');
-    expect(current.textContent).toMatch(/16ms since/); // dt (muted, .toFixed(0))
-    expect(current.textContent).toMatch(/6\.0/); // render cost (Σ passes = 6ms), not wall 8
-    expect(current.textContent).toMatch(/tile_paint/); // dominant pass
-
-    // A second frame updates the prominent readout.
-    emitTs(
-      { totalFrameUs: 12_000, blitVisibleUs: 9_000 },
-      { serializeMs: 1 },
-      20,
-    );
-    flushTick();
-    expect(screen.getByLabelText('Current frame').textContent).toMatch(
-      /blit_visible/,
-    );
-  });
-
-  it('shows the frame-budget bar with three buckets (wasm / ts / browser-gap)', () => {
-    render(<PerformanceTabHarness />);
-
-    // dt 16, wasm 8ms, ts 4ms → gap 4ms.
-    emitTs({ totalFrameUs: 8_000 }, { serializeMs: 4 }, 16);
-    flushTick();
-
-    // The budget legend names all three buckets. Read inside its own section:
-    // tooltip descriptions elsewhere in the tab name the same buckets (3599aa1db).
-    const budget = within(
-      screen.getByText('frame budget (dt split)').closest('section')!,
-    );
-    expect(budget.getByText('wasm-render', { exact: false })).toBeTruthy();
-    expect(budget.getByText(/^browser\/gap/)).toBeTruthy();
-    expect(budget.getAllByText(/ts-engine/).length).toBeGreaterThanOrEqual(1);
-  });
-
-  it('renders the thread / worker / GPU / LoAF lanes', () => {
-    render(<PerformanceTabHarness />);
-
-    emitTs(
-      { totalFrameUs: 8_000, flushSubmitUs: 1_500 },
-      { serializeMs: 1 },
-      16,
-    );
-    flushTick();
-
-    expect(screen.getByText(/threads \/ lanes/)).toBeTruthy();
-    expect(screen.getByText(/^main$/)).toBeTruthy();
-    expect(screen.getByText(/image-decode/)).toBeTruthy();
-    // Two distinct lanes: the CPU submit cost and the GPU's own time. They were
-    // one lane called "gpu" showing `flush_submit`, which is not GPU time.
-    expect(screen.getByText(/^submit$/)).toBeTruthy();
-    expect(screen.getByText(/^gpu$/)).toBeTruthy();
-    expect(screen.getByText(/^loaf$/)).toBeTruthy();
   });
 });

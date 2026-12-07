@@ -6,7 +6,7 @@ import {
   useWorkspaceDoc,
 } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import type { AgentSessionSummary } from '@repo/api-contracts';
-import { act, cleanup, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProductData } from '../../../_test-utils';
 import {
@@ -15,6 +15,7 @@ import {
 } from '../../../features/agent/_fakeAgentSessionService';
 import { WorkSpaceHarness, WorkSpaceProbe } from './_workSpaceHarness';
 import { useWorkSpace } from '@/features/editor/templates/primary/WorkSpaceContext';
+import { WorkSpaceTokens } from '@/features/editor/templates/primary/WorkSpaceTokens';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useAgentChatCore } from '@/features/agent/hooks/useAgentChatCore';
 
@@ -92,9 +93,24 @@ async function render(
   };
 }
 
+function ActiveTokensSurface() {
+  const { tokensOpen } = useWorkSpace();
+  return tokensOpen ? (
+    <section aria-label='Tokens work space'>
+      <WorkSpaceTokens />
+    </section>
+  ) : null;
+}
+
 describe('work space value', () => {
   it('shows Tokens or Components in the one left panel, and closes it from the open one', async () => {
-    const { user } = await render();
+    const { user } = await renderWithProductData(
+      <WorkSpaceHarness>
+        <WorkSpaceProbe />
+        <ActiveTokensSurface />
+      </WorkSpaceHarness>,
+      { agentService: createFakeAgentSessionService().service },
+    );
     const state = () => [
       screen.getByRole('status', { name: 'Tokens open' }).textContent,
       screen.getByRole('status', { name: 'Components open' }).textContent,
@@ -102,13 +118,30 @@ describe('work space value', () => {
     const tokens = screen.getByRole('button', { name: 'Probe tokens' });
     const components = screen.getByRole('button', { name: 'Probe components' });
 
+    const tokensSurface = () =>
+      screen.queryByRole('region', { name: 'Tokens work space' });
+    expect(state()).toEqual(['false', 'false']);
+    expect(tokensSurface()).toBeNull();
+
     await user.click(components);
     expect(state()).toEqual(['false', 'true']);
     // The other view switches the panel over rather than closing it.
     await user.click(tokens);
     expect(state()).toEqual(['true', 'false']);
+    const region = screen.getByRole('region', { name: 'Tokens work space' });
+    const createToken = await within(region).findByRole('button', {
+      name: 'Create first token',
+    });
+    expect(screen.getAllByRole('button', { name: 'Create first token' })).toEqual([
+      createToken,
+    ]);
+    expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open in manager' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Tokens manager' })).toBeNull();
+
     await user.click(components);
     expect(state()).toEqual(['false', 'true']);
+    expect(tokensSurface()).toBeNull();
     await user.click(components);
     expect(state()).toEqual(['false', 'false']);
   });

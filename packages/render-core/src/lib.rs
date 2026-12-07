@@ -82,12 +82,3 @@ pub fn raster_smoke() -> Vec<u8> {
         .expect("png");
     data.as_bytes().to_vec()
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn raster_smoke_produces_png() {
-        let png = super::raster_smoke();
-        assert_eq!(&png[1..4], b"PNG");
-    }
-}

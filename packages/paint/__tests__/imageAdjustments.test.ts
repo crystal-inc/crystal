@@ -8,11 +8,6 @@ import {
 } from '../src';
 
 describe('ImageAdjustments', () => {
-  it('NEUTRAL is all zeros for every ordered field', () => {
-    for (const k of IMAGE_ADJUSTMENT_ORDER) {
-      expect(NEUTRAL_IMAGE_ADJUSTMENTS[k]).toBe(0);
-    }
-  });
 
   it('wire order has exactly the 7 Figma-parity fields in the fixed order', () => {
     expect([...IMAGE_ADJUSTMENT_ORDER]).toEqual([

@@ -227,18 +227,28 @@ it('retries pending Stop with its original HTTP origin after a new foreground re
         .find((request) => request.url.endsWith('/cancelTurn'))
         ?.headers.get('x-crystal-resource-link'),
     ).toBe('first');
+    expect(h.service.isStopping('replayed-turn')).toBe(true);
     await act(async () => h.releaseSessions());
     chat.unmount();
     h.links.remember('https://crystal.test/workspace/file?linkId=replacement');
     const reopened = h.mount();
-    // The pending Stop is acknowledged at once (5f1094dcd); the new reader
-    // retries it before following the stream.
-    await waitFor(() =>
+    // The pending Stop is acknowledged at once (5f1094dcd); the new foreground
+    // reader retries the unconfirmed Stop before replay.
+    await waitFor(() => {
+      expect(reopened.result.current.state.loading).toBe(false);
+      expect(reopened.result.current.state.turns).toContainEqual(
+        expect.objectContaining({
+          turnId: 'replayed-turn',
+          userText: 'Recovered work',
+          phase: 'cancelled',
+          pending: false,
+        }),
+      );
+      expect(reopened.result.current.state.running).toBe(false);
       expect(
         h.calls.filter((request) => request.url.endsWith('/cancelTurn')),
-      ).toHaveLength(2),
-    );
-    expect(reopened.result.current.state.running).toBe(false);
+      ).toHaveLength(2);
+    });
     expect(
       h.calls
         .filter((request) => request.url.endsWith('/cancelTurn'))

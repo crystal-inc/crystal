@@ -8,9 +8,9 @@
  * range through `view.dispatch(... TextSelection.create(...))`.
  *
  * These tests exercise the full integration: a real `EditorView`, the real
- * plugin instance, and the real engine layout. They mock `host.getBoundingClientRect`
- * and `view.dom.offsetWidth` (jsdom defaults both to zero, which would make
- * scale-correction divide by zero).
+ * plugin instance, and the real engine layout. Tests supply host geometry
+ * because jsdom does not lay out the editor. Pointer events use viewport CSS
+ * pixels while the text layout uses unscaled editor coordinates.
  *
  * Geometry-correctness for `screenPosToPMPos` itself is covered in
  * `packages/renderer/__tests__/shapes/text/hitTest.test.ts`. The tests here
@@ -33,6 +33,7 @@ import { layoutTextDoc } from '@repo/renderer/shapes/text/layout';
 import { setActiveTextLayoutSource } from '@repo/renderer/render-core/readback/activeTextLayoutSource';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { useTextEditMode } from '@/features/text-editor/editMode';
 import { TextEditorOverlay } from '@/features/text-editor/TextEditorOverlay';
@@ -97,38 +98,24 @@ async function findProseMirror(): Promise<HTMLElement> {
   throw new Error('ProseMirror editable did not mount');
 }
 
-/**
- * jsdom returns zero rects + zero offsetWidth for everything. Stub the
- * minimal surface the pointerdown handler reads:
- *  - `host.getBoundingClientRect()` (computes scale + localizes screen coords)
- *  - `view.dom.offsetWidth` (denominator of the scale factor)
- *
- * `HOST_RECT.width === DOM_WIDTH` ⇒ scale === 1, so we can pass raw
- * `clientX`/`clientY` and the handler treats them as already-local.
- */
-const HOST_RECT = {
-  left: 0,
-  top: 0,
-  width: 200,
-  height: 50,
-  right: 200,
-  bottom: 50,
-  x: 0,
-  y: 0,
-  toJSON() {},
-};
 const DOM_WIDTH = 200;
+const DOM_HEIGHT = 50;
 
-/**
- * A node-local distance as a screen offset from the host's left/top. The host
- * is drawn at the viewport's zoom, so a pointer coordinate must carry it too —
- * a raw screen number lands somewhere else whenever the default zoom changes
- * (2c0b83fda moved it from 40% to 20%).
- */
-const atZoom = (local: number) => local * DEFAULT_VIEWPORT.scale;
-
-function stubHostGeometry(host: HTMLElement, dom: HTMLElement): void {
-  host.getBoundingClientRect = () => ({ ...HOST_RECT }) as DOMRect;
+function stubHostGeometry(host: HTMLElement, dom: HTMLElement, left = 0): void {
+  const width = DOM_WIDTH * DEFAULT_VIEWPORT.scale;
+  const height = DOM_HEIGHT * DEFAULT_VIEWPORT.scale;
+  host.getBoundingClientRect = () =>
+    ({
+      left,
+      top: 0,
+      width,
+      height,
+      right: left + width,
+      bottom: height,
+      x: left,
+      y: 0,
+      toJSON() {},
+    }) as DOMRect;
   Object.defineProperty(dom, 'offsetWidth', {
     configurable: true,
     value: DOM_WIDTH,
@@ -175,7 +162,24 @@ function firePointer(
   return event;
 }
 
+function firePointerAtLocalPoint(
+  host: HTMLElement,
+  target: HTMLElement,
+  type: string,
+  localX: number,
+  localY: number,
+): Event {
+  const { left, top } = host.getBoundingClientRect();
+  return firePointer(
+    target,
+    type,
+    left + localX * DEFAULT_VIEWPORT.scale,
+    top + localY * DEFAULT_VIEWPORT.scale,
+  );
+}
+
 beforeEach(() => {
+  useViewportStore.getState().resetViewport();
   creationPropertyMemory.reset('text');
   useEditingStore.setState({
     nodeId: null,
@@ -652,8 +656,14 @@ describe('text editor pointer hit-testing', () => {
     stubHostGeometry(host, view.dom as HTMLElement);
 
     // Click at the host's left edge → caret at pmStart of the first line.
-    // Use clientX=1 so localX > 0 but still well left of every glyph.
-    firePointer(view.dom, 'pointerdown', atZoom(1), atZoom(5));
+    const pointerDown = firePointerAtLocalPoint(
+      host,
+      view.dom,
+      'pointerdown',
+      1,
+      5,
+    );
+    expect(pointerDown.defaultPrevented).toBe(true);
 
     // After pointerdown, selection should be collapsed and < the doc end.
     const { from, to } = view.state.selection;
@@ -671,24 +681,9 @@ describe('text editor pointer hit-testing', () => {
     const view = useTextEditMode.getState().mountedEditor!.view;
     const host = view.dom.parentElement as HTMLElement;
     const shellOffset = 280;
-    host.getBoundingClientRect = () =>
-      ({
-        ...HOST_RECT,
-        left: shellOffset,
-        right: shellOffset + HOST_RECT.width,
-        x: shellOffset,
-      }) as DOMRect;
-    Object.defineProperty(view.dom, 'offsetWidth', {
-      configurable: true,
-      value: DOM_WIDTH,
-    });
+    stubHostGeometry(host, view.dom, shellOffset);
 
-    firePointer(
-      view.dom,
-      'pointerdown',
-      shellOffset + atZoom(1),
-      atZoom(5),
-    );
+    firePointerAtLocalPoint(host, view.dom, 'pointerdown', 1, 5);
 
     expect(view.state.selection.from).toBe(1);
     expect(view.state.selection.to).toBe(1);
@@ -705,17 +700,19 @@ describe('text editor pointer hit-testing', () => {
     stubHostGeometry(host, view.dom as HTMLElement);
 
     // pointerdown at far-left → anchor at line start.
-    firePointer(view.dom, 'pointerdown', atZoom(1), atZoom(5));
+    firePointerAtLocalPoint(host, view.dom, 'pointerdown', 1, 5);
     const anchor = view.state.selection.anchor;
+    expect(anchor).toBe(1);
 
     // pointermove towards the right edge on the host → head advances.
-    firePointer(host, 'pointermove', atZoom(150), atZoom(5));
+    firePointerAtLocalPoint(host, host, 'pointermove', 150, 5);
 
     const { from, to, anchor: liveAnchor, head } = view.state.selection;
     // The selection MUST now be a range (from !== to) with head > anchor.
     expect(from).not.toBe(to);
     expect(head).toBeGreaterThan(liveAnchor);
     expect(liveAnchor).toBe(anchor);
+    firePointerAtLocalPoint(host, host, 'pointerup', 150, 5);
   });
 
   it('pointerup releases capture and stops further pointermove from updating selection', async () => {
@@ -728,17 +725,28 @@ describe('text editor pointer hit-testing', () => {
     const host = view.dom.parentElement as HTMLElement;
     stubHostGeometry(host, view.dom as HTMLElement);
 
-    firePointer(view.dom, 'pointerdown', 1, 5);
-    firePointer(host, 'pointermove', 50, 5);
-    const beforeFrom = view.state.selection.from;
-    const beforeTo = view.state.selection.to;
-    firePointer(host, 'pointerup', 50, 5);
+    const setPointerCapture = vi.fn();
+    const releasePointerCapture = vi.fn();
+    host.setPointerCapture = setPointerCapture;
+    host.releasePointerCapture = releasePointerCapture;
 
-    // After release, a subsequent pointermove on the host must NOT mutate the
-    // selection (listeners detached on cleanup).
-    firePointer(host, 'pointermove', 180, 5);
-    expect(view.state.selection.from).toBe(beforeFrom);
-    expect(view.state.selection.to).toBe(beforeTo);
+    firePointerAtLocalPoint(host, view.dom, 'pointerdown', 1, 5);
+    expect(setPointerCapture).toHaveBeenCalledExactlyOnceWith(1);
+    firePointerAtLocalPoint(host, host, 'pointermove', 50, 5);
+    const { from: beforeFrom, to: beforeTo } = view.state.selection;
+    expect(beforeFrom).toBe(1);
+    expect(beforeTo).toBeGreaterThan(beforeFrom);
+
+    firePointerAtLocalPoint(host, host, 'pointerup', 50, 5);
+    expect(releasePointerCapture).toHaveBeenCalledExactlyOnceWith(1);
+
+    // The released drag must ignore moves to either edge, even if the second
+    // move would collapse the range to its starting caret.
+    for (const localX of [180, 1]) {
+      firePointerAtLocalPoint(host, host, 'pointermove', localX, 5);
+      expect(view.state.selection.from).toBe(beforeFrom);
+      expect(view.state.selection.to).toBe(beforeTo);
+    }
   });
 
   it('a real drag owns pointer selection and suppresses the compatibility mouse sequence', async () => {
@@ -751,18 +759,20 @@ describe('text editor pointer hit-testing', () => {
     const host = view.dom.parentElement as HTMLElement;
     stubHostGeometry(host, view.dom as HTMLElement);
 
-    const pointerDown = firePointer(
+    const pointerDown = firePointerAtLocalPoint(
+      host,
       view.dom,
       'pointerdown',
-      atZoom(1),
-      atZoom(5),
+      1,
+      5,
     );
-    firePointer(host, 'pointermove', atZoom(150), atZoom(5));
+    firePointerAtLocalPoint(host, host, 'pointermove', 150, 5);
     const expectedAnchor = view.state.selection.anchor;
     const expectedHead = view.state.selection.head;
-    expect(expectedAnchor).not.toBe(expectedHead);
+    expect(expectedAnchor).toBe(1);
+    expect(expectedHead).toBeGreaterThan(expectedAnchor);
 
-    firePointer(host, 'pointerup', atZoom(150), atZoom(5));
+    firePointerAtLocalPoint(host, host, 'pointerup', 150, 5);
 
     expect(pointerDown.defaultPrevented).toBe(true);
     expect(view.state.selection.anchor).toBe(expectedAnchor);

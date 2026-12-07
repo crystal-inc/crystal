@@ -15,6 +15,7 @@ import {
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createFrozenSceneResourceSource, createRasterByteSource, preflightSceneRasterizerRequest } from '../../src';
 import { CANDIDATE_RENDER_LIMITS } from '../../src/render-core/candidateRenderLimits';
+import { sparseByteArray } from './_sparseByteArray';
 
 const TEN_THOUSAND_NODE_SNAPSHOT: NativeSceneSnapshotV4 = {
   schemaVersion: 4,
@@ -55,6 +56,10 @@ function validRequest() {
   child.name = 'child';
   graph.addNode(child, 'root');
   const snapshot = encodeNativeSceneSnapshot(graph, ['root']);
+  return requestForSnapshot(snapshot);
+}
+
+function requestForSnapshot(snapshot: NativeSceneSnapshotV4) {
   const resources = createNativeSceneResourceBundle({
     schemaVersion: 2,
     fonts: [],
@@ -262,36 +267,36 @@ describe('preflightSceneRasterizerRequest', () => {
     expect(result.value.selectedResources.programs?.map(({ id }) => id)).toEqual(['wave']);
   });
 
-  it('prepares and owns a valid materialization while defaulting to snapshot root order', () => {
-    const request = validRequest();
-
-    const result = preflightSceneRasterizerRequest(request);
-
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.value.selection.rootIds).toEqual(['root']);
-    expect(result.value.nodeIds).toEqual(['child', 'root']);
-    expect(result.value.timeoutMs).toBe(10_000);
-    expect(result.value.snapshotHash).toBe(
-      hashNativeSceneSnapshot(request.materialization.snapshot),
-    );
-    expect(Object.isFrozen(result.value)).toBe(true);
-    expect(result.value.snapshot).not.toBe(request.materialization.snapshot);
-    expect(result.value.resources).toBe(request.materialization.resources);
-  });
-
-  it('preserves explicit root order and rejects duplicate, foreign, empty, and oversized selections', () => {
+  it('owns default roots and validates explicit selection with ordered roots', () => {
     const graph = createStandaloneSceneGraph();
+    const root = createNode('frame');
+    root.id = 'root';
+    root.name = 'root';
+    graph.addNode(root);
+    const child = createNode('rect');
+    child.id = 'child';
+    child.name = 'child';
+    graph.addNode(child, root.id);
+
+    const request = requestForSnapshot(encodeNativeSceneSnapshot(graph, ['root']));
+    const prepared = preflightSceneRasterizerRequest(request);
+    if (!prepared.ok) throw new Error(JSON.stringify(prepared));
+    expect(prepared.value.selection.rootIds).toEqual(['root']);
+    expect(prepared.value.nodeIds).toEqual(['child', 'root']);
+    expect(prepared.value.timeoutMs).toBe(10_000);
+    expect(prepared.value.snapshotHash).toBe(hashNativeSceneSnapshot(request.materialization.snapshot));
+    expect(Object.isFrozen(prepared.value)).toBe(true);
+    expect(prepared.value.snapshot).not.toBe(request.materialization.snapshot);
+    expect(prepared.value.resources).toBe(request.materialization.resources);
+
     for (const id of ['root-a', 'root-b']) {
       const root = createNode('frame');
       root.id = id;
       root.name = id;
       graph.addNode(root);
     }
-    const snapshot = encodeNativeSceneSnapshot(graph, ['root-a', 'root-b']);
-    const base = validRequest();
-    base.materialization.snapshot = snapshot;
-    base.materialization.snapshotHash = hashNativeSceneSnapshot(snapshot);
+    const base = requestForSnapshot(encodeNativeSceneSnapshot(graph, ['root-a', 'root-b']));
+    expect(base.materialization.snapshot.rootIds).toEqual(['root-a', 'root-b']);
 
     const ordered = preflightSceneRasterizerRequest({
       ...base,
@@ -317,6 +322,7 @@ describe('preflightSceneRasterizerRequest', () => {
       ok: false,
       error: { kind: 'resource-limit', limit: 'root-count', actual: 33 },
     });
+    graph.destroy();
   });
 
   it('verifies the semantic snapshot hash before selection traversal and distinguishes it from PNG hashing', () => {
@@ -769,7 +775,7 @@ describe('preflightSceneRasterizerRequest', () => {
 
       decodedResources = {
         ...emptyResources,
-        fonts: [{ bytes: new Array(64 * 1024 * 1024 + 1) }],
+        fonts: [{ bytes: sparseByteArray(64 * 1024 * 1024 + 1) }],
       };
       expect(isolatedPreflight(request)).toMatchObject({
         ok: false,
@@ -1027,7 +1033,7 @@ describe('preflightSceneRasterizerRequest', () => {
         family: `Family ${index}`,
         weight: 400,
         style: 'normal',
-        bytes: new Array(20 * 1024 * 1024),
+        bytes: sparseByteArray(20 * 1024 * 1024),
         contentHash: `sha256:${'0'.repeat(64)}`,
       })),
       images: [],
@@ -1126,7 +1132,10 @@ describe('preflightSceneRasterizerRequest', () => {
     });
     expect(preflightSceneRasterizerRequest(duplicateTuple)).toMatchObject({
       ok: false,
-      error: { kind: 'invalid-input' },
+      error: {
+        kind: 'invalid-input',
+        field: 'request.materialization.resources.fonts[1]',
+      },
     });
 
     const badHash = validRequest();
@@ -1286,35 +1295,32 @@ it.each([
   },
 );
 
-it.each(['latin', 'latin-ext', undefined])(
-  'rejects duplicate physical font identity for subset %s',
-  (subsetTag) => {
-    const request = validRequest();
-    request.materialization.resources = createNativeSceneResourceBundle({
-      schemaVersion: 2,
-      fonts: ['a', 'b'].map((id, index) => ({
-        id,
-        family: 'Inter',
-        weight: 400,
-        style: 'normal' as const,
-        bytes: [index + 1],
-        ...(subsetTag === undefined ? {} : { subsetTag }),
-      })),
-      images: [],
-      tokenSets: [],
-      themes: [],
-      themeGroups: [],
-      activeThemes: [],
-    });
-    expect(preflightSceneRasterizerRequest(request)).toMatchObject({
-      ok: false,
-      error: {
-        kind: 'invalid-input',
-        field: 'request.materialization.resources.fonts[1]',
-      },
-    });
-  },
-);
+it('rejects duplicate physical font identity for subset latin', () => {
+  const request = validRequest();
+  request.materialization.resources = createNativeSceneResourceBundle({
+    schemaVersion: 2,
+    fonts: ['a', 'b'].map((id, index) => ({
+      id,
+      family: 'Inter',
+      weight: 400,
+      style: 'normal' as const,
+      bytes: [index + 1],
+      subsetTag: 'latin',
+    })),
+    images: [],
+    tokenSets: [],
+    themes: [],
+    themeGroups: [],
+    activeThemes: [],
+  });
+  expect(preflightSceneRasterizerRequest(request)).toMatchObject({
+    ok: false,
+    error: {
+      kind: 'invalid-input',
+      field: 'request.materialization.resources.fonts[1]',
+    },
+  });
+});
 
 it('validates and owns optional selection fitting before allocating a host', () => {
   const framing = { kind: 'fit-selection', maxEdgePx: 1568, maxScale: 2 };

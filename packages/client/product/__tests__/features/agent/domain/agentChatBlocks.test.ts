@@ -63,34 +63,46 @@ describe('agent chat work blocks', () => {
     expect(blocks[2]).toBe(items[3]);
   });
 
-  it.each(['look', 'native:codex:view_image'])(
-    'keeps %s outside tool groups and starts a new group after it',
-    (name) => {
-      const preview = { ...tool('preview'), name, label: 'Viewed an image' };
-      const secondPreview = { ...preview, key: 'preview-2' };
-      const items = [
-        tool('read'),
-        tool('edit'),
-        preview,
-        secondPreview,
-        tool('guide'),
-        text('answer'),
-      ];
-      const blocks = buildAgentChatBlocks(items);
-      expect(blocks.map((block) => block.key)).toEqual([
-        'work:read',
-        'preview',
-        'preview-2',
-        'work:guide',
-        'answer',
-      ]);
-      expect(blocks[0]).toMatchObject({ items: [items[0], items[1]] });
-      expect(blocks[1]).toBe(preview);
-      expect(blocks[2]).toBe(secondPreview);
-      expect(blocks[3]).toMatchObject({ items: [items[4]] });
-      expect(blocks[4]).toBe(items[5]);
-    },
-  );
+  it('keeps both image inspection tools outside work groups', () => {
+    const read = tool('read');
+    const edit = tool('edit');
+    const look = { ...tool('look'), name: 'look', label: 'Viewed an image' };
+    const secondLook = { ...look, key: 'look-2' };
+    const middle = { ...tool('middle'), name: 'measure' };
+    const native = { ...look, key: 'native', name: 'native:codex:view_image' };
+    const secondNative = { ...native, key: 'native-2' };
+    const guide = tool('guide');
+    const answer = text('answer');
+    const blocks = buildAgentChatBlocks([
+      read,
+      edit,
+      look,
+      secondLook,
+      middle,
+      native,
+      secondNative,
+      guide,
+      answer,
+    ]);
+    expect(blocks.map(({ key }) => key)).toEqual([
+      'work:read',
+      'look',
+      'look-2',
+      'work:middle',
+      'native',
+      'native-2',
+      'work:guide',
+      'answer',
+    ]);
+    expect(blocks[0]).toMatchObject({ items: [read, edit] });
+    expect(blocks[1]).toBe(look);
+    expect(blocks[2]).toBe(secondLook);
+    expect(blocks[3]).toMatchObject({ items: [middle] });
+    expect(blocks[4]).toBe(native);
+    expect(blocks[5]).toBe(secondNative);
+    expect(blocks[6]).toMatchObject({ items: [guide] });
+    expect(blocks[7]).toBe(answer);
+  });
 
   it('keeps the disclosure identity when a tool completes or another tool is appended', () => {
     const first = buildAgentChatBlocks([tool('a')])[0]!;
@@ -128,40 +140,50 @@ describe('agent chat work blocks', () => {
 });
 
 describe('consecutive tool groups', () => {
-  it.each([
-    'guide',
-    'search_images',
-    'look',
-    'edit',
-    'read',
-    'native:codex:exec_command',
-    'custom_tool',
-  ])(
-    'groups exact consecutive %s calls, retaining every call and a stable first-call key',
-    (name) => {
-      const first = {
-        ...tool('first'),
-        name,
-        label: 'First subject',
-        status: 'running' as const,
-      };
-      const second = { ...tool('second'), name, label: 'Second subject' };
-      const grouped = groupConsecutiveAgentTools([first, second]);
-      expect(grouped).toEqual([
-        { kind: 'tool-group', key: 'tools:first', items: [first, second] },
-      ]);
-      const updated = groupConsecutiveAgentTools([
+  it('groups exact repeated tool names and keeps first-call identity through completion', () => {
+    const names = [
+      'guide',
+      'search_images',
+      'look',
+      'edit',
+      'read',
+      'native:codex:exec_command',
+      'custom_tool',
+    ];
+    const calls = names.map(
+      (name) => [
+        {
+          ...tool(`${name}:first`),
+          name,
+          label: 'First subject',
+          status: 'running' as const,
+        },
+        { ...tool(`${name}:second`), name, label: 'Second subject' },
+      ] as const,
+    );
+    const grouped = groupConsecutiveAgentTools(calls.flat());
+    expect(grouped).toEqual(
+      calls.map(([first, second]) => ({
+        kind: 'tool-group',
+        key: `tools:${first.key}`,
+        items: [first, second],
+      })),
+    );
+    for (const [index, [first]] of calls.entries()) {
+      const group = grouped[index];
+      if (group?.kind !== 'tool-group') throw new Error('Expected tool group');
+      expect(group.items[0]).toBe(first);
+    }
+
+    const updated = groupConsecutiveAgentTools(
+      calls.flatMap(([first, second]) => [
         { ...first, status: 'completed' as const },
         second,
-        { ...second, key: 'third' },
-      ]);
-      expect(updated[0]!.key).toBe(grouped[0]!.key);
-      expect(grouped[0]).toMatchObject({ items: [first, second] });
-      if (grouped[0]!.kind !== 'tool-group')
-        throw new Error('Expected tool group');
-      expect(grouped[0]!.items[0]).toBe(first);
-    },
-  );
+        { ...second, key: `${second.name}:third` },
+      ]),
+    );
+    expect(updated.map(({ key }) => key)).toEqual(grouped.map(({ key }) => key));
+  });
 
   it('seals runs at every message, notice, activity, child scope and different exact tool name', () => {
     const first = tool('first');

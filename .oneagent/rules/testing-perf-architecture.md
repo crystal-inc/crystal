@@ -3,6 +3,8 @@ name: "@repo/perf architecture"
 description: "Architecture and API docs for @repo/perf"
 globs: "testing/perf/**"
 applyTo: "testing/perf/**"
+paths:
+  - "testing/perf/**"
 ---
 
 # @repo/perf

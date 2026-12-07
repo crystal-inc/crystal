@@ -174,6 +174,9 @@ describe('Dashboard prompt', () => {
     expect(
       within(strip).getByRole('button', { name: 'Remove brief.png' }),
     ).toBeTruthy();
+    expect(
+      within(strip).getByRole('button', { name: 'Preview brief.png' }),
+    ).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Send' }));
 

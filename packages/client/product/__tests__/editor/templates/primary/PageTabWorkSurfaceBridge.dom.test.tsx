@@ -73,9 +73,16 @@ afterEach(() => {
 });
 
 describe('connectPageTabWorkSurfaceGeometry', () => {
-  it('publishes resize and strip-scroll geometry, then removes its listeners', () => {
+  it('updates for scroll, strip mutation and late font layout, then releases the geometry listeners', () => {
     const frames = installAnimationFrameQueue();
     vi.stubGlobal('ResizeObserver', ResizeObserverStub);
+    vi.stubGlobal('MutationObserver', MutationObserverStub);
+    const fonts = new EventTarget();
+    const originalFonts = Object.getOwnPropertyDescriptor(document, 'fonts');
+    Object.defineProperty(document, 'fonts', {
+      configurable: true,
+      value: fonts,
+    });
     const strip = document.createElement('div');
     strip.setAttribute('role', 'tablist');
     const candidate = document.createElement('span');
@@ -89,44 +96,84 @@ describe('connectPageTabWorkSurfaceGeometry', () => {
     frame.getBoundingClientRect = () =>
       DOMRect.fromRect({ x: 100, y: 42, width: 900, height: 600 });
     const onChange = vi.fn();
+    let disconnect: (() => void) | undefined;
 
-    const disconnect = connectPageTabWorkSurfaceGeometry(
-      candidate,
-      frame,
-      onChange,
-    );
-    frames.flush();
+    function settle() {
+      for (let index = 0; index < 14; index += 1) frames.flush();
+      expect(frames.pending()).toBe(0);
+    }
 
-    expect(onChange).toHaveBeenLastCalledWith(
-      expect.objectContaining({ left: 220, width: 120, height: 36 }),
-    );
-    expect(ResizeObserverStub.instances).toHaveLength(2);
-    expect(ResizeObserverStub.instances[0]?.observe.mock.calls).toEqual([
-      [candidate],
-      [strip],
-    ]);
-    expect(
-      ResizeObserverStub.instances[1]?.observe,
-    ).toHaveBeenCalledExactlyOnceWith(frame);
+    try {
+      disconnect = connectPageTabWorkSurfaceGeometry(
+        candidate,
+        frame,
+        onChange,
+      );
+      settle();
 
-    candidateLeft = 360;
-    strip.dispatchEvent(new Event('scroll'));
-    frames.flush();
+      expect(onChange).toHaveBeenLastCalledWith(
+        expect.objectContaining({ left: 220, width: 120, height: 36 }),
+      );
+      expect(ResizeObserverStub.instances).toHaveLength(2);
+      expect(ResizeObserverStub.instances[0]?.observe.mock.calls).toEqual([
+        [candidate],
+        [strip],
+      ]);
+      expect(
+        ResizeObserverStub.instances[1]?.observe,
+      ).toHaveBeenCalledExactlyOnceWith(frame);
 
-    expect(onChange).toHaveBeenLastCalledWith(
-      expect.objectContaining({ left: 260 }),
-    );
+      candidateLeft = 360;
+      strip.dispatchEvent(new Event('scroll'));
+      expect(onChange).toHaveBeenLastCalledWith(
+        expect.objectContaining({ left: 260 }),
+      );
+      expect(onChange).toHaveBeenCalledTimes(2);
+      expect(frames.pending()).toBe(0);
 
-    disconnect();
-    strip.dispatchEvent(new Event('scroll'));
+      expect(MutationObserverStub.instances).toHaveLength(1);
+      const mutationObserver = MutationObserverStub.instances[0]!;
+      candidateLeft = 390;
+      mutationObserver.callback([], mutationObserver);
+      settle();
+      expect(onChange).toHaveBeenLastCalledWith(
+        expect.objectContaining({ left: 290 }),
+      );
 
-    expect(frames.pending()).toBe(0);
-    expect(onChange).toHaveBeenCalledTimes(2);
-    expect(ResizeObserverStub.instances[0]?.disconnect).toHaveBeenCalledOnce();
-    expect(ResizeObserverStub.instances[1]?.disconnect).toHaveBeenCalledOnce();
+      // The FontFaceSet signal precedes application of the new glyph metrics.
+      fonts.dispatchEvent(new Event('loadingdone'));
+      frames.flush();
+      expect(onChange).toHaveBeenCalledTimes(3);
+      candidateLeft = 440;
+      frames.flush();
+      expect(onChange).toHaveBeenLastCalledWith(
+        expect.objectContaining({ left: 340 }),
+      );
+
+      disconnect();
+      disconnect = undefined;
+      candidateLeft = 460;
+      strip.dispatchEvent(new Event('scroll'));
+      fonts.dispatchEvent(new Event('loadingdone'));
+
+      expect(frames.pending()).toBe(0);
+      expect(onChange).toHaveBeenCalledTimes(4);
+      expect(ResizeObserverStub.instances[0]?.disconnect).toHaveBeenCalledOnce();
+      expect(ResizeObserverStub.instances[1]?.disconnect).toHaveBeenCalledOnce();
+      expect(mutationObserver.disconnect).toHaveBeenCalledOnce();
+    } finally {
+      disconnect?.();
+      strip.remove();
+      frame.remove();
+      if (originalFonts) {
+        Object.defineProperty(document, 'fonts', originalFonts);
+      } else {
+        Reflect.deleteProperty(document, 'fonts');
+      }
+    }
   });
 
-  it('reuses the tab cutout when only the work-surface frame resizes', () => {
+  it('reuses the cutout through frame-only and overlapping resize signals and reconciles the final tab position', async () => {
     vi.useFakeTimers();
     const frames = installAnimationFrameQueue();
     vi.stubGlobal('ResizeObserver', ResizeObserverStub);
@@ -137,59 +184,93 @@ describe('connectPageTabWorkSurfaceGeometry', () => {
     strip.append(candidate);
     document.body.append(strip, frame);
 
-    const candidateRect = vi.fn(() =>
-      DOMRect.fromRect({ x: 320, y: 0, width: 120, height: 42 }),
-    );
+    let candidateLeft = 320;
+    let frameLeft = 100;
     let frameWidth = 900;
+    const candidateRect = vi.fn(() =>
+      DOMRect.fromRect({ x: candidateLeft, y: 0, width: 120, height: 42 }),
+    );
     const frameRect = vi.fn(() =>
-      DOMRect.fromRect({ x: 100, y: 42, width: frameWidth, height: 600 }),
+      DOMRect.fromRect({ x: frameLeft, y: 42, width: frameWidth, height: 600 }),
     );
     candidate.getBoundingClientRect = candidateRect;
     frame.getBoundingClientRect = frameRect;
+
     const onChange = vi.fn();
+    let disconnect: (() => void) | undefined;
+    try {
+      disconnect = connectPageTabWorkSurfaceGeometry(
+        candidate,
+        frame,
+        onChange,
+      );
+      for (let index = 0; index < 14; index += 1) frames.flush();
+      expect(frames.pending()).toBe(0);
+      candidateRect.mockClear();
+      frameRect.mockClear();
 
-    const disconnect = connectPageTabWorkSurfaceGeometry(
-      candidate,
-      frame,
-      onChange,
-    );
-    for (let index = 0; index < 14; index += 1) frames.flush();
-    candidateRect.mockClear();
-    frameRect.mockClear();
+      frameWidth = 840;
+      const frameObserver = ResizeObserverStub.instances[1]!;
+      frameObserver.callback([], frameObserver as unknown as ResizeObserver);
+      frames.flush();
 
-    frameWidth = 840;
-    const frameObserver = ResizeObserverStub.instances[1]!;
-    frameObserver.callback([], frameObserver as unknown as ResizeObserver);
-    frames.flush();
+      expect(candidateRect).not.toHaveBeenCalled();
+      expect(frameRect).toHaveBeenCalledOnce();
+      expect(onChange).toHaveBeenLastCalledWith(
+        expect.objectContaining({ frameWidth: 840, left: 220, width: 120 }),
+      );
 
-    expect(candidateRect).not.toHaveBeenCalled();
-    expect(frameRect).toHaveBeenCalledOnce();
-    expect(onChange).toHaveBeenLastCalledWith(
-      expect.objectContaining({ frameWidth: 840, left: 220, width: 120 }),
-    );
+      candidateRect.mockClear();
+      frameRect.mockClear();
+      frameWidth = 800;
+      const candidateObserver = ResizeObserverStub.instances[0]!;
+      candidateObserver.callback(
+        [],
+        candidateObserver as unknown as ResizeObserver,
+      );
+      frameObserver.callback([], frameObserver as unknown as ResizeObserver);
+      // The two observers deliver in one turn, prior to the candidate microtask.
+      await Promise.resolve();
+      frames.flush();
 
-    candidateRect.mockClear();
-    frameRect.mockClear();
-    frameWidth = 800;
-    const candidateObserver = ResizeObserverStub.instances[0]!;
-    candidateObserver.callback(
-      [],
-      candidateObserver as unknown as ResizeObserver,
-    );
-    frameObserver.callback([], frameObserver as unknown as ResizeObserver);
-    frames.flush();
+      expect(candidateRect).not.toHaveBeenCalled();
+      expect(frameRect).toHaveBeenCalledOnce();
+      expect(onChange).toHaveBeenLastCalledWith(
+        expect.objectContaining({ frameWidth: 800, left: 220, width: 120 }),
+      );
 
-    // A real panel drag can make both observers fire in the same rendering
-    // turn. The cached cutout still wins while the frame is moving.
-    expect(candidateRect).not.toHaveBeenCalled();
-    expect(frameRect).toHaveBeenCalledOnce();
+      vi.advanceTimersByTime(100);
+      frames.flush();
+      expect(candidateRect).toHaveBeenCalledOnce();
+      expect(frames.pending()).toBe(0);
 
-    vi.advanceTimersByTime(100);
-    frames.flush();
-    expect(candidateRect).toHaveBeenCalledOnce();
+      // The tab's position changes without a candidate ResizeObserver signal.
+      candidateLeft = 500;
+      frameLeft = 320;
+      candidateRect.mockClear();
+      onChange.mockClear();
+      frameObserver.callback([], frameObserver as unknown as ResizeObserver);
+      frames.flush();
 
-    disconnect();
-    vi.useRealTimers();
+      expect(candidateRect).not.toHaveBeenCalled();
+      expect(onChange).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ frameWidth: 800, left: 220, width: 120 }),
+      );
+
+      vi.advanceTimersByTime(100);
+      frames.flush();
+
+      expect(candidateRect).toHaveBeenCalledOnce();
+      expect(onChange).toHaveBeenCalledTimes(2);
+      expect(onChange).toHaveBeenLastCalledWith(
+        expect.objectContaining({ frameWidth: 800, left: 180, width: 120 }),
+      );
+    } finally {
+      disconnect?.();
+      strip.remove();
+      frame.remove();
+      vi.useRealTimers();
+    }
   });
 
   it('keeps the frame-local contour when the frame and tab translate together', () => {
@@ -237,162 +318,6 @@ describe('connectPageTabWorkSurfaceGeometry', () => {
 
     disconnect();
     vi.useRealTimers();
-  });
-
-  it('reconciles a tab position shift after a frame-only resize settles', () => {
-    vi.useFakeTimers();
-    const frames = installAnimationFrameQueue();
-    vi.stubGlobal('ResizeObserver', ResizeObserverStub);
-    const strip = document.createElement('div');
-    strip.setAttribute('role', 'tablist');
-    const candidate = document.createElement('span');
-    const frame = document.createElement('div');
-    strip.append(candidate);
-    document.body.append(strip, frame);
-
-    let candidateLeft = 320;
-    let frameLeft = 100;
-    const candidateRect = vi.fn(() =>
-      DOMRect.fromRect({ x: candidateLeft, y: 0, width: 120, height: 42 }),
-    );
-    const frameRect = vi.fn(() =>
-      DOMRect.fromRect({ x: frameLeft, y: 42, width: 900, height: 600 }),
-    );
-    candidate.getBoundingClientRect = candidateRect;
-    frame.getBoundingClientRect = frameRect;
-    const onChange = vi.fn();
-
-    const disconnect = connectPageTabWorkSurfaceGeometry(
-      candidate,
-      frame,
-      onChange,
-    );
-    for (let index = 0; index < 14; index += 1) frames.flush();
-    candidateRect.mockClear();
-    frameRect.mockClear();
-
-    // Opening a side panel moves both elements by different amounts without
-    // changing the tab's dimensions, so only the frame observer fires.
-    candidateLeft = 500;
-    frameLeft = 320;
-    const frameObserver = ResizeObserverStub.instances[1]!;
-    frameObserver.callback([], frameObserver as unknown as ResizeObserver);
-    frames.flush();
-
-    expect(candidateRect).not.toHaveBeenCalled();
-    expect(onChange).toHaveBeenLastCalledWith(
-      expect.objectContaining({ left: 220 }),
-    );
-
-    vi.advanceTimersByTime(100);
-    frames.flush();
-
-    expect(candidateRect).toHaveBeenCalledOnce();
-    expect(onChange).toHaveBeenLastCalledWith(
-      expect.objectContaining({ left: 180 }),
-    );
-
-    disconnect();
-    vi.useRealTimers();
-  });
-
-  it('recomputes geometry when the tab strip moves the candidate', () => {
-    const frames = installAnimationFrameQueue();
-    vi.stubGlobal('ResizeObserver', ResizeObserverStub);
-    vi.stubGlobal('MutationObserver', MutationObserverStub);
-    const strip = document.createElement('div');
-    strip.setAttribute('role', 'tablist');
-    const candidate = document.createElement('span');
-    const frame = document.createElement('div');
-    strip.append(candidate);
-    document.body.append(strip, frame);
-
-    let candidateLeft = 320;
-    candidate.getBoundingClientRect = () =>
-      DOMRect.fromRect({ x: candidateLeft, y: 0, width: 120, height: 42 });
-    frame.getBoundingClientRect = () =>
-      DOMRect.fromRect({ x: 100, y: 42, width: 900, height: 600 });
-    const onChange = vi.fn();
-
-    const disconnect = connectPageTabWorkSurfaceGeometry(
-      candidate,
-      frame,
-      onChange,
-    );
-    frames.flush();
-    expect(MutationObserverStub.instances).toHaveLength(1);
-
-    candidateLeft = 360;
-    const mutationObserver = MutationObserverStub.instances[0]!;
-    mutationObserver.callback([], mutationObserver);
-    frames.flush();
-
-    expect(onChange).toHaveBeenLastCalledWith(
-      expect.objectContaining({ left: 260 }),
-    );
-
-    disconnect();
-    expect(mutationObserver.disconnect).toHaveBeenCalledOnce();
-  });
-
-  it('recomputes geometry when a loaded font shifts the tab without resizing it', () => {
-    const frames = installAnimationFrameQueue();
-    vi.stubGlobal('ResizeObserver', ResizeObserverStub);
-    const fonts = new EventTarget();
-    const originalFonts = Object.getOwnPropertyDescriptor(document, 'fonts');
-    Object.defineProperty(document, 'fonts', {
-      configurable: true,
-      value: fonts,
-    });
-
-    try {
-      const strip = document.createElement('div');
-      strip.setAttribute('role', 'tablist');
-      const candidate = document.createElement('span');
-      const frame = document.createElement('div');
-      strip.append(candidate);
-      document.body.append(strip, frame);
-
-      let candidateLeft = 320;
-      candidate.getBoundingClientRect = () =>
-        DOMRect.fromRect({ x: candidateLeft, y: 0, width: 120, height: 42 });
-      frame.getBoundingClientRect = () =>
-        DOMRect.fromRect({ x: 100, y: 42, width: 900, height: 600 });
-      const onChange = vi.fn();
-
-      const disconnect = connectPageTabWorkSurfaceGeometry(
-        candidate,
-        frame,
-        onChange,
-      );
-      frames.flush();
-      expect(onChange).toHaveBeenLastCalledWith(
-        expect.objectContaining({ left: 220 }),
-      );
-
-      // FontFaceSet announces completion before the browser necessarily applies
-      // the new glyph metrics to the following layout frame.
-      fonts.dispatchEvent(new Event('loadingdone'));
-      frames.flush();
-      candidateLeft = 360;
-      frames.flush();
-
-      expect(onChange).toHaveBeenLastCalledWith(
-        expect.objectContaining({ left: 260 }),
-      );
-
-      disconnect();
-      candidateLeft = 380;
-      fonts.dispatchEvent(new Event('loadingdone'));
-
-      expect(frames.pending()).toBe(0);
-    } finally {
-      if (originalFonts) {
-        Object.defineProperty(document, 'fonts', originalFonts);
-      } else {
-        Reflect.deleteProperty(document, 'fonts');
-      }
-    }
   });
 
   it('recomputes geometry when a root class shifts the tab without resizing it', async () => {

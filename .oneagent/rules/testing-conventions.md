@@ -1,11 +1,69 @@
 ---
 name: "Testing conventions"
-description: "File-name suffixes, folder layout, and helper naming for test files across the monorepo"
-globs: "**/*.test.{ts,tsx}, **/__tests__/**/_*.ts"
-applyTo: "**/*.test.{ts,tsx}, **/__tests__/**/_*.ts"
+description: "What a test must check, when a test is redundant, and the file naming, layout and helper rules for tests across the monorepo"
+globs: "**/*.test.{ts,tsx}, **/__tests__/**/_*.ts, **/tests/**/*.rs"
+applyTo: "**/*.test.{ts,tsx}, **/__tests__/**/_*.ts, **/tests/**/*.rs"
+paths:
+  - "**/*.test.{ts,tsx}"
+  - "**/__tests__/**/_*.ts"
+  - "**/tests/**/*.rs"
 ---
 
 # Testing conventions
+
+## What a test is for
+
+A test earns its place by failing when behaviour someone relies on breaks.
+These rules apply to every unit, integration, invariant and DOM test, in
+TypeScript and in Rust. E2E specs have their own rules in `testing/e2e`.
+
+**Test behaviour at its owner, through its public surface.** Call the function,
+class, hook, module or crate API the rest of the code calls, and assert on what
+it returns, the state it leaves, or what a user sees. A test that reaches into
+private fields, counts internal calls or asserts the order of internal steps
+breaks on every refactor and catches nothing the behavioural test would miss.
+Test a rule once, at the module that owns it; callers that only pass it through
+do not test it again.
+
+**Every test must be able to fail for a real defect.** Before keeping a test,
+name the bug it would catch. A test is redundant when:
+
+- it asserts nothing a defect could change: only that a call does not throw,
+  that a value is defined, or that a mock was called with what the test just
+  passed it;
+- it tests the compiler, the framework or a dependency: a TypeScript type, a
+  Rust signature, a constant equal to itself, a re-export, a getter returning a
+  field, React rendering a prop;
+- it repeats another test: same behaviour, same boundary, different literal
+  values. Fold such cases into one table-driven test or one property;
+- it pins incidental output: a large snapshot or a full object compared field by
+  field when the behaviour is one field;
+- its mocks replace the code under test, so it only checks the mock.
+
+**Prefer fewer, stronger tests.**
+
+- One table-driven test over many near-copies.
+- A property (`*.invariants.test.ts`) over a list of examples when a rule holds
+  for every input.
+- One integration test through the real collaborators over unit tests of each
+  layer with the others mocked. Mock only at I/O boundaries: network, file
+  system, platform host, time.
+
+**Keep these even when coverage would not drop without them:**
+
+- a regression test for a bug that shipped, named for the behaviour it protects;
+- an invariant or property test that guards a documented rule;
+- an architecture or boundary test that enforces a rule from a README or a
+  `.oneagent/rules` file (import boundaries, layering);
+- a contract test at a wire, file-format or released-client boundary (see
+  `shipped-client-compatibility.md`).
+
+**How redundancy is measured.** A test may be removed when the package keeps at
+least 90% of its line and branch coverage AND the mutants it kills are killed
+by another test. Mutation testing runs Stryker for TypeScript and
+`cargo-mutants` for Rust: each makes small deliberate defects and reports which
+tests catch them. A test that catches no defect another test does not catch
+adds run time and maintenance but no protection.
 
 ## File-name suffixes
 
@@ -49,7 +107,7 @@ packages/renderer/__tests__/render-core/delta/
 **Shared invariant helpers** — when two or more features use the same arbitraries — live at the test root in a top-level `invariants/` folder:
 
 ```
-apps/web/__tests__/
+packages/client/product/__tests__/
 ├── invariants/
 │   └── _appArbitraries.ts                   ← shared by selection + component-system suites
 ├── editor/core/stores/
@@ -179,7 +237,7 @@ const { user, doc } = await renderWithDoc(<EditTokenModal ... />, {
 
 DOM tests run under `jsdom`, not `happy-dom`. happy-dom drops keystroke events when combined with `@testing-library/user-event` + React 19 controlled inputs (only the first character lands), making it unusable for typing-into-input flows.
 
-In `apps/web/vitest.config.ts` we use the `projects` API to assign `environment: 'jsdom'` for files matching `*.dom.test.tsx`, leaving everything else on `node`. (Replaces the deprecated `environmentMatchGlobs`, removed in vitest 4.)
+In `packages/client/product/vitest.config.ts` we use the `projects` API to assign `environment: 'jsdom'` for files matching `*.dom.test.tsx`, leaving everything else on `node`. (Replaces the deprecated `environmentMatchGlobs`, removed in vitest 4.)
 
 ```ts
 test: {
