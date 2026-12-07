@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { StrictMode, useState } from 'react';
 import { QueryClient } from '@tanstack/react-query';
 import { createAgentMetadataQueries } from '@/features/agent/queries/agentMetadataQueries';
 import {
@@ -18,6 +18,11 @@ import { useWorkSpace } from '@/features/editor/templates/primary/WorkSpaceConte
 import { WorkSpaceTokens } from '@/features/editor/templates/primary/WorkSpaceTokens';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useAgentChatCore } from '@/features/agent/hooks/useAgentChatCore';
+import { PendingPromptBridge } from '@/features/editor/templates/primary/PendingPromptBridge';
+import {
+  setPendingEditorPrompt,
+  takePendingEditorPrompt,
+} from '@/features/editor/core/pending-prompt/pendingEditorPrompt';
 
 const documentSync = vi.hoisted(() => ({
   current: null as null | { waitForReady(documentId: string): Promise<void> },
@@ -78,6 +83,37 @@ it('captures the chat launch before sync and does not send after navigation', as
   }
 });
 
+it('keeps the chat open for a prompt started while StrictMode replays the mount effects', async () => {
+  const fake = createFakeAgentSessionService();
+  // From the dashboard the catalog is loaded, so the prompt starts in the mount commit.
+  await fake.service.queries.client.fetchQuery(
+    fake.service.queries.modelsOptions(),
+  );
+  const { doc, rerender } = await renderWithProductData(<StrictMode />, {
+    agentService: fake.service,
+    setup: (doc) => setPendingEditorPrompt(doc.id, 'Build a landing page'),
+  });
+  try {
+    // Mounted into StrictMode as the apps mount the editor, so React replays
+    // this subtree's effects after the prompt has started.
+    rerender(
+      <StrictMode>
+        <WorkSpaceHarness>
+          <PendingPromptBridge />
+          <WorkSpaceProbe />
+        </WorkSpaceHarness>
+      </StrictMode>,
+    );
+    await waitFor(() => expect(view()).toMatch(/^chat:/));
+    expect(screen.getByRole('status', { name: 'Panel open' }).textContent).toBe(
+      'true',
+    );
+    expect(fake.service.createSession).toHaveBeenCalledOnce();
+  } finally {
+    takePendingEditorPrompt(doc.id);
+  }
+});
+
 async function render(
   fake = createFakeAgentSessionService(),
   initialSessionId?: string,
@@ -132,11 +168,13 @@ describe('work space value', () => {
     const createToken = await within(region).findByRole('button', {
       name: 'Create first token',
     });
-    expect(screen.getAllByRole('button', { name: 'Create first token' })).toEqual([
-      createToken,
-    ]);
+    expect(
+      screen.getAllByRole('button', { name: 'Create first token' }),
+    ).toEqual([createToken]);
     expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Open in manager' })).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Open in manager' }),
+    ).toBeNull();
     expect(screen.queryByRole('dialog', { name: 'Tokens manager' })).toBeNull();
 
     await user.click(components);
@@ -641,6 +679,57 @@ it('resets the selected chat when a restored library retains the physical docume
   expect(view()).toBe('chat:original-session');
   await user.click(screen.getByRole('button', { name: 'Restore library' }));
   expect(view()).toBe('new-chat');
+});
+
+it('shows a chat started before leaving the document once its session is created', async () => {
+  let release!: () => void;
+  documentSync.current = {
+    waitForReady: () =>
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+  };
+  function ScopedPanel() {
+    const doc = useWorkspaceDoc();
+    const [libraryId, setLibraryId] = useState('a');
+    return (
+      <WorkspaceDocumentBindingProvider
+        value={{
+          ref: {
+            workspaceId: doc.id,
+            origin: { kind: 'local', accountId: 'owner', libraryId },
+          },
+        }}
+      >
+        <button onClick={() => setLibraryId(libraryId === 'a' ? 'b' : 'a')}>
+          Switch document
+        </button>
+        <WorkSpaceHarness>
+          <WorkSpaceProbe />
+        </WorkSpaceHarness>
+      </WorkspaceDocumentBindingProvider>
+    );
+  }
+  const fake = createFakeAgentSessionService();
+  const { user } = await renderWithProductData(<ScopedPanel />, {
+    agentService: fake.service,
+  });
+  await waitFor(() =>
+    expect(
+      screen.getByRole('status', { name: 'Can create chat' }).textContent,
+    ).toBe('true'),
+  );
+  await user.click(screen.getByRole('button', { name: 'Probe start chat' }));
+  await user.click(screen.getByRole('button', { name: 'Switch document' }));
+  expect(view()).toBe('new-chat');
+  await act(async () => release());
+  await waitFor(() => expect(fake.service.sendMessage).toHaveBeenCalled());
+  expect(view()).toBe('new-chat');
+  await user.click(screen.getByRole('button', { name: 'Switch document' }));
+  await waitFor(() => expect(view()).toMatch(/^chat:/));
+  expect(screen.getByRole('status', { name: 'Panel open' }).textContent).toBe(
+    'true',
+  );
 });
 
 function RemountPanelProbe() {
