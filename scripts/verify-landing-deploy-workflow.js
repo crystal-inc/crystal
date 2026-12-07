@@ -69,7 +69,7 @@ assert.match(
   deployBlock,
   /wrangler d1 migrations apply crystal-waitlist --remote --config wrangler\.jsonc/,
 );
-assert.match(deployBlock, /cloudflare\/wrangler-action@v4/);
+assert.match(deployBlock, /cloudflare\/wrangler-action@[0-9a-f]{40} # v4/);
 assert.match(deployBlock, /secrets\.CLOUDFLARE_ACCOUNT_ID/);
 assert.match(deployBlock, /secrets\.CLOUDFLARE_API_TOKEN/);
 assert.match(deployBlock, /workingDirectory:\s+apps\/landing/);
