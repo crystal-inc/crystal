@@ -294,11 +294,13 @@ impl OutputHistory {
                 }
                 // Shown as completed, a frame must not carry the display away
                 // from the requested camera: a late frame of a reversed zoom
-                // would pulse it.
+                // would pulse it. A request older than the frame no longer
+                // stands for the camera (offers are sent only mid-commit).
                 if !latest.order.native_tail {
-                    return visible.is_none_or(|previous| {
-                        output.pose.lies_between(previous.pose, latest.pose)
-                    });
+                    return latest.order < output.order
+                        || visible.is_none_or(|previous| {
+                            output.pose.lies_between(previous.pose, latest.pose)
+                        });
                 }
                 // Only a native position already shown or submitted can be
                 // rewound. A later mailbox request did not move those pixels.
@@ -1229,6 +1231,35 @@ mod tests {
                 Some(back),
             );
             assert!(history.permits(settled, Some(back), mode));
+        }
+    }
+
+    #[test]
+    fn a_newer_frame_presents_when_the_last_request_is_stale() {
+        // The host offers a request only while a frame commit is in flight, so
+        // an idle zoom or resize lands with the last offer still at 1.5.
+        let pose = |scale, width| CameraPose::new([0., 0., scale, width, 16., 1.]).unwrap();
+        for (mode, next) in [
+            (PanOnly, pose(1., 16.)),
+            (Unavailable, pose(1., 16.)),
+            (PanAndZoom, pose(1.5, 24.)),
+        ] {
+            let stale = ProjectionRequest {
+                pose: pose(1.5, 16.),
+                ..request(2, 0.)
+            };
+            let shown = SceneSnapshot {
+                pose: stale.pose,
+                ..snapshot(1, 2, 0.)
+            };
+            let mut history = OutputHistory::default();
+            let shown = history.submit(FrameOutput::exact(shown, Some(stale)));
+            history.complete(shown, true);
+            let idle = SceneSnapshot {
+                pose: next,
+                ..snapshot(2, 3, 0.)
+            };
+            assert!(history.permits(FrameOutput::exact(idle, Some(stale)), Some(stale), mode));
         }
     }
 
