@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { LocalAgentEditorRequestError } from '@repo/product/platform';
 import { installDevTrace } from '@repo/shared';
 import { createNativeLocalAgentHost } from '../../src/host/localAgent';
-import { receiveLookResponseBytes, wantsLookResponseBytes } from '../../src/host/agent-look/lookResponseWire';
+import { receiveLookResponseBytes, wantsLookResponseBytes } from '../../src/host/detached-render-worker/lookResponseWire';
 
 type Listener = { onmessage: (value: unknown) => void };
 

@@ -15,6 +15,15 @@ export function getWorkspaceDocumentImageReader(
   return imageReaders.get(doc);
 }
 
+/** An image's bytes for `doc`: through its registered reader, else from the document itself. */
+export function readWorkspaceDocumentImage(
+  doc: WorkspaceDoc,
+  key: string,
+): Promise<Uint8Array | null> {
+  const reader = imageReaders.get(doc);
+  return reader ? reader(key) : doc.loadImage(key);
+}
+
 export function getWorkspaceDocumentRef(doc: object): WorkspaceRef | undefined {
   return references.get(doc);
 }

@@ -1,23 +1,33 @@
 import { invoke } from '@tauri-apps/api/core';
 import { createSameOriginModuleWorker } from '@repo/product/platform';
-import type { RenderLookOffThread } from '@repo/product/agent-look';
+import type { DetachedRenderJob, RenderDetachedOffThread } from '@repo/product/detached-render';
 import { defaultWorkspaceBackend } from '@repo/workspace';
-import { answerLookCall, type LookMessage, type LookOperation, type LookStart } from './lookWorkerProtocol';
+import {
+  answerRenderCall,
+  type DetachedRenderMessage,
+  type DetachedRenderOperation,
+  type DetachedRenderStart,
+  type DetachedRenderWorkerResult,
+} from './detachedRenderWorkerProtocol';
 import { getCompiledMeasurementModule } from '../render-core/textMeasurementCore';
 import { wantsLookResponseBytes, receiveLookResponseBytes } from './lookResponseWire';
-import { createLookNativeSession } from './lookNativeSession';
-import workerUrl from './look.worker.ts?worker&url';
+import { createDetachedRenderNativeSession } from './detachedRenderNativeSession';
+import workerUrl from './detachedRender.worker.ts?worker&url';
 
-type WorkerResult = Awaited<ReturnType<RenderLookOffThread>>;
-const unavailable = (): WorkerResult => ({
-  op: 'render', ok: false, reason: 'renderer-unavailable',
+type WorkerResult = DetachedRenderWorkerResult;
+const unavailable = (job: DetachedRenderJob): WorkerResult => ({
+  op: job.op, ok: false, reason: 'renderer-unavailable',
   detail: 'The isolated rendering worker is unavailable.',
 });
-const DEV_MODULE = './look.worker.ts';
+const DEV_MODULE = './detachedRender.worker.ts';
 
-/** At most one look renders at a time. Jobs waiting for admission allocate neither workers nor native surfaces. */
-export function createNativeAgentLook(
-  start = () => createSameOriginModuleWorker(new URL(import.meta.env.DEV ? DEV_MODULE : workerUrl, import.meta.url), 'agent-look'),
+/**
+ * The host's one integration point for rendering away from the editor's thread: every detached
+ * render job (a look, an export) runs in this worker, one at a time. Jobs waiting for admission
+ * allocate neither workers nor native surfaces.
+ */
+export function createNativeDetachedRender(
+  start = () => createSameOriginModuleWorker(new URL(import.meta.env.DEV ? DEV_MODULE : workerUrl, import.meta.url), 'detached-render'),
   nativeInvoke = (command: string, args: unknown) => invoke(command, args as Parameters<typeof invoke>[1]),
 ) {
   let worker: Worker | undefined;
@@ -31,7 +41,7 @@ export function createNativeAgentLook(
     ready = false;
   };
 
-  const run: RenderLookOffThread = async (request, editor, signal, observe) => {
+  const run: RenderDetachedOffThread = async (job, editor, signal, observe) => {
     signal.throwIfAborted();
     if (busy) await new Promise<void>((resolve, reject) => {
       const admit = () => {
@@ -47,31 +57,33 @@ export function createNativeAgentLook(
     });
     busy = true;
     const channel = new MessageChannel();
-    const session = createLookNativeSession(nativeInvoke);
+    const session = createDetachedRenderNativeSession(nativeInvoke);
     const lifetime = new AbortController();
     const bounded = AbortSignal.any([signal, lifetime.signal]);
     let cancel: (() => void) | undefined;
     try {
       signal.throwIfAborted();
-      try { worker ??= start(); } catch { return unavailable(); }
+      try { worker ??= start(); } catch { return unavailable(job); }
       const target = worker;
       const result = await new Promise<WorkerResult>((resolve, reject) => {
         cancel = () => reject(signal.reason);
         signal.addEventListener('abort', cancel, { once: true });
         target.onerror = (event) => {
           if (ready) reject(new Error(event.message || 'Look worker failed'));
-          else { retire(); resolve(unavailable()); }
+          else { retire(); resolve(unavailable(job)); }
         };
         target.onmessageerror = () => reject(new Error('Invalid look worker message'));
         const begin = () => {
-          target.postMessage({ request, backend: defaultWorkspaceBackend(), encodeResponse: wantsLookResponseBytes(request), observe: !!observe } satisfies LookStart, [channel.port2]);
+          const encodeResponse = job.op === 'render' && wantsLookResponseBytes(job);
+          target.postMessage({ job, backend: defaultWorkspaceBackend(), encodeResponse, observe: !!observe } satisfies DetachedRenderStart, [channel.port2]);
         };
         channel.port1.onmessageerror = () => reject(new Error('Invalid look result'));
-        channel.port1.onmessage = ({ data, ports }: MessageEvent<LookMessage>) => {
+        channel.port1.onmessage = ({ data, ports }: MessageEvent<DetachedRenderMessage>) => {
           if (bounded.aborted) return;
           switch (data.type) {
             case 'result':
-              if (data.json) receiveLookResponseBytes(request, data.result, data.json);
+              if (data.json && job.op === 'render' && data.result.op === 'render')
+                receiveLookResponseBytes(job, data.result, data.json);
               resolve(data.result);
               break;
             case 'failed': reject(new Error(data.detail)); break;
@@ -79,7 +91,7 @@ export function createNativeAgentLook(
               try { observe?.(data.event); } catch { /* Diagnostics do not control the request. */ }
               break;
             case 'call':
-              answerLookCall(ports[0]!, () => service(data.operation),
+              answerRenderCall(ports[0]!, () => service(data.operation),
                 value => value instanceof ArrayBuffer ? [value] : []);
               break;
           }
@@ -89,7 +101,7 @@ export function createNativeAgentLook(
           // The helper request owns the deadline, including worker boot.
           target.onmessage = ({ data }: MessageEvent<{ ready: boolean }>) => {
             if (typeof data?.ready !== 'boolean') return;
-            if (!data.ready) { retire(); resolve(unavailable()); return; }
+            if (!data.ready) { retire(); resolve(unavailable(job)); return; }
             ready = true;
             try { begin(); } catch (error) { reject(error); }
           };
@@ -116,7 +128,7 @@ export function createNativeAgentLook(
       }
     }
 
-    async function service(operation: LookOperation): Promise<unknown> {
+    async function service(operation: DetachedRenderOperation): Promise<unknown> {
       bounded.throwIfAborted();
       switch (operation.kind) {
         case 'measurement-module': return getCompiledMeasurementModule();
@@ -147,4 +159,4 @@ export function createNativeAgentLook(
   };
 }
 
-export const nativeAgentLook = createNativeAgentLook();
+export const nativeDetachedRender = createNativeDetachedRender();

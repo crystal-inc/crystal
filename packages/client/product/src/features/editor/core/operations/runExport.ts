@@ -15,6 +15,15 @@ import { DEFAULT_EXPORT_LIMITS } from '@/features/editor/core/operations/exportP
 import { saveFile } from '@/platform/saveFile';
 import { exportFilename } from './exportFilename';
 import { resolveExportChannel, resolveExportSource } from './exportSource';
+import { effectiveExportReader } from './effectiveExportReader';
+import type { SceneGraph } from '@repo/engine/scene';
+import type { WorkspaceDoc } from '@repo/workspace';
+import { fromWorkspaceRenderScope, print } from '@repo/crystal-format';
+import {
+  detachedRenderDeps,
+  renderDetached,
+} from '@/features/detached-render/renderDetached';
+import { readWorkspaceDocumentImage } from '@/features/workspace-runtime/workspaceDocumentReferences';
 
 export interface RunExportInput {
   nodeId: string;
@@ -176,6 +185,16 @@ export interface ProducedExport {
 export interface ProduceExportOptions {
   /** Told, in user copy, why a failure happened (the editor shows a toast). */
   notice?: (message: string) => void;
+  /**
+   * Export from this page of `doc` instead of a canvas: SVG serializes the page's own graph,
+   * every other format is drawn by a detached render (`renderDetached`), so nothing needs to
+   * be on screen and no view changes. `signal` gives the render up.
+   */
+  page?: {
+    readonly doc: WorkspaceDoc;
+    readonly graph: SceneGraph;
+    readonly signal?: AbortSignal;
+  };
 }
 
 /**
@@ -190,7 +209,13 @@ export async function produceExport(
 ): Promise<OperationResult<ProducedExport>> {
   const notice = options.notice ?? (() => {});
   const { nodeId, setting } = input;
-  const { doc, canonicalGraph, graph } = resolveExportSource(canvas);
+  const { doc, canonicalGraph, graph } = options.page
+    ? {
+        doc: options.page.doc,
+        canonicalGraph: options.page.graph,
+        graph: effectiveExportReader(options.page.doc, options.page.graph),
+      }
+    : resolveExportSource(canvas);
   const node = graph.getNode(nodeId);
   if (!node) {
     return {
@@ -200,6 +225,9 @@ export async function produceExport(
   }
   const filename = exportFilename(node.name, setting);
 
+  if (setting.format !== 'svg' && options.page)
+    return produceDetachedExport(input, filename, options.page, notice);
+
   if (setting.format === 'svg') {
     const result = await serializeNodeToSvgWithImages(
       graph,
@@ -207,7 +235,7 @@ export async function produceExport(
       {
         text: createTextGeometryProvider(
           graph,
-          canvas ? canvas.getTextLayoutSource() : undefined,
+          canvas && !options.page ? canvas.getTextLayoutSource() : undefined,
         ),
         contentsOnly: setting.contentsOnly ?? true,
         scene: svgExportSceneContext(doc, canonicalGraph),
@@ -305,6 +333,63 @@ export async function produceExport(
     data: {
       filename,
       mimeType: MIME[setting.format],
+      bytes: result.bytes,
+      report: result.report,
+    },
+  };
+}
+
+/**
+ * A PNG, JPG or PDF of a node of a page no canvas has to show, drawn by a detached render of
+ * that node's design: the same scene, fonts, images and canonical layout a look draws, in a
+ * render-core of its own, off the editor's thread when the host has a worker.
+ */
+async function produceDetachedExport(
+  { nodeId, setting }: RunExportInput,
+  filename: string,
+  page: NonNullable<ProduceExportOptions['page']>,
+  notice: (message: string) => void,
+): Promise<OperationResult<ProducedExport>> {
+  const format = setting.format;
+  if (format === 'svg') throw new Error('SVG is serialized, not rendered');
+  const result = await renderDetached(
+    {
+      op: 'export',
+      documentId: page.doc.id,
+      crystal: print(fromWorkspaceRenderScope(page.doc, { rootIds: [nodeId] })),
+      rootId: nodeId,
+      format,
+      scale: setting.scale,
+      contentsOnly: setting.contentsOnly ?? true,
+    },
+    detachedRenderDeps({
+      images: async (key) =>
+        (await readWorkspaceDocumentImage(page.doc, key)) ?? undefined,
+      ...(page.signal ? { signal: page.signal } : {}),
+    }),
+  );
+  if (!result.ok) {
+    notice(`${format.toUpperCase()} export failed`);
+    return {
+      ok: false,
+      error: {
+        code:
+          result.reason === 'renderer-unavailable'
+            ? 'renderer-unavailable'
+            : result.reason === 'too-large'
+              ? 'export-resource-limit'
+              : format === 'pdf'
+                ? 'pdf-failed'
+                : 'raster-failed',
+        message: result.detail,
+      },
+    };
+  }
+  return {
+    ok: true,
+    data: {
+      filename,
+      mimeType: MIME[format],
       bytes: result.bytes,
       report: result.report,
     },

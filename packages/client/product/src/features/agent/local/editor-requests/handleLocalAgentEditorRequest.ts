@@ -4,10 +4,9 @@ import {
   type LocalAgentEditorRequest,
   type LocalAgentEditorResult,
 } from '@repo/api-contracts/local-ai/helper';
-import {
-  createSceneRasterizer,
-  type SceneRasterizerHostFactoryV1,
-  type SceneRasterizerV1,
+import type {
+  SceneRasterizerHostFactoryV1,
+  SceneRasterizerV1,
 } from '@repo/renderer';
 import {
   getActiveTextLayoutMetricsProvider,
@@ -15,17 +14,22 @@ import {
 } from '@repo/renderer/text-metrics';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { getClientHost, LocalAgentEditorRequestError } from '@/platform';
-import { getWorkspaceDocumentImageReader } from '@/features/workspace-runtime/workspaceDocumentReferences';
+import { readWorkspaceDocumentImage } from '@/features/workspace-runtime/workspaceDocumentReferences';
 import {
   collectUsedSceneFonts,
   editorFontResourceSource,
   type FontResourceSource,
-} from './localEditorFonts';
+} from '@/features/detached-render/scene/editorFonts';
 import { measureLocalGeometry, measureRevisionGeometry } from './measureLocalGeometry';
 import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
 import { mainCanvasSession } from '@/features/editor/core/workspace/currentMainCanvasSession';
 import { localAgentEditorWork } from './localAgentEditorWork';
-import { renderLocalLook } from './renderLocalLook';
+import {
+  editorDetachedRender,
+  renderDetached,
+  retainDetachedRender,
+} from '@/features/detached-render/renderDetached';
+import type { RenderDetachedOffThread } from '@/features/detached-render/detachedRenderJob';
 import { captureLocalPage } from './captureLocalPage';
 import { compileLocalPrograms } from './compileLocalPrograms';
 import { untilAborted } from '../untilAborted';
@@ -48,7 +52,8 @@ export interface LocalAgentEditorRequestDeps {
   findDocument(documentId: string): WorkspaceDoc | undefined;
   /** The canvas's canonical text metrics, read per request; `null` until it is ready. */
   provider(): TextLayoutMetricsProvider | null;
-  renderAgentLook?: ClientHost['renderAgentLook'];
+  /** The host's worker for rendering away from the editor's thread, if it has one. */
+  renderDetached?: RenderDetachedOffThread;
   measureAgentGeometry?: ClientHost['measureAgentGeometry'];
   rasterizer(): SceneRasterizerV1;
   /** The host's program compile check, if it has one. */
@@ -196,12 +201,11 @@ async function answer(
       liveCanvas: requestSnapshotOnly ? undefined : deps.canvas?.(doc),
     });
   }
-  const reader = getWorkspaceDocumentImageReader(doc);
-  const loadImage = (key: string) => reader ? reader(key) : doc.loadImage(key);
-  return renderLocalLook(request, {
+  const loadImage = (key: string) => readWorkspaceDocumentImage(doc, key);
+  return renderDetached(request, {
     get provider() { return deps.provider(); },
     get rasterizer() { return deps.rasterizer(); },
-    renderOffThread: deps.renderAgentLook,
+    ...(deps.renderDetached ? { renderOffThread: deps.renderDetached } : {}),
     get liveCanvas() { return requestSnapshotOnly ? undefined : deps.canvas?.(doc); },
     observer,
     fonts: deps.fonts,
@@ -222,26 +226,25 @@ async function answer(
 export function retainLocalAgentEditorWork(): () => void {
   const host = getClientHost();
   const geometry = host.retainAgentGeometry?.(getActiveTextLayoutMetricsProvider());
-  const look = host.retainAgentLook?.();
-  return () => { geometry?.(); look?.(); };
+  const detached = retainDetachedRender();
+  return () => { geometry?.(); detached(); };
 }
 
 /** The editor's handler over its open local documents: canvas metrics, fonts and renderer. */
 export function createLocalAgentEditorRequestHandler(
   findDocument: (documentId: string) => WorkspaceDoc | undefined,
 ): LocalAgentEditorRequestHandler {
-  let rasterizer: SceneRasterizerV1 | undefined;
+  const detached = editorDetachedRender();
   const deps: LocalAgentEditorRequestDeps = {
     findDocument,
     provider: getActiveTextLayoutMetricsProvider,
-    renderAgentLook: getClientHost().renderAgentLook,
+    ...(detached.renderOffThread ? { renderDetached: detached.renderOffThread } : {}),
     measureAgentGeometry: getClientHost().measureAgentGeometry,
     canvas: (doc) => {
       const canvas = mainCanvasSession.read()?.session;
       return canvas?.document === doc ? canvas : undefined;
     },
-    rasterizer: () =>
-      (rasterizer ??= createSceneRasterizer(getClientHost().detachedRenderer)),
+    rasterizer: () => detached.rasterizer,
     compilePrograms: (registrations, signal) => {
       const detached = getClientHost().detachedRenderer;
       if (!detached.compilePrograms)

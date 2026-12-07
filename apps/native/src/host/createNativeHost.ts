@@ -398,15 +398,15 @@ export function createNativeHost(
       : {}),
     ...(options.enableLocalAi
       ? {
-          async renderAgentLook(...args: Parameters<NonNullable<ClientHost['renderAgentLook']>>) {
-            const { nativeAgentLook } = await import('./agent-look/nativeAgentLook');
-            return nativeAgentLook.run(...args);
+          async renderDetached(...args: Parameters<NonNullable<ClientHost['renderDetached']>>) {
+            const { nativeDetachedRender } = await import('./detached-render-worker/nativeDetachedRender');
+            return nativeDetachedRender.run(...args);
           },
-          retainAgentLook() {
+          retainDetachedRender() {
             let release: (() => void) | undefined;
             let released = false;
-            import('./agent-look/nativeAgentLook').then(({ nativeAgentLook }) => {
-              if (!released) release = nativeAgentLook.retain();
+            import('./detached-render-worker/nativeDetachedRender').then(({ nativeDetachedRender }) => {
+              if (!released) release = nativeDetachedRender.retain();
             }, () => {});
             return () => { released = true; release?.(); };
           },

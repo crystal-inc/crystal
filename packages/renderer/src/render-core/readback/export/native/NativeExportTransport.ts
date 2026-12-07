@@ -4,7 +4,7 @@ import type {
   ExportTransport,
   TransportOutcome,
 } from '../ExportTransport';
-import { decodePdfTerminalStatus } from '../pdfTerminalStatus';
+import { decodeNativePdfExportFrame } from './nativePdfExportFrame';
 import { decodeNativeRasterExportFrame } from './nativeRasterExportFrame';
 
 export type NativeExportInvoke = (
@@ -53,37 +53,6 @@ function remoteOutcome(value: unknown): TransportOutcome {
   return bytes
     ? decodeNativeRasterExportFrame(bytes)
     : { kind: 'failed', detail: 'native host returned a non-binary raster export response' };
-}
-
-/**
- * Split the native host's framed PDF response:
- * `[status: u8][report_len: u32 LE][report JSON, utf-8][pdf bytes]`.
- *
- * One call carries both because the report describes THAT export — a second
- * round trip could only describe a different one. `null` when the frame is too
- * short to be one, which the caller reads as an empty export rather than
- * guessing at the split.
- */
-function unframePdfExport(framed: Uint8Array): {
-  readonly status: number;
-  readonly reportJson: string;
-  readonly bytes: Uint8Array;
-} | null {
-  if (framed.byteLength < 5) return null;
-  const view = new DataView(
-    framed.buffer,
-    framed.byteOffset,
-    framed.byteLength,
-  );
-  const status = view.getUint8(0);
-  const reportLen = view.getUint32(1, true);
-  const bodyStart = 5 + reportLen;
-  if (bodyStart > framed.byteLength) return null;
-  return {
-    status,
-    reportJson: new TextDecoder().decode(framed.subarray(5, bodyStart)),
-    bytes: framed.slice(bodyStart),
-  };
 }
 
 export class NativeExportTransport implements ExportTransport {
@@ -208,36 +177,7 @@ export class NativeExportTransport implements ExportTransport {
     };
     const started = this.prepare ? this.prepare().then(begin) : begin();
     const result = started.then<TransportOutcome, TransportOutcome>(
-      (value) => {
-        const framed = bytesFrom(value);
-        const unframed = framed ? unframePdfExport(framed) : null;
-        if (!unframed) {
-          return {
-            kind: 'failed',
-            detail: 'native host returned a malformed PDF response',
-          };
-        }
-        const terminal = decodePdfTerminalStatus(unframed.status);
-        if (terminal.kind === 'completed') {
-          return unframed.bytes.length > 0
-            ? {
-                kind: 'completed',
-                bytes: unframed.bytes,
-                reportJson: unframed.reportJson,
-              }
-            : {
-                kind: 'failed',
-                detail: 'native host produced an empty PDF buffer',
-              };
-        }
-        return terminal.kind === 'error'
-          ? { ...terminal.outcome, reportJson: unframed.reportJson }
-          : {
-              kind: 'failed',
-              detail:
-                'native host PDF export returned an unknown terminal status',
-            };
-      },
+      decodeNativePdfExportFrame,
       (error) => {
         this.reportHostDeath(error);
         return {

@@ -25,12 +25,12 @@ export const ExportInputSchema = z
       .max(EXPORT_TOOL_LIMITS.maxTargets)
       .optional()
       .describe(
-        'Elements to export, each as its own file. They must be on the page the editor shows; call navigate with pageId first otherwise.',
+        'Elements to export, each as its own file, from any page of the document.',
       ),
     pageId: id
       .optional()
       .describe(
-        'Export every top-level element of this page instead (at most 16). It must be the page the editor shows.',
+        'Export every top-level element of this page instead (at most 16).',
       ),
     format: ExportFormatSchema,
     scale: z
@@ -79,7 +79,7 @@ export const ExportResultSchema = z.strictObject({
 export type ExportResult = z.infer<typeof ExportResultSchema>;
 
 export const EXPORT_DESCRIPTION =
-  'Export elements of the open document as PNG, JPG, SVG or PDF with Crystal’s own export. Pass nodeIds, or pageId for every top-level element of the shown page (other pages: navigate first). PNG/JPG come back as images, SVG as markup text; PDF, or any format with destination "save", goes to the user’s download/save flow. Images are limited to 4096×4096 device pixels and 4 MiB each; lower scale or use JPG when an export is refused.';
+  'Export elements of the open document as PNG, JPG, SVG or PDF with Crystal’s own export. Pass nodeIds from any page, or pageId for every top-level element of a page. Exporting never changes what the user sees. PNG/JPG come back as images, SVG as markup text; PDF, or any format with destination "save", goes to the user’s download/save flow. Images are limited to 4096×4096 device pixels and 4 MiB each; lower scale or use JPG when an export is refused.';
 export const EXPORT_TOOL = mcpToolDescriptor(
   'export',
   EXPORT_DESCRIPTION,

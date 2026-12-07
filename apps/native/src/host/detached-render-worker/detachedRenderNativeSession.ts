@@ -6,7 +6,7 @@ type Invoke = (command: string, args: unknown) => Promise<unknown>;
 const allowed = new Set<string>(Object.values(commands));
 
 /** The webview owns the worker's one native session, including a creation completing after worker loss. */
-export function createLookNativeSession(invoke: Invoke) {
+export function createDetachedRenderNativeSession(invoke: Invoke) {
   let session: string | null = null;
   let creating = false;
   let retired = false;
@@ -18,16 +18,16 @@ export function createLookNativeSession(invoke: Invoke) {
   };
   return {
     async invoke(command: string, args: unknown) {
-      if (retired || !allowed.has(command)) throw new Error('Unavailable look command');
+      if (retired || !allowed.has(command)) throw new Error('Unavailable detached render command');
       if (command === commands.createSession) {
-        if (creating || session !== null) throw new Error('Look already owns a session');
+        if (creating || session !== null) throw new Error('The render already owns a session');
         creating = true;
         try {
           const result = await invoke(command, {});
           session = extractDetachedSessionId(result);
           if (retired) {
             await destroy();
-            throw new Error('Look was cancelled');
+            throw new Error('The render was cancelled');
           }
           return result;
         } finally {
@@ -37,7 +37,7 @@ export function createLookNativeSession(invoke: Invoke) {
       const id = args instanceof Uint8Array && args.byteLength >= 8
         ? new DataView(args.buffer, args.byteOffset, args.byteLength).getBigUint64(0, true).toString()
         : typeof args === 'object' && args !== null && 'sessionId' in args ? args.sessionId : undefined;
-      if (!session || id !== session) throw new Error('Look does not own this session');
+      if (!session || id !== session) throw new Error('The render does not own this session');
       return command === commands.destroySession ? destroy() : invoke(command, args);
     },
     async dispose() {

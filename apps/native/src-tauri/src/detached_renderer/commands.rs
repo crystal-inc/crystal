@@ -98,6 +98,14 @@ struct ExportRequest {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PdfExportRequest {
+    session_id: String,
+    id: u32,
+    contents_only: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SelectionExportRequest {
     session_id: String,
     node_ids: Vec<u32>,
@@ -419,6 +427,24 @@ pub(crate) async fn detached_renderer_export_node(
     .await
     .map_err(|_| "detached-renderer: host-dead".to_owned())??;
     frame_detached_raster_export(bytes)
+}
+
+/// A settled session's node as a vector PDF, framed exactly as the main canvas's
+/// `export_node_pdf` answers: `[status u8][report_len u32 LE][report][pdf]`.
+#[tauri::command]
+pub(crate) async fn detached_renderer_export_node_pdf(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> Result<Response, String> {
+    let body: PdfExportRequest = json_body(&request)?;
+    let id = session_id(&body.session_id)?;
+    let registry = crate::detached_sessions_for_app_state(state.inner());
+    let outcome = tauri::async_runtime::spawn_blocking(move || {
+        registry.export_node_pdf(id, body.id, body.contents_only)
+    })
+    .await
+    .map_err(|_| "detached-renderer: host-dead".to_owned())??;
+    Ok(Response::new(crate::commands::frame_pdf_export(outcome)))
 }
 
 #[tauri::command]

@@ -10,6 +10,7 @@ import {
   type ExportResult,
 } from '@repo/api-contracts/mcp-host/editor-tools';
 import { encodeImageDataUrl } from '@repo/shared';
+import type { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
 import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
 import {
   produceExport,
@@ -24,7 +25,9 @@ import {
 } from './editorMcpTools';
 
 export interface ExportMcpToolDeps {
-  readonly session: CanvasSession;
+  readonly document: WorkspaceDoc;
+  /** The canvas showing this document, if any: a node on its page exports from what it draws. */
+  readonly session: CanvasSession | null;
   readonly produce?: typeof produceExport;
   readonly save?: (
     data: string | Uint8Array,
@@ -35,21 +38,23 @@ export interface ExportMcpToolDeps {
 
 const HINTS: Readonly<Record<string, string>> = {
   'export-resource-limit': 'Lower scale, use jpg, or export a smaller element.',
-  'renderer-unavailable':
-    'The canvas renderer is not ready; try again once the editor shows the page.',
+  'renderer-unavailable': 'The renderer is not ready; try again shortly.',
   'no-node': 'Check the id with read.',
 };
 
 /**
  * Crystal's own export (`produceExport`, the export panel's pipeline and its
- * resource limits) for an MCP agent. Nothing is written to the document. Inline
- * results are bounded so a call always fits the relay: images by bytes, SVG
- * markup by characters; PDF, which is neither, is only ever saved.
+ * resource limits) for an MCP agent, of any node of the document whatever the
+ * user is looking at: a node on the page the canvas shows exports from what it
+ * draws, any other from its page (`produceExport`'s page target). Nothing is
+ * written to the document and no view changes. Inline results are bounded so a
+ * call always fits the relay: images by bytes, SVG markup by characters; PDF,
+ * which is neither, is only ever saved.
  */
 export function createExportMcpTool(deps: ExportMcpToolDeps): EditorMcpTool {
   const produce = deps.produce ?? produceExport;
   const save = deps.save ?? saveFile;
-  const { session } = deps;
+  const { document: doc, session } = deps;
   return {
     descriptor: EXPORT_TOOL,
     async execute(input, context) {
@@ -60,31 +65,29 @@ export function createExportMcpTool(deps: ExportMcpToolDeps): EditorMcpTool {
         throw new McpToolError(
           'pdf-inline: a PDF cannot be returned inline. Pass destination "save", or export png/svg to inspect it.',
         );
-      if (session.signal.aborted || !session.binding.isCurrent())
-        throw new McpToolError('editor-closed: this canvas is not shown.');
-      const doc = session.document;
-      const graph = session.binding.getGraph();
+      if (doc.ydoc.isDestroyed)
+        throw new McpToolError('editor-closed: the document closed.');
       const nodeIds = request.pageId
         ? pageRoots(request.pageId)
         : request.nodeIds!;
+      const owners = new Map<string, WorkspacePage>();
       for (const nodeId of nodeIds) {
-        if (graph.getNode(nodeId)) continue;
         const owner = doc
           .getPages()
           .find((page) => page.sceneGraph.getNode(nodeId));
-        throw new McpToolError(
-          !owner
-            ? `missing-node: ${nodeId} does not exist in this document.`
-            : doc.getUserPages().includes(owner)
-              ? `not-on-shown-page: ${nodeId} is on page ${owner.name} (${owner.id}). Call navigate with that pageId, then export again.`
-              : `internal-page: ${nodeId} is on an internal page (${owner.name}) that is not shown to the user.`,
-        );
+        if (!owner)
+          throw new McpToolError(
+            `missing-node: ${nodeId} does not exist in this document.`,
+          );
+        owners.set(nodeId, owner);
       }
 
       const produced: { nodeId: string; name: string; file: ProducedExport }[] =
         [];
       for (const nodeId of nodeIds) {
         context.signal.throwIfAborted();
+        const owner = owners.get(nodeId)!;
+        const canvas = shownCanvas(owner);
         const result = await produce(
           {
             nodeId,
@@ -95,7 +98,16 @@ export function createExportMcpTool(deps: ExportMcpToolDeps): EditorMcpTool {
               contentsOnly: request.contentsOnly ?? true,
             },
           },
-          session,
+          canvas,
+          canvas
+            ? {}
+            : {
+                page: {
+                  doc,
+                  graph: owner.sceneGraph,
+                  signal: context.signal,
+                },
+              },
         );
         if (!result.ok)
           throw new McpToolError(
@@ -103,7 +115,7 @@ export function createExportMcpTool(deps: ExportMcpToolDeps): EditorMcpTool {
           );
         produced.push({
           nodeId,
-          name: graph.getNode(nodeId)?.name ?? nodeId,
+          name: owners.get(nodeId)!.sceneGraph.getNode(nodeId)?.name ?? nodeId,
           file: result.data!,
         });
       }
@@ -175,14 +187,20 @@ export function createExportMcpTool(deps: ExportMcpToolDeps): EditorMcpTool {
     },
   };
 
+  /** The canvas when it shows `page` now; it draws that page's nodes as the user sees them. */
+  function shownCanvas(page: WorkspacePage): CanvasSession | undefined {
+    return session &&
+      !session.signal.aborted &&
+      session.binding.isCurrent() &&
+      session.binding.getGraph() === page.sceneGraph
+      ? session
+      : undefined;
+  }
+
   function pageRoots(pageId: string): readonly string[] {
-    const page = session.document.getPage(pageId);
+    const page = doc.getPage(pageId);
     if (!page)
       throw new McpToolError(`missing-page: page ${pageId} does not exist.`);
-    if (page.sceneGraph !== session.binding.getGraph())
-      throw new McpToolError(
-        `not-on-shown-page: page ${page.name} is not shown. Call navigate with pageId ${pageId}, then export again.`,
-      );
     const roots = page.sceneGraph.getRootIds();
     if (roots.length === 0)
       throw new McpToolError(`nothing-to-export: page ${page.name} is empty.`);

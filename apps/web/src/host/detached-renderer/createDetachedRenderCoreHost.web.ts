@@ -897,12 +897,11 @@ export function createDetachedRenderCoreHost(
           );
         }
         assertCaptureReady();
-        if (options.format !== 'png') {
-          throw new Error('Detached root export supports PNG only.');
-        }
-        const signal = options.signal;
+        const signal = options.format === 'pdf' ? undefined : options.signal;
         if (signal) assertSignal(signal);
         const viewport = appliedViewport!;
+        // A PDF is resolution independent: only the viewport's framing applies to it.
+        const vector = options.format === 'pdf';
         const geometry = retainedGeometry.get(rootId);
         if (!geometry || !selectedRootIds.includes(rootId)) {
           throw new Error(
@@ -915,7 +914,7 @@ export function createDetachedRenderCoreHost(
           );
         }
         if (
-          options.scale !== viewport.scale ||
+          (options.format !== 'pdf' && options.scale !== viewport.scale) ||
           (options.contentsOnly ?? true) !== viewport.contentsOnly
         ) {
           throw new Error(
@@ -927,9 +926,10 @@ export function createDetachedRenderCoreHost(
           height: geometry.deviceHeight / viewport.scale,
         });
         if (
-          options.bounds === undefined ||
-          options.bounds.width !== alignedBounds.width ||
-          options.bounds.height !== alignedBounds.height
+          options.format !== 'pdf' &&
+          (options.bounds === undefined ||
+            options.bounds.width !== alignedBounds.width ||
+            options.bounds.height !== alignedBounds.height)
         ) {
           throw new Error(
             'Detached root export bounds do not match exact device geometry.',
@@ -948,31 +948,35 @@ export function createDetachedRenderCoreHost(
           );
           const result = await awaitOperation(
             Promise.resolve(
-              typedExportChannel.exportNode(rootId, {
-                ...options,
-                bounds: alignedBounds,
-              }),
+              typedExportChannel.exportNode(
+                rootId,
+                options.format === 'pdf'
+                  ? options
+                  : { ...options, bounds: alignedBounds },
+              ),
             ),
             signal,
           );
           assertCoreAvailable();
           if (signal) assertSignal(signal);
           if (!result.ok) return result;
-          if (!result.geometry)
-            throw new Error(
-              'Detached node export is missing final artifact geometry.',
-            );
-          retainedGeometry.set(
-            rootId,
-            Object.freeze(
-              resolveDetachedRasterPlacement(
-                registeredGraph!,
-                rootId,
-                result.geometry,
-                viewport.scale,
+          if (!vector) {
+            if (!result.geometry)
+              throw new Error(
+                'Detached node export is missing final artifact geometry.',
+              );
+            retainedGeometry.set(
+              rootId,
+              Object.freeze(
+                resolveDetachedRasterPlacement(
+                  registeredGraph!,
+                  rootId,
+                  result.geometry,
+                  viewport.scale,
+                ),
               ),
-            ),
-          );
+            );
+          }
           const bytes = new Uint8Array(result.bytes);
           if (signal) assertSignal(signal);
           const digest = `sha256:${sha256Bytes(bytes)}`;

@@ -13,7 +13,7 @@
     "./composition": "./src/composition.ts",
     "./createProductServices": "./src/createProductServices.ts",
     "./editor-engine": "./src/features/editor/core/engine/index.ts",
-    "./agent-look": "./src/features/agent/local/editor-requests/renderLocalLook.ts",
+    "./detached-render": "./src/features/detached-render/worker.ts",
     "./isolated-geometry": "./src/features/agent/local/editor-requests/measureIsolatedGeometry.ts",
     "./platform": "./src/platform/index.ts",
     "./env": "./src/env.ts",

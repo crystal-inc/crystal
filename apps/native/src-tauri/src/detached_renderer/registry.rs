@@ -3,10 +3,14 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 
 use render_core::native_api::{
-    RenderHost, RenderHostCancellation, RenderSettleError, RenderSettleEvidence, RenderSettleStatus,
+    PdfExportOutcome, RenderHost, RenderHostCancellation, RenderSettleError, RenderSettleEvidence,
+    RenderSettleStatus,
 };
 
 pub(crate) const MAX_DETACHED_RENDER_SESSIONS: usize = 4;
+/// render-core's raster export format codes a detached node export accepts.
+const RASTER_FORMAT_PNG: u32 = 0;
+const RASTER_FORMAT_JPG: u32 = 1;
 /// A viewport's WORLD size, which is not a surface: the surface it is drawn on
 /// is `ceil(world * scale)` device pixels, held to the surface limits by
 /// `validate_resize`. A tall page is drawn at a smaller scale, not refused.
@@ -181,6 +185,8 @@ pub(crate) trait DetachedHost: Send + 'static {
     fn export_selection(
         &self, node_ids: Vec<u32>, scale: f32, format: u32, quality: u32, contents_only: bool,
     ) -> Result<render_core::render::engine::RasterExportArtifact, String>;
+    /// The node's vector PDF, or the renderer's typed terminal failure.
+    fn export_node_pdf(&self, id: u32, contents_only: bool) -> Result<PdfExportOutcome, String>;
     fn shutdown(&mut self);
 }
 
@@ -342,6 +348,10 @@ impl DetachedHost for RenderHost {
             },
         ))?
         .ok_or_else(|| "detached-renderer: export-failed".to_owned())
+    }
+
+    fn export_node_pdf(&self, id: u32, contents_only: bool) -> Result<PdfExportOutcome, String> {
+        host_dead(RenderHost::export_node_pdf(self, id, contents_only))
     }
 
     fn shutdown(&mut self) {
@@ -1839,7 +1849,7 @@ impl<H: DetachedHost> DetachedRenderSessionRegistry<H> {
         if !(scale.is_finite()
             && 0.0 < scale
             && scale <= 8.0
-            && format == 0
+            && (format == RASTER_FORMAT_PNG || format == RASTER_FORMAT_JPG)
             && (1..=100).contains(&quality))
         {
             return Err(INVALID_PAYLOAD.to_owned());
@@ -1876,6 +1886,41 @@ impl<H: DetachedHost> DetachedRenderSessionRegistry<H> {
     }
 
     #[allow(clippy::too_many_arguments)]
+    /// One node of a settled session as a vector PDF. Resolution independent, so only the
+    /// applied viewport's `contents_only` must match; the scale does not apply.
+    pub(crate) fn export_node_pdf(
+        &self,
+        session_id: u64,
+        id: u32,
+        contents_only: bool,
+    ) -> Result<PdfExportOutcome, String> {
+        let session = self.session(session_id)?;
+        let token = Self::prepare_operation(
+            &session,
+            |phase| phase == SessionPhase::Full,
+            |state| {
+                state
+                    .viewport
+                    .is_some_and(|viewport| viewport.contents_only == Some(contents_only))
+            },
+        )?;
+        match Self::with_host(&session, |host| host.export_node_pdf(id, contents_only)) {
+            Ok(outcome) => {
+                Self::commit_operation(
+                    &session,
+                    token,
+                    |phase| phase == SessionPhase::Full,
+                    |_| {},
+                )?;
+                Ok(outcome)
+            }
+            Err(error) => {
+                Self::terminalize(&session, Some(token));
+                Err(error)
+            }
+        }
+    }
+
     pub(crate) fn export_selection(
         &self,
         session_id: u64,

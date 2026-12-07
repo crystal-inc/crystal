@@ -3,8 +3,8 @@ import { parse } from '@repo/crystal-format';
 import { buildRasterScene } from '@repo/design-render/rasterScene';
 import { createNativeSceneResourceBundle, encodeNativeSceneSnapshot, hashNativeSceneSnapshot } from '@repo/engine/serialization';
 import { preflightSceneRasterizerRequest } from '@repo/renderer';
-import { collectSceneFonts } from '@/features/agent/local/editor-requests/localEditorFonts';
-import { crystalPage } from './_fixtures';
+import { collectSceneFonts } from '@/features/detached-render/scene/editorFonts';
+import { crystalPage } from '../../agent/local/editor-requests/_fixtures';
 
 it('preserves both resident physical subsets that the same text tuple needs', async () => {
   const physicalFaces = ['latin', 'latin-ext'].map((subsetTag, index) => ({

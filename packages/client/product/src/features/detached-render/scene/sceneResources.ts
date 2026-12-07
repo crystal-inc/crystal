@@ -10,17 +10,17 @@ import {
   abortableWriteSlices,
   MAIN_THREAD_WRITE_SLICES,
 } from '@/shared/mainThreadWriteSlices';
-import type { LookPrograms } from './collectLookPrograms';
+import type { ScenePrograms } from './scenePrograms';
 import type { LocalEditorFontFace } from './sceneFonts';
 
-export type LookImageSource = Omit<NativeSceneImageResourceV1, 'bytes' | 'contentHash'> & {
+export type SceneImageSource = Omit<NativeSceneImageResourceV1, 'bytes' | 'contentHash'> & {
   readonly bytes: Uint8Array;
 };
 
-export function lookResourceBundle(
+export function sceneResourceBundle(
   fonts: readonly Awaited<ReturnType<typeof fontResource>>[],
   images: readonly Omit<NativeSceneImageResourceV1, 'contentHash'>[],
-  programs: LookPrograms['programs'],
+  programs: ScenePrograms['programs'],
 ) {
   return createNativeSceneResourceBundle({
     schemaVersion: 2,
@@ -38,10 +38,10 @@ type DriveBinary = (
   steps: Generator<void, readonly number[], void>,
 ) => Promise<readonly number[]>;
 
-export async function prepareLookResourceBundle(
+export async function prepareSceneResourceBundle(
   fonts: readonly LocalEditorFontFace[],
-  images: readonly LookImageSource[],
-  programs: LookPrograms['programs'],
+  images: readonly SceneImageSource[],
+  programs: ScenePrograms['programs'],
   signal: AbortSignal | undefined,
 ) {
   const slices = signal ? abortableWriteSlices(signal) : MAIN_THREAD_WRITE_SLICES;
@@ -65,12 +65,12 @@ export async function prepareLookResourceBundle(
   }
   signal?.throwIfAborted();
   return measureDevWork('agent.look.bundle-resources', () =>
-    lookResourceBundle(preparedFonts, preparedImages, programs),
+    sceneResourceBundle(preparedFonts, preparedImages, programs),
   );
 }
 
 /** Metadata is shared by persisted bundles and the in-process raster session. */
-export function lookFontMetadata(face: LocalEditorFontFace) {
+export function sceneFontMetadata(face: LocalEditorFontFace) {
   return {
     id: `font:${JSON.stringify([face.family, face.weight, face.italic, face.subsetTag ?? null])}`,
     family: face.family,
@@ -88,5 +88,5 @@ async function fontResource(face: LocalEditorFontFace, drive: DriveBinary) {
         face.bytes,
         NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes,
       )));
-  return { ...lookFontMetadata(face), bytes };
+  return { ...sceneFontMetadata(face), bytes };
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ProgramDefinition } from '@repo/paint';
 import { NATIVE_SCENE_RESOURCE_LIMITS } from '@repo/engine/serialization';
-import { collectLookPrograms } from '../../../../../src/features/agent/local/editor-requests/collectLookPrograms';
+import { collectScenePrograms } from '@/features/detached-render/scene/scenePrograms';
 
 const def = (id: string): ProgramDefinition => ({
   id,
@@ -13,7 +13,7 @@ const def = (id: string): ProgramDefinition => ({
 
 const usage = (programId: string) => ({ type: 'program', programId, inputs: {} });
 
-describe('collectLookPrograms', () => {
+describe('collectScenePrograms', () => {
   it('returns each referenced definition once, ordered by id, and names the ids with no definition', () => {
     const registry = new Map([def('b'), def('a'), def('unused')].map((d) => [d.id, d]));
     const snapshot = {
@@ -23,7 +23,7 @@ describe('collectLookPrograms', () => {
         { components: {} },
       ],
     } as never;
-    const result = collectLookPrograms(snapshot, { get: (id) => registry.get(id) });
+    const result = collectScenePrograms(snapshot, { get: (id) => registry.get(id) });
     expect(result.programs.map((d) => d.id)).toEqual(['a', 'b']);
     expect(result.omittedIds).toEqual([]);
     expect(result.undefinedIds).toEqual(['gone']);
@@ -36,7 +36,7 @@ describe('collectLookPrograms', () => {
     const snapshot = {
       nodes: [{ components: { fills: { fills: ids.map((id) => ({ paint: usage(id) })) } } }],
     } as never;
-    const result = collectLookPrograms(snapshot, { get: (id) => registry.get(id) });
+    const result = collectScenePrograms(snapshot, { get: (id) => registry.get(id) });
     expect(result.programs.map((d) => d.id)).toEqual(ids.slice(0, limit));
     expect(result.omittedIds).toEqual(ids.slice(limit));
   });

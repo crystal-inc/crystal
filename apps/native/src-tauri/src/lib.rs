@@ -892,6 +892,7 @@ pub fn run() {
             detached_renderer::detached_renderer_node_export_geometry,
             detached_renderer::detached_renderer_wait_until_full,
             detached_renderer::detached_renderer_export_node,
+            detached_renderer::detached_renderer_export_node_pdf,
             detached_renderer::detached_renderer_export_selection,
         ])
         .build(context)

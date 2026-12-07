@@ -151,7 +151,7 @@ function fakeRasterizer(options: FakeRasterizerOptions = {}) {
   const dependencyBytes: Uint8Array[] = [];
   let active = 0;
   let peakActive = 0;
-  const rasterizer: SceneRasterizerV1 = {
+  const rasterizer: Pick<SceneRasterizerV1, 'rasterize'> = {
     async rasterize(input) {
       const prepared = preflightSceneRasterizerRequest(input);
       if (!prepared.ok) return { ok: false, failures: [prepared.error] };
@@ -267,7 +267,7 @@ function installPreparedEvidence(evidence: readonly PreparedEvidence[]) {
   };
 }
 
-function boundaryRasterizer(): SceneRasterizerV1 {
+function boundaryRasterizer(): Pick<SceneRasterizerV1, 'rasterize'> {
   return {
     async rasterize(input) {
       const request = input as SceneRasterizerRequestV1;
@@ -992,7 +992,7 @@ describe('produceCandidateRenderSet', () => {
     const started = new Promise<void>((resolve) => {
       markStarted = resolve;
     });
-    const rasterizer: SceneRasterizerV1 = {
+    const rasterizer: Pick<SceneRasterizerV1, 'rasterize'> = {
       async rasterize(input) {
         const prepared = preflightSceneRasterizerRequest(input);
         if (!prepared.ok) return { ok: false, failures: [prepared.error] };
@@ -1053,7 +1053,7 @@ describe('produceCandidateRenderSet', () => {
   it('copies bytes and freezes all ordinary successful result containers', async () => {
     const shared = new Uint8Array([9, 8, 7]);
     const calls: SceneRasterizerRequestV1[] = [];
-    const rasterizer: SceneRasterizerV1 = {
+    const rasterizer: Pick<SceneRasterizerV1, 'rasterize'> = {
       async rasterize(input) {
         const prepared = preflightSceneRasterizerRequest(input);
         if (!prepared.ok) return { ok: false, failures: [prepared.error] };
@@ -1313,7 +1313,7 @@ describe('produceCandidateRenderSet', () => {
     async (_label, malformed) => {
       const rasterizer = {
         rasterize: async () => malformed as never,
-      } satisfies SceneRasterizerV1;
+      } satisfies Pick<SceneRasterizerV1, 'rasterize'>;
       const result = expectFailure(
         await produceCandidateRenderSet(
           rasterizer,
@@ -1347,7 +1347,7 @@ describe('produceCandidateRenderSet', () => {
     });
     const rasterizer = {
       rasterize: async () => flipping as never,
-    } satisfies SceneRasterizerV1;
+    } satisfies Pick<SceneRasterizerV1, 'rasterize'>;
     const result = expectFailure(
       await produceCandidateRenderSet(
         rasterizer,
@@ -1380,7 +1380,7 @@ describe('produceCandidateRenderSet', () => {
     const rasterizer = {
       rasterize: async () =>
         ({ ok: false, failures: [flippingFailure] }) as never,
-    } satisfies SceneRasterizerV1;
+    } satisfies Pick<SceneRasterizerV1, 'rasterize'>;
     const result = expectFailure(
       await produceCandidateRenderSet(
         rasterizer,
@@ -1407,7 +1407,7 @@ describe('produceCandidateRenderSet', () => {
     );
     const rasterizer = {
       rasterize: async () => hostile as never,
-    } satisfies SceneRasterizerV1;
+    } satisfies Pick<SceneRasterizerV1, 'rasterize'>;
     const result = expectFailure(
       await produceCandidateRenderSet(rasterizer, request(), controller.signal),
     );
@@ -1435,7 +1435,7 @@ describe('produceCandidateRenderSet', () => {
     mutable(input.budget).maxWallTimeMs = 10;
     const rasterizer = {
       rasterize: async () => hostile as never,
-    } satisfies SceneRasterizerV1;
+    } satisfies Pick<SceneRasterizerV1, 'rasterize'>;
     try {
       const result = expectFailure(
         await produceCandidateRenderSet(
@@ -2428,7 +2428,7 @@ describe('produceCandidateRenderSet', () => {
         freshRenderer.preflightSceneRasterizerRequest(input);
       expect(foreignWindow.AbortSignal).not.toBe(globalThis.AbortSignal);
       expect(foreignWindow.EventTarget).not.toBe(globalThis.EventTarget);
-      const rasterizer: SceneRasterizerV1 = {
+      const rasterizer: Pick<SceneRasterizerV1, 'rasterize'> = {
         async rasterize(input) {
           const prepared = freshRenderer.preflightSceneRasterizerRequest(input);
           if (!prepared.ok) return { ok: false, failures: [prepared.error] };
@@ -2541,7 +2541,7 @@ describe('produceCandidateRenderSet', () => {
     'accessor degradation array',
   ] as const)('rejects hostile dependency result arrays: %s', async (kind) => {
     let unsafeEntryReads = 0;
-    let rasterizer: SceneRasterizerV1;
+    let rasterizer: Pick<SceneRasterizerV1, 'rasterize'>;
     if (kind === 'subclassed failure array') {
       class FailureArray extends Array<unknown> {}
       const failures = new FailureArray();
@@ -2629,7 +2629,7 @@ describe('produceCandidateRenderSet', () => {
       reason: 'owned-reason',
     };
     const dependencyDegradations = [dependencyDegradation];
-    const rasterizer: SceneRasterizerV1 = {
+    const rasterizer: Pick<SceneRasterizerV1, 'rasterize'> = {
       async rasterize(input) {
         const prepared = preflightSceneRasterizerRequest(input);
         if (!prepared.ok) return { ok: false, failures: [prepared.error] };
@@ -2716,7 +2716,7 @@ describe('produceCandidateRenderSet', () => {
     const dependencyFailures = [dependencyFailure];
     const rasterizer = {
       rasterize: async () => ({ ok: false, failures: dependencyFailures }),
-    } satisfies SceneRasterizerV1;
+    } satisfies Pick<SceneRasterizerV1, 'rasterize'>;
     const input = request({
       variants: [],
       contextual: null,
