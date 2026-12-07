@@ -3,7 +3,7 @@ use super::*;
 use crate::diagnostics::{self, functions};
 use crate::render::{FrameType, InstantClock};
 
-fn render_fixture(enabled: bool) -> (Vec<u8>, functions::Snapshot) {
+fn render_fixture(enabled: bool) -> (Vec<u8>, diagnostics::TextDiagnosticsSnapshot) {
     diagnostics::set_enabled(false);
     let (ctx, screen) = crate::platform::metal::offscreen_pair(640, 480).expect("Metal required");
     let mut state = RenderState::new(
@@ -16,12 +16,13 @@ fn render_fixture(enabled: bool) -> (Vec<u8>, functions::Snapshot) {
         },
     );
     crate::testing::configure_test_background(&mut state);
-    let bytes = std::fs::read(concat!(
+    // A committed scene: the bench scenes under `tests/fixtures/scenes/` are
+    // gitignored and absent until generated.
+    let bytes = include_bytes!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/tests/fixtures/scenes/mixed-1k.delta.bin"
-    ))
-    .unwrap();
-    assert_eq!(state.apply_deltas(&bytes), 0);
+        "/tests/fixtures/v2-mixed-kinds.bin"
+    ));
+    assert_eq!(state.apply_deltas(bytes), 0);
     diagnostics::reset();
     diagnostics::set_enabled(enabled);
     let clock = InstantClock::new();
@@ -32,7 +33,7 @@ fn render_fixture(enabled: bool) -> (Vec<u8>, functions::Snapshot) {
             break;
         }
     }
-    let measured = diagnostics::snapshot().functions;
+    let measured = diagnostics::snapshot();
     diagnostics::set_enabled(false);
     assert!(settled, "fixture must finish");
     (state.read_screen_rgba_for_test(), measured)
@@ -41,12 +42,26 @@ fn render_fixture(enabled: bool) -> (Vec<u8>, functions::Snapshot) {
 #[test]
 fn tile_pipeline_recording_attributes_work_without_changing_pixels() {
     let (without, disabled) = render_fixture(false);
-    assert_eq!(disabled, functions::Snapshot::default());
+    assert_eq!(disabled, diagnostics::TextDiagnosticsSnapshot::default());
+    assert!(
+        without.chunks_exact(4).any(|pixel| pixel != &without[..4]),
+        "the fixture must paint something to compare"
+    );
     let (with, enabled) = render_fixture(true);
     assert_eq!(
         with, without,
         "recording must not change final raster output"
     );
+    let flush = enabled.longest_tile_flush;
+    assert!(flush.start_mach_ticks > 0);
+    assert!(flush.elapsed_mach_ticks > 0);
+    assert!(flush.batch_ordinal > 0);
+    assert!((1..=4).contains(&flush.tiles));
+    let submit = enabled.compose_submit;
+    assert!(submit.start_mach_ticks >= flush.start_mach_ticks + flush.elapsed_mach_ticks);
+    assert!(submit.elapsed_mach_ticks > 0);
+    assert!(submit.thread_cpu_us.is_some());
+    let enabled = enabled.functions;
     assert_eq!(enabled.dropped_scopes, 0);
     for name in [
         "tile_phase",

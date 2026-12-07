@@ -566,30 +566,19 @@ describe('agent timeline', () => {
     ).toMatchObject({ phase: 'cancelled', failureCode: null });
   });
 
-  it('records a replayed Undo result without changing the execution phase', () => {
-    const timeline = fold(
-      event(1, { kind: 'turn.completed' }),
-      event(2, {
-        kind: 'turn.undone',
-        result: 'partial',
-        reverted: 2,
-        skipped: 1,
-      }),
-    );
-    expect(timeline.turns[0]).toMatchObject({
-      phase: 'completed',
-      undone: { result: 'partial', reverted: 2, skipped: 1, seq: 2 },
+  it('advances past a legacy turn.undone without creating or changing chat turns', () => {
+    const completed = fold(event(1, { kind: 'turn.completed' }));
+    const undone = event(2, {
+      kind: 'turn.undone',
+      result: 'partial',
+      reverted: 2,
+      skipped: 1,
     });
-    expect(
-      foldAgentEvents(timeline, [
-        event(2, {
-          kind: 'turn.undone',
-          result: 'partial',
-          reverted: 2,
-          skipped: 1,
-        }),
-      ]),
-    ).toBe(timeline);
+    const replay = foldAgentEvents(completed, [undone]);
+    expect(replay.lastSeq).toBe(2);
+    expect(replay.turns).toBe(completed.turns);
+    expect(foldAgentEvents(replay, [undone])).toBe(replay);
+    expect(fold(undone).turns).toEqual([]);
   });
 
   it('keeps a failed tool card’s subject and count from its start event', () => {

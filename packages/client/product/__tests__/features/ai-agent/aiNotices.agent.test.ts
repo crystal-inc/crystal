@@ -12,9 +12,6 @@ import {
   agentSessionNotice,
   agentToolCardLabel,
   agentTurnFailureNotice,
-  agentUndoNotice,
-  agentServerUndoNotice,
-  AGENT_UNDO_FAILED_NOTICE,
 } from '@/features/ai-agent/domain/aiNotices';
 
 describe('agent copy', () => {
@@ -109,35 +106,8 @@ describe('agent copy', () => {
     expect(history).toMatch(/smaller part of the design/);
   });
 
-  it('words children and undo outcomes', () => {
+  it('labels child agents', () => {
     expect(agentChildCardLabel(0)).toBe('Subagent 1');
-    expect(agentUndoNotice({ undone: 3, remaining: 0 })).toBeNull();
-    expect(agentUndoNotice({ undone: 1, remaining: 2 })).toMatchObject({
-      severity: 'info',
-    });
-    expect(agentUndoNotice({ undone: 0, remaining: 0 })).toMatchObject({
-      severity: 'info',
-    });
-  });
-
-  it('uses durable server Undo statuses without referring to a local tab', () => {
-    expect(
-      agentServerUndoNotice({ result: 'partial', reverted: 2, skipped: 1 }),
-    ).toMatchObject({ id: 'agent-undo:partial', severity: 'warning' });
-    expect(
-      agentServerUndoNotice({ result: 'conflict', reverted: 0, skipped: 1 }),
-    ).toMatchObject({ id: 'agent-undo:conflict', severity: 'warning' });
-    expect(
-      agentServerUndoNotice({
-        result: 'already-undone',
-        reverted: 2,
-        skipped: 0,
-      }),
-    ).toMatchObject({ id: 'agent-undo:already-undone', severity: 'info' });
-    expect(
-      agentServerUndoNotice({ result: 'no-writes', reverted: 0, skipped: 0 }),
-    ).toMatchObject({ id: 'agent-undo:no-writes', severity: 'info' });
-    expect(AGENT_UNDO_FAILED_NOTICE.message).toContain('Try again');
   });
 
   it('words the agent transport codes', () => {

@@ -1,4 +1,5 @@
 import { createNativeResourceBudget } from './render-core/NativeResourceBudget';
+import { scheduleNativeFrame } from './render-core/scheduleNativeFrame';
 /**
  * `TauriRenderCoreHost` — the IPC transport implementation of `RenderCoreHost`
  * (`@repo/renderer`) that drives the NATIVE Metal
@@ -10,6 +11,8 @@ import { createNativeResourceBudget } from './render-core/NativeResourceBudget';
  *     `setBackground` and the three `setModifier*` plus `cleanModifiers` buffer a
  *     record, and `render()` — the frame boundary — ships the accumulated frame as
  *     ONE `frame_commit`. The wire itself lives in `nativeFrameCodec`.
+ *     While an earlier commit awaits native admission, the visible camera
+ *     offers its pose to the presenter on a separate latest-only queue.
  *   - The REMAINING VOID methods are FIRE-AND-FORGET — `invoke` is issued
  *     synchronously and the returned promise is NOT awaited. The FIRST rejection
  *     LATCHES the host DEAD: `onHostDead(reason)` fires ONCE and every later call
@@ -82,7 +85,7 @@ import { createNativeResourceBudget } from './render-core/NativeResourceBudget';
  *   --------------------|---------------------|----------------------------------
  *   applyDeltas         | APPLY_DELTAS        | delta bytes (variable)
  *   setChrome           | SET_CHROME          | chrome bytes (variable)
- *   setViewport         | SET_VIEWPORT        | f32 × 6: x, y, scale, w, h, dpr
+ *   setViewport         | SET_VIEWPORT        | f32 × 6: x, y, scale, w, h, dpr; optional intent, event time and activation
  *                       |                     |   x,y = WORLD-units pan (screen px ÷ scale);
  *                       |                     |   scale = unitless zoom; w,h = DEVICE px
  *                       |                     |   (canvas.width/height); dpr = devicePixelRatio.
@@ -179,6 +182,7 @@ import {
   type TraceRefV2,
 } from '@repo/renderer/render-core/trace';
 import type { NativeRenderCoreHost } from '@repo/product/platform';
+import { isBulkSceneDelta } from '@repo/renderer/render-core/delta/DeltaSerializerV2';
 import {
   NativeInvokeQueue,
   type NativeInvokeDiagnostics,
@@ -206,12 +210,23 @@ import {
   type NativeFrameRecord,
   u32Body,
   withHeader,
+  viewportBody,
 } from './render-core/nativeFrameCodec';
 
-export type TauriInvoke = NativeInvoke;
+export type TauriInvoke = (
+  command: string,
+  args?: unknown,
+  headers?: Record<string, string>,
+) => ReturnType<NativeInvoke>;
+
+interface SceneReplacementFrame {
+  bytes: Uint8Array;
+  cameraGeneration: number;
+}
 
 export interface TauriHostOptions {
   outputId?: string;
+  enableCameraPresentation?: boolean;
   /** Only the agent's canonical canvas replicates its font state. */
   recordAgentFonts?: boolean;
   invoke: TauriInvoke;
@@ -361,6 +376,56 @@ export function createTauriRenderCoreHost(
       };
 
   let canvasOwner: Promise<string | null> | null = null;
+  let visibleCameraOwner: string | null = null;
+  let visibleCameraActivation = 0n;
+  let cameraSequence = 0;
+  // The slot's Vite frontend can reload before its native binary. Only the
+  // binary can authorize stamped viewport records and paired camera receipts.
+  const cameraQueue = opts.enableCameraPresentation &&
+    Reflect.get(globalThis, '__CRYSTAL_ORDERED_CAMERA__') === true
+    ? new NativeInvokeQueue(invoke, (command) => command)
+    : null;
+  type GesturePreview = NonNullable<NativeRenderCoreHost['cameraGesturePreview']>;
+  type GestureReceipt = Parameters<GesturePreview['acknowledge']>[0];
+  type StampedGestureReceipt = GestureReceipt & { intent: number };
+  let acknowledgedCamera: StampedGestureReceipt | null = null;
+  let cameraGeneration = 0;
+  let pendingCameraSceneReset: number | null = null;
+  const syncGesture = (receipt: StampedGestureReceipt | null, generation = cameraGeneration): void => {
+    if (cameraQueue === null || visibleCameraOwner === null || dead || disposed) return;
+    // A later wheel receipt must not overwrite the end of a drag.
+    const coalesce =
+      receipt !== null &&
+      (receipt.kind === 'wheel' || receipt.dragButton !== null);
+    void cameraQueue.invoke('sync_camera_gesture', {
+      owner: visibleCameraOwner,
+      cameraGeneration: generation,
+      receipt,
+    }, coalesce ? 'sync_camera_gesture' : null).catch(() => {});
+  };
+  const beginSceneReplacement = (): number => {
+    const retiringGeneration = cameraGeneration;
+    const reset = ++cameraGeneration;
+    const alreadyPending = pendingCameraSceneReset !== null;
+    pendingCameraSceneReset = reset;
+    acknowledgedCamera = null;
+    if (!alreadyPending) syncGesture(null, retiringGeneration);
+    return reset;
+  };
+  const cameraGesturePreview: GesturePreview | undefined = cameraQueue === null
+    ? undefined
+    : {
+        acknowledge(receipt) {
+          if (pendingCameraSceneReset !== null || visibleCameraOwner === null || dead || disposed) return;
+          acknowledgedCamera = { ...receipt, intent: ++cameraSequence };
+          syncGesture(acknowledgedCamera);
+        },
+        cancel() {
+          if (acknowledgedCamera === null) return;
+          acknowledgedCamera = null;
+          syncGesture(null);
+        },
+      };
   const dispatchCanvasActivity = (
     request: CanvasActivityRequest,
   ): Promise<unknown> => {
@@ -406,13 +471,25 @@ export function createTauriRenderCoreHost(
     if (active) {
       if (canvasOwner !== null) return;
       let acknowledge!: (owner: string | null) => void;
-      canvasOwner = new Promise((resolve) => {
+      const owner = new Promise<string | null>((resolve) => {
         acknowledge = resolve;
+      });
+      canvasOwner = owner;
+      void owner.then((ticket) => {
+        if (canvasOwner !== owner) return;
+        visibleCameraOwner = ticket;
+        // The main renderer outlives a WebView reload. Every activation starts
+        // a new comparison scope even if its JavaScript camera sequence restarts.
+        const activation = ticket?.slice(ticket.lastIndexOf(':') + 1);
+        visibleCameraActivation = activation && /^\d+$/.test(activation) ? BigInt(activation) : 0n;
       });
       enqueueCanvasActivity({ active: true, dispatched: false, acknowledge });
     } else {
       const pendingOwner = canvasOwner;
+      cameraGesturePreview?.cancel();
       canvasOwner = null;
+      visibleCameraOwner = null;
+      visibleCameraActivation = 0n;
       // A ticketless hide still forms a queue barrier, but cannot touch another
       // host's native owner. Each ticket is released once when its reply arrives.
       enqueueCanvasActivity({
@@ -426,12 +503,18 @@ export function createTauriRenderCoreHost(
   const isStateFrame = (key: string) =>
     key === 'frame_commit:state' || key === 'frame_commit:viewport';
   const invokeQueue = new NativeInvokeQueue(
-    (command, args) =>
-      command === 'set_canvas_active'
-        ? dispatchCanvasActivity(args as CanvasActivityRequest)
-        : args === undefined
-          ? invoke(command)
-          : invoke(command, args),
+    (command, args) => {
+      if (command === 'set_canvas_active') {
+        return dispatchCanvasActivity(args as CanvasActivityRequest);
+      }
+      if (command === 'frame_commit' && !(args instanceof Uint8Array)) {
+        const frame = args as SceneReplacementFrame;
+        return invoke(command, frame.bytes, {
+          'x-crystal-camera-generation': frame.cameraGeneration.toString(),
+        });
+      }
+      return args === undefined ? invoke(command) : invoke(command, args);
+    },
     coalesceKey,
     activeTrace !== null
       ? (event) => {
@@ -523,6 +606,7 @@ export function createTauriRenderCoreHost(
     if (dead) return;
     dead = true;
     invokeQueue.close(hostClosed);
+    cameraQueue?.close(hostClosed);
     exportTransport.dispose();
     activeLatencyProbe()?.cancelPending('unsupported');
     if (host) setInputLatencyHostPresentedFrameSupport(host, false);
@@ -546,6 +630,7 @@ export function createTauriRenderCoreHost(
   // accumulate them here and ship the whole frame on that `render()`, so the
   // render thread can never observe a partially-applied frame.
   let frameRecords: NativeFrameRecord[] = [];
+  let bufferedCameraGeneration: number | null = null;
   // Readers must not cache a pre-commit answer under the new text epoch.
   let bufferedTextChanges = false;
   /**
@@ -598,6 +683,7 @@ export function createTauriRenderCoreHost(
   function abandonFrame(status: number): void {
     const resolvers = pendingFrameDeltas;
     frameRecords = [];
+    bufferedCameraGeneration = null;
     bufferedTextChanges = false;
     pendingFrameDeltas = [];
     for (const resolve of resolvers) resolve(status);
@@ -734,15 +820,19 @@ export function createTauriRenderCoreHost(
       });
     }
     const resolvers = pendingFrameDeltas;
+    const frame: Uint8Array | SceneReplacementFrame = bufferedCameraGeneration === null
+      ? encoded.bytes
+      : { bytes: encoded.bytes, cameraGeneration: bufferedCameraGeneration };
     if (frameRecords.some((record) => VISIBILITY_RECORD_TAGS.has(record.tag))) {
       lastVisibilityFrameSeq = frameSeq;
     }
     frameRecords = [];
+    bufferedCameraGeneration = null;
     bufferedTextChanges = false;
     pendingFrameDeltas = [];
     const request = orderedInvoke(
       'frame_commit',
-      encoded.bytes,
+      frame,
       frameKey,
       encoded.commitRef ?? undefined,
       hasCamera,
@@ -829,7 +919,10 @@ export function createTauriRenderCoreHost(
   );
   host = {
     resourceBudget: resourceBudget.port,
+    scheduleFrame: (callback) => scheduleNativeFrame(callback, () => canvasVisible),
     outputId: opts.outputId,
+    cameraGesturePreview,
+    beginSceneReplacement: cameraQueue === null ? undefined : beginSceneReplacement,
     // Only the render thread's presented-drawable callback can complete a
     // capture; a decoder ACK is never a visible-frame receipt.
     awaitPresentedScene: createNativePresentationReader(
@@ -864,20 +957,48 @@ export function createTauriRenderCoreHost(
       // return a negative/rejected code once dead, or the engine re-arms BULK
       // every frame. The scene stops updating; onHostDead surfaces the failure.
       if (dead) return 0;
+      const reset = cameraQueue !== null && isBulkSceneDelta(buf) ? beginSceneReplacement() : null;
+      if (reset !== null) bufferedCameraGeneration = reset;
       // Buffered into the frame, NOT sent now — the status arrives with the
       // frame reply (see `flushFrame`).
       bufferFrameRecord(FRAME_RECORD.APPLY_DELTAS, new Uint8Array(buf));
       return new Promise<number>((resolve) => {
-        pendingFrameDeltas.push(resolve);
+        pendingFrameDeltas.push((status) => {
+          if (reset !== null && pendingCameraSceneReset === reset && status === 0)
+            pendingCameraSceneReset = null;
+          resolve(status);
+        });
       });
     },
 
     // ── per-frame state channel (buffered into the frame) ────────────────────
     setViewport(x, y, scale, w, h, dpr): void {
+      const camera = [x, y, scale, w, h, dpr];
+      const confirmed = acknowledgedCamera;
+      if (confirmed !== null && camera.some((value, index) => confirmed.camera[index] !== value)) {
+        cameraGesturePreview?.cancel();
+      }
+      const receipt = acknowledgedCamera;
+      const intent = cameraQueue === null ? 0 : receipt?.intent ?? ++cameraSequence;
+      // Only a live drag has a matching raw AppKit point. Wheel, pointerup
+      // and programmatic poses settle in editor order without waiting for one.
+      const eventTimeMs = receipt?.kind === 'drag' && receipt.dragButton !== null
+        ? receipt.timeMs
+        : undefined;
       bufferFrameRecord(
         FRAME_RECORD.SET_VIEWPORT,
-        f32Body([x, y, scale, w, h, dpr]),
+        viewportBody(camera, visibleCameraActivation, intent, eventTimeMs),
       );
+      if (cameraQueue !== null && visibleCameraOwner !== null && pendingCameraSceneReset === null &&
+          acknowledgedCamera === null && latestReceipt !== null && !dead && !disposed) {
+        // A dropped preview sample has no bearing on the ordered commit.
+        void cameraQueue.invoke('offer_camera_presentation', {
+          owner: visibleCameraOwner,
+          sequence: intent,
+          cameraGeneration,
+          camera,
+        }).catch(() => {});
+      }
     },
     setChrome(bytes): void {
       bufferFrameRecord(FRAME_RECORD.SET_CHROME, bytes);
@@ -1091,6 +1212,7 @@ export function createTauriRenderCoreHost(
 
     // ── native layer lifecycle ───────────────────────────────────────────────
     setCanvasRect(rect): void {
+      cameraGesturePreview?.cancel();
       noteOutOfBandVisibilityChange();
       fireVoid('set_canvas_output_rect', { rect });
     },
@@ -1106,6 +1228,7 @@ export function createTauriRenderCoreHost(
       disposed = true;
       dead = true;
       invokeQueue.close(hostClosed);
+      cameraQueue?.close(hostClosed);
       exportTransport.dispose();
       activeLatencyProbe()?.cancelPending('unsupported');
       setInputLatencyHostPresentedFrameSupport(host!, false);

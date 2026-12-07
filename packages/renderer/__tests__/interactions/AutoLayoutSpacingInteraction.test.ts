@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { nodeSceneTarget } from '@repo/engine/scene';
 import { spacingIntents } from '../../src/interactions/gestures/AutoLayoutSpacingInteraction';
 import { arbitrateAutoLayoutHit } from '../../src/interactions/helpers/autoLayoutCanvasHit';
-import { labelHitDistance } from '../../src/interactions/helpers/chromeHitTest';
+import { hitTestLabel } from '../../src/interactions/helpers/chromeHitTest';
 import type { AutoLayoutCanvasHit } from '../../src/render-core/chrome/autoLayoutCanvasState';
 
 function hit(distancePx = 0, knobDistancePx = distancePx): AutoLayoutCanvasHit {
@@ -142,7 +142,8 @@ describe('nearest canvas control arbitration', () => {
       { x: 20, y: 10 },
       { x: 10, y: 20 },
     ] as const;
-    expect(labelHitDistance(10, 10, quad)).toBe(0);
-    expect(labelHitDistance(10, 24, quad)).toBe(4);
+    const labels = [{ nodeId: 'label', quad }];
+    expect(hitTestLabel(10, 10, labels)?.distancePx).toBe(0);
+    expect(hitTestLabel(10, 24, labels)?.distancePx).toBe(4);
   });
 });

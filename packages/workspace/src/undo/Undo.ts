@@ -14,8 +14,7 @@ import { LocalMutationDeniedError } from '@repo/engine/scene';
  * Tracking. A transaction is tracked (undoable) when its origin — or the
  * origin's constructor — is registered with {@link addTrackedOrigin}. The
  * document registers itself; atomic actions register their `LocalOrigin`
- * while open; the product registers the ProseMirror binding key and agent
- * origins.
+ * while open; the product registers the ProseMirror binding key for typing.
  */
 
 import { NODES } from '@repo/engine/scene';
@@ -156,6 +155,8 @@ export class Undo {
   readonly target: HistoryTarget;
   private readonly trackedOrigins = new Set<unknown>();
   private readonly followUpOrigins = new Set<unknown>();
+  /** Local origins that write as a writer outside history (the agent). */
+  private readonly outsideOrigins = new Set<unknown>();
   private readonly receipts = new WeakMap<object, HistoryReceipt>();
   private readonly held = new Map<unknown, HeldHistoryAction>();
   /** Node id → how many holders keep it out of history. */
@@ -229,8 +230,7 @@ export class Undo {
 
   /**
    * Hold the transactions written under `writeOrigin` for one action that
-   * enters history only on `commit`, as one entry on top (see
-   * `HistoryManager.holdAction`).
+   * enters history only on `commit` as one entry (see `HistoryManager.holdAction`).
    */
   holdAction(writeOrigin: object): HeldHistoryAction {
     if (this.held.has(writeOrigin))
@@ -238,7 +238,7 @@ export class Undo {
     const action = this.history.holdAction(writeOrigin);
     const release = () => this.held.delete(writeOrigin);
     const owned: HeldHistoryAction = {
-      record: (batch) => action.record(batch),
+      record: action.record,
       commit: () => {
         release();
         return action.commit();
@@ -304,6 +304,11 @@ export class Undo {
     this.followUpOrigins.add(origin);
   }
 
+  /** Register a local origin whose writes count as an outside writer's. */
+  addOutsideOrigin(origin: unknown): void {
+    this.outsideOrigins.add(origin);
+  }
+
   /** Unregister a previously-added origin. */
   removeTrackedOrigin(origin: unknown): void {
     this.trackedOrigins.delete(origin);
@@ -339,7 +344,10 @@ export class Undo {
         ))
     )
       return 'tracked';
-    if (!transaction.local && this.history.activeScope !== null)
+    if (
+      (!transaction.local || this.outsideOrigins.has(origin)) &&
+      this.history.tracksForeignWrites
+    )
       return 'foreign';
     return null;
   }
@@ -572,51 +580,9 @@ export class Undo {
     return this.history.peekUndo()?.label;
   }
 
-  /** Origin the top undo entry was written under, when it was a labelled one. */
-  peekUndoOrigin(): unknown {
-    return this.history.peekUndo()?.origin;
-  }
-
-  /** How many undo entries were written under an origin `matches` accepts. */
-  countUndoEntries(matches: (origin: unknown) => boolean): number {
-    return this.history.undoEntries().filter((entry) => matches(entry.origin))
-      .length;
-  }
-
-  /**
-   * Undo entries while the top one's origin `matches`; resolves with how many.
-   * The check and the undos run as ONE history action, so behind an in-flight
-   * atomic the top is read only once that atomic has landed.
-   */
-  async undoWhile(matches: (origin: unknown) => boolean): Promise<number> {
-    let undone = 0;
-    await this.scheduleHistoryAction(() => {
-      while (this.canUndo() && matches(this.peekUndoOrigin())) {
-        this.runHistoryAction('undo');
-        undone += 1;
-      }
-    });
-    return undone;
-  }
-
   /** Label of the item currently at the top of the redo stack. */
   peekRedoLabel(): string | undefined {
     return this.history.peekRedo()?.label;
-  }
-
-  /** The entry at the top of the undo stack, to address that exact entry later. */
-  peekUndoEntry(): UndoStackItem | undefined {
-    return this.history.peekUndo();
-  }
-
-  /**
-   * Give an entry the label that became known only after it was written.
-   * False when the entry has left the undo stack (undone or trimmed).
-   */
-  relabel(entry: UndoStackItem, label: string): boolean {
-    if (!this.history.relabel(entry as HistoryEntry, label)) return false;
-    entry.meta.set('label', label);
-    return true;
   }
 
   /**

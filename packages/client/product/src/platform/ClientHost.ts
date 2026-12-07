@@ -256,27 +256,6 @@ export interface FileHost {
   ): Promise<() => void>;
 }
 
-export type ToolbarGlassRole = 'bar' | 'selection' | 'auxiliary' | 'tabBlur';
-
-export interface ToolbarGlassRect {
-  role: ToolbarGlassRole;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  cornerRadius: number;
-}
-
-export type ToolbarGlassMode = 'liquid' | 'vibrancy' | 'unavailable';
-
-export interface ToolbarGlassHost {
-  sync(
-    rects: readonly ToolbarGlassRect[],
-    viewportHeight: number,
-  ): Promise<ToolbarGlassMode>;
-  clear(): Promise<void>;
-}
-
 export interface ProfileRecordingStart {
   startedAtUnixMs: number;
   platform: string;
@@ -711,6 +690,9 @@ export interface ClientHost {
   files: FileHost;
   renderer: RendererHost;
   detachedRenderer: SceneRasterizerHostFactoryV1;
+  /** Render the request-owned design away from the editor interaction thread. */
+  renderAgentLook?: import('../features/agent/local/editor-requests/renderLocalLook').RenderLookOffThread;
+  retainAgentLook?(): () => void;
   /** Measure the supplied design off the interaction thread when the host can reproduce its metrics. */
   measureAgentGeometry?(
     request: Extract<LocalAgentEditorRequest, { op: 'geometry' }>,
@@ -744,8 +726,6 @@ export interface ClientHost {
     /** Present when the shell can add Crystal to the agent apps on this device. */
     readonly clientSetup?: McpClientSetupHost;
   };
-  /** Present only when the shell can place native glass below the webview. */
-  toolbarGlass?: ToolbarGlassHost;
   /** Present only when the shell can persist development profile recordings. */
   profileRecording?: ProfileRecordingHost;
   /** Present only in development hosts that expose native IPC timings. */

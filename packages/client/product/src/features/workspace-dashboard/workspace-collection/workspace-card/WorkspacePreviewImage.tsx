@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { WorkspaceId } from '@repo/workspace';
+import { RequireWorkspacePreviewRuntime } from '@/features/workspace-preview';
 import { useWorkspacePreviewVisibility } from './useWorkspacePreviewVisibility';
 
 interface WorkspacePreviewImageProps {
@@ -22,7 +23,16 @@ interface WorkspacePreviewImageProps {
  * to decode falls back to the empty surface rather than leaving a broken image:
  * a preview is cached bytes that can outlive the asset they were written from.
  */
-export function WorkspacePreviewImage({
+export function WorkspacePreviewImage(props: WorkspacePreviewImageProps) {
+  const empty = <div className={props.className} style={props.style} />;
+  return (
+    <RequireWorkspacePreviewRuntime pending={empty} failed={() => empty}>
+      <WorkspacePreviewImageWithRuntime {...props} />
+    </RequireWorkspacePreviewRuntime>
+  );
+}
+
+function WorkspacePreviewImageWithRuntime({
   workspaceId,
   className,
   imageClassName,

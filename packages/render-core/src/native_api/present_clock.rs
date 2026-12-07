@@ -183,19 +183,9 @@ impl PresentClock {
         if !presented.is_finite() {
             return;
         }
-        // Presents are ordered; a timestamp at or before the last one is a
-        // duplicate or out of order and teaches nothing.
-        if self
-            .shown
-            .back()
-            .is_some_and(|last| presented <= *last + 0.5)
-        {
+        if !self.observe_display(presented) {
             self.forget(ordinal);
             return;
-        }
-        self.shown.push_back(presented);
-        while self.shown.len() > MAX_SAMPLES {
-            self.shown.pop_front();
         }
         if let Some(target) = self.forget(ordinal) {
             if let Some(interval) = self.interval() {
@@ -221,6 +211,20 @@ impl PresentClock {
                 }
             }
         }
+    }
+
+    /// Camera projections share this display, but own no scene prediction.
+    pub(crate) fn observe_display(&mut self, presented: f64) -> bool {
+        if !presented.is_finite()
+            || self.shown.back().is_some_and(|last| presented <= *last + 0.5)
+        {
+            return false;
+        }
+        self.shown.push_back(presented);
+        while self.shown.len() > MAX_SAMPLES {
+            self.shown.pop_front();
+        }
+        true
     }
 
     /// Frame `ordinal` was never shown (a discarded drawable).
@@ -338,6 +342,19 @@ mod tests {
         // A second frame started before that refresh takes the one after.
         let next = clock.predict(last + 4.).unwrap();
         assert!((next - (last + 2. * HZ60)).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_preview_display_updates_cadence_without_retiring_scene_predictions() {
+        let mut clock = PresentClock::default();
+        let mut ordinal = 0;
+        let last = show(&mut clock, 1000., HZ60, 6, &mut ordinal);
+        let target = clock.predict(last + 1.).unwrap();
+        clock.submitted(ordinal + 1, last + 2.);
+        assert!(clock.observe_display(target));
+        assert_eq!(clock.pending.front(), Some(&(ordinal + 1, target)));
+        clock.shown(ordinal + 1, target + HZ60);
+        assert!(clock.margin_ms > 0.);
     }
 
     #[test]

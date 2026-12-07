@@ -46,6 +46,7 @@ import {
   type Rejection,
 } from '@repo/document-ops';
 import { devTrace, sha256Async } from '@repo/shared';
+import { canonicalWorkspaceOrigin } from './documentSync/canonicalWorkspaceOrigin';
 import type { WorkspaceCanonicalCommit } from './workspaceCanonicalActivity';
 import type { AuthorizedFetch } from '@/features/auth/authorizedFetch';
 import {
@@ -71,7 +72,7 @@ export interface CompactRealtimeDocument {
   resendPending(): void;
   acknowledge(opId: string, seq: number): boolean;
   reject(opId: string, rejection: Rejection): boolean;
-  applyRemote(batch: BroadcastBatch): void;
+  applyRemote(batch: BroadcastBatch, origin?: unknown): void;
 }
 
 /** The compact snapshot at a head, for {@link CompactRealtimeClientOptions.loadSnapshot}. */
@@ -373,16 +374,19 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
 
   const applyRemote = (
     batch: BroadcastBatch,
-    stateHash: string,
-    commit?: WorkspaceCanonicalCommit,
+    commit: WorkspaceCanonicalCommit,
   ): void => {
     const current = document;
     if (isSeen(batch.seq) || !current) return;
     const apply = () => {
-      current.applyRemote(batch);
-      markSeen(batch.seq, stateHash);
+      current.applyRemote(batch, canonicalWorkspaceOrigin(commit.author));
+      markSeen(batch.seq, commit.stateHash);
     };
-    if (commit && options.observeRemoteCommit)
+    if (
+      options.observeRemoteCommit &&
+      liveAfterSequence !== null &&
+      commit.serverSequence > liveAfterSequence
+    )
       options.observeRemoteCommit(commit, apply);
     else apply();
   };
@@ -521,18 +525,14 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
         if (!batch.success) throw new WorkspaceRealtimeProtocolError('REPLAYED_ROW_NOT_A_BATCH');
         await idle();
         if (abort.signal.aborted) return;
-        const commit = liveAfterSequence !== null && row.serverSeq > liveAfterSequence
-          ? {
-              generation: row.generation,
-              serverSequence: row.serverSeq,
-              stateHash: row.stateHash,
-              author: row.author,
-            }
-          : undefined;
         applyRemote(
           { seq: row.serverSeq, opId: batch.data.opId, actorId: actorOf(row.author), ops: batch.data.ops },
-          row.stateHash,
-          commit,
+          {
+            generation: row.generation,
+            serverSequence: row.serverSeq,
+            stateHash: row.stateHash,
+            author: row.author,
+          },
         );
       }
     } catch (error) {
@@ -579,7 +579,13 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
         }
         if (frame.kind === 'missingBatches') {
           await idle();
-          for (const { batch, stateHash } of frame.batches) applyRemote(batch, stateHash);
+          for (const { batch, stateHash, author } of frame.batches)
+            applyRemote(batch, {
+              generation: frame.generation,
+              serverSequence: batch.seq,
+              stateHash,
+              author,
+            });
           goLive(frame.access, frame.serverSeq);
           if (!frame.complete || applied < frame.serverSeq) await replay(frame.serverSeq);
           return;
@@ -617,15 +623,12 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
         // first so the canvas observes each write against its actual prior scene.
         if (frame.batch && frame.batch.seq === frame.seq && frame.seq === applied + 1) {
           await idle();
-          const commit = liveAfterSequence !== null && frame.seq > liveAfterSequence
-            ? {
-                generation: frame.generation,
-                serverSequence: frame.seq,
-                stateHash: frame.stateHash,
-                author: frame.author,
-              }
-            : undefined;
-          applyRemote(frame.batch, frame.stateHash, commit);
+          applyRemote(frame.batch, {
+            generation: frame.generation,
+            serverSequence: frame.seq,
+            stateHash: frame.stateHash,
+            author: frame.author,
+          });
         } else if (isSeen(frame.seq)) {
           markSeen(frame.seq, frame.stateHash);
         }

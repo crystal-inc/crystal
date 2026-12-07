@@ -5,6 +5,8 @@ import type { BaseNode, NodeComponents } from '../nodes/types';
 export interface RecentNodeChange {
   readonly touched: ReadonlySet<keyof NodeComponents> | undefined;
   readonly positionOnly: boolean | undefined;
+  /** Only the order among existing siblings changed. Placement stays a full update. */
+  readonly siblingOrderOnly?: true;
   /** Prior shadow row at the first tracked component change. Mutable rich-text bodies
    * retain their live identity. New nodes have no prior row. */
   readonly previous?: BaseNode | null;
@@ -20,6 +22,7 @@ export interface SceneChangeReader {
 }
 
 interface PendingNodeChange {
+  siblingOrderOnly?: true;
   full: boolean;
   touched: Set<keyof NodeComponents> | undefined;
   positionOnly: boolean | undefined;
@@ -37,11 +40,14 @@ export class SceneChangeAccumulator {
     this.previousFor = previousFor;
   }
 
-  private row(id: string): PendingNodeChange {
+  private row(id: string, siblingOrderOnly = false): PendingNodeChange {
     let row = this.pending.get(id);
     if (!row) {
       row = { full: false, touched: undefined, positionOnly: undefined };
+      if (siblingOrderOnly) row.siblingOrderOnly = true;
       this.pending.set(id, row);
+    } else if (row.siblingOrderOnly && !siblingOrderOnly) {
+      delete row.siblingOrderOnly;
     }
     return row;
   }
@@ -57,8 +63,9 @@ export class SceneChangeAccumulator {
     positionOnly: boolean | undefined,
     fullUpdate: boolean,
     previous?: BaseNode,
+    siblingOrderOnly = false,
   ): void {
-    const row = this.row(id);
+    const row = this.row(id, siblingOrderOnly);
     if (fullUpdate) this.markFull(row, previous);
     if (row.full) return;
     if (prefixes && prefixes.size > 0) {

@@ -7,6 +7,7 @@ import { setPropertySource } from '../../src/operations/values/setPropertySource
 import {
   propagateAllValueSources,
   propagateValueSources,
+  reconcileAllPropertySourceDiagnostics,
 } from '../../src/operations/values/propagateValueSources';
 
 describe('Property source diagnostics', () => {
@@ -91,6 +92,63 @@ describe('Property source diagnostics', () => {
       });
       await doc.undo.redoAsync();
       expect(doc.valueSourceIndex.getSource(address)).toBeUndefined();
+      expect(doc.propertySourceDiagnostics.get(address)).toBeUndefined();
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('replaces a diagnostic whose cause is gone by an out-of-date one when the layer keeps an older value', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'property-source-stale-diagnostic',
+    });
+    try {
+      const page = doc.getPages()[0]!;
+      const card = createTestNode('rect');
+      card.id = 'card';
+      await doc.atomic('Add card', () => page.sceneGraph.addNode(card));
+      doc.tokenStore.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
+      const tokenId = parseTokenId('card-size');
+      const setSize = (source: string) =>
+        doc.tokenStore.setToken('tokens', tokenId, {
+          id: tokenId,
+          setId: 'tokens',
+          path: 'card.size',
+          name: 'card.size',
+          type: 'sizing',
+          value: { type: 'sizing', source },
+        });
+      setSize('40px');
+      const runner = new WorkspaceActionRunner(doc);
+      const address = {
+        pageId: page.id,
+        sceneTarget: { kind: 'node', nodeId: card.id },
+        bindingTarget: { kind: 'transform', field: 'width' },
+      } as const;
+      await runner.run('Bind card width', (mutation) =>
+        setPropertySource(doc, mutation, { ...address, authoredSource: '{card.size}' }),
+      );
+      await runner.run('Invalidate card width', (mutation) => {
+        setSize('50%');
+        return propagateValueSources(doc, mutation, new Set(['card.size']));
+      });
+      expect(doc.propertySourceDiagnostics.get(address)).toMatchObject({ code: 'missing-basis' });
+
+      // A write outside history (a peer's) fixes the Token without settling the layer.
+      doc.writeOutsideHistory(() => setSize('60px'));
+      reconcileAllPropertySourceDiagnostics(doc);
+
+      expect(page.sceneGraph.getNode(card.id)?.components.transform.width).toBe(40);
+      expect(doc.propertySourceDiagnostics.get(address)).toMatchObject({
+        code: 'stale-value',
+        consumerAddress: address,
+      });
+
+      await runner.run('Settle card width', (mutation) =>
+        propagateValueSources(doc, mutation, new Set(['card.size'])),
+      );
+      expect(page.sceneGraph.getNode(card.id)?.components.transform.width).toBe(60);
+      reconcileAllPropertySourceDiagnostics(doc);
       expect(doc.propertySourceDiagnostics.get(address)).toBeUndefined();
     } finally {
       await doc.destroy();

@@ -15,7 +15,7 @@ import type { PreparedTranslationTransport } from '../../core/PreparedRootTransl
  * COORDINATE SEMANTICS:
  *   - Drag override x/y are true WORLD positions. render-core's modifier speaks
  *     the node's LOCAL frame under the EFFECTIVE parent its mirror draws it under,
- *     so the bridge subtracts `bodyParentOffset` before producing a delta.
+ *     so the bridge decodes the position through that parent's world affine.
  *   - Resize/rotate/scale overrides are the hybrid transport documented by
  *     `NodeComponentOverride`: x/y are local targets plus the committed parent
  *     offset, rotation is a reversible world-delta slot, and size/skew/flip are
@@ -24,8 +24,8 @@ import type { PreparedTranslationTransport } from '../../core/PreparedRootTransl
  *   - Local-transform overrides already are complete LOCAL boxes and pass
  *     directly to `set_modifier_box`, with no offset or hybrid decoding.
  *   - `set_modifier(id, tx, ty)` is a LOCAL translation DELTA off the node's local
- *     position: `tx = override_world − bodyParentOffset − base` (base = the local
- *     box after the serializer's layout projection). Zero when the override has no x/y.
+ *     position, relative to the local box after the serializer's layout
+ *     projection. Zero when the override has no x/y.
  *   - `set_modifier_box(id, x, y, w, h, rotation, skew, flipHorizontal)` replaces
  *     the LOCAL box WHOLE — the exact output of the shared hybrid decoder.
  *
@@ -71,15 +71,12 @@ import type {
   NodeComponentOverride,
 } from '../../core/PresenceProvider';
 import {
+  decodeDragWorldPosition,
   decodeHybridTransformOverride,
   type CommittedWorldTransform,
 } from '../../core/effectiveTransform';
+import { invertAffine, mapAffinePoint, type Affine2D } from '@repo/engine/geometry';
 import { cornersToTuple, expandCornerValue } from '@repo/shared';
-import {
-  invertAffine,
-  mapAffinePoint,
-  type Affine2D,
-} from '@repo/engine/geometry';
 import type { NodeIdResolver } from '../readback/ReadbackChannel';
 
 /**
@@ -111,26 +108,18 @@ export type BaseWorldTransformResolver = (
 export interface ParentOffset {
   x: number;
   y: number;
-  /**
-   * The parent's complete world affine. A drag converts its world target into
-   * the parent's axes through this inverse; without it the parent is taken to
-   * be a pure translation by `x`/`y`. Subtracting the offset alone is wrong
-   * under a turned, skewed or mirrored parent: the delta stays in world axes.
-   */
-  worldAffine?: Affine2D;
 }
 
 /**
- * Resolves a node id to the world offset of the parent render-core's MIRROR draws
- * it under — its EFFECTIVE parent. render-core's `DeltaSerializerV2` upserts each
- * node under `localScene.getEffectiveParentId(id)`, so a drag's reparent preview
- * mirrors the body UNDER THE FRAME, not its committed parent. Presence override x/y
- * are WORLD-space, so the bridge subtracts this offset to convert world → the local
- * frame `set_modifier` speaks. It MUST follow the effective parent (== committed
- * when no reparent preview is active); using the committed parent while the body is
- * mirrored under a frame lands it a frame-offset off-screen. Defaults to root (0,0).
+ * The parent of the mirrored body, including its basis when rotated, skewed
+ * or reflected. A translation-only parent needs only its offset.
  */
-export type BodyParentOffsetResolver = (nodeId: string) => ParentOffset;
+export interface BodyParentPlacement extends ParentOffset {
+  readonly worldAffine?: Affine2D;
+}
+
+/** Follow the same effective parent as DeltaSerializerV2 after a reparent. */
+export type BodyParentOffsetResolver = (nodeId: string) => BodyParentPlacement;
 
 /** The committed parent's transport offset used only by box-gesture decoding. */
 export type CommittedParentOffsetResolver = (nodeId: string) => ParentOffset;
@@ -214,10 +203,8 @@ type ResolvedCall =
  *                     read-back channel use — do NOT invent a second interning).
  * @param baseLocalBox string node id → committed local box (drag delta + missing
  *                     box-field fallback).
- * @param bodyParentOffset string node id → {@link ParentOffset}: the world offset of
- *                     the EFFECTIVE parent render-core's mirror draws it under (see
- *                     COORDINATE SEMANTICS). Subtracted from the world override to
- *                     re-anchor it into that local frame. Defaults to the root offset.
+ * @param bodyParentOffset string node id → placement of the EFFECTIVE parent
+ *                     render-core's mirror draws it under. Defaults to the root.
  * @param baseWorldTransform string node id → committed composed world transform.
  *                     Box gestures use its rotation to invert their world-delta
  *                     transport slot. Defaults to the base local rotation for
@@ -534,19 +521,33 @@ function resolveOne(
     case 'drag': {
       const base = baseLocalBox(nodeId);
       if (!base) return null;
-      // A transform override's x/y are WORLD; the modifier wants a LOCAL delta off
-      // the mirrored position, along the effective parent's axes. No transform
-      // x/y → no translation.
       const t = override.transform;
       if (t?.x === undefined && t?.y === undefined)
         return { kind: 'modifier', internedId, tx: 0, ty: 0 };
       const off = bodyParentOffset(nodeId);
-      const local = off.worldAffine
-        ? worldTargetUnderParent(off.worldAffine, base, t)
-        : {
-            x: t.x === undefined ? base.x : t.x - off.x,
-            y: t.y === undefined ? base.y : t.y - off.y,
-          };
+      if (!off.worldAffine) {
+        const tx = t.x === undefined ? 0 : t.x - off.x - base.x;
+        const ty = t.y === undefined ? 0 : t.y - off.y - base.y;
+        return { kind: 'modifier', internedId, tx, ty };
+      }
+      let inverse: Affine2D;
+      try {
+        inverse = invertAffine(off.worldAffine);
+      } catch {
+        // A singular parent has no inverse. Leave the body at its mirrored box.
+        return { kind: 'modifier', internedId, tx: 0, ty: 0 };
+      }
+      let { x, y } = t;
+      if (x === undefined || y === undefined) {
+        const centre = mapAffinePoint(off.worldAffine, {
+          x: base.x + base.width / 2,
+          y: base.y + base.height / 2,
+        });
+        x ??= centre.x - base.width / 2;
+        y ??= centre.y - base.height / 2;
+      }
+      const local = decodeDragWorldPosition(inverse, base, { x, y });
+      if (!local) return null;
       return {
         kind: 'modifier',
         internedId,
@@ -680,36 +681,4 @@ function sameCall(a: ResolvedCall, b: ResolvedCall): boolean {
         a.r3 === b.r3
       );
   }
-}
-
-/**
- * The local top-left, under a parent placed by `parentWorld`, of a box whose
- * WORLD top-left is the drag target. Mapped through the box CENTRE, the same
- * convention `getWorldTransform` and `parentPlacement` use, so the preview
- * lands exactly where the commit will write it. An axis the override leaves out
- * keeps the box's current world value. A singular parent has no local space to
- * map into, so the box stays put.
- */
-function worldTargetUnderParent(
-  parentWorld: Affine2D,
-  base: BaseLocalBox,
-  target: { readonly x?: number; readonly y?: number },
-): { x: number; y: number } {
-  const halfW = base.width / 2;
-  const halfH = base.height / 2;
-  let inverse: Affine2D;
-  try {
-    inverse = invertAffine(parentWorld);
-  } catch {
-    return { x: base.x, y: base.y };
-  }
-  const current = mapAffinePoint(parentWorld, {
-    x: base.x + halfW,
-    y: base.y + halfH,
-  });
-  const centre = mapAffinePoint(inverse, {
-    x: target.x === undefined ? current.x : target.x + halfW,
-    y: target.y === undefined ? current.y : target.y + halfH,
-  });
-  return { x: centre.x - halfW, y: centre.y - halfH };
 }

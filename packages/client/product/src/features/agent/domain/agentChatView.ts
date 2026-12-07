@@ -17,7 +17,6 @@ import {
   agentSessionNotice,
   agentToolCardLabel,
   agentTurnFailureNotice,
-  agentServerUndoNotice,
   type AgentToolCardStatus,
   type AiNotice,
   type AiNoticeSeverity,
@@ -155,7 +154,6 @@ export interface AgentChatActions {
   send(text: string): Promise<boolean>;
   stop(): void;
   resume?(): void;
-  undoTurn(turnId: string): Promise<void>;
   retryTurn(turnId: string): Promise<boolean>;
   retryConnection(): void;
   selectModel(modelId: string): void;
@@ -169,7 +167,6 @@ export interface AgentChatMeta {
   readonly sessionId: string | null;
   readonly sessionModelId?: string;
   readonly hasConversationHistory?: boolean;
-  readonly undoableTurnIds: ReadonlySet<string>;
   readonly retryableTurnId: string | null;
 }
 export interface AgentChatValue {
@@ -361,7 +358,6 @@ function changedLayerIds(
 }
 
 function outcome(turn: AgentTimelineTurn): AiNotice | null {
-  if (turn.undone) return agentServerUndoNotice(turn.undone);
   if (turn.phase === 'failed')
     return agentTurnFailureNotice(turn.failureCode ?? 'internal', turn.usageLimitResetsAt, turn.failureMessage);
   return null;

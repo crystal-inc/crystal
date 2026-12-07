@@ -192,6 +192,7 @@ export function PageTab({
   );
   const content = !editing ? (
     <span
+      data-page-tab-content=''
       className={cn(
         'pointer-events-none absolute inset-0 z-20 flex min-w-0 items-center gap-0.5 px-3.5 [--overflow-fade-width:12px] text-label font-[420] leading-[1.25]',
         showActive

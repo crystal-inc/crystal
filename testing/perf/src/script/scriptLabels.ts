@@ -15,9 +15,13 @@
  */
 export const SCRIPT_LABELS: Record<string, string> = {
   'delete-one': 'Delete selected element',
+  'depart-remove':
+    'removing a section of a page of Fill auto-layout sections part by part, as a large remote delete arrives',
   'drag-all': 'dragging every top-level element in the mixed 10k scene at once',
   'drag-many': 'dragging many selected elements at once',
   'drag-one': 'dragging a single selected element',
+  'flex-edit':
+    'resizing a layer deep in a page of Fill auto-layout sections, which reallocates nothing around it',
   'draw-rect': 'drawing a new rectangle with the shape tool, cold and warm',
   hover: 'moving the pointer over the scene with no button held',
   idle: 'the frame loop at rest — cold, warm, and a long settled tail',

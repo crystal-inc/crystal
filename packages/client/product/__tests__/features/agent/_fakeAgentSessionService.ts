@@ -123,12 +123,6 @@ export function createFakeAgentSessionService(
       if (sessionId !== null) timelines.retryConnection(sessionId);
     }),
     cancelTurn: vi.fn(async () => 'requested' as const),
-    listUndoableTurns: vi.fn(async () => [] as readonly string[]),
-    undoTurn: vi.fn(async () => ({
-      result: 'undone' as const,
-      reverted: 1,
-      skipped: 0 as const,
-    })),
     readAttachment: vi.fn(async () => ({
       name: 'file.txt',
       mediaType: 'text/plain',

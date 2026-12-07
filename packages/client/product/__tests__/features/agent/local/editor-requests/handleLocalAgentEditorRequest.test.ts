@@ -53,6 +53,7 @@ type HostGeometry = NonNullable<
 
 it('passes the original design, canvas provider and on-demand font loader to the host', async () => {
   const doc = await WorkspaceTesting.open({ workspaceId: 'doc' });
+  const design = { ...GEOMETRY, revision: doc.getRevision() };
   const canvas = vi.fn();
   const ensureResident = vi.fn(noFonts.ensureResident);
   const observer = vi.fn();
@@ -65,7 +66,7 @@ it('passes the original design, canvas provider and on-demand font loader to the
   };
   const host = vi.fn<HostGeometry>(
     async (request, provider, loadFonts, signal, observed) => {
-      expect(request).toBe(GEOMETRY);
+      expect(request).toBe(design);
       expect(provider).toBe(fixedGlyphProvider);
       expect(observed).toBe(observer);
       expect(ensureResident).not.toHaveBeenCalled();
@@ -86,7 +87,7 @@ it('passes the original design, canvas provider and on-demand font loader to the
   try {
     expect(
       await handleLocalAgentEditorRequest(
-        GEOMETRY,
+        design,
         new AbortController().signal,
         {
           ...deps(() => doc),
@@ -161,7 +162,7 @@ it('propagates a host refusal with its error code and performs no second measure
   const canvas = vi.fn();
   try {
     await expect(
-      handleLocalAgentEditorRequest(GEOMETRY, new AbortController().signal, {
+      handleLocalAgentEditorRequest({ ...GEOMETRY, revision: doc.getRevision() }, new AbortController().signal, {
         ...deps(() => doc),
         canvas,
         measureAgentGeometry: async () => {
@@ -255,6 +256,17 @@ describe("the helper's per-op budget", () => {
       (value) => (settled = { value }),
       (error: unknown) => (settled = { error }),
     );
+    // Building the scene yields on real host tasks (ae89aa355), which fake
+    // time does not run; let them reach the rasterizer before time moves.
+    for (let task = 0; task < 1000 && seen.length === 0; task += 1)
+      await new Promise<void>((resolve) => {
+        const channel = new MessageChannel();
+        channel.port1.onmessage = () => {
+          channel.port1.close();
+          resolve();
+        };
+        channel.port2.postMessage(null);
+      });
     await vi.advanceTimersByTimeAsync(LOCAL_AGENT_EDITOR_TIMEOUTS.renderMs - 1);
     expect(seen).toHaveLength(1);
     expect(seen[0]!.aborted).toBe(false);

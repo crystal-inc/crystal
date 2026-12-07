@@ -90,21 +90,30 @@ impl super::RenderState {
     }
 
     pub(super) fn invalidate_recorded_scene(&mut self) {
+        self.invalidate_zoom_preview();
+        self.invalidate_scene_recording();
+    }
+
+    pub(super) fn invalidate_zoom_preview(&mut self) {
+        #[cfg(all(target_os = "macos", feature = "metal"))]
+        {
+            self.zoom_preview = Default::default();
+            self.sync_tile_pool_target();
+        }
+    }
+
+    fn invalidate_scene_recording(&mut self) {
         self.scene_presentation.invalidate();
         self.scene_reveal_region.clear();
     }
 
-    /// New paragraphs for these text nodes. Their place in the scene is the
-    /// same, so the direct paint plan keeps its traversal and records only
-    /// their bodies again; the recorded scene presentation drew the old
-    /// glyphs and goes. Dropping the whole plan here rebuilt it on every frame
-    /// of a budgeted text catch-up — each frame lays out some text — so a drag
-    /// over a zoomed-out page re-derived the entire visible scene per frame.
-    pub(super) fn invalidate_text_paint_commands(&mut self, ids: impl IntoIterator<Item = u32>) {
+    /// A recorded body depends on the active paragraph handle. Moving that
+    /// handle to or from the retained cache does not change completed pixels.
+    pub(super) fn invalidate_text_recordings(&mut self, ids: impl IntoIterator<Item = u32>) {
         if let Some(plan) = &self.direct_paint_plan {
             plan.invalidate_bodies(ids);
         }
-        self.invalidate_recorded_scene();
+        self.invalidate_scene_recording();
     }
 }
 

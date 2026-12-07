@@ -47,7 +47,10 @@ export interface WorkspacePageRecord {
   write(key: string, value: unknown, origin: unknown): void;
   /** The page's graph holds at least one node record. */
   hasNodes(graph: SceneGraph): boolean;
-  /** Notified after the page's node set changed (any writer). */
+  /**
+   * Notified after this client changed the page's node set. A received change
+   * is not reported: its writer consumes the intro and sends that removal.
+   */
   observeNodes(graph: SceneGraph, callback: () => void): () => void;
   /** The Yjs node map, for a Yjs-backed page only. */
   readonly yNodes?: Y.Map<Y.Map<unknown>>;
@@ -122,8 +125,11 @@ export class WorkspacePage {
         }),
       hasNodes: () => nodes.size > 0,
       observeNodes: (_graph, callback) => {
-        nodes.observe(callback);
-        return () => nodes.unobserve(callback);
+        const local = (event: Y.YMapEvent<Y.Map<unknown>>) => {
+          if (event.transaction.local) callback();
+        };
+        nodes.observe(local);
+        return () => nodes.unobserve(local);
       },
       yNodes: nodes,
     };
@@ -163,7 +169,7 @@ export class WorkspacePage {
 
   private attachGraph(graph: SceneGraph): void {
     this.graph = graph;
-    // Fallback for hydrated or remote data that bypassed SceneGraph.addNode.
+    // Fallback for hydrated data and local writes that bypassed SceneGraph.addNode.
     this.stopObservingNodes = this.record.observeNodes(
       graph,
       this.consumeEmptyCanvasIntro,

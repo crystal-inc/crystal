@@ -5,11 +5,12 @@ import type {
   EditComponentPropertyInput,
   DeleteComponentPropertyInput,
 } from '@repo/workspace/operations';
-import type {
-  ComponentPropertyDef,
-  ComponentPropertyRefsComponent,
+import {
+  hasComponent,
+  type ComponentPropertyDef,
+  type ComponentPropertyRefsComponent,
+  type NodeComponents,
 } from '@repo/engine/nodes';
-import { hasComponent } from '@repo/engine/nodes';
 import { removeInstancePropertyOverrideGroup } from '@repo/engine/scene';
 import { generateId } from '@repo/shared';
 import {
@@ -18,8 +19,43 @@ import {
 } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { executeOperationAction } from '@/features/editor/core/workspace/workspaceOperationContext';
+import { findScenePage } from '@/features/editor/core/engine/scenePage';
+import {
+  settleComponentSourceWrites,
+  type WorkspaceDoc,
+  type WorkspaceMutationContext,
+} from '@repo/workspace';
+import { TOKEN_GEOMETRY_PROPAGATION } from '@/features/editor/core/tokens/tokenGeometryPropagation';
 
 const REF_FIELDS = ['visible', 'characters', 'mainComponent'] as const;
+
+/**
+ * Settle what the set's slots render, when the edit of its definitions
+ * changed it (a swap default, a removed swap property); the workspace decides.
+ */
+function settleSetSourceScope(
+  doc: WorkspaceDoc,
+  mutation: WorkspaceMutationContext,
+  setId: string,
+  before: NodeComponents | undefined,
+  context?: WorkspaceSceneContext,
+): void {
+  const graph = context?.graph ?? requireGraph();
+  const page = findScenePage(doc, graph);
+  if (page)
+    settleComponentSourceWrites(
+      doc,
+      mutation,
+      [{
+        pageId: page.id,
+        nodeId: setId,
+        component: 'componentPropertyDefs',
+        before,
+        after: graph.getNode(setId)?.components,
+      }],
+      TOKEN_GEOMETRY_PROPAGATION,
+    );
+}
 
 function readDefs(
   setId: string,
@@ -162,7 +198,12 @@ export async function editComponentProperty(
   return executeOperationAction(
     doc,
     'Edit component property',
-    () => _editComponentProperty(input, context),
+    async (mutation) => {
+      const before = (context?.graph ?? requireGraph()).getNode(input.setId)?.components;
+      const result = await _editComponentProperty(input, context);
+      if (result.ok) settleSetSourceScope(doc, mutation, input.setId, before, context);
+      return result;
+    },
     context,
   );
 }
@@ -277,7 +318,12 @@ export async function deleteComponentProperty(
   return executeOperationAction(
     doc,
     'Delete component property',
-    () => _deleteComponentProperty(input, context),
+    async (mutation) => {
+      const before = (context?.graph ?? requireGraph()).getNode(input.setId)?.components;
+      const result = await _deleteComponentProperty(input, context);
+      if (result.ok) settleSetSourceScope(doc, mutation, input.setId, before, context);
+      return result;
+    },
     context,
   );
 }

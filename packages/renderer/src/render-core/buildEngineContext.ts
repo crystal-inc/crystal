@@ -61,6 +61,7 @@ export interface BuildEngineContextDeps {
    */
   requestRender: () => void;
   getTextLayoutMetricsProvider?: SharedEngineContext['getTextLayoutMetricsProvider'];
+  cameraGesturePreview?: SharedEngineContext['cameraGesturePreview'];
 }
 
 /**
@@ -111,6 +112,7 @@ export function buildEngineContext(
     getPlugin: <T>(name: string) => plugins.get(name) as T | undefined,
     requestRender,
     getTextLayoutMetricsProvider: deps.getTextLayoutMetricsProvider,
+    cameraGesturePreview: deps.cameraGesturePreview,
     textEditing,
     worldTransformCache,
     instanceTrees: new InstanceTreeMemo<ResolveInstanceTreeResult>(),

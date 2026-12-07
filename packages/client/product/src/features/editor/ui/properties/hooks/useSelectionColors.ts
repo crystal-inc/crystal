@@ -4,11 +4,17 @@ import { sceneTargetKey } from '@repo/engine/scene';
 import type { Paint } from '@repo/paint';
 import type { ValueSource } from '@repo/engine/nodes';
 import { notify } from '@repo/ui-kit/feedback/notify';
-import { useSelectedScene, useScenePageId } from '@/features/editor/core/hooks';
+import {
+  useSceneGraph,
+  useSelectedScene,
+  useScenePageId,
+} from '@/features/editor/core/hooks';
+import { useSceneDependencyRevision } from '@/features/editor/core/hooks/sceneDependencies';
+import { collectSelectionSubtreeDependencies } from '@/features/editor/core/engine/sceneDependencies';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { getCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import {
-  collectSelectionColors,
+  collectSelectionColorSteps,
   type SelectionColor,
 } from '@/features/editor/core/operations/selection-colors/collectSelectionColors';
 import {
@@ -21,6 +27,12 @@ import { remainingSelectionColors } from '@/features/editor/core/operations/sele
 import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { useWorkspacePresence } from '@/features/editor/core/workspace/collaboration/useWorkspacePresence';
 import { offersSelectionColors } from '@/features/editor/core/operations/selection-colors/offersSelectionColors';
+import {
+  createInspectorWork,
+  useInspectorWork,
+} from '@/features/editor/core/hooks/inspectorWork';
+
+const NO_COLORS: readonly SelectionColor[] = [];
 
 /** Derived color rows; the active edit owns a snapshot of their exact slots. */
 export function useSelectionColors() {
@@ -29,20 +41,38 @@ export function useSelectionColors() {
   const presence = useWorkspacePresence();
   const { targets, addresses, graph } = useSelectedScene('except-position');
   const pageId = useScenePageId();
+  const selectionKey = `${pageId}:${addresses.map(sceneTargetKey).join('|')}`;
   const session = useRef<SelectionColorEditSession | null>(null);
   const tokenEditor = useTokenEditor();
-  const colors = useMemo(
-    () =>
-      graph && pageId
-        ? collectSelectionColors({
-            pageId,
-            graph,
-            components: doc.componentIndex,
-            targets: addresses,
-          })
-        : [],
-    [doc, graph, pageId, addresses],
+  // Moves only for a change inside the selected subtrees or a component
+  // source they render: what the color walk reads.
+  const committedGraph = useSceneGraph();
+  const revision = useSceneDependencyRevision(
+    doc,
+    committedGraph,
+    selectionKey,
+    (dependencies, current) =>
+      collectSelectionSubtreeDependencies(current, addresses, dependencies),
+    true,
   );
+  const colorWork = useMemo(
+    () =>
+      createInspectorWork(function* () {
+        if (!graph || !pageId) return NO_COLORS;
+        return yield* collectSelectionColorSteps({
+          pageId,
+          graph,
+          components: doc.componentIndex,
+          targets: addresses,
+        });
+      }),
+    // The address values are identical for this key, and `revision` restarts
+    // the same work, so the mounted rows keep their last result meanwhile.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [doc, graph, pageId, selectionKey],
+  );
+  const { value, pending } = useInspectorWork(colorWork, revision);
+  const colors = value ?? NO_COLORS;
   useMountEffect(() => () => session.current?.cancel());
   const report = (error: unknown) =>
     notify(
@@ -64,6 +94,7 @@ export function useSelectionColors() {
   };
   return {
     colors,
+    pending,
     colorsForPinned(entry: SelectionColor) {
       return graph && pageId
         ? remainingSelectionColors({
@@ -76,7 +107,7 @@ export function useSelectionColors() {
     tokenEditor,
     // Not for one layer whose colours are all its own Fill / Stroke rows.
     visible: graph !== null && offersSelectionColors(targets, graph, colors),
-    selectionKey: `${pageId}:${targets.map(({ target }) => sceneTargetKey(target)).join('|')}`,
+    selectionKey,
     begin(entry: SelectionColor) {
       session.current?.cancel();
       session.current = createSession(entry);

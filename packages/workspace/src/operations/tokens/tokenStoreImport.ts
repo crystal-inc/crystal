@@ -2,7 +2,8 @@ import { applyPreparedTokenStoreImport, prepareStandardTokenStoreImport, prepare
 import type { WorkspaceDoc } from '../../design-document/WorkspaceDoc';
 import { WorkspaceActionRunner } from '../../mutations/WorkspaceActionRunner';
 import {
-  propagateAllValueSources,
+  captureValueSourceResolutions,
+  propagateChangedValueSources,
   type ValueSourcePropagationOptions,
 } from '../values/propagateValueSources';
 
@@ -107,6 +108,7 @@ export async function importTokenStore(
     ownerId: 'token-store-import',
   });
   const committed = await runner.run('Import Tokens', (mutation) => {
+    const before = captureValueSourceResolutions(doc, propagationOptions);
     const applied = applyPreparedTokenStoreImport(
       mutation.tokens(),
       prepared.value,
@@ -114,9 +116,10 @@ export async function importTokenStore(
     if (!applied.ok) return applied;
     return {
       ok: true as const,
-      propertySourceResults: propagateAllValueSources(
+      propertySourceResults: propagateChangedValueSources(
         doc,
         mutation,
+        before,
         propagationOptions,
       ),
     };

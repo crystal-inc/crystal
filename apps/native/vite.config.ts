@@ -12,17 +12,16 @@ import { watchWorkspaceSourcesPlugin } from '../../scripts/watch-workspace-sourc
 import { buildAssetFileNames } from '../../scripts/build-asset-names.ts';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { realpathSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { dirname, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import babel from '@rolldown/plugin-babel';
 import tailwindcss from '@tailwindcss/vite';
 import { nativeDevOrigin, nativeDevServer } from './scripts/dev/devFrontend';
 // Bundle this TypeScript helper with the config instead of externalizing it to Node.
+import { harfbuzzjsDist, nativePlatformTarget } from './nativeResolution';
 import {
   e2eBuildFlagPlugin,
   viteExtensions,
-  type PlatformTarget,
 } from '../../packages/tooling/platform-resolution/src/index';
 import {
   currentDevStack,
@@ -31,17 +30,7 @@ import {
 } from '../../scripts/dev-stack.ts';
 
 const devStack = currentDevStack();
-export const nativePlatformTarget: PlatformTarget = { host: 'tauri' };
-export { nativeDevServer };
 const workspaceRoot = resolve(__dirname, '../..');
-// The harfbuzzjs build `@repo/web-capture` instances fonts with (its Node loaders read the same
-// `harfbuzz-subset.wasm`). harfbuzzjs exports no subpath for the wasm, so the font normalizer
-// host imports it through this directory alias.
-export const harfbuzzjsDist = dirname(
-  createRequire(
-    resolve(workspaceRoot, 'packages/web-capture/package.json'),
-  ).resolve('harfbuzzjs'),
-);
 
 /**
  * Browser preview talks to its own origin (the proxy below) and to server

@@ -1,3 +1,4 @@
+import type { FrozenSceneResourceSourceV1 } from './SceneResourceSource';
 import {
   EXPORT_DEGRADATION_CODES,
   type ExportElementOutcome,
@@ -63,6 +64,7 @@ export interface CreateSceneRasterizerTestingHooksV1 {
 export interface SceneRasterizerV1 {
   rasterize(
     request: SceneRasterizerRequestV1 | unknown,
+    binarySource?: FrozenSceneResourceSourceV1,
   ): Promise<SceneRasterizerResultV1>;
 }
 
@@ -1191,7 +1193,7 @@ function createSceneRasterizerLifecycle(
   const testingProjection = hooks?.projection;
 
   return Object.freeze({
-    rasterize: async (request: unknown): Promise<SceneRasterizerResultV1> => {
+    rasterize: async (request: unknown, binarySource?: FrozenSceneResourceSourceV1): Promise<SceneRasterizerResultV1> => {
       const traceStartedAt = performance.now();
       let start: number;
       try {
@@ -1280,7 +1282,7 @@ function createSceneRasterizerLifecycle(
         activePhase = undefined;
       };
       phase('preflight', 'sync');
-      const preflight = preflightSceneRasterizerRequest(request);
+      const preflight = preflightSceneRasterizerRequest(request, binarySource);
       if (!preflight.ok) {
         endPhase('failed');
         return failedResult([preflight.error]);
@@ -1442,7 +1444,7 @@ function createSceneRasterizerLifecycle(
         }
         let source;
         try {
-          source = createFrozenSceneResourceSource(prepared.selectedResources);
+          source = prepared.binarySource ?? createFrozenSceneResourceSource(prepared.selectedResources);
         } catch (error) {
           const status = boundaryStatus(context);
           if (status !== 'ok') {

@@ -1,12 +1,8 @@
 import { cloneElement, isValidElement, type ReactElement, type CSSProperties } from 'react';
 
-type NativeGlassMarker = 'bar' | 'selection' | 'auxiliary' | 'content';
-
 interface GlassProps {
   children: ReactElement;
   style?: CSSProperties;
-  /** Marks this element for the macOS native toolbar-glass bridge. */
-  nativeGlass?: NativeGlassMarker;
   /**
    * Overrides the surface alpha (0–1). When omitted, the theme's
    * `--glass-bg` default applies (current look). Pass a higher value to
@@ -30,7 +26,7 @@ const glassStyle: CSSProperties = {
  * Applies glass morphism styles to its single child element via cloneElement.
  * Does NOT render an extra DOM wrapper.
  */
-export function Glass({ children, style, opacity, nativeGlass }: GlassProps) {
+export function Glass({ children, style, opacity }: GlassProps) {
   if (!isValidElement(children)) return children;
 
   const childStyle = (children.props as { style?: CSSProperties }).style;
@@ -41,6 +37,5 @@ export function Glass({ children, style, opacity, nativeGlass }: GlassProps) {
 
   return cloneElement(children, {
     style: { ...glassStyle, ...childStyle, ...style, ...opacityOverride },
-    ...(nativeGlass ? { 'data-native-toolbar-glass': nativeGlass } : {}),
   } as Record<string, unknown>);
 }

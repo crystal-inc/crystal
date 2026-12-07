@@ -51,6 +51,8 @@ export interface ResolvedComponentSet {
  * layer id is never treated as globally unique.
  */
 export interface ComponentIndexReader {
+  /** Changes whenever the index's answers can change, including edits on another page. */
+  getRevision?(): number;
   /**
    * Resolve a raw component-set id relative to the page that contains the
    * reference. Implementations prefer that page and otherwise resolve only an

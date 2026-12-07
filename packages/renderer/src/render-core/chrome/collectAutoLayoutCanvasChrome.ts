@@ -41,6 +41,19 @@ export function collectAutoLayoutCanvasChrome(
     labels: [],
   };
   const selectionColor = inputs.context.state.getTheme().selectionColor;
+  const insertion = inputs.readOnly
+    ? null
+    : readAutoLayoutInsertion(inputs.context);
+  const insertionMark: FlatAutoLayoutMark | null = insertion && {
+    kind: 'insertion-slot',
+    points: [...insertion.segment, ...insertion.segment],
+    color: selectionColor,
+    state: 'emphasized',
+  };
+  if (insertion?.enteringParent && insertionMark) {
+    result.marks.push(insertionMark);
+    return result;
+  }
   const parentOutline = inputs.readOnly
     ? null
     : selectedChildAutoLayoutParentDash(inputs.context, inputs.sceneRead);
@@ -76,18 +89,7 @@ export function collectAutoLayoutCanvasChrome(
       text: preview.label,
     });
   }
-  const insertion = inputs.readOnly
-    ? null
-    : readAutoLayoutInsertion(inputs.context);
-  if (insertion) {
-    const [a, b] = insertion.segment;
-    result.marks.push({
-      kind: 'insertion-slot',
-      points: [a, b, a, b],
-      color: selectionColor,
-      state: 'emphasized',
-    });
-  }
+  if (insertionMark) result.marks.push(insertionMark);
   const state = resolveAutoLayoutCanvasState(
     inputs.context,
     inputs.pointer,
@@ -244,7 +246,7 @@ function selectedChildAutoLayoutParentDash(
   context: SharedEngineContext,
   preparedRead?: RendererSceneRead,
 ): { mark: FlatAutoLayoutMark; target: SceneTarget } | null {
-  const { state } = context;
+  const { staging, state } = context;
   const selection = state.getSelection();
   const presence = context.presence.getLocalPresence();
   if (
@@ -255,7 +257,11 @@ function selectedChildAutoLayoutParentDash(
   )
     return null;
   const target = selection.targets.values().next().value;
-  if (!target) return null;
+  if (
+    !target ||
+    staging?.isStaged(target.kind === 'node' ? target.nodeId : target.instanceId)
+  )
+    return null;
   const sceneRead = preparedRead ?? visibleSceneRead(context, presence);
   // An occurrence tree already contains the selected instance layer and its
   // logical parent. Resolve it once rather than walking the instance twice on
@@ -273,7 +279,13 @@ function selectedChildAutoLayoutParentDash(
       ? hierarchy?.find(target)
       : resolveSceneTarget({ ...sceneRead, target });
   const parentTarget = child?.parentTarget;
-  if (!parentTarget) return null;
+  if (
+    !parentTarget ||
+    staging?.isStaged(
+      parentTarget.kind === 'node' ? parentTarget.nodeId : parentTarget.instanceId,
+    )
+  )
+    return null;
   // A move can reparent provisionally. Keep context only while it still names
   // the same logical parent; insertion chrome owns the destination otherwise.
   if (presence?.kind === 'drag') {

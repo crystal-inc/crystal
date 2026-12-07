@@ -1636,9 +1636,6 @@ mod metal {
             native_profile_trace: Mutex::new(None),
             #[cfg(debug_assertions)]
             native_trace_lifecycle: Arc::new(Mutex::new(())),
-            toolbar_glass: Mutex::new(
-                crate::platform::macos::toolbar_glass::ToolbarGlassState::new(),
-            ),
         });
         let detached_before = Arc::clone(&state.detached_sessions);
         let worker_state = Arc::clone(&state);

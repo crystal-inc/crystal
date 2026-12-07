@@ -1,20 +1,10 @@
 import type { RGBA } from '@repo/paint';
 import type { RenderCoreHost } from '@repo/renderer/render-core/RenderCoreHost';
-import { HEADER_FLAGS, HEADER_SIZE } from '@repo/renderer/render-core/generated/deltaLayoutV2';
-
-/**
- * Byte offset of the delta header's `flags` u16, per `schema/delta-v2.json`. No generated
- * offset constant exists for the top-level header (only the bit mask `HEADER_FLAGS.BULK`), so
- * this is pinned here against the same schema the writer is pinned against.
- */
-const DELTA_HEADER_FLAGS_OFFSET = 10;
-
-/**
- * Byte offset of the delta header's `count` u32. `DeltaSerializerV2` computes this internally
- * but only ever surfaces it inside a `devTrace(...)` closure, never a return value — so it's
- * read here from the same bytes this host already receives, at this fixed offset.
- */
-const DELTA_HEADER_COUNT_OFFSET = 6;
+import {
+  HEADER_FLAGS,
+  HEADER_OFFSETS,
+  HEADER_SIZE,
+} from '@repo/renderer/render-core/generated/deltaLayoutV2';
 
 /**
  * Work counted at the `RenderCoreHost` seam — the boundary between the TS
@@ -104,8 +94,8 @@ export function createRecordingHost(): {
       counts.deltaBytes += buf.byteLength;
       if (buf.byteLength >= HEADER_SIZE) {
         const view = new DataView(buf);
-        counts.deltaRecords += view.getUint32(DELTA_HEADER_COUNT_OFFSET, true);
-        const flags = view.getUint16(DELTA_HEADER_FLAGS_OFFSET, true);
+        counts.deltaRecords += view.getUint32(HEADER_OFFSETS.count, true);
+        const flags = view.getUint16(HEADER_OFFSETS.flags, true);
         if ((flags & HEADER_FLAGS.BULK) !== 0) counts.bulkCalls += 1;
       }
       return 0;

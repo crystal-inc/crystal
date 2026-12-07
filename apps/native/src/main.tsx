@@ -59,6 +59,7 @@ async function startNativeApp(): Promise<void> {
     enableFileClipboard: platform === 'macos',
     enableColorSampling: platform === 'macos',
     enableNativeDiagnostics: platform === 'macos',
+    enableCameraPresentation: platform === 'macos',
     // A packaged macOS release installs its own updates; the product tells
     // the reader once sign-in and onboarding are behind them.
     enableAppUpdates:

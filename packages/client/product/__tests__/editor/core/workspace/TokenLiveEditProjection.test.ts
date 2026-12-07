@@ -132,7 +132,7 @@ describe('TokenLiveEditSession', () => {
             )
             .sort(),
           origin: transaction.origin,
-          actionOrigin: doc.undo.peekUndoOrigin(),
+          actionOrigin: doc.undo.history.peekUndo()?.origin,
           actionEventId: activeAction,
           tokenValue: doc.tokenStore.getToken(id)?.value,
           width: dependentPage.sceneGraph.getNode(node.id)?.components.transform
@@ -166,7 +166,7 @@ describe('TokenLiveEditSession', () => {
         { roots: ['tokens'], tokenValue: numberValue('180'), width: 4 },
         { roots: ['pages'], tokenValue: numberValue('180'), width: 180 },
       ]);
-      const actionOrigin = doc.undo.peekUndoOrigin();
+      const actionOrigin = doc.undo.history.peekUndo()?.origin;
       expect(actionOrigin).toMatchObject({
         kind: 'local',
         ownerId: 'client-product',

@@ -139,6 +139,12 @@ export interface CanvasStateProvider {
   getCreationProperties<Type extends NodeType>(
     type: Type,
   ): CreationPropertiesFor<Type>;
+  /**
+   * The selection did not change, but its members may have been edited:
+   * creation defaults follow them as they followed the action that selected
+   * them. The host decides whether anything it captured from moved.
+   */
+  followCreationProperties?(): void;
   /** Optional host capability for persisting post-transform creation defaults. */
   createCreationPropertyCapture?():
     | ((targets: readonly SceneTarget[]) => void)
@@ -226,6 +232,17 @@ export interface CanvasStateProvider {
       scenes: SceneGraphsByPage,
     ) => void | Promise<void>,
   ): Promise<CanvasHistoryReceipt>;
+
+  /**
+   * Settle, inside the running `commit`, the bindings drawn through nodes a
+   * removal there rewrote to change what a slot renders (the removal's
+   * `sourceChangedNodes`). `scenes` is the commit's own scene capability.
+   * Optional: a host without Token bindings has nothing to settle.
+   */
+  settleRemovedComponentSources?(
+    scenes: SceneGraphsByPage,
+    nodes: readonly { readonly pageId: string; readonly nodeId: string }[],
+  ): void;
 
   /** Commit exact semantic edits as one undoable workspace action. */
   commitEditIntents(
@@ -368,6 +385,8 @@ export interface DirtyFlags {
    * position witness when it adds size/basis fields later in the systems pass.
    */
   readonly transformPositionOnly?: Map<string, boolean>;
+  /** Full placement updates caused solely by reordering existing siblings. */
+  readonly siblingOrderOnlyNodes?: Set<string>;
   /**
    * Dirty ids whose only change this flush was a LocalScene overlay (a
    * gesture or edit preview): the committed node did not change. Consumers of
@@ -381,6 +400,10 @@ export interface DirtyFlags {
   /** Ids that changed this flush but belong to a staged landing: accounted
    * for, and deliberately kept from the systems (`core/arrivalStaging`). */
   readonly stagedNodes?: ReadonlySet<string>;
+  /** Deleted while a landing still owned the node. It may never have entered the geometry index. */
+  readonly removedLandingNodes?: ReadonlySet<string>;
+  /** Parents gaining visible Flex children this frame, even when the graph did not change. */
+  readonly revealedFlexParents?: ReadonlySet<string>;
   readonly viewport: boolean;
   readonly selection: boolean;
   readonly background: boolean;

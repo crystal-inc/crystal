@@ -266,7 +266,7 @@ describe('BehaviorSection — entry row', () => {
   it('keeps aggregate rows read-only in the same row style', async () => {
     await renderEntries([LIFT], ['page']);
     const aggregate = within(
-      screen.getByRole('group', { name: 'Lift ×3', description: 'Hover' }),
+      await screen.findByRole('group', { name: 'Lift ×3', description: 'Hover' }),
     );
     expect(aggregate.queryByRole('button', { expanded: false })).toBeNull();
     expect(aggregate.queryByRole('textbox')).toBeNull();

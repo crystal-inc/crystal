@@ -85,7 +85,7 @@ export const forbiddenMarkers = [
 
 export const requiredProductFlowMarkers = [
   'Agent conversation',
-  'Undo turn',
+  'Show changes',
 ] as const;
 
 interface PackageManagerRuntime {

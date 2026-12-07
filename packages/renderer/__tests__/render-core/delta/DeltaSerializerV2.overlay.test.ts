@@ -880,6 +880,100 @@ describe('DeltaSerializerV2 incremental overlay diff — bulk equivalence', () =
 });
 
 describe('wire-projected modifier baseline lifetime', () => {
+  it('records the solved box of a Fill instance a reflow resized', () => {
+    const graph = createStandaloneSceneGraph();
+    const set = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    });
+    set.id = 'set';
+    graph.addNode(set);
+    const variant = createTestNode('frame', {
+      transform: { width: 300, height: 40 },
+      componentVariant: { coordinates: {} },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          sizing: { horizontal: 'fixed', vertical: 'hug' },
+          padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        },
+      },
+    });
+    variant.id = 'variant';
+    graph.addNode(variant, set.id);
+    graph.addNode(
+      {
+        ...createTestNode('rect', {
+          transform: { width: 300, height: 40 },
+          componentLayer: { id: componentLayerId('content') },
+        }),
+        id: 'content',
+      },
+      variant.id,
+    );
+    graph.addNode({
+      ...createNode('frame', {
+        transform: { x: 0, y: 0, width: 300, height: 40 },
+        children: {
+          clipContent: false,
+          flexLayout: {
+            ...DEFAULT_FLEX_LAYOUT,
+            sizing: { horizontal: 'fixed', vertical: 'fixed' },
+            padding: { top: 0, right: 0, bottom: 0, left: 0 },
+          },
+        },
+      }),
+      id: 'row',
+    });
+    const fill = {
+      sizing: { horizontal: 'fill', vertical: 'fixed' },
+      participation: 'flow',
+      bounds: { horizontal: {}, vertical: {} },
+    } as const;
+    graph.addNode(
+      {
+        ...createNode('frame', {
+          transform: { x: 0, y: 0, width: 100, height: 40 },
+          children: {
+            clipContent: false,
+            flexLayout: {
+              ...DEFAULT_FLEX_LAYOUT,
+              sizing: { horizontal: 'fixed', vertical: 'fixed' },
+              padding: { top: 0, right: 0, bottom: 0, left: 0 },
+            },
+          },
+          layoutChild: fill,
+        }),
+        id: 'middle',
+      },
+      'row',
+    );
+    const instance = createInstanceNode({
+      componentSetId: set.id,
+      variantId: variant.id,
+      transform: { x: 0, y: 0, width: 100, height: 10, rotation: 0 },
+    });
+    instance.id = 'instance';
+    instance.components.layoutChild = fill;
+    graph.addNode(instance, 'middle');
+    const serializer = new DeltaSerializerV2(graph, new LocalScene(graph), {
+      pageId: 'page',
+      components: createTestComponentIndex(graph),
+    });
+    try {
+      serializer.serializeBulk();
+      graph.updateComponent('row', 'transform', { width: 400 });
+      serializer.serializeIncremental();
+      expect(serializer.projectedTransform('instance')?.width).toBe(400);
+      graph.updateComponent('row', 'transform', { width: 100 });
+      serializer.serializeIncremental();
+      expect(serializer.projectedTransform('instance')).toMatchObject({ width: 100, height: 40 });
+    } finally {
+      serializer.dispose();
+      graph.destroy();
+    }
+  });
+
   it('replaces geometry on upsert and clears it on bulk, removal and disposal', () => {
     const graph = createStandaloneSceneGraph();
     const local = new LocalScene(graph);

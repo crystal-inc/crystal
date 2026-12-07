@@ -130,7 +130,7 @@ export interface HistoryTarget {
   ): EntityInstance | null | Unresolved;
   /** Is `current` the incarnation `recorded` names (directly or because the
    * store has since restored `recorded` as `current`)? */
-  sameInstance(current: EntityInstance, recorded: EntityInstance): boolean;
+  sameInstance(current: EntityInstance, recorded: EntityInstance, entity: HistoryEntityPath): boolean;
   removeInstance(entity: HistoryEntityPath): void;
   /** Restore removed incarnations; true when anything changed. */
   restoreInstances(restores: readonly InstanceRestore[]): boolean;

@@ -89,6 +89,8 @@ pub enum PaintWalkError {
 #[derive(Clone, Copy)]
 pub(super) enum RootPaintScope {
     Complete,
+    /// Paint only the static body of a sliceable pass-through container.
+    BodyOnly,
     /// Capture the input to the root's layer blur. The caller composes its
     /// group opacity/blend around the filtered result. Per-drawable opacity
     /// remains governed by the ordinary group-isolation calculation below.
@@ -98,7 +100,7 @@ pub(super) enum RootPaintScope {
 impl RootPaintScope {
     fn captures_source(self) -> bool {
         match self {
-            Self::Complete => false,
+            Self::Complete | Self::BodyOnly => false,
             Self::LayerBlurSource => true,
         }
     }
@@ -587,8 +589,12 @@ fn enter_node<'a>(
             }
         }
     }
-    node_scope.clip_children(canvas);
-    let children = relevant.map_or_else(|| base.pool.children_of(id), |tree| tree.children_of(id));
+    let children = if matches!(node.scope, RootPaintScope::BodyOnly) {
+        &[]
+    } else {
+        node_scope.clip_children(canvas);
+        relevant.map_or_else(|| base.pool.children_of(id), |tree| tree.children_of(id))
+    };
     Ok(Some(OpenNode {
         node,
         source,

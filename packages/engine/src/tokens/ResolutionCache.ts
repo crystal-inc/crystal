@@ -355,6 +355,23 @@ export class ResolutionCache {
     );
   }
 
+  /** Every ordered Set's Tokens by path, through the same preview lens as a snapshot. */
+  effectiveTokensBySet(
+    options: Pick<TokenResolutionSnapshotOptions, 'excludePreviewOwner' | 'previewSelection'> = {},
+  ): Map<string, ReadonlyMap<string, readonly MaterializedToken[]>> {
+    const sets = new Map<string, ReadonlyMap<string, readonly MaterializedToken[]>>();
+    for (const setId of this.source.getSetOrder()) {
+      const set = this.source.getSetState(setId);
+      sets.set(
+        setId,
+        set
+          ? this.getEffectiveTokensByPath(set, options.excludePreviewOwner, options.previewSelection)
+          : new Map(),
+      );
+    }
+    return sets;
+  }
+
   /** Drop the flat caches + every snapshot (any canonical / mode / status edit). */
   invalidate(): void {
     this.cacheScope.clear();

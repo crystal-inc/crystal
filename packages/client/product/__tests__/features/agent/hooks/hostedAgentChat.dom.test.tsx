@@ -109,12 +109,6 @@ function setup(events: AgentSessionEvent[] = [], failCancelOnce = false) {
         }
         return Response.json({ json: { result: 'requested' } });
       }
-      if (path.endsWith('/listUndoableTurns'))
-        return Response.json({ json: { turnIds: ['ambiguous-turn'] } });
-      if (path.endsWith('/undoTurn'))
-        return Response.json({
-          json: { result: 'undone', reverted: 1, skipped: 0 },
-        });
       throw new Error(`Unexpected request ${path}`);
     },
   });
@@ -238,7 +232,8 @@ it('retries pending Stop with its original HTTP origin after a new foreground re
     chat.unmount();
     h.links.remember('https://crystal.test/workspace/file?linkId=replacement');
     const reopened = h.mount();
-    // The new foreground reader retries the unconfirmed Stop before replay.
+    // The pending Stop is acknowledged at once (5f1094dcd); the new foreground
+    // reader retries the unconfirmed Stop before replay.
     await waitFor(() => {
       expect(reopened.result.current.state.loading).toBe(false);
       expect(reopened.result.current.state.turns).toContainEqual(
@@ -254,16 +249,11 @@ it('retries pending Stop with its original HTTP origin after a new foreground re
         h.calls.filter((request) => request.url.endsWith('/cancelTurn')),
       ).toHaveLength(2);
     });
-    await h.service.undoTurn('replayed-turn');
     expect(
       h.calls
-        .filter(
-          (request) =>
-            request.url.endsWith('/cancelTurn') ||
-            request.url.endsWith('/undoTurn'),
-        )
+        .filter((request) => request.url.endsWith('/cancelTurn'))
         .map((request) => request.headers.get('x-crystal-resource-link')),
-    ).toEqual(['first', 'first', 'first']);
+    ).toEqual(['first', 'first']);
     expect(
       h.calls
         .filter((request) => request.url.endsWith('/eventsMany'))
@@ -377,7 +367,6 @@ it('keeps ambiguous failed-send actions unresolved until an explicit fresh foreg
     h.settleSend(new Error('Reply lost after server may have accepted'));
     await failedSend;
     await unresolved;
-    await h.service.listUndoableTurns('chat');
     await expect(h.service.cancelTurn('ambiguous-turn')).rejects.toMatchObject({
       code: 'AGENT_TURN_ORIGIN_UNRESOLVED',
     });

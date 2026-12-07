@@ -174,6 +174,27 @@ describe('a landing prepared for the spatial index', () => {
     harness.dispose();
   });
 
+  it('leaves out of the reveal what a departure took off the canvas meanwhile', async () => {
+    const { graph, harness, system, spatialIndex } = setup();
+    const { scope, root, inner } = await preparedLanding(graph, harness);
+    const departure = harness.staging.port.beginDeparture({
+      pageId: 'page',
+      rootIds: [inner.id],
+    });
+    scope.release();
+    harness.settle();
+    expect(await scope.settled).toBe('revealed');
+    expectIndexed(graph, spatialIndex, root.id);
+    for (const id of [inner.id, ...graph.getChildIds(inner.id)])
+      expect(spatialIndex.has(id)).toBe(false);
+    departure.end();
+    harness.frame();
+    expectIndexed(graph, spatialIndex, inner.id);
+    expect(spatialIndex.size).toBe(graph.getAllNodes().size);
+    system.destroy();
+    harness.dispose();
+  });
+
   it('keeps the prepared boxes through a rename of a staged root', async () => {
     const { graph, harness, system, spatialIndex } = setup();
     const { scope, root } = await preparedLanding(graph, harness);
@@ -302,4 +323,45 @@ describe('a landing prepared for the spatial index', () => {
     system.destroy();
     harness.dispose();
   });
+});
+
+it('keeps a departing child out of picking until release, then indexes a survivor at its new position', () => {
+  const { graph, harness, system, spatialIndex } = setup();
+  try {
+    const root = createNode('frame', {
+      transform: { x: 50, y: 50, width: 400, height: 400 },
+      children: { clipContent: false },
+    });
+    const survivor = createNode('frame', {
+      transform: { x: 100, y: 100, width: 40, height: 40 },
+      children: { clipContent: false },
+    });
+    graph.addNode(root);
+    graph.addNode(survivor, root.id);
+    harness.frame();
+    expectIndexed(graph, spatialIndex, survivor.id);
+
+    const departure = harness.staging.beginDeparture({
+      pageId: 'page',
+      rootIds: [root.id],
+    });
+    harness.frame();
+    graph.moveNode(survivor.id, null);
+    graph.updateComponent(survivor.id, 'transform', { x: 900, y: 900 });
+    graph.removeNode(root.id);
+    harness.frame();
+    expect(harness.staging.isStaged(survivor.id)).toBe(true);
+    expect(spatialIndex.has(survivor.id)).toBe(false);
+    const wireId = harness.serializer.internedId(survivor.id)!;
+    expect(harness.pool.get(wireId)?.visible).toBe(false);
+
+    departure.end();
+    harness.frame();
+    expectIndexed(graph, spatialIndex, survivor.id);
+    expect(harness.pool.get(wireId)?.visible).toBe(true);
+  } finally {
+    harness.dispose();
+    system.destroy();
+    graph.destroy();
+  }
 });

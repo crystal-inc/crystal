@@ -311,4 +311,68 @@ describe('preparePropertySource composite plans', () => {
       error: { code: 'missing-reference', propertyTarget: 'border.all' },
     });
   });
+
+  it('a Border refresh follows only the legs still bound to it, keeping an overridden one', () => {
+    const rect = createTestNode('rect', {
+      strokes: {
+        strokes: [
+          {
+            referenceId: 'outline',
+            paint: { type: 'solid', color: { r: 0, g: 0, b: 1, a: 1 } },
+            weight: uniformValue(2),
+            opacity: 1,
+            position: 'inside',
+            visible: true,
+          },
+        ],
+      },
+    });
+    rect.components.valueSources = {
+      sources: {
+        // The layer overrode the Border's color leg with its own Token.
+        'stroke:outline:paint': { source: '{brand}' },
+        'stroke:outline:width': { source: '{border.card}', subField: 'width' },
+        'stroke:outline:style': { source: '{border.card}', subField: 'style' },
+      },
+    };
+    const values = new Map([
+      [
+        'border.card',
+        {
+          type: 'stroke' as const,
+          parts: { color: '#ff0000ff', width: '3px', style: 'solid' },
+        },
+      ],
+      ['brand', { type: 'color' as const, source: '#00ff00ff' }],
+    ]);
+    const prepare = (preserveOverrides: boolean) =>
+      preparePropertySource({
+        sceneTarget: { kind: 'node', nodeId: rect.id },
+        bindingTarget: { kind: 'composite', property: 'border.all' } as never,
+        authoredSource: '{border.card}',
+        tokenSnapshot: { values, enabledPaths: new Set(values.keys()) },
+        environment: { baseFontSize: 16 },
+        currentNode: rect,
+        preserveOverrides,
+      });
+    const touchesPaint = (result: ReturnType<typeof prepare>) =>
+      result.ok &&
+      result.value.intents.some(
+        (intent) =>
+          (intent.kind === 'update-collection-item' &&
+            'paint' in intent.changes) ||
+          (intent.kind === 'set-binding-source' &&
+            intent.binding.kind === 'stroke' &&
+            intent.binding.field === 'paint'),
+      );
+    const refresh = prepare(true);
+    expect(refresh.ok).toBe(true);
+    expect(touchesPaint(refresh)).toBe(false);
+    expect(refresh.ok && refresh.value.resolvedValue).toEqual({
+      width: 3,
+      style: 'solid',
+    });
+    // An explicit apply still replaces the override.
+    expect(touchesPaint(prepare(false))).toBe(true);
+  });
 });

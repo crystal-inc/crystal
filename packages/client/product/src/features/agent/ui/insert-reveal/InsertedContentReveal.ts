@@ -29,7 +29,9 @@ export function createInsertedContentReveal() {
       // A later resize may hold a still-hidden block; never hide a block already being shown.
       if (now <= item.showAt) {
         const barrier = growthBarrier(item.ancestorIds);
-        item.showAt += Math.max(0, barrier - item.barrier);
+        // A new growth contributes its remaining time, measured from now
+        // or from the end of growth already accounted for.
+        item.showAt += Math.max(0, barrier - Math.max(now, item.barrier));
         item.barrier = Math.max(item.barrier, barrier);
       }
       if (now >= item.showAt + INSERTED_CONTENT_FADE_MS) {

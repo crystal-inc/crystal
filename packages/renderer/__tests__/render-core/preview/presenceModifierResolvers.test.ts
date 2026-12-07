@@ -244,6 +244,101 @@ describe('presence modifier resolvers — an Option-drag copy is carried, not le
     ]);
   });
 
+  it('moves a ghost under a rotated frame along the cursor on the wire', () => {
+    const f = fixture(['r2'], true);
+    const serializer = f.serializer!;
+    f.graph.updateComponent('frame', 'transform', { rotation: 90 });
+    const session = startCanvasNodeDrag(f.ctx, {
+      primaryId: 'r2',
+      rootIds: ['r2'],
+      anchorWorld: { x: 540, y: 360 },
+    });
+    const pool = new DecodedPoolV2();
+    try {
+      applyDeltaV2ToPool(pool, serializer.serializeBulk());
+      session.sample(sampleAt(575, 400));
+      applyDeltaV2ToPool(pool, serializer.serializeIncremental());
+      const ghostId = soleGhostId(f);
+      expect(pool.get(serializer.internedId(ghostId)!)!).toMatchObject({
+        x: 10,
+        y: 10,
+      });
+
+      f.applyPresence();
+      // +35/+40 in canvas coordinates is +40/-35 in the 90° parent's axes.
+      expect(f.modifiers).toEqual([
+        { id: f.internedId(ghostId), tx: 40, ty: -35 },
+      ]);
+    } finally {
+      session.cancel('pointer-cancel');
+      serializer.dispose();
+    }
+  });
+
+  it('keeps the wire body at the cursor while leaving and reentering Auto Layout', () => {
+    const f = fixture(['r2'], true);
+    const serializer = f.serializer!;
+    const flexLayout = {
+      ...DEFAULT_FLEX_LAYOUT,
+      sizing: { horizontal: 'fixed', vertical: 'fixed' },
+      padding: { left: 10, right: 10, top: 10, bottom: 10 },
+    } as const;
+    f.graph.updateComponent('frame', 'transform', { rotation: 90 });
+    f.graph.updateComponent('frame', 'children', {
+      flexLayout,
+      clipContent: true,
+    });
+    f.graph.addNode({
+      ...createNode('frame', {
+        transform: { x: 850, y: 300, width: 360, height: 350 },
+        children: { flexLayout },
+      }),
+      id: 'destination',
+    });
+    const pool = new DecodedPoolV2();
+    const session = startCanvasNodeDrag(f.ctx, {
+      primaryId: 'r2',
+      rootIds: ['r2'],
+      anchorWorld: { x: 540, y: 360 },
+    });
+    try {
+      applyDeltaV2ToPool(pool, serializer.serializeBulk());
+      const modifiers = {
+        ...normalizeCanvasModifiers(EMPTY_MODIFIERS),
+        snapBypass: true,
+      };
+      for (const [x, y, opacity] of [
+        [700, 800, 1],
+        [900, 360, 0.5],
+        [750, 800, 1],
+      ] as const) {
+        session.sample({ pointerWorld: { x, y }, modifiers });
+        applyDeltaV2ToPool(pool, serializer.serializeIncremental());
+        const carried = pool.get(serializer.internedId('r2')!)!;
+        expect(carried.opacity).toBe(opacity);
+        const carrier = pool.get(carried.parent)!;
+        expect(carrier).toMatchObject({
+          parent: 0,
+          x: 0,
+          y: 0,
+          rotation: 90,
+        });
+        f.applyPresence();
+        const local = f.modifiers
+          .filter(({ id }) => id === f.internedId('r2'))
+          .at(-1)!;
+        // The carried 100×100 box is centred on its last pointer sample
+        // through a 90° carrier that rotates around the page origin.
+        expect(-(carried.y + local.ty + 50)).toBe(x);
+        expect(carried.x + local.tx + 50).toBe(y);
+      }
+    } finally {
+      session.cancel('pointer-cancel');
+      serializer.dispose();
+    }
+    expect(f.localScene.isEmpty()).toBe(true);
+  });
+
   it('still resolves an ordinary REAL node, whose box the overlay does not touch', () => {
     const f = fixture(['r1']);
     const session = startCanvasNodeDrag(f.ctx, {
@@ -266,11 +361,11 @@ describe('presence modifier resolvers — an Option-drag copy is carried, not le
     expect(f.modifiers).toEqual([{ id: f.internedId('r1'), tx: 100, ty: 100 }]);
   });
 
-  it('keeps a held drag at its world target when wire Auto Layout replaces its authored local position', async () => {
-    vi.useFakeTimers();
-    const f = fixture(['r1'], true);
+  it('keeps a held drag at its world target when a live reorder changes its wire Auto Layout slot', () => {
+    const f = fixture(['r2'], true);
     const serializer = f.serializer;
     if (!serializer) throw new Error('Missing wire fixture');
+    let session: ReturnType<typeof startCanvasNodeDrag> | undefined;
     try {
       f.graph.updateComponent('frame', 'children', {
         flexLayout: {
@@ -281,12 +376,18 @@ describe('presence modifier resolvers — an Option-drag copy is carried, not le
           padding: { top: 10, right: 10, bottom: 10, left: 10 },
         },
       });
+      addRect(
+        f.graph,
+        'r3',
+        { x: 120, y: 10, width: 100, height: 100 },
+        'frame',
+      );
       const pool = new DecodedPoolV2();
       applyDeltaV2ToPool(pool, serializer.serializeBulk());
-      const session = startCanvasNodeDrag(f.ctx, {
-        primaryId: 'r1',
-        rootIds: ['r1'],
-        anchorWorld: { x: 60, y: 60 },
+      session = startCanvasNodeDrag(f.ctx, {
+        primaryId: 'r2',
+        rootIds: ['r2'],
+        anchorWorld: { x: 260, y: 360 },
       });
       session.sample({
         pointerWorld: { x: 350, y: 350 },
@@ -295,19 +396,18 @@ describe('presence modifier resolvers — an Option-drag copy is carried, not le
           ctrlKey: true,
         }),
       });
-      vi.advanceTimersByTime(50);
       applyDeltaV2ToPool(pool, serializer.serializeIncremental());
-      expect(pool.get(serializer.internedId('r1')!)!).toMatchObject({
+      expect(pool.get(serializer.internedId('r2')!)!).toMatchObject({
         x: 120,
         y: 10,
       });
       f.applyPresence();
       // Parent world (200,300), resolved slot (120,10), desired world (300,300).
-      // Authored r1 still has (10,10), which is NOT the mirrored modifier base.
+      // The authored node still has (10,10); the modifier starts at (120,10).
       expect(
-        f.modifiers.filter((call) => call.id === f.internedId('r1')).at(-1),
+        f.modifiers.filter((call) => call.id === f.internedId('r2')).at(-1),
       ).toEqual({
-        id: f.internedId('r1'),
+        id: f.internedId('r2'),
         tx: -20,
         ty: -10,
       });
@@ -320,18 +420,17 @@ describe('presence modifier resolvers — an Option-drag copy is carried, not le
       });
       applyDeltaV2ToPool(pool, serializer.serializeIncremental());
       f.applyPresence();
-      expect(serializer.projectedTransform('r1')).toBeUndefined();
+      expect(serializer.projectedTransform('r2')).toBeUndefined();
       expect(
-        f.modifiers.filter((call) => call.id === f.internedId('r1')).at(-1),
+        f.modifiers.filter((call) => call.id === f.internedId('r2')).at(-1),
       ).toEqual({
-        id: f.internedId('r1'),
+        id: f.internedId('r2'),
         tx: 640,
         ty: 540,
       });
-      session.cancel('pointer-cancel');
     } finally {
+      session?.cancel('pointer-cancel');
       serializer.dispose();
-      vi.useRealTimers();
     }
   });
 });

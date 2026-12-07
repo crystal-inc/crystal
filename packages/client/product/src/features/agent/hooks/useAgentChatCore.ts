@@ -84,11 +84,11 @@ export interface UseAgentChatInput {
 
 export interface AgentChatCoreValue {
   readonly state: AgentChatState;
-  readonly actions: Omit<AgentChatActions, 'undoTurn' | 'zoomToFrame'>;
-  readonly meta: Omit<AgentChatMeta, 'undoableTurnIds'>;
+  readonly actions: Omit<AgentChatActions, 'zoomToFrame'>;
+  readonly meta: AgentChatMeta;
 }
 
-/** Session and draft chat behavior shared by any editor-specific Undo strategy. */
+/** The conversation, composer and actions for an existing session or a draft. */
 export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
   const service = useAgentSessionService();
   const workspace = useOptionalWorkspaceDoc();

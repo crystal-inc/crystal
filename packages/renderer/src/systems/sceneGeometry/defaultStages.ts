@@ -30,6 +30,7 @@ import { resolveAutoLayoutBaselineOffset } from '../autoLayoutBaseline';
 import {
   geometryValueEqual,
   orderedAffectedIds,
+  resolvedAffectedIds,
   patchedGeometryRead,
 } from './readPlan';
 import {
@@ -553,7 +554,7 @@ function* autoLayoutSteps(
   const { read, environment, activeTextCreationProperties } = context;
   return yield* projectOrderedAutoLayoutSteps(
     read,
-    orderedAffectedIds(context, 'bottom-up'),
+    resolvedAffectedIds(context, 'bottom-up'),
     environment,
     context.textLayoutMetrics,
     activeTextCreationProperties,
@@ -828,7 +829,7 @@ function* autoFitSteps(
   // Parent fits must include resolved child bounds and compensated positions
   // from earlier in this bottom-up walk.
   const effective = patchedGeometryRead(read, plan);
-  for (const id of orderedAffectedIds(context, 'bottom-up')) {
+  for (const id of resolvedAffectedIds(context, 'bottom-up')) {
     if (pause()) yield;
     const node = effective.getNode(id);
     if (!node || !canAutoFitChildren(node)) continue;

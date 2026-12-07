@@ -7,14 +7,22 @@ import {
   type NodeComponents,
   type OptionalComponentKey,
 } from '@repo/engine/nodes';
-import { EditIntentRejectedError } from '@repo/engine/operations';
 import type { CollectionItem, CollectionKey, SceneGraphLike } from '@repo/engine/scene';
 import type { TokenId, TokenSetStatus } from '@repo/engine/tokens';
 import { validateProgramDefinition } from '@repo/paint';
 import {
   AtomicError,
+  DeclaredValueSourcesRejectedError,
+  componentSetLookup,
+  consumerAddressKey,
+  nodeValueSourceConsumers,
+  writesComponentSource,
   captureValueSourceResolutions,
+  consumersInTokenThemeScope,
   reconcileValueSources,
+  reconcileValueSourcesInSlices,
+  type ConsumerAddress,
+  type ValueSourceInvalidation,
   type ValueSourceResolutionSnapshot,
 } from '@repo/workspace';
 import { writeInSlices, type SliceWriter, type WriteSlices } from '@repo/workspace/operations';
@@ -22,7 +30,7 @@ import { opNodeId, type CrystalPatch, type CrystalPatchOp } from '../diff/patch'
 import { writeScopeAllows, type TokenSetWriteGrant, type TokenWriteScope } from '../diff/writeScope';
 import { reorderedSiblings, unmovedIds } from '../diff/reorder';
 import { ATTR_SPECS, attrsFromComponents, componentsFromAttrs } from '../model/attrs';
-import { sameCanonical as same } from '../model/canonical';
+import { canonicalString, sameCanonical as same } from '../model/canonical';
 import type { CrystalAttrs, CrystalThemeGroup } from '../model/types';
 import { baseNodeFromCrystalNode, crystalNodeFromBaseNode } from './nodeConversion';
 
@@ -148,6 +156,18 @@ class Writer {
   readonly changedTokenPaths = new Set<string>();
   readonly writtenNodes = new Set<string>();
   readonly tokenScopeRoots = new Set<string>();
+  /**
+   * Nodes whose bindings this patch authored: an added node (`null`, every
+   * binding is new) or one whose sources it set, with the sources it had
+   * before the patch by page-independent slot.
+   */
+  readonly declaringNodes = new Map<string, ReadonlyMap<string, string> | null>();
+  /** The ops that wrote each declaring node's bindings, in patch order. */
+  readonly declaringOps = new Map<string, CrystalPatchOp[]>();
+  /** The binding slots each operation introduced or changed. */
+  readonly declaringSlots = new Map<CrystalPatchOp, ReadonlySet<string>>();
+  /** The component sets before the patch: a swap to one it removes still names a set. */
+  private readonly setsBefore: ReadonlySet<string>;
   tokenContextChanged = false;
   tokenEnvironmentChanged = false;
 
@@ -161,6 +181,7 @@ class Writer {
     this.workspace = workspace;
     this.authority = authority;
     this.nodePages = workspace.createNodePageLookup();
+    this.setsBefore = new Set(workspace.componentRegistry.getAllComponentSets().map(({ address }) => address.nodeId));
   }
 
   reject(op: CrystalPatchOp, reason: ApplyRejection['reason'], message: string, id?: string): void {
@@ -198,7 +219,7 @@ class Writer {
     const store = this.workspace.tokenStore;
     const programs = this.workspace.programs;
     return {
-      // No Token Set grants means no token write is allowed; the scope still answers for programs.
+      // Without grants every Token Set still takes additions; the scope also answers for programs.
       grants: this.authority.scopeTokenSets ?? [],
       hasProgram: id => programs.has(id),
       hasSet: id => store.getSet(id) !== undefined,
@@ -322,6 +343,11 @@ class Writer {
       return rejectAdd('engine-error', String(error));
     }
     this.writtenNodes.add(node.id);
+    this.declaringNodes.set(node.id, null);
+    this.declaringOps.set(node.id, [op]);
+    if (built.node.components.valueSources || built.node.components.instanceOverrides) {
+      this.declaringSlots.set(op, new Set(slotSources(node.pageId, built.node).keys()));
+    }
     if (node.parentId === null) this.createdRoots.push(node.id);
     this.applied += 1;
   }
@@ -364,6 +390,15 @@ class Writer {
       }
     }
     if (built.name !== node.name) graph.updateNode(op.id, { name: built.name });
+    if (dirty.has('valueSources') || dirty.has('instanceOverrides')) {
+      if (!this.declaringNodes.has(op.id)) this.declaringNodes.set(op.id, slotSources(found.pageId, node));
+      const ops = this.declaringOps.get(op.id);
+      if (ops) ops.push(op);
+      else this.declaringOps.set(op.id, [op]);
+      const was = slotSources(found.pageId, node);
+      const now = slotSources(found.pageId, { ...node, components: built.components });
+      this.declaringSlots.set(op, new Set([...was.keys(), ...now.keys()].filter((key) => was.get(key) !== now.get(key))));
+    }
     for (const key of dirty) {
       const next = built.components[key];
       if (COLLECTION_KEYS.has(key) && next !== undefined) {
@@ -383,7 +418,16 @@ class Writer {
       }
     }
     this.writtenNodes.add(op.id);
-    if (dirty.has('themeOverrides')) this.tokenScopeRoots.add(op.id);
+    // A Theme or a slot's source (a swap, a property, a default) moves the
+    // Theme chain of everything drawn through this node.
+    let sets: ReturnType<typeof componentSetLookup> | undefined;
+    if (
+      dirty.has('themeOverrides') ||
+      [...dirty].some((component) => writesComponentSource(this.workspace, {
+        pageId: found.pageId, nodeId: op.id, component, before: node.components, after: built.components,
+      }, sets ??= componentSetLookup(this.workspace, this.setsBefore)))
+    )
+      this.tokenScopeRoots.add(op.id);
     this.applied += 1;
   }
 
@@ -732,7 +776,85 @@ function patchSliceWriter(writer: Writer, patch: CrystalPatch): SliceWriter {
   };
 }
 
+/**
+ * A binding the patch declares is settled against the tokens of the whole patch,
+ * so whether its layer takes it (a lock, an instance's restriction, an unsupported
+ * target) is known only once every op is written. Such a refusal rolls the attempt
+ * back; the ops that wrote the refused bindings are rejected and the rest written
+ * again. Each repeat leaves out at least one more op, so there are at most
+ * `patch.length + 1` attempts, and a patch nothing refuses is written once.
+ */
 export async function applyPatch(workspace: WritableCrystalWorkspace, patch: CrystalPatch, options: ApplyOptions): Promise<ApplyResult> {
+  const refused = new Map<CrystalPatchOp, ApplyRejection>();
+  for (;;) {
+    const ops = refused.size === 0 ? patch : patch.filter((op) => !refused.has(op));
+    const attempt = await applyPatchAttempt(workspace, ops, options);
+    if (attempt.kind === 'applied') {
+      if (refused.size === 0) return attempt.result;
+      const order = new Map(patch.map((op, index) => [op, index]));
+      const rejected = [...refused.values(), ...attempt.result.rejected]
+        .sort((left, right) => order.get(left.op)! - order.get(right.op)!);
+      return { ...attempt.result, rejected };
+    }
+    let excluded = false;
+    for (const { address, error } of attempt.error.refusals) {
+      const target = address.sceneTarget;
+      const nodeId = target.kind === 'node' ? target.nodeId : target.instanceId;
+      const ops = attempt.declaringOps.get(nodeId) ?? [];
+      const slot = slotKey(address);
+      let writer: CrystalPatchOp | undefined;
+      for (let index = ops.length - 1; index >= 0; index--) {
+        const op = ops[index]!;
+        if (attempt.declaringSlots.get(op)?.has(slot)) {
+          writer = op;
+          break;
+        }
+      }
+      for (const op of writer ? [writer] : ops) {
+        if (refused.has(op)) continue;
+        refused.set(op, refusedBindingRejection(op, nodeId, address, error.decision.reason));
+        excluded = true;
+      }
+    }
+    if (!excluded) throw attempt.atomicError;
+  }
+}
+
+/** The rejection of an op whose declared binding its layer refused. */
+function refusedBindingRejection(
+  op: CrystalPatchOp,
+  nodeId: string,
+  address: ConsumerAddress,
+  reason: DeclaredValueSourcesRejectedError['decision']['reason'],
+): ApplyRejection {
+  const binding = JSON.stringify(address.bindingTarget);
+  const why = reason === 'unsupported'
+    ? 'the target is unsupported. Check the target and collection referenceId'
+    : reason === 'locked'
+      ? 'the layer is locked'
+      : reason === 'restricted-by-instance'
+        ? 'its instance does not let this property be overridden'
+        : 'the layer cannot be edited';
+  const id = opSubjectId(op);
+  return {
+    op,
+    ...(id === undefined ? {} : { id }),
+    reason: reason === 'unsupported' ? 'invalid-attrs' : 'not-allowed',
+    message: `Binding ${binding} on ${nodeId}: ${why}; this op was not written.`,
+  };
+}
+
+type PatchAttempt =
+  | { readonly kind: 'applied'; readonly result: ApplyResult }
+  | {
+      readonly kind: 'refused';
+      readonly error: DeclaredValueSourcesRejectedError;
+      readonly atomicError: AtomicError;
+      readonly declaringOps: ReadonlyMap<string, readonly CrystalPatchOp[]>;
+      readonly declaringSlots: ReadonlyMap<CrystalPatchOp, ReadonlySet<string>>;
+    };
+
+async function applyPatchAttempt(workspace: WritableCrystalWorkspace, patch: CrystalPatch, options: ApplyOptions): Promise<PatchAttempt> {
   const writer = new Writer(workspace, options.authority ?? { kind: 'user' });
   const sourceNodes: { pageId: string; nodeId: string }[] = [];
   const refreshSourceIndex = () => {
@@ -744,17 +866,19 @@ export async function applyPatch(workspace: WritableCrystalWorkspace, patch: Cry
   try {
     let before: ValueSourceResolutionSnapshot | null = null;
     const begin = () => {
-      before = patch.some((op) => op.op === 'tokenSet' || op.op === 'themes')
+      before = patch.some((op) => op.op === 'tokenSet' || op.op === 'themes' || op.op === 'baseFontSize')
         ? captureValueSourceResolutions(workspace)
         : null;
       writer.prepareTokenSetRenames(patch);
     };
-    const finish = () => {
+    const finish = (): ValueSourceInvalidation | null => {
       // A local theme or reparent changes the context inherited by the subtree, not only its owner.
       // Resolve those consumers through the same canonical source pipeline as UI edits.
+      const scopeRoots: { pageId: string; nodeId: string }[] = [];
       for (const rootId of writer.tokenScopeRoots) {
         const found = writer.locate(rootId);
         if (!found) continue;
+        scopeRoots.push({ pageId: found.pageId, nodeId: rootId });
         writer.writtenNodes.add(rootId);
         for (const node of found.graph.getDescendants(rootId)) writer.writtenNodes.add(node.id);
       }
@@ -766,18 +890,29 @@ export async function applyPatch(workspace: WritableCrystalWorkspace, patch: Cry
       }
       refreshSourceIndex();
       // Resolve the union once: an authored slot can also be affected by its Token or Theme.
-      if (writer.tokenEnvironmentChanged) {
-        reconcileValueSources(workspace, { kind: 'environment' });
-      } else {
-        const consumers = sourceNodes.flatMap(({ pageId, nodeId }) =>
-          workspace.valueSourceIndex.getConsumersForNode(pageId, nodeId));
-        if (writer.tokenContextChanged && before !== null)
-          reconcileValueSources(workspace, { kind: 'context', before, consumers });
-        else if (writer.changedTokenPaths.size)
-          reconcileValueSources(workspace, { kind: 'paths', paths: writer.changedTokenPaths, consumers });
-        else if (consumers.length)
-          reconcileValueSources(workspace, { kind: 'consumers', consumers });
+      // Instances of a moved or re-themed subtree's component set inherit its scope too.
+      const consumers = [
+        ...sourceNodes.flatMap(({ pageId, nodeId }) =>
+          workspace.valueSourceIndex.getConsumersForNode(pageId, nodeId)),
+        ...consumersInTokenThemeScope(workspace, scopeRoots),
+      ];
+      // A binding the patch wrote that its layer cannot take refuses the patch;
+      // one it only re-evaluates is diagnosed.
+      const declared: ConsumerAddress[] = [];
+      for (const [nodeId, previous] of writer.declaringNodes) {
+        const found = writer.locate(nodeId);
+        if (!found) continue;
+        for (const address of workspace.valueSourceIndex.getConsumersForNode(found.pageId, nodeId)) {
+          const source = workspace.valueSourceIndex.getSource(address);
+          if (previous === null || previous.get(slotKey(address)) !== canonicalString(source)) declared.push(address);
+        }
       }
+      if ((writer.tokenContextChanged || writer.tokenEnvironmentChanged) && before !== null)
+        return { kind: 'context', before, consumers, declared };
+      if (writer.tokenEnvironmentChanged) return { kind: 'environment', declared };
+      if (writer.changedTokenPaths.size)
+        return { kind: 'paths', paths: writer.changedTokenPaths, consumers, declared };
+      return consumers.length ? { kind: 'consumers', consumers, declared } : null;
     };
     const writeSlice = patchSliceWriter(writer, patch);
     const { slices } = options;
@@ -789,35 +924,41 @@ export async function applyPatch(workspace: WritableCrystalWorkspace, patch: Cry
             await writeInSlices(slices, writeSlice);
             // Resolving what the patch wrote takes a turn of its own.
             await slices.yield();
-            finish();
+            const invalidation = finish();
+            if (invalidation) await reconcileValueSourcesInSlices(workspace, invalidation, slices);
           }
         : () => {
             begin();
             writeSlice(() => true);
-            finish();
+            const invalidation = finish();
+            if (invalidation) reconcileValueSources(workspace, invalidation);
           },
     );
   } catch (error) {
-    // A rejected authored binding is repairable input only after the whole write
+    // A refused declared binding is repairable input only after the whole write
     // is known to be rolled back. Storage/rollback failures remain exceptions.
     if (
       !(error instanceof AtomicError) || !error.rolledBack ||
-      !(error.cause instanceof EditIntentRejectedError) ||
-      error.cause.intent.kind !== 'set-binding-source' ||
-      error.cause.decision.reason !== 'unsupported'
+      !(error.cause instanceof DeclaredValueSourcesRejectedError)
     ) throw error;
-    const { target, binding } = error.cause.intent;
-    const id = target.kind === 'node' ? target.nodeId : target.instanceId;
-    const message = `Invalid binding ${JSON.stringify(binding)} on ${id}: the target is unsupported. Check the target and collection referenceId; nothing was written.`;
-    return {
-      applied: 0,
-      rejected: patch.map((op) => ({ op, ...(opSubjectId(op) === undefined ? {} : { id: opSubjectId(op) }), reason: 'invalid-attrs', message })),
-      createdRootIds: [],
-    };
+    return { kind: 'refused', error: error.cause, atomicError: error, declaringOps: writer.declaringOps, declaringSlots: writer.declaringSlots };
   } finally {
     // A failed atomic may roll its nodes back. The index must follow that actual
     // state too; this bounded refresh performs no document writes or notifications.
     refreshSourceIndex();
   }
-  return { applied: writer.applied, rejected: writer.rejected, createdRootIds: writer.createdRoots };
+  return { kind: 'applied', result: { applied: writer.applied, rejected: writer.rejected, createdRootIds: writer.createdRoots } };
+}
+
+/** A binding slot independent of the page its node sits on. */
+function slotKey(address: ConsumerAddress): string {
+  return consumerAddressKey({ ...address, pageId: '' });
+}
+
+/** A node's binding sources by page-independent slot. */
+function slotSources(pageId: string, node: BaseNode): ReadonlyMap<string, string> {
+  const sources = new Map<string, string>();
+  for (const { address, source } of nodeValueSourceConsumers(pageId, node).values())
+    sources.set(slotKey(address), canonicalString(source));
+  return sources;
 }

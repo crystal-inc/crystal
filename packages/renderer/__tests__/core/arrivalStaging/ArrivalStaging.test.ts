@@ -8,7 +8,11 @@ import type {
   StagedGeometryPort,
   StagedGeometryStep,
 } from '../../../src/core/arrivalStaging/types';
-import { LANDING_BUDGET_MS } from '../../../src/core/arrivalStaging/ArrivalStaging';
+import {
+  FLEX_LANDING_MIN_WEIGHT,
+  LANDING_BUDGET_MS,
+  LANDING_MIN_NODES,
+} from '../../../src/core/arrivalStaging/ArrivalStaging';
 import { canonicalDump, fullBulkDump } from '../../render-core/delta/_poolDump';
 import { applyDeltaV2ToPool } from '../../render-core/delta/_deltaDecodeV2';
 import { createStagingHarness, type StagingHarness } from './_stagingHarness';
@@ -553,7 +557,7 @@ describe('ArrivalStaging', () => {
             published.set(member, graph.getNode(member)!);
           return 'done';
         },
-        noteChanges: () => {},
+        noteChanges: () => [],
         restart: () => {
           calls.push('restart');
           steps = 0;
@@ -644,5 +648,128 @@ describe('ArrivalStaging', () => {
       expect(wireVisible(harness, root)).toBe(true);
       harness.dispose();
     });
+  });
+
+  it('takes a departing subtree off the canvas at once while it is removed', () => {
+    const graph = createStandaloneSceneGraph();
+    const harness = createStagingHarness(graph, { threshold: 1000 });
+    const root = addSite(graph, 40);
+    const children = [...graph.getChildIds(root)];
+    harness.frame();
+    expect(wireVisible(harness, root)).toBe(true);
+
+    const departure = harness.staging.port.beginDeparture({
+      pageId: 'page',
+      rootIds: [root],
+    });
+    harness.frame();
+    expect(wireVisible(harness, root)).toBe(false);
+    expect(harness.staging.isStaged(children[0]!)).toBe(true);
+
+    const stagingRevision = harness.staging.revision;
+    // Removed children first, over several frames: the root stays off.
+    for (const id of children.slice(0, 20)) graph.removeNode(id);
+    harness.frame();
+    expect(wireVisible(harness, root)).toBe(false);
+    for (const id of children.slice(20)) graph.removeNode(id);
+    graph.removeNode(root);
+    harness.frame();
+    departure.end();
+    harness.frame();
+    expect(onWire(harness, root)).toBe(false);
+    expect(harness.staging.isStaged(root)).toBe(false);
+    expect(harness.staging.revision).toBe(stagingRevision);
+    harness.dispose();
+  });
+
+  it('shows again what a departure did not remove', () => {
+    const graph = createStandaloneSceneGraph();
+    const harness = createStagingHarness(graph, { threshold: 1000 });
+    const root = addSite(graph, 10);
+    harness.frame();
+    const revisions: number[] = [];
+    const unsubscribe = harness.staging.port.subscribeStaging(() => {
+      revisions.push(harness.staging.revision);
+    });
+    const before = harness.staging.revision;
+    const departure = harness.staging.port.beginDeparture({
+      pageId: 'page',
+      rootIds: [root],
+    });
+    harness.frame();
+    expect(wireVisible(harness, root)).toBe(false);
+    departure.end();
+    harness.frame();
+    expect(wireVisible(harness, root)).toBe(true);
+    expect(harness.staging.isStaged(root)).toBe(false);
+    expect(revisions).toEqual([before + 1, before + 2]);
+    unsubscribe();
+    // Another page's departure leaves this canvas alone.
+    harness.staging.port.beginDeparture({ pageId: 'other', rootIds: [root] });
+    harness.frame();
+    expect(wireVisible(harness, root)).toBe(true);
+    harness.dispose();
+  });
+
+  describe('a card added into a fixed-width Flex column', () => {
+    function column(graph: SceneGraph): string {
+      const parent = createNode('frame', {
+        transform: { x: 0, y: 0, width: 400, height: 300 },
+        children: {
+          clipContent: false,
+          flexLayout: {
+            ...DEFAULT_FLEX_LAYOUT,
+            direction: 'vertical',
+            sizing: { horizontal: 'fixed', vertical: 'hug' },
+          },
+        },
+      });
+      graph.addNode(parent, null);
+      return parent.id;
+    }
+    /** One transaction, as Cmd+D / paste / an agent's edit writes it. */
+    function addCard(graph: SceneGraph, parentId: string): string {
+      let id = '';
+      graph.batchUpdate(() => {
+        id = addSite(graph, FLEX_LANDING_MIN_WEIGHT + 6, parentId);
+      });
+      return id;
+    }
+
+    it("shows this client's own copy on the next frame, unstaged", () => {
+      const graph = createStandaloneSceneGraph();
+      const harness = createStagingHarness(graph, {
+        threshold: LANDING_MIN_NODES,
+      });
+      const parent = column(graph);
+      harness.frame();
+      const card = addCard(graph, parent);
+      harness.frame();
+      expect(harness.staging.isStaged(card)).toBe(false);
+      expect(harness.staging.hasLandings()).toBe(false);
+      expect(wireVisible(harness, card)).toBe(true);
+      expect(harness.systemsSaw.at(-1)?.has(card)).toBe(true);
+      harness.dispose();
+    });
+
+    it.each(['remote', 'agent'] as const)(
+      "stages a %s arrival and reveals it laid out",
+      (arrivalSource) => {
+        const graph = createStandaloneSceneGraph();
+        const harness = createStagingHarness(graph, {
+          threshold: LANDING_MIN_NODES,
+          arrivalSource,
+        });
+        const parent = column(graph);
+        harness.frame();
+        const card = addCard(graph, parent);
+        harness.frame();
+        expect(harness.staging.isStaged(card)).toBe(true);
+        harness.settle();
+        expect(harness.staging.isStaged(card)).toBe(false);
+        expect(wireVisible(harness, card)).toBe(true);
+        harness.dispose();
+      },
+    );
   });
 });

@@ -153,6 +153,42 @@ function runTool(booted: BootedEditor, step: Extract<Step, { kind: 'tool' }>): S
   return { phase: step.phase, executed: true };
 }
 
+/**
+ * Removes a subtree the way a parted remote write does: inside one departure,
+ * children before parents, `nodesPerPart` nodes and one frame per part, the
+ * root last, then the departure ends.
+ */
+function runDepartRemove(
+  booted: BootedEditor,
+  step: Extract<Step, { kind: 'depart-remove' }>,
+): StepOutcome {
+  const page = booted.doc.getPages()[0]!;
+  const graph = page.sceneGraph;
+  if (graph.getNode(step.rootId) === undefined)
+    throw new Error(`depart-remove: no node ${step.rootId}`);
+  const order: string[] = [];
+  const visit = (id: string) => {
+    for (const child of graph.getChildIds(id)) visit(child);
+    order.push(id);
+  };
+  visit(step.rootId);
+  const departure = booted.landings.beginDeparture({
+    pageId: page.id,
+    rootIds: [step.rootId],
+  });
+  booted.flushFrames(1);
+  for (let start = 0; start < order.length; start += step.nodesPerPart) {
+    graph.batchUpdate(() => {
+      for (const id of order.slice(start, start + step.nodesPerPart))
+        graph.removeNodeOnly(id);
+    });
+    booted.flushFrames(1);
+  }
+  departure.end();
+  booted.flushFrames(1);
+  return { phase: step.phase, executed: true };
+}
+
 /** `flushFrames(frames)` with no input — silence, on purpose. */
 function runIdle(booted: BootedEditor, step: Extract<Step, { kind: 'idle' }>): StepOutcome {
   booted.flushFrames(step.frames);
@@ -212,6 +248,8 @@ async function runStep(booted: BootedEditor, step: Step, options: RunScriptOptio
       booted.flushFrames(1);
       return { phase: step.phase, executed: true };
     }
+    case 'depart-remove':
+      return runDepartRemove(booted, step);
     case 'idle':
       return runIdle(booted, step);
     case 'settle':

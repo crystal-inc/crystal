@@ -353,6 +353,13 @@ export function textBoxFromMetrics(
  * what makes "measured in the same frame" checkable rather than merely
  * intended.
  */
+// Every node after an exhausted pass is deferred this way; one shared error
+// spares building a stack trace per node. The deferred id is on the admission.
+const PASS_EXHAUSTED = new TextLayoutMetricsError(
+  'the measurement pass is exhausted; the node is deferred',
+  'measurement-limit-exceeded',
+);
+
 export function measureTextIntrinsic(
   provider: TextLayoutMetricsProvider,
   nodeId: string,
@@ -439,10 +446,7 @@ export function measureTextIntrinsic(
   // the caller learns exactly which boxes a later pass still owes.
   if (admission?.exhausted) {
     admission.defer(nodeId);
-    throw new TextLayoutMetricsError(
-      `the measurement pass is exhausted; node ${nodeId} is deferred`,
-      'measurement-limit-exceeded',
-    );
+    throw PASS_EXHAUSTED;
   }
 
   // Flatten and encode FIRST, then compare: the document is what actually

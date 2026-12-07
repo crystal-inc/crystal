@@ -14,10 +14,17 @@ import {
 } from '@repo/api-contracts';
 import { getWorkspaceCollaboration } from './collaboration/documentPresence';
 import {
+  applyWorkspaceUpdateInParts,
+  partedWorkspaceUpdate,
+  type PartedWorkspaceApply,
+  workspaceWritesSettled,
+} from './applyWorkspaceUpdateInParts';
+import {
   inspectLocalWorkspaceTransaction,
   inspectRawWorkspaceUpdateProtection,
   type RawWorkspaceUpdateProtectionResultV1,
   type WorkspaceDoc,
+  type WorkspaceUpdateParts,
 } from '@repo/workspace';
 import {
   RealtimeAuthorSchema,
@@ -67,12 +74,7 @@ import {
   deleteSetCovers,
   type CatchUpBasis,
 } from './documentSync/updateCoverage';
-import {
-  agentOriginFor,
-  isAgentOrigin,
-  releaseAgentOrigins,
-} from './agentOrigins';
-import { rememberPreApplySelection } from './useUndo';
+import { canonicalWorkspaceOrigin, isCanonicalWorkspaceOrigin } from './documentSync/canonicalWorkspaceOrigin';
 import { MAX_DOCUMENT_BYTES_CEILING } from './documentSync/documentByteCeiling';
 import type {
   AppliedWorkspaceAuthorityV1,
@@ -96,10 +98,6 @@ const MAX_INLINE_HEAD_UPDATE_BYTES = 1_000_000;
  */
 const MAX_HELD_UPDATE_BYTES = 64 * 1024 * 1024;
 const MAX_INLINE_UPDATE_BYTES = (MAX_WEBSOCKET_UPDATE_CHARACTERS / 4) * 3;
-const REMOTE_WORKSPACE_ORIGIN = Object.freeze({
-  kind: 'workspace-realtime-remote',
-});
-
 const idSchema = z.string().regex(/^[A-Za-z0-9_-][A-Za-z0-9._:-]{0,511}$/);
 const digestSchema = z.string().regex(SHA_256);
 const sequenceSchema = z.number().int().nonnegative().safe();
@@ -383,11 +381,6 @@ export interface WorkspaceRealtimeClientOptions {
   /** Timer for the stall, dwell and handshake deadlines; defaults to setTimeout. */
   readonly setTimer?: (callback: () => void, delayMs: number) => () => void;
   /**
-   * The signed-in user, read when an agent-authored update arrives: only the user a run acts
-   * for tracks its updates in undo. Absent or `null`, every update applies as remote.
-   */
-  readonly currentUserId?: () => string | null;
-  /**
    * The server holds this document in the compact format (a v3 hello closed
    * `4426 'document format compact'`). Present: the host reopens the document
    * on the compact store with the v4 client, and this client stops quietly.
@@ -488,6 +481,8 @@ const SETTLED_DWELL_MS = 10_000;
 // gRPC MIN_CONNECT_TIMEOUT: socket creation to the WebSocket `open` event,
 // which no browser bounds on its own (WHATWG WebSockets defines no timeout).
 const CONNECT_TIMEOUT_MS = 20_000;
+/** How long an open socket waits for the document's writes to land before `hello`. */
+const LANDING_TIMEOUT_MS = 60_000;
 // `open` to the first valid frame. The server loads a cold document before
 // answering `hello`, so a large one must not be cut off and retried forever.
 const FIRST_FRAME_TIMEOUT_MS = 120_000;
@@ -531,10 +526,6 @@ function hashUpdate(update: Uint8Array): string {
 /** The op-log state chain; twin of the server's `advanceDocumentStateHash`. */
 export function chainStateHash(previous: string, updateHash: string): string {
   return `sha256:${sha256(`${previous}\0${updateHash}`)}`;
-}
-
-function advanceStateHash(previous: string, update: Uint8Array): string {
-  return chainStateHash(previous, hashUpdate(update));
 }
 
 /** Only the cached replay diff: a state vector alone cannot prove known deletions. */
@@ -800,6 +791,9 @@ export function createWorkspaceRealtimeClient(
   /** A bootstrap's catch-up an open hold defers: it would publish held writes. */
   let heldBootstrap: [Uint8Array, number, Uint8Array] | null = null;
   let disposed = false;
+  let disposal: Promise<void> | null = null;
+  /** The connection (socket epoch) whose stop waits for a row integrating in parts. */
+  let stoppingEpoch: number | null = null;
   let connectionPromise: Promise<void> | null = null;
   let resolveConnection: (() => void) | null = null;
   let rejectConnection: ((error: unknown) => void) | null = null;
@@ -887,7 +881,8 @@ export function createWorkspaceRealtimeClient(
     active?.abort();
   };
 
-  // Every path that drops a socket passes here, so no replay outlives it.
+  // Replay requests belong to this socket. A verified row already applying
+  // belongs to the document and settles before the next socket's hello.
   const clearSocketListeners = (): void => {
     handshakeAccepted = false;
     liveAfterSequence = null;
@@ -1192,28 +1187,49 @@ export function createWorkspaceRealtimeClient(
     );
   };
 
+  /** The live write being integrated in parts, if any. */
+  let partedApply: PartedWorkspaceApply | null = null;
+
   /**
-   * Applies one canonical row. A row an agent wrote for THIS user lands under its run's
-   * tracked origin, as its own labelled undo entry; everything else stays remote.
+   * Integrate one verified live write in parts across tasks, each within a
+   * budget, presented as one commit and published as applied after the last.
+   * Parts end at scene-node boundaries, so no part shows a half-written node.
    */
-  const applyCanonicalUpdate = (
+  const applyCanonicalInParts = (
+    parts: WorkspaceUpdateParts,
+    commit: WorkspaceCanonicalCommit,
+    applied: () => void,
+  ): PartedWorkspaceApply => {
+    const handle = applyWorkspaceUpdateInParts({
+      document: options.document,
+      parts,
+      origin: canonicalWorkspaceOrigin(commit.author),
+      commit,
+      settled: () => {
+        if (partedApply === handle) partedApply = null;
+      },
+      applied,
+    });
+    return handle;
+  };
+
+  const applyVerifiedCanonicalUpdate = (
     update: Uint8Array,
-    author: RealtimeAuthor | undefined,
-  ): void => {
-    const me = options.currentUserId?.() ?? null;
-    if (author?.kind !== 'agent' || me === null || author.onBehalfOf !== me) {
-      Y.applyUpdate(options.document.ydoc, update, REMOTE_WORKSPACE_ORIGIN);
-      return;
+    commit: WorkspaceCanonicalCommit,
+    live: boolean,
+    applied: () => void,
+  ): void | Promise<void> => {
+    const parts = live ? partedWorkspaceUpdate(options.document, update) : null;
+    if (parts) {
+      partedApply = applyCanonicalInParts(parts, commit, applied);
+      return partedApply.done;
     }
-    // The unified agent event log does not publish canonical-row step labels.
-    // Default labels are immediate; no listener retains old Undo stack items.
-    const origin = agentOriginFor(options.document, author.runId, 'Agent');
-    rememberPreApplySelection(options.document);
-    // Close the capture window on both sides: within it history merges any tracked
-    // writes, which would fold a step into the user's own edit or the next step.
-    options.document.undo.stopCapturing();
-    Y.applyUpdate(options.document.ydoc, update, origin);
-    options.document.undo.stopCapturing();
+    const apply = () => {
+      Y.applyUpdate(options.document.ydoc, update, canonicalWorkspaceOrigin(commit.author));
+      applied();
+    };
+    if (live) observeWorkspaceCanonicalApply(options.document, commit, apply);
+    else apply();
   };
 
   const applyAuthoritativeUpdate = (
@@ -1229,7 +1245,9 @@ export function createWorkspaceRealtimeClient(
       throw new WorkspaceRealtimeProtocolError('AUTHORITATIVE_HEAD_REQUIRED');
     }
     if (frame.serverSeq !== head.serverSequence + 1) return 'gap';
-    if (advanceStateHash(head.stateHash, update) !== frame.stateHash) {
+    // Hashed once: the chain and the replay identity read the same digest.
+    const updateHash = hashUpdate(update);
+    if (chainStateHash(head.stateHash, updateHash) !== frame.stateHash) {
       throw new WorkspaceRealtimeProtocolError('DOCUMENT_STATE_HASH_MISMATCH');
     }
     const commit = {
@@ -1238,17 +1256,15 @@ export function createWorkspaceRealtimeClient(
       stateHash: frame.stateHash,
       author,
     };
-    const apply = () => {
-      applyCanonicalUpdate(update, author);
+    const applied = () => {
       seenUpdates.set(frame.updateId, {
         serverSequence: frame.serverSeq,
-        updateHash: hashUpdate(update),
+        updateHash,
         stateHash: frame.stateHash,
       });
       publishApplied(frame.generation, frame.serverSeq, frame.stateHash);
     };
-    if (live) observeWorkspaceCanonicalApply(options.document, commit, apply);
-    else apply();
+    applyVerifiedCanonicalUpdate(update, commit, live, applied);
     return 'applied';
   };
 
@@ -1287,7 +1303,7 @@ export function createWorkspaceRealtimeClient(
 
   // Replayed rows advance strictly by serverSeq; a row carrying one of our
   // pending update IDs is that edit's acceptance.
-  const applyReplayedUpdate = (row: CanonicalUpdate): void => {
+  const applyReplayedUpdate = (row: CanonicalUpdate): void | Promise<void> => {
     const head = options.head.store.getSnapshot();
     if (
       head.serverSequence === null ||
@@ -1334,8 +1350,7 @@ export function createWorkspaceRealtimeClient(
       stateHash: row.stateHash,
       author: row.author,
     };
-    const apply = () => {
-      applyCanonicalUpdate(row.update, row.author);
+    const applied = () => {
       if (row.updateId !== null) {
         seenUpdates.set(row.updateId, {
           serverSequence: row.serverSeq,
@@ -1352,9 +1367,8 @@ export function createWorkspaceRealtimeClient(
       }
       publishApplied(row.generation, row.serverSeq, row.stateHash);
     };
-    if (liveAfterSequence !== null && row.serverSeq > liveAfterSequence)
-      observeWorkspaceCanonicalApply(options.document, commit, apply);
-    else apply();
+    const live = liveAfterSequence !== null && row.serverSeq > liveAfterSequence;
+    return applyVerifiedCanonicalUpdate(row.update, commit, live, applied);
   };
 
   const runReconciliation = async (
@@ -1397,7 +1411,9 @@ export function createWorkspaceRealtimeClient(
       })) {
         if (!isCurrent()) return;
         try {
-          applyReplayedUpdate(row);
+          const applying = applyReplayedUpdate(row);
+          if (applying) await applying;
+          if (!isCurrent()) return;
           armStallTimer();
         } catch (error) {
           // Verified bytes that cannot be applied are an integrity failure.
@@ -1552,6 +1568,9 @@ export function createWorkspaceRealtimeClient(
   const pump = (): void => {
     const head = options.head.store.getSnapshot();
     if (
+      disposed ||
+      stoppingEpoch === socketEpoch ||
+      !handshakeAccepted ||
       !outgoingReady ||
       holdOutgoingUntilReconciled ||
       socket?.readyState !== 1 ||
@@ -1572,6 +1591,7 @@ export function createWorkspaceRealtimeClient(
     }
     const receipt = stagedReceipts.get(next.updateId);
     if (receipt) {
+      if (partedApply) return;
       handleAcceptedUpdate(
         { kind: 'updateAccepted', documentId, ...receipt },
         true,
@@ -1705,7 +1725,7 @@ export function createWorkspaceRealtimeClient(
         bytes: update.update.slice(),
         ...(update.catchUp ? { catchUp: update.catchUp } : {}),
       })
-      .then((receipt) => {
+      .then(async (receipt) => {
         if (
           disposed ||
           !pending.some((item) => item.updateId === update.updateId)
@@ -1723,7 +1743,15 @@ export function createWorkspaceRealtimeClient(
           throw new WorkspaceRealtimeProtocolError('UPDATE_IDENTITY_CONFLICT');
         }
         stagedReceipts.set(update.updateId, receipt);
-        if (isLive(options.head.store.getSnapshot().connectivity)) {
+        // This receipt arrived outside the socket's incoming frame queue.
+        while (partedApply) {
+          try {
+            await partedApply.done;
+          } catch {
+            return; // Keep the durable receipt for the next connection.
+          }
+        }
+        if (!disposed && handshakeAccepted && isLive(options.head.store.getSnapshot().connectivity)) {
           handleAcceptedUpdate(
             { kind: 'updateAccepted', documentId, ...receipt },
             true,
@@ -1765,7 +1793,7 @@ export function createWorkspaceRealtimeClient(
         sync,
         stateVector,
       );
-      Y.applyUpdate(options.document.ydoc, sync, REMOTE_WORKSPACE_ORIGIN);
+      Y.applyUpdate(options.document.ydoc, sync, canonicalWorkspaceOrigin());
       queueCachedStateMissingFromServer(stateVector, frame.generation, sync);
       publishApplied(frame.generation, frame.currentServerSeq, frame.stateHash);
     } else if (frame.kind === 'needsFullSnapshot') {
@@ -1782,7 +1810,7 @@ export function createWorkspaceRealtimeClient(
         snapshot,
         stateVector,
       );
-      Y.applyUpdate(options.document.ydoc, snapshot, REMOTE_WORKSPACE_ORIGIN);
+      Y.applyUpdate(options.document.ydoc, snapshot, canonicalWorkspaceOrigin());
       queueCachedStateMissingFromServer(
         stateVector,
         frame.generation,
@@ -1832,7 +1860,7 @@ export function createWorkspaceRealtimeClient(
 
   const handleHeadAdvanced = (
     frame: Extract<ServerFrame, { kind: 'headAdvanced' }>,
-  ): void => {
+  ): void | Promise<void> => {
     const head = options.head.store.getSnapshot();
     if (frame.documentId !== documentId) {
       throw new WorkspaceRealtimeProtocolError('DOCUMENT_IDENTITY_MISMATCH');
@@ -1880,7 +1908,7 @@ export function createWorkspaceRealtimeClient(
         frame.author,
         liveAfterSequence !== null && frame.serverSeq > liveAfterSequence,
       );
-      return;
+      return partedApply?.done;
     }
     const target: ReconcileTarget = {
       serverSeq: frame.serverSeq,
@@ -2066,7 +2094,7 @@ export function createWorkspaceRealtimeClient(
       bytes,
       stateVector,
     );
-    Y.applyUpdate(options.document.ydoc, bytes, REMOTE_WORKSPACE_ORIGIN);
+    Y.applyUpdate(options.document.ydoc, bytes, canonicalWorkspaceOrigin());
     access = frame.access;
     queueCachedStateMissingFromServer(stateVector, frame.generation, bytes);
     publishApplied(frame.generation, frame.currentServerSeq, frame.stateHash);
@@ -2091,7 +2119,28 @@ export function createWorkspaceRealtimeClient(
     stoppedSocket?.close(1000, 'document integrity');
   };
 
-  const handleFrame = (frame: ServerFrame): void | Promise<void> => {
+  const handleFrame = (
+    frame: ServerFrame,
+    stoppedProtocols: readonly [string, ...string[]] | null = null,
+  ): void | Promise<void> => {
+    // A stop takes effect once the row already accepted from this connection
+    // has integrated, in its parts. The socket is not heard meanwhile, so its
+    // close is not taken for a transient loss. The first stop is that
+    // connection's: void once another replaced it, and it still wins over a
+    // failure of the row it waited for, which keeps the socket's credential.
+    if ((frame.kind === 'kicked' || frame.kind === 'rejected') && partedApply) {
+      clearSocketListeners();
+      if (stoppingEpoch === socketEpoch) return;
+      const epoch = socketEpoch;
+      const protocols = stoppedProtocols ?? socketProtocols;
+      stoppingEpoch = epoch;
+      const stop = (): void | Promise<void> => {
+        if (stoppingEpoch === epoch) stoppingEpoch = null;
+        if (disposed || epoch !== socketEpoch) return;
+        return handleFrame(frame, protocols);
+      };
+      return partedApply.done.then(stop, stop);
+    }
     switch (frame.kind) {
       case 'snapshotPointer':
         return handleSnapshotPointer(frame);
@@ -2101,8 +2150,7 @@ export function createWorkspaceRealtimeClient(
         handleBootstrap(frame);
         return;
       case 'headAdvanced':
-        handleHeadAdvanced(frame);
-        return;
+        return handleHeadAdvanced(frame);
       case 'updateAccepted':
         handleAcceptedUpdate(frame);
         return;
@@ -2190,7 +2238,7 @@ export function createWorkspaceRealtimeClient(
         );
         {
           const rejectedSocket = socket;
-          const rejectedProtocols = socketProtocols;
+          const rejectedProtocols = stoppedProtocols ?? socketProtocols;
           socket = null;
           socketProtocols = null;
           clearSocketListeners();
@@ -2210,7 +2258,7 @@ export function createWorkspaceRealtimeClient(
         );
         {
           const rejectedSocket = socket;
-          const rejectedProtocols = socketProtocols;
+          const rejectedProtocols = stoppedProtocols ?? socketProtocols;
           socket = null;
           socketProtocols = null;
           clearSocketListeners();
@@ -2258,8 +2306,7 @@ export function createWorkspaceRealtimeClient(
     // schema upgrade of authoritative state is this copy's own conversion of
     // it: kept local, never published (the server migrates its stored copy).
     if (
-      origin === REMOTE_WORKSPACE_ORIGIN ||
-      isAgentOrigin(origin) ||
+      isCanonicalWorkspaceOrigin(origin) ||
       isWorkspaceSchemaUpgradeOrigin(origin) ||
       disposed ||
       (!outgoingReady && !options.freezeRealtimeUpdate)
@@ -2574,7 +2621,7 @@ export function createWorkspaceRealtimeClient(
       armHandshakeTimer(CONNECT_TIMEOUT_MS, 'workspace connect timeout');
       socketProtocols = protocols;
 
-      const onOpen = (): void => {
+      const sendHello = (): void => {
         if (disposed || socket !== nextSocket || epoch !== socketEpoch) return;
         armHandshakeTimer(
           FIRST_FRAME_TIMEOUT_MS,
@@ -2592,6 +2639,30 @@ export function createWorkspaceRealtimeClient(
             cursor: resumeCursor(),
           }),
         );
+      };
+      const onOpen = (): void => {
+        // Every write this document received, this client's or a closed
+        // one's on the same pooled document, ends before its state vector is
+        // sent. That wait has its own, longer timer; `hello` arms the next.
+        const own = partedApply;
+        const landing = workspaceWritesSettled(options.document);
+        if (!landing) {
+          sendHello();
+          return;
+        }
+        // Bounded all the same: a write that never ends retries the socket.
+        armHandshakeTimer(LANDING_TIMEOUT_MS, 'workspace landing timeout');
+        let ownFailure: { error: unknown } | undefined;
+        own?.done.catch((error: unknown) => {
+          ownFailure = { error };
+        });
+        // Only once every write has ended, failed or not: another owner's
+        // failure is that owner's, and this socket syncs on after it.
+        landing.then(() => {
+          if (!ownFailure) sendHello();
+          else if (!disposed && socket === nextSocket && epoch === socketEpoch)
+            failProtocol(ownFailure.error);
+        });
       };
       let pendingFrame: Promise<void> | null = null;
       const onMessage = (event: unknown): void => {
@@ -2617,12 +2688,15 @@ export function createWorkspaceRealtimeClient(
           // A terminal stop jumps the queue: the server closes right after it,
           // and a close seen first would be retried as a transient loss.
           if (parsed.kind === 'kicked' || parsed.kind === 'rejected') {
-            void handleFrame(parsed);
+            handleFrame(parsed)?.catch((error: unknown) => {
+              if (!disposed) failProtocol(error);
+            });
             return;
           }
-          const process = () => {
+          const process = (): void | Promise<void> => {
             if (disposed || socket !== nextSocket || epoch !== socketEpoch)
               return;
+            if (partedApply) return partedApply.done.then(process);
             return handleFrame(parsed);
           };
           const result = pendingFrame ? pendingFrame.then(process) : process();
@@ -2760,26 +2834,44 @@ export function createWorkspaceRealtimeClient(
     start: connect,
     retryConnection: (retry) =>
       retry?.refreshAdmission ? retryFromServer() : connect(),
-    async dispose() {
-      if (disposed) return;
+    dispose() {
+      if (disposal !== null) return disposal;
       disposed = true;
-      outgoingReadinessController.abort();
-      detachCollaboration();
-      detachCollaborationHead();
-      cancelReconnect?.();
-      cancelReconnect = null;
-      detachDocument();
-      releaseAgentOrigins(options.document);
-      const active = socket;
-      socket = null;
-      socketProtocols = null;
-      socketEpoch += 1;
-      clearSocketListeners();
-      active?.close(1000, 'workspace disposed');
-      rejectHandshake(
-        new WorkspaceRealtimeProtocolError('REALTIME_CLIENT_DISPOSED'),
-      );
-      options.head.setConnectivity('offline');
+      // Register one barrier before invoking any lifecycle observers. A
+      // synchronous observer may dispose while a verified row is being admitted.
+      disposal = Promise.resolve().then(async () => {
+        const applying = partedApply;
+        try {
+          outgoingReadinessController.abort();
+          detachCollaboration();
+          detachCollaborationHead();
+          cancelReconnect?.();
+          cancelReconnect = null;
+          detachDocument();
+          const active = socket;
+          socket = null;
+          socketProtocols = null;
+          socketEpoch += 1;
+          clearSocketListeners();
+          active?.close(1000, 'workspace disposed');
+          rejectHandshake(
+            new WorkspaceRealtimeProtocolError('REALTIME_CLIENT_DISPOSED'),
+          );
+          // A verified row now belongs to the document. Its remaining parts
+          // reach persistence before the caller can destroy it, in
+          // slices paced by no presentation, since nobody will see one.
+          if (applying) {
+            applying.hurry();
+            await applying.done.catch((error: unknown) => {
+              // Closing reports the write it could not finish, and still closes.
+              console.error('[realtime] a received write failed while closing', error);
+            });
+          }
+        } finally {
+          options.head.setConnectivity('offline');
+        }
+      });
+      return disposal;
     },
   };
 }

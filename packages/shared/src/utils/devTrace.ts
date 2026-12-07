@@ -7,6 +7,7 @@ export const DEV_TRACE_CHANNELS = Object.freeze([
   'bootstrap',
   'canvas-output',
   'cleanup',
+  'code-project',
   'creation',
   'current-doc',
   'delta-serializer',

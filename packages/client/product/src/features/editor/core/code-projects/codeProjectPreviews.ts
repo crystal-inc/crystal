@@ -248,6 +248,8 @@ export function createCodeProjectPreviews(
     };
     return {
       ref,
+      /** Aborts when the entry or the account's previews are disposed. */
+      signal,
       getSnapshot: () => state,
       subscribe(listener: () => void) {
         listeners.add(listener);

@@ -132,12 +132,6 @@ export interface AgentTimelineTurn {
   readonly items: readonly AgentTimelineItem[];
   readonly pendingMessages?: readonly AgentUserMessageItem[];
   readonly activity?: AgentActivityTrace;
-  readonly undone: Readonly<{
-    result: 'undone' | 'partial';
-    reverted: number;
-    skipped: number;
-    seq: number;
-  }> | null;
 }
 export interface AgentTimeline {
   readonly lastSeq: number;
@@ -665,7 +659,7 @@ function applyToTurn(
         recovering: false,
         items: settleItems(turn.items),
       };
-    case 'turn.resumed':
+    case 'turn.resumed': {
       if (turn.phase !== 'paused') return turn;
       const resumedAtMs = eventTimeMs(createdAt);
       const pauseDuration = turn.startedAtMs !== null &&
@@ -679,6 +673,7 @@ function applyToTurn(
         pausedAtMs: null,
         pausedDurationMs: (turn.pausedDurationMs ?? 0) + pauseDuration,
       };
+    }
     case 'turn.completed':
       return {
         ...turn,
@@ -708,16 +703,6 @@ function applyToTurn(
         endedAtMs: eventTimeMs(createdAt),
         items: settleItems(turn.items),
       };
-    case 'turn.undone':
-      return {
-        ...turn,
-        undone: {
-          result: payload.result,
-          reverted: payload.reverted,
-          skipped: payload.skipped,
-          seq,
-        },
-      };
     case 'review.lint':
       return turn;
     default:
@@ -739,7 +724,6 @@ function newTurn(turnId: string): AgentTimelineTurn {
     endedAtMs: null,
     failureCode: null,
     items: [],
-    undone: null,
   };
 }
 
@@ -748,7 +732,8 @@ export function foldAgentEvent(
   event: AgentTimelineEvent,
 ): AgentTimeline {
   if (event.seq <= timeline.lastSeq) return timeline;
-  if (event.turnId === null) return { ...timeline, lastSeq: event.seq };
+  if (event.turnId === null || event.payload.kind === 'turn.undone')
+    return { ...timeline, lastSeq: event.seq };
   const artifacts =
     event.payload.kind === 'artifact.available'
       ? [

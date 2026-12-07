@@ -124,7 +124,14 @@ export class CornerRadiusInteraction implements CanvasInteraction {
 
   private resolveSelectedTarget(): ResolvedSceneTarget | null {
     const target = singleSelectedTarget(this.context.state.getSelection());
-    return target === null ? null : this.resolveTarget(target);
+    if (
+      target === null ||
+      this.context.staging?.isStaged(
+        target.kind === 'node' ? target.nodeId : target.instanceId,
+      )
+    )
+      return null;
+    return this.resolveTarget(target);
   }
 
   private resolveTarget(target: SceneTarget): ResolvedSceneTarget | null {

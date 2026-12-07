@@ -115,6 +115,40 @@ and requires no active renderer. Product-owned geometry can enrich those patches
 with its available metrics before publication; missing text metrics preserve the
 previous box.
 
+## Settling bindings
+
+Propagation (`propagateConsumerValueSources` and everything built on it: Token
+and Theme changes, `settleComponentSourceScope`, `reconcileValueSources`)
+re-evaluates bindings the document already carries, so it never refuses the
+write that moved them. A carried binding whose layer no longer takes edits (an
+override on a layer the new swap does not draw, or one a reset or removal left)
+keeps its last value and gains a diagnostic; swapping back resolves it again.
+Only a binding the same write DECLARED refuses it: `setPropertySource` called
+directly, or the `declared` bindings of a `ValueSourceInvalidation` (the
+bindings an `applyPatch` wrote). Every declared binding is planned before the
+refusal is thrown, as one `DeclaredValueSourcesRejectedError` (an
+`EditIntentRejectedError`) listing each refused address and its reason, so a
+caller learns all of them from one attempt. A lock stops the user editing a layer, not a
+declared value re-resolving: propagation plans with `reevaluation`, so a
+locked bound layer follows its Tokens, Themes and source swaps.
+
+`reconcileAllPropertySourceDiagnostics`, run after every undo and redo, keeps
+undo as cheap as preparing every consumer: a binding whose layer the restored
+state no longer draws is diagnosed, a clean one stays clean, and a diagnosed
+one is cleared only when the planner (with `reevaluation`, over the target
+already resolved) would write nothing. One that would write is out of date and
+is diagnosed `stale-value`, never with a cause the restored state no longer has.
+
+Which writes move a source is decided in one place,
+`operations/values/componentSourceScope.ts` (`writesComponentSource`), from
+the components before and after: a set's default variant, an instance's set or
+variant, a slot's `mainComponent` property binding, an instanceSwap default, a
+property value naming a component set, and instance overrides of those or of a
+layer's Theme. Text and boolean property values or defaults, names and
+variant axes settle nothing. Callers hand their writes over
+(`settleComponentSourceWrites`, `componentSourceWritesOfPlans` for planned edit
+intents) instead of deciding.
+
 ## Page previews
 
 `WorkspaceCatalog.pagePreviews` holds one picture per page of a file (preset
@@ -251,7 +285,7 @@ return the top entry's label for UI display; `on('stack-item-added' |
 `label` and labelled `origin` are mirrored into its `meta` before any subscriber runs).
 A transaction is tracked when its origin — or its constructor — was registered with
 `addTrackedOrigin` (the document itself, open atomic origins, the ProseMirror binding
-key, agent origins).
+key).
 
 Undo, redo and rollback are performed by `history/HistoryManager.ts`; no
 `Y.UndoManager` is constructed. Per-user state like selection and the editing caret is
@@ -273,9 +307,10 @@ by history, or — while an atomic is open — another writer's) reaches it thro
 `attachYjsHistoryRecorder`.
 
 Undo inverts an entry's steps newest first, each only while the store still holds what
-that step left ("theirs wins"); an entry that changes nothing is dropped and the next one
-undone. A deleted entity comes back as the SAME incarnation (a Yjs redo of its original
-items today, a cleared tombstone in the compact store), so text edits recorded before the
+that step left ("theirs wins"); an entry a write outside history (a peer, the agent) replaced
+is consumed as its own step, changing nothing, rather than reaching past it;
+any other entry that changes nothing is dropped and the next one undone. A deleted
+entity comes back as the SAME incarnation (a Yjs redo of its original items today, a cleared tombstone in the compact store), so text edits recorded before the
 delete still apply. The writes undo makes are recorded like any others and become the
 redo entry.
 
@@ -285,7 +320,11 @@ redo counterpart — and is released (and the Yjs content collected) when the ac
 history from the bottom: trimmed past 100 entries, or `clear()`. An entry discarded from
 the top (redo invalidated, rolled back, found dead) hands its retention to the newest
 remaining undo entry instead, since an older entry may still reach an incarnation
-through it. Memory is therefore bounded by what the at most 100 + 100 entries retain.
+through it. The redo stack keeps 100 entries as well (a background landing keeps it, so
+it can otherwise grow); entries trimmed from its far end release what they retain, which
+only their own redo would bring back. Memory is therefore bounded by what the at most
+100 + 100 entries retain, and so is what history keeps per property while an action is
+open.
 
 **Atomic rollback.** A failed atomic is rolled back by `HistoryManager.rollbackScope`
 from the steps the action recorded — one compensation transaction, newest first, theirs
@@ -303,7 +342,8 @@ the earlier `Y.UndoManager.deleteFilter` / remote-dependency / metadata-journal 
 over time in the background (authored, outside the action queue) without touching
 either stack; `commit()` lands everything it wrote as one labelled entry on top, as if
 made at that moment (redo is dropped, as by any new action), and `discard()` leaves the
-writes outside history. `doc.keepNodesOutOfHistory(ids)` (by node id, on any page)
+writes outside history. During a held action, manual edits remain independently
+undoable. `doc.keepNodesOutOfHistory(ids)` (by node id, on any page)
 drops the steps on those nodes, whoever writes them, so undo and redo can neither take
 them back nor bring them back. Their appearing and disappearing never enters history;
 their other changes do only when the same transaction changed other nodes, so that
@@ -320,12 +360,21 @@ its own out first, keeping its place on the canvas.
 imports, a sliced `applyPatch`) stays one entry holding only its own writes (its origin
 and the document's). Another tracked writer — typing through the ProseMirror binding —
 keeps entries of its own, coalescing only with its own writes in the 500 ms window. A
-rollback takes only the action's entries: the typing entries stay, and the action's
-steps over keys the user typed roll back to the typed value. When the action writes a
-key after typing whose entry sits above the action's, undoing the typing finds its
-value gone, so undoing the action restores the key past the typing, to what it was
-before either. These rules cover properties; interleaved entity lifecycle and text-body
-steps keep plain stack order.
+rollback takes only the action's entries: the typing entries stay.
+
+**Write timelines.** While an atomic or held action is open, writes of several entries
+to one property can interleave in an order their stack positions do not tell (an
+action's entry can be older than typing it later wrote over). For every property a second
+writer meets meanwhile, history keeps the order of the writes: each entry's latest
+write, over a base no entry can take back. Undoing an entry removes only its writes,
+and the property takes the newest remaining write (or the base); redo puts them back;
+a rollback removes the action's writes for good. Writes outside history — a peer's, a
+discarded held action's, an entry trimmed off the bottom — are permanent and win over
+everything older, and a value the store holds that the timeline does not expect is
+such a write. A timeline lives in memory only while the entries
+that wrote it are in history, holds at most one write per entry, and one left with a
+single entry's write is dropped when the last action settles (its step says the same).
+Entity lifecycle and text-body steps keep plain stack order.
 
 Intended differences from `Y.UndoManager` (pinned by `__tests__/history/history-semantics.test.ts`,
 everything else by the differential property test in `__tests__/history/invariants/`,

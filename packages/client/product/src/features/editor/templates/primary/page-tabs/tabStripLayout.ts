@@ -243,8 +243,17 @@ export function connectEditorTabStrip(strip: HTMLElement): () => void {
     viewport.scrollLeft += start < 0 ? start : Math.max(0, end);
   };
 
-  const mutations = new MutationObserver(() => {
-    sync();
+  const mutations = new MutationObserver((records) => {
+    // Slots have a fixed width in each lane. Only a change to the row's slots
+    // or to visibility can alter the allocation here. ResizeObserver handles
+    // changes to the measured boxes, including the add-button labels.
+    const allocationChanged = records.some(
+      ({ target, attributeName }) =>
+        target === pages.row ||
+        target === spaces.row ||
+        attributeName === 'hidden',
+    );
+    if (allocationChanged) sync();
     revealActive();
   });
   mutations.observe(strip, {

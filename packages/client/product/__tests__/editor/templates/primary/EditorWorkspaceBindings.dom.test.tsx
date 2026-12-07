@@ -1,8 +1,8 @@
 import { WorkspaceDocumentsProvider } from '@/features/workspace-runtime/WorkspaceRuntimeProvider';
 import { createWorkspaceDocumentService } from '@/features/workspace-runtime/workspaceDocumentService';
+import { EditorTabsProvider } from '@/features/editor/core/hooks/useEditorTabs';
 import { signedInProductAuth } from '@test/features/auth/_testProductRuntime';
 import { env } from '@/env';
-import { EditorTabsProvider } from '@/features/editor/core/hooks/useEditorTabs';
 vi.mock('@/features/ai-agent/queries/useAvailableAgentModels', () => ({
   useAvailableAgentModels: () => ({ data: { models: [], diagnostics: [] } }),
 }));
@@ -14,10 +14,11 @@ vi.mock('@/features/auth/account-menu/AccountMenu', () => ({
 
 import type { ReactNode } from 'react';
 import { QueryClient } from '@tanstack/react-query';
-import { cleanup, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WorkspaceCatalog, WorkspaceDoc } from '@repo/workspace';
 import type { WorkspacePreviewService } from '@/composition';
+import { DefaultWorkspacePreviewGenerator } from '@/features/workspace-preview/generation/DefaultWorkspacePreviewGenerator';
 import type { WorkspacePreviewRenderer } from '@/features/workspace-preview/generation/types';
 import { WorkspaceCatalogProvider } from '@/features/workspace-catalog';
 import { WorkspacePreviewRuntimeProvider } from '@/features/workspace-preview';
@@ -61,6 +62,10 @@ vi.mock('@/features/tokens/canvas/components/CanvasTokensModule', () => ({
   // Canvas token presentation is outside the acquisition lifecycle.
   CanvasTokensModule: () => null,
 }));
+vi.mock('@/features/tokens/panel', () => ({
+  TokensTitlebarActions: () => null,
+  TokensView: () => null,
+}));
 vi.mock('@/features/tokens/shared/hooks', async (importOriginal) => ({
   // This fixture opens an empty document without showing the canvas module.
   ...(await importOriginal<typeof import('@/features/tokens/shared/hooks')>()),
@@ -87,7 +92,7 @@ vi.mock('@/features/editor/core/hooks', () => ({
     own: false,
     setBackground: vi.fn(),
   }),
-  useSceneRootIds: () => [],
+  useSceneHasRootNodes: () => false,
   useSelectedIds: () => [],
   useSelectionActions: () => ({ setSelection: vi.fn() }),
   useSceneGraph: () => null,
@@ -213,7 +218,11 @@ afterEach(async () => {
 });
 
 describe('editor workspace bindings', () => {
-  it('records the visit and starts baking when the acquisitions land after the editor is open', async () => {
+  it('records the visit when the catalog lands and requests a preview when the editor is left', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const generate = vi
+      .spyOn(DefaultWorkspacePreviewGenerator.prototype, 'generateSnapshot')
+      .mockResolvedValue({ status: 'committed' });
     const view = await renderEditorAheadOfItsCatalog();
     const subscribeRevision = vi.mocked(view.doc.subscribeRevision);
 
@@ -236,6 +245,18 @@ describe('editor workspace bindings', () => {
       ),
     );
     await waitFor(() => expect(subscribeRevision).toHaveBeenCalledOnce());
+    expect(generate).not.toHaveBeenCalled();
+
+    fireEvent(window, new Event('pagehide'));
+    expect(generate).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        snapshot: expect.objectContaining({
+          workspaceId,
+          revision: view.doc.getRevision(),
+        }),
+      }),
+      { bypassMinInterval: true },
+    );
   });
 
   it('records no visit for a document that failed to open', async () => {

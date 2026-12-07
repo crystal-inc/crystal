@@ -13,6 +13,7 @@ import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { findScenePage } from '@/features/editor/core/engine/scenePage';
+import { TOKEN_GEOMETRY_PROPAGATION } from '@/features/editor/core/tokens/tokenGeometryPropagation';
 
 export async function resetInstance(
   input: {
@@ -79,7 +80,8 @@ async function runReset(
     await runWorkspaceAction(
       doc,
       label,
-      (mutation) => resetInstanceTargets(mutation, plan),
+      (mutation) =>
+        resetInstanceTargets(doc, mutation, plan, TOKEN_GEOMETRY_PROPAGATION),
       context?.captureSelection,
     );
     return { ok: true };

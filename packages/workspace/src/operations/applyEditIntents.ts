@@ -20,29 +20,82 @@ import {
   writeValueSourceEntries,
 } from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '../design-document/WorkspaceDoc';
+import type { ValueSourceWorkspace } from '../design-document/WorkspaceSceneView';
 import type { WorkspaceMutationContext } from '../mutations';
+import {
+  componentSourceScopeRoots,
+  componentSourceWritesOfPlans,
+  settleComponentSourceScope,
+} from './values/componentSourceScope';
+import type { ValueSourcePropagationOptions } from './values/propagateValueSources';
 
 export interface ApplyEditIntentsInput {
   readonly pageId: string;
   readonly intents: readonly EditIntent[];
   readonly readOnly?: boolean;
+  /**
+   * The intents re-resolve values the document already declares (a carried
+   * binding settled), so a layer's lock does not refuse them.
+   */
+  readonly reevaluation?: boolean;
+  /** How the bindings an edit's new slot source moves are settled. */
+  readonly propagation?: ValueSourcePropagationOptions;
 }
 
 /**
  * Plan the complete batch before writing anything, then apply every accepted
  * plan through the page-scoped mutation capability. A rejection throws inside
  * the caller's Workspace action so the whole batch rolls back as one unit.
+ * An edit that changes what a slot renders settles the layers drawn through
+ * it in the same action.
  */
 export function applyEditIntents(
-  doc: Pick<WorkspaceDoc, 'componentIndex'>,
+  doc: ValueSourceWorkspace,
   mutation: WorkspaceMutationContext,
   input: ApplyEditIntentsInput,
 ): readonly PlannedEditIntent[] {
-  return applyEditIntentsToGraph(doc, mutation.scene(input.pageId), input);
+  const outer = pendingSourceRoots.get(mutation);
+  const roots = outer ?? new Map<string, { readonly pageId: string; readonly nodeId: string }>();
+  if (!outer) pendingSourceRoots.set(mutation, roots);
+  try {
+    const graph = mutation.scene(input.pageId);
+    const plans = planEditIntentsOrThrow(doc, graph, input);
+    // Read before the write: whether a plan moves a source is a comparison.
+    const sourceWrites = componentSourceWritesOfPlans(input.pageId, graph, plans);
+    applyPlannedEditIntents(graph, plans);
+    for (const root of componentSourceScopeRoots(doc, sourceWrites))
+      roots.set(`${root.pageId}\u0000${root.nodeId}`, root);
+    // A nested call (a settle writing a binding) leaves its roots to the
+    // outermost one, which settles them once with its own options.
+    while (!outer && roots.size > 0) {
+      const batch = [...roots.values()];
+      roots.clear();
+      settleComponentSourceScope(doc, mutation, batch, input.propagation);
+    }
+    return plans;
+  } finally {
+    if (!outer) pendingSourceRoots.delete(mutation);
+  }
 }
+
+/** Source roots an `applyEditIntents` call has yet to settle, per open action. */
+const pendingSourceRoots = new WeakMap<
+  WorkspaceMutationContext,
+  Map<string, { readonly pageId: string; readonly nodeId: string }>
+>();
 
 /** @internal Shared executor for already-authorized Workspace operation paths. */
 export function applyEditIntentsToGraph(
+  doc: Pick<WorkspaceDoc, 'componentIndex'>,
+  graph: SceneGraphLike,
+  input: ApplyEditIntentsInput,
+): readonly PlannedEditIntent[] {
+  const plans = planEditIntentsOrThrow(doc, graph, input);
+  applyPlannedEditIntents(graph, plans);
+  return plans;
+}
+
+function planEditIntentsOrThrow(
   doc: Pick<WorkspaceDoc, 'componentIndex'>,
   graph: SceneGraphLike,
   input: ApplyEditIntentsInput,
@@ -53,18 +106,20 @@ export function applyEditIntentsToGraph(
       graph,
       components: doc.componentIndex,
       ...(input.readOnly === undefined ? {} : { readOnly: input.readOnly }),
+      ...(input.reevaluation === undefined ? {} : { reevaluation: input.reevaluation }),
     },
     input.intents,
   );
   if (!result.ok) {
     throw new EditIntentRejectedError(result.intent, result.decision);
   }
-  const plans = result.plans;
+  return result.plans;
+}
 
+function applyPlannedEditIntents(graph: SceneGraphLike, plans: readonly PlannedEditIntent[]): void {
   graph.batchUpdate(() => {
     for (const plan of plans) applyPlannedEditIntent(graph, plan);
   });
-  return plans;
 }
 
 function applyPlannedEditIntent(

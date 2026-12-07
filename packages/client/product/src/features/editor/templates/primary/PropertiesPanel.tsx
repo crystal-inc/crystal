@@ -45,7 +45,7 @@ export function PrimaryPropertiesPanel() {
   return (
     <CanvasPropertyEditScope>
       <Panel.Content>
-        <Panel.Body>
+        <Panel.Body data-properties-scroll=''>
           {/* The breathing room below the last section scrolls with the content,
               so the panel itself runs to its bottom edge. */}
           <div data-properties-panel='' className='pb-12'>

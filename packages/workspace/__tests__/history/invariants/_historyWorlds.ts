@@ -539,8 +539,12 @@ export async function runInBoth(
         ? history.local.undo.history.peekRedo()
         : undefined;
   const predictions = entry ? predict(entry.steps, history.local.undo.target) : [];
+  const manager = history.local.undo.history;
+  const depth = () => (kind === 'undo' ? manager.undoDepth : manager.redoDepth);
+  const depthBefore = depth();
   await deterministic(seed, () => runAction(yjs, action));
   let ruleDifference = false;
+  let oracleSkipped = false;
   if (entry) {
     const oracle = oracleOf(yjs);
     const undone =
@@ -548,8 +552,19 @@ export async function runInBoth(
       oracle.lastAction.top !== null &&
       oracle.lastAction.popped === oracle.lastAction.top;
     ruleDifference = differs(predictions, undone, oracle.target);
+    oracleSkipped = !undone && oracle.lastAction?.popped != null;
   }
   await deterministic(seed, () => runAction(history, action));
+  // A dead entry a write outside history replaced is consumed as its own step
+  // (`HistoryManager.pop`), where the oracle skips past it to an older one.
+  if (
+    entry &&
+    !ruleDifference &&
+    oracleSkipped &&
+    !predictions.some((prediction) => prediction.writes) &&
+    depth() === depthBefore - 1
+  )
+    ruleDifference = true;
   return { ruleDifference };
 }
 

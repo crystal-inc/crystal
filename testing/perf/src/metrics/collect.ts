@@ -5,6 +5,7 @@ import {
 } from '@repo/renderer/interactions/interactionCost';
 import { bootEditor, type BootedEditor } from '../boot/bootEditor';
 import { addVariantFixture } from '../scene/addVariantFixture';
+import { addFlexPageFixture } from '../scene/addFlexPageFixture';
 import { loadScene } from '../scene/loadScene';
 import { runScript } from '../script/runScript';
 import type { Script, Step } from '../script/types';
@@ -290,8 +291,11 @@ export async function runScenario(opts: {
 
   try {
     await loadScene(booted.doc, opts.scene);
-    if (opts.script.fixture === 'variant')
-      addVariantFixture(booted.doc.getPages()[0]!.sceneGraph, 1, 4);
+    const graph = booted.doc.getPages()[0]!.sceneGraph;
+    if (opts.script.fixture === 'variant') addVariantFixture(graph, 1, 4);
+    // Rows grow with the scene, so a cost that follows the page shows as growth.
+    if (opts.script.fixture === 'flex-page')
+      addFlexPageFixture(graph, Math.round(graph.getAllNodes().size / 150));
     // Settle the load's bulk delta first so hydration cost doesn't land in phase 1.
     booted.flushFrames(SETTLE_FRAMES_AFTER_LOAD);
     // A load large enough to land in stages finishes landing first too.

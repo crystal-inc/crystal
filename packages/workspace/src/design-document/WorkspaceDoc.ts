@@ -383,6 +383,9 @@ export interface WorkspaceRuntimeAttachmentState {
 
 let nextInstanceId = 0;
 const IMPORTED_IMAGE_ORIGIN = Symbol('imported-image-resources');
+/** Agent writes carry descriptive scene provenance and never register with user history. */
+export const AGENT_WRITE_ORIGIN = { kind: 'agent' } as const;
+
 const DRAG_ORIGIN: LocalOrigin = { kind: 'drag' };
 /** Seeding writes of a compact document: never tracked by history. */
 const COMPACT_BOOTSTRAP_ORIGIN: LocalOrigin = { kind: 'bootstrap' };
@@ -1005,6 +1008,11 @@ export class WorkspaceDoc {
     );
   }
 
+  /** Whether `destroy()` has begun: from then on no listener of {@link subscribeDestroyed} is late. */
+  get isDestroyed(): boolean {
+    return this.destroyed;
+  }
+
   /**
    * Notified once when this document's underlying store is destroyed — the
    * last step of `destroy()`. Returns an unsubscribe.
@@ -1455,6 +1463,10 @@ export class WorkspaceDoc {
   async flushPersistence(): Promise<void> {
     await this.compactPersistence?.flush();
     await this.persistence?.flush();
+  }
+  /** A large received write still appends durably while its checkpoint waits. */
+  deferJournalCompaction(): (() => void) | undefined {
+    return this.persistence?.deferCompaction?.();
   }
   /** @internal The atomic owner places the durable decision before publication. */
   beginPersistenceAtomic(operationId: string): void {
@@ -2739,14 +2751,16 @@ export class WorkspaceDoc {
       [META, this.yMeta],
       [PLUGIN_DATA, this.yPluginData],
     ]);
+    const target = new YjsHistoryTarget(this.ydoc, historyRoots);
     const binding = {
-      manager: new HistoryManager({ mergeText: mergeYjsTextChanges }),
-      target: new YjsHistoryTarget(this.ydoc, historyRoots),
+      manager: new HistoryManager({ mergeText: mergeYjsTextChanges, target }),
+      target,
     };
     const undo = this.undoFactory
       ? this.undoFactory(this, binding, this.ydoc, historyRoots)
       : new Undo(this, binding);
     this._undo = undo;
+    undo.addOutsideOrigin(AGENT_WRITE_ORIGIN);
     // The kind is decided once per transaction and handed to the batch.
     const kinds = new WeakMap<Y.Transaction, HistoryTransactionKind>();
     const kindOf = (transaction: Y.Transaction) => {
@@ -2762,6 +2776,8 @@ export class WorkspaceDoc {
       accepts: (transaction) => kindOf(transaction) !== null,
       onBatch: (batch, transaction) =>
         undo.recordHistoryBatch(batch, kindOf(transaction)),
+      keepProperty: (transaction) =>
+        kindOf(transaction) === 'foreign' ? undo.history.foreignWriteFilter() : null,
       // What undo may bring back stays collectable only once history lets go.
       retainDeletions: (transaction) => {
         const kind = kindOf(transaction);
@@ -3049,13 +3065,14 @@ export class WorkspaceDoc {
       },
     ]);
     const binding = {
-      manager: new HistoryManager({ mergeText: mergeYjsTextChanges }),
+      manager: new HistoryManager({ mergeText: mergeYjsTextChanges, target }),
       target,
     };
     const undo = this.undoFactory
       ? this.undoFactory(this, binding, this.ydoc, resourceRoots)
       : new Undo(this, binding);
     this._undo = undo;
+    undo.addOutsideOrigin(AGENT_WRITE_ORIGIN);
     const kinds = new WeakMap<object, HistoryTransactionKind>();
     const kindOf = (transaction: {
       readonly origin: unknown;
@@ -3078,6 +3095,8 @@ export class WorkspaceDoc {
       accepts: (transaction) => kindOf(transaction) !== null,
       onBatch: (batch, transaction) =>
         undo.recordHistoryBatch(batch, kindOf(transaction)),
+      keepProperty: (transaction) =>
+        kindOf(transaction) === 'foreign' ? undo.history.foreignWriteFilter() : null,
       retainDeletions: (transaction) => {
         const kind = kindOf(transaction);
         return kind === 'tracked' || kind === 'history' || kind === 'held';

@@ -245,7 +245,9 @@ function setup(
       name === 'containerLabels' && label
         ? {
             hitTestLabel: (x: number, y: number) =>
-              x === label.point.x && y === label.point.y ? label.id : null,
+              x === label.point.x && y === label.point.y
+                ? { nodeId: label.id, distancePx: 0 }
+                : null,
           }
         : undefined,
     requestRender: vi.fn(),

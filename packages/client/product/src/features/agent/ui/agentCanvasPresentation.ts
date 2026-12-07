@@ -28,6 +28,7 @@ import type { WorkspaceCanonicalActivity } from '@/features/editor/core/workspac
 import {
   collapseCanvasQuad,
   interpolateCanvasQuad,
+  type AgentCanvasGeometryListener,
   type CanvasQuad,
   type ReadAgentCanvasGeometry,
 } from './agentCanvasGeometry';
@@ -45,7 +46,7 @@ export interface AgentCanvasPresentationSource extends AgentImageRevealSource, A
   setWorkingFrames(ids: readonly string[]): void;
   subscribeFrameLabels?(listener: () => void): () => void;
   getFrameIds(ids: readonly string[]): readonly string[];
-  subscribeGeometry(listener: () => void): () => void;
+  subscribeGeometry(listener: AgentCanvasGeometryListener): () => void;
   subscribeCanonical(
     listener: (event: WorkspaceCanonicalActivity) => void,
   ): () => void;
@@ -150,6 +151,13 @@ export function mountAgentCanvasPresentation(
   };
   let updating = false;
   let disposed = false;
+  let appliedActivityRefreshPending = false;
+  let pendingGeometryRead: (() => void) | null = null;
+  const beginGeometryRead = () => {
+    const begin = pendingGeometryRead;
+    pendingGeometryRead = null;
+    begin?.();
+  };
   // Native WebKit can report a hidden document while its window remains visible.
   // Browser tabs retain their visibility lifecycle; native windows use host paint scheduling.
   const documentIsHidden = () =>
@@ -189,6 +197,8 @@ export function mountAgentCanvasPresentation(
     const pageId = source.getPageId();
     if (pageId === attachedPageId) return false;
     attachedPageId = pageId;
+    beginGeometryRead();
+    appliedActivityRefreshPending = false;
     animations.clearPage();
     imageReveal.clear();
     sceneMotion.clear();
@@ -465,6 +475,11 @@ export function mountAgentCanvasPresentation(
     if (disposed || hidden) return;
     const started = getDevTraceStore() ? performance.now() : undefined;
     const intervalMs = previousTickAt === null ? null : now - previousTickAt;
+    if (pendingGeometryRead) {
+      measureDevWork('agent.animation.geometry-update', () =>
+        updateGeometry(false),
+      );
+    }
     const nextSceneSample = sceneMotion.paint(now);
     let next = nextSceneSample;
     for (const [key, pending] of pendingEffects) {
@@ -653,8 +668,9 @@ export function mountAgentCanvasPresentation(
     wake();
     return effect;
   };
-  const update = () => {
+  const update = (publishChrome = true) => {
     if (disposed || updating) return;
+    appliedActivityRefreshPending = false;
     updating = true;
     rebindPage();
     try {
@@ -755,18 +771,41 @@ export function mountAgentCanvasPresentation(
           wake();
         }
       }
-      updateChrome();
+      if (publishChrome) updateChrome();
     } finally {
       updating = false;
     }
   };
-  const updateGeometry = () => {
+  // An edit whose target moves while it settles slides from what it displays.
+  const retime = (effect: Effect, q: CanvasQuad) => {
+    if (
+      same(effect.to, q) ||
+      effect.working ||
+      effect.operation !== 'edit' ||
+      effect.created ||
+      performance.now() >= effect.settleDeadline
+    )
+      return;
+    if (effect.moving && canTimeEffect(effect))
+      sampleMovement(effect, performance.now());
+    effect.from = effect.displayed;
+    effect.start = performance.now();
+    effect.duration = reduced() ? 0 : 600;
+    effect.expires = Math.min(
+      effect.settleDeadline,
+      effect.start + effect.duration + 550,
+    );
+    effect.moving = effect.duration > 0;
+    wake();
+  };
+  const updateGeometry = (publishChrome = true) => {
+    beginGeometryRead();
     const started = getDevTraceStore() ? performance.now() : undefined;
     rebindPage();
     if (!reduced() && !hidden) {
       const now = performance.now();
       sceneMotion.geometryChanged(now);
-      wake(sceneMotion.paint(now));
+      if (publishChrome) wake(sceneMotion.paint(now));
     }
     for (const effect of effects.values()) {
       if (
@@ -780,29 +819,11 @@ export function mountAgentCanvasPresentation(
         continue;
       const q = source.getGeometry(effect.id);
       if (!q) continue;
-      if (
-        !same(effect.to, q) &&
-        !effect.working &&
-        effect.operation === 'edit' &&
-        !effect.created &&
-        performance.now() < effect.settleDeadline
-      ) {
-        if (effect.moving && canTimeEffect(effect))
-          sampleMovement(effect, performance.now());
-        effect.from = effect.displayed;
-        effect.start = performance.now();
-        effect.duration = reduced() ? 0 : 600;
-        effect.expires = Math.min(
-          effect.settleDeadline,
-          effect.start + effect.duration + 550,
-        );
-        effect.moving = effect.duration > 0;
-        wake();
-      }
+      retime(effect, q);
       effect.to = q;
       if (!effect.moving) paint(effect, q);
     }
-    update();
+    update(publishChrome);
     if (started !== undefined && (latestRow !== null || effects.size > 0)) {
       const durationMs = performance.now() - started;
       devTrace('design-agent.overlay-geometry', () => ({
@@ -813,7 +834,24 @@ export function mountAgentCanvasPresentation(
     }
   };
   const offCanonical = source.subscribeCanonical((event) => {
+    if (event.phase === 'abandoned') {
+      // A commit that stopped midway presents nothing more: drop its state.
+      const key = canvasReceiptKey(event);
+      before.delete(key);
+      for (const [id, { activity }] of pendingEffects)
+        if (activity.receipt && canvasReceiptKey(activity.receipt) === key)
+          pendingEffects.delete(id);
+      for (const effect of [...effects.values()])
+        if (effect.receipt && canvasReceiptKey(effect.receipt) === key)
+          remove(effect);
+      sceneMotion.canonical(event, performance.now());
+      imageReveal.canonical(event, hidden);
+      return;
+    }
     rebindPage();
+    const refreshAppliedGeometry =
+      event.phase === 'applied' && pendingGeometryRead !== null;
+    if (refreshAppliedGeometry) beginGeometryRead();
     latestRow = canvasReceiptKey(event);
     if (event.phase === 'before' && event.author?.kind !== 'agent') {
       for (const [key, { activity }] of pendingEffects)
@@ -860,19 +898,41 @@ export function mountAgentCanvasPresentation(
             effect.created,
           );
         } else {
+          const q = source.getGeometry(effect.id);
+          // This receipt consumed the geometry read updateGeometry would have made.
+          if (refreshAppliedGeometry && q && !effect.preview && !effect.removed)
+            retime(effect, q);
           if (sceneMotion.hasFrame(effect.id)) effect.moving = false;
-          effect.to = source.getGeometry(effect.id) ?? effect.to;
+          effect.to = q ?? effect.to;
           paint(effect, effect.to);
         }
       }
       // A board the renderer grows needs no JS samples; only fallback growth does.
       if (sceneMotion.frameIds().some((id) => !sceneMotion.rendererGrows(id)))
         wake();
+      // The receipt can publish activity immediately after presentation. Let
+      // that update collect working targets, or collect them before the next paint.
+      if (refreshAppliedGeometry && !appliedActivityRefreshPending) {
+        appliedActivityRefreshPending = true;
+        queueMicrotask(() => {
+          if (appliedActivityRefreshPending)
+            measureDevWork('agent.animation.activity-update', update);
+        });
+      }
       updateChrome();
     }
   });
   const offStore = source.store.subscribe(() => measureDevWork('agent.animation.activity-update', update));
-  const offGeometry = source.subscribeGeometry(() => measureDevWork('agent.animation.geometry-update', updateGeometry));
+  const offGeometry = source.subscribeGeometry((origin, beginRead) => {
+    pendingGeometryRead = beginRead;
+    if (origin === 'canonical') {
+      // Several CRDT parts can land between paints. Only their final geometry
+      // can be displayed, so keep their observer work to a single invalidation.
+      wake();
+      return;
+    }
+    measureDevWork('agent.animation.geometry-update', updateGeometry);
+  });
   const offFrameLabels = source.subscribeFrameLabels?.(() => {
     // A camera update can republish every container label while all agent placements stay fixed.
     if (updateLoaders()) publish();
@@ -911,7 +971,8 @@ export function mountAgentCanvasPresentation(
       for (const effect of [...effects.values()])
         if (!effect.working) remove(effect);
     } else {
-      update();
+      if (pendingGeometryRead) updateGeometry();
+      else update();
       wake();
     }
     publish();
@@ -944,6 +1005,8 @@ export function mountAgentCanvasPresentation(
     if (disposed) return;
     disposed = true;
     cancelWake();
+    pendingGeometryRead = null;
+    appliedActivityRefreshPending = false;
     offStore();
     offGeometry();
     offRenderer?.();

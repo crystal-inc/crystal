@@ -100,6 +100,8 @@ export interface GeometryProjectionOptions {
   };
   /** Quantity-level facts; permutations and duplicates are canonicalized. */
   readonly invalidations?: readonly GeometryInvalidationFact[];
+  /** Nodes off the canvas (a departing subtree): never laid out again. */
+  readonly offCanvas?: (id: string) => boolean;
   /** Deterministic scheduler work cap, independent from wall-clock time. */
   readonly maxTasks?: number;
   /**
@@ -188,11 +190,12 @@ export interface GeometryProjectionResult {
   /**
    * Present when the projection read nodes it did not re-solve at their
    * settled geometry (`settledPatches`): the nodes it DID re-solve from
-   * canonical input. A field a stage evaluated without change on any other
-   * node — a child its re-solved container placed again — equals that node's
-   * settled geometry, not its canonical one.
+   * canonical input, including their sizes.
    */
   readonly solvedIds?: ReadonlySet<string>;
+  /** Nodes whose x/y were read from canonical input, including children
+   * positioned by their parent while retaining their settled size. */
+  readonly canonicalPositionIds?: ReadonlySet<string>;
 }
 
 /**
@@ -230,6 +233,8 @@ export interface GeometryStageContext {
   readonly baseRead: GeometryReadView;
   readonly read: GeometryReadView;
   readonly affectedIds: ReadonlySet<string>;
+  /** False for an affected container its parent only places: it keeps its settled layout. */
+  readonly resolves?: (id: string) => boolean;
   /**
    * `affectedIds` in hierarchy order (depth, then the environment's id order),
    * computed once per projection. Read it through `orderedAffectedIds`.

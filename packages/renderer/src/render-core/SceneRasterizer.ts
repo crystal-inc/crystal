@@ -1,3 +1,9 @@
+import {
+  assertRasterBundleBudget,
+  isRasterByteSource,
+  selectRasterByteSource,
+  type FrozenSceneResourceSourceV1,
+} from './SceneResourceSource';
 import { devTrace, devTraceId, isCanonicalByteArray } from '@repo/shared';
 import type { Bounds } from '@repo/engine/geometry';
 import type { TransformComponent } from '@repo/engine/nodes';
@@ -129,6 +135,7 @@ export interface PreparedSceneRasterizerRequestV1 {
   readonly snapshot: NativeSceneSnapshotV4;
   readonly resources: NativeSceneResourceBundleV2;
   readonly selectedResources: NativeSceneResourceBundleV2;
+  readonly binarySource?: FrozenSceneResourceSourceV1;
   readonly snapshotHash: string;
   readonly selection: CandidateRenderRootSelectionV1;
   readonly viewport: SceneRasterizerViewportV1;
@@ -470,6 +477,7 @@ function validateViewport(
 
 export function preflightSceneRasterizerRequest(
   input: unknown,
+  binarySource?: FrozenSceneResourceSourceV1,
 ): PreflightSceneRasterizerResultV1 {
   const traceId = devTraceId('raster-preflight');
   const traceStartedAt = performance.now();
@@ -633,6 +641,15 @@ export function preflightSceneRasterizerRequest(
       );
     }
     const inputResourceCount = resourceArrays.fonts + resourceArrays.images;
+    if (
+      binarySource &&
+      (!isRasterByteSource(binarySource) || inputResourceCount !== 0)
+    ) {
+      throw new SceneRasterizerInputError(
+        'resources',
+        'invalid in-process raster resource source',
+      );
+    }
     if (inputResourceCount > CANDIDATE_RENDER_LIMITS.maxResources) {
       return resourceLimitResult(
         'resource-count',
@@ -866,6 +883,7 @@ export function preflightSceneRasterizerRequest(
       }
       throw error;
     }
+    if (binarySource) assertRasterBundleBudget(binarySource, parsedResources);
     tracePhase('resource-decode');
     if (parsedSnapshot.nodes.length > CANDIDATE_RENDER_LIMITS.maxNodes) {
       return resourceLimitResult(
@@ -954,6 +972,7 @@ export function preflightSceneRasterizerRequest(
       layoutContext === 'snapshot'
         ? { rootIds: parsedSnapshot.rootIds }
         : ownedSelection,
+      binarySource,
     );
     tracePhase('resource-collect');
     if (collected.nodeIds.length > CANDIDATE_RENDER_LIMITS.maxNodes) {
@@ -994,6 +1013,15 @@ export function preflightSceneRasterizerRequest(
       snapshot: parsedSnapshot,
       resources: parsedResources,
       selectedResources: collected.resources,
+      ...(binarySource
+        ? {
+            binarySource: selectRasterByteSource(
+              binarySource,
+              collected.requiredResources,
+              collected.resources,
+            ),
+          }
+        : {}),
       snapshotHash: actualHash,
       selection: ownedSelection,
       viewport: preparedViewport,

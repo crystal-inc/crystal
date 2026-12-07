@@ -95,6 +95,7 @@ function renderView(options?: {
   workspaceId?: string;
 }) {
   return renderWithProductData(<SidebarHarness />, {
+    routed: true,
     workspaceId: options?.workspaceId,
     setup: (doc) => {
       const page = doc.getPages()[0];

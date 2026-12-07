@@ -170,6 +170,10 @@ describe('Dashboard prompt', () => {
       await screen.findByRole('button', { name: 'Add images or files' }),
     );
     const strip = await screen.findByLabelText('Attached files');
+    // The tray draws each attachment as a #n thumbnail named by its file.
+    expect(
+      within(strip).getByRole('button', { name: 'Remove brief.png' }),
+    ).toBeTruthy();
     expect(
       within(strip).getByRole('button', { name: 'Preview brief.png' }),
     ).toBeTruthy();

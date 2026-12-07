@@ -6,7 +6,7 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
 import {
   createStandaloneTextFragment,
@@ -26,6 +26,7 @@ import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
 import { SelectionColorsSection } from '@/features/editor/ui/properties/sections/SelectionColorsSection';
+import { MAIN_THREAD_WRITE_SLICES } from '@/shared/mainThreadWriteSlices';
 
 const red: Paint = { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } };
 const blue: Paint = { type: 'solid', color: { r: 0, g: 0, b: 1, a: 1 } };
@@ -44,7 +45,7 @@ afterEach(() => {
 });
 
 async function setup({ gradient = false } = {}) {
-  return renderWithDoc(<SelectionColorsSection />, {
+  const rendered = await renderWithDoc(<SelectionColorsSection />, {
     setup: (doc) => {
       const page = attachLiveTestScene(doc);
       const graph = page.sceneGraph;
@@ -122,9 +123,66 @@ async function setup({ gradient = false } = {}) {
       useSelectionStore.getState().setSelection([nodeSceneTarget('frame')]);
     },
   });
+  await screen.findByRole('button', {
+    name: `Edit selection color ${gradient ? 'Gradient' : 'FF0000'}`,
+  });
+  return rendered;
 }
 
 describe('Selection colors inspector', () => {
+  it('keeps the rows mounted while refreshing colors for the same selection', async () => {
+    const { doc } = await setup();
+    const graph = doc.getPages()[0]!.sceneGraph;
+    let slot: string | undefined;
+    act(() => { slot = graph.ensureCollectionItemId('first', 'fills', 1); });
+    const redSwatch = { name: 'Edit selection color FF0000' };
+    const blueSwatch = { name: 'Edit selection color 0000FF' };
+    const greenSwatch = { name: 'Edit selection color 00FF00' };
+    const redRow = await screen.findByRole('button', redSwatch);
+    const blueRow = screen.getByRole('button', blueSwatch);
+    act(() => blueRow.focus());
+
+    const tasks: (() => void)[] = [];
+    const schedule = vi
+      .spyOn(MAIN_THREAD_WRITE_SLICES, 'yield')
+      .mockImplementation(() => new Promise((resolve) => tasks.push(resolve)));
+    let time = performance.now();
+    const clock = vi
+      .spyOn(performance, 'now')
+      .mockImplementation(() => (time += 2));
+    const drain = async () => {
+      for (let step = 0; tasks.length && step < 100; step++) {
+        await act(async () => { tasks.shift()!(); });
+      }
+      expect(tasks).toHaveLength(0);
+    };
+    try {
+      act(() =>
+        graph.updateCollectionItem('first', 'fills', slot!, {
+          paint: { type: 'solid', color: { r: 0, g: 1, b: 0, a: 1 } },
+        }),
+      );
+      expect(tasks.length).toBeGreaterThan(0);
+      expect(screen.getByRole('button', redSwatch)).toBe(redRow);
+      expect(screen.getByRole('button', blueSwatch)).toBe(blueRow);
+      expect(document.activeElement).toBe(blueRow);
+      fireEvent.click(blueRow);
+      expect(screen.queryByRole('button', { name: 'Gradient' })).toBeNull();
+      await drain();
+      expect(screen.queryByRole('button', blueSwatch)).toBeNull();
+      expect(screen.getByRole('button', greenSwatch)).toBeTruthy();
+
+      act(() =>
+        useSelectionStore.getState().setSelection([nodeSceneTarget('outside')]),
+      );
+      expect(screen.queryByRole('button', greenSwatch)).toBeNull();
+      await drain();
+    } finally {
+      clock.mockRestore();
+      schedule.mockRestore();
+    }
+  });
+
   it('keeps the selected stop token after deleting an earlier stop with occurrence-local IDs', async () => {
     const { doc, user } = await setup({ gradient: true });
     await user.click(
@@ -347,7 +405,9 @@ describe('Selection colors inspector', () => {
         .setSelection([nodeSceneTarget('merged-text')]);
     });
     await user.click(
-      screen.getByRole('button', { name: 'Edit selection color FF0000' }),
+      await screen.findByRole('button', {
+        name: 'Edit selection color FF0000',
+      }),
     );
     let hex = screen.getByRole('textbox', { name: 'Hex color' });
     await user.clear(hex);

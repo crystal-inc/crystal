@@ -1,4 +1,5 @@
 import { bindLocalAgentTestDocument } from './_localAgentDocument';
+import { RouterProvider } from '@/navigation/RouterProvider';
 import { useRef, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
@@ -155,9 +156,11 @@ async function renderPanel(options: {
     defaultOptions: { queries: { retry: false } },
   });
   const wrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={client}>
-      <AgentSessionProvider service={service}>{children}</AgentSessionProvider>
-    </QueryClientProvider>
+    <RouterProvider>
+      <QueryClientProvider client={client}>
+        <AgentSessionProvider service={service}>{children}</AgentSessionProvider>
+      </QueryClientProvider>
+    </RouterProvider>
   );
   render(
     <Panel

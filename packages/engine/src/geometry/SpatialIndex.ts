@@ -37,6 +37,15 @@ function toItem(id: string, bounds: Bounds): SpatialItem {
 export class SpatialIndex {
   private tree = new RBush<SpatialItem>();
   private items = new Map<string, SpatialItem>();
+  private hidden: () => ((id: string) => boolean) | undefined = () => undefined;
+
+  /**
+   * Entries {@link search} skips while they stay stored, asked on every search,
+   * so an owner can hide them at once without removing each one.
+   */
+  hideFromSearch(hidden: () => ((id: string) => boolean) | undefined): void {
+    this.hidden = hidden;
+  }
 
   /** Insert a new id with its AABB. If the id already exists it is replaced. */
   insert(id: string, bounds: Bounds): void {
@@ -112,7 +121,9 @@ export class SpatialIndex {
       maxX: rect.x + rect.width,
       maxY: rect.y + rect.height,
     };
-    return this.tree.search(box).map((item) => item.id);
+    const ids = this.tree.search(box).map((item) => item.id);
+    const hidden = this.hidden();
+    return hidden ? ids.filter((id) => !hidden(id)) : ids;
   }
 
   has(id: string): boolean {

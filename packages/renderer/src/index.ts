@@ -95,6 +95,7 @@ export {
 export type { RenderCoreHost } from './render-core/RenderCoreHost';
 export {
   createFrozenSceneResourceSource,
+  createRasterByteSource,
   type FrozenSceneFontResourceV1,
   type FrozenSceneImageResourceV1,
   type FrozenSceneResourceSourceV1,
@@ -390,7 +391,9 @@ export { projectPlannedEditIntents } from './interactions/projectPlannedEditInte
 
 export type { SceneReveal, SceneRevealPort } from './render-core/SceneReveal';
 export type {
+  BeginDepartureOptions,
   BeginLandingOptions,
+  DepartureHandle,
   LandingHandle,
   LandingOutcome,
   LandingPhase,

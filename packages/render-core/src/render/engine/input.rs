@@ -199,6 +199,74 @@ impl RenderState {
         (self.screen.width(), self.screen.height())
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn set_frame_viewport(
+        &mut self,
+        values: [f32; 6],
+        activation: u64,
+        intent: u64,
+        event_ms: Option<f64>,
+    ) -> bool {
+        let stamp = (activation, intent);
+        if activation != 0 && stamp < self.viewport_intent {
+            return false;
+        }
+        let [x, y, scale, w, h, dpr] = values;
+        let changed = self.set_viewport(x, y, scale, w, h, dpr);
+        let view = &self.viewport;
+        let accepted = values
+            == [view.tx, view.ty, view.scale, view.surface_w, view.surface_h, view.dpr];
+        let intent_changed = accepted && stamp > self.viewport_intent;
+        if intent_changed {
+            self.viewport_intent = stamp;
+            self.viewport_event_ms = event_ms;
+        }
+        changed || intent_changed
+    }
+
+    #[cfg(all(feature = "metal", target_os = "macos"))]
+    pub(crate) fn screen_capture_camera_stamp(
+        &self,
+        owner: Option<crate::native_api::CameraActivation>,
+    ) -> (u64, Option<f64>) {
+        let (activation, intent) = self.viewport_intent;
+        if owner.is_some_and(|(_, current)| current == activation) {
+            (intent, self.viewport_event_ms)
+        } else {
+            (0, None)
+        }
+    }
+
+    #[cfg(all(feature = "metal", target_os = "macos"))]
+    pub(crate) fn screen_capture_camera(
+        &self,
+    ) -> (crate::render::Viewport, Option<crate::render::BackgroundState>, bool) {
+        let chrome = &self.chrome;
+        let background = self.background.get().copied();
+        let fixed_dots = background.is_some_and(|bg| {
+            bg.pattern == crate::render::background::BackgroundPattern::Dots
+                && bg.bg_color != bg.dot_color
+                && crate::render::background::camera_grid(&bg, &self.viewport).opacity[0] > 0.
+        });
+        let fixed_chrome = fixed_dots
+            || self.debug_tiles
+            || (self.lod_flags.show_labels && !chrome.labels.is_empty())
+            || !chrome.selection.is_empty()
+            || !chrome.snap_lines.is_empty()
+            || chrome.marquee.is_some()
+            || !chrome.hover.is_empty()
+            || !chrome.cursors.is_empty()
+            || !chrome.corner_handles.is_empty()
+            || !chrome.path_vertices.is_empty()
+            || !chrome.measure_lines.is_empty()
+            || !chrome.remote_selections.is_empty()
+            || !chrome.pen_guides.is_empty()
+            || !chrome.component_set_outlines.is_empty()
+            || !chrome.auto_layout_marks.is_empty()
+            || self.animation_player.painted_fixed_pixels;
+        (self.viewport, background, fixed_chrome)
+    }
+
     /// The persistent screen a presenting target copies from. Its content is the
     /// last rendered frame; drawing into it is the renderer's job alone.
     pub fn screen_surface_mut(&mut self) -> &mut Surface {
@@ -922,6 +990,23 @@ impl RenderState {
 #[cfg(test)]
 mod tests {
     use super::swap_screen_size_ok;
+
+    #[test]
+    #[cfg(all(feature = "metal", target_os = "macos"))]
+    fn viewport_order_restarts_with_a_new_output_activation() {
+        let target = crate::native_api::OffscreenTarget::build_metal(16, 16).expect("Metal target");
+        let mut state = super::RenderState::new(target.ctx, target.screen, Default::default());
+        let camera = |x| [x, 0., 1., 16., 16., 1.];
+
+        assert!(state.set_frame_viewport(camera(1.), 7, 42, Some(11.)));
+        assert_eq!(state.screen_capture_camera_stamp(Some((0, 7))), (42, Some(11.)));
+        assert_eq!(state.screen_capture_camera_stamp(Some((0, 8))), (0, None));
+
+        assert!(state.set_frame_viewport(camera(2.), 8, 1, None));
+        assert!(!state.set_frame_viewport(camera(3.), 7, 43, Some(12.)));
+        assert_eq!(state.viewport.tx, 2.);
+        assert_eq!(state.screen_capture_camera_stamp(Some((0, 8))), (1, None));
+    }
 
     #[test]
     fn swap_screen_size_ok_accepts_same_size_only() {

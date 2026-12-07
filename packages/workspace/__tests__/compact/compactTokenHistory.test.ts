@@ -10,14 +10,14 @@ describe('compact token history', () => {
     const origin = { kind: 'tokens' };
     const mirror = new CompactTokenMirror(doc, { origin });
     let now = 0;
-    const history = new HistoryManager({ mergeText: mergeYjsTextChanges, now: () => (now += 1000) });
+    const target = new CompactHistoryTarget(doc);
+    const history = new HistoryManager({ mergeText: mergeYjsTextChanges, target, now: () => (now += 1000) });
     attachCompactHistoryRecorder(doc, {
       onBatch: (batch, change) => {
         if (change.provenance.origin === history.origin) history.recordHistory(batch);
         else if (change.provenance.origin === origin && batch.steps.length > 0) history.recordTracked(batch);
       },
     });
-    const target = new CompactHistoryTarget(doc);
     const store = mirror.tokenStore;
     const id = parseTokenId('t1');
     store.addSet({ id: 's1', name: 'Base', tokens: {} });

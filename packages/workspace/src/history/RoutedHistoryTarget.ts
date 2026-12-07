@@ -28,7 +28,6 @@ export interface HistoryRoute {
 
 export class RoutedHistoryTarget implements HistoryTarget {
   private readonly routes: readonly HistoryRoute[];
-  private readonly owners = new WeakMap<object, HistoryTarget>();
 
   constructor(routes: readonly HistoryRoute[]) {
     this.routes = routes;
@@ -57,15 +56,11 @@ export class RoutedHistoryTarget implements HistoryTarget {
   }
 
   currentInstance(entity: HistoryEntityPath): EntityInstance | null | Unresolved {
-    const target = this.route(entity);
-    const instance = target.currentInstance(entity);
-    if (instance !== null && typeof instance === 'object') this.owners.set(instance, target);
-    return instance;
+    return this.route(entity).currentInstance(entity);
   }
 
-  sameInstance(current: EntityInstance, recorded: EntityInstance): boolean {
-    const owner = this.owners.get(current);
-    return owner ? owner.sameInstance(current, recorded) : false;
+  sameInstance(current: EntityInstance, recorded: EntityInstance, entity: HistoryEntityPath): boolean {
+    return this.route(entity).sameInstance(current, recorded, entity);
   }
 
   removeInstance(entity: HistoryEntityPath): void {

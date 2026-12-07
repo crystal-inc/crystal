@@ -3,7 +3,7 @@ import type { CrystalPatchOp } from './patch';
 /** `null` is a page root; `undefined` means the node is unknown. */
 export type ParentLookup = (id: string) => string | null | undefined;
 
-/** A parent-approved Token Set; existing content stays protected unless explicitly granted. */
+/** A parent-approved Token Set whose existing content may change; any other set takes only additions. */
 export type TokenSetWriteGrant = Readonly<{ id: string; allowChanges?: boolean }>;
 
 /** Existence must reflect the current document, including earlier operations in this patch. */
@@ -31,6 +31,9 @@ export function isWithinScope(id: string, rootId: string, parentOf: ParentLookup
   return false;
 }
 
+const grantFor = (scope: TokenWriteScope, id: string): TokenSetWriteGrant =>
+  scope.grants.find(candidate => candidate.id === id) ?? { id };
+
 /** The single rule for writes confined to a subagent's assigned frames and Token Sets. */
 export function writeScopeAllows(op: CrystalPatchOp, scope: string | readonly string[], parentOf: ParentLookup, tokenScope?: TokenWriteScope): boolean {
   const roots = typeof scope === 'string' ? [scope] : scope;
@@ -54,8 +57,7 @@ export function writeScopeAllows(op: CrystalPatchOp, scope: string | readonly st
     case 'tokenSet': {
       if (!tokenScope || op.action === 'reorder') return false;
       const id = op.action === 'add' ? op.set.id : op.id;
-      const grant = tokenScope.grants.find(candidate => candidate.id === id);
-      if (!grant) return false;
+      const grant = grantFor(tokenScope, id);
       if (op.action !== 'add') return grant.allowChanges === true;
       // Adding an existing ID also reorders the global Set list and upserts embedded tokens.
       // Existing Sets must use explicit update/token operations, even with change permission.
@@ -65,9 +67,7 @@ export function writeScopeAllows(op: CrystalPatchOp, scope: string | readonly st
     }
     case 'token': {
       if (!tokenScope) return false;
-      const grant = tokenScope.grants.find(candidate => candidate.id === op.setId);
-      if (!grant) return false;
-      if (grant.allowChanges === true) return true;
+      if (grantFor(tokenScope, op.setId).allowChanges === true) return true;
       return op.action === 'set' && !tokenScope.hasToken(op.setId, op.token.path);
     }
     case 'program':

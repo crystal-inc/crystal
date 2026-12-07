@@ -1,8 +1,5 @@
 import { useCallback } from 'react';
-import {
-  useNavigation,
-  useOptionalNavigation,
-} from '@/navigation/RouterProvider';
+import { useNavigation } from '@/navigation/RouterProvider';
 import type { SettingsReturnRoute, SettingsSection } from '@/navigation/routes';
 
 /** Every screen Settings can return to — and whose library and catalog it keeps meanwhile. */
@@ -46,13 +43,3 @@ export function useOpenSettings(section: SettingsSection = 'profile') {
   );
 }
 
-/**
- * The same, for a surface that may be rendered without a router (the agent chat on its own):
- * there it does nothing.
- */
-export function useOpenSettingsIfRouted(section: SettingsSection = 'profile') {
-  const navigation = useOptionalNavigation();
-  return useCallback(() => {
-    if (navigation) openSettings(navigation, section);
-  }, [navigation, section]);
-}

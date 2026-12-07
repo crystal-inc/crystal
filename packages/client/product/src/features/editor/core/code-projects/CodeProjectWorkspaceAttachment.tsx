@@ -11,6 +11,7 @@ import {
 import { useEditorSpace } from '../workspace/EditorSpaceContext';
 import { assertWorkspaceCanEdit } from '../workspace/workspaceEditAuthority';
 import { useWorkspaceViewIdentity } from '../workspace/workspaceViewIdentity';
+import type { ExternalPreviewOutcome } from './openPreviewExternally';
 
 /** The current workspace owns preview openings for both native agent and MCP calls. */
 export function CodeProjectWorkspaceAttachment({
@@ -25,6 +26,26 @@ export function CodeProjectWorkspaceAttachment({
     getClientHost().localAi?.registerCodeProjectWorkspace ? (
     <BoundAttachment key={document.id} document={document} />
   ) : null;
+}
+
+/** The agent learns whether the system browser really opened the preview. */
+async function untilOpened(
+  opening: Promise<ExternalPreviewOutcome>,
+  signal: AbortSignal,
+) {
+  signal.throwIfAborted();
+  const outcome = await new Promise<ExternalPreviewOutcome>(
+    (resolve, reject) => {
+      const abort = () => reject(signal.reason);
+      signal.addEventListener('abort', abort, { once: true });
+      opening.then((result) => {
+        signal.removeEventListener('abort', abort);
+        resolve(result);
+      }, reject);
+    },
+  );
+  if (!outcome.ok)
+    throw new Error('The project preview could not be opened.');
 }
 
 function BoundAttachment({ document }: { document: WorkspaceDoc }) {
@@ -58,6 +79,12 @@ function BoundAttachment({ document }: { document: WorkspaceDoc }) {
           name: project.name,
           workspaceId: document.id,
         };
+        const external = actions.openCodeProjectExternally(
+          ref,
+          project,
+          signal,
+        );
+        if (external) return untilOpened(external, signal);
         if (!actions.openCodeProject(ref))
           throw new Error('The project preview could not be opened.');
         owner.previews.entry(ref).opened(project);

@@ -16,7 +16,10 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PrimaryLayout as PrimaryLayoutView } from '@/features/editor/templates/primary/Layout';
 import { EDITOR_STORAGE_KEYS } from '@/features/editor/core/storage/editorStorage';
-import { APP_SHELL_STORAGE_KEYS } from '@/shared/app-shell';
+import {
+  APP_SHELL_STORAGE_KEYS,
+  TITLEBAR_LEADING_OFFSET,
+} from '@/shared/app-shell';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { AgentSessionProvider } from '@/features/agent/context/AgentSessionContext';
 import { createFakeAgentSessionService } from '../../../features/agent/_fakeAgentSessionService';
@@ -115,7 +118,7 @@ vi.mock('@/features/editor/core/hooks', () => ({
     own: false,
     setBackground: vi.fn(),
   }),
-  useSceneRootIds: () => [],
+  useSceneHasRootNodes: () => false,
   useSelectedIds: () => [],
   useSelectionActions: () => ({ setSelection: vi.fn() }),
   useSceneGraph: () => null,
@@ -267,9 +270,7 @@ describe('primary editor AppShell composition', () => {
     });
     expect(within(failure).getByText('Unavailable')).toBeTruthy();
     const back = screen.getByRole('button', { name: 'Go to dashboard' });
-    expect(back.parentElement?.style.marginLeft).toBe(
-      'calc(12px + var(--window-controls-reserve, 77px))',
-    );
+    expect(back.parentElement?.style.marginLeft).toBe(TITLEBAR_LEADING_OFFSET);
 
     await user.click(back);
 
@@ -358,7 +359,8 @@ describe('primary editor AppShell composition', () => {
       surface?.contains(screen.getByRole('region', { name: 'Layers' })),
     ).toBe(true);
 
-    await user.click(screen.getByRole('button', { name: 'Tokens' }));
+    const titlebar = within(main).getByRole('banner', { name: 'Editor titlebar' });
+    await user.click(within(titlebar).getByRole('button', { name: 'Tokens' }));
     expect(screen.getByRole('button', { name: 'Close Tokens' })).toBeTruthy();
   });
 

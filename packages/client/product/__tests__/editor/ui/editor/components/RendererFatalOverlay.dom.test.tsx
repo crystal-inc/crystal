@@ -2,6 +2,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RendererFatalOverlay } from '@/features/editor/ui/editor/components/RendererFatalOverlay';
+import { DASHBOARD_BACK_BUTTON_LEADING_OFFSET } from '@/shared/app-shell/controls/DashboardBackButton';
 
 vi.mock('@/features/editor/core/hooks/useRendererStatus', () => ({
   useRendererStatus: () => ({
@@ -27,7 +28,7 @@ describe('RendererFatalOverlay', () => {
     ).toBe(true);
     const back = screen.getByRole('button', { name: 'Go to dashboard' });
     expect(back.parentElement?.style.marginLeft).toBe(
-      'calc(12px + var(--window-controls-reserve, 77px))',
+      DASHBOARD_BACK_BUTTON_LEADING_OFFSET,
     );
     expect(screen.getByRole('alert').textContent).toContain(
       'Canvas renderer unavailable',

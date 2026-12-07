@@ -14,6 +14,7 @@ import type { SceneGraphLike } from '@repo/engine/scene';
 import { areValueSourcesMaterialized } from '@repo/workspace';
 import { measureDevWork } from '@repo/shared';
 import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
+import { attachedCanvasScene } from '@/features/editor/core/workspace/attachedCanvasScene';
 
 /** What an open canvas must hold for it to answer an agent request instead of an isolated scene. */
 export interface LiveSceneSource {
@@ -99,13 +100,15 @@ export function revisionSceneSource(
   const matches = () => !canvas.document.hasUnpublishedChanges && canvas.document.getRevision() === revision;
   const scope = (): LiveRevisionScope | undefined => {
     if (!matches() || !canvas.binding.isCurrent()) return undefined;
-    const page = canvas.binding.getPage();
+    const attached = attachedCanvasScene(canvas);
+    if (!attached) return undefined;
+    const { page, graph } = attached;
     // One revision is one state; only the bound page can change under it.
     if (resolved?.pageId !== page.id)
       resolved = {
         pageId: page.id,
         scope: measureDevWork('agent.scene.read-revision-scope', () =>
-          revisionScope(canvas.document, page.id, canvas.binding.getGraph(), rootIds, precision, maxNodes),
+          revisionScope(canvas.document, page.id, graph, rootIds, precision, maxNodes),
         ),
       };
     return resolved.scope;
@@ -292,14 +295,15 @@ export function matchLiveAgentScene(
   source: LiveSceneSource,
 ) {
   if (!canvas.binding.isCurrent()) return;
-  const page = canvas.binding.getPage();
+  const attached = attachedCanvasScene(canvas);
+  if (!attached) return;
+  const { page, graph } = attached;
   if (request.pageId !== undefined && request.pageId !== page.id) return;
   if (!request.rootIds.length) return;
   if (request.document && request.document.nodes.size > maxNodes) return;
   const nodes = source.matchingNodes();
   if (!nodes || nodes.size > maxNodes || source.pages.length !== 1) return;
   const selected = new Set(request.rootIds);
-  const graph = canvas.binding.getGraph();
   if (!areIndependentFrameRoots(graph, source, page.id, selected)) return;
   const roots = graph.getRootIds().filter((id) => selected.has(id));
   return { graph, roots, nodes, sourceMatcher: source };

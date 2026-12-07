@@ -59,6 +59,18 @@ struct DisplayMetrics {
     times: std::collections::VecDeque<f64>,
 }
 
+impl DisplayMetrics {
+    fn note_display(&mut self, time: f64, full: bool) {
+        self.displayed = self.displayed.saturating_add(1);
+        self.displayed_full = self.displayed_full.saturating_add(u32::from(full));
+        self.latest_time = self.latest_time.max(time);
+        if self.times.len() == DISPLAY_HISTORY {
+            self.times.pop_front();
+        }
+        self.times.push_back(time);
+    }
+}
+
 const DISPLAY_HISTORY: usize = 128;
 pub const NATIVE_DISPLAY_METRICS_BYTES: usize = 24;
 
@@ -210,13 +222,16 @@ impl PresentRecorder {
                 on_displayed(time);
             }
             let mut stats = display.lock().unwrap_or_else(|err| err.into_inner());
-            stats.displayed = stats.displayed.saturating_add(1);
-            stats.displayed_full = stats.displayed_full.saturating_add(u32::from(full));
-            stats.latest_time = stats.latest_time.max(time);
-            if stats.times.len() == DISPLAY_HISTORY {
-                stats.times.pop_front();
-            }
-            stats.times.push_back(time);
+            stats.note_display(time, full);
+        })
+    }
+
+    pub(crate) fn camera_display_observer(&self) -> super::CameraDisplayObserver {
+        let display = Arc::clone(&self.display);
+        Arc::new(move |time| {
+            let mut stats = display.lock().unwrap_or_else(|err| err.into_inner());
+            stats.observed = stats.observed.saturating_add(1);
+            stats.note_display(time, false);
         })
     }
 

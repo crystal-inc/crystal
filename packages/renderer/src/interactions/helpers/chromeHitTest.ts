@@ -439,65 +439,68 @@ export function hitTestCornerHandles(
  * painted rectangle is turned with it, and an upright box around the same text
  * would claim pixels the name never touches while missing pixels it does.
  *
- * Ordering is the caller's concern; the hit test walks the list as given and
- * returns the FIRST containing quad.
+ * The caller orders candidates front-to-back, for ties.
  */
 export interface LabelHitInfo {
   nodeId: string;
   quad: readonly [Point, Point, Point, Point];
 }
 
+export interface LabelHit {
+  readonly nodeId: string;
+  readonly distancePx: number;
+}
+
+export interface ContainerLabelHitProvider {
+  hitTestLabel(x: number, y: number): LabelHit | null;
+  hitTestWorkingIndicator?(x: number, y: number): string | null;
+}
+
 /**
- * Pick the container label under the screen point, returning its node id, or
- * null. A hit is the label's own quad, forgiven `GRAB_HIT_PADDING` px on every
- * side (the shared grab padding) so pointing at the name is a touch more
- * forgiving than a pixel-exact glyph box.
- *
- * Containment comes from `labelQuadContains` — the ONE point-in-quad rule,
- * shared with everything else that measures against a placed label, so a turned
- * label is forgiven by the same mitred inflation an upright one has always had.
- *
- * Walks `labels` in order and returns the first hit — the caller orders them
- * front-to-back (reverse paint order) so the topmost label wins.
+ * Pick the nearest painted label within its grab padding. A point inside the
+ * actual quad has zero distance. For equal distances, the first label wins
+ * because the caller supplies reverse paint order.
  */
 export function hitTestLabel(
   screenX: number,
   screenY: number,
   labels: readonly LabelHitInfo[],
-): string | null {
+): LabelHit | null {
   const point: Point = { x: screenX, y: screenY };
+  let nearest: LabelHit | null = null;
   for (const label of labels) {
-    if (labelQuadContains(label.quad, point, GRAB_HIT_PADDING))
-      return label.nodeId;
+    if (!labelQuadContains(label.quad, point, GRAB_HIT_PADDING)) continue;
+    const distancePx = labelHitDistance(point, label.quad);
+    if (distancePx === 0) return { nodeId: label.nodeId, distancePx };
+    if (nearest === null || distancePx < nearest.distancePx)
+      nearest = { nodeId: label.nodeId, distancePx };
   }
-  return null;
+  return nearest;
 }
 
 /** Distance to the painted oriented label, excluding its grab allowance. */
-export function labelHitDistance(
-  screenX: number,
-  screenY: number,
+function labelHitDistance(
+  point: Point,
   quad: LabelHitInfo['quad'],
 ): number {
-  const point = { x: screenX, y: screenY };
   if (labelQuadContains(quad, point, 0)) return 0;
-  return Math.min(
-    ...quad.map((a, index) => {
-      const b = quad[(index + 1) % 4]!;
-      const dx = b.x - a.x,
-        dy = b.y - a.y;
-      const length = dx * dx + dy * dy;
-      const t =
-        length === 0
-          ? 0
-          : Math.max(
-              0,
-              Math.min(
-                1,
-                ((point.x - a.x) * dx + (point.y - a.y) * dy) / length,
-              ),
-            );
-      return Math.hypot(point.x - a.x - t * dx, point.y - a.y - t * dy);
-    }),
-  );
+  let nearest = Infinity;
+  for (const [index, a] of quad.entries()) {
+    const b = quad[(index + 1) % quad.length]!;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const lengthSq = dx * dx + dy * dy;
+    const fraction =
+      lengthSq === 0
+        ? 0
+        : Math.max(
+            0,
+            Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / lengthSq),
+          );
+    nearest = Math.min(
+      nearest,
+      Math.hypot(point.x - a.x - fraction * dx, point.y - a.y - fraction * dy),
+    );
+  }
+  return nearest;
 }

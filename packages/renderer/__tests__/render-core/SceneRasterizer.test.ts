@@ -1,4 +1,4 @@
-import { createCanonicalByteArray, installDevTrace } from '@repo/shared';
+import { canonicalJsonByteLength, createCanonicalByteArray, installDevTrace } from '@repo/shared';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { buildTextDocFragment } from '@repo/engine/nodes';
@@ -10,9 +10,10 @@ import {
   hashNativeSceneSnapshot,
   type NativeSceneSnapshotV4,
   NativeSceneResourceDecodeLimitError,
+  NATIVE_SCENE_RESOURCE_LIMITS,
 } from '@repo/engine/serialization';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { preflightSceneRasterizerRequest } from '../../src';
+import { createFrozenSceneResourceSource, createRasterByteSource, preflightSceneRasterizerRequest } from '../../src';
 import { CANDIDATE_RENDER_LIMITS } from '../../src/render-core/candidateRenderLimits';
 import { sparseByteArray } from './_sparseByteArray';
 
@@ -86,6 +87,142 @@ function requestForSnapshot(snapshot: NativeSceneSnapshotV4) {
 }
 
 describe('preflightSceneRasterizerRequest', () => {
+  it('preserves both the wire dependency order and the session font registration order', async () => {
+    const request = validRequest();
+    const face = {
+      family: 'Fallback',
+      style: 'normal',
+      isFallback: true,
+    } as const;
+    const fonts = [
+      { ...face, id: 'a-bold', weight: 700, bytes: Uint8Array.of(7) },
+      { ...face, id: 'z-regular', weight: 400, bytes: Uint8Array.of(4) },
+    ];
+    const resources = createNativeSceneResourceBundle({
+      ...request.materialization.resources,
+      fonts: fonts.map((font) => ({ ...font, bytes: [...font.bytes] })),
+    });
+    const wire = preflightSceneRasterizerRequest({
+      ...request,
+      materialization: { ...request.materialization, resources },
+    });
+    const binary = preflightSceneRasterizerRequest(
+      request,
+      await createRasterByteSource(fonts, []),
+    );
+    if (!wire.ok || !binary.ok)
+      throw new Error('font order fixture was rejected');
+    expect(binary.value.requiredResources).toEqual(
+      wire.value.requiredResources,
+    );
+    expect(binary.value.requiredResources.map((face) => face.id)).toEqual([
+      'a-bold',
+      'z-regular',
+    ]);
+    const source = binary.value.binarySource!;
+    expect(source.listFonts()).toEqual(
+      createFrozenSceneResourceSource(wire.value.selectedResources).listFonts(),
+    );
+    expect(source.listFonts().map((face) => face.id)).toEqual([
+      'z-regular',
+      'a-bold',
+    ]);
+  });
+
+  it('charges the complete canonical input bundle at its exact UTF-8 byte boundary', async () => {
+    const request = validRequest();
+    const logical = createNativeSceneResourceBundle({
+      ...request.materialization.resources,
+      tokenSets: [{ id: 'unused-set', name: 'Zażółć', tokens: {} }],
+      tokenSetOrder: ['unused-set'],
+      tokenSetStatuses: { 'unused-set': 'enabled' },
+    });
+    const font = {
+      id: 'f-é',
+      family: 'A"',
+      weight: 400,
+      style: 'normal',
+      isFallback: false,
+    } as const;
+    const image = { mimeType: 'image/png', width: 1, height: 1 } as const;
+    const wire = createNativeSceneResourceBundle({
+      ...logical,
+      fonts: [{ ...font, bytes: [9, 10, 99, 100, 255] }],
+      images: [
+        { ...image, id: 'a', bytes: [1] },
+        { ...image, id: 'b', bytes: [22] },
+      ],
+    });
+    const fonts = [{ ...font, bytes: Uint8Array.of(9, 10, 99, 100, 255) }];
+    const images = wire.images.map(({ contentHash: _hash, ...entry }) => ({
+      ...entry,
+      bytes: Uint8Array.from(entry.bytes),
+    }));
+    const source = await createRasterByteSource(fonts, images);
+    const candidate = (resources: typeof wire) => ({
+      ...request,
+      materialization: { ...request.materialization, resources },
+    });
+    const maximum = NATIVE_SCENE_RESOURCE_LIMITS.maxCanonicalJsonBytes;
+    const exact = canonicalJsonByteLength(wire);
+    try {
+      Reflect.set(NATIVE_SCENE_RESOURCE_LIMITS, 'maxCanonicalJsonBytes', exact);
+      expect(
+        preflightSceneRasterizerRequest(candidate(structuredClone(wire))).ok,
+      ).toBe(true);
+      expect(
+        preflightSceneRasterizerRequest(candidate(logical), source).ok,
+      ).toBe(true);
+      Reflect.set(
+        NATIVE_SCENE_RESOURCE_LIMITS,
+        'maxCanonicalJsonBytes',
+        exact - 1,
+      );
+      const binary = preflightSceneRasterizerRequest(
+        candidate(logical),
+        source,
+      );
+      expect(binary).toEqual(
+        preflightSceneRasterizerRequest(candidate(structuredClone(wire))),
+      );
+      expect(binary).toMatchObject({
+        ok: false,
+        error: {
+          kind: 'invalid-input',
+          message: expect.stringContaining('canonical JSON byte bound'),
+        },
+      });
+      await expect(
+        createRasterByteSource(fonts, images, undefined, logical),
+      ).rejects.toThrow('canonical JSON byte bound');
+    } finally {
+      Reflect.set(
+        NATIVE_SCENE_RESOURCE_LIMITS,
+        'maxCanonicalJsonBytes',
+        maximum,
+      );
+    }
+  });
+
+  it('admits only selected binary resources, including the fallback used during layout', async () => {
+    const face = { id: 'a', family: 'Fallback', weight: 400, style: 'normal', isFallback: true, bytes: Uint8Array.of(5, 6) } as const;
+    const unused = { id: 'unused', mimeType: 'image/png', width: 1, height: 1, bytes: Uint8Array.of(0) } as const;
+    const source = await createRasterByteSource([face], [unused]);
+    const request = validRequest();
+    const result = preflightSceneRasterizerRequest(request, source);
+    if (!result.ok) throw new Error(JSON.stringify(result));
+    expect(result.value.binarySource?.listFonts()).toEqual(source.listFonts());
+    expect(result.value.binarySource?.listImages()).toEqual([]);
+    expect(result.value.requiredResources).toMatchObject([{ kind: 'font', id: 'a', byteLength: 2 }]);
+    expect(result.value.selectedResources.fonts).toEqual([]);
+    const resources = createNativeSceneResourceBundle({
+      ...request.materialization.resources, fonts: [{ ...face, bytes: [5, 6] }],
+    });
+    expect(preflightSceneRasterizerRequest({
+      ...request, materialization: { ...request.materialization, resources },
+    }, source).ok).toBe(false);
+  });
+
   it('admits the program definitions a scene uses and carries them to the session', () => {
     const graph = createStandaloneSceneGraph();
     const root = createNode('rect');

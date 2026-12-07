@@ -61,6 +61,9 @@ pub(super) struct Playing {
 pub struct AnimationPlayer {
     pub(super) instances: Vec<Playing>,
     pub(super) frame_demand: bool,
+    /// Set by the last screen paint after clipping, sampling and resource admission.
+    #[cfg(all(feature = "metal", target_os = "macos"))]
+    pub(crate) painted_fixed_pixels: bool,
     pub(crate) growth: super::frame_growth::FrameGrowthPlayer,
 }
 impl AnimationPlayer {

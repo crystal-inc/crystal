@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import {
+  buildCanonicalByteArray,
   createCanonicalByteArray,
   canonicalJsonByteLength,
   canonicalJsonStringify,
   cloneCanonicalJson,
+  copyCanonicalBytes,
   sha256,
   sha256Bytes,
 } from '../src/canonicalJson';
@@ -237,6 +239,26 @@ describe('canonicalJsonByteLength', () => {
 });
 
 describe('createCanonicalByteArray', () => {
+  it('builds the same immutable and independently owned bytes across yields', () => {
+    const source = Uint8Array.from({ length: 2050 }, (_, index) => index % 256);
+    const expected = createCanonicalByteArray(source, source.length);
+    const builder = buildCanonicalByteArray(source, source.length);
+    let step = builder.next();
+    expect(step.done).toBe(false);
+    source.fill(0);
+    while (!step.done) step = builder.next();
+
+    const sliced = step.value;
+    expect(Object.isFrozen(sliced)).toBe(true);
+    expect(canonicalJsonStringify(sliced)).toBe(canonicalJsonStringify(expected));
+    expect(canonicalJsonByteLength(sliced)).toBe(canonicalJsonByteLength(expected));
+    expect(cloneCanonicalJson(sliced)).toBe(sliced);
+    const copied = copyCanonicalBytes(sliced);
+    expect(copied).toEqual(Uint8Array.from(expected));
+    copied.fill(0);
+    expect(sliced[255]).toBe(255);
+  });
+
   it('owns bytes once and reuses only its immutable array during canonical cloning', () => {
     const source = new Uint8Array([0, 9, 100, 255]);
     const bytes = createCanonicalByteArray(source, 4);

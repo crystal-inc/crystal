@@ -92,6 +92,48 @@ export interface AutoLayoutInsertionSlot {
   readonly line: number;
 }
 
+const REORDER_TRAVEL_FRACTION = 0.4;
+
+/** Reorder one contiguous run in a single line. Distances are measured from
+ * the original arrangement so live reflow cannot move a boundary mid-drag. */
+export function resolveAutoLayoutReorderSlot(
+  items: readonly AutoLayoutInsertionItem[],
+  carried: ReadonlySet<string>,
+  direction: 'horizontal' | 'vertical',
+  delta: number,
+): number | null {
+  const first = items.findIndex(({ id }) => carried.has(id));
+  if (first < 0 || !Number.isFinite(delta)) return null;
+  const rest = items.filter(({ id }) => !carried.has(id));
+  const runLength = items.length - rest.length;
+  if (items.slice(first, first + runLength).some(({ id }) => !carried.has(id)))
+    return null;
+  if (rest.length === 0) return 0;
+  const start = (item: AutoLayoutInsertionItem) =>
+    direction === 'horizontal' ? item.x : item.y;
+  const size = (item: AutoLayoutInsertionItem) =>
+    direction === 'horizontal' ? item.width : item.height;
+  // The solved line already reflects packed gaps or automatic distribution.
+  const gap = start(items[1]!) - start(items[0]!) - size(items[0]!);
+  const steps = rest.map((item) => size(item) + gap);
+  // When overlap makes slots coincide or reverse, keep the spatial pick rule.
+  if (steps.some((step) => !Number.isFinite(step) || step <= 0)) return null;
+  const directionStep = delta < 0 ? -1 : 1;
+  const travel = Math.abs(delta);
+  let slot = first;
+  let passed = 0;
+  for (
+    let index = directionStep < 0 ? first - 1 : first;
+    index >= 0 && index < steps.length;
+    index += directionStep) {
+    const step = steps[index]!;
+    if (travel < passed + REORDER_TRAVEL_FRACTION * step) break;
+    slot += directionStep;
+    passed += step;
+  }
+  return slot;
+}
+
 /**
  * Public gesture policy for an Auto Layout drop slot. Wrapped
  * layouts choose a visual line first, then a midpoint within that line; an
@@ -175,11 +217,21 @@ export function resolveAutoLayoutStructuralIndex(
 ): number {
   if (flowIds.length === 0) return structuralIds.length;
   const slot = Math.max(0, Math.min(flowSlot, flowIds.length));
-  const nextFlowId = flowIds[slot];
-  if (nextFlowId !== undefined) {
-    const nextIndex = structuralIds.indexOf(nextFlowId);
-    return nextIndex === -1 ? structuralIds.length : nextIndex;
+  const before = slot < flowIds.length;
+  const anchor = flowIds[before ? slot : slot - 1]!;
+  const index = structuralIds.indexOf(anchor);
+  if (index >= 0) return before ? index : index + 1;
+
+  // The chosen sibling can disappear before a queued creation is admitted.
+  // Insert before the next surviving flow child, or after the last survivor.
+  const positions = new Map(structuralIds.map((id, i) => [id, i]));
+  for (let i = slot + 1; i < flowIds.length; i++) {
+    const next = positions.get(flowIds[i]!);
+    if (next !== undefined) return next;
   }
-  const lastIndex = structuralIds.indexOf(flowIds[flowIds.length - 1]!);
-  return lastIndex === -1 ? structuralIds.length : lastIndex + 1;
+  for (let i = slot - 1; i >= 0; i--) {
+    const previous = positions.get(flowIds[i]!);
+    if (previous !== undefined) return previous + 1;
+  }
+  return structuralIds.length;
 }

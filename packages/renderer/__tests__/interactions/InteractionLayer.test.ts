@@ -1353,6 +1353,76 @@ describe('InteractionLayer', () => {
     expect(cursor.resetTemporary).toHaveBeenCalledTimes(1);
     expect(resolution).toEqual({ handled: true, releasePointer: true });
   });
+
+  it.each(['pointerup', 'pointercancel', 'escape'] as const)(
+    'hands off the camera appropriately on %s after panning',
+    (terminal) => {
+      let viewport = { x: 0, y: 0, scale: 2 };
+      const acknowledge = vi.fn();
+      const cancel = vi.fn();
+      const canvas = document.createElement('canvas');
+      vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(
+        new DOMRect(0, 0, 300, 150),
+      );
+      const handler = new NavigationHandler();
+      handler.init({
+        canvas,
+        cameraGesturePreview: { acknowledge, cancel },
+        state: {
+          getViewport: () => viewport,
+          setViewport: (next: Partial<typeof viewport>) => {
+            viewport = { ...viewport, ...next };
+          },
+        },
+        getPlugin: () => undefined,
+        keyboard: { onKeydown: () => () => {}, onKeyup: () => () => {} },
+      } as never);
+      const sample = (type: string, clientX: number, timeStamp: number) =>
+        ({
+          type,
+          clientX,
+          clientY: 20,
+          button: 0,
+          timeStamp,
+          isTrusted: true,
+        }) as PointerEvent;
+      try {
+        handler.onPointerDown(sample('pointerdown', 10, 1), canvas);
+        handler.onPointerMove(sample('pointermove', 40, 2), canvas);
+        if (terminal === 'escape') {
+          handler.onEscape({ canvas, pointerEvent: sample('pointerup', 55, 3) });
+        } else {
+          handler.onPointerUp(sample(terminal, 55, 3), canvas);
+        }
+
+        if (terminal === 'pointerup') {
+          expect(acknowledge).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+              kind: 'drag',
+              timeMs: performance.timeOrigin + 3,
+              dragButton: null,
+              camera: [
+                22.5,
+                0,
+                2,
+                canvas.width,
+                canvas.height,
+                window.devicePixelRatio || 1,
+              ],
+            }),
+          );
+          expect(viewport.x).toBe(45);
+          expect(cancel).not.toHaveBeenCalled();
+        } else {
+          expect(viewport.x).toBe(30);
+          expect(acknowledge).toHaveBeenCalledTimes(2);
+          expect(cancel).toHaveBeenCalledTimes(1);
+        }
+      } finally {
+        handler.destroy();
+      }
+    },
+  );
 });
 
 describe('InteractionLayer scoped costs', () => {

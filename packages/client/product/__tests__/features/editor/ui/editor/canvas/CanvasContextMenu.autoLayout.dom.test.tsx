@@ -20,15 +20,18 @@ vi.mock('@/features/editor/ui/editor/components/CanvasRoot', () => ({
 vi.mock('@/features/agent/ui/AgentCanvasOverlay', () => ({
   AgentCanvasOverlay: () => null,
 }));
+// The menu uses a live page session without mounting a renderer.
+vi.mock('@/features/editor/ui/editor/components/ImportSkeletonOverlay', () => ({
+  ImportSkeletonOverlay: () => null,
+}));
 vi.mock('@/features/editor/ui/editor/canvas/EditorImagePlacer', () => ({
   EditorImagePlacer: () => null,
 }));
 vi.mock('@/features/text-editor/TextEditorOverlay', () => ({
   TextEditorOverlay: () => null,
 }));
-// The menu uses a live page session without mounting a renderer.
-vi.mock('@/features/editor/ui/editor/components/ImportSkeletonOverlay', () => ({
-  ImportSkeletonOverlay: () => null,
+vi.mock('@/features/comments/ui/CommentLayer', () => ({
+  CommentLayer: () => null,
 }));
 let releaseCanvas: (() => Promise<void>) | undefined;
 

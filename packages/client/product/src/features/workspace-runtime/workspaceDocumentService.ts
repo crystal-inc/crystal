@@ -191,15 +191,6 @@ export function createWorkspaceDocumentService(
     return {
       ...captured,
       openingKey: workspaceViewIdentity(ref.workspaceId, ref).key,
-      currentUserId:
-        captured.currentUserId ??
-        (() => {
-          const now = session.getSnapshot();
-          return now.status === 'authenticated' &&
-            now.principal.userId === origin.accountId
-            ? now.principal.userId
-            : null;
-        }),
       openDocument: async (input) => {
         if (input.workspaceId !== ref.workspaceId)
           throw new Error('HOSTED_WORKSPACE_ID_MISMATCH');

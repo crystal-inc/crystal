@@ -1,15 +1,12 @@
 import * as Y from 'yjs';
-import type { WorkspaceDoc } from '@repo/workspace';
-import type { LocalAgentHost } from '@/platform';
+import { AGENT_WRITE_ORIGIN, type WorkspaceDoc } from '@repo/workspace';
+import type { LocalAgentHost, LocalAgentUpdate } from '@/platform';
+import {
+  applyWorkspaceUpdateInParts,
+  partedWorkspaceUpdate,
+  trackWorkspaceWrite,
+} from '@/features/editor/core/workspace/applyWorkspaceUpdateInParts';
 import { observeWorkspaceCanonicalApply } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
-
-/**
- * Origin of every write the on-device agent makes into a document. It is not a tracked
- * origin of the document's undo, so agent writes never land on the user's undo stack;
- * the bridge also uses it to avoid echoing them back to the helper. Its declared kind
- * classifies the change as the agent's; without a `runId` it is not a hosted run origin.
- */
-export const LOCAL_AGENT_ORIGIN = { kind: 'agent' } as const;
 
 export type LocalAgentSyncStatus =
   | 'in-sync'
@@ -50,6 +47,10 @@ const isTooLarge = (error: unknown): boolean =>
 /** A Yjs update that carries nothing: the helper is not behind. */
 const EMPTY_UPDATE_BYTES = 2;
 
+type AgentWrite = Extract<LocalAgentUpdate, { kind: 'update' }>;
+
+type LocalAgentDocumentBridge = () => Promise<void>;
+
 /**
  * Keeps the editor's document and the helper's replica in sync while attached.
  *
@@ -75,7 +76,7 @@ export function attachLocalAgentDocument(
     hosted?: true;
     onStatus?: (status: LocalAgentSyncStatus) => void;
   } = {},
-): () => Promise<void> {
+): LocalAgentDocumentBridge {
   const documentId = doc.id;
   let detached = false;
   let closed = false;
@@ -89,6 +90,8 @@ export function attachLocalAgentDocument(
   let legacyHistoryRetained = false;
   let status: LocalAgentSyncStatus | undefined;
   let lastPresentedSequence = 0;
+  let incoming: Promise<void> | undefined;
+  let catchingUp: { failure?: { error: unknown } } | undefined;
 
   const report = (next: LocalAgentSyncStatus): void => {
     if (status === next) return;
@@ -129,10 +132,14 @@ export function attachLocalAgentDocument(
     reopenQueued = false;
     if (detached || terminal) return;
     outOfSync = true;
+    const attempt: NonNullable<typeof catchingUp> = {};
     try {
       if (options.hosted) {
         await host.openDocument(documentId, new Uint8Array(), options.libraryId, { hosted: true });
       } else {
+        if (incoming) await incoming;
+        if (detached) return;
+        catchingUp = attempt;
         let helperState: Uint8Array | null;
         try {
           helperState = await host.syncDocument(
@@ -144,7 +151,9 @@ export function attachLocalAgentDocument(
           if (errorCode(error) !== 'NOT_OPEN') throw error;
           helperState = null;
         }
+        if (incoming) await incoming;
         if (detached) return;
+        if (attempt.failure) throw attempt.failure.error;
         if (helperState === null)
           await host.openDocument(documentId, snapshot(), options.libraryId);
         else {
@@ -153,11 +162,14 @@ export function attachLocalAgentDocument(
             await host.pushEditorUpdate(documentId, missing, options.libraryId);
         }
       }
+      if (attempt.failure) throw attempt.failure.error;
       attempts = 0;
       outOfSync = false;
       report(legacyHistoryRetained ? 'legacy-history-retained' : 'in-sync');
     } catch (error) {
       fail(error, true);
+    } finally {
+      catchingUp = undefined;
     }
   };
 
@@ -171,7 +183,7 @@ export function attachLocalAgentDocument(
   /** Editor edits not yet pushed; merged into one push, so a drag sends one update, not one per frame. */
   let unpushed: Uint8Array[] = [];
   const onUpdate = (update: Uint8Array, origin: unknown): void => {
-    if (detached || origin === LOCAL_AGENT_ORIGIN) return;
+    if (detached || origin === AGENT_WRITE_ORIGIN) return;
     unpushed.push(update);
     if (unpushed.length > 1) return; // a push step is already queued for these
     enqueue(async () => {
@@ -190,6 +202,56 @@ export function attachLocalAgentDocument(
     });
   };
   if (!options.hosted) doc.ydoc.on('update', onUpdate);
+
+  const failIncoming = (error: unknown) => {
+    if (catchingUp) catchingUp.failure = { error };
+    else fail(error, false);
+  };
+
+  const applyIncoming = (
+    { commit, update }: AgentWrite,
+    present: boolean,
+  ): Promise<void> | undefined => {
+    const apply = () => Y.applyUpdate(doc.ydoc, update, AGENT_WRITE_ORIGIN);
+    if (!present || outOfSync || !commit || commit.serverSequence <= lastPresentedSequence) {
+      apply();
+      return undefined;
+    }
+    const parts = partedWorkspaceUpdate(doc, update);
+    if (parts) {
+      return applyWorkspaceUpdateInParts({
+        document: doc,
+        parts,
+        origin: AGENT_WRITE_ORIGIN,
+        commit,
+        applied: () => { lastPresentedSequence = commit.serverSequence; },
+      }).done;
+    }
+    observeWorkspaceCanonicalApply(doc, commit, apply);
+    lastPresentedSequence = commit.serverSequence;
+    return undefined;
+  };
+
+  const receive = (message: AgentWrite) => {
+    const present = !detached && !outOfSync;
+    let next: Promise<void> | undefined;
+    try {
+      next = incoming
+        ? incoming.then(() => applyIncoming(message, present))
+        : applyIncoming(message, present);
+    } catch (error) {
+      failIncoming(error);
+      return;
+    }
+    if (!next) return;
+    // Readers need the outcome of this write. Recovery lets the delivery queue continue.
+    trackWorkspaceWrite(doc, next);
+    const drained = next.catch(failIncoming);
+    incoming = drained;
+    drained.then(() => {
+      if (incoming === drained) incoming = undefined;
+    });
+  };
 
   const listen = () =>
     host.subscribeAgentUpdates((message) => {
@@ -213,20 +275,7 @@ export function attachLocalAgentDocument(
         return;
       }
       if (options.hosted) return;
-      try {
-        const apply = () =>
-          Y.applyUpdate(doc.ydoc, message.update, LOCAL_AGENT_ORIGIN);
-        const { commit } = message;
-        if (
-          !detached && !outOfSync && commit &&
-          commit.serverSequence > lastPresentedSequence
-        ) {
-          observeWorkspaceCanonicalApply(doc, commit, apply);
-          lastPresentedSequence = commit.serverSequence;
-        } else apply();
-      } catch (error) {
-        fail(error, false);
-      }
+      receive(message);
     });
 
   void enqueue(async () => {
@@ -235,7 +284,7 @@ export function attachLocalAgentDocument(
     await catchUp();
   });
 
-  return () => {
+  const detach = () => {
     if (closing) return closing;
     detached = true;
     doc.ydoc.off('update', onUpdate);
@@ -248,8 +297,10 @@ export function attachLocalAgentDocument(
       } finally {
         closed = true;
         unsubscribe?.();
+        if (incoming) await incoming;
       }
     });
     return closing;
   };
+  return detach;
 }

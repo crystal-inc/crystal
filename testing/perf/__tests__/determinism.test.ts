@@ -99,7 +99,7 @@ async function clickSelectRunThenPanAway(workspaceId: string): Promise<HostCount
 
     // Project the document-space click using the camera a fresh editor should have.
     // Leave the actual camera untouched so an inherited pan still makes this click miss.
-    const click = worldToScreen({ x: 250, y: 250 }, DEFAULT_VIEWPORT);
+    const click = worldToScreen({ x: 200, y: 200 }, DEFAULT_VIEWPORT);
     pointer(booted.canvas, 'pointerdown', click.x, click.y);
     pointer(booted.canvas, 'pointerup', click.x, click.y);
     booted.flushFrames(3);

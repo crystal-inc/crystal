@@ -13,8 +13,8 @@ use crate::render::paint::EffectiveOccurrenceResources;
 use crate::render::Clock;
 use crate::scene::modifiers::Modifiers;
 use crate::scene::paint_data::ImageFit;
-use crate::scene::shape::Kind;
-use crate::scene::shapes_pool::ShapeSource;
+use crate::scene::shape::{Kind, NodeChange};
+use crate::scene::shapes_pool::{ShapeSource, ShapesPool};
 use crate::tiles::grid::{
     tile_baked_world_rect, world_to_tiles, Bounds, TileGrid, TileRange, CANONICAL_INDEX_FACTOR,
 };
@@ -97,24 +97,64 @@ fn covers(outer: Bounds, inner: Bounds) -> bool {
 /// `world` grown by the cached bleed, by the same cell test `ids_in_world` uses.
 /// The cached bleed was measured over the larger region, so it is never smaller.
 fn candidates_within(grid: &TileGrid, query: &SpatialQuery, world: Bounds) -> HashSet<u32> {
-    let range = world_to_tiles(
-        &grown(world, query.bleed, query.bleed),
-        CANONICAL_INDEX_FACTOR,
-        1.0,
-    );
+    let range = within_range(query, world);
     query
         .candidates
         .iter()
         .copied()
-        .filter(|id| {
-            grid.tiles_of(*id).is_some_and(|tiles| {
-                tiles.min_col <= range.max_col
-                    && tiles.max_col >= range.min_col
-                    && tiles.min_row <= range.max_row
-                    && tiles.max_row >= range.min_row
-            })
-        })
+        .filter(|&id| within(grid, range, id))
         .collect()
+}
+
+/// The canonical cells `candidates_within(world)` keeps the query's ids by.
+fn within_range(query: &SpatialQuery, world: Bounds) -> TileRange {
+    world_to_tiles(&grown(world, query.bleed, query.bleed), CANONICAL_INDEX_FACTOR, 1.0)
+}
+
+fn within(grid: &TileGrid, range: TileRange, id: u32) -> bool {
+    grid.tiles_of(id).is_some_and(|tiles| ranges_overlap(tiles, range))
+}
+
+fn ranges_overlap(a: TileRange, b: TileRange) -> bool {
+    !a.is_empty()
+        && !b.is_empty()
+        && a.min_col <= b.max_col && a.max_col >= b.min_col && a.min_row <= b.max_row && a.max_row >= b.min_row
+}
+
+/// The most ids one catch-up re-tests; past it a fresh query is cheaper.
+const SCENE_EDIT_LIMIT: usize = 16_384;
+
+/// Re-tests a catch-up may spend beyond the size of the query it updates.
+const CATCH_UP_SLACK: usize = 256;
+
+/// Nodes the scene edits since revision `from` may have moved in or out of a
+/// spatial query: the ids written or removed, and the subtrees of those whose
+/// placement, visibility, hierarchy or effects changed (what reaches a
+/// descendant's world box, visibility or inherited filter support).
+struct SceneEdits {
+    from: u64,
+    to: u64,
+    ids: HashSet<u32>,
+}
+
+impl SceneEdits {
+    /// Add `id`; `false` once the journal would exceed what a catch-up re-tests.
+    fn note(&mut self, id: u32) -> bool {
+        self.ids.insert(id);
+        self.ids.len() <= SCENE_EDIT_LIMIT
+    }
+}
+
+fn reaches_subtree(change: NodeChange) -> bool {
+    [
+        NodeChange::PLACEMENT,
+        NodeChange::VISIBILITY,
+        NodeChange::HIERARCHY,
+        NodeChange::SCOPE,
+        NodeChange::RESTRUCTURE,
+    ]
+    .into_iter()
+    .any(|flag| change.intersects(flag))
 }
 
 #[path = "resource_priority.rs"]
@@ -165,6 +205,8 @@ pub(super) struct ResourceNeeds {
     key: Option<Key>,
     /// The spatial query `candidates` was last filtered from.
     query: Option<SpatialQuery>,
+    /// Scene edits since the query's scene revision, for catching it up.
+    edits: Option<SceneEdits>,
     /// Spatially admitted resource consumers (text, images, instances), including
     /// neighbors needed by effects. Geometry-only nodes still paint normally.
     pub candidates: HashSet<u32>,
@@ -186,8 +228,6 @@ pub(super) struct ResourceNeeds {
     pub images: Vec<ImageNeed>,
     pub variants: HashSet<u32>,
     pub uploads_pending: bool,
-    /// The scene assets behind `uploads_pending`.
-    pub pending_uploads: HashSet<u32>,
     pub animation_uploads_pending: bool,
     pub animation_images: HashMap<u32, (u32, u32)>,
     /// Last observed dependencies per indexed root, including roots that have
@@ -202,6 +242,146 @@ pub(super) struct ResourceNeeds {
 }
 
 impl ResourceNeeds {
+    /// Record a scene edit that took the pool from revision `from` to its
+    /// current one. Consecutive edits accumulate. Nothing is recorded when no
+    /// catch-up could use it — no query at `from`, a query with a bleed
+    /// margin, or a `direct` translation drag — and a journal that outgrows
+    /// `SCENE_EDIT_LIMIT` is dropped: the next plan then queries afresh.
+    pub(super) fn note_scene_edit(
+        &mut self,
+        pool: &ShapesPool,
+        from: u64,
+        applied: &crate::scene::apply_delta_v2::AppliedDelta,
+        direct: bool,
+    ) {
+        let to = pool.scene_revision();
+        if to == from {
+            return;
+        }
+        let usable = !direct && self.query.as_ref().is_some_and(|query| query.bleed == 0.0);
+        let mut edits = match self.edits.take() {
+            Some(edits) if usable && edits.to == from => edits,
+            _ if usable && self.query.as_ref().is_some_and(|query| query.scene == from) => {
+                SceneEdits { from, to, ids: HashSet::new() }
+            }
+            _ => return,
+        };
+        edits.to = to;
+        for &id in applied.upserted.iter().chain(&applied.removed) {
+            if !edits.note(id) {
+                return;
+            }
+        }
+        // A node can be both a changed root and a descendant of another root.
+        // Visit its children once per delta, even when it is already journaled.
+        let mut expand: Vec<u32> = applied
+            .changes
+            .iter()
+            .filter(|(_, change)| reaches_subtree(**change))
+            .map(|(&id, _)| id)
+            .collect();
+        let mut expanded = HashSet::new();
+        while let Some(parent) = expand.pop() {
+            if !expanded.insert(parent) {
+                continue;
+            }
+            for &child in pool.children_of(parent) {
+                if !edits.note(child) {
+                    return;
+                }
+                expand.push(child);
+            }
+        }
+        self.edits = Some(edits);
+    }
+
+    /// Bring the cached spatial query to the current scene and grid by
+    /// re-testing only the nodes edits and grid membership changes touched,
+    /// returning them. `None` when that cannot give exactly what a fresh query
+    /// would: the query's raster inputs differ, an edit is unaccounted for, or
+    /// the bleed margin — which decides the region every node is tested
+    /// against — may have changed.
+    fn catch_up_query(
+        &mut self,
+        grid: &TileGrid,
+        pool: &ShapesPool,
+        modifiers: &Modifiers,
+        key: &Key,
+    ) -> Option<HashSet<u32>> {
+        let edits = self.edits.take();
+        let query = self.query.as_mut()?;
+        // A zero bleed cannot shrink, so only growth needs checking below.
+        if query.modifier_mode != key.modifier_mode
+            || query.modifiers != key.modifiers
+            || query.factor != key.factor
+            || query.bleed != 0.0
+        {
+            return None;
+        }
+        let mut changed = HashSet::new();
+        if query.scene != key.scene {
+            let edits = edits.filter(|e| e.from == query.scene && e.to == key.scene)?;
+            changed = edits.ids;
+        }
+        let moved = grid.membership_changes_since(query.grid)?;
+        // Never spend more than the fresh query would: it visits about the
+        // ids its region holds, a catch-up about the ids it re-tests.
+        let budget = query.candidates.len() + CATCH_UP_SLACK;
+        if changed.len() + moved.len() > budget {
+            return None;
+        }
+        changed.extend(moved.iter().copied());
+        let region = TileGrid::index_range(&query.world);
+        let held = |id: u32| query.candidates.contains(&id) || within(grid, region, id);
+        // A variant root's own reach is read through every instance drawing
+        // it (`tile_bleed_bucket`; nothing below the root is), wherever the
+        // variant sits: one carrying a margin gives up before the region
+        // filter below would drop it, unless no instance of it is here.
+        if changed.iter().any(|&id| {
+            pool.is_variant_key(id)
+                && (held(id)
+                    || (pool
+                        .get(id)
+                        .is_some_and(|v| crate::render::effects::filter_sample_reach(v) > 0.0)
+                        && pool.instances_of(id).into_iter().any(&held)))
+        }) {
+            return None;
+        }
+        // Only an id indexed in the region, or one the query held, can change
+        // what it holds; the rest of an edit stream is elsewhere.
+        changed.retain(|&id| held(id));
+        // Every term of the bleed a changed node can affect (its own margin,
+        // its world, inherited support, an ancestor gaining a child) is
+        // evaluated over the changed nodes and their ancestors. The others
+        // were below one pixel when the query measured them. A changed node
+        // that claims a margin itself gives up before the closure is built.
+        if pool.effect_node_count() > 0 {
+            let live: Vec<u32> = changed.iter().copied().filter(|&id| pool.get(id).is_some()).collect();
+            if live.iter().any(|&id| {
+                pool.get(id).is_some_and(|shape| {
+                    shape.effects.iter().any(|effect| effect.visible && crate::render::effects::claims_bleed_margin(effect))
+                })
+            }) {
+                return None;
+            }
+            let relevant = crate::render::paint::relevant_from_ids(live.into_iter(), pool);
+            if super::compose::tile_bleed_bucket(pool, &relevant, key.factor, modifiers) != 0 {
+                return None;
+            }
+        }
+        // With no bleed the query holds exactly the ids indexed in its region.
+        for &id in &changed {
+            if within(grid, region, id) {
+                query.candidates.insert(id);
+            } else {
+                query.candidates.remove(&id);
+            }
+        }
+        query.scene = key.scene;
+        query.grid = key.grid;
+        Some(changed)
+    }
+
     /// Begin discovery over `roots`, walking only those not yet discovered.
     fn start_walk(&mut self, roots: Vec<u32>, visible_roots: HashSet<u32>) {
         self.walk_roots = roots
@@ -227,14 +407,12 @@ impl ResourceNeeds {
         }
     }
 
-    /// Whether everything the roots `relevant` accepts need has arrived:
-    /// discovery finished, no image among `owed_assets`, text laid out, and no
-    /// variant they draw in `deferred_variants`. A snapshot representative
-    /// (a root outside `candidates`) is always relevant.
-    pub(super) fn ready_for(
+    /// Whether the relevant roots finished discovery, have their text laid out,
+    /// and draw no deferred variants. A snapshot representative (a root outside
+    /// `candidates`) is always relevant.
+    pub(super) fn ready_to_reveal(
         &self,
         relevant: impl Fn(u32) -> bool,
-        owed_assets: &HashSet<u32>,
         deferred_variants: &HashSet<u32>,
         layouts: &super::OverrideTextLayoutCache,
     ) -> bool {
@@ -247,10 +425,7 @@ impl ResourceNeeds {
                     .root_variants
                     .get(&root)
                     .is_none_or(|variants| variants.is_disjoint(deferred_variants))
-        }) && !self
-            .images
-            .iter()
-            .any(|need| owed_assets.contains(&need.asset) && relevant(need.root))
+        })
     }
 
     /// Positively observed image identities of current selected roots. Supported
@@ -322,65 +497,102 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
         } else {
             Default::default()
         };
-        needs.candidates = if interest.is_empty() {
-            HashSet::new()
+        // Catch the query up over what the edits touched, then the plan's own
+        // candidates too when only the scene moved: a region query and a pass
+        // over every candidate cost per node in view, every frame an agent
+        // streams edits into it.
+        let caught_up = if direct_translation || interest.is_empty() {
+            needs.edits = None;
+            None
         } else {
-            let world = range_world(interest, vp.factor());
-            let current = needs.query.as_ref().is_some_and(|query| {
-                query.covers_region(key.scene, key.grid, key.modifier_mode, key.modifiers, key.factor, world)
-            });
-            if !current {
-                let tile = tile_baked_world_rect((0, 0), vp.factor());
-                let region = grown(
-                    world,
-                    (world.w * QUERY_SLACK).max(tile.w),
-                    (world.h * QUERY_SLACK).max(tile.h),
-                );
-                #[cfg(test)]
-                SPATIAL_QUERIES.with(|count| count.set(count.get() + 1));
-                let found = super::compose::query_paint_region_including(
-                    &state.grid,
-                    &state.pool,
-                    region,
-                    vp.factor(),
-                    &state.modifiers,
-                    moving.iter().copied(),
-                );
-                needs.query = Some(SpatialQuery {
-                    scene: key.scene,
-                    grid: key.grid,
-                    modifier_mode: key.modifier_mode,
-                    modifiers: key.modifiers,
-                    factor: key.factor,
-                    world: region,
-                    bleed: found.bucket() as f32 / vp.factor(),
-                    candidates: found.candidates().iter().copied().collect(),
-                });
-            }
-            candidates_within(
-                &state.grid,
-                needs.query.as_ref().expect("queried above"),
-                world,
-            )
+            needs.catch_up_query(&state.grid, &state.pool, &state.modifiers, &key)
         };
-        // Grid filtering uses committed positions; moving sources remain eligible.
-        needs.candidates.extend(moving.iter().copied());
-        #[cfg(debug_assertions)]
-        let visibility_scope = crate::diagnostics::functions::Scope::enter(
-            crate::diagnostics::functions::Function::ResourceVisibility,
-        );
-        needs.candidates.retain(|id| {
-            state.pool.get(*id).is_some_and(|shape| {
+        let same_window = needs.key.as_ref().is_some_and(|old| {
+            old.visible == key.visible
+                && old.interest == key.interest
+                && old.factor == key.factor
+                && old.modifier_mode == key.modifier_mode
+                && old.modifiers == key.modifiers
+        });
+        let admitted = |pool: &ShapesPool, id: u32| {
+            pool.get(id).is_some_and(|shape| {
                 shape.text.is_some()
                     || matches!(shape.kind, Kind::Instance)
                     || shape.instance_variant.is_some()
                     || shape.visible_image_refs().next().is_some()
-            }) && super::frame::shown_with_ancestors(&state.pool, *id)
-        });
+            }) && super::frame::shown_with_ancestors(pool, id)
+        };
+        if let Some(changed) = caught_up.filter(|_| same_window) {
+            let query = needs.query.as_ref().expect("caught up above");
+            let range = within_range(query, range_world(interest, vp.factor()));
+            for id in changed {
+                if query.candidates.contains(&id)
+                    && within(&state.grid, range, id)
+                    && admitted(&state.pool, id)
+                {
+                    needs.candidates.insert(id);
+                } else {
+                    needs.candidates.remove(&id);
+                }
+            }
+        } else {
+            needs.candidates = if interest.is_empty() {
+                HashSet::new()
+            } else {
+                let world = range_world(interest, vp.factor());
+                let current = needs.query.as_ref().is_some_and(|query| {
+                    query.covers_region(key.scene, key.grid, key.modifier_mode, key.modifiers, key.factor, world)
+                });
+                if !current {
+                    let tile = tile_baked_world_rect((0, 0), vp.factor());
+                    let region = grown(
+                        world,
+                        (world.w * QUERY_SLACK).max(tile.w),
+                        (world.h * QUERY_SLACK).max(tile.h),
+                    );
+                    #[cfg(test)]
+                    SPATIAL_QUERIES.with(|count| count.set(count.get() + 1));
+                    let found = super::compose::query_paint_region_including(
+                        &state.grid,
+                        &state.pool,
+                        region,
+                        vp.factor(),
+                        &state.modifiers,
+                        moving.iter().copied(),
+                    );
+                    needs.query = Some(SpatialQuery {
+                        scene: key.scene,
+                        grid: key.grid,
+                        modifier_mode: key.modifier_mode,
+                        modifiers: key.modifiers,
+                        factor: key.factor,
+                        world: region,
+                        bleed: found.bucket() as f32 / vp.factor(),
+                        candidates: found.candidates().iter().copied().collect(),
+                    });
+                }
+                candidates_within(
+                    &state.grid,
+                    needs.query.as_ref().expect("queried above"),
+                    world,
+                )
+            };
+            // Grid filtering uses committed positions; moving sources remain eligible.
+            needs.candidates.extend(moving.iter().copied());
+            #[cfg(debug_assertions)]
+            let _visibility_scope = crate::diagnostics::functions::Scope::enter(
+                crate::diagnostics::functions::Function::ResourceVisibility,
+            );
+            needs.candidates.retain(|&id| admitted(&state.pool, id));
+        }
+        // Only instances and direct image users are roots; a scene with
+        // neither has none to find among the candidates.
+        let may_hold_roots = state.pool.instance_count() > 0 || state.pool.has_authored_image_users();
         let mut roots: Vec<_> = needs
             .candidates
             .iter()
             .copied()
+            .filter(|_| may_hold_roots)
             .filter(|id| {
                 state.pool.get(*id).is_some_and(|s| {
                     matches!(s.kind, Kind::Instance) || s.visible_image_refs().next().is_some()
@@ -418,8 +630,6 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
                 )
             })
             .collect();
-        #[cfg(debug_assertions)]
-        drop(visibility_scope);
         {
             #[cfg(debug_assertions)]
             let _sort_scope = crate::diagnostics::functions::Scope::enter(
@@ -1051,6 +1261,250 @@ mod tests {
                 "camera changes must not rebuild structural groups"
             );
         }
+    }
+
+    /// Catching the plan up over scene edits must give exactly the candidates
+    /// a fresh plan finds, across inserts, moves, reparents, visibility and
+    /// kind flips, removals, a blur arriving, image users, asset registration
+    /// and unregistration, zoom and camera crossings, and a blur toggled on an
+    /// off-screen variant, or a layer inside it, whose instances are in view.
+    #[test]
+    fn edits_caught_up_give_the_candidates_a_fresh_plan_finds() {
+        use crate::scene::paint_data::{BlendMode, Effect, EffectKind};
+        let (ctx, screen) = crate::platform::metal::offscreen_pair(512, 256).unwrap();
+        let mut state = RenderState::new(ctx, screen, Viewport {
+            surface_w: 512., surface_h: 256., ..Default::default()
+        });
+        let text = |id, parent, x: f32, y: f32| Shape {
+            id, parent, kind: Kind::Text, x, y, w: 30., h: 12.,
+            text: Some(Default::default()),
+            ..Default::default()
+        };
+        let frame = |id, x: f32, y: f32| Shape {
+            id, parent: ROOT_PARENT, kind: Kind::Frame, x, y, w: 120., h: 80.,
+            ..Default::default()
+        };
+        let mut seed = Vec::new();
+        // Frame → group → texts: a move or hide of the frame reaches the
+        // texts only through a node the edit did not write.
+        for f in 0..6u32 {
+            seed.push(frame(100 + f, f as f32 * 160. - 200., 40.));
+            seed.push(Shape { parent: 100 + f, x: 4., y: 4., ..frame(200 + f, 0., 0.) });
+            for t in 0..3u32 {
+                seed.push(text(1000 + f * 10 + t, 200 + f, 8., 8. + t as f32 * 20.));
+            }
+        }
+        // A variant far off-screen drawn by instances in view: its blur
+        // reaches the view only through them.
+        seed.push(Shape { id: 90, ..frame(90, 20_000., 40.) });
+        seed.push(Shape { parent: 90, x: 4., y: 4., ..frame(89, 0., 0.) });
+        for i in 0..3u32 {
+            seed.push(Shape {
+                id: 91 + i, kind: Kind::Instance, instance_variant: Some(90),
+                ..frame(91 + i, i as f32 * 200. - 100., 160.)
+            });
+        }
+        state.apply_edit_for_test(seed, &[]);
+        let clock = InstantClock::new();
+        let mut rng = 0x2545_f491_u32;
+        let mut next = move |n: u32| {
+            rng ^= rng << 13;
+            rng ^= rng >> 17;
+            rng ^= rng << 5;
+            rng % n
+        };
+        let mut fresh_id = 5000;
+        let mut queries_saved = 0;
+        for step in 0..400 {
+            let live: Vec<u32> = state.pool.ids().collect();
+            let pick = live[next(live.len() as u32) as usize];
+            let mut upserts = Vec::new();
+            let mut removes = Vec::new();
+            match next(14) {
+                12 | 13 => {
+                    let Some(mut variant) = state.pool.get(if step % 2 == 0 { 90 } else { 89 }).cloned() else {
+                        continue;
+                    };
+                    variant.effects = if variant.effects.is_empty() {
+                        vec![Effect {
+                            kind: EffectKind::BackgroundBlur,
+                            visible: true,
+                            blend_mode: BlendMode::Normal,
+                            rgba: 0,
+                            offset: (0., 0.),
+                            radius: 40.,
+                            spread: 0.,
+                            program: None,
+                        }]
+                    } else {
+                        Vec::new()
+                    };
+                    upserts.push(variant);
+                }
+                9 => {
+                    // An image user: a root, with its own resource walk.
+                    fresh_id += 1;
+                    let parent = 200 + next(6);
+                    if state.pool.get(parent).is_some() {
+                        upserts.push(Shape {
+                            id: fresh_id, parent, kind: Kind::Image, x: 40., y: 10., w: 20., h: 20.,
+                            image: Some(ImageRef { asset_id: 1 + next(3), ..Default::default() }),
+                            ..Default::default()
+                        });
+                    }
+                }
+                10 => {
+                    let asset = 1 + next(3);
+                    if next(2) == 0 {
+                        state.register_asset_rgba(asset, vec![255, 0, 0, 255], 1, 1);
+                    } else {
+                        state.unregister_asset(asset);
+                    }
+                }
+                11 => {
+                    let scale = [0.5, 1., 2.][next(3) as usize];
+                    state.set_viewport(next(300) as f32 - 150., 0., scale, 512., 256., 1.);
+                }
+                0 | 1 => {
+                    fresh_id += 1;
+                    let parent = if next(2) == 0 { ROOT_PARENT } else { 100 + next(6) };
+                    if state.pool.get(parent).is_some() || parent == ROOT_PARENT {
+                        upserts.push(text(fresh_id, parent, next(900) as f32 - 300., next(400) as f32 - 50.));
+                    }
+                }
+                2 => {
+                    let mut shape = state.pool.get(pick).unwrap().clone();
+                    shape.x += next(300) as f32 - 150.;
+                    upserts.push(shape);
+                }
+                3 => {
+                    let mut shape = state.pool.get(pick).unwrap().clone();
+                    shape.visible = !shape.visible;
+                    upserts.push(shape);
+                }
+                4 => {
+                    let mut shape = state.pool.get(pick).unwrap().clone();
+                    if shape.text.take().is_some() {
+                        shape.kind = Kind::Rect;
+                    } else if state.pool.children_of(pick).is_empty() {
+                        shape.kind = Kind::Text;
+                        shape.text = Some(Default::default());
+                    }
+                    upserts.push(shape);
+                }
+                5 if step % 7 == 0 => removes.push(pick),
+                6 => {
+                    let target = 100 + next(6);
+                    let mut shape = state.pool.get(pick).unwrap().clone();
+                    if state.pool.get(target).is_some()
+                        && !state.pool.would_create_parent_cycle(pick, target)
+                        && shape.parent != target
+                    {
+                        shape.parent = target;
+                        upserts.push(shape);
+                    }
+                }
+                7 if step % 50 == 0 => {
+                    let mut shape = state.pool.get(pick).unwrap().clone();
+                    shape.effects = vec![Effect {
+                        kind: EffectKind::Blur,
+                        visible: next(2) == 0,
+                        blend_mode: BlendMode::Normal,
+                        rgba: 0,
+                        offset: (0., 0.),
+                        radius: 12.,
+                        spread: 0.,
+                        program: None,
+                    }];
+                    upserts.push(shape);
+                }
+                _ => {
+                    let x = next(600) as f32 - 300.;
+                    state.set_viewport(x, 0., 1., 512., 256., 1.);
+                }
+            }
+            if !upserts.is_empty() || !removes.is_empty() {
+                state.apply_edit_for_test(upserts, &removes);
+            }
+            let queries = test_spatial_queries();
+            prepare_resource_needs(&mut state, &clock, f64::MAX);
+            if test_spatial_queries() == queries {
+                queries_saved += 1;
+            }
+            let plan = |needs: &ResourceNeeds| {
+                let images: HashSet<_> = needs.images.iter().map(|n| (n.root, n.asset, n.visible)).collect();
+                let roots: HashSet<_> = needs.roots.iter().copied().collect();
+                (needs.candidates.clone(), roots, needs.visible_roots.clone(), images, needs.complete)
+            };
+            let caught_up = plan(&state.resource_needs);
+            let kept = std::mem::take(&mut state.resource_needs);
+            prepare_resource_needs(&mut state, &clock, f64::MAX);
+            assert_eq!(caught_up, plan(&state.resource_needs), "step {step}");
+            state.resource_needs = kept;
+        }
+        assert!(queries_saved > 100, "edits must be caught up, not re-queried ({queries_saved})");
+    }
+
+    /// Where no catch-up can apply, edits are not journaled at all; an edit
+    /// stream far from the view is caught up without re-testing its nodes.
+    #[test]
+    fn journaling_costs_nothing_where_catch_up_cannot_apply() {
+        use crate::scene::paint_data::{BlendMode, Effect, EffectKind};
+        let (ctx, screen) = crate::platform::metal::offscreen_pair(256, 128).unwrap();
+        let mut state = RenderState::new(ctx, screen, Viewport {
+            surface_w: 256., surface_h: 128., ..Default::default()
+        });
+        let text = |id, x: f32| Shape {
+            id, parent: ROOT_PARENT, kind: Kind::Text, x, y: 10., w: 30., h: 12.,
+            text: Some(Default::default()),
+            ..Default::default()
+        };
+        let clock = InstantClock::new();
+        state.apply_edit_for_test(vec![text(1, 10.)], &[]);
+        prepare_resource_needs(&mut state, &clock, f64::MAX);
+
+        // A stream far outside a sparse view: re-testing it would cost more
+        // than querying the view, so the view is queried.
+        for step in 0..20u32 {
+            let queries = test_spatial_queries();
+            let batch: Vec<_> = (0..200).map(|k| text(100 + step * 200 + k, 50_000. + k as f32)).collect();
+            state.apply_edit_for_test(batch, &[]);
+            prepare_resource_needs(&mut state, &clock, f64::MAX);
+            assert_eq!(state.resource_needs.candidates, HashSet::from([1]));
+            assert_eq!(test_spatial_queries(), queries + 1);
+        }
+        // A small edit is caught up without a query.
+        let queries = test_spatial_queries();
+        state.apply_edit_for_test(vec![text(9, 70.)], &[]);
+        prepare_resource_needs(&mut state, &clock, f64::MAX);
+        assert_eq!(state.resource_needs.candidates, HashSet::from([1, 9]));
+        assert_eq!(test_spatial_queries(), queries);
+
+        // A parent with more children than a catch-up re-tests drops the journal.
+        let parent = Shape { id: 90_000, kind: Kind::Frame, x: 60_000., w: 10., h: 10., ..Default::default() };
+        let children: Vec<_> = (0..SCENE_EDIT_LIMIT as u32 + 1)
+            .map(|k| Shape { parent: 90_000, ..text(100_000 + k, 0.) })
+            .collect();
+        state.apply_edit_for_test(std::iter::once(parent.clone()).chain(children).collect(), &[]);
+        assert!(state.resource_needs.edits.is_none());
+        prepare_resource_needs(&mut state, &clock, f64::MAX);
+        state.apply_edit_for_test(vec![Shape { x: 61_000., ..parent }], &[]);
+        assert!(state.resource_needs.edits.is_none(), "a subtree past the limit is not collected");
+
+        // A blur in view gives the query a bleed margin: nothing is journaled.
+        state.apply_edit_for_test(vec![Shape {
+            effects: vec![Effect {
+                kind: EffectKind::Blur, visible: true, blend_mode: BlendMode::Normal,
+                rgba: 0, offset: (0., 0.), radius: 12., spread: 0., program: None,
+            }],
+            ..text(2, 40.)
+        }], &[]);
+        prepare_resource_needs(&mut state, &clock, f64::MAX);
+        assert_ne!(state.resource_needs.query.as_ref().unwrap().bleed, 0.0);
+        state.apply_edit_for_test(vec![text(3, 60.)], &[]);
+        assert!(state.resource_needs.edits.is_none());
+        prepare_resource_needs(&mut state, &clock, f64::MAX);
+        assert_eq!(state.resource_needs.candidates, HashSet::from([1, 2, 3, 9]));
     }
 }
 

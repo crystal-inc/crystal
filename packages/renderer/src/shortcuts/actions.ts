@@ -24,6 +24,7 @@ import {
   sceneTargetKey,
   type SceneTarget,
   type SceneGraphLike,
+  type SceneGraphsByPage,
 } from '@repo/engine/scene';
 import {
   assignNumberedNodeNames,
@@ -33,6 +34,7 @@ import {
   maybeCleanupNode,
   prepareSiblingAbsorption,
   removeNodesPreservingComponentInstances,
+  type RemoveNodesPreservingComponentInstancesInput,
 } from '@repo/engine/operations';
 
 import type { SharedEngineContext } from '../core/EnginePlugin';
@@ -94,6 +96,19 @@ export interface InternalClipboardSnapshot {
 // one copied selection and its captured resources. In-flight paste may retain its
 // exact prior snapshot. This is canonical user clipboard content, not a scene cache.
 let internalClipboard: InternalClipboardSnapshot = { items: [] };
+
+/**
+ * Remove inside a running commit and settle, in that same commit, the
+ * bindings drawn through whatever the removal's repairs and detaches rewrote.
+ */
+function removeNodesSettlingSources(
+  context: SharedEngineContext,
+  scenes: SceneGraphsByPage,
+  input: Omit<RemoveNodesPreservingComponentInstancesInput, 'scenes'>,
+): void {
+  const { sourceChangedNodes } = removeNodesPreservingComponentInstances({ ...input, scenes });
+  context.state.settleRemovedComponentSources?.(scenes, sourceChangedNodes);
+}
 
 /** Reset hook retained for workspace/test teardown. Non-empty copies use capture. */
 export function setInternalClipboard(ids: readonly string[]): void {
@@ -280,9 +295,8 @@ export async function handleDelete(
   const pageId = context.state.getActivePageId();
   const components = context.state.getComponentIndex();
   await context.state.commit('Delete', (_scene, scenes) => {
-    removeNodesPreservingComponentInstances({
+    removeNodesSettlingSources(context, scenes, {
       pageId,
-      scenes,
       components,
       nodeIds: deletionIds,
     });
@@ -375,9 +389,8 @@ export async function handleBooleanOp(
   await context.state.commit(label, (scene, scenes) => {
     assignNumberedNodeNames(scene, [newNode]);
     scene.addNode(newNode);
-    removeNodesPreservingComponentInstances({
+    removeNodesSettlingSources(context, scenes, {
       pageId,
-      scenes,
       components,
       nodeIds: ids,
     });
@@ -683,9 +696,8 @@ export async function handleFlatten(
   await context.state.commit('Flatten', (scene, scenes) => {
     assignNumberedNodeNames(scene, [newNode]);
     scene.addNode(newNode, replacementParentId, replacementIndex);
-    removeNodesPreservingComponentInstances({
+    removeNodesSettlingSources(context, scenes, {
       pageId,
-      scenes,
       components,
       nodeIds: [nodeId],
     });

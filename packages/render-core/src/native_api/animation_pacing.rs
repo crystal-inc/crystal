@@ -1,12 +1,15 @@
 //! The one decision of when the autonomous loop may start a frame. Fresh state
 //! (input, modifiers, a commit) and clock-driven pixels may pipeline behind one
 //! unresolved drawable; owed continuations (unfinished tiles, settles) wait until
-//! none is queued. No frame ever starts behind two: the render thread keeps
+//! none is queued. No frame starts behind two, or three while the display
+//! shows a frame three refreshes after its submission: the render thread keeps
 //! receiving (and coalescing) every mutation while it waits, so the frame it
 //! then renders shows the newest state.
 use super::{messages::Msg, present_clock::PresentClock, PresentedFrameCallback};
+use super::{CameraFrameAdmission, CameraPresentation};
 pub(crate) use crate::trace::FrameDemand;
 use std::collections::BTreeMap;
+use std::sync::OnceLock;
 use std::sync::{
     atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
     mpsc::Sender,
@@ -54,6 +57,8 @@ pub(crate) struct AnimationPacing {
     present: Mutex<PresentClock>,
     origin: Instant,
     latest_submission: AtomicU64,
+    latest_scene_submission: AtomicU64,
+    camera: OnceLock<Arc<CameraPresentation>>,
     credits: Mutex<Credits>,
     discarded: AtomicBool,
     static_discards: AtomicU32,
@@ -67,31 +72,72 @@ const STALE_DRAWABLE: Duration = Duration::from_millis(100);
 /// Unresolved submissions tracked at once; older ones are taken as resolved.
 const MAX_TRACKED_SUBMISSIONS: usize = 16;
 
-/// Which submissions still occupy the display queue. A positive display on the
-/// ordered Metal queue retires every older submission; a drawable released
-/// unshown (or never submitted) retires ITSELF only, so an older frame still
-/// waiting for the display keeps its slot.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OutputQueue {
+    Scene,
+    Camera,
+}
+
+struct DisplayCredit {
+    since: Instant,
+    queue: OutputQueue,
+}
+
+/// Which submissions still occupy the shared drawable pool. A display can
+/// retire older submissions from its own ordered GPU queue. Other queues
+/// keep their slots until their own outcomes arrive.
 #[derive(Default)]
 struct Credits {
     /// Unresolved submissions by ordinal, with when each was submitted.
-    unresolved: BTreeMap<u64, Instant>,
+    unresolved: BTreeMap<u64, DisplayCredit>,
     /// A refused demand waiting for a wake.
     waiting: Option<FrameDemand>,
+    /// Smoothed time from submission to display, in ms.
+    display_latency_ms: Option<f64>,
+    /// Drawables queued at once to show a frame on every refresh.
+    display_depth: usize,
 }
 
+/// Drawables a `CAMetalLayer` hands out: the deepest queue there can be.
+const MAX_DISPLAY_DEPTH: usize = 3;
+
 impl Credits {
-    fn submit(&mut self, ordinal: u64, at: Instant) {
-        self.unresolved.insert(ordinal, at);
+    fn submit(&mut self, ordinal: u64, at: Instant, queue: OutputQueue) {
+        self.unresolved
+            .insert(ordinal, DisplayCredit { since: at, queue });
         while self.unresolved.len() > MAX_TRACKED_SUBMISSIONS {
             self.unresolved.pop_first();
         }
     }
 
-    fn resolve(&mut self, ordinal: u64, displayed: bool) {
+    fn resolve(&mut self, ordinal: u64, queue: OutputQueue, displayed: bool) {
         if displayed {
-            self.unresolved = self.unresolved.split_off(&(ordinal + 1));
+            self.unresolved
+                .retain(|id, entry| *id > ordinal || entry.queue != queue);
         } else {
             self.unresolved.remove(&ordinal);
+        }
+    }
+
+    /// A frame shown `latency_ms` after submission: a queue shallower than that many refreshes skips refreshes.
+    fn displayed_after(&mut self, latency_ms: f64, interval_ms: f64) {
+        if !(latency_ms.is_finite() && interval_ms > 0.) {
+            return;
+        }
+        let smoothed = self
+            .display_latency_ms
+            .map_or(latency_ms, |previous| previous * 0.75 + latency_ms * 0.25);
+        self.display_latency_ms = Some(smoothed);
+        // Submissions land a few ms after a refresh, displays exactly on one.
+        let refreshes = (smoothed / interval_ms - 0.25).ceil().max(0.) as usize;
+        self.display_depth = refreshes.min(MAX_DISPLAY_DEPTH);
+    }
+
+    /// Submissions a frame of this kind may start behind.
+    fn window(&self, demand: FrameDemand) -> usize {
+        match demand {
+            FrameDemand::Continuation => demand.window(),
+            _ => demand.window().max(self.display_depth),
         }
     }
 
@@ -101,17 +147,32 @@ impl Credits {
         now: Instant,
         stale_after: Duration,
     ) -> FrameAdmission {
-        // The render thread submits in ordinal order. A frame can start once
-        // the oldest of the newest `window` submissions expires or resolves.
-        let Some(at) = self.unresolved.values().rev().nth(demand.window() - 1) else {
-            return FrameAdmission::Ready(demand);
-        };
-        let deadline = *at + stale_after;
-        if now < deadline {
-            FrameAdmission::WaitUntil(deadline)
-        } else {
-            FrameAdmission::Ready(demand)
-        }
+        Self::pool_deadline(self.unresolved.values(), self.window(demand), stale_after)
+            .filter(|deadline| now < *deadline)
+            .map_or(FrameAdmission::Ready(demand), FrameAdmission::WaitUntil)
+    }
+
+    fn pool_deadline<'a>(
+        entries: impl DoubleEndedIterator<Item = &'a DisplayCredit>,
+        limit: usize,
+        stale_after: Duration,
+    ) -> Option<Instant> {
+        entries
+            .rev()
+            .nth(limit - 1)
+            .map(|entry| entry.since + stale_after)
+    }
+
+    fn camera_deadline(&self, now: Instant) -> Option<Instant> {
+        // Leave one physical slot for a scene frame already rendering.
+        // A camera frame often reaches the display two refreshes after
+        // submission, so one pending frame cannot sustain every refresh.
+        Self::pool_deadline(
+            self.unresolved.values(),
+            MAX_DISPLAY_DEPTH - 1,
+            STALE_DRAWABLE,
+        )
+        .filter(|deadline| *deadline > now)
     }
 }
 
@@ -137,6 +198,8 @@ impl AnimationPacing {
             present: Mutex::new(PresentClock::default()),
             origin: Instant::now(),
             latest_submission: AtomicU64::new(0),
+            latest_scene_submission: AtomicU64::new(0),
+            camera: OnceLock::new(),
             credits: Mutex::new(Credits::default()),
             discarded: AtomicBool::new(false),
             static_discards: AtomicU32::new(0),
@@ -192,12 +255,44 @@ impl AnimationPacing {
     ) -> PresentedFrameCallback {
         let ordinal = self.latest_submission.fetch_add(1, Ordering::SeqCst) + 1;
         let now = Instant::now();
-        self.credits().submit(ordinal, now);
+        self.latest_scene_submission
+            .store(ordinal, Ordering::SeqCst);
+        self.credits().submit(ordinal, now, OutputQueue::Scene);
         self.present_clock().submitted(ordinal, self.local_ms(now));
+        self.submission(ordinal, OutputQueue::Scene, observer, animated)
+    }
+
+    pub(crate) fn attach_camera(&self, camera: Arc<CameraPresentation>) {
+        let _ = self.camera.set(camera);
+    }
+
+    pub(crate) fn observe_camera(
+        self: &Arc<Self>,
+        observer: Option<PresentedFrameCallback>,
+    ) -> CameraFrameAdmission {
+        let mut credits = self.credits();
+        let now = Instant::now();
+        if let Some(deadline) = credits.camera_deadline(now) {
+            return CameraFrameAdmission::WaitUntil(deadline);
+        }
+        let ordinal = self.latest_submission.fetch_add(1, Ordering::SeqCst) + 1;
+        credits.submit(ordinal, now, OutputQueue::Camera);
+        drop(credits);
+        CameraFrameAdmission::Ready(self.submission(ordinal, OutputQueue::Camera, observer, false))
+    }
+
+    fn submission(
+        self: &Arc<Self>,
+        ordinal: u64,
+        queue: OutputQueue,
+        observer: Option<PresentedFrameCallback>,
+        animated: bool,
+    ) -> PresentedFrameCallback {
         let mut submission = Submission {
             pacing: Arc::clone(self),
             shown_at: None,
             ordinal,
+            queue,
             animated,
             displayed: false,
         };
@@ -219,6 +314,7 @@ struct Submission {
     /// When the display reports showing it, on this process's monotonic clock.
     shown_at: Option<Instant>,
     ordinal: u64,
+    queue: OutputQueue,
     animated: bool,
     displayed: bool,
 }
@@ -226,17 +322,21 @@ struct Submission {
 impl Drop for Submission {
     fn drop(&mut self) {
         let pacing = &self.pacing;
-        let latest = pacing.latest_submission.load(Ordering::SeqCst);
-        match self.shown_at.filter(|_| self.displayed) {
-            Some(at) => {
-                let at = pacing.local_ms(at);
-                pacing.present_clock().shown(self.ordinal, at);
+        let scene = self.queue == OutputQueue::Scene;
+        let latest = pacing.latest_scene_submission.load(Ordering::SeqCst);
+        match (self.queue, self.shown_at) {
+            (OutputQueue::Scene, Some(at)) => {
+                pacing.present_clock().shown(self.ordinal, pacing.local_ms(at));
             }
-            None => pacing.present_clock().dropped(self.ordinal),
+            (OutputQueue::Scene, None) => pacing.present_clock().dropped(self.ordinal),
+            (OutputQueue::Camera, Some(at)) => {
+                pacing.present_clock().observe_display(pacing.local_ms(at));
+            }
+            (OutputQueue::Camera, None) => {}
         }
-        if self.displayed {
+        if scene && self.displayed {
             pacing.static_discards.store(0, Ordering::SeqCst);
-        } else if self.ordinal == latest {
+        } else if scene && self.ordinal == latest {
             // Only the latest discarded pose needs a replacement.
             let replace = self.animated
                 || pacing.static_discards.fetch_add(1, Ordering::SeqCst)
@@ -246,8 +346,20 @@ impl Drop for Submission {
             }
         }
 
+        let interval = pacing.present_clock().interval();
         let mut credits = pacing.credits();
-        credits.resolve(self.ordinal, self.displayed);
+        if let (Some(shown), Some(submitted), Some(interval)) = (
+            self.shown_at.filter(|_| scene),
+            credits
+                .unresolved
+                .get(&self.ordinal)
+                .map(|entry| entry.since),
+            interval,
+        ) {
+            let latency = shown.saturating_duration_since(submitted).as_secs_f64() * 1000.;
+            credits.displayed_after(latency, interval);
+        }
+        credits.resolve(self.ordinal, self.queue, self.displayed);
         let wake = credits.waiting.is_some_and(|demand| {
             credits
                 .admission(demand, Instant::now(), STALE_DRAWABLE)
@@ -256,8 +368,13 @@ impl Drop for Submission {
         });
         if wake {
             credits.waiting = None;
-            drop(credits);
+        }
+        drop(credits);
+        if wake {
             let _ = pacing.wake.send(Msg::AnimationDisplayAvailable);
+        }
+        if let Some(camera) = pacing.camera.get() {
+            camera.wake();
         }
     }
 }
@@ -356,9 +473,9 @@ mod tests {
         let start = Instant::now();
         let mut credits = Credits::default();
         let stale = Duration::from_millis(100);
-        credits.submit(1, start);
-        credits.submit(2, start + stale);
-        credits.submit(3, start + stale);
+        credits.submit(1, start, OutputQueue::Scene);
+        credits.submit(2, start + stale, OutputQueue::Scene);
+        credits.submit(3, start + stale, OutputQueue::Scene);
         let deadline = start + stale + stale;
         assert_eq!(
             credits.admission(FrameDemand::Fresh, start + stale, stale),
@@ -380,14 +497,59 @@ mod tests {
         }
     }
 
+    /// A display one refresh slower than the queue gets one more drawable queued; owed work never pipelines.
+    #[test]
+    fn the_queue_follows_how_long_the_display_takes() {
+        let start = Instant::now();
+        let stale = Duration::from_millis(100);
+        let mut credits = Credits::default();
+        credits.submit(1, start, OutputQueue::Scene);
+        credits.submit(2, start, OutputQueue::Scene);
+        assert!(matches!(
+            credits.admission(FrameDemand::Clock, start, stale),
+            FrameAdmission::WaitUntil(_)
+        ));
+        // Shown three refreshes after submission (composited): queue three.
+        for _ in 0..8 {
+            credits.displayed_after(47.5, 16.67);
+        }
+        for demand in [FrameDemand::Clock, FrameDemand::Fresh] {
+            assert_eq!(
+                credits.admission(demand, start, stale),
+                FrameAdmission::Ready(demand)
+            );
+        }
+        assert!(matches!(
+            credits.admission(FrameDemand::Continuation, start, stale),
+            FrameAdmission::WaitUntil(_)
+        ));
+        credits.submit(3, start, OutputQueue::Scene);
+        assert!(matches!(
+            credits.admission(FrameDemand::Clock, start, stale),
+            FrameAdmission::WaitUntil(_)
+        ));
+        // Shown two refreshes after submission again: back to two.
+        for _ in 0..12 {
+            credits.displayed_after(30.5, 16.67);
+        }
+        credits.resolve(3, OutputQueue::Scene, false);
+        assert!(matches!(
+            credits.admission(FrameDemand::Clock, start, stale),
+            FrameAdmission::WaitUntil(_)
+        ));
+        // Never deeper than the layer's drawables.
+        credits.displayed_after(400., 16.67);
+        assert!(credits.window(FrameDemand::Clock) <= MAX_DISPLAY_DEPTH);
+    }
+
     #[test]
     fn admitting_input_disarms_a_previous_wait() {
         let (send, _receive) = channel();
         let pacing = AnimationPacing::new(send);
         let mut credits = pacing.credits();
         let expired = Instant::now() - STALE_DRAWABLE;
-        credits.submit(1, expired);
-        credits.submit(2, expired);
+        credits.submit(1, expired, OutputQueue::Scene);
+        credits.submit(2, expired, OutputQueue::Scene);
         credits.waiting = Some(FrameDemand::Fresh);
         drop(credits);
         assert_eq!(
@@ -498,6 +660,37 @@ mod tests {
         current(4.);
         assert!(pacing.admits(FrameDemand::Clock));
         pending(5.);
+    }
+
+    #[test]
+    fn camera_shares_the_pool_but_leaves_one_slot_for_the_scene() {
+        let (send, _receive) = channel();
+        let pacing = AnimationPacing::new(send);
+        let CameraFrameAdmission::Ready(camera) = pacing.observe_camera(None) else {
+            panic!("empty pool has space for a camera frame");
+        };
+        assert!(pacing.admits(FrameDemand::Fresh));
+        let CameraFrameAdmission::Ready(next_camera) = pacing.observe_camera(None) else {
+            panic!("camera can pipeline one frame behind another");
+        };
+        assert!(matches!(
+            pacing.observe_camera(None),
+            CameraFrameAdmission::WaitUntil(_)
+        ));
+        let scene = pacing.observe(None, false);
+        assert!(!pacing.admits(FrameDemand::Fresh));
+
+        drop(next_camera);
+        scene(2.);
+        assert_eq!(pacing.in_flight(), 1, "other GPU queue retains its credit");
+        assert!(pacing.admits(FrameDemand::Fresh));
+        drop(camera);
+        assert_eq!(pacing.in_flight(), 0);
+        assert!(!pacing.take_discard(), "camera is not a discarded scene");
+        assert!(matches!(
+            pacing.observe_camera(None),
+            CameraFrameAdmission::Ready(_)
+        ));
     }
 
     #[test]

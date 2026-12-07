@@ -187,55 +187,8 @@ export class ValueSourceIndex {
       return;
     const previousKeys = new Set(previous ?? []);
     const next = new Map<string, IndexedConsumer>();
-    for (const [bindingKey, source] of Object.entries(
-      node.components.valueSources?.sources ?? {},
-    )) {
-      let bindingTarget: BindingTarget;
-      try {
-        bindingTarget = parseBindingTargetKey(bindingKey);
-      } catch {
-        continue;
-      }
-      const address: ConsumerAddress = {
-        pageId,
-        sceneTarget: { kind: 'node', nodeId },
-        bindingTarget,
-      };
-      next.set(consumerAddressKey(address), {
-        address,
-        source,
-        paths: new Set(valueSourceReferences(source)),
-      });
-    }
-    for (const override of node.components.instanceOverrides?.properties ??
-      []) {
-      if (
-        override.value.kind !== 'value' ||
-        override.value.valueSource === undefined
-      ) {
-        continue;
-      }
-      const bindingTarget = propertyTargetToBindingTarget(override.property);
-      if (bindingTarget === null) continue;
-      const sceneTarget: SceneTarget =
-        override.layerPath.length === 0
-          ? { kind: 'node', nodeId }
-          : {
-              kind: 'instance-layer',
-              instanceId: nodeId,
-              layerPath: override.layerPath,
-            };
-      const address: ConsumerAddress = {
-        pageId,
-        sceneTarget,
-        bindingTarget,
-      };
-      next.set(consumerAddressKey(address), {
-        address,
-        source: override.value.valueSource,
-        paths: new Set(valueSourceReferences(override.value.valueSource)),
-      });
-    }
+    for (const [key, { address, source }] of nodeValueSourceConsumers(pageId, node))
+      next.set(key, { address, source, paths: new Set(valueSourceReferences(source)) });
     for (const key of previousKeys) {
       if (!next.has(key)) this.untrackConsumer(key);
     }
@@ -282,6 +235,55 @@ export class ValueSourceIndex {
     ownerConsumers?.delete(key);
     if (ownerConsumers?.size === 0) this.consumerKeysByNode.delete(ownerKey);
   }
+}
+
+/**
+ * The authored-source slots one node declares, keyed by `consumerAddressKey`:
+ * its own `valueSources` and the bound values of its instance overrides.
+ */
+export function nodeValueSourceConsumers(
+  pageId: string,
+  node: BaseNode,
+): Map<string, { readonly address: ConsumerAddress; readonly source: ValueSource }> {
+  const nodeId = node.id;
+  const result = new Map<string, { readonly address: ConsumerAddress; readonly source: ValueSource }>();
+  for (const [bindingKey, source] of Object.entries(
+    node.components.valueSources?.sources ?? {},
+  )) {
+    let bindingTarget: BindingTarget;
+    try {
+      bindingTarget = parseBindingTargetKey(bindingKey);
+    } catch {
+      continue;
+    }
+    const address: ConsumerAddress = {
+      pageId,
+      sceneTarget: { kind: 'node', nodeId },
+      bindingTarget,
+    };
+    result.set(consumerAddressKey(address), { address, source });
+  }
+  for (const override of node.components.instanceOverrides?.properties ?? []) {
+    if (
+      override.value.kind !== 'value' ||
+      override.value.valueSource === undefined
+    ) {
+      continue;
+    }
+    const bindingTarget = propertyTargetToBindingTarget(override.property);
+    if (bindingTarget === null) continue;
+    const sceneTarget: SceneTarget =
+      override.layerPath.length === 0
+        ? { kind: 'node', nodeId }
+        : {
+            kind: 'instance-layer',
+            instanceId: nodeId,
+            layerPath: override.layerPath,
+          };
+    const address: ConsumerAddress = { pageId, sceneTarget, bindingTarget };
+    result.set(consumerAddressKey(address), { address, source: override.value.valueSource });
+  }
+  return result;
 }
 
 function setsEqual(

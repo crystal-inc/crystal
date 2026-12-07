@@ -4,6 +4,7 @@ import {
   scanDocFontUsages,
   scanTextNodeFonts,
   type UsedFontUsage,
+  type UsedFont,
 } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
 import { measureDevWork } from '@repo/shared';
@@ -16,9 +17,14 @@ export interface LocalEditorFontFace {
   readonly bytes: Uint8Array;
   /** Immutable render bytes when the source owns a registered physical face. */
   readonly resourceBytes?: readonly number[];
+  readonly prepareResourceBytes?: (
+    drive: (steps: Generator<void, readonly number[], void>) => Promise<readonly number[]>,
+  ) => Promise<readonly number[]>;
   /** Hex SHA-256 of `bytes`. */
   readonly hash: string;
   readonly subsetTag?: string;
+  readonly bundled?: boolean;
+  readonly unicodeRanges?: readonly (readonly [number, number])[];
   readonly isFallback?: boolean;
 }
 
@@ -88,6 +94,14 @@ export async function collectUsedSceneFonts(
     }
     signal?.throwIfAborted();
   }
+  return residentSceneFonts(used, source);
+}
+
+/** Snapshot already registered faces without loading or publishing any font in this realm. */
+export function residentSceneFonts(
+  used: readonly UsedFont[],
+  source: Pick<FontResourceSource, 'faces' | 'fallbacks'>,
+): SceneFonts {
   const byFace = new Map<string, LocalEditorFontFace>();
   const faceKey = (face: LocalEditorFontFace) =>
     JSON.stringify([
@@ -121,9 +135,12 @@ export async function collectUsedSceneFonts(
             italic: present.italic,
             bytes: present.bytes,
             hash: present.hash,
+            bundled: present.bundled,
+            unicodeRanges: present.unicodeRanges,
             get resourceBytes() {
               return present.resourceBytes;
             },
+            prepareResourceBytes: present.prepareResourceBytes,
             ...(present.subsetTag === undefined
               ? {}
               : { subsetTag: present.subsetTag }),

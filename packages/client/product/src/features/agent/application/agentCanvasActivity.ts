@@ -430,6 +430,7 @@ export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
       if (superseded(receipt)) return;
       latestReceipt = receipt;
       applied.set(canvasReceiptKey(receipt), receipt);
+      let promoted = false;
       for (const [key, effect] of pending) {
         if (effect.receipt && superseded(effect.receipt)) {
           pending.delete(key);
@@ -440,6 +441,7 @@ export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
           canvasReceiptKey(effect.receipt) === canvasReceiptKey(receipt)
         ) {
           pending.delete(key);
+          promoted = true;
           const run = runs.get(effect.owner);
           if (run && effect.operation !== 'read')
             setRun({
@@ -467,6 +469,8 @@ export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
           });
         }
       }
+      // Recording an early receipt changes only the private join index.
+      if (!promoted) return;
       cap(activities);
       publish();
     },

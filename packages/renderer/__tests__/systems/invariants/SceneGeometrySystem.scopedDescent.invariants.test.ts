@@ -229,4 +229,68 @@ describe('scoped descent of an incremental geometry projection', () => {
       owner.close();
     }
   });
+
+  it('places a sibling it leaves alone without laying it out again', () => {
+    // Cards that hug their chips: their stored boxes are not their layout.
+    const card = (): Spec => ({
+      direction: 'horizontal',
+      sizing: ['hug', 'hug'],
+      item: ['fixed', 'fixed'],
+      gap: 4,
+      padding: 4,
+      width: 7,
+      height: 9,
+      children: Array.from({ length: 10 }, () => ({
+        direction: 'horizontal' as const,
+        sizing: ['fixed', 'fixed'] as const,
+        item: ['fixed', 'fixed'] as const,
+        gap: 0,
+        padding: 0,
+        width: 20,
+        height: 20,
+        children: [],
+      })),
+    });
+    const { bytes } = build({
+      direction: 'vertical',
+      sizing: ['fixed', 'hug'],
+      item: ['fixed', 'fixed'],
+      gap: 8,
+      padding: 8,
+      width: 400,
+      height: 100,
+      children: Array.from({ length: 10 }, card),
+    });
+    const owner = fixture(bytes);
+    const reference = fixture(bytes);
+    const trace = installDevTrace();
+    const resolved: number[] = [];
+    try {
+      owner.system.update(allDirty());
+      reference.system.update(allDirty());
+      const stop = trace.subscribe((entry) => {
+        if (entry.event === 'scene-geometry.converged')
+          resolved.push((entry.details as { resolved: number }).resolved);
+      });
+      for (const target of [owner, reference]) {
+        const flex =
+          target.graph.getNode('r')!.components.children!.flexLayout!;
+        target.graph.updateComponent('r', 'children', {
+          clipContent: false,
+          flexLayout: { ...flex, distribution: { mode: 'packed', gap: 12 } },
+        });
+      }
+      owner.system.update(drain(owner.graph));
+      stop();
+      drain(reference.graph);
+      reference.system.update(allDirty());
+      // Only the column is laid out again; each card keeps its own layout.
+      expect(resolved).toEqual([1]);
+      expect(boxes(owner)).toEqual(boxes(reference));
+    } finally {
+      trace.dispose();
+      owner.close();
+      reference.close();
+    }
+  });
 });

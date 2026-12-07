@@ -2,7 +2,9 @@ import { useMemo } from 'react';
 import { useStore } from 'zustand';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { Point } from '@repo/engine/geometry';
+import type { CommentThread, WorkspaceDoc } from '@repo/workspace';
 import { useCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
+import { useSceneDependencyRevision } from '@/features/editor/core/hooks/sceneDependencies';
 
 /** The canvas view comments are drawn over: its page, graph and screen mapping. */
 export interface CommentCanvas {
@@ -51,8 +53,29 @@ export function useCommentCanvas(): CommentCanvas {
   );
 }
 
-/** The view's scene version: re-render when nodes change, so pins follow them. */
-export function useSceneVersion(): number {
-  const session = useCanvasSession();
-  return useStore(session.binding.state.scene, (state) => state.version);
+/**
+ * A revision that moves when a pin's anchor can move: an anchored node or one
+ * of its ancestors changes, appears or goes. Other scene writes leave the pins
+ * where they are, so the layer does not re-place them.
+ */
+export function useCommentAnchorsRevision(
+  doc: WorkspaceDoc,
+  graph: SceneGraph | null,
+  threads: readonly CommentThread[],
+): number {
+  const anchored = threads.flatMap((thread) =>
+    thread.anchor.kind === 'node' ? [thread.anchor.nodeId] : [],
+  );
+  return useSceneDependencyRevision(
+    doc,
+    graph,
+    anchored.join('\n'),
+    (dependencies, current) => {
+      for (const id of anchored) {
+        dependencies.nodes.add(id);
+        for (const ancestor of current.getAncestors(id))
+          dependencies.nodes.add(ancestor.id);
+      }
+    },
+  );
 }

@@ -177,7 +177,8 @@ export function createSceneDependencyTracker(
     getRevision: () => revision,
     /** Versions an aggregation about to run will read. */
     stamp: stampNow,
-    /** Called from the commit of the render that collected `collected`. */
+    /** Installs what a reader read, or is still reading: a set a running walk
+     * keeps filling is judged live by every later batch. */
     adopt(collected: SceneDependencies, stamp: SceneDependencyStamp) {
       dependencies = collected;
       observed = stamp;

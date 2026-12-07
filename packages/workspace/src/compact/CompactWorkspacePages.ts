@@ -458,8 +458,10 @@ export class CompactWorkspacePages implements WorkspacePageRegistry {
             doc.set('page', id, key, value as JsonValue | undefined);
         }),
       hasNodes: (graph) => graph.getRootIds().length > 0,
-      observeNodes: (graph, callback) =>
-        graph.subscribeStructure(() => callback()),
+      observeNodes: (_graph, callback) =>
+        doc.subscribeAfter(({ provenance }) => {
+          if (provenance.local) callback();
+        }),
     };
     const page = new WorkspacePage(
       record,

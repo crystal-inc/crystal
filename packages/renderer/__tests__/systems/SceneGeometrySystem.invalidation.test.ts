@@ -328,8 +328,10 @@ describe('SceneGeometrySystem deletion', () => {
   it('settles a deletion exactly as a whole-scene projection does', () => {
     withGeometryPair(hugRow, (optimized, reference) => {
       const rowWidth = () =>
-        effectiveSceneGraph(optimized.graph, geometryTestScene(optimized.graph))
-          .getNode('row')!.components.transform.width;
+        effectiveSceneGraph(
+          optimized.graph,
+          geometryTestScene(optimized.graph),
+        ).getNode('row')!.components.transform.width;
       const before = rowWidth();
       for (const owner of [optimized, reference]) owner.graph.removeNode('b');
       optimized.system.update(drain(optimized.graph));
@@ -343,6 +345,109 @@ describe('SceneGeometrySystem deletion', () => {
 });
 
 describe('SceneGeometrySystem semantic invalidation', () => {
+  // Scene Geometry reads no Token: a Token change reaches it only as the
+  // value writes propagation makes, which the node journal names.
+  it.each([false, true])(
+    'projects nothing for a frame that only staged an arrival (Tokens changed: %s)',
+    (tokens) => {
+      const graph = createStandaloneSceneGraph();
+      graph.addNode(createNode('rect'));
+      const system = new SceneGeometrySystem();
+      system.init(context(graph));
+      try {
+        system.update();
+        system.takeFrameStats();
+        const landed = createNode('rect');
+        graph.addNode(landed);
+        const scan = vi.spyOn(graph, 'getAllNodes');
+        system.update({
+          ...allDirty(),
+          tokens,
+          stagedNodes: new Set([landed.id]),
+          nodes: new Set<string>(),
+        });
+        expect(scan).not.toHaveBeenCalled();
+        expect(system.takeFrameStats().passes).toBe(0);
+      } finally {
+        system.destroy();
+        graph.destroy();
+      }
+    },
+  );
+
+  it.each(['instance', 'instanceOverrides', 'componentProperties'] as const)(
+    'reopens an instance box when its %s changes',
+    (component) => {
+      const graph = createStandaloneSceneGraph();
+      const instance = createNode('frame');
+      graph.addNode(instance);
+      try {
+        const facts = geometryInvalidationsForDirty(graph, {
+          ...allDirty(),
+          nodes: new Set([instance.id]),
+          nodeTouches: new Map([[instance.id, new Set([component])]]),
+        });
+        expect(
+          facts
+            ?.filter((fact) => fact.nodeId === instance.id)
+            .map((fact) => fact.quantity),
+        ).toEqual(
+          expect.arrayContaining([
+            'intrinsic-inline',
+            'reservation-inline',
+            'final-transform',
+          ]),
+        );
+      } finally {
+        graph.destroy();
+      }
+    },
+  );
+
+  it('re-projects only the containers a Token change wrote, not the page', () => {
+    const { graph, system, close } = hugRow();
+    for (let i = 0; i < 2000; i++) {
+      graph.addNode(
+        createNode('rect', {
+          transform: { x: 1000 + i, y: 0, width: 10, height: 10 },
+        }),
+      );
+    }
+    system.update(allDirty());
+    system.takeFrameStats();
+    drain(graph);
+    const project = vi.spyOn(SceneGeometryProjection.prototype, 'projectSteps');
+    try {
+      // Propagation writes the bound width of one item and the row's gap.
+      graph.batchUpdate(() => {
+        graph.updateComponent('a', 'transform', { width: 64 });
+        graph.updateComponent('row', 'children', {
+          flexLayout: {
+            ...DEFAULT_FLEX_LAYOUT,
+            distribution: { mode: 'packed', gap: 12 },
+            sizing: { horizontal: 'hug', vertical: 'hug' },
+          },
+        });
+      });
+      system.update({ ...drain(graph), tokens: true });
+      const scoped = project.mock.calls.map(
+        ([, options]) => options?.invalidations,
+      );
+      expect(scoped.length).toBeGreaterThan(0);
+      for (const invalidations of scoped)
+        expect(new Set(invalidations?.map(({ nodeId }) => nodeId))).toEqual(
+          new Set(['a', 'row']),
+        );
+      expect(
+        effectiveSceneGraph(graph, geometryTestScene(graph)).getNode('row')!
+          .components.transform.width,
+      ).toBe(10 + 64 + 12 + 40 + 12 + 40 + 10);
+    } finally {
+      project.mockRestore();
+      close();
+    }
+  });
+
   it('skips scans and fixpoints for each settled leaf shape in one scene', () => {
     const leafKinds = ['ellipse', 'polygon', 'star', 'path'] as const;
     const owner = seed('rect', false, true, leafKinds);
@@ -524,4 +629,3 @@ describe('SceneGeometrySystem semantic invalidation', () => {
     }
   });
 });
-

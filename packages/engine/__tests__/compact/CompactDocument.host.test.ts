@@ -20,6 +20,84 @@ function client() {
 const rename = (doc: CompactDocument, name: string) => doc.transact('o', () => doc.set('page', 'p', 'sys:name', name));
 
 describe('CompactDocument — host integration', () => {
+  it('marks each fresh incarnation once and keeps ordinary and legacy restores compatible', () => {
+    const { doc, sent } = client();
+    const remove: DocumentOp = { op: 'tombstone', kind: 'page', id: 'p' };
+    const fresh: DocumentOp = { op: 'set', kind: 'page', id: 'p', key: 'sys:tombstone', value: true };
+    const restore: DocumentOp = { op: 'set', kind: 'page', id: 'p', key: 'sys:tombstone', absent: true };
+    doc.transact('already live', () => doc.untombstone('page', 'p', true));
+    expect(sent).toHaveLength(0);
+    doc.transact('delete', () => doc.tombstone('page', 'p'));
+    doc.transact('recreate', () => doc.untombstone('page', 'p', true));
+    doc.transact('replace', () => {
+      doc.tombstone('page', 'p');
+      doc.untombstone('page', 'p', true);
+    });
+    expect(sent.map((batch) => batch.ops)).toEqual([[remove], [fresh, restore], [remove, fresh, restore]]);
+    doc.transact('delete', () => doc.tombstone('page', 'p'));
+    const release = doc.holdOutbound();
+    doc.transact('undo delete', () => doc.untombstone('page', 'p'));
+    doc.transact('replace after undo', () => {
+      doc.tombstone('page', 'p');
+      doc.untombstone('page', 'p', true);
+    });
+    release();
+    const heldReplacement = sent.at(-1)!.ops;
+    expect(heldReplacement).toEqual([restore, remove, fresh, restore]);
+
+    const { doc: receiver } = client();
+    const original = receiver.incarnationOf('page', 'p');
+    let seq = 1;
+    const deliver = (ops: readonly DocumentOp[]) =>
+      receiver.applyRemote({ seq: ++seq, opId: String(seq), actorId: 'peer', ops });
+    deliver([remove]);
+    deliver([restore]);
+    expect(receiver.incarnationOf('page', 'p')).toBe(original);
+    deliver([remove]);
+    deliver([restore, remove, restore]);
+    expect(receiver.incarnationOf('page', 'p')).toBe(original);
+    deliver([remove]);
+    deliver([fresh, restore]);
+    expect(receiver.isLive('page', 'p')).toBe(true);
+    expect(receiver.incarnationOf('page', 'p')).not.toBe(original);
+    const replacement = receiver.incarnationOf('page', 'p');
+    receiver.applyRemote({ seq, opId: String(seq), actorId: 'peer', ops: [fresh, restore] });
+    expect(receiver.incarnationOf('page', 'p')).toBe(replacement);
+    deliver([remove]);
+    deliver(heldReplacement);
+    expect(receiver.incarnationOf('page', 'p')).not.toBe(replacement);
+    doc.destroy();
+    receiver.destroy();
+  });
+
+  it('remembers a fresh incarnation that finishes deleted only when its tombstone cell wins', () => {
+    const { doc } = client();
+    const remove: DocumentOp = { op: 'tombstone', kind: 'page', id: 'p' };
+    const restore: DocumentOp = { op: 'set', kind: 'page', id: 'p', key: 'sys:tombstone', absent: true };
+    const fresh: DocumentOp = { op: 'set', kind: 'page', id: 'p', key: 'sys:tombstone', value: true };
+    const deliver = (seq: number, ops: DocumentOp[]) =>
+      doc.applyRemote({ seq, opId: String(seq), actorId: 'peer', ops });
+    const incarnation = () => doc.incarnationOf('page', 'p');
+    const original = incarnation();
+    deliver(2, [fresh]);
+    expect(incarnation()).toBe(original);
+    deliver(3, [restore]);
+    deliver(4, [remove, restore, remove]);
+    expect(incarnation()).toBe(original);
+    deliver(5, [fresh, restore, remove]);
+    const replacement = incarnation();
+    expect(replacement).not.toBe(original);
+    expect(doc.isLive('page', 'p')).toBe(false);
+    deliver(5, [fresh, restore, remove]);
+    deliver(4, [fresh, restore]);
+    expect(incarnation()).toBe(replacement);
+    expect(doc.isLive('page', 'p')).toBe(false);
+    deliver(6, [restore]);
+    expect(incarnation()).toBe(replacement);
+    expect(doc.isLive('page', 'p')).toBe(true);
+    doc.destroy();
+  });
+
   it('runs the local write guard before a local transaction, never for server answers', () => {
     const { doc, sent } = client();
     let allowed = false;

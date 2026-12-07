@@ -23,15 +23,11 @@ function readScript(file: string): Script {
 }
 
 describe('action scripts', () => {
-  it('scripts end idle except the variant edit, which measures its last settle', () => {
+  it('every script ends with an idle phase', () => {
     for (const file of readdirSync(DIR).filter((f) => f.endsWith('.json'))) {
       const script = readScript(file);
       const last = script.steps.at(-1);
-      if (file === 'variant-edit.json') {
-        expect(last).toMatchObject({ kind: 'settle', phase: 'warm', maxFrames: 30 });
-      } else {
-        expect(last?.kind, `${file} must end idle`).toBe('idle');
-      }
+      expect(last?.kind, `${file} must end idle`).toBe('idle');
     }
   });
 

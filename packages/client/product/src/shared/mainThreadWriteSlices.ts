@@ -27,7 +27,8 @@ interface PrioritizedScheduler {
   readonly yield?: () => Promise<void>;
 }
 
-function yieldToHost(): Promise<void> {
+/** The next main-thread task, which neither timer clamping nor a hidden tab's throttling delays. */
+export function yieldToHost(): Promise<void> {
   const scheduler = (globalThis as { scheduler?: PrioritizedScheduler })
     .scheduler;
   if (typeof scheduler?.yield === 'function') return scheduler.yield();

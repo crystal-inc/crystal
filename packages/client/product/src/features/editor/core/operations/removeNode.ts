@@ -6,6 +6,7 @@ import { removeNodesPreservingComponentInstances } from '@repo/workspace/operati
 import { AtomicError } from '@repo/workspace';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { TOKEN_GEOMETRY_PROPAGATION } from '@/features/editor/core/tokens/tokenGeometryPropagation';
 import {
   executeOperationAction,
   type WorkspaceOperationContext,
@@ -47,10 +48,12 @@ export async function removeNode(
       doc,
       'Delete',
       (mutation) =>
-        removeNodesPreservingComponentInstances(doc, mutation, {
-          pageId: page.id,
-          nodeIds: input.nodeIds,
-        }),
+        removeNodesPreservingComponentInstances(
+          doc,
+          mutation,
+          { pageId: page.id, nodeIds: input.nodeIds },
+          TOKEN_GEOMETRY_PROPAGATION,
+        ),
       context,
     );
     return { ok: true };

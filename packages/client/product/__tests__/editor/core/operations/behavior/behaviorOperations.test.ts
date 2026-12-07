@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createBehaviorEntry } from '@repo/engine/nodes';
 import { createTestNode } from '@repo/engine/testing';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { WorkspaceDoc } from '@repo/workspace';
@@ -88,6 +89,24 @@ describe('behavior operations', () => {
       error: { code: 'missing-node' },
     });
     expect(doc.undo.undoStackLength).toBe(before);
+  });
+
+  it('removes a broken navigation only while its displayed target is still missing', async () => {
+    const entry = createBehaviorEntry({ kind: 'navigate', navigate: { frameId: 'target' } });
+    graph.updateComponent('r', 'behavior', { entries: [entry] });
+    const input = {
+      nodeId: 'r',
+      entryId: entry.id,
+      expectedWarning: { kind: 'missing-navigate-target', frameId: 'target' } as const,
+    };
+    graph.addNode({ ...createTestNode('frame'), id: 'target' });
+    const before = doc.undo.undoStackLength;
+    expect(await removeBehaviorEntry(input)).toMatchObject({ ok: false, error: { code: 'changed-warning' } });
+    expect(entriesOf('r')).toMatchObject([{ id: entry.id }]);
+    expect(doc.undo.undoStackLength).toBe(before);
+    graph.removeNode('target');
+    expect(await removeBehaviorEntry(input)).toMatchObject({ ok: true });
+    expect(entriesOf('r')).toEqual([]);
   });
 
   it('refuses a slice with the engine decision and writes nothing', async () => {

@@ -50,18 +50,6 @@ export function useAgentQueryCache() {
               agentQueryKeys.sessions(scoped(documentId)),
             );
       },
-      removeUndoableTurn(sessionId: string, turnId: string): void {
-        queryClient.setQueriesData<readonly string[]>(
-          { queryKey: agentQueryKeys.undoableTurns(sessionId) },
-          (current) => current?.filter((id) => id !== turnId),
-        );
-      },
-      refreshUndoableTurns(sessionId: string): Promise<void> {
-        return invalidateQueriesIncludingInFlight(
-          queryClient,
-          agentQueryKeys.undoableTurns(sessionId),
-        );
-      },
     };
   }, [queryClient, documentId, key, service, binding]);
 }

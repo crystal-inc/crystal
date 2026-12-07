@@ -212,6 +212,7 @@ pub struct RenderHost {
     dead: AtomicBool,
     control: Arc<RenderHostControl>,
     render_drive: RenderDrivePolicy,
+    camera_presentation: Option<Arc<super::CameraPresentation>>,
     presentations: Mutex<PresentationTickets>,
 }
 
@@ -282,7 +283,8 @@ impl RenderHost {
     {
         let (tx, rx) = mpsc::channel::<Msg>();
         let display_wake = tx.clone();
-        let (ready_tx, ready_rx) = mpsc::sync_channel::<Result<(), SpawnError>>(1);
+        let (ready_tx, ready_rx) =
+            mpsc::sync_channel::<Result<Option<Arc<super::CameraPresentation>>, SpawnError>>(1);
         let control = Arc::new(RenderHostControl {
             state: Mutex::new(RenderHostControlState {
                 cancel_requested: false,
@@ -324,7 +326,7 @@ impl RenderHost {
                     let mut control = control_state(&thread_control);
                     control.thread_alive = true;
                 }
-                let _ = ready_tx.send(Ok(()));
+                let _ = ready_tx.send(Ok(target.camera_presentation()));
                 run_thread(
                     state,
                     ctx,
@@ -347,13 +349,14 @@ impl RenderHost {
             .map_err(|_| SpawnError)?;
 
         match ready_rx.recv() {
-            Ok(Ok(())) => Ok(Self {
+            Ok(Ok(camera_presentation)) => Ok(Self {
                 tx,
                 join: Mutex::new(Some(join)),
                 lifecycle: Mutex::new(()),
                 dead: AtomicBool::new(false),
                 control,
                 render_drive,
+                camera_presentation,
                 presentations: Mutex::new(PresentationTickets::default()),
             }),
             Ok(Err(error)) => {
@@ -439,7 +442,15 @@ impl RenderHost {
     }
 
     pub fn frame_commit_presented(&self, buf: Vec<u8>) -> Result<Vec<u8>, HostDead> {
-        let _decoded = match frame_commit::decode_frame(&buf) {
+        self.frame_commit_presented_in_camera_scope(buf, 0)
+    }
+
+    pub fn frame_commit_presented_in_camera_scope(
+        &self,
+        buf: Vec<u8>,
+        camera_generation: u32,
+    ) -> Result<Vec<u8>, HostDead> {
+        let decoded = match frame_commit::decode_frame(&buf) {
             Ok(decoded) => decoded,
             Err(code) => {
                 return Ok(crate::trace::FrameCommitReply::terminal(
@@ -450,8 +461,16 @@ impl RenderHost {
                 .to_vec())
             }
         };
+        let camera_scene_replacement = self
+            .camera_presentation
+            .as_ref()
+            .filter(|_| decoded.replaces_scene())
+            .map(|camera| {
+                camera.begin_scene_replacement();
+                (Arc::clone(camera), camera_generation)
+            });
         #[cfg(any(debug_assertions, feature = "input-presentation-probe"))]
-        let context = _decoded.context;
+        let context = decoded.context;
         #[cfg(not(any(debug_assertions, feature = "input-presentation-probe")))]
         let context = None;
         let (presented, presentation) = mpsc::sync_channel(1);
@@ -461,6 +480,7 @@ impl RenderHost {
         } = self.request(|ack| Msg::FrameCommitPresented {
             buf,
             context,
+            camera_scene_replacement,
             ack,
             presented,
         })?;
@@ -758,6 +778,58 @@ impl RenderHost {
         self.send(Msg::SetResourceActive { active })
     }
 
+    pub fn set_camera_presentation_owner(&self, activation: Option<super::CameraActivation>) {
+        if let Some(camera) = &self.camera_presentation {
+            camera.activate(activation);
+        }
+    }
+
+    pub fn set_camera_presentation_pose(
+        &self,
+        activation: super::CameraActivation,
+        sequence: u64,
+        camera_generation: u32,
+        values: [f32; 6],
+    ) {
+        if let Some(camera) = &self.camera_presentation {
+            camera.offer(activation, sequence, camera_generation, values);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn acknowledge_camera_gesture(
+        &self,
+        owner: super::CameraActivation,
+        camera_generation: u32,
+        intent: u64,
+        through: f64,
+        values: [f32; 6],
+    ) -> bool {
+        self.camera_presentation.as_ref().is_some_and(|camera| {
+            camera.acknowledge_gesture(owner, camera_generation, intent, through, values)
+        })
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn offer_camera_gesture_motion(
+        &self,
+        owner: super::CameraActivation,
+        camera_generation: u32,
+        at: f64,
+        motion: super::CameraMotion,
+    ) -> bool {
+        self.camera_presentation.as_ref().is_some_and(|camera| {
+            camera.offer_gesture_motion(owner, camera_generation, at, motion)
+        })
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn cancel_camera_gesture(&self, owner: super::CameraActivation, camera_generation: u32) {
+        if let Some(camera) = &self.camera_presentation {
+            camera.cancel_gesture(owner, camera_generation);
+        }
+    }
+
     /// Enqueue an experimental target in the normal FIFO; success means only
     /// accepted by the host channel, not applied, rendered, presented or freed.
     #[cfg(feature = "test-seams")]
@@ -1048,6 +1120,7 @@ mod tests {
             }),
             render_drive: RenderDrivePolicy::Autonomous,
             presentations: Mutex::new(PresentationTickets::default()),
+            camera_presentation: None,
         });
         let shutting_down = Arc::clone(&host);
         let shutdown = std::thread::spawn(move || shutting_down.shutdown());

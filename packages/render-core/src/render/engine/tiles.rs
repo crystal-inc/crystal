@@ -140,11 +140,21 @@ pub(super) fn start_settle_retile(state: &mut RenderState) {
         .collect();
     let snapshots: Vec<_> = outgoing
         .into_iter()
-        .map(|tile| (tile, state.textures.get_mut(tile).map(|surface| surface.image_snapshot())))
+        .map(|tile| {
+            let surface = state.textures.get_mut(tile);
+            #[cfg(all(target_os = "macos", feature = "metal"))]
+            let surface = {
+                let mut surface = surface;
+                state.zoom_preview.retire(tile, outgoing_factor, surface.as_deref_mut());
+                surface
+            };
+            (tile, surface.map(Surface::image_snapshot))
+        })
         .collect();
     state
         .retained_prev
         .push_generation(outgoing_factor, snapshots);
+    state.sync_tile_pool_target();
 
     // B3: clamp to the giant-tile floor so an extreme zoom-out bakes bounded-coverage
     // tiles (the blit stretches them down) instead of scene-spanning monsters.

@@ -500,7 +500,9 @@ pub(super) fn paint_tile_batch_with_effects(
         return TileBatchPaint::Complete;
     }
 
-    let plan = RegionPaintPlan::new(&relevant, pool);
+    let plan = RegionPaintPlan::for_tile(
+        &relevant, pool, modifiers, origin, (tiles_w as u32, tiles_h as u32), bucket, factor,
+    );
     prepare_region_with_bleed(scratch, bucket, true);
     let next_unit = paint_region_root_slice(
         scratch.canvas(),
@@ -986,6 +988,12 @@ pub(super) fn time_compose_passes(
         let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(
             crate::diagnostics::functions::Function::ComposeSubmit,
         );
+        #[cfg(all(debug_assertions, target_os = "macos"))]
+        crate::diagnostics::native_interval::measure(
+            || state.ctx.flush_and_submit(),
+            |sample, interval| sample.compose_submit = interval,
+        );
+        #[cfg(not(all(debug_assertions, target_os = "macos")))]
         state.ctx.flush_and_submit();
     }
     crate::metrics::with_metrics(|m| m.flush_submit_us = crate::metrics::elapsed_us(t));
@@ -1373,6 +1381,8 @@ pub(super) fn blit_visible(
     // Linear sampling so a stretched stale tile is smoothly interpolated rather
     // than blocky during the (brief) window before the crisp re-bake lands.
     let sampling = SamplingOptions::from(FilterMode::Linear);
+    #[cfg(all(target_os = "macos", feature = "metal"))]
+    super::zoom_preview::draw(state, &vp, sampling);
 
     // Order: stale (factor ≠ current) tiles first as the blurry backdrop, then
     // current-factor tiles on top so re-baked tiles sharpen the view progressively.
@@ -2008,7 +2018,9 @@ fn paint_filtered_batch(
     let (w, h) = batch.dimensions();
     let bucket = region.bucket;
     let relevant = region.into_relevant(pool);
-    let plan = RegionPaintPlan::new(&relevant, pool);
+    let plan = RegionPaintPlan::for_tile(
+        &relevant, pool, modifiers, batch.origin(), (w as u32, h as u32), bucket, viewport.factor(),
+    );
     // A resumable target belongs to this job: another bleed bake cannot overwrite
     // its partially painted prefix while this job is waiting for GPU admission.
     prepare_region_with_bleed(&mut scratch, bucket, true);

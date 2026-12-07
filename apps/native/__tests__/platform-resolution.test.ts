@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { resolvedPlatformProbe } from '@/platform/probe';
-import { nativeDevServer, nativePlatformTarget } from '../vite.config';
+import { nativePlatformTarget } from '../nativeResolution';
+import { nativeDevServer } from '../scripts/dev/devFrontend';
 
 declare const __NATIVE_PLATFORM_PROBE__: 'tauri';
 

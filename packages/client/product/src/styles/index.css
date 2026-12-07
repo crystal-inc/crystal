@@ -149,27 +149,6 @@
   }
 }
 
-/* The selection is deliberately quieter than the shared glass bar/chat surfaces. */
-[data-native-toolbar-glass='selection'] {
-  background: color-mix(in srgb, var(--foreground) 10%, transparent);
-}
-
-/* AppKit is installed behind the transparent webview before CSS glass clears,
-   so unsupported platforms never flash a transparent toolbar. Only the three
-   AppKit-owned surfaces clear; interactive child hover/pressed fills remain. */
-[data-native-toolbar-glass-mode]
-  :is(
-    [data-native-toolbar-glass='bar'],
-    [data-native-toolbar-glass='selection'],
-    [data-native-toolbar-glass='auxiliary']
-  ) {
-  background: transparent !important;
-  border-color: transparent !important;
-  box-shadow: none !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-}
-
 @layer base {
   /* Browser-provided focus outlines use the same neutral ink as our controls. */
   :focus-visible {

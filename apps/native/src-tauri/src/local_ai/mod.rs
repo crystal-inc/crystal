@@ -124,22 +124,49 @@ pub async fn local_ai_browser_response(webview: tauri::Webview, request_token: S
     Ok(())
 }
 
-/// The editor's one answer to an `editor-request` the helper pushed on the document
-/// subscription: exactly one of `result` and `error` (the helper validates their shape).
-fn editor_response_payload(request_token: String, result: Value, error: Value) -> Result<Value, String> {
-    if request_token.is_empty() || request_token.len() > 512 || result.is_null() == error.is_null() {
-        return Err("LOCAL_AGENT_INVALID_EDITOR_RESPONSE".into());
-    }
-    Ok(json!({"kind":"editor-response","requestToken":request_token,"result":result,"error":error}))
+/// A dev WebView can still send the original named arguments after switching frontend branches.
+fn named_editor_response(
+    body: &Value,
+) -> Result<(String, Option<String>, process::EditorAnswer, Vec<u8>), String> {
+    const INVALID: &str = "LOCAL_AGENT_INVALID_EDITOR_RESPONSE";
+    let token = body.get("requestToken").and_then(Value::as_str).ok_or(INVALID)?;
+    let library_id = match body.get("libraryId") {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(value.as_str().ok_or(INVALID)?.to_owned()),
+    };
+    let result = body.get("result").ok_or(INVALID)?;
+    let error = body.get("error").ok_or(INVALID)?;
+    let (answer, value) = match (result.is_null(), error.is_null()) {
+        (false, true) => (process::EditorAnswer::Result, result),
+        (true, false) => (process::EditorAnswer::Error, error),
+        _ => return Err(INVALID.into()),
+    };
+    let bytes = serde_json::to_vec(value).map_err(|_| INVALID)?;
+    Ok((token.to_owned(), library_id, answer, bytes))
 }
 
+/// The editor's one answer to an `editor-request`. Raw JSON preserves the
+/// fast path for a whole-document result while the dev bridge accepts named args.
 #[tauri::command]
-pub async fn local_agent_editor_response(webview: tauri::Webview, request_token: String, library_id: Option<String>, result: Value, error: Value, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
+pub async fn local_agent_editor_response(webview: tauri::Webview, request: tauri::ipc::Request<'_>, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
     crate::browser::trusted_caller(&webview)?;
-    let mut payload = editor_response_payload(request_token, result, error)?;
-    state.editor_response_entered(payload["requestToken"].as_str().unwrap_or(""));
-    if let Some(id) = library_id { payload["libraryId"] = json!(id); }
-    expect_kind(&state, payload, "ok").await?;
+    let (token, library_id, answer, json) = match request.body() {
+        tauri::ipc::InvokeBody::Json(body) => named_editor_response(body)?,
+        tauri::ipc::InvokeBody::Raw(json) => {
+            let header = |name: &str| request.headers().get(name).and_then(|value| value.to_str().ok());
+            let token = header("x-crystal-request-token").ok_or("LOCAL_AGENT_INVALID_EDITOR_RESPONSE_TOKEN")?;
+            let library_id = header("x-crystal-library-id").map(str::to_owned);
+            let answer = match header("x-crystal-answer") {
+                Some("result") => process::EditorAnswer::Result,
+                Some("error") => process::EditorAnswer::Error,
+                _ => return Err("LOCAL_AGENT_INVALID_EDITOR_RESPONSE_ANSWER".into()),
+            };
+            (token.to_owned(), library_id, answer, json.clone())
+        }
+    };
+    state.editor_response_entered(&token);
+    let result = state.editor_response(token, library_id, answer, json).await?;
+    if result["kind"] != "ok" { return Err("LOCAL_AI_INVALID_RESPONSE".into()); }
     Ok(())
 }
 
@@ -282,39 +309,69 @@ mod tests {
 
     #[test]
     fn editor_response_carries_exactly_one_answer() {
+        use super::process::{editor_response_frame, EditorAnswer};
         use serde_json::{json, Value};
+        let frame = |token: &str, library: Option<&str>, answer, text: &str| {
+            editor_response_frame("r", token, library, answer, text.as_bytes())
+                .map(|(_, bytes)| serde_json::from_slice::<Value>(&bytes).unwrap())
+        };
         let result = json!({"op":"geometry","boxes":[],"textExtents":[],"substitutedFontIds":[],"diagnostics":[]});
         let error = json!({"code":"failed","detail":"boom"});
+        let sent = frame("t-1", None, EditorAnswer::Result, &result.to_string()).unwrap();
+        super::protocol::validate_frame(&sent).unwrap();
         assert_eq!(
-            super::editor_response_payload("t-1".into(), result.clone(), Value::Null).unwrap(),
-            json!({"kind":"editor-response","requestToken":"t-1","result":result,"error":null}),
+            sent,
+            json!({"version":1,"requestId":"r","sequence":0,"payload":{"kind":"editor-response","requestToken":"t-1","result":result,"error":null}}),
         );
         assert_eq!(
-            super::editor_response_payload("t-1".into(), Value::Null, error.clone()).unwrap(),
-            json!({"kind":"editor-response","requestToken":"t-1","result":null,"error":error}),
+            frame("t-1", Some("lib"), EditorAnswer::Error, &error.to_string()).unwrap()["payload"],
+            json!({"kind":"editor-response","requestToken":"t-1","libraryId":"lib","result":null,"error":error}),
         );
-        for (token, result, error) in [
-            ("t", Value::Null, Value::Null),
-            ("t", result.clone(), error.clone()),
-            ("", result.clone(), Value::Null),
-        ] {
-            assert!(super::editor_response_payload(token.into(), result, error).is_err());
+        for (token, text) in [("t", "null"), ("t", ""), ("t", "{\"a\":1} {"), ("t", "{\"a\":"), ("", "{}")] {
+            assert!(frame(token, None, EditorAnswer::Result, text).is_err(), "{token:?} {text:?}");
         }
-        assert!(super::editor_response_payload("x".repeat(513), result, Value::Null).is_err());
+        assert!(frame(&"x".repeat(513), None, EditorAnswer::Result, "{}").is_err());
+        // A raw line break between tokens would end the helper's frame early.
+        assert!(frame("t", None, EditorAnswer::Result, "{\n\"a\":1}").is_err());
+        assert!(frame("t", None, EditorAnswer::Result, "{\"a\":1}\r").is_err());
+        assert!(frame("t", None, EditorAnswer::Result, "{\"a\":\"x\\ny\"}").is_ok());
+        // The token and library id are escaped, never spliced.
+        let quoted = frame("a\"b", Some("c\\d"), EditorAnswer::Result, "{}").unwrap();
+        assert_eq!(quoted["payload"]["requestToken"], "a\"b");
+        assert_eq!(quoted["payload"]["libraryId"], "c\\d");
+    }
+
+    #[test]
+    fn named_editor_response_uses_the_same_helper_frame() {
+        use super::{named_editor_response, process::editor_response_frame};
+        use serde_json::{json, Value};
+
+        let body = json!({
+            "requestToken": "t-1", "libraryId": "lib-1", "result": null,
+            "error": {"code": "failed", "detail": "line one\nline two"},
+        });
+        let (token, library, answer, bytes) = named_editor_response(&body).unwrap();
+        let (_, sent) = editor_response_frame("r", &token, library.as_deref(), answer, &bytes).unwrap();
+        let frame = serde_json::from_slice::<Value>(&sent).unwrap();
+        assert_eq!(frame["payload"]["requestToken"], body["requestToken"]);
+        assert_eq!(frame["payload"]["libraryId"], body["libraryId"]);
+        assert_eq!(frame["payload"]["error"], body["error"]);
+        assert!(frame["payload"]["result"].is_null());
+
+        let mut double = body.clone();
+        double["result"] = json!({"op": "geometry"});
+        assert!(named_editor_response(&double).is_err());
+        assert!(named_editor_response(&json!({"requestToken": "t-1"})).is_err());
     }
 
     #[test]
     fn a_rendered_look_fits_one_helper_frame() {
-        use serde_json::{json, Value};
+        use super::process::{editor_response_frame, EditorAnswer};
+        use serde_json::json;
         // A 24 MiB PNG (the contract's cap) is ~32 MiB of base64, well under the frame cap.
         let png = "A".repeat(32 * 1024 * 1024);
-        let payload = super::editor_response_payload(
-            "t".into(),
-            json!({"op":"render","ok":true,"pngBase64":png}),
-            Value::Null,
-        ).unwrap();
-        let frame = json!({"version":1,"requestId":"r","sequence":0,"payload":payload});
-        super::protocol::validate_frame(&frame).unwrap();
-        assert!(serde_json::to_vec(&frame).unwrap().len() < super::protocol::MAX_FRAME_BYTES);
+        let text = json!({"op":"render","ok":true,"pngBase64":png}).to_string();
+        let (_, frame) = editor_response_frame("r", "t", None, EditorAnswer::Result, text.as_bytes()).unwrap();
+        assert!(frame.len() < super::protocol::MAX_FRAME_BYTES);
     }
 }

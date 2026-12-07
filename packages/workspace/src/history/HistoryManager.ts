@@ -30,15 +30,30 @@
  * not removed while another writer's content written during the action
  * survives inside it — the remote node on a page the action added, the text a
  * peer typed into a body it created. What the action itself wrote in there
- * still goes. Foreign writes are observed only while an action is open
- * ({@link recordForeign}); they also re-base the action's steps, so a key a
- * peer wrote during the action is rolled back to the peer's value, never past
- * it. Another tracked writer's entries (typing) are left in place, and the
- * action's steps roll back to that writer's values in the same way.
+ * still goes. Another tracked writer's entries (typing) are left in place.
+ * What the action wrote to properties is taken back by their timelines
+ * (below): a value a peer or another writer stored during the action stays.
  *
  * A held action ({@link HistoryManager.holdAction}) is background work kept
- * off both stacks until it lands as one new entry on top; an action open
- * meanwhile sees its writes as another writer's.
+ * off both stacks until it lands as one new entry; an action open meanwhile
+ * sees its writes as another writer's.
+ *
+ * Write timelines: while an atomic or held action is open, the writes of
+ * several entries to one property interleave in time in an order their
+ * places on the stack do not tell (an action can write over newer typing).
+ * One `before` per entry cannot describe that, so
+ * for every property written meanwhile history keeps the order of the writes
+ * ({@link Timeline}): each entry's latest write, in time order, over the value
+ * no entry can take back any more. Undoing or redoing an entry removes or
+ * restores only its own writes; the property takes the newest remaining
+ * write, or that base. Rolling back an action removes its writes for good.
+ * Writes outside history (a peer's, a discarded held action's, an entry
+ * trimmed off the bottom) are permanent: one replaces the base and makes
+ * every earlier write irrelevant, and a value the store holds that the
+ * timeline does not expect is such a write ("theirs wins"). Timelines are
+ * released with the entries they describe; one holding a single entry's
+ * write is dropped when the last action settles, as that entry's own step
+ * says the same. Properties without a timeline undo by their steps.
  *
  * Retention: a batch may carry store resources kept alive for a later undo
  * (removed content). They follow the action — an undone entry hands them to
@@ -47,7 +62,7 @@
  * (redo invalidated, rolled back, found dead) hands them to the newest
  * remaining undo entry instead, because an OLDER entry may still name an
  * incarnation the store reaches through them; that entry outlives every
- * older one.
+ * older one. Redo contains entries transferred from the bounded undo stack.
  */
 
 import {
@@ -62,12 +77,15 @@ import {
   type HistoryStep,
   type HistoryTarget,
   type InstanceRestore,
+  type PropertyStep,
   type TextChange,
   type TextChangeMerger,
 } from '@repo/engine/history';
 
 export const HISTORY_LIMIT = 100;
 export const CAPTURE_TIMEOUT = 500;
+/** Outside writes kept before keys history no longer follows are pruned. */
+const OUTSIDE_WRITES_LIMIT = 4096;
 
 /** A reversible change to state outside the document, carried by an entry. */
 export interface HistoryEffect {
@@ -96,9 +114,40 @@ interface MutableEntry extends HistoryEntry {
   localOnly: boolean;
   /** Store resources this entry's lineage keeps alive. */
   retained: HistoryRetention[];
-  /** Step index → the value a rollback restores instead of `before`: what
-   * another tracked writer stored under the action's write. */
-  rollbackBefore?: Map<number, unknown>;
+  /** Shared with this entry's undo and redo counterparts. */
+  lineage: Lineage;
+}
+
+/** One action's identity in the write timelines (see {@link Timeline}). */
+interface Lineage {
+  /** Its writes count: its entry is on the undo stack, or it is held. */
+  active: boolean;
+  /** An entry overwritten by a held import still counts as its own undo step. */
+  readonly background: boolean;
+  /** Left history: its writes were made permanent or removed. */
+  retired: boolean;
+  /** The live entry carrying it (for pruning a single-writer timeline). */
+  entry: MutableEntry | null;
+  readonly timelines: Set<Timeline>;
+  /** Property keys it is the first writer of (`firstWriters`), released with it. */
+  readonly firstWritten: Set<string>;
+}
+
+/**
+ * The writes to one property, in the order they were made (see the module
+ * comment). Each lineage keeps only its latest write: whenever it is active
+ * that write is newer than its earlier ones, and when inactive none of them
+ * count. A permanent write empties `writes` into `base`, as it is newer than
+ * all of them and always counts.
+ */
+interface Timeline {
+  readonly key: string;
+  base: unknown;
+  readonly writes: Array<{ readonly lineage: Lineage; readonly value: unknown }>;
+  /** Live lineages that wrote the property while it had this timeline,
+   * including those a permanent write shadowed: their undo changes nothing
+   * here. Any other lineage wrote it before the timeline began. */
+  readonly seen: Set<Lineage>;
 }
 
 type ForeignRecord =
@@ -130,7 +179,7 @@ interface ForeignWrites {
 export interface HistoryScope {
   readonly label: string | undefined;
   readonly origin: unknown;
-  readonly baselineUndoLength: number;
+  baselineUndoLength: number;
   /** Origins whose writes are the action's own: its origin and the host's. */
   readonly members: ReadonlySet<unknown>;
   /** The entry the action writes into, once it has one. */
@@ -139,8 +188,6 @@ export interface HistoryScope {
   readonly entries: Set<MutableEntry>;
   /** When another tracked writer last wrote during the action. */
   otherLastChange: number;
-  /** Another writer's entry → its step keys whose `before` the action wrote. */
-  overAction?: Map<MutableEntry, Set<string>>;
   readonly detachedRedo: MutableEntry[];
   settled: boolean;
   /** Entities the action created: foreign writes matter to rollback only
@@ -159,6 +206,8 @@ type HistoryListener = (event: HistoryEvent) => void;
 
 export interface HistoryManagerOptions {
   readonly mergeText: TextChangeMerger;
+  /** Compares the incarnations of successive writes while recording. */
+  readonly target: Pick<HistoryTarget, 'sameInstance'>;
   readonly now?: () => number;
   readonly captureTimeout?: number;
   readonly limit?: number;
@@ -168,6 +217,11 @@ export interface HistoryManagerOptions {
 interface InvertRules {
   /** Keep an entity the steps created when foreign content lives in it. */
   readonly keeps?: (entity: HistoryEntityPath) => boolean;
+  /** The lineages this inversion removes or restores (their `active` flips),
+   * and the lineages that wrote step `index`: properties with a timeline
+   * are decided by it. */
+  readonly flip: ReadonlySet<Lineage>;
+  readonly ownerOf: (index: number) => Lineage;
 }
 
 let nextEntryId = 0;
@@ -178,11 +232,14 @@ function labelOf(origin: unknown): string | undefined {
   return typeof label === 'string' && label.length > 0 ? label : undefined;
 }
 
+function propertyKey(entity: HistoryEntityPath, key: string): string {
+  return `p\u0002${entityPathKey(entity)}\u0002${key}`;
+}
+
 function stepKey(step: HistoryStep): string {
-  const entity = entityPathKey(step.entity);
   return step.kind === 'property'
-    ? `p\u0002${entity}\u0002${step.key}`
-    : `${step.kind === 'lifecycle' ? 'l' : 't'}\u0002${entity}`;
+    ? propertyKey(step.entity, step.key)
+    : `${step.kind === 'lifecycle' ? 'l' : 't'}\u0002${entityPathKey(step.entity)}`;
 }
 
 function releaseAll(retained: readonly HistoryRetention[]): void {
@@ -208,17 +265,37 @@ export class HistoryManager {
   private scope: HistoryScope | null = null;
   /** Collects the store's record of the writes an undo/redo is making. */
   private counterpart: MutableEntry | null = null;
+  /** Values the last inversion found over its steps' writes (null: one a
+   * writer outside history is known to have left). */
+  private overwrites: Array<{ key: string; value: unknown } | null> = [];
+  /** Property step key → the value a writer outside history (a peer, the
+   * agent) last wrote there, kept only for keys history still follows. */
+  private readonly outsideWrites = new Map<string, unknown>();
+  /** Property step key → its write timeline. */
+  private readonly timelines = new Map<string, Timeline>();
+  /** Held actions open (see `recording`) → the entry each writes into. */
+  private readonly openHolds = new Map<object, () => MutableEntry | undefined>();
+  /** Timelines started while actions were open, pruned when the last one
+   * settles. */
+  private readonly startedTimelines = new Set<Timeline>();
+  /** While actions are open: property step key → the one action that wrote
+   * it so far (no timeline yet). */
+  private readonly firstWriters = new Map<string, Lineage>();
+  /** Peer writes storing the value the open action left (`notePeerHold`). */
+  private peerHolds: Lineage | null = null;
   private readonly listeners = {
     added: new Set<HistoryListener>(),
     popped: new Set<HistoryListener>(),
   };
   private readonly mergeText: TextChangeMerger;
+  private readonly target: HistoryManagerOptions['target'];
   private readonly now: () => number;
   private readonly captureTimeout: number;
   private readonly limit: number;
 
   constructor(options: HistoryManagerOptions) {
     this.mergeText = options.mergeText;
+    this.target = options.target;
     this.now = options.now ?? (() => Date.now());
     this.captureTimeout = options.captureTimeout ?? CAPTURE_TIMEOUT;
     this.limit = options.limit ?? HISTORY_LIMIT;
@@ -255,14 +332,15 @@ export class HistoryManager {
             ? top
             : null
         : null;
-    let dest: MutableEntry;
+    this.forgetOutsideWrites(batch.steps);
     if (target) {
-      dest = target;
+      this.noteWrites(target, batch.steps);
       this.appendSteps(target, batch.steps);
       if (batch.retention) target.retained.push(batch.retention);
       target.localOnly = false;
     } else {
-      const entry = (dest = this.createEntry(batch.origin));
+      const entry = this.createEntry(batch.origin);
+      this.noteWrites(entry, batch.steps);
       this.appendSteps(entry, batch.steps);
       if (batch.retention) entry.retained.push(batch.retention);
       this.undoStack.push(entry);
@@ -276,9 +354,9 @@ export class HistoryManager {
     this.lastChange = now;
     if (scope && !member) {
       scope.otherLastChange = now;
-      this.noteOtherWriter(scope, dest, batch.steps);
+      // What another writer wrote keeps entities alive through a rollback.
+      for (const step of batch.steps) this.rememberForeign(scope, step);
     } else if (scope) {
-      this.reachUnderOthers(scope, dest, batch.steps);
       for (const step of batch.steps)
         if (step.kind === 'lifecycle' && step.after !== null)
           scope.created.add(entityPathKey(step.entity));
@@ -289,6 +367,7 @@ export class HistoryManager {
 
   /** Record a transaction this manager wrote (an undo/redo or a rollback). */
   recordHistory(batch: HistoryBatch): void {
+    this.forgetOutsideWrites(batch.steps);
     const counterpart = this.counterpart;
     if (!counterpart) {
       // A rollback's own writes are never undone again.
@@ -302,6 +381,7 @@ export class HistoryManager {
   /** Fold a write completing an edit into the newest entry whose value it replaces. */
   recordFollowUp(batch: HistoryBatch): void {
     const steps = batch.steps.filter((step) => step.kind === 'property');
+    this.forgetOutsideWrites(steps);
     const claims = (entry: MutableEntry, step: HistoryStep): boolean => {
       const at = entry.index.get(stepKey(step));
       const written = at === undefined ? undefined : entry.steps[at];
@@ -314,6 +394,7 @@ export class HistoryManager {
     for (let at = this.undoStack.length - 1; at >= 0; at -= 1) {
       const entry = this.undoStack[at]!;
       if (!steps.some((step) => claims(entry, step))) continue;
+      this.noteWrites(entry, steps);
       this.appendSteps(entry, steps);
       if (batch.retention) entry.retained.push(batch.retention);
       return;
@@ -322,121 +403,58 @@ export class HistoryManager {
   }
 
   /**
-   * Record another writer's transaction (a peer, the server). Only consulted
-   * while an atomic action is open: it re-bases the action's steps on what
-   * the writer stored, and remembers what it wrote so a rollback keeps it.
+   * Record another writer's transaction (a peer, the server): its writes to
+   * properties with a timeline are permanent, and while an atomic action is
+   * open what it wrote keeps entities alive through a rollback.
    */
   recordForeign(batch: HistoryBatch): void {
     batch.retention?.release();
+    this.noteOutsideWrites(batch.steps);
+    this.noteForeign(batch.steps);
     this.observeForeign(batch.steps);
+  }
+
+  private noteOutsideWrites(steps: readonly HistoryStep[]): void {
+    for (const step of steps) {
+      if (step.kind !== 'property') continue;
+      const key = stepKey(step);
+      if (this.followsProperty(key)) this.outsideWrites.set(key, step.after);
+    }
+    // Bounded: forget keys no entry or timeline follows any more.
+    if (this.outsideWrites.size > OUTSIDE_WRITES_LIMIT)
+      for (const key of this.outsideWrites.keys())
+        if (!this.followsProperty(key)) this.outsideWrites.delete(key);
+  }
+
+  /** This client wrote over these properties: an outside writer's value is
+   * no longer theirs to have left. */
+  private forgetOutsideWrites(steps: readonly HistoryStep[]): void {
+    if (this.outsideWrites.size === 0) return;
+    for (const step of steps)
+      if (step.kind === 'property') this.outsideWrites.delete(stepKey(step));
+  }
+
+  /** Can a write to this property still change what undo, redo or a
+   * rollback does? */
+  private followsProperty(key: string): boolean {
+    if (this.timelines.has(key) || this.firstWriters.has(key)) return true;
+    for (const entry of this.undoStack) if (entry.index.has(key)) return true;
+    for (const entry of this.redoStack) if (entry.index.has(key)) return true;
+    return false;
+  }
+
+  /**
+   * Which properties a foreign transaction must be recorded for, or null for
+   * everything (an open action also keeps what peers create inside it).
+   */
+  foreignWriteFilter(): ((entity: HistoryEntityPath, key: string) => boolean) | null {
+    if (this.scope) return null;
+    return (entity, key) => this.followsProperty(propertyKey(entity, key));
   }
 
   private observeForeign(steps: readonly HistoryStep[]): void {
     const scope = this.scope;
-    if (!scope) return;
-    for (const step of steps) {
-      const key = stepKey(step);
-      if (step.kind === 'property') {
-        for (
-          let index = scope.baselineUndoLength;
-          index < this.undoStack.length;
-          index += 1
-        ) {
-          const entry = this.undoStack[index]!;
-          const at = entry.index.get(key);
-          if (at === undefined) continue;
-          const local = entry.steps[at]!;
-          if (local.kind === 'property')
-            entry.steps[at] = { ...local, before: step.after };
-          entry.rollbackBefore?.delete(at);
-        }
-      }
-      this.rememberForeign(scope, step);
-    }
-  }
-
-  /**
-   * Another tracked writer (typing) wrote during the action. Its entry is
-   * its own, so undo takes it back on its own; a rollback of the action
-   * must still leave what it wrote: the action's steps over the same keys
-   * roll back to its value, and what it wrote keeps entities alive.
-   */
-  private noteOtherWriter(
-    scope: HistoryScope,
-    own: MutableEntry,
-    steps: readonly HistoryStep[],
-  ): void {
-    for (const step of steps) {
-      this.rememberForeign(scope, step);
-      if (step.kind !== 'property') continue;
-      const key = stepKey(step);
-      let overwritesAction = false;
-      for (const entry of scope.entries) {
-        const at = entry.index.get(key);
-        if (at === undefined) continue;
-        const action = entry.steps[at]!;
-        if (
-          action.kind === 'property' &&
-          historyValuesEqual(action.after, step.before)
-        )
-          overwritesAction = true;
-        (entry.rollbackBefore ??= new Map()).set(at, step.after);
-      }
-      if (!overwritesAction) continue;
-      // The writer's step over a value the action wrote starts at that
-      // value, also when it coalesced into an earlier write of the same
-      // run: undoing it alone must not reach back past the action.
-      const at = own.index.get(key)!;
-      const merged = own.steps[at]!;
-      if (merged !== step && merged.kind === 'property')
-        own.steps[at] = { ...merged, before: step.before };
-      // Once the action is rolled back, undoing the writer restores what
-      // the action replaced, not the action's value.
-      const overAction = (scope.overAction ??= new Map());
-      let keys = overAction.get(own);
-      if (!keys) overAction.set(own, (keys = new Set()));
-      keys.add(key);
-    }
-  }
-
-  /**
-   * The action wrote over a value another writer's entry above the action's
-   * produced (the action's entry is older, its write newer). That entry is
-   * undone first and finds its value gone, so undoing the action restores
-   * what was there before that writer; a rollback, which leaves the writer's
-   * entry, still restores the writer's value.
-   */
-  private reachUnderOthers(
-    scope: HistoryScope,
-    own: MutableEntry,
-    steps: readonly HistoryStep[],
-  ): void {
-    const from = this.undoStack.lastIndexOf(own) + 1;
-    if (from === 0 || from === this.undoStack.length) return;
-    for (const step of steps) {
-      if (step.kind !== 'property') continue;
-      const key = stepKey(step);
-      const at = own.index.get(key)!;
-      if (own.steps[at] !== step) continue;
-      let lowest: HistoryStep | undefined;
-      let newest: HistoryStep | undefined;
-      for (let index = from; index < this.undoStack.length; index += 1) {
-        const entry = this.undoStack[index]!;
-        if (scope.entries.has(entry)) continue;
-        const other = entry.index.get(key);
-        if (other === undefined) continue;
-        lowest ??= entry.steps[other];
-        newest = entry.steps[other];
-      }
-      if (
-        lowest?.kind !== 'property' ||
-        newest?.kind !== 'property' ||
-        !historyValuesEqual(newest.after, step.before)
-      )
-        continue;
-      own.steps[at] = { ...step, before: lowest.before };
-      (own.rollbackBefore ??= new Map()).set(at, step.before);
-    }
+    if (scope) for (const step of steps) this.rememberForeign(scope, step);
   }
 
   private rememberForeign(scope: HistoryScope, step: HistoryStep): void {
@@ -500,6 +518,435 @@ export class HistoryManager {
     }
   }
 
+  // --- write timelines ---------------------------------------------------
+
+  /**
+   * `entry` (before its steps merge `steps` in) writes these properties:
+   * append each write to its timeline, starting one while an action is open
+   * once a second writer meets the property. A `before` the timeline does
+   * not expect was left by a writer outside history, permanently. A held
+   * action writing over entries' writes starts a timeline with them,
+   * however long before it they were made: undoing or redoing them while it
+   * is held must still count once it lands.
+   */
+  private noteWrites(
+    entry: MutableEntry,
+    steps: readonly HistoryStep[],
+    held = false,
+  ): void {
+    if (!this.recording && this.timelines.size === 0) return;
+    const lineage = entry.lineage;
+    // History stopped following this action (cleared while it was held).
+    if (lineage.retired) return;
+    for (const step of steps) {
+      if (step.kind !== 'property') continue;
+      const key = stepKey(step);
+      // A write storing the value already there (Yjs reports one) takes no
+      // place of its own: it would hide the writes under it. It moves only
+      // its action's own write.
+      const equal = historyValuesEqual(step.before, step.after);
+      let timeline = this.timelines.get(key);
+      if (!timeline) {
+        if (!this.recording || equal) continue;
+        // One action's writes alone are what its own step says.
+        const first = this.firstWriters.get(key);
+        if (first && !first.retired && first !== lineage)
+          timeline = this.startTimeline(key, first, step.before, lineage)!;
+        else {
+          // A held action meets the entries' writes it writes over.
+          const stacked =
+            held && !first ? this.startTimeline(key, undefined, step.before, lineage) : undefined;
+          if (!stacked) {
+            this.firstWriters.set(key, lineage);
+            lineage.firstWritten.add(key);
+            continue;
+          }
+          timeline = stacked;
+        }
+      }
+      // It moves the action's own write only when that write is the one
+      // counting: over another writer's value it would hide that writer,
+      // and the action's step does not take it in either (`appendSteps`).
+      if (equal) {
+        const counting = this.countingWrite(timeline);
+        if (counting < 0 || timeline.writes[counting]!.lineage !== lineage) {
+          if (!historyValuesEqual(step.before, this.timelineValue(timeline)))
+            this.settleTimeline(timeline, step.before);
+          continue;
+        }
+      }
+      if (!timeline.seen.has(lineage)) {
+        // The entry wrote the property before its timeline began, and that
+        // value is the base: it is the entry's, so the base is what it replaced.
+        const at = entry.index.get(key);
+        const previous = at === undefined ? undefined : entry.steps[at];
+        if (
+          previous?.kind === 'property' &&
+          historyValuesEqual(previous.after, timeline.base)
+        )
+          timeline.base = previous.before;
+      }
+      if (!historyValuesEqual(step.before, this.timelineValue(timeline)))
+        this.settleTimeline(timeline, step.before);
+      this.placeWrite(timeline, lineage, step.after, 'last');
+    }
+  }
+
+  /** A writer outside history wrote these properties: permanently. */
+  private noteForeign(steps: readonly HistoryStep[]): void {
+    if (this.timelines.size === 0 && this.firstWriters.size === 0) return;
+    for (const step of steps) {
+      if (step.kind !== 'property') continue;
+      const key = stepKey(step);
+      let timeline = this.timelines.get(key);
+      // Leaving the value history expects hides nothing under it.
+      if (
+        timeline
+          ? historyValuesEqual(step.after, this.timelineValue(timeline))
+          : historyValuesEqual(step.before, step.after)
+      ) {
+        // Over the open action's own write it still re-bases a rollback:
+        // that never writes past a peer's write made during the action.
+        if (this.leftByOpenAction(key, timeline))
+          this.notePeerHold(key, timeline, step);
+        continue;
+      }
+      if (!timeline) {
+        // Over an action's write, it is newer than that write.
+        const first = this.firstWriters.get(key);
+        if (!first || first.retired) continue;
+        timeline = this.startTimeline(key, first, step.before)!;
+      }
+      this.settleTimeline(timeline, step.after);
+    }
+  }
+
+  /**
+   * A peer stored the value the open action's write left. Undo judges by
+   * what the store holds, so it takes no place for undo: the write counts
+   * only for this action's rollback, which makes it permanent
+   * ({@link settlePeerHolds}).
+   */
+  private notePeerHold(
+    key: string,
+    timeline: Timeline | undefined,
+    step: PropertyStep,
+  ): void {
+    if (!timeline) {
+      const first = this.firstWriters.get(key);
+      if (!first) return;
+      timeline = this.startTimeline(key, first, step.before)!;
+    }
+    this.peerHolds ??= {
+      active: true,
+      background: false,
+      retired: false,
+      entry: null,
+      timelines: new Set(),
+      firstWritten: new Set(),
+    };
+    this.placeWrite(timeline, this.peerHolds, step.after, 'last');
+  }
+
+  /** The open action settled: its peer holds stand for good (rolled back)
+   * or are gone (committed). */
+  private settlePeerHolds(permanent: boolean): void {
+    const holds = this.peerHolds;
+    if (!holds) return;
+    this.peerHolds = null;
+    this.retireLineage(holds, permanent);
+  }
+
+  /** Is the property's current value the open atomic action's own write? */
+  private leftByOpenAction(key: string, timeline: Timeline | undefined): boolean {
+    const scope = this.scope;
+    if (!scope) return false;
+    let lineage: Lineage | undefined;
+    if (timeline) {
+      const at = this.countingWrite(timeline);
+      lineage = at < 0 ? undefined : timeline.writes[at]!.lineage;
+    } else lineage = this.firstWriters.get(key);
+    if (!lineage || lineage.retired || !lineage.entry) return false;
+    return scope.entries.has(lineage.entry);
+  }
+
+  /**
+   * From here on the order of the writes to `key` matters: a second writer
+   * met `first`'s write while actions are open, or a held action writes over
+   * entries' writes. History followed only the writes made since actions
+   * opened, so the timeline lists every stack entry's write in the order they
+   * were made — the undo stack bottom up, then the undone entries on the redo
+   * stack, oldest (top) first — and last `first`'s when it is a held
+   * action's; each over the value the one before it wrote. A write that one
+   * does not explain was a writer outside history's: the list starts after
+   * it, and the oldest write listed replaced the base. Without `first`,
+   * undefined when no entry wrote the property; `base` when nothing does.
+   */
+  private startTimeline(
+    key: string,
+    first: Lineage | undefined,
+    base: unknown,
+    writer?: Lineage,
+  ): Timeline | undefined {
+    const writes: { lineage: Lineage; under: unknown; value: unknown }[] = [];
+    const add = (lineage: Lineage) => {
+      const entry = lineage.entry;
+      const at = entry?.index.get(key);
+      const step = at === undefined ? undefined : entry!.steps[at];
+      if (step?.kind !== 'property') return;
+      // An undone entry's step is its counterpart's: the write inverted.
+      const [under, value] = lineage.active
+        ? [step.before, step.after]
+        : [step.after, step.before];
+      writes.push({ lineage, under, value });
+    };
+    const stacked = (entry: MutableEntry) => {
+      const lineage = entry.lineage;
+      if (lineage.retired || lineage === writer || lineage === first) return;
+      if (entry.index.has(key)) add(lineage);
+    };
+    for (const entry of this.undoStack) stacked(entry);
+    for (let at = this.redoStack.length - 1; at >= 0; at -= 1)
+      stacked(this.redoStack[at]!);
+    if (first) add(first);
+    if (writes.length === 0 && !first) return undefined;
+    let from = writes.length - 1;
+    while (from > 0 && historyValuesEqual(writes[from]!.under, writes[from - 1]!.value))
+      from -= 1;
+    const timeline: Timeline = {
+      key,
+      base: from < 0 ? base : writes[from]!.under,
+      writes: [],
+      seen: new Set(),
+    };
+    this.timelines.set(key, timeline);
+    this.startedTimelines.add(timeline);
+    for (const { lineage, value } of writes.slice(Math.max(from, 0)))
+      this.placeWrite(timeline, lineage, value, 'last');
+    return timeline;
+  }
+
+  /** A permanent write of `value`, newer than every write listed. */
+  private settleTimeline(timeline: Timeline, value: unknown): void {
+    timeline.writes.length = 0;
+    timeline.base = value;
+  }
+
+  /** `lineage`'s latest write, newest (`last`) or older than every listed. */
+  private placeWrite(
+    timeline: Timeline,
+    lineage: Lineage,
+    value: unknown,
+    where: 'first' | 'last',
+  ): void {
+    const at = timeline.writes.findIndex((write) => write.lineage === lineage);
+    if (at >= 0) timeline.writes.splice(at, 1);
+    if (where === 'last') timeline.writes.push({ lineage, value });
+    else timeline.writes.unshift({ lineage, value });
+    timeline.seen.add(lineage);
+    lineage.timelines.add(timeline);
+  }
+
+  /** The write whose value the timeline leaves, with the lineages in
+   * `flip` toggled (-1: the base). */
+  private countingWrite(timeline: Timeline, flip?: ReadonlySet<Lineage>): number {
+    for (let at = timeline.writes.length - 1; at >= 0; at -= 1) {
+      const { lineage } = timeline.writes[at]!;
+      if (flip?.has(lineage) ? !lineage.active : lineage.active) return at;
+    }
+    return -1;
+  }
+
+  private writeValue(timeline: Timeline, at: number): unknown {
+    return at < 0 ? timeline.base : timeline.writes[at]!.value;
+  }
+
+  /** The value the timeline leaves. */
+  private timelineValue(timeline: Timeline): unknown {
+    return this.writeValue(timeline, this.countingWrite(timeline));
+  }
+
+  /**
+   * What inverting step `index` writes to a property with a timeline, or
+   * null: the value the timeline leaves once `rules.flip` is toggled, when
+   * the store still holds the value it leaves now.
+   */
+  private timelineInversion(
+    timeline: Timeline,
+    step: PropertyStep,
+    current: unknown,
+    rules: InvertRules,
+    index: number,
+    decided: Set<Timeline>,
+  ): { write: unknown } | null {
+    // One inversion decides a property once (a rollback's entries can
+    // all have written it).
+    if (decided.has(timeline)) return null;
+    const owner = rules.ownerOf(index);
+    if (timeline.seen.has(owner)) {
+      decided.add(timeline);
+      const next = this.writeValue(timeline, this.countingWrite(timeline, rules.flip));
+      if (historyValuesEqual(next, current)) {
+        // A permanent write took the place of the owner's own.
+        if (!timeline.writes.some((write) => write.lineage === owner))
+          this.overwrites.push(null);
+        // Nothing to write, but the way back reconsiders the property: what
+        // it leaves then depends on which other writes still count.
+        if (this.counterpart)
+          this.appendSteps(this.counterpart, [{ ...step, before: current, after: current }]);
+        return null;
+      }
+      if (historyValuesEqual(current, this.timelineValue(timeline))) return { write: next };
+      // A writer outside history wrote last: theirs wins, for good.
+      this.overwrites.push({ key: stepKey(step), value: current });
+      this.settleTimeline(timeline, current);
+      return null;
+    }
+    // The step's action wrote the property before the timeline began, so
+    // its write is older than every listed one: it decides only when none
+    // of those counts and the base is its value.
+    if (
+      !historyValuesEqual(current, step.after) ||
+      !historyValuesEqual(timeline.base, step.after) ||
+      this.countingWrite(timeline, rules.flip) >= 0
+    )
+      return null;
+    decided.add(timeline);
+    // History no longer follows that action (cleared while it was held): its
+    // step moves the base and takes no place in the timeline.
+    if (owner.retired) {
+      timeline.base = step.before;
+      return { write: step.before };
+    }
+    // Undo: its write leaves `after` over the `before` it replaced. Redo
+    // (the counterpart's step): it leaves `before` over `after`.
+    this.placeWrite(timeline, owner, owner.active ? step.after : step.before, 'first');
+    if (owner.active) timeline.base = step.before;
+    return { write: step.before };
+  }
+
+  /** Timelines start while an atomic or held action is open. */
+  private get recording(): boolean {
+    return this.openHolds.size > 0 || this.scope !== null;
+  }
+
+  private endRecording(): void {
+    if (this.recording) return;
+    for (const lineage of this.firstWriters.values()) lineage.firstWritten.clear();
+    this.firstWriters.clear();
+    this.pruneTimelines();
+  }
+
+  /**
+   * The entries' actions left history. `permanent`: their writes stand for
+   * good (trimmed off the bottom, a discarded held action); otherwise they
+   * are gone (rolled back, redo dropped, found dead).
+   */
+  private retireLineages(entries: readonly MutableEntry[], permanent: boolean): void {
+    for (const entry of entries) this.retireLineage(entry.lineage, permanent);
+  }
+
+  private retireLineage(lineage: Lineage, permanent: boolean): void {
+    if (lineage.retired) return;
+    lineage.retired = true;
+    lineage.entry = null;
+    // Its first writes start no timeline any more (`noteWrites`): what is
+    // kept per property while an action is open goes with the history.
+    for (const key of lineage.firstWritten)
+      if (this.firstWriters.get(key) === lineage) this.firstWriters.delete(key);
+    lineage.firstWritten.clear();
+    for (const timeline of lineage.timelines) {
+      const at = timeline.writes.findIndex((write) => write.lineage === lineage);
+      if (at >= 0) {
+        if (permanent && lineage.active) {
+          timeline.base = timeline.writes[at]!.value;
+          timeline.writes.splice(0, at + 1);
+        } else timeline.writes.splice(at, 1);
+      }
+      timeline.seen.delete(lineage);
+      if (timeline.seen.size === 0) this.dropTimeline(timeline);
+    }
+    lineage.timelines.clear();
+  }
+
+  private dropTimeline(timeline: Timeline): void {
+    if (this.timelines.get(timeline.key) === timeline)
+      this.timelines.delete(timeline.key);
+    this.startedTimelines.delete(timeline);
+    for (const lineage of timeline.seen) lineage.timelines.delete(timeline);
+  }
+
+  /**
+   * The last open action settled: a timeline holding a single entry's write
+   * says what that entry's own step says, so the step alone decides again.
+   */
+  private pruneTimelines(): void {
+    for (const timeline of this.startedTimelines) {
+      if (timeline.seen.size !== 1 || timeline.writes.length !== 1) continue;
+      const { lineage, value } = timeline.writes[0]!;
+      const entry = lineage.entry;
+      const at = entry?.index.get(timeline.key);
+      const step = at === undefined ? undefined : entry!.steps[at];
+      if (step?.kind !== 'property') continue;
+      const [before, after] = lineage.active
+        ? [timeline.base, value]
+        : [value, timeline.base];
+      if (
+        historyValuesEqual(step.before, before) &&
+        historyValuesEqual(step.after, after)
+      )
+        this.dropTimeline(timeline);
+    }
+    this.startedTimelines.clear();
+  }
+
+  /** Has an open held action written something `entry` wrote? */
+  private heldActionOverwrote(entry: MutableEntry): boolean {
+    for (const held of this.openHolds.values()) {
+      const writer = held();
+      if (!writer) continue;
+      for (const key of entry.index.keys()) if (writer.index.has(key)) return true;
+    }
+    return false;
+  }
+
+  /** Did an action that landed in the background, still counting, write
+   * after `entry` a property `entry` wrote? */
+  private backgroundOverwrote(entry: MutableEntry): boolean {
+    const lineage = entry.lineage;
+    for (const timeline of lineage.timelines) {
+      const at = timeline.writes.findIndex((write) => write.lineage === lineage);
+      if (at < 0) continue;
+      for (let later = at + 1; later < timeline.writes.length; later += 1) {
+        const other = timeline.writes[later]!.lineage;
+        if (other.background && other.active && !other.retired) return true;
+      }
+    }
+    return false;
+  }
+
+  /** Did the last inversion meet a value no entry left on `stack` explains,
+   * i.e. one a writer outside history wrote over its own? */
+  private foreignOverwrote(stack: readonly MutableEntry[]): boolean {
+    const found = this.overwrites;
+    this.overwrites = [];
+    return found.some((overwrite) => {
+      if (!overwrite) return true;
+      // Only a peer's or the agent's write is consumed; this client's own
+      // untracked writes (derived geometry) leave a dead entry, skipped.
+      if (
+        !this.outsideWrites.has(overwrite.key) ||
+        !historyValuesEqual(this.outsideWrites.get(overwrite.key), overwrite.value)
+      )
+        return false;
+      return !stack.some((entry) => {
+        const at = entry.index.get(overwrite.key);
+        const step = at === undefined ? undefined : entry.steps[at];
+        return step?.kind === 'property' && historyValuesEqual(step.after, overwrite.value);
+      });
+    });
+  }
+
   /** Close the open entry: the next tracked write starts a new one. */
   stopCapturing(): void {
     this.lastChange = 0;
@@ -549,49 +996,68 @@ export class HistoryManager {
     return true;
   }
 
-  /**
-   * An action written over time in the background that enters history only
-   * when it lands: its writes are held aside (an action open meanwhile sees
-   * them as another writer's), and `commit` pushes them as one entry on top
-   * of the stack, as if the whole action were made at that moment.
-   */
+  /** Import writes stay off both stacks until commit places the completed action on top. */
   holdAction(origin: unknown): HeldHistoryAction {
-    const steps: HistoryStep[] = [];
+    let entry: MutableEntry | undefined;
     const retained: HistoryRetention[] = [];
     let open = true;
+    const hold = {};
+    this.openHolds.set(hold, () => entry);
+    const settle = () => {
+      open = false;
+      this.openHolds.delete(hold);
+    };
     return {
       record: (batch) => {
         if (!open) {
           batch.retention?.release();
           return;
         }
-        this.observeForeign(batch.steps);
-        steps.push(...batch.steps);
         if (batch.retention) retained.push(batch.retention);
+        if (batch.steps.length === 0) return;
+        this.forgetOutsideWrites(batch.steps);
+        if (!entry) {
+          entry = this.createEntry(origin, false, true);
+          if (!this.openHolds.has(hold)) entry.lineage.retired = true;
+        }
+        this.observeForeign(batch.steps);
+        this.noteWrites(entry, batch.steps, true);
+        this.appendSteps(entry, batch.steps);
       },
       commit: () => {
         if (!open) return false;
-        open = false;
-        if (steps.length === 0) {
+        settle();
+        if (!entry) {
           releaseAll(retained);
+          this.endRecording();
           return false;
         }
         this.clearRedo();
-        const entry = this.createEntry(origin, false);
-        this.appendSteps(entry, steps);
-        entry.retained.push(...retained);
-        this.undoStack.push(entry);
-        // Closed: the next write starts an entry of its own.
+        // Stamp commit order: manual edits made during the import lie below it.
+        const label = labelOf(origin);
+        entry = {
+          ...entry,
+          id: ++nextEntryId,
+          label,
+          origin: label === undefined ? undefined : origin,
+        };
+        entry.lineage.entry = entry;
         if (this.scope) this.scope.otherLastChange = 0;
         else this.lastChange = 0;
+        entry.retained.push(...retained);
+        this.undoStack.push(entry);
         this.emit('added', { entry, origin, type: 'undo' });
         this.trim();
+        this.endRecording();
         return true;
       },
       discard: () => {
         if (!open) return;
-        open = false;
+        settle();
+        // Its writes stand outside history.
+        if (entry) this.retireLineages([entry], true);
         releaseAll(retained);
+        this.endRecording();
       },
     };
   }
@@ -625,11 +1091,12 @@ export class HistoryManager {
   /** A committed action invalidates the detached redo branch. */
   commitScope(scope: HistoryScope): void {
     this.settle(scope);
-    this.forgetRollback(scope);
+    this.settlePeerHolds(false);
     // Anything that left redo while the action ran is gone for good.
     this.discard(this.redoStack.splice(0));
     this.discard(scope.detachedRedo);
     this.trim();
+    this.endRecording();
   }
 
   /**
@@ -650,20 +1117,18 @@ export class HistoryManager {
     let firstFailure: { error: unknown } | null = null;
     try {
       if (target && entries.length > 0) {
-        const steps = entries.flatMap((entry) =>
-          entry.steps.map((step, at) => {
-            const rollbackBefore = entry.rollbackBefore;
-            return step.kind === 'property' && rollbackBefore?.has(at)
-              ? { ...step, before: rollbackBefore.get(at) }
-              : step;
-          }),
+        const steps = entries.flatMap((entry) => entry.steps);
+        const owners = entries.flatMap((entry) =>
+          entry.steps.map(() => entry.lineage),
         );
-        this.rebaseOverAction(scope, entries);
         this.invertSteps(steps, target, {
           keeps: (entity) => this.foreignContentLives(scope, entity, target),
+          flip: new Set(entries.map((entry) => entry.lineage)),
+          ownerOf: (index) => owners[index]!,
         });
       }
     } finally {
+      this.settlePeerHolds(true);
       for (let index = entries.length - 1; index >= 0; index -= 1) {
         const entry = entries[index]!;
         const effectFailure = this.runEffects(entry.effects, 'undo');
@@ -673,33 +1138,14 @@ export class HistoryManager {
       this.discard(this.redoStack.splice(0));
       // Another writer's entries stay: redo no longer follows the state,
       // so it is invalidated as a commit would.
-      if (others.length > 0) this.discard(scope.detachedRedo);
+      if (others.length) this.discard(scope.detachedRedo);
       else this.redoStack = [...scope.detachedRedo];
       this.discard(entries);
-      this.forgetRollback(scope);
       this.lastChange = 0;
       this.trim();
+      this.endRecording();
     }
     if (firstFailure) throw firstFailure.error;
-  }
-
-  /** Another writer's steps over the action's values now stand over what
-   * the action replaced (its oldest step's `before`). */
-  private rebaseOverAction(
-    scope: HistoryScope,
-    entries: readonly MutableEntry[],
-  ): void {
-    for (const [own, keys] of scope.overAction ?? []) {
-      for (const key of keys) {
-        const action = entries.find((entry) => entry.index.has(key));
-        const at = own.index.get(key);
-        if (!action || at === undefined) continue;
-        const original = action.steps[action.index.get(key)!]!;
-        const step = own.steps[at]!;
-        if (original.kind === 'property' && step.kind === 'property')
-          own.steps[at] = { ...step, before: original.before };
-      }
-    }
   }
 
   /** Is `entry` one the open atomic action wrote? */
@@ -711,10 +1157,15 @@ export class HistoryManager {
     return this.scope;
   }
 
-  /** Rollback values serve only the open action; a settled one drops them. */
-  private forgetRollback(scope: HistoryScope): void {
-    for (const entry of scope.entries) delete entry.rollbackBefore;
-    scope.overAction = undefined;
+  /** A peer write may affect an open rollback or a property tracked across writes. */
+  get tracksForeignWrites(): boolean {
+    return (
+      this.scope !== null ||
+      this.timelines.size > 0 ||
+      this.firstWriters.size > 0 ||
+      this.undoStack.length > 0 ||
+      this.redoStack.length > 0
+    );
   }
 
   private settle(scope: HistoryScope): void {
@@ -744,7 +1195,7 @@ export class HistoryManager {
         if (
           current !== UNRESOLVED &&
           current !== null &&
-          target.sameInstance(current, record.after)
+          target.sameInstance(current, record.after, record.entity)
         )
           return true;
       } else if (target.textChangeIsLive(record.entity, record.change)) {
@@ -756,7 +1207,8 @@ export class HistoryManager {
 
   // --- undo / redo -------------------------------------------------------
 
-  /** Undo the newest entry that still changes something. */
+  /** Undo the newest entry that still changes something, or that a write
+   * outside history replaced (consumed as its own step). */
   undo(target: HistoryTarget): HistoryEntry | null {
     return this.pop('undo', target);
   }
@@ -765,46 +1217,54 @@ export class HistoryManager {
     return this.pop('redo', target);
   }
 
+  /** Undo or redo the next effective entry. An edit a held import, or a writer
+   * outside history, covers still consumes its own step without reaching past it. */
   private pop(
     kind: 'undo' | 'redo',
     target: HistoryTarget,
   ): HistoryEntry | null {
     const from = kind === 'undo' ? this.undoStack : this.redoStack;
     const to = kind === 'undo' ? this.redoStack : this.undoStack;
+    const active = kind === 'redo';
     const dead: MutableEntry[] = [];
     try {
-      while (from.length > 0) {
+      while (from.length) {
         const entry = from.pop()!;
         const counterpart = this.createEntry(entry.origin);
         counterpart.label = entry.label;
         counterpart.origin = entry.origin;
-        counterpart.effects = entry.effects;
+        counterpart.lineage = entry.lineage;
         this.counterpart = counterpart;
         let performed: boolean;
         try {
-          performed = this.invertSteps(entry.steps, target, {});
+          performed = this.invertSteps(entry.steps, target, {
+            flip: new Set([entry.lineage]),
+            ownerOf: () => entry.lineage,
+          });
         } catch (error) {
-          // The entry is consumed either way; what it wrote stays recorded.
           counterpart.retained.unshift(...entry.retained);
           dead.push(counterpart);
           throw error;
         } finally {
           this.counterpart = null;
         }
-        if (!entry.localOnly && !performed) {
+        entry.lineage.active = active;
+        const dropped = !entry.localOnly && !performed;
+        // An edit a later write outside history replaced is consumed as its
+        // own step rather than reaching past it.
+        if (dropped && !entry.effects.length && !this.foreignOverwrote(from) &&
+          !this.heldActionOverwrote(entry) && !this.backgroundOverwrote(entry)) {
+          this.retireLineage(entry.lineage, false);
           dead.push(entry, counterpart);
           continue;
         }
-        counterpart.localOnly = entry.localOnly;
+        counterpart.localOnly = !performed || entry.localOnly;
+        counterpart.effects = entry.effects;
+        counterpart.lineage.entry = counterpart;
         counterpart.retained.unshift(...entry.retained);
         to.push(counterpart);
         if (kind === 'undo') this.lastChange = 0;
-        this.emit('added', {
-          entry: counterpart,
-          origin: this,
-          type: kind === 'undo' ? 'redo' : 'undo',
-        });
-        this.trim();
+        this.emit('added', { entry: counterpart, origin: this, type: kind === 'undo' ? 'redo' : 'undo' });
         const failure = this.runEffects(entry.effects, kind);
         this.emit('popped', { entry, origin: this, type: kind });
         if (failure) throw failure.error;
@@ -828,6 +1288,8 @@ export class HistoryManager {
     rules: InvertRules,
   ): boolean {
     let performed = false;
+    this.overwrites = [];
+    const decided = new Set<Timeline>();
     target.transact(this.origin, () => {
       const pending: InstanceRestore[] = [];
       const pendingKeys = new Set<string>();
@@ -851,12 +1313,17 @@ export class HistoryManager {
         if (underPending(step.entity)) flush();
         if (step.kind === 'property') {
           const current = target.readProperty(step.entity, step.key);
-          if (
-            current === UNRESOLVED ||
-            !historyValuesEqual(current, step.after)
-          )
-            continue;
-          target.writeProperty(step.entity, step.key, step.before);
+          if (current === UNRESOLVED) continue;
+          const timeline = this.timelines.get(stepKey(step));
+          const value = timeline
+            ? this.timelineInversion(timeline, step, current, rules, index, decided)
+            : historyValuesEqual(current, step.after)
+              ? { write: step.before }
+              : null;
+          if (!timeline && !value)
+            this.overwrites.push({ key: stepKey(step), value: current });
+          if (!value) continue;
+          target.writeProperty(step.entity, step.key, value.write);
           performed = true;
         } else if (step.kind === 'lifecycle') {
           if (step.before === null && step.after === null) continue;
@@ -865,7 +1332,7 @@ export class HistoryManager {
           const holds =
             step.after === null
               ? current === null
-              : current !== null && target.sameInstance(current, step.after);
+              : current !== null && target.sameInstance(current, step.after, step.entity);
           if (!holds) continue;
           if (step.after !== null) {
             if (rules.keeps) {
@@ -917,12 +1384,42 @@ export class HistoryManager {
     const entries = [...this.undoStack, ...this.redoStack];
     this.undoStack = [];
     this.redoStack = [];
+    this.outsideWrites.clear();
     for (const entry of entries) releaseAll(entry.retained.splice(0));
     if (this.scope) {
-      for (const entry of this.scope.detachedRedo)
+      for (const entry of this.scope.detachedRedo) {
         releaseAll(entry.retained.splice(0));
+        entries.push(entry);
+      }
       this.scope.detachedRedo.length = 0;
+      // The open action starts over on the empty stack: what it writes from
+      // now on is one entry again, and a rollback takes only that back.
+      this.scope.baselineUndoLength = 0;
+      this.scope.entry = null;
+      this.scope.entries.clear();
     }
+    // Nothing is left to undo or redo: no write timeline matters any more,
+    // and history stops following the held actions' writes (they still land
+    // as entries of their own).
+    for (const held of this.openHolds.values()) {
+      const entry = held();
+      if (entry) entries.push(entry);
+    }
+    this.openHolds.clear();
+    for (const { lineage } of entries) {
+      lineage.retired = true;
+      lineage.entry = null;
+      lineage.timelines.clear();
+    }
+    if (this.peerHolds) {
+      this.peerHolds.retired = true;
+      this.peerHolds.timelines.clear();
+      this.peerHolds = null;
+    }
+    this.timelines.clear();
+    this.startedTimelines.clear();
+    for (const lineage of this.firstWriters.values()) lineage.firstWritten.clear();
+    this.firstWriters.clear();
   }
 
   /** Release everything history holds; the manager is unusable afterwards. */
@@ -957,6 +1454,11 @@ export class HistoryManager {
     return this.redoStack;
   }
 
+  /** How many write timelines history keeps (for tests and diagnostics). */
+  get timelineCount(): number {
+    return this.timelines.size;
+  }
+
   /** How many store retentions the stacks hold (for tests and diagnostics). */
   get retainedCount(): number {
     let count = 0;
@@ -965,12 +1467,6 @@ export class HistoryManager {
     for (const entry of this.scope?.detachedRedo ?? [])
       count += entry.retained.length;
     return count;
-  }
-
-  relabel(entry: HistoryEntry, label: string): boolean {
-    if (!this.undoStack.includes(entry as MutableEntry)) return false;
-    (entry as MutableEntry).label = label;
-    return true;
   }
 
   on(event: 'added' | 'popped', listener: HistoryListener): () => void {
@@ -985,6 +1481,7 @@ export class HistoryManager {
   /** Entries leaving history from the top: their retentions move to the
    * newest undo entry (see the module comment), or go when there is none. */
   private discard(entries: readonly MutableEntry[]): void {
+    this.retireLineages(entries, false);
     const retained = entries.flatMap((entry) => entry.retained.splice(0));
     if (retained.length === 0) return;
     const carrier = this.undoStack[this.undoStack.length - 1];
@@ -992,15 +1489,15 @@ export class HistoryManager {
     else releaseAll(retained);
   }
 
-  /** Entries leaving from the bottom are older than everything left. */
+  /** Entries leaving from the bottom of undo are older than everything left. */
   private trim(): void {
-    if (this.scope !== null) return;
-    if (this.undoStack.length <= this.limit) return;
+    if (this.scope !== null || this.undoStack.length <= this.limit) return;
     const removed = this.undoStack.splice(
       0,
       this.undoStack.length - this.limit,
     );
     for (const entry of removed) releaseAll(entry.retained.splice(0));
+    this.retireLineages(removed, true);
   }
 
   /** Whether a write is the open action's own (unlabelled writers of its). */
@@ -1023,10 +1520,19 @@ export class HistoryManager {
   private createEntry(
     origin: unknown,
     forAction = this.scope !== null && this.isActionWrite(this.scope, origin),
+    background = false,
   ): MutableEntry {
     const scope = forAction ? this.scope : null;
     const ownLabel = labelOf(origin);
-    return {
+    const lineage: Lineage = {
+      active: true,
+      background,
+      retired: false,
+      entry: null,
+      timelines: new Set(),
+      firstWritten: new Set(),
+    };
+    const entry: MutableEntry = {
       id: (nextEntryId += 1),
       label: ownLabel ?? scope?.label,
       origin: ownLabel !== undefined ? origin : scope?.origin,
@@ -1036,11 +1542,13 @@ export class HistoryManager {
       index: new Map(),
       localOnly: false,
       retained: [],
+      lineage,
     };
+    lineage.entry = entry;
+    return entry;
   }
 
-  /** Append steps, folding a repeated property / entity / body into its
-   * first occurrence (first `before`, last `after`). */
+  /** Fold repeated writes to one property, entity or body at its first index. */
   private appendSteps(
     entry: MutableEntry,
     steps: readonly HistoryStep[],
@@ -1054,11 +1562,29 @@ export class HistoryManager {
         continue;
       }
       const existing = entry.steps[at]!;
-      if (existing.kind === 'property' && step.kind === 'property')
-        entry.steps[at] = { ...existing, after: step.after };
-      else if (existing.kind === 'lifecycle' && step.kind === 'lifecycle')
-        entry.steps[at] = { ...existing, after: step.after };
-      else if (existing.kind === 'text' && step.kind === 'text')
+      if (existing.kind === 'property' && step.kind === 'property') {
+        if (!historyValuesEqual(existing.after, step.before)) {
+          // Another writer intervened. An equal write leaves their value alone.
+          if (historyValuesEqual(step.before, step.after)) continue;
+          // Overlapping actions have an ordered timeline. Otherwise the value
+          // this write replaced is the only one this entry can restore.
+          if (!this.timelines.has(key)) {
+            entry.steps[at] = step;
+            continue;
+          }
+        }
+        // A step that so far stored only the value it found is no change of
+        // its own either: the new write's `before` is the one to keep.
+        entry.steps[at] = historyValuesEqual(existing.before, existing.after)
+          ? step
+          : { ...existing, after: step.after };
+      } else if (existing.kind === 'lifecycle' && step.kind === 'lifecycle') {
+        const continuous = step.before === null || existing.after === null
+          ? step.before === existing.after
+          : this.target.sameInstance(step.before, existing.after, step.entity);
+        // A different incarnation starts a new chain at the same path.
+        entry.steps[at] = continuous ? { ...existing, after: step.after } : step;
+      } else if (existing.kind === 'text' && step.kind === 'text')
         entry.steps[at] = {
           ...existing,
           change: this.mergeText(existing.change, step.change),

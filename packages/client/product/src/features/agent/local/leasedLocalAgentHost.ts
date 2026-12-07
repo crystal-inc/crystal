@@ -9,7 +9,7 @@ import { localAgentProcedure } from './localAgentClient';
 
 /**
  * Agent procedures that change nothing, so a request the helper refused before serving can
- * be sent again. Anything else (a message, a cancel, an undo) is never replayed: a helper
+ * be sent again. Anything else (a message, a cancel) is never replayed: a helper
  * that died mid-request may already have acted on it.
  */
 const REPLAYABLE_PROCEDURES: ReadonlySet<string> = new Set([
@@ -19,7 +19,6 @@ const REPLAYABLE_PROCEDURES: ReadonlySet<string> = new Set([
   'eventsMany',
   'readAttachment',
   'readLookImage',
-  'listUndoableTurns',
 ]);
 
 /** The helper answered before serving: it had no principal (a respawned process) or is busy. */

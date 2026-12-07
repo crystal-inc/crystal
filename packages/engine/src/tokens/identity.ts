@@ -39,7 +39,17 @@ export function allocateTokenIds(
   reservedIds: Iterable<TokenId>,
   generator: () => string = generateId,
 ): readonly TokenId[] {
-  const reserved = new Set<TokenId>(reservedIds);
+  const reserved = new Set(reservedIds);
+  return allocateAvailableTokenIds(count, (id) => reserved.has(id), generator);
+}
+
+/** When the store owns an index, only the identities planned in this call need extra storage. */
+export function allocateAvailableTokenIds(
+  count: number,
+  isOwned: (id: TokenId) => boolean,
+  generator: () => string,
+): readonly TokenId[] {
+  const planned = new Set<TokenId>();
   const allocated: TokenId[] = [];
   for (let index = 0; index < count; index += 1) {
     let candidate: TokenId | undefined;
@@ -47,14 +57,14 @@ export function allocateTokenIds(
       try {
         const next = parseTokenId(generator());
         assertWellFormedUtf16(next, 'tokenId');
-        if (!reserved.has(next)) candidate = next;
+        if (!planned.has(next) && !isOwned(next)) candidate = next;
       } catch {
         // Invalid candidates consume an attempt exactly like collisions.
       }
       if (candidate) break;
     }
     if (!candidate) throw new TokenIdentityAllocationError(TOKEN_ID_ALLOCATION_ATTEMPTS);
-    reserved.add(candidate);
+    planned.add(candidate);
     allocated.push(candidate);
   }
   return Object.freeze(allocated);

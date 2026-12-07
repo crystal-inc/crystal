@@ -793,6 +793,8 @@ export class GeometryDependencyForest {
   private readonly depthByNodeId: Map<string, number>;
   private readonly documentOrderByNodeId = new Map<string, number>();
   private readonly rootByNodeId = new Map<string, string>();
+  /** Each indexed node's parent when last indexed: a moved node's old parent re-indexes too. */
+  private readonly parentByNodeId = new Map<string, string | null>();
   private readonly edgeSignatureByNodeId: Map<string, string>;
   private readonly membersByRoot = new Map<string, readonly string[]>();
   private readonly ordinalByRoot = new Map<string, number>();
@@ -850,7 +852,12 @@ export class GeometryDependencyForest {
     let rootId: string | undefined;
     let ordinal = 0;
     let members: string[] = [];
+    // Pre-order: a node's parent is the last node seen one level up.
+    const ancestors: string[] = [];
     for (const [nodeId, depth] of index.depthByNodeId) {
+      ancestors.length = depth;
+      forest.parentByNodeId.set(nodeId, depth === 0 ? null : (ancestors[depth - 1] ?? null));
+      ancestors.push(nodeId);
       if (depth === 0) {
         rootId = nodeId;
         ordinal = forest.nextOrdinal++;
@@ -884,8 +891,27 @@ export class GeometryDependencyForest {
     rootIds: Iterable<string>,
     /** A root's subtree indexed ahead, when it still stands in `read`. */
     prepared?: (rootId: string) => PreparedDependencyRoot | undefined,
+    /**
+     * Every node whose own state, place or parent changed since it was
+     * indexed. Given, a root that stays a page root re-writes only the edges
+     * those changes can move instead of its whole subtree.
+     */
+    changedIds?: ReadonlySet<string>,
   ): void {
-    const roots = [...new Set(rootIds)];
+    const all = [...new Set(rootIds)];
+    const incremental =
+      changedIds === undefined
+        ? []
+        : all.filter((rootId) => this.canUpdateRoot(read, rootId, prepared));
+    // Another root can index a moved node before its old root processes it.
+    const priorParents = new Map<string, string>();
+    if (incremental.length > 1 && changedIds) {
+      for (const id of changedIds) {
+        const parent = this.parentByNodeId.get(id);
+        if (parent != null) priorParents.set(id, parent);
+      }
+    }
+    const roots = all.filter((rootId) => !incremental.includes(rootId));
     // Remove every touched subtree first, so a node moving between two of
     // them is not deleted again after its new subtree added it.
     for (const rootId of roots) {
@@ -894,10 +920,13 @@ export class GeometryDependencyForest {
         this.depthByNodeId.delete(nodeId);
         this.documentOrderByNodeId.delete(nodeId);
         this.rootByNodeId.delete(nodeId);
+        this.parentByNodeId.delete(nodeId);
         this.edgeSignatureByNodeId.delete(nodeId);
       }
       this.membersByRoot.delete(rootId);
     }
+    for (const rootId of incremental)
+      this.updateRoot(read, rootId, changedIds!, priorParents);
     for (const rootId of roots) {
       if (!read.getNode(rootId) || read.getParentId(rootId) != null) {
         this.ordinalByRoot.delete(rootId);
@@ -921,6 +950,7 @@ export class GeometryDependencyForest {
             ordinal * ROOT_ORDER_STRIDE + place,
           );
           this.rootByNodeId.set(nodeId, rootId);
+          this.parentByNodeId.set(nodeId, read.getParentId(nodeId) ?? null);
         }
         this.membersByRoot.set(rootId, nodeIds);
         continue;
@@ -940,9 +970,101 @@ export class GeometryDependencyForest {
           ordinal * ROOT_ORDER_STRIDE + documentOrderByNodeId.get(nodeId)!,
         );
         this.rootByNodeId.set(nodeId, rootId);
+        this.parentByNodeId.set(nodeId, read.getParentId(nodeId) ?? null);
       }
       this.membersByRoot.set(rootId, nodeIds);
     }
+  }
+
+  /**
+   * Re-index one root that stays a page root by re-writing only the records
+   * `changedIds` can reach: a node's edges are read from its own signature,
+   * its parent's and its children's, so the changed nodes, their parents
+   * (before and after) and their children are all that can differ. Order and
+   * depth are re-walked for the whole subtree (map writes, no edges). Only
+   * for a root {@link canUpdateRoot} admits: indexed already, still a page
+   * root, not prepared ahead.
+   */
+  private canUpdateRoot(
+    read: GeometryReadView,
+    rootId: string,
+    prepared: ((rootId: string) => PreparedDependencyRoot | undefined) | undefined,
+  ): boolean {
+    return (
+      this.membersByRoot.has(rootId) &&
+      this.ordinalByRoot.has(rootId) &&
+      read.getNode(rootId) !== undefined &&
+      read.getParentId(rootId) == null &&
+      prepared?.(rootId) === undefined
+    );
+  }
+
+  private updateRoot(
+    read: GeometryReadView,
+    rootId: string,
+    changedIds: ReadonlySet<string>,
+    priorParents: ReadonlyMap<string, string>,
+  ): void {
+    const oldMembers = this.membersByRoot.get(rootId)!;
+    const ordinal = this.ordinalByRoot.get(rootId)!;
+    const { nodeIds, depthByNodeId } = collectNodeOrder(read, [rootId]);
+    const present = new Set(nodeIds);
+    const rewrite = new Set<string>();
+    const touch = (id: string | null | undefined) => {
+      if (id != null && present.has(id)) rewrite.add(id);
+    };
+    for (const id of oldMembers) {
+      if (present.has(id)) continue;
+      // Gone from this subtree: its old parent loses a child.
+      touch(priorParents.get(id) ?? this.parentByNodeId.get(id));
+      if (this.rootByNodeId.get(id) === rootId) {
+        this.outgoing.deleteNode(id);
+        this.depthByNodeId.delete(id);
+        this.documentOrderByNodeId.delete(id);
+        this.rootByNodeId.delete(id);
+        this.parentByNodeId.delete(id);
+        this.edgeSignatureByNodeId.delete(id);
+      }
+    }
+    for (const id of nodeIds) {
+      const parentId = read.getParentId(id) ?? null;
+      const indexed = this.rootByNodeId.get(id) === rootId;
+      if (!indexed || changedIds.has(id) || this.parentByNodeId.get(id) !== parentId) {
+        touch(id);
+        touch(parentId);
+        if (indexed) touch(this.parentByNodeId.get(id));
+        for (const childId of read.getChildIds(id)) touch(childId);
+      }
+    }
+    for (const id of rewrite) this.outgoing.deleteNode(id);
+    // A parent's pass writes its own record and its children's; keep only the
+    // records being re-written, in document order so each keeps its build order.
+    const writers = new Set<string>();
+    for (const id of nodeIds) {
+      if (!rewrite.has(id)) continue;
+      const parentId = read.getParentId(id);
+      if (parentId != null) writers.add(parentId);
+      writers.add(id);
+    }
+    const ordered = nodeIds.filter((id) => writers.has(id));
+    const signatures = new Map<string, string>();
+    this.outgoing.append((addEdge) =>
+      writeGeometryEdges(read, ordered, signatures, (source, ...rest) => {
+        if (rewrite.has(source)) addEdge(source, ...rest);
+      }),
+    );
+    for (const id of rewrite) {
+      const signature = signatures.get(id);
+      if (signature !== undefined) this.edgeSignatureByNodeId.set(id, signature);
+    }
+    for (let place = 0; place < nodeIds.length; place += 1) {
+      const id = nodeIds[place]!;
+      this.depthByNodeId.set(id, depthByNodeId.get(id)!);
+      this.documentOrderByNodeId.set(id, ordinal * ROOT_ORDER_STRIDE + place);
+      this.rootByNodeId.set(id, rootId);
+      this.parentByNodeId.set(id, read.getParentId(id) ?? null);
+    }
+    this.membersByRoot.set(rootId, nodeIds);
   }
 }
 

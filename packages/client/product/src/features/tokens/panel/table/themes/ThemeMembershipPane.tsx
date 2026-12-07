@@ -16,17 +16,18 @@ const MEMBERSHIP_OPTIONS: readonly SegmentedControlOption<TokenSetStatus>[] = [
   {
     value: 'enabled',
     content: 'Included',
-    tooltip: 'Included — this Theme turns the Set on',
+    tooltipDescription: 'Included — this Theme turns the Set on',
   },
   {
     value: 'reference-only',
     content: 'Reference',
-    tooltip: "Reference — the Set's tokens can be referenced, not applied",
+    tooltipDescription:
+      "Reference — the Set's tokens can be referenced, not applied",
   },
   {
     value: 'disabled',
     content: 'Off',
-    tooltip: 'Off — this Theme leaves the Set off',
+    tooltipDescription: 'Off — this Theme leaves the Set off',
   },
 ];
 

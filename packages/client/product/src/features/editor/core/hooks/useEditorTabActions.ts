@@ -29,6 +29,13 @@ import type { RecentEditorView } from '../editor-tabs/recentEditorViews';
 import { getClientHost } from '@/platform';
 import { normalizeBrowserUrl } from '@/platform/BrowserHost';
 import { browserMatchesAddress } from '../browser/browserContent';
+import type { CodeProject } from '@repo/api-contracts';
+import { SPACES_ENABLED } from '../editor-tabs/spacesEnabled';
+import {
+  openLoopbackPreview,
+  openPreviewExternally,
+  type ExternalPreviewOutcome,
+} from '../code-projects/openPreviewExternally';
 import {
   persistWorkspaceRef,
   type StoredWorkspaceRef,
@@ -424,8 +431,17 @@ export function useEditorTabActions() {
     }
     return !!editor.open(content, { drop, replace });
   };
-  const openBrowserPreview = (url: string) => {
+  const openBrowserPreview = async (url: string) => {
     const address = normalizeBrowserUrl(url);
+    if (!SPACES_ENABLED) {
+      // Without Spaces a local preview opens in the system browser.
+      const browser = getClientHost().browser;
+      if (!browser) return false;
+      const outcome = await openLoopbackPreview(address, (external) =>
+        browser.openExternal(external),
+      );
+      return outcome?.ok ?? false;
+    }
     return openBrowser('main', address, undefined, () => {
       if (!editor) return false;
       // Older preview cards only stored the address. A unique live match can
@@ -445,11 +461,40 @@ export function useEditorTabActions() {
       return !!view && editor.revealSpaceView(view.adapter.descriptor.viewId);
     });
   };
+  /**
+   * Without Spaces a preview opens in the system browser once it is ready.
+   * `launched` is an attempt the agent already started; `signal` withdraws
+   * its request. `null` with Spaces on.
+   */
+  const openCodeProjectExternally = (
+    project: { id: string; name: string; workspaceId: string },
+    launched?: CodeProject,
+    signal?: AbortSignal,
+  ) => {
+    const browser = getClientHost().browser;
+    if (SPACES_ENABLED || !browser) return null;
+    // A withdrawn request starts nothing.
+    if (signal?.aborted)
+      return Promise.resolve<ExternalPreviewOutcome>({
+        ok: false,
+        reason: 'stopped',
+      });
+    const preview = owner.previews.entry(project);
+    const outcome = openPreviewExternally(
+      preview,
+      (url) => browser.openExternal(url),
+      signal,
+    );
+    if (launched) preview.opened(launched);
+    else preview.open();
+    return outcome;
+  };
   const openCodeProject = (
     project: { id: string; name: string; workspaceId: string },
     target?: SpaceTabTarget,
   ) => {
     if (!getClientHost().browser || !editor) return false;
+    if (!SPACES_ENABLED) return openCodeProjectExternally(project) !== null;
     const existing =
       !target &&
       editor.focusBrowserSpace(
@@ -542,6 +587,7 @@ export function useEditorTabActions() {
     openBrowser,
     openBrowserPreview,
     openCodeProject,
+    openCodeProjectExternally,
     close,
     closeSpaceTab,
     placeBeside,

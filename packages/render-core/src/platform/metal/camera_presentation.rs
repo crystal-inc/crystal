@@ -1,0 +1,1892 @@
+//! Presents completed scene pixels, optionally reprojected to a newer camera.
+//! Both modes acquire drawables and submit on the same queue, independently
+//! of unfinished scene work on the Skia queue.
+
+use std::mem::size_of_val;
+use std::ptr::NonNull;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use objc2::rc::{autoreleasepool, Retained};
+use objc2::runtime::ProtocolObject;
+use objc2_foundation::NSString;
+use objc2_metal::{
+    MTLCommandBuffer, MTLCommandBufferStatus, MTLCommandEncoder, MTLCommandQueue, MTLDevice,
+    MTLLibrary, MTLLoadAction, MTLPixelFormat, MTLPrimitiveType, MTLRenderCommandEncoder,
+    MTLRenderPassDescriptor, MTLRenderPipelineDescriptor, MTLRenderPipelineState, MTLStorageMode,
+    MTLStoreAction, MTLTexture, MTLTextureDescriptor, MTLTextureUsage,
+};
+use objc2_quartz_core::CAMetalDrawable;
+
+use crate::native_api::{
+    CameraActivation, CameraAdmission, CameraDisplayObserver, CameraFrameAdmission, CameraOrder,
+    CameraPose, CameraPresentation, PresentedFrameCallback, CAMERA_EVENT_CLOCK_MARGIN_MS,
+};
+use crate::render::background::{camera_grid, pixel_grid_presence};
+use crate::render::{BackgroundState, RenderState};
+
+use super::{encode_copy, present_observed, SendLayer};
+
+// Leave the scene renderer the first refresh. Once a second refresh is at
+// risk, a camera update can use completed pixels while the scene catches up.
+const FRESH_FRAME_HEAD_START: Duration = Duration::from_millis(24);
+const CAMERA_COMMIT_HEAD_START: Duration = Duration::from_millis(9);
+// Keep the latest scene available while one texture is rendered and another
+// may still be sampled by an in-flight drawable.
+const MAX_SNAPSHOT_TEXTURES: usize = 3;
+
+struct Texture(Retained<ProtocolObject<dyn MTLTexture>>);
+
+// The producer holds a dedicated copy target until the command buffer
+// completes. After publication the consumer may only sample it. The producer
+// cannot write into it again until the last consumer command has completed.
+unsafe impl Send for Texture {}
+unsafe impl Sync for Texture {}
+
+struct ReadyFrame {
+    texture: Arc<Texture>,
+    overview: Option<Arc<super::zoom_overview::ZoomOverview>>,
+    snapshot: SceneSnapshot,
+    background: Option<BackgroundState>,
+    fixed_chrome: bool,
+    observer: Option<Arc<SceneObserver>>,
+}
+
+struct SceneObserver(Mutex<Option<PresentedFrameCallback>>);
+
+impl SceneObserver {
+    fn take(&self) -> Option<PresentedFrameCallback> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).take()
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ProjectionMode {
+    Unavailable,
+    PanOnly,
+    PanAndZoom,
+}
+
+impl ProjectionMode {
+    fn transform(self, source: CameraPose, next: CameraPose) -> Option<[f32; 3]> {
+        if self == Self::Unavailable {
+            return None;
+        }
+        if source == next {
+            return Some([1., 0., 0.]);
+        }
+        let source_scale = source.viewport().scale;
+        let next_scale = next.viewport().scale;
+        if source_scale != next_scale
+            && (self == Self::PanOnly
+                || pixel_grid_presence(source_scale) > 0.
+                || pixel_grid_presence(next_scale) > 0.)
+        {
+            return None;
+        }
+        next.projection_from(source)
+    }
+}
+
+impl ReadyFrame {
+    fn projection_mode(&self, pipeline_ready: bool) -> ProjectionMode {
+        if !pipeline_ready || self.background.is_none() {
+            ProjectionMode::Unavailable
+        } else if self.fixed_chrome {
+            ProjectionMode::PanOnly
+        } else {
+            ProjectionMode::PanAndZoom
+        }
+    }
+}
+
+type OutputScope = (Option<CameraActivation>, u64);
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct SceneSnapshot {
+    scope: OutputScope,
+    ordinal: u64,
+    pose: CameraPose,
+    order: CameraOrder,
+    event_ms: Option<f64>,
+}
+
+impl SceneSnapshot {
+    fn precedes_native_position(self, pose: CameraPose, through_ms: Option<f64>) -> bool {
+        self.pose != pose
+            && through_ms
+                .zip(self.event_ms)
+                .is_some_and(|(through, exact)| through + CAMERA_EVENT_CLOCK_MARGIN_MS >= exact)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ProjectionRequest {
+    scope: OutputScope,
+    revision: u64,
+    pose: CameraPose,
+    order: CameraOrder,
+    native_frontier_ms: Option<f64>,
+}
+
+impl ProjectionRequest {
+    fn latest(camera: &CameraPresentation) -> Option<Self> {
+        let ((activation, epoch), revision, pose, order, native_frontier_ms) = camera.latest()?;
+        Some(Self {
+            scope: (Some(activation), epoch),
+            revision,
+            pose,
+            order,
+            native_frontier_ms,
+        })
+    }
+
+    fn native_motion_after(self, snapshot: SceneSnapshot) -> bool {
+        self.order.native_tail
+            && snapshot.precedes_native_position(self.pose, self.native_frontier_ms)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum OutputKind {
+    Exact,
+    Projection {
+        revision: u64,
+        native_frontier_ms: Option<f64>,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct FrameOutput {
+    snapshot: SceneSnapshot,
+    kind: OutputKind,
+    pose: CameraPose,
+    order: CameraOrder,
+}
+
+impl FrameOutput {
+    fn exact(snapshot: SceneSnapshot, latest: Option<ProjectionRequest>) -> Self {
+        // The editor can omit SET_VIEWPORT when the accepted terminal pose is
+        // already current. Its exact scene still fulfills that receipt.
+        let order = latest
+            .filter(|latest| {
+                latest.scope == snapshot.scope
+                    && !latest.order.native_tail
+                    && latest.pose == snapshot.pose
+            })
+            .map_or(snapshot.order, |latest| snapshot.order.max(latest.order));
+        Self {
+            snapshot,
+            kind: OutputKind::Exact,
+            pose: snapshot.pose,
+            order,
+        }
+    }
+
+    fn projection(snapshot: SceneSnapshot, request: ProjectionRequest) -> Self {
+        Self {
+            snapshot,
+            kind: OutputKind::Projection {
+                revision: request.revision,
+                native_frontier_ms: request.native_frontier_ms,
+            },
+            pose: request.pose,
+            order: request.order,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Submission {
+    output: FrameOutput,
+    ordinal: u64,
+    retried: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum SubmissionStatus {
+    Pending,
+    Shown,
+    Skipped,
+}
+
+#[derive(Default)]
+struct OutputHistory {
+    last_exact: Option<(SceneSnapshot, Instant)>,
+    last_submission: Option<(Submission, SubmissionStatus)>,
+    last_shown: Option<Submission>,
+    // Only overlapping drawable submissions. A newer skipped receipt can arrive
+    // while an older drawable is still pending. No scene resources are retained.
+    earlier_pending: Vec<Submission>,
+    next_submission: u64,
+}
+
+impl OutputHistory {
+    fn visible_or_pending(&self, scope: OutputScope) -> Option<FrameOutput> {
+        self.last_submission
+            .filter(|(_, status)| *status == SubmissionStatus::Pending)
+            .map(|(pending, _)| pending)
+            .or_else(|| self.earlier_pending.last().copied())
+            .or(self.last_shown)
+            .filter(|output| output.output.snapshot.scope == scope)
+            .map(|submission| submission.output)
+    }
+
+    fn permits(
+        &self,
+        output: FrameOutput,
+        latest: Option<ProjectionRequest>,
+        mode: ProjectionMode,
+    ) -> bool {
+        use OutputKind::{Exact, Projection};
+        let scope = output.snapshot.scope;
+        let latest = latest.filter(|latest| latest.scope == scope);
+        if self.last_exact.is_some_and(|(exact, _)| {
+            exact.scope == scope && exact.ordinal > output.snapshot.ordinal
+        }) {
+            return false;
+        }
+        let visible = self.visible_or_pending(scope);
+        if let Some(previous) = visible {
+            // Cancellation may restore the exact pose underlying a native tail. It
+            // cannot restore an older editor intent after a newer one was submitted.
+            let cancels_tail = output.kind == Exact
+                && previous.order.native_tail
+                && previous.order.intent == output.order.intent
+                && latest.is_none_or(|latest| latest.order <= output.order);
+            // Native input can return to the acknowledged camera while its
+            // exact scene is still rendering. The mailbox revision orders
+            // those projections even when the native tail becomes empty.
+            let advances_projection = previous.order.intent == output.order.intent
+                && matches!(
+                    (previous.kind, output.kind),
+                    (Projection { revision: before, .. }, Projection { revision: after, .. })
+                        if after > before
+                );
+            if previous.order > output.order && !(cancels_tail || advances_projection) {
+                return false;
+            }
+        }
+        if let Some((previous, status)) = self.last_submission {
+            if previous.output.snapshot.scope == scope {
+                if output.kind == Exact
+                    && previous.output.kind == Exact
+                    && previous.output.snapshot == output.snapshot
+                    && status != SubmissionStatus::Skipped
+                {
+                    // A terminal receipt for pixels already queued or displayed
+                    // by this exact scene needs no second copy.
+                    return false;
+                }
+                if output == previous.output
+                    && (status != SubmissionStatus::Skipped || previous.retried)
+                {
+                    return false;
+                }
+            }
+        }
+        match output.kind {
+            Exact => latest.is_none_or(|latest| {
+                if mode.transform(output.pose, latest.pose).is_some() {
+                    return latest.order <= output.order && !latest.native_motion_after(output.snapshot);
+                }
+                // Shown as completed, a frame must not carry the display away
+                // from the requested camera: a late frame of a reversed zoom
+                // would pulse it. A request older than the frame no longer
+                // stands for the camera (offers are sent only mid-commit).
+                if !latest.order.native_tail {
+                    return latest.order < output.order
+                        || visible.is_none_or(|previous| {
+                            output.pose.lies_between(previous.pose, latest.pose)
+                        });
+                }
+                // Only a native position already shown or submitted can be
+                // rewound. A later mailbox request did not move those pixels.
+                latest.pose == output.pose || !visible.is_some_and(|previous| {
+                    matches!(previous.kind, Projection { native_frontier_ms, .. }
+                        if output.snapshot.precedes_native_position(previous.pose, native_frontier_ms))
+                })
+            }),
+            Projection { revision, .. } => latest.is_some_and(|latest| {
+                latest.revision == revision
+                    && latest.order == output.order
+                    && (output.order >= output.snapshot.order
+                        || latest.native_motion_after(output.snapshot))
+                    && mode.transform(output.snapshot.pose, output.pose).is_some()
+            }),
+        }
+    }
+
+    fn projection(
+        &self,
+        snapshot: SceneSnapshot,
+        request: ProjectionRequest,
+        mode: ProjectionMode,
+    ) -> Option<[f32; 3]> {
+        let output = FrameOutput::projection(snapshot, request);
+        if !self.permits(output, Some(request), mode) {
+            return None;
+        }
+        let visible = self.visible_or_pending(snapshot.scope);
+        if visible.is_some_and(|previous| {
+            previous.snapshot.ordinal == snapshot.ordinal && previous.pose == request.pose
+        }) {
+            return None;
+        }
+        mode.transform(snapshot.pose, request.pose)
+    }
+
+    fn submit(&mut self, output: FrameOutput) -> Submission {
+        let retried = self.last_submission.is_some_and(|(previous, status)| {
+            previous.output == output && status == SubmissionStatus::Skipped
+        });
+        self.next_submission += 1;
+        let submission = Submission {
+            output,
+            ordinal: self.next_submission,
+            retried,
+        };
+        if let Some((previous, status)) = self.last_submission {
+            if previous.output.snapshot.scope != output.snapshot.scope {
+                self.earlier_pending.clear();
+            } else if status == SubmissionStatus::Pending {
+                self.earlier_pending.push(previous);
+            }
+        }
+        self.last_submission = Some((submission, SubmissionStatus::Pending));
+        if output.kind == OutputKind::Exact {
+            self.last_exact = Some((output.snapshot, Instant::now()));
+        }
+        submission
+    }
+
+    fn complete(&mut self, submission: Submission, shown: bool) {
+        let Some((latest, status)) = &mut self.last_submission else {
+            return;
+        };
+        if latest.output.snapshot.scope != submission.output.snapshot.scope {
+            return;
+        }
+        self.earlier_pending.retain(|pending| {
+            pending.ordinal != submission.ordinal
+                && (!shown || pending.ordinal > submission.ordinal)
+        });
+        if shown
+            && self
+                .last_shown
+                .is_none_or(|last| last.ordinal < submission.ordinal)
+        {
+            self.last_shown = Some(submission);
+        }
+        if latest.ordinal == submission.ordinal {
+            *status = if shown {
+                SubmissionStatus::Shown
+            } else {
+                SubmissionStatus::Skipped
+            };
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct TextureShape {
+    width: usize,
+    height: usize,
+    format: MTLPixelFormat,
+}
+
+impl TextureShape {
+    fn of(texture: &ProtocolObject<dyn MTLTexture>) -> Self {
+        Self {
+            width: texture.width(),
+            height: texture.height(),
+            format: texture.pixelFormat(),
+        }
+    }
+
+    fn allocate(self, device: &ProtocolObject<dyn MTLDevice>) -> Option<Arc<Texture>> {
+        // SAFETY: all dimensions and the pixel format come from a live Metal surface.
+        let descriptor = unsafe {
+            MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(
+                self.format,
+                self.width,
+                self.height,
+                false,
+            )
+        };
+        descriptor.setStorageMode(MTLStorageMode::Private);
+        descriptor.setUsage(MTLTextureUsage::ShaderRead);
+        Some(Arc::new(Texture(
+            device.newTextureWithDescriptor(&descriptor)?,
+        )))
+    }
+}
+
+#[derive(Default)]
+struct SnapshotPool {
+    wanted: Option<TextureShape>,
+    unavailable: Option<TextureShape>,
+    slots: Vec<(TextureShape, Arc<Texture>)>,
+}
+
+impl SnapshotPool {
+    fn wanted_slot(&mut self) -> Option<TextureShape> {
+        let wanted = self.wanted;
+        self.slots
+            .retain(|(shape, texture)| Some(*shape) == wanted || Arc::strong_count(texture) > 1);
+        wanted.filter(|_| wanted != self.unavailable && self.slots.len() < MAX_SNAPSHOT_TEXTURES)
+    }
+}
+
+#[derive(Default)]
+struct Shared {
+    camera: Arc<CameraPresentation>,
+    stopped: AtomicBool,
+    frames: Mutex<PublishedFrames>,
+    snapshots: Mutex<SnapshotPool>,
+    observer: Mutex<Option<CameraDisplayObserver>>,
+    admission: OnceLock<CameraAdmission>,
+    pipeline: OnceLock<Option<ProjectionPipeline>>,
+}
+
+#[derive(Default)]
+struct PublishedFrames {
+    ready: Option<Arc<ReadyFrame>>,
+    output: OutputHistory,
+    retired_through: u64,
+}
+
+struct OutputCandidate {
+    source: Arc<ReadyFrame>,
+    output: FrameOutput,
+    projection: Option<[f32; 3]>,
+    last_exact_at: Option<Instant>,
+}
+
+impl Shared {
+    fn prepare_snapshots(&self, device: &ProtocolObject<dyn MTLDevice>) {
+        loop {
+            let Some(shape) = self
+                .snapshots
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .wanted_slot()
+            else {
+                return;
+            };
+            // The allocator can block. The render thread only shares the ring
+            // bookkeeping lock and never waits on the native allocation.
+            let texture = shape.allocate(device);
+            let mut snapshots = self.snapshots.lock().unwrap_or_else(|e| e.into_inner());
+            if snapshots.wanted != Some(shape) {
+                continue;
+            }
+            if let Some(texture) = texture {
+                snapshots.slots.push((shape, texture));
+            } else {
+                snapshots.unavailable = Some(shape);
+                return;
+            }
+        }
+    }
+
+    fn candidate(&self, allow_preview: bool) -> Option<OutputCandidate> {
+        let scope = self.camera.ready_output_scope()?;
+        let latest = ProjectionRequest::latest(&self.camera).filter(|latest| latest.scope == scope);
+        let frames = self.frames.lock().unwrap_or_else(|e| e.into_inner());
+        let source = frames
+            .ready
+            .as_ref()
+            .filter(|frame| frame.snapshot.scope == scope)?;
+        let exact = FrameOutput::exact(source.snapshot, latest);
+        let mode = source.projection_mode(allow_preview);
+        if frames.output.permits(exact, latest, mode) {
+            return Some(OutputCandidate {
+                source: Arc::clone(source),
+                output: exact,
+                projection: None,
+                last_exact_at: None,
+            });
+        }
+        let latest = latest?;
+        let transform = frames.output.projection(source.snapshot, latest, mode)?;
+        Some(OutputCandidate {
+            source: Arc::clone(source),
+            output: FrameOutput::projection(source.snapshot, latest),
+            projection: Some(transform),
+            last_exact_at: frames
+                .output
+                .last_exact
+                .filter(|(exact, _)| exact.scope == scope)
+                .map(|(_, at)| at),
+        })
+    }
+}
+
+struct OutputReceipt {
+    shared: Weak<Shared>,
+    submission: Submission,
+    exact_observer: Option<Arc<SceneObserver>>,
+    preview_observer: Option<PresentedFrameCallback>,
+    shown_at: Option<f64>,
+}
+
+impl Drop for OutputReceipt {
+    fn drop(&mut self) {
+        let Some(shared) = self.shared.upgrade() else {
+            return;
+        };
+        let current = {
+            let mut frames = shared.frames.lock().unwrap_or_else(|e| e.into_inner());
+            let current = !shared.stopped.load(Ordering::Acquire)
+                && self.submission.output.snapshot.ordinal > frames.retired_through
+                && shared.camera.ready_output_scope()
+                    == Some(self.submission.output.snapshot.scope);
+            frames
+                .output
+                .complete(self.submission, current && self.shown_at.is_some());
+            current
+        };
+        // A skipped first attempt still owns this scene's readiness observer.
+        // The retry either proves its display or releases it for a redraw.
+        let mut observer = self.preview_observer.take();
+        if self.shown_at.is_some() || self.submission.retried || !current {
+            observer =
+                observer.or_else(|| self.exact_observer.as_deref().and_then(SceneObserver::take));
+        }
+        if current {
+            if let (Some(time), Some(observer)) = (self.shown_at, observer) {
+                observer(time);
+            }
+        }
+        shared.camera.wake();
+    }
+}
+
+pub(super) struct PreparedScene {
+    command: Retained<ProtocolObject<dyn MTLCommandBuffer>>,
+    frame: ReadyFrame,
+}
+
+pub(super) struct CameraPresenter {
+    shared: Arc<Shared>,
+    ordinal: u64,
+    active_frame: Option<(OutputScope, u64)>,
+}
+
+impl CameraPresenter {
+    pub(super) fn spawn(
+        layer: SendLayer,
+        queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
+    ) -> Option<Self> {
+        let shared = Arc::new(Shared::default());
+        let worker_state = Arc::clone(&shared);
+        let device = queue.device();
+        thread::Builder::new()
+            .name("crystal-metal-camera".to_owned())
+            .spawn(move || {
+                super::mark_utility_thread();
+                crate::native_api::mark_presentation_thread();
+                worker_state.camera.attach_presenter();
+                run(worker_state, &Presentation { layer, queue });
+            })
+            .ok()?;
+        let pipeline_owner = Arc::downgrade(&shared);
+        let _ = thread::Builder::new()
+            .name("crystal-metal-camera-pipeline".to_owned())
+            .spawn(move || {
+                super::mark_utility_thread();
+                let pipeline = autoreleasepool(|_| projection_pipeline(&device));
+                if let Some(shared) = pipeline_owner.upgrade() {
+                    let _ = shared.pipeline.set(pipeline);
+                    shared.camera.wake();
+                }
+            });
+        Some(Self {
+            shared,
+            ordinal: 0,
+            active_frame: None,
+        })
+    }
+
+    pub(super) fn camera(&self) -> Arc<CameraPresentation> {
+        Arc::clone(&self.shared.camera)
+    }
+
+    pub(super) fn begin_frame(&mut self) -> bool {
+        let Some(scope) = self.shared.camera.ready_output_scope() else {
+            self.active_frame = None;
+            return false;
+        };
+        self.ordinal += 1;
+        self.active_frame = Some((scope, self.ordinal));
+        true
+    }
+
+    pub(super) fn set_observer(&self, observer: CameraDisplayObserver) {
+        *self
+            .shared
+            .observer
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(observer);
+    }
+
+    pub(super) fn set_admission(&self, admission: CameraAdmission) {
+        let _ = self.shared.admission.set(admission);
+    }
+
+    pub(super) fn discard_derived_resources(&mut self) {
+        self.active_frame = None;
+        let retired = {
+            let mut frames = self.shared.frames.lock().unwrap_or_else(|e| e.into_inner());
+            frames.retired_through = self.ordinal;
+            frames.ready.take()
+        };
+        let snapshots = {
+            let mut pool = self
+                .shared
+                .snapshots
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            std::mem::take(&mut *pool)
+        };
+        // Metal commands keep their own texture references until completion.
+        drop(retired);
+        drop(snapshots);
+        self.shared.camera.wake();
+    }
+
+    fn prepare_snapshot(&self, source: &ProtocolObject<dyn MTLTexture>) -> Option<Arc<Texture>> {
+        let shape = TextureShape::of(source);
+        // The worker allocates independently. A later render can take the slot.
+        let mut pool = self.shared.snapshots.try_lock().ok()?;
+        if pool.wanted != Some(shape) {
+            pool.wanted = Some(shape);
+            pool.unavailable = None;
+            self.shared.camera.wake();
+        }
+        let available = pool
+            .slots
+            .iter()
+            .find(|(size, texture)| *size == shape && Arc::strong_count(texture) == 1)
+            .map(|(_, texture)| Arc::clone(texture));
+        if available.is_some() || pool.unavailable != Some(shape) {
+            return available;
+        }
+
+        // This is the only path that needs both locks. Hold the pool first,
+        // then try the frame store so the render thread never waits for it.
+        // Once the ready frame is removed, only the ring and this copy may
+        // own its texture. A candidate or GPU command still sampling it owns
+        // a ReadyFrame lease and prevents recycling.
+        let retired = self.shared.frames.try_lock().ok().and_then(|mut frames| {
+            let ready = frames.ready.as_ref()?;
+            let unleased = Arc::strong_count(ready) == 1
+                && Arc::strong_count(&ready.texture) == 2
+                && pool
+                    .slots
+                    .iter()
+                    .any(|(size, texture)| *size == shape && Arc::ptr_eq(texture, &ready.texture));
+            if unleased {
+                frames.ready.take()
+            } else {
+                None
+            }
+        });
+        if let Some(retired) = retired {
+            drop(pool);
+            return Some(Arc::clone(&retired.texture));
+        }
+
+        // If no compatible texture is safe to reuse, the next render demand
+        // can still recover from a transient allocation failure.
+        pool.unavailable = None;
+        drop(pool);
+        self.shared.camera.wake();
+        None
+    }
+
+    /// Put a scene copy after Skia on the scene queue without acquiring a drawable.
+    /// A frame becomes eligible for display only after this copy has completed.
+    pub(super) fn prepare_scene(
+        &mut self,
+        queue: &ProtocolObject<dyn MTLCommandQueue>,
+        source: &ProtocolObject<dyn MTLTexture>,
+        state: &RenderState,
+    ) -> Option<PreparedScene> {
+        let (scope, ordinal) = self.active_frame.take()?;
+        if self.shared.camera.ready_output_scope() != Some(scope) {
+            return None;
+        }
+        let texture = self.prepare_snapshot(source)?;
+        let command = queue.commandBuffer()?;
+        if !encode_copy(&command, source, &texture.0) {
+            return None;
+        }
+        let (view, background, fixed_chrome) = state.screen_capture_camera();
+        let (intent, event_ms) = state.screen_capture_camera_stamp(scope.0);
+        Some(PreparedScene {
+            command,
+            frame: ReadyFrame {
+                texture,
+                overview: state.zoom_overview(),
+                snapshot: SceneSnapshot {
+                    scope,
+                    ordinal,
+                    pose: CameraPose::from_viewport(view),
+                    order: CameraOrder::exact(intent),
+                    event_ms,
+                },
+                background,
+                fixed_chrome,
+                observer: None,
+            },
+        })
+    }
+
+    pub(super) fn submit_scene(
+        &self,
+        copy: PreparedScene,
+        observer: Option<PresentedFrameCallback>,
+    ) {
+        let PreparedScene { command, mut frame } = copy;
+        frame.observer =
+            observer.map(|observer| Arc::new(SceneObserver(Mutex::new(Some(observer)))));
+        let frame = Arc::new(frame);
+        let shared = Arc::clone(&self.shared);
+        let on_complete = block2::RcBlock::new(
+            move |command: NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
+                // SAFETY: the completion block receives Metal's live command buffer.
+                if unsafe { command.as_ref() }.status() != MTLCommandBufferStatus::Completed {
+                    return;
+                }
+                let retired = {
+                    let mut frames = shared.frames.lock().unwrap_or_else(|e| e.into_inner());
+                    if frame.snapshot.ordinal <= frames.retired_through
+                        || shared.camera.ready_output_scope() != Some(frame.snapshot.scope)
+                        || frames
+                            .ready
+                            .as_ref()
+                            .is_some_and(|ready| ready.snapshot.ordinal >= frame.snapshot.ordinal)
+                    {
+                        return;
+                    }
+                    frames.ready.replace(Arc::clone(&frame))
+                };
+                drop(retired);
+                shared.camera.wake();
+            },
+        );
+        // The block owns the target texture until Metal is done writing it.
+        unsafe { command.addCompletedHandler(block2::RcBlock::as_ptr(&on_complete)) };
+        command.commit();
+    }
+}
+
+impl Drop for CameraPresenter {
+    fn drop(&mut self) {
+        self.shared.stopped.store(true, Ordering::Release);
+        self.shared.camera.wake();
+        // A system drawable wait may outlive canvas teardown. This worker
+        // owns its retained layer and will drop it as soon as the wait ends.
+    }
+}
+
+struct Presentation {
+    layer: SendLayer,
+    queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
+}
+
+type ProjectionPipeline = Retained<ProtocolObject<dyn MTLRenderPipelineState>>;
+
+fn projection_pipeline(device: &ProtocolObject<dyn MTLDevice>) -> Option<ProjectionPipeline> {
+    let library = device
+        .newLibraryWithSource_options_error(
+            &NSString::from_str(include_str!("camera_presentation.metal")),
+            None,
+        )
+        .ok()?;
+    let vertex = library.newFunctionWithName(&NSString::from_str("camera_vertex"))?;
+    let fragment = library.newFunctionWithName(&NSString::from_str("camera_fragment"))?;
+    let descriptor = MTLRenderPipelineDescriptor::new();
+    descriptor.setVertexFunction(Some(&vertex));
+    descriptor.setFragmentFunction(Some(&fragment));
+    // SAFETY: Metal's color-attachment table always has index zero.
+    unsafe { descriptor.colorAttachments().objectAtIndexedSubscript(0) }
+        .setPixelFormat(MTLPixelFormat::BGRA8Unorm);
+    device
+        .newRenderPipelineStateWithDescriptor_error(&descriptor)
+        .ok()
+}
+
+fn encode_projection(
+    pipeline: &ProtocolObject<dyn MTLRenderPipelineState>,
+    command: &ProtocolObject<dyn MTLCommandBuffer>,
+    target: &ProtocolObject<dyn MTLTexture>,
+    frame: &ReadyFrame,
+    pose: CameraPose,
+    [scale, x, y]: [f32; 3],
+) -> Option<()> {
+    let background = frame.background.as_ref()?;
+    let pass = MTLRenderPassDescriptor::renderPassDescriptor();
+    // SAFETY: the Metal attachment table always has index zero.
+    let attachment = unsafe { pass.colorAttachments().objectAtIndexedSubscript(0) };
+    attachment.setTexture(Some(target));
+    attachment.setLoadAction(MTLLoadAction::DontCare);
+    attachment.setStoreAction(MTLStoreAction::Store);
+    let encoder = command.renderCommandEncoderWithDescriptor(&pass)?;
+    let rgba = |rgb: u32| {
+        let channel = |shift: u32| ((rgb >> shift) & 255) as f32 / 255.;
+        [channel(16), channel(8), channel(0), 1.]
+    };
+    let grid = camera_grid(background, &pose.viewport());
+    let overview = frame.overview.as_ref().and_then(|wide| {
+        if pose.viewport().scale >= frame.snapshot.pose.viewport().scale {
+            return None;
+        }
+        Some((wide, wide.projection(pose)?))
+    });
+    let uniform = [
+        [scale, x, y, 0.],
+        rgba(background.bg_color),
+        rgba(background.dot_color),
+        grid.dots,
+        grid.pixels,
+        [grid.opacity[0], grid.opacity[1], 0., 0.],
+        overview.map_or([0.; 4], |(_, [s, x, y])| [s, x, y, 1.]),
+    ];
+    encoder.setRenderPipelineState(pipeline);
+    // SAFETY: the shader reads seven float4s; Metal copies the bytes now.
+    unsafe {
+        encoder.setFragmentBytes_length_atIndex(
+            NonNull::from(&uniform).cast(),
+            size_of_val(&uniform),
+            0,
+        );
+        encoder.setFragmentTexture_atIndex(Some(&frame.texture.0), 0);
+        encoder.setFragmentTexture_atIndex(
+            Some(overview.map_or(&*frame.texture.0, |(wide, _)| &*wide.texture)),
+            1,
+        );
+        encoder.drawPrimitives_vertexStart_vertexCount(MTLPrimitiveType::Triangle, 0, 3);
+    }
+    encoder.endEncoding();
+    Some(())
+}
+
+enum PresentResult {
+    Submitted,
+    Superseded,
+    Unavailable,
+}
+
+impl Presentation {
+    fn present(
+        &self,
+        shared: &Arc<Shared>,
+        preview_admitted: bool,
+        pipeline: Option<&ProtocolObject<dyn MTLRenderPipelineState>>,
+        camera_observer: Option<PresentedFrameCallback>,
+    ) -> PresentResult {
+        // SAFETY: the presenter is the only macOS drawable owner on this path.
+        let layer = unsafe { self.layer.as_raw_unchecked() };
+        let Some(drawable) = layer.nextDrawable() else {
+            return PresentResult::Unavailable;
+        };
+        // Core Animation can wait for a drawable. Select again after the wait
+        // so continuous input can replace the queued pose without losing a refresh.
+        let Some(candidate) = shared.candidate(pipeline.is_some()) else {
+            return PresentResult::Superseded;
+        };
+        if shared.stopped.load(Ordering::Acquire)
+            || (candidate.projection.is_some() && !preview_admitted)
+        {
+            return PresentResult::Superseded;
+        }
+        let target = drawable.texture();
+        let frame = &candidate.source;
+        if TextureShape::of(&target) != TextureShape::of(&frame.texture.0) {
+            return PresentResult::Unavailable;
+        }
+        let Some(command) = self.queue.commandBuffer() else {
+            return PresentResult::Unavailable;
+        };
+        let drew = match candidate.projection {
+            Some(transform) if transform != [1., 0., 0.] => pipeline.is_some_and(|pipeline| {
+                encode_projection(
+                    pipeline,
+                    &command,
+                    &target,
+                    frame,
+                    candidate.output.pose,
+                    transform,
+                )
+                .is_some()
+            }),
+            _ => encode_copy(&command, &frame.texture.0, &target),
+        };
+        if !drew {
+            return PresentResult::Unavailable;
+        }
+        let submission = {
+            let mut frames = shared.frames.lock().unwrap_or_else(|e| e.into_inner());
+            if shared.stopped.load(Ordering::Acquire)
+                || candidate.output.snapshot.ordinal <= frames.retired_through
+                || shared.camera.ready_output_scope() != Some(candidate.output.snapshot.scope)
+                || !frames.output.permits(
+                    candidate.output,
+                    ProjectionRequest::latest(&shared.camera),
+                    frame.projection_mode(pipeline.is_some()),
+                )
+            {
+                return PresentResult::Superseded;
+            }
+            frames.output.submit(candidate.output)
+        };
+        let (exact_observer, preview_observer) = match candidate.output.kind {
+            OutputKind::Exact => (frame.observer.clone(), None),
+            OutputKind::Projection { .. } => (None, camera_observer),
+        };
+        let retained_frame = candidate.source;
+        let retain_frame =
+            block2::RcBlock::new(move |_: NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
+                // The ring cannot recycle this sampled input before GPU completion.
+                let _retained = &retained_frame;
+            });
+        unsafe { command.addCompletedHandler(block2::RcBlock::as_ptr(&retain_frame)) };
+        let mut receipt = OutputReceipt {
+            shared: Arc::downgrade(shared),
+            submission,
+            exact_observer,
+            preview_observer,
+            shown_at: None,
+        };
+        present_observed(
+            &command,
+            drawable,
+            Some(Box::new(move |time| {
+                receipt.shown_at = Some(time);
+                drop(receipt);
+            })),
+        );
+        PresentResult::Submitted
+    }
+}
+
+fn run(shared: Arc<Shared>, presentation: &Presentation) {
+    let mut pending = None;
+    let device = presentation.queue.device();
+    while !shared.stopped.load(Ordering::Acquire) {
+        let retired = {
+            let mut frames = shared.frames.lock().unwrap_or_else(|e| e.into_inner());
+            frames
+                .ready
+                .take_if(|frame| shared.camera.ready_output_scope() != Some(frame.snapshot.scope))
+        };
+        drop(retired);
+        autoreleasepool(|_| shared.prepare_snapshots(&device));
+        let pipeline = shared.pipeline.get().and_then(Option::as_deref);
+        let Some(candidate) = shared.candidate(pipeline.is_some()) else {
+            pending = None;
+            thread::park();
+            continue;
+        };
+        let camera_observer = match candidate.output.kind {
+            OutputKind::Exact => None,
+            OutputKind::Projection { .. } => {
+                let offered = *pending.get_or_insert_with(Instant::now);
+                let mut deadline = offered + CAMERA_COMMIT_HEAD_START;
+                if let Some(last_exact_at) = candidate.last_exact_at {
+                    deadline = deadline.max(last_exact_at + FRESH_FRAME_HEAD_START);
+                }
+                if let Some(remaining) = deadline.checked_duration_since(Instant::now()) {
+                    drop(candidate);
+                    thread::park_timeout(remaining);
+                    continue;
+                }
+                let observer: Option<PresentedFrameCallback> = shared
+                    .observer
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .clone()
+                    .map(|observe| Box::new(move |time| observe(time)) as PresentedFrameCallback);
+                match shared.admission.get() {
+                    Some(admit) => match admit(observer) {
+                        CameraFrameAdmission::Ready(observer) => Some(observer),
+                        CameraFrameAdmission::WaitUntil(deadline) => {
+                            drop(candidate);
+                            thread::park_timeout(
+                                deadline.saturating_duration_since(Instant::now()),
+                            );
+                            continue;
+                        }
+                    },
+                    None => observer,
+                }
+            }
+        };
+        let preview_admitted = candidate.projection.is_some();
+        drop(candidate);
+        match autoreleasepool(|_| {
+            presentation.present(&shared, preview_admitted, pipeline, camera_observer)
+        }) {
+            PresentResult::Submitted => pending = None,
+            PresentResult::Superseded => continue,
+            PresentResult::Unavailable => thread::park_timeout(FRESH_FRAME_HEAD_START),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ProjectionMode::{PanAndZoom, PanOnly, Unavailable};
+
+    const SCOPE: OutputScope = (Some((1, 21)), 0);
+
+    #[test]
+    fn zoom_projection_composites_only_uncovered_scene_pixels_over_the_current_background() {
+        use crate::platform::metal::{make_context, zoom_overview::make_overview};
+        use crate::render::background::BackgroundPattern;
+        use skia_safe::{Color, ImageInfo, Paint, Rect};
+        let mut metal = make_context().expect("Metal device");
+        let pose = |scale| CameraPose::new([0., 0., scale, 64., 32., 1.]).unwrap();
+        let wide = pose(0.05);
+        let close = pose(0.33);
+        let (mut original, _, overview) =
+            make_overview(&metal.device, &mut metal.skia, wide, (32, 16)).unwrap();
+        original.canvas().clear(Color::TRANSPARENT);
+        original.canvas().draw_rect(
+            Rect::from_xywh(0., 0., 24., 16.),
+            Paint::default().set_color(Color::GREEN),
+        );
+        metal.skia.flush_and_submit_surface(&mut original, None);
+        let (mut current, _, narrow) =
+            make_overview(&metal.device, &mut metal.skia, close, (64, 32)).unwrap();
+        current.canvas().clear(Color::BLUE);
+        metal.skia.flush_and_submit_surface(&mut current, None);
+        let (mut output, _, destination) =
+            make_overview(&metal.device, &mut metal.skia, wide, (64, 32)).unwrap();
+        let pipeline = projection_pipeline(&metal.device).unwrap();
+        let mut frame = ReadyFrame {
+            snapshot: SceneSnapshot {
+                pose: close,
+                ..snapshot(1, 1, 0.)
+            },
+            texture: Arc::new(Texture(narrow.texture.clone())),
+            overview: Some(overview),
+            background: Some(BackgroundState {
+                bg_color: 0xff0000,
+                dot_color: 0,
+                pattern: BackgroundPattern::Plain,
+            }),
+            fixed_chrome: false,
+            observer: None,
+        };
+        let mut sample = |frame: &ReadyFrame| {
+            let cmd = metal.queue.commandBuffer().unwrap();
+            encode_projection(
+                &pipeline,
+                &cmd,
+                &destination.texture,
+                frame,
+                wide,
+                wide.projection_from(close).unwrap(),
+            )
+            .unwrap();
+            cmd.commit();
+            cmd.waitUntilCompleted();
+            assert_eq!(cmd.status(), MTLCommandBufferStatus::Completed);
+            let mut bytes = vec![0u8; 64 * 32 * 4];
+            assert!(output.read_pixels(
+                &ImageInfo::new(
+                    (64, 32),
+                    skia_safe::ColorType::RGBA8888,
+                    skia_safe::AlphaType::Premul,
+                    None
+                ),
+                &mut bytes,
+                64 * 4,
+                (0, 0)
+            ));
+            [3, 32, 60]
+                .map(|x| <[u8; 4]>::try_from(&bytes[(64 + x) * 4..(64 + x) * 4 + 4]).unwrap())
+        };
+        assert_eq!(
+            sample(&frame),
+            [[0, 0, 255, 255], [0, 255, 0, 255], [255, 0, 0, 255]]
+        );
+        frame.overview = None;
+        assert_eq!(
+            sample(&frame),
+            [[0, 0, 255, 255], [255, 0, 0, 255], [255, 0, 0, 255]]
+        );
+    }
+
+    fn pose(x: f32) -> CameraPose {
+        CameraPose::new([x, 0., 1., 16., 16., 1.]).unwrap()
+    }
+
+    fn snapshot(ordinal: u64, intent: u64, x: f32) -> SceneSnapshot {
+        SceneSnapshot {
+            scope: SCOPE,
+            ordinal,
+            pose: pose(x),
+            order: CameraOrder::exact(intent),
+            event_ms: None,
+        }
+    }
+
+    fn request(intent: u64, x: f32) -> ProjectionRequest {
+        ProjectionRequest {
+            scope: SCOPE,
+            revision: intent,
+            pose: pose(x),
+            order: CameraOrder::exact(intent),
+            native_frontier_ms: None,
+        }
+    }
+
+    #[test]
+    fn rejects_late_exact_after_preview_and_upgrades_at_the_same_intent() {
+        let first = snapshot(1, 1, 0.);
+        let newer = request(2, 20.);
+        let mut history = OutputHistory::default();
+        history.submit(FrameOutput::exact(first, None));
+        let fallback = FrameOutput::projection(first, newer);
+        assert!(history.permits(fallback, Some(newer), PanAndZoom));
+        history.submit(fallback);
+
+        let late = FrameOutput::exact(snapshot(2, 1, 0.), None);
+        assert!(!history.permits(late, None, PanAndZoom));
+
+        let exact = FrameOutput::exact(snapshot(3, 2, 20.), Some(newer));
+        assert!(history.permits(exact, Some(newer), PanAndZoom));
+        history.submit(exact);
+        assert!(history.projection(first, newer, PanAndZoom).is_none());
+    }
+
+    #[test]
+    fn zoom_with_fixed_chrome_keeps_presenting_completed_frames() {
+        let zoom = |scale| CameraPose::new([0., 0., scale, 16., 16., 1.]).unwrap();
+        let first = snapshot(1, 1, 0.);
+        let intermediate = SceneSnapshot {
+            pose: zoom(1.05),
+            ..snapshot(2, 2, 0.)
+        };
+        let latest = ProjectionRequest {
+            pose: zoom(1.1),
+            ..request(3, 0.)
+        };
+        let final_frame = SceneSnapshot {
+            pose: latest.pose,
+            ..snapshot(3, 3, 0.)
+        };
+        let mut history = OutputHistory::default();
+        let first = history.submit(FrameOutput::exact(first, None));
+        history.complete(first, true);
+
+        assert!(history.projection(intermediate, latest, PanOnly).is_none());
+        let intermediate = FrameOutput::exact(intermediate, Some(latest));
+        assert!(history.permits(intermediate, Some(latest), PanOnly));
+        assert!(!history.permits(intermediate, Some(latest), PanAndZoom));
+        history.submit(intermediate);
+        let final_frame = FrameOutput::exact(final_frame, Some(latest));
+        assert!(history.permits(final_frame, Some(latest), PanOnly));
+        history.submit(final_frame);
+        assert!(!history.permits(intermediate, Some(latest), PanOnly));
+    }
+
+    #[test]
+    fn a_late_zoom_frame_cannot_pulse_away_from_a_reversed_request() {
+        let zoom = |scale| CameraPose::new([0., 0., scale, 16., 16., 1.]).unwrap();
+        for mode in [PanOnly, Unavailable] {
+            let mut history = OutputHistory::default();
+            let first = history.submit(FrameOutput::exact(snapshot(1, 1, 0.), None));
+            history.complete(first, true);
+            // 1.0 is shown; the user zooms to 1.1 and straight back to 1.0.
+            let back = ProjectionRequest {
+                pose: zoom(1.),
+                ..request(3, 0.)
+            };
+            let late = SceneSnapshot {
+                pose: zoom(1.1),
+                ..snapshot(2, 2, 0.)
+            };
+            assert!(history.projection(late, back, mode).is_none());
+            assert!(!history.permits(FrameOutput::exact(late, Some(back)), Some(back), mode));
+            // A frame between the shown and the requested scale still advances.
+            let ahead = ProjectionRequest {
+                pose: zoom(1.2),
+                ..request(3, 0.)
+            };
+            assert!(history.permits(FrameOutput::exact(late, Some(ahead)), Some(ahead), mode));
+            let settled = FrameOutput::exact(
+                SceneSnapshot {
+                    pose: back.pose,
+                    ..snapshot(3, 3, 0.)
+                },
+                Some(back),
+            );
+            assert!(history.permits(settled, Some(back), mode));
+        }
+    }
+
+    #[test]
+    fn a_newer_frame_presents_when_the_last_request_is_stale() {
+        // The host offers a request only while a frame commit is in flight, so
+        // an idle zoom or resize lands with the last offer still at 1.5.
+        let pose = |scale, width| CameraPose::new([0., 0., scale, width, 16., 1.]).unwrap();
+        for (mode, next) in [
+            (PanOnly, pose(1., 16.)),
+            (Unavailable, pose(1., 16.)),
+            (PanAndZoom, pose(1.5, 24.)),
+        ] {
+            let stale = ProjectionRequest {
+                pose: pose(1.5, 16.),
+                ..request(2, 0.)
+            };
+            let shown = SceneSnapshot {
+                pose: stale.pose,
+                ..snapshot(1, 2, 0.)
+            };
+            let mut history = OutputHistory::default();
+            let shown = history.submit(FrameOutput::exact(shown, Some(stale)));
+            history.complete(shown, true);
+            let idle = SceneSnapshot {
+                pose: next,
+                ..snapshot(2, 3, 0.)
+            };
+            assert!(history.permits(FrameOutput::exact(idle, Some(stale)), Some(stale), mode));
+        }
+    }
+
+    #[test]
+    fn late_preview_can_neither_follow_a_newer_exact_nor_use_newer_pixels() {
+        let newer = snapshot(3, 3, 40.);
+        let late = request(2, 20.);
+        let mut history = OutputHistory::default();
+        history.submit(FrameOutput::exact(newer, None));
+        assert_eq!(history.projection(newer, late, PanAndZoom), None);
+        assert_eq!(
+            history.projection(snapshot(1, 1, 0.), late, PanAndZoom),
+            None
+        );
+        assert_eq!(
+            history.projection(snapshot(4, 1, 0.), late, PanAndZoom),
+            None
+        );
+        assert_eq!(
+            OutputHistory::default().projection(newer, late, PanAndZoom),
+            None
+        );
+    }
+
+    #[test]
+    fn a_later_native_tail_defers_earlier_webkit_pixels_through_the_terminal_pose() {
+        let first = snapshot(1, 1, 0.);
+        let mut tail = request(1, 20.);
+        tail.order.native_tail = true;
+        tail.native_frontier_ms = Some(30.);
+        let exact = SceneSnapshot {
+            event_ms: Some(20.),
+            ..snapshot(2, 2, 12.)
+        };
+        let mut history = OutputHistory::default();
+        history.submit(FrameOutput::exact(first, None));
+        history.submit(FrameOutput::projection(first, tail));
+        let next = FrameOutput::exact(exact, Some(tail));
+        assert!(!history.permits(next, Some(tail), PanAndZoom));
+        assert!(!history.permits(next, Some(tail), Unavailable));
+        assert!(OutputHistory::default().permits(next, Some(tail), Unavailable));
+        assert!(history.projection(exact, tail, PanAndZoom).is_some());
+        assert!(history.permits(next, None, PanAndZoom));
+
+        let terminal = request(3, 12.);
+        let next = FrameOutput::exact(exact, Some(terminal));
+        assert_eq!(next.order, terminal.order);
+        assert!(history.permits(next, Some(terminal), PanAndZoom));
+
+        // The clocks are too close to prove the WebKit frame is newer.
+        let close = SceneSnapshot {
+            event_ms: Some(100.),
+            ..exact
+        };
+        tail.native_frontier_ms = Some(101.5);
+        let next = FrameOutput::exact(close, Some(tail));
+        assert!(!history.permits(next, Some(tail), PanAndZoom));
+    }
+
+    #[test]
+    fn exact_fallback_compares_to_native_samples_sent_for_display() {
+        let scene = snapshot(1, 1, 0.);
+        let tail = |intent, x, at| ProjectionRequest {
+            order: CameraOrder {
+                intent,
+                native_tail: true,
+            },
+            native_frontier_ms: Some(at),
+            ..request(intent, x)
+        };
+        let latest = tail(9, -30., 95.);
+        let exact = |x, at| {
+            FrameOutput::exact(
+                SceneSnapshot {
+                    event_ms: Some(at),
+                    ..snapshot(5, 5, x)
+                },
+                Some(latest),
+            )
+        };
+        let mut history = OutputHistory::default();
+        let first = history.submit(FrameOutput::projection(scene, tail(1, 20., 25.)));
+        let admits = |history: &OutputHistory, x, at| {
+            history.permits(exact(x, at), Some(latest), Unavailable)
+        };
+
+        // The camera is reversing. Timestamp uncertainty protects the submitted
+        // point until an exact input is strictly newer, regardless of direction.
+        assert!(!admits(&history, 10., 15.));
+        assert!(!admits(&history, 12., 27.));
+        assert!(admits(&history, 5., 35.));
+        assert!(admits(&history, 20., 15.), "the same camera cannot rewind");
+
+        let later = history.submit(FrameOutput::projection(scene, tail(7, -10., 45.)));
+        assert!(!admits(&history, 5., 35.));
+        history.complete(later, false);
+        assert!(
+            !admits(&history, 10., 15.),
+            "the first drawable is still pending"
+        );
+        assert!(admits(&history, 5., 35.));
+        history.complete(first, true);
+        assert!(!admits(&history, 10., 15.), "the first drawable was shown");
+        assert!(admits(&history, 5., 35.));
+
+        // A terminal receipt retires the native tail. It can restore its exact pose.
+        assert!(history.permits(exact(10., 15.), Some(request(10, 10.)), Unavailable));
+    }
+
+    #[test]
+    fn cancellation_allows_the_exact_pose_under_a_native_tail() {
+        let exact = snapshot(1, 1, 0.);
+        let mut tail = request(1, 20.);
+        tail.order.native_tail = true;
+        let mut history = OutputHistory::default();
+        history.submit(FrameOutput::exact(exact, None));
+        history.submit(FrameOutput::projection(exact, tail));
+        assert!(history.permits(FrameOutput::exact(exact, None), None, PanAndZoom));
+        assert!(!history.permits(
+            FrameOutput::exact(exact, Some(tail)),
+            Some(tail),
+            PanAndZoom
+        ));
+    }
+
+    #[test]
+    fn reversal_or_cancellation_restores_a_newer_anchor_before_its_exact_frame_is_ready() {
+        use crate::native_api::CameraMotion;
+
+        for (anchor_x, reverse, acknowledge, cancel) in [
+            (10., true, false, false),
+            (10., false, false, true),
+            (10., true, false, true),
+            (0., true, true, true),
+        ] {
+            let activation = SCOPE.0.unwrap();
+            let camera = CameraPresentation::default();
+            camera.activate(Some(activation));
+            let exact = snapshot(1, 1, 0.);
+            let mut history = OutputHistory::default();
+            let submission = history.submit(FrameOutput::exact(exact, None));
+            history.complete(submission, true);
+
+            let anchor_values = [anchor_x, 0., 1., 16., 16., 1.];
+            assert!(camera.acknowledge_gesture(activation, 0, 2, 10., anchor_values));
+            assert!(camera.offer_gesture_motion(
+                activation,
+                0,
+                11.,
+                CameraMotion { delta: [20., 0.] }
+            ));
+            let tail = ProjectionRequest::latest(&camera).unwrap();
+            assert_eq!(
+                history.projection(exact, tail, PanAndZoom),
+                Some([1., -(anchor_x + 20.), 0.])
+            );
+            let submission = history.submit(FrameOutput::projection(exact, tail));
+            history.complete(submission, true);
+
+            if reverse {
+                assert!(camera.offer_gesture_motion(
+                    activation,
+                    0,
+                    12.,
+                    CameraMotion { delta: [-20., 0.] }
+                ));
+            }
+            if acknowledge {
+                // WebKit sees the original pointer position, so it only
+                // acknowledges the motion and emits no new viewport record.
+                assert!(camera.acknowledge_gesture(activation, 0, 3, 12., anchor_values));
+            }
+            if cancel {
+                camera.cancel_gesture(activation, 0);
+            }
+            let anchor = ProjectionRequest::latest(&camera).unwrap();
+            assert_eq!(anchor.pose, pose(anchor_x));
+            if anchor_x == 0. {
+                assert!(history.permits(
+                    FrameOutput::exact(exact, Some(anchor)),
+                    Some(anchor),
+                    PanAndZoom,
+                ));
+            } else {
+                assert_eq!(
+                    history.projection(exact, anchor, PanAndZoom),
+                    Some([1., -anchor_x, 0.])
+                );
+            }
+            assert!(!history.permits(
+                FrameOutput::projection(exact, tail),
+                Some(anchor),
+                PanAndZoom
+            ));
+        }
+    }
+
+    #[test]
+    fn cancelled_receipt_restores_an_older_snapshot_at_the_same_anchor_pose() {
+        let exact = snapshot(1, 4, 0.);
+        let settled = request(5, 0.);
+        let mut tail = request(5, 20.);
+        tail.order.native_tail = true;
+        let mut history = OutputHistory::default();
+        history.submit(FrameOutput::exact(exact, None));
+        // Merely acknowledging the same viewport does not copy already exact pixels.
+        assert!(!history.permits(
+            FrameOutput::exact(exact, Some(settled)),
+            Some(settled),
+            PanAndZoom
+        ));
+        history.submit(FrameOutput::projection(exact, tail));
+        let restore = FrameOutput::exact(exact, Some(settled));
+        assert_eq!(restore.order, settled.order);
+        assert!(history.permits(restore, Some(settled), PanAndZoom));
+    }
+
+    #[test]
+    fn skipped_identity_retries_once_per_camera_request_and_snapshot() {
+        let exact = snapshot(1, 1, 0.);
+        let mut history = OutputHistory::default();
+        history.submit(FrameOutput::exact(exact, None));
+        let away = history.submit(FrameOutput::projection(exact, request(2, 20.)));
+        history.complete(away, true);
+
+        let back = request(3, 0.);
+        let output = FrameOutput::projection(exact, back);
+        let first = history.submit(output);
+        assert_eq!(history.projection(exact, back, PanAndZoom), None);
+        history.complete(first, false);
+        assert_eq!(
+            history.projection(exact, back, PanAndZoom),
+            Some([1., 0., 0.])
+        );
+
+        let retry = history.submit(output);
+        history.complete(retry, false);
+        assert_eq!(history.projection(exact, back, PanAndZoom), None);
+        assert_eq!(
+            history.projection(exact, request(4, 0.), PanAndZoom),
+            Some([1., 0., 0.])
+        );
+        let fresh = SceneSnapshot {
+            ordinal: 2,
+            ..exact
+        };
+        assert_eq!(
+            history.projection(fresh, back, PanAndZoom),
+            Some([1., 0., 0.])
+        );
+    }
+
+    #[test]
+    fn retired_scope_cannot_complete_current_output() {
+        let exact = snapshot(1, 1, 0.);
+        let mut history = OutputHistory::default();
+        let old_scope = (Some((1, 20)), 0);
+        let retired = history.submit(FrameOutput::exact(
+            SceneSnapshot {
+                scope: old_scope,
+                ..exact
+            },
+            None,
+        ));
+        let pending = history.submit(FrameOutput::exact(exact, None));
+        history.complete(retired, true);
+        assert!(history.last_shown.is_none());
+        history.complete(pending, true);
+        assert_eq!(history.last_shown.unwrap().ordinal, pending.ordinal);
+    }
+
+    #[test]
+    fn retired_preview_releases_its_observer_without_reporting_display() {
+        let shared = Arc::new(Shared::default());
+        shared.camera.activate(SCOPE.0);
+        let mut presenter = CameraPresenter {
+            shared: Arc::clone(&shared),
+            ordinal: 0,
+            active_frame: None,
+        };
+        assert!(presenter.begin_frame());
+        let output = FrameOutput::projection(snapshot(1, 1, 0.), request(2, 20.));
+        let submission = shared.frames.lock().unwrap().output.submit(output);
+        let (did_display, display) = std::sync::mpsc::channel();
+        let receipt = OutputReceipt {
+            shared: Arc::downgrade(&shared),
+            submission,
+            exact_observer: None,
+            preview_observer: Some(Box::new(move |time| did_display.send(time).unwrap())),
+            shown_at: Some(1.0),
+        };
+        shared.camera.begin_scene_replacement();
+        assert!(!presenter.begin_frame());
+        drop(receipt);
+        assert_eq!(
+            display.try_recv(),
+            Err(std::sync::mpsc::TryRecvError::Disconnected)
+        );
+        assert!(shared.frames.lock().unwrap().output.last_shown.is_none());
+        shared.camera.finish_scene_replacement(false, 1);
+        assert!(presenter.begin_frame());
+    }
+
+    #[test]
+    fn exact_fallback_advances_when_resize_or_shader_prevents_projection() {
+        let device = objc2_metal::MTLCreateSystemDefaultDevice().expect("offscreen Metal");
+        let texture = TextureShape {
+            width: 16,
+            height: 16,
+            format: MTLPixelFormat::BGRA8Unorm,
+        }
+        .allocate(&device)
+        .unwrap();
+        for (resizing, pipeline) in [(true, true), (false, false), (false, true)] {
+            let shared = Shared::default();
+            shared.camera.activate(SCOPE.0);
+            let values = |index: usize| {
+                let x = [0., 10., 20., 10., 0.][index];
+                [x, 0., 1., if resizing { 16. + x } else { 16. }, 16., 1.]
+            };
+            for index in 0..4 {
+                let intent = index as u64 + 1;
+                shared
+                    .camera
+                    .offer(SCOPE.0.unwrap(), intent + 1, 0, values(index + 1));
+                let frame = ReadyFrame {
+                    snapshot: SceneSnapshot {
+                        pose: CameraPose::new(values(index)).unwrap(),
+                        ..snapshot(intent, intent, 0.)
+                    },
+                    texture: Arc::clone(&texture),
+                    overview: None,
+                    background: Some(BackgroundState {
+                        bg_color: 0xffffff,
+                        dot_color: 0,
+                        pattern: crate::render::background::BackgroundPattern::Plain,
+                    }),
+                    fixed_chrome: false,
+                    observer: None,
+                };
+                shared.frames.lock().unwrap().ready = Some(Arc::new(frame));
+                let projects = pipeline && !resizing;
+                // The frame at 20 completes after the camera turned back to the
+                // 10 already shown; drawn as is, it would pulse the display.
+                if index == 2 && !projects {
+                    assert!(shared.candidate(pipeline).is_none());
+                    continue;
+                }
+                let candidate = shared
+                    .candidate(pipeline)
+                    .expect("a completed frame can advance");
+                assert_eq!(candidate.projection.is_some(), projects);
+                let mut frames = shared.frames.lock().unwrap();
+                let submission = frames.output.submit(candidate.output);
+                frames.output.complete(submission, true);
+            }
+            // A delayed completion from before the reversal cannot rewind the display.
+            let mut frames = shared.frames.lock().unwrap();
+            let ready = Arc::get_mut(frames.ready.as_mut().unwrap()).unwrap();
+            ready.snapshot = snapshot(5, 1, 10.);
+            drop(frames);
+            assert!(shared.candidate(false).is_none());
+        }
+    }
+
+    #[test]
+    fn ready_scene_survives_an_unavailable_drawable_and_reports_the_displayed_retry_once() {
+        autoreleasepool(|_| {
+            let Some(device) = objc2_metal::MTLCreateSystemDefaultDevice() else {
+                return;
+            };
+            let queue = device.newCommandQueue().unwrap();
+            let shape = TextureShape {
+                width: 16,
+                height: 16,
+                format: MTLPixelFormat::BGRA8Unorm,
+            };
+            let input = shape.allocate(&device).unwrap();
+            let texture = shape.allocate(&device).unwrap();
+            let command = queue.commandBuffer().unwrap();
+            assert!(encode_copy(&command, &input.0, &texture.0));
+
+            let shared = Arc::new(Shared::default());
+            shared.camera.activate(SCOPE.0);
+            let presenter = CameraPresenter {
+                shared: Arc::clone(&shared),
+                ordinal: 1,
+                active_frame: None,
+            };
+            let (did_display, display) = std::sync::mpsc::channel();
+            let observer = Box::new(move |time| did_display.send(time).unwrap());
+            presenter.submit_scene(
+                PreparedScene {
+                    command: command.clone(),
+                    frame: ReadyFrame {
+                        overview: None,
+                        snapshot: snapshot(1, 1, 0.),
+                        texture,
+                        background: None,
+                        fixed_chrome: false,
+                        observer: None,
+                    },
+                },
+                Some(observer),
+            );
+            command.waitUntilCompleted();
+            assert_eq!(command.status(), MTLCommandBufferStatus::Completed);
+
+            let candidate = shared.candidate(false).unwrap();
+            // A nil drawable does not submit or consume this completed scene.
+            assert_eq!(shared.candidate(false).unwrap().output, candidate.output);
+            assert!(display.try_recv().is_err());
+
+            let submit = |output| shared.frames.lock().unwrap().output.submit(output);
+            let receipt = |submission, shown_at| OutputReceipt {
+                shared: Arc::downgrade(&shared),
+                submission,
+                exact_observer: candidate.source.observer.clone(),
+                preview_observer: None,
+                shown_at,
+            };
+            let first = submit(candidate.output);
+            drop(receipt(first, None));
+            assert!(display.try_recv().is_err());
+
+            let retry = submit(shared.candidate(false).unwrap().output);
+            assert!(retry.retried);
+            drop(receipt(retry, Some(1.0)));
+            assert_eq!(display.try_recv().unwrap(), 1.0);
+            assert!(shared.candidate(false).is_none());
+            drop(receipt(retry, Some(1.0)));
+            assert!(display.try_recv().is_err());
+        });
+    }
+
+    #[test]
+    fn discarding_hidden_resources_retires_snapshots_without_invalidating_gpu_leases() {
+        autoreleasepool(|_| {
+            let Some(device) = objc2_metal::MTLCreateSystemDefaultDevice() else {
+                return;
+            };
+            let queue = device.newCommandQueue().unwrap();
+            let shape = TextureShape {
+                width: 16,
+                height: 16,
+                format: MTLPixelFormat::BGRA8Unorm,
+            };
+            let input = shape.allocate(&device).unwrap();
+            let ready_texture = shape.allocate(&device).unwrap();
+            let late_texture = shape.allocate(&device).unwrap();
+            let ready_ref = Arc::downgrade(&ready_texture);
+            let shared = Arc::new(Shared::default());
+            shared.camera.activate(SCOPE.0);
+            let mut presenter = CameraPresenter {
+                shared: Arc::clone(&shared),
+                ordinal: 2,
+                active_frame: Some((SCOPE, 2)),
+            };
+            *shared.snapshots.lock().unwrap() = SnapshotPool {
+                wanted: Some(shape),
+                slots: vec![
+                    (shape, Arc::clone(&ready_texture)),
+                    (shape, Arc::clone(&late_texture)),
+                ],
+                ..SnapshotPool::default()
+            };
+            let scene = |ordinal, texture: Arc<Texture>| {
+                let command = queue.commandBuffer().unwrap();
+                assert!(encode_copy(&command, &input.0, &texture.0));
+                PreparedScene {
+                    command,
+                    frame: ReadyFrame {
+                        overview: None,
+                        snapshot: snapshot(ordinal, 1, 0.),
+                        texture,
+                        background: None,
+                        fixed_chrome: false,
+                        observer: None,
+                    },
+                }
+            };
+            shared.frames.lock().unwrap().ready = Some(Arc::new(ReadyFrame {
+                overview: None,
+                snapshot: snapshot(1, 1, 0.),
+                texture: ready_texture,
+                background: None,
+                fixed_chrome: false,
+                observer: None,
+            }));
+            let gpu_lease = shared.candidate(false).unwrap().source;
+            let late = scene(2, late_texture);
+
+            presenter.discard_derived_resources();
+            assert!(presenter.active_frame.is_none());
+            assert!(shared.snapshots.lock().unwrap().wanted.is_none());
+            assert!(shared.snapshots.lock().unwrap().slots.is_empty());
+            assert!(shared.candidate(false).is_none());
+            assert!(ready_ref.upgrade().is_some());
+            drop(gpu_lease);
+            assert!(ready_ref.upgrade().is_none());
+
+            let command = late.command.clone();
+            presenter.submit_scene(late, None);
+            command.waitUntilCompleted();
+            assert_eq!(command.status(), MTLCommandBufferStatus::Completed);
+            assert!(shared.candidate(false).is_none());
+
+            assert!(presenter.begin_frame());
+            let fresh = scene(presenter.ordinal, shape.allocate(&device).unwrap());
+            let command = fresh.command.clone();
+            presenter.submit_scene(fresh, None);
+            command.waitUntilCompleted();
+            assert_eq!(command.status(), MTLCommandBufferStatus::Completed);
+            assert_eq!(shared.candidate(false).unwrap().source.snapshot.ordinal, 3);
+        });
+    }
+
+    #[test]
+    fn a_single_snapshot_recycles_after_its_presentation_lease_is_released() {
+        autoreleasepool(|_| {
+            let Some(device) = objc2_metal::MTLCreateSystemDefaultDevice() else {
+                return;
+            };
+            let queue = device.newCommandQueue().unwrap();
+            let shape = TextureShape {
+                width: 16,
+                height: 16,
+                format: MTLPixelFormat::BGRA8Unorm,
+            };
+            let input = shape.allocate(&device).unwrap();
+            let texture = shape.allocate(&device).unwrap();
+            let snapshot_texture = Arc::downgrade(&texture);
+            let shared = Arc::new(Shared::default());
+            shared.camera.activate(SCOPE.0);
+            let presenter = CameraPresenter {
+                shared: Arc::clone(&shared),
+                ordinal: 2,
+                active_frame: None,
+            };
+            *shared.snapshots.lock().unwrap() = SnapshotPool {
+                wanted: Some(shape),
+                slots: vec![(shape, Arc::clone(&texture))],
+                ..SnapshotPool::default()
+            };
+            shared.frames.lock().unwrap().ready = Some(Arc::new(ReadyFrame {
+                overview: None,
+                snapshot: snapshot(1, 1, 0.),
+                texture,
+                background: None,
+                fixed_chrome: false,
+                observer: None,
+            }));
+
+            // The producer normally preserves the completed frame until the
+            // worker allocates another texture.
+            assert!(presenter.prepare_snapshot(&input.0).is_none());
+            let lease = shared.candidate(false).unwrap().source;
+            let fail_allocation = || shared.snapshots.lock().unwrap().unavailable = Some(shape);
+            fail_allocation();
+            assert!(presenter.prepare_snapshot(&input.0).is_none());
+            assert!(shared.snapshots.lock().unwrap().unavailable.is_none());
+            assert!(Arc::ptr_eq(
+                &lease,
+                &shared.candidate(false).unwrap().source
+            ));
+            let texture_lease = Arc::clone(&lease.texture);
+            drop(lease);
+
+            fail_allocation();
+            assert!(presenter.prepare_snapshot(&input.0).is_none());
+            assert!(shared.candidate(false).is_some());
+            drop(texture_lease);
+
+            fail_allocation();
+            let reused = presenter
+                .prepare_snapshot(&input.0)
+                .expect("the only texture is available after its lease ends");
+            assert_eq!(Arc::as_ptr(&reused), snapshot_texture.as_ptr());
+            assert!(shared.candidate(false).is_none());
+
+            let command = queue.commandBuffer().unwrap();
+            assert!(encode_copy(&command, &input.0, &reused.0));
+            presenter.submit_scene(
+                PreparedScene {
+                    command: command.clone(),
+                    frame: ReadyFrame {
+                        overview: None,
+                        snapshot: snapshot(2, 1, 0.),
+                        texture: reused,
+                        background: None,
+                        fixed_chrome: false,
+                        observer: None,
+                    },
+                },
+                None,
+            );
+            command.waitUntilCompleted();
+            assert_eq!(command.status(), MTLCommandBufferStatus::Completed);
+            assert_eq!(shared.candidate(false).unwrap().source.snapshot.ordinal, 2);
+        });
+    }
+
+    #[test]
+    fn camera_background_shader_compiles_in_metal() {
+        autoreleasepool(|_| {
+            let Some(device) = objc2_metal::MTLCreateSystemDefaultDevice() else {
+                return;
+            };
+            device
+                .newLibraryWithSource_options_error(
+                    &NSString::from_str(include_str!("camera_presentation.metal")),
+                    None,
+                )
+                .expect("Metal must compile the camera preview shader");
+        });
+    }
+
+    #[test]
+    fn only_pan_reuses_pixels_with_fixed_chrome_or_precision_grid() {
+        let pose = |x, scale| CameraPose::new([x, 0., scale, 600., 800., 2.]).unwrap();
+        assert!(PanOnly.transform(pose(0., 1.), pose(40., 1.)).is_some());
+        assert!(!PanOnly.transform(pose(0., 1.), pose(40., 2.)).is_some());
+        assert!(PanAndZoom.transform(pose(0., 1.), pose(40., 2.)).is_some());
+        assert!(!PanAndZoom.transform(pose(0., 1.), pose(40., 64.)).is_some());
+        assert!(!PanAndZoom.transform(pose(0., 64.), pose(40., 1.)).is_some());
+        assert!(PanAndZoom
+            .transform(pose(0., 64.), pose(40., 64.))
+            .is_some());
+    }
+}

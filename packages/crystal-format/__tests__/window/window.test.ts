@@ -25,6 +25,22 @@ function build(): CrystalDocument {
 }
 
 describe('readWindow', () => {
+  it.each([50, 900])('stops reading an optional subtree once its expansion cannot fit %i characters', (maxChars) => {
+    let doc: CrystalDocument = { ...emptyDocument(), pages: [{ id: 'p', name: 'Page' }] };
+    doc = withNode(doc, node('focus', 'p', null, 0, 0, { name: 'x'.repeat(500) }));
+    doc = withNode(doc, node('frame', 'p', null, 100, 0));
+    doc = withNode(doc, node('large', 'p', 'frame', 0, 0, { name: 'y'.repeat(1000) }));
+    let bodyReads = 0;
+    doc = withNode(doc, {
+      ...node('hidden', 'p', 'frame', 0, 0), type: 'text',
+      get text() { bodyReads++; return null; },
+    });
+    const result = readWindow(doc, { pageId: 'p', focusIds: ['focus'], maxChars });
+    expect(result.includedIds).toEqual(new Set(['focus']));
+    expect(result.collapsedIds).toEqual(new Set(['frame']));
+    expect(bodyReads).toBe(0);
+  });
+
   it('prints the focus page first, expanding dependencies that fit its budget', () => {
     // Measured: with only focus + its ancestor 'f1' + the referenced set expanded (everything
     // else on both pages collapsed to one line), `window`'s own baseline render — the `used`

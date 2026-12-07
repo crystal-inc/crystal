@@ -1,4 +1,4 @@
-import { StrictMode, useState } from 'react';
+import { StrictMode, useState, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AgentChatImageInspection } from '@/features/editor/ui/agent-chat/AgentChatImageInspection';
 import type {
@@ -9,7 +9,8 @@ import {
   act,
   cleanup,
   fireEvent,
-  render,
+  render as renderDom,
+  type RenderOptions,
   screen,
   waitFor,
   within,
@@ -38,6 +39,11 @@ import {
   EMPTY_AGENT_TIMELINE,
   foldAgentEvents,
 } from '@/features/agent/domain/agentTimeline';
+import { RouterProvider } from '@/navigation/RouterProvider';
+
+/** The chat is mounted by the editor route, inside the router. */
+const render = (ui: ReactNode, options?: Omit<RenderOptions, 'queries'>) =>
+  renderDom(ui, { wrapper: RouterProvider, ...options });
 
 const actions: AgentChatContextValue['actions'] = {
   setDraft: vi.fn(),
@@ -48,7 +54,6 @@ const actions: AgentChatContextValue['actions'] = {
   syncDraftAttachments: vi.fn(),
   attachLink: vi.fn(),
   removeAttachment: vi.fn(),
-  undoTurn: vi.fn(async () => {}),
   retryConnection: vi.fn(),
   retryTurn: vi.fn(async () => true),
   selectModel: vi.fn(),
@@ -78,7 +83,6 @@ function value(): AgentChatContextValue {
     meta: {
       sessionId: 's1',
       retryableTurnId: null,
-      undoableTurnIds: new Set(),
       renderLookImage: (ref) => <span>{ref}</span>,
     },
   };
@@ -2858,7 +2862,7 @@ describe('AgentChat compounds', () => {
         },
       ],
     };
-    const view = render(
+    render(
       <AgentChat.Provider
         value={{ ...chat, state: { ...chat.state, turns: [turn] } }}
       >
@@ -2883,18 +2887,6 @@ describe('AgentChat compounds', () => {
         name: 'Select changed layers: Editing: Hero',
       }),
     ).toBeNull();
-    view.rerender(
-      <AgentChat.Provider
-        value={{
-          ...chat,
-          state: { ...chat.state, turns: [turn] },
-          meta: { ...chat.meta, undoableTurnIds: new Set(['t1']) },
-        }}
-      >
-        <AgentChat.Timeline />
-      </AgentChat.Provider>,
-    );
-    expect(screen.queryByRole('button', { name: 'Undo turn' })).toBeNull();
   });
 
   it('announces failed outcomes and offers retry only on the matching turn', async () => {
@@ -2920,13 +2912,12 @@ describe('AgentChat compounds', () => {
     const content = (
       severity: 'info' | 'error',
       retryableTurnId: string | null = null,
-      undoableTurnIds = new Set<string>(),
     ) => (
       <AgentChat.Provider
         value={{
           ...chat,
           state: { ...chat.state, turns: [turn(severity)] },
-          meta: { ...chat.meta, retryableTurnId, undoableTurnIds },
+          meta: { ...chat.meta, retryableTurnId },
         }}
       >
         <AgentChat.Timeline />
@@ -2950,7 +2941,6 @@ describe('AgentChat compounds', () => {
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     expect(actions.retryTurn).toHaveBeenNthCalledWith(1, 't1');
 
-    rerender(content('error', 't1', new Set(['t1'])));
     expect(screen.queryByRole('button', { name: 'Undo turn' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     expect(actions.retryTurn).toHaveBeenNthCalledWith(2, 't1');

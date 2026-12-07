@@ -107,7 +107,7 @@ describe('differential harness sanity', () => {
     }
   });
 
-  it('keeps older Undo history when compensating text beside a peer move', async () => {
+  it('keeps older Undo history when compensating text beside a peer move, and consumes a move the peer replaced', async () => {
     const { yjs, history } = await createWorlds();
     try {
       const steps: readonly Action[] = [
@@ -131,9 +131,23 @@ describe('differential harness sanity', () => {
       for (const [index, step] of steps.entries()) {
         vi.setSystemTime(1_000_000 + (index + 1) * 10);
         const { ruleDifference } = await runInBoth(yjs, history, step, index + 1);
-        expect(ruleDifference).toBe(false);
         expect(yjs.yjsDefect.current).toBeNull();
         const context = `after action ${index}: ${step.kind}`;
+        if (index === steps.length - 1) {
+          // The peer replaced the local move, so history consumes that entry
+          // as its own step; the oracle reaches past it into the Batch.
+          expect(ruleDifference, context).toBe(true);
+          const graph = history.local.getPages()[0]!.sceneGraph;
+          expect(graph.getNode('n3')?.name, context).toBe('Earlier');
+          expect(graph.getNode('n2')?.components.transform.x, context).toBe(4);
+          expect(graph.readTextBody('n2'), context).toMatchObject({
+            content: [{ content: [{ text: 'a' }] }],
+          });
+          expect(history.local.undo.undoStackLength, context).toBe(2);
+          expect(history.local.undo.peekUndoLabel(), context).toBe('Batch');
+          continue;
+        }
+        expect(ruleDifference).toBe(false);
         expect(documentState(history.local), context).toEqual(
           documentState(yjs.local),
         );
@@ -144,9 +158,7 @@ describe('differential harness sanity', () => {
         for (const world of [history, yjs]) {
           const graph = world.local.getPages()[0]!.sceneGraph;
           expect(graph.getNode('n3')?.name, context).toBe('Earlier');
-          expect(graph.getNode('n2')?.components.transform.x, context).toBe(
-            index === steps.length - 1 ? 4 : 2,
-          );
+          expect(graph.getNode('n2')?.components.transform.x, context).toBe(2);
           expect(graph.readTextBody('n2'), context).toMatchObject({
             content: [{ content: [{ text: step.kind === 'undo' ? 'hello' : 'a' }] }],
           });

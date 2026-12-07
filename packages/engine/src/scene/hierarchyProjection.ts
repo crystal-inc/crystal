@@ -66,8 +66,32 @@ export function projectParentLinks(
     node,
   ) => node.parentId,
 ): Map<string, string | null> {
+  const steps = projectParentLinksInSteps(nodes, Infinity, readParent);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+/**
+ * {@link projectParentLinks}, suspending after every `stepNodes` node visits so
+ * a caller can spread a large projection over several tasks. `nodes` must not
+ * change while the projection is suspended.
+ */
+export function* projectParentLinksInSteps(
+  nodes: ReadonlyMap<string, { readonly parentId: unknown }>,
+  stepNodes: number,
+  readParent: (id: string, node: { readonly parentId: unknown }) => unknown = (
+    _id,
+    node,
+  ) => node.parentId,
+): Generator<void, Map<string, string | null>, void> {
+  let visits = 0;
   const parents = new Map<string, string | null>();
   for (const [id, node] of nodes) {
+    if (++visits >= stepNodes) {
+      visits = 0;
+      yield;
+    }
     const raw = readParent(id, node);
     parents.set(
       id,
@@ -85,6 +109,10 @@ export function projectParentLinks(
     walk++;
     let id: string | null = start;
     while (id !== null && !walkOf.has(id)) {
+      if (++visits >= stepNodes) {
+        visits = 0;
+        yield;
+      }
       walkOf.set(id, walk);
       id = parents.get(id) ?? null;
     }
@@ -92,6 +120,10 @@ export function projectParentLinks(
     // `id` is on this walk's cycle; go once around it to find the cut.
     let cut = id;
     for (let at = parents.get(id)!; at !== id; at = parents.get(at)!) {
+      if (++visits >= stepNodes) {
+        visits = 0;
+        yield;
+      }
       if (at < cut) cut = at;
     }
     parents.set(cut, null);

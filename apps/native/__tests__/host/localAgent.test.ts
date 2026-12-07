@@ -3,6 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { LocalAgentEditorRequestError } from '@repo/product/platform';
 import { installDevTrace } from '@repo/shared';
 import { createNativeLocalAgentHost } from '../../src/host/localAgent';
+import { receiveLookResponseBytes, wantsLookResponseBytes } from '../../src/host/agent-look/lookResponseWire';
 
 type Listener = { onmessage: (value: unknown) => void };
 
@@ -546,10 +547,47 @@ const GEOMETRY_RESULT = {
   diagnostics: [],
 } as const;
 
+it('answers geometry requests on a dev shell with named editor response arguments', async () => {
+  const { host, invoke, channels } = nativeBridge((command, args) => {
+    if (command === 'local_agent_editor_response' && args instanceof Uint8Array) {
+      return Promise.reject('invalid args `requestToken` for command `local_agent_editor_response`: command local_agent_editor_response expected a value for key requestToken but the IPC call used a bytes payload');
+    }
+  });
+  host.subscribeAgentUpdates(() => {});
+  host.handleEditorRequests(async () => GEOMETRY_RESULT);
+  const responseCalls = () => invoke.mock.calls.filter(([name]) => name === 'local_agent_editor_response');
+  frames(channels[0]!, 'native-1', [{
+    kind: 'editor-request', requestToken: 'first', libraryId: 'library-1', request: GEOMETRY_REQUEST,
+  }]);
+  await vi.waitFor(() => expect(responseCalls()).toHaveLength(2));
+  expect(responseCalls()[1]?.[1]).toEqual({
+    requestToken: 'first', libraryId: 'library-1', result: GEOMETRY_RESULT, error: null,
+  });
+
+  channels[0]!.onmessage({ version: 1, requestId: 'native-1', sequence: 1, payload: {
+    kind: 'editor-request', requestToken: 'second', request: GEOMETRY_REQUEST,
+  } });
+  await vi.waitFor(() => expect(responseCalls()).toHaveLength(3));
+  expect(responseCalls()[2]?.[1]).toEqual({
+    requestToken: 'second', result: GEOMETRY_RESULT, error: null,
+  });
+});
+
 function editorResponses(invoke: ReturnType<typeof nativeBridge>['invoke']) {
+  // The answer travels as raw JSON bytes with its routing in headers.
   return invoke.mock.calls
     .filter(([command]) => command === 'local_agent_editor_response')
-    .map(([, args]) => args);
+    .map(([, body, options]) => {
+      const headers = (options as { headers: Record<string, string> }).headers;
+      const value: unknown = JSON.parse(new TextDecoder().decode(body as Uint8Array));
+      const answer = headers['x-crystal-answer'];
+      return {
+        requestToken: headers['x-crystal-request-token'],
+        ...(headers['x-crystal-library-id'] ? { libraryId: headers['x-crystal-library-id'] } : {}),
+        result: answer === 'result' ? value : null,
+        error: answer === 'error' ? value : null,
+      };
+    });
 }
 
 async function subscribeEditorProbe(
@@ -571,6 +609,36 @@ async function subscribeEditorProbe(
       }),
   };
 }
+
+it.each([true, false])('uses worker JSON for the same look result only (same result %s)', async (sameResult) => {
+  const bridge = nativeBridge();
+  const { host, invoke } = bridge;
+  const { send, stop } = await subscribeEditorProbe(bridge);
+  const checked = { op: 'render', ok: false, reason: 'busy', detail: 'busy' } as const;
+  const json = new TextEncoder().encode(JSON.stringify(checked));
+  let deliveryOpen: (() => boolean) | undefined;
+  const unsubscribe = host.handleEditorRequests(async (request) => {
+    if (request.op !== 'render') throw new Error('Expected a look request');
+    deliveryOpen = () => wantsLookResponseBytes(request);
+    expect(deliveryOpen()).toBe(true);
+    receiveLookResponseBytes(request, checked, json);
+    return sameResult ? checked : { ...checked, detail: 'replacement' };
+  });
+  try {
+    send({
+      kind: 'editor-request', requestToken: 'look-token',
+      request: { op: 'render', documentId: 'doc', crystal: '<Page id="p"/>', rootIds: ['p'], maxEdgePx: 64, maxScale: 1, background: null },
+    });
+    await vi.waitFor(() => expect(editorResponses(invoke)).toHaveLength(1));
+    const response = invoke.mock.calls.find(([command]) => command === 'local_agent_editor_response');
+    expect(response?.[1] === (json as unknown)).toBe(sameResult);
+    expect(editorResponses(invoke)[0]?.result).toEqual(sameResult ? checked : { ...checked, detail: 'replacement' });
+    expect(deliveryOpen?.()).toBe(false);
+  } finally {
+    unsubscribe();
+    stop();
+  }
+});
 
 it('answers only the current editor handler while document updates keep their order', async () => {
   const bridge = nativeBridge();
