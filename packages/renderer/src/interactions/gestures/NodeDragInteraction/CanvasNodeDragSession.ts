@@ -1,4 +1,5 @@
 import { canvasLayoutChildren } from '../../../core/arrivalStaging/canvasLayoutChildren';
+import { isLiveDestination } from '../../../core/arrivalStaging/isLiveDestination';
 import { createAuthoredLocalScenePublisher } from '../../../core/AuthoredLocalScenePublisher';
 import { generateId } from '@repo/shared';
 /**
@@ -806,10 +807,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
             staging?.revision !== stagingRevision
           ) {
             for (const parentId of plan.parentTargets.values()) {
-              if (
-                parentId !== null &&
-                (!graph.getNode(parentId) || staging?.isStaged(parentId))
-              ) {
+              if (!isLiveDestination(graph, staging, parentId)) {
                 result.failure = 'illegal-destination';
                 return;
               }

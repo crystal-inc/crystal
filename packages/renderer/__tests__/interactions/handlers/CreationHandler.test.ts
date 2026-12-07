@@ -1283,6 +1283,24 @@ describe('CreationHandler — authored viewport-box creation', () => {
     } finally { staging.dispose(); }
   });
 
+  it('does not create into a parent that began departing while the creation was queued', async () => {
+    for (const drag of [false, true]) {
+      const pending = deferred();
+      h = makeHarness({ commitImplementation: async (_label, apply, graph) => { await pending.promise; apply(graph); } });
+      const staging = createStagedFlowRow();
+      try {
+        h.handler.onPointerDown(down(150, 50), canvas);
+        const drawing = drag ? h.handler.onPointerMove(move(180, 90), canvas) : undefined;
+        const release = h.handler.onPointerUp(up(drag ? 180 : 150, drag ? 90 : 50), canvas);
+        const departure = staging.staging.beginDeparture({ pageId: 'page-1', rootIds: ['target'] });
+        pending.resolve();
+        await Promise.allSettled([drawing, release]);
+        expect(h.graph.getChildIds('target')).toEqual(['first', 'middle', 'last']);
+        departure.end();
+      } finally { staging.dispose(); }
+    }
+  });
+
   it('applies a queued click to the page captured by its command after navigation', async () => {
     const pending = deferred();
     h = makeHarness({ commitImplementation: async (_label, apply, graph) => { await pending.promise; apply(graph); } });

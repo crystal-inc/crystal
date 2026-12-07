@@ -58,6 +58,7 @@ import { applyFramePlacementDefaults } from '../helpers/applyFramePlacementDefau
 import { CreationSnapSession } from '../helpers/CreationSnapSession';
 import { CreationInsertion } from '../helpers/CreationInsertion';
 import type { SnapGuideStore } from '../../render-core/chrome/SnapGuideStore';
+import { isLiveDestination } from '../../core/arrivalStaging/isLiveDestination';
 import { DragTracker } from '../helpers/DragTracker';
 import { parentPlacement } from '../helpers/parentPlacement';
 import { resolveViewportBoxClickSize } from '../helpers/viewportBoxSize';
@@ -567,6 +568,10 @@ export class CreationHandler extends BaseInputHandler {
     const task = state.commitWithHistoryReceipt(
       `Create ${config.type}`,
       (mutationGraph) => {
+        // Admission can wait behind another action; a parent departing since
+        // the placement was decided would take the new node with it.
+        if (!isLiveDestination(mutationGraph, this.context.staging, parentId))
+          return;
         assignNumberedNodeNames(mutationGraph, [authoredNode]);
         mutationGraph.addNode(
           authoredNode,
@@ -1112,6 +1117,7 @@ export class CreationHandler extends BaseInputHandler {
         nodeId: localNode.id,
         graph: devTraceObjectId(graph as object, 'graph'),
       }));
+      if (!isLiveDestination(graph, this.context.staging, parentId)) return;
       assignNumberedNodeNames(graph, [localNode]);
       graph.addNode(
         localNode,
