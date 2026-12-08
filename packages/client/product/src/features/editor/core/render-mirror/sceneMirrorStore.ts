@@ -29,9 +29,23 @@ export interface SceneMirrorFrame {
   readonly height: number;
 }
 
+/**
+ * Where the canvas showing a file's picture last looked: a camera move alone,
+ * which does not rewrite the picture (megabytes) the way a change does.
+ */
+export interface StoredSceneMirrorView {
+  readonly workspaceId: string;
+  readonly pageId: string;
+  readonly viewport: NonNullable<SceneMirrorRecording['viewport']>;
+  readonly frame: SceneMirrorFrame;
+}
+
 export interface SceneMirrorStore {
+  /** The picture, shown through the last camera kept for its page. */
   read(workspaceId: string): Promise<StoredSceneMirror | null>;
   write(mirror: StoredSceneMirror): Promise<void>;
+  /** Keep `view` for the file's picture; nothing when there is no picture. */
+  writeView(view: StoredSceneMirrorView): Promise<void>;
   close(): void;
 }
 
@@ -45,6 +59,41 @@ interface IndexRow {
   readonly key: string;
   readonly accountId: string;
   readonly savedAt: number;
+  /**
+   * The camera kept after the picture (`writeView`). An index row is a few
+   * bytes, so a camera move rewrites it instead of the picture; readers that
+   * predate it ignore the field, and `write` drops it with the picture it
+   * followed.
+   */
+  readonly view?: {
+    readonly pageId: string;
+    readonly viewport: StoredSceneMirrorView['viewport'];
+    readonly frame: SceneMirrorFrame;
+  };
+}
+
+const finite = (...values: unknown[]) =>
+  values.every((value) => typeof value === 'number' && Number.isFinite(value));
+
+/** The picture through its kept camera, when that camera is for its page and well formed. */
+function withKeptView(
+  mirror: StoredSceneMirror,
+  row: IndexRow | undefined,
+): StoredSceneMirror {
+  const view = row?.view;
+  if (
+    !view ||
+    view.pageId !== mirror.pageId ||
+    !finite(view.viewport?.x, view.viewport?.y, view.viewport?.scale) ||
+    !(view.viewport.scale > 0) ||
+    !finite(view.frame?.x, view.frame?.y, view.frame?.width, view.frame?.height)
+  )
+    return mirror;
+  return {
+    ...mirror,
+    recording: { ...mirror.recording, viewport: view.viewport },
+    frame: view.frame,
+  };
 }
 
 export function openSceneMirrorStore(input: {
@@ -124,12 +173,45 @@ export function openSceneMirrorStore(input: {
     read: (workspaceId) =>
       transact<StoredSceneMirror | null>(
         'readonly',
-        (mirrors, _index, done) => {
-          const request = mirrors.get(key(workspaceId));
-          request.onsuccess = () =>
-            done((request.result as StoredSceneMirror | undefined) ?? null);
+        (mirrors, index, done) => {
+          const id = key(workspaceId);
+          const request = mirrors.get(id);
+          const row = index.get(id);
+          // Requests in one transaction complete in order: the row is read last.
+          row.onsuccess = () => {
+            const mirror = request.result as StoredSceneMirror | undefined;
+            done(
+              mirror
+                ? withKeptView(mirror, row.result as IndexRow | undefined)
+                : null,
+            );
+          };
         },
         null,
+      ),
+    writeView: (view) =>
+      transact<void>(
+        'readwrite',
+        (_mirrors, index) => {
+          const id = key(view.workspaceId);
+          const row = index.get(id);
+          row.onsuccess = () => {
+            const current = row.result as IndexRow | undefined;
+            if (!current) return;
+            index.put(
+              {
+                ...current,
+                view: {
+                  pageId: view.pageId,
+                  viewport: view.viewport,
+                  frame: view.frame,
+                },
+              } satisfies IndexRow,
+              id,
+            );
+          };
+        },
+        undefined,
       ),
     write: (mirror) =>
       transact<void>(

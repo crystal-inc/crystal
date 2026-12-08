@@ -265,7 +265,11 @@ on `pageId`, any page the user works on, or else the page the user is on, as
 Insert lands it (`core/operations/placeCapturedLayers`) but without touching
 anyone's view: no camera move, no selection, and a page the canvas does not
 show receives the content hidden until it is shown. Only the user's own Insert
-(`insertCapturedLayers`) zooms to the held frame and selects what landed. It
+(`insertCapturedLayers`) selects what landed, and it frames it only when the
+page held nothing else (`operations/viewport/revealIntoEmptyPage`); on a page
+with content the camera stays where the user left it. An agent's live write
+that puts the first content on the empty page the canvas shows is framed by
+the same rule (`core/workspace/revealAgentFirstContent`), once. It
 answers only the canvas `pageId` and the placed `rootIds`, so the agent never
 reads a page to rebuild it.
 
@@ -638,6 +642,17 @@ above any limit a server can be configured with; the server's configured limit,
 which the client reads from `/rpc/uploads/capabilities` before uploading, is the
 one enforced.
 
+## Where a canvas opens
+
+Main remembers a camera per page: leaving a page keeps where it was, and
+showing it again goes back there (`core/workspace/mainPageCameras`), across
+reloads through the editor space's saved state. A page this device has never
+shown — and a pane with no saved camera — opens framed on its content at no
+more than 100%, or with the origin in the middle on an empty page
+(`operations/viewport/frameOpeningView`). The editor space is written at most
+once a second while the camera moves, and at once when the window hides or
+closes, so saving never costs a frame.
+
 ## Opening a file shows its last picture first
 
 Loading a large document (Yjs apply, scene projection, the first bulk delta)
@@ -647,7 +662,10 @@ opened file (IndexedDB `crystal-scene-mirrors`, the 6 most recent, account
 scoped like document images): the main canvas's host is wrapped by
 `recordSceneMirror`, and `persistSceneMirror` saves the recording 4 s after it
 stops changing, never mid-gesture, together with the canvas's box in the
-window — the camera means that box. Opening the file again, the canvas
+window — the camera means that box. A pan or zoom without an edit rewrites only
+the camera, 1 s after the camera settles, into the small index row
+(`sceneMirrorStore.writeView`), so the picture opens where the canvas will.
+Opening the file again, the canvas
 placeholder (the loading surface's and the mounted editor's, one canvas moved
 between them) replays it into a standalone WebGL/WASM render-core
 (`loadSceneMirrorViewer`, even on native), draws it completely within 600 ms,

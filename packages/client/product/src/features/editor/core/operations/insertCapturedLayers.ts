@@ -2,13 +2,14 @@ import { findScenePage } from '../engine/scenePage';
 import type { SourceImportIR } from '@repo/engine/import';
 import { nodeSceneTargets } from '@repo/engine/scene';
 import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
-import { zoomToNodes } from '@/features/editor/core/operations/viewport/zoomToNodes';
+import { revealIntoEmptyPage } from '@/features/editor/core/operations/viewport/revealIntoEmptyPage';
 import { placeCapturedLayers } from './placeCapturedLayers';
 
 /**
  * The user's Insert: one captured page/element → the page `session` shows, through
- * {@link placeCapturedLayers}, with the held frame shown and zoomed to at once and the
- * landed roots selected, if their page is still the one shown. Resolves to the inserted
+ * {@link placeCapturedLayers}, with the landed roots selected if their page is still the one
+ * shown. On an empty page the held frame is framed at once (`revealIntoEmptyPage`); beside
+ * existing content the user's camera stays where it is. Resolves to the inserted
  * root ids (none when the user removed the frame meanwhile).
  */
 export async function insertCapturedLayers(
@@ -26,7 +27,7 @@ export async function insertCapturedLayers(
     {
       ...options,
       onHeld: (placeholderIds) =>
-        zoomToNodes(doc, placeholderIds, session.binding.state),
+        revealIntoEmptyPage(doc, placeholderIds, session.binding.state),
     },
   );
   // Not when the user went to another page (or view) meanwhile.

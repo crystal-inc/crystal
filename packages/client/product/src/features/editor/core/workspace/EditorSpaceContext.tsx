@@ -290,6 +290,11 @@ function useOwnedEditorSpace(
   const mainViews = useRef(
     new Map(initial?.mainViews.map((view) => [view.key, view.viewState]) ?? []),
   );
+  // A mounted Main canvas's view state is read when it is needed, never on
+  // every camera frame; its last state is kept in `mainViews` once it goes.
+  const liveMainViews = useRef(new Map<string, () => unknown>());
+  const mainViewState = (key: string) =>
+    liveMainViews.current.get(key)?.() ?? mainViews.current.get(key);
   const persistenceOwner = useRef<ReturnType<
     typeof createEditorSpacePersistence
   > | null>(null);
@@ -308,10 +313,12 @@ function useOwnedEditorSpace(
               viewState: tab.adapter.captureViewState?.() ?? null,
             })),
           })),
-          mainViews: [...mainViews.current].map(([key, viewState]) => ({
-            key,
-            viewState,
-          })),
+          mainViews: [
+            ...new Set([
+              ...mainViews.current.keys(),
+              ...liveMainViews.current.keys(),
+            ]),
+          ].map((key) => ({ key, viewState: mainViewState(key) })),
         }),
       );
     return persistenceOwner.current;
@@ -1196,11 +1203,17 @@ function useOwnedEditorSpace(
         space.focus(maximized.activeViewId, { awaitRegistration: true });
     }
     const releaseLayout = layoutOwner.subscribe(checkpoint);
+    // A hidden window may be closed without another chance to write.
+    const flushWhenHidden = () => {
+      if (document.visibilityState === 'hidden') owner.flush();
+    };
     window.addEventListener('pagehide', owner.flush);
+    document.addEventListener('visibilitychange', flushWhenHidden);
     return () => {
       owner.flush();
       releaseLayout();
       window.removeEventListener('pagehide', owner.flush);
+      document.removeEventListener('visibilitychange', flushWhenHidden);
       for (const release of subscriptions.current.values()) release();
       subscriptions.current.clear();
       // React may replay a mount cleanup. Terminal request close belongs to the actual lifetime.
@@ -1263,10 +1276,25 @@ function useOwnedEditorSpace(
     getAnchor: currentAnchor,
     getMainAnchor: currentMainAnchor,
     checkpoint,
-    getMainViewState: (key: string) => mainViews.current.get(key),
-    saveMainViewState: (key: string, viewState: unknown) => {
-      mainViews.current.set(key, viewState);
+    getMainViewState: mainViewState,
+    /**
+     * Main's view state for `key` is `capture()` while it is tracked; call
+     * `changed` when it changes (cheap: the checkpoint reads it once changes
+     * stop) and the returned release when Main goes, which keeps its last state.
+     */
+    trackMainViewState: (key: string, capture: () => unknown) => {
+      liveMainViews.current.set(key, capture);
       checkpoint();
+      return {
+        changed: checkpoint,
+        release() {
+          if (liveMainViews.current.get(key) !== capture) return;
+          const last = capture();
+          if (last !== undefined) mainViews.current.set(key, last);
+          liveMainViews.current.delete(key);
+          checkpoint();
+        },
+      };
     },
     resourceBudgets,
     maximize,

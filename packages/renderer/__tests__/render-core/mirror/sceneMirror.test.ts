@@ -145,6 +145,23 @@ describe('scene mirror', () => {
     ]);
   });
 
+  it('reports a camera move to viewport listeners only, once per new camera', () => {
+    const recorder = recordSceneMirror(fakeHost().host, { maxBytes: 1 << 20 });
+    const changed = vi.fn();
+    const moved = vi.fn();
+    recorder.subscribe(changed);
+    const stop = recorder.subscribeViewport(moved);
+    recorder.host.setViewport(-40, 25, 0.5, 800, 600, 2);
+    recorder.host.setViewport(-40, 25, 0.5, 800, 600, 2);
+    recorder.host.setViewport(-60, 25, 0.5, 800, 600, 2);
+    expect(moved).toHaveBeenCalledTimes(2);
+    expect(changed).not.toHaveBeenCalled();
+    expect(recorder.viewport()).toEqual({ x: -60, y: 25, scale: 0.5 });
+    stop();
+    recorder.host.setViewport(0, 0, 1, 800, 600, 2);
+    expect(moved).toHaveBeenCalledTimes(2);
+  });
+
   it('starts over at every bulk, and has no mirror after a rejected delta until the next bulk', () => {
     let reject = false;
     const source = fakeHost(() => (reject ? -3 : 0));

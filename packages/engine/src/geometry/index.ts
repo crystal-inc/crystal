@@ -56,6 +56,7 @@ export {
   unionBounds,
   marqueeOverlapsOutline,
 } from './bounds';
+export { PLACE_RIGHT_GAP, placeRightOfContent } from './placeRightOfContent';
 export {
   screenToWorld,
   worldToScreen,

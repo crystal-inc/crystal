@@ -30,6 +30,7 @@ describe('EditorLoadingSurface', () => {
     const release = installSceneMirrorStore({
       read,
       write: async () => {},
+      writeView: async () => {},
       close: () => {},
     });
     const view = render(

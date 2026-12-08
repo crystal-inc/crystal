@@ -56,7 +56,18 @@ const captureIrFixture = () =>
   convertWebLayersToSourceIR(WebImportLayerTreeSchema.parse(TREE));
 
 describe('insertCapturedLayers', () => {
-  it('inserts right of existing content as one undo step, selected and zoomed', async () => {
+  function measuredCanvas(session: Awaited<ReturnType<typeof openCanvasSession>>['session']) {
+    const ports = session.binding.state;
+    ports.viewportSize.getState().setSize(1000, 800);
+    const visible = { x: 0, y: 0, width: 1000, height: 800 };
+    ports.viewportSize.getState().setVisible(visible, visible);
+    // The real animateTo drives requestAnimationFrame; capture the target it is handed.
+    return vi
+      .spyOn(ports.viewport.getState(), 'animateTo')
+      .mockImplementation(() => {});
+  }
+
+  it('inserts right of existing content as one undo step, selected, without moving the camera', async () => {
     const { session, doc, graph } = await openCanvasSession();
     await session.state.commit('seed', (scene) =>
       scene.addNode(
@@ -65,14 +76,7 @@ describe('insertCapturedLayers', () => {
         }),
       ),
     );
-    const ports = session.binding.state;
-    ports.viewportSize.getState().setSize(1000, 800);
-    const visible = { x: 0, y: 0, width: 1000, height: 800 };
-    ports.viewportSize.getState().setVisible(visible, visible);
-    // The real animateTo drives requestAnimationFrame; capture the target it is handed.
-    const animateTo = vi
-      .spyOn(ports.viewport.getState(), 'animateTo')
-      .mockImplementation(() => {});
+    const animateTo = measuredCanvas(session);
     const ir = await captureIrFixture();
 
     const roots = await insertCapturedLayers(session, ir);
@@ -89,16 +93,29 @@ describe('insertCapturedLayers', () => {
     expect([
       ...session.binding.state.selection.getState().selection.targets.values(),
     ]).toEqual(nodeSceneTargets(roots));
-    expect(animateTo).toHaveBeenCalledWith(
-      fitBoundsToViewport(
-        { x: 150, y: 0, width: 120, height: 40 },
-        { width: 1000, height: 800 },
-      ),
-    );
+    expect(animateTo).not.toHaveBeenCalled();
     expect(doc.undo.peekUndoLabel()).toBe(INSERT_FROM_BROWSER_LABEL);
     expect(INSERT_FROM_BROWSER_LABEL).toBe('Insert from browser');
     doc.undo.undo();
     expect(graph.getNode(roots[0]!)).toBeUndefined();
+  });
+
+  it('frames the page on an empty page, centred on its origin', async () => {
+    const { session, graph } = await openCanvasSession();
+    const animateTo = measuredCanvas(session);
+
+    const roots = await insertCapturedLayers(session, await captureIrFixture());
+
+    expect(graph.getNode(roots[0]!)!.components.transform).toMatchObject({
+      x: -60,
+      y: -20,
+    });
+    expect(animateTo).toHaveBeenCalledWith(
+      fitBoundsToViewport(
+        { x: -60, y: -20, width: 120, height: 40 },
+        { width: 1000, height: 800 },
+      ),
+    );
   });
 
   it('writes nothing when the IR is invalid', async () => {

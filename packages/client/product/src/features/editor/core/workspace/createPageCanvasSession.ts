@@ -1,4 +1,5 @@
 import type { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
+import { frameOpeningView } from '../operations/viewport/frameOpeningView';
 import { createCanvasSession } from './canvasSession';
 import { createSceneStore, attachSceneGraph } from '../stores/scene';
 import { createSelectionStore } from '../stores/selection';
@@ -54,16 +55,24 @@ export function createPageCanvasSession(
     scene,
   );
   const viewport = createViewportStore(selection);
-  if (initial?.workspaceId === document.id && initial.pageId === page.id) {
-    if (
-      Number.isFinite(initial.camera.x) &&
-      Number.isFinite(initial.camera.y) &&
-      Number.isFinite(initial.camera.scale) &&
-      initial.camera.scale > 0
-    )
-      viewport.getState().setViewport(initial.camera);
+  const viewportSize = createCanvasViewportSizeStore();
+  let releaseOpeningView = () => {};
+  const restoresCamera =
+    initial?.workspaceId === document.id &&
+    initial.pageId === page.id &&
+    Number.isFinite(initial.camera.x) &&
+    Number.isFinite(initial.camera.y) &&
+    Number.isFinite(initial.camera.scale) &&
+    initial.camera.scale > 0;
+  if (initial?.workspaceId === document.id && initial.pageId === page.id)
     selection.getState().restoreSelection(initial.selection);
-  }
+  if (restoresCamera) viewport.getState().setViewport(initial.camera);
+  // A page this view never showed opens as Main opens one.
+  else
+    releaseOpeningView = frameOpeningView(
+      { viewport, viewportSize },
+      () => page.sceneGraph,
+    );
   const captureTextProperties = () => {
     const context = getActiveTextEditingContext();
     if (!context || !page.sceneGraph.getNode(context.nodeId)) return;
@@ -100,7 +109,7 @@ export function createPageCanvasSession(
       editing,
       page: activePage,
       locks: createFrameLockStore(),
-      viewportSize: createCanvasViewportSizeStore(),
+      viewportSize,
       rendererStatus: createRendererStatusStore(),
     },
   });
@@ -161,6 +170,7 @@ export function createPageCanvasSession(
       };
     },
     close() {
+      releaseOpeningView();
       selection.getState().cancelSelectionInteraction();
       editing.getState().exitEditing();
       controller.abort();

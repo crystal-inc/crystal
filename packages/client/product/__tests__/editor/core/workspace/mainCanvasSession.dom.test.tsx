@@ -45,7 +45,6 @@ import * as platform from '@/platform';
 import { ProductApp } from '@/ProductApp';
 import { isApplePlatform } from '@/shared/utils/keyboard';
 import { __resetForMeasurement } from '@/testing';
-import { DEFAULT_VIEWPORT } from '@repo/engine/geometry';
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import {
   buildTextDocFragment,
@@ -4070,7 +4069,9 @@ it('restores independent camera and validated selection for two retained views o
     }),
   );
   const firstViewScale = () => nativeViewportCalls[1]?.at(-1)?.[2];
-  await waitFor(() => expect(firstViewScale()).toBe(DEFAULT_VIEWPORT.scale));
+  // A view new to this page opens framed on its content, never past 100%.
+  await waitFor(() => expect(firstViewScale()).toBeGreaterThan(0));
+  expect(firstViewScale()).toBeLessThanOrEqual(1);
   await user.keyboard(
     isApplePlatform ? '{Meta>}0{/Meta}' : '{Control>}0{/Control}',
   );
@@ -4089,8 +4090,9 @@ it('restores independent camera and validated selection for two retained views o
     expect(document.querySelectorAll('canvas')).toHaveLength(2),
   );
   await waitFor(() =>
-    expect(nativeViewportCalls[2]?.at(-1)?.[2]).toBe(DEFAULT_VIEWPORT.scale),
+    expect(nativeViewportCalls[2]?.at(-1)?.[2]).toBeGreaterThan(0),
   );
+  expect(nativeViewportCalls[2]!.at(-1)![2]).toBeLessThanOrEqual(1);
   await selectTab(3, secondView);
   expect(
     (
@@ -4586,7 +4588,7 @@ it('maximizes Side in the same window and restores its partition, active view, c
     const restored = nativeViewportCalls[1]!.at(-1)!;
     // The Side origin moves horizontally on maximize and restore. Rebasing
     // both ways can round world X while preserving the same scene position.
-    const xTolerance = Number.EPSILON * Math.abs(camera[0]!);
+    const xTolerance = 4 * Number.EPSILON * Math.max(1, Math.abs(camera[0]!));
     expect(Math.abs(restored[0]! - camera[0]!)).toBeLessThanOrEqual(xTolerance);
     expect(restored.slice(1)).toEqual(camera.slice(1));
   });
@@ -5944,12 +5946,14 @@ it.each(['workspace', 'page'] as const)(
     expect(restored.binding.state.scene.getState().graph).toBe(
       current.getPage(page.id)!.sceneGraph,
     );
-    expect(captureCanvasViewSnapshot(restored)).toMatchObject({
+    const reopened = captureCanvasViewSnapshot(restored);
+    expect(reopened).toMatchObject({
       workspaceId: doc.id,
       pageId: page.id,
-      camera: { scale: DEFAULT_VIEWPORT.scale },
       selection: { targets: [] },
     });
+    // The foreign camera is refused; the view opens framed on the page instead.
+    expect(reopened.camera.scale).toBeLessThanOrEqual(1);
     expect(screen.queryByRole('textbox', { name: 'Width' })).toBeNull();
     await user.keyboard('{Delete}');
     await awaitWorkspaceActionsIdle(current);

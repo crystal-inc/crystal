@@ -9,7 +9,7 @@ import {
 } from '@repo/workspace/operations';
 import { holdImportPlace } from './landing/holdImportPlace';
 import { LANDING_WRITE_SLICES } from './landing/landingWriteSlices';
-import { placeRightOfContent } from './placement/placeRightOfContent';
+import { placeRightOfContent } from '@repo/engine/geometry';
 import type { CanvasEngineResetPort } from '../engine/currentCanvasEngine';
 
 export const INSERT_FROM_BROWSER_LABEL = 'Insert from browser';

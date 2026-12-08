@@ -915,6 +915,8 @@ getNodeRotatedVisualBounds(graph, id); // full-affine world AABB + stroke outset
 computeCombinedBounds(graph, ids); // AABB of a selection
 
 overlapsFrame(item, frame, threshold); // drop-target helper
+placeRightOfContent(graph, size?, contentIds?); // where a new page root lands: right of the
+//   content, or centred on the origin of an empty page (web import, agent roots)
 transformBoxesCoincide(childBox, parentBox); // the two are the SAME rectangle
 ```
 

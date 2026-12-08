@@ -1,0 +1,67 @@
+import { fitBoundsToViewport, type ViewportState } from '@repo/engine/geometry';
+import { getVisibleContentBounds, type SceneGraphLike } from '@repo/engine/scene';
+import {
+  getCanvasVisibleRect,
+  type CanvasVisibleRect,
+} from '@/features/editor/core/stores/canvasViewportSize';
+import type { CanvasViewStatePorts } from '../../engine/canvasStateBinding';
+
+/**
+ * The camera a page opens through when this device has none saved for it: its
+ * content fitted into the visible canvas, never magnified past 100% (a page
+ * holding one small button opens at its real size), and an empty page with
+ * its origin in the middle at 100%.
+ */
+export function openingViewport(
+  graph: SceneGraphLike | null,
+  visible: CanvasVisibleRect,
+): ViewportState {
+  const bounds = graph === null ? null : getVisibleContentBounds(graph);
+  if (bounds === null)
+    return {
+      x: visible.x + visible.width / 2,
+      y: visible.y + visible.height / 2,
+      scale: 1,
+    };
+  const fitted = fitBoundsToViewport(
+    bounds,
+    { width: visible.width, height: visible.height },
+    { maxScale: 1 },
+  );
+  return { ...fitted, x: fitted.x + visible.x, y: fitted.y + visible.y };
+}
+
+/**
+ * Open `graph`'s page through {@link openingViewport} once the canvas is
+ * measured. A camera moved before then (the user, a navigation) is kept.
+ * Returns the release of a wait still pending.
+ */
+export function frameOpeningView(
+  ports: Pick<CanvasViewStatePorts, 'viewport' | 'viewportSize'>,
+  graph: () => SceneGraphLike | null,
+): () => void {
+  const frame = (): boolean => {
+    const visible = getCanvasVisibleRect(ports.viewportSize);
+    if (visible.width === 0 || visible.height === 0) return false;
+    ports.viewport.getState().setViewport(openingViewport(graph(), visible));
+    return true;
+  };
+  ports.viewport.getState().resetViewport();
+  if (frame()) return () => {};
+  const unmeasured = ports.viewport.getState();
+  const untouched = () => {
+    const { x, y, scale } = ports.viewport.getState();
+    return (
+      x === unmeasured.x && y === unmeasured.y && scale === unmeasured.scale
+    );
+  };
+  let release: (() => void) | null = ports.viewportSize.subscribe(() => {
+    if (!untouched()) return stop();
+    if (frame()) stop();
+  });
+  const stop = () => {
+    release?.();
+    release = null;
+  };
+  return stop;
+}

@@ -4,7 +4,10 @@ import type {
   SceneMirrorRecording,
 } from '@repo/renderer/render-core/mirror';
 import { persistSceneMirror } from '@/features/editor/core/render-mirror/persistSceneMirror';
-import type { StoredSceneMirror } from '@/features/editor/core/render-mirror/sceneMirrorStore';
+import type {
+  StoredSceneMirror,
+  StoredSceneMirrorView,
+} from '@/features/editor/core/render-mirror/sceneMirrorStore';
 import type { WorkspaceRef } from '@repo/workspace';
 
 const recording = (byte: number): SceneMirrorRecording => ({
@@ -20,7 +23,9 @@ const recording = (byte: number): SceneMirrorRecording => ({
 
 function fixture() {
   let current: SceneMirrorRecording | null = recording(1);
+  let camera: SceneMirrorRecording['viewport'] = null;
   const listeners = new Set<() => void>();
+  const viewportListeners = new Set<() => void>();
   const recorder: SceneMirrorRecorder = {
     host: {} as SceneMirrorRecorder['host'],
     snapshot: () => current,
@@ -28,12 +33,21 @@ function fixture() {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+    viewport: () => camera,
+    subscribeViewport(listener) {
+      viewportListeners.add(listener);
+      return () => viewportListeners.delete(listener);
+    },
   };
   const written: StoredSceneMirror[] = [];
+  const views: StoredSceneMirrorView[] = [];
   const store = {
     read: vi.fn(),
     write: vi.fn(async (mirror: StoredSceneMirror) => {
       written.push(mirror);
+    }),
+    writeView: vi.fn(async (view: StoredSceneMirrorView) => {
+      views.push(view);
     }),
     close: vi.fn(),
   };
@@ -41,6 +55,11 @@ function fixture() {
     recorder,
     store,
     written,
+    views,
+    move(next: NonNullable<SceneMirrorRecording['viewport']>) {
+      camera = next;
+      for (const listener of viewportListeners) listener();
+    },
     change(next: SceneMirrorRecording | null) {
       current = next;
       for (const listener of listeners) listener();
@@ -82,6 +101,7 @@ describe('persistSceneMirror', () => {
           write: async (row) => {
             written.push(row);
           },
+          writeView: async () => {},
           close: () => {},
         },
         workspaceId: 'same-id',
@@ -184,5 +204,39 @@ describe('persistSceneMirror', () => {
     vi.advanceTimersByTime(1000);
     expect(written.map((mirror) => mirror.frame)).toEqual([frame]);
     stop();
+  });
+  it('keeps only the camera once it stops moving, and a moving one when the canvas goes away', () => {
+    const { recorder, store, written, views, move } = fixture();
+    const frame = { x: 0, y: 0, width: 800, height: 600 };
+    let clock = 0;
+    const stop = persistSceneMirror({
+      recorder,
+      store,
+      workspaceId: 'w1',
+      frame: () => frame,
+      pageId: () => 'p1',
+      isSettled: () => true,
+      now: () => clock,
+      delayMs: 4000,
+      viewDelayMs: 1000,
+    });
+    // A pan: a new camera every frame for a second.
+    for (let step = 1; step <= 60; step += 1) {
+      clock += 16;
+      vi.advanceTimersByTime(16);
+      move({ x: -step, y: 0, scale: 1 });
+    }
+    expect(views).toEqual([]);
+    clock += 1000;
+    vi.advanceTimersByTime(1000);
+    expect(views).toEqual([
+      { workspaceId: 'w1', pageId: 'p1', viewport: { x: -60, y: 0, scale: 1 }, frame },
+    ]);
+    // The picture itself is not rewritten by a camera move.
+    expect(written).toEqual([]);
+    move({ x: -90, y: 10, scale: 0.5 });
+    stop();
+    expect(views.at(-1)?.viewport).toEqual({ x: -90, y: 10, scale: 0.5 });
+    expect(views).toHaveLength(2);
   });
 });
