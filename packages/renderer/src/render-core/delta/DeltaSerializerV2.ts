@@ -477,6 +477,11 @@ export class DeltaSerializerV2 {
     return this.registry.internedId(nodeId);
   }
 
+  /** The live node ids these wire ids stand for (`internedId` read backwards, on demand). */
+  nodeIdsOf(wireIds: ReadonlySet<number>): ReadonlyMap<number, string> {
+    return this.registry.nodeIdsOf(wireIds);
+  }
+
   /**
    * Stream a large page in: a bulk emits the page roots near the view (from
    * `focus`) and leaves the rest to the following incremental frames,

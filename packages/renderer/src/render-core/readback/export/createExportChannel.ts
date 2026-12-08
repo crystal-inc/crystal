@@ -14,6 +14,7 @@ import type {
 import { planFrom, precheck, regionPlan, regionPrecheck } from './preflight';
 import {
   EMPTY_REPORT,
+  attributeReport,
   finishNodeExport,
   byteBudgetBlock,
   regionByteBudgetBlock,
@@ -262,7 +263,7 @@ export function createExportChannel(
             bytes,
             planFrom(opts),
             opts.limits?.maxBytes,
-            report,
+            attributeReport(report, preflight.source),
           ),
       );
     },

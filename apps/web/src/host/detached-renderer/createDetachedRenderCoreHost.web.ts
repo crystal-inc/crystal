@@ -86,6 +86,7 @@ interface DetachedSerializer {
   ): number;
   resolveAssetId(id: string): number;
   internedId(id: string): number | undefined;
+  nodeIdsOf(wireIds: ReadonlySet<number>): ReadonlyMap<number, string>;
   dispose(): void;
 }
 
@@ -943,7 +944,7 @@ export function createDetachedRenderCoreHost(
             (candidateRootId) => {
               const generation = serializer;
               const id = generation?.internedId(candidateRootId);
-              return id === undefined ? undefined : { id, generation };
+              return id === undefined ? undefined : { id, generation, nodeIdsOf: (wireIds: ReadonlySet<number>) => generation!.nodeIdsOf(wireIds) };
             },
           );
           const result = await awaitOperation(
@@ -1021,7 +1022,7 @@ export function createDetachedRenderCoreHost(
             (candidateRootId) => {
               const generation = serializer;
               const id = generation?.internedId(candidateRootId);
-              return id === undefined ? undefined : { id, generation };
+              return id === undefined ? undefined : { id, generation, nodeIdsOf: (wireIds: ReadonlySet<number>) => generation!.nodeIdsOf(wireIds) };
             },
           );
           const result = await awaitOperation(

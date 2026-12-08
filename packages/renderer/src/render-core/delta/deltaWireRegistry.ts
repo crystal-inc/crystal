@@ -330,6 +330,22 @@ export class DeltaWireRegistry {
     return this.interned.get(nodeId);
   }
 
+  /**
+   * The live node ids these wire ids stand for; a retired or unknown one is absent.
+   * One pass over the intern table, on demand: nothing is kept for it, so interning
+   * (every node of every bulk) costs what it did.
+   */
+  nodeIdsOf(wireIds: ReadonlySet<number>): ReadonlyMap<number, string> {
+    const found = new Map<number, string>();
+    if (wireIds.size === 0) return found;
+    for (const [nodeId, wireId] of this.interned) {
+      if (!wireIds.has(wireId)) continue;
+      found.set(wireId, nodeId);
+      if (found.size === wireIds.size) break;
+    }
+    return found;
+  }
+
   /** Whether a node id currently holds an interned u32 (not retired). */
   isInterned(nodeId: string): boolean {
     return this.interned.has(nodeId);

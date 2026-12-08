@@ -59,6 +59,26 @@ function fakeTransport(outcome: TransportOutcome | Promise<TransportOutcome>) {
 }
 
 describe('createExportChannel', () => {
+  it('names the scene nodes a node export\'s report attributes losses to, through the source\'s own generation', async () => {
+    const reportJson = JSON.stringify([
+      { code: 'effect-rasterization-failed', status: 'omitted', node: 8 },
+      { code: 'effect-rasterization-failed', status: 'omitted', node: 99 },
+    ]);
+    const fake = fakeTransport({ kind: 'completed', bytes: PNG, reportJson });
+    const nodeIdsOf = vi.fn((wireIds: ReadonlySet<number>) =>
+      new Map([...wireIds].filter((id) => id === 8).map((id) => [id, 'shadowed-card'])),
+    );
+    const channel = createExportChannel(fake.transport, () => ({ id: 7, generation: 'doc-a', nodeIdsOf }));
+
+    const result = await channel.exportNode('root', { scale: 1, format: 'pdf', contentsOnly: true });
+
+    expect(result).toMatchObject({ ok: true, bytes: PNG });
+    expect(result.report.outcomes.map((outcome) => outcome.nodeId)).toEqual(['shadowed-card', '99']);
+    // One reverse lookup per export, for exactly the ids the report names.
+    expect(nodeIdsOf).toHaveBeenCalledOnce();
+    expect([...nodeIdsOf.mock.calls[0]![0]]).toEqual([8, 99]);
+  });
+
   it('exports ordered roots in one job and preserves the selected union geometry', async () => {
     const geometry = { deviceLeft: -1, deviceTop: 3, deviceWidth: 21, deviceHeight: 10 };
     const fake = fakeTransport({ kind: 'completed', bytes: PNG, geometry });
