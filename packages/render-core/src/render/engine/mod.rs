@@ -269,9 +269,9 @@ pub struct RenderState {
     #[cfg(all(target_os = "macos", feature = "metal"))]
     zoom_overview_leases: zoom_preview::OverviewLeases,
     viewport: Viewport,
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(feature = "metal", not(target_os = "emscripten")))]
     viewport_intent: (u64, u64),
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(feature = "metal", not(target_os = "emscripten")))]
     viewport_event_ms: Option<f64>,
     /// The current quantized zoom band of the LIVE viewport scale. Bumped every
     /// `set_viewport`; it no longer triggers a synchronous reindex (see the
@@ -756,9 +756,9 @@ impl RenderState {
             bake_scale: viewport.scale,
             tracked_ids: std::collections::HashSet::new(),
             viewport,
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(all(feature = "metal", not(target_os = "emscripten")))]
             viewport_intent: (0, 0),
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(all(feature = "metal", not(target_os = "emscripten")))]
             viewport_event_ms: None,
             pending: None,
             rebake_tiles: std::collections::HashMap::new(),

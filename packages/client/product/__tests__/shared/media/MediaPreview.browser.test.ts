@@ -387,16 +387,22 @@ it.each([
       )!;
       await expect.poll(() => video.readyState).toBeGreaterThanOrEqual(2);
       const bounds = () => video.getBoundingClientRect();
-      const assertFit = () => {
+      // The viewport's ResizeObserver refits the movie one frame after a
+      // layout change, e.g. the stylesheet built after the dialog opened.
+      const assertFit = async () => {
         const scale = Math.min(
           1,
           viewport.clientWidth / video.videoWidth,
           viewport.clientHeight / video.videoHeight,
         );
-        expect(bounds().width).toBeCloseTo(video.videoWidth * scale, 1);
-        expect(bounds().height).toBeCloseTo(video.videoHeight * scale, 1);
+        await expect
+          .poll(() => bounds().width)
+          .toBeCloseTo(video.videoWidth * scale, 1);
+        await expect
+          .poll(() => bounds().height)
+          .toBeCloseTo(video.videoHeight * scale, 1);
       };
-      assertFit();
+      await assertFit();
       const initial = bounds();
       await page.getByRole('button', { name: 'Play', exact: true }).click();
       await expect.poll(() => video.currentTime).toBeGreaterThan(0);
@@ -405,12 +411,12 @@ it.each([
       await page.getByRole('button', { name: 'Pause', exact: true }).click();
       await page.viewport(240, 220);
       await expect.poll(() => bounds().height).toBeLessThan(initial.height);
-      assertFit();
+      await assertFit();
       await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
       await page
         .getByRole('button', { name: 'Fit video', exact: true })
         .click();
-      assertFit();
+      await assertFit();
     } finally {
       flushSync(() => root.unmount());
       host.remove();
