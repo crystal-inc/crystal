@@ -200,14 +200,16 @@ describe('Tokens panel — Themes', () => {
     expect(membership()).toBe('enabled');
     await user.click(
       brand.getByRole('button', {
-        name: 'Off — this Theme leaves the Set off',
+        name: 'Off',
+        description: 'Off — this Theme leaves the Set off',
         pressed: false,
       }),
     );
     await waitFor(() => expect(membership()).toBe('disabled'));
     await user.click(
       brand.getByRole('button', {
-        name: 'Included — this Theme turns the Set on',
+        name: 'Included',
+        description: 'Included — this Theme turns the Set on',
         pressed: false,
       }),
     );
