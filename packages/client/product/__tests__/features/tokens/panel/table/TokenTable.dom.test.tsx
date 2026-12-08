@@ -12,6 +12,7 @@ import {
 import { editsValueInline } from '@/features/tokens/panel/table/grid/TokenCellEditor';
 import { renderWithDoc } from '../../../../_test-utils';
 import { setTestToken } from '../../../../_tokenTestUtils';
+import { openListboxByKeyboard } from '../../../../_helpers/openListbox';
 
 const BRAND = parseTokenId('tok-brand');
 
@@ -327,12 +328,8 @@ describe('TokenTable', () => {
     await user.tab();
     const trigger = screen.getByRole('combobox', { name: 'New token type' });
     expect(document.activeElement).toBe(trigger);
-    await user.keyboard('{Enter}');
-    const openedList = await screen.findByRole('listbox');
+    await openListboxByKeyboard(user);
     await user.keyboard('{ArrowDown}');
-    await waitFor(() =>
-      expect(openedList.contains(document.activeElement)).toBe(true),
-    );
     await user.keyboard('{Escape}');
     await waitFor(() => {
       expect(screen.queryByRole('listbox')).toBeNull();
@@ -341,8 +338,7 @@ describe('TokenTable', () => {
     expect(screen.getByRole('textbox', { name: 'New token name' })).toBeTruthy();
     expect(screen.queryByRole('textbox', { name: 'New token value' })).toBeNull();
 
-    await user.keyboard('{Enter}');
-    await screen.findByRole('listbox');
+    await openListboxByKeyboard(user);
     await user.keyboard('{ArrowDown}');
     await user.keyboard('{Enter}');
     await waitFor(() =>

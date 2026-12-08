@@ -11,6 +11,7 @@ import {
 } from '@/features/tokens/panel/table/grid/TokenCellEditor';
 import { renderWithDoc } from '../../../../_test-utils';
 import { setTestToken } from '../../../../_tokenTestUtils';
+import { openListboxByKeyboard } from '../../../../_helpers/openListbox';
 
 const BRAND = parseTokenId('tok-brand');
 const CASE = parseTokenId('tok-case');
@@ -204,8 +205,7 @@ describe('TokenCellEditor', () => {
     it('describes a refused save on its select trigger while retaining the original token', async () => {
       const { user, doc, onDone } = await render('value', vi.fn(), CASE);
       vi.spyOn(TokenLiveEditSession.prototype, 'commit').mockRejectedValueOnce(new Error('storage unavailable'));
-      await user.keyboard('{Enter}');
-      await screen.findByRole('listbox');
+      await openListboxByKeyboard(user);
       await user.keyboard('{ArrowDown}{Enter}');
       const error = await screen.findByRole('alert');
       const field = screen.getByRole('combobox', { name: 'Value of heading.case', description: error.textContent ?? '' });
@@ -222,8 +222,7 @@ describe('TokenCellEditor', () => {
       });
       expect(document.activeElement).toBe(trigger);
 
-      await user.keyboard('{Enter}');
-      await screen.findByRole('listbox');
+      await openListboxByKeyboard(user);
       expect(onDone).not.toHaveBeenCalled();
       await user.keyboard('{ArrowDown}');
       await user.keyboard('{Enter}');
