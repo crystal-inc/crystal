@@ -1,74 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { decodeSvg } from './_decodeSvg';
+import { fakeTextOutlineSource } from './_fakeTextOutlines';
+import { setActiveTextLayoutSource } from '@repo/renderer/render-core/readback/activeTextLayoutSource';
 
 vi.mock('@/platform/saveFile', () => ({ saveFile: vi.fn() }));
 vi.mock('@repo/ui-kit/feedback/notify', () => ({ notify: vi.fn() }));
-// Browser Vitest cannot load HarfBuzz's sidecar wasm. Keep the product's real
-// occurrence-aware provider and replace only external shaping with deterministic
-// wrapping driven by the effective occurrence box.
-vi.mock('@repo/renderer/shapes/text/layout', async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import('@repo/renderer/shapes/text/layout')>();
-  const { textFragmentToPmJson } = await import('@repo/engine/nodes');
-  const plainText = (value: unknown): string => {
-    if (typeof value === 'string') return value;
-    if (Array.isArray(value)) return value.map(plainText).join('');
-    if (!value || typeof value !== 'object') return '';
-    const record = value as Record<string, unknown>;
-    return typeof record.text === 'string'
-      ? record.text
-      : plainText(record.content);
-  };
-  return {
-    ...actual,
-    layoutTextDoc: (
-      doc: Parameters<typeof textFragmentToPmJson>[0],
-      options: { boxWidth: number },
-    ) => {
-      const words = plainText(textFragmentToPmJson(doc)).split(' ');
-      const wordsPerLine = options.boxWidth < 50 ? 1 : 2;
-      const lines: Array<{
-        pmStart: number;
-        blockStart: number;
-        baseline: number;
-        blockSize: number;
-        runs: Array<{
-          text: string;
-          inlineSize: number;
-          fontFamily: string;
-          fontSize: number;
-          fontWeight: number;
-          fontStyle: 'normal';
-          color: string;
-          textDecoration: 'none';
-        }>;
-      }> = [];
-      for (let index = 0; index < words.length; index += wordsPerLine) {
-        const text = words.slice(index, index + wordsPerLine).join(' ');
-        const lineIndex = lines.length;
-        lines.push({
-          pmStart: 1,
-          blockStart: lineIndex * 30,
-          baseline: 24,
-          blockSize: 30,
-          runs: [
-            {
-              text,
-              inlineSize: text.length * 9,
-              fontFamily: 'Arial',
-              fontSize: 18,
-              fontWeight: 400,
-              fontStyle: 'normal',
-              color: '#000000',
-              textDecoration: 'none',
-            },
-          ],
-        });
-      }
-      return { lines };
-    },
-  };
-});
 vi.mock('@repo/renderer/shapes/text/caretPosition', () => ({
   mapPMPosToLayout: () => ({ inlineStart: 0 }),
 }));
@@ -240,7 +176,16 @@ async function setup() {
     graph.addNode(ordinary);
   });
 
+  // Two words per line in a wide box, one in a narrow one.
+  setActiveTextLayoutSource(
+    fakeTextOutlineSource({
+      charWidth: 9,
+      lineHeight: 30,
+      wordsPerLine: (boxWidth) => (boxWidth < 50 ? 1 : 2),
+    }),
+  );
   cleanups.push(() => {
+    setActiveTextLayoutSource(null);
     detach();
     setCurrentDoc(null);
     void doc.destroy();
@@ -272,11 +217,30 @@ function coloredInk(
   return count;
 }
 
+/** Fake outline paths of `TEXT` laid out `wordsPerLine` words to a line. */
+function outlinePaths(wordsPerLine: number, stroke: string): string[] {
+  const words = TEXT.split(' ');
+  const paths: string[] = [];
+  for (let index = 0; index < words.length; index += wordsPerLine) {
+    const width = words.slice(index, index + wordsPerLine).join(' ').length * 9;
+    const top = (index / wordsPerLine) * 30 + 6;
+    paths.push(
+      `<path d="M0 ${top}H${width}V${top + 18}H0Z" fill="#000000"${stroke}/>`,
+    );
+  }
+  return paths;
+}
+
 async function expectEffectiveStrokes(svg: string) {
-  expect(svg).toContain('stroke="#ff0000"');
-  expect(svg).toContain('stroke-width="2"');
-  expect(svg).toContain('stroke="#0000ff"');
-  expect(svg).toContain('stroke-width="8"');
+  // The same text outlined per occurrence: the source box keeps two words a
+  // line under its red stroke, the narrowed override one word under blue. The
+  // last, unstroked pair is the ordinary text beside the Slice, cropped away.
+  expect(svg).not.toContain('<text');
+  expect(svg.match(/<path [^>]*\/>/g)).toEqual([
+    ...outlinePaths(2, ' stroke="#ff0000" stroke-width="2"'),
+    ...outlinePaths(1, ' stroke="#0000ff" stroke-width="8"'),
+    ...outlinePaths(2, ''),
+  ]);
   const image = await decodeSvg(svg);
   expect([image.width, image.height]).toEqual([210, 180]);
   expect(coloredInk(image, 0, 100, 'red')).toBeGreaterThan(20);

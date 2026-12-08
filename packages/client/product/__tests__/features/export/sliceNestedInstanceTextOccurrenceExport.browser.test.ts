@@ -1,51 +1,11 @@
 import { solidFill, hexToRgba } from '@repo/paint';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { decodeSvg } from './_decodeSvg';
+import { fakeTextOutlineSource } from './_fakeTextOutlines';
+import { setActiveTextLayoutSource } from '@repo/renderer/render-core/readback/activeTextLayoutSource';
 
 vi.mock('@/platform/saveFile', () => ({ saveFile: vi.fn() }));
 vi.mock('@repo/ui-kit/feedback/notify', () => ({ notify: vi.fn() }));
-vi.mock('@repo/renderer/shapes/text/layout', async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import('@repo/renderer/shapes/text/layout')>();
-  const { textFragmentToPmJson } = await import('@repo/engine/nodes');
-  const plainText = (value: unknown): string => {
-    if (typeof value === 'string') return value;
-    if (Array.isArray(value)) return value.map(plainText).join('');
-    if (!value || typeof value !== 'object') return '';
-    const record = value as Record<string, unknown>;
-    return typeof record.text === 'string'
-      ? record.text
-      : plainText(record.content);
-  };
-  return {
-    ...actual,
-    layoutTextDoc: (doc: Parameters<typeof textFragmentToPmJson>[0]) => {
-      const text = plainText(textFragmentToPmJson(doc));
-      return {
-        lines: [
-          {
-            pmStart: 1,
-            blockStart: 0,
-            baseline: 28,
-            blockSize: 34,
-            runs: [
-              {
-                text,
-                inlineSize: text.length * 20,
-                fontFamily: 'Arial',
-                fontSize: 28,
-                fontWeight: 400,
-                fontStyle: 'normal',
-                color: '#000000',
-                textDecoration: 'none',
-              },
-            ],
-          },
-        ],
-      };
-    },
-  };
-});
 vi.mock('@repo/renderer/shapes/text/caretPosition', () => ({
   mapPMPosToLayout: () => ({ inlineStart: 0 }),
 }));
@@ -234,7 +194,15 @@ async function setup() {
     graph.addNode(ordinary);
   });
 
+  setActiveTextLayoutSource(
+    fakeTextOutlineSource({
+      charWidth: 20,
+      lineHeight: 34,
+      wordsPerLine: () => Number.POSITIVE_INFINITY,
+    }),
+  );
   cleanups.push(() => {
+    setActiveTextLayoutSource(null);
     detach();
     setCurrentDoc(null);
     void doc.destroy();
@@ -257,9 +225,20 @@ function darkInk(image: ImageData, x0: number, x1: number): number {
   return count;
 }
 
+/** The fake outline of one line of `text`: a bar 20 px per character. */
+function outlineOf(text: string): string {
+  return `d="M0 6H${text.length * 20}V24H0Z"`;
+}
+
 async function expectDistinctNestedText(svg: string): Promise<void> {
-  expect(svg).toContain(`>${LEFT_TEXT}</tspan>`);
-  expect(svg).toContain(`>${RIGHT_TEXT}</tspan>`);
+  // Each occurrence is outlined from its own normalized value, not the base;
+  // the one BASE outline is the ordinary text beside the Slice, cropped away.
+  expect(svg).not.toContain('<text');
+  expect(svg.match(/<path d="[^"]*"/g)).toEqual([
+    `<path ${outlineOf(LEFT_TEXT)}`,
+    `<path ${outlineOf(RIGHT_TEXT)}`,
+    `<path ${outlineOf('BASE')}`,
+  ]);
   const image = await decodeSvg(svg);
   expect([image.width, image.height]).toEqual([210, 60]);
   const left = darkInk(image, 0, 100);
@@ -298,6 +277,11 @@ describe('Slice nested instance text occurrence export', () => {
 
     expect(typeof svg).toBe('string');
     await expectDistinctNestedText(svg as string);
+    const editor = await runExport({
+      nodeId: slice.id,
+      setting: { format: 'svg', scale: 1, suffix: '', contentsOnly: true },
+    });
+    expect(svg).toBe(editor.data!.svg);
   });
 
   it('ordinary non-Slice SVG keeps its base text', async () => {
@@ -308,8 +292,10 @@ describe('Slice nested instance text occurrence export', () => {
     });
 
     expect(result.ok).toBe(true);
-    expect(result.data!.svg).toContain('>BASE</tspan>');
-    expect(result.data!.svg).not.toContain(`>${LEFT_TEXT}</tspan>`);
-    expect(result.data!.svg).not.toContain(`>${RIGHT_TEXT}</tspan>`);
+    const svg = result.data!.svg!;
+    expect(svg).not.toContain('<text');
+    expect(svg).toContain(outlineOf('BASE'));
+    expect(svg).not.toContain(outlineOf(LEFT_TEXT));
+    expect(svg).not.toContain(outlineOf(RIGHT_TEXT));
   });
 });
