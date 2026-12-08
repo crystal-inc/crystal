@@ -2070,7 +2070,7 @@ function buildTokensScenario(context: E2EScenarioBuildContext): void {
  * building its own precondition through the panel.
  *
  * `Core` comes first because the panel selects the first Set in cascade order,
- * so the seventeen type exemplars are on screen the moment the panel opens and
+ * so the type exemplars are on screen the moment the panel opens and
  * a spec that only applies Tokens needs no set-up gesture at all. Nothing else
  * depends on the order: the three Sets share no path, so none of them shadows
  * another whatever the cascade does.
@@ -2256,6 +2256,13 @@ const TOKENS_LIBRARY_SEEDS: readonly TokensLibrarySeed[] = [
     set: 'core',
     source: '44',
     resolved: { kind: 'number', value: 44 },
+  },
+  {
+    type: 'lineHeight',
+    path: 'font.lineHeight.loose',
+    set: 'core',
+    source: '40',
+    resolved: { kind: 'number', value: 40 },
   },
   {
     type: 'letterSpacing',
@@ -2457,9 +2464,9 @@ export const TOKENS_LIBRARY_BY_PATH: ReadonlyMap<string, TokensLibraryEntry> =
 /**
  * One exemplar per Token type — the matrix a per-type spec walks.
  *
- * Exactly seventeen rows, and the assertion that it is exactly seventeen lives
- * in the catalogue test rather than here: a registry that grew an eighteenth
- * type would otherwise leave this table quietly one short.
+ * Exactly one row per registered type, and the assertion lives in the
+ * catalogue test rather than here: a registry that grew a type would otherwise
+ * leave this table quietly one short.
  */
 export const TOKENS_LIBRARY_BY_TYPE: ReadonlyMap<
   TokenType,

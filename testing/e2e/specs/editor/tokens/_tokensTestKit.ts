@@ -54,7 +54,7 @@ import type { PrepareScenarioOptions } from '../../../harness/core/lifecycle/sce
 // ── The type catalog ────────────────────────────────────────────────────────
 
 /**
- * The 18 concrete Token types, in registry order.
+ * The 19 concrete Token types, in registry order.
  *
  * A deliberate MIRROR of `packages/engine/src/tokens/registry.ts` rather than an
  * import of it: the E2E workspace depends on no product package (see
@@ -73,6 +73,7 @@ export type TokenType =
   | 'borderRadius'
   | 'strokeWidth'
   | 'fontSize'
+  | 'lineHeight'
   | 'letterSpacing'
   | 'fontFamily'
   | 'fontWeight'
@@ -103,6 +104,7 @@ export const TOKEN_TYPE_LABEL = {
   borderRadius: 'Border radius',
   strokeWidth: 'Stroke width',
   fontSize: 'Font size',
+  lineHeight: 'Line height',
   letterSpacing: 'Letter spacing',
   fontFamily: 'Font family',
   fontWeight: 'Font weight',
@@ -257,7 +259,7 @@ export const TOKENS_LIBRARY_SETS = {
 /** Every seeded Token, in the order the Sets and their rows are written. */
 export const TOKENS_LIBRARY_ENTRIES: readonly TokensLibraryEntry[] =
   Object.freeze<readonly TokensLibraryEntry[]>([
-    // The eighteen types, one exemplar each, all in the enabled Set.
+    // The nineteen types, one exemplar each, all in the enabled Set.
     {
       type: 'color',
       path: 'color.primary.500',
@@ -339,6 +341,14 @@ export const TOKENS_LIBRARY_ENTRIES: readonly TokensLibraryEntry[] =
       source: '44',
       parts: null,
       resolved: { kind: 'number', value: 44 },
+    },
+    {
+      type: 'lineHeight',
+      path: 'font.lineHeight.loose',
+      setName: TOKENS_LIBRARY_SETS.core.name,
+      source: '40',
+      parts: null,
+      resolved: { kind: 'number', value: 40 },
     },
     {
       type: 'letterSpacing',
