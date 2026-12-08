@@ -4,6 +4,7 @@ import {
   notifyTextLayoutSnapshotGeneration,
   resolveLayoutSnapshotFromSource,
   resolveOccurrenceLayoutSnapshotFromSource,
+  resolveOccurrenceTextOutlinesFromSource,
   setActiveTextLayoutSource,
   subscribeTextLayoutSnapshots,
 } from '../../../src/render-core/readback/activeTextLayoutSource';
@@ -172,5 +173,42 @@ describe('installTextLayoutSource revision gate', () => {
     ).toBeNull();
     expect(resolveFontId).not.toHaveBeenCalled();
     expect(textLayoutSnapshot).not.toHaveBeenCalled();
+  });
+
+  it('outlines an occurrence of export size that same-frame measurement refuses', () => {
+    const node = createNode('text', {
+      transform: { x: 0, y: 0, width: 300, height: 40, rotation: 0 },
+    });
+    node.components.text!.doc = buildTextDocFragment([
+      { runs: [{ text: 'x'.repeat(5_000), marks: [] }] },
+    ]);
+    const outlinesFor = (revision: number) => {
+      const bytes = new Uint8Array(12);
+      const view = new DataView(bytes.buffer);
+      view.setUint32(0, 1, true);
+      view.setUint32(4, revision, true);
+      return bytes;
+    };
+    const textOutlines = vi.fn(
+      (_document: Uint8Array, _w: number, _h: number, revision: number) =>
+        outlinesFor(revision),
+    );
+    const serializer = { resolveFontId: () => 0 } as unknown as DeltaSerializerV2;
+    const core = {
+      layoutSnapshot: () => null,
+      textOutlines,
+    } as unknown as RenderCoreHost;
+
+    installTextLayoutSource(core, serializer);
+
+    expect(
+      resolveOccurrenceTextOutlinesFromSource({ key: 'long', node }),
+    ).toEqual({ revision: expect.any(Number), outlines: [] });
+    expect(textOutlines).toHaveBeenCalledWith(
+      expect.any(Uint8Array),
+      300,
+      40,
+      expect.any(Number),
+    );
   });
 });

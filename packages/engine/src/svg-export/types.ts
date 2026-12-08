@@ -7,56 +7,42 @@ import type { BaseNode } from '../nodes/types';
  * Public types for the engine → SVG serializer. The serializer reports per-ELEMENT
  * fidelity through the shared, source-independent `@repo/engine/export` contract
  * ({@link import('../export').ExportReport}) — NOT a bespoke SVG report. This file
- * carries only the SVG-specific INPUT vocabulary (positioned-text geometry + the
+ * carries only the SVG-specific INPUT vocabulary (text outlines + the
  * serialize options); the outcome vocabulary lives in `../export`.
  */
 
 /**
- * One styled text run within a positioned line, in NODE-LOCAL paint coords.
- * `xOffset` is the run's inline offset within its line; the style fields are
- * resolved by the caller (the client product) from the PM doc, matched to the geometry
- * run by PM span. `fills` carries resolved glyph paint layers.
+ * One filled shape of a text node — a span's glyphs, a list marker or a
+ * decoration — as an outline in NODE-LOCAL paint coordinates. SVG export draws
+ * text only as these, so the file shows the design without the reader having
+ * its fonts.
  */
-export interface PositionedTextRun {
-  xOffset: number;
-  text: string;
-  fontFamily: string;
-  fontSize: number;
-  fontWeight: number;
-  fontStyle: 'normal' | 'italic';
-  fills: readonly Fill[];
-  textDecoration?: string;
+export interface TextOutlineRun {
+  /** SVG path data. */
+  readonly d: string;
+  /** The paint layers that fill it, bottom first. */
+  readonly fills: readonly Fill[];
+  /** The path's bounds. */
+  readonly bounds: {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  };
 }
 
 /**
- * A positioned text line for a text node, in NODE-LOCAL paint coords (the
- * render-core layout snapshot's coordinate space).
- */
-export interface PositionedTextLine {
-  /** Line inline origin (x-origin), node-local. Alignment/indent already folded in. */
-  x: number;
-  /** Line box block-start in node-local coordinates, when supplied by layout. */
-  blockStart?: number;
-  /** Block-start + baseline, node-local — the `y` a `<tspan>` sits on. */
-  baseline: number;
-  /** Line box block-axis extent, when supplied by layout. */
-  height?: number;
-  runs: PositionedTextRun[];
-}
-
-/**
- * Injected source of positioned text geometry. Implemented by the client product against
- * render-core's `decodeLayoutSnapshot` read-back; absent in the headless path
- * (the serializer then falls back to a single unpositioned `<text>` block and a
- * `text-unpositioned` lossy entry). Slice region export supplies the materialized
- * occurrence so instance text/style/layout overrides are laid out instead of the
- * component source. Returning `null` means "no positioned layout" — same fallback.
+ * Injected source of text outlines, laid out by the renderer (render-core).
+ * Slice region export supplies the materialized occurrence so instance
+ * text/style/layout overrides are laid out instead of the component source.
+ * `null` means the text cannot be laid out; the node is then left out of the
+ * SVG and reported `text-outlines-deferred`.
  */
 export interface TextGeometryProvider {
-  getPositionedText(
+  getTextOutlines(
     nodeId: string,
     occurrence?: TextGeometryOccurrence,
-  ): PositionedTextLine[] | null;
+  ): readonly TextOutlineRun[] | null;
 }
 
 /** Effective text input for one materialized virtual occurrence. */
@@ -72,7 +58,7 @@ export interface SerializeSvgOptions {
   idPrefix?: string;
   /** Resolve image node and paint handles to an embeddable source. */
   image?: (hash: string) => string | null;
-  /** Positioned text geometry. Absent → best-effort single-block text (lossy). */
+  /** Text outlines. Absent → every text node is left out (`text-outlines-deferred`). */
   text?: TextGeometryProvider;
   /**
    * `true` (default) clips the export to the root node's box (viewBox = node

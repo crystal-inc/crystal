@@ -18,7 +18,8 @@
 //! uses. There is no second layout, alias scheme, or flag decoder here.
 
 use super::metrics::{
-    measure_text_layout_payload, snapshot_text_layout_payload, TextLayoutMeasurementError,
+    measure_text_layout_payload, outline_text_layout_payload, snapshot_text_layout_payload,
+    TextLayoutMeasurementError,
     TEXT_LAYOUT_METRICS_BYTES,
 };
 use crate::text::fonts::{
@@ -94,6 +95,18 @@ impl TextMeasurementStore {
         revision: u32,
     ) -> Result<Vec<u8>, TextLayoutMeasurementError> {
         snapshot_text_layout_payload(&self.fonts, document, box_w, box_h, revision)
+    }
+
+    /// Lay out the current payload and return every mark as outlines
+    /// (`outline_text_layout_payload`), with this store's fonts.
+    pub fn outlines(
+        &self,
+        document: &[u8],
+        box_w: f32,
+        box_h: f32,
+        revision: u32,
+    ) -> Result<Vec<u8>, TextLayoutMeasurementError> {
+        outline_text_layout_payload(&self.fonts, document, box_w, box_h, revision)
     }
 }
 

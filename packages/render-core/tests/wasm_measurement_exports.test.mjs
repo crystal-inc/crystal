@@ -16,6 +16,8 @@ test('built WASM exposes the surfaceless text measurement contract', async () =>
     '_measure_text_layout_metrics_len',
     '_measure_text_layout_snapshot',
     '_measure_text_layout_snapshot_len',
+    '_measure_text_layout_outlines',
+    '_measure_text_layout_outlines_len',
   ]) {
     assert.equal(typeof core[name], 'function', `${name} must be exported to JavaScript`)
   }

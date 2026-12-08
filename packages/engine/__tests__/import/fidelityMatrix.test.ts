@@ -31,7 +31,6 @@ import {
   linearGradientSvg,
   radialGradientSvg,
   dropShadowSvg,
-  mixedTextSvg,
 } from './invariants/_fixtures';
 
 const redFill: Fill = { paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } }, opacity: 1, visible: true };
@@ -92,9 +91,6 @@ const ROUND_TRIP_FIXTURES: Partial<Record<FidelityFeature, string>> = {
   'corner-radius': roundedRectSvg({ w: 80, h: 80, rw: 50, rh: 50, r: 8, fill: '#00ffff' }),
   'effect-drop-shadow': dropShadowSvg({ w: 100, h: 100, rw: 50, rh: 50, fill: '#ff8800', dx: 3, dy: 3 }),
   'effect-layer-blur': `<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><defs><filter id="b"><feGaussianBlur stdDeviation="3"/></filter></defs><rect x="10" y="10" width="50" height="50" fill="#ff0000" filter="url(#b)"/></svg>`,
-  'text-content': mixedTextSvg({ w: 200, h: 60, boldColor: '#ff0000', normalColor: '#0000ff' }),
-  'text-runs': mixedTextSvg({ w: 200, h: 60, boldColor: '#112233', normalColor: '#445566' }),
-  'text-paragraph-align': `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="60"><text x="100" y="30" font-size="16" text-anchor="middle" fill="#000000">Centered</text></svg>`,
 };
 
 describe('round-trip fidelity matrix — supported cells have a passing round-trip fixture', () => {
@@ -209,7 +205,7 @@ const EXPORT_LOSS: Partial<Record<FidelityFeature, LossScene>> = {
     },
   },
   'text-content': {
-    code: 'text-unpositioned',
+    code: 'text-outlines-deferred',
     build: () => {
       const graph = createStandaloneSceneGraph();
       const doc = buildTextDocFragment([{ runs: [{ text: 'Hi', marks: [{ type: 'fontSize', attrs: { value: 16 } }] }] }]);

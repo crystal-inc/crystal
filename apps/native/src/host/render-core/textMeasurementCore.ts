@@ -10,8 +10,10 @@ import { registerFont as pushFont } from '@repo/renderer/render-core/channels/re
 import {
   createRenderCoreTextLayoutMetricsTransport,
   createRenderCoreTextLayoutSnapshotTransport,
+  createRenderCoreTextOutlinesTransport,
   type TextLayoutMetricsTransport,
   type TextLayoutSnapshotTransport,
+  type TextOutlinesTransport,
 } from '@repo/renderer/render-core/readback/TextLayoutMetricsChannel';
 
 /** Surfaceless measurement exports, pinned to Rust by the WASM ABI test. */
@@ -47,6 +49,14 @@ export interface RenderCoreTextMeasurementExports {
     revision: number,
   ): number;
   _measure_text_layout_snapshot_len(): number;
+  _measure_text_layout_outlines(
+    ptr: number,
+    len: number,
+    boxW: number,
+    boxH: number,
+    revision: number,
+  ): number;
+  _measure_text_layout_outlines_len(): number;
   _malloc(n: number): number;
   _free(p: number): void;
   HEAPU8: Uint8Array;
@@ -87,6 +97,8 @@ export interface NativeTextMeasurementCore {
   readonly textLayoutMetrics: TextLayoutMetricsTransport;
   /** Canonical occurrence positions from this same surfaceless font store. */
   readonly textLayoutSnapshot: TextLayoutSnapshotTransport;
+  /** An export's vector text, from this same surfaceless font store. */
+  readonly textOutlines: TextOutlinesTransport;
   /**
    * Resolves after load and buffered-font replay. The rejecting, timeout-bounded
    * promise is created lazily to avoid unhandled rejections in unused hosts.
@@ -147,6 +159,10 @@ function adaptForSharedChannels(exports: RenderCoreTextMeasurementExports): {
         exports._measure_text_layout_snapshot(ptr, len, boxW, boxH, revision),
       _text_layout_payload_snapshot_len: () =>
         exports._measure_text_layout_snapshot_len(),
+      _text_layout_payload_outlines: (ptr, len, boxW, boxH, revision) =>
+        exports._measure_text_layout_outlines(ptr, len, boxW, boxH, revision),
+      _text_layout_payload_outlines_len: () =>
+        exports._measure_text_layout_outlines_len(),
     },
   };
 }
@@ -254,6 +270,7 @@ export function createNativeTextMeasurementCore(
   let adapted: ReturnType<typeof adaptForSharedChannels> | null = null;
   let transport: TextLayoutMetricsTransport | null = null;
   let snapshotTransport: TextLayoutSnapshotTransport | null = null;
+  let outlinesTransport: TextOutlinesTransport | null = null;
   let pending: PendingFont[] = [];
   let disposed = false;
 
@@ -271,6 +288,7 @@ export function createNativeTextMeasurementCore(
       snapshotTransport = createRenderCoreTextLayoutSnapshotTransport(
         adapted.metrics,
       );
+      outlinesTransport = createRenderCoreTextOutlinesTransport(adapted.metrics);
       const replay = pending;
       pending = [];
       for (const font of replay) {
@@ -357,6 +375,10 @@ export function createNativeTextMeasurementCore(
       snapshotTransport === null
         ? null
         : snapshotTransport(document, boxWidth, boxHeight, revision),
+    textOutlines: (document, boxWidth, boxHeight, revision) =>
+      outlinesTransport === null
+        ? null
+        : outlinesTransport(document, boxWidth, boxHeight, revision),
     whenReady() {
       ready ??= awaitLoadWithinBound();
       return ready;
@@ -366,6 +388,7 @@ export function createNativeTextMeasurementCore(
       adapted = null;
       transport = null;
       snapshotTransport = null;
+      outlinesTransport = null;
       pending = [];
     },
   };

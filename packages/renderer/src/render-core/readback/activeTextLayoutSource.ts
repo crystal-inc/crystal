@@ -2,9 +2,10 @@
  * The text-layout POSITIONS seam — one of the two seams onto render-core's
  * text layout, and the one that carries glyph and line placement.
  *
- * Its consumers are editor SURFACES: the caret, the selection band and the SVG
- * export's `<tspan>` origins. They ask "where on this line does offset N sit",
- * which is a question about positions in a layout that has already been made.
+ * Its consumers are editor SURFACES: the caret and the selection band ask
+ * "where on this line does offset N sit", a question about positions in a
+ * layout that has already been made. A vector export asks it for a node's text
+ * as outlines, laid out from the occurrence it names.
  *
  * Scene Geometry does not read this seam. Sizing uses the synchronous
  * current-payload metrics provider; this source may still describe the last
@@ -18,6 +19,7 @@
  */
 import type { BaseNode } from '@repo/engine/nodes';
 import type { LayoutResult } from '../../shapes/text/types';
+import type { TextOutlines } from './textOutlines';
 
 /**
  * One materialized virtual text occurrence. Its key is scoped to the caller's
@@ -53,6 +55,13 @@ export interface TextLayoutSource {
   getLayoutSnapshotForOccurrence?(
     occurrence: TextLayoutOccurrence,
   ): TextLayoutOccurrenceSnapshot | null;
+  /**
+   * Every mark of a materialized occurrence as outlines, laid out from its own
+   * effective text and box, or `null` when this source cannot lay it out.
+   */
+  getTextOutlinesForOccurrence?(
+    occurrence: TextLayoutOccurrence,
+  ): TextOutlines | null;
 }
 
 let activeSource: TextLayoutSource | null = null;
@@ -119,4 +128,11 @@ export function resolveOccurrenceLayoutSnapshotFromSource(
     return null;
   }
   return snapshot.layout;
+}
+
+/** {@link TextLayoutSource.getTextOutlinesForOccurrence} of the registered source. */
+export function resolveOccurrenceTextOutlinesFromSource(
+  occurrence: TextLayoutOccurrence,
+): TextOutlines | null {
+  return activeSource?.getTextOutlinesForOccurrence?.(occurrence) ?? null;
 }

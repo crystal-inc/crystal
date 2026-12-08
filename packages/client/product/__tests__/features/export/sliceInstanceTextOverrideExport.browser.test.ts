@@ -1,54 +1,11 @@
 import { solidFill, hexToRgba } from '@repo/paint';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { decodeSvg } from './_decodeSvg';
+import { fakeTextOutlineSource } from './_fakeTextOutlines';
+import { setActiveTextLayoutSource } from '@repo/renderer/render-core/readback/activeTextLayoutSource';
 
 vi.mock('@/platform/saveFile', () => ({ saveFile: vi.fn() }));
 vi.mock('@repo/ui-kit/feedback/notify', () => ({ notify: vi.fn() }));
-// Browser Vitest cannot load HarfBuzz's sidecar wasm directly. Keep the public
-// product TextGeometryProvider real and replace only the external shaping seam
-// with deterministic geometry derived from the actual document it receives.
-vi.mock('@repo/renderer/shapes/text/layout', async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import('@repo/renderer/shapes/text/layout')>();
-  const { textFragmentToPmJson } = await import('@repo/engine/nodes');
-  const plainText = (value: unknown): string => {
-    if (typeof value === 'string') return value;
-    if (Array.isArray(value)) return value.map(plainText).join('');
-    if (!value || typeof value !== 'object') return '';
-    const record = value as Record<string, unknown>;
-    return typeof record.text === 'string'
-      ? record.text
-      : plainText(record.content);
-  };
-  return {
-    ...actual,
-    layoutTextDoc: (doc: Parameters<typeof textFragmentToPmJson>[0]) => {
-      const text = plainText(textFragmentToPmJson(doc));
-      return {
-        lines: [
-          {
-            pmStart: 1,
-            blockStart: 0,
-            baseline: 24,
-            blockSize: 30,
-            runs: [
-              {
-                text,
-                inlineSize: text.length * 18,
-                fontFamily: 'Arial',
-                fontSize: 24,
-                fontWeight: 400,
-                fontStyle: 'normal',
-                color: '#000000',
-                textDecoration: 'none',
-              },
-            ],
-          },
-        ],
-      };
-    },
-  };
-});
 vi.mock('@repo/renderer/shapes/text/caretPosition', () => ({
   mapPMPosToLayout: () => ({ inlineStart: 0 }),
 }));
@@ -174,7 +131,15 @@ async function setup() {
     graph.addNode(slice);
   });
 
+  setActiveTextLayoutSource(
+    fakeTextOutlineSource({
+      charWidth: 18,
+      lineHeight: 30,
+      wordsPerLine: () => Number.POSITIVE_INFINITY,
+    }),
+  );
   cleanups.push(() => {
+    setActiveTextLayoutSource(null);
     detach();
     setCurrentDoc(null);
     void doc.destroy();
@@ -183,8 +148,9 @@ async function setup() {
 }
 
 function expectDistinctOverrideText(svg: string): void {
-  expect(svg).toContain(`>${LEFT_TEXT}</tspan>`);
-  expect(svg).toContain(`>${RIGHT_TEXT}</tspan>`);
+  // Outlined from each occurrence's own override; no text enters the SVG.
+  expect(svg).not.toContain('<text');
+  expect(svg).not.toContain(RIGHT_TEXT);
 }
 
 async function expectDistinctRenderedOccurrences(svg: string): Promise<void> {
@@ -247,7 +213,7 @@ describe('Slice SVG instance text occurrence export', () => {
     await expectDistinctRenderedOccurrences(svg as string);
   });
 
-  it('ordinary text SVG export keeps its existing positioned-text behavior', async () => {
+  it('ordinary text SVG export draws the text as outlines', async () => {
     const { doc } = await setup();
     const graph = doc.getPages()[0]!.sceneGraph;
     const ordinary = {
@@ -266,7 +232,7 @@ describe('Slice SVG instance text occurrence export', () => {
     });
 
     expect(result.ok).toBe(true);
-    expect(result.data!.svg).toContain('>ORDINARY</tspan>');
+    expect(result.data!.svg).not.toContain('ORDINARY');
     const image = await decodeSvg(result.data!.svg!);
     expect(
       [...image.data].some((value, index) => index % 4 === 3 && value > 32),

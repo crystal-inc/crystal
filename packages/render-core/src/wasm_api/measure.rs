@@ -20,6 +20,7 @@ thread_local! {
 static mut MEASURE_METRICS_BUF: [u8; TEXT_LAYOUT_METRICS_BYTES] = [0; TEXT_LAYOUT_METRICS_BYTES];
 static mut MEASURE_METRICS_LEN: usize = 0;
 static mut MEASURE_SNAPSHOT_BUF: Vec<u8> = Vec::new();
+static mut MEASURE_OUTLINES_BUF: Vec<u8> = Vec::new();
 
 /// Register one physical font face in the measurement store.
 #[no_mangle]
@@ -107,4 +108,33 @@ pub extern "C" fn measure_text_layout_snapshot(
 #[no_mangle]
 pub extern "C" fn measure_text_layout_snapshot_len() -> usize {
     unsafe { (*&raw const MEASURE_SNAPSHOT_BUF).len() }
+}
+
+/// Return every mark of a TEXT payload as outlines from the surfaceless
+/// measurement store (an export's vector text).
+#[no_mangle]
+pub extern "C" fn measure_text_layout_outlines(
+    ptr: *const u8,
+    len: usize,
+    box_w: f32,
+    box_h: f32,
+    revision: u32,
+) -> *const u8 {
+    unsafe { (*(&raw mut MEASURE_OUTLINES_BUF)).clear() };
+    if ptr.is_null() || len == 0 {
+        return std::ptr::null();
+    }
+    let document = unsafe { std::slice::from_raw_parts(ptr, len) };
+    let encoded = MEASURE.with(|store| store.borrow().outlines(document, box_w, box_h, revision));
+    let Ok(encoded) = encoded else {
+        return std::ptr::null();
+    };
+    unsafe { MEASURE_OUTLINES_BUF = encoded };
+    unsafe { (*(&raw const MEASURE_OUTLINES_BUF)).as_ptr() }
+}
+
+/// Byte length of the last measurement-store outlines.
+#[no_mangle]
+pub extern "C" fn measure_text_layout_outlines_len() -> usize {
+    unsafe { (*&raw const MEASURE_OUTLINES_BUF).len() }
 }

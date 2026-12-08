@@ -13,6 +13,7 @@ import type {
 import type {
   TextLayoutMetricsTransport,
   TextLayoutSnapshotTransport,
+  TextOutlinesTransport,
 } from './readback/TextLayoutMetricsChannel';
 
 /** A far-side receipt that a scene generation was actually shown on screen. */
@@ -270,6 +271,8 @@ export interface RenderCoreHost {
   ): void;
   /** Glyph/line positions for a current encoded TEXT payload. */
   textLayoutSnapshot?: TextLayoutSnapshotTransport;
+  /** Every mark of a current encoded TEXT payload as vector outlines. */
+  textOutlines?: TextOutlinesTransport;
   /**
    * EYEDROPPER PIXEL READ-BACK. The RGBA of a single DEVICE pixel at top-left
    * screen-space `(x, y)` on the painted GL/Skia surface. Returns `null` when the

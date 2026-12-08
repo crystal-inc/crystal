@@ -62,6 +62,7 @@ use crate::text::doc::{TextData, TextParagraph};
 use crate::text::fonts::FontStore;
 
 use super::ink::{text_vertical_offset, InkBounds};
+use super::outlines::{encode_text_outlines, text_outlines};
 use super::layout::{layout_paragraphs, layout_text, layout_width};
 use super::snapshot::serialize_layout_snapshot;
 use super::style::build_paragraph;
@@ -85,6 +86,11 @@ pub const TEXT_LAYOUT_METRICS_BYTES: usize = 28;
 /// while 16,460 bytes took 125 ms. The 4 KiB boundary leaves headroom inside a
 /// 16 ms frame and is still about 13x the largest reference-corpus payload.
 pub const MAX_SYNC_TEXT_MEASUREMENT_BYTES: usize = 4 * 1024;
+
+/// Largest TEXT section an export outlines. An export lays out each text node
+/// once, off the frame loop, so its bound is memory rather than a frame: 256 KiB
+/// of payload is roughly 250 pages of plain prose.
+pub const MAX_EXPORT_TEXT_OUTLINE_BYTES: usize = 256 * 1024;
 
 /// A synchronous measurement failure, kept typed at the canonical Rust seam so
 /// an admission rejection can never be mistaken for a zero-sized measurement.
@@ -314,7 +320,7 @@ pub fn measure_text_layout_payload(
     box_h: f32,
     revision: u32,
 ) -> Result<[u8; TEXT_LAYOUT_METRICS_BYTES], TextLayoutMeasurementError> {
-    let text = parse_text_layout_payload(document, box_w, box_h)?;
+    let text = parse_text_layout_payload(document, box_w, box_h, MAX_SYNC_TEXT_MEASUREMENT_BYTES)?;
     let metrics = logical_metrics(fonts, &text, box_w, box_h, revision);
     if !metrics.logical_width.is_finite() || !metrics.logical_height.is_finite() {
         return Err(TextLayoutMeasurementError::InvalidInput);
@@ -333,10 +339,8 @@ pub fn snapshot_text_layout_payload(
     box_h: f32,
     revision: u32,
 ) -> Result<Vec<u8>, TextLayoutMeasurementError> {
-    let text = parse_text_layout_payload(document, box_w, box_h)?;
-    let constraint = layout_width(text.auto_resize, box_w);
-    let cached = layout_text(fonts, &text, constraint, box_h, revision as u64, None);
-    let v_offset = text_vertical_offset(Some(&text), box_h, cached.total_height);
+    let text = parse_text_layout_payload(document, box_w, box_h, MAX_SYNC_TEXT_MEASUREMENT_BYTES)?;
+    let (cached, v_offset) = lay_out_payload(fonts, &text, box_w, box_h, revision);
     Ok(serialize_layout_snapshot(
         &cached,
         &text,
@@ -345,15 +349,45 @@ pub fn snapshot_text_layout_payload(
     ))
 }
 
+/// Decode one current TEXT payload and return every mark paint would draw for
+/// it as outlines (`encode_text_outlines`), laid out by the same SkParagraph
+/// path as the snapshot above. Admits payloads up to the export bound.
+pub fn outline_text_layout_payload(
+    fonts: &FontStore,
+    document: &[u8],
+    box_w: f32,
+    box_h: f32,
+    revision: u32,
+) -> Result<Vec<u8>, TextLayoutMeasurementError> {
+    let text = parse_text_layout_payload(document, box_w, box_h, MAX_EXPORT_TEXT_OUTLINE_BYTES)?;
+    let (mut cached, v_offset) = lay_out_payload(fonts, &text, box_w, box_h, revision);
+    Ok(encode_text_outlines(&text_outlines(&mut cached, &text, v_offset), revision))
+}
+
+/// Lay a decoded payload out as paint would, with its vertical-align shift.
+fn lay_out_payload(
+    fonts: &FontStore,
+    text: &TextData,
+    box_w: f32,
+    box_h: f32,
+    revision: u32,
+) -> (CachedText, f32) {
+    let constraint = layout_width(text.auto_resize, box_w);
+    let cached = layout_text(fonts, text, constraint, box_h, revision as u64, None);
+    let v_offset = text_vertical_offset(Some(text), box_h, cached.total_height);
+    (cached, v_offset)
+}
+
 fn parse_text_layout_payload(
     document: &[u8],
     box_w: f32,
     box_h: f32,
+    max_bytes: usize,
 ) -> Result<TextData, TextLayoutMeasurementError> {
-    if document.len() > MAX_SYNC_TEXT_MEASUREMENT_BYTES {
+    if document.len() > max_bytes {
         return Err(TextLayoutMeasurementError::LimitExceeded {
             actual_bytes: document.len(),
-            max_bytes: MAX_SYNC_TEXT_MEASUREMENT_BYTES,
+            max_bytes,
         });
     }
     if !box_w.is_finite() || !box_h.is_finite() {
