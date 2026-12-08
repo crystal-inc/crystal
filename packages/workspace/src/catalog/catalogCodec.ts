@@ -408,6 +408,21 @@ export function sortRecentWorkspaces(
   return [...workspaces].sort(compareRecentWorkspaces);
 }
 
+/** When `userId` last opened each workspace, from its visits. */
+export function latestVisitByWorkspace(
+  visits: readonly WorkspaceVisit[],
+  userId: UserId,
+): Map<WorkspaceId, number> {
+  const latest = new Map<WorkspaceId, number>();
+  for (const visit of visits) {
+    if (visit.userId !== userId) continue;
+    const previous = latest.get(visit.workspaceId);
+    if (previous === undefined || visit.lastOpenedAt > previous)
+      latest.set(visit.workspaceId, visit.lastOpenedAt);
+  }
+  return latest;
+}
+
 /**
  * Derives the per-user Recent projection from catalog records.
  *
@@ -419,14 +434,7 @@ export function selectRecentWorkspaces(
   visits: readonly WorkspaceVisit[],
   query: RecentWorkspaceQuery,
 ): WorkspaceSummary[] {
-  const latestVisitByWorkspace = new Map<WorkspaceId, number>();
-  for (const visit of visits) {
-    if (visit.userId !== query.userId) continue;
-    const previous = latestVisitByWorkspace.get(visit.workspaceId);
-    if (previous === undefined || visit.lastOpenedAt > previous) {
-      latestVisitByWorkspace.set(visit.workspaceId, visit.lastOpenedAt);
-    }
-  }
+  const lastOpened = latestVisitByWorkspace(visits, query.userId);
 
   const recent: WorkspaceSummary[] = [];
   for (const workspace of workspaces) {
@@ -440,7 +448,7 @@ export function selectRecentWorkspaces(
     ) {
       continue;
     }
-    const lastOpenedAt = latestVisitByWorkspace.get(workspace.id);
+    const lastOpenedAt = lastOpened.get(workspace.id);
     if (lastOpenedAt === undefined) continue;
     recent.push({ ...workspace, lastOpenedAt, thumbnail: null });
   }

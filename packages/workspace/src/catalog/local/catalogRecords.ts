@@ -9,6 +9,7 @@ import {
   decodeTeam,
   decodeWorkspace,
   encodeWorkspace,
+  latestVisitByWorkspace,
   selectRecentWorkspaces,
   type PersistedProject,
   type PersistedTeam,
@@ -19,6 +20,7 @@ import type { CatalogRoots } from './catalogRoots';
 import type {
   Team,
   TeamId,
+  UserId,
   Workspace,
   WorkspaceId,
   WorkspaceQuery,
@@ -121,17 +123,20 @@ export async function listWorkspaces(
   query: WorkspaceQuery,
   previews: WorkspacePreviewRepository,
   readVisit: (visit: Y.Map<unknown>) => WorkspaceVisit,
+  userId: UserId,
 ): Promise<WorkspaceSummary[]> {
   const workspaces = sortedRecords(
     roots.workspaces,
     decodeWorkspace,
     'workspace',
   );
+  const visits = [...roots.visits.values()].map(readVisit);
   let summaries: WorkspaceSummary[];
   if (query.kind === 'recent') {
-    const visits = [...roots.visits.values()].map(readVisit);
     summaries = selectRecentWorkspaces(workspaces, visits, query);
   } else {
+    // Every listing carries this user's last visit, as the hosted catalog's do.
+    const lastOpened = latestVisitByWorkspace(visits, userId);
     summaries = workspaces
       .filter((workspace) => {
         if (workspace.trashedAt !== null) return false;
@@ -155,7 +160,7 @@ export async function listWorkspaces(
       })
       .map((workspace) => ({
         ...workspace,
-        lastOpenedAt: null,
+        lastOpenedAt: lastOpened.get(workspace.id) ?? null,
         thumbnail: null,
       }));
   }

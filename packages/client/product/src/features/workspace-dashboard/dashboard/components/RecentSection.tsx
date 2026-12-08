@@ -1,8 +1,7 @@
 import { useState } from 'react';
-import type { TeamId } from '@repo/workspace';
 import { ChevronLeft, ChevronRight } from '@repo/ui-kit/icons';
-import { useRecentWorkspaces } from '@/features/workspace-catalog';
 import { useCatalogNavigation } from '@/features/workspace-catalog';
+import { useAllRecentWorkspaces } from '../queries/useAllRecentWorkspaces';
 import { CollectionError } from '../../workspace-collection/CollectionError';
 import { CollectionLoading } from '../../workspace-collection/CollectionLoading';
 import { WorkspaceCard } from '../../workspace-collection/WorkspaceCard';
@@ -12,9 +11,9 @@ import { SectionEmpty } from './SectionEmpty';
 
 const TITLE = 'Recents';
 
-export function RecentSection({ teamId }: { teamId: TeamId | null }) {
+export function RecentSection() {
   const { navigate } = useCatalogNavigation();
-  const recent = useRecentWorkspaces(teamId);
+  const recent = useAllRecentWorkspaces();
   const [page, setPage] = useState(0);
 
   if (recent.isPending) {
