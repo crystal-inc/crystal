@@ -13,10 +13,10 @@ fn main() {
     );
     for required in [
         "schema = 1",
-        "rquickjs = 0.12.1",
-        "rquickjs_sys = 0.12.1",
-        "quickjs_ng = 0.15.1",
-        "quickjs_ng_commit = fd0a0210b7be00957751871e7e01b8291268fc29",
+        "rquickjs = 0.15.0",
+        "rquickjs_sys = 0.15.0",
+        "quickjs_ng = 0.18.0",
+        "quickjs_ng_commit = d06a85c11f3cb8827be25414bcfe14eca40faf4e",
     ] {
         assert!(
             actual.lines().any(|line| line == required),

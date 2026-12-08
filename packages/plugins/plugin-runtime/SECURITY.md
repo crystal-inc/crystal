@@ -25,12 +25,12 @@ There is no direct-JavaScript, weaker-sandbox, or direct-network execution path.
 
 ## Engine and toolchain pins
 
-The only JavaScript engine is the source embedded by `rquickjs-sys 0.12.1`.
+The only JavaScript engine is the source embedded by `rquickjs-sys 0.15.0`.
 That crate is pinned by Cargo.lock checksum
-`eef73520804cf5aa4876097ac5733058d628c769eba9678e0f4dba5a4ef79703` and
-contains QuickJS-NG commit `fd0a0210b7be00957751871e7e01b8291268fc29`, whose
-declared version is `0.15.1`. `rquickjs 0.12.1` is pinned by checksum
-`7ce6b626d30ecbedaaf8097a04982bc3b081f958f5bdf9b8796be4ac00ee48bb`.
+`a0204d8d85764c3e52c58764a91cfcd962d4f3eeb7cba6f37f570e86d4c3a940` and
+contains QuickJS-NG commit `d06a85c11f3cb8827be25414bcfe14eca40faf4e`, whose
+declared version is `0.18.0`. `rquickjs 0.15.0` is pinned by checksum
+`7a4dcc7db1e888829a16605ecec1c3a9a77aced8f768f2edd8206aabfeeef5eb`.
 The runtime asserts the engine version in native and web conformance tests.
 
 QuickJS bytecode is never accepted from a plugin. The engine's own security
@@ -103,8 +103,8 @@ Primary references rechecked for this contract:
 - Microsoft, [UpdateProcThreadAttribute](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-updateprocthreadattribute)
 - Linux kernel, [No New Privileges Flag](https://www.kernel.org/doc/html/latest/userspace-api/no_new_privs.html)
 - Linux kernel, [Seccomp BPF](https://docs.kernel.org/userspace-api/seccomp_filter.html)
-- QuickJS-NG, [0.15.1 version commit](https://github.com/quickjs-ng/quickjs/commit/fd0a0210b7be00957751871e7e01b8291268fc29)
-- rquickjs, [0.12.1 documentation](https://docs.rs/rquickjs/0.12.1/rquickjs/)
+- QuickJS-NG, [0.18.0 embedded commit](https://github.com/quickjs-ng/quickjs/commit/d06a85c11f3cb8827be25414bcfe14eca40faf4e)
+- rquickjs, [0.15.0 documentation](https://docs.rs/rquickjs/0.15.0/rquickjs/)
 - WHATWG, [HTML sandboxed origin browsing context flag](https://html.spec.whatwg.org/multipage/origin.html#sandboxed-origin-browsing-context-flag)
 - WHATWG, [Channel messaging](https://html.spec.whatwg.org/multipage/web-messaging.html#channel-messaging)
 - W3C, [Content Security Policy Level 3](https://www.w3.org/TR/CSP3/)

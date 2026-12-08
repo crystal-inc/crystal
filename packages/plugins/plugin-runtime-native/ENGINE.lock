@@ -1,7 +1,7 @@
 schema = 1
-rquickjs = 0.12.1
-rquickjs_sha256 = 7ce6b626d30ecbedaaf8097a04982bc3b081f958f5bdf9b8796be4ac00ee48bb
-rquickjs_sys = 0.12.1
-rquickjs_sys_sha256 = eef73520804cf5aa4876097ac5733058d628c769eba9678e0f4dba5a4ef79703
-quickjs_ng = 0.15.1
-quickjs_ng_commit = fd0a0210b7be00957751871e7e01b8291268fc29
+rquickjs = 0.15.0
+rquickjs_sha256 = 7a4dcc7db1e888829a16605ecec1c3a9a77aced8f768f2edd8206aabfeeef5eb
+rquickjs_sys = 0.15.0
+rquickjs_sys_sha256 = a0204d8d85764c3e52c58764a91cfcd962d4f3eeb7cba6f37f570e86d4c3a940
+quickjs_ng = 0.18.0
+quickjs_ng_commit = d06a85c11f3cb8827be25414bcfe14eca40faf4e
