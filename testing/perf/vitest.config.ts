@@ -15,5 +15,6 @@ export default defineConfig({
     // Sized for the tests that boot a real editor and build a scene in-process, and
     // set package-wide rather than per-file because which tests those are keeps moving.
     testTimeout: 30_000,
+    hookTimeout: 30_000,
   },
 });

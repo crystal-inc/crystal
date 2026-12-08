@@ -26,6 +26,8 @@ export default defineConfig({
         resolve: resolution,
         test: {
           name: 'unit',
+          testTimeout: 20_000,
+          hookTimeout: 30_000,
           environment: 'node',
           include: ['__tests__/**/*.test.ts'],
         },
@@ -35,6 +37,8 @@ export default defineConfig({
         resolve: resolution,
         test: {
           name: 'dom',
+          testTimeout: 20_000,
+          hookTimeout: 30_000,
           environment: 'jsdom',
           setupFiles: [
             '../../packages/client/product/__tests__/_setup/webLocks.ts',

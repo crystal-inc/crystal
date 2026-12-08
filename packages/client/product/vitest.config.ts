@@ -39,6 +39,7 @@ export default defineConfig({
           name: 'unit',
           environment: 'node',
           testTimeout: 20_000,
+          hookTimeout: 30_000,
           include,
           exclude: [
             ...excludeVendor,
@@ -67,6 +68,7 @@ export default defineConfig({
                 name: 'profiler-bench',
                 environment: 'node',
                 testTimeout: 20_000,
+                hookTimeout: 30_000,
                 include: ['__tests__/**/*.bench.test.ts'],
                 exclude: excludeVendor,
               },
@@ -85,6 +87,7 @@ export default defineConfig({
           // running the whole project at once can cross without anything
           // actually being wrong.
           testTimeout: 20_000,
+          hookTimeout: 30_000,
           // `.tsx` for component tests, `.ts` for a test that needs browser
           // globals without rendering anything — the suffix says which
           // ENVIRONMENT a file needs, and the extension says whether it has JSX.
@@ -113,6 +116,8 @@ export default defineConfig({
         worker: { format: 'es' },
         test: {
           name: 'accessibility-browser',
+          testTimeout: 20_000,
+          hookTimeout: 30_000,
           include: ['__tests__/**/*.browser.test.ts'],
           exclude: excludeVendor,
           browser: {

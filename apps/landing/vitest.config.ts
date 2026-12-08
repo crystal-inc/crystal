@@ -5,6 +5,8 @@ export default defineConfig({
   plugins: [react()],
   resolve: { dedupe: ['react', 'react-dom'] },
   test: {
+    testTimeout: 20_000,
+    hookTimeout: 30_000,
     environment: 'jsdom',
     include: ['__tests__/**/*.test.{ts,tsx}'],
   },

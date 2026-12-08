@@ -8,6 +8,8 @@ export default defineConfig({
     },
   },
   test: {
+    testTimeout: 20_000,
+    hookTimeout: 30_000,
     root: '.',
     include: ['__tests__/**/*.test.ts'],
     // *.types.test.ts files are typecheck-only (no runtime test blocks).

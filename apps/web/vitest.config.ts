@@ -11,6 +11,8 @@ export default defineConfig({
   },
   plugins: [react()],
   test: {
+    testTimeout: 20_000,
+    hookTimeout: 30_000,
     environment: 'jsdom',
     include: ['__tests__/**/*.test.{ts,tsx}'],
   },

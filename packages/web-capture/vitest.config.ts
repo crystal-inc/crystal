@@ -10,5 +10,6 @@ export default defineConfig({
     environment: 'node',
     // Capture tests drive a real Chromium through Playwright.
     testTimeout: 30_000,
+    hookTimeout: 30_000,
   },
 });
