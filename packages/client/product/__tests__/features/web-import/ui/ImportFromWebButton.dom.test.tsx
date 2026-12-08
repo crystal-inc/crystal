@@ -17,6 +17,7 @@ import { ORPCError } from '@orpc/client';
 import type { CaptureResult, WebImportLayerTree } from '@repo/api-contracts';
 import { ImportFromWebButton } from '@/features/web-import/ui/ImportFromWebButton';
 import { sampleTree } from '@repo/workspace/web-import/testing';
+import * as platform from '@/platform';
 import {
   WorkspaceCatalogContext,
   type WorkspaceCatalogContextValue,
@@ -202,6 +203,35 @@ describe('ImportFromWebButton', () => {
     } finally {
       await doc.destroy();
     }
+  });
+
+  it('captures on the device when it can, even where the server captures too', async () => {
+    const capturePage = vi.fn(async () => ({
+      ok: true as const,
+      layerTree: sampleTree,
+      warnings: [],
+    }));
+    const host = platform.getClientHost();
+    const hostSpy = vi.spyOn(platform, 'getClientHost').mockReturnValue({
+      ...host,
+      browser: { ...host.browser, capturePage } as never,
+    });
+    const onImported = vi.fn();
+    renderButton(
+      <ImportFromWebButton onImported={onImported} location={importLocation} />,
+    );
+    await typeAndImport('https://example.com');
+
+    await waitFor(() =>
+      expect(onImported).toHaveBeenCalledWith(expect.any(String)),
+    );
+    const workspaceId = onImported.mock.calls[0]![0] as string;
+    await waitFor(() => expect(importJob(workspaceId)).toBeUndefined());
+    expect(capturePage).toHaveBeenCalledWith(
+      expect.objectContaining({ url: 'https://example.com' }),
+    );
+    expect(renderWebLayers).not.toHaveBeenCalled();
+    hostSpy.mockRestore();
   });
 
   it('keeps the opened file when the capture fails, ready to retry', async () => {
