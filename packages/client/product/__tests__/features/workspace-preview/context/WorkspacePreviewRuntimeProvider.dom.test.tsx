@@ -304,6 +304,8 @@ describe('WorkspacePreviewRuntimeProvider', () => {
       </RequireWorkspacePreviewRuntime>,
     );
     await screen.findByText('Preview runtime ready');
+    // The probe reports from a passive effect, which can run after the text shows.
+    await waitFor(() => expect(generator).not.toBeNull());
 
     const active = generator!.repair('workspace-1' as never);
     const queued = generator!.repair('workspace-2' as never);
