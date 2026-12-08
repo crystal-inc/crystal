@@ -45,7 +45,7 @@ fn session_wire_rejects_invalid_limits() {
 
 #[test]
 fn executes_ecmascript_and_reports_the_pinned_engine() {
-    assert_eq!(ENGINE_VERSION, "QuickJS-NG 0.15.1");
+    assert_eq!(ENGINE_VERSION, "QuickJS-NG 0.18.0");
     let (result, rpc_calls) = execute_guest(&program(
         "export default { sum: [1, 2, 3].reduce((a, b) => a + b, 0), unicode: 'Zażółć' };",
     ))
