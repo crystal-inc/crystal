@@ -1,5 +1,18 @@
 name: test
 
+# Every check a pull request needs, scoped to what it changes. A package's checks
+# run when the package or anything it depends on changed (turbo --affected, from
+# package.json dependencies, not file imports). A change to shared tooling, and
+# every push to main, runs everything.
+#
+# Not here, by design: E2E (testing/e2e runners), profiler benchmarks
+# (*.bench.test.ts), measurement tests (*.measure.test.ts, run only with their
+# env flag), mutation testing, and the paired perf timing run (perf-pr.yml, on
+# its label). The perf work counters run in perf-pr.yml.
+#
+# The private crystal-server submodule is not checked out: public contributors
+# cannot read it, and no client package depends on it.
+
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
@@ -13,13 +26,23 @@ concurrency:
 permissions:
   contents: read
 
-# Temporarily paused to conserve GitHub Actions minutes.
-# To resume this workflow, change false to true in each job's if condition below.
+env:
+  ENSURE_LINKS_ALLOW_UNINITIALIZED: .private/crystal-server
+
+# Paused until the repository is public. To enable, remove `false &&` from each
+# job's condition below.
 jobs:
-  unit:
+  scope:
     if: false && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
+    outputs:
+      packages: ${{ steps.affected.outputs.packages }}
+      product: ${{ steps.affected.outputs.product }}
+      native: ${{ steps.scope.outputs.native }}
+      render_core: ${{ steps.scope.outputs.render_core }}
+      plugin_runtime: ${{ steps.scope.outputs.plugin_runtime }}
+      protocol: ${{ steps.scope.outputs.protocol }}
     steps:
       - name: Checkout crystal
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -28,151 +51,228 @@ jobs:
           submodules: false
           fetch-depth: 0
 
-      # Step-level, never `on: paths` — that would leave a required check
-      # permanently pending on out-of-scope pull requests. Include dependency
-      # patches and this workflow: both can alter these runtime contracts.
-      - name: Skip unless perf-relevant paths changed
+      # Fail open: anything that cannot be scoped runs everything. Shared tooling
+      # can alter any package's checks, so a change to it runs everything too.
+      - name: Scope by changed paths
         id: scope
         env:
           BASE_REF: ${{ github.base_ref }}
-          BEFORE: ${{ github.event.before }}
+          EVENT: ${{ github.event_name }}
         run: |
-          if [ -n "$BASE_REF" ]; then
-            RANGE="origin/$BASE_REF...HEAD"
-          elif git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
-            RANGE="${BEFORE}...HEAD"
-          else
-            RANGE=""
+          everything=false
+          if [ "$EVENT" != pull_request ]; then
+            everything=true
+          elif ! CHANGED=$(git diff --name-only "origin/$BASE_REF...HEAD"); then
+            echo "::warning title=Test scope undetermined::git diff failed, running everything"
+            everything=true
+          elif grep -qE '^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|turbo\.json|tsconfig[^/]*\.json|patches/|packages/tooling/|scripts/ensure-links\.sh|\.github/workflows/test\.yml$)' <<< "$CHANGED"; then
+            everything=true
           fi
-          # Fail OPEN: only a range we resolved AND diffed can narrow this to
-          # false. An empty range, or a diff that errors, runs the tests.
-          run=true
-          if [ -n "$RANGE" ]; then
-            if CHANGED=$(git diff --name-only "$RANGE"); then
-              grep -qE '^(packages/(engine|renderer|render-core|workspace|paint|shared|client/product)/|testing/perf/|patches/yjs@.*\.patch$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|\.github/workflows/test\.yml$)' <<< "$CHANGED" \
-                || run=false
-            else
-              echo "::warning title=Test scope undetermined::git diff $RANGE failed — running the full job rather than skipping on a range that could not be computed"
-            fi
-          fi
-          echo "run=$run" >> "$GITHUB_OUTPUT"
+          flag() {
+            if [ "$everything" = true ] || grep -qE "$2" <<< "$CHANGED"; then value=true; else value=false; fi
+            echo "$1=$value" >> "$GITHUB_OUTPUT"
+          }
+          flag render_core '^packages/render-core/'
+          flag plugin_runtime '^packages/plugins/plugin-runtime-native/'
+          flag native '^(apps/native/|packages/render-core/|packages/plugins/plugin-runtime-native/)'
+          flag protocol '^(packages/renderer/src/render-core/|packages/render-core/src/delta/)'
+          if [ "$everything" = true ]; then base=; else base="origin/$BASE_REF"; fi
+          echo "base=$base" >> "$GITHUB_OUTPUT"
 
       - name: Setup pnpm
-        if: steps.scope.outputs.run == 'true'
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup Node
-        if: steps.scope.outputs.run == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
 
       - name: Install
-        if: steps.scope.outputs.run == 'true'
         run: pnpm install --frozen-lockfile --ignore-scripts
 
-      - name: Test @repo/perf
-        if: steps.scope.outputs.run == 'true'
-        run: pnpm --filter @repo/perf test
-
-      # The editor benchmark does not mount React's properties panel. Protect
-      # its dependency boundary and exact field values with focused DOM tests;
-      # expression grouping is checked against the canonical decoder separately.
-      - name: Test drag projection and inspector contracts
-        if: steps.scope.outputs.run == 'true'
+      # The affected set follows package dependencies: a change to engine also
+      # tests product. An empty base lists every package.
+      - name: List affected packages
+        id: affected
+        env:
+          BASE: ${{ steps.scope.outputs.base }}
         run: |
-          pnpm --filter @repo/product exec vitest run authoredPosition canonicalInspectorIdentityWork canonicalInspectorPosition inspectorIntentIdentityWork sceneTargetGroups collectionMixedReads useCollectionIntentIdentities metadataRevision
-          pnpm --filter @repo/engine exec vitest run nodePlacement nodeMetadataLifecycle observerBatch observerPosition observerEventSnapshots SceneGraphHooks RecentChanges shadowPosition nonPositionRevision nodeGroupSubscriptions affineComposition.invariants worldCornerBounds
-          pnpm --filter @repo/engine exec vitest run SceneGraph.test.ts -t "publishes every removal before additions"
-          pnpm --filter @repo/renderer exec vitest run PreparedTranslationReadout translationReadout PreparedDragTranslation rootTranslation preparedScalarTransport foreignDependencyWork dependencyScratchWork instanceWireWork SelectionChromePreparation ContainerLabelPreparation DirtyTracker nodePlacementViews effectiveSceneGraph SelectionRotationSession
+          if [ -n "$BASE" ]; then
+            names=$(TURBO_SCM_BASE="$BASE" pnpm turbo ls --affected --output=json | jq -c '[.packages.items[].name]')
+          else
+            names=$(pnpm turbo ls --output=json | jq -c '[.packages.items[].name]')
+          fi
+          echo "packages=$names" >> "$GITHUB_OUTPUT"
+          if jq -e 'index("@repo/product")' <<< "$names" >/dev/null; then product=true; else product=false; fi
+          echo "product=$product" >> "$GITHUB_OUTPUT"
+          echo "Affected: $names"
 
-      - name: Test canonical drag release and derived geometry contracts
-        if: steps.scope.outputs.run == 'true'
-        run: |
-          pnpm --filter @repo/workspace exec vitest run componentMetadataIndex ComponentRegistry NetworkUpdateBuffer atomicAction.integration atomicAction.edge atomicAction.invariants historyAmendment yjsCleanup.invariants yjsDeletionSearch.invariants
-          pnpm --filter @repo/renderer exec vitest run SceneGeometrySystem.invalidation SceneGeometrySystem.autoFit positionSerialization spatialIndexLiveBounds foreignRootOrder SceneGeometrySystem.fixedFreeBarrier
-          pnpm --filter @repo/engine exec vitest run layoutGrid
-          pnpm --filter @repo/renderer exec vitest run ChromeProducer collectLayoutGridsChrome
-          pnpm --filter @repo/product exec vitest run WorkspacePreviewCheckpointScheduler connectWorkspacePreviewLifecycle
-          pnpm --filter @repo/product exec vitest run selectionSpatialFold.dom.test.ts
-
-      - name: Check generated position protocol schema
-        if: steps.scope.outputs.run == 'true'
-        run: |
-          pnpm gen:delta
-          git diff --exit-code -- packages/renderer/src/render-core/generated/deltaLayoutV2.ts packages/render-core/src/delta/generated_layout_v2.rs
-
-      - name: Typecheck @repo/perf
-        if: steps.scope.outputs.run == 'true'
-        run: pnpm --filter @repo/perf check-types
-
-      - name: Lint @repo/perf
-        if: steps.scope.outputs.run == 'true'
-        run: pnpm --filter @repo/perf lint
-
-  # The ordinary counter host does not execute filters. Exercise the portable
-  # Skia effect paths and Gaussian planning on CPU; Metal pixel/perf checks
-  # remain local until a GPU-capable macOS runner is available.
-  effects:
-    if: false && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+  typescript:
+    needs: scope
+    if: false && needs.scope.outputs.packages != '[]'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - name: Checkout crystal
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           submodules: false
-          fetch-depth: 0
 
-      - name: Skip unless render-core, its WASM adapters or this workflow changed
-        id: scope
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Typecheck and lint affected packages
         env:
-          BASE_REF: ${{ github.base_ref }}
-          BEFORE: ${{ github.event.before }}
+          PACKAGES: ${{ needs.scope.outputs.packages }}
         run: |
-          if [ -n "$BASE_REF" ]; then
-            RANGE="origin/$BASE_REF...HEAD"
-          elif git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
-            RANGE="${BEFORE}...HEAD"
-          else
-            RANGE=""
+          mapfile -t filters < <(jq -r '.[] | "--filter=" + .' <<< "$PACKAGES")
+          pnpm turbo run check-types lint "${filters[@]}" --continue
+
+      # Product is tested sharded in its own job, native on macOS.
+      - name: Test affected packages
+        env:
+          PACKAGES: ${{ needs.scope.outputs.packages }}
+        run: |
+          mapfile -t filters < <(jq -r '.[] | select(. != "@repo/product" and . != "native") | "--filter=" + .' <<< "$PACKAGES")
+          if [ "${#filters[@]}" -gt 0 ]; then
+            pnpm turbo run test "${filters[@]}" --continue --concurrency=2
           fi
-          run=true
-          if [ -n "$RANGE" ]; then
-            if CHANGED=$(git diff --name-only "$RANGE"); then
-              grep -qE '^(packages/render-core/|packages/renderer/src/render-core/readback/|apps/(web|native)/src/host/|\.github/workflows/test\.yml$)' <<< "$CHANGED" || run=false
-            else
-              echo "::warning title=Effect test scope undetermined::git diff $RANGE failed — running the tests"
-            fi
-          fi
-          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+      - name: Check the generated position protocol schema
+        if: needs.scope.outputs.protocol == 'true'
+        run: |
+          pnpm gen:delta
+          git diff --exit-code -- packages/renderer/src/render-core/generated/deltaLayoutV2.ts packages/render-core/src/delta/generated_layout_v2.rs
+
+  product:
+    needs: scope
+    if: false && needs.scope.outputs.product == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - name: Checkout crystal
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Install Chromium for browser tests
+        run: pnpm --filter @repo/product exec playwright install --with-deps chromium
+
+      - name: Test @repo/product (shard ${{ matrix.shard }} of 6)
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: pnpm --filter @repo/product exec vitest run --shard="$SHARD/6"
+
+  render-core:
+    needs: scope
+    if: false && needs.scope.outputs.render_core == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout crystal
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: false
 
       - name: Install native Skia link dependencies
-        if: steps.scope.outputs.run == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libfreetype-dev libfontconfig1-dev
 
-      - name: Test portable effects and Gaussian planning
-        if: steps.scope.outputs.run == 'true'
-        run: 'cargo test --manifest-path packages/render-core/Cargo.toml --locked --lib render::effects::'
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: packages/render-core
 
-      - name: Test retained drag painting against the ordinary pixel oracle
-        if: steps.scope.outputs.run == 'true'
-        run: 'cargo test --manifest-path packages/render-core/Cargo.toml --locked --lib render::paint::retained_tests::'
+      - name: Lint render-core
+        run: cargo clippy --manifest-path packages/render-core/Cargo.toml --locked -- -D warnings
 
-      - name: Test canonical position updates and pool lifecycle
-        if: steps.scope.outputs.run == 'true'
-        run: |
-          cargo test --manifest-path packages/render-core/Cargo.toml --locked --lib position
-          cargo test --manifest-path packages/render-core/Cargo.toml --locked --lib render::transform::tests
+      - name: Test render-core
+        run: cargo test --manifest-path packages/render-core/Cargo.toml --locked --no-fail-fast
 
-      - name: Test position protocol fixtures end to end
-        if: steps.scope.outputs.run == 'true'
-        run: cargo test --manifest-path packages/render-core/Cargo.toml --locked --test fixtures_roundtrip
+  plugin-runtime:
+    needs: scope
+    if: false && needs.scope.outputs.plugin_runtime == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout crystal
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: false
 
-      - name: Check WASM exports against Rust and host adapters
-        if: steps.scope.outputs.run == 'true'
-        run: 'cargo test --manifest-path packages/render-core/Cargo.toml --locked --test wasm_exports_consistency'
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: packages/plugins/plugin-runtime-native
+
+      - name: Test the native plugin runtime
+        run: cargo test --manifest-path packages/plugins/plugin-runtime-native/Cargo.toml --locked
+
+  native:
+    needs: scope
+    if: false && (needs.scope.outputs.native == 'true' || contains(fromJSON(needs.scope.outputs.packages), 'native'))
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout crystal
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Install WebKit for worker tests
+        run: pnpm --filter native exec playwright install webkit
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/native/src-tauri
+
+      - name: Check the native app
+        run: cargo check --manifest-path apps/native/src-tauri/Cargo.toml --locked --lib --tests
+
+      - name: Test the native app
+        run: pnpm turbo run test --filter=native

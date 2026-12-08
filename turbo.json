@@ -17,6 +17,7 @@
     "VITE_E2E",
     "VITE_QUERY_DEVTOOLS"
   ],
+  "globalPassThroughEnv": ["ENSURE_LINKS_ALLOW_UNINITIALIZED"],
   "tasks": {
     "//#ensure:links": {
       "cache": false

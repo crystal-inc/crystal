@@ -6,9 +6,9 @@
     "node": ">=20.19.0"
   },
   "scripts": {
-    "check": "pnpm check-types && pnpm test:unit",
+    "check": "pnpm check-types && pnpm test",
     "check-types": "tsc --noEmit",
-    "test:unit": "tsx --test \"__tests__/**/*.test.ts\"",
+    "test": "tsx --test \"__tests__/**/*.test.ts\"",
     "e2e:web": "tsx cli/main.ts web",
     "e2e:web:suite": "tsx cli/main.ts web --suite",
     "e2e:macos": "tsx cli/main.ts macos",
