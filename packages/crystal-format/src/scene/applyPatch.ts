@@ -336,7 +336,7 @@ class Writer {
     const built = baseNodeFromCrystalNode(node);
     if (built.diagnostics.length) return rejectAdd('invalid-attrs', built.diagnostics.map((d) => d.message).join('; '));
     if (parent && !canAcceptChildInGraph(graph, parent, built.node)) return rejectAdd('cannot-accept-child', `<${parent.type}> "${parent.id}" cannot contain <${node.type}> "${node.id}"`);
-    if (node.parentId === null && this.refusesLibraryRoot(node.pageId, built.node)) return rejectAdd('not-allowed', 'an agent may place only component sets at the root of a library page');
+    if (node.parentId === null && this.refusesLibraryRoot(node.pageId, built.node)) return rejectAdd('not-allowed', 'only component sets belong directly under <Components>');
     try {
       graph.addNode(built.node, node.parentId, Math.max(0, op.index));
     } catch (error) {
@@ -386,7 +386,7 @@ class Writer {
       const child = graph.getChildren(op.id).find((c) => !canAcceptChildInGraph(graph, candidate, c));
       if (child) return this.reject(op, 'cannot-accept-child', `"${op.id}" cannot contain its child "${child.id}" after this change`, op.id);
       if (node.parentId === null && this.refusesLibraryRoot(found.pageId, candidate)) {
-        return this.reject(op, 'not-allowed', 'an agent may place only component sets at the root of a library page', op.id);
+        return this.reject(op, 'not-allowed', 'only component sets belong directly under <Components>', op.id);
       }
     }
     if (built.name !== node.name) graph.updateNode(op.id, { name: built.name });
@@ -451,7 +451,7 @@ class Writer {
       return this.reject(op, 'missing-parent', `cannot move "${op.id}" into its own subtree`, op.id);
     }
     if (parent && !canAcceptChildInGraph(target, parent, found.node)) return this.reject(op, 'cannot-accept-child', `<${parent.type}> "${parent.id}" cannot contain "${op.id}"`, op.id);
-    if (op.parentId === null && this.refusesLibraryRoot(op.pageId, found.node)) return this.reject(op, 'not-allowed', 'an agent may place only component sets at the root of a library page', op.id);
+    if (op.parentId === null && this.refusesLibraryRoot(op.pageId, found.node)) return this.reject(op, 'not-allowed', 'only component sets belong directly under <Components>', op.id);
     const index = Math.max(0, op.index);
     if (target === found.graph) {
       try {
@@ -505,7 +505,7 @@ class Writer {
   page(op: Extract<CrystalPatchOp, { op: 'page' }>): void {
     if (op.action === 'add') {
       if (this.workspace.getPage(op.id)) return this.reject(op, 'id-collision', `page "${op.id}" already exists`, op.id);
-      if (op.role && this.authority.kind === 'agent') return this.reject(op, 'not-allowed', 'an agent may not add a library page', op.id);
+      if (op.role && this.authority.kind === 'agent') return this.reject(op, 'not-allowed', 'this page cannot be added', op.id);
       // A document keeps one library page: an added one's content goes to it.
       const library = op.role === 'library' ? this.workspace.getPages().find((page) => page.role === 'library') : undefined;
       if (library) {

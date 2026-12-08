@@ -1,6 +1,6 @@
 #[cfg(debug_assertions)]
 use crate::diagnostics::{self, Pass, PassGuard, Phase, PhaseTimer};
-use crate::render::text::{CachedText, TextStroke, TEXT_LAYOUT_METRICS_BYTES, caret_rect_for as caret_rect_query, effective_layout_box, layout_text, measure_text_layout_payload, pm_pos_at_point as pm_pos_at_point_query, selection_rects_for as selection_rects_query, serialize_layout_snapshot, snapshot_text_layout_payload, text_paint_extent, text_vertical_offset};
+use crate::render::text::{CachedText, TextStroke, TEXT_LAYOUT_METRICS_BYTES, caret_rect_for as caret_rect_query, effective_layout_box, layout_text, measure_text_layout_payload, pm_pos_at_point as pm_pos_at_point_query, selection_rects_for as selection_rects_query, serialize_layout_snapshot, outline_text_layout_payload, snapshot_text_layout_payload, text_paint_extent, text_vertical_offset};
 use crate::scene::modifiers::Modifiers;
 use crate::scene::paint_data::Paint as PaintData;
 use crate::scene::shapes_pool::ShapeSource;
@@ -869,6 +869,17 @@ impl RenderState {
         revision: u32,
     ) -> Option<Vec<u8>> {
         snapshot_text_layout_payload(&self.fonts, document, box_w, box_h, revision).ok()
+    }
+
+    /// Payload-in/outlines-out: every mark of a TEXT payload as vector paths.
+    pub fn text_layout_payload_outlines(
+        &self,
+        document: &[u8],
+        box_w: f32,
+        box_h: f32,
+        revision: u32,
+    ) -> Option<Vec<u8>> {
+        outline_text_layout_payload(&self.fonts, document, box_w, box_h, revision).ok()
     }
 }
 

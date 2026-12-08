@@ -133,7 +133,7 @@ describe('navigate', () => {
     expect(session.binding.state.page.getState().activePageId).toBe(page.id);
   });
 
-  it('never shows or lists an internal library page', async () => {
+  it('never shows, lists or names the library page', async () => {
     const { doc, page, session } = fixture;
     const libraryId = doc.ensureLibraryPage();
     addRect(doc.getPage(libraryId)!, 'kept', {
@@ -147,9 +147,10 @@ describe('navigate', () => {
     expect(await failure(tool, { pageId: libraryId })).toMatch(
       /^missing-page:/,
     );
-    expect(await failure(tool, { select: ['kept'] })).toMatch(
-      /^internal-page:/,
-    );
+    // Its nodes read as absent, with nothing that says a hidden page holds them.
+    const refused = await failure(tool, { select: ['kept'] });
+    expect(refused).toMatch(/^missing-nodes: kept not found/);
+    expect(refused).not.toMatch(/internal|library/i);
     const result = await call(tool, {});
     expect(
       (result.structuredContent as { pages: { id: string }[] }).pages.map(

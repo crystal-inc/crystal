@@ -8,7 +8,7 @@ import {
   type ProgramRegistry,
 } from '@repo/engine/programs';
 
-export interface LookPrograms {
+export interface ScenePrograms {
   /** The definitions to carry, ordered by id, at most the bundle's program limit. */
   readonly programs: ProgramDefinition[];
   /** Defined programs past that limit: not carried, so they render as absent. */
@@ -25,10 +25,10 @@ export interface LookPrograms {
  * `NATIVE_SCENE_RESOURCE_LIMITS.maxPrograms` definitions are carried (the
  * bundle refuses more), as the clipboard capture does; the rest are reported.
  */
-export function collectLookPrograms(
+export function collectScenePrograms(
   snapshot: NativeSceneSnapshotV4,
   registry: Pick<ProgramRegistry, 'get'>,
-): LookPrograms {
+): ScenePrograms {
   const ids = referencedProgramIds(snapshot.nodes);
   const programs: ProgramDefinition[] = [];
   const omittedIds: string[] = [];

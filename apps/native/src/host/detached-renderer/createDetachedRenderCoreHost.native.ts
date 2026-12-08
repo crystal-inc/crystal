@@ -33,6 +33,7 @@ import {
   type ExportTicket,
   type ExportTransport,
   type TransportOutcome,
+  decodeNativePdfExportFrame,
 } from '@repo/renderer/render-core/readback/ExportChannel';
 import {
   createCandidateResourceDecoder,
@@ -65,6 +66,7 @@ import {
   buildBackgroundRequest,
   buildCreateSessionRequest,
   buildExportRequest,
+  buildPdfExportRequest,
   buildSelectionExportRequest,
   buildGeometryRequest,
   buildResizeSurfaceRequest,
@@ -99,6 +101,7 @@ interface DetachedSerializer {
   ): number;
   resolveAssetId(id: string): number;
   internedId(id: string): number | undefined;
+  nodeIdsOf(wireIds: ReadonlySet<number>): ReadonlyMap<number, string>;
   dispose(): void;
 }
 
@@ -125,6 +128,8 @@ export interface DetachedRenderCoreExport {
     readonly bytes: Uint8Array;
     readonly geometry: RasterExportGeometry;
   }>;
+  /** The node as a vector PDF; the native frame decoded to its transport outcome. */
+  exportNodePdf?(id: number, contentsOnly: boolean): Promise<TransportOutcome>;
 }
 
 function detachedExportTransport(
@@ -138,6 +143,20 @@ function detachedExportTransport(
         throw new Error('Detached native export transport is disposed.');
       }
       const id = nextId++;
+      if (request.kind === 'pdf') {
+        const result: Promise<TransportOutcome> = host.exportNodePdf
+          ? host
+              .exportNodePdf(request.nodeId, request.contentsOnly)
+              .catch((error: unknown) => ({
+                kind: 'failed' as const,
+                detail: `Detached native PDF export failed: ${error instanceof Error ? error.message : String(error)}`,
+              }))
+          : Promise.resolve({
+              kind: 'failed' as const,
+              detail: 'Detached native capture cannot export PDF.',
+            });
+        return Object.freeze({ id, result, cancel() {} });
+      }
       const result: Promise<TransportOutcome> =
         request.kind === 'node' ||
         (request.kind === 'selection' && host.exportSelection)
@@ -172,7 +191,7 @@ function detachedExportTransport(
           : Promise.resolve({
               kind: 'failed',
               detail:
-                'Detached native capture supports node or selection PNG export only.',
+                'Detached native capture supports node, selection or PDF export only.',
             });
       return Object.freeze({ id, result, cancel() {} });
     },
@@ -1119,6 +1138,14 @@ export function createDetachedRenderCoreHostNative(
 
       let typedExportChannel: ExportChannel | null = null;
       const nativeExport: DetachedRenderCoreExport = Object.freeze({
+        async exportNodePdf(id: number, contentsOnly: boolean) {
+          return decodeNativePdfExportFrame(
+            await dependencies.invoke(
+              DETACHED_RENDERER_COMMANDS.exportNodePdf,
+              buildPdfExportRequest({ sessionId, id, contentsOnly }),
+            ),
+          );
+        },
         async exportSelection(
           nodeIds: readonly number[],
           scale: number,
@@ -1192,12 +1219,11 @@ export function createDetachedRenderCoreHostNative(
           );
         }
         assertCaptureReady();
-        if (options.format !== 'png') {
-          throw new Error('Detached native root export supports PNG only.');
-        }
-        const signal = options.signal;
+        const signal = options.format === 'pdf' ? undefined : options.signal;
         if (signal) assertSignal(signal);
         const viewport = appliedViewport!;
+        // A PDF is resolution independent: only the viewport's framing applies to it.
+        const vector = options.format === 'pdf';
         const geometry = retainedGeometry.get(rootId);
         if (!geometry || !selectedRootIds.includes(rootId)) {
           throw new Error(
@@ -1210,8 +1236,7 @@ export function createDetachedRenderCoreHostNative(
           );
         }
         if (
-          options.format !== 'png' ||
-          options.scale !== viewport.scale ||
+          (options.format !== 'pdf' && options.scale !== viewport.scale) ||
           (options.contentsOnly ?? true) !== viewport.contentsOnly
         ) {
           throw new Error(
@@ -1223,9 +1248,10 @@ export function createDetachedRenderCoreHostNative(
           height: geometry.deviceHeight / viewport.scale,
         });
         if (
-          options.bounds === undefined ||
-          options.bounds.width !== alignedBounds.width ||
-          options.bounds.height !== alignedBounds.height
+          options.format !== 'pdf' &&
+          (options.bounds === undefined ||
+            options.bounds.width !== alignedBounds.width ||
+            options.bounds.height !== alignedBounds.height)
         ) {
           throw new Error(
             'Detached native root export bounds do not match geometry.',
@@ -1246,14 +1272,16 @@ export function createDetachedRenderCoreHostNative(
             (candidateRootId) => {
               const generation = serializer;
               const id = generation?.internedId(candidateRootId);
-              return id === undefined ? undefined : { id, generation };
+              return id === undefined ? undefined : { id, generation, nodeIdsOf: (wireIds: ReadonlySet<number>) => generation!.nodeIdsOf(wireIds) };
             },
           );
           const result = await Promise.resolve(
-            typedExportChannel.exportNode(rootId, {
-              ...options,
-              bounds: alignedBounds,
-            }),
+            typedExportChannel.exportNode(
+              rootId,
+              options.format === 'pdf'
+                ? options
+                : { ...options, bounds: alignedBounds },
+            ),
           );
           if (signal) assertSignal(signal);
           assertLive();
@@ -1272,21 +1300,23 @@ export function createDetachedRenderCoreHostNative(
             }
             return result;
           }
-          if (!result.geometry)
-            throw new Error(
-              'Detached node export is missing final artifact geometry.',
-            );
-          retainedGeometry.set(
-            rootId,
-            Object.freeze(
-              resolveDetachedRasterPlacement(
-                registeredGraph!,
-                rootId,
-                result.geometry,
-                viewport.scale,
+          if (!vector) {
+            if (!result.geometry)
+              throw new Error(
+                'Detached node export is missing final artifact geometry.',
+              );
+            retainedGeometry.set(
+              rootId,
+              Object.freeze(
+                resolveDetachedRasterPlacement(
+                  registeredGraph!,
+                  rootId,
+                  result.geometry,
+                  viewport.scale,
+                ),
               ),
-            ),
-          );
+            );
+          }
           const bytes = new Uint8Array(result.bytes);
           const digest = `sha256:${sha256Bytes(bytes)}`;
           exportFacts.set(
@@ -1333,7 +1363,7 @@ export function createDetachedRenderCoreHostNative(
             (candidateRootId) => {
               const generation = serializer;
               const id = generation?.internedId(candidateRootId);
-              return id === undefined ? undefined : { id, generation };
+              return id === undefined ? undefined : { id, generation, nodeIdsOf: (wireIds: ReadonlySet<number>) => generation!.nodeIdsOf(wireIds) };
             },
           );
           const result = await capturePreparedScene({

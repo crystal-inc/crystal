@@ -1,4 +1,7 @@
-import { decodeRasterExportGeometry } from '@repo/renderer/render-core/readback/ExportChannel';
+import {
+  decodeRasterExportGeometry,
+  EXPORT_FORMAT_CODE,
+} from '@repo/renderer/render-core/readback/ExportChannel';
 import type { CandidateRendererIdentityV1 } from '@repo/renderer';
 import type { ProgramRenderMessage } from '@repo/renderer/render-core/channels/scenePrograms';
 
@@ -23,6 +26,7 @@ export const DETACHED_RENDERER_COMMANDS = Object.freeze({
   nodeExportGeometry: 'detached_renderer_node_export_geometry',
   waitUntilFull: 'detached_renderer_wait_until_full',
   exportNode: 'detached_renderer_export_node',
+  exportNodePdf: 'detached_renderer_export_node_pdf',
   exportSelection: 'detached_renderer_export_selection',
 } as const);
 
@@ -260,6 +264,12 @@ export function buildWaitRequest(
   return Object.freeze({ sessionId, maxFrames, maxWallTimeMs });
 }
 
+/** render-core's raster format codes a detached node export accepts: PNG and JPG. */
+const DETACHED_RASTER_FORMATS: ReadonlySet<number> = new Set([
+  EXPORT_FORMAT_CODE.png,
+  EXPORT_FORMAT_CODE.jpg,
+]);
+
 export function buildExportRequest(input: {
   readonly sessionId: string;
   readonly id: number;
@@ -270,13 +280,25 @@ export function buildExportRequest(input: {
 }): Readonly<typeof input> {
   buildGeometryRequest(input);
   if (
-    input.format !== 0 ||
+    !DETACHED_RASTER_FORMATS.has(input.format) ||
     !Number.isSafeInteger(input.quality) ||
     input.quality <= 0 ||
     input.quality > DETACHED_RENDERER_LIMITS.exportQuality
   ) {
     invalidPayload();
   }
+  return Object.freeze({ ...input });
+}
+
+/** A node of a settled session as a vector PDF; the scale does not apply to it. */
+export function buildPdfExportRequest(input: {
+  readonly sessionId: string;
+  readonly id: number;
+  readonly contentsOnly: boolean;
+}): Readonly<typeof input> {
+  parseDetachedSessionId(input.sessionId);
+  assertU32(input.id);
+  if (typeof input.contentsOnly !== 'boolean') invalidPayload();
   return Object.freeze({ ...input });
 }
 

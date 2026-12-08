@@ -9,9 +9,9 @@ import {
 } from '../render-core/readback/flattenTextDoc';
 import {
   MAX_SYNC_TEXT_MEASUREMENT_BYTES,
-  MAX_SYNC_TEXT_MEASUREMENT_DEPTH,
-  MAX_SYNC_TEXT_MEASUREMENT_NODES,
+  SYNC_TEXT_REQUEST_LIMITS,
   TextLayoutMetricsError,
+  type TextRequestLimits,
   type TextMeasurementAdmission,
   type TextLayoutMetricsRequest,
 } from './types';
@@ -52,6 +52,8 @@ export interface CreateTextLayoutMetricsRequestInput {
    * paint cannot take is a style the two would disagree about.
    */
   readonly emptyParagraphStyle?: FlatTextEmptyParagraphStyle;
+  /** Admission bounds; same-frame measurement's unless an export passes its own. */
+  readonly limits?: TextRequestLimits;
   readonly internFont: (
     family: string,
     weight: number,
@@ -74,10 +76,11 @@ export function createTextLayoutMetricsRequest(
   input: CreateTextLayoutMetricsRequestInput,
   admission?: TextMeasurementAdmission,
 ): TextLayoutMetricsRequest {
+  const limits = input.limits ?? SYNC_TEXT_REQUEST_LIMITS;
   const rejectEncodedBytes = (byteLength: number): never => {
     admission?.admit(input.nodeId, byteLength);
     throw new TextLayoutMetricsError(
-      `${byteLength} document bytes exceeds the synchronous ${MAX_SYNC_TEXT_MEASUREMENT_BYTES}-byte limit for node ${input.nodeId}`,
+      `${byteLength} document bytes exceeds the synchronous ${limits.maxEncodedBytes}-byte limit for node ${input.nodeId}`,
       'measurement-limit-exceeded',
     );
   };
@@ -86,9 +89,7 @@ export function createTextLayoutMetricsRequest(
     input.internFont,
     input.emptyParagraphStyle,
     {
-      maxEncodedBytes: MAX_SYNC_TEXT_MEASUREMENT_BYTES,
-      maxNodes: MAX_SYNC_TEXT_MEASUREMENT_NODES,
-      maxDepth: MAX_SYNC_TEXT_MEASUREMENT_DEPTH,
+      ...limits,
       onExceeded: (failure) => {
         if (failure.kind === 'encoded-bytes') {
           return rejectEncodedBytes(failure.observedMinimumBytes);
@@ -106,9 +107,7 @@ export function createTextLayoutMetricsRequest(
             ? failure.observedNodes
             : failure.observedDepth;
         const maximum =
-          failure.kind === 'node-count'
-            ? MAX_SYNC_TEXT_MEASUREMENT_NODES
-            : MAX_SYNC_TEXT_MEASUREMENT_DEPTH;
+          failure.kind === 'node-count' ? limits.maxNodes : limits.maxDepth;
         const unit = failure.kind === 'node-count' ? 'nodes' : 'depth';
         const limitUnit = failure.kind === 'node-count' ? 'node' : 'level';
         throw new TextLayoutMetricsError(
@@ -119,7 +118,7 @@ export function createTextLayoutMetricsRequest(
     },
   );
   const byteLength = measureEncodedTextByteLength(flat);
-  if (byteLength > MAX_SYNC_TEXT_MEASUREMENT_BYTES) rejectEncodedBytes(byteLength);
+  if (byteLength > limits.maxEncodedBytes) rejectEncodedBytes(byteLength);
   admission?.admit(input.nodeId, byteLength);
   const buffer = new ArrayBuffer(byteLength);
   encodeText(new DataView(buffer), 0, flat);

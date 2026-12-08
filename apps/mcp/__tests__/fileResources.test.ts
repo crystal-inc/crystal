@@ -11,7 +11,7 @@ import {
   type DesignMcpRuntime,
   type DesignMcpCallContext,
 } from '../src/registerServer.js';
-import { createImageResourceRuntime } from '../src/imageResources.js';
+import { createFileResourceRuntime } from '../src/fileResources.js';
 
 const image = {
   type: 'image' as const,
@@ -34,7 +34,7 @@ const base: DesignMcpRuntime = {
 test('MCP image output keeps image bytes and exposes a file and resource on its own connection', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'crystal-image-resource-'));
   const calls: DesignMcpCallContext[] = [];
-  const images = createImageResourceRuntime(
+  const images = createFileResourceRuntime(
     {
       ...base,
       call(name, input, context) {
@@ -108,13 +108,63 @@ test('MCP image output keeps image bytes and exposes a file and resource on its 
   }
 });
 
+test('MCP exported PDF output becomes a file and a resource, never inline bytes', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'crystal-file-resource-'));
+  const pdf = Buffer.from('%PDF-1.7\n').toString('base64');
+  const files = createFileResourceRuntime(
+    {
+      ...base,
+      async call() {
+        return {
+          content: [
+            { type: 'text', text: '{"files":[]}' },
+            {
+              type: 'resource',
+              resource: { uri: 'crystal-export://Card.pdf', mimeType: 'application/pdf', blob: pdf },
+            },
+          ],
+        };
+      },
+    },
+    directory,
+  );
+  const server = await createMcpServer(files.runtime, 'only', signal);
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport);
+  const client = new Client({ name: 'only', version: '1' });
+  await client.connect(clientTransport);
+  try {
+    const result = CallToolResultSchema.parse(await client.callTool({ name: 'capture' }));
+
+    assert.equal(result.content.some((item) => item.type === 'resource'), false);
+    const pathText = result.content.find(
+      (item) => item.type === 'text' && item.text.startsWith('File: '),
+    );
+    assert.ok(pathText?.type === 'text');
+    const path = pathText.text.slice('File: '.length);
+    assert.ok(path.startsWith(directory) && path.endsWith('.pdf'));
+    assert.equal((await readFile(path)).toString('base64'), pdf);
+    const link = result.content.find((item) => item.type === 'resource_link');
+    assert.ok(link?.type === 'resource_link');
+    assert.equal(link.mimeType, 'application/pdf');
+    assert.deepEqual((await client.readResource({ uri: link.uri })).contents, [
+      { uri: link.uri, mimeType: 'application/pdf', blob: pdf },
+    ]);
+  } finally {
+    await client.close();
+    await server.close();
+    files.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test('connection closure cannot publish an image after an asynchronous call completes', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'crystal-image-resource-'));
   let complete!: () => void;
   const pending = new Promise<void>((resolve) => {
     complete = resolve;
   });
-  const images = createImageResourceRuntime(
+  const images = createFileResourceRuntime(
     {
       ...base,
       async call() {
@@ -141,7 +191,7 @@ test('connection closure cannot publish an image after an asynchronous call comp
 
 test('aborted image delivery does not publish a resource', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'crystal-image-resource-'));
-  const images = createImageResourceRuntime(base, directory);
+  const images = createFileResourceRuntime(base, directory);
   const controller = new AbortController();
   const context = { connectionId: 'cancelled', signal: controller.signal };
   try {
@@ -161,7 +211,7 @@ for (const change of ['replace bytes', 'replace with symlink']) {
       const directory = await mkdtemp(
         join(tmpdir(), 'crystal-image-resource-'),
       );
-      const images = createImageResourceRuntime(base, directory);
+      const images = createFileResourceRuntime(base, directory);
       const context = { connectionId: 'tamper', signal };
       try {
         // An initial catalog can skip describe; the first call still opens its owner.
@@ -198,7 +248,7 @@ for (const change of ['replace bytes', 'replace with symlink']) {
 
 test('a single result cannot evict its own image resource links', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'crystal-image-resource-'));
-  const images = createImageResourceRuntime(
+  const images = createFileResourceRuntime(
     {
       ...base,
       async call() {

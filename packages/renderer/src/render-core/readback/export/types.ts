@@ -3,6 +3,11 @@ import type { ExportResourceLimits, ExportResult } from '@repo/engine/export';
 export interface ResolvedExportNode {
   readonly id: number;
   readonly generation: unknown;
+  /**
+   * The node ids wire ids of the same generation stand for. render-core reports
+   * what an export lost per wire id; with this, the report names scene nodes.
+   */
+  nodeIdsOf?(wireIds: ReadonlySet<number>): ReadonlyMap<number, string>;
 }
 
 /** Resolves a node against one concrete source generation. */

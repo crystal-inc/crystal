@@ -1,99 +1,62 @@
 /**
- * The product implementation of the engine SVG serializer's `TextGeometryProvider`
- * (X1). The pure `@repo/engine/svg-export` module owns geometry-free serialization;
- * text wrap/line-break geometry is NOT stored on the node, so the serializer takes
- * an injected provider for positioned lines. This is that provider.
- *
- * Positions come only from render-core. A retained node first uses its
- * revision-gated snapshot; when a native cache has not warmed yet, the provider
- * asks the same authority synchronously with the current node payload (the path
- * virtual occurrences already require). Authored run styles are flattened
- * without measurement and zipped to those canonical run spans. If both paths
- * miss, SVG records its existing unpositioned-text degradation instead of
- * fabricating geometry.
+ * The product implementation of the engine SVG serializer's `TextGeometryProvider`.
+ * Text is laid out only by render-core, which answers every mark of the exact
+ * node or occurrence being exported (its own text and box) as outlines; each
+ * outline is filled with the paint of the span it belongs to, from the same
+ * flattened document render-core laid out. When render-core cannot lay the
+ * text out, the provider answers `null` and the SVG reports the node rather
+ * than fabricating geometry.
  */
 import type { SceneGraphLike } from '@repo/engine/scene';
 import { hasComponent } from '@repo/engine/nodes';
 import type {
   TextGeometryProvider,
   TextGeometryOccurrence,
-  PositionedTextLine,
+  TextOutlineRun,
 } from '@repo/engine/svg-export';
-import { DEFAULT_FONT_FAMILY } from '@repo/engine/nodes';
+import { solidFill } from '@repo/paint';
 import { flattenTextNode } from '@repo/renderer/render-core/readback/flattenTextDoc';
 import {
   type TextLayoutSource,
-  type TextLayoutOccurrence,
-  resolveLayoutSnapshotFromSource,
-  resolveOccurrenceLayoutSnapshotFromSource,
+  resolveOccurrenceTextOutlinesFromSource,
 } from '@repo/renderer/render-core/readback/activeTextLayoutSource';
 
 export function createTextGeometryProvider(
   graph: SceneGraphLike,
   source?: TextLayoutSource | null,
 ): TextGeometryProvider {
-  const readOccurrence = (occurrence: TextLayoutOccurrence) => {
-    if (source === undefined)
-      return resolveOccurrenceLayoutSnapshotFromSource(occurrence);
-    const result = source?.getLayoutSnapshotForOccurrence?.(occurrence);
-    return result?.key === occurrence.key && result.node === occurrence.node
-      ? result.layout
-      : null;
-  };
   return {
-    getPositionedText(
+    getTextOutlines(
       nodeId: string,
       occurrence?: TextGeometryOccurrence,
-    ): PositionedTextLine[] | null {
+    ): readonly TextOutlineRun[] | null {
       const node = occurrence?.node ?? graph.getNode(nodeId);
       if (!node || !hasComponent(node, 'text')) return null;
-
-      // Native retained snapshots are warmed over async IPC. SVG/plugin export
-      // is synchronous, so its first read can legitimately miss that cache.
-      // Reuse the payload-in canonical path already required by virtual
-      // occurrences; the direct node is the exact materialization being
-      // exported and therefore a valid same-call request.
-      const layout = occurrence
-        ? readOccurrence(occurrence)
-        : ((source === undefined
-            ? resolveLayoutSnapshotFromSource(nodeId)
-            : source?.getLayoutSnapshot(nodeId)) ??
-          readOccurrence({ key: nodeId, node }));
-      if (layout === null) return null;
-      const authored = flattenTextNode(node, () => 0);
-      if (authored === undefined) return null;
-      const authoredRuns = authored.paragraphs.flatMap(
-        (paragraph) => paragraph.spans,
-      );
-
-      return layout.lines.map((line) => {
-        const runs = line.runs.map((run) => {
-          const style = authoredRuns.find(
-            (candidate) =>
-              candidate.pmStart <= run.pmStart &&
-              candidate.pmStart + candidate.text.length >= run.pmEnd,
-          );
-          const positioned = {
-            xOffset: run.inlineOffset ?? 0,
-            text: run.text,
-            fontFamily: style?.fontFamily ?? DEFAULT_FONT_FAMILY,
-            fontSize: style?.fontSize ?? 16,
-            fontWeight: style?.fontWeight ?? 400,
-            fontStyle: style?.fontStyle ?? ('normal' as const),
-            fills: style?.fills ?? node.components.fills?.fills ?? [],
-            textDecoration: style?.textDecoration ?? 'none',
-          };
-          return positioned;
-        });
-
-        return {
-          x: line.paragraphIndent,
-          blockStart: line.blockStart,
-          baseline: line.baseline,
-          height: line.blockSize,
-          runs,
-        };
-      });
+      const request = { key: occurrence?.key ?? nodeId, node };
+      const laidOut =
+        source === undefined
+          ? resolveOccurrenceTextOutlinesFromSource(request)
+          : (source?.getTextOutlinesForOccurrence?.(request) ?? null);
+      if (laidOut === null) return null;
+      const paragraphs = flattenTextNode(node, () => 0)?.paragraphs ?? [];
+      return laidOut.outlines.map((outline) => ({
+        d: outline.d,
+        bounds: outline.bounds,
+        fills:
+          outline.rgba === null
+            ? (paragraphs[outline.paragraph]?.spans[outline.span]?.fills ?? [])
+            : [solidFill(rgbaOf(outline.rgba))],
+      }));
     },
+  };
+}
+
+/** A straight `0xRRGGBBAA` as RGBA. */
+function rgbaOf(packed: number) {
+  return {
+    r: ((packed >>> 24) & 255) / 255,
+    g: ((packed >>> 16) & 255) / 255,
+    b: ((packed >>> 8) & 255) / 255,
+    a: (packed & 255) / 255,
   };
 }

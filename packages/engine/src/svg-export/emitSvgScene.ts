@@ -276,23 +276,9 @@ function ownPaintBounds(
   };
   if (!hasComponent(node, 'text')) return bounds;
 
-  const lines = textProvider?.getPositionedText(node.id, occurrence) ?? [];
-  for (const line of lines) {
-    if (
-      line.blockStart === undefined ||
-      line.height === undefined ||
-      !Number.isFinite(line.blockStart) ||
-      !Number.isFinite(line.height) ||
-      line.height < 0
-    ) {
-      continue;
-    }
-    bounds = unionBounds(bounds, {
-      x: 0,
-      y: line.blockStart,
-      width: t.width,
-      height: line.height,
-    });
+  for (const outline of textProvider?.getTextOutlines(node.id, occurrence) ??
+    []) {
+    bounds = unionBounds(bounds, outline.bounds);
   }
   return bounds;
 }

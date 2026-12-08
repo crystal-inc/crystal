@@ -1087,7 +1087,7 @@ describe('createDetachedRenderCoreHostNative', () => {
     ).rejects.toThrow(/Full|capture|terminal/);
   });
 
-  it('uses the async PNG IPC, keeps unsupported PDF off IPC, and destroys an aborted export', async () => {
+  it('uses the async PNG IPC, the session PDF IPC, and destroys an aborted export', async () => {
     const exported = await fullSession();
     const png = await exported.session.capture.exportChannel.exportNode(
       'first',
@@ -1112,21 +1112,33 @@ describe('createDetachedRenderCoreHostNative', () => {
         contentsOnly: true,
       },
     );
-    const exportCount = exported.calls.filter(
-      ([command]) => command === DETACHED_RENDERER_COMMANDS.exportNode,
-    ).length;
+    // A PDF goes through the session's own vector command, framed as the main canvas's.
+    const report = new TextEncoder().encode('{"outcomes":[]}');
+    const pdf = new Uint8Array([37, 80, 68, 70]);
+    const framed = new Uint8Array(5 + report.length + pdf.length);
+    framed[0] = 3;
+    new DataView(framed.buffer).setUint32(1, report.length, true);
+    framed.set(report, 5);
+    framed.set(pdf, 5 + report.length);
+    const vector = await fullSession(
+      setup({
+        invoke: async (command, _args, fallback) =>
+          command === DETACHED_RENDERER_COMMANDS.exportNodePdf
+            ? framed
+            : fallback(),
+      }),
+    );
     await expect(
-      exported.session.capture.exportChannel.exportNode('first', {
+      vector.session.capture.exportChannel.exportNode('first', {
         scale: 1,
         format: 'pdf',
         contentsOnly: true,
       }),
-    ).rejects.toThrow(/PNG only/);
-    expect(
-      exported.calls.filter(
-        ([command]) => command === DETACHED_RENDERER_COMMANDS.exportNode,
-      ),
-    ).toHaveLength(exportCount);
+    ).resolves.toMatchObject({ ok: true, bytes: pdf });
+    expect(vector.invoke).toHaveBeenCalledWith(
+      DETACHED_RENDERER_COMMANDS.exportNodePdf,
+      { sessionId: '1', id: 11, contentsOnly: true },
+    );
 
     const pending = deferred<unknown>();
     const destroy = deferred<unknown>();

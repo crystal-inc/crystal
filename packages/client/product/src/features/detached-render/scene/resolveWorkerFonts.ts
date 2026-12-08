@@ -5,7 +5,7 @@ const keyOf = (face: Pick<LocalEditorFontFace, 'family' | 'weight' | 'italic'>) 
   fontTupleKey(face.family, face.weight, face.italic);
 
 /** Resolve missing faces in the worker's font registry. The open editor only lends resident bytes. */
-export async function resolveWorkerLookFonts(
+export async function resolveWorkerFonts(
   usages: readonly UsedFontUsage[],
   resident: SceneFonts,
   signal: AbortSignal,
@@ -35,7 +35,7 @@ export async function resolveWorkerLookFonts(
   }
   signal.throwIfAborted();
   if (!needed.length) return resident;
-  const source = workerSource ?? (await import('./localEditorFonts')).editorFontResourceSource;
+  const source = workerSource ?? (await import('./editorFonts')).editorFontResourceSource;
   try {
     await source.ensureResident(needed, signal);
   } catch {

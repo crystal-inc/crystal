@@ -69,3 +69,4 @@ export function createStubExportChannel(): ExportChannel {
 }
 
 export { decodeRasterExportGeometry } from './export/rasterExportGeometry';
+export { decodeNativePdfExportFrame } from './export/native/nativePdfExportFrame';

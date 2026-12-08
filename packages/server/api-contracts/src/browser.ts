@@ -71,6 +71,12 @@ const BrowserPlaceOnCanvasInputSchema = z
     element: browserPlaceElement
       .optional()
       .describe('Place one element instead of the whole page (laid out at 1440x900).'),
+    pageId: z
+      .string()
+      .min(1)
+      .max(512)
+      .optional()
+      .describe('The canvas page to place it on. Defaults to the page the user is on.'),
   })
   .refine((input) => (input.viewId === undefined) !== (input.url === undefined), {
     message: 'place_on_canvas needs exactly one of viewId or url',
@@ -176,7 +182,7 @@ export type BrowserWorkspaceInspect = (
 export const BROWSER_PLACE_ON_CANVAS_TIMEOUT_MS = 120_000;
 
 export const BROWSER_DESCRIPTION =
-  'Open a URL, list browser tabs, take screenshots, reload, or place a web page on the canvas. Use place_on_canvas with a url or a viewId to bring a web page, or one element of it (element.selector, or element.point in a tab), onto the current canvas page as editable layers, instead of reading it and rebuilding it; it returns the canvas pageId and the placed rootIds, without an image. Open, screenshot and reload return an image and page details. Omit viewId only when opening a new tab. New tabs open in the right pane of the active Space by default, or in a new Space if none is active. Use placement to choose a pane or a new Space. Supports HTTP and HTTPS, including localhost. Does not start a server.';
+  'Open a URL, list browser tabs, take screenshots, reload, or place a web page on the canvas. Use place_on_canvas with a url or a viewId to bring a web page, or one element of it (element.selector, or element.point in a tab), onto a canvas page (pageId, default the page the user is on) as editable layers, instead of reading it and rebuilding it; it returns the canvas pageId and the placed rootIds, without an image. Open, screenshot and reload return an image and page details. Omit viewId only when opening a new tab. New tabs open in the right pane of the active Space by default, or in a new Space if none is active. Use placement to choose a pane or a new Space. Supports HTTP and HTTPS, including localhost. Does not start a server.';
 export const BROWSER_TOOL = mcpToolDescriptor(
   'browser',
   BROWSER_DESCRIPTION,

@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createImageResourceRuntime } from './imageResources.js';
+import { createFileResourceRuntime } from './fileResources.js';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import {
   catalogWithoutEditor,
@@ -37,7 +37,7 @@ export async function startLocalServer(options: {
   const clientToken = options.credential
     ? relayClientToken(options.credential, bridge.relayId)
     : undefined;
-  const images = createImageResourceRuntime(
+  const images = createFileResourceRuntime(
     {
       async describe(context) {
         const result = await bridge.execution.execute(

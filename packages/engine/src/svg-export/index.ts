@@ -4,6 +4,5 @@ export type {
   SerializeSvgOptions,
   TextGeometryOccurrence,
   TextGeometryProvider,
-  PositionedTextLine,
-  PositionedTextRun,
+  TextOutlineRun,
 } from './types';

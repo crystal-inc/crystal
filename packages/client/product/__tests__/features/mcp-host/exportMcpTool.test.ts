@@ -37,6 +37,7 @@ describe('export MCP tool', () => {
   it('returns a PNG inline as an image and writes nothing to the document', async () => {
     const save = vi.fn();
     const tool = createExportMcpTool({
+      document: fixture.doc,
       session: fixture.session,
       produce: producing(16),
       save,
@@ -52,24 +53,53 @@ describe('export MCP tool', () => {
     expect(fixture.doc.getRevision()).toBe(before);
   });
 
-  it('refuses an inline image over the byte limit and an inline PDF', async () => {
+  it('returns a PDF like any export, as a file, bounded only by what one call carries', async () => {
+    const save = vi.fn();
+    const overImage = EXPORT_TOOL_LIMITS.maxImageBytes + 1;
     const tool = createExportMcpTool({
+      document: fixture.doc,
       session: fixture.session,
-      produce: producing(EXPORT_TOOL_LIMITS.maxImageBytes + 1),
+      produce: producing(overImage),
+      save,
     });
+
+    const pdf = await tool.execute({ nodeIds: ['card'], format: 'pdf' }, callContext());
+
+    expect(pdf.content).toContainEqual({
+      type: 'resource',
+      resource: {
+        uri: 'crystal-export://card.pdf',
+        mimeType: 'application/pdf',
+        blob: expect.any(String),
+      },
+    });
+    expect(pdf.structuredContent).toMatchObject({
+      files: [{ delivered: 'file', byteLength: overImage }],
+    });
+    expect(save).not.toHaveBeenCalled();
+    // A PNG a model would see is held to the image bound.
     await expect(
       tool.execute({ nodeIds: ['card'], format: 'png' }, callContext()),
     ).rejects.toThrow(/^too-large:/);
+  });
+
+  it('refuses files beyond what one call carries to the relay', async () => {
+    addRect(fixture.page, 'second', { x: 0, y: 100, width: 10, height: 10 });
+    addRect(fixture.page, 'third', { x: 0, y: 200, width: 10, height: 10 });
+    const tool = createExportMcpTool({
+      document: fixture.doc,
+      session: fixture.session,
+      produce: producing(Math.ceil(EXPORT_TOOL_LIMITS.maxTotalBytes / 3) + 1),
+    });
+
     await expect(
-      tool.execute(
-        { nodeIds: ['card'], format: 'pdf', destination: 'inline' },
-        callContext(),
-      ),
-    ).rejects.toThrow(/^pdf-inline:/);
+      tool.execute({ nodeIds: ['card', 'second', 'third'], format: 'pdf' }, callContext()),
+    ).rejects.toThrow(/^too-large:/);
   });
 
   it('names a node that is missing from the document', async () => {
     const tool = createExportMcpTool({
+      document: fixture.doc,
       session: fixture.session,
       produce: producing(16),
     });
@@ -77,5 +107,46 @@ describe('export MCP tool', () => {
       .execute({ nodeIds: ['nope'], format: 'png' }, callContext())
       .then(text, (error: Error) => error.message);
     expect(refused).toMatch(/^missing-node:/);
+  });
+
+  it('exports a node of a page the canvas does not show from that page, leaving the view as it is', async () => {
+    const otherId = await fixture.doc.atomic('page', () =>
+      fixture.doc.addPage('Other'),
+    );
+    const libraryId = await fixture.doc.atomic('library', () =>
+      fixture.doc.ensureLibraryPage(),
+    );
+    addRect(fixture.doc.getPage(otherId)!, 'elsewhere', { x: 0, y: 0, width: 10, height: 10 });
+    addRect(fixture.doc.getPage(libraryId)!, 'component', { x: 0, y: 0, width: 10, height: 10 });
+    const ports = fixture.session.binding.state;
+    const camera = { ...ports.viewport.getState() };
+    const produce = vi.fn(producing(16));
+    const tool = createExportMcpTool({
+      document: fixture.doc,
+      session: fixture.session,
+      produce,
+    });
+
+    await tool.execute(
+      { nodeIds: ['card', 'elsewhere', 'component'], format: 'png' },
+      callContext(),
+    );
+
+    const targets = produce.mock.calls.map(([input, canvas, options]) => ({
+      nodeId: input.nodeId,
+      canvas,
+      graph: options?.page?.graph,
+    }));
+    expect(targets).toEqual([
+      { nodeId: 'card', canvas: fixture.session, graph: undefined },
+      { nodeId: 'elsewhere', canvas: undefined, graph: fixture.doc.getPage(otherId)!.sceneGraph },
+      { nodeId: 'component', canvas: undefined, graph: fixture.doc.getPage(libraryId)!.sceneGraph },
+    ]);
+    expect(ports.page.getState().activePageId).toBe(fixture.page.id);
+    expect(ports.viewport.getState()).toMatchObject({
+      x: camera.x,
+      y: camera.y,
+      scale: camera.scale,
+    });
   });
 });

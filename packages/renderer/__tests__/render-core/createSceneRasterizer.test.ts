@@ -27,6 +27,16 @@ import type {
   SceneRasterizerHostSessionV1,
 } from '../../src/render-core/candidateRenderHost';
 import type { CandidateRenderDiagnosticV1 } from '../../src/render-core/candidateRenderContracts';
+import type {
+  ExportNodeOptions,
+  RasterExportNodeOptions,
+} from '../../src/render-core/readback/ExportChannel';
+
+/** A look exports raster roots only; narrows an export call's options to them. */
+function raster(options: ExportNodeOptions): RasterExportNodeOptions {
+  if (options.format === 'pdf') throw new Error('expected a raster export');
+  return options;
+}
 
 interface TestApplyFacts {
   readonly rootBounds: readonly {
@@ -616,8 +626,8 @@ describe('createSceneRasterizer', () => {
     const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(
       (_rootId, options) => {
         events.push('export');
-        expect(options.signal).toBe(lifecycleSignal);
-        expect(options.limits?.maxMs).toBe(83);
+        expect(raster(options).signal).toBe(lifecycleSignal);
+        expect(raster(options).limits?.maxMs).toBe(83);
         expect(
           JSON.stringify(encodeNativeSceneSnapshot(appliedGraph!, ['root'])),
         ).toBe(appliedSnapshot);
@@ -1570,8 +1580,8 @@ describe('createSceneRasterizer', () => {
       bounds: { width: 30, height: 15 },
       limits: { maxBytes: 1_024, maxPixels: 64_000_000 },
     });
-    expect(exportNode.mock.calls[1]![1].limits!.maxMs!).toBeLessThan(
-      exportNode.mock.calls[0]![1].limits!.maxMs!,
+    expect(raster(exportNode.mock.calls[1]![1]).limits!.maxMs!).toBeLessThan(
+      raster(exportNode.mock.calls[0]![1]).limits!.maxMs!,
     );
     expect(composePng.mock.calls[0]?.[0].map(({ rootId }) => rootId)).toEqual([
       'root-b',
@@ -2518,7 +2528,7 @@ describe('createSceneRasterizer', () => {
       });
       await vi.advanceTimersByTimeAsync(0);
       expect(exportNode).toHaveBeenCalledTimes(1);
-      expect(exportNode.mock.calls[0]?.[1].limits?.maxMs).toBe(4);
+      expect(raster(exportNode.mock.calls[0]![1]).limits?.maxMs).toBe(4);
 
       await vi.advanceTimersByTimeAsync(3);
       expect(settled).toBe(false);
@@ -3449,4 +3459,64 @@ it('keeps a hanging cleanup visible until the existing lifecycle budget expires'
   const result = await pending;
   expect(result.ok).toBe(false);
   expect(events.at(-1)).toMatchObject({ stage: 'disposal', state: 'failed', budgetMs: 100 });
+});
+
+describe('exportFile', () => {
+  it('exports the one selected root of the settled session in the requested format, composing nothing', async () => {
+    for (const output of [
+      { format: 'png' },
+      { format: 'jpg', quality: 80 },
+      { format: 'pdf' },
+    ] as const) {
+      const { dependencies, dispose, exportNode } = successDependencies();
+      const result = await createSceneRasterizer(dependencies).exportFile(
+        request(),
+        output,
+      );
+
+      expect(result).toMatchObject({
+        ok: true,
+        file: {
+          rootId: 'root',
+          format: output.format,
+          bytes: new Uint8Array([1, 2, 3]),
+        },
+      });
+      expect(exportNode).toHaveBeenCalledOnce();
+      expect(exportNode.mock.calls[0]![1]).toMatchObject(
+        output.format === 'pdf'
+          ? { format: 'pdf', contentsOnly: true }
+          : {
+              ...output,
+              scale: 1,
+              contentsOnly: true,
+              bounds: { width: 10, height: 20 },
+            },
+      );
+      expect(dispose).toHaveBeenCalledOnce();
+    }
+  });
+
+  it('refuses several roots or a fitted framing before opening a session', async () => {
+    for (const refused of [
+      requestForRoots(['a', 'b']),
+      {
+        ...request(),
+        framing: { kind: 'fit-selection' as const, maxEdgePx: 50, maxScale: 1 },
+      },
+    ]) {
+      const { dependencies } = successDependencies();
+      const createSession = vi.spyOn(dependencies, 'createSession');
+      const result = await createSceneRasterizer(dependencies).exportFile(
+        refused,
+        { format: 'png' },
+      );
+
+      expect(result).toMatchObject({
+        ok: false,
+        failures: [{ kind: 'invalid-input' }],
+      });
+      expect(createSession).not.toHaveBeenCalled();
+    }
+  });
 });

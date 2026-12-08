@@ -20,7 +20,7 @@ commands.allow = [
   "detached_renderer_seal_resources", "detached_renderer_resize_surface",
   "detached_renderer_set_viewport", "detached_renderer_set_background",
   "detached_renderer_apply_deltas", "detached_renderer_node_export_geometry",
-  "detached_renderer_wait_until_full", "detached_renderer_export_node", "detached_renderer_export_selection",
+  "detached_renderer_wait_until_full", "detached_renderer_export_node", "detached_renderer_export_node_pdf", "detached_renderer_export_selection",
 ]
 
 [[permission]]

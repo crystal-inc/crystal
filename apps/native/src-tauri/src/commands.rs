@@ -1039,7 +1039,7 @@ pub async fn export_node_pdf(
     Ok(Response::new(frame_pdf_export(export)))
 }
 
-fn frame_pdf_export(outcome: PdfExportOutcome) -> Vec<u8> {
+pub(crate) fn frame_pdf_export(outcome: PdfExportOutcome) -> Vec<u8> {
     let (status, report, bytes) = match outcome {
         PdfExportOutcome::Completed(export) => (
             PdfTerminalStatus::Completed.code(),

@@ -7,7 +7,7 @@ import {
 } from '@repo/renderer';
 import { decodeNativeSceneSnapshot } from '@repo/engine/serialization';
 import { fitSceneSelection } from '../../../../../../../renderer/src/render-core/fitSceneSelection';
-import type { FontResourceSource } from '@/features/agent/local/editor-requests/localEditorFonts';
+import type { FontResourceSource } from '@/features/detached-render/scene/editorFonts';
 
 /** A `.crystal` document with one page holding `body`. */
 export function crystalPage(body: string, pageId = 'p1'): string {
@@ -82,6 +82,10 @@ export function fakeRasterizer() {
       graph.destroy();
     }
   });
-  const rasterizer: SceneRasterizerV1 = { rasterize };
+  const rasterizer: SceneRasterizerV1 = { rasterize, exportFile: noExport };
   return { rasterizer, rasterize };
 }
+
+/** A look's rasterizer double: it draws pictures and is never asked for a file. */
+export const noExport: SceneRasterizerV1['exportFile'] = () =>
+  Promise.reject(new Error('a look exports no file'));

@@ -6,7 +6,7 @@ import {
   type IsolatedGeometryDeps,
   type LocalGeometryRequest,
 } from '@/features/agent/local/editor-requests/measureIsolatedGeometry';
-import { collectUsedSceneFonts } from '@/features/agent/local/editor-requests/sceneFonts';
+import { collectUsedSceneFonts } from '@/features/detached-render/scene/sceneFonts';
 import { crystalPage, fixedGlyphProvider, noFonts } from './_fixtures';
 
 function request(

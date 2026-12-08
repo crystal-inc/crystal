@@ -10,10 +10,18 @@ import type { RenderCoreHost } from '../RenderCoreHost';
 import { hasComponent } from '@repo/engine/nodes';
 import { createTextLayoutMetricsRequest } from '../../text-metrics/createTextLayoutMetricsRequest';
 import {
+  EXPORT_TEXT_REQUEST_LIMITS,
+  SYNC_TEXT_REQUEST_LIMITS,
+  type TextRequestLimits,
+} from '../../text-metrics/types';
+import {
   setActiveTextLayoutSource,
+  type TextLayoutOccurrence,
   type TextLayoutSource,
 } from './activeTextLayoutSource';
 import { decodeCanonicalLayoutSnapshot } from './ReadbackChannel';
+import type { TextLayoutSnapshotTransport } from './TextLayoutMetricsChannel';
+import { decodeTextOutlines } from './textOutlines';
 
 /**
  * Register the read-back text-layout source against `serializer`'s interned-id
@@ -48,7 +56,43 @@ export function installTextLayoutSource(
   // sizing is owned by SceneGeometryProjection and does not depend on renderer
   // read-back.
   const occurrenceTransport = core.textLayoutSnapshot;
+  const outlinesTransport = core.textOutlines;
   let occurrenceRevision = 0;
+  // Lay one occurrence out through `transport` from its own effective text and
+  // box. Missing font, admission rejection or transport failure means it has no
+  // canonical answer: never fabricate one.
+  const askFor = <T>(
+    occurrence: TextLayoutOccurrence,
+    transport: TextLayoutSnapshotTransport,
+    limits: TextRequestLimits,
+    decode: (bytes: Uint8Array, revision: number) => T | null,
+  ): T | null => {
+    if (!hasComponent(occurrence.node, 'text')) return null;
+    occurrenceRevision = (occurrenceRevision + 1) >>> 0;
+    try {
+      const transform = occurrence.node.components.transform;
+      const request = createTextLayoutMetricsRequest({
+        nodeId: occurrence.key,
+        revision: occurrenceRevision,
+        text: occurrence.node.components.text,
+        boxWidth: transform.width,
+        boxHeight: transform.height,
+        limits,
+        internFont: (family, weight, italic) =>
+          serializer.resolveFontId(family, weight, italic),
+      });
+      const bytes = transport(
+        request.document,
+        request.boxWidth,
+        request.boxHeight,
+        request.revision,
+      );
+      if (!bytes || bytes.length === 0) return null;
+      return decode(bytes, request.revision);
+    } catch {
+      return null;
+    }
+  };
   const source: TextLayoutSource = {
     getLayoutSnapshot: (nodeId) => {
       const expectedRevision = serializer.expectedTextLayoutRevision(nodeId);
@@ -64,42 +108,32 @@ export function installTextLayoutSource(
       const snapshot = decodeCanonicalLayoutSnapshot(bytes.slice().buffer);
       return snapshot?.revision === expectedRevision ? snapshot.layout : null;
     },
-    ...(occurrenceTransport
-      ? {
-          getLayoutSnapshotForOccurrence: (occurrence) => {
-            if (!hasComponent(occurrence.node, 'text')) return null;
-            occurrenceRevision = (occurrenceRevision + 1) >>> 0;
-            try {
-              const transform = occurrence.node.components.transform;
-              const request = createTextLayoutMetricsRequest({
-                nodeId: occurrence.key,
-                revision: occurrenceRevision,
-                text: occurrence.node.components.text,
-                boxWidth: transform.width,
-                boxHeight: transform.height,
-                internFont: (family, weight, italic) =>
-                  serializer.resolveFontId(family, weight, italic),
-              });
-              const bytes = occurrenceTransport(
-                request.document,
-                request.boxWidth,
-                request.boxHeight,
-                request.revision,
-              );
-              if (!bytes || bytes.length === 0) return null;
-              const snapshot = decodeCanonicalLayoutSnapshot(
-                bytes.slice().buffer,
-              );
-              if (snapshot?.revision !== request.revision) return null;
-              return { ...occurrence, layout: snapshot.layout };
-            } catch {
-              // Missing font, admission rejection or transport failure means
-              // this occurrence has no canonical answer. Never fabricate one.
-              return null;
-            }
+    ...(occurrenceTransport && {
+      getLayoutSnapshotForOccurrence: (occurrence) =>
+        askFor(
+          occurrence,
+          occurrenceTransport,
+          SYNC_TEXT_REQUEST_LIMITS,
+          (bytes, revision) => {
+            const snapshot = decodeCanonicalLayoutSnapshot(bytes.slice().buffer);
+            return snapshot?.revision === revision
+              ? { ...occurrence, layout: snapshot.layout }
+              : null;
           },
-        }
-      : {}),
+        ),
+    }),
+    ...(outlinesTransport && {
+      getTextOutlinesForOccurrence: (occurrence) =>
+        askFor(
+          occurrence,
+          outlinesTransport,
+          EXPORT_TEXT_REQUEST_LIMITS,
+          (bytes, revision) => {
+            const outlines = decodeTextOutlines(bytes);
+            return outlines?.revision === revision ? outlines : null;
+          },
+        ),
+    }),
   };
   if (publish) setActiveTextLayoutSource(source);
   return source;

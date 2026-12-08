@@ -248,13 +248,18 @@ describe('serializeNodeToSvg — Slice region', () => {
     graph.addNode(slice);
 
     const occurrenceKeys: string[] = [];
+    const OUTLINE_OF: Record<string, string> = {
+      Base: 'M0 0Z',
+      'Override A': 'M1 1Z',
+      'Override B': 'M2 2Z',
+    };
     const { svg } = serializeNodeToSvg(graph, slice.id, {
       scene: {
         pageId: 'page',
         components: createTestComponentIndex(graph),
       },
       text: {
-        getPositionedText(
+        getTextOutlines(
           nodeId: string,
           effectiveOccurrence?: {
             readonly key: string;
@@ -264,30 +269,22 @@ describe('serializeNodeToSvg — Slice region', () => {
           const node = effectiveOccurrence?.node ?? graph.getNode(nodeId);
           if (!node?.components.text) return null;
           if (effectiveOccurrence) occurrenceKeys.push(effectiveOccurrence.key);
+          // One outline per occurrence, marked by the text it lays out.
+          const marker = OUTLINE_OF[readPlainText(node.components.text.doc)];
           return [
             {
-              x: 0,
-              baseline: 16,
-              runs: [
-                {
-                  xOffset: 0,
-                  text: readPlainText(node.components.text.doc),
-                  fontFamily: 'Arial',
-                  fontSize: 16,
-                  fontWeight: 400,
-                  fontStyle: 'normal' as const,
-                  fills: [solidFill(hexToRgba('#000000'))],
-                },
-              ],
+              d: marker ?? 'M9 9Z',
+              fills: [solidFill(hexToRgba('#000000'))],
+              bounds: { x: 0, y: 0, width: 1, height: 1 },
             },
           ];
         },
       },
     });
 
-    expect(svg).toContain('>Override A</tspan>');
-    expect(svg).toContain('>Override B</tspan>');
-    expect(svg).not.toContain('>Base</tspan>');
+    expect(svg).toContain(`d="${OUTLINE_OF['Override A']}"`);
+    expect(svg).toContain(`d="${OUTLINE_OF['Override B']}"`);
+    expect(svg).not.toContain(`d="${OUTLINE_OF.Base}"`);
     expect(new Set(occurrenceKeys).size).toBe(2);
   });
 
@@ -687,7 +684,7 @@ describe('serializeNodeToSvg — Slice region', () => {
     );
   });
 
-  it('sizes a fixed-height text filter from positioned layout beyond its authored box', () => {
+  it('sizes a fixed-height text filter from outlines beyond its authored box', () => {
     const graph = createStandaloneSceneGraph();
     const text = {
       ...createNode('text', {
@@ -708,45 +705,17 @@ describe('serializeNodeToSvg — Slice region', () => {
     };
     graph.addNode(text);
     graph.addNode(slice);
-    const lines = [
+    // Two lines' glyphs reaching 40 below a 10-tall box.
+    const outlines = [
       {
-        x: 0,
-        blockStart: 0,
-        baseline: 15,
-        height: 20,
-        runs: [
-          {
-            xOffset: 0,
-            text: 'first',
-            fontFamily: 'Inter',
-            fontSize: 16,
-            fontWeight: 400,
-            fontStyle: 'normal' as const,
-            fills: [solidFill(hexToRgba('#000000'))],
-          },
-        ],
-      },
-      {
-        x: 0,
-        blockStart: 20,
-        baseline: 35,
-        height: 20,
-        runs: [
-          {
-            xOffset: 0,
-            text: 'second',
-            fontFamily: 'Inter',
-            fontSize: 16,
-            fontWeight: 400,
-            fontStyle: 'normal' as const,
-            fills: [solidFill(hexToRgba('#000000'))],
-          },
-        ],
+        d: 'M0 0L100 0L100 40Z',
+        fills: [solidFill(hexToRgba('#000000'))],
+        bounds: { x: 0, y: 0, width: 100, height: 40 },
       },
     ];
 
     const { svg } = serializeNodeToSvg(graph, slice.id, {
-      text: { getPositionedText: () => lines },
+      text: { getTextOutlines: () => outlines },
     });
 
     expect(svg).toContain(

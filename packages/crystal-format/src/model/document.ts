@@ -37,6 +37,14 @@ export function documentPrograms(doc: CrystalDocument): ReadonlyMap<string, Prog
   return doc.programs ?? NO_PROGRAMS;
 }
 
+/**
+ * The pages a user works on, in document order: every page but the library page, which
+ * holds the component sets instances draw from (`WorkspaceDoc.getUserPages` for a document).
+ */
+export function userPages(doc: Pick<CrystalDocument, 'pages'>): CrystalDocument['pages'] {
+  return doc.pages.filter((page) => page.role !== 'library');
+}
+
 export function emptyDocument(): CrystalDocument {
   return {
     version: 1,

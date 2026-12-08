@@ -237,6 +237,22 @@ function fakeModule(
       calls.push('snapshot-len');
       return result === null ? 0 : result.length;
     },
+    _text_layout_payload_outlines(
+      ptr: number,
+      len: number,
+      boxW: number,
+      boxH: number,
+      revision: number,
+    ) {
+      calls.push(`outlines:${ptr}:${len}:${boxW}:${boxH}:${revision}`);
+      if (result === null) return 0;
+      heap.set(result, 2048);
+      return 2048;
+    },
+    _text_layout_payload_outlines_len() {
+      calls.push('outlines-len');
+      return result === null ? 0 : result.length;
+    },
   };
 }
 

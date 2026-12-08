@@ -1150,6 +1150,7 @@ export function createTauriRenderCoreHost(
     bindTextLayoutMetricsProvider: geometryFonts?.bind,
     textLayoutMetrics: textMeasurement.textLayoutMetrics,
     textLayoutSnapshot: textMeasurement.textLayoutSnapshot,
+    textOutlines: textMeasurement.textOutlines,
     /**
      * Resolves once this host can measure text. The mount awaits it before
      * starting the engine, so no frame is projected without the text authority.

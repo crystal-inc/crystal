@@ -268,6 +268,17 @@ impl DetachedHost for FakeHost {
         Ok(render_core::render::engine::RasterExportArtifact { bytes: vec![137, 80, 78, 71], node_geometry: Some([0, 0, 1, 1]), effects_omitted: Vec::new(), images_omitted: Vec::new() })
     }
 
+    fn export_node_pdf(
+        &self,
+        _id: u32,
+        _contents_only: bool,
+    ) -> Result<render_core::native_api::PdfExportOutcome, String> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        Ok(render_core::native_api::PdfExportOutcome::Completed(
+            render_core::native_api::PdfExport { bytes: b"%PDF-".to_vec(), report_json: "{}".to_owned() },
+        ))
+    }
+
     fn shutdown(&mut self) {
         lock(&self.events).push(format!("shutdown:{}", self.id));
         self.shutdowns.fetch_add(1, Ordering::SeqCst);
@@ -831,14 +842,28 @@ fn phase_machine_requires_order_full_and_exact_export_parameters() {
         registry.wait_until_full(id, 2, 10.0).unwrap_err(),
         INVALID_PAYLOAD
     );
+    // PNG (0) and JPG (1) are the raster formats; any other code is refused.
     assert_eq!(
-        registry.export_node(id, 1, 2.0, 1, 100, true).unwrap_err(),
+        registry.export_node(id, 1, 2.0, 2, 100, true).unwrap_err(),
         INVALID_PAYLOAD
     );
+    for format in [0, 1] {
+        assert_eq!(
+            registry.export_node(id, 1, 2.0, format, 100, true).unwrap().artifact.bytes,
+            vec![137, 80, 78, 71]
+        );
+    }
+    // A PDF ignores the scale but keeps the applied viewport's contents-only framing.
     assert_eq!(
-        registry.export_node(id, 1, 2.0, 0, 100, true).unwrap().artifact.bytes,
-        vec![137, 80, 78, 71]
+        registry.export_node_pdf(id, 1, false).unwrap_err(),
+        INVALID_PAYLOAD
     );
+    match registry.export_node_pdf(id, 1, true).unwrap() {
+        render_core::native_api::PdfExportOutcome::Completed(export) => {
+            assert_eq!(export.bytes, b"%PDF-".to_vec())
+        }
+        render_core::native_api::PdfExportOutcome::Failed(_) => panic!("PDF export failed"),
+    }
     for node_ids in [vec![], vec![1, 1], (0..33).collect()] {
         assert_eq!(registry.export_selection(id, node_ids, 2.0, 0, 100, true).unwrap_err(), INVALID_PAYLOAD);
     }

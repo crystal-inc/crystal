@@ -47,6 +47,16 @@ export interface RenderCoreTextMetricsExports {
   ): number;
   /** Byte length of the LAST payload snapshot. Read it after the call. */
   _text_layout_payload_snapshot_len(): number;
+  /** Every mark of the supplied current TEXT payload as outlines. */
+  _text_layout_payload_outlines(
+    ptr: number,
+    len: number,
+    boxW: number,
+    boxH: number,
+    revision: number,
+  ): number;
+  /** Byte length of the LAST payload outlines. Read it after the call. */
+  _text_layout_payload_outlines_len(): number;
   _malloc(n: number): number;
   _free(p: number): void;
   HEAPU8: Uint8Array;
@@ -86,6 +96,9 @@ export type TextLayoutMetricsTransport = (
 
 /** Payload-in/canonical-positions-out twin used for virtual occurrences. */
 export type TextLayoutSnapshotTransport = TextLayoutMetricsTransport;
+
+/** Payload-in/outlines-out twin an export draws vector text from (`decodeTextOutlines`). */
+export type TextOutlinesTransport = TextLayoutMetricsTransport;
 
 /**
  * Interns a resolved `(family, weight, italic)` tuple to the numeric font id
@@ -230,6 +243,20 @@ export function createRenderCoreTextLayoutSnapshotTransport(
     mod,
     (...args) => mod._text_layout_payload_snapshot(...args),
     () => mod._text_layout_payload_snapshot_len(),
+  );
+}
+
+/**
+ * Build the payload outlines transport over the same heap and font-owning
+ * render-core instance as metrics (`decodeTextOutlines` reads its bytes).
+ */
+export function createRenderCoreTextOutlinesTransport(
+  mod: RenderCoreTextMetricsExports,
+): TextOutlinesTransport {
+  return createHeapTextLayoutTransport(
+    mod,
+    (...args) => mod._text_layout_payload_outlines(...args),
+    () => mod._text_layout_payload_outlines_len(),
   );
 }
 

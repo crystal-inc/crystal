@@ -7,7 +7,12 @@ import {
   type ExportResult,
 } from '@repo/engine/export';
 import { fitSceneSelection } from './fitSceneSelection';
-import type { SceneRasterizerSelectionFrameV1 } from './SceneRasterizer';
+import type {
+  SceneRasterizerFailureV1,
+  SceneRasterizerFileOutputV1,
+  SceneRasterizerFileResultV1,
+  SceneRasterizerSelectionFrameV1,
+} from './SceneRasterizer';
 import { decodeNativeSceneSnapshot } from '@repo/engine/serialization';
 import type { SceneGraph } from '@repo/engine/scene';
 import { sha256Bytes, devTrace, devTraceId } from '@repo/shared';
@@ -62,10 +67,21 @@ export interface CreateSceneRasterizerTestingHooksV1 {
 }
 
 export interface SceneRasterizerV1 {
+  /** The selected roots as one picture (a look): framed, composed and encoded as PNG. */
   rasterize(
     request: SceneRasterizerRequestV1 | unknown,
     binarySource?: FrozenSceneResourceSourceV1,
   ): Promise<SceneRasterizerResultV1>;
+  /**
+   * The one selected root as a file in `output`'s format, through the same session, resources,
+   * canonical geometry and settled render as `rasterize`. The viewport's scale and
+   * contents-only framing are the export's; the request may not ask for framing.
+   */
+  exportFile(
+    request: SceneRasterizerRequestV1 | unknown,
+    output: SceneRasterizerFileOutputV1,
+    binarySource?: FrozenSceneResourceSourceV1,
+  ): Promise<SceneRasterizerFileResultV1>;
 }
 
 type LifecycleOperation = Extract<
@@ -384,7 +400,7 @@ function graphMutationFailure(
 
 function failedResult(
   failures: readonly import('./SceneRasterizer').SceneRasterizerBoundaryFailureV1[],
-): SceneRasterizerResultV1 {
+): SceneRasterizerFailureV1 {
   return Object.freeze({
     ok: false,
     failures: Object.freeze([...failures]),
@@ -1184,6 +1200,27 @@ function candidateImageLimitFailure(
   return undefined;
 }
 
+/** Why a file export cannot run for this request: it names one root and no fitted framing. */
+function fileOutputRefusal(
+  file: SceneRasterizerFileOutputV1,
+  prepared: import('./SceneRasterizer').PreparedSceneRasterizerRequestV1,
+): import('./SceneRasterizer').SceneRasterizerBoundaryFailureV1 | null {
+  const invalid = (field: string, message: string) =>
+    Object.freeze({ kind: 'invalid-input' as const, field, message });
+  if (!['png', 'jpg', 'pdf'].includes(file.format))
+    return invalid('output.format', 'file format must be png, jpg or pdf');
+  if (
+    file.quality !== undefined &&
+    !(Number.isInteger(file.quality) && file.quality >= 1 && file.quality <= 100)
+  )
+    return invalid('output.quality', 'JPEG quality must be an integer 1..100');
+  if (prepared.selection.rootIds.length !== 1)
+    return invalid('selection.rootIds', 'a file export selects exactly one root');
+  if (prepared.framing)
+    return invalid('framing', 'a file export is framed at the viewport scale, never fitted');
+  return null;
+}
+
 function createSceneRasterizerLifecycle(
   hostFactory: SceneRasterizerHostFactoryV1,
   hooks?: CreateSceneRasterizerTestingHooksV1,
@@ -1192,8 +1229,11 @@ function createSceneRasterizerLifecycle(
   const now = hooks?.now ?? (() => performance.now());
   const testingProjection = hooks?.projection;
 
-  return Object.freeze({
-    rasterize: async (request: unknown, binarySource?: FrozenSceneResourceSourceV1): Promise<SceneRasterizerResultV1> => {
+  const run = async (
+    request: unknown,
+    binarySource: FrozenSceneResourceSourceV1 | undefined,
+    file: SceneRasterizerFileOutputV1 | undefined,
+  ): Promise<SceneRasterizerResultV1 | SceneRasterizerFileResultV1> => {
       const traceStartedAt = performance.now();
       let start: number;
       try {
@@ -1288,6 +1328,11 @@ function createSceneRasterizerLifecycle(
         return failedResult([preflight.error]);
       }
       const prepared = preflight.value;
+      const fileRefusal = file && fileOutputRefusal(file, prepared);
+      if (fileRefusal) {
+        endPhase('failed');
+        return failedResult([fileRefusal]);
+      }
       phaseBudget = prepared.timeoutMs;
       endPhase('completed');
       const controller = new AbortController();
@@ -1338,7 +1383,7 @@ function createSceneRasterizerLifecycle(
       let session: OwnedSession | undefined;
       const finishFailure = async (
         failures: readonly import('./SceneRasterizer').SceneRasterizerBoundaryFailureV1[],
-      ): Promise<SceneRasterizerResultV1> => {
+      ): Promise<SceneRasterizerFailureV1> => {
         endPhase(
           failures.some((failure) => failure.kind === 'cancelled')
             ? 'cancelled'
@@ -1710,15 +1755,33 @@ function createSceneRasterizerLifecycle(
           preparedGraphVersion = graph.getVersion();
         }
 
-        if (prepared.framing) {
+        // A file is framed at its own scale, so the session's surface covers its root; a scale
+        // the limits would lower is refused, never exported smaller than asked.
+        const framingRequest = file
+          ? {
+              kind: 'fit-selection' as const,
+              maxEdgePx: CANDIDATE_RENDER_LIMITS.maxDimension,
+              maxScale: prepared.viewport.scale,
+            }
+          : prepared.framing;
+        if (framingRequest) {
           const fitted = fitSceneSelection(
             graph,
             prepared.selection.rootIds,
             prepared.nodeIds,
             viewport,
-            prepared.framing,
+            framingRequest,
           );
           if (!fitted.ok) return await finishFailure([fitted.error]);
+          if (file && fitted.viewport.scale !== prepared.viewport.scale) {
+            return await finishFailure([
+              Object.freeze({
+                kind: 'invalid-input' as const,
+                field: 'viewport.scale',
+                message: `the root does not fit ${CANDIDATE_RENDER_LIMITS.maxDimension} px at scale ${prepared.viewport.scale}`,
+              }),
+            ]);
+          }
           viewport = fitted.viewport;
           framing = fitted.framing;
           preparedGraphVersion = graph.getVersion();
@@ -1919,6 +1982,145 @@ function createSceneRasterizerLifecycle(
               elapsedMs: settleEvidence.elapsedMs,
             }),
           ]);
+        }
+
+        if (file) {
+          // A file is one root exported in its own format; there is nothing to compose.
+          const rootId = prepared.selection.rootIds[0]!;
+          phase('export', 'async', { itemCount: 1 });
+          const beforeExport = boundaryStatus(context);
+          if (beforeExport !== 'ok') {
+            return await finishFailure([
+              stageFailure(beforeExport, 'export-root', rootId),
+            ]);
+          }
+          let rawExport: ExportResult | Promise<ExportResult>;
+          try {
+            rawExport = session.exportNode(
+              rootId,
+              file.format === 'pdf'
+                ? {
+                    format: 'pdf',
+                    scale: viewport.scale,
+                    contentsOnly: viewport.contentsOnly,
+                    limits: { maxBytes: viewport.maxOutputBytes },
+                  }
+                : {
+                    format: file.format,
+                    scale: viewport.scale,
+                    contentsOnly: viewport.contentsOnly,
+                    ...(file.quality !== undefined
+                      ? { quality: file.quality }
+                      : {}),
+                    bounds: applied.rootBounds[0]!.bounds,
+                    limits: {
+                      maxBytes: viewport.maxOutputBytes,
+                      maxPixels: CANDIDATE_RENDER_LIMITS.maxPixels,
+                      maxMs: context.deadline - context.lastNow,
+                    },
+                    signal: controller.signal,
+                  },
+            );
+          } catch (error) {
+            const status = boundaryStatus(context);
+            if (status !== 'ok') {
+              return await finishFailure([
+                stageFailure(status, 'export-root', rootId),
+              ]);
+            }
+            return await finishFailure([
+              operationFailure(
+                'export-root',
+                'host-rejected',
+                safeErrorMessage(error, 'Root export threw'),
+                rootId,
+              ),
+            ]);
+          }
+          const pendingFileStage = awaitStage(rawExport, context);
+          const fileStage = isStageResultPromise(pendingFileStage)
+            ? await pendingFileStage
+            : pendingFileStage;
+          tracePhase('export-root', fileStage.status);
+          if (fileStage.status !== 'value') {
+            return await finishFailure([
+              stageFailure(
+                fileStage.status,
+                'export-root',
+                rootId,
+                fileStage.status === 'rejected' ? fileStage.error : undefined,
+              ),
+            ]);
+          }
+          const fileMutation = graphMutationFailure(
+            graph,
+            preparedGraphVersion,
+            'export-root',
+            rootId,
+          );
+          if (fileMutation) return await finishFailure([fileMutation]);
+          let exported: OwnedExportResult;
+          try {
+            exported = snapshotExportResult(
+              fileStage.value,
+              viewport.maxOutputBytes,
+              0,
+              prepared.nodeIds.length,
+              new Set(prepared.nodeIds),
+            );
+          } catch (error) {
+            const status = boundaryStatus(context);
+            if (status !== 'ok') {
+              return await finishFailure([
+                stageFailure(status, 'export-root', rootId),
+              ]);
+            }
+            if (isMeasuredCandidateLimitError(error)) {
+              return await finishFailure([candidateLimitFailure(error)]);
+            }
+            return await finishFailure([
+              operationFailure(
+                'export-root',
+                'host-rejected',
+                safeErrorMessage(error, 'Malformed export result'),
+                rootId,
+              ),
+            ]);
+          }
+          if (!exported.ok) {
+            return await finishFailure([exportFailure(exported.error, rootId)]);
+          }
+          const fileBytes = new Uint8Array(exported.bytes);
+          const fileArtifact = Object.freeze({
+            sourceSnapshotHash: prepared.snapshotHash,
+            rootId,
+            format: file.format,
+            bytes: fileBytes,
+            sha256: `sha256:${sha256Bytes(fileBytes)}`,
+            report: exported.report,
+            renderer: session.renderer,
+            diagnostics: Object.freeze([
+              ...collectionReadiness.diagnostics,
+              ...applied.diagnostics,
+              ...reportDiagnostics(exported.report),
+            ]),
+            degradations: mergeCandidateRenderDegradations(
+              collectionReadiness.degradations,
+              resourceReadiness.degradations,
+            ),
+          });
+          phase('disposal', 'async', { byteCount: fileBytes.length });
+          const fileCleanupFailure = await cleanupAllocated(
+            session,
+            graph,
+            context,
+            true,
+          );
+          session = undefined;
+          graph = undefined;
+          endPhase(fileCleanupFailure ? 'failed' : 'completed');
+          if (fileCleanupFailure) return failedResult([fileCleanupFailure]);
+          return Object.freeze({ ok: true, file: fileArtifact });
         }
 
         const nodeIds = new Set(prepared.nodeIds);
@@ -2230,7 +2432,16 @@ function createSceneRasterizerLifecycle(
           removeAbortSignalListener(prepared.signal, callerListener);
         }
       }
-    },
+  };
+
+  return Object.freeze({
+    rasterize: (request: unknown, binarySource?: FrozenSceneResourceSourceV1) =>
+      run(request, binarySource, undefined) as Promise<SceneRasterizerResultV1>,
+    exportFile: (
+      request: unknown,
+      output: SceneRasterizerFileOutputV1,
+      binarySource?: FrozenSceneResourceSourceV1,
+    ) => run(request, binarySource, output) as Promise<SceneRasterizerFileResultV1>,
   });
 }
 

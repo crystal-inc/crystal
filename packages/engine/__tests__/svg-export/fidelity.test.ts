@@ -4,7 +4,6 @@ import { describe, it, expect } from 'vitest';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
 import { expectSvgExportMatrixLoss } from '../import/_fidelityMatrixWitnesses';
-import { buildTextDocFragment } from '../../src/nodes/text/buildTextDocFragment';
 
 import { serializeNodeToSvg } from '../../src/svg-export/serialize';
 import type { TextGeometryProvider } from '../../src/svg-export/types';
@@ -182,63 +181,25 @@ describe('SVG fidelity — omitted (dropped) features', () => {
 });
 
 describe('SVG fidelity — text', () => {
-  const provider: TextGeometryProvider = {
-    getPositionedText: () => [
-      { x: 0, baseline: 16, runs: [{ xOffset: 0, text: 'Hello', fontFamily: 'Inter', fontSize: 16, fontWeight: 400, fontStyle: 'normal', fills: [solidFill(hexToRgba('#111111'))] }] },
-    ],
-  };
-
-  it('positioned text (provider) is faithful vector', () => {
-    const graph = createStandaloneSceneGraph();
-    const textNode = createNode('text', { transform: { x: 0, y: 0, width: 200, height: 40, rotation: 0 } });
-    graph.addNode(textNode);
-    const { report } = serializeNodeToSvg(graph, textNode.id, { text: provider });
-    expect(report.outcomes).toEqual([{ kind: 'vector', nodeId: textNode.id }]);
-  });
-
-  it('unpositioned text (headless, no provider) is OMITTED + text-unpositioned', () => {
-    const graph = createStandaloneSceneGraph();
-    const textNode = createNode('text', { transform: { x: 0, y: 0, width: 200, height: 40, rotation: 0 } });
-    graph.addNode(textNode);
-    const { report } = serializeNodeToSvg(graph, textNode.id);
-    expect(omittedReasons(report)).toEqual(['text-unpositioned']);
-  });
-});
-
-describe('SVG fidelity — escaping', () => {
-  it('escapes XML-special characters in positioned run text and attribute names', () => {
+  it('outlined text is faithful vector', () => {
     const graph = createStandaloneSceneGraph();
     const textNode = createNode('text', { transform: { x: 0, y: 0, width: 200, height: 40, rotation: 0 } });
     graph.addNode(textNode);
     const provider: TextGeometryProvider = {
-      getPositionedText: () => [
-        {
-          x: 0,
-          baseline: 16,
-          runs: [{ xOffset: 0, text: 'A <b> & "q"', fontFamily: '"Weird" & Font', fontSize: 16, fontWeight: 400, fontStyle: 'normal', fills: [solidFill(hexToRgba('#000000'))] }],
-        },
+      getTextOutlines: () => [
+        { d: 'M0 0L8 0L8 8Z', fills: [solidFill(hexToRgba('#111111'))], bounds: { x: 0, y: 0, width: 8, height: 8 } },
       ],
     };
-    const { svg } = serializeNodeToSvg(graph, textNode.id, { text: provider });
-    // text content: < & > escaped, quotes left as-is inside element text
-    expect(svg).toContain('A &lt;b&gt; &amp; "q"</tspan>');
-    // attribute value: quotes AND ampersand escaped
-    expect(svg).toContain('font-family="&quot;Weird&quot; &amp; Font"');
-    // never leaks a raw unescaped tag from user content
-    expect(svg).not.toContain('<b>');
+    const { report } = serializeNodeToSvg(graph, textNode.id, { text: provider });
+    expect(report.outcomes).toEqual([{ kind: 'vector', nodeId: textNode.id }]);
   });
 
-  it('escapes XML-special characters in the headless plain-text fallback', () => {
+  it('text with no layout (headless, no provider) is OMITTED + text-outlines-deferred', () => {
     const graph = createStandaloneSceneGraph();
-    const doc = buildTextDocFragment([{ runs: [{ text: 'x < y && z', marks: [] }] }]);
     const textNode = createNode('text', { transform: { x: 0, y: 0, width: 200, height: 40, rotation: 0 } });
-    const text = textNode.components.text;
-    if (!text) throw new Error('expected default text component');
-    text.doc = doc;
     graph.addNode(textNode);
-    const { svg } = serializeNodeToSvg(graph, textNode.id);
-    expect(svg).toContain('x &lt; y &amp;&amp; z');
-    expect(svg).not.toContain('< y');
+    const { report } = serializeNodeToSvg(graph, textNode.id);
+    expect(omittedReasons(report)).toEqual(['text-outlines-deferred']);
   });
 });
 

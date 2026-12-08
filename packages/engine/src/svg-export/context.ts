@@ -1,5 +1,3 @@
-import type { BaseNode } from '../nodes/types';
-import type { TextDocJson } from '../nodes/text/textDocFragment';
 import type { ExportDegradationCode } from '../export';
 import type { TextGeometryOccurrence, TextGeometryProvider } from './types';
 
@@ -18,8 +16,8 @@ export type DegradationKind = 'omitted' | 'approximated';
  *
  *  - `defs`          — accumulated `<defs>` children (gradients / filters / clipPaths).
  *  - `precision`     — coordinate decimal places.
- *  - `provider`      — optional positioned-text source.
- *  - `textOccurrence`— effective virtual occurrence for positioned Slice text.
+ *  - `provider`      — optional text-outline source.
+ *  - `textOccurrence`— effective virtual occurrence for outlined Slice text.
  *  - `nextId`        — monotonic id generator, prefixed per def kind.
  *  - `addDegradation`— record a fidelity loss for the node CURRENTLY being emitted.
  *                      The serializer drains these per node into the shared
@@ -35,7 +33,6 @@ export interface SerializeContext {
   paintBounds?: { readonly width: number; readonly height: number };
   provider?: TextGeometryProvider;
   textOccurrence?: TextGeometryOccurrence;
-  textDocuments?: ReadonlyMap<BaseNode, TextDocJson>;
   nextId(prefix: string): string;
   addDegradation(
     code: ExportDegradationCode,

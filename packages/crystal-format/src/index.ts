@@ -5,6 +5,7 @@ export {
   childrenOf,
   nodesInDocumentOrder,
   emptyDocument,
+  userPages,
   documentPrograms,
   withNode,
   withoutNode,

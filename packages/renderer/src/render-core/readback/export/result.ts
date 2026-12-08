@@ -99,3 +99,27 @@ export function finishNodeExport(
   }
   return byteBudgetBlock(plan, bytes.length, maxBytes) ?? exportOk(bytes, report);
 }
+
+/**
+ * The report render-core gave, with each outcome naming the scene node its wire id
+ * stands for in `source`'s generation. An id the generation no longer knows keeps
+ * its wire number, which names no node.
+ */
+export function attributeReport(
+  report: ExportReport,
+  source: ResolvedExportNode,
+): ExportReport {
+  if (!source.nodeIdsOf || report.outcomes.length === 0) return report;
+  const wireIds = new Set<number>();
+  for (const outcome of report.outcomes) {
+    const wireId = Number(outcome.nodeId);
+    if (Number.isInteger(wireId)) wireIds.add(wireId);
+  }
+  const nodeIds = source.nodeIdsOf(wireIds);
+  return {
+    outcomes: report.outcomes.map((outcome) => {
+      const nodeId = nodeIds.get(Number(outcome.nodeId));
+      return nodeId === undefined ? outcome : { ...outcome, nodeId };
+    }),
+  };
+}

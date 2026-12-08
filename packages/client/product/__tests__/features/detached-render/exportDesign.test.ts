@@ -1,0 +1,82 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  preflightSceneRasterizerRequest,
+  type SceneRasterizerV1,
+} from '@repo/renderer';
+import { exportDesign } from '@/features/detached-render/exportDesign';
+import { crystalPage } from '../agent/local/editor-requests/_fixtures';
+
+const RED = 'fill="#ff0000"';
+
+function job(body: string, rootId: string) {
+  return {
+    op: 'export' as const,
+    documentId: 'doc-1',
+    crystal: crystalPage(body),
+    rootId,
+    format: 'pdf' as const,
+    scale: 2,
+    contentsOnly: true,
+  };
+}
+
+/** The realm's rasterizer double: admits the request as the renderer would, answers a file. */
+function realm() {
+  const exportFile = vi.fn<SceneRasterizerV1['exportFile']>(async (request, output) => {
+    const admitted = preflightSceneRasterizerRequest(request);
+    if (!admitted.ok) return { ok: false, failures: [admitted.error] };
+    return {
+      ok: true,
+      file: {
+        sourceSnapshotHash: admitted.value.snapshotHash,
+        rootId: admitted.value.selection.rootIds[0]!,
+        format: output.format,
+        bytes: new Uint8Array([37, 80, 68, 70]),
+        sha256: 'sha256:0',
+        report: { outcomes: [] },
+        renderer: {} as never,
+        diagnostics: [],
+        degradations: [],
+      },
+    };
+  });
+  return {
+    exportFile,
+    realm: {
+      rasterizer: {
+        rasterize: () => Promise.reject(new Error('an export draws no look')),
+        exportFile,
+      },
+      loadFonts: async () => ({ faces: [], missing: [] }),
+      images: async () => undefined,
+    },
+  };
+}
+
+describe('exportDesign', () => {
+  it('exports the one root, laid out in its page, at the requested scale and framing', async () => {
+    const { exportFile, realm: owned } = realm();
+    const result = await exportDesign(
+      job(
+        `    <Frame id="row" layout="row" gap={10} w={200} h={50}>
+      <Rect id="a" w={20} h={20} ${RED} />
+      <Rect id="b" w={20} h={20} ${RED} />
+    </Frame>`,
+        'b',
+      ),
+      owned,
+    );
+
+    expect(result).toMatchObject({ op: 'export', ok: true, format: 'pdf' });
+    const [request, output] = exportFile.mock.calls[0]!;
+    const admitted = preflightSceneRasterizerRequest(request);
+    if (!admitted.ok) throw new Error(admitted.error.kind);
+    expect(admitted.value.selection.rootIds).toEqual(['b']);
+    // The page's layout comes along, so `b` lands where its row places it.
+    expect(admitted.value.snapshot.rootIds).toEqual(['row']);
+    expect(admitted.value.viewport).toMatchObject({ scale: 2, contentsOnly: true });
+    expect(admitted.value.framing).toBeUndefined();
+    expect(output).toEqual({ format: 'pdf' });
+  });
+
+});

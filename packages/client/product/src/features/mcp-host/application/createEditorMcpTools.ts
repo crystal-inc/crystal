@@ -12,7 +12,7 @@ import { createCommentsMcpTool } from './commentsMcpTool';
 
 export interface EditorMcpToolsDeps {
   readonly document: WorkspaceDoc;
-  /** The canvas the user sees; the view and export tools need it. */
+  /** The canvas the user sees; the view tool needs it, an export draws from it when it can. */
   readonly session: CanvasSession | null;
 }
 
@@ -38,11 +38,9 @@ export function createEditorMcpTools({
       throw error;
     }
   };
-  const tools: EditorMcpTool[] = [];
-  if (session) {
-    tools.push(createExportMcpTool({ session }));
-    tools.push(createNavigateMcpTool(session));
-  }
+  // Export reads the document, never what is on screen; navigate drives the canvas itself.
+  const tools: EditorMcpTool[] = [createExportMcpTool({ document, session })];
+  if (session) tools.push(createNavigateMcpTool(session));
   // The compact document store does not carry comments yet.
   if (document.backend !== 'compact')
     tools.push(createCommentsMcpTool(document, assertCanEdit));

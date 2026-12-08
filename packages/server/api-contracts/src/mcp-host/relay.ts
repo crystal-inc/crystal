@@ -1,14 +1,21 @@
 import type { CanonicalJsonValue } from '@repo/shared';
 export type JsonValue = CanonicalJsonValue;
 export type JsonObject = { [key: string]: CanonicalJsonValue };
+/** A file the editor hands an agent that is not an image it can look at: an exported SVG or PDF. */
+export type McpFileMimeType = 'image/svg+xml' | 'application/pdf';
 export type McpContent =
   | { type: 'text'; text: string }
   | { type: 'image'; mimeType: string; data: string }
+  /** The file's bytes; the relay keeps them as a file and answers its path and link instead. */
+  | {
+      type: 'resource';
+      resource: { uri: string; mimeType: McpFileMimeType; blob: string };
+    }
   | {
       type: 'resource_link';
       uri: string;
       name: string;
-      mimeType: 'image/png' | 'image/jpeg' | 'image/webp';
+      mimeType: 'image/png' | 'image/jpeg' | 'image/webp' | McpFileMimeType;
     };
 export interface McpToolResult {
   content: McpContent[];
@@ -90,6 +97,9 @@ export function parseHostCommand(value: unknown): HostCommand {
   };
 }
 
+/** Canonical padded base64, the encoding every binary item of a host result uses. */
+const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
 export function parseHostResult(value: unknown): McpToolResult {
   if (
     !isJsonObject(value) ||
@@ -109,11 +119,51 @@ export function parseHostResult(value: unknown): McpToolResult {
         item.mimeType === 'image/jpeg' ||
         item.mimeType === 'image/webp') &&
       typeof item.data === 'string' &&
-      /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(
-        item.data,
-      )
+      BASE64.test(item.data)
     )
       return { type: 'image', mimeType: item.mimeType, data: item.data };
+    if (
+      item.type === 'resource' &&
+      Object.keys(item).every((key) => ['type', 'resource'].includes(key)) &&
+      isJsonObject(item.resource) &&
+      Object.keys(item.resource).every((key) =>
+        ['uri', 'mimeType', 'blob'].includes(key),
+      ) &&
+      typeof item.resource.uri === 'string' &&
+      /^crystal-export:\/\/[^/\s]{1,255}$/.test(item.resource.uri) &&
+      (item.resource.mimeType === 'image/svg+xml' ||
+        item.resource.mimeType === 'application/pdf') &&
+      typeof item.resource.blob === 'string' &&
+      BASE64.test(item.resource.blob)
+    )
+      return {
+        type: 'resource',
+        resource: {
+          uri: item.resource.uri,
+          mimeType: item.resource.mimeType,
+          blob: item.resource.blob,
+        },
+      };
+    if (
+      item.type === 'resource_link' &&
+      Object.keys(item).every((key) =>
+        ['type', 'uri', 'name', 'mimeType'].includes(key),
+      ) &&
+      typeof item.uri === 'string' &&
+      /^crystal-file:\/\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{64}\.(svg|pdf)$/.test(
+        item.uri,
+      ) &&
+      typeof item.name === 'string' &&
+      item.uri.endsWith('/' + item.name) &&
+      ((item.mimeType === 'image/svg+xml' && item.name.endsWith('.svg')) ||
+        (item.mimeType === 'application/pdf' && item.name.endsWith('.pdf')))
+    )
+      return {
+        type: 'resource_link',
+        uri: item.uri,
+        name: item.name,
+        mimeType: item.mimeType,
+      };
     if (
       item.type === 'resource_link' &&
       Object.keys(item).every((key) =>

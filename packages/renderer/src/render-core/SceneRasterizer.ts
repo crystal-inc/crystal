@@ -5,6 +5,7 @@ import {
   type FrozenSceneResourceSourceV1,
 } from './SceneResourceSource';
 import { devTrace, devTraceId, isCanonicalByteArray } from '@repo/shared';
+import type { ExportReport } from '@repo/engine/export';
 import type { Bounds } from '@repo/engine/geometry';
 import type { TransformComponent } from '@repo/engine/nodes';
 import type {
@@ -171,6 +172,36 @@ export type SceneRasterizerResultV1 =
       readonly ok: false;
       readonly failures: readonly SceneRasterizerBoundaryFailureV1[];
     };
+
+/** A rasterizer call that did not finish, whatever it was asked to produce. */
+export type SceneRasterizerFailureV1 = Extract<SceneRasterizerResultV1, { ok: false }>;
+
+/**
+ * The file a settled scene's one selected root is exported as: Crystal's own export formats
+ * (`png` / `jpg` raster at the viewport's scale, `pdf` vector), never a look's fitted picture.
+ */
+export interface SceneRasterizerFileOutputV1 {
+  readonly format: 'png' | 'jpg' | 'pdf';
+  /** JPEG quality `1..=100`; ignored by the other formats. */
+  readonly quality?: number;
+}
+
+export interface SceneRasterizerFileArtifactV1 {
+  readonly sourceSnapshotHash: string;
+  readonly rootId: string;
+  readonly format: SceneRasterizerFileOutputV1['format'];
+  readonly bytes: Uint8Array;
+  readonly sha256: string;
+  /** What the format could not express; `vector` outcomes are faithful. */
+  readonly report: ExportReport;
+  readonly renderer: CandidateRendererIdentityV1;
+  readonly diagnostics: readonly CandidateRenderDiagnosticV1[];
+  readonly degradations: readonly CandidateRenderDegradationV1[];
+}
+
+export type SceneRasterizerFileResultV1 =
+  | { readonly ok: true; readonly file: SceneRasterizerFileArtifactV1 }
+  | SceneRasterizerFailureV1;
 
 const HASH_PATTERN = /^sha256:[a-f0-9]{64}$/;
 const REQUEST_KEYS = new Set([

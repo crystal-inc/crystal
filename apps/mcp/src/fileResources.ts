@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { createCacheScope } from '@repo/shared';
-import { createImageArtifacts } from '@repo/shared/node/image-artifacts';
+import { createFileArtifacts } from '@repo/shared/node/image-artifacts';
 import {
   McpToolError,
   type McpCallContext,
@@ -10,8 +10,8 @@ import {
 } from '@repo/api-contracts/mcp-host/relay';
 import type { DesignMcpRuntime } from './registerServer.js';
 
-type ImageArtifact = Awaited<
-  ReturnType<ReturnType<typeof createImageArtifacts>['put']>
+type FileArtifact = Awaited<
+  ReturnType<ReturnType<typeof createFileArtifacts>['put']>
 > & { byteLength: number };
 function connectionImages() {
   const scope = createCacheScope();
@@ -21,16 +21,20 @@ function connectionImages() {
     lifetime,
     scope,
     namespace: randomUUID(),
-    resources: scope.boundedMap<string, ImageArtifact>(128),
+    resources: scope.boundedMap<string, FileArtifact>(128),
   };
 }
 
-/** Owns image access for the relay's live MCP connections. Disk retention belongs to the artifact store. */
-export function createImageResourceRuntime(
+/**
+ * Owns file access for the relay's live MCP connections: every file a tool answers (an image,
+ * an exported SVG or PDF) is kept as a file and answered as its path and a resource link, the
+ * same for every kind. Disk retention belongs to the artifact store.
+ */
+export function createFileResourceRuntime(
   base: DesignMcpRuntime,
   directory: string,
 ) {
-  const artifacts = createImageArtifacts(directory);
+  const artifacts = createFileArtifacts(directory);
   const scope = createCacheScope();
   // The HTTP handler bounds live connections to 64. Their resource indexes are
   // valid until connection close, individually bounded to the last 128 images.
@@ -63,10 +67,45 @@ export function createImageResourceRuntime(
       };
       const result = await base.call(name, input, context);
       current();
-      if (result.content.filter((item) => item.type === 'image').length > 128)
-        throw new McpToolError('Image result exceeded the resource limit.');
+      if (
+        result.content.filter(
+          (item) => item.type === 'image' || item.type === 'resource',
+        ).length > 128
+      )
+        throw new McpToolError('File result exceeded the resource limit.');
       const content: McpContent[] = [];
       for (const item of result.content) {
+        if (item.type === 'resource') {
+          // The bytes stay on disk; the agent gets the file, as for an image.
+          const file = item.resource;
+          const artifact = await artifacts
+            .put(
+              { mediaType: file.mimeType, base64: file.blob },
+              { scope: context.connectionId, signal },
+            )
+            .catch(() => {
+              current();
+              throw new McpToolError('File artifact could not be saved.');
+            });
+          current();
+          const name =
+            artifact.sha256 +
+            (artifact.mediaType === 'application/pdf' ? '.pdf' : '.svg');
+          const uri = 'crystal-file://' + owner.namespace + '/' + name;
+          owner.resources.delete(uri);
+          owner.resources.set(uri, {
+            ...artifact,
+            byteLength: Buffer.byteLength(file.blob, 'base64'),
+          });
+          content.push({ type: 'text', text: 'File: ' + artifact.path });
+          content.push({
+            type: 'resource_link',
+            uri,
+            name,
+            mimeType: artifact.mediaType,
+          });
+          continue;
+        }
         content.push(item);
         if (item.type !== 'image') continue;
         if (
@@ -114,7 +153,7 @@ export function createImageResourceRuntime(
       const artifact = owner.resources.get(uri);
       if (!artifact)
         throw new McpToolError(
-          'Image resource is unavailable for this connection.',
+          'File resource is unavailable for this connection.',
         );
       const signal = AbortSignal.any([context.signal, owner.lifetime.signal]);
       const bytes = await (async () => {
@@ -125,7 +164,7 @@ export function createImageResourceRuntime(
         try {
           const info = await file.stat();
           if (!info.isFile() || info.size !== artifact.byteLength)
-            throw new Error('Image artifact changed.');
+            throw new Error('File artifact changed.');
           const bytes = Buffer.alloc(artifact.byteLength);
           let offset = 0;
           while (offset < bytes.length) {
@@ -136,21 +175,21 @@ export function createImageResourceRuntime(
               bytes.length - offset,
               offset,
             );
-            if (!bytesRead) throw new Error('Image artifact changed.');
+            if (!bytesRead) throw new Error('File artifact changed.');
             offset += bytesRead;
           }
           if (
             (await file.stat()).size !== artifact.byteLength ||
             createHash('sha256').update(bytes).digest('hex') !== artifact.sha256
           )
-            throw new Error('Image artifact changed.');
+            throw new Error('File artifact changed.');
           return bytes;
         } finally {
           await file.close();
         }
       })().catch(() => {
         context.signal.throwIfAborted();
-        throw new McpToolError('Image resource is unavailable.');
+        throw new McpToolError('File resource is unavailable.');
       });
       context.signal.throwIfAborted();
       if (!owner.scope.isCurrent(token))

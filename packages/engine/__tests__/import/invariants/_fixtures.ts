@@ -82,12 +82,3 @@ export function dropShadowSvg(p: { w: number; h: number; rw: number; rh: number;
   return svg(p.w, p.h, `${defs}<rect x="8" y="8" width="${p.rw}" height="${p.rh}" fill="${p.fill}" filter="url(#ds)"/>`);
 }
 
-/** A mixed-run `<text>`: a bold run + a normal run with distinct colours. */
-export function mixedTextSvg(p: { w: number; h: number; boldColor: string; normalColor: string }): string {
-  const text =
-    `<text x="10" y="30" font-size="16" font-family="Inter">` +
-    `<tspan font-weight="700" fill="${p.boldColor}">Bold</tspan>` +
-    `<tspan fill="${p.normalColor}">Normal</tspan>` +
-    `</text>`;
-  return svg(p.w, p.h, text);
-}

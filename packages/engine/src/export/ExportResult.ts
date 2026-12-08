@@ -34,7 +34,6 @@ import type { NodeId } from '../nodes/types';
  *  - `backdrop-unsupported`           — a `backgroundBlur` (backdrop) effect with no equivalent.
  *  - `arrowhead-unsupported`          — a line/arrow's endpoints not emitted as geometry.
  *  - `image-attributes-dropped`       — an image's fit / crop / tone / tile scale not represented.
- *  - `text-unpositioned`              — text emitted without positioned geometry (single block fallback).
  *  - `effect-rasterized`             — a shadow / blur effect baked into a raster isolation.
  *  - `effect-rasterization-failed`   — raster isolation failed; vector content survived without the effect.
  *  - `image-budget-rejected`         — image bytes exist, but PDF resource budgeting omitted the image.
@@ -51,7 +50,6 @@ export type ExportDegradationCode =
   | 'backdrop-unsupported'
   | 'arrowhead-unsupported'
   | 'image-attributes-dropped'
-  | 'text-unpositioned'
   | 'effect-rasterized'
   | 'effect-rasterization-failed'
   | 'effect-property-unsupported'
@@ -84,7 +82,6 @@ export const EXPORT_DEGRADATION_CODES: readonly ExportDegradationCode[] = Object
   'backdrop-unsupported',
   'arrowhead-unsupported',
   'image-attributes-dropped',
-  'text-unpositioned',
   'effect-rasterized',
   'effect-rasterization-failed',
   'effect-property-unsupported',
