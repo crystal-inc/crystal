@@ -11,7 +11,7 @@ pub use guest::{GuestError, GuestErrorKind, GuestProgram, GuestSession, GuestSes
 pub use limits::{CancellationToken, ExecutionLimits};
 pub use wire::{GuestSessionRequest, WireExecutionLimits, execute_session_wire};
 
-pub const ENGINE_VERSION: &str = "QuickJS-NG 0.15.1";
+pub const ENGINE_VERSION: &str = "QuickJS-NG 0.18.0";
 
 // Native host embeddings call [`execute_session_wire`] directly (see
 // `platform::macos::service`) — there is no native C ABI. The wasm embedding

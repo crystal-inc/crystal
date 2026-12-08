@@ -414,8 +414,21 @@ impl GuestSession {
                 ));
             }
             pending_jobs += 1;
-            if let Err(error) = self.runtime.execute_pending_job() {
-                let message = error.0.with(|ctx| caught_exception_message(&ctx));
+            // rquickjs only drains the whole job queue; one job per step keeps the
+            // pending-job budget and the deadline checked between jobs.
+            let failure = self.context.with(|ctx| {
+                let mut job_ctx = std::ptr::null_mut();
+                // SAFETY: `with` holds the runtime lock for the call, and the
+                // guest's single context outlives it.
+                let status = unsafe {
+                    rquickjs::qjs::JS_ExecutePendingJob(
+                        rquickjs::qjs::JS_GetRuntime(ctx.as_raw().as_ptr()),
+                        &mut job_ctx,
+                    )
+                };
+                (status < 0).then(|| caught_exception_message(&ctx))
+            });
+            if let Some(message) = failure {
                 return Err(self.classify(message, None));
             }
             if self.deadline_reached.load(Ordering::Acquire) {
