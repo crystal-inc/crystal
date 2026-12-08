@@ -265,24 +265,16 @@ Every macOS bundle (`dev`, `e2e`, `release`) carries
 distributes, with each license text. Nothing in the app shows it.
 `pnpm --filter native prepare:third-party-licenses`
 (`scripts/build/thirdPartyLicenses.ts`) generates it before the Tauri build into
-the ignored `src-tauri/resources/THIRD_PARTY_LICENSES`, from:
+the ignored `src-tauri/resources/THIRD_PARTY_LICENSES`, through
+`@repo/third-party-licenses`, from:
 
-- the Rust crates the app ships for both macOS targets (`cargo metadata`, normal
-  dependencies only, this repository's own crates excluded; render-core and the
+- the Rust crates the app ships for both macOS targets (render-core and the
   plugin host are path dependencies, so their crates are included);
-- the production npm packages of the native frontend and the bundled MCP server
-  (`pnpm licenses list --prod`);
-- software no package manager reports: `third-party-notices/native/` (one file
-  each, a short header then the upstream license text). These are the C/C++
-  libraries compiled into the prebuilt Skia binaries, native and WebAssembly
-  (FreeType is in the WebAssembly build only), and the Node runtime the app
-  installs. Update them when the `skia-bindings` version or its enabled features
-  change, and `node.txt` with the new release's `LICENSE` when the Node version
+- the production npm packages of the native frontend and the bundled MCP server;
+- the software every Crystal app bundles, kept by `@repo/third-party-licenses`;
+- the Node runtime the app installs: `third-party-notices/node.txt`. Replace its
+  version and text with the new release's `LICENSE` when the Node version
   changes.
-
-A package without a license file gets the standard text of its declared SPDX
-license from `third-party-notices/licenses/`; the generator names any package it
-still has no text for. Packages with identical license texts share one copy.
 
 ## Local files and product editions
 
