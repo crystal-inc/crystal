@@ -26,7 +26,10 @@ import { colorTokenValue } from '@/features/editor/core/values/binding';
 import { remainingSelectionColors } from '@/features/editor/core/operations/selection-colors/remainingSelectionColors';
 import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { useWorkspacePresence } from '@/features/editor/core/workspace/collaboration/useWorkspacePresence';
-import { offersSelectionColors } from '@/features/editor/core/operations/selection-colors/offersSelectionColors';
+import {
+  offersSelectionColors,
+  reachesAcrossLayers,
+} from '@/features/editor/core/operations/selection-colors/offersSelectionColors';
 import {
   createInspectorWork,
   useInspectorWork,
@@ -106,7 +109,12 @@ export function useSelectionColors() {
     },
     tokenEditor,
     // Not for one layer whose colours are all its own Fill / Stroke rows.
-    visible: graph !== null && offersSelectionColors(targets, graph, colors),
+    // Held while a selection across layers has its first walk running, so
+    // the section does not drop out and pop back in.
+    visible:
+      graph !== null &&
+      (offersSelectionColors(targets, graph, colors) ||
+        (value === undefined && reachesAcrossLayers(targets, graph))),
     selectionKey,
     begin(entry: SelectionColor) {
       session.current?.cancel();

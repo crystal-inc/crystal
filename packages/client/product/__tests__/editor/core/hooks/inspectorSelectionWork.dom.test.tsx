@@ -314,3 +314,33 @@ it('keeps a repaired navigation while the displayed warning is being refreshed',
     await fixture.close();
   }
 });
+
+it('keeps Selection colors present while a new selection across layers is first walked', async () => {
+  const fixture = await renderEditorFixture(<PrimaryPropertiesPanel />, {
+    ids: [],
+    nodes: largeSelection(400),
+  });
+  const section = () =>
+    screen.queryByRole('button', { name: 'Selection colors' });
+  const slices = sliceByHand();
+  try {
+    act(() =>
+      useSelectionStore.getState().setSelection([nodeSceneTarget('frame')]),
+    );
+    expect(slices.tasks.length).toBeGreaterThan(0);
+    const present = section();
+    expect(present).toBeTruthy();
+    for (let step = 0; slices.tasks.length && step < 2_000; step++) {
+      await act(async () => {
+        slices.tasks.shift()!();
+      });
+      expect(section()).toBe(present);
+    }
+    expect(
+      screen.getByRole('button', { name: 'Edit selection color 00FF00' }),
+    ).toBeTruthy();
+  } finally {
+    slices.restore();
+    await fixture.close();
+  }
+});
