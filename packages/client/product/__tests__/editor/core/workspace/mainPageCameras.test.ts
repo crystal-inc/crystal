@@ -74,4 +74,21 @@ describe('followPageCameras', () => {
     expect(second.camera()).toEqual({ x: 1, y: 2, scale: 3 });
     second.cameras.release();
   });
+
+  it('keeps no camera for a page left before the canvas was measured', () => {
+    const { ports, cameras, camera, go } = setup();
+    const unmeasured = { x: 0, y: 0, width: 0, height: 0 };
+    ports.viewportSize.getState().setSize(0, 0);
+    ports.viewportSize.getState().setVisible(unmeasured, unmeasured);
+    go('b');
+    go('a');
+    expect(cameras.capture()).toEqual({});
+    const visible = { x: 0, y: 0, width: 1000, height: 800 };
+    ports.viewportSize.getState().setSize(1000, 800);
+    ports.viewportSize.getState().setVisible(visible, visible);
+    go('b');
+    // Still framed on its content rather than a camera from before measurement.
+    expect(camera().x + 5200 * camera().scale).toBeCloseTo(500);
+    cameras.release();
+  });
 });

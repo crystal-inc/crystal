@@ -62,24 +62,32 @@ export function useMainCanvasSession() {
     const restoringBrowser = active?.kind === 'browser';
     const ports = session.binding.state;
     if (requestedPage) ports.page.getState().setActivePageId(requestedPage);
-    // Pages follow their own cameras from here on; the page opening now is settled below.
-    const cameras = followPageCameras(doc, ports, initial?.pageCameras);
-    if (
+    const restoring =
       initial &&
       doc.getPage(initial.pageId) &&
       (!requestedPage || requestedPage === initial.pageId) &&
       (!restoringBrowser ||
         ports.page.getState().activePageId === initial.pageId)
-    ) {
-      if (!restoringBrowser)
-        ports.page.getState().setActivePageId(initial.pageId);
-      ports.viewport.getState().setViewport(initial.camera);
+        ? initial
+        : undefined;
+    // Settle the opening page before pages follow their own cameras, so
+    // opening it does not record the camera these ports held into another page.
+    if (restoring && !restoringBrowser)
+      ports.page.getState().setActivePageId(restoring.pageId);
+    // The snapshot's own camera is its page's, also when another page opens.
+    const cameras = followPageCameras(
+      doc,
+      ports,
+      initial && { ...initial.pageCameras, [initial.pageId]: initial.camera },
+    );
+    if (restoring) {
+      ports.viewport.getState().setViewport(restoring.camera);
       // Restoring view UI does not choose a new source for creation properties.
       ports.selection.getState().restoreSelection({
-        ...initial.selection,
-        targets: initial.selection.targets.filter((target) =>
+        ...restoring.selection,
+        targets: restoring.selection.targets.filter((target) =>
           resolveSceneTarget({
-            pageId: initial.pageId,
+            pageId: restoring.pageId,
             graph: session.binding.getGraph(),
             components: doc.componentIndex,
             target,
@@ -93,17 +101,12 @@ export function useMainCanvasSession() {
       ports.selection.getState().clearSelection();
     }
     ports.selection.getState().setHovered(null);
-    // Read when the editor space checkpoints, never on every camera frame;
-    // while Main's ports serve another view, its last own state stands.
-    let last: unknown;
-    const tracked = editor.trackMainViewState(key, () => {
-      if (session.binding.isCurrent())
-        last = {
-          ...captureCanvasViewSnapshot(session),
-          pageCameras: cameras.capture(),
-        };
-      return last;
-    });
+    // Read when the editor space checkpoints, never on every camera frame.
+    // Main's owned ports keep its own state while they serve another view.
+    const tracked = editor.trackMainViewState(key, () => ({
+      ...captureCanvasViewSnapshot(session),
+      pageCameras: cameras.capture(),
+    }));
     const changed = () => {
       if (session.binding.isCurrent()) tracked.changed();
     };

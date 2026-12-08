@@ -10,6 +10,8 @@ export const EDITOR_SPACE_CHECKPOINT_DELAY_MS = 1000;
 export function createEditorSpacePersistence(writeCheckpoint: () => void) {
   let active = true;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  /** When the latest change was requested; one timer re-arms for the rest of the quiet time. */
+  let requestedAt = 0;
   const cancel = () => {
     if (timer === null) return;
     clearTimeout(timer);
@@ -19,12 +21,19 @@ export function createEditorSpacePersistence(writeCheckpoint: () => void) {
     cancel();
     if (active) writeCheckpoint();
   };
+  const settle = () => {
+    timer = null;
+    const remaining =
+      requestedAt + EDITOR_SPACE_CHECKPOINT_DELAY_MS - performance.now();
+    if (remaining > 0) timer = setTimeout(settle, remaining);
+    else flush();
+  };
   return {
     /** Persist a UI change once changes stop; `flush` writes the latest at once. */
     request() {
       if (!active) return;
-      cancel();
-      timer = setTimeout(flush, EDITOR_SPACE_CHECKPOINT_DELAY_MS);
+      requestedAt = performance.now();
+      timer ??= setTimeout(settle, EDITOR_SPACE_CHECKPOINT_DELAY_MS);
     },
     flush,
     dispose() {
