@@ -1,3 +1,4 @@
+import { useRendererStatusStore } from '@/features/editor/core/stores/rendererStatus';
 import {
   act,
   cleanup,
@@ -139,7 +140,7 @@ vi.mock('@/features/editor/ui/editor', async () => {
   };
 });
 vi.mock('@/features/editor/ui/empty-canvas/EmptyCanvasIntro', () => ({
-  EmptyCanvasIntro: () => null,
+  EmptyCanvasIntro: () => <div role='img' aria-label='Empty page mark' />,
 }));
 vi.mock('@/features/editor/ui/layers', () => ({
   Layers: {
@@ -234,6 +235,22 @@ afterEach(() => {
 });
 
 describe('editor work space', () => {
+  it('shows the empty page mark once the document has painted, not under the loading bar', async () => {
+    pageView.current.pages[0]!.emptyCanvasIntroPending = true;
+    act(() =>
+      useRendererStatusStore.getState().setRendererStatus({ kind: 'pending' }),
+    );
+    await renderEditor();
+    const mark = () => screen.queryByRole('img', { name: 'Empty page mark' });
+    expect(mark()).toBeNull();
+
+    act(() => {
+      useRendererStatusStore.getState().setRendererStatus({ kind: 'ready' });
+      useRendererStatusStore.getState().markFirstFramePainted();
+    });
+    expect(mark()).toBeTruthy();
+  });
+
   it('auto-opens the toolbar prompt on an empty canvas opened directly', async () => {
     pageView.current.pages[0]!.emptyCanvasIntroPending = true;
     await renderEditor();
