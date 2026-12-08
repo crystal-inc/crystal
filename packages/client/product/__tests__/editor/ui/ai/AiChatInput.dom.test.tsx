@@ -78,6 +78,39 @@ afterEach(() => {
 });
 
 describe('AiChatInput', () => {
+  it.each([
+    ['plain text', {}],
+    ['rich text', { onAttachFiles: () => [] }],
+  ] as const)(
+    'puts the caret in the %s input when its empty area is pressed, and leaves controls alone',
+    async (_input, editorProps) => {
+      const user = userEvent.setup();
+      render(
+        <AiChatInput
+          id='work-surface-input'
+          surface='work-surface'
+          value='Draft a hero'
+          onValueChange={vi.fn()}
+          onSubmit={vi.fn()}
+          actionLeading={<button type='button'>Model</button>}
+          {...editorProps}
+        />,
+      );
+      const input = screen.getByRole('textbox', { name: 'Ask AI' });
+      const focused = () => input.contains(document.activeElement);
+
+      await user.click(screen.getByRole('region', { name: 'AI prompt' }));
+      expect(focused()).toBe(true);
+      if (input instanceof HTMLTextAreaElement)
+        expect(input.selectionStart).toBe('Draft a hero'.length);
+
+      await user.click(screen.getByRole('button', { name: 'Model' }));
+      expect(focused()).toBe(false);
+      await user.click(document.body);
+      expect(focused()).toBe(false);
+    },
+  );
+
   it('keeps floating attachment previews usable, compact, and wired to their actions', async () => {
     const user = userEvent.setup();
     const onAddAttachments = vi.fn();
