@@ -1,14 +1,14 @@
 import { defineConfig } from 'vitest/config';
+import { testTimeouts, typecheckOnlyTests } from '@repo/vitest-config';
 
 export default defineConfig({
   test: {
     root: '.',
     include: ['__tests__/**/*.test.ts'],
-    // *.types.test.ts files are typecheck-only (no runtime test blocks).
-    // See .oneagent/rules/testing-conventions.md for the file-name convention.
-    exclude: ['**/node_modules/**', '**/dist/**', '__tests__/**/*.types.test.ts'],
+    ...typecheckOnlyTests,
     environment: 'node',
     // Capture tests drive a real Chromium through Playwright.
+    ...testTimeouts,
     testTimeout: 30_000,
   },
 });

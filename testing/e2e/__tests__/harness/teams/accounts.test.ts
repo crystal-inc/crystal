@@ -337,7 +337,7 @@ test('owner registration waits for visible signed-out state before requesting an
         } else committedRoute = path;
       },
       $$(selector: string) {
-        assert.equal(selector, "//*[@aria-label='Welcome to Crystal']");
+        assert.equal(selector, "//*[@aria-label='Log in to Crystal']");
         return {
           getElements: async () => [
             {
@@ -361,7 +361,7 @@ test('owner registration waits for visible signed-out state before requesting an
             if (selector.includes('Sign out')) signingOut = true;
           },
           async isDisplayed() {
-            if (selector.includes('Welcome to Crystal')) {
+            if (selector.includes('Log in to Crystal')) {
               if (signingOut) signedOut = true;
               return signedOut;
             }

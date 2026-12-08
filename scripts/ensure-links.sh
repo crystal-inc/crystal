@@ -11,6 +11,7 @@
 # Usage:
 #   bash scripts/ensure-links.sh
 #   bash scripts/ensure-links.sh --allow-uninitialized .private/crystal-server
+#   ENSURE_LINKS_ALLOW_UNINITIALIZED=.private/crystal-server bash scripts/ensure-links.sh
 #
 # The opt-in exception is for narrow CI jobs that intentionally initialize only
 # one private workspace. Every allowed path must still be declared in
@@ -27,6 +28,11 @@ source scripts/links.manifest.sh
 source scripts/sub-git.sh
 
 allowed_uninitialized=()
+# CI without access to a private repository names its submodules here, since the
+# script also runs as a dependency of every turbo task, where no flag reaches it.
+if [ -n "${ENSURE_LINKS_ALLOW_UNINITIALIZED:-}" ]; then
+  read -r -a allowed_uninitialized <<< "$ENSURE_LINKS_ALLOW_UNINITIALIZED"
+fi
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --allow-uninitialized)

@@ -150,7 +150,21 @@ describe('native composition root', () => {
   });
 
   it('models host shutdown as a terminal state without a generation counter', () => {
-    expect(renderHostSource).not.toMatch(/\bgeneration\b/);
+    // Identifiers only: the camera scene-reset stamp's wire header is not a host counter.
+    const module = ts.createSourceFile(
+      'tauriRenderCoreHost.ts',
+      renderHostSource,
+      ts.ScriptTarget.Latest,
+      true,
+    );
+    const identifiers = new Set<string>();
+    const visit = (node: ts.Node) => {
+      if (ts.isIdentifier(node)) identifiers.add(node.text);
+      ts.forEachChild(node, visit);
+    };
+    visit(module);
+    expect(identifiers).not.toContain('generation');
+    expect(identifiers).not.toContain('startGeneration');
   });
 
   it.each(['dev:macos', 'dev:ios', 'build:macos', 'build:ios'])(

@@ -128,7 +128,7 @@ function actorFixture(
           authenticated = false;
           menuOpen = false;
         }
-        if (selector.includes('Sign in')) {
+        if (selector.includes('Log in')) {
           authenticated = true;
           access = {
             ...access,
@@ -137,7 +137,7 @@ function actorFixture(
         }
       },
       async isDisplayed() {
-        if (selector.includes('Welcome to Crystal')) return !authenticated;
+        if (selector.includes('Log in to Crystal')) return !authenticated;
         if (selector.includes('Resource access')) return authenticated;
         if (
           selector.includes('Share') ||

@@ -97,9 +97,10 @@ describe('useWorkspaceName', () => {
         });
       return null;
     });
+    const initialProps: { id: string | null } = { id: null };
     const { result, rerender } = renderHook(
       ({ id }: { id: string | null }) => useWorkspaceName(id),
-      { initialProps: { id: null }, wrapper: wrapperFor(fake.catalog) },
+      { initialProps, wrapper: wrapperFor(fake.catalog) },
     );
 
     expect(result.current.name).toBe('Untitled');

@@ -57,6 +57,7 @@
     "react-dom": "catalog:react-19"
   },
   "devDependencies": {
+    "@repo/vitest-config": "workspace:*",
     "@repo/workspace": "workspace:*",
     "@testing-library/react": "catalog:testing",
     "@testing-library/user-event": "catalog:testing",

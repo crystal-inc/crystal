@@ -29,6 +29,7 @@
   "devDependencies": {
     "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
+    "@repo/vitest-config": "workspace:*",
     "@testing-library/dom": "catalog:testing",
     "@testing-library/react": "catalog:testing",
     "@types/react": "catalog:react-19",

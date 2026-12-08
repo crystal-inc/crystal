@@ -217,6 +217,9 @@ describe('the dev server (a Blob worker importing the served module)', () => {
     vite = await createViteServer({
       configFile: resolve(APP, 'vite.config.ts'),
       root: APP,
+      // Its own optimizer cache: the other worker tests start dev servers on
+      // this app at the same time, and a shared cache makes them wait on each other.
+      cacheDir: mkdtempSync(join(tmpdir(), 'font-normalizer-dev-cache-')),
       logLevel: 'silent',
       server: {
         host: 'localhost',
@@ -229,10 +232,14 @@ describe('the dev server (a Blob worker importing the served module)', () => {
       },
     });
     await vite.listen();
+    // Compile the page module and optimize its dependencies here, inside this
+    // hook's budget, so the first case measures the worker rather than the build.
   }, 180_000);
 
   afterAll(async () => {
+    const cache = vite?.config.cacheDir;
     await vite?.close();
+    if (cache) rmSync(cache, { recursive: true, force: true });
     await closeServer(page);
   });
 

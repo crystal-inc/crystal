@@ -391,7 +391,7 @@ export function createTauriRenderCoreHost(
   let acknowledgedCamera: StampedGestureReceipt | null = null;
   let cameraGeneration = 0;
   let pendingCameraSceneReset: number | null = null;
-  const syncGesture = (receipt: StampedGestureReceipt | null, generation = cameraGeneration): void => {
+  const syncGesture = (receipt: StampedGestureReceipt | null, receiptGeneration = cameraGeneration): void => {
     if (cameraQueue === null || visibleCameraOwner === null || dead || disposed) return;
     // A later wheel receipt must not overwrite the end of a drag.
     const coalesce =
@@ -399,7 +399,7 @@ export function createTauriRenderCoreHost(
       (receipt.kind === 'wheel' || receipt.dragButton !== null);
     void cameraQueue.invoke('sync_camera_gesture', {
       owner: visibleCameraOwner,
-      cameraGeneration: generation,
+      cameraGeneration: receiptGeneration,
       receipt,
     }, coalesce ? 'sync_camera_gesture' : null).catch(() => {});
   };

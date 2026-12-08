@@ -138,18 +138,15 @@ __tests__/scene/invariants/
 
 ## Types-only tests (`*.types.test.ts`)
 
-These files contain only `expectTypeOf` assertions and run exclusively under `typecheck.include` in the package's `vitest.config.ts`. They must NOT be matched by the normal `include` glob — add them to `exclude` if the default glob would catch them at runtime.
-
-Reference config pattern (`packages/engine/vitest.config.ts`):
+These files contain only `expectTypeOf` assertions and run exclusively under `typecheck.include`. They must NOT be matched by the normal runtime `include` glob. `@repo/vitest-config` holds the shared options, as `@repo/eslint-config` does for lint:
 
 ```ts
+import { testTimeouts, typecheckOnlyTests } from '@repo/vitest-config';
+
 test: {
+  ...testTimeouts,
   include: ['__tests__/**/*.test.ts'],
-  exclude: ['**/node_modules/**', '**/dist/**', '__tests__/**/*.types.test.ts'],
-  typecheck: {
-    enabled: true,
-    include: ['__tests__/**/*.types.test.ts'],
-  },
+  ...typecheckOnlyTests,
 }
 ```
 

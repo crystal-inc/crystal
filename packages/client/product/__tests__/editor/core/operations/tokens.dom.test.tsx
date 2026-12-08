@@ -159,9 +159,9 @@ describe('tokens canonical ops', () => {
             effects: [
               {
                 // Default Apply addresses the first effect of the token's kind
-                // (da6f1a063); a shadow of another kind would gain a sibling.
+                // (da6f1a063); this dropShadow is another kind, so it gains a sibling.
                 referenceId: 'shadow-a',
-                type: 'innerShadow',
+                type: 'dropShadow',
                 color: { r: 0, g: 0, b: 0, a: 0.2 },
                 offset: { x: 0, y: 2 },
                 radius: 4,
