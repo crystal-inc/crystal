@@ -42,8 +42,9 @@ Other filenames are ordinary source files. The composition root chooses the host
 
 ## Development
 
+Requires pnpm 10.34.5 or newer.
+
 ```bash
-corepack enable
 pnpm setup:submodules --bootstrap
 
 pnpm web:dev
