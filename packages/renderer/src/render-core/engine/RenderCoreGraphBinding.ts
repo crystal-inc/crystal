@@ -778,12 +778,23 @@ export class RenderCoreGraphBinding {
   /** The export's wire id; none while a landing keeps the node off the canvas. */
   resolvedExportNode(
     id: string,
-  ): { id: number; generation: object } | undefined {
+  ):
+    | {
+        id: number;
+        generation: object;
+        nodeIdsOf(wireIds: ReadonlySet<number>): ReadonlyMap<number, string>;
+      }
+    | undefined {
     if (this.staging.isStaged(id)) return undefined;
-    const internedId = this.internedId(id);
-    return internedId === undefined
+    const serializer = this.serializer;
+    const internedId = serializer?.internedId(id);
+    return internedId === undefined || !serializer
       ? undefined
-      : { id: internedId, generation: this.sourceGeneration };
+      : {
+          id: internedId,
+          generation: this.sourceGeneration,
+          nodeIdsOf: (wireIds) => serializer.nodeIdsOf(wireIds),
+        };
   }
 
   isReady(): boolean {

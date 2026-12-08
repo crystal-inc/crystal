@@ -127,6 +127,22 @@ export function print(doc: CrystalDocument, options: PrintOptions = {}): string 
   return withAgentReferences(doc, options, prepared => printWithReferences(doc, prepared));
 }
 
+/**
+ * A page's opening tag (without its `>`) and its closing line. The agent view
+ * (`inlineReferences`) shows the document's library page as `<Components id>`: the
+ * component sets instances draw from, with no page around them, since nobody works
+ * on that page. Files keep `<Page role="library">`.
+ */
+export function pageWrapper(page: CrystalPage, options: Pick<PrintOptions, 'inlineReferences'>): { head: string; close: string } {
+  if (options.inlineReferences && page.role === 'library')
+    return { head: `  <Components id=${printAttrValue(page.id)}`, close: '  </Components>\n' };
+  const role = page.role ? ` role=${printAttrValue(page.role)}` : '';
+  return {
+    head: `  <Page id=${printAttrValue(page.id)} name=${printAttrValue(page.name)}${role}`,
+    close: '  </Page>\n',
+  };
+}
+
 function printWithReferences(doc: CrystalDocument, options: PrintOptions): string {
   let out = `<Crystal version="1" baseFontSize=${printAttrValue(doc.baseFontSize)}>\n`;
   if (!options.omitTokens) {
@@ -140,8 +156,7 @@ function printWithReferences(doc: CrystalDocument, options: PrintOptions): strin
   );
   const pages = options.pageIds ? pagesInOrder(doc.pages, options.pageIds) : doc.pages;
   for (const page of pages) {
-    const role = page.role ? ` role=${printAttrValue(page.role)}` : '';
-    const head = `  <Page id=${printAttrValue(page.id)} name=${printAttrValue(page.name)}${role}`;
+    const { head, close } = pageWrapper(page, options);
     const roots = childrenOf(doc, parentKey(page.id, null));
     if (roots.length === 0) {
       out += `${head} />\n`;
@@ -149,7 +164,7 @@ function printWithReferences(doc: CrystalDocument, options: PrintOptions): strin
     }
     out += `${head}>\n`;
     for (const root of roots) out += printSubtreeWithReferences(doc, root, '    ', options);
-    out += '  </Page>\n';
+    out += close;
   }
   out += '</Crystal>\n';
   return out;

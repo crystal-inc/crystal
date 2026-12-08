@@ -20,7 +20,7 @@ import {
 import type { TextLayoutMetricsProvider } from '@repo/renderer/text-metrics';
 import { LocalAgentEditorRequestError } from '@/platform';
 import { localAgentEditorWork } from './localAgentEditorWork';
-import { collectUsedSceneFonts, type FontResourceSource } from './sceneFonts';
+import { collectUsedSceneFonts, type FontResourceSource } from '@/features/detached-render/scene/sceneFonts';
 import {
   LOCAL_GEOMETRY_LIMITS,
   loadGeometryFonts,

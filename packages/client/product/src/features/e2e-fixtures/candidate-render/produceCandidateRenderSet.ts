@@ -1876,7 +1876,7 @@ function interruptionResult(
 }
 
 async function executePlan(
-  rasterizer: SceneRasterizerV1,
+  rasterizer: Pick<SceneRasterizerV1, 'rasterize'>,
   plan: readonly PlannedCall[],
   input: ProductInputSnapshot,
   state: ExecutionState,
@@ -2038,7 +2038,7 @@ async function executePlan(
  * No artifact is published unless every planned rasterization succeeds.
  */
 export async function produceCandidateRenderSet(
-  rasterizer: SceneRasterizerV1,
+  rasterizer: Pick<SceneRasterizerV1, 'rasterize'>,
   request: CandidateRenderSetRequestV1 | unknown,
   signal: AbortSignal,
 ): Promise<CandidateRenderSetResultV1> {

@@ -102,9 +102,9 @@ export interface CandidateRenderCoordinatorDependencies {
   buildCorpus(
     scenario: CandidateRenderE2EScenario,
   ): Promise<CandidateRenderCorpus>;
-  createRasterizer(): SceneRasterizerV1;
+  createRasterizer(): Pick<SceneRasterizerV1, 'rasterize'>;
   produce(
-    rasterizer: SceneRasterizerV1,
+    rasterizer: Pick<SceneRasterizerV1, 'rasterize'>,
     request: CandidateRenderSetRequestV1,
     signal: AbortSignal,
   ): Promise<CandidateRenderSetResultV1>;

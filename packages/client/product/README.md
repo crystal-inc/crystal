@@ -252,8 +252,13 @@ The device agent places pages the same way, through its `browser` tool's
 load) or a `viewId`, and optionally one `element` — the first match of a CSS
 `selector`, or the element the picker would pick at a `point` of that tab's
 viewport (`BrowserSession.elementAt`, native `browser_element_at`). It lands
-exactly as Insert does and answers only the canvas `pageId` and the placed
-`rootIds`, so the agent never reads a page to rebuild it.
+on `pageId`, any page the user works on, or else the page the user is on, as
+Insert lands it (`core/operations/placeCapturedLayers`) but without touching
+anyone's view: no camera move, no selection, and a page the canvas does not
+show receives the content hidden until it is shown. Only the user's own Insert
+(`insertCapturedLayers`) zooms to the held frame and selects what landed. It
+answers only the canvas `pageId` and the placed `rootIds`, so the agent never
+reads a page to rebuild it.
 
 `web-import/api/captureClient.createWebLayersCaptureRequest` owns API capture
 format and viewport defaults for both authenticated scoped requests and the
@@ -440,8 +445,8 @@ exists only in Claude Code paste it once. Crystal never imports CLI secrets.
   `ClientHost.localAgent.handleEditorRequests` while a local document is
   mirrored). Geometry is measured with the main canvas's text metrics over the
   editor's own font residency (`@repo/design-render`'s `measureSceneGeometry`).
-  A look is drawn by the detached rasterizer (`ClientHost.detachedRenderer`) from
-  a scene that carries the component sets the roots' instances render, limited
+  A look is a detached render (see "Rendering away from the canvas") of a scene
+  that carries the component sets the roots' instances render, limited
   in device pixels rather than world units, so a tall page is drawn at a smaller
   scale instead of refused. The scene carries the program definitions it uses,
   drawn as an export draws them (time 0, no pointer); a definition the session
@@ -455,6 +460,35 @@ exists only in Claude Code paste it once. Crystal never imports CLI secrets.
   "This file is too large for AI on this device." The composer offers no
   attachments on a local document; the device agent takes none yet.
 
+## Rendering away from the canvas
+
+`features/detached-render` draws a design in a render-core of its own, never the
+canvas: an agent's `look`, an export of a node no canvas shows, and the program
+stills an HTML export needs. Each is a job (`DetachedRenderJob`: a look request,
+`op: 'render'`, or a `DesignExportJob`, `op: 'export'`) that carries its design
+as `.crystal` text, so it runs unchanged wherever it runs.
+
+- **One integration point.** `renderDetached(job, deps)` hands the job to the
+  host's worker (`ClientHost.renderDetached`) when the host has one, and runs it
+  on the editor's thread (`ClientHost.detachedRenderer`) when it has none or the
+  worker reports the renderer unavailable. `editorDetachedRender` /
+  `detachedRenderDeps` are the one place that reads those host capabilities, so
+  a host that gains a worker (web, later) changes only what it installs. The
+  editor lends the realm only resource bytes (`DetachedRenderEditorAccess`:
+  resident font faces and image bytes).
+- **One job runner.** `runDetachedRenderJob(job, realm)` lists every kind of
+  job; the macOS worker (`apps/native`, `detached-render-worker/`) and the
+  editor's thread both call it. It is published to hosts as
+  `@repo/product/detached-render`.
+- **One scene.** `scene/prepareDesignScene` is what every job draws from: the
+  fonts and images the scene uses within the rasterizer's budget, the painted
+  roots, a snapshot that keeps their page layout and component sources, and the
+  programs it runs. A look then rasterizes it as one fitted picture
+  (`SceneRasterizerV1.rasterize`); an export exports its one root as a file
+  (`SceneRasterizerV1.exportFile`: PNG or JPG at the requested scale, or a
+  vector PDF), framed at that scale and refused rather than shrunk when it does
+  not fit.
+
 ## MCP tools the editor runs itself
 
 An external agent connected over MCP (Codex, Claude Code, Cursor) reaches the
@@ -465,18 +499,26 @@ the catalog and answering its own calls (`withEditorMcpTools`). A tool whose
 capability this host lacks is left out of the catalog rather than refused.
 
 - `export`: Crystal's own export (`produceExport`, the export panel's
-  pipeline) as PNG, JPG, SVG or PDF. PNG/JPG come back as images and SVG as
-  text, bounded per call (`EXPORT_TOOL_LIMITS`); PDF, or `destination: "save"`,
-  goes to the save flow. It writes nothing to the document.
+  pipeline) as PNG, JPG, SVG or PDF, of any node of the document whatever the
+  user is looking at. A node on the page the canvas shows exports from what it
+  draws; any other is exported from its own page (`produceExport`'s `page`
+  target: SVG serializes that page's graph, the other formats are a detached
+  render). Every format comes back the same way: the relay keeps the file and
+  answers its path and a resource link (`apps/mcp` file resources), and a PNG/JPG
+  also comes back as an image the model sees. One call carries up to
+  `EXPORT_TOOL_LIMITS.maxTotalBytes` (what fits the relay's body), a viewable
+  image at most `maxImageBytes`; `destination: "save"` hands the files to the
+  save flow instead. It writes nothing to the document and changes no view.
 - `navigate`: show a page, select nodes, and frame nodes, the selection or the
   page; it answers the page, the selection and the visible world rectangle.
 - `comments`: list, read, reply to, resolve and reopen comment threads through
   the document's `CommentStore`, under its write guard. A connection may edit
   or delete only the messages it wrote itself. Off on the compact store.
 
-`export` and `navigate` need the canvas, so a document open without one offers
-only `comments`. Their input contracts live in `@repo/api-contracts`
-(`mcp-host/editor-tools`).
+`navigate` drives the canvas, so a document open without one offers `export`
+and `comments` only; it is the one tool that changes what the user sees, and
+only when an agent is asked to show something. The input contracts live in
+`@repo/api-contracts` (`mcp-host/editor-tools`).
 
 ## Behind one auth boundary
 

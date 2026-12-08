@@ -2,27 +2,24 @@ import { createNode } from '@repo/engine/nodes';
 import { isProgramPaint, type Fill } from '@repo/paint';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import { fromWorkspace, print } from '@repo/crystal-format';
-import { createSceneRasterizer, type SceneRasterizerV1 } from '@repo/renderer';
-import { getActiveTextLayoutMetricsProvider } from '@repo/renderer/text-metrics';
 import { WorkspaceDoc } from '@repo/workspace';
-import { getClientHost } from '@/platform';
-import { renderLocalLook } from '@/features/agent/local/editor-requests/renderLocalLook';
+import {
+  detachedRenderDeps,
+  renderDetached,
+} from '@/features/detached-render/renderDetached';
 import { programFillKey } from './programFillKey';
-import { editorFontResourceSource } from '@/features/agent/local/editor-requests/localEditorFonts';
 
 /** Device pixels per unit of a still: sharp on a retina display. */
 const STILL_SCALE = 2;
 /** A still's longest side; a larger box is drawn at a lower density. */
 const STILL_MAX_EDGE_PX = 4096;
 
-let rasterizer: SceneRasterizerV1 | undefined;
-
 /**
  * Draw every visible program fill of the nodes under `rootIds` as a still —
  * its first frame (time 0, no pointer), over the node's box — for an HTML
  * export, which cannot run a program. Each fill is drawn alone, on a plain
- * rectangle of the node's size in a document of its own, by the same detached
- * renderer the design agent's `look` uses, so the canvas is never touched.
+ * rectangle of the node's size in a document of its own, as a detached render
+ * (`renderDetached`, a look of it), so the canvas is never touched.
  * A fill that cannot be drawn is left out; the export then omits it.
  */
 export async function rasterizeProgramFills(
@@ -32,8 +29,6 @@ export async function rasterizeProgramFills(
   signal?: AbortSignal,
 ): Promise<Map<string, string>> {
   const stills = new Map<string, string>();
-  const provider = getActiveTextLayoutMetricsProvider();
-  if (!provider) return stills;
   const seen = new Set<string>();
   const queue = [...rootIds];
   while (queue.length > 0) {
@@ -57,7 +52,6 @@ export async function rasterizeProgramFills(
         { ...fill, opacity: 1, visible: true, blendMode: 'normal' },
         width,
         height,
-        provider,
         signal,
       );
       if (still) stills.set(programFillKey(id, index), still);
@@ -71,7 +65,6 @@ async function drawStill(
   fill: Fill,
   width: number,
   height: number,
-  provider: NonNullable<ReturnType<typeof getActiveTextLayoutMetricsProvider>>,
   signal?: AbortSignal,
 ): Promise<string | null> {
   const scratch = await WorkspaceDoc.createEphemeral({
@@ -87,7 +80,7 @@ async function drawStill(
       fills: { fills: [fill] },
     });
     page.sceneGraph.addNode(node);
-    const result = await renderLocalLook(
+    const result = await renderDetached(
       {
         op: 'render',
         documentId: scratch.id,
@@ -98,15 +91,10 @@ async function drawStill(
         maxScale: STILL_SCALE,
         background: null,
       },
-      {
-        provider,
-        rasterizer: (rasterizer ??= createSceneRasterizer(
-          getClientHost().detachedRenderer,
-        )),
-        fonts: editorFontResourceSource,
+      detachedRenderDeps({
         images: async () => undefined,
         ...(signal ? { signal } : {}),
-      },
+      }),
     );
     return result.ok ? `data:image/png;base64,${result.pngBase64}` : null;
   } catch (error) {

@@ -285,14 +285,16 @@ export const ROUND_TRIP_FIDELITY_MATRIX: RoundTripFidelityMatrix = Object.freeze
   'text-content': {
     'svg-import': SUPPORTED,
     'svg-export': degraded(
-      'headless text emits an unpositioned block — exact per-glyph positioning needs font metrics (text-unpositioned)',
-      'TODO(svg-export): position runs via a TextGeometryProvider (the renderer path is already faithful)',
+      'text is drawn as outlines the renderer lays out, so the SVG reads without its fonts but carries no editable text; with no renderer a text node is left out (text-outlines-deferred)',
+      'TODO(svg-export): none planned — outlines are the SVG text contract, and laying text out needs the renderer',
     ),
   },
   'text-runs': {
     'svg-import': SUPPORTED,
-    // Green as of fix(svg-export): preserve per-run marks in headless text.
-    'svg-export': SUPPORTED,
+    'svg-export': degraded(
+      'each run is drawn as outlines filled with its own paint, so the SVG carries no editable runs; with no renderer a text node is left out (text-outlines-deferred)',
+      'TODO(svg-export): none planned — outlines are the SVG text contract, and laying text out needs the renderer',
+    ),
   },
   'text-lists': {
     'svg-import': unsupported(

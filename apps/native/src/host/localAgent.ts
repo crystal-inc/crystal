@@ -1,4 +1,4 @@
-import { beginLookDelivery } from './agent-look/lookResponseWire';
+import { beginLookDelivery } from './detached-render-worker/lookResponseWire';
 import {
   LOCAL_AGENT_LIMITS,
   LocalAgentDocumentCommitSchema,

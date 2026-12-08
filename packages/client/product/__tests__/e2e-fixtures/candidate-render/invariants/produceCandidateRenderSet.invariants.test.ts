@@ -154,7 +154,7 @@ describe('produceCandidateRenderSet invariants', () => {
           let listeners = 0;
           let timers = 0;
           const controller = new AbortController();
-          const rasterizer: SceneRasterizerV1 = {
+          const rasterizer: Pick<SceneRasterizerV1, 'rasterize'> = {
             async rasterize(raw) {
               const prepared = preflightSceneRasterizerRequest(raw);
               if (!prepared.ok)
@@ -351,7 +351,7 @@ describe('produceCandidateRenderSet invariants', () => {
               },
             };
           };
-          const makeRasterizer = (): SceneRasterizerV1 => {
+          const makeRasterizer = (): Pick<SceneRasterizerV1, 'rasterize'> => {
             let index = 0;
             return {
               async rasterize(raw) {

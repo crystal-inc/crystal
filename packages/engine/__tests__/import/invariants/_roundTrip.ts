@@ -16,7 +16,6 @@ import { serializeNodeToSvg } from '../../../src/svg-export/serialize';
 import { createStandaloneSceneGraph } from '../../../src/testing';
 import type { SceneGraph } from '../../../src/scene/SceneGraph';
 import { hasComponent } from '../../../src/nodes/guards';
-import { textFragmentToPmJson } from '../../../src/nodes/text/textDocFragment';
 import { getNodeWorldBounds } from '../../../src/geometry';
 import type { BaseNode } from '../../../src/nodes/types';
 import type { Paint } from '@repo/paint';
@@ -27,7 +26,7 @@ import type { ExportReport, ExportElementOutcome } from '../../../src/export';
  * degradation code the exporter emits that is NOT here fails the property — the
  * never-silent regression guard. Everything here is an audited, documented loss:
  * gradients with no SVG vector form, non-center stroke alignment, squircle
- * smoothing, coarse text box, non-CSS blend modes, endpoints, image adjustments,
+ * smoothing, non-CSS blend modes, endpoints, image adjustments,
  * backdrop blur.
  */
 export const TOLERATED_ROUND_TRIP_DEGRADATIONS: ReadonlySet<string> = new Set([
@@ -35,7 +34,6 @@ export const TOLERATED_ROUND_TRIP_DEGRADATIONS: ReadonlySet<string> = new Set([
   'squircle-approximated',
   'angular-gradient-flattened',
   'diamond-gradient-flattened',
-  'text-unpositioned',
   'blend-mode-unsupported',
   'arrowhead-unsupported',
   'image-attributes-dropped',
@@ -113,13 +111,6 @@ export interface SceneDigest {
   /** `bounds|fills|strokes` per painted, non-text leaf, sorted. */
   readonly shapes: string[];
   /** `text|marks` per run across all text nodes, sorted. */
-  readonly texts: string[];
-}
-
-/** One text run's stable digest: its text plus its sorted `type=value` marks. */
-export interface RunDigest {
-  readonly text: string;
-  readonly marks: string;
 }
 
 const round = (n: number, dp = 2): number => {
@@ -163,80 +154,25 @@ function shapePaintsDigest(node: BaseNode): { fills: string; strokes: string } |
 }
 
 /**
- * Digest a scene into its visible painted shapes + text runs. Compared between the
+ * Digest a scene into its visible painted shapes. Compared between the
  * two rounds, `deepEqual` (with the bounds rounded) is the convergence assertion.
  */
 export function sceneDigest(graph: SceneGraph, rootId: string): SceneDigest {
   const shapes: string[] = [];
-  const texts: string[] = [];
   const visit = (id: string): void => {
     const node = graph.getNode(id);
     if (node) {
-      if (hasComponent(node, 'text')) {
-        const runs: RunDigest[] = [];
-        collectTextRuns(node.components.text.doc, runs);
-        for (const r of runs) texts.push(`${r.text}|${r.marks}`);
-      } else {
-        const paints = shapePaintsDigest(node);
-        if (paints) {
-          const b = getNodeWorldBounds(graph, id);
-          const box = `${round(b.x, 1)},${round(b.y, 1)},${round(b.width, 1)},${round(b.height, 1)}`;
-          shapes.push(`${box}|F:${paints.fills}|S:${paints.strokes}`);
-        }
+      const paints = shapePaintsDigest(node);
+      if (paints) {
+        const b = getNodeWorldBounds(graph, id);
+        const box = `${round(b.x, 1)},${round(b.y, 1)},${round(b.width, 1)},${round(b.height, 1)}`;
+        shapes.push(`${box}|F:${paints.fills}|S:${paints.strokes}`);
       }
     }
     for (const childId of graph.getChildIds(id)) visit(childId);
   };
   visit(rootId);
   shapes.sort();
-  texts.sort();
-  return { shapes, texts };
+  return { shapes };
 }
 
-function asRecord(node: unknown): Record<string, unknown> | null {
-  return typeof node === 'object' && node !== null ? (node as Record<string, unknown>) : null;
-}
-
-/** Every text run in a scene, digested to `{ text, marks }`, in traversal order. */
-export function textRunsOf(graph: SceneGraph, rootId: string): RunDigest[] {
-  const runs: RunDigest[] = [];
-  const visit = (id: string): void => {
-    const node = graph.getNode(id);
-    if (!node) return;
-    if (hasComponent(node, 'text')) {
-      collectTextRuns(node.components.text.doc, runs);
-    }
-    for (const childId of graph.getChildIds(id)) visit(childId);
-  };
-  visit(rootId);
-  return runs;
-}
-
-function collectTextRuns(doc: unknown, out: RunDigest[]): void {
-  let json: unknown;
-  try {
-    json = textFragmentToPmJson(doc as Parameters<typeof textFragmentToPmJson>[0]);
-  } catch {
-    return;
-  }
-  const walk = (node: unknown): void => {
-    const rec = asRecord(node);
-    if (!rec) return;
-    if (typeof rec.text === 'string') {
-      const marks = Array.isArray(rec.marks) ? rec.marks : [];
-      const digest = marks
-        .map((m) => {
-          const mr = asRecord(m);
-          const type = mr && typeof mr.type === 'string' ? mr.type : '?';
-          const attrs = asRecord(mr?.attrs);
-          return `${type}=${JSON.stringify(attrs ? attrs.value : undefined)}`;
-        })
-        .sort()
-        .join(',');
-      out.push({ text: rec.text, marks: digest });
-      return;
-    }
-    if (Array.isArray(rec.content)) for (const child of rec.content) walk(child);
-  };
-  walk(json);
-}

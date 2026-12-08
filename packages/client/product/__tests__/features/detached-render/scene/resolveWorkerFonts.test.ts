@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { resolveWorkerLookFonts } from '@/features/agent/local/editor-requests/resolveWorkerLookFonts';
-import type { LocalEditorFontFace } from '@/features/agent/local/editor-requests/sceneFonts';
+import { resolveWorkerFonts } from '@/features/detached-render/scene/resolveWorkerFonts';
+import type { LocalEditorFontFace } from '@/features/detached-render/scene/sceneFonts';
 
 const latin: LocalEditorFontFace = {
   family: 'Face', weight: 400, italic: false, bytes: Uint8Array.of(42), hash: 'authored',
@@ -13,7 +13,7 @@ describe('font residency for detached look', () => {
   it('uses the exact resident face if coverage is complete', async () => {
     const source = { ensureResident: vi.fn(), faces: vi.fn(), fallbacks: vi.fn() };
     const resident = { faces: [latin], missing: [] };
-    expect(await resolveWorkerLookFonts([{ ...usage, codepoints: [65] }], resident, signal, source)).toBe(resident);
+    expect(await resolveWorkerFonts([{ ...usage, codepoints: [65] }], resident, signal, source)).toBe(resident);
     expect(source.ensureResident).not.toHaveBeenCalled();
   });
 
@@ -26,7 +26,7 @@ describe('font residency for detached look', () => {
       faces: (family: string) => family === 'Other' ? [newFamily] : [{ ...latin, hash: 'cached' }, greek],
       fallbacks: vi.fn(),
     };
-    const resolved = await resolveWorkerLookFonts([
+    const resolved = await resolveWorkerFonts([
       { ...usage, codepoints: [65, 900] }, { ...other, codepoints: [66] },
     ], { faces: [latin], missing: [other] }, signal, source);
     expect(source.ensureResident).toHaveBeenCalledWith([

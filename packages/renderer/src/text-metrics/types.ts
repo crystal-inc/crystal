@@ -48,6 +48,32 @@ export const MAX_TEXT_MEASUREMENT_BYTES_PER_PASS = 4 * 1024 * 1024;
 export const MAX_SYNC_TEXT_MEASUREMENT_NODES = 256;
 export const MAX_SYNC_TEXT_MEASUREMENT_DEPTH = 64;
 
+/** The bounds one encoded TEXT request is admitted under. */
+export interface TextRequestLimits {
+  readonly maxEncodedBytes: number;
+  readonly maxNodes: number;
+  readonly maxDepth: number;
+}
+
+/** What same-frame measurement admits. */
+export const SYNC_TEXT_REQUEST_LIMITS: TextRequestLimits = {
+  maxEncodedBytes: MAX_SYNC_TEXT_MEASUREMENT_BYTES,
+  maxNodes: MAX_SYNC_TEXT_MEASUREMENT_NODES,
+  maxDepth: MAX_SYNC_TEXT_MEASUREMENT_DEPTH,
+};
+
+/**
+ * What an export outlining a text node admits: it lays each node out once, off
+ * the frame loop, so the bound is memory. Bytes match render-core's
+ * `MAX_EXPORT_TEXT_OUTLINE_BYTES` (256 KiB, roughly 250 pages of prose); nodes
+ * scale with them (one per 16 wire bytes, a paragraph's cost).
+ */
+export const EXPORT_TEXT_REQUEST_LIMITS: TextRequestLimits = {
+  maxEncodedBytes: 256 * 1024,
+  maxNodes: 16 * 1024,
+  maxDepth: MAX_SYNC_TEXT_MEASUREMENT_DEPTH,
+};
+
 /**
  * The semantic result of measuring a {@link TextLayoutMetricsRequest}. Owns
  * SIZING only — glyph/line positions for caret, selection, and painting keep

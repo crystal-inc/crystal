@@ -112,6 +112,11 @@ const EXPORTS_WITHOUT_MSG_TWIN: &[&str] = &[
     "measure_text_layout_snapshot_len",
     "text_layout_payload_snapshot",
     "text_layout_payload_snapshot_len",
+    // Export outlines cross the same boundary as payload snapshots.
+    "measure_text_layout_outlines",
+    "measure_text_layout_outlines_len",
+    "text_layout_payload_outlines",
+    "text_layout_payload_outlines_len",
 ];
 
 /// Every top-level variant identifier of `pub(crate) enum Msg { … }` in

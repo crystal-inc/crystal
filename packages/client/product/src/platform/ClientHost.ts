@@ -14,7 +14,7 @@ import type { LocalLibraryHost } from './localLibrary';
 export type { LocalLibraryHost, LocalLibraryHandle } from './localLibrary';
 import type { TextLayoutMetricsProvider } from '@repo/renderer/text-metrics';
 import type { UsedFontUsage } from '@repo/engine/nodes';
-import type { SceneFonts } from '../features/agent/local/editor-requests/sceneFonts';
+import type { SceneFonts } from '../features/detached-render/scene/sceneFonts';
 import type { BrowserHost } from './BrowserHost';
 import type {
   FrameMetricsSnapshot,
@@ -691,8 +691,12 @@ export interface ClientHost {
   renderer: RendererHost;
   detachedRenderer: SceneRasterizerHostFactoryV1;
   /** Render the request-owned design away from the editor interaction thread. */
-  renderAgentLook?: import('../features/agent/local/editor-requests/renderLocalLook').RenderLookOffThread;
-  retainAgentLook?(): () => void;
+  /**
+   * Render a design away from the editor's interaction thread (a look, an export). Absent, it
+   * renders on the editor's thread through `detachedRenderer`.
+   */
+  renderDetached?: import('../features/detached-render/detachedRenderJob').RenderDetachedOffThread;
+  retainDetachedRender?(): () => void;
   /** Measure the supplied design off the interaction thread when the host can reproduce its metrics. */
   measureAgentGeometry?(
     request: Extract<LocalAgentEditorRequest, { op: 'geometry' }>,

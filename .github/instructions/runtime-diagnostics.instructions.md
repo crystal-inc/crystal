@@ -1,0 +1,1 @@
+../../.oneagent/rules/runtime-diagnostics.md

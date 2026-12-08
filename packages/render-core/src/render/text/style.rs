@@ -32,7 +32,7 @@ pub(super) fn letter_spacing_px(span: &TextSpan) -> f32 {
 
 /// True when this run takes the D5 self-painted-underline path: it has an
 /// explicit offset AND carries an underline. (Strike stays Skia's center line.)
-fn has_offset_underline(span: &TextSpan) -> bool {
+pub(super) fn has_offset_underline(span: &TextSpan) -> bool {
     span.decoration_offset != 0.0
         && matches!(span.decoration, Deco::Underline | Deco::UnderlineStrike)
 }
@@ -77,6 +77,7 @@ pub(super) fn collect_decoration_overlays(
                 };
                 out.push(DecorationOverlay {
                     paragraph: paragraph_index,
+                    span: span_index,
                     x0,
                     x1,
                     baseline_y,
@@ -399,13 +400,20 @@ fn apply_decoration(style: &mut TextStyle, span: &TextSpan) {
     });
 
     // `decoration_thickness` is px; Skia wants a MULTIPLIER of the font's own
-    // default decoration thickness. Approximate the font default as ~7.5% of the
-    // font size (floored so tiny fonts don't divide by ~0) and map px → ratio so
-    // a visibly-thick px value reads thick. `0` keeps Skia's default (1.0).
+    // default decoration thickness.
     if span.decoration_thickness > 0.0 {
-        let font_default = (span.font_size * 0.075).max(0.5);
-        style.set_decoration_thickness_multiplier(
-            (span.decoration_thickness / font_default).max(0.1),
-        );
+        style.set_decoration_thickness_multiplier(decoration_thickness_multiplier(span));
     }
+}
+
+/// The multiplier of the font's own decoration thickness a span's authored px
+/// `decoration_thickness` maps to: the font default approximated as ~7.5% of
+/// the font size (floored so tiny fonts don't divide by ~0), so a visibly-thick
+/// px value reads thick. `0` keeps the font's default (1.0).
+pub(super) fn decoration_thickness_multiplier(span: &TextSpan) -> f32 {
+    if span.decoration_thickness <= 0.0 {
+        return 1.0;
+    }
+    let font_default = (span.font_size * 0.075).max(0.5);
+    (span.decoration_thickness / font_default).max(0.1)
 }

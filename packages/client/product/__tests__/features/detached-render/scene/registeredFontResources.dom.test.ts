@@ -5,14 +5,14 @@ import { preflightSceneRasterizerRequest, registerFont } from '@repo/renderer';
 import {
   clearFontRegistry,
   getRegistered,
-} from '../../../../../../../renderer/src/shapes/text/harfbuzzjs/fontRegistry';
+} from '../../../../../../renderer/src/shapes/text/harfbuzzjs/fontRegistry';
 import {
   collectSceneFonts,
   editorFontResourceSource,
   measurableFaces,
-} from '@/features/agent/local/editor-requests/localEditorFonts';
-import { renderLocalLook } from '@/features/agent/local/editor-requests/renderLocalLook';
-import { crystalPage, fakeRasterizer, fixedGlyphProvider } from './_fixtures';
+} from '@/features/detached-render/scene/editorFonts';
+import { renderDetached } from '@/features/detached-render/renderDetached';
+import { crystalPage, fakeRasterizer, fixedGlyphProvider } from '../../agent/local/editor-requests/_fixtures';
 
 afterEach(() => {
   clearFontRegistry();
@@ -93,8 +93,8 @@ it('passes the registered immutable face through editor font collection and repe
     fonts,
     images: async () => undefined,
   };
-  expect((await renderLocalLook(request, deps)).ok).toBe(true);
-  expect((await renderLocalLook(request, deps)).ok).toBe(true);
+  expect((await renderDetached(request, deps)).ok).toBe(true);
+  expect((await renderDetached(request, deps)).ok).toBe(true);
   const preparedFont = (index: number) => {
     const prepared = preflightSceneRasterizerRequest(
       rasterize.mock.calls[index]![0],
@@ -112,7 +112,7 @@ it('passes the registered immutable face through editor font collection and repe
   await registerFont('Resident', new Uint8Array([4, 5, 6]).buffer, {
     isFallback: true,
   });
-  expect((await renderLocalLook(request, deps)).ok).toBe(true);
+  expect((await renderDetached(request, deps)).ok).toBe(true);
   const replacement = preparedFont(2);
   expect(replacement.bytes).toBe(getRegistered('Resident')!.resourceBytes);
   expect(replacement.bytes).toEqual([4, 5, 6]);
@@ -129,7 +129,7 @@ it('returns nothing-painted without preparing immutable font resources', async (
     'get',
   );
   const { rasterizer, rasterize } = fakeRasterizer();
-  const result = await renderLocalLook(
+  const result = await renderDetached(
     {
       op: 'render',
       documentId: 'doc',

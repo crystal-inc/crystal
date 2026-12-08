@@ -60,7 +60,6 @@ describe('EXPORT_DEGRADATION_CODES', () => {
       'backdrop-unsupported',
       'arrowhead-unsupported',
       'image-attributes-dropped',
-      'text-unpositioned',
       'effect-rasterized',
       'effect-rasterization-failed',
       'effect-property-unsupported',

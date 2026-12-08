@@ -1,8 +1,5 @@
 import { encodeImageDataUrl } from '@repo/shared';
-import {
-  textFragmentToPmJson,
-  type TextDocJson,
-} from '../nodes/text/textDocFragment';
+import { textFragmentToPmJson } from '../nodes/text/textDocFragment';
 import { nodeImageKeysOfText } from '../nodes/imageKeys';
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import type { BaseNode } from '../nodes/types';
@@ -51,15 +48,15 @@ function memoizedTextGeometryProvider(
 ): TextGeometryProvider {
   const cache = new Map<
     string,
-    ReturnType<TextGeometryProvider['getPositionedText']>
+    ReturnType<TextGeometryProvider['getTextOutlines']>
   >();
   return {
-    getPositionedText(nodeId, occurrence) {
+    getTextOutlines(nodeId, occurrence) {
       const key = occurrence
         ? `occurrence:${occurrence.key}`
         : `node:${nodeId}`;
       if (!cache.has(key)) {
-        cache.set(key, provider.getPositionedText(nodeId, occurrence));
+        cache.set(key, provider.getTextOutlines(nodeId, occurrence));
       }
       return cache.get(key) ?? null;
     },
@@ -101,13 +98,13 @@ const CSS_MIX_BLEND_MODES: ReadonlySet<string> = new Set([
  * transforms. `contentsOnly` (default `true`) sets the viewBox to the root's box
  * (overflow cropped); `false` uses the subtree's axis-aligned union bounds.
  *
- * Pure + headless: with no `options.text` provider, text degrades to a single
- * `<text>` block + a `text-unpositioned` degradation. Every element is reported
+ * Text is drawn only as the outlines `options.text` lays out; with no provider
+ * a text node is left out as `text-outlines-deferred`. Every element is reported
  * per-node in the returned {@link ExportReport} (never-silent) in SCENE-TRAVERSAL
  * (pre-order depth-first) order: a faithfully-drawn node is a `vector` outcome; a
  * node with one or more genuinely-dropped features (angular/diamond gradient,
  * backdrop blur, an unapplied blend mode, endpoints, dropped image attributes,
- * unpositioned text) is one `omitted` outcome PER dropped feature. Still-drawn
+ * text with no outlines) is one `omitted` outcome PER dropped feature. Still-drawn
  * approximations the pure engine can't bake but CAN draw as a representative
  * substitute — an inside/outside stroke as a centered stroke, corner smoothing as
  * a plain rounded corner — are `approximated` outcomes: the geometry is DRAWN, and
@@ -238,21 +235,17 @@ function prepareNodeSvg(
   return {
     captureImageInputs() {
       const keys = new Set<string>();
-      const textDocuments = new Map<BaseNode, TextDocJson>();
-      ctx.textDocuments = textDocuments;
       for (const entry of scene.ordered) {
         const { node } = entry;
         const text = node.components.text;
         const json = text && textFragmentToPmJson(text.doc);
-        if (
-          json &&
-          !ctx.provider?.getPositionedText(
+        // Lay text out now, before images load, so the SVG holds the text of
+        // the revision being exported (the memo keeps this answer).
+        if (json)
+          ctx.provider?.getTextOutlines(
             node.id,
             svgTextOccurrence(entry, scene.subtree),
-          )
-        ) {
-          textDocuments.set(node, json);
-        }
+          );
         for (const key of nodeImageKeysOfText(node, json, {
           overrides: false,
         }))

@@ -6,7 +6,6 @@ import {
   sceneDigest,
   degradationCodes,
   allDegradationsTolerated,
-  textRunsOf,
   TOLERATED_ROUND_TRIP_DEGRADATIONS,
 } from './_roundTrip';
 import {
@@ -24,7 +23,6 @@ import {
   linearGradientSvg,
   radialGradientSvg,
   dropShadowSvg,
-  mixedTextSvg,
 } from './_fixtures';
 
 /**
@@ -68,7 +66,6 @@ function assertGeometryConverges(rt: RoundTripResult): void {
 describe('SVG round-trip — the tolerated allow-list is explicit + non-empty', () => {
   it('names every tolerated degradation (guard against tolerate-everything)', () => {
     expect(TOLERATED_ROUND_TRIP_DEGRADATIONS.size).toBeGreaterThan(0);
-    expect(TOLERATED_ROUND_TRIP_DEGRADATIONS.has('text-unpositioned')).toBe(true);
     expect(TOLERATED_ROUND_TRIP_DEGRADATIONS.has('angular-gradient-flattened')).toBe(true);
   });
 });
@@ -143,31 +140,6 @@ describe('SVG round-trip — supported geometry + paint converge with no new los
       // the drop shadow round-trips as a faithful filter — no degradation.
       expect(degradationCodes(rt.report1)).toEqual([]);
       assertGeometryConverges(rt);
-    },
-  );
-});
-
-describe('SVG round-trip — native text runs converge (marks preserved, box coarse)', () => {
-  it.prop([dimArb, dimArb, colorArb, colorArb], { numRuns: NUM_RUNS })(
-    'mixed bold/normal runs keep their marks across the round trip',
-    async (w, h, boldColor, normalColor) => {
-      const svg0 = mixedTextSvg({ w: w + 60, h: h + 40, boldColor, normalColor });
-      const rt = await roundTrip(svg0);
-
-      // (1) the only tolerated text loss is the coarse box (text-unpositioned).
-      expect(allDegradationsTolerated(rt.report1)).toBe(true);
-      expect(degradationCodes(rt.report1)).toEqual(['text-unpositioned']);
-
-      // both runs' colours survive the first import→export (the low-hanging fix).
-      expect(rt.svg1).toContain(`fill="${boldColor}"`);
-      expect(rt.svg1).toContain(`fill="${normalColor}"`);
-
-      // (2)+(3) the runs + their marks converge — import→export→import→export is a
-      // fixed point at the run level (the box position is a tolerated coarse loss).
-      const runs1 = textRunsOf(rt.graph1, rt.rootId1);
-      const runs2 = textRunsOf(rt.graph2, rt.rootId2);
-      expect(runs2).toEqual(runs1);
-      expect(runs1.map((r) => r.text)).toEqual(['Bold', 'Normal']);
     },
   );
 });

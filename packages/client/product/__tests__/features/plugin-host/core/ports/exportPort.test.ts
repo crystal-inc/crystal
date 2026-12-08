@@ -35,7 +35,7 @@ describe('createExportPort', () => {
             error: { kind: 'resource-limit', limit: 'time' },
             report: { outcomes: [] },
           }),
-          createText: () => ({ getPositionedText: () => null }),
+          createText: () => ({ getTextOutlines: () => null }),
           getRasterChannel: () => null,
         },
       },
@@ -95,7 +95,7 @@ describe('createExportPort', () => {
           svg: '<svg/>',
           report: { outcomes: [] },
         }),
-        createText: () => ({ getPositionedText: () => null }),
+        createText: () => ({ getTextOutlines: () => null }),
         getRasterChannel: () => ({
           exportNode: async (id, opts) => {
             calls.push({ id, opts });
@@ -151,7 +151,7 @@ describe('createExportPort', () => {
           svg: '<svg/>',
           report: { outcomes: [] },
         }),
-        createText: () => ({ getPositionedText: () => null }),
+        createText: () => ({ getTextOutlines: () => null }),
         getRasterChannel: () => ({
           exportNode: async (id, opts) => {
             calls.push({ id, opts });
@@ -198,7 +198,7 @@ describe('createExportPort', () => {
           svg: '<svg/>',
           report: { outcomes: [] },
         }),
-        createText: () => ({ getPositionedText: () => null }),
+        createText: () => ({ getTextOutlines: () => null }),
         getRasterChannel: () => ({
           exportNode: async (id, opts) => {
             calls.push({ id, opts });
@@ -374,7 +374,7 @@ it('retains canonical SVG page identity and dependency overrides while normal dr
           width: 210,
           height: 48,
         });
-        return { getPositionedText: () => null };
+        return { getTextOutlines: () => null };
       },
       serializeSvg(reader, id, opts) {
         expect(reader).toBe(capturedTextGraph);

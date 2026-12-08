@@ -7,10 +7,11 @@ import { WorkspaceTesting } from '@repo/workspace/testing';
 import { convertWebLayersToSourceIR } from '@repo/workspace/web-import';
 import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
+import { insertCapturedLayers } from '@/features/editor/core/operations/insertCapturedLayers';
 import {
   INSERT_FROM_BROWSER_LABEL,
-  insertCapturedLayers,
-} from '@/features/editor/core/operations/insertCapturedLayers';
+  placeCapturedLayers,
+} from '@/features/editor/core/operations/placeCapturedLayers';
 import { pendingImports } from '@/features/editor/core/operations/landing/pendingImports';
 
 const TREE = {
@@ -183,5 +184,29 @@ describe('insertCapturedLayers', () => {
     expect([
       ...session.binding.state.selection.getState().selection.targets.values(),
     ]).toEqual(nodeSceneTargets(page.rootIds));
+  });
+
+  it('places on a page the canvas does not show without moving the camera or the selection', async () => {
+    const { session, doc, graph } = await openCanvasSession();
+    const ports = session.binding.state;
+    const otherId = await doc.atomic('page', () => doc.addPage('Other'));
+    const other = doc.getPage(otherId)!.sceneGraph;
+    const camera = { ...ports.viewport.getState() };
+    const animateTo = vi.spyOn(ports.viewport.getState(), 'animateTo');
+    const ir = await captureIrFixture();
+
+    const roots = await placeCapturedLayers({ doc, pageId: otherId }, ir);
+
+    expect(roots).toEqual(ir.pages[0]!.rootIds);
+    expect(other.getNode(roots[0]!)?.parentId).toBeNull();
+    expect(graph.getRootIds()).toEqual([]);
+    expect(animateTo).not.toHaveBeenCalled();
+    expect(ports.viewport.getState()).toMatchObject({
+      x: camera.x,
+      y: camera.y,
+      scale: camera.scale,
+    });
+    expect(ports.selection.getState().selection.targets.size).toBe(0);
+    expect(doc.undo.peekUndoLabel()).toBe(INSERT_FROM_BROWSER_LABEL);
   });
 });

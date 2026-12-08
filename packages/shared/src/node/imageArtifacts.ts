@@ -13,24 +13,33 @@ import {
 import { join, resolve } from 'node:path';
 
 type ImageMediaType = 'image/png' | 'image/jpeg' | 'image/webp';
-type Image = { mediaType: ImageMediaType; base64: string };
-type ImageArtifact = {
+/** A file an artifact store keeps: an image, or an exported SVG or PDF. */
+export type ArtifactMediaType = ImageMediaType | 'image/svg+xml' | 'application/pdf';
+type ArtifactFile<T extends ArtifactMediaType> = { mediaType: T; base64: string };
+type Artifact<T extends ArtifactMediaType> = {
   path: string;
-  mediaType: ImageMediaType;
+  mediaType: T;
   sha256: string;
 };
 const retentionMilliseconds = 7 * 24 * 60 * 60 * 1000;
 const maximumBytes = 64 * 1024 * 1024;
-const extensions = {
+const extensions: Readonly<Record<ArtifactMediaType, string>> = {
   'image/png': 'png',
   'image/jpeg': 'jpeg',
   'image/webp': 'webp',
+  'image/svg+xml': 'svg',
+  'application/pdf': 'pdf',
 };
+const IMAGE_MEDIA_TYPES: ReadonlySet<string> = new Set<ImageMediaType>([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+]);
 
-function decodeImage(image: Image): Buffer {
-  const { base64 } = image;
-  if (!Object.hasOwn(extensions, image.mediaType)) {
-    throw new Error('Unsupported image media type');
+function decodeArtifact(file: ArtifactFile<ArtifactMediaType>): Buffer {
+  const { base64 } = file;
+  if (!Object.hasOwn(extensions, file.mediaType)) {
+    throw new Error('Unsupported artifact media type');
   }
   if (
     !base64 ||
@@ -38,7 +47,7 @@ function decodeImage(image: Image): Buffer {
     /[^A-Za-z0-9+/=]/.test(base64)
   ) {
     throw new Error(
-      'Invalid image data: expected nonempty base64, at most 64 MiB',
+      'Invalid artifact data: expected nonempty base64, at most 64 MiB',
     );
   }
   const bytes = Buffer.from(base64, 'base64');
@@ -48,7 +57,7 @@ function decodeImage(image: Image): Buffer {
     (base64 !== canonical && base64 !== canonical.replace(/=+$/, ''))
   ) {
     throw new Error(
-      'Invalid image data: expected canonical base64, at most 64 MiB',
+      'Invalid artifact data: expected canonical base64, at most 64 MiB',
     );
   }
   return bytes;
@@ -87,9 +96,25 @@ async function cleanExpiredArtifacts(root: string): Promise<void> {
   }
 }
 
+/** {@link createFileArtifacts} for images only: a put of any other media type is refused. */
+export function createImageArtifacts(directory: string) {
+  const files = createFileArtifacts(directory);
+  return {
+    put(
+      image: ArtifactFile<ImageMediaType>,
+      options: { scope: string; signal?: AbortSignal },
+    ): Promise<Artifact<ImageMediaType>> {
+      if (!IMAGE_MEDIA_TYPES.has(image.mediaType))
+        return Promise.reject(new Error('Unsupported image media type'));
+      return files.put(image, options);
+    },
+  };
+}
+
 /**
- * A Node-only, content-addressed store. Scope names never become path segments.
- * Paths are stable within a UTC day; reusing an image on a later day publishes
+ * A Node-only, content-addressed store of files (images, exported SVGs and PDFs).
+ * Scope names never become path segments.
+ * Paths are stable within a UTC day; reusing a file on a later day publishes
  * a new immutable generation. Returned files live for at least seven days.
  * The first valid put starts background cleanup of at most 64 root entries and
  * two expired day generations without awaiting recursive deletion. It never
@@ -97,7 +122,7 @@ async function cleanExpiredArtifacts(root: string): Promise<void> {
  * so concurrent puts cannot race expiry. Further store instances continue
  * cleanup because expired generations are removed, including their directories.
  */
-export function createImageArtifacts(directory: string) {
+export function createFileArtifacts(directory: string) {
   const root = resolve(directory);
   let ready: Promise<void> | undefined;
   function initialize(): Promise<void> {
@@ -107,12 +132,12 @@ export function createImageArtifacts(directory: string) {
     return ready;
   }
   return {
-    async put(
-      image: Image,
+    async put<T extends ArtifactMediaType>(
+      image: ArtifactFile<T>,
       options: { scope: string; signal?: AbortSignal },
-    ): Promise<ImageArtifact> {
+    ): Promise<Artifact<T>> {
       options.signal?.throwIfAborted();
-      const bytes = decodeImage(image);
+      const bytes = decodeArtifact(image);
       const digest = sha256(bytes);
       await initialize();
       options.signal?.throwIfAborted();

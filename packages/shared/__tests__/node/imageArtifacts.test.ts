@@ -2,7 +2,10 @@ import { mkdtemp, readFile, rm, stat, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createImageArtifacts } from '../../src/node/imageArtifacts';
+import {
+  createFileArtifacts,
+  createImageArtifacts,
+} from '../../src/node/imageArtifacts';
 
 const png = {
   mediaType: 'image/png' as const,
@@ -25,6 +28,19 @@ afterEach(async () => {
 });
 
 describe('image artifacts', () => {
+  it('keeps an exported PDF or SVG as a file, and an image store refuses them', async () => {
+    const directory = await temporaryDirectory();
+    const pdf = { mediaType: 'application/pdf' as const, base64: Buffer.from('%PDF-1.7\n').toString('base64') };
+
+    const artifact = await createFileArtifacts(join(directory, 'files')).put(pdf, { scope: 'export' });
+
+    expect(artifact.path).toMatch(/\.pdf$/);
+    expect(await readFile(artifact.path, 'utf8')).toBe('%PDF-1.7\n');
+    await expect(
+      createImageArtifacts(join(directory, 'images')).put(pdf as never, { scope: 'export' }),
+    ).rejects.toThrow(/Unsupported image media type/);
+  });
+
   it('rejects malformed, empty and excessive image data before creating files', async () => {
     const directory = await temporaryDirectory();
     const store = createImageArtifacts(join(directory, 'images'));
@@ -39,7 +55,7 @@ describe('image artifacts', () => {
     ]) {
       await expect(
         store.put({ ...png, base64 }, { scope: 'conversation' }),
-      ).rejects.toThrow(/image data/i);
+      ).rejects.toThrow(/artifact data/i);
     }
     await expect(stat(join(directory, 'images'))).rejects.toMatchObject({
       code: 'ENOENT',

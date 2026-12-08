@@ -23,6 +23,7 @@ static mut TEXT_LAYOUT_METRICS_BUF: [u8; TEXT_LAYOUT_METRICS_BYTES] =
     [0; TEXT_LAYOUT_METRICS_BYTES];
 static mut TEXT_LAYOUT_METRICS_LEN: usize = 0;
 static mut TEXT_LAYOUT_PAYLOAD_SNAPSHOT_BUF: Vec<u8> = Vec::new();
+static mut TEXT_LAYOUT_PAYLOAD_OUTLINES_BUF: Vec<u8> = Vec::new();
 static mut SAMPLE_PIXELS_BUF: Vec<u8> = Vec::new();
 static mut NODE_EXPORT_GEOMETRY_BUF: [i32; 4] = [0; 4];
 
@@ -184,6 +185,37 @@ pub extern "C" fn text_layout_payload_snapshot(
 #[no_mangle]
 pub extern "C" fn text_layout_payload_snapshot_len() -> usize {
     unsafe { (*&raw const TEXT_LAYOUT_PAYLOAD_SNAPSHOT_BUF).len() }
+}
+
+/// Every mark of the TEXT payload supplied by the caller as outlines, laid out
+/// with the live renderer's font store (an export's vector text).
+#[no_mangle]
+pub extern "C" fn text_layout_payload_outlines(
+    ptr: *const u8,
+    len: usize,
+    box_w: f32,
+    box_h: f32,
+    revision: u32,
+) -> *const u8 {
+    unsafe { (*(&raw mut TEXT_LAYOUT_PAYLOAD_OUTLINES_BUF)).clear() };
+    if ptr.is_null() || len == 0 {
+        return std::ptr::null();
+    }
+    let document = unsafe { std::slice::from_raw_parts(ptr, len) };
+    let encoded = with_state(|state| {
+        state.and_then(|state| state.text_layout_payload_outlines(document, box_w, box_h, revision))
+    });
+    let Some(encoded) = encoded else {
+        return std::ptr::null();
+    };
+    unsafe { TEXT_LAYOUT_PAYLOAD_OUTLINES_BUF = encoded };
+    unsafe { (*(&raw const TEXT_LAYOUT_PAYLOAD_OUTLINES_BUF)).as_ptr() }
+}
+
+/// Byte length of the LAST payload outlines. Read after the outlines call.
+#[no_mangle]
+pub extern "C" fn text_layout_payload_outlines_len() -> usize {
+    unsafe { (*&raw const TEXT_LAYOUT_PAYLOAD_OUTLINES_BUF).len() }
 }
 
 #[no_mangle]

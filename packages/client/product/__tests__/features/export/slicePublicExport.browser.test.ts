@@ -5,48 +5,19 @@ import { decodeSvg } from './_decodeSvg';
 vi.mock('@/platform/saveFile', () => ({ saveFile: vi.fn() }));
 vi.mock('@repo/ui-kit/feedback/notify', () => ({ notify: vi.fn() }));
 vi.mock('@/features/editor/core/operations/textGeometryProvider', () => ({
+  // Two 20-tall lines of glyphs, the second below the 5-tall authored box.
   createTextGeometryProvider: () => ({
-    getPositionedText: (nodeId: string) =>
+    getTextOutlines: (nodeId: string) =>
       nodeId === 'fixed-height-text'
-        ? [
-            {
-              x: 0,
-              blockStart: 0,
-              baseline: 15,
-              height: 20,
-              runs: [
-                {
-                  xOffset: 0,
-                  text: 'FIRST',
-                  fontFamily: 'Arial',
-                  fontSize: 16,
-                  fontWeight: 400,
-                  fontStyle: 'normal',
-                  fills: [solidFill(hexToRgba('#000000'))],
-                },
-              ],
-            },
-            {
-              x: 0,
-              blockStart: 20,
-              baseline: 35,
-              height: 20,
-              runs: [
-                {
-                  xOffset: 0,
-                  text: 'SECOND',
-                  fontFamily: 'Arial',
-                  fontSize: 16,
-                  fontWeight: 400,
-                  fontStyle: 'normal',
-                  fills: [solidFill(hexToRgba('#000000'))],
-                },
-              ],
-            },
-          ]
+        ? [0, 20].map((top) => ({
+            d: `M0 ${top + 4}H60V${top + 18}H0Z`,
+            fills: [solidFill(hexToRgba('#000000'))],
+            bounds: { x: 0, y: top + 4, width: 60, height: 14 },
+          }))
         : null,
   }),
 }));
+
 
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { buildTextDocFragment, createNode } from '@repo/engine/nodes';

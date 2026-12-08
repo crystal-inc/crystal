@@ -1,31 +1,34 @@
-import type { LocalAgentEditorWorkObservation, LocalAgentRenderResult } from '@repo/api-contracts/local-ai/helper';
-import type { LookEditorAccess, RenderLookOffThread } from '@repo/product/agent-look';
+import type { LocalAgentEditorWorkObservation } from '@repo/api-contracts/local-ai/helper';
+import type { DetachedRenderEditorAccess, DetachedRenderJob, RenderDetachedOffThread } from '@repo/product/detached-render';
 import type { WorkspaceBackend } from '@repo/workspace';
 
-export type LookOperation =
+export type DetachedRenderOperation =
   | { kind: 'measurement-module' }
-  | { kind: 'fonts'; tuples: Parameters<LookEditorAccess['residentFonts']>[0] }
+  | { kind: 'fonts'; tuples: Parameters<DetachedRenderEditorAccess['residentFonts']>[0] }
   | { kind: 'image'; key: string }
   | { kind: 'native'; command: string; args: unknown };
 
-export interface LookStart {
-  request: Parameters<RenderLookOffThread>[0];
+export type DetachedRenderWorkerResult = Awaited<ReturnType<RenderDetachedOffThread>>;
+
+export interface DetachedRenderStart {
+  job: DetachedRenderJob;
   backend: WorkspaceBackend;
   observe: boolean;
+  /** A look the helper delivers as checked JSON bytes; never set for another job. */
   encodeResponse?: boolean;
 }
-export type LookMessage =
-  | { type: 'call'; operation: LookOperation }
+export type DetachedRenderMessage =
+  | { type: 'call'; operation: DetachedRenderOperation }
   | { type: 'observation'; event: LocalAgentEditorWorkObservation }
-  | { type: 'result'; result: LocalAgentRenderResult; json?: Uint8Array }
+  | { type: 'result'; result: DetachedRenderWorkerResult; json?: Uint8Array }
   | { type: 'failed'; detail: string };
 
 export const errorDetail = (error: unknown) =>
   (error instanceof Error ? error.message : String(error)).slice(0, 2000);
 
 /** A reply port belongs to one call and is closed on reply, failure or cancellation. */
-export function callLookOwner<T>(
-  target: MessagePort, operation: LookOperation, signal: AbortSignal, transfer: Transferable[] = [],
+export function callRenderOwner<T>(
+  target: MessagePort, operation: DetachedRenderOperation, signal: AbortSignal, transfer: Transferable[] = [],
 ): Promise<T> {
   signal.throwIfAborted();
   const channel = new MessageChannel();
@@ -41,9 +44,9 @@ export function callLookOwner<T>(
       if ('error' in data) reject(new Error(data.error));
       else resolve(data.value);
     };
-    channel.port1.onmessageerror = () => { close(); reject(new Error('Invalid look response')); };
+    channel.port1.onmessageerror = () => { close(); reject(new Error('Invalid detached render response')); };
     try {
-      target.postMessage({ type: 'call', operation } satisfies LookMessage, [channel.port2, ...transfer]);
+      target.postMessage({ type: 'call', operation } satisfies DetachedRenderMessage, [channel.port2, ...transfer]);
     } catch (error) {
       close();
       channel.port2.close();
@@ -52,7 +55,7 @@ export function callLookOwner<T>(
   });
 }
 
-export async function answerLookCall(
+export async function answerRenderCall(
   port: MessagePort, run: () => Promise<unknown>,
   transfers: (value: unknown) => Transferable[] = () => [],
 ) {

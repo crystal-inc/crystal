@@ -1,64 +1,10 @@
 import { solidFill, hexToRgba } from '@repo/paint';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { decodeSvg } from './_decodeSvg';
+import { fakeTextOutlineSource } from './_fakeTextOutlines';
 
 vi.mock('@/platform/saveFile', () => ({ saveFile: vi.fn() }));
 vi.mock('@repo/ui-kit/feedback/notify', () => ({ notify: vi.fn() }));
-// Browser Vitest cannot load HarfBuzz's sidecar wasm. Keep the product's real
-// occurrence-aware TextGeometryProvider and replace only external shaping with
-// deterministic wrapping based on the effective box it receives.
-vi.mock('@repo/renderer/shapes/text/layout', async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import('@repo/renderer/shapes/text/layout')>();
-  const { textFragmentToPmJson } = await import('@repo/engine/nodes');
-  const plainText = (value: unknown): string => {
-    if (typeof value === 'string') return value;
-    if (Array.isArray(value)) return value.map(plainText).join('');
-    if (!value || typeof value !== 'object') return '';
-    const record = value as Record<string, unknown>;
-    return typeof record.text === 'string'
-      ? record.text
-      : plainText(record.content);
-  };
-  return {
-    ...actual,
-    layoutTextDoc: (
-      doc: Parameters<typeof textFragmentToPmJson>[0],
-      options: { boxWidth: number },
-    ) => {
-      const words = plainText(textFragmentToPmJson(doc)).split(' ');
-      const wordsPerLine = options.boxWidth < 50 ? 1 : 2;
-      const lines = [];
-      let pmCursor = 1;
-      for (let index = 0; index < words.length; index += wordsPerLine) {
-        const text = words.slice(index, index + wordsPerLine).join(' ');
-        const line: number = lines.length;
-        const pmStart = pmCursor;
-        const pmEnd = pmStart + text.length;
-        lines.push({
-          pmStart,
-          pmEnd,
-          blockStart: line * 30,
-          baseline: line * 30 + 24,
-          blockSize: 30,
-          paragraphIndent: 0,
-          runs: [
-            {
-              sourceText: text,
-              text,
-              pmStart,
-              pmEnd,
-              inlineOffset: 0,
-              inlineSize: text.length * 9,
-            },
-          ],
-        });
-        pmCursor = pmEnd + 1;
-      }
-      return { lines };
-    },
-  };
-});
 vi.mock('@repo/renderer/shapes/text/caretPosition', () => ({
   mapPMPosToLayout: () => ({ inlineStart: 0 }),
 }));
@@ -69,7 +15,6 @@ import {
   createInstanceNode,
   createNode,
 } from '@repo/engine/nodes';
-import { layoutTextDoc } from '@repo/renderer/shapes/text/layout';
 import { setActiveTextLayoutSource } from '@repo/renderer/render-core/readback/activeTextLayoutSource';
 import {
   componentLayerId,
@@ -193,28 +138,14 @@ async function setup() {
     graph.addNode(ordinary);
   });
 
-  const layoutFor = (node: typeof source) =>
-    layoutTextDoc(node.components.text!.doc, {
-      boxWidth: node.components.transform.width,
-      boxHeight: node.components.transform.height,
-      autoResize: node.components.text!.autoResize,
-      verticalAlign: node.components.text!.verticalAlign,
-      textTruncation: node.components.text!.textTruncation,
-      maxLines: node.components.text!.maxLines,
-    });
-  setActiveTextLayoutSource({
-    getLayoutSnapshot: (nodeId) => {
-      const node = graph.getNode(nodeId);
-      return node?.components.text ? layoutFor(node as typeof source) : null;
-    },
-    getLayoutSnapshotForOccurrence: (occurrence) =>
-      occurrence.node.components.text
-        ? {
-            ...occurrence,
-            layout: layoutFor(occurrence.node as typeof source),
-          }
-        : null,
-  });
+  // Two words per line in a wide box, one in a narrow one.
+  setActiveTextLayoutSource(
+    fakeTextOutlineSource({
+      charWidth: 9,
+      lineHeight: 30,
+      wordsPerLine: (boxWidth) => (boxWidth < 50 ? 1 : 2),
+    }),
+  );
 
   cleanups.push(() => {
     setActiveTextLayoutSource(null);
@@ -247,9 +178,8 @@ function darkInk(
 }
 
 async function expectDistinctGeometry(svg: string) {
-  // Four tokens per instance plus the clipped-out ordinary root: no occurrence
-  // changes the source characters; only their positioned line geometry differs.
-  expect(svg.match(/SAME/g)).toHaveLength(12);
+  // Each occurrence is outlined from its own box; no text enters the SVG.
+  expect(svg).not.toContain('SAME');
   const image = await decodeSvg(svg);
   expect([image.width, image.height]).toEqual([210, 180]);
   expect(darkInk(image, 0, 100, 80, 150)).toBe(0);
@@ -296,7 +226,7 @@ describe('Slice SVG identical text with occurrence-specific geometry', () => {
     });
 
     expect(result.ok).toBe(true);
-    expect(result.data!.svg!.match(/SAME/g)).toHaveLength(4);
+    expect(result.data!.svg!).not.toContain('SAME');
     const image = await decodeSvg(result.data!.svg!);
     expect([image.width, image.height]).toEqual([92, 172]);
     expect(darkInk(image, 0, 92, 80, 150)).toBe(0);

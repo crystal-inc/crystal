@@ -15,15 +15,14 @@ import {
   programNotDrawnDiagnostic,
 } from '@repo/renderer/render-core/channels/scenePrograms';
 import { NATIVE_SCENE_RESOURCE_LIMITS } from '@repo/engine/serialization';
-import {
-  collectLookImages,
-  renderLocalLook,
-  type RenderLookOffThread,
-} from '@/features/agent/local/editor-requests/renderLocalLook';
+import { renderDetached } from '@/features/detached-render/renderDetached';
+import { collectSceneImages } from '@/features/detached-render/scene/sceneImages';
+import type { RenderDetachedOffThread } from '@/features/detached-render/detachedRenderJob';
 import {
   crystalPage,
   fakeRasterizer,
   fixedGlyphProvider,
+  noExport,
   noFonts,
   TWO_BY_TWO_PNG,
 } from './_fixtures';
@@ -44,7 +43,7 @@ it.each(['default', 'override'])(
   'preserves %s component swaps and transitive sources in the isolated raster snapshot',
   async (choice) => {
     const { rasterizer, rasterize } = fakeRasterizer();
-    const result = await renderLocalLook(
+    const result = await renderDetached(
       {
         ...request('', ['hero']),
         crystal: `<Crystal><Page id="p1">
@@ -100,7 +99,7 @@ it('prepares fonts and images only for the selected frame and its layout depende
     preparedFamilies.push(usages.map(font => font.family));
   });
   const images = vi.fn(async (_key: string) => undefined);
-  const result = await renderLocalLook(
+  const result = await renderDetached(
     {
       ...request('', ['hero']),
       crystal: `<Crystal><Tokens id="typefaces">fontFamily family { hero: "Hero Font"; other: "Unrelated Font"; }</Tokens><Page id="p1">
@@ -124,7 +123,7 @@ it('prepares fonts and images only for the selected frame and its layout depende
 
 it('scales the picture down to fit maxEdgePx', async () => {
   const { rasterizer, rasterize } = fakeRasterizer();
-  const result = await renderLocalLook(
+  const result = await renderDetached(
     request(`    <Rect id="big" x={0} y={0} w={1000} h={500} ${RED} />`, [
       'big',
     ]),
@@ -182,7 +181,7 @@ it('renders paths with omitted handles, preserving explicit Bézier geometry and
       ],
     },
   ];
-  const result = await renderLocalLook(
+  const result = await renderDetached(
     request(
       `<Path id="path" w={120} h={90} fill={[]} stroke="#000000" strokeWidth={2} subPaths={${JSON.stringify(subPaths)}} />`,
       ['path'],
@@ -243,7 +242,7 @@ it('renders paths with omitted handles, preserving explicit Bézier geometry and
 
 it('places each root in pixels relative to the picture', async () => {
   const { rasterizer } = fakeRasterizer();
-  const result = await renderLocalLook(
+  const result = await renderDetached(
     request(
       `    <Rect id="a" x={100} y={50} w={100} h={100} ${RED} />
     <Rect id="b" x={400} y={250} w={100} h={100} ${RED} />`,
@@ -277,6 +276,7 @@ it('places each root in pixels relative to the picture', async () => {
 
 it('a rasterizer failure answers render-failed', async () => {
   const rasterizer = {
+    exportFile: noExport,
     rasterize: async () => ({
       ok: false as const,
       failures: [
@@ -290,7 +290,7 @@ it('a rasterizer failure answers render-failed', async () => {
       ],
     }),
   };
-  const result = await renderLocalLook(
+  const result = await renderDetached(
     request(`    <Rect id="a" x={0} y={0} w={10} h={10} ${RED} />`, ['a']),
     {
       provider: fixedGlyphProvider,
@@ -309,11 +309,12 @@ it('a rasterizer failure answers render-failed', async () => {
 });
 
 it('retains the failed rasterizer stage and code in a timeout diagnostic', async () => {
-  const result = await renderLocalLook(
+  const result = await renderDetached(
     request(`    <Rect id="a" x={0} y={0} w={10} h={10} ${RED} />`, ['a']),
     {
       provider: fixedGlyphProvider,
       rasterizer: {
+        exportFile: noExport,
         rasterize: async () => ({
           ok: false as const,
           failures: [
@@ -341,7 +342,7 @@ it('retains the failed rasterizer stage and code in a timeout diagnostic', async
 
 it('an image the document cannot load is listed and the render goes on', async () => {
   const { rasterizer, rasterize } = fakeRasterizer();
-  const result = await renderLocalLook(
+  const result = await renderDetached(
     request(
       `    <Frame id="f" x={0} y={0} w={100} h={100} ${RED}>
       <Image id="img" x={0} y={0} w={50} h={50} src="missing-key" />
@@ -374,11 +375,12 @@ it('a rasterizer that ran out of time answers timeout', async () => {
       message: 'Scene rasterizer request exceeded its wall-time budget',
     },
   ]) {
-    const result = await renderLocalLook(
+    const result = await renderDetached(
       request(`    <Rect id="a" x={0} y={0} w={10} h={10} ${RED} />`, ['a']),
       {
         provider: fixedGlyphProvider,
         rasterizer: {
+          exportFile: noExport,
           rasterize: async () => ({ ok: false as const, failures: [failed] }),
         },
         images: async () => undefined,
@@ -391,7 +393,7 @@ it('a rasterizer that ran out of time answers timeout', async () => {
 
 it('a tall page drawn small reaches the rasterizer with a viewport it admits', async () => {
   const { rasterizer, rasterize } = fakeRasterizer();
-  const result = await renderLocalLook(
+  const result = await renderDetached(
     request(
       `    <Frame id="page" x={0} y={0} w={1440} h={9000} ${RED} />`,
       ['page'],
@@ -413,7 +415,7 @@ it('a tall page drawn small reaches the rasterizer with a viewport it admits', a
 
 it('carries the component set an instance renders in the snapshot, but draws only the request', async () => {
   const { rasterizer, rasterize } = fakeRasterizer();
-  const result = await renderLocalLook(
+  const result = await renderDetached(
     request(
       `    <ComponentSet id="set" x={500} y={0} w={200} h={200} fill={[]} defaultVariant="v" axes={[]}>
       <Variant id="v" x={0} y={0} w={200} h={200} variant={{}} ${RED} />
@@ -441,7 +443,7 @@ it('carries the component set an instance renders in the snapshot, but draws onl
 
 it('a resource the bundle refuses answers render-failed instead of throwing', async () => {
   const { rasterizer, rasterize } = fakeRasterizer();
-  const result = await renderLocalLook(
+  const result = await renderDetached(
     request(`    <Rect id="a" x={0} y={0} w={10} h={10} ${RED} />`, ['a']),
     {
       provider: fixedGlyphProvider,
@@ -484,7 +486,7 @@ it('images past the rasterizer budget are listed missing, not fatal', async () =
   });
   if (!built.ok) throw new Error(built.detail);
   try {
-    const collected = await collectLookImages(
+    const collected = await collectSceneImages(
       built.scene.graph,
       async () => TWO_BY_TWO_PNG,
       { count: 10, bytes: TWO_BY_TWO_PNG.byteLength },
@@ -505,7 +507,7 @@ it('renders the real search thumbnail grid with request-owned image bytes', asyn
   const key = computeImageHash(thumbnailBytes);
   const grid = thumbnailGridDocument([{ index: 1, hash: key }]);
   const { rasterizer, rasterize } = fakeRasterizer();
-  const result = await renderLocalLook(
+  const result = await renderDetached(
     {
       ...request('', [THUMBNAIL_GRID_ROOT_ID]),
       crystal: print(grid),
@@ -531,7 +533,7 @@ it.each(['synthetic-resolver-key', 'a'.repeat(40)])(
   'preserves supplied resource key %s',
   async (key) => {
     const { rasterizer, rasterize } = fakeRasterizer();
-    const result = await renderLocalLook(
+    const result = await renderDetached(
       {
         ...request(
           `<Image id="img" x={0} y={0} w={50} h={50} src="${key}" />`,
@@ -566,7 +568,7 @@ it.each(['duplicate', 'unreferenced', 'checksum'])(
       base64: Buffer.from(TWO_BY_TWO_PNG).toString('base64'),
     };
     const { rasterizer, rasterize } = fakeRasterizer();
-    const result = await renderLocalLook(
+    const result = await renderDetached(
       {
         ...request(
           `<Image id="img" x={0} y={0} w={50} h={50} src="${key}" />`,
@@ -589,7 +591,7 @@ it.each(['duplicate', 'unreferenced', 'checksum'])(
 it('rejects aggregate resource bytes before allocating or rasterizing them', async () => {
   const { rasterizer, rasterize } = fakeRasterizer();
   const base64 = Buffer.alloc(6 * 1024 * 1024).toString('base64');
-  const result = await renderLocalLook(
+  const result = await renderDetached(
     {
       ...request(`<Rect id="a" x={0} y={0} w={10} h={10} ${RED} />`, ['a']),
       images: [1, 2, 3].map((n) => ({ key: `image-${n}`, base64 })),
@@ -608,7 +610,7 @@ it('rejects aggregate resource bytes before allocating or rasterizing them', asy
 it('reads an existing legacy document image when no request resource is supplied', async () => {
   const key = 'b'.repeat(40);
   const { rasterizer, rasterize } = fakeRasterizer();
-  const result = await renderLocalLook(
+  const result = await renderDetached(
     request(`<Image id="img" x={0} y={0} w={50} h={50} src="${key}" />`, [
       'img',
     ]),
@@ -630,7 +632,7 @@ it('reads an existing legacy document image when no request resource is supplied
 
 it('a subset or fallback face reaches the rasterizer in a request it admits', async () => {
   const { rasterizer, rasterize } = fakeRasterizer();
-  const result = await renderLocalLook(
+  const result = await renderDetached(
     request(`    <Rect id="a" x={0} y={0} w={10} h={10} ${RED} />`, ['a']),
     {
       provider: fixedGlyphProvider,
@@ -659,11 +661,12 @@ it('a subset or fallback face reaches the rasterizer in a request it admits', as
 
 it('sends distinct fallback subsets through the real public rasterizer preflight', async () => {
   const fake = fakeRasterizer();
-  const result = await renderLocalLook(
+  const result = await renderDetached(
     request(`<Rect id="a" w={10} h={10} ${RED} />`, ['a']),
     {
       provider: fixedGlyphProvider,
       rasterizer: {
+        exportFile: noExport,
         rasterize: async (input) => {
           const admitted = preflightSceneRasterizerRequest(input);
           if (!admitted.ok) return { ok: false, failures: [admitted.error] };
@@ -698,7 +701,7 @@ it('sends distinct fallback subsets through the real public rasterizer preflight
 
 it('reports the final candidate layout and fitted pixels instead of measuring a second layout in the caller', async () => {
   const { rasterizer } = fakeRasterizer();
-  const result = await renderLocalLook(
+  const result = await renderDetached(
     request(
       `
     <Frame id="page" x={-120} y={-40} w={100} h={30} layout="column" padding={0} gap={0} wSizing="fixed">
@@ -739,7 +742,7 @@ it('reports the final candidate layout and fitted pixels instead of measuring a 
 it('reports overlapping roots from settled geometry without another document action', async () => {
   const actions = vi.spyOn(WorkspaceActionRunner.prototype, 'run');
   try {
-    const result = await renderLocalLook(request(
+    const result = await renderDetached(request(
       `<Frame id="outer" x={30} y={40} w={100} h={100} layout="column" padding={0} gap={0}>
         <Rect id="before" w={20} h={30} ${RED} />
         <Rect id="nested" x={0} y={0} w={20} h={20} ${RED} />
@@ -756,7 +759,7 @@ it('reports overlapping roots from settled geometry without another document act
 
 it('keeps adjacent auto-layout sections separated in one look', async () => {
   const { rasterizer } = fakeRasterizer();
-  const result = await renderLocalLook(
+  const result = await renderDetached(
     {
       op: 'render',
       documentId: 'doc',
@@ -791,7 +794,7 @@ it.each([{ rootIds: ['a', 'b'] }, { rootIds: ['b'] }])(
   'preserves nested parent placement when looking at $rootIds',
   async ({ rootIds }) => {
     const { rasterizer, rasterize } = fakeRasterizer();
-    const result = await renderLocalLook(
+    const result = await renderDetached(
       request(
         `
     <Frame id="outer" x={100} y={200} w={200} h={200}>
@@ -829,7 +832,7 @@ it.each([{ rootIds: ['a', 'b'] }, { rootIds: ['b'] }])(
 
 it('carries nested selection bounds through a rotated ancestor', async () => {
   const { rasterizer } = fakeRasterizer();
-  const result = await renderLocalLook(
+  const result = await renderDetached(
     request(
       `
     <Frame id="outer" x={100} y={200} w={200} h={200} rotation={90}>
@@ -857,7 +860,7 @@ it('carries nested selection bounds through a rotated ancestor', async () => {
 
 it('keeps independent context roots in their own world positions', async () => {
   const { rasterizer, rasterize } = fakeRasterizer();
-  const result = await renderLocalLook(
+  const result = await renderDetached(
     request(
       `
     <Frame id="left" x={100} y={200} w={100} h={100} layout="column" gap={0} padding={0}>
@@ -893,7 +896,7 @@ it.each(['row', 'column'] as const)(
   'renders authored Hug/Fill with the canvas runtime rules in a %s',
   async (layout) => {
     const { rasterizer, rasterize } = fakeRasterizer();
-    const result = await renderLocalLook(
+    const result = await renderDetached(
       request(
         `<Frame id="outer" w={400} h={200} layout="row" wSizing="fixed" hSizing="fixed" padding={0} gap={0} ${RED}>
         <Frame id="card" w={400} h={200} layout="${layout}" wSizing="fixed" hSizing="hug" sizeH="fill" padding={0} gap={0} ${RED}>
@@ -929,7 +932,7 @@ it('records starts before a blocked image read and keeps resource payloads out o
     release = resolve;
   });
   const read = vi.fn(() => image);
-  const pending = renderLocalLook(
+  const pending = renderDetached(
     request(`<Image id="image" w={20} h={20} src="private://secret" />`, [
       'image',
     ]),
@@ -977,7 +980,7 @@ it('a throwing request observer cannot change rendering', async () => {
   const { rasterizer } = fakeRasterizer();
   expect(
     (
-      await renderLocalLook(
+      await renderDetached(
         request(`<Rect id="r" w={20} h={20} ${RED} />`, ['r']),
         {
           provider: fixedGlyphProvider,
@@ -996,6 +999,7 @@ it('a throwing request observer cannot change rendering', async () => {
 it('carries the programs the look uses and reports each one the session could not draw', async () => {
   const { rasterizer: inner, rasterize } = fakeRasterizer();
   const rasterizer = {
+    exportFile: noExport,
     rasterize: async (input: SceneRasterizerRequestV1) => {
       const result = await inner.rasterize(input);
       if (!result.ok) return result;
@@ -1012,7 +1016,7 @@ it('carries the programs the look uses and reports each one the session could no
       };
     },
   };
-  const result = await renderLocalLook(
+  const result = await renderDetached(
     {
       ...request('', ['card']),
       crystal: `<Crystal version="1">
@@ -1055,6 +1059,7 @@ const programFillAttr = (id: string) =>
 it('exposes a painter warning from a successful capture without claiming the program was not drawn', async () => {
   const { rasterizer: inner } = fakeRasterizer();
   const rasterizer = {
+    exportFile: noExport,
     rasterize: async (input: SceneRasterizerRequestV1) => {
       const result = await inner.rasterize(input);
       if (!result.ok) return result;
@@ -1078,7 +1083,7 @@ it('exposes a painter warning from a successful capture without claiming the pro
       };
     },
   };
-  const result = await renderLocalLook(
+  const result = await renderDetached(
     request(`<Rect id="card" w={20} h={20} ${RED} />`, ['card']),
     {
       provider: fixedGlyphProvider,
@@ -1097,7 +1102,7 @@ it('exposes a painter warning from a successful capture without claiming the pro
 
 it('reports a used program with no definition as not drawn', async () => {
   const { rasterizer } = fakeRasterizer();
-  const result = await renderLocalLook(
+  const result = await renderDetached(
     request(
       `<Rect id="card" x={0} y={0} w={20} h={20} ${programFillAttr('ghost')} />`,
       ['card'],
@@ -1135,7 +1140,7 @@ it('names each program past the program limit of a look as not drawn', async () 
         `    <Rect id="r${index}" x={${index}} y={0} w={1} h={1} ${programFillAttr(id)} />`,
     )
     .join('\n');
-  const result = await renderLocalLook(
+  const result = await renderDetached(
     {
       ...request('', ['card']),
       crystal: `<Crystal version="1">\n  <Programs>\n${programs}\n  </Programs>\n  <Page id="p1" name="Page">\n    <Frame id="card" x={0} y={0} w={300} h={10}>\n${rects}\n    </Frame>\n  </Page>\n</Crystal>`,
@@ -1169,12 +1174,12 @@ it.each([
 ])('renders on the canvas thread when the native worker %s, including callers without a signal', async (_case, answer) => {
   const { rasterizer, rasterize } = fakeRasterizer();
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-  const offThread = vi.fn<RenderLookOffThread>(async (_request, _editor, signal) => {
+  const offThread = vi.fn<RenderDetachedOffThread>(async (_request, _editor, signal) => {
     expect(signal.aborted).toBe(false);
     return answer();
   });
   try {
-    const result = await renderLocalLook(request(`<Frame id="r" w={2} h={2} ${RED}/>`, ['r']), {
+    const result = await renderDetached(request(`<Frame id="r" w={2} h={2} ${RED}/>`, ['r']), {
       provider: fixedGlyphProvider, rasterizer, images: async () => undefined, fonts: noFonts,
       renderOffThread: offThread,
     });

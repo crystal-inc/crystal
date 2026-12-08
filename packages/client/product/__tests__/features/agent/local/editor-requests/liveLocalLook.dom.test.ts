@@ -14,7 +14,9 @@ import { observeWorkspaceActions } from '@/features/editor/core/workspace/worksp
 import { createPageCanvasSession } from '@/features/editor/core/workspace/createPageCanvasSession';
 import { measureLocalGeometry, measureRevisionGeometry } from '@/features/agent/local/editor-requests/measureLocalGeometry';
 import { createIsolatedGeometrySession } from '@/features/agent/local/editor-requests/measureIsolatedGeometry';
-import { LOCAL_LOOK_MAX_NODES, renderLocalLook, renderLookRequest } from '@/features/agent/local/editor-requests/renderLocalLook';
+import { renderLookRequest } from '@/features/agent/local/editor-requests/renderLookRequest';
+import { renderDetached } from '@/features/detached-render/renderDetached';
+import { DETACHED_RENDER_MAX_NODES } from '@/features/detached-render/detachedRenderLimits';
 import { handleLocalAgentEditorRequest, type LocalAgentEditorRequestDeps } from '@/features/agent/local/editor-requests/handleLocalAgentEditorRequest';
 import {
   fakeRasterizer,
@@ -83,7 +85,7 @@ async function fixture(workspace?: WorkspaceDoc) {
     },
   );
   const { rasterizer, rasterize } = fakeRasterizer();
-  const request: Parameters<typeof renderLocalLook>[0] = {
+  const request: Parameters<typeof renderLookRequest>[0] = {
     op: 'render' as const,
     documentId: doc.id,
     pageId: page.id,
@@ -104,7 +106,7 @@ async function fixture(workspace?: WorkspaceDoc) {
     settleApplied,
     rasterize,
     render: (signal?: AbortSignal) =>
-      renderLocalLook(request, {
+      renderDetached(request, {
         provider: fixedGlyphProvider,
         rasterizer,
         images: async () => undefined,
@@ -1282,7 +1284,7 @@ it('stops reading an oversized live frame at each request limit and counts repea
     const addChildren = (start: number, end: number) => f.graph.batchUpdate(() => {
       for (let i = start; i < end; i++) f.graph.addNode({ ...rect, id: 'rect-' + i }, 'root');
     });
-    addChildren(0, LOCAL_LOOK_MAX_NODES - 1);
+    addChildren(0, DETACHED_RENDER_MAX_NODES - 1);
     const graphRead = vi.spyOn(f.graph, 'getNode');
     try {
       const revision = f.doc.getRevision();
@@ -1292,9 +1294,9 @@ it('stops reading an oversized live frame at each request limit and counts repea
       expect(graphRead.mock.calls.some(([id]) => id.startsWith('rect-'))).toBe(false);
       expect(agentSceneSourceMatcher(session, smallScope).matches()).toBe(false);
       expect(graphRead.mock.calls.some(([id]) => id.startsWith('rect-'))).toBe(false);
-      expect(revisionSceneSource(session, revision, ['root', 'root'], 'exact', LOCAL_LOOK_MAX_NODES)
-        .matchingNodes()?.size).toBe(LOCAL_LOOK_MAX_NODES);
-      addChildren(LOCAL_LOOK_MAX_NODES - 1, LOCAL_LOOK_MAX_NODES);
+      expect(revisionSceneSource(session, revision, ['root', 'root'], 'exact', DETACHED_RENDER_MAX_NODES)
+        .matchingNodes()?.size).toBe(DETACHED_RENDER_MAX_NODES);
+      addChildren(DETACHED_RENDER_MAX_NODES - 1, DETACHED_RENDER_MAX_NODES);
       f.request.crystal = print(fromWorkspace(f.doc));
       f.request.revision = f.doc.getRevision();
       graphRead.mockClear();
@@ -1311,7 +1313,7 @@ it.each(['yjs', 'compact'] as const)('declines both cached scene proofs during a
     const scope = prepareRasterSceneScope(fromWorkspace(f.doc), f.request);
     const matchers = [
       agentSceneSourceMatcher(canvas, scope),
-      revisionSceneSource(canvas, f.doc.getRevision(), f.request.rootIds, 'exact', LOCAL_LOOK_MAX_NODES),
+      revisionSceneSource(canvas, f.doc.getRevision(), f.request.rootIds, 'exact', DETACHED_RENDER_MAX_NODES),
     ];
     for (const matcher of matchers) expect(matcher.matches()).toBe(true);
     f.graph.batchUpdate(() => {
@@ -1367,13 +1369,14 @@ it.each([true, false])('renders a small helper snapshot independently of the vis
     if (withRevision) f.request.revision = f.doc.getRevision();
     const isolated = fakeRasterizer();
     const signal = new AbortController().signal;
-    const result = await renderLocalLook(f.request, {
+    const result = await renderDetached(f.request, {
       get provider(): never { throw new Error('consulted live text measurement'); },
       get liveCanvas(): never { throw new Error('consulted visible canvas'); },
       get rasterizer(): never { throw new Error('used visible renderer'); },
       images: async () => undefined, fonts: noFonts, signal,
       renderOffThread(request, editor) {
         f.graph.updateComponent('root', 'transform', { x: 80 });
+        if (request.op !== 'render') throw new Error('expected a look');
         return renderLookRequest(request, {
           rasterizer: isolated.rasterizer, signal, images: editor.images, loadFonts: async (usages) => editor.residentFonts(usages),
           pngComposer: { compose: f.compose },
@@ -1395,10 +1398,11 @@ it('performs the complete cold render of a large older request without consultin
     f.graph.updateComponent('root', 'transform', { x: 80 });
     const isolated = fakeRasterizer();
     const signal = new AbortController().signal;
-    const result = await renderLocalLook(f.request, {
+    const result = await renderDetached(f.request, {
       provider: fixedGlyphProvider, rasterizer: fakeRasterizer().rasterizer,
       liveCanvas: f.view.session, images: async () => undefined, fonts: noFonts, signal,
       renderOffThread(request, editor) {
+        if (request.op !== 'render') throw new Error('expected a look');
         return renderLookRequest(request, {
           rasterizer: isolated.rasterizer, signal,
           images: editor.images, loadFonts: async (usages) => editor.residentFonts(usages), pngComposer: { compose: f.compose },

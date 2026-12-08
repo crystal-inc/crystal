@@ -3,7 +3,7 @@ import { fontTupleKey } from '@repo/engine/nodes';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { bootstrapBundledFonts } from '@/features/editor/core/fonts/bootstrapBundledFonts';
 import { editorPreviewFontSource } from '@/features/workspace-preview/generation/previewFontSource';
-import { getWorkspaceDocumentImageReader } from '@/features/workspace-runtime/workspaceDocumentReferences';
+import { readWorkspaceDocumentImage } from '@/features/workspace-runtime/workspaceDocumentReferences';
 import type { PagePreviewMainResources } from './localPagePreviewBaker';
 import {
   pagePreviewFontFaceKey,
@@ -19,7 +19,6 @@ import { loadPagePreviewWasm } from './pagePreviewWasm';
 export function createPagePreviewMainResources(
   doc: WorkspaceDoc,
 ): PagePreviewMainResources {
-  const reader = getWorkspaceDocumentImageReader(doc);
   return {
     loadWasm: loadPagePreviewWasm,
     async bundledFonts() {
@@ -80,6 +79,6 @@ export function createPagePreviewMainResources(
       }
       return faces;
     },
-    image: (key) => (reader ? reader(key) : doc.loadImage(key)),
+    image: (key) => readWorkspaceDocumentImage(doc, key),
   };
 }

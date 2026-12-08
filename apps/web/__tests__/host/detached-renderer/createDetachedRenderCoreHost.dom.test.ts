@@ -1076,7 +1076,9 @@ describe('detached render-core host through Full readiness', () => {
 
     for (const [rootId, options] of [
       ['foreign', valid],
-      ['first', { ...valid, format: 'jpg' as const }],
+      // A raster file keeps the viewport contract whatever its format; a PDF keeps its framing.
+      ['first', { ...valid, format: 'jpg' as const, scale: 1 }],
+      ['first', { format: 'pdf' as const, scale: 2, contentsOnly: true }],
       ['first', { ...valid, scale: 1 }],
       ['first', { ...valid, contentsOnly: true }],
       ['first', { ...valid, bounds: { width: 10, height: 4.5 } }],

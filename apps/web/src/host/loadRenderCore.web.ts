@@ -25,6 +25,7 @@ import { registerFont as pushFont } from '@repo/renderer/render-core/channels/re
 import {
   createRenderCoreTextLayoutMetricsTransport,
   createRenderCoreTextLayoutSnapshotTransport,
+  createRenderCoreTextOutlinesTransport,
 } from '@repo/renderer/render-core/readback/TextLayoutMetricsChannel';
 import {
   createGpuTimingChannel,
@@ -229,6 +230,14 @@ export interface RenderCoreModule {
     revision: number,
   ) => number;
   _text_layout_payload_snapshot_len: () => number;
+  _text_layout_payload_outlines: (
+    ptr: number,
+    len: number,
+    boxW: number,
+    boxH: number,
+    revision: number,
+  ) => number;
+  _text_layout_payload_outlines_len: () => number;
   // Addressed, resumable raster-export channel.
   _export_node: (
     id: number,
@@ -1221,6 +1230,7 @@ export async function loadRenderCore(
     // its own fonts land in — the one that also paints.
     textLayoutMetrics: createRenderCoreTextLayoutMetricsTransport(module),
     textLayoutSnapshot: createRenderCoreTextLayoutSnapshotTransport(module),
+    textOutlines: createRenderCoreTextOutlinesTransport(module),
     sampleFrame: (width: number, height: number) => {
       if (width <= 0 || height <= 0) return null;
       const ptr = module._sample_pixels(0, 0, width, height);

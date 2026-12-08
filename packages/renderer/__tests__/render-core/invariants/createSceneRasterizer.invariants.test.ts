@@ -26,6 +26,16 @@ import {
   readinessStateMachineArb,
   selectedRootOrderArb,
 } from './_sceneRasterizerArbitraries';
+import type {
+  ExportNodeOptions,
+  RasterExportNodeOptions,
+} from '../../../src/render-core/readback/ExportChannel';
+
+/** A look exports raster roots only; narrows an export call's options to them. */
+function raster(options: ExportNodeOptions): RasterExportNodeOptions {
+  if (options.format === 'pdf') throw new Error('expected a raster export');
+  return options;
+}
 
 const textEncoder = new TextEncoder();
 
@@ -237,7 +247,7 @@ it.prop([cumulativeRootPngBudgetArb], { numRuns: 48 })(
         capture: {
           exportChannel: {
             exportNode: ((rootId, options) => {
-              const limits = options.limits;
+              const limits = raster(options).limits;
               if (
                 limits?.maxBytes === undefined ||
                 limits.maxMs === undefined ||

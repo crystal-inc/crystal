@@ -25,13 +25,13 @@ import {
   sceneFontUsages,
   substitutedTextIds,
   type SceneFonts,
-} from './sceneFonts';
+} from '@/features/detached-render/scene/sceneFonts';
 import {
   createRetainedGeometryScene,
   type GeometrySceneOutcome,
 } from './retainedGeometryScene';
 export { LocalAgentEditorRequestError };
-export type { LocalEditorFontFace, SceneFonts } from './sceneFonts';
+export type { LocalEditorFontFace, SceneFonts } from '@/features/detached-render/scene/sceneFonts';
 
 /** The same bounds as the server's renderer-crystal-geometry. */
 export const LOCAL_GEOMETRY_LIMITS = {

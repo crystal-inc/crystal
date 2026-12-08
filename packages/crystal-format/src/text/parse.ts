@@ -8,12 +8,13 @@ import { sameCanonical } from '../model/canonical';
 import { canonicalNumber, canonicalizeValue } from '../model/numbers';
 import { programsById } from '../model/programs';
 import { nodeTypeForTag } from '../model/tags';
-import type { CrystalAttrValue, CrystalAttrs, CrystalDocument, CrystalNode, CrystalTextDoc, CrystalThemeGroup, CrystalTokenSet, CrystalTheme } from '../model/types';
+import type { CrystalAttrValue, CrystalAttrs, CrystalDocument, CrystalNode, CrystalPage, CrystalTextDoc, CrystalThemeGroup, CrystalTokenSet, CrystalTheme } from '../model/types';
 import { emptyTextDoc, parseRichText } from './richText';
 import { lineColumn, readTag, skipComment, type TagToken } from './tokenizer';
 import { PROGRAM_ATTRS, parseProgramBody, programFromParts, type ProgramBodyResult } from './programsSection';
 import { parseTokenBody } from './tokensSection';
 import { INLINE_TEXT_FIELDS, lowerInlineReferences } from './inlineReferences';
+import { LIBRARY_PAGE_NAME } from '@repo/workspace';
 import { lowerCompositeReferences } from './compositeReferences';
 import { createTextTokenContext } from './tokenContext';
 
@@ -96,7 +97,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
   const themeGroups: CrystalThemeGroup[] = [];
   const programs: ProgramDefinition[] = [];
   const seenProgramIds = new Set<string>();
-  const pages: { id: string; name: string }[] = [];
+  const pages: CrystalPage[] = [];
   const stack: Frame[] = [];
   const seenIds = new Set<string>();
   const compositeNodes = new Map<string, { attrs: CrystalAttrs; position: number }>();
@@ -404,6 +405,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
           closeTo((f) => f.kind === 'themeGroup', tag);
           break;
         case 'Page':
+        case 'Components':
           closeTo((f) => f.kind === 'page', tag);
           break;
         default: {
@@ -529,6 +531,19 @@ export function parse(text: string, options: ParseOptions): ParseResult {
         // A role this reader does not know is an ordinary page, as a newer file may carry one.
         const role = str(tag, 'role');
         pages.push({ id, name: str(tag, 'name') ?? 'Page', ...(role === 'library' ? { role } : {}) });
+        produced += 1;
+        if (tag.kind === 'open') stack.push({ kind: 'page', pageId: id });
+        break;
+      }
+      case 'Components': {
+        // The agent view's form of the document's library page (see `pageWrapper`).
+        if (inFragment) report('structure', '<Components> inside a fragment', tag.start);
+        else {
+          const top = stack[stack.length - 1];
+          if (!top || top.kind !== 'crystal') report('structure', '<Components> must be directly under <Crystal>', tag.start);
+        }
+        const id = str(tag, 'id') ?? generateId();
+        pages.push({ id, name: LIBRARY_PAGE_NAME, role: 'library' });
         produced += 1;
         if (tag.kind === 'open') stack.push({ kind: 'page', pageId: id });
         break;

@@ -9,7 +9,7 @@ import type {
   CandidateRenderDiagnosticV1,
   CandidateRenderRootSelectionV1,
 } from './candidateRenderContracts';
-import type { RasterExportNodeOptions } from './readback/ExportChannel';
+import type { ExportNodeOptions } from './readback/ExportChannel';
 import type { FrozenSceneResourceSourceV1 } from './SceneResourceSource';
 import type { SceneRasterizerViewportV1 } from './SceneRasterizer';
 import type { CandidateRenderGeometryResultV1 } from './candidateRenderGeometry';
@@ -86,9 +86,10 @@ export interface SceneRasterizerComposeResultV1 {
 }
 
 export interface SceneRasterizerExportChannelV1 {
+  /** A selected root as PNG (a look's parts, or a file), JPG or PDF (a file). */
   exportNode(
     nodeId: string,
-    options: RasterExportNodeOptions,
+    options: ExportNodeOptions,
   ): ExportResult | Promise<ExportResult>;
 }
 
