@@ -1,4 +1,5 @@
 import { defineConfig } from 'vitest/config';
+import { testTimeouts } from '@repo/vitest-config';
 import { resolve } from 'node:path';
 // Bundle this TypeScript helper with the config instead of externalizing it to Node.
 import { viteExtensions } from '../../packages/tooling/platform-resolution/src/index';
@@ -26,6 +27,7 @@ export default defineConfig({
         resolve: resolution,
         test: {
           name: 'unit',
+          ...testTimeouts,
           environment: 'node',
           include: ['__tests__/**/*.test.ts'],
         },
@@ -35,6 +37,7 @@ export default defineConfig({
         resolve: resolution,
         test: {
           name: 'dom',
+          ...testTimeouts,
           environment: 'jsdom',
           setupFiles: [
             '../../packages/client/product/__tests__/_setup/webLocks.ts',

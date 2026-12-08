@@ -34,9 +34,9 @@ test("root package exposes only the supported E2E responsibilities", () => {
 
 test("E2E package owns the public CLI and low-level target runners", () => {
   assert.deepEqual(readScripts("testing/e2e/package.json"), {
-    check: "pnpm check-types && pnpm test:unit",
+    check: "pnpm check-types && pnpm test",
     "check-types": "tsc --noEmit",
-    "test:unit": 'tsx --test "__tests__/**/*.test.ts"',
+    test: 'tsx --test "__tests__/**/*.test.ts"',
     "e2e:web": "tsx cli/main.ts web",
     "e2e:web:suite": "tsx cli/main.ts web --suite",
     "e2e:macos": "tsx cli/main.ts macos",

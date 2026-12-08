@@ -128,9 +128,10 @@ describe('useEditSelection', () => {
   it('skips empty and equal-value requests before a real single-target write', async () => {
     const { doc, wrapper } = await setup();
     const baseline = doc.undo.undoStackLength;
+    const noIds: readonly string[] = [];
     const { result, rerender } = renderHook(
       (ids: readonly string[]) => useHarness(ids),
-      { wrapper, initialProps: [] },
+      { wrapper, initialProps: noIds },
     );
 
     await act(async () => {

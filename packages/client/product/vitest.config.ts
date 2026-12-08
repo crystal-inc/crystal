@@ -4,6 +4,7 @@ import {
   documentPreviewPrebundle,
 } from './scripts/document-preview-assets.ts';
 import { defineConfig } from 'vitest/config';
+import { excludeVendor, testTimeouts } from '@repo/vitest-config';
 import { resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
 import { previewNetworkCommands } from './__tests__/_setup/previewNetwork';
@@ -13,11 +14,6 @@ const include = ['__tests__/**/*.test.{ts,tsx}'];
 const typesInclude = ['__tests__/**/*.types.test.ts'];
 const includeProfilerBenchmarks =
   typeof (globalThis as { gc?: unknown }).gc === 'function';
-// Every project sets its own `exclude`, which REPLACES vitest's default rather
-// than extending it — so the node_modules skip has to be restated. Without it
-// symlinked workspace dependencies get collected and
-// their suites run here, under this package's setup files.
-const excludeVendor = ['**/node_modules/**', '**/dist/**'];
 const aliasResolve = {
   dedupe: ['react', 'react-dom'],
   alias: {
@@ -38,7 +34,7 @@ export default defineConfig({
         test: {
           name: 'unit',
           environment: 'node',
-          testTimeout: 20_000,
+          ...testTimeouts,
           include,
           exclude: [
             ...excludeVendor,
@@ -66,7 +62,7 @@ export default defineConfig({
               test: {
                 name: 'profiler-bench',
                 environment: 'node',
-                testTimeout: 20_000,
+                ...testTimeouts,
                 include: ['__tests__/**/*.bench.test.ts'],
                 exclude: excludeVendor,
               },
@@ -84,7 +80,7 @@ export default defineConfig({
           // the only ones left on vitest's 5s default — which a busy machine
           // running the whole project at once can cross without anything
           // actually being wrong.
-          testTimeout: 20_000,
+          ...testTimeouts,
           // `.tsx` for component tests, `.ts` for a test that needs browser
           // globals without rendering anything — the suffix says which
           // ENVIRONMENT a file needs, and the extension says whether it has JSX.
@@ -113,6 +109,7 @@ export default defineConfig({
         worker: { format: 'es' },
         test: {
           name: 'accessibility-browser',
+          ...testTimeouts,
           include: ['__tests__/**/*.browser.test.ts'],
           exclude: excludeVendor,
           browser: {

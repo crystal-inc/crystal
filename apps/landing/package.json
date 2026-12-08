@@ -46,6 +46,7 @@
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "1.54.3",
+    "@repo/vitest-config": "workspace:*",
     "@testing-library/react": "catalog:testing",
     "@testing-library/user-event": "^14.6.7",
     "@types/node": "^24.12.0",

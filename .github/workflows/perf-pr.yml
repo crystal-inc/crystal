@@ -26,22 +26,21 @@ concurrency:
 permissions:
   contents: read
 
-# While automatic perf runs are paused, the existing perf-timing label opts a PR
-# into both the work counters and the paired timing run.
+# The work counters run on every ready pull request that touches the code they
+# measure (paused until the repository is public: remove `false &&` to enable).
+# The paired timing run stays opt-in through the perf-timing label.
 jobs:
   bench:
     permissions:
       contents: read
       pull-requests: write
-    # Label-only events normally must not repeat the full counters benchmark.
-    # Enable both checks when opting in or lifting the explicit opt-out.
-    if: &perf-enabled >-
+    # Label events repeat the counters only when lifting the explicit opt-out.
+    if: >-
+      false &&
       github.event.pull_request.draft == false &&
-      contains(github.event.pull_request.labels.*.name, 'perf-timing') &&
       !contains(github.event.pull_request.labels.*.name, 'disable-perf-ci') &&
       (
         (github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
-        (github.event.action == 'labeled' && github.event.label.name == 'perf-timing') ||
         (github.event.action == 'unlabeled' && github.event.label.name == 'disable-perf-ci')
       )
     runs-on: ubuntu-latest
@@ -254,7 +253,16 @@ jobs:
   # a stored baseline compares different machines/days, invalid for a
   # millisecond (see the @repo/perf README's "Why counters, not timings").
   timing:
-    if: *perf-enabled
+    # Opt-in: a wall-clock comparison on shared runners is a human signal, not a gate.
+    if: >-
+      github.event.pull_request.draft == false &&
+      contains(github.event.pull_request.labels.*.name, 'perf-timing') &&
+      !contains(github.event.pull_request.labels.*.name, 'disable-perf-ci') &&
+      (
+        (github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
+        (github.event.action == 'labeled' && github.event.label.name == 'perf-timing') ||
+        (github.event.action == 'unlabeled' && github.event.label.name == 'disable-perf-ci')
+      )
     permissions:
       contents: read
       pull-requests: write

@@ -3257,7 +3257,7 @@ it.each(
     if (action === 'preset') {
       await user.keyboard('f');
       await user.click(
-        await screen.findByRole('button', { name: 'Phone', exact: true, expanded: false }),
+        await screen.findByRole('button', { name: 'Phone', expanded: false }),
       );
     }
     let release!: () => void;
@@ -4842,7 +4842,7 @@ it('explains Main-only Tokens during Side maximize and authors only Main after t
     const unavailableMessage =
       'Tokens belong to Main. Restore the split to edit tokens.';
     const unavailable = await screen.findByText(unavailableMessage);
-    const notice = unavailable.closest('[role="status"]');
+    const notice = unavailable.closest<HTMLElement>('[role="status"]');
     if (!notice) throw new Error('Expected the pinned Tokens status');
     await user.click(
       within(notice).getByRole('button', {

@@ -17,6 +17,8 @@ export default async function createRenderCore() {
     _measure_text_layout_metrics_len() { return 0; },
     _measure_text_layout_snapshot() { return 0; },
     _measure_text_layout_snapshot_len() { return 0; },
+    _measure_text_layout_outlines() { return 0; },
+    _measure_text_layout_outlines_len() { return 0; },
   };
 }
 `;
