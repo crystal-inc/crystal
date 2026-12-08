@@ -240,7 +240,10 @@ describe('Dashboard page', () => {
     expect(
       within(actions).getByRole('button', { name: /Import a file/ }),
     ).toBeTruthy();
-    expect(within(actions).getByText('Figma, .crystal, web')).toBeTruthy();
+    expect(within(actions).getByText('Figma, .crystal')).toBeTruthy();
+    expect(
+      within(actions).getByRole('button', { name: /Import from web/ }),
+    ).toBeTruthy();
 
     const sidebar = await screen.findByRole('navigation', {
       name: 'Dashboard navigation',

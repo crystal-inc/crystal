@@ -1,12 +1,16 @@
 import { useState } from 'react';
 import {
+  ImportFromWebButton,
+  type WebImportTriggerProps,
+} from '@/features/web-import';
+import {
   CreateProjectAction,
   useProjectCreationTeam,
 } from '../../projects/create-project/CreateProjectAction';
 import { ActionTile } from '../../shared/ActionTile';
 import { NewWorkspaceButton } from '../../shell/NewWorkspaceButton';
 import { DashboardSection } from './DashboardSection';
-import { ImportMenuPopover } from './BarImportMenu';
+import { ImportMenuPopover, useImportDestination } from './BarImportMenu';
 
 const HOME_ROUTE = { screen: 'dashboard' } as const;
 
@@ -27,8 +31,9 @@ export function QuickActions() {
         </li>
         <NewProjectTile />
         <li className='min-w-0'>
-          <ImportTile />
+          <ImportFileTile />
         </li>
+        <ImportFromWebTile />
       </ul>
     </DashboardSection>
   );
@@ -52,20 +57,49 @@ function NewProjectTile() {
   );
 }
 
-function ImportTile() {
+function ImportFileTile() {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   return (
     <>
       <ActionTile
         label='Import a file'
-        description='Figma, .crystal, web'
+        description='Figma, .crystal'
         aria-haspopup='dialog'
         aria-expanded={anchor !== null}
         onClick={(event) => setAnchor(anchor ? null : event.currentTarget)}
       />
       {anchor ? (
-        <ImportMenuPopover anchor={anchor} onClose={() => setAnchor(null)} />
+        <ImportMenuPopover
+          anchor={anchor}
+          web={false}
+          onClose={() => setAnchor(null)}
+        />
       ) : null}
     </>
+  );
+}
+
+/** Web import as a tile of its own: it opens the website dialog straight away, into Drafts. */
+function ImportFromWebTile() {
+  const { target, openEditor } = useImportDestination();
+  return (
+    <ImportFromWebButton
+      location={target.location}
+      onImported={openEditor}
+      Trigger={ImportFromWebTileButton}
+    />
+  );
+}
+
+function ImportFromWebTileButton(trigger: WebImportTriggerProps) {
+  return (
+    <li className='min-w-0'>
+      <ActionTile
+        {...trigger}
+        label='Import from web'
+        description='Turn a live page into a design'
+        aria-haspopup='dialog'
+      />
+    </li>
   );
 }
