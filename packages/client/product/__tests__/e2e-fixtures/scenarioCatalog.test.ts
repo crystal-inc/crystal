@@ -1124,7 +1124,7 @@ describe('scenarioCatalog', () => {
 
     // Cascade order is what the panel lists, and the panel selects the FIRST
     // Set — so Core being first is why a spec that only applies Tokens opens
-    // the panel already looking at the seventeen exemplars.
+    // the panel already looking at the type exemplars.
     expect(
       tokens.getSetOrder().map((id) => ({
         name: tokens.getSet(id)!.name,
