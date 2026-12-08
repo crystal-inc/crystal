@@ -199,7 +199,7 @@ impl RenderState {
         (self.screen.width(), self.screen.height())
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(feature = "metal", not(target_os = "emscripten")))]
     pub(crate) fn set_frame_viewport(
         &mut self,
         values: [f32; 6],
