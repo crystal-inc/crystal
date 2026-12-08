@@ -191,7 +191,7 @@ describe('Figma paint conversion', () => {
       [[4, 4], 'SQUARE', 'square'],
       [[5, 5], 'ARROW_LINES', 'butt'],
     ] as const) {
-      const source = [...dash];
+      const source: number[] = [...dash];
       const [stroke] = convertStrokes(
         [solid],
         2,

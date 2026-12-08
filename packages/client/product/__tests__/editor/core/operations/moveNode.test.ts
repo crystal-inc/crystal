@@ -5,7 +5,10 @@ import { useSceneStore } from '@/features/editor/core/stores/scene'
 import { createTestNode } from '@repo/engine/testing'
 import type { SceneGraph } from '@repo/engine/scene'
 
-vi.mock('@repo/engine/operations', () => ({
+// Partial: the workspace document imports other members of this module (e.g.
+// `EditIntentRejectedError`), so only the two calls under test are replaced.
+vi.mock('@repo/engine/operations', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@repo/engine/operations')>()),
   moveNodePreservingWorldPosition: vi.fn(),
   pruneEmptyAncestors: vi.fn(() => []),
 }))
