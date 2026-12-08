@@ -1,6 +1,13 @@
 # Weekly dependency updates, grouped so each ecosystem opens at most a couple
-# of pull requests a week. Security updates are not grouped and arrive as soon
-# as an advisory is published.
+# of pull requests a week. Packages that only work at matching versions move
+# together. A release is considered only after a cooldown (longer for majors),
+# which keeps out short-lived or compromised releases. Security updates are not
+# grouped, skip the cooldown, and arrive as soon as an advisory is published.
+#
+# Majors of the pnpm catalog islands (react-19, typescript-5, eslint-9, vite-*,
+# tailwind-4) and of the document format libraries are upgraded by hand: an
+# island is renamed with its major, and a format library needs a compatibility
+# plan for shipped clients. Their security alerts still show under Security.
 version: 2
 updates:
   - package-ecosystem: npm
@@ -8,33 +15,87 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    cooldown:
+      default-days: 7
+      semver-major-days: 30
     open-pull-requests-limit: 5
     commit-message:
       prefix: chore(deps)
     groups:
+      document-format:
+        patterns: ["yjs", "y-*", "prosemirror-*"]
+      tauri:
+        patterns: ["@tauri-apps/*"]
       npm-minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      - dependency-name: "react"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "react-dom"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/react*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "eslint"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@eslint/js"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "vite"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@vitejs/plugin-react"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "tailwindcss"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@tailwindcss/*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "y-*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "prosemirror-*"
+        update-types: ["version-update:semver-major"]
+      # Patched in patches/ for one exact version: a bump needs the patch remade
+      # with it, and the install refuses a patch that no longer applies.
+      - dependency-name: "yjs"
+      - dependency-name: "wawoff2"
+      - dependency-name: "@extend-ai/react-docx"
+      - dependency-name: "@extend-ai/react-xlsx"
 
   - package-ecosystem: cargo
     directories:
       - /packages/render-core
       - /apps/native/src-tauri
       - /packages/plugins/plugin-runtime-native
+    # Vendored crates are patched forks; their manifests are not ours to bump.
+    exclude-paths:
+      - "vendor/**"
     schedule:
       interval: weekly
       day: monday
+    cooldown:
+      default-days: 7
+      semver-major-days: 30
     open-pull-requests-limit: 5
     commit-message:
       prefix: chore(deps)
     groups:
+      # Pinned exactly and released together; one without the others breaks crash reports.
+      crash-reporting:
+        patterns: ["crash-handler", "minidumper*"]
+      skia:
+        patterns: ["skia-*"]
+      objc2:
+        patterns: ["objc2*"]
+      tauri:
+        patterns: ["tauri*"]
       cargo-minor-and-patch:
         update-types: [minor, patch]
 
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: chore(ci)
     groups:

@@ -1,0 +1,5 @@
+rules:
+  archived-uses:
+    ignore:
+      # Replaced by cla-assistant.io once the repository is public (see cla.yml).
+      - cla.yml
