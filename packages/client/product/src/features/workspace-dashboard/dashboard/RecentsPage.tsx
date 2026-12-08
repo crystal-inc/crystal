@@ -1,8 +1,5 @@
-import {
-  useCatalogNavigation,
-  useCurrentTeam,
-  useRecentWorkspaces,
-} from '@/features/workspace-catalog';
+import { useCatalogNavigation } from '@/features/workspace-catalog';
+import { useAllRecentWorkspaces } from './queries/useAllRecentWorkspaces';
 import { CollectionPage } from '../workspace-collection/collection-page';
 import { CollectionError } from '../workspace-collection/CollectionError';
 import { CollectionEmpty } from '../workspace-collection/CollectionEmpty';
@@ -17,13 +14,12 @@ const TITLE = 'Recents';
  * screen's Recents band pages through.
  */
 export function RecentsPage() {
-  const current = useCurrentTeam();
-  const recent = useRecentWorkspaces(current.data?.id ?? null);
+  const recent = useAllRecentWorkspaces();
   const { navigate } = useCatalogNavigation();
   return (
     <CollectionPage.Frame aria-label='Recent files'>
       <CollectionPage.Content>
-        {current.isPending || recent.isPending ? (
+        {recent.isPending ? (
           <CollectionLoading name={TITLE} />
         ) : recent.isError ? (
           <CollectionError

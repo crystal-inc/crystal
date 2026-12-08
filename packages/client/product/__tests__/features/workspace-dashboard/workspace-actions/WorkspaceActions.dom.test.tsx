@@ -109,6 +109,14 @@ function workspace(
   };
 }
 
+const defaultTeam = {
+  id: fakeTeamId,
+  name: 'Default',
+  createdBy: fakeUserId,
+  createdAt: 1,
+  updatedAt: 1,
+};
+
 function createStatefulCatalog(options: {
   projects?: Project[];
   workspaces: WorkspaceSummary[];
@@ -164,17 +172,21 @@ function createStatefulCatalog(options: {
       readAsset: async () => null,
       subscribe: () => () => undefined,
     },
-    listTeams: vi.fn(async () => []),
+    listTeams: vi.fn(async () => [
+      {
+        ...defaultTeam,
+        description: null,
+        avatar: null,
+        authority: 'local' as const,
+        role: null,
+        contentAccess: null,
+        capabilities: null,
+      },
+    ]),
     setCurrentTeam: vi.fn(async () => undefined),
     getWorkspace: vi.fn(async () => null),
     getLocalIdentity: vi.fn(async () => ({ userId: fakeUserId })),
-    getCurrentTeam: vi.fn(async () => ({
-      id: fakeTeamId,
-      name: 'Default',
-      createdBy: fakeUserId,
-      createdAt: 1,
-      updatedAt: 1,
-    })),
+    getCurrentTeam: vi.fn(async () => defaultTeam),
     listProjects: vi.fn(async (teamId) =>
       projects.filter((item) => item.teamId === teamId),
     ),

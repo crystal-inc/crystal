@@ -15,7 +15,10 @@ export { createHostedCatalogTransport } from './hostedCatalogTransport';
 export { useCurrentTeam } from './queries/useCurrentTeam';
 export { useProjects } from './queries/useProjects';
 export { useRecentWorkspaces } from './queries/useRecentWorkspaces';
-export { useWorkspaceCollection } from './queries/useWorkspaceCollection';
+export {
+  useWorkspaceCollection,
+  useWorkspaceCollections,
+} from './queries/useWorkspaceCollection';
 export { useWorkspaceSummary } from './queries/useWorkspaceSummary';
 export { useTabWorkspaceOptions } from './queries/useTabWorkspaceOptions';
 export { useCreateProjectMutation } from './mutations/useCreateProjectMutation';

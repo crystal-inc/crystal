@@ -91,7 +91,17 @@ function createFakeCatalog() {
       readAsset: async () => null,
       subscribe: () => () => undefined,
     },
-    listTeams: vi.fn(async () => []),
+    listTeams: vi.fn(async () => [
+      {
+        ...team,
+        description: null,
+        avatar: null,
+        authority: 'local' as const,
+        role: null,
+        contentAccess: null,
+        capabilities: null,
+      },
+    ]),
     setCurrentTeam: vi.fn(async () => undefined),
     getWorkspace: vi.fn(async () => null),
     getLocalIdentity: vi.fn(async () => identity),
@@ -300,13 +310,17 @@ describe('WorkspaceCatalogProvider', () => {
       createService(factory),
       <>
         <CatalogProbe />
-        <RequireWorkspaceCatalog failed={(error) => <p role='alert'>{error.message}</p>}>
+        <RequireWorkspaceCatalog
+          failed={(error) => <p role='alert'>{error.message}</p>}
+        >
           <CatalogReady />
         </RequireWorkspaceCatalog>
       </>,
     );
 
-    expect((await screen.findByRole('alert')).textContent).toContain('IndexedDB unavailable');
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'IndexedDB unavailable',
+    );
     expect(screen.getByText('Catalog absent')).toBeTruthy();
     expect(screen.queryByText('Catalog ready')).toBeNull();
     expect(screen.getAllByRole('alert')).toHaveLength(1);

@@ -186,6 +186,34 @@ describe('Dashboard page', () => {
     expect(back.disabled).toBe(false);
   });
 
+  it('lists every opened file in Recents, drafts included, while a team is selected', async () => {
+    const fake = createFakeWorkspaceCatalog();
+    fake.catalog.listTeams = vi.fn(async () => [
+      {
+        ...fake.team,
+        description: null,
+        avatar: null,
+        authority: 'local' as const,
+        role: null,
+        contentAccess: null,
+        capabilities: null,
+      },
+    ]);
+    fake.catalog.listWorkspaces = vi.fn(async (query) =>
+      query.kind !== 'recent'
+        ? []
+        : query.teamId === fake.team.id
+          ? [workspace('team-file', 'Team file')]
+          : [workspace('opened-draft', 'Opened draft')],
+    );
+
+    renderDashboard(fake.catalog);
+
+    const recents = await screen.findByRole('region', { name: 'Recents' });
+    expect(await within(recents).findByText('Opened draft')).toBeTruthy();
+    expect(within(recents).getByText('Team file')).toBeTruthy();
+  });
+
   it('keeps an empty collection visible with quick actions and project creation', async () => {
     const user = userEvent.setup();
     const fake = createFakeWorkspaceCatalog();

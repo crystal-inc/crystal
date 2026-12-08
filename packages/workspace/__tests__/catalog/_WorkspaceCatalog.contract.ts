@@ -5,6 +5,7 @@ import type {
   UserId,
   WorkspaceCatalog,
   WorkspaceId,
+  WorkspaceLocation,
   WorkspaceSummary,
 } from '../../src/catalog';
 
@@ -28,7 +29,6 @@ const userId = (value: string) => value as UserId;
 const teamId = (value: string) => value as TeamId;
 const projectId = (value: string) => value as ProjectId;
 const workspaceId = (value: string) => value as WorkspaceId;
-
 
 /**
  * Every workspace lives in a project, so a placement needs one. A case gets its
@@ -670,6 +670,62 @@ export function defineWorkspaceCatalogContract(
           [tiedExpected[0], 720],
           [tiedExpected[1], 720],
         ]);
+      });
+    });
+
+    it("carries the user's own last visit on every listing, not only Recent", async () => {
+      await withHarness(factory, 'visits', async ({ open }) => {
+        const catalog = await open();
+        const identity = await catalog.getLocalIdentity();
+        const team = await catalog.getCurrentTeam();
+        if (!team) throw new Error('Fixture requires a bootstrapped team');
+        const inProject = {
+          kind: 'project' as const,
+          teamId: team.id,
+          projectId: await ownProject(
+            catalog,
+            team.id,
+            identity.userId,
+            'visited-project',
+          ),
+        };
+        const create = (id: string, location: WorkspaceLocation) =>
+          catalog.createWorkspace({
+            id: workspaceId(id),
+            name: id,
+            location,
+            actorId: identity.userId,
+            at: 900,
+          });
+        const visited = await create('visited-project-file', inProject);
+        const unvisited = await create('unvisited-project-file', inProject);
+        const draft = await create('visited-draft', {
+          kind: 'draft',
+          userId: identity.userId,
+        });
+        await catalog.recordVisit(visited.id, identity.userId, 910);
+        await catalog.recordVisit(draft.id, identity.userId, 920);
+        await catalog.recordVisit(
+          visited.id,
+          userId(`other:${identity.userId}`),
+          990,
+        );
+
+        const lastOpened = (items: readonly WorkspaceSummary[]) =>
+          Object.fromEntries(items.map((item) => [item.id, item.lastOpenedAt]));
+        expect(
+          lastOpened(
+            await catalog.listWorkspaces({ kind: 'project', ...inProject }),
+          ),
+        ).toEqual({ [visited.id]: 910, [unvisited.id]: null });
+        expect(
+          lastOpened(
+            await catalog.listWorkspaces({
+              kind: 'drafts',
+              userId: identity.userId,
+            }),
+          ),
+        ).toMatchObject({ [draft.id]: 920 });
       });
     });
 
