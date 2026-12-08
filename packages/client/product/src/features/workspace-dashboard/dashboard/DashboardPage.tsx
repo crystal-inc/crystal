@@ -1,7 +1,4 @@
 import type { ReactNode } from 'react';
-import { useCurrentTeam } from '@/features/workspace-catalog';
-import { CollectionLoading } from '../workspace-collection/CollectionLoading';
-import { CollectionError } from '../workspace-collection/CollectionError';
 import { DashboardPrompt } from '../shared/prompt/DashboardPrompt';
 import { QuickActions } from './components/QuickActions';
 import { RecentSection } from './components/RecentSection';
@@ -14,26 +11,10 @@ import { RecentSection } from './components/RecentSection';
  * is on every dashboard screen.
  */
 export function DashboardPage() {
-  const current = useCurrentTeam();
-  if (current.isPending)
-    return (
-      <DashboardFrame>
-        <CollectionLoading name='Recents' />
-      </DashboardFrame>
-    );
-  if (current.isError)
-    return (
-      <DashboardFrame>
-        <CollectionError
-          title='Recents'
-          onRetry={() => void current.refetch()}
-        />
-      </DashboardFrame>
-    );
   return (
     <DashboardFrame>
       <DashboardPrompt />
-      <RecentSection teamId={current.data?.id ?? null} />
+      <RecentSection />
       <QuickActions />
     </DashboardFrame>
   );

@@ -228,7 +228,13 @@ function buildCatalogFacade(
 
     async listWorkspaces(query) {
       assertActive(destroyed);
-      return listWorkspaces(roots, query, previews, readVisitRegister);
+      return listWorkspaces(
+        roots,
+        query,
+        previews,
+        readVisitRegister,
+        readIdentity(roots.identity).userId,
+      );
     },
 
     async createProject(input) {
