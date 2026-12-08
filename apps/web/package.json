@@ -39,6 +39,7 @@
     "@eslint/js": "catalog:eslint-9",
     "@playwright/test": "1.60.0",
     "@repo/platform-resolution": "workspace:*",
+    "@repo/vitest-config": "workspace:*",
     "@repo/workspace": "workspace:*",
     "@rolldown/plugin-babel": "^0.2.0",
     "@tailwindcss/vite": "catalog:tailwind-4",

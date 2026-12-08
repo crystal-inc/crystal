@@ -107,6 +107,7 @@
     "@repo/document-ops": "workspace:*",
     "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
+    "@repo/vitest-config": "workspace:*",
     "@testing-library/dom": "catalog:testing",
     "@testing-library/react": "catalog:testing",
     "@testing-library/user-event": "catalog:testing",

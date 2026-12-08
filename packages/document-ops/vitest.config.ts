@@ -1,9 +1,9 @@
 import { defineConfig } from 'vitest/config';
+import { testTimeouts } from '@repo/vitest-config';
 
 export default defineConfig({
   test: {
-    testTimeout: 20_000,
-    hookTimeout: 30_000,
+    ...testTimeouts,
     include: ['__tests__/**/*.test.ts'],
     environment: 'node',
   },

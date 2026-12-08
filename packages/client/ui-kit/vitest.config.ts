@@ -1,19 +1,13 @@
 import { defineConfig } from 'vitest/config';
+import { testTimeouts, typecheckOnlyTests } from '@repo/vitest-config';
 
 export default defineConfig({
   test: {
-    testTimeout: 20_000,
-    hookTimeout: 30_000,
+    ...testTimeouts,
     root: '.',
     include: ['__tests__/**/*.test.{ts,tsx}'],
-    // *.types.test.ts files are typecheck-only (no runtime test blocks).
-    // See .oneagent/rules/testing-conventions.md for the file-name convention.
-    exclude: ['**/node_modules/**', '**/dist/**', '__tests__/**/*.types.test.ts'],
+    ...typecheckOnlyTests,
     environment: 'jsdom',
     globals: true,
-    typecheck: {
-      enabled: true,
-      include: ['__tests__/**/*.types.test.ts'],
-    },
   },
 });

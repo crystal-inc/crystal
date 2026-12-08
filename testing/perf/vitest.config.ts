@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 import { defineConfig } from 'vitest/config';
+import { testTimeouts } from '@repo/vitest-config';
 
 // `@repo/product` is consumed as SOURCE and imports itself through the `@` alias, so every
 // consumer has to supply it too (`apps/web`'s vite config does the same).
@@ -14,7 +15,7 @@ export default defineConfig({
     setupFiles: ['./src/env/setupEnv.ts'],
     // Sized for the tests that boot a real editor and build a scene in-process, and
     // set package-wide rather than per-file because which tests those are keeps moving.
+    ...testTimeouts,
     testTimeout: 30_000,
-    hookTimeout: 30_000,
   },
 });
