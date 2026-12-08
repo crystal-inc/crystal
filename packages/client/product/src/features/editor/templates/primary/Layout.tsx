@@ -120,6 +120,7 @@ import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerB
 import { RendererFatalOverlay } from '@/features/editor/ui/editor/components/RendererFatalOverlay';
 import { EditorLoadingSurface } from './EditorLoadingSurface';
 import { MainCanvasLoadingPlaceholder } from './MainCanvasLoadingPlaceholder';
+import { useCanvasLoadingPlaceholderLifted } from '@/features/editor/core/hooks/useRendererStatus';
 import { SplitPaneTile } from '@/features/editor/ui/editor/components/SplitPaneTile';
 import { useSplitPaneHalf } from '@/features/editor/core/hooks/useSplitPaneControl';
 import { EditorFailureScreen } from '@/features/editor/ui/status/EditorFailureScreen';
@@ -401,6 +402,8 @@ function PrimaryEditorBody({
     mainTokens.eligible &&
     activePage?.emptyCanvasIntroPending === true &&
     !hasRootNodes;
+  // The mark shows once the document has painted, never under the loading bar.
+  const canvasLoaded = useCanvasLoadingPlaceholderLifted();
   const navigateLink = useEditorLinkNavigation();
 
   return (
@@ -679,7 +682,9 @@ function PrimaryEditorBody({
                         inert={canvasChromeHidden}
                       >
                         {/* The empty page's mark, laid over the canvas. */}
-                        {showEmptyCanvasIntro ? <EmptyCanvasIntro /> : null}
+                        {showEmptyCanvasIntro && canvasLoaded ? (
+                          <EmptyCanvasIntro />
+                        ) : null}
                         {/* The column belongs to whichever canvas is on
                             screen: Main's, or the side canvas beside a browser
                             in Main, whose pane the chrome box then holds. */}
