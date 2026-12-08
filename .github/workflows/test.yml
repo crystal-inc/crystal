@@ -28,6 +28,7 @@ permissions:
 
 env:
   ENSURE_LINKS_ALLOW_UNINITIALIZED: .private/crystal-server
+  EMSDK_VERSION: 6.0.1
 
 # Paused until the repository is public. To enable, remove `false &&` from each
 # job's condition below.
@@ -108,8 +109,55 @@ jobs:
           echo "product=$product" >> "$GITHUB_OUTPUT"
           echo "Affected: $names"
 
-  typescript:
+  # The product, web and native tests load render-core's WASM build. It is built
+  # once per source state and cached, since emscripten Skia takes minutes.
+  wasm:
     needs: scope
+    if: false && needs.scope.outputs.packages != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout crystal
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: false
+
+      - name: Restore the WASM build
+        id: cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packages/render-core/dist
+          key: &wasm-key render-core-wasm-${{ runner.os }}-${{ hashFiles('packages/render-core/src/**', 'packages/render-core/vendor/**', 'packages/render-core/Cargo.toml', 'packages/render-core/Cargo.lock', 'packages/render-core/rust-toolchain.toml', 'packages/render-core/scripts/*.sh') }}
+
+      - name: Install emsdk
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: &install-emsdk |
+          git clone --depth 1 --branch "$EMSDK_VERSION" https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install "$EMSDK_VERSION"
+          "$RUNNER_TEMP/emsdk/emsdk" activate "$EMSDK_VERSION"
+          echo "EMSDK=$RUNNER_TEMP/emsdk" >> "$GITHUB_ENV"
+
+      - name: Build the WASM renderer
+        if: steps.cache.outputs.cache-hit != 'true'
+        # build-wasm.sh rebuilds std for emscripten, which needs rust-src.
+        working-directory: packages/render-core
+        run: &build-wasm |
+          rustup target add wasm32-unknown-emscripten
+          rustup component add rust-src
+          bash scripts/ensure-wasm.sh
+
+      - name: Hand the build to the test jobs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: render-core-wasm
+          path: packages/render-core/dist
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  typescript:
+    needs: [scope, wasm]
     if: false && needs.scope.outputs.packages != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -132,19 +180,28 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile --ignore-scripts
 
+      - name: Download the WASM build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: render-core-wasm
+          path: packages/render-core/dist
+
       - name: Typecheck and lint affected packages
         env:
           PACKAGES: ${{ needs.scope.outputs.packages }}
         run: |
-          mapfile -t filters < <(jq -r '.[] | "--filter=" + .' <<< "$PACKAGES")
-          pnpm turbo run check-types lint "${filters[@]}" --continue
+          mapfile -t filters < <(jq -r '.[] | select(. != "@repo/render-core") | "--filter=" + .' <<< "$PACKAGES")
+          if [ "${#filters[@]}" -gt 0 ]; then
+            pnpm turbo run check-types lint "${filters[@]}" --continue
+          fi
 
-      # Product is tested sharded in its own job, native on macOS.
+      # Product is tested sharded in its own job, native on macOS, render-core's
+      # Rust in the render-core job.
       - name: Test affected packages
         env:
           PACKAGES: ${{ needs.scope.outputs.packages }}
         run: |
-          mapfile -t filters < <(jq -r '.[] | select(. != "@repo/product" and . != "native") | "--filter=" + .' <<< "$PACKAGES")
+          mapfile -t filters < <(jq -r '.[] | select(. != "@repo/product" and . != "native" and . != "@repo/render-core") | "--filter=" + .' <<< "$PACKAGES")
           if [ "${#filters[@]}" -gt 0 ]; then
             pnpm turbo run test "${filters[@]}" --continue --concurrency=2
           fi
@@ -156,7 +213,7 @@ jobs:
           git diff --exit-code -- packages/renderer/src/render-core/generated/deltaLayoutV2.ts packages/render-core/src/delta/generated_layout_v2.rs
 
   product:
-    needs: scope
+    needs: [scope, wasm]
     if: false && needs.scope.outputs.product == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -182,6 +239,12 @@ jobs:
 
       - name: Install
         run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Download the WASM build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: render-core-wasm
+          path: packages/render-core/dist
 
       - name: Install Chromium for browser tests
         run: pnpm --filter @repo/product exec playwright install --with-deps chromium
@@ -265,6 +328,23 @@ jobs:
 
       - name: Install WebKit for worker tests
         run: pnpm --filter native exec playwright install webkit
+
+      # The WASM fingerprint names the host, so macOS needs its own build.
+      - name: Restore the WASM build
+        id: wasm-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packages/render-core/dist
+          key: *wasm-key
+
+      - name: Install emsdk
+        if: steps.wasm-cache.outputs.cache-hit != 'true'
+        run: *install-emsdk
+
+      - name: Build the WASM renderer
+        if: steps.wasm-cache.outputs.cache-hit != 'true'
+        working-directory: packages/render-core
+        run: *build-wasm
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
