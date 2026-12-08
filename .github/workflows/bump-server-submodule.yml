@@ -60,6 +60,7 @@ jobs:
           submodules: false
           token: ${{ secrets.GITHUB_TOKEN }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Capture current submodule pointer (pre-bump)
         id: old-sha
@@ -77,6 +78,7 @@ jobs:
           private-key: ${{ secrets.GLAZE_SYNC_BOT_APP_PRIVATE_KEY }}
           owner: crystal-inc
           repositories: crystal-server
+          permission-contents: read
 
       - name: Initialize crystal-server submodule (non-recursive)
         env:

@@ -33,6 +33,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Skip if push only moved submodule pointers
         id: gate
@@ -140,6 +141,8 @@ jobs:
           private-key: ${{ secrets.GLAZE_SYNC_BOT_APP_PRIVATE_KEY }}
           owner: crystal-inc
           repositories: crystal-server
+          # A repository dispatch needs contents: write on the target.
+          permission-contents: write
 
       - name: Dispatch crystal-updated event to server repo
         if: steps.gate.outputs.skip != 'true'
