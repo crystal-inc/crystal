@@ -512,9 +512,12 @@ capability this host lacks is left out of the catalog rather than refused.
   user is looking at. A node on the page the canvas shows exports from what it
   draws; any other is exported from its own page (`produceExport`'s `page`
   target: SVG serializes that page's graph, the other formats are a detached
-  render). PNG/JPG come back as images and SVG as text, bounded per call
-  (`EXPORT_TOOL_LIMITS`); PDF, or `destination: "save"`, goes to the save flow.
-  It writes nothing to the document and changes no view.
+  render). Every format comes back the same way: the relay keeps the file and
+  answers its path and a resource link (`apps/mcp` file resources), and a PNG/JPG
+  also comes back as an image the model sees. One call carries up to
+  `EXPORT_TOOL_LIMITS.maxTotalBytes` (what fits the relay's body), a viewable
+  image at most `maxImageBytes`; `destination: "save"` hands the files to the
+  save flow instead. It writes nothing to the document and changes no view.
 - `navigate`: show a page, select nodes, and frame nodes, the selection or the
   page; it answers the page, the selection and the visible world rectangle.
 - `comments`: list, read, reply to, resolve and reopen comment threads through

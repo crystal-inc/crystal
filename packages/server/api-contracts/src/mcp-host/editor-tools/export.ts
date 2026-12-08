@@ -2,15 +2,16 @@ import { z } from 'zod/v4';
 import { mcpToolDescriptor } from '../toolDescriptor';
 
 /**
- * Bounds of one `export` call. Image bytes are base64'd into the host result,
- * which the relay caps at 16 MiB, so all images of one call stay under 9 MiB.
- * SVG markup is returned as text and is held to its own ceiling.
+ * Bounds of one `export` call. Every file's bytes are base64'd (4/3) into the host result,
+ * which the relay caps at `MCP_HOST_MAX_BODY_BYTES` (16 MiB): all files of one call stay
+ * under 11 MiB, leaving room for the JSON around them. A PNG/JPG is also shown to the model
+ * as an image, which model APIs hold to about 5 MB, so each is under 4 MiB; an SVG or PDF is
+ * only kept as a file and has no bound of its own.
  */
 export const EXPORT_TOOL_LIMITS = {
   maxTargets: 16,
   maxImageBytes: 4 * 1024 * 1024,
-  maxTotalImageBytes: 9 * 1024 * 1024,
-  maxSvgChars: 512 * 1024,
+  maxTotalBytes: 11 * 1024 * 1024,
 } as const;
 
 const id = z.string().min(1).max(256);
@@ -51,7 +52,7 @@ export const ExportInputSchema = z
       .enum(['inline', 'save'])
       .optional()
       .describe(
-        '"inline" returns PNG/JPG as images and SVG as markup. "save" hands each file to the user’s save flow (a download on web, a save dialog in the app); the path is not reported back. Defaults to "inline", and to "save" for PDF, which cannot be returned inline.',
+        '"inline" (default) returns every file: its path and a resource link, and PNG/JPG also as an image you can see. "save" hands each file to the user’s save flow (a download on web, a save dialog in the app) and waits for it; the path is not reported back.',
       ),
   })
   .refine(
@@ -68,7 +69,7 @@ export const ExportedFileSchema = z.strictObject({
   filename: z.string(),
   format: ExportFormatSchema,
   byteLength: z.number().int().nonnegative(),
-  delivered: z.enum(['image', 'svg-text', 'saved']),
+  delivered: z.enum(['image', 'file', 'saved']),
   /** Features the format could not express faithfully (an angular gradient in SVG, a blur rasterized in PDF, …). */
   approximations: z.number().int().nonnegative(),
 });
@@ -79,7 +80,7 @@ export const ExportResultSchema = z.strictObject({
 export type ExportResult = z.infer<typeof ExportResultSchema>;
 
 export const EXPORT_DESCRIPTION =
-  'Export elements of the open document as PNG, JPG, SVG or PDF with Crystal’s own export. Pass nodeIds from any page, or pageId for every top-level element of a page. Exporting never changes what the user sees. PNG/JPG come back as images, SVG as markup text; PDF, or any format with destination "save", goes to the user’s download/save flow. Images are limited to 4096×4096 device pixels and 4 MiB each; lower scale or use JPG when an export is refused.';
+  'Export elements of the open document as PNG, JPG, SVG or PDF with Crystal’s own export. Pass nodeIds from any page, or pageId for every top-level element of a page. Exporting never changes what the user sees. Every format comes back the same way, as a file (its path and a resource link); PNG/JPG also as an image you can see. destination "save" hands the files to the user’s save flow instead. One call returns up to 11 MiB of files, a PNG/JPG at most 4 MiB and 4096×4096 device pixels; lower scale or use JPG when an export is refused.';
 export const EXPORT_TOOL = mcpToolDescriptor(
   'export',
   EXPORT_DESCRIPTION,

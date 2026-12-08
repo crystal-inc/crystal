@@ -59,12 +59,7 @@ export function createExportMcpTool(deps: ExportMcpToolDeps): EditorMcpTool {
     descriptor: EXPORT_TOOL,
     async execute(input, context) {
       const request = parseToolInput(ExportInputSchema, input);
-      const destination =
-        request.destination ?? (request.format === 'pdf' ? 'save' : 'inline');
-      if (request.format === 'pdf' && destination === 'inline')
-        throw new McpToolError(
-          'pdf-inline: a PDF cannot be returned inline. Pass destination "save", or export png/svg to inspect it.',
-        );
+      const destination = request.destination ?? 'inline';
       if (doc.ydoc.isDestroyed)
         throw new McpToolError('editor-closed: the document closed.');
       const nodeIds = request.pageId
@@ -122,9 +117,11 @@ export function createExportMcpTool(deps: ExportMcpToolDeps): EditorMcpTool {
 
       const files: ExportedFile[] = [];
       const content: McpContent[] = [];
-      let imageBytes = 0;
+      let totalBytes = 0;
       for (const { nodeId, name, file } of produced) {
-        const byteLength = file.bytes?.byteLength ?? file.svg!.length;
+        // Every format is a file of bytes; SVG markup is its UTF-8 text.
+        const bytes = file.bytes ?? new TextEncoder().encode(file.svg!);
+        const byteLength = bytes.byteLength;
         const base: Omit<ExportedFile, 'delivered'> = {
           nodeId,
           name,
@@ -139,31 +136,33 @@ export function createExportMcpTool(deps: ExportMcpToolDeps): EditorMcpTool {
           files.push({ ...base, delivered: 'saved' });
           continue;
         }
-        if (file.svg !== undefined) {
-          if (file.svg.length > EXPORT_TOOL_LIMITS.maxSvgChars)
-            throw new McpToolError(
-              `too-large: the SVG of ${nodeId} is ${file.svg.length} characters (inline limit ${EXPORT_TOOL_LIMITS.maxSvgChars}). Export a smaller element, use png, or pass destination "save".`,
-            );
-          files.push({ ...base, delivered: 'svg-text' });
-          content.push({ type: 'text', text: file.svg });
-          continue;
-        }
-        const bytes = file.bytes!;
-        imageBytes += bytes.byteLength;
-        if (
-          bytes.byteLength > EXPORT_TOOL_LIMITS.maxImageBytes ||
-          imageBytes > EXPORT_TOOL_LIMITS.maxTotalImageBytes
-        )
+        totalBytes += byteLength;
+        const image = request.format === 'png' || request.format === 'jpg';
+        if (image && byteLength > EXPORT_TOOL_LIMITS.maxImageBytes)
           throw new McpToolError(
-            `too-large: the ${request.format.toUpperCase()} images exceed the inline limit (${EXPORT_TOOL_LIMITS.maxImageBytes} bytes each, ${EXPORT_TOOL_LIMITS.maxTotalImageBytes} per call). Lower scale, use jpg, export fewer elements, or pass destination "save".`,
+            `too-large: the ${request.format.toUpperCase()} of ${nodeId} is ${byteLength} bytes; an image a model sees is at most ${EXPORT_TOOL_LIMITS.maxImageBytes}. Lower scale, use jpg, or pass destination "save".`,
           );
-        files.push({ ...base, delivered: 'image' });
+        if (totalBytes > EXPORT_TOOL_LIMITS.maxTotalBytes)
+          throw new McpToolError(
+            `too-large: the ${request.format.toUpperCase()} files of this call reach ${totalBytes} bytes, over the ${EXPORT_TOOL_LIMITS.maxTotalBytes} one call returns. Export fewer elements per call, lower scale, or pass destination "save".`,
+          );
         const url = encodeImageDataUrl(bytes);
-        content.push({
-          type: 'image',
-          mimeType: file.mimeType,
-          data: url.slice(url.indexOf(',') + 1),
-        });
+        const data = url.slice(url.indexOf(',') + 1);
+        // An image comes back viewable; every file is also kept as a file by the relay.
+        if (image) {
+          files.push({ ...base, delivered: 'image' });
+          content.push({ type: 'image', mimeType: file.mimeType, data });
+        } else {
+          files.push({ ...base, delivered: 'file' });
+          content.push({
+            type: 'resource',
+            resource: {
+              uri: `crystal-export://${encodeURIComponent(file.filename).slice(0, 200)}`,
+              mimeType: request.format === 'pdf' ? 'application/pdf' : 'image/svg+xml',
+              blob: data,
+            },
+          });
+        }
       }
       // Saved last, once every export succeeded: a refusal never leaves a partial set behind.
       if (destination === 'save') {
