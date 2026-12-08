@@ -713,11 +713,10 @@ export function defineWorkspaceCatalogContract(
 
         const lastOpened = (items: readonly WorkspaceSummary[]) =>
           Object.fromEntries(items.map((item) => [item.id, item.lastOpenedAt]));
-        expect(
-          lastOpened(
-            await catalog.listWorkspaces({ kind: 'project', ...inProject }),
-          ),
-        ).toEqual({ [visited.id]: 910, [unvisited.id]: null });
+        expect(lastOpened(await catalog.listWorkspaces(inProject))).toEqual({
+          [visited.id]: 910,
+          [unvisited.id]: null,
+        });
         expect(
           lastOpened(
             await catalog.listWorkspaces({
