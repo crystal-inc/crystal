@@ -213,14 +213,13 @@ it('opens a desktop-only inline reference through its explicit action without a 
   await user.click(screen.getByRole('button', { name: 'Preview legacy.ppt' }));
   const preview = await screen.findByRole('dialog', {
     name: 'Attachment preview: legacy.ppt',
-    exact: true,
   });
   const action = await within(preview).findByRole('button', {
     name: 'Open in default app: legacy.ppt',
   });
   expect(open).not.toHaveBeenCalled();
   expect(
-    screen.queryByRole('dialog', { name: 'legacy.ppt', exact: true }),
+    screen.queryByRole('dialog', { name: 'legacy.ppt' }),
   ).toBeNull();
   await user.click(action);
   expect(open).toHaveBeenCalledOnce();

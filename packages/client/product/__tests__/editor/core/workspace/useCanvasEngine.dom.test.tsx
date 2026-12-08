@@ -243,8 +243,11 @@ describe('useCanvasEngine — one render-core backend', () => {
   );
 
   it('attaches accessibility and forwards LocalScene changes until teardown', async () => {
-    const startup = Promise.withResolvers<typeof loadedCore>();
-    loadRenderCore.mockReturnValueOnce(startup.promise);
+    let resolveStartup!: (core: typeof loadedCore) => void;
+    const startup = new Promise<typeof loadedCore>((resolve) => {
+      resolveStartup = resolve;
+    });
+    loadRenderCore.mockReturnValueOnce(startup);
     const retired = mountWithContainer();
     expect(attachCanvasAccessibility).toHaveBeenCalledOnce();
     expect(attachCanvasAccessibility).toHaveBeenCalledWith(
@@ -255,7 +258,7 @@ describe('useCanvasEngine — one render-core backend', () => {
 
     retired.result.unmount();
     expect(detachAccessibility).toHaveBeenCalledOnce();
-    await act(async () => startup.resolve(loadedCore));
+    await act(async () => resolveStartup(loadedCore));
     expect(loadedCore.teardown).toHaveBeenCalledOnce();
     expect(createRenderCoreEngine).not.toHaveBeenCalled();
     expect(retired.div.querySelector('canvas')).toBeNull();
