@@ -272,10 +272,13 @@ the ignored `src-tauri/resources/THIRD_PARTY_LICENSES`, from:
   plugin host are path dependencies, so their crates are included);
 - the production npm packages of the native frontend and the bundled MCP server
   (`pnpm licenses list --prod`);
-- the C/C++ libraries compiled into the prebuilt Skia binaries, which no package
-  manager reports: `third-party-notices/native/` (one file each, a short header
-  then the upstream license text). Update these when the `skia-bindings` version
-  or its enabled features change.
+- software no package manager reports: `third-party-notices/native/` (one file
+  each, a short header then the upstream license text). These are the C/C++
+  libraries compiled into the prebuilt Skia binaries, native and WebAssembly
+  (FreeType is in the WebAssembly build only), and the Node runtime the app
+  installs. Update them when the `skia-bindings` version or its enabled features
+  change, and `node.txt` with the new release's `LICENSE` when the Node version
+  changes.
 
 A package without a license file gets the standard text of its declared SPDX
 license from `third-party-notices/licenses/`; the generator names any package it
