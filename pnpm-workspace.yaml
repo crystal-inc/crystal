@@ -101,3 +101,80 @@ catalogs:
     "@orpc/zod": ^1.14.4
     "@orpc/client": ^1.14.4
     "@orpc/tanstack-query": ^1.14.4
+
+# Install settings. pnpm reads them only from this file (not package.json or .npmrc).
+
+# Dependencies whose install scripts run (true) or are skipped (false). A dependency
+# with scripts that is not listed fails the install.
+allowBuilds:
+  "electron": true
+  "esbuild": true
+  "@sentry/cli": false
+  "core-js": false
+  "cpu-features": false
+  "edgedriver": false
+  "geckodriver": false
+  "protobufjs": false
+  "ssh2": false
+  "unrs-resolver": false
+  "workerd": false
+
+# A version is resolved only once it has been published for 3 days: short-lived or
+# compromised releases are usually pulled by then. Dependabot waits longer (7 days),
+# so its updates always pass.
+minimumReleaseAge: 4320
+# Refuse a version that lost the publishing trust (provenance) its earlier releases had.
+# Releases older than 30 days are exempt: a takeover is caught well before then, and
+# old maintenance lines (semver 6, chokidar 4) predate their packages' provenance.
+trustPolicy: no-downgrade
+trustPolicyIgnoreAfter: 43200
+
+publicHoistPattern:
+  - tslib
+
+overrides:
+  "@types/react": "catalog:react-19"
+  "@types/react-dom": "catalog:react-19"
+  "@wdio/tauri-service>@wdio/native-utils": "2.5.0"
+  "esbuild": "0.27.4"
+  "streamdown@2.7.1>clsx": "npm:cn@0.5.0"
+  "streamdown@2.7.1>tailwind-merge": "npm:cn@0.5.0"
+  "@embedpdf/core@2.15.0>preact": "-"
+  "@embedpdf/core@2.15.0>svelte": "-"
+  "@embedpdf/core@2.15.0>vue": "-"
+  "@embedpdf/engines@2.15.0>preact": "-"
+  "@embedpdf/engines@2.15.0>svelte": "-"
+  "@embedpdf/engines@2.15.0>vue": "-"
+  "@embedpdf/plugin-document-manager@2.15.0>preact": "-"
+  "@embedpdf/plugin-document-manager@2.15.0>svelte": "-"
+  "@embedpdf/plugin-document-manager@2.15.0>vue": "-"
+  "@embedpdf/plugin-interaction-manager@2.15.0>preact": "-"
+  "@embedpdf/plugin-interaction-manager@2.15.0>svelte": "-"
+  "@embedpdf/plugin-interaction-manager@2.15.0>vue": "-"
+  "@embedpdf/plugin-render@2.15.0>preact": "-"
+  "@embedpdf/plugin-render@2.15.0>svelte": "-"
+  "@embedpdf/plugin-render@2.15.0>vue": "-"
+  "@embedpdf/plugin-scroll@2.15.0>preact": "-"
+  "@embedpdf/plugin-scroll@2.15.0>svelte": "-"
+  "@embedpdf/plugin-scroll@2.15.0>vue": "-"
+  "@embedpdf/plugin-selection@2.15.0>preact": "-"
+  "@embedpdf/plugin-selection@2.15.0>svelte": "-"
+  "@embedpdf/plugin-selection@2.15.0>vue": "-"
+  "@embedpdf/plugin-tiling@2.15.0>preact": "-"
+  "@embedpdf/plugin-tiling@2.15.0>svelte": "-"
+  "@embedpdf/plugin-tiling@2.15.0>vue": "-"
+  "@embedpdf/plugin-viewport@2.15.0>preact": "-"
+  "@embedpdf/plugin-viewport@2.15.0>svelte": "-"
+  "@embedpdf/plugin-viewport@2.15.0>vue": "-"
+  "@embedpdf/plugin-zoom@2.15.0>preact": "-"
+  "@embedpdf/plugin-zoom@2.15.0>svelte": "-"
+  "@embedpdf/plugin-zoom@2.15.0>vue": "-"
+  "@embedpdf/utils@2.15.0>preact": "-"
+  "@embedpdf/utils@2.15.0>svelte": "-"
+  "@embedpdf/utils@2.15.0>vue": "-"
+
+patchedDependencies:
+  "yjs@13.6.30": "patches/yjs@13.6.30.patch"
+  "wawoff2@2.0.1": "patches/wawoff2@2.0.1.patch"
+  "@extend-ai/react-docx@0.12.0": "patches/@extend-ai__react-docx@0.12.0.patch"
+  "@extend-ai/react-xlsx@0.19.0": "patches/@extend-ai__react-xlsx@0.19.0.patch"
