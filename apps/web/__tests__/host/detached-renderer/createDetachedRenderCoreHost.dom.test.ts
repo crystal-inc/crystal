@@ -130,6 +130,7 @@ function setup(decoded: DecodedCandidateResources = EMPTY_DECODED) {
     teardown: vi.fn(),
   };
   const serializer = {
+    nodeIdsOf: vi.fn(() => new Map([[11, 'first']])),
     serializeBulk: vi.fn(() => {
       order.push('serialize');
       return bulk;
@@ -1114,11 +1115,18 @@ describe('detached render-core host through Full readiness', () => {
     expect(resolveId('first')).toEqual({
       id: 11,
       generation: fakes.serializer,
+      nodeIdsOf: expect.any(Function),
     });
     expect(resolveId('second')).toEqual({
       id: 12,
       generation: fakes.serializer,
+      nodeIdsOf: expect.any(Function),
     });
+    // Wire ids are named by the generation that issued them.
+    expect(resolveId('first').nodeIdsOf(new Set([11]))).toEqual(
+      new Map([[11, 'first']]),
+    );
+    expect(fakes.serializer.nodeIdsOf).toHaveBeenCalledWith(new Set([11]));
     expect(resolveId('foreign')).toBeUndefined();
     expect(fakes.typedExportChannel.exportNode).toHaveBeenCalledWith('first', {
       ...options,
