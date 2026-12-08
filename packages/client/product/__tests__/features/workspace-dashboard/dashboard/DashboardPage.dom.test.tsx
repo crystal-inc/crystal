@@ -145,16 +145,21 @@ describe('Dashboard page', () => {
       within(sidebar).queryByRole('button', { name: 'Settings' }),
     ).toBeNull();
     // No route title in the bar: the prompt's question titles the page, and
-    // Recents is a section under it.
+    // the dashboard's bands are sections under it.
     expect(
       screen.getByRole('heading', {
         level: 1,
         name: /^hi\b.*what are we designing today\?/i,
       }),
     ).toBeTruthy();
-    expect(
-      screen.getByRole('heading', { level: 2, name: 'Recents' }),
-    ).toBeTruthy();
+    // The ways to start something come first, then what was opened lately.
+    const sections = screen
+      .getAllByRole('heading', { level: 2 })
+      .map((heading) => heading.textContent);
+    expect(sections.indexOf('Start something')).toBeGreaterThanOrEqual(0);
+    expect(sections.indexOf('Start something')).toBeLessThan(
+      sections.indexOf('Recents'),
+    );
     expect(screen.queryByRole('heading', { name: 'Dashboard' })).toBeNull();
 
     for (const name of ['Previous recent files', 'Next recent files'])

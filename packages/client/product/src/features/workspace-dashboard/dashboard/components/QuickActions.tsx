@@ -11,7 +11,7 @@ import { ImportMenuPopover } from './BarImportMenu';
 const HOME_ROUTE = { screen: 'dashboard' } as const;
 
 /**
- * The home screen's ways to start something, under what the person was last working on: each is
+ * The home screen's ways to start something, above what the person was last working on: each is
  * the same action the bar or the sidebar offers, in the home screen's tile shape, on the file
  * cards' four columns so both rows share their edges.
  */
