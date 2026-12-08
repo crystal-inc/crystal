@@ -136,7 +136,9 @@ export function AiChatInput({
   const localEditorRef = useRef<AiPromptEditorHandle>(null);
   const bindComposer = useCallback(
     (element: HTMLElement | null) =>
-      element ? bindComposerFocus(element) : undefined,
+      element
+        ? bindComposerFocus(element, () => localEditorRef.current?.focus('end'))
+        : undefined,
     [],
   );
   useImperativeHandle(
