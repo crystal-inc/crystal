@@ -113,8 +113,23 @@ async function waitFor(url: string): Promise<void> {
   if (!stopping) throw new Error(`Timed out waiting for ${url}`);
 }
 
+/**
+ * `pnpm native:dev` — no server: the app opens signed in to one fixed dev account
+ * (apps/native/src/dev/devAccount.ts). `--local` runs the local dev stack, `--hosted` the
+ * hosted API from apps/native/hosted.env.
+ */
+type Backend = 'none' | 'local' | 'hosted';
+
+function backendArgument(args: readonly string[]): Backend {
+  const hosted = args.includes('--hosted');
+  const local = args.includes('--local');
+  if (hosted && local) throw new Error('Pass either --local or --hosted.');
+  return hosted ? 'hosted' : local ? 'local' : 'none';
+}
+
 async function main(): Promise<void> {
-  const hosted = process.argv.includes('--hosted');
+  const backend = backendArgument(process.argv.slice(2));
+  const hosted = backend === 'hosted';
   if (hosted) {
     const apiUrl = process.env.VITE_API_URL;
     if (!apiUrl || new URL(apiUrl).protocol !== 'https:') {
@@ -123,10 +138,20 @@ async function main(): Promise<void> {
       );
     }
   }
-  const links = spawnSync('bash', ['scripts/ensure-links.sh'], {
-    cwd: root,
-    stdio: 'inherit',
-  });
+  // Without a server the private checkout is optional (the build skips Local AI without it).
+  const links = spawnSync(
+    'bash',
+    [
+      'scripts/ensure-links.sh',
+      ...(backend === 'none'
+        ? ['--allow-uninitialized', '.private/crystal-server']
+        : []),
+    ],
+    {
+      cwd: root,
+      stdio: 'inherit',
+    },
+  );
   if (links.error) throw links.error;
   if (links.status !== 0) throw new Error('Workspace links are not ready.');
 
@@ -144,19 +169,23 @@ async function main(): Promise<void> {
   }
   nativeAppIdentifier = nativeDevIdentifier(stack, config.identifier);
   console.log(
-    hosted
+    backend === 'hosted'
       ? `[native:dev:hosted] slot ${stack.slot} · API ${process.env.VITE_API_URL} · frontend :${stack.nativePort} · app "${stack.nativeAppName}". Ctrl+C stops this session.`
-      : `${describeDevStack(stack, 'native')}. Ctrl+C stops this session.`,
+      : backend === 'none'
+        ? `[native:dev] slot ${stack.slot} · no server, signed in to the dev account · frontend :${stack.nativePort} · app "${stack.nativeAppName}". Ctrl+C stops this session.`
+        : `${describeDevStack(stack, 'native')}. Ctrl+C stops this session.`,
   );
 
   if (process.argv.includes('--bench-workspaces'))
     prepareBenchWorkspaces((message) => console.warn(`[native:dev] ${message}`));
 
-  if (hosted) {
-    start('pnpm', ['--filter', 'native', 'dev:macos'], stackEnv);
+  if (backend !== 'local') {
+    // Neither mode starts a server: hosted talks to the hosted API, `none` to nobody.
+    const env =
+      backend === 'none' ? { ...stackEnv, VITE_DEV_ACCOUNT: 'true' } : stackEnv;
+    start('pnpm', ['--filter', 'native', 'dev:macos'], env);
     await waitFor(stack.nativeOrigin);
-    if (!stopping)
-      start('pnpm', ['--filter', 'native', 'dev:native'], stackEnv);
+    if (!stopping) start('pnpm', ['--filter', 'native', 'dev:native'], env);
     return;
   }
 

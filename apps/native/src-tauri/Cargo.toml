@@ -34,6 +34,8 @@ path = "src/main.rs"
 
 [features]
 default = []
+# `pnpm native:dev`: the fixed dev account opens its library without a server (debug builds only).
+dev-account = []
 e2e-runtime = [
     "render-core/input-presentation-probe",
     "objc2-quartz-core/CABase",

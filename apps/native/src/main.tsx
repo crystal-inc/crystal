@@ -93,6 +93,15 @@ async function startNativeApp(): Promise<void> {
     });
     host.startDeviceServices = (signal) => deviceRuntime.acquire(signal);
   }
+  // `pnpm native:dev` without a server: one fixed signed-in account (src/dev/devAccount.ts).
+  const devAccount =
+    import.meta.env.DEV && import.meta.env.VITE_DEV_ACCOUNT === 'true'
+      ? await import('./dev/devAccount')
+      : undefined;
+  devAccount?.adaptHost(host);
+  const composition =
+    devAccount?.withDevAccount(nativeProductComposition) ??
+    nativeProductComposition;
   const cleanupHost = installClientHost(host);
   if (import.meta.env.DEV && import.meta.env.VITE_CRYSTAL_AGENT_CANVAS_CAPTURE === '1' && platform === 'macos') {
     void import('./dev/agentCanvasCapture').then(({ startAgentCanvasCapture }) => startAgentCanvasCapture());
@@ -124,7 +133,7 @@ async function startNativeApp(): Promise<void> {
   });
   product.root.render(
     <StrictMode>
-      <ProductApp composition={nativeProductComposition} />
+      <ProductApp composition={composition} />
       <Toaster />
     </StrictMode>,
   );

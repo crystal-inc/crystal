@@ -31,7 +31,11 @@ import {
   type ReleaseProgressReporter,
 } from '../release/releaseProgress.ts';
 import { plistStringValue } from './macos/plist.ts';
-import { signMacosApp, type MacosAppSigning } from './macosSigning.ts';
+import {
+  KEYCHAIN_FREE_DEV_SIGNING,
+  signMacosApp,
+  type MacosAppSigning,
+} from './macosSigning.ts';
 import {
   resolveCredentialSigning,
   type ProvisionedMacosAppSigning,
@@ -554,7 +558,12 @@ export async function runNativeLifecycle(
     'Crystal.app',
   );
   const appBundlePath = join('/Applications', `${profile.appName}.app`);
-  const signing = credentialSigning(profile.identifier);
+  // `pnpm native:dev` signs in to the fixed dev account (src/dev/devAccount.ts), which
+  // touches no Keychain, so it needs no Apple signing identity.
+  const devAccount = (deps.env ?? process.env).VITE_DEV_ACCOUNT === 'true';
+  const signing = devAccount
+    ? KEYCHAIN_FREE_DEV_SIGNING
+    : credentialSigning(profile.identifier);
   makeDirectory(stagingDirectory);
   writeFile(
     infoPlistPath,
@@ -573,7 +582,15 @@ export async function runNativeLifecycle(
       stack.nativeOrigin,
     ),
   );
-  await prepareLocalAi();
+  // Local AI is built from the private server source. Without that checkout the fixed dev
+  // account still runs, without the on-device agent and MCP: the bundle gets an empty folder.
+  const privateServer = join(repoRoot, '.private/crystal-server/apps/server');
+  if (devAccount && !exists(join(privateServer, 'package.json'))) {
+    console.warn(
+      '[native:dev] No crystal-server checkout: building without Local AI (no on-device agent or MCP).',
+    );
+    makeDirectory(join(tauriRoot, 'resources', 'local-ai'));
+  } else await prepareLocalAi();
   await prepareThirdPartyLicenses();
   remove(sourceBundlePath);
   await deps.run({
@@ -588,6 +605,7 @@ export async function runNativeLifecycle(
       'build',
       '--debug',
       '--no-sign',
+      ...(devAccount ? ['--features', 'dev-account'] : []),
       '--config',
       JSON.stringify({
         identifier: profile.identifier,
