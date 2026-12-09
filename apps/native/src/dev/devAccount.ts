@@ -4,6 +4,7 @@ import type {
   ProductComposition,
 } from '@repo/product/composition';
 import type { ClientHost } from '@repo/product/platform';
+import { createNativeServices } from '../productComposition';
 
 /**
  * `pnpm native:dev`: the app opens already signed in to one fixed account, with no server.
@@ -88,6 +89,8 @@ export function withDevAccount(
         }),
       },
     },
+    // The services check every request against the session they were given.
+    createServices: createNativeServices(session),
   };
 }
 

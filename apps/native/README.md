@@ -122,7 +122,9 @@ The three development modes differ only in the backend the app talks to:
   and `test:production-bundles` keeps the file out of release bundles. Nothing
   in this mode uses the Keychain, so the app is signed ad hoc and needs no Apple
   signing identity or provisioning profile; without the private `crystal-server`
-  checkout it is built without Local AI (no on-device agent or MCP).
+  checkout it is built without Local AI, and the app then offers no on-device
+  agent or MCP and downloads neither Node nor the provider CLIs
+  (`local_ai_bundled`).
 - `pnpm native:dev:local` runs against the local dev stack, described below.
 - `pnpm native:dev:hosted` runs against the hosted API.
 

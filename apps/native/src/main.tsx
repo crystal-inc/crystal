@@ -50,7 +50,9 @@ async function startNativeApp(): Promise<void> {
         })
       : undefined;
   const platform = await invoke<string>('host_platform');
-  const enableLocalAi = platform === 'macos';
+  // A build without the Local AI helper (no private server checkout) offers no AI or MCP.
+  const enableLocalAi =
+    platform === 'macos' && (await invoke<boolean>('local_ai_bundled'));
   const host = createNativeHost({
     providerSignInPorts,
     enableBrowser: platform === 'macos',

@@ -98,9 +98,12 @@ function start(
   });
 }
 
+/**
+ * Waits as long as the process serving `url` runs: a first run compiles render-core's WASM
+ * before Vite listens, which takes as long as it takes. A process that exits stops the launcher.
+ */
 async function waitFor(url: string): Promise<void> {
-  const deadline = Date.now() + 180_000;
-  while (!stopping && Date.now() < deadline) {
+  while (!stopping) {
     try {
       const response = await fetch(url, { signal: AbortSignal.timeout(1000) });
       await response.body?.cancel();
@@ -110,7 +113,6 @@ async function waitFor(url: string): Promise<void> {
     }
     await delay(250);
   }
-  if (!stopping) throw new Error(`Timed out waiting for ${url}`);
 }
 
 /**

@@ -491,8 +491,12 @@ pub fn run() {
                 );
                 app.manage(node_runtime.clone());
                 app.manage(local_ai::setup::SetupIssues::default());
+                let bundle = local_ai::LocalAiBundle::of(&resource_dir.join("local-ai"));
                 // Prepare Node and the provider CLIs at launch, before anyone signs in.
-                local_ai::setup::start(app.handle());
+                if bundle.0 {
+                    local_ai::setup::start(app.handle());
+                }
+                app.manage(bundle);
                 app.manage(local_ai::LocalAiProcessState::new(
                     resource_dir.join("local-ai"),
                     app_data_dir.join("local-ai"),
@@ -803,6 +807,8 @@ pub fn run() {
             platform::macos::cursor::restore_canvas_cursor,
             #[cfg(target_os = "macos")]
             platform::macos::cursor::set_canvas_cursor,
+            #[cfg(target_os = "macos")]
+            local_ai::local_ai_bundled,
             #[cfg(target_os = "macos")]
             local_ai::local_ai_bind_principal,
             #[cfg(target_os = "macos")]

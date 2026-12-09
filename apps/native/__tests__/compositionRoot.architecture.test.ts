@@ -109,13 +109,14 @@ describe('native composition root', () => {
     ).toBe('createNativeHost');
     expect(host!.pos).toBeLessThan(installs[0]!.end);
     expect(installs[0]!.end).toBeLessThan(roots[0]!.pos);
-    expect(source).toContain('composition={nativeProductComposition}');
+    expect(source).toContain('<ProductApp composition={composition} />');
+    expect(source).toMatch(/\?\?\s*nativeProductComposition;/);
     expect(source).not.toContain('@native-target');
   });
 
   it('owns a typed product composition even before Tauri-only screens exist', () => {
-    expect(productCompositionSource).toContain(
-      'import type { ProductComposition }',
+    expect(productCompositionSource).toMatch(
+      /import type \{[^}]*\bProductComposition\b[^}]*\}/,
     );
     expect(productCompositionSource).toContain('satisfies ProductComposition');
     expect(productCompositionSource).toMatch(/screens:\s*\{\s*\}/);
