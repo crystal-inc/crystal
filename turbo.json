@@ -14,8 +14,7 @@
     "NODE_ENV",
     "UPDATE_FIXTURES",
     "UPDATE_GOLDEN",
-    "VITE_E2E",
-    "VITE_QUERY_DEVTOOLS"
+    "VITE_E2E"
   ],
   "globalPassThroughEnv": ["ENSURE_LINKS_ALLOW_UNINITIALIZED"],
   "tasks": {
