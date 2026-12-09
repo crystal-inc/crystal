@@ -11,6 +11,7 @@ import { localAiContract } from './local-ai/contract';
 import { canvasAutocompleteContract } from './canvas-autocomplete/contract';
 import { profileContract } from './profile/contract';
 import { onboardingContract } from './onboarding/contract';
+import { tourContract } from './tour/contract';
 import { appUsageContract } from './app-usage/contract';
 import { imageSearchContract } from './image-search/contract';
 
@@ -37,6 +38,7 @@ export * from './canvas-autocomplete/contract';
 export * from './profile/contract';
 export * from './onboarding/contract';
 export * from './onboarding/flow';
+export * from './tour/contract';
 export * from './app-usage/contract';
 export * from './workspace-realtime/protocol';
 export * from './workspace-realtime/author';
@@ -66,6 +68,7 @@ type ApiContract = {
   canvasAutocomplete: typeof canvasAutocompleteContract;
   profile: typeof profileContract;
   onboarding: typeof onboardingContract;
+  tour: typeof tourContract;
   appUsage: typeof appUsageContract;
   productAnalytics: typeof productAnalyticsContract;
   imageSearch: typeof imageSearchContract;
@@ -84,6 +87,7 @@ export const apiContract: ApiContract = {
   canvasAutocomplete: canvasAutocompleteContract,
   profile: profileContract,
   onboarding: onboardingContract,
+  tour: tourContract,
   appUsage: appUsageContract,
   productAnalytics: productAnalyticsContract,
   imageSearch: imageSearchContract,

@@ -20,6 +20,7 @@ describe('public API contract', () => {
       'profile',
       'sharing',
       'teams',
+      'tour',
     ]);
     expect(apiContract.agent).toBe(agentContract);
     expect(Object.keys(apiContract.localAi).sort()).toEqual([
