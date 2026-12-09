@@ -22,9 +22,9 @@
 //! bold outlines off the single bundled variable file. A text node with no laid-out
 //! layout records a `text-outlines-deferred` degradation (never a silent drop); a
 //! `.notdef` glyph with no mapping records `unconverted-glyphs`. A face whose
-//! bytes can't be reassembled is a HARD `PdfExportError` — never a silent outline substitution while claiming an
-//! embedded font. Per-run color is the covering span's color (runs split at style
-//! boundaries, so a run has one color).
+//! bytes can't be reassembled is a HARD `PdfExportError` — never a silent outline
+//! substitution while claiming an embedded font. Per-run color is the covering
+//! span's color (runs split at style boundaries, so a run has one color).
 //!
 //! Coordinate model: the caller passes the WORLD→PAGE base matrix (`T(-origin) ·
 //! parent_world`, computed by `render::engine::export`'s `export_bounds` /

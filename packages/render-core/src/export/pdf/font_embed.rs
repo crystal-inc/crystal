@@ -14,10 +14,6 @@
 //! instances the correct weight — a bold run embeds bold outlines, not the
 //! default-master regular.
 //!
-//! Every face is embedded whatever its OS/2 `fsType` says: honouring a font's
-//! license, embedding restrictions included, is up to the user who exports with
-//! it, as in other design tools.
-//!
 //! HONEST failure (never a silent outline substitution while claiming an
 //! embedded font): a face whose sfnt tables can't be read or krilla can't parse
 //! is a typed hard error, which the emitter maps to a `PdfExportError` that
@@ -239,9 +235,9 @@ mod tests {
     }
 
     /// A face whose OS/2 `fsType` is "Restricted License embedding" (0x0002)
-    /// still embeds: the export does not refuse it.
+    /// embeds like any other.
     #[test]
-    fn restricted_license_face_still_embeds() {
+    fn restricted_license_face_embeds() {
         let mut bytes = crate::text::fonts::BUNDLED_INTER.to_vec();
         let os2 = table_offset(&bytes, b"OS/2").expect("Inter has an OS/2 table");
         bytes[os2 + 8..os2 + 10].copy_from_slice(&0x0002u16.to_be_bytes());
