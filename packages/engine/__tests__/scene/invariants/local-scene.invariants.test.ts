@@ -45,7 +45,9 @@ const setupArb = fc.record({
   ),
 });
 
-function snapshotGraph(graph: ReturnType<typeof createStandaloneSceneGraph>): string {
+function snapshotGraph(
+  graph: ReturnType<typeof createStandaloneSceneGraph>,
+): string {
   const nodes = [...graph.getAllNodes().entries()]
     .map(([id, node]) => [id, JSON.stringify(node)] as const)
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
@@ -53,85 +55,102 @@ function snapshotGraph(graph: ReturnType<typeof createStandaloneSceneGraph>): st
 }
 
 describe('LocalScene invariants (property-based)', () => {
-  it.prop([setupArb])('every LocalScene write leaves the underlying SceneGraph byte-for-byte unchanged', (setup) => {
-    const graph = createStandaloneSceneGraph();
-    const reals: BaseNode[] = [];
-    for (let i = 0; i < setup.realCount; i++) {
-      const n = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
-      graph.addNode(n);
-      reals.push(n);
-    }
-    const beforeSnapshot = snapshotGraph(graph);
-
-    const local = new LocalScene(graph);
-    const ghosts: BaseNode[] = [];
-    for (const op of setup.ops) {
-      try {
-        switch (op.kind) {
-          case 'addGhost': {
-            const g = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
-            const parent = op.parentSlot >= 0 && op.parentSlot < reals.length ? reals[op.parentSlot]!.id : null;
-            local.forOwner('test').addGhost(g, parent);
-            ghosts.push(g);
-            break;
-          }
-          case 'hide':
-            if (op.realSlot < reals.length) local.forOwner('test').setHidden(reals[op.realSlot]!.id, true);
-            break;
-          case 'unhide':
-            if (op.realSlot < reals.length) local.forOwner('test').setHidden(reals[op.realSlot]!.id, false);
-            break;
-          case 'override':
-            if (op.realSlot < reals.length)
-              local.forOwner('test').overrideNode(reals[op.realSlot]!.id, {
-                appearance: {
-                  opacity: 0.5,
-                  visible: true,
-                  locked: false,
-                  blendMode: 'normal',
-                },
-              });
-            break;
-          case 'releaseOverride':
-            if (op.realSlot < reals.length) local.forOwner('test').releaseOverride(reals[op.realSlot]!.id);
-            break;
-          case 'reorder':
-            if (op.realSlot < reals.length) local.forOwner('test').reorder(reals[op.realSlot]!.id, op.idx);
-            break;
-          case 'releaseReorder':
-            if (op.realSlot < reals.length) local.forOwner('test').releaseReorder(reals[op.realSlot]!.id);
-            break;
-          case 'clear':
-            local.forOwner('test').clear();
-            break;
-        }
-      } catch {
-        // Some ops intentionally throw — that's a spec'd behavior
+  it.prop([setupArb])(
+    'every LocalScene write leaves the underlying SceneGraph byte-for-byte unchanged',
+    (setup) => {
+      const graph = createStandaloneSceneGraph();
+      const reals: BaseNode[] = [];
+      for (let i = 0; i < setup.realCount; i++) {
+        const n = createNode('rect', {
+          transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+        });
+        graph.addNode(n);
+        reals.push(n);
       }
-      // The map is the stream, keyed: same nodes (by identity), same order.
-      const streamed = [...local.getEffectiveNodes()];
-      const mapped = [...local.getEffectiveNodeMap()];
-      if (
-        mapped.length !== streamed.length ||
-        mapped.some(
-          ([id, node], index) =>
-            node !== streamed[index] || id !== streamed[index]!.id,
-        )
-      )
-        throw new Error('getEffectiveNodeMap differs from getEffectiveNodes');
-    }
+      const beforeSnapshot = snapshotGraph(graph);
 
-    const afterSnapshot = snapshotGraph(graph);
-    if (beforeSnapshot !== afterSnapshot) {
-      throw new Error('LocalScene mutated SceneGraph');
-    }
-  });
+      const local = new LocalScene(graph);
+      const ghosts: BaseNode[] = [];
+      for (const op of setup.ops) {
+        try {
+          switch (op.kind) {
+            case 'addGhost': {
+              const g = createNode('rect', {
+                transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+              });
+              const parent =
+                op.parentSlot >= 0 && op.parentSlot < reals.length
+                  ? reals[op.parentSlot]!.id
+                  : null;
+              local.forOwner('test').addGhost(g, parent);
+              ghosts.push(g);
+              break;
+            }
+            case 'hide':
+              if (op.realSlot < reals.length)
+                local.forOwner('test').setHidden(reals[op.realSlot]!.id, true);
+              break;
+            case 'unhide':
+              if (op.realSlot < reals.length)
+                local.forOwner('test').setHidden(reals[op.realSlot]!.id, false);
+              break;
+            case 'override':
+              if (op.realSlot < reals.length)
+                local.forOwner('test').overrideNode(reals[op.realSlot]!.id, {
+                  appearance: {
+                    opacity: 0.5,
+                    visible: true,
+                    locked: false,
+                    blendMode: 'normal',
+                  },
+                });
+              break;
+            case 'releaseOverride':
+              if (op.realSlot < reals.length)
+                local.forOwner('test').releaseOverride(reals[op.realSlot]!.id);
+              break;
+            case 'reorder':
+              if (op.realSlot < reals.length)
+                local.forOwner('test').reorder(reals[op.realSlot]!.id, op.idx);
+              break;
+            case 'releaseReorder':
+              if (op.realSlot < reals.length)
+                local.forOwner('test').releaseReorder(reals[op.realSlot]!.id);
+              break;
+            case 'clear':
+              local.forOwner('test').clear();
+              break;
+          }
+        } catch {
+          // Some ops intentionally throw — that's a spec'd behavior
+        }
+        // The map is the stream, keyed: same nodes (by identity), same order.
+        const streamed = [...local.getEffectiveNodes()];
+        const mapped = [...local.getEffectiveNodeMap()];
+        if (
+          mapped.length !== streamed.length ||
+          mapped.some(
+            ([id, node], index) =>
+              node !== streamed[index] || id !== streamed[index]!.id,
+          )
+        )
+          throw new Error('getEffectiveNodeMap differs from getEffectiveNodes');
+      }
+
+      const afterSnapshot = snapshotGraph(graph);
+      if (beforeSnapshot !== afterSnapshot) {
+        throw new Error('LocalScene mutated SceneGraph');
+      }
+    },
+  );
 
   it.prop([setupArb])('clear() returns LocalScene to isEmpty()', (setup) => {
     const graph = createStandaloneSceneGraph();
     const reals: BaseNode[] = [];
     for (let i = 0; i < setup.realCount; i++) {
-      const n = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+      const n = createNode('rect', {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      });
       graph.addNode(n);
       reals.push(n);
     }
@@ -140,13 +159,19 @@ describe('LocalScene invariants (property-based)', () => {
       try {
         switch (op.kind) {
           case 'addGhost': {
-            const g = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
-            const parent = op.parentSlot >= 0 && op.parentSlot < reals.length ? reals[op.parentSlot]!.id : null;
+            const g = createNode('rect', {
+              transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+            });
+            const parent =
+              op.parentSlot >= 0 && op.parentSlot < reals.length
+                ? reals[op.parentSlot]!.id
+                : null;
             local.forOwner('test').addGhost(g, parent);
             break;
           }
           case 'hide':
-            if (op.realSlot < reals.length) local.forOwner('test').setHidden(reals[op.realSlot]!.id, true);
+            if (op.realSlot < reals.length)
+              local.forOwner('test').setHidden(reals[op.realSlot]!.id, true);
             break;
           case 'override':
             if (op.realSlot < reals.length)
@@ -160,7 +185,8 @@ describe('LocalScene invariants (property-based)', () => {
               });
             break;
           case 'reorder':
-            if (op.realSlot < reals.length) local.forOwner('test').reorder(reals[op.realSlot]!.id, op.idx);
+            if (op.realSlot < reals.length)
+              local.forOwner('test').reorder(reals[op.realSlot]!.id, op.idx);
             break;
         }
       } catch {

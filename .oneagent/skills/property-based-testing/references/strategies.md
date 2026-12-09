@@ -4,34 +4,34 @@ Reference for building fast-check arbitraries in this monorepo.
 
 ## Core Arbitraries
 
-| Type | Arbitrary |
-|------|-----------|
-| `number` (int) | `fc.integer({ min, max })` |
-| `number` (float) | `fc.float({ min, max, noNaN: true })` |
-| `string` | `fc.string({ minLength, maxLength })` |
-| `boolean` | `fc.boolean()` |
-| `T[]` | `fc.array(itemArb, { minLength, maxLength })` |
-| `Record<K, V>` | `fc.dictionary(keyArb, valueArb)` |
-| Set of `T` | `fc.uniqueArray(itemArb)` (then wrap in `new Set(...)` in `.map`) |
-| Tuple | `fc.tuple(arbA, arbB, ...)` |
-| `T \| null` | `fc.option(arb, { nil: null })` |
-| `A \| B` | `fc.oneof(arbA, arbB)` |
-| One of fixed values | `fc.constantFrom('a', 'b', 'c')` |
-| Fixed value | `fc.constant(value)` |
-| Object shape | `fc.record({ field: arb, ... })` |
-| UUID | `fc.uuid()` |
-| Date | `fc.date()` |
-| Regex match | `fc.stringMatching(regex)` |
+| Type                | Arbitrary                                                         |
+| ------------------- | ----------------------------------------------------------------- |
+| `number` (int)      | `fc.integer({ min, max })`                                        |
+| `number` (float)    | `fc.float({ min, max, noNaN: true })`                             |
+| `string`            | `fc.string({ minLength, maxLength })`                             |
+| `boolean`           | `fc.boolean()`                                                    |
+| `T[]`               | `fc.array(itemArb, { minLength, maxLength })`                     |
+| `Record<K, V>`      | `fc.dictionary(keyArb, valueArb)`                                 |
+| Set of `T`          | `fc.uniqueArray(itemArb)` (then wrap in `new Set(...)` in `.map`) |
+| Tuple               | `fc.tuple(arbA, arbB, ...)`                                       |
+| `T \| null`         | `fc.option(arb, { nil: null })`                                   |
+| `A \| B`            | `fc.oneof(arbA, arbB)`                                            |
+| One of fixed values | `fc.constantFrom('a', 'b', 'c')`                                  |
+| Fixed value         | `fc.constant(value)`                                              |
+| Object shape        | `fc.record({ field: arb, ... })`                                  |
+| UUID                | `fc.uuid()`                                                       |
+| Date                | `fc.date()`                                                       |
+| Regex match         | `fc.stringMatching(regex)`                                        |
 
 ## Combinators
 
-| Method | Purpose |
-|--------|---------|
-| `arb.map(f)` | Post-process (e.g. turn a string into a `BaseNode`) |
-| `arb.filter(pred)` | Reject values — prefer NOT using this; build constraints into the arbitrary |
-| `arb.chain(f)` | Draw one value, use it to pick the next arbitrary |
-| `arb.noShrink()` | Disable shrinking on this arbitrary (rare — see [libraries.md](libraries.md)) |
-| `fc.letrec(tie => ({ ... }))` | Mutually-recursive arbitraries — for tree-shaped data |
+| Method                        | Purpose                                                                       |
+| ----------------------------- | ----------------------------------------------------------------------------- |
+| `arb.map(f)`                  | Post-process (e.g. turn a string into a `BaseNode`)                           |
+| `arb.filter(pred)`            | Reject values — prefer NOT using this; build constraints into the arbitrary   |
+| `arb.chain(f)`                | Draw one value, use it to pick the next arbitrary                             |
+| `arb.noShrink()`              | Disable shrinking on this arbitrary (rare — see [libraries.md](libraries.md)) |
+| `fc.letrec(tie => ({ ... }))` | Mutually-recursive arbitraries — for tree-shaped data                         |
 
 ## Monorepo-Specific Arbitraries
 
@@ -51,7 +51,12 @@ export function makeRect(id: string, parentId: string | null = null): BaseNode {
     parentId,
     components: {
       transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      appearance: {
+        opacity: 1,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
     },
   };
 }
@@ -96,7 +101,8 @@ const opArb = fc.oneof(
   }),
 );
 
-export const arbOpSequence = (maxLen = 40) => fc.array(opArb, { maxLength: maxLen });
+export const arbOpSequence = (maxLen = 40) =>
+  fc.array(opArb, { maxLength: maxLen });
 ```
 
 **Key trick — "hints" vs concrete ids.** `targetHint` / `parentHint` are **indices into the live-node list at apply time**, not ids chosen up front. This keeps the shrinker useful: failing sequences shrink to minimal counterexamples instead of getting stuck on "invalid op" noise (e.g. `move` referring to an id a previous op already deleted).
@@ -107,16 +113,24 @@ For generating tree-shaped scenes directly (alternative to op sequences):
 
 ```ts
 const { tree } = fc.letrec<{ tree: BaseNode }>((tie) => ({
-  leaf: fc.string({ minLength: 1, maxLength: 4 }).map((s) => makeRect(`r-${s}`)),
+  leaf: fc
+    .string({ minLength: 1, maxLength: 4 })
+    .map((s) => makeRect(`r-${s}`)),
   tree: fc.oneof(
     { maxDepth: 3 },
     tie('leaf'),
     fc
-      .tuple(fc.string({ minLength: 1, maxLength: 4 }), fc.array(tie('tree'), { maxLength: 3 }))
+      .tuple(
+        fc.string({ minLength: 1, maxLength: 4 }),
+        fc.array(tie('tree'), { maxLength: 3 }),
+      )
       .map(([id, kids]): BaseNode => {
         const frame = makeFrame(`f-${id}`);
         // return a frame with the subtree prepared; caller wires via addNode
-        frame.components.children = { childrenIds: kids.map((k) => k.id), clipContent: false };
+        frame.components.children = {
+          childrenIds: kids.map((k) => k.id),
+          clipContent: false,
+        };
         return frame;
       }),
   ),
@@ -202,7 +216,9 @@ Use when one arbitrary depends on the value of another:
 // Generate an array, then pick an in-bounds index
 const arbWithIndex = fc
   .array(fc.integer(), { minLength: 1, maxLength: 20 })
-  .chain((xs) => fc.tuple(fc.constant(xs), fc.integer({ min: 0, max: xs.length - 1 })));
+  .chain((xs) =>
+    fc.tuple(fc.constant(xs), fc.integer({ min: 0, max: xs.length - 1 })),
+  );
 ```
 
 For op-sequence tests we avoid this — the "hint modulo live-list length" pattern achieves the same effect without coupling arbitraries.

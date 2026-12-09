@@ -5,8 +5,8 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::{mpsc, Arc, Mutex};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
@@ -69,51 +69,88 @@ fn lock(inner: &Arc<Mutex<Inner>>) -> std::sync::MutexGuard<'_, Inner> {
     inner.lock().unwrap_or_else(|error| error.into_inner())
 }
 
-fn observe_editor<R>(inner: &Arc<Mutex<Inner>>, observe: impl FnOnce(&mut super::editor_diagnostics::Tracker) -> R) -> R {
+fn observe_editor<R>(
+    inner: &Arc<Mutex<Inner>>,
+    observe: impl FnOnce(&mut super::editor_diagnostics::Tracker) -> R,
+) -> R {
     let diagnostics = { lock(inner).editor_diagnostics.clone() };
     let (result, logs) = {
-        let mut diagnostics = diagnostics.lock().unwrap_or_else(|error| error.into_inner());
+        let mut diagnostics = diagnostics
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         let result = observe(&mut diagnostics);
         let mut logs = diagnostics.take_logs();
         if !logs.is_empty() {
             let snapshot = diagnostics.reader_snapshot();
-            for log in &mut logs { if log["source"] == "crystal.editor-request-transport" { log["reader"] = snapshot.clone(); } }
+            for log in &mut logs {
+                if log["source"] == "crystal.editor-request-transport" {
+                    log["reader"] = snapshot.clone();
+                }
+            }
         }
         (result, logs)
     };
     // Stderr is never written with the process, diagnostic, or helper stdin lock held.
-    for log in logs { eprintln!("{log}"); }
+    for log in logs {
+        eprintln!("{log}");
+    }
     result
 }
 
 pub(crate) fn verify_manifest(root: &Path) -> Result<(), String> {
-    let manifest: Manifest = serde_json::from_slice(&fs::read(root.join("manifest.json")).map_err(|_| "LOCAL_AI_ARTIFACT_MISSING")?)
-        .map_err(|_| "LOCAL_AI_ARTIFACT_INVALID")?;
-    let arch = if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" };
+    let manifest: Manifest = serde_json::from_slice(
+        &fs::read(root.join("manifest.json")).map_err(|_| "LOCAL_AI_ARTIFACT_MISSING")?,
+    )
+    .map_err(|_| "LOCAL_AI_ARTIFACT_INVALID")?;
+    let arch = if cfg!(target_arch = "aarch64") {
+        "arm64"
+    } else {
+        "x64"
+    };
     // The Node runtime is not part of this artifact; `node_runtime` installs and verifies it.
-    if manifest.protocol_version != 1 || manifest.target_arch != arch ||
-       !manifest.assets.contains_key("executor.mjs") ||
-       !manifest.assets.contains_key("mcp-shim.mjs") {
+    if manifest.protocol_version != 1
+        || manifest.target_arch != arch
+        || !manifest.assets.contains_key("executor.mjs")
+        || !manifest.assets.contains_key("mcp-shim.mjs")
+    {
         return Err("LOCAL_AI_ARTIFACT_INCOMPATIBLE".into());
     }
     for (name, expected) in &manifest.assets {
         let relative = Path::new(name);
-        if relative.components().any(|part| !matches!(part, Component::Normal(_))) {
+        if relative
+            .components()
+            .any(|part| !matches!(part, Component::Normal(_)))
+        {
             return Err("LOCAL_AI_ARTIFACT_INVALID".into());
         }
         let file = root.join(relative);
         let mut component_path = root.to_path_buf();
         for component in relative.components() {
             component_path.push(component);
-            if fs::symlink_metadata(&component_path).map_err(|_| "LOCAL_AI_ARTIFACT_MISSING")?.file_type().is_symlink() {
+            if fs::symlink_metadata(&component_path)
+                .map_err(|_| "LOCAL_AI_ARTIFACT_MISSING")?
+                .file_type()
+                .is_symlink()
+            {
                 return Err("LOCAL_AI_ARTIFACT_INVALID".into());
             }
         }
-        if !fs::symlink_metadata(&file).map_err(|_| "LOCAL_AI_ARTIFACT_MISSING")?.file_type().is_file() {
+        if !fs::symlink_metadata(&file)
+            .map_err(|_| "LOCAL_AI_ARTIFACT_MISSING")?
+            .file_type()
+            .is_file()
+        {
             return Err("LOCAL_AI_ARTIFACT_INVALID".into());
         }
-        let actual = format!("sha256:{}", hex::encode(Sha256::digest(fs::read(file).map_err(|_| "LOCAL_AI_ARTIFACT_MISSING")?)));
-        if actual != *expected { return Err("LOCAL_AI_ARTIFACT_TAMPERED".into()); }
+        let actual = format!(
+            "sha256:{}",
+            hex::encode(Sha256::digest(
+                fs::read(file).map_err(|_| "LOCAL_AI_ARTIFACT_MISSING")?
+            ))
+        );
+        if actual != *expected {
+            return Err("LOCAL_AI_ARTIFACT_TAMPERED".into());
+        }
     }
     let mut stack = vec![root.to_path_buf()];
     while let Some(directory) = stack.pop() {
@@ -121,13 +158,26 @@ pub(crate) fn verify_manifest(root: &Path) -> Result<(), String> {
             let entry = entry.map_err(|_| "LOCAL_AI_ARTIFACT_INVALID")?;
             let path = entry.path();
             let kind = entry.file_type().map_err(|_| "LOCAL_AI_ARTIFACT_INVALID")?;
-            if kind.is_dir() { stack.push(path); continue; }
-            if !kind.is_file() { return Err("LOCAL_AI_ARTIFACT_INVALID".into()); }
+            if kind.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            if !kind.is_file() {
+                return Err("LOCAL_AI_ARTIFACT_INVALID".into());
+            }
             // Finder writes its folder metadata wherever it looks, also into an installed
             // bundle. The helper never reads it, so it is not an unlisted artifact.
-            if entry.file_name() == ".DS_Store" { continue; }
-            let name = path.strip_prefix(root).map_err(|_| "LOCAL_AI_ARTIFACT_INVALID")?.to_str().ok_or("LOCAL_AI_ARTIFACT_INVALID")?;
-            if name != "manifest.json" && !manifest.assets.contains_key(name) { return Err("LOCAL_AI_ARTIFACT_INVALID".into()); }
+            if entry.file_name() == ".DS_Store" {
+                continue;
+            }
+            let name = path
+                .strip_prefix(root)
+                .map_err(|_| "LOCAL_AI_ARTIFACT_INVALID")?
+                .to_str()
+                .ok_or("LOCAL_AI_ARTIFACT_INVALID")?;
+            if name != "manifest.json" && !manifest.assets.contains_key(name) {
+                return Err("LOCAL_AI_ARTIFACT_INVALID".into());
+            }
         }
     }
     Ok(())
@@ -142,7 +192,9 @@ enum Retirement {
 fn wait_for_child(child: &mut Child, grace: Duration) -> bool {
     let deadline = Instant::now() + grace;
     while Instant::now() < deadline {
-        if child.try_wait().ok().flatten().is_some() { return true; }
+        if child.try_wait().ok().flatten().is_some() {
+            return true;
+        }
         std::thread::sleep(Duration::from_millis(20));
     }
     false
@@ -153,13 +205,21 @@ fn retire_child(mut child: Child, retirement: Retirement) {
     // The caller has dropped stdin. On normal quit, let protocol finally close
     // its provider sessions and persist their proofs before signalling providers.
     // The five-second owner window is bounded; process exit itself is no proof.
-    if matches!(retirement, Retirement::Graceful) && wait_for_child(&mut child, Duration::from_secs(5)) {
-        unsafe { libc::kill(group, libc::SIGKILL); }
+    if matches!(retirement, Retirement::Graceful)
+        && wait_for_child(&mut child, Duration::from_secs(5))
+    {
+        unsafe {
+            libc::kill(group, libc::SIGKILL);
+        }
         return;
     }
-    unsafe { libc::kill(group, libc::SIGTERM); }
+    unsafe {
+        libc::kill(group, libc::SIGTERM);
+    }
     wait_for_child(&mut child, Duration::from_secs(2));
-    unsafe { libc::kill(group, libc::SIGKILL); }
+    unsafe {
+        libc::kill(group, libc::SIGKILL);
+    }
     let _ = child.wait();
 }
 
@@ -168,16 +228,26 @@ pub(crate) fn stop_child(child: Child) {
     retire_child(child, Retirement::Failed);
 }
 
-fn fail_pending(inner: &Arc<Mutex<Inner>>, lifecycle: &Arc<Mutex<()>>, code: &str, generation: Option<u64>, retirement: Retirement) {
+fn fail_pending(
+    inner: &Arc<Mutex<Inner>>,
+    lifecycle: &Arc<Mutex<()>>,
+    code: &str,
+    generation: Option<u64>,
+    retirement: Retirement,
+) {
     let _lifecycle = lifecycle.lock().unwrap_or_else(|error| error.into_inner());
     let mut state = lock(inner);
-    if generation.is_some_and(|generation| generation != state.generation) { return; }
+    if generation.is_some_and(|generation| generation != state.generation) {
+        return;
+    }
     // Retire the reader immediately, but keep the lifecycle barrier until the
     // old helper has been stopped and reaped. A replacement cannot overlap it.
     state.generation = state.generation.wrapping_add(1);
     for (request_id, pending) in state.pending.drain() {
         match pending {
-            Pending::Single(sender) | Pending::Raw(sender) => { let _ = sender.send(Err(code.to_owned())); }
+            Pending::Single(sender) | Pending::Raw(sender) => {
+                let _ = sender.send(Err(code.to_owned()));
+            }
             Pending::Discard => {}
             Pending::Stream(channel) => {
                 let _ = channel.send(json!({"version":1,"requestId":request_id,"sequence":0,"payload":{"kind":"error","code":"UNAVAILABLE"}}));
@@ -185,48 +255,84 @@ fn fail_pending(inner: &Arc<Mutex<Inner>>, lifecycle: &Arc<Mutex<()>>, code: &st
         }
     }
     let child = state.child.take();
-    if child.is_some() { state.stdin.take(); }
+    if child.is_some() {
+        state.stdin.take();
+    }
     drop(state);
     observe_editor(inner, |diagnostics| diagnostics.retire_all());
-    if let Some(child) = child { retire_child(child, retirement); }
+    if let Some(child) = child {
+        retire_child(child, retirement);
+    }
 }
 
 /// Frames after which the helper sends nothing more for a request.
 fn is_terminal(payload: &Value) -> bool {
-    matches!(payload["kind"].as_str(), Some("error" | "agent-rpc-end" | "document-subscription-end")) ||
-        (payload["kind"] == "publication" && payload["publication"]["event"]["kind"] == "completed")
+    matches!(
+        payload["kind"].as_str(),
+        Some("error" | "agent-rpc-end" | "document-subscription-end")
+    ) || (payload["kind"] == "publication"
+        && payload["publication"]["event"]["kind"] == "completed")
 }
 
 fn route_frame(inner: &Arc<Mutex<Inner>>, generation: u64, frame: Value) -> Result<(), String> {
-    let id = frame["requestId"].as_str().ok_or("LOCAL_AI_INVALID_FRAME")?.to_owned();
-    let kind = frame["payload"]["kind"].as_str().ok_or("LOCAL_AI_INVALID_FRAME")?.to_owned();
+    let id = frame["requestId"]
+        .as_str()
+        .ok_or("LOCAL_AI_INVALID_FRAME")?
+        .to_owned();
+    let kind = frame["payload"]["kind"]
+        .as_str()
+        .ok_or("LOCAL_AI_INVALID_FRAME")?
+        .to_owned();
     let mut state = lock(inner);
-    if generation != state.generation { return Ok(()); }
-    if let Pending::Stream(channel) = state.pending.get(&id).ok_or("LOCAL_AI_UNCORRELATED_FRAME")? {
+    if generation != state.generation {
+        return Ok(());
+    }
+    if let Pending::Stream(channel) = state
+        .pending
+        .get(&id)
+        .ok_or("LOCAL_AI_UNCORRELATED_FRAME")?
+    {
         let channel = channel.clone();
         let token = frame["payload"]["requestToken"].as_str().map(str::to_owned);
         let terminal = is_terminal(&frame["payload"]);
-        if terminal { state.pending.remove(&id); }
+        if terminal {
+            state.pending.remove(&id);
+        }
         // Only this reader routes, so a request's frames stay in order without the lock,
         // and a large frame's delivery holds up no writer.
         drop(state);
         observe_editor(inner, |diagnostics| {
-            if kind == "editor-request" { diagnostics.received(generation, &id, &frame["payload"]); }
-            if kind == "editor-request-cancel" { diagnostics.cancel(&frame["payload"]); }
-            if terminal { diagnostics.retire_subscription(&id, "subscription-ended"); }
-        });
-        let delivered = channel.send(frame).map_err(|_| "LOCAL_AI_CHANNEL_CLOSED".to_owned());
-        if kind == "editor-request" { if let Some(token) = token {
-            if lock(inner).generation == generation {
-                observe_editor(inner, |diagnostics| {
-                    if delivered.is_ok() { diagnostics.stage(&token, "channel-dispatched"); }
-                    else { diagnostics.finish(&token, "channel-failed"); }
-                });
+            if kind == "editor-request" {
+                diagnostics.received(generation, &id, &frame["payload"]);
             }
-        } }
+            if kind == "editor-request-cancel" {
+                diagnostics.cancel(&frame["payload"]);
+            }
+            if terminal {
+                diagnostics.retire_subscription(&id, "subscription-ended");
+            }
+        });
+        let delivered = channel
+            .send(frame)
+            .map_err(|_| "LOCAL_AI_CHANNEL_CLOSED".to_owned());
+        if kind == "editor-request" {
+            if let Some(token) = token {
+                if lock(inner).generation == generation {
+                    observe_editor(inner, |diagnostics| {
+                        if delivered.is_ok() {
+                            diagnostics.stage(&token, "channel-dispatched");
+                        } else {
+                            diagnostics.finish(&token, "channel-failed");
+                        }
+                    });
+                }
+            }
+        }
         return delivered;
     }
-    if frame["sequence"] != 0 { return Err("LOCAL_AI_FRAME_ORDER".into()); }
+    if frame["sequence"] != 0 {
+        return Err("LOCAL_AI_FRAME_ORDER".into());
+    }
     match state.pending.remove(&id) {
         Some(Pending::Single(sender)) => {
             let result = if kind == "error" {
@@ -235,44 +341,103 @@ fn route_frame(inner: &Arc<Mutex<Inner>>, generation: u64, frame: Value) -> Resu
                     Some("AUTH_FAILED") => Err("LOCAL_AI_AUTH_FAILED".into()),
                     _ => Err("LOCAL_AI_UNAVAILABLE".into()),
                 }
-            } else { Ok(frame["payload"].clone()) };
+            } else {
+                Ok(frame["payload"].clone())
+            };
             let _ = sender.send(result);
         }
-        Some(Pending::Raw(sender)) => { let _ = sender.send(Ok(frame["payload"].clone())); }
+        Some(Pending::Raw(sender)) => {
+            let _ = sender.send(Ok(frame["payload"].clone()));
+        }
         Some(Pending::Discard) => {}
         _ => unreachable!("only single replies remain"),
     }
     Ok(())
 }
 
-fn read_stdout(inner: Arc<Mutex<Inner>>, lifecycle: Arc<Mutex<()>>, generation: u64, mut output: impl Read) {
+fn read_stdout(
+    inner: Arc<Mutex<Inner>>,
+    lifecycle: Arc<Mutex<()>>,
+    generation: u64,
+    mut output: impl Read,
+) {
     let mut decoder = FrameDecoder::new();
     let mut chunk = vec![0u8; 256 * 1024];
     loop {
-        observe_editor(&inner, |diagnostics| diagnostics.reader_progress(generation, "read", 0, decoder.buffered_bytes(), 0, false));
+        observe_editor(&inner, |diagnostics| {
+            diagnostics.reader_progress(generation, "read", 0, decoder.buffered_bytes(), 0, false)
+        });
         match output.read(&mut chunk) {
             Ok(0) => break,
             Ok(n) => {
-                observe_editor(&inner, |diagnostics| diagnostics.reader_progress(generation, "decode", n, decoder.buffered_bytes().saturating_add(n), 0, false));
+                observe_editor(&inner, |diagnostics| {
+                    diagnostics.reader_progress(
+                        generation,
+                        "decode",
+                        n,
+                        decoder.buffered_bytes().saturating_add(n),
+                        0,
+                        false,
+                    )
+                });
                 match decoder.push(&chunk[..n]) {
                     Ok(frames) => {
-                        observe_editor(&inner, |diagnostics| diagnostics.reader_progress(generation, "route", 0, decoder.buffered_bytes(), frames.len(), false));
+                        observe_editor(&inner, |diagnostics| {
+                            diagnostics.reader_progress(
+                                generation,
+                                "route",
+                                0,
+                                decoder.buffered_bytes(),
+                                frames.len(),
+                                false,
+                            )
+                        });
                         for frame in frames {
                             if route_frame(&inner, generation, frame).is_err() {
-                                fail_pending(&inner, &lifecycle, "LOCAL_AI_INVALID_FRAME", Some(generation), Retirement::Failed);
+                                fail_pending(
+                                    &inner,
+                                    &lifecycle,
+                                    "LOCAL_AI_INVALID_FRAME",
+                                    Some(generation),
+                                    Retirement::Failed,
+                                );
                                 return;
                             }
-                            observe_editor(&inner, |diagnostics| diagnostics.reader_progress(generation, "route", 0, decoder.buffered_bytes(), 0, true));
+                            observe_editor(&inner, |diagnostics| {
+                                diagnostics.reader_progress(
+                                    generation,
+                                    "route",
+                                    0,
+                                    decoder.buffered_bytes(),
+                                    0,
+                                    true,
+                                )
+                            });
                         }
                     }
-                    Err(_) => { fail_pending(&inner, &lifecycle, "LOCAL_AI_INVALID_FRAME", Some(generation), Retirement::Failed); return; }
+                    Err(_) => {
+                        fail_pending(
+                            &inner,
+                            &lifecycle,
+                            "LOCAL_AI_INVALID_FRAME",
+                            Some(generation),
+                            Retirement::Failed,
+                        );
+                        return;
+                    }
                 }
-            },
+            }
             Err(_) => break,
         }
     }
     let _ = decoder.finish();
-    fail_pending(&inner, &lifecycle, "LOCAL_AI_PREMATURE_EOF", Some(generation), Retirement::Failed);
+    fail_pending(
+        &inner,
+        &lifecycle,
+        "LOCAL_AI_PREMATURE_EOF",
+        Some(generation),
+        Retirement::Failed,
+    );
 }
 
 impl LocalAiProcessState {
@@ -283,8 +448,20 @@ impl LocalAiProcessState {
         node: super::node_runtime::NodeRuntime,
     ) -> Self {
         Self {
-            launch: Arc::new(ProcessLaunch { root, data, providers, node }),
-            inner: Arc::new(Mutex::new(Inner { editor_diagnostics: Default::default(), generation: 0, child: None, stdin: None, pending: HashMap::new(), principal: None })),
+            launch: Arc::new(ProcessLaunch {
+                root,
+                data,
+                providers,
+                node,
+            }),
+            inner: Arc::new(Mutex::new(Inner {
+                editor_diagnostics: Default::default(),
+                generation: 0,
+                child: None,
+                stdin: None,
+                pending: HashMap::new(),
+                principal: None,
+            })),
             lifecycle: Arc::new(Mutex::new(())),
             next_request: AtomicU64::new(1),
             binary_refresh: tokio::sync::Mutex::new(()),
@@ -292,26 +469,43 @@ impl LocalAiProcessState {
     }
 
     async fn ensure(&self) -> Result<(), String> {
-        if lock(&self.inner).child.is_some() { return Ok(()); }
+        if lock(&self.inner).child.is_some() {
+            return Ok(());
+        }
         // A first launch waits for the Node runtime the startup prefetch is installing.
         let node = self.launch.node.ready().await?;
         let launch = self.launch.clone();
         let inner = self.inner.clone();
         let lifecycle = self.lifecycle.clone();
         tauri::async_runtime::spawn_blocking(move || launch.ensure(&inner, &lifecycle, &node))
-            .await.map_err(|_| "LOCAL_AI_EXECUTOR_UNAVAILABLE".to_owned())?
+            .await
+            .map_err(|_| "LOCAL_AI_EXECUTOR_UNAVAILABLE".to_owned())?
     }
 
     pub fn shutdown(&self) {
-        fail_pending(&self.inner, &self.lifecycle, "LOCAL_AI_UNAVAILABLE", None, Retirement::Graceful);
+        fail_pending(
+            &self.inner,
+            &self.lifecycle,
+            "LOCAL_AI_UNAVAILABLE",
+            None,
+            Retirement::Graceful,
+        );
     }
 
     pub async fn shutdown_async(&self) -> Result<(), String> {
         let inner = self.inner.clone();
         let lifecycle = self.lifecycle.clone();
         tauri::async_runtime::spawn_blocking(move || {
-            fail_pending(&inner, &lifecycle, "LOCAL_AI_UNAVAILABLE", None, Retirement::Graceful);
-        }).await.map_err(|_| "LOCAL_AI_EXECUTOR_UNAVAILABLE".to_owned())
+            fail_pending(
+                &inner,
+                &lifecycle,
+                "LOCAL_AI_UNAVAILABLE",
+                None,
+                Retirement::Graceful,
+            );
+        })
+        .await
+        .map_err(|_| "LOCAL_AI_EXECUTOR_UNAVAILABLE".to_owned())
     }
 
     /// Records the principal a `bind-principal` request bound, for replay into a respawned helper.
@@ -320,31 +514,64 @@ impl LocalAiProcessState {
     }
 
     pub(super) fn request_id(&self) -> String {
-        format!("native-{}-{}", std::process::id(), self.next_request.fetch_add(1, Ordering::Relaxed))
+        format!(
+            "native-{}-{}",
+            std::process::id(),
+            self.next_request.fetch_add(1, Ordering::Relaxed)
+        )
     }
 
-    pub(super) fn editor_observation(&self, value: &Value) { observe_editor(&self.inner, |diagnostics| diagnostics.observation(value)); }
-    pub(super) fn editor_response_entered(&self, token: &str) { observe_editor(&self.inner, |diagnostics| diagnostics.stage(token, "response-command")); }
+    pub(super) fn editor_observation(&self, value: &Value) {
+        observe_editor(&self.inner, |diagnostics| diagnostics.observation(value));
+    }
+    pub(super) fn editor_response_entered(&self, token: &str) {
+        observe_editor(&self.inner, |diagnostics| {
+            diagnostics.stage(token, "response-command")
+        });
+    }
 
     fn write(&self, frame: &Value) -> Result<(), String> {
         validate_frame(frame)?;
         let encoded = serde_json::to_vec(frame).map_err(|_| "LOCAL_AI_INVALID_FRAME")?;
-        let editor_token = if frame["payload"]["kind"] == "editor-response" { frame["payload"]["requestToken"].as_str() } else { None };
+        let editor_token = if frame["payload"]["kind"] == "editor-response" {
+            frame["payload"]["requestToken"].as_str()
+        } else {
+            None
+        };
         self.write_encoded(encoded, editor_token)
     }
 
     /// One encoded frame (without its newline) onto the helper's stdin.
-    fn write_encoded(&self, mut encoded: Vec<u8>, editor_token: Option<&str>) -> Result<(), String> {
-        if encoded.len() > MAX_FRAME_BYTES { return Err("LOCAL_AI_FRAME_TOO_LARGE".into()); }
+    fn write_encoded(
+        &self,
+        mut encoded: Vec<u8>,
+        editor_token: Option<&str>,
+    ) -> Result<(), String> {
+        if encoded.len() > MAX_FRAME_BYTES {
+            return Err("LOCAL_AI_FRAME_TOO_LARGE".into());
+        }
         encoded.push(b'\n');
-        let stdin = lock(&self.inner).stdin.clone().ok_or("LOCAL_AI_UNAVAILABLE")?;
-        let write_progress = editor_token.and_then(|token| observe_editor(&self.inner, |diagnostics| diagnostics.write_wait(token)));
+        let stdin = lock(&self.inner)
+            .stdin
+            .clone()
+            .ok_or("LOCAL_AI_UNAVAILABLE")?;
+        let write_progress = editor_token.and_then(|token| {
+            observe_editor(&self.inner, |diagnostics| diagnostics.write_wait(token))
+        });
         let mut stdin = stdin.lock().unwrap_or_else(|error| error.into_inner());
         // Atomic only while holding stdin: no lock inversion with principal replay.
-        if let Some(progress) = &write_progress { progress.acquired(); }
-        let result = stdin.write_all(&encoded).map_err(|_| "LOCAL_AI_IO_FAILED".to_owned());
+        if let Some(progress) = &write_progress {
+            progress.acquired();
+        }
+        let result = stdin
+            .write_all(&encoded)
+            .map_err(|_| "LOCAL_AI_IO_FAILED".to_owned());
         drop(stdin);
-        if let Some(token) = editor_token { observe_editor(&self.inner, |diagnostics| diagnostics.stage(token, "helper-written")); }
+        if let Some(token) = editor_token {
+            observe_editor(&self.inner, |diagnostics| {
+                diagnostics.stage(token, "helper-written")
+            });
+        }
         result
     }
 
@@ -352,25 +579,43 @@ impl LocalAiProcessState {
         self.refresh_selected_provider(None).await
     }
 
-    async fn refresh_selected_provider(&self, provider: Option<super::provider_tools::Provider>) -> Result<(), String> {
+    async fn refresh_selected_provider(
+        &self,
+        provider: Option<super::provider_tools::Provider>,
+    ) -> Result<(), String> {
         // Verify and deliver in order: a slow older snapshot must never
         // overwrite bindings acknowledged for a newer selection.
         let _refresh = self.binary_refresh.lock().await;
         let launch = self.launch.clone();
         let payload = tauri::async_runtime::spawn_blocking(move || {
-            let mut bindings: serde_json::Map<String, Value> = launch.providers.helper_bindings(provider)
-                .map(|(id, _, binary)| (id.to_owned(), json!(binary))).collect();
+            let mut bindings: serde_json::Map<String, Value> = launch
+                .providers
+                .helper_bindings(provider)
+                .map(|(id, _, binary)| (id.to_owned(), json!(binary)))
+                .collect();
             bindings.insert("kind".into(), json!("provider-binaries"));
             Value::Object(bindings)
-        }).await.map_err(|_| "LOCAL_AI_EXECUTOR_UNAVAILABLE".to_owned())?;
+        })
+        .await
+        .map_err(|_| "LOCAL_AI_EXECUTOR_UNAVAILABLE".to_owned())?;
         let result = self.request_frame(payload).await?;
-        if result["kind"] != "ok" { return Err("LOCAL_AI_INVALID_RESPONSE".into()); }
+        if result["kind"] != "ok" {
+            return Err("LOCAL_AI_INVALID_RESPONSE".into());
+        }
         Ok(())
     }
 
     pub async fn request(&self, payload: Value) -> Result<Value, String> {
-        if payload["kind"] == "discover" || (payload["kind"] == "provider-connect" && payload["request"]["action"] == "start") {
-            let provider = payload.get("provider").map(|value| serde_json::from_value(value.clone()).map_err(|_| "LOCAL_AI_UNKNOWN_PROVIDER".to_owned())).transpose()?;
+        if payload["kind"] == "discover"
+            || (payload["kind"] == "provider-connect" && payload["request"]["action"] == "start")
+        {
+            let provider = payload
+                .get("provider")
+                .map(|value| {
+                    serde_json::from_value(value.clone())
+                        .map_err(|_| "LOCAL_AI_UNKNOWN_PROVIDER".to_owned())
+                })
+                .transpose()?;
             self.refresh_selected_provider(provider).await?;
         }
         self.request_frame(payload).await
@@ -387,61 +632,143 @@ impl LocalAiProcessState {
 
     /// The editor's answer to `token`, forwarded as the JSON text it sent: a
     /// whole-document snapshot is never rebuilt as a value tree here.
-    pub async fn editor_response(&self, token: String, library_id: Option<String>, answer: EditorAnswer, json: Vec<u8>) -> Result<Value, String> {
+    pub async fn editor_response(
+        &self,
+        token: String,
+        library_id: Option<String>,
+        answer: EditorAnswer,
+        json: Vec<u8>,
+    ) -> Result<Value, String> {
         self.ensure().await?;
-        let frame = editor_response_frame(&self.request_id(), &token, library_id.as_deref(), answer, &json)?;
+        let frame = editor_response_frame(
+            &self.request_id(),
+            &token,
+            library_id.as_deref(),
+            answer,
+            &json,
+        )?;
         let request_id = frame.0;
         let (sender, receiver) = mpsc::channel();
-        lock(&self.inner).pending.insert(request_id.clone(), Pending::Single(sender));
+        lock(&self.inner)
+            .pending
+            .insert(request_id.clone(), Pending::Single(sender));
         if let Err(error) = self.write_encoded(frame.1, Some(&token)) {
             lock(&self.inner).pending.remove(&request_id);
-            observe_editor(&self.inner, |diagnostics| diagnostics.finish(&token, "write-failed"));
+            observe_editor(&self.inner, |diagnostics| {
+                diagnostics.finish(&token, "write-failed")
+            });
             return Err(error);
         }
         let result = tauri::async_runtime::spawn_blocking(move || {
-            receiver.recv_timeout(Duration::from_secs(120)).map_err(|_| "LOCAL_AI_TIMEOUT".to_owned())
-        }).await.map_err(|_| "LOCAL_AI_UNAVAILABLE".to_owned());
-        observe_editor(&self.inner, |diagnostics| diagnostics.finish(&token, if matches!(&result, Ok(Ok(Ok(_)))) { "replied" } else { "reply-failed" }));
+            receiver
+                .recv_timeout(Duration::from_secs(120))
+                .map_err(|_| "LOCAL_AI_TIMEOUT".to_owned())
+        })
+        .await
+        .map_err(|_| "LOCAL_AI_UNAVAILABLE".to_owned());
+        observe_editor(&self.inner, |diagnostics| {
+            diagnostics.finish(
+                &token,
+                if matches!(&result, Ok(Ok(Ok(_)))) {
+                    "replied"
+                } else {
+                    "reply-failed"
+                },
+            )
+        });
         result??
     }
 
     async fn request_with(&self, payload: Value, raw: bool) -> Result<Value, String> {
         self.ensure().await?;
-        if payload["kind"] == "document-close" { observe_editor(&self.inner, |diagnostics| diagnostics.document_closed(&payload)); }
+        if payload["kind"] == "document-close" {
+            observe_editor(&self.inner, |diagnostics| {
+                diagnostics.document_closed(&payload)
+            });
+        }
         let project_creation = payload["kind"] == "local-project-create";
-        let editor_token = (payload["kind"] == "editor-response").then(|| payload["requestToken"].as_str().map(str::to_owned)).flatten();
+        let editor_token = (payload["kind"] == "editor-response")
+            .then(|| payload["requestToken"].as_str().map(str::to_owned))
+            .flatten();
         let request_id = self.request_id();
         let (sender, receiver) = mpsc::channel();
-        let pending = if raw { Pending::Raw(sender) } else { Pending::Single(sender) };
-        lock(&self.inner).pending.insert(request_id.clone(), pending);
-        if let Err(error) = self.write(&json!({"version":1,"requestId":request_id,"sequence":0,"payload":payload})) {
+        let pending = if raw {
+            Pending::Raw(sender)
+        } else {
+            Pending::Single(sender)
+        };
+        lock(&self.inner)
+            .pending
+            .insert(request_id.clone(), pending);
+        if let Err(error) =
+            self.write(&json!({"version":1,"requestId":request_id,"sequence":0,"payload":payload}))
+        {
             let mut state = lock(&self.inner);
             state.pending.remove(&request_id);
             drop(state);
-            if let Some(token) = editor_token { observe_editor(&self.inner, |diagnostics| diagnostics.finish(&token, "write-failed")); }
+            if let Some(token) = editor_token {
+                observe_editor(&self.inner, |diagnostics| {
+                    diagnostics.finish(&token, "write-failed")
+                });
+            }
             return Err(error);
         }
         // Project preparation owns its bounded subprocess deadlines. A second
         // timeout here could report failure while queued creation later succeeds.
         let result = tauri::async_runtime::spawn_blocking(move || {
-            if project_creation { receiver.recv().map_err(|_| "LOCAL_AI_UNAVAILABLE".to_owned()) }
-            else { receiver.recv_timeout(Duration::from_secs(120)).map_err(|_| "LOCAL_AI_TIMEOUT".to_owned()) }
-        }).await.map_err(|_| "LOCAL_AI_UNAVAILABLE".to_owned());
-        if let Some(token) = editor_token { observe_editor(&self.inner, |diagnostics| diagnostics.finish(&token, if matches!(&result, Ok(Ok(Ok(_)))) { "replied" } else { "reply-failed" })); }
+            if project_creation {
+                receiver
+                    .recv()
+                    .map_err(|_| "LOCAL_AI_UNAVAILABLE".to_owned())
+            } else {
+                receiver
+                    .recv_timeout(Duration::from_secs(120))
+                    .map_err(|_| "LOCAL_AI_TIMEOUT".to_owned())
+            }
+        })
+        .await
+        .map_err(|_| "LOCAL_AI_UNAVAILABLE".to_owned());
+        if let Some(token) = editor_token {
+            observe_editor(&self.inner, |diagnostics| {
+                diagnostics.finish(
+                    &token,
+                    if matches!(&result, Ok(Ok(Ok(_)))) {
+                        "replied"
+                    } else {
+                        "reply-failed"
+                    },
+                )
+            });
+        }
         result??
     }
 
     /// Sends a request whose every frame goes to `channel` until a terminal one.
-    pub async fn stream(&self, request_id: String, payload: Value, channel: Channel<Value>) -> Result<(), String> {
+    pub async fn stream(
+        &self,
+        request_id: String,
+        payload: Value,
+        channel: Channel<Value>,
+    ) -> Result<(), String> {
         self.ensure().await?;
-        if request_id.is_empty() || request_id.len() > 512 { return Err("LOCAL_AI_INVALID_REQUEST_ID".into()); }
+        if request_id.is_empty() || request_id.len() > 512 {
+            return Err("LOCAL_AI_INVALID_REQUEST_ID".into());
+        }
         {
             let mut state = lock(&self.inner);
-            if state.pending.contains_key(&request_id) { return Err("LOCAL_AI_REQUEST_COLLISION".into()); }
-            state.pending.insert(request_id.clone(), Pending::Stream(channel));
+            if state.pending.contains_key(&request_id) {
+                return Err("LOCAL_AI_REQUEST_COLLISION".into());
+            }
+            state
+                .pending
+                .insert(request_id.clone(), Pending::Stream(channel));
         }
-        if payload["kind"] == "document-subscribe" { observe_editor(&self.inner, |diagnostics| diagnostics.retire_all()); }
-        if let Err(error) = self.write(&json!({"version":1,"requestId":request_id,"sequence":0,"payload":payload})) {
+        if payload["kind"] == "document-subscribe" {
+            observe_editor(&self.inner, |diagnostics| diagnostics.retire_all());
+        }
+        if let Err(error) =
+            self.write(&json!({"version":1,"requestId":request_id,"sequence":0,"payload":payload}))
+        {
             lock(&self.inner).pending.remove(&request_id);
             return Err(error);
         }
@@ -451,53 +778,90 @@ impl LocalAiProcessState {
     /// One on-device agent request, streamed until a terminal frame. The helper's
     /// in-process agent lists models and opens provider sessions while serving it,
     /// so the current verified bindings are delivered first, as for `discover`.
-    pub async fn agent_rpc(&self, request_id: String, payload: Value, channel: Channel<Value>) -> Result<(), String> {
+    pub async fn agent_rpc(
+        &self,
+        request_id: String,
+        payload: Value,
+        channel: Channel<Value>,
+    ) -> Result<(), String> {
         self.refresh_provider_binaries().await?;
         self.stream(request_id, payload, channel).await
     }
 
-    pub async fn execute(&self, request_id: String, assignment: Value, channel: Channel<Value>) -> Result<(), String> {
+    pub async fn execute(
+        &self,
+        request_id: String,
+        assignment: Value,
+        channel: Channel<Value>,
+    ) -> Result<(), String> {
         // Only inference can launch a provider. Host operations, session teardown
         // and receipt settlement must not queue behind CLI verification/delivery.
-        if assignment["settlementOnly"] != true && matches!(
-            assignment["command"]["kind"].as_str(),
-            Some("session.open" | "session.run-turn" | "agent-turn")
-        ) {
+        if assignment["settlementOnly"] != true
+            && matches!(
+                assignment["command"]["kind"].as_str(),
+                Some("session.open" | "session.run-turn" | "agent-turn")
+            )
+        {
             self.refresh_provider_binaries().await?;
         }
-        self.stream(request_id, json!({"kind":"execute","assignment":assignment}), channel).await
+        self.stream(
+            request_id,
+            json!({"kind":"execute","assignment":assignment}),
+            channel,
+        )
+        .await
     }
-
 }
 
 #[cfg(test)]
 impl LocalAiProcessState {
     /// A helper whose fixture `bin/node` stands in for the installed Node runtime.
-    fn for_test(root: PathBuf, data: PathBuf, providers: super::provider_tools::ProviderTools) -> Self {
+    fn for_test(
+        root: PathBuf,
+        data: PathBuf,
+        providers: super::provider_tools::ProviderTools,
+    ) -> Self {
         let node = super::node_runtime::NodeRuntime::installed_at(root.join("bin/node"));
         Self::new(root, data, providers, node)
     }
 }
 
 impl ProcessLaunch {
-    fn ensure(&self, inner: &Arc<Mutex<Inner>>, lifecycle: &Arc<Mutex<()>>, node: &Path) -> Result<(), String> {
+    fn ensure(
+        &self,
+        inner: &Arc<Mutex<Inner>>,
+        lifecycle: &Arc<Mutex<()>>,
+        node: &Path,
+    ) -> Result<(), String> {
         let _lifecycle = lifecycle.lock().unwrap_or_else(|error| error.into_inner());
-        if lock(inner).child.is_some() { return Ok(()); }
+        if lock(inner).child.is_some() {
+            return Ok(());
+        }
         verify_manifest(&self.root)?;
         fs::create_dir_all(&self.data).map_err(|_| "LOCAL_AI_DATA_UNAVAILABLE")?;
-        fs::set_permissions(&self.data, fs::Permissions::from_mode(0o700)).map_err(|_| "LOCAL_AI_DATA_UNAVAILABLE")?;
+        fs::set_permissions(&self.data, fs::Permissions::from_mode(0o700))
+            .map_err(|_| "LOCAL_AI_DATA_UNAVAILABLE")?;
         let home = std::env::var("HOME").map_err(|_| "LOCAL_AI_HOME_UNAVAILABLE")?;
         // The runtime's `bin` holds `node`, `npm` and `npx`, ahead of anything the user installed.
         let bin = super::node_runtime::NodeRuntime::bin_directory(node);
-        let path = format!("{}:{home}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin", bin.display());
+        let path = format!(
+            "{}:{home}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin",
+            bin.display()
+        );
         let mut command = Command::new(node);
-        command.arg(self.root.join("executor.mjs"))
-            .arg("--app-data").arg(&self.data)
-            .env_clear().env("HOME", &home).env("PATH", path)
+        command
+            .arg(self.root.join("executor.mjs"))
+            .arg("--app-data")
+            .arg(&self.data)
+            .env_clear()
+            .env("HOME", &home)
+            .env("PATH", path)
             .env("LANG", "en_US.UTF-8")
             .env("DISABLE_UPDATES", "1")
             .env("DISABLE_AUTOUPDATER", "1")
-            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
             .process_group(0);
         // Preserve only the explicit debug opt-in, never the parent environment.
         #[cfg(debug_assertions)]
@@ -507,7 +871,9 @@ impl ProcessLaunch {
         for (_, variable, binary) in self.providers.helper_bindings(None) {
             command.env(variable, binary);
         }
-        let mut child = command.spawn().map_err(|_| "LOCAL_AI_EXECUTOR_UNAVAILABLE")?;
+        let mut child = command
+            .spawn()
+            .map_err(|_| "LOCAL_AI_EXECUTOR_UNAVAILABLE")?;
         let stdout = child.stdout.take().ok_or("LOCAL_AI_EXECUTOR_UNAVAILABLE")?;
         let stdin = child.stdin.take().ok_or("LOCAL_AI_EXECUTOR_UNAVAILABLE")?;
         let mut state = lock(inner);
@@ -520,17 +886,32 @@ impl ProcessLaunch {
         let watchdog = Arc::downgrade(inner);
         std::thread::spawn(move || loop {
             std::thread::sleep(Duration::from_millis(500));
-            let Some(inner) = watchdog.upgrade() else { break };
-            let (live, subscribed) = { let state = lock(&inner); (state.generation == generation && state.child.is_some(), state.pending.values().any(|pending| matches!(pending, Pending::Stream(_)))) };
-            if !live { break; }
-            observe_editor(&inner, |diagnostics| { diagnostics.tick(generation); diagnostics.reader_watchdog(subscribed); });
+            let Some(inner) = watchdog.upgrade() else {
+                break;
+            };
+            let (live, subscribed) = {
+                let state = lock(&inner);
+                (
+                    state.generation == generation && state.child.is_some(),
+                    state
+                        .pending
+                        .values()
+                        .any(|pending| matches!(pending, Pending::Stream(_))),
+                )
+            };
+            if !live {
+                break;
+            }
+            observe_editor(&inner, |diagnostics| {
+                diagnostics.tick(generation);
+                diagnostics.reader_watchdog(subscribed);
+            });
         });
         let inner = Arc::clone(inner);
         let lifecycle = Arc::clone(lifecycle);
         std::thread::spawn(move || read_stdout(inner, lifecycle, generation, stdout));
         Ok(())
     }
-
 }
 
 /// Binds a freshly spawned helper to the principal its predecessor served. The helper handles
@@ -538,21 +919,34 @@ impl ProcessLaunch {
 /// leaves the helper unbound; its requests then answer `UNAUTHORIZED` / `UNAVAILABLE` and the
 /// product binds again.
 fn replay_principal(state: &mut Inner, generation: u64) {
-    let Some(principal) = state.principal.clone() else { return };
-    let Some(stdin) = state.stdin.clone() else { return };
+    let Some(principal) = state.principal.clone() else {
+        return;
+    };
+    let Some(stdin) = state.stdin.clone() else {
+        return;
+    };
     let request_id = format!("native-rebind-{}-{generation}", std::process::id());
-    let mut line = match serde_json::to_vec(&json!({"version":1,"requestId":request_id,"sequence":0,"payload":{"kind":"bind-principal","principalId":principal}})) {
+    let mut line = match serde_json::to_vec(
+        &json!({"version":1,"requestId":request_id,"sequence":0,"payload":{"kind":"bind-principal","principalId":principal}}),
+    ) {
         Ok(line) => line,
         Err(_) => return,
     };
     line.push(b'\n');
     state.pending.insert(request_id.clone(), Pending::Discard);
-    let written = stdin.lock().unwrap_or_else(|error| error.into_inner()).write_all(&line);
-    if written.is_err() { state.pending.remove(&request_id); }
+    let written = stdin
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .write_all(&line);
+    if written.is_err() {
+        state.pending.remove(&request_id);
+    }
 }
 
 impl Drop for LocalAiProcessState {
-    fn drop(&mut self) { self.shutdown(); }
+    fn drop(&mut self) {
+        self.shutdown();
+    }
 }
 
 /// Which of the editor's two answers the JSON body is.
@@ -564,15 +958,30 @@ pub enum EditorAnswer {
 
 /// The frame carrying an editor answer, spliced from its JSON text. The text
 /// is checked to be one JSON value (not `null`) without building it.
-pub(crate) fn editor_response_frame(request_id: &str, token: &str, library_id: Option<&str>, answer: EditorAnswer, json: &[u8]) -> Result<(String, Vec<u8>), String> {
+pub(crate) fn editor_response_frame(
+    request_id: &str,
+    token: &str,
+    library_id: Option<&str>,
+    answer: EditorAnswer,
+    json: &[u8],
+) -> Result<(String, Vec<u8>), String> {
     let invalid = |why: &str| format!("LOCAL_AGENT_INVALID_EDITOR_RESPONSE_{why}");
-    if token.is_empty() || token.len() > 512 || library_id.is_some_and(|id| id.is_empty() || id.len() > 512) {
+    if token.is_empty()
+        || token.len() > 512
+        || library_id.is_some_and(|id| id.is_empty() || id.len() > 512)
+    {
         return Err(invalid("ROUTING"));
     }
     // Frames are newline-delimited; JSON escapes these inside strings, so a raw one would split the frame.
-    if json.iter().any(|byte| matches!(byte, b'\n' | b'\r')) { return Err(invalid("NEWLINE")); }
-    let text = std::str::from_utf8(json).map_err(|_| invalid("UTF8"))?.trim();
-    if text.is_empty() || text == "null" { return Err(invalid("EMPTY")); }
+    if json.iter().any(|byte| matches!(byte, b'\n' | b'\r')) {
+        return Err(invalid("NEWLINE"));
+    }
+    let text = std::str::from_utf8(json)
+        .map_err(|_| invalid("UTF8"))?
+        .trim();
+    if text.is_empty() || text == "null" {
+        return Err(invalid("EMPTY"));
+    }
     serde_json::from_str::<serde::de::IgnoredAny>(text).map_err(|_| invalid("JSON"))?;
     let quote = |value: &str| serde_json::to_string(value).unwrap_or_default();
     let (result, error) = match answer {
@@ -602,8 +1011,14 @@ mod tests {
         let ready = directory.path().join("ready");
         let closed = directory.path().join("closed");
         let forced = directory.path().join("forced");
-        let helper = LocalAiProcessState::for_test(directory.path().into(), directory.path().join("data"),
-            super::super::provider_tools::ProviderTools::new(directory.path().join("tools"), directory.path().join("cache")));
+        let helper = LocalAiProcessState::for_test(
+            directory.path().into(),
+            directory.path().join("data"),
+            super::super::provider_tools::ProviderTools::new(
+                directory.path().join("tools"),
+                directory.path().join("cache"),
+            ),
+        );
         let mut child = Command::new("/bin/sh")
             .arg("-c").arg("trap 'printf forced > \"$3\"; exit 0' TERM; printf ready > \"$1\"; while IFS= read -r line; do :; done; exec 1>&-; /bin/sleep 2.2; printf closed > \"$2\"")
             .arg("fixture").arg(&ready).arg(&closed).arg(&forced)
@@ -619,12 +1034,20 @@ mod tests {
         let lifecycle = helper.lifecycle.clone();
         let reader = std::thread::spawn(move || read_stdout(inner, lifecycle, 0, output));
         let deadline = Instant::now() + Duration::from_secs(5);
-        while !ready.exists() && Instant::now() < deadline { std::thread::sleep(Duration::from_millis(5)); }
+        while !ready.exists() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
         assert!(ready.exists());
         helper.shutdown();
         reader.join().unwrap();
-        assert!(closed.exists(), "normal retirement killed the helper before its owned close completed");
-        assert!(!forced.exists(), "normal retirement signalled the provider group before close completed");
+        assert!(
+            closed.exists(),
+            "normal retirement killed the helper before its owned close completed"
+        );
+        assert!(
+            !forced.exists(),
+            "normal retirement signalled the provider group before close completed"
+        );
         assert!(lock(&helper.inner).child.is_none());
     }
 
@@ -634,29 +1057,50 @@ mod tests {
         let ready = directory.path().join("ready");
         let retiring = directory.path().join("retiring");
         let release = directory.path().join("release");
-        let helper = LocalAiProcessState::for_test(directory.path().into(), directory.path().join("data"),
-            super::super::provider_tools::ProviderTools::new(directory.path().join("tools"), directory.path().join("cache")));
+        let helper = LocalAiProcessState::for_test(
+            directory.path().into(),
+            directory.path().join("data"),
+            super::super::provider_tools::ProviderTools::new(
+                directory.path().join("tools"),
+                directory.path().join("cache"),
+            ),
+        );
         let mut child = Command::new("/bin/sh")
             .arg("-c").arg("trap 'exit 1' TERM; printf ready > \"$1\"; while IFS= read -r line; do :; done; printf retiring > \"$2\"; while [ ! -f \"$3\" ]; do /bin/sleep 0.01; done")
             .arg("fixture").arg(&ready).arg(&retiring).arg(&release)
             .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null())
             .process_group(0).spawn().unwrap();
         let pid = child.id();
-        { let mut state = lock(&helper.inner); state.stdin = child.stdin.take().map(|stdin| Arc::new(Mutex::new(stdin))); state.child = Some(child); }
+        {
+            let mut state = lock(&helper.inner);
+            state.stdin = child.stdin.take().map(|stdin| Arc::new(Mutex::new(stdin)));
+            state.child = Some(child);
+        }
         let deadline = Instant::now() + Duration::from_secs(5);
-        while !ready.exists() && Instant::now() < deadline { std::thread::sleep(Duration::from_millis(5)); }
+        while !ready.exists() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
         assert!(ready.exists());
-        let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
         let (result, caller_ran_during_close) = runtime.block_on(async {
             futures_util::future::join(helper.shutdown_async(), async {
-                while !retiring.exists() { tokio::time::sleep(Duration::from_millis(5)).await; }
+                while !retiring.exists() {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
                 let still_closing = unsafe { libc::kill(pid as i32, 0) } == 0;
                 fs::write(&release, "release").unwrap();
                 still_closing
-            }).await
+            })
+            .await
         });
         result.unwrap();
-        assert!(caller_ran_during_close, "live shutdown blocked its async caller until process termination");
+        assert!(
+            caller_ran_during_close,
+            "live shutdown blocked its async caller until process termination"
+        );
     }
 
     #[test]
@@ -664,27 +1108,56 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let ready = directory.path().join("ready");
         let forced = directory.path().join("forced");
-        let helper = Arc::new(LocalAiProcessState::for_test(directory.path().into(), directory.path().join("data"),
-            super::super::provider_tools::ProviderTools::new(directory.path().join("tools"), directory.path().join("cache"))));
+        let helper = Arc::new(LocalAiProcessState::for_test(
+            directory.path().into(),
+            directory.path().join("data"),
+            super::super::provider_tools::ProviderTools::new(
+                directory.path().join("tools"),
+                directory.path().join("cache"),
+            ),
+        ));
         let mut child = Command::new("/bin/sh")
             .arg("-c").arg("trap 'printf forced > \"$2\"' TERM; printf ready > \"$1\"; while :; do /bin/sleep 0.02; done")
             .arg("fixture").arg(&ready).arg(&forced)
             .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null())
             .process_group(0).spawn().unwrap();
         let pid = child.id();
-        { let mut state = lock(&helper.inner); state.stdin = child.stdin.take().map(|stdin| Arc::new(Mutex::new(stdin))); state.child = Some(child); }
+        {
+            let mut state = lock(&helper.inner);
+            state.stdin = child.stdin.take().map(|stdin| Arc::new(Mutex::new(stdin)));
+            state.child = Some(child);
+        }
         let deadline = Instant::now() + Duration::from_secs(5);
-        while !ready.exists() && Instant::now() < deadline { std::thread::sleep(Duration::from_millis(5)); }
+        while !ready.exists() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
         assert!(ready.exists());
         let (sender, receiver) = mpsc::channel();
         let stopping = helper.clone();
-        let shutdown = std::thread::spawn(move || { stopping.shutdown(); let _ = sender.send(()); });
+        let shutdown = std::thread::spawn(move || {
+            stopping.shutdown();
+            let _ = sender.send(());
+        });
         let finished = receiver.recv_timeout(Duration::from_secs(10)).is_ok();
-        if !finished { unsafe { libc::kill(-(pid as i32), libc::SIGKILL); } }
+        if !finished {
+            unsafe {
+                libc::kill(-(pid as i32), libc::SIGKILL);
+            }
+        }
         shutdown.join().unwrap();
-        assert!(finished, "graceful retirement exceeded its bounded failure fallback");
-        assert!(forced.exists(), "unresponsive helper did not receive group termination");
-        assert_ne!(unsafe { libc::kill(pid as i32, 0) }, 0, "forced helper was not reaped");
+        assert!(
+            finished,
+            "graceful retirement exceeded its bounded failure fallback"
+        );
+        assert!(
+            forced.exists(),
+            "unresponsive helper did not receive group termination"
+        );
+        assert_ne!(
+            unsafe { libc::kill(pid as i32, 0) },
+            0,
+            "forced helper was not reaped"
+        );
     }
 
     #[test]
@@ -695,19 +1168,40 @@ mod tests {
         fs::write(root.join("executor.mjs"), "").unwrap();
         fs::write(root.join("mcp-shim.mjs"), "").unwrap();
         fs::write(root.join("assets/phosphor-glyphs.json"), "{}").unwrap();
-        let assets: HashMap<_, _> = ["executor.mjs", "mcp-shim.mjs", "assets/phosphor-glyphs.json"].into_iter().map(|name| {
-            (name, format!("sha256:{}", hex::encode(Sha256::digest(fs::read(root.join(name)).unwrap()))))
-        }).collect();
-        fs::write(root.join("manifest.json"), serde_json::to_vec(&json!({
-            "protocolVersion": 1,
-            "targetArch": if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" },
-            "assets": assets,
-        })).unwrap()).unwrap();
+        let assets: HashMap<_, _> = [
+            "executor.mjs",
+            "mcp-shim.mjs",
+            "assets/phosphor-glyphs.json",
+        ]
+        .into_iter()
+        .map(|name| {
+            (
+                name,
+                format!(
+                    "sha256:{}",
+                    hex::encode(Sha256::digest(fs::read(root.join(name)).unwrap()))
+                ),
+            )
+        })
+        .collect();
+        fs::write(
+            root.join("manifest.json"),
+            serde_json::to_vec(&json!({
+                "protocolVersion": 1,
+                "targetArch": if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" },
+                "assets": assets,
+            }))
+            .unwrap(),
+        )
+        .unwrap();
         fs::write(root.join(".DS_Store"), "finder").unwrap();
         fs::write(root.join("assets/.DS_Store"), "finder").unwrap();
         assert_eq!(verify_manifest(&root), Ok(()));
         fs::write(root.join("assets/extra.js"), "planted").unwrap();
-        assert_eq!(verify_manifest(&root), Err("LOCAL_AI_ARTIFACT_INVALID".to_string()));
+        assert_eq!(
+            verify_manifest(&root),
+            Err("LOCAL_AI_ARTIFACT_INVALID".to_string())
+        );
     }
 
     #[test]
@@ -717,20 +1211,35 @@ mod tests {
         fs::create_dir_all(&root).unwrap();
         fs::write(root.join("executor.mjs"), "").unwrap();
         fs::write(root.join("mcp-shim.mjs"), "").unwrap();
-        let assets: HashMap<_, _> = ["executor.mjs", "mcp-shim.mjs"].into_iter().map(|name| {
-            (name, format!("sha256:{}", hex::encode(Sha256::digest(fs::read(root.join(name)).unwrap()))))
-        }).collect();
-        let manifest = |assets: &HashMap<&str, String>| serde_json::to_vec(&json!({
-            "protocolVersion": 1,
-            "targetArch": if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" },
-            "assets": assets,
-        })).unwrap();
+        let assets: HashMap<_, _> = ["executor.mjs", "mcp-shim.mjs"]
+            .into_iter()
+            .map(|name| {
+                (
+                    name,
+                    format!(
+                        "sha256:{}",
+                        hex::encode(Sha256::digest(fs::read(root.join(name)).unwrap()))
+                    ),
+                )
+            })
+            .collect();
+        let manifest = |assets: &HashMap<&str, String>| {
+            serde_json::to_vec(&json!({
+                "protocolVersion": 1,
+                "targetArch": if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" },
+                "assets": assets,
+            }))
+            .unwrap()
+        };
         fs::write(root.join("manifest.json"), manifest(&assets)).unwrap();
         assert_eq!(verify_manifest(&root), Ok(()));
         // A node left beside the helper (an unlisted file) is refused, never launched.
         fs::create_dir_all(root.join("bin")).unwrap();
         fs::write(root.join("bin/node"), "node").unwrap();
-        assert_eq!(verify_manifest(&root), Err("LOCAL_AI_ARTIFACT_INVALID".to_string()));
+        assert_eq!(
+            verify_manifest(&root),
+            Err("LOCAL_AI_ARTIFACT_INVALID".to_string())
+        );
     }
 
     #[test]
@@ -742,16 +1251,36 @@ mod tests {
         fs::write(root.join("mcp-shim.mjs"), "").unwrap();
         fs::write(root.join("bin/node"), "#!/bin/sh\nexec /bin/cat\n").unwrap();
         fs::set_permissions(root.join("bin/node"), fs::Permissions::from_mode(0o700)).unwrap();
-        let assets: HashMap<_, _> = ["bin/node", "executor.mjs", "mcp-shim.mjs"].into_iter().map(|name| {
-            (name, format!("sha256:{}", hex::encode(Sha256::digest(fs::read(root.join(name)).unwrap()))))
-        }).collect();
-        fs::write(root.join("manifest.json"), serde_json::to_vec(&json!({
-            "protocolVersion": 1,
-            "targetArch": if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" },
-            "assets": assets,
-        })).unwrap()).unwrap();
-        let helper = Arc::new(LocalAiProcessState::for_test(root, directory.path().join("data"),
-            super::super::provider_tools::ProviderTools::new(directory.path().join("tools"), directory.path().join("cache"))));
+        let assets: HashMap<_, _> = ["bin/node", "executor.mjs", "mcp-shim.mjs"]
+            .into_iter()
+            .map(|name| {
+                (
+                    name,
+                    format!(
+                        "sha256:{}",
+                        hex::encode(Sha256::digest(fs::read(root.join(name)).unwrap()))
+                    ),
+                )
+            })
+            .collect();
+        fs::write(
+            root.join("manifest.json"),
+            serde_json::to_vec(&json!({
+                "protocolVersion": 1,
+                "targetArch": if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" },
+                "assets": assets,
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let helper = Arc::new(LocalAiProcessState::for_test(
+            root,
+            directory.path().join("data"),
+            super::super::provider_tools::ProviderTools::new(
+                directory.path().join("tools"),
+                directory.path().join("cache"),
+            ),
+        ));
         let ready = directory.path().join("ready");
         let retiring = directory.path().join("retiring");
         let mut child = Command::new("/bin/sh")
@@ -767,7 +1296,9 @@ mod tests {
         }
         let wait_for = |path: &Path| {
             let deadline = Instant::now() + Duration::from_secs(10);
-            while !path.exists() && Instant::now() < deadline { std::thread::sleep(Duration::from_millis(5)); }
+            while !path.exists() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(5));
+            }
             assert!(path.exists(), "fixture failed to reach {}", path.display());
         };
         wait_for(&ready);
@@ -776,12 +1307,16 @@ mod tests {
         wait_for(&retiring);
         // Teardown must leave the transport lock available for stale reader routing.
         assert!(helper.inner.try_lock().is_ok());
-        let response = tauri::async_runtime::block_on(helper.request(json!({"kind":"fixture"}))).unwrap();
+        let response =
+            tauri::async_runtime::block_on(helper.request(json!({"kind":"fixture"}))).unwrap();
         assert_eq!(response, json!({"kind":"fixture"}));
         let previous_still_running = unsafe { libc::kill(previous_pid as i32, 0) } == 0;
         teardown.join().unwrap();
         helper.shutdown();
-        assert!(!previous_still_running, "replacement started before previous helper teardown completed");
+        assert!(
+            !previous_still_running,
+            "replacement started before previous helper teardown completed"
+        );
     }
 
     #[test]
@@ -793,8 +1328,16 @@ mod tests {
                 .args(["--exact", "local_ai::process::tests::helper_stderr_is_visible_without_corrupting_protocol"])
                 .env(PROBE, "1")
                 .output().unwrap();
-            assert!(output.status.success(), "helper probe failed: {} {}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
-            assert!(String::from_utf8_lossy(&output.stderr).contains(DIAGNOSTIC), "helper diagnostic was discarded");
+            assert!(
+                output.status.success(),
+                "helper probe failed: {} {}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert!(
+                String::from_utf8_lossy(&output.stderr).contains(DIAGNOSTIC),
+                "helper diagnostic was discarded"
+            );
             return;
         }
         let directory = tempfile::tempdir().unwrap();
@@ -806,20 +1349,52 @@ mod tests {
             "#!/bin/sh\nprintf '%s\\n' '{DIAGNOSTIC}' >&2\nprintf '%s\\n' '{{\"version\":1,\"requestId\":\"probe\",\"sequence\":0,\"payload\":{{\"kind\":\"ok\"}}}}'\nread -r input\n"
         )).unwrap();
         fs::set_permissions(root.join("bin/node"), fs::Permissions::from_mode(0o700)).unwrap();
-        let assets: HashMap<_, _> = ["bin/node", "executor.mjs", "mcp-shim.mjs"].into_iter().map(|name| {
-            (name, format!("sha256:{}", hex::encode(Sha256::digest(fs::read(root.join(name)).unwrap()))))
-        }).collect();
-        fs::write(root.join("manifest.json"), serde_json::to_vec(&json!({
-            "protocolVersion": 1,
-            "targetArch": if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" },
-            "assets": assets,
-        })).unwrap()).unwrap();
-        let helper = LocalAiProcessState::for_test(root, directory.path().join("data"),
-            super::super::provider_tools::ProviderTools::new(directory.path().join("tools"), directory.path().join("cache")));
+        let assets: HashMap<_, _> = ["bin/node", "executor.mjs", "mcp-shim.mjs"]
+            .into_iter()
+            .map(|name| {
+                (
+                    name,
+                    format!(
+                        "sha256:{}",
+                        hex::encode(Sha256::digest(fs::read(root.join(name)).unwrap()))
+                    ),
+                )
+            })
+            .collect();
+        fs::write(
+            root.join("manifest.json"),
+            serde_json::to_vec(&json!({
+                "protocolVersion": 1,
+                "targetArch": if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" },
+                "assets": assets,
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let helper = LocalAiProcessState::for_test(
+            root,
+            directory.path().join("data"),
+            super::super::provider_tools::ProviderTools::new(
+                directory.path().join("tools"),
+                directory.path().join("cache"),
+            ),
+        );
         let (sender, receiver) = mpsc::channel();
-        lock(&helper.inner).pending.insert("probe".into(), Pending::Single(sender));
-        helper.launch.ensure(&helper.inner, &helper.lifecycle, &helper.launch.root.join("bin/node")).unwrap();
-        let response = receiver.recv_timeout(Duration::from_secs(5)).expect("helper protocol response").unwrap();
+        lock(&helper.inner)
+            .pending
+            .insert("probe".into(), Pending::Single(sender));
+        helper
+            .launch
+            .ensure(
+                &helper.inner,
+                &helper.lifecycle,
+                &helper.launch.root.join("bin/node"),
+            )
+            .unwrap();
+        let response = receiver
+            .recv_timeout(Duration::from_secs(5))
+            .expect("helper protocol response")
+            .unwrap();
         helper.shutdown();
         assert_eq!(response, json!({"kind":"ok"}));
     }
@@ -832,14 +1407,28 @@ mod tests {
         fs::write(root.join("mcp-shim.mjs"), "").unwrap();
         fs::write(root.join("bin/node"), script).unwrap();
         fs::set_permissions(root.join("bin/node"), fs::Permissions::from_mode(0o700)).unwrap();
-        let assets: HashMap<_, _> = ["bin/node", "executor.mjs", "mcp-shim.mjs"].into_iter().map(|name| {
-            (name, format!("sha256:{}", hex::encode(Sha256::digest(fs::read(root.join(name)).unwrap()))))
-        }).collect();
-        fs::write(root.join("manifest.json"), serde_json::to_vec(&json!({
-            "protocolVersion": 1,
-            "targetArch": if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" },
-            "assets": assets,
-        })).unwrap()).unwrap();
+        let assets: HashMap<_, _> = ["bin/node", "executor.mjs", "mcp-shim.mjs"]
+            .into_iter()
+            .map(|name| {
+                (
+                    name,
+                    format!(
+                        "sha256:{}",
+                        hex::encode(Sha256::digest(fs::read(root.join(name)).unwrap()))
+                    ),
+                )
+            })
+            .collect();
+        fs::write(
+            root.join("manifest.json"),
+            serde_json::to_vec(&json!({
+                "protocolVersion": 1,
+                "targetArch": if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" },
+                "assets": assets,
+            }))
+            .unwrap(),
+        )
+        .unwrap();
         root
     }
 
@@ -849,11 +1438,18 @@ mod tests {
         let root = fake_runtime(directory.path(), "#!/bin/sh\n");
         assert_eq!(verify_manifest(&root), Ok(()));
         let manifest_path = root.join("manifest.json");
-        let mut manifest: Value = serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
-        manifest["assets"].as_object_mut().unwrap().remove("mcp-shim.mjs");
+        let mut manifest: Value =
+            serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+        manifest["assets"]
+            .as_object_mut()
+            .unwrap()
+            .remove("mcp-shim.mjs");
         fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
         fs::remove_file(root.join("mcp-shim.mjs")).unwrap();
-        assert_eq!(verify_manifest(&root), Err("LOCAL_AI_ARTIFACT_INCOMPATIBLE".into()));
+        assert_eq!(
+            verify_manifest(&root),
+            Err("LOCAL_AI_ARTIFACT_INCOMPATIBLE".into())
+        );
     }
 
     #[test]
@@ -862,9 +1458,15 @@ mod tests {
         let root = fake_runtime(directory.path(), "#!/bin/sh\n");
         assert_eq!(verify_manifest(&root), Ok(()));
         fs::remove_file(root.join("mcp-shim.mjs")).unwrap();
-        assert_eq!(verify_manifest(&root), Err("LOCAL_AI_ARTIFACT_MISSING".into()));
+        assert_eq!(
+            verify_manifest(&root),
+            Err("LOCAL_AI_ARTIFACT_MISSING".into())
+        );
         fs::write(root.join("mcp-shim.mjs"), "changed").unwrap();
-        assert_eq!(verify_manifest(&root), Err("LOCAL_AI_ARTIFACT_TAMPERED".into()));
+        assert_eq!(
+            verify_manifest(&root),
+            Err("LOCAL_AI_ARTIFACT_TAMPERED".into())
+        );
     }
 
     #[test]
@@ -872,24 +1474,57 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let capture = directory.path().join("first-line");
         // Records the first frame it is sent, then answers it so the reply is consumed.
-        let root = fake_runtime(directory.path(), &format!(
-            "#!/bin/sh\nread -r input\nprintf '%s' \"$input\" > '{}'\nread -r more\n", capture.display()
-        ));
-        let helper = LocalAiProcessState::for_test(root, directory.path().join("data"),
-            super::super::provider_tools::ProviderTools::new(directory.path().join("tools"), directory.path().join("cache")));
+        let root = fake_runtime(
+            directory.path(),
+            &format!(
+                "#!/bin/sh\nread -r input\nprintf '%s' \"$input\" > '{}'\nread -r more\n",
+                capture.display()
+            ),
+        );
+        let helper = LocalAiProcessState::for_test(
+            root,
+            directory.path().join("data"),
+            super::super::provider_tools::ProviderTools::new(
+                directory.path().join("tools"),
+                directory.path().join("cache"),
+            ),
+        );
         helper.note_principal(Some("alice".into()));
-        helper.launch.ensure(&helper.inner, &helper.lifecycle, &helper.launch.root.join("bin/node")).unwrap();
+        helper
+            .launch
+            .ensure(
+                &helper.inner,
+                &helper.lifecycle,
+                &helper.launch.root.join("bin/node"),
+            )
+            .unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
-        while !capture.exists() && Instant::now() < deadline { std::thread::sleep(Duration::from_millis(20)); }
-        let first: Value = serde_json::from_slice(&fs::read(&capture).expect("helper received a frame")).unwrap();
+        while !capture.exists() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let first: Value =
+            serde_json::from_slice(&fs::read(&capture).expect("helper received a frame")).unwrap();
         helper.shutdown();
-        assert_eq!(first["payload"], json!({"kind":"bind-principal","principalId":"alice"}));
-        assert!(first["requestId"].as_str().unwrap().starts_with("native-rebind-"));
+        assert_eq!(
+            first["payload"],
+            json!({"kind":"bind-principal","principalId":"alice"})
+        );
+        assert!(first["requestId"]
+            .as_str()
+            .unwrap()
+            .starts_with("native-rebind-"));
     }
 
     #[test]
     fn a_helper_spawned_without_a_principal_is_sent_nothing() {
-        let mut state = Inner { editor_diagnostics: Default::default(), generation: 1, child: None, stdin: None, pending: HashMap::new(), principal: None };
+        let mut state = Inner {
+            editor_diagnostics: Default::default(),
+            generation: 1,
+            child: None,
+            stdin: None,
+            pending: HashMap::new(),
+            principal: None,
+        };
         replay_principal(&mut state, 1);
         assert!(state.pending.is_empty());
     }
@@ -898,8 +1533,20 @@ mod tests {
     fn the_replayed_bind_reply_is_consumed_without_a_waiter() {
         let mut pending = HashMap::new();
         pending.insert("native-rebind-1-2".to_owned(), Pending::Discard);
-        let inner = Arc::new(Mutex::new(Inner { editor_diagnostics: Default::default(), generation: 2, child: None, stdin: None, pending, principal: Some("alice".into()) }));
-        route_frame(&inner, 2, frame("native-rebind-1-2", 0, json!({"kind":"ok"}))).unwrap();
+        let inner = Arc::new(Mutex::new(Inner {
+            editor_diagnostics: Default::default(),
+            generation: 2,
+            child: None,
+            stdin: None,
+            pending,
+            principal: Some("alice".into()),
+        }));
+        route_frame(
+            &inner,
+            2,
+            frame("native-rebind-1-2", 0, json!({"kind":"ok"})),
+        )
+        .unwrap();
         assert!(lock(&inner).pending.is_empty());
     }
 
@@ -908,7 +1555,9 @@ mod tests {
         let sink = frames.clone();
         let channel = Channel::new(move |body| {
             if let tauri::ipc::InvokeResponseBody::Json(json) = body {
-                sink.lock().unwrap().push(serde_json::from_str(&json).unwrap());
+                sink.lock()
+                    .unwrap()
+                    .push(serde_json::from_str(&json).unwrap());
             }
             Ok(())
         });
@@ -921,8 +1570,20 @@ mod tests {
 
     #[test]
     fn editor_diagnostic_callbacks_do_not_hold_the_process_lock() {
-        let inner = Arc::new(Mutex::new(Inner { editor_diagnostics: Default::default(), generation: 1, child: None, stdin: None, pending: HashMap::new(), principal: None }));
-        observe_editor(&inner, |_| { assert!(inner.try_lock().is_ok(), "diagnostics held the routing lock"); });
+        let inner = Arc::new(Mutex::new(Inner {
+            editor_diagnostics: Default::default(),
+            generation: 1,
+            child: None,
+            stdin: None,
+            pending: HashMap::new(),
+            principal: None,
+        }));
+        observe_editor(&inner, |_| {
+            assert!(
+                inner.try_lock().is_ok(),
+                "diagnostics held the routing lock"
+            );
+        });
     }
 
     #[test]
@@ -930,7 +1591,14 @@ mod tests {
         let (channel, _) = recording_channel();
         let mut pending = HashMap::new();
         pending.insert("sub".to_owned(), Pending::Stream(channel));
-        let inner = Arc::new(Mutex::new(Inner { editor_diagnostics: Default::default(), generation: 2, child: None, stdin: None, pending, principal: None }));
+        let inner = Arc::new(Mutex::new(Inner {
+            editor_diagnostics: Default::default(),
+            generation: 2,
+            child: None,
+            stdin: None,
+            pending,
+            principal: None,
+        }));
         let request = json!({"kind":"editor-request","requestToken":"token","libraryId":"library","ownerId":"child","request":{"op":"geometry","documentId":"doc","crystal":"private text"}});
         route_frame(&inner, 1, frame("sub", 0, request.clone())).unwrap();
         assert!(observe_editor(&inner, |diagnostics| diagnostics.snapshot("token")).is_none());
@@ -943,7 +1611,9 @@ mod tests {
         assert!(observe_editor(&inner, |diagnostics| diagnostics.snapshot("token")).is_some());
         route_frame(&inner, 2, frame("sub", 2, json!({"kind":"editor-request-cancel","requestToken":"token","libraryId":"library"}))).unwrap();
         assert!(observe_editor(&inner, |diagnostics| diagnostics.snapshot("token")).is_none());
-        observe_editor(&inner, |diagnostics| diagnostics.stage("token", "late-response"));
+        observe_editor(&inner, |diagnostics| {
+            diagnostics.stage("token", "late-response")
+        });
         assert!(observe_editor(&inner, |diagnostics| diagnostics.snapshot("token")).is_none());
     }
 
@@ -952,15 +1622,53 @@ mod tests {
         let (channel, frames) = recording_channel();
         let mut pending = HashMap::new();
         pending.insert("rpc".to_owned(), Pending::Stream(channel));
-        let inner = Arc::new(Mutex::new(Inner { editor_diagnostics: Default::default(), generation: 1, child: None, stdin: None, pending, principal: None }));
-        route_frame(&inner, 1, frame("rpc", 0, json!({"kind":"agent-rpc-head","status":200,"headers":{}}))).unwrap();
-        route_frame(&inner, 1, frame("rpc", 1, json!({"kind":"agent-rpc-chunk","data":"AA=="}))).unwrap();
-        assert!(lock(&inner).pending.contains_key("rpc"), "a chunk does not end the stream");
+        let inner = Arc::new(Mutex::new(Inner {
+            editor_diagnostics: Default::default(),
+            generation: 1,
+            child: None,
+            stdin: None,
+            pending,
+            principal: None,
+        }));
+        route_frame(
+            &inner,
+            1,
+            frame(
+                "rpc",
+                0,
+                json!({"kind":"agent-rpc-head","status":200,"headers":{}}),
+            ),
+        )
+        .unwrap();
+        route_frame(
+            &inner,
+            1,
+            frame("rpc", 1, json!({"kind":"agent-rpc-chunk","data":"AA=="})),
+        )
+        .unwrap();
+        assert!(
+            lock(&inner).pending.contains_key("rpc"),
+            "a chunk does not end the stream"
+        );
         route_frame(&inner, 1, frame("rpc", 2, json!({"kind":"agent-rpc-end"}))).unwrap();
-        assert!(!lock(&inner).pending.contains_key("rpc"), "agent-rpc-end is terminal");
-        let kinds: Vec<_> = frames.lock().unwrap().iter().map(|f| f["payload"]["kind"].as_str().unwrap().to_owned()).collect();
-        assert_eq!(kinds, ["agent-rpc-head", "agent-rpc-chunk", "agent-rpc-end"]);
-        assert_eq!(route_frame(&inner, 1, frame("rpc", 3, json!({"kind":"agent-rpc-end"}))), Err("LOCAL_AI_UNCORRELATED_FRAME".into()));
+        assert!(
+            !lock(&inner).pending.contains_key("rpc"),
+            "agent-rpc-end is terminal"
+        );
+        let kinds: Vec<_> = frames
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|f| f["payload"]["kind"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(
+            kinds,
+            ["agent-rpc-head", "agent-rpc-chunk", "agent-rpc-end"]
+        );
+        assert_eq!(
+            route_frame(&inner, 1, frame("rpc", 3, json!({"kind":"agent-rpc-end"}))),
+            Err("LOCAL_AI_UNCORRELATED_FRAME".into())
+        );
     }
 
     #[test]
@@ -970,14 +1678,61 @@ mod tests {
         let mut pending = HashMap::new();
         pending.insert("rpc".to_owned(), Pending::Stream(rpc));
         pending.insert("sub".to_owned(), Pending::Stream(subscription));
-        let inner = Arc::new(Mutex::new(Inner { editor_diagnostics: Default::default(), generation: 1, child: None, stdin: None, pending, principal: None }));
-        route_frame(&inner, 1, frame("rpc", 0, json!({"kind":"error","code":"UNAVAILABLE"}))).unwrap();
+        let inner = Arc::new(Mutex::new(Inner {
+            editor_diagnostics: Default::default(),
+            generation: 1,
+            child: None,
+            stdin: None,
+            pending,
+            principal: None,
+        }));
+        route_frame(
+            &inner,
+            1,
+            frame("rpc", 0, json!({"kind":"error","code":"UNAVAILABLE"})),
+        )
+        .unwrap();
         assert!(!lock(&inner).pending.contains_key("rpc"));
-        route_frame(&inner, 1, frame("sub", 0, json!({"kind":"document-agent-update","documentId":"d","update":"AA=="}))).unwrap();
-        route_frame(&inner, 1, frame("sub", 1, json!({"kind":"document-resync-required","documentId":"d"}))).unwrap();
-        route_frame(&inner, 1, frame("sub", 2, json!({"kind":"editor-request","requestToken":"t","request":{"op":"geometry"}}))).unwrap();
-        assert!(lock(&inner).pending.contains_key("sub"), "an editor request does not end the subscription");
-        route_frame(&inner, 1, frame("sub", 3, json!({"kind":"document-subscription-end"}))).unwrap();
+        route_frame(
+            &inner,
+            1,
+            frame(
+                "sub",
+                0,
+                json!({"kind":"document-agent-update","documentId":"d","update":"AA=="}),
+            ),
+        )
+        .unwrap();
+        route_frame(
+            &inner,
+            1,
+            frame(
+                "sub",
+                1,
+                json!({"kind":"document-resync-required","documentId":"d"}),
+            ),
+        )
+        .unwrap();
+        route_frame(
+            &inner,
+            1,
+            frame(
+                "sub",
+                2,
+                json!({"kind":"editor-request","requestToken":"t","request":{"op":"geometry"}}),
+            ),
+        )
+        .unwrap();
+        assert!(
+            lock(&inner).pending.contains_key("sub"),
+            "an editor request does not end the subscription"
+        );
+        route_frame(
+            &inner,
+            1,
+            frame("sub", 3, json!({"kind":"document-subscription-end"})),
+        )
+        .unwrap();
         assert!(!lock(&inner).pending.contains_key("sub"));
         assert_eq!(frames.lock().unwrap().len(), 4);
     }
@@ -987,9 +1742,24 @@ mod tests {
         let (sender, receiver) = mpsc::channel();
         let mut pending = HashMap::new();
         pending.insert("doc".to_owned(), Pending::Raw(sender));
-        let inner = Arc::new(Mutex::new(Inner { editor_diagnostics: Default::default(), generation: 1, child: None, stdin: None, pending, principal: None }));
-        route_frame(&inner, 1, frame("doc", 0, json!({"kind":"error","code":"TOO_LARGE"}))).unwrap();
-        assert_eq!(receiver.try_recv().unwrap(), Ok(json!({"kind":"error","code":"TOO_LARGE"})));
+        let inner = Arc::new(Mutex::new(Inner {
+            editor_diagnostics: Default::default(),
+            generation: 1,
+            child: None,
+            stdin: None,
+            pending,
+            principal: None,
+        }));
+        route_frame(
+            &inner,
+            1,
+            frame("doc", 0, json!({"kind":"error","code":"TOO_LARGE"})),
+        )
+        .unwrap();
+        assert_eq!(
+            receiver.try_recv().unwrap(),
+            Ok(json!({"kind":"error","code":"TOO_LARGE"}))
+        );
         assert!(lock(&inner).pending.is_empty());
     }
 
@@ -997,13 +1767,22 @@ mod tests {
     fn a_large_write_does_not_hold_up_routing() {
         let root = tempfile::tempdir().unwrap();
         let helper = Arc::new(LocalAiProcessState::for_test(
-            root.path().into(), root.path().join("data"),
-            super::super::provider_tools::ProviderTools::new(root.path().join("tools"), root.path().join("cache")),
+            root.path().into(),
+            root.path().join("data"),
+            super::super::provider_tools::ProviderTools::new(
+                root.path().join("tools"),
+                root.path().join("cache"),
+            ),
         ));
         // A child that never reads: a frame larger than the pipe buffer blocks its writer.
-        let mut child = Command::new("/bin/sleep").arg("30")
-            .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null())
-            .process_group(0).spawn().unwrap();
+        let mut child = Command::new("/bin/sleep")
+            .arg("30")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn()
+            .unwrap();
         let (channel, frames) = recording_channel();
         {
             let mut inner = lock(&helper.inner);
@@ -1014,33 +1793,71 @@ mod tests {
         let writer = helper.clone();
         let blocked = std::thread::spawn(move || {
             let update = "A".repeat(4 * 1024 * 1024);
-            let _ = writer.write(&frame("native-big", 0, json!({"kind":"document-update","documentId":"d","update":update})));
+            let _ = writer.write(&frame(
+                "native-big",
+                0,
+                json!({"kind":"document-update","documentId":"d","update":update}),
+            ));
         });
         std::thread::sleep(Duration::from_millis(100));
         let (done, finished) = mpsc::channel();
         let inner = helper.inner.clone();
         std::thread::spawn(move || {
-            let _ = done.send(route_frame(&inner, 0, frame("sub", 0, json!({"kind":"document-resync-required","documentId":"d"}))));
+            let _ = done.send(route_frame(
+                &inner,
+                0,
+                frame(
+                    "sub",
+                    0,
+                    json!({"kind":"document-resync-required","documentId":"d"}),
+                ),
+            ));
         });
         let routed = finished.recv_timeout(Duration::from_secs(5));
         helper.shutdown();
         blocked.join().unwrap();
-        assert_eq!(routed.expect("routing waited for a blocked stdin write"), Ok(()));
-        assert_eq!(frames.lock().unwrap()[0]["payload"]["kind"], "document-resync-required");
+        assert_eq!(
+            routed.expect("routing waited for a blocked stdin write"),
+            Ok(())
+        );
+        assert_eq!(
+            frames.lock().unwrap()[0]["payload"]["kind"],
+            "document-resync-required"
+        );
     }
 
     #[test]
     fn canvas_request_from_an_old_helper_is_uncorrelated() {
-        let inner = Arc::new(Mutex::new(Inner { editor_diagnostics: Default::default(), generation: 1, child: None, stdin: None, pending: HashMap::new(), principal: None }));
+        let inner = Arc::new(Mutex::new(Inner {
+            editor_diagnostics: Default::default(),
+            generation: 1,
+            child: None,
+            stdin: None,
+            pending: HashMap::new(),
+            principal: None,
+        }));
         let frame = json!({"version":1,"requestId":"helper-canvas-1","sequence":0,"payload":{"kind":"canvas-request","request":{}}});
-        assert_eq!(route_frame(&inner, 1, frame), Err("LOCAL_AI_UNCORRELATED_FRAME".into()));
+        assert_eq!(
+            route_frame(&inner, 1, frame),
+            Err("LOCAL_AI_UNCORRELATED_FRAME".into())
+        );
     }
 
     #[test]
     fn wrong_request_id_fails_closed() {
-        let inner = Arc::new(Mutex::new(Inner { editor_diagnostics: Default::default(), generation: 1, child: None, stdin: None, pending: HashMap::new(), principal: None }));
+        let inner = Arc::new(Mutex::new(Inner {
+            editor_diagnostics: Default::default(),
+            generation: 1,
+            child: None,
+            stdin: None,
+            pending: HashMap::new(),
+            principal: None,
+        }));
         let frame = json!({"version":1,"requestId":"foreign","sequence":0,"payload":{"kind":"ok"}});
-        assert_eq!(route_frame(&inner, 1, frame), Err("LOCAL_AI_UNCORRELATED_FRAME".into()));
+        assert_eq!(
+            route_frame(&inner, 1, frame),
+            Err("LOCAL_AI_UNCORRELATED_FRAME".into())
+        );
     }
 
     #[test]
@@ -1048,38 +1865,70 @@ mod tests {
         let (sender, receiver) = mpsc::channel();
         let mut pending = HashMap::new();
         pending.insert("new-request".into(), Pending::Single(sender));
-        let inner = Arc::new(Mutex::new(Inner { editor_diagnostics: Default::default(), generation: 2, child: None, stdin: None, pending, principal: None }));
-        let stale_frame = json!({"version":1,"requestId":"new-request","sequence":0,"payload":{"kind":"ok"}});
+        let inner = Arc::new(Mutex::new(Inner {
+            editor_diagnostics: Default::default(),
+            generation: 2,
+            child: None,
+            stdin: None,
+            pending,
+            principal: None,
+        }));
+        let stale_frame =
+            json!({"version":1,"requestId":"new-request","sequence":0,"payload":{"kind":"ok"}});
         assert!(route_frame(&inner, 1, stale_frame).is_ok());
-        fail_pending(&inner, &Arc::new(Mutex::new(())), "LOCAL_AI_PREMATURE_EOF", Some(1), Retirement::Failed);
+        fail_pending(
+            &inner,
+            &Arc::new(Mutex::new(())),
+            "LOCAL_AI_PREMATURE_EOF",
+            Some(1),
+            Retirement::Failed,
+        );
         assert_eq!(lock(&inner).pending.len(), 1);
         assert!(receiver.try_recv().is_err());
     }
 
     #[test]
     fn stopping_one_helper_tree_leaves_another_profile_running() {
-        let spawn_tree = || Command::new("/bin/sh")
-            .arg("-c").arg("/bin/sleep 30 & wait")
-            .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
-            .process_group(0).spawn().expect("spawn isolated process group");
+        let spawn_tree = || {
+            Command::new("/bin/sh")
+                .arg("-c")
+                .arg("/bin/sleep 30 & wait")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .process_group(0)
+                .spawn()
+                .expect("spawn isolated process group")
+        };
         let first = spawn_tree();
         let mut second = spawn_tree();
         stop_child(first);
         let second_survived = second.try_wait().expect("inspect second helper").is_none();
         stop_child(second);
-        assert!(second_survived, "closing one app must not stop another profile");
+        assert!(
+            second_survived,
+            "closing one app must not stop another profile"
+        );
     }
 
     #[test]
     fn host_execution_and_settlement_do_not_wait_for_provider_verification() {
         let root = tempfile::tempdir().unwrap();
         let helper = LocalAiProcessState::for_test(
-            root.path().into(), root.path().join("data"),
-            super::super::provider_tools::ProviderTools::new(root.path().join("tools"), root.path().join("cache")),
+            root.path().into(),
+            root.path().join("data"),
+            super::super::provider_tools::ProviderTools::new(
+                root.path().join("tools"),
+                root.path().join("cache"),
+            ),
         );
         let mut child = Command::new("/bin/cat")
-            .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null())
-            .process_group(0).spawn().unwrap();
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn()
+            .unwrap();
         {
             let mut inner = lock(&helper.inner);
             inner.stdin = child.stdin.take().map(|stdin| Arc::new(Mutex::new(stdin)));
@@ -1114,13 +1963,31 @@ mod tests {
             ] {
                 let mut inference = assignment.clone();
                 inference["command"] = command;
-                assert!(tokio::time::timeout(Duration::from_millis(100),
-                    helper.execute("inference".into(), inference.clone(), Channel::new(|_| Ok(())))
-                ).await.is_err(), "inference must still wait for verified bindings");
+                assert!(
+                    tokio::time::timeout(
+                        Duration::from_millis(100),
+                        helper.execute(
+                            "inference".into(),
+                            inference.clone(),
+                            Channel::new(|_| Ok(()))
+                        )
+                    )
+                    .await
+                    .is_err(),
+                    "inference must still wait for verified bindings"
+                );
                 inference["settlementOnly"] = json!(true);
-                tokio::time::timeout(Duration::from_millis(100),
-                    helper.execute(format!("settlement-{}", inference["command"]["kind"]), inference, Channel::new(|_| Ok(())))
-                ).await.expect("receipt settlement must not verify providers").unwrap();
+                tokio::time::timeout(
+                    Duration::from_millis(100),
+                    helper.execute(
+                        format!("settlement-{}", inference["command"]["kind"]),
+                        inference,
+                        Channel::new(|_| Ok(())),
+                    ),
+                )
+                .await
+                .expect("receipt settlement must not verify providers")
+                .unwrap();
             }
             drop(refresh);
         });
@@ -1134,20 +2001,36 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let written = root.path().join("written");
         let helper = Arc::new(LocalAiProcessState::for_test(
-            root.path().into(), root.path().join("data"),
-            super::super::provider_tools::ProviderTools::new(root.path().join("tools"), root.path().join("cache")),
+            root.path().into(),
+            root.path().join("data"),
+            super::super::provider_tools::ProviderTools::new(
+                root.path().join("tools"),
+                root.path().join("cache"),
+            ),
         ));
-        let mut child = Command::new("/usr/bin/tee").arg(&written)
-            .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null())
-            .process_group(0).spawn().unwrap();
+        let mut child = Command::new("/usr/bin/tee")
+            .arg(&written)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn()
+            .unwrap();
         {
             let mut inner = lock(&helper.inner);
             inner.stdin = child.stdin.take().map(|stdin| Arc::new(Mutex::new(stdin)));
             inner.child = Some(child);
         }
         let read_kinds = || -> Vec<String> {
-            fs::read_to_string(&written).unwrap_or_default().lines()
-                .map(|line| serde_json::from_str::<Value>(line).unwrap()["payload"]["kind"].as_str().unwrap().to_owned())
+            fs::read_to_string(&written)
+                .unwrap_or_default()
+                .lines()
+                .map(|line| {
+                    serde_json::from_str::<Value>(line).unwrap()["payload"]["kind"]
+                        .as_str()
+                        .unwrap()
+                        .to_owned()
+                })
                 .collect()
         };
         tauri::async_runtime::block_on(async {
@@ -1161,13 +2044,33 @@ mod tests {
             while lock(&helper.inner).pending.is_empty() && Instant::now() < deadline {
                 tokio::time::sleep(Duration::from_millis(1)).await;
             }
-            let refresh_id = lock(&helper.inner).pending.keys().next().cloned().expect("a binding refresh was sent");
-            assert_ne!(refresh_id, "rpc-1", "the agent request must wait for the bindings");
-            route_frame(&helper.inner, 0, json!({
-                "version":1,"requestId":refresh_id,"sequence":0,"payload":{"kind":"ok"}
-            })).unwrap();
-            tokio::time::timeout(Duration::from_secs(5), rpc).await.unwrap().unwrap().unwrap();
-            assert!(matches!(lock(&helper.inner).pending.get("rpc-1"), Some(Pending::Stream(_))));
+            let refresh_id = lock(&helper.inner)
+                .pending
+                .keys()
+                .next()
+                .cloned()
+                .expect("a binding refresh was sent");
+            assert_ne!(
+                refresh_id, "rpc-1",
+                "the agent request must wait for the bindings"
+            );
+            route_frame(
+                &helper.inner,
+                0,
+                json!({
+                    "version":1,"requestId":refresh_id,"sequence":0,"payload":{"kind":"ok"}
+                }),
+            )
+            .unwrap();
+            tokio::time::timeout(Duration::from_secs(5), rpc)
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap();
+            assert!(matches!(
+                lock(&helper.inner).pending.get("rpc-1"),
+                Some(Pending::Stream(_))
+            ));
             let deadline = Instant::now() + Duration::from_secs(5);
             while read_kinds().len() < 2 && Instant::now() < deadline {
                 tokio::time::sleep(Duration::from_millis(5)).await;
@@ -1216,13 +2119,19 @@ mod tests {
                 .await
                 .unwrap();
             let second_helper = helper.clone();
-            let second = tokio::spawn(async move { second_helper.refresh_provider_binaries().await });
+            let second =
+                tokio::spawn(async move { second_helper.refresh_provider_binaries().await });
             let overlapping = tokio::time::timeout(Duration::from_millis(100), pending(2)).await;
             let acknowledge = || {
                 let request_id = lock(&helper.inner).pending.keys().next().unwrap().clone();
-                route_frame(&helper.inner, 0, json!({
-                    "version":1,"requestId":request_id,"sequence":0,"payload":{"kind":"ok"}
-                })).unwrap();
+                route_frame(
+                    &helper.inner,
+                    0,
+                    json!({
+                        "version":1,"requestId":request_id,"sequence":0,"payload":{"kind":"ok"}
+                    }),
+                )
+                .unwrap();
             };
             // Release the deliberately slow old delivery before awaiting both.
             acknowledge();

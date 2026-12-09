@@ -48,7 +48,10 @@ describe('passwordAuthApi', () => {
     });
     // The API holds no session state: keeping the pair is the session's job, not this one's.
     expect(keychain.stored()).toBeNull();
-    await expect(api.listProviders()).resolves.toEqual({ ok: true, providers: [] });
+    await expect(api.listProviders()).resolves.toEqual({
+      ok: true,
+      providers: [],
+    });
   });
 
   it('answers a refused sign-in with the server code and no session', async () => {
@@ -188,7 +191,8 @@ describe('passwordAuthApi', () => {
   it('names the HTTP status when a failure carries no server code', async () => {
     const api = createPasswordAuthApi({
       baseUrl: BASE_URL,
-      fetch: async () => new Response('<html>bad gateway</html>', { status: 502 }),
+      fetch: async () =>
+        new Response('<html>bad gateway</html>', { status: 502 }),
     });
 
     await expect(api.forgotPassword('ada@example.com')).resolves.toEqual({
@@ -234,11 +238,15 @@ describe('provider sign-in through the system browser', () => {
     // The fake server redeems the code only when SHA-256(verifier) matches the opened challenge.
     expect(result).toEqual({
       ok: true,
-      issued: expect.objectContaining({ refreshToken: expect.stringMatching(/^refresh-/) }),
+      issued: expect.objectContaining({
+        refreshToken: expect.stringMatching(/^refresh-/),
+      }),
     });
     const opened = new URL(keychain.opened[0]!);
     expect(opened.searchParams.get('client')).toBe('native');
-    expect(opened.searchParams.get('code_challenge')).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(opened.searchParams.get('code_challenge')).toMatch(
+      /^[A-Za-z0-9_-]{43}$/,
+    );
     expect(server.received.at(-1)).toBe('POST /auth/native/exchange');
   });
 
@@ -248,10 +256,14 @@ describe('provider sign-in through the system browser', () => {
       code: server.completeProviderSignIn(startUrl, 'ada@example.com'),
     }));
 
-    await expect(api.providerSignIn()!('/auth/oidc/google/start')).resolves.toMatchObject({
+    await expect(
+      api.providerSignIn()!('/auth/oidc/google/start'),
+    ).resolves.toMatchObject({
       ok: true,
     });
-    expect(keychain.opened[0]).toMatch(new RegExp(`^${BASE_URL}/auth/oidc/google/start\\?`));
+    expect(keychain.opened[0]).toMatch(
+      new RegExp(`^${BASE_URL}/auth/oidc/google/start\\?`),
+    );
   });
 
   it('asks the server nothing when the browser brings no code back', async () => {

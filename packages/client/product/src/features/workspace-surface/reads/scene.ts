@@ -14,7 +14,9 @@ export function createSceneReads(doc: WorkspaceDoc) {
   // Falls back to the first page before the active-page store is populated.
   const getPage = () => {
     const activeId = useActivePageStore.getState().activePageId;
-    return (activeId ? doc.getPage(activeId) : undefined) ?? doc.getUserPages()[0]!;
+    return (
+      (activeId ? doc.getPage(activeId) : undefined) ?? doc.getUserPages()[0]!
+    );
   };
 
   return {
@@ -63,10 +65,18 @@ export function createSceneReads(doc: WorkspaceDoc) {
       // content) renders at its transform size. So only consult the renderer's
       // measured size for fixed text, and fall back to the world bounds when no
       // renderer is mounted (headless) or it reports none.
-      if (hasComponent(node, 'text') && node.components.text.autoResize === 'fixed') {
+      if (
+        hasComponent(node, 'text') &&
+        node.components.text.autoResize === 'fixed'
+      ) {
         const measured = getMeasuredSize(nodeId);
         if (measured) {
-          return { x: world.x, y: world.y, width: measured.width, height: measured.height };
+          return {
+            x: world.x,
+            y: world.y,
+            width: measured.width,
+            height: measured.height,
+          };
         }
       }
       return world;

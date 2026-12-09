@@ -7,7 +7,11 @@ import { Persistence, workspaceDbName } from '@repo/workspace';
 import { collectStaleDocumentCaches } from '@/features/workspace-catalog/documentCaches/collectStaleDocumentCaches';
 import { createDocumentCacheRegistry } from '@/features/workspace-catalog/documentCaches/documentCacheRegistry';
 
-const current = { endpoint: 'http://api.test/', accountId: 'u1', sessionId: 's2' };
+const current = {
+  endpoint: 'http://api.test/',
+  accountId: 'u1',
+  sessionId: 's2',
+};
 const ended = { ...current, sessionId: 's1' };
 const keyFor = (owner: typeof current, workspaceId: string) =>
   `${owner.sessionId}:${workspaceId}`;
@@ -43,7 +47,10 @@ describe('collecting ended sessions’ document caches', () => {
     const registry = createDocumentCacheRegistry();
     const old = workspaceDbName('w1', keyFor(ended, 'w1'));
     const live = workspaceDbName('w1', keyFor(current, 'w1'));
-    for (const [name, owner] of [[old, ended], [live, current]] as const) {
+    for (const [name, owner] of [
+      [old, ended],
+      [live, current],
+    ] as const) {
       await (await createDatabase(name)).destroy();
       await registry.record({ dbName: name, workspaceId: 'w1', owner });
     }
@@ -67,7 +74,10 @@ describe('collecting ended sessions’ document caches', () => {
     const report = await run(new Set(['w2']));
 
     expect(report.deleted).toEqual([]);
-    expect(report.kept).toContainEqual({ dbName: old, reason: 'pending-outbox' });
+    expect(report.kept).toContainEqual({
+      dbName: old,
+      reason: 'pending-outbox',
+    });
     expect(await names()).toContain(old);
   });
 
@@ -87,14 +97,18 @@ describe('collecting ended sessions’ document caches', () => {
   it('keeps an unrecorded copy for the current session, collecting it only after that session', async () => {
     const own = workspaceDbName('w4', keyFor(current, 'w4'));
     const unknown = workspaceDbName('w5', 'a-key-this-session-never-made');
-    for (const name of [own, unknown]) await (await createDatabase(name)).destroy();
+    for (const name of [own, unknown])
+      await (await createDatabase(name)).destroy();
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     const first = await run();
     expect(first.deleted).toEqual([]);
     const registry = createDocumentCacheRegistry();
     expect(await registry.get(own)).toMatchObject({ owner: current });
-    expect(await registry.get(unknown)).toMatchObject({ owner: current, adopted: true });
+    expect(await registry.get(unknown)).toMatchObject({
+      owner: current,
+      adopted: true,
+    });
 
     // The next session collects what this one could not prove was its own.
     const later = await collectStaleDocumentCaches({

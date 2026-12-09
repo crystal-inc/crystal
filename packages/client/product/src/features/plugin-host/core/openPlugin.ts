@@ -11,7 +11,9 @@ import type {
 import { createPluginRpcBridge } from './bridge';
 
 export interface InstalledPluginArtifactReader {
-  getActive(pluginId: string): Promise<PluginArtifactStoreResult<PluginInstallation | undefined>>;
+  getActive(
+    pluginId: string,
+  ): Promise<PluginArtifactStoreResult<PluginInstallation | undefined>>;
 }
 
 export type OpenPluginError =
@@ -54,7 +56,8 @@ export async function openPlugin(
       ok: false,
       error: { kind: 'ArtifactStoreError', cause: active.error },
     };
-  if (!active.value) return { ok: false, error: { kind: 'PluginNotInstalled', pluginId } };
+  if (!active.value)
+    return { ok: false, error: { kind: 'PluginNotInstalled', pluginId } };
   const { artifact, grants } = active.value;
   if (!host) {
     return {
@@ -85,7 +88,8 @@ export async function openPlugin(
       signal: abort.signal,
       receive: async (bytes) => {
         const result = await bridge.receive(bytes);
-        if (!result.ok) throw new Error(`plugin RPC protocol failed: ${result.error.kind}`);
+        if (!result.ok)
+          throw new Error(`plugin RPC protocol failed: ${result.error.kind}`);
       },
     });
   } catch {

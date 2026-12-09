@@ -9,4 +9,7 @@ import { penpotAdapter } from './adapter';
  * external-ref pre-hydration, commit) lives in the shared engine; penpot is now
  * exactly ONE adapter module (`./adapter`).
  */
-export const createPenpotBackend = (penpot: Penpot, pluginId?: string): HostBackend => createBackend(penpotAdapter(penpot, pluginId));
+export const createPenpotBackend = (
+  penpot: Penpot,
+  pluginId?: string,
+): HostBackend => createBackend(penpotAdapter(penpot, pluginId));

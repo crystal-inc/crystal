@@ -1,13 +1,13 @@
-import { readdir } from "node:fs/promises";
-import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { readdir } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-import { browser } from "@wdio/globals";
+import { browser } from '@wdio/globals';
 
-import { fileAdapterKey, type FileAdapterKey } from "./runtime/adapters.ts";
-import { createMacOsShell } from "../native/macosShell.ts";
-import type { E2ETarget } from "./runtime/target.ts";
-import type { AutomationProfile } from "./runtime/automationProfile.ts";
+import { fileAdapterKey, type FileAdapterKey } from './runtime/adapters.ts';
+import { createMacOsShell } from '../native/macosShell.ts';
+import type { E2ETarget } from './runtime/target.ts';
+import type { AutomationProfile } from './runtime/automationProfile.ts';
 
 /**
  * Typed file-fixture boundary for the file-import/export suites.
@@ -26,8 +26,8 @@ import type { AutomationProfile } from "./runtime/automationProfile.ts";
  * document/store state.
  */
 
-const CORE_DIR = fileURLToPath(new URL("./", import.meta.url)); // testing/e2e/harness/core/
-const E2E_ROOT = resolve(CORE_DIR, "..", ".."); // testing/e2e/
+const CORE_DIR = fileURLToPath(new URL('./', import.meta.url)); // testing/e2e/harness/core/
+const E2E_ROOT = resolve(CORE_DIR, '..', '..'); // testing/e2e/
 
 /**
  * Directory of committed INPUT documents the file suites import.
@@ -38,13 +38,13 @@ const E2E_ROOT = resolve(CORE_DIR, "..", ".."); // testing/e2e/
  * directory is the agreed home, but a maintainer must add the actual `.fig`
  * files before the `.fig` import specs can run live.
  */
-export const INPUT_DOCUMENTS_DIR = resolve(E2E_ROOT, "fixtures/documents");
+export const INPUT_DOCUMENTS_DIR = resolve(E2E_ROOT, 'fixtures/documents');
 
 /**
  * Directory the file suites treat as the product's export OUTPUT. It lives
  * under `artifacts/` so it is gitignored (generated, never committed).
  */
-export const FILE_OUTPUT_DIR = resolve(E2E_ROOT, "artifacts/files");
+export const FILE_OUTPUT_DIR = resolve(E2E_ROOT, 'artifacts/files');
 
 /**
  * Ids of the committed input documents. `clean-import` is a document that
@@ -53,9 +53,9 @@ export const FILE_OUTPUT_DIR = resolve(E2E_ROOT, "artifacts/files");
  * a small `.crystal` design that imports strictly with no warnings.
  */
 export type InputDocumentId =
-  | "clean-import.fig"
-  | "warnings-import.fig"
-  | "round-trip.crystal";
+  | 'clean-import.fig'
+  | 'warnings-import.fig'
+  | 'round-trip.crystal';
 
 /** Absolute path of a committed input document. */
 export function inputDocumentPath(id: InputDocumentId): string {
@@ -82,7 +82,7 @@ type FileImportAdapter = (
 ) => Promise<void>;
 
 const FILE_IMPORT_ADAPTERS: Record<FileAdapterKey, FileImportAdapter> = {
-  "web-upload": async (_target, _automationProfile, absolutePath) => {
+  'web-upload': async (_target, _automationProfile, absolutePath) => {
     const remotePath = await browser.uploadFile(absolutePath);
     const input = await browser.$(WEB_FILE_INPUT_SELECTOR);
     // `addValue` (Element Send Keys), never `setValue`: the product's input is
@@ -92,7 +92,7 @@ const FILE_IMPORT_ADAPTERS: Record<FileAdapterKey, FileImportAdapter> = {
     // defaults to false).
     await input.addValue(remotePath);
   },
-  "macos-open-panel": async (target, automationProfile, absolutePath) => {
+  'macos-open-panel': async (target, automationProfile, absolutePath) => {
     await createMacOsShell(target, automationProfile).chooseFileInOpenDialog(
       absolutePath,
     );

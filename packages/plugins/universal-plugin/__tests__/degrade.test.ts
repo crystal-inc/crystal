@@ -17,7 +17,11 @@ const STOPS = [
 
 /** A linear gradient whose 2×3 transform carries a shear penpot's axis model cannot hold. */
 const shearedGradient = () =>
-  linearGradient({ angle: 0, stops: [...STOPS], transform: [1, 0.5, 0, 0, 1, 0] });
+  linearGradient({
+    angle: 0,
+    stops: [...STOPS],
+    transform: [1, 0.5, 0, 0, 1, 0],
+  });
 
 /** An angle-only linear gradient — no transform, so no shear, so a lossless penpot conversion. */
 const faithfulGradient = () => linearGradient({ angle: 90, stops: [...STOPS] });
@@ -26,7 +30,9 @@ describe('runtime degrade-warning channel — createUniversal onDegrade sink (on
   it('a sheared gradient fill fires onDegrade with an enriched DegradeWarning', async () => {
     const { penpot, page } = createFakePenpot();
     const onDegrade = vi.fn<(w: DegradeWarning) => void>();
-    const universal = createUniversal(createPenpotBackend(penpot), { onDegrade });
+    const universal = createUniversal(createPenpotBackend(penpot), {
+      onDegrade,
+    });
 
     const ref = await universal.createRectangle({ fills: [shearedGradient()] });
 
@@ -43,7 +49,9 @@ describe('runtime degrade-warning channel — createUniversal onDegrade sink (on
   it('a lossless (shear-free) gradient fill does NOT fire onDegrade', async () => {
     const { penpot } = createFakePenpot();
     const onDegrade = vi.fn<(w: DegradeWarning) => void>();
-    const universal = createUniversal(createPenpotBackend(penpot), { onDegrade });
+    const universal = createUniversal(createPenpotBackend(penpot), {
+      onDegrade,
+    });
 
     await universal.createRectangle({ fills: [faithfulGradient()] });
 
@@ -53,7 +61,9 @@ describe('runtime degrade-warning channel — createUniversal onDegrade sink (on
   it('no onDegrade sink → a sheared gradient still commits (the warning is simply discarded)', async () => {
     const { penpot, page } = createFakePenpot();
     const universal = createUniversal(createPenpotBackend(penpot));
-    await expect(universal.createRectangle({ fills: [shearedGradient()] })).resolves.toBeDefined();
+    await expect(
+      universal.createRectangle({ fills: [shearedGradient()] }),
+    ).resolves.toBeDefined();
     expect(page.children).toHaveLength(1);
   });
 });
@@ -64,11 +74,20 @@ describe('runtime degrade-warning channel — HostBackend.commit returns the lan
     const backend = createPenpotBackend(penpot);
     const ref = nodeId('r-1');
     const ops: Operation[] = [
-      { kind: 'create', ref, nodeKind: 'rect', config: { fills: [shearedGradient()] } },
+      {
+        kind: 'create',
+        ref,
+        nodeKind: 'rect',
+        config: { fills: [shearedGradient()] },
+      },
     ];
     const warnings = await backend.commit('sheared', ops);
     expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toMatchObject({ field: 'gradientShear', host: 'penpot', ref });
+    expect(warnings[0]).toMatchObject({
+      field: 'gradientShear',
+      host: 'penpot',
+      ref,
+    });
   });
 
   it('commit returns [] for a clean commit', async () => {
@@ -76,7 +95,12 @@ describe('runtime degrade-warning channel — HostBackend.commit returns the lan
     const backend = createPenpotBackend(penpot);
     const ref = nodeId('r-1');
     const ops: Operation[] = [
-      { kind: 'create', ref, nodeKind: 'rect', config: { fills: [faithfulGradient()] } },
+      {
+        kind: 'create',
+        ref,
+        nodeKind: 'rect',
+        config: { fills: [faithfulGradient()] },
+      },
     ];
     const warnings = await backend.commit('clean', ops);
     expect(warnings).toEqual([]);
@@ -95,7 +119,10 @@ describe('runtime degrade-warning channel — openPluginSession onDegrade sink (
       ref: nodeId('n-1'),
     };
     // A session backend whose commit reports one warning per landed action.
-    const reporting: SessionBackend = { ...backend, commit: async () => [warning] };
+    const reporting: SessionBackend = {
+      ...backend,
+      commit: async () => [warning],
+    };
     const onDegrade = vi.fn<(w: DegradeWarning) => void>();
 
     const session = await openPluginSession(

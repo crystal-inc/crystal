@@ -42,7 +42,12 @@ it('gives every tiled use of a smaller image the tile scale that keeps its perio
 
   const kept = keepTilePeriods(snapshot, new Map([['small', 0.25]]));
   const [a, b] = kept.nodes as unknown as {
-    components: Record<string, Record<string, { paint: { tileScale?: number } }[]> & { image: { tileScale?: number } }>;
+    components: Record<
+      string,
+      Record<string, { paint: { tileScale?: number } }[]> & {
+        image: { tileScale?: number };
+      }
+    >;
   }[];
   const fills = a!.components.fills!.fills!;
   expect(fills.map((fill) => fill.paint.tileScale)).toEqual([8, undefined, 2]);

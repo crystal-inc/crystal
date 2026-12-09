@@ -68,9 +68,7 @@ it.prop([provenanceCase])(
     expect(decoded.diagnostics).toEqual([
       expect.objectContaining({
         code:
-          scenario.kind === 'ambiguous'
-            ? 'ambiguous-token'
-            : 'unknown-token',
+          scenario.kind === 'ambiguous' ? 'ambiguous-token' : 'unknown-token',
       }),
     ]);
   },

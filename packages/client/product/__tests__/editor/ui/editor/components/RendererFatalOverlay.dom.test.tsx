@@ -22,9 +22,9 @@ describe('RendererFatalOverlay', () => {
 
     expect(screen.queryByText('render-core failed to load')).toBeNull();
     expect(
-      screen.getByRole('alert').classList.contains(
-        '[box-shadow:var(--app-raised-shadow)]',
-      ),
+      screen
+        .getByRole('alert')
+        .classList.contains('[box-shadow:var(--app-raised-shadow)]'),
     ).toBe(true);
     const back = screen.getByRole('button', { name: 'Go to dashboard' });
     expect(back.parentElement?.style.marginLeft).toBe(

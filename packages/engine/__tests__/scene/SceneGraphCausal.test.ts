@@ -90,9 +90,11 @@ describe('SceneGraph causal batches', () => {
       field: 'custom',
       replaced: true,
     };
-    expect(listener.mock.calls.slice(1).map((call) => call[1].facts)).toEqual(
-      [[custom], [custom], [custom]],
-    );
+    expect(listener.mock.calls.slice(1).map((call) => call[1].facts)).toEqual([
+      [custom],
+      [custom],
+      [custom],
+    ]);
     const replacement = new Y.Map<unknown>();
     for (const [key, value] of yNode)
       replacement.set(
@@ -227,15 +229,31 @@ describe('SceneGraph causal batches', () => {
       visible: true,
     } as never);
     expect(last()).toEqual([
-      { kind: 'collection', nodeId: node.id, collection: 'strokes', replaced: false },
+      {
+        kind: 'collection',
+        nodeId: node.id,
+        collection: 'strokes',
+        replaced: false,
+      },
     ]);
     graph.updateCollectionItem(node.id, 'strokes', strokeId!, { opacity: 0.5 });
     expect(last()).toEqual([
-      { kind: 'collection', nodeId: node.id, collection: 'strokes', replaced: false },
+      {
+        kind: 'collection',
+        nodeId: node.id,
+        collection: 'strokes',
+        replaced: false,
+      },
     ]);
     doc.transact(() => nodes.get(node.id)!.set('layoutChild', null));
     expect(last()).toEqual([
-      { kind: 'field', nodeId: node.id, component: 'layoutChild', field: null, replaced: true },
+      {
+        kind: 'field',
+        nodeId: node.id,
+        component: 'layoutChild',
+        field: null,
+        replaced: true,
+      },
     ]);
     graph.updateNode(node.id, { name: 'Renamed' });
     expect(last()).toEqual([{ kind: 'meta', nodeId: node.id, field: 'name' }]);

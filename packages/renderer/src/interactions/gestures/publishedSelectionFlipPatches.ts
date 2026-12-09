@@ -1,7 +1,10 @@
 import { WorldTransformCache, type FlipAxis } from '@repo/engine/geometry';
 import type { TransformComponent } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
-import type { GesturePresence, PresenceProvider } from '../../core/PresenceProvider';
+import type {
+  GesturePresence,
+  PresenceProvider,
+} from '../../core/PresenceProvider';
 import { selectionScopeBoxes } from '../../rendering/helpers/selectionScopeBoxes';
 import { flipSelectionScopes } from './flipSelectionScopes';
 

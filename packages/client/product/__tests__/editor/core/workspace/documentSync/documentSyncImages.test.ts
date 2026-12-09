@@ -21,14 +21,31 @@ function coordinator(
         : { uploadId: 'ticket', url: '/ticket' },
     transport: { upload: async () => ({ uploadId: 'ticket' }) },
     commit: async (record) => {
-      sent.push(record.kind === 'image' ? `image:${record.updateId}` : `${record.kind}:${record.updateId ?? ''}`);
+      sent.push(
+        record.kind === 'image'
+          ? `image:${record.updateId}`
+          : `${record.kind}:${record.updateId ?? ''}`,
+      );
       if (record.kind === 'image') {
         await options.commitImage?.();
-        return { key: record.updateId, byteLength: record.byteLength, mediaType: 'image/png' };
+        return {
+          key: record.updateId,
+          byteLength: record.byteLength,
+          mediaType: 'image/png',
+        };
       }
       if (record.kind === 'seed')
-        return { documentId: record.workspaceId, generation: 1, snapshotDigest: `sha256:${record.sha256}` };
-      return { generation: 1, updateId: record.updateId, serverSeq: 1, stateHash: `sha256:${'0'.repeat(64)}` };
+        return {
+          documentId: record.workspaceId,
+          generation: 1,
+          snapshotDigest: `sha256:${record.sha256}`,
+        };
+      return {
+        generation: 1,
+        updateId: record.updateId,
+        serverSeq: 1,
+        stateHash: `sha256:${'0'.repeat(64)}`,
+      };
     },
   });
   return { instance, sent };
@@ -37,10 +54,25 @@ function coordinator(
 it('publishes an image before the seed and updates that name it', async () => {
   const outbox = new DocumentSyncOutbox({ indexedDB: new IDBFactory() });
   const { instance, sent } = coordinator(outbox);
-  await instance.enqueueSeed({ accountId: 'a', workspaceId: 'w', bytes: new Uint8Array([1]) });
+  await instance.enqueueSeed({
+    accountId: 'a',
+    workspaceId: 'w',
+    bytes: new Uint8Array([1]),
+  });
   // Enqueued after the seed in time, but every key the seed names must already be on the server.
-  const queued = instance.enqueueImage({ accountId: 'a', workspaceId: 'w', key, bytes: image });
-  await instance.enqueueUpdate({ accountId: 'a', workspaceId: 'w', generation: 1, updateId: 'u1', bytes: new Uint8Array([2]) });
+  const queued = instance.enqueueImage({
+    accountId: 'a',
+    workspaceId: 'w',
+    key,
+    bytes: image,
+  });
+  await instance.enqueueUpdate({
+    accountId: 'a',
+    workspaceId: 'w',
+    generation: 1,
+    updateId: 'u1',
+    bytes: new Uint8Array([2]),
+  });
   await queued;
   await instance.resume('a');
   expect(sent).toEqual([`image:${key}`, 'seed:', 'update:u1']);
@@ -50,7 +82,12 @@ it('publishes an image before the seed and updates that name it', async () => {
 it('skips the upload when the server already holds the image', async () => {
   const outbox = new DocumentSyncOutbox({ indexedDB: new IDBFactory() });
   const { instance, sent } = coordinator(outbox, { existing: true });
-  await instance.enqueueImage({ accountId: 'a', workspaceId: 'w', key, bytes: image });
+  await instance.enqueueImage({
+    accountId: 'a',
+    workspaceId: 'w',
+    key,
+    bytes: image,
+  });
   await instance.whenImagesPublished('a', 'w');
   expect(sent).toEqual([]);
   expect(await outbox.listEntries('a')).toEqual([]);
@@ -59,9 +96,21 @@ it('skips the upload when the server already holds the image', async () => {
 it('freezes the same image once', async () => {
   const outbox = new DocumentSyncOutbox({ indexedDB: new IDBFactory() });
   const { instance } = coordinator(outbox);
-  await instance.enqueueImage({ accountId: 'a', workspaceId: 'w', key, bytes: image });
-  await instance.enqueueImage({ accountId: 'a', workspaceId: 'w', key, bytes: image });
-  expect((await outbox.listEntries('a')).filter((entry) => entry.kind === 'image')).toHaveLength(1);
+  await instance.enqueueImage({
+    accountId: 'a',
+    workspaceId: 'w',
+    key,
+    bytes: image,
+  });
+  await instance.enqueueImage({
+    accountId: 'a',
+    workspaceId: 'w',
+    key,
+    bytes: image,
+  });
+  expect(
+    (await outbox.listEntries('a')).filter((entry) => entry.kind === 'image'),
+  ).toHaveLength(1);
 });
 
 it('holds a realtime update until the images queued before it are published', async () => {
@@ -69,10 +118,19 @@ it('holds a realtime update until the images queued before it are published', as
   let release!: () => void;
   const gate = new Promise<void>((resolve) => (release = resolve));
   const { instance } = coordinator(outbox, { commitImage: () => gate });
-  void instance.enqueueImage({ accountId: 'a', workspaceId: 'w', key, bytes: image });
+  void instance.enqueueImage({
+    accountId: 'a',
+    workspaceId: 'w',
+    key,
+    bytes: image,
+  });
   let published = false;
-  const waiting = instance.whenImagesPublished('a', 'w').then(() => (published = true));
-  await vi.waitFor(async () => expect((await outbox.listEntries('a')).length).toBe(1));
+  const waiting = instance
+    .whenImagesPublished('a', 'w')
+    .then(() => (published = true));
+  await vi.waitFor(async () =>
+    expect((await outbox.listEntries('a')).length).toBe(1),
+  );
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(published).toBe(false);
   release();
@@ -82,7 +140,12 @@ it('holds a realtime update until the images queued before it are published', as
 
 it('waits for images an earlier session left in the outbox', async () => {
   const indexedDB = new IDBFactory();
-  await new DocumentSyncOutbox({ indexedDB }).freezeImage({ accountId: 'a', workspaceId: 'w', key, bytes: image });
+  await new DocumentSyncOutbox({ indexedDB }).freezeImage({
+    accountId: 'a',
+    workspaceId: 'w',
+    key,
+    bytes: image,
+  });
   const outbox = new DocumentSyncOutbox({ indexedDB });
   const { instance, sent } = coordinator(outbox);
   await instance.whenImagesPublished('a', 'w');
@@ -92,7 +155,12 @@ it('waits for images an earlier session left in the outbox', async () => {
 it('refuses an image whose bytes do not hash to its key', async () => {
   const outbox = new DocumentSyncOutbox({ indexedDB: new IDBFactory() });
   const { instance, sent } = coordinator(outbox);
-  await instance.enqueueImage({ accountId: 'a', workspaceId: 'w', key: 'f'.repeat(64), bytes: image });
+  await instance.enqueueImage({
+    accountId: 'a',
+    workspaceId: 'w',
+    key: 'f'.repeat(64),
+    bytes: image,
+  });
   await instance.resume('a').catch(() => undefined);
   expect(sent).toEqual([]);
   expect(await outbox.listEntries('a')).toHaveLength(1);

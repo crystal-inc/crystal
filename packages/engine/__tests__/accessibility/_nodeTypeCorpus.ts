@@ -29,4 +29,8 @@ export const ACCESSIBILITY_NODE_CASES = [
   { type: 'path', role: 'img', name: 'Path' },
   { type: 'slice', role: 'img', name: 'Slice' },
   { type: 'section', role: 'group', name: 'Section' },
-] as const satisfies readonly { type: NodeType; role: AccessibleSceneRole; name: string }[];
+] as const satisfies readonly {
+  type: NodeType;
+  role: AccessibleSceneRole;
+  name: string;
+}[];

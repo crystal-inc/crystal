@@ -14,7 +14,11 @@ const grain: ProgramDefinition = {
 
 function openRegistry() {
   const ydoc = new Y.Doc();
-  const registry = new YjsProgramRegistry(ydoc, ydoc.getMap('programs'), 'origin');
+  const registry = new YjsProgramRegistry(
+    ydoc,
+    ydoc.getMap('programs'),
+    'origin',
+  );
   return { ydoc, registry };
 }
 
@@ -28,7 +32,9 @@ describe('programsFromRegistry', () => {
   it('is current for a listener notified before the projection was first read', () => {
     const { registry } = openRegistry();
     const names: (string | undefined)[] = [];
-    registry.subscribe(() => names.push(programsFromRegistry(registry).get('p1')?.name));
+    registry.subscribe(() =>
+      names.push(programsFromRegistry(registry).get('p1')?.name),
+    );
     expect(programsFromRegistry(registry).size).toBe(0);
     registry.upsert(grain);
     registry.upsert({ ...grain, name: 'Noise' });

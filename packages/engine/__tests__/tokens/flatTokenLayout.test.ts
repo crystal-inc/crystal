@@ -24,7 +24,10 @@ import {
 
 const ORIGIN = Symbol('flat-token-layout-test');
 
-function openStore(ydoc = new Y.Doc()): { readonly ydoc: Y.Doc; readonly store: TokenStore } {
+function openStore(ydoc = new Y.Doc()): {
+  readonly ydoc: Y.Doc;
+  readonly store: TokenStore;
+} {
   return {
     ydoc,
     store: new TokenStore(
@@ -39,7 +42,10 @@ function openStore(ydoc = new Y.Doc()): { readonly ydoc: Y.Doc; readonly store: 
   };
 }
 
-function fork(source: Y.Doc): { readonly ydoc: Y.Doc; readonly store: TokenStore } {
+function fork(source: Y.Doc): {
+  readonly ydoc: Y.Doc;
+  readonly store: TokenStore;
+} {
   const ydoc = new Y.Doc();
   Y.applyUpdate(ydoc, Y.encodeStateAsUpdate(source));
   return openStore(ydoc);
@@ -73,7 +79,12 @@ function numberToken(
   };
 }
 
-function colorToken(id: string, setId: string, path: string, source: string): Token {
+function colorToken(
+  id: string,
+  setId: string,
+  path: string,
+  source: string,
+): Token {
   return {
     id: id as TokenId,
     setId,
@@ -107,7 +118,12 @@ function seedThroughApi(store: TokenStore): void {
 /** The same token graph written raw in the LEGACY nested layout. */
 function seedLegacyNested(ydoc: Y.Doc): void {
   const sets = ydoc.getMap<Y.Map<unknown>>('tokenSets');
-  const set = (id: string, name: string, index: string, tokens: readonly Token[]) => {
+  const set = (
+    id: string,
+    name: string,
+    index: string,
+    tokens: readonly Token[],
+  ) => {
     const ySet = new Y.Map<unknown>();
     ySet.set('sys:id', id);
     ySet.set('sys:name', name);
@@ -119,7 +135,8 @@ function seedLegacyNested(ydoc: Y.Doc): void {
       yToken.set('path', token.path);
       yToken.set('type', token.type);
       yToken.set('value', token.value);
-      if (token.description !== undefined) yToken.set('description', token.description);
+      if (token.description !== undefined)
+        yToken.set('description', token.description);
       yTokens.set(token.id!, yToken);
     }
     ySet.set('tokens', yTokens);
@@ -130,7 +147,9 @@ function seedLegacyNested(ydoc: Y.Doc): void {
       numberToken('space', 'core', 'space.base', '8'),
       colorToken('brand', 'core', 'color.brand', '#ff0000'),
     ]);
-    set('theme', 'Theme', 'a1', [numberToken('gap', 'theme', 'space.gap', '{space.base} * 2')]);
+    set('theme', 'Theme', 'a1', [
+      numberToken('gap', 'theme', 'space.gap', '{space.base} * 2'),
+    ]);
   });
 }
 
@@ -140,9 +159,14 @@ function observable(store: TokenStore) {
     sets: [...store.getSets()].map(([id, set]) => ({
       id,
       name: set.name,
-      tokens: [...set.tokens].map(([tokenId, token]) => ({ tokenId, ...token })),
+      tokens: [...set.tokens].map(([tokenId, token]) => ({
+        tokenId,
+        ...token,
+      })),
     })),
-    locations: ['space', 'brand', 'gap'].map((id) => store.getTokenLocation(id as TokenId)),
+    locations: ['space', 'brand', 'gap'].map((id) =>
+      store.getTokenLocation(id as TokenId),
+    ),
     gap: store.resolve('space.gap'),
     nameConflicts: store.getNameConflicts(),
     locationConflicts: store.getTokenLocationConflicts(),
@@ -194,8 +218,12 @@ describe('flat token layout — moves are property writes', () => {
         expect(holders).toHaveLength(1);
         expect(['left', 'right']).toContain(holders[0]);
       }
-      expect(left.store.getTokenLocation(tokenId)).toEqual(right.store.getTokenLocation(tokenId));
-      expect(serializeTokenStore(left.store)).toEqual(serializeTokenStore(right.store));
+      expect(left.store.getTokenLocation(tokenId)).toEqual(
+        right.store.getTokenLocation(tokenId),
+      );
+      expect(serializeTokenStore(left.store)).toEqual(
+        serializeTokenStore(right.store),
+      );
     },
   );
 
@@ -225,7 +253,9 @@ describe('flat token layout — moves are property writes', () => {
         expect(store.getTokenLocationConflicts()).toEqual([]);
         expect(store.getSet('core')!.tokens.has(tokenId)).toBe(false);
       }
-      expect(serializeTokenStore(left.store)).toEqual(serializeTokenStore(right.store));
+      expect(serializeTokenStore(left.store)).toEqual(
+        serializeTokenStore(right.store),
+      );
     },
   );
 
@@ -243,7 +273,10 @@ describe('flat token layout — moves are property writes', () => {
       destination: { setId: 'theme', path: 'color.primary' },
     });
 
-    expect(result).toEqual({ ok: true, location: { setId: 'theme', path: 'color.primary' } });
+    expect(result).toEqual({
+      ok: true,
+      location: { setId: 'theme', path: 'color.primary' },
+    });
     expect(yTokens.get('brand')).toBe(record);
     expect(record.get(TOKEN_SET_ID)).toBe('theme');
     expect(store.getSet('core')!.tokens.has('brand' as TokenId)).toBe(false);
@@ -269,9 +302,10 @@ describe('flat token layout — moves are property writes', () => {
     const ydoc = new Y.Doc();
     seedLegacyNested(ydoc);
     const { store } = openStore(ydoc);
-    const nested = ydoc.getMap<Y.Map<unknown>>('tokenSets').get('core')!.get('tokens') as Y.Map<
-      Y.Map<unknown>
-    >;
+    const nested = ydoc
+      .getMap<Y.Map<unknown>>('tokenSets')
+      .get('core')!
+      .get('tokens') as Y.Map<Y.Map<unknown>>;
 
     store.moveToken({
       tokenId: 'space' as TokenId,
@@ -280,12 +314,16 @@ describe('flat token layout — moves are property writes', () => {
     });
 
     expect(nested.has('space')).toBe(false);
-    expect(ydoc.getMap<Y.Map<unknown>>(TOKENS_ROOT).get('space')?.get(TOKEN_SET_ID)).toBe('theme');
+    expect(
+      ydoc.getMap<Y.Map<unknown>>(TOKENS_ROOT).get('space')?.get(TOKEN_SET_ID),
+    ).toBe('theme');
     expect(store.getTokenLocation('space' as TokenId)).toMatchObject({
       kind: 'Found',
       location: { setId: 'theme', path: 'space.base' },
     });
-    expect(store.resolve('space.gap')).toEqual(openStore(fork(ydoc).ydoc).store.resolve('space.gap'));
+    expect(store.resolve('space.gap')).toEqual(
+      openStore(fork(ydoc).ydoc).store.resolve('space.gap'),
+    );
   });
 });
 
@@ -316,12 +354,21 @@ describe('flat token layout — legacy nested documents', () => {
     const ydoc = new Y.Doc();
     seedLegacyNested(ydoc);
     const { store } = openStore(ydoc);
-    const nested = ydoc.getMap<Y.Map<unknown>>('tokenSets').get('core')!.get('tokens') as Y.Map<
-      Y.Map<unknown>
-    >;
+    const nested = ydoc
+      .getMap<Y.Map<unknown>>('tokenSets')
+      .get('core')!
+      .get('tokens') as Y.Map<Y.Map<unknown>>;
 
-    expect(store.setToken('core', 'space' as TokenId, numberToken('space', 'core', 'space.base', '4')).ok).toBe(true);
-    expect(store.renameToken('space' as TokenId, 'space.base', 'space.unit').ok).toBe(true);
+    expect(
+      store.setToken(
+        'core',
+        'space' as TokenId,
+        numberToken('space', 'core', 'space.base', '4'),
+      ).ok,
+    ).toBe(true);
+    expect(
+      store.renameToken('space' as TokenId, 'space.base', 'space.unit').ok,
+    ).toBe(true);
 
     expect(nested.get('space')?.get('path')).toBe('space.unit');
     expect(ydoc.getMap(TOKENS_ROOT).has('space')).toBe(false);
@@ -336,10 +383,20 @@ describe('flat token layout — legacy nested documents', () => {
     seedLegacyNested(ydoc);
     const { store } = openStore(ydoc);
 
-    store.setToken('core', 'fresh' as TokenId, numberToken('fresh', 'core', 'fresh'));
+    store.setToken(
+      'core',
+      'fresh' as TokenId,
+      numberToken('fresh', 'core', 'fresh'),
+    );
 
-    expect(ydoc.getMap<Y.Map<unknown>>(TOKENS_ROOT).get('fresh')?.get(TOKEN_SET_ID)).toBe('core');
-    expect([...store.getSet('core')!.tokens.keys()]).toEqual(['space', 'brand', 'fresh']);
+    expect(
+      ydoc.getMap<Y.Map<unknown>>(TOKENS_ROOT).get('fresh')?.get(TOKEN_SET_ID),
+    ).toBe('core');
+    expect([...store.getSet('core')!.tokens.keys()]).toEqual([
+      'space',
+      'brand',
+      'fresh',
+    ]);
   });
 });
 
@@ -357,15 +414,28 @@ describe('flat token layout — codecs and set lifecycle', () => {
       const standard = serializeTokenStoreToStandard(source.store);
 
       const nativeTarget = openStore().store;
-      const preparedNative = prepareTokenStoreImport(nativeTarget, native, 'replace');
+      const preparedNative = prepareTokenStoreImport(
+        nativeTarget,
+        native,
+        'replace',
+      );
       if (!preparedNative.ok) throw new Error('native import refused');
-      expect(applyPreparedTokenStoreImport(nativeTarget, preparedNative.value).ok).toBe(true);
+      expect(
+        applyPreparedTokenStoreImport(nativeTarget, preparedNative.value).ok,
+      ).toBe(true);
       expect(serializeTokenStore(nativeTarget)).toEqual(native);
 
       const standardTarget = openStore().store;
-      const preparedStandard = prepareStandardTokenStoreImport(standardTarget, standard, 'replace');
+      const preparedStandard = prepareStandardTokenStoreImport(
+        standardTarget,
+        standard,
+        'replace',
+      );
       if (!preparedStandard.ok) throw new Error('standard import refused');
-      expect(applyPreparedTokenStoreImport(standardTarget, preparedStandard.value).ok).toBe(true);
+      expect(
+        applyPreparedTokenStoreImport(standardTarget, preparedStandard.value)
+          .ok,
+      ).toBe(true);
       expect(serializeTokenStoreToStandard(standardTarget)).toEqual(standard);
     },
   );
@@ -407,7 +477,10 @@ describe('flat token layout — codecs and set lifecycle', () => {
     expect(store.getTokenLocation('space' as TokenId).kind).toBe('Missing');
 
     undo.undo();
-    expect([...store.getSet('core')!.tokens.keys()]).toEqual(['space', 'brand']);
+    expect([...store.getSet('core')!.tokens.keys()]).toEqual([
+      'space',
+      'brand',
+    ]);
     expect(store.resolve('space.gap')).toMatchObject({ kind: 'Resolved' });
   });
 
@@ -418,7 +491,11 @@ describe('flat token layout — codecs and set lifecycle', () => {
     const writer = fork(baseline.ydoc);
 
     remover.store.removeSet('theme');
-    writer.store.setToken('theme', 'late' as TokenId, numberToken('late', 'theme', 'late'));
+    writer.store.setToken(
+      'theme',
+      'late' as TokenId,
+      numberToken('late', 'theme', 'late'),
+    );
     mergeBoth(remover.ydoc, writer.ydoc, false);
 
     for (const { store } of [remover, writer]) {

@@ -1,5 +1,9 @@
 import type * as Y from 'yjs';
-import { hasUnpublishedTransactions, type NodeLifecycleHooks, type SceneGraphLike } from '@repo/engine/scene';
+import {
+  hasUnpublishedTransactions,
+  type NodeLifecycleHooks,
+  type SceneGraphLike,
+} from '@repo/engine/scene';
 import {
   buildPageStripEntries,
   flattenPageStrip,
@@ -44,7 +48,10 @@ export class NodePageIndex {
       const matches = this.pages().filter((page) => page.yNodes.has(id));
       // Indices are local to a group. Both membership and group position
       // can change before the cached strip publishes.
-      const ordered = matches.length < 2 ? matches : flattenPageStrip(buildPageStripEntries(matches, this.readGroups()));
+      const ordered =
+        matches.length < 2
+          ? matches
+          : flattenPageStrip(buildPageStripEntries(matches, this.readGroups()));
       return ordered.map((page) => page.id);
     }
     const owners = (this.owners ??= this.build()).get(id);

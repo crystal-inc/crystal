@@ -366,7 +366,9 @@ describe('TransformInteraction.onHover — resize cursor', () => {
 
   it('sets the drawn resize cursor on the handle and releases it off the handle', () => {
     const box = { x: 100, y: 50, width: 100, height: 80, rotation: 0, skew: 0 };
-    const { interaction, lastCursor, resetCount } = setup([{ id: 'a', ...box }]);
+    const { interaction, lastCursor, resetCount } = setup([
+      { id: 'a', ...box },
+    ]);
     interaction.onHover(hoverAt(200, 90), RECT);
     expect(lastCursor()).toMatch(/^image-set\(url\("data:image\/svg\+xml,/);
     expect(lastCursor()).toBe(resizeCursorForWorldBox('e', box, VIEWPORT));

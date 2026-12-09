@@ -25,7 +25,9 @@ describe('normalizeSolidOpacity', () => {
   });
 
   it('clamps the resulting paint opacity', () => {
-    expect(normalizeSolidOpacity({ r: 0.2, g: 0.3, b: 0.4, a: 0.4 }, -0.1)).toEqual({
+    expect(
+      normalizeSolidOpacity({ r: 0.2, g: 0.3, b: 0.4, a: 0.4 }, -0.1),
+    ).toEqual({
       color: { r: 0.2, g: 0.3, b: 0.4, a: 1 },
       opacity: 0,
     });

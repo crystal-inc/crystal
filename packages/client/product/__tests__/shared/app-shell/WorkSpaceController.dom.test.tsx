@@ -89,5 +89,4 @@ describe('useAppShellWorkSpaceController', () => {
 
     expect(screen.getByText('true').getAttribute('data-width')).toBe('420');
   });
-
 });

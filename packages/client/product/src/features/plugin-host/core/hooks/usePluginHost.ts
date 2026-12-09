@@ -17,7 +17,9 @@ export interface UsePluginHost {
   readonly setCatalog: (plugins: readonly InstalledPluginEntry[]) => void;
   readonly setCatalogError: (issue: PluginHostIssue) => void;
   readonly setRuntime: (runtime: PluginRuntimeView | null) => void;
-  readonly setPendingInstall: (request: PluginInstallConfirmation | null) => void;
+  readonly setPendingInstall: (
+    request: PluginInstallConfirmation | null,
+  ) => void;
   readonly setIssue: (issue: PluginHostIssue | null) => void;
   readonly setUi: (ui: PluginHostUi) => void;
   readonly clearUi: (owner?: symbol) => void;

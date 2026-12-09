@@ -10,7 +10,10 @@ const { coveredCodepoints, registeredFamilies } = vi.hoisted(() => ({
 }));
 
 vi.mock('../../../../src/shapes/text/harfbuzzjs/coverageCheck', () => ({
-  checkCodepointsCovered: (font: { _id: string }, codepoints: readonly number[]) => {
+  checkCodepointsCovered: (
+    font: { _id: string },
+    codepoints: readonly number[],
+  ) => {
     // If no hb / no coverage seed configured for this font, return all nulls
     // (simulates cold-start / fast-path-not-hit). Otherwise consult the seed.
     const set = coveredCodepoints.get(font._id);
@@ -23,7 +26,11 @@ vi.mock('../../../../src/shapes/text/harfbuzzjs/fontRegistry', () => ({
   getRegistered: (family: string, _weight: number, _italic: boolean) => {
     return registeredFamilies.get(family) ?? null;
   },
-  getRegisteredAllSubsets: (family: string, _weight: number, _italic: boolean) => {
+  getRegisteredAllSubsets: (
+    family: string,
+    _weight: number,
+    _italic: boolean,
+  ) => {
     const entry = registeredFamilies.get(family);
     return entry ? [entry] : [];
   },
@@ -92,14 +99,24 @@ describe('splitRunsByCoverage', () => {
     const run = makeRun({ text: 'Heży', pmStart: 0, pmEnd: 4 });
     const out = splitRunsByCoverage([run]);
     expect(out).toHaveLength(3);
-    expect(out[0]).toMatchObject({ text: 'He', fontFamily: 'Lobster', pmStart: 0, pmEnd: 2 });
+    expect(out[0]).toMatchObject({
+      text: 'He',
+      fontFamily: 'Lobster',
+      pmStart: 0,
+      pmEnd: 2,
+    });
     expect(out[1]).toMatchObject({
       text: 'ż',
       fontFamily: 'Noto Sans Arabic',
       pmStart: 2,
       pmEnd: 3,
     });
-    expect(out[2]).toMatchObject({ text: 'y', fontFamily: 'Lobster', pmStart: 3, pmEnd: 4 });
+    expect(out[2]).toMatchObject({
+      text: 'y',
+      fontFamily: 'Lobster',
+      pmStart: 3,
+      pmEnd: 4,
+    });
   });
 
   it('uses the one registered regular-upright fallback for every primary style', () => {
@@ -142,7 +159,10 @@ describe('splitRunsByCoverage', () => {
     const run = makeRun({ text: 'n\u0303', pmStart: 0, pmEnd: 2 });
     const out = splitRunsByCoverage([run]);
     expect(out).toHaveLength(1);
-    expect(out[0]).toMatchObject({ text: 'n\u0303', fontFamily: 'Noto Sans Arabic' });
+    expect(out[0]).toMatchObject({
+      text: 'n\u0303',
+      fontFamily: 'Noto Sans Arabic',
+    });
   });
 
   it('combining marks: cluster stays on primary when ALL codepoints are covered', () => {
@@ -160,7 +180,11 @@ describe('splitRunsByCoverage', () => {
     seedCoverage('Lobster', [0x48]); // primary covers H only
     seedCoverage('Noto Sans Arabic', [0x1f468]);
     const emoji = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
-    const run = makeRun({ text: `H${emoji}`, pmStart: 0, pmEnd: 1 + emoji.length });
+    const run = makeRun({
+      text: `H${emoji}`,
+      pmStart: 0,
+      pmEnd: 1 + emoji.length,
+    });
     const out = splitRunsByCoverage([run]);
     // The 5-codepoint emoji is one grapheme; whole cluster falls back
     // (or stays — depending on cluster-first-codepoint coverage check).
@@ -196,7 +220,10 @@ describe('splitRunsByCoverage', () => {
     // Expect 3 segments: H (Lobster), żłć (fallback — collapsed), i (Lobster)
     expect(out).toHaveLength(3);
     expect(out[0]).toMatchObject({ text: 'H', fontFamily: 'Lobster' });
-    expect(out[1]).toMatchObject({ text: 'żłć', fontFamily: 'Noto Sans Arabic' });
+    expect(out[1]).toMatchObject({
+      text: 'żłć',
+      fontFamily: 'Noto Sans Arabic',
+    });
     expect(out[2]).toMatchObject({ text: 'i', fontFamily: 'Lobster' });
   });
 

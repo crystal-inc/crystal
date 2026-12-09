@@ -278,9 +278,11 @@ export function validateNativeSnapshotResourceClosure(
       ? textFragmentToPmJson(node.components.text.doc)
       : undefined;
     if (node.components.image) requireImage(node.components.image.src, node.id);
-    for (const key of nodeImageKeysOfText(node, text, { overrides: false })) requireImage(key, node.id);
+    for (const key of nodeImageKeysOfText(node, text, { overrides: false }))
+      requireImage(key, node.id);
     for (const [key, use] of overrideImages(node)) {
-      if (use !== 'dormant' && !key.startsWith('data:')) requireImage(key, node.id);
+      if (use !== 'dormant' && !key.startsWith('data:'))
+        requireImage(key, node.id);
     }
 
     for (const source of Object.values(

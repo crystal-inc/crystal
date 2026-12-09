@@ -1,26 +1,58 @@
-import { TOKEN_DOMAIN, type TokenType, type TokenValue } from '@repo/engine/tokens';
+import {
+  TOKEN_DOMAIN,
+  type TokenType,
+  type TokenValue,
+} from '@repo/engine/tokens';
 import { canonicalString } from '../model/canonical';
-import type { CrystalThemeGroup, CrystalToken, CrystalTokenSet } from '../model/types';
+import type {
+  CrystalThemeGroup,
+  CrystalToken,
+  CrystalTokenSet,
+} from '../model/types';
 import { inertJson, printAttrValue } from './values';
 
 /** Every Token type the engine's registry defines — derived, never hand-maintained. */
-const TOKEN_TYPES: ReadonlySet<string> = new Set<TokenType>(TOKEN_DOMAIN.types.map((summary) => summary.type));
+const TOKEN_TYPES: ReadonlySet<string> = new Set<TokenType>(
+  TOKEN_DOMAIN.types.map((summary) => summary.type),
+);
 
 const LINE = /^(.+?):\s*([A-Za-z]+)\s*=\s*(.*)$/;
 const DESCRIPTION = /\s--\s("(?:[^"\\]|\\.)*")$/;
 
 export function printTokenLine(token: CrystalToken): string {
-  const { type: _type, ...rest } = token.value as TokenValue & { source?: string; modifier?: unknown; parts?: unknown };
-  const onlySource = rest.source !== undefined && rest.modifier === undefined && rest.parts === undefined;
-  const value = inertJson(onlySource ? JSON.stringify(rest.source) : canonicalString(rest));
-  const description = token.description === undefined ? '' : ` -- ${inertJson(JSON.stringify(token.description))}`;
+  const { type: _type, ...rest } = token.value as TokenValue & {
+    source?: string;
+    modifier?: unknown;
+    parts?: unknown;
+  };
+  const onlySource =
+    rest.source !== undefined &&
+    rest.modifier === undefined &&
+    rest.parts === undefined;
+  const value = inertJson(
+    onlySource ? JSON.stringify(rest.source) : canonicalString(rest),
+  );
+  const description =
+    token.description === undefined
+      ? ''
+      : ` -- ${inertJson(JSON.stringify(token.description))}`;
   return `${token.path}: ${token.type} = ${value}${description}`;
 }
 
-export function parseTokenLine(line: string): { token: CrystalToken } | { error: string } {
+export function parseTokenLine(
+  line: string,
+): { token: CrystalToken } | { error: string } {
   const match = LINE.exec(line.trim());
-  if (!match) return { error: 'expected "<path>: <type> = <value>" (missing type or "=")' };
-  const [, path, type, tail] = match as unknown as [string, string, string, string];
+  if (!match)
+    return {
+      error: 'expected "<path>: <type> = <value>" (missing type or "=")',
+    };
+  const [, path, type, tail] = match as unknown as [
+    string,
+    string,
+    string,
+    string,
+  ];
   if (!TOKEN_TYPES.has(type)) return { error: `unknown token type "${type}"` };
   let rest = tail;
   let description: string | undefined;
@@ -40,19 +72,27 @@ export function parseTokenLine(line: string): { token: CrystalToken } | { error:
     return { error: `token value must be JSON: ${rest.trim().slice(0, 40)}` };
   }
   let value: TokenValue;
-  if (typeof parsed === 'string') value = { type, source: parsed } as TokenValue;
-  else if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+  if (typeof parsed === 'string')
+    value = { type, source: parsed } as TokenValue;
+  else if (
+    parsed !== null &&
+    typeof parsed === 'object' &&
+    !Array.isArray(parsed)
+  ) {
     const obj = parsed as Record<string, unknown>;
     const hasSource = 'source' in obj;
     const hasParts = 'parts' in obj;
     if ((hasSource && hasParts) || (!hasSource && !hasParts)) {
-      return { error: 'token value must have exactly one of "source" or "parts"' };
+      return {
+        error: 'token value must have exactly one of "source" or "parts"',
+      };
     }
     value = { type, ...obj } as TokenValue;
   } else return { error: 'token value must be a JSON string or object' };
-  const token: CrystalToken = description === undefined
-    ? { path, type: type as TokenType, value }
-    : { path, type: type as TokenType, value, description };
+  const token: CrystalToken =
+    description === undefined
+      ? { path, type: type as TokenType, value }
+      : { path, type: type as TokenType, value, description };
   return { token };
 }
 
@@ -258,11 +298,17 @@ export function printTokenSets(
   return out;
 }
 
-export function printThemes(groups: readonly CrystalThemeGroup[], indent: string): string {
+export function printThemes(
+  groups: readonly CrystalThemeGroup[],
+  indent: string,
+): string {
   if (groups.length === 0) return '';
   let out = `${indent}<Themes>\n`;
   for (const group of groups) {
-    const active = group.activeThemeId === null ? '' : ` active=${printAttrValue(group.activeThemeId)}`;
+    const active =
+      group.activeThemeId === null
+        ? ''
+        : ` active=${printAttrValue(group.activeThemeId)}`;
     out += `${indent}  <ThemeGroup id=${printAttrValue(group.id)} name=${printAttrValue(group.name)}${active}>\n`;
     for (const theme of group.themes) {
       out += `${indent}    <Theme id=${printAttrValue(theme.id)} name=${printAttrValue(theme.name)} sets=${printAttrValue(theme.sets)} />\n`;

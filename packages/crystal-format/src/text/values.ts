@@ -17,10 +17,16 @@ export function inertJson(json: string): string {
   return json.replace(/</g, '\\u003c');
 }
 
-export type ReadValueResult = { value: CrystalAttrValue; end: number } | { error: string; end: number };
+export type ReadValueResult =
+  | { value: CrystalAttrValue; end: number }
+  | { error: string; end: number };
 
 /** Reads one attribute value at `pos`: `"json string"`, `{json}` or, leniently, a bare literal. */
-export function readAttrValue(src: string, pos: number, lenient: boolean): ReadValueResult {
+export function readAttrValue(
+  src: string,
+  pos: number,
+  lenient: boolean,
+): ReadValueResult {
   const first = src[pos];
   if (first === '"') return readJsonString(src, pos);
   if (first === '{') return readBraced(src, pos);
@@ -44,7 +50,10 @@ function readJsonString(src: string, pos: number): ReadValueResult {
     if (ch === '\\') i += 2;
     else if (ch === '"') {
       try {
-        return { value: JSON.parse(src.slice(pos, i + 1)) as string, end: i + 1 };
+        return {
+          value: JSON.parse(src.slice(pos, i + 1)) as string,
+          end: i + 1,
+        };
       } catch {
         return { error: `invalid string escape at ${pos}`, end: i + 1 };
       }
@@ -70,9 +79,15 @@ function readBraced(src: string, pos: number): ReadValueResult {
       if (depth === 0) {
         const inner = src.slice(pos + 1, i).trim();
         try {
-          return { value: canonicalizeValue(JSON.parse(inner) as CrystalAttrValue), end: i + 1 };
+          return {
+            value: canonicalizeValue(JSON.parse(inner) as CrystalAttrValue),
+            end: i + 1,
+          };
         } catch {
-          return { error: `expected JSON inside braces at ${pos}: ${inner.slice(0, 40)}`, end: i + 1 };
+          return {
+            error: `expected JSON inside braces at ${pos}: ${inner.slice(0, 40)}`,
+            end: i + 1,
+          };
         }
       }
     }
@@ -81,7 +96,11 @@ function readBraced(src: string, pos: number): ReadValueResult {
 }
 
 export function escapeText(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '&#10;');
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/\n/g, '&#10;');
 }
 
 export function unescapeText(text: string): string {

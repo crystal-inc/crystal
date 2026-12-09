@@ -1,4 +1,7 @@
-import { createAgentReferenceView, type AgentReferenceView } from './agentReferenceView';
+import {
+  createAgentReferenceView,
+  type AgentReferenceView,
+} from './agentReferenceView';
 import { ATTR_BY_NAME, ATTR_SPECS } from '../model/attrs';
 import { childrenOf, documentPrograms, parentKey } from '../model/document';
 import { tagForNode } from '../model/tags';
@@ -27,11 +30,15 @@ export interface PrintOptions {
   readonly programIds?: readonly string[];
 }
 
-const ATTR_ORDER: ReadonlyMap<string, number> = new Map(ATTR_SPECS.map((spec, index) => [spec.attr, index]));
+const ATTR_ORDER: ReadonlyMap<string, number> = new Map(
+  ATTR_SPECS.map((spec, index) => [spec.attr, index]),
+);
 
 function orderedAttrKeys(node: CrystalNode): string[] {
   const keys = Object.keys(node.attrs).filter((key) => key !== 'name');
-  const known = keys.filter((key) => ATTR_ORDER.has(key)).sort((a, b) => ATTR_ORDER.get(a)! - ATTR_ORDER.get(b)!);
+  const known = keys
+    .filter((key) => ATTR_ORDER.has(key))
+    .sort((a, b) => ATTR_ORDER.get(a)! - ATTR_ORDER.get(b)!);
   const unknown = keys.filter((key) => !ATTR_ORDER.has(key)).sort();
   return [...known, ...unknown];
 }
@@ -40,15 +47,25 @@ function orderedAttrKeys(node: CrystalNode): string[] {
  * `<Tag id="…" name="…" x={…} …` — no closing `>`; attribute order is `ATTR_SPECS` order.
  * `collapsed`: an attribute with a `collapsedSummary` prints its summary in the same position.
  */
-export function printOpenTag(node: CrystalNode, options: { readonly collapsed?: boolean; readonly inlineReferences?: boolean } = {}): string {
-  if (options.inlineReferences) node = { ...node, attrs: compactInlineReferences(node.attrs) };
+export function printOpenTag(
+  node: CrystalNode,
+  options: {
+    readonly collapsed?: boolean;
+    readonly inlineReferences?: boolean;
+  } = {},
+): string {
+  if (options.inlineReferences)
+    node = { ...node, attrs: compactInlineReferences(node.attrs) };
   const parts = [`<${tagForNode(node)} id=${printAttrValue(node.id)}`];
-  if (node.attrs.name !== undefined) parts.push(`name=${printAttrValue(node.attrs.name)}`);
+  if (node.attrs.name !== undefined)
+    parts.push(`name=${printAttrValue(node.attrs.name)}`);
   for (const key of orderedAttrKeys(node)) {
     const spec = ATTR_BY_NAME.get(key);
     const summary = options.collapsed ? spec?.collapsedSummary : undefined;
     if (summary) {
-      parts.push(`${summary.attr}=${printAttrValue(summary.summarize(node.attrs[key]!))}`);
+      parts.push(
+        `${summary.attr}=${printAttrValue(summary.summarize(node.attrs[key]!))}`,
+      );
       continue;
     }
     const value = printAttrValue(node.attrs[key]!);
@@ -57,24 +74,56 @@ export function printOpenTag(node: CrystalNode, options: { readonly collapsed?: 
   return parts.join(' ');
 }
 
-function withAgentReferences<T>(doc: CrystalDocument, options: PrintOptions, render: (options: PrintOptions) => T): T {
-  if (!options.inlineReferences || options.agentReferences) return render(options);
+function withAgentReferences<T>(
+  doc: CrystalDocument,
+  options: PrintOptions,
+  render: (options: PrintOptions) => T,
+): T {
+  if (!options.inlineReferences || options.agentReferences)
+    return render(options);
   const view = createAgentReferenceView(doc);
-  try { return render({ ...options, agentReferences: view }); }
-  finally { view.dispose(); }
+  try {
+    return render({ ...options, agentReferences: view });
+  } finally {
+    view.dispose();
+  }
 }
 
 /** One node's subtree at `indent`. Exported for the window builder and the projection cache. */
-export function printSubtree(doc: CrystalDocument, id: string, indent: string, options: PrintOptions = {}): string {
-  return withAgentReferences(doc, options, prepared => printSubtreeWithReferences(doc, id, indent, prepared));
+export function printSubtree(
+  doc: CrystalDocument,
+  id: string,
+  indent: string,
+  options: PrintOptions = {},
+): string {
+  return withAgentReferences(doc, options, (prepared) =>
+    printSubtreeWithReferences(doc, id, indent, prepared),
+  );
 }
 
 /** Exact while the subtree fits. A value above the budget suffices to reject it. */
-export function printedSubtreeLength(doc: CrystalDocument, id: string, indent: string, options: PrintOptions, budget: number): number {
-  return withAgentReferences(doc, options, prepared => printSubtreeWithReferences(doc, id, indent, prepared, budget).length);
+export function printedSubtreeLength(
+  doc: CrystalDocument,
+  id: string,
+  indent: string,
+  options: PrintOptions,
+  budget: number,
+): number {
+  return withAgentReferences(
+    doc,
+    options,
+    (prepared) =>
+      printSubtreeWithReferences(doc, id, indent, prepared, budget).length,
+  );
 }
 
-function printSubtreeWithReferences(doc: CrystalDocument, id: string, indent: string, options: PrintOptions, budget = Infinity): string {
+function printSubtreeWithReferences(
+  doc: CrystalDocument,
+  id: string,
+  indent: string,
+  options: PrintOptions,
+  budget = Infinity,
+): string {
   type Entry = { id: string; indent: string } | { closing: string };
   const stack: Entry[] = [{ id, indent }];
   let out = '';
@@ -87,7 +136,9 @@ function printSubtreeWithReferences(doc: CrystalDocument, id: string, indent: st
     }
     const original = doc.nodes.get(entry.id);
     if (!original) continue;
-    const node = options.inlineReferences ? options.agentReferences?.node(original) ?? original : original;
+    const node = options.inlineReferences
+      ? (options.agentReferences?.node(original) ?? original)
+      : original;
     const collapsed = options.collapse?.(original) === true;
     const open = `${entry.indent}${printOpenTag(node, { collapsed, inlineReferences: options.inlineReferences })}`;
     const tag = tagForNode(node);
@@ -97,19 +148,26 @@ function printSubtreeWithReferences(doc: CrystalDocument, id: string, indent: st
     }
     const children = childrenOf(doc, parentKey(node.pageId, node.id));
     if (!children.length || collapsed) {
-      out += collapsed && children.length ? `${open} />{/* ${children.length} children */}\n` : `${open} />\n`;
+      out +=
+        collapsed && children.length
+          ? `${open} />{/* ${children.length} children */}\n`
+          : `${open} />\n`;
       continue;
     }
     out += `${open}>\n`;
     stack.push({ closing: `${entry.indent}</${tag}>\n` });
     const childIndent = `${entry.indent}  `;
-    for (let i = children.length - 1; i >= 0; i--) stack.push({ id: children[i]!, indent: childIndent });
+    for (let i = children.length - 1; i >= 0; i--)
+      stack.push({ id: children[i]!, indent: childIndent });
   }
   return out;
 }
 
 /** `pageIds`' own order, deduplicated, skipping any id absent from `pages`. */
-function pagesInOrder(pages: CrystalDocument['pages'], pageIds: readonly string[]): CrystalPage[] {
+function pagesInOrder(
+  pages: CrystalDocument['pages'],
+  pageIds: readonly string[],
+): CrystalPage[] {
   const byId = new Map(pages.map((page) => [page.id, page]));
   const seen = new Set<string>();
   const ordered: CrystalPage[] = [];
@@ -123,8 +181,13 @@ function pagesInOrder(pages: CrystalDocument['pages'], pageIds: readonly string[
   return ordered;
 }
 
-export function print(doc: CrystalDocument, options: PrintOptions = {}): string {
-  return withAgentReferences(doc, options, prepared => printWithReferences(doc, prepared));
+export function print(
+  doc: CrystalDocument,
+  options: PrintOptions = {},
+): string {
+  return withAgentReferences(doc, options, (prepared) =>
+    printWithReferences(doc, prepared),
+  );
 }
 
 /**
@@ -133,9 +196,15 @@ export function print(doc: CrystalDocument, options: PrintOptions = {}): string 
  * component sets instances draw from, with no page around them, since nobody works
  * on that page. Files keep `<Page role="library">`.
  */
-export function pageWrapper(page: CrystalPage, options: Pick<PrintOptions, 'inlineReferences'>): { head: string; close: string } {
+export function pageWrapper(
+  page: CrystalPage,
+  options: Pick<PrintOptions, 'inlineReferences'>,
+): { head: string; close: string } {
   if (options.inlineReferences && page.role === 'library')
-    return { head: `  <Components id=${printAttrValue(page.id)}`, close: '  </Components>\n' };
+    return {
+      head: `  <Components id=${printAttrValue(page.id)}`,
+      close: '  </Components>\n',
+    };
   const role = page.role ? ` role=${printAttrValue(page.role)}` : '';
   return {
     head: `  <Page id=${printAttrValue(page.id)} name=${printAttrValue(page.name)}${role}`,
@@ -143,18 +212,26 @@ export function pageWrapper(page: CrystalPage, options: Pick<PrintOptions, 'inli
   };
 }
 
-function printWithReferences(doc: CrystalDocument, options: PrintOptions): string {
+function printWithReferences(
+  doc: CrystalDocument,
+  options: PrintOptions,
+): string {
   let out = `<Crystal version="1" baseFontSize=${printAttrValue(doc.baseFontSize)}>\n`;
   if (!options.omitTokens) {
     out += printTokenSets(doc.tokenSets, '  ');
     out += printThemes(doc.themeGroups, '  ');
   }
-  const programIds = options.programIds === undefined ? null : new Set(options.programIds);
+  const programIds =
+    options.programIds === undefined ? null : new Set(options.programIds);
   out += printPrograms(
-    [...documentPrograms(doc).values()].filter((def) => programIds === null || programIds.has(def.id)),
+    [...documentPrograms(doc).values()].filter(
+      (def) => programIds === null || programIds.has(def.id),
+    ),
     '  ',
   );
-  const pages = options.pageIds ? pagesInOrder(doc.pages, options.pageIds) : doc.pages;
+  const pages = options.pageIds
+    ? pagesInOrder(doc.pages, options.pageIds)
+    : doc.pages;
   for (const page of pages) {
     const { head, close } = pageWrapper(page, options);
     const roots = childrenOf(doc, parentKey(page.id, null));
@@ -163,7 +240,8 @@ function printWithReferences(doc: CrystalDocument, options: PrintOptions): strin
       continue;
     }
     out += `${head}>\n`;
-    for (const root of roots) out += printSubtreeWithReferences(doc, root, '    ', options);
+    for (const root of roots)
+      out += printSubtreeWithReferences(doc, root, '    ', options);
     out += close;
   }
   out += '</Crystal>\n';

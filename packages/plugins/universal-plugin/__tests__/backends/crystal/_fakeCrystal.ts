@@ -1,4 +1,7 @@
-import type { CrystalRichNode, CrystalSurface } from '../../../src/backends/crystal/surface';
+import type {
+  CrystalRichNode,
+  CrystalSurface,
+} from '../../../src/backends/crystal/surface';
 
 /**
  * A PURE in-memory {@link CrystalSurface} — the crystal equivalent of `_fakeFigma` /
@@ -17,7 +20,9 @@ import type { CrystalRichNode, CrystalSurface } from '../../../src/backends/crys
  */
 
 /** A crystal snapshot as `getNodeSnapshot` returns it (no `id` — the caller keys by id). */
-export type CrystalSnapshot = NonNullable<ReturnType<CrystalSurface['getNodeSnapshot']>>;
+export type CrystalSnapshot = NonNullable<
+  ReturnType<CrystalSurface['getNodeSnapshot']>
+>;
 
 /** A seedable node: a snapshot plus the id it is stored under. */
 export type SeedNode = CrystalSnapshot & { id: string };
@@ -56,12 +61,20 @@ export interface FakeCrystal {
   removeNodeCalls: string[][];
   moveNodeCalls: Parameters<CrystalSurface['moveNode']>[0][];
   updateNodeCalls: Parameters<CrystalSurface['updateNode']>[0][];
-  replaceCollectionItemsCalls: Parameters<CrystalSurface['replaceCollectionItems']>[0][];
+  replaceCollectionItemsCalls: Parameters<
+    CrystalSurface['replaceCollectionItems']
+  >[0][];
   setTextContentCalls: Parameters<CrystalSurface['setTextContent']>[0][];
   variableSets: Array<{ id: string; name: string }>;
-  variables: Array<{ id: string; setId: string; name: string; value: Parameters<CrystalSurface['createVariable']>[0]['value'];
+  variables: Array<{
+    id: string;
+    setId: string;
+    name: string;
+    value: Parameters<CrystalSurface['createVariable']>[0]['value'];
   }>;
-  privatePluginData: Array<Parameters<CrystalSurface['setPrivatePluginData']>[0]>;
+  privatePluginData: Array<
+    Parameters<CrystalSurface['setPrivatePluginData']>[0]
+  >;
   sharedPluginData: Array<Parameters<CrystalSurface['setSharedPluginData']>[0]>;
   /** Register a pre-existing node so `getNodeSnapshot(id)` resolves it (hydrate / resolveExisting). */
   seed(node: SeedNode): void;
@@ -80,20 +93,32 @@ export function createFakeCrystal(): FakeCrystal {
   const removeNodeCalls: string[][] = [];
   const moveNodeCalls: Parameters<CrystalSurface['moveNode']>[0][] = [];
   const updateNodeCalls: Parameters<CrystalSurface['updateNode']>[0][] = [];
-  const replaceCollectionItemsCalls: Parameters<CrystalSurface['replaceCollectionItems']>[0][] = [];
-  const setTextContentCalls: Parameters<CrystalSurface['setTextContent']>[0][] = [];
+  const replaceCollectionItemsCalls: Parameters<
+    CrystalSurface['replaceCollectionItems']
+  >[0][] = [];
+  const setTextContentCalls: Parameters<CrystalSurface['setTextContent']>[0][] =
+    [];
   const variableSets: Array<{ id: string; name: string }> = [];
-  const variables: Array<{ id: string; setId: string; name: string; value: Parameters<CrystalSurface['createVariable']>[0]['value'];
+  const variables: Array<{
+    id: string;
+    setId: string;
+    name: string;
+    value: Parameters<CrystalSurface['createVariable']>[0]['value'];
   }> = [];
-  const privatePluginData: Array<Parameters<CrystalSurface['setPrivatePluginData']>[0]> = [];
-  const sharedPluginData: Array<Parameters<CrystalSurface['setSharedPluginData']>[0]> = [];
+  const privatePluginData: Array<
+    Parameters<CrystalSurface['setPrivatePluginData']>[0]
+  > = [];
+  const sharedPluginData: Array<
+    Parameters<CrystalSurface['setSharedPluginData']>[0]
+  > = [];
   const snapshots = new Map<string, CrystalSnapshot>();
   const richNodes = new Map<string, CrystalRichNode>();
   let selection: readonly string[] = [];
   let pageRootId: string | null = null;
   let n = 0;
 
-  const findById = (id: string): RecordedNode | undefined => nodes.find((r) => r.id === id);
+  const findById = (id: string): RecordedNode | undefined =>
+    nodes.find((r) => r.id === id);
 
   const surface: CrystalSurface = {
     pluginId: 'plugin.test',
@@ -140,7 +165,12 @@ export function createFakeCrystal(): FakeCrystal {
     },
     groupNodes: async (input) => {
       const id = `glz-${++n}`;
-      nodes.push({ id, type: 'group', components: {}, parentId: input.parentId });
+      nodes.push({
+        id,
+        type: 'group',
+        components: {},
+        parentId: input.parentId,
+      });
       return { ok: true, data: { nodeId: id } };
     },
     ungroupNodes: async ({ nodeIds }) => {
@@ -154,7 +184,8 @@ export function createFakeCrystal(): FakeCrystal {
       updateComponentCalls.push({ nodeId, key, patch });
       const rec = findById(nodeId);
       if (rec) {
-        const bucket = (rec.components[key] as Record<string, unknown> | undefined) ?? {};
+        const bucket =
+          (rec.components[key] as Record<string, unknown> | undefined) ?? {};
         Object.assign(bucket, patch);
         rec.components[key] = bucket;
       }
@@ -176,7 +207,10 @@ export function createFakeCrystal(): FakeCrystal {
       // a test can also read the resulting state (not just the call log).
       const rec = findById(nodeId);
       if (rec) {
-        const props = (rec.components.componentProperties as { values?: Record<string, unknown> } | undefined) ?? {};
+        const props =
+          (rec.components.componentProperties as
+            | { values?: Record<string, unknown> }
+            | undefined) ?? {};
         const values = props.values ?? {};
         values[defId] = value;
         rec.components.componentProperties = { ...props, values };
@@ -200,7 +234,8 @@ export function createFakeCrystal(): FakeCrystal {
         const r = richNodes.get(id);
         return r ? [r] : [];
       }),
-    getPageRoot: async () => (pageRootId === null ? null : (richNodes.get(pageRootId) ?? null)),
+    getPageRoot: async () =>
+      pageRootId === null ? null : (richNodes.get(pageRootId) ?? null),
   };
 
   return {

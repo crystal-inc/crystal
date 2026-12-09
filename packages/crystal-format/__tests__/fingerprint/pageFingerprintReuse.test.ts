@@ -5,17 +5,21 @@ import type { WorkspaceDoc } from '@repo/workspace';
 
 const printed = vi.hoisted(() => ({ count: 0 }));
 vi.mock('../../src/scene/nodeConversion', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../src/scene/nodeConversion')>();
+  const actual =
+    await importOriginal<typeof import('../../src/scene/nodeConversion')>();
   return {
     ...actual,
-    crystalNodeFromBaseNode: (...args: Parameters<typeof actual.crystalNodeFromBaseNode>) => {
+    crystalNodeFromBaseNode: (
+      ...args: Parameters<typeof actual.crystalNodeFromBaseNode>
+    ) => {
       printed.count += 1;
       return actual.crystalNodeFromBaseNode(...args);
     },
   };
 });
 
-const { workspacePageFingerprint } = await import('../../src/fingerprint/pageFingerprint');
+const { workspacePageFingerprint } =
+  await import('../../src/fingerprint/pageFingerprint');
 
 let doc: WorkspaceDoc;
 afterEach(async () => {
@@ -27,11 +31,15 @@ async function seed(): Promise<string> {
   const page = doc.getPages()[0]!;
   await doc.atomic('seed', () => {
     for (let index = 0; index < 20; index++) {
-      const rect = createNode('rect', { transform: { x: index * 50, y: 0, width: 40, height: 40 } });
+      const rect = createNode('rect', {
+        transform: { x: index * 50, y: 0, width: 40, height: 40 },
+      });
       rect.id = `rect-${index}`;
       page.sceneGraph.addNode(rect, null);
     }
-    const text = createNode('text', { transform: { x: 0, y: 100, width: 200, height: 20 } });
+    const text = createNode('text', {
+      transform: { x: 0, y: 100, width: 200, height: 20 },
+    });
     text.id = 'copy';
     page.sceneGraph.addNode(text, null);
   });
@@ -56,7 +64,9 @@ it('reprints an edited node and follows a later in-place text edit', async () =>
 
   const before = workspacePageFingerprint(doc, pageId);
   await doc.atomic('type', () => {
-    doc.getPage(pageId)!.sceneGraph.editTextBody('copy', (body) => body.setPlainText('Goodbye'));
+    doc
+      .getPage(pageId)!
+      .sceneGraph.editTextBody('copy', (body) => body.setPlainText('Goodbye'));
   });
   expect(workspacePageFingerprint(doc, pageId)).not.toBe(before);
 });

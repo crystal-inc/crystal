@@ -6,7 +6,12 @@ export const DEFAULT_IMPORT_FONT_FAMILY = 'Inter';
 function stackNames(family: string | null | undefined): string[] {
   return (family ?? '')
     .split(',')
-    .map((raw) => raw.trim().replace(/^["']|["']$/g, '').trim())
+    .map((raw) =>
+      raw
+        .trim()
+        .replace(/^["']|["']$/g, '')
+        .trim(),
+    )
     .filter((name) => name.length > 0);
 }
 
@@ -15,7 +20,9 @@ export function createCatalogFontResolver(
   families: readonly string[],
   fallback: string = DEFAULT_IMPORT_FONT_FAMILY,
 ): FontFamilyResolver {
-  const available = new Map(families.map((family) => [family.toLowerCase(), family]));
+  const available = new Map(
+    families.map((family) => [family.toLowerCase(), family]),
+  );
   return (family) => {
     for (const name of stackNames(family)) {
       const canonical = available.get(name.toLowerCase());

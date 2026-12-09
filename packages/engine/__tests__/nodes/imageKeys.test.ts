@@ -16,7 +16,10 @@ function instanceOverriding(src: string) {
   } as unknown as InstancePropertyOverride;
   return {
     ...node,
-    components: { ...node.components, instanceOverrides: { properties: [override] } },
+    components: {
+      ...node.components,
+      instanceOverrides: { properties: [override] },
+    },
   };
 }
 
@@ -34,10 +37,12 @@ describe('node image sources', () => {
     expect(nodeImageSources(instanceOverriding(''))).toEqual([]);
   });
 
-  it('leaves override images out of a node\'s own images', () => {
+  it("leaves override images out of a node's own images", () => {
     const key = 'b'.repeat(64);
     const node = instanceOverriding(key);
-    expect(nodeImageKeysOfText(node, undefined, { overrides: false })).toEqual([]);
+    expect(nodeImageKeysOfText(node, undefined, { overrides: false })).toEqual(
+      [],
+    );
     expect(nodeImageKeysOfText(node, undefined)).toEqual([key]);
   });
 });

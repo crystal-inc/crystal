@@ -31,7 +31,9 @@ function plain(doc: WorkspaceDoc, id: string) {
 
 describe('WorkspaceDoc text body documents', () => {
   it('undoes and redoes a body edit, and peers receive every step', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'text-bodies-undo' });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'text-bodies-undo',
+    });
     try {
       const id = await textNode(doc, 'first');
       await doc.atomic('Edit text', () =>
@@ -59,10 +61,14 @@ describe('WorkspaceDoc text body documents', () => {
   });
 
   it('brings a deleted text node back with its body', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'text-bodies-delete' });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'text-bodies-delete',
+    });
     try {
       const id = await textNode(doc, 'keep me');
-      await doc.atomic('Delete', () => firstPage(doc).sceneGraph.removeNode(id));
+      await doc.atomic('Delete', () =>
+        firstPage(doc).sceneGraph.removeNode(id),
+      );
       expect(firstPage(doc).sceneGraph.getNode(id)).toBeUndefined();
       await doc.undo.undoAsync();
       expect(plain(doc, id)).toBe('keep me');
@@ -75,7 +81,9 @@ describe('WorkspaceDoc text body documents', () => {
   });
 
   it('round-trips bodies through a snapshot', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'text-bodies-snapshot' });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'text-bodies-snapshot',
+    });
     try {
       const id = await textNode(doc, 'snapshotted');
       const clone = await WorkspaceDoc.createEphemeralFromSnapshot(
@@ -92,7 +100,9 @@ describe('WorkspaceDoc text body documents', () => {
   });
 
   it('opens a legacy nested body, converts it on the first write, and undo restores it', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'text-bodies-legacy' });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'text-bodies-legacy',
+    });
     try {
       const id = await textNode(doc, 'legacy');
       // Store the body the way documents written before body documents do.
@@ -108,7 +118,9 @@ describe('WorkspaceDoc text body documents', () => {
         node.set(TEXT_DOC, fragment);
         hydrateTextFragment(fragment, {
           type: 'doc',
-          content: [{ type: 'paragraph', content: [{ type: 'text', text: 'legacy' }] }],
+          content: [
+            { type: 'paragraph', content: [{ type: 'text', text: 'legacy' }] },
+          ],
         });
       });
       const reopened = await WorkspaceTesting.openFromUpdate(
@@ -121,8 +133,12 @@ describe('WorkspaceDoc text body documents', () => {
         await reopened.atomic('Edit text', () =>
           graph.editTextBody(id, (body) => body.setPlainText('converted')),
         );
-        const stored = (reopened.ydoc.getMap<Y.Map<unknown>>('pages').get(page.id)!
-          .get(NODES) as Y.Map<Y.Map<unknown>>).get(id)!;
+        const stored = (
+          reopened.ydoc
+            .getMap<Y.Map<unknown>>('pages')
+            .get(page.id)!
+            .get(NODES) as Y.Map<Y.Map<unknown>>
+        ).get(id)!;
         expect(stored.has(TEXT_DOC)).toBe(false);
         expect(stored.has(TEXT_BODY)).toBe(true);
         expect(plain(reopened, id)).toBe('converted');
@@ -137,7 +153,9 @@ describe('WorkspaceDoc text body documents', () => {
   });
 
   it('copies bodies with a duplicated page', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'text-bodies-clone' });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'text-bodies-clone',
+    });
     try {
       await textNode(doc, 'cloned');
       const copyId = doc.duplicatePage(firstPage(doc).id);

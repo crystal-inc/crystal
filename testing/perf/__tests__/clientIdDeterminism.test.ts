@@ -22,7 +22,9 @@ async function bytesForDoc(clientId: number): Promise<number> {
       await doc.atomic('probe', () => {
         for (let i = 0; i < 50; i += 1) {
           page.sceneGraph.addNode(
-            createNode('rect', { transform: { x: i, y: 0, width: 10, height: 10, rotation: 0 } }),
+            createNode('rect', {
+              transform: { x: i, y: 0, width: 10, height: 10, rotation: 0 },
+            }),
           );
         }
       });

@@ -34,7 +34,12 @@ function rect(id: string): BaseNode {
     parentId: null,
     components: {
       transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      appearance: {
+        opacity: 1,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
     },
   };
 }
@@ -71,59 +76,53 @@ async function runOp(doc: WorkspaceDoc, op: AtomicOp): Promise<void> {
 // ---------------------------------------------------------------------------
 
 describe('atomic — invariants', () => {
-  it(
-    'I-A1: every top-level atomic adds ≤1 undo stack item; I-A2: activeAtomic resets',
-    async () => {
-      await fc.assert(
-        fc.asyncProperty(
-          fc.array(atomicOp, { maxLength: 5 }),
-          async (ops) => {
-            const doc = await WorkspaceTesting.open({
-              workspaceId: `inv-${Math.random()}`,
-            });
+  it('I-A1: every top-level atomic adds ≤1 undo stack item; I-A2: activeAtomic resets', async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.array(atomicOp, { maxLength: 5 }), async (ops) => {
+        const doc = await WorkspaceTesting.open({
+          workspaceId: `inv-${Math.random()}`,
+        });
 
-            try {
-              const baseline = doc.undo.undoStackLength;
-              let topLevelAtomicCount = 0;
+        try {
+          const baseline = doc.undo.undoStackLength;
+          let topLevelAtomicCount = 0;
 
-              for (const op of ops) {
-                if (op.kind === 'nested') {
-                  // Top-level atomic: record baseline before, check delta after.
-                  const before = doc.undo.undoStackLength;
-                  await doc.atomic(op.label, async () => {
-                    for (const inner of op.inner) {
-                      await runOp(doc, inner);
-                    }
-                  });
-                  const delta = doc.undo.undoStackLength - before;
-                  // I-A1: at most one stack item per atomic call.
-                  expect(delta).toBeLessThanOrEqual(1);
-                  topLevelAtomicCount++;
+          for (const op of ops) {
+            if (op.kind === 'nested') {
+              // Top-level atomic: record baseline before, check delta after.
+              const before = doc.undo.undoStackLength;
+              await doc.atomic(op.label, async () => {
+                for (const inner of op.inner) {
+                  await runOp(doc, inner);
                 }
-                // Non-nested ops are bare writes outside any atomic — they may
-                // or may not produce stack items depending on the UndoManager's
-                // capture timeout, so we don't constrain their delta.
-              }
-
-              // I-A1 (global): total undo delta never exceeds top-level atomic count.
-              const totalDelta = doc.undo.undoStackLength - baseline;
-              expect(totalDelta).toBeLessThanOrEqual(topLevelAtomicCount);
-
-              // I-A2: after all top-level atomics resolve, no lingering active context.
-              // We probe this indirectly: a second atomic on the same doc must still
-              // work (it would deadlock or throw if activeAtomic were stuck).
-              let probeRan = false;
-              await doc.atomic('probe', () => {
-                probeRan = true;
               });
-              expect(probeRan).toBe(true);
-            } finally {
-              await doc.destroy();
+              const delta = doc.undo.undoStackLength - before;
+              // I-A1: at most one stack item per atomic call.
+              expect(delta).toBeLessThanOrEqual(1);
+              topLevelAtomicCount++;
             }
-          },
-        ),
-        { numRuns: 100 },
-      );
-    },
-  );
+            // Non-nested ops are bare writes outside any atomic — they may
+            // or may not produce stack items depending on the UndoManager's
+            // capture timeout, so we don't constrain their delta.
+          }
+
+          // I-A1 (global): total undo delta never exceeds top-level atomic count.
+          const totalDelta = doc.undo.undoStackLength - baseline;
+          expect(totalDelta).toBeLessThanOrEqual(topLevelAtomicCount);
+
+          // I-A2: after all top-level atomics resolve, no lingering active context.
+          // We probe this indirectly: a second atomic on the same doc must still
+          // work (it would deadlock or throw if activeAtomic were stuck).
+          let probeRan = false;
+          await doc.atomic('probe', () => {
+            probeRan = true;
+          });
+          expect(probeRan).toBe(true);
+        } finally {
+          await doc.destroy();
+        }
+      }),
+      { numRuns: 100 },
+    );
+  });
 });

@@ -4,7 +4,12 @@ import { type Fill, type Stroke } from '@repo/paint';
 import { fillToAttrs, strokeToAttrs } from '../../src/svg-export/emitPaint';
 import { makeCtx } from './_ctx';
 
-function solidFill(color: { r: number; g: number; b: number; a: number }): Fill {
+function solidFill(color: {
+  r: number;
+  g: number;
+  b: number;
+  a: number;
+}): Fill {
   return { paint: { type: 'solid', color }, opacity: 1, visible: true };
 }
 
@@ -12,7 +17,11 @@ describe('fillToAttrs — solid', () => {
   it('emits a hex fill and folds alpha × opacity into fill-opacity', () => {
     const ctx = makeCtx();
     const attrs = fillToAttrs(
-      { paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 0.8 } }, opacity: 0.5, visible: true },
+      {
+        paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 0.8 } },
+        opacity: 0.5,
+        visible: true,
+      },
       ctx,
     );
     expect(attrs).toContain('fill="#ff0000"');
@@ -20,7 +29,12 @@ describe('fillToAttrs — solid', () => {
   });
 
   it('returns null for a hidden fill', () => {
-    expect(fillToAttrs({ ...solidFill({ r: 0, g: 0, b: 0, a: 1 }), visible: false }, makeCtx())).toBeNull();
+    expect(
+      fillToAttrs(
+        { ...solidFill({ r: 0, g: 0, b: 0, a: 1 }), visible: false },
+        makeCtx(),
+      ),
+    ).toBeNull();
   });
 });
 
@@ -92,7 +106,9 @@ describe('fillToAttrs — gradients', () => {
     );
     // The paint is dropped, not flattened to a representative solid.
     expect(attrs).toBeNull();
-    expect(ctx.degradations.some((d) => d.code === 'angular-gradient-flattened')).toBe(true);
+    expect(
+      ctx.degradations.some((d) => d.code === 'angular-gradient-flattened'),
+    ).toBe(true);
   });
 });
 
@@ -156,10 +172,16 @@ describe('fillToAttrs — program', () => {
   it('program fill emits no paint and a program-unsupported diagnostic', () => {
     const ctx = makeCtx();
     const attrs = fillToAttrs(
-      { paint: { type: 'program', programId: 'p', inputs: {} }, opacity: 1, visible: true },
+      {
+        paint: { type: 'program', programId: 'p', inputs: {} },
+        opacity: 1,
+        visible: true,
+      },
       ctx,
     );
     expect(attrs).toBeNull();
-    expect(ctx.degradations.map((d) => d.code)).toEqual(['program-unsupported']);
+    expect(ctx.degradations.map((d) => d.code)).toEqual([
+      'program-unsupported',
+    ]);
   });
 });

@@ -799,7 +799,8 @@ describe('DeltaSerializerV2 incremental overlay diff — bulk equivalence', () =
     const overlay = new LocalScene(graph);
     // Derived geometry keeps private boxes for much of a page.
     const derived = overlay.forOwner('derived', { role: 'derived-background' });
-    for (const id of ids) derived.overrideNode(id, { transform: { height: 2 } });
+    for (const id of ids)
+      derived.overrideNode(id, { transform: { height: 2 } });
     const s = new DeltaSerializerV2(graph, overlay);
     const buffers: ArrayBuffer[] = [s.serializeBulk()];
     buffers.push(s.serializeIncremental());
@@ -967,7 +968,10 @@ describe('wire-projected modifier baseline lifetime', () => {
       expect(serializer.projectedTransform('instance')?.width).toBe(400);
       graph.updateComponent('row', 'transform', { width: 100 });
       serializer.serializeIncremental();
-      expect(serializer.projectedTransform('instance')).toMatchObject({ width: 100, height: 40 });
+      expect(serializer.projectedTransform('instance')).toMatchObject({
+        width: 100,
+        height: 40,
+      });
     } finally {
       serializer.dispose();
       graph.destroy();

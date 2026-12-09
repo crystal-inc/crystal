@@ -79,9 +79,12 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
     handler.onPointerMove(move(100, 100), canvas);
     expect(h.selection.hoveredId).toBe(frame.id);
 
-    graph.addNode(createNode('rect', {
-      transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 },
-    }), frame.id);
+    graph.addNode(
+      createNode('rect', {
+        transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 },
+      }),
+      frame.id,
+    );
     reconcileSpatialIndex(graph, h.ctx.spatialIndex, new Set(['__all__']));
     handler.onPointerMove(move(200, 200), canvas);
     expect(h.selection.hoveredId).toBeNull();
@@ -228,9 +231,12 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
       transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 },
     });
     graph.addNode(frame);
-    graph.addNode(createNode('rect', {
-      transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 },
-    }), frame.id);
+    graph.addNode(
+      createNode('rect', {
+        transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 },
+      }),
+      frame.id,
+    );
     const section = createNode('section', {
       transform: { x: 600, y: 0, width: 300, height: 300, rotation: 0 },
     });
@@ -475,8 +481,6 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
     expect(h.selection.selectedIds).toEqual(new Set([group.id]));
     expect(h.selection.hoveredId).toBe(group.id);
   });
-
-
 });
 
 /**
@@ -1315,13 +1319,19 @@ describe('ordinary root frame entry', () => {
             expect.soft(h.selection.hoveredId, selected).toBe(b.id);
             handler.onPointerDown(down(180, 180), canvas);
             await handler.onPointerUp(up(180, 180), canvas);
-            expect.soft(h.selection.selectedIds, selected).toEqual(new Set([b.id]));
+            expect
+              .soft(h.selection.selectedIds, selected)
+              .toEqual(new Set([b.id]));
             handler.onPointerMove(move(180, 180), canvas);
             expect.soft(h.selection.hoveredId, selected).toBe(b.id);
             handler.onPointerDown(down(180, 180), canvas);
-            expect.soft(h.selection.selectedIds, selected).toEqual(new Set([b.id]));
+            expect
+              .soft(h.selection.selectedIds, selected)
+              .toEqual(new Set([b.id]));
             await handler.onPointerUp(up(180, 180), canvas);
-            expect.soft(h.selection.selectedIds, selected).toEqual(new Set([c.id]));
+            expect
+              .soft(h.selection.selectedIds, selected)
+              .toEqual(new Set([c.id]));
           } finally {
             handler.destroy();
           }

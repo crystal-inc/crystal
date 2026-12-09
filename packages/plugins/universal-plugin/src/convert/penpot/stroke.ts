@@ -1,4 +1,7 @@
-import type { Stroke as PenpotHostStroke, StrokeCap as PenpotStrokeCap } from '@penpot/plugin-types';
+import type {
+  Stroke as PenpotHostStroke,
+  StrokeCap as PenpotStrokeCap,
+} from '@penpot/plugin-types';
 import { type Stroke, type StrokeCap, stroke } from '../../stroke';
 import type { ConversionResult } from '../HostConverter';
 import type { DegradeDetail } from '../../degrade';
@@ -9,7 +12,9 @@ import { neutralDashToPenpotStyle } from './strokeDash';
 export type { PenpotHostStroke };
 
 /** Neutral align → penpot `strokeAlignment`. Total 1:1. */
-function neutralAlignToPenpot(align: NonNullable<Stroke['align']>): NonNullable<PenpotHostStroke['strokeAlignment']> {
+function neutralAlignToPenpot(
+  align: NonNullable<Stroke['align']>,
+): NonNullable<PenpotHostStroke['strokeAlignment']> {
   switch (align) {
     case 'inside':
       return 'inner';
@@ -21,7 +26,9 @@ function neutralAlignToPenpot(align: NonNullable<Stroke['align']>): NonNullable<
 }
 
 /** Penpot `strokeAlignment` → neutral align. Total 1:1. */
-function penpotAlignToNeutral(align: NonNullable<PenpotHostStroke['strokeAlignment']>): NonNullable<Stroke['align']> {
+function penpotAlignToNeutral(
+  align: NonNullable<PenpotHostStroke['strokeAlignment']>,
+): NonNullable<Stroke['align']> {
   switch (align) {
     case 'inner':
       return 'inside';
@@ -65,7 +72,11 @@ function penpotCapToNeutral(cap: PenpotStrokeCap): StrokeCap {
     case 'square-marker':
     case 'circle-marker':
     case 'diamond-marker':
-      throw new Unavailable('stroke', 'penpot', `neutral stroke has no cap equivalent for penpot "${cap}"`);
+      throw new Unavailable(
+        'stroke',
+        'penpot',
+        `neutral stroke has no cap equivalent for penpot "${cap}"`,
+      );
   }
 }
 
@@ -80,7 +91,9 @@ function penpotCapToNeutral(cap: PenpotStrokeCap): StrokeCap {
  * REPORTED, never a silent reshape. `dashCap` sets both start/end caps (penpot has
  * separate ends; the neutral model has one).
  */
-export function convertStrokeToPenpot(s: Stroke): ConversionResult<PenpotHostStroke> {
+export function convertStrokeToPenpot(
+  s: Stroke,
+): ConversionResult<PenpotHostStroke> {
   const { fillColor, fillOpacity } = neutralHexToPenpot(s.color);
   const dash = neutralDashToPenpotStyle(s.dashPattern, s.width);
   // Penpot has ONE `strokeWidth` — a genuinely per-side stroke collapses to the max
@@ -111,7 +124,8 @@ export function convertStrokeToPenpot(s: Stroke): ConversionResult<PenpotHostStr
       field: 'strokeDash',
       from: { dashPattern: s.dashPattern, dashPhase: s.dashPhase },
       to: out.strokeStyle,
-      reason: "penpot dash is a 'strokeStyle' preset; the exact interval/phase was not preserved",
+      reason:
+        "penpot dash is a 'strokeStyle' preset; the exact interval/phase was not preserved",
     });
   }
   if (perSideLoss) {
@@ -119,19 +133,30 @@ export function convertStrokeToPenpot(s: Stroke): ConversionResult<PenpotHostStr
       field: 'perSideStrokeWidth',
       from: { ...perSide },
       to: strokeWidth,
-      reason: 'per-side stroke width collapsed to uniform — penpot has no individual stroke widths',
+      reason:
+        'per-side stroke width collapsed to uniform — penpot has no individual stroke widths',
     });
   }
   return { value: out, degrades };
 }
 
 /** The widest painted side — the uniform scalar a per-side stroke collapses to (crystal's `strokeScalarWidth`). */
-function maxSide(w: { top: number; right: number; bottom: number; left: number }): number {
+function maxSide(w: {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}): number {
   return Math.max(w.top, w.right, w.bottom, w.left);
 }
 
 /** True when all four sides carry the same width (an effectively-uniform per-side weight — no loss). */
-function sidesAllEqual(w: { top: number; right: number; bottom: number; left: number }): boolean {
+function sidesAllEqual(w: {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}): boolean {
   return w.top === w.right && w.right === w.bottom && w.bottom === w.left;
 }
 
@@ -143,7 +168,11 @@ function resolveNeutralCap(
   if (start === undefined && end === undefined) return undefined;
   // Any asymmetry (differing caps, or one side absent) has no single-cap neutral shape.
   if (start === undefined || end === undefined || start !== end) {
-    throw new Unavailable('stroke', 'penpot', 'neutral stroke has one cap; penpot start/end caps differ');
+    throw new Unavailable(
+      'stroke',
+      'penpot',
+      'neutral stroke has one cap; penpot start/end caps differ',
+    );
   }
   return penpotCapToNeutral(start);
 }
@@ -162,22 +191,43 @@ function resolveNeutralCap(
  */
 export function convertStrokeToNeutral(hs: PenpotHostStroke): Stroke {
   if (hs.strokeColorGradient !== undefined) {
-    throw new Unavailable('stroke', 'penpot', 'neutral stroke is solid-color only; cannot read a penpot gradient stroke');
+    throw new Unavailable(
+      'stroke',
+      'penpot',
+      'neutral stroke is solid-color only; cannot read a penpot gradient stroke',
+    );
   }
   if (hs.strokeColor === undefined) {
-    throw new Unavailable('stroke', 'penpot', 'penpot stroke has neither a solid color nor a gradient');
+    throw new Unavailable(
+      'stroke',
+      'penpot',
+      'penpot stroke has neither a solid color nor a gradient',
+    );
   }
   const style = hs.strokeStyle ?? 'solid';
   if (style === 'mixed' || style === 'none' || style === 'svg') {
-    throw new Unavailable('stroke', 'penpot', `neutral stroke cannot represent penpot strokeStyle "${style}"`);
+    throw new Unavailable(
+      'stroke',
+      'penpot',
+      `neutral stroke cannot represent penpot strokeStyle "${style}"`,
+    );
   }
   const width = hs.strokeWidth ?? 1;
   const dashed = style === 'dashed' || style === 'dotted';
   const cap = resolveNeutralCap(hs.strokeCapStart, hs.strokeCapEnd);
   if (cap !== undefined && !dashed) {
-    throw new Unavailable('stroke', 'penpot', 'neutral stroke has no line-cap for a non-dashed penpot stroke');
+    throw new Unavailable(
+      'stroke',
+      'penpot',
+      'neutral stroke has no line-cap for a non-dashed penpot stroke',
+    );
   }
-  const dashPattern = style === 'dashed' ? [width * 2, width] : style === 'dotted' ? [0, width * 2] : undefined;
+  const dashPattern =
+    style === 'dashed'
+      ? [width * 2, width]
+      : style === 'dotted'
+        ? [0, width * 2]
+        : undefined;
   return stroke({
     color: penpotColorToNeutralHex(hs.strokeColor, hs.strokeOpacity ?? 1),
     width,

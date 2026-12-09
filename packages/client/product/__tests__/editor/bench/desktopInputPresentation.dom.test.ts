@@ -9,7 +9,12 @@ import { measureDesktopInput } from '@/features/e2e-fixtures/perf/desktopInputPr
 describe('native input presentation measurement', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  async function record(endClockShift: number, agentOffset = 0, delays = [10], v2 = false) {
+  async function record(
+    endClockShift: number,
+    agentOffset = 0,
+    delays = [10],
+    v2 = false,
+  ) {
     const output = document.createElement('div');
     output.dataset.canvasOutput = 'main';
     const canvas = output.appendChild(document.createElement('canvas'));
@@ -39,7 +44,10 @@ describe('native input presentation measurement', () => {
         return host;
       }))!;
       monitor.markMutationStart(now);
-      monitor.markAgentWindow(now + agentOffset, now + agentOffset + 50 * delays.length);
+      monitor.markAgentWindow(
+        now + agentOffset,
+        now + agentOffset + 50 * delays.length,
+      );
       const visual = { sceneRevision: 1, viewport: { x: 0, y: 0, scale: 1 } };
       reserve().bind(visual);
       for (const [index, delay] of delays.entries()) {
@@ -47,8 +55,12 @@ describe('native input presentation measurement', () => {
         const mark = probe.claimLatestPendingIdentity({ inFlight: true })!;
         probe.onPresentedFrame(
           {
-            ...mark, presentedAtMs: now + nativeOffset + delay, frameId: index + 1,
-            ...(v2 ? { containedInputSeq: mark.inputSeq + 1, demand: null } : {}),
+            ...mark,
+            presentedAtMs: now + nativeOffset + delay,
+            frameId: index + 1,
+            ...(v2
+              ? { containedInputSeq: mark.inputSeq + 1, demand: null }
+              : {}),
           },
           now + delay + 10,
         );
@@ -66,7 +78,10 @@ describe('native input presentation measurement', () => {
   }
 
   it('excludes a gesture input generated before agent start even when Metal acknowledges it during the turn', async () => {
-    expect(await record(0, 5)).toMatchObject({ displayed: 1, duringAgent: { displayed: 0, displayedInputP95Ms: null } });
+    expect(await record(0, 5)).toMatchObject({
+      displayed: 1,
+      duringAgent: { displayed: 0, displayedInputP95Ms: null },
+    });
   });
 
   it('bounds physical display time and counts inputs without a receipt', async () => {
@@ -83,7 +98,10 @@ describe('native input presentation measurement', () => {
         raw: [{ frameId: 1, lower: 7, upper: 13 }],
       },
       clockOffset: { lower: 398, upper: 402 },
-      first700MsAfterMutation: { displayed: 1, displayedInputP95Ms: { lower: 7, upper: 13 } },
+      first700MsAfterMutation: {
+        displayed: 1,
+        displayedInputP95Ms: { lower: 7, upper: 13 },
+      },
       inconsistent: 0,
       calibrationWidthMs: 4,
       displayedInputP95Ms: { lower: 7, upper: 13 },

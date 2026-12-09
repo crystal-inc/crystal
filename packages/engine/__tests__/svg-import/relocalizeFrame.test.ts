@@ -4,11 +4,21 @@ import { relocalizeFrame } from '../../src/svg-import/relocalizeFrame';
 import type { BaseNode } from '../../src/nodes/types';
 
 function rect(x: number, y: number, w: number, h: number): BaseNode {
-  return createNode('rect', { transform: { x, y, width: w, height: h, rotation: 0 } });
+  return createNode('rect', {
+    transform: { x, y, width: w, height: h, rotation: 0 },
+  });
 }
 
-function frame(x: number, y: number, w: number, h: number, children: BaseNode[] = []): BaseNode {
-  const f = createNode('frame', { transform: { x, y, width: w, height: h, rotation: 0 } });
+function frame(
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  children: BaseNode[] = [],
+): BaseNode {
+  const f = createNode('frame', {
+    transform: { x, y, width: w, height: h, rotation: 0 },
+  });
   (f as { _children?: BaseNode[] })._children = children;
   return f;
 }
@@ -17,13 +27,23 @@ describe('relocalizeFrame', () => {
   it('no-op for a frame with no children', () => {
     const f = frame(0, 0, 0, 0);
     relocalizeFrame(f);
-    expect(f.components.transform).toMatchObject({ x: 0, y: 0, width: 0, height: 0 });
+    expect(f.components.transform).toMatchObject({
+      x: 0,
+      y: 0,
+      width: 0,
+      height: 0,
+    });
   });
 
   it('no-op for a non-frame node', () => {
     const r = rect(10, 20, 30, 40);
     relocalizeFrame(r);
-    expect(r.components.transform).toMatchObject({ x: 10, y: 20, width: 30, height: 40 });
+    expect(r.components.transform).toMatchObject({
+      x: 10,
+      y: 20,
+      width: 30,
+      height: 40,
+    });
   });
 
   it('absorbs absolute-coord children into the frame, leaves children at local origin', () => {
@@ -31,8 +51,18 @@ describe('relocalizeFrame', () => {
     const child = rect(50, 80, 20, 10);
     const g = frame(0, 0, 0, 0, [child]);
     relocalizeFrame(g);
-    expect(g.components.transform).toMatchObject({ x: 50, y: 80, width: 20, height: 10 });
-    expect(child.components.transform).toMatchObject({ x: 0, y: 0, width: 20, height: 10 });
+    expect(g.components.transform).toMatchObject({
+      x: 50,
+      y: 80,
+      width: 20,
+      height: 10,
+    });
+    expect(child.components.transform).toMatchObject({
+      x: 0,
+      y: 0,
+      width: 20,
+      height: 10,
+    });
   });
 
   it('shifts the outer transform when children straddle the previous origin', () => {
@@ -42,7 +72,12 @@ describe('relocalizeFrame', () => {
     const child = rect(-30, -10, 50, 50);
     const g = frame(100, 100, 0, 0, [child]);
     relocalizeFrame(g);
-    expect(g.components.transform).toMatchObject({ x: 70, y: 90, width: 50, height: 50 });
+    expect(g.components.transform).toMatchObject({
+      x: 70,
+      y: 90,
+      width: 50,
+      height: 50,
+    });
     expect(child.components.transform).toMatchObject({ x: 0, y: 0 });
   });
 

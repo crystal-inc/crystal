@@ -9,16 +9,16 @@ export function parseE2EExternalClipboardPayload(
   serialized: string,
 ): E2EExternalClipboardPayload {
   const value: unknown = JSON.parse(serialized);
-  if (value === null || typeof value !== "object") {
-    throw new Error("E2E external clipboard payload must be an object");
+  if (value === null || typeof value !== 'object') {
+    throw new Error('E2E external clipboard payload must be an object');
   }
   const candidate = value as Readonly<Record<string, unknown>>;
   if (
-    typeof candidate.plainText !== "string" ||
-    typeof candidate.html !== "string"
+    typeof candidate.plainText !== 'string' ||
+    typeof candidate.html !== 'string'
   ) {
     throw new Error(
-      "E2E external clipboard payload requires plainText and html strings",
+      'E2E external clipboard payload requires plainText and html strings',
     );
   }
   return {
@@ -49,17 +49,17 @@ function redispatchPreparedPaste(event: ClipboardEvent): void {
   if (payload === null) return;
   const target = event.target;
   if (!(target instanceof EventTarget)) {
-    throw new Error("Trusted E2E paste event has no dispatch target");
+    throw new Error('Trusted E2E paste event has no dispatch target');
   }
 
   event.preventDefault();
   event.stopImmediatePropagation();
 
   const clipboardData = new DataTransfer();
-  clipboardData.setData("text/plain", payload.plainText);
-  clipboardData.setData("text/html", payload.html);
+  clipboardData.setData('text/plain', payload.plainText);
+  clipboardData.setData('text/html', payload.html);
   target.dispatchEvent(
-    new ClipboardEvent("paste", {
+    new ClipboardEvent('paste', {
       bubbles: true,
       cancelable: true,
       clipboardData,
@@ -67,4 +67,4 @@ function redispatchPreparedPaste(event: ClipboardEvent): void {
   );
 }
 
-window.addEventListener("paste", redispatchPreparedPaste, true);
+window.addEventListener('paste', redispatchPreparedPaste, true);

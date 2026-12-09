@@ -32,7 +32,10 @@ interface CarriedSpec extends MemberSpec {
  * subtree and the matrix and nothing else, which the proxy test at the bottom of
  * this file states outright.
  */
-function scopeWith(members: readonly MemberSpec[], carried: readonly CarriedSpec[] = []): Scope {
+function scopeWith(
+  members: readonly MemberSpec[],
+  carried: readonly CarriedSpec[] = [],
+): Scope {
   return {
     parentId: 'f1',
     members: members.map((m) => ({ id: m.id, transform: { ...m } })),
@@ -99,12 +102,22 @@ describe('applyScopeTransform', () => {
 /** Assert every field the model can hold is present, then read the patch as the
  *  complete box it describes. */
 function boxOf(patch: Partial<TransformComponent>): TransformComponent {
-  const fields = ['x', 'y', 'width', 'height', 'rotation', 'skew', 'flipHorizontal'] as const;
+  const fields = [
+    'x',
+    'y',
+    'width',
+    'height',
+    'rotation',
+    'skew',
+    'flipHorizontal',
+  ] as const;
   for (const field of fields) {
     // A patch is MERGED onto the node's existing transform, so a field the
     // result does not mention keeps whatever was there before. Omitting `skew`
     // or `flipHorizontal` therefore leaves a stale shear or reflection behind.
-    expect(Object.hasOwn(patch, field), `the patch omits '${field}'`).toBe(true);
+    expect(Object.hasOwn(patch, field), `the patch omits '${field}'`).toBe(
+      true,
+    );
   }
   return patch as TransformComponent;
 }
@@ -118,7 +131,14 @@ function boxOf(patch: Partial<TransformComponent>): TransformComponent {
  * therefore checked by its own cases below, never by this one.
  */
 function boxCorners(t: TransformComponent): Point[] {
-  return getRotatedCornersWorld(t.x, t.y, t.width, t.height, t.rotation, t.skew ?? 0);
+  return getRotatedCornersWorld(
+    t.x,
+    t.y,
+    t.width,
+    t.height,
+    t.rotation,
+    t.skew ?? 0,
+  );
 }
 
 /** Where `matrix` sends a member's own four corners — computed independently of
@@ -136,11 +156,17 @@ function mappedCorners(matrix: Affine2D, t: TransformComponent): Point[] {
 
 /** Two point SETS match — order-independent, so a permuted corner list passes
  *  and a moved corner does not. */
-function expectSamePoints(actual: readonly Point[], expected: readonly Point[], label = 'affine transform'): void {
+function expectSamePoints(
+  actual: readonly Point[],
+  expected: readonly Point[],
+  label = 'affine transform',
+): void {
   expect(actual, label).toHaveLength(expected.length);
   const unmatched = [...actual];
   for (const want of expected) {
-    const at = unmatched.findIndex((p) => Math.hypot(p.x - want.x, p.y - want.y) < 1e-9);
+    const at = unmatched.findIndex(
+      (p) => Math.hypot(p.x - want.x, p.y - want.y) < 1e-9,
+    );
     expect(
       at,
       `${label}: no corner near (${want.x}, ${want.y}) among ${JSON.stringify(unmatched)}`,
@@ -201,7 +227,14 @@ const AFFINE_CASES: ReadonlyArray<{
   {
     name: 'a member that is already mirrored',
     matrix: rotationAffine(30),
-    member: { x: 30, y: 60, width: 120, height: 40, rotation: 25, flipHorizontal: true },
+    member: {
+      x: 30,
+      y: 60,
+      width: 120,
+      height: 40,
+      rotation: 25,
+      flipHorizontal: true,
+    },
   },
   {
     name: 'rotation, scale and translation at once',
@@ -249,7 +282,9 @@ describe('applyScopeTransform composition order', () => {
    * The two are far apart, which is the point of this case.
    */
   it('applies the scope matrix AFTER the member transform', () => {
-    const scope = scopeWith([{ id: 'a', x: 100, y: 0, width: 10, height: 10, rotation: 0 }]);
+    const scope = scopeWith([
+      { id: 'a', x: 100, y: 0, width: 10, height: 10, rotation: 0 },
+    ]);
     const patch = applyScopeTransform(scope, rotationAffine(90)).get('a')!;
     expect(patch.x).toBeCloseTo(-10, 9);
     expect(patch.y).toBeCloseTo(100, 9);
@@ -264,7 +299,15 @@ describe('applyScopeTransform mirroring', () => {
     // The composed matrix already carries the member's reflection. Toggling
     // the stored flag by the determinant would count it a second time.
     const scope = scopeWith([
-      { id: 'a', x: 0, y: 0, width: 100, height: 50, rotation: 0, flipHorizontal: true },
+      {
+        id: 'a',
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 50,
+        rotation: 0,
+        flipHorizontal: true,
+      },
     ]);
     const preserved = applyScopeTransform(scope, IDENTITY_AFFINE).get('a')!;
     expect(preserved.flipHorizontal).toBe(true);
@@ -290,7 +333,8 @@ function cornersInScope(
   box: TransformComponent,
 ): Point[] {
   let frame = IDENTITY_AFFINE;
-  for (const ancestor of chain) frame = concatAffine(frame, transformAffine(ancestor));
+  for (const ancestor of chain)
+    frame = concatAffine(frame, transformAffine(ancestor));
   const placed = concatAffine(frame, transformAffine(box));
   return [
     { x: 0, y: 0 },
@@ -348,17 +392,38 @@ const CARRY_CASES: ReadonlyArray<{
     // With `skew === 0` and `flipHorizontal` unset a conjugation and a plain
     // pre-multiplication produce the same numbers on too many matrices to tell
     // them apart. Both are set here, on both levels.
-    matrices: [{ label: 'scale', matrix: scaleAbout({ x: 12, y: -34 }, 1.6, 1.6) }],
+    matrices: [
+      { label: 'scale', matrix: scaleAbout({ x: 12, y: -34 }, 1.6, 1.6) },
+    ],
     container: {
-      x: 100, y: 50, width: 137, height: 61, rotation: 27, skew: 19, flipHorizontal: true,
+      x: 100,
+      y: 50,
+      width: 137,
+      height: 61,
+      rotation: 27,
+      skew: 19,
+      flipHorizontal: true,
     },
     carried: [
-      { x: 11, y: 7, width: 40, height: 25, rotation: 13, skew: -21, flipHorizontal: true },
+      {
+        x: 11,
+        y: 7,
+        width: 40,
+        height: 25,
+        rotation: 13,
+        skew: -21,
+        flipHorizontal: true,
+      },
     ],
   },
   {
     name: 'a grandchild, whose frame is two boxes deep',
-    matrices: [{ label: 'scale', matrix: scaleAbout({ x: 100 + 137 / 2, y: 50 + 61 / 2 }, 1.9, 1.9) }],
+    matrices: [
+      {
+        label: 'scale',
+        matrix: scaleAbout({ x: 100 + 137 / 2, y: 50 + 61 / 2 }, 1.9, 1.9),
+      },
+    ],
     container: { x: 100, y: 50, width: 137, height: 61, rotation: 27 },
     carried: [
       { x: 11, y: 7, width: 40, height: 25, rotation: 13 },
@@ -398,9 +463,13 @@ describe('applyScopeTransform carries a subtree', () => {
     for (const { label, matrix } of matrices) {
       const patches = applyScopeTransform(scope, matrix);
       const containerBox = boxOf(patches.get('container')!);
-      const carriedBoxes = carried.map((_, index) => boxOf(patches.get(`carried${index}`)!));
+      const carriedBoxes = carried.map((_, index) =>
+        boxOf(patches.get(`carried${index}`)!),
+      );
       const patchedChain = (index: number): TransformComponent[] =>
-        index === 0 ? [containerBox] : [containerBox, ...carriedBoxes.slice(0, index)];
+        index === 0
+          ? [containerBox]
+          : [containerBox, ...carriedBoxes.slice(0, index)];
 
       if (matrix === IDENTITY_AFFINE) {
         const child = carriedBoxes[0]!;
@@ -427,9 +496,22 @@ describe('applyScopeTransform carries a subtree', () => {
   it('emits one entry per member and per carried node, members first', () => {
     const scope = scopeWith(
       [{ id: 'a', x: 0, y: 0, width: 10, height: 10, rotation: 0 }],
-      [{ id: 'k', containerId: 'a', x: 1, y: 2, width: 3, height: 4, rotation: 0 }],
+      [
+        {
+          id: 'k',
+          containerId: 'a',
+          x: 1,
+          y: 2,
+          width: 3,
+          height: 4,
+          rotation: 0,
+        },
+      ],
     );
-    expect([...applyScopeTransform(scope, IDENTITY_AFFINE).keys()]).toEqual(['a', 'k']);
+    expect([...applyScopeTransform(scope, IDENTITY_AFFINE).keys()]).toEqual([
+      'a',
+      'k',
+    ]);
   });
 });
 
@@ -450,7 +532,9 @@ describe('applyScopeTransform is a pure read of the snapshot', () => {
     // `carried` is the second member set and nothing else: the box the handles
     // ride is still measured from the SELECTED members, so a subtree hanging
     // outside its container cannot move a handle.
-    const scope = scopeWith([{ id: 'a', x: 10, y: 20, width: 100, height: 50, rotation: 0 }]);
+    const scope = scopeWith([
+      { id: 'a', x: 10, y: 20, width: 100, height: 50, rotation: 0 },
+    ]);
     const membersOnly = new Proxy(scope, {
       get(target, property, receiver) {
         if (property !== 'members' && property !== 'carried') {
@@ -459,6 +543,8 @@ describe('applyScopeTransform is a pure read of the snapshot', () => {
         return Reflect.get(target, property, receiver);
       },
     });
-    expect(() => applyScopeTransform(membersOnly, IDENTITY_AFFINE)).not.toThrow();
+    expect(() =>
+      applyScopeTransform(membersOnly, IDENTITY_AFFINE),
+    ).not.toThrow();
   });
 });

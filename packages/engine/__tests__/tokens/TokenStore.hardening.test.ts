@@ -14,8 +14,15 @@ import {
   TOKEN_TYPE,
   TOKEN_VALUE,
 } from '../../src/tokens/keys';
-import { type TokenThemeSetConfig, type TokenSetStatus, type TokenId } from '../../src/tokens/types';
-import { assertWellFormedUtf16, TokenDataValidationError } from '../../src/tokens/validation';
+import {
+  type TokenThemeSetConfig,
+  type TokenSetStatus,
+  type TokenId,
+} from '../../src/tokens/types';
+import {
+  assertWellFormedUtf16,
+  TokenDataValidationError,
+} from '../../src/tokens/validation';
 
 interface TokenStoreOptions {
   readonly tokenIdGenerator?: () => string;
@@ -77,7 +84,10 @@ describe('TokenStore canonical preparation', () => {
       expect.objectContaining({
         name: 'TokenDataValidationError',
         code: 'TokenDataValidationFailed',
-        failure: expect.objectContaining({ reason: 'MalformedUtf16', field: 'token.name' }),
+        failure: expect.objectContaining({
+          reason: 'MalformedUtf16',
+          field: 'token.name',
+        }),
       }),
     );
     try {
@@ -85,7 +95,9 @@ describe('TokenStore canonical preparation', () => {
     } catch (error) {
       expect(error).toBeInstanceOf(TokenDataValidationError);
       expect(error).not.toBeInstanceOf(RangeError);
-      expect(Object.isFrozen((error as TokenDataValidationError).failure)).toBe(true);
+      expect(Object.isFrozen((error as TokenDataValidationError).failure)).toBe(
+        true,
+      );
     }
   });
 
@@ -277,11 +289,17 @@ describe('TokenStore canonical preparation', () => {
     store.subscribe(listener);
 
     for (const [kind, id, mutate] of [
-      ['set', '', (store: TokenStore) => store.addSet({ id: '', name: 'Set', tokens: {} })],
+      [
+        'set',
+        '',
+        (store: TokenStore) =>
+          store.addSet({ id: '', name: 'Set', tokens: {} }),
+      ],
       [
         'set',
         '\uD800',
-        (store: TokenStore) => store.addSet({ id: '\uD800', name: 'Set', tokens: {} }),
+        (store: TokenStore) =>
+          store.addSet({ id: '\uD800', name: 'Set', tokens: {} }),
       ],
       [
         'mode',
@@ -347,10 +365,14 @@ describe('TokenStore canonical preparation', () => {
     ] as const) {
       expect(
         () =>
-          store.setToken('set', 'token' as TokenId, {
-            ...numberToken('token', 'set', 'value'),
-            ...identity,
-          } as never),
+          store.setToken(
+            'set',
+            'token' as TokenId,
+            {
+              ...numberToken('token', 'set', 'value'),
+              ...identity,
+            } as never,
+          ),
         field,
       ).toThrow(
         expect.objectContaining({
@@ -583,9 +605,10 @@ describe('TokenStore canonical preparation', () => {
       ['missing mode', 'collection', 'missing'],
       ['mode outside collection', 'collection', 'other-mode'],
     ] as const) {
-      expect(() => store.setActiveTokenTheme(themeGroupId, themeId), label).toThrow(
-        expect.objectContaining({ code: 'TokenDataValidationFailed' }),
-      );
+      expect(
+        () => store.setActiveTokenTheme(themeGroupId, themeId),
+        label,
+      ).toThrow(expect.objectContaining({ code: 'TokenDataValidationFailed' }));
       expect(stateOf(ydoc)).toEqual(before);
     }
   });
@@ -642,7 +665,12 @@ describe('TokenStore canonical preparation', () => {
 
     for (const id of ['unknown', 'inapplicable']) {
       const stored = store.getToken(id as TokenId);
-      expect(stored).toMatchObject({ id, setId: 'set', path: id, type: 'number' });
+      expect(stored).toMatchObject({
+        id,
+        setId: 'set',
+        path: id,
+        type: 'number',
+      });
       expect(Object.hasOwn(stored as object, 'scopes')).toBe(false);
       expect(yTokens.get(id)?.has('scopes')).toBe(false);
     }
@@ -724,7 +752,9 @@ describe('TokenStore canonical preparation', () => {
       } catch (error) {
         caught = error;
       }
-      expect(caught, label).toMatchObject({ code: 'TokenSetPreparationFailed' });
+      expect(caught, label).toMatchObject({
+        code: 'TokenSetPreparationFailed',
+      });
       const typed = caught as Error & { failure: object };
       expect(typed.cause).toBe(typed.failure);
       expect(Object.isFrozen(typed.failure)).toBe(true);
@@ -793,11 +823,13 @@ describe('TokenStore canonical preparation', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
 
-    const sourceValue = yTokens.get('source')!.get(TOKEN_VALUE) as Record<string, unknown>;
-    const copyValue = yTokens.get(result.duplicates[0]!.tokenId)!.get(TOKEN_VALUE) as Record<
+    const sourceValue = yTokens.get('source')!.get(TOKEN_VALUE) as Record<
       string,
       unknown
     >;
+    const copyValue = yTokens
+      .get(result.duplicates[0]!.tokenId)!
+      .get(TOKEN_VALUE) as Record<string, unknown>;
     expect(copyValue).not.toBe(sourceValue);
     expect(copyValue.modifier).not.toBe(sourceValue.modifier);
 
@@ -814,7 +846,11 @@ describe('TokenStore canonical preparation', () => {
 describe('TokenStore collision-safe identity allocation', () => {
   it('allocates against the ownership index without enumerating every existing token', () => {
     const { store } = freshStore({ tokenIdGenerator: () => 'new' });
-    store.addSet({ id: 'set', name: 'Set', tokens: { live: numberToken('live', 'set', 'live') } });
+    store.addSet({
+      id: 'set',
+      name: 'Set',
+      tokens: { live: numberToken('live', 'set', 'live') },
+    });
     const enumerate = vi.spyOn(NameOwnershipIndex.prototype, 'tokenIds');
     try {
       expect(store.allocateTokenIdentities(1)).toEqual(['new']);
@@ -876,12 +912,13 @@ describe('TokenStore collision-safe identity allocation', () => {
         tokenId: 'source' as TokenId,
         destination: { setId: 'set', path: 'copy' },
       }),
-    ).toThrow(expect.objectContaining({ code: 'TokenIdentityAllocationFailed' }));
+    ).toThrow(
+      expect.objectContaining({ code: 'TokenIdentityAllocationFailed' }),
+    );
 
     expect(generator).toHaveBeenCalledTimes(32);
     expect(stateOf(ydoc)).toEqual(before);
   });
-
 });
 
 describe('TokenStore immutable ownership views', () => {
@@ -993,7 +1030,9 @@ describe('TokenStore immutable ownership views', () => {
     const collection = store.getTokenThemeGroup('collection')!;
 
     expect(() => sets.clear()).toThrow();
-    expect((sets as unknown as { source?: Map<string, unknown> }).source).toBeUndefined();
+    expect(
+      (sets as unknown as { source?: Map<string, unknown> }).source,
+    ).toBeUndefined();
     expect(Reflect.ownKeys(sets)).not.toContain('source');
     expect(() => Object.assign(sets, { source: new Map() })).toThrow();
     expect(() => {
@@ -1009,19 +1048,32 @@ describe('TokenStore immutable ownership views', () => {
       (source.value as any).source = '999';
     }).toThrow();
     expect(() =>
-      (mode.sets as TokenThemeSetConfig[]).push({ setId: 'other', status: 'enabled' }),
+      (mode.sets as TokenThemeSetConfig[]).push({
+        setId: 'other',
+        status: 'enabled',
+      }),
     ).toThrow();
     expect(() => (collection.themeIds as string[]).push('other')).toThrow();
-    expect(() => (store.getActiveTokenThemes() as Map<string, string>).clear()).toThrow();
-    expect(() => (store.getFlatContext() as Map<string, unknown>).clear()).toThrow();
-    expect(() => (store.getEnabledPaths() as Set<string>).add('changed')).toThrow();
+    expect(() =>
+      (store.getActiveTokenThemes() as Map<string, string>).clear(),
+    ).toThrow();
+    expect(() =>
+      (store.getFlatContext() as Map<string, unknown>).clear(),
+    ).toThrow();
+    expect(() =>
+      (store.getEnabledPaths() as Set<string>).add('changed'),
+    ).toThrow();
     const overrides = {
       collection: 'mode',
     };
     const overrideContext = store.getContextWithOverrides(overrides);
     expect(Object.isFrozen(overrideContext)).toBe(true);
-    expect(() => (overrideContext.flatContext as Map<string, unknown>).clear()).toThrow();
-    expect(() => (overrideContext.enabledPaths as Set<string>).clear()).toThrow();
+    expect(() =>
+      (overrideContext.flatContext as Map<string, unknown>).clear(),
+    ).toThrow();
+    expect(() =>
+      (overrideContext.enabledPaths as Set<string>).clear(),
+    ).toThrow();
     expect(Object.isFrozen(overrides)).toBe(false);
     overrides.collection = 'caller-can-still-edit';
     expect(store.getTokenLocation('source' as TokenId)).toMatchObject({
@@ -1068,7 +1120,9 @@ describe('TokenStore immutable ownership views', () => {
       expect(Object.isFrozen(conflict)).toBe(true);
       if (!conflict.ok && 'conflictingIds' in conflict) {
         expect(Object.isFrozen(conflict.conflictingIds)).toBe(true);
-        expect(() => (conflict.conflictingIds as string[]).push('changed')).toThrow();
+        expect(() =>
+          (conflict.conflictingIds as string[]).push('changed'),
+        ).toThrow();
       }
     }
     expect(Object.isFrozen(setInput)).toBe(false);
@@ -1169,9 +1223,13 @@ describe('TokenStore immutable ownership views', () => {
     >;
     expect(nextLocationIndex).not.toBe(locationIndex);
     expect(nextPathIndex).not.toBe(pathIndex);
-    expect((locationIndex!.get('source' as TokenId) as any)[0].path).toBe('source');
+    expect((locationIndex!.get('source' as TokenId) as any)[0].path).toBe(
+      'source',
+    );
     expect(pathIndex!.get('set')!.has('source')).toBe(true);
-    expect(nextLocationIndex.get('source' as TokenId)?.[0]?.path).toBe('renamed');
+    expect(nextLocationIndex.get('source' as TokenId)?.[0]?.path).toBe(
+      'renamed',
+    );
     expect(nextPathIndex.get('set')!.has('renamed')).toBe(true);
     expect(store.getTokenAtPath('set', 'source')).toMatchObject({
       kind: 'Missing',
@@ -1197,7 +1255,9 @@ describe('TokenStore immutable ownership views', () => {
       name: 'Collection',
       themeIds: ['mode'],
     });
-    expect(rebuild.mock.calls.map(([domain]) => domain)).toEqual(['themeGroups']);
+    expect(rebuild.mock.calls.map(([domain]) => domain)).toEqual([
+      'themeGroups',
+    ]);
     rebuild.mockClear();
 
     store.addSet({ id: 'set', name: 'Set', tokens: {} });
@@ -1266,7 +1326,9 @@ describe('TokenStore immutable ownership views', () => {
     ]) as TokenStore;
 
     const expectWork = (
-      expected: Parameters<NonNullable<TokenStoreOptions['onTokenStoreWork']>>[0],
+      expected: Parameters<
+        NonNullable<TokenStoreOptions['onTokenStoreWork']>
+      >[0],
     ) => {
       expect(work).toHaveBeenCalledTimes(1);
       expect(work).toHaveBeenLastCalledWith(expected);
@@ -1276,7 +1338,9 @@ describe('TokenStore immutable ownership views', () => {
     expect(store.getEnabledPaths().has('path-25000')).toBe(false);
     work.mockClear();
 
-    yTokens.get('token-50000')!.set(TOKEN_VALUE, { type: 'number', source: 'changed' });
+    yTokens
+      .get('token-50000')!
+      .set(TOKEN_VALUE, { type: 'number', source: 'changed' });
     expectWork({
       shadowTokensDecoded: 1,
       ownershipTokensChanged: 0,
@@ -1310,8 +1374,12 @@ describe('TokenStore immutable ownership views', () => {
     });
     const afterPathChange = store.getSet('large')!;
     expect(afterPathChange).not.toBe(beforePathChange);
-    expect(beforePathChange.tokens.get('token-50000' as TokenId)?.path).toBe('path-25000');
-    expect(afterPathChange.tokens.get('token-50000' as TokenId)?.path).toBe('renamed');
+    expect(beforePathChange.tokens.get('token-50000' as TokenId)?.path).toBe(
+      'path-25000',
+    );
+    expect(afterPathChange.tokens.get('token-50000' as TokenId)?.path).toBe(
+      'renamed',
+    );
     work.mockClear();
 
     const added = new Y.Map<unknown>();

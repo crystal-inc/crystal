@@ -45,9 +45,7 @@ export function ImageInputs({
   async function pickImage(): Promise<void> {
     const files = await pickFilesWithFeedback({
       selection: 'single',
-      filters: [
-        imagePickerFilter(),
-      ],
+      filters: [imagePickerFilter()],
     });
     if (!files) return;
     try {

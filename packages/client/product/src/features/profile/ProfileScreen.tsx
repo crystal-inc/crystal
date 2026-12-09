@@ -21,10 +21,13 @@ export function ProfileScreen() {
   return (
     <>
       {isLoading ? (
-        <InlineNotice appearance='plain' severity='info'>Loading profile…</InlineNotice>
+        <InlineNotice appearance='plain' severity='info'>
+          Loading profile…
+        </InlineNotice>
       ) : null}
       {error ? (
-        <InlineNotice appearance='surface'
+        <InlineNotice
+          appearance='surface'
           severity='error'
           action={{ label: 'Try again', onClick: () => void refetch() }}
         >
@@ -54,10 +57,14 @@ export function ProfileScreen() {
           cancel={avatar.cancel}
         />
       ) : avatar.state.error ? (
-        <InlineNotice appearance='surface' severity='error'>{avatar.state.error}</InlineNotice>
+        <InlineNotice appearance='surface' severity='error'>
+          {avatar.state.error}
+        </InlineNotice>
       ) : null}
       {saved ? (
-        <InlineNotice appearance='plain' severity='info' className='text-right'>Changes saved.</InlineNotice>
+        <InlineNotice appearance='plain' severity='info' className='text-right'>
+          Changes saved.
+        </InlineNotice>
       ) : null}
     </>
   );

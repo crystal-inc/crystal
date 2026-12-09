@@ -61,7 +61,10 @@ describe('installTextLayoutMetricsProvider', () => {
     const readFontIds = () => new Map([['Inter|400|normal', 3]]);
     const bindTextLayoutMetricsProvider = vi.fn();
     const first = installTextLayoutMetricsProvider(
-      { textLayoutMetrics: () => record(4), bindTextLayoutMetricsProvider } as unknown as RenderCoreHost,
+      {
+        textLayoutMetrics: () => record(4),
+        bindTextLayoutMetricsProvider,
+      } as unknown as RenderCoreHost,
       { resolveFontId: () => 3, readFontIds },
       false,
     );
@@ -69,7 +72,10 @@ describe('installTextLayoutMetricsProvider', () => {
       { textLayoutMetrics: () => record(4) } as unknown as RenderCoreHost,
       { resolveFontId: () => 9 },
     );
-    expect(bindTextLayoutMetricsProvider).toHaveBeenCalledWith(first, readFontIds);
+    expect(bindTextLayoutMetricsProvider).toHaveBeenCalledWith(
+      first,
+      readFontIds,
+    );
     expect(getActiveTextLayoutMetricsProvider()).toBe(second);
   });
 
@@ -112,7 +118,10 @@ describe('installTextLayoutMetricsProvider', () => {
       },
     });
 
-    installTextLayoutMetricsProvider(core, serializerWithFontIds(() => 0));
+    installTextLayoutMetricsProvider(
+      core,
+      serializerWithFontIds(() => 0),
+    );
 
     // Cleared, not left behind: an old provider still answering would be
     // measuring against a font-id space nobody registered any more.

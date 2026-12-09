@@ -1,4 +1,7 @@
-import { isTerminalPhase, type AgentTimelineTurn } from '../domain/agentTimeline';
+import {
+  isTerminalPhase,
+  type AgentTimelineTurn,
+} from '../domain/agentTimeline';
 import type { AgentTimelineRegistry } from './agentTimelineRegistry';
 
 /** How one watched turn ended: its terminal turn, or the stream closing before it did. */

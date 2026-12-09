@@ -32,7 +32,9 @@ export function createFonts(port: FontPort): PluginFonts {
     load: (font) => port.load(font.family, font.style),
     async list(): Promise<PluginFontName[]> {
       const families = await port.list();
-      return families.flatMap((f) => f.styles.map((style) => ({ family: f.family, style })));
+      return families.flatMap((f) =>
+        f.styles.map((style) => ({ family: f.family, style })),
+      );
     },
     awaitReady: () => port.awaitReady(),
   };

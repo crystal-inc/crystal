@@ -12,12 +12,14 @@ import {
 } from '../host/render-core/nativePresentMetrics';
 
 function isToolStage(stage: string) {
-  return stage.startsWith('workspace.canonical.') ||
+  return (
+    stage.startsWith('workspace.canonical.') ||
     stage.startsWith('agent.editor.') ||
     stage.startsWith('agent.fonts.') ||
     stage.startsWith('agent.look.') ||
     stage.startsWith('agent.scene.') ||
-    stage.startsWith('agent.animation.effect-');
+    stage.startsWith('agent.animation.effect-')
+  );
 }
 
 // Opt-in interactive dev recording. Batch numeric observations outside measured spans.
@@ -25,7 +27,10 @@ export function startAgentCanvasCapture() {
   const hot = import.meta.hot;
   if (!hot) return;
   const recorder = createDevWorkTimingRecorder(
-    (span) => span.durationMs >= 4 || span.stage.startsWith('agent.') || isToolStage(span.stage),
+    (span) =>
+      span.durationMs >= 4 ||
+      span.stage.startsWith('agent.') ||
+      isToolStage(span.stage),
   );
   const session = crypto.randomUUID();
   const removers: (() => void)[] = [];
@@ -201,7 +206,8 @@ export function startAgentCanvasCapture() {
             s.outputId !== 'main-canvas' ||
             s.command !== 'frame_commit' ||
             s.phase !== 'fulfilled'
-          ) return;
+          )
+            return;
           batch.queueWaitMaxMs = Math.max(
             batch.queueWaitMaxMs,
             s.survivorWaitMs,

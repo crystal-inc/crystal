@@ -17,12 +17,20 @@ class MemoryBackend implements PluginStorageBackend {
     return [...(this.values.get(namespace)?.keys() ?? [])];
   }
 
-  async mutate(namespace: string, mutation: PluginStorageMutation): Promise<'committed' | 'quota-exceeded'> {
+  async mutate(
+    namespace: string,
+    mutation: PluginStorageMutation,
+  ): Promise<'committed' | 'quota-exceeded'> {
     const current = new Map(this.values.get(namespace) ?? []);
     if (mutation.value === undefined) current.delete(mutation.key);
     else current.set(mutation.key, mutation.value.slice());
-    const bytes = [...current].reduce((total, [key, value]) => total + new TextEncoder().encode(key).length + value.length, 0);
-    if (bytes > mutation.maxTotalBytes || current.size > mutation.maxEntries) return 'quota-exceeded';
+    const bytes = [...current].reduce(
+      (total, [key, value]) =>
+        total + new TextEncoder().encode(key).length + value.length,
+      0,
+    );
+    if (bytes > mutation.maxTotalBytes || current.size > mutation.maxEntries)
+      return 'quota-exceeded';
     this.values.set(namespace, current);
     return 'committed';
   }
@@ -39,9 +47,14 @@ describe('PluginStorage', () => {
     const first = storage.forPlugin('plugin.first');
     const second = storage.forPlugin('plugin.second');
 
-    expect(await first.set('token', new Uint8Array([1, 2]))).toEqual({ ok: true });
+    expect(await first.set('token', new Uint8Array([1, 2]))).toEqual({
+      ok: true,
+    });
     expect(await second.get('token')).toEqual({ ok: true, value: undefined });
-    expect(await first.get('token')).toEqual({ ok: true, value: new Uint8Array([1, 2]) });
+    expect(await first.get('token')).toEqual({
+      ok: true,
+      value: new Uint8Array([1, 2]),
+    });
   });
 
   it('enforces key, value, entry and total quotas at the atomic backend boundary', async () => {
@@ -52,10 +65,21 @@ describe('PluginStorage', () => {
       maxTotalBytes: 6,
     }).forPlugin('plugin.test');
 
-    expect(await storage.set('toolong', new Uint8Array([1]))).toMatchObject({ ok: false, error: { kind: 'InvalidKey' } });
-    expect(await storage.set('a', new Uint8Array([1, 2, 3, 4]))).toMatchObject({ ok: false, error: { kind: 'ValueTooLarge' } });
-    expect(await storage.set('a', new Uint8Array([1, 2, 3]))).toEqual({ ok: true });
-    expect(await storage.set('b', new Uint8Array([1]))).toMatchObject({ ok: false, error: { kind: 'QuotaExceeded' } });
+    expect(await storage.set('toolong', new Uint8Array([1]))).toMatchObject({
+      ok: false,
+      error: { kind: 'InvalidKey' },
+    });
+    expect(await storage.set('a', new Uint8Array([1, 2, 3, 4]))).toMatchObject({
+      ok: false,
+      error: { kind: 'ValueTooLarge' },
+    });
+    expect(await storage.set('a', new Uint8Array([1, 2, 3]))).toEqual({
+      ok: true,
+    });
+    expect(await storage.set('b', new Uint8Array([1]))).toMatchObject({
+      ok: false,
+      error: { kind: 'QuotaExceeded' },
+    });
   });
 
   it('copies values and clears exactly one plugin namespace', async () => {
@@ -70,6 +94,9 @@ describe('PluginStorage', () => {
 
     await first.clear();
     expect(await first.keys()).toEqual({ ok: true, value: [] });
-    expect(await second.get('k')).toEqual({ ok: true, value: new Uint8Array([8]) });
+    expect(await second.get('k')).toEqual({
+      ok: true,
+      value: new Uint8Array([8]),
+    });
   });
 });

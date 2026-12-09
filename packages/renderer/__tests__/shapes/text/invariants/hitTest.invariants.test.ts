@@ -22,12 +22,25 @@ function docEnd(layout: ReturnType<typeof layoutTextDoc>): number {
 describe('screenPosToPMPos — invariants', () => {
   it.prop([
     arbShortAsciiText,
-    fc.float({ min: Math.fround(-500), max: Math.fround(500), noNaN: true, noDefaultInfinity: true }),
-    fc.float({ min: Math.fround(-500), max: Math.fround(500), noNaN: true, noDefaultInfinity: true }),
+    fc.float({
+      min: Math.fround(-500),
+      max: Math.fround(500),
+      noNaN: true,
+      noDefaultInfinity: true,
+    }),
+    fc.float({
+      min: Math.fround(-500),
+      max: Math.fround(500),
+      noNaN: true,
+      noDefaultInfinity: true,
+    }),
   ])(
     'returns a finite non-negative integer for any click coords',
     (text, x, y) => {
-      const layout = layoutTextDoc(makeFragmentFromPlainText(text), NO_WRAP_OPTS);
+      const layout = layoutTextDoc(
+        makeFragmentFromPlainText(text),
+        NO_WRAP_OPTS,
+      );
       const pos = screenPosToPMPos({
         screenX: x,
         screenY: y,
@@ -40,9 +53,12 @@ describe('screenPosToPMPos — invariants', () => {
   );
 
   it.prop([arbShortAsciiText])(
-    'click far below doc snaps to the last line\'s pmEnd (typical text-editor UX)',
+    "click far below doc snaps to the last line's pmEnd (typical text-editor UX)",
     (text) => {
-      const layout = layoutTextDoc(makeFragmentFromPlainText(text), NO_WRAP_OPTS);
+      const layout = layoutTextDoc(
+        makeFragmentFromPlainText(text),
+        NO_WRAP_OPTS,
+      );
       const last = layout.lines[layout.lines.length - 1];
       if (!last) return true;
       const pos = screenPosToPMPos({
@@ -58,14 +74,22 @@ describe('screenPosToPMPos — invariants', () => {
 
   it.prop([
     arbShortAsciiText,
-    fc.float({ min: Math.fround(0.1), max: Math.fround(10), noNaN: true, noDefaultInfinity: true }),
+    fc.float({
+      min: Math.fround(0.1),
+      max: Math.fround(10),
+      noNaN: true,
+      noDefaultInfinity: true,
+    }),
   ])(
     'scale value is undone — click derived under scale=s recovers same pos as scale=1',
     (text, scale) => {
       // For a click at the host's top-left corner, scale should not matter
       // (origin × any scale = origin). Picks up bugs where scale isn't applied
       // symmetrically to both axes.
-      const layout = layoutTextDoc(makeFragmentFromPlainText(text), NO_WRAP_OPTS);
+      const layout = layoutTextDoc(
+        makeFragmentFromPlainText(text),
+        NO_WRAP_OPTS,
+      );
       const a = screenPosToPMPos({
         screenX: HOST.left,
         screenY: HOST.top,
@@ -86,11 +110,19 @@ describe('screenPosToPMPos — invariants', () => {
 
   it.prop([
     arbShortAsciiText,
-    fc.float({ min: Math.fround(-10), max: Math.fround(0), noNaN: true, noDefaultInfinity: true }),
+    fc.float({
+      min: Math.fround(-10),
+      max: Math.fround(0),
+      noNaN: true,
+      noDefaultInfinity: true,
+    }),
   ])(
     'scale ≤ 0 falls back to scale=1 (degenerate guard, never throws)',
     (text, scale) => {
-      const layout = layoutTextDoc(makeFragmentFromPlainText(text), NO_WRAP_OPTS);
+      const layout = layoutTextDoc(
+        makeFragmentFromPlainText(text),
+        NO_WRAP_OPTS,
+      );
       try {
         const pos = screenPosToPMPos({
           screenX: HOST.left + 5,
@@ -108,13 +140,21 @@ describe('screenPosToPMPos — invariants', () => {
 
   it.prop([
     arbShortAsciiText,
-    fc.float({ min: Math.fround(0), max: Math.fround(360), noNaN: true, noDefaultInfinity: true }),
+    fc.float({
+      min: Math.fround(0),
+      max: Math.fround(360),
+      noNaN: true,
+      noDefaultInfinity: true,
+    }),
   ])(
     'rotation: pos resolved via rotated screenToLocal matches pos resolved via axis-aligned at the same local point',
     (text, rotationDeg) => {
       // Project the same local point through two different host rotations
       // and confirm both invert back to the same PM position.
-      const layout = layoutTextDoc(makeFragmentFromPlainText(text), NO_WRAP_OPTS);
+      const layout = layoutTextDoc(
+        makeFragmentFromPlainText(text),
+        NO_WRAP_OPTS,
+      );
       const last = layout.lines[layout.lines.length - 1];
       if (!last) return true;
 
@@ -172,7 +212,10 @@ describe('screenPosToPMPos / mapPMPosToLayout — round-trip', () => {
       // by `mapPMPosToLayout` can be projected back to screen coords (with
       // identity hostRect + scale=1) and `screenPosToPMPos` returns the same
       // p (within snap tolerance).
-      const layout = layoutTextDoc(makeFragmentFromPlainText(text), NO_WRAP_OPTS);
+      const layout = layoutTextDoc(
+        makeFragmentFromPlainText(text),
+        NO_WRAP_OPTS,
+      );
       const hostRect = {
         left: 0,
         top: 0,
@@ -198,7 +241,11 @@ describe('screenPosToPMPos / mapPMPosToLayout — round-trip', () => {
             screenX,
             screenY,
             layout,
-            screenToLocal: axisAlignedScreenToLocal(hostRect.left, hostRect.top, 1),
+            screenToLocal: axisAlignedScreenToLocal(
+              hostRect.left,
+              hostRect.top,
+              1,
+            ),
             containerInlineSize: hostRect.width,
           });
           if (Math.abs(recovered - p) > 1) return false;

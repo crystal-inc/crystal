@@ -9,9 +9,7 @@ import { createNativeSceneComponentContext } from '@repo/engine/serialization';
 import { effectiveSceneGraph } from '../rendering/helpers/effectiveSceneGraph';
 import type { InstanceOverrideResolutionContext } from './delta/instanceOverrideWire';
 import { mergedEntries } from './preview/mergeLocalScene';
-import {
-  projectWireAutoLayout,
-} from './delta/projectWireAutoLayout';
+import { projectWireAutoLayout } from './delta/projectWireAutoLayout';
 import { createInstanceTextLayoutProjection } from '../systems/sceneGeometry/instanceTextLayoutProjection';
 import {
   SceneGeometryProjection,

@@ -149,7 +149,9 @@ const passCachesByAdmission = new WeakMap<
   Map<string, PassCacheEntry>
 >();
 
-function cacheFor(provider: TextLayoutMetricsProvider): Map<string, CacheEntry> {
+function cacheFor(
+  provider: TextLayoutMetricsProvider,
+): Map<string, CacheEntry> {
   let cache = cachesByProvider.get(provider);
   if (!cache) {
     const scope = createCacheScope();

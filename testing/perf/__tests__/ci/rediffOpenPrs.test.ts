@@ -8,7 +8,11 @@ import { gzipSync } from 'node:zlib';
 
 import { describe, expect, it } from 'vitest';
 
-import { COMMENT_MARKER, extractEmbeddedResults, renderComment } from '../../src/ci/comment';
+import {
+  COMMENT_MARKER,
+  extractEmbeddedResults,
+  renderComment,
+} from '../../src/ci/comment';
 import {
   findStickyComment,
   formatSummaryLine,
@@ -41,7 +45,9 @@ const rec = (over: Partial<MeasuredPerfResult> = {}): MeasuredPerfResult => ({
  *  without going through `renderComment`, which always stamps the running
  *  version against a real `PerfResult[]`. */
 function embedRaw(payload: unknown): string {
-  const b64 = gzipSync(Buffer.from(JSON.stringify(payload), 'utf8')).toString('base64');
+  const b64 = gzipSync(Buffer.from(JSON.stringify(payload), 'utf8')).toString(
+    'base64',
+  );
   return `<!-- perf-bot-results:${b64} -->`;
 }
 
@@ -53,7 +59,9 @@ const baseline: BaselineRecord = {
 
 /** A fake `GitHubCommentsApi` — one open pull request per entry, one
  *  comment thread each, and a spy on every `updateComment` call. */
-function fakeApi(comments: Record<number, RawComment[]>): GitHubCommentsApi & { updates: { commentId: number; body: string }[] } {
+function fakeApi(
+  comments: Record<number, RawComment[]>,
+): GitHubCommentsApi & { updates: { commentId: number; body: string }[] } {
   const updates: { commentId: number; body: string }[] = [];
   return {
     updates,
@@ -71,7 +79,9 @@ function fakeApi(comments: Record<number, RawComment[]>): GitHubCommentsApi & { 
 
 describe('findStickyComment', () => {
   it('returns null when no comment carries the marker', () => {
-    expect(findStickyComment([{ id: 1, body: 'unrelated comment' }])).toBeNull();
+    expect(
+      findStickyComment([{ id: 1, body: 'unrelated comment' }]),
+    ).toBeNull();
     expect(findStickyComment([])).toBeNull();
   });
 
@@ -85,8 +95,15 @@ describe('rediffOpenPullRequests', () => {
   it('re-diffs a pull request with a valid embed and updates its comment in place', async () => {
     const headResults = [
       rec({ value: 130 }),
-      rec({ script: 'drag-all', scene: 'mixed-15006', phase: 'cold-release',
-        metric: 'deltaRecords', label: 'elements sent to the renderer', value: 10_005, unit: 'count' }),
+      rec({
+        script: 'drag-all',
+        scene: 'mixed-15006',
+        phase: 'cold-release',
+        metric: 'deltaRecords',
+        label: 'elements sent to the renderer',
+        value: 10_005,
+        unit: 'count',
+      }),
     ];
     const original = renderComment({
       comparison: { deltas: [], unchanged: 1, notMeasured: 0 },
@@ -118,25 +135,41 @@ describe('rediffOpenPullRequests', () => {
 
   it('skips a pull request whose comment has no embed at all', async () => {
     const messages: string[] = [];
-    const api = fakeApi({ 1: [{ id: 1, body: `${COMMENT_MARKER}\n\nno embed here` }] });
+    const api = fakeApi({
+      1: [{ id: 1, body: `${COMMENT_MARKER}\n\nno embed here` }],
+    });
 
-    const outcomes = await rediffOpenPullRequests(api, baseline, (m) => messages.push(m));
+    const outcomes = await rediffOpenPullRequests(api, baseline, (m) =>
+      messages.push(m),
+    );
 
     expect(outcomes).toEqual([
-      { prNumber: 1, status: 'skipped', reason: expect.stringContaining('no usable embedded results') },
+      {
+        prNumber: 1,
+        status: 'skipped',
+        reason: expect.stringContaining('no usable embedded results'),
+      },
     ]);
     expect(api.updates).toHaveLength(0);
-    expect(messages.some((m) => m.includes('#1') && m.includes('skipped'))).toBe(true);
+    expect(
+      messages.some((m) => m.includes('#1') && m.includes('skipped')),
+    ).toBe(true);
   });
 
   it('skips a pull request with no sticky comment at all', async () => {
     const messages: string[] = [];
     const api = fakeApi({ 2: [{ id: 1, body: 'totally unrelated comment' }] });
 
-    const outcomes = await rediffOpenPullRequests(api, baseline, (m) => messages.push(m));
+    const outcomes = await rediffOpenPullRequests(api, baseline, (m) =>
+      messages.push(m),
+    );
 
     expect(outcomes).toEqual([
-      { prNumber: 2, status: 'skipped', reason: expect.stringContaining('no sticky perf comment') },
+      {
+        prNumber: 2,
+        status: 'skipped',
+        reason: expect.stringContaining('no sticky perf comment'),
+      },
     ]);
     expect(api.updates).toHaveLength(0);
     expect(messages.some((m) => m.includes('#2'))).toBe(true);
@@ -149,7 +182,11 @@ describe('rediffOpenPullRequests', () => {
     const outcomes = await rediffOpenPullRequests(api, baseline, () => {});
 
     expect(outcomes).toEqual([
-      { prNumber: 3, status: 'skipped', reason: expect.stringContaining('no usable embedded results') },
+      {
+        prNumber: 3,
+        status: 'skipped',
+        reason: expect.stringContaining('no usable embedded results'),
+      },
     ]);
     expect(api.updates).toHaveLength(0);
   });
@@ -161,7 +198,11 @@ describe('rediffOpenPullRequests', () => {
     const outcomes = await rediffOpenPullRequests(api, baseline, () => {});
 
     expect(outcomes).toEqual([
-      { prNumber: 4, status: 'skipped', reason: expect.stringContaining('no usable embedded results') },
+      {
+        prNumber: 4,
+        status: 'skipped',
+        reason: expect.stringContaining('no usable embedded results'),
+      },
     ]);
     expect(api.updates).toHaveLength(0);
   });
@@ -195,7 +236,9 @@ describe('rediffOpenPullRequests', () => {
       headResults: [rec({ value: 100 })],
     });
 
-    const api: GitHubCommentsApi & { updates: { commentId: number; body: string }[] } = {
+    const api: GitHubCommentsApi & {
+      updates: { commentId: number; body: string }[];
+    } = {
       updates: [],
       async listOpenPullRequests() {
         return [{ number: 1 }, { number: 2 }];
@@ -210,16 +253,23 @@ describe('rediffOpenPullRequests', () => {
     };
 
     const messages: string[] = [];
-    const outcomes = await rediffOpenPullRequests(api, baseline, (m) => messages.push(m));
+    const outcomes = await rediffOpenPullRequests(api, baseline, (m) =>
+      messages.push(m),
+    );
 
     expect(outcomes).toEqual([
       { prNumber: 1, status: 'failed', reason: 'rate limited' },
       { prNumber: 2, status: 'updated' },
     ]);
     expect(api.updates).toHaveLength(1);
-    expect(messages.some((m) => m.startsWith('::warning') && m.includes('#1') && m.includes('rate limited'))).toBe(
-      true,
-    );
+    expect(
+      messages.some(
+        (m) =>
+          m.startsWith('::warning') &&
+          m.includes('#1') &&
+          m.includes('rate limited'),
+      ),
+    ).toBe(true);
   });
 
   it('propagates a failure to list pull requests as a thrown error, before any per-PR work', async () => {
@@ -231,7 +281,9 @@ describe('rediffOpenPullRequests', () => {
       updateComment: async () => {},
     };
 
-    await expect(rediffOpenPullRequests(api, baseline, () => {})).rejects.toThrow('gh not authenticated');
+    await expect(
+      rediffOpenPullRequests(api, baseline, () => {}),
+    ).rejects.toThrow('gh not authenticated');
   });
 
   it('returns an empty outcome list when there are no open pull requests', async () => {
@@ -242,13 +294,30 @@ describe('rediffOpenPullRequests', () => {
 });
 
 describe('summarizeOutcomes', () => {
-  const updated = (n: number): RediffOutcome => ({ prNumber: n, status: 'updated' });
-  const skipped = (n: number): RediffOutcome => ({ prNumber: n, status: 'skipped', reason: 'no embed' });
-  const failed = (n: number): RediffOutcome => ({ prNumber: n, status: 'failed', reason: 'boom' });
+  const updated = (n: number): RediffOutcome => ({
+    prNumber: n,
+    status: 'updated',
+  });
+  const skipped = (n: number): RediffOutcome => ({
+    prNumber: n,
+    status: 'skipped',
+    reason: 'no embed',
+  });
+  const failed = (n: number): RediffOutcome => ({
+    prNumber: n,
+    status: 'failed',
+    reason: 'boom',
+  });
 
   it('is not systemic when every attempted pull request failed but none were attempted (all skipped)', () => {
     const summary = summarizeOutcomes([skipped(1), skipped(2), skipped(3)]);
-    expect(summary).toEqual({ updated: 0, skipped: 3, failed: 0, total: 3, systemicFailure: false });
+    expect(summary).toEqual({
+      updated: 0,
+      skipped: 3,
+      failed: 0,
+      total: 3,
+      systemicFailure: false,
+    });
   });
 
   it('is not systemic for an empty outcome list', () => {
@@ -256,13 +325,35 @@ describe('summarizeOutcomes', () => {
   });
 
   it('is not systemic for a partial failure — at least one update succeeded', () => {
-    const summary = summarizeOutcomes([updated(1), updated(2), failed(3), skipped(4)]);
-    expect(summary).toEqual({ updated: 2, skipped: 1, failed: 1, total: 4, systemicFailure: false });
+    const summary = summarizeOutcomes([
+      updated(1),
+      updated(2),
+      failed(3),
+      skipped(4),
+    ]);
+    expect(summary).toEqual({
+      updated: 2,
+      skipped: 1,
+      failed: 1,
+      total: 4,
+      systemicFailure: false,
+    });
   });
 
   it('IS systemic when every attempted pull request failed and at least one was attempted', () => {
-    const summary = summarizeOutcomes([failed(1), failed(2), failed(3), skipped(4)]);
-    expect(summary).toEqual({ updated: 0, skipped: 1, failed: 3, total: 4, systemicFailure: true });
+    const summary = summarizeOutcomes([
+      failed(1),
+      failed(2),
+      failed(3),
+      skipped(4),
+    ]);
+    expect(summary).toEqual({
+      updated: 0,
+      skipped: 1,
+      failed: 3,
+      total: 4,
+      systemicFailure: true,
+    });
   });
 
   it('IS systemic for a single failed attempt with no successes and no skips', () => {

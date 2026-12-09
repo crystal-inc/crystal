@@ -35,10 +35,11 @@ interface DetachedPngSurface {
   getContext(type: '2d'): DetachedPngContext2D | null;
 }
 
-type DetachedPngCanvas = DetachedPngSurface & (
-  | { toBlob(callback: (blob: Blob | null) => void, type: 'image/png'): void }
-  | { convertToBlob(options: { type: 'image/png' }): Promise<Blob> }
-);
+type DetachedPngCanvas = DetachedPngSurface &
+  (
+    | { toBlob(callback: (blob: Blob | null) => void, type: 'image/png'): void }
+    | { convertToBlob(options: { type: 'image/png' }): Promise<Blob> }
+  );
 
 export interface DetachedPngComposerDependencies {
   readonly createCanvas: () => DetachedPngCanvas;
@@ -167,8 +168,10 @@ function preflight(input: DetachedPngComposeInput): {
   const width = input.deviceSize?.width ?? Math.ceil(scaledWidth);
   const height = input.deviceSize?.height ?? Math.ceil(scaledHeight);
   if (
-    !Number.isFinite(scaledWidth) || !Number.isFinite(scaledHeight) ||
-    scaledWidth <= 0 || scaledHeight <= 0 ||
+    !Number.isFinite(scaledWidth) ||
+    !Number.isFinite(scaledHeight) ||
+    scaledWidth <= 0 ||
+    scaledHeight <= 0 ||
     !Number.isSafeInteger(width) ||
     !Number.isSafeInteger(height) ||
     width <= 0 ||
@@ -176,10 +179,14 @@ function preflight(input: DetachedPngComposeInput): {
   ) {
     throw new Error('Detached PNG viewport has invalid device dimensions.');
   }
-  if (input.deviceSize && (
-    Math.abs(width - scaledWidth) > Number.EPSILON * Math.max(1, Math.abs(scaledWidth)) * 4 ||
-    Math.abs(height - scaledHeight) > Number.EPSILON * Math.max(1, Math.abs(scaledHeight)) * 4
-  )) throw new Error('Device size does not match the prepared viewport.');
+  if (
+    input.deviceSize &&
+    (Math.abs(width - scaledWidth) >
+      Number.EPSILON * Math.max(1, Math.abs(scaledWidth)) * 4 ||
+      Math.abs(height - scaledHeight) >
+        Number.EPSILON * Math.max(1, Math.abs(scaledHeight)) * 4)
+  )
+    throw new Error('Device size does not match the prepared viewport.');
   if (
     !Number.isSafeInteger(input.viewport.maxOutputBytes) ||
     input.viewport.maxOutputBytes <= 0
@@ -222,7 +229,8 @@ function solidBackgroundCss(rgba: number): string {
 
 /** Both platform surfaces encode asynchronously; composition never depends on DOM scheduling. */
 async function encodePng(canvas: DetachedPngCanvas): Promise<Blob> {
-  if ('convertToBlob' in canvas) return canvas.convertToBlob({ type: 'image/png' });
+  if ('convertToBlob' in canvas)
+    return canvas.convertToBlob({ type: 'image/png' });
   return new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((blob) => {
       if (blob) resolve(blob);

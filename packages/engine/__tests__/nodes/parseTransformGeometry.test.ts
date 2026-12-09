@@ -29,10 +29,7 @@ const COMPLETE_TRANSFORM = {
   rotation: 0,
 };
 
-function throwingGetter<T extends object>(
-  value: T,
-  field: keyof T,
-): T {
+function throwingGetter<T extends object>(value: T, field: keyof T): T {
   Object.defineProperty(value, field, {
     enumerable: true,
     get: () => {
@@ -88,16 +85,18 @@ describe('parseFinitePoint', () => {
       ['y', false],
     ] as const;
     for (const [field, value] of cases) {
-      expect.soft(
-        parseFinitePoint({ x: 12, y: 34, [field]: value }),
-        `${field}=${String(value)} (${typeof value})`,
-      ).toEqual({
-        ok: false,
-        error: {
-          code: 'invalid-node-geometry',
-          message: expect.any(String),
-        },
-      });
+      expect
+        .soft(
+          parseFinitePoint({ x: 12, y: 34, [field]: value }),
+          `${field}=${String(value)} (${typeof value})`,
+        )
+        .toEqual({
+          ok: false,
+          error: {
+            code: 'invalid-node-geometry',
+            message: expect.any(String),
+          },
+        });
     }
   });
 
@@ -178,13 +177,13 @@ describe('parseTransformGeometry', () => {
         'throwing getOwnPropertyDescriptor trap',
         () => throwingDescriptorProxy({ ...COMPLETE_TRANSFORM }),
       ],
-      [
-        'throwing get trap',
-        () => throwingGetProxy({ ...COMPLETE_TRANSFORM }),
-      ],
+      ['throwing get trap', () => throwingGetProxy({ ...COMPLETE_TRANSFORM })],
     ] as const;
     for (const [label, makeTransform] of cases) {
-      expectRejectedGeometry(() => parseTransformGeometry(makeTransform(), 'complete'), label);
+      expectRejectedGeometry(
+        () => parseTransformGeometry(makeTransform(), 'complete'),
+        label,
+      );
     }
   });
 
@@ -221,9 +220,15 @@ describe('parseTransformGeometry', () => {
   });
 
   it('rejects malformed authored skews and both signs of the singular boundary', () => {
-    for (const skew of ['30', Number.NaN, Number.POSITIVE_INFINITY, undefined]) {
+    for (const skew of [
+      '30',
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      undefined,
+    ]) {
       expectRejectedGeometry(
-        () => parseTransformGeometry({ ...COMPLETE_TRANSFORM, skew }, 'complete'),
+        () =>
+          parseTransformGeometry({ ...COMPLETE_TRANSFORM, skew }, 'complete'),
         `complete: ${String(skew)} (${typeof skew})`,
       );
     }
@@ -344,51 +349,81 @@ describe('parseNodeTransformGeometry', () => {
 
   it('rejects unreadable node and component geometry at their real boundary', () => {
     const cases = [
-      ['throwing components.transform getter', () => {
-        const components = {};
-        Object.defineProperty(components, 'transform', {
-          enumerable: true,
-          get: () => {
-            throw new Error('cannot read transform');
-          },
-        });
-        return { node: { components } };
-      }],
-      ['throwing node descriptor trap', () => ({
-        node: new Proxy({ components: { transform: COMPLETE_TRANSFORM } }, {
-          getOwnPropertyDescriptor: () => {
-            throw new Error('cannot inspect node');
-          },
-        }),
-      })],
-      ['throwing node get trap', () => ({
-        node: new Proxy({ components: { transform: COMPLETE_TRANSFORM } }, {
-          get: () => {
-            throw new Error('cannot read node');
-          },
-        }),
-      })],
-      ['throwing components descriptor trap', () => ({
-        node: {
-          components: new Proxy({ transform: COMPLETE_TRANSFORM }, {
-            getOwnPropertyDescriptor: () => {
-              throw new Error('cannot inspect components');
-            },
-          }),
-        },
-      })],
-      ['throwing components get trap', () => ({
-        node: {
-          components: new Proxy({ transform: COMPLETE_TRANSFORM }, {
+      [
+        'throwing components.transform getter',
+        () => {
+          const components = {};
+          Object.defineProperty(components, 'transform', {
+            enumerable: true,
             get: () => {
-              throw new Error('cannot read components');
+              throw new Error('cannot read transform');
             },
-          }),
+          });
+          return { node: { components } };
         },
-      })],
+      ],
+      [
+        'throwing node descriptor trap',
+        () => ({
+          node: new Proxy(
+            { components: { transform: COMPLETE_TRANSFORM } },
+            {
+              getOwnPropertyDescriptor: () => {
+                throw new Error('cannot inspect node');
+              },
+            },
+          ),
+        }),
+      ],
+      [
+        'throwing node get trap',
+        () => ({
+          node: new Proxy(
+            { components: { transform: COMPLETE_TRANSFORM } },
+            {
+              get: () => {
+                throw new Error('cannot read node');
+              },
+            },
+          ),
+        }),
+      ],
+      [
+        'throwing components descriptor trap',
+        () => ({
+          node: {
+            components: new Proxy(
+              { transform: COMPLETE_TRANSFORM },
+              {
+                getOwnPropertyDescriptor: () => {
+                  throw new Error('cannot inspect components');
+                },
+              },
+            ),
+          },
+        }),
+      ],
+      [
+        'throwing components get trap',
+        () => ({
+          node: {
+            components: new Proxy(
+              { transform: COMPLETE_TRANSFORM },
+              {
+                get: () => {
+                  throw new Error('cannot read components');
+                },
+              },
+            ),
+          },
+        }),
+      ],
     ] as const;
     for (const [label, makeInput] of cases) {
-      expectRejectedGeometry(() => parseNodeTransformGeometry(makeInput(), 'complete'), label);
+      expectRejectedGeometry(
+        () => parseNodeTransformGeometry(makeInput(), 'complete'),
+        label,
+      );
     }
   });
 

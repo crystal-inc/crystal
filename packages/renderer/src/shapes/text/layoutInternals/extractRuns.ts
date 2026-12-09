@@ -7,7 +7,12 @@ import {
 import { rgbaToCss } from '@repo/paint';
 import { resolveLetterSpacing, resolveLineHeight } from '../measure';
 import type { UnwrappedRun } from '../wrap';
-import type { LetterSpacingValue, LineHeightValue, TextCase, TextDecoration } from '../types';
+import type {
+  LetterSpacingValue,
+  LineHeightValue,
+  TextCase,
+  TextDecoration,
+} from '../types';
 import type { Block } from './collectParagraphs';
 
 /**
@@ -16,7 +21,10 @@ import type { Block } from './collectParagraphs';
  * and absolute PM positions. Non-text inline children advance the PM cursor
  * as opaque size-1 leaves.
  */
-export function extractRuns(paragraph: Block, pmContentStart: number): UnwrappedRun[] {
+export function extractRuns(
+  paragraph: Block,
+  pmContentStart: number,
+): UnwrappedRun[] {
   const out: UnwrappedRun[] = [];
   let pmCursor = pmContentStart;
   for (const child of paragraph.content ?? []) {
@@ -31,13 +39,20 @@ export function extractRuns(paragraph: Block, pmContentStart: number): Unwrapped
     const fontSize = (marks.fontSize as number) ?? 16;
     const fontFamily = (marks.fontFamily as string) ?? DEFAULT_FONT_FAMILY;
     const fontWeight = (marks.fontWeight as number) ?? DEFAULT_FONT_WEIGHT;
-    const fontStyle = ((marks.fontStyle as UnwrappedRun['fontStyle'] | undefined) ?? DEFAULT_FONT_STYLE);
+    const fontStyle =
+      (marks.fontStyle as UnwrappedRun['fontStyle'] | undefined) ??
+      DEFAULT_FONT_STYLE;
     // This read-only sample is for caret chrome; render-core paints full Fill.
-    const fill = [...resolveTextRunFills(child.marks, [])].reverse()
+    const fill = [...resolveTextRunFills(child.marks, [])]
+      .reverse()
       .find((fill) => fill.visible && fill.paint.type === 'solid');
-    const color = fill?.paint.type === 'solid'
-      ? rgbaToCss({ ...fill.paint.color, a: fill.paint.color.a * fill.opacity })
-      : 'transparent';
+    const color =
+      fill?.paint.type === 'solid'
+        ? rgbaToCss({
+            ...fill.paint.color,
+            a: fill.paint.color.a * fill.opacity,
+          })
+        : 'transparent';
     const lineHeightPx = resolveLineHeight(
       marks.lineHeight as LineHeightValue | undefined,
       fontSize,
@@ -65,11 +80,16 @@ export function extractRuns(paragraph: Block, pmContentStart: number): Unwrapped
       textDecoration,
       textCase,
       lineHeightPx,
-      textDecorationStyle: (marks.textDecorationStyle ?? null) as UnwrappedRun['textDecorationStyle'],
-      textDecorationOffset: (marks.textDecorationOffset ?? null) as UnwrappedRun['textDecorationOffset'],
-      textDecorationThickness: (marks.textDecorationThickness ?? null) as UnwrappedRun['textDecorationThickness'],
-      textDecorationColor: (marks.textDecorationColor ?? null) as UnwrappedRun['textDecorationColor'],
-      textDecorationSkipInk: (marks.textDecorationSkipInk ?? null) as UnwrappedRun['textDecorationSkipInk'],
+      textDecorationStyle: (marks.textDecorationStyle ??
+        null) as UnwrappedRun['textDecorationStyle'],
+      textDecorationOffset: (marks.textDecorationOffset ??
+        null) as UnwrappedRun['textDecorationOffset'],
+      textDecorationThickness: (marks.textDecorationThickness ??
+        null) as UnwrappedRun['textDecorationThickness'],
+      textDecorationColor: (marks.textDecorationColor ??
+        null) as UnwrappedRun['textDecorationColor'],
+      textDecorationSkipInk: (marks.textDecorationSkipInk ??
+        null) as UnwrappedRun['textDecorationSkipInk'],
       hyperlink: (marks.hyperlink ?? null) as UnwrappedRun['hyperlink'],
       pmStart,
       pmEnd,

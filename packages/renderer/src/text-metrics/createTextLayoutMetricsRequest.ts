@@ -98,10 +98,7 @@ export function createTextLayoutMetricsRequest(
         // Structural failures must exhaust the shared geometry-pass ledger as
         // well. It is byte-shaped today, so one byte beyond its ceiling is the
         // deterministic sentinel for "this request was not admitted".
-        admission?.admit(
-          input.nodeId,
-          MAX_SYNC_TEXT_MEASUREMENT_BYTES + 1,
-        );
+        admission?.admit(input.nodeId, MAX_SYNC_TEXT_MEASUREMENT_BYTES + 1);
         const observed =
           failure.kind === 'node-count'
             ? failure.observedNodes

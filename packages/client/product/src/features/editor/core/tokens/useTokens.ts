@@ -165,9 +165,17 @@ export function useTokenActions() {
 
       reorderTokenSets: (newOrder: string[]) =>
         transact('Reorder token sets', (store, mutation) => {
-          const before = captureValueSourceResolutions(doc, TOKEN_GEOMETRY_PROPAGATION);
+          const before = captureValueSourceResolutions(
+            doc,
+            TOKEN_GEOMETRY_PROPAGATION,
+          );
           assertMutationSucceeded(store.reorderSets(newOrder));
-          propagateChangedValueSources(doc, mutation, before, TOKEN_GEOMETRY_PROPAGATION);
+          propagateChangedValueSources(
+            doc,
+            mutation,
+            before,
+            TOKEN_GEOMETRY_PROPAGATION,
+          );
         }),
 
       setTokenSetStatus: (id: string, status: SetStatus) =>
@@ -587,9 +595,17 @@ export function useTokenActions() {
 
       setBaseFontSize: (value: number) =>
         transact('Change base font size', (store, mutation) => {
-          const before = captureValueSourceResolutions(doc, TOKEN_GEOMETRY_PROPAGATION);
+          const before = captureValueSourceResolutions(
+            doc,
+            TOKEN_GEOMETRY_PROPAGATION,
+          );
           store.setBaseFontSize(value);
-          propagateChangedValueSources(doc, mutation, before, TOKEN_GEOMETRY_PROPAGATION);
+          propagateChangedValueSources(
+            doc,
+            mutation,
+            before,
+            TOKEN_GEOMETRY_PROPAGATION,
+          );
         }),
     };
   }, [doc]);

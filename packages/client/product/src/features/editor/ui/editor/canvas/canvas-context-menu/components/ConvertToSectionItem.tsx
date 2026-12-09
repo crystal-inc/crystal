@@ -6,5 +6,9 @@ import { useCanvasContextMenu } from '../context/CanvasContextMenuContext';
 export function ConvertToSectionItem() {
   const { actions, meta } = useCanvasContextMenu();
   if (!meta.canConvertToSection) return null;
-  return <ContextMenu.Item onSelect={actions.convertToSection}>Convert to section</ContextMenu.Item>;
+  return (
+    <ContextMenu.Item onSelect={actions.convertToSection}>
+      Convert to section
+    </ContextMenu.Item>
+  );
 }

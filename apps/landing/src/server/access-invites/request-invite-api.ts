@@ -7,5 +7,9 @@ export function requestInviteApi(
   operation: InviteOperation,
   body: object,
 ) {
-  return postToLandingApi(`/auth/product-invites/public/${operation}`, body, request);
+  return postToLandingApi(
+    `/auth/product-invites/public/${operation}`,
+    body,
+    request,
+  );
 }

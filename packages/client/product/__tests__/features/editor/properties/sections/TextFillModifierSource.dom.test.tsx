@@ -75,8 +75,6 @@ describe('text Fill modifier readout', () => {
         .getByRole('button', { name: 'Alpha' })
         .getAttribute('aria-pressed'),
     ).toBe('true');
-    expect(
-      screen.getByRole('button', { name: 'Remove' }),
-    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Remove' })).toBeTruthy();
   });
 });

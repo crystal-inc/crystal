@@ -119,9 +119,9 @@ describe('Tokens panel — empty state', () => {
     expect(document.activeElement).toBe(
       screen.getByRole('button', { name: 'Back to token creation' }),
     );
-    expect(
-      screen.getByRole('tooltip', { hidden: true }).textContent,
-    ).toBe('Back to token creation');
+    expect(screen.getByRole('tooltip', { hidden: true }).textContent).toBe(
+      'Back to token creation',
+    );
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('tooltip', { hidden: true })).toBeNull();
     expect(screen.getByRole('region', { name: 'Token presets' })).toBeTruthy();

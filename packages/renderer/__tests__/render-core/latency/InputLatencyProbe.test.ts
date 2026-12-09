@@ -174,18 +174,24 @@ describe('InputLatencyProbe explicit visual identity lifecycle', () => {
     probe.markInput(input(7), 100, 0, 0, ownedCanvas);
 
     expect(
-      probe.onPresentedFrame({
-        ...input(8),
-        frameId: 43,
-        presentedAtMs: 6,
-      }, 116),
+      probe.onPresentedFrame(
+        {
+          ...input(8),
+          frameId: 43,
+          presentedAtMs: 6,
+        },
+        116,
+      ),
     ).toEqual([]);
     expect(
-      probe.onPresentedFrame({
-        ...input(7),
-        frameId: 44,
-        presentedAtMs: 8,
-      }, 118),
+      probe.onPresentedFrame(
+        {
+          ...input(7),
+          frameId: 44,
+          presentedAtMs: 8,
+        },
+        118,
+      ),
     ).toEqual([
       {
         kind: 'confirmed',
@@ -210,14 +216,26 @@ describe('InputLatencyProbe explicit visual identity lifecycle', () => {
 
     probe.markInput(input(8), 120, 0, 0, ownedCanvas);
     probe.markInput(input(9), 125, 0, 0, ownedCanvas);
-    expect(probe.onPresentedFrame({ ...input(9), frameId: 45, presentedAtMs: 1 }, 126))
-      .toEqual([expect.objectContaining({ kind: 'confirmed', inputSeq: 9 })]);
-    expect(probe.onPresentedFrame({ ...input(8), frameId: 46, presentedAtMs: 999 }, 1_000))
-      .toEqual([expect.objectContaining({ kind: 'confirmed', inputSeq: 8 })]);
+    expect(
+      probe.onPresentedFrame(
+        { ...input(9), frameId: 45, presentedAtMs: 1 },
+        126,
+      ),
+    ).toEqual([expect.objectContaining({ kind: 'confirmed', inputSeq: 9 })]);
+    expect(
+      probe.onPresentedFrame(
+        { ...input(8), frameId: 46, presentedAtMs: 999 },
+        1_000,
+      ),
+    ).toEqual([expect.objectContaining({ kind: 'confirmed', inputSeq: 8 })]);
 
     probe.markInput(input(10), 1_010, 0, 0, ownedCanvas);
-    expect(probe.onPresentedFrame({ ...input(10), frameId: 47, presentedAtMs: 8 }, 1_009))
-      .toEqual([{ kind: 'unsupported', ...input(10) }]);
+    expect(
+      probe.onPresentedFrame(
+        { ...input(10), frameId: 47, presentedAtMs: 8 },
+        1_009,
+      ),
+    ).toEqual([{ kind: 'unsupported', ...input(10) }]);
   });
 
   it('claims the latest frame identity and supersedes every older coalesced input', () => {
@@ -239,20 +257,31 @@ describe('InputLatencyProbe explicit visual identity lifecycle', () => {
     const probe = new InputLatencyProbe({ supportsPresentedFrames: true });
     probe.setEnabled(true);
     probe.markInput(input(7), 100, 0, 0, canvas());
-    expect(probe.claimLatestPendingIdentity({ inFlight: true })).toEqual(input(7));
+    expect(probe.claimLatestPendingIdentity({ inFlight: true })).toEqual(
+      input(7),
+    );
 
     // A later frame with no newer input carries no identity rather than
     // re-claiming the one already committed.
     expect(probe.claimLatestPendingIdentity({ inFlight: true })).toBeNull();
 
     probe.markInput(input(8), 110, 0, 0, canvas());
-    expect(probe.claimLatestPendingIdentity({ inFlight: true })).toEqual(input(8));
+    expect(probe.claimLatestPendingIdentity({ inFlight: true })).toEqual(
+      input(8),
+    );
     expect(probe.takeResolvedSamples()).toEqual([]);
 
     expect(
-      probe.onPresentedFrame({ ...input(7), frameId: 44, presentedAtMs: 9 }, 130),
+      probe.onPresentedFrame(
+        { ...input(7), frameId: 44, presentedAtMs: 9 },
+        130,
+      ),
     ).toEqual([
-      expect.objectContaining({ kind: 'confirmed', inputSeq: 7, receiptUpperBoundMs: 30 }),
+      expect.objectContaining({
+        kind: 'confirmed',
+        inputSeq: 7,
+        receiptUpperBoundMs: 30,
+      }),
     ]);
     expect(probe.onSuperseded(input(8))).toEqual([
       expect.objectContaining({ kind: 'superseded', inputSeq: 8 }),
@@ -310,10 +339,12 @@ describe('InputLatencyProbe explicit visual identity lifecycle', () => {
       expect.objectContaining({ kind: 'unsupported', inputSeq: 7 }),
       expect.objectContaining({ kind: 'unsupported', inputSeq: 8 }),
     ]);
-    expect(probe.onPresentedFrame(
-      { ...input(99), frameId: 44, presentedAtMs: 9 },
-      120,
-    )).toEqual([]);
+    expect(
+      probe.onPresentedFrame(
+        { ...input(99), frameId: 44, presentedAtMs: 9 },
+        120,
+      ),
+    ).toEqual([]);
     expect(probe.latestPendingIdentity()).toBeNull();
   });
 
@@ -362,18 +393,22 @@ describe('InputLatencyProbe explicit visual identity lifecycle', () => {
     probe.setEnabled(true);
     const ownedCanvas = canvas();
     probe.markInput(input(7), 100, 0, 0, ownedCanvas);
-    expect(probe.onFrame({
-      rendered: false,
-      tilesRerastered: 0,
-      nowMs: 111,
-      visualIdentity: null,
-    })).toEqual([{ kind: 'timed-out', ...input(7) }]);
+    expect(
+      probe.onFrame({
+        rendered: false,
+        tilesRerastered: 0,
+        nowMs: 111,
+        visualIdentity: null,
+      }),
+    ).toEqual([{ kind: 'timed-out', ...input(7) }]);
     expect(probe.takeResolvedSamples()).toEqual([]);
 
     probe.markInput(input(8), 112, 0, 0, ownedCanvas);
     vi.advanceTimersByTime(10);
     expect(wake).toHaveBeenCalledTimes(1);
-    expect(probe.takeResolvedSamples()).toEqual([{ kind: 'timed-out', ...input(8) }]);
+    expect(probe.takeResolvedSamples()).toEqual([
+      { kind: 'timed-out', ...input(8) },
+    ]);
     expect(probe.takeResolvedSamples()).toEqual([]);
   });
 

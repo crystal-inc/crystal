@@ -362,7 +362,13 @@ export function ColorPickerPopover({
     [displayOpacity, handleSolidChange],
   );
   const startSampling = (request = requestColorSample) => {
-    if (sampling || !request || displayPaint.type === 'image' || displayPaint.type === 'program') return;
+    if (
+      sampling ||
+      !request ||
+      displayPaint.type === 'image' ||
+      displayPaint.type === 'program'
+    )
+      return;
     cancelSampling.current?.();
     setSampling(true);
     let active = true;

@@ -17,7 +17,10 @@ export interface Requires {
 }
 
 const parse = (v: string): [number, number, number] => {
-  const [a = 0, b = 0, c = 0] = v.replace(/^[^\d]*/, '').split('.').map((n) => Number(n) || 0);
+  const [a = 0, b = 0, c = 0] = v
+    .replace(/^[^\d]*/, '')
+    .split('.')
+    .map((n) => Number(n) || 0);
   return [a, b, c];
 };
 
@@ -35,6 +38,12 @@ export function negotiate(
   sdkVersion: string = SDK_API_VERSION,
 ): { ok: boolean; missingCapabilities: Capability[]; versionOk: boolean } {
   const versionOk = gte(sdkVersion, requires.universal.replace('>=', ''));
-  const missingCapabilities = requires.capabilities.filter((c) => !profile.capabilities.has(c));
-  return { ok: versionOk && missingCapabilities.length === 0, missingCapabilities, versionOk };
+  const missingCapabilities = requires.capabilities.filter(
+    (c) => !profile.capabilities.has(c),
+  );
+  return {
+    ok: versionOk && missingCapabilities.length === 0,
+    missingCapabilities,
+    versionOk,
+  };
 }

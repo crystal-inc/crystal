@@ -315,7 +315,9 @@ describe('Settings navigation and account menu', () => {
         .hasAttribute('disabled'),
     ).toBe(true);
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy();
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Settings' }),
+    ).toBeTruthy();
   });
   it('refreshes the confirmed email on window focus while Crystal remains visible and the cache is fresh', async () => {
     window.history.replaceState(null, '', '/settings/profile');

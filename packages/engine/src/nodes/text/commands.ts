@@ -87,35 +87,53 @@ function nextDecoration(current: string, axis: 'underline' | 'strike'): string {
   // between paired states.
   if (axis === 'underline') {
     switch (current) {
-      case 'underline':        return 'none';
-      case 'strike':           return 'underline-strike';
-      case 'underline-strike': return 'strike';
-      default:                 return 'underline';
+      case 'underline':
+        return 'none';
+      case 'strike':
+        return 'underline-strike';
+      case 'underline-strike':
+        return 'strike';
+      default:
+        return 'underline';
     }
   }
   switch (current) {
-    case 'strike':           return 'none';
-    case 'underline':        return 'underline-strike';
-    case 'underline-strike': return 'underline';
-    default:                 return 'strike';
+    case 'strike':
+      return 'none';
+    case 'underline':
+      return 'underline-strike';
+    case 'underline-strike':
+      return 'underline';
+    default:
+      return 'strike';
   }
 }
 
 function currentDecoration(state: EditorState): string {
-  return (findActiveMark(state, textSchema.marks.textDecoration)?.attrs.value as string | undefined) ?? 'none';
+  return (
+    (findActiveMark(state, textSchema.marks.textDecoration)?.attrs.value as
+      | string
+      | undefined) ?? 'none'
+  );
 }
 
-export function toggleUnderline(fragmentResolver: TextBodyCommandTarget): Command {
+export function toggleUnderline(
+  fragmentResolver: TextBodyCommandTarget,
+): Command {
   return (state, dispatch, view) => {
     const next = nextDecoration(currentDecoration(state), 'underline');
-    return setMarkValue(fragmentResolver, textSchema.marks.textDecoration, { value: next })(state, dispatch, view);
+    return setMarkValue(fragmentResolver, textSchema.marks.textDecoration, {
+      value: next,
+    })(state, dispatch, view);
   };
 }
 
 export function toggleStrike(fragmentResolver: TextBodyCommandTarget): Command {
   return (state, dispatch, view) => {
     const next = nextDecoration(currentDecoration(state), 'strike');
-    return setMarkValue(fragmentResolver, textSchema.marks.textDecoration, { value: next })(state, dispatch, view);
+    return setMarkValue(fragmentResolver, textSchema.marks.textDecoration, {
+      value: next,
+    })(state, dispatch, view);
   };
 }
 

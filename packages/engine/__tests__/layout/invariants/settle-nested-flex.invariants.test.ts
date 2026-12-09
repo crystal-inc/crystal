@@ -23,7 +23,10 @@ interface TreeNode {
   readonly parent: number | null;
   readonly container: {
     readonly direction: 'horizontal' | 'vertical';
-    readonly sizing: { horizontal: FlexContainerSizing; vertical: FlexContainerSizing };
+    readonly sizing: {
+      horizontal: FlexContainerSizing;
+      vertical: FlexContainerSizing;
+    };
   } | null;
   readonly item: { horizontal: FlexItemSizing; vertical: FlexItemSizing };
   readonly box: Box;
@@ -38,8 +41,14 @@ const treeArbitrary = fc
     fc.record({
       parentPick: fc.nat(),
       isContainer: fc.boolean(),
-      direction: fc.constantFrom<'horizontal' | 'vertical'>('horizontal', 'vertical'),
-      sizing: fc.record({ horizontal: containerSizing, vertical: containerSizing }),
+      direction: fc.constantFrom<'horizontal' | 'vertical'>(
+        'horizontal',
+        'vertical',
+      ),
+      sizing: fc.record({
+        horizontal: containerSizing,
+        vertical: containerSizing,
+      }),
       item: fc.record({ horizontal: itemSizing, vertical: itemSizing }),
       width: size,
       height: size,
@@ -115,7 +124,9 @@ const bottomUpContainers = (nodes: readonly TreeNode[]): number[] =>
 
 /** The sweep the settler replaced: every container, bottom-up, until a full
  * pass moves nothing. */
-function referenceFixedPoint(nodes: readonly TreeNode[]): Map<number, Box> | null {
+function referenceFixedPoint(
+  nodes: readonly TreeNode[],
+): Map<number, Box> | null {
   const boxes = new Map(nodes.map((node, id) => [id, { ...node.box }]));
   const solve = solver(nodes, boxes);
   const order = bottomUpContainers(nodes);

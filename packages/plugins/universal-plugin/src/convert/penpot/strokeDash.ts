@@ -15,7 +15,8 @@ export interface PenpotDashResult {
   exact: boolean;
 }
 
-const approxEqual = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= tol;
+const approxEqual = (a: number, b: number, tol: number): boolean =>
+  Math.abs(a - b) <= tol;
 
 /**
  * Snap a neutral `dashPattern` (interval array) to the nearest Penpot preset.
@@ -41,7 +42,8 @@ export function neutralDashToPenpotStyle(
 
   // Dotted: a (near) zero-length "on" dash with a gap — Penpot renders round dots.
   if (approxEqual(on, 0, tol)) {
-    const exact = dashPattern.length === 2 && approxEqual(dashPattern[1]!, width * 2, tol);
+    const exact =
+      dashPattern.length === 2 && approxEqual(dashPattern[1]!, width * 2, tol);
     return { style: 'dotted', exact };
   }
 

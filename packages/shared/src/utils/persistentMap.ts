@@ -96,14 +96,20 @@ class MapSnapshot<K, V> implements ReadonlyMap<K, V> {
    * later iteration is a native one. */
   private flat: Map<K, V> | null = null;
 
-  constructor(base: ReadonlyMap<K, V>, changes: ReadonlyMap<K, Entry<V>>, size: number) {
+  constructor(
+    base: ReadonlyMap<K, V>,
+    changes: ReadonlyMap<K, Entry<V>>,
+    size: number,
+  ) {
     this.base = base;
     this.changes = changes;
     this.size = size;
   }
 
   get(key: K): V | undefined {
-    return this.flat ? this.flat.get(key) : lookup(this.base, this.changes, key);
+    return this.flat
+      ? this.flat.get(key)
+      : lookup(this.base, this.changes, key);
   }
 
   has(key: K): boolean {
@@ -112,8 +118,13 @@ class MapSnapshot<K, V> implements ReadonlyMap<K, V> {
     return entry ? !entry.removed : this.base.has(key);
   }
 
-  forEach(callback: (value: V, key: K, map: ReadonlyMap<K, V>) => void, thisArg?: unknown): void {
-    this.native().forEach((value, key) => callback.call(thisArg, value, key, this));
+  forEach(
+    callback: (value: V, key: K, map: ReadonlyMap<K, V>) => void,
+    thisArg?: unknown,
+  ): void {
+    this.native().forEach((value, key) =>
+      callback.call(thisArg, value, key, this),
+    );
   }
 
   entries(): MapIterator<[K, V]> {
@@ -146,17 +157,25 @@ class MapSnapshot<K, V> implements ReadonlyMap<K, V> {
   }
 }
 
-function lookup<K, V>(base: ReadonlyMap<K, V>, changes: ReadonlyMap<K, Entry<V>>, key: K): V | undefined {
+function lookup<K, V>(
+  base: ReadonlyMap<K, V>,
+  changes: ReadonlyMap<K, Entry<V>>,
+  key: K,
+): V | undefined {
   const entry = changes.get(key);
   if (!entry) return base.get(key);
   return entry.removed ? undefined : entry.value;
 }
 
-function* iterate<K, V>(base: ReadonlyMap<K, V>, changes: ReadonlyMap<K, Entry<V>>): Generator<[K, V], undefined, unknown> {
+function* iterate<K, V>(
+  base: ReadonlyMap<K, V>,
+  changes: ReadonlyMap<K, Entry<V>>,
+): Generator<[K, V], undefined, unknown> {
   for (const [key, value] of base) {
     const entry = changes.get(key);
     if (!entry) yield [key, value];
     else if (!entry.removed && !entry.moved) yield [key, entry.value];
   }
-  for (const [key, entry] of changes) if (!entry.removed && entry.moved) yield [key, entry.value];
+  for (const [key, entry] of changes)
+    if (!entry.removed && entry.moved) yield [key, entry.value];
 }

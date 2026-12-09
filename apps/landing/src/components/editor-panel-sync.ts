@@ -58,7 +58,9 @@ function syncLayers(
     if (item) {
       const selected = rect.id === selectedId;
       item.setAttribute('aria-selected', selected ? 'true' : 'false');
-      item.style.background = selected ? 'var(--panel-input-bg)' : 'transparent';
+      item.style.background = selected
+        ? 'var(--panel-input-bg)'
+        : 'transparent';
     }
     if (rect.name) {
       const label = row.querySelector<HTMLElement>('.whitespace-nowrap');
@@ -82,7 +84,11 @@ function setInput(input: Element | null, value: string): void {
 }
 
 /** The X/Y inputs carry no aria-label — only their `<label>X</label>`. */
-function inputByLabelText(scope: Element, doc: Document, text: string): Element | null {
+function inputByLabelText(
+  scope: Element,
+  doc: Document,
+  text: string,
+): Element | null {
   for (const label of scope.querySelectorAll('label')) {
     if (label.textContent?.trim() === text) {
       return label.htmlFor ? doc.getElementById(label.htmlFor) : null;
@@ -109,8 +115,14 @@ function syncInspector(
 
   setInput(inputByLabelText(aside, doc, 'X'), String(selected.labelX));
   setInput(inputByLabelText(aside, doc, 'Y'), String(selected.labelY));
-  setInput(aside.querySelector('input[aria-label="Width"]'), String(selected.labelW));
-  setInput(aside.querySelector('input[aria-label="Height"]'), String(selected.labelH));
+  setInput(
+    aside.querySelector('input[aria-label="Width"]'),
+    String(selected.labelW),
+  );
+  setInput(
+    aside.querySelector('input[aria-label="Height"]'),
+    String(selected.labelH),
+  );
   setInput(aside.querySelector('input[aria-label="Rotation"]'), '0');
   setInput(aside.querySelector('input[aria-label="Fill 1 opacity"]'), '100');
 
@@ -135,7 +147,11 @@ export function syncEditorPanels(
   fill: string,
 ): void {
   syncLayers(doc, rects, selectedId);
-  syncInspector(doc, rects.find((rect) => rect.id === selectedId) ?? null, fill);
+  syncInspector(
+    doc,
+    rects.find((rect) => rect.id === selectedId) ?? null,
+    fill,
+  );
 }
 
 /** The panel surfaces, for pointer routing: the playground must not draw
@@ -158,6 +174,7 @@ export function panelHitAt(
   // means no answer, not "everything is chrome".
   if (hit === doc.body || hit === doc.documentElement) return null;
   const row = hit.closest?.<HTMLElement>('[data-panel-rect-id]');
-  if (row) return { kind: 'layer-row', rectId: Number(row.dataset.panelRectId) };
+  if (row)
+    return { kind: 'layer-row', rectId: Number(row.dataset.panelRectId) };
   return { kind: 'panel' };
 }

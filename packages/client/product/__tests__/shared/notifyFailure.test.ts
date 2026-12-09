@@ -8,14 +8,15 @@ import { CrystalImportError } from '@/features/crystal-file/crystalImportReport'
 
 afterEach(clearAllToasts);
 
-it.each([
-  'Nie udało się otworzyć pliku.',
-])('shows English fallback text for an unexpected failure: %s', (message) => {
-  notifyFailure(new Error(message), 'Could not import this file.');
-  expect(getToastsSnapshot().at(-1)?.message).toBe(
-    'Could not import this file.',
-  );
-});
+it.each(['Nie udało się otworzyć pliku.'])(
+  'shows English fallback text for an unexpected failure: %s',
+  (message) => {
+    notifyFailure(new Error(message), 'Could not import this file.');
+    expect(getToastsSnapshot().at(-1)?.message).toBe(
+      'Could not import this file.',
+    );
+  },
+);
 
 it('uses owned Crystal copy without showing parser diagnostics', () => {
   const error = new CrystalImportError('parse', 'design.crystal has no pages');

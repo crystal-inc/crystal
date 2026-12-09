@@ -45,7 +45,10 @@ describe('getRotatedCornersWorld — characterization + skew', () => {
 
   it('keeps opposite sides parallel while adjacent sides stop meeting at a right angle', () => {
     const c = getRotatedCornersWorld(0, 0, 100, 100, 15, 25);
-    const side = (a: number, b: number) => ({ x: c[b]!.x - c[a]!.x, y: c[b]!.y - c[a]!.y });
+    const side = (a: number, b: number) => ({
+      x: c[b]!.x - c[a]!.x,
+      y: c[b]!.y - c[a]!.y,
+    });
     const cross = (p: { x: number; y: number }, q: { x: number; y: number }) =>
       p.x * q.y - p.y * q.x;
     const dot = (p: { x: number; y: number }, q: { x: number; y: number }) =>
@@ -88,11 +91,24 @@ function chain(middle: Partial<TransformComponent>) {
   });
   graph.addNode(root);
   const middleNode = createTestNode('frame', {
-    transform: { x: MID_X, y: MID_Y, width: MID_W, height: MID_H, rotation: 0, ...middle },
+    transform: {
+      x: MID_X,
+      y: MID_Y,
+      width: MID_W,
+      height: MID_H,
+      rotation: 0,
+      ...middle,
+    },
   });
   graph.addNode(middleNode, root.id);
   const leaf = createTestNode('rect', {
-    transform: { x: LEAF_X, y: LEAF_Y, width: LEAF_W, height: LEAF_H, rotation: 0 },
+    transform: {
+      x: LEAF_X,
+      y: LEAF_Y,
+      width: LEAF_W,
+      height: LEAF_H,
+      rotation: 0,
+    },
   });
   graph.addNode(leaf, middleNode.id);
   return { graph, rootId: root.id, middleId: middleNode.id, leafId: leaf.id };
@@ -111,7 +127,10 @@ describe('getNodeBoundsRelativeToAncestor', () => {
     // A quarter turn about the middle node's centre sends local (x, y) to
     // (cx − (y − cy), cy + (x − cx)): the leaf's extents swap, its leading edge
     // in x comes from its trailing edge in y, and the offset travels with it.
-    expect(bounds.x).toBeCloseTo(MID_X + MID_CX - (LEAF_Y + LEAF_H - MID_CY), 6);
+    expect(bounds.x).toBeCloseTo(
+      MID_X + MID_CX - (LEAF_Y + LEAF_H - MID_CY),
+      6,
+    );
     expect(bounds.y).toBeCloseTo(MID_Y + MID_CY + (LEAF_X - MID_CX), 6);
     expect(bounds.width).toBeCloseTo(LEAF_H, 6);
     expect(bounds.height).toBeCloseTo(LEAF_W, 6);
@@ -154,7 +173,10 @@ describe('getNodeBoundsRelativeToAncestor', () => {
     // widens by its own height times the shear and shortens by the cosine —
     // neither of which happens if the walk keeps ignoring the parent's skew.
     expect(bounds.x).toBeCloseTo(MID_X + LEAF_X + shear * (LEAF_Y - MID_CY), 6);
-    expect(bounds.y).toBeCloseTo(MID_Y + MID_CY + squash * (LEAF_Y - MID_CY), 6);
+    expect(bounds.y).toBeCloseTo(
+      MID_Y + MID_CY + squash * (LEAF_Y - MID_CY),
+      6,
+    );
     expect(bounds.width).toBeCloseTo(LEAF_W + LEAF_H * shear, 6);
     expect(bounds.height).toBeCloseTo(LEAF_H * squash, 6);
   });
@@ -194,7 +216,14 @@ describe('computeCombinedBounds — orientation comes from the WORLD transform',
   ) => {
     const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', {
-      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0, ...parent },
+      transform: {
+        x: 0,
+        y: 0,
+        width: 200,
+        height: 200,
+        rotation: 0,
+        ...parent,
+      },
     });
     graph.addNode(frame);
     const rect = createNode('rect', {
@@ -210,17 +239,26 @@ describe('computeCombinedBounds — orientation comes from the WORLD transform',
   // angles were measured against different axes.
   it('encloses a node whose skew comes entirely from an ancestor', () => {
     const { graph, id } = nested({ skew: 40 }, { x: 20, y: 30, skew: 0 });
-    expectClose(computeCombinedBounds(graph, new Set([id])), trueAabb(graph, id));
+    expectClose(
+      computeCombinedBounds(graph, new Set([id])),
+      trueAabb(graph, id),
+    );
   });
 
   it('encloses a node under a rotated ancestor', () => {
     const { graph, id } = nested({ rotation: 35 }, { x: 20, y: 30 });
-    expectClose(computeCombinedBounds(graph, new Set([id])), trueAabb(graph, id));
+    expectClose(
+      computeCombinedBounds(graph, new Set([id])),
+      trueAabb(graph, id),
+    );
   });
 
   it('encloses a node whose own skew sits under a rotated ancestor', () => {
     const { graph, id } = nested({ rotation: 25 }, { x: 20, y: 30, skew: 30 });
-    expectClose(computeCombinedBounds(graph, new Set([id])), trueAabb(graph, id));
+    expectClose(
+      computeCombinedBounds(graph, new Set([id])),
+      trueAabb(graph, id),
+    );
   });
 
   it('unions several nodes under one rotated ancestor', () => {

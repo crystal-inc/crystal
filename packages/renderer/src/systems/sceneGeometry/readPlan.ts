@@ -87,7 +87,9 @@ export function createPatchedGeometryViews(base: GeometryReadView) {
     string,
     { base: BaseNode; patch: LocalSceneComponentPatch; node: BaseNode }
   >();
-  return (patches: ReadonlyMap<string, LocalSceneComponentPatch>): GeometryReadView => ({
+  return (
+    patches: ReadonlyMap<string, LocalSceneComponentPatch>,
+  ): GeometryReadView => ({
     getNode(id) {
       const node = base.getNode(id);
       const patch = patches.get(id);
@@ -276,8 +278,11 @@ export function mergeDesiredGeometry(
           ? nodePatch.transform !== undefined &&
             isCurrentFlexFractionalTransform(desiredPatch)
           : isCurrentFlexFractionalTransform(currentPatch);
-      if (preserve === isCurrentFlexFractionalTransform(currentPatch) &&
-          geometryValueEqual(patch, currentPatch)) continue;
+      if (
+        preserve === isCurrentFlexFractionalTransform(currentPatch) &&
+        geometryValueEqual(patch, currentPatch)
+      )
+        continue;
       (result ??= new Map(current)).set(
         id,
         preserve ? markCurrentFlexFractionalTransform(patch) : patch,

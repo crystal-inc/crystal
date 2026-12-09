@@ -7,7 +7,10 @@ import {
   serializeBaseline,
   type BaselineRecord,
 } from '../../src/ci/baselineStore';
-import type { MeasuredPerfResult, UnavailablePerfResult } from '../../src/metrics/result';
+import type {
+  MeasuredPerfResult,
+  UnavailablePerfResult,
+} from '../../src/metrics/result';
 import { PERF_HARNESS_VERSION } from '../../src/version';
 
 const measured: MeasuredPerfResult = {
@@ -36,22 +39,35 @@ const unavailable: UnavailablePerfResult = {
   lowerIsBetter: true,
   value: null,
   unavailable: true,
-  reason: 'DirtyTracker.flush() is private inside RenderCoreCanvasEngine with no getter.',
+  reason:
+    'DirtyTracker.flush() is private inside RenderCoreCanvasEngine with no getter.',
 };
 
 describe('baseline store', () => {
   it('round-trips a record with no results', () => {
-    const record: BaselineRecord = { sha: 'abc123', harnessVersion: PERF_HARNESS_VERSION, results: [] };
+    const record: BaselineRecord = {
+      sha: 'abc123',
+      harnessVersion: PERF_HARNESS_VERSION,
+      results: [],
+    };
     expect(parseBaseline(serializeBaseline(record))).toEqual(record);
   });
 
   it('round-trips a measured result', () => {
-    const record: BaselineRecord = { sha: 'abc123', harnessVersion: PERF_HARNESS_VERSION, results: [measured] };
+    const record: BaselineRecord = {
+      sha: 'abc123',
+      harnessVersion: PERF_HARNESS_VERSION,
+      results: [measured],
+    };
     expect(parseBaseline(serializeBaseline(record))).toEqual(record);
   });
 
   it('round-trips an UNAVAILABLE result — value: null, unavailable: true, and reason all survive', () => {
-    const record: BaselineRecord = { sha: 'abc123', harnessVersion: PERF_HARNESS_VERSION, results: [unavailable] };
+    const record: BaselineRecord = {
+      sha: 'abc123',
+      harnessVersion: PERF_HARNESS_VERSION,
+      results: [unavailable],
+    };
     const roundTripped = parseBaseline(serializeBaseline(record));
     expect(roundTripped).toEqual(record);
     // Guards the exact shape a JSON/non-TS consumer depends on: value: null beside
@@ -72,7 +88,11 @@ describe('baseline store', () => {
   });
 
   it('serializes to stable, key-sorted JSON — object identity and key insertion order do not affect the output', () => {
-    const record: BaselineRecord = { sha: 'abc123', harnessVersion: PERF_HARNESS_VERSION, results: [measured, unavailable] };
+    const record: BaselineRecord = {
+      sha: 'abc123',
+      harnessVersion: PERF_HARNESS_VERSION,
+      results: [measured, unavailable],
+    };
 
     // A freshly constructed object, not the same reference, rules out a cache keyed on identity.
     expect(serializeBaseline({ ...record })).toBe(serializeBaseline(record));
@@ -97,7 +117,9 @@ describe('baseline store', () => {
       results: [measured],
     });
     expect(() => parseBaseline(stale)).toThrow(
-      new RegExp(`harness version ${PERF_HARNESS_VERSION + 1}.*version ${PERF_HARNESS_VERSION}`),
+      new RegExp(
+        `harness version ${PERF_HARNESS_VERSION + 1}.*version ${PERF_HARNESS_VERSION}`,
+      ),
     );
   });
 
@@ -105,15 +127,28 @@ describe('baseline store', () => {
   // added. A version-1 baseline must read as "no usable baseline", never as a diff that
   // would blame this harness change's count moves on the pull request under review.
   it('refuses every version-1 baseline', () => {
-    const v1 = serializeBaseline({ sha: 'abc123', harnessVersion: 1, results: [measured] });
+    const v1 = serializeBaseline({
+      sha: 'abc123',
+      harnessVersion: 1,
+      results: [measured],
+    });
     expect(() => parseBaseline(v1)).toThrow(/harness version 1/);
   });
 
   it('accepts a current record and rejects a missing baseline identity', () => {
-    const record: BaselineRecord = { sha: 'abc123', harnessVersion: PERF_HARNESS_VERSION, results: [measured] };
+    const record: BaselineRecord = {
+      sha: 'abc123',
+      harnessVersion: PERF_HARNESS_VERSION,
+      results: [measured],
+    };
     expect(parseBaseline(serializeBaseline(record))).toEqual(record);
-    const missingIdentity = JSON.stringify({ harnessVersion: PERF_HARNESS_VERSION, results: [] });
-    expect(() => parseBaseline(missingIdentity)).toThrow('missing string "sha"');
+    const missingIdentity = JSON.stringify({
+      harnessVersion: PERF_HARNESS_VERSION,
+      results: [],
+    });
+    expect(() => parseBaseline(missingIdentity)).toThrow(
+      'missing string "sha"',
+    );
   });
 
   it('computes the baseline path as baselines/<sha>.json', () => {
@@ -121,7 +156,10 @@ describe('baseline store', () => {
   });
 
   it('prefers the exact merge base', () => {
-    const found = findNearestBaseline(['a', 'b', 'c'], (s) => s === 'a' || s === 'c');
+    const found = findNearestBaseline(
+      ['a', 'b', 'c'],
+      (s) => s === 'a' || s === 'c',
+    );
     expect(found).toEqual({ sha: 'a', distance: 0 });
   });
 

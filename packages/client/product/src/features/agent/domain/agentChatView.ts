@@ -359,7 +359,11 @@ function changedLayerIds(
 
 function outcome(turn: AgentTimelineTurn): AiNotice | null {
   if (turn.phase === 'failed')
-    return agentTurnFailureNotice(turn.failureCode ?? 'internal', turn.usageLimitResetsAt, turn.failureMessage);
+    return agentTurnFailureNotice(
+      turn.failureCode ?? 'internal',
+      turn.usageLimitResetsAt,
+      turn.failureMessage,
+    );
   return null;
 }
 

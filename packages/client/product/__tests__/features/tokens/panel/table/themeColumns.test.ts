@@ -23,7 +23,12 @@ function store(): TokenStore {
   }
   return tokens;
 }
-function put(tokens: TokenStore, setId: string, path: string, type: TokenType = 'color') {
+function put(
+  tokens: TokenStore,
+  setId: string,
+  path: string,
+  type: TokenType = 'color',
+) {
   return setTestToken(tokens, setId, path, {
     name: path,
     type,
@@ -43,7 +48,11 @@ function theme(
   });
 }
 function rowsFor(tokens: TokenStore, themeIds: readonly string[]) {
-  tokens.addTokenThemeGroup({ id: 'mode', name: 'Mode', themeIds: [...themeIds] });
+  tokens.addTokenThemeGroup({
+    id: 'mode',
+    name: 'Mode',
+    themeIds: [...themeIds],
+  });
   const orderedSets = tokens
     .getSetOrder()
     .map((id) => tokens.getSet(id)!)
@@ -149,7 +158,9 @@ describe('deriveThemeColumnRows', () => {
     theme(tokens, 'a', { light: 'enabled', dark: 'enabled' });
     const rows = rowsFor(tokens, ['a']);
     expect(
-      tokens.getResolutionSnapshot({ themeOverrides: { mode: 'a' } }).flatContext.has('bg'),
+      tokens
+        .getResolutionSnapshot({ themeOverrides: { mode: 'a' } })
+        .flatContext.has('bg'),
     ).toBe(false);
     expect(rows).toEqual([]);
   });

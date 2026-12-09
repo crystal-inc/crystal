@@ -1,22 +1,22 @@
-import type { Frameworks } from "@wdio/types";
+import type { Frameworks } from '@wdio/types';
 
-import type { ExecutionContext } from "../../config/executionProfile.ts";
-import { clearActionTrace } from "../../harness/core/input/actionTrace.ts";
-import type { E2ETarget } from "../../harness/core/runtime/target.ts";
-import type { AutomationProfile } from "../../harness/core/runtime/automationProfile.ts";
+import type { ExecutionContext } from '../../config/executionProfile.ts';
+import { clearActionTrace } from '../../harness/core/input/actionTrace.ts';
+import type { E2ETarget } from '../../harness/core/runtime/target.ts';
+import type { AutomationProfile } from '../../harness/core/runtime/automationProfile.ts';
 import {
   capturesFailureVideo,
   collectFailureArtifacts,
   globalArtifactDriver,
   recordUnexpectedCollectionError,
   type FailureArtifactOptions,
-} from "./collector.ts";
+} from './collector.ts';
 import {
   artifactIdentity,
   type ArtifactTest,
   type FailureArtifactIdentity,
-} from "./identity.ts";
-import { clearArtifactErrors, clearLifecycleReport } from "./state.ts";
+} from './identity.ts';
+import { clearArtifactErrors, clearLifecycleReport } from './state.ts';
 
 interface FailureArtifactHooks {
   beforeTest(test: unknown, context: unknown): void;

@@ -209,75 +209,109 @@ it('lists local models and drives an on-device session without using the device 
   }
 });
 
-it.each([false, true])('waits for the exact paused turn to end before sending (model changed: %s)', async (switchModel) => {
-  const h = setup();
-  const next = { ...deviceModel, id: 'device:codex-cli:gpt-6.1-sol' };
-  let publishCancellation!: () => void;
-  const cancellation = new Promise<void>((resolve) => {
-    publishCancellation = resolve;
-  });
-  const event = (
-    seq: number,
-    payload: import('@repo/api-contracts').AgentSessionEventPayload,
-  ) => ({
-    seq,
-    turnId: 'turn-1',
-    sessionPath: [],
-    createdAt: localSummary.createdAt,
-    payload,
-  });
-  h.local.events.mockImplementation(async (_input, { signal }) =>
-    (async function* (): AsyncIterable<AgentSessionStreamItem> {
-      yield event(1, { kind: 'turn.queued', ordinal: 1, text: 'Original prompt', attachmentIds: [] });
-      yield event(2, { kind: 'turn.paused' });
-      yield { kind: 'caught-up', seq: 2 };
-      await cancellation;
-      if (signal.aborted) return;
-      yield event(3, { kind: 'turn.cancelled' });
-      if (!signal.aborted)
-        await new Promise<void>((resolve) =>
-          signal.addEventListener('abort', () => resolve(), { once: true }),
-        );
-    })(),
-  );
-  await h.service.createSession({ documentId: 'local-doc', model: deviceModel });
-  const release = h.service.timelines.subscribe('local-session', () => {});
-  try {
-    await vi.waitFor(() => expect(
-      h.service.timelines.getSnapshot('local-session').timeline.turns.at(-1)?.phase,
-    ).toBe('paused'));
-    const replacement = {
+it.each([false, true])(
+  'waits for the exact paused turn to end before sending (model changed: %s)',
+  async (switchModel) => {
+    const h = setup();
+    const next = { ...deviceModel, id: 'device:codex-cli:gpt-6.1-sol' };
+    let publishCancellation!: () => void;
+    const cancellation = new Promise<void>((resolve) => {
+      publishCancellation = resolve;
+    });
+    const event = (
+      seq: number,
+      payload: import('@repo/api-contracts').AgentSessionEventPayload,
+    ) => ({
+      seq,
+      turnId: 'turn-1',
+      sessionPath: [],
+      createdAt: localSummary.createdAt,
+      payload,
+    });
+    h.local.events.mockImplementation(async (_input, { signal }) =>
+      (async function* (): AsyncIterable<AgentSessionStreamItem> {
+        yield event(1, {
+          kind: 'turn.queued',
+          ordinal: 1,
+          text: 'Original prompt',
+          attachmentIds: [],
+        });
+        yield event(2, { kind: 'turn.paused' });
+        yield { kind: 'caught-up', seq: 2 };
+        await cancellation;
+        if (signal.aborted) return;
+        yield event(3, { kind: 'turn.cancelled' });
+        if (!signal.aborted)
+          await new Promise<void>((resolve) =>
+            signal.addEventListener('abort', () => resolve(), { once: true }),
+          );
+      })(),
+    );
+    await h.service.createSession({
       documentId: 'local-doc',
-      sessionId: 'local-session',
-      ...(switchModel ? { model: next } : {}),
-      text: 'Continue',
-      editorContext: { pageId: null, selectedIds: [] },
-    };
-    await expect(h.service.sendMessage({
-      ...replacement, replacePausedTurnId: 'another-turn',
-    })).rejects.toThrow('AGENT_TURN_ACTIVE');
-    expect(h.local.cancelTurn).not.toHaveBeenCalled();
+      model: deviceModel,
+    });
+    const release = h.service.timelines.subscribe('local-session', () => {});
+    try {
+      await vi.waitFor(() =>
+        expect(
+          h.service.timelines.getSnapshot('local-session').timeline.turns.at(-1)
+            ?.phase,
+        ).toBe('paused'),
+      );
+      const replacement = {
+        documentId: 'local-doc',
+        sessionId: 'local-session',
+        ...(switchModel ? { model: next } : {}),
+        text: 'Continue',
+        editorContext: { pageId: null, selectedIds: [] },
+      };
+      await expect(
+        h.service.sendMessage({
+          ...replacement,
+          replacePausedTurnId: 'another-turn',
+        }),
+      ).rejects.toThrow('AGENT_TURN_ACTIVE');
+      expect(h.local.cancelTurn).not.toHaveBeenCalled();
 
-    const sending = h.service.sendMessage({ ...replacement, replacePausedTurnId: 'turn-1' });
-    h.local.sendMessage.mockResolvedValue({ turnId: 'turn-2' });
-    await vi.waitFor(() => expect(h.local.cancelTurn).toHaveBeenCalledExactlyOnceWith({ turnId: 'turn-1' }));
-    expect(h.local.sendMessage).not.toHaveBeenCalled();
-    publishCancellation();
-    await sending;
-    expect(h.local.sendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      sessionId: 'local-session',
-      text: 'Continue',
-      ...(switchModel ? {
-        model: expect.objectContaining({ kind: 'device', offeringId: next.id }),
-      } : {}),
-    }));
-    if (!switchModel) expect(h.local.sendMessage.mock.calls[0]?.[0]).not.toHaveProperty('model');
-  } finally {
-    publishCancellation();
-    release();
-    h.service.dispose();
-  }
-});
+      const sending = h.service.sendMessage({
+        ...replacement,
+        replacePausedTurnId: 'turn-1',
+      });
+      h.local.sendMessage.mockResolvedValue({ turnId: 'turn-2' });
+      await vi.waitFor(() =>
+        expect(h.local.cancelTurn).toHaveBeenCalledExactlyOnceWith({
+          turnId: 'turn-1',
+        }),
+      );
+      expect(h.local.sendMessage).not.toHaveBeenCalled();
+      publishCancellation();
+      await sending;
+      expect(h.local.sendMessage).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          sessionId: 'local-session',
+          text: 'Continue',
+          ...(switchModel
+            ? {
+                model: expect.objectContaining({
+                  kind: 'device',
+                  offeringId: next.id,
+                }),
+              }
+            : {}),
+        }),
+      );
+      if (!switchModel)
+        expect(h.local.sendMessage.mock.calls[0]?.[0]).not.toHaveProperty(
+          'model',
+        );
+    } finally {
+      publishCancellation();
+      release();
+      h.service.dispose();
+    }
+  },
+);
 
 it('keeps hosted drafts while the same user works on a local document', async () => {
   const h = setup();
@@ -346,28 +380,31 @@ it('first hosted capture preserves the local conversation and its pending Stop',
 it.each([
   ['a helper without pause', new ORPCError('NOT_FOUND')],
   ['a helper that refuses pause', new ORPCError('AGENT_INPUT_INVALID')],
-])('Stop cancels the turn when %s answers the pause', async (_name, refusal) => {
-  const h = setup();
-  try {
-    await h.service.createSession({
-      documentId: 'local-doc',
-      model: deviceModel,
-    });
-    await h.service.sendMessage({
-      documentId: 'local-doc',
-      sessionId: 'local-session',
-      text: 'Original prompt',
-      editorContext: { pageId: null, selectedIds: [] },
-    });
-    h.local.pauseTurn.mockRejectedValueOnce(refusal);
-    await expect(h.service.pauseTurn!('turn-1')).resolves.toBe('requested');
-    expect(h.local.pauseTurn).toHaveBeenCalledOnce();
-    expect(h.local.cancelTurn).toHaveBeenCalledWith({ turnId: 'turn-1' });
-    expect(h.service.isStopping('turn-1')).toBe(true);
-  } finally {
-    h.service.dispose();
-  }
-});
+])(
+  'Stop cancels the turn when %s answers the pause',
+  async (_name, refusal) => {
+    const h = setup();
+    try {
+      await h.service.createSession({
+        documentId: 'local-doc',
+        model: deviceModel,
+      });
+      await h.service.sendMessage({
+        documentId: 'local-doc',
+        sessionId: 'local-session',
+        text: 'Original prompt',
+        editorContext: { pageId: null, selectedIds: [] },
+      });
+      h.local.pauseTurn.mockRejectedValueOnce(refusal);
+      await expect(h.service.pauseTurn!('turn-1')).resolves.toBe('requested');
+      expect(h.local.pauseTurn).toHaveBeenCalledOnce();
+      expect(h.local.cancelTurn).toHaveBeenCalledWith({ turnId: 'turn-1' });
+      expect(h.service.isStopping('turn-1')).toBe(true);
+    } finally {
+      h.service.dispose();
+    }
+  },
+);
 
 it('retiring a local document capture releases its failed Stop before replacement history opens', async () => {
   const h = setup();

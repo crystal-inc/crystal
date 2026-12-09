@@ -34,19 +34,23 @@ export interface DimensionCase {
 
 /** Every shape of a valid dimension source. */
 export const DIMENSION_CASES: readonly DimensionCase[] = [
-  { source: '10',     expectedPx: 10 },
-  { source: '10px',   expectedPx: 10 },
-  { source: '1rem',   expectedPx: 16 },
-  { source: '1em',    expectedPx: 16 },
+  { source: '10', expectedPx: 10 },
+  { source: '10px', expectedPx: 10 },
+  { source: '1rem', expectedPx: 16 },
+  { source: '1em', expectedPx: 16 },
   { source: '1.5rem', expectedPx: 24 },
-  { source: '50%',    expectedPx: 0.5 },
-  { source: '-5px',   expectedPx: -5 },
-  { source: '0',      expectedPx: 0 },
+  { source: '50%', expectedPx: 0.5 },
+  { source: '-5px', expectedPx: -5 },
+  { source: '0', expectedPx: 0 },
 ];
 
 /** Every token type that resolves through the dimension pipeline. */
 export const DIMENSION_FAMILY: readonly TokenType[] = [
-  'dimension', 'sizing', 'spacing',
-  'borderRadius', 'strokeWidth',
-  'fontSize', 'letterSpacing',
+  'dimension',
+  'sizing',
+  'spacing',
+  'borderRadius',
+  'strokeWidth',
+  'fontSize',
+  'letterSpacing',
 ];

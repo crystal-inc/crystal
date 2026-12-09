@@ -13,7 +13,11 @@ describe('decodePdfExportReport', () => {
     const report = decodePdfExportReport(
       JSON.stringify([
         { code: 'effect-rasterized', status: 'rasterized', node: 7 },
-        { code: 'stroke-alignment-approximated', status: 'approximated', node: 8 },
+        {
+          code: 'stroke-alignment-approximated',
+          status: 'approximated',
+          node: 8,
+        },
         { code: 'backdrop-unsupported', status: 'omitted', node: 9 },
         { code: 'effect-rasterization-failed', status: 'omitted', node: 10 },
         { code: 'instance-rasterized', status: 'rasterized', node: 11 },
@@ -22,12 +26,36 @@ describe('decodePdfExportReport', () => {
     );
 
     expect(report.outcomes).toEqual([
-      { kind: 'rasterized', nodeId: '7', reason: { code: 'effect-rasterized' } },
-      { kind: 'approximated', nodeId: '8', reason: { code: 'stroke-alignment-approximated' } },
-      { kind: 'omitted', nodeId: '9', reason: { code: 'backdrop-unsupported' } },
-      { kind: 'omitted', nodeId: '10', reason: { code: 'effect-rasterization-failed' } },
-      { kind: 'rasterized', nodeId: '11', reason: { code: 'instance-rasterized' } },
-      { kind: 'omitted', nodeId: '12', reason: { code: 'image-budget-rejected' } },
+      {
+        kind: 'rasterized',
+        nodeId: '7',
+        reason: { code: 'effect-rasterized' },
+      },
+      {
+        kind: 'approximated',
+        nodeId: '8',
+        reason: { code: 'stroke-alignment-approximated' },
+      },
+      {
+        kind: 'omitted',
+        nodeId: '9',
+        reason: { code: 'backdrop-unsupported' },
+      },
+      {
+        kind: 'omitted',
+        nodeId: '10',
+        reason: { code: 'effect-rasterization-failed' },
+      },
+      {
+        kind: 'rasterized',
+        nodeId: '11',
+        reason: { code: 'instance-rasterized' },
+      },
+      {
+        kind: 'omitted',
+        nodeId: '12',
+        reason: { code: 'image-budget-rejected' },
+      },
     ]);
   });
 
@@ -41,7 +69,10 @@ describe('decodePdfExportReport', () => {
       ]),
     );
 
-    expect(report.outcomes.map((outcome) => outcome.nodeId)).toEqual(['3', '1']);
+    expect(report.outcomes.map((outcome) => outcome.nodeId)).toEqual([
+      '3',
+      '1',
+    ]);
   });
 
   it('surfaces a code this build does not know instead of dropping it', () => {
@@ -49,17 +80,25 @@ describe('decodePdfExportReport', () => {
     // unsupported node with the raw code keeps the loss visible; silently
     // skipping the entry would make a newer renderer report LESS.
     const report = decodePdfExportReport(
-      JSON.stringify([{ code: 'some-future-loss', status: 'omitted', node: 4 }]),
+      JSON.stringify([
+        { code: 'some-future-loss', status: 'omitted', node: 4 },
+      ]),
     );
 
     expect(report.outcomes).toEqual([
-      { kind: 'omitted', nodeId: '4', reason: { code: 'unsupported-node', detail: 'some-future-loss' } },
+      {
+        kind: 'omitted',
+        nodeId: '4',
+        reason: { code: 'unsupported-node', detail: 'some-future-loss' },
+      },
     ]);
   });
 
   it('reads an unknown status as omitted rather than assuming it survived', () => {
     const report = decodePdfExportReport(
-      JSON.stringify([{ code: 'effect-rasterized', status: 'who-knows', node: 5 }]),
+      JSON.stringify([
+        { code: 'effect-rasterized', status: 'who-knows', node: 5 },
+      ]),
     );
 
     expect(report.outcomes[0]?.kind).toBe('omitted');
@@ -68,7 +107,13 @@ describe('decodePdfExportReport', () => {
   it('returns an empty report for anything it cannot read', () => {
     // A decoder that threw would let a reporting change break the export it
     // reports on.
-    for (const input of ['', 'not json', '{"not":"an array"}', '[42]', '[{"code":"x"}]']) {
+    for (const input of [
+      '',
+      'not json',
+      '{"not":"an array"}',
+      '[42]',
+      '[{"code":"x"}]',
+    ]) {
       expect(decodePdfExportReport(input).outcomes).toEqual([]);
     }
   });

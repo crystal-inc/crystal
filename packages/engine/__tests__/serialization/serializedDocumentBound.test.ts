@@ -24,7 +24,11 @@ describe('serialized scene document bound', () => {
   it('is a budget the canonical hasher accepts as a stated string bound', () => {
     expect(
       hashCanonicalJsonValue(
-        { serializedDocument: 'x'.repeat(CANONICAL_JSON_LIMITS.maxStringLength + 1) },
+        {
+          serializedDocument: 'x'.repeat(
+            CANONICAL_JSON_LIMITS.maxStringLength + 1,
+          ),
+        },
         { maxStringLength: NATIVE_SCENE_SERIALIZED_DOCUMENT_MAX_LENGTH },
       ),
     ).toMatch(/^sha256:[0-9a-f]{64}$/);

@@ -1,5 +1,9 @@
 import type { ExportDegradation } from '../../src/export';
-import { createIdGen, type DegradationKind, type SerializeContext } from '../../src/svg-export/context';
+import {
+  createIdGen,
+  type DegradationKind,
+  type SerializeContext,
+} from '../../src/svg-export/context';
 
 /** A recorded degradation plus the outcome `kind` the serializer would drain it
  *  to (`omitted` for a dropped feature, `approximated` for a still-drawn lossy
@@ -26,7 +30,9 @@ export function makeCtx(precision = 3): TestSerializeContext {
     precision,
     nextId: createIdGen(),
     addDegradation(code, detail, kind = 'omitted') {
-      degradations.push(detail === undefined ? { code, kind } : { code, detail, kind });
+      degradations.push(
+        detail === undefined ? { code, kind } : { code, detail, kind },
+      );
     },
     degradations,
   };

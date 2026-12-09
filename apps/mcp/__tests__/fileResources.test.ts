@@ -120,7 +120,11 @@ test('MCP exported PDF output becomes a file and a resource, never inline bytes'
             { type: 'text', text: '{"files":[]}' },
             {
               type: 'resource',
-              resource: { uri: 'crystal-export://Card.pdf', mimeType: 'application/pdf', blob: pdf },
+              resource: {
+                uri: 'crystal-export://Card.pdf',
+                mimeType: 'application/pdf',
+                blob: pdf,
+              },
             },
           ],
         };
@@ -129,14 +133,20 @@ test('MCP exported PDF output becomes a file and a resource, never inline bytes'
     directory,
   );
   const server = await createMcpServer(files.runtime, 'only', signal);
-  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const [clientTransport, serverTransport] =
+    InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);
   const client = new Client({ name: 'only', version: '1' });
   await client.connect(clientTransport);
   try {
-    const result = CallToolResultSchema.parse(await client.callTool({ name: 'capture' }));
+    const result = CallToolResultSchema.parse(
+      await client.callTool({ name: 'capture' }),
+    );
 
-    assert.equal(result.content.some((item) => item.type === 'resource'), false);
+    assert.equal(
+      result.content.some((item) => item.type === 'resource'),
+      false,
+    );
     const pathText = result.content.find(
       (item) => item.type === 'text' && item.text.startsWith('File: '),
     );

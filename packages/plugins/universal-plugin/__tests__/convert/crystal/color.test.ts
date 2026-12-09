@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { crystalRGBAToHex, hexToCrystalRGBA } from '../../../src/convert/crystal/color';
+import {
+  crystalRGBAToHex,
+  hexToCrystalRGBA,
+} from '../../../src/convert/crystal/color';
 import { InvalidPaintError } from '../../../src/paint';
 
 describe('hexToCrystalRGBA', () => {
@@ -29,7 +32,9 @@ describe('hexToCrystalRGBA', () => {
 
   it('rejects invalid hex colors', () => {
     for (const bad of ['red', '#12', '#1234567', '']) {
-      expect(() => hexToCrystalRGBA(bad), JSON.stringify(bad)).toThrow(InvalidPaintError);
+      expect(() => hexToCrystalRGBA(bad), JSON.stringify(bad)).toThrow(
+        InvalidPaintError,
+      );
     }
   });
 });
@@ -43,7 +48,9 @@ describe('crystalRGBAToHex', () => {
   });
 
   it('appends the alpha pair when a < 1 (0.5019 → 0x80)', () => {
-    expect(crystalRGBAToHex({ r: 0, g: 0, b: 0, a: 0x80 / 255 })).toBe('#00000080');
+    expect(crystalRGBAToHex({ r: 0, g: 0, b: 0, a: 0x80 / 255 })).toBe(
+      '#00000080',
+    );
   });
 
   it('is the inverse of hexToCrystalRGBA for a clean opaque hex', () => {

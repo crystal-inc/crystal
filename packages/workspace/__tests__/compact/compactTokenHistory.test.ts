@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { mergeYjsTextChanges } from '@repo/engine/history';
-import { attachCompactHistoryRecorder, CompactDocument, CompactHistoryTarget, CompactTokenMirror } from '@repo/engine/compact';
+import {
+  attachCompactHistoryRecorder,
+  CompactDocument,
+  CompactHistoryTarget,
+  CompactTokenMirror,
+} from '@repo/engine/compact';
 import { parseTokenId } from '@repo/engine/tokens';
 import { HistoryManager } from '../../src/history/HistoryManager';
 
@@ -11,11 +16,17 @@ describe('compact token history', () => {
     const mirror = new CompactTokenMirror(doc, { origin });
     let now = 0;
     const target = new CompactHistoryTarget(doc);
-    const history = new HistoryManager({ mergeText: mergeYjsTextChanges, target, now: () => (now += 1000) });
+    const history = new HistoryManager({
+      mergeText: mergeYjsTextChanges,
+      target,
+      now: () => (now += 1000),
+    });
     attachCompactHistoryRecorder(doc, {
       onBatch: (batch, change) => {
-        if (change.provenance.origin === history.origin) history.recordHistory(batch);
-        else if (change.provenance.origin === origin && batch.steps.length > 0) history.recordTracked(batch);
+        if (change.provenance.origin === history.origin)
+          history.recordHistory(batch);
+        else if (change.provenance.origin === origin && batch.steps.length > 0)
+          history.recordTracked(batch);
       },
     });
     const store = mirror.tokenStore;

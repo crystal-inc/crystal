@@ -61,11 +61,13 @@ describe('specialized work public request and terminal contract', () => {
       kind: 'canvas-generation',
       prompt: 'Design a launch page',
     });
-    expect(SpecializedWorkInvocationRequestSchema.parse({
-      invocationId: 'invocation-2',
-      kind: 'canvas-root-authoring',
-      prompt: 'Design the current page directly',
-    })).toEqual({
+    expect(
+      SpecializedWorkInvocationRequestSchema.parse({
+        invocationId: 'invocation-2',
+        kind: 'canvas-root-authoring',
+        prompt: 'Design the current page directly',
+      }),
+    ).toEqual({
       invocationId: 'invocation-2',
       kind: 'canvas-root-authoring',
       prompt: 'Design the current page directly',

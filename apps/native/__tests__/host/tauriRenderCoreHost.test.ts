@@ -646,7 +646,9 @@ it('keeps the legacy viewport record when the dev shell has no ordered camera de
   const invoke = vi.fn<TauriInvoke>((command, body) => {
     if (command === 'set_canvas_active') return Promise.resolve('7');
     if (command === 'frame_commit') {
-      const viewport = decodeFrame(body).find(({ tag }) => tag === FRAME_RECORD.SET_VIEWPORT);
+      const viewport = decodeFrame(body).find(
+        ({ tag }) => tag === FRAME_RECORD.SET_VIEWPORT,
+      );
       return Promise.resolve(viewport?.body.byteLength === 24 ? 0 : -24);
     }
     return Promise.resolve(0);
@@ -686,26 +688,42 @@ describe('createTauriRenderCoreHost — ordered camera', () => {
     const preview = requireCapability(host.cameraGesturePreview);
     const camera = [30, 20, 1.5, 960, 600, 2] as const;
     preview.acknowledge({
-      kind: 'drag', timeMs: 42, dragButton: 0, point: [200, 150],
-      bounds: [0, 0, 480, 300], camera,
+      kind: 'drag',
+      timeMs: 42,
+      dragButton: 0,
+      point: [200, 150],
+      bounds: [0, 0, 480, 300],
+      camera,
     });
     host.setViewport(...camera);
     host.render(0, 16);
     await flush();
-    const payload = invoke.mock.calls.find(([command]) => command === 'sync_camera_gesture')?.[1];
+    const payload = invoke.mock.calls.find(
+      ([command]) => command === 'sync_camera_gesture',
+    )?.[1];
     const viewport = theFrame(invoke)[0]!;
-    const view = new DataView(viewport.body.buffer, viewport.body.byteOffset, viewport.body.byteLength);
+    const view = new DataView(
+      viewport.body.buffer,
+      viewport.body.byteOffset,
+      viewport.body.byteLength,
+    );
     expect(view.byteLength).toBe(48);
     expect(view.getBigUint64(24, true)).toBe(1n);
     expect(view.getFloat64(32, true)).toBe(42);
     expect(view.getBigUint64(40, true)).toBe(7n);
-    expect(payload).toEqual(expect.objectContaining({ receipt: expect.objectContaining({ intent: 1 }) }));
+    expect(payload).toEqual(
+      expect.objectContaining({
+        receipt: expect.objectContaining({ intent: 1 }),
+      }),
+    );
     host.teardown();
   });
 
   it('offers the visible camera while the previous native commit is waiting', async () => {
     let acknowledge!: (status: number) => void;
-    const waiting = new Promise<number>((resolve) => { acknowledge = resolve; });
+    const waiting = new Promise<number>((resolve) => {
+      acknowledge = resolve;
+    });
     let commits = 0;
     const invoke = vi.fn<TauriInvoke>((command) => {
       if (command === 'set_canvas_active') return Promise.resolve('7');
@@ -721,7 +739,10 @@ describe('createTauriRenderCoreHost — ordered camera', () => {
     await flush();
     host.setViewport(10, 20, 1, 960, 600, 2);
     host.render(0, 16);
-    expect(invoke).not.toHaveBeenCalledWith('offer_camera_presentation', expect.anything());
+    expect(invoke).not.toHaveBeenCalledWith(
+      'offer_camera_presentation',
+      expect.anything(),
+    );
 
     host.setViewport(30, 20, 1.5, 960, 600, 2);
     host.render(16, 16);
@@ -735,17 +756,26 @@ describe('createTauriRenderCoreHost — ordered camera', () => {
 
     acknowledge(0);
     await flush();
-    const frames = invoke.mock.calls.filter(([command]) => command === 'frame_commit');
+    const frames = invoke.mock.calls.filter(
+      ([command]) => command === 'frame_commit',
+    );
     expect(frames).toHaveLength(2);
     const viewport = decodeFrame(frames[1]![1])[0]!;
     expect(f32s(viewport).slice(0, 6)).toEqual([30, 20, 1.5, 960, 600, 2]);
-    expect(new DataView(viewport.body.buffer, viewport.body.byteOffset).getBigUint64(24, true)).toBe(2n);
+    expect(
+      new DataView(viewport.body.buffer, viewport.body.byteOffset).getBigUint64(
+        24,
+        true,
+      ),
+    ).toBe(2n);
     host.teardown();
   });
 
   it('coalesces stamped viewports as an intact pose and intent', async () => {
     let unblock!: (status: number) => void;
-    const waiting = new Promise<number>((resolve) => { unblock = resolve; });
+    const waiting = new Promise<number>((resolve) => {
+      unblock = resolve;
+    });
     let commits = 0;
     const invoke = vi.fn<TauriInvoke>((command) => {
       if (command === 'set_canvas_active') return Promise.resolve('5:7');
@@ -763,15 +793,21 @@ describe('createTauriRenderCoreHost — ordered camera', () => {
     for (const x of [10, 20, 30]) {
       const camera = [x, 20, 1, 960, 600, 2] as const;
       preview.acknowledge({
-        kind: 'drag', timeMs: 100 + x, dragButton: x === 30 ? null : 0,
-        point: [x, 20], bounds: [0, 0, 480, 300], camera,
+        kind: 'drag',
+        timeMs: 100 + x,
+        dragButton: x === 30 ? null : 0,
+        point: [x, 20],
+        bounds: [0, 0, 480, 300],
+        camera,
       });
       host.setViewport(...camera);
       host.render(x, 16);
     }
     unblock(0);
     await flush();
-    const frames = invoke.mock.calls.filter(([command]) => command === 'frame_commit');
+    const frames = invoke.mock.calls.filter(
+      ([command]) => command === 'frame_commit',
+    );
     expect(frames).toHaveLength(2);
     const records = decodeFrame(frames[1]![1]);
     expect(records).toHaveLength(1);
@@ -786,7 +822,9 @@ describe('createTauriRenderCoreHost — ordered camera', () => {
 
   it('preserves the gesture cancellation between delayed camera acknowledgements', async () => {
     let release!: () => void;
-    const pending = new Promise<void>((resolve) => { release = resolve; });
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     let gestures = 0;
     const invoke = vi.fn<TauriInvoke>((command) => {
       if (command === 'set_canvas_active') return Promise.resolve('7');
@@ -801,14 +839,15 @@ describe('createTauriRenderCoreHost — ordered camera', () => {
     const preview = requireCapability(host.cameraGesturePreview);
     host.setCanvasActive(true);
     await flush();
-    const acknowledge = (timeMs: number) => preview.acknowledge({
-      kind: 'drag',
-      timeMs,
-      dragButton: 1,
-      point: [200, 150],
-      bounds: [0, 0, 480, 300],
-      camera: [timeMs, 20, 1, 960, 600, 2],
-    });
+    const acknowledge = (timeMs: number) =>
+      preview.acknowledge({
+        kind: 'drag',
+        timeMs,
+        dragButton: 1,
+        point: [200, 150],
+        bounds: [0, 0, 480, 300],
+        camera: [timeMs, 20, 1, 960, 600, 2],
+      });
 
     acknowledge(10);
     acknowledge(11);
@@ -822,10 +861,22 @@ describe('createTauriRenderCoreHost — ordered camera', () => {
       .filter(([command]) => command === 'sync_camera_gesture')
       .map(([, payload]) => payload);
     expect(updates).toEqual([
-      { owner: '7', cameraGeneration: 0, receipt: expect.objectContaining({ timeMs: 10, intent: 1 }) },
-      { owner: '7', cameraGeneration: 0, receipt: expect.objectContaining({ timeMs: 11, intent: 2 }) },
+      {
+        owner: '7',
+        cameraGeneration: 0,
+        receipt: expect.objectContaining({ timeMs: 10, intent: 1 }),
+      },
+      {
+        owner: '7',
+        cameraGeneration: 0,
+        receipt: expect.objectContaining({ timeMs: 11, intent: 2 }),
+      },
       { owner: '7', cameraGeneration: 0, receipt: null },
-      { owner: '7', cameraGeneration: 0, receipt: expect.objectContaining({ timeMs: 12, intent: 4 }) },
+      {
+        owner: '7',
+        cameraGeneration: 0,
+        receipt: expect.objectContaining({ timeMs: 12, intent: 4 }),
+      },
     ]);
     host.teardown();
   });
@@ -887,24 +938,42 @@ describe('createTauriRenderCoreHost — ordered camera', () => {
       camera: [0, 0, 1, 960, 600, 2],
     } as const;
     const end = { ...drag, timeMs: 2, dragButton: null } as const;
-    const wheel = { ...drag, kind: 'wheel', timeMs: 3, dragButton: null } as const;
+    const wheel = {
+      ...drag,
+      kind: 'wheel',
+      timeMs: 3,
+      dragButton: null,
+    } as const;
     preview.acknowledge(drag);
     preview.acknowledge(end);
     preview.acknowledge(wheel);
     release();
     await flush();
-    const receipts = invoke.mock.calls.filter(([cmd]) => cmd === 'sync_camera_gesture');
+    const receipts = invoke.mock.calls.filter(
+      ([cmd]) => cmd === 'sync_camera_gesture',
+    );
     expect(receipts).toEqual([
-      ['sync_camera_gesture', { owner: '7', cameraGeneration: 0, receipt: { ...drag, intent: 1 } }],
-      ['sync_camera_gesture', { owner: '7', cameraGeneration: 0, receipt: { ...end, intent: 2 } }],
-      ['sync_camera_gesture', { owner: '7', cameraGeneration: 0, receipt: { ...wheel, intent: 3 } }],
+      [
+        'sync_camera_gesture',
+        { owner: '7', cameraGeneration: 0, receipt: { ...drag, intent: 1 } },
+      ],
+      [
+        'sync_camera_gesture',
+        { owner: '7', cameraGeneration: 0, receipt: { ...end, intent: 2 } },
+      ],
+      [
+        'sync_camera_gesture',
+        { owner: '7', cameraGeneration: 0, receipt: { ...wheel, intent: 3 } },
+      ],
     ]);
     host.teardown();
   });
 
   it('waits for the replacement scene before offering new camera previews', async () => {
     let acceptReplacement!: (status: number) => void;
-    const replacement = new Promise<number>((resolve) => { acceptReplacement = resolve; });
+    const replacement = new Promise<number>((resolve) => {
+      acceptReplacement = resolve;
+    });
     const invoke = vi.fn<TauriInvoke>((command) => {
       if (command === 'set_canvas_active') return Promise.resolve('7');
       if (command === 'frame_commit') return replacement;
@@ -916,14 +985,15 @@ describe('createTauriRenderCoreHost — ordered camera', () => {
       textMeasurement: inertTextMeasurement(),
     });
     const preview = requireCapability(host.cameraGesturePreview);
-    const acknowledge = (timeMs: number) => preview.acknowledge({
-      kind: 'drag',
-      timeMs,
-      dragButton: 1,
-      point: [200, 150],
-      bounds: [0, 0, 480, 300],
-      camera: [timeMs, 20, 1, 960, 600, 2],
-    });
+    const acknowledge = (timeMs: number) =>
+      preview.acknowledge({
+        kind: 'drag',
+        timeMs,
+        dragButton: 1,
+        point: [200, 150],
+        bounds: [0, 0, 480, 300],
+        camera: [timeMs, 20, 1, 960, 600, 2],
+      });
     host.setCanvasActive(true);
     await flush();
     acknowledge(10);
@@ -945,29 +1015,55 @@ describe('createTauriRenderCoreHost — ordered camera', () => {
       expect.any(Uint8Array),
       { 'x-crystal-camera-generation': '2' },
     );
-    expect(invoke).not.toHaveBeenCalledWith('offer_camera_presentation', expect.anything());
-    expect(invoke.mock.calls.filter(([command]) => command === 'sync_camera_gesture')).toEqual([
-      ['sync_camera_gesture', { owner: '7', cameraGeneration: 0, receipt: expect.objectContaining({ timeMs: 10 }) }],
-      ['sync_camera_gesture', { owner: '7', cameraGeneration: 0, receipt: null }],
+    expect(invoke).not.toHaveBeenCalledWith(
+      'offer_camera_presentation',
+      expect.anything(),
+    );
+    expect(
+      invoke.mock.calls.filter(
+        ([command]) => command === 'sync_camera_gesture',
+      ),
+    ).toEqual([
+      [
+        'sync_camera_gesture',
+        {
+          owner: '7',
+          cameraGeneration: 0,
+          receipt: expect.objectContaining({ timeMs: 10 }),
+        },
+      ],
+      [
+        'sync_camera_gesture',
+        { owner: '7', cameraGeneration: 0, receipt: null },
+      ],
     ]);
 
     acceptReplacement(0);
     await expect(applied).resolves.toBe(0);
     acknowledge(30);
     await flush();
-    expect(invoke.mock.calls.filter(([command]) => command === 'sync_camera_gesture').at(-1)).toEqual([
+    expect(
+      invoke.mock.calls
+        .filter(([command]) => command === 'sync_camera_gesture')
+        .at(-1),
+    ).toEqual([
       'sync_camera_gesture',
-      { owner: '7', cameraGeneration: 2, receipt: expect.objectContaining({ timeMs: 30 }) },
+      {
+        owner: '7',
+        cameraGeneration: 2,
+        receipt: expect.objectContaining({ timeMs: 30 }),
+      },
     ]);
     host.teardown();
   });
-
 });
 
 describe('createTauriRenderCoreHost — frame scheduling', () => {
   it('sends the latest viewport over IPC while WebKit stops dispatching animation frames', () => {
     vi.useFakeTimers();
-    const webkitFrame = vi.fn<(callback: FrameRequestCallback) => number>().mockReturnValue(1);
+    const webkitFrame = vi
+      .fn<(callback: FrameRequestCallback) => number>()
+      .mockReturnValue(1);
     const cancelWebKitFrame = vi.fn();
     const page = { visibilityState: 'visible' };
     vi.stubGlobal('requestAnimationFrame', webkitFrame);
@@ -1942,7 +2038,9 @@ describe('createTauriRenderCoreHost — queue coalescing', () => {
    * A `frame_commit` carrying an incremental delta remains a barrier: dropping
    * or reordering one loses authored edits.
    */
-  function withBlockedQueue(onNativeQueueAdmission?: (sample: NativeQueueAdmission) => void) {
+  function withBlockedQueue(
+    onNativeQueueAdmission?: (sample: NativeQueueAdmission) => void,
+  ) {
     let release!: (value: unknown) => void;
     const blocked = new Promise((resolve) => {
       release = resolve;
@@ -1957,7 +2055,11 @@ describe('createTauriRenderCoreHost — queue coalescing', () => {
       }
       return Promise.resolve(cmd === 'frame_commit' ? 0 : undefined);
     });
-    const host = createTauriRenderCoreHost({ invoke, onNativeQueueAdmission, textMeasurement: inertTextMeasurement() });
+    const host = createTauriRenderCoreHost({
+      invoke,
+      onNativeQueueAdmission,
+      textMeasurement: inertTextMeasurement(),
+    });
     // Ship a frame that blocks the queue; everything after it waits behind.
     host.setViewport(0, 0, 1, 800, 600, 2);
     host.render(0, 16);
@@ -2111,17 +2213,20 @@ describe('createTauriRenderCoreHost — queue coalescing', () => {
 
   it('delivers the latest camera and shader pointer after a stall across mixed camera frames', async () => {
     const admissions: NativeQueueAdmission[] = [];
-    const { host, calls, release } = withBlockedQueue(sample => admissions.push(sample));
+    const { host, calls, release } = withBlockedQueue((sample) =>
+      admissions.push(sample),
+    );
     // A zoom anchored under the pointer can leave its world position unchanged.
     // Pan, zoom and chrome updates may therefore alternate frame layouts.
     for (let point = 1; point <= 100; point++) {
       host.setViewport(point, 0, 1, 800, 600, 2);
-      if (point % 2 === 1) requireCapability(host.setProgramPointer)(point, 0, 1);
+      if (point % 2 === 1)
+        requireCapability(host.setProgramPointer)(point, 0, 1);
       host.render(0, 16);
     }
-    expect(admissions.filter(s => s.hasCamera)).toHaveLength(101);
-    expect(admissions.filter(s => s.replacedCamera)).toHaveLength(99);
-    expect(Math.max(...admissions.map(s => s.depth))).toBe(2);
+    expect(admissions.filter((s) => s.hasCamera)).toHaveLength(101);
+    expect(admissions.filter((s) => s.replacedCamera)).toHaveLength(99);
+    expect(Math.max(...admissions.map((s) => s.depth))).toBe(2);
     expect(calls.filter(([cmd]) => cmd === 'frame_commit')).toHaveLength(1);
     const decodeReply = vi.spyOn(frameCodec, 'decodeFrameCommitReply');
     release(0);
@@ -2145,10 +2250,12 @@ describe('createTauriRenderCoreHost — queue coalescing', () => {
       const host = make((cmd, args) => {
         if (cmd !== 'frame_commit') return Promise.resolve(undefined);
         const x = f32s(decodeFrame(args)[0]!)[0]!;
-        return new Promise(resolve => setTimeout(() => {
-          applied.push(x);
-          resolve(0);
-        }, 17));
+        return new Promise((resolve) =>
+          setTimeout(() => {
+            applied.push(x);
+            resolve(0);
+          }, 17),
+        );
       });
       for (let x = 1; x <= 120; x++) {
         host.setViewport(x, 0, 1, 800, 600, 2);

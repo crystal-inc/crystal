@@ -25,14 +25,22 @@ describe('plugin UI document', () => {
   });
 
   it('keeps hostile markup inside the inner srcdoc attribute', () => {
-    const document = createPluginUiDocument('<img src=x onerror="</iframe><script>top.x=1</script>">', 'safe');
+    const document = createPluginUiDocument(
+      '<img src=x onerror="</iframe><script>top.x=1</script>">',
+      'safe',
+    );
 
     expect(document).not.toContain('</iframe><script>top.x=1</script>');
-    expect(document).toContain('&lt;/iframe&gt;&lt;script&gt;top.x=1&lt;/script&gt;');
+    expect(document).toContain(
+      '&lt;/iframe&gt;&lt;script&gt;top.x=1&lt;/script&gt;',
+    );
   });
 
   it('lets the outer relay load only the installed blob and data assets allowed by the inner policy', () => {
-    const document = createPluginUiDocument('<script src="blob:installed-script"></script>', 'assets');
+    const document = createPluginUiDocument(
+      '<script src="blob:installed-script"></script>',
+      'assets',
+    );
 
     expect(document.match(/script-src 'unsafe-inline' blob:/g)).toHaveLength(2);
     expect(document.match(/style-src 'unsafe-inline' blob:/g)).toHaveLength(2);

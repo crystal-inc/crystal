@@ -237,7 +237,9 @@ describe('modelPickerChoices', () => {
     expect(
       ids(
         modelPickerChoices([
-          model('sonnet[1m]', { displayName: 'Claude Sonnet 5.5 (1M context)' }),
+          model('sonnet[1m]', {
+            displayName: 'Claude Sonnet 5.5 (1M context)',
+          }),
           model('sonnet', { displayName: 'Claude Sonnet 5.5' }),
         ]),
       ),

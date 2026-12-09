@@ -306,17 +306,23 @@ describe('Tokens panel — Token Sets', () => {
       brandSets.getByRole('button', { name: /^brand$/, pressed: true }),
     ).toBeTruthy();
     const status = (name: string) =>
-      setsRegion().getByRole('button', { name: `Status of primitives: ${name}` });
+      setsRegion().getByRole('button', {
+        name: `Status of primitives: ${name}`,
+      });
 
     await user.click(status('Enabled'));
     expect(
-      screen.getByRole('menuitem', { name: 'Enabled' }).hasAttribute('disabled'),
+      screen
+        .getByRole('menuitem', { name: 'Enabled' })
+        .hasAttribute('disabled'),
     ).toBe(true);
     await user.click(await screen.findByRole('menuitem', { name: 'Disabled' }));
     await waitFor(() =>
       expect(doc.tokenStore.getTokenSetStatus('core')).toBe('disabled'),
     );
-    expect(setsRegion().queryByRole('textbox', { name: 'Set name' })).toBeNull();
+    expect(
+      setsRegion().queryByRole('textbox', { name: 'Set name' }),
+    ).toBeNull();
     expect(useActiveTokenSetStore.getState().pickedSetId).toBe('brand');
 
     await chooseSetStatus(user, 'primitives', 'Reference only');
@@ -326,17 +332,23 @@ describe('Tokens panel — Token Sets', () => {
     await waitFor(() =>
       expect(status('Reference only').textContent).toBe('Ref'),
     );
-    expect(setsRegion().queryByRole('textbox', { name: 'Set name' })).toBeNull();
+    expect(
+      setsRegion().queryByRole('textbox', { name: 'Set name' }),
+    ).toBeNull();
     expect(useActiveTokenSetStore.getState().pickedSetId).toBe('brand');
 
     await chooseSetStatus(user, 'primitives', 'Disabled');
     await waitFor(() =>
       expect(doc.tokenStore.getTokenSetStatus('core')).toBe('disabled'),
     );
-    expect(setsRegion().queryByRole('textbox', { name: 'Set name' })).toBeNull();
+    expect(
+      setsRegion().queryByRole('textbox', { name: 'Set name' }),
+    ).toBeNull();
     expect(useActiveTokenSetStore.getState().pickedSetId).toBe('brand');
 
-    await user.click(setsRegion().getByRole('button', { name: /^primitives$/ }));
+    await user.click(
+      setsRegion().getByRole('button', { name: /^primitives$/ }),
+    );
     expect(
       await screen.findByRole('table', { name: 'Tokens in core/primitives' }),
     ).toBeTruthy();

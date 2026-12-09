@@ -457,15 +457,29 @@ describe('device reconnect', () => {
     } as unknown as LocalAiHost;
     const api = {
       localAi: {
-        deviceChallenge: async () => ({ challengeId: 'challenge', bytes: 'bytes', expiresAtMs: 1 }),
+        deviceChallenge: async () => ({
+          challengeId: 'challenge',
+          bytes: 'bytes',
+          expiresAtMs: 1,
+        }),
         connect: async (_input: unknown, { signal }: { signal: AbortSignal }) =>
           (async function* () {
-            yield { kind: 'connected', connectionId: 'recovered', generation: 1 };
-            await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }));
+            yield {
+              kind: 'connected',
+              connectionId: 'recovered',
+              generation: 1,
+            };
+            await new Promise<void>((resolve) =>
+              signal.addEventListener('abort', () => resolve(), { once: true }),
+            );
           })(),
       },
     } as unknown as ApiClient;
-    const service = createAiExecutionService({ localHost: () => host, session, api });
+    const service = createAiExecutionService({
+      localHost: () => host,
+      session,
+      api,
+    });
     try {
       await service.connectDevice();
       await vi.advanceTimersByTimeAsync(20_000);

@@ -127,10 +127,7 @@ export class DeferredSceneUnits {
       if (node === undefined || node.parentId !== parentId) return;
       const children = graph.getChildIds(id);
       const size = whole ? subtreeSize(graph, id) : 0;
-      if (
-        !whole ||
-        (!unsplit && size > nodesPerFrame && children.length > 0)
-      ) {
+      if (!whole || (!unsplit && size > nodesPerFrame && children.length > 0)) {
         taken.push({ id, whole: false });
         nodes += 1;
         const at = this.order.indexOf(id);
@@ -181,7 +178,6 @@ export class DeferredSceneUnits {
     return taken;
   }
 }
-
 
 function subtreeSize(
   graph: Pick<SceneGraph, 'getChildIds'>,

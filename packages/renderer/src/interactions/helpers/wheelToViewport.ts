@@ -1,5 +1,10 @@
 import { zoomViewportToPoint, type ViewportState } from '@repo/engine/geometry';
-import { MAX_WHEEL_DELTA, PAN_SPEED, WHEEL_LINE_HEIGHT_PX, ZOOM_WHEEL_COEFF } from '../../config';
+import {
+  MAX_WHEEL_DELTA,
+  PAN_SPEED,
+  WHEEL_LINE_HEIGHT_PX,
+  ZOOM_WHEEL_COEFF,
+} from '../../config';
 
 /**
  * One wheel event, reduced to what the canvas camera reacts to. `zoom` is what
@@ -38,9 +43,17 @@ export function wheelToViewport(
     // pinch streams tiny deltas (smooth), a mouse notch sends a big one. Clamp
     // so a chunky notch can't overshoot while pinch stays continuous, then map
     // to an exponential factor. Anchored under the pointer.
-    const clamped = Math.max(-MAX_WHEEL_DELTA, Math.min(MAX_WHEEL_DELTA, deltaY));
+    const clamped = Math.max(
+      -MAX_WHEEL_DELTA,
+      Math.min(MAX_WHEEL_DELTA, deltaY),
+    );
     const factor = Math.pow(2, -clamped * ZOOM_WHEEL_COEFF);
-    return zoomViewportToPoint(viewport, pointer.x, pointer.y, viewport.scale * factor);
+    return zoomViewportToPoint(
+      viewport,
+      pointer.x,
+      pointer.y,
+      viewport.scale * factor,
+    );
   }
 
   if (wheel.horizontal) {
@@ -54,5 +67,8 @@ export function wheelToViewport(
   }
 
   // Two-finger scroll or scroll wheel → pan, scaled to keep up with the gesture.
-  return { x: viewport.x - deltaX * PAN_SPEED, y: viewport.y - deltaY * PAN_SPEED };
+  return {
+    x: viewport.x - deltaX * PAN_SPEED,
+    y: viewport.y - deltaY * PAN_SPEED,
+  };
 }

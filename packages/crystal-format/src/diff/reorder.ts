@@ -4,7 +4,10 @@
  * current relative order. Shared by the pure model applier and the Yjs writer so both
  * resolve an op to the same list.
  */
-export function reorderedSiblings(current: readonly string[], order: readonly string[]): string[] {
+export function reorderedSiblings(
+  current: readonly string[],
+  order: readonly string[],
+): string[] {
   const present = new Set(current);
   const kept: string[] = [];
   const placed = new Set<string>();
@@ -24,7 +27,10 @@ export function reorderedSiblings(current: readonly string[], order: readonly st
  * positions, read in target order. Every other id must move — and moving only those is the
  * fewest moves any reorder can make. O(n log n).
  */
-export function unmovedIds(current: readonly string[], target: readonly string[]): Set<string> {
+export function unmovedIds(
+  current: readonly string[],
+  target: readonly string[],
+): Set<string> {
   const position = new Map(current.map((id, index) => [id, index] as const));
   const sequence = target.map((id) => position.get(id) ?? -1);
   // tails[k] = index (into `sequence`) of the smallest tail of an increasing run of length k+1.
@@ -44,6 +50,11 @@ export function unmovedIds(current: readonly string[], target: readonly string[]
     tails[lo] = i;
   }
   const keep = new Set<string>();
-  for (let i = tails.length === 0 ? -1 : tails[tails.length - 1]!; i !== -1; i = previous[i]!) keep.add(target[i]!);
+  for (
+    let i = tails.length === 0 ? -1 : tails[tails.length - 1]!;
+    i !== -1;
+    i = previous[i]!
+  )
+    keep.add(target[i]!);
   return keep;
 }

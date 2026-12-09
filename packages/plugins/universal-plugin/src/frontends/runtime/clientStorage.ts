@@ -24,7 +24,9 @@ export class ClientStorageQuotaError extends Error {
   readonly byteLength: number;
   readonly limit: number;
   constructor(key: string, byteLength: number, limit: number) {
-    super(`clientStorage value for "${key}" is ${byteLength} bytes, over the ${limit}-byte per-value cap`);
+    super(
+      `clientStorage value for "${key}" is ${byteLength} bytes, over the ${limit}-byte per-value cap`,
+    );
     this.key = key;
     this.byteLength = byteLength;
     this.limit = limit;
@@ -54,7 +56,10 @@ function measureBytes(value: unknown): number {
 }
 
 /** Build the neutral {@link PluginClientStorage} over a {@link KVPort}. */
-export function createClientStorage(port: KVPort, opts: CreateClientStorageOptions = {}): PluginClientStorage {
+export function createClientStorage(
+  port: KVPort,
+  opts: CreateClientStorageOptions = {},
+): PluginClientStorage {
   const limit = opts.maxValueBytes ?? CLIENT_STORAGE_MAX_VALUE_BYTES;
   return {
     getAsync: (key) => port.get(key),

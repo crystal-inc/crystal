@@ -39,10 +39,16 @@ export function renameToken(
   newPath: string,
 ): TokenRenameResult {
   assertValidIdentityString(tokenId, 'token.id');
-  const preflight = preflightTokenRename(internals, tokenId, expectedPath, newPath);
+  const preflight = preflightTokenRename(
+    internals,
+    tokenId,
+    expectedPath,
+    newPath,
+  );
   if (!preflight.ok) return preflight;
   const location = getTokenLocation(internals, tokenId);
-  if (location.kind !== 'Found') return freezeResult({ ok: false, reason: 'StaleSource' });
+  if (location.kind !== 'Found')
+    return freezeResult({ ok: false, reason: 'StaleSource' });
   const handle = getTokenRecord(internals, tokenId, location.location.setId);
   transact(internals.ydoc, internals.origin, () => {
     handle?.record.set(TOKEN_PATH, newPath);
@@ -81,8 +87,11 @@ function renameTokensBatchInternal(
   assertValidIdentityString(setId, 'sets.id');
   for (const move of moves) assertValidIdentityString(move.tokenId, 'token.id');
   if (moves.length === 0) return freezeResult({ ok: true });
-  if (!internals.ySets.has(setId)) return freezeResult({ ok: false, reason: 'DestinationMissing' });
-  const sortedMoves = [...moves].sort((a, b) => compareCodeUnits(a.tokenId, b.tokenId));
+  if (!internals.ySets.has(setId))
+    return freezeResult({ ok: false, reason: 'DestinationMissing' });
+  const sortedMoves = [...moves].sort((a, b) =>
+    compareCodeUnits(a.tokenId, b.tokenId),
+  );
   const byId = new Map<TokenId, (typeof sortedMoves)[number]>();
   const byDestination = new Map<string, TokenId>();
   const records: Array<{
@@ -107,23 +116,29 @@ function renameTokensBatchInternal(
 
   for (const move of sortedMoves) {
     const location = getTokenLocation(internals, move.tokenId);
-    if (location.kind === 'Missing') return freezeResult({ ok: false, reason: 'Missing' });
+    if (location.kind === 'Missing')
+      return freezeResult({ ok: false, reason: 'Missing' });
     if (location.kind === 'TokenLocationConflict') {
       return freezeResult({ ok: false, reason: 'TokenLocationConflict' });
     }
-    if (location.location.setId !== setId || location.location.path !== move.expectedPath) {
+    if (
+      location.location.setId !== setId ||
+      location.location.path !== move.expectedPath
+    ) {
       return freezeResult({ ok: false, reason: 'StaleSource' });
     }
     const destination = getTokenAtPath(internals, setId, move.newPath);
     if (destination.kind === 'TokenNameConflict') {
-      const allOccupantsMoveAway = destination.conflictingIds.every((occupantId) => {
-        if (occupantId === move.tokenId) return true;
-        const occupantMove = byId.get(occupantId);
-        return (
-          occupantMove?.expectedPath === move.newPath &&
-          occupantMove.newPath !== occupantMove.expectedPath
-        );
-      });
+      const allOccupantsMoveAway = destination.conflictingIds.every(
+        (occupantId) => {
+          if (occupantId === move.tokenId) return true;
+          const occupantMove = byId.get(occupantId);
+          return (
+            occupantMove?.expectedPath === move.newPath &&
+            occupantMove.newPath !== occupantMove.expectedPath
+          );
+        },
+      );
       if (!allOccupantsMoveAway) {
         return tokenNameConflictFailure(destination.conflictingIds);
       }
@@ -145,7 +160,8 @@ function renameTokensBatchInternal(
 
   if (apply) {
     transact(internals.ydoc, internals.origin, () => {
-      for (const { record, newPath } of records) record.set(TOKEN_PATH, newPath);
+      for (const { record, newPath } of records)
+        record.set(TOKEN_PATH, newPath);
     });
   }
   return freezeResult({ ok: true });
@@ -161,14 +177,19 @@ export function preflightTokenRename(
   const validPath = invalidNameFailure(validateTokenPath(newPath));
   if (validPath) return validPath;
   const location = getTokenLocation(internals, tokenId);
-  if (location.kind === 'Missing') return freezeResult({ ok: false, reason: 'Missing' });
+  if (location.kind === 'Missing')
+    return freezeResult({ ok: false, reason: 'Missing' });
   if (location.kind === 'TokenLocationConflict') {
     return freezeResult({ ok: false, reason: 'TokenLocationConflict' });
   }
   if (location.location.path !== expectedPath)
     return freezeResult({ ok: false, reason: 'StaleSource' });
   if (expectedPath === newPath) return freezeResult({ ok: true });
-  const destinationPath = getTokenAtPath(internals, location.location.setId, newPath);
+  const destinationPath = getTokenAtPath(
+    internals,
+    location.location.setId,
+    newPath,
+  );
   if (destinationPath.kind === 'TokenNameConflict') {
     return tokenNameConflictFailure(destinationPath.conflictingIds);
   }

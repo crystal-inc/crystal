@@ -3,7 +3,10 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 
-import { confirmTokenFromMessage, waitForMessageTo } from '../../../services/authStack/mailpit.ts';
+import {
+  confirmTokenFromMessage,
+  waitForMessageTo,
+} from '../../../services/authStack/mailpit.ts';
 
 // The exact text the server mails (apps/server/src/features/auth/application/confirmation-mail.ts),
 // as a real Mailpit v1.31.0 instance returned it in the `Text` field.
@@ -18,13 +21,17 @@ test('confirmTokenFromMessage extracts the token from the confirmation link', ()
 });
 
 test('confirmTokenFromMessage ignores a link to a different page', () => {
-  const text = 'Reset your password: http://localhost:4173/auth/reset?token=AbC';
+  const text =
+    'Reset your password: http://localhost:4173/auth/reset?token=AbC';
   assert.equal(confirmTokenFromMessage(text, '/auth/confirm'), null);
 });
 
 test('confirmTokenFromMessage refuses a message with two confirmation links rather than guessing', () => {
   const link = 'http://localhost:4173/auth/confirm?token=';
-  assert.equal(confirmTokenFromMessage(`${link}A ${link}B`, '/auth/confirm'), null);
+  assert.equal(
+    confirmTokenFromMessage(`${link}A ${link}B`, '/auth/confirm'),
+    null,
+  );
 });
 
 test('confirmTokenFromMessage reads the one link a mail repeats for pasting', () => {
@@ -47,7 +54,9 @@ interface FakeMessage {
   readonly Text: string;
 }
 
-async function fakeMailpit(messages: FakeMessage[]): Promise<{ origin: string; server: Server }> {
+async function fakeMailpit(
+  messages: FakeMessage[],
+): Promise<{ origin: string; server: Server }> {
   const server = createServer((request, response) => {
     response.setHeader('content-type', 'application/json');
     if (request.url === '/api/v1/messages') {
@@ -62,13 +71,21 @@ async function fakeMailpit(messages: FakeMessage[]): Promise<{ origin: string; s
       );
       return;
     }
-    const found = messages.find(({ ID }) => request.url === `/api/v1/message/${ID}`);
+    const found = messages.find(
+      ({ ID }) => request.url === `/api/v1/message/${ID}`,
+    );
     if (found === undefined) {
       response.statusCode = 404;
       response.end('{}');
       return;
     }
-    response.end(JSON.stringify({ ID: found.ID, Subject: found.Subject, Text: found.Text }));
+    response.end(
+      JSON.stringify({
+        ID: found.ID,
+        Subject: found.Subject,
+        Text: found.Text,
+      }),
+    );
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
@@ -77,9 +94,24 @@ async function fakeMailpit(messages: FakeMessage[]): Promise<{ origin: string; s
 
 test('waitForMessageTo returns the message matching BOTH recipient and subject', async () => {
   const { origin, server } = await fakeMailpit([
-    { ID: 'a', to: 'other@crystal.test', Subject: 'Confirm your email address', Text: 'wrong recipient' },
-    { ID: 'b', to: 'me@crystal.test', Subject: 'Reset your password', Text: 'wrong subject' },
-    { ID: 'c', to: 'me@crystal.test', Subject: 'Confirm your email address', Text: 'the one' },
+    {
+      ID: 'a',
+      to: 'other@crystal.test',
+      Subject: 'Confirm your email address',
+      Text: 'wrong recipient',
+    },
+    {
+      ID: 'b',
+      to: 'me@crystal.test',
+      Subject: 'Reset your password',
+      Text: 'wrong subject',
+    },
+    {
+      ID: 'c',
+      to: 'me@crystal.test',
+      Subject: 'Confirm your email address',
+      Text: 'the one',
+    },
   ]);
   try {
     const message = await waitForMessageTo({
@@ -98,7 +130,13 @@ test('waitForMessageTo waits for a message that arrives later', async () => {
   const messages: FakeMessage[] = [];
   const { origin, server } = await fakeMailpit(messages);
   setTimeout(
-    () => messages.push({ ID: 'late', to: 'me@crystal.test', Subject: 'Confirm your email address', Text: 'late' }),
+    () =>
+      messages.push({
+        ID: 'late',
+        to: 'me@crystal.test',
+        Subject: 'Confirm your email address',
+        Text: 'late',
+      }),
     300,
   );
   try {
@@ -116,7 +154,12 @@ test('waitForMessageTo waits for a message that arrives later', async () => {
 
 test('waitForMessageTo times out with an error naming the recipient', async () => {
   const { origin, server } = await fakeMailpit([
-    { ID: 'a', to: 'other@crystal.test', Subject: 'Confirm your email address', Text: 'x' },
+    {
+      ID: 'a',
+      to: 'other@crystal.test',
+      Subject: 'Confirm your email address',
+      Text: 'x',
+    },
   ]);
   try {
     await assert.rejects(

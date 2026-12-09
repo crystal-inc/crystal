@@ -12,7 +12,12 @@
 import * as Y from 'yjs';
 import { deepClone } from '../utils/clone';
 import { shallowEqual } from '../utils/equality';
-import type { TokenThemeSetConfig, TokenSetStatus, TokenThemeGroup, TokenTheme } from './types';
+import type {
+  TokenThemeSetConfig,
+  TokenSetStatus,
+  TokenThemeGroup,
+  TokenTheme,
+} from './types';
 import type { PreparedPersistedTokenRecord } from './persistedToken';
 import {
   TOKEN_THEME_GROUP_THEME_IDS,
@@ -28,17 +33,22 @@ import {
   TOKEN_VALUE,
 } from './keys';
 
-export function buildTokenYMap(token: PreparedPersistedTokenRecord): Y.Map<unknown> {
+export function buildTokenYMap(
+  token: PreparedPersistedTokenRecord,
+): Y.Map<unknown> {
   const yVar = new Y.Map<unknown>();
   yVar.set(TOKEN_PATH, token.path);
   yVar.set(TOKEN_TYPE, token.type);
-  if (token.description !== undefined) yVar.set(TOKEN_DESCRIPTION, token.description);
+  if (token.description !== undefined)
+    yVar.set(TOKEN_DESCRIPTION, token.description);
   yVar.set(TOKEN_VALUE, token.value);
   return yVar;
 }
 
 /** A flat (`TOKENS_ROOT`) record: the token body plus its set membership. */
-export function buildFlatTokenYMap(token: PreparedPersistedTokenRecord): Y.Map<unknown> {
+export function buildFlatTokenYMap(
+  token: PreparedPersistedTokenRecord,
+): Y.Map<unknown> {
   const yToken = buildTokenYMap(token);
   yToken.set(TOKEN_SET_ID, token.setId);
   return yToken;
@@ -62,7 +72,10 @@ export function patchFlatTokenLocation(
  * incoming value differs from the current one. Preserves CRDT history on
  * unchanged fields and avoids bumping the Y.Map version for no-op edits.
  */
-export function patchTokenFields(yMap: Y.Map<unknown>, v: PreparedPersistedTokenRecord): void {
+export function patchTokenFields(
+  yMap: Y.Map<unknown>,
+  v: PreparedPersistedTokenRecord,
+): void {
   if (yMap.get(TOKEN_PATH) !== v.path) yMap.set(TOKEN_PATH, v.path);
   if (yMap.get(TOKEN_TYPE) !== v.type) yMap.set(TOKEN_TYPE, v.type);
   if (!shallowEqual(yMap.get(TOKEN_VALUE), v.value)) {
@@ -86,11 +99,16 @@ export function buildTokenThemeYMap(tokenTheme: TokenTheme): Y.Map<unknown> {
   yTokenTheme.set(SYS_NAME, tokenTheme.name);
   yTokenTheme.set(SYS_VERSION, 1);
   yTokenTheme.set(TOKEN_THEME_GROUP_ID, tokenTheme.groupId);
-  yTokenTheme.set(TOKEN_THEME_SET_STATUSES, deepClone(encodeTokenSetStatuses(tokenTheme.sets)));
+  yTokenTheme.set(
+    TOKEN_THEME_SET_STATUSES,
+    deepClone(encodeTokenSetStatuses(tokenTheme.sets)),
+  );
   return yTokenTheme;
 }
 
-export function buildTokenThemeGroupYMap(group: TokenThemeGroup): Y.Map<unknown> {
+export function buildTokenThemeGroupYMap(
+  group: TokenThemeGroup,
+): Y.Map<unknown> {
   const yGroup = new Y.Map<unknown>();
   yGroup.set(SYS_ID, group.id);
   yGroup.set(SYS_NAME, group.name);
@@ -117,7 +135,10 @@ export function writeSetStatuses(
   }
 }
 
-export function syncStringMap(target: Y.Map<string>, source: ReadonlyMap<string, string>): void {
+export function syncStringMap(
+  target: Y.Map<string>,
+  source: ReadonlyMap<string, string>,
+): void {
   for (const key of [...target.keys()]) {
     if (!source.has(key)) target.delete(key);
   }

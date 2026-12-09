@@ -17,17 +17,24 @@ function heapMb(): number {
 async function main(): Promise<void> {
   const { installGlobalJsdom } = await import('../src/env/installGlobalJsdom');
   await installGlobalJsdom();
-  const [{ WorkspaceDoc }, { populateModernBench }, { modernBenchResourceBundle }, fs] =
-    await Promise.all([
-      import('@repo/workspace'),
-      import('@repo/product/bench/modern'),
-      import('@repo/product/bench/modern-resources'),
-      import('node:fs'),
-    ]);
+  const [
+    { WorkspaceDoc },
+    { populateModernBench },
+    { modernBenchResourceBundle },
+    fs,
+  ] = await Promise.all([
+    import('@repo/workspace'),
+    import('@repo/product/bench/modern'),
+    import('@repo/product/bench/modern-resources'),
+    import('node:fs'),
+  ]);
   const asset = (path: string): Uint8Array =>
     new Uint8Array(
       fs.readFileSync(
-        new URL(`../../../packages/client/product/src/assets/${path}`, import.meta.url),
+        new URL(
+          `../../../packages/client/product/src/assets/${path}`,
+          import.meta.url,
+        ),
       ),
     );
   const before = heapMb();

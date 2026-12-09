@@ -33,7 +33,12 @@ describe('viewportPort', () => {
     port.focusBounds(['a', 'b']);
 
     await vi.waitFor(() => expect(focusBounds).toHaveBeenCalledTimes(1));
-    expect(focusBounds).toHaveBeenCalledWith({ x: 0, y: 0, width: 250, height: 150 });
+    expect(focusBounds).toHaveBeenCalledWith({
+      x: 0,
+      y: 0,
+      width: 250,
+      height: 150,
+    });
   });
 
   it('does not focus when no node resolves to bounds', async () => {
@@ -58,10 +63,18 @@ describe('viewportPort', () => {
     const port = createViewportPort(surface);
 
     port.setCenter(100, 100); // scale 1 → x = 400 - 100 = 300, y = 300 - 100 = 200
-    expect(useViewportStore.getState()).toMatchObject({ x: 300, y: 200, scale: 1 });
+    expect(useViewportStore.getState()).toMatchObject({
+      x: 300,
+      y: 200,
+      scale: 1,
+    });
 
     port.setZoom(2); // center (100,100) held → x = 400 - 200 = 200, y = 300 - 200 = 100
-    expect(useViewportStore.getState()).toMatchObject({ x: 200, y: 100, scale: 2 });
+    expect(useViewportStore.getState()).toMatchObject({
+      x: 200,
+      y: 100,
+      scale: 2,
+    });
     expect(port.getViewport()).toEqual({ x: 100, y: 100, zoom: 2 });
   });
 });

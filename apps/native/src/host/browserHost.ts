@@ -457,15 +457,15 @@ export function createNativeBrowserHost(
               ...(request.rootSelector
                 ? { root: { selector: request.rootSelector } }
                 : request.rootPath
-                ? {
-                    root: {
-                      path: request.rootPath,
-                      ...(request.rootTag !== undefined
-                        ? { tag: request.rootTag }
-                        : {}),
-                    },
-                  }
-                : {}),
+                  ? {
+                      root: {
+                        path: request.rootPath,
+                        ...(request.rootTag !== undefined
+                          ? { tag: request.rootTag }
+                          : {}),
+                      },
+                    }
+                  : {}),
             }),
             signal,
           ),

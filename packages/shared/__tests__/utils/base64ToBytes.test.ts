@@ -10,7 +10,10 @@ afterEach(() => {
 });
 
 it('decodes across chunk boundaries with and without padding on older WebViews', () => {
-  Object.defineProperty(Uint8Array, 'fromBase64', { value: undefined, configurable: true });
+  Object.defineProperty(Uint8Array, 'fromBase64', {
+    value: undefined,
+    configurable: true,
+  });
   const atob = vi.spyOn(globalThis, 'atob');
   const source = Uint8Array.from({ length: 60_000 }, (_, i) => (i * 7) % 256);
   for (const size of [0, 1, 2, 3, 24_575, 24_576, 24_577, 60_000]) {
@@ -18,7 +21,9 @@ it('decodes across chunk boundaries with and without padding on older WebViews',
     const encoded = Buffer.from(view).toString('base64');
     // Buffer comparison: deep-equality over 60k elements dominates the test's time.
     expect(Buffer.compare(base64ToBytes(encoded), view)).toBe(0);
-    expect(Buffer.compare(base64ToBytes(encoded.replace(/=+$/, '')), view)).toBe(0);
+    expect(
+      Buffer.compare(base64ToBytes(encoded.replace(/=+$/, '')), view),
+    ).toBe(0);
   }
   // The intermediate binary string stays bounded instead of spanning the payload.
   atob.mockClear();
@@ -30,7 +35,10 @@ it('decodes across chunk boundaries with and without padding on older WebViews',
 
 it('uses the native decoder when the runtime has one', () => {
   const fromBase64 = vi.fn(() => new Uint8Array([1, 2, 3]));
-  Object.defineProperty(Uint8Array, 'fromBase64', { value: fromBase64, configurable: true });
+  Object.defineProperty(Uint8Array, 'fromBase64', {
+    value: fromBase64,
+    configurable: true,
+  });
   expect(base64ToBytes('AQID')).toEqual(new Uint8Array([1, 2, 3]));
   expect(fromBase64).toHaveBeenCalledWith('AQID');
 });

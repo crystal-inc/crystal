@@ -5,7 +5,6 @@ import { MarkdownContent } from '@/shared/markdown/MarkdownContent';
 afterEach(cleanup);
 
 describe('assistant message content', () => {
-
   it('renders only explicitly referenced artifacts, including during streaming', () => {
     const renderArtifact = (reference: string, alt: string) =>
       reference === 'artifact:chosen' ? (

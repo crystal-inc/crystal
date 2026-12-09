@@ -1,7 +1,10 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, screen, waitFor, act, cleanup } from '@testing-library/react';
 import { Toaster } from '@repo/ui-kit/feedback/Toaster';
-import { clearAllToasts, getToastsSnapshot } from '@repo/ui-kit/feedback/notify';
+import {
+  clearAllToasts,
+  getToastsSnapshot,
+} from '@repo/ui-kit/feedback/notify';
 import type { NotifyHandle } from '@crystal/universal-plugin/session';
 import { createNotifyPort } from '@/features/plugin-host/core/ports/notifyPort';
 
@@ -21,12 +24,16 @@ describe('plugin notify port → shared Toaster', () => {
     });
 
     const message = await screen.findByText('Hello from a plugin');
-    expect(message.closest('[aria-live]')?.getAttribute('aria-live')).toBe('polite');
+    expect(message.closest('[aria-live]')?.getAttribute('aria-live')).toBe(
+      'polite',
+    );
 
     act(() => {
       handle.cancel();
     });
-    await waitFor(() => expect(screen.queryByText('Hello from a plugin')).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByText('Hello from a plugin')).toBeNull(),
+    );
   });
 
   it('adapts the SDK error option to severity and uses one library announcement', async () => {
@@ -38,7 +45,9 @@ describe('plugin notify port → shared Toaster', () => {
       });
     });
     const message = await screen.findByText('Something went wrong');
-    expect(message.closest('[aria-live]')?.getAttribute('aria-live')).toBe('polite');
+    expect(message.closest('[aria-live]')?.getAttribute('aria-live')).toBe(
+      'polite',
+    );
     expect(screen.queryByRole('alert')).toBeNull();
     expect(getToastsSnapshot().at(-1)?.severity).toBe('error');
   });

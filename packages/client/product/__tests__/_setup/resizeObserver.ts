@@ -13,7 +13,10 @@ class NoopResizeObserver implements ResizeObserver {
   disconnect(): void {}
 }
 
-for (const target of [globalThis, typeof window !== 'undefined' ? window : undefined]) {
+for (const target of [
+  globalThis,
+  typeof window !== 'undefined' ? window : undefined,
+]) {
   if (!target) continue;
   Object.defineProperty(target, 'ResizeObserver', {
     value: NoopResizeObserver,

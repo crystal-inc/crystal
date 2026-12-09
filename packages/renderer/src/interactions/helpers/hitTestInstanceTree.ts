@@ -117,7 +117,12 @@ export function hitTestInstanceTree(
   outlineTolerance = 0,
   grabTolerance = 0,
 ): ResolvedSceneTarget | null {
-  const hit = findInstanceLayerHit(tree, worldPoint, outlineTolerance, grabTolerance);
+  const hit = findInstanceLayerHit(
+    tree,
+    worldPoint,
+    outlineTolerance,
+    grabTolerance,
+  );
   return hit?.layer ?? null;
 }
 

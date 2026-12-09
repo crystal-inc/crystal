@@ -158,8 +158,12 @@ describe('connectPageTabWorkSurfaceGeometry', () => {
 
       expect(frames.pending()).toBe(0);
       expect(onChange).toHaveBeenCalledTimes(4);
-      expect(ResizeObserverStub.instances[0]?.disconnect).toHaveBeenCalledOnce();
-      expect(ResizeObserverStub.instances[1]?.disconnect).toHaveBeenCalledOnce();
+      expect(
+        ResizeObserverStub.instances[0]?.disconnect,
+      ).toHaveBeenCalledOnce();
+      expect(
+        ResizeObserverStub.instances[1]?.disconnect,
+      ).toHaveBeenCalledOnce();
       expect(mutationObserver.disconnect).toHaveBeenCalledOnce();
     } finally {
       disconnect?.();
@@ -392,10 +396,7 @@ function Candidate() {
 function BridgeHarness({ showCandidate }: { showCandidate: boolean }) {
   return (
     <PageTabWorkSurfaceBridge canvasColor='#f7f7f7'>
-      <PageTabConnectedWorkSurfaceFrame
-        data-testid='frame'
-        leftInset={6}
-      />
+      <PageTabConnectedWorkSurfaceFrame data-testid='frame' leftInset={6} />
       {showCandidate ? <Candidate /> : null}
     </PageTabWorkSurfaceBridge>
   );

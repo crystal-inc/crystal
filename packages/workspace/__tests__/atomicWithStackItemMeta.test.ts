@@ -22,7 +22,12 @@ describe('atomicWithStackItemMeta', () => {
           parentId: null,
           components: {
             transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
-            appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+            appearance: {
+              opacity: 1,
+              visible: true,
+              locked: false,
+              blendMode: 'normal',
+            },
           },
         });
       },
@@ -51,7 +56,12 @@ describe('atomicWithStackItemMeta', () => {
       parentId: null,
       components: {
         transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
-        appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' as const },
+        appearance: {
+          opacity: 1,
+          visible: true,
+          locked: false,
+          blendMode: 'normal' as const,
+        },
       },
     });
 
@@ -67,7 +77,10 @@ describe('atomicWithStackItemMeta', () => {
     );
 
     const stack = doc.undo.undoEntries();
-    expect(stack.map((item) => item.meta.get('custom-key'))).toEqual([undefined, 'hello']);
+    expect(stack.map((item) => item.meta.get('custom-key'))).toEqual([
+      undefined,
+      'hello',
+    ]);
     expect(stack[1]!.meta.get('label')).toBe('tagged');
     await doc.destroy();
   });
@@ -79,7 +92,9 @@ describe('atomicWithStackItemMeta', () => {
     await atomicWithStackItemMeta(
       doc,
       'no-op',
-      () => { patchInvocations++; },
+      () => {
+        patchInvocations++;
+      },
       () => {
         // body intentionally writes nothing
       },
@@ -110,7 +125,12 @@ describe('atomicWithStackItemMeta', () => {
         parentId: null,
         components: {
           transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
-          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+          appearance: {
+            opacity: 1,
+            visible: true,
+            locked: false,
+            blendMode: 'normal',
+          },
         },
       });
     });
@@ -118,20 +138,30 @@ describe('atomicWithStackItemMeta', () => {
     // Enqueue our helper behind the predecessor. With the early-subscribe
     // bug, our listener would fire on the predecessor's stack-item-added
     // and stamp `tagged-mark` onto the WRONG stack item.
-    const tagged = atomicWithStackItemMeta(doc, 'tagged', (meta) => {
-      meta.set('tagged-mark', true);
-    }, () => {
-      page.sceneGraph.addNode({
-        id: 'tag',
-        type: 'rect',
-        name: 't',
-        parentId: null,
-        components: {
-          transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
-          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
-        },
-      });
-    });
+    const tagged = atomicWithStackItemMeta(
+      doc,
+      'tagged',
+      (meta) => {
+        meta.set('tagged-mark', true);
+      },
+      () => {
+        page.sceneGraph.addNode({
+          id: 'tag',
+          type: 'rect',
+          name: 't',
+          parentId: null,
+          components: {
+            transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
+            appearance: {
+              opacity: 1,
+              visible: true,
+              locked: false,
+              blendMode: 'normal',
+            },
+          },
+        });
+      },
+    );
 
     await Promise.all([predecessor, tagged]);
 
@@ -153,11 +183,16 @@ describe('atomicWithStackItemMeta', () => {
 
     // First call: empty body, so the listener was registered but never fired
     // — `finally` must unsubscribe it.
-    await atomicWithStackItemMeta(doc, 'first', (meta) => {
-      meta.set('first-mark', true);
-    }, () => {
-      // no writes
-    });
+    await atomicWithStackItemMeta(
+      doc,
+      'first',
+      (meta) => {
+        meta.set('first-mark', true);
+      },
+      () => {
+        // no writes
+      },
+    );
 
     // Second call: plain doc.atomic — must NOT carry meta from the
     // previous helper invocation.
@@ -169,7 +204,12 @@ describe('atomicWithStackItemMeta', () => {
         parentId: null,
         components: {
           transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
-          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+          appearance: {
+            opacity: 1,
+            visible: true,
+            locked: false,
+            blendMode: 'normal',
+          },
         },
       });
     });

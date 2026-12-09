@@ -139,7 +139,9 @@ describe('MacDownloadOptions', () => {
     await user.click(primary);
     await user.click(otherVersion);
     expect(disclosure?.open).toBe(true);
-    expect(screen.getByRole('link', { name: 'Download for Intel' })).toBe(intel);
+    expect(screen.getByRole('link', { name: 'Download for Intel' })).toBe(
+      intel,
+    );
     expect(intel.getAttribute('href')).toBe('/intel.dmg');
     await user.click(intel);
     expect(

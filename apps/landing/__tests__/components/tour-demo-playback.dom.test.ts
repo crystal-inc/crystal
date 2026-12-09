@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { connectTourDemo } from '../../src/components/tour-demo-playback';
 
-
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -9,7 +8,6 @@ afterEach(() => {
 });
 
 describe('tour demos with the captured product UI', () => {
-
   it('waits for the snapshot, cancels timers on unmount and shows a static result with reduced motion', () => {
     vi.useFakeTimers();
     let reduced = false;

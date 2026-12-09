@@ -7,7 +7,10 @@ import {
 } from '../../src/fonts/match-font-face';
 
 const range = (face: { range: FontWeightRange }) => face.range;
-const face = (name: string, min: number, max = min) => ({ name, range: [min, max] as const });
+const face = (name: string, min: number, max = min) => ({
+  name,
+  range: [min, max] as const,
+});
 
 describe('matchFontFace', () => {
   it('ranks face ranges, CSS middle weights and declaration ties', () => {

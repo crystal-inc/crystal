@@ -5,7 +5,9 @@ import test from 'node:test';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
-const FIXTURE = fileURLToPath(new URL('./_processGroupFixture.ts', import.meta.url));
+const FIXTURE = fileURLToPath(
+  new URL('./_processGroupFixture.ts', import.meta.url),
+);
 
 function groupAlive(pid: number): boolean {
   try {

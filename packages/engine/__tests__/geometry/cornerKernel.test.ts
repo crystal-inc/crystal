@@ -320,16 +320,28 @@ describe('roundedCornerVertices — smoothing', () => {
 
         // The corner reaches (1 + smoothing) setbacks along each edge.
         const reach = (1 + smoothing) * (radius / Math.tan(half));
-        expect(Math.hypot(onset.x, onset.y), `${label} onset reach`).toBeCloseTo(reach, 6);
-        expect(Math.hypot(outset.x, outset.y), `${label} outset reach`).toBeCloseTo(reach, 6);
+        expect(
+          Math.hypot(onset.x, onset.y),
+          `${label} onset reach`,
+        ).toBeCloseTo(reach, 6);
+        expect(
+          Math.hypot(outset.x, outset.y),
+          `${label} outset reach`,
+        ).toBeCloseTo(reach, 6);
 
         // Zero curvature: the control next to each straight edge is ON it.
-        const onsetControl = P(onset.x + onset.handleOut!.x, onset.y + onset.handleOut!.y);
+        const onsetControl = P(
+          onset.x + onset.handleOut!.x,
+          onset.y + onset.handleOut!.y,
+        );
         expect(
           onsetControl.x * eIn.y - onsetControl.y * eIn.x,
           `${label} onset control off its edge`,
         ).toBeCloseTo(0, 6);
-        const outsetControl = P(outset.x + outset.handleIn!.x, outset.y + outset.handleIn!.y);
+        const outsetControl = P(
+          outset.x + outset.handleIn!.x,
+          outset.y + outset.handleIn!.y,
+        );
         expect(
           outsetControl.x * eOut.y - outsetControl.y * eOut.x,
           `${label} outset control off its edge`,
@@ -338,15 +350,25 @@ describe('roundedCornerVertices — smoothing', () => {
         // The arc's ends lie on the circle of radius r inscribed tangent to
         // both edges — centred on the bisector at r / sin(α/2).
         const centre = P(0, radius / Math.sin(half));
-        const spoke = (v: PathVertex): Point => ({ x: v.x - centre.x, y: v.y - centre.y });
+        const spoke = (v: PathVertex): Point => ({
+          x: v.x - centre.x,
+          y: v.y - centre.y,
+        });
         const startSpoke = spoke(arcStart);
         const endSpoke = spoke(arcEnd);
-        expect(Math.hypot(startSpoke.x, startSpoke.y), `${label} arc start radius`).toBeCloseTo(radius, 6);
-        expect(Math.hypot(endSpoke.x, endSpoke.y), `${label} arc end radius`).toBeCloseTo(radius, 6);
+        expect(
+          Math.hypot(startSpoke.x, startSpoke.y),
+          `${label} arc start radius`,
+        ).toBeCloseTo(radius, 6);
+        expect(
+          Math.hypot(endSpoke.x, endSpoke.y),
+          `${label} arc end radius`,
+        ).toBeCloseTo(radius, 6);
 
         // Its handles are tangent to that circle (perpendicular to the spoke).
         expect(
-          startSpoke.x * arcStart.handleOut!.x + startSpoke.y * arcStart.handleOut!.y,
+          startSpoke.x * arcStart.handleOut!.x +
+            startSpoke.y * arcStart.handleOut!.y,
           `${label} arc start tangent`,
         ).toBeCloseTo(0, 6);
         expect(
@@ -361,11 +383,15 @@ describe('roundedCornerVertices — smoothing', () => {
             -1,
             Math.min(
               1,
-              (startSpoke.x * endSpoke.x + startSpoke.y * endSpoke.y) / (radius * radius),
+              (startSpoke.x * endSpoke.x + startSpoke.y * endSpoke.y) /
+                (radius * radius),
             ),
           ),
         );
-        expect(sweep, `${label} arc sweep`).toBeCloseTo((Math.PI - alpha) * (1 - smoothing), 6);
+        expect(sweep, `${label} arc sweep`).toBeCloseTo(
+          (Math.PI - alpha) * (1 - smoothing),
+          6,
+        );
 
         // And the whole corner is symmetric about the bisector (the +y axis).
         expect(onset.x, `${label} symmetry`).toBeCloseTo(-outset.x, 6);
@@ -496,9 +522,9 @@ describe('roundedCornerVertices — degenerate corners stay sharp', () => {
       smoothing: 0,
     })!;
     for (const smoothing of [Number.NaN, -1]) {
-      expect(
-        roundedCornerVertices({ ...base, radius: 10, smoothing }),
-      ).toEqual(reference);
+      expect(roundedCornerVertices({ ...base, radius: 10, smoothing })).toEqual(
+        reference,
+      );
     }
     expect(
       roundedCornerVertices({ ...base, radius: 10, smoothing: 5 }),
@@ -595,7 +621,9 @@ describe('roundContourCorners — a corner never outgrows its share of an edge',
       [1e-9, 1],
       [1e6, 7],
     ] as const) {
-      expect(shareOfEdge(100, near, far) + (100 - shareOfEdge(100, near, far))).toBe(100);
+      expect(
+        shareOfEdge(100, near, far) + (100 - shareOfEdge(100, near, far)),
+      ).toBe(100);
     }
 
     // It is the same rule the whole-ring allocator applies: a lone 100 on a
@@ -621,7 +649,9 @@ describe('roundContourCorners — a corner never outgrows its share of an edge',
     // Both top corners over their share of a 100-long edge that binds before
     // the 200-tall ones do: 30 and 90 split it 25 / 75.
     const tall: Point[] = [P(0, 0), P(100, 0), P(100, 200), P(0, 200)];
-    expect(contourCornerRadii(tall, [30, 90, 90, 30])).toEqual([25, 75, 75, 25]);
+    expect(contourCornerRadii(tall, [30, 90, 90, 30])).toEqual([
+      25, 75, 75, 25,
+    ]);
 
     // A zero-radius corner claims nothing, so its neighbour may take the WHOLE
     // edge they share — bounded only by the other edge each one sits on.

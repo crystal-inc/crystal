@@ -13,7 +13,11 @@ import { type Hex, InvalidPaintError, isValidHex } from './paint';
  */
 
 /** Neutral effect kind — mirrors `@repo/paint`'s `EffectType` by structure. */
-export type EffectType = 'dropShadow' | 'innerShadow' | 'blur' | 'backgroundBlur';
+export type EffectType =
+  | 'dropShadow'
+  | 'innerShadow'
+  | 'blur'
+  | 'backgroundBlur';
 
 /**
  * A neutral layer effect (shadow / blur). `color` / `offset` / `spread` are
@@ -34,6 +38,7 @@ export interface Effect {
  * color is only present on shadow kinds, so blur / backgroundBlur skip the check.
  */
 export function effect(o: Effect): Effect {
-  if (o.color !== undefined && !isValidHex(o.color)) throw new InvalidPaintError(`invalid hex color: "${o.color}"`);
+  if (o.color !== undefined && !isValidHex(o.color))
+    throw new InvalidPaintError(`invalid hex color: "${o.color}"`);
   return o;
 }

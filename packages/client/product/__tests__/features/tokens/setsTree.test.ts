@@ -20,8 +20,20 @@ describe('buildSetsTree', () => {
     ]);
     expect(tree).toEqual([
       { kind: 'folder', path: 'colors', label: 'colors', level: 0 },
-      { kind: 'leaf', setId: 'a', label: 'light', level: 1, parentPath: 'colors' },
-      { kind: 'leaf', setId: 'b', label: 'dark', level: 1, parentPath: 'colors' },
+      {
+        kind: 'leaf',
+        setId: 'a',
+        label: 'light',
+        level: 1,
+        parentPath: 'colors',
+      },
+      {
+        kind: 'leaf',
+        setId: 'b',
+        label: 'dark',
+        level: 1,
+        parentPath: 'colors',
+      },
     ]);
   });
 
@@ -32,13 +44,11 @@ describe('buildSetsTree', () => {
       { id: 'c', name: 'colors/dark' },
       { id: 'd', name: 'spacing' },
     ]);
-    expect(tree.map((n) => n.kind === 'leaf' ? `leaf:${n.setId}` : `folder:${n.path}`)).toEqual([
-      'leaf:a',
-      'folder:colors',
-      'leaf:b',
-      'leaf:c',
-      'leaf:d',
-    ]);
+    expect(
+      tree.map((n) =>
+        n.kind === 'leaf' ? `leaf:${n.setId}` : `folder:${n.path}`,
+      ),
+    ).toEqual(['leaf:a', 'folder:colors', 'leaf:b', 'leaf:c', 'leaf:d']);
   });
 
   it('deep nesting creates folders at each level', () => {
@@ -56,7 +66,9 @@ describe('buildSetsTree', () => {
       { id: 'b', name: 'ui/buttons/secondary' },
       { id: 'c', name: 'ui/inputs/text' },
     ]);
-    const folders = tree.filter((n) => n.kind === 'folder').map((n) => (n as { path: string }).path);
+    const folders = tree
+      .filter((n) => n.kind === 'folder')
+      .map((n) => (n as { path: string }).path);
     expect(folders).toEqual(['ui', 'ui/buttons', 'ui/inputs']);
   });
 
@@ -71,7 +83,13 @@ describe('buildSetsTree', () => {
     expect(tree).toEqual([
       { kind: 'leaf', setId: 'a', label: 'colors', level: 0, parentPath: '' },
       { kind: 'folder', path: 'colors', label: 'colors', level: 0 },
-      { kind: 'leaf', setId: 'b', label: 'light', level: 1, parentPath: 'colors' },
+      {
+        kind: 'leaf',
+        setId: 'b',
+        label: 'light',
+        level: 1,
+        parentPath: 'colors',
+      },
     ]);
   });
 });

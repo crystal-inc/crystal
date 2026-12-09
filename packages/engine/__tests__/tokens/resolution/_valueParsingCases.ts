@@ -153,7 +153,8 @@ export const CASE_GROUPS: readonly CaseGroup[] = [
         input: '50%',
         type: 'opacity',
         expect: { is: 0.5 },
-        because: 'a percent is a ratio, which is what makes it multiply cleanly',
+        because:
+          'a percent is a ratio, which is what makes it multiply cleanly',
       },
       { input: '100%', type: 'opacity', expect: { is: 1 } },
       { input: '0.5', type: 'opacity', expect: { is: 0.5 } },
@@ -191,7 +192,8 @@ export const CASE_GROUPS: readonly CaseGroup[] = [
         input: '16 px',
         type: 'spacing',
         expect: { fails: 'Invalid' },
-        because: 'a unit is glued to its number, or it is not that number\'s unit',
+        because:
+          "a unit is glued to its number, or it is not that number's unit",
       },
       {
         input: '16PX',
@@ -261,7 +263,8 @@ export const CASE_GROUPS: readonly CaseGroup[] = [
         input: '50% * 20px',
         type: 'spacing',
         expect: { is: 10 },
-        because: 'the ratio reading of a percent is what makes this mean anything',
+        because:
+          'the ratio reading of a percent is what makes this mean anything',
       },
       { input: '{dim.rem} + 8px', type: 'spacing', expect: { is: 24 } },
       {
@@ -278,7 +281,11 @@ export const CASE_GROUPS: readonly CaseGroup[] = [
         because: 'the expression whitelist is a security boundary',
       },
       { input: 'alert(1)', type: 'spacing', expect: { fails: 'Invalid' } },
-      { input: '{dim.missing} * 2', type: 'spacing', expect: { fails: 'Missing' } },
+      {
+        input: '{dim.missing} * 2',
+        type: 'spacing',
+        expect: { fails: 'Missing' },
+      },
       {
         input: '100% - 10',
         type: 'spacing',
@@ -415,21 +422,42 @@ export const CASE_GROUPS: readonly CaseGroup[] = [
         input: '#808080',
         type: 'color',
         modifier: { type: 'alpha', value: '0.5', space: 'srgb' },
-        expect: { is: { r: 0.5019607843137255, g: 0.5019607843137255, b: 0.5019607843137255, a: 0.5 } },
+        expect: {
+          is: {
+            r: 0.5019607843137255,
+            g: 0.5019607843137255,
+            b: 0.5019607843137255,
+            a: 0.5,
+          },
+        },
         because: 'alpha is the one modifier that sets a channel outright',
       },
       {
         input: '#808080',
         type: 'color',
         modifier: { type: 'alpha', value: '50%', space: 'srgb' },
-        expect: { is: { r: 0.5019607843137255, g: 0.5019607843137255, b: 0.5019607843137255, a: 0.5 } },
+        expect: {
+          is: {
+            r: 0.5019607843137255,
+            g: 0.5019607843137255,
+            b: 0.5019607843137255,
+            a: 0.5,
+          },
+        },
         because: 'a modifier amount is a value like any other, units included',
       },
       {
         input: '#808080',
         type: 'color',
         modifier: { type: 'alpha', value: '{dim.half}', space: 'srgb' },
-        expect: { is: { r: 0.5019607843137255, g: 0.5019607843137255, b: 0.5019607843137255, a: 0.5 } },
+        expect: {
+          is: {
+            r: 0.5019607843137255,
+            g: 0.5019607843137255,
+            b: 0.5019607843137255,
+            a: 0.5,
+          },
+        },
         because: 'and a reference like any other',
       },
       {
@@ -480,14 +508,28 @@ export const CASE_GROUPS: readonly CaseGroup[] = [
         input: '#808080',
         type: 'color',
         modifier: { type: 'alpha', value: '0', space: 'srgb' },
-        expect: { is: { r: 0.5019607843137255, g: 0.5019607843137255, b: 0.5019607843137255, a: 0 } },
+        expect: {
+          is: {
+            r: 0.5019607843137255,
+            g: 0.5019607843137255,
+            b: 0.5019607843137255,
+            a: 0,
+          },
+        },
         because: 'both ends of the range are legal — it is a closed interval',
       },
       {
         input: '#808080',
         type: 'color',
         modifier: { type: 'alpha', value: '1', space: 'srgb' },
-        expect: { is: { r: 0.5019607843137255, g: 0.5019607843137255, b: 0.5019607843137255, a: 1 } },
+        expect: {
+          is: {
+            r: 0.5019607843137255,
+            g: 0.5019607843137255,
+            b: 0.5019607843137255,
+            a: 1,
+          },
+        },
       },
       {
         input: '#ff0000',
@@ -506,7 +548,12 @@ export const CASE_GROUPS: readonly CaseGroup[] = [
       {
         input: '#ff0000',
         type: 'color',
-        modifier: { type: 'mix', value: '0.5', space: 'srgb', color: '{color.missing}' },
+        modifier: {
+          type: 'mix',
+          value: '0.5',
+          space: 'srgb',
+          color: '{color.missing}',
+        },
         expect: { fails: 'Invalid' },
         because: 'the colour being mixed IN is resolved too, and can fail',
       },
@@ -534,7 +581,8 @@ export const CASE_GROUPS: readonly CaseGroup[] = [
             letterSpacing: 0,
           },
         },
-        because: 'every part resolves independently, units and keywords included',
+        because:
+          'every part resolves independently, units and keywords included',
       },
       {
         input: 'typography, parts by reference',
@@ -651,7 +699,8 @@ export const CASE_GROUPS: readonly CaseGroup[] = [
         type: 'spacing',
         baseFontSize: 20,
         expect: { is: 28 },
-        because: 'the px term is untouched while the rem term follows the document',
+        because:
+          'the px term is untouched while the rem term follows the document',
       },
       {
         input: 'typography, a rem part',
@@ -673,7 +722,8 @@ export const CASE_GROUPS: readonly CaseGroup[] = [
             letterSpacing: 0,
           },
         },
-        because: 'a composite part resolves in the same document as anything else',
+        because:
+          'a composite part resolves in the same document as anything else',
       },
     ],
   },

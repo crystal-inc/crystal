@@ -381,9 +381,7 @@ function FileSwitcher({
 function useSwitcherTeamId(project: FileProject): TeamId | null {
   const currentTeam = useCurrentTeam({ enabled: !project });
   const teams = useTeams();
-  return (
-    project?.teamId ?? currentTeam.data?.id ?? teams.data?.[0]?.id ?? null
-  );
+  return project?.teamId ?? currentTeam.data?.id ?? teams.data?.[0]?.id ?? null;
 }
 
 /**
@@ -470,7 +468,11 @@ function SwitcherLocation({
 }) {
   const query: WorkspaceQuery =
     view.kind === 'project'
-      ? { kind: 'project', teamId: view.project.teamId, projectId: view.project.id }
+      ? {
+          kind: 'project',
+          teamId: view.project.teamId,
+          projectId: view.project.id,
+        }
       : { kind: 'drafts', userId };
   const collection = useWorkspaceCollection(query);
   const files =
@@ -614,4 +616,3 @@ function NewFileRow({
     </button>
   );
 }
-

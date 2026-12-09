@@ -4,8 +4,10 @@ import {
   type PreparedE2EAccount,
 } from './e2eAccount.ts';
 
-export interface NativeAccountLifecycleInput
-  extends Omit<PrepareE2EAccountInput, 'specs'> {
+export interface NativeAccountLifecycleInput extends Omit<
+  PrepareE2EAccountInput,
+  'specs'
+> {
   /**
    * Removes the packaged app's kept refresh token. The app runs under the worktree's persistent
    * development identifier, so its Keychain entry is the developer's, not the run's.

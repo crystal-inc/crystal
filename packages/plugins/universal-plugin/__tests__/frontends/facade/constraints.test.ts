@@ -1,7 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import { runFigmaPlugin } from '../../../src/frontends/facade/figma/figmaFacade';
 import { runPenpotPlugin } from '../../../src/frontends/facade/penpot/penpotFacade';
-import { nodeId, type NodeId, type NodeSnapshot, type Operation } from '../../../src/ir/operation';
+import {
+  nodeId,
+  type NodeId,
+  type NodeSnapshot,
+  type Operation,
+} from '../../../src/ir/operation';
 import type { Constraints } from '../../../src/constraints';
 import {
   figmaConstraintToNeutral,
@@ -30,7 +35,10 @@ function fakeBackend() {
 }
 
 const constraintsOps = (ops: Operation[]) =>
-  ops.filter((o): o is Extract<Operation, { kind: 'set-constraints' }> => o.kind === 'set-constraints');
+  ops.filter(
+    (o): o is Extract<Operation, { kind: 'set-constraints' }> =>
+      o.kind === 'set-constraints',
+  );
 
 describe('figma façade — constraints ⇄ neutral', () => {
   it('stages a set-constraints op with the neutral values (figma MAX/SCALE → max/scale)', async () => {
@@ -58,12 +66,15 @@ describe('penpot façade — per-axis constraints ⇄ neutral', () => {
     const { backend, committed } = fakeBackend();
     await runPenpotPlugin(backend, (penpot) => {
       const s = penpot.createRectangle();
-      s.constraintsHorizontal = 'right';   // → max
+      s.constraintsHorizontal = 'right'; // → max
       s.constraintsVertical = 'topbottom'; // → stretch
     });
     // The last set-constraints op carries both axes (each write emits the full pair).
     const ops = constraintsOps(committed[0]!.ops);
-    expect(ops.at(-1)?.value).toEqual({ horizontal: 'max', vertical: 'stretch' });
+    expect(ops.at(-1)?.value).toEqual({
+      horizontal: 'max',
+      vertical: 'stretch',
+    });
   });
 
   it('the getters read penpot enums back', async () => {
@@ -88,8 +99,12 @@ describe('neutral pivot is loss-free — figma value → crystal neutral → pen
 
   it('every neutral value survives a penpot per-axis round-trip', () => {
     for (const v of NEUTRAL_VALUES) {
-      expect(penpotHorizontalToNeutral(neutralConstraintToPenpotHorizontal(v))).toBe(v);
-      expect(penpotVerticalToNeutral(neutralConstraintToPenpotVertical(v))).toBe(v);
+      expect(
+        penpotHorizontalToNeutral(neutralConstraintToPenpotHorizontal(v)),
+      ).toBe(v);
+      expect(
+        penpotVerticalToNeutral(neutralConstraintToPenpotVertical(v)),
+      ).toBe(v);
     }
   });
 
@@ -99,7 +114,9 @@ describe('neutral pivot is loss-free — figma value → crystal neutral → pen
       horizontal: figmaConstraintToNeutral('STRETCH'),
       vertical: figmaConstraintToNeutral('MAX'),
     };
-    expect(neutralConstraintToPenpotHorizontal(neutral.horizontal)).toBe('leftright');
+    expect(neutralConstraintToPenpotHorizontal(neutral.horizontal)).toBe(
+      'leftright',
+    );
     expect(neutralConstraintToPenpotVertical(neutral.vertical)).toBe('bottom');
   });
 });

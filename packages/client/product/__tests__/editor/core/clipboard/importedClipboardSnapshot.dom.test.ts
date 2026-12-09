@@ -74,10 +74,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-async function editorFor(
-  workspaceId: string,
-  isCurrent = () => true,
-) {
+async function editorFor(workspaceId: string, isCurrent = () => true) {
   const doc = await WorkspaceDoc.createEphemeral({ workspaceId });
   documents.push(doc);
   const page = doc.getPages()[0]!;

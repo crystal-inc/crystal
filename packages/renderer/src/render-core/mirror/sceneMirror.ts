@@ -14,7 +14,11 @@
  */
 import { inheritInputLatencyHost } from '../latency/activeInputLatencyProbe';
 import type { RenderCoreHost } from '../RenderCoreHost';
-import { HEADER_FLAGS, HEADER_OFFSETS, HEADER_SIZE } from '../generated/deltaLayoutV2';
+import {
+  HEADER_FLAGS,
+  HEADER_OFFSETS,
+  HEADER_SIZE,
+} from '../generated/deltaLayoutV2';
 import { renderCoreCamera } from '../engine/RenderCoreViewportPublisher';
 
 /**
@@ -90,7 +94,8 @@ function deltaHeader(
   if (bytes.byteLength < HEADER_SIZE) return null;
   const view = new DataView(bytes);
   return {
-    bulk: (view.getUint16(HEADER_OFFSETS.flags, true) & HEADER_FLAGS.BULK) !== 0,
+    bulk:
+      (view.getUint16(HEADER_OFFSETS.flags, true) & HEADER_FLAGS.BULK) !== 0,
     wireVersion: view.getUint16(HEADER_OFFSETS.version, true),
   };
 }

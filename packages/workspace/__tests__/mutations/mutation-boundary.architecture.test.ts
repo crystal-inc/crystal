@@ -178,7 +178,10 @@ describe('mutation boundary architecture invariant', () => {
   it('installs the atomic runtime (`attachAtomic(`) only inside the workspace atomic/doc internals', () => {
     const found = violators(
       (e) => /\battachAtomic\(/.test(e.code),
-      ['packages/workspace/src/atomic/', 'packages/workspace/src/design-document/'],
+      [
+        'packages/workspace/src/atomic/',
+        'packages/workspace/src/design-document/',
+      ],
     );
     expect(found).toEqual([]);
   });

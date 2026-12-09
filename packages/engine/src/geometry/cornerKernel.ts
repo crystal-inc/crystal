@@ -240,7 +240,12 @@ export function roundedCornerVertices(spec: CornerSpec): PathVertex[] | null {
         x: -eIn.x * kappa,
         y: -eIn.y * kappa,
       }),
-      vertex(leaving.x, leaving.y, { x: -eOut.x * kappa, y: -eOut.y * kappa }, null),
+      vertex(
+        leaving.x,
+        leaving.y,
+        { x: -eOut.x * kappa, y: -eOut.y * kappa },
+        null,
+      ),
     ];
   }
 
@@ -338,7 +343,9 @@ function allocateContourEdges(
     const previous = points[(index + count - 1) % count]!;
     const current = points[index]!;
     const next = points[(index + 1) % count]!;
-    demands.push(cornerSetbackDemand(previous, current, next, radii[index] ?? 0));
+    demands.push(
+      cornerSetbackDemand(previous, current, next, radii[index] ?? 0),
+    );
     edgeLengths.push(Math.hypot(next.x - current.x, next.y - current.y));
   }
 

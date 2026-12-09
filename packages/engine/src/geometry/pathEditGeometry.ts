@@ -14,10 +14,7 @@
  */
 import type { PathComponent } from '../nodes';
 import { transformAffine, type Affine2D } from './affine';
-import {
-  contourVerticesFromAffine,
-  type WorldPoint,
-} from './contourGeometry';
+import { contourVerticesFromAffine, type WorldPoint } from './contourGeometry';
 
 /** One vertex's world geometry: anchor + the two optional handle endpoints. */
 export interface PathEditVertexWorld {

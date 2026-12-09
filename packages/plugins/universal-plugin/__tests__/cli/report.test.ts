@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { buildReports, formatReports, isBlockedEverywhere } from '../../src/cli/report';
+import {
+  buildReports,
+  formatReports,
+  isBlockedEverywhere,
+} from '../../src/cli/report';
 
 describe('buildReports', () => {
   it('produces one report per host in figma, crystal, penpot order', () => {
@@ -21,7 +25,9 @@ describe('buildReports', () => {
 
   it('isBlockedEverywhere lists methods unavailable on every host', () => {
     // node.autoLayoutGrid: figma map, crystal unavailable, penpot map → NOT blocked everywhere
-    expect(isBlockedEverywhere(buildReports(new Set(['node.autoLayoutGrid'])))).toEqual([]);
+    expect(
+      isBlockedEverywhere(buildReports(new Set(['node.autoLayoutGrid']))),
+    ).toEqual([]);
   });
 
   it('isBlockedEverywhere returns a method unavailable on every host', () => {
@@ -39,7 +45,10 @@ describe('buildReports', () => {
     const reports = buildReports(new Set(['node.remove', 'node.reparent']));
     for (const report of reports) {
       expect(report.unavailable).toEqual([]);
-      expect(report.entries.map((entry) => entry.support)).toEqual(['map', 'map']);
+      expect(report.entries.map((entry) => entry.support)).toEqual([
+        'map',
+        'map',
+      ]);
     }
   });
 

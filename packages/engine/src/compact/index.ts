@@ -22,8 +22,14 @@ export {
   type JournalEntry,
 } from './CompactDocument';
 export { jsonEqual } from '../utils/equality';
-export { CompactSceneGraph, type CompactSceneGraphOptions } from './CompactSceneGraph';
-export { CompactTextBodies, type CompactTextBodyHost } from './CompactTextBodies';
+export {
+  CompactSceneGraph,
+  type CompactSceneGraphOptions,
+} from './CompactSceneGraph';
+export {
+  CompactTextBodies,
+  type CompactTextBodyHost,
+} from './CompactTextBodies';
 export {
   attachCompactHistoryRecorder,
   compactHistorySteps,
@@ -43,4 +49,8 @@ export {
   ROW_ID,
   type CompactNodeProps,
 } from './nodeCodec';
-export { COMPACT_META_ENTITY, CompactTokenMirror, type CompactTokenMirrorOptions } from './CompactTokenMirror';
+export {
+  COMPACT_META_ENTITY,
+  CompactTokenMirror,
+  type CompactTokenMirrorOptions,
+} from './CompactTokenMirror';

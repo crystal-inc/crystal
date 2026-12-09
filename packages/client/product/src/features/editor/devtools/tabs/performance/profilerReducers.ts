@@ -174,7 +174,7 @@ export function frameWake(frame: ProfilerFrame): WakeAttribution {
 
 /** Does this sample carry fresh renderer work? Synchronous hosts render on the shell tick. */
 export function frameRendered(frame: ProfilerFrame): boolean {
-  return frame.nativeObservation?.core ?? (frame.rendered !== false);
+  return frame.nativeObservation?.core ?? frame.rendered !== false;
 }
 
 /** The frames in `frames` whose tick actually rendered. */
@@ -982,7 +982,11 @@ export function computeGpuReadout(
       if (!newest || timing.frameId >= newest.frameId) newest = timing;
     }
     const native = frame.snapshot.nativeGpu;
-    if (frame.nativeObservation?.gpu !== false && native && native.gpuMs !== null) {
+    if (
+      frame.nativeObservation?.gpu !== false &&
+      native &&
+      native.gpuMs !== null
+    ) {
       samples += 1;
       if (!newest || native.frameId >= newest.frameId) {
         newest = {

@@ -656,7 +656,8 @@ export function parseFrameMetrics(buf: ArrayBuffer): FrameMetricsSnapshot {
   const hasRetain = buf.byteLength >= 296; // through retainedTiles (the final f64 is not parsed)
   const hasResidual = buf.byteLength >= FRAME_METRICS_RESIDUAL_BYTES;
   const hasPrograms = buf.byteLength >= FRAME_METRICS_PROGRAM_BYTES;
-  const hasProgramDensity = buf.byteLength >= FRAME_METRICS_PROGRAM_DENSITY_BYTES;
+  const hasProgramDensity =
+    buf.byteLength >= FRAME_METRICS_PROGRAM_DENSITY_BYTES;
   const hasProgramPointer = buf.byteLength >= FRAME_METRICS_BYTES;
   return {
     frameType: view.getUint32(0, true),
@@ -698,8 +699,12 @@ export function parseFrameMetrics(buf: ArrayBuffer): FrameMetricsSnapshot {
     programLiveVisible: hasPrograms ? view.getUint32(328, true) : 0,
     programCompiles: hasPrograms ? view.getUint32(332, true) : 0,
     programEffectBakes: hasPrograms ? view.getUint32(336, true) : 0,
-    programEffectDensityReductions: hasProgramDensity ? view.getUint32(340, true) : 0,
-    programPointerLiveVisible: hasProgramPointer ? view.getUint32(344, true) : 0,
+    programEffectDensityReductions: hasProgramDensity
+      ? view.getUint32(340, true)
+      : 0,
+    programPointerLiveVisible: hasProgramPointer
+      ? view.getUint32(344, true)
+      : 0,
     imageUploads: view.getUint32(144, true),
     blankVisibleTiles: view.getUint32(148, true),
     blitStretchMilli: view.getUint32(152, true),

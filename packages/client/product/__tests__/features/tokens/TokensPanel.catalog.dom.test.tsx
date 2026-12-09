@@ -362,7 +362,8 @@ describe('Tokens panel — line height Tokens', () => {
         ),
       );
       const sources =
-        page.sceneGraph.getNode(text.id)?.components.valueSources?.sources ?? {};
+        page.sceneGraph.getNode(text.id)?.components.valueSources?.sources ??
+        {};
       expect(Object.keys(sources)).toEqual(['text:lineHeight']);
       expect(sources['text:lineHeight']).toMatchObject({ source: `{${path}}` });
     }
@@ -528,7 +529,8 @@ describe('Tokens panel — composite value editors', () => {
     );
     const expectTypographySources = () => {
       const sources =
-        page.sceneGraph.getNode(text.id)?.components.valueSources?.sources ?? {};
+        page.sceneGraph.getNode(text.id)?.components.valueSources?.sources ??
+        {};
       expect(Object.keys(sources).sort()).toEqual(
         Object.keys(expectedSources).sort(),
       );

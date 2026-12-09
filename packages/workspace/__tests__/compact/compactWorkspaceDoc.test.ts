@@ -7,7 +7,13 @@ import { WorkspaceTesting } from '../../src/testing';
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 function node(type: 'rect' | 'frame', id: string, x = 0) {
-  return { ...createTestNode(type, { transform: { x, y: 0, width: 10, height: 10, rotation: 0 } }), id, name: id };
+  return {
+    ...createTestNode(type, {
+      transform: { x, y: 0, width: 10, height: 10, rotation: 0 },
+    }),
+    id,
+    name: id,
+  };
 }
 const rect = (id: string, x = 0) => node('rect', id, x);
 
@@ -51,7 +57,9 @@ describe('WorkspaceDoc on the compact store', () => {
     const doc = await WorkspaceTesting.openCompact({ workspaceId: 'c3' });
     const graph = doc.getPages()[0]!.sceneGraph;
     await doc.atomic('Add', () => graph.addNode(rect('a')));
-    await doc.atomic('Move', () => graph.updateComponent('a', 'transform', { x: 50 }));
+    await doc.atomic('Move', () =>
+      graph.updateComponent('a', 'transform', { x: 50 }),
+    );
     expect(doc.undo.peekUndoLabel()).toBe('Move');
     await doc.undo.undoAsync();
     expect(graph.getNode('a')?.components.transform.x).toBe(0);
@@ -106,7 +114,9 @@ describe('WorkspaceDoc on the compact store', () => {
 
   it('tokens run on the mirror and undo with the scene', async () => {
     const doc = await WorkspaceTesting.openCompact({ workspaceId: 'c5' });
-    await doc.atomic('Set', () => doc.tokenStore.addSet({ id: 's', name: 'Set', tokens: {} } as never));
+    await doc.atomic('Set', () =>
+      doc.tokenStore.addSet({ id: 's', name: 'Set', tokens: {} } as never),
+    );
     expect(doc.tokenStore.getSet('s')?.name).toBe('Set');
     expect(doc.compactDocument!.isLive('tokenSet', 's')).toBe(true);
     await doc.undo.undoAsync();
@@ -122,7 +132,9 @@ describe('WorkspaceDoc on the compact store', () => {
     const snapshot = doc.captureSnapshot();
     const clone = await WorkspaceDoc.createEphemeralFromSnapshot(snapshot);
     expect(clone.backend).toBe('compact');
-    expect(clone.getPages()[0]!.sceneGraph.getNode('a')?.components.transform.x).toBe(7);
+    expect(
+      clone.getPages()[0]!.sceneGraph.getNode('a')?.components.transform.x,
+    ).toBe(7);
     expect(clone.getImage('legacy-hash')).toEqual(new Uint8Array([1, 2, 3]));
     await clone.destroy();
     await doc.destroy();
@@ -130,17 +142,27 @@ describe('WorkspaceDoc on the compact store', () => {
 
   it('reopens and edits the leaf of a deeply nested compact workspace snapshot', async () => {
     const depth = 1024;
-    const doc = await WorkspaceTesting.openCompact({ workspaceId: 'deep-compact' });
+    const doc = await WorkspaceTesting.openCompact({
+      workspaceId: 'deep-compact',
+    });
     const page = doc.getPages()[0]!;
     await doc.atomic('Nest frames', () => {
-      for (let i = 0; i < depth; i++) page.sceneGraph.addNode(node('frame', String(i)), i === 0 ? null : String(i - 1));
+      for (let i = 0; i < depth; i++)
+        page.sceneGraph.addNode(
+          node('frame', String(i)),
+          i === 0 ? null : String(i - 1),
+        );
     });
-    const clone = await WorkspaceDoc.createEphemeralFromSnapshot(doc.captureSnapshot());
+    const clone = await WorkspaceDoc.createEphemeralFromSnapshot(
+      doc.captureSnapshot(),
+    );
     try {
       const graph = clone.getPage(page.id)!.sceneGraph;
       const leaf = String(depth - 1);
       expect(graph.getDescendants('0').at(-1)?.id).toBe(leaf);
-      await clone.atomic('Move innermost frame', () => graph.updateComponent(leaf, 'transform', { x: 21 }));
+      await clone.atomic('Move innermost frame', () =>
+        graph.updateComponent(leaf, 'transform', { x: 21 }),
+      );
       expect(graph.getNode(leaf)?.components.transform.x).toBe(21);
       expect(graph.getNode(leaf)?.parentId).toBe(String(depth - 2));
     } finally {
@@ -170,10 +192,18 @@ describe('WorkspaceDoc on the compact store', () => {
     await flush();
     const pageId = seed.getPages()[0]!.id;
     seed.compactDocument!.loadAllPages();
-    const bytes = encodeSnapshot(seed.compactDocument!.committed, { clocks: true });
+    const bytes = encodeSnapshot(seed.compactDocument!.committed, {
+      clocks: true,
+    });
     const server = new CompactLoopbackServer({ state: decodeSnapshot(bytes) });
-    const a = await WorkspaceTesting.openCompact({ workspaceId: 'c8', compact: { transport: server, snapshot: bytes } });
-    const b = await WorkspaceTesting.openCompact({ workspaceId: 'c8', compact: { transport: server, snapshot: bytes } });
+    const a = await WorkspaceTesting.openCompact({
+      workspaceId: 'c8',
+      compact: { transport: server, snapshot: bytes },
+    });
+    const b = await WorkspaceTesting.openCompact({
+      workspaceId: 'c8',
+      compact: { transport: server, snapshot: bytes },
+    });
     a.getPage(pageId)!.sceneGraph.addNode(rect('from-a'));
     await flush();
     expect(b.getPage(pageId)!.sceneGraph.getNode('from-a')).toBeDefined();
@@ -190,7 +220,9 @@ describe('WorkspaceDoc on the compact store', () => {
     });
     const graph = doc.getPages()[0]!.sceneGraph;
     expect(() => graph.addNode(rect('a'))).toThrow('read only');
-    expect(() => doc.tokenStore.addSet({ id: 's', name: 'S', tokens: {} } as never)).toThrow('read only');
+    expect(() =>
+      doc.tokenStore.addSet({ id: 's', name: 'S', tokens: {} } as never),
+    ).toThrow('read only');
     remove();
     graph.addNode(rect('a'));
     expect(graph.getNode('a')).toBeDefined();
@@ -249,28 +281,63 @@ describe('WorkspaceDoc on the compact store', () => {
     const workspaceId = `compact-from-snapshot-${crypto.randomUUID()}`;
     const source = await WorkspaceTesting.openCompact({ workspaceId });
     const pageId = source.getPages()[0]!.id;
-    await source.atomic('Add', () => source.getPage(pageId)!.sceneGraph.addNode(rect('from-server', 4)));
-    source.addFont({ id: 'font-1', family: 'Inter', weight: 400, italic: false, bytes: new Uint8Array([1, 2, 3]) });
+    await source.atomic('Add', () =>
+      source.getPage(pageId)!.sceneGraph.addNode(rect('from-server', 4)),
+    );
+    source.addFont({
+      id: 'font-1',
+      family: 'Inter',
+      weight: 400,
+      italic: false,
+      bytes: new Uint8Array([1, 2, 3]),
+    });
     await flush();
     const capture = source.captureSnapshot();
-    const { decodeCompactWorkspaceCapture } = await import('../../src/compact/compactWorkspaceSnapshot');
-    const { committed, resources } = decodeCompactWorkspaceCapture(capture.update);
+    const { decodeCompactWorkspaceCapture } =
+      await import('../../src/compact/compactWorkspaceSnapshot');
+    const { committed, resources } = decodeCompactWorkspaceCapture(
+      capture.update,
+    );
     await source.destroy();
 
     expect(await WorkspaceDoc.readStoredCompactCursor(workspaceId)).toBeNull();
     const offline = new CompactLoopbackServer({ autoFlush: false });
-    const pendingEdit = { opId: 'carried', baseSeq: 0, ops: [{ op: 'set' as const, kind: 'page' as const, id: pageId, key: 'sys:name', value: 'Carried' }] };
+    const pendingEdit = {
+      opId: 'carried',
+      baseSeq: 0,
+      ops: [
+        {
+          op: 'set' as const,
+          kind: 'page' as const,
+          id: pageId,
+          key: 'sys:name',
+          value: 'Carried',
+        },
+      ],
+    };
     const opened = await WorkspaceDoc.open({
       workspaceId,
       backend: 'compact',
       onFreshDocument: async () => 'await-authority',
-      compact: { transport: offline, snapshot: committed, resources, pending: [pendingEdit] },
+      compact: {
+        transport: offline,
+        snapshot: committed,
+        resources,
+        pending: [pendingEdit],
+      },
     });
     expect(opened.isAwaitingAuthority()).toBe(false);
-    expect(opened.getPage(pageId)!.sceneGraph.getNode('from-server')?.components.transform.x).toBe(4);
+    expect(
+      opened.getPage(pageId)!.sceneGraph.getNode('from-server')?.components
+        .transform.x,
+    ).toBe(4);
     expect(opened.getPage(pageId)!.name).toBe('Carried');
     expect(opened.getFont('font-1')?.family).toBe('Inter');
-    opened.persistCompactCursor({ generation: 3, serverSeq: 7, stateHash: `sha256:${'a'.repeat(64)}` });
+    opened.persistCompactCursor({
+      generation: 3,
+      serverSeq: 7,
+      stateHash: `sha256:${'a'.repeat(64)}`,
+    });
     await opened.destroy();
     await new Promise((resolve) => setTimeout(resolve, 150));
 
@@ -279,23 +346,40 @@ describe('WorkspaceDoc on the compact store', () => {
       serverSeq: 7,
       stateHash: `sha256:${'a'.repeat(64)}`,
     });
-    const reopened = await WorkspaceDoc.open({ workspaceId, backend: 'compact', compact: { transport: new CompactLoopbackServer({ autoFlush: false }) } });
-    expect(reopened.compactStoredCursorAtOpen).toMatchObject({ generation: 3, serverSeq: 7 });
-    expect(reopened.getPage(pageId)!.sceneGraph.getNode('from-server')).toBeDefined();
+    const reopened = await WorkspaceDoc.open({
+      workspaceId,
+      backend: 'compact',
+      compact: { transport: new CompactLoopbackServer({ autoFlush: false }) },
+    });
+    expect(reopened.compactStoredCursorAtOpen).toMatchObject({
+      generation: 3,
+      serverSeq: 7,
+    });
+    expect(
+      reopened.getPage(pageId)!.sceneGraph.getNode('from-server'),
+    ).toBeDefined();
     // The carried edit is still pending (never answered) and still applied.
-    expect(reopened.compactDocument!.pendingBatches.map((batch) => batch.opId)).toEqual(['carried']);
+    expect(
+      reopened.compactDocument!.pendingBatches.map((batch) => batch.opId),
+    ).toEqual(['carried']);
     await reopened.destroy();
     await new Promise((resolve) => setTimeout(resolve, 150));
 
     const newer = await WorkspaceTesting.openCompact({ workspaceId });
     const newerPage = newer.getPages()[0]!.id;
     await flush();
-    const newerCommitted = decodeCompactWorkspaceCapture(newer.captureSnapshot().update).committed;
+    const newerCommitted = decodeCompactWorkspaceCapture(
+      newer.captureSnapshot().update,
+    ).committed;
     await newer.destroy();
     const replaced = await WorkspaceDoc.open({
       workspaceId,
       backend: 'compact',
-      compact: { transport: new CompactLoopbackServer({ autoFlush: false }), snapshot: newerCommitted, replaceStored: true },
+      compact: {
+        transport: new CompactLoopbackServer({ autoFlush: false }),
+        snapshot: newerCommitted,
+        replaceStored: true,
+      },
     });
     expect(replaced.getPages().map((page) => page.id)).toEqual([newerPage]);
     expect(replaced.compactDocument!.pendingBatches).toHaveLength(0);
@@ -313,8 +397,14 @@ describe('WorkspaceDoc on the compact store', () => {
       doc.getPage(second)!.sceneGraph.addNode(rect('two', 2));
     });
     await flush();
-    const persistence = (doc as unknown as { compactPersistence: { compact(): Promise<void>; flush(): Promise<void> } })
-      .compactPersistence;
+    const persistence = (
+      doc as unknown as {
+        compactPersistence: {
+          compact(): Promise<void>;
+          flush(): Promise<void>;
+        };
+      }
+    ).compactPersistence;
     await persistence.compact();
     await persistence.flush();
     await doc.destroy();
@@ -327,12 +417,18 @@ describe('WorkspaceDoc on the compact store', () => {
     expect(reopened.getPage(second)!.isSceneGraphLoaded).toBe(false);
     expect(reopened.getPage(pageId)!.sceneGraph.getNode('one')).toBeDefined();
     await reopened.loadRemainingPages();
-    expect(reopened.getPage(second)!.sceneGraph.getNode('two')?.components.transform.x).toBe(2);
+    expect(
+      reopened.getPage(second)!.sceneGraph.getNode('two')?.components.transform
+        .x,
+    ).toBe(2);
     await reopened.destroy();
   });
 
   it('converts an open Yjs document (scene, tokens, resources)', async () => {
-    const source = await WorkspaceTesting.open({ workspaceId: 'convert', backend: 'yjs' });
+    const source = await WorkspaceTesting.open({
+      workspaceId: 'convert',
+      backend: 'yjs',
+    });
     const page = source.getPages()[0]!;
     await source.atomic('Add', () => {
       page.sceneGraph.addNode(node('frame', 'f', 4));
@@ -347,7 +443,9 @@ describe('WorkspaceDoc on the compact store', () => {
     expect(graph.getNode('f')?.components.transform.x).toBe(4);
     expect(compact.tokenStore.getSet('s')?.name).toBe('Set');
     expect(compact.getImage('legacy-hash')).toEqual(new Uint8Array([9]));
-    await compact.atomic('Edit', () => graph.updateComponent('r', 'transform', { x: 30 }));
+    await compact.atomic('Edit', () =>
+      graph.updateComponent('r', 'transform', { x: 30 }),
+    );
     await compact.undo.undoAsync();
     expect(graph.getNode('r')?.components.transform.x).toBe(2);
     await compact.destroy();
@@ -356,24 +454,40 @@ describe('WorkspaceDoc on the compact store', () => {
 
   it('a rolled-back action reaches peers as one batch whose net effect is nothing', async () => {
     const seed = await WorkspaceTesting.openCompact({ workspaceId: 'c10' });
-    await seed.atomic('Add', () => seed.getPages()[0]!.sceneGraph.addNode(rect('a', 1)));
+    await seed.atomic('Add', () =>
+      seed.getPages()[0]!.sceneGraph.addNode(rect('a', 1)),
+    );
     await flush();
     const pageId = seed.getPages()[0]!.id;
-    const bytes = encodeSnapshot(seed.compactDocument!.committed, { clocks: true });
+    const bytes = encodeSnapshot(seed.compactDocument!.committed, {
+      clocks: true,
+    });
     const server = new CompactLoopbackServer({ state: decodeSnapshot(bytes) });
-    const a = await WorkspaceTesting.openCompact({ workspaceId: 'c10', compact: { transport: server, snapshot: bytes } });
-    const b = await WorkspaceTesting.openCompact({ workspaceId: 'c10', compact: { transport: server, snapshot: bytes } });
+    const a = await WorkspaceTesting.openCompact({
+      workspaceId: 'c10',
+      compact: { transport: server, snapshot: bytes },
+    });
+    const b = await WorkspaceTesting.openCompact({
+      workspaceId: 'c10',
+      compact: { transport: server, snapshot: bytes },
+    });
     const head = server.headSeq;
     await expect(
       a.atomic('Fails', async () => {
-        a.getPage(pageId)!.sceneGraph.updateComponent('a', 'transform', { x: 50 });
+        a.getPage(pageId)!.sceneGraph.updateComponent('a', 'transform', {
+          x: 50,
+        });
         await Promise.resolve();
         throw new Error('boom');
       }),
     ).rejects.toThrow();
     await flush();
-    expect(a.getPage(pageId)!.sceneGraph.getNode('a')?.components.transform.x).toBe(1);
-    expect(b.getPage(pageId)!.sceneGraph.getNode('a')?.components.transform.x).toBe(1);
+    expect(
+      a.getPage(pageId)!.sceneGraph.getNode('a')?.components.transform.x,
+    ).toBe(1);
+    expect(
+      b.getPage(pageId)!.sceneGraph.getNode('a')?.components.transform.x,
+    ).toBe(1);
     // The action and its compensation left as ONE batch.
     expect(server.headSeq).toBe(head + 1);
     await Promise.all([a.destroy(), b.destroy(), seed.destroy()]);

@@ -43,7 +43,8 @@ export function deltaKey(row: ComparisonRow): string {
 
 function toDelta(row: ComparisonRow): Delta {
   const { before, after } = row;
-  const ratio = before !== null && after !== null && before !== 0 ? after / before : null;
+  const ratio =
+    before !== null && after !== null && before !== 0 ? after / before : null;
 
   return {
     key: deltaKey(row),

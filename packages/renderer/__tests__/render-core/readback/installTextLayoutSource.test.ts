@@ -96,8 +96,12 @@ describe('installTextLayoutSource revision gate', () => {
     ]);
     let stale = false;
     const textLayoutSnapshot = vi.fn(
-      (_document: Uint8Array, _width: number, _height: number, revision: number) =>
-        emptySnapshot(stale ? revision - 1 : revision),
+      (
+        _document: Uint8Array,
+        _width: number,
+        _height: number,
+        revision: number,
+      ) => emptySnapshot(stale ? revision - 1 : revision),
     );
     const serializer = {
       expectedTextLayoutRevision: () => null,
@@ -111,7 +115,9 @@ describe('installTextLayoutSource revision gate', () => {
     const occurrence = { key: 'virtual-instance-7', node };
 
     installTextLayoutSource(core, serializer);
-    expect(resolveOccurrenceLayoutSnapshotFromSource(occurrence)).not.toBeNull();
+    expect(
+      resolveOccurrenceLayoutSnapshotFromSource(occurrence),
+    ).not.toBeNull();
     expect(textLayoutSnapshot).toHaveBeenCalledWith(
       expect.any(Uint8Array),
       32,
@@ -129,7 +135,9 @@ describe('installTextLayoutSource revision gate', () => {
       { runs: [{ text: 'x'.repeat(5_000), marks: [] }] },
     ]);
     const textLayoutSnapshot = vi.fn(() => emptySnapshot(1));
-    const serializer = { resolveFontId: () => 0 } as unknown as DeltaSerializerV2;
+    const serializer = {
+      resolveFontId: () => 0,
+    } as unknown as DeltaSerializerV2;
     const core = {
       layoutSnapshot: () => null,
       textLayoutSnapshot,
@@ -193,7 +201,9 @@ describe('installTextLayoutSource revision gate', () => {
       (_document: Uint8Array, _w: number, _h: number, revision: number) =>
         outlinesFor(revision),
     );
-    const serializer = { resolveFontId: () => 0 } as unknown as DeltaSerializerV2;
+    const serializer = {
+      resolveFontId: () => 0,
+    } as unknown as DeltaSerializerV2;
     const core = {
       layoutSnapshot: () => null,
       textOutlines,

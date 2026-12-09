@@ -102,7 +102,9 @@ describe('StrokeInputs — per-side rectangle stroke', () => {
     const collapse = screen.getByRole('button', { name: TOGGLE_NAME });
     await user.click(collapse);
 
-    await waitFor(() => expect(weightOf(doc, nodeId)).toEqual(uniformValue(12)));
+    await waitFor(() =>
+      expect(weightOf(doc, nodeId)).toEqual(uniformValue(12)),
+    );
   });
 
   it('a side edit is a single undo entry that restores the prior weight', async () => {

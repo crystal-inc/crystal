@@ -34,7 +34,10 @@ import {
 const HALF_PI = Math.PI / 2;
 const TOLERANCE = 1e-6;
 
-function outwardOffset(placement: ScreenBoxLabelPlacement, point: Point): number {
+function outwardOffset(
+  placement: ScreenBoxLabelPlacement,
+  point: Point,
+): number {
   return (
     (point.x - placement.anchor.x) * placement.normal.x +
     (point.y - placement.anchor.y) * placement.normal.y
@@ -49,7 +52,11 @@ describe('box-label placement invariants', () => {
   it.prop([orientedLabelBox, visualSide, edgeAlign, gapPx])(
     'answers every valid box with finite geometry',
     (box, side, align, gap) => {
-      const placement = resolveBoxLabelPlacement(box, { side, align, gapPx: gap });
+      const placement = resolveBoxLabelPlacement(box, {
+        side,
+        align,
+        gapPx: gap,
+      });
 
       expect(placement).not.toBeNull();
       for (const value of [
@@ -71,20 +78,38 @@ describe('box-label placement invariants', () => {
   it.prop([orientedLabelBox, visualSide, edgeAlign, gapPx, viewportState])(
     'keeps the tangent and the outward normal unit length, and perpendicular, through projection',
     (box, side, align, gap, viewport) => {
-      const placement = resolveBoxLabelPlacement(box, { side, align, gapPx: gap })!;
+      const placement = resolveBoxLabelPlacement(box, {
+        side,
+        align,
+        gapPx: gap,
+      })!;
       const screen = projectBoxLabelPlacement(placement, viewport);
 
       for (const resolved of [placement, screen]) {
-        expect(Math.hypot(resolved.tangent.x, resolved.tangent.y)).toBeCloseTo(1, 9);
-        expect(Math.hypot(resolved.normal.x, resolved.normal.y)).toBeCloseTo(1, 9);
+        expect(Math.hypot(resolved.tangent.x, resolved.tangent.y)).toBeCloseTo(
+          1,
+          9,
+        );
+        expect(Math.hypot(resolved.normal.x, resolved.normal.y)).toBeCloseTo(
+          1,
+          9,
+        );
         expect(
-          resolved.tangent.x * resolved.normal.x + resolved.tangent.y * resolved.normal.y,
+          resolved.tangent.x * resolved.normal.x +
+            resolved.tangent.y * resolved.normal.y,
         ).toBeCloseTo(0, 9);
       }
     },
   );
 
-  it.prop([orientedLabelBox, visualSide, edgeAlign, gapPx, viewportState, labelContentSize])(
+  it.prop([
+    orientedLabelBox,
+    visualSide,
+    edgeAlign,
+    gapPx,
+    viewportState,
+    labelContentSize,
+  ])(
     'paints entirely outside the chosen edge, at least the gap away',
     (box, side, align, gap, viewport, content) => {
       const placement = projectBoxLabelPlacement(
@@ -96,7 +121,9 @@ describe('box-label placement invariants', () => {
       for (const corner of quad) {
         expect(Number.isFinite(corner.x)).toBe(true);
         expect(Number.isFinite(corner.y)).toBe(true);
-        expect(outwardOffset(placement, corner)).toBeGreaterThanOrEqual(gap - TOLERANCE);
+        expect(outwardOffset(placement, corner)).toBeGreaterThanOrEqual(
+          gap - TOLERANCE,
+        );
       }
       // The AABB is exactly the quad's extent — the collision broad phase.
       const xs = quad.map((p) => p.x);
@@ -111,7 +138,11 @@ describe('box-label placement invariants', () => {
   it.prop([orientedLabelBox, visualSide, edgeAlign, gapPx])(
     'never reads upside down: the angle stays in (-90°, +90°]',
     (box, side, align, gap) => {
-      const placement = resolveBoxLabelPlacement(box, { side, align, gapPx: gap })!;
+      const placement = resolveBoxLabelPlacement(box, {
+        side,
+        align,
+        gapPx: gap,
+      })!;
 
       expect(placement.angleRad).toBeGreaterThan(-HALF_PI);
       expect(placement.angleRad).toBeLessThanOrEqual(HALF_PI);
@@ -121,19 +152,28 @@ describe('box-label placement invariants', () => {
   it.prop([orientedLabelBox, visualSide, edgeAlign, gapPx])(
     'returns a tangent the readability rule would leave alone — normalizing it again is a no-op',
     (box, side, align, gap) => {
-      const placement = resolveBoxLabelPlacement(box, { side, align, gapPx: gap })!;
+      const placement = resolveBoxLabelPlacement(box, {
+        side,
+        align,
+        gapPx: gap,
+      })!;
 
       // The rule reverses a tangent pointing left, and resolves the ambiguous
       // vertical to "reading down". A tangent already past it satisfies both.
       expect(placement.tangent.x).toBeGreaterThanOrEqual(0);
-      if (placement.tangent.x === 0) expect(placement.tangent.y).toBeGreaterThan(0);
+      if (placement.tangent.x === 0)
+        expect(placement.tangent.y).toBeGreaterThan(0);
     },
   );
 
   it.prop([rectangularLabelBox, visualSide, gapPx])(
     'pairs a label and its opposite on geometrically opposite edges at every rotation',
     (box, side, gap) => {
-      const name = resolveBoxLabelPlacement(box, { side, align: 'start', gapPx: gap })!;
+      const name = resolveBoxLabelPlacement(box, {
+        side,
+        align: 'start',
+        gapPx: gap,
+      })!;
       const paired = resolveOppositeBoxLabelPlacement(box, {
         side,
         align: 'center',
@@ -177,10 +217,21 @@ describe('box-label placement invariants', () => {
     },
   );
 
-  it.prop([orientedLabelBox, visualSide, edgeAlign, gapPx, viewportState, labelContentSize])(
+  it.prop([
+    orientedLabelBox,
+    visualSide,
+    edgeAlign,
+    gapPx,
+    viewportState,
+    labelContentSize,
+  ])(
     'scales the box with zoom while the gap and the painted shape stay CSS pixels',
     (box, side, align, gap, viewport, content) => {
-      const placement = resolveBoxLabelPlacement(box, { side, align, gapPx: gap })!;
+      const placement = resolveBoxLabelPlacement(box, {
+        side,
+        align,
+        gapPx: gap,
+      })!;
       const screen = projectBoxLabelPlacement(placement, viewport);
       const doubled = projectBoxLabelPlacement(placement, {
         ...viewport,
@@ -198,10 +249,9 @@ describe('box-label placement invariants', () => {
         const far = Math.max(...quad.map((p) => outwardOffset(resolved, p)));
         expect(near).toBeCloseTo(gap, 6);
         expect(far - near).toBeCloseTo(content.height, 6);
-        expect(Math.hypot(quad[1].x - quad[0].x, quad[1].y - quad[0].y)).toBeCloseTo(
-          content.width,
-          6,
-        );
+        expect(
+          Math.hypot(quad[1].x - quad[0].x, quad[1].y - quad[0].y),
+        ).toBeCloseTo(content.width, 6);
       }
     },
   );
@@ -210,19 +260,38 @@ describe('box-label placement invariants', () => {
     'orders start, centre and end along the readable tangent, with the centre at the edge midpoint',
     (box, side, gap) => {
       const request = { side, gapPx: gap } as const;
-      const start = resolveBoxLabelPlacement(box, { ...request, align: 'start' })!;
-      const centre = resolveBoxLabelPlacement(box, { ...request, align: 'center' })!;
+      const start = resolveBoxLabelPlacement(box, {
+        ...request,
+        align: 'start',
+      })!;
+      const centre = resolveBoxLabelPlacement(box, {
+        ...request,
+        align: 'center',
+      })!;
       const end = resolveBoxLabelPlacement(box, { ...request, align: 'end' })!;
 
       expect(start.edgeIndex).toBe(centre.edgeIndex);
       expect(centre.edgeIndex).toBe(end.edgeIndex);
-      expect(along(start, start.anchor)).toBeLessThan(along(start, centre.anchor));
-      expect(along(start, centre.anchor)).toBeLessThan(along(start, end.anchor));
+      expect(along(start, start.anchor)).toBeLessThan(
+        along(start, centre.anchor),
+      );
+      expect(along(start, centre.anchor)).toBeLessThan(
+        along(start, end.anchor),
+      );
       // The centre is exactly halfway between them, whichever way the edge reads.
-      expect(centre.anchor.x).toBeCloseTo((start.anchor.x + end.anchor.x) / 2, 6);
-      expect(centre.anchor.y).toBeCloseTo((start.anchor.y + end.anchor.y) / 2, 6);
+      expect(centre.anchor.x).toBeCloseTo(
+        (start.anchor.x + end.anchor.x) / 2,
+        6,
+      );
+      expect(centre.anchor.y).toBeCloseTo(
+        (start.anchor.y + end.anchor.y) / 2,
+        6,
+      );
       expect(
-        Math.hypot(end.anchor.x - start.anchor.x, end.anchor.y - start.anchor.y),
+        Math.hypot(
+          end.anchor.x - start.anchor.x,
+          end.anchor.y - start.anchor.y,
+        ),
       ).toBeCloseTo(start.edgeLength, 6);
     },
   );
@@ -269,7 +338,11 @@ describe('box-label placement invariants', () => {
   ])(
     'clips rather than clamps: a pan moves the whole painted quad by exactly that pan, however far off-surface it lands',
     (box, side, align, gap, content, viewport, pan) => {
-      const placement = resolveBoxLabelPlacement(box, { side, align, gapPx: gap })!;
+      const placement = resolveBoxLabelPlacement(box, {
+        side,
+        align,
+        gapPx: gap,
+      })!;
       const before = boxLabelBounds(
         projectBoxLabelPlacement(placement, viewport),
         content,
@@ -284,8 +357,14 @@ describe('box-label placement invariants', () => {
       );
 
       for (let corner = 0; corner < 4; corner++) {
-        expect(after.quad[corner]!.x - before.quad[corner]!.x).toBeCloseTo(pan.x, 6);
-        expect(after.quad[corner]!.y - before.quad[corner]!.y).toBeCloseTo(pan.y, 6);
+        expect(after.quad[corner]!.x - before.quad[corner]!.x).toBeCloseTo(
+          pan.x,
+          6,
+        );
+        expect(after.quad[corner]!.y - before.quad[corner]!.y).toBeCloseTo(
+          pan.y,
+          6,
+        );
       }
       expect(after.aabb.x - before.aabb.x).toBeCloseTo(pan.x, 6);
       expect(after.aabb.y - before.aabb.y).toBeCloseTo(pan.y, 6);
@@ -313,8 +392,18 @@ describe('box-label placement invariants', () => {
 
   it.prop([
     fc.record({
-      x: fc.double({ min: -100, max: 100, noNaN: true, noDefaultInfinity: true }),
-      y: fc.double({ min: -100, max: 100, noNaN: true, noDefaultInfinity: true }),
+      x: fc.double({
+        min: -100,
+        max: 100,
+        noNaN: true,
+        noDefaultInfinity: true,
+      }),
+      y: fc.double({
+        min: -100,
+        max: 100,
+        noNaN: true,
+        noDefaultInfinity: true,
+      }),
     }),
     visualSide,
   ])('has no answer for a box with no edges', (origin, side) => {

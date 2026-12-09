@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { booleanUnion, booleanSubtract, booleanIntersect, booleanExclude } from '../../src/paths/boolean';
+import {
+  booleanUnion,
+  booleanSubtract,
+  booleanIntersect,
+  booleanExclude,
+} from '../../src/paths/boolean';
 import { rectToSubPath } from '../../src/paths/conversion';
 import type { SubPath } from '../../src/nodes/types';
 

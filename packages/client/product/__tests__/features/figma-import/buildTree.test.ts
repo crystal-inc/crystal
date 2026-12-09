@@ -13,9 +13,13 @@ function makeNode(
     guid: { sessionID, localID },
     type,
     name: `node-${localID}`,
-    parentIndex: parentSession != null
-      ? { guid: { sessionID: parentSession, localID: parentLocal! }, position: String(localID).padStart(10, '0') }
-      : undefined,
+    parentIndex:
+      parentSession != null
+        ? {
+            guid: { sessionID: parentSession, localID: parentLocal! },
+            position: String(localID).padStart(10, '0'),
+          }
+        : undefined,
   };
 }
 
@@ -51,29 +55,33 @@ describe('buildTree', () => {
     const tree = buildTree(nodes);
     const canvas = tree.children[0];
 
-    expect(canvas.children.map((c) => c.node.type)).toEqual(['ELLIPSE', 'FRAME', 'RECTANGLE']);
+    expect(canvas.children.map((c) => c.node.type)).toEqual([
+      'ELLIPSE',
+      'FRAME',
+      'RECTANGLE',
+    ]);
   });
 
   it('rejects duplicate GUIDs instead of silently overwriting a node', () => {
-    expect(() => buildTree([
-      makeNode(0, 0, 'DOCUMENT'),
-      makeNode(0, 0, 'RECTANGLE'),
-    ])).toThrow(/duplicate GUID.*0:0/i);
+    expect(() =>
+      buildTree([makeNode(0, 0, 'DOCUMENT'), makeNode(0, 0, 'RECTANGLE')]),
+    ).toThrow(/duplicate GUID.*0:0/i);
   });
 
   it('rejects a node parented to itself', () => {
-    expect(() => buildTree([
-      makeNode(0, 0, 'DOCUMENT'),
-      makeNode(1, 1, 'FRAME', 1, 1),
-    ])).toThrow(/self-parent.*1:1/i);
+    expect(() =>
+      buildTree([makeNode(0, 0, 'DOCUMENT'), makeNode(1, 1, 'FRAME', 1, 1)]),
+    ).toThrow(/self-parent.*1:1/i);
   });
 
   it('rejects multi-node parent cycles before conversion', () => {
-    expect(() => buildTree([
-      makeNode(0, 0, 'DOCUMENT'),
-      makeNode(1, 1, 'FRAME', 1, 2),
-      makeNode(1, 2, 'FRAME', 1, 3),
-      makeNode(1, 3, 'FRAME', 1, 1),
-    ])).toThrow(/cycle/i);
+    expect(() =>
+      buildTree([
+        makeNode(0, 0, 'DOCUMENT'),
+        makeNode(1, 1, 'FRAME', 1, 2),
+        makeNode(1, 2, 'FRAME', 1, 3),
+        makeNode(1, 3, 'FRAME', 1, 1),
+      ]),
+    ).toThrow(/cycle/i);
   });
 });

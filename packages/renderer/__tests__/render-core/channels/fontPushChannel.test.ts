@@ -1,14 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const registry = vi.hoisted(() => ({
-  listener: null as null | ((entry: {
-    family: string;
-    weight: number;
-    italic: boolean;
-    buffer: ArrayBuffer;
-    subsetTag?: string;
-    isFallback?: boolean;
-  }) => void),
+  listener: null as
+    | null
+    | ((entry: {
+        family: string;
+        weight: number;
+        italic: boolean;
+        buffer: ArrayBuffer;
+        subsetTag?: string;
+        isFallback?: boolean;
+      }) => void),
   entries: [] as Array<{
     family: string;
     weight: number;
@@ -73,12 +75,10 @@ describe('fontPushChannel', () => {
     });
 
     expect(registerFont).toHaveBeenCalledOnce();
-    expect(registerFont).toHaveBeenCalledWith(
-      7,
-      7,
-      new Uint8Array([1, 2, 3]),
-      { weight: 400, italic: false },
-    );
+    expect(registerFont).toHaveBeenCalledWith(7, 7, new Uint8Array([1, 2, 3]), {
+      weight: 400,
+      italic: false,
+    });
     expect(fontReady).toHaveBeenCalledOnce();
     dispose();
   });
@@ -88,8 +88,12 @@ describe('fontPushChannel', () => {
     const core = { registerFont };
     const registeredBeforeWake: number[] = [];
     const resolveFontFaceId = vi.fn(
-      (_family: string, _weight: number, _italic: boolean, subsetTag?: string) =>
-        subsetTag === undefined ? 7 : 0x8000_0000,
+      (
+        _family: string,
+        _weight: number,
+        _italic: boolean,
+        subsetTag?: string,
+      ) => (subsetTag === undefined ? 7 : 0x8000_0000),
     );
     const channel = createFontPushChannel({
       getCore: () => core,
@@ -132,7 +136,12 @@ describe('fontPushChannel', () => {
       ['Lobster', 400, false, 'cyrillic'],
     ]);
     expect(registerFont.mock.calls).toEqual([
-      [7, 7, new Uint8Array([3]), { weight: 700, italic: true, isFallback: true }],
+      [
+        7,
+        7,
+        new Uint8Array([3]),
+        { weight: 700, italic: true, isFallback: true },
+      ],
       [7, 7, new Uint8Array([1]), { weight: 400, italic: false }],
       [7, 0x8000_0000, new Uint8Array([2]), { weight: 400, italic: false }],
     ]);
@@ -143,7 +152,9 @@ describe('fontPushChannel', () => {
     const registerFont = vi.fn();
     const core = { registerFont };
     const registeredBeforeWake: number[] = [];
-    const onFontPushed = vi.fn(() => registeredBeforeWake.push(registerFont.mock.calls.length));
+    const onFontPushed = vi.fn(() =>
+      registeredBeforeWake.push(registerFont.mock.calls.length),
+    );
     const resolveId = (family: string) => (family === 'Inter' ? 1 : 2);
     const channel = createFontPushChannel({
       getCore: () => core,
@@ -180,12 +191,10 @@ describe('fontPushChannel', () => {
       registry.listener?.(lobster);
       expect(registerFont).toHaveBeenCalledTimes(2);
       expect(onFontPushed).toHaveBeenCalledTimes(2);
-      expect(registerFont).toHaveBeenLastCalledWith(
-        2,
-        2,
-        new Uint8Array([2]),
-        { weight: 400, italic: false },
-      );
+      expect(registerFont).toHaveBeenLastCalledWith(2, 2, new Uint8Array([2]), {
+        weight: 400,
+        italic: false,
+      });
 
       detach();
       detach = channel.install();
@@ -206,12 +215,10 @@ describe('fontPushChannel', () => {
       detach = channel.install();
       expect(registerFont).toHaveBeenCalledTimes(5);
       expect(onFontPushed).toHaveBeenCalledTimes(5);
-      expect(registerFont).toHaveBeenLastCalledWith(
-        1,
-        1,
-        new Uint8Array([3]),
-        { weight: 400, italic: false },
-      );
+      expect(registerFont).toHaveBeenLastCalledWith(1, 1, new Uint8Array([3]), {
+        weight: 400,
+        italic: false,
+      });
       expect(registeredBeforeWake).toEqual([1, 2, 3, 4, 5]);
     } finally {
       detach();
@@ -222,12 +229,20 @@ describe('fontPushChannel', () => {
     const registerFont = vi.fn();
     const channel = createFontPushChannel({
       getCore: () => ({ registerFont }),
-      getSerializer: () => ({ resolveFontId: () => 1, resolveFontFaceId: () => 1 }),
+      getSerializer: () => ({
+        resolveFontId: () => 1,
+        resolveFontFaceId: () => 1,
+      }),
       markDirty: vi.fn(),
     } as unknown as FontPushChannelDeps);
 
     registry.entries = [
-      { family: 'Inter', weight: 400, italic: false, buffer: new Uint8Array([1]).buffer },
+      {
+        family: 'Inter',
+        weight: 400,
+        italic: false,
+        buffer: new Uint8Array([1]).buffer,
+      },
     ];
     expect(() => channel.pushAll()).not.toThrow();
     expect(registerFont).toHaveBeenCalledOnce();
@@ -281,7 +296,12 @@ describe('fontPushChannel — invalidates the text-intrinsic-size cache on font 
     };
     clearTextIntrinsicMetricsCache(provider);
 
-    const before = measureTextIntrinsic(provider, node.id, node.components.text!, box);
+    const before = measureTextIntrinsic(
+      provider,
+      node.id,
+      node.components.text!,
+      box,
+    );
     expect(measureText).toHaveBeenCalledTimes(1);
     const boxBefore = textBoxFromMetrics('auto-both', before, box);
     expect(boxBefore.width).toBe(200);
@@ -289,7 +309,12 @@ describe('fontPushChannel — invalidates the text-intrinsic-size cache on font 
     // Re-measuring immediately, with nothing having changed, must hit the
     // cache — this is what makes the LATER re-measurement meaningful rather
     // than a channel that simply never caches.
-    const stillCached = measureTextIntrinsic(provider, node.id, node.components.text!, box);
+    const stillCached = measureTextIntrinsic(
+      provider,
+      node.id,
+      node.components.text!,
+      box,
+    );
     expect(stillCached).toBe(before);
     expect(measureText).toHaveBeenCalledTimes(1);
 
@@ -315,7 +340,12 @@ describe('fontPushChannel — invalidates the text-intrinsic-size cache on font 
     });
     dispose();
 
-    const after = measureTextIntrinsic(provider, node.id, node.components.text!, box);
+    const after = measureTextIntrinsic(
+      provider,
+      node.id,
+      node.components.text!,
+      box,
+    );
     expect(measureText).toHaveBeenCalledTimes(2);
     const boxAfter = textBoxFromMetrics('auto-both', after, box);
     expect(boxAfter.width).toBe(400);

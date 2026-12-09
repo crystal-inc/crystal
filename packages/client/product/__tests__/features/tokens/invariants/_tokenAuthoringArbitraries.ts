@@ -16,8 +16,9 @@ export const REGISTRY_COMPOSITE_FIELDS: readonly {
 );
 
 /** One composite field drawn from the registry. */
-export const registryCompositeFieldArb = (): fc.Arbitrary<TokenCompositeField> =>
-  fc.constantFrom(...REGISTRY_COMPOSITE_FIELDS.map(({ field }) => field));
+export const registryCompositeFieldArb =
+  (): fc.Arbitrary<TokenCompositeField> =>
+    fc.constantFrom(...REGISTRY_COMPOSITE_FIELDS.map(({ field }) => field));
 
 /**
  * A lowerCamelCase identifier of the shape a composite field key takes —

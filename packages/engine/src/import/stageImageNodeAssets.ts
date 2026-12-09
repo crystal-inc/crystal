@@ -48,7 +48,9 @@ export interface StageImageResult {
   readonly failures: StageImageFailure[];
 }
 
-export function stageImageNodeAssets(nodes: readonly BaseNode[]): StageImageResult {
+export function stageImageNodeAssets(
+  nodes: readonly BaseNode[],
+): StageImageResult {
   const imageNodeAssets = new Map<string, string>();
   const assets = new Map<string, Uint8Array>();
   const failures: StageImageFailure[] = [];
@@ -63,7 +65,6 @@ export function stageImageNodeAssets(nodes: readonly BaseNode[]): StageImageResu
   return { imageNodeAssets, assets, failures };
 }
 
-
 /** The single decoding/hash boundary for imported inline image sources. */
 export function stageImageSource(
   src: string,
@@ -73,12 +74,22 @@ export function stageImageSource(
 ): string | null {
   if (!src.startsWith('data:')) {
     const scheme = src.slice(0, src.indexOf(':')) || 'unknown';
-    failures.push({ kind: 'non-data-url', nodeId: node.id, name: node.name, scheme });
+    failures.push({
+      kind: 'non-data-url',
+      nodeId: node.id,
+      name: node.name,
+      scheme,
+    });
     return null;
   }
   const decoded = decodeDataUrl(src);
   if (!decoded.ok) {
-    failures.push({ kind: 'decode-failed', nodeId: node.id, name: node.name, reason: decoded.reason });
+    failures.push({
+      kind: 'decode-failed',
+      nodeId: node.id,
+      name: node.name,
+      reason: decoded.reason,
+    });
     return null;
   }
   const hash = computeImageHash(decoded.bytes);

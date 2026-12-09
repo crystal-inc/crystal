@@ -47,8 +47,12 @@ function subPathToDecoded(sub: SubPath): DecSubPath {
     vertices: sub.vertices.map((v) => ({
       x: fr(v.x),
       y: fr(v.y),
-      handleIn: v.handleIn ? { x: fr(v.handleIn.x), y: fr(v.handleIn.y) } : null,
-      handleOut: v.handleOut ? { x: fr(v.handleOut.x), y: fr(v.handleOut.y) } : null,
+      handleIn: v.handleIn
+        ? { x: fr(v.handleIn.x), y: fr(v.handleIn.y) }
+        : null,
+      handleOut: v.handleOut
+        ? { x: fr(v.handleOut.x), y: fr(v.handleOut.y) }
+        : null,
       vertexType: VERTEX_TYPES[v.vertexType],
     })),
   };
@@ -66,7 +70,8 @@ function readStrokeBorder(view: DataView): {
   let off = STROKE_RECORD_OFF + 20 + dashCount * 4;
   // Paint (solid): type u8 + rgba u32.
   const paintType = view.getUint8(off);
-  if (paintType !== PAINT_TYPES.solid) throw new Error('test expects solid paint');
+  if (paintType !== PAINT_TYPES.solid)
+    throw new Error('test expects solid paint');
   off += 5;
   if (perSideFlag === 0) return { perSideFlag, fillRule: null, border: null };
 
@@ -82,8 +87,14 @@ function readStrokeBorder(view: DataView): {
     for (let j = 0; j < vc; j++) {
       const x = view.getFloat32(off, true);
       const y = view.getFloat32(off + 4, true);
-      const hi = { x: view.getFloat32(off + 8, true), y: view.getFloat32(off + 12, true) };
-      const ho = { x: view.getFloat32(off + 16, true), y: view.getFloat32(off + 20, true) };
+      const hi = {
+        x: view.getFloat32(off + 8, true),
+        y: view.getFloat32(off + 12, true),
+      };
+      const ho = {
+        x: view.getFloat32(off + 16, true),
+        y: view.getFloat32(off + 20, true),
+      };
       const vertexType = view.getUint8(off + 24);
       const flags = view.getUint8(off + 25);
       off += 28;

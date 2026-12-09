@@ -1,5 +1,7 @@
 import type {
-  LocalAgentEditorRequest, LocalAgentEditorResult, LocalAgentRenderResult,
+  LocalAgentEditorRequest,
+  LocalAgentEditorResult,
+  LocalAgentRenderResult,
 } from '@repo/api-contracts/local-ai/helper';
 
 type RenderRequest = Extract<LocalAgentEditorRequest, { op: 'render' }>;
@@ -16,7 +18,9 @@ export function beginLookDelivery(request: RenderRequest) {
   deliveries.set(request, delivery);
   return {
     bytesFor(result: LocalAgentEditorResult) {
-      return delivery.answer?.result === result ? delivery.answer.json : undefined;
+      return delivery.answer?.result === result
+        ? delivery.answer.json
+        : undefined;
     },
     close() {
       deliveries.delete(request);
@@ -29,7 +33,11 @@ export function wantsLookResponseBytes(request: RenderRequest): boolean {
   return deliveries.has(request);
 }
 
-export function receiveLookResponseBytes(request: RenderRequest, result: LocalAgentRenderResult, json: Uint8Array): void {
+export function receiveLookResponseBytes(
+  request: RenderRequest,
+  result: LocalAgentRenderResult,
+  json: Uint8Array,
+): void {
   const delivery = deliveries.get(request);
   if (delivery) delivery.answer = { result, json };
 }

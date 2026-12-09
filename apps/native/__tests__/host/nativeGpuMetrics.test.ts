@@ -87,7 +87,11 @@ describe('parseNativeGpuMetrics', () => {
   it('finds the block by magic when the shared layout has moved under it', () => {
     // The failure this guards: a positional reader decoding somebody else's
     // counters as a frame time after the shared block grows.
-    const buf = replyWithBlock(320, { state: GPU_TIMING_MEASURED, gpuUs: 1_000, frameId: 7 });
+    const buf = replyWithBlock(320, {
+      state: GPU_TIMING_MEASURED,
+      gpuUs: 1_000,
+      frameId: 7,
+    });
 
     expect(parseNativeGpuMetrics(buf, 304)?.frameId).toBe(7);
   });

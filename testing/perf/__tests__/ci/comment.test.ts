@@ -4,15 +4,27 @@ import { gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 
 import { compare } from '../../src/ci/compare';
-import { COMMENT_MARKER, extractEmbeddedResults, renderComment, type CommentBaseline } from '../../src/ci/comment';
+import {
+  COMMENT_MARKER,
+  extractEmbeddedResults,
+  renderComment,
+  type CommentBaseline,
+} from '../../src/ci/comment';
 import { PERF_HARNESS_VERSION } from '../../src/version';
-import { PERF_METRICS, type MeasuredPerfResult, type PerfResult, type UnavailablePerfResult } from '../../src/metrics/result';
+import {
+  PERF_METRICS,
+  type MeasuredPerfResult,
+  type PerfResult,
+  type UnavailablePerfResult,
+} from '../../src/metrics/result';
 
 /** Builds a raw `<!-- perf-bot-results:... -->` line from an arbitrary
  *  payload — lets a test embed a wrong version or shape without going
  *  through `renderComment`, which always stamps the running version. */
 function embedRaw(payload: unknown): string {
-  const b64 = gzipSync(Buffer.from(JSON.stringify(payload), 'utf8')).toString('base64');
+  const b64 = gzipSync(Buffer.from(JSON.stringify(payload), 'utf8')).toString(
+    'base64',
+  );
   return `<!-- perf-bot-results:${b64} -->`;
 }
 
@@ -30,7 +42,9 @@ const rec = (over: Partial<MeasuredPerfResult> = {}): MeasuredPerfResult => ({
   ...over,
 });
 
-const unavailableRec = (over: Partial<UnavailablePerfResult> = {}): UnavailablePerfResult => ({
+const unavailableRec = (
+  over: Partial<UnavailablePerfResult> = {},
+): UnavailablePerfResult => ({
   target: 'node-headless',
   scene: 'mixed-1506',
   script: 'marquee',
@@ -47,7 +61,11 @@ const unavailableRec = (over: Partial<UnavailablePerfResult> = {}): UnavailableP
 
 const base = {
   comparison: { deltas: [], unchanged: 41, notMeasured: 0 },
-  baseline: { kind: 'merge-base', sha: 'abc1234', distance: 0 } as CommentBaseline,
+  baseline: {
+    kind: 'merge-base',
+    sha: 'abc1234',
+    distance: 0,
+  } as CommentBaseline,
   timing: null,
   headResults: [] as PerfResult[],
 };
@@ -78,7 +96,10 @@ describe('renderComment', () => {
   });
 
   it('says so when the baseline is not the exact merge base', () => {
-    const md = renderComment({ ...base, baseline: { kind: 'merge-base', sha: 'abc1234', distance: 3 } });
+    const md = renderComment({
+      ...base,
+      baseline: { kind: 'merge-base', sha: 'abc1234', distance: 3 },
+    });
     expect(md).toContain('3 commits back');
     expect(md).toContain('abc1234');
   });
@@ -92,7 +113,10 @@ describe('renderComment', () => {
   });
 
   it('says the baseline MOVED, and to what, when re-diffed against the main tip', () => {
-    const md = renderComment({ ...base, baseline: { kind: 'main-tip', sha: 'newmain9' } });
+    const md = renderComment({
+      ...base,
+      baseline: { kind: 'main-tip', sha: 'newmain9' },
+    });
     expect(md).toContain('newmain9');
     expect(md).toMatch(/baseline moved/i);
     expect(md).toContain('not this pull request');
@@ -109,15 +133,27 @@ describe('renderComment', () => {
   // Measured on PR #161's first live run: every metric rendered as a "new" row,
   // 385 of them, 59,415 chars — 91% of GitHub's 65,536 limit.
   it('renders no table at all when there is no baseline', () => {
-    const many = compare([], Array.from({ length: 40 }, (_, i) => rec({ metric: `m${i}`, value: i })));
-    const md = renderComment({ ...base, comparison: many, baseline: { kind: 'none' } });
+    const many = compare(
+      [],
+      Array.from({ length: 40 }, (_, i) => rec({ metric: `m${i}`, value: i })),
+    );
+    const md = renderComment({
+      ...base,
+      comparison: many,
+      baseline: { kind: 'none' },
+    });
     expect(md).not.toContain('| Action |');
-    expect(md).toContain('40 measurements recorded; nothing to compare against yet.');
+    expect(md).toContain(
+      '40 measurements recorded; nothing to compare against yet.',
+    );
     expect(md.length).toBeLessThan(2000);
   });
 
   it('marks timing as not compared, with no delta, ratio, or emoji', () => {
-    const md = renderComment({ ...base, timing: [{ label: 'Marquee · 10k', totalMs: 4200 }] });
+    const md = renderComment({
+      ...base,
+      timing: [{ label: 'Marquee · 10k', totalMs: 4200 }],
+    });
     expect(md).toContain('not compared');
     const timingBlock = md.slice(md.indexOf('<summary>Timing'));
     expect(timingBlock).not.toMatch(/[🔺✅❌]/u);
@@ -125,7 +161,10 @@ describe('renderComment', () => {
   });
 
   it('round-trips the embedded results, including an unavailable record', () => {
-    const results: PerfResult[] = [rec({ scene: 'mixed-4506', value: 5 }), unavailableRec({ scene: 'mixed-4506' })];
+    const results: PerfResult[] = [
+      rec({ scene: 'mixed-4506', value: 5 }),
+      unavailableRec({ scene: 'mixed-4506' }),
+    ];
     const md = renderComment({ ...base, headResults: results });
     expect(md).toContain(COMMENT_MARKER);
     expect(extractEmbeddedResults(md)).toEqual(results);
@@ -156,7 +195,9 @@ describe('renderComment', () => {
       [rec({ value: 100, script: 'totally-unknown-script' })],
       [rec({ value: 120, script: 'totally-unknown-script' })],
     );
-    expect(renderComment({ ...base, comparison: unknown })).toContain('totally-unknown-script');
+    expect(renderComment({ ...base, comparison: unknown })).toContain(
+      'totally-unknown-script',
+    );
   });
 
   // A metric unavailable on both sides carries no information — it must not
@@ -170,22 +211,38 @@ describe('renderComment', () => {
   });
 
   it('shows new, not a number, for a metric that only exists on head', () => {
-    const comparison = compare([], [rec({ metric: 'chromeBytes', label: 'interface data (chrome)' })]);
+    const comparison = compare(
+      [],
+      [rec({ metric: 'chromeBytes', label: 'interface data (chrome)' })],
+    );
     const md = renderComment({ ...base, comparison });
     expect(md).toContain('interface data (chrome)');
     // A brand-new metric has nothing to have gone UP from, so it sits with
     // everything else that is not a regression, not in the visible table.
     expect(visiblePrefix(md)).not.toContain('interface data (chrome)');
-    const row = md.split('\n').find((line) => line.includes('interface data (chrome)'));
+    const row = md
+      .split('\n')
+      .find((line) => line.includes('interface data (chrome)'));
     expect(row).toContain('new');
   });
 
   // Still real information (went from unmeasured to measured), just not a
   // regression — no prior number for `12` to have grown from.
   it('still lists a metric unavailable on exactly one side — that is real information', () => {
-    const comparison = compare([unavailableRec()], [rec({ metric: 'dirtyNodes', label: 'elements considered changed', value: 12 })]);
+    const comparison = compare(
+      [unavailableRec()],
+      [
+        rec({
+          metric: 'dirtyNodes',
+          label: 'elements considered changed',
+          value: 12,
+        }),
+      ],
+    );
     const md = renderComment({ ...base, comparison });
-    const row = md.split('\n').find((line) => line.includes('elements considered changed'));
+    const row = md
+      .split('\n')
+      .find((line) => line.includes('elements considered changed'));
     expect(row).toBeDefined();
     expect(row).toContain('new');
     expect(row).toContain('12');
@@ -200,22 +257,34 @@ describe('renderComment', () => {
       );
     const comparison = compare(build(), build());
     expect(comparison.deltas).toHaveLength(0);
-    expect(comparison.unchanged).toBe(PERF_METRICS.length - ALWAYS_UNAVAILABLE.size);
+    expect(comparison.unchanged).toBe(
+      PERF_METRICS.length - ALWAYS_UNAVAILABLE.size,
+    );
     expect(comparison.notMeasured).toBe(ALWAYS_UNAVAILABLE.size);
 
     const md = renderComment({ ...base, comparison });
     expect(md).toContain('Nothing got slower.');
     expect(md).not.toContain('| Action |');
-    expect(md).toContain(`${PERF_METRICS.length - ALWAYS_UNAVAILABLE.size} measurements unchanged.`);
-    expect(md).toContain(`${ALWAYS_UNAVAILABLE.size} metrics are not measured by this harness.`);
+    expect(md).toContain(
+      `${PERF_METRICS.length - ALWAYS_UNAVAILABLE.size} measurements unchanged.`,
+    );
+    expect(md).toContain(
+      `${ALWAYS_UNAVAILABLE.size} metrics are not measured by this harness.`,
+    );
   });
 
   // --- Redesigned layout ---------------------------------------------------
 
   it('shows a regressed row in the visible section while an improved row stays collapsed', () => {
     const comparison = compare(
-      [rec({ metric: 'deltaBytes', label: 'worse metric', value: 100 }), rec({ metric: 'chromeBytes', label: 'better metric', value: 100 })],
-      [rec({ metric: 'deltaBytes', label: 'worse metric', value: 101 }), rec({ metric: 'chromeBytes', label: 'better metric', value: 90 })],
+      [
+        rec({ metric: 'deltaBytes', label: 'worse metric', value: 100 }),
+        rec({ metric: 'chromeBytes', label: 'better metric', value: 100 }),
+      ],
+      [
+        rec({ metric: 'deltaBytes', label: 'worse metric', value: 101 }),
+        rec({ metric: 'chromeBytes', label: 'better metric', value: 90 }),
+      ],
     );
     const md = renderComment({ ...base, comparison });
 
@@ -263,7 +332,9 @@ describe('renderComment', () => {
 
     // Phases stack on their own lines. A raw newline would end the table, so
     // the break has to be `<br>` and the row has to stay a single line.
-    const row = visible.split('\n').find((line) => line.includes('data sent to the renderer'))!;
+    const row = visible
+      .split('\n')
+      .find((line) => line.includes('data sent to the renderer'))!;
     expect(row).toMatch(/cold 100 → 80[^|]*<br>warm 100 → 150/);
   });
 
@@ -283,7 +354,9 @@ describe('renderComment', () => {
       ],
     );
     const md = renderComment({ ...base, comparison });
-    const row = visiblePrefix(md).split('\n').find((line) => line.includes('data sent to the renderer'))!;
+    const row = visiblePrefix(md)
+      .split('\n')
+      .find((line) => line.includes('data sent to the renderer'))!;
 
     const setupIndex = row.indexOf('setup');
     const coldIndex = row.indexOf('cold');
@@ -315,7 +388,9 @@ describe('renderComment', () => {
     expect(visible).toContain('mixed-1506');
     expect(visible).toContain('mixed-4506');
     // resize appears under exactly one scene here — no noise added.
-    const resizeLine = visible.split('\n').find((line) => line.includes('resizing a selected element'));
+    const resizeLine = visible
+      .split('\n')
+      .find((line) => line.includes('resizing a selected element'));
     expect(resizeLine).toBeDefined();
     expect(resizeLine).not.toContain('mixed-1506');
     expect(resizeLine).not.toContain('mixed-4506');
@@ -351,9 +426,17 @@ describe('renderComment', () => {
     expect(md).toContain('<details>');
   });
 
-  it('keeps a realistic full-run embed under GitHub\'s comment limit', () => {
+  it("keeps a realistic full-run embed under GitHub's comment limit", () => {
     const scripts = ['drag-many', 'drag-one', 'draw-rect', 'hover', 'idle'];
-    const phases = ['cold', 'warm', 'settle', 'tail1', 'tail2', 'tail3', 'tail4'];
+    const phases = [
+      'cold',
+      'warm',
+      'settle',
+      'tail1',
+      'tail2',
+      'tail3',
+      'tail4',
+    ];
     const results: PerfResult[] = [];
     let i = 0;
     for (const script of scripts) {
@@ -362,13 +445,26 @@ describe('renderComment', () => {
           i += 1;
           results.push(
             ALWAYS_UNAVAILABLE.has(metric)
-              ? unavailableRec({ script, phase, metric, label: `${metric} label` })
-              : rec({ script, phase, metric, label: `${metric} label`, value: i * 7 }),
+              ? unavailableRec({
+                  script,
+                  phase,
+                  metric,
+                  label: `${metric} label`,
+                })
+              : rec({
+                  script,
+                  phase,
+                  metric,
+                  label: `${metric} label`,
+                  value: i * 7,
+                }),
           );
         }
       }
     }
-    expect(results).toHaveLength(scripts.length * phases.length * PERF_METRICS.length);
+    expect(results).toHaveLength(
+      scripts.length * phases.length * PERF_METRICS.length,
+    );
 
     const md = renderComment({ ...base, headResults: results });
     expect(md.length).toBeLessThanOrEqual(65_536);
@@ -378,7 +474,9 @@ describe('renderComment', () => {
   it('drops the embedded block and says so when the comment would exceed the limit', () => {
     // High-entropy per-record ids so gzip can't collapse this the way the
     // realistic run's repetitive values do — forces the size past the limit.
-    const results: PerfResult[] = Array.from({ length: 6000 }, () => rec({ scene: `mixed-${randomUUID()}` }));
+    const results: PerfResult[] = Array.from({ length: 6000 }, () =>
+      rec({ scene: `mixed-${randomUUID()}` }),
+    );
 
     const md = renderComment({ ...base, headResults: results });
     expect(md.length).toBeLessThanOrEqual(65_536);

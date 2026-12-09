@@ -17,7 +17,11 @@ const precisionChecks = {
 };
 
 /** Whether this live node preserves the precision of its printed attributes and text. */
-export function preservesPrintedNode(node: BaseNode, pageId: string, precision: ProjectionPrecision): boolean {
+export function preservesPrintedNode(
+  node: BaseNode,
+  pageId: string,
+  precision: ProjectionPrecision,
+): boolean {
   const cache = precisionChecks[precision];
   const body = node.components.text?.doc;
   const bodyRevision = body && textBodyRevision(body);
@@ -25,7 +29,14 @@ export function preservesPrintedNode(node: BaseNode, pageId: string, precision: 
   if (cached && cached.bodyRevision === bodyRevision) return cached.preserved;
 
   let preserved = true;
-  const projected = crystalNodeFromBaseNode(node, pageId, () => { preserved = false; }, precision);
+  const projected = crystalNodeFromBaseNode(
+    node,
+    pageId,
+    () => {
+      preserved = false;
+    },
+    precision,
+  );
   if (preserved && projected.text) {
     // Reading a printed span can introduce a binding (e.g. family="{brand.font}")
     // or change text whitespace. Neither can be borrowed from the live text body.

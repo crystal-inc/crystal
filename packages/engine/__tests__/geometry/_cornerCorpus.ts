@@ -45,7 +45,10 @@ export function stableNumber(value: number): number {
   return Math.round(value * 1e9) / 1e9;
 }
 
-function stablePoint(point: { x: number; y: number }): { x: number; y: number } {
+function stablePoint(point: { x: number; y: number }): {
+  x: number;
+  y: number;
+} {
   return { x: stableNumber(point.x), y: stableNumber(point.y) };
 }
 

@@ -716,9 +716,7 @@ describe('ContinuousProfileRecorder', () => {
       'session-1',
       expect.objectContaining({
         droppedCount: 3,
-        losses: [
-          { source: 'ts-pending-queue', count: 3, reported: 3 },
-        ],
+        losses: [{ source: 'ts-pending-queue', count: 3, reported: 3 }],
       }),
     );
   });

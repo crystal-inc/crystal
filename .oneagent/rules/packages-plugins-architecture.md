@@ -15,11 +15,11 @@ The directory itself is not a package. Each child owns its own manifest, depende
 
 ## Packages
 
-| Package                                                 | Role                                                                                                                                                                                          |
-| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Package                                                   | Role                                                                                                                                                                                          |
+| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `@crystal/plugin-runtime`                                 | Artifact parsing, manifest validation, install lifecycle, permissions, RPC envelopes, request ledger, plugin data, storage, network-origin policy, `PluginVm`, and browser `QuickJsWorkerVm`. |
 | `crystal-plugin-runtime-native`                           | Rust QuickJS-NG guest runtime, wire protocol, resource limits, native network broker, and macOS XPC service/client.                                                                           |
-| [`@crystal/universal-plugin`](universal-plugin/README.md) | Host-neutral authoring SDK, operation IR, capability registry, Crystal/Figma/Penpot backends and façades, session layer, and `uplug` tooling.                                                   |
+| [`@crystal/universal-plugin`](universal-plugin/README.md) | Host-neutral authoring SDK, operation IR, capability registry, Crystal/Figma/Penpot backends and façades, session layer, and `uplug` tooling.                                                 |
 
 `@crystal/plugin-runtime` and `@crystal/universal-plugin` are currently private workspace packages with Apache-2.0 source licensing. The Rust runtime is an internal, non-published crate consumed by `apps/native`.
 

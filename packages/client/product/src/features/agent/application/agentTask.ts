@@ -113,11 +113,13 @@ export async function awaitAgentTask(
           end.turn.failureCode ?? 'internal',
           end.turn.usageLimitResetsAt,
           end.turn.failureMessage,
-        )
-          .message,
+        ).message,
       };
     case 'cancelled':
-      return { kind: 'cancelled', message: AGENT_TURN_CANCELLED_NOTICE.message };
+      return {
+        kind: 'cancelled',
+        message: AGENT_TURN_CANCELLED_NOTICE.message,
+      };
     default:
       return { kind: 'completed' };
   }

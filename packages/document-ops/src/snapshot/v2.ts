@@ -67,7 +67,12 @@ import {
   type TextUpdate,
 } from '../state';
 import { ENTITY_KINDS, type JsonValue } from '../types';
-import { ByteReader, ByteWriter, readStringBlock, writeStringBlock } from './bytes';
+import {
+  ByteReader,
+  ByteWriter,
+  readStringBlock,
+  writeStringBlock,
+} from './bytes';
 import { CompactSnapshotError } from './errors';
 
 export const CDS2_MAGIC = [0x43, 0x44, 0x53, 0x32]; // "CDS2"
@@ -96,7 +101,10 @@ export interface EncodeSnapshotOptions {
 // ---------------------------------------------------------------------------
 
 /** Assigns each node the chunk of the page its placement chain reaches (0 = base). */
-function chunkOfNodes(state: CompactDocumentState, pageChunk: ReadonlyMap<string, number>): Map<string, number> {
+function chunkOfNodes(
+  state: CompactDocumentState,
+  pageChunk: ReadonlyMap<string, number>,
+): Map<string, number> {
   const chunkOf = new Map<string, number>();
   const path: string[] = [];
   for (const id of state.entities.node.keys()) {
@@ -114,7 +122,9 @@ function chunkOfNodes(state: CompactDocumentState, pageChunk: ReadonlyMap<string
       if (onPath.has(current)) break; // a cycle: base
       onPath.add(current);
       path.push(current);
-      const placement = readPlacement(state.get('node', current, SYS_PLACEMENT));
+      const placement = readPlacement(
+        state.get('node', current, SYS_PLACEMENT),
+      );
       if (placement === null || placement.parentId === null) break;
       const parentKind = placementParentKind('node', placement);
       if (parentKind === 'page') {
@@ -185,7 +195,11 @@ class ChunkEncoder {
     return id;
   }
 
-  private newValue(tag: number, payload: number | number[], shape = -1): number {
+  private newValue(
+    tag: number,
+    payload: number | number[],
+    shape = -1,
+  ): number {
     this.tags.push(tag);
     this.payloads.push(payload);
     this.valueShape.push(shape);
@@ -212,15 +226,22 @@ class ChunkEncoder {
     if (value === null) return this.fixedValue(0, TAG_NULL);
     switch (typeof value) {
       case 'boolean':
-        return value ? this.fixedValue(2, TAG_TRUE) : this.fixedValue(1, TAG_FALSE);
+        return value
+          ? this.fixedValue(2, TAG_TRUE)
+          : this.fixedValue(1, TAG_FALSE);
       case 'number': {
         if (Object.is(value, -0)) {
-          if (this.negativeZero === -1) this.negativeZero = this.newValue(TAG_F64, -0);
+          if (this.negativeZero === -1)
+            this.negativeZero = this.newValue(TAG_F64, -0);
           return this.negativeZero;
         }
         let id = this.byNumber.get(value);
         if (id === undefined) {
-          const tag = Number.isSafeInteger(value) ? (value >= 0 ? TAG_UINT : TAG_NEGINT) : TAG_F64;
+          const tag = Number.isSafeInteger(value)
+            ? value >= 0
+              ? TAG_UINT
+              : TAG_NEGINT
+            : TAG_F64;
           id = this.newValue(tag, value);
           this.byNumber.set(value, id);
         }
@@ -241,7 +262,8 @@ class ChunkEncoder {
         const base = stack.length;
         if (Array.isArray(value)) {
           const array = value as readonly JsonValue[];
-          for (let i = 0; i < array.length; i++) stack.push(this.intern(array[i]!));
+          for (let i = 0; i < array.length; i++)
+            stack.push(this.intern(array[i]!));
           return this.composite(TAG_ARRAY, -1, base);
         }
         const object = value as { readonly [key: string]: JsonValue };
@@ -250,7 +272,8 @@ class ChunkEncoder {
         for (let i = 0; i < keys.length; i++) {
           const key = keys[i]!;
           let next = node.next.get(key);
-          if (next === undefined) node.next.set(key, (next = { id: -1, next: new Map() }));
+          if (next === undefined)
+            node.next.set(key, (next = { id: -1, next: new Map() }));
           node = next;
           stack.push(this.intern(object[key]!));
         }
@@ -268,7 +291,8 @@ class ChunkEncoder {
     const stack = this.stack;
     const end = stack.length;
     let hash = (tag * 31 + shape) | 0;
-    for (let i = base; i < end; i++) hash = (Math.imul(hash, 0x9e3779b1) + stack[i]!) | 0;
+    for (let i = base; i < end; i++)
+      hash = (Math.imul(hash, 0x9e3779b1) + stack[i]!) | 0;
     const bucket = this.byHash.get(hash);
     if (bucket !== undefined) {
       if (typeof bucket === 'number') {
@@ -296,12 +320,18 @@ class ChunkEncoder {
     return id;
   }
 
-  private sameComposite(id: number, tag: number, shape: number, base: number): boolean {
+  private sameComposite(
+    id: number,
+    tag: number,
+    shape: number,
+    base: number,
+  ): boolean {
     if (this.tags[id] !== tag || this.valueShape[id] !== shape) return false;
     const other = this.payloads[id] as number[];
     const stack = this.stack;
     if (other.length !== stack.length - base) return false;
-    for (let i = 0; i < other.length; i++) if (other[i] !== stack[base + i]) return false;
+    for (let i = 0; i < other.length; i++)
+      if (other[i] !== stack[base + i]) return false;
     return true;
   }
 
@@ -315,13 +345,17 @@ class ChunkEncoder {
     stringRank: Int32Array;
     valueRank: Int32Array;
   } {
-    const { order: stringOrder, rank: stringRank } = frequencyOrder(this.stringCount);
+    const { order: stringOrder, rank: stringRank } = frequencyOrder(
+      this.stringCount,
+    );
     writeStringBlock(
       out,
       stringOrder.map((id) => this.strings[id]!),
     );
 
-    const { order: shapeOrder, rank: shapeRank } = frequencyOrder(this.shapeCount);
+    const { order: shapeOrder, rank: shapeRank } = frequencyOrder(
+      this.shapeCount,
+    );
     out.varint(shapeOrder.length);
     for (const id of shapeOrder) {
       const keys = this.shapes[id]!;
@@ -336,7 +370,8 @@ class ChunkEncoder {
     const emit = (id: number): void => {
       if (valueRank[id] !== -1) return;
       const tag = this.tags[id]!;
-      if (tag === TAG_ARRAY || tag === TAG_OBJECT) for (const child of this.payloads[id] as number[]) emit(child);
+      if (tag === TAG_ARRAY || tag === TAG_OBJECT)
+        for (const child of this.payloads[id] as number[]) emit(child);
       valueRank[id] = emitted.push(id) - 1;
     };
     for (const id of byFrequency) emit(id);
@@ -360,11 +395,13 @@ class ChunkEncoder {
           break;
         case TAG_ARRAY:
           out.varint((payload as number[]).length);
-          for (const child of payload as number[]) out.varint(valueRank[child]!);
+          for (const child of payload as number[])
+            out.varint(valueRank[child]!);
           break;
         case TAG_OBJECT:
           out.varint(shapeRank[this.valueShape[id]!]!);
-          for (const child of payload as number[]) out.varint(valueRank[child]!);
+          for (const child of payload as number[])
+            out.varint(valueRank[child]!);
           break;
         default:
           break;
@@ -404,7 +441,12 @@ function prepareChunk(
     }
     keyUses[keyRef]!++;
     chunkKeyUses[keyRef] = (chunkKeyUses[keyRef] ?? 0) + 1;
-    cells.push(keyRef, cell.value === undefined ? -1 : encoder.value(cell.value), cell.seq, cell.op);
+    cells.push(
+      keyRef,
+      cell.value === undefined ? -1 : encoder.value(cell.value),
+      cell.seq,
+      cell.op,
+    );
   };
   for (const record of input.records) {
     ids.push(encoder.string(record.id));
@@ -484,7 +526,8 @@ function prepareChunk(
     const out = new ByteWriter();
     const { stringRank, valueRank } = encoder.writeTables(out);
 
-    const { order: templateOrder, rank: templateRank } = frequencyOrder(templateCount);
+    const { order: templateOrder, rank: templateRank } =
+      frequencyOrder(templateCount);
     out.varint(templateOrder.length);
     for (const id of templateOrder) {
       const { group, usesDefault } = templates[id]!;
@@ -530,7 +573,8 @@ function prepareChunk(
         for (let at = cellStart[r]!; at < cellStart[r + 1]!; at += 4, p++) {
           const valueId = cells[at + 1]!;
           if (positions[p] === -1) out.varint(keyRank[cells[at]!]!);
-          if (!template.usesDefault[p]) out.varint(valueId === -1 ? 0 : valueRank[valueId]! + 1);
+          if (!template.usesDefault[p])
+            out.varint(valueId === -1 ? 0 : valueRank[valueId]! + 1);
           if (clocked) {
             out.zigzag(headSeq - cells[at + 2]!);
             out.zigzag(cells[at + 3]!);
@@ -551,23 +595,33 @@ function prepareChunk(
         }
       }
     });
-    for (const [, updates] of input.text) for (const update of updates) out.raw(update.bytes);
+    for (const [, updates] of input.text)
+      for (const update of updates) out.raw(update.bytes);
     return out.finish();
   };
 }
 
-export function encodeSnapshotV2(state: CompactDocumentState, options: EncodeSnapshotOptions = {}): Uint8Array {
+export function encodeSnapshotV2(
+  state: CompactDocumentState,
+  options: EncodeSnapshotOptions = {},
+): Uint8Array {
   const clocked = options.clocks === true;
   const included = (record: EntityRecord) => clocked || record.created !== null;
 
   const pageIds = [...state.ids('page')];
   const pageChunk = new Map(pageIds.map((id, i) => [id, i + 1] as const));
   const nodeChunk = chunkOfNodes(state, pageChunk);
-  const chunks: ChunkInput[] = Array.from({ length: pageIds.length + 1 }, () => ({ records: [], text: [] }));
+  const chunks: ChunkInput[] = Array.from(
+    { length: pageIds.length + 1 },
+    () => ({ records: [], text: [] }),
+  );
 
   for (const kind of ENTITY_KINDS) {
     for (const record of state.entities[kind].values()) {
-      if (included(record)) chunks[kind === 'node' ? (nodeChunk.get(record.id) ?? 0) : 0]!.records.push(record);
+      if (included(record))
+        chunks[
+          kind === 'node' ? (nodeChunk.get(record.id) ?? 0) : 0
+        ]!.records.push(record);
     }
   }
   for (const [id, updates] of state.text) {
@@ -578,13 +632,17 @@ export function encodeSnapshotV2(state: CompactDocumentState, options: EncodeSna
   }
 
   // Page chunks without a single node or text body are left out of the directory.
-  const used = chunks.map((chunk, i) => i === 0 || chunk.records.length > 0 || chunk.text.length > 0);
+  const used = chunks.map(
+    (chunk, i) => i === 0 || chunk.records.length > 0 || chunk.text.length > 0,
+  );
   // Keys are counted in CHUNK order, so the key table is a function of the
   // chunks' contents alone and re-encoding a decoded snapshot reproduces its bytes.
   const keyIds = new Map<string, number>();
   const keyUses: number[] = [];
   const writers = chunks.flatMap((chunk, i) =>
-    used[i] ? [prepareChunk(chunk, keyIds, keyUses, clocked, state.headSeq)] : [],
+    used[i]
+      ? [prepareChunk(chunk, keyIds, keyUses, clocked, state.headSeq)]
+      : [],
   );
   const { order: keyOrder, rank: keyRank } = frequencyOrder(keyUses);
   const keys = [...keyIds.keys()];
@@ -637,7 +695,8 @@ function readDirectory(bytes: Uint8Array): Directory {
     at += length;
   }
   if (at !== bytes.byteLength) reader.fail('trailing bytes');
-  if (new Set(pageIds).size !== pageIds.length) reader.fail('duplicate page chunk');
+  if (new Set(pageIds).size !== pageIds.length)
+    reader.fail('duplicate page chunk');
   return {
     clocked: (flags & FLAG_CLOCKED) !== 0,
     headSeq,
@@ -761,7 +820,8 @@ function readChunkRows(
             });
           }
         } else {
-          for (let i = 0; i < shape.length; i++) object[shape[i]!] = values[childRef(reader, v)]!;
+          for (let i = 0; i < shape.length; i++)
+            object[shape[i]!] = values[childRef(reader, v)]!;
         }
         value = object;
         break;
@@ -774,8 +834,10 @@ function readChunkRows(
 
   // A settled snapshot's cells are all at (headSeq, -1), so one cell per
   // distinct value serves every property that holds it.
-  const settledCells: (Cell | undefined)[] = clocked || !state ? [] : new Array(valueCount);
-  const settledCell = (ref: number): Cell => (settledCells[ref] ??= { value: values[ref]!, seq: headSeq, op: -1 });
+  const settledCells: (Cell | undefined)[] =
+    clocked || !state ? [] : new Array(valueCount);
+  const settledCell = (ref: number): Cell =>
+    (settledCells[ref] ??= { value: values[ref]!, seq: headSeq, op: -1 });
 
   // Templates: per position, a fixed key (with or without a default value) or an inline slot.
   const templateCount = reader.varint();
@@ -808,8 +870,17 @@ function readChunkRows(
   }
 
   // Template defaults occupy no row value. An inline key and each clock occupy varints.
-  const rowWidths = state ? undefined : templateKeys.map((keys, t) =>
-    keys.reduce((width, key, i) => width + Number(key === null) + Number(templateDefaults[t]![i] === -1), clocked ? keys.length * 2 : 0));
+  const rowWidths = state
+    ? undefined
+    : templateKeys.map((keys, t) =>
+        keys.reduce(
+          (width, key, i) =>
+            width +
+            Number(key === null) +
+            Number(templateDefaults[t]![i] === -1),
+          clocked ? keys.length * 2 : 0,
+        ),
+      );
   const snapshotClock: Clock = { seq: headSeq, op: -1 };
   const runCount = reader.varint();
   if (runCount > limit) reader.fail('run count');
@@ -833,8 +904,7 @@ function readChunkRows(
           const seq = headSeq - reader.zigzag();
           const op = reader.zigzag();
           if (state) created = { seq, op };
-        }
-        else reader.fail('created flag');
+        } else reader.fail('created flag');
       }
       const template = reader.varint();
       if (template >= templateCount) reader.fail('template ref');
@@ -857,7 +927,8 @@ function readChunkRows(
         if (valueRef === -1) {
           valueRef = reader.varint() - 1;
           if (valueRef >= valueCount) reader.fail('value ref');
-          if (valueRef === -1 && !clocked) reader.fail('absent cell in a settled snapshot');
+          if (valueRef === -1 && !clocked)
+            reader.fail('absent cell in a settled snapshot');
         }
         if (clocked) {
           props.set(key, {
@@ -890,7 +961,8 @@ function readChunkRows(
       const length = reader.varint();
       lengths[u] = length;
       textBytes += length;
-      if (clocks) clocks[u] = { seq: headSeq - reader.zigzag(), op: reader.zigzag() };
+      if (clocks)
+        clocks[u] = { seq: headSeq - reader.zigzag(), op: reader.zigzag() };
     }
     rows.push([strings[idRef]!, lengths, clocks]);
   }
@@ -906,7 +978,8 @@ function readChunkRows(
         state.mergeText(id, region.subarray(at, at + lengths[u]!), clocks[u]!);
         at += lengths[u]!;
       }
-      if (state.text.get(id)!.length !== lengths.length) reader.fail('duplicate text clock');
+      if (state.text.get(id)!.length !== lengths.length)
+        reader.fail('duplicate text clock');
     } else {
       const count = lengths.length;
       const updates = new Array<TextUpdate>(count);

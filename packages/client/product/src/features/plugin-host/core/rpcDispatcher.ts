@@ -27,9 +27,14 @@ export class PluginRpcDispatchError extends Error {
   }
 }
 
-export type PluginRpcDispatcher = (method: string, params: JsonValue) => Promise<JsonValue>;
+export type PluginRpcDispatcher = (
+  method: string,
+  params: JsonValue,
+) => Promise<JsonValue>;
 export type PluginRpcMethodHandler = (params: JsonValue) => Promise<JsonValue>;
-export type PluginRpcMethodHandlers = Readonly<Record<string, PluginRpcMethodHandler>>;
+export type PluginRpcMethodHandlers = Readonly<
+  Record<string, PluginRpcMethodHandler>
+>;
 
 type PluginRpcBackend = Pick<SessionBackend, 'commit'> &
   Partial<Pick<SessionBackend, 'selection' | 'hydrate' | 'ui' | 'storage'>>;
@@ -39,21 +44,37 @@ export interface PluginRpcDispatcherOptions {
   readonly artifact: InstalledPluginArtifact;
   readonly signal?: AbortSignal;
   readonly extensions?: PluginRpcMethodHandlers;
-  readonly prepareUi?: (artifact: InstalledPluginArtifact) => Promise<PreparedPluginUi>;
+  readonly prepareUi?: (
+    artifact: InstalledPluginArtifact,
+  ) => Promise<PreparedPluginUi>;
 }
 
-function isJsonObject(value: JsonValue): value is { readonly [key: string]: JsonValue } {
+function isJsonObject(
+  value: JsonValue,
+): value is { readonly [key: string]: JsonValue } {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function hasExactKeys(value: { readonly [key: string]: JsonValue }, keys: readonly string[]): boolean {
+function hasExactKeys(
+  value: { readonly [key: string]: JsonValue },
+  keys: readonly string[],
+): boolean {
   const actual = Object.keys(value);
-  return actual.length === keys.length && actual.every((key) => keys.includes(key));
+  return (
+    actual.length === keys.length && actual.every((key) => keys.includes(key))
+  );
 }
 
 function storageKey(params: JsonValue): string {
-  if (!isJsonObject(params) || !hasExactKeys(params, ['key']) || typeof params.key !== 'string') {
-    throw new PluginRpcDispatchError('InvalidRequest', 'storage params must contain exactly a string key');
+  if (
+    !isJsonObject(params) ||
+    !hasExactKeys(params, ['key']) ||
+    typeof params.key !== 'string'
+  ) {
+    throw new PluginRpcDispatchError(
+      'InvalidRequest',
+      'storage params must contain exactly a string key',
+    );
   }
   return params.key;
 }
@@ -65,23 +86,43 @@ function uiOptions(params: JsonValue): {
   readonly visible?: boolean;
   readonly title?: string;
 } {
-  if (!isJsonObject(params)) throw new PluginRpcDispatchError('InvalidRequest', 'UI options must be an object');
+  if (!isJsonObject(params))
+    throw new PluginRpcDispatchError(
+      'InvalidRequest',
+      'UI options must be an object',
+    );
   const allowed = ['width', 'height', 'visible', 'title'];
   if (Object.keys(params).some((key) => !allowed.includes(key))) {
-    throw new PluginRpcDispatchError('InvalidRequest', 'UI options contain an unsupported field');
+    throw new PluginRpcDispatchError(
+      'InvalidRequest',
+      'UI options contain an unsupported field',
+    );
   }
   for (const dimension of ['width', 'height'] as const) {
     const value = params[dimension];
-    if (value !== undefined && (!Number.isInteger(value) || (value as number) < 1 || (value as number) > MAX_UI_DIMENSION)) {
-      throw new PluginRpcDispatchError('InvalidRequest', `UI ${dimension} is outside the supported range`);
+    if (
+      value !== undefined &&
+      (!Number.isInteger(value) ||
+        (value as number) < 1 ||
+        (value as number) > MAX_UI_DIMENSION)
+    ) {
+      throw new PluginRpcDispatchError(
+        'InvalidRequest',
+        `UI ${dimension} is outside the supported range`,
+      );
     }
   }
   if (params.visible !== undefined && typeof params.visible !== 'boolean') {
-    throw new PluginRpcDispatchError('InvalidRequest', 'UI visibility must be boolean');
+    throw new PluginRpcDispatchError(
+      'InvalidRequest',
+      'UI visibility must be boolean',
+    );
   }
   if (
     params.title !== undefined &&
-    (typeof params.title !== 'string' || params.title.includes('\0') || encoder.encode(params.title).byteLength > MAX_UI_TITLE_BYTES)
+    (typeof params.title !== 'string' ||
+      params.title.includes('\0') ||
+      encoder.encode(params.title).byteLength > MAX_UI_TITLE_BYTES)
   ) {
     throw new PluginRpcDispatchError('InvalidRequest', 'UI title is invalid');
   }
@@ -89,7 +130,9 @@ function uiOptions(params: JsonValue): {
     kind: 'html',
     ...(params.width === undefined ? {} : { width: params.width as number }),
     ...(params.height === undefined ? {} : { height: params.height as number }),
-    ...(params.visible === undefined ? {} : { visible: params.visible as boolean }),
+    ...(params.visible === undefined
+      ? {}
+      : { visible: params.visible as boolean }),
     ...(params.title === undefined ? {} : { title: params.title as string }),
   };
 }
@@ -99,11 +142,21 @@ function operationBatch(params: JsonValue): {
   readonly operations: Operation[];
 } {
   if (!isJsonObject(params)) {
-    throw new PluginRpcDispatchError('InvalidRequest', 'params must be an object');
+    throw new PluginRpcDispatchError(
+      'InvalidRequest',
+      'params must be an object',
+    );
   }
   const keys = Object.keys(params);
-  if (keys.length !== 2 || !keys.includes('label') || !keys.includes('operations')) {
-    throw new PluginRpcDispatchError('InvalidRequest', 'params must contain exactly label and operations');
+  if (
+    keys.length !== 2 ||
+    !keys.includes('label') ||
+    !keys.includes('operations')
+  ) {
+    throw new PluginRpcDispatchError(
+      'InvalidRequest',
+      'params must contain exactly label and operations',
+    );
   }
   const label = params.label;
   const rawOperations = params.operations;
@@ -115,21 +168,40 @@ function operationBatch(params: JsonValue): {
     !Array.isArray(rawOperations) ||
     rawOperations.length === 0 ||
     rawOperations.length > MAX_OPERATION_COUNT ||
-    rawOperations.some((operation) => operation === null || typeof operation !== 'object' || Array.isArray(operation))
+    rawOperations.some(
+      (operation) =>
+        operation === null ||
+        typeof operation !== 'object' ||
+        Array.isArray(operation),
+    )
   ) {
-    throw new PluginRpcDispatchError('InvalidRequest', 'invalid operation batch');
+    throw new PluginRpcDispatchError(
+      'InvalidRequest',
+      'invalid operation batch',
+    );
   }
   const operations = rawOperations as unknown as Operation[];
   try {
     validateOps(operations);
   } catch {
-    throw new PluginRpcDispatchError('InvalidRequest', 'invalid neutral operation stream');
+    throw new PluginRpcDispatchError(
+      'InvalidRequest',
+      'invalid neutral operation stream',
+    );
   }
   return { label, operations };
 }
 
-export function createPluginRpcDispatcher(options: PluginRpcDispatcherOptions): PluginRpcDispatcher {
-  const { backend, artifact, signal, extensions = {}, prepareUi = prepareInstalledPluginUi } = options;
+export function createPluginRpcDispatcher(
+  options: PluginRpcDispatcherOptions,
+): PluginRpcDispatcher {
+  const {
+    backend,
+    artifact,
+    signal,
+    extensions = {},
+    prepareUi = prepareInstalledPluginUi,
+  } = options;
   let activeUi: PreparedPluginUi | undefined;
   let uiGeneration = 0;
   const releaseUi = (closeHost: boolean): void => {
@@ -165,24 +237,46 @@ export function createPluginRpcDispatcher(options: PluginRpcDispatcherOptions): 
     [
       'document.selection',
       async (params) => {
-        if (params !== null) throw new PluginRpcDispatchError('InvalidRequest', 'selection params must be null');
-        if (!backend.selection) throw new PluginRpcDispatchError('HostFailure', 'document selection is unavailable');
+        if (params !== null)
+          throw new PluginRpcDispatchError(
+            'InvalidRequest',
+            'selection params must be null',
+          );
+        if (!backend.selection)
+          throw new PluginRpcDispatchError(
+            'HostFailure',
+            'document selection is unavailable',
+          );
         return { nodeIds: await backend.selection() };
       },
     ],
     [
       'document.hydrate',
       async (params) => {
-        if (!isJsonObject(params) || Object.keys(params).length !== 1 || !Array.isArray(params.nodeIds)) {
-          throw new PluginRpcDispatchError('InvalidRequest', 'hydrate params must contain exactly nodeIds');
+        if (
+          !isJsonObject(params) ||
+          Object.keys(params).length !== 1 ||
+          !Array.isArray(params.nodeIds)
+        ) {
+          throw new PluginRpcDispatchError(
+            'InvalidRequest',
+            'hydrate params must contain exactly nodeIds',
+          );
         }
         if (
           params.nodeIds.length > MAX_OPERATION_COUNT ||
           params.nodeIds.some((id) => !parseOpaqueDocumentHandle(id).ok)
         ) {
-          throw new PluginRpcDispatchError('InvalidRequest', 'hydrate node ids are invalid');
+          throw new PluginRpcDispatchError(
+            'InvalidRequest',
+            'hydrate node ids are invalid',
+          );
         }
-        if (!backend.hydrate) throw new PluginRpcDispatchError('HostFailure', 'document hydration is unavailable');
+        if (!backend.hydrate)
+          throw new PluginRpcDispatchError(
+            'HostFailure',
+            'document hydration is unavailable',
+          );
         const hydrated = await backend.hydrate(params.nodeIds as never);
         return { nodes: [...hydrated.values()] } as unknown as JsonValue;
       },
@@ -191,13 +285,20 @@ export function createPluginRpcDispatcher(options: PluginRpcDispatcherOptions): 
       'ui.open',
       async (params) => {
         const presentation = uiOptions(params);
-        if (!backend.ui) throw new PluginRpcDispatchError('HostFailure', 'plugin UI is unavailable');
+        if (!backend.ui)
+          throw new PluginRpcDispatchError(
+            'HostFailure',
+            'plugin UI is unavailable',
+          );
         signal?.throwIfAborted();
         const generation = ++uiGeneration;
         const prepared = await prepareUi(artifact);
         if (generation !== uiGeneration || signal?.aborted) {
           prepared.revoke();
-          throw new PluginRpcDispatchError('HostFailure', 'plugin UI session is closed');
+          throw new PluginRpcDispatchError(
+            'HostFailure',
+            'plugin UI session is closed',
+          );
         }
         releaseUi(false);
         activeUi = prepared;
@@ -214,7 +315,11 @@ export function createPluginRpcDispatcher(options: PluginRpcDispatcherOptions): 
     [
       'ui.close',
       async (params) => {
-        if (params !== null) throw new PluginRpcDispatchError('InvalidRequest', 'UI close params must be null');
+        if (params !== null)
+          throw new PluginRpcDispatchError(
+            'InvalidRequest',
+            'UI close params must be null',
+          );
         uiGeneration += 1;
         releaseUi(true);
         return null;
@@ -224,9 +329,16 @@ export function createPluginRpcDispatcher(options: PluginRpcDispatcherOptions): 
       'ui.message',
       async (params) => {
         if (!isJsonObject(params) || !hasExactKeys(params, ['value'])) {
-          throw new PluginRpcDispatchError('InvalidRequest', 'UI message params must contain exactly value');
+          throw new PluginRpcDispatchError(
+            'InvalidRequest',
+            'UI message params must contain exactly value',
+          );
         }
-        if (!backend.ui) throw new PluginRpcDispatchError('HostFailure', 'plugin UI is unavailable');
+        if (!backend.ui)
+          throw new PluginRpcDispatchError(
+            'HostFailure',
+            'plugin UI is unavailable',
+          );
         backend.ui.postMessage(params.value);
         return null;
       },
@@ -234,7 +346,11 @@ export function createPluginRpcDispatcher(options: PluginRpcDispatcherOptions): 
     [
       'clientStorage.read',
       async (params) => {
-        if (!backend.storage) throw new PluginRpcDispatchError('HostFailure', 'plugin storage is unavailable');
+        if (!backend.storage)
+          throw new PluginRpcDispatchError(
+            'HostFailure',
+            'plugin storage is unavailable',
+          );
         const value = await backend.storage.getAsync(storageKey(params));
         return value === undefined
           ? ({ found: false } as JsonValue)
@@ -244,10 +360,21 @@ export function createPluginRpcDispatcher(options: PluginRpcDispatcherOptions): 
     [
       'clientStorage.write',
       async (params) => {
-        if (!isJsonObject(params) || !hasExactKeys(params, ['key', 'value']) || typeof params.key !== 'string') {
-          throw new PluginRpcDispatchError('InvalidRequest', 'storage write params must contain exactly key and value');
+        if (
+          !isJsonObject(params) ||
+          !hasExactKeys(params, ['key', 'value']) ||
+          typeof params.key !== 'string'
+        ) {
+          throw new PluginRpcDispatchError(
+            'InvalidRequest',
+            'storage write params must contain exactly key and value',
+          );
         }
-        if (!backend.storage) throw new PluginRpcDispatchError('HostFailure', 'plugin storage is unavailable');
+        if (!backend.storage)
+          throw new PluginRpcDispatchError(
+            'HostFailure',
+            'plugin storage is unavailable',
+          );
         await backend.storage.setAsync(params.key, params.value);
         return null;
       },
@@ -255,28 +382,45 @@ export function createPluginRpcDispatcher(options: PluginRpcDispatcherOptions): 
     [
       'clientStorage.list',
       async (params) => {
-        if (params !== null) throw new PluginRpcDispatchError('InvalidRequest', 'storage list params must be null');
-        if (!backend.storage) throw new PluginRpcDispatchError('HostFailure', 'plugin storage is unavailable');
+        if (params !== null)
+          throw new PluginRpcDispatchError(
+            'InvalidRequest',
+            'storage list params must be null',
+          );
+        if (!backend.storage)
+          throw new PluginRpcDispatchError(
+            'HostFailure',
+            'plugin storage is unavailable',
+          );
         return { keys: await backend.storage.keysAsync() };
       },
     ],
     [
       'clientStorage.delete',
       async (params) => {
-        if (!backend.storage) throw new PluginRpcDispatchError('HostFailure', 'plugin storage is unavailable');
+        if (!backend.storage)
+          throw new PluginRpcDispatchError(
+            'HostFailure',
+            'plugin storage is unavailable',
+          );
         await backend.storage.deleteAsync(storageKey(params));
         return null;
       },
     ],
   ]);
   for (const [method, handler] of Object.entries(extensions)) {
-    if (handlers.has(method)) throw new Error(`duplicate plugin RPC method handler: ${method}`);
+    if (handlers.has(method))
+      throw new Error(`duplicate plugin RPC method handler: ${method}`);
     handlers.set(method, handler);
   }
 
   return async (method, params) => {
     const handler = handlers.get(method);
-    if (!handler) throw new PluginRpcDispatchError('UnknownMethod', `unsupported RPC method: ${method}`);
+    if (!handler)
+      throw new PluginRpcDispatchError(
+        'UnknownMethod',
+        `unsupported RPC method: ${method}`,
+      );
     return handler(params);
   };
 }

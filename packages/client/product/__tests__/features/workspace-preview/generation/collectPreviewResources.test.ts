@@ -387,7 +387,11 @@ it('collects distinct overridden fonts and source images from two cross-page occ
         properties: [
           {
             layerPath: [componentLayerId('deleted-photo')],
-            property: { kind: 'component-field', component: 'image', path: ['src'] },
+            property: {
+              kind: 'component-field',
+              component: 'image',
+              path: ['src'],
+            },
             value: { kind: 'value', value: 'unavailable-dormant-image' },
           },
           {
@@ -417,7 +421,9 @@ it('collects distinct overridden fonts and source images from two cross-page occ
 });
 
 it('uses explicit instance fills when the source changes or becomes unavailable', async () => {
-  const doc = await WorkspaceDoc.createEphemeral({ workspaceId: 'preview-explicit-fill' });
+  const doc = await WorkspaceDoc.createEphemeral({
+    workspaceId: 'preview-explicit-fill',
+  });
   try {
     const graph = doc.getPages()[0]!.sceneGraph;
     const imageFill = (imageHash: string) => ({
@@ -444,7 +450,8 @@ it('uses explicit instance fills when the source changes or becomes unavailable'
     page.sceneGraph.addNode(instance);
     const bytes = new Uint8Array([1, 2, 3]);
     doc.addImage('own-image', bytes);
-    const images = async () => (await collectPreviewResources(doc, page, fontSource())).images;
+    const images = async () =>
+      (await collectPreviewResources(doc, page, fontSource())).images;
     expect(await images()).toEqual([{ src: 'own-image', bytes }]);
     graph.removeNode(set.id);
     expect(await images()).toEqual([{ src: 'own-image', bytes }]);

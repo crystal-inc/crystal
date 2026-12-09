@@ -1,4 +1,8 @@
-import type { DepartureHandle, LandingHandle, LandingPort } from '@repo/renderer';
+import type {
+  DepartureHandle,
+  LandingHandle,
+  LandingPort,
+} from '@repo/renderer';
 import {
   createWorkspaceUpdateParts,
   workspaceUpdatePartsIfLarge,
@@ -39,7 +43,11 @@ export function partedWorkspaceUpdate(
 ): WorkspaceUpdateParts | null {
   return update.byteLength >= PARTED_APPLY_MIN_BYTES
     ? createWorkspaceUpdateParts(document.ydoc, update)
-    : workspaceUpdatePartsIfLarge(document.ydoc, update, PARTED_APPLY_MIN_STRUCTS);
+    : workspaceUpdatePartsIfLarge(
+        document.ydoc,
+        update,
+        PARTED_APPLY_MIN_STRUCTS,
+      );
 }
 
 export interface PartedWorkspaceApply {
@@ -184,7 +192,10 @@ export function applyWorkspaceUpdateInParts({
       for (const landing of page.values()) landingsEnd(landing);
     for (const departure of departures.splice(0)) departure.end();
   };
-  const claim = (ports: readonly LandingPort[], touched: ReadonlyMap<string, string[]>) => {
+  const claim = (
+    ports: readonly LandingPort[],
+    touched: ReadonlyMap<string, string[]>,
+  ) => {
     for (const [pageId, touchedIds] of touched) {
       const current = document.getPage(pageId);
       if (!current?.isSceneGraphLoaded) continue;
@@ -295,7 +306,9 @@ export function applyWorkspaceUpdateInParts({
                   minStructs * 2,
                   Math.max(
                     PART_STRUCTS.min,
-                    Math.round(((part.size ?? minStructs) * PART_TARGET_MS) / ms),
+                    Math.round(
+                      ((part.size ?? minStructs) * PART_TARGET_MS) / ms,
+                    ),
                   ),
                 );
             }

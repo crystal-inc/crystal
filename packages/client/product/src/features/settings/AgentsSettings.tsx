@@ -13,10 +13,7 @@ import {
 } from '@/shared/app-shell/controls/surfaceButton';
 import { AiProviderLogo } from '@/features/ai-agent/connectors/ui/AiProviderLogo';
 import { AppMark } from './components/AppMark';
-import {
-  SettingsGroup,
-  SettingsSubsection,
-} from './components/SettingsGroup';
+import { SettingsGroup, SettingsSubsection } from './components/SettingsGroup';
 
 const TITLE = 'Integrated agents';
 

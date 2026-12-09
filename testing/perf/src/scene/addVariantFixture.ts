@@ -1,7 +1,11 @@
 import { createNode } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
 
-export function addVariantFixture(graph: SceneGraph, descendants: number, instances: number): void {
+export function addVariantFixture(
+  graph: SceneGraph,
+  descendants: number,
+  instances: number,
+): void {
   graph.batchUpdate(() => {
     graph.addNode({
       ...createNode('frame', {

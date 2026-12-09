@@ -18,13 +18,16 @@ describe('auto-layout visibility', () => {
     });
     const base = graphGeometryRead(graph);
     let parentReads = 0;
-    projectOrderedAutoLayout({
-      ...base,
-      getParentId(id) {
-        parentReads++;
-        return base.getParentId(id);
+    projectOrderedAutoLayout(
+      {
+        ...base,
+        getParentId(id) {
+          parentReads++;
+          return base.getParentId(id);
+        },
       },
-    }, ids);
+      ids,
+    );
     expect(parentReads).toBe(0);
   });
 
@@ -35,7 +38,9 @@ describe('auto-layout visibility', () => {
     for (let depth = 0; depth < 200; depth += 1) {
       const node = createTestNode('frame');
       graph.addNode(node, parent);
-      graph.updateComponent(node.id, 'children', { flexLayout: DEFAULT_FLEX_LAYOUT });
+      graph.updateComponent(node.id, 'children', {
+        flexLayout: DEFAULT_FLEX_LAYOUT,
+      });
       ids.push(node.id);
       parent = node.id;
     }

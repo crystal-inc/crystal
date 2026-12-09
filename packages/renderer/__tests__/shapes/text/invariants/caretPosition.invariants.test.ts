@@ -25,7 +25,10 @@ describe('mapPMPosToLayout — invariants', () => {
   it.prop([arbAsciiText])(
     'caret.inlineStart is finite and non-negative for any valid pmPos',
     (text) => {
-      const layout = layoutTextDoc(makeFragmentFromPlainText(text), NO_WRAP_OPTS);
+      const layout = layoutTextDoc(
+        makeFragmentFromPlainText(text),
+        NO_WRAP_OPTS,
+      );
       const end = docEnd(layout);
       for (let p = 0; p <= end; p++) {
         const caret = mapPMPosToLayout({
@@ -44,7 +47,10 @@ describe('mapPMPosToLayout — invariants', () => {
   it.prop([arbAsciiText])(
     'caret.line is always a valid index into layout.lines',
     (text) => {
-      const layout = layoutTextDoc(makeFragmentFromPlainText(text), NO_WRAP_OPTS);
+      const layout = layoutTextDoc(
+        makeFragmentFromPlainText(text),
+        NO_WRAP_OPTS,
+      );
       const end = docEnd(layout);
       for (let p = 0; p <= end; p++) {
         const caret = mapPMPosToLayout({
@@ -62,7 +68,10 @@ describe('mapPMPosToLayout — invariants', () => {
   it.prop([arbAsciiText])(
     'caret.blockSize is strictly positive (there is always a caret to draw)',
     (text) => {
-      const layout = layoutTextDoc(makeFragmentFromPlainText(text), NO_WRAP_OPTS);
+      const layout = layoutTextDoc(
+        makeFragmentFromPlainText(text),
+        NO_WRAP_OPTS,
+      );
       const end = docEnd(layout);
       for (let p = 0; p <= end; p++) {
         const caret = mapPMPosToLayout({
@@ -78,7 +87,7 @@ describe('mapPMPosToLayout — invariants', () => {
   );
 
   it.prop([arbAsciiText])(
-    'within a single line, inlineStart is monotonically non-decreasing across the line\'s own PM range',
+    "within a single line, inlineStart is monotonically non-decreasing across the line's own PM range",
     (text) => {
       // Spec — for any PM position `p` that lands INSIDE a line's own range
       // (`p ∈ [line.pmStart, line.pmEnd]`), walking p forward never moves the
@@ -86,7 +95,10 @@ describe('mapPMPosToLayout — invariants', () => {
       // run's pmStart (e.g. the pre-paragraph-open token at pmPos=0) sit at
       // the line's leading edge — covered directly by the pinning tests in
       // `caretPosition.test.ts`; this invariant focuses on the in-line walk.
-      const layout = layoutTextDoc(makeFragmentFromPlainText(text), NO_WRAP_OPTS);
+      const layout = layoutTextDoc(
+        makeFragmentFromPlainText(text),
+        NO_WRAP_OPTS,
+      );
       for (const line of layout.lines) {
         if (line.runs.length === 0) continue;
         let lastInline = -Infinity;
@@ -109,9 +121,13 @@ describe('mapPMPosToLayout — invariants', () => {
   it.prop([arbAsciiText])(
     'caret blockStart is monotonically non-decreasing as line index increases',
     (text) => {
-      const layout = layoutTextDoc(makeFragmentFromPlainText(text), NO_WRAP_OPTS);
+      const layout = layoutTextDoc(
+        makeFragmentFromPlainText(text),
+        NO_WRAP_OPTS,
+      );
       for (let i = 1; i < layout.lines.length; i++) {
-        if (layout.lines[i]!.blockStart < layout.lines[i - 1]!.blockStart) return false;
+        if (layout.lines[i]!.blockStart < layout.lines[i - 1]!.blockStart)
+          return false;
       }
       return true;
     },
@@ -126,7 +142,10 @@ describe('mapPMPosToLayout — invariants', () => {
       // snap to either the leading or trailing edge of the grapheme it
       // identifies (tolerance ≤ 1 source code unit accounts for the snap
       // happening at exact mid-points).
-      const layout = layoutTextDoc(makeFragmentFromPlainText(text), NO_WRAP_OPTS);
+      const layout = layoutTextDoc(
+        makeFragmentFromPlainText(text),
+        NO_WRAP_OPTS,
+      );
       for (const line of layout.lines) {
         if (line.runs.length === 0) continue;
         for (let p = line.pmStart; p <= line.pmEnd; p++) {
@@ -153,7 +172,10 @@ describe('mapPMPosToLayout — invariants', () => {
   it.prop([arbAsciiText])(
     'caret never throws for any non-negative integer pmPos within doc bounds',
     (text) => {
-      const layout = layoutTextDoc(makeFragmentFromPlainText(text), NO_WRAP_OPTS);
+      const layout = layoutTextDoc(
+        makeFragmentFromPlainText(text),
+        NO_WRAP_OPTS,
+      );
       const end = docEnd(layout);
       for (let p = 0; p <= end; p++) {
         try {
@@ -178,7 +200,10 @@ describe('mapPMPosToLayout — invariants', () => {
       // property scans positions across moderately large docs to catch any
       // bin-search off-by-one. Real O(log n) verification needs micro-benchmarks;
       // this just ensures correctness under varying input sizes.
-      const layout = layoutTextDoc(makeFragmentFromPlainText(text), NO_WRAP_OPTS);
+      const layout = layoutTextDoc(
+        makeFragmentFromPlainText(text),
+        NO_WRAP_OPTS,
+      );
       const docSize = layout.lines[layout.lines.length - 1]?.pmEnd ?? 0;
       const step = Math.max(1, Math.floor(docSize / 20));
       for (let p = 0; p <= docSize; p += step) {
@@ -199,7 +224,10 @@ describe('locatePMPosAtInline — invariants', () => {
   it.prop([arbAsciiText, fc.float({ min: -100, max: 500, noNaN: true })])(
     'returns a pmPos within [line.pmStart, line.pmEnd] for any targetInlineStart',
     (text, inline) => {
-      const layout = layoutTextDoc(makeFragmentFromPlainText(text), NO_WRAP_OPTS);
+      const layout = layoutTextDoc(
+        makeFragmentFromPlainText(text),
+        NO_WRAP_OPTS,
+      );
       const line = layout.lines[0];
       if (!line) return true; // empty doc — vacuously true
       const pos = locatePMPosAtInline({
@@ -214,7 +242,10 @@ describe('locatePMPosAtInline — invariants', () => {
   it.prop([arbAsciiText])(
     'monotonic in targetInlineStart — larger inline never yields smaller pmPos',
     (text) => {
-      const layout = layoutTextDoc(makeFragmentFromPlainText(text), NO_WRAP_OPTS);
+      const layout = layoutTextDoc(
+        makeFragmentFromPlainText(text),
+        NO_WRAP_OPTS,
+      );
       const line = layout.lines[0];
       if (!line || line.runs.length === 0) return true;
       let last = -1;

@@ -27,33 +27,42 @@ export function WakeAttributionPanel({
   frames: number;
 }) {
   if (frames === 0) {
-    return <div className="text-caption text-foreground-muted">no frames observed yet</div>;
+    return (
+      <div className='text-caption text-foreground-muted'>
+        no frames observed yet
+      </div>
+    );
   }
   if (rows.length === 0) {
     return (
-      <div className="text-caption text-emerald-400">
+      <div className='text-caption text-emerald-400'>
         nothing woke the loop across {frames} sample(s) ✓
       </div>
     );
   }
   return (
-    <div className="text-caption">
-      <div className="grid grid-cols-[7rem_repeat(3,3.5rem)] gap-x-2 text-foreground-muted">
+    <div className='text-caption'>
+      <div className='grid grid-cols-[7rem_repeat(3,3.5rem)] gap-x-2 text-foreground-muted'>
         <span />
-        <span className="text-right">signal</span>
-        <span className="text-right">woke</span>
-        <span className="text-right">resync</span>
+        <span className='text-right'>signal</span>
+        <span className='text-right'>woke</span>
+        <span className='text-right'>resync</span>
       </div>
-      <ul className="space-y-0.5">
+      <ul className='space-y-0.5'>
         {rows.map((row) => (
-          <li key={row.source} className="grid grid-cols-[7rem_repeat(3,3.5rem)] gap-x-2">
+          <li
+            key={row.source}
+            className='grid grid-cols-[7rem_repeat(3,3.5rem)] gap-x-2'
+          >
             <Tooltip text={row.source}>
-              <span className="truncate text-foreground-muted">
+              <span className='truncate text-foreground-muted'>
                 {row.source}
               </span>
             </Tooltip>
-            <span className="text-right tabular-nums">{row.signalled || '·'}</span>
-            <span className="text-right tabular-nums">{row.woke || '·'}</span>
+            <span className='text-right tabular-nums'>
+              {row.signalled || '·'}
+            </span>
+            <span className='text-right tabular-nums'>{row.woke || '·'}</span>
             {/* A whole-scene resync is the expensive one — call it out. */}
             <span
               className={`text-right tabular-nums ${row.markAll > 0 ? 'text-amber-400' : ''}`}
@@ -63,9 +72,10 @@ export function WakeAttributionPanel({
           </li>
         ))}
       </ul>
-      <div className="mt-1 text-foreground-muted">
-        {(totals.signalled / frames).toFixed(1)} signals · {(totals.woke / frames).toFixed(1)} wakes
-        · {(totals.markAll / frames).toFixed(1)} whole-scene resyncs per sample
+      <div className='mt-1 text-foreground-muted'>
+        {(totals.signalled / frames).toFixed(1)} signals ·{' '}
+        {(totals.woke / frames).toFixed(1)} wakes ·{' '}
+        {(totals.markAll / frames).toFixed(1)} whole-scene resyncs per sample
         {totals.markAll > frames
           ? ' — more than one full resync per frame'
           : ''}

@@ -52,7 +52,15 @@ function fakeModule(
     get HEAPU8() {
       return heap;
     },
-    _measure_register_font: (familyId, faceId, ptr, len, weight, style, flags) => {
+    _measure_register_font: (
+      familyId,
+      faceId,
+      ptr,
+      len,
+      weight,
+      style,
+      flags,
+    ) => {
       faces.push({
         familyId,
         faceId,
@@ -116,7 +124,9 @@ describe('the native text measurement core', () => {
 
   it('registers a face pushed before the module loaded, once the module arrives', async () => {
     const module = fakeModule();
-    let resolveModule: (value: RenderCoreTextMeasurementExports) => void = () => {};
+    let resolveModule: (
+      value: RenderCoreTextMeasurementExports,
+    ) => void = () => {};
     const core = createNativeTextMeasurementCore(
       () =>
         new Promise<RenderCoreTextMeasurementExports>((resolve) => {
@@ -149,9 +159,18 @@ describe('the native text measurement core', () => {
     const module = fakeModule();
     const core = createNativeTextMeasurementCore(async () => module.exports);
 
-    core.registerFont(1, 1, new Uint8Array([10]), { weight: 400, italic: false });
-    core.registerFont(2, 2, new Uint8Array([20]), { weight: 700, italic: true });
-    core.registerFont(1, 1, new Uint8Array([11]), { weight: 400, italic: false });
+    core.registerFont(1, 1, new Uint8Array([10]), {
+      weight: 400,
+      italic: false,
+    });
+    core.registerFont(2, 2, new Uint8Array([20]), {
+      weight: 700,
+      italic: true,
+    });
+    core.registerFont(1, 1, new Uint8Array([11]), {
+      weight: 400,
+      italic: false,
+    });
     await core.whenReady();
 
     expect(module.faces.map((face) => face.bytes)).toEqual([[10], [20], [11]]);
@@ -244,7 +263,10 @@ describe('the native text measurement core', () => {
     await core.whenReady();
     core.teardown();
 
-    core.registerFont(1, 1, new Uint8Array([1]), { weight: 400, italic: false });
+    core.registerFont(1, 1, new Uint8Array([1]), {
+      weight: 400,
+      italic: false,
+    });
     expect(module.faces).toEqual([]);
     expect(core.textLayoutMetrics(new Uint8Array([1]), 0, 0, 1)).toBeNull();
   });
@@ -272,7 +294,9 @@ describe('the native text measurement core', () => {
     vi.useFakeTimers();
     try {
       const module = fakeModule();
-      let arrive: (exports: RenderCoreTextMeasurementExports) => void = () => {};
+      let arrive: (
+        exports: RenderCoreTextMeasurementExports,
+      ) => void = () => {};
       const core = createNativeTextMeasurementCore(
         () => new Promise((resolve) => (arrive = resolve)),
         1_000,
@@ -328,7 +352,10 @@ describe('the native text measurement core', () => {
       5_000,
     );
     await expect(core.whenReady()).resolves.toBeUndefined();
-    core.registerFont(1, 1, new Uint8Array([1]), { weight: 400, italic: false });
+    core.registerFont(1, 1, new Uint8Array([1]), {
+      weight: 400,
+      italic: false,
+    });
     expect(module.faces).toHaveLength(1);
   });
 });
@@ -350,7 +377,9 @@ describe('the native host font seam', () => {
     });
     await flush();
 
-    const pushed = invoke.mock.calls.filter((call) => call[0] === 'register_font');
+    const pushed = invoke.mock.calls.filter(
+      (call) => call[0] === 'register_font',
+    );
     expect(pushed, 'the paint transport is fed').toHaveLength(1);
     const body = pushed[0]![1] as Uint8Array;
     const header = new DataView(body.buffer, body.byteOffset, body.byteLength);
@@ -391,7 +420,9 @@ describe('the native host font seam', () => {
 
   it('still feeds the measurement core after the paint transport has died', async () => {
     const module = fakeModule();
-    const invoke = vi.fn<TauriInvoke>().mockRejectedValue(new Error('ipc gone'));
+    const invoke = vi
+      .fn<TauriInvoke>()
+      .mockRejectedValue(new Error('ipc gone'));
     const textMeasurement = createNativeTextMeasurementCore(
       async () => module.exports,
     );
@@ -402,9 +433,15 @@ describe('the native host font seam', () => {
     });
     await textMeasurement.whenReady();
 
-    host.registerFont(1, 1, new Uint8Array([1]), { weight: 400, italic: false });
+    host.registerFont(1, 1, new Uint8Array([1]), {
+      weight: 400,
+      italic: false,
+    });
     await flush();
-    host.registerFont(2, 2, new Uint8Array([2]), { weight: 400, italic: false });
+    host.registerFont(2, 2, new Uint8Array([2]), {
+      weight: 400,
+      italic: false,
+    });
     await flush();
 
     expect(module.faces.map((face) => face.familyId)).toEqual([1, 2]);

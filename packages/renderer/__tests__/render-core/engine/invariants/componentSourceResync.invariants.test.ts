@@ -44,10 +44,9 @@ const op: fc.Arbitrary<SourceOp> = fc.oneof(
  * projected (drag base) transform, effective boxes, private derived geometry
  * and the spatial index; the targeted engine never projects the whole scene.
  */
-it.prop(
-  [fc.array(op, { minLength: 1, maxLength: 8 }), fc.boolean()],
-  { numRuns: 24 },
-)(
+it.prop([fc.array(op, { minLength: 1, maxLength: 8 }), fc.boolean()], {
+  numRuns: 24,
+})(
   'targeted component source invalidation matches a whole-scene resync',
   async (ops, publish) => {
     // Unpublished: derived geometry stays private to the engine.

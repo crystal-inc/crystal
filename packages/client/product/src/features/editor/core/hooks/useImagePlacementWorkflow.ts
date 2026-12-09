@@ -110,9 +110,7 @@ export function useImagePlacementWorkflow() {
       try {
         const files = await pickFilesWithFeedback({
           selection: 'single',
-          filters: [
-            imagePickerFilter(),
-          ],
+          filters: [imagePickerFilter()],
         });
         if (pickerOpeningGenerationRef.current === generation)
           pickerOpeningGenerationRef.current = null;

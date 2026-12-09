@@ -46,24 +46,24 @@ export function PageRow({
       )}
     >
       <button
-        type="button"
+        type='button'
         onClick={onActivate}
         onDoubleClick={onStartRename}
-        className="flex-1 flex items-center text-left h-full pl-3 pr-1 cursor-default"
+        className='flex-1 flex items-center text-left h-full pl-3 pr-1 cursor-default'
       >
-        <span className="truncate">{name}</span>
+        <span className='truncate'>{name}</span>
       </button>
-      <span className="flex items-center justify-center w-5 h-5 shrink-0 mr-px">
+      <span className='flex items-center justify-center w-5 h-5 shrink-0 mr-px'>
         {canDelete && (
-          <Tooltip label="Delete page" size='compact'>
+          <Tooltip label='Delete page' size='compact'>
             <button
-              type="button"
+              type='button'
               onClick={(e) => {
                 e.stopPropagation();
                 onDelete();
               }}
-              aria-label="Delete page"
-              className="hidden group-hover:flex items-center justify-center w-5 h-5 rounded-md text-foreground-muted hover:text-foreground hover:bg-foreground/8 cursor-pointer transition-colors"
+              aria-label='Delete page'
+              className='hidden group-hover:flex items-center justify-center w-5 h-5 rounded-md text-foreground-muted hover:text-foreground hover:bg-foreground/8 cursor-pointer transition-colors'
             >
               <X size={12} />
             </button>
@@ -99,7 +99,7 @@ function RenameInput({
       autoFocus
       onFocus={(e) => e.currentTarget.select()}
       {...bindings}
-      className="h-7 w-full rounded-md bg-app-control-hover pl-3 text-label text-foreground outline-none"
+      className='h-7 w-full rounded-md bg-app-control-hover pl-3 text-label text-foreground outline-none'
     />
   );
 }

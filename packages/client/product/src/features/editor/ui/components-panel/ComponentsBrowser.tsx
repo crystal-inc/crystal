@@ -224,7 +224,10 @@ function Group({
     </h3>
   );
   return (
-    <section aria-label={label} className='flex flex-col gap-px pt-3 first:pt-0'>
+    <section
+      aria-label={label}
+      className='flex flex-col gap-px pt-3 first:pt-0'
+    >
       {menu ? (
         <ContextMenu appearance='inverted'>
           <ContextMenu.Trigger>{caption}</ContextMenu.Trigger>

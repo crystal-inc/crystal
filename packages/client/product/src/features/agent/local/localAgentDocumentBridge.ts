@@ -135,7 +135,12 @@ export function attachLocalAgentDocument(
     const attempt: NonNullable<typeof catchingUp> = {};
     try {
       if (options.hosted) {
-        await host.openDocument(documentId, new Uint8Array(), options.libraryId, { hosted: true });
+        await host.openDocument(
+          documentId,
+          new Uint8Array(),
+          options.libraryId,
+          { hosted: true },
+        );
       } else {
         if (incoming) await incoming;
         if (detached) return;
@@ -213,7 +218,12 @@ export function attachLocalAgentDocument(
     present: boolean,
   ): Promise<void> | undefined => {
     const apply = () => Y.applyUpdate(doc.ydoc, update, AGENT_WRITE_ORIGIN);
-    if (!present || outOfSync || !commit || commit.serverSequence <= lastPresentedSequence) {
+    if (
+      !present ||
+      outOfSync ||
+      !commit ||
+      commit.serverSequence <= lastPresentedSequence
+    ) {
       apply();
       return undefined;
     }
@@ -224,7 +234,9 @@ export function attachLocalAgentDocument(
         parts,
         origin: AGENT_WRITE_ORIGIN,
         commit,
-        applied: () => { lastPresentedSequence = commit.serverSequence; },
+        applied: () => {
+          lastPresentedSequence = commit.serverSequence;
+        },
       }).done;
     }
     observeWorkspaceCanonicalApply(doc, commit, apply);

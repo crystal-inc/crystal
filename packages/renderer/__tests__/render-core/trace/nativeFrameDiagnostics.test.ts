@@ -160,9 +160,8 @@ describe('analyzeNativeFrameDiagnostics', () => {
       ],
       catalog,
     );
-    const forFrame = (id: number) => result.frames.find(
-      ({ key }) => key === `session-a:2:${id}`,
-    );
+    const forFrame = (id: number) =>
+      result.frames.find(({ key }) => key === `session-a:2:${id}`);
     expect(result.frames).toHaveLength(3);
     expect(forFrame(8)).toMatchObject({
       complete: false,
@@ -251,30 +250,38 @@ describe('analyzeNativeFrameDiagnostics', () => {
       },
     };
 
-    const result = analyzeNativeFrameDiagnostics([completed, dispatch, payload], catalog);
-    expect(result.queueEvents).toHaveLength(3);
-    expect(result.queueEvents.find(({ producerSeq }) => producerSeq === 44)).toEqual(
-      {
-        sessionId: 'session-a',
-        producerId: 1,
-        producerSeq: 44,
-        phase: 2,
-        originalWaitMs: 10,
-        survivingWaitMs: 20,
-        ipcServiceMs: 30,
-        totalAgeMs: 40,
-        backlogAtEnqueue: 50,
-        pendingAtDispatch: 60,
-        coalescedTotal: 70,
-        commandClass: 80,
-        queueSequence: 90,
-      },
+    const result = analyzeNativeFrameDiagnostics(
+      [completed, dispatch, payload],
+      catalog,
     );
+    expect(result.queueEvents).toHaveLength(3);
+    expect(
+      result.queueEvents.find(({ producerSeq }) => producerSeq === 44),
+    ).toEqual({
+      sessionId: 'session-a',
+      producerId: 1,
+      producerSeq: 44,
+      phase: 2,
+      originalWaitMs: 10,
+      survivingWaitMs: 20,
+      ipcServiceMs: 30,
+      totalAgeMs: 40,
+      backlogAtEnqueue: 50,
+      pendingAtDispatch: 60,
+      coalescedTotal: 70,
+      commandClass: 80,
+      queueSequence: 90,
+    });
     const pending = result.queueEvents.find(({ phase }) => phase === 1);
     expect(pending).toMatchObject({ phase: 1, pendingAtDispatch: 7 });
     expect(pending).not.toHaveProperty('ipcServiceMs');
-    expect(result.queueEvents.find(({ producerSeq }) => producerSeq === 55)).toMatchObject({
-      producerSeq: 55, phase: 2, originalWaitMs: 4, queueSequence: 20,
+    expect(
+      result.queueEvents.find(({ producerSeq }) => producerSeq === 55),
+    ).toMatchObject({
+      producerSeq: 55,
+      phase: 2,
+      originalWaitMs: 4,
+      queueSequence: 20,
     });
     expect(result.phasePercentiles).toEqual({});
   });

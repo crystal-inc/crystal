@@ -76,7 +76,11 @@ export class CompactTextBodies {
   }
 
   /** Edit a body in one body transaction (its update becomes a `text` op). */
-  edit(nodeId: string, fn: (fragment: Y.XmlFragment) => void, origin: unknown): void {
+  edit(
+    nodeId: string,
+    fn: (fragment: Y.XmlFragment) => void,
+    origin: unknown,
+  ): void {
     const body = this.body(nodeId);
     body.doc.transact(() => fn(body.fragment), origin);
   }
@@ -132,7 +136,10 @@ export class CompactTextBodies {
     const body: Body = { doc, fragment, effect: null };
     const updates = this.host.bodyUpdates(nodeId);
     if (updates.length > 0)
-      integrate(doc, updates.length === 1 ? updates[0]! : Y.mergeUpdates([...updates]));
+      integrate(
+        doc,
+        updates.length === 1 ? updates[0]! : Y.mergeUpdates([...updates]),
+      );
     fragment.observeDeep((events) => {
       const effect = (body.effect ??= createTextBodyEventEffect());
       for (const event of events)

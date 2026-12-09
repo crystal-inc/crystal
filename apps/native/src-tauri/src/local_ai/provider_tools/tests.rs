@@ -355,7 +355,8 @@ fn shutdown_preserves_partial_and_next_launch_resumes_exact_range() {
     let server = std::thread::spawn(move || {
         for resumed in [false, true] {
             let (mut socket, _) = listener.accept().unwrap();
-            let request = crate::test_support::http::read_request_head(&mut socket).expect("request head");
+            let request =
+                crate::test_support::http::read_request_head(&mut socket).expect("request head");
             let request = String::from_utf8_lossy(&request);
             if resumed {
                 assert!(request.contains(&format!("range: bytes={prefix}-")));
@@ -457,8 +458,7 @@ fn startup_prepares_the_provider_the_user_works_with_when_both_do_not_fit() {
     codex.url = "http://127.0.0.1:1/not-requested".into();
     let (url, requests, server) = serve(bytes, false, None);
     claude.url = url;
-    let available =
-        disk::RESERVE_BYTES + claude.download_bytes + claude.installation_budget() + 1;
+    let available = disk::RESERVE_BYTES + claude.download_bytes + claude.installation_budget() + 1;
     let mut manager = ProviderTools::for_test_artifacts(root.path(), [codex, claude]);
     manager.usage = || vec![Provider::Claude];
     for tool in manager.tools.values_mut() {
@@ -575,7 +575,8 @@ fn full_or_changed_range_cache_identity_and_eviction_restart_without_appending()
             let mismatch = behavior == "etag" || behavior == "range";
             for attempt in 0..(if mismatch { 2 } else { 1 }) {
                 let (mut socket, _) = listener.accept().unwrap();
-                let request = crate::test_support::http::read_request_head(&mut socket).expect("request head");
+                let request = crate::test_support::http::read_request_head(&mut socket)
+                    .expect("request head");
                 let request = String::from_utf8_lossy(&request);
                 let resuming = attempt == 0 && behavior != "identity" && behavior != "evicted";
                 assert_eq!(request.contains("range:"), resuming, "{behavior}");
@@ -736,8 +737,7 @@ fn joined_requests_keep_both_tools_preparing_and_promote_their_reservations() {
                 socket.write_all(&body).unwrap();
             }));
         }
-        let limited =
-            disk::RESERVE_BYTES + codex.download_bytes + codex.installation_budget() + 1;
+        let limited = disk::RESERVE_BYTES + codex.download_bytes + codex.installation_budget() + 1;
         let capacity = Arc::new(AtomicU64::new(u64::MAX));
         let mut manager = ProviderTools::for_test_artifacts(root.path(), [codex, claude]);
         for tool in manager.tools.values_mut() {
@@ -1173,8 +1173,7 @@ fn selected_current_tool_interrupts_same_provider_future_reservation_without_res
     });
     let (url, _, current_server) = serve(bytes, false, None);
     current.url = url;
-    let limited =
-        disk::RESERVE_BYTES + current.download_bytes + current.installation_budget() + 1;
+    let limited = disk::RESERVE_BYTES + current.download_bytes + current.installation_budget() + 1;
     let capacity = Arc::new(AtomicU64::new(u64::MAX));
     let mut manager =
         ProviderTools::for_test_artifacts(root.path(), [current, raw_claude_fixture(b"unused")]);

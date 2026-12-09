@@ -117,7 +117,11 @@ export function createRecordingHost(): {
     setChrome(bytes: Uint8Array): void {
       counts.chromeBytes += bytes.byteLength;
     },
-    setBackground(_bgColor: number, _dotColor: number, _pattern: number): void {},
+    setBackground(
+      _bgColor: number,
+      _dotColor: number,
+      _pattern: number,
+    ): void {},
     setModifier(_internedId: number, _tx: number, _ty: number): void {
       counts.modifierPushes += 1;
       counts.modifierIds += 1;

@@ -76,7 +76,8 @@ import { nodeForestV2Arb, buildGraphFromForestV2 } from './_arbitraries';
 
 /** Independent restatement of the writer's straight-alpha 0xRRGGBBAA packer. */
 function packRgba(color: RGBA): number {
-  const clampByte = (n: number): number => Math.max(0, Math.min(255, Math.round(n * 255)));
+  const clampByte = (n: number): number =>
+    Math.max(0, Math.min(255, Math.round(n * 255)));
   return (
     ((clampByte(color.r) << 24) |
       (clampByte(color.g) << 16) |
@@ -129,14 +130,20 @@ function paintToDecoded(
     case 'linear-gradient':
       return {
         type: PAINT_TYPES.linear,
-        stops: paint.stops.map((s) => ({ position: s.position, rgba: packRgba(s.color) })),
+        stops: paint.stops.map((s) => ({
+          position: s.position,
+          rgba: packRgba(s.color),
+        })),
         angle: paint.angle,
         transform: paint.transform ? [...paint.transform] : null,
       };
     case 'angular-gradient':
       return {
         type: PAINT_TYPES.angular,
-        stops: paint.stops.map((s) => ({ position: s.position, rgba: packRgba(s.color) })),
+        stops: paint.stops.map((s) => ({
+          position: s.position,
+          rgba: packRgba(s.color),
+        })),
         center: [paint.center.x, paint.center.y],
         angle: paint.angle,
         transform: paint.transform ? [...paint.transform] : null,
@@ -144,8 +151,14 @@ function paintToDecoded(
     case 'radial-gradient':
     case 'diamond-gradient':
       return {
-        type: paint.type === 'radial-gradient' ? PAINT_TYPES.radial : PAINT_TYPES.diamond,
-        stops: paint.stops.map((s) => ({ position: s.position, rgba: packRgba(s.color) })),
+        type:
+          paint.type === 'radial-gradient'
+            ? PAINT_TYPES.radial
+            : PAINT_TYPES.diamond,
+        stops: paint.stops.map((s) => ({
+          position: s.position,
+          rgba: packRgba(s.color),
+        })),
         center: [paint.center.x, paint.center.y],
         radius: [paint.radius.x, paint.radius.y],
         transform: paint.transform ? [...paint.transform] : null,
@@ -165,10 +178,7 @@ function fillToDecoded(
   };
 }
 
-function strokeToDecoded(
-  stroke: Stroke,
-  assetIdFor: (src: string) => number,
-) {
+function strokeToDecoded(stroke: Stroke, assetIdFor: (src: string) => number) {
   return {
     visible: stroke.visible,
     blendMode: BLEND_MODES[stroke.blendMode ?? 'normal'],
@@ -219,7 +229,11 @@ function flatToDecodedText(doc: FlatTextDoc): DecodedTextV2 {
         pmStart: s.pmStart,
         fontSize: s.fontSize,
         fontWeight: s.fontWeight,
-        fills: s.fills.map((fill) => fillToDecoded(fill, () => { throw new Error("unexpected image text fixture"); })),
+        fills: s.fills.map((fill) =>
+          fillToDecoded(fill, () => {
+            throw new Error('unexpected image text fixture');
+          }),
+        ),
         letterSpacing: s.letterSpacing,
         lineHeight: s.lineHeight,
         lineHeightUnit: LINE_HEIGHT_UNITS[s.lineHeightUnit],
@@ -231,7 +245,8 @@ function flatToDecodedText(doc: FlatTextDoc): DecodedTextV2 {
           s.decorationStyle !== null
             ? { solid: 0, wavy: 1, dotted: 2, dashed: 3 }[s.decorationStyle]
             : 0,
-        decorationColor: s.decorationColor !== null ? s.decorationColor >>> 0 : 0,
+        decorationColor:
+          s.decorationColor !== null ? s.decorationColor >>> 0 : 0,
         decorationThickness: s.decorationThickness ?? 0,
         decorationOffset: s.decorationOffset ?? 0,
         text: s.text,
@@ -260,7 +275,10 @@ function withWireZero<T>(value: T): T {
  * serialized (text included since phase 5), so the equality with the decoded
  * pool covers text docs too.
  */
-function directDumpV2(graph: SceneGraph, serializer: DeltaSerializerV2): string {
+function directDumpV2(
+  graph: SceneGraph,
+  serializer: DeltaSerializerV2,
+): string {
   const pool = new DecodedPoolV2();
   // Asset ids intern in DFS encounter order, monotonic from 1 — the same
   // order the serializer writes UPSERT records.
@@ -276,7 +294,11 @@ function directDumpV2(graph: SceneGraph, serializer: DeltaSerializerV2): string 
   // Font ids intern in DFS encounter order (matching the serializer's
   // `fontIdFor`), monotonic from 1 — the order text spans are first seen.
   const fontIds = new Map<string, number>();
-  const fontIdFor = (family: string, weight: number, italic: boolean): number => {
+  const fontIdFor = (
+    family: string,
+    weight: number,
+    italic: boolean,
+  ): number => {
     const key = `${family}|${weight}|${italic ? 1 : 0}`;
     const existing = fontIds.get(key);
     if (existing !== undefined) return existing;
@@ -310,7 +332,9 @@ function directDumpV2(graph: SceneGraph, serializer: DeltaSerializerV2): string 
         ? {
             start: ENDPOINTS[node.components.endpoints?.start ?? 'none'],
             end: ENDPOINTS[node.components.endpoints?.end ?? 'none'],
-            points: pointsComp.points.map(([x, y]) => [x, y] as [number, number]),
+            points: pointsComp.points.map(
+              ([x, y]) => [x, y] as [number, number],
+            ),
           }
         : null;
     const pathComp = node.components.path;
@@ -323,9 +347,14 @@ function directDumpV2(graph: SceneGraph, serializer: DeltaSerializerV2): string 
               vertices: sub.vertices.map((v) => ({
                 x: v.x,
                 y: v.y,
-                handleIn: v.handleIn !== null ? ([v.handleIn.x, v.handleIn.y] as [number, number]) : null,
+                handleIn:
+                  v.handleIn !== null
+                    ? ([v.handleIn.x, v.handleIn.y] as [number, number])
+                    : null,
                 handleOut:
-                  v.handleOut !== null ? ([v.handleOut.x, v.handleOut.y] as [number, number]) : null,
+                  v.handleOut !== null
+                    ? ([v.handleOut.x, v.handleOut.y] as [number, number])
+                    : null,
                 vertexType: VERTEX_TYPES[v.vertexType],
               })),
             })),
@@ -371,7 +400,15 @@ function directDumpV2(graph: SceneGraph, serializer: DeltaSerializerV2): string 
     const textComp = node.components.text;
     const text =
       textComp !== undefined
-        ? flatToDecodedText(flattenTextDoc(textComp, fontIdFor, undefined, undefined, node.components.fills?.fills ?? []))
+        ? flatToDecodedText(
+            flattenTextDoc(
+              textComp,
+              fontIdFor,
+              undefined,
+              undefined,
+              node.components.fills?.fills ?? [],
+            ),
+          )
         : null;
 
     // C.7 — an instance node serializes as kind=instance with its interned
@@ -385,20 +422,24 @@ function directDumpV2(graph: SceneGraph, serializer: DeltaSerializerV2): string 
     const kindName = instanceComp !== undefined ? 'instance' : node.type;
 
     const kindByte = KINDS_V2[node.type];
-    const isContainerKind = kindByte === KINDS_V2.frame || kindByte === KINDS_V2.section;
+    const isContainerKind =
+      kindByte === KINDS_V2.frame || kindByte === KINDS_V2.section;
     const blendMode =
       isContainerKind && a.blendMode === 'normal'
         ? BLEND_MODES['pass-through']
         : BLEND_MODES[a.blendMode];
 
     const corner = node.components.cornerRadius?.cornerRadius;
-    const cornerRadius: [number, number, number, number] = corner === undefined
-      ? [0, 0, 0, 0]
-      : cornersToTuple(expandCornerValue(corner));
+    const cornerRadius: [number, number, number, number] =
+      corner === undefined
+        ? [0, 0, 0, 0]
+        : cornersToTuple(expandCornerValue(corner));
 
     const shape: DecodedShapeV2 = {
       id: internId,
-      parent: (node.parentId !== null ? serializer.internedId(node.parentId) : 0) ?? 0,
+      parent:
+        (node.parentId !== null ? serializer.internedId(node.parentId) : 0) ??
+        0,
       kind: kindName,
       x: t.x,
       y: t.y,

@@ -1,14 +1,21 @@
 import { describe, it, expect } from 'vitest';
 import { convertConstraints } from '@/features/figma-import/convertConstraints';
 import type { FigmaNodeChange } from '@/features/figma-import/parseFigFile';
-import type { ImportWarning, PushWarning } from '@/features/figma-import/importWarnings';
+import type {
+  ImportWarning,
+  PushWarning,
+} from '@/features/figma-import/importWarnings';
 
 const nc = (h?: string, v?: string): FigmaNodeChange =>
   ({ horizontalConstraint: h, verticalConstraint: v }) as FigmaNodeChange;
 
 function collector(): { push: PushWarning; warnings: ImportWarning[] } {
   const warnings: ImportWarning[] = [];
-  return { warnings, push: (feature, reason, nodeId) => warnings.push({ feature, reason, nodeId }) };
+  return {
+    warnings,
+    push: (feature, reason, nodeId) =>
+      warnings.push({ feature, reason, nodeId }),
+  };
 }
 
 describe('convertConstraints', () => {

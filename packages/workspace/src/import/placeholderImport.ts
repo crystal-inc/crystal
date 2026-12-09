@@ -489,12 +489,7 @@ export async function beginPlaceholderImport(
       }
       throw error;
     }
-    runAll([
-      action.commit,
-      releaseContentHistory,
-      frames.remove,
-      releaseHold,
-    ]);
+    runAll([action.commit, releaseContentHistory, frames.remove, releaseHold]);
     return shown;
   };
 

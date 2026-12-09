@@ -14,7 +14,16 @@ beforeEach(() => {
         document.querySelectorAll<HTMLElement>('.editor-tab-slot'),
       );
       const left = slots.indexOf(slot) * 120;
-      return { left, right: left + 100, width: 100, top: 0, bottom: 30, height: 30, x: left, y: 0 } as DOMRect;
+      return {
+        left,
+        right: left + 100,
+        width: 100,
+        top: 0,
+        bottom: 30,
+        height: 30,
+        x: left,
+        y: 0,
+      } as DOMRect;
     },
   );
 });
@@ -40,6 +49,9 @@ it('reorders the document pages by dragging a tab along the strip', async () => 
   ]);
 
   await waitFor(() =>
-    expect(doc.getPages().map((page) => page.name)).toEqual(['Page 2', 'Page 1']),
+    expect(doc.getPages().map((page) => page.name)).toEqual([
+      'Page 2',
+      'Page 1',
+    ]),
   );
 });

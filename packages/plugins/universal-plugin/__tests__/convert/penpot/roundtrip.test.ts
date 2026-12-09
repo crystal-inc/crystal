@@ -56,7 +56,8 @@ describe('penpotConverter round-trip (paintToNeutral ∘ paintToHost)', () => {
     it.each(cases)('angle $angle round-trips', (p) => {
       const back = rt(p);
       expect(back.type).toBe('linear-gradient');
-      if (back.type !== 'linear-gradient') throw new Error('expected linear-gradient');
+      if (back.type !== 'linear-gradient')
+        throw new Error('expected linear-gradient');
       // Colours + positions are exact for clean hexes.
       expect(back.stops).toEqual(p.stops);
       // Angle survives the box-normalized endpoint round-trip within float tolerance.
@@ -85,7 +86,8 @@ describe('penpotConverter round-trip (paintToNeutral ∘ paintToHost)', () => {
       const back = rt(p);
       // The headline assertion: radial stays radial — no Unavailable throw.
       expect(back.type).toBe('radial-gradient');
-      if (back.type !== 'radial-gradient') throw new Error('expected radial-gradient');
+      if (back.type !== 'radial-gradient')
+        throw new Error('expected radial-gradient');
       expect(back.stops).toEqual(p.stops);
       // Stops-only radial round-trips to an identical neutral object.
       expect(back).toEqual<RadialGradient>(p);
@@ -93,15 +95,19 @@ describe('penpotConverter round-trip (paintToNeutral ∘ paintToHost)', () => {
   });
 
   it('rejects image writes because a stable id is not a Penpot ImageData object', () => {
-    expect(() => penpotConverter.paintToHost(imageFill({ imageHash: 'media-id', scaleMode: 'fit' }))).toThrow(
-      Unavailable,
-    );
+    expect(() =>
+      penpotConverter.paintToHost(
+        imageFill({ imageHash: 'media-id', scaleMode: 'fit' }),
+      ),
+    ).toThrow(Unavailable);
   });
 
   describe('strokes — now mapped (solid + alignment), totality preserved', () => {
     it('a solid stroke round-trips through the converter members', () => {
       const s = { color: '#000000', width: 1, align: 'inside' } as const;
-      expect(penpotConverter.strokeToNeutral(penpotConverter.strokeToHost(s).value)).toEqual(s);
+      expect(
+        penpotConverter.strokeToNeutral(penpotConverter.strokeToHost(s).value),
+      ).toEqual(s);
     });
 
     it('strokeToNeutral throws Unavailable for a gradient-paint penpot stroke (no neutral shape)', () => {
@@ -127,14 +133,26 @@ describe('penpotConverter round-trip (paintToNeutral ∘ paintToHost)', () => {
 
   describe('effects — now mapped (shadows + layer blur), totality preserved', () => {
     it('a dropShadow round-trips through the converter members', () => {
-      const e = { type: 'dropShadow', visible: true, color: '#00000040', offset: { x: 1, y: 2 }, radius: 4 } as const;
-      expect(penpotConverter.effectToNeutral(penpotConverter.effectToHost(e).value)).toEqual(e);
+      const e = {
+        type: 'dropShadow',
+        visible: true,
+        color: '#00000040',
+        offset: { x: 1, y: 2 },
+        radius: 4,
+      } as const;
+      expect(
+        penpotConverter.effectToNeutral(penpotConverter.effectToHost(e).value),
+      ).toEqual(e);
     });
 
     it('effectToHost throws Unavailable for a backgroundBlur (penpot has no background blur)', () => {
-      expect(() => penpotConverter.effectToHost({ type: 'backgroundBlur', visible: true, radius: 3 })).toThrow(
-        Unavailable,
-      );
+      expect(() =>
+        penpotConverter.effectToHost({
+          type: 'backgroundBlur',
+          visible: true,
+          radius: 3,
+        }),
+      ).toThrow(Unavailable);
     });
   });
 });

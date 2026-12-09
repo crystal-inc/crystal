@@ -57,12 +57,12 @@ penpot façade            ┘    (validate / dump)   └  createPenpotBackend
 
 ## Subpath exports
 
-| Import | What |
-|---|---|
-| `@crystal/universal-plugin` | the neutral `universal.*` core + IR + capabilities |
-| `.../figma` · `.../crystal` · `.../penpot` | the per-host write backends |
-| `.../facade/figma` · `.../facade/penpot` | the inbound façades (run a host plugin elsewhere) |
-| `.../session` | the long-lived plugin session (per-action commit) + runtime ports |
+| Import                                     | What                                                              |
+| ------------------------------------------ | ----------------------------------------------------------------- |
+| `@crystal/universal-plugin`                | the neutral `universal.*` core + IR + capabilities                |
+| `.../figma` · `.../crystal` · `.../penpot` | the per-host write backends                                       |
+| `.../facade/figma` · `.../facade/penpot`   | the inbound façades (run a host plugin elsewhere)                 |
+| `.../session`                              | the long-lived plugin session (per-action commit) + runtime ports |
 
 ## Tooling
 

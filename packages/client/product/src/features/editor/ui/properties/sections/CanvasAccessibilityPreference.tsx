@@ -10,8 +10,8 @@ export function CanvasAccessibilityPreference() {
   const { enabled, setEnabled } = useCanvasAccessibility();
 
   return (
-    <div className="flex items-center justify-between gap-3">
-      <Properties.Label htmlFor={inputId} className="cursor-pointer">
+    <div className='flex items-center justify-between gap-3'>
+      <Properties.Label htmlFor={inputId} className='cursor-pointer'>
         {ACCESSIBLE_NAME}
       </Properties.Label>
       <Toggle id={inputId} checked={enabled} onChange={setEnabled} />

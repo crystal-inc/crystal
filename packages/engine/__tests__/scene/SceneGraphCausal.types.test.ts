@@ -17,7 +17,9 @@ expectTypeOf<SceneGraphCausalSubscription['subscribeAll']>()
   .parameter(1)
   .toEqualTypeOf<{ readonly causal: true }>();
 // Subscribers see a classified source, never a raw transaction origin.
-expectTypeOf<SceneGraphCausalBatchInfo['source']>().toEqualTypeOf<SceneChangeSource>();
+expectTypeOf<
+  SceneGraphCausalBatchInfo['source']
+>().toEqualTypeOf<SceneChangeSource>();
 expectTypeOf<SceneChangeSource>().toEqualTypeOf<{
   readonly kind:
     | 'local-authored'

@@ -18,5 +18,10 @@ export function ConstraintsMiniIcon({
   vertical: ConstraintValue | undefined;
   size?: number;
 }) {
-  return <ConstraintsGlyph {...constraintEdgeStates(horizontal, vertical)} size={size} />;
+  return (
+    <ConstraintsGlyph
+      {...constraintEdgeStates(horizontal, vertical)}
+      size={size}
+    />
+  );
 }

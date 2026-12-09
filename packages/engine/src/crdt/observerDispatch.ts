@@ -20,7 +20,11 @@ export function safeCall(label: string, fn: () => void): void {
 
 /** Snapshot-and-dispatch: copy the listener set (so unsubscribes during
  *  iteration don't skip callbacks) and invoke each with safeCall semantics. */
-export function safeEmit<T>(listeners: Iterable<(arg: T) => void>, arg: T, label: string): void {
+export function safeEmit<T>(
+  listeners: Iterable<(arg: T) => void>,
+  arg: T,
+  label: string,
+): void {
   for (const cb of [...listeners]) {
     try {
       cb(arg);

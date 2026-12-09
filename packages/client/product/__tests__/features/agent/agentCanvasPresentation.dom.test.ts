@@ -343,7 +343,9 @@ it('reads canonical geometry once per paint when a working edit lands in parts',
 
   expect(read.mock.calls).toHaveLength(0);
   vi.advanceTimersByTime(16);
-  expect(read.mock.calls.filter(([id]) => id === nodeIds.at(-1))).toHaveLength(1);
+  expect(read.mock.calls.filter(([id]) => id === nodeIds.at(-1))).toHaveLength(
+    1,
+  );
   expect(worldPoints(f.outline())).toBe('10,20 410,20 410,120 10,120');
 
   read.mockClear();
@@ -360,9 +362,13 @@ it('reads canonical geometry once per paint when a working edit lands in parts',
   f.store.applied({ ...receipt, nodeIds });
   expect(worldPoints(f.outline())).toBe('10,20 510,20 510,120 10,120');
   await Promise.resolve();
-  expect(read.mock.calls.filter(([id]) => id === nodeIds.at(-1))).toHaveLength(1);
+  expect(read.mock.calls.filter(([id]) => id === nodeIds.at(-1))).toHaveLength(
+    1,
+  );
   vi.advanceTimersByTime(16);
-  expect(read.mock.calls.filter(([id]) => id === nodeIds.at(-1))).toHaveLength(1);
+  expect(read.mock.calls.filter(([id]) => id === nodeIds.at(-1))).toHaveLength(
+    1,
+  );
 
   const workingOutline = f.outline()!.id;
   f.emit({ ...activity, phase: 'committed', receipt, createdIds: [] });
@@ -396,13 +402,15 @@ it('establishes reveals before a receipt promotes an edit while another edit is 
     nodeIds: ['insert'],
     delivery: 'live',
   });
-  expect(f.revealPaint().some((reveal) => reveal.nodeId === 'insert')).toBe(true);
+  expect(f.revealPaint().some((reveal) => reveal.nodeId === 'insert')).toBe(
+    true,
+  );
   expect(workingReads()).toBe(0);
 
   f.store.applied({ ...receipt, nodeIds: ['insert'] });
-  expect(f.store.getSnapshot().activities.map((activity) => activity.phase)).toEqual([
-    'working',
-  ]);
+  expect(
+    f.store.getSnapshot().activities.map((activity) => activity.phase),
+  ).toEqual(['working']);
   const scansAfterPromotion = workingReads();
   expect(scansAfterPromotion).toBeGreaterThan(0);
   await Promise.resolve();
@@ -956,7 +964,9 @@ describe('live canvas chrome', () => {
   });
   it('keeps loading visible until each short look or review scan finishes', () => {
     const f = fixture();
-    for (const [ordinal, operation] of (['look', 'review'] as const).entries()) {
+    for (const [ordinal, operation] of (
+      ['look', 'review'] as const
+    ).entries()) {
       const turnId = `short-${operation}`;
       expect(f.outline()).toBeNull();
       expect(f.loader.hidden).toBe(true);
@@ -1341,8 +1351,16 @@ it('leaves idle input alone and reveals active section content on interaction', 
 });
 
 it.each([
-  { name: 'starts a queued reveal when layout arrives late', delayMs: 160, active: true },
-  { name: 'ignores layout after the pending reveal expires', delayMs: 1600, active: false },
+  {
+    name: 'starts a queued reveal when layout arrives late',
+    delayMs: 160,
+    active: true,
+  },
+  {
+    name: 'ignores layout after the pending reveal expires',
+    delayMs: 1600,
+    active: false,
+  },
 ])('$name', ({ delayMs, active }) => {
   const f = fixture();
   const readPresentation = vi.fn(() => ({
@@ -1551,7 +1569,10 @@ it('keeps edit transitions on the renderer clock across retarget, tint updates, 
   f.applied();
   f.emit(f.activity('committed'));
   const initial = f.outline()!;
-  expect(initial.placementTransition).toMatchObject({startMs: 0, durationMs: 600});
+  expect(initial.placementTransition).toMatchObject({
+    startMs: 0,
+    durationMs: 600,
+  });
   expect(initial.placementTransition!.from[2]).toBe(110);
   expect(worldPoints(initial)).toContain('210,20');
   expect(initial.tintFade).toBeUndefined();
@@ -1582,13 +1603,20 @@ it('keeps edit transitions on the renderer clock across retarget, tint updates, 
 });
 it('sends the original tint once at fade start and releases the effect at expiry', () => {
   const f = fixture(false, 'browser', undefined, true);
-  f.before(); f.applied(); f.emit(f.activity('committed'));
+  f.before();
+  f.applied();
+  f.emit(f.activity('committed'));
   vi.advanceTimersByTime(320);
   expect(f.outline()!.tintFade).toBeUndefined();
-  f.setTints([0x12345681,0xffffffff,0xffffffff]);
+  f.setTints([0x12345681, 0xffffffff, 0xffffffff]);
   vi.advanceTimersByTime(128);
   const fading = f.outline()!;
-  expect(fading.tintFade).toEqual({startMs:400,durationMs:150,opacity:1,easing:'linear'});
+  expect(fading.tintFade).toEqual({
+    startMs: 400,
+    durationMs: 150,
+    opacity: 1,
+    easing: 'linear',
+  });
   expect(fading.tints[0]).toBe(0x12345681);
   vi.advanceTimersByTime(32);
   expect(f.outline()).toBe(fading);
@@ -1598,7 +1626,7 @@ it('sends the original tint once at fade start and releases the effect at expiry
   f.animationPort.supportsInstanceTransitions = false;
   f.invalidateBinding();
   expect(f.outline()!.tintFade).toBeUndefined();
-  expect(f.outline()!.tints[0] & 255).toBe(Math.round(129 * 70 / 150));
+  expect(f.outline()!.tints[0] & 255).toBe(Math.round((129 * 70) / 150));
   vi.advanceTimersByTime(96);
   expect(f.outline()).toBeNull();
 });
@@ -1608,17 +1636,25 @@ it('extends a queued reveal by only the remaining time of a later frame growth',
   const insertedAt = 120_000;
   const growthStartedAt = insertedAt + 500;
   const growthEndsAt = growthStartedAt + 300;
-  reveal.accept([
-    { nodeId: 'first', ancestorIds: ['frame'], revealStep: 0 },
-    { nodeId: 'second', ancestorIds: ['frame'], revealStep: 1 },
-  ], insertedAt, () => 0);
+  reveal.accept(
+    [
+      { nodeId: 'first', ancestorIds: ['frame'], revealStep: 0 },
+      { nodeId: 'second', ancestorIds: ['frame'], revealStep: 1 },
+    ],
+    insertedAt,
+    () => 0,
+  );
 
   const scheduledAt = reveal.readyAt(['second'], growthStartedAt);
   reveal.sample(growthStartedAt, () => growthEndsAt);
   reveal.sample(growthStartedAt + 20, () => growthEndsAt);
 
-  expect(reveal.readyAt(['second'], growthStartedAt + 20)).toBe(scheduledAt + 300);
-  expect(reveal.sample(scheduledAt + 350, () => 0)[0]?.opacity).toBeGreaterThan(0);
+  expect(reveal.readyAt(['second'], growthStartedAt + 20)).toBe(
+    scheduledAt + 300,
+  );
+  expect(reveal.sample(scheduledAt + 350, () => 0)[0]?.opacity).toBeGreaterThan(
+    0,
+  );
 });
 
 it('holds inserted roots until their deadline, replays a replaced renderer and releases them at clear', () => {
@@ -1631,24 +1667,32 @@ it('holds inserted roots until their deadline, replays a replaced renderer and r
     captureChanges: () => () => ({
       frames: [],
       inserted: [
-        {nodeId: 'one', ancestorIds: ['frame'], revealStep: 0},
-        {nodeId: 'two', ancestorIds: ['frame'], revealStep: 1},
+        { nodeId: 'one', ancestorIds: ['frame'], revealStep: 0 },
+        { nodeId: 'two', ancestorIds: ['frame'], revealStep: 1 },
       ],
     }),
   });
-  const row = {...receipt, delivery: 'live' as const, nodeIds: ['one','two']};
-  scene.canonical({...row, phase: 'before'}, 0, () => null);
-  scene.canonical({...row, phase: 'applied'}, 0);
+  const row = {
+    ...receipt,
+    delivery: 'live' as const,
+    nodeIds: ['one', 'two'],
+  };
+  scene.canonical({ ...row, phase: 'before' }, 0, () => null);
+  scene.canonical({ ...row, phase: 'applied' }, 0);
   scene.paint(0);
   expect(scene.paint(160)).toBe(2000);
-  expect(setReveals).toHaveBeenLastCalledWith([{nodeId: 'two', clip: 1, opacity: 0}]);
+  expect(setReveals).toHaveBeenLastCalledWith([
+    { nodeId: 'two', clip: 1, opacity: 0 },
+  ]);
   setReveals.mockClear();
   expect(scene.paint(500)).toBe(2000);
   expect(setReveals).not.toHaveBeenCalled();
   expect(scene.readyAt('one', false, 500, 'edit')).toBe(500);
   expect(getAncestorIds).not.toHaveBeenCalled();
   expect(scene.paint(600, true)).toBe(2000);
-  expect(setReveals).toHaveBeenCalledExactlyOnceWith([{nodeId: 'two', clip: 1, opacity: 0}]);
+  expect(setReveals).toHaveBeenCalledExactlyOnceWith([
+    { nodeId: 'two', clip: 1, opacity: 0 },
+  ]);
   expect(scene.paint(2001)).toBe(2001);
   expect(setReveals.mock.lastCall![0][0].opacity).toBeGreaterThan(0);
   scene.clear();
@@ -1706,51 +1750,71 @@ it('delegates read, look and review fades with each authored outline opacity', (
   }
 });
 
-it.each(['cancel', 'finish'] as const)('keeps the full world quad paired with its growing scene node through renderer replacement and %s', (ending) => {
-  const f = fixture(false, 'native-window', undefined, true);
-  let supportsGrowth = true;
-  f.source.supportsFrameGrowth = () => supportsGrowth;
-  f.source.captureChanges = () => () => ({
-    frames: [{ nodeId: 'frame', ancestorIds: [], fromHeight: 40, toHeight: 100 }],
-    inserted: [],
-  });
-  const tilted: CanvasQuad = [
-    { x: 40, y: 20 }, { x: 122, y: 60 }, { x: 62, y: 140 }, { x: -20, y: 100 },
-  ];
-  f.geometry.set('frame', tilted);
-  f.before();
-  f.canonical({ ...receipt, phase: 'applied', nodeIds: ['frame'], delivery: 'live',
-    author: { kind: 'agent', runId: 't1', onBehalfOf: 'u1' } });
-  f.applied();
-  f.emit(f.activity('committed'));
-  const full = tilted.flatMap(({ x, y }) => [x, y]);
-  expect(f.outline()?.growthNodeId).toBe('frame');
-  // A drag of the frame carries its outline in the renderer before the drop.
-  expect(f.outline()?.followNodeId).toBe('frame');
-  expect(f.outline()?.placement).toEqual({ kind: 'world', quad: full });
-  const publish = vi.spyOn(f.source, 'setReveals');
-  vi.advanceTimersByTime(120);
-  expect(publish).not.toHaveBeenCalled();
-  supportsGrowth = false;
-  f.replaceRenderer();
-  expect(f.outline()?.growthNodeId).toBeUndefined();
-  expect(f.revealPaint()[0]?.heightTransition).toBeUndefined();
-  const fraction = f.revealPaint()[0]!.clip;
-  const collapsed = [...full.slice(0, 4), ...full.slice(2, 4), ...full.slice(0, 2)];
-  expect(f.outline()?.placement).toEqual({
-    kind: 'world', quad: full.map((value, i) => collapsed[i]! + (value - collapsed[i]!) * fraction),
-  });
-  supportsGrowth = true;
-  f.replaceRenderer();
-  expect(f.revealPaint()[0]?.heightTransition?.elapsedMs).toBe(120);
-  expect(f.outline()?.growthNodeId).toBe('frame');
-  supportsGrowth = false;
-  f.replaceRenderer();
-  if (ending === 'cancel') document.dispatchEvent(new Event('pointerdown'));
-  else vi.advanceTimersByTime(205);
-  expect(f.revealPaint()).toEqual([]);
-  expect(f.outline()?.placement).toEqual({ kind: 'world', quad: full });
-});
+it.each(['cancel', 'finish'] as const)(
+  'keeps the full world quad paired with its growing scene node through renderer replacement and %s',
+  (ending) => {
+    const f = fixture(false, 'native-window', undefined, true);
+    let supportsGrowth = true;
+    f.source.supportsFrameGrowth = () => supportsGrowth;
+    f.source.captureChanges = () => () => ({
+      frames: [
+        { nodeId: 'frame', ancestorIds: [], fromHeight: 40, toHeight: 100 },
+      ],
+      inserted: [],
+    });
+    const tilted: CanvasQuad = [
+      { x: 40, y: 20 },
+      { x: 122, y: 60 },
+      { x: 62, y: 140 },
+      { x: -20, y: 100 },
+    ];
+    f.geometry.set('frame', tilted);
+    f.before();
+    f.canonical({
+      ...receipt,
+      phase: 'applied',
+      nodeIds: ['frame'],
+      delivery: 'live',
+      author: { kind: 'agent', runId: 't1', onBehalfOf: 'u1' },
+    });
+    f.applied();
+    f.emit(f.activity('committed'));
+    const full = tilted.flatMap(({ x, y }) => [x, y]);
+    expect(f.outline()?.growthNodeId).toBe('frame');
+    // A drag of the frame carries its outline in the renderer before the drop.
+    expect(f.outline()?.followNodeId).toBe('frame');
+    expect(f.outline()?.placement).toEqual({ kind: 'world', quad: full });
+    const publish = vi.spyOn(f.source, 'setReveals');
+    vi.advanceTimersByTime(120);
+    expect(publish).not.toHaveBeenCalled();
+    supportsGrowth = false;
+    f.replaceRenderer();
+    expect(f.outline()?.growthNodeId).toBeUndefined();
+    expect(f.revealPaint()[0]?.heightTransition).toBeUndefined();
+    const fraction = f.revealPaint()[0]!.clip;
+    const collapsed = [
+      ...full.slice(0, 4),
+      ...full.slice(2, 4),
+      ...full.slice(0, 2),
+    ];
+    expect(f.outline()?.placement).toEqual({
+      kind: 'world',
+      quad: full.map(
+        (value, i) => collapsed[i]! + (value - collapsed[i]!) * fraction,
+      ),
+    });
+    supportsGrowth = true;
+    f.replaceRenderer();
+    expect(f.revealPaint()[0]?.heightTransition?.elapsedMs).toBe(120);
+    expect(f.outline()?.growthNodeId).toBe('frame');
+    supportsGrowth = false;
+    f.replaceRenderer();
+    if (ending === 'cancel') document.dispatchEvent(new Event('pointerdown'));
+    else vi.advanceTimersByTime(205);
+    expect(f.revealPaint()).toEqual([]);
+    expect(f.outline()?.placement).toEqual({ kind: 'world', quad: full });
+  },
+);
 
 it('moves unassigned page work to the topmost board when a rotated growing edge crosses it', () => {
   const f = fixture();
@@ -1759,19 +1823,38 @@ it('moves unassigned page work to the topmost board when a rotated growing edge 
   f.source.getFrameIds = () => [];
   // Its top edge is at y=90; as the board grows upward its lower edge crosses y=20.
   f.geometry.set('flipped', [
-    { x: 0, y: 90 }, { x: -70, y: 90 }, { x: -70, y: -10 }, { x: 0, y: -10 },
+    { x: 0, y: 90 },
+    { x: -70, y: 90 },
+    { x: -70, y: -10 },
+    { x: 0, y: -10 },
   ]);
   f.source.captureChanges = () => () => ({
-    frames: [{ nodeId: 'flipped', ancestorIds: [], fromHeight: 10, toHeight: 100 }],
+    frames: [
+      { nodeId: 'flipped', ancestorIds: [], fromHeight: 10, toHeight: 100 },
+    ],
     inserted: [],
   });
   f.before();
-  f.canonical({ ...receipt, phase: 'applied', nodeIds: ['flipped'], delivery: 'live',
-    author: { kind: 'agent', runId: 't1', onBehalfOf: 'u1' } });
+  f.canonical({
+    ...receipt,
+    phase: 'applied',
+    nodeIds: ['flipped'],
+    delivery: 'live',
+    author: { kind: 'agent', runId: 't1', onBehalfOf: 'u1' },
+  });
   const bridge = createMcpCanvasActivityBridge(f.store);
   cleanups.push(() => bridge.dispose());
-  const call = bridge.begin({ connectionId: 'mcp', callId: 'boards', pageId: 'p1', nodeIds: [] });
-  bridge.setWork('mcp', { generation: 'work', revision: 1, pages: [{ pageId: 'p1', nodeIds: [] }] });
+  const call = bridge.begin({
+    connectionId: 'mcp',
+    callId: 'boards',
+    pageId: 'p1',
+    nodeIds: [],
+  });
+  bridge.setWork('mcp', {
+    generation: 'work',
+    revision: 1,
+    pages: [{ pageId: 'p1', nodeIds: [] }],
+  });
   expect(f.working('frame')).not.toBeNull();
   expect(f.working('flipped')).toBeNull();
   // 90 − 100·f = 20 at f = 0.7: ease 2/3, p = 1 − ∛(1/3), ≈ 92 ms. One wake, no per-frame ticks.

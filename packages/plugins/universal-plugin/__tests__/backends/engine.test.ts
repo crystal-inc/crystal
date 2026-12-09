@@ -21,7 +21,11 @@ function fakeAdapter(opts: { failFills?: boolean } = {}): {
 } {
   const records: Rec[] = [];
   let n = 0;
-  const capabilities: Capabilities = { host: 'crystal', has: () => false, fidelity: () => 'none' };
+  const capabilities: Capabilities = {
+    host: 'crystal',
+    has: () => false,
+    fidelity: () => 'none',
+  };
   const adapter: HostAdapter<Rec> = {
     host: 'crystal',
     pluginData: {
@@ -94,7 +98,8 @@ function fakeAdapter(opts: { failFills?: boolean } = {}): {
       return [];
     },
     setComponentProperty: (h, defId, value) => {
-      const props = (h.componentProperties as Record<string, unknown> | undefined) ?? {};
+      const props =
+        (h.componentProperties as Record<string, unknown> | undefined) ?? {};
       props[defId] = value;
       h.componentProperties = props;
       return [];
@@ -109,7 +114,12 @@ function fakeAdapter(opts: { failFills?: boolean } = {}): {
     assertUngroup: () => {},
     assertScalar: () => {},
     assertFills: () => {
-      if (opts.failFills) throw new Unavailable('node.fill', 'crystal', 'fills unsupported in this fake');
+      if (opts.failFills)
+        throw new Unavailable(
+          'node.fill',
+          'crystal',
+          'fills unsupported in this fake',
+        );
     },
     assertStrokes: () => {},
     assertEffects: () => {},
@@ -138,7 +148,11 @@ describe('createBackend — shared engine over a HostAdapter', () => {
     const setCorner = vi.spyOn(adapter, 'setCorner');
     const universal = createUniversal(createBackend(adapter));
 
-    await universal.createRectangle({ x: 5, fills: [solid('#00ff00')], cornerRadius: 4 });
+    await universal.createRectangle({
+      x: 5,
+      fills: [solid('#00ff00')],
+      cornerRadius: 4,
+    });
 
     expect(records.length).toBe(1);
     const rec = records[0]!;
@@ -146,7 +160,9 @@ describe('createBackend — shared engine over a HostAdapter', () => {
     expect(rec.x).toBe(5);
     expect(rec.cornerRadius).toBe(4);
     expect(rec.fills).toEqual([solid('#00ff00')]);
-    expect(setScalar.mock.calls.filter(([, prop]) => prop === 'x')).toHaveLength(1);
+    expect(
+      setScalar.mock.calls.filter(([, prop]) => prop === 'x'),
+    ).toHaveLength(1);
     expect(setFills).toHaveBeenCalledTimes(1);
     expect(setCorner).toHaveBeenCalledTimes(1);
   });
@@ -155,7 +171,9 @@ describe('createBackend — shared engine over a HostAdapter', () => {
     const { adapter, records } = fakeAdapter({ failFills: true });
     const universal = createUniversal(createBackend(adapter));
 
-    await expect(universal.createRectangle({ fills: [solid('#00ff00')] })).rejects.toThrow(Unavailable);
+    await expect(
+      universal.createRectangle({ fills: [solid('#00ff00')] }),
+    ).rejects.toThrow(Unavailable);
     // The whole stream is asserted before the first mutation, so createNode never ran.
     expect(records.length).toBe(0);
   });
@@ -174,7 +192,9 @@ describe('createBackend — shared engine over a HostAdapter', () => {
       { kind: 'set-scalar', ref: missing, prop: 'x', value: 5 },
     ];
 
-    await expect(backend.commit('half-bad stream', ops)).rejects.toThrow(Unavailable);
+    await expect(backend.commit('half-bad stream', ops)).rejects.toThrow(
+      Unavailable,
+    );
     // The create materialized a record, then set-scalar on the missing ref threw —
     // rollback removed the just-created node. No orphan.
     expect(records.length).toBe(0);
@@ -185,7 +205,11 @@ describe('createBackend — shared engine over a HostAdapter', () => {
     // throws. The rollback must remove the CREATED node but leave the pre-existing
     // one (it lives in `ctx` via resolveExisting, not in `created`).
     const records: Record<string, unknown>[] = [];
-    const existing: Record<string, unknown> = { kind: 'rect', id: 'E', preexisting: true };
+    const existing: Record<string, unknown> = {
+      kind: 'rect',
+      id: 'E',
+      preexisting: true,
+    };
     records.push(existing);
     let n = 0;
     const adapter: HostAdapter<Record<string, unknown>> = {
@@ -203,7 +227,11 @@ describe('createBackend — shared engine over a HostAdapter', () => {
         assertSet: () => {},
         assertVariable: () => {},
       },
-      capabilities: { host: 'crystal', has: () => false, fidelity: () => 'none' },
+      capabilities: {
+        host: 'crystal',
+        has: () => false,
+        fidelity: () => 'none',
+      },
       createNode: (kind) => {
         const rec: Record<string, unknown> = { kind };
         records.push(rec);
@@ -211,7 +239,10 @@ describe('createBackend — shared engine over a HostAdapter', () => {
       },
       placeNode: () => {},
       groupNodes: (handles) => {
-        const rec: Record<string, unknown> = { kind: 'group', children: [...handles] };
+        const rec: Record<string, unknown> = {
+          kind: 'group',
+          children: [...handles],
+        };
         records.push(rec);
         return rec;
       },
@@ -266,7 +297,9 @@ describe('createBackend — shared engine over a HostAdapter', () => {
       { kind: 'set-scalar', ref: nodeId('Z'), prop: 'x', value: 2 }, // unresolvable → throw
     ];
 
-    await expect(backend.commit('edit + create + throw', ops)).rejects.toThrow(Unavailable);
+    await expect(backend.commit('edit + create + throw', ops)).rejects.toThrow(
+      Unavailable,
+    );
     // Only the pre-existing node survives; the created one was rolled back.
     expect(records).toEqual([existing]);
   });
@@ -275,7 +308,8 @@ describe('createBackend — shared engine over a HostAdapter', () => {
     const { adapter } = fakeAdapter();
     const existing: Rec = { x: 0 };
     const failing: Rec = { x: 0, fail: true };
-    adapter.resolveExisting = async (id) => (String(id) === 'E' ? existing : String(id) === 'F' ? failing : null);
+    adapter.resolveExisting = async (id) =>
+      String(id) === 'E' ? existing : String(id) === 'F' ? failing : null;
     adapter.setScalar = (handle, prop, value) => {
       if (handle.fail) throw new Error('host setter failed');
       handle[prop] = value;
@@ -305,7 +339,8 @@ describe('createBackend — shared engine over a HostAdapter', () => {
   it('defers irreversible removes until every fallible mutation has succeeded', async () => {
     const records: Rec[] = [{ id: 'R' }, { id: 'F', fail: true }];
     const { adapter } = fakeAdapter();
-    adapter.resolveExisting = async (id) => records.find((record) => record.id === String(id)) ?? null;
+    adapter.resolveExisting = async (id) =>
+      records.find((record) => record.id === String(id)) ?? null;
     adapter.remove = (handle) => {
       const index = records.indexOf(handle);
       if (index >= 0) records.splice(index, 1);
@@ -317,10 +352,12 @@ describe('createBackend — shared engine over a HostAdapter', () => {
     };
     const backend = createBackend(adapter);
 
-    await expect(backend.commit('remove then fail', [
-      { kind: 'remove', ref: nodeId('R') },
-      { kind: 'set-scalar', ref: nodeId('F'), prop: 'x', value: 1 },
-    ])).rejects.toThrow('host setter failed');
+    await expect(
+      backend.commit('remove then fail', [
+        { kind: 'remove', ref: nodeId('R') },
+        { kind: 'set-scalar', ref: nodeId('F'), prop: 'x', value: 1 },
+      ]),
+    ).rejects.toThrow('host setter failed');
 
     expect(records.some((record) => record.id === 'R')).toBe(true);
   });

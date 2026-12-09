@@ -25,10 +25,7 @@ import {
   SURFACE_BUTTON_STYLE,
 } from '@/shared/app-shell/controls/surfaceButton';
 import { AppMark } from './components/AppMark';
-import {
-  SettingsGroup,
-  SettingsSubsection,
-} from './components/SettingsGroup';
+import { SettingsGroup, SettingsSubsection } from './components/SettingsGroup';
 
 const TITLE = 'External MCP agents';
 
@@ -91,9 +88,7 @@ function McpClientSettings({ setup }: { readonly setup: McpClientSetupHost }) {
     () => new Set(),
   );
   const [adding, setAdding] = useState(false);
-  const [results, setResults] = useState<readonly McpClientConfiguration[]>(
-    [],
-  );
+  const [results, setResults] = useState<readonly McpClientConfiguration[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   const found = ordered(
@@ -156,8 +151,12 @@ function McpClientSettings({ setup }: { readonly setup: McpClientSetupHost }) {
               <AppRow
                 key={status.client}
                 status={status}
-                ticked={ticked.some((client) => client.client === status.client)}
-                result={results.find((result) => result.client === status.client)}
+                ticked={ticked.some(
+                  (client) => client.client === status.client,
+                )}
+                result={results.find(
+                  (result) => result.client === status.client,
+                )}
                 disabled={adding}
                 onToggle={() =>
                   setUnticked((current) => {
@@ -245,7 +244,8 @@ function AppRow({
   readonly onToggle: () => void;
 }) {
   const presentation = CLIENTS[status.client];
-  const added = result?.status === 'configured' || status.status === 'configured';
+  const added =
+    result?.status === 'configured' || status.status === 'configured';
   const failed = result !== undefined && result.status !== 'configured';
   const blocked =
     status.status === 'conflict'
@@ -297,7 +297,9 @@ function AppRow({
               : 'shadow-[inset_0_0_0_1.5px_var(--dashboard-border-strong,rgb(0_0_0/0.2))]',
           )}
         >
-          {ticked ? <Check aria-hidden='true' className='size-3' strokeWidth={2.5} /> : null}
+          {ticked ? (
+            <Check aria-hidden='true' className='size-3' strokeWidth={2.5} />
+          ) : null}
         </button>
       ) : null}
     </div>

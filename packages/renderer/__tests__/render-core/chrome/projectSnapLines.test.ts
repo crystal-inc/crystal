@@ -22,7 +22,10 @@ it('unions unsorted visible segments while preserving gaps, group keys and uniqu
     line(20, 40, 'c'),
     {
       ...line(60, 90, 'd'),
-      contacts: [{ x: 10, y: 60 }, { x: 10, y: 70 }],
+      contacts: [
+        { x: 10, y: 60 },
+        { x: 10, y: 70 },
+      ],
     },
     { ...line(120, 110, 'e'), contacts: [{ x: 10, y: 120 }] },
     { ...axis, axis: 'y' },
@@ -31,11 +34,21 @@ it('unions unsorted visible segments while preserving gaps, group keys and uniqu
   const before = structuredClone(guides);
   expect(projectSnapLines(guides)).toEqual([
     {
-      axis: 0, value: 10, from: 0, to: 90,
-      contacts: [{ x: 10, y: 30 }, { x: 10, y: 60 }, { x: 10, y: 70 }],
+      axis: 0,
+      value: 10,
+      from: 0,
+      to: 90,
+      contacts: [
+        { x: 10, y: 30 },
+        { x: 10, y: 60 },
+        { x: 10, y: 70 },
+      ],
     },
     {
-      axis: 0, value: 10, from: 110, to: 120,
+      axis: 0,
+      value: 10,
+      from: 110,
+      to: 120,
       contacts: [{ x: 10, y: 120 }],
     },
     { axis: 1, value: 10, from: 0, to: 80, contacts: axis.contacts },

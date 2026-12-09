@@ -40,7 +40,9 @@ describe('manual MCP instructions', () => {
     expect(
       MANUAL_CLIENTS.filter((client) => {
         const instruction = manualInstruction(client, entry);
-        return instruction.kind === 'command' && instruction.text.includes('--scope');
+        return (
+          instruction.kind === 'command' && instruction.text.includes('--scope')
+        );
       }),
     ).toEqual(['claude-code']);
   });
@@ -64,9 +66,11 @@ describe('manual MCP instructions', () => {
       kind: 'file',
       path: '~/.gemini/config/mcp_config.json',
     });
-    expect(antigravity.kind === 'file' && JSON.parse(antigravity.text)).toEqual({
-      mcpServers: { crystal: { serverUrl: entry.url } },
-    });
+    expect(antigravity.kind === 'file' && JSON.parse(antigravity.text)).toEqual(
+      {
+        mcpServers: { crystal: { serverUrl: entry.url } },
+      },
+    );
     const other = manualInstruction('other', entry);
     expect(other).toMatchObject({ kind: 'config' });
     expect(JSON.parse(other.text)).toEqual({

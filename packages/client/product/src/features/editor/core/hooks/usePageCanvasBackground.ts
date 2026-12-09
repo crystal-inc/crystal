@@ -34,9 +34,7 @@ export function usePageCanvasBackground(): {
           ...effectivePageCanvasBackground(current, readerDefault),
           ...partial,
         });
-      }).catch((error) =>
-        console.error('Canvas background failed:', error),
-      );
+      }).catch((error) => console.error('Canvas background failed:', error));
     },
     [activePageId, doc, readerDefault],
   );

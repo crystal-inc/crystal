@@ -87,7 +87,7 @@ export async function prepareE2EAccount(
   if (!specEntriesNeedE2EAccount(input.specs)) return null;
   if (input.remote) {
     throw new Error(
-      'This remote WebDriver session cannot sign in: the local auth stack listens on this machine\'s loopback and is unreachable from a cloud browser. Run the web target locally.',
+      "This remote WebDriver session cannot sign in: the local auth stack listens on this machine's loopback and is unreachable from a cloud browser. Run the web target locally.",
     );
   }
   const stack = await input.start();

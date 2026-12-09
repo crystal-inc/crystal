@@ -1,4 +1,7 @@
-import { createReconnectBackoff, type ReconnectBackoff } from '@/shared/sync/retryBackoff';
+import {
+  createReconnectBackoff,
+  type ReconnectBackoff,
+} from '@/shared/sync/retryBackoff';
 /**
  * The realtime client of a COMPACT document (protocol v4, `@repo/api-contracts`
  * `workspace-realtime/compact`). The v3 client (`workspaceRealtimeClient`) keeps
@@ -108,12 +111,24 @@ export interface CompactCollaborationPort {
   ): () => void;
   getLocalState(): CollaborationState;
   receive(frame: CollaborationServerFrame): void;
-  captureQueuedUpdate(updateId: string, origin?: unknown): CollaborationGestureAssociation | null;
-  queuedAssociation(updateId: string): CollaborationGestureAssociation | undefined;
+  captureQueuedUpdate(
+    updateId: string,
+    origin?: unknown,
+  ): CollaborationGestureAssociation | null;
+  queuedAssociation(
+    updateId: string,
+  ): CollaborationGestureAssociation | undefined;
   acknowledgeQueuedUpdate(
-    receipt: Omit<CollaborationReceipt, 'connectionId' | 'viewId' | 'gestureId'>,
+    receipt: Omit<
+      CollaborationReceipt,
+      'connectionId' | 'viewId' | 'gestureId'
+    >,
   ): void;
-  publishApplied(head: { generation: number | null; serverSequence: number | null; stateHash: string | null }): void;
+  publishApplied(head: {
+    generation: number | null;
+    serverSequence: number | null;
+    stateHash: string | null;
+  }): void;
   connectionLost(): void;
 }
 
@@ -139,7 +154,10 @@ export type CompactBatchRejection = Readonly<{
 }>;
 
 export interface CompactRealtimeClientOptions {
-  readonly observeRemoteCommit?: (commit: WorkspaceCanonicalCommit, apply: () => void) => void;
+  readonly observeRemoteCommit?: (
+    commit: WorkspaceCanonicalCommit,
+    apply: () => void,
+  ) => void;
   readonly documentId: string;
   readonly roomId?: string;
   readonly endpoint: string;
@@ -164,13 +182,18 @@ export interface CompactRealtimeClientOptions {
   readonly onFormatMismatch?: () => void;
   /** A collaboration frame (cursors, selections, previews; v3 vocabulary, unchanged in v4). */
   readonly onCollaborationFrame?: (frame: CollaborationServerFrame) => void;
-  readonly onRoomAccess?: (access: 'owner' | 'editor' | 'commenter' | 'viewer') => void;
+  readonly onRoomAccess?: (
+    access: 'owner' | 'editor' | 'commenter' | 'viewer',
+  ) => void;
   readonly refreshAccess?: (reason?: 'reconnect') => Promise<void>;
   /** As in the v3 client: the session decides what a refused credential becomes. */
   readonly reauthorizeWebSocketProtocols?: (
     rejected: readonly [string, ...string[]],
   ) => Promise<readonly [string, ...string[]] | null>;
-  readonly webSocketFactory?: (endpoint: string, protocols: readonly string[]) => WorkspaceRealtimeSocket;
+  readonly webSocketFactory?: (
+    endpoint: string,
+    protocols: readonly string[],
+  ) => WorkspaceRealtimeSocket;
   readonly reconnectBackoff?: ReconnectBackoff;
   readonly setTimer?: (callback: () => void, delayMs: number) => () => void;
   /** How long a sequence gap may stay open before it is replayed over HTTP. */
@@ -230,8 +253,13 @@ function defaultSetTimer(callback: () => void, delayMs: number): () => void {
   return () => clearTimeout(handle);
 }
 
-function defaultSocketFactory(endpoint: string, protocols: readonly string[]): WorkspaceRealtimeSocket {
-  return new WebSocket(endpoint, [...protocols]) as unknown as WorkspaceRealtimeSocket;
+function defaultSocketFactory(
+  endpoint: string,
+  protocols: readonly string[],
+): WorkspaceRealtimeSocket {
+  return new WebSocket(endpoint, [
+    ...protocols,
+  ]) as unknown as WorkspaceRealtimeSocket;
 }
 
 /** The writer a replayed row names, spelled as the server's broadcast spells it. */
@@ -240,20 +268,30 @@ function actorOf(author: RealtimeAuthor | undefined): string {
 }
 
 function closeCodeOf(event: unknown): number {
-  return typeof event === 'object' && event !== null && 'code' in event && typeof event.code === 'number'
+  return typeof event === 'object' &&
+    event !== null &&
+    'code' in event &&
+    typeof event.code === 'number'
     ? event.code
     : 1006;
 }
 
 function closeReasonOf(event: unknown): string {
-  return typeof event === 'object' && event !== null && 'reason' in event && typeof event.reason === 'string'
+  return typeof event === 'object' &&
+    event !== null &&
+    'reason' in event &&
+    typeof event.reason === 'string'
     ? event.reason
     : '';
 }
 
 function messageText(event: unknown): string {
-  const data = typeof event === 'object' && event !== null && 'data' in event ? event.data : undefined;
-  if (typeof data !== 'string') throw new WorkspaceRealtimeProtocolError('BINARY_FRAME_UNSUPPORTED');
+  const data =
+    typeof event === 'object' && event !== null && 'data' in event
+      ? event.data
+      : undefined;
+  if (typeof data !== 'string')
+    throw new WorkspaceRealtimeProtocolError('BINARY_FRAME_UNSUPPORTED');
   return data;
 }
 
@@ -282,15 +320,19 @@ class TerminalRefusal extends Error {
   }
 }
 
-export function createCompactRealtimeClient(options: CompactRealtimeClientOptions): CompactRealtimeClient {
+export function createCompactRealtimeClient(
+  options: CompactRealtimeClientOptions,
+): CompactRealtimeClient {
   const documentId = options.documentId;
   const roomId = options.roomId ?? documentId;
   const setTimer = options.setTimer ?? defaultSetTimer;
-  const backoff = options.reconnectBackoff ?? createReconnectBackoff({ setTimer });
+  const backoff =
+    options.reconnectBackoff ?? createReconnectBackoff({ setTimer });
   const gapDelay = options.gapReplayDelayMs ?? DEFAULT_GAP_REPLAY_DELAY_MS;
   const createSocket = options.webSocketFactory ?? defaultSocketFactory;
   const connectTimeout = options.connectTimeoutMs ?? CONNECT_TIMEOUT_MS;
-  const firstFrameTimeout = options.firstFrameTimeoutMs ?? FIRST_FRAME_TIMEOUT_MS;
+  const firstFrameTimeout =
+    options.firstFrameTimeoutMs ?? FIRST_FRAME_TIMEOUT_MS;
   const rateLimitBase = options.rateLimitRetryMs ?? RATE_LIMIT_RETRY_MS;
   const collaboration = options.collaboration ?? null;
 
@@ -345,16 +387,25 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
   const cursor = (): CompactResumeCursor | null =>
     generation === null || forceSnapshot
       ? null
-      : { generation, serverSeq: applied, ...(appliedHash ? { stateHash: appliedHash } : {}) };
+      : {
+          generation,
+          serverSeq: applied,
+          ...(appliedHash ? { stateHash: appliedHash } : {}),
+        };
 
   const publishHead = (): void => {
     if (generation !== null && appliedHash)
-      options.head.publishApplied({ generation, serverSequence: applied, stateHash: appliedHash });
+      options.head.publishApplied({
+        generation,
+        serverSequence: applied,
+        stateHash: appliedHash,
+      });
   };
 
   /** Wait until the document has no open transaction (answers are applied outside them). */
   const idle = async (): Promise<void> => {
-    while (document?.inTransaction) await new Promise<void>((resolve) => setTimer(resolve, 0));
+    while (document?.inTransaction)
+      await new Promise<void>((resolve) => setTimer(resolve, 0));
   };
 
   const markSeen = (seq: number, stateHash: string | undefined): void => {
@@ -392,11 +443,15 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
   };
 
   const flushCollaboration = (): boolean => {
-    if (!collaboration || !live || !socket || latestCollaboration === undefined) return false;
-    if ((socket.bufferedAmount ?? 0) > COLLABORATION_BACKLOG_BYTES) return false;
+    if (!collaboration || !live || !socket || latestCollaboration === undefined)
+      return false;
+    if ((socket.bufferedAmount ?? 0) > COLLABORATION_BACKLOG_BYTES)
+      return false;
     const state = latestCollaboration;
     latestCollaboration = undefined;
-    socket.send(JSON.stringify({ kind: 'collaboration', version: 1, documentId, state }));
+    socket.send(
+      JSON.stringify({ kind: 'collaboration', version: 1, documentId, state }),
+    );
     return true;
   };
 
@@ -410,7 +465,9 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
   };
 
   /** The gesture a batch finishes, when the room already holds its preview (as v3 decides). */
-  const gestureOf = (opId: string): CollaborationGestureAssociation | undefined => {
+  const gestureOf = (
+    opId: string,
+  ): CollaborationGestureAssociation | undefined => {
     const gesture = collaboration?.queuedAssociation(opId);
     if (!collaboration || !gesture) return undefined;
     latestCollaboration = collaboration.getLocalState();
@@ -418,7 +475,9 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
       (view) =>
         view.viewId === gesture.viewId &&
         (view.gesture?.id === gesture.gestureId ||
-          view.pendingGestures?.some((entry) => entry.gesture.id === gesture.gestureId)),
+          view.pendingGestures?.some(
+            (entry) => entry.gesture.id === gesture.gestureId,
+          )),
     );
     return advertised && flushCollaboration() ? gesture : undefined;
   };
@@ -426,9 +485,19 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
   const sendFrame = (batch: ClientBatch): void => {
     if (!socket || generation === null || !live || cancelRateLimit) return;
     // Answered meanwhile (a resend racing its own acknowledgement): nothing to send.
-    if (document && !document.pendingBatches.some((pending) => pending.opId === batch.opId)) return;
+    if (
+      document &&
+      !document.pendingBatches.some((pending) => pending.opId === batch.opId)
+    )
+      return;
     const gesture = gestureOf(batch.opId);
-    const frame = JSON.stringify({ kind: 'batch', documentId, generation, batch, ...(gesture ? { gesture } : {}) });
+    const frame = JSON.stringify({
+      kind: 'batch',
+      documentId,
+      generation,
+      batch,
+      ...(gesture ? { gesture } : {}),
+    });
     if (frame.length > COMPACT_MAX_FRAME_CHARACTERS) {
       // The socket would be closed for it, again on every reconnect: it can never land this way.
       enqueue(async () => {
@@ -446,7 +515,8 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
       opIndex: -1,
       message: `refused: ${rejected.reason}`,
     };
-    if (document?.reject(rejected.opId, rejection)) options.onBatchRejected?.(rejected);
+    if (document?.reject(rejected.opId, rejection))
+      options.onBatchRejected?.(rejected);
   };
 
   // ── frame handling (strictly sequential) ────────────────────────────────────────────────────────
@@ -465,16 +535,26 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
     const url = new URL(frame.url, documentHttpOrigin(options.endpoint));
     if (url.origin !== documentHttpOrigin(options.endpoint).origin)
       throw new WorkspaceRealtimeProtocolError('SNAPSHOT_URL_INVALID');
-    const response = await options.fetch(url.toString(), { cache: 'no-store', redirect: 'error' });
+    const response = await options.fetch(url.toString(), {
+      cache: 'no-store',
+      redirect: 'error',
+    });
     if (!response.ok) {
-      if (response.status === 409 || response.status === 503) throw new ResyncRequired(true);
-      throw new WorkspaceRealtimeProtocolError(`SNAPSHOT_HTTP_${response.status}`);
+      if (response.status === 409 || response.status === 503)
+        throw new ResyncRequired(true);
+      throw new WorkspaceRealtimeProtocolError(
+        `SNAPSHOT_HTTP_${response.status}`,
+      );
     }
     const bytes = new Uint8Array(await response.arrayBuffer());
-    if (bytes.byteLength !== frame.byteLength || `sha256:${await sha256Async(bytes)}` !== frame.digest)
+    if (
+      bytes.byteLength !== frame.byteLength ||
+      `sha256:${await sha256Async(bytes)}` !== frame.digest
+    )
       throw new WorkspaceRealtimeProtocolError('SNAPSHOT_DIGEST_MISMATCH');
     const envelope = decodeCompactSnapshotEnvelope(bytes);
-    if (!envelope) throw new WorkspaceRealtimeProtocolError('SNAPSHOT_ENVELOPE_INVALID');
+    if (!envelope)
+      throw new WorkspaceRealtimeProtocolError('SNAPSHOT_ENVELOPE_INVALID');
     await idle();
     const previous = document;
     // A host that reopens the document instead throws `CompactDocumentHandoff`: `fail` stops quietly.
@@ -522,11 +602,17 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
           decoded = null;
         }
         const batch = clientBatchSchema.safeParse(decoded);
-        if (!batch.success) throw new WorkspaceRealtimeProtocolError('REPLAYED_ROW_NOT_A_BATCH');
+        if (!batch.success)
+          throw new WorkspaceRealtimeProtocolError('REPLAYED_ROW_NOT_A_BATCH');
         await idle();
         if (abort.signal.aborted) return;
         applyRemote(
-          { seq: row.serverSeq, opId: batch.data.opId, actorId: actorOf(row.author), ops: batch.data.ops },
+          {
+            seq: row.serverSeq,
+            opId: batch.data.opId,
+            actorId: actorOf(row.author),
+            ops: batch.data.ops,
+          },
           {
             generation: row.generation,
             serverSequence: row.serverSeq,
@@ -539,7 +625,10 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
       // A replay owned by a retired socket must not fail its replacement.
       if (abort.signal.aborted) return;
       // History the server no longer has, or a moved generation: start over from a snapshot.
-      if (error instanceof CanonicalUpdateHttpError && (error.status === 410 || error.status === 409))
+      if (
+        error instanceof CanonicalUpdateHttpError &&
+        (error.status === 410 || error.status === 409)
+      )
         throw new ResyncRequired(true);
       throw error;
     } finally {
@@ -570,7 +659,8 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
         return goLive(frame.access, frame.serverSeq);
       case 'accepted':
       case 'missingBatches': {
-        if (generation !== null && frame.generation !== generation) throw new ResyncRequired(true);
+        if (generation !== null && frame.generation !== generation)
+          throw new ResyncRequired(true);
         generation = frame.generation;
         target = Math.max(target, frame.serverSeq);
         if (frame.kind === 'accepted' || frame.serverSeq === applied) {
@@ -587,7 +677,8 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
               author,
             });
           goLive(frame.access, frame.serverSeq);
-          if (!frame.complete || applied < frame.serverSeq) await replay(frame.serverSeq);
+          if (!frame.complete || applied < frame.serverSeq)
+            await replay(frame.serverSeq);
           return;
         }
         return goLive(frame.access, frame.serverSeq);
@@ -610,10 +701,15 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
         return;
       case 'batchRejected':
         if (frame.generation !== generation) return;
-        if (frame.reason === 'stale-permission') throw new ResyncRequired(false);
+        if (frame.reason === 'stale-permission')
+          throw new ResyncRequired(false);
         if (frame.reason === 'rate-limited') return pauseForRateLimit();
         await idle();
-        refuse({ opId: frame.opId, reason: frame.reason, rejection: frame.rejection ?? null });
+        refuse({
+          opId: frame.opId,
+          reason: frame.reason,
+          rejection: frame.rejection ?? null,
+        });
         if (frame.reason === 'forbidden') await accessChanged('viewer');
         return;
       case 'headAdvanced':
@@ -621,7 +717,11 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
         target = Math.max(target, frame.seq);
         // A head-only notification may precede this inline batch. Replay the gap
         // first so the canvas observes each write against its actual prior scene.
-        if (frame.batch && frame.batch.seq === frame.seq && frame.seq === applied + 1) {
+        if (
+          frame.batch &&
+          frame.batch.seq === frame.seq &&
+          frame.seq === applied + 1
+        ) {
           await idle();
           applyRemote(frame.batch, {
             generation: frame.generation,
@@ -655,16 +755,24 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
    */
   const pauseForRateLimit = (): void => {
     if (cancelRateLimit) return;
-    const delay = Math.min(RATE_LIMIT_MAX_RETRY_MS, rateLimitBase * 2 ** Math.min(rateLimitStreak, 8));
+    const delay = Math.min(
+      RATE_LIMIT_MAX_RETRY_MS,
+      rateLimitBase * 2 ** Math.min(rateLimitStreak, 8),
+    );
     rateLimitStreak += 1;
-    devTrace('workspace.compact-realtime-rate-limited', () => ({ documentId, delay }));
+    devTrace('workspace.compact-realtime-rate-limited', () => ({
+      documentId,
+      delay,
+    }));
     cancelRateLimit = setTimer(() => {
       cancelRateLimit = null;
       if (live && !disposed) document?.resendPending();
     }, delay);
   };
 
-  const accessChanged = async (access: 'owner' | 'editor' | 'commenter' | 'viewer'): Promise<void> => {
+  const accessChanged = async (
+    access: 'owner' | 'editor' | 'commenter' | 'viewer',
+  ): Promise<void> => {
     if (options.refreshAccess) await options.refreshAccess();
     options.onRoomAccess?.(access);
   };
@@ -686,7 +794,11 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
     // Through the outbox (`live` is set): a resend after a reconnect lands once, by opId.
     document?.resendPending();
     handshake.resolve();
-    devTrace('workspace.compact-realtime-live', () => ({ documentId, applied, pending: document?.pendingBatches.length ?? 0 }));
+    devTrace('workspace.compact-realtime-live', () => ({
+      documentId,
+      applied,
+      pending: document?.pendingBatches.length ?? 0,
+    }));
   };
 
   // ── socket lifecycle ────────────────────────────────────────────────────────────────────────────
@@ -746,7 +858,8 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
     }
     if (error instanceof TerminalRefusal) {
       dropSocket(1000, 'refused');
-      if (error.reason === 'document-integrity') options.head.setConnectivity('failed', 'document-integrity');
+      if (error.reason === 'document-integrity')
+        options.head.setConnectivity('failed', 'document-integrity');
       else options.head.setConnectivity('revoked');
       handshake.reject(error);
       return;
@@ -767,18 +880,28 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
     const code = closeCodeOf(event);
     if (code === COMPACT_REALTIME_CLOSE_CODE.formatMismatch) {
       options.head.setConnectivity('offline');
-      handshake.reject(new WorkspaceRealtimeProtocolError('DOCUMENT_FORMAT_YJS'));
+      handshake.reject(
+        new WorkspaceRealtimeProtocolError('DOCUMENT_FORMAT_YJS'),
+      );
       options.onFormatMismatch?.();
       return;
     }
     if (code === CLOSE.protocolRetired) {
       options.head.setConnectivity('failed', 'protocol-retired');
-      handshake.reject(new WorkspaceRealtimeProtocolError(`WORKSPACE_PROTOCOL_RETIRED:${closeReasonOf(event)}`));
+      handshake.reject(
+        new WorkspaceRealtimeProtocolError(
+          `WORKSPACE_PROTOCOL_RETIRED:${closeReasonOf(event)}`,
+        ),
+      );
       return;
     }
     if (code === CLOSE.protocolViolation) {
       options.head.setConnectivity('failed');
-      handshake.reject(new WorkspaceRealtimeProtocolError('SERVER_REPORTED_PROTOCOL_VIOLATION'));
+      handshake.reject(
+        new WorkspaceRealtimeProtocolError(
+          'SERVER_REPORTED_PROTOCOL_VIOLATION',
+        ),
+      );
       return;
     }
     if (code === CLOSE.forbidden) {
@@ -812,7 +935,10 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
       const cancel = setTimer(() => {
         if (cancelHandshakeTimer !== cancel || socket !== next) return;
         cancelHandshakeTimer = null;
-        devTrace('workspace.compact-realtime-timeout', () => ({ documentId, reason }));
+        devTrace('workspace.compact-realtime-timeout', () => ({
+          documentId,
+          reason,
+        }));
         dropSocket(4408, reason);
         scheduleReconnect();
       }, delayMs);
@@ -822,7 +948,9 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
     next.addEventListener('open', () => {
       if (socket !== next) return;
       armHandshakeTimer(firstFrameTimeout, 'workspace handshake timeout');
-      next.send(JSON.stringify({ kind: 'hello', documentId, roomId, cursor: cursor() }));
+      next.send(
+        JSON.stringify({ kind: 'hello', documentId, roomId, cursor: cursor() }),
+      );
     });
     next.addEventListener('message', (event) => {
       if (socket !== next) return;
@@ -842,14 +970,20 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
           throw new WorkspaceRealtimeProtocolError('MALFORMED_FRAME');
         }
         // Collaboration frames (cursors, previews) belong to the collaboration layer.
-        if (typeof json === 'object' && json !== null && 'kind' in json && json.kind === 'collaboration') {
+        if (
+          typeof json === 'object' &&
+          json !== null &&
+          'kind' in json &&
+          json.kind === 'collaboration'
+        ) {
           const frame = CollaborationServerFrameSchema.parse(json);
           collaboration?.receive(frame);
           options.onCollaborationFrame?.(frame);
           return;
         }
         const parsed = CompactServerFrameSchema.safeParse(json);
-        if (!parsed.success) throw new WorkspaceRealtimeProtocolError('UNKNOWN_FRAME');
+        if (!parsed.success)
+          throw new WorkspaceRealtimeProtocolError('UNKNOWN_FRAME');
         // Any valid document frame proves the server processed the hello.
         cancelHandshakeTimer?.();
         cancelHandshakeTimer = null;
@@ -867,7 +1001,8 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
     cancelReconnect?.();
     cancelReconnect = null;
     const epoch = ++connectEpoch;
-    const refresh = connectionAttempts++ > 0 ? options.refreshAccess : undefined;
+    const refresh =
+      connectionAttempts++ > 0 ? options.refreshAccess : undefined;
     options.head.setConnectivity('connecting');
     try {
       const protocols = resolveProtocols
@@ -928,7 +1063,9 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
       },
     ) ?? null;
   const detachCollaborationHead = collaboration
-    ? options.head.store.subscribe(() => collaboration.publishApplied(options.head.store.getSnapshot()))
+    ? options.head.store.subscribe(() =>
+        collaboration.publishApplied(options.head.store.getSnapshot()),
+      )
     : null;
 
   /** Stop for good: no socket, no timer, no collaboration transport. */
@@ -955,7 +1092,10 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
     // Local batches are associated with the authored gesture they finish (v3 does this per update).
     if (collaboration) {
       const origin = options.batchOrigin?.(batch.opId);
-      if (origin !== undefined && collaboration.queuedAssociation(batch.opId) === undefined)
+      if (
+        origin !== undefined &&
+        collaboration.queuedAssociation(batch.opId) === undefined
+      )
         collaboration.captureQueuedUpdate(batch.opId, origin);
     }
     const whenImagesPublished = options.whenImagesPublished;
@@ -999,7 +1139,9 @@ export function createCompactRealtimeClient(options: CompactRealtimeClientOption
       live = false;
       collaboration?.connectionLost();
       active?.close(1000, 'workspace disposed');
-      handshake.reject(new WorkspaceRealtimeProtocolError('REALTIME_CLIENT_DISPOSED'));
+      handshake.reject(
+        new WorkspaceRealtimeProtocolError('REALTIME_CLIENT_DISPOSED'),
+      );
       options.head.setConnectivity('offline');
     },
   };

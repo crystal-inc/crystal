@@ -303,7 +303,11 @@ export class CanvasAnimations implements CanvasAnimationPort {
     if (value.growthNodeId !== undefined) {
       if (this.deps.getCore()?.supportsFrameGrowth !== true)
         throw new Error('Renderer does not support frame growth');
-      if (!value.growthNodeId || value.placement.kind !== 'world' || value.placementTransition)
+      if (
+        !value.growthNodeId ||
+        value.placement.kind !== 'world' ||
+        value.placementTransition
+      )
         throw new Error('Frame growth requires a canonical world quad');
     }
     if (

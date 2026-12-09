@@ -33,7 +33,8 @@ async function openLocal(scope: string): Promise<{
     generateId: vi.fn<() => string>(() => crypto.randomUUID()),
   });
   const { commit, retain } = catalog.pagePreviews;
-  if (!commit || !retain) throw new Error('A local catalog writes page previews');
+  if (!commit || !retain)
+    throw new Error('A local catalog writes page previews');
   return {
     repository: catalog.pagePreviews as PagePreviewReader & PagePreviewWriter,
     close: async () => {

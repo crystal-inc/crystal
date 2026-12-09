@@ -13,7 +13,11 @@ import {
   assertOptionalMatchingIdentityString,
   assertValidIdentityString,
 } from '../validation';
-import { TokenSetPreparationError, type TokenId, type TokenImportPlan } from '../types';
+import {
+  TokenSetPreparationError,
+  type TokenId,
+  type TokenImportPlan,
+} from '../types';
 import { indexAfter } from '../../crdt/FractionalIndex';
 import { SET_TOKENS, SYS_ID, SYS_INDEX, SYS_NAME, SYS_VERSION } from '../keys';
 import {
@@ -30,7 +34,10 @@ import type { TokenStoreInternals } from '../tokenStoreInternals';
 import { lastSetIndex } from './setOps';
 import { deleteFlatMembersOf, getTokenLocation } from '../queries';
 
-export function setBaseFontSize(internals: TokenStoreInternals, v: number): void {
+export function setBaseFontSize(
+  internals: TokenStoreInternals,
+  v: number,
+): void {
   if (!Number.isFinite(v) || v <= 0) return;
   if (internals.getBaseFontSizeValue() === v) return;
   internals.setBaseFontSizeValue(v);
@@ -47,7 +54,9 @@ export function commitImportPlan(
   plan: TokenImportPlan,
   replaceExisting: boolean,
 ): void {
-  const preparedModes = plan.themes.map((tokenTheme) => prepareTokenTheme(tokenTheme));
+  const preparedModes = plan.themes.map((tokenTheme) =>
+    prepareTokenTheme(tokenTheme),
+  );
   const preparedCollections = plan.themeGroups.map((collection) =>
     prepareTokenThemeGroup(collection),
   );
@@ -89,7 +98,10 @@ export function commitImportPlan(
       }
       // One flat root holds every token, so an id already live elsewhere would
       // be silently MOVED by this write — refuse it before anything is written.
-      if (!replaceExisting && getTokenLocation(internals, tokenId).kind !== 'Missing') {
+      if (
+        !replaceExisting &&
+        getTokenLocation(internals, tokenId).kind !== 'Missing'
+      ) {
         throw new TokenSetPreparationError({
           reason: 'IdentityAlreadyLive',
           setId: set.id,
@@ -122,7 +134,8 @@ export function commitImportPlan(
     collectionRecords.push([group.id, buildTokenThemeGroupYMap(group)]);
   }
 
-  const baseFontSizeChanged = internals.getBaseFontSizeValue() !== plan.baseFontSize;
+  const baseFontSizeChanged =
+    internals.getBaseFontSizeValue() !== plan.baseFontSize;
 
   internals.batchNotifications(() => {
     transact(internals.ydoc, internals.origin, () => {
@@ -139,8 +152,10 @@ export function commitImportPlan(
         if (!replaceExisting) deleteFlatMembersOf(internals, id);
         internals.ySets.set(id, ySet);
       }
-      for (const [id, yToken] of tokenRecords) internals.yTokens.set(id, yToken);
-      for (const [id, yMode] of modeRecords) internals.yTokenThemes.set(id, yMode);
+      for (const [id, yToken] of tokenRecords)
+        internals.yTokens.set(id, yToken);
+      for (const [id, yMode] of modeRecords)
+        internals.yTokenThemes.set(id, yMode);
       for (const [id, yCollection] of collectionRecords)
         internals.yTokenThemeGroups.set(id, yCollection);
       syncStringMap(internals.yActiveTokenThemes, plan.activeThemes);

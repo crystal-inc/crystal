@@ -1,45 +1,45 @@
-export type PointerButton = "left" | "middle" | "right";
-export type HeldKey = "Shift" | "Alt" | "Meta" | "Control" | "Space";
-export type InputCapability = "pointer" | "keyboard" | "scrollWheel";
+export type PointerButton = 'left' | 'middle' | 'right';
+export type HeldKey = 'Shift' | 'Alt' | 'Meta' | 'Control' | 'Space';
+export type InputCapability = 'pointer' | 'keyboard' | 'scrollWheel';
 
 export interface ViewportPoint {
-  readonly coordinateSpace: "viewport";
+  readonly coordinateSpace: 'viewport';
   readonly x: number;
   readonly y: number;
 }
 
 export interface PhysicalKeyInputAction {
-  readonly device: "key";
-  readonly kind: "physicalKey";
-  readonly type: "keyDown" | "keyUp";
+  readonly device: 'key';
+  readonly kind: 'physicalKey';
+  readonly type: 'keyDown' | 'keyUp';
   readonly key: string;
 }
 
 export interface TypedCharacterInputAction {
-  readonly device: "key";
-  readonly kind: "typedCharacter";
-  readonly type: "keyDown" | "keyUp";
+  readonly device: 'key';
+  readonly kind: 'typedCharacter';
+  readonly type: 'keyDown' | 'keyUp';
   readonly character: string;
 }
 
 export interface PointerMoveInputAction {
-  readonly device: "pointer";
-  readonly type: "pointerMove";
-  readonly coordinateSpace: "viewport";
+  readonly device: 'pointer';
+  readonly type: 'pointerMove';
+  readonly coordinateSpace: 'viewport';
   readonly x: number;
   readonly y: number;
 }
 
 export interface PointerButtonInputAction {
-  readonly device: "pointer";
-  readonly type: "pointerDown" | "pointerUp";
+  readonly device: 'pointer';
+  readonly type: 'pointerDown' | 'pointerUp';
   readonly button: PointerButton;
 }
 
 export interface WheelInputAction {
-  readonly device: "wheel";
-  readonly type: "scroll";
-  readonly coordinateSpace: "viewport";
+  readonly device: 'wheel';
+  readonly type: 'scroll';
+  readonly coordinateSpace: 'viewport';
   readonly x: number;
   readonly y: number;
   readonly deltaX: number;
@@ -64,41 +64,41 @@ export interface InputProgram {
 }
 
 export function viewportPoint(x: number, y: number): ViewportPoint {
-  return { coordinateSpace: "viewport", x, y };
+  return { coordinateSpace: 'viewport', x, y };
 }
 
 export function keyDown(key: string): PhysicalKeyInputAction {
-  return { device: "key", kind: "physicalKey", type: "keyDown", key };
+  return { device: 'key', kind: 'physicalKey', type: 'keyDown', key };
 }
 
 export function keyUp(key: string): PhysicalKeyInputAction {
-  return { device: "key", kind: "physicalKey", type: "keyUp", key };
+  return { device: 'key', kind: 'physicalKey', type: 'keyUp', key };
 }
 
 export function typedCharacterDown(
   character: string,
 ): TypedCharacterInputAction {
   return {
-    device: "key",
-    kind: "typedCharacter",
-    type: "keyDown",
+    device: 'key',
+    kind: 'typedCharacter',
+    type: 'keyDown',
     character,
   };
 }
 
 export function typedCharacterUp(character: string): TypedCharacterInputAction {
   return {
-    device: "key",
-    kind: "typedCharacter",
-    type: "keyUp",
+    device: 'key',
+    kind: 'typedCharacter',
+    type: 'keyUp',
     character,
   };
 }
 
 export function pointerMove(point: ViewportPoint): PointerMoveInputAction {
   return {
-    device: "pointer",
-    type: "pointerMove",
+    device: 'pointer',
+    type: 'pointerMove',
     coordinateSpace: point.coordinateSpace,
     x: point.x,
     y: point.y,
@@ -106,11 +106,11 @@ export function pointerMove(point: ViewportPoint): PointerMoveInputAction {
 }
 
 export function pointerDown(button: PointerButton): PointerButtonInputAction {
-  return { device: "pointer", type: "pointerDown", button };
+  return { device: 'pointer', type: 'pointerDown', button };
 }
 
 export function pointerUp(button: PointerButton): PointerButtonInputAction {
-  return { device: "pointer", type: "pointerUp", button };
+  return { device: 'pointer', type: 'pointerUp', button };
 }
 
 export function wheelScroll(
@@ -119,8 +119,8 @@ export function wheelScroll(
   deltaY: number,
 ): WheelInputAction {
   return {
-    device: "wheel",
-    type: "scroll",
+    device: 'wheel',
+    type: 'scroll',
     coordinateSpace: point.coordinateSpace,
     x: point.x,
     y: point.y,
@@ -147,8 +147,8 @@ function validateViewportCoordinates(
     y: number;
   }>,
 ): void {
-  if (action.coordinateSpace !== "viewport") {
-    throw new Error("Input action requires viewport coordinate space");
+  if (action.coordinateSpace !== 'viewport') {
+    throw new Error('Input action requires viewport coordinate space');
   }
   if (
     !Number.isSafeInteger(action.x) ||
@@ -156,18 +156,18 @@ function validateViewportCoordinates(
     action.x < 0 ||
     action.y < 0
   ) {
-    throw new Error("Viewport coordinates must be non-negative safe integers");
+    throw new Error('Viewport coordinates must be non-negative safe integers');
   }
 }
 
 function validateDuration(durationMs: number): void {
   if (!Number.isSafeInteger(durationMs) || durationMs < 0) {
-    throw new Error("Input tick duration must be a non-negative safe integer");
+    throw new Error('Input tick duration must be a non-negative safe integer');
   }
 }
 
 function validatePointerButton(button: PointerButton): void {
-  if (button !== "left" && button !== "middle" && button !== "right") {
+  if (button !== 'left' && button !== 'middle' && button !== 'right') {
     throw new Error(`Unsupported pointer button ${JSON.stringify(button)}`);
   }
 }
@@ -183,7 +183,7 @@ function validateTypedCharacter(character: string): void {
     (codePoint >= 0xd800 && codePoint <= 0xdfff)
   ) {
     throw new Error(
-      "Typed character must contain exactly one Unicode code point",
+      'Typed character must contain exactly one Unicode code point',
     );
   }
 }
@@ -194,30 +194,30 @@ function invalidInputAction(tickIndex: number, reason: string): never {
 
 function validateActionShape(action: InputAction, tickIndex: number): void {
   const value: unknown = action;
-  if (value === null || typeof value !== "object") {
-    invalidInputAction(tickIndex, "action must be an object");
+  if (value === null || typeof value !== 'object') {
+    invalidInputAction(tickIndex, 'action must be an object');
   }
   const candidate = value as Readonly<Record<string, unknown>>;
   const device = candidate.device;
 
-  if (device === "key") {
-    if (candidate.type !== "keyDown" && candidate.type !== "keyUp") {
-      invalidInputAction(tickIndex, "key type must be keyDown or keyUp");
+  if (device === 'key') {
+    if (candidate.type !== 'keyDown' && candidate.type !== 'keyUp') {
+      invalidInputAction(tickIndex, 'key type must be keyDown or keyUp');
     }
-    if (candidate.kind === "physicalKey") {
-      if (typeof candidate.key !== "string") {
-        invalidInputAction(tickIndex, "physicalKey requires a key field");
+    if (candidate.kind === 'physicalKey') {
+      if (typeof candidate.key !== 'string') {
+        invalidInputAction(tickIndex, 'physicalKey requires a key field');
       }
       if (candidate.key.trim().length === 0) {
-        throw new Error("Physical key must be a non-whitespace string");
+        throw new Error('Physical key must be a non-whitespace string');
       }
       return;
     }
-    if (candidate.kind === "typedCharacter") {
-      if (typeof candidate.character !== "string") {
+    if (candidate.kind === 'typedCharacter') {
+      if (typeof candidate.character !== 'string') {
         invalidInputAction(
           tickIndex,
-          "typedCharacter requires a character field",
+          'typedCharacter requires a character field',
         );
       }
       validateTypedCharacter(candidate.character);
@@ -225,20 +225,20 @@ function validateActionShape(action: InputAction, tickIndex: number): void {
     }
     invalidInputAction(
       tickIndex,
-      "key kind must be physicalKey or typedCharacter",
+      'key kind must be physicalKey or typedCharacter',
     );
   }
 
-  if (device === "pointer") {
-    if (candidate.type === "pointerMove") {
+  if (device === 'pointer') {
+    if (candidate.type === 'pointerMove') {
       if (
         candidate.coordinateSpace === undefined ||
-        typeof candidate.x !== "number" ||
-        typeof candidate.y !== "number"
+        typeof candidate.x !== 'number' ||
+        typeof candidate.y !== 'number'
       ) {
         invalidInputAction(
           tickIndex,
-          "pointerMove requires coordinateSpace, x, and y fields",
+          'pointerMove requires coordinateSpace, x, and y fields',
         );
       }
       validateViewportCoordinates({
@@ -248,8 +248,8 @@ function validateActionShape(action: InputAction, tickIndex: number): void {
       });
       return;
     }
-    if (candidate.type === "pointerDown" || candidate.type === "pointerUp") {
-      if (typeof candidate.button !== "string") {
+    if (candidate.type === 'pointerDown' || candidate.type === 'pointerUp') {
+      if (typeof candidate.button !== 'string') {
         invalidInputAction(
           tickIndex,
           `${candidate.type} requires a button field`,
@@ -260,24 +260,24 @@ function validateActionShape(action: InputAction, tickIndex: number): void {
     }
     invalidInputAction(
       tickIndex,
-      "pointer type must be pointerMove, pointerDown, or pointerUp",
+      'pointer type must be pointerMove, pointerDown, or pointerUp',
     );
   }
 
-  if (device === "wheel") {
-    if (candidate.type !== "scroll") {
-      invalidInputAction(tickIndex, "wheel type must be scroll");
+  if (device === 'wheel') {
+    if (candidate.type !== 'scroll') {
+      invalidInputAction(tickIndex, 'wheel type must be scroll');
     }
     if (
       candidate.coordinateSpace === undefined ||
-      typeof candidate.x !== "number" ||
-      typeof candidate.y !== "number" ||
-      typeof candidate.deltaX !== "number" ||
-      typeof candidate.deltaY !== "number"
+      typeof candidate.x !== 'number' ||
+      typeof candidate.y !== 'number' ||
+      typeof candidate.deltaX !== 'number' ||
+      typeof candidate.deltaY !== 'number'
     ) {
       invalidInputAction(
         tickIndex,
-        "scroll requires coordinateSpace, x, y, deltaX, and deltaY fields",
+        'scroll requires coordinateSpace, x, y, deltaX, and deltaY fields',
       );
     }
     validateViewportCoordinates({
@@ -289,19 +289,19 @@ function validateActionShape(action: InputAction, tickIndex: number): void {
       !Number.isSafeInteger(candidate.deltaX) ||
       !Number.isSafeInteger(candidate.deltaY)
     ) {
-      throw new Error("Wheel deltas must be signed safe integers");
+      throw new Error('Wheel deltas must be signed safe integers');
     }
     if (candidate.deltaX === 0 && candidate.deltaY === 0) {
-      throw new Error("Wheel deltas cannot both be zero");
+      throw new Error('Wheel deltas cannot both be zero');
     }
     return;
   }
 
-  invalidInputAction(tickIndex, "device must be key, pointer, or wheel");
+  invalidInputAction(tickIndex, 'device must be key, pointer, or wheel');
 }
 
 function keyIdentity(action: KeyInputAction): string {
-  if (action.kind === "typedCharacter") {
+  if (action.kind === 'typedCharacter') {
     return `typed:${action.character}`;
   }
   const key = /^[A-Za-z0-9]$/.test(action.key)
@@ -311,7 +311,7 @@ function keyIdentity(action: KeyInputAction): string {
 }
 
 function keyLabel(action: KeyInputAction): string {
-  return action.kind === "physicalKey" ? action.key : action.character;
+  return action.kind === 'physicalKey' ? action.key : action.character;
 }
 
 function validateProgram(
@@ -319,11 +319,11 @@ function validateProgram(
   ticks: readonly InputTick[],
   requireReleased: boolean,
 ): void {
-  if (typeof id !== "string" || id.trim().length === 0) {
-    throw new Error("Input program id must be non-whitespace");
+  if (typeof id !== 'string' || id.trim().length === 0) {
+    throw new Error('Input program id must be non-whitespace');
   }
   if (ticks.length === 0) {
-    throw new Error("Input program requires at least one tick");
+    throw new Error('Input program requires at least one tick');
   }
 
   const pressedKeys = new Map<string, string>();
@@ -346,7 +346,7 @@ function validateProgram(
       validateActionShape(action, tickIndex);
     }
 
-    const devices = new Set<InputAction["device"]>();
+    const devices = new Set<InputAction['device']>();
     for (const action of tick.actions) {
       if (devices.has(action.device)) {
         throw new Error(
@@ -355,36 +355,36 @@ function validateProgram(
       }
       devices.add(action.device);
 
-      if (action.device === "key") {
+      if (action.device === 'key') {
         const identity = keyIdentity(action);
         const label = keyLabel(action);
-        if (action.type === "keyDown") {
+        if (action.type === 'keyDown') {
           if (pressedKeys.has(identity)) {
             throw new Error(`Key already down: ${label}`);
           }
           pressedKeys.set(identity, label);
-        } else if (action.type === "keyUp") {
+        } else if (action.type === 'keyUp') {
           if (!pressedKeys.has(identity)) {
             throw new Error(`Key is not down: ${label}`);
           }
           pressedKeys.delete(identity);
         } else {
-          invalidInputAction(tickIndex, "key type must be keyDown or keyUp");
+          invalidInputAction(tickIndex, 'key type must be keyDown or keyUp');
         }
         continue;
       }
 
-      if (action.device === "pointer") {
-        if (action.type === "pointerMove") {
+      if (action.device === 'pointer') {
+        if (action.type === 'pointerMove') {
           continue;
         }
 
-        if (action.type === "pointerDown") {
+        if (action.type === 'pointerDown') {
           if (pressedButtons.has(action.button)) {
             throw new Error(`Pointer button already down: ${action.button}`);
           }
           pressedButtons.add(action.button);
-        } else if (action.type === "pointerUp") {
+        } else if (action.type === 'pointerUp') {
           if (!pressedButtons.has(action.button)) {
             throw new Error(`Pointer button is not down: ${action.button}`);
           }
@@ -392,21 +392,21 @@ function validateProgram(
         } else {
           invalidInputAction(
             tickIndex,
-            "pointer type must be pointerMove, pointerDown, or pointerUp",
+            'pointer type must be pointerMove, pointerDown, or pointerUp',
           );
         }
         continue;
       }
 
-      if (action.device === "wheel") {
+      if (action.device === 'wheel') {
         continue;
       }
-      invalidInputAction(tickIndex, "device must be key, pointer, or wheel");
+      invalidInputAction(tickIndex, 'device must be key, pointer, or wheel');
     }
   }
 
   if (!hasDeviceAction) {
-    throw new Error("Input program requires at least one device action");
+    throw new Error('Input program requires at least one device action');
   }
 
   if (requireReleased) {
@@ -462,15 +462,15 @@ export function requiredCapabilities(
 
   for (const tick of program.ticks) {
     for (const action of tick.actions) {
-      hasPointer ||= action.device === "pointer";
-      hasKeyboard ||= action.device === "key";
-      hasWheel ||= action.device === "wheel";
+      hasPointer ||= action.device === 'pointer';
+      hasKeyboard ||= action.device === 'key';
+      hasWheel ||= action.device === 'wheel';
     }
   }
 
   const capabilities: InputCapability[] = [];
-  if (hasPointer) capabilities.push("pointer");
-  if (hasKeyboard) capabilities.push("keyboard");
-  if (hasWheel) capabilities.push("scrollWheel");
+  if (hasPointer) capabilities.push('pointer');
+  if (hasKeyboard) capabilities.push('keyboard');
+  if (hasWheel) capabilities.push('scrollWheel');
   return capabilities;
 }

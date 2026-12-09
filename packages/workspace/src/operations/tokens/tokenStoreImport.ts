@@ -1,4 +1,13 @@
-import { applyPreparedTokenStoreImport, prepareStandardTokenStoreImport, prepareTokenStoreImport, type PrepareTokenStoreImportResult, type PreparedTokenStoreImport, type TokenStoreDiagnostic, type TokenStoreImportMode, type PropertySourceResult } from '@repo/engine/tokens';
+import {
+  applyPreparedTokenStoreImport,
+  prepareStandardTokenStoreImport,
+  prepareTokenStoreImport,
+  type PrepareTokenStoreImportResult,
+  type PreparedTokenStoreImport,
+  type TokenStoreDiagnostic,
+  type TokenStoreImportMode,
+  type PropertySourceResult,
+} from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '../../design-document/WorkspaceDoc';
 import { WorkspaceActionRunner } from '../../mutations/WorkspaceActionRunner';
 import {
@@ -13,11 +22,13 @@ export interface TokenStoreWorkspaceImportInput {
   readonly input: unknown;
 }
 
-export type WorkspaceTokenStoreDiagnostic = TokenStoreDiagnostic | {
-  readonly code: 'workspace-action-failed';
-  readonly path: readonly [];
-  readonly message: string;
-};
+export type WorkspaceTokenStoreDiagnostic =
+  | TokenStoreDiagnostic
+  | {
+      readonly code: 'workspace-action-failed';
+      readonly path: readonly [];
+      readonly message: string;
+    };
 
 export type TokenStoreWorkspaceImportResult =
   | {
@@ -39,7 +50,9 @@ function danglingNodeTokenThemeOverrides(
     prepared.plan.themeGroups.map((group) => [group.id, group] as const),
   );
   const themes = new Map(
-    prepared.plan.themes.map((tokenTheme) => [tokenTheme.id, tokenTheme] as const),
+    prepared.plan.themes.map(
+      (tokenTheme) => [tokenTheme.id, tokenTheme] as const,
+    ),
   );
   const diagnostics: TokenStoreDiagnostic[] = [];
 
@@ -53,14 +66,7 @@ function danglingNodeTokenThemeOverrides(
         if (group && tokenTheme && group.themeIds.includes(themeId)) continue;
         diagnostics.push({
           code: 'dangling-relation',
-          path: [
-            'pages',
-            page.id,
-            'nodes',
-            node.id,
-            'themeOverrides',
-            groupId,
-          ],
+          path: ['pages', page.id, 'nodes', node.id, 'themeOverrides', groupId],
           message: `Theme override '${groupId}' → '${themeId}' would dangle after replace`,
         });
       }
@@ -83,7 +89,11 @@ export function prepareWorkspaceTokenStoreImport(
   const prepared =
     input.format === 'native'
       ? prepareTokenStoreImport(doc.tokenStore, input.input, input.mode)
-      : prepareStandardTokenStoreImport(doc.tokenStore, input.input, input.mode);
+      : prepareStandardTokenStoreImport(
+          doc.tokenStore,
+          input.input,
+          input.mode,
+        );
   if (!prepared.ok) return prepared;
   const sceneDiagnostics = danglingNodeTokenThemeOverrides(doc, prepared.value);
   return sceneDiagnostics.length > 0
@@ -127,11 +137,13 @@ export async function importTokenStore(
   if (!committed.ok) {
     return {
       ok: false,
-      diagnostics: [{
-        code: 'workspace-action-failed',
-        path: [],
-        message: committed.error.message,
-      }],
+      diagnostics: [
+        {
+          code: 'workspace-action-failed',
+          path: [],
+          message: committed.error.message,
+        },
+      ],
     };
   }
   return committed.value;

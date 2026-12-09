@@ -38,11 +38,14 @@ function revert(target: HistoryTarget, steps: readonly HistoryStep[]): void {
         const holds =
           step.after === null
             ? current === null
-            : current !== null && target.sameInstance(current, step.after, step.entity);
+            : current !== null &&
+              target.sameInstance(current, step.after, step.entity);
         if (!holds) continue;
         if (step.after) target.removeInstance(step.entity);
         if (step.before)
-          target.restoreInstances([{ entity: step.entity, instance: step.before }]);
+          target.restoreInstances([
+            { entity: step.entity, instance: step.before },
+          ]);
       } else target.revertText(step.entity, step.change);
     }
   });
@@ -75,7 +78,11 @@ describe('Yjs history capture', () => {
     const { ydoc, nodes, batches } = fixture();
     ydoc.transact(() => addNode(nodes, 'a'));
     expect(batches[0]).toEqual([
-      expect.objectContaining({ kind: 'lifecycle', entity: ['nodes', 'a'], before: null }),
+      expect.objectContaining({
+        kind: 'lifecycle',
+        entity: ['nodes', 'a'],
+        before: null,
+      }),
     ]);
   });
 
@@ -93,7 +100,13 @@ describe('Yjs history capture', () => {
     });
     expect(batches[1]).toEqual(
       expect.arrayContaining([
-        { kind: 'property', entity: ['nodes', 'a'], key: 'x', before: 1, after: 2 },
+        {
+          kind: 'property',
+          entity: ['nodes', 'a'],
+          key: 'x',
+          before: 1,
+          after: 2,
+        },
         {
           kind: 'property',
           entity: ['nodes', 'a', 'fills', '#f1'],
@@ -106,7 +119,10 @@ describe('Yjs history capture', () => {
           entity: ['nodes', 'a', 'fills', '#f2'],
           before: null,
         }),
-        expect.objectContaining({ kind: 'text', entity: ['nodes', 'a', 'text:doc'] }),
+        expect.objectContaining({
+          kind: 'text',
+          entity: ['nodes', 'a', 'text:doc'],
+        }),
       ]),
     );
     expect(batches[1]).toHaveLength(4);
@@ -121,10 +137,20 @@ describe('Yjs history capture', () => {
       nodes.delete('a');
     });
     expect(batches[1]).toEqual([
-      { kind: 'property', entity: ['nodes', 'a'], key: 'y', before: ABSENT, after: 3 },
+      {
+        kind: 'property',
+        entity: ['nodes', 'a'],
+        key: 'y',
+        before: ABSENT,
+        after: 3,
+      },
     ]);
     expect(batches[2]).toEqual([
-      expect.objectContaining({ kind: 'lifecycle', entity: ['nodes', 'a'], after: null }),
+      expect.objectContaining({
+        kind: 'lifecycle',
+        entity: ['nodes', 'a'],
+        after: null,
+      }),
     ]);
   });
 });
@@ -172,8 +198,12 @@ describe('Yjs history target', () => {
     const peer = new Y.Doc();
     Y.applyUpdate(peer, Y.encodeStateAsUpdate(ydoc));
     const peerText = (
-      (peer.getMap<Y.Map<unknown>>('nodes').get('a')!.get('text:doc') as Y.XmlFragment)
-        .get(0) as Y.XmlElement
+      (
+        peer
+          .getMap<Y.Map<unknown>>('nodes')
+          .get('a')!
+          .get('text:doc') as Y.XmlFragment
+      ).get(0) as Y.XmlElement
     ).get(0) as Y.XmlText;
     peerText.insert(0, '>');
     Y.applyUpdate(ydoc, Y.encodeStateAsUpdate(peer), 'peer');
@@ -195,7 +225,9 @@ describe('Yjs history retention', () => {
       onBatch: (batch) =>
         batches.push({
           steps: [...batch.steps],
-          release: batch.retention ? () => batch.retention!.release() : undefined,
+          release: batch.retention
+            ? () => batch.retention!.release()
+            : undefined,
         }),
       retainDeletions: () => true,
     });
@@ -230,7 +262,9 @@ describe('Yjs history retention', () => {
     const { ydoc, nodes, batches, target } = retainingFixture();
     ydoc.transact(() => addNode(nodes, 'a'));
     // The fill row goes first (its retention leans on the live node), then the node.
-    ydoc.transact(() => (nodes.get('a')!.get('fills') as Y.Array<unknown>).delete(0, 1));
+    ydoc.transact(() =>
+      (nodes.get('a')!.get('fills') as Y.Array<unknown>).delete(0, 1),
+    );
     const node = nodes._map.get('a')!;
     ydoc.transact(() => nodes.delete('a'));
     batches[2]!.release!();

@@ -586,51 +586,53 @@ export class CreationHandler extends BaseInputHandler {
     this.authoredCreation = lifecycle;
 
     const insertion = this.insertion;
-    const task = commitUnlessRefused((refuse) => state.commitWithHistoryReceipt(
-      `Create ${config.type}`,
-      (mutationGraph) => {
-        // Admission can wait behind another action; a parent departing since
-        // the placement was decided would take the new node with it.
-        if (!isLiveDestination(mutationGraph, this.context.staging, parentId))
-          return refuse();
-        assignNumberedNodeNames(mutationGraph, [authoredNode]);
-        mutationGraph.addNode(
-          authoredNode,
-          parentId ?? undefined,
-          insertion.indexIn(mutationGraph, parentId),
-        );
-        materializeEngineGeometry(this.context, mutationGraph, [nodeId], {
-          facts: [{ kind: 'node', nodeId, change: 'added' }],
-          beforeWrite: lifecycle.geometryHistory.capture,
-        });
-        lifecycle.geometryHistory.complete(graph);
-        // The node now occupies its slot; the pre-placement line would sit at
-        // a stale offset under center/end, space-between or wrap.
-        if (this.authoredCreation === lifecycle) this.clearInsertionPreview();
-        if (containedSiblingCaptureActivation) {
-          overlay.overrideNode(nodeId, { fills: { fills: [] } });
-        }
-        const currentSelection = state.getSelection();
-        const selectionIsUnchanged =
-          currentSelection.targets.size ===
-            lifecycle.selectionKeysBeforeInsertion.size &&
-          [...lifecycle.selectionKeysBeforeInsertion].every((key) =>
-            currentSelection.targets.has(key),
+    const task = commitUnlessRefused((refuse) =>
+      state.commitWithHistoryReceipt(
+        `Create ${config.type}`,
+        (mutationGraph) => {
+          // Admission can wait behind another action; a parent departing since
+          // the placement was decided would take the new node with it.
+          if (!isLiveDestination(mutationGraph, this.context.staging, parentId))
+            return refuse();
+          assignNumberedNodeNames(mutationGraph, [authoredNode]);
+          mutationGraph.addNode(
+            authoredNode,
+            parentId ?? undefined,
+            insertion.indexIn(mutationGraph, parentId),
           );
-        if (
-          interactionGeneration !== this.interactionGeneration ||
-          state.getGraph() !== graph ||
-          !selectionIsUnchanged
-        ) {
-          return;
-        }
-        state.select([nodeSceneTarget(nodeId)]);
-        if (this.authoredCreation !== lifecycle) return;
-        gesture.begin([nodeId]);
-        lifecycle.gestureReady = true;
-        this.publishAuthoredGeometry(lifecycle);
-      },
-    ));
+          materializeEngineGeometry(this.context, mutationGraph, [nodeId], {
+            facts: [{ kind: 'node', nodeId, change: 'added' }],
+            beforeWrite: lifecycle.geometryHistory.capture,
+          });
+          lifecycle.geometryHistory.complete(graph);
+          // The node now occupies its slot; the pre-placement line would sit at
+          // a stale offset under center/end, space-between or wrap.
+          if (this.authoredCreation === lifecycle) this.clearInsertionPreview();
+          if (containedSiblingCaptureActivation) {
+            overlay.overrideNode(nodeId, { fills: { fills: [] } });
+          }
+          const currentSelection = state.getSelection();
+          const selectionIsUnchanged =
+            currentSelection.targets.size ===
+              lifecycle.selectionKeysBeforeInsertion.size &&
+            [...lifecycle.selectionKeysBeforeInsertion].every((key) =>
+              currentSelection.targets.has(key),
+            );
+          if (
+            interactionGeneration !== this.interactionGeneration ||
+            state.getGraph() !== graph ||
+            !selectionIsUnchanged
+          ) {
+            return;
+          }
+          state.select([nodeSceneTarget(nodeId)]);
+          if (this.authoredCreation !== lifecycle) return;
+          gesture.begin([nodeId]);
+          lifecycle.gestureReady = true;
+          this.publishAuthoredGeometry(lifecycle);
+        },
+      ),
+    );
     lifecycle.insertion = task;
     const tracked = this.context.interactionTasks.track(task);
     void tracked.catch((error: unknown) => {
@@ -805,7 +807,10 @@ export class CreationHandler extends BaseInputHandler {
                 // already restore the final scalars, but still replays that membership.
                 const facts: SceneChangeFact[] = [
                   { kind: 'node', nodeId, change: 'added' },
-                  ...canonicalTransformWriteFacts(before, graph.getNode(nodeId)),
+                  ...canonicalTransformWriteFacts(
+                    before,
+                    graph.getNode(nodeId),
+                  ),
                 ];
                 materializeEngineGeometry(this.context, graph, [nodeId], {
                   facts,
@@ -842,7 +847,10 @@ export class CreationHandler extends BaseInputHandler {
             revert: () => {
               lifecycle.geometryHistory.revert(graph);
               if (reversibleSiblingReparent) {
-                revertReversibleSiblingReparent(graph, reversibleSiblingReparent);
+                revertReversibleSiblingReparent(
+                  graph,
+                  reversibleSiblingReparent,
+                );
               }
             },
           }),
@@ -1137,37 +1145,39 @@ export class CreationHandler extends BaseInputHandler {
       parentId,
       transform: localNode.components.transform,
     }));
-    const settled = await commitUnlessRefused((refuse) => state.commit(label, (graph) => {
-      devTrace('creation.discrete-finalize-entered', () => ({
-        interactionId,
-        nodeId: localNode.id,
-        graph: devTraceObjectId(graph as object, 'graph'),
-      }));
-      if (!isLiveDestination(graph, this.context.staging, parentId))
-        return refuse();
-      assignNumberedNodeNames(graph, [localNode]);
-      graph.addNode(
-        localNode,
-        parentId ?? undefined,
-        insertion.indexIn(graph, parentId),
-        {
-          preserveFractionalPosition: options.preserveFractionalPosition,
-        },
-      );
-      // Defensive cleanup for a degenerate (zero width/height) create; text is
-      // legitimately content-driven so it's exempt.
-      if (!textEditable && maybeCleanupNode(graph, localNode.id)) {
-        devTrace('creation.discrete-cleaned-up', () => ({
+    const settled = await commitUnlessRefused((refuse) =>
+      state.commit(label, (graph) => {
+        devTrace('creation.discrete-finalize-entered', () => ({
           interactionId,
           nodeId: localNode.id,
+          graph: devTraceObjectId(graph as object, 'graph'),
         }));
-        return;
-      }
-      const parent = graph.getParent(localNode.id);
-      if (parent && hasAutoLayout(parent)) {
-        materializeEngineGeometry(this.context, graph, [localNode.id]);
-      }
-    }));
+        if (!isLiveDestination(graph, this.context.staging, parentId))
+          return refuse();
+        assignNumberedNodeNames(graph, [localNode]);
+        graph.addNode(
+          localNode,
+          parentId ?? undefined,
+          insertion.indexIn(graph, parentId),
+          {
+            preserveFractionalPosition: options.preserveFractionalPosition,
+          },
+        );
+        // Defensive cleanup for a degenerate (zero width/height) create; text is
+        // legitimately content-driven so it's exempt.
+        if (!textEditable && maybeCleanupNode(graph, localNode.id)) {
+          devTrace('creation.discrete-cleaned-up', () => ({
+            interactionId,
+            nodeId: localNode.id,
+          }));
+          return;
+        }
+        const parent = graph.getParent(localNode.id);
+        if (parent && hasAutoLayout(parent)) {
+          materializeEngineGeometry(this.context, graph, [localNode.id]);
+        }
+      }),
+    );
     if (settled === null) {
       // Refused at admission: the gesture still finished.
       if (
@@ -1265,7 +1275,10 @@ export class CreationHandler extends BaseInputHandler {
   }
 
   private updateInsertionPreview(parentId: string | null): void {
-    this.insertion.show(this.context, parentId, { x: this.startX, y: this.startY });
+    this.insertion.show(this.context, parentId, {
+      x: this.startX,
+      y: this.startY,
+    });
   }
 
   private clearInsertionPreview(): void {

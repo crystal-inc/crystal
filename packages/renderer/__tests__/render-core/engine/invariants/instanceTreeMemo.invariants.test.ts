@@ -18,7 +18,11 @@ afterEach(() => vi.unstubAllGlobals());
 
 type Op =
   | SourceOp
-  | { readonly kind: 'switch'; readonly instance: number; readonly variant: number };
+  | {
+      readonly kind: 'switch';
+      readonly instance: number;
+      readonly variant: number;
+    };
 
 const op: fc.Arbitrary<Op> = fc.oneof(
   fc.record({
@@ -71,46 +75,48 @@ async function apply(side: ProbeSide, next: Op): Promise<void> {
  * both agree on the decoded mirror, projected transforms, effective boxes,
  * private derived geometry and the spatial index.
  */
-it.prop(
-  [fc.array(op, { minLength: 1, maxLength: 8 }), fc.boolean()],
-  { numRuns: 24 },
-)('shared instance resolutions leave every frame unchanged', async (ops, publish) => {
-  let reused = 0;
-  const [shared, oracle] = await Promise.all(
-    [true, false].map(async (memo) => {
-      const opened = await openProbeDoc();
-      const probe = probeEngine(opened.doc, opened.pageId, false, publish);
-      const trees = probe.context().instanceTrees!;
-      if (!memo) probe.context().instanceTrees = undefined;
-      const lookup = trees.lookup.bind(trees);
-      trees.lookup = (...args) => {
-        const entry = lookup(...args);
-        if (entry) reused += 1;
-        return entry;
-      };
-      return { ...opened, probe };
-    }),
-  );
-  try {
-    flushFrames(2);
-    await applySourceOp(shared!, { kind: 'paste' });
-    await applySourceOp(oracle!, { kind: 'paste' });
-    for (let frame = 0; frame < 3; frame++) {
-      flushFrames(1);
-      expect(firstDifference(shared!, oracle!)).toBeNull();
-    }
-    for (const next of ops) {
-      await apply(shared!, next);
-      await apply(oracle!, next);
+it.prop([fc.array(op, { minLength: 1, maxLength: 8 }), fc.boolean()], {
+  numRuns: 24,
+})(
+  'shared instance resolutions leave every frame unchanged',
+  async (ops, publish) => {
+    let reused = 0;
+    const [shared, oracle] = await Promise.all(
+      [true, false].map(async (memo) => {
+        const opened = await openProbeDoc();
+        const probe = probeEngine(opened.doc, opened.pageId, false, publish);
+        const trees = probe.context().instanceTrees!;
+        if (!memo) probe.context().instanceTrees = undefined;
+        const lookup = trees.lookup.bind(trees);
+        trees.lookup = (...args) => {
+          const entry = lookup(...args);
+          if (entry) reused += 1;
+          return entry;
+        };
+        return { ...opened, probe };
+      }),
+    );
+    try {
+      flushFrames(2);
+      await applySourceOp(shared!, { kind: 'paste' });
+      await applySourceOp(oracle!, { kind: 'paste' });
       for (let frame = 0; frame < 3; frame++) {
         flushFrames(1);
         expect(firstDifference(shared!, oracle!)).toBeNull();
       }
+      for (const next of ops) {
+        await apply(shared!, next);
+        await apply(oracle!, next);
+        for (let frame = 0; frame < 3; frame++) {
+          flushFrames(1);
+          expect(firstDifference(shared!, oracle!)).toBeNull();
+        }
+      }
+      // The readers did share: the property is not vacuous.
+      expect(reused).toBeGreaterThan(0);
+    } finally {
+      for (const side of [shared!, oracle!]) side.probe.engine.destroy();
+      await Promise.all([shared!.doc.destroy(), oracle!.doc.destroy()]);
     }
-    // The readers did share: the property is not vacuous.
-    expect(reused).toBeGreaterThan(0);
-  } finally {
-    for (const side of [shared!, oracle!]) side.probe.engine.destroy();
-    await Promise.all([shared!.doc.destroy(), oracle!.doc.destroy()]);
-  }
-});
+  },
+);

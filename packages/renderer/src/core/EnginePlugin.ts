@@ -22,10 +22,7 @@ import type {
   TextCreationProperties,
 } from '@repo/engine/nodes';
 import type { TextLayoutMetricsProvider } from '../text-metrics/types';
-import type {
-  ArrivalStagingRead,
-  LandingPort,
-} from './arrivalStaging/types';
+import type { ArrivalStagingRead, LandingPort } from './arrivalStaging/types';
 
 export interface Disposable {
   destroy(): void;

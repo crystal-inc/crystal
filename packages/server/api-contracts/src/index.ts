@@ -6,7 +6,10 @@ import { sharingContract } from './sharing/contract';
 import { notificationsContract } from './notifications/contract';
 import { captureContract } from './capture/contract';
 import { agentContract } from './agent/contract';
-import { hostedAgentDocumentContract, hostedExternalDocumentContract } from './agent/hosted-document';
+import {
+  hostedAgentDocumentContract,
+  hostedExternalDocumentContract,
+} from './agent/hosted-document';
 import { localAiContract } from './local-ai/contract';
 import { canvasAutocompleteContract } from './canvas-autocomplete/contract';
 import { profileContract } from './profile/contract';

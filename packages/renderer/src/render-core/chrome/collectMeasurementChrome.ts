@@ -8,7 +8,11 @@
  * this collector is the thin transport-shaping step. The distance numbers ride the
  * EXISTING label path (red color), so no new label type is introduced.
  */
-import type { AltMeasureLine, EqualSpacingSegment, Measurement } from '@repo/engine/snapping';
+import type {
+  AltMeasureLine,
+  EqualSpacingSegment,
+  Measurement,
+} from '@repo/engine/snapping';
 import { CONTAINER_LABEL_GAP_PX } from '../../config';
 import type { FlatChromeLabel, FlatMeasureLine } from './encodeChrome';
 
@@ -125,7 +129,9 @@ export function collectEqualSpacingChrome(
       endTick: true,
       equalMark: true,
     });
-    labels.push(measureNumber(s.x1, s.y1, s.x2, s.y2, s.distance, MEASURE_MAGENTA));
+    labels.push(
+      measureNumber(s.x1, s.y1, s.x2, s.y2, s.distance, MEASURE_MAGENTA),
+    );
   }
 
   return { measureLines, labels };

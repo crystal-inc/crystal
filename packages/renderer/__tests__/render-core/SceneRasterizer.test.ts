@@ -1,4 +1,8 @@
-import { canonicalJsonByteLength, createCanonicalByteArray, installDevTrace } from '@repo/shared';
+import {
+  canonicalJsonByteLength,
+  createCanonicalByteArray,
+  installDevTrace,
+} from '@repo/shared';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { buildTextDocFragment } from '@repo/engine/nodes';
@@ -13,7 +17,11 @@ import {
   NATIVE_SCENE_RESOURCE_LIMITS,
 } from '@repo/engine/serialization';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { createFrozenSceneResourceSource, createRasterByteSource, preflightSceneRasterizerRequest } from '../../src';
+import {
+  createFrozenSceneResourceSource,
+  createRasterByteSource,
+  preflightSceneRasterizerRequest,
+} from '../../src';
 import { CANDIDATE_RENDER_LIMITS } from '../../src/render-core/candidateRenderLimits';
 import { sparseByteArray } from './_sparseByteArray';
 
@@ -205,22 +213,44 @@ describe('preflightSceneRasterizerRequest', () => {
   });
 
   it('admits only selected binary resources, including the fallback used during layout', async () => {
-    const face = { id: 'a', family: 'Fallback', weight: 400, style: 'normal', isFallback: true, bytes: Uint8Array.of(5, 6) } as const;
-    const unused = { id: 'unused', mimeType: 'image/png', width: 1, height: 1, bytes: Uint8Array.of(0) } as const;
+    const face = {
+      id: 'a',
+      family: 'Fallback',
+      weight: 400,
+      style: 'normal',
+      isFallback: true,
+      bytes: Uint8Array.of(5, 6),
+    } as const;
+    const unused = {
+      id: 'unused',
+      mimeType: 'image/png',
+      width: 1,
+      height: 1,
+      bytes: Uint8Array.of(0),
+    } as const;
     const source = await createRasterByteSource([face], [unused]);
     const request = validRequest();
     const result = preflightSceneRasterizerRequest(request, source);
     if (!result.ok) throw new Error(JSON.stringify(result));
     expect(result.value.binarySource?.listFonts()).toEqual(source.listFonts());
     expect(result.value.binarySource?.listImages()).toEqual([]);
-    expect(result.value.requiredResources).toMatchObject([{ kind: 'font', id: 'a', byteLength: 2 }]);
+    expect(result.value.requiredResources).toMatchObject([
+      { kind: 'font', id: 'a', byteLength: 2 },
+    ]);
     expect(result.value.selectedResources.fonts).toEqual([]);
     const resources = createNativeSceneResourceBundle({
-      ...request.materialization.resources, fonts: [{ ...face, bytes: [5, 6] }],
+      ...request.materialization.resources,
+      fonts: [{ ...face, bytes: [5, 6] }],
     });
-    expect(preflightSceneRasterizerRequest({
-      ...request, materialization: { ...request.materialization, resources },
-    }, source).ok).toBe(false);
+    expect(
+      preflightSceneRasterizerRequest(
+        {
+          ...request,
+          materialization: { ...request.materialization, resources },
+        },
+        source,
+      ).ok,
+    ).toBe(false);
   });
 
   it('admits the program definitions a scene uses and carries them to the session', () => {
@@ -264,7 +294,9 @@ describe('preflightSceneRasterizerRequest', () => {
       },
     });
     if (!result.ok) throw new Error(JSON.stringify(result));
-    expect(result.value.selectedResources.programs?.map(({ id }) => id)).toEqual(['wave']);
+    expect(
+      result.value.selectedResources.programs?.map(({ id }) => id),
+    ).toEqual(['wave']);
   });
 
   it('owns default roots and validates explicit selection with ordered roots', () => {
@@ -278,13 +310,17 @@ describe('preflightSceneRasterizerRequest', () => {
     child.name = 'child';
     graph.addNode(child, root.id);
 
-    const request = requestForSnapshot(encodeNativeSceneSnapshot(graph, ['root']));
+    const request = requestForSnapshot(
+      encodeNativeSceneSnapshot(graph, ['root']),
+    );
     const prepared = preflightSceneRasterizerRequest(request);
     if (!prepared.ok) throw new Error(JSON.stringify(prepared));
     expect(prepared.value.selection.rootIds).toEqual(['root']);
     expect(prepared.value.nodeIds).toEqual(['child', 'root']);
     expect(prepared.value.timeoutMs).toBe(10_000);
-    expect(prepared.value.snapshotHash).toBe(hashNativeSceneSnapshot(request.materialization.snapshot));
+    expect(prepared.value.snapshotHash).toBe(
+      hashNativeSceneSnapshot(request.materialization.snapshot),
+    );
     expect(Object.isFrozen(prepared.value)).toBe(true);
     expect(prepared.value.snapshot).not.toBe(request.materialization.snapshot);
     expect(prepared.value.resources).toBe(request.materialization.resources);
@@ -295,7 +331,9 @@ describe('preflightSceneRasterizerRequest', () => {
       root.name = id;
       graph.addNode(root);
     }
-    const base = requestForSnapshot(encodeNativeSceneSnapshot(graph, ['root-a', 'root-b']));
+    const base = requestForSnapshot(
+      encodeNativeSceneSnapshot(graph, ['root-a', 'root-b']),
+    );
     expect(base.materialization.snapshot.rootIds).toEqual(['root-a', 'root-b']);
 
     const ordered = preflightSceneRasterizerRequest({
@@ -1446,7 +1484,6 @@ it('checks certified byte lengths without reflecting over each owned byte, but i
     descriptors.mockRestore();
   }
 });
-
 
 it('retains the snapshot layout context for a descendant selection only when explicitly requested', () => {
   const request = { ...validRequest(), selection: { rootIds: ['child'] } };

@@ -1,4 +1,8 @@
-import type { NotifyButton, NotifyHandle, PluginNotify } from '../session/types';
+import type {
+  NotifyButton,
+  NotifyHandle,
+  PluginNotify,
+} from '../session/types';
 
 /**
  * The R5 NOTIFY capability (layer D, neutral). Wraps a host-injected

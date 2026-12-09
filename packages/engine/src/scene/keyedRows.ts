@@ -24,7 +24,9 @@ interface StoredKeyedRow<T> {
 }
 
 function keyedRowsForWrite<T extends object>(
-  yNode: Y.Map<unknown>, prefix: string, orderPrefix: string,
+  yNode: Y.Map<unknown>,
+  prefix: string,
+  orderPrefix: string,
 ): Array<{ id: string; item: T; order: number }> {
   const byId = new Map<string, { id: string; item: T; order: number }>();
   for (const [field, value] of yNode) {
@@ -39,7 +41,9 @@ function keyedRowsForWrite<T extends object>(
     const entry = byId.get(id);
     if (entry) entry.order = value;
   }
-  return [...byId.values()].sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
+  return [...byId.values()].sort(
+    (a, b) => a.order - b.order || a.id.localeCompare(b.id),
+  );
 }
 
 /**
@@ -50,8 +54,13 @@ function keyedRowsForWrite<T extends object>(
  * `new:<uint32>:<hash>` shape ids minted from the client id already have.
  */
 function randomUint32(): number {
-  const crypto = (globalThis as { crypto?: { getRandomValues?: (array: Uint32Array) => Uint32Array } }).crypto;
-  if (crypto?.getRandomValues) return crypto.getRandomValues(new Uint32Array(1))[0]!;
+  const crypto = (
+    globalThis as {
+      crypto?: { getRandomValues?: (array: Uint32Array) => Uint32Array };
+    }
+  ).crypto;
+  if (crypto?.getRandomValues)
+    return crypto.getRandomValues(new Uint32Array(1))[0]!;
   return Math.floor(Math.random() * 0x100000000);
 }
 
@@ -67,7 +76,10 @@ function stableRowHash(value: unknown): string {
 
 /** Initial detached-shell writer: no reads from the unattached Y.Map. */
 export function writeInitialKeyedRows<T extends object>(
-  yNode: Y.Map<unknown>, presenceKey: string, prefix: string, items: readonly T[],
+  yNode: Y.Map<unknown>,
+  presenceKey: string,
+  prefix: string,
+  items: readonly T[],
 ): void {
   yNode.set(presenceKey, true);
   const occurrences = new Map<string, number>();
@@ -77,7 +89,8 @@ export function writeInitialKeyedRows<T extends object>(
     occurrences.set(hash, occurrence + 1);
     const id = `initial:${hash}:${occurrence}`;
     yNode.set(`${prefix}${encodeURIComponent(id)}`, {
-      item: deepClone(item), order,
+      item: deepClone(item),
+      order,
     } satisfies StoredKeyedRow<T>);
   });
 }
@@ -92,17 +105,27 @@ export function writeKeyedRows<T extends object>(
 ): void {
   const current = keyedRowsForWrite<T>(yNode, prefix, orderPrefix);
   const unused = new Set(current.map((entry) => entry.id));
-  const assigned: Array<{ id: string; item: T; order: number; previous?: T }> = [];
+  const assigned: Array<{ id: string; item: T; order: number; previous?: T }> =
+    [];
 
   // Preserve identity for unchanged rows even when an earlier row was removed.
   for (const item of desired) {
-    const exact = current.find((entry) => unused.has(entry.id) && JSON.stringify(entry.item) === JSON.stringify(item));
+    const exact = current.find(
+      (entry) =>
+        unused.has(entry.id) &&
+        JSON.stringify(entry.item) === JSON.stringify(item),
+    );
     if (!exact) {
       assigned.push({ id: '', item, order: assigned.length });
       continue;
     }
     unused.delete(exact.id);
-    assigned.push({ id: exact.id, item, order: exact.order, previous: exact.item });
+    assigned.push({
+      id: exact.id,
+      item,
+      order: exact.order,
+      previous: exact.item,
+    });
   }
   // Remaining same-position rows are edits, not delete+add.
   assigned.forEach((entry, index) => {
@@ -118,7 +141,10 @@ export function writeKeyedRows<T extends object>(
     const base = `new:${randomUint32()}:${stableRowHash(entry.item)}`;
     let id = base;
     let suffix = 1;
-    while (current.some((candidate) => candidate.id === id) || assigned.some((candidate) => candidate !== entry && candidate.id === id)) {
+    while (
+      current.some((candidate) => candidate.id === id) ||
+      assigned.some((candidate) => candidate !== entry && candidate.id === id)
+    ) {
       id = `${base}:${suffix++}`;
     }
     entry.id = id;
@@ -130,22 +156,33 @@ export function writeKeyedRows<T extends object>(
     yNode.delete(`${orderPrefix}${encodeURIComponent(id)}`);
   }
   for (const entry of assigned) {
-    if (entry.previous && JSON.stringify(entry.previous) === JSON.stringify(entry.item)) continue;
+    if (
+      entry.previous &&
+      JSON.stringify(entry.previous) === JSON.stringify(entry.item)
+    )
+      continue;
     yNode.set(`${prefix}${encodeURIComponent(entry.id)}`, {
-      item: deepClone(entry.item), order: entry.order,
+      item: deepClone(entry.item),
+      order: entry.order,
     } satisfies StoredKeyedRow<T>);
   }
-  const currentSurvivors = current.filter((entry) => !unused.has(entry.id)).map((entry) => entry.id);
+  const currentSurvivors = current
+    .filter((entry) => !unused.has(entry.id))
+    .map((entry) => entry.id);
   const desiredIds = assigned.map((entry) => entry.id);
-  const orderChanged = JSON.stringify(currentSurvivors) !== JSON.stringify(desiredIds);
+  const orderChanged =
+    JSON.stringify(currentSurvivors) !== JSON.stringify(desiredIds);
   if (orderChanged) {
-    desiredIds.forEach((id, order) => yNode.set(`${orderPrefix}${encodeURIComponent(id)}`, order));
+    desiredIds.forEach((id, order) =>
+      yNode.set(`${orderPrefix}${encodeURIComponent(id)}`, order),
+    );
   }
   yNode.set(presenceKey, true);
 }
 
 export function deletePrefixed(yNode: Y.Map<unknown>, prefix: string): void {
-  for (const key of [...yNode.keys()]) if (key.startsWith(prefix)) yNode.delete(key);
+  for (const key of [...yNode.keys()])
+    if (key.startsWith(prefix)) yNode.delete(key);
 }
 
 interface StoredComponentPropertyDef {
@@ -169,34 +206,55 @@ export function writeComponentPropertyDefs(
   for (const id of current.keys()) {
     if (desiredIds.has(id)) continue;
     yNode.delete(componentPropertyDefKey(id));
-    yNode.delete(`${COMPONENT_PROPERTY_DEF_ORDER_PREFIX}${encodeURIComponent(id)}`);
+    yNode.delete(
+      `${COMPONENT_PROPERTY_DEF_ORDER_PREFIX}${encodeURIComponent(id)}`,
+    );
   }
   c.definitions.forEach((definition, order) => {
-    const next: StoredComponentPropertyDef = { definition: deepClone(definition), order };
+    const next: StoredComponentPropertyDef = {
+      definition: deepClone(definition),
+      order,
+    };
     const key = componentPropertyDefKey(definition.id);
     const visible = current.get(definition.id);
     const stored = yNode.get(key);
-    if (!visible || JSON.stringify(visible.definition) !== JSON.stringify(definition)) {
+    if (
+      !visible ||
+      JSON.stringify(visible.definition) !== JSON.stringify(definition)
+    ) {
       if (JSON.stringify(stored) !== JSON.stringify(next)) yNode.set(key, next);
     }
     if (visible?.order !== order) {
-      yNode.set(`${COMPONENT_PROPERTY_DEF_ORDER_PREFIX}${encodeURIComponent(definition.id)}`, order);
+      yNode.set(
+        `${COMPONENT_PROPERTY_DEF_ORDER_PREFIX}${encodeURIComponent(definition.id)}`,
+        order,
+      );
     }
   });
   yNode.set(COMPONENT_PROPERTY_DEFS_PRESENT, true);
 }
 
-function componentPropertyDefsForWrite(yNode: Y.Map<unknown>): Map<string, StoredComponentPropertyDef> {
+function componentPropertyDefsForWrite(
+  yNode: Y.Map<unknown>,
+): Map<string, StoredComponentPropertyDef> {
   const out = new Map<string, StoredComponentPropertyDef>();
   for (const [field, value] of yNode) {
     if (!field.startsWith(COMPONENT_PROPERTY_DEF_PREFIX)) continue;
-    const id = decodeURIComponent(field.slice(COMPONENT_PROPERTY_DEF_PREFIX.length));
+    const id = decodeURIComponent(
+      field.slice(COMPONENT_PROPERTY_DEF_PREFIX.length),
+    );
     const rec = value as StoredComponentPropertyDef | undefined;
     if (rec) out.set(id, { definition: rec.definition, order: rec.order });
   }
   for (const [field, value] of yNode) {
-    if (!field.startsWith(COMPONENT_PROPERTY_DEF_ORDER_PREFIX) || typeof value !== 'number') continue;
-    const id = decodeURIComponent(field.slice(COMPONENT_PROPERTY_DEF_ORDER_PREFIX.length));
+    if (
+      !field.startsWith(COMPONENT_PROPERTY_DEF_ORDER_PREFIX) ||
+      typeof value !== 'number'
+    )
+      continue;
+    const id = decodeURIComponent(
+      field.slice(COMPONENT_PROPERTY_DEF_ORDER_PREFIX.length),
+    );
     const entry = out.get(id);
     if (entry) entry.order = value;
   }

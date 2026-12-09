@@ -44,7 +44,11 @@ export function preservesCanonicalForest(
       if (typeof parent !== 'string' || parent === id) return false;
       const parentOp = changes.get(parent)?.op;
       if (nodes.has(parent) && parentOp !== 'removed') break;
-      if (parentOp !== 'added' || visited.get(parent) === start || !canMaterialize(parent))
+      if (
+        parentOp !== 'added' ||
+        visited.get(parent) === start ||
+        !canMaterialize(parent)
+      )
         return false;
       id = parent;
     }

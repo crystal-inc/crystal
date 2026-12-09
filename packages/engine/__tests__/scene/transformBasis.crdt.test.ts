@@ -42,7 +42,9 @@ const basisOf = (transform: TransformComponent): TransformBasis => ({
   skew: transform.skew ?? 0,
 });
 
-function transformIssueFields(run: () => unknown): readonly ('rotation' | 'skew')[] {
+function transformIssueFields(
+  run: () => unknown,
+): readonly ('rotation' | 'skew')[] {
   let thrown: unknown;
   try {
     run();
@@ -84,10 +86,9 @@ describe('decodeCanonicalTransformBasis', () => {
     ['number', 12],
     ['array', [0, 0]],
   ])('fails closed for an %s basis', (_label, raw) => {
-    expect(transformIssueFields(() => decodeCanonicalTransformBasis(raw))).toEqual([
-      'rotation',
-      'skew',
-    ]);
+    expect(
+      transformIssueFields(() => decodeCanonicalTransformBasis(raw)),
+    ).toEqual(['rotation', 'skew']);
   });
 
   it.each([
@@ -95,7 +96,9 @@ describe('decodeCanonicalTransformBasis', () => {
     ['skew', { rotation: 0 }, ['skew']],
     ['skew value', { rotation: 0, skew: undefined }, ['skew']],
   ] as const)('fails closed when %s is missing', (_field, raw, fields) => {
-    expect(transformIssueFields(() => decodeCanonicalTransformBasis(raw))).toEqual(fields);
+    expect(
+      transformIssueFields(() => decodeCanonicalTransformBasis(raw)),
+    ).toEqual(fields);
   });
 
   it.each([
@@ -116,7 +119,10 @@ describe('decodeCanonicalTransformBasis', () => {
   it('reports both invalid fields in stable basis order', () => {
     expect(
       transformIssueFields(() =>
-        decodeCanonicalTransformBasis({ rotation: Number.NaN, skew: Number.POSITIVE_INFINITY }),
+        decodeCanonicalTransformBasis({
+          rotation: Number.NaN,
+          skew: Number.POSITIVE_INFINITY,
+        }),
       ),
     ).toEqual(['rotation', 'skew']);
   });
@@ -125,7 +131,9 @@ describe('decodeCanonicalTransformBasis', () => {
     'rejects rotation outside the canonical range: %s',
     (rotation) => {
       expect(
-        transformIssueFields(() => decodeCanonicalTransformBasis({ rotation, skew: 0 })),
+        transformIssueFields(() =>
+          decodeCanonicalTransformBasis({ rotation, skew: 0 }),
+        ),
       ).toEqual(['rotation']);
     },
   );

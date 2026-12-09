@@ -1,30 +1,59 @@
 import { describe, expect, it } from 'vitest';
-import { applyOps, CompactDocumentState, type ClientBatch, type DocumentOp } from '@repo/document-ops';
+import {
+  applyOps,
+  CompactDocumentState,
+  type ClientBatch,
+  type DocumentOp,
+} from '@repo/document-ops';
 import { CompactDocument, type CompactLedgerEvent } from '../../src/compact';
 
-const PAGE = { 'sys:name': 'Page', 'sys:placement': { parentId: null, index: 'a0' } };
+const PAGE = {
+  'sys:name': 'Page',
+  'sys:placement': { parentId: null, index: 'a0' },
+};
 
 function seeded(): CompactDocumentState {
   const state = new CompactDocumentState();
-  const ops: DocumentOp[] = [{ op: 'create', kind: 'page', id: 'p', props: PAGE }];
-  if (applyOps(state, { opId: 'seed', baseSeq: 0, ops }, 1).status !== 'accepted') throw new Error('seed');
+  const ops: DocumentOp[] = [
+    { op: 'create', kind: 'page', id: 'p', props: PAGE },
+  ];
+  if (
+    applyOps(state, { opId: 'seed', baseSeq: 0, ops }, 1).status !== 'accepted'
+  )
+    throw new Error('seed');
   return state;
 }
 
 function client() {
   const sent: ClientBatch[] = [];
-  const doc = new CompactDocument(seeded(), { clientID: 7, outbox: { send: (batch) => sent.push(batch) } });
+  const doc = new CompactDocument(seeded(), {
+    clientID: 7,
+    outbox: { send: (batch) => sent.push(batch) },
+  });
   return { doc, sent };
 }
 
-const rename = (doc: CompactDocument, name: string) => doc.transact('o', () => doc.set('page', 'p', 'sys:name', name));
+const rename = (doc: CompactDocument, name: string) =>
+  doc.transact('o', () => doc.set('page', 'p', 'sys:name', name));
 
 describe('CompactDocument — host integration', () => {
   it('marks each fresh incarnation once and keeps ordinary and legacy restores compatible', () => {
     const { doc, sent } = client();
     const remove: DocumentOp = { op: 'tombstone', kind: 'page', id: 'p' };
-    const fresh: DocumentOp = { op: 'set', kind: 'page', id: 'p', key: 'sys:tombstone', value: true };
-    const restore: DocumentOp = { op: 'set', kind: 'page', id: 'p', key: 'sys:tombstone', absent: true };
+    const fresh: DocumentOp = {
+      op: 'set',
+      kind: 'page',
+      id: 'p',
+      key: 'sys:tombstone',
+      value: true,
+    };
+    const restore: DocumentOp = {
+      op: 'set',
+      kind: 'page',
+      id: 'p',
+      key: 'sys:tombstone',
+      absent: true,
+    };
     doc.transact('already live', () => doc.untombstone('page', 'p', true));
     expect(sent).toHaveLength(0);
     doc.transact('delete', () => doc.tombstone('page', 'p'));
@@ -33,7 +62,11 @@ describe('CompactDocument — host integration', () => {
       doc.tombstone('page', 'p');
       doc.untombstone('page', 'p', true);
     });
-    expect(sent.map((batch) => batch.ops)).toEqual([[remove], [fresh, restore], [remove, fresh, restore]]);
+    expect(sent.map((batch) => batch.ops)).toEqual([
+      [remove],
+      [fresh, restore],
+      [remove, fresh, restore],
+    ]);
     doc.transact('delete', () => doc.tombstone('page', 'p'));
     const release = doc.holdOutbound();
     doc.transact('undo delete', () => doc.untombstone('page', 'p'));
@@ -49,7 +82,12 @@ describe('CompactDocument — host integration', () => {
     const original = receiver.incarnationOf('page', 'p');
     let seq = 1;
     const deliver = (ops: readonly DocumentOp[]) =>
-      receiver.applyRemote({ seq: ++seq, opId: String(seq), actorId: 'peer', ops });
+      receiver.applyRemote({
+        seq: ++seq,
+        opId: String(seq),
+        actorId: 'peer',
+        ops,
+      });
     deliver([remove]);
     deliver([restore]);
     expect(receiver.incarnationOf('page', 'p')).toBe(original);
@@ -61,7 +99,12 @@ describe('CompactDocument — host integration', () => {
     expect(receiver.isLive('page', 'p')).toBe(true);
     expect(receiver.incarnationOf('page', 'p')).not.toBe(original);
     const replacement = receiver.incarnationOf('page', 'p');
-    receiver.applyRemote({ seq, opId: String(seq), actorId: 'peer', ops: [fresh, restore] });
+    receiver.applyRemote({
+      seq,
+      opId: String(seq),
+      actorId: 'peer',
+      ops: [fresh, restore],
+    });
     expect(receiver.incarnationOf('page', 'p')).toBe(replacement);
     deliver([remove]);
     deliver(heldReplacement);
@@ -73,8 +116,20 @@ describe('CompactDocument — host integration', () => {
   it('remembers a fresh incarnation that finishes deleted only when its tombstone cell wins', () => {
     const { doc } = client();
     const remove: DocumentOp = { op: 'tombstone', kind: 'page', id: 'p' };
-    const restore: DocumentOp = { op: 'set', kind: 'page', id: 'p', key: 'sys:tombstone', absent: true };
-    const fresh: DocumentOp = { op: 'set', kind: 'page', id: 'p', key: 'sys:tombstone', value: true };
+    const restore: DocumentOp = {
+      op: 'set',
+      kind: 'page',
+      id: 'p',
+      key: 'sys:tombstone',
+      absent: true,
+    };
+    const fresh: DocumentOp = {
+      op: 'set',
+      kind: 'page',
+      id: 'p',
+      key: 'sys:tombstone',
+      value: true,
+    };
     const deliver = (seq: number, ops: DocumentOp[]) =>
       doc.applyRemote({ seq, opId: String(seq), actorId: 'peer', ops });
     const incarnation = () => doc.incarnationOf('page', 'p');
@@ -110,7 +165,12 @@ describe('CompactDocument — host integration', () => {
     rename(doc, 'A');
     allowed = false;
     expect(doc.acknowledge(sent[0]!.opId, 2)).toBe(true);
-    doc.applyRemote({ seq: 3, opId: 'r', actorId: 'x', ops: [{ op: 'set', kind: 'page', id: 'p', key: 'sys:name', value: 'R' }] });
+    doc.applyRemote({
+      seq: 3,
+      opId: 'r',
+      actorId: 'x',
+      ops: [{ op: 'set', kind: 'page', id: 'p', key: 'sys:name', value: 'R' }],
+    });
     expect(doc.get('page', 'p', 'sys:name')).toBe('R');
   });
 
@@ -124,7 +184,11 @@ describe('CompactDocument — host integration', () => {
     release();
     release();
     expect(sent).toHaveLength(1);
-    expect(sent[0]!.ops.map((op) => (op.op === 'set' && 'value' in op ? op.value : null))).toEqual(['A', 'B']);
+    expect(
+      sent[0]!.ops.map((op) =>
+        op.op === 'set' && 'value' in op ? op.value : null,
+      ),
+    ).toEqual(['A', 'B']);
     expect(doc.pendingBatches).toEqual(sent);
     expect(doc.get('page', 'p', 'sys:name')).toBe('B');
   });
@@ -160,7 +224,10 @@ describe('CompactDocument — host integration', () => {
     const pending = [...doc.pendingBatches];
 
     const resent: ClientBatch[] = [];
-    const copy = new CompactDocument(seeded(), { clientID: 7, outbox: { send: (batch) => resent.push(batch) } });
+    const copy = new CompactDocument(seeded(), {
+      clientID: 7,
+      outbox: { send: (batch) => resent.push(batch) },
+    });
     copy.replayCommitted(log);
     copy.restorePending(pending, { send: true });
     expect(copy.committed.get('page', 'p', 'sys:name')).toBe('A');

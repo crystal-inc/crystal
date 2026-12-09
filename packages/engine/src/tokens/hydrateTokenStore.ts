@@ -13,20 +13,30 @@
  */
 
 import * as Y from 'yjs';
-import type { MaterializedTokenSet, TokenThemeGroup, TokenTheme } from './types';
+import type {
+  MaterializedTokenSet,
+  TokenThemeGroup,
+  TokenTheme,
+} from './types';
 import {
   emptyPersistentOrderedMap,
   persistentOrderedMapFrom,
   PersistentOrderedMap,
 } from '../collections/PersistentOrderedMap';
-import { rebuildTokenThemeGroupShadow, rebuildTokenThemeShadow } from './shadow';
+import {
+  rebuildTokenThemeGroupShadow,
+  rebuildTokenThemeShadow,
+} from './shadow';
 import {
   materializeTokenSet,
   ownershipSource,
   rebuildSetState,
   type TokenSetState,
 } from './tokenSetState';
-import { NameOwnershipIndex, type SetOwnershipSource } from './NameOwnershipIndex';
+import {
+  NameOwnershipIndex,
+  type SetOwnershipSource,
+} from './NameOwnershipIndex';
 import type { TokenDependencyIndex } from './TokenDependencyIndex';
 import type { TokenPreviewStore } from './preview/TokenPreviewStore';
 import type { FlatTokenState } from './flatTokenState';
@@ -50,13 +60,23 @@ export function hydrateTokenStoreState(params: {
   readonly dependencyIndex: TokenDependencyIndex;
   readonly previewStore: TokenPreviewStore;
 }): HydratedTokenStoreShadows {
-  const { ySets, yTokens, flatTokens, yTokenThemes, yTokenThemeGroups, yActiveTokenThemes, setStates } =
-    params;
+  const {
+    ySets,
+    yTokens,
+    flatTokens,
+    yTokenThemes,
+    yTokenThemeGroups,
+    yActiveTokenThemes,
+    setStates,
+  } = params;
   const { ownershipIndex, dependencyIndex, previewStore } = params;
 
   let setSnapshots = emptyPersistentOrderedMap<string, MaterializedTokenSet>();
   let tokenThemeShadow = emptyPersistentOrderedMap<string, TokenTheme>();
-  let tokenThemeGroupShadow = emptyPersistentOrderedMap<string, TokenThemeGroup>();
+  let tokenThemeGroupShadow = emptyPersistentOrderedMap<
+    string,
+    TokenThemeGroup
+  >();
 
   flatTokens.hydrate(yTokens);
   ySets.forEach((yMap, id) => {
@@ -65,10 +85,16 @@ export function hydrateTokenStoreState(params: {
     setSnapshots = setSnapshots.withEntry(id, materializeTokenSet(state));
   });
   yTokenThemes.forEach((yMap, id) => {
-    tokenThemeShadow = tokenThemeShadow.withEntry(id, rebuildTokenThemeShadow(yMap, id));
+    tokenThemeShadow = tokenThemeShadow.withEntry(
+      id,
+      rebuildTokenThemeShadow(yMap, id),
+    );
   });
   yTokenThemeGroups.forEach((yMap, id) => {
-    tokenThemeGroupShadow = tokenThemeGroupShadow.withEntry(id, rebuildTokenThemeGroupShadow(yMap, id));
+    tokenThemeGroupShadow = tokenThemeGroupShadow.withEntry(
+      id,
+      rebuildTokenThemeGroupShadow(yMap, id),
+    );
   });
   const activeTokenThemesShadow = persistentOrderedMapFrom(yActiveTokenThemes);
 
@@ -81,9 +107,16 @@ export function hydrateTokenStoreState(params: {
   ownershipIndex.rebuildTokenThemeGroups(tokenThemeGroupShadow);
   dependencyIndex.rebuild(
     [...setStates.values()].flatMap((state) =>
-      [...state.tokens.values()].map((token) => previewStore.getEffective(token)),
+      [...state.tokens.values()].map((token) =>
+        previewStore.getEffective(token),
+      ),
     ),
   );
 
-  return { setSnapshots, tokenThemeShadow, tokenThemeGroupShadow, activeTokenThemesShadow };
+  return {
+    setSnapshots,
+    tokenThemeShadow,
+    tokenThemeGroupShadow,
+    activeTokenThemesShadow,
+  };
 }

@@ -1,5 +1,8 @@
 /** Resolve the work or reject promptly with the request's cancellation reason. */
-export function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+export function untilAborted<T>(
+  work: Promise<T>,
+  signal: AbortSignal,
+): Promise<T> {
   if (signal.aborted) {
     void work.catch(() => undefined);
     return Promise.reject(signal.reason);

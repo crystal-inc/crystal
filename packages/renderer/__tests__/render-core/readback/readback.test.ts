@@ -544,7 +544,6 @@ describe('samplePixel over a mock render-core module', () => {
     setReportedLength(0);
     expect(channel.samplePixel(0, 0)).toBeNull();
   });
-
 });
 
 it('a channel without render-core has no layout or pixels and rejects label measurement', async () => {

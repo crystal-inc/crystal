@@ -24,11 +24,17 @@ function makeRect(
     parentId: null,
     components: {
       transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0, ...over },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      appearance: {
+        opacity: 1,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
       cornerRadius: {
-        cornerRadius: typeof cornerRadius === 'number'
-          ? uniformValue(cornerRadius)
-          : perCornerValue(cornersFromTuple(cornerRadius)),
+        cornerRadius:
+          typeof cornerRadius === 'number'
+            ? uniformValue(cornerRadius)
+            : perCornerValue(cornersFromTuple(cornerRadius)),
       },
     },
   } as unknown as BaseNode;
@@ -43,7 +49,12 @@ function makeEllipse(id: string): BaseNode {
     parentId: null,
     components: {
       transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      appearance: {
+        opacity: 1,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
     },
   } as unknown as BaseNode;
 }
@@ -96,7 +107,9 @@ describe('buildCornerRadiusHitHandles (render-agnostic corner handles)', () => {
     const graph = makeGraph({ a: makeRect('a') });
     const handles = buildCornerRadiusHitHandles(inputs(graph, new Set(['a'])));
     expect(handles).toHaveLength(4);
-    expect(handles.map((handle) => handle.cornerIndex).sort()).toEqual([0, 1, 2, 3]);
+    expect(handles.map((handle) => handle.cornerIndex).sort()).toEqual([
+      0, 1, 2, 3,
+    ]);
     // Each handle's own screen center must hit its own corner index.
     for (const handle of handles) {
       const hit = hitTestCornerHandles(handle.screenX, handle.screenY, handles);
@@ -107,18 +120,24 @@ describe('buildCornerRadiusHitHandles (render-agnostic corner handles)', () => {
 
   it('returns no handles for a node without a cornerRadius component', () => {
     const graph = makeGraph({ a: makeEllipse('a') });
-    expect(buildCornerRadiusHitHandles(inputs(graph, new Set(['a'])))).toHaveLength(0);
+    expect(
+      buildCornerRadiusHitHandles(inputs(graph, new Set(['a']))),
+    ).toHaveLength(0);
   });
 
   it('returns no handles when the node is too small on screen', () => {
     // 10x10 world at scale 1 is below CORNER_RADIUS_MIN_SIZE (40px).
     const graph = makeGraph({ a: makeRect('a', { width: 10, height: 10 }) });
-    expect(buildCornerRadiusHitHandles(inputs(graph, new Set(['a'])))).toHaveLength(0);
+    expect(
+      buildCornerRadiusHitHandles(inputs(graph, new Set(['a']))),
+    ).toHaveLength(0);
   });
 
   it('returns no handles for a multi-selection (corner radius is single-node only)', () => {
     const graph = makeGraph({ a: makeRect('a'), b: makeRect('b', { x: 300 }) });
-    expect(buildCornerRadiusHitHandles(inputs(graph, new Set(['a', 'b'])))).toHaveLength(0);
+    expect(
+      buildCornerRadiusHitHandles(inputs(graph, new Set(['a', 'b']))),
+    ).toHaveLength(0);
   });
 
   it('places mirrored nested-skew hit targets on the asymmetric handles Rust draws', () => {
@@ -186,8 +205,14 @@ describe('buildCornerRadiusHitHandles (render-agnostic corner handles)', () => {
 
     expect(hits).toHaveLength(4);
     for (const [index, hit] of hits.entries()) {
-      expect(hit.screenX, `corner ${index} x`).toBeCloseTo(expected[index]!.x, 9);
-      expect(hit.screenY, `corner ${index} y`).toBeCloseTo(expected[index]!.y, 9);
+      expect(hit.screenX, `corner ${index} x`).toBeCloseTo(
+        expected[index]!.x,
+        9,
+      );
+      expect(hit.screenY, `corner ${index} y`).toBeCloseTo(
+        expected[index]!.y,
+        9,
+      );
     }
   });
 });

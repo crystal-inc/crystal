@@ -41,7 +41,8 @@ const cases: {
 describe('canonicalLinearSegment', () => {
   it('reports a westward segment as -180°', () => {
     expect(
-      canonicalLinearSegment({ x: 20, y: 10 }, { x: 10, y: 10 }).transform.rotation,
+      canonicalLinearSegment({ x: 20, y: 10 }, { x: 10, y: 10 }).transform
+        .rotation,
     ).toBe(-180);
   });
 

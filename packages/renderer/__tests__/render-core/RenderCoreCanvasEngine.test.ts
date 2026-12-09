@@ -31,7 +31,10 @@ import {
 } from '../../src/render-core/RenderCoreCanvasEngine';
 import type { RenderCoreHost } from '../../src/render-core/RenderCoreHost';
 import { DeltaSerializerV2 } from '../../src/render-core/delta/DeltaSerializerV2';
-import { InputLatencyProbe, installInputLatencyProbe } from '../../src/render-core/latency';
+import {
+  InputLatencyProbe,
+  installInputLatencyProbe,
+} from '../../src/render-core/latency';
 import { clip as animationClip } from './animations/_fixture';
 import type { FrameMetricsSnapshot } from '../../src/render-core/readback/FrameMetricsSnapshot';
 import { subscribeTextLayoutSnapshots } from '../../src/render-core/readback/activeTextLayoutSource';
@@ -436,7 +439,9 @@ describe('viewport LOD transitions', () => {
     calls.length = 0;
     engine.containerLabels.setWorkingFrames([frame.id]);
     flushFrames(4);
-    expect(engine.containerLabels.readWorkingIndicator(frame.id)).not.toBeNull();
+    expect(
+      engine.containerLabels.readWorkingIndicator(frame.id),
+    ).not.toBeNull();
     engine.containerLabels.setWorkingFrames([]);
     flushFrames(4);
     expect(engine.containerLabels.readWorkingIndicator(frame.id)).toBeNull();
@@ -769,7 +774,8 @@ describe('initial render-surface size', () => {
     let width = 800;
     Object.defineProperty(container, 'clientWidth', { get: () => width });
     Object.defineProperty(container, 'clientHeight', { value: 600 });
-    const observeSize = () => resizeObserverCallback?.([], {} as ResizeObserver);
+    const observeSize = () =>
+      resizeObserverCallback?.([], {} as ResizeObserver);
 
     try {
       engine.init(container, sp.provider, makePresence());
@@ -855,7 +861,8 @@ describe('device-pixel-ratio change without a container resize (monitor move)', 
       'the engine arms a dpr media-query watch',
     ).toBeGreaterThan(0);
 
-    const surfaceSizes = () => calls.filter((call) => call.kind === 'resizeSurface');
+    const surfaceSizes = () =>
+      calls.filter((call) => call.kind === 'resizeSurface');
     expect(surfaceSizes()).toEqual([
       { kind: 'resizeSurface', width: 800, height: 600 },
     ]);
@@ -883,10 +890,22 @@ describe('RenderCoreCanvasEngine', () => {
     const { core } = recordingCore();
     const legacy = new RenderCoreCanvasEngine(core, makeCanvas());
     expect(legacy.sceneReveal.supportsFrameGrowth).toBe(false);
-    expect(() => legacy.sceneReveal.set([{
-      nodeId: 'frame', clip: 1, opacity: 1,
-      heightTransition: { generation: 1, fromHeight: 10, toHeight: 20, elapsedMs: 0, durationMs: 300 },
-    }])).toThrow('Renderer does not support frame growth');
+    expect(() =>
+      legacy.sceneReveal.set([
+        {
+          nodeId: 'frame',
+          clip: 1,
+          opacity: 1,
+          heightTransition: {
+            generation: 1,
+            fromHeight: 10,
+            toHeight: 20,
+            elapsedMs: 0,
+            durationMs: 300,
+          },
+        },
+      ]),
+    ).toThrow('Renderer does not support frame growth');
     legacy.destroy();
 
     const engine = new RenderCoreCanvasEngine(
@@ -939,7 +958,9 @@ describe('RenderCoreCanvasEngine', () => {
     expect(wheel.defaultPrevented).toBe(true);
     const identity = probe.claimLatestPendingIdentity();
     expect(identity).toMatchObject({
-      sceneRevision: graph.getVersion(), viewportRevision: 1, inputSeq: 1,
+      sceneRevision: graph.getVersion(),
+      viewportRevision: 1,
+      inputSeq: 1,
     });
     probe.onCommit(identity!, false);
     expect(provider.getViewport()).toEqual({
@@ -950,7 +971,9 @@ describe('RenderCoreCanvasEngine', () => {
 
     // Neither a wheel outside the interaction surface nor a zero camera move
     // should acquire a visual identity.
-    document.body.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 40 }));
+    document.body.dispatchEvent(
+      new WheelEvent('wheel', { bubbles: true, deltaY: 40 }),
+    );
     textEditorOverlay.dispatchEvent(new WheelEvent('wheel', { bubbles: true }));
     expect(probe.claimLatestPendingIdentity()).toBeNull();
     uninstall();
@@ -1048,7 +1071,14 @@ describe('RenderCoreCanvasEngine', () => {
       role: 'fill',
       source: 'half4 main(float2 p) { return half4(1); }',
       inputs: [
-        { name: 'speed', label: 'Speed', type: 'number', min: 0, max: 10, default: 1 },
+        {
+          name: 'speed',
+          label: 'Speed',
+          type: 'number',
+          min: 0,
+          max: 10,
+          default: 1,
+        },
       ],
     };
 
@@ -1064,7 +1094,11 @@ describe('RenderCoreCanvasEngine', () => {
       const host: RenderCoreHost = {
         ...core,
         applyDeltas: (buffer) => {
-          events.push({ kind: 'applyDeltas', bulk: isBulkBuffer(buffer), buffer });
+          events.push({
+            kind: 'applyDeltas',
+            bulk: isBulkBuffer(buffer),
+            buffer,
+          });
           return core.applyDeltas(buffer);
         },
         render: (now, budget) => {
@@ -1074,7 +1108,10 @@ describe('RenderCoreCanvasEngine', () => {
         registerProgram: (bytes) =>
           events.push({
             kind: 'registerProgram',
-            wireId: new DataView(bytes.buffer, bytes.byteOffset).getUint32(0, true),
+            wireId: new DataView(bytes.buffer, bytes.byteOffset).getUint32(
+              0,
+              true,
+            ),
             bytes: [...bytes],
           }),
         unregisterProgram: (wireId) =>
@@ -1091,7 +1128,11 @@ describe('RenderCoreCanvasEngine', () => {
           fills: {
             fills: [
               {
-                paint: { type: 'program', programId: 'wave', inputs: { speed: 2 } },
+                paint: {
+                  type: 'program',
+                  programId: 'wave',
+                  inputs: { speed: 2 },
+                },
                 opacity: 1,
                 visible: true,
               },
@@ -1101,7 +1142,11 @@ describe('RenderCoreCanvasEngine', () => {
         null,
       );
       const ydoc = new Y.Doc();
-      const programs = new YjsProgramRegistry(ydoc, ydoc.getMap('programs'), 'test');
+      const programs = new YjsProgramRegistry(
+        ydoc,
+        ydoc.getMap('programs'),
+        'test',
+      );
       programs.upsert(WAVE);
       return { graph, programs };
     }
@@ -1132,8 +1177,12 @@ describe('RenderCoreCanvasEngine', () => {
       flushFrames(1);
 
       // The definition reached render-core before the first delta naming it.
-      const firstRegister = events.findIndex((e) => e.kind === 'registerProgram');
-      const firstBulk = events.findIndex((e) => e.kind === 'applyDeltas' && e.bulk);
+      const firstRegister = events.findIndex(
+        (e) => e.kind === 'registerProgram',
+      );
+      const firstBulk = events.findIndex(
+        (e) => e.kind === 'applyDeltas' && e.bulk,
+      );
       expect(firstRegister).toBeGreaterThanOrEqual(0);
       expect(firstRegister).toBeLessThan(firstBulk);
       const wireId = usedWireId([
@@ -1144,7 +1193,10 @@ describe('RenderCoreCanvasEngine', () => {
 
       // The context is lost; the definition is edited meanwhile.
       lost.value = true;
-      const edited = { ...WAVE, source: 'half4 main(float2 p) { return half4(0.25); }' };
+      const edited = {
+        ...WAVE,
+        source: 'half4 main(float2 p) { return half4(0.25); }',
+      };
       programs.upsert(edited);
       flushFrames(2);
 
@@ -1164,7 +1216,9 @@ describe('RenderCoreCanvasEngine', () => {
         },
       ]);
       expect(events.some((e) => e.kind === 'unregisterProgram')).toBe(false);
-      const restoreBulk = events.findIndex((e) => e.kind === 'applyDeltas' && e.bulk);
+      const restoreBulk = events.findIndex(
+        (e) => e.kind === 'applyDeltas' && e.bulk,
+      );
       expect(restoreBulk).toBeGreaterThan(
         events.findIndex((e) => e.kind === 'registerProgram'),
       );
@@ -1186,7 +1240,10 @@ describe('RenderCoreCanvasEngine', () => {
       engine.systems.register(new SpatialIndexSystem());
       engine.init(
         document.createElement('div'),
-        { ...provider, getProgramDefinitions: () => programs } as CanvasStateProvider,
+        {
+          ...provider,
+          getProgramDefinitions: () => programs,
+        } as CanvasStateProvider,
         makePresence(),
       );
       expect(() => {
@@ -1469,40 +1526,70 @@ describe('RenderCoreCanvasEngine', () => {
       }
     });
 
-    it.each([0, 75])('restores a growing node after in-frame BULK recovery at +%i ms', (delay) => {
-      const { core, calls } = recordingCore(undefined, [0, -5, 0]);
-      const graph = createStandaloneSceneGraph();
-      const node = createNode('rect');
-      graph.addNode(node, null);
-      const setChrome = vi.fn(core.setChrome);
-      const { engine } = initPastBulk({ ...core, supportsFrameGrowth: true, setChrome }, calls, graph);
-      const clock = vi.spyOn(performance, 'now').mockReturnValue(100);
-      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-      try {
-        engine.sceneReveal.set([{
-          nodeId: node.id, clip: 1, opacity: 1,
-          heightTransition: { generation: 1, fromHeight: 20, toHeight: 60, durationMs: 300, elapsedMs: 8 },
-        }]);
-        flushFrames(1);
-        setChrome.mockClear();
-        clock.mockReturnValue(100 + delay);
-        graph.updateComponent(node.id, 'transform', { x: 44 });
-        engine.markDirty();
-        flushFrames(1);
-        expect(calls.filter(event => event.kind === 'applyDeltas').map(event => event.bulk)).toEqual([false, true]);
-        expect(setChrome).toHaveBeenCalledTimes(1);
-        const [bytes] = setChrome.mock.calls[0]!;
-        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-        // A single unlabelled node with one growth track has no trailing text or placements.
-        const track = bytes.byteLength - ANIMATION_FRAME_GROWTH_TRACK_SIZE;
-        expect(view.getFloat64(track + ANIMATION_FRAME_GROWTH_TRACK_OFFSET_ELAPSED_MS, true)).toBe(8 + delay);
-      } finally {
-        log.mockRestore();
-        clock.mockRestore();
-        engine.destroy();
-        graph.destroy();
-      }
-    });
+    it.each([0, 75])(
+      'restores a growing node after in-frame BULK recovery at +%i ms',
+      (delay) => {
+        const { core, calls } = recordingCore(undefined, [0, -5, 0]);
+        const graph = createStandaloneSceneGraph();
+        const node = createNode('rect');
+        graph.addNode(node, null);
+        const setChrome = vi.fn(core.setChrome);
+        const { engine } = initPastBulk(
+          { ...core, supportsFrameGrowth: true, setChrome },
+          calls,
+          graph,
+        );
+        const clock = vi.spyOn(performance, 'now').mockReturnValue(100);
+        const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+          engine.sceneReveal.set([
+            {
+              nodeId: node.id,
+              clip: 1,
+              opacity: 1,
+              heightTransition: {
+                generation: 1,
+                fromHeight: 20,
+                toHeight: 60,
+                durationMs: 300,
+                elapsedMs: 8,
+              },
+            },
+          ]);
+          flushFrames(1);
+          setChrome.mockClear();
+          clock.mockReturnValue(100 + delay);
+          graph.updateComponent(node.id, 'transform', { x: 44 });
+          engine.markDirty();
+          flushFrames(1);
+          expect(
+            calls
+              .filter((event) => event.kind === 'applyDeltas')
+              .map((event) => event.bulk),
+          ).toEqual([false, true]);
+          expect(setChrome).toHaveBeenCalledTimes(1);
+          const [bytes] = setChrome.mock.calls[0]!;
+          const view = new DataView(
+            bytes.buffer,
+            bytes.byteOffset,
+            bytes.byteLength,
+          );
+          // A single unlabelled node with one growth track has no trailing text or placements.
+          const track = bytes.byteLength - ANIMATION_FRAME_GROWTH_TRACK_SIZE;
+          expect(
+            view.getFloat64(
+              track + ANIMATION_FRAME_GROWTH_TRACK_OFFSET_ELAPSED_MS,
+              true,
+            ),
+          ).toBe(8 + delay);
+        } finally {
+          log.mockRestore();
+          clock.mockRestore();
+          engine.destroy();
+          graph.destroy();
+        }
+      },
+    );
 
     it('a recovery re-BULK that also fails on Version fires the reload-required signal exactly once, then stops pushing further deltas', () => {
       // codes: [init bulk OK, incremental REJECTED, recovery bulk REJECTED (Version)].
@@ -1540,7 +1627,6 @@ describe('RenderCoreCanvasEngine', () => {
       errorSpy.mockRestore();
       engine.destroy();
     });
-
   });
 
   describe('wake-loop in the JS shell (7f.2)', () => {
@@ -1838,7 +1924,6 @@ describe('RenderCoreCanvasEngine', () => {
       expect(calls.filter((c) => c.kind === 'applyDeltas')).toHaveLength(0);
       engine.destroy();
     });
-
   });
 
   describe('committed-edit incremental delta — double-drain regression guard (9d.4)', () => {
@@ -1991,9 +2076,15 @@ describe('RenderCoreCanvasEngine', () => {
       const engine = new RenderCoreCanvasEngine(core, makeCanvas());
       try {
         engine.systems.register(new SpatialIndexSystem());
-        engine.init(document.createElement('div'), makeStateProvider(imageGraph(src)).provider, makePresence());
+        engine.init(
+          document.createElement('div'),
+          makeStateProvider(imageGraph(src)).provider,
+          makePresence(),
+        );
         flushFrames(1);
-        await vi.waitFor(() => expect(assets.some((asset) => asset.len === bytes.length)).toBe(true));
+        await vi.waitFor(() =>
+          expect(assets.some((asset) => asset.len === bytes.length)).toBe(true),
+        );
         const original = engine.getLoadedImageBytes(src);
         expect(original).toEqual(bytes);
         original!.fill(0);
@@ -2326,7 +2417,11 @@ describe('RenderCoreCanvasEngine', () => {
           engine.setFrameMetricsSink(null);
           expect(isInteractionCostRecording()).toBe(false);
 
-          engine.init(document.createElement('div'), sp.provider, makePresence());
+          engine.init(
+            document.createElement('div'),
+            sp.provider,
+            makePresence(),
+          );
           engine.setFrameMetricsSink((sample) => samples.push(sample));
           measureDevWork('test.first', () => 42);
           engine.markDirty();
@@ -2478,7 +2573,6 @@ describe('RenderCoreCanvasEngine', () => {
         flushFrames(1);
         expect(samples).toHaveLength(sampleCount);
         expect(reads.n).toBe(readsWithSink);
-
       } finally {
         nowSpy.mockRestore();
         engine.destroy();
@@ -2609,7 +2703,8 @@ describe('RenderCoreCanvasEngine', () => {
         // behave nothing alike — a presence gesture fires per pointer move, a
         // variable edit is rare. One shared `wake()` made every frame say only
         // "something changed"; each now says which.
-        const { engine, graph, samples, sp, presence, fireVariables, drive } = settledEngine();
+        const { engine, graph, samples, sp, presence, fireVariables, drive } =
+          settledEngine();
 
         // Settle: one real edit, driven to quiescence.
         graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 7 });
@@ -4012,10 +4107,15 @@ describe('per-frame push deduplication', () => {
     try {
       engine.markDirty();
       flushFrames(1);
-      expect(calls.filter((call) =>
-        call.kind === 'setViewport' || call.kind === 'setBackground' ||
-        call.kind === 'setChrome' || call.kind === 'applyDeltas',
-      )).toEqual([]);
+      expect(
+        calls.filter(
+          (call) =>
+            call.kind === 'setViewport' ||
+            call.kind === 'setBackground' ||
+            call.kind === 'setChrome' ||
+            call.kind === 'applyDeltas',
+        ),
+      ).toEqual([]);
 
       calls.length = 0;
       // Pan is CSS-space in the provider and world-space in the host.
@@ -4055,7 +4155,9 @@ describe('per-frame push deduplication', () => {
       expect(kinds).toContain('setChrome');
       expect(kinds).toContain('setBackground');
       expect(kinds).toContain('render');
-      expect(kinds.indexOf('setBackground')).toBeLessThan(kinds.indexOf('render'));
+      expect(kinds.indexOf('setBackground')).toBeLessThan(
+        kinds.indexOf('render'),
+      );
     } finally {
       engine.destroy();
     }
@@ -4080,13 +4182,19 @@ describe('per-frame push deduplication', () => {
       },
     };
     engine.systems.register(observer);
-    engine.init(document.createElement('div'), makeStateProvider(graph).provider, makePresence());
+    engine.init(
+      document.createElement('div'),
+      makeStateProvider(graph).provider,
+      makePresence(),
+    );
     flushFrames(1);
     calls.length = 0;
     engine.markNodesDirty(ids, 'fonts');
     flushFrames(1);
     expect(calls.filter((call) => call.kind === 'applyDeltas')).toEqual([]);
-    expect(observed.at(-1)?.nodeTouches.get(ids[0]!)).toEqual(new Set(['text']));
+    expect(observed.at(-1)?.nodeTouches.get(ids[0]!)).toEqual(
+      new Set(['text']),
+    );
     expect(calls.some((call) => call.kind === 'render')).toBe(true);
 
     engine.markNodesDirty(ids, 'fonts');
@@ -4116,9 +4224,17 @@ describe('per-frame push deduplication', () => {
       return 0;
     };
     const engine = new RenderCoreCanvasEngine(core, makeCanvas());
-    engine.systems.register(new SceneGeometrySystem(new SceneGeometryProjection({ textLayoutMetrics: metrics })));
+    engine.systems.register(
+      new SceneGeometrySystem(
+        new SceneGeometryProjection({ textLayoutMetrics: metrics }),
+      ),
+    );
     try {
-      engine.init(document.createElement('div'), makeStateProvider(graph).provider, makePresence());
+      engine.init(
+        document.createElement('div'),
+        makeStateProvider(graph).provider,
+        makePresence(),
+      );
       flushFrames(3);
       expect(pool.get(pool.sortedIds()[0]!)?.h).toBe(24);
       height = 48;
@@ -4130,7 +4246,6 @@ describe('per-frame push deduplication', () => {
       engine.destroy();
     }
   });
-
 });
 
 it('clears and repaints Auto Layout pointer chrome when the canvas is left without a hovered node', () => {
@@ -4217,19 +4332,28 @@ describe('shared canvas animation composition', () => {
   it('composes agent reveals without resyncing the scene during fades and staggered holds', () => {
     const { core } = recordingCore();
     const counts: number[] = [];
-    core.setChrome = (bytes) => counts.push(
-      new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-        .getUint16(CHROME_HEADER_OFFSETS.sceneRevealCount, true),
-    );
+    core.setChrome = (bytes) =>
+      counts.push(
+        new DataView(
+          bytes.buffer,
+          bytes.byteOffset,
+          bytes.byteLength,
+        ).getUint16(CHROME_HEADER_OFFSETS.sceneRevealCount, true),
+      );
     const graph = seedGraph();
     const nodeId = [...graph.getAllNodes().keys()][0]!;
     const engine = new RenderCoreCanvasEngine(core, makeCanvas());
-    engine.init(document.createElement('div'), makeStateProvider(graph).provider, makePresence());
+    engine.init(
+      document.createElement('div'),
+      makeStateProvider(graph).provider,
+      makePresence(),
+    );
     try {
       flushFrames(4);
       const markAll = vi.spyOn(DirtyTracker.prototype, 'markAll');
       const poll = vi.spyOn(DirtyTracker.prototype, 'poll');
-      const set = (opacity: number) => engine.sceneReveal.set([{ nodeId, clip: 1, opacity }]);
+      const set = (opacity: number) =>
+        engine.sceneReveal.set([{ nodeId, clip: 1, opacity }]);
       set(0);
       flushFrames(1);
       expect(counts.at(-1)).toBe(1);
@@ -4250,7 +4374,9 @@ describe('shared canvas animation composition', () => {
       expect(rafQueue).toHaveLength(1);
       flushFrames(1);
       // A label subscriber can release the reveal during chrome serialization.
-      const unsubscribe = engine.containerLabels.subscribe(() => engine.sceneReveal.set([]));
+      const unsubscribe = engine.containerLabels.subscribe(() =>
+        engine.sceneReveal.set([]),
+      );
       set(0.25);
       flushFrames(1);
       unsubscribe();
@@ -4413,7 +4539,6 @@ describe('first painted frame of a scene binding', () => {
     expect(painted).not.toHaveBeenCalled();
     engine.destroy();
   });
-
 });
 
 it('restores an image-backed animation and its live instance after context loss', async () => {
@@ -4534,7 +4659,9 @@ describe('program pointer', () => {
     return { engine, calls, pointers, asked, sp, canvas, move };
   }
   it('wakes on live pointer input, updates world coordinates and clears on leave', () => {
-    const { engine, calls, pointers, sp, canvas, move } = mounted({ value: true });
+    const { engine, calls, pointers, sp, canvas, move } = mounted({
+      value: true,
+    });
 
     try {
       move(100, 200, 1);
@@ -4587,7 +4714,10 @@ describe('program pointer', () => {
   });
 
   it('a document with no programs never asks the host and sends no pointer', () => {
-    const { engine, calls, pointers, asked, move } = mounted({ value: true }, []);
+    const { engine, calls, pointers, asked, move } = mounted(
+      { value: true },
+      [],
+    );
     for (let i = 0; i < 10; i++) move(100 + i, 200 + i);
     expect(asked.count).toBe(0);
     expect(rafQueue).toHaveLength(0);

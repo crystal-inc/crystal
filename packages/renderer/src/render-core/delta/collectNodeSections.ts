@@ -77,7 +77,10 @@ export function sectionsOf(
     sections.mask |= SECTION_BITS.fills;
   }
   const strokes = node.components.strokes?.strokes ?? [];
-  if (node.components.strokes !== undefined && (isInstance || strokes.length > 0)) {
+  if (
+    node.components.strokes !== undefined &&
+    (isInstance || strokes.length > 0)
+  ) {
     sections.strokes = strokes.map((stroke) => ({
       stroke,
       borderContour: borderContourFor(node, stroke),
@@ -85,7 +88,10 @@ export function sectionsOf(
     sections.mask |= SECTION_BITS.strokes;
   }
   const effects = node.components.effects?.effects ?? [];
-  if (node.components.effects !== undefined && (isInstance || effects.length > 0)) {
+  if (
+    node.components.effects !== undefined &&
+    (isInstance || effects.length > 0)
+  ) {
     sections.effects = effects;
     sections.mask |= SECTION_BITS.effects;
   }

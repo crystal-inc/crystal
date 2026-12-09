@@ -36,7 +36,7 @@ export function DraggablePageRow({
   return (
     <DraggableRow
       id={pageId}
-      dataAttribute="data-page-id"
+      dataAttribute='data-page-id'
       insertLineBefore={insertLineBefore}
       insertLineAfter={insertLineAfter}
     >

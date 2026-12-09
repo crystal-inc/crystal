@@ -340,7 +340,10 @@ describe('setPropertySource composite lifecycle', () => {
         bindingTarget: { kind: 'stroke', strokeKey: 'outline', field: 'paint' },
       } as const;
       const override = await runner.run('Override stroke color', (mutation) =>
-        setPropertySource(doc, mutation, { ...paint, authoredSource: '{brand}' }),
+        setPropertySource(doc, mutation, {
+          ...paint,
+          authoredSource: '{brand}',
+        }),
       );
       expect(override.ok && override.value.ok).toBe(true);
 
@@ -377,7 +380,9 @@ describe('setPropertySource composite lifecycle', () => {
       });
       await doc.undo.undoAsync();
       expect(doc.propertySourceDiagnostics.get(address)).toBeUndefined();
-      expect(doc.valueSourceIndex.getSource(paint)).toMatchObject({ source: '{brand}' });
+      expect(doc.valueSourceIndex.getSource(paint)).toMatchObject({
+        source: '{brand}',
+      });
     } finally {
       await doc.destroy();
     }
@@ -690,7 +695,10 @@ describe('setPropertySource composite lifecycle', () => {
       );
       expect(initial.ok && initial.value.ok).toBe(true);
       expect(
-        (graph.getNode(existing.id)!.components.effects!.effects[0]! as BuiltinEffect).color!.a,
+        (
+          graph.getNode(existing.id)!.components.effects!
+            .effects[0]! as BuiltinEffect
+        ).color!.a,
       ).toBeCloseTo(0.4);
 
       const propagated = await runner.run('Update nested Color', (mutation) => {

@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from 'zod';
 
 export const CaptureWarningSchema = z.object({
   code: z.enum([
@@ -12,8 +12,8 @@ export const CaptureWarningSchema = z.object({
   severity: z.enum(['info', 'warning', 'error']),
   message: z.string(),
   path: z.array(z.string()).optional(),
-})
-export type CaptureWarning = z.infer<typeof CaptureWarningSchema>
+});
+export type CaptureWarning = z.infer<typeof CaptureWarningSchema>;
 
 export const CaptureMetricsSchema = z.object({
   captureMs: z.number(),
@@ -23,5 +23,5 @@ export const CaptureMetricsSchema = z.object({
   nodeCount: z.number().optional(),
   requestCount: z.number().optional(),
   blockedRequestCount: z.number().optional(),
-})
-export type CaptureMetrics = z.infer<typeof CaptureMetricsSchema>
+});
+export type CaptureMetrics = z.infer<typeof CaptureMetricsSchema>;

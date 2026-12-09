@@ -32,7 +32,14 @@ function renderRows(rows: readonly RowSpec[]): void {
 
     const top = index * ROW_HEIGHT;
     wrapper.getBoundingClientRect = () =>
-      ({ top, bottom: top + ROW_HEIGHT, height: ROW_HEIGHT, left: 0, right: 200, width: 200 }) as DOMRect;
+      ({
+        top,
+        bottom: top + ROW_HEIGHT,
+        height: ROW_HEIGHT,
+        left: 0,
+        right: 200,
+        width: 200,
+      }) as DOMRect;
   });
 
   document.elementFromPoint = (_x: number, y: number) => {
@@ -71,7 +78,11 @@ describe('LayerDragController drop zones', () => {
   it('offers into rather than after over the lower part of an EXPANDED container', () => {
     // The gap under an expanded frame's row is the frame's own first child, so
     // an `after` there would draw its line inside the frame and drop outside it.
-    renderRows([{ id: 'frame1', expanded: true }, { id: 'child' }, { id: 'rect' }]);
+    renderRows([
+      { id: 'frame1', expanded: true },
+      { id: 'child' },
+      { id: 'rect' },
+    ]);
     controller.start('rect');
 
     controller.move(10, rowY(0, 0.9));
@@ -105,7 +116,11 @@ describe('LayerDragController drop zones', () => {
   it('keeps before on the top edge of an expanded container', () => {
     // The gap ABOVE a row is always at that row's own parent level, expanded
     // or not, so this half is unaffected.
-    renderRows([{ id: 'frame1', expanded: true }, { id: 'child' }, { id: 'rect' }]);
+    renderRows([
+      { id: 'frame1', expanded: true },
+      { id: 'child' },
+      { id: 'rect' },
+    ]);
     controller.start('rect');
 
     controller.move(10, rowY(0, 0.1));

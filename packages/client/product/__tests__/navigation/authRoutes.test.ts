@@ -34,26 +34,36 @@ describe('auth and profile routes', () => {
   describe.each([
     ['/auth/confirm', 'confirm'],
     ['/auth/reset', 'reset-password'],
-  ] as const)('%s — the mailed link carries its token in the QUERY', (path, screen) => {
-    it('round-trips ordinary and URL-encoded query tokens', () => {
-      expect(parseRoute(path, '?token=abc123')).toEqual({ screen, token: 'abc123' });
-      expect(routeToPath({ screen, token: 'abc123' })).toBe(`${path}?token=abc123`);
+  ] as const)(
+    '%s — the mailed link carries its token in the QUERY',
+    (path, screen) => {
+      it('round-trips ordinary and URL-encoded query tokens', () => {
+        expect(parseRoute(path, '?token=abc123')).toEqual({
+          screen,
+          token: 'abc123',
+        });
+        expect(routeToPath({ screen, token: 'abc123' })).toBe(
+          `${path}?token=abc123`,
+        );
 
-      const token = 'a+b/c=d';
-      const query = `?${new URLSearchParams({ token })}`;
-      expect(parseRoute(path, query)).toEqual({ screen, token });
-      expect(routeToPath({ screen, token })).toBe(`${path}${query}`);
-    });
+        const token = 'a+b/c=d';
+        const query = `?${new URLSearchParams({ token })}`;
+        expect(parseRoute(path, query)).toEqual({ screen, token });
+        expect(routeToPath({ screen, token })).toBe(`${path}${query}`);
+      });
 
-    it('reports a truncated link as a null token rather than a different screen', () => {
-      expect(parseRoute(path, '')).toEqual({ screen, token: null });
-      expect(routeToPath({ screen, token: null })).toBe(path);
-    });
+      it('reports a truncated link as a null token rather than a different screen', () => {
+        expect(parseRoute(path, '')).toEqual({ screen, token: null });
+        expect(routeToPath({ screen, token: null })).toBe(path);
+      });
 
-    it('never reads a token from the path', () => {
-      expect(parseRoute(`${path}/abc123`, '')).toEqual({ screen: 'dashboard' });
-    });
-  });
+      it('never reads a token from the path', () => {
+        expect(parseRoute(`${path}/abc123`, '')).toEqual({
+          screen: 'dashboard',
+        });
+      });
+    },
+  );
 
   it('falls back to the dashboard for an unknown /auth path', () => {
     expect(parseRoute('/auth/xyz')).toEqual({ screen: 'dashboard' });
@@ -65,7 +75,10 @@ describe('auth and profile routes', () => {
       ['/', { screen: 'dashboard' }],
       ['/editor/w1', { screen: 'editor', workspaceId: 'w1' }],
       ['/bench/scene-1', { screen: 'bench', sceneId: 'scene-1' }],
-      ['/projects/project-1', { screen: 'project', projectId: projectId('project-1') }],
+      [
+        '/projects/project-1',
+        { screen: 'project', projectId: projectId('project-1') },
+      ],
     ] satisfies ReadonlyArray<readonly [string, Route]>;
 
     for (const [path, route] of routes) {

@@ -8,7 +8,9 @@ describe('development hot reload of shared workspace modules', () => {
     '%s publishes workspace edits and resolves newly created sibling modules',
     async (host) => {
       const root = resolve(__dirname, '../../..', host);
-      const fixture = await mkdtemp(resolve(root, '../../packages/hmr-fixture-'));
+      const fixture = await mkdtemp(
+        resolve(root, '../../packages/hmr-fixture-'),
+      );
       const source = resolve(fixture, 'src');
       await mkdir(source);
       const file = resolve(source, 'shared.js');
@@ -80,13 +82,15 @@ describe('development hot reload of shared workspace modules', () => {
         server.watcher.on('add', added);
         await writeFile(sibling, module('new-sibling'));
         await vi.waitFor(() =>
-          expect(added.mock.calls.some(([file]) => file === sibling)).toBe(true),
+          expect(added.mock.calls.some(([file]) => file === sibling)).toBe(
+            true,
+          ),
         );
         await vi.waitFor(
           async () => {
-            expect((await server.transformRequest(consumerUrl))?.code).toContain(
-              'sibling.ts',
-            );
+            expect(
+              (await server.transformRequest(consumerUrl))?.code,
+            ).toContain('sibling.ts');
           },
           { timeout: 2000 },
         );

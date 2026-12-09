@@ -58,7 +58,12 @@ export class RecentChanges {
   ): void {
     this.changedNodeIds.add(id);
     this.journal.recordTouchedChange(
-      id, prefixes, positionOnly, fullUpdate, undefined, siblingOrderOnly,
+      id,
+      prefixes,
+      positionOnly,
+      fullUpdate,
+      undefined,
+      siblingOrderOnly,
     );
     for (const reader of this.readers)
       reader.recordTouchedChange(

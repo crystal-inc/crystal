@@ -7,7 +7,12 @@ describe('convertPathD', () => {
     expect(result.subPaths).toHaveLength(1);
     expect(result.subPaths[0]!.closed).toBe(true);
     expect(result.subPaths[0]!.vertices).toHaveLength(4);
-    expect(result.subPaths[0]!.vertices[0]).toMatchObject({ x: 0, y: 0, handleIn: null, handleOut: null });
+    expect(result.subPaths[0]!.vertices[0]).toMatchObject({
+      x: 0,
+      y: 0,
+      handleIn: null,
+      handleOut: null,
+    });
   });
 
   it('parses C (cubic) into a vertex with handles', () => {

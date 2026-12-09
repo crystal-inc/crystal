@@ -261,11 +261,9 @@ describe('image preparation on a worker', () => {
       expect(canvas.isEnabled()).toBe(true);
       const runs = workers.runs();
       expect(runs.map((run) => run.record[0])).toEqual([2, 3, 4]);
-      expect(runs.map((run) => run.bytes && [...new Uint8Array(run.bytes)])).toEqual([
-        [2],
-        null,
-        [3],
-      ]);
+      expect(
+        runs.map((run) => run.bytes && [...new Uint8Array(run.bytes)]),
+      ).toEqual([[2], null, [3]]);
       workers.reply(answer(2, [5]));
       expect(canvas.completed.map((done) => done.ticket)).toEqual([1, 2]);
     },

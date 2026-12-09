@@ -32,37 +32,73 @@ export const PERMISSION_REGISTRY = Object.freeze({
     'document.read',
     'document.selection',
   ]),
-  'document.write': descriptor('document.write', 'document', 'install', ['workspace.applyOperations']),
-  'tokens.read': descriptor('tokens.read', 'document', 'install', ['tokens.read']),
-  'tokens.write': descriptor('tokens.write', 'document', 'install', ['workspace.applyOperations']),
-  'pluginData.private': descriptor('pluginData.private', 'plugin-document', 'install', [
-    'pluginData.private.delete',
-    'pluginData.private.list',
-    'pluginData.private.read',
-    'pluginData.private.write',
+  'document.write': descriptor('document.write', 'document', 'install', [
     'workspace.applyOperations',
   ]),
-  'pluginData.shared': descriptor('pluginData.shared', 'validated-namespace', 'install-prominent', [
-    'pluginData.shared.delete',
-    'pluginData.shared.list',
-    'pluginData.shared.read',
-    'pluginData.shared.write',
+  'tokens.read': descriptor('tokens.read', 'document', 'install', [
+    'tokens.read',
+  ]),
+  'tokens.write': descriptor('tokens.write', 'document', 'install', [
     'workspace.applyOperations',
   ]),
+  'pluginData.private': descriptor(
+    'pluginData.private',
+    'plugin-document',
+    'install',
+    [
+      'pluginData.private.delete',
+      'pluginData.private.list',
+      'pluginData.private.read',
+      'pluginData.private.write',
+      'workspace.applyOperations',
+    ],
+  ),
+  'pluginData.shared': descriptor(
+    'pluginData.shared',
+    'validated-namespace',
+    'install-prominent',
+    [
+      'pluginData.shared.delete',
+      'pluginData.shared.list',
+      'pluginData.shared.read',
+      'pluginData.shared.write',
+      'workspace.applyOperations',
+    ],
+  ),
   clientStorage: descriptor('clientStorage', 'plugin-installation', 'install', [
     'clientStorage.delete',
     'clientStorage.list',
     'clientStorage.read',
     'clientStorage.write',
   ]),
-  ui: descriptor('ui', 'session', 'install', ['ui.close', 'ui.message', 'ui.open']),
-  network: descriptor('network', 'exact-origin', 'install-prominent', ['network.request']),
-  export: descriptor('export', 'document', 'runtime', ['export.render', 'export.save']),
-  viewport: descriptor('viewport', 'session', 'install', ['viewport.read', 'viewport.write']),
-  fonts: descriptor('fonts', 'session', 'install', ['fonts.list', 'fonts.load']),
+  ui: descriptor('ui', 'session', 'install', [
+    'ui.close',
+    'ui.message',
+    'ui.open',
+  ]),
+  network: descriptor('network', 'exact-origin', 'install-prominent', [
+    'network.request',
+  ]),
+  export: descriptor('export', 'document', 'runtime', [
+    'export.render',
+    'export.save',
+  ]),
+  viewport: descriptor('viewport', 'session', 'install', [
+    'viewport.read',
+    'viewport.write',
+  ]),
+  fonts: descriptor('fonts', 'session', 'install', [
+    'fonts.list',
+    'fonts.load',
+  ]),
   images: descriptor('images', 'document', 'install', ['images.create']),
-  notifications: descriptor('notifications', 'session', 'install', ['notifications.show']),
-  events: descriptor('events', 'session', 'install', ['events.subscribe', 'events.unsubscribe']),
+  notifications: descriptor('notifications', 'session', 'install', [
+    'notifications.show',
+  ]),
+  events: descriptor('events', 'session', 'install', [
+    'events.subscribe',
+    'events.unsubscribe',
+  ]),
 }) satisfies Readonly<Record<PermissionName, PermissionDescriptor>>;
 
 const rpcPermissions = new Map<string, PermissionName[]>();
@@ -109,7 +145,9 @@ export function isPermissionName(value: string): value is PermissionName {
   return Object.hasOwn(PERMISSION_REGISTRY, value);
 }
 
-export function permissionsForRpcMethod(method: string): readonly PermissionName[] | undefined {
+export function permissionsForRpcMethod(
+  method: string,
+): readonly PermissionName[] | undefined {
   const permissions = rpcPermissions.get(method);
   return permissions ? Object.freeze([...permissions]) : undefined;
 }
@@ -120,45 +158,83 @@ function exactCanonicalOrigin(value: string | undefined): string | undefined {
   return parsed.ok ? parsed.origin : undefined;
 }
 
-function permissionsForRequest(input: RpcAuthorizationInput): readonly PermissionName[] | undefined {
+function permissionsForRequest(
+  input: RpcAuthorizationInput,
+): readonly PermissionName[] | undefined {
   const owners = permissionsForRpcMethod(input.method);
   if (!owners) return undefined;
   if (input.method !== 'workspace.applyOperations') return owners;
-  if (typeof input.params !== 'object' || input.params === null || !('operations' in input.params)) return [];
-  const operations = (input.params as { readonly operations?: unknown }).operations;
+  if (
+    typeof input.params !== 'object' ||
+    input.params === null ||
+    !('operations' in input.params)
+  )
+    return [];
+  const operations = (input.params as { readonly operations?: unknown })
+    .operations;
   if (!Array.isArray(operations) || operations.length === 0) return [];
   const required = new Set<PermissionName>();
   for (const operation of operations) {
-    if (typeof operation !== 'object' || operation === null || !('kind' in operation)) return [];
+    if (
+      typeof operation !== 'object' ||
+      operation === null ||
+      !('kind' in operation)
+    )
+      return [];
     const kind = (operation as { readonly kind?: unknown }).kind;
-    if (typeof kind !== 'string' || !Object.hasOwn(PLUGIN_OPERATION_PERMISSION, kind)) return [];
+    if (
+      typeof kind !== 'string' ||
+      !Object.hasOwn(PLUGIN_OPERATION_PERMISSION, kind)
+    )
+      return [];
     required.add(PLUGIN_OPERATION_PERMISSION[kind as PluginOperationKind]);
   }
   return Object.freeze(owners.filter((permission) => required.has(permission)));
 }
 
-export function authorizeRpcRequest(input: RpcAuthorizationInput): RpcAuthorizationResult {
+export function authorizeRpcRequest(
+  input: RpcAuthorizationInput,
+): RpcAuthorizationResult {
   const permissions = permissionsForRequest(input);
-  if (!permissions) return { ok: false, error: { kind: 'UnknownRpcMethod', method: input.method } };
+  if (!permissions)
+    return {
+      ok: false,
+      error: { kind: 'UnknownRpcMethod', method: input.method },
+    };
   if (permissions.length === 0) {
-    return { ok: false, error: { kind: 'InvalidRpcAuthorizationContext', method: input.method } };
+    return {
+      ok: false,
+      error: { kind: 'InvalidRpcAuthorizationContext', method: input.method },
+    };
   }
   const authorizedPermissions: PermissionName[] = [];
   for (const permission of permissions) {
     const authorities: readonly PermissionName[] = PERMISSION_AUTHORITIES[
       permission as keyof typeof PERMISSION_AUTHORITIES
     ] ?? [permission];
-    const declaredAuthority = authorities.find((authority) => input.declaredPermissions.includes(authority));
+    const declaredAuthority = authorities.find((authority) =>
+      input.declaredPermissions.includes(authority),
+    );
     if (!declaredAuthority) {
       return {
         ok: false,
-        error: { kind: 'PermissionDenied', permission, method: input.method, reason: 'NotDeclared' },
+        error: {
+          kind: 'PermissionDenied',
+          permission,
+          method: input.method,
+          reason: 'NotDeclared',
+        },
       };
     }
     if (!input.grantedPermissions.includes(declaredAuthority)) {
       return {
         ok: false,
-        error: { kind: 'PermissionDenied', permission, method: input.method, reason: 'NotGranted' },
+        error: {
+          kind: 'PermissionDenied',
+          permission,
+          method: input.method,
+          reason: 'NotGranted',
+        },
       };
     }
     authorizedPermissions.push(declaredAuthority);
@@ -172,16 +248,26 @@ export function authorizeRpcRequest(input: RpcAuthorizationInput): RpcAuthorizat
     ) {
       return {
         ok: false,
-        error: { kind: 'PermissionDenied', permission: 'network', method: input.method, reason: 'OriginNotAllowed' },
+        error: {
+          kind: 'PermissionDenied',
+          permission: 'network',
+          method: input.method,
+          reason: 'OriginNotAllowed',
+        },
       };
     }
   }
   return { ok: true, permissions: Object.freeze(authorizedPermissions) };
 }
 
-export function validatePermissionRegistry(): { readonly ok: true } | { readonly ok: false; readonly error: string } {
+export function validatePermissionRegistry():
+  | { readonly ok: true }
+  | { readonly ok: false; readonly error: string } {
   const names = Object.keys(PERMISSION_REGISTRY);
-  if (names.length !== PERMISSION_NAMES.length || PERMISSION_NAMES.some((name) => !names.includes(name))) {
+  if (
+    names.length !== PERMISSION_NAMES.length ||
+    PERMISSION_NAMES.some((name) => !names.includes(name))
+  ) {
     return { ok: false, error: 'permission names are not total' };
   }
   const methods = new Map<string, number>();
@@ -196,7 +282,10 @@ export function validatePermissionRegistry(): { readonly ok: true } | { readonly
   }
   for (const [method, owners] of methods) {
     if (owners > 1 && method !== 'workspace.applyOperations') {
-      return { ok: false, error: `RPC method ${method} has multiple permission policies` };
+      return {
+        ok: false,
+        error: `RPC method ${method} has multiple permission policies`,
+      };
     }
   }
   return { ok: true };

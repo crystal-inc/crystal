@@ -15,12 +15,17 @@ export interface RecordBaselineArgs {
 /** Keys double as flag names (`--${key}`) and feed `renderUsage` below —
  *  one declaration per option, parsed AND documented from it. */
 export const OPTIONS = {
-  sha: { type: 'string', valueHint: '<sha>', description: "The commit this run's results belong to. Required." },
+  sha: {
+    type: 'string',
+    valueHint: '<sha>',
+    description: "The commit this run's results belong to. Required.",
+  },
   help: { type: 'boolean', short: 'h', description: 'Show this help.' },
 } as const satisfies Record<string, CliOptionSpec>;
 
 export const USAGE = renderUsage({
-  command: 'pnpm --filter @repo/perf exec tsx cli/recordBaseline.ts --sha <sha>',
+  command:
+    'pnpm --filter @repo/perf exec tsx cli/recordBaseline.ts --sha <sha>',
   description:
     'Runs every committed script against its own declared scene and writes the\n' +
     'result as baselines/<sha>.json, printing the written path on stdout.',
@@ -28,6 +33,10 @@ export const USAGE = renderUsage({
 });
 
 export function parseRecordBaselineArgs(argv: string[]): RecordBaselineArgs {
-  const { values } = runParseArgs({ args: argv, strict: true, options: OPTIONS });
+  const { values } = runParseArgs({
+    args: argv,
+    strict: true,
+    options: OPTIONS,
+  });
   return { sha: values.sha ?? null, help: values.help ?? false };
 }

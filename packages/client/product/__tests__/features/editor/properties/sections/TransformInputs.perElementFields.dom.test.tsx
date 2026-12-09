@@ -694,9 +694,7 @@ describe('TransformInputs — parent-local affine scrub contract', () => {
           [field]: childTransform[field] + movementX,
         };
         expect(effectiveLocal).toEqual(expectedLocal);
-        expect(graph.getNode(id)?.components.transform).toEqual(
-          childTransform,
-        );
+        expect(graph.getNode(id)?.components.transform).toEqual(childTransform);
 
         act(() => window.dispatchEvent(new MouseEvent('mouseup')));
         await awaitWorkspaceActionsIdle(rendered.doc);

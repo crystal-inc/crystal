@@ -66,7 +66,11 @@ describe('TokenStore change events', () => {
       },
     ]);
     expect(change.changedSetIds).toEqual(['set']);
-    expect(change.affectedPaths).toEqual(['primitive', 'semantic', 'component']);
+    expect(change.affectedPaths).toEqual([
+      'primitive',
+      'semantic',
+      'component',
+    ]);
     expect(change.resolutionContextChanged).toBe(false);
     expect(change.origins).toEqual([ORIGIN]);
     expect(Object.isFrozen(change)).toBe(true);
@@ -107,15 +111,19 @@ describe('TokenStore change events', () => {
 
     store.setActiveTokenTheme('theme', 'dark-mode');
 
-    expect(changes.flatMap((change) => change.activeTokenThemeChanges)).toEqual([
-      {
-        themeGroupId: 'theme',
-        previousTokenThemeId: 'light-mode',
-        themeId: 'dark-mode',
-      },
-    ]);
+    expect(changes.flatMap((change) => change.activeTokenThemeChanges)).toEqual(
+      [
+        {
+          themeGroupId: 'theme',
+          previousTokenThemeId: 'light-mode',
+          themeId: 'dark-mode',
+        },
+      ],
+    );
     expect(changes.flatMap((change) => change.changedSetStatusIds)).toEqual([]);
-    expect(changes.every((change) => change.resolutionContextChanged)).toBe(true);
+    expect(changes.every((change) => change.resolutionContextChanged)).toBe(
+      true,
+    );
     expect(changes.flatMap((change) => change.tokenChanges)).toEqual([]);
   });
 

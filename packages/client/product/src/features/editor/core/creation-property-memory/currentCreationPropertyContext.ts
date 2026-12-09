@@ -12,12 +12,10 @@ import { useSceneStore } from '@/features/editor/core/stores/scene';
 
 export interface CreationPropertyCaptureContext {
   readonly graph: SceneGraphLike;
-  readonly resolution:
-    | {
-        readonly pageId: string;
-        readonly components: ComponentIndexReader;
-      }
-    | null;
+  readonly resolution: {
+    readonly pageId: string;
+    readonly components: ComponentIndexReader;
+  } | null;
   isTokenResolvable(reference: string): boolean;
 }
 
@@ -39,8 +37,7 @@ export function createCreationPropertyCaptureContext(
   return {
     graph,
     resolution: { pageId: page.id, components: doc.componentIndex },
-    isTokenResolvable: (reference) =>
-      isTokenResolvable(doc, reference),
+    isTokenResolvable: (reference) => isTokenResolvable(doc, reference),
   };
 }
 

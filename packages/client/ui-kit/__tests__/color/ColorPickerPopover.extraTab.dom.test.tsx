@@ -45,7 +45,11 @@ describe('<ColorPickerPopover extraTab>', () => {
   it('adds the tab even when the picker edits a single paint type', async () => {
     renderPicker();
     const tokens = screen.getByRole('button', { name: 'Tokens' });
-    expect(screen.getByRole('button', { name: 'Solid' }).getAttribute('aria-pressed')).toBe('true');
+    expect(
+      screen
+        .getByRole('button', { name: 'Solid' })
+        .getAttribute('aria-pressed'),
+    ).toBe('true');
     expect(screen.queryByText('token list')).toBeNull();
 
     await userEvent.setup().click(tokens);
@@ -58,7 +62,9 @@ describe('<ColorPickerPopover extraTab>', () => {
     const { onChange } = renderPicker(true);
     expect(screen.getByText('token list')).toBeTruthy();
 
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Solid' }));
+    await userEvent
+      .setup()
+      .click(screen.getByRole('button', { name: 'Solid' }));
 
     expect(screen.queryByText('token list')).toBeNull();
     expect(onChange).not.toHaveBeenCalled();

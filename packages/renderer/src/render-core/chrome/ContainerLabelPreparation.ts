@@ -152,12 +152,17 @@ export class ContainerLabelPreparation {
   private readonly pose = this.scope.slot<Pose | null>(null);
   private readonly labelSources = this.scope.slot<LabelSources | null>(null);
   /** Holds one filtered pose while an active departure hides existing labels. */
-  private readonly departureLabels = this.scope.slot<DepartureLabels | null>(null);
+  private readonly departureLabels = this.scope.slot<DepartureLabels | null>(
+    null,
+  );
   /** Label dependencies a patched topology moved: their labels re-pose. */
   private readonly poseStale = this.scope.set<string>();
   // A component change invalidates every source; overlay changes arrive with
   // their ids through `localFeed` and are applied incrementally.
-  private readonly sources = new ChromeSourceSubscriptions(this.scope, () => {});
+  private readonly sources = new ChromeSourceSubscriptions(
+    this.scope,
+    () => {},
+  );
   private localFeed: LocalFeed | null = null;
   private readonly ctx: SharedEngineContext;
 
@@ -181,7 +186,11 @@ export class ContainerLabelPreparation {
       tokens = ctx.state.getTokenStore?.(),
       tokenVersion = tokens?.getVersion() ?? null,
       componentRevision = this.sources.componentRevision;
-    const { sources, changed } = this.readLabelSources(committed, page, version);
+    const { sources, changed } = this.readLabelSources(
+      committed,
+      page,
+      version,
+    );
     let topology = this.topology.current;
     const overlayChanged = feed.all || feed.ids.size > 0;
     const changedIds = new Set<string>(changed?.keys());
@@ -240,7 +249,8 @@ export class ContainerLabelPreparation {
     if (previous?.source === source && previous.revision === revision)
       return previous.value;
     const labels = source.labels.filter(({ id }) => !isDeparting(id));
-    const value = labels.length === source.labels.length ? source : { ...source, labels };
+    const value =
+      labels.length === source.labels.length ? source : { ...source, labels };
     this.departureLabels.current = { source, revision, value };
     return value;
   }
@@ -357,7 +367,11 @@ export class ContainerLabelPreparation {
       const added: Dependency[] = [];
       while (current !== null && !forest.has(current)) {
         const parent: string | null = graph.getParent(current)?.id ?? null;
-        const dependency: Dependency = { id: current, parent, children: new Set() };
+        const dependency: Dependency = {
+          id: current,
+          parent,
+          children: new Set(),
+        };
         forest.set(current, dependency);
         added.push(dependency);
         current = parent;
@@ -485,10 +499,7 @@ export class ContainerLabelPreparation {
         continue;
       }
       if (hasComponent(concrete, 'instance')) return null;
-      if (
-        dependency &&
-        dependency.parent !== (graph.getParent(id)?.id ?? null)
-      )
+      if (dependency && dependency.parent !== (graph.getParent(id)?.id ?? null))
         return null;
       const node = isCandidate(id, concrete);
       if ((node !== null) !== (dependency?.labelOrdinal !== undefined))
@@ -498,9 +509,11 @@ export class ContainerLabelPreparation {
       if (fullUpdates.has(id))
         for (const childId of effective.getChildIds(id)) {
           const child = effective.getNode(childId);
-          const was =
-            topology.forest.get(childId)?.labelOrdinal !== undefined;
-          if ((child !== undefined && isCandidate(childId, child) !== null) !== was)
+          const was = topology.forest.get(childId)?.labelOrdinal !== undefined;
+          if (
+            (child !== undefined && isCandidate(childId, child) !== null) !==
+            was
+          )
             return null;
         }
       if (!dependency) continue;
@@ -515,7 +528,8 @@ export class ContainerLabelPreparation {
       // Nothing a label depends on changed: the topology stands as it is.
       const kept = { ...topology, version, instances };
       this.topology.current = kept;
-      if (this.pose.current) this.pose.current = { ...this.pose.current, topology: kept };
+      if (this.pose.current)
+        this.pose.current = { ...this.pose.current, topology: kept };
       return kept;
     }
     for (const candidate of replaced)
@@ -527,7 +541,10 @@ export class ContainerLabelPreparation {
     return patched;
   }
 
-  private pruneRemovedLabels(topology: Topology, removed: ReadonlySet<string>): void {
+  private pruneRemovedLabels(
+    topology: Topology,
+    removed: ReadonlySet<string>,
+  ): void {
     const pose = this.pose.current;
     const pending = [...removed];
     while (pending.length > 0) {
@@ -549,14 +566,15 @@ export class ContainerLabelPreparation {
         pending.push(parent);
       }
     }
-    if (pose) this.pose.current = {
-      ...pose,
-      topology,
-      value: {
-        graph: topology.graph,
-        labels: pose.value.labels.filter(({ id }) => !removed.has(id)),
-      },
-    };
+    if (pose)
+      this.pose.current = {
+        ...pose,
+        topology,
+        value: {
+          graph: topology.graph,
+          labels: pose.value.labels.filter(({ id }) => !removed.has(id)),
+        },
+      };
   }
 
   private readPose(
@@ -698,9 +716,6 @@ export class ContainerLabelPreparation {
     this.disposed = true;
     const feed = this.localFeed;
     this.localFeed = null;
-    completeChromeCleanup([
-      () => this.sources.dispose(),
-      () => feed?.stop(),
-    ]);
+    completeChromeCleanup([() => this.sources.dispose(), () => feed?.stop()]);
   }
 }

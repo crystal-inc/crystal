@@ -10,7 +10,9 @@ import { getClientHost } from '@repo/product/platform';
 
 /** The account services of the native app, bound to the session its composition signs in with. */
 export const createNativeServices =
-  (session: ProductAuthService['session']): ProductComposition['createServices'] =>
+  (
+    session: ProductAuthService['session'],
+  ): ProductComposition['createServices'] =>
   (context, queryClient) =>
     createProductServices({
       context,

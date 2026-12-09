@@ -819,7 +819,11 @@ export function clearComponent(
   }
 }
 
-function writeText(yNode: Y.Map<unknown>, t: TextComponent, body?: TextBodyCarrier): void {
+function writeText(
+  yNode: Y.Map<unknown>,
+  t: TextComponent,
+  body?: TextBodyCarrier,
+): void {
   yNode.set(TEXT_AUTO_RESIZE, t.autoResize);
   yNode.set(TEXT_VERTICAL_ALIGN, t.verticalAlign);
   yNode.set(TEXT_TRUNCATION, t.textTruncation);
@@ -835,7 +839,8 @@ function writeText(yNode: Y.Map<unknown>, t: TextComponent, body?: TextBodyCarri
   yNode.delete(TEXT_DOC);
   yNode.set(
     TEXT_BODY,
-    body ?? createTextBodyCarrier(textFragmentToPmJson(t.doc), yNode.doc?.clientID),
+    body ??
+      createTextBodyCarrier(textFragmentToPmJson(t.doc), yNode.doc?.clientID),
   );
 }
 

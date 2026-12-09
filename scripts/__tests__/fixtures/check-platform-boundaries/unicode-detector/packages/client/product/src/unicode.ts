@@ -1,3 +1,4 @@
-const text = "😀😀😀😀😀😀😀😀"; isTauri;
+const text = '😀😀😀😀😀😀😀😀';
+isTauri;
 
 void text;

@@ -723,13 +723,18 @@ export class TokenStore {
    * O(Tokens + Token Themes); read before and after a change in one task.
    */
   captureResolutionEnvironment(
-    options: Pick<TokenResolutionSnapshotOptions, 'excludePreviewOwner' | 'previewSelection'> = {},
+    options: Pick<
+      TokenResolutionSnapshotOptions,
+      'excludePreviewOwner' | 'previewSelection'
+    > = {},
   ): TokenResolutionEnvironment {
     const setOrder = this.getSetOrder();
     return {
       baseFontSize: this.getBaseFontSize(),
       setOrder,
-      manualStatuses: new Map(setOrder.map((setId) => [setId, this.getManualTokenSetStatus(setId)])),
+      manualStatuses: new Map(
+        setOrder.map((setId) => [setId, this.getManualTokenSetStatus(setId)]),
+      ),
       tokensBySet: this.resolutionCache.effectiveTokensBySet(options),
       themes: new Map(this.getTokenThemes()),
       groups: new Map(this.getTokenThemeGroups()),
@@ -743,7 +748,11 @@ export class TokenStore {
   ): readonly string[] {
     const selection = options?.previewSelection;
     // The live index follows every draft; a lens that excludes one reads that owner's canonical references.
-    if (selection || (options?.excludePreviewOwner !== undefined && this.getPreviewStore().hasPreviews())) {
+    if (
+      selection ||
+      (options?.excludePreviewOwner !== undefined &&
+        this.getPreviewStore().hasPreviews())
+    ) {
       const index = new TokenDependencyIndex();
       index.rebuild(
         [...this.getSets()].flatMap(([, set]) =>
@@ -752,7 +761,10 @@ export class TokenStore {
               ? token
               : selection?.kind === 'owner'
                 ? this.getPreviewStore().getForOwner(token, selection.owner)
-                : this.getPreviewStore().getEffective(token, options?.excludePreviewOwner),
+                : this.getPreviewStore().getEffective(
+                    token,
+                    options?.excludePreviewOwner,
+                  ),
           ),
         ),
       );
@@ -858,7 +870,10 @@ export class TokenStore {
 }
 
 /** Whether `transaction` changed `root` or anything nested under it. */
-function transactionTouchesRoot(transaction: Y.Transaction, root: object): boolean {
+function transactionTouchesRoot(
+  transaction: Y.Transaction,
+  root: object,
+): boolean {
   for (const type of transaction.changed.keys()) {
     let current: object = type;
     let item = type._item;

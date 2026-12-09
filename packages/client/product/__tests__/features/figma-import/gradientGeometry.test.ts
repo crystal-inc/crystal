@@ -8,11 +8,25 @@ import {
   angularGeometryFromTransform,
 } from '@/features/figma-import/gradientGeometry';
 
-const IDENTITY: FigmaMatrix = { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 0 };
+const IDENTITY: FigmaMatrix = {
+  m00: 1,
+  m01: 0,
+  m02: 0,
+  m10: 0,
+  m11: 1,
+  m12: 0,
+};
 
 // Maps object-x → gradient-y and object-y → gradient-x, i.e. a gradient running
 // down the object's vertical axis (top → bottom).
-const TOP_TO_BOTTOM: FigmaMatrix = { m00: 0, m01: 1, m02: 0, m10: 1, m11: 0, m12: 0 };
+const TOP_TO_BOTTOM: FigmaMatrix = {
+  m00: 0,
+  m01: 1,
+  m02: 0,
+  m10: 1,
+  m11: 0,
+  m12: 0,
+};
 
 describe('invert2x3 / apply2x3', () => {
   it('inverts the identity to itself', () => {
@@ -24,7 +38,14 @@ describe('invert2x3 / apply2x3', () => {
   });
 
   it('round-trips a point through a matrix and its inverse', () => {
-    const m: FigmaMatrix = { m00: 2, m01: 0.5, m02: 0.1, m10: -0.3, m11: 1.5, m12: -0.2 };
+    const m: FigmaMatrix = {
+      m00: 2,
+      m01: 0.5,
+      m02: 0.1,
+      m10: -0.3,
+      m11: 1.5,
+      m12: -0.2,
+    };
     const inv = invert2x3(m)!;
     const forward = apply2x3(m, 0.4, 0.9);
     const back = apply2x3(inv, forward.x, forward.y);
@@ -33,7 +54,14 @@ describe('invert2x3 / apply2x3', () => {
   });
 
   it('returns null for a singular (non-invertible) matrix', () => {
-    const singular: FigmaMatrix = { m00: 0, m01: 0, m02: 0, m10: 0, m11: 0, m12: 0 };
+    const singular: FigmaMatrix = {
+      m00: 0,
+      m01: 0,
+      m02: 0,
+      m10: 0,
+      m11: 0,
+      m12: 0,
+    };
     expect(invert2x3(singular)).toBeNull();
   });
 });
@@ -48,7 +76,14 @@ describe('linearAngleFromTransform', () => {
   });
 
   it('reflects a 180° (right → left) transform', () => {
-    const rightToLeft: FigmaMatrix = { m00: -1, m01: 0, m02: 1, m10: 0, m11: 1, m12: 0 };
+    const rightToLeft: FigmaMatrix = {
+      m00: -1,
+      m01: 0,
+      m02: 1,
+      m10: 0,
+      m11: 1,
+      m12: 0,
+    };
     expect(Math.abs(linearAngleFromTransform(rightToLeft))).toBeCloseTo(180, 4);
   });
 });
@@ -65,7 +100,14 @@ describe('radialGeometryFromTransform', () => {
   it('moves the center when the transform translates the gradient', () => {
     // Gradient unit space scaled to half and shifted so its centre lands at the
     // object's top-left quadrant.
-    const m: FigmaMatrix = { m00: 2, m01: 0, m02: -0.5, m10: 0, m11: 2, m12: -0.5 };
+    const m: FigmaMatrix = {
+      m00: 2,
+      m01: 0,
+      m02: -0.5,
+      m10: 0,
+      m11: 2,
+      m12: -0.5,
+    };
     const { center, radius } = radialGeometryFromTransform(m);
     expect(center.x).toBeCloseTo(0.5, 4);
     expect(center.y).toBeCloseTo(0.5, 4);

@@ -229,7 +229,9 @@ export function createWorkspaceClipboardTransfer(
           visitClipboardOccurrences(doc, pageId, graph, items, sourceNodeIds, {
             occurrences,
             visit(node, target) {
-              for (const id of text.imageKeys(node, undefined, { overrides: false }))
+              for (const id of text.imageKeys(node, undefined, {
+                overrides: false,
+              }))
                 uses.imageIds.add(id);
               if (!node.components.text) return false;
               const bound =

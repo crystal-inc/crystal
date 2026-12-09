@@ -9,7 +9,10 @@ function numberToken(name: string, source: string): Token {
   return { name, type: 'number', value: { type: 'number', source } };
 }
 
-function openStore(doc = new Y.Doc()): { readonly doc: Y.Doc; readonly store: TokenStore } {
+function openStore(doc = new Y.Doc()): {
+  readonly doc: Y.Doc;
+  readonly store: TokenStore;
+} {
   return {
     doc,
     store: new TokenStore(
@@ -24,7 +27,10 @@ function openStore(doc = new Y.Doc()): { readonly doc: Y.Doc; readonly store: To
   };
 }
 
-function fork(source: Y.Doc): { readonly doc: Y.Doc; readonly store: TokenStore } {
+function fork(source: Y.Doc): {
+  readonly doc: Y.Doc;
+  readonly store: TokenStore;
+} {
   const doc = new Y.Doc();
   Y.applyUpdate(doc, Y.encodeStateAsUpdate(source));
   return openStore(doc);
@@ -39,8 +45,14 @@ describe('total token resolution result', () => {
       ['invalid', numberToken('invalid', 'not + valid')],
     ]);
 
-    expect(resolveFromContext('value', context)).toEqual({ kind: 'Resolved', value: 12 });
-    expect(resolveFromContext('missing', context)).toEqual({ kind: 'Missing', path: 'missing' });
+    expect(resolveFromContext('value', context)).toEqual({
+      kind: 'Resolved',
+      value: 12,
+    });
+    expect(resolveFromContext('missing', context)).toEqual({
+      kind: 'Missing',
+      path: 'missing',
+    });
     expect(resolveFromContext('cycle.a', context)).toMatchObject({
       kind: 'Cycle',
       path: 'cycle.a',
@@ -81,7 +93,11 @@ describe('total token resolution result', () => {
       new Map([
         [
           'color',
-          { name: 'color', type: 'color', value: { type: 'color', source: '#ff0000' } } as Token,
+          {
+            name: 'color',
+            type: 'color',
+            value: { type: 'color', source: '#ff0000' },
+          } as Token,
         ],
       ]),
     );
@@ -94,14 +110,22 @@ describe('total token resolution result', () => {
     );
     const ownedByCaller = ['external-id' as TokenId];
     const conflict = resolveFromContext('conflict', {
-      lookup: (path) => ({ kind: 'Conflict', path, conflictingIds: ownedByCaller }),
+      lookup: (path) => ({
+        kind: 'Conflict',
+        path,
+        conflictingIds: ownedByCaller,
+      }),
     });
 
     expect(Object.isFrozen(resolved)).toBe(true);
-    expect(resolved.kind === 'Resolved' && Object.isFrozen(resolved.value)).toBe(true);
+    expect(
+      resolved.kind === 'Resolved' && Object.isFrozen(resolved.value),
+    ).toBe(true);
     expect(Object.isFrozen(cycle)).toBe(true);
     expect(cycle.kind === 'Cycle' && Object.isFrozen(cycle.cycle)).toBe(true);
-    expect(conflict.kind === 'Conflict' && Object.isFrozen(conflict.conflictingIds)).toBe(true);
+    expect(
+      conflict.kind === 'Conflict' && Object.isFrozen(conflict.conflictingIds),
+    ).toBe(true);
     expect(Object.isFrozen(ownedByCaller)).toBe(false);
   });
 });

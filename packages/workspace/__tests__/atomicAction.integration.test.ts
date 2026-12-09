@@ -24,5 +24,4 @@ describe('doc.atomic — integration', () => {
     expect(doc.undo.undoStackLength).toBe(0);
     await doc.destroy();
   });
-
 });

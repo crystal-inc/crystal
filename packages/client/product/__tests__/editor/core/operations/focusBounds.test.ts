@@ -17,7 +17,10 @@ beforeEach(() => {
   useCanvasViewportSizeStore.getState().setSize(0, 0);
   useCanvasViewportSizeStore
     .getState()
-    .setVisible({ x: 0, y: 0, width: 0, height: 0 }, { x: 0, y: 0, width: 0, height: 0 });
+    .setVisible(
+      { x: 0, y: 0, width: 0, height: 0 },
+      { x: 0, y: 0, width: 0, height: 0 },
+    );
   useViewportStore.setState({
     animateTo: vi.fn((target: ViewportState) => {
       animated.push(target);
@@ -35,7 +38,10 @@ describe('focusBounds', () => {
     useCanvasViewportSizeStore.getState().setSize(1200, 800);
     useCanvasViewportSizeStore
       .getState()
-      .setVisible({ x: 260, y: 40, width: 800, height: 600 }, { x: 260, y: 40, width: 800, height: 600 });
+      .setVisible(
+        { x: 260, y: 40, width: 800, height: 600 },
+        { x: 260, y: 40, width: 800, height: 600 },
+      );
     const bounds = { x: 1000, y: 200, width: 960, height: 520 };
 
     focusBounds(bounds);

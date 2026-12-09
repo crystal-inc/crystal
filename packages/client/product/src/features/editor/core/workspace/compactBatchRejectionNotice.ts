@@ -2,7 +2,9 @@ import { notify } from '@repo/ui-kit/feedback/notify';
 import type { CompactBatchRejection } from './compactRealtimeClient';
 
 /** What the user reads when the server refused one of their changes (compact documents). */
-export function compactRejectionMessage(rejected: CompactBatchRejection): string {
+export function compactRejectionMessage(
+  rejected: CompactBatchRejection,
+): string {
   switch (rejected.rejection?.code ?? rejected.reason) {
     case 'deleted-parent':
     case 'deleted-entity':
@@ -21,6 +23,8 @@ export function compactRejectionMessage(rejected: CompactBatchRejection): string
 }
 
 /** The default `onBatchRejected` of a compact realtime client: one error toast per refusal. */
-export function notifyCompactBatchRejected(rejected: CompactBatchRejection): void {
+export function notifyCompactBatchRejected(
+  rejected: CompactBatchRejection,
+): void {
   notify(compactRejectionMessage(rejected), { severity: 'error' });
 }

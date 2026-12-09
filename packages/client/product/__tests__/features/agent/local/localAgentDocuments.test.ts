@@ -8,9 +8,18 @@ import { HostedAgentDocumentProjectionSchema } from '@repo/api-contracts';
 import { CrystalProjection, fromWorkspace } from '@repo/crystal-format';
 import { createTestNode } from '@repo/engine/testing';
 import type { LocalAgentHost } from '@/platform';
-import { createLocalAgentDocuments, hostedAgentLibraryId } from '@/features/agent/local/localAgentDocuments';
-import { applyWorkspaceUpdateInParts, trackWorkspaceWrite } from '@/features/editor/core/workspace/applyWorkspaceUpdateInParts';
-import { bindWorkspaceEditAuthority, createWorkspaceEditAuthority } from '@/features/editor/core/workspace/workspaceEditAuthority';
+import {
+  createLocalAgentDocuments,
+  hostedAgentLibraryId,
+} from '@/features/agent/local/localAgentDocuments';
+import {
+  applyWorkspaceUpdateInParts,
+  trackWorkspaceWrite,
+} from '@/features/editor/core/workspace/applyWorkspaceUpdateInParts';
+import {
+  bindWorkspaceEditAuthority,
+  createWorkspaceEditAuthority,
+} from '@/features/editor/core/workspace/workspaceEditAuthority';
 import { createWorkspaceHeadController } from '@/features/editor/core/workspace/workspaceHead';
 import { workspaceHeadRegistry } from '@/features/editor/core/workspace/workspaceHeadRegistry';
 import { bindWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
@@ -26,14 +35,21 @@ function fakeHost() {
     }),
     pushEditorUpdate: vi.fn(async () => {}),
     syncDocument: vi.fn(async (): Promise<Uint8Array> => {
-      if (!replica) throw Object.assign(new Error('LOCAL_AGENT_NOT_OPEN'), { code: 'NOT_OPEN' });
+      if (!replica)
+        throw Object.assign(new Error('LOCAL_AGENT_NOT_OPEN'), {
+          code: 'NOT_OPEN',
+        });
       return Y.encodeStateVector(replica);
     }),
     closeDocument: vi.fn(async () => {
       replica = null;
     }),
-    subscribeAgentUpdates: vi.fn<LocalAgentHost['subscribeAgentUpdates']>(() => () => undefined),
-    handleEditorRequests: vi.fn<LocalAgentHost['handleEditorRequests']>(() => () => undefined),
+    subscribeAgentUpdates: vi.fn<LocalAgentHost['subscribeAgentUpdates']>(
+      () => () => undefined,
+    ),
+    handleEditorRequests: vi.fn<LocalAgentHost['handleEditorRequests']>(
+      () => () => undefined,
+    ),
   } satisfies LocalAgentHost;
   return host;
 }
@@ -44,12 +60,17 @@ const flush = async () => {
 
 let doc: WorkspaceDoc;
 const editors: AbortController[] = [];
-const retain = (documents: ReturnType<typeof createLocalAgentDocuments>, target: WorkspaceDoc) => {
+const retain = (
+  documents: ReturnType<typeof createLocalAgentDocuments>,
+  target: WorkspaceDoc,
+) => {
   const editor = new AbortController();
   editors.push(editor);
   return documents.retainEditor(target, editor.signal);
 };
-afterEach(() => { for (const editor of editors.splice(0)) editor.abort(); });
+afterEach(() => {
+  for (const editor of editors.splice(0)) editor.abort();
+});
 beforeEach(async () => {
   doc = await WorkspaceTesting.open({ workspaceId: 'local-doc' });
 });
@@ -67,36 +88,64 @@ it('opening a local document mirrors nothing into the helper', async () => {
 
 it('reads the open Hosted copy without a backend request, even when sync is offline', async () => {
   const documents = createLocalAgentDocuments({
-    editorRequestHandler: () => async () => { throw new Error('Unexpected editor request'); },
+    editorRequestHandler: () => async () => {
+      throw new Error('Unexpected editor request');
+    },
   });
   const host = fakeHost();
-  const backend = vi.fn(async () => { throw new Error('Unexpected backend request'); });
+  const backend = vi.fn(async () => {
+    throw new Error('Unexpected backend request');
+  });
   const endpoint = 'https://crystal.test';
   bindWorkspaceDocumentRef(doc, {
     workspaceId: doc.id,
-    origin: { kind: 'hosted', endpoint, accountId: 'user', sessionId: 'session' },
+    origin: {
+      kind: 'hosted',
+      endpoint,
+      accountId: 'user',
+      sessionId: 'session',
+    },
   });
-  const revoke = bindWorkspaceEditAuthority(doc, createWorkspaceEditAuthority({
-    authorizationVersion: 'v1',
-    capabilities: { canView: true, canEdit: true },
-  }));
+  const revoke = bindWorkspaceEditAuthority(
+    doc,
+    createWorkspaceEditAuthority({
+      authorizationVersion: 'v1',
+      capabilities: { canView: true, canEdit: true },
+    }),
+  );
   const head = createWorkspaceHeadController(doc.id);
-  const confirmed = { generation: 1, serverSequence: 2, stateHash: `sha256:${'a'.repeat(64)}` };
+  const confirmed = {
+    generation: 1,
+    serverSequence: 2,
+    stateHash: `sha256:${'a'.repeat(64)}`,
+  };
   head.publishApplied(confirmed);
   const unpublish = workspaceHeadRegistry.publish(doc.id, head.store);
   retain(documents, doc);
   const unregister = documents.register(doc, host, backend);
   try {
     const [request] = host.handleEditorRequests.mock.calls[0]!;
-    const scope = { op: 'hosted-snapshot' as const, documentId: doc.id, libraryId: hostedAgentLibraryId(endpoint) };
+    const scope = {
+      op: 'hosted-snapshot' as const,
+      documentId: doc.id,
+      libraryId: hostedAgentLibraryId(endpoint),
+    };
     const signal = new AbortController().signal;
     const current = await request(scope, signal);
-    if (current.op !== 'hosted-snapshot') throw new Error('Expected a Hosted snapshot');
+    if (current.op !== 'hosted-snapshot')
+      throw new Error('Expected a Hosted snapshot');
     expect(current.head).toEqual(confirmed);
-    expect(current.document?.pages).toEqual(doc.getPages().map(({ id, name }) => ({ id, name })));
+    expect(current.document?.pages).toEqual(
+      doc.getPages().map(({ id, name }) => ({ id, name })),
+    );
     head.setConnectivity('offline');
-    await expect(request({ ...scope, knownRevision: current.revision }, signal)).resolves.toEqual({
-      op: 'hosted-snapshot', head: null, revision: current.revision, document: null,
+    await expect(
+      request({ ...scope, knownRevision: current.revision }, signal),
+    ).resolves.toEqual({
+      op: 'hosted-snapshot',
+      head: null,
+      revision: current.revision,
+      document: null,
     });
     expect(backend).not.toHaveBeenCalled();
   } finally {
@@ -108,28 +157,47 @@ it('reads the open Hosted copy without a backend request, even when sync is offl
 
 it('waits for a sliced Hosted write and labels its complete document with the applied head', async () => {
   const documents = createLocalAgentDocuments({
-    editorRequestHandler: () => async () => { throw new Error('Unexpected editor request'); },
+    editorRequestHandler: () => async () => {
+      throw new Error('Unexpected editor request');
+    },
   });
   const host = fakeHost();
   const endpoint = 'https://crystal.test';
   bindWorkspaceDocumentRef(doc, {
     workspaceId: doc.id,
-    origin: { kind: 'hosted', endpoint, accountId: 'user', sessionId: 'session' },
+    origin: {
+      kind: 'hosted',
+      endpoint,
+      accountId: 'user',
+      sessionId: 'session',
+    },
   });
-  const revoke = bindWorkspaceEditAuthority(doc, createWorkspaceEditAuthority({
-    authorizationVersion: 'v1',
-    capabilities: { canView: true, canEdit: true },
-  }));
+  const revoke = bindWorkspaceEditAuthority(
+    doc,
+    createWorkspaceEditAuthority({
+      authorizationVersion: 'v1',
+      capabilities: { canView: true, canEdit: true },
+    }),
+  );
   const head = createWorkspaceHeadController(doc.id);
-  const previous = { generation: 1, serverSequence: 5, stateHash: `sha256:${'a'.repeat(64)}` };
-  const next = { generation: 1, serverSequence: 6, stateHash: `sha256:${'b'.repeat(64)}` };
+  const previous = {
+    generation: 1,
+    serverSequence: 5,
+    stateHash: `sha256:${'a'.repeat(64)}`,
+  };
+  const next = {
+    generation: 1,
+    serverSequence: 6,
+    stateHash: `sha256:${'b'.repeat(64)}`,
+  };
   head.publishApplied(previous);
   const unpublish = workspaceHeadRegistry.publish(doc.id, head.store);
   retain(documents, doc);
   const unregister = documents.register(doc, host, vi.fn());
   const graph = doc.getPages()[0]!.sceneGraph;
   const writer = await WorkspaceTesting.openFromUpdate(
-    { workspaceId: 'replica' }, Y.encodeStateAsUpdate(doc.ydoc),
+    { workspaceId: 'replica' },
+    Y.encodeStateAsUpdate(doc.ydoc),
   );
   const vector = Y.encodeStateVector(writer.ydoc);
   const writerGraph = writer.getPages()[0]!.sceneGraph;
@@ -138,19 +206,24 @@ it('waits for a sliced Hosted write and labels its complete document with the ap
       writerGraph.addNode({ ...createTestNode('rect'), id: `agent-${i}` });
   });
   let firstPart!: () => void;
-  const started = new Promise<void>((resolve) => { firstPart = resolve; });
+  const started = new Promise<void>((resolve) => {
+    firstPart = resolve;
+  });
   const now = performance.now.bind(performance);
   let firstPartObserved = false;
-  const clock = vi.spyOn(performance, 'now').mockImplementation(() =>
-    now() + (firstPartObserved ? 5 : 0),
-  );
+  const clock = vi
+    .spyOn(performance, 'now')
+    .mockImplementation(() => now() + (firstPartObserved ? 5 : 0));
   const stop = graph.subscribeAll(() => {
     firstPartObserved = true;
     firstPart();
   });
   const apply = applyWorkspaceUpdateInParts({
     document: doc,
-    parts: createWorkspaceUpdateParts(doc.ydoc, Y.encodeStateAsUpdate(writer.ydoc, vector)),
+    parts: createWorkspaceUpdateParts(
+      doc.ydoc,
+      Y.encodeStateAsUpdate(writer.ydoc, vector),
+    ),
     origin: {},
     commit: next,
     applied: () => head.publishApplied(next),
@@ -160,7 +233,11 @@ it('waits for a sliced Hosted write and labels its complete document with the ap
     expect(graph.getAllNodes().size).toBeLessThan(600);
     expect(head.store.getSnapshot().serverSequence).toBe(5);
     const [handle] = host.handleEditorRequests.mock.calls[0]!;
-    const request = { op: 'hosted-snapshot', documentId: doc.id, libraryId: hostedAgentLibraryId(endpoint) } as const;
+    const request = {
+      op: 'hosted-snapshot',
+      documentId: doc.id,
+      libraryId: hostedAgentLibraryId(endpoint),
+    } as const;
     const abort = new AbortController();
     const reason = new Error('Hosted read cancelled');
     const rejected = expect(handle(request, abort.signal)).rejects.toBe(reason);
@@ -170,7 +247,8 @@ it('waits for a sliced Hosted write and labels its complete document with the ap
     expect(head.store.getSnapshot().serverSequence).toBe(5);
     const result = await handle(request, new AbortController().signal);
     expect(result).toMatchObject({ op: 'hosted-snapshot', head: next });
-    if (result.op !== 'hosted-snapshot') throw new Error('Expected Hosted snapshot');
+    if (result.op !== 'hosted-snapshot')
+      throw new Error('Expected Hosted snapshot');
     expect(result.document?.nodes).toHaveLength(600);
   } finally {
     await apply.done;
@@ -185,28 +263,41 @@ it('waits for a sliced Hosted write and labels its complete document with the ap
 
 it('answers a Hosted read between writes an agent keeps streaming in parts, not after all of them', async () => {
   const documents = createLocalAgentDocuments({
-    editorRequestHandler: () => async () => { throw new Error('Unexpected editor request'); },
+    editorRequestHandler: () => async () => {
+      throw new Error('Unexpected editor request');
+    },
   });
   const host = fakeHost();
   const endpoint = 'https://crystal.test';
   bindWorkspaceDocumentRef(doc, {
     workspaceId: doc.id,
-    origin: { kind: 'hosted', endpoint, accountId: 'user', sessionId: 'session' },
+    origin: {
+      kind: 'hosted',
+      endpoint,
+      accountId: 'user',
+      sessionId: 'session',
+    },
   });
-  const revoke = bindWorkspaceEditAuthority(doc, createWorkspaceEditAuthority({
-    authorizationVersion: 'v1',
-    capabilities: { canView: true, canEdit: true },
-  }));
+  const revoke = bindWorkspaceEditAuthority(
+    doc,
+    createWorkspaceEditAuthority({
+      authorizationVersion: 'v1',
+      capabilities: { canView: true, canEdit: true },
+    }),
+  );
   const head = createWorkspaceHeadController(doc.id);
   const at = (serverSequence: number) => ({
-    generation: 1, serverSequence, stateHash: `sha256:${serverSequence.toString(16).padStart(64, '0')}`,
+    generation: 1,
+    serverSequence,
+    stateHash: `sha256:${serverSequence.toString(16).padStart(64, '0')}`,
   });
   head.publishApplied(at(5));
   const unpublish = workspaceHeadRegistry.publish(doc.id, head.store);
   retain(documents, doc);
   const unregister = documents.register(doc, host, vi.fn());
   const writer = await WorkspaceTesting.openFromUpdate(
-    { workspaceId: 'streaming-agent' }, Y.encodeStateAsUpdate(doc.ydoc),
+    { workspaceId: 'streaming-agent' },
+    Y.encodeStateAsUpdate(doc.ydoc),
   );
   const writerGraph = writer.getPages()[0]!.sceneGraph;
   const rows: Uint8Array[] = [];
@@ -214,7 +305,10 @@ it('answers a Hosted read between writes an agent keeps streaming in parts, not 
     const vector = Y.encodeStateVector(writer.ydoc);
     writerGraph.batchUpdate(() => {
       for (let i = 0; i < 200; i++)
-        writerGraph.addNode({ ...createTestNode('rect'), id: `agent-${row}-${i}` });
+        writerGraph.addNode({
+          ...createTestNode('rect'),
+          id: `agent-${row}-${i}`,
+        });
     });
     rows.push(Y.encodeStateAsUpdate(writer.ydoc, vector));
   }
@@ -235,7 +329,11 @@ it('answers a Hosted read between writes an agent keeps streaming in parts, not 
   try {
     const [handle] = host.handleEditorRequests.mock.calls[0]!;
     const result = await handle(
-      { op: 'hosted-snapshot', documentId: doc.id, libraryId: hostedAgentLibraryId(endpoint) },
+      {
+        op: 'hosted-snapshot',
+        documentId: doc.id,
+        libraryId: hostedAgentLibraryId(endpoint),
+      },
       new AbortController().signal,
     );
     if (result.op !== 'hosted-snapshot' || !result.head || !result.document)
@@ -244,7 +342,9 @@ it('answers a Hosted read between writes an agent keeps streaming in parts, not 
     expect(result.head.serverSequence).toBe(6);
     expect(started).toBeLessThan(rows.length);
     // Consistent: the document is exactly the rows its head names.
-    const agentNodes = result.document.nodes.filter(([id]) => id.startsWith('agent-'));
+    const agentNodes = result.document.nodes.filter(([id]) =>
+      id.startsWith('agent-'),
+    );
     expect(agentNodes).toHaveLength(200 * (result.head.serverSequence - 5));
   } finally {
     await streaming;
@@ -257,30 +357,49 @@ it('answers a Hosted read between writes an agent keeps streaming in parts, not 
 
 async function hostedSnapshot() {
   const documents = createLocalAgentDocuments({
-    editorRequestHandler: () => async () => { throw new Error('Unexpected editor request'); },
+    editorRequestHandler: () => async () => {
+      throw new Error('Unexpected editor request');
+    },
   });
   const host = fakeHost();
   const endpoint = 'https://crystal.test';
   bindWorkspaceDocumentRef(doc, {
     workspaceId: doc.id,
-    origin: { kind: 'hosted', endpoint, accountId: 'user', sessionId: 'session' },
+    origin: {
+      kind: 'hosted',
+      endpoint,
+      accountId: 'user',
+      sessionId: 'session',
+    },
   });
-  const revoke = bindWorkspaceEditAuthority(doc, createWorkspaceEditAuthority({
-    authorizationVersion: 'v1',
-    capabilities: { canView: true, canEdit: true },
-  }));
+  const revoke = bindWorkspaceEditAuthority(
+    doc,
+    createWorkspaceEditAuthority({
+      authorizationVersion: 'v1',
+      capabilities: { canView: true, canEdit: true },
+    }),
+  );
   const head = createWorkspaceHeadController(doc.id);
-  head.publishApplied({ generation: 1, serverSequence: 2, stateHash: `sha256:${'a'.repeat(64)}` });
+  head.publishApplied({
+    generation: 1,
+    serverSequence: 2,
+    stateHash: `sha256:${'a'.repeat(64)}`,
+  });
   const unpublish = workspaceHeadRegistry.publish(doc.id, head.store);
   retain(documents, doc);
   const unregister = documents.register(doc, host, vi.fn());
   try {
     const [request] = host.handleEditorRequests.mock.calls[0]!;
     const result = await request(
-      { op: 'hosted-snapshot', documentId: doc.id, libraryId: hostedAgentLibraryId(endpoint) },
+      {
+        op: 'hosted-snapshot',
+        documentId: doc.id,
+        libraryId: hostedAgentLibraryId(endpoint),
+      },
       new AbortController().signal,
     );
-    if (result.op !== 'hosted-snapshot' || !result.document) throw new Error('Expected a Hosted snapshot');
+    if (result.op !== 'hosted-snapshot' || !result.document)
+      throw new Error('Expected a Hosted snapshot');
     return result.document;
   } finally {
     await unregister();
@@ -293,33 +412,58 @@ it('answers repeated Hosted reads from one live projection and releases it with 
   const attach = vi.spyOn(CrystalProjection, 'attach');
   const destroy = vi.spyOn(CrystalProjection.prototype, 'destroy');
   const documents = createLocalAgentDocuments({
-    editorRequestHandler: () => async () => { throw new Error('Unexpected editor request'); },
+    editorRequestHandler: () => async () => {
+      throw new Error('Unexpected editor request');
+    },
   });
   const host = fakeHost();
   const endpoint = 'https://crystal.test';
   bindWorkspaceDocumentRef(doc, {
     workspaceId: doc.id,
-    origin: { kind: 'hosted', endpoint, accountId: 'user', sessionId: 'session' },
+    origin: {
+      kind: 'hosted',
+      endpoint,
+      accountId: 'user',
+      sessionId: 'session',
+    },
   });
-  const revoke = bindWorkspaceEditAuthority(doc, createWorkspaceEditAuthority({
-    authorizationVersion: 'v1',
-    capabilities: { canView: true, canEdit: true },
-  }));
+  const revoke = bindWorkspaceEditAuthority(
+    doc,
+    createWorkspaceEditAuthority({
+      authorizationVersion: 'v1',
+      capabilities: { canView: true, canEdit: true },
+    }),
+  );
   retain(documents, doc);
   const unregister = documents.register(doc, host, vi.fn());
   try {
     const [request] = host.handleEditorRequests.mock.calls[0]!;
-    const scope = { op: 'hosted-snapshot' as const, documentId: doc.id, libraryId: hostedAgentLibraryId(endpoint) };
+    const scope = {
+      op: 'hosted-snapshot' as const,
+      documentId: doc.id,
+      libraryId: hostedAgentLibraryId(endpoint),
+    };
     const signal = new AbortController().signal;
     const first = await request(scope, signal);
-    if (first.op !== 'hosted-snapshot') throw new Error('Expected a Hosted snapshot');
+    if (first.op !== 'hosted-snapshot')
+      throw new Error('Expected a Hosted snapshot');
     const graph = doc.getPages()[0]!.sceneGraph;
-    await doc.atomic('add', () => { graph.addNode({ ...createTestNode('rect'), id: 'agent-rect' }); });
-    const second = await request({ ...scope, knownRevision: first.revision }, signal);
-    if (second.op !== 'hosted-snapshot' || !second.document) throw new Error('Expected a Hosted snapshot');
+    await doc.atomic('add', () => {
+      graph.addNode({ ...createTestNode('rect'), id: 'agent-rect' });
+    });
+    const second = await request(
+      { ...scope, knownRevision: first.revision },
+      signal,
+    );
+    if (second.op !== 'hosted-snapshot' || !second.document)
+      throw new Error('Expected a Hosted snapshot');
     const full = fromWorkspace(doc);
-    expect(new Map(second.document.nodes)).toEqual(new Map(Array.from(full.nodes, ([id, node]) => [id, { ...node }])));
-    expect(second.document.childOrder).toEqual(Array.from(full.childOrder, ([id, ids]) => [id, [...ids]]));
+    expect(new Map(second.document.nodes)).toEqual(
+      new Map(Array.from(full.nodes, ([id, node]) => [id, { ...node }])),
+    );
+    expect(second.document.childOrder).toEqual(
+      Array.from(full.childOrder, ([id, ids]) => [id, [...ids]]),
+    );
     expect(attach).toHaveBeenCalledTimes(1);
   } finally {
     await unregister();
@@ -333,7 +477,9 @@ it('answers repeated Hosted reads from one live projection and releases it with 
 it('projects no programs key for a document without programs', async () => {
   const projection = await hostedSnapshot();
   expect('programs' in projection).toBe(false);
-  expect(HostedAgentDocumentProjectionSchema.parse(projection)).toEqual(projection);
+  expect(HostedAgentDocumentProjectionSchema.parse(projection)).toEqual(
+    projection,
+  );
 });
 
 it('projects the document programs, and the projection passes the contract', async () => {
@@ -346,8 +492,12 @@ it('projects the document programs, and the projection passes the contract', asy
   };
   doc.programs.upsert(definition);
   const projection = await hostedSnapshot();
-  expect(projection.programs).toEqual([['glow', expect.objectContaining({ id: 'glow', role: 'fill' })]]);
-  expect(HostedAgentDocumentProjectionSchema.parse(projection)).toEqual(projection);
+  expect(projection.programs).toEqual([
+    ['glow', expect.objectContaining({ id: 'glow', role: 'fill' })],
+  ]);
+  expect(HostedAgentDocumentProjectionSchema.parse(projection)).toEqual(
+    projection,
+  );
 });
 
 it('the AI panel mirrors the document while it shows it, and stops after when nothing used the agent', async () => {
@@ -404,19 +554,27 @@ it('a request made right after the file opened waits for the first mirror instea
 
 it('refuses with the helper’s reason when the document cannot be mirrored', async () => {
   const documents = createLocalAgentDocuments();
-  await expect(documents.whenReady('not-open')).rejects.toMatchObject({ code: 'NOT_OPEN' });
+  await expect(documents.whenReady('not-open')).rejects.toMatchObject({
+    code: 'NOT_OPEN',
+  });
   const tooLarge = fakeHost();
-  tooLarge.openDocument.mockRejectedValue(Object.assign(new Error('big'), { code: 'TOO_LARGE' }));
+  tooLarge.openDocument.mockRejectedValue(
+    Object.assign(new Error('big'), { code: 'TOO_LARGE' }),
+  );
   retain(documents, doc);
   documents.register(bindLocalAgentTestDocument(doc), tooLarge);
-  await expect(documents.whenReady(doc.id)).rejects.toMatchObject({ code: 'TOO_LARGE' });
+  await expect(documents.whenReady(doc.id)).rejects.toMatchObject({
+    code: 'TOO_LARGE',
+  });
   expect(documents.status(doc.id)).toBe('too-large');
   const other = await WorkspaceTesting.open({ workspaceId: 'local-doc-2' });
   const down = fakeHost();
   down.syncDocument.mockRejectedValue(new Error('helper down'));
   retain(documents, other);
   documents.register(bindLocalAgentTestDocument(other), down);
-  await expect(documents.whenReady(other.id)).rejects.toMatchObject({ code: 'UNAVAILABLE' });
+  await expect(documents.whenReady(other.id)).rejects.toMatchObject({
+    code: 'UNAVAILABLE',
+  });
   expect(documents.status(other.id)).toBe('recovering');
 });
 
@@ -426,7 +584,13 @@ it('answers the agent’s editor requests once per host while any of its documen
   const documents = createLocalAgentDocuments({
     editorRequestHandler: (findDocument) => async (request) => {
       handlers.push(findDocument(request.documentId)?.id ?? 'none');
-      return { op: 'geometry', boxes: [], textExtents: [], substitutedFontIds: [], diagnostics: [] };
+      return {
+        op: 'geometry',
+        boxes: [],
+        textExtents: [],
+        substitutedFontIds: [],
+        diagnostics: [],
+      };
     },
     retainEditorWork: () => {
       work.held += 1;
@@ -443,14 +607,23 @@ it('answers the agent’s editor requests once per host while any of its documen
   retain(documents, doc);
   retain(documents, second);
   const closeFirst = documents.register(bindLocalAgentTestDocument(doc), host);
-  const closeSecond = documents.register(bindLocalAgentTestDocument(second), host);
+  const closeSecond = documents.register(
+    bindLocalAgentTestDocument(second),
+    host,
+  );
   expect(host.handleEditorRequests).toHaveBeenCalledTimes(1);
   expect(work.held).toBe(1);
 
   const [handler] = host.handleEditorRequests.mock.calls[0] as unknown as [
-    (request: { documentId: string; libraryId: string }, signal: AbortSignal) => Promise<unknown>,
+    (
+      request: { documentId: string; libraryId: string },
+      signal: AbortSignal,
+    ) => Promise<unknown>,
   ];
-  await handler({ documentId: second.id, libraryId: 'library' }, new AbortController().signal);
+  await handler(
+    { documentId: second.id, libraryId: 'library' },
+    new AbortController().signal,
+  );
   expect(handlers).toEqual([second.id]);
 
   closeFirst();
@@ -469,21 +642,33 @@ it('waits only for requests that need the current canvas during a local write', 
       graph.addNode({ ...createTestNode('rect'), id: `bulk-${index}` }, 'bulk');
   });
   const host = fakeHost();
-  const served: Array<{ op: string; stillIntegrating: boolean; requestSnapshotOnly: boolean }> = [];
+  const served: Array<{
+    op: string;
+    stillIntegrating: boolean;
+    requestSnapshotOnly: boolean;
+  }> = [];
   const documents = createLocalAgentDocuments({
-    editorRequestHandler: () => async (request, _signal, _observer, options) => {
-      served.push({
-        op: request.op,
-        stillIntegrating: graph.getNode('bulk') !== undefined,
-        requestSnapshotOnly: options?.requestSnapshotOnly ?? false,
-      });
-      return { op: 'geometry', boxes: [], textExtents: [], substitutedFontIds: [], diagnostics: [] };
-    },
+    editorRequestHandler:
+      () => async (request, _signal, _observer, options) => {
+        served.push({
+          op: request.op,
+          stillIntegrating: graph.getNode('bulk') !== undefined,
+          requestSnapshotOnly: options?.requestSnapshotOnly ?? false,
+        });
+        return {
+          op: 'geometry',
+          boxes: [],
+          textExtents: [],
+          substitutedFontIds: [],
+          diagnostics: [],
+        };
+      },
   });
   retain(documents, doc);
   const close = documents.register(bindLocalAgentTestDocument(doc), host);
   const writer = await WorkspaceTesting.openFromUpdate(
-    { workspaceId: 'replica' }, Y.encodeStateAsUpdate(doc.ydoc),
+    { workspaceId: 'replica' },
+    Y.encodeStateAsUpdate(doc.ydoc),
   );
   try {
     await documents.whenReady(doc.id);
@@ -495,32 +680,53 @@ it('waits only for requests that need the current canvas during a local write', 
       documentId: doc.id,
       libraryId: 'library',
       update: Y.encodeStateAsUpdate(writer.ydoc, vector),
-      commit: { generation: 1, serverSequence: 1, stateHash: 'sha256:' + '0'.repeat(64),
-        author: { kind: 'agent', runId: 'turn', onBehalfOf: 'user' } },
+      commit: {
+        generation: 1,
+        serverSequence: 1,
+        stateHash: 'sha256:' + '0'.repeat(64),
+        author: { kind: 'agent', runId: 'turn', onBehalfOf: 'user' },
+      },
     });
     const [handle] = host.handleEditorRequests.mock.calls[0]!;
     const request = {
-      op: 'geometry', documentId: doc.id, libraryId: 'library', crystal: '<Crystal />', rootIds: [],
+      op: 'geometry',
+      documentId: doc.id,
+      libraryId: 'library',
+      crystal: '<Crystal />',
+      rootIds: [],
     } as const;
     const signal = new AbortController().signal;
     const legacy = handle({ ...request, rootIds: [] }, signal);
-    const revisioned = handle({ ...request, rootIds: [], revision: writer.getRevision() }, signal);
+    const revisioned = handle(
+      { ...request, rootIds: [], revision: writer.getRevision() },
+      signal,
+    );
     const scope = { documentId: doc.id, libraryId: 'library' };
-    const compile = handle({
-      ...scope,
-      op: 'compile-programs',
-      programs: [{
-        id: 'plain',
-        name: 'Plain',
-        role: 'fill',
-        source: 'half4 main(float2 p) { return half4(1); }',
-        inputs: [],
-      }],
-    }, signal);
-    const capture = handle({ ...scope, op: 'capture-page', url: 'https://example.com' }, signal);
+    const compile = handle(
+      {
+        ...scope,
+        op: 'compile-programs',
+        programs: [
+          {
+            id: 'plain',
+            name: 'Plain',
+            role: 'fill',
+            source: 'half4 main(float2 p) { return half4(1); }',
+            inputs: [],
+          },
+        ],
+      },
+      signal,
+    );
+    const capture = handle(
+      { ...scope, op: 'capture-page', url: 'https://example.com' },
+      signal,
+    );
     const abort = new AbortController();
     const reason = new Error('Canvas read cancelled');
-    const rejected = expect(handle({ ...request, rootIds: [] }, abort.signal)).rejects.toBe(reason);
+    const rejected = expect(
+      handle({ ...request, rootIds: [] }, abort.signal),
+    ).rejects.toBe(reason);
     abort.abort(reason);
     await flush();
     const servedBeforeIntegration = [...served];
@@ -528,10 +734,22 @@ it('waits only for requests that need the current canvas during a local write', 
     await Promise.all([legacy, revisioned, compile, capture]);
     expect(servedBeforeIntegration).toEqual([
       { op: 'geometry', stillIntegrating: true, requestSnapshotOnly: true },
-      { op: 'compile-programs', stillIntegrating: true, requestSnapshotOnly: false },
-      { op: 'capture-page', stillIntegrating: true, requestSnapshotOnly: false },
+      {
+        op: 'compile-programs',
+        stillIntegrating: true,
+        requestSnapshotOnly: false,
+      },
+      {
+        op: 'capture-page',
+        stillIntegrating: true,
+        requestSnapshotOnly: false,
+      },
     ]);
-    expect(served.at(-1)).toEqual({ op: 'geometry', stillIntegrating: false, requestSnapshotOnly: false });
+    expect(served.at(-1)).toEqual({
+      op: 'geometry',
+      stillIntegrating: false,
+      requestSnapshotOnly: false,
+    });
   } finally {
     await close();
     await writer.destroy();
@@ -541,17 +759,27 @@ it('waits only for requests that need the current canvas during a local write', 
 it('keeps snapshot reads independent of a failed pending write', async () => {
   const host = fakeHost();
   const geometry = {
-    op: 'geometry' as const, boxes: [], textExtents: [], substitutedFontIds: [], diagnostics: [],
+    op: 'geometry' as const,
+    boxes: [],
+    textExtents: [],
+    substitutedFontIds: [],
+    diagnostics: [],
   };
-  const render = { op: 'render', ok: false, reason: 'nothing-painted', detail: 'Empty canvas' } as const;
+  const render = {
+    op: 'render',
+    ok: false,
+    reason: 'nothing-painted',
+    detail: 'Empty canvas',
+  } as const;
   let pendingAssets: Promise<void> | undefined;
   const documents = createLocalAgentDocuments({
-    editorRequestHandler: () => async (request, _signal, _observer, options) => {
-      expect(options?.requestSnapshotOnly).toBe(true);
-      if (request.op !== 'render') return geometry;
-      pendingAssets = options?.pendingAssets;
-      return render;
-    },
+    editorRequestHandler:
+      () => async (request, _signal, _observer, options) => {
+        expect(options?.requestSnapshotOnly).toBe(true);
+        if (request.op !== 'render') return geometry;
+        pendingAssets = options?.pendingAssets;
+        return render;
+      },
   });
   retain(documents, doc);
   const close = documents.register(bindLocalAgentTestDocument(doc), host);
@@ -563,11 +791,24 @@ it('keeps snapshot reads independent of a failed pending write', async () => {
     trackWorkspaceWrite(doc, write);
     const [handle] = host.handleEditorRequests.mock.calls[0]!;
     const request = {
-      documentId: doc.id, libraryId: 'library', crystal: '<Crystal />', rootIds: [], revision: 'snapshot',
+      documentId: doc.id,
+      libraryId: 'library',
+      crystal: '<Crystal />',
+      rootIds: [],
+      revision: 'snapshot',
     };
     const signal = new AbortController().signal;
     const geometryRead = handle({ ...request, op: 'geometry' }, signal);
-    const renderRead = handle({ ...request, op: 'render', maxEdgePx: 64, maxScale: 1, background: null }, signal);
+    const renderRead = handle(
+      {
+        ...request,
+        op: 'render',
+        maxEdgePx: 64,
+        maxScale: 1,
+        background: null,
+      },
+      signal,
+    );
     const failure = new Error('Pending write failed');
     rejectWrite(failure);
     await expect(geometryRead).resolves.toEqual(geometry);
@@ -587,17 +828,26 @@ it('host teardown waits for an already retiring generation and rejects late reso
   const release = documents.register(bindLocalAgentTestDocument(doc), host);
   await documents.whenReady(doc.id);
   let acknowledge!: () => void;
-  host.closeDocument.mockImplementationOnce(() => new Promise<void>((resolve) => { acknowledge = resolve; }));
+  host.closeDocument.mockImplementationOnce(
+    () =>
+      new Promise<void>((resolve) => {
+        acknowledge = resolve;
+      }),
+  );
   const retiring = release();
   await flush();
   let drained = false;
-  const closingHost = documents.closeForHost(host).then(() => { drained = true; });
+  const closingHost = documents.closeForHost(host).then(() => {
+    drained = true;
+  });
   await flush();
   expect(drained).toBe(false);
   acknowledge();
   await Promise.all([retiring, closingHost]);
   await documents.register(bindLocalAgentTestDocument(doc), host)();
-  await expect(documents.whenReady(doc.id)).rejects.toMatchObject({ code: 'NOT_OPEN' });
+  await expect(documents.whenReady(doc.id)).rejects.toMatchObject({
+    code: 'NOT_OPEN',
+  });
 });
 
 it('does not infer a library for an unproven document origin', async () => {
@@ -605,8 +855,12 @@ it('does not infer a library for an unproven document origin', async () => {
   const host = fakeHost();
   retain(documents, doc);
   const release = documents.register(doc, host);
-  await expect(documents.whenReady(doc.id)).rejects.toMatchObject({ code: 'NOT_OPEN' });
-  expect(() => documents.capture(doc.id, 'owner')).toThrow('LOCAL_AGENT_NOT_OPEN');
+  await expect(documents.whenReady(doc.id)).rejects.toMatchObject({
+    code: 'NOT_OPEN',
+  });
+  expect(() => documents.capture(doc.id, 'owner')).toThrow(
+    'LOCAL_AGENT_NOT_OPEN',
+  );
   expect(host.openDocument).not.toHaveBeenCalled();
   expect(host.handleEditorRequests).not.toHaveBeenCalled();
   await release();

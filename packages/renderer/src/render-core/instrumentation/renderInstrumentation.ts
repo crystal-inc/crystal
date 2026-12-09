@@ -71,7 +71,13 @@ interface MutableLane {
 }
 
 function emptyLane(): MutableLane {
-  return { active: 0, peakActive: 0, completed: 0, lastDurationMs: 0, maxDurationMs: 0 };
+  return {
+    active: 0,
+    peakActive: 0,
+    completed: 0,
+    lastDurationMs: 0,
+    maxDurationMs: 0,
+  };
 }
 
 function emptyDeltaErrors(): DeltaErrorSnapshot {
@@ -122,7 +128,11 @@ export function reportImageDecodeComplete(durationMs: number): void {
  * `console.error`, so the profiler can surface "a delta was rejected this
  * session" without re-deriving it from console output.
  */
-export function reportDeltaApplyError(code: number, reason: string, wasBulk: boolean): void {
+export function reportDeltaApplyError(
+  code: number,
+  reason: string,
+  wasBulk: boolean,
+): void {
   deltaErrorState.count += 1;
   deltaErrorState.lastCode = code;
   deltaErrorState.lastReason = reason;

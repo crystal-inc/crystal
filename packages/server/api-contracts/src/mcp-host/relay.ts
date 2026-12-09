@@ -98,7 +98,8 @@ export function parseHostCommand(value: unknown): HostCommand {
 }
 
 /** Canonical padded base64, the encoding every binary item of a host result uses. */
-const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+const BASE64 =
+  /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 
 export function parseHostResult(value: unknown): McpToolResult {
   if (

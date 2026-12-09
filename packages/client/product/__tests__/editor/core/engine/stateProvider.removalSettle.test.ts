@@ -5,10 +5,20 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import { propagateAllValueSources, setPropertySource, WorkspaceActionRunner, type WorkspaceDoc } from '@repo/workspace';
+import {
+  propagateAllValueSources,
+  setPropertySource,
+  WorkspaceActionRunner,
+  type WorkspaceDoc,
+} from '@repo/workspace';
 import { removeNodesPreservingComponentInstances } from '@repo/workspace/operations';
 import { createTestNode } from '@repo/engine/testing';
-import { componentLayerId, nodeSceneTarget, resolveSceneTarget, type SceneTarget } from '@repo/engine/scene';
+import {
+  componentLayerId,
+  nodeSceneTarget,
+  resolveSceneTarget,
+  type SceneTarget,
+} from '@repo/engine/scene';
 import { parseTokenId } from '@repo/engine/tokens';
 import { handleDelete } from '../../../../../../renderer/src/shortcuts/actions';
 import type { SharedEngineContext } from '@repo/renderer';
@@ -33,53 +43,135 @@ afterEach(release);
 
 const NESTED = componentLayerId('nested');
 const LAYER = componentLayerId('x-layer');
-const target: SceneTarget = { kind: 'instance-layer', instanceId: 'i', layerPath: [NESTED, LAYER] };
+const target: SceneTarget = {
+  kind: 'instance-layer',
+  instanceId: 'i',
+  layerPath: [NESTED, LAYER],
+};
 
 /** `i`'s slot shows C, whose default variant is themed dark (0.6); its second is not (0.2). */
 async function build(workspaceId: string): Promise<WorkspaceDoc> {
   const doc = await WorkspaceTesting.open({ workspaceId });
-  for (const [setId, source] of [['light-set', '0.2'], ['dark-set', '0.6']] as const) {
+  for (const [setId, source] of [
+    ['light-set', '0.2'],
+    ['dark-set', '0.6'],
+  ] as const) {
     doc.tokenStore.addSet({ id: setId, name: setId, tokens: {} });
     const tokenId = parseTokenId(`${setId}-size`);
-    doc.tokenStore.setToken(setId, tokenId, { id: tokenId, setId, path: 'size', name: 'size', type: 'number', value: { type: 'number', source } });
+    doc.tokenStore.setToken(setId, tokenId, {
+      id: tokenId,
+      setId,
+      path: 'size',
+      name: 'size',
+      type: 'number',
+      value: { type: 'number', source },
+    });
   }
   doc.tokenThemeStore.createGroup({ id: 'scheme', name: 'Scheme' });
-  for (const [id, on, off] of [['light', 'light-set', 'dark-set'], ['dark', 'dark-set', 'light-set']] as const)
-    doc.tokenThemeStore.createTokenTheme({ id, name: id, groupId: 'scheme', sets: [{ setId: on, status: 'enabled' }, { setId: off, status: 'disabled' }] });
+  for (const [id, on, off] of [
+    ['light', 'light-set', 'dark-set'],
+    ['dark', 'dark-set', 'light-set'],
+  ] as const)
+    doc.tokenThemeStore.createTokenTheme({
+      id,
+      name: id,
+      groupId: 'scheme',
+      sets: [
+        { setId: on, status: 'enabled' },
+        { setId: off, status: 'disabled' },
+      ],
+    });
   doc.tokenThemeStore.selectTokenTheme('scheme', 'light');
   const page = doc.getPages()[0]!;
   const graph = page.sceneGraph;
   await doc.atomic('Seed', () => {
     for (const id of ['b', 'c', 'a']) {
-      graph.addNode(Object.assign(createTestNode('frame', {
-        componentSet: { defaultVariantId: `${id}-v`, variantAxes: [] },
-        ...(id === 'a' ? { componentPropertyDefs: { definitions: [{ id: 'slot', name: 'Slot', type: 'instanceSwap', defaultValue: 'b' }] } } : {}),
-      }), { id }));
-      graph.addNode(Object.assign(createTestNode('frame', { componentVariant: { coordinates: {} } }), { id: `${id}-v` }), id);
+      graph.addNode(
+        Object.assign(
+          createTestNode('frame', {
+            componentSet: { defaultVariantId: `${id}-v`, variantAxes: [] },
+            ...(id === 'a'
+              ? {
+                  componentPropertyDefs: {
+                    definitions: [
+                      {
+                        id: 'slot',
+                        name: 'Slot',
+                        type: 'instanceSwap',
+                        defaultValue: 'b',
+                      },
+                    ],
+                  },
+                }
+              : {}),
+          }),
+          { id },
+        ),
+      );
+      graph.addNode(
+        Object.assign(
+          createTestNode('frame', { componentVariant: { coordinates: {} } }),
+          { id: `${id}-v` },
+        ),
+        id,
+      );
       if (id === 'a') {
-        graph.addNode(Object.assign(createTestNode('frame', {
-          componentLayer: { id: NESTED },
-          instance: { componentSetId: 'b', variantId: 'b-v' },
-          componentPropertyRefs: { mainComponent: 'slot' },
-        }), { id: 'nested' }), 'a-v');
+        graph.addNode(
+          Object.assign(
+            createTestNode('frame', {
+              componentLayer: { id: NESTED },
+              instance: { componentSetId: 'b', variantId: 'b-v' },
+              componentPropertyRefs: { mainComponent: 'slot' },
+            }),
+            { id: 'nested' },
+          ),
+          'a-v',
+        );
       } else {
-        graph.addNode(Object.assign(createTestNode('rect', {
-          componentLayer: { id: LAYER },
-          ...(id === 'c' ? { themeOverrides: { overrides: { scheme: 'dark' } } } : {}),
-        }), { id: `${id}-child` }), `${id}-v`);
+        graph.addNode(
+          Object.assign(
+            createTestNode('rect', {
+              componentLayer: { id: LAYER },
+              ...(id === 'c'
+                ? { themeOverrides: { overrides: { scheme: 'dark' } } }
+                : {}),
+            }),
+            { id: `${id}-child` },
+          ),
+          `${id}-v`,
+        );
       }
     }
-    graph.addNode(Object.assign(createTestNode('frame', { componentVariant: { coordinates: {} } }), { id: 'c-v2' }), 'c');
-    graph.addNode(Object.assign(createTestNode('rect', { componentLayer: { id: LAYER } }), { id: 'c-child2' }), 'c-v2');
-    graph.addNode(Object.assign(createTestNode('frame', {
-      instance: { componentSetId: 'a', variantId: 'a-v' },
-      instanceOverrides: { properties: [] },
-      componentProperties: { values: { slot: 'c' } },
-    }), { id: 'i' }));
+    graph.addNode(
+      Object.assign(
+        createTestNode('frame', { componentVariant: { coordinates: {} } }),
+        { id: 'c-v2' },
+      ),
+      'c',
+    );
+    graph.addNode(
+      Object.assign(createTestNode('rect', { componentLayer: { id: LAYER } }), {
+        id: 'c-child2',
+      }),
+      'c-v2',
+    );
+    graph.addNode(
+      Object.assign(
+        createTestNode('frame', {
+          instance: { componentSetId: 'a', variantId: 'a-v' },
+          instanceOverrides: { properties: [] },
+          componentProperties: { values: { slot: 'c' } },
+        }),
+        { id: 'i' },
+      ),
+    );
   });
   const bound = await new WorkspaceActionRunner(doc).run('Bind', (mutation) => {
     setPropertySource(doc, mutation, {
-      pageId: page.id, sceneTarget: target, bindingTarget: { kind: 'appearance', field: 'opacity' }, authoredSource: '{size}',
+      pageId: page.id,
+      sceneTarget: target,
+      bindingTarget: { kind: 'appearance', field: 'opacity' },
+      authoredSource: '{size}',
     });
     propagateAllValueSources(doc, mutation);
   });
@@ -89,8 +181,12 @@ async function build(workspaceId: string): Promise<WorkspaceDoc> {
 
 function opacity(doc: WorkspaceDoc): number | undefined {
   const page = doc.getPages()[0]!;
-  return resolveSceneTarget({ pageId: page.id, graph: page.sceneGraph, components: doc.componentIndex, target })
-    ?.node.components.appearance.opacity;
+  return resolveSceneTarget({
+    pageId: page.id,
+    graph: page.sceneGraph,
+    components: doc.componentIndex,
+    target,
+  })?.node.components.appearance.opacity;
 }
 
 describe('Delete key removal', () => {
@@ -99,10 +195,16 @@ describe('Delete key removal', () => {
     const doc = await build(`delete-settle-${crypto.randomUUID()}`);
     try {
       expect(opacity(doc)).toBe(0.6);
-      const result = await new WorkspaceActionRunner(full).run('Delete', (mutation) => {
-        removeNodesPreservingComponentInstances(full, mutation, { pageId: full.getPages()[0]!.id, nodeIds: ['c-v'] });
-        propagateAllValueSources(full, mutation);
-      });
+      const result = await new WorkspaceActionRunner(full).run(
+        'Delete',
+        (mutation) => {
+          removeNodesPreservingComponentInstances(full, mutation, {
+            pageId: full.getPages()[0]!.id,
+            nodeIds: ['c-v'],
+          });
+          propagateAllValueSources(full, mutation);
+        },
+      );
       if (!result.ok) throw result.error.cause;
 
       const page = doc.getPages()[0]!;

@@ -131,7 +131,8 @@ function getIndexedDB(): IDBFactory | null {
 function awaitRequest<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error ?? new Error('IDB request failed'));
+    request.onerror = () =>
+      reject(request.error ?? new Error('IDB request failed'));
   });
 }
 
@@ -165,11 +166,13 @@ function openDb(): Promise<IDBDatabase> {
       db.createObjectStore(STORE_USER_ASSETS, { keyPath: 'key' });
     };
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error ?? new Error('IDB open failed'));
+    request.onerror = () =>
+      reject(request.error ?? new Error('IDB open failed'));
     // `blocked` fires when an older-version connection is still open in
     // another tab — surface as an error so the caller knows to degrade
     // rather than hang. In practice the same tab is the only writer.
-    request.onblocked = () => reject(new Error('IDB open blocked by another connection'));
+    request.onblocked = () =>
+      reject(new Error('IDB open blocked by another connection'));
   });
 }
 
@@ -213,16 +216,27 @@ export async function loadCachedFonts(
         // once its current requests drain and control returns to the browser.
         for (const key of keys) {
           reads.push(
-            awaitRequest(store.get(key) as IDBRequest<StoredFontRecord | undefined>),
+            awaitRequest(
+              store.get(key) as IDBRequest<StoredFontRecord | undefined>,
+            ),
           );
         }
       }
       const records = await Promise.all(reads);
-      return records.flatMap((record) => (record ? [recordToEntry(record)] : []));
+      return records.flatMap((record) =>
+        record ? [recordToEntry(record)] : [],
+      );
     }
-    const cacheReq = tx.objectStore(STORE_CACHE).getAll() as IDBRequest<StoredFontRecord[]>;
-    const userReq = tx.objectStore(STORE_USER_ASSETS).getAll() as IDBRequest<StoredFontRecord[]>;
-    const [cache, user] = await Promise.all([awaitRequest(cacheReq), awaitRequest(userReq)]);
+    const cacheReq = tx.objectStore(STORE_CACHE).getAll() as IDBRequest<
+      StoredFontRecord[]
+    >;
+    const userReq = tx.objectStore(STORE_USER_ASSETS).getAll() as IDBRequest<
+      StoredFontRecord[]
+    >;
+    const [cache, user] = await Promise.all([
+      awaitRequest(cacheReq),
+      awaitRequest(userReq),
+    ]);
     return [...cache.map(recordToEntry), ...user.map(recordToEntry)];
   } catch (err) {
     console.warn('[fontPersistence] loadCachedFonts: read failed', err);
@@ -253,7 +267,10 @@ export async function loadCachedFontBinary(
   try {
     db = await openDb();
   } catch (err) {
-    console.warn('[fontPersistence] loadCachedFontBinary: IDB unavailable', err);
+    console.warn(
+      '[fontPersistence] loadCachedFontBinary: IDB unavailable',
+      err,
+    );
     return null;
   }
   try {
@@ -306,7 +323,13 @@ export async function persistFont(entry: CachedFontEntry): Promise<void> {
     const storeName = storeNameFor(entry.source);
     const tx = db.transaction(storeName, 'readwrite');
     const record: StoredFontRecord = {
-      key: keyOf(entry.source, entry.family, entry.weight, entry.italic, entry.subsetTag),
+      key: keyOf(
+        entry.source,
+        entry.family,
+        entry.weight,
+        entry.italic,
+        entry.subsetTag,
+      ),
       family: entry.family,
       weight: entry.weight,
       italic: entry.italic,
@@ -358,7 +381,9 @@ export async function touchFont(
     const tx = db.transaction(storeName, 'readwrite');
     const store = tx.objectStore(storeName);
     const key = keyOf(source, family, weight, italic, subsetTag);
-    const existing = (await awaitRequest(store.get(key) as IDBRequest<StoredFontRecord | undefined>));
+    const existing = await awaitRequest(
+      store.get(key) as IDBRequest<StoredFontRecord | undefined>,
+    );
     if (!existing) {
       tx.abort();
       return;
@@ -402,7 +427,9 @@ async function evictIfNeeded(db: IDBDatabase): Promise<void> {
   const tx = db.transaction(STORE_CACHE, 'readwrite');
   const store = tx.objectStore(STORE_CACHE);
 
-  const all = await awaitRequest(store.getAll() as IDBRequest<StoredFontRecord[]>);
+  const all = await awaitRequest(
+    store.getAll() as IDBRequest<StoredFontRecord[]>,
+  );
   let totalBytes = 0;
   for (const record of all) totalBytes += record.ttf.byteLength;
 
@@ -439,7 +466,8 @@ async function evictIfNeeded(db: IDBDatabase): Promise<void> {
       cursor.delete();
       cursor.continue();
     };
-    cursorReq.onerror = () => reject(cursorReq.error ?? new Error('IDB cursor failed'));
+    cursorReq.onerror = () =>
+      reject(cursorReq.error ?? new Error('IDB cursor failed'));
   });
 
   await awaitTransaction(tx);

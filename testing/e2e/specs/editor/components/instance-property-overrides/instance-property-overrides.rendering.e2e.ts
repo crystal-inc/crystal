@@ -72,7 +72,11 @@ function expectDifferentColour(
  * on a node that vanished completely, which is precisely the regression this
  * case exists to catch. The bare canvas has to be sampled and compared against.
  */
-function expectPainted(pixel: CanvasPixel, emptyCanvas: CanvasPixel, name: string): void {
+function expectPainted(
+  pixel: CanvasPixel,
+  emptyCanvas: CanvasPixel,
+  name: string,
+): void {
   if (channelDistance(pixel, emptyCanvas) <= 8) {
     throw new Error(
       `${name} rendered nothing: got ${formatPixel(pixel)}, which is the bare canvas ${formatPixel(emptyCanvas)}`,
@@ -186,7 +190,11 @@ describe('editor component instance property overrides — rendering', () => {
         mainAfter,
         'an overridden instance stops rendering the main appearance',
       );
-      expectSameColour(mainAfter, main, 'editing an instance never repaints the main component');
+      expectSameColour(
+        mainAfter,
+        main,
+        'editing an instance never repaints the main component',
+      );
     });
   });
 
@@ -272,8 +280,14 @@ describe('editor component instance property overrides — rendering', () => {
       // lands. Every other rendering case samples a node's CENTRE, which an
       // opaque fill covers — so an instance that renders its fills and nothing
       // else passes all of them while showing no effects at all on screen.
-      const instanceBefore = await harness.editor.canvas.nodePixel('Instance A', SHADOW_FALL);
-      const mainBefore = await harness.editor.canvas.nodePixel(MAIN, SHADOW_FALL);
+      const instanceBefore = await harness.editor.canvas.nodePixel(
+        'Instance A',
+        SHADOW_FALL,
+      );
+      const mainBefore = await harness.editor.canvas.nodePixel(
+        MAIN,
+        SHADOW_FALL,
+      );
 
       await selectMain(harness);
       // A wide shadow and NOTHING else. The collection matters: an effect that

@@ -50,7 +50,9 @@ describe('Tokens panel — folder row context menu', () => {
     const { user, doc } = await openPanelWithBrandFolder();
     const original = () => doc.tokenStore.getSet(SET_ID)?.tokens;
     const readFolder = () =>
-      [...(original()?.values() ?? [])].sort((a, b) => a.path.localeCompare(b.path));
+      [...(original()?.values() ?? [])].sort((a, b) =>
+        a.path.localeCompare(b.path),
+      );
     const baseline = structuredClone(readFolder());
     const read = (path: string) => getTestToken(doc.tokenStore, SET_ID, path);
     const open = async (label: string) => {
@@ -66,7 +68,9 @@ describe('Tokens panel — folder row context menu', () => {
       await user.clear(input);
       await user.keyboard(name);
       await user.keyboard(`{${key}}`);
-      await waitFor(() => expect(screen.queryByLabelText('New name')).toBeNull());
+      await waitFor(() =>
+        expect(screen.queryByLabelText('New name')).toBeNull(),
+      );
     };
     const restoreFolder = async () => {
       await act(async () => doc.undo.undoAsync());

@@ -17,7 +17,9 @@ export function workspaceDatabaseLockName(dbName: string): string {
 }
 
 function locks(): LockManager | null {
-  return typeof navigator !== 'undefined' && navigator.locks ? navigator.locks : null;
+  return typeof navigator !== 'undefined' && navigator.locks
+    ? navigator.locks
+    : null;
 }
 
 /** Hold the database's shared lock until the returned release is called. */
@@ -51,7 +53,8 @@ export async function deleteWorkspaceDatabaseIfUnused(
       return new Promise<WorkspaceDatabaseDeletion>((resolve, reject) => {
         const request = factory.deleteDatabase(dbName);
         request.onsuccess = () => resolve('deleted');
-        request.onerror = () => reject(request.error ?? new Error(`Could not delete ${dbName}`));
+        request.onerror = () =>
+          reject(request.error ?? new Error(`Could not delete ${dbName}`));
         // A connection not covered by a lock (an older build) still has it open. The deletion
         // stays queued behind it; report it as in use rather than wait.
         request.onblocked = () => resolve('in-use');

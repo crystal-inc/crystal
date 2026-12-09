@@ -7,20 +7,25 @@ interface DevtoolsHeaderProps {
   onPointerUp: PointerEventHandler<HTMLDivElement>;
 }
 
-export function DevtoolsHeader({ onClose, onPointerDown, onPointerMove, onPointerUp }: DevtoolsHeaderProps) {
+export function DevtoolsHeader({
+  onClose,
+  onPointerDown,
+  onPointerMove,
+  onPointerUp,
+}: DevtoolsHeaderProps) {
   return (
     <div
-      aria-label="Editor devtools drag handle"
+      aria-label='Editor devtools drag handle'
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
-      className="flex cursor-move items-center justify-between rounded-t-md border-b border-border bg-black/20 px-3 py-1.5 select-none"
+      className='flex cursor-move items-center justify-between rounded-t-md border-b border-border bg-black/20 px-3 py-1.5 select-none'
     >
-      <span className="font-semibold">Editor devtools</span>
+      <span className='font-semibold'>Editor devtools</span>
       <button
-        type="button"
-        aria-label="Close editor devtools"
-        className="text-foreground-muted hover:text-foreground"
+        type='button'
+        aria-label='Close editor devtools'
+        className='text-foreground-muted hover:text-foreground'
         onPointerDown={(event) => event.stopPropagation()}
         onClick={onClose}
       >

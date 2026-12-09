@@ -1285,44 +1285,68 @@ describe('SelectionHandler — shift/alt/shift-drag state machine', () => {
     const graph = createStandaloneSceneGraph();
     addSelectionSceneNodes(graph);
     try {
-      await withColdShiftHandler(graph, [], async ({ handler, state, canvas, selectedIds }) => {
-        handler.onPointerDown(
-          pointerEvent('pointerdown', { clientX: 50, clientY: 50, shiftKey: true }),
-          canvas,
-        );
-        expect(state.toggleSelect).not.toHaveBeenCalled();
-        expect(state.select).not.toHaveBeenCalled();
+      await withColdShiftHandler(
+        graph,
+        [],
+        async ({ handler, state, canvas, selectedIds }) => {
+          handler.onPointerDown(
+            pointerEvent('pointerdown', {
+              clientX: 50,
+              clientY: 50,
+              shiftKey: true,
+            }),
+            canvas,
+          );
+          expect(state.toggleSelect).not.toHaveBeenCalled();
+          expect(state.select).not.toHaveBeenCalled();
 
-        await handler.onPointerUp(
-          pointerEvent('pointerup', { clientX: 50, clientY: 50, shiftKey: true }),
-          canvas,
-        );
+          await handler.onPointerUp(
+            pointerEvent('pointerup', {
+              clientX: 50,
+              clientY: 50,
+              shiftKey: true,
+            }),
+            canvas,
+          );
 
-        expect(state.toggleSelect).toHaveBeenCalledTimes(1);
-        expect(state.toggleSelect).toHaveBeenCalledWith(
-          nodeSceneTarget('a'),
-          'preview',
-        );
-        expect(selectedIds.has('a')).toBe(true);
-      });
+          expect(state.toggleSelect).toHaveBeenCalledTimes(1);
+          expect(state.toggleSelect).toHaveBeenCalledWith(
+            nodeSceneTarget('a'),
+            'preview',
+          );
+          expect(selectedIds.has('a')).toBe(true);
+        },
+      );
 
-      await withColdShiftHandler(graph, ['a', 'b'], async ({ handler, state, canvas, selectedIds }) => {
-        handler.onPointerDown(
-          pointerEvent('pointerdown', { clientX: 50, clientY: 50, shiftKey: true }),
-          canvas,
-        );
-        await handler.onPointerUp(
-          pointerEvent('pointerup', { clientX: 50, clientY: 50, shiftKey: true }),
-          canvas,
-        );
+      await withColdShiftHandler(
+        graph,
+        ['a', 'b'],
+        async ({ handler, state, canvas, selectedIds }) => {
+          handler.onPointerDown(
+            pointerEvent('pointerdown', {
+              clientX: 50,
+              clientY: 50,
+              shiftKey: true,
+            }),
+            canvas,
+          );
+          await handler.onPointerUp(
+            pointerEvent('pointerup', {
+              clientX: 50,
+              clientY: 50,
+              shiftKey: true,
+            }),
+            canvas,
+          );
 
-        expect(state.toggleSelect).toHaveBeenCalledWith(
-          nodeSceneTarget('a'),
-          'preview',
-        );
-        expect(selectedIds.has('a')).toBe(false);
-        expect(selectedIds.has('b')).toBe(true);
-      });
+          expect(state.toggleSelect).toHaveBeenCalledWith(
+            nodeSceneTarget('a'),
+            'preview',
+          );
+          expect(selectedIds.has('a')).toBe(false);
+          expect(selectedIds.has('b')).toBe(true);
+        },
+      );
     } finally {
       graph.destroy();
     }
@@ -1332,52 +1356,76 @@ describe('SelectionHandler — shift/alt/shift-drag state machine', () => {
     const graph = createStandaloneSceneGraph();
     addSelectionSceneNodes(graph);
     try {
-      await withColdShiftHandler(graph, ['b'], async ({ handler, state, canvas, selectedIds }) => {
-        handler.onPointerDown(
-          pointerEvent('pointerdown', { clientX: 50, clientY: 50, shiftKey: true }),
-          canvas,
-        );
-        await handler.onPointerUp(
-          pointerEvent('pointercancel', {
-            clientX: 50,
-            clientY: 50,
-            shiftKey: true,
-          }),
-          canvas,
-        );
+      await withColdShiftHandler(
+        graph,
+        ['b'],
+        async ({ handler, state, canvas, selectedIds }) => {
+          handler.onPointerDown(
+            pointerEvent('pointerdown', {
+              clientX: 50,
+              clientY: 50,
+              shiftKey: true,
+            }),
+            canvas,
+          );
+          await handler.onPointerUp(
+            pointerEvent('pointercancel', {
+              clientX: 50,
+              clientY: 50,
+              shiftKey: true,
+            }),
+            canvas,
+          );
 
-        expect(state.toggleSelect).not.toHaveBeenCalled();
-        // Selection should be untouched (no select calls either)
-        expect(selectedIds.has('b')).toBe(true);
-        expect(selectedIds.has('a')).toBe(false);
-      });
+          expect(state.toggleSelect).not.toHaveBeenCalled();
+          // Selection should be untouched (no select calls either)
+          expect(selectedIds.has('b')).toBe(true);
+          expect(selectedIds.has('a')).toBe(false);
+        },
+      );
 
-      await withColdShiftHandler(graph, ['b'], async ({ handler, state, canvas, selectedIds }) => {
-        handler.onPointerDown(
-          pointerEvent('pointerdown', { clientX: 50, clientY: 50, shiftKey: true }),
-          canvas,
-        );
-        // Move past MIN_DRAG_THRESHOLD (1 world unit at viewport scale 1) — still
-        // inside node 'a' (40x40 movement keeps us at (90, 90), well inside the
-        // 100x100 rect). MarqueeInteraction should activate.
-        handler.onPointerMove(
-          pointerEvent('pointermove', { clientX: 90, clientY: 90, shiftKey: true }),
-          canvas,
-        );
-        await handler.onPointerUp(
-          pointerEvent('pointerup', { clientX: 90, clientY: 90, shiftKey: true }),
-          canvas,
-        );
+      await withColdShiftHandler(
+        graph,
+        ['b'],
+        async ({ handler, state, canvas, selectedIds }) => {
+          handler.onPointerDown(
+            pointerEvent('pointerdown', {
+              clientX: 50,
+              clientY: 50,
+              shiftKey: true,
+            }),
+            canvas,
+          );
+          // Move past MIN_DRAG_THRESHOLD (1 world unit at viewport scale 1) — still
+          // inside node 'a' (40x40 movement keeps us at (90, 90), well inside the
+          // 100x100 rect). MarqueeInteraction should activate.
+          handler.onPointerMove(
+            pointerEvent('pointermove', {
+              clientX: 90,
+              clientY: 90,
+              shiftKey: true,
+            }),
+            canvas,
+          );
+          await handler.onPointerUp(
+            pointerEvent('pointerup', {
+              clientX: 90,
+              clientY: 90,
+              shiftKey: true,
+            }),
+            canvas,
+          );
 
-        // toggle was NOT fired (the marquee handoff cancels it)
-        expect(state.toggleSelect).not.toHaveBeenCalled();
-        // Marquee called select() with the union — the previously-selected 'b'
-        // (preserved via MarqueeInteraction.previousSelection on shift) is still
-        // there, plus 'a' which intersects the marquee rect (0,0)-(40,40).
-        expect(state.select).toHaveBeenCalled();
-        expect(selectedIds.has('b')).toBe(true);
-        expect(selectedIds.has('a')).toBe(true);
-      });
+          // toggle was NOT fired (the marquee handoff cancels it)
+          expect(state.toggleSelect).not.toHaveBeenCalled();
+          // Marquee called select() with the union — the previously-selected 'b'
+          // (preserved via MarqueeInteraction.previousSelection on shift) is still
+          // there, plus 'a' which intersects the marquee rect (0,0)-(40,40).
+          expect(state.select).toHaveBeenCalled();
+          expect(selectedIds.has('b')).toBe(true);
+          expect(selectedIds.has('a')).toBe(true);
+        },
+      );
     } finally {
       graph.destroy();
     }
@@ -1449,7 +1497,6 @@ describe('SelectionHandler — shift/alt/shift-drag state machine', () => {
     expect(state.toggleSelect).not.toHaveBeenCalled();
     handler.destroy();
   });
-
 });
 
 describe('SelectionHandler — container label is a grab surface', () => {
@@ -1472,7 +1519,9 @@ describe('SelectionHandler — container label is a grab surface', () => {
     y < 400 && x > 380 && x < 520 ? 'f' : null;
 
   it('selects by a stationary label press and previews movement only after travel', async () => {
-    const { handler, state, canvas, graph, presence, selectedIds } = setup([], { hitTestLabel });
+    const { handler, state, canvas, graph, presence, selectedIds } = setup([], {
+      hitTestLabel,
+    });
 
     handler.onPointerDown(pointerEvent('pointerdown', labelPoint), canvas);
     await handler.onPointerUp(pointerEvent('pointerup', labelPoint), canvas);
@@ -1517,7 +1566,6 @@ describe('SelectionHandler — container label is a grab surface', () => {
     );
     handler.destroy();
   });
-
 });
 
 describe('SelectionHandler — Escape cancels visible gestures', () => {
@@ -2456,13 +2504,20 @@ describe('SelectionHandler Auto Layout spacing', () => {
   it('does not let a label that yields to the content under it outrank a spacing knob', async () => {
     const t = spacing();
     t.graph.addNode(
-      { ...createNode('frame', { transform: { x: 0, y: 0, width: 50, height: 50 } }), id: 'other' },
+      {
+        ...createNode('frame', {
+          transform: { x: 0, y: 0, width: 50, height: 50 },
+        }),
+        id: 'other',
+      },
       null,
     );
     const originalPlugin = t.ctx.getPlugin;
     t.ctx.getPlugin = (name) =>
       name === 'containerLabels'
-        ? ({ hitTestLabel: () => ({ nodeId: 'other', distancePx: 0 }) } as never)
+        ? ({
+            hitTestLabel: () => ({ nodeId: 'other', distancePx: 0 }),
+          } as never)
         : originalPlugin(name);
     // Off the knob centre but within its reach, so a label at distance 0
     // would otherwise be the nearer target.
@@ -2472,12 +2527,18 @@ describe('SelectionHandler Auto Layout spacing', () => {
       for (let dx = -2; dx <= 6 && !press; dx++) {
         const point = { x: 410 + dx, y: 500 + dy };
         const hit = resolveAutoLayoutCanvasState(t.ctx, point)?.editHit;
-        if (hit?.handle.id === 'padding:left' && hit.distancePx > 0 && hit.knobDistancePx <= 8)
+        if (
+          hit?.handle.id === 'padding:left' &&
+          hit.distancePx > 0 &&
+          hit.knobDistancePx <= 8
+        )
           press = point;
       }
     expect(press).not.toBeNull();
     await send(t, 'pointerdown', press!.x, press!.y);
-    expect(t.handler.autoLayoutPointer?.activeHit?.handle.id).toBe('padding:left');
+    expect(t.handler.autoLayoutPointer?.activeHit?.handle.id).toBe(
+      'padding:left',
+    );
     t.handler.destroy();
   });
 
@@ -2557,8 +2618,9 @@ describe('SelectionHandler Auto Layout spacing', () => {
       const gap = resolveAutoLayoutCanvasState(t.ctx, { x: 450, y: 450 })!
         .geometry.gapHandles[0]!;
       const { x, y } = gap.position;
-      expect(resolveAutoLayoutCanvasState(t.ctx, gap.position)?.editHit?.handle.id)
-        .toBe(gap.id);
+      expect(
+        resolveAutoLayoutCanvasState(t.ctx, gap.position)?.editHit?.handle.id,
+      ).toBe(gap.id);
       t.state.select([nodeSceneTarget('a'), nodeSceneTarget('f')], 'preview');
 
       await send(t, 'pointermove', x, y);
@@ -2670,13 +2732,16 @@ describe('SelectionHandler Auto Layout spacing', () => {
             )!.geometry.paddingHandles.find((handle) => handle.side === side)!
               .position;
           const before = knob();
-          const extent = side === 'left' || side === 'right' ? 'width' : 'height';
+          const extent =
+            side === 'left' || side === 'right' ? 'width' : 'height';
           const sizing = extent === 'width' ? horizontal : vertical;
           const growthDrag = paddingGrowthDrag[side][sizing];
           const dx = Math.sign(growthDrag.x);
           const dy = Math.sign(growthDrag.y);
           const originalSize =
-            t.ctx.localScene.getEffectiveNode('f')!.components.transform[extent];
+            t.ctx.localScene.getEffectiveNode('f')!.components.transform[
+              extent
+            ];
           await send(t, 'pointerdown', before.x, before.y);
           expect(t.handler.autoLayoutPointer?.activeHit?.handle.id).toBe(
             `padding:${side}`,
@@ -2684,26 +2749,39 @@ describe('SelectionHandler Auto Layout spacing', () => {
           await send(t, 'pointermove', before.x + dx * 14, before.y + dy * 14);
           expect(padding(t)[side]).toBe(34);
           expect(
-            t.ctx.localScene.getEffectiveNode('f')!.components.transform[extent],
+            t.ctx.localScene.getEffectiveNode('f')!.components.transform[
+              extent
+            ],
           ).toBe(originalSize + (sizing === 'hug' ? 14 : 0));
           const after = knob();
           expect(Math.sign(after.x - before.x)).toBe(dx);
           expect(Math.sign(after.y - before.y)).toBe(dy);
           expect(
-            t.graph.getNode('f')!.components.children!.flexLayout!.padding[side],
+            t.graph.getNode('f')!.components.children!.flexLayout!.padding[
+              side
+            ],
           ).toBe(20);
           await send(t, 'pointermove', before.x - dx * 8, before.y - dy * 8);
           expect(padding(t)[side]).toBe(12);
           await send(t, 'pointermove', before.x + dx * 14, before.y + dy * 14);
           await send(t, 'pointerup', before.x + dx * 14, before.y + dy * 14);
           expect(
-            t.graph.getNode('f')!.components.children!.flexLayout!.padding[side],
+            t.graph.getNode('f')!.components.children!.flexLayout!.padding[
+              side
+            ],
           ).toBe(34);
           expect(t.undo!.undoStack).toHaveLength(1);
           t.undo!.undo();
-          expect(padding(t)).toEqual({ top: 20, right: 20, bottom: 20, left: 20 });
+          expect(padding(t)).toEqual({
+            top: 20,
+            right: 20,
+            bottom: 20,
+            left: 20,
+          });
           expect(t.undo!.undoStack).toHaveLength(0);
-          expect(t.graph.getNode('f')!.components.transform).toEqual(startingTransform);
+          expect(t.graph.getNode('f')!.components.transform).toEqual(
+            startingTransform,
+          );
           expect(t.handler.autoLayoutPointer?.activeHit ?? null).toBeNull();
           t.undo!.clear();
         }

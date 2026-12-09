@@ -169,7 +169,9 @@ function disjointLookup(
     });
     merged.set(
       clientId,
-      [...own, ...outside].sort((left, right) => left.id.clock - right.id.clock),
+      [...own, ...outside].sort(
+        (left, right) => left.id.clock - right.id.clock,
+      ),
     );
   });
   return merged;
@@ -445,7 +447,11 @@ export function inspectRawWorkspaceUpdateProtection(
   rawUpdate: Uint8Array,
   maxUpdateBytes = MAX_RAW_WORKSPACE_UPDATE_BYTES,
 ): RawWorkspaceUpdateProtectionResultV1 {
-  return inspectUpdateAgainstAuthority(workspace.ydoc, rawUpdate, maxUpdateBytes);
+  return inspectUpdateAgainstAuthority(
+    workspace.ydoc,
+    rawUpdate,
+    maxUpdateBytes,
+  );
 }
 
 /**

@@ -7,19 +7,23 @@ describe('RemoteCursorInterpolator', () => {
     const ann = { x: 0, y: 0, color: 0x0d99ffff, name: 'Ann' };
     const bo = { x: 0, y: 0, color: 0xff0000ff, name: 'Bo' };
     const diagonal = { x: 0, y: 0, color: 0, name: 'C' };
-    interpolate.setTargets(new Map([
-      ['u1', ann],
-      ['u2', bo],
-      ['u3', diagonal],
-    ]));
+    interpolate.setTargets(
+      new Map([
+        ['u1', ann],
+        ['u2', bo],
+        ['u3', diagonal],
+      ]),
+    );
     interpolate.tick(0);
     expect(interpolate.isAnimating()).toBe(false);
 
-    interpolate.setTargets(new Map([
-      ['u1', { ...ann, x: 100 }],
-      ['u2', { ...bo, y: 200 }],
-      ['u3', { ...diagonal, x: 50, y: 50 }],
-    ]));
+    interpolate.setTargets(
+      new Map([
+        ['u1', { ...ann, x: 100 }],
+        ['u2', { ...bo, y: 200 }],
+        ['u3', { ...diagonal, x: 50, y: 50 }],
+      ]),
+    );
     expect(interpolate.isAnimating()).toBe(true);
     let previousX = 0;
     let previousY = 0;
@@ -69,7 +73,12 @@ describe('RemoteCursorInterpolator', () => {
     expect(interpolate.tick(32).get('u1')).toEqual(still);
     expect(interpolate.isAnimating()).toBe(false);
 
-    interpolate.setTargets(new Map([['u1', still], ['u2', joining]]));
+    interpolate.setTargets(
+      new Map([
+        ['u1', still],
+        ['u2', joining],
+      ]),
+    );
     const withNewPeer = interpolate.tick(48);
     expect(withNewPeer.get('u1')).toEqual(still);
     expect(withNewPeer.get('u2')).toEqual(joining);

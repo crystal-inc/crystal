@@ -334,7 +334,10 @@ function resolveCanvasState(
       // The existing occurrence API resolves one instance tree. Reuse that one
       // result for both the active target and its direct effective children.
       if (!trees.has(source.id)) {
-        const tree = resolveInstanceTree({ ...sceneRead, instanceId: source.id });
+        const tree = resolveInstanceTree({
+          ...sceneRead,
+          instanceId: source.id,
+        });
         trees.set(source.id, tree);
       }
       const hierarchy = trees.get(source.id)?.hierarchy;

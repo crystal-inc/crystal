@@ -32,14 +32,18 @@ const stroke = (width: number): Stroke => ({
 describe('strokeWidth fan-out over unstamped strokes (itemIndex)', () => {
   it('binds EACH of two unstamped strokes distinctly — no dangling entry', () => {
     const graph = createStandaloneSceneGraph();
-    const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 } });
+    const node = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
+    });
     node.components.strokes = { strokes: [stroke(1), stroke(3)] };
     graph.addNode(node);
     const id = node.id;
 
     const targets = defaultTargetsForToken(graph.getNode(id)!, 'strokeWidth');
     expect(targets).toHaveLength(2);
-    expect(targets.map((t) => (t.kind === 'stroke' ? t.itemIndex : undefined))).toEqual([0, 1]);
+    expect(
+      targets.map((t) => (t.kind === 'stroke' ? t.itemIndex : undefined)),
+    ).toEqual([0, 1]);
 
     // One batched write — the shadow stays stale across the two stamps, the
     // exact condition under which the old first-unstamped fallback mis-targeted.
@@ -64,8 +68,12 @@ describe('strokeWidth fan-out over unstamped strokes (itemIndex)', () => {
     // Two valueSources entries, each keyed off the matching stroke's id.
     const sources = after.components.valueSources!.sources;
     expect(Object.keys(sources)).toHaveLength(2);
-    expect(sources[`stroke:${ref0}:width`]).toEqual({ source: '{border.width}' });
-    expect(sources[`stroke:${ref1}:width`]).toEqual({ source: '{border.width}' });
+    expect(sources[`stroke:${ref0}:width`]).toEqual({
+      source: '{border.width}',
+    });
+    expect(sources[`stroke:${ref1}:width`]).toEqual({
+      source: '{border.width}',
+    });
 
     // No dangling entry: every entry key resolves to an existing item, and the
     // two entries land on DISTINCT items (0 and 1).

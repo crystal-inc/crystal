@@ -180,9 +180,17 @@ export function transformAffine(t: TransformComponent): Affine2D {
   // back. Both roundings matter for very large boxes and sub-epsilon offsets.
   const originX = normalize(x + centerX);
   const originY = normalize(y + centerY);
-  if (rotation === 0 && (skew ?? 0) === 0 && Number.isFinite(width) && Number.isFinite(height)) {
+  if (
+    rotation === 0 &&
+    (skew ?? 0) === 0 &&
+    Number.isFinite(width) &&
+    Number.isFinite(height)
+  ) {
     return {
-      a: flip, b: 0, c: 0, d: 1,
+      a: flip,
+      b: 0,
+      c: 0,
+      d: 1,
       tx: normalize(-centerX * flip + originX),
       ty: normalize(-centerY + originY),
     };
@@ -199,15 +207,24 @@ export function transformAffine(t: TransformComponent): Affine2D {
   // coefficients. Preserve that behaviour for callers validating a transform.
   if (!Number.isFinite(cos) || !Number.isFinite(cosSkew)) {
     const basis = { a: cos, b: sin, c: skewX, d: skewY, tx: 0, ty: 0 };
-    const centered = concatAffine(translateAffine(x + centerX, y + centerY), basis);
-    return concatAffine(concatAffine(centered, scaleAffine(flip, 1)), translateAffine(-centerX, -centerY));
+    const centered = concatAffine(
+      translateAffine(x + centerX, y + centerY),
+      basis,
+    );
+    return concatAffine(
+      concatAffine(centered, scaleAffine(flip, 1)),
+      translateAffine(-centerX, -centerY),
+    );
   }
   const a = normalize(cos * flip);
   const b = normalize(sin * flip);
   const c = normalize(skewX);
   const d = normalize(skewY);
   return {
-    a, b, c, d,
+    a,
+    b,
+    c,
+    d,
     tx: normalize(a * -centerX + c * -centerY + originX),
     ty: normalize(b * -centerX + d * -centerY + originY),
   };

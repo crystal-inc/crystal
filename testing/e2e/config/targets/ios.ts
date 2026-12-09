@@ -1,4 +1,4 @@
-import type { AppiumServiceConfig } from "@wdio/appium-service";
+import type { AppiumServiceConfig } from '@wdio/appium-service';
 
 import {
   configureTarget,
@@ -6,25 +6,25 @@ import {
   packagedAppPath,
   requirePackagedApp,
   type BuildMode,
-} from "../../harness/core/runtime/target.ts";
-import { configureExecution } from "../../harness/core/runtime/execution.ts";
+} from '../../harness/core/runtime/target.ts';
+import { configureExecution } from '../../harness/core/runtime/execution.ts';
 import {
   configureAutomationProfile,
   IOS_APPIUM_PROFILE,
-} from "../../harness/core/runtime/automationProfile.ts";
+} from '../../harness/core/runtime/automationProfile.ts';
 import {
   artifactPath,
   createWdioConfig,
   E2E_TEST_TIMEOUT_MS,
-} from "../createWdioConfig.ts";
+} from '../createWdioConfig.ts';
 import {
   createExecutionContext,
   createTargetExecutionProfile,
-} from "../executionProfile.ts";
+} from '../executionProfile.ts';
 import {
   composeSessionConfig,
   resolveRemoteSession,
-} from "../remoteProvider.ts";
+} from '../remoteProvider.ts';
 
 /**
  * iOS simulator target — Appium XCUITest driver over the packaged crystal app.
@@ -41,12 +41,12 @@ import {
  * `remoteProvider.ts`.
  */
 interface XcuitestCapabilities extends WebdriverIO.Capabilities {
-  "appium:automationName": "XCUITest";
-  "appium:app": string;
-  "appium:deviceName": string;
-  "appium:autoAcceptAlerts": boolean;
-  "appium:noReset": boolean;
-  "appium:showXcodeLog": boolean;
+  'appium:automationName': 'XCUITest';
+  'appium:app': string;
+  'appium:deviceName': string;
+  'appium:autoAcceptAlerts': boolean;
+  'appium:noReset': boolean;
+  'appium:showXcodeLog': boolean;
 }
 
 const target = configureTarget(IOS_TARGET);
@@ -55,47 +55,47 @@ const automationProfile = configureAutomationProfile(
   IOS_APPIUM_PROFILE,
 );
 const remote = resolveRemoteSession();
-const deviceName = process.env.CRYSTAL_IOS_DEVICE ?? "iPad Pro 11-inch (M5)";
-const osVersion = process.env.CRYSTAL_IOS_VERSION ?? "managed";
+const deviceName = process.env.CRYSTAL_IOS_DEVICE ?? 'iPad Pro 11-inch (M5)';
+const osVersion = process.env.CRYSTAL_IOS_VERSION ?? 'managed';
 export const execution = configureExecution(
   createExecutionContext(
     createTargetExecutionProfile(target, automationProfile, {
       deviceName,
       osVersion,
-      execution: remote === null ? "local" : "remote",
+      execution: remote === null ? 'local' : 'remote',
     }),
   ),
 );
-const APP_BUILD_MODE: BuildMode = "debug";
+const APP_BUILD_MODE: BuildMode = 'debug';
 const appPath = packagedAppPath(target, { mode: APP_BUILD_MODE });
 const baseConfig = createWdioConfig(target, automationProfile, execution);
 const appiumServiceConfig = {
-  command: "appium",
-  logPath: artifactPath(execution, "appium"),
+  command: 'appium',
+  logPath: artifactPath(execution, 'appium'),
 } satisfies AppiumServiceConfig;
 
 const capabilities = {
-  platformName: "iOS",
-  "appium:automationName": "XCUITest",
-  "appium:app": appPath,
+  platformName: 'iOS',
+  'appium:automationName': 'XCUITest',
+  'appium:app': appPath,
   // Device + OS image profile — recorded here (defaults) and overridable per
   // machine. Boot the exact simulator first so the name resolves unambiguously.
-  "appium:deviceName": deviceName,
+  'appium:deviceName': deviceName,
   ...(process.env.CRYSTAL_IOS_VERSION === undefined
     ? {}
-    : { "appium:platformVersion": osVersion }),
-  "appium:autoAcceptAlerts": true,
-  "appium:noReset": false,
-  "appium:showXcodeLog": true,
+    : { 'appium:platformVersion': osVersion }),
+  'appium:autoAcceptAlerts': true,
+  'appium:noReset': false,
+  'appium:showXcodeLog': true,
 } satisfies XcuitestCapabilities;
 export const session = composeSessionConfig({
   remote,
   capabilities,
-  localServices: [["appium", appiumServiceConfig]],
+  localServices: [['appium', appiumServiceConfig]],
   localOnPrepare: () => {
     requirePackagedApp(target, { mode: APP_BUILD_MODE });
   },
-  appCapability: "appium:app",
+  appCapability: 'appium:app',
 });
 
 export const config: WebdriverIO.Config = {

@@ -550,12 +550,22 @@ function* validateAssets(
     }
     const collectionKeys = new Set([
       node.components.image?.src,
-      ...(node.components.fills?.fills ?? []).flatMap((fill) => fill.paint.type === 'image' ? [fill.paint.imageHash] : []),
-      ...(node.components.strokes?.strokes ?? []).flatMap((stroke) => stroke.paint.type === 'image' ? [stroke.paint.imageHash] : []),
+      ...(node.components.fills?.fills ?? []).flatMap((fill) =>
+        fill.paint.type === 'image' ? [fill.paint.imageHash] : [],
+      ),
+      ...(node.components.strokes?.strokes ?? []).flatMap((stroke) =>
+        stroke.paint.type === 'image' ? [stroke.paint.imageHash] : [],
+      ),
     ]);
     for (const hash of nodeImageKeys(node)) {
       if (!collectionKeys.has(hash) && !assets.has(hash))
-        problems.push({ kind: 'missing-asset', pageIndex, nodeId: node.id, hash, via: 'fill' });
+        problems.push({
+          kind: 'missing-asset',
+          pageIndex,
+          nodeId: node.id,
+          hash,
+          via: 'fill',
+        });
     }
     for (const stroke of node.components.strokes?.strokes ?? []) {
       if (

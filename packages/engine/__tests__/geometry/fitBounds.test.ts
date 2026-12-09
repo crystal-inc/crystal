@@ -45,7 +45,10 @@ describe('fitBoundsToViewport', () => {
 
   it('respects custom fillRatio', () => {
     const bounds = { x: 0, y: 0, width: 100, height: 100 };
-    const vp = fitBoundsToViewport(bounds, SCREEN, { fillRatio: 0.5, maxScale: 100 });
+    const vp = fitBoundsToViewport(bounds, SCREEN, {
+      fillRatio: 0.5,
+      maxScale: 100,
+    });
     // scale = min(1000*0.5/100, 800*0.5/100) = min(5, 4) = 4
     expect(vp.scale).toBe(4);
   });

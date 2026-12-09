@@ -19,7 +19,11 @@ import { WorkspaceActionRunner, type WorkspaceDoc } from '@repo/workspace';
 import { useTokenPanelActions } from '@/features/tokens/panel/list/useTokenPanelActions';
 import { useTokenActions } from '@/features/editor/core/tokens';
 import { renderWithDoc } from '../../../_test-utils';
-import { addTestSet, getTestToken, setTestToken } from '../../../_tokenTestUtils';
+import {
+  addTestSet,
+  getTestToken,
+  setTestToken,
+} from '../../../_tokenTestUtils';
 
 const SET_ID = 'palette';
 const BRAND_ID = parseTokenId('var-list-brand');
@@ -57,7 +61,10 @@ function Harness() {
 
   return (
     <>
-      <button type='button' onClick={() => handleDeleteToken(SET_ID, 'color.brand')}>
+      <button
+        type='button'
+        onClick={() => handleDeleteToken(SET_ID, 'color.brand')}
+      >
         Delete brand
       </button>
       <button
@@ -72,7 +79,10 @@ function Harness() {
       >
         Rename group
       </button>
-      <button type='button' onClick={() => handleDuplicateGroup(SET_ID, 'color')}>
+      <button
+        type='button'
+        onClick={() => handleDuplicateGroup(SET_ID, 'color')}
+      >
         Duplicate group
       </button>
       <button type='button' onClick={() => handleDeleteGroup(SET_ID, 'color')}>
@@ -112,12 +122,9 @@ describe('useTokenPanelActions', () => {
   });
 
   it('ignores a same-Set move, cancels deletion, and only deletes on confirmation', async () => {
-    const { user, doc } = await renderWithDoc(
-      <Harness />,
-      {
-        setup: seedSet,
-      },
-    );
+    const { user, doc } = await renderWithDoc(<Harness />, {
+      setup: seedSet,
+    });
 
     const before = Y.encodeStateAsUpdate(doc.ydoc);
     const undoDepth = doc.undo.undoStackLength;
@@ -131,7 +138,8 @@ describe('useTokenPanelActions', () => {
     expect(getTestToken(doc.tokenStore, SET_ID, 'color.brand')).toBeDefined();
     expect(getToastsSnapshot()).toHaveLength(0);
 
-    await user.click(screen.getByRole('button', { name: 'Delete brand' }));    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('button', { name: 'Delete brand' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
 
     expect(getTestToken(doc.tokenStore, SET_ID, 'color.brand')).toBeDefined();
 
@@ -150,12 +158,9 @@ describe('useTokenPanelActions', () => {
   });
 
   it('duplicates and renames a group without touching the independent copy', async () => {
-    const { user, doc } = await renderWithDoc(
-      <Harness />,
-      {
-        setup: seedSet,
-      },
-    );
+    const { user, doc } = await renderWithDoc(<Harness />, {
+      setup: seedSet,
+    });
 
     await user.click(screen.getByRole('button', { name: 'Duplicate group' }));
 
@@ -173,16 +178,15 @@ describe('useTokenPanelActions', () => {
     expect(getTestToken(doc.tokenStore, SET_ID, 'palette.brand')).toBeDefined();
     expect(getTestToken(doc.tokenStore, SET_ID, 'palette.cta')).toBeDefined();
     expect(getTestToken(doc.tokenStore, SET_ID, 'color.brand')).toBeUndefined();
-    expect(getTestToken(doc.tokenStore, SET_ID, 'color-copy.brand')).toBeDefined();
+    expect(
+      getTestToken(doc.tokenStore, SET_ID, 'color-copy.brand'),
+    ).toBeDefined();
   });
 
   it('bulk group rename supports swaps through one complete batch plan', async () => {
-    const { user, doc } = await renderWithDoc(
-      <Harness />,
-      {
-        setup: seedSet,
-      },
-    );
+    const { user, doc } = await renderWithDoc(<Harness />, {
+      setup: seedSet,
+    });
     const brandBefore = getTestToken(doc.tokenStore, SET_ID, 'color.brand');
     const ctaBefore = getTestToken(doc.tokenStore, SET_ID, 'color.cta');
 
@@ -197,19 +201,16 @@ describe('useTokenPanelActions', () => {
   });
 
   it('bulk group rename leaves every source untouched when a later destination conflicts', async () => {
-    const { user, doc } = await renderWithDoc(
-      <Harness />,
-      {
-        setup: (workspace) => {
-          seedSet(workspace);
-          setTestToken(workspace.tokenStore, SET_ID, 'palette.blocked', {
-            name: 'palette.blocked',
-            type: 'color',
-            value: { type: 'color', source: '#000000ff' },
-          });
-        },
+    const { user, doc } = await renderWithDoc(<Harness />, {
+      setup: (workspace) => {
+        seedSet(workspace);
+        setTestToken(workspace.tokenStore, SET_ID, 'palette.blocked', {
+          name: 'palette.blocked',
+          type: 'color',
+          value: { type: 'color', source: '#000000ff' },
+        });
       },
-    );
+    });
 
     await user.click(
       screen.getByRole('button', { name: 'Late conflict rename' }),
@@ -221,12 +222,9 @@ describe('useTokenPanelActions', () => {
   });
 
   it('duplicate group persists zero copies when remote duplicate sources project to one destination', async () => {
-    const { user, doc } = await renderWithDoc(
-      <Harness />,
-      {
-        setup: seedSet,
-      },
-    );
+    const { user, doc } = await renderWithDoc(<Harness />, {
+      setup: seedSet,
+    });
     const ySet = doc.ydoc.getMap<Y.Map<unknown>>('tokenSets').get(SET_ID)!;
     const yTokens = ySet.get('tokens') as Y.Map<Y.Map<unknown>>;
     const duplicate = new Y.Map<unknown>();
@@ -254,12 +252,9 @@ describe('useTokenPanelActions', () => {
   });
 
   it('deleting a group asks for confirmation, then removes every member on confirm', async () => {
-    const { user, doc } = await renderWithDoc(
-      <Harness />,
-      {
-        setup: seedSet,
-      },
-    );
+    const { user, doc } = await renderWithDoc(<Harness />, {
+      setup: seedSet,
+    });
 
     await user.click(
       screen.getByRole('button', { name: 'Trigger delete group' }),
@@ -274,12 +269,9 @@ describe('useTokenPanelActions', () => {
   });
 
   it('awaits group action failures and surfaces the existing error toast channel', async () => {
-    const { user, doc } = await renderWithDoc(
-      <Harness />,
-      {
-        setup: seedSet,
-      },
-    );
+    const { user, doc } = await renderWithDoc(<Harness />, {
+      setup: seedSet,
+    });
     vi.spyOn(WorkspaceActionRunner.prototype, 'run').mockResolvedValueOnce({
       ok: false,
       error: {
@@ -304,12 +296,9 @@ describe('useTokenPanelActions', () => {
   });
 
   it('rechecks actual store conflicts when a queued group rename executes and changes no member', async () => {
-    const { user, doc } = await renderWithDoc(
-      <Harness />,
-      {
-        setup: seedSet,
-      },
-    );
+    const { user, doc } = await renderWithDoc(<Harness />, {
+      setup: seedSet,
+    });
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;

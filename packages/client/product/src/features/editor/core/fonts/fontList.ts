@@ -17,7 +17,12 @@ export interface FontEntry {
   italicCapable?: boolean;
 }
 
-export type FontCategory = 'sans-serif' | 'serif' | 'monospace' | 'display' | 'handwriting';
+export type FontCategory =
+  | 'sans-serif'
+  | 'serif'
+  | 'monospace'
+  | 'display'
+  | 'handwriting';
 
 /**
  * Families shown first in the picker, in this order. Everything else in the

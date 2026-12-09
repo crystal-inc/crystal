@@ -56,9 +56,11 @@ export interface AutoFitProjection {
 
 /** Whether child bounds can contribute to this container's geometry. */
 export function canAutoFitChildren(node: BaseNode): boolean {
-  return hasComponent(node, 'children') &&
+  return (
+    hasComponent(node, 'children') &&
     node.components.children.flexLayout == null &&
-    isAutoFittingContainer(node);
+    isAutoFittingContainer(node)
+  );
 }
 
 /**

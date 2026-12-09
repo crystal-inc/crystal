@@ -228,7 +228,9 @@ describe('a staged landing publishing over several frames', () => {
 describe('a staged landing this view did not author', () => {
   it('settles in bounded steps, keeping what the ordinary path keeps private', () => {
     const unauthored = (f: ReturnType<typeof owner>) =>
-      Object.assign(f.context.state, { getGeometryPublicationPermit: () => null });
+      Object.assign(f.context.state, {
+        getGeometryPublicationPermit: () => null,
+      });
     const staged = owner();
     const reference = owner();
     unauthored(staged);
@@ -242,9 +244,19 @@ describe('a staged landing this view did not author', () => {
       const arrived = canonical(staged.graph);
       let frame = 0;
       let steps = 0;
-      let status = staged.system.stagedGeometry.step(1, ['board'], members, ++frame);
+      let status = staged.system.stagedGeometry.step(
+        1,
+        ['board'],
+        members,
+        ++frame,
+      );
       for (let i = 0; status === 'more' && i < 100_000; i += 1) {
-        status = staged.system.stagedGeometry.step(1, ['board'], members, ++frame);
+        status = staged.system.stagedGeometry.step(
+          1,
+          ['board'],
+          members,
+          ++frame,
+        );
         steps += 1;
       }
       // Bounded steps rather than the ordinary path's one frame.
@@ -346,7 +358,9 @@ describe('a revealed landing', () => {
       try {
         // An ordinary page beside it, settled and indexed.
         f.graph.addNode(
-          createNode('frame', { transform: { x: -500, y: 0, width: 100, height: 100 } }),
+          createNode('frame', {
+            transform: { x: -500, y: 0, width: 100, height: 100 },
+          }),
         );
         const ordinary = drain(f.graph);
         if (prior === 'opened') f.system.update(allDirty());
@@ -368,10 +382,12 @@ describe('a revealed landing', () => {
         const scopes: string[] = [];
         const project = f.projection.project.bind(f.projection);
         f.projection.project = (read, options, graph) => {
-          scopes.push(options?.invalidations === undefined ? 'full' : 'incremental');
+          scopes.push(
+            options?.invalidations === undefined ? 'full' : 'incremental',
+          );
           return project(read, options, graph);
         };
-          f.graph.removeNode('board');
+        f.graph.removeNode('board');
         f.system.update(drain(f.graph));
         expect(scopes).toEqual(['incremental']);
         settle(f, drain(f.graph));
@@ -392,7 +408,8 @@ describe('a revealed landing', () => {
 /** A geometry owner driven by a real `ArrivalStaging`, as the binding drives it. */
 function withStaging(
   forceFallback = false,
-  wrapGeometry: (port: StagedGeometryPort) => StagedGeometryPort = (port) => port,
+  wrapGeometry: (port: StagedGeometryPort) => StagedGeometryPort = (port) =>
+    port,
 ) {
   let current: ReturnType<typeof owner> | undefined;
   let geometry: StagedGeometryPort | null = null;
@@ -409,7 +426,7 @@ function withStaging(
     markNodesDirty: () => {},
     getGeometry: () => (forceFallback ? null : geometry),
   });
-  const staged = current = owner(undefined, staging);
+  const staged = (current = owner(undefined, staging));
   geometry = wrapGeometry(staged.system.stagedGeometry);
   // These landings are an agent's writes, as the binding would classify them.
   const stopSources = staged.graph.subscribeAll(
@@ -449,7 +466,10 @@ describe('a landing in a Flex parent', () => {
         },
       },
     });
-  const fill = { ...DEFAULT_FLEX_ITEM_LAYOUT, sizing: { horizontal: 'fill' as const, vertical: 'hug' as const } };
+  const fill = {
+    ...DEFAULT_FLEX_ITEM_LAYOUT,
+    sizing: { horizontal: 'fill' as const, vertical: 'hug' as const },
+  };
   /** A screen with one section already in its flow. */
   function screen(graph: SceneGraph): void {
     graph.batchUpdate(() => {
@@ -458,7 +478,10 @@ describe('a landing in a Flex parent', () => {
       graph.addNode(page, null);
       const first = createNode('rect', {
         transform: { x: 0, y: 0, width: 40, height: 50 },
-        layoutChild: { ...DEFAULT_FLEX_ITEM_LAYOUT, sizing: { horizontal: 'fill', vertical: 'fixed' } },
+        layoutChild: {
+          ...DEFAULT_FLEX_ITEM_LAYOUT,
+          sizing: { horizontal: 'fill', vertical: 'fixed' },
+        },
       });
       first.id = 'first';
       graph.addNode(first, 'screen');
@@ -471,14 +494,20 @@ describe('a landing in a Flex parent', () => {
       root.id = 'section';
       graph.addNode(root, 'screen', index);
       for (let r = 0; r < 6; r += 1) {
-        const row = column(30, { direction: 'horizontal', sizing: { horizontal: 'fixed', vertical: 'hug' } });
+        const row = column(30, {
+          direction: 'horizontal',
+          sizing: { horizontal: 'fixed', vertical: 'hug' },
+        });
         row.components.layoutChild = { ...fill };
         row.id = `row.${r}`;
         graph.addNode(row, 'section');
         for (let c = 0; c < 3; c += 1) {
           const cell = createNode('rect', {
             transform: { x: 0, y: 0, width: 10, height: 18 + r },
-            layoutChild: { ...DEFAULT_FLEX_ITEM_LAYOUT, sizing: { horizontal: 'fill', vertical: 'fixed' } },
+            layoutChild: {
+              ...DEFAULT_FLEX_ITEM_LAYOUT,
+              sizing: { horizontal: 'fill', vertical: 'fixed' },
+            },
           });
           cell.id = `cell.${r}.${c}`;
           graph.addNode(cell, row.id);
@@ -516,20 +545,32 @@ describe('a landing in a Flex parent', () => {
         const dirty = staged.admit();
         staged.system.update(dirty);
         revealed = staged.push().includes('section');
-        if (staged.emitted.has('section') && staged.staging.isWireHidden('section')) {
+        if (
+          staged.emitted.has('section') &&
+          staged.staging.isWireHidden('section')
+        ) {
           sentHidden = true;
-          expect(staged.local.getEffectiveNode('section')?.components.transform.width).toBe(800 - 24 - 16);
+          expect(
+            staged.local.getEffectiveNode('section')?.components.transform
+              .width,
+          ).toBe(800 - 24 - 16);
         }
         if (revealed) expect(dirty.nodes.has('screen')).toBe(true);
       }
       expect(sentHidden).toBe(true);
       expect(revealed).toBe(true);
-      expect(staged.local.getEffectiveNode('section')?.components.transform.y).toBe(82);
+      expect(
+        staged.local.getEffectiveNode('section')?.components.transform.y,
+      ).toBe(82);
       settle(staged, drain(staged.graph));
       expect(canonical(staged.graph)).toEqual(canonical(reference.graph));
       expect(effective(staged)).toEqual(effective(reference));
       // The section's own content was not laid out again.
-      expect([...projected].filter((id) => id.startsWith('cell.') || id.startsWith('row.'))).toEqual([]);
+      expect(
+        [...projected].filter(
+          (id) => id.startsWith('cell.') || id.startsWith('row.'),
+        ),
+      ).toEqual([]);
     } finally {
       staged.close();
       reference.close();
@@ -563,9 +604,12 @@ describe('a landing in a Flex parent', () => {
 
       expect(staged.staging.isWireHidden('section')).toBe(true);
       expect(staged.graph.getChildIds('screen')).toContain('section');
-      expect(staged.local.getEffectiveNode('last')?.components.transform.y).toBe(102);
-      expect(staged.local.getEffectiveNode('last')?.components.transform.y)
-        .toBe(reference.local.getEffectiveNode('last')?.components.transform.y);
+      expect(
+        staged.local.getEffectiveNode('last')?.components.transform.y,
+      ).toBe(102);
+      expect(
+        staged.local.getEffectiveNode('last')?.components.transform.y,
+      ).toBe(reference.local.getEffectiveNode('last')?.components.transform.y);
       // The visual-only layout cannot publish temporary geometry to the document.
       expect(staged.graph.getNode('last')?.components.transform.y).toBe(82);
     } finally {
@@ -582,7 +626,10 @@ describe('a landing in a Flex parent', () => {
       for (const id of ['screen', 'first']) staged.emitted.add(id);
 
       const add = (id: string, holdReveal: boolean) => {
-        const handle = staged.staging.beginLanding({ pageId: 'page', holdReveal });
+        const handle = staged.staging.beginLanding({
+          pageId: 'page',
+          holdReveal,
+        });
         const root = createNode('frame', {
           transform: { x: 0, y: 0, width: 100, height: 50 },
           layoutChild: DEFAULT_FLEX_ITEM_LAYOUT,
@@ -605,13 +652,19 @@ describe('a landing in a Flex parent', () => {
       }
       expect(revealed).toBe(true);
       expect(staged.staging.isWireHidden('held')).toBe(true);
-      expect(staged.local.getEffectiveNode('later')?.components.transform.y).toBe(82);
+      expect(
+        staged.local.getEffectiveNode('later')?.components.transform.y,
+      ).toBe(82);
 
       held.release();
       staged.system.update(staged.admit());
       expect(staged.push()).toContain('held');
-      expect(staged.local.getEffectiveNode('held')?.components.transform.y).toBe(82);
-      expect(staged.local.getEffectiveNode('later')?.components.transform.y).toBe(144);
+      expect(
+        staged.local.getEffectiveNode('held')?.components.transform.y,
+      ).toBe(82);
+      expect(
+        staged.local.getEffectiveNode('later')?.components.transform.y,
+      ).toBe(144);
     } finally {
       staged.close();
     }
@@ -636,7 +689,9 @@ describe('a landing in a Flex parent', () => {
         revealed = staged.push().includes('section');
       }
       expect(revealed).toBe(true);
-      expect(staged.local.getEffectiveNode('first')?.components.transform.y).toBe(20);
+      expect(
+        staged.local.getEffectiveNode('first')?.components.transform.y,
+      ).toBe(20);
     } finally {
       staged.close();
     }
@@ -655,7 +710,9 @@ describe('a landing in a Flex parent', () => {
         revealed = staged.push().includes('screen');
       }
       expect(revealed).toBe(true);
-      expect(staged.local.getEffectiveNode('screen')?.components.transform.height).toBe(90);
+      expect(
+        staged.local.getEffectiveNode('screen')?.components.transform.height,
+      ).toBe(90);
     } finally {
       staged.close();
     }

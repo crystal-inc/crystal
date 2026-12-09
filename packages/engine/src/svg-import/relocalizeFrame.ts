@@ -32,7 +32,10 @@ export function relocalizeFrame(frame: BaseNode): void {
 
   if (!hasComponent(frame, 'children')) return;
 
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  let minX = Infinity,
+    minY = Infinity,
+    maxX = -Infinity,
+    maxY = -Infinity;
   for (const c of children) {
     const ct = c.components.transform;
     minX = Math.min(minX, ct.x);

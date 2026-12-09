@@ -1,7 +1,4 @@
-import {
-  usePanelController,
-  type PanelPersistence,
-} from '@/shared/panel';
+import { usePanelController, type PanelPersistence } from '@/shared/panel';
 import {
   NAVIGATION_PANEL_DEFAULT_WIDTH,
   SIDEBAR_MAX_WIDTH,

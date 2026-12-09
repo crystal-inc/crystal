@@ -54,7 +54,11 @@ function pointer(
   canvas.dispatchEvent(event);
 }
 
-function wheel(canvas: HTMLCanvasElement, deltaX: number, deltaY: number): void {
+function wheel(
+  canvas: HTMLCanvasElement,
+  deltaX: number,
+  deltaY: number,
+): void {
   canvas.dispatchEvent(
     new window.WheelEvent('wheel', {
       deltaX,
@@ -76,7 +80,9 @@ function wheel(canvas: HTMLCanvasElement, deltaX: number, deltaY: number): void 
  * `resetModuleGlobals`, not a coincidence. Measures via CLICKING because `chromeBytes` responds
  * to the camera (where the pointer lands in world space depends on it).
  */
-async function clickSelectRunThenPanAway(workspaceId: string): Promise<HostCounts> {
+async function clickSelectRunThenPanAway(
+  workspaceId: string,
+): Promise<HostCounts> {
   const booted = await bootEditor({
     workspaceId,
     width: 1200,
@@ -109,7 +115,9 @@ async function clickSelectRunThenPanAway(workspaceId: string): Promise<HostCount
     // Disturb, AFTER measuring, for whoever runs next.
     for (let i = 0; i < 5; i += 1) wheel(booted.canvas, 300, 300);
     booted.flushFrames(2);
-    expect(booted.counts.viewportPushes).toBeGreaterThan(measured.viewportPushes);
+    expect(booted.counts.viewportPushes).toBeGreaterThan(
+      measured.viewportPushes,
+    );
 
     return measured;
   } finally {

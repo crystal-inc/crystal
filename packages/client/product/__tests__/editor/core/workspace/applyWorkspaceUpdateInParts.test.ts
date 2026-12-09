@@ -15,7 +15,11 @@ import type { CanvasSession } from '@/features/editor/core/workspace/canvasSessi
 import { mainCanvasSession } from '@/features/editor/core/workspace/currentMainCanvasSession';
 import { yieldToHost } from '@/shared/mainThreadWriteSlices';
 
-const commit = { generation: 1, serverSequence: 6, stateHash: `sha256:${'b'.repeat(64)}` };
+const commit = {
+  generation: 1,
+  serverSequence: 6,
+  stateHash: `sha256:${'b'.repeat(64)}`,
+};
 
 it('stops a write whose document is destroyed while it integrates, rejecting it', async () => {
   const doc = await WorkspaceTesting.open({ workspaceId: 'parted-destroyed' });
@@ -41,7 +45,10 @@ it('stops a write whose document is destroyed while it integrates, rejecting it'
   let settled = 0;
   const apply = applyWorkspaceUpdateInParts({
     document: doc,
-    parts: createWorkspaceUpdateParts(doc.ydoc, Y.encodeStateAsUpdate(writer.ydoc, vector)),
+    parts: createWorkspaceUpdateParts(
+      doc.ydoc,
+      Y.encodeStateAsUpdate(writer.ydoc, vector),
+    ),
     origin: {},
     commit,
     settled: () => (settled += 1),
@@ -54,8 +61,12 @@ it('stops a write whose document is destroyed while it integrates, rejecting it'
     const landedOutcome = landed!.catch((error: unknown) => error);
     const seen = changes;
     await doc.destroy();
-    await expect(apply.done).rejects.toBeInstanceOf(WorkspaceDestroyedDuringApplyError);
-    expect(await landedOutcome).toBeInstanceOf(WorkspaceDestroyedDuringApplyError);
+    await expect(apply.done).rejects.toBeInstanceOf(
+      WorkspaceDestroyedDuringApplyError,
+    );
+    expect(await landedOutcome).toBeInstanceOf(
+      WorkspaceDestroyedDuringApplyError,
+    );
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(changes).toBe(seen);
     expect(applied).toEqual([]);
@@ -77,7 +88,9 @@ it('settles a write whose part fails, rejecting it', async () => {
         next: () => {
           throw failure;
         },
-      } as unknown as Parameters<typeof applyWorkspaceUpdateInParts>[0]['parts'],
+      } as unknown as Parameters<
+        typeof applyWorkspaceUpdateInParts
+      >[0]['parts'],
       origin: {},
       commit,
       settled: () => (settled += 1),
@@ -147,7 +160,10 @@ const tasks = async (count: number) => {
 };
 
 /** Shows `doc` on a canvas, as a mounted editor view does; returns the release. */
-function showOnCanvas(doc: WorkspaceDoc, engine?: CanvasEngineResetPort): () => void {
+function showOnCanvas(
+  doc: WorkspaceDoc,
+  engine?: CanvasEngineResetPort,
+): () => void {
   const page = doc.getPages()[0]!;
   const session = {
     document: doc,
@@ -266,7 +282,12 @@ it('keeps integrating while the host throttles its timers', async () => {
 it('abandons the presentation of a write that stops midway, and releases its canvas whatever its owner throws', async () => {
   const { doc, graph, update } = await largeWrite('parted-stops');
   const restore = slowParts();
-  const landing = { inert: false, claim: vi.fn(), end: vi.fn(), cancel: vi.fn() };
+  const landing = {
+    inert: false,
+    claim: vi.fn(),
+    end: vi.fn(),
+    cancel: vi.fn(),
+  };
   const engine = {
     id: 'main',
     landings: { beginLanding: vi.fn(() => landing), beginDeparture: vi.fn() },

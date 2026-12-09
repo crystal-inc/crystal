@@ -181,7 +181,10 @@ function certifyTouched(
     else ids.add(id);
   }
   for (const node of next.nodes.values()) {
-    if ((before.nodes.get(node.id)?.text ?? null) !== null && node.text === null)
+    if (
+      (before.nodes.get(node.id)?.text ?? null) !== null &&
+      node.text === null
+    )
       ids.add(node.id);
   }
   let rounded = false;
@@ -196,11 +199,17 @@ function certifyTouched(
     expected.set(id, want);
     projected.set(
       id,
-      crystalNodeFromBaseNode(node, scene.pageId, () => {
-        rounded = true;
-      }, 'geometry'),
+      crystalNodeFromBaseNode(
+        node,
+        scene.pageId,
+        () => {
+          rounded = true;
+        },
+        'geometry',
+      ),
     );
-    if (node.components.valueSources) bound.push({ pageId: scene.pageId, node });
+    if (node.components.valueSources)
+      bound.push({ pageId: scene.pageId, node });
   }
   if (rounded) return;
   const slice = (
@@ -214,7 +223,10 @@ function certifyTouched(
     pages: next.pages,
     nodes,
     childOrder: new Map(
-      [...parents].map((id) => [parentKey(scene.pageId, id), [...children(id)]]),
+      [...parents].map((id) => [
+        parentKey(scene.pageId, id),
+        [...children(id)],
+      ]),
     ),
   });
   if (
@@ -335,9 +347,7 @@ async function update(
  * writes, including their source payloads. Eight million UTF-16 code units
  * allow small edits across boards without retaining arbitrarily large rich text
  * or vector payloads. Larger requests still get an ordinary fresh measurement. */
-export function createRetainedGeometryScene(
-  maxSourceUnits = 8 * 1024 * 1024,
-) {
+export function createRetainedGeometryScene(maxSourceUnits = 8 * 1024 * 1024) {
   const lifetime = createCacheScope();
   const retained = lifetime.slot<RetainedScene | undefined>(undefined);
 

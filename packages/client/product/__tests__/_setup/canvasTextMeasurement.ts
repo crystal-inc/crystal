@@ -19,7 +19,8 @@ class FixedRatioTextMeasurementContext {
     this._font = value;
     const match = value.match(/(\d+)px/);
     if (match) {
-      this.averageCharWidth = parseInt(match[1]!, 10) * AVERAGE_CHAR_WIDTH_RATIO;
+      this.averageCharWidth =
+        parseInt(match[1]!, 10) * AVERAGE_CHAR_WIDTH_RATIO;
     }
   }
 
@@ -29,7 +30,9 @@ class FixedRatioTextMeasurementContext {
 }
 
 function measuresText(context: unknown): boolean {
-  const candidate = context as { measureText?: (text: string) => { width: number } } | null;
+  const candidate = context as {
+    measureText?: (text: string) => { width: number };
+  } | null;
   if (!candidate || typeof candidate.measureText !== 'function') return false;
   try {
     return Number.isFinite(candidate.measureText('x').width);
@@ -56,7 +59,10 @@ function environmentAlreadyMeasuresText(): boolean {
   return false;
 }
 
-if (!environmentAlreadyMeasuresText() && typeof OffscreenCanvas === 'undefined') {
+if (
+  !environmentAlreadyMeasuresText() &&
+  typeof OffscreenCanvas === 'undefined'
+) {
   class TextMeasurementOffscreenCanvas {
     getContext(contextId: string): FixedRatioTextMeasurementContext | null {
       return contextId === '2d' ? new FixedRatioTextMeasurementContext() : null;

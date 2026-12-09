@@ -37,9 +37,14 @@ const hostedProgramEntry = z
   .superRefine(([id, definition], context) => {
     const result = validateProgramDefinition(definition);
     if (!result.ok) {
-      for (const error of result.errors) context.addIssue({ code: 'custom', message: error, path: [1] });
+      for (const error of result.errors)
+        context.addIssue({ code: 'custom', message: error, path: [1] });
     } else if (result.value.id !== id) {
-      context.addIssue({ code: 'custom', message: 'program key must equal its definition id', path: [0] });
+      context.addIssue({
+        code: 'custom',
+        message: 'program key must equal its definition id',
+        path: [0],
+      });
     }
   });
 
@@ -87,21 +92,42 @@ const hostedAgentWrite = z
       .max(MAX_IMAGES)
       .optional(),
     scopeRootId: z.string().min(1).max(512).optional(),
-    scopeRootIds: z.array(z.string().min(1).max(512))
-      .refine(ids => new Set(ids).size === ids.length, 'Frame scopes must be unique').optional(),
-    scopeTokenSets: z.array(z.object({
-      id: z.string().min(1).max(512),
-      allowChanges: z.boolean().optional(),
-    }).strict()).min(1).max(64)
-      .refine(grants => new Set(grants.map(grant => grant.id)).size === grants.length, 'Token-set grants must be unique').optional(),
+    scopeRootIds: z
+      .array(z.string().min(1).max(512))
+      .refine(
+        (ids) => new Set(ids).size === ids.length,
+        'Frame scopes must be unique',
+      )
+      .optional(),
+    scopeTokenSets: z
+      .array(
+        z
+          .object({
+            id: z.string().min(1).max(512),
+            allowChanges: z.boolean().optional(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(64)
+      .refine(
+        (grants) =>
+          new Set(grants.map((grant) => grant.id)).size === grants.length,
+        'Token-set grants must be unique',
+      )
+      .optional(),
   })
   .strict();
 
-const externalOwner = z.object({
-  source: z.literal('mcp'),
-  externalOwnerId: z.string().min(1).max(512),
-}).strict();
-const hostedExternalWrite = hostedAgentWrite.omit({ turnId: true }).extend({ externalOwner });
+const externalOwner = z
+  .object({
+    source: z.literal('mcp'),
+    externalOwnerId: z.string().min(1).max(512),
+  })
+  .strict();
+const hostedExternalWrite = hostedAgentWrite
+  .omit({ turnId: true })
+  .extend({ externalOwner });
 
 const agentDocumentRequest = z.discriminatedUnion('action', [
   z
@@ -139,28 +165,70 @@ const agentDocumentRequest = z.discriminatedUnion('action', [
     .strict(),
 ]);
 const externalDocumentRequest = z.discriminatedUnion('action', [
-  hostedExternalWrite.omit({ images: true }).extend({ action: z.literal('prepare-write') }),
+  hostedExternalWrite
+    .omit({ images: true })
+    .extend({ action: z.literal('prepare-write') }),
   hostedExternalWrite.extend({ action: z.literal('write') }),
-  z.object({ action: z.literal('find-write'), documentId, externalOwner, commandId }).strict(),
+  z
+    .object({
+      action: z.literal('find-write'),
+      documentId,
+      externalOwner,
+      commandId,
+    })
+    .strict(),
 ]);
 
 function validateWriteScope(
-  input: z.infer<typeof agentDocumentRequest> | z.infer<typeof externalDocumentRequest>,
+  input:
+    | z.infer<typeof agentDocumentRequest>
+    | z.infer<typeof externalDocumentRequest>,
   context: z.RefinementCtx,
 ): void {
-  if ('scopeRootId' in input && input.scopeRootId !== undefined && 'scopeRootIds' in input && input.scopeRootIds !== undefined)
-    context.addIssue({ code: z.ZodIssueCode.custom, message: 'Supply either scopeRootId or scopeRootIds', path: ['scopeRootIds'] });
-  if ('scopeTokenSets' in input && input.scopeTokenSets !== undefined && input.scopeRootId === undefined && input.scopeRootIds === undefined)
-    context.addIssue({ code: z.ZodIssueCode.custom, message: 'Token-set grants require an explicit frame scope', path: ['scopeTokenSets'] });
-  if ('scopeRootIds' in input && input.scopeRootIds?.length === 0 && input.scopeTokenSets === undefined)
-    context.addIssue({ code: z.ZodIssueCode.custom, message: 'Empty frame scope requires token-set grants', path: ['scopeRootIds'] });
+  if (
+    'scopeRootId' in input &&
+    input.scopeRootId !== undefined &&
+    'scopeRootIds' in input &&
+    input.scopeRootIds !== undefined
+  )
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'Supply either scopeRootId or scopeRootIds',
+      path: ['scopeRootIds'],
+    });
+  if (
+    'scopeTokenSets' in input &&
+    input.scopeTokenSets !== undefined &&
+    input.scopeRootId === undefined &&
+    input.scopeRootIds === undefined
+  )
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'Token-set grants require an explicit frame scope',
+      path: ['scopeTokenSets'],
+    });
+  if (
+    'scopeRootIds' in input &&
+    input.scopeRootIds?.length === 0 &&
+    input.scopeTokenSets === undefined
+  )
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'Empty frame scope requires token-set grants',
+      path: ['scopeRootIds'],
+    });
 }
 
 /** The shipped agent endpoint always owns mutations by an actual agent turn. */
-export const HostedAgentDocumentRequestSchema = agentDocumentRequest.superRefine(validateWriteScope);
-export const HostedExternalDocumentRequestSchema = externalDocumentRequest.superRefine(validateWriteScope);
+export const HostedAgentDocumentRequestSchema =
+  agentDocumentRequest.superRefine(validateWriteScope);
+export const HostedExternalDocumentRequestSchema =
+  externalDocumentRequest.superRefine(validateWriteScope);
 /** Internal editor transport accepts either owner; HTTP keeps their contracts separate. */
-export const HostedDocumentRequestSchema = z.union([HostedAgentDocumentRequestSchema, HostedExternalDocumentRequestSchema]);
+export const HostedDocumentRequestSchema = z.union([
+  HostedAgentDocumentRequestSchema,
+  HostedExternalDocumentRequestSchema,
+]);
 
 export const HostedAgentDocumentWriteAcceptanceSchema = z
   .object({

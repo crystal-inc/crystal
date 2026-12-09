@@ -30,7 +30,11 @@ describe('<Button>', () => {
     await user.click(action);
     expect(onClick).toHaveBeenCalledOnce();
 
-    rerender(<Button onClick={onClick} disabled>Create</Button>);
+    rerender(
+      <Button onClick={onClick} disabled>
+        Create
+      </Button>,
+    );
     const defaultAction = screen.getByRole('button', { name: 'Create' });
     expect(defaultAction).toHaveProperty('disabled', true);
     await user.click(defaultAction);

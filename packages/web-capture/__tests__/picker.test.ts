@@ -1,6 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createPicker, elementAtPoint, type Picker } from '../src/picker/picker';
+import {
+  createPicker,
+  elementAtPoint,
+  type Picker,
+} from '../src/picker/picker';
 import { CAPTURE_IGNORE_ATTRIBUTE } from '../src/dom-snapshot';
 import { describeElement } from '../src/picker/describe';
 import { fitPickedPath as fitPath } from '../src/bridge/protocol';
@@ -15,11 +19,23 @@ function setup() {
   const messages: PickerMessage[] = [];
   const picker = createPicker((m) => messages.push(m));
   live.push(picker);
-  return { picker, messages, span: document.getElementById('s')!, button: document.getElementById('b')! };
+  return {
+    picker,
+    messages,
+    span: document.getElementById('s')!,
+    button: document.getElementById('b')!,
+  };
 }
-const move = (el: Element) => el.dispatchEvent(new MouseEvent('pointermove', { bubbles: true }));
-const click = (el: Element) => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-const key = (k: string) => window.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+const move = (el: Element) =>
+  el.dispatchEvent(new MouseEvent('pointermove', { bubbles: true }));
+const click = (el: Element) =>
+  el.dispatchEvent(
+    new MouseEvent('click', { bubbles: true, cancelable: true }),
+  );
+const key = (k: string) =>
+  window.dispatchEvent(
+    new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }),
+  );
 
 describe('picker', () => {
   afterEach(() => {
@@ -77,7 +93,8 @@ describe('picker', () => {
     picker.setPicking(true);
     click(button);
     const last = messages.at(-1);
-    if (last?.type !== 'selection' || !last.selection) throw new Error('expected a selection');
+    if (last?.type !== 'selection' || !last.selection)
+      throw new Error('expected a selection');
     expect(last.selection.name).toBe('x'.repeat(80));
     expect(last.selection.tag.length).toBeLessThanOrEqual(32);
     expect(last.selection.path.length).toBeLessThanOrEqual(512);
@@ -90,16 +107,28 @@ describe('picker', () => {
     const { path } = describeElement(document.getElementById('t')!);
     expect(path).toBe(`${long} > div:nth-of-type(2) > b`);
     expect(path.length).toBeLessThanOrEqual(512);
-    expect(fitPath(['a', 'div:nth-of-type(3)', 'b'], 'div:nth-of-type(3) > b'.length)).toBe(
-      'div:nth-of-type(3) > b',
-    );
-    expect(fitPath(['a', 'div:nth-of-type(3)', 'b'], 'div:nth-of-type(3) > b'.length - 1)).toBe('b');
+    expect(
+      fitPath(
+        ['a', 'div:nth-of-type(3)', 'b'],
+        'div:nth-of-type(3) > b'.length,
+      ),
+    ).toBe('div:nth-of-type(3) > b');
+    expect(
+      fitPath(
+        ['a', 'div:nth-of-type(3)', 'b'],
+        'div:nth-of-type(3) > b'.length - 1,
+      ),
+    ).toBe('b');
   });
 
   it('never lets an unsendable path widen to the page', () => {
     // `''` means <body>, i.e. the whole page: a path with no part that fits must match nothing.
     expect(fitPath([`x-${'a'.repeat(600)}`], 512)).toBe(':not(*)');
-    expect(document.body.querySelector(`:scope > ${fitPath(['x-'.padEnd(600, 'a')], 512)}`)).toBeNull();
+    expect(
+      document.body.querySelector(
+        `:scope > ${fitPath(['x-'.padEnd(600, 'a')], 512)}`,
+      ),
+    ).toBeNull();
     expect(fitPath([], 512)).toBe('');
   });
 

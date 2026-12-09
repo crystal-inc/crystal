@@ -171,7 +171,11 @@ export function copyChangeFacts(
       const fact = propertyFact(nodeId, owner, false);
       facts.push(
         fact.kind === 'textBody'
-          ? { ...fact, content: inserted > 0 || deleted > 0, formats: [...formatKeys] }
+          ? {
+              ...fact,
+              content: inserted > 0 || deleted > 0,
+              formats: [...formatKeys],
+            }
           : fact,
       );
     }

@@ -11,7 +11,10 @@ import { digestBytes } from '@/features/local-library-migration/migrationManifes
 import type { LocalLibraryHandle } from '@/platform';
 import { decodeLocalDocumentRecovery } from './localDocumentRecovery';
 import { acquireLocalImportedDocument } from './openLocalWorkspaceDocument';
-import { decodePendingLocalRecovery, type PendingRecoveryPart } from './pendingLocalRecovery';
+import {
+  decodePendingLocalRecovery,
+  type PendingRecoveryPart,
+} from './pendingLocalRecovery';
 
 function assignRecoveryClientId(doc: Y.Doc, digest: string) {
   let clientId = Number.parseInt(digest.slice(0, 8), 16);
@@ -184,13 +187,24 @@ export async function inspectLocalRecovery({
         validated.push({ ...part, update: document.update });
       }
     }
-    return { kind: 'pending' as const, parts: validated, missingOverrideImages: [...missing] };
+    return {
+      kind: 'pending' as const,
+      parts: validated,
+      missingOverrideImages: [...missing],
+    };
   }
   const source = await decodeLocalDocumentRecovery(bytes);
   if (source.reference.origin.accountId !== target.accountId)
     throw Error('Recovery requires the same account');
-  const { update, missingOverrideImages } = await validate(source.reference.workspaceId, source.update);
-  return { kind: 'document' as const, source: { ...source, update }, missingOverrideImages };
+  const { update, missingOverrideImages } = await validate(
+    source.reference.workspaceId,
+    source.update,
+  );
+  return {
+    kind: 'document' as const,
+    source: { ...source, update },
+    missingOverrideImages,
+  };
 }
 
 async function validate(workspaceId: string, update: Uint8Array) {
@@ -221,8 +235,8 @@ async function validate(workspaceId: string, update: Uint8Array) {
       if (!doc.getFont(font.id))
         throw Error('Recovery contains an unavailable font body');
     const missingLinks: string[] = [];
-    const { missingOverrideImages } = await doc.captureRecoverySnapshot(
-      (key) => missingLinks.push(key),
+    const { missingOverrideImages } = await doc.captureRecoverySnapshot((key) =>
+      missingLinks.push(key),
     );
     if (missingLinks.length) {
       // Earlier recovery writers omitted external links. A retry must publish the same update.

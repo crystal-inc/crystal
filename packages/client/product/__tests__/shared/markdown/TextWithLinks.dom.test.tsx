@@ -45,7 +45,9 @@ it('preserves punctuation and balanced links and replaces links when text change
         <TextWithLinks text={url} />
       </p>,
     );
-    expect(screen.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([url]);
+    expect(
+      screen.getAllByRole('link').map((link) => link.getAttribute('href')),
+    ).toEqual([url]);
     expect(view.container.textContent).toBe(url);
   }
 });

@@ -109,9 +109,11 @@ describe('WorkspaceVisitRecorder', () => {
           ([id, lastOpenedAt]) =>
             ({ id, lastOpenedAt }) as unknown as WorkspaceSummary,
         );
-    const recordVisit = vi.fn(async (workspaceId: string, _user, at: number) => {
-      opened.set(workspaceId, at);
-    }) as unknown as RecordVisit;
+    const recordVisit = vi.fn(
+      async (workspaceId: string, _user, at: number) => {
+        opened.set(workspaceId, at);
+      },
+    ) as unknown as RecordVisit;
     const query: WorkspaceQuery = { kind: 'recent', teamId: null, userId };
     const queryKey = workspaceCatalogQueryKeys.collection(query);
     const client = new QueryClient({

@@ -111,9 +111,9 @@ it('reads the device choice without the relay and starts the relay to look at ag
   expect((await setup.inspect()).clients).toHaveLength(1);
   expect(calls.slice(1)).toEqual(['start', 'local_mcp_inspect_clients']);
   calls.length = 0;
-  expect(
-    await setup.apply({ mode: 'automatic', clients: ['codex'] }),
-  ).toEqual([{ client: 'codex', status: 'configured' }]);
+  expect(await setup.apply({ mode: 'automatic', clients: ['codex'] })).toEqual([
+    { client: 'codex', status: 'configured' },
+  ]);
   expect(calls).toEqual(['start', 'local_mcp_apply_setup']);
   expect(invoke).toHaveBeenLastCalledWith('local_mcp_apply_setup', {
     choice: { mode: 'automatic', clients: ['codex'] },

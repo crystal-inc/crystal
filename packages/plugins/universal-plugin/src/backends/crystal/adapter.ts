@@ -269,7 +269,10 @@ export const crystalRichNodeToNeutral = (
   g: CrystalRichNode,
   onDegrade?: DegradeSink,
 ): RichNodeSnapshot => {
-  const omitted = (item: { programId: string }, kind: 'fill' | 'stroke' | 'effect'): void => {
+  const omitted = (
+    item: { programId: string },
+    kind: 'fill' | 'stroke' | 'effect',
+  ): void => {
     onDegrade?.({
       field: 'programItem',
       reason: `program ${kind} "${item.programId}" is omitted: programs are not exposed to plugins`,

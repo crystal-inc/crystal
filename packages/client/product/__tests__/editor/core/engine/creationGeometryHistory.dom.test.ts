@@ -272,7 +272,10 @@ it('settles completed and cancelled gestures as distinct reversible Hug changes'
   await f.finish('pointercancel', end);
   const cancelledChild = f.child();
   expect(cancelledChild.id).not.toBe(child.id);
-  expect(cancelledChild.components.transform).toMatchObject({ width: 62, height: 37 });
+  expect(cancelledChild.components.transform).toMatchObject({
+    width: 62,
+    height: 37,
+  });
   expect(f.doc.undo.undoStackLength).toBe(initial + 1);
   expect(f.graph.getNode('parent')!.components.transform).toMatchObject({
     width: 82,

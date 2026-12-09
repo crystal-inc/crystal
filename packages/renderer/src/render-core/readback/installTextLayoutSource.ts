@@ -115,7 +115,9 @@ export function installTextLayoutSource(
           occurrenceTransport,
           SYNC_TEXT_REQUEST_LIMITS,
           (bytes, revision) => {
-            const snapshot = decodeCanonicalLayoutSnapshot(bytes.slice().buffer);
+            const snapshot = decodeCanonicalLayoutSnapshot(
+              bytes.slice().buffer,
+            );
             return snapshot?.revision === revision
               ? { ...occurrence, layout: snapshot.layout }
               : null;

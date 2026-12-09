@@ -55,13 +55,19 @@ export function applyEditIntents(
   input: ApplyEditIntentsInput,
 ): readonly PlannedEditIntent[] {
   const outer = pendingSourceRoots.get(mutation);
-  const roots = outer ?? new Map<string, { readonly pageId: string; readonly nodeId: string }>();
+  const roots =
+    outer ??
+    new Map<string, { readonly pageId: string; readonly nodeId: string }>();
   if (!outer) pendingSourceRoots.set(mutation, roots);
   try {
     const graph = mutation.scene(input.pageId);
     const plans = planEditIntentsOrThrow(doc, graph, input);
     // Read before the write: whether a plan moves a source is a comparison.
-    const sourceWrites = componentSourceWritesOfPlans(input.pageId, graph, plans);
+    const sourceWrites = componentSourceWritesOfPlans(
+      input.pageId,
+      graph,
+      plans,
+    );
     applyPlannedEditIntents(graph, plans);
     for (const root of componentSourceScopeRoots(doc, sourceWrites))
       roots.set(`${root.pageId}\u0000${root.nodeId}`, root);
@@ -106,7 +112,9 @@ function planEditIntentsOrThrow(
       graph,
       components: doc.componentIndex,
       ...(input.readOnly === undefined ? {} : { readOnly: input.readOnly }),
-      ...(input.reevaluation === undefined ? {} : { reevaluation: input.reevaluation }),
+      ...(input.reevaluation === undefined
+        ? {}
+        : { reevaluation: input.reevaluation }),
     },
     input.intents,
   );
@@ -116,7 +124,10 @@ function planEditIntentsOrThrow(
   return result.plans;
 }
 
-function applyPlannedEditIntents(graph: SceneGraphLike, plans: readonly PlannedEditIntent[]): void {
+function applyPlannedEditIntents(
+  graph: SceneGraphLike,
+  plans: readonly PlannedEditIntent[],
+): void {
   graph.batchUpdate(() => {
     for (const plan of plans) applyPlannedEditIntent(graph, plan);
   });

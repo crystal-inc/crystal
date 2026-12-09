@@ -93,23 +93,38 @@ interface InvalidBasisCase {
 
 const invalidRotation = fc.oneof(
   fc.double({ min: 180, max: 1_080, noNaN: true, noDefaultInfinity: true }),
-  fc.double({ min: -1_080, max: -180.000_001, noNaN: true, noDefaultInfinity: true }),
-  fc.constantFrom(Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY),
+  fc.double({
+    min: -1_080,
+    max: -180.000_001,
+    noNaN: true,
+    noDefaultInfinity: true,
+  }),
+  fc.constantFrom(
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    Number.NEGATIVE_INFINITY,
+  ),
 );
 
 const invalidSkew = fc.oneof(
   fc.double({ min: 90, max: 180, noNaN: true, noDefaultInfinity: true }),
   fc.double({ min: -180, max: -90, noNaN: true, noDefaultInfinity: true }),
-  fc.constantFrom(Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY),
+  fc.constantFrom(
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    Number.NEGATIVE_INFINITY,
+  ),
 );
 
 const INVALID_BASIS: fc.Arbitrary<InvalidBasisCase> = fc.oneof(
-  fc.oneof(
-    fc.constant(undefined),
-    fc.constant(null),
-    fc.integer(),
-    fc.array(fc.integer(), { maxLength: 3 }),
-  ).map((raw) => ({ raw, fields: ['rotation', 'skew'] as const })),
+  fc
+    .oneof(
+      fc.constant(undefined),
+      fc.constant(null),
+      fc.integer(),
+      fc.array(fc.integer(), { maxLength: 3 }),
+    )
+    .map((raw) => ({ raw, fields: ['rotation', 'skew'] as const })),
   fc
     .record({ skew: fc.double({ min: -75, max: 75, noNaN: true }) })
     .map((raw) => ({ raw, fields: ['rotation'] as const })),
@@ -204,9 +219,11 @@ describe('canonical affine and scene persistence invariants', () => {
       expect(stored.rotation).toBeGreaterThanOrEqual(-180);
       expect(stored.rotation).toBeLessThan(180);
       expect(stored.rotation).toBe(manualSignedDegrees(authored.rotation));
-      expect(MATRIX_FIELDS.every((field) => Number.isFinite(transformAffine(stored)[field]))).toBe(
-        true,
-      );
+      expect(
+        MATRIX_FIELDS.every((field) =>
+          Number.isFinite(transformAffine(stored)[field]),
+        ),
+      ).toBe(true);
       expectMatrixClose(
         transformAffine(stored),
         independentTransformMatrix({
@@ -222,7 +239,11 @@ describe('canonical affine and scene persistence invariants', () => {
     ({ raw, fields }) => {
       const ydoc = new Y.Doc();
       const nodes = ydoc.getMap<Y.Map<unknown>>('nodes');
-      const graph = new SceneGraph(ydoc, nodes, 'scope-transform-invalid-basis-property');
+      const graph = new SceneGraph(
+        ydoc,
+        nodes,
+        'scope-transform-invalid-basis-property',
+      );
       const node = createNode('rect', {
         transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
       });
@@ -245,7 +266,8 @@ describe('canonical affine and scene persistence invariants', () => {
       }
 
       expectSceneBasisFields(
-        () => new SceneGraph(ydoc, nodes, 'scope-transform-invalid-basis-reopen'),
+        () =>
+          new SceneGraph(ydoc, nodes, 'scope-transform-invalid-basis-reopen'),
         fields,
       );
     },
@@ -257,7 +279,10 @@ describe('canonical affine and scene persistence invariants', () => {
 function membersOnlyScope(members: readonly TransformComponent[]): Scope {
   return {
     parentId: null,
-    members: members.map((transform, index) => ({ id: `m${index}`, transform })),
+    members: members.map((transform, index) => ({
+      id: `m${index}`,
+      transform,
+    })),
     carried: [],
     parentWorld: IDENTITY_AFFINE,
     bounds: { x: 0, y: 0, width: 0, height: 0 },
@@ -329,7 +354,10 @@ function premultiplied(
  */
 describe('a selected member is transformed exactly as the pre-multiplication did', () => {
   it.prop(
-    [canonicalAffine(), fc.array(storableTransform(), { minLength: 1, maxLength: 3 })],
+    [
+      canonicalAffine(),
+      fc.array(storableTransform(), { minLength: 1, maxLength: 3 }),
+    ],
     { numRuns: 200_000 },
   )(
     'agrees bit-for-bit on every field of every patch',
@@ -342,7 +370,10 @@ describe('a selected member is transformed exactly as the pre-multiplication did
         actual.size === expected.size &&
         [...expected].every(([id, want]) => {
           const got = actual.get(id);
-          return got !== undefined && PATCH_FIELDS.every((field) => Object.is(got[field], want[field]));
+          return (
+            got !== undefined &&
+            PATCH_FIELDS.every((field) => Object.is(got[field], want[field]))
+          );
         });
       expect(identical).toBe(true);
     },
@@ -380,7 +411,8 @@ function cornersInScope(
   box: TransformComponent,
 ): Point[] {
   let frame: Affine2D = IDENTITY_AFFINE;
-  for (const ancestor of chain) frame = concatAffine(frame, transformAffine(ancestor));
+  for (const ancestor of chain)
+    frame = concatAffine(frame, transformAffine(ancestor));
   const placed = concatAffine(frame, transformAffine(box));
   return [
     { x: 0, y: 0 },
@@ -406,45 +438,59 @@ function cornersInScope(
  */
 describe('a carried subtree lands exactly where the matrix sends it', () => {
   it.prop(
-    [scaleAboutPoint(), storableTransform(), fc.array(storableTransform(), { minLength: 1, maxLength: 3 })],
+    [
+      scaleAboutPoint(),
+      storableTransform(),
+      fc.array(storableTransform(), { minLength: 1, maxLength: 3 }),
+    ],
     { numRuns: 2_000 },
-  )('every carried box is the image of the box it started as', (matrix, container, carried) => {
-    const patches = applyScopeTransform(nestedScope(container, carried), matrix);
-    const containerBox = patches.get('container') as TransformComponent;
-    const carriedBoxes = carried.map(
-      (_, index) => patches.get(`carried${index}`) as TransformComponent,
-    );
-
-    // A composed matrix that decomposes onto the singular boundary cannot be
-    // rebuilt from box fields at all — the model refuses to store it. Such a
-    // scope is out of scope for this law, not a counterexample to it.
-    fc.pre(
-      [containerBox, ...carriedBoxes].every(
-        (box) => Math.abs(box.skew ?? 0) < 85 && box.width > 0 && box.height > 0,
-      ),
-    );
-
-    for (const [index, member] of carried.entries()) {
-      const before = index === 0 ? [container] : [container, ...carried.slice(0, index)];
-      const after =
-        index === 0 ? [containerBox] : [containerBox, ...carriedBoxes.slice(0, index)];
-
-      const landed = cornersInScope(after, carriedBoxes[index]!);
-      const wanted = cornersInScope(before, member).map((corner) =>
-        mapAffinePoint(matrix, corner),
+  )(
+    'every carried box is the image of the box it started as',
+    (matrix, container, carried) => {
+      const patches = applyScopeTransform(
+        nestedScope(container, carried),
+        matrix,
+      );
+      const containerBox = patches.get('container') as TransformComponent;
+      const carriedBoxes = carried.map(
+        (_, index) => patches.get(`carried${index}`) as TransformComponent,
       );
 
-      // Relative to the scope's own extent, so a member 500 units out is held to
-      // the same accuracy as one at the origin.
-      const scale = Math.max(
-        1,
-        ...wanted.flatMap((point) => [Math.abs(point.x), Math.abs(point.y)]),
+      // A composed matrix that decomposes onto the singular boundary cannot be
+      // rebuilt from box fields at all — the model refuses to store it. Such a
+      // scope is out of scope for this law, not a counterexample to it.
+      fc.pre(
+        [containerBox, ...carriedBoxes].every(
+          (box) =>
+            Math.abs(box.skew ?? 0) < 85 && box.width > 0 && box.height > 0,
+        ),
       );
-      for (const [corner, want] of wanted.entries()) {
-        expect(Math.hypot(landed[corner]!.x - want.x, landed[corner]!.y - want.y)).toBeLessThan(
-          scale * 1e-9,
+
+      for (const [index, member] of carried.entries()) {
+        const before =
+          index === 0 ? [container] : [container, ...carried.slice(0, index)];
+        const after =
+          index === 0
+            ? [containerBox]
+            : [containerBox, ...carriedBoxes.slice(0, index)];
+
+        const landed = cornersInScope(after, carriedBoxes[index]!);
+        const wanted = cornersInScope(before, member).map((corner) =>
+          mapAffinePoint(matrix, corner),
         );
+
+        // Relative to the scope's own extent, so a member 500 units out is held to
+        // the same accuracy as one at the origin.
+        const scale = Math.max(
+          1,
+          ...wanted.flatMap((point) => [Math.abs(point.x), Math.abs(point.y)]),
+        );
+        for (const [corner, want] of wanted.entries()) {
+          expect(
+            Math.hypot(landed[corner]!.x - want.x, landed[corner]!.y - want.y),
+          ).toBeLessThan(scale * 1e-9);
+        }
       }
-    }
-  });
+    },
+  );
 });

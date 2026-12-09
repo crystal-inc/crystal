@@ -89,7 +89,10 @@ const DEFAULTS: ResolvedStyle = {
  * else (incl. `normal`, `lighter`, sub-600 numerics) collapses to 400. An
  * unparseable value falls back to the inherited weight.
  */
-function normalizeFontWeight(raw: string | undefined, fallback: number): number {
+function normalizeFontWeight(
+  raw: string | undefined,
+  fallback: number,
+): number {
   if (raw === undefined) return fallback;
   const lower = raw.trim().toLowerCase();
   if (lower === 'bold' || lower === 'bolder') return 700;
@@ -100,7 +103,10 @@ function normalizeFontWeight(raw: string | undefined, fallback: number): number 
 }
 
 /** Normalize `font-style`: `italic`/`oblique` → italic, `normal` → normal. */
-function normalizeFontStyle(raw: string | undefined, fallback: FontStyle): FontStyle {
+function normalizeFontStyle(
+  raw: string | undefined,
+  fallback: FontStyle,
+): FontStyle {
   if (raw === undefined) return fallback;
   const lower = raw.trim().toLowerCase();
   if (lower === 'italic' || lower === 'oblique') return 'italic';
@@ -123,13 +129,24 @@ function n(v: string | undefined, fallback: number): number {
  * the comparison so consumers can keep their accepted-values set in
  * canonical lowercase form without worrying about input casing.
  */
-function pickEnum<T extends string>(raw: string, allowed: ReadonlySet<T>, fallback: T): T {
+function pickEnum<T extends string>(
+  raw: string,
+  allowed: ReadonlySet<T>,
+  fallback: T,
+): T {
   const lower = raw.toLowerCase() as T;
   return allowed.has(lower) ? lower : fallback;
 }
 
-const TEXT_ANCHORS: ReadonlySet<TextAnchor> = new Set(['start', 'middle', 'end']);
-const FILL_RULES: ReadonlySet<ResolvedStyle['fillRule']> = new Set(['nonzero', 'evenodd']);
+const TEXT_ANCHORS: ReadonlySet<TextAnchor> = new Set([
+  'start',
+  'middle',
+  'end',
+]);
+const FILL_RULES: ReadonlySet<ResolvedStyle['fillRule']> = new Set([
+  'nonzero',
+  'evenodd',
+]);
 
 /**
  * Resolve the style of one SVG element given its presentation attributes,
@@ -155,7 +172,10 @@ export function resolveStyle(
   // `color` follows the same inline > attr > stylesheet > inherited > default
   // precedence as the other slots — `pick` it so `style="color: red"` and
   // a `<style>.cls { color: red }` rule both seed `currentColor` correctly.
-  const currentColor = pick('color', inherited.currentColor ?? DEFAULTS.currentColor);
+  const currentColor = pick(
+    'color',
+    inherited.currentColor ?? DEFAULTS.currentColor,
+  );
 
   const textAnchor = pickEnum(
     pick('text-anchor', inherited.textAnchor ?? DEFAULTS.textAnchor),
@@ -172,7 +192,9 @@ export function resolveStyle(
     fill: pick('fill', inherited.fill ?? DEFAULTS.fill),
     stroke: pick('stroke', inherited.stroke ?? DEFAULTS.stroke),
     strokeWidth: n(
-      inline['stroke-width'] ?? attrs['stroke-width'] ?? stylesheet['stroke-width'],
+      inline['stroke-width'] ??
+        attrs['stroke-width'] ??
+        stylesheet['stroke-width'],
       inherited.strokeWidth ?? DEFAULTS.strokeWidth,
     ),
     fillRule,
@@ -181,11 +203,15 @@ export function resolveStyle(
       inherited.opacity ?? DEFAULTS.opacity,
     ),
     fillOpacity: n(
-      inline['fill-opacity'] ?? attrs['fill-opacity'] ?? stylesheet['fill-opacity'],
+      inline['fill-opacity'] ??
+        attrs['fill-opacity'] ??
+        stylesheet['fill-opacity'],
       inherited.fillOpacity ?? DEFAULTS.fillOpacity,
     ),
     strokeOpacity: n(
-      inline['stroke-opacity'] ?? attrs['stroke-opacity'] ?? stylesheet['stroke-opacity'],
+      inline['stroke-opacity'] ??
+        attrs['stroke-opacity'] ??
+        stylesheet['stroke-opacity'],
       inherited.strokeOpacity ?? DEFAULTS.strokeOpacity,
     ),
     currentColor,
@@ -194,7 +220,9 @@ export function resolveStyle(
     // inherited value is already cleaned by an earlier resolveStyle call,
     // so we don't double-process; we only parse the raw attribute.
     fontFamily: parseFontFamily(
-      inline['font-family'] ?? attrs['font-family'] ?? stylesheet['font-family'],
+      inline['font-family'] ??
+        attrs['font-family'] ??
+        stylesheet['font-family'],
       inherited.fontFamily ?? DEFAULTS.fontFamily,
     ),
     fontSize:
@@ -205,7 +233,9 @@ export function resolveStyle(
         ),
       ) ?? DEFAULT_TEXT_FONT_SIZE,
     fontWeight: normalizeFontWeight(
-      inline['font-weight'] ?? attrs['font-weight'] ?? stylesheet['font-weight'],
+      inline['font-weight'] ??
+        attrs['font-weight'] ??
+        stylesheet['font-weight'],
       inherited.fontWeight ?? DEFAULTS.fontWeight,
     ),
     fontStyle: normalizeFontStyle(

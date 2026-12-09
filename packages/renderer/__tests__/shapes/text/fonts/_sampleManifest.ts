@@ -57,7 +57,8 @@ export const BUILTIN_SAMPLE_MANIFEST: FontManifest = {
       weights: [400, 700],
       hasItalic: true,
       variable: false,
-      urlTemplate: 'https://fonts.example.invalid/georgia/{weight}-{style}.woff2',
+      urlTemplate:
+        'https://fonts.example.invalid/georgia/{weight}-{style}.woff2',
       approxBytes: 90_000,
     },
     {

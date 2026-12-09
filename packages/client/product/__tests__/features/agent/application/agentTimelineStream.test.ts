@@ -168,7 +168,11 @@ describe('agent timeline stream', () => {
       createdAt: '2026-10-01T10:00:00.000Z',
     };
     const start = event(1, { kind: 'turn.started', ordinal: 1 });
-    const readyAgain = { ...ready, seq: 1, createdAt: '2026-10-01T10:00:01.000Z' };
+    const readyAgain = {
+      ...ready,
+      seq: 1,
+      createdAt: '2026-10-01T10:00:01.000Z',
+    };
     let release!: () => void;
     const held = new Promise<void>((resolve) => {
       release = resolve;
@@ -296,7 +300,11 @@ describe('agent timeline stream', () => {
     const open = vi.fn<OpenAgentEvents>(async () =>
       (async function* () {
         yield event(1, { kind: 'turn.started', ordinal: 1 });
-        yield event(2, { kind: 'message.completed', step: 0, text: 'Expired answer' });
+        yield event(2, {
+          kind: 'message.completed',
+          step: 0,
+          text: 'Expired answer',
+        });
         throw new ORPCError('AGENT_NOT_FOUND', { status: 404 });
       })(),
     );

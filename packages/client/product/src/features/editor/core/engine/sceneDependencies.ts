@@ -72,7 +72,10 @@ export function collectSceneTargetDependencies(
       const node = graph.getNode(target.nodeId);
       // Covered by its root alone: walking the members would cost every
       // reader the whole subtree on each collection.
-      if (node?.components.children || graph.getChildIds(target.nodeId).length) {
+      if (
+        node?.components.children ||
+        graph.getChildIds(target.nodeId).length
+      ) {
         dependencies.subtreeRoots.add(target.nodeId);
         dependencies.structureSubtrees.add(target.nodeId);
       }
@@ -213,7 +216,9 @@ export function isComponentChangeAffected(
       isSceneChangeAffected(
         graph,
         covered,
-        doc.componentRegistry.affectedInstances(change).map(({ nodeId }) => nodeId),
+        doc.componentRegistry
+          .affectedInstances(change)
+          .map(({ nodeId }) => nodeId),
       )
     )
       return true;

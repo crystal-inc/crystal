@@ -35,7 +35,9 @@ export function startOpenLoopWriteClock(
 ) {
   const { periodMs, writes, run } = options;
   if (!(periodMs > 0) || !Number.isInteger(writes) || writes < 1)
-    throw new Error(`Invalid write clock: ${writes} writes every ${periodMs} ms`);
+    throw new Error(
+      `Invalid write clock: ${writes} writes every ${periodMs} ms`,
+    );
   const start = timers.now();
   const records: WriteRecord[] = [];
   const queue: WriteRecord[] = [];
@@ -75,7 +77,10 @@ export function startOpenLoopWriteClock(
   const release = () => {
     timer = undefined;
     if (stopped) return;
-    const due = Math.min(writes - 1, Math.floor((timers.now() - start) / periodMs));
+    const due = Math.min(
+      writes - 1,
+      Math.floor((timers.now() - start) / periodMs),
+    );
     while (records.length <= due) {
       const index = records.length;
       const record: WriteRecord = {
@@ -87,7 +92,10 @@ export function startOpenLoopWriteClock(
       queue.push(record);
     }
     if (records.length < writes)
-      timer = timers.setTimer(release, start + records.length * periodMs - timers.now());
+      timer = timers.setTimer(
+        release,
+        start + records.length * periodMs - timers.now(),
+      );
     drain().catch(fail);
   };
   function stop() {

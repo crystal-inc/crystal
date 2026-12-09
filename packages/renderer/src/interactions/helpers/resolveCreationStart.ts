@@ -25,9 +25,14 @@ export function resolveCreationStart(
   const threshold = getObjectSnapThreshold(context.state.getViewport());
   const accepts = (parent: BaseNode, effectiveGraph: typeof insertionGraph) =>
     canAcceptChildInGraph(effectiveGraph, parent, child);
-  const containingParentId = findCanvasInsertionTarget(context, insertionGraph, rawStart, {
-    accepts,
-  });
+  const containingParentId = findCanvasInsertionTarget(
+    context,
+    insertionGraph,
+    rawStart,
+    {
+      accepts,
+    },
+  );
   const parentId =
     containingParentId ??
     findCanvasInsertionTarget(context, insertionGraph, rawStart, {

@@ -1,13 +1,13 @@
-pub mod file_previews;
-mod file_opening;
-mod video_poster;
 pub mod downloads;
+mod editor_diagnostics;
+mod file_opening;
+pub mod file_previews;
 pub mod node_runtime;
-pub mod provider_tools;
-pub mod setup;
 mod process;
 mod protocol;
-mod editor_diagnostics;
+pub mod provider_tools;
+pub mod setup;
+mod video_poster;
 
 pub use process::LocalAiProcessState;
 pub(crate) use process::{stop_child, verify_manifest};
@@ -31,19 +31,36 @@ pub fn local_ai_bundled(bundle: State<'_, LocalAiBundle>) -> bool {
     bundle.0
 }
 
-async fn expect_kind(state: &LocalAiProcessState, payload: Value, expected: &str) -> Result<Value, String> {
+async fn expect_kind(
+    state: &LocalAiProcessState,
+    payload: Value,
+    expected: &str,
+) -> Result<Value, String> {
     let result = state.request(payload).await?;
-    if result["kind"] != expected { return Err("LOCAL_AI_INVALID_RESPONSE".into()); }
+    if result["kind"] != expected {
+        return Err("LOCAL_AI_INVALID_RESPONSE".into());
+    }
     Ok(result)
 }
 
 #[tauri::command]
-pub async fn local_ai_bind_principal(files: State<'_, file_previews::FilePreviewState>, principal_id: Option<String>, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
+pub async fn local_ai_bind_principal(
+    files: State<'_, file_previews::FilePreviewState>,
+    principal_id: Option<String>,
+    state: State<'_, LocalAiProcessState>,
+) -> Result<(), String> {
     if let Some(id) = &principal_id {
-        if id.is_empty() || id.len() > 512 { return Err("LOCAL_AI_INVALID_PRINCIPAL".into()); }
+        if id.is_empty() || id.len() > 512 {
+            return Err("LOCAL_AI_INVALID_PRINCIPAL".into());
+        }
     }
     files.bind(principal_id.as_deref());
-    expect_kind(&state, json!({"kind":"bind-principal","principalId":principal_id}), "ok").await?;
+    expect_kind(
+        &state,
+        json!({"kind":"bind-principal","principalId":principal_id}),
+        "ok",
+    )
+    .await?;
     state.note_principal(principal_id);
     Ok(())
 }
@@ -51,52 +68,102 @@ pub async fn local_ai_bind_principal(files: State<'_, file_previews::FilePreview
 #[tauri::command]
 pub async fn local_ai_device_id(state: State<'_, LocalAiProcessState>) -> Result<String, String> {
     let result = expect_kind(&state, json!({"kind":"device-identity"}), "identity").await?;
-    result["deviceId"].as_str().map(str::to_owned).ok_or("LOCAL_AI_INVALID_IDENTITY".into())
+    result["deviceId"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or("LOCAL_AI_INVALID_IDENTITY".into())
 }
 
 #[tauri::command]
 pub async fn local_ai_public_key(state: State<'_, LocalAiProcessState>) -> Result<String, String> {
     let result = expect_kind(&state, json!({"kind":"device-identity"}), "identity").await?;
-    result["publicKey"].as_str().map(str::to_owned).ok_or("LOCAL_AI_INVALID_IDENTITY".into())
+    result["publicKey"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or("LOCAL_AI_INVALID_IDENTITY".into())
 }
 
 #[tauri::command]
-pub async fn local_ai_sign_challenge(bytes: String, state: State<'_, LocalAiProcessState>) -> Result<String, String> {
-    if bytes.is_empty() || bytes.len() > 8192 { return Err("LOCAL_AI_INVALID_CHALLENGE".into()); }
-    let result = expect_kind(&state, json!({"kind":"sign-challenge","bytes":bytes}), "signature").await?;
-    result["signature"].as_str().map(str::to_owned).ok_or("LOCAL_AI_INVALID_SIGNATURE".into())
+pub async fn local_ai_sign_challenge(
+    bytes: String,
+    state: State<'_, LocalAiProcessState>,
+) -> Result<String, String> {
+    if bytes.is_empty() || bytes.len() > 8192 {
+        return Err("LOCAL_AI_INVALID_CHALLENGE".into());
+    }
+    let result = expect_kind(
+        &state,
+        json!({"kind":"sign-challenge","bytes":bytes}),
+        "signature",
+    )
+    .await?;
+    result["signature"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or("LOCAL_AI_INVALID_SIGNATURE".into())
 }
 
 #[tauri::command]
-pub async fn local_ai_discover(provider: Option<provider_tools::Provider>, state: State<'_, LocalAiProcessState>) -> Result<Value, String> {
+pub async fn local_ai_discover(
+    provider: Option<provider_tools::Provider>,
+    state: State<'_, LocalAiProcessState>,
+) -> Result<Value, String> {
     let mut payload = json!({"kind":"discover"});
-    if let Some(provider) = provider { payload["provider"] = serde_json::to_value(provider).map_err(|_| "LOCAL_AI_UNKNOWN_PROVIDER")?; }
+    if let Some(provider) = provider {
+        payload["provider"] =
+            serde_json::to_value(provider).map_err(|_| "LOCAL_AI_UNKNOWN_PROVIDER")?;
+    }
     Ok(expect_kind(&state, payload, "discovered").await?["discovery"].clone())
 }
 
 #[tauri::command]
-pub async fn local_ai_execute(assignment: Value, request_id: String, channel: Channel<Value>, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
+pub async fn local_ai_execute(
+    assignment: Value,
+    request_id: String,
+    channel: Channel<Value>,
+    state: State<'_, LocalAiProcessState>,
+) -> Result<(), String> {
     state.execute(request_id, assignment, channel).await
 }
 
 /// One request to the on-device design agent's RPC contract. Every frame of the answer
 /// (`agent-rpc-head`, chunks, then `agent-rpc-end` or `error`) goes to `channel`.
 #[tauri::command]
-pub async fn local_agent_rpc(request: Value, request_id: String, channel: Channel<Value>, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
-    if request["kind"] != "agent-rpc" { return Err("LOCAL_AGENT_INVALID_REQUEST".into()); }
+pub async fn local_agent_rpc(
+    request: Value,
+    request_id: String,
+    channel: Channel<Value>,
+    state: State<'_, LocalAiProcessState>,
+) -> Result<(), String> {
+    if request["kind"] != "agent-rpc" {
+        return Err("LOCAL_AGENT_INVALID_REQUEST".into());
+    }
     state.agent_rpc(request_id, request, channel).await
 }
 
 #[tauri::command]
-pub async fn local_agent_rpc_cancel(request_id: String, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
-    if request_id.is_empty() || request_id.len() > 512 { return Err("LOCAL_AI_INVALID_REQUEST_ID".into()); }
-    expect_kind(&state, json!({"kind":"agent-rpc-cancel","requestId":request_id}), "ok").await?;
+pub async fn local_agent_rpc_cancel(
+    request_id: String,
+    state: State<'_, LocalAiProcessState>,
+) -> Result<(), String> {
+    if request_id.is_empty() || request_id.len() > 512 {
+        return Err("LOCAL_AI_INVALID_REQUEST_ID".into());
+    }
+    expect_kind(
+        &state,
+        json!({"kind":"agent-rpc-cancel","requestId":request_id}),
+        "ok",
+    )
+    .await?;
     Ok(())
 }
 
 /// The frames the editor sends about its document replicas.
 fn is_document_frame(kind: Option<&str>) -> bool {
-    matches!(kind, Some("document-open" | "document-update" | "document-sync" | "document-close"))
+    matches!(
+        kind,
+        Some("document-open" | "document-update" | "document-sync" | "document-close")
+    )
 }
 
 /// Mirrors the editor's replica of a document into the helper. Answers the helper's own
@@ -125,15 +192,27 @@ pub async fn local_agent_document(
 /// The agent's writes into open documents, until `document-subscription-end` or `error`.
 /// A newer subscription replaces this one.
 #[tauri::command]
-pub async fn local_agent_document_subscribe(channel: Channel<Value>, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
+pub async fn local_agent_document_subscribe(
+    channel: Channel<Value>,
+    state: State<'_, LocalAiProcessState>,
+) -> Result<(), String> {
     let request_id = state.request_id();
-    state.stream(request_id, json!({"kind":"document-subscribe"}), channel).await
+    state
+        .stream(request_id, json!({"kind":"document-subscribe"}), channel)
+        .await
 }
 
 #[tauri::command]
-pub async fn local_ai_browser_response(webview: tauri::Webview, request_token: String, result: Option<Value>, error: Option<String>, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
+pub async fn local_ai_browser_response(
+    webview: tauri::Webview,
+    request_token: String,
+    result: Option<Value>,
+    error: Option<String>,
+    state: State<'_, LocalAiProcessState>,
+) -> Result<(), String> {
     crate::browser::trusted_caller(&webview)?;
-    if request_token.is_empty() || request_token.len() > 512 || result.is_some() == error.is_some() {
+    if request_token.is_empty() || request_token.len() > 512 || result.is_some() == error.is_some()
+    {
         return Err("LOCAL_AI_INVALID_BROWSER_RESPONSE".into());
     }
     expect_kind(&state, json!({"kind":"browser-response","requestToken":request_token,"result":result,"error":error}), "ok").await?;
@@ -145,7 +224,10 @@ fn named_editor_response(
     body: &Value,
 ) -> Result<(String, Option<String>, process::EditorAnswer, Vec<u8>), String> {
     const INVALID: &str = "LOCAL_AGENT_INVALID_EDITOR_RESPONSE";
-    let token = body.get("requestToken").and_then(Value::as_str).ok_or(INVALID)?;
+    let token = body
+        .get("requestToken")
+        .and_then(Value::as_str)
+        .ok_or(INVALID)?;
     let library_id = match body.get("libraryId") {
         None | Some(Value::Null) => None,
         Some(value) => Some(value.as_str().ok_or(INVALID)?.to_owned()),
@@ -164,13 +246,23 @@ fn named_editor_response(
 /// The editor's one answer to an `editor-request`. Raw JSON preserves the
 /// fast path for a whole-document result while the dev bridge accepts named args.
 #[tauri::command]
-pub async fn local_agent_editor_response(webview: tauri::Webview, request: tauri::ipc::Request<'_>, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
+pub async fn local_agent_editor_response(
+    webview: tauri::Webview,
+    request: tauri::ipc::Request<'_>,
+    state: State<'_, LocalAiProcessState>,
+) -> Result<(), String> {
     crate::browser::trusted_caller(&webview)?;
     let (token, library_id, answer, json) = match request.body() {
         tauri::ipc::InvokeBody::Json(body) => named_editor_response(body)?,
         tauri::ipc::InvokeBody::Raw(json) => {
-            let header = |name: &str| request.headers().get(name).and_then(|value| value.to_str().ok());
-            let token = header("x-crystal-request-token").ok_or("LOCAL_AGENT_INVALID_EDITOR_RESPONSE_TOKEN")?;
+            let header = |name: &str| {
+                request
+                    .headers()
+                    .get(name)
+                    .and_then(|value| value.to_str().ok())
+            };
+            let token = header("x-crystal-request-token")
+                .ok_or("LOCAL_AGENT_INVALID_EDITOR_RESPONSE_TOKEN")?;
             let library_id = header("x-crystal-library-id").map(str::to_owned);
             let answer = match header("x-crystal-answer") {
                 Some("result") => process::EditorAnswer::Result,
@@ -181,50 +273,97 @@ pub async fn local_agent_editor_response(webview: tauri::Webview, request: tauri
         }
     };
     state.editor_response_entered(&token);
-    let result = state.editor_response(token, library_id, answer, json).await?;
-    if result["kind"] != "ok" { return Err("LOCAL_AI_INVALID_RESPONSE".into()); }
+    let result = state
+        .editor_response(token, library_id, answer, json)
+        .await?;
+    if result["kind"] != "ok" {
+        return Err("LOCAL_AI_INVALID_RESPONSE".into());
+    }
     Ok(())
 }
 
 /// Failure/slow-only observations; never starts or waits for the helper/provider.
 #[tauri::command]
-pub fn local_agent_editor_diagnostic(webview: tauri::Webview, diagnostic: Value, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
+pub fn local_agent_editor_diagnostic(
+    webview: tauri::Webview,
+    diagnostic: Value,
+    state: State<'_, LocalAiProcessState>,
+) -> Result<(), String> {
     crate::browser::trusted_caller(&webview)?;
     let diagnostic = editor_diagnostics::validated(diagnostic)?;
     state.editor_observation(&diagnostic);
     if diagnostic["phase"] != "webview-received" && diagnostic["phase"] != "work-stage" {
-        eprintln!("{}", json!({"source":"crystal.editor-request-native","diagnostic":diagnostic}));
+        eprintln!(
+            "{}",
+            json!({"source":"crystal.editor-request-native","diagnostic":diagnostic})
+        );
     }
     Ok(())
 }
 
 #[tauri::command]
-pub async fn local_ai_cancel(fence: Value, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
+pub async fn local_ai_cancel(
+    fence: Value,
+    state: State<'_, LocalAiProcessState>,
+) -> Result<(), String> {
     expect_kind(&state, json!({"kind":"cancel","fence":fence}), "ok").await?;
     Ok(())
 }
 
 #[tauri::command]
-pub async fn local_ai_acknowledge(fence: Value, sequence: u64, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
-    expect_kind(&state, json!({"kind":"acknowledge","fence":fence,"sequence":sequence}), "ok").await?;
+pub async fn local_ai_acknowledge(
+    fence: Value,
+    sequence: u64,
+    state: State<'_, LocalAiProcessState>,
+) -> Result<(), String> {
+    expect_kind(
+        &state,
+        json!({"kind":"acknowledge","fence":fence,"sequence":sequence}),
+        "ok",
+    )
+    .await?;
     Ok(())
 }
 
 #[tauri::command]
-pub async fn local_ai_status(fence: Value, state: State<'_, LocalAiProcessState>) -> Result<Value, String> {
-    Ok(expect_kind(&state, json!({"kind":"status","fence":fence}), "assignment-status").await?["status"].clone())
+pub async fn local_ai_status(
+    fence: Value,
+    state: State<'_, LocalAiProcessState>,
+) -> Result<Value, String> {
+    Ok(expect_kind(
+        &state,
+        json!({"kind":"status","fence":fence}),
+        "assignment-status",
+    )
+    .await?["status"]
+        .clone())
 }
 
 #[tauri::command]
-pub async fn local_ai_dispose(files: State<'_, file_previews::FilePreviewState>, state: State<'_, LocalAiProcessState>) -> Result<(), String> {
+pub async fn local_ai_dispose(
+    files: State<'_, file_previews::FilePreviewState>,
+    state: State<'_, LocalAiProcessState>,
+) -> Result<(), String> {
     files.bind(None);
     state.shutdown_async().await
 }
 
 #[tauri::command]
-pub async fn local_ai_connect_provider(provider: String, request: Value, state: State<'_, LocalAiProcessState>) -> Result<Value, String> {
-    if provider != "codex" && provider != "claude" { return Err("LOCAL_AI_UNKNOWN_PROVIDER".into()); }
-    Ok(expect_kind(&state, json!({"kind":"provider-connect","provider":provider,"request":request}), "provider-connection").await?["result"].clone())
+pub async fn local_ai_connect_provider(
+    provider: String,
+    request: Value,
+    state: State<'_, LocalAiProcessState>,
+) -> Result<Value, String> {
+    if provider != "codex" && provider != "claude" {
+        return Err("LOCAL_AI_UNKNOWN_PROVIDER".into());
+    }
+    Ok(expect_kind(
+        &state,
+        json!({"kind":"provider-connect","provider":provider,"request":request}),
+        "provider-connection",
+    )
+    .await?["result"]
+        .clone())
 }
 
 /// Full startup may discover this machine's provider credentials.
@@ -247,42 +386,79 @@ pub fn start_auth_discovery(app: &tauri::AppHandle) {
 
 /// Creates ordinary filesystem projects through the local helper, never the API.
 #[tauri::command]
-pub async fn local_project_create(name: Option<String>, directory: Option<String>, state: State<'_, LocalAiProcessState>) -> Result<Value, String> {
-    if name.as_ref().is_some_and(|value| value.is_empty() || value.len() > 64 ||
-        !value.as_bytes()[0].is_ascii_lowercase() && !value.as_bytes()[0].is_ascii_digit() ||
-        !value.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')) ||
-       directory.as_ref().is_some_and(|value| value.is_empty() || value.len() > 4096) {
+pub async fn local_project_create(
+    name: Option<String>,
+    directory: Option<String>,
+    state: State<'_, LocalAiProcessState>,
+) -> Result<Value, String> {
+    if name.as_ref().is_some_and(|value| {
+        value.is_empty()
+            || value.len() > 64
+            || !value.as_bytes()[0].is_ascii_lowercase() && !value.as_bytes()[0].is_ascii_digit()
+            || !value
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    }) || directory
+        .as_ref()
+        .is_some_and(|value| value.is_empty() || value.len() > 4096)
+    {
         return Err("LOCAL_PROJECT_INVALID_DESTINATION".into());
     }
     let mut payload = json!({"kind":"local-project-create"});
-    if let Some(name) = name { payload["name"] = Value::String(name); }
-    if let Some(directory) = directory { payload["directory"] = Value::String(directory); }
+    if let Some(name) = name {
+        payload["name"] = Value::String(name);
+    }
+    if let Some(directory) = directory {
+        payload["directory"] = Value::String(directory);
+    }
     let result = state.request(payload).await?;
     if result["kind"] == "local-project-error" {
         let code = result["code"].as_str().unwrap_or("STORAGE_FAILED");
         return Err(format!("LOCAL_PROJECT_{code}"));
     }
-    if result["kind"] != "local-project-created" { return Err("LOCAL_AI_INVALID_RESPONSE".into()); }
+    if result["kind"] != "local-project-created" {
+        return Err("LOCAL_AI_INVALID_RESPONSE".into());
+    }
     Ok(result["project"].clone())
 }
 
 /// Local filesystem operations are dispatched only through the authenticated helper.
 #[tauri::command]
-pub async fn local_code_project(workspace_id: String, input: Value, operation_id: String, state: State<'_, LocalAiProcessState>) -> Result<Value, String> {
-    if workspace_id.is_empty() || workspace_id.len() > 512 || operation_id.is_empty() || operation_id.len() > 512 {
+pub async fn local_code_project(
+    workspace_id: String,
+    input: Value,
+    operation_id: String,
+    state: State<'_, LocalAiProcessState>,
+) -> Result<Value, String> {
+    if workspace_id.is_empty()
+        || workspace_id.len() > 512
+        || operation_id.is_empty()
+        || operation_id.len() > 512
+    {
         return Err("invalid-arguments: invalid project invocation".into());
     }
     let result = state.request(json!({"kind":"code-project", "workspaceId":workspace_id, "input":input, "operationId":operation_id})).await?;
     if result["kind"] == "code-project-error" {
-        return Err(result["message"].as_str().unwrap_or("storage-failed: local project request failed").into());
+        return Err(result["message"]
+            .as_str()
+            .unwrap_or("storage-failed: local project request failed")
+            .into());
     }
-    if result["kind"] != "code-project-result" { return Err("LOCAL_AI_INVALID_RESPONSE".into()); }
+    if result["kind"] != "code-project-result" {
+        return Err("LOCAL_AI_INVALID_RESPONSE".into());
+    }
     Ok(result["result"].clone())
 }
 
 /// Only the product can register picker grants. The helper owns account grants and workspace roots.
 #[tauri::command]
-pub async fn local_ai_file(files: State<'_, file_previews::FilePreviewState>, app: tauri::AppHandle, webview: tauri::Webview, request: Value, state: State<'_, LocalAiProcessState>) -> Result<Value, String> {
+pub async fn local_ai_file(
+    files: State<'_, file_previews::FilePreviewState>,
+    app: tauri::AppHandle,
+    webview: tauri::Webview,
+    request: Value,
+    state: State<'_, LocalAiProcessState>,
+) -> Result<Value, String> {
     use tauri_plugin_fs::FsExt;
     use tauri_plugin_opener::OpenerExt;
     crate::browser::trusted_caller(&webview)?;
@@ -292,20 +468,35 @@ pub async fn local_ai_file(files: State<'_, file_previews::FilePreviewState>, ap
         return Err("LOCAL_AI_FILE_NOT_SELECTED".into());
     }
     let epoch = files.epoch().ok_or("LOCAL_AI_UNAUTHORIZED")?;
-    let result = expect_kind(&state, json!({"kind":"local-file", "request":request}), "local-file-result").await?;
+    let result = expect_kind(
+        &state,
+        json!({"kind":"local-file", "request":request}),
+        "local-file-result",
+    )
+    .await?;
     let file = &result["file"];
-    if file.is_null() { return Ok(Value::Null); }
+    if file.is_null() {
+        return Ok(Value::Null);
+    }
     let validated = file["path"].as_str().ok_or("LOCAL_AI_INVALID_FILE")?;
     let media_type = file["mediaType"].as_str().ok_or("LOCAL_AI_INVALID_FILE")?;
     if media_type == "inode/directory" {
-        if action == "open" { return Err("LOCAL_AI_DIRECTORY_CONTEXT_ONLY".into()); }
+        if action == "open" {
+            return Err("LOCAL_AI_DIRECTORY_CONTEXT_ONLY".into());
+        }
         return Ok(json!({ "file": file, "canOpenExternally": false }));
     }
-    let token = files.grant(epoch, validated.into(), media_type.into()).ok_or("LOCAL_AI_FILE_SCOPE")?;
+    let token = files
+        .grant(epoch, validated.into(), media_type.into())
+        .ok_or("LOCAL_AI_FILE_SCOPE")?;
     let can_open_externally = file_opening::can_open(std::path::Path::new(validated));
     if action == "open" {
-        if !can_open_externally { return Err("LOCAL_AI_FILE_NO_APPLICATION".into()); }
-        app.opener().open_path(validated, None::<&str>).map_err(|_| "LOCAL_AI_FILE_OPEN")?;
+        if !can_open_externally {
+            return Err("LOCAL_AI_FILE_NO_APPLICATION".into());
+        }
+        app.opener()
+            .open_path(validated, None::<&str>)
+            .map_err(|_| "LOCAL_AI_FILE_OPEN")?;
     }
     Ok(json!({ "file": file, "token": token, "canOpenExternally": can_open_externally }))
 }
@@ -314,7 +505,12 @@ pub async fn local_ai_file(files: State<'_, file_previews::FilePreviewState>, ap
 mod tests {
     #[test]
     fn document_commands_carry_only_replica_frames() {
-        for kind in ["document-open", "document-update", "document-sync", "document-close"] {
+        for kind in [
+            "document-open",
+            "document-update",
+            "document-sync",
+            "document-close",
+        ] {
             assert!(super::is_document_frame(Some(kind)), "{kind}");
         }
         for kind in ["document-subscribe", "agent-rpc", "bind-principal"] {
@@ -343,8 +539,17 @@ mod tests {
             frame("t-1", Some("lib"), EditorAnswer::Error, &error.to_string()).unwrap()["payload"],
             json!({"kind":"editor-response","requestToken":"t-1","libraryId":"lib","result":null,"error":error}),
         );
-        for (token, text) in [("t", "null"), ("t", ""), ("t", "{\"a\":1} {"), ("t", "{\"a\":"), ("", "{}")] {
-            assert!(frame(token, None, EditorAnswer::Result, text).is_err(), "{token:?} {text:?}");
+        for (token, text) in [
+            ("t", "null"),
+            ("t", ""),
+            ("t", "{\"a\":1} {"),
+            ("t", "{\"a\":"),
+            ("", "{}"),
+        ] {
+            assert!(
+                frame(token, None, EditorAnswer::Result, text).is_err(),
+                "{token:?} {text:?}"
+            );
         }
         assert!(frame(&"x".repeat(513), None, EditorAnswer::Result, "{}").is_err());
         // A raw line break between tokens would end the helper's frame early.
@@ -367,7 +572,8 @@ mod tests {
             "error": {"code": "failed", "detail": "line one\nline two"},
         });
         let (token, library, answer, bytes) = named_editor_response(&body).unwrap();
-        let (_, sent) = editor_response_frame("r", &token, library.as_deref(), answer, &bytes).unwrap();
+        let (_, sent) =
+            editor_response_frame("r", &token, library.as_deref(), answer, &bytes).unwrap();
         let frame = serde_json::from_slice::<Value>(&sent).unwrap();
         assert_eq!(frame["payload"]["requestToken"], body["requestToken"]);
         assert_eq!(frame["payload"]["libraryId"], body["libraryId"]);
@@ -387,7 +593,8 @@ mod tests {
         // A 24 MiB PNG (the contract's cap) is ~32 MiB of base64, well under the frame cap.
         let png = "A".repeat(32 * 1024 * 1024);
         let text = json!({"op":"render","ok":true,"pngBase64":png}).to_string();
-        let (_, frame) = editor_response_frame("r", "t", None, EditorAnswer::Result, text.as_bytes()).unwrap();
+        let (_, frame) =
+            editor_response_frame("r", "t", None, EditorAnswer::Result, text.as_bytes()).unwrap();
         assert!(frame.len() < super::protocol::MAX_FRAME_BYTES);
     }
 }

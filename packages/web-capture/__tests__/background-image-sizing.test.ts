@@ -202,10 +202,16 @@ it('rasterizes unrepresentable multilayer backgrounds and keeps each foreground 
       { id: 'pixels', size: '400px 200px', text: 'Pixel text' },
       { id: 'percent', size: '50% auto', text: 'Percent text' },
     ];
-    await page.setContent(`<body>${examples.map(({ id, size, text }) => `
+    await page.setContent(
+      `<body>${examples
+        .map(
+          ({ id, size, text }) => `
       <div id="${id}" style="width:100px;height:50px;background-image:url('${data}'),linear-gradient(red,blue);background-size:${size},auto;background-position:20px 10px,0% 0%">
         <span>${text}</span>
-      </div>`).join('')}</body>`);
+      </div>`,
+        )
+        .join('')}</body>`,
+    );
     const regions: VisualRegionRequest[] = [];
     const out = await extractPageLayers(
       playwrightTestHost(page, undefined, {

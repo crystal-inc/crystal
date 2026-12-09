@@ -1,12 +1,12 @@
 import {
   directEvalPageRuntimeScript,
   type NativePageRuntimeOperation,
-} from "./pageRuntime.ts";
+} from './pageRuntime.ts';
 
 export const MAC2_NATIVE_RUNTIME_PORT = 4445;
 
-const STATUS_PATH = "/status";
-const DIRECT_EVAL_PATH = "/wdio/eval";
+const STATUS_PATH = '/status';
+const DIRECT_EVAL_PATH = '/wdio/eval';
 const DEFAULT_COMMAND_TIMEOUT_MS = 30_000;
 const DEFAULT_READINESS_TIMEOUT_MS = 10_000;
 const DEFAULT_POLL_INTERVAL_MS = 50;
@@ -27,17 +27,17 @@ export interface NativeRuntimeDirectEvalClientOptions {
 type UnknownRecord = Readonly<Record<string, unknown>>;
 
 function isRecord(value: unknown): value is UnknownRecord {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function normalizedBaseUrl(value: string): string {
   const url = new URL(value);
-  if (url.protocol !== "http:" && url.protocol !== "https:") {
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
     throw new Error(
       `Native E2E runtime side-channel requires an HTTP(S) URL; received ${JSON.stringify(value)}`,
     );
   }
-  if (url.pathname !== "/" || url.search !== "" || url.hash !== "") {
+  if (url.pathname !== '/' || url.search !== '' || url.hash !== '') {
     throw new Error(
       `Native E2E runtime side-channel base URL cannot contain a path, query, or fragment; received ${JSON.stringify(value)}`,
     );
@@ -67,7 +67,7 @@ async function responseJson(
   }
   if (!response.ok) {
     const detail =
-      isRecord(value) && typeof value.error === "string"
+      isRecord(value) && typeof value.error === 'string'
         ? value.error
         : `${response.status} ${response.statusText}`;
     throw new Error(
@@ -85,18 +85,18 @@ function isReadyStatus(value: unknown): boolean {
 function directEvalResult(value: unknown): unknown {
   if (!isRecord(value)) {
     throw new Error(
-      "Native E2E runtime side-channel direct-eval returned an invalid response",
+      'Native E2E runtime side-channel direct-eval returned an invalid response',
     );
   }
-  if (typeof value.error === "string") {
+  if (typeof value.error === 'string') {
     throw new Error(
       `Native E2E runtime side-channel direct-eval failed: ${value.error}`,
     );
   }
   if (value.undef === true) return undefined;
-  if (!Object.hasOwn(value, "value")) {
+  if (!Object.hasOwn(value, 'value')) {
     throw new Error(
-      "Native E2E runtime side-channel direct-eval response is missing value",
+      'Native E2E runtime side-channel direct-eval response is missing value',
     );
   }
   return value.value;
@@ -108,8 +108,8 @@ function invocationScript(
   resolvedKind: string,
   rejectedKind: string,
 ): string {
-  const encodedPayload = Buffer.from(JSON.stringify(payload), "utf8").toString(
-    "base64",
+  const encodedPayload = Buffer.from(JSON.stringify(payload), 'utf8').toString(
+    'base64',
   );
   return `
 var __cb = arguments[arguments.length - 1];
@@ -151,15 +151,15 @@ export class NativeRuntimeDirectEvalClient {
     this.fetcher = options.fetcher ?? fetch;
     this.commandTimeoutMs = positiveInteger(
       options.commandTimeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS,
-      "Native runtime command timeout",
+      'Native runtime command timeout',
     );
     this.readinessTimeoutMs = positiveInteger(
       options.readinessTimeoutMs ?? DEFAULT_READINESS_TIMEOUT_MS,
-      "Native runtime readiness timeout",
+      'Native runtime readiness timeout',
     );
     this.pollIntervalMs = positiveInteger(
       options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS,
-      "Native runtime poll interval",
+      'Native runtime poll interval',
     );
   }
 
@@ -171,9 +171,9 @@ export class NativeRuntimeDirectEvalClient {
         const response = await this.fetcher(`${this.baseUrl}${STATUS_PATH}`, {
           signal: AbortSignal.timeout(Math.max(1, this.readinessTimeoutMs)),
         });
-        const value = await responseJson(response, "readiness check");
+        const value = await responseJson(response, 'readiness check');
         if (isReadyStatus(value)) return;
-        lastFailure = new Error("server reported ready=false");
+        lastFailure = new Error('server reported ready=false');
       } catch (error: unknown) {
         lastFailure = error;
       }
@@ -196,15 +196,15 @@ export class NativeRuntimeDirectEvalClient {
     rejectedKind: string,
   ): Promise<unknown> {
     const response = await this.fetcher(`${this.baseUrl}${DIRECT_EVAL_PATH}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         script: invocationScript(command, payload, resolvedKind, rejectedKind),
         timeout_ms: this.commandTimeoutMs,
       }),
       signal: AbortSignal.timeout(this.commandTimeoutMs + 5_000),
     });
-    return directEvalResult(await responseJson(response, "direct-eval"));
+    return directEvalResult(await responseJson(response, 'direct-eval'));
   }
 
   async executePage(
@@ -212,8 +212,8 @@ export class NativeRuntimeDirectEvalClient {
     payload: unknown = {},
   ): Promise<unknown> {
     const response = await this.fetcher(`${this.baseUrl}${DIRECT_EVAL_PATH}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         script: directEvalPageRuntimeScript(operation, payload),
         timeout_ms: this.commandTimeoutMs,

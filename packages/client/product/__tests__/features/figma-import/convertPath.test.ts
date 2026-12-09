@@ -1,7 +1,14 @@
 import { describe, it, expect } from 'vitest';
-import { convertPath, convertVectorPath } from '@/features/figma-import/convertPath';
+import {
+  convertPath,
+  convertVectorPath,
+} from '@/features/figma-import/convertPath';
 import { convertFigmaTree } from '@/features/figma-import/convertNode';
-import type { FigmaBlob, FigmaNodeChange, FigmaVectorData } from '@/features/figma-import/parseFigFile';
+import type {
+  FigmaBlob,
+  FigmaNodeChange,
+  FigmaVectorData,
+} from '@/features/figma-import/parseFigFile';
 import { treeNode } from './_fixtures';
 
 /** Build a commandsBlob from [tag, ...floats] tuples (tag 1=MOVE 2=LINE 0=CLOSE). */
@@ -12,7 +19,10 @@ function cmdBlob(...cmds: number[][]): Uint8Array {
   let o = 0;
   for (const [tag, ...fl] of cmds) {
     bytes[o++] = tag!;
-    for (const f of fl) { dv.setFloat32(o, f, true); o += 4; }
+    for (const f of fl) {
+      dv.setFloat32(o, f, true);
+      o += 4;
+    }
   }
   return bytes;
 }
@@ -26,21 +36,38 @@ describe('convertPath', () => {
 
   it('converts a single straight-line subpath', () => {
     const vd: FigmaVectorData = {
-      vertices: [{ x: 0, y: 0 }, { x: 10, y: 0 }],
+      vertices: [
+        { x: 0, y: 0 },
+        { x: 10, y: 0 },
+      ],
       segments: [{ start: 0, end: 1 }],
     };
     const result = convertPath(vd);
     expect(result.subPaths).toHaveLength(1);
     expect(result.subPaths[0].vertices).toHaveLength(2);
-    expect(result.subPaths[0].vertices[0]).toMatchObject({ x: 0, y: 0, handleIn: null, handleOut: null });
+    expect(result.subPaths[0].vertices[0]).toMatchObject({
+      x: 0,
+      y: 0,
+      handleIn: null,
+      handleOut: null,
+    });
     expect(result.subPaths[0].closed).toBe(false);
   });
 
   it('converts a closed bezier subpath', () => {
     const vd: FigmaVectorData = {
-      vertices: [{ x: 0, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }],
+      vertices: [
+        { x: 0, y: 0 },
+        { x: 10, y: 10 },
+        { x: 0, y: 10 },
+      ],
       segments: [
-        { start: 0, end: 1, tangentStart: { x: 2, y: 0 }, tangentEnd: { x: -2, y: 0 } },
+        {
+          start: 0,
+          end: 1,
+          tangentStart: { x: 2, y: 0 },
+          tangentEnd: { x: -2, y: 0 },
+        },
         { start: 1, end: 2 },
         { start: 2, end: 0 },
       ],
@@ -66,8 +93,10 @@ describe('convertPath', () => {
     // chain them, so each ends up as its own open subpath.
     const vd: FigmaVectorData = {
       vertices: [
-        { x: 0, y: 0 }, { x: 1, y: 0 },
-        { x: 5, y: 5 }, { x: 6, y: 5 },
+        { x: 0, y: 0 },
+        { x: 1, y: 0 },
+        { x: 5, y: 5 },
+        { x: 6, y: 5 },
       ],
       segments: [
         { start: 0, end: 1 },
@@ -81,7 +110,10 @@ describe('convertPath', () => {
 
   it('drops segments referencing out-of-range vertex indices (start overshoot)', () => {
     const vd: FigmaVectorData = {
-      vertices: [{ x: 0, y: 0 }, { x: 1, y: 0 }],
+      vertices: [
+        { x: 0, y: 0 },
+        { x: 1, y: 0 },
+      ],
       segments: [
         { start: 5, end: 1 }, // start out of range — drop
         { start: 0, end: 1 }, // valid
@@ -89,12 +121,19 @@ describe('convertPath', () => {
     };
     const result = convertPath(vd);
     expect(result.subPaths).toHaveLength(1);
-    expect(result.subPaths[0].vertices.every((v) => Number.isFinite(v.x) && Number.isFinite(v.y))).toBe(true);
+    expect(
+      result.subPaths[0].vertices.every(
+        (v) => Number.isFinite(v.x) && Number.isFinite(v.y),
+      ),
+    ).toBe(true);
   });
 
   it('drops segments with negative vertex indices', () => {
     const vd: FigmaVectorData = {
-      vertices: [{ x: 0, y: 0 }, { x: 1, y: 0 }],
+      vertices: [
+        { x: 0, y: 0 },
+        { x: 1, y: 0 },
+      ],
       segments: [
         { start: -1, end: 0 }, // negative — drop
         { start: 0, end: 1 }, // valid
@@ -121,7 +160,11 @@ describe('convertPath — node routing', () => {
     const vector = treeNode('VECTOR', 'Icon', {
       size: { x: 24, y: 24 },
       vectorData: {
-        vertices: [{ x: 0, y: 0 }, { x: 24, y: 0 }, { x: 12, y: 24 }],
+        vertices: [
+          { x: 0, y: 0 },
+          { x: 24, y: 0 },
+          { x: 12, y: 24 },
+        ],
         segments: [
           { start: 0, end: 1 },
           { start: 1, end: 2 },
@@ -142,17 +185,25 @@ describe('convertVectorPath (blob-backed geometry)', () => {
   const triangle = () => cmdBlob([1, 0, 0], [2, 10, 0], [2, 0, 10], [0]);
 
   it('decodes fillGeometry commandsBlob and reports source "fill"', () => {
-    const nc: FigmaNodeChange = { fillGeometry: [{ commandsBlob: 0, windingRule: 'NONZERO' }] };
+    const nc: FigmaNodeChange = {
+      fillGeometry: [{ commandsBlob: 0, windingRule: 'NONZERO' }],
+    };
     const blobs: FigmaBlob[] = [{ bytes: triangle() }];
     const { path, geometrySource } = convertVectorPath(nc, blobs);
     expect(geometrySource).toBe('fill');
     expect(path.subPaths).toHaveLength(1);
     expect(path.subPaths[0]!.closed).toBe(true);
-    expect(path.subPaths[0]!.vertices.map((v) => [v.x, v.y])).toEqual([[0, 0], [10, 0], [0, 10]]);
+    expect(path.subPaths[0]!.vertices.map((v) => [v.x, v.y])).toEqual([
+      [0, 0],
+      [10, 0],
+      [0, 10],
+    ]);
   });
 
   it('falls back to strokeGeometry when there is no fill, reporting source "stroke"', () => {
-    const nc = { strokeGeometry: [{ commandsBlob: 0 }] } as unknown as FigmaNodeChange;
+    const nc = {
+      strokeGeometry: [{ commandsBlob: 0 }],
+    } as unknown as FigmaNodeChange;
     const blobs: FigmaBlob[] = [{ bytes: triangle() }];
     const { path, geometrySource } = convertVectorPath(nc, blobs);
     expect(geometrySource).toBe('stroke');
@@ -164,7 +215,10 @@ describe('convertVectorPath (blob-backed geometry)', () => {
       fillGeometry: [{ commandsBlob: 0 }],
       strokeGeometry: [{ commandsBlob: 1 }],
     } as unknown as FigmaNodeChange;
-    const blobs: FigmaBlob[] = [{ bytes: triangle() }, { bytes: cmdBlob([1, 5, 5], [2, 6, 6]) }];
+    const blobs: FigmaBlob[] = [
+      { bytes: triangle() },
+      { bytes: cmdBlob([1, 5, 5], [2, 6, 6]) },
+    ];
     const { geometrySource } = convertVectorPath(nc, blobs);
     expect(geometrySource).toBe('fill');
   });
@@ -188,9 +242,15 @@ describe('star / regular-polygon → path', () => {
       size: { x: 24, y: 24 },
       fillGeometry: [{ commandsBlob: 0, windingRule: 'NONZERO' }],
     });
-    const { nodes } = convertFigmaTree([star], [{ bytes: pentagonBlob() }], new Map());
+    const { nodes } = convertFigmaTree(
+      [star],
+      [{ bytes: pentagonBlob() }],
+      new Map(),
+    );
     const node = nodes.find((n) => n.name === 'Star 1');
-    expect(node?.type, 'STAR must become an editable path, not a rect').toBe('path');
+    expect(node?.type, 'STAR must become an editable path, not a rect').toBe(
+      'path',
+    );
     expect(node?.components.path?.subPaths.length).toBeGreaterThan(0);
     expect(node?.components.path?.subPaths[0]!.closed).toBe(true);
   });
@@ -200,23 +260,38 @@ describe('star / regular-polygon → path', () => {
       size: { x: 24, y: 24 },
       fillGeometry: [{ commandsBlob: 0, windingRule: 'NONZERO' }],
     });
-    const { nodes } = convertFigmaTree([polygon], [{ bytes: pentagonBlob() }], new Map());
+    const { nodes } = convertFigmaTree(
+      [polygon],
+      [{ bytes: pentagonBlob() }],
+      new Map(),
+    );
     const node = nodes.find((n) => n.name === 'Polygon 1');
-    expect(node?.type, 'REGULAR_POLYGON must become an editable path, not a rect').toBe('path');
+    expect(
+      node?.type,
+      'REGULAR_POLYGON must become an editable path, not a rect',
+    ).toBe('path');
     expect(node?.components.path?.subPaths.length).toBeGreaterThan(0);
   });
 });
 
 describe('arc ellipse → path', () => {
   const triangleBlob = () => cmdBlob([1, 0, 0], [2, 10, 0], [2, 0, 10], [0]);
-  const FULL_DISC = { startingAngle: 0, endingAngle: Math.PI * 2, innerRadius: 0 };
+  const FULL_DISC = {
+    startingAngle: 0,
+    endingAngle: Math.PI * 2,
+    innerRadius: 0,
+  };
 
   it('routes a donut/arc ellipse (innerRadius>0) to a path using its fillGeometry', () => {
     const ellipse = treeNode('ELLIPSE', 'Progress ring', {
       arcData: { startingAngle: 0, endingAngle: Math.PI, innerRadius: 0.8 },
       fillGeometry: [{ commandsBlob: 0, windingRule: 'NONZERO' }],
     });
-    const { nodes } = convertFigmaTree([ellipse], [{ bytes: triangleBlob() }], new Map());
+    const { nodes } = convertFigmaTree(
+      [ellipse],
+      [{ bytes: triangleBlob() }],
+      new Map(),
+    );
     const node = nodes.find((n) => n.name === 'Progress ring');
     expect(node?.type, 'arc ellipse must become a path').toBe('path');
     expect(node?.components.path?.subPaths.length).toBeGreaterThan(0);
@@ -227,7 +302,11 @@ describe('arc ellipse → path', () => {
       arcData: FULL_DISC,
       fillGeometry: [{ commandsBlob: 0 }],
     });
-    const { nodes } = convertFigmaTree([ellipse], [{ bytes: triangleBlob() }], new Map());
+    const { nodes } = convertFigmaTree(
+      [ellipse],
+      [{ bytes: triangleBlob() }],
+      new Map(),
+    );
     const node = nodes.find((n) => n.name === 'Full circle');
     expect(node?.type).toBe('ellipse');
   });

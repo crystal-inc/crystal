@@ -81,7 +81,8 @@ export class NodeIndex {
   // Only requested snapshots activate tracking. At most one pending entry
   // per live parent, and all previous versions belong solely to their readers.
   private readonly capturedOrder = this.cacheScope.slot<PersistentOrderedMap<
-    string | null, readonly string[]
+    string | null,
+    readonly string[]
   > | null>(null);
   private readonly changedParents = this.cacheScope.set<string | null>();
 
@@ -89,7 +90,10 @@ export class NodeIndex {
     let order = this.capturedOrder.current;
     if (order === null) {
       order = PersistentOrderedMap.from(
-        Array.from(this.byParent.keys(), (id) => [id, this.sortedChildIdsOf(id)] as const),
+        Array.from(
+          this.byParent.keys(),
+          (id) => [id, this.sortedChildIdsOf(id)] as const,
+        ),
       );
     } else {
       for (const id of this.changedParents)
@@ -243,7 +247,7 @@ export class NodeIndex {
 
   collectDescendants(id: string): string[] {
     const out: string[] = [];
-    visitSceneHierarchy(this.byParent.get(id) ?? [], childId => {
+    visitSceneHierarchy(this.byParent.get(id) ?? [], (childId) => {
       out.push(childId);
       return this.byParent.get(childId);
     });
@@ -281,7 +285,8 @@ export class NodeIndex {
       if (live) this.changedParents.add(parentId);
       else {
         this.changedParents.delete(parentId);
-        this.capturedOrder.current = this.capturedOrder.current.without(parentId);
+        this.capturedOrder.current =
+          this.capturedOrder.current.without(parentId);
       }
     }
   }

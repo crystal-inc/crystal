@@ -28,7 +28,9 @@ describe('sceneKeys', () => {
       expect(componentPrefixOf('text:fontSize')).toBe('text');
       expect(componentPrefixOf('image:src')).toBe('image');
       expect(componentPrefixOf('endpoints:start')).toBe('endpoints');
-      expect(componentPrefixOf('cornerSmoothing:cornerSmoothing')).toBe('cornerSmoothing');
+      expect(componentPrefixOf('cornerSmoothing:cornerSmoothing')).toBe(
+        'cornerSmoothing',
+      );
       expect(componentPrefixOf('children:clip')).toBe('children');
     });
 

@@ -6,9 +6,7 @@ export function LayersAddPageButton() {
   const { addPage } = usePageActions();
 
   const handleClick = () => {
-    void addPage().catch((error) =>
-      console.error('Add page failed:', error),
-    );
+    void addPage().catch((error) => console.error('Add page failed:', error));
   };
 
   return <SectionAddButton label='Add page' onClick={handleClick} />;

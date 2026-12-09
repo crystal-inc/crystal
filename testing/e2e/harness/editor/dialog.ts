@@ -7,7 +7,11 @@ import {
 import { accessibilityAdapterKey } from '../core/runtime/adapters.ts';
 import type { AutomationProfile } from '../core/runtime/automationProfile.ts';
 import type { E2ETarget } from '../core/runtime/target.ts';
-import { observedValue, retryableObservation, waitUntilValue } from '../core/wait.ts';
+import {
+  observedValue,
+  retryableObservation,
+  waitUntilValue,
+} from '../core/wait.ts';
 import {
   createPropertyControl,
   type PropertyControl,
@@ -56,10 +60,7 @@ async function readGroupName(element: WebdriverIO.Element): Promise<string> {
   const label = await element.getAttribute('aria-label');
   if (typeof label === 'string' && label.trim().length > 0) return label.trim();
   if ((await element.getTagName()).toLowerCase() !== 'fieldset') return '';
-  const legends = await findAllElements<WebdriverIO.Element>(
-    element,
-    'legend',
-  );
+  const legends = await findAllElements<WebdriverIO.Element>(element, 'legend');
   const legend = legends[0];
   if (legend === undefined) return '';
   const text = await legend.getProperty('textContent');
@@ -239,44 +240,45 @@ export function createDialog(
     );
 
   /** The one group with this name inside the dialog, re-resolved per read. */
-  const resolveGroup = (groupName: string) => (): Promise<WebdriverIO.Element> =>
-    waitUntilValue(
-      async () => {
-        try {
-          const dialog = await resolve();
-          const candidates = await findAllElements<WebdriverIO.Element>(
-            dialog,
-            GROUP_SELECTOR,
-          );
-          const names = await Promise.all(candidates.map(readGroupName));
-          const matches = candidates.filter(
-            (_, index) => names[index] === groupName,
-          );
-          if (matches.length > 1) {
-            throw new Error(
-              `Expected one group named ${JSON.stringify(groupName)} in dialog ${JSON.stringify(title)}, found ${matches.length}`,
+  const resolveGroup =
+    (groupName: string) => (): Promise<WebdriverIO.Element> =>
+      waitUntilValue(
+        async () => {
+          try {
+            const dialog = await resolve();
+            const candidates = await findAllElements<WebdriverIO.Element>(
+              dialog,
+              GROUP_SELECTOR,
             );
+            const names = await Promise.all(candidates.map(readGroupName));
+            const matches = candidates.filter(
+              (_, index) => names[index] === groupName,
+            );
+            if (matches.length > 1) {
+              throw new Error(
+                `Expected one group named ${JSON.stringify(groupName)} in dialog ${JSON.stringify(title)}, found ${matches.length}`,
+              );
+            }
+            const match = matches[0];
+            return match === undefined
+              ? retryableObservation(
+                  new Error(
+                    `Dialog ${JSON.stringify(title)} has groups ${JSON.stringify(names)}, not ${JSON.stringify(groupName)}`,
+                  ),
+                )
+              : observedValue(match);
+          } catch (error: unknown) {
+            if (isRetryableElementLookupError(error)) {
+              return retryableObservation(error);
+            }
+            throw error;
           }
-          const match = matches[0];
-          return match === undefined
-            ? retryableObservation(
-                new Error(
-                  `Dialog ${JSON.stringify(title)} has groups ${JSON.stringify(names)}, not ${JSON.stringify(groupName)}`,
-                ),
-              )
-            : observedValue(match);
-        } catch (error: unknown) {
-          if (isRetryableElementLookupError(error)) {
-            return retryableObservation(error);
-          }
-          throw error;
-        }
-      },
-      () => true,
-      {
-        description: `a group named ${JSON.stringify(groupName)} in dialog ${JSON.stringify(title)}`,
-      },
-    );
+        },
+        () => true,
+        {
+          description: `a group named ${JSON.stringify(groupName)} in dialog ${JSON.stringify(title)}`,
+        },
+      );
 
   return Object.freeze({
     group(groupName: string): Pick<DialogHarness, 'property'> {

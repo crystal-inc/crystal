@@ -29,8 +29,11 @@ export function neutralAdjustmentsToFigma(a: ImageAdjustments): ImageFilters {
 }
 
 /** Inverse: Figma `ImageFilters` → neutral 7-field tone (absent field = 0). */
-export function figmaFiltersToNeutral(f: ImageFilters | undefined): ImageAdjustments {
-  const read = (k: (typeof IMAGE_ADJUSTMENT_KEYS)[number]): number => f?.[k] ?? 0;
+export function figmaFiltersToNeutral(
+  f: ImageFilters | undefined,
+): ImageAdjustments {
+  const read = (k: (typeof IMAGE_ADJUSTMENT_KEYS)[number]): number =>
+    f?.[k] ?? 0;
   return {
     exposure: read('exposure'),
     contrast: read('contrast'),
@@ -43,7 +46,9 @@ export function figmaFiltersToNeutral(f: ImageFilters | undefined): ImageAdjustm
 }
 
 /** Neutral image-paint scale mode → Figma `ImagePaint['scaleMode']` (1:1). */
-export function neutralScaleModeToFigma(mode: ImageScaleMode): ImagePaint['scaleMode'] {
+export function neutralScaleModeToFigma(
+  mode: ImageScaleMode,
+): ImagePaint['scaleMode'] {
   switch (mode) {
     case 'fill':
       return 'FILL';
@@ -56,12 +61,18 @@ export function neutralScaleModeToFigma(mode: ImageScaleMode): ImagePaint['scale
   }
 }
 
-export function figmaScaleModeToNeutral(mode: ImagePaint['scaleMode']): ImageScaleMode {
+export function figmaScaleModeToNeutral(
+  mode: ImagePaint['scaleMode'],
+): ImageScaleMode {
   switch (mode) {
-    case 'FILL': return 'fill';
-    case 'FIT': return 'fit';
-    case 'CROP': return 'crop';
-    case 'TILE': return 'tile';
+    case 'FILL':
+      return 'fill';
+    case 'FIT':
+      return 'fit';
+    case 'CROP':
+      return 'crop';
+    case 'TILE':
+      return 'tile';
   }
 }
 

@@ -47,7 +47,8 @@ interface PresentedFrameComposition {
 }
 
 /** Exact visual identity acknowledged after the backend present call returns. */
-export interface PresentedVisualIdentity extends InputVisualIdentity, PresentedFrameComposition {
+export interface PresentedVisualIdentity
+  extends InputVisualIdentity, PresentedFrameComposition {
   readonly frameId: number;
   readonly presentedAtMs: number;
 }
@@ -60,8 +61,7 @@ interface ConfirmedInputLatencyBase extends InputVisualIdentity {
 }
 
 /** Same-clock input→readback measurement confirmed by changed readable pixels. */
-export interface PixelConfirmedInputLatency
-  extends ConfirmedInputLatencyBase {
+export interface PixelConfirmedInputLatency extends ConfirmedInputLatencyBase {
   readonly confirmation: 'pixel';
   readonly inputMs: number;
   readonly latencyMs: number;
@@ -508,7 +508,10 @@ export function summariseInputLatency(
 
   for (const sample of samples) {
     probeMs += 'probeMs' in sample ? sample.probeMs : 0;
-    if (sample.kind === 'confirmed' && sample.confirmation === 'presented-frame') {
+    if (
+      sample.kind === 'confirmed' &&
+      sample.confirmation === 'presented-frame'
+    ) {
       confirmedTotal++;
       receiptUpperBoundTotal++;
       boundedTotal++;

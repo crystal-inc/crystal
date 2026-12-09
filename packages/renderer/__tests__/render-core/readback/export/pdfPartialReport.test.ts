@@ -73,14 +73,16 @@ function wasmTransport(readStatus: () => number): WasmExportTransport {
 
 function nativeTransport(readStatus: () => number): NativeExportTransport {
   return new NativeExportTransport({
-    orderedInvoke: vi.fn(async () => Uint8Array.from([
-      readStatus(),
-      REPORT_BYTES.length,
-      0,
-      0,
-      0,
-      ...REPORT_BYTES,
-    ])),
+    orderedInvoke: vi.fn(async () =>
+      Uint8Array.from([
+        readStatus(),
+        REPORT_BYTES.length,
+        0,
+        0,
+        0,
+        ...REPORT_BYTES,
+      ]),
+    ),
     invoke: vi.fn(),
   });
 }

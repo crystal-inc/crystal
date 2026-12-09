@@ -119,21 +119,36 @@ describe('collectContainerLabelsChrome', () => {
 
   it('colors both frame labels as selected when their section is selected', () => {
     const graph = createStandaloneSceneGraph();
-    graph.addNode({ ...createNode('section', {
-      transform: { x: 0, y: 0, width: 600, height: 400, rotation: 0 },
-    }), id: 'section', name: 'Section' });
+    graph.addNode({
+      ...createNode('section', {
+        transform: { x: 0, y: 0, width: 600, height: 400, rotation: 0 },
+      }),
+      id: 'section',
+      name: 'Section',
+    });
     for (const [id, name, x] of [
       ['frame-a', 'Frame A', 50],
       ['frame-b', 'Frame B', 300],
     ] as const) {
-      graph.addNode({ ...createNode('frame', {
-        transform: { x, y: 100, width: 150, height: 100, rotation: 0 },
-      }), id, name }, 'section');
+      graph.addNode(
+        {
+          ...createNode('frame', {
+            transform: { x, y: 100, width: 150, height: 100, rotation: 0 },
+          }),
+          id,
+          name,
+        },
+        'section',
+      );
     }
     const selectedIds = new Set(['section']);
-    const labels = collectContainerLabelsChrome(inputs({
-      graph, selectedIds, hoveredId: 'frame-b',
-    }));
+    const labels = collectContainerLabelsChrome(
+      inputs({
+        graph,
+        selectedIds,
+        hoveredId: 'frame-b',
+      }),
+    );
     for (const name of ['Section', 'Frame A', 'Frame B']) {
       expect(labels.find((label) => label.text === name)?.color).toBe(
         ((0x0273d7 << 8) | 0xff) >>> 0,
@@ -144,12 +159,18 @@ describe('collectContainerLabelsChrome', () => {
     const idle = collectContainerLabelsChrome(inputs({ graph, selectedIds }));
     // An idle section's name reads in its tag's ink; the frames' in label grey.
     const idleColor = (name: string) =>
-      name === 'Section' ? SECTION_LABEL_PILL_LIGHT.ink : CONTAINER_LABEL_COLOR_LIGHT;
-    expect(idle.every((label) => label.color ===
-      ((idleColor(label.text) << 8) | 0xff) >>> 0,
-    )).toBe(true);
+      name === 'Section'
+        ? SECTION_LABEL_PILL_LIGHT.ink
+        : CONTAINER_LABEL_COLOR_LIGHT;
+    expect(
+      idle.every(
+        (label) => label.color === ((idleColor(label.text) << 8) | 0xff) >>> 0,
+      ),
+    ).toBe(true);
     selectedIds.add('frame-b');
-    const childOnly = collectContainerLabelsChrome(inputs({ graph, selectedIds }));
+    const childOnly = collectContainerLabelsChrome(
+      inputs({ graph, selectedIds }),
+    );
     expect(childOnly.find((label) => label.text === 'Frame B')?.color).toBe(
       ((0x0273d7 << 8) | 0xff) >>> 0,
     );
@@ -176,22 +197,34 @@ describe('collectContainerLabelsChrome', () => {
 describe('section name tag on the wire', () => {
   it('carries the theme tag for a section and none for a frame', () => {
     const graph = createStandaloneSceneGraph();
-    graph.addNode({ ...createNode('section', {
-      transform: { x: 0, y: 0, width: 600, height: 400, rotation: 0 },
-    }), id: 'section', name: 'Section' });
-    graph.addNode({ ...createNode('frame', {
-      transform: { x: 700, y: 0, width: 150, height: 100, rotation: 0 },
-    }), id: 'frame', name: 'Frame' });
+    graph.addNode({
+      ...createNode('section', {
+        transform: { x: 0, y: 0, width: 600, height: 400, rotation: 0 },
+      }),
+      id: 'section',
+      name: 'Section',
+    });
+    graph.addNode({
+      ...createNode('frame', {
+        transform: { x: 700, y: 0, width: 150, height: 100, rotation: 0 },
+      }),
+      id: 'frame',
+      name: 'Frame',
+    });
     for (const [theme, tag] of [
       ['light', SECTION_LABEL_PILL_LIGHT],
       ['dark', SECTION_LABEL_PILL_DARK],
     ] as const) {
       const labels = collectContainerLabelsChrome(inputs({ graph, theme }));
-      expect(labels.find((label) => label.text === 'Section')?.pill).toMatchObject({
+      expect(
+        labels.find((label) => label.text === 'Section')?.pill,
+      ).toMatchObject({
         background: tag.background,
         border: tag.border,
       });
-      expect(labels.find((label) => label.text === 'Frame')?.pill).toBeUndefined();
+      expect(
+        labels.find((label) => label.text === 'Frame')?.pill,
+      ).toBeUndefined();
     }
   });
 });

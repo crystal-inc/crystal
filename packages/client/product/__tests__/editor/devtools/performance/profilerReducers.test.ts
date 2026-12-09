@@ -235,15 +235,24 @@ describe('computePassBreakdown', () => {
     const bd2 = computePassBreakdown([snap()]);
     expect(bd2.segments.every((seg) => seg.fraction === 0)).toBe(true);
   });
-
 });
 
 describe('computeFrameTimeStats', () => {
   it('counts fresh native work on an idle shell tick and ignores repeated reads on rendering ticks', () => {
     const sample = frame({ tilePaintUs: 22000 });
-    const received = { ...sample, rendered: false, nativeObservation: { core: true, gpu: false, missed: 0 } };
-    const repeated = { ...sample, rendered: true, nativeObservation: { core: false, gpu: false, missed: 0 } };
-    expect(computeFrameTimeStats([received, repeated, repeated]).frameMs).toEqual([22]);
+    const received = {
+      ...sample,
+      rendered: false,
+      nativeObservation: { core: true, gpu: false, missed: 0 },
+    };
+    const repeated = {
+      ...sample,
+      rendered: true,
+      nativeObservation: { core: false, gpu: false, missed: 0 },
+    };
+    expect(
+      computeFrameTimeStats([received, repeated, repeated]).frameMs,
+    ).toEqual([22]);
     expect(captureSpike(received, 0)).not.toBeNull();
     expect(captureSpike(repeated, 0)).toBeNull();
   });
@@ -508,7 +517,11 @@ describe('serializeNdjson', () => {
 
 describe('idle ticks', () => {
   it('counts an idle tick without charging or pinning the retained costly frame', () => {
-    const painted = frame({ totalFrameUs: 98_000, tilePaintUs: 90_000 }, 100, 16);
+    const painted = frame(
+      { totalFrameUs: 98_000, tilePaintUs: 90_000 },
+      100,
+      16,
+    );
     const idle = { ...painted, timestampMs: 116, rendered: false };
 
     expect(computeFrameTimeStats([painted, idle])).toMatchObject({
@@ -672,7 +685,6 @@ describe('PASS_DESCRIPTORS', () => {
       expect(Number.isFinite(snapshot[field]), pass.label).toBe(true);
     }
   });
-
 });
 
 describe('computeFrameBudgetSplit', () => {
@@ -829,7 +841,13 @@ describe('summarizePaintBreakdown', () => {
     const summary = summarizePaintBreakdown([
       snap({ paint: paint({ rect: 2, text: 5, solidFills: 2, glyphRuns: 5 }) }),
       snap({
-        paint: paint({ rect: 1, ellipse: 2, frame: 1, solidFills: 2, strokes: 3 }),
+        paint: paint({
+          rect: 1,
+          ellipse: 2,
+          frame: 1,
+          solidFills: 2,
+          strokes: 3,
+        }),
       }),
     ]);
     expect(summary).toEqual({

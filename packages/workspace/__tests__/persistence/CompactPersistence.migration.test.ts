@@ -435,7 +435,11 @@ it('requires Web Locks only for schema migration on an existing compact source',
   expect(published.cursor).toBeNull();
   const reopened = await open(name);
   expect(
-    decodeSnapshot(reopened.stored.snapshot!).get('meta', 'meta', 'storeVersion'),
+    decodeSnapshot(reopened.stored.snapshot!).get(
+      'meta',
+      'meta',
+      'storeVersion',
+    ),
   ).toBe(5);
 });
 

@@ -104,7 +104,9 @@ describe('zoomToNodes page lookup', () => {
       first.sceneGraph.removeNode(removed.id);
       useActivePageStore.getState().setActivePageId(first.id);
 
-      expect(zoomToNodes(doc, [removed.id, surviving.id], mainCanvasViewState)).toBe(true);
+      expect(
+        zoomToNodes(doc, [removed.id, surviving.id], mainCanvasViewState),
+      ).toBe(true);
       expect(useActivePageStore.getState().activePageId).toBe(second.id);
     } finally {
       await doc.destroy();
@@ -119,7 +121,10 @@ describe('zoomToNodes page lookup', () => {
       let last = doc.getPages()[0]!.id;
       for (let i = 1; i < 100; i++) last = doc.addPage(`P${i}`);
       doc.getPage(last)!.sceneGraph.addNode(
-        { ...createNode('frame', { transform: { width: 20, height: 10 } }), id: 'far' },
+        {
+          ...createNode('frame', { transform: { width: 20, height: 10 } }),
+          id: 'far',
+        },
         null,
       );
       const reads = doc

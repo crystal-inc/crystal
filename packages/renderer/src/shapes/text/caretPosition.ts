@@ -142,9 +142,14 @@ function readFillColorFromMarks(
     if (mark.type.name === 'fills') {
       const value = (mark.attrs as { value?: unknown }).value;
       if (!Array.isArray(value)) return null;
-      const fill = [...value as Fill[]].reverse().find((fill) => fill.visible && fill.paint.type === 'solid');
+      const fill = [...(value as Fill[])]
+        .reverse()
+        .find((fill) => fill.visible && fill.paint.type === 'solid');
       return fill?.paint.type === 'solid'
-        ? rgbaToCss({ ...fill.paint.color, a: fill.paint.color.a * fill.opacity })
+        ? rgbaToCss({
+            ...fill.paint.color,
+            a: fill.paint.color.a * fill.opacity,
+          })
         : null;
     }
   }

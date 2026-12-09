@@ -1,13 +1,22 @@
 import { expect, it } from 'vitest';
-import { DEFAULT_FLEX_ITEM_LAYOUT, DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
+import {
+  DEFAULT_FLEX_ITEM_LAYOUT,
+  DEFAULT_FLEX_LAYOUT,
+} from '@repo/engine/layout';
 import { createInstanceNode } from '@repo/engine/nodes';
 import { componentLayerId, resolveSceneTarget } from '@repo/engine/scene';
-import { createStandaloneSceneGraph, createTestComponentIndex, createTestNode } from '@repo/engine/testing';
+import {
+  createStandaloneSceneGraph,
+  createTestComponentIndex,
+  createTestNode,
+} from '@repo/engine/testing';
 import { autoLayoutSizingIntents } from '../../../src/interactions/helpers/autoLayoutSizingIntents';
 
 it('switching an occurrence to Hug fixes Fill children in every frame addressed by its override', () => {
   const graph = createStandaloneSceneGraph();
-  const variant = createTestNode('frame', { componentVariant: { coordinates: {} } });
+  const variant = createTestNode('frame', {
+    componentVariant: { coordinates: {} },
+  });
   const set = createTestNode('frame', {
     componentSet: { defaultVariantId: variant.id, variantAxes: [] },
   });
@@ -17,7 +26,9 @@ it('switching an occurrence to Hug fixes Fill children in every frame addressed 
   const addFrame = () => {
     const frame = createTestNode('frame', {
       componentLayer: { id: shared },
-      children: { flexLayout: { ...DEFAULT_FLEX_LAYOUT, direction: 'horizontal' } },
+      children: {
+        flexLayout: { ...DEFAULT_FLEX_LAYOUT, direction: 'horizontal' },
+      },
     });
     graph.addNode(frame, variant.id);
     return frame;
@@ -28,22 +39,43 @@ it('switching an occurrence to Hug fixes Fill children in every frame addressed 
   const unique = componentLayerId('unique');
   const leaf = createTestNode('rect', {
     componentLayer: { id: unique },
-    layoutChild: { ...DEFAULT_FLEX_ITEM_LAYOUT, sizing: { horizontal: 'fill', vertical: 'fixed' } },
+    layoutChild: {
+      ...DEFAULT_FLEX_ITEM_LAYOUT,
+      sizing: { horizontal: 'fill', vertical: 'fixed' },
+    },
   });
   graph.addNode(leaf, moved.id);
   const instance = createInstanceNode({
-    componentSetId: set.id, variantId: variant.id, transform: variant.components.transform,
+    componentSetId: set.id,
+    variantId: variant.id,
+    transform: variant.components.transform,
   });
   graph.addNode(instance);
-  const read = { pageId: 'page', graph, components: createTestComponentIndex(graph) };
-  const target = { kind: 'instance-layer' as const, instanceId: instance.id, layerPath: [shared] };
+  const read = {
+    pageId: 'page',
+    graph,
+    components: createTestComponentIndex(graph),
+  };
+  const target = {
+    kind: 'instance-layer' as const,
+    instanceId: instance.id,
+    layerPath: [shared],
+  };
   const parent = resolveSceneTarget({ ...read, target })!;
-  expect(autoLayoutSizingIntents(read, parent, {
-    kind: 'container-sizing', axis: 'horizontal', value: 'hug',
-  })).toContainEqual({
+  expect(
+    autoLayoutSizingIntents(read, parent, {
+      kind: 'container-sizing',
+      axis: 'horizontal',
+      value: 'hug',
+    }),
+  ).toContainEqual({
     kind: 'set-property',
     target: { ...target, layerPath: [shared, unique] },
-    property: { kind: 'component-field', component: 'layoutChild', path: ['sizing', 'horizontal'] },
+    property: {
+      kind: 'component-field',
+      component: 'layoutChild',
+      path: ['sizing', 'horizontal'],
+    },
     value: 'fixed',
   });
 });

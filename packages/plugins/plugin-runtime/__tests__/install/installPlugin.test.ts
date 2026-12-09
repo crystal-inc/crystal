@@ -13,7 +13,10 @@ import type {
 import { installPlugin } from '../../src/install/installPlugin';
 import { PluginLifecycle } from '../../src/install/PluginLifecycle';
 
-function packageBytes(overrides: Record<string, unknown> = {}, main = 'export default {};'): Uint8Array {
+function packageBytes(
+  overrides: Record<string, unknown> = {},
+  main = 'export default {};',
+): Uint8Array {
   return zipSync({
     '/manifest.json': strToU8(
       JSON.stringify({
@@ -36,20 +39,27 @@ class FakeStore implements PluginArtifactStore {
   writes = 0;
   failure: PluginArtifactStoreResult<void> | undefined;
 
-  async getActive(pluginId: string): Promise<PluginArtifactStoreResult<PluginInstallation | undefined>> {
+  async getActive(
+    pluginId: string,
+  ): Promise<PluginArtifactStoreResult<PluginInstallation | undefined>> {
     const value = this.active.get(pluginId);
     return {
       ok: true,
       value: value
         ? {
-            artifact: { ...value.artifact, packageBytes: value.artifact.packageBytes.slice() },
+            artifact: {
+              ...value.artifact,
+              packageBytes: value.artifact.packageBytes.slice(),
+            },
             grants: { ...value.grants },
           }
         : undefined,
     };
   }
 
-  async listActive(): Promise<PluginArtifactStoreResult<readonly PluginInstallation[]>> {
+  async listActive(): Promise<
+    PluginArtifactStoreResult<readonly PluginInstallation[]>
+  > {
     return { ok: true, value: [...this.active.values()] };
   }
 
@@ -71,16 +81,25 @@ class FakeStore implements PluginArtifactStore {
     return { ok: true, value: undefined };
   }
 
-  async updateGrants(grants: PluginGrantState, expectedActiveDigest: string): Promise<PluginArtifactStoreResult<void>> {
+  async updateGrants(
+    grants: PluginGrantState,
+    expectedActiveDigest: string,
+  ): Promise<PluginArtifactStoreResult<void>> {
     const current = this.active.get(grants.pluginId);
     if (current?.artifact.digest !== expectedActiveDigest) {
       return { ok: false, error: { kind: 'ConcurrentModification' } };
     }
-    this.active.set(grants.pluginId, { artifact: current.artifact, grants: { ...grants } });
+    this.active.set(grants.pluginId, {
+      artifact: current.artifact,
+      grants: { ...grants },
+    });
     return { ok: true, value: undefined };
   }
 
-  async remove(pluginId: string, expectedActiveDigest: string): Promise<PluginArtifactStoreResult<void>> {
+  async remove(
+    pluginId: string,
+    expectedActiveDigest: string,
+  ): Promise<PluginArtifactStoreResult<void>> {
     if (this.active.get(pluginId)?.artifact.digest !== expectedActiveDigest) {
       return { ok: false, error: { kind: 'ConcurrentModification' } };
     }
@@ -109,7 +128,9 @@ describe('installPlugin', () => {
       expect(result.artifact.catalogVersion).toBe(1);
     }
     bytes[0] = 0;
-    expect(store.active.get('dev.crystal.example')?.artifact.packageBytes[0]).not.toBe(0);
+    expect(
+      store.active.get('dev.crystal.example')?.artifact.packageBytes[0],
+    ).not.toBe(0);
   });
 
   it('accepts only explicit HTTPS download bytes and never loads from provenance', async () => {
@@ -124,27 +145,43 @@ describe('installPlugin', () => {
       confirm: approve,
     });
     expect(result.ok).toBe(true);
-    expect(store.active.get('dev.crystal.example')?.artifact.provenance).toEqual({
+    expect(
+      store.active.get('dev.crystal.example')?.artifact.provenance,
+    ).toEqual({
       kind: 'https-download',
       sourceUrl: 'https://plugins.example/example.crystal-plugin',
     });
     const rejected = await installPlugin({
-      source: { kind: 'https-download', sourceUrl: 'http://plugins.example/plugin', bytes: packageBytes() },
+      source: {
+        kind: 'https-download',
+        sourceUrl: 'http://plugins.example/plugin',
+        bytes: packageBytes(),
+      },
       store: new FakeStore(),
       confirm: approve,
     });
-    expect(rejected).toMatchObject({ ok: false, error: { kind: 'InvalidInstallSource' } });
+    expect(rejected).toMatchObject({
+      ok: false,
+      error: { kind: 'InvalidInstallSource' },
+    });
   });
 
   it('rejects expected-digest and manifest-integrity mismatches without storage changes', async () => {
     const digestStore = new FakeStore();
     const digestResult = await installPlugin({
-      source: { kind: 'local-file', fileName: 'example.crystal-plugin', bytes: packageBytes() },
+      source: {
+        kind: 'local-file',
+        fileName: 'example.crystal-plugin',
+        bytes: packageBytes(),
+      },
       expectedDigest: '0'.repeat(64),
       store: digestStore,
       confirm: approve,
     });
-    expect(digestResult).toMatchObject({ ok: false, error: { kind: 'DigestMismatch' } });
+    expect(digestResult).toMatchObject({
+      ok: false,
+      error: { kind: 'DigestMismatch' },
+    });
     expect(digestStore.writes).toBe(0);
 
     const integrityStore = new FakeStore();
@@ -153,13 +190,19 @@ describe('installPlugin', () => {
         kind: 'local-file',
         fileName: 'example.crystal-plugin',
         bytes: packageBytes({
-          integrity: { algorithm: 'sha256', files: { 'main.js': '0'.repeat(64) } },
+          integrity: {
+            algorithm: 'sha256',
+            files: { 'main.js': '0'.repeat(64) },
+          },
         }),
       },
       store: integrityStore,
       confirm: approve,
     });
-    expect(integrityResult).toMatchObject({ ok: false, error: { kind: 'IntegrityMismatch', path: 'main.js' } });
+    expect(integrityResult).toMatchObject({
+      ok: false,
+      error: { kind: 'IntegrityMismatch', path: 'main.js' },
+    });
     expect(integrityStore.writes).toBe(0);
   });
 
@@ -171,7 +214,10 @@ describe('installPlugin', () => {
       source: {
         kind: 'local-file',
         fileName: 'verified-by-author.crystal-plugin',
-        bytes: packageBytes({ integrity: { algorithm: 'sha256', files: { 'main.js': digest } } }, main),
+        bytes: packageBytes(
+          { integrity: { algorithm: 'sha256', files: { 'main.js': digest } } },
+          main,
+        ),
       },
       store,
       confirm: approve,
@@ -182,7 +228,11 @@ describe('installPlugin', () => {
   it('is idempotent for the same digest and rejects same-version different content', async () => {
     const store = new FakeStore();
     const input = {
-      source: { kind: 'local-file' as const, fileName: 'example.crystal-plugin', bytes: packageBytes() },
+      source: {
+        kind: 'local-file' as const,
+        fileName: 'example.crystal-plugin',
+        bytes: packageBytes(),
+      },
       store,
       confirm: approve,
     };
@@ -195,14 +245,21 @@ describe('installPlugin', () => {
       ...input,
       source: { ...input.source, bytes: packageBytes({}, 'different code') },
     });
-    expect(collision).toMatchObject({ ok: false, error: { kind: 'SameVersionDifferentContent' } });
+    expect(collision).toMatchObject({
+      ok: false,
+      error: { kind: 'SameVersionDifferentContent' },
+    });
     expect(store.writes).toBe(1);
   });
 
   it('computes a permission delta and preserves the current install on decline or storage failure', async () => {
     const store = new FakeStore();
     await installPlugin({
-      source: { kind: 'local-file', fileName: 'v1.crystal-plugin', bytes: packageBytes() },
+      source: {
+        kind: 'local-file',
+        fileName: 'v1.crystal-plugin',
+        bytes: packageBytes(),
+      },
       store,
       confirm: approve,
     });
@@ -211,7 +268,10 @@ describe('installPlugin', () => {
       source: {
         kind: 'local-file',
         fileName: 'v2.crystal-plugin',
-        bytes: packageBytes({ version: '2.0.0', permissions: ['document.read'] }),
+        bytes: packageBytes({
+          version: '2.0.0',
+          permissions: ['document.read'],
+        }),
       },
       store,
       confirm: async (request) => {
@@ -220,17 +280,31 @@ describe('installPlugin', () => {
       },
     });
     expect(observedDelta).toEqual(['document.read']);
-    expect(declined).toMatchObject({ ok: false, error: { kind: 'UserDeclined' } });
-    expect(store.active.get('dev.crystal.example')?.artifact.version).toBe('1.0.0');
+    expect(declined).toMatchObject({
+      ok: false,
+      error: { kind: 'UserDeclined' },
+    });
+    expect(store.active.get('dev.crystal.example')?.artifact.version).toBe(
+      '1.0.0',
+    );
 
-    store.failure = { ok: false, error: { kind: 'StorageFailure', operation: 'activate' } };
+    store.failure = {
+      ok: false,
+      error: { kind: 'StorageFailure', operation: 'activate' },
+    };
     const failed = await installPlugin({
-      source: { kind: 'local-file', fileName: 'v2.crystal-plugin', bytes: packageBytes({ version: '2.0.0' }) },
+      source: {
+        kind: 'local-file',
+        fileName: 'v2.crystal-plugin',
+        bytes: packageBytes({ version: '2.0.0' }),
+      },
       store,
       confirm: approve,
     });
     expect(failed).toMatchObject({ ok: false, error: { kind: 'StoreError' } });
-    expect(store.active.get('dev.crystal.example')?.artifact.version).toBe('1.0.0');
+    expect(store.active.get('dev.crystal.example')?.artifact.version).toBe(
+      '1.0.0',
+    );
   });
 
   it('preserves revoked grants across updates while granting newly confirmed capabilities', async () => {
@@ -241,7 +315,9 @@ describe('installPlugin', () => {
         fileName: 'v1.crystal-plugin',
         bytes: packageBytes({
           permissions: ['document.read', 'network'],
-          network: { allowedOrigins: ['https://kept.example', 'https://revoked.example'] },
+          network: {
+            allowedOrigins: ['https://kept.example', 'https://revoked.example'],
+          },
         }),
       },
       store,
@@ -270,7 +346,11 @@ describe('installPlugin', () => {
           version: '2.0.0',
           permissions: ['document.read', 'document.write', 'network'],
           network: {
-            allowedOrigins: ['https://kept.example', 'https://revoked.example', 'https://new.example'],
+            allowedOrigins: [
+              'https://kept.example',
+              'https://revoked.example',
+              'https://new.example',
+            ],
           },
         }),
       },
@@ -296,11 +376,18 @@ describe('installPlugin', () => {
       const store = new FakeStore();
       store.getActive = async () => ({ ok: false, error });
       const result = await installPlugin({
-        source: { kind: 'local-file', fileName: 'plugin.crystal-plugin', bytes: packageBytes() },
+        source: {
+          kind: 'local-file',
+          fileName: 'plugin.crystal-plugin',
+          bytes: packageBytes(),
+        },
         store,
         confirm: approve,
       });
-      expect(result).toMatchObject({ ok: false, error: { kind: 'StoreError', cause: error } });
+      expect(result).toMatchObject({
+        ok: false,
+        error: { kind: 'StoreError', cause: error },
+      });
       expect(store.writes).toBe(0);
     }
   });
@@ -309,11 +396,24 @@ describe('installPlugin', () => {
 describe('PluginLifecycle', () => {
   it('implements the exact install and execution lifecycle', () => {
     const lifecycle = new PluginLifecycle();
-    for (const state of ['validating', 'installed', 'starting', 'running', 'stopping', 'installed'] as const) {
+    for (const state of [
+      'validating',
+      'installed',
+      'starting',
+      'running',
+      'stopping',
+      'installed',
+    ] as const) {
       expect(lifecycle.transition(state)).toEqual({ ok: true, state });
     }
-    expect(lifecycle.transition('uninstalled')).toEqual({ ok: true, state: 'uninstalled' });
-    expect(lifecycle.transition('running')).toMatchObject({ ok: false, error: { kind: 'InvalidLifecycleTransition' } });
+    expect(lifecycle.transition('uninstalled')).toEqual({
+      ok: true,
+      state: 'uninstalled',
+    });
+    expect(lifecycle.transition('running')).toMatchObject({
+      ok: false,
+      error: { kind: 'InvalidLifecycleTransition' },
+    });
   });
 
   it('keeps every arbitrary transition sequence total and in the declared state set', () => {
@@ -328,11 +428,14 @@ describe('PluginLifecycle', () => {
       'crashed',
     ] as const;
     fc.assert(
-      fc.property(fc.array(fc.constantFrom(...states), { maxLength: 100 }), (events) => {
-        const lifecycle = new PluginLifecycle();
-        for (const event of events) lifecycle.transition(event);
-        expect(states).toContain(lifecycle.state);
-      }),
+      fc.property(
+        fc.array(fc.constantFrom(...states), { maxLength: 100 }),
+        (events) => {
+          const lifecycle = new PluginLifecycle();
+          for (const event of events) lifecycle.transition(event);
+          expect(states).toContain(lifecycle.state);
+        },
+      ),
     );
   });
 });

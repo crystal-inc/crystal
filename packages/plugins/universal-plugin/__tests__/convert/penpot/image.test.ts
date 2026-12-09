@@ -25,15 +25,26 @@ describe('penpot image honesty (never silent)', () => {
   it('a neutral / absent adjust passes; a non-neutral adjust throws Unavailable', () => {
     expect(() => assertPenpotCanTakeAdjustments(undefined)).not.toThrow();
     expect(() => assertPenpotCanTakeAdjustments(neutral)).not.toThrow();
-    expect(() => assertPenpotCanTakeAdjustments({ ...neutral, contrast: 0.3 })).toThrow(Unavailable);
+    expect(() =>
+      assertPenpotCanTakeAdjustments({ ...neutral, contrast: 0.3 }),
+    ).toThrow(Unavailable);
   });
 
   it('scale modes degrade to keepAspectRatio, reporting inexact maps', () => {
-    expect(neutralScaleModeToPenpot('fill')).toEqual({ keepAspectRatio: false, exact: true });
-    expect(neutralScaleModeToPenpot('contain')).toEqual({ keepAspectRatio: true, exact: true });
+    expect(neutralScaleModeToPenpot('fill')).toEqual({
+      keepAspectRatio: false,
+      exact: true,
+    });
+    expect(neutralScaleModeToPenpot('contain')).toEqual({
+      keepAspectRatio: true,
+      exact: true,
+    });
     // cover / crop / tile have no faithful penpot equivalent → keep-aspect + reported loss.
     for (const mode of ['cover', 'crop', 'tile'] as const) {
-      expect(neutralScaleModeToPenpot(mode)).toEqual({ keepAspectRatio: true, exact: false });
+      expect(neutralScaleModeToPenpot(mode)).toEqual({
+        keepAspectRatio: true,
+        exact: false,
+      });
     }
   });
 });

@@ -61,14 +61,21 @@ describe.each(backends)('page role (%s)', (backend, open) => {
       () => doc.renamePage(id, 'Mine'),
       () => doc.removePage(id),
       () => doc.removePages([user, id]),
-      () => doc.setPageCanvasBackground(id, { color: '#ff0000', pattern: 'dots' }),
+      () =>
+        doc.setPageCanvasBackground(id, { color: '#ff0000', pattern: 'dots' }),
       () => doc.addPageGroup('G', 'blue', [id]),
     ];
     for (const operation of refused)
       await expect(doc.atomic('Op', operation)).rejects.toThrow(/library page/);
-    await expect(doc.duplicatePageInSlices(id, { budgetMs: 8, yield: async () => {} })).rejects.toThrow(/library page/);
+    await expect(
+      doc.duplicatePageInSlices(id, { budgetMs: 8, yield: async () => {} }),
+    ).rejects.toThrow(/library page/);
     const page = doc.getPage(id)!;
-    expect([page.name, page.role, page.canvasBackground]).toEqual(['Library components', 'library', null]);
+    expect([page.name, page.role, page.canvasBackground]).toEqual([
+      'Library components',
+      'library',
+      null,
+    ]);
     expect(doc.getPage(user)).toBeDefined();
     expect(doc.getPages().filter((p) => p.role === 'library')).toHaveLength(1);
     await doc.destroy();
@@ -97,12 +104,22 @@ describe.each(backends)('page role (%s)', (backend, open) => {
       doc
         .getUserPageStripEntries()
         .flatMap((entry) =>
-          entry.kind === 'page' ? [entry.page.id] : entry.pages.map((p) => p.id),
+          entry.kind === 'page'
+            ? [entry.page.id]
+            : entry.pages.map((p) => p.id),
         );
     expect(stripIds()).toEqual([userId]);
     // An older client sees an ordinary page and may group it; the refusal is this client's.
-    const groups = (doc as unknown as { _pageGroups: { addGroup(n: string, c: string, ids: string[], pages: unknown): string } })._pageGroups;
-    await doc.atomic('Group', () => groups.addGroup('G', 'blue', [userId, id], doc.getPages()));
+    const groups = (
+      doc as unknown as {
+        _pageGroups: {
+          addGroup(n: string, c: string, ids: string[], pages: unknown): string;
+        };
+      }
+    )._pageGroups;
+    await doc.atomic('Group', () =>
+      groups.addGroup('G', 'blue', [userId, id], doc.getPages()),
+    );
     expect(stripIds()).toEqual([userId]);
     expect(doc.getUserPages().map((p) => p.id)).toEqual([userId]);
     await doc.destroy();

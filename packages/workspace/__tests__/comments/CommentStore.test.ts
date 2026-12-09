@@ -96,11 +96,13 @@ describe('CommentStore', () => {
       body: 'first',
       author: ANA,
     });
-    const replyId = doc.comments.reply(threadId, { body: 'reply', author: BOB });
-    expect(doc.comments.getThread(threadId)!.messages.map((m) => m.body)).toEqual([
-      'first',
-      'reply',
-    ]);
+    const replyId = doc.comments.reply(threadId, {
+      body: 'reply',
+      author: BOB,
+    });
+    expect(
+      doc.comments.getThread(threadId)!.messages.map((m) => m.body),
+    ).toEqual(['first', 'reply']);
 
     expect(
       codeOf(() => doc.comments.editMessage(threadId, replyId, 'x', ANA)),
@@ -121,9 +123,9 @@ describe('CommentStore', () => {
     const firstId = doc.comments.getThread(threadId)!.messages[0]!.id;
     doc.comments.deleteMessage(threadId, firstId, ANA);
     expect(doc.comments.getThread(threadId)).toBeUndefined();
-    expect(codeOf(() => doc.comments.reply(threadId, { body: 'x', author: ANA }))).toBe(
-      'missing',
-    );
+    expect(
+      codeOf(() => doc.comments.reply(threadId, { body: 'x', author: ANA })),
+    ).toBe('missing');
   });
 
   it('rejects empty and over-long bodies', async () => {
@@ -226,10 +228,17 @@ describe('CommentStore', () => {
       () => clock,
     );
     try {
-      const id = store.createThread({ anchor: POINT('p1'), body: 'root', author: ANA });
+      const id = store.createThread({
+        anchor: POINT('p1'),
+        body: 'root',
+        author: ANA,
+      });
       clock = 10; // a peer whose clock runs behind
       const replyId = store.reply(id, { body: 'early reply', author: BOB });
-      expect(store.getThread(id)!.messages.map((m) => m.body)).toEqual(['root', 'early reply']);
+      expect(store.getThread(id)!.messages.map((m) => m.body)).toEqual([
+        'root',
+        'early reply',
+      ]);
       store.deleteMessage(id, replyId, BOB);
       expect(store.getThread(id)).toBeDefined();
       expect(store.getThread(id)!.messages[1]!.deleted).toBe(true);
@@ -238,4 +247,3 @@ describe('CommentStore', () => {
     }
   });
 });
-

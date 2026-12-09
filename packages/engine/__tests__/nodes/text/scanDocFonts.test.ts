@@ -246,8 +246,8 @@ describe('scans of an already read body', () => {
       ],
     };
     const { text: _text, ...detached } = node.components;
-    expect(nodeImageKeysOfText({ ...node, components: detached }, json)).toEqual([
-      'in-text',
-    ]);
+    expect(
+      nodeImageKeysOfText({ ...node, components: detached }, json),
+    ).toEqual(['in-text']);
   });
 });

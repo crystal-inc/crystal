@@ -50,12 +50,20 @@ export function ImportTokensDialog({
           </InlineNotice>
         ) : null}
         {preview.append.ok ? null : (
-          <InlineNotice appearance='surface' severity='error' className='whitespace-pre-line'>
+          <InlineNotice
+            appearance='surface'
+            severity='error'
+            className='whitespace-pre-line'
+          >
             {`Cannot merge: ${preview.append.error}`}
           </InlineNotice>
         )}
         {preview.replace.ok ? null : (
-          <InlineNotice appearance='surface' severity='error' className='whitespace-pre-line'>
+          <InlineNotice
+            appearance='surface'
+            severity='error'
+            className='whitespace-pre-line'
+          >
             {`Cannot replace: ${preview.replace.error}`}
           </InlineNotice>
         )}

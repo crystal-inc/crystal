@@ -17,7 +17,13 @@
  * `settle` / `compactText`.
  */
 import { OWNER_RULES, SYS_TOMBSTONE } from './keys';
-import { ENTITY_KINDS, type EntityKind, type EntityRef, type JsonValue, type Placement } from './types';
+import {
+  ENTITY_KINDS,
+  type EntityKind,
+  type EntityRef,
+  type JsonValue,
+  type Placement,
+} from './types';
 
 /** `(seq, op)` — server sequence, then op index within the batch. */
 export interface Clock {
@@ -68,25 +74,45 @@ export interface DocumentView {
 
 /** A placement value as stored, or `null` when it is not one. */
 export function readPlacement(value: JsonValue | undefined): Placement | null {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
-  const { parentId, parentKind, index } = value as { parentId?: unknown; parentKind?: unknown; index?: unknown };
+  if (typeof value !== 'object' || value === null || Array.isArray(value))
+    return null;
+  const { parentId, parentKind, index } = value as {
+    parentId?: unknown;
+    parentKind?: unknown;
+    index?: unknown;
+  };
   if (typeof index !== 'string') return null;
   if (parentId !== null && typeof parentId !== 'string') return null;
-  if (parentKind !== undefined && !(ENTITY_KINDS as readonly unknown[]).includes(parentKind)) return null;
+  if (
+    parentKind !== undefined &&
+    !(ENTITY_KINDS as readonly unknown[]).includes(parentKind)
+  )
+    return null;
   return parentKind === undefined
     ? { parentId, index }
     : { parentId, parentKind: parentKind as EntityKind, index };
 }
 
 /** The kind a placement's parent is, its own `parentKind` or the rule's default. */
-export function placementParentKind(kind: EntityKind, placement: Placement): EntityKind | null {
+export function placementParentKind(
+  kind: EntityKind,
+  placement: Placement,
+): EntityKind | null {
   if (placement.parentId === null) return null;
   if (placement.parentKind !== undefined) return placement.parentKind;
-  return OWNER_RULES[kind]?.parents.find((parent): parent is EntityKind => parent !== null) ?? null;
+  return (
+    OWNER_RULES[kind]?.parents.find(
+      (parent): parent is EntityKind => parent !== null,
+    ) ?? null
+  );
 }
 
 /** The entity that owns `(kind, id)` (placement parent, Token Set, Theme Group), or null. */
-export function ownerOf(view: DocumentView, kind: EntityKind, id: string): EntityRef | null {
+export function ownerOf(
+  view: DocumentView,
+  kind: EntityKind,
+  id: string,
+): EntityRef | null {
   const rule = OWNER_RULES[kind];
   if (rule === null) return null;
   const raw = view.get(kind, id, rule.key);
@@ -94,13 +120,23 @@ export function ownerOf(view: DocumentView, kind: EntityKind, id: string): Entit
     const placement = readPlacement(raw);
     if (placement === null || placement.parentId === null) return null;
     const parentKind = placementParentKind(kind, placement);
-    return parentKind === null ? null : { kind: parentKind, id: placement.parentId };
+    return parentKind === null
+      ? null
+      : { kind: parentKind, id: placement.parentId };
   }
-  const parentKind = rule.parents.find((parent): parent is EntityKind => parent !== null);
-  return typeof raw === 'string' && parentKind ? { kind: parentKind, id: raw } : null;
+  const parentKind = rule.parents.find(
+    (parent): parent is EntityKind => parent !== null,
+  );
+  return typeof raw === 'string' && parentKind
+    ? { kind: parentKind, id: raw }
+    : null;
 }
 
-export function isTombstoned(view: DocumentView, kind: EntityKind, id: string): boolean {
+export function isTombstoned(
+  view: DocumentView,
+  kind: EntityKind,
+  id: string,
+): boolean {
   return view.get(kind, id, SYS_TOMBSTONE) === true;
 }
 
@@ -108,7 +144,12 @@ export function isTombstoned(view: DocumentView, kind: EntityKind, id: string): 
  * Whether `(kind, id)` is deleted: its own tombstone, or a deletion it
  * inherits through its owner chain ({@link inheritsDeletion}).
  */
-export function isDeleted(view: DocumentView, kind: EntityKind, id: string, bound: number): boolean {
+export function isDeleted(
+  view: DocumentView,
+  kind: EntityKind,
+  id: string,
+  bound: number,
+): boolean {
   if (!view.exists(kind, id)) return false;
   if (isTombstoned(view, kind, id)) return true;
   return inheritsDeletion(view, kind, id, bound);
@@ -125,26 +166,35 @@ export function isDeleted(view: DocumentView, kind: EntityKind, id: string, boun
  * liveness). The walk is bounded so a corrupted (cyclic) chain answers `true`
  * rather than looping.
  */
-export function inheritsDeletion(view: DocumentView, kind: EntityKind, id: string, bound: number): boolean {
+export function inheritsDeletion(
+  view: DocumentView,
+  kind: EntityKind,
+  id: string,
+  bound: number,
+): boolean {
   let current = ownerOf(view, kind, id);
   for (let steps = 0; current !== null; steps++) {
     if (steps > bound) return true;
     if (!view.exists(current.kind, current.id)) return false;
-    if (current.kind !== 'node' && isTombstoned(view, current.kind, current.id)) return true;
+    if (current.kind !== 'node' && isTombstoned(view, current.kind, current.id))
+      return true;
     current = ownerOf(view, current.kind, current.id);
   }
   return false;
 }
 
 function emptyKindMaps<T>(): Record<EntityKind, Map<string, T>> {
-  return Object.fromEntries(ENTITY_KINDS.map((kind) => [kind, new Map<string, T>()])) as Record<EntityKind, Map<string, T>>;
+  return Object.fromEntries(
+    ENTITY_KINDS.map((kind) => [kind, new Map<string, T>()]),
+  ) as Record<EntityKind, Map<string, T>>;
 }
 
 export class CompactDocumentState implements DocumentView {
   /** The sequence of the newest batch this state holds. */
   headSeq = 0;
   /** Records by kind, then id — every kind is its own id space. */
-  readonly entities: Readonly<Record<EntityKind, Map<string, EntityRecord>>> = emptyKindMaps();
+  readonly entities: Readonly<Record<EntityKind, Map<string, EntityRecord>>> =
+    emptyKindMaps();
   /** Text-body updates of nodes, by node id, in clock order. */
   readonly text = new Map<string, TextUpdate[]>();
 
@@ -166,7 +216,8 @@ export class CompactDocumentState implements DocumentView {
 
   /** Every created entity of `kind`, live or tombstoned. */
   *ids(kind: EntityKind): IterableIterator<string> {
-    for (const [id, record] of this.entities[kind]) if (record.created) yield id;
+    for (const [id, record] of this.entities[kind])
+      if (record.created) yield id;
   }
 
   /** Present (non-ABSENT) properties of one entity, in insertion order. */
@@ -207,7 +258,12 @@ export class CompactDocumentState implements DocumentView {
     for (const kind of ENTITY_KINDS) {
       const into = copy.entities[kind];
       for (const [id, record] of this.entities[kind]) {
-        into.set(id, { kind, id, created: record.created, props: new Map(record.props) });
+        into.set(id, {
+          kind,
+          id,
+          created: record.created,
+          props: new Map(record.props),
+        });
       }
     }
     for (const [id, updates] of this.text) copy.text.set(id, [...updates]);
@@ -230,12 +286,18 @@ export class CompactDocumentState implements DocumentView {
   /** @internal The creation clock comes from the EARLIEST create. */
   mergeCreate(kind: EntityKind, id: string, clock: Clock): EntityRecord {
     const record = this.record(kind, id);
-    if (record.created === null || compareClocks(clock, record.created) < 0) record.created = clock;
+    if (record.created === null || compareClocks(clock, record.created) < 0)
+      record.created = clock;
     return record;
   }
 
   /** @internal Returns whether the cell changed. */
-  mergeSet(record: EntityRecord, key: string, value: JsonValue | undefined, clock: Clock): boolean {
+  mergeSet(
+    record: EntityRecord,
+    key: string,
+    value: JsonValue | undefined,
+    clock: Clock,
+  ): boolean {
     const cell = record.props.get(key);
     if (cell && compareClocks(clock, cell) <= 0) return false;
     // A NEW cell, never a mutation: a decoded snapshot shares one cell among
@@ -263,7 +325,10 @@ export class CompactDocumentState implements DocumentView {
     const updates = this.text.get(id);
     if (!updates) return;
     const newer = updates.filter((update) => compareClocks(update, upTo) > 0);
-    this.text.set(id, [{ seq: upTo.seq, op: upTo.op, bytes: merged }, ...newer]);
+    this.text.set(id, [
+      { seq: upTo.seq, op: upTo.op, bytes: merged },
+      ...newer,
+    ]);
   }
 
   /**
@@ -274,7 +339,8 @@ export class CompactDocumentState implements DocumentView {
    * its own internal sequence, then settles it at the document's real one.
    */
   settle(seq: number): void {
-    if (!Number.isSafeInteger(seq) || seq < 0) throw new RangeError(`invalid seq ${seq}`);
+    if (!Number.isSafeInteger(seq) || seq < 0)
+      throw new RangeError(`invalid seq ${seq}`);
     for (const kind of ENTITY_KINDS) {
       for (const [id, record] of this.entities[kind]) {
         if (record.created === null) {
@@ -287,12 +353,20 @@ export class CompactDocumentState implements DocumentView {
             record.props.delete(key);
             continue;
           }
-          if (cell.seq !== seq || cell.op !== -1) record.props.set(key, { value: cell.value, seq, op: -1 });
+          if (cell.seq !== seq || cell.op !== -1)
+            record.props.set(key, { value: cell.value, seq, op: -1 });
         }
       }
     }
     for (const [id, updates] of this.text) {
-      this.text.set(id, updates.map((update, i) => ({ seq, op: i - updates.length, bytes: update.bytes })));
+      this.text.set(
+        id,
+        updates.map((update, i) => ({
+          seq,
+          op: i - updates.length,
+          bytes: update.bytes,
+        })),
+      );
     }
     this.headSeq = seq;
   }
@@ -315,15 +389,24 @@ export class CompactDocumentState implements DocumentView {
           record.created?.op ?? null,
           keys.map((key) => {
             const cell = record.props.get(key)!;
-            return [key, cell.value === undefined ? '∅' : cell.value, cell.seq, cell.op];
+            return [
+              key,
+              cell.value === undefined ? '∅' : cell.value,
+              cell.seq,
+              cell.op,
+            ];
           }),
         ]);
       }
     }
-    const text = [...this.text.keys()].sort().map((id) => [
-      id,
-      this.text.get(id)!.map((update) => [update.seq, update.op, [...update.bytes]]),
-    ]);
+    const text = [...this.text.keys()]
+      .sort()
+      .map((id) => [
+        id,
+        this.text
+          .get(id)!
+          .map((update) => [update.seq, update.op, [...update.bytes]]),
+      ]);
     return JSON.stringify([out, text]);
   }
 }

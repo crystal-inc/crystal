@@ -49,7 +49,8 @@ interface ElementSelectorContext {
 /** The exact source text of a node, preferring its parse location so the
  * skip report echoes what the author wrote (spaces and all). */
 function nodeText(css: string, node: CssNode): string {
-  if (node.loc) return css.slice(node.loc.start.offset, node.loc.end.offset).trim();
+  if (node.loc)
+    return css.slice(node.loc.start.offset, node.loc.end.offset).trim();
   return generate(node).trim();
 }
 
@@ -64,13 +65,16 @@ function toSimpleSelector(selector: Selector): SimpleSelector | null {
   if (parts.length !== 1) return null;
   const part = parts[0]!;
   switch (part.type) {
-    case 'ClassSelector': return { type: 'class', name: part.name };
-    case 'IdSelector':    return { type: 'id', name: part.name };
+    case 'ClassSelector':
+      return { type: 'class', name: part.name };
+    case 'IdSelector':
+      return { type: 'id', name: part.name };
     case 'TypeSelector':
       return part.name === '*'
         ? { type: 'universal' }
         : { type: 'element', name: part.name.toLowerCase() };
-    default: return null;
+    default:
+      return null;
   }
 }
 
@@ -120,12 +124,19 @@ export function parseStyleSheet(
   return rules;
 }
 
-function selectorMatches(sel: SimpleSelector, el: ElementSelectorContext): boolean {
+function selectorMatches(
+  sel: SimpleSelector,
+  el: ElementSelectorContext,
+): boolean {
   switch (sel.type) {
-    case 'universal': return true;
-    case 'element':   return sel.name === el.name.toLowerCase();
-    case 'id':        return el.id === sel.name;
-    case 'class':     return el.classes.includes(sel.name);
+    case 'universal':
+      return true;
+    case 'element':
+      return sel.name === el.name.toLowerCase();
+    case 'id':
+      return el.id === sel.name;
+    case 'class':
+      return el.classes.includes(sel.name);
   }
 }
 

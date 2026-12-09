@@ -303,7 +303,7 @@ export function resolveStyleTargetIds(
   const out: NodeId[] = [];
   const seen = new Set<NodeId>();
 
-  visitSceneHierarchy(ids, id => {
+  visitSceneHierarchy(ids, (id) => {
     const node = graph.getNode(id);
     if (!node) return;
     if (getParentingConfig(node).boxless) {

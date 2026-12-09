@@ -29,7 +29,10 @@ import { setActiveTextLayoutMetricsProvider } from '../../src/text-metrics';
 import type { TextLayoutMetricsProvider } from '../../src/text-metrics/types';
 import { clearTextIntrinsicMetricsCache } from '../../src/systems/sceneGeometry/textIntrinsicSize';
 import type { LayoutResult } from '../../src/shapes/text/types';
-import { effectiveSceneGraph, resolvedInstanceGeometryGraph } from '../../src/rendering/helpers/effectiveSceneGraph';
+import {
+  effectiveSceneGraph,
+  resolvedInstanceGeometryGraph,
+} from '../../src/rendering/helpers/effectiveSceneGraph';
 
 function makeContext(
   g: ReturnType<typeof createStandaloneSceneGraph>,
@@ -78,7 +81,9 @@ const SYSTEM_LAYOUT: FlexLayout = {
 describe('SceneGeometrySystem dependency graph lifecycle', () => {
   it('resolves instance geometry with a local override without materializing the page', () => {
     const graph = createStandaloneSceneGraph();
-    const variant = createNode('frame', { componentVariant: { coordinates: {} } });
+    const variant = createNode('frame', {
+      componentVariant: { coordinates: {} },
+    });
     const set = createNode('frame', {
       componentSet: { defaultVariantId: variant.id, variantAxes: [] },
     });
@@ -113,7 +118,11 @@ describe('SceneGeometrySystem dependency graph lifecycle', () => {
     graph.addNode(rect);
     const components = createTestComponentIndex(graph);
     const allNodes = vi.spyOn(graph, 'getAllNodes');
-    const view = resolvedInstanceGeometryGraph({ pageId: 'page', graph, components });
+    const view = resolvedInstanceGeometryGraph({
+      pageId: 'page',
+      graph,
+      components,
+    });
     expect(view.getNode(rect.id)).toBe(graph.getNode(rect.id));
     expect(view.getNode('missing')).toBeUndefined();
     expect(allNodes).not.toHaveBeenCalled();

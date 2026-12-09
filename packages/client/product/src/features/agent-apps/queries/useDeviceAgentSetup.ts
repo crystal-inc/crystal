@@ -17,10 +17,12 @@ export function useDeviceAgentSetup(setup: McpClientSetupHost | null) {
   });
 
   function markSettled(): void {
-    queryClient.setQueryData<McpSetupState>(DEVICE_SETUP_QUERY_KEY, (current) =>
-      current
-        ? { ...current, choice: current.choice ?? { mode: 'later' } }
-        : current,
+    queryClient.setQueryData<McpSetupState>(
+      DEVICE_SETUP_QUERY_KEY,
+      (current) =>
+        current
+          ? { ...current, choice: current.choice ?? { mode: 'later' } }
+          : current,
     );
     // Exactly the device's record: the agent apps found on it are not read again.
     void queryClient.invalidateQueries({
@@ -46,5 +48,6 @@ export function useAgentApps(
 /** Refresh both the recorded device choice and its discovered apps. */
 export function useRefreshDeviceAgentSetup() {
   const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: DEVICE_SETUP_QUERY_KEY });
+  return () =>
+    queryClient.invalidateQueries({ queryKey: DEVICE_SETUP_QUERY_KEY });
 }

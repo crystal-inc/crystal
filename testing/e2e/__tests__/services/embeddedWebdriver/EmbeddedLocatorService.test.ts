@@ -24,14 +24,16 @@ function createDriver() {
     return [{ ELEMENT: scratch }];
   };
   const commands = new Map<string, Lookup>(
-    commandNames.map(name => [name, lookup]),
+    commandNames.map((name) => [name, lookup]),
   );
   const wrapped: string[] = [];
   const browser: Pick<WebdriverIO.Browser, 'overwriteCommand'> = {
     overwriteCommand(name, replacement) {
       wrapped.push(name);
-      commands.set(name, async (...args) =>
-        await Reflect.apply(replacement, browser, [lookup, ...args]),
+      commands.set(
+        name,
+        async (...args) =>
+          await Reflect.apply(replacement, browser, [lookup, ...args]),
       );
     },
   };
@@ -45,13 +47,16 @@ function createDriver() {
 
 test('concurrent provider lookups reproduce wrong-element registration without the boundary', async () => {
   const driver = createDriver();
-  assert.deepEqual(await Promise.all([
-    driver.invoke('findElements', 'canvas'),
-    driver.invoke('findElementsFromElement', 'bottom-right-handle'),
-  ]), [
-    [{ ELEMENT: 'bottom-right-handle' }],
-    [{ ELEMENT: 'bottom-right-handle' }],
-  ]);
+  assert.deepEqual(
+    await Promise.all([
+      driver.invoke('findElements', 'canvas'),
+      driver.invoke('findElementsFromElement', 'bottom-right-handle'),
+    ]),
+    [
+      [{ ELEMENT: 'bottom-right-handle' }],
+      [{ ELEMENT: 'bottom-right-handle' }],
+    ],
+  );
 });
 
 test('one boundary preserves element identities across concurrent root, child and shadow lookups', async () => {
@@ -63,8 +68,9 @@ test('one boundary preserves element identities across concurrent root, child an
     assert.ok(selector);
     return driver.invoke(name, selector);
   });
-  assert.deepEqual(await Promise.all(lookups),
-    selectors.map(selector => [{ ELEMENT: selector }]),
+  assert.deepEqual(
+    await Promise.all(lookups),
+    selectors.map((selector) => [{ ELEMENT: selector }]),
   );
   // Single-element commands use unique references, and unrelated protocol
   // commands retain their concurrency. Only these three need serialization.
@@ -86,8 +92,11 @@ test('sessions own independent boundaries', async () => {
   const second = createDriver();
   service.before({}, [], first.browser);
   service.before({}, [], second.browser);
-  assert.deepEqual(await Promise.all([
-    first.invoke('findElements', 'first-document'),
-    second.invoke('findElements', 'second-document'),
-  ]), [[{ ELEMENT: 'first-document' }], [{ ELEMENT: 'second-document' }]]);
+  assert.deepEqual(
+    await Promise.all([
+      first.invoke('findElements', 'first-document'),
+      second.invoke('findElements', 'second-document'),
+    ]),
+    [[{ ELEMENT: 'first-document' }], [{ ELEMENT: 'second-document' }]],
+  );
 });

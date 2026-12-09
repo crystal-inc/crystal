@@ -55,9 +55,6 @@ function aside() {
   return screen.getByRole('complementary');
 }
 
-
-
-
 function drag(fromX: number, ...positions: number[]) {
   const handle = screen.getByRole('separator');
   fireEvent.pointerDown(handle, { clientX: fromX, pointerId: 1 });
@@ -263,6 +260,4 @@ describe('Panel.ResizeHandle — vertical axis', () => {
     await user.keyboard('{ArrowRight}{ArrowLeft}');
     expect(aside().style.height).toBe('240px');
   });
-
-
 });

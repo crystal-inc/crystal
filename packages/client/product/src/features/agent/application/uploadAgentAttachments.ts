@@ -96,8 +96,9 @@ function isRasterImageAttachment(
   return attachment.kind === 'image' || isImageMime(declaredType);
 }
 
-const CHAT_IMAGE_EXTENSION: Readonly<Record<'image/png' | 'image/jpeg', string>> =
-  { 'image/png': 'png', 'image/jpeg': 'jpg' };
+const CHAT_IMAGE_EXTENSION: Readonly<
+  Record<'image/png' | 'image/jpeg', string>
+> = { 'image/png': 'png', 'image/jpeg': 'jpg' };
 
 /**
  * An image attachment as the agent contract takes it: a PNG or JPEG within

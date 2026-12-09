@@ -13,7 +13,7 @@ export function Trigger({ children }: { children: ReactNode }) {
 
   return (
     <div
-      className="absolute inset-0"
+      className='absolute inset-0'
       onContextMenuCapture={(e) => {
         if (!meta.hasAnyAction) {
           e.preventDefault();
@@ -21,7 +21,9 @@ export function Trigger({ children }: { children: ReactNode }) {
         }
       }}
     >
-      <ContextMenu.Trigger className="absolute inset-0">{children}</ContextMenu.Trigger>
+      <ContextMenu.Trigger className='absolute inset-0'>
+        {children}
+      </ContextMenu.Trigger>
     </div>
   );
 }

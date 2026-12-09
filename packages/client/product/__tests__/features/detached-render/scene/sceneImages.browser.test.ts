@@ -37,10 +37,7 @@ const GIF = new Uint8Array([
   0x44, 1, 0, 0x3b,
 ]);
 
-async function collect(
-  images: Record<string, Uint8Array>,
-  bytes: number,
-) {
+async function collect(images: Record<string, Uint8Array>, bytes: number) {
   const body = Object.keys(images)
     .map(
       (key, index) =>

@@ -199,16 +199,19 @@ export function createLocalAiConnection({
             lastAcknowledgedCursor: 0,
           };
           const open = async (request: LocalAiConnectInput) => {
-            const stream = await api.localAi.connect(request, { signal: abort.signal });
+            const stream = await api.localAi.connect(request, {
+              signal: abort.signal,
+            });
             const iterator = stream[Symbol.asyncIterator]();
             const nextFrame = () => nextUntilAborted(iterator, abort.signal);
             return { first: await nextFrame(), nextFrame };
           };
           const capabilities = readLocalAiCapabilities(challenge.bytes);
           const { first, nextFrame } = Object.keys(capabilities).length
-            ? await open({ ...input, ...capabilities }).catch(error => {
+            ? await open({ ...input, ...capabilities }).catch((error) => {
                 // A rolling deployment can route connect to a server with the released input schema.
-                if (error instanceof ORPCError && error.code === 'BAD_REQUEST') return open(input);
+                if (error instanceof ORPCError && error.code === 'BAD_REQUEST')
+                  return open(input);
                 throw error;
               })
             : await open(input);

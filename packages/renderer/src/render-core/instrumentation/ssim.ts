@@ -28,8 +28,8 @@
 const L = 255; // dynamic range
 const K1 = 0.01;
 const K2 = 0.03;
-const C1 = (K1 * L) * (K1 * L);
-const C2 = (K2 * L) * (K2 * L);
+const C1 = K1 * L * (K1 * L);
+const C2 = K2 * L * (K2 * L);
 
 /** An RGBA frame buffer (tightly packed, row-major, 4 bytes/pixel). */
 export interface RgbaFrame {
@@ -93,7 +93,11 @@ function toLuma(frame: RgbaFrame): Float64Array {
  * Compute windowed SSIM between two equal-size RGBA frames. Throws if the
  * dimensions differ — the harness always captures both at the same device size.
  */
-export function computeSsim(a: RgbaFrame, b: RgbaFrame, options: SsimOptions = {}): SsimResult {
+export function computeSsim(
+  a: RgbaFrame,
+  b: RgbaFrame,
+  options: SsimOptions = {},
+): SsimResult {
   if (a.width !== b.width || a.height !== b.height) {
     throw new Error(
       `SSIM frame size mismatch: ${a.width}x${a.height} vs ${b.width}x${b.height}`,

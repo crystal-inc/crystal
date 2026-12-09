@@ -1018,13 +1018,23 @@ describe('NativeSceneResourceBundleV2', () => {
 it('retains exact canonical resource hashes with codec-owned binary leaves', () => {
   const raw = bundle();
   const typed = new Uint8Array(raw.fonts[0]!.bytes);
-  const bytes = createCanonicalByteArray(typed, NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes);
-  const resources = createNativeSceneResourceBundle({ ...raw, fonts: [{ ...raw.fonts[0]!, bytes }] });
+  const bytes = createCanonicalByteArray(
+    typed,
+    NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes,
+  );
+  const resources = createNativeSceneResourceBundle({
+    ...raw,
+    fonts: [{ ...raw.fonts[0]!, bytes }],
+  });
   typed.fill(17);
   expect(resources.fonts[0]!.bytes).toBe(bytes);
   expect(resources.fonts[0]!.contentHash).toBe(raw.fonts[0]!.contentHash);
-  expect(canonicalizeNativeSceneResourceBundle(resources)).toBe(canonicalizeNativeSceneResourceBundle(raw));
-  expect(hashNativeSceneResourceBundle(resources)).toBe(hashNativeSceneResourceBundle(raw));
+  expect(canonicalizeNativeSceneResourceBundle(resources)).toBe(
+    canonicalizeNativeSceneResourceBundle(raw),
+  );
+  expect(hashNativeSceneResourceBundle(resources)).toBe(
+    hashNativeSceneResourceBundle(raw),
+  );
 });
 
 describe('program resources', () => {
@@ -1086,7 +1096,10 @@ describe('program resources', () => {
   it('keeps bundles without programs byte-identical to before', () => {
     const made = createNativeSceneResourceBundle(base);
     expect('programs' in made).toBe(false);
-    const withEmpty = createNativeSceneResourceBundle({ ...base, programs: [] });
+    const withEmpty = createNativeSceneResourceBundle({
+      ...base,
+      programs: [],
+    });
     expect(canonicalizeNativeSceneResourceBundle(withEmpty)).toBe(
       canonicalizeNativeSceneResourceBundle(made),
     );
@@ -1094,7 +1107,10 @@ describe('program resources', () => {
 
   it('refuses an invalid program definition', () => {
     expect(() =>
-      createNativeSceneResourceBundle({ ...base, programs: [{ ...definition, source: '' }] }),
+      createNativeSceneResourceBundle({
+        ...base,
+        programs: [{ ...definition, source: '' }],
+      }),
     ).toThrow(/not a valid program/);
   });
 });

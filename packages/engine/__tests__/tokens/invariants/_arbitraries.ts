@@ -68,16 +68,14 @@ export const arbColorModifier: fc.Arbitrary<ColorModifier> = fc.oneof(
   fc
     .tuple(arbSource, arbColorSpace)
     .map(([value, space]): ColorModifier => ({ type: 'alpha', value, space })),
-  fc
-    .tuple(arbSource, arbColorSpace, arbSource)
-    .map(
-      ([value, space, color]): ColorModifier => ({
-        type: 'mix',
-        value,
-        space,
-        color,
-      }),
-    ),
+  fc.tuple(arbSource, arbColorSpace, arbSource).map(
+    ([value, space, color]): ColorModifier => ({
+      type: 'mix',
+      value,
+      space,
+      color,
+    }),
+  ),
 );
 
 const arbEffectPart: fc.Arbitrary<EffectPart> = fc

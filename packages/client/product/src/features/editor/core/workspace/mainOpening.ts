@@ -57,8 +57,9 @@ export function mainOpeningPageId(input: {
   readonly hasPage: (pageId: string) => boolean;
 }): string | undefined {
   const tabs = input.tabs;
-  const active = tabs?.tabs.find((tab) => tab.id === tabs.activeTabId)
-    ?.resource;
+  const active = tabs?.tabs.find(
+    (tab) => tab.id === tabs.activeTabId,
+  )?.resource;
   if (
     active?.kind === 'split' &&
     active.primary.kind === 'canvas' &&

@@ -34,7 +34,10 @@ function equalStops(a: readonly ColorStop[], b: readonly ColorStop[]): boolean {
   return true;
 }
 
-function equalPoint(a: { x: number; y: number }, b: { x: number; y: number }): boolean {
+function equalPoint(
+  a: { x: number; y: number },
+  b: { x: number; y: number },
+): boolean {
   return a.x === b.x && a.y === b.y;
 }
 
@@ -44,14 +47,25 @@ function equalPoint(a: { x: number; y: number }, b: { x: number; y: number }): b
  * so a changed orientation is never mistaken for an unchanged gradient (the
  * renderer's diff relies on this to re-bake a re-oriented gradient).
  */
-function equalTransform(a: GradientTransform | undefined, b: GradientTransform | undefined): boolean {
+function equalTransform(
+  a: GradientTransform | undefined,
+  b: GradientTransform | undefined,
+): boolean {
   if (a === undefined || b === undefined) return a === b;
   return (
-    a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && a[3] === b[3] && a[4] === b[4] && a[5] === b[5]
+    a[0] === b[0] &&
+    a[1] === b[1] &&
+    a[2] === b[2] &&
+    a[3] === b[3] &&
+    a[4] === b[4] &&
+    a[5] === b[5]
   );
 }
 
-function equalImageAdjustments(a: ImageAdjustments | undefined, b: ImageAdjustments | undefined): boolean {
+function equalImageAdjustments(
+  a: ImageAdjustments | undefined,
+  b: ImageAdjustments | undefined,
+): boolean {
   if (a === undefined || b === undefined) return a === b;
   return (
     a.exposure === b.exposure &&
@@ -77,7 +91,11 @@ export function equalPaint(a: Paint, b: Paint): boolean {
       return equalRGBA(a.color, (b as SolidPaint).color);
     case 'linear-gradient': {
       const bb = b as LinearGradientPaint;
-      return a.angle === bb.angle && equalStops(a.stops, bb.stops) && equalTransform(a.transform, bb.transform);
+      return (
+        a.angle === bb.angle &&
+        equalStops(a.stops, bb.stops) &&
+        equalTransform(a.transform, bb.transform)
+      );
     }
     case 'radial-gradient': {
       const bb = b as RadialGradientPaint;
@@ -118,7 +136,9 @@ export function equalPaint(a: Paint, b: Paint): boolean {
     }
     case 'program': {
       const bb = b as ProgramPaint;
-      return a.programId === bb.programId && equalProgramInputs(a.inputs, bb.inputs);
+      return (
+        a.programId === bb.programId && equalProgramInputs(a.inputs, bb.inputs)
+      );
     }
   }
 }
@@ -161,7 +181,9 @@ export function equalEffect(a: Effect, b: Effect): boolean {
   if (a.visible !== b.visible) return false;
   if (a.type === 'program' || b.type === 'program') {
     if (a.type !== 'program' || b.type !== 'program') return false;
-    return a.programId === b.programId && equalProgramInputs(a.inputs, b.inputs);
+    return (
+      a.programId === b.programId && equalProgramInputs(a.inputs, b.inputs)
+    );
   }
   if (a.radius !== b.radius) return false;
   if ((a.spread ?? 0) !== (b.spread ?? 0)) return false;
@@ -181,7 +203,12 @@ function equalProgramInputs(
     const x = a[k]!;
     const y = b[k]!;
     if (typeof x === 'object' || typeof y === 'object') {
-      if (typeof x !== 'object' || typeof y !== 'object' || x.length !== y.length) return false;
+      if (
+        typeof x !== 'object' ||
+        typeof y !== 'object' ||
+        x.length !== y.length
+      )
+        return false;
       for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return false;
     } else if (x !== y) return false;
   }

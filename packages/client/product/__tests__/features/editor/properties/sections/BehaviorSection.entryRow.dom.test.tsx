@@ -29,9 +29,24 @@ const LIFT = createBehaviorEntry({
   description: 'Lifts the card on hover.',
   css: 'transition: transform var(--duration); &:hover { transform: translateY(calc(var(--lift) * -1)) }',
   params: [
-    { key: 'lift', label: 'Lift', type: 'number', value: 4, unit: 'px', min: 0, max: 24, step: 1 },
+    {
+      key: 'lift',
+      label: 'Lift',
+      type: 'number',
+      value: 4,
+      unit: 'px',
+      min: 0,
+      max: 24,
+      step: 1,
+    },
     { key: 'tint', label: 'Tint', type: 'color', value: '#FF0000' },
-    { key: 'easing', label: 'Easing', type: 'select', value: 'ease-out', options: ['ease-out', 'linear'] },
+    {
+      key: 'easing',
+      label: 'Easing',
+      type: 'select',
+      value: 'ease-out',
+      options: ['ease-out', 'linear'],
+    },
     { key: 'shadow', label: 'Shadow', type: 'toggle', value: false },
   ],
 });
@@ -88,8 +103,12 @@ describe('BehaviorSection — entry row', () => {
       description: 'Hover',
     });
     expect(disclosure.textContent).toBe('Lift');
-    expect(lift.getByRole('button', { name: 'Disable behavior 1' })).toBeTruthy();
-    expect(lift.getByRole('button', { name: 'Remove behavior 1' })).toBeTruthy();
+    expect(
+      lift.getByRole('button', { name: 'Disable behavior 1' }),
+    ).toBeTruthy();
+    expect(
+      lift.getByRole('button', { name: 'Remove behavior 1' }),
+    ).toBeTruthy();
     expect(screen.queryByLabelText('Behavior 1 description')).toBeNull();
     expect(screen.queryByLabelText('Behavior 1 CSS')).toBeNull();
     expect(row(2).getByRole('button', { description: 'Press' })).toBeTruthy();
@@ -126,7 +145,8 @@ describe('BehaviorSection — entry row', () => {
     await user.click(lift);
     // The field turns editable a frame after its click.
     await act(
-      () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
+      () =>
+        new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
     );
     await user.clear(lift);
     await user.type(lift, '50{Enter}');
@@ -140,13 +160,19 @@ describe('BehaviorSection — entry row', () => {
     const hex = screen.getByRole('textbox', { name: 'Hex color' });
     await user.clear(hex);
     await user.type(hex, '0000FF{Enter}');
-    await waitFor(() => expect(String(param('tint')).toLowerCase()).toBe('#0000ff'));
+    await waitFor(() =>
+      expect(String(param('tint')).toLowerCase()).toBe('#0000ff'),
+    );
 
-    await user.click(screen.getByRole('combobox', { name: 'Behavior 1 Easing' }));
+    await user.click(
+      screen.getByRole('combobox', { name: 'Behavior 1 Easing' }),
+    );
     await user.click(screen.getByRole('option', { name: 'linear' }));
     await waitFor(() => expect(param('easing')).toBe('linear'));
 
-    await user.click(screen.getByRole('checkbox', { name: 'Behavior 1 Shadow' }));
+    await user.click(
+      screen.getByRole('checkbox', { name: 'Behavior 1 Shadow' }),
+    );
     await waitFor(() => expect(param('shadow')).toBe(true));
   });
 
@@ -193,7 +219,9 @@ describe('BehaviorSection — entry row', () => {
   it('hands an Entered description to a new agent task naming the node and entry', async () => {
     const { user, fake, read } = await renderEntries();
     await open(user, 1);
-    const description = screen.getByLabelText('Behavior 1 description') as HTMLTextAreaElement;
+    const description = screen.getByLabelText(
+      'Behavior 1 description',
+    ) as HTMLTextAreaElement;
 
     await user.clear(description);
     await user.type(description, 'Something else');
@@ -206,11 +234,18 @@ describe('BehaviorSection — entry row', () => {
     expect(fake.service.sendMessage).not.toHaveBeenCalled();
 
     await user.clear(description);
-    await user.type(description, 'Lift higher{Shift>}{Enter}{/Shift}and faster{Enter}');
+    await user.type(
+      description,
+      'Lift higher{Shift>}{Enter}{/Shift}and faster{Enter}',
+    );
 
-    await waitFor(() => expect(fake.service.sendMessage).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(fake.service.sendMessage).toHaveBeenCalledTimes(1),
+    );
     expect(fake.service.createSession).toHaveBeenCalledWith(
-      expect.objectContaining({ model: expect.objectContaining({ id: 'crystal:e2e:scripted' }) }),
+      expect.objectContaining({
+        model: expect.objectContaining({ id: 'crystal:e2e:scripted' }),
+      }),
     );
     const sent = vi.mocked(fake.service.sendMessage).mock.calls[0]![0];
     expect(sent.editorContext.selectedIds).toEqual(['r']);
@@ -226,7 +261,9 @@ describe('BehaviorSection — entry row', () => {
       expect.stringContaining('rewriting'),
     );
     expect(description).toHaveProperty('readOnly', true);
-    expect(row(1).getByRole('button', { expanded: true }).getAttribute('aria-busy')).toBe('true');
+    expect(
+      row(1).getByRole('button', { expanded: true }).getAttribute('aria-busy'),
+    ).toBe('true');
 
     const { sessionId, turnId } = await sessionOf(fake);
     act(() => fake.emit(sessionId, turnId, { kind: 'turn.completed' }));
@@ -241,13 +278,20 @@ describe('BehaviorSection — entry row', () => {
     await user.clear(description);
     await user.type(description, 'Bounce instead');
     await user.click(screen.getByRole('button', { name: 'Apply' }));
-    await waitFor(() => expect(fake.service.sendMessage).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(fake.service.sendMessage).mock.calls[0]![0].text).toContain(
-      JSON.stringify('Bounce instead'),
+    await waitFor(() =>
+      expect(fake.service.sendMessage).toHaveBeenCalledTimes(1),
     );
+    expect(
+      vi.mocked(fake.service.sendMessage).mock.calls[0]![0].text,
+    ).toContain(JSON.stringify('Bounce instead'));
 
     const { sessionId, turnId } = await sessionOf(fake);
-    act(() => fake.emit(sessionId, turnId, { kind: 'turn.failed', code: 'model-overloaded' }));
+    act(() =>
+      fake.emit(sessionId, turnId, {
+        kind: 'turn.failed',
+        code: 'model-overloaded',
+      }),
+    );
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(description).toHaveProperty('readOnly', false);
   });
@@ -260,23 +304,34 @@ describe('BehaviorSection — entry row', () => {
     await user.type(description, 'Bounce instead');
     // A pointerdown that is not prevented would move focus off the field in
     // WebKit with no relatedTarget, dropping the draft before the click lands.
-    expect(fireEvent.pointerDown(screen.getByRole('button', { name: 'Apply' }))).toBe(false);
+    expect(
+      fireEvent.pointerDown(screen.getByRole('button', { name: 'Apply' })),
+    ).toBe(false);
   });
 
   it('keeps aggregate rows read-only in the same row style', async () => {
     await renderEntries([LIFT], ['page']);
     const aggregate = within(
-      await screen.findByRole('group', { name: 'Lift ×3', description: 'Hover' }),
+      await screen.findByRole('group', {
+        name: 'Lift ×3',
+        description: 'Hover',
+      }),
     );
     expect(aggregate.queryByRole('button', { expanded: false })).toBeNull();
     expect(aggregate.queryByRole('textbox')).toBeNull();
-    expect(aggregate.getByRole('button', { name: 'Select Lift owners' })).toBeTruthy();
+    expect(
+      aggregate.getByRole('button', { name: 'Select Lift owners' }),
+    ).toBeTruthy();
   });
 });
 
-async function sessionOf(fake: ReturnType<typeof createFakeAgentSessionService>) {
-  const sessionId = (await vi.mocked(fake.service.createSession).mock.results[0]!.value)
-    .sessionId as string;
-  const { turnId } = await vi.mocked(fake.service.sendMessage).mock.results[0]!.value;
+async function sessionOf(
+  fake: ReturnType<typeof createFakeAgentSessionService>,
+) {
+  const sessionId = (
+    await vi.mocked(fake.service.createSession).mock.results[0]!.value
+  ).sessionId as string;
+  const { turnId } = await vi.mocked(fake.service.sendMessage).mock.results[0]!
+    .value;
   return { sessionId, turnId: turnId as string };
 }

@@ -356,12 +356,24 @@ function resourceByteReader(input: Uint8Array | undefined) {
     return value;
   };
   return {
-    read: () => value ?? remember(createCanonicalByteArray(
-      input!, NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes,
-    )),
-    prepare: async (drive: DriveResourceBytes) => value ?? remember(await drive(
-      buildCanonicalByteArray(input!, NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes),
-    )),
+    read: () =>
+      value ??
+      remember(
+        createCanonicalByteArray(
+          input!,
+          NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes,
+        ),
+      ),
+    prepare: async (drive: DriveResourceBytes) =>
+      value ??
+      remember(
+        await drive(
+          buildCanonicalByteArray(
+            input!,
+            NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes,
+          ),
+        ),
+      ),
   };
 }
 

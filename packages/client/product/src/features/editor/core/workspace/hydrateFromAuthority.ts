@@ -47,7 +47,8 @@ export class WorkspaceServerLoadError extends Error {
     this.name = 'WorkspaceServerLoadError';
   }
 }
-const serverLoadFailure = (cause?: unknown) => new WorkspaceServerLoadError(cause);
+const serverLoadFailure = (cause?: unknown) =>
+  new WorkspaceServerLoadError(cause);
 
 /**
  * Completes a document that is awaiting authority once the realtime client

@@ -1,6 +1,15 @@
 import type { RGBA } from '@repo/paint';
-import type { LayoutGrid, LayoutGridAlignment, LayoutGridComponent, LayoutGridPattern } from '@repo/engine/nodes';
-import type { FigmaColor, FigmaLayoutGrid, FigmaNodeChange } from './parseFigFile';
+import type {
+  LayoutGrid,
+  LayoutGridAlignment,
+  LayoutGridComponent,
+  LayoutGridPattern,
+} from '@repo/engine/nodes';
+import type {
+  FigmaColor,
+  FigmaLayoutGrid,
+  FigmaNodeChange,
+} from './parseFigFile';
 import type { PushWarning } from './importWarnings';
 
 /** Figma's `.fig` grid pattern enum → the neutral engine pattern. */
@@ -31,10 +40,17 @@ function convertColor(c: FigmaColor): RGBA {
  * its pattern is unrecognised (reported as a loss, never silent). An unknown
  * `alignment` falls back to `stretch` (Figma's columns/rows default) and reports.
  */
-function convertGrid(g: FigmaLayoutGrid, push?: PushWarning): LayoutGrid | null {
-  const pattern = g.pattern === undefined ? undefined : FIGMA_PATTERN[g.pattern];
+function convertGrid(
+  g: FigmaLayoutGrid,
+  push?: PushWarning,
+): LayoutGrid | null {
+  const pattern =
+    g.pattern === undefined ? undefined : FIGMA_PATTERN[g.pattern];
   if (pattern === undefined) {
-    push?.('Layout grid', `unsupported grid pattern "${g.pattern ?? 'unknown'}" — the grid was dropped`);
+    push?.(
+      'Layout grid',
+      `unsupported grid pattern "${g.pattern ?? 'unknown'}" — the grid was dropped`,
+    );
     return null;
   }
 
@@ -42,7 +58,10 @@ function convertGrid(g: FigmaLayoutGrid, push?: PushWarning): LayoutGrid | null 
   if (g.alignment !== undefined) {
     const mapped = FIGMA_ALIGNMENT[g.alignment];
     if (mapped === undefined) {
-      push?.('Layout grid', `unsupported grid alignment "${g.alignment}" — fell back to stretch`);
+      push?.(
+        'Layout grid',
+        `unsupported grid alignment "${g.alignment}" — fell back to stretch`,
+      );
     } else {
       alignment = mapped;
     }
@@ -68,7 +87,10 @@ function convertGrid(g: FigmaLayoutGrid, push?: PushWarning): LayoutGrid | null 
  * lean. Grids whose pattern we can't model are dropped with a lossy-report entry;
  * never a silent loss.
  */
-export function convertLayoutGrids(nc: FigmaNodeChange, push?: PushWarning): LayoutGridComponent | null {
+export function convertLayoutGrids(
+  nc: FigmaNodeChange,
+  push?: PushWarning,
+): LayoutGridComponent | null {
   const raw = nc.layoutGrids;
   if (!raw || raw.length === 0) return null;
 

@@ -65,7 +65,9 @@ describe('radialShape — CRDT round-trip', () => {
 
   it('restores a radial edit through Undo and applies a complete polygon-to-star round trip', () => {
     const { ydoc, yNodes, graph } = freshGraph();
-    const undo = new Y.UndoManager(yNodes, { trackedOrigins: new Set([ORIGIN]) });
+    const undo = new Y.UndoManager(yNodes, {
+      trackedOrigins: new Set([ORIGIN]),
+    });
     try {
       const node = createNode('polygon', {
         transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
@@ -75,12 +77,18 @@ describe('radialShape — CRDT round-trip', () => {
       undo.stopCapturing();
 
       graph.updateComponent(node.id, 'radialShape', { pointCount: 9 });
-      expect(graph.getNode(node.id)?.components.radialShape).toEqual({ pointCount: 9 });
+      expect(graph.getNode(node.id)?.components.radialShape).toEqual({
+        pointCount: 9,
+      });
       undo.undo();
-      expect(graph.getNode(node.id)?.components.radialShape).toEqual({ pointCount: 3 });
+      expect(graph.getNode(node.id)?.components.radialShape).toEqual({
+        pointCount: 3,
+      });
 
       graph.updateComponent(node.id, 'radialShape', { pointCount: 8 });
-      expect(graph.getNode(node.id)?.components.radialShape).toEqual({ pointCount: 8 });
+      expect(graph.getNode(node.id)?.components.radialShape).toEqual({
+        pointCount: 8,
+      });
       graph.updateComponent(node.id, 'radialShape', { innerRatio: 0.5 });
       expect(graph.getNode(node.id)?.components.radialShape).toEqual({
         pointCount: 8,
@@ -110,7 +118,9 @@ describe('radialShape — clone', () => {
       const clone = cloneNode(node, 'variant');
 
       expect(clone.components.radialShape).toEqual(expected);
-      expect(clone.components.radialShape).not.toBe(node.components.radialShape);
+      expect(clone.components.radialShape).not.toBe(
+        node.components.radialShape,
+      );
       clone.components.radialShape!.pointCount = 3;
       expect(node.components.radialShape).toEqual(expected);
     }
@@ -144,7 +154,9 @@ describe('radialShape — typed corrupt-decode failure (never clamps)', () => {
   it('addNode rejects a corrupt radialShape before mutating Yjs state', () => {
     const { ydoc, yNodes, graph } = freshGraph();
     const before = Y.encodeStateVector(ydoc);
-    const seed = createNode('polygon', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const seed = createNode('polygon', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     const bad = {
       ...seed,
       components: { ...seed.components, radialShape: { pointCount: 100 } },
@@ -157,11 +169,14 @@ describe('radialShape — typed corrupt-decode failure (never clamps)', () => {
 
   it('updateComponent fails closed on an out-of-range pointCount', () => {
     const { graph } = freshGraph();
-    const node = createNode('polygon', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 }, radialShape: { pointCount: 5 } });
+    const node = createNode('polygon', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      radialShape: { pointCount: 5 },
+    });
     graph.addNode(node);
-    expect(() => graph.updateComponent(node.id, 'radialShape', { pointCount: 1 })).toThrow(
-      SceneSchemaError,
-    );
+    expect(() =>
+      graph.updateComponent(node.id, 'radialShape', { pointCount: 1 }),
+    ).toThrow(SceneSchemaError);
     expect(graph.getNode(node.id)?.components.radialShape?.pointCount).toBe(5);
   });
 });
@@ -195,6 +210,8 @@ describe('radialShape — token bindings on radial params + corner radius / smoo
 
     const clone = cloneNode(read, 'variant');
     expect(clone.components.valueSources).toEqual(read.components.valueSources);
-    expect(clone.components.valueSources).not.toBe(read.components.valueSources);
+    expect(clone.components.valueSources).not.toBe(
+      read.components.valueSources,
+    );
   });
 });

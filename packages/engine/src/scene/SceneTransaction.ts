@@ -79,7 +79,10 @@ export class SceneTransaction {
    * Both are released when the transaction publishes (`dispose`).
    */
   private readonly cacheScope = createCacheScope();
-  private readonly decodedNodes = this.cacheScope.map<string, BaseNode | null>();
+  private readonly decodedNodes = this.cacheScope.map<
+    string,
+    BaseNode | null
+  >();
   /** Pending placements by the parent they name; an index of `writes`, kept
    * by every placement record. */
   private readonly placedUnder = new Map<string | null, Set<string>>();
@@ -225,7 +228,10 @@ export class SceneTransaction {
     const out: ChildOrderEntry[] = [];
     for (const id of ids) {
       const write = this.writes.get(id)!;
-      if (write.lifecycle !== 'removed' && write.placement?.parentId === parentId)
+      if (
+        write.lifecycle !== 'removed' &&
+        write.placement?.parentId === parentId
+      )
         out.push({ id, index: write.placement.index });
     }
     return out;

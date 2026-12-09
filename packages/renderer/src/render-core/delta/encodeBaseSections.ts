@@ -29,7 +29,11 @@ export function measureBaseSections(
   let size = 0;
   if (sections.fills !== undefined)
     size +=
-      2 + sections.fills.reduce((sum, fill) => sum + measureFill(fill, registry), 0);
+      2 +
+      sections.fills.reduce(
+        (sum, fill) => sum + measureFill(fill, registry),
+        0,
+      );
   if (sections.strokes !== undefined)
     size +=
       2 +
@@ -89,8 +93,7 @@ export function encodeBaseSections(
   }
   if (sections.points !== undefined)
     off = encodePoints(view, off, sections.points, sections.endpoints);
-  if (sections.path !== undefined)
-    off = encodePath(view, off, sections.path);
+  if (sections.path !== undefined) off = encodePath(view, off, sections.path);
   if (sections.image !== undefined)
     off = encodeImageRef(
       view,

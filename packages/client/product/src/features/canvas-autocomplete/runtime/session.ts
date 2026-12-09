@@ -160,9 +160,7 @@ export function createAutocompleteSession(
               : {}),
           }
         : input;
-    void deps.transport
-      .report(reportInput)
-      .catch(() => undefined);
+    void deps.transport.report(reportInput).catch(() => undefined);
   };
 
   const abortInflight = (): void => {
@@ -267,10 +265,15 @@ export function createAutocompleteSession(
 
   const verdictsOf = (
     request: InsertRequest | EditRequest,
-    completions: readonly { text: string; finishReason: 'stop' | 'length' | 'error' }[],
+    completions: readonly {
+      text: string;
+      finishReason: 'stop' | 'length' | 'error';
+    }[],
     authored: ReadonlySet<string>,
   ): CompletionVerdict[] =>
-    completions.map((completion) => admitCompletion(request, completion, authored));
+    completions.map((completion) =>
+      admitCompletion(request, completion, authored),
+    );
 
   const run = async (): Promise<void> => {
     if (disposed || !deps.canSuggest()) return;
@@ -313,7 +316,11 @@ export function createAutocompleteSession(
         deps.editHistory.authoredKeys(pageId),
       );
       const voted = selectWinner(verdicts, k);
-      let local: { completion: Extract<CompletionVerdict, { kind: 'patch' }>; key: string; votes: number } | null = null;
+      let local: {
+        completion: Extract<CompletionVerdict, { kind: 'patch' }>;
+        key: string;
+        votes: number;
+      } | null = null;
       if (
         !('votes' in voted) &&
         request.shape === 'insert' &&
@@ -323,8 +330,12 @@ export function createAutocompleteSession(
             verdict.kind === 'rejected' && verdict.reason !== 'provider-error',
         )
       ) {
-        const completion = geometricFallback(request, deps.editHistory.authoredKeys(pageId));
-        if (completion) local = { completion, key: canonicalPatchKey(completion), votes: 0 };
+        const completion = geometricFallback(
+          request,
+          deps.editHistory.authoredKeys(pageId),
+        );
+        if (completion)
+          local = { completion, key: canonicalPatchKey(completion), votes: 0 };
       }
       const winner = local ?? voted;
       devTrace('autocomplete.request', () => ({
@@ -341,7 +352,11 @@ export function createAutocompleteSession(
               ? `${v.reason}:${v.diagnostic}`
               : v.reason,
         ),
-        winner: local ? 'geometric-fallback' : 'votes' in winner ? winner.votes : winner.reason,
+        winner: local
+          ? 'geometric-fallback'
+          : 'votes' in winner
+            ? winner.votes
+            : winner.reason,
       }));
       if (!('votes' in winner)) {
         // The model's own failure explains the outcome better than a slot the provider never filled.

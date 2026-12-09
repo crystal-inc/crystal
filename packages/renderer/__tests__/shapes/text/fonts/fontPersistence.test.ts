@@ -140,7 +140,9 @@ describe('fontPersistence', () => {
   });
 
   it('keeps exact durable bytes, replacements and touch operations scoped to their store', async () => {
-    await expect(touchFont('Ghost', 400, false, 'google')).resolves.toBeUndefined();
+    await expect(
+      touchFont('Ghost', 400, false, 'google'),
+    ).resolves.toBeUndefined();
     expect(await loadCachedFonts()).toEqual([]);
     const original = makeEntry({
       family: 'Roboto',

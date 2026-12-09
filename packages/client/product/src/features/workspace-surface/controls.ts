@@ -1,6 +1,9 @@
 import type { Bounds } from '@repo/engine/geometry';
 import { fitBoundsToViewport } from '@repo/engine/geometry';
-import type { FocusBoundsOptions, WorkspaceControls } from '@repo/workspace/surface';
+import type {
+  FocusBoundsOptions,
+  WorkspaceControls,
+} from '@repo/workspace/surface';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { getCanvasVisibleRect } from '@/features/editor/core/stores/canvasViewportSize';
 

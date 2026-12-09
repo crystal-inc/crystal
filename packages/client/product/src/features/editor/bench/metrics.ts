@@ -32,7 +32,12 @@ export interface BenchResult {
   sceneId: string;
   env: { ua: string; dpr: number; date: string };
   openTimeMs: number;
-  scenarios: { idle: FrameSummary; pan: FrameSummary; zoom: FrameSummary; drag: FrameSummary };
+  scenarios: {
+    idle: FrameSummary;
+    pan: FrameSummary;
+    zoom: FrameSummary;
+    drag: FrameSummary;
+  };
 }
 
 /** Collects rAF deltas between start() and stop(). The first delta is dropped (warm-up). */

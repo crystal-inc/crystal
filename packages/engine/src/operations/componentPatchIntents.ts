@@ -38,7 +38,11 @@ export function componentPatchEditIntents<
       | { readonly kind: string }
       | undefined;
     if (definition === undefined) {
-      return { ok: false, path: [component, field], reason: 'unsupported-property' };
+      return {
+        ok: false,
+        path: [component, field],
+        reason: 'unsupported-property',
+      };
     }
 
     if (definition.kind === 'nested' || definition.kind === 'dynamic-record') {
@@ -99,11 +103,21 @@ function appendPropertyIntent(
   }
 
   if (definition.kind === 'property' || definition.kind === 'dynamic-record') {
-    intents.push({ kind: 'set-property', target, property, value } as EditIntent);
+    intents.push({
+      kind: 'set-property',
+      target,
+      property,
+      value,
+    } as EditIntent);
     return { ok: true };
   }
   if (definition.kind === 'structural') {
-    intents.push({ kind: 'set-structure', target, property, value } as EditIntent);
+    intents.push({
+      kind: 'set-structure',
+      target,
+      property,
+      value,
+    } as EditIntent);
     return { ok: true };
   }
   return {

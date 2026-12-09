@@ -8,12 +8,19 @@ const text = z.string().max(LOCAL_AI_LIMITS.textCharacters);
 const id = LocalAiIdSchema.max(256);
 const counter = z.number().int().nonnegative().safe();
 /** Provider-reported reset as Unix seconds, within the JavaScript Date range. */
-export const UsageLimitResetsAtSchema = z.number().int().positive().max(8_640_000_000_000);
+export const UsageLimitResetsAtSchema = z
+  .number()
+  .int()
+  .positive()
+  .max(8_640_000_000_000);
 export const NativeUserContentPartSchema = z.discriminatedUnion('kind', [
   // Keep the assembled request intact. The complete execution envelope carries
   // the byte limit, including encoded text, instructions, and attachments.
   z
-    .object({ kind: z.literal('text'), text: z.string().max(LOCAL_AI_LIMITS.envelopeBytes) })
+    .object({
+      kind: z.literal('text'),
+      text: z.string().max(LOCAL_AI_LIMITS.envelopeBytes),
+    })
     .strict(),
   z
     .object({
@@ -34,7 +41,9 @@ export const NativeUserContentPartSchema = z.discriminatedUnion('kind', [
 export type NativeUserContentPart = z.infer<typeof NativeUserContentPartSchema>;
 export const NativeTurnEventSchema = z.union([
   // Without a message ID this confirms the initial prompt in a relayed CLI turn.
-  z.object({ kind: z.literal('input.delivered'), messageId: id.optional() }).strict(),
+  z
+    .object({ kind: z.literal('input.delivered'), messageId: id.optional() })
+    .strict(),
   z
     .object({ kind: z.literal('text-delta'), messageId: id, delta: text })
     .strict(),

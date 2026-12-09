@@ -1,3 +1,3 @@
-const host = `${({}).isTauri}`;
+const host = `${{}.isTauri}`;
 
 void host;

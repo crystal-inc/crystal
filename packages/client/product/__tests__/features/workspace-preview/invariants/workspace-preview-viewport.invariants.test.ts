@@ -17,7 +17,9 @@ describe('workspacePreviewViewport properties', () => {
   })('frames all visible content inside the tile', (rects) => {
     const graph = createStandaloneSceneGraph();
     for (const rect of rects) {
-      graph.addNode(createNode('rect', { transform: { ...rect, rotation: 0 } }));
+      graph.addNode(
+        createNode('rect', { transform: { ...rect, rotation: 0 } }),
+      );
     }
 
     const viewport = workspacePreviewViewport(graph, framing);
@@ -55,9 +57,9 @@ describe('workspacePreviewViewport properties', () => {
 
     // Below the cap the fit is exact, so the margins have to match on each axis.
     if (viewport.scale < framing.maxScale) {
-      expect(Math.abs(topLeft.x - (framing.width - topRight.x))).toBeLessThanOrEqual(
-        tolerance,
-      );
+      expect(
+        Math.abs(topLeft.x - (framing.width - topRight.x)),
+      ).toBeLessThanOrEqual(tolerance);
       expect(
         Math.abs(topLeft.y - (framing.height - bottomLeft.y)),
       ).toBeLessThanOrEqual(tolerance);

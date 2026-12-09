@@ -16,14 +16,20 @@ import type { RGBA } from '../src/types/rgba';
 
 const close = (a: number, b: number, eps = 1e-4) => Math.abs(a - b) < eps;
 const rgbaClose = (a: RGBA, b: RGBA, eps = 1e-4) =>
-  close(a.r, b.r, eps) && close(a.g, b.g, eps) && close(a.b, b.b, eps) && close(a.a, b.a, eps);
+  close(a.r, b.r, eps) &&
+  close(a.g, b.g, eps) &&
+  close(a.b, b.b, eps) &&
+  close(a.a, b.a, eps);
 
 describe('hex conversions', () => {
-
   it('hexToRgba parses 3-, 6-, and 8-digit hex', () => {
     expect(rgbaClose(hexToRgba('#f00'), { r: 1, g: 0, b: 0, a: 1 })).toBe(true);
-    expect(rgbaClose(hexToRgba('#ff0000'), { r: 1, g: 0, b: 0, a: 1 })).toBe(true);
-    expect(rgbaClose(hexToRgba('#ff000080'), { r: 1, g: 0, b: 0, a: 128 / 255 })).toBe(true);
+    expect(rgbaClose(hexToRgba('#ff0000'), { r: 1, g: 0, b: 0, a: 1 })).toBe(
+      true,
+    );
+    expect(
+      rgbaClose(hexToRgba('#ff000080'), { r: 1, g: 0, b: 0, a: 128 / 255 }),
+    ).toBe(true);
   });
 
   it('round-trips RGBA -> hex -> RGBA', () => {
@@ -52,7 +58,6 @@ describe('hsv conversions', () => {
       expect(rgbaClose(back, c)).toBe(true);
     }
   });
-
 });
 
 describe('hsl conversions', () => {
@@ -76,14 +81,18 @@ describe('oklch conversions', () => {
       { r: 0, g: 0, b: 0, a: 1 },
     ];
     for (const color of colors) {
-      expect(rgbaClose(oklchToRgba(rgbaToOklch(color)), color, 1e-3)).toBe(true);
+      expect(rgbaClose(oklchToRgba(rgbaToOklch(color)), color, 1e-3)).toBe(
+        true,
+      );
     }
   });
 });
 
 describe('output conversions', () => {
   it('rgbaToCss emits rgba() string', () => {
-    expect(rgbaToCss({ r: 1, g: 0, b: 0, a: 0.5 })).toBe('rgba(255, 0, 0, 0.5)');
+    expect(rgbaToCss({ r: 1, g: 0, b: 0, a: 0.5 })).toBe(
+      'rgba(255, 0, 0, 0.5)',
+    );
   });
 
   it('cssToRgb24 parses named colors via culori', () => {
@@ -107,14 +116,12 @@ describe('output conversions', () => {
     expect(cssToRgba32('not-a-color')).toBe(0x000000ff);
     expect(cssToRgba32('')).toBe(0x000000ff);
   });
-
 });
 
 // First-principles edge coverage: the conversion outputs are gamut-clamped
 // (clamp01) and byte-rounded (Math.round(v*255)). Neither the clamp nor the
 // half-up rounding boundary was exercised by the happy-path tests above.
 describe('gamut clamping + rounding (edge cases)', () => {
-
   it('rgbaToHex8 clamps colour AND alpha to [0,1]', () => {
     expect(rgbaToHex8({ r: 2, g: -1, b: 2, a: 5 })).toBe('#ff00ffff');
     expect(rgbaToHex8({ r: 1, g: 1, b: 1, a: -3 })).toBe('#ffffff00');

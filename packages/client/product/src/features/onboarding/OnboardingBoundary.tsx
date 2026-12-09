@@ -73,7 +73,9 @@ export function OnboardingBoundary({
   return (
     <OnboardingSessionProvider
       pending={replaying ? replayState(replay.generation) : serverPending}
-      connectAvailable={Boolean(localAi?.connectProvider && localAi.prepareProvider)}
+      connectAvailable={Boolean(
+        localAi?.connectProvider && localAi.prepareProvider,
+      )}
       device={device}
       onComplete={replaying ? finishReplay : onboarding.complete}
       draftStore={replaying ? undefined : onboarding.draftStore}
@@ -94,7 +96,9 @@ function replayState(generation: number): PendingOnboarding {
   };
 }
 
-async function finishReplay(command: CompleteOnboarding): Promise<OnboardingState> {
+async function finishReplay(
+  command: CompleteOnboarding,
+): Promise<OnboardingState> {
   endOnboardingReplay();
   return {
     status: 'completed',

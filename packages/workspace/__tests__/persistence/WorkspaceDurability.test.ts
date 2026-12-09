@@ -48,7 +48,9 @@ describe('disk-bound WorkspaceDoc', () => {
     );
     expect(reopened.getPageGroups().map((item) => item.id)).toContain(group);
     expect(reopened.getImage('image-1')).toEqual(new Uint8Array([9, 8, 7]));
-    expect(reopened.getFont('font-1')?.bytes).toEqual(new Uint8Array([1, 3, 5]));
+    expect(reopened.getFont('font-1')?.bytes).toEqual(
+      new Uint8Array([1, 3, 5]),
+    );
     expect(reopened.ydoc.store.pendingStructs).toBeNull();
   });
   it('persists undo and redo through the same queue', async () => {

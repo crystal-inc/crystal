@@ -44,7 +44,11 @@ import { installRenderCoreFontPush } from '../../../src/features/editor/spike/in
 
 describe('installRenderCoreFontPush — fallback flag', () => {
   it('forwards only the registry-marked fallback instead of re-deciding by family name', () => {
-    const calls: Array<{ id: number; faceId: number; opts: { isFallback?: boolean } }> = [];
+    const calls: Array<{
+      id: number;
+      faceId: number;
+      opts: { isFallback?: boolean };
+    }> = [];
     const core = {
       registerFont: (
         id: number,
@@ -70,8 +74,14 @@ describe('installRenderCoreFontPush — fallback flag', () => {
     expect(inter, 'Inter face pushed').toBeDefined();
     expect(fallback, 'fallback face pushed').toBeDefined();
     expect(roboto, 'Roboto face pushed').toBeDefined();
-    expect(inter.opts.isFallback ?? false, 'Inter is the authored default, not fallback').toBe(false);
+    expect(
+      inter.opts.isFallback ?? false,
+      'Inter is the authored default, not fallback',
+    ).toBe(false);
     expect(fallback.opts.isFallback, 'registry marker is forwarded').toBe(true);
-    expect(roboto.opts.isFallback ?? false, 'a content family is NOT a fallback').toBe(false);
+    expect(
+      roboto.opts.isFallback ?? false,
+      'a content family is NOT a fallback',
+    ).toBe(false);
   });
 });

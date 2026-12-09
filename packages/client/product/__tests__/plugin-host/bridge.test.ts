@@ -14,16 +14,28 @@ class FakePort {
   onmessage: ((event: MessageEvent<unknown>) => void) | null = null;
   onmessageerror: ((event: MessageEvent<unknown>) => void) | null = null;
 
-  postMessage(message: unknown): void { this.posted.push(message); }
-  start(): void { this.started = true; }
-  close(): void { this.closed = true; }
-  emit(message: unknown): void { this.onmessage?.({ data: message } as MessageEvent<unknown>); }
+  postMessage(message: unknown): void {
+    this.posted.push(message);
+  }
+  start(): void {
+    this.started = true;
+  }
+  close(): void {
+    this.closed = true;
+  }
+  emit(message: unknown): void {
+    this.onmessage?.({ data: message } as MessageEvent<unknown>);
+  }
 }
 
 function harness() {
   const ports: FakePort[] = [];
   const transferred = {} as Transferable;
-  const handshakes: Array<{ message: unknown; origin: string; transfer?: Transferable[] }> = [];
+  const handshakes: Array<{
+    message: unknown;
+    origin: string;
+    transfer?: Transferable[];
+  }> = [];
   let time = 0;
   const bridge = createPluginBridge({
     createChannel: () => {
@@ -34,11 +46,24 @@ function harness() {
     now: () => time,
   });
   const frame = {
-    postMessage(message: unknown, origin: string, transfer?: Transferable[]): void {
+    postMessage(
+      message: unknown,
+      origin: string,
+      transfer?: Transferable[],
+    ): void {
       handshakes.push({ message, origin, transfer });
     },
   } as unknown as Window;
-  return { bridge, frame, ports, transferred, handshakes, advance: (ms: number) => { time += ms; } };
+  return {
+    bridge,
+    frame,
+    ports,
+    transferred,
+    handshakes,
+    advance: (ms: number) => {
+      time += ms;
+    },
+  };
 }
 
 describe('plugin UI MessagePort bridge', () => {
@@ -66,11 +91,13 @@ describe('plugin UI MessagePort bridge', () => {
     const port = connect();
 
     expect(port.started).toBe(true);
-    expect(current.handshakes).toEqual([{
-      message: { kind: 'crystal-plugin-ui-handshake', nonce: 'nonce_1' },
-      origin: '*',
-      transfer: [current.transferred],
-    }]);
+    expect(current.handshakes).toEqual([
+      {
+        message: { kind: 'crystal-plugin-ui-handshake', nonce: 'nonce_1' },
+        origin: '*',
+        transfer: [current.transferred],
+      },
+    ]);
   });
 
   it('never accepts payloads before the exact ready handshake', () => {

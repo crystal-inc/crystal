@@ -50,9 +50,17 @@ async function openRaw(): Promise<IDBDatabase> {
   });
 }
 
-async function install(store: IndexedDbPluginArtifactStore, version = '1.0.0', main?: string) {
+async function install(
+  store: IndexedDbPluginArtifactStore,
+  version = '1.0.0',
+  main?: string,
+) {
   return installPlugin({
-    source: { kind: 'local-file', fileName: 'plugin.crystal-plugin', bytes: await packageBytes(version, main) },
+    source: {
+      kind: 'local-file',
+      fileName: 'plugin.crystal-plugin',
+      bytes: await packageBytes(version, main),
+    },
     store,
     confirm: async () => true,
   });
@@ -71,8 +79,16 @@ describe('IndexedDbPluginArtifactStore', () => {
     if (listed.ok) {
       expect(listed.value).toHaveLength(1);
       expect(listed.value[0]).toMatchObject({
-        artifact: { catalogVersion: 1, pluginId: 'dev.crystal.example', version: '1.0.0' },
-        grants: { pluginId: 'dev.crystal.example', permissions: [], networkOrigins: [] },
+        artifact: {
+          catalogVersion: 1,
+          pluginId: 'dev.crystal.example',
+          version: '1.0.0',
+        },
+        grants: {
+          pluginId: 'dev.crystal.example',
+          permissions: [],
+          networkOrigins: [],
+        },
       });
       listed.value[0]!.artifact.packageBytes[0] = 0;
     }
@@ -86,13 +102,28 @@ describe('IndexedDbPluginArtifactStore', () => {
     const db = await openRaw();
     const missingTx = db.transaction(PLUGIN_ARTIFACT_STORES.meta, 'readwrite');
     missingTx.objectStore(PLUGIN_ARTIFACT_STORES.meta).delete('catalogVersion');
-    await new Promise<void>((resolve) => (missingTx.oncomplete = () => resolve()));
-    expect(await store.listActive()).toEqual({ ok: false, error: { kind: 'CatalogVersionMissing' } });
+    await new Promise<void>(
+      (resolve) => (missingTx.oncomplete = () => resolve()),
+    );
+    expect(await store.listActive()).toEqual({
+      ok: false,
+      error: { kind: 'CatalogVersionMissing' },
+    });
 
-    const differentTx = db.transaction(PLUGIN_ARTIFACT_STORES.meta, 'readwrite');
-    differentTx.objectStore(PLUGIN_ARTIFACT_STORES.meta).put(2, 'catalogVersion');
-    await new Promise<void>((resolve) => (differentTx.oncomplete = () => resolve()));
-    expect(await store.listActive()).toEqual({ ok: false, error: { kind: 'UnsupportedCatalogVersion', found: 2 } });
+    const differentTx = db.transaction(
+      PLUGIN_ARTIFACT_STORES.meta,
+      'readwrite',
+    );
+    differentTx
+      .objectStore(PLUGIN_ARTIFACT_STORES.meta)
+      .put(2, 'catalogVersion');
+    await new Promise<void>(
+      (resolve) => (differentTx.oncomplete = () => resolve()),
+    );
+    expect(await store.listActive()).toEqual({
+      ok: false,
+      error: { kind: 'UnsupportedCatalogVersion', found: 2 },
+    });
     db.close();
   });
 
@@ -121,32 +152,53 @@ describe('IndexedDbPluginArtifactStore', () => {
   it('atomically replaces an update, garbage-collects the old snapshot, and removes the active snapshot', async () => {
     const store = new IndexedDbPluginArtifactStore();
     const first = await install(store);
-    const second = await install(store, '2.0.0', 'export default { version: 2 };');
+    const second = await install(
+      store,
+      '2.0.0',
+      'export default { version: 2 };',
+    );
     expect(first.ok && second.ok).toBe(true);
     const active = await store.getActive('dev.crystal.example');
     expect(active.ok && active.value?.artifact.version).toBe('2.0.0');
 
     const db = await openRaw();
-    const countTx = db.transaction(PLUGIN_ARTIFACT_STORES.artifacts, 'readonly');
+    const countTx = db.transaction(
+      PLUGIN_ARTIFACT_STORES.artifacts,
+      'readonly',
+    );
     const count = countTx.objectStore(PLUGIN_ARTIFACT_STORES.artifacts).count();
-    await new Promise<void>((resolve) => (countTx.oncomplete = () => resolve()));
+    await new Promise<void>(
+      (resolve) => (countTx.oncomplete = () => resolve()),
+    );
     expect(count.result).toBe(1);
     db.close();
 
     if (!second.ok) return;
-    expect(await store.remove('dev.crystal.example', second.artifact.digest)).toEqual({ ok: true, value: undefined });
-    expect(await store.getActive('dev.crystal.example')).toEqual({ ok: true, value: undefined });
+    expect(
+      await store.remove('dev.crystal.example', second.artifact.digest),
+    ).toEqual({ ok: true, value: undefined });
+    expect(await store.getActive('dev.crystal.example')).toEqual({
+      ok: true,
+      value: undefined,
+    });
   });
 
   it('preserves the current snapshot when a candidate fails validation', async () => {
     const store = new IndexedDbPluginArtifactStore();
     expect((await install(store)).ok).toBe(true);
     const rejected = await installPlugin({
-      source: { kind: 'local-file', fileName: 'broken.crystal-plugin', bytes: Uint8Array.of(1, 2, 3) },
+      source: {
+        kind: 'local-file',
+        fileName: 'broken.crystal-plugin',
+        bytes: Uint8Array.of(1, 2, 3),
+      },
       store,
       confirm: async () => true,
     });
-    expect(rejected).toMatchObject({ ok: false, error: { kind: 'InvalidPackage' } });
+    expect(rejected).toMatchObject({
+      ok: false,
+      error: { kind: 'InvalidPackage' },
+    });
     const active = await store.getActive('dev.crystal.example');
     expect(active.ok && active.value?.artifact.version).toBe('1.0.0');
   });
@@ -157,7 +209,12 @@ describe('IndexedDbPluginArtifactStore', () => {
       source: {
         kind: 'local-file',
         fileName: 'plugin.crystal-plugin',
-        bytes: await packageBytes('1.0.0', 'export default {};', ['document.read', 'network'], ['https://api.example']),
+        bytes: await packageBytes(
+          '1.0.0',
+          'export default {};',
+          ['document.read', 'network'],
+          ['https://api.example'],
+        ),
       },
       store,
       confirm: async () => true,
@@ -188,7 +245,9 @@ describe('IndexedDbPluginArtifactStore', () => {
         installed.artifact.digest,
       ),
     ).toEqual({ ok: true, value: undefined });
-    expect(await new IndexedDbPluginArtifactStore().getActive('dev.crystal.example')).toMatchObject({
+    expect(
+      await new IndexedDbPluginArtifactStore().getActive('dev.crystal.example'),
+    ).toMatchObject({
       ok: true,
       value: { grants: { permissions: [], networkOrigins: [] } },
     });
@@ -230,7 +289,10 @@ describe('IndexedDbPluginArtifactStore', () => {
   it('matches the durable model for arbitrary install, restart, remove, and failed-validation sequences', async () => {
     await fc.assert(
       fc.asyncProperty(
-        fc.array(fc.constantFrom('install', 'restart', 'remove', 'invalid'), { minLength: 1, maxLength: 20 }),
+        fc.array(fc.constantFrom('install', 'restart', 'remove', 'invalid'), {
+          minLength: 1,
+          maxLength: 20,
+        }),
         async (events) => {
           await deleteDatabase();
           let store = new IndexedDbPluginArtifactStore();
@@ -240,17 +302,28 @@ describe('IndexedDbPluginArtifactStore', () => {
             if (event === 'install') {
               const version = `${nextVersion}.0.0`;
               nextVersion += 1;
-              const result = await install(store, version, `export default ${nextVersion};`);
+              const result = await install(
+                store,
+                version,
+                `export default ${nextVersion};`,
+              );
               expect(result.ok).toBe(true);
-              if (result.ok) expected = { version, digest: result.artifact.digest };
+              if (result.ok)
+                expected = { version, digest: result.artifact.digest };
             } else if (event === 'restart') {
               store = new IndexedDbPluginArtifactStore();
             } else if (event === 'remove' && expected) {
-              expect(await store.remove('dev.crystal.example', expected.digest)).toEqual({ ok: true, value: undefined });
+              expect(
+                await store.remove('dev.crystal.example', expected.digest),
+              ).toEqual({ ok: true, value: undefined });
               expected = undefined;
             } else if (event === 'invalid') {
               const rejected = await installPlugin({
-                source: { kind: 'local-file', fileName: 'invalid.crystal-plugin', bytes: Uint8Array.of(1) },
+                source: {
+                  kind: 'local-file',
+                  fileName: 'invalid.crystal-plugin',
+                  bytes: Uint8Array.of(1),
+                },
                 store,
                 confirm: async () => true,
               });
@@ -258,7 +331,8 @@ describe('IndexedDbPluginArtifactStore', () => {
             }
             const active = await store.getActive('dev.crystal.example');
             expect(active.ok).toBe(true);
-            if (active.ok) expect(active.value?.artifact.version).toBe(expected?.version);
+            if (active.ok)
+              expect(active.value?.artifact.version).toBe(expected?.version);
           }
           await deleteDatabase();
         },

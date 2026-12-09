@@ -4,7 +4,10 @@
 // Its import graph is held to the engine, workspace, format and renderer
 // packages and render-core — nothing that touches `document` or
 // `localStorage` at module scope (`localPagePreviewBaker.test.ts`).
-import { createPagePreviewWorkerRuntime, offscreenWebgl2Available } from './pagePreviewWorkerRuntime';
+import {
+  createPagePreviewWorkerRuntime,
+  offscreenWebgl2Available,
+} from './pagePreviewWorkerRuntime';
 import type {
   PagePreviewWorkerReply,
   PagePreviewWorkerRequest,

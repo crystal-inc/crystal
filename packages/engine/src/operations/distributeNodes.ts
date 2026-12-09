@@ -31,7 +31,8 @@ export function distributeNodes(
   if (ids.length < 3) return out;
 
   const startKey: 'x' | 'y' = axis === 'horizontal' ? 'x' : 'y';
-  const sizeKey: 'width' | 'height' = axis === 'horizontal' ? 'width' : 'height';
+  const sizeKey: 'width' | 'height' =
+    axis === 'horizontal' ? 'width' : 'height';
 
   const entries: { id: string; bounds: Bounds }[] = [];
   for (const id of ids) {

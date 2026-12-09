@@ -1,6 +1,9 @@
 import type { FontLoader } from '@repo/renderer';
 import type { WorkspaceSurface } from '@repo/workspace/surface';
-import type { FontPort, FontFamilyStyles } from '@crystal/universal-plugin/session';
+import type {
+  FontPort,
+  FontFamilyStyles,
+} from '@crystal/universal-plugin/session';
 import { getSharedFontLoader } from '@/features/editor/core/fonts/bootstrapWebFonts';
 import { FONT_LIST } from '@/features/editor/core/fonts/fontList';
 
@@ -49,7 +52,10 @@ const NAME_BY_WEIGHT: Record<number, string> = {
 };
 
 /** Parse a figma style string ("Bold Italic", "Regular", …) → `(weight, italic)`. */
-export function parseFontStyle(style: string): { weight: number; italic: boolean } {
+export function parseFontStyle(style: string): {
+  weight: number;
+  italic: boolean;
+} {
   const s = style.toLowerCase();
   const italic = /italic|oblique/.test(s);
   const cleaned = s.replace(/italic|oblique/g, '').replace(/[\s-]/g, '');
@@ -57,10 +63,15 @@ export function parseFontStyle(style: string): { weight: number; italic: boolean
 }
 
 /** The style names available for one family: one per weight, plus italics when supported. */
-function stylesForEntry(weights: readonly number[], italicCapable: boolean): string[] {
+function stylesForEntry(
+  weights: readonly number[],
+  italicCapable: boolean,
+): string[] {
   const upright = weights.map((w) => NAME_BY_WEIGHT[w] ?? String(w));
   if (!italicCapable) return upright;
-  const italics = upright.map((n) => (n === 'Regular' ? 'Italic' : `${n} Italic`));
+  const italics = upright.map((n) =>
+    n === 'Regular' ? 'Italic' : `${n} Italic`,
+  );
   return [...upright, ...italics];
 }
 

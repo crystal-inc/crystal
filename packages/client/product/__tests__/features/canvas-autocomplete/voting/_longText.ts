@@ -4,6 +4,11 @@ import type { CrystalTextDoc } from '@repo/crystal-format';
 export function longTextDoc(letter: string): CrystalTextDoc {
   return {
     type: 'doc',
-    content: [{ type: 'paragraph', content: [{ type: 'text', text: letter.repeat(20_000) }] }],
+    content: [
+      {
+        type: 'paragraph',
+        content: [{ type: 'text', text: letter.repeat(20_000) }],
+      },
+    ],
   };
 }

@@ -37,13 +37,34 @@ export {
   type InlineDataResolution,
 } from './model/inlineData';
 export { NODE_TAGS, tagForNode, nodeTypeForTag } from './model/tags';
-export { parse, type ParseOptions, type ParseResult, type ParseDiagnostic } from './text/parse';
-export { print, printSubtree, printOpenTag, type PrintOptions } from './text/print';
+export {
+  parse,
+  type ParseOptions,
+  type ParseResult,
+  type ParseDiagnostic,
+} from './text/parse';
+export {
+  print,
+  printSubtree,
+  printOpenTag,
+  type PrintOptions,
+} from './text/print';
 export { bindKeyAttribute } from './text/inlineReferences';
 export { createTextTokenContext } from './text/tokenContext';
-export { printRichText, parseRichText, canonicalizeTextDoc, emptyTextDoc } from './text/richText';
+export {
+  printRichText,
+  parseRichText,
+  canonicalizeTextDoc,
+  emptyTextDoc,
+} from './text/richText';
 export { type CrystalPatch, type CrystalPatchOp, opNodeId } from './diff/patch';
-export { isWithinScope, writeScopeAllows, type ParentLookup, type TokenSetWriteGrant, type TokenWriteScope } from './diff/writeScope';
+export {
+  isWithinScope,
+  writeScopeAllows,
+  type ParentLookup,
+  type TokenSetWriteGrant,
+  type TokenWriteScope,
+} from './diff/writeScope';
 export { diff } from './diff/diff';
 export {
   holdsOnlyPages,
@@ -51,10 +72,27 @@ export {
 } from './diff/rebaseOntoFreshDocument';
 export { rebaseAlongside } from './diff/rebaseAlongside';
 export { applyPatchToModel } from './diff/applyToModel';
-export { merge3, type MergePolicy, type MergeConflict, type MergeResult } from './diff/merge3';
-export type { CrystalWorkspace, CrystalWorkspacePage, WritableCrystalWorkspace } from './scene/CrystalWorkspace';
-export { fromWorkspace, fromWorkspaceRenderScope, fromUnambiguousWorkspaceRenderScope, fromSceneGraph } from './scene/fromWorkspace';
-export { crystalNodeFromBaseNode, baseNodeFromCrystalNode } from './scene/nodeConversion';
+export {
+  merge3,
+  type MergePolicy,
+  type MergeConflict,
+  type MergeResult,
+} from './diff/merge3';
+export type {
+  CrystalWorkspace,
+  CrystalWorkspacePage,
+  WritableCrystalWorkspace,
+} from './scene/CrystalWorkspace';
+export {
+  fromWorkspace,
+  fromWorkspaceRenderScope,
+  fromUnambiguousWorkspaceRenderScope,
+  fromSceneGraph,
+} from './scene/fromWorkspace';
+export {
+  crystalNodeFromBaseNode,
+  baseNodeFromCrystalNode,
+} from './scene/nodeConversion';
 export { preservesPrintedNode } from './scene/preservesPrintedNode';
 export { tokenSetsFromStore } from './scene/tokensConversion';
 export {
@@ -73,7 +111,11 @@ export {
   referencedImageKeys,
   type AssetRestorePlan,
 } from './scene/assets';
-export { readWindow, type WindowOptions, type WindowResult } from './window/window';
+export {
+  readWindow,
+  type WindowOptions,
+  type WindowResult,
+} from './window/window';
 export {
   pack,
   unpack,

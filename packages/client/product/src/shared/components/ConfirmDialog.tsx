@@ -80,21 +80,29 @@ export function useConfirmDialog({ hold }: UseConfirmDialogOptions = {}) {
   });
 
   const element = pending ? (
-    <Dialog open onClose={() => close(false)} ariaLabel={pending.options.title ?? 'Confirmation'} closeOnOutsideClick className="w-[360px] p-0">
-      <div className="flex flex-col gap-3 p-4">
+    <Dialog
+      open
+      onClose={() => close(false)}
+      ariaLabel={pending.options.title ?? 'Confirmation'}
+      closeOnOutsideClick
+      className='w-[360px] p-0'
+    >
+      <div className='flex flex-col gap-3 p-4'>
         {pending.options.title && (
-          <span className="text-title font-semibold text-[var(--foreground)]">
+          <span className='text-title font-semibold text-[var(--foreground)]'>
             {pending.options.title}
           </span>
         )}
-        <div className="text-section-label text-[var(--foreground)]">{pending.options.message}</div>
-        <div className="flex justify-end gap-2 pt-1">
-          <Button variant="ghost" className="px-3" onClick={() => close(false)}>
+        <div className='text-section-label text-[var(--foreground)]'>
+          {pending.options.message}
+        </div>
+        <div className='flex justify-end gap-2 pt-1'>
+          <Button variant='ghost' className='px-3' onClick={() => close(false)}>
             {pending.options.cancelLabel ?? 'Cancel'}
           </Button>
           <Button
             variant={pending.options.destructive ? 'destructive' : 'primary'}
-            className="px-3"
+            className='px-3'
             onClick={() => close(true)}
           >
             {pending.options.confirmLabel ?? 'Confirm'}

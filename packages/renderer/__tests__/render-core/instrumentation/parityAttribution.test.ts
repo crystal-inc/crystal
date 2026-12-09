@@ -12,13 +12,26 @@ function gridWindows(ssimByCell: number[][], size = 8): SsimWindow[] {
   const out: SsimWindow[] = [];
   for (let cy = 0; cy < ssimByCell.length; cy++) {
     for (let cx = 0; cx < ssimByCell[cy]!.length; cx++) {
-      out.push({ x: cx * size, y: cy * size, size, ssim: ssimByCell[cy]![cx]! });
+      out.push({
+        x: cx * size,
+        y: cy * size,
+        size,
+        ssim: ssimByCell[cy]![cx]!,
+      });
     }
   }
   return out;
 }
 
-function box(id: string, kind: NodeType, x: number, y: number, w: number, h: number, reBaseline = false): ProjectedNodeBox {
+function box(
+  id: string,
+  kind: NodeType,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  reBaseline = false,
+): ProjectedNodeBox {
   return { id, kind, x, y, width: w, height: h, reBaseline };
 }
 
@@ -45,14 +58,19 @@ describe('attributeDivergence', () => {
     }
     const windows = gridWindows(cells);
     const boxes = [box('r1', 'rect', 0, 0, 56, 56)];
-    const regions = attributeDivergence(windows, boxes, { ssimThreshold: 0.995 });
+    const regions = attributeDivergence(windows, boxes, {
+      ssimThreshold: 0.995,
+    });
     expect(regions).toHaveLength(1);
     expect(regions[0]!.kinds).toEqual(['rect']);
     expect(regions[0]!.parityClass).toBe('parity');
     expect(regions[0]!.areaPx2).toBe(9 * 64);
     expect(regions[0]!.worstSsim).toBeCloseTo(0.4);
     expect(regions[0]!.aaEdge).toBe(false);
-    const verdict = parityVerdict(0.9, regions, { mssimGate: 0.995, maxRegionAreaPx2: 128 });
+    const verdict = parityVerdict(0.9, regions, {
+      mssimGate: 0.995,
+      maxRegionAreaPx2: 128,
+    });
     expect(verdict.pass).toBe(false);
     expect(verdict.parityFailures).toHaveLength(1);
     expect(verdict.reBaselineRegions).toHaveLength(0);
@@ -68,11 +86,14 @@ describe('attributeDivergence', () => {
       ['overlap', [rect, text], ['rect', 'text']],
     ] as const;
     for (const [name, boxes, kinds] of probes) {
-      const regions = attributeDivergence(windows, boxes, { ssimThreshold: 0.995 });
+      const regions = attributeDivergence(windows, boxes, {
+        ssimThreshold: 0.995,
+      });
       expect(regions, name).toHaveLength(1);
       expect([...regions[0]!.kinds].sort(), name).toEqual(kinds);
       expect(regions[0], name).toMatchObject({
-        parityClass: 're-baseline', hasReBaseline: true,
+        parityClass: 're-baseline',
+        hasReBaseline: true,
       });
     }
   });
@@ -107,13 +128,18 @@ describe('AA-edge tolerance (interior-erode + min-area)', () => {
     }
     const windows = gridWindows(cells);
     const boxes = [box('r1', 'rect', 0, 0, 56, 56)];
-    const regions = attributeDivergence(windows, boxes, { ssimThreshold: 0.995 });
+    const regions = attributeDivergence(windows, boxes, {
+      ssimThreshold: 0.995,
+    });
     expect(regions).toHaveLength(1);
     // No divergent window sits in the eroded interior → AA edge → re-baseline.
     expect(regions[0]!.parityClass).toBe('re-baseline');
     expect(regions[0]!.aaEdge).toBe(true);
     expect(regions[0]!.hasReBaseline).toBe(true);
-    const verdict = parityVerdict(0.85, regions, { mssimGate: 0.995, maxRegionAreaPx2: 256 });
+    const verdict = parityVerdict(0.85, regions, {
+      mssimGate: 0.995,
+      maxRegionAreaPx2: 256,
+    });
     expect(verdict.pass).toBe(true);
     expect(verdict.parityFailures).toHaveLength(0);
     expect(verdict.reBaselineRegions).toHaveLength(1);
@@ -124,13 +150,16 @@ describe('AA-edge tolerance (interior-erode + min-area)', () => {
     // floor → edge-AA re-baseline (a thin AA sliver between two flat regions).
     const windows = gridWindows([[0.9, 1, 1]]);
     const boxes = [box('r1', 'rect', 0, 0, 8, 8)];
-    const regions = attributeDivergence(windows, boxes, { ssimThreshold: 0.995 });
+    const regions = attributeDivergence(windows, boxes, {
+      ssimThreshold: 0.995,
+    });
     expect(regions[0]!.aaEdge).toBe(true);
     expect(regions[0]!.parityClass).toBe('re-baseline');
-    expect(parityVerdict(0.997, regions, { mssimGate: 0.995, maxRegionAreaPx2: 256 }).pass).toBe(true);
+    expect(
+      parityVerdict(0.997, regions, { mssimGate: 0.995, maxRegionAreaPx2: 256 })
+        .pass,
+    ).toBe(true);
   });
-
-
 });
 
 describe('B#1 — small-node interior scales with node size', () => {
@@ -165,7 +194,10 @@ describe('B#1 — small-node interior scales with node size', () => {
     expect(regions[0]!.aaEdge).toBe(false);
     // A single 64px² window stays under the area cap, so it trips the gate via the
     // MSSIM guard rather than as an oversized parity region — either way: NOT a pass.
-    const v = parityVerdict(0.5, regions, { mssimGate: 0.995, maxRegionAreaPx2: 256 });
+    const v = parityVerdict(0.5, regions, {
+      mssimGate: 0.995,
+      maxRegionAreaPx2: 256,
+    });
     expect(v.pass).toBe(false);
   });
 
@@ -181,11 +213,16 @@ describe('B#1 — small-node interior scales with node size', () => {
     }
     const windows = gridWindows(cells);
     const boxes = [box('r1', 'rect', 0, 0, 24, 24)];
-    const regions = attributeDivergence(windows, boxes, { ssimThreshold: 0.995 });
+    const regions = attributeDivergence(windows, boxes, {
+      ssimThreshold: 0.995,
+    });
     expect(regions).toHaveLength(1);
     expect(regions[0]!.parityClass).toBe('re-baseline');
     expect(regions[0]!.aaEdge).toBe(true);
-    const v = parityVerdict(0.9, regions, { mssimGate: 0.995, maxRegionAreaPx2: 256 });
+    const v = parityVerdict(0.9, regions, {
+      mssimGate: 0.995,
+      maxRegionAreaPx2: 256,
+    });
     expect(v.pass).toBe(true);
   });
 
@@ -200,8 +237,13 @@ describe('B#1 — small-node interior scales with node size', () => {
     ];
     const windows = gridWindows(cells);
     const boxes = [box('r1', 'rect', 0, 0, 24, 24)];
-    const regions = attributeDivergence(windows, boxes, { ssimThreshold: 0.995 });
-    const v = parityVerdict(0.3, regions, { mssimGate: 0.995, maxRegionAreaPx2: 256 });
+    const regions = attributeDivergence(windows, boxes, {
+      ssimThreshold: 0.995,
+    });
+    const v = parityVerdict(0.3, regions, {
+      mssimGate: 0.995,
+      maxRegionAreaPx2: 256,
+    });
     expect(v.pass).toBe(false);
     expect(regions[0]!.parityClass).toBe('parity');
   });
@@ -222,10 +264,15 @@ describe('B#2-live — empty-kinds fringe adjacent to a re-baseline box is its A
 
   it('only treats an unattributed nearby fringe as AA for a re-baseline box', () => {
     const windows = gridWindows([
-      Array.from({ length: 10 }, (_, cx) => cx === 7 || cx === 8 ? 0.2 : 1),
+      Array.from({ length: 10 }, (_, cx) => (cx === 7 || cx === 8 ? 0.2 : 1)),
     ]);
     const probes = [
-      ['near re-baseline', box('inst', 'frame', 0, 0, 56, 24, true), 're-baseline', true],
+      [
+        'near re-baseline',
+        box('inst', 'frame', 0, 0, 56, 24, true),
+        're-baseline',
+        true,
+      ],
       ['far away', box('r1', 'rect', 200, 200, 56, 56), 'parity', false],
       ['near parity', box('r1', 'rect', 0, 0, 56, 24), 'parity', false],
     ] as const;
@@ -251,17 +298,24 @@ describe('B#8 — gate cap alignment (boundary proof at 256)', () => {
       cells.push(
         Array.from({ length: 7 }, (_, cx) =>
           // A plus-shaped 5-window interior block centered at (3,3).
-          (cx === 3 && cy >= 2 && cy <= 4) || (cy === 3 && cx >= 2 && cx <= 4) ? 0.2 : 1,
+          (cx === 3 && cy >= 2 && cy <= 4) || (cy === 3 && cx >= 2 && cx <= 4)
+            ? 0.2
+            : 1,
         ),
       );
     }
     const windows = gridWindows(cells);
     const boxes = [box('r1', 'rect', 0, 0, 56, 56)];
-    const regions = attributeDivergence(windows, boxes, { ssimThreshold: 0.995 });
+    const regions = attributeDivergence(windows, boxes, {
+      ssimThreshold: 0.995,
+    });
     expect(regions).toHaveLength(1);
     expect(regions[0]!.areaPx2).toBe(5 * 64); // 320px²
     expect(regions[0]!.parityClass).toBe('parity');
-    const v = parityVerdict(0.8, regions, { mssimGate: 0.995, maxRegionAreaPx2: 256 });
+    const v = parityVerdict(0.8, regions, {
+      mssimGate: 0.995,
+      maxRegionAreaPx2: 256,
+    });
     expect(v.pass).toBe(false);
     expect(v.parityFailures).toHaveLength(1);
   });
@@ -269,10 +323,11 @@ describe('B#8 — gate cap alignment (boundary proof at 256)', () => {
 
 describe('parityVerdict', () => {
   it('passes a clean frame (no divergent regions, mssim above gate)', () => {
-    const v = parityVerdict(0.999, [], { mssimGate: 0.995, maxRegionAreaPx2: 256 });
+    const v = parityVerdict(0.999, [], {
+      mssimGate: 0.995,
+      maxRegionAreaPx2: 256,
+    });
     expect(v.pass).toBe(true);
     expect(v.parityFailures).toEqual([]);
   });
-
-
 });

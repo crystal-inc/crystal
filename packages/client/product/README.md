@@ -889,7 +889,7 @@ Large pure data transforms run off the editor's thread, so the canvas keeps
 its frames while they work. `shared/background` owns the mechanism:
 
 - A task is one module: `defineBackgroundTask({ name, run(input, { signal,
-  emit }) })`, listed in `backgroundTaskRegistry.ts`. Input and output are
+emit }) })`, listed in `backgroundTaskRegistry.ts`. Input and output are
   structured-clone data; buffers named in `transfer` move both ways. A task
   touches no document, scene, store or DOM: whatever cannot be cloned (a text
   body's `Y.XmlFragment`) is encoded by the task and decoded by its caller.

@@ -47,7 +47,9 @@ export type TokenThemeGroupCreateResult =
 export type TokenThemeCreateResult =
   | { readonly ok: true; readonly themeId: TokenThemeId }
   | TokenThemeStoreFailure;
-export type TokenThemeMutationResult = { readonly ok: true } | TokenThemeStoreFailure;
+export type TokenThemeMutationResult =
+  | { readonly ok: true }
+  | TokenThemeStoreFailure;
 /**
  * Deleting a Token Theme can take its Group with it. The caller is told which, so
  * layers above can finish the removal in their own terms — a node's
@@ -126,7 +128,9 @@ export class TokenThemeStore {
     );
   }
 
-  createGroup(group: Omit<TokenThemeGroup, 'themeIds'>): TokenThemeGroupCreateResult {
+  createGroup(
+    group: Omit<TokenThemeGroup, 'themeIds'>,
+  ): TokenThemeGroupCreateResult {
     const integrity = this.integrityFailure();
     if (integrity) return integrity;
     if (this.tokens.getTokenThemeGroup(group.id)) {
@@ -135,7 +139,12 @@ export class TokenThemeStore {
     const validName = validateName(group.name);
     if (!validName.ok) return invalidName(validName.reason);
     const conflictingIds = [...this.getGroups().values()]
-      .filter((candidate) => group.id !== UNGROUPED_TOKEN_THEME_GROUP_ID && candidate.id !== UNGROUPED_TOKEN_THEME_GROUP_ID && candidate.name === group.name)
+      .filter(
+        (candidate) =>
+          group.id !== UNGROUPED_TOKEN_THEME_GROUP_ID &&
+          candidate.id !== UNGROUPED_TOKEN_THEME_GROUP_ID &&
+          candidate.name === group.name,
+      )
       .map(({ id }) => id);
     if (conflictingIds.length > 0) {
       return failure('ThemeGroupNameConflict', conflictingIds);
@@ -150,7 +159,10 @@ export class TokenThemeStore {
       : mapLegacyFailure(created);
   }
 
-  renameGroup(groupId: TokenThemeGroupId, name: string): TokenThemeMutationResult {
+  renameGroup(
+    groupId: TokenThemeGroupId,
+    name: string,
+  ): TokenThemeMutationResult {
     const integrity = this.integrityFailure();
     if (integrity) return integrity;
     const group = this.tokens.getTokenThemeGroup(groupId);
@@ -158,7 +170,13 @@ export class TokenThemeStore {
     const validName = validateName(name);
     if (!validName.ok) return invalidName(validName.reason);
     const conflictingIds = [...this.getGroups().values()]
-      .filter((candidate) => groupId !== UNGROUPED_TOKEN_THEME_GROUP_ID && candidate.id !== UNGROUPED_TOKEN_THEME_GROUP_ID && candidate.id !== groupId && candidate.name === name)
+      .filter(
+        (candidate) =>
+          groupId !== UNGROUPED_TOKEN_THEME_GROUP_ID &&
+          candidate.id !== UNGROUPED_TOKEN_THEME_GROUP_ID &&
+          candidate.id !== groupId &&
+          candidate.name === name,
+      )
       .map(({ id }) => id);
     if (conflictingIds.length > 0) {
       return failure('ThemeGroupNameConflict', conflictingIds);
@@ -210,12 +228,17 @@ export class TokenThemeStore {
       ...(partial.name === undefined ? {} : { name: partial.name }),
       ...(partial.sets === undefined
         ? {}
-        : { sets: partial.sets.map(({ setId, status }) => ({ setId, status })) }),
+        : {
+            sets: partial.sets.map(({ setId, status }) => ({ setId, status })),
+          }),
     });
     return updated.ok ? success() : mapLegacyFailure(updated);
   }
 
-  selectTokenTheme(groupId: TokenThemeGroupId, themeId: TokenThemeId): TokenThemeMutationResult {
+  selectTokenTheme(
+    groupId: TokenThemeGroupId,
+    themeId: TokenThemeId,
+  ): TokenThemeMutationResult {
     const integrity = this.integrityFailure();
     if (integrity) return integrity;
     const group = this.tokens.getTokenThemeGroup(groupId);
@@ -247,8 +270,12 @@ export class TokenThemeStore {
     if (!tokenTheme) {
       return failure('MissingTheme', [themeId]);
     }
-    for (const [groupId, activeTokenThemeId] of this.tokens.getActiveTokenThemes()) {
-      if (activeTokenThemeId === themeId) this.tokens.clearActiveTokenTheme(groupId);
+    for (const [
+      groupId,
+      activeTokenThemeId,
+    ] of this.tokens.getActiveTokenThemes()) {
+      if (activeTokenThemeId === themeId)
+        this.tokens.clearActiveTokenTheme(groupId);
     }
     for (const group of this.tokens.getTokenThemeGroups().values()) {
       if (!group.themeIds.includes(themeId)) continue;
@@ -283,7 +310,10 @@ export class TokenThemeStore {
     return success();
   }
 
-  private preflightTokenTheme(tokenTheme: TokenTheme, exceptId: TokenThemeId | undefined): TokenThemeStoreFailure | null {
+  private preflightTokenTheme(
+    tokenTheme: TokenTheme,
+    exceptId: TokenThemeId | undefined,
+  ): TokenThemeStoreFailure | null {
     const validName = validateName(tokenTheme.name);
     if (!validName.ok) return invalidName(validName.reason);
     if (!this.tokens.getTokenThemeGroup(tokenTheme.groupId)) {
@@ -319,7 +349,11 @@ export class TokenThemeStore {
       const inGroup = new Set<TokenThemeId>();
       for (const themeId of group.themeIds) {
         if (inGroup.has(themeId)) {
-          return failure('DuplicateThemeMembership', [themeId, group.id, group.id]);
+          return failure('DuplicateThemeMembership', [
+            themeId,
+            group.id,
+            group.id,
+          ]);
         }
         inGroup.add(themeId);
         if (!modes.has(themeId)) {
@@ -327,7 +361,11 @@ export class TokenThemeStore {
         }
         const owner = owners.get(themeId);
         if (owner !== undefined && owner !== group.id) {
-          return failure('DuplicateThemeMembership', [themeId, owner, group.id]);
+          return failure('DuplicateThemeMembership', [
+            themeId,
+            owner,
+            group.id,
+          ]);
         }
         owners.set(themeId, group.id);
       }
@@ -339,7 +377,11 @@ export class TokenThemeStore {
       // list must agree with it. Two sides that can disagree is what deriving
       // membership from the list alone quietly permitted.
       if (owner !== tokenTheme.groupId) {
-        return failure('DuplicateThemeMembership', [themeId, tokenTheme.groupId, owner]);
+        return failure('DuplicateThemeMembership', [
+          themeId,
+          tokenTheme.groupId,
+          owner,
+        ]);
       }
     }
     for (const [groupId, themeId] of this.tokens.getActiveTokenThemes()) {
@@ -355,7 +397,10 @@ function success(): TokenThemeMutationResult {
   return deepFreeze({ ok: true });
 }
 
-function failure(reason: TokenThemeStoreFailureReason, ids?: readonly string[]): TokenThemeStoreFailure {
+function failure(
+  reason: TokenThemeStoreFailureReason,
+  ids?: readonly string[],
+): TokenThemeStoreFailure {
   return deepFreeze({ ok: false, reason, ...(ids ? { ids: [...ids] } : {}) });
 }
 
@@ -363,9 +408,12 @@ function invalidName(validationError: string): TokenThemeStoreFailure {
   return deepFreeze({ ok: false, reason: 'InvalidName', validationError });
 }
 
-function mapLegacyFailure(
-  result: { readonly ok: false; readonly reason: string; readonly conflictingIds?: readonly string[]; readonly validationError?: string },
-): TokenThemeStoreFailure {
+function mapLegacyFailure(result: {
+  readonly ok: false;
+  readonly reason: string;
+  readonly conflictingIds?: readonly string[];
+  readonly validationError?: string;
+}): TokenThemeStoreFailure {
   switch (result.reason) {
     case 'ThemeGroupNameConflict':
       return failure('ThemeGroupNameConflict', result.conflictingIds);

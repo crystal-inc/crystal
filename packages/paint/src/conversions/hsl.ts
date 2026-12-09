@@ -5,7 +5,13 @@ const toHsl = converter('hsl');
 const toRgb = converter('rgb');
 
 export function rgbaToHsla(rgba: RGBA): HSLA {
-  const hsl = toHsl({ mode: 'rgb', r: rgba.r, g: rgba.g, b: rgba.b, alpha: rgba.a });
+  const hsl = toHsl({
+    mode: 'rgb',
+    r: rgba.r,
+    g: rgba.g,
+    b: rgba.b,
+    alpha: rgba.a,
+  });
   return {
     h: hsl.h ?? 0,
     s: hsl.s ?? 0,
@@ -15,7 +21,13 @@ export function rgbaToHsla(rgba: RGBA): HSLA {
 }
 
 export function hslaToRgba(hsla: HSLA): RGBA {
-  const rgb = toRgb({ mode: 'hsl', h: hsla.h, s: hsla.s, l: hsla.l, alpha: hsla.a });
+  const rgb = toRgb({
+    mode: 'hsl',
+    h: hsla.h,
+    s: hsla.s,
+    l: hsla.l,
+    alpha: hsla.a,
+  });
   return {
     r: rgb.r ?? 0,
     g: rgb.g ?? 0,

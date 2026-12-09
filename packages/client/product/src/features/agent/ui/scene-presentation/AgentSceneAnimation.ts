@@ -43,7 +43,10 @@ export function createAgentSceneAnimation() {
     },
     sample,
     nextSampleAt(now: number, timedGrowth = false) {
-      return Math.min(growth.nextSampleAt(now, timedGrowth), inserted.nextSampleAt(now));
+      return Math.min(
+        growth.nextSampleAt(now, timedGrowth),
+        inserted.nextSampleAt(now),
+      );
     },
     fraction: growth.fraction,
     fractionCurve: growth.fractionCurve,

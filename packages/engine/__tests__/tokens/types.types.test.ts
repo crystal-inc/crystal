@@ -11,9 +11,21 @@ import type {
 expectTypeOf<ColorSpace>().toEqualTypeOf<'lch' | 'srgb' | 'p3' | 'hsl'>();
 
 expectTypeOf<ColorModifier>().toEqualTypeOf<
-  | { readonly type: 'lighten'; readonly value: string; readonly space: ColorSpace }
-  | { readonly type: 'darken'; readonly value: string; readonly space: ColorSpace }
-  | { readonly type: 'alpha'; readonly value: string; readonly space: ColorSpace }
+  | {
+      readonly type: 'lighten';
+      readonly value: string;
+      readonly space: ColorSpace;
+    }
+  | {
+      readonly type: 'darken';
+      readonly value: string;
+      readonly space: ColorSpace;
+    }
+  | {
+      readonly type: 'alpha';
+      readonly value: string;
+      readonly space: ColorSpace;
+    }
   | {
       readonly type: 'mix';
       readonly value: string;
@@ -51,7 +63,9 @@ const _bothSourceAndParts: CompositeTokenValue<'typography'> = {
 };
 
 // composite parts are FLAT STRINGS (not nested Tokens)
-expectTypeOf({} as TypographyParts['fontSize']).toEqualTypeOf<string | undefined>();
+expectTypeOf({} as TypographyParts['fontSize']).toEqualTypeOf<
+  string | undefined
+>();
 
 const _dim: TokenValue = { type: 'dimension', source: '16px' };
 const _colour: TokenValue = {

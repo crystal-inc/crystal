@@ -193,7 +193,9 @@ describe('converting a captured page in the background', () => {
     };
     const runner = fakeWorkerRunner();
     const outcome = await convertCapturedPageInBackground(
-      { source: { kind: 'capture', capture: { layerTree: tree, warnings: [] } } },
+      {
+        source: { kind: 'capture', capture: { layerTree: tree, warnings: [] } },
+      },
       { slices: SLICES, runner },
     );
     runner.dispose();
@@ -201,7 +203,9 @@ describe('converting a captured page in the background', () => {
     const png = decodeDataUrl(SAMPLE_ASSET_DATA_URL);
     if (!png.ok) throw new Error('expected the sample PNG');
     expect([...outcome.ir.assets.values()]).toEqual([png.bytes]);
-    const photo = outcome.ir.pages[0]!.nodes.find((node) => node.name === 'Phone photo');
+    const photo = outcome.ir.pages[0]!.nodes.find(
+      (node) => node.name === 'Phone photo',
+    );
     expect(photo).toBeDefined();
     expect(outcome.ir.pages[0]!.imageNodeAssets.has(photo!.id)).toBe(false);
   });

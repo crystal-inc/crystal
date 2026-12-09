@@ -1,5 +1,8 @@
 import type { ProductQueryClient } from './shared/api/queryClient';
-import { AGENT_ANALYTICS_HEADER, agentTurnIdFromModelInputId } from '@repo/api-contracts';
+import {
+  AGENT_ANALYTICS_HEADER,
+  agentTurnIdFromModelInputId,
+} from '@repo/api-contracts';
 import { captureAgentAnalyticsOrigin } from './features/product-analytics/core/productAnalytics';
 import { syncLocalAgentAnalytics } from './features/agent/local/syncLocalAgentAnalytics';
 import { createLocalAgentUpload } from '@/features/agent/local/uploadLocalAgentBytes';
@@ -306,8 +309,14 @@ export function createProductServices(options: {
           next.headers.set('x-crystal-local-library', captured.libraryId);
         }
         if (localAgentProcedure(request) === 'sendMessage') {
-          const analytics = await captureAgentAnalyticsOrigin(accountId, getWorkspaceOriginKind(documentId ?? '') === 'hosted' ? 'hosted' : 'local');
-          if (analytics) next.headers.set(AGENT_ANALYTICS_HEADER, JSON.stringify(analytics));
+          const analytics = await captureAgentAnalyticsOrigin(
+            accountId,
+            getWorkspaceOriginKind(documentId ?? '') === 'hosted'
+              ? 'hosted'
+              : 'local',
+          );
+          if (analytics)
+            next.headers.set(AGENT_ANALYTICS_HEADER, JSON.stringify(analytics));
         }
         return localAgent.fetch(next);
       },
@@ -366,20 +375,26 @@ export function createProductServices(options: {
   });
   const nativeLibraries = new Set<string>();
   const agentAnalyticsLibraries = new Set<string>();
-  if (full && localAgent) agentAnalyticsLibraries.add(hostedAgentLibraryId(env.VITE_API_URL));
-  const scheduleAgentAnalytics = localAgent && env.VITE_ANALYTICS_MODE === 'remote'
-    ? syncLocalAgentAnalytics({
-        accountId,
-        host: localAgent,
-        api: createAccountApiClient({ session, userId: accountId }).productAnalytics,
-        signal: lifetime.signal,
-        libraries: agentAnalyticsLibraries,
-        isAuthenticated() {
-          const snapshot = session.getSnapshot();
-          return snapshot.status === 'authenticated' && snapshot.principal.userId === accountId;
-        },
-      })
-    : undefined;
+  if (full && localAgent)
+    agentAnalyticsLibraries.add(hostedAgentLibraryId(env.VITE_API_URL));
+  const scheduleAgentAnalytics =
+    localAgent && env.VITE_ANALYTICS_MODE === 'remote'
+      ? syncLocalAgentAnalytics({
+          accountId,
+          host: localAgent,
+          api: createAccountApiClient({ session, userId: accountId })
+            .productAnalytics,
+          signal: lifetime.signal,
+          libraries: agentAnalyticsLibraries,
+          isAuthenticated() {
+            const snapshot = session.getSnapshot();
+            return (
+              snapshot.status === 'authenticated' &&
+              snapshot.principal.userId === accountId
+            );
+          },
+        })
+      : undefined;
   const nativeCatalogClosers = new Set<() => Promise<void>>();
   const catalogRecovery = new Set<() => Promise<PendingRecoveryPart>>();
   const drainLocal = async () => {
@@ -567,10 +582,11 @@ export function createProductServices(options: {
       mutationOptions,
     },
     async exportRecovery() {
-      const { parts, missingOverrideImages } = await capturePendingRecoveryDocuments(
-        (await documents.localRecoveryDocuments?.()) ?? [],
-        accountId,
-      );
+      const { parts, missingOverrideImages } =
+        await capturePendingRecoveryDocuments(
+          (await documents.localRecoveryDocuments?.()) ?? [],
+          accountId,
+        );
       for (const capture of catalogRecovery) parts.push(await capture());
       const bytes = await createPendingLocalRecovery(parts);
       return saveLocalRecovery(
@@ -666,7 +682,10 @@ export function createProductServices(options: {
       : undefined;
     return {
       api: createHostedCatalogApi(scope, origin, undefined, async () => {
-        const analytics = await captureAgentAnalyticsOrigin(accountId, 'hosted');
+        const analytics = await captureAgentAnalyticsOrigin(
+          accountId,
+          'hosted',
+        );
         return analytics && JSON.stringify(analytics);
       }),
       // Share only identical captured access contexts; never log this in-memory key.
@@ -719,11 +738,7 @@ export function createProductServices(options: {
         if (getWorkspaceOriginKind(documentId) !== 'hosted') return undefined;
         const libraryId = hostedAgentLibraryId(env.VITE_API_URL);
         agentAnalyticsLibraries.add(libraryId);
-        return localAgentRequestFor(
-          documentId,
-          libraryId,
-          agentOrigin?.signal,
-        );
+        return localAgentRequestFor(documentId, libraryId, agentOrigin?.signal);
       },
     }),
     attachmentsAvailable: (documentId) =>

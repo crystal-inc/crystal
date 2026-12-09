@@ -7,7 +7,10 @@ import {
   parseRichText,
   printRichText,
 } from '../../src/text/richText';
-import { precisionPolicy, type ProjectionPrecision } from '../../src/model/precision';
+import {
+  precisionPolicy,
+  type ProjectionPrecision,
+} from '../../src/model/precision';
 
 const run = (
   text: string,
@@ -87,10 +90,18 @@ describe('rich text markup', () => {
           run('bold', [mark('fontWeight', 700)]),
           run(' end'),
         ]),
-        para([run('two', [mark('fills', [solidFill(hexToRgba('#ff0000'))]), mark('fontSize', 12)])], {
-          textAlign: 'right',
-          paragraphSpacing: 8,
-        }),
+        para(
+          [
+            run('two', [
+              mark('fills', [solidFill(hexToRgba('#ff0000'))]),
+              mark('fontSize', 12),
+            ]),
+          ],
+          {
+            textAlign: 'right',
+            paragraphSpacing: 8,
+          },
+        ),
         {
           type: 'ordered_list',
           attrs: { order: 3 },
@@ -185,9 +196,11 @@ describe('rich text markup', () => {
       false,
     );
     expect(parsed.errors).toEqual([]);
-    expect(parsed.doc.content![0]!.content!.map((node: { text?: string }) => node.text)).toEqual([
-      'LUDZIE OD ', 'ŻELAZA', ' RAZEM',
-    ]);
+    expect(
+      parsed.doc.content![0]!.content!.map(
+        (node: { text?: string }) => node.text,
+      ),
+    ).toEqual(['LUDZIE OD ', 'ŻELAZA', ' RAZEM']);
     expect(Object.values(parsed.bindings ?? {})).toEqual([
       { source: '{kz.color.hot}' },
     ]);
@@ -221,7 +234,9 @@ describe('rich text markup', () => {
         expect(printRichText(parsed.doc)).toBe(
           tag === 'span' ? 'AB' : `<${tag}>A</${tag}>B`,
         );
-        expect(parseRichText(printRichText(parsed.doc), false).doc).toEqual(parsed.doc);
+        expect(parseRichText(printRichText(parsed.doc), false).doc).toEqual(
+          parsed.doc,
+        );
       }
     },
   );
@@ -234,16 +249,33 @@ describe('rich text markup', () => {
     const red = mark('fills', [solidFill(hexToRgba('#ff0000'))]);
     const green = mark('fills', [solidFill(hexToRgba('#00ff00'))]);
     expect(parsed.errors).toEqual([]);
-    expect(parsed.doc).toEqual(canonicalizeTextDoc({
-      type: 'doc', content: [para([
-        run('A', [mark('fontSize', 20), mark('fontFamily', 'Outer'), red]),
-        run('B', [mark('fontSize', 30), mark('fontFamily', 'Outer'), green]),
-        run('C', [mark('fontSize', 30), mark('fontFamily', 'Inner'), mark('fills', [])]),
-        run('D', [mark('fontSize', 30), mark('fontFamily', 'Outer'), green]),
-        run('E', [mark('fontSize', 20), mark('fontFamily', 'Outer'), red]),
-        run('Z'),
-      ])],
-    }));
+    expect(parsed.doc).toEqual(
+      canonicalizeTextDoc({
+        type: 'doc',
+        content: [
+          para([
+            run('A', [mark('fontSize', 20), mark('fontFamily', 'Outer'), red]),
+            run('B', [
+              mark('fontSize', 30),
+              mark('fontFamily', 'Outer'),
+              green,
+            ]),
+            run('C', [
+              mark('fontSize', 30),
+              mark('fontFamily', 'Inner'),
+              mark('fills', []),
+            ]),
+            run('D', [
+              mark('fontSize', 30),
+              mark('fontFamily', 'Outer'),
+              green,
+            ]),
+            run('E', [mark('fontSize', 20), mark('fontFamily', 'Outer'), red]),
+            run('Z'),
+          ]),
+        ],
+      }),
+    );
     const roundTrip = parseRichText(printRichText(parsed.doc), false);
     expect(roundTrip.errors).toEqual([]);
     expect(roundTrip.doc).toEqual(parsed.doc);
@@ -256,16 +288,36 @@ describe('rich text markup', () => {
     );
     expect(parsed.errors).toEqual([]);
     expect(parsed.bindings).toEqual({
-      'fill-range:{"fillKey":"run-1","field":"paint","range":{"from":1,"to":2}}': { source: '{kz.outer}' },
-      'fill-range:{"fillKey":"run-2","field":"paint","range":{"from":2,"to":3}}': { source: '{kz.inner}' },
-      'fill-range:{"fillKey":"run-3","field":"paint","range":{"from":3,"to":4}}': { source: '{kz.outer}' },
+      'fill-range:{"fillKey":"run-1","field":"paint","range":{"from":1,"to":2}}':
+        { source: '{kz.outer}' },
+      'fill-range:{"fillKey":"run-2","field":"paint","range":{"from":2,"to":3}}':
+        { source: '{kz.inner}' },
+      'fill-range:{"fillKey":"run-3","field":"paint","range":{"from":3,"to":4}}':
+        { source: '{kz.outer}' },
     });
     expect(parsed.doc.content![0]!.content).toMatchObject([
-      { text: 'A', marks: [{ type: 'fills', attrs: { value: [{ referenceId: 'run-1' }] } }] },
-      { text: 'B', marks: [{ type: 'fills', attrs: { value: [{ referenceId: 'run-2' }] } }] },
-      { text: 'C', marks: [{ type: 'fills', attrs: { value: [{ referenceId: 'run-3' }] } }] },
+      {
+        text: 'A',
+        marks: [
+          { type: 'fills', attrs: { value: [{ referenceId: 'run-1' }] } },
+        ],
+      },
+      {
+        text: 'B',
+        marks: [
+          { type: 'fills', attrs: { value: [{ referenceId: 'run-2' }] } },
+        ],
+      },
+      {
+        text: 'C',
+        marks: [
+          { type: 'fills', attrs: { value: [{ referenceId: 'run-3' }] } },
+        ],
+      },
     ]);
-    expect(parseRichText(printRichText(parsed.doc), false).doc).toEqual(parsed.doc);
+    expect(parseRichText(printRichText(parsed.doc), false).doc).toEqual(
+      parsed.doc,
+    );
   });
 
   it('keeps UTF-16 token fill ranges aligned across emoji, entities and Polish text', () => {
@@ -275,14 +327,32 @@ describe('rich text markup', () => {
     );
     expect(parsed.errors).toEqual([]);
     expect(parsed.bindings).toEqual({
-      'fill-range:{"fillKey":"run-1","field":"paint","range":{"from":1,"to":4}}': { source: '{kz.outer}' },
-      'fill-range:{"fillKey":"run-4","field":"paint","range":{"from":4,"to":6}}': { source: '{kz.inner}' },
-      'fill-range:{"fillKey":"run-6","field":"paint","range":{"from":6,"to":7}}': { source: '{kz.outer}' },
+      'fill-range:{"fillKey":"run-1","field":"paint","range":{"from":1,"to":4}}':
+        { source: '{kz.outer}' },
+      'fill-range:{"fillKey":"run-4","field":"paint","range":{"from":4,"to":6}}':
+        { source: '{kz.inner}' },
+      'fill-range:{"fillKey":"run-6","field":"paint","range":{"from":6,"to":7}}':
+        { source: '{kz.outer}' },
     });
     expect(parsed.doc.content![0]!.content).toMatchObject([
-      { text: 'A😀', marks: [{ type: 'fills', attrs: { value: [{ referenceId: 'run-1' }] } }] },
-      { text: '&Ż', marks: [{ type: 'fills', attrs: { value: [{ referenceId: 'run-4' }] } }] },
-      { text: 'C', marks: [{ type: 'fills', attrs: { value: [{ referenceId: 'run-6' }] } }] },
+      {
+        text: 'A😀',
+        marks: [
+          { type: 'fills', attrs: { value: [{ referenceId: 'run-1' }] } },
+        ],
+      },
+      {
+        text: '&Ż',
+        marks: [
+          { type: 'fills', attrs: { value: [{ referenceId: 'run-4' }] } },
+        ],
+      },
+      {
+        text: 'C',
+        marks: [
+          { type: 'fills', attrs: { value: [{ referenceId: 'run-6' }] } },
+        ],
+      },
     ]);
     const roundTrip = parseRichText(printRichText(parsed.doc), false);
     expect(roundTrip.errors).toEqual([]);
@@ -296,16 +366,22 @@ describe('rich text markup', () => {
     );
     expect(parsed.errors).toEqual([]);
     expect(parsed.bindings).toEqual({
-      'fill-range:{"fillKey":"run-2","field":"paint","range":{"from":2,"to":3}}': { source: '{kz.hot}' },
+      'fill-range:{"fillKey":"run-2","field":"paint","range":{"from":2,"to":3}}':
+        { source: '{kz.hot}' },
       'text:fontSize': { source: '{kz.size}' },
       'text:fontFamily': { source: '{kz.family}' },
     });
     for (const node of parsed.doc.content![0]!.content!) {
-      expect(node.marks).toEqual(expect.arrayContaining([
-        mark('fontSize', 16, 'kz.size'), mark('fontFamily', 'Inter', 'kz.family'),
-      ]));
+      expect(node.marks).toEqual(
+        expect.arrayContaining([
+          mark('fontSize', 16, 'kz.size'),
+          mark('fontFamily', 'Inter', 'kz.family'),
+        ]),
+      );
     }
-    expect(parseRichText(printRichText(parsed.doc), false).doc).toEqual(parsed.doc);
+    expect(parseRichText(printRichText(parsed.doc), false).doc).toEqual(
+      parsed.doc,
+    );
   });
 
   it.each([
@@ -314,7 +390,9 @@ describe('rich text markup', () => {
     '<span size="{kz.size}">A<span size="{kz.other}">B</span>C</span>',
   ])('rejects partial scalar typography token scopes in %s', (source) => {
     expect(parseRichText(source, false).errors).toEqual([
-      expect.stringContaining('inline token references must cover the whole Text'),
+      expect.stringContaining(
+        'inline token references must cover the whole Text',
+      ),
     ]);
   });
 
@@ -325,7 +403,9 @@ describe('rich text markup', () => {
   ])('discards empty spans without producing text in %s', (source) => {
     const parsed = parseRichText(source + 'plain', false);
     expect(parsed.errors).toEqual([]);
-    expect(parsed.doc).toEqual(canonicalizeTextDoc({ type: 'doc', content: [para([run('plain')])] }));
+    expect(parsed.doc).toEqual(
+      canonicalizeTextDoc({ type: 'doc', content: [para([run('plain')])] }),
+    );
   });
 
   it('preserves entities and plain spaces while collapsing newlines inside nested spans', () => {
@@ -334,38 +414,73 @@ describe('rich text markup', () => {
       false,
     );
     expect(parsed.errors).toEqual([]);
-    expect(parsed.doc).toEqual(canonicalizeTextDoc({
-      type: 'doc', content: [para([run(' A&<> B C ', [mark('fontSize', 20)])])],
-    }));
-    expect(parseRichText(printRichText(parsed.doc), false).doc).toEqual(parsed.doc);
+    expect(parsed.doc).toEqual(
+      canonicalizeTextDoc({
+        type: 'doc',
+        content: [para([run(' A&<> B C ', [mark('fontSize', 20)])])],
+      }),
+    );
+    expect(parseRichText(printRichText(parsed.doc), false).doc).toEqual(
+      parsed.doc,
+    );
   });
 
   it.each(['<br>', '<br/>'])(
     'rejects HTML line breaks %s inside nested spans',
     (lineBreak) => {
-      const parsed = parseRichText(`<span>A<span>B${lineBreak}C</span>D</span>`, false);
+      const parsed = parseRichText(
+        `<span>A<span>B${lineBreak}C</span>D</span>`,
+        false,
+      );
       expect(parsed.errors).toContain('unknown tag <br> in text');
       expect(printRichText(parsed.doc)).toBe('');
     },
   );
 
   it('keeps separate paragraphs as line breaks in nested span content', () => {
-    const parsed = parseRichText('<p><span>A<span>B</span></span></p><p><span>C</span></p>', false);
+    const parsed = parseRichText(
+      '<p><span>A<span>B</span></span></p><p><span>C</span></p>',
+      false,
+    );
     expect(parsed.errors).toEqual([]);
-    expect(parsed.doc).toEqual(canonicalizeTextDoc({ type: 'doc', content: [para([run('AB')]), para([run('C')])] }));
-    expect(parseRichText(printRichText(parsed.doc), false).doc).toEqual(parsed.doc);
+    expect(parsed.doc).toEqual(
+      canonicalizeTextDoc({
+        type: 'doc',
+        content: [para([run('AB')]), para([run('C')])],
+      }),
+    );
+    expect(parseRichText(printRichText(parsed.doc), false).doc).toEqual(
+      parsed.doc,
+    );
   });
 
   it('combines mixed b/i/u tags with nested span overrides and restores outer marks', () => {
-    const parsed = parseRichText('<b><span size={20}>A<i><span weight={400}><u>B</u></span></i>C</span></b>D', false);
+    const parsed = parseRichText(
+      '<b><span size={20}>A<i><span weight={400}><u>B</u></span></i>C</span></b>D',
+      false,
+    );
     expect(parsed.errors).toEqual([]);
-    expect(parsed.doc).toEqual(canonicalizeTextDoc({ type: 'doc', content: [para([
-      run('A', [mark('fontSize', 20), mark('fontWeight', 700)]),
-      run('B', [mark('fontSize', 20), mark('fontWeight', 400), mark('fontStyle', 'italic'), mark('textDecoration', 'underline')]),
-      run('C', [mark('fontSize', 20), mark('fontWeight', 700)]),
-      run('D'),
-    ])] }));
-    expect(parseRichText(printRichText(parsed.doc), false).doc).toEqual(parsed.doc);
+    expect(parsed.doc).toEqual(
+      canonicalizeTextDoc({
+        type: 'doc',
+        content: [
+          para([
+            run('A', [mark('fontSize', 20), mark('fontWeight', 700)]),
+            run('B', [
+              mark('fontSize', 20),
+              mark('fontWeight', 400),
+              mark('fontStyle', 'italic'),
+              mark('textDecoration', 'underline'),
+            ]),
+            run('C', [mark('fontSize', 20), mark('fontWeight', 700)]),
+            run('D'),
+          ]),
+        ],
+      }),
+    );
+    expect(parseRichText(printRichText(parsed.doc), false).doc).toEqual(
+      parsed.doc,
+    );
   });
 
   it.each([
@@ -378,30 +493,55 @@ describe('rich text markup', () => {
     expect(printRichText(parsed.doc)).toBe('');
   });
 
-  propertyIt.prop([
-    fc.array(fc.record({
-      size: fc.integer({ min: 1, max: 256 }),
-      family: fc.constantFrom('Inter', 'Anton', 'Work Sans'),
-      fill: fc.constantFrom('#ff0000', '#00ff00', '#0000ff'),
-    }), { minLength: 1, maxLength: 20 }),
-  ], { numRuns: 200 })('nested span styles survive every close and canonical round trip', (styles) => {
-    const source = styles.map(({ size, family, fill }) =>
-      `<span size={${size}} family="${family}" fill="${fill}">A`,
-    ).join('') + '</span>B'.repeat(styles.length);
-    const expectedRuns = styles.map(({ size, family, fill }) =>
-      run('A', [mark('fontSize', size), mark('fontFamily', family), mark('fills', [solidFill(hexToRgba(fill))])]),
-    );
-    for (const style of [...styles].reverse().slice(1)) {
-      expectedRuns.push(run('B', [mark('fontSize', style.size), mark('fontFamily', style.family), mark('fills', [solidFill(hexToRgba(style.fill))])]));
-    }
-    expectedRuns.push(run('B'));
-    const parsed = parseRichText(source, false);
-    expect(parsed.errors).toEqual([]);
-    expect(parsed.doc).toEqual(canonicalizeTextDoc({ type: 'doc', content: [para(expectedRuns)] }));
-    const roundTrip = parseRichText(printRichText(parsed.doc), false);
-    expect(roundTrip.errors).toEqual([]);
-    expect(roundTrip.doc).toEqual(parsed.doc);
-  });
+  propertyIt.prop(
+    [
+      fc.array(
+        fc.record({
+          size: fc.integer({ min: 1, max: 256 }),
+          family: fc.constantFrom('Inter', 'Anton', 'Work Sans'),
+          fill: fc.constantFrom('#ff0000', '#00ff00', '#0000ff'),
+        }),
+        { minLength: 1, maxLength: 20 },
+      ),
+    ],
+    { numRuns: 200 },
+  )(
+    'nested span styles survive every close and canonical round trip',
+    (styles) => {
+      const source =
+        styles
+          .map(
+            ({ size, family, fill }) =>
+              `<span size={${size}} family="${family}" fill="${fill}">A`,
+          )
+          .join('') + '</span>B'.repeat(styles.length);
+      const expectedRuns = styles.map(({ size, family, fill }) =>
+        run('A', [
+          mark('fontSize', size),
+          mark('fontFamily', family),
+          mark('fills', [solidFill(hexToRgba(fill))]),
+        ]),
+      );
+      for (const style of [...styles].reverse().slice(1)) {
+        expectedRuns.push(
+          run('B', [
+            mark('fontSize', style.size),
+            mark('fontFamily', style.family),
+            mark('fills', [solidFill(hexToRgba(style.fill))]),
+          ]),
+        );
+      }
+      expectedRuns.push(run('B'));
+      const parsed = parseRichText(source, false);
+      expect(parsed.errors).toEqual([]);
+      expect(parsed.doc).toEqual(
+        canonicalizeTextDoc({ type: 'doc', content: [para(expectedRuns)] }),
+      );
+      const roundTrip = parseRichText(printRichText(parsed.doc), false);
+      expect(roundTrip.errors).toEqual([]);
+      expect(roundTrip.doc).toEqual(parsed.doc);
+    },
+  );
 
   it('recovers crossed inline tags in lenient mode while reporting the missing close', () => {
     const parsed = parseRichText('<span><b>A</span>B', true);
@@ -435,45 +575,78 @@ it.each(['balance', 'pretty'])(
   },
 );
 
-
 it('round-trips span Fill overrides and an explicit empty Fill array', () => {
-  const source = '<span fill="#ff0000">red</span> inherited <span fill={[]}>clear</span>';
+  const source =
+    '<span fill="#ff0000">red</span> inherited <span fill={[]}>clear</span>';
   const parsed = parseRichText(source, false);
   expect(parsed.errors).toEqual([]);
   expect(parsed.doc.content![0]!.content![0]!.marks).toEqual([
     mark('fills', [solidFill(hexToRgba('#ff0000'))]),
   ]);
   expect(parsed.doc.content![0]!.content![1]!.marks).toBeUndefined();
-  expect(parsed.doc.content![0]!.content![2]!.marks).toEqual([mark('fills', [])]);
+  expect(parsed.doc.content![0]!.content![2]!.marks).toEqual([
+    mark('fills', []),
+  ]);
   expect(printRichText(parsed.doc)).toBe(source);
 });
 
 it('rejects the removed color span attribute and malformed Fill arrays', () => {
-  expect(parseRichText('<span color="#ff0000">old</span>', false).errors).not.toEqual([]);
-  expect(parseRichText('<span fill={[{"paint":{"type":"bogus"}}]}>bad</span>', false).errors).not.toEqual([]);
+  expect(
+    parseRichText('<span color="#ff0000">old</span>', false).errors,
+  ).not.toEqual([]);
+  expect(
+    parseRichText('<span fill={[{"paint":{"type":"bogus"}}]}>bad</span>', false)
+      .errors,
+  ).not.toEqual([]);
 });
-
 
 it('canonicalizes rich-text numeric values before merging runs without mutating the input', () => {
   const paint = solidFill(hexToRgba('#D2F65A'));
   const source = {
     type: 'doc',
-    content: [{
-      type: 'ordered_list', attrs: { order: 2 },
-      content: [{
-        type: 'list_item', attrs: { listStyle: 'decimal', listSpacing: 8.123456 },
-        content: [para([
-          run('one', [mark('fills', [paint]), mark('fontSize', 20.123456)]),
-          run('two', [mark('fills', [paint]), mark('fontSize', 20.123459)]),
-        ], { paragraphSpacing: 12.123456, paragraphIndent: 2.123456 })],
-      }],
-    }],
+    content: [
+      {
+        type: 'ordered_list',
+        attrs: { order: 2 },
+        content: [
+          {
+            type: 'list_item',
+            attrs: { listStyle: 'decimal', listSpacing: 8.123456 },
+            content: [
+              para(
+                [
+                  run('one', [
+                    mark('fills', [paint]),
+                    mark('fontSize', 20.123456),
+                  ]),
+                  run('two', [
+                    mark('fills', [paint]),
+                    mark('fontSize', 20.123459),
+                  ]),
+                ],
+                { paragraphSpacing: 12.123456, paragraphIndent: 2.123456 },
+              ),
+            ],
+          },
+        ],
+      },
+    ],
   };
   const untouched = JSON.stringify(source);
   let rounded = 0;
-  const doc = canonicalizeNodeText(source, precisionPolicy(() => { rounded += 1; }));
+  const doc = canonicalizeNodeText(
+    source,
+    precisionPolicy(() => {
+      rounded += 1;
+    }),
+  );
   expect(rounded).toBeGreaterThanOrEqual(5);
-  canonicalizeNodeText(doc, precisionPolicy(() => { throw new Error('canonical text lost precision'); }));
+  canonicalizeNodeText(
+    doc,
+    precisionPolicy(() => {
+      throw new Error('canonical text lost precision');
+    }),
+  );
   const parsed = parseRichText(printRichText(doc), false);
   expect(parsed.errors).toEqual([]);
   expect(parsed.doc).toEqual(doc);
@@ -486,38 +659,74 @@ it('canonicalizes rich-text numeric values before merging runs without mutating 
   expect(paragraph.attrs?.paragraphIndent).toBe(2.1235);
   expect(paragraph.content).toHaveLength(1);
   expect(paragraph.content![0]!.text).toBe('onetwo');
-  expect(paragraph.content![0]!.marks).toContainEqual(mark('fontSize', 20.1235));
+  expect(paragraph.content![0]!.marks).toContainEqual(
+    mark('fontSize', 20.1235),
+  );
 });
 
 describe('text precision policy', () => {
   const lossOf = (doc: unknown, precision: ProjectionPrecision) => {
     let lost = false;
-    canonicalizeNodeText(doc, precisionPolicy(() => { lost = true; }, precision));
+    canonicalizeNodeText(
+      doc,
+      precisionPolicy(() => {
+        lost = true;
+      }, precision),
+    );
     return lost;
   };
-  const paragraph = (attrs: Record<string, unknown>, ...content: unknown[]) => ({
+  const paragraph = (
+    attrs: Record<string, unknown>,
+    ...content: unknown[]
+  ) => ({
     type: 'doc',
     content: [{ type: 'paragraph', attrs, content }],
   });
   const fill = { r: 0.123456, g: 0.2, b: 0.3, a: 1 };
 
   it('ignores paint-only rounding for geometry and reports it for pixels', () => {
-    const doc = paragraph({}, run('ab', [mark('fills', [{ paint: { type: 'solid', color: fill }, opacity: 1, visible: true }])]));
+    const doc = paragraph(
+      {},
+      run('ab', [
+        mark('fills', [
+          { paint: { type: 'solid', color: fill }, opacity: 1, visible: true },
+        ]),
+      ]),
+    );
     expect(lossOf(doc, 'geometry')).toBe(false);
     expect(lossOf(doc, 'exact')).toBe(true);
     const list = {
       type: 'doc',
-      content: [{ type: 'ordered_list', attrs: { order: 1.000001 }, content: [
-        { type: 'list_item', attrs: { listSpacing: 2.000001 }, content: [paragraph({}, run('x')).content[0]] },
-      ] }],
+      content: [
+        {
+          type: 'ordered_list',
+          attrs: { order: 1.000001 },
+          content: [
+            {
+              type: 'list_item',
+              attrs: { listSpacing: 2.000001 },
+              content: [paragraph({}, run('x')).content[0]],
+            },
+          ],
+        },
+      ],
     };
     expect(lossOf(list, 'geometry')).toBe(false);
     expect(lossOf(list, 'exact')).toBe(true);
   });
 
   it('reports layout rounding in both modes', () => {
-    expect(lossOf(paragraph({}, run('ab', [mark('fontSize', 13.00001)])), 'geometry')).toBe(true);
-    expect(lossOf(paragraph({}, run('ab', [mark('fontSize', 13.00001)])), 'exact')).toBe(true);
-    expect(lossOf(paragraph({ paragraphSpacing: 4.000001 }, run('ab')), 'geometry')).toBe(true);
+    expect(
+      lossOf(
+        paragraph({}, run('ab', [mark('fontSize', 13.00001)])),
+        'geometry',
+      ),
+    ).toBe(true);
+    expect(
+      lossOf(paragraph({}, run('ab', [mark('fontSize', 13.00001)])), 'exact'),
+    ).toBe(true);
+    expect(
+      lossOf(paragraph({ paragraphSpacing: 4.000001 }, run('ab')), 'geometry'),
+    ).toBe(true);
   });
 });

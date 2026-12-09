@@ -27,7 +27,11 @@ const NEUTRAL_TO_FIGMA: Record<ConstraintValue, ConstraintType> = {
 export function figmaConstraintToNeutral(v: ConstraintType): ConstraintValue {
   const out = FIGMA_TO_NEUTRAL[v];
   if (out === undefined) {
-    throw new Unavailable('node.constraints', 'figma', `unknown figma constraint value: ${JSON.stringify(v)}`);
+    throw new Unavailable(
+      'node.constraints',
+      'figma',
+      `unknown figma constraint value: ${JSON.stringify(v)}`,
+    );
   }
   return out;
 }

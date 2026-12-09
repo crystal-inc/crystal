@@ -56,7 +56,9 @@ describe('ContextMenu — root menu', () => {
     openRoot();
 
     const subTrigger = screen.getByRole('menuitem', { name: 'Sizing' });
-    expect(screen.getByRole('menuitem', { name: 'Top item' })).toBeInstanceOf(HTMLElement);
+    expect(screen.getByRole('menuitem', { name: 'Top item' })).toBeInstanceOf(
+      HTMLElement,
+    );
     expect(screen.queryByText('Width')).toBeNull();
     expect(screen.queryByText('Height')).toBeNull();
     const rootMenu = screen.getByRole('menu');
@@ -67,7 +69,9 @@ describe('ContextMenu — root menu', () => {
     const submenu = width.closest('[role="menu"]');
     expect(submenu).not.toBeNull();
     expect(rootMenu.contains(submenu)).toBe(false);
-    expect(screen.getByRole('menuitem', { name: 'Height' })).toBeInstanceOf(HTMLElement);
+    expect(screen.getByRole('menuitem', { name: 'Height' })).toBeInstanceOf(
+      HTMLElement,
+    );
   });
 
   it('focuses the first enabled action and restores trigger focus on Escape', async () => {
@@ -78,7 +82,9 @@ describe('ContextMenu — root menu', () => {
           <button type='button'>Actions</button>
         </ContextMenu.Trigger>
         <ContextMenu.Content initialFocus='first-item'>
-          <ContextMenu.Item onSelect={() => {}} disabled>Unavailable</ContextMenu.Item>
+          <ContextMenu.Item onSelect={() => {}} disabled>
+            Unavailable
+          </ContextMenu.Item>
           <ContextMenu.Item onSelect={() => {}}>Rename</ContextMenu.Item>
           <ContextMenu.Item onSelect={() => {}}>Move</ContextMenu.Item>
         </ContextMenu.Content>
@@ -107,7 +113,9 @@ describe('ContextMenu — root menu', () => {
         </ContextMenu.Trigger>
         <ContextMenu.Content initialFocus='first-item'>
           <ContextMenu.Sub>
-            <ContextMenu.SubTrigger disabled={disabled}>Organize</ContextMenu.SubTrigger>
+            <ContextMenu.SubTrigger disabled={disabled}>
+              Organize
+            </ContextMenu.SubTrigger>
             <ContextMenu.SubContent>
               <ContextMenu.Item onSelect={() => {}}>Archive</ContextMenu.Item>
             </ContextMenu.SubContent>
@@ -246,7 +254,9 @@ describe('ContextMenu.ButtonTrigger', () => {
           …
         </ContextMenu.ButtonTrigger>
         <ContextMenu.Content>
-          <ContextMenu.Item onSelect={() => {}}>Detach instance</ContextMenu.Item>
+          <ContextMenu.Item onSelect={() => {}}>
+            Detach instance
+          </ContextMenu.Item>
         </ContextMenu.Content>
       </ContextMenu>
     );
@@ -284,15 +294,21 @@ describe('ContextMenu.ButtonTrigger — keyboard', () => {
           …
         </ContextMenu.ButtonTrigger>
         <ContextMenu.Content>
-          <ContextMenu.Item onSelect={() => {}}>Reset overrides</ContextMenu.Item>
-          <ContextMenu.Item onSelect={() => {}}>Detach instance</ContextMenu.Item>
+          <ContextMenu.Item onSelect={() => {}}>
+            Reset overrides
+          </ContextMenu.Item>
+          <ContextMenu.Item onSelect={() => {}}>
+            Detach instance
+          </ContextMenu.Item>
         </ContextMenu.Content>
       </ContextMenu>
     );
   }
 
-  const firstItem = () => screen.getByRole('menuitem', { name: 'Reset overrides' });
-  const lastItem = () => screen.getByRole('menuitem', { name: 'Detach instance' });
+  const firstItem = () =>
+    screen.getByRole('menuitem', { name: 'Reset overrides' });
+  const lastItem = () =>
+    screen.getByRole('menuitem', { name: 'Detach instance' });
 
   it('opens from the keyboard, focuses the expected item and restores trigger focus on Escape', async () => {
     const user = userEvent.setup();
@@ -509,7 +525,10 @@ describe('ContextMenu — dismissal', () => {
     });
 
     // A child is portaled, so repeat the dismissal while both layers are open.
-    const submenuUser = userEvent.setup({ pointerEventsCheck: 0, skipHover: true });
+    const submenuUser = userEvent.setup({
+      pointerEventsCheck: 0,
+      skipHover: true,
+    });
     openRoot();
     await submenuUser.click(screen.getByRole('menuitem', { name: 'Sizing' }));
     await screen.findByText('Width');
@@ -528,7 +547,9 @@ describe('ContextMenu.Content matchTriggerWidth', () => {
     const user = userEvent.setup();
     render(
       <ContextMenu>
-        <ContextMenu.ButtonTrigger label='Account menu'>Account</ContextMenu.ButtonTrigger>
+        <ContextMenu.ButtonTrigger label='Account menu'>
+          Account
+        </ContextMenu.ButtonTrigger>
         <ContextMenu.Content matchTriggerWidth>
           <ContextMenu.Item onSelect={() => {}}>Settings</ContextMenu.Item>
         </ContextMenu.Content>
@@ -540,7 +561,8 @@ describe('ContextMenu.Content matchTriggerWidth', () => {
     );
     await user.click(trigger);
     const menu = (await screen.findByRole('menu')) as HTMLElement;
-    const surface = menu.closest<HTMLElement>('[data-context-menu-content]') ?? menu;
+    const surface =
+      menu.closest<HTMLElement>('[data-context-menu-content]') ?? menu;
     expect(surface.style.width).toBe('224px');
   });
 });

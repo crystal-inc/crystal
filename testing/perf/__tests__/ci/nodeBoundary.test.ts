@@ -16,7 +16,11 @@ describe('ci modules import cleanly under a node environment (no DOM)', () => {
   });
 
   it('compare.ts', () => {
-    expect(compare([], [])).toEqual({ deltas: [], unchanged: 0, notMeasured: 0 });
+    expect(compare([], [])).toEqual({
+      deltas: [],
+      unchanged: 0,
+      notMeasured: 0,
+    });
   });
 
   it('baselineStore.ts', () => {

@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { createStandaloneSceneGraph, createTestNode } from '@repo/engine/testing';
+import {
+  createStandaloneSceneGraph,
+  createTestNode,
+} from '@repo/engine/testing';
 import { anchorAt, anchorWorldPoint } from '@/features/comments/core/anchors';
 
 function scene() {
@@ -47,7 +50,12 @@ describe('comment anchors', () => {
   it('anchors a layer inside an instance to the instance', () => {
     const { graph, instance } = scene();
     const anchor = anchorAt(graph, 'p', { x: 315, y: 15 });
-    expect(anchor).toMatchObject({ kind: 'node', nodeId: instance.id, offsetX: 15, offsetY: 15 });
+    expect(anchor).toMatchObject({
+      kind: 'node',
+      nodeId: instance.id,
+      offsetX: 15,
+      offsetY: 15,
+    });
   });
 
   it('anchorWorldPoint follows a moved node', () => {

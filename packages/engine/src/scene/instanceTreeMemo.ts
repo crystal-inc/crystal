@@ -106,7 +106,8 @@ const READ_DEPTH = 3;
  */
 function sameRead(a: unknown, b: unknown, depth = READ_DEPTH): boolean {
   if (Object.is(a, b)) return true;
-  if (depth === 0 || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (depth === 0 || typeof a !== 'object' || typeof b !== 'object')
+    return false;
   if (a === null || b === null) return false;
   if (Array.isArray(a)) {
     if (!Array.isArray(b) || a.length !== b.length) return false;
@@ -143,7 +144,6 @@ function sameRead(a: unknown, b: unknown, depth = READ_DEPTH): boolean {
   return true;
 }
 
-
 interface Recording {
   readonly reads: RecordedRead[];
   overflow: boolean;
@@ -177,7 +177,11 @@ function noteBodies(
   for (const [key, descriptor] of Object.entries(
     Object.getOwnPropertyDescriptors(value),
   ))
-    if (descriptor.enumerable && typeof key === 'string' && 'value' in descriptor)
+    if (
+      descriptor.enumerable &&
+      typeof key === 'string' &&
+      'value' in descriptor
+    )
       noteBodies(bodies, descriptor.value, depth - 1);
 }
 
@@ -287,7 +291,12 @@ export function recordInstanceTreeReads<
           const yielded = [
             ...(result as (...x: unknown[]) => Iterable<unknown>)(...a),
           ];
-          push(recording, { on: 'alternates', factory, args: a, result: yielded });
+          push(recording, {
+            on: 'alternates',
+            factory,
+            args: a,
+            result: yielded,
+          });
           return yielded[Symbol.iterator]();
         };
       }

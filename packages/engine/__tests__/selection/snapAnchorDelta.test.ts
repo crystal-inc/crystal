@@ -31,10 +31,9 @@ describe('snapAnchorDelta', () => {
   it.each(SNAP_ANCHOR_CASES)(
     'probe $probe: orientation $anchorOrientation + raw $rawDeltaDeg snaps to $expectedDeltaDeg',
     ({ anchorOrientation, rawDeltaDeg, expectedDeltaDeg }) => {
-      expect(snapAnchorDelta(anchorWith(anchorOrientation), rawDeltaDeg)).toBeCloseTo(
-        expectedDeltaDeg,
-        9,
-      );
+      expect(
+        snapAnchorDelta(anchorWith(anchorOrientation), rawDeltaDeg),
+      ).toBeCloseTo(expectedDeltaDeg, 9);
     },
   );
 
@@ -52,7 +51,9 @@ describe('snapAnchorDelta', () => {
   it('lands on a multiple of the configured step', () => {
     const anchor = anchorWith(7);
     const result = 7 + snapAnchorDelta(anchor, 40);
-    expect(Math.abs(result / STEP - Math.round(result / STEP))).toBeLessThan(1e-9);
+    expect(Math.abs(result / STEP - Math.round(result / STEP))).toBeLessThan(
+      1e-9,
+    );
   });
 });
 
@@ -119,12 +120,15 @@ const TIE_CASES: ReadonlyArray<{
 ];
 
 describe('snapAnchorDelta resolves a tie toward the higher stop', () => {
-  it.each(TIE_CASES)('$name', ({ orientation, rawDeltaDeg, expectedDeltaDeg }) => {
-    expect(snapAnchorDelta(anchorWith(orientation), rawDeltaDeg)).toBeCloseTo(
-      expectedDeltaDeg,
-      9,
-    );
-  });
+  it.each(TIE_CASES)(
+    '$name',
+    ({ orientation, rawDeltaDeg, expectedDeltaDeg }) => {
+      expect(snapAnchorDelta(anchorWith(orientation), rawDeltaDeg)).toBeCloseTo(
+        expectedDeltaDeg,
+        9,
+      );
+    },
+  );
 });
 
 /**
@@ -138,7 +142,9 @@ describe('snapAnchorDelta resolves a tie toward the higher stop', () => {
  * constant rather than the frozen goldens — so retuning the interval
  * leaves this suite meaningful instead of merely passing.
  */
-const CORPUS_ORIENTATIONS = [-370, -45, -37, -7, 0, 7, 23, 29, 179, 360] as const;
+const CORPUS_ORIENTATIONS = [
+  -370, -45, -37, -7, 0, 7, 23, 29, 179, 360,
+] as const;
 const CORPUS_RAW_DELTAS = [-95.5, -40, -13, -1, 0, 1, 13, 40, 95.5] as const;
 
 describe('snapAnchorDelta lands on the stop nearest the raw target', () => {
@@ -147,13 +153,18 @@ describe('snapAnchorDelta lands on the stop nearest the raw target', () => {
       for (const rawDeltaDeg of CORPUS_RAW_DELTAS) {
         const where = `orientation ${orientation}, raw ${rawDeltaDeg}`;
         const target = orientation + rawDeltaDeg;
-        const result = orientation + snapAnchorDelta(anchorWith(orientation), rawDeltaDeg);
+        const result =
+          orientation + snapAnchorDelta(anchorWith(orientation), rawDeltaDeg);
         const stops = result / STEP;
 
-        expect(Math.abs(stops - Math.round(stops)), `${where}: ${result} is off the grid`)
-          .toBeLessThan(1e-9);
-        expect(Math.abs(target - result), `${where}: ${result} is not the nearest stop`)
-          .toBeLessThanOrEqual(STEP / 2 + 1e-9);
+        expect(
+          Math.abs(stops - Math.round(stops)),
+          `${where}: ${result} is off the grid`,
+        ).toBeLessThan(1e-9);
+        expect(
+          Math.abs(target - result),
+          `${where}: ${result} is not the nearest stop`,
+        ).toBeLessThanOrEqual(STEP / 2 + 1e-9);
       }
     }
   });

@@ -1,5 +1,10 @@
 export type ProgramRole = 'fill' | 'effect';
-export type ProgramInputType = 'number' | 'color' | 'toggle' | 'choice' | 'point';
+export type ProgramInputType =
+  | 'number'
+  | 'color'
+  | 'toggle'
+  | 'choice'
+  | 'point';
 export type ProgramInputUnit = 'px' | '%' | 'deg' | 's' | 'ms' | '';
 
 export interface ProgramInputSpec {
@@ -23,7 +28,11 @@ export interface ProgramInputSpec {
    * number/choice → number; toggle → boolean; point → [x, y] in 0..1 of the
    * layer; color → straight RGBA 0..1.
    */
-  default: number | boolean | readonly [number, number] | readonly [number, number, number, number];
+  default:
+    | number
+    | boolean
+    | readonly [number, number]
+    | readonly [number, number, number, number];
 }
 
 export interface ProgramPass {

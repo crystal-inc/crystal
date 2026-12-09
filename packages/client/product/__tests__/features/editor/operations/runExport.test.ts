@@ -144,7 +144,12 @@ describe('runExport', () => {
       setting: { format: 'svg', scale: 2, suffix: '-dark', contentsOnly: true },
     });
     expect(scaled.ok).toBe(true);
-    expect(saveFile).toHaveBeenNthCalledWith(2, scaled.data?.svg, 'Hero-dark.svg', 'image/svg+xml');
+    expect(saveFile).toHaveBeenNthCalledWith(
+      2,
+      scaled.data?.svg,
+      'Hero-dark.svg',
+      'image/svg+xml',
+    );
   });
 
   it('embeds the same overridden image and fill from instance, parent, and Slice roots', async () => {
@@ -172,22 +177,42 @@ describe('runExport', () => {
       properties: [
         {
           layerPath: [photoLayer],
-          property: { kind: 'component-field', component: 'image', path: ['src'] },
+          property: {
+            kind: 'component-field',
+            component: 'image',
+            path: ['src'],
+          },
           value: { kind: 'value', value: 'photo-override' },
         },
         {
           layerPath: [fillLayer],
-          property: { kind: 'component-field', component: 'fills', path: ['fills'] },
-          value: { kind: 'value', value: [{
-            paint: { type: 'image', imageHash: 'fill-override', scaleMode: 'fill' },
-            visible: true, opacity: 1,
-          }] },
+          property: {
+            kind: 'component-field',
+            component: 'fills',
+            path: ['fills'],
+          },
+          value: {
+            kind: 'value',
+            value: [
+              {
+                paint: {
+                  type: 'image',
+                  imageHash: 'fill-override',
+                  scaleMode: 'fill',
+                },
+                visible: true,
+                opacity: 1,
+              },
+            ],
+          },
         },
       ],
     };
     const parent = createNode('frame');
     const slice = createNode('slice');
-    const unrelated = createNode('image', { image: { src: 'unrelated', fit: 'fill' } });
+    const unrelated = createNode('image', {
+      image: { src: 'unrelated', fit: 'fill' },
+    });
     await doc.atomic('Place photo instance', () => {
       library.addNode(set);
       library.addNode(variant, set.id);
@@ -213,14 +238,25 @@ describe('runExport', () => {
       });
       expect(result.ok).toBe(true);
       expect(loads.mock.calls.flat().sort()).toEqual([
-        'fill-override', 'library-logo', 'photo-override', ...(target === 'slice' ? ['unrelated'] : []),
+        'fill-override',
+        'library-logo',
+        'photo-override',
+        ...(target === 'slice' ? ['unrelated'] : []),
       ]);
-      expect(result.data?.svg).toContain('href="data:image/png;base64,iVBORw=="');
+      expect(result.data?.svg).toContain(
+        'href="data:image/png;base64,iVBORw=="',
+      );
       expect(result.data?.svg).toContain('href="data:image/jpeg;base64,/9j/"');
       expect(result.data?.svg).toContain('href="data:image/gif;base64,R0lG"');
-      if (target === 'instance') expect(result.data?.svg).toContain('viewBox="0 0 100 100"');
-      if (target === 'parent') expect(result.data?.svg).toContain('viewBox="0 0 115 120"');
-      expect(saveFile).toHaveBeenCalledExactlyOnceWith(result.data?.svg, result.data?.filename, 'image/svg+xml');
+      if (target === 'instance')
+        expect(result.data?.svg).toContain('viewBox="0 0 100 100"');
+      if (target === 'parent')
+        expect(result.data?.svg).toContain('viewBox="0 0 115 120"');
+      expect(saveFile).toHaveBeenCalledExactlyOnceWith(
+        result.data?.svg,
+        result.data?.filename,
+        'image/svg+xml',
+      );
     }
   });
 
@@ -250,7 +286,6 @@ describe('runExport', () => {
       { severity: 'error' },
     );
   });
-
 
   it('sanitizes the complete user-controlled filename while retaining the extension', async () => {
     await setup();
@@ -393,8 +428,12 @@ describe('runExport', () => {
         expect(options.limits).toEqual(DEFAULT_EXPORT_LIMITS);
       }
       if (format === 'pdf') {
-        expect(options.limits).toEqual({ maxBytes: DEFAULT_EXPORT_LIMITS.maxBytes });
-        expect('bounds' in options ? options.bounds : undefined).toBeUndefined();
+        expect(options.limits).toEqual({
+          maxBytes: DEFAULT_EXPORT_LIMITS.maxBytes,
+        });
+        expect(
+          'bounds' in options ? options.bounds : undefined,
+        ).toBeUndefined();
       }
     }
   });
@@ -468,9 +507,6 @@ describe('runExport', () => {
     expect(result.error?.code).toBe('save-failed');
   });
 
-
-
-
   it('PDF → maps a typed export failure to ok:false + a never-silent notify (no download)', async () => {
     await setup();
     const emptyReport = createExportReportBuilder().build();
@@ -531,9 +567,6 @@ describe('runExport', () => {
       { severity: 'error' },
     );
   });
-
-
-
 
   it('a per-setting limits override wins over the default policy', async () => {
     await setup();
@@ -637,59 +670,64 @@ describe('runExport effective geometry', () => {
   });
 });
 
-it.each([false, true])('records an export only within its consenting account lifetime (switch accounts: %s)', async (switchAccounts) => {
-  await setup();
-  const { AnalyticsOutbox } =
-    await import('@/features/product-analytics/core/analyticsOutbox');
-  const { createProductAnalytics, installProductAnalytics } =
-    await import('@/features/product-analytics/core/productAnalytics');
-  const analytics = createProductAnalytics({
-    store: new AnalyticsOutbox({ name: crypto.randomUUID() }),
-    endpoint: 'test',
-    platform: 'macos',
-    build: 'test',
-    mode: 'local',
-    authorizedAccount: () => null,
-    send: vi.fn(),
-  });
-  const uninstall = installProductAnalytics(analytics);
-  cleanups.push(uninstall);
-  const consent = {
-    accountGeneration: 1,
-    deviceGeneration: 1,
-    deviceId: crypto.randomUUID(),
-    purposes: { product: true, replay: false, diagnostics: false },
-  };
-  await analytics.bindAccount('a', 'local');
-  await analytics.setConsent(consent);
-  let finish: (() => void) | undefined;
-  vi.mocked(saveFile).mockImplementationOnce(
-    () =>
-      new Promise((resolve) => {
-        finish = () => resolve('saved');
-      }),
-  );
-  const exporting = runExport({
-    nodeId: 'rect',
-    setting: { format: 'svg', scale: 1, suffix: '', contentsOnly: true },
-  });
-  await vi.waitFor(() => expect(finish).toBeDefined());
-  if (switchAccounts) {
-    await analytics.bindAccount('b', 'hosted');
+it.each([false, true])(
+  'records an export only within its consenting account lifetime (switch accounts: %s)',
+  async (switchAccounts) => {
+    await setup();
+    const { AnalyticsOutbox } =
+      await import('@/features/product-analytics/core/analyticsOutbox');
+    const { createProductAnalytics, installProductAnalytics } =
+      await import('@/features/product-analytics/core/productAnalytics');
+    const analytics = createProductAnalytics({
+      store: new AnalyticsOutbox({ name: crypto.randomUUID() }),
+      endpoint: 'test',
+      platform: 'macos',
+      build: 'test',
+      mode: 'local',
+      authorizedAccount: () => null,
+      send: vi.fn(),
+    });
+    const uninstall = installProductAnalytics(analytics);
+    cleanups.push(uninstall);
+    const consent = {
+      accountGeneration: 1,
+      deviceGeneration: 1,
+      deviceId: crypto.randomUUID(),
+      purposes: { product: true, replay: false, diagnostics: false },
+    };
+    await analytics.bindAccount('a', 'local');
     await analytics.setConsent(consent);
-  }
-  finish!();
-  expect((await exporting).ok).toBe(true);
-  const events = (await analytics.snapshot()).events;
-  if (switchAccounts) {
-    expect(events).toEqual([]);
-    await analytics.bindAccount('a');
-    expect((await analytics.snapshot()).events).toEqual([]);
-  } else {
-    expect(events).toMatchObject([{
-      storage: 'local',
-      data: { type: 'output', kind: 'export', status: 'succeeded' },
-    }]);
-  }
-  await analytics.close();
-});
+    let finish: (() => void) | undefined;
+    vi.mocked(saveFile).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve('saved');
+        }),
+    );
+    const exporting = runExport({
+      nodeId: 'rect',
+      setting: { format: 'svg', scale: 1, suffix: '', contentsOnly: true },
+    });
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    if (switchAccounts) {
+      await analytics.bindAccount('b', 'hosted');
+      await analytics.setConsent(consent);
+    }
+    finish!();
+    expect((await exporting).ok).toBe(true);
+    const events = (await analytics.snapshot()).events;
+    if (switchAccounts) {
+      expect(events).toEqual([]);
+      await analytics.bindAccount('a');
+      expect((await analytics.snapshot()).events).toEqual([]);
+    } else {
+      expect(events).toMatchObject([
+        {
+          storage: 'local',
+          data: { type: 'output', kind: 'export', status: 'succeeded' },
+        },
+      ]);
+    }
+    await analytics.close();
+  },
+);

@@ -7,17 +7,16 @@
 
 import { deepFreeze } from '@repo/shared';
 import { compareCodeUnits, type InvalidTokenNameFailure } from './conflicts';
-import type {
-  TokenId,
-  TokenLocation,
-  TokenNameConflictFailure,
-} from './types';
+import type { TokenId, TokenLocation, TokenNameConflictFailure } from './types';
 
 export function freezeResult<T extends object>(result: T): T {
   return deepFreeze(result);
 }
 
-export function sameLocation(left: TokenLocation, right: TokenLocation): boolean {
+export function sameLocation(
+  left: TokenLocation,
+  right: TokenLocation,
+): boolean {
   return left.setId === right.setId && left.path === right.path;
 }
 
@@ -36,7 +35,9 @@ export function tokenNameConflictFailure(
 }
 
 export function invalidNameFailure(
-  validation: { readonly ok: true } | { readonly ok: false; readonly reason: string },
+  validation:
+    | { readonly ok: true }
+    | { readonly ok: false; readonly reason: string },
 ): InvalidTokenNameFailure | undefined {
   return validation.ok
     ? undefined

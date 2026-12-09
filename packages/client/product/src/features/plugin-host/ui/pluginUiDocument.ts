@@ -32,8 +32,12 @@ const INNER_CSP = [
   "form-action 'none'",
 ].join('; ');
 
-export function createPluginUiDocument(pluginHtml: string, nonce: string): string {
-  if (!/^[A-Za-z0-9_-]{1,128}$/.test(nonce)) throw new Error('invalid plugin UI session nonce');
+export function createPluginUiDocument(
+  pluginHtml: string,
+  nonce: string,
+): string {
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(nonce))
+    throw new Error('invalid plugin UI session nonce');
   const inner = `<!doctype html><meta http-equiv="Content-Security-Policy" content="${INNER_CSP}">${pluginHtml}`;
   return `<!doctype html>
 <html>

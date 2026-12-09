@@ -100,7 +100,8 @@ export function DeleteAccountDialog({ onClose }: { onClose: () => void }) {
               </InlineNotice>
             ) : null}
             {review.isError ? (
-              <InlineNotice appearance='surface'
+              <InlineNotice
+                appearance='surface'
                 severity='error'
                 action={{
                   label: 'Try again',

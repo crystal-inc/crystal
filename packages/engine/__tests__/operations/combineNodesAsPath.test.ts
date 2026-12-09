@@ -56,7 +56,10 @@ describe('combineNodesAsPath', () => {
     const id = combineNodesAsPath(graph, [base, bite], 'subtract')!;
     const node = graph.getNode(id)!;
 
-    expect(node.components.transform).toMatchObject({ width: 100, height: 100 });
+    expect(node.components.transform).toMatchObject({
+      width: 100,
+      height: 100,
+    });
     expect(node.components.path!.subPaths.length).toBeGreaterThan(0);
   });
 
@@ -71,7 +74,9 @@ describe('combineNodesAsPath', () => {
     const graph2 = createStandaloneSceneGraph();
     const small2 = rect(graph2, { x: 0, y: 0, width: 50, height: 50 });
     const large2 = rect(graph2, { x: 0, y: 0, width: 100, height: 100 });
-    expect(combineNodesAsPath(graph2, [large2, small2], 'subtract')).not.toBeNull();
+    expect(
+      combineNodesAsPath(graph2, [large2, small2], 'subtract'),
+    ).not.toBeNull();
   });
 
   it('keeps only the overlap when intersecting', () => {
@@ -99,7 +104,11 @@ describe('combineNodesAsPath', () => {
 
     // Rect A sits at world (200,0) via its parent; rect B is a root node placed
     // to overlap it. A local-space union would put them 200px apart.
-    const inside = rect(graph, { x: 0, y: 0, width: 100, height: 100 }, frame.id);
+    const inside = rect(
+      graph,
+      { x: 0, y: 0, width: 100, height: 100 },
+      frame.id,
+    );
     const outside = rect(graph, { x: 250, y: 0, width: 100, height: 100 });
 
     const id = combineNodesAsPath(graph, [outside, inside], 'union')!;
@@ -174,10 +183,17 @@ describe('combineNodesAsPath', () => {
       transform: { x: 0, y: 0, width: 300, height: 300, rotation: 0 },
     });
     // An instance is read-only, so nothing may be inserted under it.
-    instance.components.instance = { componentSetId: 'set', variantId: 'variant' };
+    instance.components.instance = {
+      componentSetId: 'set',
+      variantId: 'variant',
+    };
     graph.addNode(instance, null);
     const a = rect(graph, { x: 0, y: 0, width: 100, height: 100 }, instance.id);
-    const b = rect(graph, { x: 50, y: 50, width: 100, height: 100 }, instance.id);
+    const b = rect(
+      graph,
+      { x: 50, y: 50, width: 100, height: 100 },
+      instance.id,
+    );
 
     expect(combineNodesAsPath(graph, [a, b], 'union')).toBeNull();
     expect(graph.getNode(a)).toBeDefined();
@@ -195,6 +211,9 @@ describe('flattenNodes', () => {
     const node = graph.getNode(id)!;
 
     expect(node.type).toBe('path');
-    expect(node.components.transform).toMatchObject({ width: 150, height: 150 });
+    expect(node.components.transform).toMatchObject({
+      width: 150,
+      height: 150,
+    });
   });
 });

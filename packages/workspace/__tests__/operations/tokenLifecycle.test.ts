@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  createToken,
-  WorkspaceActionRunner,
-} from '@repo/workspace';
+import { createToken, WorkspaceActionRunner } from '@repo/workspace';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 
 describe('Token lifecycle', () => {

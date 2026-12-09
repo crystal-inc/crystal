@@ -106,8 +106,14 @@ describe('equalPaint', () => {
       center: { x: 0.5, y: 0.5 },
       radius: { x: 1, y: 1 },
     };
-    const sameCenter: RadialGradientPaint = { ...a, center: { x: 0.5, y: 0.5 } };
-    const diffCenter: RadialGradientPaint = { ...a, center: { x: 0.4, y: 0.5 } };
+    const sameCenter: RadialGradientPaint = {
+      ...a,
+      center: { x: 0.5, y: 0.5 },
+    };
+    const diffCenter: RadialGradientPaint = {
+      ...a,
+      center: { x: 0.4, y: 0.5 },
+    };
     expect(equalPaint(a, sameCenter)).toBe(true);
     expect(equalPaint(a, diffCenter)).toBe(false);
   });
@@ -129,7 +135,9 @@ describe('equalPaint', () => {
       radius: { x: 1, y: 1 },
     };
     expect(equalPaint(diamond, { ...diamond })).toBe(true);
-    expect(equalPaint(diamond, { ...diamond, radius: { x: 0.5, y: 1 } })).toBe(false);
+    expect(equalPaint(diamond, { ...diamond, radius: { x: 0.5, y: 1 } })).toBe(
+      false,
+    );
   });
 
   it('compares image paints by hash + scaleMode', () => {
@@ -151,11 +159,31 @@ describe('equalPaint', () => {
       imageHash: 'abc',
       scaleMode: 'crop',
       cropTransform: [0.5, 0, 0.25, 0, 0.5, 0.1],
-      adjustments: { exposure: 0.2, contrast: 0, saturation: 0, temperature: 0, tint: 0, highlights: 0, shadows: 0 },
+      adjustments: {
+        exposure: 0.2,
+        contrast: 0,
+        saturation: 0,
+        temperature: 0,
+        tint: 0,
+        highlights: 0,
+        shadows: 0,
+      },
     };
-    expect(equalPaint(image, { ...image, adjustments: { ...image.adjustments! } })).toBe(true);
-    expect(equalPaint(image, { ...image, cropTransform: [0.5, 0, 0.2, 0, 0.5, 0.1] })).toBe(false);
-    expect(equalPaint(image, { ...image, adjustments: { ...image.adjustments!, exposure: 0.3 } })).toBe(false);
+    expect(
+      equalPaint(image, { ...image, adjustments: { ...image.adjustments! } }),
+    ).toBe(true);
+    expect(
+      equalPaint(image, {
+        ...image,
+        cropTransform: [0.5, 0, 0.2, 0, 0.5, 0.1],
+      }),
+    ).toBe(false);
+    expect(
+      equalPaint(image, {
+        ...image,
+        adjustments: { ...image.adjustments!, exposure: 0.3 },
+      }),
+    ).toBe(false);
   });
 });
 
@@ -253,7 +281,9 @@ describe('equalEffect', () => {
 
   it('compares spread and blend mode, treating their defaults as equal', () => {
     expect(equalEffect(shadow, { ...shadow, spread: 9 })).toBe(false);
-    expect(equalEffect(shadow, { ...shadow, blendMode: 'multiply' })).toBe(false);
+    expect(equalEffect(shadow, { ...shadow, blendMode: 'multiply' })).toBe(
+      false,
+    );
 
     // An omitted value and its default are the same rendered effect — a patch
     // that only spells one of them out must not read as a change.
@@ -268,16 +298,29 @@ describe('equalEffect', () => {
 });
 
 describe('program paint equality', () => {
-  const a = { type: 'program' as const, programId: 'p', inputs: { speed: 1, tint: [1, 0, 0, 1] } };
+  const a = {
+    type: 'program' as const,
+    programId: 'p',
+    inputs: { speed: 1, tint: [1, 0, 0, 1] },
+  };
   it('program paints equal by programId and inputs deep-equal', () => {
-    expect(equalPaint(a, { ...a, inputs: { speed: 1, tint: [1, 0, 0, 1] } })).toBe(true);
+    expect(
+      equalPaint(a, { ...a, inputs: { speed: 1, tint: [1, 0, 0, 1] } }),
+    ).toBe(true);
   });
   it('differ when one knob differs', () => {
-    expect(equalPaint(a, { ...a, inputs: { speed: 1, tint: [1, 0, 0, 0.5] } })).toBe(false);
+    expect(
+      equalPaint(a, { ...a, inputs: { speed: 1, tint: [1, 0, 0, 0.5] } }),
+    ).toBe(false);
     expect(equalPaint(a, { ...a, programId: 'q' })).toBe(false);
   });
   it('program effects compare the same way', () => {
-    const e = { type: 'program' as const, programId: 'p', inputs: { speed: 1 }, visible: true };
+    const e = {
+      type: 'program' as const,
+      programId: 'p',
+      inputs: { speed: 1 },
+      visible: true,
+    };
     expect(equalEffect(e, { ...e, referenceId: 'x' })).toBe(true);
     expect(equalEffect(e, { ...e, inputs: { speed: 2 } })).toBe(false);
   });

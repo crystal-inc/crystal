@@ -12,23 +12,27 @@ import {
   type RpcTerminal,
 } from '../../src';
 
-const request = (overrides: Partial<RpcEnvelope> = {}): RpcEnvelope => ({
-  protocol: RPC_PROTOCOL,
-  version: RPC_PROTOCOL_VERSION,
-  kind: 'request',
-  sessionId: 'session_1',
-  requestId: 'request_1',
-  method: 'document.read',
-  params: { handle: 'node_1' },
-  ...overrides,
-} as RpcEnvelope);
+const request = (overrides: Partial<RpcEnvelope> = {}): RpcEnvelope =>
+  ({
+    protocol: RPC_PROTOCOL,
+    version: RPC_PROTOCOL_VERSION,
+    kind: 'request',
+    sessionId: 'session_1',
+    requestId: 'request_1',
+    method: 'document.read',
+    params: { handle: 'node_1' },
+    ...overrides,
+  }) as RpcEnvelope;
 
 describe('plugin RPC codec', () => {
   it('round-trips a closed versioned request', () => {
     const encoded = encodeRpcEnvelope(request());
     expect(encoded.ok).toBe(true);
     if (!encoded.ok) return;
-    expect(decodeRpcEnvelope(encoded.bytes)).toEqual({ ok: true, envelope: request() });
+    expect(decodeRpcEnvelope(encoded.bytes)).toEqual({
+      ok: true,
+      envelope: request(),
+    });
   });
 
   it.each([
@@ -39,7 +43,10 @@ describe('plugin RPC codec', () => {
     [{ ...request(), requestId: '' }, 'InvalidEnvelope'],
   ] as const)('rejects an invalid envelope %#', (value, kind) => {
     const bytes = new TextEncoder().encode(JSON.stringify(value));
-    expect(decodeRpcEnvelope(bytes)).toMatchObject({ ok: false, error: { kind } });
+    expect(decodeRpcEnvelope(bytes)).toMatchObject({
+      ok: false,
+      error: { kind },
+    });
   });
 
   it('rejects malformed JSON and checks the byte ceiling before parsing', () => {
@@ -47,31 +54,55 @@ describe('plugin RPC codec', () => {
       ok: false,
       error: { kind: 'MalformedJson' },
     });
-    expect(decodeRpcEnvelope(new Uint8Array(MAX_RPC_MESSAGE_BYTES + 1))).toEqual({
+    expect(
+      decodeRpcEnvelope(new Uint8Array(MAX_RPC_MESSAGE_BYTES + 1)),
+    ).toEqual({
       ok: false,
-      error: { kind: 'MessageTooLarge', bytes: MAX_RPC_MESSAGE_BYTES + 1, maxBytes: MAX_RPC_MESSAGE_BYTES },
+      error: {
+        kind: 'MessageTooLarge',
+        bytes: MAX_RPC_MESSAGE_BYTES + 1,
+        maxBytes: MAX_RPC_MESSAGE_BYTES,
+      },
     });
   });
 
   it('rejects non-JSON host objects instead of coercing them during encoding', () => {
-    expect(encodeRpcEnvelope(request({ params: new Date() } as never))).toMatchObject({
+    expect(
+      encodeRpcEnvelope(request({ params: new Date() } as never)),
+    ).toMatchObject({
       ok: false,
       error: { kind: 'InvalidEnvelope' },
     });
     const hostile: Record<string, unknown> = {};
-    Object.defineProperty(hostile, 'value', { enumerable: true, get: () => { throw new Error('getter ran'); } });
-    expect(() => encodeRpcEnvelope(request({ params: hostile } as never))).not.toThrow();
-    expect(encodeRpcEnvelope(request({ params: hostile } as never))).toMatchObject({
+    Object.defineProperty(hostile, 'value', {
+      enumerable: true,
+      get: () => {
+        throw new Error('getter ran');
+      },
+    });
+    expect(() =>
+      encodeRpcEnvelope(request({ params: hostile } as never)),
+    ).not.toThrow();
+    expect(
+      encodeRpcEnvelope(request({ params: hostile } as never)),
+    ).toMatchObject({
       ok: false,
       error: { kind: 'InvalidEnvelope' },
     });
   });
 
   it('accepts only string document handles and returns an opaque value', () => {
-    expect(parseOpaqueDocumentHandle('node_1')).toEqual({ ok: true, handle: 'node_1' });
-    expect(parseOpaqueDocumentHandle({ id: 'node_1' })).toMatchObject({ ok: false });
+    expect(parseOpaqueDocumentHandle('node_1')).toEqual({
+      ok: true,
+      handle: 'node_1',
+    });
+    expect(parseOpaqueDocumentHandle({ id: 'node_1' })).toMatchObject({
+      ok: false,
+    });
     expect(parseOpaqueDocumentHandle('')).toMatchObject({ ok: false });
-    expect(parseOpaqueDocumentHandle('bad\0handle')).toMatchObject({ ok: false });
+    expect(parseOpaqueDocumentHandle('bad\0handle')).toMatchObject({
+      ok: false,
+    });
   });
 });
 
@@ -81,7 +112,10 @@ describe('RequestLedger', () => {
   it('emits exactly one terminal response and rejects duplicate IDs and late replies', () => {
     const ledger = new RequestLedger('session_1');
     expect(ledger.begin('request_1')).toEqual({ ok: true, effect: 'opened' });
-    expect(ledger.begin('request_1')).toMatchObject({ ok: false, error: { kind: 'DuplicateRequestId' } });
+    expect(ledger.begin('request_1')).toMatchObject({
+      ok: false,
+      error: { kind: 'DuplicateRequestId' },
+    });
 
     const terminal = ledger.complete('request_1', success);
     expect(terminal).toEqual({
@@ -126,7 +160,12 @@ describe('RequestLedger', () => {
   it('does not close a request for a malformed terminal payload', () => {
     const ledger = new RequestLedger('session_1');
     ledger.begin('request_1');
-    expect(ledger.complete('request_1', { status: 'success', value: undefined } as never)).toMatchObject({
+    expect(
+      ledger.complete('request_1', {
+        status: 'success',
+        value: undefined,
+      } as never),
+    ).toMatchObject({
       ok: false,
       error: { kind: 'InvalidTerminal' },
     });
@@ -140,10 +179,11 @@ describe('RequestLedger', () => {
     ledger.complete('request_2', success);
     ledger.begin('request_3');
 
-    expect(ledger.cancelAllActive('session-closed').map((envelope) => envelope.requestId)).toEqual([
-      'request_1',
-      'request_3',
-    ]);
+    expect(
+      ledger
+        .cancelAllActive('session-closed')
+        .map((envelope) => envelope.requestId),
+    ).toEqual(['request_1', 'request_3']);
     expect(ledger.cancelAllActive('session-closed')).toEqual([]);
     expect(ledger.complete('request_1', success)).toMatchObject({
       ok: false,
@@ -152,26 +192,34 @@ describe('RequestLedger', () => {
   });
 
   it('property: arbitrary races emit at most one terminal response per request', () => {
-    fc.assert(fc.property(
-      fc.array(fc.constantFrom('success', 'error', 'cancel') as fc.Arbitrary<'success' | 'error' | 'cancel'>, {
-        maxLength: 100,
-      }),
-      (events) => {
-        const ledger = new RequestLedger('session_1');
-        ledger.begin('request_1');
-        const emitted = events.flatMap((event) => {
-          const result = event === 'cancel'
-            ? ledger.cancel('request_1', 'timeout')
-            : ledger.complete(
-                'request_1',
-                event === 'success'
-                  ? { status: 'success', value: null }
-                  : { status: 'error', error: { kind: 'HostFailure' } },
-              );
-          return result.ok ? [result.envelope] : [];
-        });
-        expect(emitted).toHaveLength(events.length === 0 ? 0 : 1);
-      },
-    ));
+    fc.assert(
+      fc.property(
+        fc.array(
+          fc.constantFrom('success', 'error', 'cancel') as fc.Arbitrary<
+            'success' | 'error' | 'cancel'
+          >,
+          {
+            maxLength: 100,
+          },
+        ),
+        (events) => {
+          const ledger = new RequestLedger('session_1');
+          ledger.begin('request_1');
+          const emitted = events.flatMap((event) => {
+            const result =
+              event === 'cancel'
+                ? ledger.cancel('request_1', 'timeout')
+                : ledger.complete(
+                    'request_1',
+                    event === 'success'
+                      ? { status: 'success', value: null }
+                      : { status: 'error', error: { kind: 'HostFailure' } },
+                  );
+            return result.ok ? [result.envelope] : [];
+          });
+          expect(emitted).toHaveLength(events.length === 0 ? 0 : 1);
+        },
+      ),
+    );
   });
 });

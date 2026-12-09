@@ -20,11 +20,11 @@ mod capture;
 #[path = "../src/browser/capture_session.rs"]
 mod capture_session;
 #[cfg(target_os = "macos")]
-#[path = "../src/browser/snapshot.rs"]
-mod snapshot;
-#[cfg(target_os = "macos")]
 #[path = "../src/browser/macos.rs"]
 mod macos;
+#[cfg(target_os = "macos")]
+#[path = "../src/browser/snapshot.rs"]
+mod snapshot;
 #[cfg(target_os = "macos")]
 use macos as native;
 #[cfg(target_os = "macos")]
@@ -114,13 +114,22 @@ fn main() {
                         // positioned ancestor, laid out against the viewport.
                         ("200 OK\r\nContent-Type: text/html".into(), b"<!doctype html><title>Scroll scene</title><style>html,body{margin:0;background:transparent}#pill{position:absolute;left:20px;top:20px;width:200px;height:100px;border-radius:50px;background:rgb(0,0,255)}#hero{position:absolute;left:300px;top:20px;width:200px;height:100px;background:rgb(255,0,0)}#far{position:absolute;left:20px;top:2000px;width:200px;height:100px;background:rgb(0,160,0)}#card{position:absolute;left:20px;top:2200px;width:200px;height:1200px;background:rgb(0,0,255)}#inset{position:absolute;inset:0;border:10px solid rgb(0,160,0)}#badge{position:absolute;left:0;bottom:0;width:40px;height:40px;background:rgb(255,0,0)}#marker{position:absolute;left:600px;bottom:0;width:20px;height:20px}#end{height:4000px}</style><div id='pill'></div><div id='hero'></div><div id='far'></div><div id='card'><div id='inset'></div><div id='badge'></div></div><div><div id='marker'></div></div><div id='end'></div><script>let scrolls=0;addEventListener('scroll',()=>{document.body.dataset.scrolls=String(++scrolls);if(scrollY>100)document.getElementById('hero')?.remove()})</script>".to_vec())
                     } else if request.starts_with("GET /probe.woff2 ") {
-                        ("200 OK\r\nContent-Type: font/woff2".into(), b"wOF2probe-font-bytes".to_vec())
+                        (
+                            "200 OK\r\nContent-Type: font/woff2".into(),
+                            b"wOF2probe-font-bytes".to_vec(),
+                        )
                     } else if request.starts_with("GET /probe.css ") {
-                        ("200 OK\r\nContent-Type: text/css; charset=utf-8".into(), b"body{color:red}".to_vec())
+                        (
+                            "200 OK\r\nContent-Type: text/css; charset=utf-8".into(),
+                            b"body{color:red}".to_vec(),
+                        )
                     } else if request.starts_with("GET /gated.gif ") && signed_in {
                         ("200 OK\r\nContent-Type: image/gif".into(), gif)
                     } else if request.starts_with("GET /missing ") {
-                        ("404 Not Found\r\nContent-Type: text/html".into(), b"<title>Missing</title>".to_vec())
+                        (
+                            "404 Not Found\r\nContent-Type: text/html".into(),
+                            b"<title>Missing</title>".to_vec(),
+                        )
                     } else {
                         (
                             "403 Forbidden\r\nContent-Type: text/plain".into(),
@@ -500,7 +509,8 @@ fn main() {
                 }
             }
         }
-        let _restore = RestorePasteboard(unsafe { pasteboard.stringForType(NSPasteboardTypeString) });
+        let _restore =
+            RestorePasteboard(unsafe { pasteboard.stringForType(NSPasteboardTypeString) });
         pasteboard.clearContents();
         assert!(unsafe {
             pasteboard.setString_forType(
@@ -673,13 +683,20 @@ fn main() {
         let evaluate = |id: &str, source: &str, arg: &str, timeout_ms: u32| {
             call(&|done| capture_session::evaluate(id, source, arg.to_owned(), timeout_ms, done))
         };
-        let key_before = application.keyWindow().map(|window| Retained::as_ptr(&window));
+        let key_before = application
+            .keyWindow()
+            .map(|window| Retained::as_ptr(&window));
         assert_eq!(
             call(&|done| capture_session::open(
                 "com.crystal.design.browser-probe",
                 vec![],
                 config(Duration::from_secs(60)),
-                OpenRequest { url: "tauri://localhost/".into(), width: 1440, height: 900, pixel_ratio: 1. },
+                OpenRequest {
+                    url: "tauri://localhost/".into(),
+                    width: 1440,
+                    height: 900,
+                    pixel_ratio: 1.
+                },
                 done,
             ))
             .unwrap_err(),
@@ -689,12 +706,20 @@ fn main() {
         let id = open("/session-page", Duration::from_secs(60)).unwrap();
         assert_eq!(capture_session::open_count(), 1);
         assert_eq!(
-            application.keyWindow().map(|window| Retained::as_ptr(&window)),
+            application
+                .keyWindow()
+                .map(|window| Retained::as_ptr(&window)),
             key_before,
             "a session never takes the key window"
         );
-        assert_eq!(evaluate(&id, "(arg) => arg.a + 1", r#"{"a":41}"#, 2000).unwrap(), "42");
-        assert_eq!(evaluate(&id, "() => undefined", "null", 2000).unwrap(), "null");
+        assert_eq!(
+            evaluate(&id, "(arg) => arg.a + 1", r#"{"a":41}"#, 2000).unwrap(),
+            "42"
+        );
+        assert_eq!(
+            evaluate(&id, "() => undefined", "null", 2000).unwrap(),
+            "null"
+        );
         let page: serde_json::Value = serde_json::from_str(&evaluate(
             &id,
             "async () => { await new Promise((resolve) => requestAnimationFrame(() => resolve())); return { visibility: document.visibilityState, dpr: devicePixelRatio, width: innerWidth, height: innerHeight, layoutWidth: document.documentElement.clientWidth, scrollbars: getComputedStyle(document.documentElement).scrollbarWidth, title: document.title, pageGlobal: typeof window.pageSecret, bundle: typeof globalThis.__crystalWebCapture, handlers: Object.keys(window.webkit?.messageHandlers ?? {}) }; }",
@@ -702,32 +727,63 @@ fn main() {
             5000,
         ).unwrap()).unwrap();
         assert_eq!(page["visibility"], "visible", "{page}");
-        assert_eq!((page["width"].as_u64(), page["height"].as_u64()), (Some(1440), Some(900)), "{page}");
+        assert_eq!(
+            (page["width"].as_u64(), page["height"].as_u64()),
+            (Some(1440), Some(900)),
+            "{page}"
+        );
         // The page scrolls (its lazy section is far below), yet lays out the full width: a
         // classic scrollbar would take ~15 px of it.
-        assert_eq!(page["layoutWidth"], page["width"], "layout width is the viewport width: {page}");
+        assert_eq!(
+            page["layoutWidth"], page["width"],
+            "layout width is the viewport width: {page}"
+        );
         assert_eq!(page["scrollbars"], "none", "{page}");
         assert_eq!(
-            read_js(&guest, "getComputedStyle(document.documentElement).scrollbarWidth"),
+            read_js(
+                &guest,
+                "getComputedStyle(document.documentElement).scrollbarWidth"
+            ),
             "auto",
             "the session's scrollbar style stays out of the visible browser"
         );
         assert_eq!(page["title"], "Session page", "the page's DOM: {page}");
-        assert_eq!(page["pageGlobal"], "undefined", "page globals stay in the page world: {page}");
+        assert_eq!(
+            page["pageGlobal"], "undefined",
+            "page globals stay in the page world: {page}"
+        );
         assert_eq!(page["bundle"], "undefined", "no bundle is injected: {page}");
-        assert_eq!(page["handlers"], serde_json::json!([]), "no message handler: {page}");
+        assert_eq!(
+            page["handlers"],
+            serde_json::json!([]),
+            "no message handler: {page}"
+        );
         let dpr = page["dpr"].as_f64().unwrap();
-        assert_eq!(dpr, 2., "the requested pixel ratio, whatever the screen's: {page}");
+        assert_eq!(
+            dpr, 2.,
+            "the requested pixel ratio, whatever the screen's: {page}"
+        );
         println!("PASS hidden session opens 1440x900 on the shared profile; visible to WebKit (rAF runs); isolated world; devicePixelRatio {dpr} for a requested 2");
         // An invisible page cannot reach the user: no popup, permissions denied.
-        assert_eq!(evaluate(&id, "() => window.open('/session-page') === null", "null", 2000).unwrap(), "true");
+        assert_eq!(
+            evaluate(
+                &id,
+                "() => window.open('/session-page') === null",
+                "null",
+                2000
+            )
+            .unwrap(),
+            "true"
+        );
         assert_eq!(
             evaluate(&id, "() => new Promise((resolve) => navigator.geolocation.getCurrentPosition(() => resolve('granted'), (error) => resolve('geo:' + error.code)))", "null", 5000).unwrap(),
             "\"geo:1\""
         );
         let media = evaluate(&id, "async () => { if (!navigator.mediaDevices) return 'unavailable'; try { await navigator.mediaDevices.getUserMedia({ audio: true }); return 'granted'; } catch (error) { return error.name; } }", "null", 5000).unwrap();
         assert_ne!(media, "\"granted\"");
-        println!("PASS hidden session denies popups, location and media ({media}) without a prompt");
+        println!(
+            "PASS hidden session denies popups, location and media ({media}) without a prompt"
+        );
         let revealed = evaluate(
             &id,
             "async () => { scrollTo(0, document.documentElement.scrollHeight); for (let i = 0; i < 60; i++) { if (document.getElementById('lazy').textContent === 'revealed') return true; await new Promise((resolve) => setTimeout(resolve, 50)); } return false; }",
@@ -737,17 +793,29 @@ fn main() {
         .unwrap();
         assert_eq!(revealed, "true", "the lazy section is revealed on scroll");
         let failed = evaluate(&id, "() => { throw new Error('boom'); }", "null", 2000).unwrap_err();
-        assert!(failed.starts_with("evaluate-failed:") && failed.contains("boom"), "{failed}");
+        assert!(
+            failed.starts_with("evaluate-failed:") && failed.contains("boom"),
+            "{failed}"
+        );
         let started = Instant::now();
-        assert_eq!(evaluate(&id, "() => new Promise(() => {})", "null", 300).unwrap_err(), "evaluate-timeout");
+        assert_eq!(
+            evaluate(&id, "() => new Promise(() => {})", "null", 300).unwrap_err(),
+            "evaluate-timeout"
+        );
         assert!(started.elapsed() < Duration::from_millis(1500));
-        assert_eq!(evaluate(&id, "() => 1", "null", 0).unwrap_err(), "invalid-timeout");
+        assert_eq!(
+            evaluate(&id, "() => 1", "null", 0).unwrap_err(),
+            "invalid-timeout"
+        );
         println!("PASS evaluate answers JSON, a page exception, a timeout; lazy content revealed on scroll");
         // Pixels: decode the PNG natively and read its size and colours.
         let decode = |url: &str| {
             use base64::Engine;
             let bytes = base64::engine::general_purpose::STANDARD
-                .decode(url.strip_prefix("data:image/png;base64,").expect("a PNG data URL"))
+                .decode(
+                    url.strip_prefix("data:image/png;base64,")
+                        .expect("a PNG data URL"),
+                )
                 .unwrap();
             let data = objc2_foundation::NSData::with_bytes(&bytes);
             let bitmap = objc2_app_kit::NSBitmapImageRep::imageRepWithData(&data).unwrap();
@@ -755,11 +823,16 @@ fn main() {
             let pixel = |x: isize, y: isize| {
                 let color = bitmap.colorAtX_y(x, y).unwrap();
                 let rgb = |c: f64| (c * 255.).round() as u32;
-                (rgb(color.redComponent()), rgb(color.greenComponent()), rgb(color.blueComponent()))
+                (
+                    rgb(color.redComponent()),
+                    rgb(color.greenComponent()),
+                    rgb(color.blueComponent()),
+                )
             };
             (width, height, pixel(width / 2, height / 2))
         };
-        let snapshot = |rect: DocumentRect| call(&|done| capture_session::snapshot(&id, rect, done));
+        let snapshot =
+            |rect: DocumentRect| call(&|done| capture_session::snapshot(&id, rect, done));
         // The page was left scrolled to its end above, where the revealed section is in view.
         let lazy: DocumentRect = serde_json::from_str(&evaluate(
             &id,
@@ -769,30 +842,107 @@ fn main() {
         ).unwrap()).unwrap();
         let below = snapshot(lazy).unwrap();
         let (_, _, centre) = decode(&below);
-        assert!(centre.1 > 120 && centre.0 < 60 && centre.2 < 60, "the revealed (green) section after scrolling to it: {centre:?}");
+        assert!(
+            centre.1 > 120 && centre.0 < 60 && centre.2 < 60,
+            "the revealed (green) section after scrolling to it: {centre:?}"
+        );
         // The top block is out of view there: refused, and the page is not moved to it.
-        assert_eq!(snapshot(DocumentRect { x: 0., y: 0., width: 200., height: 100. }).unwrap(), "", "out of view");
+        assert_eq!(
+            snapshot(DocumentRect {
+                x: 0.,
+                y: 0.,
+                width: 200.,
+                height: 100.
+            })
+            .unwrap(),
+            "",
+            "out of view"
+        );
         evaluate(&id, "() => scrollTo(0, 0)", "null", 2000).unwrap();
-        let top = snapshot(DocumentRect { x: 0., y: 0., width: 200., height: 100. }).unwrap();
+        let top = snapshot(DocumentRect {
+            x: 0.,
+            y: 0.,
+            width: 200.,
+            height: 100.,
+        })
+        .unwrap();
         let (width, height, centre) = decode(&top);
-        assert!(centre.0 > 200 && centre.1 < 60 && centre.2 < 60, "the red block: {centre:?}");
-        assert_eq!((width, height), ((200. * dpr) as isize, (100. * dpr) as isize), "device pixels");
-        assert_eq!(snapshot(DocumentRect { x: 0., y: 0., width: 300., height: 2000. }).unwrap(), "", "taller than the viewport");
-        assert_eq!(snapshot(DocumentRect { x: 0., y: 0., width: 0., height: 10. }).unwrap(), "");
+        assert!(
+            centre.0 > 200 && centre.1 < 60 && centre.2 < 60,
+            "the red block: {centre:?}"
+        );
+        assert_eq!(
+            (width, height),
+            ((200. * dpr) as isize, (100. * dpr) as isize),
+            "device pixels"
+        );
+        assert_eq!(
+            snapshot(DocumentRect {
+                x: 0.,
+                y: 0.,
+                width: 300.,
+                height: 2000.
+            })
+            .unwrap(),
+            "",
+            "taller than the viewport"
+        );
+        assert_eq!(
+            snapshot(DocumentRect {
+                x: 0.,
+                y: 0.,
+                width: 0.,
+                height: 10.
+            })
+            .unwrap(),
+            ""
+        );
         println!("PASS snapshot {width}x{height} device px of a document rect in the viewport; unavailable answers empty");
-        let fetch = |path: &str, kind| call(&|done| capture_session::fetch(&id, &format!("{asset_origin}{path}"), kind, done));
+        let fetch = |path: &str, kind| {
+            call(&|done| capture_session::fetch(&id, &format!("{asset_origin}{path}"), kind, done))
+        };
         use asset_fetch::FetchKind;
         asset_requests.lock().unwrap().clear();
         let font = fetch("/probe.woff2", FetchKind::parse("font").unwrap()).unwrap();
         assert!(font.starts_with("data:font/woff2;base64,"), "{font:.80}");
-        assert_eq!(fetch("/probe.woff2", FetchKind::Image).unwrap(), "", "a font is not an image");
-        assert_eq!(fetch("/gated.gif", FetchKind::Image).unwrap(), format!("data:image/gif;base64,{GIF}"));
-        let gated = asset_requests.lock().unwrap().iter().find(|r| r.starts_with("GET /gated.gif ")).unwrap().to_ascii_lowercase();
-        assert!(gated.contains("\r\ncookie: session=1\r\n"), "the visible browser's login: {gated}");
-        assert!(gated.contains("safari/605.1.15"), "the page's user agent: {gated}");
-        assert!(fetch("/probe.css", FetchKind::Stylesheet).unwrap().starts_with("data:text/css;base64,"));
+        assert_eq!(
+            fetch("/probe.woff2", FetchKind::Image).unwrap(),
+            "",
+            "a font is not an image"
+        );
+        assert_eq!(
+            fetch("/gated.gif", FetchKind::Image).unwrap(),
+            format!("data:image/gif;base64,{GIF}")
+        );
+        let gated = asset_requests
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|r| r.starts_with("GET /gated.gif "))
+            .unwrap()
+            .to_ascii_lowercase();
+        assert!(
+            gated.contains("\r\ncookie: session=1\r\n"),
+            "the visible browser's login: {gated}"
+        );
+        assert!(
+            gated.contains("safari/605.1.15"),
+            "the page's user agent: {gated}"
+        );
+        assert!(fetch("/probe.css", FetchKind::Stylesheet)
+            .unwrap()
+            .starts_with("data:text/css;base64,"));
         assert_eq!(fetch("/missing", FetchKind::Stylesheet).unwrap(), "");
-        assert_eq!(call(&|done| capture_session::fetch(&id, "http://10.0.0.1/a.png", FetchKind::Image, done)).unwrap(), "");
+        assert_eq!(
+            call(&|done| capture_session::fetch(
+                &id,
+                "http://10.0.0.1/a.png",
+                FetchKind::Image,
+                done
+            ))
+            .unwrap(),
+            ""
+        );
         assert_eq!(
             asset_fetch::clients_built() - clients_before,
             1,
@@ -988,33 +1138,99 @@ fn main() {
             capture_session::close(&scene);
             println!("PASS a snapshot never scrolls (an off-viewport rect answers nothing; a region shifted under the viewport is photographed as laid out, its overlay and badge in place, in two tiles); no scroll event, scroll-driven hero intact, transparent corners");
         }
-        assert_eq!(open("/missing", Duration::from_secs(60)).unwrap_err(), "navigation-failed:404");
-        assert_eq!(capture_session::open_count(), 1, "a failed open has released its slot when it answers");
+        assert_eq!(
+            open("/missing", Duration::from_secs(60)).unwrap_err(),
+            "navigation-failed:404"
+        );
+        assert_eq!(
+            capture_session::open_count(),
+            1,
+            "a failed open has released its slot when it answers"
+        );
         let second = open("/session-page", Duration::from_secs(60)).unwrap();
-        assert_eq!(open("/session-page", Duration::from_secs(60)).unwrap_err(), "capture-session-limit");
+        assert_eq!(
+            open("/session-page", Duration::from_secs(60)).unwrap_err(),
+            "capture-session-limit"
+        );
         capture_session::close(&second);
         assert_eq!(capture_session::open_count(), 1);
         println!("PASS a third concurrent session is refused; an HTTP error fails the open");
         // A call in flight when its session closes answers at once.
         let answer: Answer = Default::default();
         let output = answer.clone();
-        capture_session::evaluate(&id, "() => new Promise(() => {})", "null".into(), 10_000, Box::new(move |value| *output.borrow_mut() = Some(value))).unwrap();
+        capture_session::evaluate(
+            &id,
+            "() => new Promise(() => {})",
+            "null".into(),
+            10_000,
+            Box::new(move |value| *output.borrow_mut() = Some(value)),
+        )
+        .unwrap();
         capture_session::close(&id);
-        assert_eq!(answer.borrow_mut().take().unwrap().unwrap_err(), "capture-session-closed");
-        assert_eq!(evaluate(&id, "() => 1", "null", 2000).unwrap_err(), "capture-session-closed");
+        assert_eq!(
+            answer.borrow_mut().take().unwrap().unwrap_err(),
+            "capture-session-closed"
+        );
+        assert_eq!(
+            evaluate(&id, "() => 1", "null", 2000).unwrap_err(),
+            "capture-session-closed"
+        );
         capture_session::close(&id);
-        assert_eq!(evaluate("probe", "() => 1", "null", 2000).unwrap_err(), "capture-session-closed", "a browser guest is not a capture session");
+        assert_eq!(
+            evaluate("probe", "() => 1", "null", 2000).unwrap_err(),
+            "capture-session-closed",
+            "a browser guest is not a capture session"
+        );
         assert_eq!(capture_session::open_count(), 0);
         println!("PASS close is idempotent, answers calls in flight, and refuses non-session ids");
         // No WebKit or network callback can hold a call (and the slot) forever.
-        let slow = open_with("/session-page", SessionConfig { call_timeout: Duration::from_millis(300), ..config(Duration::from_secs(60)) }).unwrap();
+        let slow = open_with(
+            "/session-page",
+            SessionConfig {
+                call_timeout: Duration::from_millis(300),
+                ..config(Duration::from_secs(60))
+            },
+        )
+        .unwrap();
         let started = Instant::now();
-        assert_eq!(call(&|done| capture_session::fetch(&slow, &format!("{asset_origin}/slow.gif"), FetchKind::Image, done)).unwrap(), "");
+        assert_eq!(
+            call(&|done| capture_session::fetch(
+                &slow,
+                &format!("{asset_origin}/slow.gif"),
+                FetchKind::Image,
+                done
+            ))
+            .unwrap(),
+            ""
+        );
         let elapsed = started.elapsed();
-        assert!(elapsed >= Duration::from_millis(250) && elapsed < Duration::from_millis(1500), "answered at the call deadline, not the 2 s asset: {elapsed:?}");
+        assert!(
+            elapsed >= Duration::from_millis(250) && elapsed < Duration::from_millis(1500),
+            "answered at the call deadline, not the 2 s asset: {elapsed:?}"
+        );
         capture_session::close(&slow);
-        let instant = open_with("/session-page", SessionConfig { call_timeout: Duration::from_nanos(1), ..config(Duration::from_secs(60)) }).unwrap();
-        assert_eq!(call(&|done| capture_session::snapshot(&instant, DocumentRect { x: 0., y: 0., width: 200., height: 100. }, done)).unwrap(), "");
+        let instant = open_with(
+            "/session-page",
+            SessionConfig {
+                call_timeout: Duration::from_nanos(1),
+                ..config(Duration::from_secs(60))
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            call(&|done| capture_session::snapshot(
+                &instant,
+                DocumentRect {
+                    x: 0.,
+                    y: 0.,
+                    width: 200.,
+                    height: 100.
+                },
+                done
+            ))
+            .unwrap(),
+            ""
+        );
         capture_session::close(&instant);
         assert_eq!(capture_session::open_count(), 0);
         println!("PASS snapshot and fetch answer unavailable at the call deadline ({elapsed:?})");
@@ -1026,7 +1242,14 @@ fn main() {
         let crashed = open("/session-page", Duration::from_secs(60)).unwrap();
         let answer: Answer = Default::default();
         let output = answer.clone();
-        capture_session::evaluate(&crashed, "() => new Promise(() => {})", "null".into(), 10_000, Box::new(move |value| *output.borrow_mut() = Some(value))).unwrap();
+        capture_session::evaluate(
+            &crashed,
+            "() => new Promise(() => {})",
+            "null".into(),
+            10_000,
+            Box::new(move |value| *output.borrow_mut() = Some(value)),
+        )
+        .unwrap();
         let killed = capture_session::web_content_pid(&crashed).is_some_and(|pid| {
             std::process::Command::new("/bin/kill")
                 .args(["-KILL", &pid.to_string()])
@@ -1037,8 +1260,14 @@ fn main() {
             pump(&|| capture_session::open_count() == 0);
             pump(&|| answer.borrow().is_some());
             let in_flight = answer.borrow_mut().take().unwrap().unwrap_err();
-            assert!(in_flight == "capture-session-closed" || in_flight.starts_with("evaluate-failed:"), "{in_flight}");
-            assert_eq!(evaluate(&crashed, "() => 1", "null", 2000).unwrap_err(), "capture-session-closed");
+            assert!(
+                in_flight == "capture-session-closed" || in_flight.starts_with("evaluate-failed:"),
+                "{in_flight}"
+            );
+            assert_eq!(
+                evaluate(&crashed, "() => 1", "null", 2000).unwrap_err(),
+                "capture-session-closed"
+            );
             println!("PASS a session whose web process ends is closed; later calls answer capture-session-closed (the call in flight: {in_flight})");
         } else {
             capture_session::close(&crashed);
@@ -1048,9 +1277,19 @@ fn main() {
         assert_eq!(evaluate(&idle, "() => 7", "null", 2000).unwrap(), "7");
         let started = Instant::now();
         pump(&|| capture_session::open_count() == 0);
-        assert!(started.elapsed() >= Duration::from_millis(300), "{:?}", started.elapsed());
-        assert_eq!(evaluate(&idle, "() => 7", "null", 2000).unwrap_err(), "capture-session-closed");
-        println!("PASS an idle session closes itself after {:?}", started.elapsed());
+        assert!(
+            started.elapsed() >= Duration::from_millis(300),
+            "{:?}",
+            started.elapsed()
+        );
+        assert_eq!(
+            evaluate(&idle, "() => 7", "null", 2000).unwrap_err(),
+            "capture-session-closed"
+        );
+        println!(
+            "PASS an idle session closes itself after {:?}",
+            started.elapsed()
+        );
         capture_session::shutdown();
     }
     eval(
@@ -1188,14 +1427,20 @@ fn main() {
         // the guest toggles the picker itself, both ways.
         native::action("probe", "focus").unwrap();
         pump(&|| state_has(&events, "focused", true.into()));
-        let shift_cmd_c = || NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+        let shift_cmd_c = || {
+            NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
             NSEventType::KeyDown, CGPoint::new(0.,0.), NSEventModifierFlags::Command | NSEventModifierFlags::Shift, 0., window.windowNumber(), None,
-            &NSString::from_str("C"), &NSString::from_str("C"), false, 8).unwrap();
+            &NSString::from_str("C"), &NSString::from_str("C"), false, 8).unwrap()
+        };
         let picking_before = last_state(&events).unwrap()["picking"] == true;
         assert!(guest.performKeyEquivalent(&shift_cmd_c()));
-        pump(&|| last_state(&events).is_some_and(|state| (state["picking"] == true) != picking_before));
+        pump(&|| {
+            last_state(&events).is_some_and(|state| (state["picking"] == true) != picking_before)
+        });
         assert!(guest.performKeyEquivalent(&shift_cmd_c()));
-        pump(&|| last_state(&events).is_some_and(|state| (state["picking"] == true) == picking_before));
+        pump(&|| {
+            last_state(&events).is_some_and(|state| (state["picking"] == true) == picking_before)
+        });
         println!("PASS Shift+Cmd+C toggles the picker while the page holds focus");
     } else {
         println!("UNAVAILABLE current AppKit activation: native focus/Cmd+L qualification pending; no GUI automation attempted");

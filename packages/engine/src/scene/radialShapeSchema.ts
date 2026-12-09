@@ -27,7 +27,10 @@ export function decodeCanonicalRadialShape(
   }
 
   const hasRatio = innerRatio !== undefined;
-  if (hasRatio && (typeof innerRatio !== 'number' || !isPersistableInnerRatio(innerRatio))) {
+  if (
+    hasRatio &&
+    (typeof innerRatio !== 'number' || !isPersistableInnerRatio(innerRatio))
+  ) {
     invalidFields.push('innerRatio');
   }
 

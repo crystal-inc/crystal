@@ -97,7 +97,10 @@ describe('ProfileTraceStreamParser', () => {
   it('accepts the production recorder inventories and rejects each missing or corrupt declaration', () => {
     const bytes = productionCapabilityBytes();
     const result = parseProfileTrace(bytes);
-    const capability = JSON.parse(decoder.decode(bytes)) as Record<string, unknown>;
+    const capability = JSON.parse(decoder.decode(bytes)) as Record<
+      string,
+      unknown
+    >;
 
     expect(result.issues).toEqual([]);
     expect(result.records).toHaveLength(1);
@@ -191,7 +194,9 @@ describe('ProfileTraceStreamParser', () => {
     let remaining = MAX_PROFILE_TRACE_LINE_BYTES + 1;
     while (remaining >= chunk.length) {
       parser.push(chunk);
-      expect(parser.retainedByteLength).toBeLessThanOrEqual(MAX_PROFILE_TRACE_LINE_BYTES);
+      expect(parser.retainedByteLength).toBeLessThanOrEqual(
+        MAX_PROFILE_TRACE_LINE_BYTES,
+      );
       remaining -= chunk.length;
     }
     const nextLine = encoder.encode(`\n${line(v2(1, 1))}`);
@@ -199,7 +204,9 @@ describe('ProfileTraceStreamParser', () => {
     tail.set(chunk.subarray(0, remaining));
     tail.set(nextLine, remaining);
     parser.push(tail);
-    expect(parser.retainedByteLength).toBeLessThanOrEqual(MAX_PROFILE_TRACE_LINE_BYTES);
+    expect(parser.retainedByteLength).toBeLessThanOrEqual(
+      MAX_PROFILE_TRACE_LINE_BYTES,
+    );
     const result = parser.finish();
 
     expect(result.records).toHaveLength(1);
@@ -823,10 +830,9 @@ describe('ProfileTraceStreamParser', () => {
               .join(''),
           );
 
-          expect(result.analysisRecords.map((record) => record.sessionId)).toEqual([
-            'session-property-a',
-            'session-property-b',
-          ]);
+          expect(
+            result.analysisRecords.map((record) => record.sessionId),
+          ).toEqual(['session-property-a', 'session-property-b']);
         },
       ),
     );

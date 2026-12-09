@@ -12,13 +12,7 @@ import { DEFAULT_TEXT_FONT_SIZE } from '../nodes/text/textCreationProperties';
 import { resolveTextRunFills } from '../nodes/text/textFills';
 import { textFillsCss } from './emitTextPaint';
 import type { TextPaintContext } from './emitTextPaint';
-import {
-  colorCss,
-  cssString,
-  escapeHtml,
-  number,
-  safeLink,
-} from './format';
+import { colorCss, cssString, escapeHtml, number, safeLink } from './format';
 import type { HtmlFontTuple } from './types';
 
 export function emitHtmlText(
@@ -56,7 +50,13 @@ export function emitHtmlText(
         `font-style:${tuple.italic ? 'italic' : 'normal'}`,
       ];
       let link: string | undefined;
-      const fills = resolveTextRunFills(current.marks.map((mark) => ({ type: mark.type.name, attrs: mark.attrs })), node.components.fills?.fills ?? []);
+      const fills = resolveTextRunFills(
+        current.marks.map((mark) => ({
+          type: mark.type.name,
+          attrs: mark.attrs,
+        })),
+        node.components.fills?.fills ?? [],
+      );
       style.push(textFillsCss(fills, paintContext));
       for (const mark of current.marks) {
         const v: unknown = mark.attrs.value;

@@ -108,7 +108,8 @@ export function computeMeasurements(
       // (gap 0) must not mask the real positive-gap measurement to a parent / next
       // sibling out, nor emit a degenerate zero-length segment (the real
       // distance is shown, not a zero to a flush neighbor).
-      const leftCandidate = t.right <= m.left ? t.right : t.left <= m.left ? t.left : null;
+      const leftCandidate =
+        t.right <= m.left ? t.right : t.left <= m.left ? t.left : null;
       if (
         leftCandidate !== null &&
         m.left - leftCandidate > epsilon &&
@@ -117,7 +118,8 @@ export function computeMeasurements(
         leftEdge = leftCandidate;
         leftId = target.id;
       }
-      const rightCandidate = t.left >= m.right ? t.left : t.right >= m.right ? t.right : null;
+      const rightCandidate =
+        t.left >= m.right ? t.left : t.right >= m.right ? t.right : null;
       if (
         rightCandidate !== null &&
         rightCandidate - m.right > epsilon &&
@@ -130,7 +132,8 @@ export function computeMeasurements(
 
     // Vertical gaps need horizontal-span overlap.
     if (overlaps(m.left, m.right, t.left, t.right)) {
-      const topCandidate = t.bottom <= m.top ? t.bottom : t.top <= m.top ? t.top : null;
+      const topCandidate =
+        t.bottom <= m.top ? t.bottom : t.top <= m.top ? t.top : null;
       if (
         topCandidate !== null &&
         m.top - topCandidate > epsilon &&
@@ -139,7 +142,8 @@ export function computeMeasurements(
         topEdge = topCandidate;
         topId = target.id;
       }
-      const bottomCandidate = t.top >= m.bottom ? t.top : t.bottom >= m.bottom ? t.bottom : null;
+      const bottomCandidate =
+        t.top >= m.bottom ? t.top : t.bottom >= m.bottom ? t.bottom : null;
       if (
         bottomCandidate !== null &&
         bottomCandidate - m.bottom > epsilon &&
@@ -153,7 +157,12 @@ export function computeMeasurements(
 
   if (leftEdge !== null) {
     const target = targets.find((t) => t.id === leftId)!;
-    const y = overlapMid(m.top, m.bottom, target.bounds.y, target.bounds.y + target.bounds.height);
+    const y = overlapMid(
+      m.top,
+      m.bottom,
+      target.bounds.y,
+      target.bounds.y + target.bounds.height,
+    );
     out.push({
       side: 'left',
       x1: leftEdge,
@@ -166,7 +175,12 @@ export function computeMeasurements(
   }
   if (rightEdge !== null) {
     const target = targets.find((t) => t.id === rightId)!;
-    const y = overlapMid(m.top, m.bottom, target.bounds.y, target.bounds.y + target.bounds.height);
+    const y = overlapMid(
+      m.top,
+      m.bottom,
+      target.bounds.y,
+      target.bounds.y + target.bounds.height,
+    );
     out.push({
       side: 'right',
       x1: m.right,
@@ -179,7 +193,12 @@ export function computeMeasurements(
   }
   if (topEdge !== null) {
     const target = targets.find((t) => t.id === topId)!;
-    const x = overlapMid(m.left, m.right, target.bounds.x, target.bounds.x + target.bounds.width);
+    const x = overlapMid(
+      m.left,
+      m.right,
+      target.bounds.x,
+      target.bounds.x + target.bounds.width,
+    );
     out.push({
       side: 'top',
       x1: x,
@@ -192,7 +211,12 @@ export function computeMeasurements(
   }
   if (bottomEdge !== null) {
     const target = targets.find((t) => t.id === bottomId)!;
-    const x = overlapMid(m.left, m.right, target.bounds.x, target.bounds.x + target.bounds.width);
+    const x = overlapMid(
+      m.left,
+      m.right,
+      target.bounds.x,
+      target.bounds.x + target.bounds.width,
+    );
     out.push({
       side: 'bottom',
       x1: x,

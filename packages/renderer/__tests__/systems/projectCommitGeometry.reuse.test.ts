@@ -31,7 +31,13 @@ function rowScene() {
   for (let index = 0; index < 3; index++) {
     graph.addNode(
       createNode('rect', {
-        transform: { x: index * 100, y: 0, width: 100, height: 40, rotation: 0 },
+        transform: {
+          x: index * 100,
+          y: 0,
+          width: 100,
+          height: 40,
+          rotation: 0,
+        },
         layoutChild: {
           sizing: { horizontal: 'fill', vertical: 'fixed' },
           participation: 'flow',
@@ -64,10 +70,7 @@ describe('projectCommitGeometry with a gesture-held dependency graph', () => {
 
     for (const width of [360, 420, 240, 600]) {
       const source = new Map([
-        [
-          frame.id,
-          { transform: { ...frame.components.transform, width } },
-        ],
+        [frame.id, { transform: { ...frame.components.transform, width } }],
       ]);
       const plain = projectCommitGeometry(
         projection,
@@ -102,10 +105,7 @@ describe('projectCommitGeometry with a gesture-held dependency graph', () => {
     const projection = new SceneGeometryProjection();
     const previous = new Map([[frame.id, { width: 300, height: 100 }]]);
     const source = new Map([
-      [
-        frame.id,
-        { transform: { ...frame.components.transform, width: 360 } },
-      ],
+      [frame.id, { transform: { ...frame.components.transform, width: 360 } }],
     ]);
     const reuse: CommitGeometryReuse = { key: 'structure-1' };
     projectCommitGeometry(projection, state, source, previous, graph, reuse);

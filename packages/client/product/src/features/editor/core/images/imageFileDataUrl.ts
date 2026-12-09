@@ -1,5 +1,8 @@
 import { isSvgFile, readFileAsDataURL } from '@repo/shared';
-import { convertImage, type ConvertedImage } from '@/shared/images/convertImage';
+import {
+  convertImage,
+  type ConvertedImage,
+} from '@/shared/images/convertImage';
 import { DOCUMENT_IMAGE_FORMATS } from '@/shared/images/imageConversionRules';
 
 /**

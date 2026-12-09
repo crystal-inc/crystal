@@ -22,7 +22,10 @@ interface PreviewEntry {
   readonly token: MaterializedToken;
 }
 
-function latestEntry(previous: PreviewEntry | undefined, next: PreviewEntry): PreviewEntry {
+function latestEntry(
+  previous: PreviewEntry | undefined,
+  next: PreviewEntry,
+): PreviewEntry {
   return !previous || next.sequence > previous.sequence ? next : previous;
 }
 

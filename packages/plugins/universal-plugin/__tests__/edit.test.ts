@@ -5,8 +5,17 @@ import { solid } from '../src/paint';
 import { fakeBackend } from './_fakeBackend';
 
 const snap = (id: string): NodeSnapshot => ({
-  id: nodeId(id), kind: 'rect', x: 0, y: 0, width: 10, height: 10,
-  rotation: 0, name: id, opacity: 1, visible: true, locked: false,
+  id: nodeId(id),
+  kind: 'rect',
+  x: 0,
+  y: 0,
+  width: 10,
+  height: 10,
+  rotation: 0,
+  name: id,
+  opacity: 1,
+  visible: true,
+  locked: false,
 });
 
 describe('universal.edit end-to-end', () => {
@@ -22,14 +31,21 @@ describe('universal.edit end-to-end', () => {
     expect(String(ref)).toBe('fake-0');
     expect(committed).toHaveLength(1);
     expect(committed[0]!.label).toBe('Resize');
-    expect(committed[0]!.ops).toContainEqual({ kind: 'set-scalar', ref: nodeId('a'), prop: 'name', value: 'renamed' });
+    expect(committed[0]!.ops).toContainEqual({
+      kind: 'set-scalar',
+      ref: nodeId('a'),
+      prop: 'name',
+      value: 'renamed',
+    });
   });
 
   it('applies one self-contained config-on-create op into the fake store', async () => {
     const { backend, committed, nodes } = fakeBackend();
     const u = createUniversal(backend);
-    const ref = await u.edit('Create rectangle', (tx) =>
-      tx.createRectangle({ fills: [solid('#f00')], cornerRadius: 8 }).ref,
+    const ref = await u.edit(
+      'Create rectangle',
+      (tx) =>
+        tx.createRectangle({ fills: [solid('#f00')], cornerRadius: 8 }).ref,
     );
 
     // the fake host materialized a rect carrying the fills + corner
@@ -57,7 +73,11 @@ describe('universal.edit end-to-end', () => {
   it('does not commit when the closure throws', async () => {
     const { backend, committed } = fakeBackend([snap('a')], ['a']);
     const u = createUniversal(backend);
-    await expect(u.edit('boom', () => { throw new Error('x'); })).rejects.toThrow('x');
+    await expect(
+      u.edit('boom', () => {
+        throw new Error('x');
+      }),
+    ).rejects.toThrow('x');
     expect(committed).toHaveLength(0);
   });
 });

@@ -14,7 +14,6 @@ export const productTourCopy = [
   {
     label: 'Integrations',
     title: 'Your tools.\nOne creative space.',
-    description:
-      'Connect Crystal to the tools you already use.',
+    description: 'Connect Crystal to the tools you already use.',
   },
 ] as const;

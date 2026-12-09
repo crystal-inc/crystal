@@ -47,7 +47,10 @@ import type { LoadedRenderCore } from '@/features/editor/core/render-core/loadRe
 type FontPushTarget = Pick<LoadedRenderCore, 'registerFont'>;
 
 /** The serializer surface this module needs — the wire-id source of truth. */
-type FontIdSource = Pick<DeltaSerializerV2, 'resolveFontId' | 'resolveFontFaceId'>;
+type FontIdSource = Pick<
+  DeltaSerializerV2,
+  'resolveFontId' | 'resolveFontFaceId'
+>;
 
 /**
  * Push one registered face's bytes into render-core under two serializer-owned
@@ -62,7 +65,11 @@ function pushFace(
   fontIds: FontIdSource,
   entry: RegisteredFont,
 ): void {
-  const familyId = fontIds.resolveFontId(entry.family, entry.weight, entry.italic);
+  const familyId = fontIds.resolveFontId(
+    entry.family,
+    entry.weight,
+    entry.italic,
+  );
   const faceId = fontIds.resolveFontFaceId(
     entry.family,
     entry.weight,

@@ -182,7 +182,10 @@ describe('layoutTextDoc', () => {
               {
                 type: 'list_item',
                 content: [
-                  { type: 'paragraph', content: [{ type: 'text', text: 'ab' }] },
+                  {
+                    type: 'paragraph',
+                    content: [{ type: 'text', text: 'ab' }],
+                  },
                 ],
               },
             ],

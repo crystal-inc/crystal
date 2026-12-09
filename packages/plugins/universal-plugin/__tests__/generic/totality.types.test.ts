@@ -11,15 +11,21 @@ import type { Operation } from '../../src/ir/operation';
  */
 
 test('an adapter missing a mutator member does not satisfy HostAdapter', () => {
-  expectTypeOf<Omit<HostAdapter<unknown>, 'setFills'>>().not.toExtend<HostAdapter<unknown>>();
+  expectTypeOf<Omit<HostAdapter<unknown>, 'setFills'>>().not.toExtend<
+    HostAdapter<unknown>
+  >();
 });
 
 test('an adapter missing a validator member does not satisfy HostAdapter', () => {
-  expectTypeOf<Omit<HostAdapter<unknown>, 'assertFills'>>().not.toExtend<HostAdapter<unknown>>();
+  expectTypeOf<Omit<HostAdapter<unknown>, 'assertFills'>>().not.toExtend<
+    HostAdapter<unknown>
+  >();
 });
 
 test('an adapter missing the corner validator does not satisfy HostAdapter', () => {
-  expectTypeOf<Omit<HostAdapter<unknown>, 'assertCorner'>>().not.toExtend<HostAdapter<unknown>>();
+  expectTypeOf<Omit<HostAdapter<unknown>, 'assertCorner'>>().not.toExtend<
+    HostAdapter<unknown>
+  >();
 });
 
 /**

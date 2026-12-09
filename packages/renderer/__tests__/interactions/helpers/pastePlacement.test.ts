@@ -29,8 +29,11 @@ it('finds the last selected sibling with at most one pass over the stacking orde
     getNode: (id: string) => ({ ...node, id }),
     getChildIds: () => order,
   };
-  expect(resolvePasteTarget(graph, ids.slice(0, 500).reverse(), new Set())).toEqual({
-    kind: 'after', anchorId: 'node-499',
+  expect(
+    resolvePasteTarget(graph, ids.slice(0, 500).reverse(), new Set()),
+  ).toEqual({
+    kind: 'after',
+    anchorId: 'node-499',
   });
   expect(reads).toBeLessThanOrEqual(ids.length);
 });

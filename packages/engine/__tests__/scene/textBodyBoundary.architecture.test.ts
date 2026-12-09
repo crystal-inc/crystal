@@ -146,10 +146,7 @@ function scan(paths: readonly string[]): Violation[] {
       !owned(file, FRAGMENT_WRITE_OWNERS)
     )
       violations.push({ file, rule: 'mutates components.text.doc' });
-    if (
-      /\bySyncPlugin\s*\(/.test(code) &&
-      !owned(file, EDITOR_BINDING_OWNERS)
-    )
+    if (/\bySyncPlugin\s*\(/.test(code) && !owned(file, EDITOR_BINDING_OWNERS))
       violations.push({ file, rule: 'binds ySyncPlugin to a body' });
   }
   return violations;

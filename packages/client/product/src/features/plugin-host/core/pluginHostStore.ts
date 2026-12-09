@@ -13,7 +13,12 @@ export interface PluginHostUi {
   readonly title?: string;
 }
 
-export type PluginRuntimeState = 'starting' | 'running' | 'stopping' | 'failed' | 'crashed';
+export type PluginRuntimeState =
+  | 'starting'
+  | 'running'
+  | 'stopping'
+  | 'failed'
+  | 'crashed';
 
 export interface PluginRuntimeView {
   readonly pluginId: string;
@@ -21,7 +26,13 @@ export interface PluginRuntimeView {
 }
 
 export interface PluginHostIssue {
-  readonly kind: 'catalog' | 'install' | 'remove' | 'permissions' | 'runtime' | 'unavailable';
+  readonly kind:
+    | 'catalog'
+    | 'install'
+    | 'remove'
+    | 'permissions'
+    | 'runtime'
+    | 'unavailable';
   readonly message: string;
 }
 
@@ -55,13 +66,17 @@ const initialState = {
 
 export const usePluginHostStore = create<PluginHostState>((set) => ({
   ...initialState,
-  setCatalog: (installedPlugins) => set({ installedPlugins, catalogStatus: 'ready' }),
+  setCatalog: (installedPlugins) =>
+    set({ installedPlugins, catalogStatus: 'ready' }),
   setCatalogError: (issue) => set({ catalogStatus: 'error', issue }),
   setRuntime: (runtime) => set({ runtime }),
   setPendingInstall: (pendingInstall) => set({ pendingInstall }),
   setIssue: (issue) => set({ issue }),
   setUi: (ui) => set({ ui }),
-  clearUi: (owner) => set((state) => (!owner || state.ui?.owner === owner ? { ui: null } : state)),
+  clearUi: (owner) =>
+    set((state) =>
+      !owner || state.ui?.owner === owner ? { ui: null } : state,
+    ),
   setSize: (width, height, owner) =>
     set((state) =>
       state.ui && (!owner || state.ui.owner === owner)

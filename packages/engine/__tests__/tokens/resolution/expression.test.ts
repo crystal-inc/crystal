@@ -18,7 +18,9 @@ it('evaluates decimal arithmetic, operator precedence and grouping', () => {
     ['2 + 3 * 4', 14],
     ['((2 + 3) * (4 - 1))', 15],
   ] as const) {
-    expect.soft(evaluateExpression(expression, always), expression).toBe(expected);
+    expect
+      .soft(evaluateExpression(expression, always), expression)
+      .toBe(expected);
   }
 });
 
@@ -36,28 +38,32 @@ it('evaluates every supported math function', () => {
     ['lerp(0.5, 0, 100)', 50],
     ['norm(5, 0, 10)', 0.5],
   ] as const) {
-    expect.soft(evaluateExpression(expression, always), expression).toBe(expected);
+    expect
+      .soft(evaluateExpression(expression, always), expression)
+      .toBe(expected);
   }
 });
 
 describe('evaluateExpression — references', () => {
   it('resolves dotted and plain paths in both reference spellings', () => {
-    expect(evaluateExpression('$a + { b } * ($colors.factor + {colors.factor})', always)).toBe(22);
+    expect(
+      evaluateExpression(
+        '$a + { b } * ($colors.factor + {colors.factor})',
+        always,
+      ),
+    ).toBe(22);
   });
-  it('returns undefined for unknown reference', () => expect(evaluateExpression('{missing} + 1', always)).toBeUndefined());
+  it('returns undefined for unknown reference', () =>
+    expect(evaluateExpression('{missing} + 1', always)).toBeUndefined());
   it('evaluates a reference inside a nested function argument', () => {
     expect(evaluateExpression('floor(({a} + 1) / {b})', always)).toBe(3);
   });
 });
 
 it('returns undefined for syntax, lookup and arithmetic errors', () => {
-  for (const expression of [
-    '2 +',
-    'sqrt(4)',
-    '',
-    '1 / 0',
-    '{spacing.base',
-  ]) {
-    expect.soft(evaluateExpression(expression, always), JSON.stringify(expression)).toBeUndefined();
+  for (const expression of ['2 +', 'sqrt(4)', '', '1 / 0', '{spacing.base']) {
+    expect
+      .soft(evaluateExpression(expression, always), JSON.stringify(expression))
+      .toBeUndefined();
   }
 });

@@ -102,7 +102,10 @@ function applyRecords(
 
 function finalState(
   ...recordGroups: readonly (readonly NativeFrameRecord[])[]
-): { globals: readonly [number, string][]; modifiers: readonly [string, string][] } {
+): {
+  globals: readonly [number, string][];
+  modifiers: readonly [string, string][];
+} {
   const state: StateModel = { globals: new Map(), modifiers: new Map() };
   for (const records of recordGroups) applyRecords(state, records);
   return {

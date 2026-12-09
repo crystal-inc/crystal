@@ -17,6 +17,7 @@ export function base64ToBytes(value: string): Uint8Array {
     for (let index = 0; index < binary.length; index++)
       bytes[offset++] = binary.charCodeAt(index);
   }
-  if (offset !== bytes.length) throw new DOMException('Invalid base64', 'InvalidCharacterError');
+  if (offset !== bytes.length)
+    throw new DOMException('Invalid base64', 'InvalidCharacterError');
   return bytes;
 }

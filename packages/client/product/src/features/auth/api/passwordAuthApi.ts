@@ -1,8 +1,5 @@
 import { env } from '@/env';
-import {
-  parseAuthProviders,
-  type BrowserAuthProvider,
-} from '../authSession';
+import { parseAuthProviders, type BrowserAuthProvider } from '../authSession';
 import { createPkcePair } from '../pkce';
 import type { SessionCarrier } from '@/platform';
 import {
@@ -37,12 +34,24 @@ export type ProviderListResult =
 
 export interface PasswordAuthApi {
   /** No password: the owner of the mailbox chooses it on the confirmation page. */
-  register(input: { email: string; displayName: string }): Promise<PasswordAuthResult>;
+  register(input: {
+    email: string;
+    displayName: string;
+  }): Promise<PasswordAuthResult>;
   /** Spends the mailed token, sets the password and issues a session. */
-  confirm(input: { token: string; password: string }): Promise<SessionIssuingResult>;
-  signIn(input: { email: string; password: string }): Promise<SessionIssuingResult>;
+  confirm(input: {
+    token: string;
+    password: string;
+  }): Promise<SessionIssuingResult>;
+  signIn(input: {
+    email: string;
+    password: string;
+  }): Promise<SessionIssuingResult>;
   forgotPassword(email: string): Promise<PasswordAuthResult>;
-  resetPassword(input: { token: string; newPassword: string }): Promise<PasswordAuthResult>;
+  resetPassword(input: {
+    token: string;
+    newPassword: string;
+  }): Promise<PasswordAuthResult>;
   resendVerification(email: string): Promise<PasswordAuthResult>;
   listProviders(): Promise<ProviderListResult>;
   /**
@@ -51,7 +60,9 @@ export interface PasswordAuthApi {
    * Given a provider's `startUrl`, it runs the provider in the system browser and redeems the
    * code that comes back, bound by PKCE to a verifier held only for this attempt.
    */
-  providerSignIn(): ((startUrl: string) => Promise<SessionIssuingResult>) | null;
+  providerSignIn():
+    | ((startUrl: string) => Promise<SessionIssuingResult>)
+    | null;
 }
 
 /**
@@ -185,7 +196,10 @@ export function createPasswordAuthApi(
     url.searchParams.set('client', 'native');
     url.searchParams.set('code_challenge', pkce.challenge);
     const attempt = new AbortController();
-    const window = setTimeout(() => attempt.abort(), PROVIDER_SIGN_IN_WINDOW_MS);
+    const window = setTimeout(
+      () => attempt.abort(),
+      PROVIDER_SIGN_IN_WINDOW_MS,
+    );
     let returned: Readonly<{ code: string }> | null;
     try {
       // Raced here too, so the verifier is dropped on time even if a host ignores the signal.
@@ -207,13 +221,15 @@ export function createPasswordAuthApi(
   };
 
   const api: PasswordAuthApi = {
-    register: ({ email, displayName }) => post('register', { email, displayName }),
+    register: ({ email, displayName }) =>
+      post('register', { email, displayName }),
     confirm: ({ token, password }) =>
       issue('/auth/password/confirm', { token, password }),
     signIn: ({ email, password }) =>
       issue('/auth/password/sign-in', { email, password }),
     forgotPassword: (email) => post('forgot', { email }),
-    resetPassword: ({ token, newPassword }) => post('reset', { token, newPassword }),
+    resetPassword: ({ token, newPassword }) =>
+      post('reset', { token, newPassword }),
     resendVerification: (email) => post('resend-verification', { email }),
     providerSignIn() {
       const current = carrier();

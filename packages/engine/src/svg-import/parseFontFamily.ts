@@ -37,16 +37,26 @@ const CSS_GENERIC_FAMILIES = new Set([
  * Returns the `fallback` argument when the value is empty / undefined or
  * contains only empty entries.
  */
-export function parseFontFamily(raw: string | undefined, fallback: string): string {
+export function parseFontFamily(
+  raw: string | undefined,
+  fallback: string,
+): string {
   if (!raw) return fallback;
 
   const candidates = raw
     .split(',')
-    .map((s) => s.trim().replace(/^['"]|['"]$/g, '').trim())
+    .map((s) =>
+      s
+        .trim()
+        .replace(/^['"]|['"]$/g, '')
+        .trim(),
+    )
     .filter(Boolean);
 
   if (candidates.length === 0) return fallback;
 
-  const realFont = candidates.find((c) => !CSS_GENERIC_FAMILIES.has(c.toLowerCase()));
+  const realFont = candidates.find(
+    (c) => !CSS_GENERIC_FAMILIES.has(c.toLowerCase()),
+  );
   return realFont ?? candidates[0]!;
 }

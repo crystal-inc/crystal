@@ -82,7 +82,10 @@ const VIEWS: Readonly<Record<string, AuthErrorView>> = Object.freeze({
   ),
   // Its own message: telling someone their EMAIL is wrong when it is their NAME sends them to fix
   // the field that was fine.
-  AUTH_DISPLAY_NAME_INVALID: view('display-name-invalid', 'That name is too long.'),
+  AUTH_DISPLAY_NAME_INVALID: view(
+    'display-name-invalid',
+    'That name is too long.',
+  ),
   // Unknown, expired and already-used are one code on the server, and one message here.
   AUTH_EMAIL_LINK_INVALID: view(
     'link-invalid',
@@ -97,5 +100,7 @@ const VIEWS: Readonly<Record<string, AuthErrorView>> = Object.freeze({
 });
 
 export function mapAuthError(code: string | null | undefined): AuthErrorView {
-  return (code && Object.hasOwn(VIEWS, code) ? VIEWS[code] : undefined) ?? UNKNOWN;
+  return (
+    (code && Object.hasOwn(VIEWS, code) ? VIEWS[code] : undefined) ?? UNKNOWN
+  );
 }

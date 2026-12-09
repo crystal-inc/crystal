@@ -21,7 +21,8 @@ describe('frontier render E2E bridge architecture', () => {
 
   it('keeps the marker and bridge import out of every other normal production module', () => {
     // Every source file, read directly — no dependency on a search binary.
-    const marker = /__CANDIDATE_RENDER_E2E_BRIDGE_V1__|CandidateRenderE2EBridge/;
+    const marker =
+      /__CANDIDATE_RENDER_E2E_BRIDGE_V1__|CandidateRenderE2EBridge/;
     const matches = readdirSync(sourceRoot, {
       recursive: true,
       withFileTypes: true,

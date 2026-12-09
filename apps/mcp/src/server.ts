@@ -235,9 +235,12 @@ async function start() {
     let refreshing: Promise<unknown> =
       isolated || !entry
         ? Promise.resolve()
-        : configureLocalClients(entry, connectionPath!, 'existing', places).catch(
-            () => undefined,
-          );
+        : configureLocalClients(
+            entry,
+            connectionPath!,
+            'existing',
+            places,
+          ).catch(() => undefined);
     nativeLines!.on('line', (line) => {
       refreshing = refreshing
         .then(async () => {

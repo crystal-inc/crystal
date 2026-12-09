@@ -31,6 +31,7 @@ export const SCRIPT_LABELS: Record<string, string> = {
   pan: 'settling after the camera lands at an exact position — the cost a landed pan WAKES, not the cost of routing a live drag/scroll pan gesture (see the package README\'s "Scenario scripts")',
   resize: 'resizing a selected element by dragging a handle',
   rotate: 'rotating a selected element by dragging a handle',
-  'variant-edit': 'resizing a source layer in a component variant used by four instances',
+  'variant-edit':
+    'resizing a source layer in a component variant used by four instances',
   zoom: 'settling after the camera lands at an exact scale — the cost a landed zoom WAKES, not the cost of routing a live wheel/pinch zoom gesture (see the package README\'s "Scenario scripts")',
 };

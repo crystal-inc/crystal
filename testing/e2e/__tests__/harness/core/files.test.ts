@@ -1,31 +1,31 @@
-import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-import test from "node:test";
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
 
-import { _setGlobal } from "@wdio/globals";
+import { _setGlobal } from '@wdio/globals';
 
 import {
   createFileTransport,
   inputDocumentPath,
-} from "../../../harness/core/files.ts";
+} from '../../../harness/core/files.ts';
 import {
   CapabilityUnavailableError,
   IOS_TARGET,
   WEB_TARGET,
-} from "../../../harness/core/runtime/target.ts";
+} from '../../../harness/core/runtime/target.ts';
 import {
   IOS_APPIUM_PROFILE,
   WEB_CHROMIUM_PROFILE,
-} from "../../../harness/core/runtime/automationProfile.ts";
+} from '../../../harness/core/runtime/automationProfile.ts';
 
-test("web file import uses the registered upload adapter", async () => {
+test('web file import uses the registered upload adapter', async () => {
   const values: string[] = [];
   _setGlobal(
-    "browser",
+    'browser',
     {
       async uploadFile(path: string) {
         assert.match(path, /clean-import\.fig$/);
-        return "remote://clean-import.fig";
+        return 'remote://clean-import.fig';
       },
       async $() {
         return {
@@ -39,27 +39,27 @@ test("web file import uses the registered upload adapter", async () => {
   );
 
   await createFileTransport(WEB_TARGET, WEB_CHROMIUM_PROFILE).importDocument(
-    "clean-import.fig",
+    'clean-import.fig',
   );
-  assert.deepEqual(values, ["remote://clean-import.fig"]);
+  assert.deepEqual(values, ['remote://clean-import.fig']);
 });
 
-test("a target without file-import capability fails before choosing an OS fallback", async () => {
-  _setGlobal("browser", {}, false);
+test('a target without file-import capability fails before choosing an OS fallback', async () => {
+  _setGlobal('browser', {}, false);
 
   await assert.rejects(
     createFileTransport(IOS_TARGET, IOS_APPIUM_PROFILE).importDocument(
-      "clean-import.fig",
+      'clean-import.fig',
     ),
     (error: unknown) =>
       error instanceof CapabilityUnavailableError &&
-      error.capability === "fileImport" &&
+      error.capability === 'fileImport' &&
       error.targetId === IOS_TARGET.id,
   );
 });
 
-test("the round-trip .crystal id resolves to a committed zip container", async () => {
-  const bytes = await readFile(inputDocumentPath("round-trip.crystal"));
+test('the round-trip .crystal id resolves to a committed zip container', async () => {
+  const bytes = await readFile(inputDocumentPath('round-trip.crystal'));
   // A `.crystal` file is a zip: the local file header signature `PK\x03\x04`.
   assert.deepEqual([...bytes.subarray(0, 4)], [0x50, 0x4b, 0x03, 0x04]);
 });

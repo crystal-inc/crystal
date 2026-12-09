@@ -350,7 +350,8 @@ describe('NativeInvokeQueue development timing', () => {
     async (production) => {
       if (production) vi.stubEnv('DEV', false);
       vi.resetModules();
-      const { NativeInvokeQueue } = await import('../../src/host/render-core/NativeInvokeQueue');
+      const { NativeInvokeQueue } =
+        await import('../../src/host/render-core/NativeInvokeQueue');
       const now = vi.fn(() => 10);
       const onTiming = vi.fn();
       const queue = new NativeInvokeQueue(

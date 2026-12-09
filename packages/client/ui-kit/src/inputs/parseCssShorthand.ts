@@ -38,27 +38,55 @@ export function parseCssShorthand(
 }
 
 /** CSS shorthand → 4 sides (top/right/bottom/left). */
-export function expandShorthandToSides(
-  values: number[],
-): { top: number; right: number; bottom: number; left: number } {
+export function expandShorthandToSides(values: number[]): {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+} {
   switch (values.length) {
     case 1:
-      return { top: values[0]!, right: values[0]!, bottom: values[0]!, left: values[0]! };
+      return {
+        top: values[0]!,
+        right: values[0]!,
+        bottom: values[0]!,
+        left: values[0]!,
+      };
     case 2:
-      return { top: values[0]!, right: values[1]!, bottom: values[0]!, left: values[1]! };
+      return {
+        top: values[0]!,
+        right: values[1]!,
+        bottom: values[0]!,
+        left: values[1]!,
+      };
     case 3:
-      return { top: values[0]!, right: values[1]!, bottom: values[2]!, left: values[1]! };
+      return {
+        top: values[0]!,
+        right: values[1]!,
+        bottom: values[2]!,
+        left: values[1]!,
+      };
     case 4:
-      return { top: values[0]!, right: values[1]!, bottom: values[2]!, left: values[3]! };
+      return {
+        top: values[0]!,
+        right: values[1]!,
+        bottom: values[2]!,
+        left: values[3]!,
+      };
     default:
-      throw new Error(`expandShorthandToSides: unexpected length ${values.length}`);
+      throw new Error(
+        `expandShorthandToSides: unexpected length ${values.length}`,
+      );
   }
 }
 
 /** CSS border-radius shorthand → 4 corners (clockwise from top-left). */
-export function expandShorthandToCorners(
-  values: number[],
-): { topLeft: number; topRight: number; bottomRight: number; bottomLeft: number } {
+export function expandShorthandToCorners(values: number[]): {
+  topLeft: number;
+  topRight: number;
+  bottomRight: number;
+  bottomLeft: number;
+} {
   switch (values.length) {
     case 1:
       return {
@@ -89,6 +117,8 @@ export function expandShorthandToCorners(
         bottomLeft: values[3]!,
       };
     default:
-      throw new Error(`expandShorthandToCorners: unexpected length ${values.length}`);
+      throw new Error(
+        `expandShorthandToCorners: unexpected length ${values.length}`,
+      );
   }
 }

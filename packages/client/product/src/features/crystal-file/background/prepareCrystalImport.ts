@@ -85,7 +85,8 @@ export const prepareCrystalImportTask = defineBackgroundTask<
     for (const bytes of images.values())
       if (bytes.buffer instanceof ArrayBuffer) buffers.add(bytes.buffer);
     for (const font of fonts)
-      if (font.bytes.buffer instanceof ArrayBuffer) buffers.add(font.bytes.buffer);
+      if (font.bytes.buffer instanceof ArrayBuffer)
+        buffers.add(font.bytes.buffer);
     return {
       output: {
         ok: true,

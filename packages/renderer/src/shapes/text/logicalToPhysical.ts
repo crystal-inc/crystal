@@ -23,10 +23,24 @@ export interface PhysicalRect {
  * For horizontal-tb + ltr — the only mode implemented today — this is the
  * identity map. Future RTL/vertical work branches here.
  */
-export function logicalToPhysical(opts: LogicalToPhysicalOptions): PhysicalRect {
-  const { inlineStart, blockStart, inlineSize, blockSize, writingMode, direction = 'ltr' } = opts;
+export function logicalToPhysical(
+  opts: LogicalToPhysicalOptions,
+): PhysicalRect {
+  const {
+    inlineStart,
+    blockStart,
+    inlineSize,
+    blockSize,
+    writingMode,
+    direction = 'ltr',
+  } = opts;
   if (writingMode === 'horizontal-tb' && direction === 'ltr') {
-    return { x: inlineStart, y: blockStart, width: inlineSize, height: blockSize };
+    return {
+      x: inlineStart,
+      y: blockStart,
+      width: inlineSize,
+      height: blockSize,
+    };
   }
   throw new Error(
     `logicalToPhysical: writingMode='${writingMode}' direction='${direction}' not yet implemented`,
@@ -51,7 +65,9 @@ export interface LogicalPoint {
  * this is the identity map (x → inlineStart, y → blockStart). Future RTL /
  * vertical work branches here in parallel with `logicalToPhysical`.
  */
-export function physicalToLogical(opts: PhysicalToLogicalOptions): LogicalPoint {
+export function physicalToLogical(
+  opts: PhysicalToLogicalOptions,
+): LogicalPoint {
   const { x, y, writingMode, direction = 'ltr' } = opts;
   if (writingMode === 'horizontal-tb' && direction === 'ltr') {
     return { inlineStart: x, blockStart: y };

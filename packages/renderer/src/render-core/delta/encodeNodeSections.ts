@@ -1,9 +1,6 @@
 import type { NodeSections } from './collectNodeSections';
 import type { DeltaWireRegistry } from './deltaWireRegistry';
-import {
-  encodeBaseSections,
-  measureBaseSections,
-} from './encodeBaseSections';
+import { encodeBaseSections, measureBaseSections } from './encodeBaseSections';
 import {
   encodeInstanceOverrides,
   measureInstanceOverrides,

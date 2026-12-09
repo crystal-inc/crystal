@@ -15,7 +15,6 @@ import {
 } from '@/features/ai-agent/domain/aiNotices';
 
 describe('agent copy', () => {
-
   it('uses public tool labels while keeping native subjects out of the card', () => {
     const tools = [
       ['native:claude:Bash', 'Running command', 'Ran command'],
@@ -40,16 +39,31 @@ describe('agent copy', () => {
 
     for (const [name, label, completedLabel] of tools) {
       const inputs = { name, subject, count: 3 };
-      expect(agentToolCardLabel({ ...inputs, status: 'running' }), name).toBe(label);
+      expect(agentToolCardLabel({ ...inputs, status: 'running' }), name).toBe(
+        label,
+      );
       if (completedLabel) {
-        expect(agentToolCardLabel({ ...inputs, status: 'completed' }), name).toBe(completedLabel);
-        expect(agentToolCardLabel({ ...inputs, status: 'failed' }), name).toBe(label);
+        expect(
+          agentToolCardLabel({ ...inputs, status: 'completed' }),
+          name,
+        ).toBe(completedLabel);
+        expect(agentToolCardLabel({ ...inputs, status: 'failed' }), name).toBe(
+          label,
+        );
       }
     }
 
-    const unknown = { name: 'native:other:unrecognized_private_tool', subject, count: 3 };
-    expect(agentToolCardLabel({ ...unknown, status: 'completed' })).toBe('Using tool');
-    expect(agentToolCardLabel({ ...unknown, status: 'failed' })).toBe('Using tool');
+    const unknown = {
+      name: 'native:other:unrecognized_private_tool',
+      subject,
+      count: 3,
+    };
+    expect(agentToolCardLabel({ ...unknown, status: 'completed' })).toBe(
+      'Using tool',
+    );
+    expect(agentToolCardLabel({ ...unknown, status: 'failed' })).toBe(
+      'Using tool',
+    );
   });
 
   it.each([

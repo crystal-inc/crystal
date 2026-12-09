@@ -134,7 +134,9 @@ describe('WorkspaceActionRunner', () => {
   });
 
   it('runs rollback handlers when atomic commit cleanup fails after a successful body', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'mutation-commit-cleanup-handler' });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'mutation-commit-cleanup-handler',
+    });
     const page = doc.getPages()[0]!;
     const runner = new WorkspaceActionRunner(doc);
     const rollback = vi.fn();
@@ -151,10 +153,15 @@ describe('WorkspaceActionRunner', () => {
       });
 
     try {
-      const result = await runner.run('Commit cleanup failure', (mutation, scope) => {
-        scope.onRollback(rollback);
-        mutation.scene(page.id).addNode({ ...createTestNode('rect'), id: 'commit-partial' });
-      });
+      const result = await runner.run(
+        'Commit cleanup failure',
+        (mutation, scope) => {
+          scope.onRollback(rollback);
+          mutation
+            .scene(page.id)
+            .addNode({ ...createTestNode('rect'), id: 'commit-partial' });
+        },
+      );
 
       expect(result).toMatchObject({ ok: false, error: { rolledBack: true } });
       expect(rollback).toHaveBeenCalledOnce();
@@ -167,21 +174,28 @@ describe('WorkspaceActionRunner', () => {
   });
 
   it('continues scene rollback and remaining handlers when one handler is async or throws', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'mutation-rollback-handler-failure' });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'mutation-rollback-handler-failure',
+    });
     const page = doc.getPages()[0]!;
     const runner = new WorkspaceActionRunner(doc);
     const order: string[] = [];
 
-    const result = await runner.run('Broken rollback handler', (mutation, scope) => {
-      scope.onRollback(() => order.push('first'));
-      scope.onRollback((() => {
-        order.push('async');
-        return Promise.resolve();
-      }) as () => void);
-      scope.onRollback(() => order.push('last'));
-      mutation.scene(page.id).addNode({ ...createTestNode('rect'), id: 'handler-failure-node' });
-      throw new Error('primary action failure');
-    });
+    const result = await runner.run(
+      'Broken rollback handler',
+      (mutation, scope) => {
+        scope.onRollback(() => order.push('first'));
+        scope.onRollback((() => {
+          order.push('async');
+          return Promise.resolve();
+        }) as () => void);
+        scope.onRollback(() => order.push('last'));
+        mutation
+          .scene(page.id)
+          .addNode({ ...createTestNode('rect'), id: 'handler-failure-node' });
+        throw new Error('primary action failure');
+      },
+    );
 
     expect(result).toMatchObject({
       ok: false,
@@ -200,7 +214,9 @@ describe('WorkspaceActionRunner', () => {
   });
 
   it('commits one labeled command as one undo/redo item with immutable origin metadata', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'mutation-one-action' });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'mutation-one-action',
+    });
     const page = doc.getPages()[0]!;
     const runner = new WorkspaceActionRunner(doc, { ownerId: 'test-owner' });
 
@@ -240,7 +256,9 @@ describe('WorkspaceActionRunner', () => {
   });
 
   it('publishes committed state before an external local-scene projector runs', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'mutation-project-after' });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'mutation-project-after',
+    });
     const page = doc.getPages()[0]!;
     const node = { ...createTestNode('rect'), id: 'rect' };
     page.sceneGraph.addNode(node);
@@ -251,19 +269,27 @@ describe('WorkspaceActionRunner', () => {
     const runner = new WorkspaceActionRunner(doc);
     runner.subscribeCommitted(() => {
       order.push('project');
-      expect(page.sceneGraph.getNode(node.id)?.components.appearance.opacity).toBe(0.25);
-      expect(localScene.getEffectiveNode(node.id)?.components.appearance.opacity).toBe(0.5);
+      expect(
+        page.sceneGraph.getNode(node.id)?.components.appearance.opacity,
+      ).toBe(0.25);
+      expect(
+        localScene.getEffectiveNode(node.id)?.components.appearance.opacity,
+      ).toBe(0.5);
       projection.clear();
     });
 
     const result = await runner.run('Opacity', (mutation) => {
       order.push('action');
-      mutation.scene(page.id).updateComponent(node.id, 'appearance', { opacity: 0.25 });
+      mutation
+        .scene(page.id)
+        .updateComponent(node.id, 'appearance', { opacity: 0.25 });
     });
 
     expect(result.ok).toBe(true);
     expect(order).toEqual(['action', 'project']);
-    expect(localScene.getEffectiveNode(node.id)?.components.appearance.opacity).toBe(0.25);
+    expect(
+      localScene.getEffectiveNode(node.id)?.components.appearance.opacity,
+    ).toBe(0.25);
     await doc.destroy();
   });
 

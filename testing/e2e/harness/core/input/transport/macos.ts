@@ -2,16 +2,16 @@ import {
   performAndReleaseInputActions,
   type InputReleaseFailureAttempt,
   type InputProgramTransport,
-} from "./lifecycle.ts";
-import { encodeW3cInputProgram } from "../encoding/w3c.ts";
-import type { InputProgram } from "../program.ts";
+} from './lifecycle.ts';
+import { encodeW3cInputProgram } from '../encoding/w3c.ts';
+import type { InputProgram } from '../program.ts';
 
 function requireMacosInputCommands(driver: WebdriverIO.Browser): void {
-  if (typeof driver.performActions !== "function") {
-    throw new Error("macOS input driver is missing performActions");
+  if (typeof driver.performActions !== 'function') {
+    throw new Error('macOS input driver is missing performActions');
   }
-  if (typeof driver.releaseActions !== "function") {
-    throw new Error("macOS input driver is missing releaseActions");
+  if (typeof driver.releaseActions !== 'function') {
+    throw new Error('macOS input driver is missing releaseActions');
   }
 }
 
@@ -19,7 +19,7 @@ export function createMacosInputTransport(
   driver: WebdriverIO.Browser,
 ): InputProgramTransport {
   return Object.freeze({
-    key: "macos-w3c" as const,
+    key: 'macos-w3c' as const,
     async perform(
       program: InputProgram,
       attempt?: InputReleaseFailureAttempt,

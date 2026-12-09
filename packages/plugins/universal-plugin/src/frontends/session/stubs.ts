@@ -18,7 +18,8 @@ import type {
  * `image` / `fonts`) so a session runs headless while R4 (ui) and R5 (the rest)
  * drop in real adapters WITHOUT changing the seam.
  */
-const stub = <T extends object>(label: string, host: HostId): T => makeStrictProxy({} as T, host, label);
+const stub = <T extends object>(label: string, host: HostId): T =>
+  makeStrictProxy({} as T, host, label);
 
 /** The R5 port slice of a {@link import('./types').PluginRuntime}. */
 export interface RuntimePorts {

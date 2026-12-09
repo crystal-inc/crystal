@@ -272,13 +272,18 @@ export class RenderCoreFrameDriver {
     const ordinal = snapshot.nativePresent?.presentedFrames;
     if (ordinal === undefined) return undefined;
     const core = ordinal > 0 && ordinal !== this.lastNativeFrame;
-    const missed = core && this.lastNativeFrame > 0
-      ? Math.max(0, ordinal - this.lastNativeFrame - 1)
-      : 0;
+    const missed =
+      core && this.lastNativeFrame > 0
+        ? Math.max(0, ordinal - this.lastNativeFrame - 1)
+        : 0;
     if (ordinal < this.lastNativeFrame) this.lastGpuFrame = 0;
     this.lastNativeFrame = ordinal;
     const marker = snapshot.nativeGpu;
-    const gpu = !!marker && marker.gpuMs !== null && marker.frameId > 0 && marker.frameId !== this.lastGpuFrame;
+    const gpu =
+      !!marker &&
+      marker.gpuMs !== null &&
+      marker.frameId > 0 &&
+      marker.frameId !== this.lastGpuFrame;
     if (gpu) this.lastGpuFrame = marker.frameId;
     return { core, gpu, missed };
   }

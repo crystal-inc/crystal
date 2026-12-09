@@ -59,7 +59,9 @@ function own(
   directory: string,
   file: string,
   stored: ClientDefinition['stored'],
-  options: Partial<Pick<ClientDefinition, 'servers' | 'format' | 'required'>> = {},
+  options: Partial<
+    Pick<ClientDefinition, 'servers' | 'format' | 'required'>
+  > = {},
 ): ClientDefinition {
   return {
     client,
@@ -87,9 +89,14 @@ export interface InstallEvidence {
   readonly confirmed?: boolean;
 }
 
-export function installEvidence(): Readonly<Record<McpSetupClient, InstallEvidence>> {
+export function installEvidence(): Readonly<
+  Record<McpSetupClient, InstallEvidence>
+> {
   const home = homedir();
-  const extensions = join(home, 'Library/Application Support/Code/User/globalStorage');
+  const extensions = join(
+    home,
+    'Library/Application Support/Code/User/globalStorage',
+  );
   return {
     'claude-code': { commands: ['claude'] },
     codex: { apps: ['Codex'], commands: ['codex'] },
@@ -102,7 +109,10 @@ export function installEvidence(): Readonly<Record<McpSetupClient, InstallEviden
     antigravity: { apps: ['Antigravity'], commands: ['agy', 'antigravity'] },
     kiro: { apps: ['Kiro'], commands: ['kiro-cli'] },
     copilot: { commands: ['copilot'] },
-    cline: { commands: ['cline'], owned: [join(extensions, 'saoudrizwan.claude-dev')] },
+    cline: {
+      commands: ['cline'],
+      owned: [join(extensions, 'saoudrizwan.claude-dev')],
+    },
     opencode: { commands: ['opencode'] },
     vibe: { commands: ['vibe'] },
     muse: { commands: ['muse'], confirmed: true },
@@ -114,7 +124,11 @@ export function installEvidence(): Readonly<Record<McpSetupClient, InstallEviden
     codebuddy: { apps: ['CodeBuddy'], commands: ['codebuddy'] },
     codewhale: { commands: ['codewhale'] },
     commandcode: { commands: ['commandcode', 'cmd'], confirmed: true },
-    continue: { commands: ['cn'], owned: [join(extensions, 'continue.continue')], confirmed: true },
+    continue: {
+      commands: ['cn'],
+      owned: [join(extensions, 'continue.continue')],
+      confirmed: true,
+    },
     cortex: { commands: ['cortex'], confirmed: true },
     crush: { commands: ['crush'] },
     deepagents: { commands: ['deepagents', 'dcode'], confirmed: true },
@@ -186,7 +200,10 @@ export function commandDirectories(): readonly string[] {
       managed(tool),
     ),
     ...managed(join(home, '.asdf/installs/nodejs')),
-    ...managed(join(home, '.local/share/fnm/node-versions'), 'installation/bin'),
+    ...managed(
+      join(home, '.local/share/fnm/node-versions'),
+      'installation/bin',
+    ),
     ...managed(
       join(home, 'Library/Application Support/fnm/node-versions'),
       'installation/bin',
@@ -239,24 +256,39 @@ export function clientDefinitions(): readonly ClientDefinition[] {
     },
     // Cursor's desktop app is Grok Build now; its settings stay where Cursor kept them.
     own('cursor', join(home, '.cursor'), 'mcp.json', address),
-    own('claude-desktop', join(support, 'Claude'), 'claude_desktop_config.json', ({ command, args }) => ({
-      command,
-      args,
-    })),
+    own(
+      'claude-desktop',
+      join(support, 'Claude'),
+      'claude_desktop_config.json',
+      ({ command, args }) => ({
+        command,
+        args,
+      }),
+    ),
     own('vscode', join(support, 'Code/User'), 'mcp.json', typedHttp, {
       servers: at('servers'),
     }),
     own('gemini', join(home, '.gemini'), 'settings.json', ({ url }) => ({
       httpUrl: url,
     })),
-    own('windsurf', join(home, '.codeium/windsurf'), 'mcp_config.json', ({ url }) => ({
-      serverUrl: url,
-    })),
+    own(
+      'windsurf',
+      join(home, '.codeium/windsurf'),
+      'mcp_config.json',
+      ({ url }) => ({
+        serverUrl: url,
+      }),
+    ),
     {
       // The IDE and CLI share one file; their older per-product files are no longer read.
-      ...own('antigravity', join(home, '.gemini/antigravity'), '', ({ url }) => ({
-        serverUrl: url,
-      })),
+      ...own(
+        'antigravity',
+        join(home, '.gemini/antigravity'),
+        '',
+        ({ url }) => ({
+          serverUrl: url,
+        }),
+      ),
       path: join(home, '.gemini/config/mcp_config.json'),
     },
     own('kiro', join(home, '.kiro'), 'settings/mcp.json', address),
@@ -267,10 +299,15 @@ export function clientDefinitions(): readonly ClientDefinition[] {
       ({ url }) => ({ type: 'http', url, tools: ['*'] }),
     ),
     {
-      ...own('cline', clineShared ? clineHome : clineExtension, '', ({ url }) => ({
-        type: 'streamableHttp',
-        url,
-      })),
+      ...own(
+        'cline',
+        clineShared ? clineHome : clineExtension,
+        '',
+        ({ url }) => ({
+          type: 'streamableHttp',
+          url,
+        }),
+      ),
       path: clineShared
         ? join(clineHome, 'data/settings/cline_mcp_settings.json')
         : join(clineExtension, 'settings/cline_mcp_settings.json'),
@@ -290,26 +327,49 @@ export function clientDefinitions(): readonly ClientDefinition[] {
       ),
     },
     // What `vibe mcp add` writes, without the OAuth table it adds: the relay takes no credentials.
-    own('vibe', env.VIBE_HOME || join(home, '.vibe'), 'config.toml', ({ url }) => ({
-      url,
-      transport: 'streamable-http',
-    }), { format: 'toml-list', servers: at('mcp_servers') }),
+    own(
+      'vibe',
+      env.VIBE_HOME || join(home, '.vibe'),
+      'config.toml',
+      ({ url }) => ({
+        url,
+        transport: 'streamable-http',
+      }),
+      { format: 'toml-list', servers: at('mcp_servers') },
+    ),
     // `mcp_servers` is Muse Code's documented key; since 0.2.1 it also reads `mcpServers`.
-    own('muse', join(config, 'muse'), 'settings.json', ({ url }) => ({
-      transport: 'streamable_http',
-      url,
-    }), {
-      servers: keptKey('mcp_servers', 'mcpServers'),
-      required: { schema_version: 1 },
-    }),
+    own(
+      'muse',
+      join(config, 'muse'),
+      'settings.json',
+      ({ url }) => ({
+        transport: 'streamable_http',
+        url,
+      }),
+      {
+        servers: keptKey('mcp_servers', 'mcpServers'),
+        required: { schema_version: 1 },
+      },
+    ),
     // Grok Build also reads Claude Code's and Cursor's servers; its own file is `config.toml`.
-    own('grok', grokHome, 'config.toml', ({ url }) => ({ url, enabled: true }), {
-      format: 'toml',
-      servers: at('mcp_servers'),
-    }),
-    own('qwen', env.QWEN_HOME || join(home, '.qwen'), 'settings.json', ({ url }) => ({
-      httpUrl: url,
-    })),
+    own(
+      'grok',
+      grokHome,
+      'config.toml',
+      ({ url }) => ({ url, enabled: true }),
+      {
+        format: 'toml',
+        servers: at('mcp_servers'),
+      },
+    ),
+    own(
+      'qwen',
+      env.QWEN_HOME || join(home, '.qwen'),
+      'settings.json',
+      ({ url }) => ({
+        httpUrl: url,
+      }),
+    ),
     own('zed', join(config, 'zed'), 'settings.json', address, {
       servers: at('context_servers'),
     }),
@@ -338,11 +398,21 @@ export function clientDefinitions(): readonly ClientDefinition[] {
     own('crush', join(config, 'crush'), 'crush.json', typedHttp, {
       servers: at('mcp'),
     }),
-    own('deepagents', env.DEEPAGENTS_HOME || join(home, '.deepagents'), '.mcp.json', address),
-    own('deepcode', join(home, '.deepcode'), 'deepcode_config.json', ({ url }) => ({
-      type: 'streamableHttp',
-      url,
-    })),
+    own(
+      'deepagents',
+      env.DEEPAGENTS_HOME || join(home, '.deepagents'),
+      '.mcp.json',
+      address,
+    ),
+    own(
+      'deepcode',
+      join(home, '.deepcode'),
+      'deepcode_config.json',
+      ({ url }) => ({
+        type: 'streamableHttp',
+        url,
+      }),
+    ),
     own('devin', join(config, 'devin'), 'mcp_config.json', address),
     own('factory', join(home, '.factory'), 'mcp.json', typedHttp),
     own('firebender', join(home, '.firebender'), 'firebender.json', address),
@@ -352,19 +422,36 @@ export function clientDefinitions(): readonly ClientDefinition[] {
       servers: keptKey('mcpServers', 'servers'),
     }),
     {
-      ...own('kilo', kilo, '', ({ url }) => ({ type: 'remote', url, enabled: true }), {
-        servers: at('mcp'),
-      }),
+      ...own(
+        'kilo',
+        kilo,
+        '',
+        ({ url }) => ({ type: 'remote', url, enabled: true }),
+        {
+          servers: at('mcp'),
+        },
+      ),
       path: keptFile(join(kilo, 'kilo.jsonc'), join(kilo, 'kilo.json')),
     },
-    own('kimi', env.KIMI_CODE_HOME || join(home, '.kimi-code'), 'mcp.json', ({ url }) => ({
-      transport: 'http',
-      url,
-    })),
-    {
-      ...own('mimo', mimo, '', ({ url }) => ({ type: 'remote', url, enabled: true }), {
-        servers: at('mcp'),
+    own(
+      'kimi',
+      env.KIMI_CODE_HOME || join(home, '.kimi-code'),
+      'mcp.json',
+      ({ url }) => ({
+        transport: 'http',
+        url,
       }),
+    ),
+    {
+      ...own(
+        'mimo',
+        mimo,
+        '',
+        ({ url }) => ({ type: 'remote', url, enabled: true }),
+        {
+          servers: at('mcp'),
+        },
+      ),
       path: keptFile(join(mimo, 'mimocode.jsonc'), join(mimo, 'mimocode.json')),
     },
     own('omp', join(home, '.omp'), 'agent/mcp.json', typedHttp),
@@ -379,9 +466,15 @@ export function clientDefinitions(): readonly ClientDefinition[] {
       transport: 'http',
     })),
     own('tabnine', join(home, '.tabnine'), 'agent/settings.json', typedHttp),
-    own('xum', join(home, '.xum'), 'mcp.jsonc', ({ url }) => ({ transport: 'http', url }), {
-      servers: at('servers'),
-    }),
+    own(
+      'xum',
+      join(home, '.xum'),
+      'mcp.jsonc',
+      ({ url }) => ({ transport: 'http', url }),
+      {
+        servers: at('servers'),
+      },
+    ),
     own('zcode', join(home, '.zcode'), 'cli/config.json', typedHttp, {
       servers: at('mcp', 'servers'),
     }),
@@ -397,15 +490,27 @@ export function clientDefinitions(): readonly ClientDefinition[] {
       format: 'toml-list',
       servers: at('plugins'),
     }),
-    own('goose', join(config, 'goose'), 'config.yaml', ({ name, url }) => ({
-      name,
-      type: 'streamable_http',
-      uri: url,
-      enabled: true,
-    }), { format: 'yaml', servers: at('extensions') }),
-    own('hermes', env.HERMES_HOME || join(home, '.hermes'), 'config.yaml', address, {
-      format: 'yaml',
-      servers: at('mcp_servers'),
-    }),
+    own(
+      'goose',
+      join(config, 'goose'),
+      'config.yaml',
+      ({ name, url }) => ({
+        name,
+        type: 'streamable_http',
+        uri: url,
+        enabled: true,
+      }),
+      { format: 'yaml', servers: at('extensions') },
+    ),
+    own(
+      'hermes',
+      env.HERMES_HOME || join(home, '.hermes'),
+      'config.yaml',
+      address,
+      {
+        format: 'yaml',
+        servers: at('mcp_servers'),
+      },
+    ),
   ];
 }

@@ -84,11 +84,15 @@ describe('installEntryScope', () => {
     const target = new EventTarget();
     const log: string[] = [];
     const listener = () => log.push('fired');
-    scope.run(b, () => target.addEventListener('ping', listener, { once: true }));
+    scope.run(b, () =>
+      target.addEventListener('ping', listener, { once: true }),
+    );
     target.dispatchEvent(new Event('ping'));
     target.dispatchEvent(new Event('ping'));
     expect(log).toEqual(['fired']);
-    scope.run(b, () => target.addEventListener('ping', listener, { once: true }));
+    scope.run(b, () =>
+      target.addEventListener('ping', listener, { once: true }),
+    );
     target.dispatchEvent(new Event('ping'));
     expect(log).toEqual(['fired', 'fired']);
     // Re-added from inside itself: still a fresh registration each time.

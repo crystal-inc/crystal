@@ -2,7 +2,11 @@ import { vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
-import { createInstanceNode, createNode, type BaseNode } from '@repo/engine/nodes';
+import {
+  createInstanceNode,
+  createNode,
+  type BaseNode,
+} from '@repo/engine/nodes';
 import {
   componentLayerId,
   isComponentIndexChangeSource,
@@ -17,10 +21,7 @@ import type { SharedEngineContext } from '../../../../src/core/EnginePlugin';
 import type { WakeSource } from '../../../../src/render-core/readback/renderCoreFrameMetrics';
 import { canvasStateFixture } from '../../../_canvasStateFixture';
 import { nodeSelection } from '../../../_sceneSelection';
-import {
-  DecodedPoolV2,
-  applyDeltaV2ToPool,
-} from '../../delta/_deltaDecodeV2';
+import { DecodedPoolV2, applyDeltaV2ToPool } from '../../delta/_deltaDecodeV2';
 
 let rafQueue: FrameRequestCallback[] = [];
 
@@ -215,7 +216,11 @@ export function libraryDesign(prefix: string): {
 export type SourceOp =
   | { readonly kind: 'paste' }
   | { readonly kind: 'move'; readonly variant: number; readonly to: number }
-  | { readonly kind: 'resize'; readonly variant: number; readonly width: number }
+  | {
+      readonly kind: 'resize';
+      readonly variant: number;
+      readonly width: number;
+    }
   | { readonly kind: 'library'; readonly width: number }
   | {
       readonly kind: 'drag';
@@ -242,7 +247,11 @@ export const SOURCE_DESIGN = {
 
 /** Apply one user action to `doc`, the same way on every twin. */
 export async function applySourceOp(
-  side: { readonly doc: WorkspaceDoc; readonly pageId: string; readonly otherPageId: string },
+  side: {
+    readonly doc: WorkspaceDoc;
+    readonly pageId: string;
+    readonly otherPageId: string;
+  },
   op: SourceOp,
 ): Promise<void> {
   const { doc } = side;
@@ -398,11 +407,7 @@ export function probeEngine(
     getKeyedPresences: () => new Map(),
     subscribeKeyed: () => () => {},
   };
-  engine.init(
-    document.createElement('div'),
-    provider,
-    presence as never,
-  );
+  engine.init(document.createElement('div'), provider, presence as never);
   const wakes: WakeSource[] = [];
   const markNodesDirty = engine.markNodesDirty.bind(engine);
   engine.markNodesDirty = (ids, source) => {
@@ -538,7 +543,9 @@ export function engineSnapshot(
   for (const id of graph.getAllNodes().keys()) {
     const transform = serializer.projectedTransform(id);
     projected[id] = transform
-      ? Object.values(transform).map((v) => (typeof v === 'number' ? round(v) : v))
+      ? Object.values(transform).map((v) =>
+          typeof v === 'number' ? round(v) : v,
+        )
       : null;
     const t = local.getEffectiveNode(id)?.components.transform;
     effective[id] = t ? [t.x, t.y, t.width, t.height].map(round) : null;
@@ -550,9 +557,14 @@ export function engineSnapshot(
     height: 2e6,
   });
   for (const id of [...everything].sort())
-    index[id] = (context.spatialIndex as unknown as {
-      items?: Map<string, { minX: number; minY: number; maxX: number; maxY: number }>;
-    }).items?.get(id);
+    index[id] = (
+      context.spatialIndex as unknown as {
+        items?: Map<
+          string,
+          { minX: number; minY: number; maxX: number; maxY: number }
+        >;
+      }
+    ).items?.get(id);
   const privatePatches = Object.fromEntries(
     [
       ...(

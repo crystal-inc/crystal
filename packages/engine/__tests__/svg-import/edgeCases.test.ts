@@ -180,7 +180,9 @@ describe('parseSvg — edge cases', () => {
         <use href="#a"/>
       </svg>`;
       const { skipReport } = await parseSvg(svg);
-      expect(skipReport.skipped.some((s) => s.kind === 'use-broken-ref')).toBe(true);
+      expect(skipReport.skipped.some((s) => s.kind === 'use-broken-ref')).toBe(
+        true,
+      );
     });
 
     it('<use href=""> (empty fragment) → broken-ref entry', async () => {
@@ -188,7 +190,9 @@ describe('parseSvg — edge cases', () => {
         <use href=""/>
       </svg>`;
       const { skipReport } = await parseSvg(svg);
-      expect(skipReport.skipped.some((s) => s.kind === 'use-broken-ref')).toBe(true);
+      expect(skipReport.skipped.some((s) => s.kind === 'use-broken-ref')).toBe(
+        true,
+      );
     });
   });
 
@@ -199,7 +203,9 @@ describe('parseSvg — edge cases', () => {
         <rect width="10" height="10" fill="red"/>
       </svg>`;
       const { tree, skipReport } = await parseSvg(svg);
-      expect(skipReport.skipped.filter((s) => s.kind === 'css-complex-selector')).toEqual([]);
+      expect(
+        skipReport.skipped.filter((s) => s.kind === 'css-complex-selector'),
+      ).toEqual([]);
       const fill = children(tree)[0]!.components.fills?.fills[0];
       expect((fill?.paint as { color: { r: number } }).color.r).toBe(1);
     });
@@ -224,7 +230,9 @@ describe('parseSvg — edge cases', () => {
         <rect class="c" width="10" height="10"/>
       </svg>`;
       const { tree, skipReport } = await parseSvg(svg);
-      const complex = skipReport.skipped.find((s) => s.kind === 'css-complex-selector');
+      const complex = skipReport.skipped.find(
+        (s) => s.kind === 'css-complex-selector',
+      );
       expect(complex?.details).toContain('.a > .b');
       const fill = children(tree)[0]!.components.fills?.fills[0];
       expect((fill?.paint as { color: { b: number } }).color.b).toBe(1);
@@ -391,7 +399,9 @@ describe('parseSvg — edge cases', () => {
       </svg>`;
       const { tree, skipReport } = await parseSvg(svg);
       // Plain text is now imported, not reported as an unsupported feature.
-      expect(skipReport.skipped.some((s) => s.kind === 'text-feature')).toBe(false);
+      expect(skipReport.skipped.some((s) => s.kind === 'text-feature')).toBe(
+        false,
+      );
       // Both the text node and the rect survive.
       const kids = children(tree);
       expect(kids).toHaveLength(2);

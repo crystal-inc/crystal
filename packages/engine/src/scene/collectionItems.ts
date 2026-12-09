@@ -205,7 +205,9 @@ export function ensureCollectionItemId<K extends CollectionKey>(
   if (existing !== undefined) return existing;
   const taken = takenIds(arr);
   const id =
-    preferredId !== undefined && preferredId.length > 0 && !taken.has(preferredId)
+    preferredId !== undefined &&
+    preferredId.length > 0 &&
+    !taken.has(preferredId)
       ? preferredId
       : derivedLegacyItemId(row);
   row.set(COLLECTION_ITEM_ID, id);
@@ -234,14 +236,29 @@ export function insertCollectionItem<K extends CollectionKey>(
     yNode.set(yKey, arr);
   }
   const sorted = sortedArrayEntriesBySysIndex(arr);
-  const insertAt = index === undefined ? sorted.length : Math.max(0, Math.min(index, sorted.length));
-  const prev = insertAt > 0 ? (sorted[insertAt - 1]![1].get(SYS_INDEX) as string | undefined) : null;
-  const next = insertAt < sorted.length ? (sorted[insertAt]![1].get(SYS_INDEX) as string | undefined) : null;
+  const insertAt =
+    index === undefined
+      ? sorted.length
+      : Math.max(0, Math.min(index, sorted.length));
+  const prev =
+    insertAt > 0
+      ? (sorted[insertAt - 1]![1].get(SYS_INDEX) as string | undefined)
+      : null;
+  const next =
+    insertAt < sorted.length
+      ? (sorted[insertAt]![1].get(SYS_INDEX) as string | undefined)
+      : null;
   const ym = new Y.Map<unknown>();
   const taken = takenIds(arr);
   const own = ownItemId(item as object);
-  const id = own !== undefined && !taken.has(own) ? own : mintCollectionItemId(taken);
-  populateCollectionRow(ym, item as object, indexBetween(prev ?? null, next ?? null), id);
+  const id =
+    own !== undefined && !taken.has(own) ? own : mintCollectionItemId(taken);
+  populateCollectionRow(
+    ym,
+    item as object,
+    indexBetween(prev ?? null, next ?? null),
+    id,
+  );
   arr.push([ym]);
   return id;
 }
@@ -263,7 +280,8 @@ export function updateCollectionItem<K extends CollectionKey>(
   if (!found) return false;
   let wrote = false;
   for (const [k, v] of Object.entries(partial as Record<string, unknown>)) {
-    if (v === undefined || k === COLLECTION_ITEM_ID || k === SYS_INDEX) continue;
+    if (v === undefined || k === COLLECTION_ITEM_ID || k === SYS_INDEX)
+      continue;
     if (!shallowEqual(found.row.get(k), v)) {
       found.row.set(k, deepClone(v) as unknown);
       wrote = true;

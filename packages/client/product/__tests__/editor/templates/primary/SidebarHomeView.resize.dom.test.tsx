@@ -101,7 +101,10 @@ function renderView(options?: {
       const page = doc.getPages()[0];
       attachSceneGraph(page!.sceneGraph);
       for (let i = 0; i < (options?.layers ?? 1); i++)
-        page!.sceneGraph.addNode({ ...createTestNode('rect'), name: `Rect ${i + 1}` });
+        page!.sceneGraph.addNode({
+          ...createTestNode('rect'),
+          name: `Rect ${i + 1}`,
+        });
       if (options?.tokens) seedTokens(doc);
     },
   });

@@ -939,7 +939,9 @@ export function createAgentSessionService(
       await retryPendingStops(sessionId);
       assertMutation(request);
       let replaceTurnId = replacePausedTurnId;
-      const stopped = activeAgentTurn(timelines.getSnapshot(sessionId).timeline);
+      const stopped = activeAgentTurn(
+        timelines.getSnapshot(sessionId).timeline,
+      );
       if (!replaceTurnId && stopped && stopRequests.has(stopped.turnId)) {
         // The chat already reads this turn as stopped. A message sent into it
         // before the server ends it would steer a turn that is about to go.
@@ -1129,8 +1131,10 @@ export function createAgentSessionService(
           replaceTurnId,
           { signal, stopOnConnectionLost: true },
         );
-        if (end.kind !== 'ended') throw new Error('LOCAL_AI_DEVICE_DISCONNECTED');
-        if (end.turn.phase !== 'cancelled') throw new Error('AGENT_TURN_ACTIVE');
+        if (end.kind !== 'ended')
+          throw new Error('LOCAL_AI_DEVICE_DISCONNECTED');
+        if (end.turn.phase !== 'cancelled')
+          throw new Error('AGENT_TURN_ACTIVE');
         assertMutation(request);
       }
       const { turnId } = await request.api.agent.sendMessage({

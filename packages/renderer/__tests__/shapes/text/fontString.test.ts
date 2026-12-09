@@ -4,7 +4,10 @@ vi.mock('../../../src/shapes/text/harfbuzzjs/fontRegistry', () => ({
   getTextFallbackRegistered: () => ({ family: 'Noto Sans Arabic' }),
 }));
 
-import { buildCanvasFontString, fontFamilyWithFallback } from '../../../src/shapes/text/fontString';
+import {
+  buildCanvasFontString,
+  fontFamilyWithFallback,
+} from '../../../src/shapes/text/fontString';
 
 describe('buildCanvasFontString', () => {
   it('includes "italic " prefix for italic runs', () => {
@@ -28,11 +31,12 @@ describe('buildCanvasFontString', () => {
       }),
     ).toBe('500 14px "Lexend Deca", "Noto Sans Arabic", sans-serif');
   });
-
 });
 
 describe('fontFamilyWithFallback', () => {
   it('does not duplicate the selected fallback', () => {
-    expect(fontFamilyWithFallback('Noto Sans Arabic')).toBe('"Noto Sans Arabic", sans-serif');
+    expect(fontFamilyWithFallback('Noto Sans Arabic')).toBe(
+      '"Noto Sans Arabic", sans-serif',
+    );
   });
 });

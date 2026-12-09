@@ -65,7 +65,12 @@ import {
   skewDegrees,
   viewportState,
 } from './_arbitraries';
-import { makeGraph, makeNode, noPresence, type SceneBox } from './_selectionScene';
+import {
+  makeGraph,
+  makeNode,
+  noPresence,
+  type SceneBox,
+} from './_selectionScene';
 
 /**
  * The wire is f32, so a transported value arrives as EXACTLY `Math.fround` of
@@ -263,21 +268,20 @@ describe('chrome label transport invariants', () => {
     },
   );
 
-  it.prop([
-    fc.array(chromeLabel, { minLength: 1, maxLength: 4 }),
-  ])('keeps labels in record order, so a text can never land on the wrong label', (
-    sentLabels,
-  ) => {
-    const state = { ...oneLabelState(sentLabels[0]!), labels: sentLabels };
-    const { labels } = readChromeLabels(serializeChrome(state));
+  it.prop([fc.array(chromeLabel, { minLength: 1, maxLength: 4 })])(
+    'keeps labels in record order, so a text can never land on the wrong label',
+    (sentLabels) => {
+      const state = { ...oneLabelState(sentLabels[0]!), labels: sentLabels };
+      const { labels } = readChromeLabels(serializeChrome(state));
 
-    expect(labels.map((label) => label.text)).toEqual(
-      sentLabels.map((label) => label.text),
-    );
-    expect(labels.map((label) => label.anchorX)).toEqual(
-      sentLabels.map((label) => f32(label.anchorX)),
-    );
-  });
+      expect(labels.map((label) => label.text)).toEqual(
+        sentLabels.map((label) => label.text),
+      );
+      expect(labels.map((label) => label.anchorX)).toEqual(
+        sentLabels.map((label) => f32(label.anchorX)),
+      );
+    },
+  );
 
   it.prop([
     resolvedPlacement,
@@ -290,9 +294,8 @@ describe('chrome label transport invariants', () => {
     'paints the quad TypeScript laid out: the transported placement builds the same screen rectangle',
     (placement, viewport, content, color, text, fontSize) => {
       const label = labelFromPlacement(placement, { fontSize, color, text });
-      const decoded = readChromeLabels(
-        serializeChrome(oneLabelState(label)),
-      ).labels[0]!;
+      const decoded = readChromeLabels(serializeChrome(oneLabelState(label)))
+        .labels[0]!;
 
       // What render-core will paint, from the record it receives...
       const painted = boxLabelBounds(
@@ -344,8 +347,22 @@ describe('chrome label transport invariants', () => {
   ])(
     'reports the box’s own rounded size, width first, however the box is turned',
     (x, y, width, height, rotationA, rotationB, skewA, skewB) => {
-      const first = badgeFor({ x, y, width, height, rotation: rotationA, skew: skewA });
-      const second = badgeFor({ x, y, width, height, rotation: rotationB, skew: skewB });
+      const first = badgeFor({
+        x,
+        y,
+        width,
+        height,
+        rotation: rotationA,
+        skew: skewA,
+      });
+      const second = badgeFor({
+        x,
+        y,
+        width,
+        height,
+        rotation: rotationB,
+        skew: skewB,
+      });
 
       expect(first.text).toBe(`${Math.round(width)} × ${Math.round(height)}`);
       expect(second.text).toBe(first.text);

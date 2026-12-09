@@ -11,7 +11,13 @@ export type PluginVmStopReason = 'host-request' | 'session-closed' | 'shutdown';
 
 export type PluginVmExit =
   | { readonly kind: 'stopped'; readonly reason: PluginVmStopReason }
-  | { readonly kind: 'crashed'; readonly error: { readonly kind: 'RuntimeFailure'; readonly message?: string } };
+  | {
+      readonly kind: 'crashed';
+      readonly error: {
+        readonly kind: 'RuntimeFailure';
+        readonly message?: string;
+      };
+    };
 
 export interface PluginVmSession {
   readonly sessionId: string;

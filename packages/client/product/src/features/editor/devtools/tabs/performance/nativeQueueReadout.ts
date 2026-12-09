@@ -58,9 +58,7 @@ export function nativeQueueReadout(
     (sample) => sample.command === 'frame_commit',
   );
   const completed = frameCommits.filter(
-    (sample) =>
-      sample.phase === 'fulfilled' &&
-      sample.serviceMs !== undefined,
+    (sample) => sample.phase === 'fulfilled' && sample.serviceMs !== undefined,
   );
   const dispatched = new Set<number>();
   let rejectedCount = 0;

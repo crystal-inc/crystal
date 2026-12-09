@@ -323,7 +323,10 @@ export function createLocalResourceOwner(
       else for (const font of resources) doc.addFont(font);
     }
   };
-  const checkImages = async (node: BaseNode, previous?: ReadonlyMap<string, ImageBodyUse>) => {
+  const checkImages = async (
+    node: BaseNode,
+    previous?: ReadonlyMap<string, ImageBodyUse>,
+  ) => {
     const uses = nodeSurfaceImageUses(node);
     if (!uses) return;
     for (const [id, use] of uses) {

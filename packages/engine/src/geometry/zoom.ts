@@ -26,7 +26,21 @@ export const MAX_ZOOM = 256;
  * `MIN_ZOOM` (1.49%, shown as 1%), so keyboard and pinch share one floor.
  */
 export const ZOOM_LEVELS: readonly number[] = [
-  MIN_ZOOM, 0.03, 0.06, 0.13, 0.25, 0.5, 1, 2, 4, 8, 16, 32, 64, 128, 256,
+  MIN_ZOOM,
+  0.03,
+  0.06,
+  0.13,
+  0.25,
+  0.5,
+  1,
+  2,
+  4,
+  8,
+  16,
+  32,
+  64,
+  128,
+  256,
 ];
 
 /** Clamp a scale into the allowed zoom range. */

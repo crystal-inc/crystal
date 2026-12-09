@@ -10,7 +10,10 @@ import { AGENT_WRITE_ORIGIN, WorkspaceDoc } from '@repo/workspace';
 import * as Y from 'yjs';
 import { fromWorkspaceRenderScope, print } from '@repo/crystal-format';
 import { observeWorkspaceCanonicalApply } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
-import { startOpenLoopWriteClock, type WriteRecord } from './openLoopWriteClock';
+import {
+  startOpenLoopWriteClock,
+  type WriteRecord,
+} from './openLoopWriteClock';
 
 /** Upper bound on writes per turn; the probe reserves receipt rows for them. */
 export const STAGED_WRITE_CAPACITY = 64;
@@ -32,7 +35,9 @@ export async function armStagedMutation(
   sequence: number,
 ) {
   if (!Number.isInteger(writes) || writes < 3 || writes > STAGED_WRITE_CAPACITY)
-    throw new Error(`A staged turn needs 3..${STAGED_WRITE_CAPACITY} writes, got ${writes}`);
+    throw new Error(
+      `A staged turn needs 3..${STAGED_WRITE_CAPACITY} writes, got ${writes}`,
+    );
   const page = doc.getPages()[0];
   if (!page) throw new Error('Staged canvas mutation needs an open scene');
   const graph = page.sceneGraph;
@@ -346,7 +351,10 @@ export async function armStagedMutation(
     lastInputAt = timestamp;
     let delta: number;
     if (event instanceof WheelEvent)
-      delta = Math.abs(event.deltaX) >= Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+      delta =
+        Math.abs(event.deltaX) >= Math.abs(event.deltaY)
+          ? event.deltaX
+          : event.deltaY;
     else {
       const x = (event as PointerEvent).clientX;
       delta = x - lastX;
@@ -409,7 +417,9 @@ export async function armStagedMutation(
       ...record,
       appliedAt: applied[record.index],
       latenessMs:
-        record.startedAt === undefined ? undefined : record.startedAt - record.scheduledAt,
+        record.startedAt === undefined
+          ? undefined
+          : record.startedAt - record.scheduledAt,
     }));
   return {
     dispose,
@@ -442,7 +452,13 @@ export async function armStagedMutation(
         clock?.cancel();
         throw new Error(
           'Gesture did not enclose the complete write schedule: ' +
-            JSON.stringify({ timeline, before, after, inputs, writes: writeRecords() }),
+            JSON.stringify({
+              timeline,
+              before,
+              after,
+              inputs,
+              writes: writeRecords(),
+            }),
         );
       }
       if (postTurnPresentedAt === undefined) {
@@ -466,7 +482,12 @@ export async function armStagedMutation(
       return {
         presentation,
         periodMs,
-        timeline: { ...timeline, turnStartedAt, turnFinishedAt, postTurnPresentedAt },
+        timeline: {
+          ...timeline,
+          turnStartedAt,
+          turnFinishedAt,
+          postTurnPresentedAt,
+        },
         writes: writeRecords(),
         legStarts,
         before,

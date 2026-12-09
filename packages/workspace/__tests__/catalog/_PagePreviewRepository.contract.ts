@@ -127,20 +127,36 @@ export function definePagePreviewWriterContract(
         expect(first?.fingerprint).toBe('fp-1');
 
         const stale = await repository.commit({
-          ...seedInput({ workspaceId: id, fingerprint: 'fp-x', asset: asset(5) }),
+          ...seedInput({
+            workspaceId: id,
+            fingerprint: 'fp-x',
+            asset: asset(5),
+          }),
           expected: null,
         });
         expect(stale).toBeNull();
         expect(await repository.list(id)).toEqual([first]);
 
         const replacement = await repository.commit({
-          ...seedInput({ workspaceId: id, fingerprint: 'fp-2', asset: asset(4), at: 20 }),
+          ...seedInput({
+            workspaceId: id,
+            fingerprint: 'fp-2',
+            asset: asset(4),
+            at: 20,
+          }),
           expected: 'fp-1',
         });
-        expect(replacement).toMatchObject({ fingerprint: 'fp-2', renderedAt: 20 });
+        expect(replacement).toMatchObject({
+          fingerprint: 'fp-2',
+          renderedAt: 20,
+        });
         expect(await repository.list(id)).toEqual([replacement]);
         expect(await repository.readAsset(first!.reference)).toBeNull();
-        expect(Array.from((await repository.readAsset(replacement!.reference))?.bytes ?? [])).toEqual([4]);
+        expect(
+          Array.from(
+            (await repository.readAsset(replacement!.reference))?.bytes ?? [],
+          ),
+        ).toEqual([4]);
 
         const secondPage = seedInput({
           workspaceId: id,
@@ -159,7 +175,9 @@ export function definePagePreviewWriterContract(
         await repository.retain(id, ['page-1']);
         expect(await repository.list(id)).toEqual([replacement]);
         expect(await repository.readAsset(excluded!.reference)).toBeNull();
-        expect(await repository.readAsset(replacement!.reference)).not.toBeNull();
+        expect(
+          await repository.readAsset(replacement!.reference),
+        ).not.toBeNull();
 
         const restored = await repository.commit({
           ...secondPage,
@@ -169,30 +187,42 @@ export function definePagePreviewWriterContract(
         await repository.remove(id, 'page-2');
         expect(await repository.list(id)).toEqual([replacement]);
         expect(await repository.readAsset(restored!.reference)).toBeNull();
-        expect(await repository.readAsset(replacement!.reference)).not.toBeNull();
+        expect(
+          await repository.readAsset(replacement!.reference),
+        ).not.toBeNull();
         // A page without a record is left as it is.
         await repository.remove(id, 'page-3');
         expect(await repository.list(id)).toEqual([replacement]);
       });
     });
 
-    it('keeps the winner\'s bytes when two commits of one fingerprint race', async () => {
+    it("keeps the winner's bytes when two commits of one fingerprint race", async () => {
       await within(open, 'writer-race', async ({ repository }) => {
         const id = workspaceId('writer-race');
         const [left, right] = await Promise.all([
           repository.commit({
-            ...seedInput({ workspaceId: id, asset: asset(1), incomplete: false }),
+            ...seedInput({
+              workspaceId: id,
+              asset: asset(1),
+              incomplete: false,
+            }),
             expected: null,
           }),
           repository.commit({
-            ...seedInput({ workspaceId: id, asset: asset(2), incomplete: true }),
+            ...seedInput({
+              workspaceId: id,
+              asset: asset(2),
+              incomplete: true,
+            }),
             expected: null,
           }),
         ]);
         const winner = left ?? right;
         expect([left, right].filter(Boolean)).toHaveLength(1);
         expect(await repository.list(id)).toEqual([winner]);
-        const bytes = Array.from((await repository.readAsset(winner!.reference))?.bytes ?? []);
+        const bytes = Array.from(
+          (await repository.readAsset(winner!.reference))?.bytes ?? [],
+        );
         expect(bytes).toEqual(winner!.incomplete ? [2] : [1]);
       });
     });
@@ -209,11 +239,16 @@ export function definePagePreviewWriterContract(
         await expect(
           repository.commit({
             ...seedInput({ workspaceId: workspaceId('writer-invalid') }),
-            asset: { bytes: new Uint8Array(WORKSPACE_PREVIEW_MAX_ASSET_BYTES + 1), mimeType: 'image/jpeg' },
+            asset: {
+              bytes: new Uint8Array(WORKSPACE_PREVIEW_MAX_ASSET_BYTES + 1),
+              mimeType: 'image/jpeg',
+            },
             expected: null,
           }),
         ).rejects.toThrow(RangeError);
-        expect(await repository.list(workspaceId('writer-invalid'))).toEqual([]);
+        expect(await repository.list(workspaceId('writer-invalid'))).toEqual(
+          [],
+        );
       });
     });
   });

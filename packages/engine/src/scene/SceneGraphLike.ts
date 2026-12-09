@@ -105,7 +105,9 @@ export interface SceneGraphLike extends SceneTextBodyAccess {
   getParent(id: string): BaseNode | null;
   getChildren(id: string): BaseNode[];
   /** Immutable authored sibling order. Unavailable for transaction-local or projected hierarchies. */
-  captureSettledChildOrder?(): ReadonlyMap<string | null, readonly string[]> | undefined;
+  captureSettledChildOrder?():
+    | ReadonlyMap<string | null, readonly string[]>
+    | undefined;
   /** Reference-stable id array outside writes; cached until the parent's child
    *  set changes. During an active write transaction it reflects earlier
    *  same-transaction mutations. Pass `null` for the root list. */
@@ -142,7 +144,9 @@ export interface SceneGraphLike extends SceneTextBodyAccess {
 
   /** Independent pending delivery. previousFor retains the prior node on the first relevant
    * edit, while its projection is complete. Dispose the reader on rebind/close. */
-  createChangeReader?(previousFor?: ReadonlySet<keyof NodeComponents>): SceneChangeReader;
+  createChangeReader?(
+    previousFor?: ReadonlySet<keyof NodeComponents>,
+  ): SceneChangeReader;
 
   // --- Writes ---
   addNode(
@@ -162,7 +166,12 @@ export interface SceneGraphLike extends SceneTextBodyAccess {
   removeNodeOnly(id: string): void;
   moveNode(id: string, newParentId: string | null, index?: number): void;
   /** Move an existing subtree from another page graph, preserving its document identities. */
-  transferSubtreeFrom(source: SceneGraphLike, id: string, parentId: string | null, index?: number): void;
+  transferSubtreeFrom(
+    source: SceneGraphLike,
+    id: string,
+    parentId: string | null,
+    index?: number,
+  ): void;
   reorderChildren(parentId: string, newOrder: readonly string[]): void;
   updateNode(
     id: string,

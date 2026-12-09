@@ -218,9 +218,7 @@ it('opens a desktop-only inline reference through its explicit action without a 
     name: 'Open in default app: legacy.ppt',
   });
   expect(open).not.toHaveBeenCalled();
-  expect(
-    screen.queryByRole('dialog', { name: 'legacy.ppt' }),
-  ).toBeNull();
+  expect(screen.queryByRole('dialog', { name: 'legacy.ppt' })).toBeNull();
   await user.click(action);
   expect(open).toHaveBeenCalledOnce();
   expect(screen.queryByRole('dialog')).toBeNull();

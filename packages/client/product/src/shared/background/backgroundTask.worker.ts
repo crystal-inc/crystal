@@ -17,8 +17,9 @@ interface WorkerScope {
 setIdGenerator(randomId);
 
 const scope = globalThis as unknown as WorkerScope;
-const runtime = createBackgroundWorkerRuntime(BACKGROUND_TASKS, (reply, transfer) =>
-  scope.postMessage(reply, transfer),
+const runtime = createBackgroundWorkerRuntime(
+  BACKGROUND_TASKS,
+  (reply, transfer) => scope.postMessage(reply, transfer),
 );
 scope.onmessage = ({ data }) => {
   runtime.receive(data);

@@ -16,7 +16,9 @@ import type { GeometryStageContext } from '../../../src/systems/sceneGeometry/ty
 /** One page holding a component set and `count` instances of it, each in a frame. */
 function pageWithInstances(count: number) {
   const graph = createStandaloneSceneGraph();
-  const variant = createTestNode('frame', { componentVariant: { coordinates: {} } });
+  const variant = createTestNode('frame', {
+    componentVariant: { coordinates: {} },
+  });
   const set = createTestNode('frame', {
     componentSet: { defaultVariantId: variant.id, variantAxes: [] },
   });
@@ -48,7 +50,10 @@ describe('geometry reads that cost an instance walk', () => {
         return typeof value === 'function'
           ? (...args: unknown[]) => {
               componentReads += 1;
-              return (value as (...a: unknown[]) => unknown).apply(target, args);
+              return (value as (...a: unknown[]) => unknown).apply(
+                target,
+                args,
+              );
             }
           : value;
       },
@@ -66,7 +71,9 @@ describe('geometry reads that cost an instance walk', () => {
 
   it('pauses between the text nodes it defers when there is no metrics provider', () => {
     const { graph, ids } = pageWithInstances(3);
-    const stage = DEFAULT_GEOMETRY_STAGES.find((s) => s.name === 'text-intrinsic')!;
+    const stage = DEFAULT_GEOMETRY_STAGES.find(
+      (s) => s.name === 'text-intrinsic',
+    )!;
     const base = graphGeometryRead(graph);
     let reads = 0;
     const read = {

@@ -10,7 +10,12 @@ afterEach(async () => {
   await doc?.destroy();
 });
 
-const frame = (id: string, pageId: string, attrs: Record<string, unknown>, parentId: string | null = null): CrystalNode => ({
+const frame = (
+  id: string,
+  pageId: string,
+  attrs: Record<string, unknown>,
+  parentId: string | null = null,
+): CrystalNode => ({
   id,
   type: 'frame',
   pageId,
@@ -26,7 +31,14 @@ async function page(id: string) {
   return { pageId, graph: doc.getPage(pageId)!.sceneGraph };
 }
 
-const position = (graph: { getNode(id: string): { components: { transform: { x: number; y: number } } } | undefined }, id: string) => {
+const position = (
+  graph: {
+    getNode(
+      id: string,
+    ): { components: { transform: { x: number; y: number } } } | undefined;
+  },
+  id: string,
+) => {
   const { x, y } = graph.getNode(id)!.components.transform;
   return { x, y };
 };
@@ -34,7 +46,11 @@ const position = (graph: { getNode(id: string): { components: { transform: { x: 
 describe('placing agent roots that carry no position', () => {
   it('centres the first one on the origin of an empty page', async () => {
     const { pageId, graph } = await page('place-empty');
-    const result = await applyPatch(doc, [{ op: 'add', node: frame('a', pageId, {}), index: 0 }], agent);
+    const result = await applyPatch(
+      doc,
+      [{ op: 'add', node: frame('a', pageId, {}), index: 0 }],
+      agent,
+    );
     expect(result.rejected).toEqual([]);
     expect(position(graph, 'a')).toEqual({ x: -100, y: -50 });
   });
@@ -45,7 +61,11 @@ describe('placing agent roots that carry no position', () => {
       doc,
       [
         { op: 'add', node: frame('a', pageId, {}), index: 0 },
-        { op: 'add', node: frame('fixed', pageId, { x: 1000, y: 40 }), index: 1 },
+        {
+          op: 'add',
+          node: frame('fixed', pageId, { x: 1000, y: 40 }),
+          index: 1,
+        },
         { op: 'add', node: frame('b', pageId, {}), index: 2 },
       ],
       agent,
@@ -53,7 +73,10 @@ describe('placing agent roots that carry no position', () => {
     expect(result.rejected).toEqual([]);
     expect(position(graph, 'fixed')).toEqual({ x: 1000, y: 40 });
     expect(position(graph, 'a')).toEqual({ x: 1200 + PLACE_RIGHT_GAP, y: 40 });
-    expect(position(graph, 'b')).toEqual({ x: 1200 + PLACE_RIGHT_GAP + 200 + PLACE_RIGHT_GAP, y: 40 });
+    expect(position(graph, 'b')).toEqual({
+      x: 1200 + PLACE_RIGHT_GAP + 200 + PLACE_RIGHT_GAP,
+      y: 40,
+    });
   });
 
   it('leaves children, explicit positions and non-agent patches where they say', async () => {
@@ -66,7 +89,11 @@ describe('placing agent roots that carry no position', () => {
       ],
       { label: 'Import' },
     );
-    await applyPatch(doc, [{ op: 'add', node: frame('origin', pageId, { x: 0, y: 0 }), index: 1 }], agent);
+    await applyPatch(
+      doc,
+      [{ op: 'add', node: frame('origin', pageId, { x: 0, y: 0 }), index: 1 }],
+      agent,
+    );
     expect(position(graph, 'user')).toEqual({ x: 0, y: 0 });
     expect(position(graph, 'child')).toEqual({ x: 0, y: 0 });
     expect(position(graph, 'origin')).toEqual({ x: 0, y: 0 });
@@ -88,6 +115,9 @@ describe('placing agent roots that carry no position', () => {
     );
     expect(result.rejected).toEqual([]);
     expect(position(graph, 'set-later')).toEqual({ x: 500, y: 0 });
-    expect(position(doc.getPage(other)!.sceneGraph, 'moved')).toEqual({ x: -100, y: -50 });
+    expect(position(doc.getPage(other)!.sceneGraph, 'moved')).toEqual({
+      x: -100,
+      y: -50,
+    });
   });
 });

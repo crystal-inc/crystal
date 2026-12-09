@@ -8,7 +8,6 @@ import {
 } from '../../../src/nodes/typeConfig/componentRegistry';
 
 describe('COMPONENT_CONFIG', () => {
-
   it('indexes the component markers that participate in container and child policy', () => {
     expect(AUTO_FITTING_COMPONENTS).toEqual(['componentSet']);
     expect(INERT_COMPONENTS).toEqual(['componentSet']);

@@ -197,7 +197,10 @@ describe('workspace catalog mutation hooks', () => {
     const renameId = 'workspace-rename' as WorkspaceId;
     now.mockReturnValue(44);
     await act(async () => {
-      await result.current.rename.mutateAsync({ id: renameId, name: 'New name' });
+      await result.current.rename.mutateAsync({
+        id: renameId,
+        name: 'New name',
+      });
     });
     expect(fake.catalog.renameWorkspace).toHaveBeenCalledExactlyOnceWith({
       id: renameId,

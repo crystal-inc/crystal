@@ -59,7 +59,10 @@ export async function measureDesktopInput(
   let mutationStarted: number | undefined;
   let agentWindow: { from: number; to: number } | undefined;
   // A ticket proves one drawable was shown. Untagged drawables have no reply.
-  const presented: Extract<InputLatencySample, { confirmation: 'presented-frame' }>[] = [];
+  const presented: Extract<
+    InputLatencySample,
+    { confirmation: 'presented-frame' }
+  >[] = [];
   return {
     markAgentWindow(from: number, to: number) {
       agentWindow = { from, to };
@@ -100,10 +103,23 @@ export async function measureDesktopInput(
       const summarize = (samples: typeof receipts, keepRaw = false) => {
         const lower: number[] = [];
         const upper: number[] = [];
-        const raw: { inputSeq: number; frameId: number; inputMs: number; latestNativeInputMs: number; lower: number; upper: number }[] = [];
+        const raw: {
+          inputSeq: number;
+          frameId: number;
+          inputMs: number;
+          latestNativeInputMs: number;
+          lower: number;
+          upper: number;
+        }[] = [];
         let inconsistent = 0;
         if (offset) {
-          for (const { nativePresentedAtMs, receiptUpperBoundMs, inputSeq, frameId, inputMs } of samples) {
+          for (const {
+            nativePresentedAtMs,
+            receiptUpperBoundMs,
+            inputSeq,
+            frameId,
+            inputMs,
+          } of samples) {
             const nativeMinusInput = nativePresentedAtMs - inputMs;
             const lo = Math.max(
               0,
@@ -117,10 +133,16 @@ export async function measureDesktopInput(
             else {
               lower.push(lo);
               upper.push(hi);
-              if (keepRaw) raw.push({
-                inputSeq, frameId, inputMs, lower: lo, upper: hi,
-                latestNativeInputMs: inputMs + offset.upper + JS_CLOCK_QUANTUM_MS,
-              });
+              if (keepRaw)
+                raw.push({
+                  inputSeq,
+                  frameId,
+                  inputMs,
+                  lower: lo,
+                  upper: hi,
+                  latestNativeInputMs:
+                    inputMs + offset.upper + JS_CLOCK_QUANTUM_MS,
+                });
             }
           }
         }
@@ -129,7 +151,10 @@ export async function measureDesktopInput(
         upper.sort((a, b) => a - b);
         const boundsAt = (percent: number) =>
           calibrated
-            ? { lower: percentile(lower, percent), upper: percentile(upper, percent) }
+            ? {
+                lower: percentile(lower, percent),
+                upper: percentile(upper, percent),
+              }
             : null;
         return {
           displayed: samples.length,
@@ -145,11 +170,14 @@ export async function measureDesktopInput(
         offered,
         outcomes,
         presentationCoverage: offered === null ? 'unknown' : 'ticketed',
-        presentations: presented.map(({ frameId, nativePresentedAtMs, demand, containedInputSeq }) => ({
-          frameId, presentedAtMs: nativePresentedAtMs,
-          ...(demand === undefined ? {} : { demand }),
-          ...(containedInputSeq === undefined ? {} : { containedInputSeq }),
-        })),
+        presentations: presented.map(
+          ({ frameId, nativePresentedAtMs, demand, containedInputSeq }) => ({
+            frameId,
+            presentedAtMs: nativePresentedAtMs,
+            ...(demand === undefined ? {} : { demand }),
+            ...(containedInputSeq === undefined ? {} : { containedInputSeq }),
+          }),
+        ),
         outstanding: offered === null ? null : offered - resolved,
         receiptUpperBoundP95Ms: p95(receipts.map((r) => r.receiptUpperBoundMs)),
         calibrationWidthMs: offset ? offset.upper - offset.lower : null,

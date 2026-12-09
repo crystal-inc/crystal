@@ -141,7 +141,11 @@ function jpeg(b: Uint8Array): Size | null {
 }
 
 /** The Orientation tag (0x0112) of an APP1 Exif segment's first IFD. */
-function exifOrientation(b: Uint8Array, start: number, end: number): number | null {
+function exifOrientation(
+  b: Uint8Array,
+  start: number,
+  end: number,
+): number | null {
   if (end > b.length || !ascii(b, start, 'Exif\0\0')) return null;
   return tiffTags(b, start + 6, end, [0x0112])?.[0] ?? null;
 }
@@ -170,7 +174,8 @@ function tiffTags(
     const at = ifd + 2 + entry * 12;
     if (at + 12 > end) return null;
     const index = tags.indexOf(u16(at));
-    if (index !== -1) values[index] = u16(at + 2) === 4 ? u32(at + 8) : u16(at + 8);
+    if (index !== -1)
+      values[index] = u16(at + 2) === 4 ? u32(at + 8) : u16(at + 8);
   }
   return values;
 }
@@ -183,7 +188,8 @@ function tiffTags(
  * untrusted file is checked by it before anything decodes it.
  */
 export function declaredPixelCount(bytes: Uint8Array): number | null {
-  const size = rasterHeaderSize(bytes) ?? bmp(bytes) ?? tiff(bytes) ?? heif(bytes);
+  const size =
+    rasterHeaderSize(bytes) ?? bmp(bytes) ?? tiff(bytes) ?? heif(bytes);
   return size && size.width > 0 && size.height > 0
     ? size.width * size.height
     : null;
@@ -217,7 +223,12 @@ function heif(b: Uint8Array): Size | null {
     let at = start;
     while (at + 8 <= end) {
       let size = u32be(b, at);
-      const type = String.fromCharCode(b[at + 4]!, b[at + 5]!, b[at + 6]!, b[at + 7]!);
+      const type = String.fromCharCode(
+        b[at + 4]!,
+        b[at + 5]!,
+        b[at + 6]!,
+        b[at + 7]!,
+      );
       let header = 8;
       if (size === 1) {
         if (at + 16 > end || u32be(b, at + 8) !== 0) return;

@@ -7,7 +7,9 @@ const PINNED_TIMESTAMP_MS = 1_700_000_000_000;
 /** Deterministic, syntactically-valid-looking UUID so any caller that
  *  happens to shape-check a pinned id (a v4-UUID regex, a length check)
  *  still sees something UUID-shaped rather than an arbitrary short string. */
-function fixedUuid(counter: number): `${string}-${string}-${string}-${string}-${string}` {
+function fixedUuid(
+  counter: number,
+): `${string}-${string}-${string}-${string}-${string}` {
   return `00000000-0000-4000-8000-${counter.toString(16).padStart(12, '0')}`;
 }
 

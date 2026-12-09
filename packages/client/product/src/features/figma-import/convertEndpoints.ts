@@ -22,7 +22,10 @@ function mapOne(raw: string | undefined, push?: PushWarning): EndpointStyle {
   // arrowhead (don't delete the marker) and warn that the precise shape was
   // approximated. Dropping to 'none' would silently remove a marker the source
   // actually drew.
-  push?.('Arrowhead', `An arrowhead style ("${raw}") isn't supported and was shown as a generic arrow`);
+  push?.(
+    'Arrowhead',
+    `An arrowhead style ("${raw}") isn't supported and was shown as a generic arrow`,
+  );
   return 'arrow';
 }
 

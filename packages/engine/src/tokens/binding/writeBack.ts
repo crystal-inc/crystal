@@ -206,7 +206,9 @@ export function writeResolvedValue(
                 if (target.stopId === undefined)
                   return { ...fill, paint: narrowPaint(literal) };
                 const paint = fill.paint;
-                return paint.type === 'solid' || paint.type === 'image' || paint.type === 'program'
+                return paint.type === 'solid' ||
+                  paint.type === 'image' ||
+                  paint.type === 'program'
                   ? fill
                   : {
                       ...fill,
@@ -253,7 +255,13 @@ export function writeResolvedValue(
       if (target.field === 'paint') {
         if (target.stopId !== undefined) {
           const paint = current.paint;
-          if (!paint || paint.type === 'solid' || paint.type === 'image' || paint.type === 'program') break;
+          if (
+            !paint ||
+            paint.type === 'solid' ||
+            paint.type === 'image' ||
+            paint.type === 'program'
+          )
+            break;
           graph.updateCollectionItem(nodeId, 'fills', itemId, {
             paint: {
               ...paint,
@@ -285,7 +293,13 @@ export function writeResolvedValue(
       if (target.field === 'paint') {
         if (target.stopId !== undefined) {
           const paint = current.paint;
-          if (!paint || paint.type === 'solid' || paint.type === 'image' || paint.type === 'program') break;
+          if (
+            !paint ||
+            paint.type === 'solid' ||
+            paint.type === 'image' ||
+            paint.type === 'program'
+          )
+            break;
           graph.updateCollectionItem(nodeId, 'strokes', itemId, {
             paint: {
               ...paint,

@@ -17,13 +17,20 @@ const page = (id: string, index: string): DocumentOp => ({
   kind: 'page',
   props: { 'sys:placement': { parentId: null, index } },
 });
-const node = (id: string, parentId: string, onPage: boolean, props: Record<string, JsonValue> = {}): DocumentOp => ({
+const node = (
+  id: string,
+  parentId: string,
+  onPage: boolean,
+  props: Record<string, JsonValue> = {},
+): DocumentOp => ({
   op: 'create',
   id,
   kind: 'node',
   props: {
     'sys:type': 'frame',
-    'sys:placement': onPage ? { parentId, parentKind: 'page', index: 'a0' } : { parentId, index: 'a0' },
+    'sys:placement': onPage
+      ? { parentId, parentKind: 'page', index: 'a0' }
+      : { parentId, index: 'a0' },
     ...props,
   },
 });
@@ -31,19 +38,36 @@ const node = (id: string, parentId: string, onPage: boolean, props: Record<strin
 function documentOf(ops: DocumentOp[]): CompactDocumentState {
   const state = new CompactDocumentState();
   const result = applyOps(state, { opId: 'o', baseSeq: 0, ops }, 1);
-  if (result.status !== 'accepted') throw new Error(JSON.stringify(result.rejection));
+  if (result.status !== 'accepted')
+    throw new Error(JSON.stringify(result.rejection));
   return state;
 }
 
 describe('CDS2 snapshot', () => {
   it('existing kinds keep their snapshot indices', () => {
     // The kind is encoded as its index in ENTITY_KINDS: new kinds append only.
-    expect(ENTITY_KINDS.slice(0, 8)).toEqual(['node', 'page', 'pageGroup', 'tokenSet', 'token', 'theme', 'themeGroup', 'meta']);
+    expect(ENTITY_KINDS.slice(0, 8)).toEqual([
+      'node',
+      'page',
+      'pageGroup',
+      'tokenSet',
+      'token',
+      'theme',
+      'themeGroup',
+      'meta',
+    ]);
     expect(ENTITY_KINDS.indexOf('program')).toBe(8);
   });
 
   it('round-trips a program entity', () => {
-    const state = documentOf([{ op: 'create', id: 'g', kind: 'program', props: { name: 'Glow', role: 'effect', source: 'src', inputs: [] } }]);
+    const state = documentOf([
+      {
+        op: 'create',
+        id: 'g',
+        kind: 'program',
+        props: { name: 'Glow', role: 'effect', source: 'src', inputs: [] },
+      },
+    ]);
     const decoded = decodeSnapshot(encodeSnapshot(state));
     expect(decoded.get('program', 'g', 'source')).toBe('src');
   });
@@ -79,7 +103,9 @@ describe('CDS2 snapshot', () => {
     ]);
     const decoded = decodeSnapshot(encodeSnapshot(state));
     expect(decoded.get('node', 'a', 'layoutChild')).toEqual(layout);
-    expect(decoded.get('node', 'a', 'layoutChild')).toBe(decoded.get('node', 'b', 'layoutChild'));
+    expect(decoded.get('node', 'a', 'layoutChild')).toBe(
+      decoded.get('node', 'b', 'layoutChild'),
+    );
   });
 
   it('keeps each page in its own chunk, loadable without the others', () => {
@@ -97,13 +123,17 @@ describe('CDS2 snapshot', () => {
     expect([...reader.state.ids('node')]).toEqual([]);
     reader.loadPage('p1');
     expect([...reader.state.ids('node')]).toEqual(['root1', 'child1']);
-    expect(reader.state.textUpdates('child1')).toEqual([new Uint8Array([1, 2, 3])]);
+    expect(reader.state.textUpdates('child1')).toEqual([
+      new Uint8Array([1, 2, 3]),
+    ]);
     expect(reader.isLoaded('p2')).toBe(false);
     reader.loadAll();
     expect([...reader.state.ids('node')]).toEqual(['root1', 'child1', 'root2']);
   });
 
   it('refuses bytes that are not a snapshot', () => {
-    expect(() => decodeSnapshot(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]))).toThrow(CompactSnapshotError);
+    expect(() =>
+      decodeSnapshot(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8])),
+    ).toThrow(CompactSnapshotError);
   });
 });

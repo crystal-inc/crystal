@@ -110,6 +110,8 @@ describe('parseSvg — adversarial inputs', () => {
     </svg>`;
 
     const { skipReport } = await parseSvg(svg);
-    expect(skipReport.skipped.some((e) => e.kind === 'use-broken-ref')).toBe(true);
+    expect(skipReport.skipped.some((e) => e.kind === 'use-broken-ref')).toBe(
+      true,
+    );
   });
 });

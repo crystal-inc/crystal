@@ -9,7 +9,10 @@ import { createToolEvents } from './tool';
 import { createPageEvents } from './page';
 import { createAwarenessEvents } from './awareness';
 
-export function createWorkspaceEvents(doc: WorkspaceDoc, presence: PresenceProvider): WorkspaceEvents {
+export function createWorkspaceEvents(
+  doc: WorkspaceDoc,
+  presence: PresenceProvider,
+): WorkspaceEvents {
   return {
     ...createSceneEvents(doc),
     ...createTokenEvents(doc),

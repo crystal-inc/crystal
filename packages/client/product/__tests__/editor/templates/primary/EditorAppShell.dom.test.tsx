@@ -359,7 +359,9 @@ describe('primary editor AppShell composition', () => {
       surface?.contains(screen.getByRole('region', { name: 'Layers' })),
     ).toBe(true);
 
-    const titlebar = within(main).getByRole('banner', { name: 'Editor titlebar' });
+    const titlebar = within(main).getByRole('banner', {
+      name: 'Editor titlebar',
+    });
     await user.click(within(titlebar).getByRole('button', { name: 'Tokens' }));
     expect(screen.getByRole('button', { name: 'Close Tokens' })).toBeTruthy();
   });

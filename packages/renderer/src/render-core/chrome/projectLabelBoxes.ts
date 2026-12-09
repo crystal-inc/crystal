@@ -50,7 +50,9 @@ export interface ProjectLabelBoxesInputs {
  * Uses a canvas-2d measure (the collector's convention) — the box is padded,
  * so one-character ellipsis drift from the golden measure is immaterial.
  */
-export function projectLabelBoxes(inputs: ProjectLabelBoxesInputs): ProjectedNodeBox[] {
+export function projectLabelBoxes(
+  inputs: ProjectLabelBoxesInputs,
+): ProjectedNodeBox[] {
   const { graph, presence, viewport, dpr, deviceWidth, deviceHeight } = inputs;
 
   // The chrome collector's own measurer, so the font string and the
@@ -93,8 +95,17 @@ export function projectLabelBoxes(inputs: ProjectLabelBoxesInputs): ProjectedNod
     const y = aabb.y * dpr - LABEL_BOX_PAD_PX;
     const width = aabb.width * dpr + 2 * LABEL_BOX_PAD_PX;
     const height = aabb.height * dpr + 2 * LABEL_BOX_PAD_PX;
-    if (x + width < 0 || y + height < 0 || x > deviceWidth || y > deviceHeight) continue;
-    out.push({ id: `label:${label.nodeId}`, kind: 'text', x, y, width, height, reBaseline: true });
+    if (x + width < 0 || y + height < 0 || x > deviceWidth || y > deviceHeight)
+      continue;
+    out.push({
+      id: `label:${label.nodeId}`,
+      kind: 'text',
+      x,
+      y,
+      width,
+      height,
+      reBaseline: true,
+    });
   }
   return out;
 }

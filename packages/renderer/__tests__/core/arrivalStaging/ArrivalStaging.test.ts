@@ -108,9 +108,9 @@ describe('ArrivalStaging', () => {
       addSite(graph, 300);
       // Admitted, handed to the systems, then the first slice goes out.
       for (let i = 0; i < 3; i += 1) harness.frame();
-      const sent = graph.getChildIds(graph.getRootIds()[0]!).filter((id) =>
-        harness.serializer.isEmitted(id),
-      ).length;
+      const sent = graph
+        .getChildIds(graph.getRootIds()[0]!)
+        .filter((id) => harness.serializer.isEmitted(id)).length;
       expect(sent).toBeGreaterThanOrEqual(8);
       harness.staging.noteSliceCost(sent, records(sent));
       const value = (harness.staging as unknown as { msPerNode: number })
@@ -753,7 +753,7 @@ describe('ArrivalStaging', () => {
     });
 
     it.each(['remote', 'agent'] as const)(
-      "stages a %s arrival and reveals it laid out",
+      'stages a %s arrival and reveals it laid out',
       (arrivalSource) => {
         const graph = createStandaloneSceneGraph();
         const harness = createStagingHarness(graph, {

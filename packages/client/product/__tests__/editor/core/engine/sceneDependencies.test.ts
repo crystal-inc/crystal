@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { createStandaloneSceneGraph, createTestNode } from '@repo/engine/testing';
+import {
+  createStandaloneSceneGraph,
+  createTestNode,
+} from '@repo/engine/testing';
 import {
   collectSceneTargetDependencies,
   createSceneDependencies,
@@ -50,13 +53,19 @@ describe('collectSceneTargetDependencies', () => {
       dependencies,
     );
     expect(isSceneChangeAffected(graph, dependencies, ['root'])).toBe(true);
-    expect(isSceneChangeAffected(graph, dependencies, ['grandchild'])).toBe(true);
+    expect(isSceneChangeAffected(graph, dependencies, ['grandchild'])).toBe(
+      true,
+    );
     expect(isSceneChangeAffected(graph, dependencies, ['outside'])).toBe(false);
   });
 });
 
 describe('deep ancestor chains', () => {
-  function chain(graph: ReturnType<typeof createStandaloneSceneGraph>, prefix: string, depth: number) {
+  function chain(
+    graph: ReturnType<typeof createStandaloneSceneGraph>,
+    prefix: string,
+    depth: number,
+  ) {
     graph.batchUpdate(() => {
       for (let i = 0; i < depth; i++)
         graph.addNode(
@@ -71,7 +80,11 @@ describe('deep ancestor chains', () => {
     const graph = createStandaloneSceneGraph();
     const leaf = chain(graph, 'a', 3000);
     const dependencies = createSceneDependencies();
-    collectSceneTargetDependencies(graph, [{ kind: 'node', nodeId: leaf }], dependencies);
+    collectSceneTargetDependencies(
+      graph,
+      [{ kind: 'node', nodeId: leaf }],
+      dependencies,
+    );
     expect(isSceneChangeAffected(graph, dependencies, ['a0'])).toBe(true);
     expect(isSceneChangeAffected(graph, dependencies, ['a1024'])).toBe(true);
   });
@@ -83,6 +96,8 @@ describe('deep ancestor chains', () => {
     const dependencies = createSceneDependencies();
     dependencies.subtreeRoots.add('a0');
     expect(isSceneChangeAffected(graph, dependencies, [covered])).toBe(true);
-    expect(isSceneChangeAffected(graph, dependencies, [other, 'b1500'])).toBe(false);
+    expect(isSceneChangeAffected(graph, dependencies, [other, 'b1500'])).toBe(
+      false,
+    );
   });
 });

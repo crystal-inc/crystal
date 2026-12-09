@@ -15,6 +15,8 @@ export function runDetachedRenderJob<J extends DetachedRenderJob>(
   realm: DetachedRenderRealm,
 ): Promise<DetachedRenderResult<J>> {
   return (
-    job.op === 'export' ? exportDesign(job, realm) : renderLookRequest(job, realm)
+    job.op === 'export'
+      ? exportDesign(job, realm)
+      : renderLookRequest(job, realm)
   ) as Promise<DetachedRenderResult<J>>;
 }

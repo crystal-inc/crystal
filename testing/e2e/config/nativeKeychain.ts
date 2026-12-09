@@ -19,18 +19,16 @@ const runSecurity: SecurityCommand = (args) =>
   new Promise((resolveRun) => {
     execFile('/usr/bin/security', [...args], (error, _stdout, stderr) => {
       const exitCode =
-        error === null
-          ? 0
-          : typeof error.code === 'number'
-            ? error.code
-            : -1;
+        error === null ? 0 : typeof error.code === 'number' ? error.code : -1;
       resolveRun({ exitCode, stderr: String(stderr) });
     });
   });
 
 function entryArgs(service: string): string[] {
   if (service.length === 0) {
-    throw new Error('A Keychain service name is required to address the refresh token');
+    throw new Error(
+      'A Keychain service name is required to address the refresh token',
+    );
   }
   return ['-s', service, '-a', NATIVE_REFRESH_TOKEN_ACCOUNT];
 }

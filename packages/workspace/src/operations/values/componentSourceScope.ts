@@ -5,11 +5,17 @@
  * This module decides which writes do; callers hand it what they wrote.
  */
 import type { PlannedEditIntent } from '@repo/engine/operations';
-import type { InstancePropertyOverride, SceneGraphLike } from '@repo/engine/scene';
+import type {
+  InstancePropertyOverride,
+  SceneGraphLike,
+} from '@repo/engine/scene';
 import type { NodeComponents } from '@repo/engine/nodes';
 import type { PropertySourceResult } from '@repo/engine/tokens';
 import { canonicalJsonStringify } from '@repo/shared';
-import type { ValueSourceWorkspace, WorkspaceSceneView } from '../../design-document/WorkspaceSceneView';
+import type {
+  ValueSourceWorkspace,
+  WorkspaceSceneView,
+} from '../../design-document/WorkspaceSceneView';
 import type { WorkspaceMutationContext } from '../../mutations/WorkspaceMutationContext';
 import {
   consumersInTokenThemeScope,
@@ -54,21 +60,28 @@ export function writesComponentSource(
   const { before, after } = write;
   switch (write.component) {
     case 'componentSet':
-      return before?.componentSet?.defaultVariantId !== after?.componentSet?.defaultVariantId;
+      return (
+        before?.componentSet?.defaultVariantId !==
+        after?.componentSet?.defaultVariantId
+      );
     case 'instance':
       return (
         before?.instance?.componentSetId !== after?.instance?.componentSetId ||
         before?.instance?.variantId !== after?.instance?.variantId
       );
     case 'componentPropertyRefs':
-      return before?.componentPropertyRefs?.mainComponent !== after?.componentPropertyRefs?.mainComponent;
+      return (
+        before?.componentPropertyRefs?.mainComponent !==
+        after?.componentPropertyRefs?.mainComponent
+      );
     case 'componentPropertyDefs':
       return swapDefaults(before) !== swapDefaults(after);
     case 'componentProperties': {
       const was = before?.componentProperties?.values ?? {};
       const is = after?.componentProperties?.values ?? {};
       for (const id of new Set([...Object.keys(was), ...Object.keys(is)]))
-        if (was[id] !== is[id] && (sets.names(was[id]) || sets.names(is[id]))) return true;
+        if (was[id] !== is[id] && (sets.names(was[id]) || sets.names(is[id])))
+          return true;
       return false;
     }
     case 'instanceOverrides':
@@ -87,7 +100,10 @@ export function componentSourceScopeRoots(
   const sets = componentSetLookup(doc);
   for (const write of writes)
     if (writesComponentSource(doc, write, sets))
-      roots.set(`${write.pageId}\u0000${write.nodeId}`, { pageId: write.pageId, nodeId: write.nodeId });
+      roots.set(`${write.pageId}\u0000${write.nodeId}`, {
+        pageId: write.pageId,
+        nodeId: write.nodeId,
+      });
   return [...roots.values()];
 }
 
@@ -107,19 +123,43 @@ export function componentSourceWritesOfPlans(
       if (!before) continue;
       const instance = before.instance && {
         ...before.instance,
-        componentSetId: write.rootComponentSetId ?? before.instance.componentSetId,
+        componentSetId:
+          write.rootComponentSetId ?? before.instance.componentSetId,
         variantId: write.rootVariantId ?? before.instance.variantId,
       };
-      const after = { ...before, ...(instance ? { instance } : {}), instanceOverrides: { properties: [...write.overrides] } };
+      const after = {
+        ...before,
+        ...(instance ? { instance } : {}),
+        instanceOverrides: { properties: [...write.overrides] },
+      };
       for (const component of ['instance', 'instanceOverrides'])
-        writes.push({ pageId, nodeId: write.rootInstanceId, component, before, after });
+        writes.push({
+          pageId,
+          nodeId: write.rootInstanceId,
+          component,
+          before,
+          after,
+        });
       continue;
     }
-    if (property.kind !== 'component-field' || !COMPONENT_SOURCE_COMPONENTS.has(property.component)) continue;
+    if (
+      property.kind !== 'component-field' ||
+      !COMPONENT_SOURCE_COMPONENTS.has(property.component)
+    )
+      continue;
     if (write.kind === 'instance-property-override') {
       const before = graph.getNode(write.instanceId)?.components;
-      const after = before && { ...before, instanceOverrides: { properties: [...write.properties] } };
-      writes.push({ pageId, nodeId: write.instanceId, component: 'instanceOverrides', before, after });
+      const after = before && {
+        ...before,
+        instanceOverrides: { properties: [...write.properties] },
+      };
+      writes.push({
+        pageId,
+        nodeId: write.instanceId,
+        component: 'instanceOverrides',
+        before,
+        after,
+      });
     } else if (write.kind === 'node-property') {
       writes.push({
         pageId,
@@ -141,7 +181,12 @@ export function settleComponentSourceScope(
   options: ValueSourcePropagationOptions = {},
 ): readonly PropertySourceResult[] {
   if (roots.length === 0) return [];
-  return propagateConsumerValueSources(doc, mutation, consumersInTokenThemeScope(doc, roots), options);
+  return propagateConsumerValueSources(
+    doc,
+    mutation,
+    consumersInTokenThemeScope(doc, roots),
+    options,
+  );
 }
 
 /** Settle the layers drawn through those of `writes` that changed a source; nothing for the rest. */
@@ -151,25 +196,45 @@ export function settleComponentSourceWrites(
   writes: Iterable<ComponentSourceWrite>,
   options: ValueSourcePropagationOptions = {},
 ): readonly PropertySourceResult[] {
-  return settleComponentSourceScope(doc, mutation, componentSourceScopeRoots(doc, writes), options);
+  return settleComponentSourceScope(
+    doc,
+    mutation,
+    componentSourceScopeRoots(doc, writes),
+    options,
+  );
 }
 
 function swapDefaults(components: NodeComponents | undefined): string {
   const defaults: [string, unknown][] = [];
   for (const def of components?.componentPropertyDefs?.definitions ?? [])
     if (def.type === 'instanceSwap') defaults.push([def.id, def.defaultValue]);
-  return JSON.stringify(defaults.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+  return JSON.stringify(
+    defaults.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+  );
 }
 
 /** The overrides of `components` that pick a slot's source or a layer's Theme, canonically. */
-function sourceOverrides(sets: ComponentSetLookup, components: NodeComponents | undefined): string {
+function sourceOverrides(
+  sets: ComponentSetLookup,
+  components: NodeComponents | undefined,
+): string {
   const entries: string[] = [];
   for (const override of components?.instanceOverrides?.properties ?? [])
-    if (isSourceOverride(sets, override)) entries.push(canonicalJsonStringify([override.layerPath, override.property, override.value]));
+    if (isSourceOverride(sets, override))
+      entries.push(
+        canonicalJsonStringify([
+          override.layerPath,
+          override.property,
+          override.value,
+        ]),
+      );
   return JSON.stringify(entries.sort());
 }
 
-function isSourceOverride(sets: ComponentSetLookup, { property, value }: InstancePropertyOverride): boolean {
+function isSourceOverride(
+  sets: ComponentSetLookup,
+  { property, value }: InstancePropertyOverride,
+): boolean {
   if (property.kind !== 'component-field') return false;
   switch (property.component) {
     case 'themeOverrides':
@@ -178,11 +243,17 @@ function isSourceOverride(sets: ComponentSetLookup, { property, value }: Instanc
     case 'instance':
       return property.path[0] !== 'interactiveVariants';
     case 'componentPropertyRefs':
-      return property.path[0] === undefined || property.path[0] === 'mainComponent';
+      return (
+        property.path[0] === undefined || property.path[0] === 'mainComponent'
+      );
     case 'componentProperties':
-      return value.kind !== 'value' || sets.names(value.value) ||
-        (value.value !== null && typeof value.value === 'object' &&
-          Object.values(value.value).some((entry) => sets.names(entry)));
+      return (
+        value.kind !== 'value' ||
+        sets.names(value.value) ||
+        (value.value !== null &&
+          typeof value.value === 'object' &&
+          Object.values(value.value).some((entry) => sets.names(entry)))
+      );
     default:
       return false;
   }
@@ -198,7 +269,10 @@ export interface ComponentSetLookup {
  * before the write (a swap to a set the same write removed still names one).
  * A text value naming a set is read as a swap (a miss, not an error).
  */
-export function componentSetLookup(doc: WorkspaceSceneView, existed?: ReadonlySet<string>): ComponentSetLookup {
+export function componentSetLookup(
+  doc: WorkspaceSceneView,
+  existed?: ReadonlySet<string>,
+): ComponentSetLookup {
   const known = new Map<string, boolean>();
   let nodePages: ((id: string) => readonly string[]) | undefined;
   return {
@@ -209,8 +283,18 @@ export function componentSetLookup(doc: WorkspaceSceneView, existed?: ReadonlySe
       if (names === undefined) {
         nodePages ??= doc.createNodePageLookup?.();
         names = nodePages
-          ? nodePages(value).some((pageId) => doc.getPage(pageId)?.sceneGraph.getNode(value)?.components.componentSet !== undefined)
-          : doc.getPages().some((page) => page.sceneGraph.getNode(value)?.components.componentSet !== undefined);
+          ? nodePages(value).some(
+              (pageId) =>
+                doc.getPage(pageId)?.sceneGraph.getNode(value)?.components
+                  .componentSet !== undefined,
+            )
+          : doc
+              .getPages()
+              .some(
+                (page) =>
+                  page.sceneGraph.getNode(value)?.components.componentSet !==
+                  undefined,
+              );
         known.set(value, names);
       }
       return names;

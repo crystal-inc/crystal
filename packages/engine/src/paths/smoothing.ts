@@ -49,7 +49,10 @@ function perpendicularDistance(
   }
 
   const num = Math.abs(
-    dy * point[0] - dx * point[1] + lineEnd[0] * lineStart[1] - lineEnd[1] * lineStart[0],
+    dy * point[0] -
+      dx * point[1] +
+      lineEnd[0] * lineStart[1] -
+      lineEnd[1] * lineStart[0],
   );
   return num / Math.sqrt(lenSq);
 }
@@ -87,15 +90,28 @@ export function fitCurve(points: [number, number][]): PathVertex[] {
     const [x, y] = points[i]!;
 
     if (i === 0 || i === points.length - 1) {
-      vertices.push({ x, y, handleIn: null, handleOut: null, vertexType: 'straight' });
+      vertices.push({
+        x,
+        y,
+        handleIn: null,
+        handleOut: null,
+        vertexType: 'straight',
+      });
     } else {
       const prev = points[i - 1]!;
       const next = points[i + 1]!;
 
       const cross =
-        (next[0] - prev[0]) * (y - prev[1]) - (next[1] - prev[1]) * (x - prev[0]);
+        (next[0] - prev[0]) * (y - prev[1]) -
+        (next[1] - prev[1]) * (x - prev[0]);
       if (Math.abs(cross) < 0.01) {
-        vertices.push({ x, y, handleIn: null, handleOut: null, vertexType: 'straight' });
+        vertices.push({
+          x,
+          y,
+          handleIn: null,
+          handleOut: null,
+          vertexType: 'straight',
+        });
         continue;
       }
 

@@ -14,53 +14,53 @@
  * Run: pnpm gen:delta  (tsx scripts/generate-delta-layout.ts)
  */
 
-import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const schemaV2Path = join(
   root,
-  "packages",
-  "render-core",
-  "schema",
-  "delta-v2.json",
+  'packages',
+  'render-core',
+  'schema',
+  'delta-v2.json',
 );
 const tsV2Out = join(
   root,
-  "packages",
-  "renderer",
-  "src",
-  "render-core",
-  "generated",
-  "deltaLayoutV2.ts",
+  'packages',
+  'renderer',
+  'src',
+  'render-core',
+  'generated',
+  'deltaLayoutV2.ts',
 );
 const rustV2Out = join(
   root,
-  "packages",
-  "render-core",
-  "src",
-  "delta",
-  "generated_layout_v2.rs",
+  'packages',
+  'render-core',
+  'src',
+  'delta',
+  'generated_layout_v2.rs',
 );
 
-const HEADER_V2 = "// GENERATED — edit schema/delta-v2.json";
+const HEADER_V2 = '// GENERATED — edit schema/delta-v2.json';
 
 // ---------------------------------------------------------------------------
 // Schema types
 // ---------------------------------------------------------------------------
 
 type FieldType =
-  | "u8"
-  | "u16"
-  | "u32"
-  | "i32"
-  | "f64"
-  | "f64x8"
-  | "f32"
-  | "u8x3"
-  | "u8x4"
-  | "f32x4";
+  | 'u8'
+  | 'u16'
+  | 'u32'
+  | 'i32'
+  | 'f64'
+  | 'f64x8'
+  | 'f32'
+  | 'u8x3'
+  | 'u8x4'
+  | 'f32x4';
 
 interface Field {
   name: string;
@@ -110,9 +110,7 @@ function layout(fields: Field[]): { fields: LaidOutField[]; size: number } {
 
 /** camelCase bit name → UPPER_SNAKE for a flag-mask constant key. */
 function upperSnake(name: string): string {
-  return name
-    .replace(/([A-Z])/g, (_, c: string) => `_${c}`)
-    .toUpperCase();
+  return name.replace(/([A-Z])/g, (_, c: string) => `_${c}`).toUpperCase();
 }
 
 interface FlagEntry {
@@ -121,14 +119,16 @@ interface FlagEntry {
 }
 
 /** Derive flag names and masks once for every language-specific emitter. */
-function flagEntries(fields: Field[]): { type: FieldType; entries: FlagEntry[] } | undefined {
+function flagEntries(
+  fields: Field[],
+): { type: FieldType; entries: FlagEntry[] } | undefined {
   const flagsField = fields.find((field) => field.bits?.length);
   if (!flagsField?.bits) return undefined;
   return {
     type: flagsField.type,
     entries: flagsField.bits.map((bit, index) => ({
       name: upperSnake(bit),
-      value: `0x${(1 << index).toString(16).padStart(2, "0")}`,
+      value: `0x${(1 << index).toString(16).padStart(2, '0')}`,
     })),
   };
 }
@@ -141,10 +141,10 @@ function flagEntries(fields: Field[]): { type: FieldType; entries: FlagEntry[] }
  */
 function tsFlagConsts(recordName: string, fields: Field[]): string {
   const flags = flagEntries(fields);
-  if (!flags) return "";
+  if (!flags) return '';
   const entries = flags.entries
     .map(({ name, value }) => `  ${name}: ${value},`)
-    .join("\n");
+    .join('\n');
   return `export const ${recordName}_FLAGS = {
 ${entries}
 } as const;`;
@@ -153,13 +153,13 @@ ${entries}
 /** Emit standalone TS flag constants for readers/writers that need one bit. */
 function tsIndividualFlagConsts(recordName: string, fields: Field[]): string {
   const flags = flagEntries(fields);
-  if (!flags) return "";
+  if (!flags) return '';
   return flags.entries
     .map(
       ({ name, value }) =>
         `export const ${recordName}_FLAG_${name} = ${value};`,
     )
-    .join("\n");
+    .join('\n');
 }
 
 /**
@@ -169,13 +169,13 @@ function tsIndividualFlagConsts(recordName: string, fields: Field[]): string {
  */
 function rustFlagConsts(recordName: string, fields: Field[]): string {
   const flags = flagEntries(fields);
-  if (!flags) return "";
+  if (!flags) return '';
   return flags.entries
     .map(
       ({ name, value }) =>
         `pub const ${recordName}_FLAG_${name}: ${flags.type} = ${value};`,
     )
-    .join("\n");
+    .join('\n');
 }
 
 // ---------------------------------------------------------------------------
@@ -263,7 +263,7 @@ interface SchemaV2 {
   };
 }
 
-const schemaV2: SchemaV2 = JSON.parse(readFileSync(schemaV2Path, "utf-8"));
+const schemaV2: SchemaV2 = JSON.parse(readFileSync(schemaV2Path, 'utf-8'));
 
 const headerV2 = layout(schemaV2.header);
 const recordTagV2 = layout(schemaV2.recordTag);
@@ -305,10 +305,14 @@ const chromeFocusDimRecord = layout(schemaV2.chromeLayout.focusDimRecord);
 const chromeHoverVertexRecord = layout(schemaV2.chromeLayout.hoverVertexRecord);
 const chromeLabelRecord = layout(schemaV2.chromeLayout.labelRecord);
 const chromeCursorRecord = layout(schemaV2.chromeLayout.cursorRecord);
-const chromeCornerHandleRecord = layout(schemaV2.chromeLayout.cornerHandleRecord);
+const chromeCornerHandleRecord = layout(
+  schemaV2.chromeLayout.cornerHandleRecord,
+);
 const chromePathVertexRecord = layout(schemaV2.chromeLayout.pathVertexRecord);
 const chromeMeasureLineRecord = layout(schemaV2.chromeLayout.measureLineRecord);
-const chromeRemoteSelectionRecord = layout(schemaV2.chromeLayout.remoteSelectionRecord);
+const chromeRemoteSelectionRecord = layout(
+  schemaV2.chromeLayout.remoteSelectionRecord,
+);
 const chromePenGuideRecord = layout(schemaV2.chromeLayout.penGuideRecord);
 const chromeLayoutGridRecord = layout(schemaV2.chromeLayout.layoutGridRecord);
 const chromeComponentSetOutlineRecord = layout(
@@ -317,7 +321,9 @@ const chromeComponentSetOutlineRecord = layout(
 
 const chromeSceneRevealRecord = layout(schemaV2.chromeLayout.sceneRevealRecord);
 const CHROME_SCENE_REVEAL_RECORD_SIZE = chromeSceneRevealRecord.size;
-const chromeAutoLayoutMarkRecord = layout(schemaV2.chromeLayout.autoLayoutMarkRecord);
+const chromeAutoLayoutMarkRecord = layout(
+  schemaV2.chromeLayout.autoLayoutMarkRecord,
+);
 const CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE = chromeAutoLayoutMarkRecord.size;
 
 const CHROME_HEADER_SIZE = chromeHeader.size;
@@ -340,11 +346,11 @@ const CHROME_COMPONENT_SET_OUTLINE_RECORD_SIZE =
 
 const magicBytesV2 = [...schemaV2.magic].map((c) => c.charCodeAt(0));
 const MAGIC_V2_LE =
-  ((magicBytesV2[0] |
+  (magicBytesV2[0] |
     (magicBytesV2[1] << 8) |
     (magicBytesV2[2] << 16) |
     (magicBytesV2[3] << 24)) >>>
-    0);
+  0;
 
 /** TS object key — quoted when not a valid identifier (e.g. 'pass-through'). */
 function tsKey(name: string): string {
@@ -355,13 +361,13 @@ function tsKey(name: string): string {
 function tsDictEntries(dict: Record<string, number>): string {
   return Object.entries(dict)
     .map(([k, v]) => `  ${tsKey(k)}: ${v},`)
-    .join("\n");
+    .join('\n');
 }
 
 /** Enum key (camelCase and/or kebab-case) → UPPER_SNAKE Rust const suffix. */
 function rustConstSuffix(name: string): string {
   return name
-    .replace(/-/g, "_")
+    .replace(/-/g, '_')
     .replace(/([A-Z])/g, (_, c: string) => `_${c}`)
     .toUpperCase();
 }
@@ -373,8 +379,10 @@ function rustDictConsts(
   type: string,
 ): string {
   return Object.entries(dict)
-    .map(([k, v]) => `pub const ${prefix}_${rustConstSuffix(k)}: ${type} = ${v};`)
-    .join("\n");
+    .map(
+      ([k, v]) => `pub const ${prefix}_${rustConstSuffix(k)}: ${type} = ${v};`,
+    )
+    .join('\n');
 }
 
 /** Format a JSON number as a Rust f32 literal (`1` → `1.0`). */
@@ -385,52 +393,55 @@ function rustF32(n: number): string {
 function emitTsV2(): string {
   const headerOffsetEntries = headerV2.fields
     .map((f) => `  ${f.name}: ${f.offset},`)
-    .join("\n");
+    .join('\n');
   const positionOffsetEntries = positionV2.fields
     .map((f) => `  ${f.name}: ${f.offset},`)
-    .join("\n");
+    .join('\n');
   const coreOffsetEntries = upsertCoreV2.fields
     .map((f) => `  ${f.name}: ${f.offset},`)
-    .join("\n");
+    .join('\n');
 
-  const headerFlagConsts = tsFlagConsts("HEADER", schemaV2.header);
-  const coreFlagConsts = tsFlagConsts("CORE", schemaV2.upsertCore);
-  const radialFlagConsts = tsIndividualFlagConsts("RADIAL", schemaV2.radialRecord);
+  const headerFlagConsts = tsFlagConsts('HEADER', schemaV2.header);
+  const coreFlagConsts = tsFlagConsts('CORE', schemaV2.upsertCore);
+  const radialFlagConsts = tsIndividualFlagConsts(
+    'RADIAL',
+    schemaV2.radialRecord,
+  );
   const radialOffsetEntries = radialRecord.fields
     .map((f) => `  ${f.name}: ${f.offset},`)
-    .join("\n");
+    .join('\n');
   const instanceOverrideHeaderOffsetEntries = instanceOverrideHeader.fields
     .map((f) => `  ${f.name}: ${f.offset},`)
-    .join("\n");
+    .join('\n');
   const instanceOverrideRecordOffsetEntries = instanceOverrideRecord.fields
     .map((f) => `  ${f.name}: ${f.offset},`)
-    .join("\n");
+    .join('\n');
   const instanceOverrideCoreFlags = tsFlagConsts(
-    "INSTANCE_OVERRIDE_CORE",
+    'INSTANCE_OVERRIDE_CORE',
     schemaV2.instanceOverrideRecord,
   );
 
   const magicLiteral = magicBytesV2
     .map((b) => `0x${b.toString(16)}`)
-    .join(", ");
+    .join(', ');
   const vc = schemaV2.viewConstants;
 
   const handleFlagConsts = Object.entries(schemaV2.handleFlags)
     .map(([k, v]) => `export const HANDLE_FLAG_${upperSnake(k)} = ${v};`)
-    .join("\n");
+    .join('\n');
 
   const textContainerOffsets = textContainerHeader.fields
     .map((f) => `  ${tsKey(f.name)}: ${f.offset},`)
-    .join("\n");
+    .join('\n');
   const textParagraphOffsets = textParagraphHeader.fields
     .map((f) => `  ${tsKey(f.name)}: ${f.offset},`)
-    .join("\n");
+    .join('\n');
   const textSpanOffsets = textSpanRecord.fields
     .map((f) => `  ${tsKey(f.name)}: ${f.offset},`)
-    .join("\n");
+    .join('\n');
 
   const chromeOffsetsBlock = (laid: { fields: LaidOutField[] }): string =>
-    laid.fields.map((f) => `  ${tsKey(f.name)}: ${f.offset},`).join("\n");
+    laid.fields.map((f) => `  ${tsKey(f.name)}: ${f.offset},`).join('\n');
   const chromeHeaderOffsets = chromeOffsetsBlock(chromeHeader);
   const chromeSelectionOffsets = chromeOffsetsBlock(chromeSelectionRecord);
   const chromeSnapLineOffsets = chromeOffsetsBlock(chromeSnapLineRecord);
@@ -440,10 +451,14 @@ function emitTsV2(): string {
   const chromeHoverVertexOffsets = chromeOffsetsBlock(chromeHoverVertexRecord);
   const chromeLabelOffsets = chromeOffsetsBlock(chromeLabelRecord);
   const chromeCursorOffsets = chromeOffsetsBlock(chromeCursorRecord);
-  const chromeCornerHandleOffsets = chromeOffsetsBlock(chromeCornerHandleRecord);
+  const chromeCornerHandleOffsets = chromeOffsetsBlock(
+    chromeCornerHandleRecord,
+  );
   const chromePathVertexOffsets = chromeOffsetsBlock(chromePathVertexRecord);
   const chromeMeasureLineOffsets = chromeOffsetsBlock(chromeMeasureLineRecord);
-  const chromeRemoteSelectionOffsets = chromeOffsetsBlock(chromeRemoteSelectionRecord);
+  const chromeRemoteSelectionOffsets = chromeOffsetsBlock(
+    chromeRemoteSelectionRecord,
+  );
   const chromePenGuideOffsets = chromeOffsetsBlock(chromePenGuideRecord);
   const chromeLayoutGridOffsets = chromeOffsetsBlock(chromeLayoutGridRecord);
   const chromeComponentSetOutlineOffsets = chromeOffsetsBlock(
@@ -451,34 +466,36 @@ function emitTsV2(): string {
   );
 
   const chromeSceneRevealOffsets = chromeOffsetsBlock(chromeSceneRevealRecord);
-  const chromeAutoLayoutMarkOffsets = chromeOffsetsBlock(chromeAutoLayoutMarkRecord);
+  const chromeAutoLayoutMarkOffsets = chromeOffsetsBlock(
+    chromeAutoLayoutMarkRecord,
+  );
 
   const chromeHeaderFlagConsts = tsFlagConsts(
-    "CHROME_HEADER",
+    'CHROME_HEADER',
     schemaV2.chromeLayout.chromeHeader,
   );
   const chromeSelectionFlagConsts = tsFlagConsts(
-    "CHROME_SELECTION",
+    'CHROME_SELECTION',
     schemaV2.chromeLayout.selectionRecord,
   );
   const chromeLabelFlagConsts = tsFlagConsts(
-    "CHROME_LABEL",
+    'CHROME_LABEL',
     schemaV2.chromeLayout.labelRecord,
   );
   const chromeHoverVertexFlagConsts = tsFlagConsts(
-    "CHROME_HOVER_VERTEX",
+    'CHROME_HOVER_VERTEX',
     schemaV2.chromeLayout.hoverVertexRecord,
   );
   const chromePathVertexFlagConsts = tsFlagConsts(
-    "CHROME_PATH_VERTEX",
+    'CHROME_PATH_VERTEX',
     schemaV2.chromeLayout.pathVertexRecord,
   );
   const chromeMeasureLineFlagConsts = tsFlagConsts(
-    "CHROME_MEASURE_LINE",
+    'CHROME_MEASURE_LINE',
     schemaV2.chromeLayout.measureLineRecord,
   );
   const chromePenGuideFlagConsts = tsFlagConsts(
-    "CHROME_PEN_GUIDE",
+    'CHROME_PEN_GUIDE',
     schemaV2.chromeLayout.penGuideRecord,
   );
 
@@ -779,7 +796,7 @@ ${coreOffsetEntries}
 
 // View constants shared with the Rust core (zoom ladder + LOD thresholds).
 // Drift-guarded against src/core/lod.ts + src/config.ts by deltaLayoutV2.test.ts.
-export const ZOOM_LADDER = [${vc.zoomLadder.join(", ")}] as const;
+export const ZOOM_LADDER = [${vc.zoomLadder.join(', ')}] as const;
 export const LOD_SHADOWS = ${vc.lodShadows};
 export const LOD_SOLID_FILLS = ${vc.lodSolidFills};
 export const LOD_HIDE_TEXT = ${vc.lodHideText};
@@ -789,70 +806,73 @@ export const LOD_MIN_LABEL = ${vc.lodMinLabel};
 
 /** `items` is emitted after the generated layout and before its tests, so the
  *  test module stays last in the file. */
-function emitRustV2(items = ""): string {
+function emitRustV2(items = ''): string {
   const positionOffsetConsts = positionV2.fields
-    .map((f) => `pub const POSITION_OFFSET_${upperSnake(f.name)}: usize = ${f.offset};`)
-    .join("\n");
-  const coreOffsetConsts = upsertCoreV2.fields
     .map(
       (f) =>
-        `pub const OFFSET_${f.name.toUpperCase()}: usize = ${f.offset};`,
+        `pub const POSITION_OFFSET_${upperSnake(f.name)}: usize = ${f.offset};`,
     )
-    .join("\n");
+    .join('\n');
+  const coreOffsetConsts = upsertCoreV2.fields
+    .map(
+      (f) => `pub const OFFSET_${f.name.toUpperCase()}: usize = ${f.offset};`,
+    )
+    .join('\n');
 
   const opConsts = Object.entries(schemaV2.ops)
     .map(([k, v]) => `pub const OP_${k}: u8 = ${v};`)
-    .join("\n");
+    .join('\n');
 
-  const headerFlagConsts = rustFlagConsts("HEADER", schemaV2.header);
-  const coreFlagConsts = rustFlagConsts("CORE", schemaV2.upsertCore);
-  const radialFlagConsts = rustFlagConsts("RADIAL", schemaV2.radialRecord);
+  const headerFlagConsts = rustFlagConsts('HEADER', schemaV2.header);
+  const coreFlagConsts = rustFlagConsts('CORE', schemaV2.upsertCore);
+  const radialFlagConsts = rustFlagConsts('RADIAL', schemaV2.radialRecord);
   const radialOffsetConsts = radialRecord.fields
     .map(
       (f) =>
         `pub const RADIAL_OFFSET_${upperSnake(f.name)}: usize = ${f.offset};`,
     )
-    .join("\n");
+    .join('\n');
   const instanceOverrideHeaderOffsetConsts = instanceOverrideHeader.fields
     .map(
       (f) =>
         `pub const INSTANCE_OVERRIDE_HEADER_OFFSET_${upperSnake(f.name)}: usize = ${f.offset};`,
     )
-    .join("\n");
+    .join('\n');
   const instanceOverrideRecordOffsetConsts = instanceOverrideRecord.fields
     .map(
       (f) =>
         `pub const INSTANCE_OVERRIDE_RECORD_OFFSET_${upperSnake(f.name)}: usize = ${f.offset};`,
     )
-    .join("\n");
+    .join('\n');
   const instanceOverrideCoreFlagConsts = rustFlagConsts(
-    "INSTANCE_OVERRIDE_CORE",
+    'INSTANCE_OVERRIDE_CORE',
     schemaV2.instanceOverrideRecord,
   );
 
   const magicLiteral = magicBytesV2
     .map((b) => `0x${b.toString(16)}`)
-    .join(", ");
+    .join(', ');
   const vc = schemaV2.viewConstants;
-  const ladder = vc.zoomLadder.map(rustF32).join(", ");
+  const ladder = vc.zoomLadder.map(rustF32).join(', ');
 
   const textContainerOffsetConsts = textContainerHeader.fields
     .map(
       (f) =>
         `pub const TEXT_CONTAINER_OFFSET_${f.name.toUpperCase()}: usize = ${f.offset};`,
     )
-    .join("\n");
+    .join('\n');
   const textParagraphOffsetConsts = textParagraphHeader.fields
     .map(
       (f) =>
         `pub const TEXT_PARAGRAPH_OFFSET_${f.name.toUpperCase()}: usize = ${f.offset};`,
     )
-    .join("\n");
+    .join('\n');
   const textSpanOffsetConsts = textSpanRecord.fields
     .map(
-      (f) => `pub const TEXT_SPAN_OFFSET_${f.name.toUpperCase()}: usize = ${f.offset};`,
+      (f) =>
+        `pub const TEXT_SPAN_OFFSET_${f.name.toUpperCase()}: usize = ${f.offset};`,
     )
-    .join("\n");
+    .join('\n');
 
   const chromeOffsetConsts = (
     prefix: string,
@@ -863,83 +883,104 @@ function emitRustV2(items = ""): string {
         (f) =>
           `pub const CHROME_${prefix}_OFFSET_${f.name.toUpperCase()}: usize = ${f.offset};`,
       )
-      .join("\n");
-  const chromeHeaderOffsetConsts = chromeOffsetConsts("HEADER", chromeHeader);
+      .join('\n');
+  const chromeHeaderOffsetConsts = chromeOffsetConsts('HEADER', chromeHeader);
   const chromeSelectionOffsetConsts = chromeOffsetConsts(
-    "SELECTION",
+    'SELECTION',
     chromeSelectionRecord,
   );
-  const chromeSnapContactOffsetConsts = chromeOffsetConsts("SNAP_CONTACT", chromeSnapContactRecord);
+  const chromeSnapContactOffsetConsts = chromeOffsetConsts(
+    'SNAP_CONTACT',
+    chromeSnapContactRecord,
+  );
   const chromeSnapLineOffsetConsts = chromeOffsetConsts(
-    "SNAP_LINE",
+    'SNAP_LINE',
     chromeSnapLineRecord,
   );
-  const chromeMarqueeOffsetConsts = chromeOffsetConsts("MARQUEE", chromeMarqueeRect);
-  const chromeFocusDimOffsetConsts = chromeOffsetConsts("FOCUS_DIM", chromeFocusDimRecord);
+  const chromeMarqueeOffsetConsts = chromeOffsetConsts(
+    'MARQUEE',
+    chromeMarqueeRect,
+  );
+  const chromeFocusDimOffsetConsts = chromeOffsetConsts(
+    'FOCUS_DIM',
+    chromeFocusDimRecord,
+  );
   const chromeHoverVertexOffsetConsts = chromeOffsetConsts(
-    "HOVER_VERTEX",
+    'HOVER_VERTEX',
     chromeHoverVertexRecord,
   );
-  const chromeLabelOffsetConsts = chromeOffsetConsts("LABEL", chromeLabelRecord);
-  const chromeCursorOffsetConsts = chromeOffsetConsts("CURSOR", chromeCursorRecord);
+  const chromeLabelOffsetConsts = chromeOffsetConsts(
+    'LABEL',
+    chromeLabelRecord,
+  );
+  const chromeCursorOffsetConsts = chromeOffsetConsts(
+    'CURSOR',
+    chromeCursorRecord,
+  );
   const chromeCornerHandleOffsetConsts = chromeOffsetConsts(
-    "CORNER_HANDLE",
+    'CORNER_HANDLE',
     chromeCornerHandleRecord,
   );
   const chromePathVertexOffsetConsts = chromeOffsetConsts(
-    "PATH_VERTEX",
+    'PATH_VERTEX',
     chromePathVertexRecord,
   );
   const chromeMeasureLineOffsetConsts = chromeOffsetConsts(
-    "MEASURE_LINE",
+    'MEASURE_LINE',
     chromeMeasureLineRecord,
   );
   const chromeRemoteSelectionOffsetConsts = chromeOffsetConsts(
-    "REMOTE_SELECTION",
+    'REMOTE_SELECTION',
     chromeRemoteSelectionRecord,
   );
   const chromePenGuideOffsetConsts = chromeOffsetConsts(
-    "PEN_GUIDE",
+    'PEN_GUIDE',
     chromePenGuideRecord,
   );
   const chromeLayoutGridOffsetConsts = chromeOffsetConsts(
-    "LAYOUT_GRID",
+    'LAYOUT_GRID',
     chromeLayoutGridRecord,
   );
   const chromeComponentSetOutlineOffsetConsts = chromeOffsetConsts(
-    "COMPONENT_SET_OUTLINE",
+    'COMPONENT_SET_OUTLINE',
     chromeComponentSetOutlineRecord,
   );
 
-  const chromeSceneRevealOffsetConsts = chromeOffsetConsts("SCENE_REVEAL", chromeSceneRevealRecord);
-  const chromeAutoLayoutMarkOffsetConsts = chromeOffsetConsts("AUTO_LAYOUT_MARK", chromeAutoLayoutMarkRecord);
+  const chromeSceneRevealOffsetConsts = chromeOffsetConsts(
+    'SCENE_REVEAL',
+    chromeSceneRevealRecord,
+  );
+  const chromeAutoLayoutMarkOffsetConsts = chromeOffsetConsts(
+    'AUTO_LAYOUT_MARK',
+    chromeAutoLayoutMarkRecord,
+  );
 
   const chromeHeaderFlagConsts = rustFlagConsts(
-    "CHROME_HEADER",
+    'CHROME_HEADER',
     schemaV2.chromeLayout.chromeHeader,
   );
   const chromeSelectionFlagConsts = rustFlagConsts(
-    "CHROME_SELECTION",
+    'CHROME_SELECTION',
     schemaV2.chromeLayout.selectionRecord,
   );
   const chromeLabelFlagConsts = rustFlagConsts(
-    "CHROME_LABEL",
+    'CHROME_LABEL',
     schemaV2.chromeLayout.labelRecord,
   );
   const chromeHoverVertexFlagConsts = rustFlagConsts(
-    "CHROME_HOVER_VERTEX",
+    'CHROME_HOVER_VERTEX',
     schemaV2.chromeLayout.hoverVertexRecord,
   );
   const chromePathVertexFlagConsts = rustFlagConsts(
-    "CHROME_PATH_VERTEX",
+    'CHROME_PATH_VERTEX',
     schemaV2.chromeLayout.pathVertexRecord,
   );
   const chromeMeasureLineFlagConsts = rustFlagConsts(
-    "CHROME_MEASURE_LINE",
+    'CHROME_MEASURE_LINE',
     schemaV2.chromeLayout.measureLineRecord,
   );
   const chromePenGuideFlagConsts = rustFlagConsts(
-    "CHROME_PEN_GUIDE",
+    'CHROME_PEN_GUIDE',
     schemaV2.chromeLayout.penGuideRecord,
   );
 
@@ -974,50 +1015,50 @@ ${instanceOverrideCoreFlagConsts}
 
 ${opConsts}
 
-${rustDictConsts("KIND", schemaV2.kinds, "u8")}
+${rustDictConsts('KIND', schemaV2.kinds, 'u8')}
 
-${rustDictConsts("PAINT", schemaV2.paintTypes, "u8")}
+${rustDictConsts('PAINT', schemaV2.paintTypes, 'u8')}
 
-${rustDictConsts("EFFECT", schemaV2.effectTypes, "u8")}
+${rustDictConsts('EFFECT', schemaV2.effectTypes, 'u8')}
 
-${rustDictConsts("BLEND", schemaV2.blendModes, "u8")}
+${rustDictConsts('BLEND', schemaV2.blendModes, 'u8')}
 
 // UPSERT v2 sectionMask bits — which variable sections follow the CORE block.
-${rustDictConsts("SECTION_BIT", schemaV2.sectionBits, "u16")}
+${rustDictConsts('SECTION_BIT', schemaV2.sectionBits, 'u16')}
 
 // Section sub-enums (stroke alignment, endpoints, path vertex types, fill
 // rules, image fits) — shared with the TS writer through this one schema.
-${rustDictConsts("STROKE_POSITION", schemaV2.strokePositions, "u8")}
+${rustDictConsts('STROKE_POSITION', schemaV2.strokePositions, 'u8')}
 
-${rustDictConsts("STROKE_CAP", schemaV2.strokeCaps, "u8")}
+${rustDictConsts('STROKE_CAP', schemaV2.strokeCaps, 'u8')}
 
-${rustDictConsts("ENDPOINT", schemaV2.endpoints, "u8")}
+${rustDictConsts('ENDPOINT', schemaV2.endpoints, 'u8')}
 
-${rustDictConsts("VERTEX", schemaV2.vertexTypes, "u8")}
+${rustDictConsts('VERTEX', schemaV2.vertexTypes, 'u8')}
 
-${rustDictConsts("FILL_RULE", schemaV2.fillRules, "u8")}
+${rustDictConsts('FILL_RULE', schemaV2.fillRules, 'u8')}
 
-${rustDictConsts("IMAGE_FIT", schemaV2.imageFits, "u8")}
+${rustDictConsts('IMAGE_FIT', schemaV2.imageFits, 'u8')}
 
 // TEXT section sub-enums (mirror the engine text-schema unions). Shared with
 // the TS writer through this one schema.
-${rustDictConsts("TEXT_ALIGN", schemaV2.textAligns, "u8")}
+${rustDictConsts('TEXT_ALIGN', schemaV2.textAligns, 'u8')}
 
-${rustDictConsts("TEXT_CASE", schemaV2.textCases, "u8")}
+${rustDictConsts('TEXT_CASE', schemaV2.textCases, 'u8')}
 
-${rustDictConsts("TEXT_DECORATION", schemaV2.textDecorations, "u8")}
+${rustDictConsts('TEXT_DECORATION', schemaV2.textDecorations, 'u8')}
 
-${rustDictConsts("LINE_HEIGHT_UNIT", schemaV2.lineHeightUnits, "u8")}
+${rustDictConsts('LINE_HEIGHT_UNIT', schemaV2.lineHeightUnits, 'u8')}
 
-${rustDictConsts("LETTER_SPACING_UNIT", schemaV2.letterSpacingUnits, "u8")}
+${rustDictConsts('LETTER_SPACING_UNIT', schemaV2.letterSpacingUnits, 'u8')}
 
-${rustDictConsts("VERTICAL_ALIGN", schemaV2.verticalAligns, "u8")}
+${rustDictConsts('VERTICAL_ALIGN', schemaV2.verticalAligns, 'u8')}
 
-${rustDictConsts("TEXT_TRUNCATION", schemaV2.textTruncations, "u8")}
+${rustDictConsts('TEXT_TRUNCATION', schemaV2.textTruncations, 'u8')}
 
-${rustDictConsts("AUTO_RESIZE", schemaV2.autoResizeModes, "u8")}
+${rustDictConsts('AUTO_RESIZE', schemaV2.autoResizeModes, 'u8')}
 
-${rustDictConsts("LIST_STYLE", schemaV2.listStyles, "u8")}
+${rustDictConsts('LIST_STYLE', schemaV2.listStyles, 'u8')}
 
 // TEXT section fixed-record sizes + field offsets. The section is a container
 // header, then paragraphCount paragraphs (each a header + spanCount spans),
@@ -1034,15 +1075,15 @@ ${textSpanOffsetConsts}
 
 // CHROME channel enums (mirror the renderer chrome theme + snap axes). Shared
 // with the TS writer through this one schema.
-${rustDictConsts("CHROME_THEME", schemaV2.chromeTheme, "u8")}
+${rustDictConsts('CHROME_THEME', schemaV2.chromeTheme, 'u8')}
 
-${rustDictConsts("SNAP_AXIS", schemaV2.snapAxes, "u8")}
+${rustDictConsts('SNAP_AXIS', schemaV2.snapAxes, 'u8')}
 
 // Where a chrome label sits along its edge.
-${rustDictConsts("CHROME_LABEL_ALIGN", schemaV2.chromeLabelAlign, "u8")}
+${rustDictConsts('CHROME_LABEL_ALIGN', schemaV2.chromeLabelAlign, 'u8')}
 
 // How a chrome label is drawn: plain glyphs, or glyphs inside a bordered pill.
-${rustDictConsts("CHROME_LABEL_STYLE", schemaV2.chromeLabelStyle, "u8")}
+${rustDictConsts('CHROME_LABEL_STYLE', schemaV2.chromeLabelStyle, 'u8')}
 
 // CHROME channel fixed-record sizes + field offsets. The channel is a header,
 // then selectionCount selection records, snapLineCount snap-line records, an
@@ -1056,8 +1097,8 @@ ${rustDictConsts("CHROME_LABEL_STYLE", schemaV2.chromeLabelStyle, "u8")}
 // componentSetOutlineCount Component Set outline records, auto-layout mark records, then ONE trailing
 // UTF-8 blob the label/cursor records index into by *ByteLen. Every record group
 // after the cursors carries no blob content and sits before that trailing blob.
-${rustDictConsts("CHROME_AUTO_LAYOUT_MARK_KIND", schemaV2.chromeAutoLayoutMarkKind, "u8")}
-${rustDictConsts("CHROME_AUTO_LAYOUT_MARK_STATE", schemaV2.chromeAutoLayoutMarkState, "u8")}
+${rustDictConsts('CHROME_AUTO_LAYOUT_MARK_KIND', schemaV2.chromeAutoLayoutMarkKind, 'u8')}
+${rustDictConsts('CHROME_AUTO_LAYOUT_MARK_STATE', schemaV2.chromeAutoLayoutMarkState, 'u8')}
 pub const CHROME_SCENE_REVEAL_RECORD_SIZE: usize = ${CHROME_SCENE_REVEAL_RECORD_SIZE};
 ${chromeSceneRevealOffsetConsts}
 pub const CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE: usize = ${CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE};
@@ -1120,7 +1161,7 @@ ${chromeMeasureLineFlagConsts}
 ${chromePenGuideFlagConsts}
 
 // PATH vertex handleFlags bits (handleIn / handleOut present).
-${rustDictConsts("HANDLE_FLAG", schemaV2.handleFlags, "u8")}
+${rustDictConsts('HANDLE_FLAG', schemaV2.handleFlags, 'u8')}
 
 // Flag-mask bits, derived from the schema's \`bits\` declarations (1 << index).
 ${headerFlagConsts}
@@ -1339,34 +1380,41 @@ mod tests {
 
 function writeGenerated(path: string, contents: string): void {
   mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, contents, "utf-8");
+  writeFileSync(path, contents, 'utf-8');
 }
 
-writeGenerated(tsV2Out, emitTsV2() + emitAnimationLayout("ts"));
-writeGenerated(rustV2Out, emitRustV2(emitAnimationLayout("rs")));
+writeGenerated(tsV2Out, emitTsV2() + emitAnimationLayout('ts'));
+writeGenerated(rustV2Out, emitRustV2(emitAnimationLayout('rs')));
 
 console.log(`generated ${tsV2Out}`);
 console.log(`generated ${rustV2Out}`);
 
-function emitAnimationLayout(language: "ts" | "rs"): string {
-  const constant = (name: string, value: number, type = "usize") => language === "ts"
-    ? `export const ${name} = ${value};`
-    : `pub const ${name}: ${type} = ${value};`;
-  const lines = ["\n// Immutable animation resource protocol.",
-    constant("ANIMATION_VERSION", schemaV2.animationVersion, "u32"),
-    constant("ANIMATION_MAGIC", schemaV2.animationMagic, "u32")];
+function emitAnimationLayout(language: 'ts' | 'rs'): string {
+  const constant = (name: string, value: number, type = 'usize') =>
+    language === 'ts'
+      ? `export const ${name} = ${value};`
+      : `pub const ${name}: ${type} = ${value};`;
+  const lines = [
+    '\n// Immutable animation resource protocol.',
+    constant('ANIMATION_VERSION', schemaV2.animationVersion, 'u32'),
+    constant('ANIMATION_MAGIC', schemaV2.animationMagic, 'u32'),
+  ];
   for (const [name, value] of Object.entries(schemaV2.animationLimits))
     lines.push(constant(`ANIMATION_MAX_${name}`, value));
   for (const [name, value] of Object.entries(schemaV2.animationInstanceFlags))
-    lines.push(constant(`ANIMATION_INSTANCE_FLAG_${upperSnake(name)}`, value, "u32"));
+    lines.push(
+      constant(`ANIMATION_INSTANCE_FLAG_${upperSnake(name)}`, value, 'u32'),
+    );
   for (const [name, value] of Object.entries(schemaV2.animationEasing))
-    lines.push(constant(`ANIMATION_EASING_${upperSnake(name)}`, value, "u32"));
+    lines.push(constant(`ANIMATION_EASING_${upperSnake(name)}`, value, 'u32'));
   for (const [name, fields] of Object.entries(schemaV2.animationLayout)) {
     const record = layout(fields);
     const prefix = `ANIMATION_${upperSnake(name)}`;
     lines.push(constant(`${prefix}_SIZE`, record.size));
     for (const field of record.fields)
-      lines.push(constant(`${prefix}_OFFSET_${upperSnake(field.name)}`, field.offset));
+      lines.push(
+        constant(`${prefix}_OFFSET_${upperSnake(field.name)}`, field.offset),
+      );
   }
-  return lines.join("\n") + "\n";
+  return lines.join('\n') + '\n';
 }

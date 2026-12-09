@@ -1,8 +1,17 @@
 import { describe, it, expect } from 'vitest';
-import { computeSsim, type RgbaFrame } from '@repo/renderer/render-core/instrumentation/ssim';
+import {
+  computeSsim,
+  type RgbaFrame,
+} from '@repo/renderer/render-core/instrumentation/ssim';
 
 /** Build a solid-color opaque RGBA frame. */
-function solidFrame(width: number, height: number, r: number, g: number, b: number): RgbaFrame {
+function solidFrame(
+  width: number,
+  height: number,
+  r: number,
+  g: number,
+  b: number,
+): RgbaFrame {
   const data = new Uint8ClampedArray(width * height * 4);
   for (let o = 0; o < data.length; o += 4) {
     data[o] = r;
@@ -14,7 +23,14 @@ function solidFrame(width: number, height: number, r: number, g: number, b: numb
 }
 
 /** Paint an opaque rect into a frame (top-left origin). */
-function paintRect(frame: RgbaFrame, rx: number, ry: number, rw: number, rh: number, gray: number): void {
+function paintRect(
+  frame: RgbaFrame,
+  rx: number,
+  ry: number,
+  rw: number,
+  rh: number,
+  gray: number,
+): void {
   const { data, width } = frame;
   for (let y = ry; y < ry + rh; y++) {
     for (let x = rx; x < rx + rw; x++) {

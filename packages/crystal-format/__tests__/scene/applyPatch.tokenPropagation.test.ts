@@ -47,7 +47,12 @@ async function open(workspaceId: string) {
   const graph = doc.getPages()[0]!.sceneGraph;
   graph.batchUpdate(() => {
     for (let index = 0; index < BULK + EXTRA; index++) {
-      const source = index === 0 ? '2rem' : index <= EXTRA ? '{extra.0}' : `{space.${index % 20}}`;
+      const source =
+        index === 0
+          ? '2rem'
+          : index <= EXTRA
+            ? '{extra.0}'
+            : `{space.${index % 20}}`;
       const node = createTestNode('rect', {
         valueSources: { sources: { 'transform:width': { source } } },
       });
@@ -74,7 +79,11 @@ describe('applyPatch Token propagation', () => {
           op: 'token',
           action: 'set',
           setId: 'space',
-          token: { path: 'space.6', type: 'number', value: { type: 'number', source: '60' } },
+          token: {
+            path: 'space.6',
+            type: 'number',
+            value: { type: 'number', source: '60' },
+          },
         },
       ],
       { label: 'Agent', authority: { kind: 'agent' } },
@@ -82,13 +91,17 @@ describe('applyPatch Token propagation', () => {
     expect(result.rejected).toEqual([]);
     expect(graph.getNode('n6')?.components.transform.width).toBe(60);
     // `extra` paths and `space.6` consumers, never the whole document.
-    expect(reads.mock.calls.length).toBeLessThanOrEqual(2 * (EXTRA + BULK / 20 + 1));
+    expect(reads.mock.calls.length).toBeLessThanOrEqual(
+      2 * (EXTRA + BULK / 20 + 1),
+    );
   });
 
   it('re-resolves every consumer when the base font size changes', async () => {
     const graph = await open('patch-base-font');
     expect(graph.getNode('n0')?.components.transform.width).toBe(32);
-    const result = await applyPatch(doc, [{ op: 'baseFontSize', value: 20 }], { label: 'Agent' });
+    const result = await applyPatch(doc, [{ op: 'baseFontSize', value: 20 }], {
+      label: 'Agent',
+    });
     expect(result.rejected).toEqual([]);
     expect(graph.getNode('n0')?.components.transform.width).toBe(40);
   });

@@ -28,9 +28,13 @@ export function useCanvasPreferences(): {
   setProgramAnimation: (enabled: boolean) => void;
 } {
   const background = useCanvasPreferencesStore((state) => state.background);
-  const setBackground = useCanvasPreferencesStore((state) => state.setBackground);
+  const setBackground = useCanvasPreferencesStore(
+    (state) => state.setBackground,
+  );
   const autocomplete = useCanvasPreferencesStore((state) => state.autocomplete);
-  const setAutocomplete = useCanvasPreferencesStore((state) => state.setAutocomplete);
+  const setAutocomplete = useCanvasPreferencesStore(
+    (state) => state.setAutocomplete,
+  );
   const autocompletePropagation = useCanvasPreferencesStore(
     (state) => state.autocompletePropagation,
   );

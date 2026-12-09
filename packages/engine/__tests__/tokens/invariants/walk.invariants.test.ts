@@ -21,13 +21,10 @@ describe('walk invariants', () => {
     },
   );
 
-  it.prop([arbTokenValue])(
-    'mapSources is deterministic',
-    (v) => {
-      const t = (s: string) => s + '!';
-      expect(mapSources(v, t)).toEqual(mapSources(v, t));
-    },
-  );
+  it.prop([arbTokenValue])('mapSources is deterministic', (v) => {
+    const t = (s: string) => s + '!';
+    expect(mapSources(v, t)).toEqual(mapSources(v, t));
+  });
 
   it.prop([arbTokenValue])(
     'forEachSource and mapSources visit the same source strings',

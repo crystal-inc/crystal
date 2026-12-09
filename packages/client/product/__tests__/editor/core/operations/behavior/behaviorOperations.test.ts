@@ -92,16 +92,25 @@ describe('behavior operations', () => {
   });
 
   it('removes a broken navigation only while its displayed target is still missing', async () => {
-    const entry = createBehaviorEntry({ kind: 'navigate', navigate: { frameId: 'target' } });
+    const entry = createBehaviorEntry({
+      kind: 'navigate',
+      navigate: { frameId: 'target' },
+    });
     graph.updateComponent('r', 'behavior', { entries: [entry] });
     const input = {
       nodeId: 'r',
       entryId: entry.id,
-      expectedWarning: { kind: 'missing-navigate-target', frameId: 'target' } as const,
+      expectedWarning: {
+        kind: 'missing-navigate-target',
+        frameId: 'target',
+      } as const,
     };
     graph.addNode({ ...createTestNode('frame'), id: 'target' });
     const before = doc.undo.undoStackLength;
-    expect(await removeBehaviorEntry(input)).toMatchObject({ ok: false, error: { code: 'changed-warning' } });
+    expect(await removeBehaviorEntry(input)).toMatchObject({
+      ok: false,
+      error: { code: 'changed-warning' },
+    });
     expect(entriesOf('r')).toMatchObject([{ id: entry.id }]);
     expect(doc.undo.undoStackLength).toBe(before);
     graph.removeNode('target');
@@ -111,7 +120,10 @@ describe('behavior operations', () => {
 
   it('refuses a slice with the engine decision and writes nothing', async () => {
     const result = await addBehaviorEntry({ nodeId: 'slice' });
-    expect(result).toMatchObject({ ok: false, error: { code: 'not-editable' } });
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: 'not-editable' },
+    });
     expect(graph.getNode('slice')!.components).not.toHaveProperty('behavior');
   });
 });

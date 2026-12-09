@@ -182,7 +182,9 @@ function locate(
     path.push(segmentOf(element));
     if (isBodyType(element)) return { kind: 'body', path };
   }
-  return isBodyType(current) ? { kind: 'body', path } : { kind: 'entity', path };
+  return isBodyType(current)
+    ? { kind: 'body', path }
+    : { kind: 'entity', path };
 }
 
 function insertionsOf(transaction: Y.Transaction): DeleteSet {
@@ -204,7 +206,9 @@ export function copyDeleteSet(ds: DeleteSet): DeleteSet {
   ds.clients.forEach((ranges: unknown, client: number) => {
     copy.clients.set(
       client,
-      (ranges as DeleteRange[]).map(({ clock, len }) => ({ clock, len }) as never),
+      (ranges as DeleteRange[]).map(
+        ({ clock, len }) => ({ clock, len }) as never,
+      ),
     );
   });
   return copy;
@@ -231,7 +235,8 @@ function subtractDeleteSet(ds: DeleteSet, minus: DeleteSet): DeleteSet {
       for (const cut of removed) {
         const cutEnd = cut.clock + cut.len;
         if (cutEnd <= start || cut.clock >= end) continue;
-        if (cut.clock > start) out.push({ clock: start, len: cut.clock - start });
+        if (cut.clock > start)
+          out.push({ clock: start, len: cut.clock - start });
         start = Math.max(start, cutEnd);
         if (start >= end) break;
       }
@@ -268,7 +273,8 @@ function carrierChangeIn(
   for (let item = carrier._start; item !== null; item = item.right) {
     if (item.deleted || !createdIn(item, transaction)) continue;
     for (const entry of item.content.getContent())
-      if (entry instanceof Uint8Array) changes.push(textBodyChangeOfUpdate(entry));
+      if (entry instanceof Uint8Array)
+        changes.push(textBodyChangeOfUpdate(entry));
   }
   if (changes.length === 0) return null;
   return (changes.length === 1
@@ -289,13 +295,25 @@ function pushValueSteps(
   const beforeValue = before && !beforeType ? itemValue(before) : ABSENT;
   const afterValue = after && !afterType ? itemValue(after) : ABSENT;
   if (!beforeType && !afterType) {
-    steps.push({ kind: 'property', entity, key, before: beforeValue, after: afterValue });
+    steps.push({
+      kind: 'property',
+      entity,
+      key,
+      before: beforeValue,
+      after: afterValue,
+    });
     return;
   }
   // A key that swaps a plain value for a nested entity (or back) is a
   // property change and a lifecycle change, ordered so either inverts cleanly.
   if (beforeValue !== ABSENT)
-    steps.push({ kind: 'property', entity, key, before: beforeValue, after: ABSENT });
+    steps.push({
+      kind: 'property',
+      entity,
+      key,
+      before: beforeValue,
+      after: ABSENT,
+    });
   steps.push({
     kind: 'lifecycle',
     entity: [...entity, key],
@@ -303,7 +321,13 @@ function pushValueSteps(
     after: afterType ? asInstance(after!, null) : null,
   });
   if (afterValue !== ABSENT)
-    steps.push({ kind: 'property', entity, key, before: ABSENT, after: afterValue });
+    steps.push({
+      kind: 'property',
+      entity,
+      key,
+      before: ABSENT,
+      after: afterValue,
+    });
 }
 
 function pushListSteps(
@@ -408,7 +432,9 @@ function forEachStructIn(
   visit: (struct: Y.Item | Y.GC, start: number, end: number) => boolean | void,
 ): boolean {
   for (const [client, ranges] of ds.clients as Map<number, DeleteRange[]>) {
-    const structs = store.clients.get(client) as Array<Y.Item | Y.GC> | undefined;
+    const structs = store.clients.get(client) as
+      | Array<Y.Item | Y.GC>
+      | undefined;
     if (!structs || structs.length === 0) continue;
     const last = structs[structs.length - 1]!;
     const limit = last.id.clock + last.length;
@@ -495,7 +521,10 @@ class YjsDeletionRetainer {
       const parentItem = parent._item;
       if (
         !(struct.content instanceof Y.ContentType) &&
-        !(parentItem !== null && Y.isDeleted(transaction.deleteSet, parentItem.id)) &&
+        !(
+          parentItem !== null &&
+          Y.isDeleted(transaction.deleteSet, parentItem.id)
+        ) &&
         !isInBody(parent)
       )
         return;
@@ -507,7 +536,12 @@ class YjsDeletionRetainer {
         previous.clock + previous.len === struct.id.clock
       )
         previous.len += struct.length;
-      else own.push({ client: struct.id.client, clock: struct.id.clock, len: struct.length });
+      else
+        own.push({
+          client: struct.id.client,
+          clock: struct.id.clock,
+          len: struct.length,
+        });
       // Live ancestors: an ancestor deleted here is itself one of ours.
       let ancestor: Y.Item | null = parentItem;
       while (
@@ -517,12 +551,17 @@ class YjsDeletionRetainer {
       ) {
         ancestors.add(ancestor);
         ancestor =
-          ancestor.parent instanceof Y.AbstractType ? ancestor.parent._item : null;
+          ancestor.parent instanceof Y.AbstractType
+            ? ancestor.parent._item
+            : null;
       }
     });
     if (own.length === 0) return undefined;
     for (const ancestor of ancestors) {
-      this.ancestorRefs.set(ancestor, (this.ancestorRefs.get(ancestor) ?? 0) + 1);
+      this.ancestorRefs.set(
+        ancestor,
+        (this.ancestorRefs.get(ancestor) ?? 0) + 1,
+      );
       ancestor.keep = true;
     }
     const deletions = Y.createDeleteSet();
@@ -597,7 +636,9 @@ class YjsDeletionRetainer {
             struct.gc(store, false);
         });
     };
-    if ((this.ydoc as unknown as { _transaction: unknown })._transaction === null) {
+    if (
+      (this.ydoc as unknown as { _transaction: unknown })._transaction === null
+    ) {
       run();
       return;
     }
@@ -774,7 +815,9 @@ export class YjsHistoryTarget implements HistoryTarget {
       noteRestoredWrite(this.ydoc, restoring, original);
   }
 
-  currentInstance(entity: HistoryEntityPath): EntityInstance | null | Unresolved {
+  currentInstance(
+    entity: HistoryEntityPath,
+  ): EntityInstance | null | Unresolved {
     const parent = this.resolve(entity.slice(0, -1));
     if (parent === null) return UNRESOLVED;
     const found = this.child(parent, entity[entity.length - 1]!);

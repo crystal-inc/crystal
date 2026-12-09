@@ -23,13 +23,24 @@ const SEED_INSTANCE = {
 describe('set-component-property op — construction, validation, dump', () => {
   it('componentPropertyOp builds the discriminated op (route factory)', () => {
     const op = componentPropertyOp(nodeId('inst'), 'cpd:show', false);
-    expect(op).toEqual({ kind: 'set-component-property', ref: nodeId('inst'), defId: 'cpd:show', value: false });
+    expect(op).toEqual({
+      kind: 'set-component-property',
+      ref: nodeId('inst'),
+      defId: 'cpd:show',
+      value: false,
+    });
   });
 
   it('validateOps accepts a well-formed op and rejects malformed defId / value', () => {
-    expect(() => validateOps([componentPropertyOp(nodeId('n'), 'cpd:x', 'Large')])).not.toThrow();
+    expect(() =>
+      validateOps([componentPropertyOp(nodeId('n'), 'cpd:x', 'Large')]),
+    ).not.toThrow();
 
-    const badDefId = { kind: 'set-component-property', ref: nodeId('n'), value: true } as unknown as Operation;
+    const badDefId = {
+      kind: 'set-component-property',
+      ref: nodeId('n'),
+      value: true,
+    } as unknown as Operation;
     expect(() => validateOps([badDefId])).toThrow(InvalidOpError);
 
     const badValue = {
@@ -42,7 +53,9 @@ describe('set-component-property op — construction, validation, dump', () => {
   });
 
   it('dumpOps summarizes the op (kind + ref + defId=value)', () => {
-    const line = dumpOps([componentPropertyOp(nodeId('inst'), 'cpd:show', true)]);
+    const line = dumpOps([
+      componentPropertyOp(nodeId('inst'), 'cpd:show', true),
+    ]);
     expect(line).toBe('set-component-property inst cpd:show=true');
   });
 });
@@ -53,12 +66,18 @@ describe('set-component-property → crystal adapter (→ setInstanceProperty)',
     fake.seed({ id: 'inst', ...SEED_INSTANCE });
     const universal = createUniversal(createCrystalBackend(fake.surface));
 
-    await universal.edit('Set component property', { hydrate: [nodeId('inst')] }, (tx) => {
-      tx.node(nodeId('inst')).setComponentProperty('cpd:show', false);
-      return nodeId('inst');
-    });
+    await universal.edit(
+      'Set component property',
+      { hydrate: [nodeId('inst')] },
+      (tx) => {
+        tx.node(nodeId('inst')).setComponentProperty('cpd:show', false);
+        return nodeId('inst');
+      },
+    );
 
-    expect(fake.setInstancePropertyCalls).toEqual([{ nodeId: 'inst', defId: 'cpd:show', value: false }]);
+    expect(fake.setInstancePropertyCalls).toEqual([
+      { nodeId: 'inst', defId: 'cpd:show', value: false },
+    ]);
     // It is NOT routed through the ECS-bag `updateComponent` path (separate meaning of "component").
     expect(fake.updateComponentCalls).toHaveLength(0);
   });
@@ -75,7 +94,9 @@ describe('set-component-property → crystal adapter (→ setInstanceProperty)',
 
     expect(fake.nodes).toHaveLength(1);
     const newId = fake.nodes[0]!.id;
-    expect(fake.setInstancePropertyCalls).toEqual([{ nodeId: newId, defId: 'cpd:label', value: 'Submit' }]);
+    expect(fake.setInstancePropertyCalls).toEqual([
+      { nodeId: newId, defId: 'cpd:label', value: 'Submit' },
+    ]);
   });
 });
 

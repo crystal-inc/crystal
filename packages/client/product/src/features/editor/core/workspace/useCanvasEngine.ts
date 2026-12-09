@@ -334,8 +334,8 @@ export function useCanvasEngine(
       live.setProgramAnimation?.(
         useCanvasPreferencesStore.getState().programAnimation,
       );
-      const offProgramAnimation = useCanvasPreferencesStore.subscribe(
-        (state) => live.setProgramAnimation?.(state.programAnimation),
+      const offProgramAnimation = useCanvasPreferencesStore.subscribe((state) =>
+        live.setProgramAnimation?.(state.programAnimation),
       );
 
       return () => {
@@ -411,7 +411,9 @@ export function useCanvasEngine(
             firstPageId: pages[0]?.id,
             hasPage: (pageId) => pages.some((page) => page.id === pageId),
           });
-          return id === undefined ? undefined : { id, first: id === pages[0]?.id };
+          return id === undefined
+            ? undefined
+            : { id, first: id === pages[0]?.id };
         },
         frame: () => {
           const box = canvas.getBoundingClientRect();
@@ -419,8 +421,7 @@ export function useCanvasEngine(
             ? { x: box.x, y: box.y, width: box.width, height: box.height }
             : null;
         },
-        isSettled: () =>
-          !showsLocalPreview(engine?.getLocalScene(), presence),
+        isSettled: () => !showsLocalPreview(engine?.getLocalScene(), presence),
       });
       return recorder.host;
     }

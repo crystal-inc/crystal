@@ -18,12 +18,19 @@ interface ToolbarBarProps {
 /** Toolbar container that uses the floating surface only for default-horizontal layout.
  *  When there's exactly ONE child, padding is dropped so the child's active
  *  state can fill the edge-to-edge legacy pill. */
-export function ToolbarBar({ children, className, style, glass = true }: ToolbarBarProps) {
+export function ToolbarBar({
+  children,
+  className,
+  style,
+  glass = true,
+}: ToolbarBarProps) {
   const { state } = useToolbarContext();
-  const direction = state.orientation === 'horizontal' ? 'flex-row' : 'flex-col';
+  const direction =
+    state.orientation === 'horizontal' ? 'flex-row' : 'flex-col';
   const isSolo = Children.count(children) === 1;
   const isCompact = state.variant === 'compact';
-  const isUnifiedHorizontal = state.orientation === 'horizontal' && state.variant === 'default';
+  const isUnifiedHorizontal =
+    state.orientation === 'horizontal' && state.variant === 'default';
   const layoutClassName = cn(
     direction,
     isSolo ? '!p-0' : isCompact ? '!p-0.5' : undefined,
@@ -33,7 +40,10 @@ export function ToolbarBar({ children, className, style, glass = true }: Toolbar
 
   if (!glass) {
     return (
-      <div className={cn('flex items-center rounded-full p-1', layoutClassName)} style={style}>
+      <div
+        className={cn('flex items-center rounded-full p-1', layoutClassName)}
+        style={style}
+      >
         {children}
       </div>
     );
@@ -55,5 +65,9 @@ export function ToolbarBar({ children, className, style, glass = true }: Toolbar
     );
   }
 
-  return <Pill className={layoutClassName} style={style}>{children}</Pill>;
+  return (
+    <Pill className={layoutClassName} style={style}>
+      {children}
+    </Pill>
+  );
 }

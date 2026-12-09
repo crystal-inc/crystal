@@ -639,14 +639,24 @@ describe('encodeChrome', () => {
       };
       expect(measureChrome(withContacts)).toBe(size + 16);
       const bytes = serializeChrome(withContacts);
-      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-      const at = CHROME_HEADER_SIZE + CHROME_SELECTION_RECORD_SIZE;
-      expect(view.getUint16(at + CHROME_SNAP_LINE_OFFSETS.contactCount, true)).toBe(
-        2,
+      const view = new DataView(
+        bytes.buffer,
+        bytes.byteOffset,
+        bytes.byteLength,
       );
-      expect(view.getFloat32(at + CHROME_SNAP_LINE_OFFSETS.from, true)).toBe(20);
-      expect(view.getFloat32(at + CHROME_SNAP_LINE_RECORD_SIZE, true)).toBe(12.5);
-      expect(view.getFloat32(at + CHROME_SNAP_LINE_RECORD_SIZE + 4, true)).toBe(20);
+      const at = CHROME_HEADER_SIZE + CHROME_SELECTION_RECORD_SIZE;
+      expect(
+        view.getUint16(at + CHROME_SNAP_LINE_OFFSETS.contactCount, true),
+      ).toBe(2);
+      expect(view.getFloat32(at + CHROME_SNAP_LINE_OFFSETS.from, true)).toBe(
+        20,
+      );
+      expect(view.getFloat32(at + CHROME_SNAP_LINE_RECORD_SIZE, true)).toBe(
+        12.5,
+      );
+      expect(view.getFloat32(at + CHROME_SNAP_LINE_RECORD_SIZE + 4, true)).toBe(
+        20,
+      );
       const marquee = at + 2 * CHROME_SNAP_LINE_RECORD_SIZE + 16;
       expect(view.getFloat32(marquee + CHROME_MARQUEE_OFFSETS.x, true)).toBe(5);
     }
@@ -777,9 +787,8 @@ it('writes the shared frame growth clock and unrounded linked quad before the te
 });
 
 it('clamps frame growth to the decoder limit instead of failing the frame', async () => {
-  const { MAX_FRAME_GROWTH_TRACKS } = await import(
-    '../../../src/render-core/animations/types'
-  );
+  const { MAX_FRAME_GROWTH_TRACKS } =
+    await import('../../../src/render-core/animations/types');
   const reveal = (id: number) => ({
     id,
     clip: 1,
@@ -801,7 +810,9 @@ it('clamps frame growth to the decoder limit instead of failing the frame', asyn
     sceneReveals: [
       ...rows.slice(0, MAX_FRAME_GROWTH_TRACKS),
       // Untracked reveals still travel; only their height tracks are dropped.
-      ...rows.slice(MAX_FRAME_GROWTH_TRACKS).map(({ heightTransition: _, ...rest }) => rest),
+      ...rows
+        .slice(MAX_FRAME_GROWTH_TRACKS)
+        .map(({ heightTransition: _, ...rest }) => rest),
     ],
   };
   const view = new DataView(new ArrayBuffer(measureChrome(over)));

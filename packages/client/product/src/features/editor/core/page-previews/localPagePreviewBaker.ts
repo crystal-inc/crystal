@@ -300,7 +300,8 @@ export function localPagePreviewBaker(
           resources.loadWasm(),
           resources.bundledFonts(),
         ]);
-        if (!stopped && worker === target) initialize(target, wasm, bundledFonts);
+        if (!stopped && worker === target)
+          initialize(target, wasm, bundledFonts);
         return;
       }
       case 'needFonts': {

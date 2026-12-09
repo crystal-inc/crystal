@@ -85,7 +85,9 @@ describe('TransformInputs flip buttons', () => {
       doc.undo.stopCapturing();
       const historyBefore = doc.undo.undoStackLength;
       let notifications = 0;
-      const unsubscribe = graph.subscribeAll(() => { notifications += 1; });
+      const unsubscribe = graph.subscribeAll(() => {
+        notifications += 1;
+      });
       try {
         await user.click(screen.getByRole('button', { name: button }));
         await act(async () => awaitWorkspaceActionsIdle(doc));
@@ -121,14 +123,15 @@ describe('TransformInputs flip buttons', () => {
     expect(screen.queryByLabelText('Width')).toBeNull();
     expect(screen.queryByLabelText('Height')).toBeNull();
     expect(screen.queryByRole('checkbox', { name: 'Clip content' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Vertical layout' })).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Vertical layout' }),
+    ).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Rotate 90°' }));
     await act(async () => awaitWorkspaceActionsIdle(doc));
     expect(transformOf(doc, 'only').rotation).toBe(90);
     await act(async () => doc.undo.undoAsync());
     expect(transformOf(doc, 'only')).toEqual(before);
-
 
     await user.click(screen.getByRole('button', { name: 'Flip horizontal' }));
     await act(async () => awaitWorkspaceActionsIdle(doc));

@@ -15,7 +15,9 @@ export interface TransformResult {
  * x/y/width/height pass through unchanged. The web-import format carries no
  * rotation (CSS transforms aren't captured in v1), so rotation is always 0.
  */
-export function convertTransform(rect: WebImportLayerNode['rect']): TransformResult {
+export function convertTransform(
+  rect: WebImportLayerNode['rect'],
+): TransformResult {
   return {
     x: rect.x,
     y: rect.y,

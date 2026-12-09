@@ -57,8 +57,14 @@ export {
 // shallow-frozen ones) are validated on each admission. Entries die with their snapshot.
 const verifiedSnapshots = new WeakMap<object, { digest?: string }>();
 
-function isVerifiedSnapshot(candidate: unknown): candidate is NativeSceneSnapshotV4 {
-  return typeof candidate === 'object' && candidate !== null && verifiedSnapshots.has(candidate);
+function isVerifiedSnapshot(
+  candidate: unknown,
+): candidate is NativeSceneSnapshotV4 {
+  return (
+    typeof candidate === 'object' &&
+    candidate !== null &&
+    verifiedSnapshots.has(candidate)
+  );
 }
 
 function validateAndCloneSnapshot(candidate: unknown): NativeSceneSnapshotV4 {
@@ -156,13 +162,15 @@ function validateAndCloneSnapshot(candidate: unknown): NativeSceneSnapshotV4 {
   // Parent links are single-valued and every non-null parent was validated above.
   // A node unreachable from all detached roots therefore belongs to (or descends from) a cycle.
   const reachable = new Set<string>();
-  visitSceneHierarchy(detached, id => {
+  visitSceneHierarchy(detached, (id) => {
     reachable.add(id);
     return children.get(id);
   });
   if (reachable.size !== byId.size) {
-    const id = [...byId.keys()].find(id => !reachable.has(id));
-    throw new Error(`Scene hierarchy contains a cycle in the ancestry of "${id}"`);
+    const id = [...byId.keys()].find((id) => !reachable.has(id));
+    throw new Error(
+      `Scene hierarchy contains a cycle in the ancestry of "${id}"`,
+    );
   }
 
   const definitionOwners = indexComponentPropertyDefinitionOwners(
@@ -204,25 +212,26 @@ function validateAndCloneSnapshot(candidate: unknown): NativeSceneSnapshotV4 {
       parent?.components.componentSet ? parent.id : target.id,
     );
   };
-  const permitSubtree = (rootId: string): void => visitSceneHierarchy([rootId], id => {
-    if (permitted.has(id)) return;
-    permitted.add(id);
-    const node = byId.get(id)!;
-    for (const ref of referencedNodeIds(
-      node,
-      (candidateId) => byId.get(candidateId),
-      (candidate, definitionId) =>
-        componentPropertyDefinitionOwnerOf(
-          candidate,
-          definitionId,
-          byId,
-          definitionOwners,
-        ),
-    )) {
-      enqueueDependencyRoot(ref);
-    }
-    return children.get(id);
-  });
+  const permitSubtree = (rootId: string): void =>
+    visitSceneHierarchy([rootId], (id) => {
+      if (permitted.has(id)) return;
+      permitted.add(id);
+      const node = byId.get(id)!;
+      for (const ref of referencedNodeIds(
+        node,
+        (candidateId) => byId.get(candidateId),
+        (candidate, definitionId) =>
+          componentPropertyDefinitionOwnerOf(
+            candidate,
+            definitionId,
+            byId,
+            definitionOwners,
+          ),
+      )) {
+        enqueueDependencyRoot(ref);
+      }
+      return children.get(id);
+    });
   let dependencyCursor = 0;
   while (dependencyCursor < dependencyQueue.length) {
     permitSubtree(dependencyQueue[dependencyCursor++]!);
@@ -236,12 +245,13 @@ function validateAndCloneSnapshot(candidate: unknown): NativeSceneSnapshotV4 {
 
   const expected: string[] = [];
   const ordered = new Set<string>();
-  const append = (rootId: string): void => visitSceneHierarchy([rootId], id => {
-    if (ordered.has(id)) return;
-    ordered.add(id);
-    expected.push(id);
-    return children.get(id);
-  });
+  const append = (rootId: string): void =>
+    visitSceneHierarchy([rootId], (id) => {
+      if (ordered.has(id)) return;
+      ordered.add(id);
+      expected.push(id);
+      return children.get(id);
+    });
   for (const id of rootIds as string[]) {
     const root = byId.get(id)!;
     if (root.parentId) {
@@ -313,25 +323,26 @@ export function collectNativeSceneSelectedNodeIds(
     const parent = target.parentId ? byId.get(target.parentId) : undefined;
     pending.push(parent?.components.componentSet ? parent.id : target.id);
   };
-  const includeSubtree = (rootId: string): void => visitSceneHierarchy([rootId], id => {
-    if (included.has(id)) return;
-    included.add(id);
-    const node = byId.get(id)!;
-    for (const ref of referencedNodeIds(
-      node,
-      (candidateId) => byId.get(candidateId),
-      (candidate, definitionId) =>
-        componentPropertyDefinitionOwnerOf(
-          candidate,
-          definitionId,
-          byId,
-          definitionOwners,
-        ),
-    )) {
-      enqueueDependencyRoot(ref);
-    }
-    return children.get(id);
-  });
+  const includeSubtree = (rootId: string): void =>
+    visitSceneHierarchy([rootId], (id) => {
+      if (included.has(id)) return;
+      included.add(id);
+      const node = byId.get(id)!;
+      for (const ref of referencedNodeIds(
+        node,
+        (candidateId) => byId.get(candidateId),
+        (candidate, definitionId) =>
+          componentPropertyDefinitionOwnerOf(
+            candidate,
+            definitionId,
+            byId,
+            definitionOwners,
+          ),
+      )) {
+        enqueueDependencyRoot(ref);
+      }
+      return children.get(id);
+    });
   while (pendingCursor < pending.length) {
     includeSubtree(pending[pendingCursor++]!);
   }
@@ -402,7 +413,7 @@ export function encodeNativeSceneSnapshot(
     return owner ? runtimeNodeToSnapshot(owner, owner.parentId) : undefined;
   };
   const includeSubtree = (rootId: string): void => {
-    visitSceneHierarchy([rootId], id => {
+    visitSceneHierarchy([rootId], (id) => {
       if (included.has(id)) return;
       const runtime = graph.getNode(id);
       if (!runtime) throw new Error(`Missing scene node "${id}"`);
@@ -480,34 +491,35 @@ export function encodeNativeSceneSnapshot(
   const nodes: NativeSceneNodeSnapshot[] = [];
   const portableInstanceRanges = nativeInstanceTextRangeMapper(graph);
   const emitted = new Set<string>();
-  const emit = (rootId: string, rootParentId: string | null): void => visitSceneHierarchy([rootId], id => {
-    const runtime = graph.getNode(id);
-    if (!runtime) throw new Error(`Missing scene node "${id}"`);
-    const parentId = id === rootId ? rootParentId : runtime.parentId;
-    if (
-      selectedRootParentIds.has(id) &&
-      selectedRootParentIds.get(id) !== parentId
-    )
-      return;
-    if (emitted.has(id)) return;
-    emitted.add(id);
-    const properties = portableInstanceRanges(runtime, false);
-    nodes.push(
-      runtimeNodeToSnapshot(
-        properties
-          ? {
-              ...runtime,
-              components: {
-                ...runtime.components,
-                instanceOverrides: { properties },
-              },
-            }
-          : runtime,
-        parentId,
-      ),
-    );
-    return graph.getChildIds(id);
-  });
+  const emit = (rootId: string, rootParentId: string | null): void =>
+    visitSceneHierarchy([rootId], (id) => {
+      const runtime = graph.getNode(id);
+      if (!runtime) throw new Error(`Missing scene node "${id}"`);
+      const parentId = id === rootId ? rootParentId : runtime.parentId;
+      if (
+        selectedRootParentIds.has(id) &&
+        selectedRootParentIds.get(id) !== parentId
+      )
+        return;
+      if (emitted.has(id)) return;
+      emitted.add(id);
+      const properties = portableInstanceRanges(runtime, false);
+      nodes.push(
+        runtimeNodeToSnapshot(
+          properties
+            ? {
+                ...runtime,
+                components: {
+                  ...runtime.components,
+                  instanceOverrides: { properties },
+                },
+              }
+            : runtime,
+          parentId,
+        ),
+      );
+      return graph.getChildIds(id);
+    });
   for (const id of rootIds) {
     const retainedDependencyRootId = retainedDependencyRootIds.get(id);
     if (retainedDependencyRootId) emit(retainedDependencyRootId, null);
@@ -767,7 +779,9 @@ export function canonicalizeNativeSceneSnapshot(input: unknown): string {
 export function hashNativeSceneSnapshot(input: unknown): string {
   const snapshot = validateAndCloneSnapshot(input);
   const verification = verifiedSnapshots.get(snapshot)!;
-  return (verification.digest ??= hashCanonicalJsonValue(nativeSceneSnapshotIdentityValue(snapshot)));
+  return (verification.digest ??= hashCanonicalJsonValue(
+    nativeSceneSnapshotIdentityValue(snapshot),
+  ));
 }
 
 export function parseNativeSceneSnapshot(

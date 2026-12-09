@@ -74,7 +74,9 @@ describe('getNodeRotatedVisualBounds', () => {
 
     const decorated = createNode('rect', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      strokes: { strokes: [makeStroke({ position: 'outside', weight: uniformValue(8) })] },
+      strokes: {
+        strokes: [makeStroke({ position: 'outside', weight: uniformValue(8) })],
+      },
       effects: {
         effects: [
           makeEffect({
@@ -98,7 +100,9 @@ describe('getNodeRotatedVisualBounds', () => {
 
 describe('getEffectPadding', () => {
   it('returns 0 when there are no effects', () => {
-    const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const node = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     expect(getEffectPadding(node)).toBe(0);
   });
 

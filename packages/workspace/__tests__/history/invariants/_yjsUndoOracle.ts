@@ -111,7 +111,9 @@ export class YjsOracleUndo extends Undo {
       const sidecar = this.sidecars.get(item);
       if (!sidecar) return;
       const amendments =
-        event.type === 'undo' ? [...sidecar.amendments].reverse() : sidecar.amendments;
+        event.type === 'undo'
+          ? [...sidecar.amendments].reverse()
+          : sidecar.amendments;
       for (const amendment of amendments) {
         try {
           if (event.type === 'undo') amendment.revert();
@@ -140,12 +142,17 @@ export class YjsOracleUndo extends Undo {
     const item = matches[0]!;
     const existing = this.receiptsByItem.get(item);
     if (existing) return existing;
-    const state = this.sidecars.get(item) ?? { currentItem: item, amendments: [] };
+    const state = this.sidecars.get(item) ?? {
+      currentItem: item,
+      amendments: [],
+    };
     this.sidecars.set(item, state);
     const receipt: HistoryReceipt = Object.freeze({
       amend: (amendment: HistoryAmendment) => {
         if (!this.manager.undoStack.includes(state.currentItem))
-          throw new Error('History receipt does not refer to an applied undo item');
+          throw new Error(
+            'History receipt does not refer to an applied undo item',
+          );
         const effect = {
           apply: () => runUntracked(amendment.apply),
           revert: () => runUntracked(amendment.revert),
@@ -198,7 +205,10 @@ export class YjsOracleUndo extends Undo {
     return this.action;
   }
 
-  override recordLocalEffect(effect: LocalHistoryEffect, origin: unknown): void {
+  override recordLocalEffect(
+    effect: LocalHistoryEffect,
+    origin: unknown,
+  ): void {
     const internals = this.manager as unknown as Internals;
     const stack = this.manager.undoStack;
     const scope = this.scope;
@@ -206,7 +216,8 @@ export class YjsOracleUndo extends Undo {
     const top = stack[stack.length - 1];
     const joinsTop = scope
       ? stack.length > scope.baselineUndoLength
-      : internals.lastChange > 0 && now - internals.lastChange < internals.captureTimeout;
+      : internals.lastChange > 0 &&
+        now - internals.lastChange < internals.captureTimeout;
     if (top && joinsTop) {
       this.attach(top, effect);
       return;
@@ -221,7 +232,8 @@ export class YjsOracleUndo extends Undo {
 
   private attach(item: NativeItem, effect: LocalHistoryEffect): void {
     let state = this.sidecars.get(item);
-    if (!state) this.sidecars.set(item, (state = { currentItem: item, amendments: [] }));
+    if (!state)
+      this.sidecars.set(item, (state = { currentItem: item, amendments: [] }));
     state.amendments.push(effect);
   }
 
@@ -251,7 +263,8 @@ export class YjsOracleUndo extends Undo {
   }
 
   private popItem(kind: 'undo' | 'redo'): void {
-    const stack = kind === 'undo' ? this.manager.undoStack : this.manager.redoStack;
+    const stack =
+      kind === 'undo' ? this.manager.undoStack : this.manager.redoStack;
     let localIndex = -1;
     for (let index = stack.length - 1; index >= 0; index -= 1)
       if (this.isLocalOnly(stack[index]!)) {
@@ -274,8 +287,10 @@ export class YjsOracleUndo extends Undo {
 
   private popLocal(kind: 'undo' | 'redo'): void {
     const internals = this.manager as unknown as Internals;
-    const from = kind === 'undo' ? this.manager.undoStack : this.manager.redoStack;
-    const to = kind === 'undo' ? this.manager.redoStack : this.manager.undoStack;
+    const from =
+      kind === 'undo' ? this.manager.undoStack : this.manager.redoStack;
+    const to =
+      kind === 'undo' ? this.manager.redoStack : this.manager.undoStack;
     const popped = from.pop()!;
     const counterpart = this.localItem();
     if (kind === 'undo') this.manager.stopCapturing();
@@ -287,7 +302,11 @@ export class YjsOracleUndo extends Undo {
         origin: this.manager,
         type: kind === 'undo' ? 'redo' : 'undo',
       });
-      this.emit('stack-item-popped', { stackItem: popped, origin: this.manager, type: kind });
+      this.emit('stack-item-popped', {
+        stackItem: popped,
+        origin: this.manager,
+        type: kind,
+      });
     } finally {
       internals.currStackItem = null;
     }
@@ -297,7 +316,8 @@ export class YjsOracleUndo extends Undo {
     this.action = action;
     this.pendingError = null;
     const kind = action === 'redo' ? 'redo' : 'undo';
-    const stack = kind === 'undo' ? this.manager.undoStack : this.manager.redoStack;
+    const stack =
+      kind === 'undo' ? this.manager.undoStack : this.manager.redoStack;
     this.lastAction = { top: stack[stack.length - 1] ?? null, popped: null };
     try {
       this.popItem(kind);
@@ -309,7 +329,10 @@ export class YjsOracleUndo extends Undo {
     }
   }
 
-  override beginAtomicScope(label?: string, origin?: unknown): AtomicHistoryScope {
+  override beginAtomicScope(
+    label?: string,
+    origin?: unknown,
+  ): AtomicHistoryScope {
     const scope: OracleScope = {
       settled: false,
       history: { label, origin } as AtomicHistoryScope['history'],
@@ -334,7 +357,8 @@ export class YjsOracleUndo extends Undo {
   override rollbackAtomicScope(scope: AtomicHistoryScope, invert = true): void {
     const own = scope as OracleScope;
     if (invert)
-      while (this.manager.undoStack.length > own.baselineUndoLength) this.run('rollback');
+      while (this.manager.undoStack.length > own.baselineUndoLength)
+        this.run('rollback');
     scope.settled = true;
     this.manager.clear(false, true);
     this.manager.redoStack.push(...own.stackItems);
@@ -378,11 +402,15 @@ export class YjsOracleUndo extends Undo {
   }
 
   override peekUndoLabel(): string | undefined {
-    return this.manager.undoStack.at(-1)?.meta.get('label') as string | undefined;
+    return this.manager.undoStack.at(-1)?.meta.get('label') as
+      | string
+      | undefined;
   }
 
   override peekRedoLabel(): string | undefined {
-    return this.manager.redoStack.at(-1)?.meta.get('label') as string | undefined;
+    return this.manager.redoStack.at(-1)?.meta.get('label') as
+      | string
+      | undefined;
   }
 
   override on(event: UndoEventType, handler: UndoEventHandler): () => void {

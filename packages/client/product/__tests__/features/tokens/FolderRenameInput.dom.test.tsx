@@ -84,10 +84,14 @@ describe('FolderRenameInput', () => {
 
     await user.clear(field);
     await user.type(field, 'Density{Enter}');
-    expect(await screen.findByText('Could not create the theme group')).toBeTruthy();
-    expect(screen.getByRole('textbox', {
-      name: 'New theme group name',
-      description: 'Could not create the theme group',
-    })).toBe(field);
+    expect(
+      await screen.findByText('Could not create the theme group'),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('textbox', {
+        name: 'New theme group name',
+        description: 'Could not create the theme group',
+      }),
+    ).toBe(field);
   });
 });

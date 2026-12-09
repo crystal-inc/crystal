@@ -13,7 +13,11 @@ import {
   snapResizeCorrection,
   type Scope,
 } from '@repo/engine/selection';
-import { getFreeEdges, type SnapLine, type SnapTarget } from '@repo/engine/snapping';
+import {
+  getFreeEdges,
+  type SnapLine,
+  type SnapTarget,
+} from '@repo/engine/snapping';
 import type { TransformComponent } from '@repo/engine/nodes';
 import type { SelectionScopeBox } from '../../rendering/helpers/selectionScopeBoxes';
 import { selectionBoxPlacement } from '../selectionBoxPlacement';
@@ -59,17 +63,19 @@ export function resizeSelectionScopes(
     if (!placement) return [];
     const { scope, box } = placement;
     const toParent = invertAffine(scope.parentWorld);
-    return [{
-      scope,
-      toParent,
-      matrix: resizeScope({
-        handle,
-        delta: mapAffineVector(toParent, delta),
-        anchor,
-        coupling,
-        box,
-      }),
-    }];
+    return [
+      {
+        scope,
+        toParent,
+        matrix: resizeScope({
+          handle,
+          delta: mapAffineVector(toParent, delta),
+          anchor,
+          coupling,
+          box,
+        }),
+      },
+    ];
   });
 
   const { correction, guides } = snap
@@ -97,6 +103,10 @@ export function resizeSelectionScopes(
 }
 
 /** A world-space matrix, re-expressed in one scope's parent space. */
-function inScopeSpace(matrix: Affine2D, scope: Scope, toParent: Affine2D): Affine2D {
+function inScopeSpace(
+  matrix: Affine2D,
+  scope: Scope,
+  toParent: Affine2D,
+): Affine2D {
   return concatAffine(toParent, concatAffine(matrix, scope.parentWorld));
 }

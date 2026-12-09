@@ -16,15 +16,23 @@ describe('WorkspacePreviewUrlRegistry', () => {
       revokeObjectUrl,
     });
 
-    expect(registry.resolve('first', asset(1), 'card-a')).toBe('blob:preview-1');
-    expect(registry.resolve('first', asset(1), 'card-b')).toBe('blob:preview-1');
-    expect(registry.resolve('second', asset(2), 'card-a')).toBe('blob:preview-2');
+    expect(registry.resolve('first', asset(1), 'card-a')).toBe(
+      'blob:preview-1',
+    );
+    expect(registry.resolve('first', asset(1), 'card-b')).toBe(
+      'blob:preview-1',
+    );
+    expect(registry.resolve('second', asset(2), 'card-a')).toBe(
+      'blob:preview-2',
+    );
 
     expect(revokeObjectUrl).not.toHaveBeenCalled();
     registry.release('card-b');
 
     expect(revokeObjectUrl).toHaveBeenCalledExactlyOnceWith('blob:preview-1');
-    expect(registry.resolve('second', asset(2), 'card-b')).toBe('blob:preview-2');
+    expect(registry.resolve('second', asset(2), 'card-b')).toBe(
+      'blob:preview-2',
+    );
     expect(createObjectUrl).toHaveBeenCalledTimes(2);
   });
 
@@ -37,7 +45,11 @@ describe('WorkspacePreviewUrlRegistry', () => {
     });
 
     expect(
-      registry.resolve('https://cdn.example/previews/workspace.png', null, 'card'),
+      registry.resolve(
+        'https://cdn.example/previews/workspace.png',
+        null,
+        'card',
+      ),
     ).toBe('https://cdn.example/previews/workspace.png');
 
     expect(createObjectUrl).not.toHaveBeenCalled();

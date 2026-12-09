@@ -44,12 +44,17 @@ batch   = { opId, baseSeq, ops[] }            — one user action
 ## Applying
 
 ```ts
-import { applyOps, replayBatch, validateBatch, CompactDocumentState } from '@repo/document-ops';
+import {
+  applyOps,
+  replayBatch,
+  validateBatch,
+  CompactDocumentState,
+} from '@repo/document-ops';
 
 const state = new CompactDocumentState();
 applyOps(state, batch, seq, policy); // → { status: 'accepted', seq } | { status: 'rejected', rejection }
 validateBatch(state, batch, policy); // the same check, changes nothing
-replayBatch(state, batch, seq);      // an ALREADY-accepted batch, no validation
+replayBatch(state, batch, seq); // an ALREADY-accepted batch, no validation
 ```
 
 - `applyOps` validates op by op against an overlay of the batch's own earlier

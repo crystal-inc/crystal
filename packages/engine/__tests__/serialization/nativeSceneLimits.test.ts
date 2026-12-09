@@ -150,7 +150,9 @@ describe('native scene locked limit boundaries', () => {
     expect(graph.getDescendants('0').length).toBe(depth - 1);
     const encoded = encodeNativeSceneSnapshot(graph, ['0']);
     expect(encoded.nodes.at(-1)?.id).toBe(String(depth - 1));
-    expect(collectNativeSceneSelectedNodeIds(encoded, ['0'])).toHaveLength(depth);
+    expect(collectNativeSceneSelectedNodeIds(encoded, ['0'])).toHaveLength(
+      depth,
+    );
     graph.removeNode('0');
     expect(graph.getAllNodes().size).toBe(0);
     nodes[1]!.parentId = String(depth - 1);

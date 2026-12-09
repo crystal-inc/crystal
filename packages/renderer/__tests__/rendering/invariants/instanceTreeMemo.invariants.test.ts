@@ -34,13 +34,37 @@ afterEach(async () => {
 
 type Op =
   | SourceOp
-  | { readonly kind: 'switch'; readonly instance: number; readonly variant: number }
-  | { readonly kind: 'gap'; readonly instance: number; readonly gap: number | null }
-  | { readonly kind: 'hide-leaf'; readonly instance: number; readonly hidden: boolean }
-  | { readonly kind: 'reparent'; readonly instance: number; readonly toRoot: boolean }
+  | {
+      readonly kind: 'switch';
+      readonly instance: number;
+      readonly variant: number;
+    }
+  | {
+      readonly kind: 'gap';
+      readonly instance: number;
+      readonly gap: number | null;
+    }
+  | {
+      readonly kind: 'hide-leaf';
+      readonly instance: number;
+      readonly hidden: boolean;
+    }
+  | {
+      readonly kind: 'reparent';
+      readonly instance: number;
+      readonly toRoot: boolean;
+    }
   | { readonly kind: 'rename-column'; readonly name: string }
-  | { readonly kind: 'preview'; readonly leaf: number; readonly width: number | null }
-  | { readonly kind: 'settle'; readonly variant: number; readonly height: number | null };
+  | {
+      readonly kind: 'preview';
+      readonly leaf: number;
+      readonly width: number | null;
+    }
+  | {
+      readonly kind: 'settle';
+      readonly variant: number;
+      readonly height: number | null;
+    };
 
 const sourceOp: fc.Arbitrary<Op> = fc.oneof(
   fc.record({
@@ -214,7 +238,8 @@ async function applyOp(
     case 'settle': {
       const variant = SOURCE_DESIGN.family.variantIds[next.variant]!;
       const node = graph.getNode(variant);
-      if (next.height === null || !node) overlay.settled.releaseOverride(variant);
+      if (next.height === null || !node)
+        overlay.settled.releaseOverride(variant);
       else
         overlay.settled.replaceOverride(variant, {
           transform: { ...node.components.transform, height: next.height },
@@ -295,62 +320,81 @@ it.prop(
     fc.option(fc.integer({ min: 1, max: 400 })),
   ],
   { numRuns: 40 },
-)('a shared instance resolution equals a fresh one in every view', async (ops, limit) => {
-  const side = await openProbeDoc();
-  docs.push(side.doc);
-  await applySourceOp(side, { kind: 'paste' });
-  const graph = () => side.doc.getPage(side.pageId)!.sceneGraph as SceneGraph;
-  const local = new LocalScene(graph());
-  const overlay: Overlay = {
-    local,
-    preview: local.forOwner(Symbol('preview')),
-    settled: local.forOwner(Symbol('derived'), { role: 'derived-background' }),
-  };
-  const memo = new InstanceTreeMemo<ResolveInstanceTreeResult>();
-  let hits = 0;
-  const check = () => {
-    const canonical = graph();
-    const components = side.doc.componentIndex;
-    const views: [SceneGraphLike, ComponentIndexReader][] = [];
-    for (const view of [
-      canonical,
-      effectiveSceneGraph(canonical, local),
-      settledSceneGraph(canonical, local),
-    ]) {
-      views.push([view, components]);
-      views.push([view, projectedComponentIndex(side.pageId, view, components)]);
-    }
-    const instances = [...canonical.getAllNodes().values()]
-      .filter((node: BaseNode) => node.components.instance !== undefined)
-      .map((node) => node.id);
-    for (const [view, reader] of views) {
-      for (const projectLayoutNode of [undefined, tallerRects]) {
-        for (const instanceId of instances) {
-          const fresh = limit === null ? undefined : createInstanceTreeWorkBudget(limit);
-          const shared = limit === null ? undefined : createInstanceTreeWorkBudget(limit);
-          const input = {
-            pageId: side.pageId,
-            graph: view,
-            components: reader,
-            instanceId,
-            projectLayoutNode,
-          };
-          const expected = resolveInstanceTreeResult({ ...input, workBudget: fresh });
-          const actual = resolveInstanceTreeResult({ ...input, workBudget: shared, memo });
-          if (actual === resolveInstanceTreeResult({ ...input, memo })) hits += 1;
-          expect(describe(actual)).toEqual(describe(expected));
-          expect(shared?.remaining).toBe(fresh?.remaining);
+)(
+  'a shared instance resolution equals a fresh one in every view',
+  async (ops, limit) => {
+    const side = await openProbeDoc();
+    docs.push(side.doc);
+    await applySourceOp(side, { kind: 'paste' });
+    const graph = () => side.doc.getPage(side.pageId)!.sceneGraph as SceneGraph;
+    const local = new LocalScene(graph());
+    const overlay: Overlay = {
+      local,
+      preview: local.forOwner(Symbol('preview')),
+      settled: local.forOwner(Symbol('derived'), {
+        role: 'derived-background',
+      }),
+    };
+    const memo = new InstanceTreeMemo<ResolveInstanceTreeResult>();
+    let hits = 0;
+    const check = () => {
+      const canonical = graph();
+      const components = side.doc.componentIndex;
+      const views: [SceneGraphLike, ComponentIndexReader][] = [];
+      for (const view of [
+        canonical,
+        effectiveSceneGraph(canonical, local),
+        settledSceneGraph(canonical, local),
+      ]) {
+        views.push([view, components]);
+        views.push([
+          view,
+          projectedComponentIndex(side.pageId, view, components),
+        ]);
+      }
+      const instances = [...canonical.getAllNodes().values()]
+        .filter((node: BaseNode) => node.components.instance !== undefined)
+        .map((node) => node.id);
+      for (const [view, reader] of views) {
+        for (const projectLayoutNode of [undefined, tallerRects]) {
+          for (const instanceId of instances) {
+            const fresh =
+              limit === null ? undefined : createInstanceTreeWorkBudget(limit);
+            const shared =
+              limit === null ? undefined : createInstanceTreeWorkBudget(limit);
+            const input = {
+              pageId: side.pageId,
+              graph: view,
+              components: reader,
+              instanceId,
+              projectLayoutNode,
+            };
+            const expected = resolveInstanceTreeResult({
+              ...input,
+              workBudget: fresh,
+            });
+            const actual = resolveInstanceTreeResult({
+              ...input,
+              workBudget: shared,
+              memo,
+            });
+            if (actual === resolveInstanceTreeResult({ ...input, memo }))
+              hits += 1;
+            expect(describe(actual)).toEqual(describe(expected));
+            expect(shared?.remaining).toBe(fresh?.remaining);
+          }
         }
       }
-    }
-  };
-  check();
-  for (const next of ops) {
-    await applyOp(side, overlay, next);
+    };
     check();
-  }
-  // Unchanged reads are answered from the memo: the property is not vacuous.
-  if (limit === null) expect(hits).toBeGreaterThan(0);
-  memo.dispose();
-  // Forty documents with real resolutions take several seconds on a loaded machine.
-}, 30_000);
+    for (const next of ops) {
+      await applyOp(side, overlay, next);
+      check();
+    }
+    // Unchanged reads are answered from the memo: the property is not vacuous.
+    if (limit === null) expect(hits).toBeGreaterThan(0);
+    memo.dispose();
+    // Forty documents with real resolutions take several seconds on a loaded machine.
+  },
+  30_000,
+);

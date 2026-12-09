@@ -220,10 +220,17 @@ it('retains inherited text paint as the fallback of a new unresolved range sourc
     { ...options, sourceDocuments: [before] },
   );
   expect(after.diagnostics).toEqual([]);
-  expect(after.doc.nodes.get('t')?.text?.content?.[0]?.content?.[0]?.marks).toMatchObject([
-    { type: 'fills', attrs: { value: [
-      { paint: { type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } } },
-    ] } },
+  expect(
+    after.doc.nodes.get('t')?.text?.content?.[0]?.content?.[0]?.marks,
+  ).toMatchObject([
+    {
+      type: 'fills',
+      attrs: {
+        value: [
+          { paint: { type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } } },
+        ],
+      },
+    },
   ]);
 });
 
@@ -266,7 +273,9 @@ it('expands typography, border and effect references through the canonical compo
     kind: 'uniform',
     value: 2,
   });
-  expect((node.components.effects?.effects[0] as BuiltinEffect | undefined)?.radius).toBe(12);
+  expect(
+    (node.components.effects?.effects[0] as BuiltinEffect | undefined)?.radius,
+  ).toBe(12);
   expect(
     JSON.stringify(fromWorkspace(workspace).nodes.get('label')?.text),
   ).toContain('20');
@@ -301,40 +310,81 @@ it('expands typography, border and effect references through the canonical compo
 });
 
 it('resolves composite references with inherited local themes in a fragment', () => {
-  const base = parse(`<Crystal version="1"><Tokens id="light" name="Light">
+  const base = parse(
+    `<Crystal version="1"><Tokens id="light" name="Light">
     typography type { body: {"parts":{"fontFamily":"Inter","fontSize":"16","fontWeight":"400","lineHeight":"120%","letterSpacing":"0"}}; }
   </Tokens><Tokens id="dark" name="Dark" status="disabled">
     typography type { body: {"parts":{"fontFamily":"Inter","fontSize":"32","fontWeight":"600","lineHeight":"120%","letterSpacing":"0"}}; }
-  </Tokens><Themes><ThemeGroup id="mode" name="Mode" active="light-mode"><Theme id="light-mode" name="Light" sets={{"light":"enabled"}}/><Theme id="dark-mode" name="Dark" sets={{"dark":"enabled"}}/></ThemeGroup></Themes><Page id="p" name="P"><Frame id="root" themes={{"mode":"dark-mode"}}/></Page></Crystal>`, { mode: 'strict' });
+  </Tokens><Themes><ThemeGroup id="mode" name="Mode" active="light-mode"><Theme id="light-mode" name="Light" sets={{"light":"enabled"}}/><Theme id="dark-mode" name="Dark" sets={{"dark":"enabled"}}/></ThemeGroup></Themes><Page id="p" name="P"><Frame id="root" themes={{"mode":"dark-mode"}}/></Page></Crystal>`,
+    { mode: 'strict' },
+  );
   expect(base.diagnostics).toEqual([]);
-  const fragment = parse('<Text id="copy" typography="{type.body}">Hello</Text>', { mode: 'strict', fragment: { pageId: 'p', parentId: 'root' }, sourceDocuments: [base.doc] });
+  const fragment = parse(
+    '<Text id="copy" typography="{type.body}">Hello</Text>',
+    {
+      mode: 'strict',
+      fragment: { pageId: 'p', parentId: 'root' },
+      sourceDocuments: [base.doc],
+    },
+  );
   expect(fragment.diagnostics).toEqual([]);
   expect(fragment.doc.tokenSets).toEqual([]);
   expect(JSON.stringify(fragment.doc.nodes.get('copy')?.text)).toContain('32');
 });
 
-
-it.each(['typography="not-a-reference"', 'size={16}', 'family="Inter"'])('reports unsupported literal root typography at parse time: %s', (attr) => {
-  const parsed = parse(`<Text id="t" ${attr}>Hello</Text>`, { mode: 'strict', fragment: { pageId: 'p', parentId: null } });
-  expect(parsed.diagnostics).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'syntax', message: expect.stringContaining('expected a Token reference') })]));
-});
+it.each(['typography="not-a-reference"', 'size={16}', 'family="Inter"'])(
+  'reports unsupported literal root typography at parse time: %s',
+  (attr) => {
+    const parsed = parse(`<Text id="t" ${attr}>Hello</Text>`, {
+      mode: 'strict',
+      fragment: { pageId: 'p', parentId: null },
+    });
+    expect(parsed.diagnostics).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: 'syntax',
+          message: expect.stringContaining('expected a Token reference'),
+        }),
+      ]),
+    );
+  },
+);
 
 it('materializes existing tokens on a later insert in the same undo step', async () => {
   await create();
   const before = fromWorkspace(workspace);
   const parsed = parse(
     '<Frame id="later" w={300} h={200} fill="{forge.color.accent}" radius="{forge.radius.card}" layout="column" gap="{forge.space.md}"><Text id="later-copy" w={200} h={30} size="{forge.type.body}" fill="{forge.color.accent}">Later</Text></Frame>',
-    { mode: 'strict', fragment: { pageId: 'p', parentId: null }, sourceDocuments: [before] },
+    {
+      mode: 'strict',
+      fragment: { pageId: 'p', parentId: null },
+      sourceDocuments: [before],
+    },
   );
   expect(parsed.diagnostics).toEqual([]);
   let candidate = before;
-  for (const node of parsed.doc.nodes.values()) candidate = withNode(candidate, node);
-  expect((await applyPatch(workspace, diff(before, candidate), { label: 'Later section' })).rejected).toEqual([]);
+  for (const node of parsed.doc.nodes.values())
+    candidate = withNode(candidate, node);
+  expect(
+    (
+      await applyPatch(workspace, diff(before, candidate), {
+        label: 'Later section',
+      })
+    ).rejected,
+  ).toEqual([]);
   const later = () => workspace.getPage('p')!.sceneGraph.getNode('later');
   expect(fromWorkspace(workspace).nodes.get('later')?.attrs.gap).toBe(24);
-  expect(later()?.components.cornerRadius?.cornerRadius).toEqual({ kind: 'uniform', value: 12 });
-  expect(later()?.components.fills?.fills[0]?.paint).toMatchObject({ type: 'solid', color: { r: 210 / 255, g: 246 / 255, b: 90 / 255 } });
-  expect(JSON.stringify(fromWorkspace(workspace).nodes.get('later-copy')?.text)).toContain('18');
+  expect(later()?.components.cornerRadius?.cornerRadius).toEqual({
+    kind: 'uniform',
+    value: 12,
+  });
+  expect(later()?.components.fills?.fills[0]?.paint).toMatchObject({
+    type: 'solid',
+    color: { r: 210 / 255, g: 246 / 255, b: 90 / 255 },
+  });
+  expect(
+    JSON.stringify(fromWorkspace(workspace).nodes.get('later-copy')?.text),
+  ).toContain('18');
   workspace.undo.undo();
   expect(later()).toBeUndefined();
   expect(fromWorkspace(workspace).tokenSets).toEqual(before.tokenSets);
@@ -348,14 +398,27 @@ it('settles changed sources on existing nodes without changing their Tokens', as
   const before = fromWorkspace(workspace);
   const parsed = parse(
     '<Frame id="card" w={300} h={200} fill="{forge.color.accent}" layout="column" gap="{forge.space.lg}"><Text id="copy" w={200} h={30} size="{forge.type.heading}">Updated</Text></Frame>',
-    { mode: 'strict', fragment: { pageId: 'p', parentId: null }, sourceDocuments: [before] },
+    {
+      mode: 'strict',
+      fragment: { pageId: 'p', parentId: null },
+      sourceDocuments: [before],
+    },
   );
   expect(parsed.diagnostics).toEqual([]);
   let candidate = before;
-  for (const node of parsed.doc.nodes.values()) candidate = withNode(candidate, node);
-  expect((await applyPatch(workspace, diff(before, candidate), { label: 'Change sources' })).rejected).toEqual([]);
+  for (const node of parsed.doc.nodes.values())
+    candidate = withNode(candidate, node);
+  expect(
+    (
+      await applyPatch(workspace, diff(before, candidate), {
+        label: 'Change sources',
+      })
+    ).rejected,
+  ).toEqual([]);
   expect(fromWorkspace(workspace).nodes.get('card')?.attrs.gap).toBe(40);
-  expect(JSON.stringify(fromWorkspace(workspace).nodes.get('copy')?.text)).toContain('30');
+  expect(
+    JSON.stringify(fromWorkspace(workspace).nodes.get('copy')?.text),
+  ).toContain('30');
   expect(fromWorkspace(workspace).tokenSets).toEqual(before.tokenSets);
   workspace.undo.undo();
   expect(fromWorkspace(workspace).nodes.get('card')?.attrs.gap).toBe(24);
@@ -363,43 +426,105 @@ it('settles changed sources on existing nodes without changing their Tokens', as
   expect(fromWorkspace(workspace).nodes.get('card')?.attrs.gap).toBe(40);
 });
 
-
-it.each([false, true])('accepts identical Text and span references and keeps them reactive (explicit bind: %s)', async explicit => {
-  await create();
-  const before = fromWorkspace(workspace);
-  const bind = explicit ? 'bind={{"text:fontFamily":{"source":"{forge.font.body}"},"text:fontSize":{"source":"{forge.type.body}"}}}' : '';
-  const parsed = parse(`<Text id="shared" family="{forge.font.body}" size="{forge.type.body}" ${bind}><span family="{forge.font.body}" size="{forge.type.body}">Hello</span></Text>`, {
-    mode: 'strict', fragment: { pageId: 'p', parentId: null }, sourceDocuments: [before],
-  });
-  expect(parsed.diagnostics).toEqual([]);
-  const node = parsed.doc.nodes.get('shared')!;
-  expect(node.attrs.bind).toEqual({ 'text:fontFamily': { source: '{forge.font.body}' }, 'text:fontSize': { source: '{forge.type.body}' } });
-  expect((await applyPatch(workspace, [{ op: 'add', node, index: 1 }], { label: 'Shared typography' })).rejected).toEqual([]);
-  expect(JSON.stringify(fromWorkspace(workspace).nodes.get('shared')?.text)).toContain('18');
-  await applyPatch(workspace, [{ op: 'token', action: 'set', setId: 'system', token: {
-    path: 'forge.type.body', type: 'fontSize', value: { type: 'fontSize', source: '26' },
-  } }], { label: 'Update inherited size' });
-  expect(JSON.stringify(fromWorkspace(workspace).nodes.get('shared')?.text)).toContain('26');
-});
+it.each([false, true])(
+  'accepts identical Text and span references and keeps them reactive (explicit bind: %s)',
+  async (explicit) => {
+    await create();
+    const before = fromWorkspace(workspace);
+    const bind = explicit
+      ? 'bind={{"text:fontFamily":{"source":"{forge.font.body}"},"text:fontSize":{"source":"{forge.type.body}"}}}'
+      : '';
+    const parsed = parse(
+      `<Text id="shared" family="{forge.font.body}" size="{forge.type.body}" ${bind}><span family="{forge.font.body}" size="{forge.type.body}">Hello</span></Text>`,
+      {
+        mode: 'strict',
+        fragment: { pageId: 'p', parentId: null },
+        sourceDocuments: [before],
+      },
+    );
+    expect(parsed.diagnostics).toEqual([]);
+    const node = parsed.doc.nodes.get('shared')!;
+    expect(node.attrs.bind).toEqual({
+      'text:fontFamily': { source: '{forge.font.body}' },
+      'text:fontSize': { source: '{forge.type.body}' },
+    });
+    expect(
+      (
+        await applyPatch(workspace, [{ op: 'add', node, index: 1 }], {
+          label: 'Shared typography',
+        })
+      ).rejected,
+    ).toEqual([]);
+    expect(
+      JSON.stringify(fromWorkspace(workspace).nodes.get('shared')?.text),
+    ).toContain('18');
+    await applyPatch(
+      workspace,
+      [
+        {
+          op: 'token',
+          action: 'set',
+          setId: 'system',
+          token: {
+            path: 'forge.type.body',
+            type: 'fontSize',
+            value: { type: 'fontSize', source: '26' },
+          },
+        },
+      ],
+      { label: 'Update inherited size' },
+    );
+    expect(
+      JSON.stringify(fromWorkspace(workspace).nodes.get('shared')?.text),
+    ).toContain('26');
+  },
+);
 
 it('materializes parent Text typography into spans that omit it', async () => {
   await create();
-  const parsed = parse('<Text id="inherited" family="{forge.font.body}" size="{forge.type.body}"><span>Hello</span><b> world</b></Text>', {
-    mode: 'strict', fragment: { pageId: 'p', parentId: null }, sourceDocuments: [fromWorkspace(workspace)],
-  });
+  const parsed = parse(
+    '<Text id="inherited" family="{forge.font.body}" size="{forge.type.body}"><span>Hello</span><b> world</b></Text>',
+    {
+      mode: 'strict',
+      fragment: { pageId: 'p', parentId: null },
+      sourceDocuments: [fromWorkspace(workspace)],
+    },
+  );
   expect(parsed.diagnostics).toEqual([]);
-  expect((await applyPatch(workspace, [{ op: 'add', node: parsed.doc.nodes.get('inherited')!, index: 1 }], { label: 'Inherited typography' })).rejected).toEqual([]);
-  const text = JSON.stringify(fromWorkspace(workspace).nodes.get('inherited')?.text);
+  expect(
+    (
+      await applyPatch(
+        workspace,
+        [{ op: 'add', node: parsed.doc.nodes.get('inherited')!, index: 1 }],
+        { label: 'Inherited typography' },
+      )
+    ).rejected,
+  ).toEqual([]);
+  const text = JSON.stringify(
+    fromWorkspace(workspace).nodes.get('inherited')?.text,
+  );
   expect(text).toContain('Inter');
   expect(text).toContain('18');
   expect(text).toContain('700');
 });
 
 it('keeps contradictory parent and span references invalid', () => {
-  const parsed = parse('<Text id="conflict" family="{font.body}"><span family="{font.display}">Hello</span></Text>', {
-    mode: 'strict', fragment: { pageId: 'p', parentId: null },
-  });
-  expect(parsed.diagnostics).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'syntax', attr: 'family', message: expect.stringContaining('conflicts') })]));
+  const parsed = parse(
+    '<Text id="conflict" family="{font.body}"><span family="{font.display}">Hello</span></Text>',
+    {
+      mode: 'strict',
+      fragment: { pageId: 'p', parentId: null },
+    },
+  );
+  expect(parsed.diagnostics).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        code: 'syntax',
+        attr: 'family',
+        message: expect.stringContaining('conflicts'),
+      }),
+    ]),
+  );
 });
 
 it.each([false, true])(

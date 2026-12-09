@@ -29,13 +29,23 @@ function linearizeSubPath(subPath: SubPath, samplesPerCurve = 16): Ring {
   }
 
   if (closed && vertices.length > 1) {
-    sampleSegment(vertices[vertices.length - 1]!, vertices[0]!, samplesPerCurve, ring);
+    sampleSegment(
+      vertices[vertices.length - 1]!,
+      vertices[0]!,
+      samplesPerCurve,
+      ring,
+    );
   }
 
   return ring;
 }
 
-function sampleSegment(from: PathVertex, to: PathVertex, samples: number, ring: Ring): void {
+function sampleSegment(
+  from: PathVertex,
+  to: PathVertex,
+  samples: number,
+  ring: Ring,
+): void {
   const hasHandles = from.handleOut !== null || to.handleIn !== null;
   if (!hasHandles) {
     ring.push([to.x, to.y]);
@@ -50,8 +60,16 @@ function sampleSegment(from: PathVertex, to: PathVertex, samples: number, ring: 
   for (let s = 1; s <= samples; s++) {
     const t = s / samples;
     const mt = 1 - t;
-    const x = mt * mt * mt * from.x + 3 * mt * mt * t * cp1x + 3 * mt * t * t * cp2x + t * t * t * to.x;
-    const y = mt * mt * mt * from.y + 3 * mt * mt * t * cp1y + 3 * mt * t * t * cp2y + t * t * t * to.y;
+    const x =
+      mt * mt * mt * from.x +
+      3 * mt * mt * t * cp1x +
+      3 * mt * t * t * cp2x +
+      t * t * t * to.x;
+    const y =
+      mt * mt * mt * from.y +
+      3 * mt * mt * t * cp1y +
+      3 * mt * t * t * cp2y +
+      t * t * t * to.y;
     ring.push([x, y]);
   }
 }
@@ -61,9 +79,15 @@ function resultToSubPaths(result: Polygon[][]): SubPath[] {
   for (const polygon of result) {
     for (const ring of polygon) {
       if (ring.length < 3) continue;
-      const vertices: PathVertex[] = (ring as unknown as Coord[]).map(([x, y]) => ({
-        x, y, handleIn: null, handleOut: null, vertexType: 'straight' as const,
-      }));
+      const vertices: PathVertex[] = (ring as unknown as Coord[]).map(
+        ([x, y]) => ({
+          x,
+          y,
+          handleIn: null,
+          handleOut: null,
+          vertexType: 'straight' as const,
+        }),
+      );
       subPaths.push({ vertices, closed: true });
     }
   }

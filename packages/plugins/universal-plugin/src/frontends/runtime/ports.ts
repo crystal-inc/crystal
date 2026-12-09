@@ -59,9 +59,22 @@ export interface PageChangedEventLike {
  * `WorkspaceSurface.events` satisfies this structurally.
  */
 export interface WorkspaceEventsLike {
-  nodeAdded(filter?: NodeFilterLike, opts?: SubscriptionOptionsLike): AsyncIterable<NodeAddedEventLike>;
-  nodeChanged(filter?: NodeFilterLike, opts?: SubscriptionOptionsLike): AsyncIterable<NodeChangedEventLike>;
-  nodeRemoved(filter?: NodeFilterLike, opts?: SubscriptionOptionsLike): AsyncIterable<NodeRemovedEventLike>;
-  selectionChanged(opts?: SubscriptionOptionsLike): AsyncIterable<SelectionChangedEventLike>;
-  pageChanged(opts?: SubscriptionOptionsLike): AsyncIterable<PageChangedEventLike>;
+  nodeAdded(
+    filter?: NodeFilterLike,
+    opts?: SubscriptionOptionsLike,
+  ): AsyncIterable<NodeAddedEventLike>;
+  nodeChanged(
+    filter?: NodeFilterLike,
+    opts?: SubscriptionOptionsLike,
+  ): AsyncIterable<NodeChangedEventLike>;
+  nodeRemoved(
+    filter?: NodeFilterLike,
+    opts?: SubscriptionOptionsLike,
+  ): AsyncIterable<NodeRemovedEventLike>;
+  selectionChanged(
+    opts?: SubscriptionOptionsLike,
+  ): AsyncIterable<SelectionChangedEventLike>;
+  pageChanged(
+    opts?: SubscriptionOptionsLike,
+  ): AsyncIterable<PageChangedEventLike>;
 }

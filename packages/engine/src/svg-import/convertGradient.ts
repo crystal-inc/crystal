@@ -1,6 +1,10 @@
 import type { INode } from 'svgson';
 import { createColorStop, cssToRgba } from '@repo/paint';
-import type { LinearGradientPaint, RadialGradientPaint, ColorStop } from '@repo/paint';
+import type {
+  LinearGradientPaint,
+  RadialGradientPaint,
+  ColorStop,
+} from '@repo/paint';
 import svgpath from 'svgpath';
 import { parseDeclarations } from './cssDeclarations';
 
@@ -9,15 +13,23 @@ interface ElementBox {
   height: number;
 }
 
-function applyTransformToPoint(t: string, x: number, y: number): { x: number; y: number } {
+function applyTransformToPoint(
+  t: string,
+  x: number,
+  y: number,
+): { x: number; y: number } {
   if (!t) return { x, y };
-  let outX = x, outY = y;
-  svgpath(`M ${x} ${y}`).transform(t).abs().iterate((seg) => {
-    if (seg[0] === 'M') {
-      outX = seg[1] as number;
-      outY = seg[2] as number;
-    }
-  });
+  let outX = x,
+    outY = y;
+  svgpath(`M ${x} ${y}`)
+    .transform(t)
+    .abs()
+    .iterate((seg) => {
+      if (seg[0] === 'M') {
+        outX = seg[1] as number;
+        outY = seg[2] as number;
+      }
+    });
   return { x: outX, y: outY };
 }
 
@@ -37,7 +49,9 @@ function parseStops(node: INode, elementOpacity: number): ColorStop[] {
   for (const child of node.children ?? []) {
     if (child.name !== 'stop') continue;
     const offsetRaw = readStopAttr(child, 'offset', '0');
-    const offsetParsed = offsetRaw.endsWith('%') ? parseFloat(offsetRaw) / 100 : parseFloat(offsetRaw);
+    const offsetParsed = offsetRaw.endsWith('%')
+      ? parseFloat(offsetRaw) / 100
+      : parseFloat(offsetRaw);
     // `parseFloat("abc")` is NaN — Math.min/max of NaN is NaN, so without
     // this guard `ColorStop.position` would silently escape its 0-1 contract
     // and break renderers downstream (CanvasGradient.addColorStop throws).
@@ -46,10 +60,18 @@ function parseStops(node: INode, elementOpacity: number): ColorStop[] {
     const stopOpacity = parseFloat(readStopAttr(child, 'stop-opacity', '1'));
     const rgba = cssToRgba(colorStr);
     if (!rgba) continue;
-    stops.push(createColorStop({
-      position: Math.max(0, Math.min(1, offset)),
-      color: { ...rgba, a: rgba.a * (Number.isFinite(stopOpacity) ? stopOpacity : 1) * elementOpacity },
-    }));
+    stops.push(
+      createColorStop({
+        position: Math.max(0, Math.min(1, offset)),
+        color: {
+          ...rgba,
+          a:
+            rgba.a *
+            (Number.isFinite(stopOpacity) ? stopOpacity : 1) *
+            elementOpacity,
+        },
+      }),
+    );
   }
   return stops;
 }
@@ -68,13 +90,16 @@ export function convertLinearGradient(
   const gradientUnits = node.attributes.gradientUnits ?? 'objectBoundingBox';
   const x1 = num(node.attributes.x1, 0);
   const y1 = num(node.attributes.y1, 0);
-  const x2 = num(node.attributes.x2, gradientUnits === 'objectBoundingBox' ? 1 : 0);
+  const x2 = num(
+    node.attributes.x2,
+    gradientUnits === 'objectBoundingBox' ? 1 : 0,
+  );
   const y2 = num(node.attributes.y2, 0);
 
   // In objectBoundingBox, coords are 0-1 relative to the element; scale up so
   // the angle math operates in user-space pixels. userSpaceOnUse coords are
   // already in user-space.
-  const sx = gradientUnits === 'objectBoundingBox' ? elementBox.width  : 1;
+  const sx = gradientUnits === 'objectBoundingBox' ? elementBox.width : 1;
   const sy = gradientUnits === 'objectBoundingBox' ? elementBox.height : 1;
   const gradTransform = node.attributes.gradientTransform ?? '';
   const p1 = applyTransformToPoint(gradTransform, x1 * sx, y1 * sy);
@@ -93,9 +118,20 @@ export function convertRadialGradient(
   elementOpacity: number,
 ): RadialGradientPaint | undefined {
   const gradientUnits = node.attributes.gradientUnits ?? 'objectBoundingBox';
-  const cx = num(node.attributes.cx, gradientUnits === 'objectBoundingBox' ? 0.5 : elementBox.width / 2);
-  const cy = num(node.attributes.cy, gradientUnits === 'objectBoundingBox' ? 0.5 : elementBox.height / 2);
-  const r = num(node.attributes.r, gradientUnits === 'objectBoundingBox' ? 0.5 : Math.min(elementBox.width, elementBox.height) / 2);
+  const cx = num(
+    node.attributes.cx,
+    gradientUnits === 'objectBoundingBox' ? 0.5 : elementBox.width / 2,
+  );
+  const cy = num(
+    node.attributes.cy,
+    gradientUnits === 'objectBoundingBox' ? 0.5 : elementBox.height / 2,
+  );
+  const r = num(
+    node.attributes.r,
+    gradientUnits === 'objectBoundingBox'
+      ? 0.5
+      : Math.min(elementBox.width, elementBox.height) / 2,
+  );
 
   const stops = parseStops(node, elementOpacity);
   if (stops.length === 0) return undefined;
@@ -117,8 +153,14 @@ export function convertRadialGradient(
     return {
       type: 'radial-gradient',
       stops,
-      center: { x: safeDiv(t.x, elementBox.width), y: safeDiv(t.y, elementBox.height) },
-      radius: { x: safeDiv(r, elementBox.width), y: safeDiv(r, elementBox.height) },
+      center: {
+        x: safeDiv(t.x, elementBox.width),
+        y: safeDiv(t.y, elementBox.height),
+      },
+      radius: {
+        x: safeDiv(r, elementBox.width),
+        y: safeDiv(r, elementBox.height),
+      },
     };
   }
   return {

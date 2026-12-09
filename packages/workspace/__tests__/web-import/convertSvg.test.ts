@@ -7,13 +7,16 @@ import {
   isSvgDataUrl,
 } from '../../src/web-import/convertSvg';
 
-const MARKUP = '<svg width="24" height="24" viewBox="0 0 24 24"><path d="M0 0 L24 24"/></svg>';
+const MARKUP =
+  '<svg width="24" height="24" viewBox="0 0 24 24"><path d="M0 0 L24 24"/></svg>';
 
 describe('isSvgDataUrl', () => {
   it('recognizes SVG metadata and rejects raster, remote and malformed URLs', () => {
     expect(isSvgDataUrl('data:image/svg+xml,%3Csvg%3E')).toBe(true);
     expect(isSvgDataUrl('data:image/svg+xml;base64,AAAA')).toBe(true);
-    expect(isSvgDataUrl('data:image/svg+xml;charset=utf-8,%3Csvg%3E')).toBe(true);
+    expect(isSvgDataUrl('data:image/svg+xml;charset=utf-8,%3Csvg%3E')).toBe(
+      true,
+    );
     expect(isSvgDataUrl('DATA:IMAGE/SVG+XML,%3Csvg%3E')).toBe(true);
     expect(isSvgDataUrl('data:image/png;base64,AAAA')).toBe(false);
     expect(isSvgDataUrl('https://example.com/a.svg')).toBe(false);
@@ -26,8 +29,12 @@ describe('decodeSvgDataUrl', () => {
     const escaped = encodeURIComponent(MARKUP);
     const base64 = Buffer.from(MARKUP, 'utf8').toString('base64');
     expect(decodeSvgDataUrl(`data:image/svg+xml,${escaped}`)).toBe(MARKUP);
-    expect(decodeSvgDataUrl(`data:image/svg+xml;base64,${base64}`)).toBe(MARKUP);
-    expect(decodeSvgDataUrl(`data:image/svg+xml;charset=utf-8;base64,${base64}`)).toBe(MARKUP);
+    expect(decodeSvgDataUrl(`data:image/svg+xml;base64,${base64}`)).toBe(
+      MARKUP,
+    );
+    expect(
+      decodeSvgDataUrl(`data:image/svg+xml;charset=utf-8;base64,${base64}`),
+    ).toBe(MARKUP);
   });
 
   it('refuses raster data and SVG metadata without a payload', () => {
@@ -42,7 +49,11 @@ describe('appendSvgVectorNodes', () => {
     const warnings: ImportWarning[] = [];
     const rootId = await appendSvgVectorNodes(
       MARKUP,
-      { rect: { x: 10, y: 20, width: 48, height: 48 }, name: 'Logo', opacity: 0.4 },
+      {
+        rect: { x: 10, y: 20, width: 48, height: 48 },
+        name: 'Logo',
+        opacity: 0.4,
+      },
       'parent-1',
       nodes,
       warnings,
@@ -52,7 +63,12 @@ describe('appendSvgVectorNodes', () => {
     expect(root?.type).toBe('frame');
     expect(root?.parentId).toBe('parent-1');
     expect(root?.name).toBe('Logo');
-    expect(root?.components.transform).toMatchObject({ x: 10, y: 20, width: 48, height: 48 });
+    expect(root?.components.transform).toMatchObject({
+      x: 10,
+      y: 20,
+      width: 48,
+      height: 48,
+    });
     expect(root?.components.appearance.opacity).toBe(0.4);
 
     // Root pushed before its descendants (insert order for the scene graph).
@@ -74,11 +90,19 @@ describe('appendSvgVectorNodes', () => {
     const warnings: ImportWarning[] = [];
     await appendSvgVectorNodes(
       withText,
-      { rect: { x: 0, y: 0, width: 24, height: 24 }, name: 'Label', opacity: 1 },
+      {
+        rect: { x: 0, y: 0, width: 24, height: 24 },
+        name: 'Label',
+        opacity: 1,
+      },
       null,
       nodes,
       warnings,
     );
-    expect(warnings.some((w) => w.reason.includes('Label') && w.reason.includes('text'))).toBe(true);
+    expect(
+      warnings.some(
+        (w) => w.reason.includes('Label') && w.reason.includes('text'),
+      ),
+    ).toBe(true);
   });
 });

@@ -35,7 +35,12 @@ function stopsMarkup(stops: readonly ColorStop[], precision: number): string {
     .join('');
 }
 
-function linearGradientDef(id: string, paint: LinearGradientPaint, precision: number, bounds?: SerializeContext['paintBounds']): string {
+function linearGradientDef(
+  id: string,
+  paint: LinearGradientPaint,
+  precision: number,
+  bounds?: SerializeContext['paintBounds'],
+): string {
   // Reconstruct the gradient axis from the stored `angle` (degrees, SVG y-down)
   // — the inverse of svg-import's `atan2(dy, dx)`. objectBoundingBox space, so
   // the axis spans the element box regardless of size.
@@ -46,23 +51,38 @@ function linearGradientDef(id: string, paint: LinearGradientPaint, precision: nu
   const y1 = 0.5 - dy / 2;
   const x2 = 0.5 + dx / 2;
   const y2 = 0.5 + dy / 2;
-  const space = bounds ? ` gradientUnits="userSpaceOnUse" gradientTransform="scale(${fmt(bounds.width, precision)} ${fmt(bounds.height, precision)})"` : '';
+  const space = bounds
+    ? ` gradientUnits="userSpaceOnUse" gradientTransform="scale(${fmt(bounds.width, precision)} ${fmt(bounds.height, precision)})"`
+    : '';
   return `<linearGradient id="${id}" x1="${fmt(x1, precision)}" y1="${fmt(y1, precision)}" x2="${fmt(x2, precision)}" y2="${fmt(y2, precision)}"${space}>${stopsMarkup(paint.stops, precision)}</linearGradient>`;
 }
 
-function radialGradientDef(id: string, paint: RadialGradientPaint, precision: number, bounds?: SerializeContext['paintBounds']): string {
+function radialGradientDef(
+  id: string,
+  paint: RadialGradientPaint,
+  precision: number,
+  bounds?: SerializeContext['paintBounds'],
+): string {
   const cx = paint.center.x;
   const cy = paint.center.y;
   const rx = paint.radius.x;
   const ry = paint.radius.y;
   // SVG `<radialGradient r>` is a single radius. For an elliptical radius,
   // scale the gradient's y-axis about the center via `gradientTransform`.
-  const transforms = bounds ? [`scale(${fmt(bounds.width, precision)} ${fmt(bounds.height, precision)})`] : [];
+  const transforms = bounds
+    ? [
+        `scale(${fmt(bounds.width, precision)} ${fmt(bounds.height, precision)})`,
+      ]
+    : [];
   if (rx > 0 && Math.abs(rx - ry) > 1e-6) {
     const sy = ry / rx;
-    transforms.push(`translate(0 ${fmt(cy * (1 - sy), precision)}) scale(1 ${fmt(sy, precision)})`);
+    transforms.push(
+      `translate(0 ${fmt(cy * (1 - sy), precision)}) scale(1 ${fmt(sy, precision)})`,
+    );
   }
-  const transform = transforms.length ? ` gradientTransform="${transforms.join(' ')}"` : '';
+  const transform = transforms.length
+    ? ` gradientTransform="${transforms.join(' ')}"`
+    : '';
   const units = bounds ? ' gradientUnits="userSpaceOnUse"' : '';
   return `<radialGradient id="${id}" cx="${fmt(cx, precision)}" cy="${fmt(cy, precision)}" r="${fmt(rx, precision)}"${units}${transform}>${stopsMarkup(paint.stops, precision)}</radialGradient>`;
 }
@@ -81,48 +101,78 @@ function resolvePaint(paint: Paint, ctx: SerializeContext): PaintRef | null {
       return { value: rgbaToHex(paint.color), alpha: paint.color.a };
     case 'linear-gradient': {
       const id = ctx.nextId('grad');
-      ctx.defs.push(linearGradientDef(id, paint, ctx.precision, ctx.paintBounds));
+      ctx.defs.push(
+        linearGradientDef(id, paint, ctx.precision, ctx.paintBounds),
+      );
       return { value: `url(#${id})`, alpha: 1 };
     }
     case 'radial-gradient': {
       const id = ctx.nextId('grad');
-      ctx.defs.push(radialGradientDef(id, paint, ctx.precision, ctx.paintBounds));
+      ctx.defs.push(
+        radialGradientDef(id, paint, ctx.precision, ctx.paintBounds),
+      );
       return { value: `url(#${id})`, alpha: 1 };
     }
     case 'angular-gradient':
-      ctx.addDegradation('angular-gradient-flattened', 'angular gradient dropped — no SVG vector equivalent');
+      ctx.addDegradation(
+        'angular-gradient-flattened',
+        'angular gradient dropped — no SVG vector equivalent',
+      );
       return null;
     case 'diamond-gradient':
-      ctx.addDegradation('diamond-gradient-flattened', 'diamond gradient dropped — no SVG vector equivalent');
+      ctx.addDegradation(
+        'diamond-gradient-flattened',
+        'diamond gradient dropped — no SVG vector equivalent',
+      );
       return null;
     case 'program':
-      ctx.addDegradation('program-unsupported', 'program fill dropped — no SVG vector equivalent');
+      ctx.addDegradation(
+        'program-unsupported',
+        'program fill dropped — no SVG vector equivalent',
+      );
       return null;
     case 'image': {
-      const src = ctx.image?.(paint.imageHash) ?? (/^data:image\//i.test(paint.imageHash) ? paint.imageHash : null);
+      const src =
+        ctx.image?.(paint.imageHash) ??
+        (/^data:image\//i.test(paint.imageHash) ? paint.imageHash : null);
       if (!src) {
-        ctx.addDegradation('image-asset-missing', 'Image Fill asset is unavailable');
+        ctx.addDegradation(
+          'image-asset-missing',
+          'Image Fill asset is unavailable',
+        );
         return null;
       }
       if (!imageAdjustmentsAreNeutral(paint.adjustments))
-        ctx.addDegradation('image-attributes-dropped', 'Image tone adjustments dropped');
+        ctx.addDegradation(
+          'image-attributes-dropped',
+          'Image tone adjustments dropped',
+        );
       const id = ctx.nextId('image-fill');
-      const width = Math.max(1e-6, ctx.paintBounds?.width ?? 1), height = Math.max(1e-6, ctx.paintBounds?.height ?? 1);
-      const fit = paint.scaleMode === 'fit' ? 'xMidYMid meet' : 'xMidYMid slice';
+      const width = Math.max(1e-6, ctx.paintBounds?.width ?? 1),
+        height = Math.max(1e-6, ctx.paintBounds?.height ?? 1);
+      const fit =
+        paint.scaleMode === 'fit' ? 'xMidYMid meet' : 'xMidYMid slice';
       let image = `<image href="${escapeXmlAttr(src)}" width="${fmt(width, ctx.precision)}" height="${fmt(height, ctx.precision)}" preserveAspectRatio="${fit}"/>`;
       if (paint.scaleMode === 'crop' && paint.cropTransform) {
         const [a, b, tx, c, d, ty] = paint.cropTransform;
         const xs = [tx, tx + a, tx + b, tx + a + b];
         const ys = [ty, ty + c, ty + d, ty + c + d];
         const clamp = (v: number) => Math.max(0, Math.min(1, v));
-        const left = clamp(Math.min(...xs)), top = clamp(Math.min(...ys));
-        const cropWidth = clamp(Math.max(...xs)) - left, cropHeight = clamp(Math.max(...ys)) - top;
+        const left = clamp(Math.min(...xs)),
+          top = clamp(Math.min(...ys));
+        const cropWidth = clamp(Math.max(...xs)) - left,
+          cropHeight = clamp(Math.max(...ys)) - top;
         if (cropWidth > 0 && cropHeight > 0)
-          image = `<image href="${escapeXmlAttr(src)}" x="${fmt(-left * width / cropWidth, ctx.precision)}" y="${fmt(-top * height / cropHeight, ctx.precision)}" width="${fmt(width / cropWidth, ctx.precision)}" height="${fmt(height / cropHeight, ctx.precision)}" preserveAspectRatio="none"/>`;
+          image = `<image href="${escapeXmlAttr(src)}" x="${fmt((-left * width) / cropWidth, ctx.precision)}" y="${fmt((-top * height) / cropHeight, ctx.precision)}" width="${fmt(width / cropWidth, ctx.precision)}" height="${fmt(height / cropHeight, ctx.precision)}" preserveAspectRatio="none"/>`;
       }
       if (paint.scaleMode === 'tile')
-        ctx.addDegradation('image-attributes-dropped', 'Image tile size needs intrinsic image geometry');
-      ctx.defs.push(`<pattern id="${id}" width="${fmt(width, ctx.precision)}" height="${fmt(height, ctx.precision)}" patternUnits="userSpaceOnUse">${image}</pattern>`);
+        ctx.addDegradation(
+          'image-attributes-dropped',
+          'Image tile size needs intrinsic image geometry',
+        );
+      ctx.defs.push(
+        `<pattern id="${id}" width="${fmt(width, ctx.precision)}" height="${fmt(height, ctx.precision)}" patternUnits="userSpaceOnUse">${image}</pattern>`,
+      );
       return { value: `url(#${id})`, alpha: 1 };
     }
   }
@@ -133,7 +183,10 @@ function resolvePaint(paint: Paint, ctx: SerializeContext): PaintRef | null {
 export function fillToAttrs(fill: Fill, ctx: SerializeContext): string | null {
   if (!fill.visible) return null;
   if (fill.blendMode && fill.blendMode !== 'normal') {
-    ctx.addDegradation('blend-mode-unsupported', `fill blend mode "${fill.blendMode}" not applied`);
+    ctx.addDegradation(
+      'blend-mode-unsupported',
+      `fill blend mode "${fill.blendMode}" not applied`,
+    );
   }
   const ref = resolvePaint(fill.paint, ctx);
   if (!ref) return null;
@@ -149,7 +202,10 @@ export function fillToAttrs(fill: Fill, ctx: SerializeContext): string | null {
  *  — a still-drawn approximation. Never-silent: the alignment loss is REPORTED as
  *  an `approximated` outcome (the element is DRAWN, but not exact), distinct from a
  *  faithful `vector`. */
-export function strokeToAttrs(stroke: Stroke, ctx: SerializeContext): string | null {
+export function strokeToAttrs(
+  stroke: Stroke,
+  ctx: SerializeContext,
+): string | null {
   // Per-side strokes never reach here — `emitShapeBody` routes them to
   // `strokeBorderPathMarkup` (a filled even-odd border path). A uniform weight
   // reduces to its single value.
@@ -163,12 +219,18 @@ export function strokeToAttrs(stroke: Stroke, ctx: SerializeContext): string | n
     );
   }
   if (stroke.blendMode && stroke.blendMode !== 'normal') {
-    ctx.addDegradation('blend-mode-unsupported', `stroke blend mode "${stroke.blendMode}" not applied`);
+    ctx.addDegradation(
+      'blend-mode-unsupported',
+      `stroke blend mode "${stroke.blendMode}" not applied`,
+    );
   }
   const ref = resolvePaint(stroke.paint, ctx);
   if (!ref) return null;
   const alpha = ref.alpha * stroke.opacity;
-  const parts = [`stroke="${ref.value}"`, `stroke-width="${fmt(width, ctx.precision)}"`];
+  const parts = [
+    `stroke="${ref.value}"`,
+    `stroke-width="${fmt(width, ctx.precision)}"`,
+  ];
   if (alpha < 1) parts.push(`stroke-opacity="${fmt(alpha, ctx.precision)}"`);
   if (stroke.dashPattern && stroke.dashPattern.length > 0) {
     parts.push(
@@ -176,7 +238,9 @@ export function strokeToAttrs(stroke: Stroke, ctx: SerializeContext): string | n
     );
     parts.push(`stroke-linecap="${stroke.dashCap ?? 'butt'}"`);
     if ((stroke.dashOffset ?? 0) !== 0) {
-      parts.push(`stroke-dashoffset="${fmt(stroke.dashOffset!, ctx.precision)}"`);
+      parts.push(
+        `stroke-dashoffset="${fmt(stroke.dashOffset!, ctx.precision)}"`,
+      );
     }
   }
   return parts.join(' ');
@@ -221,7 +285,10 @@ export function strokeBorderPathMarkup(
   const ref = resolvePaint(stroke.paint, ctx);
   if (!ref) return null;
   if (stroke.blendMode && stroke.blendMode !== 'normal') {
-    ctx.addDegradation('blend-mode-unsupported', `stroke blend mode "${stroke.blendMode}" not applied`);
+    ctx.addDegradation(
+      'blend-mode-unsupported',
+      `stroke blend mode "${stroke.blendMode}" not applied`,
+    );
   }
 
   const d = subPathsToPathD(contour, ctx.precision);

@@ -1,11 +1,25 @@
-import type { TokenThemeSetConfig, TokenSetStatus, TokenThemeGroup, TokenTheme } from './types';
+import type {
+  TokenThemeSetConfig,
+  TokenSetStatus,
+  TokenThemeGroup,
+  TokenTheme,
+} from './types';
 import { deepFreeze } from '@repo/shared';
-import { assertValidIdentityString, TokenDataValidationError } from './validation';
+import {
+  assertValidIdentityString,
+  TokenDataValidationError,
+} from './validation';
 
-const TOKEN_SET_STATUSES = new Set<TokenSetStatus>(['enabled', 'reference-only', 'disabled']);
+const TOKEN_SET_STATUSES = new Set<TokenSetStatus>([
+  'enabled',
+  'reference-only',
+  'disabled',
+]);
 
 export function isTokenSetStatus(value: unknown): value is TokenSetStatus {
-  return typeof value === 'string' && TOKEN_SET_STATUSES.has(value as TokenSetStatus);
+  return (
+    typeof value === 'string' && TOKEN_SET_STATUSES.has(value as TokenSetStatus)
+  );
 }
 
 /**
@@ -26,8 +40,15 @@ export function prepareTokenTheme(tokenTheme: TokenTheme): TokenTheme {
   const sets: TokenThemeSetConfig[] = [];
   const seenSetIds = new Set<string>();
   for (let index = 0; index < tokenTheme.sets.length; index += 1) {
-    const selected = tokenTheme.sets[index] as TokenThemeSetConfig | null | undefined;
-    if (selected === null || typeof selected !== 'object' || Array.isArray(selected)) {
+    const selected = tokenTheme.sets[index] as
+      | TokenThemeSetConfig
+      | null
+      | undefined;
+    if (
+      selected === null ||
+      typeof selected !== 'object' ||
+      Array.isArray(selected)
+    ) {
       throw new TokenDataValidationError({
         reason: 'InvalidRelation',
         field: `theme.sets[${index}]`,
@@ -61,7 +82,9 @@ export function prepareTokenTheme(tokenTheme: TokenTheme): TokenTheme {
   });
 }
 
-export function prepareTokenThemeGroup(group: TokenThemeGroup): TokenThemeGroup {
+export function prepareTokenThemeGroup(
+  group: TokenThemeGroup,
+): TokenThemeGroup {
   assertValidIdentityString(group.id, 'collections.id');
   if (!Array.isArray(group.themeIds)) {
     throw new TokenDataValidationError({

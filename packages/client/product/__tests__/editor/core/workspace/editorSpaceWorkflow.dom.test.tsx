@@ -488,7 +488,8 @@ it('shares same-Page history and instance links, then materializes a foreign cop
     expect(mainCanvas.isConnected).toBe(true);
     expect(document.querySelectorAll('canvas')).toHaveLength(2);
     expect(
-      screen.getByRole('region', { name: 'Side canvas pane' })
+      screen
+        .getByRole('region', { name: 'Side canvas pane' })
         .querySelectorAll('canvas'),
     ).toHaveLength(1);
   });

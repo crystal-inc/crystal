@@ -6,8 +6,12 @@ import { DragBounds } from '../../../src/overlays/drag/DragBounds';
 function Harness() {
   const ref = useRef<HTMLDivElement | null>(null);
   return (
-    <div ref={ref} data-handle style={{ position: 'fixed', left: '0px', top: '0px' }}>
-      <DragBounds targetRef={ref} handleSelector="[data-handle]" active />
+    <div
+      ref={ref}
+      data-handle
+      style={{ position: 'fixed', left: '0px', top: '0px' }}
+    >
+      <DragBounds targetRef={ref} handleSelector='[data-handle]' active />
     </div>
   );
 }
@@ -23,8 +27,15 @@ describe('useDragBounds', () => {
     Object.defineProperty(node, 'getBoundingClientRect', {
       configurable: true,
       value: () => ({
-        left: 5000, top: 5000, width: 200, height: 100,
-        right: 5200, bottom: 5100, x: 5000, y: 5000, toJSON() {},
+        left: 5000,
+        top: 5000,
+        width: 200,
+        height: 100,
+        right: 5200,
+        bottom: 5100,
+        x: 5000,
+        y: 5000,
+        toJSON() {},
       }),
     });
     node.style.left = '5000px';
@@ -55,7 +66,8 @@ describe('useDragBounds', () => {
       }
       disconnect() {}
     }
-    (globalThis as { ResizeObserver?: unknown }).ResizeObserver = StubResizeObserver;
+    (globalThis as { ResizeObserver?: unknown }).ResizeObserver =
+      StubResizeObserver;
 
     const { container } = render(<Harness />);
     const node = container.querySelector('[data-handle]') as HTMLElement;
@@ -70,8 +82,15 @@ describe('useDragBounds', () => {
     Object.defineProperty(node, 'getBoundingClientRect', {
       configurable: true,
       value: () => ({
-        left: -2000, top: 100, width: 200, height: 100,
-        right: -1800, bottom: 200, x: -2000, y: 100, toJSON() {},
+        left: -2000,
+        top: 100,
+        width: 200,
+        height: 100,
+        right: -1800,
+        bottom: 200,
+        x: -2000,
+        y: 100,
+        toJSON() {},
       }),
     });
     node.style.left = '-2000px';

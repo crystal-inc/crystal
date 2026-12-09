@@ -1,7 +1,13 @@
 import type { ProgramDefinition } from '@repo/paint';
 import { documentPrograms, parentKey } from '../model/document';
 import { programsById } from '../model/programs';
-import type { CrystalDocument, CrystalNode, CrystalPage, CrystalTokenSet, ParentKey } from '../model/types';
+import type {
+  CrystalDocument,
+  CrystalNode,
+  CrystalPage,
+  CrystalTokenSet,
+  ParentKey,
+} from '../model/types';
 import type { CrystalPatch } from './patch';
 import { reorderedSiblings } from './reorder';
 
@@ -17,9 +23,14 @@ class Draft {
 
   constructor(doc: CrystalDocument) {
     this.nodes = new Map(doc.nodes);
-    this.childOrder = new Map([...doc.childOrder].map(([key, ids]) => [key, [...ids]]));
+    this.childOrder = new Map(
+      [...doc.childOrder].map(([key, ids]) => [key, [...ids]]),
+    );
     this.pages = [...doc.pages];
-    this.tokenSets = doc.tokenSets.map((set) => ({ ...set, tokens: [...set.tokens] }));
+    this.tokenSets = doc.tokenSets.map((set) => ({
+      ...set,
+      tokens: [...set.tokens],
+    }));
     this.themeGroups = doc.themeGroups;
     this.programs = new Map(documentPrograms(doc));
     this.baseFontSize = doc.baseFontSize;
@@ -56,7 +67,8 @@ class Draft {
     const stack = [id];
     while (stack.length) {
       const current = stack.pop()!;
-      for (const child of this.childOrder.get(`node:${current}`) ?? []) stack.push(child);
+      for (const child of this.childOrder.get(`node:${current}`) ?? [])
+        stack.push(child);
       this.childOrder.delete(`node:${current}`);
       this.nodes.delete(current);
     }
@@ -68,18 +80,33 @@ class Draft {
     while (stack.length) {
       const current = stack.pop()!;
       const node = this.nodes.get(current);
-      if (node && node.pageId !== pageId) this.nodes.set(current, { ...node, pageId });
-      for (const child of this.childOrder.get(`node:${current}`) ?? []) stack.push(child);
+      if (node && node.pageId !== pageId)
+        this.nodes.set(current, { ...node, pageId });
+      for (const child of this.childOrder.get(`node:${current}`) ?? [])
+        stack.push(child);
     }
   }
 
   freeze(): CrystalDocument {
-    for (const [key, list] of this.childOrder) if (list.length === 0) this.childOrder.delete(key);
-    return { version: 1, baseFontSize: this.baseFontSize, tokenSets: this.tokenSets, themeGroups: this.themeGroups, programs: programsById(this.programs.values()), pages: this.pages, nodes: this.nodes, childOrder: this.childOrder };
+    for (const [key, list] of this.childOrder)
+      if (list.length === 0) this.childOrder.delete(key);
+    return {
+      version: 1,
+      baseFontSize: this.baseFontSize,
+      tokenSets: this.tokenSets,
+      themeGroups: this.themeGroups,
+      programs: programsById(this.programs.values()),
+      pages: this.pages,
+      nodes: this.nodes,
+      childOrder: this.childOrder,
+    };
   }
 }
 
-export function applyPatchToModel(doc: CrystalDocument, patch: CrystalPatch): CrystalDocument {
+export function applyPatchToModel(
+  doc: CrystalDocument,
+  patch: CrystalPatch,
+): CrystalDocument {
   const draft = new Draft(doc);
   for (const op of patch) {
     switch (op.op) {
@@ -88,20 +115,39 @@ export function applyPatchToModel(doc: CrystalDocument, patch: CrystalPatch): Cr
         break;
       case 'page':
         if (op.action === 'add') {
-          if (!draft.pages.some((p) => p.id === op.id)) draft.pages.splice(Math.max(0, Math.min(op.index, draft.pages.length)), 0, { id: op.id, name: op.name, ...(op.role ? { role: op.role } : {}) });
+          if (!draft.pages.some((p) => p.id === op.id))
+            draft.pages.splice(
+              Math.max(0, Math.min(op.index, draft.pages.length)),
+              0,
+              {
+                id: op.id,
+                name: op.name,
+                ...(op.role ? { role: op.role } : {}),
+              },
+            );
         } else if (op.action === 'remove') {
           draft.pages = draft.pages.filter((p) => p.id !== op.id);
-          for (const root of [...(draft.childOrder.get(`page:${op.id}`) ?? [])]) draft.removeSubtree(root);
+          for (const root of [...(draft.childOrder.get(`page:${op.id}`) ?? [])])
+            draft.removeSubtree(root);
         } else {
-          draft.pages = draft.pages.map((p) => (p.id === op.id ? { ...p, name: op.name } : p));
+          draft.pages = draft.pages.map((p) =>
+            p.id === op.id ? { ...p, name: op.name } : p,
+          );
         }
         break;
       case 'add': {
         if (draft.nodes.has(op.node.id)) break;
-        const parentExists = op.node.parentId === null ? draft.pages.some((p) => p.id === op.node.pageId) : draft.nodes.has(op.node.parentId);
+        const parentExists =
+          op.node.parentId === null
+            ? draft.pages.some((p) => p.id === op.node.pageId)
+            : draft.nodes.has(op.node.parentId);
         if (!parentExists) break;
         draft.nodes.set(op.node.id, op.node);
-        draft.insertAt(parentKey(op.node.pageId, op.node.parentId), op.node.id, op.index);
+        draft.insertAt(
+          parentKey(op.node.pageId, op.node.parentId),
+          op.node.id,
+          op.index,
+        );
         break;
       }
       case 'remove':
@@ -112,12 +158,16 @@ export function applyPatchToModel(doc: CrystalDocument, patch: CrystalPatch): Cr
         if (!node) break;
         const attrs: Record<string, unknown> = { ...node.attrs, ...op.attrs };
         for (const key of op.unset) delete attrs[key];
-        draft.nodes.set(op.id, { ...node, attrs: attrs as CrystalNode['attrs'] });
+        draft.nodes.set(op.id, {
+          ...node,
+          attrs: attrs as CrystalNode['attrs'],
+        });
         break;
       }
       case 'text': {
         const node = draft.nodes.get(op.id);
-        if (node && node.type === 'text') draft.nodes.set(op.id, { ...node, text: op.doc });
+        if (node && node.type === 'text')
+          draft.nodes.set(op.id, { ...node, text: op.doc });
         break;
       }
       case 'move': {
@@ -127,34 +177,58 @@ export function applyPatchToModel(doc: CrystalDocument, patch: CrystalPatch): Cr
         let cursor = op.parentId;
         let cyclic = false;
         while (cursor !== null) {
-          if (cursor === op.id) { cyclic = true; break; }
+          if (cursor === op.id) {
+            cyclic = true;
+            break;
+          }
           cursor = draft.nodes.get(cursor)?.parentId ?? null;
         }
         if (cyclic) break;
-        const parentExists = op.parentId === null ? draft.pages.some((p) => p.id === op.pageId) : draft.nodes.has(op.parentId);
+        const parentExists =
+          op.parentId === null
+            ? draft.pages.some((p) => p.id === op.pageId)
+            : draft.nodes.has(op.parentId);
         if (!parentExists) break;
         draft.detach(node);
-        draft.nodes.set(op.id, { ...node, pageId: op.pageId, parentId: op.parentId });
+        draft.nodes.set(op.id, {
+          ...node,
+          pageId: op.pageId,
+          parentId: op.parentId,
+        });
         draft.insertAt(parentKey(op.pageId, op.parentId), op.id, op.index);
         if (node.pageId !== op.pageId) draft.restampPage(op.id, op.pageId);
         break;
       }
       case 'reorder': {
         const key = parentKey(op.pageId, op.parentId);
-        draft.childOrder.set(key, reorderedSiblings(draft.siblings(key), op.order));
+        draft.childOrder.set(
+          key,
+          reorderedSiblings(draft.siblings(key), op.order),
+        );
         break;
       }
       case 'tokenSet':
         if (op.action === 'add') {
-          if (!draft.tokenSets.some((s) => s.id === op.set.id)) draft.tokenSets.splice(Math.max(0, Math.min(op.index, draft.tokenSets.length)), 0, { ...op.set, tokens: [...op.set.tokens] });
+          if (!draft.tokenSets.some((s) => s.id === op.set.id))
+            draft.tokenSets.splice(
+              Math.max(0, Math.min(op.index, draft.tokenSets.length)),
+              0,
+              { ...op.set, tokens: [...op.set.tokens] },
+            );
         } else if (op.action === 'remove') {
           draft.tokenSets = draft.tokenSets.filter((s) => s.id !== op.id);
         } else if (op.action === 'update') {
-          draft.tokenSets = draft.tokenSets.map((s) => (s.id === op.id ? { ...s, name: op.name ?? s.name, status: op.status ?? s.status } : s));
+          draft.tokenSets = draft.tokenSets.map((s) =>
+            s.id === op.id
+              ? { ...s, name: op.name ?? s.name, status: op.status ?? s.status }
+              : s,
+          );
         } else {
           // Unknown ids in `order` are ignored; a set missing from `order` is appended, keeping
           // its position relative to the other appended sets.
-          const ordered = op.order.map((id) => draft.tokenSets.find((s) => s.id === id)).filter((s): s is CrystalTokenSet => s !== undefined);
+          const ordered = op.order
+            .map((id) => draft.tokenSets.find((s) => s.id === id))
+            .filter((s): s is CrystalTokenSet => s !== undefined);
           const orderedIds = new Set(ordered.map((s) => s.id));
           const missing = draft.tokenSets.filter((s) => !orderedIds.has(s.id));
           draft.tokenSets = [...ordered, ...missing];
@@ -163,9 +237,18 @@ export function applyPatchToModel(doc: CrystalDocument, patch: CrystalPatch): Cr
       case 'token': {
         const set = draft.tokenSets.find((s) => s.id === op.setId);
         if (!set) break;
-        const rest = set.tokens.filter((t) => t.path !== (op.action === 'set' ? op.token.path : op.path));
-        const tokens = op.action === 'set' ? [...rest, op.token].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)) : rest;
-        draft.tokenSets = draft.tokenSets.map((s) => (s.id === op.setId ? { ...s, tokens } : s));
+        const rest = set.tokens.filter(
+          (t) => t.path !== (op.action === 'set' ? op.token.path : op.path),
+        );
+        const tokens =
+          op.action === 'set'
+            ? [...rest, op.token].sort((a, b) =>
+                a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
+              )
+            : rest;
+        draft.tokenSets = draft.tokenSets.map((s) =>
+          s.id === op.setId ? { ...s, tokens } : s,
+        );
         break;
       }
       case 'themes':

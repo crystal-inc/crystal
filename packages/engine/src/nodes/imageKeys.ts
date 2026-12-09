@@ -54,7 +54,10 @@ function imageSources(
   return [...new Set(keys)];
 }
 
-function visitSurfacePaintSources(node: BaseNode, visit: (source: string) => void): void {
+function visitSurfacePaintSources(
+  node: BaseNode,
+  visit: (source: string) => void,
+): void {
   for (const items of [
     node.components.fills?.fills,
     node.components.strokes?.strokes,
@@ -75,7 +78,10 @@ function collectTextImageSources(
   if (body) collectImagePaintSources(body, into);
 }
 
-function visitSurfaceSources(node: BaseNode, visit: (source: string, field: 'src' | 'paint') => void): void {
+function visitSurfaceSources(
+  node: BaseNode,
+  visit: (source: string, field: 'src' | 'paint') => void,
+): void {
   const src = node.components.image?.src;
   if (src) visit(src, 'src');
   visitSurfacePaintSources(node, (key) => visit(key, 'paint'));
@@ -91,11 +97,16 @@ export function nodeSurfaceImageSources(node: BaseNode): string[] {
 export type ImageBodyUse = 'linked' | 'required';
 
 /** An image layer can link to an external original. An image paint needs embedded bytes. */
-export function imageBodyUse(source: string, field: 'src' | 'paint'): ImageBodyUse {
+export function imageBodyUse(
+  source: string,
+  field: 'src' | 'paint',
+): ImageBodyUse {
   return field === 'src' && isLinkedImageSource(source) ? 'linked' : 'required';
 }
 
-export function nodeSurfaceImageUses(node: BaseNode): ReadonlyMap<string, ImageBodyUse> | undefined {
+export function nodeSurfaceImageUses(
+  node: BaseNode,
+): ReadonlyMap<string, ImageBodyUse> | undefined {
   let uses: Map<string, ImageBodyUse> | undefined;
   visitSurfaceSources(node, (key, field) => {
     uses ??= new Map();
@@ -122,7 +133,10 @@ export function isLinkedImageSource(src: string): boolean {
 }
 
 /** An authored override in either the scene or its serialized form. */
-export function imageOverrideSources(override: unknown, keys: string[] = []): string[] {
+export function imageOverrideSources(
+  override: unknown,
+  keys: string[] = [],
+): string[] {
   const src = overriddenImageSource(override);
   if (src) keys.push(src);
   else if (isRecord(override)) collectImagePaintSources(override.value, keys);

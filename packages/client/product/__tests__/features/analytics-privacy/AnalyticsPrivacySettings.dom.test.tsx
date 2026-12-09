@@ -87,9 +87,10 @@ it('exposes independent accessible choices and reports an accepted removal as pe
     ),
   );
   await waitFor(() =>
-    expect(
-      screen.getByRole('button', { name: 'Delete data' }),
-    ).toHaveProperty('disabled', false),
+    expect(screen.getByRole('button', { name: 'Delete data' })).toHaveProperty(
+      'disabled',
+      false,
+    ),
   );
   await userEvent.click(screen.getByRole('button', { name: 'Delete data' }));
   await waitFor(() =>

@@ -14,7 +14,10 @@ function num(v: string | undefined, fallback: number): number {
  * Currently supports feGaussianBlur (→ blur) and feDropShadow (→ dropShadow).
  * Unknown primitives are reported and skipped.
  */
-export function parseFilter(node: INode, report: SkipReportBuilder): BuiltinEffect[] {
+export function parseFilter(
+  node: INode,
+  report: SkipReportBuilder,
+): BuiltinEffect[] {
   const out: BuiltinEffect[] = [];
   for (const prim of node.children ?? []) {
     if (prim.name === 'feGaussianBlur') {

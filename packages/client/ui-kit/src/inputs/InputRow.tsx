@@ -19,7 +19,10 @@ export function InputRow({
 }: InputRowProps): JSX.Element {
   const row = (
     <div
-      className={cn('flex items-center gap-1.5 h-control rounded-md px-2 text-control transition-colors', className)}
+      className={cn(
+        'flex items-center gap-1.5 h-control rounded-md px-2 text-control transition-colors',
+        className,
+      )}
       style={{ background: 'var(--panel-input-bg)' }}
     >
       {children}

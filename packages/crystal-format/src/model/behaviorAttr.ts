@@ -19,7 +19,9 @@ const entryId = (raw: unknown): string | undefined => {
 /** `entry <index>`, plus the entry's own id when it carries a usable one. */
 const entryDetail = (index: number, raw: unknown): string => {
   const id = entryId(raw);
-  return id === undefined ? `entry ${index}` : `entry ${index} ${JSON.stringify(id)}`;
+  return id === undefined
+    ? `entry ${index}`
+    : `entry ${index} ${JSON.stringify(id)}`;
 };
 
 /**
@@ -43,14 +45,29 @@ export const behaviorSpec: AttrSpec<'behavior'> = {
   component: 'behavior',
   printInert: true,
   absentWhen: (value) => Array.isArray(value) && value.length === 0,
-  collapsedSummary: { attr: 'behaviors', summarize: (value) => String((value as readonly unknown[]).length) },
+  collapsedSummary: {
+    attr: 'behaviors',
+    summarize: (value) => String((value as readonly unknown[]).length),
+  },
   repair(value) {
     const problems: AttrDiagnostic[] = [];
-    const problem = (message: string, detail?: string, loss?: Pick<AttrDiagnostic, 'loss' | 'partId'>): void => {
-      problems.push({ code: 'invalid-attr', attr: 'behavior', message, ...(detail === undefined ? {} : { detail }), ...loss });
+    const problem = (
+      message: string,
+      detail?: string,
+      loss?: Pick<AttrDiagnostic, 'loss' | 'partId'>,
+    ): void => {
+      problems.push({
+        code: 'invalid-attr',
+        attr: 'behavior',
+        message,
+        ...(detail === undefined ? {} : { detail }),
+        ...loss,
+      });
     };
     if (!Array.isArray(value)) {
-      problem('behavior: expected an array of behavior entries', undefined, { loss: 'value' });
+      problem('behavior: expected an array of behavior entries', undefined, {
+        loss: 'value',
+      });
       return { value: undefined, problems };
     }
     const kept: BehaviorEntry[] = [];
@@ -58,24 +75,46 @@ export const behaviorSpec: AttrSpec<'behavior'> = {
     for (const [index, raw] of (value as readonly unknown[]).entries()) {
       const detail = entryDetail(index, raw);
       const id = entryId(raw);
-      const lost = { loss: 'part' as const, ...(id === undefined ? {} : { partId: id }) };
+      const lost = {
+        loss: 'part' as const,
+        ...(id === undefined ? {} : { partId: id }),
+      };
       if (kept.length >= MAX_BEHAVIOR_ENTRIES_PER_NODE) {
-        problem(`behavior: ${detail} dropped — at most ${MAX_BEHAVIOR_ENTRIES_PER_NODE} entries`, detail, lost);
+        problem(
+          `behavior: ${detail} dropped — at most ${MAX_BEHAVIOR_ENTRIES_PER_NODE} entries`,
+          detail,
+          lost,
+        );
         continue;
       }
-      const missingId = isPlainObject(raw) && (raw.id === undefined || raw.id === '');
-      const repaired = diagnoseBehaviorEntry(missingId ? { ...raw, id: generateId() } : raw);
+      const missingId =
+        isPlainObject(raw) && (raw.id === undefined || raw.id === '');
+      const repaired = diagnoseBehaviorEntry(
+        missingId ? { ...raw, id: generateId() } : raw,
+      );
       if (!repaired.ok) {
-        problem(`behavior: ${detail} was dropped — ${repaired.reason}`, detail, lost);
+        problem(
+          `behavior: ${detail} was dropped — ${repaired.reason}`,
+          detail,
+          lost,
+        );
         continue;
       }
       const { entry } = repaired;
-      for (const repair of repaired.repairs) problem(`behavior: ${detail} ${repair.message}`, detail);
-      if (missingId) problem(`behavior: ${detail} had no id; generated "${entry.id}"`, detail);
+      for (const repair of repaired.repairs)
+        problem(`behavior: ${detail} ${repair.message}`, detail);
+      if (missingId)
+        problem(
+          `behavior: ${detail} had no id; generated "${entry.id}"`,
+          detail,
+        );
       if (ids.has(entry.id)) {
         let id = generateId();
         while (ids.has(id)) id = generateId();
-        problem(`behavior: ${detail} repeats an id; regenerated "${id}"`, detail);
+        problem(
+          `behavior: ${detail} repeats an id; regenerated "${id}"`,
+          detail,
+        );
         kept.push({ ...entry, id });
         ids.add(id);
         continue;
@@ -83,7 +122,11 @@ export const behaviorSpec: AttrSpec<'behavior'> = {
       ids.add(entry.id);
       kept.push(entry);
     }
-    return { value: kept.length === 0 ? undefined : (kept as unknown as CrystalAttrValue), problems };
+    return {
+      value:
+        kept.length === 0 ? undefined : (kept as unknown as CrystalAttrValue),
+      problems,
+    };
   },
   read(components) {
     const entries = components.behavior?.entries;
@@ -91,7 +134,8 @@ export const behaviorSpec: AttrSpec<'behavior'> = {
     return entries as unknown as CrystalAttrValue;
   },
   write(value, draft) {
-    if (!Array.isArray(value)) return 'behavior: expected an array of behavior entries';
+    if (!Array.isArray(value))
+      return 'behavior: expected an array of behavior entries';
     if (value.length > MAX_BEHAVIOR_ENTRIES_PER_NODE) {
       return `behavior: at most ${MAX_BEHAVIOR_ENTRIES_PER_NODE} entries`;
     }
@@ -99,11 +143,14 @@ export const behaviorSpec: AttrSpec<'behavior'> = {
     const ids = new Set<string>();
     for (const [index, raw] of value.entries()) {
       const repaired = diagnoseBehaviorEntry(raw);
-      if (!repaired.ok) return `behavior: entry ${index} is not a valid behavior entry — ${repaired.reason}`;
+      if (!repaired.ok)
+        return `behavior: entry ${index} is not a valid behavior entry — ${repaired.reason}`;
       const [repair] = repaired.repairs;
-      if (repair !== undefined) return `behavior: entry ${index} ${repair.message}`;
+      if (repair !== undefined)
+        return `behavior: entry ${index} ${repair.message}`;
       const { entry } = repaired;
-      if (ids.has(entry.id)) return `behavior: duplicate entry id "${entry.id}"`;
+      if (ids.has(entry.id))
+        return `behavior: duplicate entry id "${entry.id}"`;
       ids.add(entry.id);
       entries.push(entry);
     }

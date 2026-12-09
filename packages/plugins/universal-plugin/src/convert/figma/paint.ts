@@ -2,7 +2,10 @@
 import type { Paint as NeutralPaint } from '../../paint';
 import { Unavailable } from '../../errors';
 import { hexToFigmaRGB } from './color';
-import { angleToGradientTransform, flatToFigmaTransform } from './gradientTransform';
+import {
+  angleToGradientTransform,
+  flatToFigmaTransform,
+} from './gradientTransform';
 import {
   cropToFigmaTransform,
   neutralAdjustmentsToFigma,
@@ -31,7 +34,10 @@ export function convertPaintToFigma(paint: NeutralPaint): Paint {
         type: 'GRADIENT_LINEAR',
         gradientStops: paint.stops.map((s) => {
           const c = hexToFigmaRGB(s.color);
-          return { position: s.position, color: { r: c.color.r, g: c.color.g, b: c.color.b, a: c.opacity } };
+          return {
+            position: s.position,
+            color: { r: c.color.r, g: c.color.g, b: c.color.b, a: c.opacity },
+          };
         }),
         // A bearing transform (rotation/shear) maps 1:1 to Figma's gradientTransform
         // (same box→unit convention); axis-aligned gradients fall back to the angle.
@@ -54,13 +60,23 @@ export function convertPaintToFigma(paint: NeutralPaint): Paint {
         imageHash: paint.imageHash,
         scaleMode: neutralScaleModeToFigma(paint.scaleMode),
         opacity: paint.opacity ?? 1,
-        ...(paint.adjustments ? { filters: neutralAdjustmentsToFigma(paint.adjustments) } : {}),
-        ...(paint.cropTransform ? { imageTransform: cropToFigmaTransform(paint.cropTransform) } : {}),
-        ...(paint.tileScale === undefined ? {} : { scalingFactor: paint.tileScale }),
+        ...(paint.adjustments
+          ? { filters: neutralAdjustmentsToFigma(paint.adjustments) }
+          : {}),
+        ...(paint.cropTransform
+          ? { imageTransform: cropToFigmaTransform(paint.cropTransform) }
+          : {}),
+        ...(paint.tileScale === undefined
+          ? {}
+          : { scalingFactor: paint.tileScale }),
       };
     default: {
       const _never: never = paint;
-      throw new Unavailable('node.fill', 'figma', `unsupported paint type: ${JSON.stringify(_never)}`);
+      throw new Unavailable(
+        'node.fill',
+        'figma',
+        `unsupported paint type: ${JSON.stringify(_never)}`,
+      );
     }
   }
 }

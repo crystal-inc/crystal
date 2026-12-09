@@ -303,9 +303,11 @@ export class ChromeProducer {
    * full `getAllNodes()` walk + per-label `measureText`.
    */
   /** The ids the last outline pass saw previewed, so their sets settle back. */
-  private readonly outlinePreviewIds = this.cacheScope.slot<IdLookup>(NO_PREVIEW_IDS);
+  private readonly outlinePreviewIds =
+    this.cacheScope.slot<IdLookup>(NO_PREVIEW_IDS);
   /** The camera pan the cached label layout's window is centred on. */
-  private readonly labelsLaidAt = this.cacheScope.slot<LabelWindowOrigin | null>(null);
+  private readonly labelsLaidAt =
+    this.cacheScope.slot<LabelWindowOrigin | null>(null);
   // Selection used to prioritize candidates in the one cached layout.
   private readonly labelSelection = this.cacheScope.slot<ReadonlySet<string>>(
     new Set(),
@@ -605,7 +607,9 @@ export class ChromeProducer {
     // concrete collector also reads for itself.
     const readOnly = !ctx.state.isEditable();
     const cornerHandlesHiddenOutright =
-      readOnly || stagedCornerTarget || selectionVisibility?.cornerRadius === false;
+      readOnly ||
+      stagedCornerTarget ||
+      selectionVisibility?.cornerRadius === false;
     const cornerHandle = cornerHandlesHiddenOutright
       ? null
       : !transformActive &&
@@ -704,8 +708,7 @@ export class ChromeProducer {
       // of those frames the size of the document. A structural change refreshes
       // the known sets; only a whole-scene frame walks the page.
       const previous = this.componentSetOutlineMap;
-      const classified =
-        dirty !== undefined && !dirty.nodes.has(ALL_SENTINEL);
+      const classified = dirty !== undefined && !dirty.nodes.has(ALL_SENTINEL);
       // The override map itself answers "is this node previewed"; copying its
       // keys would cost the size of the gesture on every frame.
       const previewIds: IdLookup =
@@ -714,12 +717,21 @@ export class ChromeProducer {
       if (previous !== null && dirty !== undefined && classified) {
         const structuralIds = new Set<string>();
         for (const id of dirty.nodes)
-          if ((dirty.nodeTouches.get(id)?.size ?? 0) === 0) structuralIds.add(id);
-        incremental = updateComponentSetOutlines(previous, dirty.nodes, inputs, {
-          structuralIds,
-        });
+          if ((dirty.nodeTouches.get(id)?.size ?? 0) === 0)
+            structuralIds.add(id);
+        incremental = updateComponentSetOutlines(
+          previous,
+          dirty.nodes,
+          inputs,
+          {
+            structuralIds,
+          },
+        );
         if (incremental !== null && dirty.presence) {
-          for (const ids of new Set([previewIds, this.outlinePreviewIds.current])) {
+          for (const ids of new Set([
+            previewIds,
+            this.outlinePreviewIds.current,
+          ])) {
             if (incremental === null || ids.size === 0) continue;
             incremental = updateComponentSetOutlines(incremental, ids, inputs, {
               previewOnly: true,
@@ -1178,16 +1190,19 @@ export class ChromeProducer {
   /** Build + encode the per-frame chrome buffer for `core.setChrome(bytes)`. */
   serialize(
     dirty?: DirtyFlags,
-    reveals: readonly FlatSceneReveal[] | (() => {
-      sceneReveals: readonly FlatSceneReveal[];
-      animations: readonly CanvasAnimationSnapshotInstance[];
-    }) = [],
+    reveals:
+      | readonly FlatSceneReveal[]
+      | (() => {
+          sceneReveals: readonly FlatSceneReveal[];
+          animations: readonly CanvasAnimationSnapshotInstance[];
+        }) = [],
     afterLabels?: () => readonly CanvasAnimationSnapshotInstance[],
   ): Uint8Array {
     const chrome = this.build(dirty);
-    const presentation = typeof reveals === 'function'
-      ? reveals()
-      : { sceneReveals: reveals, animations: afterLabels?.() ?? [] };
+    const presentation =
+      typeof reveals === 'function'
+        ? reveals()
+        : { sceneReveals: reveals, animations: afterLabels?.() ?? [] };
     return serializeChrome({ ...chrome, ...presentation }, this.encodeText);
   }
 

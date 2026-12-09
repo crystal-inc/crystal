@@ -1255,9 +1255,10 @@ describe('CanvasAccessibilityController', () => {
     const host = document.createElement('div');
     const controller = new CanvasAccessibilityController(host, state.provider);
     controller.start();
-    const left = () => host.querySelector<HTMLElement>(
-      '[aria-label="selected — top left resize handle"]',
-    )!.style.left;
+    const left = () =>
+      host.querySelector<HTMLElement>(
+        '[aria-label="selected — top left resize handle"]',
+      )!.style.left;
     expect(left()).toBe('-4px');
     graph.updateComponent('board', 'transform', { x: 75 });
     flushFrame();
@@ -1746,7 +1747,8 @@ describe('CanvasAccessibilityController', () => {
 
     expect(host.querySelector('[data-node-id="outer"]')).toBe(outer);
     expect(
-      host.querySelector('[data-node-id="moving"]')?.parentElement?.parentElement,
+      host.querySelector('[data-node-id="moving"]')?.parentElement
+        ?.parentElement,
     ).toBe(host.querySelector('[data-node-id="target"]'));
     expectMirrorMatchesGraph(host, graph);
   });

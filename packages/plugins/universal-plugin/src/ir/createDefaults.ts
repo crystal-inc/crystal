@@ -13,11 +13,7 @@ export interface CreateDefaults {
   locked: boolean;
 }
 
-const base = (
-  name: string,
-  width: number,
-  height: number,
-): CreateDefaults => ({
+const base = (name: string, width: number, height: number): CreateDefaults => ({
   x: 0,
   y: 0,
   width,

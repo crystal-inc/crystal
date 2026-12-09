@@ -4,7 +4,7 @@
 //! and its placeholder were made. Nothing is sent to the page's server; the
 //! only traffic is the DNS query the capture would make anyway.
 use std::{
-    ffi::{CString, c_void},
+    ffi::{c_void, CString},
     time::Duration,
 };
 

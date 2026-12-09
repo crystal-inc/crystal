@@ -64,7 +64,11 @@ describe('ProgramInputs', () => {
     await user.click(screen.getByRole('checkbox', { name: 'Enabled' }));
     expect(onChange).toHaveBeenCalledWith(spec, true);
     rerender(
-      <ProgramInputs specs={[spec]} values={{ on: MIXED }} onChange={onChange} />,
+      <ProgramInputs
+        specs={[spec]}
+        values={{ on: MIXED }}
+        onChange={onChange}
+      />,
     );
     expect(
       screen
@@ -75,7 +79,10 @@ describe('ProgramInputs', () => {
 
   it('edits short and long choices and exposes the mixed select prompt', async () => {
     const opts = (n: number, label: string) =>
-      Array.from({ length: n }, (_, i) => ({ label: `${label} ${i}`, value: i }));
+      Array.from({ length: n }, (_, i) => ({
+        label: `${label} ${i}`,
+        value: i,
+      }));
     const three: ProgramInputSpec = {
       name: 'short',
       label: 'Short mode',
@@ -102,9 +109,15 @@ describe('ProgramInputs', () => {
     expect(onChange).toHaveBeenLastCalledWith(six, 4);
 
     rerender(
-      <ProgramInputs specs={[three, six]} values={{ short: 0, mode: MIXED }} onChange={onChange} />,
+      <ProgramInputs
+        specs={[three, six]}
+        values={{ short: 0, mode: MIXED }}
+        onChange={onChange}
+      />,
     );
-    expect(screen.getByRole('combobox', { name: 'Mode' }).textContent).toContain('Mixed');
+    expect(
+      screen.getByRole('combobox', { name: 'Mode' }).textContent,
+    ).toContain('Mixed');
   });
 
   it('edits a point as X and Y percent of a 0..1 value', async () => {
@@ -217,7 +230,9 @@ describe('ProgramInputs', () => {
     );
     const mixedX = screen.getByLabelText('X') as HTMLInputElement;
     expect(mixedX.placeholder).toBe('Mixed');
-    expect((screen.getByLabelText('Y') as HTMLInputElement).placeholder).toBe('Mixed');
+    expect((screen.getByLabelText('Y') as HTMLInputElement).placeholder).toBe(
+      'Mixed',
+    );
     await user.click(mixedX);
     await user.type(mixedX, '50{Enter}');
     expect(onChange).toHaveBeenLastCalledWith(spec, { axis: 0, value: 0.5 });

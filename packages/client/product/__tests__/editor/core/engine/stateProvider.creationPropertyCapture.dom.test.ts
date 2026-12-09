@@ -36,9 +36,7 @@ async function openFrameResizeHarness(workspaceId: string) {
   setCurrentDoc(doc);
   useActivePageStore.getState().setActivePageId(page.id);
   useViewportStore.setState({ x: 0, y: 0, scale: 1 });
-  useSelectionStore
-    .getState()
-    .setSelection([nodeSceneTarget('frame-target')]);
+  useSelectionStore.getState().setSelection([nodeSceneTarget('frame-target')]);
   const state = createStateProvider();
   const context = interactionContext(
     state,
@@ -85,10 +83,7 @@ function southeastHandle(harness: FrameResizeHarness): Point {
     }
   ).transformInteraction;
   const handle = transformInteraction
-    .hitTestSelectionHandles(
-      Number.NEGATIVE_INFINITY,
-      Number.NEGATIVE_INFINITY,
-    )
+    .hitTestSelectionHandles(Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY)
     .geometry.handles.find(({ position }) => position === 'se');
   if (!handle) throw new Error('selected frame has no southeast resize handle');
   return { x: handle.screenX, y: handle.screenY };
@@ -310,7 +305,10 @@ describe('CanvasStateProvider creation-property capture — direct creation', ()
       );
 
     state.setActiveTool('frame');
-    handler.onPointerDown(pointer('pointerdown', { x: 100, y: 100 }), context.canvas);
+    handler.onPointerDown(
+      pointer('pointerdown', { x: 100, y: 100 }),
+      context.canvas,
+    );
     // The first move past the drag threshold inserts and selects the node at
     // this tiny geometry; only the release carries the size the user drew.
     await handler.onPointerMove(
@@ -335,7 +333,10 @@ describe('CanvasStateProvider creation-property capture — direct creation', ()
     });
 
     state.setActiveTool('frame');
-    handler.onPointerDown(pointer('pointerdown', { x: 600, y: 400 }), context.canvas);
+    handler.onPointerDown(
+      pointer('pointerdown', { x: 600, y: 400 }),
+      context.canvas,
+    );
     await handler.onPointerUp(
       pointer('pointerup', { x: 600, y: 400 }),
       context.canvas,

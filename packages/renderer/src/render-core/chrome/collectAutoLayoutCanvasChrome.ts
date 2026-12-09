@@ -259,7 +259,9 @@ function selectedChildAutoLayoutParentDash(
   const target = selection.targets.values().next().value;
   if (
     !target ||
-    staging?.isStaged(target.kind === 'node' ? target.nodeId : target.instanceId)
+    staging?.isStaged(
+      target.kind === 'node' ? target.nodeId : target.instanceId,
+    )
   )
     return null;
   const sceneRead = preparedRead ?? visibleSceneRead(context, presence);
@@ -282,7 +284,9 @@ function selectedChildAutoLayoutParentDash(
   if (
     !parentTarget ||
     staging?.isStaged(
-      parentTarget.kind === 'node' ? parentTarget.nodeId : parentTarget.instanceId,
+      parentTarget.kind === 'node'
+        ? parentTarget.nodeId
+        : parentTarget.instanceId,
     )
   )
     return null;

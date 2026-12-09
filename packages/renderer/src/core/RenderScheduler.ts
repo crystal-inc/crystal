@@ -57,7 +57,12 @@ export class RenderScheduler {
    *                          before this frame's poll).
    */
   shouldRun(dirtyEmpty: boolean, trackerHasPending: boolean): boolean {
-    return this.needsRender || !dirtyEmpty || trackerHasPending || this.animations.size > 0;
+    return (
+      this.needsRender ||
+      !dirtyEmpty ||
+      trackerHasPending ||
+      this.animations.size > 0
+    );
   }
 
   /**

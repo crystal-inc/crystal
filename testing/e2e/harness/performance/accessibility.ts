@@ -1,10 +1,10 @@
-import { browser } from "@wdio/globals";
+import { browser } from '@wdio/globals';
 
-import { findCanvasRoots } from "../core/accessibility/canvasRoot.ts";
-import { findAllByAccessibleName } from "../core/accessibility/element.ts";
-import type { E2ETarget } from "../core/runtime/target.ts";
-import type { AutomationProfile } from "../core/runtime/automationProfile.ts";
-import { observedValue, waitUntilValue } from "../core/wait.ts";
+import { findCanvasRoots } from '../core/accessibility/canvasRoot.ts';
+import { findAllByAccessibleName } from '../core/accessibility/element.ts';
+import type { E2ETarget } from '../core/runtime/target.ts';
+import type { AutomationProfile } from '../core/runtime/automationProfile.ts';
+import { observedValue, waitUntilValue } from '../core/wait.ts';
 
 /**
  * Accessibility scale-measurement helpers (CORE, transport-only). Every metric
@@ -24,15 +24,15 @@ declare global {
   }
 }
 
-const MIRROR_NODE_SELECTOR = "[data-node-id]";
+const MIRROR_NODE_SELECTOR = '[data-node-id]';
 
 /** The engine's chunk budget — no single materialization chunk may exceed it. */
 export const CHUNK_BUDGET_MS = 12;
 
 /** Per-scene initial-materialization budgets (warm build) from the plan. */
 export const SCALE_MATERIALIZATION_BUDGET_MS: Readonly<
-  Record<"1k" | "10k" | "100k", number>
-> = Object.freeze({ "1k": 100, "10k": 1_000, "100k": 10_000 });
+  Record<'1k' | '10k' | '100k', number>
+> = Object.freeze({ '1k': 100, '10k': 1_000, '100k': 10_000 });
 
 /** Generous readiness timeout so a cold 100k build is not a false timeout. */
 const READINESS_TIMEOUT_MS = 30_000;
@@ -44,7 +44,7 @@ export interface CanvasReadinessOptions {
 async function readCanvasBusy(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
-): Promise<"busy" | "ready" | "absent"> {
+): Promise<'busy' | 'ready' | 'absent'> {
   const roots = await findCanvasRoots(target, automationProfile, browser);
   if (roots.length > 1) {
     throw new Error(
@@ -52,9 +52,9 @@ async function readCanvasBusy(
     );
   }
   const root = roots[0];
-  if (root === undefined) return "absent";
-  const busy = await root.getAttribute("aria-busy");
-  return busy === "true" ? "busy" : "ready";
+  if (root === undefined) return 'absent';
+  const busy = await root.getAttribute('aria-busy');
+  return busy === 'true' ? 'busy' : 'ready';
 }
 
 /**
@@ -70,9 +70,9 @@ export async function waitForCanvasReady(
 ): Promise<void> {
   await waitUntilValue(
     async () => observedValue(await readCanvasBusy(target, automationProfile)),
-    (state) => state === "ready",
+    (state) => state === 'ready',
     {
-      description: "canvas accessibility build readiness (aria-busy cleared)",
+      description: 'canvas accessibility build readiness (aria-busy cleared)',
       timeout: options.timeout ?? READINESS_TIMEOUT_MS,
     },
   );
@@ -118,7 +118,7 @@ export async function installLongTaskObserver(): Promise<void> {
     const observer = new PerformanceObserver((list) => {
       for (const entry of list.getEntries()) durations.push(entry.duration);
     });
-    observer.observe({ entryTypes: ["longtask"] });
+    observer.observe({ entryTypes: ['longtask'] });
   });
 }
 

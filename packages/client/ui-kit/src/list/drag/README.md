@@ -47,22 +47,22 @@ function DraggableItem({ id }: { id: string }) {
 
 Wraps the draggable area. Creates and manages a `DragManager` instance internally.
 
-| Prop | Type | Description |
-|---|---|---|
-| `activationDistance` | `number` | Minimum px movement before drag activates. Default: `4` |
-| `getDragGroup` | `(sourceId: string) => string[]` | Returns additional IDs that move together with the source (e.g. children of a folder). The source itself is always included. |
-| `onDragStart` | `(event: DragStartEvent) => void` | Called once when drag activates (after threshold). |
-| `onDragEnd` | `(event: DragEndEvent) => void` | Called when drag finishes (pointer up or cancel). |
+| Prop                 | Type                              | Description                                                                                                                  |
+| -------------------- | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `activationDistance` | `number`                          | Minimum px movement before drag activates. Default: `4`                                                                      |
+| `getDragGroup`       | `(sourceId: string) => string[]`  | Returns additional IDs that move together with the source (e.g. children of a folder). The source itself is always included. |
+| `onDragStart`        | `(event: DragStartEvent) => void` | Called once when drag activates (after threshold).                                                                           |
+| `onDragEnd`          | `(event: DragEndEvent) => void`   | Called when drag finishes (pointer up or cancel).                                                                            |
 
 ### `useDraggable(id: string)`
 
 Hook for making an element draggable. Returns:
 
-| Field | Type | Description |
-|---|---|---|
-| `ref` | `(el: HTMLElement \| null) => void` | Callback ref — attach to the draggable element. |
-| `isDragging` | `boolean` | `true` if this element is the drag source. |
-| `isGroupMember` | `boolean` | `true` if this element is part of the active drag group but is **not** the source. |
+| Field           | Type                                | Description                                                                        |
+| --------------- | ----------------------------------- | ---------------------------------------------------------------------------------- |
+| `ref`           | `(el: HTMLElement \| null) => void` | Callback ref — attach to the draggable element.                                    |
+| `isDragging`    | `boolean`                           | `true` if this element is the drag source.                                         |
+| `isGroupMember` | `boolean`                           | `true` if this element is part of the active drag group but is **not** the source. |
 
 ### `DragManager` (core)
 
@@ -72,9 +72,15 @@ Framework-agnostic class. Use directly if not using React.
 const manager = new DragManager({
   activationDistance: 4,
   getDragGroup: (id) => [],
-  onDragStart: (e) => { /* ... */ },
-  onDragMove: (e) => { /* ... */ },
-  onDragEnd: (e) => { /* ... */ },
+  onDragStart: (e) => {
+    /* ... */
+  },
+  onDragMove: (e) => {
+    /* ... */
+  },
+  onDragEnd: (e) => {
+    /* ... */
+  },
 });
 
 // Register elements
@@ -90,6 +96,7 @@ Note: `onDragMove` is only available on `DragManager` directly — `DragProvider
 ## Events
 
 ### `DragStartEvent`
+
 ```ts
 {
   sourceId: string;      // ID of the dragged element
@@ -100,6 +107,7 @@ Note: `onDragMove` is only available on `DragManager` directly — `DragProvider
 ```
 
 ### `DragMoveEvent` (core only)
+
 ```ts
 {
   sourceId: string;
@@ -109,6 +117,7 @@ Note: `onDragMove` is only available on `DragManager` directly — `DragProvider
 ```
 
 ### `DragEndEvent`
+
 ```ts
 {
   sourceId: string;

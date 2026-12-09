@@ -16,7 +16,11 @@ const SLOW_MS = 100;
  * read the screen, or that the input produced no visible change. A window made
  * mostly of those is not a clean result, and the count is what says so.
  */
-export function InputLatencyPanel({ readout }: { readout: InputLatencyReadout }) {
+export function InputLatencyPanel({
+  readout,
+}: {
+  readout: InputLatencyReadout;
+}) {
   const {
     gestures,
     confirmedTotal,
@@ -28,32 +32,43 @@ export function InputLatencyPanel({ readout }: { readout: InputLatencyReadout })
   } = readout;
   if (confirmedTotal === 0 && unconfirmedTotal === 0) {
     return (
-      <div className="text-caption text-foreground-muted">
+      <div className='text-caption text-foreground-muted'>
         no input measured — drag, pan or select on the canvas
       </div>
     );
   }
   return (
-    <div className="text-caption">
-      <div className="grid grid-cols-[5rem_repeat(4,3.2rem)] gap-x-2 text-foreground-muted">
+    <div className='text-caption'>
+      <div className='grid grid-cols-[5rem_repeat(4,3.2rem)] gap-x-2 text-foreground-muted'>
         <span />
-        <span className="text-right">p50</span>
-        <span className="text-right">p95</span>
-        <span className="text-right">max</span>
-        <span className="text-right">n</span>
+        <span className='text-right'>p50</span>
+        <span className='text-right'>p95</span>
+        <span className='text-right'>max</span>
+        <span className='text-right'>n</span>
       </div>
-      <ul className="space-y-0.5">
+      <ul className='space-y-0.5'>
         {gestures.map((row) => {
           const slow = row.stats.p95 > SLOW_MS;
           return (
-            <li key={row.gesture} className="grid grid-cols-[5rem_repeat(4,3.2rem)] gap-x-2">
-              <span className="truncate text-foreground-muted">{row.gesture}</span>
-              <span className="text-right tabular-nums">{row.stats.p50.toFixed(0)}</span>
-              <span className={`text-right tabular-nums ${slow ? 'text-red-400' : ''}`}>
+            <li
+              key={row.gesture}
+              className='grid grid-cols-[5rem_repeat(4,3.2rem)] gap-x-2'
+            >
+              <span className='truncate text-foreground-muted'>
+                {row.gesture}
+              </span>
+              <span className='text-right tabular-nums'>
+                {row.stats.p50.toFixed(0)}
+              </span>
+              <span
+                className={`text-right tabular-nums ${slow ? 'text-red-400' : ''}`}
+              >
                 {row.stats.p95.toFixed(0)}
               </span>
-              <span className="text-right tabular-nums">{row.stats.max.toFixed(0)}</span>
-              <span className="text-right tabular-nums text-foreground-muted">
+              <span className='text-right tabular-nums'>
+                {row.stats.max.toFixed(0)}
+              </span>
+              <span className='text-right tabular-nums text-foreground-muted'>
                 {row.confirmed}
                 {row.unconfirmedTotal > 0 ? `+${row.unconfirmedTotal}?` : ''}
               </span>
@@ -61,7 +76,7 @@ export function InputLatencyPanel({ readout }: { readout: InputLatencyReadout })
           );
         })}
       </ul>
-      <div className="mt-1 text-foreground-muted">
+      <div className='mt-1 text-foreground-muted'>
         {absoluteConfirmedTotal > 0
           ? `worst ${worstMs.toFixed(0)}ms · ${absoluteConfirmedTotal} absolute`
           : 'no absolute latency'}

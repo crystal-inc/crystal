@@ -1094,24 +1094,26 @@ export class TransformInteraction implements CanvasInteraction {
       // Snapping is a correction composed onto the gesture's matrix. Under Shift
       // it stays proportional; the Control bypass and a scale skip it.
       const snapping = mode === 'resize' && !snapBypass;
-      const result = measureDevWork('transform.resize-scopes', () => resizeSelectionScopes(
-        scopeBoxes,
-        handle,
-        delta,
-        { shift, alt, scale: mode === 'scale' },
-        snapping
-          ? {
-              targets: getSnapTargets(
-                graph,
-                [...selectedIds],
-                withStagedRoots(this.context, [...selectedIds]),
-              ),
-              threshold: getObjectSnapThreshold(
-                this.context.state.getViewport(),
-              ),
-            }
-          : null,
-      ));
+      const result = measureDevWork('transform.resize-scopes', () =>
+        resizeSelectionScopes(
+          scopeBoxes,
+          handle,
+          delta,
+          { shift, alt, scale: mode === 'scale' },
+          snapping
+            ? {
+                targets: getSnapTargets(
+                  graph,
+                  [...selectedIds],
+                  withStagedRoots(this.context, [...selectedIds]),
+                ),
+                threshold: getObjectSnapThreshold(
+                  this.context.state.getViewport(),
+                ),
+              }
+            : null,
+        ),
+      );
       updates = result.updates;
       snapFeedback = result.guides;
     } else if (
@@ -1343,14 +1345,16 @@ export class TransformInteraction implements CanvasInteraction {
           }),
         });
     }
-    const reflow = measureDevWork('transform.project-layout', () => this.projectLayoutReflow(
-      graph,
-      mode,
-      normalizedUpdates,
-      constraintPatches,
-      constraintSizes,
-      ownership,
-    ));
+    const reflow = measureDevWork('transform.project-layout', () =>
+      this.projectLayoutReflow(
+        graph,
+        mode,
+        normalizedUpdates,
+        constraintPatches,
+        constraintSizes,
+        ownership,
+      ),
+    );
     const previewIds = new Set<string>(presenceSource.keys());
     const reflowIds = new Set<string>();
     for (const id of reflow?.keys() ?? []) {

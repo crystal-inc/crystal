@@ -32,12 +32,20 @@ export function makeRect(id: string, parentId: string | null = null): BaseNode {
     parentId,
     components: {
       transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      appearance: {
+        opacity: 1,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
     },
   };
 }
 
-export function makeFrame(id: string, parentId: string | null = null): BaseNode {
+export function makeFrame(
+  id: string,
+  parentId: string | null = null,
+): BaseNode {
   return {
     id,
     type: 'frame',
@@ -45,7 +53,12 @@ export function makeFrame(id: string, parentId: string | null = null): BaseNode 
     parentId,
     components: {
       transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      appearance: {
+        opacity: 1,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
       children: { clipContent: false },
     },
   };
@@ -126,7 +139,10 @@ export function applyOps(graph: SceneGraph, ops: Op[]): void {
     return frames[hint % frames.length]!;
   };
 
-  const wouldCreateCycle = (movingId: string, targetParent: string | null): boolean => {
+  const wouldCreateCycle = (
+    movingId: string,
+    targetParent: string | null,
+  ): boolean => {
     if (targetParent === null) return false;
     if (targetParent === movingId) return true;
     // If targetParent is a descendant of movingId, moving would cycle.
@@ -239,7 +255,10 @@ function ancestorsOf(model: Model, id: string): string[] {
   return out;
 }
 
-function pickFromSet(set: ReadonlySet<string>, hint: number): string | undefined {
+function pickFromSet(
+  set: ReadonlySet<string>,
+  hint: number,
+): string | undefined {
   if (set.size === 0) return undefined;
   const arr = [...set];
   return arr[hint % arr.length];
@@ -254,7 +273,10 @@ export class AddRectCommand implements fc.Command<Model, SceneGraph> {
     return !m.ids.has(this.id);
   }
   run(m: Model, real: SceneGraph): void {
-    const parent = this.parentHint === null ? null : pickFromSet(m.frames, this.parentHint) ?? null;
+    const parent =
+      this.parentHint === null
+        ? null
+        : (pickFromSet(m.frames, this.parentHint) ?? null);
     real.addNode(makeRect(this.id, parent), parent);
     m.ids.add(this.id);
     m.parentOf.set(this.id, parent);
@@ -273,7 +295,10 @@ export class AddFrameCommand implements fc.Command<Model, SceneGraph> {
     return !m.ids.has(this.id);
   }
   run(m: Model, real: SceneGraph): void {
-    const parent = this.parentHint === null ? null : pickFromSet(m.frames, this.parentHint) ?? null;
+    const parent =
+      this.parentHint === null
+        ? null
+        : (pickFromSet(m.frames, this.parentHint) ?? null);
     real.addNode(makeFrame(this.id, parent), parent);
     m.ids.add(this.id);
     m.frames.add(this.id);
@@ -326,7 +351,10 @@ export class MoveCommand implements fc.Command<Model, SceneGraph> {
     if (m.ids.size === 0) return false;
     const id = pickFromSet(m.ids, this.targetHint);
     if (!id) return false;
-    const parent = this.parentHint === null ? null : pickFromSet(m.frames, this.parentHint) ?? null;
+    const parent =
+      this.parentHint === null
+        ? null
+        : (pickFromSet(m.frames, this.parentHint) ?? null);
     // Reject only cases that would violate real preconditions (self or
     // descendant parent = cycle). Everything else is fair game.
     if (parent === id) return false;
@@ -336,7 +364,10 @@ export class MoveCommand implements fc.Command<Model, SceneGraph> {
   run(m: Model, real: SceneGraph): void {
     const id = pickFromSet(m.ids, this.targetHint);
     if (!id) return;
-    const parent = this.parentHint === null ? null : pickFromSet(m.frames, this.parentHint) ?? null;
+    const parent =
+      this.parentHint === null
+        ? null
+        : (pickFromSet(m.frames, this.parentHint) ?? null);
     real.moveNode(id, parent);
     m.parentOf.set(id, parent);
   }
@@ -413,10 +444,15 @@ export const arbCommand: fc.Arbitrary<fc.Command<Model, SceneGraph>> = fc.oneof(
     )
     .map(([t, p]) => new MoveCommand(t, p)),
   fc
-    .tuple(fc.integer({ min: 0, max: 10 }), fc.integer({ min: 0, max: 1_000_000 }))
+    .tuple(
+      fc.integer({ min: 0, max: 10 }),
+      fc.integer({ min: 0, max: 1_000_000 }),
+    )
     .map(([p, s]) => new ReorderCommand(p, s)),
   fc
-    .tuple(fc.integer({ min: 0, max: 20 }), fc.integer({ min: -1000, max: 1000 }))
+    .tuple(
+      fc.integer({ min: 0, max: 20 }),
+      fc.integer({ min: -1000, max: 1000 }),
+    )
     .map(([t, x]) => new UpdateTransformCommand(t, x)),
 );
-

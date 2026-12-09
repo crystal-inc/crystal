@@ -374,9 +374,7 @@ function fontContentHash(stored: FrozenSceneFontResourceV1): string {
     family: stored.family,
     weight: stored.weight,
     style: stored.style,
-    ...(stored.subsetTag === undefined
-      ? {}
-      : { subsetTag: stored.subsetTag }),
+    ...(stored.subsetTag === undefined ? {} : { subsetTag: stored.subsetTag }),
     ...(stored.isFallback ? { isFallback: true } : {}),
     bytes: Array.from(stored.bytes),
   });

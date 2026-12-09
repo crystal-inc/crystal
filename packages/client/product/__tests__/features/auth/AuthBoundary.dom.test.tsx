@@ -610,7 +610,9 @@ it.each(['revoked', 'failed', 'unmounted'] as const)(
     expect(f.streams[0]!.signal.aborted).toBe(true);
     if (ending === 'revoked') {
       expect(auth.session.getSnapshot()).toEqual({ status: 'unauthenticated' });
-      expect(screen.getByRole('heading', { name: 'Log in to Crystal' })).toBeTruthy();
+      expect(
+        screen.getByRole('heading', { name: 'Log in to Crystal' }),
+      ).toBeTruthy();
       expect(f.streams).toHaveLength(1);
     }
     if (ending === 'failed')

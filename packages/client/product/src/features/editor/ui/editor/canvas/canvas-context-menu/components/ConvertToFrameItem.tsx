@@ -5,5 +5,9 @@ import { useCanvasContextMenu } from '../context/CanvasContextMenuContext';
 export function ConvertToFrameItem() {
   const { actions, meta } = useCanvasContextMenu();
   if (!meta.canConvertToFrame) return null;
-  return <ContextMenu.Item onSelect={actions.convertToFrame}>Convert to frame</ContextMenu.Item>;
+  return (
+    <ContextMenu.Item onSelect={actions.convertToFrame}>
+      Convert to frame
+    </ContextMenu.Item>
+  );
 }

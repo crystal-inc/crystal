@@ -150,16 +150,18 @@ function duplicateReferenceFixture(repeatCount: number) {
     graph.addNode(
       node('rect', `duplicate-${index}`, {
         fills: {
-          fills: [{
-            referenceId: `repeat-${index}`,
-          paint: {
-            type: 'image' as const,
-            imageHash: imageId,
-            scaleMode: 'fill' as const,
-          },
-          opacity: 1,
-          visible: true,
-          }],
+          fills: [
+            {
+              referenceId: `repeat-${index}`,
+              paint: {
+                type: 'image' as const,
+                imageHash: imageId,
+                scaleMode: 'fill' as const,
+              },
+              opacity: 1,
+              visible: true,
+            },
+          ],
         },
         valueSources: {
           sources: { 'transform:width': { source: '{shared.value}' } },
@@ -214,12 +216,8 @@ function resourceIdentities(result: CollectedSceneResourcesV1) {
     fontIds: new Set(result.resources.fonts.map(({ id }) => id)),
     imageIds: new Set(result.resources.images.map(({ id }) => id)),
     tokenSetIds: new Set(result.resources.tokenSets.map(({ id }) => id)),
-    themeIds: new Set(
-      result.resources.themes.map(({ id }) => id),
-    ),
-    themeGroupIds: new Set(
-      result.resources.themeGroups.map(({ id }) => id),
-    ),
+    themeIds: new Set(result.resources.themes.map(({ id }) => id)),
+    themeGroupIds: new Set(result.resources.themeGroups.map(({ id }) => id)),
     activeModePairs: result.resources.activeThemes.map(
       ({ themeGroupId, themeId }) => [themeGroupId, themeId] as const,
     ),
@@ -240,27 +238,30 @@ it.prop(
     }),
   ],
   { numRuns: 100 },
-)('P1 selection-order permutations preserve exact canonical closure', (rootIds) => {
-  const { snapshot, bundle } = selectionFixture();
-  const reversed = [...rootIds].reverse();
-  const forwardResult = collectSceneResources(snapshot, bundle, { rootIds });
-  const reverseResult = collectSceneResources(snapshot, bundle, {
-    rootIds: reversed,
-  });
-  const suffixes = rootIds.map(suffixOf);
+)(
+  'P1 selection-order permutations preserve exact canonical closure',
+  (rootIds) => {
+    const { snapshot, bundle } = selectionFixture();
+    const reversed = [...rootIds].reverse();
+    const forwardResult = collectSceneResources(snapshot, bundle, { rootIds });
+    const reverseResult = collectSceneResources(snapshot, bundle, {
+      rootIds: reversed,
+    });
+    const suffixes = rootIds.map(suffixOf);
 
-  expect(reverseResult).toEqual(forwardResult);
-  expect(forwardResult.nodeIds).toEqual(sorted(rootIds));
-  expect(forwardResult.resources.fonts.map(({ id }) => id)).toEqual(
-    sorted(suffixes.map((suffix) => `font-${suffix}`)),
-  );
-  expect(forwardResult.resources.images.map(({ id }) => id)).toEqual(
-    sorted(rootIds.map((rootId) => IMAGE_IDS[rootId])),
-  );
-  expect(forwardResult.resources.tokenSets.map(({ id }) => id)).toEqual(
-    sorted(suffixes.map((suffix) => `set-${suffix}`)),
-  );
-});
+    expect(reverseResult).toEqual(forwardResult);
+    expect(forwardResult.nodeIds).toEqual(sorted(rootIds));
+    expect(forwardResult.resources.fonts.map(({ id }) => id)).toEqual(
+      sorted(suffixes.map((suffix) => `font-${suffix}`)),
+    );
+    expect(forwardResult.resources.images.map(({ id }) => id)).toEqual(
+      sorted(rootIds.map((rootId) => IMAGE_IDS[rootId])),
+    );
+    expect(forwardResult.resources.tokenSets.map(({ id }) => id)).toEqual(
+      sorted(suffixes.map((suffix) => `set-${suffix}`)),
+    );
+  },
+);
 
 // Mutation caught: omit deduplication of repeated image or token references.
 it.prop([fc.integer({ min: 2, max: 16 })], { numRuns: 100 })(
@@ -285,8 +286,9 @@ it.prop([fc.integer({ min: 2, max: 16 })], { numRuns: 100 })(
     expect(result.resources.tokenSets.map(({ id }) => id)).toEqual([
       'shared-set',
     ]);
-    expect(result.requiredResources.map(({ kind, id }) => ({ kind, id })))
-      .toEqual([{ kind: 'image', id: imageId }]);
+    expect(
+      result.requiredResources.map(({ kind, id }) => ({ kind, id })),
+    ).toEqual([{ kind: 'image', id: imageId }]);
     expect(result.diagnostics).toEqual([]);
   },
 );
@@ -301,55 +303,57 @@ it.prop(
     }),
   ],
   { numRuns: 100 },
-)('P1 selected-root closure is monotonic across every resource identity', (rootIds) => {
-  const { snapshot, bundle } = selectionFixture();
-  const subsetResult = collectSceneResources(snapshot, bundle, { rootIds });
-  const supersetResult = collectSceneResources(snapshot, bundle, {
-    rootIds: ROOT_IDS,
-  });
-  const subset = resourceIdentities(subsetResult);
-  const superset = resourceIdentities(supersetResult);
-  const suffixes = rootIds.map(suffixOf);
+)(
+  'P1 selected-root closure is monotonic across every resource identity',
+  (rootIds) => {
+    const { snapshot, bundle } = selectionFixture();
+    const subsetResult = collectSceneResources(snapshot, bundle, { rootIds });
+    const supersetResult = collectSceneResources(snapshot, bundle, {
+      rootIds: ROOT_IDS,
+    });
+    const subset = resourceIdentities(subsetResult);
+    const superset = resourceIdentities(supersetResult);
+    const suffixes = rootIds.map(suffixOf);
 
-  expect(subsetResult.nodeIds).toEqual(sorted(rootIds));
-  expect(sorted([...subset.fontIds])).toEqual(
-    sorted(suffixes.map((suffix) => `font-${suffix}`)),
-  );
-  expect(sorted([...subset.imageIds])).toEqual(
-    sorted(rootIds.map((rootId) => IMAGE_IDS[rootId])),
-  );
-  expect(sorted([...subset.tokenSetIds])).toEqual(
-    sorted(suffixes.map((suffix) => `set-${suffix}`)),
-  );
-  expect(sorted([...subset.themeIds])).toEqual(
-    sorted(suffixes.map((suffix) => `mode-${suffix}`)),
-  );
-  expect(sorted([...subset.themeGroupIds])).toEqual(
-    sorted(suffixes.map((suffix) => `collection-${suffix}`)),
-  );
-  expect(subset.activeModePairs).toEqual(
-    suffixes
-      .map(
-        (suffix) =>
-          [`collection-${suffix}`, `mode-${suffix}`] as const,
-      )
-      .sort(([left], [right]) =>
-        left < right ? -1 : left > right ? 1 : 0,
-      ),
-  );
+    expect(subsetResult.nodeIds).toEqual(sorted(rootIds));
+    expect(sorted([...subset.fontIds])).toEqual(
+      sorted(suffixes.map((suffix) => `font-${suffix}`)),
+    );
+    expect(sorted([...subset.imageIds])).toEqual(
+      sorted(rootIds.map((rootId) => IMAGE_IDS[rootId])),
+    );
+    expect(sorted([...subset.tokenSetIds])).toEqual(
+      sorted(suffixes.map((suffix) => `set-${suffix}`)),
+    );
+    expect(sorted([...subset.themeIds])).toEqual(
+      sorted(suffixes.map((suffix) => `mode-${suffix}`)),
+    );
+    expect(sorted([...subset.themeGroupIds])).toEqual(
+      sorted(suffixes.map((suffix) => `collection-${suffix}`)),
+    );
+    expect(subset.activeModePairs).toEqual(
+      suffixes
+        .map((suffix) => [`collection-${suffix}`, `mode-${suffix}`] as const)
+        .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0)),
+    );
 
-  expectSetSubset(subset.fontIds, superset.fontIds);
-  expectSetSubset(subset.imageIds, superset.imageIds);
-  expectSetSubset(subset.tokenSetIds, superset.tokenSetIds);
-  expectSetSubset(subset.themeIds, superset.themeIds);
-  expectSetSubset(subset.themeGroupIds, superset.themeGroupIds);
-  for (const [themeGroupId, themeId] of subset.activeModePairs) {
-    expect(
-      superset.activeModePairs.some(
-        ([candidateCollectionId, candidateModeId]) =>
-          candidateCollectionId === themeGroupId && candidateModeId === themeId,
-      ),
-    ).toBe(true);
-  }
-  expectSetSubset(new Set(subsetResult.nodeIds), new Set(supersetResult.nodeIds));
-});
+    expectSetSubset(subset.fontIds, superset.fontIds);
+    expectSetSubset(subset.imageIds, superset.imageIds);
+    expectSetSubset(subset.tokenSetIds, superset.tokenSetIds);
+    expectSetSubset(subset.themeIds, superset.themeIds);
+    expectSetSubset(subset.themeGroupIds, superset.themeGroupIds);
+    for (const [themeGroupId, themeId] of subset.activeModePairs) {
+      expect(
+        superset.activeModePairs.some(
+          ([candidateCollectionId, candidateModeId]) =>
+            candidateCollectionId === themeGroupId &&
+            candidateModeId === themeId,
+        ),
+      ).toBe(true);
+    }
+    expectSetSubset(
+      new Set(subsetResult.nodeIds),
+      new Set(supersetResult.nodeIds),
+    );
+  },
+);

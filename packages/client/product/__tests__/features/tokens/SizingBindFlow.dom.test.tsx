@@ -24,7 +24,13 @@ describe('binding sizing token to a node width — full flow', () => {
         addTestSet(doc.tokenStore, {
           id: 's',
           name: 'Sizing',
-          tokens: { 'asd.d': { name: 'asd.d', type: 'sizing', value: { type: 'sizing', source: '102px' } } },
+          tokens: {
+            'asd.d': {
+              name: 'asd.d',
+              type: 'sizing',
+              value: { type: 'sizing', source: '102px' },
+            },
+          },
         });
       },
     });
@@ -35,13 +41,20 @@ describe('binding sizing token to a node width — full flow', () => {
     const page = doc.getPages()[0]!;
     attachSceneGraph(page.sceneGraph);
 
-    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 109, height: 70 , rotation: 0 } });
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 109, height: 70, rotation: 0 },
+    });
     page.sceneGraph.addNode(rect);
 
     await doc.atomic('Bind token', () => {
-      applyToken(rect.id, { name: 'asd.d', type: 'sizing' }, { tokenStore: doc.tokenStore }, {
-        target: { kind: 'transform', field: 'width' },
-      });
+      applyToken(
+        rect.id,
+        { name: 'asd.d', type: 'sizing' },
+        { tokenStore: doc.tokenStore },
+        {
+          target: { kind: 'transform', field: 'width' },
+        },
+      );
     });
 
     const stored = page.sceneGraph.getNode(rect.id);
@@ -65,7 +78,11 @@ describe('binding sizing token to a node width — full flow', () => {
             id: 's',
             name: 'Sizing',
             tokens: {
-              'asd.d': { name: 'asd.d', type: 'sizing', value: { type: 'sizing', source } },
+              'asd.d': {
+                name: 'asd.d',
+                type: 'sizing',
+                value: { type: 'sizing', source },
+              },
             },
           });
         },
@@ -76,14 +93,21 @@ describe('binding sizing token to a node width — full flow', () => {
       const page = doc.getPages()[0]!;
       attachSceneGraph(page.sceneGraph);
 
-      const rect = createNode('rect', { transform: { x: 0, y: 0, width: 109, height: 70 , rotation: 0 } });
+      const rect = createNode('rect', {
+        transform: { x: 0, y: 0, width: 109, height: 70, rotation: 0 },
+      });
       page.sceneGraph.addNode(rect);
 
       // Mirror useTokenPicker.bind: applyToken inside doc.atomic.
       await doc.atomic('Bind token', () => {
-        applyToken(rect.id, { name: 'asd.d', type: 'sizing' }, { tokenStore: doc.tokenStore }, {
-          target: { kind: 'transform', field: 'width' },
-        });
+        applyToken(
+          rect.id,
+          { name: 'asd.d', type: 'sizing' },
+          { tokenStore: doc.tokenStore },
+          {
+            target: { kind: 'transform', field: 'width' },
+          },
+        );
       });
 
       const stored = page.sceneGraph.getNode(rect.id);

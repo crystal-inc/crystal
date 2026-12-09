@@ -29,7 +29,9 @@ function paragraphAttrs(node: any): any {
 describe('svg-import — <text> → native text node', () => {
   it('imports a plain <text> as a text BaseNode with content + color + size marks', async () => {
     const { tree } = await parseSvg(
-      IDENTITY_SVG('<text x="10" y="20" font-size="16" fill="red">Hello</text>'),
+      IDENTITY_SVG(
+        '<text x="10" y="20" font-size="16" fill="red">Hello</text>',
+      ),
     );
     const text = firstText(tree);
     expect(text).toBeDefined();
@@ -37,14 +39,18 @@ describe('svg-import — <text> → native text node', () => {
     expect(readPlainText(text.components.text.doc)).toBe('Hello');
 
     const run = runsOf(text)[0];
-    expect(markValue(run, 'fills')).toMatchObject([solidFill(hexToRgba('#ff0000'))]);
+    expect(markValue(run, 'fills')).toMatchObject([
+      solidFill(hexToRgba('#ff0000')),
+    ]);
     expect(markValue(run, 'fontSize')).toBe(16);
     expect(markValue(run, 'fontFamily')).toBe('Inter');
   });
 
   it('positions the box by x and baseline-adjusted y (SVG y is the baseline)', async () => {
     const { tree } = await parseSvg(
-      IDENTITY_SVG('<text x="10" y="20" font-size="16" fill="red">Hello</text>'),
+      IDENTITY_SVG(
+        '<text x="10" y="20" font-size="16" fill="red">Hello</text>',
+      ),
     );
     const t = firstText(tree).components.transform;
     expect(t.x).toBe(10);
@@ -65,10 +71,14 @@ describe('svg-import — <text> → native text node', () => {
     const runs = runsOf(firstText(tree));
     expect(runs).toHaveLength(2);
     expect(runs[0].text).toBe('Bold');
-    expect(markValue(runs[0], 'fills')).toMatchObject([solidFill(hexToRgba('#ff0000'))]);
+    expect(markValue(runs[0], 'fills')).toMatchObject([
+      solidFill(hexToRgba('#ff0000')),
+    ]);
     expect(markValue(runs[0], 'fontWeight')).toBe(700);
     expect(runs[1].text).toBe('Blue');
-    expect(markValue(runs[1], 'fills')).toMatchObject([solidFill(hexToRgba('#0000ff'))]);
+    expect(markValue(runs[1], 'fills')).toMatchObject([
+      solidFill(hexToRgba('#0000ff')),
+    ]);
     // A run with no explicit weight inherits the schema default (no mark).
     expect(markValue(runs[1], 'fontWeight')).toBeUndefined();
   });
@@ -106,10 +116,16 @@ describe('svg-import — <text> → native text node', () => {
 
   it('inherits font-family from an ancestor <g>', async () => {
     const { tree } = await parseSvg(
-      IDENTITY_SVG('<g font-family="Roboto"><text x="0" y="20">Inherited</text></g>'),
+      IDENTITY_SVG(
+        '<g font-family="Roboto"><text x="0" y="20">Inherited</text></g>',
+      ),
     );
-    const group = children(tree).find((c: { type: string }) => c.type === 'group');
-    const text = group._children.find((c: { type: string }) => c.type === 'text');
+    const group = children(tree).find(
+      (c: { type: string }) => c.type === 'group',
+    );
+    const text = group._children.find(
+      (c: { type: string }) => c.type === 'text',
+    );
     expect(markValue(runsOf(text)[0], 'fontFamily')).toBe('Roboto');
   });
 });
@@ -126,9 +142,13 @@ describe('svg-import — <text> unsupported features (never silent)', () => {
   });
 
   it('reports per-glyph rotate as unsupported', async () => {
-    const { skipReport } = await parseSvg(IDENTITY_SVG('<text x="0" y="20" rotate="45">Spin</text>'));
+    const { skipReport } = await parseSvg(
+      IDENTITY_SVG('<text x="0" y="20" rotate="45">Spin</text>'),
+    );
     expect(
-      skipReport.skipped.some((s) => s.kind === 'text-feature' && s.details?.includes('rotate')),
+      skipReport.skipped.some(
+        (s) => s.kind === 'text-feature' && s.details?.includes('rotate'),
+      ),
     ).toBe(true);
   });
 
@@ -140,19 +160,38 @@ describe('svg-import — <text> unsupported features (never silent)', () => {
       ),
     );
     expect(
-      skipReport.skipped.some((s) => s.kind === 'text-feature' && s.details?.includes('textPath')),
+      skipReport.skipped.some(
+        (s) => s.kind === 'text-feature' && s.details?.includes('textPath'),
+      ),
     ).toBe(true);
   });
 });
 
-
 it('imports transparent text as an explicit empty Fill list', async () => {
-  const { tree } = await parseSvg(IDENTITY_SVG('<text fill="none">Clear</text>'));
+  const { tree } = await parseSvg(
+    IDENTITY_SVG('<text fill="none">Clear</text>'),
+  );
   expect(markValue(runsOf(firstText(tree))[0], 'fills')).toEqual([]);
 });
 
 it('imports text gradients through the same Fill model as shape paints', async () => {
-  const { tree, skipReport } = await parseSvg(IDENTITY_SVG('<defs><linearGradient id="g"><stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient></defs><text fill="url(#g)">Gradient</text>'));
-  expect(markValue(runsOf(firstText(tree))[0], 'fills')).toMatchObject([{ paint: { type: 'linear-gradient', stops: [{ position: 0, color: { r: 1, g: 0, b: 0, a: 1 } }, { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } }] } }]);
-  expect(skipReport.skipped.some((entry) => entry.details?.includes('gradientFill'))).toBe(false);
+  const { tree, skipReport } = await parseSvg(
+    IDENTITY_SVG(
+      '<defs><linearGradient id="g"><stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient></defs><text fill="url(#g)">Gradient</text>',
+    ),
+  );
+  expect(markValue(runsOf(firstText(tree))[0], 'fills')).toMatchObject([
+    {
+      paint: {
+        type: 'linear-gradient',
+        stops: [
+          { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+          { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+        ],
+      },
+    },
+  ]);
+  expect(
+    skipReport.skipped.some((entry) => entry.details?.includes('gradientFill')),
+  ).toBe(false);
 });

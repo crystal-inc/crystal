@@ -19,7 +19,9 @@ describe('resolveCaptureRoot', () => {
   });
 
   it('refuses a selector that matches nothing, or is not one', () => {
-    expect(resolveCaptureRoot({ selector: '.missing', key: 'root' })).toBe(false);
+    expect(resolveCaptureRoot({ selector: '.missing', key: 'root' })).toBe(
+      false,
+    );
     expect(resolveCaptureRoot({ selector: 'head', key: 'root' })).toBe(false);
     expect(resolveCaptureRoot({ selector: '[[', key: 'root' })).toBe(false);
     expect(parked()).toBeUndefined();
@@ -27,7 +29,10 @@ describe('resolveCaptureRoot', () => {
 
   it('still reads a structural path from the body down', () => {
     expect(
-      resolveCaptureRoot({ path: 'main > section:nth-of-type(2)', key: 'root' }),
+      resolveCaptureRoot({
+        path: 'main > section:nth-of-type(2)',
+        key: 'root',
+      }),
     ).toBe(true);
     expect(parked()?.id).toBe('b');
     expect(resolveCaptureRoot({ path: 'section', key: 'root' })).toBe(false);

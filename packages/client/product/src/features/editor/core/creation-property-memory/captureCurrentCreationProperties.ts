@@ -169,10 +169,7 @@ export function captureCreationProperties(
   for (let index = 0; index < nodes.length; index += 1) {
     const node = nodes[index]!;
     const target = list[index]!;
-    if (
-      target.kind !== 'node' ||
-      context.graph.getNode(target.nodeId) !== node
-    )
+    if (target.kind !== 'node' || context.graph.getNode(target.nodeId) !== node)
       return null;
     bodies.push(
       node.components.text === undefined

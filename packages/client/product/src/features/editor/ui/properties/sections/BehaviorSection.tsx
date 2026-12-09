@@ -76,7 +76,9 @@ export function BehaviorSection({
               }
               onUpdate={(patch) => own.update(entry.id, patch)}
               onSetParam={(key, value) => own.setParam(entry.id, key, value)}
-              onRewrite={(description) => rewrite.rewrite(entry.id, description)}
+              onRewrite={(description) =>
+                rewrite.rewrite(entry.id, description)
+              }
               onRemove={() => own.remove(entry.id)}
             />
           ))}
@@ -85,7 +87,9 @@ export function BehaviorSection({
               key={row.key}
               row={row}
               onSelect={() => aggregate.select(row)}
-              onRemove={aggregate.pending ? undefined : () => aggregate.removeOwned(row)}
+              onRemove={
+                aggregate.pending ? undefined : () => aggregate.removeOwned(row)
+              }
             />
           ))}
           {empty && <Properties.EmptyState>—</Properties.EmptyState>}

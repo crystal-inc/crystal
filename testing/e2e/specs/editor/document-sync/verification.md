@@ -8,11 +8,11 @@ outbox, production XHR tus, verified seed receipt and binary read ran in Chromiu
 148.0.7778.96. Generated fixtures use valid Yjs workspace resource bodies.
 
 | MiB | Encoded bytes | Upload ms | Upload requests | Aggregate Chromium peak RSS MiB | Longest overlapping main-thread task ms | Binary hash/length |
-| --- | ---: | ---: | ---: | ---: | ---: | --- |
-| 1 | 1,045,007 | 150.2 | 5 | 797.81 | <10 | match |
-| 3 | 3,142,167 | 258.0 | 5 | 829.50 | <10 | match |
-| 10 | 10,482,199 | 704.0 | 7 | 839.84 | <10 | match |
-| 127 | 133,165,591 | 6,676.5 | 21 | 1,697.83 | 44.221 | match |
+| --- | ------------: | --------: | --------------: | ------------------------------: | --------------------------------------: | ------------------ |
+| 1   |     1,045,007 |     150.2 |               5 |                          797.81 |                                     <10 | match              |
+| 3   |     3,142,167 |     258.0 |               5 |                          829.50 |                                     <10 | match              |
+| 10  |    10,482,199 |     704.0 |               7 |                          839.84 |                                     <10 | match              |
+| 127 |   133,165,591 |   6,676.5 |              21 |                        1,697.83 |                                  44.221 | match              |
 
 Time is durable enqueue through commit receipt. Request counts include ticket,
 capabilities, HEAD, tus POST/PATCH and commit, but exclude preflights and the

@@ -85,7 +85,12 @@ describe('resolveFromContext — deep alias chains', () => {
     const lightMemo = new Map();
     const darkMemo = new Map();
 
-    const lightResult = resolveFromContext('alias', light, undefined, lightMemo);
+    const lightResult = resolveFromContext(
+      'alias',
+      light,
+      undefined,
+      lightMemo,
+    );
     const darkResult = resolveFromContext('alias', dark, undefined, darkMemo);
 
     expect(lightResult.kind === 'Resolved' && lightResult.value).toBe(1);
@@ -138,7 +143,10 @@ describe('resolveFromContext — memo equivalence', () => {
   it('agrees when the alias types differ from the referenced type', () => {
     // The memo was computed under `base`'s declared type, so a mismatched
     // request must fall back to the uncached walk rather than replay it.
-    const { cold, warm } = bothWays(literal('fontFamily', '12'), alias('number'));
+    const { cold, warm } = bothWays(
+      literal('fontFamily', '12'),
+      alias('number'),
+    );
     expect(warm).toEqual(cold);
   });
 
@@ -205,7 +213,10 @@ describe('resolveFromContext — memo replay is structurally identical', () => {
     // The regression this pins: reconstructing the literal from the memoized
     // ResolvedValue would yield { value: 32, unit: 'px' } — observationally
     // equal after narrowing, structurally different to anyone reading `.unit`.
-    const { cold, warm } = hopLiterals(declared('dimension', '2rem'), 'dimension');
+    const { cold, warm } = hopLiterals(
+      declared('dimension', '2rem'),
+      'dimension',
+    );
     expect(cold).toEqual({
       kind: 'Resolved',
       value: { type: 'dimension', value: 2, unit: 'rem' },
@@ -251,7 +262,10 @@ describe('resolveFromContext — memo replay is structurally identical', () => {
   });
 
   it('does not replay a literal parsed under a different type', () => {
-    const { cold, warm, memo } = hopLiterals(declared('fontWeight', '700'), 'number');
+    const { cold, warm, memo } = hopLiterals(
+      declared('fontWeight', '700'),
+      'number',
+    );
     expect(memo.get('base')?.replay?.type).toBe('fontWeight');
     // Requested as a number, the hop must re-parse rather than hand back the
     // fontWeight-tagged literal.
@@ -298,7 +312,9 @@ describe('resolveFromContext — memo through composite values', () => {
     expect(cold.kind).toBe('Resolved');
     expect(warm).toEqual(cold);
     // 2rem × the 16px base — the replayed literal must still narrow to 32.
-    expect(cold.kind === 'Resolved' && cold.value).toMatchObject({ fontSize: 32 });
+    expect(cold.kind === 'Resolved' && cold.value).toMatchObject({
+      fontSize: 32,
+    });
   });
 
   it('agrees for a composite-as-reference chain', () => {
@@ -345,7 +361,14 @@ describe('resolveFromContext — memo through composite values', () => {
           letterSpacing: '0',
         }),
       ],
-      ['alias', { name: 'alias', type: 'fontFamily', value: { type: 'fontFamily', source: '{typo}' } }],
+      [
+        'alias',
+        {
+          name: 'alias',
+          type: 'fontFamily',
+          value: { type: 'fontFamily', source: '{typo}' },
+        },
+      ],
     ]);
     const memo: TokenResolutionMemo = new Map();
     resolveFromContext('typo', context, undefined, memo);

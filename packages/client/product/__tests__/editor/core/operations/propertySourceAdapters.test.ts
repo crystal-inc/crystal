@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createNode } from '@repo/engine/nodes';
-import { canBindToken, compatibleTargetsForToken, type Token, type TokenType, preparePropertySource, TOKEN_DOMAIN } from '@repo/engine/tokens';
+import {
+  canBindToken,
+  compatibleTargetsForToken,
+  type Token,
+  type TokenType,
+  preparePropertySource,
+  TOKEN_DOMAIN,
+} from '@repo/engine/tokens';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { propagateValueSources, WorkspaceActionRunner } from '@repo/workspace';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';

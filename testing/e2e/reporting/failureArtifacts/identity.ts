@@ -1,11 +1,11 @@
-import { createHash } from "node:crypto";
-import { isAbsolute, relative, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
+import { createHash } from 'node:crypto';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-import type { ExecutionContext } from "../../config/executionProfile.ts";
+import type { ExecutionContext } from '../../config/executionProfile.ts';
 
-export const E2E_ROOT = fileURLToPath(new URL("../..", import.meta.url));
-export const DEFAULT_ARTIFACTS_ROOT = resolve(E2E_ROOT, "artifacts");
+export const E2E_ROOT = fileURLToPath(new URL('../..', import.meta.url));
+export const DEFAULT_ARTIFACTS_ROOT = resolve(E2E_ROOT, 'artifacts');
 
 export interface ArtifactTest {
   readonly file: string;
@@ -23,30 +23,30 @@ export function artifactIdentity(context: {
   const absoluteSpecFile = resolve(context.test.file);
   const specFile = relative(E2E_ROOT, absoluteSpecFile);
   if (
-    specFile === ".." ||
+    specFile === '..' ||
     specFile.startsWith(`..${sep}`) ||
     isAbsolute(specFile)
   ) {
     throw new Error(`E2E spec file must be inside ${E2E_ROOT}`);
   }
   return Object.freeze({
-    specFile: specFile.split(sep).join("/"),
+    specFile: specFile.split(sep).join('/'),
     fullTitle: context.test.fullTitle(),
   });
 }
 
 function artifactIdentityComponent(identity: FailureArtifactIdentity): string {
-  const digest = createHash("sha256")
+  const digest = createHash('sha256')
     .update(JSON.stringify([identity.specFile, identity.fullTitle]))
-    .digest("hex")
+    .digest('hex')
     .slice(0, 16);
   const safe = identity.fullTitle
-    .normalize("NFKD")
+    .normalize('NFKD')
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-  const slug = (safe || "unnamed-test").slice(0, 79).replace(/-+$/g, "");
-  return `${slug || "unnamed-test"}-${digest}`;
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  const slug = (safe || 'unnamed-test').slice(0, 79).replace(/-+$/g, '');
+  return `${slug || 'unnamed-test'}-${digest}`;
 }
 
 export function failureArtifactDirAtRoot(

@@ -34,7 +34,10 @@ function createMemoryStorage(): Storage {
 
 const storage = createMemoryStorage();
 
-for (const target of [globalThis, typeof window !== 'undefined' ? window : undefined]) {
+for (const target of [
+  globalThis,
+  typeof window !== 'undefined' ? window : undefined,
+]) {
   if (!target) continue;
   Object.defineProperty(target, 'localStorage', {
     value: storage,

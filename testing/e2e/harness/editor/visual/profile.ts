@@ -1,18 +1,18 @@
-import { browser } from "@wdio/globals";
+import { browser } from '@wdio/globals';
 
-import { executionDefaultsFor } from "../../../config/executionProfile.ts";
+import { executionDefaultsFor } from '../../../config/executionProfile.ts';
 import {
   visualAdapterKey,
   type VisualAdapterKey,
-} from "../../core/runtime/adapters.ts";
+} from '../../core/runtime/adapters.ts';
 import {
   ANDROID_TARGET,
   IOS_TARGET,
   MACOS_TARGET,
   WEB_TARGET,
   type E2ETarget,
-} from "../../core/runtime/target.ts";
-import type { AutomationProfile } from "../../core/runtime/automationProfile.ts";
+} from '../../core/runtime/target.ts';
+import type { AutomationProfile } from '../../core/runtime/automationProfile.ts';
 
 /**
  * Deterministic capture profile for the renderer-canonical visual suite.
@@ -56,7 +56,7 @@ export interface VisualProfile {
   /** Pixel ratio pinned for pixel-stable capture (avoids retina 1×/2× drift). */
   readonly devicePixelRatio: number;
   /** Color scheme the scene is captured under. */
-  readonly theme: "light" | "dark";
+  readonly theme: 'light' | 'dark';
   /** BCP-47 locale pinned so glyph shaping and any locale-formatted text match. */
   readonly locale: string;
   /** Build-level: only bundled fonts, so no network fetch perturbs glyphs. */
@@ -104,12 +104,12 @@ const ANDROID_VISUAL_PROFILE = defineVisualProfile(ANDROID_TARGET, {
   height: 915,
 });
 
-export const VISUAL_PROFILES: Readonly<Record<E2ETarget["id"], VisualProfile>> =
+export const VISUAL_PROFILES: Readonly<Record<E2ETarget['id'], VisualProfile>> =
   Object.freeze({
-    "web-chromium-wasm": WEB_VISUAL_PROFILE,
-    "macos-metal": MACOS_VISUAL_PROFILE,
-    "ios-simulator": IOS_VISUAL_PROFILE,
-    "android-emulator": ANDROID_VISUAL_PROFILE,
+    'web-chromium-wasm': WEB_VISUAL_PROFILE,
+    'macos-metal': MACOS_VISUAL_PROFILE,
+    'ios-simulator': IOS_VISUAL_PROFILE,
+    'android-emulator': ANDROID_VISUAL_PROFILE,
   });
 
 /** The deterministic capture profile for a target. */
@@ -120,18 +120,18 @@ export function visualProfileFor(target: Readonly<E2ETarget>): VisualProfile {
 type VisualProfileApplier = (profile: VisualProfile) => Promise<void>;
 
 const VISUAL_PROFILE_APPLIERS = Object.freeze({
-  "web-wdio-visual": async (profile) => {
+  'web-wdio-visual': async (profile) => {
     await browser.setWindowSize(profile.window.width, profile.window.height);
     await browser.setViewport({
       width: profile.viewport.width,
       height: profile.viewport.height,
       devicePixelRatio: profile.devicePixelRatio,
     });
-    await browser.emulate("colorScheme", profile.theme);
+    await browser.emulate('colorScheme', profile.theme);
   },
   // Native capture conditions are build/session invariants. Pretending to set
   // them through a browser API would make the recorded baseline dishonest.
-  "macos-png": async () => {},
+  'macos-png': async () => {},
 } satisfies Readonly<Record<VisualAdapterKey, VisualProfileApplier>>);
 
 /**

@@ -25,9 +25,12 @@ describe('flipTransform — canonical stored representation', () => {
       ['vertical', false, 20, 160],
       ['vertical', false, 90, 90],
     ] as const) {
-      expect.soft(flipTransform({ flipHorizontal: flipped, rotation: input }, axis),
-        `${axis} flip of ${input}° with mirror ${flipped}`,
-      ).toEqual({ flipHorizontal: !flipped, rotation, skew: 0 });
+      expect
+        .soft(
+          flipTransform({ flipHorizontal: flipped, rotation: input }, axis),
+          `${axis} flip of ${input}° with mirror ${flipped}`,
+        )
+        .toEqual({ flipHorizontal: !flipped, rotation, skew: 0 });
     }
   });
 });
@@ -35,7 +38,10 @@ describe('flipTransform — canonical stored representation', () => {
 describe('flipTransform — identities', () => {
   it('flipping twice along the same axis returns to identity', () => {
     const start = { flipHorizontal: false, rotation: 30, skew: 0 };
-    const twiceH = flipTransform(flipTransform(start, 'horizontal'), 'horizontal');
+    const twiceH = flipTransform(
+      flipTransform(start, 'horizontal'),
+      'horizontal',
+    );
     expect(twiceH).toEqual(start);
 
     const twiceV = flipTransform(flipTransform(start, 'vertical'), 'vertical');
@@ -44,7 +50,10 @@ describe('flipTransform — identities', () => {
 
   it('flipH ∘ flipV applied to identity (rotation 0) gives -180° rotation', () => {
     const start = { flipHorizontal: false, rotation: 0 };
-    const result = flipTransform(flipTransform(start, 'horizontal'), 'vertical');
+    const result = flipTransform(
+      flipTransform(start, 'horizontal'),
+      'vertical',
+    );
     // flipH then flipV: each toggles flipH, so back to start. Each negates
     // rotation differently; composed effect is rotation(180°).
     expect(result.flipHorizontal).toBe(false);
@@ -55,14 +64,22 @@ describe('flipTransform — identities', () => {
 describe('flipTransform — skew', () => {
   it('negates positive and negative skew on both axes', () => {
     for (const axis of ['horizontal', 'vertical'] as const) {
-      expect.soft(
-        flipTransform({ flipHorizontal: false, rotation: 0, skew: 30 }, axis).skew,
-        axis,
-      ).toBeCloseTo(-30, 10);
-      expect.soft(
-        flipTransform({ flipHorizontal: true, rotation: 0, skew: -47.5 }, axis).skew,
-        axis,
-      ).toBeCloseTo(47.5, 10);
+      expect
+        .soft(
+          flipTransform({ flipHorizontal: false, rotation: 0, skew: 30 }, axis)
+            .skew,
+          axis,
+        )
+        .toBeCloseTo(-30, 10);
+      expect
+        .soft(
+          flipTransform(
+            { flipHorizontal: true, rotation: 0, skew: -47.5 },
+            axis,
+          ).skew,
+          axis,
+        )
+        .toBeCloseTo(47.5, 10);
     }
   });
 
@@ -81,11 +98,17 @@ describe('flipTransform — skew', () => {
   });
 
   it('defaults skew to zero when absent, and to POSITIVE zero', () => {
-    const out = flipTransform({ flipHorizontal: false, rotation: 0 }, 'horizontal');
+    const out = flipTransform(
+      { flipHorizontal: false, rotation: 0 },
+      'horizontal',
+    );
     // `toBe` is `Object.is`, so this also rejects `-0` — the value unary
     // negation would have produced.
     expect(out.skew).toBe(0);
-    expect(flipTransform({ flipHorizontal: false, rotation: 0, skew: 0 }, 'vertical').skew).toBe(0);
+    expect(
+      flipTransform({ flipHorizontal: false, rotation: 0, skew: 0 }, 'vertical')
+        .skew,
+    ).toBe(0);
   });
 
   it('preserves persistability: |-skew| = |skew|, so a legal skew stays legal', () => {
@@ -94,7 +117,10 @@ describe('flipTransform — skew', () => {
     const nearBound = MAX_ABS_SKEW_DEG - 1e-6;
     expect(isPersistableSkew(nearBound)).toBe(true);
     for (const axis of ['horizontal', 'vertical'] as const) {
-      const out = flipTransform({ flipHorizontal: false, rotation: 12, skew: nearBound }, axis);
+      const out = flipTransform(
+        { flipHorizontal: false, rotation: 12, skew: nearBound },
+        axis,
+      );
       expect(Math.abs(out.skew)).toBe(Math.abs(nearBound));
       expect(isPersistableSkew(out.skew)).toBe(true);
     }
@@ -107,7 +133,12 @@ describe('flipTransform — skew', () => {
  * geometrically, expressed WITHOUT reference to the stored representation, so
  * comparing against it tests the stored form rather than restating it.
  */
-function reflectAboutPoint(m: Affine2D, axis: FlipAxis, cx: number, cy: number): Affine2D {
+function reflectAboutPoint(
+  m: Affine2D,
+  axis: FlipAxis,
+  cx: number,
+  cy: number,
+): Affine2D {
   const sx = axis === 'horizontal' ? -1 : 1;
   const sy = axis === 'horizontal' ? 1 : -1;
   return {
@@ -127,11 +158,55 @@ describe('flipTransform — the stored result IS the mirrored matrix', () => {
   // wrong skew sign (or a skew passed through unchanged) fail here, where the
   // representation-level assertions above could only restate the formula.
   const cases = [
-    { name: 'skewed, unrotated', x: 40, y: -12, width: 120, height: 70, rotation: 0, skew: 23, flipHorizontal: false },
-    { name: 'skewed and rotated', x: -5, y: 8, width: 90, height: 140, rotation: 37, skew: 23, flipHorizontal: false },
-    { name: 'negative skew', x: 0, y: 0, width: 200, height: 60, rotation: 125, skew: -41.25, flipHorizontal: false },
-    { name: 'already mirrored', x: 13, y: 77, width: 64, height: 64, rotation: 200, skew: 18.5, flipHorizontal: true },
-    { name: 'no skew at all', x: 3, y: 4, width: 30, height: 50, rotation: 63, flipHorizontal: false },
+    {
+      name: 'skewed, unrotated',
+      x: 40,
+      y: -12,
+      width: 120,
+      height: 70,
+      rotation: 0,
+      skew: 23,
+      flipHorizontal: false,
+    },
+    {
+      name: 'skewed and rotated',
+      x: -5,
+      y: 8,
+      width: 90,
+      height: 140,
+      rotation: 37,
+      skew: 23,
+      flipHorizontal: false,
+    },
+    {
+      name: 'negative skew',
+      x: 0,
+      y: 0,
+      width: 200,
+      height: 60,
+      rotation: 125,
+      skew: -41.25,
+      flipHorizontal: false,
+    },
+    {
+      name: 'already mirrored',
+      x: 13,
+      y: 77,
+      width: 64,
+      height: 64,
+      rotation: 200,
+      skew: 18.5,
+      flipHorizontal: true,
+    },
+    {
+      name: 'no skew at all',
+      x: 3,
+      y: 4,
+      width: 30,
+      height: 50,
+      rotation: 63,
+      flipHorizontal: false,
+    },
   ] as const;
 
   it('reproduces both independent reflection matrices and visibly changes each shape', () => {
@@ -142,11 +217,16 @@ describe('flipTransform — the stored result IS the mirrored matrix', () => {
       for (const axis of ['horizontal', 'vertical'] as const) {
         const reason = `${base.name}, ${axis}`;
         const expected = reflectAboutPoint(original, axis, centerX, centerY);
-        const actual = transformAffine({ ...base, ...flipTransform(base, axis) });
+        const actual = transformAffine({
+          ...base,
+          ...flipTransform(base, axis),
+        });
         expect.soft(expected, reason).not.toEqual(original);
         expect.soft(actual, reason).not.toEqual(original);
         for (const key of ['a', 'b', 'c', 'd', 'tx', 'ty'] as const) {
-          expect.soft(actual[key], `${reason}, ${key}`).toBeCloseTo(expected[key], 10);
+          expect
+            .soft(actual[key], `${reason}, ${key}`)
+            .toBeCloseTo(expected[key], 10);
         }
       }
     }
@@ -159,9 +239,15 @@ describe('visualToStoredCorner — maps a box-corner index to the stored radius 
   // (the box corners themselves don't move), so visual TL ↔ stored TR, etc.
   it('keeps ordinary corners and selects the stored mirrored neighbours', () => {
     const corners = [0, 1, 2, 3] as const;
-    expect(corners.map((corner) => visualToStoredCorner(corner, false))).toEqual(corners);
-    const reflected = corners.map((corner) => visualToStoredCorner(corner, true));
+    expect(
+      corners.map((corner) => visualToStoredCorner(corner, false)),
+    ).toEqual(corners);
+    const reflected = corners.map((corner) =>
+      visualToStoredCorner(corner, true),
+    );
     expect(reflected).toEqual([1, 0, 3, 2]);
-    expect(reflected.map((corner) => visualToStoredCorner(corner, true))).toEqual(corners);
+    expect(
+      reflected.map((corner) => visualToStoredCorner(corner, true)),
+    ).toEqual(corners);
   });
 });

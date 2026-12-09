@@ -137,7 +137,9 @@ describe('token color drafts on overlay dismissal', () => {
       if (field !== 'invalid') await user.keyboard('{Escape}');
       if (field === 'Hex color') {
         await waitFor(() =>
-          expect(screen.queryByRole('textbox', { name: 'Hex color' })).toBeNull(),
+          expect(
+            screen.queryByRole('textbox', { name: 'Hex color' }),
+          ).toBeNull(),
         );
         expect(screen.getByRole('dialog', { name: 'Edit Token' })).toBe(editor);
       }

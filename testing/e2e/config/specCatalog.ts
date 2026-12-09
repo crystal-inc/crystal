@@ -1,18 +1,18 @@
-import { readdirSync, realpathSync, type Dirent } from "node:fs";
-import { isAbsolute, relative, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
+import { readdirSync, realpathSync, type Dirent } from 'node:fs';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 /** Repo-absolute path to the e2e package root (…/testing/e2e). */
-const e2eRoot = fileURLToPath(new URL("..", import.meta.url));
+const e2eRoot = fileURLToPath(new URL('..', import.meta.url));
 
 /** Absolute path to the e2e `specs` directory. */
-export const E2E_SPECS_DIR = resolve(e2eRoot, "specs");
+export const E2E_SPECS_DIR = resolve(e2eRoot, 'specs');
 
 function relativePathWithin(root: string, path: string): string {
   const relativePath = relative(root, path);
   if (
     isAbsolute(relativePath) ||
-    relativePath === ".." ||
+    relativePath === '..' ||
     relativePath.startsWith(`..${sep}`)
   ) {
     throw new Error(
@@ -23,10 +23,10 @@ function relativePathWithin(root: string, path: string): string {
 }
 
 function isDisappearedPathError(error: unknown): boolean {
-  if (typeof error !== "object" || error === null || !("code" in error)) {
+  if (typeof error !== 'object' || error === null || !('code' in error)) {
     return false;
   }
-  return error.code === "ENOENT" || error.code === "ENOTDIR";
+  return error.code === 'ENOENT' || error.code === 'ENOTDIR';
 }
 
 /**
@@ -49,7 +49,7 @@ export function discoverSpecs(
     let entries: Dirent[];
     try {
       entries = readdirSync(directory, {
-        encoding: "utf8",
+        encoding: 'utf8',
         withFileTypes: true,
       });
     } catch (error) {
@@ -75,8 +75,8 @@ export function discoverSpecs(
       );
       if (entry.isDirectory()) {
         visitDirectory(candidate, false);
-      } else if (entry.isFile() && entry.name.endsWith(".e2e.ts")) {
-        specs.push(`specs/${candidateRelative.split(sep).join("/")}`);
+      } else if (entry.isFile() && entry.name.endsWith('.e2e.ts')) {
+        specs.push(`specs/${candidateRelative.split(sep).join('/')}`);
       }
     }
   };

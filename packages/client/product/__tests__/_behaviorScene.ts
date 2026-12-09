@@ -31,19 +31,32 @@ export function seedBehaviorScene(graph: SceneGraph) {
   const bounce = createBehaviorEntry({ kind: 'press', title: 'Bounce' });
 
   graph.addNode({
-    ...createTestNode('frame', { transform: { ...BOX, width: 800, height: 600 } }),
+    ...createTestNode('frame', {
+      transform: { ...BOX, width: 800, height: 600 },
+    }),
     id: 'page',
     name: 'page',
   });
   lift.forEach((entry, i) => {
     const id = `c${i + 1}`;
     graph.addNode(
-      { ...createTestNode('rect', { transform: { ...BOX }, ...behavior(entry) }), id, name: id },
+      {
+        ...createTestNode('rect', {
+          transform: { ...BOX },
+          ...behavior(entry),
+        }),
+        id,
+        name: id,
+      },
       'page',
     );
   });
   graph.addNode(
-    { ...createTestNode('rect', { transform: { ...BOX }, ...behavior(cta) }), id: 'cta', name: 'cta' },
+    {
+      ...createTestNode('rect', { transform: { ...BOX }, ...behavior(cta) }),
+      id: 'cta',
+      name: 'cta',
+    },
     'page',
   );
 

@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { buildTextDocFragment, createNode, scanDocFontUsages } from '@repo/engine/nodes';
+import {
+  buildTextDocFragment,
+  createNode,
+  scanDocFontUsages,
+} from '@repo/engine/nodes';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { registerFont } from '@repo/renderer';
 
@@ -129,10 +133,20 @@ describe('editorPreviewFontSource', () => {
 
     // Geometry and preview requests must reuse this exact face on every edit.
     // A missing glyph can still require a deferred Unicode subset.
-    const usage = { family: 'Identity Inter', weight: 400, italic: false, codepoints: [0x627] };
+    const usage = {
+      family: 'Identity Inter',
+      weight: 400,
+      italic: false,
+      codepoints: [0x627],
+    };
     await editorPreviewFontSource.ensureResident([usage]);
     expect(fontBootstrap.ensureFontsResident).not.toHaveBeenCalled();
-    expect(fontBootstrap.ensureSubsetForCodepoint).toHaveBeenCalledWith('Identity Inter', 400, false, 0x627);
+    expect(fontBootstrap.ensureSubsetForCodepoint).toHaveBeenCalledWith(
+      'Identity Inter',
+      400,
+      false,
+      0x627,
+    );
 
     const registered = vi.fn();
     const unsubscribe =

@@ -2,17 +2,29 @@ import type { SceneGraphLike } from '@repo/engine/scene';
 import type { ProgramDefinition } from '@repo/paint';
 import type { CrystalWorkspace } from './CrystalWorkspace';
 import { documentEquals, parentKey } from '../model/document';
-import type { CrystalDocument, CrystalNode, CrystalPage, ParentKey } from '../model/types';
+import type {
+  CrystalDocument,
+  CrystalNode,
+  CrystalPage,
+  ParentKey,
+} from '../model/types';
 import { canonicalProgramDefinition } from '../model/programs';
 import { PersistentMap } from '@repo/shared';
-import { fromSceneGraph, fromWorkspace, programsFromRegistry } from './fromWorkspace';
+import {
+  fromSceneGraph,
+  fromWorkspace,
+  programsFromRegistry,
+} from './fromWorkspace';
 import { crystalNodeFromBaseNode } from './nodeConversion';
 import { tokenSetsFromStore } from './tokensConversion';
 
 type Listener = (doc: CrystalDocument, changedIds: ReadonlySet<string>) => void;
 
 /** A retained immutable snapshot must not keep its projection and workspace alive. */
-const snapshotOwners = new WeakMap<CrystalDocument, WeakRef<CrystalProjection>>();
+const snapshotOwners = new WeakMap<
+  CrystalDocument,
+  WeakRef<CrystalProjection>
+>();
 
 /** Which page's graph a sibling-list key (`page:X` / `node:P`) actually resolves against. */
 interface ResolvedParent {
@@ -36,11 +48,17 @@ export class CrystalProjection {
   private readonly ownerRef = new WeakRef(this);
   private readonly nodes = new PersistentMap<string, CrystalNode>();
   /** Sibling lists are replaced, never mutated in place: snapshots share them. */
-  private readonly childOrder = new PersistentMap<ParentKey, readonly string[]>();
+  private readonly childOrder = new PersistentMap<
+    ParentKey,
+    readonly string[]
+  >();
   private pages: CrystalPage[] = [];
   /** In id order; a change re-reads only the ids it touched. */
   private programs: ReadonlyMap<string, ProgramDefinition>;
-  private tokens: Pick<CrystalDocument, 'tokenSets' | 'themeGroups' | 'baseFontSize'>;
+  private tokens: Pick<
+    CrystalDocument,
+    'tokenSets' | 'themeGroups' | 'baseFontSize'
+  >;
   private snapshot: CrystalDocument | null = null;
   private readonly pageSubscriptions = new Map<string, () => void>();
   private readonly listeners = new Set<Listener>();
@@ -69,8 +87,12 @@ export class CrystalProjection {
     this.tokens = tokenSetsFromStore(workspace.tokenStore);
     this.programs = programsFromRegistry(workspace.programs);
     this.syncPages(new Set());
-    this.disposers.push(workspace.subscribePages(() => this.syncPages(new Set(), true)));
-    this.disposers.push(workspace.programs.subscribe((ids) => this.onProgramsChanged(ids)));
+    this.disposers.push(
+      workspace.subscribePages(() => this.syncPages(new Set(), true)),
+    );
+    this.disposers.push(
+      workspace.programs.subscribe((ids) => this.onProgramsChanged(ids)),
+    );
     this.disposers.push(
       workspace.tokenStore.subscribe(() => {
         this.tokens = tokenSetsFromStore(this.workspace.tokenStore);
@@ -94,7 +116,13 @@ export class CrystalProjection {
    */
   static revisionOf(doc: CrystalDocument): string | undefined {
     const owner = snapshotOwners.get(doc)?.deref();
-    if (!owner || owner.destroyed || owner.snapshot !== doc || owner.workspace.hasUnpublishedChanges !== false) return;
+    if (
+      !owner ||
+      owner.destroyed ||
+      owner.snapshot !== doc ||
+      owner.workspace.hasUnpublishedChanges !== false
+    )
+      return;
     if (!owner.canProveNodeOwnership(doc)) return;
     return owner.workspace.getRevision();
   }
@@ -167,20 +195,29 @@ export class CrystalProjection {
       } else next.delete(id);
     }
     // Ids stay in id order: only a newly added id needs the map re-sorted.
-    this.programs = added ? new Map([...next].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : next;
+    this.programs = added
+      ? new Map([...next].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : next;
     this.commit(new Set());
   }
 
   /** Reconcile the page list: subscribe new pages (loading their nodes), drop removed pages (and their nodes). */
   private syncPages(changed: Set<string>, notify = false): void {
     const live = this.workspace.getPages();
-    this.pages = live.map((page) => ({ id: page.id, name: page.name, ...(page.role ? { role: page.role } : {}) }));
+    this.pages = live.map((page) => ({
+      id: page.id,
+      name: page.name,
+      ...(page.role ? { role: page.role } : {}),
+    }));
     const liveIds = new Set(live.map((page) => page.id));
     for (const [pageId, dispose] of this.pageSubscriptions) {
       if (liveIds.has(pageId)) continue;
       dispose();
       this.pageSubscriptions.delete(pageId);
-      for (const root of [...(this.childOrder.get(parentKey(pageId, null)) ?? [])]) this.dropSubtree(root, pageId, changed);
+      for (const root of [
+        ...(this.childOrder.get(parentKey(pageId, null)) ?? []),
+      ])
+        this.dropSubtree(root, pageId, changed);
       this.childOrder.delete(parentKey(pageId, null));
     }
     for (const page of live) {
@@ -203,7 +240,9 @@ export class CrystalProjection {
       for (const [key, ids] of loaded.childOrder) this.childOrder.set(key, ids);
       this.pageSubscriptions.set(
         page.id,
-        page.sceneGraph.subscribeAll((dirty) => this.onNodesChanged(page.id, dirty)),
+        page.sceneGraph.subscribeAll((dirty) =>
+          this.onNodesChanged(page.id, dirty),
+        ),
       );
     }
     if (notify) this.commit(changed);
@@ -222,7 +261,8 @@ export class CrystalProjection {
       const current = stack.pop()!;
       const record = this.nodes.get(current);
       if (record && record.pageId !== pageId) continue;
-      for (const child of this.childOrder.get(`node:${current}`) ?? []) stack.push(child);
+      for (const child of this.childOrder.get(`node:${current}`) ?? [])
+        stack.push(child);
       this.childOrder.delete(`node:${current}`);
       this.pendingSourceCleanup.delete(current);
       if (this.nodes.delete(current)) changed.add(current);
@@ -238,7 +278,10 @@ export class CrystalProjection {
    * (a cross-page move can transiently leave neither of the cheaper answers correct).
    * Returns `null` when the parent no longer exists anywhere.
    */
-  private resolveParentGraph(key: ParentKey, batchPageId: string): ResolvedParent | null {
+  private resolveParentGraph(
+    key: ParentKey,
+    batchPageId: string,
+  ): ResolvedParent | null {
     if (key.startsWith('page:')) {
       const pageId = key.slice('page:'.length);
       const page = this.workspace.getPage(pageId);
@@ -248,12 +291,15 @@ export class CrystalProjection {
     const recordedPageId = this.nodes.get(parentId)?.pageId;
     if (recordedPageId !== undefined) {
       const page = this.workspace.getPage(recordedPageId);
-      if (page?.sceneGraph.getNode(parentId)) return { pageId: recordedPageId, graph: page.sceneGraph };
+      if (page?.sceneGraph.getNode(parentId))
+        return { pageId: recordedPageId, graph: page.sceneGraph };
     }
     const batchPage = this.workspace.getPage(batchPageId);
-    if (batchPage?.sceneGraph.getNode(parentId)) return { pageId: batchPageId, graph: batchPage.sceneGraph };
+    if (batchPage?.sceneGraph.getNode(parentId))
+      return { pageId: batchPageId, graph: batchPage.sceneGraph };
     for (const page of this.workspace.getPages()) {
-      if (page.sceneGraph.getNode(parentId)) return { pageId: page.id, graph: page.sceneGraph };
+      if (page.sceneGraph.getNode(parentId))
+        return { pageId: page.id, graph: page.sceneGraph };
     }
     return null;
   }
@@ -266,7 +312,8 @@ export class CrystalProjection {
     const parentsToRefresh = new Set<ParentKey>();
     for (const id of dirty) {
       const previous = this.nodes.get(id);
-      if (previous) parentsToRefresh.add(parentKey(previous.pageId, previous.parentId));
+      if (previous)
+        parentsToRefresh.add(parentKey(previous.pageId, previous.parentId));
       const node = graph.getNode(id);
       if (node) {
         if (previous && previous.pageId !== pageId) {
@@ -274,7 +321,10 @@ export class CrystalProjection {
           // Landed here from another page's graph — remember the sibling-list key it's
           // leaving behind so it gets a second, accurate refresh once that source graph
           // confirms the drop (its `getChildIds` is still pre-removal right now).
-          this.pendingSourceCleanup.set(id, parentKey(previous.pageId, previous.parentId));
+          this.pendingSourceCleanup.set(
+            id,
+            parentKey(previous.pageId, previous.parentId),
+          );
         }
         this.nodes.set(id, crystalNodeFromBaseNode(node, pageId));
         parentsToRefresh.add(parentKey(pageId, node.parentId));
@@ -301,7 +351,9 @@ export class CrystalProjection {
         this.childOrder.delete(key);
         continue;
       }
-      const parentId = key.startsWith('page:') ? null : key.slice('node:'.length);
+      const parentId = key.startsWith('page:')
+        ? null
+        : key.slice('node:'.length);
       const ids = [...resolved.graph.getChildIds(parentId)];
       if (ids.length === 0) this.childOrder.delete(key);
       else this.childOrder.set(key, ids);

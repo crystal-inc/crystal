@@ -14,8 +14,10 @@ import type { DegradeSink } from '../../degrade';
  * pre-hydration, commit) lives in the shared engine; crystal is exactly ONE
  * adapter module (`./adapter`).
  */
-export const createCrystalBackend = (surface: CrystalSurface, onDegrade?: DegradeSink): HostBackend =>
-  createBackend(crystalAdapter(surface, onDegrade));
+export const createCrystalBackend = (
+  surface: CrystalSurface,
+  onDegrade?: DegradeSink,
+): HostBackend => createBackend(crystalAdapter(surface, onDegrade));
 export { createCrystalRpcBackend } from './rpc';
 export type { CrystalRpc } from './rpc';
 

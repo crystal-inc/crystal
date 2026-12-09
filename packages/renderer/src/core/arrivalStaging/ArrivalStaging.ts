@@ -300,7 +300,10 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
       if (departure.roots.has(id)) return true;
       if (!departure.members.has(id)) continue;
       const parent = this.host.getGraph()?.getNode(id)?.parentId;
-      if (parent === null || (parent !== undefined && !departure.members.has(parent)))
+      if (
+        parent === null ||
+        (parent !== undefined && !departure.members.has(parent))
+      )
         return true;
     }
     return false;
@@ -370,7 +373,8 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     const dirty = flags as MutableDirty;
     if (this.departures.size > 0) this.joinDepartures(graph, dirty.nodes);
     let touched = false;
-    const removedLandingNodes = this.memberOf.size > 0 ? new Set<string>() : undefined;
+    const removedLandingNodes =
+      this.memberOf.size > 0 ? new Set<string>() : undefined;
     if (removedLandingNodes)
       touched = this.maintain(graph, dirty, removedLandingNodes) || touched;
     touched = this.detect(graph, dirty, admission) || touched;
@@ -538,7 +542,8 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
         !landing.ended ||
         [...landing.roots].some((id) => flexFlowParent(graph, id) !== null) ||
         !this.readyToReveal(landing)
-      ) continue;
+      )
+        continue;
       this.revealPrepared(graph, landing, shown);
     }
     return shown;
@@ -548,7 +553,10 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
    * A Flex landing joins its parent's flow before the systems pass. Its last
    * hidden slice must have reached the wire in an earlier frame.
    */
-  private revealFlexLandings(graph: StagingGraph, dirty: MutableDirty): ReadonlySet<string> {
+  private revealFlexLandings(
+    graph: StagingGraph,
+    dirty: MutableDirty,
+  ): ReadonlySet<string> {
     const revealedParents = new Set<string>();
     for (const landing of [...this.landings]) {
       if (!landing.ended || landing.geometryFrame === null) continue;
@@ -575,7 +583,11 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     return revealedParents;
   }
 
-  private revealPrepared(graph: StagingGraph, landing: Landing, shown: string[]): void {
+  private revealPrepared(
+    graph: StagingGraph,
+    landing: Landing,
+    shown: string[],
+  ): void {
     const roots = [...landing.roots];
     // Members a slice did not send prepared (a bulk re-seed sent them early) go now.
     const missing = subtreeOrder(graph, roots, landing).filter(
@@ -683,10 +695,7 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
    * with it: it joins that departure, with whatever it brings. Bounded by the
    * frame's changed ids and their ancestry.
    */
-  private joinDepartures(
-    graph: StagingGraph,
-    ids: ReadonlySet<string>,
-  ): void {
+  private joinDepartures(graph: StagingGraph, ids: ReadonlySet<string>): void {
     let joined = false;
     const join = (departure: Departure, root: string) => {
       const subtree = new Set<string>();
@@ -811,7 +820,11 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
     if (landing.roots.size === 0) return false;
     if (!landing.ended || landing.geometryFrame === null) return false;
     if (this.frame <= landing.geometryFrame) return false;
-    if (landing.pending.length > 0 || !this.emittedAll(landing, includeInFlight)) return false;
+    if (
+      landing.pending.length > 0 ||
+      !this.emittedAll(landing, includeInFlight)
+    )
+      return false;
     if (this.preparers.size > 0 && !landing.prepared) return false;
     if (!this.host.isGeometrySettled(landing.members)) {
       landing.waitFrames += 1;
@@ -1081,7 +1094,10 @@ export class ArrivalStaging implements ArrivalStagingRead, StagedArrivalWire {
         landing.members.add(member);
       }
     }
-    this.stagingChanged(true, admitted.map(({ root }) => root));
+    this.stagingChanged(
+      true,
+      admitted.map(({ root }) => root),
+    );
     this.notify(landing);
     this.host.requestFrame();
     return true;

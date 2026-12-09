@@ -40,7 +40,13 @@ describe('createUiHost', () => {
       const { bridge } = makeFakeBridge();
       const ui = createUiHost(bridge);
 
-      ui.show('<h1>hi</h1>', { kind: 'html', width: 420, height: 640, visible: true, title: 'My Plugin' });
+      ui.show('<h1>hi</h1>', {
+        kind: 'html',
+        width: 420,
+        height: 640,
+        visible: true,
+        title: 'My Plugin',
+      });
 
       expect(usePluginHostStore.getState().ui).toMatchObject({
         kind: 'html',
@@ -51,7 +57,9 @@ describe('createUiHost', () => {
         title: 'My Plugin',
       });
       expect(typeof usePluginHostStore.getState().ui?.owner).toBe('symbol');
-      expect(usePluginHostStore.getState().ui?.sessionNonce).toMatch(/^[a-f0-9]{48}$/);
+      expect(usePluginHostStore.getState().ui?.sessionNonce).toMatch(
+        /^[a-f0-9]{48}$/,
+      );
     });
 
     it('binds one nonce to the UI session and never reuses it for another session', () => {
@@ -64,16 +72,22 @@ describe('createUiHost', () => {
 
       first.close();
       createUiHost(bridge).show('<p>second</p>', { kind: 'html' });
-      expect(usePluginHostStore.getState().ui?.sessionNonce).not.toBe(firstNonce);
+      expect(usePluginHostStore.getState().ui?.sessionNonce).not.toBe(
+        firstNonce,
+      );
     });
 
     it('rejects a live URL instead of creating a remote executable UI path', () => {
       const { bridge } = makeFakeBridge();
       const ui = createUiHost(bridge);
 
-      expect(() => ui.show('https://plugin.example/ui', { kind: 'url', width: 300, height: 200 })).toThrow(
-        expect.objectContaining({ kind: 'RemoteUiSourceDenied' }),
-      );
+      expect(() =>
+        ui.show('https://plugin.example/ui', {
+          kind: 'url',
+          width: 300,
+          height: 200,
+        }),
+      ).toThrow(expect.objectContaining({ kind: 'RemoteUiSourceDenied' }));
 
       expect(usePluginHostStore.getState().ui).toBeNull();
     });

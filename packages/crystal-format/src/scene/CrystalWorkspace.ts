@@ -1,5 +1,11 @@
 import type { SceneGraph, SceneGraphLike } from '@repo/engine/scene';
-import type { PageCanvasBackground, PageRole, ValueSourceWorkspace, WorkspaceDoc, WorkspaceSceneView } from '@repo/workspace';
+import type {
+  PageCanvasBackground,
+  PageRole,
+  ValueSourceWorkspace,
+  WorkspaceDoc,
+  WorkspaceSceneView,
+} from '@repo/workspace';
 
 export interface CrystalWorkspacePage {
   readonly id: string;
@@ -7,13 +13,15 @@ export interface CrystalWorkspacePage {
   /** What the page is for; a view that does not know reads every page as ordinary. */
   readonly role?: PageRole | null;
   readonly canvasBackground: PageCanvasBackground | null;
-  readonly sceneGraph: SceneGraphLike & Pick<SceneGraph, 'subscribeAll' | 'createChangeReader'>;
+  readonly sceneGraph: SceneGraphLike &
+    Pick<SceneGraph, 'subscribeAll' | 'createChangeReader'>;
 }
 
 /** Live design data available to the format on both full workspaces and hosted views. */
-export interface CrystalWorkspace extends
-  WorkspaceSceneView<CrystalWorkspacePage>,
-  Pick<WorkspaceDoc, 'tokenStore' | 'programs' | 'subscribePages'> {
+export interface CrystalWorkspace
+  extends
+    WorkspaceSceneView<CrystalWorkspacePage>,
+    Pick<WorkspaceDoc, 'tokenStore' | 'programs' | 'subscribePages'> {
   createNodePageLookup: WorkspaceDoc['createNodePageLookup'];
   /** A view can certify an observed snapshot only after all storage observers have published. */
   readonly hasUnpublishedChanges?: boolean;
@@ -21,7 +29,9 @@ export interface CrystalWorkspace extends
   getRevision(): string | undefined;
 }
 
-export type WritableCrystalWorkspace =
-  CrystalWorkspace &
+export type WritableCrystalWorkspace = CrystalWorkspace &
   ValueSourceWorkspace<CrystalWorkspacePage> &
-  Pick<WorkspaceDoc, 'atomic' | 'addPage' | 'removePage' | 'reorderPages' | 'renamePage'>;
+  Pick<
+    WorkspaceDoc,
+    'atomic' | 'addPage' | 'removePage' | 'reorderPages' | 'renamePage'
+  >;

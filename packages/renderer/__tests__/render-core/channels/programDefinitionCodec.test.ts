@@ -83,9 +83,9 @@ describe('programDefinitionCodec', () => {
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const sourceLength = 6;
     expect(view.getUint32(12, true)).toBe(sourceLength);
-    expect(new TextDecoder().decode(bytes.subarray(16, 16 + sourceLength))).toBe(
-      def.source,
-    );
+    expect(
+      new TextDecoder().decode(bytes.subarray(16, 16 + sourceLength)),
+    ).toBe(def.source);
     expect(view.getUint16(16 + sourceLength, true)).toBe(5);
     const counts: number[] = [];
     let at = 18 + sourceLength;

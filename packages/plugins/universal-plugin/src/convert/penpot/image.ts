@@ -1,5 +1,9 @@
 import { Unavailable } from '../../errors';
-import { adjustmentsAreNeutral, type ImageAdjustments, type ImageFit } from '../../image';
+import {
+  adjustmentsAreNeutral,
+  type ImageAdjustments,
+  type ImageFit,
+} from '../../image';
 
 /**
  * Penpot's image model is a `fillImage` (`ImageData` + `keepAspectRatio`) with
@@ -16,7 +20,9 @@ export const PENPOT_SUPPORTS_IMAGE_ADJUSTMENTS = false;
  * asked of Penpot (which cannot represent it). A neutral/absent adjust is a
  * no-op and passes.
  */
-export function assertPenpotCanTakeAdjustments(a: ImageAdjustments | undefined): void {
+export function assertPenpotCanTakeAdjustments(
+  a: ImageAdjustments | undefined,
+): void {
   if (!adjustmentsAreNeutral(a)) {
     throw new Unavailable(
       'node.imageAdjust',

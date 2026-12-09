@@ -11,7 +11,10 @@ import {
 } from '../../../src/paint';
 import { stroke, type Stroke } from '../../../src/stroke';
 import { Unavailable } from '../../../src/errors';
-import type { CrystalPaint, CrystalStroke } from '../../../src/backends/crystal/surface';
+import type {
+  CrystalPaint,
+  CrystalStroke,
+} from '../../../src/backends/crystal/surface';
 
 /** neutral → crystal → neutral, one hop each way. */
 const rt = (p: Parameters<typeof crystalConverter.paintToHost>[0]) =>
@@ -142,24 +145,46 @@ describe('paintToNeutral — never-silent degrade for crystal-native kinds with 
   ];
   const cases: CrystalPaint[] = [
     { type: 'angular-gradient', center: { x: 0.5, y: 0.5 }, angle: 90, stops },
-    { type: 'diamond-gradient', center: { x: 0.5, y: 0.5 }, radius: { x: 0.5, y: 0.5 }, stops },
+    {
+      type: 'diamond-gradient',
+      center: { x: 0.5, y: 0.5 },
+      radius: { x: 0.5, y: 0.5 },
+      stops,
+    },
   ];
 
-  it.each(cases)('paintToNeutral throws Unavailable for a $type crystal paint', (p) => {
-    expect(() => crystalConverter.paintToNeutral(p)).toThrow(Unavailable);
-  });
+  it.each(cases)(
+    'paintToNeutral throws Unavailable for a $type crystal paint',
+    (p) => {
+      expect(() => crystalConverter.paintToNeutral(p)).toThrow(Unavailable);
+    },
+  );
 });
 
 describe('crystalConverter stroke round-trip (the FIRST real one — not a throw)', () => {
   it('a solid-paint stroke round-trips exactly', () => {
-    const s = stroke({ color: '#00ff00', width: 2, align: 'inside', opacity: 1 });
-    const back = crystalConverter.strokeToNeutral(crystalConverter.strokeToHost(s).value);
+    const s = stroke({
+      color: '#00ff00',
+      width: 2,
+      align: 'inside',
+      opacity: 1,
+    });
+    const back = crystalConverter.strokeToNeutral(
+      crystalConverter.strokeToHost(s).value,
+    );
     expect(back).toEqual<Stroke>(s);
   });
 
   it('carries a stroke with an alpha color + fractional opacity through both channels', () => {
-    const s = stroke({ color: '#11223380', width: 4, align: 'outside', opacity: 0.5 });
-    const back = crystalConverter.strokeToNeutral(crystalConverter.strokeToHost(s).value);
+    const s = stroke({
+      color: '#11223380',
+      width: 4,
+      align: 'outside',
+      opacity: 0.5,
+    });
+    const back = crystalConverter.strokeToNeutral(
+      crystalConverter.strokeToHost(s).value,
+    );
     expect(back).toEqual<Stroke>(s);
   });
 
@@ -173,18 +198,24 @@ describe('crystalConverter stroke round-trip (the FIRST real one — not a throw
       dashCap: 'round',
       dashPhase: 1,
     });
-    const back = crystalConverter.strokeToNeutral(crystalConverter.strokeToHost(s).value);
+    const back = crystalConverter.strokeToNeutral(
+      crystalConverter.strokeToHost(s).value,
+    );
     expect(back).toEqual<Stroke>(s);
   });
 
   it('a solid (no-dash) stroke stays solid — no dash fields leak onto the host or neutral', () => {
-    const gs = crystalConverter.strokeToHost(stroke({ color: '#ff0000', width: 1 })).value;
+    const gs = crystalConverter.strokeToHost(
+      stroke({ color: '#ff0000', width: 1 }),
+    ).value;
     expect(gs.dashPattern).toBeUndefined();
     expect(crystalConverter.strokeToNeutral(gs).dashPattern).toBeUndefined();
   });
 
   it('strokeToHost yields a native crystal stroke (solid paint, visible, opaque default)', () => {
-    const gs = crystalConverter.strokeToHost(stroke({ color: '#ff0000', width: 1 })).value;
+    const gs = crystalConverter.strokeToHost(
+      stroke({ color: '#ff0000', width: 1 }),
+    ).value;
     expect(gs).toEqual<CrystalStroke>({
       paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
       width: 1,
@@ -209,31 +240,63 @@ describe('crystalConverter stroke round-trip (the FIRST real one — not a throw
       opacity: 1,
       visible: true,
     };
-    expect(() => crystalConverter.strokeToNeutral(gradientStroke)).toThrow(Unavailable);
+    expect(() => crystalConverter.strokeToNeutral(gradientStroke)).toThrow(
+      Unavailable,
+    );
   });
 });
 
 describe('crystalConverter per-side stroke width (native — maps both directions, no degrade)', () => {
   it('a genuine per-side stroke round-trips exactly (distinct sides preserved)', () => {
-    const s = stroke({ color: '#00ff00', width: 8, align: 'outside', opacity: 1, perSideWidth: { top: 2, right: 4, bottom: 6, left: 8 } });
-    const back = crystalConverter.strokeToNeutral(crystalConverter.strokeToHost(s).value);
+    const s = stroke({
+      color: '#00ff00',
+      width: 8,
+      align: 'outside',
+      opacity: 1,
+      perSideWidth: { top: 2, right: 4, bottom: 6, left: 8 },
+    });
+    const back = crystalConverter.strokeToNeutral(
+      crystalConverter.strokeToHost(s).value,
+    );
     expect(back).toEqual<Stroke>(s);
   });
 
   it('strokeToHost carries the per-side widths onto the crystal stroke when per-side', () => {
-    const gs = crystalConverter.strokeToHost(stroke({ color: '#000000', width: 4, perSideWidth: { top: 1, right: 2, bottom: 3, left: 4 } })).value;
+    const gs = crystalConverter.strokeToHost(
+      stroke({
+        color: '#000000',
+        width: 4,
+        perSideWidth: { top: 1, right: 2, bottom: 3, left: 4 },
+      }),
+    ).value;
     expect(gs.perSideWidth).toEqual({ top: 1, right: 2, bottom: 3, left: 4 });
-    expect(crystalConverter.strokeToHost(stroke({ color: '#000000', width: 4, perSideWidth: { top: 1, right: 2, bottom: 3, left: 4 } })).degrades).toEqual([]);
+    expect(
+      crystalConverter.strokeToHost(
+        stroke({
+          color: '#000000',
+          width: 4,
+          perSideWidth: { top: 1, right: 2, bottom: 3, left: 4 },
+        }),
+      ).degrades,
+    ).toEqual([]);
   });
 
   it('a uniform stroke gains NO per-side field on the host (byte-stable uniform)', () => {
-    const gs = crystalConverter.strokeToHost(stroke({ color: '#ff0000', width: 1 })).value;
+    const gs = crystalConverter.strokeToHost(
+      stroke({ color: '#ff0000', width: 1 }),
+    ).value;
     expect(gs.perSideWidth).toBeUndefined();
     expect(crystalConverter.strokeToNeutral(gs).perSideWidth).toBeUndefined();
   });
 
   it('an all-equal per-side crystal stroke reads back as a scalar width only (collapse rule)', () => {
-    const gs = crystalConverter.strokeToHost(stroke({ color: '#000000', width: 3, perSideWidth: { top: 3, right: 3, bottom: 3, left: 3 } })).value;
+    const gs = crystalConverter.strokeToHost(
+      stroke({
+        color: '#000000',
+        width: 3,
+        perSideWidth: { top: 3, right: 3, bottom: 3, left: 3 },
+      }),
+    ).value;
     expect(crystalConverter.strokeToNeutral(gs).perSideWidth).toBeUndefined();
   });
 });

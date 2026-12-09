@@ -1,16 +1,16 @@
-import { createHash, randomUUID } from "node:crypto";
-import { resolve } from "node:path";
+import { createHash, randomUUID } from 'node:crypto';
+import { resolve } from 'node:path';
 
-import type { E2ETarget } from "../harness/core/runtime/target.ts";
+import type { E2ETarget } from '../harness/core/runtime/target.ts';
 import {
   assertAutomationProfileTargets,
   type AutomationProfile,
   type AutomationProfileId,
-} from "../harness/core/runtime/automationProfile.ts";
+} from '../harness/core/runtime/automationProfile.ts';
 import {
   supportsAutomationCapability,
   visualAdapterKey,
-} from "../harness/core/runtime/adapters.ts";
+} from '../harness/core/runtime/adapters.ts';
 
 export interface ExecutionViewport {
   readonly width: number;
@@ -21,7 +21,7 @@ export interface TargetExecutionDefaults {
   readonly viewport: ExecutionViewport;
   readonly devicePixelRatio: number;
   readonly locale: string;
-  readonly theme: "light" | "dark";
+  readonly theme: 'light' | 'dark';
 }
 
 /**
@@ -30,33 +30,33 @@ export interface TargetExecutionDefaults {
  * consume them rather than making general configuration depend on the editor.
  */
 export const TARGET_EXECUTION_DEFAULTS = Object.freeze({
-  "web-chromium-wasm": Object.freeze({
+  'web-chromium-wasm': Object.freeze({
     viewport: Object.freeze({ width: 1200, height: 720 }),
     devicePixelRatio: 1,
-    locale: "en-US",
-    theme: "light",
+    locale: 'en-US',
+    theme: 'light',
   }),
-  "macos-metal": Object.freeze({
+  'macos-metal': Object.freeze({
     viewport: Object.freeze({ width: 1280, height: 832 }),
     devicePixelRatio: 2,
-    locale: "en-US",
-    theme: "light",
+    locale: 'en-US',
+    theme: 'light',
   }),
-  "ios-simulator": Object.freeze({
+  'ios-simulator': Object.freeze({
     // Verified from iPad Pro 11-inch (M5): 1668x2420 physical at 2x.
     viewport: Object.freeze({ width: 834, height: 1210 }),
     devicePixelRatio: 2,
-    locale: "en-US",
-    theme: "light",
+    locale: 'en-US',
+    theme: 'light',
   }),
-  "android-emulator": Object.freeze({
+  'android-emulator': Object.freeze({
     // Placeholder until the Android product host and emulator are selected.
     viewport: Object.freeze({ width: 412, height: 915 }),
     devicePixelRatio: 2.625,
-    locale: "en-US",
-    theme: "light",
+    locale: 'en-US',
+    theme: 'light',
   }),
-} satisfies Readonly<Record<E2ETarget["id"], TargetExecutionDefaults>>);
+} satisfies Readonly<Record<E2ETarget['id'], TargetExecutionDefaults>>);
 
 export function executionDefaultsFor(
   target: Readonly<E2ETarget>,
@@ -72,26 +72,26 @@ export interface ExecutionProfileInput {
   readonly viewport: ExecutionViewport;
   readonly devicePixelRatio: number;
   readonly locale: string;
-  readonly theme: "light" | "dark";
-  readonly execution: "local" | "remote";
+  readonly theme: 'light' | 'dark';
+  readonly execution: 'local' | 'remote';
 }
 
 export interface TargetExecutionProfileOptions {
   readonly deviceName: string;
   readonly osVersion: string;
-  readonly execution: "local" | "remote";
+  readonly execution: 'local' | 'remote';
 }
 
 export interface ExecutionProfile {
-  readonly targetId: E2ETarget["id"];
+  readonly targetId: E2ETarget['id'];
   readonly automationProfileId: AutomationProfileId;
   readonly deviceName: string;
   readonly osVersion: string;
   readonly viewport: ExecutionViewport;
   readonly devicePixelRatio: number;
   readonly locale: string;
-  readonly theme: "light" | "dark";
-  readonly execution: "local" | "remote";
+  readonly theme: 'light' | 'dark';
+  readonly execution: 'local' | 'remote';
   /** Filesystem-safe identity of every deterministic execution invariant. */
   readonly key: string;
   /** Pixel-affecting identity, or null when this profile has no visual adapter. */
@@ -136,33 +136,33 @@ export function createExecutionProfile(
   const deterministic = {
     targetId: input.target.id,
     automationProfileId: input.automationProfile.id,
-    deviceName: nonEmpty(input.deviceName, "deviceName"),
-    osVersion: nonEmpty(input.osVersion, "osVersion"),
+    deviceName: nonEmpty(input.deviceName, 'deviceName'),
+    osVersion: nonEmpty(input.osVersion, 'osVersion'),
     viewport: {
-      width: positive(input.viewport.width, "viewport.width"),
-      height: positive(input.viewport.height, "viewport.height"),
+      width: positive(input.viewport.width, 'viewport.width'),
+      height: positive(input.viewport.height, 'viewport.height'),
     },
-    devicePixelRatio: positive(input.devicePixelRatio, "devicePixelRatio"),
-    locale: nonEmpty(input.locale, "locale"),
+    devicePixelRatio: positive(input.devicePixelRatio, 'devicePixelRatio'),
+    locale: nonEmpty(input.locale, 'locale'),
     theme: input.theme,
     execution: input.execution,
   } as const;
-  const digest = createHash("sha256")
+  const digest = createHash('sha256')
     .update(JSON.stringify(deterministic))
-    .digest("hex")
+    .digest('hex')
     .slice(0, 16);
   const key = `${input.target.id}-${input.automationProfile.id}-${digest}`;
   const visualAdapter = supportsAutomationCapability(
     input.target,
     input.automationProfile,
-    "visualComparison",
+    'visualComparison',
   )
     ? visualAdapterKey(input.target, input.automationProfile)
     : null;
   const visualBaselineKey =
     visualAdapter === null
       ? null
-      : `${input.target.id}-${visualAdapter}-${createHash("sha256")
+      : `${input.target.id}-${visualAdapter}-${createHash('sha256')
           .update(
             JSON.stringify({
               targetId: deterministic.targetId,
@@ -175,7 +175,7 @@ export function createExecutionProfile(
               theme: deterministic.theme,
             }),
           )
-          .digest("hex")
+          .digest('hex')
           .slice(0, 16)}`;
 
   return Object.freeze({
@@ -207,7 +207,7 @@ export function createTargetExecutionProfile(
 
 function enabled(value: string | undefined): boolean {
   if (value === undefined) return false;
-  return !["", "0", "false", "no"].includes(value.trim().toLowerCase());
+  return !['', '0', 'false', 'no'].includes(value.trim().toLowerCase());
 }
 
 export function resolveRunId(
@@ -218,7 +218,7 @@ export function resolveRunId(
   if (explicit !== undefined) {
     if (!SAFE_RUN_ID.test(explicit)) {
       throw new Error(
-        "CRYSTAL_E2E_RUN_ID must be filesystem-safe (1-128 alphanumeric/._- characters)",
+        'CRYSTAL_E2E_RUN_ID must be filesystem-safe (1-128 alphanumeric/._- characters)',
       );
     }
     return explicit;
@@ -226,18 +226,18 @@ export function resolveRunId(
 
   if (enabled(environment.CI) || enabled(environment.CRYSTAL_E2E_PARALLEL)) {
     throw new Error(
-      "Automated or parallel E2E execution requires an explicit CRYSTAL_E2E_RUN_ID",
+      'Automated or parallel E2E execution requires an explicit CRYSTAL_E2E_RUN_ID',
     );
   }
 
   const timestamp = (dependencies.now ?? (() => new Date()))()
     .toISOString()
     .toLowerCase()
-    .replaceAll(/[-:.]/g, "");
+    .replaceAll(/[-:.]/g, '');
   const entropy = (dependencies.randomId ?? randomUUID)();
   const generated = `local-${timestamp}-${entropy}`;
   if (!SAFE_RUN_ID.test(generated)) {
-    throw new Error("Generated local E2E run id is not filesystem-safe");
+    throw new Error('Generated local E2E run id is not filesystem-safe');
   }
   return generated;
 }
@@ -257,5 +257,5 @@ export function executionArtifactRoot(
   e2eRoot: string,
   execution: ExecutionContext,
 ): string {
-  return resolve(e2eRoot, "artifacts", execution.profile.key, execution.runId);
+  return resolve(e2eRoot, 'artifacts', execution.profile.key, execution.runId);
 }

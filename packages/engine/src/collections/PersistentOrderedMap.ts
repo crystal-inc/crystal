@@ -18,7 +18,9 @@ export class PersistentOrderedMap<K, V> implements ReadonlyMap<K, V> {
     return new PersistentOrderedMap(OrderedMap<K, V>());
   }
 
-  static from<K, V>(entries: Iterable<readonly [K, V]>): PersistentOrderedMap<K, V> {
+  static from<K, V>(
+    entries: Iterable<readonly [K, V]>,
+  ): PersistentOrderedMap<K, V> {
     return new PersistentOrderedMap(
       OrderedMap<K, V>(
         (function* () {
@@ -41,7 +43,8 @@ export class PersistentOrderedMap<K, V> implements ReadonlyMap<K, V> {
   }
 
   withEntry(key: K, value: V): PersistentOrderedMap<K, V> {
-    if (this.#data.has(key) && Object.is(this.#data.get(key), value)) return this;
+    if (this.#data.has(key) && Object.is(this.#data.get(key), value))
+      return this;
     return new PersistentOrderedMap(this.#data.set(key, value));
   }
 
@@ -62,8 +65,12 @@ export class PersistentOrderedMap<K, V> implements ReadonlyMap<K, V> {
     for (const value of this.#data.values()) yield value;
   }
 
-  forEach(callbackfn: (value: V, key: K, map: ReadonlyMap<K, V>) => void, thisArg?: unknown): void {
-    for (const [key, value] of this.#data) callbackfn.call(thisArg, value, key, this);
+  forEach(
+    callbackfn: (value: V, key: K, map: ReadonlyMap<K, V>) => void,
+    thisArg?: unknown,
+  ): void {
+    for (const [key, value] of this.#data)
+      callbackfn.call(thisArg, value, key, this);
   }
 
   [Symbol.iterator](): MapIterator<[K, V]> {
@@ -128,8 +135,12 @@ export class PersistentOrderedSet<T> implements ReadonlySet<T> {
     return this.keys();
   }
 
-  forEach(callbackfn: (value: T, value2: T, set: ReadonlySet<T>) => void, thisArg?: unknown): void {
-    for (const value of this.#data) callbackfn.call(thisArg, value, value, this);
+  forEach(
+    callbackfn: (value: T, value2: T, set: ReadonlySet<T>) => void,
+    thisArg?: unknown,
+  ): void {
+    for (const value of this.#data)
+      callbackfn.call(thisArg, value, value, this);
   }
 
   [Symbol.iterator](): SetIterator<T> {

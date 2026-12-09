@@ -33,7 +33,11 @@ import {
   dropShadowSvg,
 } from './invariants/_fixtures';
 
-const redFill: Fill = { paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } }, opacity: 1, visible: true };
+const redFill: Fill = {
+  paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
+  opacity: 1,
+  visible: true,
+};
 const black = { r: 0, g: 0, b: 0, a: 1 } as const;
 
 const codesOf = (report: ExportReport): string[] => degradationCodes(report);
@@ -44,7 +48,9 @@ const codesOf = (report: ExportReport): string[] => degradationCodes(report);
 
 describe('round-trip fidelity matrix — totality', () => {
   it('the feature list and the matrix keys are the same set (no orphan / missing rows)', () => {
-    expect([...FIDELITY_FEATURES].sort()).toEqual(Object.keys(ROUND_TRIP_FIDELITY_MATRIX).sort());
+    expect([...FIDELITY_FEATURES].sort()).toEqual(
+      Object.keys(ROUND_TRIP_FIDELITY_MATRIX).sort(),
+    );
   });
 
   it('every cell is a valid status; degraded/unsupported cells name a reason + a TODO(owner)', () => {
@@ -57,7 +63,10 @@ describe('round-trip fidelity matrix — totality', () => {
         if (cell.status === 'supported') {
           expect(cell, `${feature}/${stage}`).toEqual({ status: 'supported' });
         } else {
-          expect(cell.reason.length, `${feature}/${stage} reason`).toBeGreaterThan(0);
+          expect(
+            cell.reason.length,
+            `${feature}/${stage} reason`,
+          ).toBeGreaterThan(0);
           expect(cell.todo, `${feature}/${stage} todo`).toMatch(todoPattern);
         }
       }
@@ -81,25 +90,81 @@ describe('round-trip fidelity matrix — totality', () => {
 
 /** Round-trip fixtures for features whose support is provable via an input SVG. */
 const ROUND_TRIP_FIXTURES: Partial<Record<FidelityFeature, string>> = {
-  'node-frame': solidRectSvg({ w: 100, h: 100, rw: 40, rh: 40, fill: '#ff0000' }),
-  'node-group': groupSvg({ w: 120, h: 120, dx: 20, dy: 20, rw: 40, rh: 40, fill: '#00ff00' }),
+  'node-frame': solidRectSvg({
+    w: 100,
+    h: 100,
+    rw: 40,
+    rh: 40,
+    fill: '#ff0000',
+  }),
+  'node-group': groupSvg({
+    w: 120,
+    h: 120,
+    dx: 20,
+    dy: 20,
+    rw: 40,
+    rh: 40,
+    fill: '#00ff00',
+  }),
   'node-path': pathSvg({ w: 60, h: 60, a: 40, b: 40, fill: '#123456' }),
-  'paint-solid': solidRectSvg({ w: 80, h: 80, rw: 40, rh: 40, fill: '#abcdef' }),
-  'paint-linear-gradient': linearGradientSvg({ w: 80, h: 80, colors: ['#ff0000', '#0000ff'] }),
-  'paint-radial-gradient': radialGradientSvg({ w: 80, h: 80, colors: ['#ffffff', '#000000'] }),
-  'stroke-uniform': uniformStrokeSvg({ w: 80, h: 80, rw: 50, rh: 50, stroke: '#333333', width: 3 }),
-  'corner-radius': roundedRectSvg({ w: 80, h: 80, rw: 50, rh: 50, r: 8, fill: '#00ffff' }),
-  'effect-drop-shadow': dropShadowSvg({ w: 100, h: 100, rw: 50, rh: 50, fill: '#ff8800', dx: 3, dy: 3 }),
+  'paint-solid': solidRectSvg({
+    w: 80,
+    h: 80,
+    rw: 40,
+    rh: 40,
+    fill: '#abcdef',
+  }),
+  'paint-linear-gradient': linearGradientSvg({
+    w: 80,
+    h: 80,
+    colors: ['#ff0000', '#0000ff'],
+  }),
+  'paint-radial-gradient': radialGradientSvg({
+    w: 80,
+    h: 80,
+    colors: ['#ffffff', '#000000'],
+  }),
+  'stroke-uniform': uniformStrokeSvg({
+    w: 80,
+    h: 80,
+    rw: 50,
+    rh: 50,
+    stroke: '#333333',
+    width: 3,
+  }),
+  'corner-radius': roundedRectSvg({
+    w: 80,
+    h: 80,
+    rw: 50,
+    rh: 50,
+    r: 8,
+    fill: '#00ffff',
+  }),
+  'effect-drop-shadow': dropShadowSvg({
+    w: 100,
+    h: 100,
+    rw: 50,
+    rh: 50,
+    fill: '#ff8800',
+    dx: 3,
+    dy: 3,
+  }),
   'effect-layer-blur': `<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><defs><filter id="b"><feGaussianBlur stdDeviation="3"/></filter></defs><rect x="10" y="10" width="50" height="50" fill="#ff0000" filter="url(#b)"/></svg>`,
 };
 
 describe('round-trip fidelity matrix — supported cells have a passing round-trip fixture', () => {
-  for (const [feature, svg] of Object.entries(ROUND_TRIP_FIXTURES) as [FidelityFeature, string][]) {
+  for (const [feature, svg] of Object.entries(ROUND_TRIP_FIXTURES) as [
+    FidelityFeature,
+    string,
+  ][]) {
     it(`${feature} round-trips with no untolerated loss`, async () => {
       const rt = await roundTrip(svg);
       // the fixture actually exercises a supported stage in the matrix.
       const cell = ROUND_TRIP_FIDELITY_MATRIX[feature];
-      expect(cell['svg-import'].status === 'supported' || cell['svg-export'].status === 'supported').toBe(true);
+      expect(
+        cell['svg-import'].status === 'supported' ||
+          cell['svg-export'].status === 'supported',
+      ).toBe(true);
       // and it round-trips without introducing a non-tolerated degradation.
       expect(allDegradationsTolerated(rt.report1)).toBe(true);
       expect(allDegradationsTolerated(rt.report2)).toBe(true);
@@ -114,14 +179,22 @@ describe('round-trip fidelity matrix — supported cells have a passing round-tr
  */
 describe('round-trip fidelity matrix — export-only supported cells are faithful', () => {
   it('stroke-per-side exports faithfully (a border-region path, no degradation)', () => {
-    expect(fidelityCell('stroke-per-side', 'svg-export').status).toBe('supported');
+    expect(fidelityCell('stroke-per-side', 'svg-export').status).toBe(
+      'supported',
+    );
     const graph = createStandaloneSceneGraph();
     const rect = createNode('rect', {
       transform: { x: 0, y: 0, width: 60, height: 60, rotation: 0 },
       fills: { fills: [] },
       strokes: {
         strokes: [
-          { paint: { type: 'solid', color: black }, weight: perSideValue({ top: 4, right: 2, bottom: 4, left: 2 }), opacity: 1, position: 'inside', visible: true },
+          {
+            paint: { type: 'solid', color: black },
+            weight: perSideValue({ top: 4, right: 2, bottom: 4, left: 2 }),
+            opacity: 1,
+            position: 'inside',
+            visible: true,
+          },
         ],
       },
     });
@@ -132,12 +205,24 @@ describe('round-trip fidelity matrix — export-only supported cells are faithfu
   });
 
   it('effect-inner-shadow exports faithfully (an SVG filter recipe, no degradation)', () => {
-    expect(fidelityCell('effect-inner-shadow', 'svg-export').status).toBe('supported');
+    expect(fidelityCell('effect-inner-shadow', 'svg-export').status).toBe(
+      'supported',
+    );
     const graph = createStandaloneSceneGraph();
     const rect = createNode('rect', {
       transform: { x: 0, y: 0, width: 60, height: 60, rotation: 0 },
       fills: { fills: [redFill] },
-      effects: { effects: [{ type: 'innerShadow', visible: true, radius: 4, offset: { x: 2, y: 2 }, color: black }] },
+      effects: {
+        effects: [
+          {
+            type: 'innerShadow',
+            visible: true,
+            radius: 4,
+            offset: { x: 2, y: 2 },
+            color: black,
+          },
+        ],
+      },
     });
     graph.addNode(rect);
     const { svg, report } = serializeNodeToSvg(graph, rect.id);
@@ -146,13 +231,27 @@ describe('round-trip fidelity matrix — export-only supported cells are faithfu
   });
 
   it('node-rect/ellipse/polygon-star export as faithful primitive vectors', () => {
-    for (const feature of ['node-rect', 'node-ellipse', 'node-polygon-star'] as const) {
+    for (const feature of [
+      'node-rect',
+      'node-ellipse',
+      'node-polygon-star',
+    ] as const) {
       expect(fidelityCell(feature, 'svg-export').status).toBe('supported');
     }
     const graph = createStandaloneSceneGraph();
-    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 40, height: 30, rotation: 0 }, fills: { fills: [redFill] } });
-    const ellipse = createNode('ellipse', { transform: { x: 50, y: 0, width: 40, height: 30, rotation: 0 }, fills: { fills: [redFill] } });
-    const star = createNode('star', { transform: { x: 0, y: 50, width: 40, height: 40, rotation: 0 }, radialShape: { pointCount: 5, innerRatio: 0.5 }, fills: { fills: [redFill] } });
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 40, height: 30, rotation: 0 },
+      fills: { fills: [redFill] },
+    });
+    const ellipse = createNode('ellipse', {
+      transform: { x: 50, y: 0, width: 40, height: 30, rotation: 0 },
+      fills: { fills: [redFill] },
+    });
+    const star = createNode('star', {
+      transform: { x: 0, y: 50, width: 40, height: 40, rotation: 0 },
+      radialShape: { pointCount: 5, innerRatio: 0.5 },
+      fills: { fills: [redFill] },
+    });
     graph.addNode(rect);
     graph.addNode(ellipse);
     graph.addNode(star);
@@ -164,7 +263,10 @@ describe('round-trip fidelity matrix — export-only supported cells are faithfu
   it('clip-content exports a faithful clipPath (no degradation)', () => {
     expect(fidelityCell('clip-content', 'svg-export').status).toBe('supported');
     const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 80, height: 80, rotation: 0 }, children: { clipContent: true } });
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 80, height: 80, rotation: 0 },
+      children: { clipContent: true },
+    });
     graph.addNode(frame);
     const { svg, report } = serializeNodeToSvg(graph, frame.id);
     expect(svg).toContain('<clipPath');
@@ -188,7 +290,10 @@ describe('round-trip fidelity matrix — export-only supported cells are faithfu
 
 interface LossScene {
   readonly code: ExportDegradationCode;
-  readonly build: () => { graph: ReturnType<typeof createStandaloneSceneGraph>; id: string };
+  readonly build: () => {
+    graph: ReturnType<typeof createStandaloneSceneGraph>;
+    id: string;
+  };
 }
 
 const EXPORT_LOSS: Partial<Record<FidelityFeature, LossScene>> = {
@@ -208,8 +313,16 @@ const EXPORT_LOSS: Partial<Record<FidelityFeature, LossScene>> = {
     code: 'text-outlines-deferred',
     build: () => {
       const graph = createStandaloneSceneGraph();
-      const doc = buildTextDocFragment([{ runs: [{ text: 'Hi', marks: [{ type: 'fontSize', attrs: { value: 16 } }] }] }]);
-      const textNode = createNode('text', { transform: { x: 0, y: 0, width: 80, height: 40, rotation: 0 } });
+      const doc = buildTextDocFragment([
+        {
+          runs: [
+            { text: 'Hi', marks: [{ type: 'fontSize', attrs: { value: 16 } }] },
+          ],
+        },
+      ]);
+      const textNode = createNode('text', {
+        transform: { x: 0, y: 0, width: 80, height: 40, rotation: 0 },
+      });
       const text = textNode.components.text;
       if (!text) throw new Error('expected default text component');
       text.doc = doc;
@@ -220,11 +333,16 @@ const EXPORT_LOSS: Partial<Record<FidelityFeature, LossScene>> = {
 };
 
 describe('round-trip fidelity matrix — export loss cells match the observed degradation code', () => {
-  for (const [feature, loss] of Object.entries(EXPORT_LOSS) as [FidelityFeature, LossScene][]) {
+  for (const [feature, loss] of Object.entries(EXPORT_LOSS) as [
+    FidelityFeature,
+    LossScene,
+  ][]) {
     it(`${feature} export emits ${loss.code} and the matrix reason names it`, () => {
       expectSvgExportMatrixLoss(feature, loss.code);
       const { graph, id } = loss.build();
-      expect(codesOf(serializeNodeToSvg(graph, id).report)).toContain(loss.code);
+      expect(codesOf(serializeNodeToSvg(graph, id).report)).toContain(
+        loss.code,
+      );
     });
   }
 });

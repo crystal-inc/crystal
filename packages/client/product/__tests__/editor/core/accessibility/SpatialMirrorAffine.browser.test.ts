@@ -64,7 +64,11 @@ it.each(MIRROR_AFFINE_CASES)(
   'Chromium resolves the mirrored $name to the canonical affine',
   ({ transform }) => {
     host = document.createElement('div');
-    Object.assign(host.style, { position: 'relative', width: '800px', height: '600px' });
+    Object.assign(host.style, {
+      position: 'relative',
+      width: '800px',
+      height: '600px',
+    });
     document.body.append(host);
 
     mirror = new SpatialMirrorDom(host);
@@ -83,7 +87,14 @@ it.each(MIRROR_AFFINE_CASES)(
     expect(resolved.is2D, 'the mirror stays a 2D transform').toBe(true);
 
     expectAffineEqual(
-      { a: resolved.a, b: resolved.b, c: resolved.c, d: resolved.d, tx: resolved.e, ty: resolved.f },
+      {
+        a: resolved.a,
+        b: resolved.b,
+        c: resolved.c,
+        d: resolved.d,
+        tx: resolved.e,
+        ty: resolved.f,
+      },
       transformAffine(transform),
       MATRIX_TOLERANCE,
       'Chromium-resolved transform',

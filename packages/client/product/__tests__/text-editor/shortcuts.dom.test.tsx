@@ -202,9 +202,16 @@ describe('text-editor shortcuts', () => {
     ] as const) {
       for (const expected of [on, off]) {
         const current = view.state.doc;
-        view.dispatch(view.state.tr.setSelection(TextSelection.create(current, 0, current.content.size)));
+        view.dispatch(
+          view.state.tr.setSelection(
+            TextSelection.create(current, 0, current.content.size),
+          ),
+        );
         command(getFragment)(view.state, view.dispatch, view);
-        expect(getInlineMarks(getFragment()).find((item) => item.type === mark)?.attrs?.value).toBe(expected);
+        expect(
+          getInlineMarks(getFragment()).find((item) => item.type === mark)
+            ?.attrs?.value,
+        ).toBe(expected);
       }
     }
   });
@@ -269,9 +276,17 @@ describe('text-editor shortcuts', () => {
       [toggleUnderline, 'underline-strike'],
     ] as const) {
       const current = view.state.doc;
-      view.dispatch(view.state.tr.setSelection(TextSelection.create(current, 0, current.content.size)));
+      view.dispatch(
+        view.state.tr.setSelection(
+          TextSelection.create(current, 0, current.content.size),
+        ),
+      );
       command(getFragment)(view.state, view.dispatch, view);
-      expect(getInlineMarks(getFragment()).find((item) => item.type === 'textDecoration')?.attrs?.value).toBe(value);
+      expect(
+        getInlineMarks(getFragment()).find(
+          (item) => item.type === 'textDecoration',
+        )?.attrs?.value,
+      ).toBe(value);
     }
   });
 
@@ -292,7 +307,11 @@ describe('text-editor shortcuts', () => {
     const view = useTextEditMode.getState().mountedEditor!.view;
     for (const alignment of ['center', 'left', 'right', 'justify'] as const) {
       const current = view.state.doc;
-      view.dispatch(view.state.tr.setSelection(TextSelection.create(current, 0, current.content.size)));
+      view.dispatch(
+        view.state.tr.setSelection(
+          TextSelection.create(current, 0, current.content.size),
+        ),
+      );
       setTextAlign(getFragment, alignment)(view.state, view.dispatch);
       expect(readParagraphAlign(getFragment())).toBe(alignment);
     }

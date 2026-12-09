@@ -158,10 +158,12 @@ describe('CausalContextStore', () => {
     );
 
     expect(next?.producerSeq).toBe(4);
-    expect(evidence.map((record) => [record.kind, record.producerSeq])).toEqual([
-      ['records-dropped', 3],
-      ['profiler-health', 4],
-    ]);
+    expect(evidence.map((record) => [record.kind, record.producerSeq])).toEqual(
+      [
+        ['records-dropped', 3],
+        ['profiler-health', 4],
+      ],
+    );
     expect(evidence[0]?.payload).toMatchObject({
       kind: 'records-dropped',
       drops: [

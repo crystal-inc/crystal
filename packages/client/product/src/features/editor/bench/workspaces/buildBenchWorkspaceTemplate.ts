@@ -1,7 +1,4 @@
-import {
-  fromWorkspace,
-  packWorkspaceDocument,
-} from '@repo/crystal-format';
+import { fromWorkspace, packWorkspaceDocument } from '@repo/crystal-format';
 import {
   WorkspaceDoc,
   type WorkspaceBinaryResourceBundle,

@@ -33,10 +33,14 @@ function pathParts(el: Element): string[] {
   ) {
     const tag = node.tagName.toLowerCase();
     const siblings = node.parentElement
-      ? [...node.parentElement.children].filter((c) => c.tagName === node!.tagName)
+      ? [...node.parentElement.children].filter(
+          (c) => c.tagName === node!.tagName,
+        )
       : [];
     parts.unshift(
-      siblings.length > 1 ? `${tag}:nth-of-type(${siblings.indexOf(node) + 1})` : tag,
+      siblings.length > 1
+        ? `${tag}:nth-of-type(${siblings.indexOf(node) + 1})`
+        : tag,
     );
   }
   return parts;
@@ -65,7 +69,24 @@ const MEDIA_NAMES: Readonly<Record<string, string>> = {
   iframe: 'embedded page',
 };
 /** Inline formatting that does not stop an element from reading as plain text. */
-const INLINE_TEXT = new Set(['b', 'i', 'em', 'strong', 'u', 's', 'small', 'span', 'a', 'br', 'code', 'mark', 'sub', 'sup', 'abbr', 'time']);
+const INLINE_TEXT = new Set([
+  'b',
+  'i',
+  'em',
+  'strong',
+  'u',
+  's',
+  'small',
+  'span',
+  'a',
+  'br',
+  'code',
+  'mark',
+  'sub',
+  'sup',
+  'abbr',
+  'time',
+]);
 
 /**
  * What the picked element IS, in words a designer would use — "image", "whole section",
@@ -73,22 +94,35 @@ const INLINE_TEXT = new Set(['b', 'i', 'em', 'strong', 'u', 's', 'small', 'span'
  * can be said. Reads the element's own attributes, text and (for a bare leaf) its computed
  * background, never its layout.
  */
-export function elementHint(el: Element, viewportWidth: number, width: number): string {
+export function elementHint(
+  el: Element,
+  viewportWidth: number,
+  width: number,
+): string {
   const tag = el.tagName.toLowerCase();
   if (tag === 'body' || tag === 'html') return 'whole page';
   const media = MEDIA_NAMES[tag];
-  if (media) return withQuote(media, el.getAttribute('alt') ?? el.getAttribute('title'));
+  if (media)
+    return withQuote(media, el.getAttribute('alt') ?? el.getAttribute('title'));
   if (tag === 'svg') return width <= 64 ? 'icon' : 'vector graphic';
   const role = el.getAttribute('role');
   if (
     tag === 'button' ||
     role === 'button' ||
-    (tag === 'input' && /^(button|submit|reset)$/i.test(el.getAttribute('type') ?? ''))
+    (tag === 'input' &&
+      /^(button|submit|reset)$/i.test(el.getAttribute('type') ?? ''))
   )
-    return withQuote('button', ownText(el) || el.getAttribute('value') || el.getAttribute('aria-label'));
-  if (tag === 'a') return withQuote('link', ownText(el) || el.getAttribute('aria-label'));
+    return withQuote(
+      'button',
+      ownText(el) || el.getAttribute('value') || el.getAttribute('aria-label'),
+    );
+  if (tag === 'a')
+    return withQuote('link', ownText(el) || el.getAttribute('aria-label'));
   if (tag === 'input' || tag === 'textarea' || tag === 'select')
-    return withQuote('input field', el.getAttribute('placeholder') ?? el.getAttribute('aria-label'));
+    return withQuote(
+      'input field',
+      el.getAttribute('placeholder') ?? el.getAttribute('aria-label'),
+    );
   if (/^h[1-6]$/.test(tag)) return withQuote('heading', ownText(el));
 
   const children = el.children.length;
@@ -97,10 +131,14 @@ export function elementHint(el: Element, viewportWidth: number, width: number): 
   if (children > 0 && wide) return `whole ${section ?? 'section'}`;
   if (section) return section;
   const text = ownText(el);
-  if (text && [...el.children].every((c) => INLINE_TEXT.has(c.tagName.toLowerCase())))
+  if (
+    text &&
+    [...el.children].every((c) => INLINE_TEXT.has(c.tagName.toLowerCase()))
+  )
     return withQuote('text', text);
   if (children > 0) return `group of ${children}`;
-  if (/url\(/.test(getComputedStyle(el).backgroundImage)) return 'background image';
+  if (/url\(/.test(getComputedStyle(el).backgroundImage))
+    return 'background image';
   return '';
 }
 
@@ -121,13 +159,21 @@ const NOT_COPY = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE']);
 function boundedText(el: Element, max: number): string {
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
     acceptNode: (node) => {
-      for (let parent = node.parentElement; parent && parent !== el; parent = parent.parentElement)
+      for (
+        let parent = node.parentElement;
+        parent && parent !== el;
+        parent = parent.parentElement
+      )
         if (NOT_COPY.has(parent.tagName)) return NodeFilter.FILTER_REJECT;
       return NodeFilter.FILTER_ACCEPT;
     },
   });
   let text = '';
-  for (let node = walker.nextNode(); node && text.length <= max; node = walker.nextNode())
+  for (
+    let node = walker.nextNode();
+    node && text.length <= max;
+    node = walker.nextNode()
+  )
     text += (node as Text).data.replace(/\s+/g, ' ');
   return text.replace(/\s+/g, ' ').trim().slice(0, max);
 }
@@ -135,7 +181,10 @@ function boundedText(el: Element, max: number): string {
 function withQuote(kind: string, text: string | null | undefined): string {
   const t = text?.trim().replace(/\s+/g, ' ');
   if (!t) return kind;
-  const cut = t.length > MAX_HINT_TEXT ? `${t.slice(0, MAX_HINT_TEXT - 1).trimEnd()}…` : t;
+  const cut =
+    t.length > MAX_HINT_TEXT
+      ? `${t.slice(0, MAX_HINT_TEXT - 1).trimEnd()}…`
+      : t;
   return `${kind} “${cut}”`;
 }
 
@@ -144,10 +193,19 @@ function withQuote(kind: string, text: string | null | undefined): string {
  * `img · image “Team photo” · 320×200`, `section · whole section · 1280×720`.
  * The kind is dropped where it only repeats the tag (`button “Go” · 80×32`).
  */
-export function targetLabel(el: Element, hint: string, width: number, height: number): string {
+export function targetLabel(
+  el: Element,
+  hint: string,
+  width: number,
+  height: number,
+): string {
   const tag = el.tagName.toLowerCase().slice(0, MAX_TAG);
   const size = `${Math.round(width)}×${Math.round(height)}`;
   if (!hint) return `${tag} · ${size}`;
-  const head = hint.startsWith(`${tag} `) ? hint.slice(tag.length + 1) : hint === tag ? '' : hint;
+  const head = hint.startsWith(`${tag} `)
+    ? hint.slice(tag.length + 1)
+    : hint === tag
+      ? ''
+      : hint;
   return head ? `${tag} · ${head} · ${size}` : `${tag} · ${size}`;
 }

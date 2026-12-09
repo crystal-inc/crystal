@@ -49,7 +49,10 @@ export function decodeWorkspacePreviewManifest(
     'lastFailureAt',
     'lease',
   ]);
-  const workspaceId = requireNonEmptyString(record.workspaceId, 'workspaceId') as WorkspaceId;
+  const workspaceId = requireNonEmptyString(
+    record.workspaceId,
+    'workspaceId',
+  ) as WorkspaceId;
   if (record.preset !== PRESET) {
     throw new WorkspacePreviewCodecError(`preset must be ${PRESET}`);
   }
@@ -58,16 +61,34 @@ export function decodeWorkspacePreviewManifest(
   return {
     workspaceId,
     preset: PRESET,
-    rendererVersion: requireNonEmptyString(record.rendererVersion, 'rendererVersion'),
+    rendererVersion: requireNonEmptyString(
+      record.rendererVersion,
+      'rendererVersion',
+    ),
     width: requireDimension(record.width, 'width'),
     height: requireDimension(record.height, 'height'),
-    targetRevision: requireNullableNonEmptyString(record.targetRevision, 'targetRevision'),
-    renderedRevision: requireNullableNonEmptyString(record.renderedRevision, 'renderedRevision'),
-    firstPageId: requireNullableNonEmptyString(record.firstPageId, 'firstPageId'),
-    reference: requireNullableNonEmptyString(record.reference, 'reference') as ThumbnailReference | null,
+    targetRevision: requireNullableNonEmptyString(
+      record.targetRevision,
+      'targetRevision',
+    ),
+    renderedRevision: requireNullableNonEmptyString(
+      record.renderedRevision,
+      'renderedRevision',
+    ),
+    firstPageId: requireNullableNonEmptyString(
+      record.firstPageId,
+      'firstPageId',
+    ),
+    reference: requireNullableNonEmptyString(
+      record.reference,
+      'reference',
+    ) as ThumbnailReference | null,
     status,
     generatedAt: requireNullableTimestamp(record.generatedAt, 'generatedAt'),
-    lastFailureAt: requireNullableTimestamp(record.lastFailureAt, 'lastFailureAt'),
+    lastFailureAt: requireNullableTimestamp(
+      record.lastFailureAt,
+      'lastFailureAt',
+    ),
     lease,
   };
 }
@@ -81,7 +102,8 @@ export function parseWorkspacePreviewLease(
   workspaceId: WorkspaceId,
 ): WorkspacePreviewLease {
   const lease = requireNullableLease(value, workspaceId);
-  if (lease === null) throw new WorkspacePreviewCodecError('lease must be present');
+  if (lease === null)
+    throw new WorkspacePreviewCodecError('lease must be present');
   return lease;
 }
 
@@ -98,21 +120,35 @@ function requireNullableLease(
     'firstPageId',
     'expiresAt',
   ]);
-  const leaseWorkspaceId = requireNonEmptyString(record.workspaceId, 'lease.workspaceId') as WorkspaceId;
+  const leaseWorkspaceId = requireNonEmptyString(
+    record.workspaceId,
+    'lease.workspaceId',
+  ) as WorkspaceId;
   if (leaseWorkspaceId !== workspaceId) {
-    throw new WorkspacePreviewCodecError('lease.workspaceId must match workspaceId');
+    throw new WorkspacePreviewCodecError(
+      'lease.workspaceId must match workspaceId',
+    );
   }
   return {
     id: requireNonEmptyString(record.id, 'lease.id'),
     workspaceId: leaseWorkspaceId,
-    sourceRevision: requireNonEmptyString(record.sourceRevision, 'lease.sourceRevision'),
-    firstPageId: requireNullableNonEmptyString(record.firstPageId, 'lease.firstPageId'),
+    sourceRevision: requireNonEmptyString(
+      record.sourceRevision,
+      'lease.sourceRevision',
+    ),
+    firstPageId: requireNullableNonEmptyString(
+      record.firstPageId,
+      'lease.firstPageId',
+    ),
     expiresAt: requireTimestamp(record.expiresAt, 'lease.expiresAt'),
   };
 }
 
 function requireStatus(value: unknown): WorkspacePreviewStatus {
-  if (typeof value !== 'string' || !STATUSES.has(value as WorkspacePreviewStatus)) {
+  if (
+    typeof value !== 'string' ||
+    !STATUSES.has(value as WorkspacePreviewStatus)
+  ) {
     throw new WorkspacePreviewCodecError('status is invalid');
   }
   return value as WorkspacePreviewStatus;
@@ -122,8 +158,10 @@ const fail = (message: string) => new WorkspacePreviewCodecError(message);
 
 const requireRecord = (value: unknown, name = 'manifest') =>
   requireRecordWith(value, fail, name);
-const requireExactKeys = (record: Record<string, unknown>, keys: readonly string[]) =>
-  requireExactKeysWith(record, keys, fail);
+const requireExactKeys = (
+  record: Record<string, unknown>,
+  keys: readonly string[],
+) => requireExactKeysWith(record, keys, fail);
 const requireNonEmptyString = (value: unknown, name: string) =>
   requireNonEmptyStringWith(value, name, fail);
 const requireNullableNonEmptyString = (value: unknown, name: string) =>

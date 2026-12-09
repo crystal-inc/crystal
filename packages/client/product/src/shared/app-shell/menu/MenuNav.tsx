@@ -8,15 +8,8 @@ interface MenuNavProps extends ComponentProps<'nav'> {
   inset?: MenuCollectionInset;
 }
 
-export function MenuNav({
-  inset = 'none',
-  className,
-  ...props
-}: MenuNavProps) {
+export function MenuNav({ inset = 'none', className, ...props }: MenuNavProps) {
   return (
-    <nav
-      {...props}
-      className={menuCollectionClassName(inset, className)}
-    />
+    <nav {...props} className={menuCollectionClassName(inset, className)} />
   );
 }

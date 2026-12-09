@@ -31,7 +31,10 @@ import {
   type GeometrySceneOutcome,
 } from './retainedGeometryScene';
 export { LocalAgentEditorRequestError };
-export type { LocalEditorFontFace, SceneFonts } from '@/features/detached-render/scene/sceneFonts';
+export type {
+  LocalEditorFontFace,
+  SceneFonts,
+} from '@/features/detached-render/scene/sceneFonts';
 
 /** The same bounds as the server's renderer-crystal-geometry. */
 export const LOCAL_GEOMETRY_LIMITS = {
@@ -95,7 +98,12 @@ type ReadGeometryScene = (
   slices?: WriteSlices,
 ) => Promise<LocalAgentGeometryResult>;
 
-const readFreshScene: ReadGeometryScene = async (scope, maxNodes, consume, slices) => {
+const readFreshScene: ReadGeometryScene = async (
+  scope,
+  maxNodes,
+  consume,
+  slices,
+) => {
   const built = await materializeRasterScene(scope, maxNodes, slices);
   try {
     return await consume(built);
@@ -114,9 +122,16 @@ export function createIsolatedGeometrySession() {
       declineIncompleteRevision?: () => Declined,
     ) =>
       measureGeometrySource(
-        request, deps,
+        request,
+        deps,
         (scope, limit, consume) =>
-          scenes.read(request.documentId, scope, limit, request.crystal.length, consume),
+          scenes.read(
+            request.documentId,
+            scope,
+            limit,
+            request.crystal.length,
+            consume,
+          ),
         declineIncompleteRevision,
       ),
     dispose: scenes.dispose,
@@ -146,10 +161,13 @@ async function measureGeometrySource<Declined = never>(
     // A revision can be answered from the open graph even if its companion
     // text is missing or only partially parsed. Check once in the worker.
     if (
-      declineIncompleteRevision && request.revision !== undefined &&
-      (parsed.diagnostics.length > 0 || parsed.doc.nodes.size === 0 ||
-        request.rootIds.some(id => !parsed.doc.nodes.has(id)))
-    ) return declineIncompleteRevision();
+      declineIncompleteRevision &&
+      request.revision !== undefined &&
+      (parsed.diagnostics.length > 0 ||
+        parsed.doc.nodes.size === 0 ||
+        request.rootIds.some((id) => !parsed.doc.nodes.has(id)))
+    )
+      return declineIncompleteRevision();
     work.start('build', 'async');
     return await measureIsolatedGeometryScope(
       prepareRasterSceneScope(parsed.doc, { rootIds: [...request.rootIds] }),
@@ -170,40 +188,45 @@ export async function measureIsolatedGeometryScope(
   read: ReadGeometryScene = readFreshScene,
 ): Promise<LocalAgentGeometryResult> {
   deps.signal?.throwIfAborted();
-  return read(scope, LOCAL_GEOMETRY_LIMITS.maxNodes, async (built) => {
-    if (!built.ok) {
+  return read(
+    scope,
+    LOCAL_GEOMETRY_LIMITS.maxNodes,
+    async (built) => {
+      if (!built.ok) {
+        deps.signal?.throwIfAborted();
+        work.end(built.reason === 'empty-scope' ? 'completed' : 'failed');
+        if (built.reason === 'too-large')
+          throw new LocalAgentEditorRequestError('too-large', built.detail);
+        return {
+          op: 'geometry',
+          boxes: [],
+          textExtents: [],
+          substitutedFontIds: [],
+          diagnostics: ['empty-scope'],
+        };
+      }
+      const scene = built.scene;
       deps.signal?.throwIfAborted();
-      work.end(built.reason === 'empty-scope' ? 'completed' : 'failed');
-      if (built.reason === 'too-large')
-        throw new LocalAgentEditorRequestError('too-large', built.detail);
-      return {
-        op: 'geometry',
-        boxes: [],
-        textExtents: [],
-        substitutedFontIds: [],
-        diagnostics: ['empty-scope'],
-      };
-    }
-    const scene = built.scene;
-    deps.signal?.throwIfAborted();
-    work.end();
-    const nodeIds = scene.roots.flatMap((root) =>
-      subtreeIds(scene.graph, root),
-    );
-    const { scopedNodes } = scene;
-    const context = await loadGeometryFonts(
-      scopedNodes ? { getAllNodes: () => scopedNodes } : scene.graph,
-      deps,
-      work,
-    );
-    return measureGeometryResult(
-      scene.graph,
-      nodeIds,
-      scene.diagnostics,
-      context,
-      work,
-    );
-  }, deps.buildSlices);
+      work.end();
+      const nodeIds = scene.roots.flatMap((root) =>
+        subtreeIds(scene.graph, root),
+      );
+      const { scopedNodes } = scene;
+      const context = await loadGeometryFonts(
+        scopedNodes ? { getAllNodes: () => scopedNodes } : scene.graph,
+        deps,
+        work,
+      );
+      return measureGeometryResult(
+        scene.graph,
+        nodeIds,
+        scene.diagnostics,
+        context,
+        work,
+      );
+    },
+    deps.buildSlices,
+  );
 }
 
 export async function loadGeometryFonts(

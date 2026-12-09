@@ -38,7 +38,9 @@ export function createFakeProfileServer(initial: Profile) {
         }
         stored = {
           ...stored,
-          ...(update.displayName !== undefined && { displayName: update.displayName }),
+          ...(update.displayName !== undefined && {
+            displayName: update.displayName,
+          }),
           ...(update.bio !== undefined && { bio: update.bio }),
           ...(update.timezone !== undefined && { timezone: update.timezone }),
           locale,

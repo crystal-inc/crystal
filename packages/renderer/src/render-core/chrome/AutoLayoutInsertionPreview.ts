@@ -95,23 +95,28 @@ export function watchAutoLayoutInsertion(
   getParent: () => string | null,
   refresh: (parentId: string) => void,
 ): () => void {
-  return context.staging?.subscribeStaging?.((roots) => {
-    const parent = getParent();
-    if (parent === null || context.staging?.isStaged(parent)) return;
-    if (roots !== undefined) {
-      const ancestors = context.state.getGraph().getAncestors(parent);
-      let affected = false;
-      for (const root of roots) {
-        if (root === parent || context.localScene.getEffectiveParentId(root) === parent ||
-          ancestors.some(({ id }) => id === root)) {
-          affected = true;
-          break;
+  return (
+    context.staging?.subscribeStaging?.((roots) => {
+      const parent = getParent();
+      if (parent === null || context.staging?.isStaged(parent)) return;
+      if (roots !== undefined) {
+        const ancestors = context.state.getGraph().getAncestors(parent);
+        let affected = false;
+        for (const root of roots) {
+          if (
+            root === parent ||
+            context.localScene.getEffectiveParentId(root) === parent ||
+            ancestors.some(({ id }) => id === root)
+          ) {
+            affected = true;
+            break;
+          }
         }
+        if (!affected) return;
       }
-      if (!affected) return;
-    }
-    refresh(parent);
-  }) ?? (() => {});
+      refresh(parent);
+    }) ?? (() => {})
+  );
 }
 
 export function canInsertAutoLayoutChild(
@@ -377,7 +382,9 @@ export function autoLayoutInsertionInput(
     readonly settledGraph?: SceneGraphLike;
   } = {},
 ): AutoLayoutCanvasInput | null {
-  const graph = settledGraph ?? effectiveSceneGraph(context.state.getGraph(), context.localScene);
+  const graph =
+    settledGraph ??
+    effectiveSceneGraph(context.state.getGraph(), context.localScene);
   if (!canInsertAutoLayoutChild(graph, parentId, context.staging)) return null;
   const presence = settledGraph ? null : context.presence.getLocalPresence();
   const frame = createEffectiveTransformFrame(presence);
@@ -388,25 +395,27 @@ export function autoLayoutInsertionInput(
     presence,
     frame,
   );
-  const children = layout?.children ?? canvasLayoutChildren(
-    graph.getChildIds(parentId).flatMap((id) => {
-      const child = graph.getNode(id);
-      return child
-        ? [
-            excluded.has(id)
-              ? child
-              : projectAuthoredEditNode(
-                  graph,
-                  context.worldTransformCache,
-                  child,
-                  presence,
-                  frame,
-                ),
-          ]
-        : [];
-    }),
-    context.staging,
-  );
+  const children =
+    layout?.children ??
+    canvasLayoutChildren(
+      graph.getChildIds(parentId).flatMap((id) => {
+        const child = graph.getNode(id);
+        return child
+          ? [
+              excluded.has(id)
+                ? child
+                : projectAuthoredEditNode(
+                    graph,
+                    context.worldTransformCache,
+                    child,
+                    presence,
+                    frame,
+                  ),
+            ]
+          : [];
+      }),
+      context.staging,
+    );
   const resolved =
     layout?.resolution ??
     solveDrawnLayout(
@@ -474,7 +483,9 @@ export function chooseAutoLayoutInsertion(
   point: Point,
   excluded: ReadonlySet<string> = new Set(),
 ) {
-  return prepareAutoLayoutInsertion(context, parentId, excluded)?.(point) ?? null;
+  return (
+    prepareAutoLayoutInsertion(context, parentId, excluded)?.(point) ?? null
+  );
 }
 
 /** Prepare the geometry once when it belongs to a stable structural preview. */
@@ -484,7 +495,10 @@ export function prepareAutoLayoutInsertion(
   excluded: ReadonlySet<string> = new Set(),
   settledGraph?: SceneGraphLike,
 ): ((point: Point) => AutoLayoutInsertionChoice | null) | null {
-  const input = autoLayoutInsertionInput(context, parentId, { excluded, settledGraph });
+  const input = autoLayoutInsertionInput(context, parentId, {
+    excluded,
+    settledGraph,
+  });
   if (!input) return null;
   let toLocal: Affine2D;
   try {
@@ -493,8 +507,12 @@ export function prepareAutoLayoutInsertion(
     return null;
   }
   const layout = input.node.components.children!.flexLayout!;
-  const graph = settledGraph ?? effectiveSceneGraph(context.state.getGraph(), context.localScene);
-  const childIds = graph.getChildIds(parentId).filter((id) => !excluded.has(id));
+  const graph =
+    settledGraph ??
+    effectiveSceneGraph(context.state.getGraph(), context.localScene);
+  const childIds = graph
+    .getChildIds(parentId)
+    .filter((id) => !excluded.has(id));
   const flowIds = input.items.map(({ id }) => id);
   const segmentAt = prepareInsertionSegments(input);
   if (!segmentAt) return null;
@@ -508,7 +526,11 @@ export function prepareAutoLayoutInsertion(
       layout.wrap,
       input.lineItemCounts,
     );
-    const structuralIndex = resolveAutoLayoutStructuralIndex(childIds, flowIds, slot.index);
+    const structuralIndex = resolveAutoLayoutStructuralIndex(
+      childIds,
+      flowIds,
+      slot.index,
+    );
     const segment = segmentAt(slot);
     return segment
       ? { parentId, flowSlot: slot.index, flowIds, structuralIndex, segment }

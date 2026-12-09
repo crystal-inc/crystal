@@ -57,7 +57,9 @@ describe('<Tooltip>', () => {
 
     const move = screen.getByRole('button', { name: 'Move selection' });
     expect(move.getAttribute('aria-label')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Frame selection' })).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'Frame selection' }),
+    ).toBeTruthy();
 
     await user.tab();
     const tooltip = await screen.findByRole('tooltip', { hidden: true });

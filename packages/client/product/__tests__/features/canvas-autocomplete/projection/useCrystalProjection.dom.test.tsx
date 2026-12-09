@@ -17,7 +17,9 @@ describe('useCrystalProjection', () => {
 
     act(() => {
       page.sceneGraph.addNode({
-        ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 } }),
+        ...createNode('rect', {
+          transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+        }),
         id: 'r1',
       });
     });
@@ -34,7 +36,9 @@ describe('useCrystalProjection', () => {
 
   it('keeps a stable snapshot across re-renders without a change', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'use-proj-2' });
-    const { result, rerender, unmount } = renderHook(() => useCrystalProjection(doc));
+    const { result, rerender, unmount } = renderHook(() =>
+      useCrystalProjection(doc),
+    );
     const first = result.current;
     rerender();
     expect(result.current).toBe(first);

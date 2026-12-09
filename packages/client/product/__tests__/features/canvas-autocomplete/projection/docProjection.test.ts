@@ -11,7 +11,9 @@ describe('acquireProjection', () => {
     expect(a.projection).toBe(b.projection);
     const page = doc.getPages()[0]!;
     page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 } }),
+      ...createNode('rect', {
+        transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+      }),
       id: 'r1',
     });
     expect(a.projection.current().nodes.has('r1')).toBe(true);
@@ -29,6 +31,4 @@ describe('acquireProjection', () => {
     fresh.release();
     await doc.destroy();
   });
-
-
 });

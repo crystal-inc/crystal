@@ -11,7 +11,12 @@ import {
   resolveCompositeTokenValue,
   resolveTokenValue,
 } from '../../../src/tokens/resolution';
-import type { EffectPart, Token, TokenValue, TypographyParts } from '../../../src/tokens/types';
+import type {
+  EffectPart,
+  Token,
+  TokenValue,
+  TypographyParts,
+} from '../../../src/tokens/types';
 
 function chainOf(length: number): ReadonlyMap<string, Token> {
   const context = new Map<string, Token>();
@@ -53,8 +58,22 @@ describe('composite alias chains', () => {
 
   it('still reports a cycle rather than walking forever', () => {
     const context = new Map<string, Token>([
-      ['a', { name: 'a', type: 'typography', value: { type: 'typography', source: '{b}' } as TokenValue }],
-      ['b', { name: 'b', type: 'typography', value: { type: 'typography', source: '{a}' } as TokenValue }],
+      [
+        'a',
+        {
+          name: 'a',
+          type: 'typography',
+          value: { type: 'typography', source: '{b}' } as TokenValue,
+        },
+      ],
+      [
+        'b',
+        {
+          name: 'b',
+          type: 'typography',
+          value: { type: 'typography', source: '{a}' } as TokenValue,
+        },
+      ],
     ]);
 
     expect(
@@ -123,12 +142,18 @@ describe('authored composite parts', () => {
     ).toEqual({ kind: 'Resolved', value: expected });
     expect(
       resolveCompositeTokenValue(
-        { type: 'typography', parts: { ...parts, fontSize: '1.5rem', lineHeight: '150%' } },
+        {
+          type: 'typography',
+          parts: { ...parts, fontSize: '1.5rem', lineHeight: '150%' },
+        },
         'typography',
         context,
         new Set(),
       ),
-    ).toEqual({ kind: 'Resolved', value: { ...expected, fontSize: 24, lineHeight: 1.5 } });
+    ).toEqual({
+      kind: 'Resolved',
+      value: { ...expected, fontSize: 24, lineHeight: 1.5 },
+    });
     expect(
       resolveCompositeTokenValue(
         { type: 'typography', parts: { ...parts, lineHeight: '{size} * 1.5' } },
@@ -229,13 +254,23 @@ describe('authored composite parts', () => {
           value: { type: 'color', source: '{ink}' },
         },
       ],
-      ['size', { name: 'size', type: 'dimension', value: { type: 'dimension', source: '1.5rem' } }],
+      [
+        'size',
+        {
+          name: 'size',
+          type: 'dimension',
+          value: { type: 'dimension', source: '1.5rem' },
+        },
+      ],
       [
         'outline',
         {
           name: 'outline',
           type: 'stroke',
-          value: { type: 'stroke', parts: { color: '{alias}', width: '$size * 2', style: 'dashed' } },
+          value: {
+            type: 'stroke',
+            parts: { color: '{alias}', width: '$size * 2', style: 'dashed' },
+          },
         },
       ],
     ]);
@@ -250,7 +285,11 @@ describe('authored composite parts', () => {
       ),
     ).toEqual({
       kind: 'Resolved',
-      value: { color: { r: 1, g: 0, b: 0, a: 0.25 }, width: 48, style: 'dashed' },
+      value: {
+        color: { r: 1, g: 0, b: 0, a: 0.25 },
+        width: 48,
+        style: 'dashed',
+      },
     });
     expect(
       resolveCompositeTokenValue(

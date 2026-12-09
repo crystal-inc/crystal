@@ -13,7 +13,8 @@ export function createFrameQueue() {
 
   globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) =>
     queued.push(cb)) as typeof globalThis.requestAnimationFrame;
-  globalThis.cancelAnimationFrame = (() => {}) as typeof globalThis.cancelAnimationFrame;
+  globalThis.cancelAnimationFrame =
+    (() => {}) as typeof globalThis.cancelAnimationFrame;
 
   return {
     flushFrames(n = 1): number {
@@ -22,11 +23,16 @@ export function createFrameQueue() {
         const batch = queued;
         queued = [];
         clock += 16;
-        for (const cb of batch) { cb(clock); ran += 1; }
+        for (const cb of batch) {
+          cb(clock);
+          ran += 1;
+        }
       }
       return ran;
     },
-    pending(): number { return queued.length; },
+    pending(): number {
+      return queued.length;
+    },
     restore(): void {
       globalThis.requestAnimationFrame = realRaf;
       globalThis.cancelAnimationFrame = realCancel;

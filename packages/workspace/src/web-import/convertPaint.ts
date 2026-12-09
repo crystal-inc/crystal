@@ -53,7 +53,9 @@ export function convertFills(
  * element's bounding box (which `rect` already measures), so it maps to an
  * `inside` stroke. The captured color is normalized RGBA.
  */
-export function convertStrokes(strokes: readonly WebStroke[] | undefined): Stroke[] {
+export function convertStrokes(
+  strokes: readonly WebStroke[] | undefined,
+): Stroke[] {
   if (!strokes) return [];
   return strokes.map((s) => ({
     paint: { type: 'solid', color: s.color },
@@ -73,6 +75,8 @@ type WebImageFill = Extract<WebFill, { type: 'image' }>;
  * NODE (not an `ImagePaint` fill) via node-type promotion in the converter,
  * mirroring the existing import converters.
  */
-export function hasImageFill(fills: readonly WebFill[]): WebImageFill | undefined {
+export function hasImageFill(
+  fills: readonly WebFill[],
+): WebImageFill | undefined {
   return fills.find((f): f is WebImageFill => f.type === 'image');
 }

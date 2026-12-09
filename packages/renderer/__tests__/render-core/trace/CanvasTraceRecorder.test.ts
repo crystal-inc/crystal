@@ -185,7 +185,9 @@ describe('CanvasTraceRecorder', () => {
     });
 
     const first = recorder.snapshotSince(0);
-    expect(first.records.map((record) => record.producerSeq)).toEqual([1, 2, 3]);
+    expect(first.records.map((record) => record.producerSeq)).toEqual([
+      1, 2, 3,
+    ]);
     expect(first.cursor).toBe(3);
     expect(first.latest).toEqual({
       ref: { producerId: 1, producerSeq: 3 },
@@ -318,13 +320,11 @@ describe('CanvasTraceRecorder', () => {
         'incident-start',
         'canvas-event',
       ]);
+      expect(evidence.slice(1).every((record) => record.mode === 'deep')).toBe(
+        true,
+      );
       expect(
-        evidence.slice(1).every((record) => record.mode === 'deep'),
-      ).toBe(true);
-      expect(
-        evidence
-          .slice(1)
-          .every((record) => record.incidentId === incidentId),
+        evidence.slice(1).every((record) => record.incidentId === incidentId),
       ).toBe(true);
     }
   });
@@ -420,7 +420,10 @@ describe('CanvasTraceRecorder', () => {
     expect(encoded).toBe(1);
 
     const reject = (candidate: unknown, error: RegExp, label: string) => {
-      expect(() => recorder.record(candidate as TraceRecordInput), label).toThrow(error);
+      expect(
+        () => recorder.record(candidate as TraceRecordInput),
+        label,
+      ).toThrow(error);
       expect(encoded, label).toBe(1);
     };
 
@@ -502,7 +505,11 @@ describe('CanvasTraceRecorder', () => {
     ];
 
     for (const candidate of invalidInputs) {
-      reject(candidate, /trace record input|metric fact|finite safe|finite number/, 'public facts');
+      reject(
+        candidate,
+        /trace record input|metric fact|finite safe|finite number/,
+        'public facts',
+      );
     }
 
     const cyclicRef: Record<PropertyKey, unknown> = {
@@ -551,7 +558,8 @@ describe('CanvasTraceRecorder', () => {
       },
     ]);
 
-    for (const candidate of publicInputs) reject(candidate, /trace ref/, 'public ref');
+    for (const candidate of publicInputs)
+      reject(candidate, /trace ref/, 'public ref');
 
     const sparseFacts = new Array(1);
     const sparseSubjects = new Array(1);
@@ -581,12 +589,16 @@ describe('CanvasTraceRecorder', () => {
     ] as const;
 
     for (const [field, value] of invalidArrays) {
-      reject({
-        kind: 'canvas-event',
-        priority: 'performance',
-        scopeId: TEST_SCOPE_ID,
-        [field]: value,
-      }, /array/, field);
+      reject(
+        {
+          kind: 'canvas-event',
+          priority: 'performance',
+          scopeId: TEST_SCOPE_ID,
+          [field]: value,
+        },
+        /array/,
+        field,
+      );
     }
 
     const limits = [
@@ -648,10 +660,11 @@ describe('CanvasTraceRecorder', () => {
         /node ID.*encoded bytes/,
       ],
     ] as const;
-    for (const [label, candidate, error] of limits) reject(candidate, error, label);
-    expect(recorder.snapshotSince(0).records.map((record) => record.kind)).toEqual([
-      'trace-capabilities',
-    ]);
+    for (const [label, candidate, error] of limits)
+      reject(candidate, error, label);
+    expect(
+      recorder.snapshotSince(0).records.map((record) => record.kind),
+    ).toEqual(['trace-capabilities']);
   });
 
   it('accepts an ordinary trace ref and dense closed public arrays', () => {
@@ -801,9 +814,8 @@ describe('CanvasTraceRecorder', () => {
       scopeId: TEST_SCOPE_ID,
       nodeIds: [...ids, ids[0]!],
     });
-    const forward = evidenceRecords(
-      forwardHarness.recorder.stop().records,
-    )[0]?.nodeSample;
+    const forward = evidenceRecords(forwardHarness.recorder.stop().records)[0]
+      ?.nodeSample;
     const reverseHarness = createHarness();
     reverseHarness.recorder.startLight({ sessionId: 'session-nodes-reverse' });
     reverseHarness.recorder.record({
@@ -812,9 +824,8 @@ describe('CanvasTraceRecorder', () => {
       scopeId: TEST_SCOPE_ID,
       nodeIds: [...ids].reverse(),
     });
-    const reversed = evidenceRecords(
-      reverseHarness.recorder.stop().records,
-    )[0]?.nodeSample;
+    const reversed = evidenceRecords(reverseHarness.recorder.stop().records)[0]
+      ?.nodeSample;
 
     expect(forward?.ids).toHaveLength(16);
     expect(forward?.total).toBe(20);

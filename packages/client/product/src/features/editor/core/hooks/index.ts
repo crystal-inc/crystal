@@ -14,10 +14,7 @@ export {
   useInspectorContent,
   type InspectorContent,
 } from './useInspectorContent';
-export {
-  useSceneActions,
-  useSceneWithStructure,
-} from './useScene';
+export { useSceneActions, useSceneWithStructure } from './useScene';
 export { useViewport, useViewportActions } from './useViewport';
 export { useTheme } from './useTheme';
 export { usePageActions, usePages } from './usePage';

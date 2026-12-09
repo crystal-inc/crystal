@@ -26,7 +26,9 @@ const pEffect: Effect = {
 };
 
 function graphOn(doc: Y.Doc): SceneGraph {
-  return new SceneGraph(doc, doc.getMap<Y.Map<unknown>>('nodes'), { kind: 'test' });
+  return new SceneGraph(doc, doc.getMap<Y.Map<unknown>>('nodes'), {
+    kind: 'test',
+  });
 }
 
 function newRect() {
@@ -71,7 +73,13 @@ describe('program items in SceneGraph', () => {
 
     for (const g of [graphA, graphB]) {
       const fills = g.getNode(node.id)!.components.fills!.fills;
-      expect(fills.map((f) => (f.paint as unknown as { inputs: { speed: number[] } }).inputs.speed[0])).toEqual([10, 20]);
+      expect(
+        fills.map(
+          (f) =>
+            (f.paint as unknown as { inputs: { speed: number[] } }).inputs
+              .speed[0],
+        ),
+      ).toEqual([10, 20]);
     }
   });
 });

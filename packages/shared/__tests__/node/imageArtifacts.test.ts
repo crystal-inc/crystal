@@ -30,14 +30,22 @@ afterEach(async () => {
 describe('image artifacts', () => {
   it('keeps an exported PDF or SVG as a file, and an image store refuses them', async () => {
     const directory = await temporaryDirectory();
-    const pdf = { mediaType: 'application/pdf' as const, base64: Buffer.from('%PDF-1.7\n').toString('base64') };
+    const pdf = {
+      mediaType: 'application/pdf' as const,
+      base64: Buffer.from('%PDF-1.7\n').toString('base64'),
+    };
 
-    const artifact = await createFileArtifacts(join(directory, 'files')).put(pdf, { scope: 'export' });
+    const artifact = await createFileArtifacts(join(directory, 'files')).put(
+      pdf,
+      { scope: 'export' },
+    );
 
     expect(artifact.path).toMatch(/\.pdf$/);
     expect(await readFile(artifact.path, 'utf8')).toBe('%PDF-1.7\n');
     await expect(
-      createImageArtifacts(join(directory, 'images')).put(pdf as never, { scope: 'export' }),
+      createImageArtifacts(join(directory, 'images')).put(pdf as never, {
+        scope: 'export',
+      }),
     ).rejects.toThrow(/Unsupported image media type/);
   });
 

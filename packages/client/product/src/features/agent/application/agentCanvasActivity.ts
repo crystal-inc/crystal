@@ -390,7 +390,8 @@ export function createAgentCanvasActivityStore(): AgentCanvasActivityStore {
               nodeIds: [
                 ...new Set([
                   ...effect.nodeIds,
-                  ...(applied.get(canvasReceiptKey(payload.receipt))?.nodeIds ?? []),
+                  ...(applied.get(canvasReceiptKey(payload.receipt))?.nodeIds ??
+                    []),
                 ]),
               ].slice(0, 4096),
             });

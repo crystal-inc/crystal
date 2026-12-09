@@ -63,7 +63,11 @@ export type CrystalProgramInputValue = number | boolean | readonly number[];
  */
 export type CrystalPaint =
   | { type: 'solid'; color: CrystalRGBA }
-  | { type: 'linear-gradient'; angle: number; stops: CrystalColorStop[]; transform?: CrystalGradientTransform;
+  | {
+      type: 'linear-gradient';
+      angle: number;
+      stops: CrystalColorStop[];
+      transform?: CrystalGradientTransform;
     }
   | {
       type: 'radial-gradient';
@@ -102,7 +106,14 @@ export type CrystalPaint =
     };
 
 /** crystal's 2×3 row-major gradient transform (box → gradient-unit space), 1:1 with the engine's `GradientTransform`. */
-export type CrystalGradientTransform = [number, number, number, number, number, number];
+export type CrystalGradientTransform = [
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+];
 
 /**
  * A crystal fill wrapper: a paint plus its display flags. Mirrors `@repo/paint`'s
@@ -149,7 +160,11 @@ export interface CrystalStroke {
 /** A crystal corner radius — uniform, or a per-corner bag (mirrors the engine's `CornerRadiusComponent`). */
 export type CrystalCornerRadius =
   | { radius: number }
-  | { topLeft: number; topRight: number; bottomRight: number; bottomLeft: number;
+  | {
+      topLeft: number;
+      topRight: number;
+      bottomRight: number;
+      bottomLeft: number;
     };
 
 /**
@@ -208,14 +223,20 @@ export interface CrystalOpResult<T = unknown> {
  */
 export interface CrystalSurface {
   readonly pluginId?: string;
-  setPrivatePluginData(input: { targetId: string; key: string; value: string }): Promise<CrystalOpResult>;
+  setPrivatePluginData(input: {
+    targetId: string;
+    key: string;
+    value: string;
+  }): Promise<CrystalOpResult>;
   setSharedPluginData(input: {
     targetId: string;
     namespace: string;
     key: string;
     value: string;
   }): Promise<CrystalOpResult>;
-  createVariableSet(input: { name: string }): Promise<CrystalOpResult<{ setId: string }>>;
+  createVariableSet(input: {
+    name: string;
+  }): Promise<CrystalOpResult<{ setId: string }>>;
   createVariable(input: {
     setId: string;
     name: string;
@@ -234,22 +255,46 @@ export interface CrystalSurface {
     };
     index?: number;
   }): Promise<CrystalOpResult<{ nodeId: string }>>;
-  updateComponent(input: { nodeId: string; key: string; patch: Record<string, unknown> }): Promise<CrystalOpResult>;
-  moveNode(input: { nodeId: string; newParentId: string | null; index?: number }): Promise<CrystalOpResult>;
-  updateNode(input: { nodeId: string; patch: { name?: string } }): Promise<CrystalOpResult>;
+  updateComponent(input: {
+    nodeId: string;
+    key: string;
+    patch: Record<string, unknown>;
+  }): Promise<CrystalOpResult>;
+  moveNode(input: {
+    nodeId: string;
+    newParentId: string | null;
+    index?: number;
+  }): Promise<CrystalOpResult>;
+  updateNode(input: {
+    nodeId: string;
+    patch: { name?: string };
+  }): Promise<CrystalOpResult>;
   groupNodes(input: {
     nodeIds: readonly string[];
     parentId: string | null;
     index?: number;
   }): Promise<CrystalOpResult<{ nodeId: string }>>;
-  ungroupNodes(input: { nodeIds: readonly string[] }): Promise<CrystalOpResult<{ childIds: string[] }>>;
-  replaceCollectionItems(input:
-    | { nodeId: string; collection: 'fills'; items: readonly CrystalFill[] }
-    | { nodeId: string; collection: 'strokes'; items: readonly CrystalStroke[] }
-    | { nodeId: string; collection: 'effects'; items: readonly CrystalEffect[];
+  ungroupNodes(input: {
+    nodeIds: readonly string[];
+  }): Promise<CrystalOpResult<{ childIds: string[] }>>;
+  replaceCollectionItems(
+    input:
+      | { nodeId: string; collection: 'fills'; items: readonly CrystalFill[] }
+      | {
+          nodeId: string;
+          collection: 'strokes';
+          items: readonly CrystalStroke[];
         }
+      | {
+          nodeId: string;
+          collection: 'effects';
+          items: readonly CrystalEffect[];
+        },
   ): Promise<CrystalOpResult>;
-  setTextContent(input: { nodeId: string; text: string }): Promise<CrystalOpResult>;
+  setTextContent(input: {
+    nodeId: string;
+    text: string;
+  }): Promise<CrystalOpResult>;
   /**
    * Set ONE resolved component/variant property on an instance node — mirrors
    * apps/web's `setInstanceProperty` surface op (writes `componentProperties.values[defId]`
@@ -258,7 +303,11 @@ export interface CrystalSurface {
    * "component" is the ECS component bag (transform / appearance / …), whereas THIS
    * writes a DESIGN component property — see the note on {@link CrystalHandle.componentProperties}.
    */
-  setInstanceProperty(input: { nodeId: string; defId: string; value: string | boolean }): Promise<CrystalOpResult>;
+  setInstanceProperty(input: {
+    nodeId: string;
+    defId: string;
+    value: string | boolean;
+  }): Promise<CrystalOpResult>;
   removeNode(input: { nodeIds: readonly string[] }): Promise<CrystalOpResult>;
   getNodeSnapshot(id: string): {
     type: ReadableNodeKind;
@@ -328,7 +377,10 @@ export interface CrystalRichNode {
    * set's `componentPropertyDefs` to attach the def `type`, so the neutral snapshot
    * carries `{ type, value }` per entry.
    */
-  componentProperties?: Record<string, { type: ComponentPropertyType; value: string | boolean }>;
+  componentProperties?: Record<
+    string,
+    { type: ComponentPropertyType; value: string | boolean }
+  >;
 }
 
 /**
@@ -371,7 +423,10 @@ export interface CrystalHandle {
   characters?: string;
   componentProperties?: Record<string, string | boolean>;
   privatePluginData?: Map<string, string>;
-  sharedPluginData?: Map<string, { namespace: string; key: string; value: string }>;
+  sharedPluginData?: Map<
+    string,
+    { namespace: string; key: string; value: string }
+  >;
   removed?: boolean;
 }
 

@@ -155,9 +155,7 @@ export function EditorColorPickerPopover({
       onImagePick={async () => {
         const files = await pickFilesWithFeedback({
           selection: 'single',
-          filters: [
-            imagePickerFilter(),
-          ],
+          filters: [imagePickerFilter()],
         });
         if (!files) return null;
         try {

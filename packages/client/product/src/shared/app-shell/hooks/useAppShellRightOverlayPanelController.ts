@@ -1,7 +1,4 @@
-import {
-  usePanelController,
-  type PanelPersistence,
-} from '@/shared/panel';
+import { usePanelController, type PanelPersistence } from '@/shared/panel';
 import {
   PROPERTIES_PANEL_DEFAULT_WIDTH,
   RIGHT_PANEL_OFFSET,

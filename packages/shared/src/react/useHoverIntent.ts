@@ -23,7 +23,10 @@ export interface HoverIntentBindings {
  * The returned bindings are stable references — safe to spread into element
  * props without forcing re-render of the consuming row component.
  */
-export function useHoverIntent(callback: () => void, delayMs: number): HoverIntentBindings {
+export function useHoverIntent(
+  callback: () => void,
+  delayMs: number,
+): HoverIntentBindings {
   const timerRef = useRef<number | null>(null);
   // Read the latest callback via a ref so the bindings stay reference-stable
   // — consumers spreading them into a memo'd row component then aren't

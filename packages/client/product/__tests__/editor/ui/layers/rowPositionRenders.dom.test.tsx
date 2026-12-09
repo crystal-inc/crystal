@@ -15,8 +15,13 @@ import { renderWithDoc } from '../../../_test-utils';
 // Every row body reads its import state exactly once per render.
 vi.mock('@/features/editor/core/hooks/useImportPlaceholder', async (actual) => {
   const module =
-    await actual<typeof import('@/features/editor/core/hooks/useImportPlaceholder')>();
-  return { ...module, useImportPlaceholder: vi.fn(module.useImportPlaceholder) };
+    await actual<
+      typeof import('@/features/editor/core/hooks/useImportPlaceholder')
+    >();
+  return {
+    ...module,
+    useImportPlaceholder: vi.fn(module.useImportPlaceholder),
+  };
 });
 const rowRenders = vi.mocked(importPlaceholder.useImportPlaceholder);
 

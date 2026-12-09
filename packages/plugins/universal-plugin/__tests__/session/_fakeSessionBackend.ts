@@ -17,7 +17,9 @@ export async function settle(pred: () => boolean, tries = 50): Promise<void> {
 }
 
 /** Build a neutral rich snapshot with sensible defaults for the fields a test doesn't set. */
-export function rich(partial: Omit<Partial<RichNodeSnapshot>, 'id'> & { id: string }): RichNodeSnapshot {
+export function rich(
+  partial: Omit<Partial<RichNodeSnapshot>, 'id'> & { id: string },
+): RichNodeSnapshot {
   return {
     kind: 'rect',
     x: 0,
@@ -54,8 +56,12 @@ export interface FakeSessionBackend {
  * `makeFakeEvents`), and never-silent R5 port stubs (`unimplementedRuntimePorts`).
  * Also satisfies `RichReadBackend`, so the `runAction` tests reuse it directly.
  */
-export function makeFakeSessionBackend(opts: { nodes?: RichNodeSnapshot[]; selection?: string[] } = {}): FakeSessionBackend {
-  const byId = new Map<string, RichNodeSnapshot>((opts.nodes ?? []).map((n) => [String(n.id), n]));
+export function makeFakeSessionBackend(
+  opts: { nodes?: RichNodeSnapshot[]; selection?: string[] } = {},
+): FakeSessionBackend {
+  const byId = new Map<string, RichNodeSnapshot>(
+    (opts.nodes ?? []).map((n) => [String(n.id), n]),
+  );
   let selection = opts.selection ?? [];
   const committed: { label: string; ops: Operation[] }[] = [];
   const events = makeFakeEvents();
@@ -74,7 +80,8 @@ export function makeFakeSessionBackend(opts: { nodes?: RichNodeSnapshot[]; selec
       const all = [...byId.values()];
       return filter ? all.filter(filter) : all;
     },
-    getSelectionRich: async () => selection.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : [])),
+    getSelectionRich: async () =>
+      selection.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : [])),
     getPageRoot: async () => null,
   };
 

@@ -31,7 +31,8 @@ vi.mock('@repo/workspace', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@repo/workspace')>();
   type Parts = ReturnType<typeof actual.createWorkspaceUpdateParts>;
   const faulty = (parts: Parts | null): Parts | null =>
-    parts && {
+    parts &&
+    ({
       next: (size: number) => {
         if (partFault.fail?.()) {
           partFault.fail = null;
@@ -39,7 +40,7 @@ vi.mock('@repo/workspace', async (importOriginal) => {
         }
         return parts.next(size);
       },
-    } as Parts;
+    } as Parts);
   return {
     ...actual,
     createWorkspaceUpdateParts: (
@@ -126,7 +127,10 @@ async function openDoc(workspaceId = 'document-1'): Promise<WorkspaceDoc> {
 async function connect(
   doc: WorkspaceDoc,
   fetch?: typeof globalThis.fetch,
-  options?: Pick<WorkspaceRealtimeClientOptions, 'enqueueLargeUpdate' | 'setTimer'>,
+  options?: Pick<
+    WorkspaceRealtimeClientOptions,
+    'enqueueLargeUpdate' | 'setTimer'
+  >,
 ) {
   const socket = new FakeSocket();
   const head = createWorkspaceHeadController(doc.id);
@@ -227,7 +231,9 @@ function replayServer(
 
 async function largePeerInsert(
   doc: WorkspaceDoc,
-  addMore?: (graph: ReturnType<WorkspaceDoc['getPages']>[number]['sceneGraph']) => void,
+  addMore?: (
+    graph: ReturnType<WorkspaceDoc['getPages']>[number]['sceneGraph'],
+  ) => void,
 ): Promise<Uint8Array> {
   const peer = await WorkspaceDoc.createEphemeralFromSnapshot(
     doc.captureSnapshot(),
@@ -361,12 +367,10 @@ describe('author-aware realtime apply', () => {
       doc.captureSnapshot(),
     );
     const before = Y.encodeStateVector(peer.ydoc);
-    peer
-      .getPages()[0]!
-      .sceneGraph.updateComponent('variant', 'transform', {
-        width: 240,
-        height: 90,
-      });
+    peer.getPages()[0]!.sceneGraph.updateComponent('variant', 'transform', {
+      width: 240,
+      height: 90,
+    });
     const bytes = Y.encodeStateAsUpdate(peer.ydoc, before);
     await peer.destroy();
     const seen: string[][] = [];
@@ -422,21 +426,32 @@ describe('author-aware realtime apply', () => {
     async (delivery) => {
       const doc = await openDoc();
       const bytes = await peerRectUpdate(doc, 'replayed');
-      const fetch = replayServer(bytes, delivery === 'inline'
-        ? { author: AGENT_FOR_USER_1, inline: true }
-        : { header: encodeAuthorHeader(AGENT_FOR_USER_1), inline: false });
+      const fetch = replayServer(
+        bytes,
+        delivery === 'inline'
+          ? { author: AGENT_FOR_USER_1, inline: true }
+          : { header: encodeAuthorHeader(AGENT_FOR_USER_1), inline: false },
+      );
       const { client, head, socket } = await connect(doc, fetch);
       const activity = vi.fn();
       const off = subscribeWorkspaceCanonicalActivity(doc, activity);
       const kinds: string[] = [];
-      const stop = doc.getPages()[0]!.sceneGraph.subscribeAll(
-        (_dirty, batch) => kinds.push(batch.source.kind), { causal: true },
-      );
+      const stop = doc
+        .getPages()[0]!
+        .sceneGraph.subscribeAll(
+          (_dirty, batch) => kinds.push(batch.source.kind),
+          { causal: true },
+        );
       try {
         socket.message(replayHead(doc.id, bytes));
-        await vi.waitFor(() => expect(head.store.getSnapshot().serverSequence).toBe(6));
-        expect(activity.mock.calls.map(([event]) => [event.phase, event.author])).toEqual([
-          ['before', AGENT_FOR_USER_1], ['applied', AGENT_FOR_USER_1],
+        await vi.waitFor(() =>
+          expect(head.store.getSnapshot().serverSequence).toBe(6),
+        );
+        expect(
+          activity.mock.calls.map(([event]) => [event.phase, event.author]),
+        ).toEqual([
+          ['before', AGENT_FOR_USER_1],
+          ['applied', AGENT_FOR_USER_1],
         ]);
         expect(kinds).toEqual(['agent']);
         expect(doc.undo.canUndo()).toBe(false);
@@ -460,9 +475,12 @@ describe('author-aware realtime apply', () => {
     const activity = vi.fn();
     const off = subscribeWorkspaceCanonicalActivity(doc, activity);
     const kinds: string[] = [];
-    const stop = doc.getPages()[0]!.sceneGraph.subscribeAll(
-      (_dirty, batch) => kinds.push(batch.source.kind), { causal: true },
-    );
+    const stop = doc
+      .getPages()[0]!
+      .sceneGraph.subscribeAll(
+        (_dirty, batch) => kinds.push(batch.source.kind),
+        { causal: true },
+      );
     const reconnect = client.retryConnection();
     socket.open();
     socket.message({
@@ -527,34 +545,51 @@ async function peerRename(
 }
 
 describe('user history across a remote write', () => {
-  it.each(['undo', 'redo'] as const)('preserves an agent rename when user %s is pending', async (pending) => {
-    const doc = await openDoc();
-    const graph = doc.getPages()[0]!.sceneGraph;
-    await doc.atomic('Setup', () => {
-      graph.addNode({ ...createNode('rect', {}), id: 'existing', name: 'Before' });
-      graph.addNode({ ...createNode('rect', {}), id: 'other', name: 'Other' });
-    });
-    doc.undo.history.clear();
-    await doc.atomic('Rename layers', () => {
-      graph.updateNode('existing', { name: 'Mine' });
-      graph.updateNode('other', { name: 'Also mine' });
-    });
-    const { client, socket } = await connect(doc);
-    if (pending === 'redo') await doc.undo.undoAsync();
-    socket.message(inlineHead(doc, await peerRename(doc, 'existing', 'Agent'), AGENT_FOR_USER_1));
-    if (pending === 'undo') {
-      expect(doc.undo.peekUndoLabel()).toBe('Rename layers');
-      await doc.undo.undoAsync();
-    }
-    expect(doc.undo.canUndo()).toBe(false);
-    expect(doc.undo.peekRedoLabel()).toBe('Rename layers');
-    expect(graph.getNode('existing')?.name).toBe('Agent');
-    expect(graph.getNode('other')?.name).toBe('Other');
-    await doc.undo.redoAsync();
-    expect(graph.getNode('existing')?.name).toBe('Agent');
-    expect(graph.getNode('other')?.name).toBe('Also mine');
-    await client.dispose();
-  });
+  it.each(['undo', 'redo'] as const)(
+    'preserves an agent rename when user %s is pending',
+    async (pending) => {
+      const doc = await openDoc();
+      const graph = doc.getPages()[0]!.sceneGraph;
+      await doc.atomic('Setup', () => {
+        graph.addNode({
+          ...createNode('rect', {}),
+          id: 'existing',
+          name: 'Before',
+        });
+        graph.addNode({
+          ...createNode('rect', {}),
+          id: 'other',
+          name: 'Other',
+        });
+      });
+      doc.undo.history.clear();
+      await doc.atomic('Rename layers', () => {
+        graph.updateNode('existing', { name: 'Mine' });
+        graph.updateNode('other', { name: 'Also mine' });
+      });
+      const { client, socket } = await connect(doc);
+      if (pending === 'redo') await doc.undo.undoAsync();
+      socket.message(
+        inlineHead(
+          doc,
+          await peerRename(doc, 'existing', 'Agent'),
+          AGENT_FOR_USER_1,
+        ),
+      );
+      if (pending === 'undo') {
+        expect(doc.undo.peekUndoLabel()).toBe('Rename layers');
+        await doc.undo.undoAsync();
+      }
+      expect(doc.undo.canUndo()).toBe(false);
+      expect(doc.undo.peekRedoLabel()).toBe('Rename layers');
+      expect(graph.getNode('existing')?.name).toBe('Agent');
+      expect(graph.getNode('other')?.name).toBe('Other');
+      await doc.undo.redoAsync();
+      expect(graph.getNode('existing')?.name).toBe('Agent');
+      expect(graph.getNode('other')?.name).toBe('Also mine');
+      await client.dispose();
+    },
+  );
 });
 
 describe('a large live write', () => {
@@ -562,14 +597,21 @@ describe('a large live write', () => {
     const doc = await openDoc();
     const graph = doc.getPages()[0]!.sceneGraph;
     await doc.atomic('Setup', () => {
-      graph.addNode({ ...createNode('rect', {}), id: 'existing', name: 'Before' });
+      graph.addNode({
+        ...createNode('rect', {}),
+        id: 'existing',
+        name: 'Before',
+      });
     });
     expect(graph.getNode('existing')?.name).toBe('Before');
     doc.undo.history.clear();
     const bytes = await largePeerInsert(doc, (peer) => {
       peer.updateNode('existing', { name: 'Agent' });
     });
-    const fetch = replayServer(bytes, { author: AGENT_FOR_USER_1, inline: false });
+    const fetch = replayServer(bytes, {
+      author: AGENT_FOR_USER_1,
+      inline: false,
+    });
     const { client, head, socket } = await connect(doc, fetch);
     const observed = observeFirstReplayPart(doc);
     const applied = deferred<void>();
@@ -605,7 +647,10 @@ describe('a large live write', () => {
     const doc = await openDoc();
     const bytes = await largePeerInsert(doc);
     expect(bytes.byteLength).toBeGreaterThan(64 * 1024);
-    const fetch = replayServer(bytes, { author: AGENT_FOR_USER_1, inline: false });
+    const fetch = replayServer(bytes, {
+      author: AGENT_FOR_USER_1,
+      inline: false,
+    });
     const { client, head, socket } = await connect(doc, fetch);
     const graph = doc.getPages()[0]!.sceneGraph;
     const observed = observeFirstReplayPart(doc);
@@ -641,7 +686,10 @@ describe('a large live write', () => {
   it('aborts the old replay on socket loss and reconnects from the complete verified row', async () => {
     const doc = await openDoc();
     const bytes = await largePeerInsert(doc);
-    const fetch = replayServer(bytes, { author: AGENT_FOR_USER_1, inline: false });
+    const fetch = replayServer(bytes, {
+      author: AGENT_FOR_USER_1,
+      inline: false,
+    });
     const { client, head, socket } = await connect(doc, fetch);
     const graph = doc.getPages()[0]!.sceneGraph;
     const observed = observeFirstReplayPart(doc);
@@ -695,7 +743,10 @@ describe('a large live write', () => {
   it('settles an accepted replay row before disposing its connection', async () => {
     const doc = await openDoc();
     const bytes = await largePeerInsert(doc);
-    const fetch = replayServer(bytes, { author: AGENT_FOR_USER_1, inline: false });
+    const fetch = replayServer(bytes, {
+      author: AGENT_FOR_USER_1,
+      inline: false,
+    });
     const { client, head, socket } = await connect(doc, fetch);
     const graph = doc.getPages()[0]!.sceneGraph;
     const observed = observeFirstReplayPart(doc);
@@ -733,7 +784,10 @@ describe('a large live write', () => {
   it('keeps access revoked when a kick arrives during an HTTP replay', async () => {
     const doc = await openDoc();
     const bytes = await largePeerInsert(doc);
-    const fetch = replayServer(bytes, { author: AGENT_FOR_USER_1, inline: false });
+    const fetch = replayServer(bytes, {
+      author: AGENT_FOR_USER_1,
+      inline: false,
+    });
     const { client, head, socket } = await connect(doc, fetch);
     const observed = observeFirstReplayPart(doc);
     try {
@@ -746,7 +800,9 @@ describe('a large live write', () => {
         reason: 'forbidden',
       });
       // The accepted row keeps integrating in its parts; the stop follows it.
-      expect(doc.getPages()[0]!.sceneGraph.getAllNodes().size).toBeLessThan(600);
+      expect(doc.getPages()[0]!.sceneGraph.getAllNodes().size).toBeLessThan(
+        600,
+      );
       await vi.waitFor(() =>
         expect(head.store.getSnapshot()).toMatchObject({
           serverSequence: 6,
@@ -763,7 +819,9 @@ describe('a large live write', () => {
 
   it('holds a late upload receipt until its HTTP replay has settled', async () => {
     const doc = await openDoc();
-    type Upload = NonNullable<WorkspaceRealtimeClientOptions['enqueueLargeUpdate']>;
+    type Upload = NonNullable<
+      WorkspaceRealtimeClientOptions['enqueueLargeUpdate']
+    >;
     const upload = deferred<Awaited<ReturnType<Upload>>>();
     const enqueueLargeUpdate = vi.fn<Upload>(() => upload.promise);
     let startReplay: (() => void) | undefined;
@@ -833,13 +891,20 @@ describe('a large live write', () => {
       const frame = { ...createNode('frame', {}), id: 'shared-frame' };
       page.sceneGraph.addNode(frame);
       for (let i = 0; i < 63; i += 1)
-        page.sceneGraph.addNode({ ...createNode('rect', {}), id: `child-${i}` }, frame.id);
+        page.sceneGraph.addNode(
+          { ...createNode('rect', {}), id: `child-${i}` },
+          frame.id,
+        );
     });
     const other = await openDoc('other-document');
     other.addPage('Same page ID', { id: page.id });
-    other.getPage(page.id)!.sceneGraph.addNode({ ...createNode('frame', {}), id: 'shared-frame' });
+    other
+      .getPage(page.id)!
+      .sceneGraph.addNode({ ...createNode('frame', {}), id: 'shared-frame' });
     const live = await connect(doc);
-    const peer = await WorkspaceDoc.createEphemeralFromSnapshot(doc.captureSnapshot());
+    const peer = await WorkspaceDoc.createEphemeralFromSnapshot(
+      doc.captureSnapshot(),
+    );
     docs.push(peer);
     const before = Y.encodeStateVector(peer.ydoc);
     peer.getPages()[0]!.sceneGraph.removeNode('shared-frame');
@@ -860,13 +925,19 @@ describe('a large live write', () => {
         binding: { isCurrent: () => true },
         getEngine: () => engine,
       } as unknown as CanvasSession;
-      releases.push(space.register({
-        descriptor: { viewId, paneId: viewId, resource: { kind: 'canvas', key: page.id } },
-        signal,
-        canvasSession: () => session,
-        commands: {},
-        release: () => {},
-      }));
+      releases.push(
+        space.register({
+          descriptor: {
+            viewId,
+            paneId: viewId,
+            resource: { kind: 'canvas', key: page.id },
+          },
+          signal,
+          canvasSession: () => session,
+          commands: {},
+          release: () => {},
+        }),
+      );
       return { session, engine, beginDeparture, end };
     };
     const main = view(other, 'main');
@@ -896,7 +967,9 @@ describe('a large live write', () => {
   it('integrates over several tasks, publishes its head at the end, and holds later frames behind it', async () => {
     const doc = await openDoc();
     const live = await connect(doc);
-    const peer = await WorkspaceDoc.createEphemeralFromSnapshot(doc.captureSnapshot());
+    const peer = await WorkspaceDoc.createEphemeralFromSnapshot(
+      doc.captureSnapshot(),
+    );
     const before = Y.encodeStateVector(peer.ydoc);
     peer.ydoc.transact(() => {
       const graph = peer.getPages()[0]!.sceneGraph;
@@ -910,7 +983,9 @@ describe('a large live write', () => {
     const big = Y.encodeStateAsUpdate(peer.ydoc, before);
     const afterBig = Y.encodeStateVector(peer.ydoc);
     peer.ydoc.transact(() => {
-      peer.getPages()[0]!.sceneGraph.addNode({ ...createNode('rect', {}), id: 'after' });
+      peer
+        .getPages()[0]!
+        .sceneGraph.addNode({ ...createNode('rect', {}), id: 'after' });
     }, 'peer');
     const next = Y.encodeStateAsUpdate(peer.ydoc, afterBig);
     await peer.destroy();
@@ -920,7 +995,9 @@ describe('a large live write', () => {
     const counts: number[] = [];
     const now = Date.now.bind(Date);
     let elapsed = 0;
-    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now() + elapsed);
+    const clock = vi
+      .spyOn(Date, 'now')
+      .mockImplementation(() => now() + elapsed);
     const stop = graph.subscribeAll(() => {
       counts.push(graph.getAllNodes().size);
       // Each successive part arrives beyond the normal history capture window.
@@ -929,7 +1006,9 @@ describe('a large live write', () => {
     try {
       const first = inlineHead(doc, big, AGENT_FOR_USER_1);
       live.socket.message(first);
-      live.socket.message(inlineHead(doc, next, AGENT_FOR_USER_1, 7, first.stateHash));
+      live.socket.message(
+        inlineHead(doc, next, AGENT_FOR_USER_1, 7, first.stateHash),
+      );
       expect(live.head.store.getSnapshot().serverSequence).toBe(5);
       await vi.waitFor(() =>
         expect(live.head.store.getSnapshot().serverSequence).toBe(7),
@@ -939,9 +1018,12 @@ describe('a large live write', () => {
       clock.mockRestore();
     }
     expect(counts.length).toBeGreaterThan(2);
-    for (let i = 0; i < 600; i += 1) expect(graph.getNode(`big-${i}`)).toBeDefined();
+    for (let i = 0; i < 600; i += 1)
+      expect(graph.getNode(`big-${i}`)).toBeDefined();
     expect(graph.getNode('after')).toBeDefined();
-    expect(live.socket.sent.map((v) => JSON.parse(v).kind)).not.toContain('resync');
+    expect(live.socket.sent.map((v) => JSON.parse(v).kind)).not.toContain(
+      'resync',
+    );
     expect(doc.undo.canUndo()).toBe(false);
     expect(live.socket.updateFrames()).toEqual([]);
     await live.client.dispose();
@@ -951,7 +1033,11 @@ describe('a large live write', () => {
 describe('a stop that waits for a parted write', () => {
   const kinds = (socket: FakeSocket) =>
     socket.sent.map((value) => (JSON.parse(value) as { kind: string }).kind);
-  const acceptedFrame = (doc: WorkspaceDoc, serverSeq: number, stateHash: string) => {
+  const acceptedFrame = (
+    doc: WorkspaceDoc,
+    serverSeq: number,
+    stateHash: string,
+  ) => {
     const stateVector = Y.encodeStateVector(doc.ydoc);
     return {
       kind: 'accepted',
@@ -1143,7 +1229,10 @@ describe('a stop that waits for a parted write', () => {
       expect(head.store.getSnapshot().serverSequence).toBe(6);
       await vi.waitFor(() => expect(kinds(socket)).toContain('hello'));
       const hello = socket.sent
-        .map((value) => JSON.parse(value) as { kind: string; stateVector?: string })
+        .map(
+          (value) =>
+            JSON.parse(value) as { kind: string; stateVector?: string },
+        )
         .find((message) => message.kind === 'hello')!;
       expect(hello.stateVector).toBe(toBase64(Y.encodeStateVector(doc.ydoc)));
       await reopened.dispose();

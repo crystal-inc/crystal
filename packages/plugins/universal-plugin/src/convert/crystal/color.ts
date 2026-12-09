@@ -11,7 +11,8 @@ const normalizeHex = (hex: string): string => {
   return h;
 };
 
-const channel = (hex: string, start: number): number => parseInt(hex.slice(start, start + 2), 16) / 255;
+const channel = (hex: string, start: number): number =>
+  parseInt(hex.slice(start, start + 2), 16) / 255;
 
 /**
  * Convert a CSS hex color to crystal's `CrystalRGBA` (every channel 0..1). Alpha
@@ -22,7 +23,8 @@ const channel = (hex: string, start: number): number => parseInt(hex.slice(start
  * shared {@link InvalidPaintError} on malformed input (regex from `src/paint.ts`).
  */
 export function hexToCrystalRGBA(hex: string): CrystalRGBA {
-  if (!isValidHex(hex)) throw new InvalidPaintError(`invalid hex color: "${hex}"`);
+  if (!isValidHex(hex))
+    throw new InvalidPaintError(`invalid hex color: "${hex}"`);
   const h = normalizeHex(hex);
   return {
     r: channel(h, 1),
@@ -33,7 +35,10 @@ export function hexToCrystalRGBA(hex: string): CrystalRGBA {
 }
 
 /** One 0..1 channel → a 2-digit lowercase hex byte. */
-const hexByte = (c: number): string => Math.round(c * 255).toString(16).padStart(2, '0');
+const hexByte = (c: number): string =>
+  Math.round(c * 255)
+    .toString(16)
+    .padStart(2, '0');
 
 /**
  * Inverse of {@link hexToCrystalRGBA}: a `CrystalRGBA` back to a CSS hex string.

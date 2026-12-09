@@ -1,4 +1,10 @@
-import { type Paint as NeutralPaint, imageFill, linearGradient, radialGradient, solid } from '../../paint';
+import {
+  type Paint as NeutralPaint,
+  imageFill,
+  linearGradient,
+  radialGradient,
+  solid,
+} from '../../paint';
 import type { CrystalPaint } from '../../backends/crystal/surface';
 import { Unavailable } from '../../errors';
 import { crystalRGBAToHex, hexToCrystalRGBA } from './color';
@@ -23,7 +29,10 @@ export function convertPaintToCrystal(paint: NeutralPaint): CrystalPaint {
       return {
         type: 'linear-gradient',
         angle: paint.angle,
-        stops: paint.stops.map((s) => ({ position: s.position, color: hexToCrystalRGBA(s.color) })),
+        stops: paint.stops.map((s) => ({
+          position: s.position,
+          color: hexToCrystalRGBA(s.color),
+        })),
         // crystal carries the full 2×3 transform natively — no down-projection.
         ...(paint.transform ? { transform: [...paint.transform] } : {}),
       };
@@ -32,7 +41,10 @@ export function convertPaintToCrystal(paint: NeutralPaint): CrystalPaint {
         type: 'radial-gradient',
         center: { ...paint.center },
         radius: { ...paint.radius },
-        stops: paint.stops.map((s) => ({ position: s.position, color: hexToCrystalRGBA(s.color) })),
+        stops: paint.stops.map((s) => ({
+          position: s.position,
+          color: hexToCrystalRGBA(s.color),
+        })),
         ...(paint.transform ? { transform: [...paint.transform] } : {}),
       };
     case 'image':
@@ -41,12 +53,20 @@ export function convertPaintToCrystal(paint: NeutralPaint): CrystalPaint {
         imageHash: paint.imageHash,
         scaleMode: paint.scaleMode,
         ...(paint.adjustments ? { adjustments: { ...paint.adjustments } } : {}),
-        ...(paint.cropTransform ? { cropTransform: [...paint.cropTransform] } : {}),
-        ...(paint.tileScale === undefined ? {} : { tileScale: paint.tileScale }),
+        ...(paint.cropTransform
+          ? { cropTransform: [...paint.cropTransform] }
+          : {}),
+        ...(paint.tileScale === undefined
+          ? {}
+          : { tileScale: paint.tileScale }),
       };
     default: {
       const _never: never = paint;
-      throw new Unavailable('node.fill', 'crystal', `unsupported paint type: ${JSON.stringify(_never)}`);
+      throw new Unavailable(
+        'node.fill',
+        'crystal',
+        `unsupported paint type: ${JSON.stringify(_never)}`,
+      );
     }
   }
 }
@@ -71,14 +91,20 @@ export function convertPaintToNeutral(gp: CrystalPaint): NeutralPaint {
     case 'linear-gradient':
       return linearGradient({
         angle: gp.angle,
-        stops: gp.stops.map((s) => ({ color: crystalRGBAToHex(s.color), position: s.position })),
+        stops: gp.stops.map((s) => ({
+          color: crystalRGBAToHex(s.color),
+          position: s.position,
+        })),
         ...(gp.transform ? { transform: [...gp.transform] } : {}),
       });
     case 'radial-gradient':
       return radialGradient({
         center: { ...gp.center },
         radius: { ...gp.radius },
-        stops: gp.stops.map((s) => ({ color: crystalRGBAToHex(s.color), position: s.position })),
+        stops: gp.stops.map((s) => ({
+          color: crystalRGBAToHex(s.color),
+          position: s.position,
+        })),
         ...(gp.transform ? { transform: [...gp.transform] } : {}),
       });
     case 'angular-gradient':
@@ -90,7 +116,11 @@ export function convertPaintToNeutral(gp: CrystalPaint): NeutralPaint {
       );
     case 'program':
       // The neutral SDK has no program paint; reading one is never silent.
-      throw new Unavailable('paint.toNeutral', 'crystal', 'neutral paint has no program representation');
+      throw new Unavailable(
+        'paint.toNeutral',
+        'crystal',
+        'neutral paint has no program representation',
+      );
     case 'image':
       return imageFill({
         imageHash: gp.imageHash,
@@ -101,7 +131,11 @@ export function convertPaintToNeutral(gp: CrystalPaint): NeutralPaint {
       });
     default: {
       const _never: never = gp;
-      throw new Unavailable('paint.toNeutral', 'crystal', `cannot read crystal paint type: ${JSON.stringify(_never)}`);
+      throw new Unavailable(
+        'paint.toNeutral',
+        'crystal',
+        `cannot read crystal paint type: ${JSON.stringify(_never)}`,
+      );
     }
   }
 }

@@ -42,7 +42,9 @@ describe('Component Set outlines under a large preview', () => {
           componentVariant: { coordinates: {} },
         });
       for (let i = 0; i < 400; i++)
-        add(`loose${i}`, null, { transform: { x: 3000 + i, y: 0, width: 1, height: 1 } });
+        add(`loose${i}`, null, {
+          transform: { x: 3000 + i, y: 0, width: 1, height: 1 },
+        });
     });
     const overrides = new Map<string, { transform: { x: number } }>();
     const presence = {

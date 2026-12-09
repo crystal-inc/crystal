@@ -103,7 +103,10 @@ it('applies an Effect to an inherited cross-page root row while preserving its s
       page.sceneGraph.getNode(sibling.id)!.components.effects,
     ).toBeUndefined();
     expect(
-      (source.sceneGraph.getNode(variant.id)!.components.effects!.effects[1]! as BuiltinEffect).radius,
+      (
+        source.sceneGraph.getNode(variant.id)!.components.effects!
+          .effects[1]! as BuiltinEffect
+      ).radius,
     ).toBe(4);
     const previewOwner = Symbol('inherited-effect-preview');
     doc.tokenStore

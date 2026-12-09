@@ -16,7 +16,9 @@ function fakeServer() {
   const assets = new Map<string, string>();
   const client = {
     list: vi.fn(async ({ workspaceId }: { workspaceId: string }) =>
-      [...records.values()].filter((record) => record.workspaceId === workspaceId),
+      [...records.values()].filter(
+        (record) => record.workspaceId === workspaceId,
+      ),
     ),
     readAsset: vi.fn(async ({ reference }: { reference: string }) => {
       const bytesBase64 = assets.get(reference);
@@ -73,13 +75,25 @@ describe('HostedPagePreviewRepository', () => {
       incomplete: false,
       renderedAt: 1,
     };
-    const list = vi.fn()
-      .mockResolvedValueOnce([{ workspaceId: id, pageId: 'page', preset: 'other' }])
+    const list = vi
+      .fn()
+      .mockResolvedValueOnce([
+        { workspaceId: id, pageId: 'page', preset: 'other' },
+      ])
       .mockResolvedValueOnce([foreign]);
-    const readAsset = vi.fn()
-      .mockResolvedValueOnce({ bytesBase64: 'not base64!', mimeType: 'image/jpeg' })
-      .mockRejectedValueOnce(Object.assign(new Error('not found'), { status: 404 }))
-      .mockResolvedValueOnce({ bytesBase64: '/9j/2Q==', mimeType: 'image/jpeg' });
+    const readAsset = vi
+      .fn()
+      .mockResolvedValueOnce({
+        bytesBase64: 'not base64!',
+        mimeType: 'image/jpeg',
+      })
+      .mockRejectedValueOnce(
+        Object.assign(new Error('not found'), { status: 404 }),
+      )
+      .mockResolvedValueOnce({
+        bytesBase64: '/9j/2Q==',
+        mimeType: 'image/jpeg',
+      });
     const reader = new HostedPagePreviewRepository(
       { list, readAsset },
       { assertActive: () => {} },
@@ -88,7 +102,10 @@ describe('HostedPagePreviewRepository', () => {
     const otherRequested = 'requested-other' as WorkspaceId;
     expect(await reader.list(id)).toEqual([]);
     expect(await reader.list(otherRequested)).toEqual([]);
-    expect(list.mock.calls).toEqual([[{ workspaceId: id }], [{ workspaceId: otherRequested }]]);
+    expect(list.mock.calls).toEqual([
+      [{ workspaceId: id }],
+      [{ workspaceId: otherRequested }],
+    ]);
     expect(await reader.readAsset('bad')).toBeNull();
     expect(await reader.readAsset('gone')).toBeNull();
     expect(await reader.readAsset('ref')).toEqual({

@@ -58,7 +58,11 @@ export class ByteWriter {
 
   f64(value: number): void {
     this.ensure(8);
-    new DataView(this.bytes.buffer, this.bytes.byteOffset).setFloat64(this.length, value, true);
+    new DataView(this.bytes.buffer, this.bytes.byteOffset).setFloat64(
+      this.length,
+      value,
+      true,
+    );
     this.length += 8;
   }
 
@@ -71,7 +75,10 @@ export class ByteWriter {
   /** UTF-8 of a WELL-FORMED string. */
   utf8(text: string): number {
     this.ensure(text.length * 3);
-    const { written } = ENCODER.encodeInto(text, this.bytes.subarray(this.length));
+    const { written } = ENCODER.encodeInto(
+      text,
+      this.bytes.subarray(this.length),
+    );
     this.length += written;
     return written;
   }
@@ -134,7 +141,10 @@ export class ByteReader {
 
   f64(): number {
     if (this.at + 8 > this.end) this.fail('truncated');
-    const value = new DataView(this.bytes.buffer, this.bytes.byteOffset).getFloat64(this.at, true);
+    const value = new DataView(
+      this.bytes.buffer,
+      this.bytes.byteOffset,
+    ).getFloat64(this.at, true);
     this.at += 8;
     return value;
   }
@@ -181,7 +191,10 @@ function sharedPrefix(a: string, b: string): number {
  * the string before it and stores only the rest — ids, keys and fractional
  * indices of neighbouring entities share long prefixes.
  */
-export function writeStringBlock(writer: ByteWriter, strings: readonly string[]): void {
+export function writeStringBlock(
+  writer: ByteWriter,
+  strings: readonly string[],
+): void {
   writer.varint(strings.length);
   const raw: string[] = [];
   const parts: string[] = [];
@@ -211,7 +224,10 @@ export function writeStringBlock(writer: ByteWriter, strings: readonly string[])
   }
 }
 
-export function readStringBlock(reader: ByteReader, maxCount: number): string[] {
+export function readStringBlock(
+  reader: ByteReader,
+  maxCount: number,
+): string[] {
   const count = reader.varint();
   if (count > maxCount) reader.fail('string count');
   const prefixes = new Array<number>(count);
@@ -254,7 +270,9 @@ export function readStringBlock(reader: ByteReader, maxCount: number): string[] 
       if (prefix !== 0) reader.fail('raw string prefix');
       text = '';
       for (let j = 0; j < length; j++, rawAt += 2)
-        text += String.fromCharCode(rawBytes[rawAt]! | (rawBytes[rawAt + 1]! << 8));
+        text += String.fromCharCode(
+          rawBytes[rawAt]! | (rawBytes[rawAt + 1]! << 8),
+        );
     }
     out[i] = text;
     previous = text;

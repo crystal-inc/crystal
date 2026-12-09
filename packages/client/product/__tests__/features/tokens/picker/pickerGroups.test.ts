@@ -19,8 +19,14 @@ const SETS = [
 ];
 const CONTEXT = new Map<string, Token>([
   ['size.md', token('size.md', 'core', { type: 'sizing', source: '120' })],
-  ['size.(x).LG', token('size.(x).LG', 'late', { type: 'sizing', source: '240' })],
-  ['brand.primary', token('brand.primary', 'core', { type: 'color', source: '#3366ff' })],
+  [
+    'size.(x).LG',
+    token('size.(x).LG', 'late', { type: 'sizing', source: '240' }),
+  ],
+  [
+    'brand.primary',
+    token('brand.primary', 'core', { type: 'color', source: '#3366ff' }),
+  ],
   ['size.ref', token('size.ref', 'core', { type: 'sizing', source: '8' })],
   [
     'type.heading',
@@ -36,10 +42,18 @@ const CONTEXT = new Map<string, Token>([
     }),
   ],
 ]);
-const ENABLED = new Set(['size.md', 'size.(x).LG', 'brand.primary', 'type.heading']);
+const ENABLED = new Set([
+  'size.md',
+  'size.(x).LG',
+  'brand.primary',
+  'type.heading',
+]);
 
 function paths(groups: ReturnType<typeof buildPickerGroups>) {
-  return groups.map((group) => [group.setName, group.tokens.map((entry) => entry.path)]);
+  return groups.map((group) => [
+    group.setName,
+    group.tokens.map((entry) => entry.path),
+  ]);
 }
 
 describe('buildPickerGroups', () => {

@@ -77,8 +77,7 @@ export function resolveExportChannelTarget(
   if (!target) return null;
   return {
     target,
-    contentsOnly:
-      target.kind === 'slice-region' ? false : target.contentsOnly,
+    contentsOnly: target.kind === 'slice-region' ? false : target.contentsOnly,
     ...(includePixelBounds
       ? { bounds: { width: target.width, height: target.height } }
       : {}),

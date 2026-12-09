@@ -73,36 +73,44 @@ describe('selected Auto Layout child context', () => {
       collectAutoLayoutCanvasChrome({ context: ctx, pointer: null });
     try {
       ctx.state.setHovered(parentTarget);
-      expect(resolveAutoLayoutCanvasState(ctx, pointer)?.childQuads).toHaveLength(
-        1,
-      );
+      expect(
+        resolveAutoLayoutCanvasState(ctx, pointer)?.childQuads,
+      ).toHaveLength(1);
       ctx.state.select([childTarget]);
-      expect(chrome().marks.some(({ kind }) => kind === 'content-dash')).toBe(true);
+      expect(chrome().marks.some(({ kind }) => kind === 'content-dash')).toBe(
+        true,
+      );
 
       const childDeparture = harness.staging.beginDeparture({
         pageId: 'page',
         rootIds: [child.id],
       });
-      expect(chrome().marks.some(({ kind }) => kind === 'content-dash')).toBe(false);
+      expect(chrome().marks.some(({ kind }) => kind === 'content-dash')).toBe(
+        false,
+      );
       ctx.state.select([]);
       ctx.state.setHovered(parentTarget);
-      expect(resolveAutoLayoutCanvasState(ctx, pointer)?.childQuads).toHaveLength(
-        0,
-      );
+      expect(
+        resolveAutoLayoutCanvasState(ctx, pointer)?.childQuads,
+      ).toHaveLength(0);
       childDeparture.end();
-      expect(resolveAutoLayoutCanvasState(ctx, pointer)?.childQuads).toHaveLength(
-        1,
-      );
+      expect(
+        resolveAutoLayoutCanvasState(ctx, pointer)?.childQuads,
+      ).toHaveLength(1);
 
       ctx.state.select([parentTarget]);
-      expect(resolveAutoLayoutCanvasState(ctx, pointer)?.frameId).toBe(parent.id);
+      expect(resolveAutoLayoutCanvasState(ctx, pointer)?.frameId).toBe(
+        parent.id,
+      );
       const parentDeparture = harness.staging.beginDeparture({
         pageId: 'page',
         rootIds: [parent.id],
       });
       expect(resolveAutoLayoutCanvasState(ctx, pointer)).toBeNull();
       parentDeparture.end();
-      expect(resolveAutoLayoutCanvasState(ctx, pointer)?.frameId).toBe(parent.id);
+      expect(resolveAutoLayoutCanvasState(ctx, pointer)?.frameId).toBe(
+        parent.id,
+      );
     } finally {
       harness.dispose();
     }
@@ -1032,7 +1040,9 @@ describe('Auto Layout hovered child boundaries', () => {
 
     expect(resolveAutoLayoutCanvasState(ctx, { x: 500, y: 250 })).toBeNull();
     expect(childReads).not.toHaveBeenCalledWith(frame.id);
-    expect(resolveAutoLayoutCanvasState(ctx, { x: 150, y: 80 })?.frameId).toBe(frame.id);
+    expect(resolveAutoLayoutCanvasState(ctx, { x: 150, y: 80 })?.frameId).toBe(
+      frame.id,
+    );
   });
 
   it('outlines visible and absolute children from committed and live transforms', () => {
@@ -1168,7 +1178,8 @@ describe('Auto Layout hovered child boundaries', () => {
       },
     });
     expect(graph.getVersion()).toBe(version);
-    expect(resolveAutoLayoutCanvasState(ctx, pointer)?.geometry.paddingBands)
-      .not.toEqual(before?.geometry.paddingBands);
+    expect(
+      resolveAutoLayoutCanvasState(ctx, pointer)?.geometry.paddingBands,
+    ).not.toEqual(before?.geometry.paddingBands);
   });
 });

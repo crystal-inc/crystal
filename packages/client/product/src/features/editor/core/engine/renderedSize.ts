@@ -17,16 +17,22 @@
  */
 
 /** A node's measured CONTENT size (physical px), or `undefined` if unavailable. */
-export type MeasuredSizeProvider = (id: string) => { width: number; height: number } | undefined;
+export type MeasuredSizeProvider = (
+  id: string,
+) => { width: number; height: number } | undefined;
 
 let provider: MeasuredSizeProvider | null = null;
 
 /** Canvas-engine mount publishes the renderer's measured-size accessor here. */
-export function setMeasuredSizeProvider(next: MeasuredSizeProvider | null): void {
+export function setMeasuredSizeProvider(
+  next: MeasuredSizeProvider | null,
+): void {
   provider = next;
 }
 
 /** Surface read calls this; `undefined` when no renderer is mounted. */
-export function getMeasuredSize(id: string): { width: number; height: number } | undefined {
+export function getMeasuredSize(
+  id: string,
+): { width: number; height: number } | undefined {
   return provider?.(id);
 }

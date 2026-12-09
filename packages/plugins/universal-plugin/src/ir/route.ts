@@ -1,10 +1,18 @@
-import { type CornerRadius, type NodeId, type Operation, type OperationKind } from './operation';
+import {
+  type CornerRadius,
+  type NodeId,
+  type Operation,
+  type OperationKind,
+} from './operation';
 import type { Paint } from '../paint';
 import type { Stroke } from '../stroke';
 import type { Effect } from '../effect';
 import type { Constraints } from '../constraints';
 import type { LayoutGrid } from '../layoutGrid';
-import { descriptorForConfigField, type OpKind } from '../capabilities/descriptor';
+import {
+  descriptorForConfigField,
+  type OpKind,
+} from '../capabilities/descriptor';
 
 /**
  * Compile-time-total routing ledger. `internal` means the IR variant exists but
@@ -33,7 +41,10 @@ export const OPERATION_ROUTE_KINDS = {
   'set-layout-grids': 'config',
   'set-component-property': 'direct',
   remove: 'direct',
-} as const satisfies Record<OperationKind, 'create' | 'config' | 'direct' | 'internal'>;
+} as const satisfies Record<
+  OperationKind,
+  'create' | 'config' | 'direct' | 'internal'
+>;
 
 type ConfigOpKind = Exclude<
   OpKind,
@@ -57,20 +68,51 @@ function isConfigOpKind(op: OpKind): op is ConfigOpKind {
 }
 
 const CONFIG_OPERATION_FACTORIES = {
-  'set-fills': (ref: NodeId, value: unknown): Operation => ({ kind: 'set-fills', ref, value: value as Paint[] }),
-  'set-strokes': (ref: NodeId, value: unknown): Operation => ({ kind: 'set-strokes', ref, value: value as Stroke[] }),
-  'set-effects': (ref: NodeId, value: unknown): Operation => ({ kind: 'set-effects', ref, value: value as Effect[] }),
-  'set-text': (ref: NodeId, value: unknown): Operation => ({ kind: 'set-text', ref, characters: value as string }),
-  'set-corner': (ref: NodeId, value: unknown): Operation => ({ kind: 'set-corner', ref, value: value as CornerRadius }),
-  'set-constraints': (ref: NodeId, value: unknown): Operation => ({ kind: 'set-constraints', ref, value: value as Constraints }),
-  'set-layout-grids': (ref: NodeId, value: unknown): Operation => ({ kind: 'set-layout-grids', ref, value: value as LayoutGrid[] }),
+  'set-fills': (ref: NodeId, value: unknown): Operation => ({
+    kind: 'set-fills',
+    ref,
+    value: value as Paint[],
+  }),
+  'set-strokes': (ref: NodeId, value: unknown): Operation => ({
+    kind: 'set-strokes',
+    ref,
+    value: value as Stroke[],
+  }),
+  'set-effects': (ref: NodeId, value: unknown): Operation => ({
+    kind: 'set-effects',
+    ref,
+    value: value as Effect[],
+  }),
+  'set-text': (ref: NodeId, value: unknown): Operation => ({
+    kind: 'set-text',
+    ref,
+    characters: value as string,
+  }),
+  'set-corner': (ref: NodeId, value: unknown): Operation => ({
+    kind: 'set-corner',
+    ref,
+    value: value as CornerRadius,
+  }),
+  'set-constraints': (ref: NodeId, value: unknown): Operation => ({
+    kind: 'set-constraints',
+    ref,
+    value: value as Constraints,
+  }),
+  'set-layout-grids': (ref: NodeId, value: unknown): Operation => ({
+    kind: 'set-layout-grids',
+    ref,
+    value: value as LayoutGrid[],
+  }),
   'set-scalar': (ref: NodeId, value: unknown, field: string): Operation => ({
     kind: 'set-scalar',
     ref,
     prop: field,
     value: value as number | string | boolean,
   }),
-} satisfies Record<ConfigOpKind, (ref: NodeId, value: unknown, field: string) => Operation>;
+} satisfies Record<
+  ConfigOpKind,
+  (ref: NodeId, value: unknown, field: string) => Operation
+>;
 
 /** Thrown when a create-config / staged field can't be mapped to an operation — never silent. */
 export class InvalidConfigFieldError extends Error {
@@ -96,14 +138,24 @@ export class InvalidConfigFieldError extends Error {
  * direct-only operation that cannot be staged as create config, throws rather
  * than disappearing silently.
  */
-export function routeSetOp(field: string, ref: NodeId, value: unknown): Operation {
+export function routeSetOp(
+  field: string,
+  ref: NodeId,
+  value: unknown,
+): Operation {
   const descriptor = descriptorForConfigField(field);
   if (!descriptor || descriptor.route !== 'operation') {
-    throw new InvalidConfigFieldError(field, 'no operation capability descriptor row maps it');
+    throw new InvalidConfigFieldError(
+      field,
+      'no operation capability descriptor row maps it',
+    );
   }
   const op = descriptor.op;
   if (!isConfigOpKind(op)) {
-    throw new InvalidConfigFieldError(field, `op "${op}" is not a create-config operation`);
+    throw new InvalidConfigFieldError(
+      field,
+      `op "${op}" is not a create-config operation`,
+    );
   }
   return CONFIG_OPERATION_FACTORIES[op](ref, value, field);
 }
@@ -117,20 +169,42 @@ export function routeSetOp(field: string, ref: NodeId, value: unknown): Operatio
  * recorder — the same single-op-construction discipline `routeSetOp` gives the
  * field path.
  */
-export function componentPropertyOp(ref: NodeId, defId: string, value: string | boolean): Operation {
+export function componentPropertyOp(
+  ref: NodeId,
+  defId: string,
+  value: string | boolean,
+): Operation {
   return { kind: 'set-component-property', ref, defId, value };
 }
 
-export function privatePluginDataOp(ref: NodeId, key: string, value: string): Operation {
+export function privatePluginDataOp(
+  ref: NodeId,
+  key: string,
+  value: string,
+): Operation {
   return { kind: 'set-private-plugin-data', ref, key, value };
 }
 
-export function sharedPluginDataOp(ref: NodeId, namespace: string, key: string, value: string): Operation {
+export function sharedPluginDataOp(
+  ref: NodeId,
+  namespace: string,
+  key: string,
+  value: string,
+): Operation {
   return { kind: 'set-shared-plugin-data', ref, namespace, key, value };
 }
 
-export function placeNodeOp(ref: NodeId, parent: NodeId | null, index?: number): Operation {
-  return { kind: 'place-node', ref, parent, ...(index === undefined ? {} : { index }) };
+export function placeNodeOp(
+  ref: NodeId,
+  parent: NodeId | null,
+  index?: number,
+): Operation {
+  return {
+    kind: 'place-node',
+    ref,
+    parent,
+    ...(index === undefined ? {} : { index }),
+  };
 }
 
 export function removeNodeOp(ref: NodeId): Operation {
@@ -143,7 +217,13 @@ export function groupNodesOp(
   parent: NodeId | null,
   index?: number,
 ): Operation {
-  return { kind: 'group', ref, nodes, parent, ...(index === undefined ? {} : { index }) };
+  return {
+    kind: 'group',
+    ref,
+    nodes,
+    parent,
+    ...(index === undefined ? {} : { index }),
+  };
 }
 
 export function ungroupNodeOp(ref: NodeId): Operation {

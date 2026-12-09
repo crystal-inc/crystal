@@ -34,12 +34,17 @@ export interface StaleDocumentCacheDeps {
   /** The current session's key for a document opened directly (no share link). */
   readonly currentCacheKey: (workspaceId: string) => string;
   readonly hasPendingForWorkspace: (workspaceId: string) => Promise<boolean>;
-  readonly deleteIfUnused?: (dbName: string) => Promise<WorkspaceDatabaseDeletion>;
+  readonly deleteIfUnused?: (
+    dbName: string,
+  ) => Promise<WorkspaceDatabaseDeletion>;
 }
 
 export interface StaleDocumentCacheReport {
   readonly deleted: readonly string[];
-  readonly kept: readonly { readonly dbName: string; readonly reason: string }[];
+  readonly kept: readonly {
+    readonly dbName: string;
+    readonly reason: string;
+  }[];
 }
 
 const sameOwner = (left: DocumentCacheOwner, right: DocumentCacheOwner) =>

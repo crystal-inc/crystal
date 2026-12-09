@@ -21,7 +21,11 @@ export type FontWorkerRequest =
 
 /** Worker → main thread. `limit` marks a `CaptureLimitError`; any other failure is "no font". */
 export type FontWorkerReply =
-  | { readonly id: number; readonly ok: true; readonly font: NormalizedFont | null }
+  | {
+      readonly id: number;
+      readonly ok: true;
+      readonly font: NormalizedFont | null;
+    }
   | { readonly id: number; readonly ok: false; readonly limit: boolean };
 
 /** The part of `Worker` the client uses, so tests can stand in for it. */
@@ -87,7 +91,11 @@ export function createWorkerFontNormalizer(
     let member = pool.find((candidate) => candidate.inFlight === 0);
     if (!member && pool.length < size) {
       member = {
-        normalize: createSingleWorkerFontNormalizer(createWorker, loadWasm, options),
+        normalize: createSingleWorkerFontNormalizer(
+          createWorker,
+          loadWasm,
+          options,
+        ),
         inFlight: 0,
       };
       pool.push(member);
@@ -153,8 +161,7 @@ function createSingleWorkerFontNormalizer(
 
   const settleIdle = () => {
     clearTimeout(idleTimer);
-    if (!running && queue.length === 0)
-      idleTimer = setTimeout(retire, idleMs);
+    if (!running && queue.length === 0) idleTimer = setTimeout(retire, idleMs);
   };
 
   const ensureWorker = (): FontWorkerLike => {
@@ -170,7 +177,9 @@ function createSingleWorkerFontNormalizer(
       else if (data.limit && !job.settled) {
         job.settled = true;
         clearTimeout(job.timer);
-        job.reject(new CaptureLimitError('source font exceeds its byte budget'));
+        job.reject(
+          new CaptureLimitError('source font exceeds its byte budget'),
+        );
       } else answer(job, null);
       pump();
     };
@@ -252,7 +261,14 @@ function createSingleWorkerFontNormalizer(
     if (signal?.aborted) return Promise.resolve(null);
     clearTimeout(idleTimer);
     return new Promise<NormalizedFont | null>((resolve, reject) => {
-      const job: Job = { bytes, request, signal, resolve, reject, settled: false };
+      const job: Job = {
+        bytes,
+        request,
+        signal,
+        resolve,
+        reject,
+        settled: false,
+      };
       signal?.addEventListener(
         'abort',
         () => {

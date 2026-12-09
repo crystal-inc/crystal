@@ -139,7 +139,12 @@ describe('canvas trace diagnostic execution', () => {
     let measuredEncodedBytes = 0;
     const calls: string[] = [];
     const teardowns: string[] = [];
-    const recorderCalls = { constructed: 0, started: 0, recorded: 0, stopped: 0 };
+    const recorderCalls = {
+      constructed: 0,
+      started: 0,
+      recorded: 0,
+      stopped: 0,
+    };
 
     const result = await runCanvasTraceDiagnostic({
       caseIds: ['alpha', 'beta'],
@@ -163,7 +168,8 @@ describe('canvas trace diagnostic execution', () => {
           ...options,
           encodeRecord(record) {
             const encoded = options.encodeRecord(record);
-            if (phase === 'measured') measuredEncodedBytes += encoded.byteLength;
+            if (phase === 'measured')
+              measuredEncodedBytes += encoded.byteLength;
             return encoded;
           },
         });
@@ -198,7 +204,12 @@ describe('canvas trace diagnostic execution', () => {
       'warmup:0:1:beta:light',
     ]);
     expect(teardowns).toEqual(calls);
-    expect(recorderCalls).toEqual({ constructed: 9, started: 9, recorded: 36, stopped: 9 });
+    expect(recorderCalls).toEqual({
+      constructed: 9,
+      started: 9,
+      recorded: 36,
+      stopped: 9,
+    });
     expect(result.warmupSweeps).toHaveLength(1);
     expect(result.sweeps).toHaveLength(8);
     expect(result.measuredSweepCount).toBe(8);
@@ -209,13 +220,20 @@ describe('canvas trace diagnostic execution', () => {
     });
 
     const measured = result.sweeps.flatMap(({ pairs }) => pairs);
-    expect(measured.map(({ off, light }) => [off.durationMs, light.durationMs]))
-      .toEqual(Array.from({ length: 16 }, () => [10, 22]));
-    expect(measured.every(({ light }) => light.profilerEncodedBytes > 0)).toBe(true);
-    expect(result.profiler).toEqual({ encodedBytes: measuredEncodedBytes, drops: 0 });
+    expect(
+      measured.map(({ off, light }) => [off.durationMs, light.durationMs]),
+    ).toEqual(Array.from({ length: 16 }, () => [10, 22]));
+    expect(measured.every(({ light }) => light.profilerEncodedBytes > 0)).toBe(
+      true,
+    );
+    expect(result.profiler).toEqual({
+      encodedBytes: measuredEncodedBytes,
+      drops: 0,
+    });
 
     for (const caseId of result.caseIds) {
-      const orders = measured.filter((value) => value.caseId === caseId)
+      const orders = measured
+        .filter((value) => value.caseId === caseId)
         .map((value) => value.executionOrder);
       expect(orders.filter(([first]) => first === 'off')).toHaveLength(4);
       expect(orders.filter(([first]) => first === 'light')).toHaveLength(4);
@@ -325,7 +343,6 @@ describe('canvas trace diagnostic execution', () => {
       }),
     ).rejects.toThrow(/clock.*monotonic/i);
   });
-
 });
 
 describe('canvas trace diagnostic statistics', () => {

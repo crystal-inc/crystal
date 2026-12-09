@@ -58,10 +58,30 @@ export function storableTransform(): fc.Arbitrary<TransformComponent> {
   return fc.record({
     x: fc.double({ min: -500, max: 500, noNaN: true, noDefaultInfinity: true }),
     y: fc.double({ min: -500, max: 500, noNaN: true, noDefaultInfinity: true }),
-    width: fc.double({ min: 1, max: 400, noNaN: true, noDefaultInfinity: true }),
-    height: fc.double({ min: 1, max: 400, noNaN: true, noDefaultInfinity: true }),
-    rotation: fc.double({ min: -180, max: 180, noNaN: true, noDefaultInfinity: true }),
-    skew: fc.double({ min: -40, max: 40, noNaN: true, noDefaultInfinity: true }),
+    width: fc.double({
+      min: 1,
+      max: 400,
+      noNaN: true,
+      noDefaultInfinity: true,
+    }),
+    height: fc.double({
+      min: 1,
+      max: 400,
+      noNaN: true,
+      noDefaultInfinity: true,
+    }),
+    rotation: fc.double({
+      min: -180,
+      max: 180,
+      noNaN: true,
+      noDefaultInfinity: true,
+    }),
+    skew: fc.double({
+      min: -40,
+      max: 40,
+      noNaN: true,
+      noDefaultInfinity: true,
+    }),
     flipHorizontal: fc.boolean(),
   });
 }
@@ -86,7 +106,12 @@ export function finitePersistableTransform(): fc.Arbitrary<TransformComponent> {
     }),
     // Keeping well clear of the singular boundary makes every generated value
     // persistable by construction and leaves useful room for shrinking.
-    skew: fc.double({ min: -75, max: 75, noNaN: true, noDefaultInfinity: true }),
+    skew: fc.double({
+      min: -75,
+      max: 75,
+      noNaN: true,
+      noDefaultInfinity: true,
+    }),
     flipHorizontal: fc.boolean(),
   });
 }
@@ -119,22 +144,34 @@ const asymmetricMember = fc
     skew: nonZeroSigned(0.5, 55),
     flipHorizontal: fc.boolean(),
   })
-  .map(({ xJitter, yJitter, width, aspectDelta, rotationBase, skew, flipHorizontal }) => ({
-    xJitter,
-    yJitter,
-    transform: {
-      x: 0,
-      y: 0,
+  .map(
+    ({
+      xJitter,
+      yJitter,
       width,
-      height: width + aspectDelta,
-      rotation: rotationBase + 0.375,
+      aspectDelta,
+      rotationBase,
       skew,
       flipHorizontal,
-    } satisfies TransformComponent,
-  }));
+    }) => ({
+      xJitter,
+      yJitter,
+      transform: {
+        x: 0,
+        y: 0,
+        width,
+        height: width + aspectDelta,
+        rotation: rotationBase + 0.375,
+        skew,
+        flipHorizontal,
+      } satisfies TransformComponent,
+    }),
+  );
 
 /** Asymmetric 1–6 member bodies with guaranteed distinct, lopsided centres. */
-export function asymmetricScopeMembers(): fc.Arbitrary<readonly TransformComponent[]> {
+export function asymmetricScopeMembers(): fc.Arbitrary<
+  readonly TransformComponent[]
+> {
   return fc
     .array(asymmetricMember, { minLength: 1, maxLength: 6 })
     .map((members) =>
@@ -211,8 +248,18 @@ export function scaleAboutPoint(): fc.Arbitrary<Affine2D> {
     );
   return fc
     .record({
-      fixedX: fc.double({ min: -600, max: 600, noNaN: true, noDefaultInfinity: true }),
-      fixedY: fc.double({ min: -600, max: 600, noNaN: true, noDefaultInfinity: true }),
+      fixedX: fc.double({
+        min: -600,
+        max: 600,
+        noNaN: true,
+        noDefaultInfinity: true,
+      }),
+      fixedY: fc.double({
+        min: -600,
+        max: 600,
+        noNaN: true,
+        noDefaultInfinity: true,
+      }),
       sx: factor,
       sy: factor,
     })

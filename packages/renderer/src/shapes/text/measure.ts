@@ -95,8 +95,9 @@ export function applyTextCase(text: string, textCase: string): string {
     // non-ASCII word-initials (ż, ą, Greek, Cyrillic…) stayed lowercase; match
     // a letter at the start or after a non-(letter/number/underscore) boundary
     // with `\p{L}` + the `u` flag instead.
-    return text.replace(/(^|[^\p{L}\p{N}_])(\p{L})/gu, (_m, boundary, letter) =>
-      boundary + (letter as string).toUpperCase(),
+    return text.replace(
+      /(^|[^\p{L}\p{N}_])(\p{L})/gu,
+      (_m, boundary, letter) => boundary + (letter as string).toUpperCase(),
     );
   }
   return text;
@@ -141,7 +142,8 @@ let measureCtx: TextMeasureContext | null = null;
  */
 export function getMeasureContext(): TextMeasureContext {
   if (measureCtx) return measureCtx;
-  let ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null = null;
+  let ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null =
+    null;
   if (typeof OffscreenCanvas !== 'undefined') {
     measureCanvas = new OffscreenCanvas(1, 1);
     ctx = measureCanvas.getContext('2d');
@@ -210,7 +212,8 @@ export function approximateGraphemeAdvances(
   let prev = 0;
   let cumWidth = 0;
   for (let g = 0; g < graphemeStarts.length; g++) {
-    const end = g + 1 < graphemeStarts.length ? graphemeStarts[g + 1]! : text.length;
+    const end =
+      g + 1 < graphemeStarts.length ? graphemeStarts[g + 1]! : text.length;
     const segWidth = ctx.measureText(text.slice(prev, end)).width;
     cumWidth += segWidth + (g > 0 ? letterSpacing : 0);
     glyphAdvances.push(cumWidth);

@@ -14,17 +14,27 @@ describe('<LastingToast>', () => {
     const view = render(
       <>
         <Toaster />
-        <LastingToast id='status' message='View only.' options={{ placement: 'canvas' }} />
+        <LastingToast
+          id='status'
+          message='View only.'
+          options={{ placement: 'canvas' }}
+        />
       </>,
     );
     await waitFor(() =>
-      expect(getToastsSnapshot().map((t) => [t.message, t.placement])).toEqual([['View only.', 'app']]),
+      expect(getToastsSnapshot().map((t) => [t.message, t.placement])).toEqual([
+        ['View only.', 'app'],
+      ]),
     );
     view.rerender(
       <>
         <Toaster />
         <CanvasToaster />
-        <LastingToast id='status' message='View only.' options={{ placement: 'canvas' }} />
+        <LastingToast
+          id='status'
+          message='View only.'
+          options={{ placement: 'canvas' }}
+        />
       </>,
     );
     await waitFor(() =>

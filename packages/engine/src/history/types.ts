@@ -130,7 +130,11 @@ export interface HistoryTarget {
   ): EntityInstance | null | Unresolved;
   /** Is `current` the incarnation `recorded` names (directly or because the
    * store has since restored `recorded` as `current`)? */
-  sameInstance(current: EntityInstance, recorded: EntityInstance, entity: HistoryEntityPath): boolean;
+  sameInstance(
+    current: EntityInstance,
+    recorded: EntityInstance,
+    entity: HistoryEntityPath,
+  ): boolean;
   removeInstance(entity: HistoryEntityPath): void;
   /** Restore removed incarnations; true when anything changed. */
   restoreInstances(restores: readonly InstanceRestore[]): boolean;
@@ -153,7 +157,12 @@ export function entityPathKey(path: HistoryEntityPath): string {
 /** Structural equality for history values (JSON data and byte arrays). */
 export function historyValuesEqual(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
-  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null)
+  if (
+    typeof a !== 'object' ||
+    typeof b !== 'object' ||
+    a === null ||
+    b === null
+  )
     return false;
   if (a instanceof Uint8Array || b instanceof Uint8Array) {
     if (!(a instanceof Uint8Array) || !(b instanceof Uint8Array)) return false;

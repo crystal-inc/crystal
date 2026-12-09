@@ -41,7 +41,9 @@ function numberSet(id: string, count: number, offset: number): TokenSet {
 }
 
 async function largeDoc() {
-  const doc = await WorkspaceTesting.open({ workspaceId: `token-propagation-${Math.random()}` });
+  const doc = await WorkspaceTesting.open({
+    workspaceId: `token-propagation-${Math.random()}`,
+  });
   doc.tokenStore.addSet(numberSet('space', TOKENS, 1));
   doc.tokenStore.addSet(numberSet('extra', 2, 1000));
   const graph = doc.getPages()[0]!.sceneGraph;
@@ -97,22 +99,31 @@ describe.runIf(ENABLED)('token propagation cost', () => {
     };
 
     doc.tokenThemeStore.createGroup({ id: 'scheme', name: 'Scheme' });
-    for (const [id, extra] of [['light', 'enabled'], ['dark', 'reference-only']] as const) {
+    for (const [id, extra] of [
+      ['light', 'enabled'],
+      ['dark', 'reference-only'],
+    ] as const) {
       doc.tokenThemeStore.createTokenTheme({
         id,
         name: id,
         groupId: 'scheme',
-        sets: [{ setId: 'space', status: 'enabled' }, { setId: 'extra', status: extra }],
+        sets: [
+          { setId: 'space', status: 'enabled' },
+          { setId: 'extra', status: extra },
+        ],
       });
     }
     doc.tokenThemeStore.selectTokenTheme('scheme', 'light');
     let theme: 'light' | 'dark' = 'dark';
-    await measure('switch theme changing a 2-token set (context)', (mutation) => {
-      const before = captureValueSourceResolutions(doc);
-      mutation.tokens().setActiveTokenTheme('scheme', theme);
-      theme = theme === 'light' ? 'dark' : 'light';
-      return propagateChangedValueSources(doc, mutation, before);
-    });
+    await measure(
+      'switch theme changing a 2-token set (context)',
+      (mutation) => {
+        const before = captureValueSourceResolutions(doc);
+        mutation.tokens().setActiveTokenTheme('scheme', theme);
+        theme = theme === 'light' ? 'dark' : 'light';
+        return propagateChangedValueSources(doc, mutation, before);
+      },
+    );
     let status: 'enabled' | 'reference-only' = 'reference-only';
     await measure('set status of a 2-token set (context)', (mutation) => {
       const before = captureValueSourceResolutions(doc);
@@ -124,12 +135,16 @@ describe.runIf(ENABLED)('token propagation cost', () => {
     await measure('reorder sets (context)', (mutation) => {
       const before = captureValueSourceResolutions(doc);
       flip = !flip;
-      mutation.tokens().reorderSets(flip ? ['extra', 'space'] : ['space', 'extra']);
+      mutation
+        .tokens()
+        .reorderSets(flip ? ['extra', 'space'] : ['space', 'extra']);
       return propagateChangedValueSources(doc, mutation, before);
     });
     await measure('reorder sets (all)', (mutation) => {
       flip = !flip;
-      mutation.tokens().reorderSets(flip ? ['extra', 'space'] : ['space', 'extra']);
+      mutation
+        .tokens()
+        .reorderSets(flip ? ['extra', 'space'] : ['space', 'extra']);
       return propagateAllValueSources(doc, mutation);
     });
     console.log(`TOKEN_PROPAGATION_RESULT ${JSON.stringify(report)}`);

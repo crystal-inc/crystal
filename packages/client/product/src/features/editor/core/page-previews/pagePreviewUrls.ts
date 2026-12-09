@@ -48,7 +48,10 @@ export function createPagePreviewUrls(
       const asset = await reader
         .readAsset(record.reference)
         .catch((error: unknown) => {
-          console.warn(`Could not read the preview of page ${record.pageId}`, error);
+          console.warn(
+            `Could not read the preview of page ${record.pageId}`,
+            error,
+          );
           return null;
         });
       if (

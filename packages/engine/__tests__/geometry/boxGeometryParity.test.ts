@@ -239,7 +239,12 @@ const MANUAL_CASES: CorpusCase[] = [
 function generatedCases(): CorpusCase[] {
   const cases: CorpusCase[] = [];
 
-  const uniform = (radius: number): CornerTuple => [radius, radius, radius, radius];
+  const uniform = (radius: number): CornerTuple => [
+    radius,
+    radius,
+    radius,
+    radius,
+  ];
 
   for (const smoothing of [0, 0.25, 0.6, 1]) {
     cases.push(
@@ -485,7 +490,9 @@ describe('rectangle geometry TypeScript/Rust parity corpus', () => {
 
   it('covers both sides of every boundary the renderer has to agree on', () => {
     const cases = corpus.cases;
-    const smoothings = new Set(cases.map((testCase) => testCase.input.smoothing));
+    const smoothings = new Set(
+      cases.map((testCase) => testCase.input.smoothing),
+    );
     for (const smoothing of [0, 0.25, 0.6, 1]) {
       expect(smoothings.has(smoothing), `smoothing ${smoothing}`).toBe(true);
     }
@@ -510,7 +517,8 @@ describe('rectangle geometry TypeScript/Rust parity corpus', () => {
       cases.some((testCase) =>
         testCase.effectiveRadii.some(
           (radius) =>
-            radius > testCase.input.width / 2 || radius > testCase.input.height / 2,
+            radius > testCase.input.width / 2 ||
+            radius > testCase.input.height / 2,
         ),
       ),
     ).toBe(true);

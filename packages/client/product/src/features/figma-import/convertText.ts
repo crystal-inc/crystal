@@ -1,5 +1,10 @@
 import { rgbaToHex8 } from '@repo/paint';
-import type { FigmaFontName, FigmaNodeChange as NodeChange, FigmaNumberValue, FigmaPaint } from './parseFigFile';
+import type {
+  FigmaFontName,
+  FigmaNodeChange as NodeChange,
+  FigmaNumberValue,
+  FigmaPaint,
+} from './parseFigFile';
 import {
   buildTextDocFragment,
   buildTextListDocFragment,
@@ -64,20 +69,31 @@ export function parseFontStyle(style: string | undefined): 'normal' | 'italic' {
  * The legacy 'TRUNCATE' enum was the old way to express "fixed with ellipsis";
  * we surface that as `fixed` + caller-applied `textTruncation: 'ending'`.
  */
-function convertAutoResize(resize: string | undefined): TextComponent['autoResize'] {
+function convertAutoResize(
+  resize: string | undefined,
+): TextComponent['autoResize'] {
   switch (resize) {
-    case 'HEIGHT': return 'auto-height';
-    case 'WIDTH_AND_HEIGHT': return 'auto-both';
-    case 'TRUNCATE': return 'fixed';
-    default: return 'fixed';
+    case 'HEIGHT':
+      return 'auto-height';
+    case 'WIDTH_AND_HEIGHT':
+      return 'auto-both';
+    case 'TRUNCATE':
+      return 'fixed';
+    default:
+      return 'fixed';
   }
 }
 
-function convertVerticalAlign(v: string | undefined): TextComponent['verticalAlign'] {
+function convertVerticalAlign(
+  v: string | undefined,
+): TextComponent['verticalAlign'] {
   switch (v) {
-    case 'CENTER': return 'middle';
-    case 'BOTTOM': return 'bottom';
-    default: return 'top';
+    case 'CENTER':
+      return 'middle';
+    case 'BOTTOM':
+      return 'bottom';
+    default:
+      return 'top';
   }
 }
 
@@ -91,34 +107,49 @@ function convertTextTruncation(
   return 'none';
 }
 
-function convertLeadingTrim(raw: string | undefined): TextComponent['leadingTrim'] {
+function convertLeadingTrim(
+  raw: string | undefined,
+): TextComponent['leadingTrim'] {
   return raw === 'CAP_HEIGHT' ? 'cap-height' : 'none';
 }
 
 function convertLineHeight(lh: FigmaNumberValue | undefined): LineHeightValue {
   if (!lh) return { unit: 'auto' };
   switch (lh.units) {
-    case 'PIXELS':  return { unit: 'px',      value: lh.value };
-    case 'PERCENT': return { unit: 'percent', value: lh.value };
-    default:        return { unit: 'auto' };
+    case 'PIXELS':
+      return { unit: 'px', value: lh.value };
+    case 'PERCENT':
+      return { unit: 'percent', value: lh.value };
+    default:
+      return { unit: 'auto' };
   }
 }
 
-function convertLetterSpacing(ls: FigmaNumberValue | undefined): LetterSpacingValue {
+function convertLetterSpacing(
+  ls: FigmaNumberValue | undefined,
+): LetterSpacingValue {
   if (!ls) return { unit: 'px', value: 0 };
   switch (ls.units) {
-    case 'PERCENT': return { unit: 'percent', value: ls.value };
+    case 'PERCENT':
+      return { unit: 'percent', value: ls.value };
     case 'PIXELS':
-    default:        return { unit: 'px', value: ls.value };
+    default:
+      return { unit: 'px', value: ls.value };
   }
 }
 
-function convertTextAlign(align: string | undefined): 'left' | 'center' | 'right' | 'justify' {
+function convertTextAlign(
+  align: string | undefined,
+): 'left' | 'center' | 'right' | 'justify' {
   switch (align) {
-    case 'CENTER': return 'center';
-    case 'RIGHT': return 'right';
-    case 'JUSTIFIED': return 'justify';
-    default: return 'left';
+    case 'CENTER':
+      return 'center';
+    case 'RIGHT':
+      return 'right';
+    case 'JUSTIFIED':
+      return 'justify';
+    default:
+      return 'left';
   }
 }
 
@@ -126,9 +157,12 @@ function convertTextDecoration(
   d: string | undefined,
 ): 'none' | 'underline' | 'strike' | 'underline-strike' {
   switch (d) {
-    case 'UNDERLINE': return 'underline';
-    case 'STRIKETHROUGH': return 'strike';
-    default: return 'none';
+    case 'UNDERLINE':
+      return 'underline';
+    case 'STRIKETHROUGH':
+      return 'strike';
+    default:
+      return 'none';
   }
 }
 
@@ -136,23 +170,34 @@ function convertTextCase(
   c: string | undefined,
 ): 'none' | 'upper' | 'lower' | 'title' | 'small-caps' {
   switch (c) {
-    case 'UPPER': return 'upper';
-    case 'LOWER': return 'lower';
-    case 'TITLE': return 'title';
+    case 'UPPER':
+      return 'upper';
+    case 'LOWER':
+      return 'lower';
+    case 'TITLE':
+      return 'title';
     case 'SMALL_CAPS':
     case 'SMALL_CAPS_FORCED':
       return 'small-caps';
-    default: return 'none';
+    default:
+      return 'none';
   }
 }
 
-function convertDecorationStyle(raw: unknown): 'solid' | 'wavy' | 'dotted' | 'dashed' | null {
+function convertDecorationStyle(
+  raw: unknown,
+): 'solid' | 'wavy' | 'dotted' | 'dashed' | null {
   switch (raw) {
-    case 'SOLID': return 'solid';
-    case 'WAVY':  return 'wavy';
-    case 'DOTTED': return 'dotted';
-    case 'DASHED': return 'dashed';
-    default: return null;
+    case 'SOLID':
+      return 'solid';
+    case 'WAVY':
+      return 'wavy';
+    case 'DOTTED':
+      return 'dotted';
+    case 'DASHED':
+      return 'dashed';
+    default:
+      return null;
   }
 }
 
@@ -174,34 +219,72 @@ function convertBooleanOrNull(raw: unknown): boolean | null {
   return typeof raw === 'boolean' ? raw : null;
 }
 
-interface ExternalColor { r?: number; g?: number; b?: number; a?: number }
+interface ExternalColor {
+  r?: number;
+  g?: number;
+  b?: number;
+  a?: number;
+}
 function convertDecorationColor(raw: unknown): string | null {
   if (!raw || typeof raw !== 'object') return null;
   const c = raw as ExternalColor;
-  if (typeof c.r !== 'number' || typeof c.g !== 'number' || typeof c.b !== 'number') return null;
+  if (
+    typeof c.r !== 'number' ||
+    typeof c.g !== 'number' ||
+    typeof c.b !== 'number'
+  )
+    return null;
   // Hex string (8-digit, alpha-preserving) to match how `color` is emitted.
   // The renderer resolves textDecorationColor via parseColorToTint(string); an
   // RGBA object there fails to parse and the decoration silently renders black.
-  return rgbaToHex8({ r: c.r, g: c.g, b: c.b, a: typeof c.a === 'number' ? c.a : 1 });
+  return rgbaToHex8({
+    r: c.r,
+    g: c.g,
+    b: c.b,
+    a: typeof c.a === 'number' ? c.a : 1,
+  });
 }
 
-interface ExternalHyperlink { type?: string; url?: string; nodeID?: string; value?: string }
-function convertHyperlink(raw: unknown): { type: 'url' | 'node'; value: string } | null {
+interface ExternalHyperlink {
+  type?: string;
+  url?: string;
+  nodeID?: string;
+  value?: string;
+}
+function convertHyperlink(
+  raw: unknown,
+): { type: 'url' | 'node'; value: string } | null {
   if (!raw || typeof raw !== 'object') return null;
   const h = raw as ExternalHyperlink;
   if (h.type === 'URL' || (typeof h.url === 'string' && h.url.length > 0)) {
-    const value = typeof h.url === 'string' ? h.url : (typeof h.value === 'string' ? h.value : '');
+    const value =
+      typeof h.url === 'string'
+        ? h.url
+        : typeof h.value === 'string'
+          ? h.value
+          : '';
     return value ? { type: 'url', value } : null;
   }
-  if (h.type === 'NODE' || (typeof h.nodeID === 'string' && h.nodeID.length > 0)) {
-    const value = typeof h.nodeID === 'string' ? h.nodeID : (typeof h.value === 'string' ? h.value : '');
+  if (
+    h.type === 'NODE' ||
+    (typeof h.nodeID === 'string' && h.nodeID.length > 0)
+  ) {
+    const value =
+      typeof h.nodeID === 'string'
+        ? h.nodeID
+        : typeof h.value === 'string'
+          ? h.value
+          : '';
     return value ? { type: 'node', value } : null;
   }
   return null;
 }
 
 /** A single PM mark carried by a text run (the `{ value, tokenRef }` shape). */
-export type RunMark = { type: string; attrs: { value: unknown; tokenRef: null } };
+export type RunMark = {
+  type: string;
+  attrs: { value: unknown; tokenRef: null };
+};
 
 /**
  * The subset of a text node's fields that drive a run's typography marks. The
@@ -244,7 +327,10 @@ export interface BuildRunMarksOptions {
  * Reuses every per-field converter, so a run's marks are identical to what the
  * single-run path produced before mixed runs existed.
  */
-export function buildRunMarks(source: TextStyleSource, opts: BuildRunMarksOptions = {}): RunMark[] {
+export function buildRunMarks(
+  source: TextStyleSource,
+  opts: BuildRunMarksOptions = {},
+): RunMark[] {
   const { push, seenFontSubs } = opts;
 
   const fontSize =
@@ -256,10 +342,16 @@ export function buildRunMarks(source: TextStyleSource, opts: BuildRunMarksOption
   // the same substituted family across runs doesn't spam the report.
   const requestedFamily = source.fontName?.family;
   const fontFamily = resolveAvailableFontFamily(requestedFamily);
-  if (requestedFamily && fontFamily.toLowerCase() !== requestedFamily.toLowerCase()) {
+  if (
+    requestedFamily &&
+    fontFamily.toLowerCase() !== requestedFamily.toLowerCase()
+  ) {
     if (!seenFontSubs?.has(requestedFamily)) {
       seenFontSubs?.add(requestedFamily);
-      push?.('Font', `Font "${requestedFamily}" isn't available and was replaced with ${fontFamily}`);
+      push?.(
+        'Font',
+        `Font "${requestedFamily}" isn't available and was replaced with ${fontFamily}`,
+      );
     }
   }
   const fontWeight = parseFontWeight(source.fontName?.style);
@@ -270,47 +362,84 @@ export function buildRunMarks(source: TextStyleSource, opts: BuildRunMarksOption
   const textCase = convertTextCase(source.textCase);
 
   // Decoration sub-marks default null (= no override).
-  const textDecorationStyle = convertDecorationStyle(source.textDecorationStyle);
-  const textDecorationOffset = convertNumericOrNull(source.textDecorationOffset);
-  const textDecorationThickness = convertNumericOrNull(source.textDecorationThickness);
-  const textDecorationColor = convertDecorationColor(source.textDecorationColor);
-  const textDecorationSkipInk = convertBooleanOrNull(source.textDecorationSkipInk);
+  const textDecorationStyle = convertDecorationStyle(
+    source.textDecorationStyle,
+  );
+  const textDecorationOffset = convertNumericOrNull(
+    source.textDecorationOffset,
+  );
+  const textDecorationThickness = convertNumericOrNull(
+    source.textDecorationThickness,
+  );
+  const textDecorationColor = convertDecorationColor(
+    source.textDecorationColor,
+  );
+  const textDecorationSkipInk = convertBooleanOrNull(
+    source.textDecorationSkipInk,
+  );
   const hyperlink = convertHyperlink(source.hyperlink);
 
   const marks: RunMark[] = [
-    { type: 'fontSize',       attrs: { value: fontSize,       tokenRef: null } },
-    { type: 'fontFamily',     attrs: { value: fontFamily,     tokenRef: null } },
-    { type: 'fontWeight',     attrs: { value: fontWeight,     tokenRef: null } },
-    { type: 'fontStyle',      attrs: { value: fontStyle,      tokenRef: null } },
-    { type: 'lineHeight',     attrs: { value: lineHeight,     tokenRef: null } },
-    { type: 'letterSpacing',  attrs: { value: letterSpacing,  tokenRef: null } },
-    { type: 'textDecoration', attrs: { value: textDecoration, tokenRef: null } },
-    { type: 'textCase',       attrs: { value: textCase,       tokenRef: null } },
+    { type: 'fontSize', attrs: { value: fontSize, tokenRef: null } },
+    { type: 'fontFamily', attrs: { value: fontFamily, tokenRef: null } },
+    { type: 'fontWeight', attrs: { value: fontWeight, tokenRef: null } },
+    { type: 'fontStyle', attrs: { value: fontStyle, tokenRef: null } },
+    { type: 'lineHeight', attrs: { value: lineHeight, tokenRef: null } },
+    { type: 'letterSpacing', attrs: { value: letterSpacing, tokenRef: null } },
+    {
+      type: 'textDecoration',
+      attrs: { value: textDecoration, tokenRef: null },
+    },
+    { type: 'textCase', attrs: { value: textCase, tokenRef: null } },
   ];
 
   if (opts.includeFills && source.fillPaints !== undefined) {
-    marks.push({ type: 'fills', attrs: { value: convertFills(source.fillPaints, push, opts.resolveImage), tokenRef: null } });
+    marks.push({
+      type: 'fills',
+      attrs: {
+        value: convertFills(source.fillPaints, push, opts.resolveImage),
+        tokenRef: null,
+      },
+    });
   }
 
   // Only push sub-decoration marks when they carry a real override — null is
   // the schema default and PM does fine without explicit null marks.
   if (textDecorationStyle !== null) {
-    marks.push({ type: 'textDecorationStyle',     attrs: { value: textDecorationStyle,     tokenRef: null } });
+    marks.push({
+      type: 'textDecorationStyle',
+      attrs: { value: textDecorationStyle, tokenRef: null },
+    });
   }
   if (textDecorationOffset !== null) {
-    marks.push({ type: 'textDecorationOffset',    attrs: { value: textDecorationOffset,    tokenRef: null } });
+    marks.push({
+      type: 'textDecorationOffset',
+      attrs: { value: textDecorationOffset, tokenRef: null },
+    });
   }
   if (textDecorationThickness !== null) {
-    marks.push({ type: 'textDecorationThickness', attrs: { value: textDecorationThickness, tokenRef: null } });
+    marks.push({
+      type: 'textDecorationThickness',
+      attrs: { value: textDecorationThickness, tokenRef: null },
+    });
   }
   if (textDecorationColor !== null) {
-    marks.push({ type: 'textDecorationColor',     attrs: { value: textDecorationColor,     tokenRef: null } });
+    marks.push({
+      type: 'textDecorationColor',
+      attrs: { value: textDecorationColor, tokenRef: null },
+    });
   }
   if (textDecorationSkipInk !== null) {
-    marks.push({ type: 'textDecorationSkipInk',   attrs: { value: textDecorationSkipInk,   tokenRef: null } });
+    marks.push({
+      type: 'textDecorationSkipInk',
+      attrs: { value: textDecorationSkipInk, tokenRef: null },
+    });
   }
   if (hyperlink !== null) {
-    marks.push({ type: 'hyperlink',               attrs: { value: hyperlink,               tokenRef: null } });
+    marks.push({
+      type: 'hyperlink',
+      attrs: { value: hyperlink, tokenRef: null },
+    });
   }
 
   return marks;
@@ -347,7 +476,9 @@ export function paragraphAttrsFor(node: NodeChange): {
  * PS (U+2029). Figma emits LF (Enter) and U+2028 (Shift+Enter); the rest guard
  * against text pasted in from other sources.
  */
-export function splitTextIntoLineSegments(characters: string): { text: string; start: number }[] {
+export function splitTextIntoLineSegments(
+  characters: string,
+): { text: string; start: number }[] {
   // eslint-disable-next-line no-control-regex -- the separators above ARE control characters
   const pattern = /\r\n|[\n\r\v\f\x1c\x1d\x1e\u0085\u2028\u2029]/g;
   const segments: { text: string; start: number }[] = [];
@@ -371,10 +502,17 @@ export function splitTextIntoLineSegments(characters: string): { text: string; s
  * renderer's `computeListInfo` nesting model — schema-confirmed against the
  * fig-kiwi `TextLineData`, pending validation against a real `.fig`.
  */
-function buildLineMetas(node: NodeChange, count: number, push?: PushWarning): LineMeta[] {
+function buildLineMetas(
+  node: NodeChange,
+  count: number,
+  push?: PushWarning,
+): LineMeta[] {
   const lines = node.textData?.lines;
   if (!lines || lines.length === 0) {
-    return Array.from({ length: count }, () => ({ type: 'plain' as const, level: 0 }));
+    return Array.from({ length: count }, () => ({
+      type: 'plain' as const,
+      level: 0,
+    }));
   }
   if (lines.length !== count) {
     push?.(
@@ -386,15 +524,24 @@ function buildLineMetas(node: NodeChange, count: number, push?: PushWarning): Li
   for (let i = 0; i < count; i++) {
     const lineType = lines[i]?.lineType;
     const type =
-      lineType === 'ORDERED_LIST' ? 'ordered' : lineType === 'UNORDERED_LIST' ? 'unordered' : 'plain';
+      lineType === 'ORDERED_LIST'
+        ? 'ordered'
+        : lineType === 'UNORDERED_LIST'
+          ? 'unordered'
+          : 'plain';
     const rawLevel = lines[i]?.indentationLevel;
-    const level = typeof rawLevel === 'number' && rawLevel > 0 ? Math.floor(rawLevel) : 0;
+    const level =
+      typeof rawLevel === 'number' && rawLevel > 0 ? Math.floor(rawLevel) : 0;
     metas.push({ type, level });
   }
   return metas;
 }
 
-export function convertText(node: NodeChange, push?: PushWarning, resolveImage?: (paint: FigmaPaint) => string | null): TextComponent {
+export function convertText(
+  node: NodeChange,
+  push?: PushWarning,
+  resolveImage?: (paint: FigmaPaint) => string | null,
+): TextComponent {
   // One paragraph per hard-break line, each carrying its per-run marks (mixed
   // inline styles). A doc with no per-run style data collapses to one run per
   // line with the node's base marks — identical to the pre-mixed-run behavior.
@@ -419,8 +566,12 @@ export function convertText(node: NodeChange, push?: PushWarning, resolveImage?:
     leadingTrim: convertLeadingTrim(
       typeof node.leadingTrim === 'string' ? node.leadingTrim : undefined,
     ),
-    hangingPunctuation: typeof node.hangingPunctuation === 'boolean' ? node.hangingPunctuation : false,
-    hangingList: typeof node.hangingList === 'boolean' ? node.hangingList : false,
+    hangingPunctuation:
+      typeof node.hangingPunctuation === 'boolean'
+        ? node.hangingPunctuation
+        : false,
+    hangingList:
+      typeof node.hangingList === 'boolean' ? node.hangingList : false,
     doc: fragment,
   };
 }

@@ -28,10 +28,17 @@ import { sortedQuantile } from '@repo/shared';
 import { useMountEffect } from '@repo/shared/react';
 import { WorkspaceDoc } from '@repo/workspace';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
-import { createNode, hasComponent, type TransformComponent } from '@repo/engine/nodes';
+import {
+  createNode,
+  hasComponent,
+  type TransformComponent,
+} from '@repo/engine/nodes';
 import { getNodeWorldBounds } from '@repo/engine/geometry';
 import { solidFill } from '@repo/paint';
-import type { GesturePresence, NodeComponentOverride } from '@repo/renderer/core/PresenceProvider';
+import type {
+  GesturePresence,
+  NodeComponentOverride,
+} from '@repo/renderer/core/PresenceProvider';
 import { DeltaSerializerV2 } from '@repo/renderer/render-core/delta/DeltaSerializerV2';
 import {
   createPresenceModifierBridge,
@@ -42,7 +49,10 @@ import { buildChromeState } from '@repo/renderer/render-core/chrome/ChromeStateB
 import { COMPONENT_SELECTION_COLOR } from '@repo/renderer/config';
 import { serializeChrome } from '@repo/renderer/render-core/chrome/encodeChrome';
 import { buildBenchScene } from '../bench/buildBenchScene';
-import { loadRenderCore, type LoadedRenderCore } from '@/features/editor/core/render-core/loadRenderCore';
+import {
+  loadRenderCore,
+  type LoadedRenderCore,
+} from '@/features/editor/core/render-core/loadRenderCore';
 import { installRenderCoreFontPush } from './installRenderCoreFontPush';
 import { bootstrapBundledFonts } from '@/features/editor/core/fonts/bootstrapBundledFonts';
 
@@ -103,7 +113,12 @@ function percentile(sorted: readonly number[], p: number): number {
   return sorted.length === 0 ? 0 : sortedQuantile(sorted, p / 100);
 }
 
-function summarize(name: string, ms: readonly number[], note: string, applyUs?: readonly number[]): ScenarioResult {
+function summarize(
+  name: string,
+  ms: readonly number[],
+  note: string,
+  applyUs?: readonly number[],
+): ScenarioResult {
   const sorted = [...ms].sort((a, b) => a - b);
   const applySorted = applyUs ? [...applyUs].sort((a, b) => a - b) : undefined;
   return {
@@ -112,8 +127,12 @@ function summarize(name: string, ms: readonly number[], note: string, applyUs?: 
     p50: Number(percentile(sorted, 50).toFixed(3)),
     p95: Number(percentile(sorted, 95).toFixed(3)),
     max: Number((sorted[sorted.length - 1] ?? 0).toFixed(3)),
-    applyP50Us: applySorted ? Math.round(percentile(applySorted, 50)) : undefined,
-    applyP95Us: applySorted ? Math.round(percentile(applySorted, 95)) : undefined,
+    applyP50Us: applySorted
+      ? Math.round(percentile(applySorted, 50))
+      : undefined,
+    applyP95Us: applySorted
+      ? Math.round(percentile(applySorted, 95))
+      : undefined,
     note,
   };
 }
@@ -128,7 +147,10 @@ function nextFrame(): Promise<number> {
  * a sparse patch — `NodeComponentOverride` now requires the FULL component,
  * not a flat `{ x?, y?, ... }` shape. Missing base fields fall back to 0.
  */
-function txOverride(t: TransformComponent | undefined, patch: Partial<TransformComponent>): NodeComponentOverride {
+function txOverride(
+  t: TransformComponent | undefined,
+  patch: Partial<TransformComponent>,
+): NodeComponentOverride {
   return {
     transform: { x: 0, y: 0, width: 0, height: 0, rotation: 0, ...t, ...patch },
   };
@@ -181,7 +203,14 @@ export function IntegrationSpikeScreen() {
 
     const pushViewport = () => {
       if (!core) return;
-      core.setViewport(camera.x, camera.y, camera.scale, canvas.width, canvas.height, dpr);
+      core.setViewport(
+        camera.x,
+        camera.y,
+        camera.scale,
+        canvas.width,
+        canvas.height,
+        dpr,
+      );
     };
 
     /** The selection-box chrome over a fixed world rect (a realistic chrome push). */
@@ -193,7 +222,16 @@ export function IntegrationSpikeScreen() {
             selection: null,
             hover: null,
             marquee: { startX: 0, startY: 0, currentX: 520, currentY: 600 },
-            snapLines: [{ axis: 'x', value: 0, sourceId: 'left', from:0, to:600, contacts:[] }],
+            snapLines: [
+              {
+                axis: 'x',
+                value: 0,
+                sourceId: 'left',
+                from: 0,
+                to: 600,
+                contacts: [],
+              },
+            ],
             theme: 'dark',
             selectionColor: 0x0d99ffff,
             componentSelectionColor: COMPONENT_SELECTION_COLOR,
@@ -237,7 +275,9 @@ export function IntegrationSpikeScreen() {
 
     // ── Scenarios ──────────────────────────────────────────────────────
 
-    const baseLocalBoxOf = (g: SceneGraph): ((id: string) => BaseLocalBox | undefined) => {
+    const baseLocalBoxOf = (
+      g: SceneGraph,
+    ): ((id: string) => BaseLocalBox | undefined) => {
       return (id: string) => {
         const node = g.getNode(id);
         if (!node) return undefined;
@@ -292,7 +332,10 @@ export function IntegrationSpikeScreen() {
             ids.map((id) => {
               const n = g.getNode(id);
               const t = n?.components.transform;
-              return [id, txOverride(t, { x: (t?.x ?? 0) + dx, y: t?.y ?? 0 })] as const;
+              return [
+                id,
+                txOverride(t, { x: (t?.x ?? 0) + dx, y: t?.y ?? 0 }),
+              ] as const;
             }),
           );
           const presence: GesturePresence = {
@@ -317,7 +360,14 @@ export function IntegrationSpikeScreen() {
         ) > 50
           ? 'NEEDS-FIX-FIRST (9b.1 incremental overlay diff)'
           : 'WORKS';
-      record(summarize('C1 drag+active-overlay (re-bulk/frame)', ms, verdict, applyUs));
+      record(
+        summarize(
+          'C1 drag+active-overlay (re-bulk/frame)',
+          ms,
+          verdict,
+          applyUs,
+        ),
+      );
     };
 
     /**
@@ -352,9 +402,14 @@ export function IntegrationSpikeScreen() {
       graph = g2;
       localScene = ls2;
       serializer = ser2;
-      bridge = createPresenceModifierBridge(core, (id) => ser2.internedId(id), baseLocalBoxOf(g2));
+      bridge = createPresenceModifierBridge(
+        core,
+        (id) => ser2.internedId(id),
+        baseLocalBoxOf(g2),
+      );
 
-      const verdict = switchMs > 50 ? 'NEEDS-FIX-FIRST (bulk apply too slow)' : 'WORKS';
+      const verdict =
+        switchMs > 50 ? 'NEEDS-FIX-FIRST (bulk apply too slow)' : 'WORKS';
       record({
         name: 'C3 page-switch (bulk apply + first render)',
         frames: 1,
@@ -380,7 +435,9 @@ export function IntegrationSpikeScreen() {
       if (!g || !d || !core || !serializer) return;
 
       // Find the first root frame WITH multiple children (the card frames).
-      const parentId = g.getRootIds().find((id) => g.getChildIds(id).length >= 3);
+      const parentId = g
+        .getRootIds()
+        .find((id) => g.getChildIds(id).length >= 3);
       if (parentId === undefined) {
         record({
           name: 'C2 structural reorder + undo',
@@ -408,7 +465,10 @@ export function IntegrationSpikeScreen() {
       serializer.serializeIncremental();
 
       // Structural op #1: reorder a small frame's child list (a 4-id REORDER).
-      const reordered = [children[children.length - 1], ...children.slice(0, children.length - 1)];
+      const reordered = [
+        children[children.length - 1],
+        ...children.slice(0, children.length - 1),
+      ];
       await d.atomic('Reorder children', () => {
         g.reorderChildren(parentId, reordered);
       });
@@ -440,8 +500,15 @@ export function IntegrationSpikeScreen() {
       }
 
       const worst = Math.max(afterReorder.ms, afterUndo.ms, rootMs);
-      const worstApply = Math.max(afterReorder.applyUs, afterUndo.applyUs, rootApplyUs);
-      const verdict = worst > 50 ? 'NEEDS-FIX-FIRST (9b.2 moved-id reorder records)' : 'WORKS';
+      const worstApply = Math.max(
+        afterReorder.applyUs,
+        afterUndo.applyUs,
+        rootApplyUs,
+      );
+      const verdict =
+        worst > 50
+          ? 'NEEDS-FIX-FIRST (9b.2 moved-id reorder records)'
+          : 'WORKS';
       record({
         name: 'C2 structural reorder + undo (full REORDER)',
         frames: 3,
@@ -515,7 +582,10 @@ export function IntegrationSpikeScreen() {
           ids.map((id) => {
             const n = graph?.getNode(id);
             const t = n?.components.transform;
-            return [id, txOverride(t, { x: (t?.x ?? 0) + f * 20, y: t?.y ?? 0 })] as const;
+            return [
+              id,
+              txOverride(t, { x: (t?.x ?? 0) + f * 20, y: t?.y ?? 0 }),
+            ] as const;
           }),
         );
         const presence: GesturePresence = {
@@ -629,7 +699,9 @@ export function IntegrationSpikeScreen() {
 
       // Rotate presence: override rotation.
       for (let f = 0; f < 10; f++) {
-        const overrides = new Map<string, NodeComponentOverride>([[targetId, txOverride(base, { rotation: f * 6 })]]);
+        const overrides = new Map<string, NodeComponentOverride>([
+          [targetId, txOverride(base, { rotation: f * 6 })],
+        ]);
         const presence: GesturePresence = {
           gestureId: 'd1-rotate',
           kind: 'rotate',
@@ -646,7 +718,10 @@ export function IntegrationSpikeScreen() {
         const overrides = new Map<string, NodeComponentOverride>(
           ids.map((id) => {
             const b = baseOf(id);
-            return [id, txOverride(b, { x: (b?.x ?? 0) + f * 25, y: b?.y ?? 0 })] as const;
+            return [
+              id,
+              txOverride(b, { x: (b?.x ?? 0) + f * 25, y: b?.y ?? 0 }),
+            ] as const;
           }),
         );
         const presence: GesturePresence = {
@@ -656,7 +731,9 @@ export function IntegrationSpikeScreen() {
           overrides,
         };
         ms.push(renderFrame(presence));
-        multiApplied = ids.every((id) => serializer!.internedId(id) !== undefined);
+        multiApplied = ids.every(
+          (id) => serializer!.internedId(id) !== undefined,
+        );
         await nextFrame();
       }
       if (bridge) bridge.apply(null);
@@ -688,12 +765,16 @@ export function IntegrationSpikeScreen() {
           loadRenderCore(canvas, {
             onContextLost: () => {
               contextLostCount += 1;
-              console.log('[integration] webglcontextlost — paused render loop (no no-op spins)');
+              console.log(
+                '[integration] webglcontextlost — paused render loop (no no-op spins)',
+              );
             },
             onContextRestored: (reinitOk) => {
               contextRestoredCount += 1;
               lastReinitOk = reinitOk;
-              console.log(`[integration] webglcontextrestored — reinit_gl ok=${reinitOk}; re-bulk-applying scene`);
+              console.log(
+                `[integration] webglcontextrestored — reinit_gl ok=${reinitOk}; re-bulk-applying scene`,
+              );
               if (reinitOk) reapplyScene();
             },
           }),
@@ -719,7 +800,9 @@ export function IntegrationSpikeScreen() {
         if (!page1) throw new Error('No first page on opened doc.');
         const g1 = page1.sceneGraph;
         if (g1.getRootIds().length === 0) {
-          await opened.atomic('real-file', () => buildBenchScene(g1, 'real-file'));
+          await opened.atomic('real-file', () =>
+            buildBenchScene(g1, 'real-file'),
+          );
         }
         if (cancelled) return;
 
@@ -727,14 +810,20 @@ export function IntegrationSpikeScreen() {
         page2Id = opened.addPage('Page 2');
         const page2 = opened.getPage(page2Id);
         if (page2 && page2.sceneGraph.getRootIds().length === 0) {
-          await opened.atomic('mixed-1k', () => buildBenchScene(page2.sceneGraph, 'mixed-1k'));
+          await opened.atomic('mixed-1k', () =>
+            buildBenchScene(page2.sceneGraph, 'mixed-1k'),
+          );
         }
         if (cancelled) return;
 
         graph = g1;
         localScene = new LocalScene(g1);
         serializer = new DeltaSerializerV2(g1, localScene);
-        bridge = createPresenceModifierBridge(loaded, (id) => serializer!.internedId(id), baseLocalBoxOf(g1));
+        bridge = createPresenceModifierBridge(
+          loaded,
+          (id) => serializer!.internedId(id),
+          baseLocalBoxOf(g1),
+        );
 
         // Push every loaded font face into render-core under the
         // serializer's fontId, BEFORE the first bulk render, so real Inter text
@@ -759,12 +848,15 @@ export function IntegrationSpikeScreen() {
         global.debugFirstTextBounds = () => {
           if (!graph) return null;
           for (const node of graph.getAllNodes().values()) {
-            if (hasComponent(node, 'text')) return getNodeWorldBounds(graph, node.id);
+            if (hasComponent(node, 'text'))
+              return getNodeWorldBounds(graph, node.id);
           }
           return null;
         };
         global.ready = true;
-        setStatus(`ready — ${global.nodeCount} nodes (real-file), page2=${page2Id}`);
+        setStatus(
+          `ready — ${global.nodeCount} nodes (real-file), page2=${page2Id}`,
+        );
       } catch (err) {
         if (cancelled) return;
         const msg = err instanceof Error ? err.message : String(err);
@@ -816,11 +908,14 @@ export function IntegrationSpikeScreen() {
         minHeight: '100vh',
       }}
     >
-      <h1 style={{ fontSize: 16 }}>Integration spike (9a) — end-to-end live-doc GATE-ZERO</h1>
+      <h1 style={{ fontSize: 16 }}>
+        Integration spike (9a) — end-to-end live-doc GATE-ZERO
+      </h1>
       <p style={{ fontSize: 12, color: '#555' }}>
-        render-core wired to a REAL SceneGraph + LocalScene + presence over <b>real-file</b> (~10k nodes). Per-frame:
-        serializeIncremental → applyDeltas → setViewport → presence bridge → chrome → render. Drives the 5 suspected
-        flip blockers and reports frame-time.
+        render-core wired to a REAL SceneGraph + LocalScene + presence over{' '}
+        <b>real-file</b> (~10k nodes). Per-frame: serializeIncremental →
+        applyDeltas → setViewport → presence bridge → chrome → render. Drives
+        the 5 suspected flip blockers and reports frame-time.
       </p>
 
       <div
@@ -832,22 +927,51 @@ export function IntegrationSpikeScreen() {
           flexWrap: 'wrap',
         }}
       >
-        <button type="button" onClick={() => void runAll()} disabled={running || !!error}>
+        <button
+          type='button'
+          onClick={() => void runAll()}
+          disabled={running || !!error}
+        >
           {running ? 'running…' : 'RUN ALL'}
         </button>
-        <button type="button" data-run="c1" onClick={() => void window.__integrationRun?.c1()} disabled={running}>
+        <button
+          type='button'
+          data-run='c1'
+          onClick={() => void window.__integrationRun?.c1()}
+          disabled={running}
+        >
           a) C1 drag+overlay
         </button>
-        <button type="button" data-run="c3" onClick={() => void window.__integrationRun?.c3()} disabled={running}>
+        <button
+          type='button'
+          data-run='c3'
+          onClick={() => void window.__integrationRun?.c3()}
+          disabled={running}
+        >
           b) C3 page-switch
         </button>
-        <button type="button" data-run="c2" onClick={() => void window.__integrationRun?.c2()} disabled={running}>
+        <button
+          type='button'
+          data-run='c2'
+          onClick={() => void window.__integrationRun?.c2()}
+          disabled={running}
+        >
           c) C2 reorder+undo
         </button>
-        <button type="button" data-run="a1" onClick={() => void window.__integrationRun?.a1()} disabled={running}>
+        <button
+          type='button'
+          data-run='a1'
+          onClick={() => void window.__integrationRun?.a1()}
+          disabled={running}
+        >
           d) A1 ctx-loss
         </button>
-        <button type="button" data-run="d1" onClick={() => void window.__integrationRun?.d1()} disabled={running}>
+        <button
+          type='button'
+          data-run='d1'
+          onClick={() => void window.__integrationRun?.d1()}
+          disabled={running}
+        >
           e) D1 presence bridge
         </button>
       </div>
@@ -862,42 +986,70 @@ export function IntegrationSpikeScreen() {
         }}
       />
 
-      <div style={{ marginTop: 12, fontSize: 13, color: error ? '#c00' : '#080' }}>
+      <div
+        style={{ marginTop: 12, fontSize: 13, color: error ? '#c00' : '#080' }}
+      >
         status: {status}
         {error ? ` — ${error}` : ''}
       </div>
 
       {sorted.length > 0 && (
-        <table style={{ marginTop: 12, fontSize: 12, borderCollapse: 'collapse' }} data-results>
+        <table
+          style={{ marginTop: 12, fontSize: 12, borderCollapse: 'collapse' }}
+          data-results
+        >
           <thead>
             <tr>
-              {['scenario', 'frames', 'p50 ms', 'p95 ms', 'max ms', 'applyP50 µs', 'applyP95 µs', 'verdict'].map(
-                (h) => (
-                  <th
-                    key={h}
-                    style={{
-                      border: '1px solid #ccc',
-                      padding: '2px 6px',
-                      textAlign: 'left',
-                    }}
-                  >
-                    {h}
-                  </th>
-                ),
-              )}
+              {[
+                'scenario',
+                'frames',
+                'p50 ms',
+                'p95 ms',
+                'max ms',
+                'applyP50 µs',
+                'applyP95 µs',
+                'verdict',
+              ].map((h) => (
+                <th
+                  key={h}
+                  style={{
+                    border: '1px solid #ccc',
+                    padding: '2px 6px',
+                    textAlign: 'left',
+                  }}
+                >
+                  {h}
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody>
             {sorted.map((r) => (
               <tr key={r.name}>
-                <td style={{ border: '1px solid #ccc', padding: '2px 6px' }}>{r.name}</td>
-                <td style={{ border: '1px solid #ccc', padding: '2px 6px' }}>{r.frames}</td>
-                <td style={{ border: '1px solid #ccc', padding: '2px 6px' }}>{r.p50}</td>
-                <td style={{ border: '1px solid #ccc', padding: '2px 6px' }}>{r.p95}</td>
-                <td style={{ border: '1px solid #ccc', padding: '2px 6px' }}>{r.max}</td>
-                <td style={{ border: '1px solid #ccc', padding: '2px 6px' }}>{r.applyP50Us ?? '—'}</td>
-                <td style={{ border: '1px solid #ccc', padding: '2px 6px' }}>{r.applyP95Us ?? '—'}</td>
-                <td style={{ border: '1px solid #ccc', padding: '2px 6px' }}>{r.note}</td>
+                <td style={{ border: '1px solid #ccc', padding: '2px 6px' }}>
+                  {r.name}
+                </td>
+                <td style={{ border: '1px solid #ccc', padding: '2px 6px' }}>
+                  {r.frames}
+                </td>
+                <td style={{ border: '1px solid #ccc', padding: '2px 6px' }}>
+                  {r.p50}
+                </td>
+                <td style={{ border: '1px solid #ccc', padding: '2px 6px' }}>
+                  {r.p95}
+                </td>
+                <td style={{ border: '1px solid #ccc', padding: '2px 6px' }}>
+                  {r.max}
+                </td>
+                <td style={{ border: '1px solid #ccc', padding: '2px 6px' }}>
+                  {r.applyP50Us ?? '—'}
+                </td>
+                <td style={{ border: '1px solid #ccc', padding: '2px 6px' }}>
+                  {r.applyP95Us ?? '—'}
+                </td>
+                <td style={{ border: '1px solid #ccc', padding: '2px 6px' }}>
+                  {r.note}
+                </td>
               </tr>
             ))}
           </tbody>

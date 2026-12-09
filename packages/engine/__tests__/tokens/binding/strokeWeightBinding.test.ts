@@ -8,10 +8,16 @@ import { createNode } from '../../../src/nodes/factory';
 import type { ParsedLiteral } from '../../../src/tokens/source/literalParsers';
 
 const BLACK: RGBA = { r: 0, g: 0, b: 0, a: 1 };
-const dim = (value: number): ParsedLiteral => ({ type: 'dimension', value, unit: null });
+const dim = (value: number): ParsedLiteral => ({
+  type: 'dimension',
+  value,
+  unit: null,
+});
 
 function addRectWithStroke(graph: SceneGraph, stroke: Stroke): string {
-  const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 } });
+  const node = createNode('rect', {
+    transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
+  });
   node.components.strokes = { strokes: [stroke] };
   graph.addNode(node);
   return node.id;
@@ -29,9 +35,16 @@ describe('stroke width binding writes a UNIFORM weight', () => {
       referenceId: 's1',
     });
 
-    writeResolvedValue(graph, id, { kind: 'stroke', strokeKey: 's1', field: 'width' }, dim(5));
+    writeResolvedValue(
+      graph,
+      id,
+      { kind: 'stroke', strokeKey: 's1', field: 'width' },
+      dim(5),
+    );
 
-    expect(graph.getNode(id)?.components.strokes?.strokes[0]?.weight).toEqual(uniformValue(5));
+    expect(graph.getNode(id)?.components.strokes?.strokes[0]?.weight).toEqual(
+      uniformValue(5),
+    );
   });
 });
 
@@ -46,7 +59,12 @@ describe('borderSide binding targets a STABLE edge field', () => {
       visible: true,
     });
 
-    writeResolvedValue(graph, id, { kind: 'borderSide', side: 'right', aspect: 'width' }, dim(9));
+    writeResolvedValue(
+      graph,
+      id,
+      { kind: 'borderSide', side: 'right', aspect: 'width' },
+      dim(9),
+    );
 
     expect(graph.getNode(id)?.components.strokes?.strokes[0]?.weight).toEqual(
       perSideValue({ top: 2, right: 9, bottom: 2, left: 2 }),
@@ -63,7 +81,12 @@ describe('borderSide binding targets a STABLE edge field', () => {
       visible: true,
     });
 
-    writeResolvedValue(graph, id, { kind: 'borderSide', side: 'top', aspect: 'width' }, dim(7));
+    writeResolvedValue(
+      graph,
+      id,
+      { kind: 'borderSide', side: 'top', aspect: 'width' },
+      dim(7),
+    );
 
     expect(graph.getNode(id)?.components.strokes?.strokes[0]?.weight).toEqual(
       perSideValue({ top: 7, right: 2, bottom: 3, left: 4 }),
@@ -80,13 +103,20 @@ describe('borderSide binding targets a STABLE edge field', () => {
       visible: true,
     });
 
-    writeResolvedValue(graph, id, { kind: 'borderSide', side: 'left', aspect: 'color' }, {
-      type: 'color',
-      rgba: { r: 1, g: 0, b: 0, a: 1 },
-    });
+    writeResolvedValue(
+      graph,
+      id,
+      { kind: 'borderSide', side: 'left', aspect: 'color' },
+      {
+        type: 'color',
+        rgba: { r: 1, g: 0, b: 0, a: 1 },
+      },
+    );
 
     // Untouched — weight unchanged.
-    expect(graph.getNode(id)?.components.strokes?.strokes[0]?.weight).toEqual(uniformValue(2));
+    expect(graph.getNode(id)?.components.strokes?.strokes[0]?.weight).toEqual(
+      uniformValue(2),
+    );
   });
 
   it('two edge writes in ONE batch COMPOSE — the second does not clobber the first', () => {
@@ -105,8 +135,18 @@ describe('borderSide binding targets a STABLE edge field', () => {
     });
 
     graph.batchUpdate(() => {
-      writeResolvedValue(graph, id, { kind: 'borderSide', side: 'top', aspect: 'width' }, dim(10));
-      writeResolvedValue(graph, id, { kind: 'borderSide', side: 'right', aspect: 'width' }, dim(20));
+      writeResolvedValue(
+        graph,
+        id,
+        { kind: 'borderSide', side: 'top', aspect: 'width' },
+        dim(10),
+      );
+      writeResolvedValue(
+        graph,
+        id,
+        { kind: 'borderSide', side: 'right', aspect: 'width' },
+        dim(20),
+      );
     });
 
     expect(graph.getNode(id)?.components.strokes?.strokes[0]?.weight).toEqual(

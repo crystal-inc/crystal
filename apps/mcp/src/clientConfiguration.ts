@@ -365,7 +365,10 @@ function updateJson(
     next = applyEdits(next, modify(next, [key], value, formatting));
   next = applyEdits(next, modify(next, [...path, name], entry, formatting));
   for (const gone of stale)
-    next = applyEdits(next, modify(next, [...path, gone], undefined, formatting));
+    next = applyEdits(
+      next,
+      modify(next, [...path, gone], undefined, formatting),
+    );
   const errors: ParseError[] = [];
   const parsed: unknown = parseJsonc(next, errors, JSONC);
   if (
@@ -392,7 +395,13 @@ function withEntry(
   const child = value[key];
   return {
     ...value,
-    [key]: withEntry(isJsonObject(child) ? child : {}, rest, name, entry, stale),
+    [key]: withEntry(
+      isJsonObject(child) ? child : {},
+      rest,
+      name,
+      entry,
+      stale,
+    ),
   };
 }
 
@@ -473,7 +482,10 @@ function updateServerList(
     if (!new RegExp(`^\\s*\\[\\[\\s*${escaped}\\s*\\]\\]`).test(group[0] ?? ''))
       return false;
     const parsed: unknown = parse(group.join('\n'))[key];
-    const own = Array.isArray(parsed) && isJsonObject(parsed[0]) ? parsed[0].name : undefined;
+    const own =
+      Array.isArray(parsed) && isJsonObject(parsed[0])
+        ? parsed[0].name
+        : undefined;
     return own === name || (typeof own === 'string' && stale.has(own));
   };
   const kept = groups
@@ -516,7 +528,8 @@ function updateYaml(
   stale: ReadonlySet<string> = new Set(),
 ): string {
   const document = parseDocument(previous?.trim() ? previous : '{}');
-  if (document.errors.length > 0) throw new Error('INVALID_CLIENT_CONFIGURATION');
+  if (document.errors.length > 0)
+    throw new Error('INVALID_CLIENT_CONFIGURATION');
   document.setIn([...path, name], document.createNode(entry));
   for (const gone of stale) document.deleteIn([...path, gone]);
   const next = String(document);
@@ -632,7 +645,8 @@ export async function configureLocalClients(
         if (text === undefined) continue;
         let held = false;
         try {
-          held = readServers(definition, text).servers[entry.name] !== undefined;
+          held =
+            readServers(definition, text).servers[entry.name] !== undefined;
         } catch {
           held = false;
         }
@@ -653,7 +667,8 @@ export async function configureLocalClients(
         servers,
       } = readServers(definition, previous);
       const current = servers[entry.name];
-      const ours = current !== undefined && managedEntry(current, connectionPath);
+      const ours =
+        current !== undefined && managedEntry(current, connectionPath);
       if (repairOnly && !ours) continue;
       if (current !== undefined && !ours) {
         results.push({ client, status: 'conflict' });

@@ -3,7 +3,7 @@ export type WdioSuiteSpecs = WdioSpecEntry[];
 
 export interface PrimarySuitePatternInput {
   readonly suiteGlob: string;
-  readonly execution: "resettable" | "isolated";
+  readonly execution: 'resettable' | 'isolated';
   readonly excludedSpecs: ReadonlySet<string>;
   readonly isolatedSpecs: readonly string[];
   readonly resolveSpec: (spec: string) => string;
@@ -22,7 +22,7 @@ export function buildPrimarySuitePatterns({
   resolveSpec,
 }: PrimarySuitePatternInput): WdioSuiteSpecs {
   const exclusions = [...excludedSpecs].map((spec) => `!${resolveSpec(spec)}`);
-  if (execution === "isolated") return [suiteGlob, ...exclusions];
+  if (execution === 'isolated') return [suiteGlob, ...exclusions];
 
   const runnableIsolatedSpecs = isolatedSpecs.filter(
     (spec) => !excludedSpecs.has(spec),

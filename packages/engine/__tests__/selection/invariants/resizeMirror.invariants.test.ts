@@ -124,7 +124,10 @@ describe('resize mirror-crossing invariants', () => {
       // Both authored determinant signs are exercised on every run, rather
       // than relying on a boolean arbitrary eventually choosing each one.
       for (const initiallyMirrored of [false, true]) {
-        const member = { ...generatedMember, flipHorizontal: initiallyMirrored };
+        const member = {
+          ...generatedMember,
+          flipHorizontal: initiallyMirrored,
+        };
         const initialSign = Math.sign(determinant(transformAffine(member)));
         expect(initialSign).not.toBe(0);
 
@@ -142,12 +145,20 @@ describe('resize mirror-crossing invariants', () => {
               box,
             });
             const held = mapPoint(matrix, anchor);
-            const anchorScale = Math.max(1, Math.abs(anchor.x), Math.abs(anchor.y));
+            const anchorScale = Math.max(
+              1,
+              Math.abs(anchor.x),
+              Math.abs(anchor.y),
+            );
             const anchorRelativeError =
               Math.hypot(held.x - anchor.x, held.y - anchor.y) / anchorScale;
-            expect(anchorRelativeError).toBeLessThanOrEqual(ANCHOR_REL_TOLERANCE);
+            expect(anchorRelativeError).toBeLessThanOrEqual(
+              ANCHOR_REL_TOLERANCE,
+            );
 
-            const patch = applyScopeTransform(scope, matrix).get('member') as TransformComponent;
+            const patch = applyScopeTransform(scope, matrix).get(
+              'member',
+            ) as TransformComponent;
             const outputSign = Math.sign(determinant(transformAffine(patch)));
             signs.push(outputSign);
             expect(
@@ -161,10 +172,12 @@ describe('resize mirror-crossing invariants', () => {
             }
           }
 
-          const transitions = signs.slice(1).reduce(
-            (count, sign, index) => count + Number(sign !== signs[index]),
-            0,
-          );
+          const transitions = signs
+            .slice(1)
+            .reduce(
+              (count, sign, index) => count + Number(sign !== signs[index]),
+              0,
+            );
           expect(transitions).toBe(1);
         }
       }

@@ -45,7 +45,10 @@ export function childEntryInsertionIndex(
 }
 
 /** Insert `entry` into sorted `list`, keeping it sorted. */
-export function insertChildEntry<T extends ChildOrderEntry>(list: T[], entry: T): void {
+export function insertChildEntry<T extends ChildOrderEntry>(
+  list: T[],
+  entry: T,
+): void {
   list.splice(childEntryInsertionIndex(list, entry), 0, entry);
 }
 

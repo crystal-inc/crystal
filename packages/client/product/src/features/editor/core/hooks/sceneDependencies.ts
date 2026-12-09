@@ -15,10 +15,17 @@ import {
  * reading it, so N inspector readers cost the source one listener. A listener
  * registry, not a cache: it lives exactly while a tracker is subscribed.
  */
-type FanOut<T> = WeakMap<object, { readonly members: Set<(value: T) => void>; stop: () => void }>;
-const graphFanOut: FanOut<Parameters<Parameters<SceneGraph['subscribeAll']>[0]>[0]> = new WeakMap();
+type FanOut<T> = WeakMap<
+  object,
+  { readonly members: Set<(value: T) => void>; stop: () => void }
+>;
+const graphFanOut: FanOut<
+  Parameters<Parameters<SceneGraph['subscribeAll']>[0]>[0]
+> = new WeakMap();
 const indexFanOut: FanOut<
-  Parameters<Parameters<WorkspaceDoc['componentRegistry']['subscribeComponentIndex']>[0]>[0]
+  Parameters<
+    Parameters<WorkspaceDoc['componentRegistry']['subscribeComponentIndex']>[0]
+  >[0]
 > = new WeakMap();
 
 function joinShared<T>(
@@ -90,7 +97,8 @@ export function createSceneDependencyTracker(
   let observed = stampNow();
   // The scene as of `observed`: an immutable snapshot, so a removal or move out
   // of a covered subtree can be read back after the batch that made it.
-  let previousNodes: ReadonlyMap<string, BaseNode> = graph?.getAllNodes() ?? new Map();
+  let previousNodes: ReadonlyMap<string, BaseNode> =
+    graph?.getAllNodes() ?? new Map();
   const listeners = new Set<() => void>();
   let detach: (() => void) | null = null;
   const emit = () => {

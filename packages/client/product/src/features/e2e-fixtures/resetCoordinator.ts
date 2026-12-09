@@ -2,19 +2,19 @@ import type {
   E2EScenarioId,
   E2EScenarioRequest,
   E2EViewportPrecondition,
-} from "./scenarioCatalog";
+} from './scenarioCatalog';
 
 export type E2EResetPhase =
-  | "freeze"
-  | "preIdle"
-  | "cancel"
-  | "rebuild"
-  | "transient"
-  | "storage"
-  | "postIdle"
-  | "renderer"
-  | "accessibility"
-  | "validate";
+  | 'freeze'
+  | 'preIdle'
+  | 'cancel'
+  | 'rebuild'
+  | 'transient'
+  | 'storage'
+  | 'postIdle'
+  | 'renderer'
+  | 'accessibility'
+  | 'validate';
 
 export type E2EResetTimings = Readonly<Record<E2EResetPhase, number>>;
 export type E2EResetPartialTimings = Readonly<
@@ -24,28 +24,28 @@ export type E2EResetPartialTimings = Readonly<
 interface E2EResetIdentity {
   readonly scenarioId: E2EScenarioId;
   readonly viewport: E2EViewportPrecondition;
-  readonly sessionStorage: E2EScenarioRequest["sessionStorage"];
+  readonly sessionStorage: E2EScenarioRequest['sessionStorage'];
   readonly generation: number;
   readonly bootId: string;
   readonly engineId: string;
 }
 
 export interface E2EResetReady extends E2EResetIdentity {
-  readonly state: "ready";
+  readonly state: 'ready';
   readonly timings: E2EResetTimings;
 }
 
 export type E2EResetStatus =
   | {
-      readonly state: "idle";
+      readonly state: 'idle';
       readonly generation: 0;
       readonly bootId: string;
       readonly engineId: null;
     }
-  | (E2EResetIdentity & { readonly state: "applying" })
+  | (E2EResetIdentity & { readonly state: 'applying' })
   | E2EResetReady
   | (E2EResetIdentity & {
-      readonly state: "failed";
+      readonly state: 'failed';
       readonly reason: string;
       readonly timings: E2EResetPartialTimings;
     });
@@ -78,7 +78,7 @@ export class E2EResetCoordinator {
   constructor(dependencies: E2EResetDependencies) {
     this.dependencies = dependencies;
     this.snapshot = {
-      state: "idle",
+      state: 'idle',
       generation: 0,
       bootId: dependencies.bootId,
       engineId: null,
@@ -120,7 +120,7 @@ export class E2EResetCoordinator {
       bootId: this.dependencies.bootId,
       engineId,
     };
-    this.publishIfLatest({ ...identity, state: "applying" });
+    this.publishIfLatest({ ...identity, state: 'applying' });
     const timings = {} as Record<E2EResetPhase, number>;
     let resetStarted = false;
 
@@ -140,27 +140,27 @@ export class E2EResetCoordinator {
 
     try {
       resetStarted = true;
-      await phase("freeze", () => this.dependencies.beginReset());
-      await phase("preIdle", () => this.dependencies.waitForActionsIdle());
-      await phase("cancel", () => this.dependencies.cancelTransient());
-      await phase("rebuild", () => this.dependencies.rebuildScenario(request));
-      await phase("transient", () => this.dependencies.resetTransient(request));
-      await phase("storage", () => this.dependencies.resetStorage(request));
-      await phase("postIdle", () => this.dependencies.waitForActionsIdle());
-      await phase("renderer", async () => {
+      await phase('freeze', () => this.dependencies.beginReset());
+      await phase('preIdle', () => this.dependencies.waitForActionsIdle());
+      await phase('cancel', () => this.dependencies.cancelTransient());
+      await phase('rebuild', () => this.dependencies.rebuildScenario(request));
+      await phase('transient', () => this.dependencies.resetTransient(request));
+      await phase('storage', () => this.dependencies.resetStorage(request));
+      await phase('postIdle', () => this.dependencies.waitForActionsIdle());
+      await phase('renderer', async () => {
         if (!(await this.dependencies.settleRenderer())) {
-          throw new Error("Renderer did not acknowledge the reset");
+          throw new Error('Renderer did not acknowledge the reset');
         }
       });
-      await phase("accessibility", () =>
+      await phase('accessibility', () =>
         this.dependencies.waitForAccessibility(),
       );
-      await phase("validate", () => this.dependencies.validate(request));
+      await phase('validate', () => this.dependencies.validate(request));
       endReset();
 
       const report: E2EResetReady = {
         ...identity,
-        state: "ready",
+        state: 'ready',
         timings: { ...timings },
       };
       this.publishIfLatest(report);
@@ -169,7 +169,7 @@ export class E2EResetCoordinator {
       endReset();
       this.publishIfLatest({
         ...identity,
-        state: "failed",
+        state: 'failed',
         reason: error instanceof Error ? error.message : String(error),
         timings: { ...timings },
       });

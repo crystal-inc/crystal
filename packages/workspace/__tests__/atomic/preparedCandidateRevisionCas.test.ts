@@ -9,7 +9,12 @@ import {
   WorkspaceRevisionConflictError,
   atomicWithPreparedCandidateResources,
 } from '../../src';
-import { adoptPreparedCandidateResourceBody, createPreparedCandidateResourceBundle, createPreparedCandidateResourceStore, disposePreparedCandidateResourceStore } from '../../src/operations/candidate/preparedCandidateResourceStore';
+import {
+  adoptPreparedCandidateResourceBody,
+  createPreparedCandidateResourceBundle,
+  createPreparedCandidateResourceStore,
+  disposePreparedCandidateResourceStore,
+} from '../../src/operations/candidate/preparedCandidateResourceStore';
 import { WorkspaceTesting } from '../../src/testing';
 
 function deferred() {

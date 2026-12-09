@@ -129,7 +129,10 @@ let lastRevision = 0;
 const revisions = new WeakMap<Y.XmlFragment, number>();
 /** A body's revision while edited inside unpublished transactions, keyed by
  * the document's write stamp. Owner: the fragment (weak); one entry each. */
-const drafts = new WeakMap<Y.XmlFragment, { stamp: string; revision: number }>();
+const drafts = new WeakMap<
+  Y.XmlFragment,
+  { stamp: string; revision: number }
+>();
 
 interface TransactionTracker {
   readonly open: Set<Y.Transaction>;
@@ -142,7 +145,9 @@ const trackers = new WeakMap<Y.Doc, TransactionTracker>();
 type BodyWrite = { size: number; dirty: boolean } | 'published';
 const touched = new WeakMap<Y.Transaction, WeakMap<Y.XmlFragment, BodyWrite>>();
 
-function transactionBodies(tx: Y.Transaction): WeakMap<Y.XmlFragment, BodyWrite> {
+function transactionBodies(
+  tx: Y.Transaction,
+): WeakMap<Y.XmlFragment, BodyWrite> {
   let bodies = touched.get(tx);
   if (!bodies) touched.set(tx, (bodies = new WeakMap()));
   return bodies;
@@ -169,17 +174,21 @@ function trackerOf(doc: Y.Doc): TransactionTracker {
 }
 
 /** Did this transaction write inside the body without publishing its revision yet? */
-function hasUnpublishedBodyWrite(tx: Y.Transaction, fragment: Y.XmlFragment): boolean {
+function hasUnpublishedBodyWrite(
+  tx: Y.Transaction,
+  fragment: Y.XmlFragment,
+): boolean {
   const byFragment = transactionBodies(tx);
   const known = byFragment.get(fragment);
   if (known === 'published') return false;
-  if (known && (known.dirty || known.size === tx.changed.size)) return known.dirty;
+  if (known && (known.dirty || known.size === tx.changed.size))
+    return known.dirty;
   let dirty = false;
   for (const type of tx.changed.keys()) {
     for (let at = type as unknown as Y.AbstractType<unknown> | null; at; ) {
       if (at === (fragment as Y.AbstractType<unknown>)) dirty = true;
       const parent: unknown = at._item?.parent;
-      at = dirty ? null : (parent as Y.AbstractType<unknown> | null) ?? null;
+      at = dirty ? null : ((parent as Y.AbstractType<unknown> | null) ?? null);
     }
     if (dirty) break;
   }
@@ -196,13 +205,18 @@ function writeStamp(doc: Y.Doc, open: Iterable<Y.Transaction>): string {
   }
   let deletions = 0;
   for (const tx of open)
-    for (const ranges of tx.deleteSet.clients.values()) deletions += ranges.length;
+    for (const ranges of tx.deleteSet.clients.values())
+      deletions += ranges.length;
   return `${clocks}:${deletions}`;
 }
 
 /** A body untouched by the open transactions keeps its revision; an edited one
  * gets one that holds until the next write. */
-function unpublishedRevision(fragment: Y.XmlFragment, doc: Y.Doc, known: number): number {
+function unpublishedRevision(
+  fragment: Y.XmlFragment,
+  doc: Y.Doc,
+  known: number,
+): number {
   const tracker = trackerOf(doc);
   if (tracker.complete) {
     let dirty = false;

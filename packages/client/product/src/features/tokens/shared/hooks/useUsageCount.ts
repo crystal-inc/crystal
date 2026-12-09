@@ -26,7 +26,9 @@ export function useUsageIndex(): Map<string, UsageInfo> {
   return useMemo(() => {
     const cached = cache.get(doc);
     if (cached && cached.version === v) return cached.index;
-    const pages = doc.getPages().map((p) => ({ id: p.id, graph: p.sceneGraph }));
+    const pages = doc
+      .getPages()
+      .map((p) => ({ id: p.id, graph: p.sceneGraph }));
     const index = computeUsageIndex(doc.tokenStore, null, pages);
     cache.set(doc, { version: v, index });
     return index;

@@ -1,4 +1,18 @@
-import { Square, Circle, Type, Minus, ArrowRight, Frame, Group, Scissors, PenTool, ImageIcon, SquareDashedBottom, Pentagon, Star } from '@repo/ui-kit/icons';
+import {
+  Square,
+  Circle,
+  Type,
+  Minus,
+  ArrowRight,
+  Frame,
+  Group,
+  Scissors,
+  PenTool,
+  ImageIcon,
+  SquareDashedBottom,
+  Pentagon,
+  Star,
+} from '@repo/ui-kit/icons';
 import type { IconComponent } from '@repo/ui-kit/icons';
 import type { NodeType } from '@repo/engine/nodes';
 

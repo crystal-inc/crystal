@@ -53,11 +53,7 @@ interface FakeScreen {
 // Two controls are two DOM nodes, so they get two element ids — a real driver
 // never hands the same reference back for different elements, and the merge
 // that de-duplicates a doubly-matched control relies on exactly that.
-function controlElement(
-  where: string,
-  control: FakeControlSpec,
-  slot: number,
-) {
+function controlElement(where: string, control: FakeControlSpec, slot: number) {
   return {
     elementId: `${where}::${control.name}#${slot}`,
     async getValue(): Promise<string> {
@@ -77,7 +73,11 @@ function ariaName(selector: string): string | null {
   return nameFromSelector(selector);
 }
 
-function dialogElement(screen: FakeScreen, index: number, spec: FakeDialogSpec) {
+function dialogElement(
+  screen: FakeScreen,
+  index: number,
+  spec: FakeDialogSpec,
+) {
   return {
     elementId: `dialog-${index}`,
     async getAttribute(name: string): Promise<string | null> {
@@ -96,7 +96,10 @@ function dialogElement(screen: FakeScreen, index: number, spec: FakeDialogSpec) 
       }
       const name = ariaName(selector);
       assert.ok(name !== null, `unexpected dialog-scoped selector ${selector}`);
-      return [...spec.controls, ...(spec.groups ?? []).flatMap((g) => g.controls)]
+      return [
+        ...spec.controls,
+        ...(spec.groups ?? []).flatMap((g) => g.controls),
+      ]
         .map((control, slot) => ({ control, slot }))
         .filter(({ control }) => control.name === name)
         .map(({ control, slot }) =>
@@ -208,9 +211,7 @@ function installFakeScreen(screen: FakeScreen, maxAttempts = 4): void {
  * The screen the workaround existed for: the inspector is showing the selected
  * node's `Width` while the Token modal asks for its own.
  */
-function tokenModalScreen(
-  overrides: Partial<FakeScreen> = {},
-): FakeScreen {
+function tokenModalScreen(overrides: Partial<FakeScreen> = {}): FakeScreen {
   return {
     labels: new Map([['title-1', 'Edit Token']]),
     dialogs: [
@@ -299,9 +300,7 @@ test('an aria-labelledby id list is joined in order', async () => {
       ['a', 'Edit'],
       ['b', 'Token'],
     ]),
-    dialogs: [
-      { labelledBy: 'a b', controls: [{ name: 'Width', value: '4' }] },
-    ],
+    dialogs: [{ labelledBy: 'a b', controls: [{ name: 'Width', value: '4' }] }],
   });
   installFakeScreen(screen);
 
@@ -427,7 +426,9 @@ test('a group scope picks the value field a same-named type option would shadow'
       {
         labelledBy: 'title-1',
         controls: [{ name: 'Color' }],
-        groups: [{ legend: 'Value', controls: [{ name: 'Color', value: '#ff0000' }] }],
+        groups: [
+          { legend: 'Value', controls: [{ name: 'Color', value: '#ff0000' }] },
+        ],
       },
     ],
   });
@@ -450,5 +451,8 @@ test('a blank group name is refused before anything is queried', () => {
   const screen = tokenModalScreen();
   installFakeScreen(screen);
 
-  assert.throws(() => tokenModal(screen).group(' '), /Dialog group name cannot be empty/);
+  assert.throws(
+    () => tokenModal(screen).group(' '),
+    /Dialog group name cannot be empty/,
+  );
 });

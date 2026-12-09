@@ -242,9 +242,11 @@ describe('qualifyCapture', () => {
     ],
     [
       'multiple independent sessions',
-      qualifiedInput + editQualified((records) => {
-        for (const record of records) record.sessionId = 'independent-session';
-      }),
+      qualifiedInput +
+        editQualified((records) => {
+          for (const record of records)
+            record.sessionId = 'independent-session';
+        }),
       {
         recordCount: 6,
         analysisRecordCount: 6,
@@ -277,11 +279,12 @@ describe('qualifyCapture', () => {
     ],
     [
       'unsupported version declaration',
-      qualifiedInput + line({
-        v: 99,
-        kind: 'future-record',
-        sessionId: 'qualified-session',
-      }),
+      qualifiedInput +
+        line({
+          v: 99,
+          kind: 'future-record',
+          sessionId: 'qualified-session',
+        }),
       {
         recordCount: 4,
         analysisRecordCount: 4,
@@ -291,9 +294,7 @@ describe('qualifyCapture', () => {
     ],
     [
       'corrupt version declaration',
-      qualifiedInput + line(
-        causalRecord({ binaryVersion: 'not-a-version' }),
-      ),
+      qualifiedInput + line(causalRecord({ binaryVersion: 'not-a-version' })),
       {
         recordCount: 4,
         analysisRecordCount: 4,
@@ -331,9 +332,8 @@ describe('qualifyCapture', () => {
     ],
     [
       'broken causal reference',
-      qualifiedInput + line(
-        causalRecord({ causeRef: { producerId: 9, producerSeq: 9 } }),
-      ),
+      qualifiedInput +
+        line(causalRecord({ causeRef: { producerId: 9, producerSeq: 9 } })),
       {
         recordCount: 4,
         analysisRecordCount: 4,
@@ -343,9 +343,7 @@ describe('qualifyCapture', () => {
     ],
     [
       'producer sequence defect',
-      qualifiedInput + line(
-        causalRecord({ producerId: 4, producerSeq: 5 }),
-      ),
+      qualifiedInput + line(causalRecord({ producerId: 4, producerSeq: 5 })),
       {
         recordCount: 4,
         analysisRecordCount: 4,
@@ -805,7 +803,9 @@ describe('qualifyCapture', () => {
       ),
     );
 
-    expect(qualification.structuralGate.failedGates).toEqual(['loss-inventory']);
+    expect(qualification.structuralGate.failedGates).toEqual([
+      'loss-inventory',
+    ]);
     expect(qualification.structuralGate.passed).toBe(false);
     expect(qualification.status).toBe('disqualified');
     expect(qualification.reasons).toContainEqual(
@@ -815,20 +815,20 @@ describe('qualifyCapture', () => {
 
   it('blocks absolute latency for an unsupported binary payload version', () => {
     const record = line({
-        v: 2,
-        kind: 'canvas-event',
-        priority: 'performance',
-        mode: 'light',
-        sessionId: 'qualified-session',
-        producerId: 2,
-        producerSeq: 1,
-        monotonicMs: 10,
-        scopeId: 1,
-        action: 'present',
-        subject: 'present',
-        binaryVersion: 99,
-        payload: { kind: 'none' },
-      });
+      v: 2,
+      kind: 'canvas-event',
+      priority: 'performance',
+      mode: 'light',
+      sessionId: 'qualified-session',
+      producerId: 2,
+      producerSeq: 1,
+      monotonicMs: 10,
+      scopeId: 1,
+      action: 'present',
+      subject: 'present',
+      binaryVersion: 99,
+      payload: { kind: 'none' },
+    });
     const parsed = parseProfileTrace(`${session()}${record}`);
     const qualification = qualifyCapture(parsed);
 

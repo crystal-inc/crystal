@@ -10,9 +10,9 @@ const FRACTIONAL: Bounds = { x: 10.3, y: 20.7, width: 100.4, height: 50.6 };
 
 describe('snapBoundsToPixelGrid', () => {
   it('passes bounds through unchanged when disabled and not alwaysSnap', () => {
-    expect(snapBoundsToPixelGrid(FRACTIONAL, { enabled: false, alwaysSnap: false })).toEqual(
-      FRACTIONAL,
-    );
+    expect(
+      snapBoundsToPixelGrid(FRACTIONAL, { enabled: false, alwaysSnap: false }),
+    ).toEqual(FRACTIONAL);
   });
 
   it('rounds negative coordinates correctly', () => {
@@ -27,7 +27,9 @@ describe('snapBoundsToPixelGrid', () => {
 
 describe('snapNodeBoundsToPixelGrid', () => {
   it('always rounds a frame even when the preference is off', () => {
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     expect(snapNodeBoundsToPixelGrid(FRACTIONAL, frame, false)).toEqual({
       x: 10,
       y: 21,
@@ -37,7 +39,9 @@ describe('snapNodeBoundsToPixelGrid', () => {
   });
 
   it('always rounds a section even when the preference is off', () => {
-    const section = createNode('section', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const section = createNode('section', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     expect(snapNodeBoundsToPixelGrid(FRACTIONAL, section, false)).toEqual({
       x: 10,
       y: 21,
@@ -47,12 +51,18 @@ describe('snapNodeBoundsToPixelGrid', () => {
   });
 
   it('does NOT round a rect when the preference is off', () => {
-    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
-    expect(snapNodeBoundsToPixelGrid(FRACTIONAL, rect, false)).toEqual(FRACTIONAL);
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    expect(snapNodeBoundsToPixelGrid(FRACTIONAL, rect, false)).toEqual(
+      FRACTIONAL,
+    );
   });
 
   it('rounds a rect when the preference is on', () => {
-    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     expect(snapNodeBoundsToPixelGrid(FRACTIONAL, rect, true)).toEqual({
       x: 10,
       y: 21,

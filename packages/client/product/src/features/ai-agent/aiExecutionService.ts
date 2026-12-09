@@ -9,7 +9,10 @@ import type { LocalAiHost } from '@/platform';
 import type { BrowserAuthSession } from '@/features/auth/authSession';
 import type { ApiClient } from '@/shared/api/client';
 import type { HelperPrincipalLease } from '@/features/agent/local/helperPrincipalLease';
-import { AGENT_RECONNECT_DELAYS_MS, LOST_AGENT_RECONNECT_DELAY_MS } from './agentReconnectDelays';
+import {
+  AGENT_RECONNECT_DELAYS_MS,
+  LOST_AGENT_RECONNECT_DELAY_MS,
+} from './agentReconnectDelays';
 import {
   createLocalAiConnection,
   type LocalAiConnection,

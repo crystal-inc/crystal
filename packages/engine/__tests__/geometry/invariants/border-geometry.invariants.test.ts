@@ -87,15 +87,16 @@ describe('borderRegion invariants', () => {
       const radii = radiiFromCase(c);
       const [outer] = borderRegion(box, radii, perSideValue(widths), 'inside');
 
-      const [topLeft = 0, topRight = 0, bottomRight = 0, bottomLeft = 0] = contourCornerRadii(
-        [
-          { x: 0, y: 0 },
-          { x: box.width, y: 0 },
-          { x: box.width, y: box.height },
-          { x: 0, y: box.height },
-        ],
-        [radii.topLeft, radii.topRight, radii.bottomRight, radii.bottomLeft],
-      );
+      const [topLeft = 0, topRight = 0, bottomRight = 0, bottomLeft = 0] =
+        contourCornerRadii(
+          [
+            { x: 0, y: 0 },
+            { x: box.width, y: 0 },
+            { x: box.width, y: box.height },
+            { x: 0, y: box.height },
+          ],
+          [radii.topLeft, radii.topRight, radii.bottomRight, radii.bottomLeft],
+        );
 
       // Read off the contour's own vertices rather than rebuilt and compared:
       // a contour checked against another call of the same builder would agree
@@ -107,7 +108,12 @@ describe('borderRegion invariants', () => {
         bottomRight,
         bottomLeft,
       };
-      for (const key of ['topLeft', 'topRight', 'bottomRight', 'bottomLeft'] as const) {
+      for (const key of [
+        'topLeft',
+        'topRight',
+        'bottomRight',
+        'bottomLeft',
+      ] as const) {
         // A round corner reaches the same distance on both axes.
         expect(sameLength(drawn[key].rx, expected[key])).toBe(true);
         expect(sameLength(drawn[key].ry, expected[key])).toBe(true);

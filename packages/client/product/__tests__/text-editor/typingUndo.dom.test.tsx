@@ -10,7 +10,10 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as Y from 'yjs';
-import { prosemirrorJSONToYXmlFragment, yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
+import {
+  prosemirrorJSONToYXmlFragment,
+  yXmlFragmentToProsemirrorJSON,
+} from 'y-prosemirror';
 import { renderWithDoc } from '../_test-utils';
 import { textSchema } from '@repo/engine/nodes';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
@@ -21,9 +24,11 @@ import { TextEditorOverlay } from '@/features/text-editor/TextEditorOverlay';
 function makeFragmentWithText(text: string): Y.XmlFragment {
   const tempDoc = new Y.Doc();
   const fragment = tempDoc.get('src', Y.XmlFragment);
-  const pmJson = textSchema.nodes.doc!.create(null, [
-    textSchema.nodes.paragraph!.create(null, textSchema.text(text)),
-  ]).toJSON();
+  const pmJson = textSchema.nodes
+    .doc!.create(null, [
+      textSchema.nodes.paragraph!.create(null, textSchema.text(text)),
+    ])
+    .toJSON();
   prosemirrorJSONToYXmlFragment(textSchema, pmJson, fragment);
   return fragment;
 }
@@ -42,7 +47,12 @@ async function seedTextNode(
     parentId: null,
     components: {
       transform: { x: 0, y: 0, width: 200, height: 50, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      appearance: {
+        opacity: 1,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
       text: {
         autoResize: 'auto-both',
         verticalAlign: 'top',
@@ -67,7 +77,8 @@ beforeEach(() => {
   });
   useSceneStore.setState({ graph: null } as never);
   if (!('elementFromPoint' in document)) {
-    (document as Document & { elementFromPoint: () => null }).elementFromPoint = () => null;
+    (document as Document & { elementFromPoint: () => null }).elementFromPoint =
+      () => null;
   }
 });
 
@@ -77,7 +88,9 @@ afterEach(() => {
 
 async function findProseMirror(): Promise<HTMLElement> {
   for (let i = 0; i < 50; i++) {
-    const el = document.querySelector<HTMLElement>('.ProseMirror[contenteditable="true"]');
+    const el = document.querySelector<HTMLElement>(
+      '.ProseMirror[contenteditable="true"]',
+    );
     if (el) return el;
     await new Promise<void>((resolve) => setTimeout(resolve, 10));
   }
@@ -105,7 +118,8 @@ describe('text-editor — unified undo via doc.undo (ySyncPluginKey in trackedOr
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
 
     const view = useTextEditMode.getState().mountedEditor!.view;
-    const fragment = doc.getPages()[0]!.sceneGraph.getNode(nodeId)!.components.text!.doc;
+    const fragment = doc.getPages()[0]!.sceneGraph.getNode(nodeId)!.components
+      .text!.doc;
     // Pre-conditions: doc has "Hi", editing on, undo has the "Enter editing"
     // entry from the explicit enterEditing call above.
     expect(fragmentText(fragment)).toBe('Hi');

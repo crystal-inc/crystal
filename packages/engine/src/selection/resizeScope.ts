@@ -16,9 +16,14 @@ const HANDLE_DIRECTION: Record<
   HandlePosition,
   { readonly x: -1 | 0 | 1; readonly y: -1 | 0 | 1 }
 > = {
-  nw: { x: -1, y: -1 }, n: { x: 0, y: -1 }, ne: { x: 1, y: -1 },
-  w:  { x: -1, y: 0 },                      e:  { x: 1, y: 0 },
-  sw: { x: -1, y: 1 },  s: { x: 0, y: 1 },  se: { x: 1, y: 1 },
+  nw: { x: -1, y: -1 },
+  n: { x: 0, y: -1 },
+  ne: { x: 1, y: -1 },
+  w: { x: -1, y: 0 },
+  e: { x: 1, y: 0 },
+  sw: { x: -1, y: 1 },
+  s: { x: 0, y: 1 },
+  se: { x: 1, y: 1 },
 };
 
 /**
@@ -74,16 +79,14 @@ export const MIN_RESIZE_SCALE = 1e-4;
  * decompose past the boundary once shrunk. That is a pre-existing state of the
  * document, and no gesture matrix can repair it.
  */
-export function resizeScope(
-  input: {
-    readonly handle: HandlePosition;
-    readonly delta: Point;
-    readonly anchor: 'opposite' | 'center';
-    readonly coupling: 'free' | 'uniform';
-    /** The box the handles ride, expressed in the scope's parent space. */
-    readonly box: ScopeSelectionBox;
-  },
-): Affine2D {
+export function resizeScope(input: {
+  readonly handle: HandlePosition;
+  readonly delta: Point;
+  readonly anchor: 'opposite' | 'center';
+  readonly coupling: 'free' | 'uniform';
+  /** The box the handles ride, expressed in the scope's parent space. */
+  readonly box: ScopeSelectionBox;
+}): Affine2D {
   const parentToBox = invertAffine(input.box.boxToParent);
   const direction = HANDLE_DIRECTION[input.handle];
   const drag = mapAffineVector(parentToBox, input.delta);
@@ -154,7 +157,11 @@ function axisFactor(extent: number, growth: number): number {
 
 /** The coordinate held still on one axis: the far edge when the handle pushes,
  *  the middle when it does not. */
-function anchorOnAxis(origin: number, extent: number, direction: -1 | 0 | 1): number {
+function anchorOnAxis(
+  origin: number,
+  extent: number,
+  direction: -1 | 0 | 1,
+): number {
   if (direction > 0) return origin;
   if (direction < 0) return origin + extent;
   return origin + extent / 2;

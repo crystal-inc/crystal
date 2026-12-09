@@ -1,8 +1,13 @@
 import { fontTupleKey, type UsedFontUsage } from '@repo/engine/nodes';
-import type { FontResourceSource, LocalEditorFontFace, SceneFonts } from './sceneFonts';
+import type {
+  FontResourceSource,
+  LocalEditorFontFace,
+  SceneFonts,
+} from './sceneFonts';
 
-const keyOf = (face: Pick<LocalEditorFontFace, 'family' | 'weight' | 'italic'>) =>
-  fontTupleKey(face.family, face.weight, face.italic);
+const keyOf = (
+  face: Pick<LocalEditorFontFace, 'family' | 'weight' | 'italic'>,
+) => fontTupleKey(face.family, face.weight, face.italic);
 
 /** Resolve missing faces in the worker's font registry. The open editor only lends resident bytes. */
 export async function resolveWorkerFonts(
@@ -14,7 +19,8 @@ export async function resolveWorkerFonts(
   const faces = new Map<string, Map<string | undefined, LocalEditorFontFace>>();
   function add(face: LocalEditorFontFace) {
     const key = keyOf(face);
-    const subsets = faces.get(key) ?? new Map<string | undefined, LocalEditorFontFace>();
+    const subsets =
+      faces.get(key) ?? new Map<string | undefined, LocalEditorFontFace>();
     if (!subsets.has(face.subsetTag)) subsets.set(face.subsetTag, face);
     faces.set(key, subsets);
   }
@@ -27,15 +33,21 @@ export async function resolveWorkerFonts(
       continue;
     }
     const physical = [...known.values()];
-    if (physical.some(face => face.bundled)) continue;
-    const codepoints = usage.codepoints.filter(codepoint =>
-      !physical.some(face => face.unicodeRanges?.some(([lo, hi]) => lo <= codepoint && codepoint <= hi)),
+    if (physical.some((face) => face.bundled)) continue;
+    const codepoints = usage.codepoints.filter(
+      (codepoint) =>
+        !physical.some((face) =>
+          face.unicodeRanges?.some(
+            ([lo, hi]) => lo <= codepoint && codepoint <= hi,
+          ),
+        ),
     );
     if (codepoints.length) needed.push({ ...usage, codepoints });
   }
   signal.throwIfAborted();
   if (!needed.length) return resident;
-  const source = workerSource ?? (await import('./editorFonts')).editorFontResourceSource;
+  const source =
+    workerSource ?? (await import('./editorFonts')).editorFontResourceSource;
   try {
     await source.ensureResident(needed, signal);
   } catch {
@@ -43,10 +55,11 @@ export async function resolveWorkerFonts(
   }
   signal.throwIfAborted();
   for (const usage of needed) {
-    for (const face of source.faces(usage.family, usage.weight, usage.italic)) add(face);
+    for (const face of source.faces(usage.family, usage.weight, usage.italic))
+      add(face);
   }
   return {
-    faces: [...faces.values()].flatMap(subsets => [...subsets.values()]),
-    missing: resident.missing.filter(tuple => !faces.has(keyOf(tuple))),
+    faces: [...faces.values()].flatMap((subsets) => [...subsets.values()]),
+    missing: resident.missing.filter((tuple) => !faces.has(keyOf(tuple))),
   };
 }

@@ -94,12 +94,18 @@ export interface World {
 export async function createWorlds(): Promise<{ yjs: World; history: World }> {
   // The seed writes under a client id neither peer uses: a peer receiving
   // its own id from elsewhere would reassign itself a random one.
-  const seed = await WorkspaceTesting.open({ workspaceId: 'history', clientId: 99 });
+  const seed = await WorkspaceTesting.open({
+    workspaceId: 'history',
+    clientId: 99,
+  });
   await deterministic(0, () => seedScene(seed));
   const update = Y.encodeStateAsUpdate(seed.ydoc);
   await seed.destroy();
   const open = (clientId: number) =>
-    WorkspaceTesting.openFromUpdate({ workspaceId: 'history', clientId }, update);
+    WorkspaceTesting.openFromUpdate(
+      { workspaceId: 'history', clientId },
+      update,
+    );
   const yjs: World = {
     name: 'yjs',
     local: await WorkspaceTesting.openFromUpdate(
@@ -172,12 +178,14 @@ function watchYjsDefects(world: World): void {
         item.left !== null &&
         item.left.parent !== item.parent
       )
-        world.yjsDefect.current ??= 'undo anchored a value to a removed incarnation';
+        world.yjsDefect.current ??=
+          'undo anchored a value to a removed incarnation';
     }
     if (fromUndo)
       for (const item of tainted)
         if (item.redone !== null)
-          world.yjsDefect.current ??= 'undo restored an entity a peer wrote into';
+          world.yjsDefect.current ??=
+            'undo restored an entity a peer wrote into';
   });
 }
 
@@ -265,7 +273,8 @@ function textBody(graph: SceneGraph, id: string): Y.XmlText | null {
 /** Apply one edit to `doc`; a stale target is skipped (in both worlds alike). */
 export function applyEdit(doc: WorkspaceDoc, edit: Edit): void {
   const graph = mainGraph(doc);
-  const has = (id: string | null) => id === null || graph.getNode(id) !== undefined;
+  const has = (id: string | null) =>
+    id === null || graph.getNode(id) !== undefined;
   switch (edit.kind) {
     case 'addRect': {
       if (has(edit.id) || !has(edit.parent)) return;
@@ -274,7 +283,10 @@ export function applyEdit(doc: WorkspaceDoc, edit: Edit): void {
       const node = createNode(edit.parent === null ? 'frame' : 'rect', {
         transform: { x: 10, y: 10, width: 40, height: 30 },
       });
-      graph.addNode({ ...node, id: edit.id, name: edit.id }, edit.parent ?? undefined);
+      graph.addNode(
+        { ...node, id: edit.id, name: edit.id },
+        edit.parent ?? undefined,
+      );
       return;
     }
     case 'addText': {
@@ -372,7 +384,9 @@ export function applyEdit(doc: WorkspaceDoc, edit: Edit): void {
         pageGraph.updateComponent(`${edit.id}-n`, 'transform', { x: edit.x });
       else
         pageGraph.addNode({
-          ...createNode('rect', { transform: { x: edit.x, y: 0, width: 10, height: 10 } }),
+          ...createNode('rect', {
+            transform: { x: edit.x, y: 0, width: 10, height: 10 },
+          }),
           id: `${edit.id}-n`,
         });
       return;
@@ -439,7 +453,8 @@ export async function runAction(world: World, action: Action): Promise<void> {
       doc.ydoc.transact(() => applyEdit(doc, action.edit), doc);
       return;
     case 'editing':
-      if (action.target !== null && !mainGraph(doc).getNode(action.target)) return;
+      if (action.target !== null && !mainGraph(doc).getNode(action.target))
+        return;
       await doc.atomic('Enter editing', () =>
         doc.setLocalEditingNodeId(action.target),
       );
@@ -453,7 +468,10 @@ export async function runAction(world: World, action: Action): Promise<void> {
     case 'wait':
       return;
     case 'remote':
-      world.remote.ydoc.transact(() => applyEdit(world.remote, action.edit), 'peer');
+      world.remote.ydoc.transact(
+        () => applyEdit(world.remote, action.edit),
+        'peer',
+      );
       return;
     case 'pull':
       sync(world.remote, doc);
@@ -538,7 +556,9 @@ export async function runInBoth(
       : kind === 'redo'
         ? history.local.undo.history.peekRedo()
         : undefined;
-  const predictions = entry ? predict(entry.steps, history.local.undo.target) : [];
+  const predictions = entry
+    ? predict(entry.steps, history.local.undo.target)
+    : [];
   const manager = history.local.undo.history;
   const depth = () => (kind === 'undo' ? manager.undoDepth : manager.redoDepth);
   const depthBefore = depth();
@@ -567,4 +587,3 @@ export async function runInBoth(
     ruleDifference = true;
   return { ruleDifference };
 }
-

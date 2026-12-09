@@ -126,19 +126,26 @@ describe('Property source diagnostics', () => {
         bindingTarget: { kind: 'transform', field: 'width' },
       } as const;
       await runner.run('Bind card width', (mutation) =>
-        setPropertySource(doc, mutation, { ...address, authoredSource: '{card.size}' }),
+        setPropertySource(doc, mutation, {
+          ...address,
+          authoredSource: '{card.size}',
+        }),
       );
       await runner.run('Invalidate card width', (mutation) => {
         setSize('50%');
         return propagateValueSources(doc, mutation, new Set(['card.size']));
       });
-      expect(doc.propertySourceDiagnostics.get(address)).toMatchObject({ code: 'missing-basis' });
+      expect(doc.propertySourceDiagnostics.get(address)).toMatchObject({
+        code: 'missing-basis',
+      });
 
       // A write outside history (a peer's) fixes the Token without settling the layer.
       doc.writeOutsideHistory(() => setSize('60px'));
       reconcileAllPropertySourceDiagnostics(doc);
 
-      expect(page.sceneGraph.getNode(card.id)?.components.transform.width).toBe(40);
+      expect(page.sceneGraph.getNode(card.id)?.components.transform.width).toBe(
+        40,
+      );
       expect(doc.propertySourceDiagnostics.get(address)).toMatchObject({
         code: 'stale-value',
         consumerAddress: address,
@@ -147,7 +154,9 @@ describe('Property source diagnostics', () => {
       await runner.run('Settle card width', (mutation) =>
         propagateValueSources(doc, mutation, new Set(['card.size'])),
       );
-      expect(page.sceneGraph.getNode(card.id)?.components.transform.width).toBe(60);
+      expect(page.sceneGraph.getNode(card.id)?.components.transform.width).toBe(
+        60,
+      );
       reconcileAllPropertySourceDiagnostics(doc);
       expect(doc.propertySourceDiagnostics.get(address)).toBeUndefined();
     } finally {

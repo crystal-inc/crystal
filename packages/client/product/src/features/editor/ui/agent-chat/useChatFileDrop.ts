@@ -38,14 +38,21 @@ export function useChatFileDrop(
         }
         const root = panel.current;
         const { x, y } = event.position;
-        const inside = !!root && !root.closest('[inert]') &&
+        const inside =
+          !!root &&
+          !root.closest('[inert]') &&
           root.contains(root.ownerDocument.elementFromPoint(x, y));
         if (event.type === 'drop') {
           setOver(false);
           if (!inside || !latest.current.enabled) return;
           void event.pickFiles().then((files) => {
-            if (mounted && panel.current === root && !root.closest('[inert]') &&
-                latest.current.enabled && files.length) {
+            if (
+              mounted &&
+              panel.current === root &&
+              !root.closest('[inert]') &&
+              latest.current.enabled &&
+              files.length
+            ) {
               latest.current.onFiles(files);
             }
           });

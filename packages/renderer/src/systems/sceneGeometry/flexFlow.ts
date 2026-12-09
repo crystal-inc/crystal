@@ -31,7 +31,10 @@ export function flexFlowParent(read: FlexFlowRead, id: string): string | null {
  * landing takes that cross extent from the parent (`flexArrivalAllocation`);
  * its reveal re-lays the parent alone.
  */
-export function flexAllocationIsKnown(parent: BaseNode, root: BaseNode): boolean {
+export function flexAllocationIsKnown(
+  parent: BaseNode,
+  root: BaseNode,
+): boolean {
   const flex = parent.components.children?.flexLayout;
   if (!flex) return false;
   const horizontal = flex.direction === 'horizontal';

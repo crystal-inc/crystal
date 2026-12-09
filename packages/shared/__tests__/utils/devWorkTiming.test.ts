@@ -90,7 +90,10 @@ describe('development work timing', () => {
     const focused = recorder((span) => span.stage === 'edit');
     for (let i = 0; i < 3000; i++) measureDevWork('animation', () => i);
     measureDevWork('edit', () => 42);
-    expect(focused.drain()).toMatchObject({ spans: [{ stage: 'edit' }], dropped: 0 });
+    expect(focused.drain()).toMatchObject({
+      spans: [{ stage: 'edit' }],
+      dropped: 0,
+    });
     expect(all.drain().dropped).toBe(953);
   });
 

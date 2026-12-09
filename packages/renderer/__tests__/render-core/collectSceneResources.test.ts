@@ -661,7 +661,9 @@ function tokenThemeFixture() {
   graph.addNode(node('frame', 'root'));
   graph.addNode(
     node('rect', 'override-node', {
-      valueSources: { sources: { 'transform:width': { source: '{theme.value}' } } },
+      valueSources: {
+        sources: { 'transform:width': { source: '{theme.value}' } },
+      },
       themeOverrides: {
         overrides: {
           'collection-theme': 'missing-mode',
@@ -869,7 +871,9 @@ function malformedClosureFixture() {
   const graph = createStandaloneSceneGraph();
   graph.addNode(
     node('rect', 'root', {
-      valueSources: { sources: { 'transform:width': { source: '{root.value}' } } },
+      valueSources: {
+        sources: { 'transform:width': { source: '{root.value}' } },
+      },
     }),
   );
   const snapshot = encodeNativeSceneSnapshot(graph, ['root']);
@@ -1144,11 +1148,7 @@ describe('collectSceneResources', () => {
     const result = collectSceneResources(snapshot, bundle, {
       rootIds: ['root'],
     });
-    const selectedFontIds = [
-      'a-custom',
-      'font-inter-400',
-      'font-inter-500',
-    ];
+    const selectedFontIds = ['a-custom', 'font-inter-400', 'font-inter-500'];
     const selectedImageIds = [
       NODE_IMAGE_RESOURCE_ID,
       FILL_IMAGE_RESOURCE_ID,
@@ -1421,9 +1421,7 @@ describe('collectSceneResources', () => {
     expect(result.resources.tokenSets.map(({ id }) => id)).toEqual([
       'set-valid',
     ]);
-    expect(result.resources.themes.map(({ id }) => id)).toEqual([
-      'mode-valid',
-    ]);
+    expect(result.resources.themes.map(({ id }) => id)).toEqual(['mode-valid']);
     expect(result.resources.themeGroups.map(({ id }) => id)).toEqual([
       'collection-valid',
     ]);
@@ -1494,15 +1492,44 @@ describe('collectSceneResources', () => {
     graph.addNode(node('frame', 'root'));
     graph.addNode(
       node('rect', 'a', {
-        fills: { fills: [{ paint: { type: 'program', programId: 'p1', inputs: {} }, opacity: 1, visible: true }] },
-        effects: { effects: [{ type: 'program', programId: 'p2', inputs: {}, visible: true }] },
+        fills: {
+          fills: [
+            {
+              paint: { type: 'program', programId: 'p1', inputs: {} },
+              opacity: 1,
+              visible: true,
+            },
+          ],
+        },
+        effects: {
+          effects: [
+            { type: 'program', programId: 'p2', inputs: {}, visible: true },
+          ],
+        },
       } as never),
       'root',
     );
     graph.addNode(
       node('rect', 'b', {
-        fills: { fills: [{ paint: { type: 'program', programId: 'p1', inputs: {} }, opacity: 1, visible: true }] },
-        effects: { effects: [{ type: 'program', programId: 'missing', inputs: {}, visible: true }] },
+        fills: {
+          fills: [
+            {
+              paint: { type: 'program', programId: 'p1', inputs: {} },
+              opacity: 1,
+              visible: true,
+            },
+          ],
+        },
+        effects: {
+          effects: [
+            {
+              type: 'program',
+              programId: 'missing',
+              inputs: {},
+              visible: true,
+            },
+          ],
+        },
       } as never),
       'root',
     );
@@ -1519,7 +1546,10 @@ describe('collectSceneResources', () => {
     });
     for (const collect of [collectSceneResources, collectOwnedSceneResources]) {
       const result = collect(snapshot, bundle, { rootIds: ['root'] });
-      expect(result.resources.programs?.map(({ id }) => id)).toEqual(['p1', 'p2']);
+      expect(result.resources.programs?.map(({ id }) => id)).toEqual([
+        'p1',
+        'p2',
+      ]);
       expect(result.diagnostics).toEqual([
         {
           kind: 'missing-resource',
@@ -1568,8 +1598,9 @@ describe('collectSceneResources', () => {
     expect(Object.isFrozen(NATIVE_SCENE_RESOURCE_COMPONENT_POLICY_V1)).toBe(
       true,
     );
-    expect('NATIVE_SCENE_RESOURCE_COMPONENT_POLICY_V1' in rendererPublicApi)
-      .toBe(false);
+    expect(
+      'NATIVE_SCENE_RESOURCE_COMPONENT_POLICY_V1' in rendererPublicApi,
+    ).toBe(false);
   });
 
   it('W6 collects generic resources from codec-produced polygon and star snapshots', () => {
@@ -1580,10 +1611,12 @@ describe('collectSceneResources', () => {
       rootIds: ['radial-root'],
     });
 
-    expect(snapshot.nodes.find(({ id }) => id === 'polygon')?.components)
-      .toMatchObject({ radialShape: { pointCount: 7 } });
-    expect(snapshot.nodes.find(({ id }) => id === 'star')?.components)
-      .toMatchObject({ radialShape: { pointCount: 9, innerRatio: 0.35 } });
+    expect(
+      snapshot.nodes.find(({ id }) => id === 'polygon')?.components,
+    ).toMatchObject({ radialShape: { pointCount: 7 } });
+    expect(
+      snapshot.nodes.find(({ id }) => id === 'star')?.components,
+    ).toMatchObject({ radialShape: { pointCount: 9, innerRatio: 0.35 } });
     expect(result.nodeIds).toEqual([
       'ellipse-control',
       'polygon',
@@ -1597,11 +1630,12 @@ describe('collectSceneResources', () => {
     expect(result.resources.tokenSets.map(({ id }) => id)).toEqual([
       'radial-set',
     ]);
-    expect(result.requiredResources.map(({ kind, id }) => ({ kind, id })))
-      .toEqual([
-        { kind: 'image', id: POLYGON_IMAGE_RESOURCE_ID },
-        { kind: 'image', id: STAR_IMAGE_RESOURCE_ID },
-      ]);
+    expect(
+      result.requiredResources.map(({ kind, id }) => ({ kind, id })),
+    ).toEqual([
+      { kind: 'image', id: POLYGON_IMAGE_RESOURCE_ID },
+      { kind: 'image', id: STAR_IMAGE_RESOURCE_ID },
+    ]);
     expect(result.diagnostics).toEqual([]);
   });
 
@@ -1629,12 +1663,15 @@ describe('collectSceneResources', () => {
       { rootIds: ['root'] },
     );
 
-    expect(decodeNativeSceneResourceBundle(fontImageResult.resources))
-      .toEqual(fontImageResult.resources);
-    expect(decodeNativeSceneResourceBundle(tokenThemeResult.resources))
-      .toEqual(tokenThemeResult.resources);
-    expect(canonicalizeNativeSceneResourceBundle(tokenThemeResult.resources))
-      .toBe(canonicalizeNativeSceneResourceBundle(repeat.resources));
+    expect(decodeNativeSceneResourceBundle(fontImageResult.resources)).toEqual(
+      fontImageResult.resources,
+    );
+    expect(decodeNativeSceneResourceBundle(tokenThemeResult.resources)).toEqual(
+      tokenThemeResult.resources,
+    );
+    expect(
+      canonicalizeNativeSceneResourceBundle(tokenThemeResult.resources),
+    ).toBe(canonicalizeNativeSceneResourceBundle(repeat.resources));
     expect(repeat).toEqual(tokenThemeResult);
     expect(repeat).not.toBe(tokenThemeResult);
     expectOrdinaryGraphFrozen(fontImageResult);
@@ -1678,8 +1715,7 @@ describe('collectSceneResources', () => {
     );
     expect(tokenThemeResult.resources.themeGroups[0]).not.toBe(
       tokenTheme.bundle.themeGroups.find(
-        ({ id }) =>
-          id === tokenThemeResult.resources.themeGroups[0]?.id,
+        ({ id }) => id === tokenThemeResult.resources.themeGroups[0]?.id,
       ),
     );
     expect(tokenThemeResult.resources.activeThemes[0]).not.toBe(
@@ -1725,13 +1761,10 @@ describe('collectSceneResources', () => {
       predicate,
       thisArg,
     ) {
-      return originalSome.call(
-        this,
-        (value, index, values) => {
-          somePredicateCalls += 1;
-          return predicate.call(thisArg, value, index, values);
-        },
-      );
+      return originalSome.call(this, (value, index, values) => {
+        somePredicateCalls += 1;
+        return predicate.call(thisArg, value, index, values);
+      });
     };
     let result!: CollectedSceneResourcesV1;
     try {
@@ -1744,14 +1777,12 @@ describe('collectSceneResources', () => {
       sourceSpy.mockRestore();
     }
 
-    expect.soft(somePredicateCalls).toBeLessThanOrEqual(
-      referenceCount * 50 + 100,
-    );
+    expect
+      .soft(somePredicateCalls)
+      .toBeLessThanOrEqual(referenceCount * 50 + 100);
     expect.soft(fontLookupCount).toBe(1);
     expect.soft(imageLookupCount).toBe(referenceCount);
-    expect(result.resources.fonts.map(({ id }) => id)).toEqual([
-      'shared-font',
-    ]);
+    expect(result.resources.fonts.map(({ id }) => id)).toEqual(['shared-font']);
     expect(result.resources.images).toEqual([]);
     expect(result.requiredResources).toHaveLength(1);
     expect(result.diagnostics).toHaveLength(referenceCount);
@@ -1761,37 +1792,124 @@ describe('collectSceneResources', () => {
 it('includes image bytes referenced only by a text range Fill in detached snapshots', () => {
   const graph = createStandaloneSceneGraph();
   const text = node('text', 'range-image');
-  text.components.text!.doc = buildTextDocFragment([{ runs: [{ text: 'Image glyphs', marks: [{ type: 'fills', attrs: { value: [{ referenceId: 'range-fill', visible: true, opacity: 1, paint: { type: 'image', imageHash: FILL_IMAGE_RESOURCE_ID, scaleMode: 'fill' } }] } }] }] }]);
+  text.components.text!.doc = buildTextDocFragment([
+    {
+      runs: [
+        {
+          text: 'Image glyphs',
+          marks: [
+            {
+              type: 'fills',
+              attrs: {
+                value: [
+                  {
+                    referenceId: 'range-fill',
+                    visible: true,
+                    opacity: 1,
+                    paint: {
+                      type: 'image',
+                      imageHash: FILL_IMAGE_RESOURCE_ID,
+                      scaleMode: 'fill',
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    },
+  ]);
   graph.addNode(text);
-  const bundle = createNativeSceneResourceBundle({ ...emptyBundle(), images: [{ id: FILL_IMAGE_RESOURCE_ID, mimeType: 'image/png', width: 1, height: 1, bytes: [21] }] });
-  const result = collectSceneResources(encodeNativeSceneSnapshot(graph, [text.id]), bundle, { rootIds: [text.id] });
-  expect(result.resources.images.map((image) => image.id)).toEqual([FILL_IMAGE_RESOURCE_ID]);
-  expect(result.requiredResources).toContainEqual(expect.objectContaining({ kind: 'image', id: FILL_IMAGE_RESOURCE_ID }));
+  const bundle = createNativeSceneResourceBundle({
+    ...emptyBundle(),
+    images: [
+      {
+        id: FILL_IMAGE_RESOURCE_ID,
+        mimeType: 'image/png',
+        width: 1,
+        height: 1,
+        bytes: [21],
+      },
+    ],
+  });
+  const result = collectSceneResources(
+    encodeNativeSceneSnapshot(graph, [text.id]),
+    bundle,
+    { rootIds: [text.id] },
+  );
+  expect(result.resources.images.map((image) => image.id)).toEqual([
+    FILL_IMAGE_RESOURCE_ID,
+  ]);
+  expect(result.requiredResources).toContainEqual(
+    expect.objectContaining({ kind: 'image', id: FILL_IMAGE_RESOURCE_ID }),
+  );
 });
-
 
 it('retains all physical subsets of a referenced font tuple through v2 resource collection', async () => {
   const graph = createStandaloneSceneGraph();
   const text = node('text', 'polish');
-  text.components.text!.doc = buildTextDocFragment([{ runs: [{ text: 'SIŁA ZAŻÓŁĆ', marks: [
-    { type: 'fontFamily', attrs: { value: 'Anton' } },
-    { type: 'fontWeight', attrs: { value: 400 } },
-  ] }] }]);
+  text.components.text!.doc = buildTextDocFragment([
+    {
+      runs: [
+        {
+          text: 'SIŁA ZAŻÓŁĆ',
+          marks: [
+            { type: 'fontFamily', attrs: { value: 'Anton' } },
+            { type: 'fontWeight', attrs: { value: 400 } },
+          ],
+        },
+      ],
+    },
+  ]);
   graph.addNode(text);
   const snapshot = encodeNativeSceneSnapshot(graph, ['polish']);
-  const bundle = createNativeSceneResourceBundle({ schemaVersion: 2,
-    fonts: ['latin', 'latin-ext'].map((subsetTag, index) => ({ id: `anton-${subsetTag}`, family: 'Anton', weight: 400, style: 'normal' as const, subsetTag, bytes: [index + 1] })),
-    images: [], tokenSets: [], themes: [], themeGroups: [], activeThemes: [],
+  const bundle = createNativeSceneResourceBundle({
+    schemaVersion: 2,
+    fonts: ['latin', 'latin-ext'].map((subsetTag, index) => ({
+      id: `anton-${subsetTag}`,
+      family: 'Anton',
+      weight: 400,
+      style: 'normal' as const,
+      subsetTag,
+      bytes: [index + 1],
+    })),
+    images: [],
+    tokenSets: [],
+    themes: [],
+    themeGroups: [],
+    activeThemes: [],
   });
   for (const collect of [collectSceneResources, collectOwnedSceneResources]) {
     const result = collect(snapshot, bundle, { rootIds: ['polish'] });
-    expect(result.requiredResources.filter((resource) => resource.kind === 'font').map((resource) => resource.id).sort()).toEqual(['anton-latin', 'anton-latin-ext']);
-    const decoder = createCandidateResourceDecoder({ createFontFace: () => ({ load: async () => undefined }) });
+    expect(
+      result.requiredResources
+        .filter((resource) => resource.kind === 'font')
+        .map((resource) => resource.id)
+        .sort(),
+    ).toEqual(['anton-latin', 'anton-latin-ext']);
+    const decoder = createCandidateResourceDecoder({
+      createFontFace: () => ({ load: async () => undefined }),
+    });
     try {
-      const decoded = await decoder.decode({ graph, source: sceneResourceSource.createFrozenSceneResourceSource(result.resources), requiredResources: result.requiredResources, signal: new AbortController().signal, remainingMs: 1000 });
-      expect(decoded.fonts.map((face) => face.subsetTag).sort()).toEqual(['latin', 'latin-ext']);
-      expect(decoded.acknowledgements.every((entry) => entry.status === 'ready')).toBe(true);
-    } finally { decoder.dispose(); }
-
+      const decoded = await decoder.decode({
+        graph,
+        source: sceneResourceSource.createFrozenSceneResourceSource(
+          result.resources,
+        ),
+        requiredResources: result.requiredResources,
+        signal: new AbortController().signal,
+        remainingMs: 1000,
+      });
+      expect(decoded.fonts.map((face) => face.subsetTag).sort()).toEqual([
+        'latin',
+        'latin-ext',
+      ]);
+      expect(
+        decoded.acknowledgements.every((entry) => entry.status === 'ready'),
+      ).toBe(true);
+    } finally {
+      decoder.dispose();
+    }
   }
 });

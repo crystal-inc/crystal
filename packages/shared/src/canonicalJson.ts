@@ -140,7 +140,12 @@ export function* buildCanonicalByteArray(
   const owned = copyBoundedBytes(input, maxByteLength);
   const length: number = typedArrayLength.call(owned);
   const bytes: number[] = [];
-  const descriptor = { value: 0, writable: false, configurable: false, enumerable: true };
+  const descriptor = {
+    value: 0,
+    writable: false,
+    configurable: false,
+    enumerable: true,
+  };
   let text = '[';
   let byteLength = 1;
   for (let start = 0; start < length; start += 1024) {
@@ -158,7 +163,11 @@ export function* buildCanonicalByteArray(
   }
   Object.defineProperty(bytes, 'length', { writable: false });
   Object.preventExtensions(bytes);
-  canonicalByteArrays.set(bytes, { byteLength: byteLength + 1, binary: owned, text: `${text}]` });
+  canonicalByteArrays.set(bytes, {
+    byteLength: byteLength + 1,
+    binary: owned,
+    text: `${text}]`,
+  });
   return bytes;
 }
 
@@ -168,9 +177,7 @@ export function copyCanonicalBytes(bytes: readonly number[]): Uint8Array {
 }
 
 /** Only values minted by the codec carry this proof, never arbitrary frozen arrays. */
-export function isCanonicalByteArray(
-  value: unknown,
-): boolean {
+export function isCanonicalByteArray(value: unknown): boolean {
   return (
     typeof value === 'object' &&
     value !== null &&

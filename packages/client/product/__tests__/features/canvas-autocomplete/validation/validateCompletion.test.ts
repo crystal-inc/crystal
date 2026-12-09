@@ -15,9 +15,7 @@ import {
   composeEditText,
   composeInsertText,
 } from '@/features/canvas-autocomplete/window/composeCandidateText';
-import {
-  validateCompletion,
-} from '@/features/canvas-autocomplete/validation/validateCompletion';
+import { validateCompletion } from '@/features/canvas-autocomplete/validation/validateCompletion';
 import { componentPatchFor } from '@/features/canvas-autocomplete/preview/patchPreview';
 
 const insert = () =>
@@ -136,7 +134,10 @@ describe('validateCompletion — insert', () => {
     const copied = validateCompletion({
       shape: 'insert',
       window: request.window,
-      candidateText: composeInsertText(request, rect('c', 360) + rect('c', 480)),
+      candidateText: composeInsertText(
+        request,
+        rect('c', 360) + rect('c', 480),
+      ),
       authored: new Set(),
       parentId: request.parentId,
       afterId: request.afterId,
@@ -208,7 +209,10 @@ describe('validateCompletion — insert', () => {
       afterId: request.afterId,
       beforeId: request.beforeId,
     });
-    expect(verdict).toMatchObject({ kind: 'patch', addedIds: ['d', 'child', 'e'] });
+    expect(verdict).toMatchObject({
+      kind: 'patch',
+      addedIds: ['d', 'child', 'e'],
+    });
     if (verdict.kind !== 'patch') return;
     expect(verdict.candidateDoc.nodes.has('e')).toBe(true);
     expect(verdict.candidateDoc.nodes.get('child')?.parentId).toBe('d');

@@ -35,29 +35,46 @@ import {
 
 function compare(yjs: World, compact: World, context: string): void {
   expect(compact.rejections, `server rejections ${context}`).toEqual([]);
-  expect(graphState(compact.local.graph), `local reads ${context}`).toEqual(graphState(yjs.local.graph));
-  expect(graphState(compact.remote.graph), `remote reads ${context}`).toEqual(graphState(yjs.remote.graph));
-  expect(journalState(compact.local.graph), `journal ${context}`).toEqual(journalState(yjs.local.graph));
-  expect(observationState(compact.local.observation), `local publications ${context}`).toEqual(
-    observationState(yjs.local.observation),
+  expect(graphState(compact.local.graph), `local reads ${context}`).toEqual(
+    graphState(yjs.local.graph),
   );
-  expect(observationState(compact.remote.observation), `remote publications ${context}`).toEqual(
-    observationState(yjs.remote.observation),
+  expect(graphState(compact.remote.graph), `remote reads ${context}`).toEqual(
+    graphState(yjs.remote.graph),
   );
-  expect(historyState(compact), `history ${context}`).toEqual(historyState(yjs));
+  expect(journalState(compact.local.graph), `journal ${context}`).toEqual(
+    journalState(yjs.local.graph),
+  );
+  expect(
+    observationState(compact.local.observation),
+    `local publications ${context}`,
+  ).toEqual(observationState(yjs.local.observation));
+  expect(
+    observationState(compact.remote.observation),
+    `remote publications ${context}`,
+  ).toEqual(observationState(yjs.remote.observation));
+  expect(historyState(compact), `history ${context}`).toEqual(
+    historyState(yjs),
+  );
   for (const peer of ['local', 'remote'] as const) {
-    expect(midBatchReads.get(compact[peer].graph), `${peer} reads inside batches ${context}`).toEqual(
-      midBatchReads.get(yjs[peer].graph),
-    );
+    expect(
+      midBatchReads.get(compact[peer].graph),
+      `${peer} reads inside batches ${context}`,
+    ).toEqual(midBatchReads.get(yjs[peer].graph));
     const versions = (world: World) => {
       const graph = world[peer].graph as unknown as {
         getVersion(): number;
         getStructuralVersion(): number;
         getNonPositionVersion(): number;
       };
-      return [graph.getVersion(), graph.getStructuralVersion(), graph.getNonPositionVersion()];
+      return [
+        graph.getVersion(),
+        graph.getStructuralVersion(),
+        graph.getNonPositionVersion(),
+      ];
     };
-    expect(versions(compact), `${peer} versions ${context}`).toEqual(versions(yjs));
+    expect(versions(compact), `${peer} versions ${context}`).toEqual(
+      versions(yjs),
+    );
     midBatchReads.get(compact[peer].graph)!.length = 0;
     midBatchReads.get(yjs[peer].graph)!.length = 0;
   }
@@ -82,15 +99,18 @@ function compare(yjs: World, compact: World, context: string): void {
  *   also reverts the edit, so undo returns the body the action started from.
  */
 function ruleDifference(compact: World, kind: 'undo' | 'redo'): string | null {
-  const entry = kind === 'undo' ? compact.history.peekUndo() : compact.history.peekRedo();
+  const entry =
+    kind === 'undo' ? compact.history.peekUndo() : compact.history.peekRedo();
   if (!entry) return null;
   const edited = new Set<string>();
   const removed = new Set<string>();
   for (const step of entry.steps) {
     if (step.kind === 'text') edited.add(step.entity[1]!);
-    if (step.kind === 'property' && step.key === 'text:body') removed.add(step.entity[1]!);
+    if (step.kind === 'property' && step.key === 'text:body')
+      removed.add(step.entity[1]!);
   }
-  for (const id of edited) if (removed.has(id)) return 'edited-then-removed-body';
+  for (const id of edited)
+    if (removed.has(id)) return 'edited-then-removed-body';
   return null;
 }
 
@@ -100,12 +120,16 @@ function runScenario(actions: readonly Action[]): void {
   const yjs = createYjsWorld();
   const compact = createCompactWorld();
   for (const world of [yjs, compact])
-    for (const peer of [world.local, world.remote]) midBatchReads.set(peer.graph, []);
+    for (const peer of [world.local, world.remote])
+      midBatchReads.set(peer.graph, []);
   try {
     let now = 1_000_000;
     for (const [index, step] of actions.entries()) {
       if (step.kind !== 'burst') now += 1000;
-      if ((step.kind === 'undo' || step.kind === 'redo') && ruleDifference(compact, step.kind)) {
+      if (
+        (step.kind === 'undo' || step.kind === 'redo') &&
+        ruleDifference(compact, step.kind)
+      ) {
         outcomes.intendedDifference += 1;
         return;
       }
@@ -118,7 +142,8 @@ function runScenario(actions: readonly Action[]): void {
       compare(yjs, compact, context);
     }
     // Everything delivered: both peers converge in both worlds.
-    for (const world of [yjs, compact]) deterministic(actions.length + 1, () => world.sync());
+    for (const world of [yjs, compact])
+      deterministic(actions.length + 1, () => world.sync());
     compare(yjs, compact, 'after the final sync');
     outcomes.compared += 1;
   } finally {
@@ -141,11 +166,41 @@ describe('CompactSceneGraph ≡ SceneGraph (differential)', () => {
 describe('differential harness sanity', () => {
   it('builds, edits, undoes and syncs a scene in both worlds', () => {
     const steps: Action[] = [
-      { kind: 'local', edit: { kind: 'add', id: '1', type: 'frame', parent: null, index: null, fill: true } },
-      { kind: 'local', edit: { kind: 'add', id: '2', type: 'text', parent: 0, index: null, fill: false } },
+      {
+        kind: 'local',
+        edit: {
+          kind: 'add',
+          id: '1',
+          type: 'frame',
+          parent: null,
+          index: null,
+          fill: true,
+        },
+      },
+      {
+        kind: 'local',
+        edit: {
+          kind: 'add',
+          id: '2',
+          type: 'text',
+          parent: 0,
+          index: null,
+          fill: false,
+        },
+      },
       { kind: 'local', edit: { kind: 'text', target: 1, text: 'hello' } },
       { kind: 'local', edit: { kind: 'position', target: 0, x: 40, y: null } },
-      { kind: 'remote', edit: { kind: 'add', id: '3', type: 'rect', parent: null, index: null, fill: true } },
+      {
+        kind: 'remote',
+        edit: {
+          kind: 'add',
+          id: '3',
+          type: 'rect',
+          parent: null,
+          index: null,
+          fill: true,
+        },
+      },
       { kind: 'deliverRemote' },
       { kind: 'undo' },
       { kind: 'sync' },

@@ -317,9 +317,10 @@ describe('WorkspaceRealtimeProvider lifecycle', () => {
     });
     let finishFirstStart!: () => void;
     const firstStart = vi.fn(
-      () => new Promise<void>((resolve) => {
-        finishFirstStart = resolve;
-      }),
+      () =>
+        new Promise<void>((resolve) => {
+          finishFirstStart = resolve;
+        }),
     );
     const secondStart = vi.fn(() => new Promise<void>(() => undefined));
     const firstDispose = vi.fn(() => drain);

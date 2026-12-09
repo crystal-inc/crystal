@@ -16,13 +16,13 @@ import {
   realpathSync,
   rmSync,
   writeFileSync,
-} from "node:fs";
-import { globSync } from "node:fs";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
+} from 'node:fs';
+import { globSync } from 'node:fs';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const rulesDir = join(root, ".oneagent", "rules");
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const rulesDir = join(root, '.oneagent', 'rules');
 
 /**
  * Private-submodule exclusion.
@@ -37,11 +37,12 @@ const rulesDir = join(root, ".oneagent", "rules");
  * source of truth for which paths are private), so a third submodule is covered
  * by its data line alone — nothing here names a package.
  */
-const manifestPath = join(root, "scripts", "links.manifest.sh");
+const manifestPath = join(root, 'scripts', 'links.manifest.sh');
 const submoduleBlock = existsSync(manifestPath)
-  ? (readFileSync(manifestPath, "utf-8").match(/SUBMODULES=\(([\s\S]*?)\)/)?.[1] ??
-    "")
-  : "";
+  ? (readFileSync(manifestPath, 'utf-8').match(
+      /SUBMODULES=\(([\s\S]*?)\)/,
+    )?.[1] ?? '')
+  : '';
 const submoduleDirs = [...submoduleBlock.matchAll(/"([^"]+)"/g)].map((m) =>
   realpath(resolve(root, m[1])),
 );
@@ -63,8 +64,8 @@ function isPrivate(dir: string): boolean {
 }
 
 const workspaceConfig = readFileSync(
-  join(root, "pnpm-workspace.yaml"),
-  "utf-8",
+  join(root, 'pnpm-workspace.yaml'),
+  'utf-8',
 );
 
 // Extracts glob patterns like "apps/*" and "packages/*" from YAML list
@@ -83,11 +84,11 @@ let count = 0;
 let skipped = 0;
 
 for (const dir of packageDirs) {
-  const readmePath = join(dir, "README.md");
+  const readmePath = join(dir, 'README.md');
   const relDir = relative(root, dir);
 
   // e.g. "packages/engine" → "packages-engine-architecture.md"
-  const ruleName = `${relDir.replaceAll("/", "-")}-architecture`;
+  const ruleName = `${relDir.replaceAll('/', '-')}-architecture`;
 
   if (isPrivate(dir)) {
     // Self-healing: remove any rule a previous (pre-exclusion) run published,
@@ -97,20 +98,22 @@ for (const dir of packageDirs) {
       rmSync(stale);
       console.log(`  removed ${ruleName}.md  (private submodule)`);
     }
-    console.log(`  skipped ${relDir}  (private submodule — not published here)`);
+    console.log(
+      `  skipped ${relDir}  (private submodule — not published here)`,
+    );
     skipped++;
     continue;
   }
 
   if (!existsSync(readmePath)) continue;
 
-  const content = readFileSync(readmePath, "utf-8");
+  const content = readFileSync(readmePath, 'utf-8');
 
   // Prefer package.json "name" (e.g. "@repo/engine") over folder name
-  const pkgJsonPath = join(dir, "package.json");
+  const pkgJsonPath = join(dir, 'package.json');
   let pkgName = basename(dir);
   if (existsSync(pkgJsonPath)) {
-    const pkgJson = JSON.parse(readFileSync(pkgJsonPath, "utf-8"));
+    const pkgJson = JSON.parse(readFileSync(pkgJsonPath, 'utf-8'));
     pkgName = pkgJson.name ?? pkgName;
   }
 
@@ -132,5 +135,5 @@ ${content}`;
 
 console.log(
   `\nSynced ${count} README(s) to .oneagent/rules/` +
-    (skipped > 0 ? ` (${skipped} private submodule package(s) skipped)` : ""),
+    (skipped > 0 ? ` (${skipped} private submodule package(s) skipped)` : ''),
 );

@@ -43,12 +43,19 @@ describe('getUnionWorldBounds', () => {
 
   it('returns the enclosing bbox for multiple disjoint nodes', () => {
     const g = createStandaloneSceneGraph();
-    const a = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
-    const b = createNode('rect', { transform: { x: 200, y: 50, width: 50, height: 200, rotation: 0 } });
+    const a = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    const b = createNode('rect', {
+      transform: { x: 200, y: 50, width: 50, height: 200, rotation: 0 },
+    });
     g.addNode(a);
     g.addNode(b);
     expect(getUnionWorldBounds(g, [a.id, b.id])).toEqual({
-      x: 0, y: 0, width: 250, height: 250,
+      x: 0,
+      y: 0,
+      width: 250,
+      height: 250,
     });
   });
 });

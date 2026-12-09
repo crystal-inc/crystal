@@ -23,9 +23,10 @@ export const IMPORT_WARNING_CODES = {
 
 export type ImportWarningCode = keyof typeof IMPORT_WARNING_CODES;
 
-export const IMPORT_WARNING_CODE_LIST = Object.keys(
-  IMPORT_WARNING_CODES,
-) as [ImportWarningCode, ...ImportWarningCode[]];
+export const IMPORT_WARNING_CODE_LIST = Object.keys(IMPORT_WARNING_CODES) as [
+  ImportWarningCode,
+  ...ImportWarningCode[],
+];
 
 /** Where an import came from. */
 export const IMPORT_SOURCES = ['web', 'crystal', 'figma', 'penpot'] as const;

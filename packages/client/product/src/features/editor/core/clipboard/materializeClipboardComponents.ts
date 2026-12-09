@@ -161,7 +161,8 @@ export function materializeClipboardComponents(
       const immediateClip = effectiveVariant.components.children?.clipContent
         ? tree.hierarchy.childrenOf(owner)[0]?.clipAncestor?.clip
         : undefined;
-      const clip = immediateClip?.node.id === variant.id ? immediateClip : undefined;
+      const clip =
+        immediateClip?.node.id === variant.id ? immediateClip : undefined;
       const clipped = clip
         ? literal(cloneNode(clip.node, 'independent'), target)
         : undefined;
@@ -240,10 +241,7 @@ export function materializeClipboardComponents(
       return { nodeId: contents.id, world: contentsWorld };
     };
     const owners = new Map<number, { nodeId: string; world: Affine2D }>([
-      [
-        0,
-        contentFor(tree.root, rootVariant, root),
-      ],
+      [0, contentFor(tree.root, rootVariant, root)],
     ]);
     const definitions: ComponentPropertyDef[] = [];
     for (const layer of tree.layers) {

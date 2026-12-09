@@ -37,7 +37,10 @@ it('adds the design alongside a document the user changed, removing nothing of i
   doc.addPage('Scratch');
   await doc.atomic('user edit', () => {
     const graph = doc.getPages()[0]!.sceneGraph;
-    graph.addNode({ ...createTestNode('rect'), id: 'mine', name: 'Mine' }, null);
+    graph.addNode(
+      { ...createTestNode('rect'), id: 'mine', name: 'Mine' },
+      null,
+    );
   });
   const target = parsedDesign();
   const current = fromWorkspace(doc);
@@ -58,7 +61,10 @@ it('adds the design alongside a document the user changed, removing nothing of i
 it('keeps what the document already holds under an imported id', () => {
   const target = parsedDesign();
   const hero = target.nodes.get('hero')!;
-  const current = applyPatchToModel(emptyDocument(), diff(emptyDocument(), target));
+  const current = applyPatchToModel(
+    emptyDocument(),
+    diff(emptyDocument(), target),
+  );
   const edited = {
     ...current,
     nodes: new Map(current.nodes).set('hero', {

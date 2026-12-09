@@ -56,7 +56,9 @@ describe('createGpuTimingChannel — query admission', () => {
     channel.endFrame();
     gl.resolve(1, 6_000_000);
     expect(channel.takeFrameTiming()).toMatchObject({
-      kind: 'measured', frameId, gpuMs: 6,
+      kind: 'measured',
+      frameId,
+      gpuMs: 6,
     });
   });
 
@@ -79,10 +81,20 @@ describe('createGpuTimingChannel — query admission', () => {
     expect(channel.takeFrameTiming()).toBeNull();
     gl.resolve(0, 4_500_000);
     expect(channel.takeFrameTiming()).toEqual({
-      kind: 'measured', method: 'timer-query', frameId: first, lagFrames: 2, gpuMs: 4.5,
+      kind: 'measured',
+      method: 'timer-query',
+      frameId: first,
+      lagFrames: 2,
+      gpuMs: 4.5,
     });
-    expect(channel.takeFrameTiming()).toMatchObject({ frameId: second, gpuMs: 1 });
-    expect(channel.takeFrameTiming()).toMatchObject({ frameId: third, gpuMs: 2 });
+    expect(channel.takeFrameTiming()).toMatchObject({
+      frameId: second,
+      gpuMs: 1,
+    });
+    expect(channel.takeFrameTiming()).toMatchObject({
+      frameId: third,
+      gpuMs: 2,
+    });
     expect(channel.takeFrameTiming()).toBeNull();
     expect(gl.queries).toHaveLength(3);
     expect(gl.liveQueries()).toBe(0);
@@ -121,7 +133,10 @@ describe('createGpuTimingChannel — query admission', () => {
     expect(begin).toHaveBeenCalledWith(TIME_ELAPSED_EXT, gl.queries[0]);
     expect(parameter).toHaveBeenCalledWith(GPU_DISJOINT_EXT);
     expect(channel.takeFrameTiming()).toMatchObject({
-      kind: 'measured', method: 'timer-query', frameId, gpuMs: 1,
+      kind: 'measured',
+      method: 'timer-query',
+      frameId,
+      gpuMs: 1,
     });
 
     const custom = new FakeTimerQueryContext();
@@ -137,7 +152,9 @@ describe('createGpuTimingChannel — query admission', () => {
     expect(customBegin).toHaveBeenCalledWith(123, custom.queries[0]);
     expect(customParameter).toHaveBeenCalledWith(456);
     expect(channel.takeFrameTiming()).toMatchObject({
-      kind: 'measured', frameId: customFrame, gpuMs: 1,
+      kind: 'measured',
+      frameId: customFrame,
+      gpuMs: 1,
     });
   });
 });
@@ -163,7 +180,8 @@ describe('createGpuTimingChannel — disjoint', () => {
     channel.endFrame();
     gl.resolve(1, 2_000_000);
     expect(channel.takeFrameTiming()).toMatchObject({
-      frameId: recovered, gpuMs: 2,
+      frameId: recovered,
+      gpuMs: 2,
     });
     expect(channel.state().disjointEvents).toBe(1);
   });
@@ -232,7 +250,11 @@ describe('createGpuTimingChannel — the fallback bound', () => {
   it('produces a bound only at loop entry or next render when the extension is absent', () => {
     const gl = new FakeTimerQueryContext({ extension: false });
     const clock = fakeClock();
-    const channel = createGpuTimingChannel({ gl, enabled: true, now: clock.now });
+    const channel = createGpuTimingChannel({
+      gl,
+      enabled: true,
+      now: clock.now,
+    });
     expect(channel.descriptor()).toBe(GPU_TIMING_DESCRIPTORS['loop-bound']);
     expect(channel.descriptor()?.measured).toBe(false);
     expect(channel.state().unavailableReason).toBe('extension-missing');
@@ -245,7 +267,11 @@ describe('createGpuTimingChannel — the fallback bound', () => {
 
     channel.noteLoopEntry();
     expect(channel.takeFrameTiming()).toMatchObject({
-      kind: 'bound', method: 'loop-bound', gpuMs: 9, frameId: atLoop, closedBy: 'loop-entry',
+      kind: 'bound',
+      method: 'loop-bound',
+      gpuMs: 9,
+      frameId: atLoop,
+      closedBy: 'loop-entry',
     });
 
     const atRender = channel.beginFrame();
@@ -253,7 +279,11 @@ describe('createGpuTimingChannel — the fallback bound', () => {
     clock.advance(20);
     channel.beginFrame();
     expect(channel.takeFrameTiming()).toMatchObject({
-      kind: 'bound', method: 'loop-bound', gpuMs: 20, frameId: atRender, closedBy: 'next-render',
+      kind: 'bound',
+      method: 'loop-bound',
+      gpuMs: 20,
+      frameId: atRender,
+      closedBy: 'next-render',
     });
   });
 
@@ -263,14 +293,20 @@ describe('createGpuTimingChannel — the fallback bound', () => {
       throw new Error('extension unavailable');
     });
     const clock = fakeClock();
-    const channel = createGpuTimingChannel({ gl, enabled: true, now: clock.now });
+    const channel = createGpuTimingChannel({
+      gl,
+      enabled: true,
+      now: clock.now,
+    });
     expect(channel.state().unavailableReason).toBe('extension-missing');
     const frameId = channel.beginFrame();
     channel.endFrame();
     clock.advance(7);
     channel.noteLoopEntry();
     expect(channel.takeFrameTiming()).toMatchObject({
-      kind: 'bound', frameId, gpuMs: 7,
+      kind: 'bound',
+      frameId,
+      gpuMs: 7,
     });
   });
 

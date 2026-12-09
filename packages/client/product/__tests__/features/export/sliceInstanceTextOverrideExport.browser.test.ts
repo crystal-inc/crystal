@@ -35,7 +35,10 @@ function textDoc(text: string) {
           text,
           marks: [
             { type: 'fontSize', attrs: { value: 24 } },
-            { type: 'fills', attrs: { value: [solidFill(hexToRgba('#000000'))] } },
+            {
+              type: 'fills',
+              attrs: { value: [solidFill(hexToRgba('#000000'))] },
+            },
           ],
         },
       ],

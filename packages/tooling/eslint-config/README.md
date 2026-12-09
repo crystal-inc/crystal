@@ -24,19 +24,19 @@ Re-export, no per-package overrides unless there's a specific reason:
 
 ```js
 // packages/<name>/eslint.config.js
-export { config as default } from "@repo/eslint-config/base";
+export { config as default } from '@repo/eslint-config/base';
 ```
 
 For React libraries:
 
 ```js
-export { config as default } from "@repo/eslint-config/react-internal";
+export { config as default } from '@repo/eslint-config/react-internal';
 ```
 
 For the backend:
 
 ```js
-export { config as default } from "@repo/eslint-config/server";
+export { config as default } from '@repo/eslint-config/server';
 ```
 
 The server variant classifies `domain`, `application`, `adapters`, `platform`,
@@ -54,10 +54,10 @@ matched in strings and template literals as well as as calls).
 
 ```js
 // packages/<name>/eslint.config.js
-import { config as base } from "@repo/eslint-config/base";
-import { canonicalTransformGuard } from "@repo/eslint-config/transform-guard";
+import { config as base } from '@repo/eslint-config/base';
+import { canonicalTransformGuard } from '@repo/eslint-config/transform-guard';
 
-export default [...base, canonicalTransformGuard(["src/geometry/bounds.ts"])];
+export default [...base, canonicalTransformGuard(['src/geometry/bounds.ts'])];
 ```
 
 It exists because "`transformAffine` is the only place a node transform becomes a

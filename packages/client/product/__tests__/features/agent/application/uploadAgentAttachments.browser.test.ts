@@ -88,7 +88,8 @@ it('sends a photo over the upload limit scaled down to fit it', async () => {
           name: 'noise.png',
           mediaType: 'image/png',
           size: png.size,
-          toFile: async () => new File([png], 'noise.png', { type: 'image/png' }),
+          toFile: async () =>
+            new File([png], 'noise.png', { type: 'image/png' }),
         },
       },
     ],

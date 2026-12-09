@@ -1,5 +1,10 @@
 import { describe, it, expectTypeOf } from 'vitest';
-import type { BaseNode, NodeId, NodeType, SectionNode } from '@repo/engine/nodes';
+import type {
+  BaseNode,
+  NodeId,
+  NodeType,
+  SectionNode,
+} from '@repo/engine/nodes';
 
 describe('NodeId', () => {
   it('is structurally equivalent to string and BaseNode.id', () => {

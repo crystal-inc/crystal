@@ -4,7 +4,10 @@ import type { ConversionResult } from '../HostConverter';
 import type { DegradeDetail } from '../../degrade';
 import { Unavailable } from '../../errors';
 import { neutralHexToPenpot } from './color';
-import { angleToPenpotPoints, gradientTransformToPenpotPoints } from './gradient';
+import {
+  angleToPenpotPoints,
+  gradientTransformToPenpotPoints,
+} from './gradient';
 
 /** One Penpot gradient stop — the element type of {@link Gradient.stops}. */
 export type PenpotStop = Gradient['stops'][number];
@@ -37,11 +40,16 @@ function neutralStopToPenpot(s: NeutralStop): PenpotStop {
  * {@link DegradeDetail} — surfaced through the apply path to the runtime
  * degrade-warning channel, never silently dropped.
  */
-export function convertPaintToPenpot(paint: NeutralPaint): ConversionResult<Fill> {
+export function convertPaintToPenpot(
+  paint: NeutralPaint,
+): ConversionResult<Fill> {
   switch (paint.type) {
     case 'solid': {
       const { fillColor, fillOpacity } = neutralHexToPenpot(paint.color);
-      return { value: { fillColor, fillOpacity: fillOpacity * (paint.opacity ?? 1) }, degrades: [] };
+      return {
+        value: { fillColor, fillOpacity: fillOpacity * (paint.opacity ?? 1) },
+        degrades: [],
+      };
     }
     case 'linear-gradient': {
       const degrades: DegradeDetail[] = [];
@@ -99,7 +107,11 @@ export function convertPaintToPenpot(paint: NeutralPaint): ConversionResult<Fill
       );
     default: {
       const _never: never = paint;
-      throw new Unavailable('node.fill', 'penpot', `unsupported paint type: ${JSON.stringify(_never)}`);
+      throw new Unavailable(
+        'node.fill',
+        'penpot',
+        `unsupported paint type: ${JSON.stringify(_never)}`,
+      );
     }
   }
 }
