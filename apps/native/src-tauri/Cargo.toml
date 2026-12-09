@@ -16,11 +16,11 @@ members = [
     "plugins/tauri-plugin-crystal-credentials",
     "plugins/tauri-plugin-crystal-dev-profile",
     "plugins/tauri-plugin-crystal-e2e-runtime",
-    "vendor/wry",
 ]
-# A patch target, not a member: members resolve their default features, which
-# the dialog plugin turns off for rfd.
-exclude = ["vendor/rfd"]
+# Patch targets, not members. Members resolve their default features, which the
+# dialog plugin turns off for rfd, and Dependabot edits a member's manifest; it
+# leaves a patched fork's alone.
+exclude = ["vendor/rfd", "vendor/wry"]
 resolver = "2"
 
 [lib]
