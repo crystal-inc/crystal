@@ -79,8 +79,24 @@ export interface ImportWebPageResult {
 }
 
 /**
- * The file's and frame's name: the host without `www.`, then the last path
- * segment when the page is not the landing one, e.g. `stripe.com - pricing`.
+ * The file's name: the URL's host without its last label (and a leading
+ * `www.`), so `analytics.sentry.com` → `analytics.sentry`, `e2e.com` → `e2e`.
+ */
+export function fileNameFromUrl(url: string): string {
+  let host: string;
+  try {
+    host = new URL(url).hostname;
+  } catch {
+    return url;
+  }
+  if (/^[\d.]+$/.test(host) || host.includes(':')) return host;
+  const labels = host.replace(/^www\./, '').split('.');
+  return labels.length > 1 ? labels.slice(0, -1).join('.') : labels[0]!;
+}
+
+/**
+ * The frame's name: the host without `www.`, then the last path segment when
+ * the page is not the landing one, e.g. `stripe.com - pricing`.
  */
 export function pageNameFromUrl(url: string): string {
   let parsed: URL;
@@ -160,7 +176,7 @@ export async function importWebPage(
       source: 'web',
       // A device that captures pages itself brings its own `render`.
       engine: deps.render ? 'device' : 'crystal',
-      workspaceName: pageNameFromUrl(target),
+      workspaceName: fileNameFromUrl(target),
       admit: async () => {
         if ((await lookup) === 'unresolvable')
           throw new UnresolvablePageError();
@@ -213,7 +229,11 @@ async function fillFromWebPage(
             doc: opened.doc,
             pageId: page.id,
             label: 'Import web page',
-            frame: { ...place, ...HELD_PAGE_SIZE, name: pageNameFromUrl(target) },
+            frame: {
+              ...place,
+              ...HELD_PAGE_SIZE,
+              name: pageNameFromUrl(target),
+            },
           })
         : null;
     // Until the content lands, aborting gives the held place up and stops

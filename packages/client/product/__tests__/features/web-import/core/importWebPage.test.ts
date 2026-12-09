@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CaptureResult, WebImportLayerTree } from '@repo/api-contracts';
 import { WorkspaceDoc } from '@repo/workspace';
 import {
+  fileNameFromUrl,
   pageNameFromUrl,
   importWebPage,
   normalizeImportUrl,
@@ -49,6 +50,18 @@ describe('normalizeImportUrl', () => {
   it('trims surrounding whitespace and strips protocol-relative slashes', () => {
     expect(normalizeImportUrl('  stripe.com ')).toBe('https://stripe.com');
     expect(normalizeImportUrl('//stripe.com')).toBe('https://stripe.com');
+  });
+});
+
+describe('fileNameFromUrl', () => {
+  it('names the file after the host without its last label', () => {
+    expect(fileNameFromUrl('https://analytics.sentry.com/x')).toBe(
+      'analytics.sentry',
+    );
+    expect(fileNameFromUrl('https://e2e.com')).toBe('e2e');
+    expect(fileNameFromUrl('https://www.stripe.com/pricing')).toBe('stripe');
+    expect(fileNameFromUrl('http://localhost:3000')).toBe('localhost');
+    expect(fileNameFromUrl('http://127.0.0.1:8080')).toBe('127.0.0.1');
   });
 });
 
@@ -310,7 +323,7 @@ describe('importWebPage', () => {
     expect(fake.catalog.createWorkspace).toHaveBeenCalledWith(
       expect.objectContaining({
         id: result.workspaceId,
-        name: 'example.com',
+        name: 'example',
         location: { kind: 'project', teamId: fakeTeamId, projectId },
         actorId: fakeUserId,
       }),
