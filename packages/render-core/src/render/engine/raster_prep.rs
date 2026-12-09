@@ -42,6 +42,8 @@ pub(super) struct Job {
     /// The halvings of `source` already made (`downsample_from`).
     levels: Vec<Image>,
     target: Target,
+    /// Build a wanted mip chain here; otherwise the upload builds it.
+    cpu_mips: bool,
 }
 
 /// How the upload follows from the native size: its pixel size and whether it
@@ -162,14 +164,19 @@ pub(super) fn decode(registration: &AssetRegistration) -> Option<Image> {
 /// the nearest of its `levels` (`downsample_from`), with its mip chain built
 /// here rather than inside the upload. `None` when that is the source as it
 /// is. Also answers the chain of halvings it went through.
-fn prepare(src: &Image, levels: &[Image], ((w, h), mips): Upload) -> (Option<Image>, Vec<Image>) {
+fn prepare(
+    src: &Image,
+    levels: &[Image],
+    ((w, h), mips): Upload,
+    cpu_mips: bool,
+) -> (Option<Image>, Vec<Image>) {
     let (resized, made) = if w == 0 || h == 0 || (src.width() as u32, src.height() as u32) == (w, h)
     {
         (None, Vec::new())
     } else {
         downsample_from(src, levels, (w, h))
     };
-    if !mips {
+    if !mips || !cpu_mips {
         return (resized, made);
     }
     let mipped = resized
@@ -395,7 +402,9 @@ impl AreaWeights {
 const PANICKING_ASSET: u32 = u32::MAX;
 
 /// `run`, answering a panic in decode or resample as a failed preparation, so
-/// the asset resolves to its placeholder and the worker lives on.
+/// the asset resolves to its placeholder and the pool thread lives on. The
+/// wasm build aborts on a panic instead: its worker's host gives the worker up
+/// and prepares inline (`remote::abandon`).
 fn run_guarded(job: Job) -> (u32, Done) {
     let (asset, registration) = (job.asset, job.registration.clone());
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(job)))
@@ -427,7 +436,7 @@ fn run(job: Job) -> (u32, Done) {
     let region = job.target.region();
     let (resized, levels) = match (upload, region) {
         (Some((size, _)), Some(region)) => (crop_and_downsample(source, region, size), Vec::new()),
-        (Some(upload), None) => prepare(source, levels, upload),
+        (Some(upload), None) => prepare(source, levels, upload, job.cpu_mips),
         (None, _) => (None, Vec::new()),
     };
     (
@@ -742,6 +751,7 @@ impl RasterPrep {
             source: source.cloned(),
             levels: levels.to_vec(),
             target,
+            cpu_mips: true,
         };
         match self.pool.submit(job) {
             Ok(()) => {
@@ -1068,7 +1078,7 @@ mod tests {
         let reg = Arc::new(AssetRegistration::encoded(png(&photo(300, 200, 1))));
         let decoded = decode(&reg).expect("decodes");
         let upload = ((120, 80), true);
-        let inline = prepare(&decoded, &[], upload).0.expect("resampled");
+        let inline = prepare(&decoded, &[], upload, true).0.expect("resampled");
         let mut prep = RasterPrep::new();
         let target = Target::Exact {
             size: upload.0,
@@ -1100,7 +1110,7 @@ mod tests {
         };
         assert_eq!(pixels(&decoded), pixels(&decode(&reg).unwrap()));
         let shape = super::super::raster::upload_shape(footprint, 300, 200).unwrap();
-        let expected = prepare(&decoded, &[], shape).0;
+        let expected = prepare(&decoded, &[], shape, true).0;
         assert_eq!(raster.map(|r| pixels(&r)), expected.map(|r| pixels(&r)));
     }
 

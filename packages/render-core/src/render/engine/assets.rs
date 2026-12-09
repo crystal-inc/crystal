@@ -302,18 +302,15 @@ pub(super) fn decode_referenced_assets(
         if need.visible {
             visible_assets.insert(need.asset);
         }
-        // The native size: the decoded source's, else the encoded header's, so
-        // a first decode is prepared for the fit-aware footprint too.
-        let native = state
-            .assets
-            .get(&need.asset)
-            .and_then(|entry| match &entry.cpu_source {
-                Some(src) => Some((src.width() as f32, src.height() as f32)),
-                None => entry
-                    .registration
-                    .pixel_dimensions()
-                    .map(|(w, h)| (w as f32, h as f32)),
-            });
+        // The native size: the decoded one once known (oriented, as drawn;
+        // the canvas may hold no source), else the encoded header's, so a
+        // first decode is prepared for the fit-aware footprint too.
+        let native = state.assets.get(&need.asset).and_then(|entry| {
+            entry
+                .native()
+                .or_else(|| entry.registration.pixel_dimensions())
+                .map(|(w, h)| (w as f32, h as f32))
+        });
         let (dw, dh) = if let Some((native_w, native_h)) = native {
             fit_device_footprint(
                 need.fit,

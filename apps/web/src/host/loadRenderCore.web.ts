@@ -827,7 +827,7 @@ export async function loadRenderCore(
   const imagePreparation =
     options.imagePreparationWorker &&
     typeof (module as Partial<ImagePreparationModule>)
-      ._raster_prep_take_jobs === 'function'
+      ._raster_prep_abandon === 'function'
       ? startImagePreparation(
           module as unknown as ImagePreparationModule,
           options.imagePreparationWorker,

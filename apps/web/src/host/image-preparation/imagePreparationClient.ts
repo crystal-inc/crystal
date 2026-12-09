@@ -1,7 +1,7 @@
 import {
   RECORD,
   serialKey,
-  type ImagePreparationAnswer,
+  type ImagePreparationReply,
   type ImagePreparationRequest,
 } from './imagePreparationProtocol';
 
@@ -17,11 +17,12 @@ export interface ImagePreparationModule {
   _raster_prep_take_retired(): number;
   _raster_prep_retired_len(): number;
   _raster_prep_complete(ticket: number, pointer: number, length: number): void;
+  _raster_prep_abandon(ticket: number): void;
 }
 
 export interface ImagePreparationWorker {
   postMessage(message: ImagePreparationRequest, transfer: Transferable[]): void;
-  onmessage: ((event: MessageEvent<ImagePreparationAnswer>) => void) | null;
+  onmessage: ((event: MessageEvent<ImagePreparationReply>) => void) | null;
   onerror: ((event: ErrorEvent) => void) | null;
   terminate(): void;
 }
@@ -35,36 +36,66 @@ export interface ImagePreparationClient {
 /**
  * Hand the canvas's image preparation to a worker (`imagePreparation.worker`).
  *
- * After each frame `pump` posts the jobs render-core handed over, with a
- * registration's encoded bytes the first time the worker needs them, and lets
- * the worker drop the sources of registrations that are gone. Each answer is
- * copied into the canvas module, where the next frame finds it. A record's
- * bytes stay valid in the module until its ticket completes, so a worker that
- * fails is replaced and every job it had is posted again, bytes included.
+ * Jobs are handed over from the start; the worker holds them while its
+ * module loads. After each frame `pump` posts the jobs render-core handed over, with a registration's
+ * encoded bytes the first time the worker needs them, and lets the worker
+ * drop the sources of registrations that are gone. Each answer is copied
+ * into the canvas module, where the next frame finds it.
+ *
+ * A worker that cannot start or stops is given up for good: render-core
+ * prepares inline again, and every job it still owed is handed back
+ * (`_raster_prep_abandon`) to be prepared that way.
  */
 export function startImagePreparation(
   module: ImagePreparationModule,
   createWorker: () => ImagePreparationWorker,
 ): ImagePreparationClient {
   const words = module._raster_prep_job_words();
-  /** Jobs posted and not yet answered, by ticket. */
-  const outstanding = new Map<number, Uint32Array>();
-  /** Registrations whose bytes the current worker holds. */
-  let held = new Set<string>();
-  let disposed = false;
-  let worker = connect();
+  /** Tickets posted and not yet answered. */
+  const outstanding = new Set<number>();
+  /** Registrations whose bytes the worker holds. */
+  const held = new Set<string>();
+  let live = true;
+  const worker = createWorker();
 
-  function connect(): ImagePreparationWorker {
-    const next = createWorker();
-    next.onmessage = (event) => answer(event.data);
-    next.onerror = () => {
-      if (disposed) return;
-      next.terminate();
-      held = new Set();
-      worker = connect();
-      for (const record of outstanding.values()) post(record);
-    };
-    return next;
+  function take(pointer: number, length: number): Uint32Array {
+    return new Uint32Array(
+      module.HEAPU8.slice(pointer, pointer + length * 4).buffer,
+    );
+  }
+
+  function takeJobs(): Uint32Array {
+    return take(module._raster_prep_take_jobs(), module._raster_prep_jobs_len());
+  }
+
+  function stop(): void {
+    live = false;
+    module._raster_prep_enable_remote(0);
+    worker.onmessage = null;
+    worker.onerror = null;
+    worker.terminate();
+  }
+
+  function giveUp(): void {
+    if (!live) return;
+    stop();
+    const jobs = takeJobs();
+    for (let start = 0; start + words <= jobs.length; start += words)
+      outstanding.add(jobs[start + RECORD.ticket]!);
+    for (const ticket of outstanding) module._raster_prep_abandon(ticket);
+    outstanding.clear();
+  }
+
+  function answer(ticket: number, result: ArrayBuffer | null): void {
+    if (!outstanding.delete(ticket)) return;
+    const pointer = result ? module._malloc(result.byteLength) : 0;
+    if (!result || pointer === 0) {
+      module._raster_prep_complete(ticket, 0, 0);
+      return;
+    }
+    module.HEAPU8.set(new Uint8Array(result), pointer);
+    module._raster_prep_complete(ticket, pointer, result.byteLength);
+    module._free(pointer);
   }
 
   function post(record: Uint32Array): void {
@@ -81,47 +112,27 @@ export function startImagePreparation(
       ).buffer;
       held.add(key);
     }
+    const ticket = record[RECORD.ticket]!;
+    outstanding.add(ticket);
     worker.postMessage(
-      { type: 'run', ticket: record[RECORD.ticket]!, record, bytes },
+      { type: 'run', ticket, record, bytes },
       bytes ? [bytes] : [],
     );
   }
 
-  function answer({ ticket, result }: ImagePreparationAnswer): void {
-    if (disposed || !outstanding.delete(ticket)) return;
-    if (!result) {
-      module._raster_prep_complete(ticket, 0, 0);
-      return;
-    }
-    const pointer = module._malloc(result.byteLength);
-    try {
-      module.HEAPU8.set(new Uint8Array(result), pointer);
-      module._raster_prep_complete(ticket, pointer, result.byteLength);
-    } finally {
-      module._free(pointer);
-    }
-  }
-
-  function take(pointer: number, length: number): Uint32Array {
-    return new Uint32Array(
-      module.HEAPU8.slice(pointer, pointer + length * 4).buffer,
-    );
-  }
-
+  worker.onmessage = ({ data }) => {
+    if (data.type === 'broken') giveUp();
+    else answer(data.ticket, data.result);
+  };
+  worker.onerror = giveUp;
   module._raster_prep_enable_remote(1);
 
   return {
     pump() {
-      if (disposed) return;
-      const jobs = take(
-        module._raster_prep_take_jobs(),
-        module._raster_prep_jobs_len(),
-      );
-      for (let start = 0; start + words <= jobs.length; start += words) {
-        const record = jobs.slice(start, start + words);
-        outstanding.set(record[RECORD.ticket]!, record);
-        post(record);
-      }
+      if (!live) return;
+      const jobs = takeJobs();
+      for (let start = 0; start + words <= jobs.length; start += words)
+        post(jobs.slice(start, start + words));
       const retired = take(
         module._raster_prep_take_retired(),
         module._raster_prep_retired_len(),
@@ -134,11 +145,8 @@ export function startImagePreparation(
       }
     },
     dispose() {
-      if (disposed) return;
-      disposed = true;
-      module._raster_prep_enable_remote(0);
+      if (live) stop();
       outstanding.clear();
-      worker.terminate();
     },
   };
 }

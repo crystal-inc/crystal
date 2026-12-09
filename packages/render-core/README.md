@@ -170,11 +170,14 @@ web canvas hands each job to a worker running a second instance of the same
 module (`raster_prep::remote`). After each frame the host takes the jobs
 (`raster_prep_take_jobs`), sends a registration's encoded bytes the first time
 the worker needs them, and returns each answer (`raster_prep_complete`) for
-the next frame to upload. The worker keeps each photo's decoded source and its
-halvings, up to 1 GiB, least recently used first. It drops a source once its
-registration is gone (`raster_prep_take_retired`). The canvas keeps only the
-uploaded raster and the photo's native size, never its full decode. A
-detached or export renderer without the worker still prepares inline.
+the next frame to upload, with no mip chain: the upload builds it on the GPU.
+The worker keeps each photo's decoded source and its halvings, up to 512 MiB,
+least recently used first. It drops a source once its registration is gone
+(`raster_prep_take_retired`). The canvas keeps only the uploaded raster and
+the photo's native size, never its full decode. A worker that cannot start or
+stops (a panic aborts a wasm module) is given up: every job it owed is handed
+back (`raster_prep_abandon`) and the canvas prepares inline from then on. A
+detached or export renderer without the worker also prepares inline.
 
 ## Images in raster exports
 

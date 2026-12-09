@@ -5,12 +5,16 @@
  * native preparation thread runs (`raster_prep::remote`). It keeps each
  * registration's decoded source for the next job, so the canvas's main thread
  * never decodes, resamples or holds a full-size photo.
+ *
+ * Jobs that arrive while the module starts wait for it. It says `broken`
+ * when the module could not start or stopped: a wasm panic aborts the
+ * module, and every later call would throw.
  */
 import createRenderCore from '@repo/render-core/dist/render_core.js';
 import renderCoreWasm from '@repo/render-core/dist/render_core.wasm?url';
 import {
   RECORD,
-  type ImagePreparationAnswer,
+  type ImagePreparationReply,
   type ImagePreparationRequest,
 } from './imagePreparationProtocol';
 
@@ -33,7 +37,11 @@ interface PreparationModule {
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
 
-const ready: Promise<PreparationModule> = (async () => {
+function reply(message: ImagePreparationReply, transfer: Transferable[] = []) {
+  scope.postMessage(message, transfer);
+}
+
+async function start(): Promise<PreparationModule> {
   const response = await fetch(new URL(renderCoreWasm, import.meta.url));
   if (!response.ok) throw new Error(`render_core.wasm: HTTP ${response.status}`);
   const wasmBinary = await response.arrayBuffer();
@@ -41,8 +49,16 @@ const ready: Promise<PreparationModule> = (async () => {
     options: Record<string, unknown>,
   ) => Promise<PreparationModule>;
   return create({ wasmBinary });
-})();
+}
 
+/** Copy `bytes` into the module; `0` when its heap cannot hold them. */
+function copyIn(module: PreparationModule, bytes: Uint8Array): number {
+  const pointer = module._malloc(bytes.byteLength);
+  if (pointer !== 0) module.HEAPU8.set(bytes, pointer);
+  return pointer;
+}
+
+/** The answer to one job: its result, or `null` when there is none. */
 function run(
   module: PreparationModule,
   message: Extract<ImagePreparationRequest, { type: 'run' }>,
@@ -51,29 +67,32 @@ function run(
   const low = record[RECORD.serialLow]!;
   const high = record[RECORD.serialHigh]!;
   if (bytes && module._raster_prep_service_has(low, high) === 0) {
-    const pointer = module._malloc(bytes.byteLength);
-    try {
-      module.HEAPU8.set(new Uint8Array(bytes), pointer);
-      module._raster_prep_service_put(low, high, pointer, bytes.byteLength);
-    } finally {
-      module._free(pointer);
-    }
+    const pointer = copyIn(module, new Uint8Array(bytes));
+    if (pointer === 0) return null;
+    module._raster_prep_service_put(low, high, pointer, bytes.byteLength);
+    module._free(pointer);
   }
   const words = module._raster_prep_job_words();
-  const recordPointer = module._malloc(words * 4);
-  try {
-    module.HEAPU8.set(
-      new Uint8Array(record.buffer, record.byteOffset, words * 4),
-      recordPointer,
-    );
-    const result = module._raster_prep_service_run(recordPointer);
-    if (result === 0) return null;
-    const length = module._raster_prep_result_len();
-    return module.HEAPU8.slice(result, result + length).buffer;
-  } finally {
-    module._free(recordPointer);
-  }
+  const recordPointer = copyIn(
+    module,
+    new Uint8Array(record.buffer, record.byteOffset, words * 4),
+  );
+  if (recordPointer === 0) return null;
+  const result = module._raster_prep_service_run(recordPointer);
+  module._free(recordPointer);
+  if (result === 0) return null;
+  const length = module._raster_prep_result_len();
+  return module.HEAPU8.slice(result, result + length).buffer;
 }
+
+let broken = false;
+const ready: Promise<PreparationModule | null> = start().catch(
+  () => {
+    broken = true;
+    reply({ type: 'broken' });
+    return null;
+  },
+);
 
 // Jobs run one at a time, in the order the canvas asked for them.
 let queue: Promise<void> = Promise.resolve();
@@ -82,17 +101,24 @@ scope.onmessage = (event: MessageEvent<ImagePreparationRequest>) => {
   const message = event.data;
   queue = queue.then(async () => {
     const module = await ready;
-    if (message.type === 'forget') {
-      module._raster_prep_service_forget(message.serialLow, message.serialHigh);
-      return;
-    }
-    let result: ArrayBuffer | null = null;
+    if (!module || broken) return;
     try {
-      result = run(module, message);
+      if (message.type === 'forget') {
+        module._raster_prep_service_forget(
+          message.serialLow,
+          message.serialHigh,
+        );
+        return;
+      }
+      const result = run(module, message);
+      reply(
+        { type: 'answer', ticket: message.ticket, result },
+        result ? [result] : [],
+      );
     } catch {
-      result = null;
+      // The module aborted (a panic): nothing it holds can be trusted again.
+      broken = true;
+      reply({ type: 'broken' });
     }
-    const answer: ImagePreparationAnswer = { ticket: message.ticket, result };
-    scope.postMessage(answer, result ? [result] : []);
   });
 };

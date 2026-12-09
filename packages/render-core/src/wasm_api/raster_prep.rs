@@ -69,6 +69,13 @@ pub extern "C" fn raster_prep_complete(ticket: u32, ptr: *const u8, len: usize) 
     remote::complete(ticket, result);
 }
 
+/// `ticket` will get no answer: the worker is gone. Its asset is prepared
+/// again, inline once `raster_prep_enable_remote(0)`.
+#[no_mangle]
+pub extern "C" fn raster_prep_abandon(ticket: u32) {
+    remote::abandon(ticket);
+}
+
 /// Whether the worker holds the bytes of the registration `low`/`high` names.
 #[no_mangle]
 pub extern "C" fn raster_prep_service_has(low: u32, high: u32) -> u32 {
@@ -99,6 +106,8 @@ pub extern "C" fn raster_prep_service_run(ptr: *const u32) -> *const u8 {
         return std::ptr::null();
     }
     let record = unsafe { std::slice::from_raw_parts(ptr, remote::JOB_WORDS) };
+    // Free the last answer before this job decodes.
+    RESULT.with_borrow_mut(|result| *result = Vec::new());
     let answer = remote::service_run(record);
     RESULT.with_borrow_mut(|result| match answer {
         Some(bytes) => {

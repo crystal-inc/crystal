@@ -27,6 +27,17 @@ pub(super) fn upload_raster(
     } else {
         gpu::Mipmapped::No
     };
+    // A raster without its mip chain (a web worker's result, a source uploaded
+    // as is) gets the chain built on the GPU: upload the base level, then copy
+    // it into a mipmapped texture, rather than building it on this thread.
+    if want_mip && !raster.has_mipmaps() {
+        if let Some(img) = raster
+            .new_texture_image(ctx, gpu::Mipmapped::No)
+            .and_then(|base| base.new_texture_image(ctx, gpu::Mipmapped::Yes))
+        {
+            return (Some(img), true);
+        }
+    }
     // GPU upload at the requested mode: mips are attached iff we asked for them.
     if let Some(img) = raster.new_texture_image(ctx, mipmapped) {
         return (Some(img), want_mip);
@@ -452,5 +463,30 @@ pub(super) fn ensure_asset_uploaded(
         // Upload failed (never, given the clone fallback) — treat as deferred so
         // the caller retries; no budget consumed for a non-upload.
         UploadOutcome::Deferred
+    }
+}
+
+#[cfg(all(test, feature = "metal"))]
+mod upload_tests_metal {
+    use super::upload_raster;
+
+    /// A raster without its mip chain (a web worker's answer) gets one built
+    /// on the GPU, so a zoomed-out image still minifies through mips.
+    #[test]
+    fn a_raster_without_mips_is_uploaded_with_a_chain() {
+        let (mut ctx, _) =
+            crate::platform::metal::offscreen_pair(16, 16).expect("actual Metal required");
+        let mut surface = skia_safe::surfaces::raster_n32_premul((64, 48)).expect("surface");
+        surface
+            .canvas()
+            .clear(skia_safe::Color::from_rgb(10, 200, 30));
+        let raster = surface.image_snapshot();
+        assert!(!raster.has_mipmaps());
+        let (uploaded, mipped) = upload_raster(&raster, &mut ctx, true);
+        let uploaded = uploaded.expect("uploaded");
+        assert!(mipped);
+        assert!(uploaded.is_texture_backed());
+        assert!(uploaded.has_mipmaps(), "the chain is attached");
+        assert_eq!((uploaded.width(), uploaded.height()), (64, 48));
     }
 }

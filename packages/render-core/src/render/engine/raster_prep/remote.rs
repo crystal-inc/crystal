@@ -28,8 +28,10 @@ use std::sync::Arc;
 pub const JOB_WORDS: usize = 16;
 
 /// Decoded sources the worker keeps for later jobs, least recently used
-/// dropped first. A dropped one is decoded again from its bytes.
-const SERVICE_DECODED_BYTES: usize = 1 << 30;
+/// dropped first. A dropped one is decoded again from its bytes. A quarter of
+/// the 2 GiB a wasm32 heap can grow to, which also holds every registration's
+/// encoded bytes, the decode in progress and its result.
+const SERVICE_DECODED_BYTES: usize = 512 << 20;
 
 fn encode_target(target: Target) -> [u32; 8] {
     match target {
@@ -73,8 +75,17 @@ fn decode_target(words: &[u32]) -> Option<Target> {
 
 /// A prepared raster as bytes: `[native w, native h, w, h, opaque, colour
 /// space length]` (little-endian u32), the serialized colour space padded to
-/// four bytes, then the RGBA8 pixels, premultiplied unless opaque.
-fn encode_result(image: &Image, native: (u32, u32)) -> Option<Vec<u8>> {
+/// four bytes, then the RGBA8 pixels, premultiplied unless opaque. Without an
+/// image, `w` and `h` are 0: the job prepared nothing to upload, as an inline
+/// one answers `raster: None`.
+fn encode_result(image: Option<&Image>, native: (u32, u32)) -> Option<Vec<u8>> {
+    let Some(image) = image else {
+        let mut out = Vec::with_capacity(24);
+        for word in [native.0, native.1, 0, 0, 0, 0] {
+            out.extend_from_slice(&word.to_le_bytes());
+        }
+        return Some(out);
+    };
     let (w, h) = (image.width() as u32, image.height() as u32);
     let opaque = image.alpha_type() == skia_safe::AlphaType::Opaque;
     let space = image.color_space().map(|cs| cs.serialize());
@@ -106,7 +117,7 @@ fn encode_result(image: &Image, native: (u32, u32)) -> Option<Vec<u8>> {
         .then_some(out)
 }
 
-fn decode_result(bytes: &[u8]) -> Option<(Image, (u32, u32))> {
+fn decode_result(bytes: &[u8]) -> Option<(Option<Image>, (u32, u32))> {
     let word = |i: usize| -> Option<u32> {
         Some(u32::from_le_bytes(
             bytes.get(i * 4..i * 4 + 4)?.try_into().ok()?,
@@ -114,6 +125,9 @@ fn decode_result(bytes: &[u8]) -> Option<(Image, (u32, u32))> {
     };
     let native = (word(0)?, word(1)?);
     let (w, h) = (word(2)?, word(3)?);
+    if w == 0 || h == 0 {
+        return Some((None, native));
+    }
     let opaque = word(4)? != 0;
     let space_len = word(5)? as usize;
     let space = bytes.get(24..24 + space_len)?;
@@ -125,7 +139,7 @@ fn decode_result(bytes: &[u8]) -> Option<(Image, (u32, u32))> {
         Data::new_copy(pixels),
         w as usize * 4,
     )?;
-    Some((image, native))
+    Some((Some(image), native))
 }
 
 fn info((w, h): (u32, u32), opaque: bool, space: Option<ColorSpace>) -> ImageInfo {
@@ -194,24 +208,45 @@ pub(crate) fn retire(serial: u64) {
 /// The worker answered `ticket`: the result bytes (`encode_result`), or `None`
 /// when its bytes do not decode.
 pub fn complete(ticket: u32, result: Option<&[u8]>) {
+    let result = result.map(decode_result);
+    finish(ticket, |pending| match result {
+        Some(Some((image, native))) => Done {
+            registration: pending.registration,
+            decoded: None,
+            resized: image,
+            levels: Vec::new(),
+            upload: pending.target.resolve(native.0, native.1),
+            region: pending.target.region(),
+            native: Some(native),
+            failed: false,
+        },
+        _ => Done::failed(pending.registration),
+    });
+}
+
+/// `ticket` will get no answer (the worker is gone): hand it back unprepared,
+/// so the next frame asks for it again and, with the worker off, prepares it
+/// inline.
+pub fn abandon(ticket: u32) {
+    finish(ticket, |pending| Done {
+        registration: pending.registration,
+        decoded: None,
+        resized: None,
+        levels: Vec::new(),
+        upload: None,
+        region: pending.target.region(),
+        native: None,
+        failed: false,
+    });
+}
+
+fn finish(ticket: u32, done: impl FnOnce(Pending) -> Done) {
     HUB.with_borrow_mut(|hub| {
         let Some(pending) = hub.waiting.remove(&ticket) else {
             return;
         };
-        let done = match result.and_then(decode_result) {
-            Some((image, native)) => Done {
-                registration: pending.registration,
-                decoded: None,
-                resized: Some(image),
-                levels: Vec::new(),
-                upload: pending.target.resolve(native.0, native.1),
-                region: pending.target.region(),
-                native: Some(native),
-                failed: false,
-            },
-            None => Done::failed(pending.registration),
-        };
-        hub.finished.push((pending.pool, pending.asset, done));
+        let (pool, asset) = (pending.pool, pending.asset);
+        hub.finished.push((pool, asset, done(pending)));
     });
 }
 
@@ -342,6 +377,8 @@ pub fn service_run(record: &[u32]) -> Option<Vec<u8>> {
     let serial = u64::from(record[2]) | (u64::from(record[3]) << 32);
     let target = decode_target(&record[6..14])?;
     let (registration, source, levels) = STORE.with_borrow_mut(|store| {
+        // Make room before this job decodes, not only after it.
+        trim(store, serial);
         store.clock += 1;
         let clock = store.clock;
         let held = store.sources.get_mut(&serial)?;
@@ -358,8 +395,10 @@ pub fn service_run(record: &[u32]) -> Option<Vec<u8>> {
         source,
         levels,
         target,
+        // The canvas builds the mip chain on the GPU as it uploads.
+        cpu_mips: false,
     });
-    if done.failed || done.upload.is_none() {
+    if done.failed {
         return None;
     }
     let native = done.native?;
@@ -372,11 +411,16 @@ pub fn service_run(record: &[u32]) -> Option<Vec<u8>> {
         if done.levels.len() > held.levels.len() {
             held.levels = done.levels;
         }
-        let image = done.resized.or_else(|| held.decoded.clone());
+        // No resample means the source itself is the upload, unless there is
+        // nothing to upload, or the region was empty.
+        let whole = done.upload.is_some() && done.region.is_none();
+        let image = done
+            .resized
+            .or_else(|| whole.then(|| held.decoded.clone()).flatten());
         trim(store, serial);
-        image
+        Some(image)
     })?;
-    encode_result(&image, native)
+    encode_result(image.as_ref(), native)
 }
 
 /// Hold the decoded sources to `SERVICE_DECODED_BYTES`, dropping the least
@@ -472,6 +516,7 @@ mod tests {
             source: None,
             levels: Vec::new(),
             target,
+            cpu_mips: true,
         };
         assert!(client.submit(job).is_ok());
         pump(&registration);
@@ -487,6 +532,7 @@ mod tests {
             source: None,
             levels: Vec::new(),
             target,
+            cpu_mips: true,
         });
         let pixels = |image: &Image| {
             let info = ImageInfo::new_n32_premul((image.width(), image.height()), None);
@@ -513,11 +559,76 @@ mod tests {
         let mut surface = surfaces::raster_n32_premul((7, 5)).expect("surface");
         surface.canvas().clear(Color::from_argb(128, 255, 0, 0));
         let image = surface.image_snapshot();
-        let bytes = encode_result(&image, (70, 50)).expect("encoded");
+        let bytes = encode_result(Some(&image), (70, 50)).expect("encoded");
         let (back, native) = decode_result(&bytes).expect("decoded");
+        let back = back.expect("an image");
         assert_eq!(native, (70, 50));
         assert_eq!((back.width(), back.height()), (7, 5));
         assert_eq!(back.alpha_type(), skia_safe::AlphaType::Premul);
+
+        let nothing = encode_result(None, (70, 50)).expect("encoded");
+        assert_eq!(
+            decode_result(&nothing).map(|(i, n)| (i.is_none(), n)),
+            Some((true, (70, 50)))
+        );
+    }
+
+    /// A region outside the source prepares nothing, as inline: the answer
+    /// carries the native size and no raster, and the asset is not failed.
+    #[test]
+    fn an_empty_region_answers_nothing_rather_than_the_whole_source() {
+        let bytes = photo_png(400, 300);
+        service_put(77, bytes);
+        let mut record = vec![0u32; JOB_WORDS];
+        record[2] = 77;
+        record[6..14].copy_from_slice(&encode_target(Target::Region {
+            region: [500, 500, 600, 600],
+            size: (50, 50),
+        }));
+        let answer = service_run(&record).expect("an answer");
+        let (image, native) = decode_result(&answer).expect("decoded");
+        assert!(image.is_none(), "no raster, never the whole decode");
+        assert_eq!(native, (400, 300));
+        service_forget(77);
+    }
+
+    /// A job the worker will never answer is handed back and prepared again,
+    /// by the pool once the worker is off, instead of waiting forever.
+    #[test]
+    fn an_abandoned_job_is_prepared_again_without_the_worker() {
+        enable(true);
+        let registration = Arc::new(AssetRegistration::encoded(photo_png(400, 300)));
+        let mut prep = RasterPrep::new();
+        let target = Target::Exact {
+            size: (100, 75),
+            mips: false,
+        };
+        assert!(matches!(
+            prep.request(9, &registration, None, &[], target),
+            super::super::Prepared::Pending
+        ));
+        let jobs = take_jobs();
+        assert_eq!(jobs.len(), JOB_WORDS);
+        enable(false);
+        abandon(jobs[0]);
+        let mut ready = false;
+        for _ in 0..200 {
+            match prep.request(9, &registration, None, &[], target) {
+                super::super::Prepared::Ready { raster, .. } => {
+                    ready = raster.is_some();
+                    break;
+                }
+                super::super::Prepared::Failed => panic!("an abandoned job is not a failure"),
+                _ => {
+                    prep.wait_idle(std::time::Duration::from_millis(50));
+                }
+            }
+        }
+        assert!(ready, "prepared again without the worker");
+        assert!(
+            take_jobs().is_empty(),
+            "nothing handed to a worker that is off"
+        );
     }
 
     #[test]

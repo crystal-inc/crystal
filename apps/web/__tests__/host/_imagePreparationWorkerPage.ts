@@ -2,7 +2,9 @@
 // build's real image preparation worker and has it prepare one photo twice,
 // the second time from the source it kept.
 import { createImagePreparationWorker } from '../../src/host/image-preparation/imagePreparationClient';
-import type { ImagePreparationAnswer } from '../../src/host/image-preparation/imagePreparationProtocol';
+import type { ImagePreparationReply } from '../../src/host/image-preparation/imagePreparationProtocol';
+
+type Answer = Extract<ImagePreparationReply, { type: 'answer' }>;
 
 export interface PreparedSummary {
   native: [number, number];
@@ -49,14 +51,16 @@ function summarize(result: ArrayBuffer): PreparedSummary {
 
 async function prepare(): Promise<(PreparedSummary | null)[]> {
   const worker = createImagePreparationWorker();
-  const answers = new Map<number, (answer: ImagePreparationAnswer) => void>();
-  worker.onmessage = (event) => answers.get(event.data.ticket)?.(event.data);
+  const answers = new Map<number, (answer: Answer) => void>();
+  worker.onmessage = ({ data }) => {
+    if (data.type === 'answer') answers.get(data.ticket)?.(data);
+  };
   const ask = (
     ticket: number,
     size: [number, number],
     bytes: ArrayBuffer | null,
   ) =>
-    new Promise<ImagePreparationAnswer>((done) => {
+    new Promise<Answer>((done) => {
       answers.set(ticket, done);
       worker.postMessage(
         { type: 'run', ticket, record: record(ticket, ...size), bytes },

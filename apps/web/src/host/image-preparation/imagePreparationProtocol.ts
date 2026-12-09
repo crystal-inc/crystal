@@ -20,11 +20,22 @@ export type ImagePreparationRequest =
       readonly serialHigh: number;
     };
 
-/** Worker → canvas: the raster to upload, or `null` when nothing was prepared. */
-export interface ImagePreparationAnswer {
-  readonly ticket: number;
-  readonly result: ArrayBuffer | null;
-}
+/** Worker → canvas. */
+export type ImagePreparationReply =
+  /**
+   * The module could not start, or stopped (a wasm panic aborts it): no job
+   * will be answered again.
+   */
+  | { readonly type: 'broken' }
+  /**
+   * The answer to `ticket`: the encoded result, or `null` when its bytes do
+   * not decode.
+   */
+  | {
+      readonly type: 'answer';
+      readonly ticket: number;
+      readonly result: ArrayBuffer | null;
+    };
 
 /** The record words that name a job's registration and its bytes. */
 export const RECORD = {
