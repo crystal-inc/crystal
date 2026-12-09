@@ -1,0 +1,1 @@
+../../.oneagent/rules/packages-tooling-third-party-licenses-architecture.md

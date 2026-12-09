@@ -1,11 +1,15 @@
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   collectCargo,
   collectNpm,
+  generateThirdPartyLicenses,
   renderNotices,
   spdxIdentifiers,
   withStandardTexts,
-} from '../scripts/build/thirdPartyLicenses';
+} from '../src/index';
 
 const REPO = '/repo';
 
@@ -204,7 +208,7 @@ describe('renderNotices', () => {
         texts: ['Same\ntext'],
       },
       {
-        ecosystem: 'native',
+        ecosystem: 'bundled',
         name: 'Skia',
         version: '',
         license: 'BSD-3-Clause',
@@ -216,5 +220,61 @@ describe('renderNotices', () => {
     expect(text).toContain('- alpha 1 (MIT)\n- zeta 2 (MIT) — https://z');
     expect(text.match(/- zeta 2/gu)).toHaveLength(1);
     expect(text).toContain('- Skia (BSD-3-Clause)');
+  });
+});
+
+describe('generateThirdPartyLicenses', () => {
+  it('reads what the application names and every shared bundled notice', () => {
+    const own = mkdtempSync(join(tmpdir(), 'crystal-notices-'));
+    writeFileSync(
+      join(own, 'runtime.txt'),
+      'Name: Runtime\nVersion: 1\nLicense: MIT\nSource: https://runtime\n\nRuntime text',
+    );
+    const calls: { command: string; args: readonly string[]; cwd: string }[] =
+      [];
+    const { text, missing } = generateThirdPartyLicenses({
+      repoRoot: REPO,
+      cargo: {
+        manifestDirectory: 'packages/render-core',
+        targets: ['wasm32-unknown-emscripten'],
+      },
+      pnpmFilters: ['web...'],
+      noticeDirectories: [own],
+      run: (command, args, cwd) => {
+        calls.push({ command, args, cwd });
+        return command === 'cargo'
+          ? JSON.stringify({
+              workspace_members: [],
+              packages: [],
+              resolve: { root: null, nodes: [] },
+            })
+          : '{}';
+      },
+    });
+
+    expect(calls).toEqual([
+      {
+        command: 'cargo',
+        args: expect.arrayContaining([
+          '--filter-platform',
+          'wasm32-unknown-emscripten',
+        ]),
+        cwd: `${REPO}/packages/render-core`,
+      },
+      {
+        command: 'pnpm',
+        args: expect.arrayContaining(['--filter', 'web...']),
+        cwd: REPO,
+      },
+    ]);
+    expect(text).toContain('- Runtime 1 (MIT) — https://runtime');
+    expect(text).toContain('Runtime text');
+    // Every committed notice parses into a named, licensed entry with its text.
+    for (const name of ['Skia', 'FreeType', 'Emscripten', 'Inter']) {
+      expect(text).toMatch(
+        new RegExp(`^- ${name} .*\\(.+\\) — https://`, 'mu'),
+      );
+    }
+    expect(missing).toEqual([]);
   });
 });
