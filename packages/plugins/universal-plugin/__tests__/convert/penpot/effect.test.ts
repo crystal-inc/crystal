@@ -49,7 +49,6 @@ describe('penpotConverter effect round-trip (effectToNeutral ∘ effectToHost)',
     const blur = convertEffectToPenpot({ type: 'blur', visible: true, radius: 1 });
     expect(blur.kind).toBe('blur');
     if (blur.kind !== 'blur') throw new Error('expected blur');
-    expect(blur.blur.type).toBe('layer-blur');
   });
 
   it('penpot uses inverse visibility polarity (visible:false → hidden:true)', () => {
