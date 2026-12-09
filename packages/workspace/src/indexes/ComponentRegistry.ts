@@ -43,13 +43,21 @@ interface IndexedNode {
 interface PageComponentIndex {
   graph: Pick<
     SceneGraphLike,
-    'getNode' | 'getChildIds' | 'getChildren' | 'getDescendants' | 'getAllNodes' | 'captureSettledChildOrder'
+    | 'getNode'
+    | 'getChildIds'
+    | 'getChildren'
+    | 'getDescendants'
+    | 'getAllNodes'
+    | 'captureSettledChildOrder'
   >;
   complete: boolean;
   readonly componentSetIds: Set<string>;
   readonly componentSetIdByVariantId: Map<string, string>;
   readonly variantIdsByComponentSetId: Map<string, Set<string>>;
-  readonly layerNodeIdByVariantIdAndPath: Map<string, VariantLayerIndex<string>>;
+  readonly layerNodeIdByVariantIdAndPath: Map<
+    string,
+    VariantLayerIndex<string>
+  >;
   readonly indexedByNodeId: Map<string, IndexedNode>;
   readonly instanceComponentSetIdByNodeId: Map<string, string>;
   /** Component-set ids a node's own data names as an instance swap. */
@@ -123,7 +131,10 @@ export class ComponentRegistry
   /** Authoritative per-page instance presence after complete index hydration.
    * Unknown, incomplete, or replaced graphs return undefined so callers retain
    * full invalidation. Reads only this registry's maintained instance map. */
-  getPageInstanceCount(pageId: string, graph: SceneGraphLike): number | undefined {
+  getPageInstanceCount(
+    pageId: string,
+    graph: SceneGraphLike,
+  ): number | undefined {
     const page = this.pages.get(pageId);
     return page?.graph === graph && page.complete
       ? page.instanceComponentSetIdByNodeId.size
@@ -162,16 +173,23 @@ export class ComponentRegistry
       let node = graph.getNode(address.nodeId);
       while (node) {
         if (walked.size >= maxAncestorVisits) return queue;
-        const key = componentNodeAddressKey({ pageId: address.pageId, nodeId: node.id });
+        const key = componentNodeAddressKey({
+          pageId: address.pageId,
+          nodeId: node.id,
+        });
         if (walked.has(key)) break;
         walked.add(key);
         if (hasComponent(node, 'componentSet')) {
-          for (const consumer of this.getInstances({ pageId: address.pageId, nodeId: node.id })) {
+          for (const consumer of this.getInstances({
+            pageId: address.pageId,
+            nodeId: node.id,
+          })) {
             enqueue(consumer);
             if (queue.length >= maxInstances) return queue;
           }
         }
-        node = node.parentId === null ? undefined : graph.getNode(node.parentId);
+        node =
+          node.parentId === null ? undefined : graph.getNode(node.parentId);
       }
     }
     return queue;
@@ -185,13 +203,15 @@ export class ComponentRegistry
     const captured = new ComponentRegistry();
     for (const [pageId, page] of this.pages) {
       const nodes = page.graph.getAllNodes();
-      const children = page.graph.captureSettledChildOrder?.() ?? (() => {
-        const order = new Map<string, readonly string[]>();
-        for (const node of nodes.values())
-          if (node.parentId !== null && !order.has(node.parentId))
-            order.set(node.parentId, page.graph.getChildIds(node.parentId));
-        return order;
-      })();
+      const children =
+        page.graph.captureSettledChildOrder?.() ??
+        (() => {
+          const order = new Map<string, readonly string[]>();
+          for (const node of nodes.values())
+            if (node.parentId !== null && !order.has(node.parentId))
+              order.set(node.parentId, page.graph.getChildIds(node.parentId));
+          return order;
+        })();
       const childIds = (id: string | null) =>
         id === null ? [] : (children.get(id) ?? []);
       const childNodes = (id: string) =>
@@ -201,7 +221,7 @@ export class ComponentRegistry
         });
       const descendants = (id: string): BaseNode[] => {
         const result: BaseNode[] = [];
-        visitSceneHierarchy(childIds(id), childId => {
+        visitSceneHierarchy(childIds(id), (childId) => {
           const node = nodes.get(childId);
           if (!node) return;
           result.push(node);
@@ -246,7 +266,9 @@ export class ComponentRegistry
   }
 
   /** Removed-source qualifications are transient registry state, separate from the page graphs. */
-  *removedSourcesOnPages(pageIds: ReadonlySet<string>): Iterable<RemovedComponentSource> {
+  *removedSourcesOnPages(
+    pageIds: ReadonlySet<string>,
+  ): Iterable<RemovedComponentSource> {
     for (const removed of this.removedSourceByReference.values())
       if (pageIds.has(removed.reference.pageId)) yield removed;
   }
@@ -254,7 +276,10 @@ export class ComponentRegistry
   /** Restore a detached reader's qualifications after its page graphs have been populated. */
   restoreRemovedSources(removed: Iterable<RemovedComponentSource>): void {
     for (const entry of removed)
-      this.removedSourceByReference.set(componentNodeAddressKey(entry.reference), entry);
+      this.removedSourceByReference.set(
+        componentNodeAddressKey(entry.reference),
+        entry,
+      );
   }
 
   resolveComponentSet(
@@ -460,7 +485,11 @@ export class ComponentRegistry
           : componentSetAncestors(graph, node);
         if (!placementOnly && previous?.componentSet) sourceSets.add(nodeId);
         this.notify(pageId, nodeId, sourceSets);
-        if (node !== undefined && (componentKey === 'themeOverrides' || componentKey === 'instanceOverrides')) {
+        if (
+          node !== undefined &&
+          (componentKey === 'themeOverrides' ||
+            componentKey === 'instanceOverrides')
+        ) {
           const page = this.ensurePage(pageId, graph);
           trackRefs(page.themeRefs, nodeId, themeOverrideValues(node));
         }
@@ -507,7 +536,10 @@ export class ComponentRegistry
 
   /** Replace every page index in one clear-first hydration pass. */
   rebuildPages(
-    pages: Iterable<{ readonly pageId: string; readonly graph: SceneGraphLike }>,
+    pages: Iterable<{
+      readonly pageId: string;
+      readonly graph: SceneGraphLike;
+    }>,
   ): void {
     const pageEntries = [...pages];
     this.pages.clear();
@@ -544,11 +576,17 @@ export class ComponentRegistry
       })) {
         dependentInstances.push(dependent);
         if (dependent.pageId !== pageId) {
-          const reference = { pageId: dependent.pageId, nodeId: componentSetId };
-          this.removedSourceByReference.set(componentNodeAddressKey(reference), {
-            reference,
-            sourcePageId: pageId,
-          });
+          const reference = {
+            pageId: dependent.pageId,
+            nodeId: componentSetId,
+          };
+          this.removedSourceByReference.set(
+            componentNodeAddressKey(reference),
+            {
+              reference,
+              sourcePageId: pageId,
+            },
+          );
         }
       }
     }
@@ -651,7 +689,10 @@ export class ComponentRegistry
     }
   }
 
-  private ensurePage(pageId: string, graph: SceneGraphLike): PageComponentIndex {
+  private ensurePage(
+    pageId: string,
+    graph: SceneGraphLike,
+  ): PageComponentIndex {
     const existing = this.pages.get(pageId);
     if (existing) {
       if (existing.graph !== graph) {
@@ -867,7 +908,11 @@ export class ComponentRegistry
 }
 
 /** Replace what `nodeId` names in `refs` with `values`. */
-function trackRefs(refs: NodeRefs, nodeId: string, values: ReadonlySet<string> | undefined): void {
+function trackRefs(
+  refs: NodeRefs,
+  nodeId: string,
+  values: ReadonlySet<string> | undefined,
+): void {
   for (const value of refs.byNode.get(nodeId) ?? []) {
     const nodeIds = refs.byValue.get(value);
     nodeIds?.delete(nodeId);
@@ -876,13 +921,16 @@ function trackRefs(refs: NodeRefs, nodeId: string, values: ReadonlySet<string> |
   refs.byNode.delete(nodeId);
   if (values === undefined) return;
   refs.byNode.set(nodeId, values);
-  for (const value of values) getOrCreate(refs.byValue, value, () => new Set()).add(nodeId);
+  for (const value of values)
+    getOrCreate(refs.byValue, value, () => new Set()).add(nodeId);
 }
 
 function copyRefs(refs: NodeRefs): NodeRefs {
   return {
     byNode: new Map(refs.byNode),
-    byValue: new Map([...refs.byValue].map(([value, ids]) => [value, new Set(ids)])),
+    byValue: new Map(
+      [...refs.byValue].map(([value, ids]) => [value, new Set(ids)]),
+    ),
   };
 }
 
@@ -894,11 +942,16 @@ function themeOverrideValues(node: BaseNode): ReadonlySet<string> | undefined {
   const values = new Set<string>();
   const add = (value: unknown): void => {
     if (typeof value === 'string') values.add(value);
-    else if (value !== null && typeof value === 'object') for (const entry of Object.values(value)) add(entry);
+    else if (value !== null && typeof value === 'object')
+      for (const entry of Object.values(value)) add(entry);
   };
   add(themeOverrides?.overrides);
   for (const { property, value } of instanceOverrides?.properties ?? [])
-    if (property.kind === 'component-field' && property.component === 'themeOverrides' && value.kind === 'value')
+    if (
+      property.kind === 'component-field' &&
+      property.component === 'themeOverrides' &&
+      value.kind === 'value'
+    )
       add(value.value);
   return values.size > 0 ? values : undefined;
 }
@@ -907,13 +960,16 @@ function themeOverrideValues(node: BaseNode): ReadonlySet<string> | undefined {
  * property values, slot source / property overrides. A value's type lives on a
  * set that may arrive later, so text values stay in (a shared string, a miss). */
 function componentSwapValues(node: BaseNode): ReadonlySet<string> | undefined {
-  const { componentPropertyDefs, componentProperties, instanceOverrides } = node.components;
-  if (!componentPropertyDefs && !componentProperties && !instanceOverrides) return undefined;
+  const { componentPropertyDefs, componentProperties, instanceOverrides } =
+    node.components;
+  if (!componentPropertyDefs && !componentProperties && !instanceOverrides)
+    return undefined;
   const values = new Set<string>();
   const add = (value: unknown) => {
     if (typeof value === 'string') values.add(value);
     else if (value !== null && typeof value === 'object')
-      for (const entry of Object.values(value)) if (typeof entry === 'string') values.add(entry);
+      for (const entry of Object.values(value))
+        if (typeof entry === 'string') values.add(entry);
   };
   for (const definition of componentPropertyDefs?.definitions ?? [])
     if (definition.type === 'instanceSwap') add(definition.defaultValue);
@@ -922,7 +978,8 @@ function componentSwapValues(node: BaseNode): ReadonlySet<string> | undefined {
     if (value.kind !== 'value' || property.kind !== 'component-field') continue;
     if (
       property.component === 'componentProperties' ||
-      (property.component === 'instance' && property.path[0] === 'componentSetId')
+      (property.component === 'instance' &&
+        property.path[0] === 'componentSetId')
     )
       add(value.value);
   }

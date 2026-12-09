@@ -23,7 +23,10 @@ import type {
  * loop is cancelled on teardown (leak-free).
  */
 
-export type NeutralEventKind = 'selectionchange' | 'pagechange' | 'documentchange';
+export type NeutralEventKind =
+  | 'selectionchange'
+  | 'pagechange'
+  | 'documentchange';
 
 export interface NeutralSelectionChange {
   kind: 'selectionchange';
@@ -54,7 +57,9 @@ export interface NeutralEventPayloadMap {
   documentchange: NeutralDocumentChange;
 }
 
-export type NeutralEventCallback<K extends NeutralEventKind> = (payload: NeutralEventPayloadMap[K]) => void;
+export type NeutralEventCallback<K extends NeutralEventKind> = (
+  payload: NeutralEventPayloadMap[K],
+) => void;
 
 export interface EventsHub {
   on<K extends NeutralEventKind>(kind: K, cb: NeutralEventCallback<K>): void;
@@ -72,7 +77,10 @@ function safeCall<T>(cb: (payload: T) => void, payload: T): void {
   }
 }
 
-export function createEventsHub(surfaceEvents: WorkspaceEventsLike, signal: AbortSignal): EventsHub {
+export function createEventsHub(
+  surfaceEvents: WorkspaceEventsLike,
+  signal: AbortSignal,
+): EventsHub {
   // Internal controller: aborts on dispose() OR when the external session signal fires.
   const ac = new AbortController();
   let disposed = signal.aborted;
@@ -90,14 +98,20 @@ export function createEventsHub(surfaceEvents: WorkspaceEventsLike, signal: Abor
     documentchange: false,
   };
 
-  function emit<K extends NeutralEventKind>(kind: K, payload: NeutralEventPayloadMap[K]): void {
+  function emit<K extends NeutralEventKind>(
+    kind: K,
+    payload: NeutralEventPayloadMap[K],
+  ): void {
     if (disposed) return;
     // Snapshot so an `off` during delivery is safe.
     for (const cb of [...listeners[kind]]) safeCall(cb, payload);
   }
 
   /** Drain one `AsyncIterable` into `onEach` until the stream ends (signal abort / return). */
-  async function pump<T>(stream: AsyncIterable<T>, onEach: (ev: T) => void): Promise<void> {
+  async function pump<T>(
+    stream: AsyncIterable<T>,
+    onEach: (ev: T) => void,
+  ): Promise<void> {
     try {
       for await (const ev of stream) onEach(ev);
     } catch {
@@ -129,17 +143,22 @@ export function createEventsHub(surfaceEvents: WorkspaceEventsLike, signal: Abor
     const opts = { signal: ac.signal };
     switch (kind) {
       case 'selectionchange':
-        void pump(surfaceEvents.selectionChanged(opts), (ev: SelectionChangedEventLike) =>
-          emit('selectionchange', {
-            kind: 'selectionchange',
-            selectedIds: ev.selectedIds,
-            hoveredId: ev.hoveredId,
-          }),
+        void pump(
+          surfaceEvents.selectionChanged(opts),
+          (ev: SelectionChangedEventLike) =>
+            emit('selectionchange', {
+              kind: 'selectionchange',
+              selectedIds: ev.selectedIds,
+              hoveredId: ev.hoveredId,
+            }),
         );
         break;
       case 'pagechange':
         void pump(surfaceEvents.pageChanged(opts), (ev: PageChangedEventLike) =>
-          emit('pagechange', { kind: 'pagechange', activePageId: ev.activePageId }),
+          emit('pagechange', {
+            kind: 'pagechange',
+            activePageId: ev.activePageId,
+          }),
         );
         break;
       case 'documentchange':
@@ -150,7 +169,11 @@ export function createEventsHub(surfaceEvents: WorkspaceEventsLike, signal: Abor
           enqueueDocChange({ type: 'delete', id: ev.nodeId }),
         );
         void pump(surfaceEvents.nodeChanged(undefined, opts), (ev) =>
-          enqueueDocChange({ type: 'update', id: ev.nodeId, properties: ev.changedKeys }),
+          enqueueDocChange({
+            type: 'update',
+            id: ev.nodeId,
+            properties: ev.changedKeys,
+          }),
         );
         break;
     }

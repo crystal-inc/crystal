@@ -725,8 +725,9 @@ describe('TransformInteraction rotate — one shared pivot across parents', () =
       const actual = committedCentre(graph, member.id);
       expect(actual.x).toBeCloseTo(expectedWorld.x - member.parent.x, 0);
       expect(actual.y).toBeCloseTo(expectedWorld.y - member.parent.y, 0);
-      expect(graph.getNode(member.id)!.components.transform.rotation)
-        .toBeCloseTo(R5.expectedRotation, 9);
+      expect(
+        graph.getNode(member.id)!.components.transform.rotation,
+      ).toBeCloseTo(R5.expectedRotation, 9);
     }
   });
 
@@ -743,7 +744,10 @@ describe('TransformInteraction rotate — one shared pivot across parents', () =
     await rotate(graph, ctx, selectedIds, 25);
     expect(commits).toEqual(['Rotate']);
     for (const id of selectedIds) {
-      expect(graph.getNode(id)!.components.transform.rotation).toBeCloseTo(35, 6);
+      expect(graph.getNode(id)!.components.transform.rotation).toBeCloseTo(
+        35,
+        6,
+      );
     }
   });
 });
@@ -1026,7 +1030,10 @@ describe('TransformInteraction rotate — selection-scoped pivot continuation', 
       0,
     )!.anchorWorldPivot;
     expect(
-      Math.hypot(freshPivot.x - retainedPivot.x, freshPivot.y - retainedPivot.y),
+      Math.hypot(
+        freshPivot.x - retainedPivot.x,
+        freshPivot.y - retainedPivot.y,
+      ),
     ).toBeGreaterThan(5);
 
     selectedIds.clear();

@@ -21,9 +21,18 @@ mod tests {
 
     #[test]
     fn accepts_only_the_dev_bearer_of_the_same_account() {
-        assert!(vouches_for("dev-account", "Bearer crystal-dev-account:dev-account"));
-        assert!(!vouches_for("other", "Bearer crystal-dev-account:dev-account"));
+        assert!(vouches_for(
+            "dev-account",
+            "Bearer crystal-dev-account:dev-account"
+        ));
+        assert!(!vouches_for(
+            "other",
+            "Bearer crystal-dev-account:dev-account"
+        ));
         assert!(!vouches_for("dev-account", "Bearer real-access-token"));
-        assert!(!vouches_for("dev-account", "crystal-dev-account:dev-account"));
+        assert!(!vouches_for(
+            "dev-account",
+            "crystal-dev-account:dev-account"
+        ));
     }
 }

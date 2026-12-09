@@ -59,9 +59,7 @@ export function TeamFileDialog({
   const { navigate } = useCatalogNavigation();
   const { identity } = useWorkspaceCatalog();
   const [name, setName] = useState(DEFAULT_FILE_NAME);
-  const [chosen, setChosen] = useState<ProjectId | typeof DRAFTS | null>(
-    null,
-  );
+  const [chosen, setChosen] = useState<ProjectId | typeof DRAFTS | null>(null);
   const [busy, setBusy] = useState(false);
   const team = teams.data?.find((value) => value.id === teamId);
   const hostedTeam = team !== undefined && team.authority === 'hosted';
@@ -86,9 +84,7 @@ export function TeamFileDialog({
         onSubmit={(event: FormEvent) => event.preventDefault()}
       >
         <label className='flex flex-col gap-2'>
-          <span className={DASHBOARD_FIELD_LABEL_CLASS}>
-            Name
-          </span>
+          <span className={DASHBOARD_FIELD_LABEL_CLASS}>Name</span>
           <input
             autoFocus
             value={name}

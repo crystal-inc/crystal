@@ -24,8 +24,17 @@
  */
 import { visitSceneHierarchy } from '../scene/visitSceneHierarchy';
 import * as Y from 'yjs';
-import { SYS_PLACEMENT as COMPACT_PLACEMENT, SYS_TOMBSTONE, type JsonValue, type Placement } from '@repo/document-ops';
-import type { BaseNode, NodeComponents, OptionalComponentKey } from '../nodes/types';
+import {
+  SYS_PLACEMENT as COMPACT_PLACEMENT,
+  SYS_TOMBSTONE,
+  type JsonValue,
+  type Placement,
+} from '@repo/document-ops';
+import type {
+  BaseNode,
+  NodeComponents,
+  OptionalComponentKey,
+} from '../nodes/types';
 import type {
   AddNodeOptions,
   CollectionItem,
@@ -54,10 +63,22 @@ import { compareChildEntries, insertChildEntry } from '../scene/childOrder';
 import { SceneShadow } from '../scene/SceneShadow';
 import { RecentChanges, type RecentNodeChange } from '../scene/RecentChanges';
 import { SubscriptionHub } from '../scene/SubscriptionHub';
-import { rebuildNodePlacement, rebuildPositionShadow, rebuildShadow } from '../scene/shadow';
+import {
+  rebuildNodePlacement,
+  rebuildPositionShadow,
+  rebuildShadow,
+} from '../scene/shadow';
 import { placementOfNode, type NodePlacement } from '../scene/nodePlacement';
-import { preservesCanonicalForest, projectParentLinks } from '../scene/hierarchyProjection';
-import { buildNodeYMap, clearComponent, populateNestedYTypes, writeComponentPartial } from '../scene/nodeWrites';
+import {
+  preservesCanonicalForest,
+  projectParentLinks,
+} from '../scene/hierarchyProjection';
+import {
+  buildNodeYMap,
+  clearComponent,
+  populateNestedYTypes,
+  writeComponentPartial,
+} from '../scene/nodeWrites';
 import {
   clearCollectionItemField as clearCollectionItemFieldIn,
   insertCollectionItem as insertCollectionItemIn,
@@ -66,7 +87,10 @@ import {
   updateCollectionItem as updateCollectionItemIn,
 } from '../scene/collectionItems';
 import { textBodyAccess } from '../scene/textBodyAccess';
-import { editDetachedTextBody, type TextBodyHandle } from '../nodes/text/textBody';
+import {
+  editDetachedTextBody,
+  type TextBodyHandle,
+} from '../nodes/text/textBody';
 import { textFragmentToPmJson } from '../nodes/text/textDocFragment';
 import {
   COMPONENT_PROPERTIES,
@@ -88,13 +112,27 @@ import { decodeCanonicalConstraints } from '../scene/constraintsSchema';
 import { decodeCanonicalRadialShape } from '../scene/radialShapeSchema';
 import { decodeStrokeWeight } from '../scene/strokeWeightSchema';
 import { readInstanceRootNameOverride } from '../scene/instanceOverrideRecords';
-import { replaceTextBodyContent, TEXT_BODY_FRAGMENT } from '../scene/textBodyStore';
+import {
+  replaceTextBodyContent,
+  TEXT_BODY_FRAGMENT,
+} from '../scene/textBodyStore';
 import { safeCall } from '../crdt/observerDispatch';
 import { assertNever } from '../utils/assert';
 import { IS_DEV } from '../utils/env';
 import { jsonEqual } from '../utils/equality';
-import { CompactDocument, TEXT_JOURNAL_KEY, type DocumentChange, type EntityChange } from './CompactDocument';
-import { CompactNodeReadView, CompactNodeWriteView, CompactScratch, enginePlacement, type NodeStorage } from './nodeViews';
+import {
+  CompactDocument,
+  TEXT_JOURNAL_KEY,
+  type DocumentChange,
+  type EntityChange,
+} from './CompactDocument';
+import {
+  CompactNodeReadView,
+  CompactNodeWriteView,
+  CompactScratch,
+  enginePlacement,
+  type NodeStorage,
+} from './nodeViews';
 import {
   COMPACT_NESTED_MAPS,
   compactPropsOfYNode,
@@ -108,7 +146,11 @@ const REMOTE_SOURCE: SceneChangeSource = { kind: 'remote' };
 const OWN_AUTHORED_SOURCE: SceneChangeSource = { kind: 'local-authored' };
 const LOCAL_DERIVED_SOURCE: SceneChangeSource = { kind: 'local-derived' };
 
-const COLLECTION_KEYS: Readonly<Record<CollectionKey, string>> = { fills: FILLS, strokes: STROKES, effects: EFFECTS };
+const COLLECTION_KEYS: Readonly<Record<CollectionKey, string>> = {
+  fills: FILLS,
+  strokes: STROKES,
+  effects: EFFECTS,
+};
 const COLLECTION_FACT: ReadonlyMap<string, SceneCollectionKey> = new Map([
   [FILLS, 'fills'],
   [STROKES, 'strokes'],
@@ -131,7 +173,10 @@ interface MutableObserverNodeChange {
 interface TxnReads {
   readonly journal: readonly unknown[];
   cursor: number;
-  readonly decoded: Map<string, { readonly version: number; readonly node: BaseNode | null }>;
+  readonly decoded: Map<
+    string,
+    { readonly version: number; readonly node: BaseNode | null }
+  >;
   readonly touched: Set<string>;
   /** Nodes whose create / tombstone / placement the transaction wrote. */
   readonly hierarchyTouched: Set<string>;
@@ -156,7 +201,9 @@ function rawEngineParent(doc: CompactDocument, id: string): string | null {
   return enginePlacement(doc, id)?.parentId ?? null;
 }
 
-export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGraphLike {
+export class CompactSceneGraph
+  implements SceneGraphCausalSubscription, SceneGraphLike
+{
   readonly pageId: string;
   readonly origin: unknown;
   private readonly store: CompactDocument;
@@ -181,7 +228,11 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
   private txnReads: TxnReads | null = null;
   private readonly unsubscribe: () => void;
 
-  constructor(store: CompactDocument, pageId: string, options: CompactSceneGraphOptions = {}) {
+  constructor(
+    store: CompactDocument,
+    pageId: string,
+    options: CompactSceneGraphOptions = {},
+  ) {
     this.store = store;
     this.pageId = pageId;
     this.origin = options.origin ?? this;
@@ -193,10 +244,14 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
     let shimId = '';
     const shim = {
       has: () => false,
-      get: (key: string) => (key === SYS_PLACEMENT ? enginePlacement(store, shimId) : undefined),
+      get: (key: string) =>
+        key === SYS_PLACEMENT ? enginePlacement(store, shimId) : undefined,
     };
     const nodes = { get: (id: string) => ((shimId = id), shim) };
-    this.nodeIndex = new NodeIndex(nodes as unknown as Y.Map<Y.Map<unknown>>, this.shadow);
+    this.nodeIndex = new NodeIndex(
+      nodes as unknown as Y.Map<Y.Map<unknown>>,
+      this.shadow,
+    );
 
     store.loadPage(pageId);
     for (const id of store.pageNodeIds(pageId)) {
@@ -215,7 +270,10 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
   private indexHydratedHierarchy(): void {
     for (const [id, node] of this.shadow) {
       const raw: unknown = node.parentId;
-      const parentId = typeof raw === 'string' && raw !== id && this.shadow.has(raw) ? raw : null;
+      const parentId =
+        typeof raw === 'string' && raw !== id && this.shadow.has(raw)
+          ? raw
+          : null;
       if (raw !== parentId) {
         this.hasProjectedParentLinks = true;
         this.shadow.set(id, { ...node, parentId });
@@ -249,11 +307,20 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
 
   // --- Classification / hooks ------------------------------------------------
 
-  private readonly classifyOwnWrites: SceneChangeSourceClassifier = ({ local, origin }) =>
-    !local ? REMOTE_SOURCE : origin === this.origin ? OWN_AUTHORED_SOURCE : LOCAL_DERIVED_SOURCE;
+  private readonly classifyOwnWrites: SceneChangeSourceClassifier = ({
+    local,
+    origin,
+  }) =>
+    !local
+      ? REMOTE_SOURCE
+      : origin === this.origin
+        ? OWN_AUTHORED_SOURCE
+        : LOCAL_DERIVED_SOURCE;
   private classifySource: SceneChangeSourceClassifier = this.classifyOwnWrites;
 
-  setChangeSourceClassifier(classifier: SceneChangeSourceClassifier | null): void {
+  setChangeSourceClassifier(
+    classifier: SceneChangeSourceClassifier | null,
+  ): void {
     this.classifySource = classifier ?? this.classifyOwnWrites;
   }
 
@@ -264,7 +331,9 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
   // --- Membership ----------------------------------------------------------
 
   private isMember(id: string): boolean {
-    return this.store.isLive('node', id) && this.store.pageOf(id) === this.pageId;
+    return (
+      this.store.isLive('node', id) && this.store.pageOf(id) === this.pageId
+    );
   }
 
   private hasBody(id: string): boolean {
@@ -274,13 +343,18 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
   // --- Text bodies ---------------------------------------------------------
 
   private readonly textBodies = textBodyAccess((id) =>
-    this.isMember(id) && this.hasBody(id) ? this.store.bodies.fragment(id) : undefined,
+    this.isMember(id) && this.hasBody(id)
+      ? this.store.bodies.fragment(id)
+      : undefined,
   );
   readonly readTextBody = this.textBodies.readTextBody;
   readonly getTextBodyRevision = this.textBodies.getTextBodyRevision;
   readonly textBodyFragment = this.textBodies.textBodyFragment;
 
-  readonly editTextBody = (nodeId: string, edit: (body: TextBodyHandle) => void): boolean => {
+  readonly editTextBody = (
+    nodeId: string,
+    edit: (body: TextBodyHandle) => void,
+  ): boolean => {
     if (!this.isMember(nodeId) || !this.hasBody(nodeId)) return false;
     this.store.transact(this.origin, () => {
       this.store.bodies.edit(
@@ -313,14 +387,18 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
     if (txn === null) return placementOfNode(this.shadow.get(id));
     if (!this.isMember(id)) return undefined;
     const placement = rebuildNodePlacement(this.txnView.reset(id));
-    return placement ? { ...placement, parentId: this.effectiveParent(txn, id) } : undefined;
+    return placement
+      ? { ...placement, parentId: this.effectiveParent(txn, id) }
+      : undefined;
   }
 
   *getNodeNames(): IterableIterator<string> {
     for (const id of this.store.pageNodeIds(this.pageId)) {
       if (!this.store.isLive('node', id)) continue;
       const view = this.txnView.reset(id);
-      const authored = view.has(INSTANCE_COMPONENT_SET_ID) ? readInstanceRootNameOverride(view) : undefined;
+      const authored = view.has(INSTANCE_COMPONENT_SET_ID)
+        ? readInstanceRootNameOverride(view)
+        : undefined;
       const name: unknown = authored ?? view.get(SYS_NAME);
       if (typeof name === 'string') yield name;
     }
@@ -332,7 +410,8 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
 
   getAllNodes(): ReadonlyMap<string, BaseNode> {
     const txn = this.readState();
-    if (txn === null || txn.touched.size === 0) return this.nodeIndex.getAllNodes();
+    if (txn === null || txn.touched.size === 0)
+      return this.nodeIndex.getAllNodes();
     const nodes = new Map<string, BaseNode>();
     for (const id of this.shadow.keys()) {
       const node = this.transactionNode(txn, id);
@@ -350,8 +429,12 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
     return this.getChildIds(null);
   }
 
-  captureSettledChildOrder(): ReadonlyMap<string | null, readonly string[]> | undefined {
-    return this.readState() === null ? this.nodeIndex.captureChildOrder() : undefined;
+  captureSettledChildOrder():
+    | ReadonlyMap<string | null, readonly string[]>
+    | undefined {
+    return this.readState() === null
+      ? this.nodeIndex.captureChildOrder()
+      : undefined;
   }
 
   getChildIds(parentId: string | null): readonly string[] {
@@ -367,9 +450,13 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
     return this.getChildIds(parentId);
   }
 
-  getChildEntries(parentId: string | null): readonly { readonly id: string; readonly index: string }[] {
+  getChildEntries(
+    parentId: string | null,
+  ): readonly { readonly id: string; readonly index: string }[] {
     const txn = this.readState();
-    return txn === null ? this.nodeIndex.sortedChildEntriesOf(parentId) : this.transactionChildEntries(txn, parentId);
+    return txn === null
+      ? this.nodeIndex.sortedChildEntriesOf(parentId)
+      : this.transactionChildEntries(txn, parentId);
   }
 
   getChildren(parentId: string): BaseNode[] {
@@ -398,7 +485,7 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
 
   getDescendants(id: string): BaseNode[] {
     const out: BaseNode[] = [];
-    visitSceneHierarchy(this.getChildIds(id), childId => {
+    visitSceneHierarchy(this.getChildIds(id), (childId) => {
       const child = this.getNode(childId);
       if (!child) return;
       out.push(child);
@@ -431,12 +518,17 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
     return this.withShadowPrecision(this.recentChanges.drainNodeChanges());
   }
 
-  private withShadowPrecision(changes: ReadonlyMap<string, RecentNodeChange>): ReadonlyMap<string, RecentNodeChange> {
+  private withShadowPrecision(
+    changes: ReadonlyMap<string, RecentNodeChange>,
+  ): ReadonlyMap<string, RecentNodeChange> {
     if (this.shadowProjectionComplete) return changes;
     return new Map(
       [...changes].map(([id, row]) => [
         id,
-        { touched: row.touched, positionOnly: row.positionOnly === undefined ? undefined : false },
+        {
+          touched: row.touched,
+          positionOnly: row.positionOnly === undefined ? undefined : false,
+        },
       ]),
     );
   }
@@ -461,7 +553,8 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
         hierarchyTouched: new Set(),
         touchedByParent: new Map(),
         touchedParent: new Map(),
-        needsProjection: this.hasProjectedParentLinks || !this.shadowProjectionComplete,
+        needsProjection:
+          this.hasProjectedParentLinks || !this.shadowProjectionComplete,
         projection: null,
         childLists: new Map(),
         version: 0,
@@ -481,14 +574,21 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
       if (entry.kind !== 'node') continue;
       txn.touched.add(entry.id);
       txn.decoded.delete(entry.id);
-      if (entry.key === null || entry.key === COMPACT_PLACEMENT || entry.key === SYS_TOMBSTONE) hierarchy.add(entry.id);
+      if (
+        entry.key === null ||
+        entry.key === COMPACT_PLACEMENT ||
+        entry.key === SYS_TOMBSTONE
+      )
+        hierarchy.add(entry.id);
     }
     if (hierarchy.size === 0) return;
     txn.version++;
     txn.projection = null;
     for (const id of hierarchy) {
       txn.hierarchyTouched.add(id);
-      const previous = txn.touchedParent.has(id) ? txn.touchedParent.get(id)! : undefined;
+      const previous = txn.touchedParent.has(id)
+        ? txn.touchedParent.get(id)!
+        : undefined;
       const member = this.isMember(id);
       const parent = member ? rawEngineParent(this.store, id) : undefined;
       if (previous !== undefined || txn.touchedParent.has(id)) {
@@ -503,7 +603,12 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
         let set = txn.touchedByParent.get(parent!);
         if (!set) txn.touchedByParent.set(parent!, (set = new Set()));
         set.add(id);
-        this.patchChildList(txn, parent!, id, enginePlacement(this.store, id)?.index ?? '');
+        this.patchChildList(
+          txn,
+          parent!,
+          id,
+          enginePlacement(this.store, id)?.index ?? '',
+        );
       }
     }
     if (txn.needsProjection) return;
@@ -522,7 +627,8 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
       // A removed node orphans every member that still names it.
       if (txn.touchedByParent.get(id)?.size) return true;
       for (const child of this.nodeIndex.sortedChildEntriesOf(id))
-        if (this.isMember(child.id) && !txn.hierarchyTouched.has(child.id)) return true;
+        if (this.isMember(child.id) && !txn.hierarchyTouched.has(child.id))
+          return true;
       return false;
     }
     const parent = rawEngineParent(this.store, id);
@@ -542,7 +648,12 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
   }
 
   /** Remove (`index === null`) or insert `id` into a cached child list. */
-  private patchChildList(txn: TxnReads, parentId: string | null, id: string, index: string | null): void {
+  private patchChildList(
+    txn: TxnReads,
+    parentId: string | null,
+    id: string,
+    index: string | null,
+  ): void {
     const list = txn.childLists.get(parentId);
     if (!list) return;
     const at = list.findIndex((entry) => entry.id === id);
@@ -554,15 +665,20 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
   private projectionOf(txn: TxnReads): Map<string, string | null> {
     if (txn.projection) return txn.projection;
     const links = new Map<string, { readonly parentId: unknown }>();
-    for (const id of this.shadow.keys()) if (this.isMember(id)) links.set(id, { parentId: this.rawParentInTxn(txn, id) });
+    for (const id of this.shadow.keys())
+      if (this.isMember(id))
+        links.set(id, { parentId: this.rawParentInTxn(txn, id) });
     for (const id of txn.touched)
-      if (!links.has(id) && this.isMember(id)) links.set(id, { parentId: rawEngineParent(this.store, id) });
+      if (!links.has(id) && this.isMember(id))
+        links.set(id, { parentId: rawEngineParent(this.store, id) });
     txn.projection = projectParentLinks(links);
     return txn.projection;
   }
 
   private rawParentInTxn(txn: TxnReads, id: string): string | null {
-    return txn.hierarchyTouched.has(id) || this.hasProjectedParentLinks || !this.shadowProjectionComplete
+    return txn.hierarchyTouched.has(id) ||
+      this.hasProjectedParentLinks ||
+      !this.shadowProjectionComplete
       ? rawEngineParent(this.store, id)
       : (this.shadow.get(id)?.parentId ?? null);
   }
@@ -574,7 +690,8 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
   }
 
   private transactionNode(txn: TxnReads, id: string): BaseNode | undefined {
-    if (!txn.touched.has(id) && txn.hierarchyTouched.size === 0) return this.shadow.get(id);
+    if (!txn.touched.has(id) && txn.hierarchyTouched.size === 0)
+      return this.shadow.get(id);
     if (!this.isMember(id)) return undefined;
     const node = this.decodePending(txn, id);
     if (!node) return undefined;
@@ -590,12 +707,17 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
     const prev = this.shadow.get(id);
     const touched = prev && !entry.created ? touchedComponents(entry) : null;
     const view = this.txnView.reset(id);
-    const node = touched ? rebuildShadow(view, prev, touched) : rebuildShadow(view);
+    const node = touched
+      ? rebuildShadow(view, prev, touched)
+      : rebuildShadow(view);
     txn.decoded.set(id, { version: entry.version, node });
     return node;
   }
 
-  private transactionChildEntries(txn: TxnReads, parentId: string | null): readonly ChildIndexEntry[] {
+  private transactionChildEntries(
+    txn: TxnReads,
+    parentId: string | null,
+  ): readonly ChildIndexEntry[] {
     const committed = this.nodeIndex.sortedChildEntriesOf(parentId);
     if (txn.hierarchyTouched.size === 0) return committed;
     if (txn.needsProjection) {
@@ -604,7 +726,10 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
       const entries: ChildIndexEntry[] = [];
       for (const [id, parent] of this.projectionOf(txn)) {
         if (parent !== parentId) continue;
-        entries.push({ id, index: enginePlacement(this.store, id)?.index ?? '' });
+        entries.push({
+          id,
+          index: enginePlacement(this.store, id)?.index ?? '',
+        });
       }
       entries.sort(compareChildEntries);
       txn.childLists.set(parentId, entries);
@@ -623,7 +748,8 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
       entries.push(entry);
     }
     if (!changed) return committed;
-    for (const id of touched ?? []) entries.push({ id, index: enginePlacement(this.store, id)?.index ?? '' });
+    for (const id of touched ?? [])
+      entries.push({ id, index: enginePlacement(this.store, id)?.index ?? '' });
     entries.sort(compareChildEntries);
     txn.childLists.set(parentId, entries);
     return entries;
@@ -643,31 +769,57 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
 
   /** The `sys:index` for a node landing at `index` among `parentId`'s
    * children (same rule as the Yjs graph's sibling allocator). */
-  private computeIndexAt(parentId: string | null, index: number | undefined): string {
+  private computeIndexAt(
+    parentId: string | null,
+    index: number | undefined,
+  ): string {
     const siblings = this.getChildEntries(parentId);
-    if (siblings.length === 0 || index === undefined || index >= siblings.length) {
+    if (
+      siblings.length === 0 ||
+      index === undefined ||
+      index >= siblings.length
+    ) {
       return indexAfter(siblings[siblings.length - 1]?.index ?? null);
     }
-    return indexBetween(siblings[index - 1]?.index ?? null, siblings[index]?.index ?? null);
+    return indexBetween(
+      siblings[index - 1]?.index ?? null,
+      siblings[index]?.index ?? null,
+    );
   }
 
   private placementValue(parentId: string | null, index: string): JsonValue {
     const placement: Placement =
-      parentId === null ? { parentId: this.pageId, parentKind: 'page', index } : { parentId, index };
+      parentId === null
+        ? { parentId: this.pageId, parentKind: 'page', index }
+        : { parentId, index };
     return placement as unknown as JsonValue;
   }
 
-  addNode(node: BaseNode, parentId?: string | null, index?: number, options?: AddNodeOptions): void {
+  addNode(
+    node: BaseNode,
+    parentId?: string | null,
+    index?: number,
+    options?: AddNodeOptions,
+  ): void {
     this.assertNotNotifying('addNode');
     if (this.store.isLive('node', node.id)) {
-      if (IS_DEV) throw new Error(`SceneGraph.addNode: node id "${node.id}" already exists`);
+      if (IS_DEV)
+        throw new Error(
+          `SceneGraph.addNode: node id "${node.id}" already exists`,
+        );
       return;
     }
     if (node.components.constraints) {
-      decodeCanonicalConstraints(node.components.constraints.horizontal, node.components.constraints.vertical);
+      decodeCanonicalConstraints(
+        node.components.constraints.horizontal,
+        node.components.constraints.vertical,
+      );
     }
     if (node.components.radialShape) {
-      decodeCanonicalRadialShape(node.components.radialShape.pointCount, node.components.radialShape.innerRatio);
+      decodeCanonicalRadialShape(
+        node.components.radialShape.pointCount,
+        node.components.radialShape.innerRatio,
+      );
     }
     this.store.transact(this.origin, () => {
       const parent = parentId ?? null;
@@ -681,7 +833,8 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
         populateNestedYTypes(yNode, node);
         const { props, text } = compactPropsOfYNode(yNode, node.id);
         props[COMPACT_PLACEMENT] = this.placementValue(parent, sysIndex);
-        if (this.store.exists('node', node.id)) this.recreate(node.id, props, text);
+        if (this.store.exists('node', node.id))
+          this.recreate(node.id, props, text);
         else {
           this.store.create('node', node.id, props);
           for (const update of text) this.store.text(node.id, update);
@@ -693,7 +846,11 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
   }
 
   /** A tombstoned id written again: a fresh incarnation over the same record. */
-  private recreate(id: string, props: Record<string, JsonValue>, text: readonly Uint8Array[]): void {
+  private recreate(
+    id: string,
+    props: Record<string, JsonValue>,
+    text: readonly Uint8Array[],
+  ): void {
     // Relocate first, while still deleted: the old parent may be deleted
     // too, and the server restores an entity only under a live owner.
     this.store.set('node', id, COMPACT_PLACEMENT, props[COMPACT_PLACEMENT]!);
@@ -714,32 +871,50 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
     const hasHistory =
       this.store.committed.textUpdates(id).length > 0 ||
       this.store.bodies.isMaterialized(id) ||
-      this.store.pendingBatches.some((batch) => batch.ops.some((op) => op.op === 'text' && op.id === id)) ||
-      this.store.journal.some((entry) => entry.kind === 'node' && entry.id === id && entry.key === TEXT_JOURNAL_KEY);
+      this.store.pendingBatches.some((batch) =>
+        batch.ops.some((op) => op.op === 'text' && op.id === id),
+      ) ||
+      this.store.journal.some(
+        (entry) =>
+          entry.kind === 'node' &&
+          entry.id === id &&
+          entry.key === TEXT_JOURNAL_KEY,
+      );
     if (!hasHistory) {
       for (const update of entries) this.store.text(id, update);
       return;
     }
-    const scratch = new Y.Doc({ gc: false, guid: `compact-text-body-scratch-${id}` });
+    const scratch = new Y.Doc({
+      gc: false,
+      guid: `compact-text-body-scratch-${id}`,
+    });
     for (const update of entries) Y.applyUpdate(scratch, update);
-    const json = textFragmentToPmJson(scratch.getXmlFragment(TEXT_BODY_FRAGMENT));
+    const json = textFragmentToPmJson(
+      scratch.getXmlFragment(TEXT_BODY_FRAGMENT),
+    );
     scratch.destroy();
-    this.store.bodies.edit(id, (fragment) => replaceTextBodyContent(fragment, json), this.store.transactionOrigin);
+    this.store.bodies.edit(
+      id,
+      (fragment) => replaceTextBodyContent(fragment, json),
+      this.store.transactionOrigin,
+    );
   }
 
   removeNode(id: string): void {
     this.write('removeNode', () => {
       const victims = this.liveDescendants(id);
       victims.push(id);
-      for (const victim of victims) if (this.isMember(victim)) this.store.tombstone('node', victim);
+      for (const victim of victims)
+        if (this.isMember(victim)) this.store.tombstone('node', victim);
     });
   }
 
   private liveDescendants(id: string): string[] {
     const txn = this.readState();
-    if (txn === null || txn.hierarchyTouched.size === 0) return this.nodeIndex.collectDescendants(id);
+    if (txn === null || txn.hierarchyTouched.size === 0)
+      return this.nodeIndex.collectDescendants(id);
     const out: string[] = [];
-    visitSceneHierarchy(this.getChildIds(id), childId => {
+    visitSceneHierarchy(this.getChildIds(id), (childId) => {
       out.push(childId);
       return this.getChildIds(childId);
     });
@@ -752,15 +927,29 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
     });
   }
 
-  transferSubtreeFrom(source: SceneGraphLike, id: string, parentId: string | null, index?: number): void {
+  transferSubtreeFrom(
+    source: SceneGraphLike,
+    id: string,
+    parentId: string | null,
+    index?: number,
+  ): void {
     if (!(source instanceof CompactSceneGraph) || source.store !== this.store)
-      throw new Error('Cannot transfer a subtree between different compact documents');
+      throw new Error(
+        'Cannot transfer a subtree between different compact documents',
+      );
     source.assertNotNotifying('transferSubtreeFrom');
-    if (!source.isMember(id)) throw new Error(`Cannot transfer missing node "${id}"`);
-    if (parentId !== null && !this.isMember(parentId)) throw new Error(`Cannot transfer into missing parent "${parentId}"`);
+    if (!source.isMember(id))
+      throw new Error(`Cannot transfer missing node "${id}"`);
+    if (parentId !== null && !this.isMember(parentId))
+      throw new Error(`Cannot transfer into missing parent "${parentId}"`);
     // Placement owns page membership for the whole subtree; its body and stable IDs stay untouched.
     this.write('transferSubtreeFrom', () => {
-      this.store.set('node', id, COMPACT_PLACEMENT, this.placementValue(parentId, this.computeIndexAt(parentId, index)));
+      this.store.set(
+        'node',
+        id,
+        COMPACT_PLACEMENT,
+        this.placementValue(parentId, this.computeIndexAt(parentId, index)),
+      );
     });
   }
 
@@ -768,7 +957,12 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
     this.write('moveNode', () => {
       if (!this.isMember(id)) return;
       const sysIndex = this.computeIndexAt(newParentId, index);
-      this.store.set('node', id, COMPACT_PLACEMENT, this.placementValue(newParentId, sysIndex));
+      this.store.set(
+        'node',
+        id,
+        COMPACT_PLACEMENT,
+        this.placementValue(newParentId, sysIndex),
+      );
     });
   }
 
@@ -780,7 +974,12 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
         if (!this.isMember(id)) continue;
         if (this.getNode(id)?.parentId !== parentId) continue;
         const next = indexAfter(prev);
-        this.store.set('node', id, COMPACT_PLACEMENT, this.placementValue(parentId, next));
+        this.store.set(
+          'node',
+          id,
+          COMPACT_PLACEMENT,
+          this.placementValue(parentId, next),
+        );
         prev = next;
         writes++;
       }
@@ -792,11 +991,16 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
     }
   }
 
-  updateNode(id: string, partial: Partial<Pick<BaseNode, 'name' | 'type'>>): void {
+  updateNode(
+    id: string,
+    partial: Partial<Pick<BaseNode, 'name' | 'type'>>,
+  ): void {
     this.write('updateNode', () => {
       if (!this.isMember(id)) return;
-      if (partial.name !== undefined) this.store.set('node', id, SYS_NAME, partial.name);
-      if (partial.type !== undefined) this.store.set('node', id, SYS_TYPE, partial.type);
+      if (partial.name !== undefined)
+        this.store.set('node', id, SYS_NAME, partial.name);
+      if (partial.type !== undefined)
+        this.store.set('node', id, SYS_TYPE, partial.type);
     });
   }
 
@@ -836,7 +1040,9 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
           effective = rest as typeof partial;
         }
       }
-      this.withWriteView(id, (view) => writeComponentPartial(view, key, effective, options));
+      this.withWriteView(id, (view) =>
+        writeComponentPartial(view, key, effective, options),
+      );
     });
   }
 
@@ -859,12 +1065,18 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
     this.write('removeComponentPropertyValue', () => {
       if (!this.isMember(id)) return;
       const key = entryKey(COMPONENT_PROPERTIES, defId);
-      if (this.store.has('node', id, key)) this.store.set('node', id, key, undefined);
+      if (this.store.has('node', id, key))
+        this.store.set('node', id, key, undefined);
     });
   }
 
-  private collectionNodes(id: string, view: NodeStorage): Y.Map<Y.Map<unknown>> {
-    return { get: (nodeId: string) => (nodeId === id ? view : undefined) } as unknown as Y.Map<Y.Map<unknown>>;
+  private collectionNodes(
+    id: string,
+    view: NodeStorage,
+  ): Y.Map<Y.Map<unknown>> {
+    return {
+      get: (nodeId: string) => (nodeId === id ? view : undefined),
+    } as unknown as Y.Map<Y.Map<unknown>>;
   }
 
   updateCollectionItem<K extends CollectionKey>(
@@ -874,18 +1086,41 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
     partial: Partial<CollectionItem<K>>,
   ): void {
     this.write('updateCollectionItem', () => {
-      if (!this.isMember(nodeId) || !this.store.has('node', nodeId, itemKey(COLLECTION_KEYS[collection], itemId))) return;
+      if (
+        !this.isMember(nodeId) ||
+        !this.store.has(
+          'node',
+          nodeId,
+          itemKey(COLLECTION_KEYS[collection], itemId),
+        )
+      )
+        return;
       this.withWriteView(nodeId, (view) =>
-        updateCollectionItemIn(this.collectionNodes(nodeId, view), nodeId, collection, itemId, partial),
+        updateCollectionItemIn(
+          this.collectionNodes(nodeId, view),
+          nodeId,
+          collection,
+          itemId,
+          partial,
+        ),
       );
     });
   }
 
-  replaceCollectionItems<K extends CollectionKey>(nodeId: string, collection: K, items: readonly CollectionItem<K>[]): void {
+  replaceCollectionItems<K extends CollectionKey>(
+    nodeId: string,
+    collection: K,
+    items: readonly CollectionItem<K>[],
+  ): void {
     this.write('replaceCollectionItems', () => {
       if (!this.isMember(nodeId)) return;
       this.withWriteView(nodeId, (view) =>
-        replaceCollectionItemsIn(this.collectionNodes(nodeId, view), nodeId, collection, items),
+        replaceCollectionItemsIn(
+          this.collectionNodes(nodeId, view),
+          nodeId,
+          collection,
+          items,
+        ),
       );
     });
   }
@@ -897,9 +1132,23 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
     field: keyof CollectionItem<K> & string,
   ): void {
     this.write('clearCollectionItemField', () => {
-      if (!this.isMember(nodeId) || !this.store.has('node', nodeId, itemKey(COLLECTION_KEYS[collection], itemId))) return;
+      if (
+        !this.isMember(nodeId) ||
+        !this.store.has(
+          'node',
+          nodeId,
+          itemKey(COLLECTION_KEYS[collection], itemId),
+        )
+      )
+        return;
       this.withWriteView(nodeId, (view) =>
-        clearCollectionItemFieldIn(this.collectionNodes(nodeId, view), nodeId, collection, itemId, field),
+        clearCollectionItemFieldIn(
+          this.collectionNodes(nodeId, view),
+          nodeId,
+          collection,
+          itemId,
+          field,
+        ),
       );
     });
   }
@@ -918,17 +1167,31 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
     const prefix = `${member}:item:`;
     this.store.forEachProp('node', nodeId, (key, value) => {
       if (!key.startsWith(prefix)) return;
-      rows.push([decodeURIComponent(key.slice(prefix.length)), String((value as Record<string, unknown>)[SYS_INDEX] ?? '')]);
+      rows.push([
+        decodeURIComponent(key.slice(prefix.length)),
+        String((value as Record<string, unknown>)[SYS_INDEX] ?? ''),
+      ]);
     });
     rows.sort(([, a], [, b]) => (a < b ? -1 : a > b ? 1 : 0));
     return rows[index]?.[0];
   }
 
-  getCollectionItem<K extends CollectionKey>(nodeId: string, collection: K, itemId: string): CollectionItem<K> | undefined {
+  getCollectionItem<K extends CollectionKey>(
+    nodeId: string,
+    collection: K,
+    itemId: string,
+  ): CollectionItem<K> | undefined {
     if (!this.isMember(nodeId)) return undefined;
-    const value = this.store.get('node', nodeId, itemKey(COLLECTION_KEYS[collection], itemId));
+    const value = this.store.get(
+      'node',
+      nodeId,
+      itemKey(COLLECTION_KEYS[collection], itemId),
+    );
     if (value === undefined) return undefined;
-    const raw: Record<string, unknown> = { ...(value as Record<string, unknown>), referenceId: itemId };
+    const raw: Record<string, unknown> = {
+      ...(value as Record<string, unknown>),
+      referenceId: itemId,
+    };
     delete raw[SYS_INDEX];
     if (collection === 'strokes') raw.weight = decodeStrokeWeight(raw.weight);
     return raw as unknown as CollectionItem<K>;
@@ -944,17 +1207,40 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
     this.write('insertCollectionItem', () => {
       if (!this.isMember(nodeId)) return;
       id = this.withWriteView(nodeId, (view) =>
-        insertCollectionItemIn(this.collectionNodes(nodeId, view), nodeId, collection, item, index),
+        insertCollectionItemIn(
+          this.collectionNodes(nodeId, view),
+          nodeId,
+          collection,
+          item,
+          index,
+        ),
       );
     });
     return id;
   }
 
-  removeCollectionItem<K extends CollectionKey>(nodeId: string, collection: K, itemId: string): void {
+  removeCollectionItem<K extends CollectionKey>(
+    nodeId: string,
+    collection: K,
+    itemId: string,
+  ): void {
     this.write('removeCollectionItem', () => {
-      if (!this.isMember(nodeId) || !this.store.has('node', nodeId, itemKey(COLLECTION_KEYS[collection], itemId))) return;
+      if (
+        !this.isMember(nodeId) ||
+        !this.store.has(
+          'node',
+          nodeId,
+          itemKey(COLLECTION_KEYS[collection], itemId),
+        )
+      )
+        return;
       this.withWriteView(nodeId, (view) =>
-        removeCollectionItemIn(this.collectionNodes(nodeId, view), nodeId, collection, itemId),
+        removeCollectionItemIn(
+          this.collectionNodes(nodeId, view),
+          nodeId,
+          collection,
+          itemId,
+        ),
       );
     });
   }
@@ -980,9 +1266,15 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
     return this.subscriptions.subscribeStructure(cb);
   }
 
-  subscribeAll(cb: CausalAllListener, options: { readonly causal: true }): () => void;
+  subscribeAll(
+    cb: CausalAllListener,
+    options: { readonly causal: true },
+  ): () => void;
   subscribeAll(cb: AllListener): () => void;
-  subscribeAll(cb: AllListener | CausalAllListener, options?: { readonly causal: true }): () => void {
+  subscribeAll(
+    cb: AllListener | CausalAllListener,
+    options?: { readonly causal: true },
+  ): () => void {
     return this.subscriptions.subscribeAll(cb, options);
   }
 
@@ -1020,7 +1312,8 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
         this.shadowProjectionComplete = false;
         throw error;
       }
-      if (previousParents) this.applyHierarchyProjection(batch, previousParents);
+      if (previousParents)
+        this.applyHierarchyProjection(batch, previousParents);
       if (this.destroyed) return;
       this.invalidateCaches(batch, summary);
       this.fireHooks(batch, summary.hasStructural);
@@ -1066,7 +1359,8 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
       if (entry.kind !== 'node' || !entry.keys.has(COMPACT_PLACEMENT)) continue;
       const was = this.shadow.has(entry.id);
       const now = this.isMember(entry.id);
-      if (was === now && (now || this.store.pageOf(entry.id) !== this.pageId)) continue;
+      if (was === now && (now || this.store.pageOf(entry.id) !== this.pageId))
+        continue;
       for (const descendant of this.store.rawDescendantIds(entry.id)) {
         if (seen.has(descendant)) continue;
         seen.add(descendant);
@@ -1090,14 +1384,22 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
       if (!was && !now) {
         // A record that came and went inside the change still touched the
         // page's node set (a Yjs node-map event with no net key).
-        if (entry && (entry.created || entry.removed || entry.keys.has(SYS_TOMBSTONE))) transformOnly = false;
+        if (
+          entry &&
+          (entry.created || entry.removed || entry.keys.has(SYS_TOMBSTONE))
+        )
+          transformOnly = false;
         continue;
       }
       if (!was && now) {
         transformOnly = false;
         hierarchyChanged = true;
         fullUpdateNodes.add(id);
-        nodeChanges.set(id, { op: 'added', touched: undefined, positionOnly: undefined });
+        nodeChanges.set(id, {
+          op: 'added',
+          touched: undefined,
+          positionOnly: undefined,
+        });
         parentsAffected.add(rawEngineParent(this.store, id));
         addedFacts.push({ kind: 'node', nodeId: id, change: 'added' });
         continue;
@@ -1106,17 +1408,30 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
         transformOnly = false;
         hierarchyChanged = true;
         fullUpdateNodes.add(id);
-        nodeChanges.set(id, { op: 'removed', touched: undefined, positionOnly: undefined });
+        nodeChanges.set(id, {
+          op: 'removed',
+          touched: undefined,
+          positionOnly: undefined,
+        });
         parentsAffected.add(this.shadow.get(id)?.parentId ?? null);
         addedFacts.push({ kind: 'node', nodeId: id, change: 'removed' });
         continue;
       }
-      if (entry && entry.liveBefore && entry.removed && entry.keys.has(SYS_TOMBSTONE)) {
+      if (
+        entry &&
+        entry.liveBefore &&
+        entry.removed &&
+        entry.keys.has(SYS_TOMBSTONE)
+      ) {
         // Removed and written again inside one change: a replaced record.
         transformOnly = false;
         hierarchyChanged = true;
         fullUpdateNodes.add(id);
-        nodeChanges.set(id, { op: 'recreated', touched: undefined, positionOnly: undefined });
+        nodeChanges.set(id, {
+          op: 'recreated',
+          touched: undefined,
+          positionOnly: undefined,
+        });
         parentsAffected.add(this.shadow.get(id)?.parentId ?? null);
         parentsAffected.add(rawEngineParent(this.store, id));
         addedFacts.push({ kind: 'node', nodeId: id, change: 'replaced' });
@@ -1129,7 +1444,8 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
       if (entry) {
         for (const key of entry.keys.keys()) {
           const member = nestedMemberOf(key);
-          if (member !== null && key === presentKey(member)) replacedMembers.add(member);
+          if (member !== null && key === presentKey(member))
+            replacedMembers.add(member);
         }
         const bodyReplaced = entry.keys.has(TEXT_BODY);
         let directNet = 0;
@@ -1142,7 +1458,10 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
         };
         for (const [key, before] of entry.keys) {
           any = true;
-          if (before === undefined && this.store.get('node', id, key) === undefined) {
+          if (
+            before === undefined &&
+            this.store.get('node', id, key) === undefined
+          ) {
             // Written and removed again: the record was touched, nothing more.
             // A row / entry of a member that existed throughout still names
             // its component (an edit inside an existing Yjs collection does);
@@ -1150,7 +1469,11 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
             // matters when it is the node's ONLY direct write (a Yjs map event
             // with no net key).
             const member = nestedMemberOf(key);
-            if (member !== null && key !== presentKey(member) && this.store.has('node', id, presentKey(member))) {
+            if (
+              member !== null &&
+              key !== presentKey(member) &&
+              this.store.has('node', id, presentKey(member))
+            ) {
               prefixes.add(componentPrefixOf(key)!);
               transformOnly = false;
             } else directNone++;
@@ -1166,9 +1489,15 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
             parentsAffected.add(oldParent);
             parentsAffected.add(parentId);
             parentsWithReorder.add(oldParent);
-            if (oldParent !== parentId) reparented.set(id, { previousParentId: oldParent, parentId });
+            if (oldParent !== parentId)
+              reparented.set(id, { previousParentId: oldParent, parentId });
             if (this.parentLinkChanged(id)) hierarchyChanged = true;
-            fact('placement', { kind: 'placement', nodeId: id, parent: true, order: true });
+            fact('placement', {
+              kind: 'placement',
+              nodeId: id,
+              parent: true,
+              order: true,
+            });
             continue;
           }
           const positionKey = key === TRANSFORM_X || key === TRANSFORM_Y;
@@ -1179,12 +1508,14 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
             fact(`meta:${key}`, {
               kind: 'meta',
               nodeId: id,
-              field: key === SYS_NAME ? 'name' : key === SYS_TYPE ? 'type' : 'other',
+              field:
+                key === SYS_NAME ? 'name' : key === SYS_TYPE ? 'type' : 'other',
             });
             continue;
           }
           if (component !== 'transform') transformOnly = false;
-          if (positionKey || key.startsWith('transform:')) positionOnly = (positionOnly ?? true) && positionKey;
+          if (positionKey || key.startsWith('transform:'))
+            positionOnly = (positionOnly ?? true) && positionKey;
           prefixes.add(component);
           const member = nestedMemberOf(key);
           if (member !== null) {
@@ -1192,20 +1523,36 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
             // A row / entry edited back to what it held (a field set and
             // cleared again) touches the node but changes nothing a fact
             // names — as a Yjs map event with no net key change.
-            if (!replaced && unchangedEntry(entry, key, this.store.get('node', id, key))) continue;
-            if (!replaced && COMPACT_NESTED_MAPS.has(member) && key !== presentKey(member)) {
+            if (
+              !replaced &&
+              unchangedEntry(entry, key, this.store.get('node', id, key))
+            )
+              continue;
+            if (
+              !replaced &&
+              COMPACT_NESTED_MAPS.has(member) &&
+              key !== presentKey(member)
+            ) {
               // A Yjs graph reads an edited nested map's ENTRY names as node
               // keys (a value-source target `transform:x` touches transform
               // and keeps position precision); the twin reads them the same.
               const name = decodeURIComponent(key.slice(member.length + 7));
               const namePosition = name === TRANSFORM_X || name === TRANSFORM_Y;
-              const named = namePosition ? 'transform' : componentPrefixOf(name);
+              const named = namePosition
+                ? 'transform'
+                : componentPrefixOf(name);
               if (namePosition || name.startsWith('transform:'))
                 positionOnly = (positionOnly ?? true) && namePosition;
               if (named) prefixes.add(named);
             }
             const collection = COLLECTION_FACT.get(member);
-            if (collection) fact(`c:${member}:${replaced}`, { kind: 'collection', nodeId: id, collection, replaced });
+            if (collection)
+              fact(`c:${member}:${replaced}`, {
+                kind: 'collection',
+                nodeId: id,
+                collection,
+                replaced,
+              });
             else
               fact(`f:${member}:${replaced}`, {
                 kind: 'field',
@@ -1217,7 +1564,13 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
             continue;
           }
           if (key === TEXT_BODY) {
-            fact('text:replaced', { kind: 'textBody', nodeId: id, replaced: true, content: false, formats: [] });
+            fact('text:replaced', {
+              kind: 'textBody',
+              nodeId: id,
+              replaced: true,
+              content: false,
+              formats: [],
+            });
             continue;
           }
           const colon = key.indexOf(':');
@@ -1260,17 +1613,32 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
         any = true;
         transformOnly = false;
         prefixes.add('text');
-        keyFacts.push({ kind: 'textBody', nodeId: id, replaced: true, content: false, formats: [] });
+        keyFacts.push({
+          kind: 'textBody',
+          nodeId: id,
+          replaced: true,
+          content: false,
+          formats: [],
+        });
       }
       if (!any) continue;
       touchedCount++;
-      const placementOnly = entry?.keys.size === 1 && entry.keys.has(COMPACT_PLACEMENT) && prefixes.size === 0;
-      nodeChanges.set(id, { op: 'touched', touched: prefixes, positionOnly, placementOnly });
+      const placementOnly =
+        entry?.keys.size === 1 &&
+        entry.keys.has(COMPACT_PLACEMENT) &&
+        prefixes.size === 0;
+      nodeChanges.set(id, {
+        op: 'touched',
+        touched: prefixes,
+        positionOnly,
+        placementOnly,
+      });
     }
 
     // A node created and removed inside the change still touched the page's
     // node set (a Yjs node-map event with no net key).
-    for (const key of change.transient ?? []) if (key.startsWith('node\u0000')) transformOnly = false;
+    for (const key of change.transient ?? [])
+      if (key.startsWith('node\u0000')) transformOnly = false;
     return {
       transformOnly: transformOnly && nodeChanges.size > 0,
       nodeChanges,
@@ -1288,7 +1656,8 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
 
   /** Did the change move the node's RAW parent link? */
   private parentLinkChanged(id: string): boolean {
-    if (this.hasProjectedParentLinks || !this.shadowProjectionComplete) return true;
+    if (this.hasProjectedParentLinks || !this.shadowProjectionComplete)
+      return true;
     const previous = this.shadow.get(id);
     return !previous || rawEngineParent(this.store, id) !== previous.parentId;
   }
@@ -1312,9 +1681,15 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
     let hasStructural = false;
     for (const [id, change] of batch.nodeChanges) {
       const { op, touched: prefixes, positionOnly: precision } = change;
-      if (op !== 'touched' || prefixes?.size !== 1 || !prefixes.has('transform') || precision !== true)
+      if (
+        op !== 'touched' ||
+        prefixes?.size !== 1 ||
+        !prefixes.has('transform') ||
+        precision !== true
+      )
         xyMetadata = false;
-      if (op === 'added' || op === 'removed' || op === 'recreated') hasStructural = true;
+      if (op === 'added' || op === 'removed' || op === 'recreated')
+        hasStructural = true;
       switch (op) {
         case 'removed': {
           const prev = this.shadow.get(id);
@@ -1368,16 +1743,28 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
             prefixes.has('transform') &&
             precision === true;
           const view = this.readView.reset(id);
-          const next = positionOnly ? rebuildPositionShadow(view, prev) : rebuildShadow(view, prev, prefixes);
+          const next = positionOnly
+            ? rebuildPositionShadow(view, prev)
+            : rebuildShadow(view, prev, prefixes);
           if (!next) {
             this.shadowProjectionComplete = false;
             continue;
           }
-          const siblingOrderOnly = change.placementOnly === true && this.shadowProjectionComplete &&
-            prev !== undefined && prev.parentId === next.parentId;
+          const siblingOrderOnly =
+            change.placementOnly === true &&
+            this.shadowProjectionComplete &&
+            prev !== undefined &&
+            prev.parentId === next.parentId;
           if (prev) next.parentId = prev.parentId;
           this.shadow.set(id, next);
-          this.recentChanges.recordTouchedChange(id, prefixes, precision, fullUpdate, prev, siblingOrderOnly);
+          this.recentChanges.recordTouchedChange(
+            id,
+            prefixes,
+            precision,
+            fullUpdate,
+            prev,
+            siblingOrderOnly,
+          );
           break;
         }
         default:
@@ -1391,20 +1778,25 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
     batch: CompactObserverBatch,
     previousParents: ReadonlyMap<string, string | null>,
   ): void {
-    const parents = projectParentLinks(this.shadow, (id) => rawEngineParent(this.store, id));
+    const parents = projectParentLinks(this.shadow, (id) =>
+      rawEngineParent(this.store, id),
+    );
     this.hasProjectedParentLinks = false;
     batch.reparented.clear();
     for (const [id, node] of this.shadow) {
       const parentId = parents.get(id) ?? null;
-      if (rawEngineParent(this.store, id) !== parentId) this.hasProjectedParentLinks = true;
+      if (rawEngineParent(this.store, id) !== parentId)
+        this.hasProjectedParentLinks = true;
       if (node.parentId !== parentId) {
         this.nodeIndex.indexMove(id, node.parentId, parentId);
         this.shadow.set(id, { ...node, parentId });
       }
       const previousParentId = previousParents.get(id);
       const op = batch.nodeChanges.get(id)?.op;
-      if (op === 'added' || op === 'recreated') batch.parentsAffected.add(parentId);
-      if (previousParentId === undefined || previousParentId === parentId) continue;
+      if (op === 'added' || op === 'recreated')
+        batch.parentsAffected.add(parentId);
+      if (previousParentId === undefined || previousParentId === parentId)
+        continue;
       batch.parentChanges.add(id);
       batch.parentsAffected.add(previousParentId);
       batch.parentsAffected.add(parentId);
@@ -1413,11 +1805,18 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
     }
   }
 
-  private invalidateCaches(batch: CompactObserverBatch, summary: ShadowChangeSummary): void {
+  private invalidateCaches(
+    batch: CompactObserverBatch,
+    summary: ShadowChangeSummary,
+  ): void {
     this.versionCounter++;
-    const xyOnly = this.shadowProjectionComplete && batch.fullUpdateNodes.size === 0 && summary.xyMetadata;
+    const xyOnly =
+      this.shadowProjectionComplete &&
+      batch.fullUpdateNodes.size === 0 &&
+      summary.xyMetadata;
     if (!xyOnly) this.nonPositionCounter++;
-    if (summary.hasStructural || batch.parentChanges.size) this.structuralCounter++;
+    if (summary.hasStructural || batch.parentChanges.size)
+      this.structuralCounter++;
     this.nodeIndex.invalidateBatch(batch);
   }
 
@@ -1426,24 +1825,36 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
     if (!hooks) return;
     const publish = () => this.fireNodeHooks(batch, hooks, hasStructural);
     if (hooks.withBatch) {
-      safeCall('[SceneGraph] hook batch publication failed', () => hooks.withBatch?.(publish));
+      safeCall('[SceneGraph] hook batch publication failed', () =>
+        hooks.withBatch?.(publish),
+      );
     } else {
       publish();
     }
   }
 
-  private fireNodeHooks(batch: CompactObserverBatch, hooks: NodeLifecycleHooks, hasStructural: boolean): void {
+  private fireNodeHooks(
+    batch: CompactObserverBatch,
+    hooks: NodeLifecycleHooks,
+    hasStructural: boolean,
+  ): void {
     if (hasStructural) {
       for (const [id, { op }] of batch.nodeChanges) {
         if (op === 'removed' || op === 'recreated') {
           const prev = this.removedShadows.get(id);
-          if (prev) safeCall(`[SceneGraph] onNodeRemoved hook failed for ${id}`, () => hooks.onNodeRemoved?.(id, prev));
+          if (prev)
+            safeCall(`[SceneGraph] onNodeRemoved hook failed for ${id}`, () =>
+              hooks.onNodeRemoved?.(id, prev),
+            );
         }
       }
       for (const [id, { op }] of batch.nodeChanges) {
         if (op === 'added' || op === 'recreated') {
           const n = this.shadow.get(id);
-          if (n) safeCall(`[SceneGraph] onNodeAdded hook failed for ${id}`, () => hooks.onNodeAdded?.(n));
+          if (n)
+            safeCall(`[SceneGraph] onNodeAdded hook failed for ${id}`, () =>
+              hooks.onNodeAdded?.(n),
+            );
         }
       }
     }
@@ -1455,14 +1866,20 @@ export class CompactSceneGraph implements SceneGraphCausalSubscription, SceneGra
         try {
           hooks.onNodeMetadataChanged?.(id);
         } catch (err) {
-          console.error(`[SceneGraph] onNodeMetadataChanged hook failed for ${id}`, err);
+          console.error(
+            `[SceneGraph] onNodeMetadataChanged hook failed for ${id}`,
+            err,
+          );
         }
       }
       for (const p of change.touched) {
         try {
           hooks.onComponentChanged?.(id, p);
         } catch (err) {
-          console.error(`[SceneGraph] onComponentChanged hook failed for ${id}.${p}`, err);
+          console.error(
+            `[SceneGraph] onComponentChanged hook failed for ${id}.${p}`,
+            err,
+          );
         }
       }
     }
@@ -1487,17 +1904,24 @@ interface CompactObserverBatch extends ObserverBatch {
  * fields they removed again: a Yjs map reports no key for those. A field that
  * existed before and was overwritten (even back to its value) is reported.
  */
-function unchangedEntry(entry: EntityChange, key: string, now: unknown): boolean {
+function unchangedEntry(
+  entry: EntityChange,
+  key: string,
+  now: unknown,
+): boolean {
   const before = entry.keys.get(key);
   if (!jsonEqual(before, now)) return false;
   const fields = entry.fields?.get(key);
   if (!fields || typeof before !== 'object' || before === null) return true;
-  for (const field of fields) if ((before as Record<string, unknown>)[field] !== undefined) return false;
+  for (const field of fields)
+    if ((before as Record<string, unknown>)[field] !== undefined) return false;
   return true;
 }
 
 /** Components a transaction wrote on a node, or `null` for a full decode. */
-function touchedComponents(entry: EntityChange): ReadonlySet<keyof NodeComponents> | null {
+function touchedComponents(
+  entry: EntityChange,
+): ReadonlySet<keyof NodeComponents> | null {
   const touched = new Set<keyof NodeComponents>();
   for (const key of entry.keys.keys()) {
     if (key === SYS_TYPE || key === SYS_TOMBSTONE) return null;
@@ -1506,6 +1930,3 @@ function touchedComponents(entry: EntityChange): ReadonlySet<keyof NodeComponent
   }
   return touched;
 }
-
-
-

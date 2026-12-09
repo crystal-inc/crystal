@@ -47,7 +47,9 @@ export function getActiveTextEditingContext(): ActiveTextEditingContext | null {
 }
 
 /** Set the singleton — called by `editMode.mount` after constructing the editor. */
-export function setActiveTextEditingContext(ctx: ActiveTextEditingContext): void {
+export function setActiveTextEditingContext(
+  ctx: ActiveTextEditingContext,
+): void {
   activeContext = ctx;
   publishActiveTextEditingContextChange();
 }

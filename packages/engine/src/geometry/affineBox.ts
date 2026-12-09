@@ -20,12 +20,14 @@ export interface AffineBox {
 
 /** Whether every scalar needed to publish or transform an affine box is finite. */
 export function isFiniteAffineBox(box: AffineBox): boolean {
-  return Number.isFinite(box.x) &&
+  return (
+    Number.isFinite(box.x) &&
     Number.isFinite(box.y) &&
     Number.isFinite(box.width) &&
     Number.isFinite(box.height) &&
     Number.isFinite(box.rotation) &&
-    Number.isFinite(box.skew);
+    Number.isFinite(box.skew)
+  );
 }
 
 /** The canonical local-to-world transform for an affine box. */
@@ -74,5 +76,7 @@ export function transformComponentFromAffine(
   };
   return Object.values(result).every(
     (value) => typeof value === 'boolean' || Number.isFinite(value),
-  ) ? result : null;
+  )
+    ? result
+    : null;
 }

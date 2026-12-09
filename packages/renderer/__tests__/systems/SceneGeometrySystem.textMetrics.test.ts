@@ -166,7 +166,13 @@ function addTextToGraph(
   json = paragraphJSON('Hello'),
 ): string {
   const node = createNode('text', {
-    transform: { x: 0, y: 0, width: box.width, height: box.height, rotation: 0 },
+    transform: {
+      x: 0,
+      y: 0,
+      width: box.width,
+      height: box.height,
+      rotation: 0,
+    },
   });
   graph.addNode(node);
   graph.updateComponent(node.id, 'text', { autoResize: mode });
@@ -686,7 +692,12 @@ describe('text intrinsic sizing — the same-frame guarantee', () => {
 
   it('still refuses a commit with text no single synchronous request may measure', () => {
     const graph = createStandaloneSceneGraph();
-    install(constantProvider({ logicalSize: CANONICAL.logicalSize, firstLine: CANONICAL.firstLine }));
+    install(
+      constantProvider({
+        logicalSize: CANONICAL.logicalSize,
+        firstLine: CANONICAL.firstLine,
+      }),
+    );
     const node = createNode('text', {
       transform: { x: 0, y: 0, width: 300, height: 80, rotation: 0 },
     });

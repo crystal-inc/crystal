@@ -79,11 +79,13 @@ it('preserves the renderer-owned canvas dot declarations', () => {
     readFileSync(PRODUCT_STYLES_SOURCE, 'utf8'),
   );
   const values = (scope: '@theme' | ':root' | '.dark', property: string) =>
-    directScopeBlocks(stylesheet, scope).flatMap(
-      (block) => directDeclarationValues(block, property),
+    directScopeBlocks(stylesheet, scope).flatMap((block) =>
+      directDeclarationValues(block, property),
     );
 
   expect(values('@theme', '--color-canvas-dot')).toEqual(['var(--canvas-dot)']);
   expect(values(':root', '--canvas-dot')).toEqual(['#d3d3d3']);
-  expect(values('.dark', '--canvas-dot')).toEqual(['rgba(255, 255, 255, 0.22)']);
+  expect(values('.dark', '--canvas-dot')).toEqual([
+    'rgba(255, 255, 255, 0.22)',
+  ]);
 });

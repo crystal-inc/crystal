@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { escapeText, printAttrValue, readAttrValue, unescapeText } from '../../src/text/values';
+import {
+  escapeText,
+  printAttrValue,
+  readAttrValue,
+  unescapeText,
+} from '../../src/text/values';
 import { readTag, skipComment } from '../../src/text/tokenizer';
 
 describe('attribute values', () => {
@@ -14,13 +19,25 @@ describe('attribute values', () => {
   });
 
   it('reads quoted strings, braced JSON and (leniently) bare literals', () => {
-    expect(readAttrValue('"Hero" x', 0, false)).toEqual({ value: 'Hero', end: 6 });
-    expect(readAttrValue('{[1, {"a": 2}]}', 0, false)).toEqual({ value: [1, { a: 2 }], end: 15 });
-    expect(readAttrValue('{ tokens.color.text }', 0, false)).toMatchObject({ error: expect.stringContaining('JSON') });
+    expect(readAttrValue('"Hero" x', 0, false)).toEqual({
+      value: 'Hero',
+      end: 6,
+    });
+    expect(readAttrValue('{[1, {"a": 2}]}', 0, false)).toEqual({
+      value: [1, { a: 2 }],
+      end: 15,
+    });
+    expect(readAttrValue('{ tokens.color.text }', 0, false)).toMatchObject({
+      error: expect.stringContaining('JSON'),
+    });
     expect(readAttrValue('48 y', 0, true)).toEqual({ value: 48, end: 2 });
-    expect(readAttrValue('48 y', 0, false)).toMatchObject({ error: expect.any(String) });
+    expect(readAttrValue('48 y', 0, false)).toMatchObject({
+      error: expect.any(String),
+    });
     expect(readAttrValue('false}', 0, true)).toEqual({ value: false, end: 5 });
-    expect(readAttrValue('{[1,', 0, true)).toMatchObject({ error: expect.stringContaining('unterminated') });
+    expect(readAttrValue('{[1,', 0, true)).toMatchObject({
+      error: expect.stringContaining('unterminated'),
+    });
   });
 
   it('escapes and unescapes text content losslessly', () => {
@@ -32,15 +49,25 @@ describe('attribute values', () => {
 
 describe('readTag', () => {
   it('reads open, close and self-closing tags with attributes', () => {
-    expect(readTag('<Frame id="a" x={1} clip={true}>', 0, false)).toMatchObject({
-      kind: 'open',
+    expect(readTag('<Frame id="a" x={1} clip={true}>', 0, false)).toMatchObject(
+      {
+        kind: 'open',
+        name: 'Frame',
+        attrs: { id: 'a', x: 1, clip: true },
+        end: 32,
+        errors: [],
+      },
+    );
+    expect(readTag('</Frame>', 0, false)).toMatchObject({
+      kind: 'close',
       name: 'Frame',
-      attrs: { id: 'a', x: 1, clip: true },
-      end: 32,
-      errors: [],
+      end: 8,
     });
-    expect(readTag('</Frame>', 0, false)).toMatchObject({ kind: 'close', name: 'Frame', end: 8 });
-    expect(readTag('<Rect id="r" />', 0, false)).toMatchObject({ kind: 'selfClose', name: 'Rect', end: 15 });
+    expect(readTag('<Rect id="r" />', 0, false)).toMatchObject({
+      kind: 'selfClose',
+      name: 'Rect',
+      end: 15,
+    });
   });
 
   it('marks a tag cut off by end of input as truncated in lenient mode', () => {

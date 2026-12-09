@@ -46,7 +46,11 @@ export async function navigateEditorLink(
   )
     return;
   event.preventDefault();
-  if (anchor.dataset.linkTarget === 'external' || event.metaKey || event.ctrlKey) {
+  if (
+    anchor.dataset.linkTarget === 'external' ||
+    event.metaKey ||
+    event.ctrlKey
+  ) {
     await navigation.openExternal(url.href);
   } else if (!navigation.openInternal(url.href)) {
     throw new Error('The browser is unavailable.');

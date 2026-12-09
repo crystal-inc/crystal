@@ -8,7 +8,10 @@ import type { OperationResult } from '@repo/workspace/operations';
  * returned promise here instead of `void`-ing it — the op stays fire-and-forget,
  * the failure gets logged.
  */
-export function reportOpFailure<T>(promise: Promise<OperationResult<T>>, action: string): void {
+export function reportOpFailure<T>(
+  promise: Promise<OperationResult<T>>,
+  action: string,
+): void {
   promise
     .then((result) => {
       if (!result.ok) console.error(`${action} failed:`, result.error);

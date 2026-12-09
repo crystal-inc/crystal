@@ -12,7 +12,10 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 import { flipTransform } from '../../../src/geometry/flip';
-import { isPersistableSkew, MAX_ABS_SKEW_DEG } from '../../../src/geometry/affine';
+import {
+  isPersistableSkew,
+  MAX_ABS_SKEW_DEG,
+} from '../../../src/geometry/affine';
 
 /**
  * Any skew the model is allowed to hold. Generated up to the bound BY NAME and
@@ -70,9 +73,14 @@ describe('flipTransform invariants', () => {
         // flipH negates rotation: θ → -θ
         // flipV maps rotation: -θ → 180 - (-θ) = 180 + θ
         // Both ops toggle flipH, so flipH ends back at start.
-        const composed = flipTransform(flipTransform(t, 'horizontal'), 'vertical');
+        const composed = flipTransform(
+          flipTransform(t, 'horizontal'),
+          'vertical',
+        );
         expect(composed.flipHorizontal).toBe(t.flipHorizontal);
-        expect(rotationsEquivalent(composed.rotation, t.rotation + 180)).toBe(true);
+        expect(rotationsEquivalent(composed.rotation, t.rotation + 180)).toBe(
+          true,
+        );
         // A half turn does not shear anything, so the skew comes back untouched
         // — each of the two flips negated it once.
         expect(composed.skew).toBeCloseTo(t.skew, 10);
@@ -83,11 +91,16 @@ describe('flipTransform invariants', () => {
   it('I-F4: output rotation always in [-180, 180) — even for negative or out-of-range inputs', () => {
     const anyRotation = fc.integer({ min: -720, max: 720 });
     fc.assert(
-      fc.property(fc.boolean(), anyRotation, fc.constantFrom('horizontal' as const, 'vertical' as const), (flipHorizontal, rotation, axis) => {
-        const out = flipTransform({ flipHorizontal, rotation }, axis);
-        expect(out.rotation).toBeGreaterThanOrEqual(-180);
-        expect(out.rotation).toBeLessThan(180);
-      }),
+      fc.property(
+        fc.boolean(),
+        anyRotation,
+        fc.constantFrom('horizontal' as const, 'vertical' as const),
+        (flipHorizontal, rotation, axis) => {
+          const out = flipTransform({ flipHorizontal, rotation }, axis);
+          expect(out.rotation).toBeGreaterThanOrEqual(-180);
+          expect(out.rotation).toBeLessThan(180);
+        },
+      ),
     );
   });
 
@@ -118,7 +131,12 @@ describe('flipTransform invariants', () => {
         (flipHorizontal, rotation, axis) => {
           // `Object.is` distinguishes the two zeros; a stored `-0` would make an
           // unsheared node's canonical form depend on its flip history.
-          expect(Object.is(flipTransform({ flipHorizontal, rotation }, axis).skew, 0)).toBe(true);
+          expect(
+            Object.is(
+              flipTransform({ flipHorizontal, rotation }, axis).skew,
+              0,
+            ),
+          ).toBe(true);
         },
       ),
     );

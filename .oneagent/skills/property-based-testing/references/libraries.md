@@ -55,7 +55,7 @@ Reach for `fc.commands` + `fc.modelRun` when:
 
 - The thing under test is **stateful** (mutable `SceneGraph`, `TokenStore`, observer pipeline)
 - Bugs surface **mid-sequence**, not just on final state
-- You want a lightweight `Model` that tracks only enough to *know* which ops are legal, letting the shrinker work effectively
+- You want a lightweight `Model` that tracks only enough to _know_ which ops are legal, letting the shrinker work effectively
 
 Live example: `packages/engine/__tests__/scene/_arbitraries.ts` — each command class (`AddRectCommand`, `RemoveCommand`, `MoveCommand`, `ReorderCommand`, `UpdateTransformCommand`) implements `fc.Command<Model, SceneGraph>`:
 
@@ -99,14 +99,15 @@ For the vast majority of our tests, leave shrinking on.
 fast-check prints `{ seed, path }` on failure. Paste into `fc.assert`:
 
 ```ts
-fc.assert(
-  fc.property(arbOpSequence(30), prop),
-  { seed: -1743210188, path: '11:2:1:0', endOnFailure: true },
-);
+fc.assert(fc.property(arbOpSequence(30), prop), {
+  seed: -1743210188,
+  path: '11:2:1:0',
+  endOnFailure: true,
+});
 ```
 
 - `seed` re-seeds the PRNG
-- `path` pins the *shrunk* counterexample so you replay exactly the minimised failing case
+- `path` pins the _shrunk_ counterexample so you replay exactly the minimised failing case
 - `endOnFailure: true` prevents trying additional runs after the first reproducer succeeds
 
 Once fixed, **delete** `{ seed, path }` from the regression test so it returns to random sampling — but keep the explanatory test name ("regression: I-H4 violated by add-then-remove").
@@ -116,7 +117,11 @@ Once fixed, **delete** `{ seed, path }` from the regression test so it returns t
 Per-call:
 
 ```ts
-fc.assert(fc.property(arb, pred), { numRuns: 200, seed: 42, verbose: fc.VerbosityLevel.Verbose });
+fc.assert(fc.property(arb, pred), {
+  numRuns: 200,
+  seed: 42,
+  verbose: fc.VerbosityLevel.Verbose,
+});
 ```
 
 Global (apply once, e.g. in `vitest.setup.ts`):
@@ -159,10 +164,10 @@ rg --files -g "_*arbitraries*.ts" -g "_*Arbitraries*.ts"
 
 Brief pointer only — the rest of this skill assumes TS:
 
-| Language | Library | One-line usage |
-|----------|---------|----------------|
-| Python | Hypothesis | `from hypothesis import given, strategies as st` |
-| Rust | proptest | `proptest! { #[test] fn ... {} }` |
-| Solidity | Echidna / Medusa | property functions named `echidna_*` |
+| Language | Library          | One-line usage                                   |
+| -------- | ---------------- | ------------------------------------------------ |
+| Python   | Hypothesis       | `from hypothesis import given, strategies as st` |
+| Rust     | proptest         | `proptest! { #[test] fn ... {} }`                |
+| Solidity | Echidna / Medusa | property functions named `echidna_*`             |
 
 These are **not** used in this monorepo. If you're touching a non-TS project (rare), see the upstream docs; this skill file is the single source of truth for our TS work.

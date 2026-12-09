@@ -1,8 +1,14 @@
-export type PlatformTarget =
-  | { host: 'web' }
-  | { host: 'tauri' };
+export type PlatformTarget = { host: 'web' } | { host: 'tauri' };
 
-const SOURCE_EXTENSIONS = ['.tsx', '.ts', '.jsx', '.js', '.mjs', '.mts', '.json'] as const;
+const SOURCE_EXTENSIONS = [
+  '.tsx',
+  '.ts',
+  '.jsx',
+  '.js',
+  '.mjs',
+  '.mts',
+  '.json',
+] as const;
 
 export function moduleSuffixes(target: PlatformTarget): string[] {
   return [`.${target.host}`, ''];
@@ -24,7 +30,10 @@ export function viteExtensions(target: PlatformTarget): string[] {
  */
 export function e2eBuildFlagPlugin(): {
   name: string;
-  config: (config: unknown, env: { mode: string }) => {
+  config: (
+    config: unknown,
+    env: { mode: string },
+  ) => {
     define: Record<string, string>;
   };
 } {

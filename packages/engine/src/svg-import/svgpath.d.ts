@@ -5,7 +5,14 @@ declare module 'svgpath' {
     rel(): SvgPath;
     unarc(): SvgPath;
     unshort(): SvgPath;
-    iterate(cb: (segment: Array<string | number>, idx: number, x: number, y: number) => void): SvgPath;
+    iterate(
+      cb: (
+        segment: Array<string | number>,
+        idx: number,
+        x: number,
+        y: number,
+      ) => void,
+    ): SvgPath;
     toString(): string;
   }
   function svgpath(d: string): SvgPath;

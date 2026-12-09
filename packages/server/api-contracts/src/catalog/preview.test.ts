@@ -102,7 +102,7 @@ it('describes one page preview record: the page-card preset at 720 × 450', () =
     { ...record, extra: true },
   ])
     expect(pagePreviewRecordSchema.safeParse(invalid).success).toBe(false);
-  expect(listPagePreviewsSchema.safeParse({ workspaceId: 'file' }).success).toBe(
-    true,
-  );
+  expect(
+    listPagePreviewsSchema.safeParse({ workspaceId: 'file' }).success,
+  ).toBe(true);
 });

@@ -41,7 +41,9 @@ export class TokenShadowBatch {
     this.tokenChanges.push({
       tokenId,
       hadPrevious: previous !== undefined,
-      ...(previous?.setId === undefined ? {} : { previousSetId: previous.setId }),
+      ...(previous?.setId === undefined
+        ? {}
+        : { previousSetId: previous.setId }),
       ...(previous?.path === undefined ? {} : { previousPath: previous.path }),
       hasCurrent: current !== undefined,
       ...(current?.setId === undefined ? {} : { setId: current.setId }),
@@ -55,13 +57,19 @@ export class TokenShadowBatch {
    * observed in this transaction — is left alone: its own rebuild reads the
    * current membership when it arrives.
    */
-  setToken(setId: string, tokenId: TokenId, next: MaterializedToken | undefined): void {
+  setToken(
+    setId: string,
+    tokenId: TokenId,
+    next: MaterializedToken | undefined,
+  ): void {
     const state = this.internals.setStates.get(setId);
     if (!state) return;
     const previous = state.tokens.get(tokenId);
     if (previous === next) return;
     this.changedSetIds.add(setId);
-    for (const location of this.internals.ownershipIndex.getLocations(tokenId)) {
+    for (const location of this.internals.ownershipIndex.getLocations(
+      tokenId,
+    )) {
       this.flatPathsChanged.add(location.path);
     }
     if (!next) {
@@ -89,7 +97,9 @@ export class TokenShadowBatch {
         kind: 'token',
         setId,
         tokenId,
-        ...(previous?.path === undefined ? {} : { previousPath: previous.path }),
+        ...(previous?.path === undefined
+          ? {}
+          : { previousPath: previous.path }),
         ...(next.path === undefined ? {} : { path: next.path }),
       });
     }
@@ -111,7 +121,9 @@ export class TokenShadowBatch {
       const state = internals.setStates.get(setId);
       if (state)
         internals.setSetSnapshots(
-          internals.getSetSnapshots().withEntry(setId, materializeTokenSet(state)),
+          internals
+            .getSetSnapshots()
+            .withEntry(setId, materializeTokenSet(state)),
         );
     }
     const flatTokensVisited = this.invalidateAllFlatCaches

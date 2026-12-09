@@ -100,8 +100,12 @@ describe('getVisibleContentBounds', () => {
     const graph = createStandaloneSceneGraph();
     const decorated = createNode('rect', {
       transform: { x: -100, y: -50, width: 80, height: 40, rotation: 45 },
-      strokes: { strokes: [stroke({ position: 'outside', weight: uniformValue(8) })] },
-      effects: { effects: [effect({ radius: 10, spread: 4, offset: { x: 6, y: -3 } })] },
+      strokes: {
+        strokes: [stroke({ position: 'outside', weight: uniformValue(8) })],
+      },
+      effects: {
+        effects: [effect({ radius: 10, spread: 4, offset: { x: 6, y: -3 } })],
+      },
     });
     const other = createNode('rect', {
       transform: { x: 200, y: 50, width: 20, height: 10, rotation: 0 },

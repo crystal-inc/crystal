@@ -34,12 +34,18 @@ export function RenameDuplicateDeleteMenu({
 }: RenameDuplicateDeleteMenuProps) {
   return (
     <ContextMenu>
-      <ContextMenu.Trigger className={className}>{children}</ContextMenu.Trigger>
+      <ContextMenu.Trigger className={className}>
+        {children}
+      </ContextMenu.Trigger>
       <ContextMenu.Content>
         <ContextMenu.Item onSelect={onRename}>Rename</ContextMenu.Item>
         <ContextMenu.Item onSelect={onDuplicate}>Duplicate</ContextMenu.Item>
         <ContextMenu.Separator />
-        <ContextMenu.Item onSelect={onDelete} destructive disabled={disableDelete}>
+        <ContextMenu.Item
+          onSelect={onDelete}
+          destructive
+          disabled={disableDelete}
+        >
           Delete
         </ContextMenu.Item>
       </ContextMenu.Content>

@@ -86,9 +86,14 @@ describe('keyboard shortcuts: tool switching', () => {
         });
         for (const id of ['group', 'frame', 'layout'])
           graph.addNode({ ...createNode('rect'), id: `${id}-child` }, id);
-        for (const [id, x] of [['second', 100], ['third', 200]] as const) {
+        for (const [id, x] of [
+          ['second', 100],
+          ['third', 200],
+        ] as const) {
           graph.addNode({
-            ...createNode('rect', { transform: { x, y: 0, width: 20, height: 20 } }),
+            ...createNode('rect', {
+              transform: { x, y: 0, width: 20, height: 20 },
+            }),
             id,
           });
         }
@@ -113,9 +118,16 @@ describe('keyboard shortcuts: tool switching', () => {
         ['ungroup', ['group'], `{${meta}>}{Shift>}g{/Shift}{/${meta}}`, 'g'],
         ['remove AL', ['layout'], '{Alt>}{Shift>}a{/Shift}{/Alt}', 'a'],
         ['align', ['frame', 'second', 'third'], '{Alt>}a{/Alt}', 'a'],
-        ['distribute', ['frame', 'second', 'third'], `{${meta}>}{Alt>}h{/Alt}{/${meta}}`, 'h'],
+        [
+          'distribute',
+          ['frame', 'second', 'third'],
+          `{${meta}>}{Alt>}h{/Alt}{/${meta}}`,
+          'h',
+        ],
       ] as const) {
-        act(() => useSelectionStore.getState().setSelection(ids.map(nodeSceneTarget)));
+        act(() =>
+          useSelectionStore.getState().setSelection(ids.map(nodeSceneTarget)),
+        );
         expect(
           [...sceneSelectionNodeIds(useSelectionStore.getState().selection)],
           action,
@@ -123,10 +135,16 @@ describe('keyboard shortcuts: tool switching', () => {
 
         pressed.length = 0;
         await user.keyboard(key);
-        expect(pressed.map((event) => event.key.toLowerCase()), action).toEqual([trigger]);
+        expect(
+          pressed.map((event) => event.key.toLowerCase()),
+          action,
+        ).toEqual([trigger]);
         expect(pressed[0]?.defaultPrevented, action).toBe(true);
         await awaitWorkspaceActionsIdle(doc);
-        expect(encodeNativeSceneSnapshot(graph, graph.getChildIds(null)), action).toEqual(before);
+        expect(
+          encodeNativeSceneSnapshot(graph, graph.getChildIds(null)),
+          action,
+        ).toEqual(before);
         expect(doc.undo.undoStackLength, action).toBe(undoCount);
       }
     } finally {

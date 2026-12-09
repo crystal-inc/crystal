@@ -54,7 +54,10 @@ describe('QuickJsWorkerVm', () => {
     const start = new QuickJsWorkerVm({
       createWorker: factory,
       loadWasm: async () => new Uint8Array([0, 97, 115, 109]),
-      loadProgram: async () => ({ entryModule: 'main.js', modules: { 'main.js': 'export default 7;' } }),
+      loadProgram: async () => ({
+        entryModule: 'main.js',
+        modules: { 'main.js': 'export default 7;' },
+      }),
     }).start({
       artifact: artifact(),
       sessionId: 'session-1',
@@ -70,11 +73,17 @@ describe('QuickJsWorkerVm', () => {
     expect(worker.posted[0]).toMatchObject({
       kind: 'start',
       sessionId: 'session-1',
-      program: { entryModule: 'main.js', modules: { 'main.js': 'export default 7;' } },
+      program: {
+        entryModule: 'main.js',
+        modules: { 'main.js': 'export default 7;' },
+      },
     });
     await session.stop('host-request');
     expect(worker.terminated).toBe(true);
-    await expect(session.closed).resolves.toEqual({ kind: 'stopped', reason: 'host-request' });
+    await expect(session.closed).resolves.toEqual({
+      kind: 'stopped',
+      reason: 'host-request',
+    });
   });
 
   it('forwards only bounded worker RPC bytes and terminates on protocol confusion', async () => {
@@ -83,16 +92,34 @@ describe('QuickJsWorkerVm', () => {
     const vm = new QuickJsWorkerVm({
       createWorker: () => worker,
       loadWasm: async () => new Uint8Array([0]),
-      loadProgram: async () => ({ entryModule: 'main.js', modules: { 'main.js': 'export default null;' } }),
+      loadProgram: async () => ({
+        entryModule: 'main.js',
+        modules: { 'main.js': 'export default null;' },
+      }),
     });
-    const opening = vm.start({ artifact: artifact(), sessionId: 'session-2', signal: new AbortController().signal, receive });
+    const opening = vm.start({
+      artifact: artifact(),
+      sessionId: 'session-2',
+      signal: new AbortController().signal,
+      receive,
+    });
     await vi.waitFor(() => expect(worker.posted).toHaveLength(1));
     worker.emit({ kind: 'ready', sessionId: 'session-2' });
     const session = await opening;
 
-    worker.emit({ kind: 'rpc', sessionId: 'session-2', bytes: new Uint8Array([1, 2]) });
-    await vi.waitFor(() => expect(receive).toHaveBeenCalledWith(new Uint8Array([1, 2])));
-    worker.emit({ kind: 'rpc', sessionId: 'forged', bytes: new Uint8Array([3]) });
+    worker.emit({
+      kind: 'rpc',
+      sessionId: 'session-2',
+      bytes: new Uint8Array([1, 2]),
+    });
+    await vi.waitFor(() =>
+      expect(receive).toHaveBeenCalledWith(new Uint8Array([1, 2])),
+    );
+    worker.emit({
+      kind: 'rpc',
+      sessionId: 'forged',
+      bytes: new Uint8Array([3]),
+    });
 
     await expect(session.closed).resolves.toMatchObject({ kind: 'crashed' });
     expect(worker.terminated).toBe(true);
@@ -104,14 +131,25 @@ describe('QuickJsWorkerVm', () => {
     const opening = new QuickJsWorkerVm({
       createWorker: () => worker,
       loadWasm: async () => new Uint8Array([0]),
-      loadProgram: async () => ({ entryModule: 'main.js', modules: { 'main.js': 'export default null;' } }),
-    }).start({ artifact: artifact(), sessionId: 'session-3', signal: abort.signal, receive: vi.fn() });
+      loadProgram: async () => ({
+        entryModule: 'main.js',
+        modules: { 'main.js': 'export default null;' },
+      }),
+    }).start({
+      artifact: artifact(),
+      sessionId: 'session-3',
+      signal: abort.signal,
+      receive: vi.fn(),
+    });
     await vi.waitFor(() => expect(worker.posted).toHaveLength(1));
     worker.emit({ kind: 'ready', sessionId: 'session-3' });
     const session = await opening;
     abort.abort();
     await session.stop('host-request');
-    await expect(session.closed).resolves.toEqual({ kind: 'stopped', reason: 'session-closed' });
+    await expect(session.closed).resolves.toEqual({
+      kind: 'stopped',
+      reason: 'session-closed',
+    });
     expect(worker.terminated).toBe(true);
   });
 });

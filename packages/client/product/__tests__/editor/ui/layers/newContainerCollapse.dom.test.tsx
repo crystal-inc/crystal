@@ -34,7 +34,11 @@ async function mountTree(seed?: (graph: SceneGraph) => void) {
       setup: (doc) => {
         const page = doc.getPages()[0]!;
         // A seeded page: the one-time "only roots visible" collapse has run.
-        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'seed', name: 'Seed' });
+        page.sceneGraph.addNode({
+          ...createTestNode('rect'),
+          id: 'seed',
+          name: 'Seed',
+        });
         if (seed) page.sceneGraph.batchUpdate(() => seed(page.sceneGraph));
         detachments.push(attachSceneGraph(page.sceneGraph));
         useActivePageStore.setState({ activePageId: page.id });
@@ -46,12 +50,30 @@ async function mountTree(seed?: (graph: SceneGraph) => void) {
 }
 
 const AGENT = { kind: 'agent', runId: 'run-1', label: 'Agent' };
-const visible = (name: string) => screen.queryByRole('treeitem', { name }) !== null;
+const visible = (name: string) =>
+  screen.queryByRole('treeitem', { name }) !== null;
 
 function addNest(g: SceneGraph, prefix: string, parentId: string | null) {
-  g.addNode({ ...createTestNode('frame'), id: prefix + '-board', name: prefix + ' board' }, parentId);
-  g.addNode({ ...createTestNode('frame'), id: prefix + '-card', name: prefix + ' card' }, prefix + '-board');
-  g.addNode({ ...createTestNode('rect'), id: prefix + '-leaf', name: prefix + ' leaf' }, prefix + '-card');
+  g.addNode(
+    {
+      ...createTestNode('frame'),
+      id: prefix + '-board',
+      name: prefix + ' board',
+    },
+    parentId,
+  );
+  g.addNode(
+    {
+      ...createTestNode('frame'),
+      id: prefix + '-card',
+      name: prefix + ' card',
+    },
+    prefix + '-board',
+  );
+  g.addNode(
+    { ...createTestNode('rect'), id: prefix + '-leaf', name: prefix + ' leaf' },
+    prefix + '-card',
+  );
 }
 
 describe('Layers collapse of new containers', () => {

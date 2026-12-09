@@ -14,9 +14,9 @@ describe('workspace realtime subprotocols', () => {
   });
 
   it('closes a retired v1 name with the code a v1 client treats as terminal', () => {
-    expect(workspaceSubprotocolCloseCode('cookie', 'crystal-workspace-v1')).toBe(
-      WORKSPACE_REALTIME_CLOSE_CODE.forbidden,
-    );
+    expect(
+      workspaceSubprotocolCloseCode('cookie', 'crystal-workspace-v1'),
+    ).toBe(WORKSPACE_REALTIME_CLOSE_CODE.forbidden);
     expect(
       workspaceSubprotocolCloseCode('bearer', 'crystal-workspace-bearer-v1'),
     ).toBe(WORKSPACE_REALTIME_CLOSE_CODE.forbidden);
@@ -29,6 +29,8 @@ describe('workspace realtime subprotocols', () => {
     expect(
       workspaceSubprotocolCloseCode('bearer', 'crystal-workspace-v2'),
     ).toBeUndefined();
-    expect(workspaceSubprotocolCloseCode('cookie', 'crystal-workspace-v2')).toBeNull();
+    expect(
+      workspaceSubprotocolCloseCode('cookie', 'crystal-workspace-v2'),
+    ).toBeNull();
   });
 });

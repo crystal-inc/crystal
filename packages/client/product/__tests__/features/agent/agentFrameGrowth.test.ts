@@ -255,36 +255,71 @@ it('combines opacity with frame growth in one record and keeps hidden spacing wh
 
 it('hands off one height track per growth, keeping nested reveals and retarget barriers on the original clock', () => {
   const animation = createAgentSceneAnimation();
-  const frame = { nodeId: 'frame', ancestorIds: [], fromHeight: 75, toHeight: 100 };
-  animation.accept({ frames: [frame], inserted: [
-    { nodeId: 'child', ancestorIds: ['frame'], revealStep: 0 },
-  ] }, 100);
+  const frame = {
+    nodeId: 'frame',
+    ancestorIds: [],
+    fromHeight: 75,
+    toHeight: 100,
+  };
+  animation.accept(
+    {
+      frames: [frame],
+      inserted: [{ nodeId: 'child', ancestorIds: ['frame'], revealStep: 0 }],
+    },
+    100,
+  );
   const first = animation.sample(100, true)[0]!;
   expect(first).toEqual({
-    nodeId: 'frame', clip: 1, opacity: 1,
-    heightTransition: { generation: expect.any(Number), fromHeight: 75, toHeight: 100, durationMs: 300, elapsedMs: 0 },
+    nodeId: 'frame',
+    clip: 1,
+    opacity: 1,
+    heightTransition: {
+      generation: expect.any(Number),
+      fromHeight: 75,
+      toHeight: 100,
+      durationMs: 300,
+      elapsedMs: 0,
+    },
   });
   expect(animation.nextSampleAt(125, true)).toBe(400);
   expect(animation.nextSampleAt(125, false)).toBe(125);
   const sampled = animation.sample(180)[0]!;
-  animation.accept({ frames: [{ ...frame, fromHeight: 100, toHeight: 140 }], inserted: [] }, 180);
+  animation.accept(
+    { frames: [{ ...frame, fromHeight: 100, toHeight: 140 }], inserted: [] },
+    180,
+  );
   const [next, hidden] = animation.sample(210, true);
   expect(next!.heightTransition).toEqual({
-    generation: expect.any(Number), previousGeneration: first.heightTransition!.generation,
-    fromHeight: sampled.clip * 100, toHeight: 140, durationMs: 300, elapsedMs: 30,
+    generation: expect.any(Number),
+    previousGeneration: first.heightTransition!.generation,
+    fromHeight: sampled.clip * 100,
+    toHeight: 140,
+    durationMs: 300,
+    elapsedMs: 30,
   });
   expect(hidden).toEqual({ nodeId: 'child', clip: 1, opacity: 0 });
   expect(animation.nextSampleAt(210, true)).toBe(480);
-  expect(animation.sample(480, true)).toEqual([{ nodeId: 'child', clip: 1, opacity: 0 }]);
+  expect(animation.sample(480, true)).toEqual([
+    { nodeId: 'child', clip: 1, opacity: 0 },
+  ]);
   expect(animation.nextSampleAt(480, true)).toBe(480);
 });
 
 it('starts from canonical height after cancellation or view replacement even if the renderer coalesces the clear', () => {
   const view = createAgentSceneAnimation();
-  const grow = (owner: typeof view, now: number, fromHeight: number, toHeight: number) => {
-    owner.accept({
-      frames: [{ nodeId: 'frame', ancestorIds: [], fromHeight, toHeight }], inserted: [],
-    }, now);
+  const grow = (
+    owner: typeof view,
+    now: number,
+    fromHeight: number,
+    toHeight: number,
+  ) => {
+    owner.accept(
+      {
+        frames: [{ nodeId: 'frame', ancestorIds: [], fromHeight, toHeight }],
+        inserted: [],
+      },
+      now,
+    );
     return owner.sample(now, true)[0]!.heightTransition!;
   };
   const original = grow(view, 0, 20, 100);
@@ -296,5 +331,11 @@ it('starts from canonical height after cancellation or view replacement even if 
   expect(retarget.previousGeneration).toBe(restarted.generation);
   const remounted = grow(createAgentSceneAnimation(), 81, 160, 200);
   expect(remounted.previousGeneration).toBeUndefined();
-  expect(new Set([original, restarted, retarget, remounted].map((track) => track.generation)).size).toBe(4);
+  expect(
+    new Set(
+      [original, restarted, retarget, remounted].map(
+        (track) => track.generation,
+      ),
+    ).size,
+  ).toBe(4);
 });

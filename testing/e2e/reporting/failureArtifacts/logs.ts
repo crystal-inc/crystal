@@ -29,7 +29,7 @@ export interface TailTruncation {
 }
 
 function toBuffer(input: string | Uint8Array): Buffer {
-  if (typeof input === "string") return Buffer.from(input, "utf8");
+  if (typeof input === 'string') return Buffer.from(input, 'utf8');
   return Buffer.isBuffer(input) ? input : Buffer.from(input);
 }
 
@@ -69,7 +69,7 @@ export function truncateTail(
   // so its length is fixed before the tail is sized — no circular dependency.
   const notice = Buffer.from(
     `[crystal-e2e] original ${originalBytes} bytes exceeded the ${maxBytes}-byte cap; showing the tail\n`,
-    "utf8",
+    'utf8',
   );
 
   if (notice.length >= maxBytes) {

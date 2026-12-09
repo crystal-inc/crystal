@@ -806,10 +806,13 @@ function snapshotSession(value: unknown): OwnedSession {
     capture.composePng,
     'session.capture.composePng',
   );
-  const exportSelectionPng = capture.exportSelectionPng === undefined ? undefined : strictFunction(
-    capture.exportSelectionPng,
-    'session.capture.exportSelectionPng',
-  );
+  const exportSelectionPng =
+    capture.exportSelectionPng === undefined
+      ? undefined
+      : strictFunction(
+          capture.exportSelectionPng,
+          'session.capture.exportSelectionPng',
+        );
   const dispose = strictFunction(session.dispose, 'session.dispose');
   const registerResources = strictFunction(
     readiness.registerResources,
@@ -847,9 +850,13 @@ function snapshotSession(value: unknown): OwnedSession {
     composePng: composePng.bind(
       session.capture,
     ) as SceneRasterizerCaptureV1['composePng'],
-    ...(exportSelectionPng ? {
-      exportSelectionPng: exportSelectionPng.bind(session.capture) as NonNullable<SceneRasterizerCaptureV1['exportSelectionPng']>,
-    } : {}),
+    ...(exportSelectionPng
+      ? {
+          exportSelectionPng: exportSelectionPng.bind(
+            session.capture,
+          ) as NonNullable<SceneRasterizerCaptureV1['exportSelectionPng']>,
+        }
+      : {}),
     dispose: dispose.bind(value) as SceneRasterizerHostSessionV1['dispose'],
   });
 }
@@ -1211,13 +1218,23 @@ function fileOutputRefusal(
     return invalid('output.format', 'file format must be png, jpg or pdf');
   if (
     file.quality !== undefined &&
-    !(Number.isInteger(file.quality) && file.quality >= 1 && file.quality <= 100)
+    !(
+      Number.isInteger(file.quality) &&
+      file.quality >= 1 &&
+      file.quality <= 100
+    )
   )
     return invalid('output.quality', 'JPEG quality must be an integer 1..100');
   if (prepared.selection.rootIds.length !== 1)
-    return invalid('selection.rootIds', 'a file export selects exactly one root');
+    return invalid(
+      'selection.rootIds',
+      'a file export selects exactly one root',
+    );
   if (prepared.framing)
-    return invalid('framing', 'a file export is framed at the viewport scale, never fitted');
+    return invalid(
+      'framing',
+      'a file export is framed at the viewport scale, never fitted',
+    );
   return null;
 }
 
@@ -1234,1120 +1251,867 @@ function createSceneRasterizerLifecycle(
     binarySource: FrozenSceneResourceSourceV1 | undefined,
     file: SceneRasterizerFileOutputV1 | undefined,
   ): Promise<SceneRasterizerResultV1 | SceneRasterizerFileResultV1> => {
-      const traceStartedAt = performance.now();
-      let start: number;
+    const traceStartedAt = performance.now();
+    let start: number;
+    try {
+      start = now();
+      if (!Number.isFinite(start)) throw new Error('clock must be finite');
+    } catch (error) {
+      return failedResult([
+        operationFailure(
+          'create-session',
+          'internal-error',
+          safeErrorMessage(error, 'Clock failed'),
+        ),
+      ]);
+    }
+
+    // Inspect only an own data callback; diagnostics cannot invoke request getters.
+    let onPhase: ((event: SceneRasterizerPhaseEventV1) => void) | undefined;
+    try {
+      const descriptor = isObjectLike(request)
+        ? Object.getOwnPropertyDescriptor(request, 'onPhase')
+        : undefined;
+      if (
+        descriptor &&
+        'value' in descriptor &&
+        typeof descriptor.value === 'function'
+      )
+        onPhase = descriptor.value;
+    } catch {
+      /* Best effort diagnostics. */
+    }
+    let activePhase: SceneRasterizerPhaseEventV1['stage'] | undefined;
+    let activeExecution: 'sync' | 'async' = 'sync';
+    let phaseAt = performance.now();
+    let phaseBudget = 0;
+    let invocationMs: number | undefined;
+    let invocationAt: number | undefined;
+    let awaitedAt: number | undefined;
+    let awaitedMs: number | undefined;
+    const phase = (
+      stage: SceneRasterizerPhaseEventV1['stage'],
+      execution: 'sync' | 'async',
+      metrics: Partial<SceneRasterizerPhaseEventV1> = {},
+    ): void => {
+      endPhase('completed');
+      activePhase = stage;
+      activeExecution = execution;
+      phaseAt = performance.now();
+      invocationMs = undefined;
+      invocationAt = undefined;
+      awaitedAt = undefined;
+      awaitedMs = undefined;
+      emitPhase({
+        stage,
+        state: 'started',
+        elapsedMs: 0,
+        execution,
+        ...metrics,
+      });
+    };
+    const emitPhase = (event: SceneRasterizerPhaseEventV1): void => {
       try {
-        start = now();
-        if (!Number.isFinite(start)) throw new Error('clock must be finite');
+        onPhase?.(event);
+      } catch {
+        /* Diagnostics cannot fail rendering. */
+      }
+    };
+    const endPhase = (state: SceneRasterizerPhaseEventV1['state']): void => {
+      if (!activePhase) return;
+      emitPhase({
+        stage: activePhase,
+        state,
+        elapsedMs: performance.now() - phaseAt,
+        execution: activeExecution,
+        ...(invocationAt === undefined
+          ? {}
+          : { invocationMs: invocationMs ?? performance.now() - invocationAt }),
+        ...(awaitedMs === undefined ? {} : { awaitedMs }),
+        ...(phaseBudget === 0
+          ? {}
+          : {
+              budgetMs: phaseBudget,
+              remainingMs: Math.max(
+                0,
+                phaseBudget - (performance.now() - traceStartedAt),
+              ),
+            }),
+      });
+      activePhase = undefined;
+    };
+    phase('preflight', 'sync');
+    const preflight = preflightSceneRasterizerRequest(request, binarySource);
+    if (!preflight.ok) {
+      endPhase('failed');
+      return failedResult([preflight.error]);
+    }
+    const prepared = preflight.value;
+    const fileRefusal = file && fileOutputRefusal(file, prepared);
+    if (fileRefusal) {
+      endPhase('failed');
+      return failedResult([fileRefusal]);
+    }
+    phaseBudget = prepared.timeoutMs;
+    endPhase('completed');
+    const controller = new AbortController();
+    const context: LifecycleContext = {
+      controller,
+      now,
+      deadline: start + prepared.timeoutMs,
+      lastNow: start,
+      callerCancelled: false,
+      deadlineExceeded: false,
+    };
+    let callerListener: EventListener | undefined;
+    if (prepared.signal) {
+      callerListener = () => {
+        context.callerCancelled = true;
+        controller.abort();
+      };
+      addAbortSignalListener(prepared.signal, callerListener);
+      if (isAbortSignalAborted(prepared.signal))
+        callerListener(new Event('abort'));
+    }
+
+    const traceId = devTraceId('raster');
+    let phaseStartedAt = traceStartedAt;
+    const tracePhase = (operation: string, status: string): void => {
+      const traceNow = performance.now();
+      try {
+        devTrace('design-agent.raster-phase', {
+          requestId: traceId,
+          operation,
+          status,
+          elapsedMs: traceNow - phaseStartedAt,
+          requestElapsedMs: traceNow - traceStartedAt,
+          remainingMs: Math.max(
+            0,
+            prepared.timeoutMs - (traceNow - traceStartedAt),
+          ),
+        });
+      } catch {
+        /* Diagnostics cannot fail a render. */
+      }
+      phaseStartedAt = traceNow;
+    };
+    tracePhase('preflight', 'value');
+    let viewport = prepared.viewport;
+    let framing: SceneRasterizerSelectionFrameV1 | undefined;
+    let graph: SceneGraph | undefined;
+    let session: OwnedSession | undefined;
+    const finishFailure = async (
+      failures: readonly import('./SceneRasterizer').SceneRasterizerBoundaryFailureV1[],
+    ): Promise<SceneRasterizerFailureV1> => {
+      endPhase(
+        failures.some((failure) => failure.kind === 'cancelled')
+          ? 'cancelled'
+          : 'failed',
+      );
+      tracePhase('terminal', 'failed');
+      const interrupted = failures.some(
+        (failure) =>
+          failure.kind === 'cancelled' ||
+          (failure.kind === 'operation-failed' &&
+            failure.code === 'deadline-exceeded'),
+      );
+      phase('disposal', 'async');
+      const cleanupFailure = await cleanupAllocated(
+        session,
+        graph,
+        context,
+        !interrupted,
+      );
+      endPhase(cleanupFailure ? 'failed' : 'completed');
+      session = undefined;
+      graph = undefined;
+      return failedResult(failures);
+    };
+    const imageLimitFailure = candidateImageLimitFailure(
+      prepared.requiredResources,
+    );
+
+    try {
+      const beforeDecode = boundaryStatus(context);
+      if (beforeDecode !== 'ok') {
+        return await finishFailure([
+          stageFailure(beforeDecode, 'create-session', null),
+        ]);
+      }
+      if (imageLimitFailure) {
+        return await finishFailure([imageLimitFailure]);
+      }
+      try {
+        phase('snapshot', 'sync', {
+          itemCount: prepared.snapshot.nodes.length,
+        });
+        graph = decodeNativeSceneSnapshot(prepared.snapshot);
       } catch (error) {
-        return failedResult([
+        const status = boundaryStatus(context);
+        if (status !== 'ok') {
+          return await finishFailure([
+            stageFailure(status, 'create-session', null),
+          ]);
+        }
+        return await finishFailure([
           operationFailure(
             'create-session',
             'internal-error',
-            safeErrorMessage(error, 'Clock failed'),
+            safeErrorMessage(error, 'Snapshot decode failed'),
+          ),
+        ]);
+      }
+      const afterDecode = boundaryStatus(context);
+      if (afterDecode !== 'ok') {
+        return await finishFailure([
+          stageFailure(afterDecode, 'create-session', null),
+        ]);
+      }
+
+      tracePhase('snapshot-decode', 'value');
+      let preparedGraphVersion = graph.getVersion();
+      if (testingProjection) {
+        let geometry: ReturnType<typeof prepareCandidateRenderGeometry>;
+        try {
+          geometry = prepareCandidateRenderGeometry(graph, testingProjection);
+        } catch (error) {
+          const status = boundaryStatus(context);
+          if (status !== 'ok') {
+            return await finishFailure([
+              stageFailure(status, 'create-session', null),
+            ]);
+          }
+          return await finishFailure([
+            operationFailure(
+              'create-session',
+              'internal-error',
+              safeErrorMessage(error, 'Geometry projection failed'),
+            ),
+          ]);
+        }
+        const afterGeometry = boundaryStatus(context);
+        if (afterGeometry !== 'ok') {
+          return await finishFailure([
+            stageFailure(afterGeometry, 'create-session', null),
+          ]);
+        }
+        if (!geometry.ok) return await finishFailure([geometry.failure]);
+        preparedGraphVersion = graph.getVersion();
+      }
+
+      const collectionReadiness = reduceCandidateRenderCollectionDiagnostics(
+        prepared.collectionDiagnostics,
+      );
+      const afterCollection = boundaryStatus(context);
+      if (afterCollection !== 'ok') {
+        return await finishFailure([
+          stageFailure(afterCollection, 'create-session', null),
+        ]);
+      }
+      if (collectionReadiness.failures.length > 0) {
+        return await finishFailure(collectionReadiness.failures);
+      }
+      let source;
+      try {
+        source =
+          prepared.binarySource ??
+          createFrozenSceneResourceSource(prepared.selectedResources);
+      } catch (error) {
+        const status = boundaryStatus(context);
+        if (status !== 'ok') {
+          return await finishFailure([
+            stageFailure(status, 'create-session', null),
+          ]);
+        }
+        return await finishFailure([
+          operationFailure(
+            'create-session',
+            'internal-error',
+            safeErrorMessage(error, 'Resource source creation failed'),
+          ),
+        ]);
+      }
+      const afterSource = boundaryStatus(context);
+      if (afterSource !== 'ok') {
+        return await finishFailure([
+          stageFailure(afterSource, 'create-session', null),
+        ]);
+      }
+
+      let rawSessionValue:
+        | SceneRasterizerHostSessionV1
+        | Promise<SceneRasterizerHostSessionV1>;
+      try {
+        phase('session', 'async');
+        invocationAt = performance.now();
+        rawSessionValue = createSession(controller.signal);
+      } catch (error) {
+        const status = boundaryStatus(context);
+        if (status !== 'ok') {
+          return await finishFailure([
+            stageFailure(status, 'create-session', null),
+          ]);
+        }
+        return await finishFailure([
+          operationFailure(
+            'create-session',
+            'host-rejected',
+            safeErrorMessage(error, 'Session creation failed'),
+          ),
+        ]);
+      }
+      invocationMs =
+        invocationAt === undefined
+          ? undefined
+          : performance.now() - invocationAt;
+      const pendingSessionStage = awaitStage(
+        rawSessionValue,
+        context,
+        bestEffortDisposeRaw,
+      );
+      const sessionStage = isStageResultPromise(pendingSessionStage)
+        ? await ((awaitedAt = performance.now()), pendingSessionStage)
+        : pendingSessionStage;
+      if (awaitedAt !== undefined) {
+        awaitedMs = performance.now() - awaitedAt;
+        awaitedAt = undefined;
+      }
+      tracePhase('create-session', sessionStage.status);
+      if (sessionStage.status !== 'value') {
+        return await finishFailure([
+          stageFailure(
+            sessionStage.status,
+            'create-session',
+            null,
+            sessionStage.status === 'rejected' ? sessionStage.error : undefined,
+          ),
+        ]);
+      }
+      const rawSession = sessionStage.value;
+      try {
+        session = snapshotSession(rawSession);
+      } catch (error) {
+        let status = boundaryStatus(context);
+        bestEffortDisposeRaw(rawSession);
+        if (status === 'ok') status = boundaryStatus(context);
+        if (status !== 'ok') {
+          return await finishFailure([
+            stageFailure(status, 'create-session', null),
+          ]);
+        }
+        return await finishFailure([
+          operationFailure(
+            'create-session',
+            'host-rejected',
+            safeErrorMessage(error, 'Malformed host session'),
           ),
         ]);
       }
 
-      // Inspect only an own data callback; diagnostics cannot invoke request getters.
-      let onPhase: ((event: SceneRasterizerPhaseEventV1) => void) | undefined;
+      const beforeRegister = boundaryStatus(context);
+      if (beforeRegister !== 'ok') {
+        return await finishFailure([
+          stageFailure(beforeRegister, 'register-resources', null),
+        ]);
+      }
+      const registerInput = Object.freeze({
+        graph,
+        requiredResources: prepared.requiredResources,
+        source,
+        signal: controller.signal,
+        remainingMs: context.deadline - context.lastNow,
+      });
+      let rawAcknowledgements: ReturnType<OwnedSession['registerResources']>;
       try {
-        const descriptor = isObjectLike(request)
-          ? Object.getOwnPropertyDescriptor(request, 'onPhase')
-          : undefined;
-        if (
-          descriptor &&
-          'value' in descriptor &&
-          typeof descriptor.value === 'function'
-        )
-          onPhase = descriptor.value;
-      } catch {
-        /* Best effort diagnostics. */
-      }
-      let activePhase: SceneRasterizerPhaseEventV1['stage'] | undefined;
-      let activeExecution: 'sync' | 'async' = 'sync';
-      let phaseAt = performance.now();
-      let phaseBudget = 0;
-      let invocationMs: number | undefined;
-      let invocationAt: number | undefined;
-      let awaitedAt: number | undefined;
-      let awaitedMs: number | undefined;
-      const phase = (
-        stage: SceneRasterizerPhaseEventV1['stage'],
-        execution: 'sync' | 'async',
-        metrics: Partial<SceneRasterizerPhaseEventV1> = {},
-      ): void => {
-        endPhase('completed');
-        activePhase = stage;
-        activeExecution = execution;
-        phaseAt = performance.now();
-        invocationMs = undefined;
-        invocationAt = undefined;
-        awaitedAt = undefined;
-        awaitedMs = undefined;
-        emitPhase({
-          stage,
-          state: 'started',
-          elapsedMs: 0,
-          execution,
-          ...metrics,
-        });
-      };
-      const emitPhase = (event: SceneRasterizerPhaseEventV1): void => {
-        try {
-          onPhase?.(event);
-        } catch {
-          /* Diagnostics cannot fail rendering. */
-        }
-      };
-      const endPhase = (state: SceneRasterizerPhaseEventV1['state']): void => {
-        if (!activePhase) return;
-        emitPhase({
-          stage: activePhase,
-          state,
-          elapsedMs: performance.now() - phaseAt,
-          execution: activeExecution,
-          ...(invocationAt === undefined ? {} : { invocationMs: invocationMs ?? performance.now() - invocationAt }),
-          ...(awaitedMs === undefined ? {} : { awaitedMs }),
-          ...(phaseBudget === 0
-            ? {}
-            : {
-                budgetMs: phaseBudget,
-                remainingMs: Math.max(
-                  0,
-                  phaseBudget - (performance.now() - traceStartedAt),
-                ),
-              }),
-        });
-        activePhase = undefined;
-      };
-      phase('preflight', 'sync');
-      const preflight = preflightSceneRasterizerRequest(request, binarySource);
-      if (!preflight.ok) {
-        endPhase('failed');
-        return failedResult([preflight.error]);
-      }
-      const prepared = preflight.value;
-      const fileRefusal = file && fileOutputRefusal(file, prepared);
-      if (fileRefusal) {
-        endPhase('failed');
-        return failedResult([fileRefusal]);
-      }
-      phaseBudget = prepared.timeoutMs;
-      endPhase('completed');
-      const controller = new AbortController();
-      const context: LifecycleContext = {
-        controller,
-        now,
-        deadline: start + prepared.timeoutMs,
-        lastNow: start,
-        callerCancelled: false,
-        deadlineExceeded: false,
-      };
-      let callerListener: EventListener | undefined;
-      if (prepared.signal) {
-        callerListener = () => {
-          context.callerCancelled = true;
-          controller.abort();
-        };
-        addAbortSignalListener(prepared.signal, callerListener);
-        if (isAbortSignalAborted(prepared.signal))
-          callerListener(new Event('abort'));
-      }
-
-      const traceId = devTraceId('raster');
-      let phaseStartedAt = traceStartedAt;
-      const tracePhase = (operation: string, status: string): void => {
-        const traceNow = performance.now();
-        try {
-          devTrace('design-agent.raster-phase', {
-            requestId: traceId,
-            operation,
-            status,
-            elapsedMs: traceNow - phaseStartedAt,
-            requestElapsedMs: traceNow - traceStartedAt,
-            remainingMs: Math.max(
-              0,
-              prepared.timeoutMs - (traceNow - traceStartedAt),
-            ),
-          });
-        } catch {
-          /* Diagnostics cannot fail a render. */
-        }
-        phaseStartedAt = traceNow;
-      };
-      tracePhase('preflight', 'value');
-      let viewport = prepared.viewport;
-      let framing: SceneRasterizerSelectionFrameV1 | undefined;
-      let graph: SceneGraph | undefined;
-      let session: OwnedSession | undefined;
-      const finishFailure = async (
-        failures: readonly import('./SceneRasterizer').SceneRasterizerBoundaryFailureV1[],
-      ): Promise<SceneRasterizerFailureV1> => {
-        endPhase(
-          failures.some((failure) => failure.kind === 'cancelled')
-            ? 'cancelled'
-            : 'failed',
-        );
-        tracePhase('terminal', 'failed');
-        const interrupted = failures.some(
-          (failure) =>
-            failure.kind === 'cancelled' ||
-            (failure.kind === 'operation-failed' &&
-              failure.code === 'deadline-exceeded'),
-        );
-        phase('disposal', 'async');
-        const cleanupFailure = await cleanupAllocated(session, graph, context, !interrupted);
-        endPhase(cleanupFailure ? 'failed' : 'completed');
-        session = undefined;
-        graph = undefined;
-        return failedResult(failures);
-      };
-      const imageLimitFailure = candidateImageLimitFailure(
-        prepared.requiredResources,
-      );
-
-      try {
-        const beforeDecode = boundaryStatus(context);
-        if (beforeDecode !== 'ok') {
-          return await finishFailure([
-            stageFailure(beforeDecode, 'create-session', null),
-          ]);
-        }
-        if (imageLimitFailure) {
-          return await finishFailure([imageLimitFailure]);
-        }
-        try {
-          phase('snapshot', 'sync', {
-            itemCount: prepared.snapshot.nodes.length,
-          });
-          graph = decodeNativeSceneSnapshot(prepared.snapshot);
-        } catch (error) {
-          const status = boundaryStatus(context);
-          if (status !== 'ok') {
-            return await finishFailure([
-              stageFailure(status, 'create-session', null),
-            ]);
-          }
-          return await finishFailure([
-            operationFailure(
-              'create-session',
-              'internal-error',
-              safeErrorMessage(error, 'Snapshot decode failed'),
-            ),
-          ]);
-        }
-        const afterDecode = boundaryStatus(context);
-        if (afterDecode !== 'ok') {
-          return await finishFailure([
-            stageFailure(afterDecode, 'create-session', null),
-          ]);
-        }
-
-        tracePhase('snapshot-decode', 'value');
-        let preparedGraphVersion = graph.getVersion();
-        if (testingProjection) {
-          let geometry: ReturnType<typeof prepareCandidateRenderGeometry>;
-          try {
-            geometry = prepareCandidateRenderGeometry(graph, testingProjection);
-          } catch (error) {
-            const status = boundaryStatus(context);
-            if (status !== 'ok') {
-              return await finishFailure([
-                stageFailure(status, 'create-session', null),
-              ]);
-            }
-            return await finishFailure([
-              operationFailure(
-                'create-session',
-                'internal-error',
-                safeErrorMessage(error, 'Geometry projection failed'),
-              ),
-            ]);
-          }
-          const afterGeometry = boundaryStatus(context);
-          if (afterGeometry !== 'ok') {
-            return await finishFailure([
-              stageFailure(afterGeometry, 'create-session', null),
-            ]);
-          }
-          if (!geometry.ok) return await finishFailure([geometry.failure]);
-          preparedGraphVersion = graph.getVersion();
-        }
-
-        const collectionReadiness = reduceCandidateRenderCollectionDiagnostics(
-          prepared.collectionDiagnostics,
-        );
-        const afterCollection = boundaryStatus(context);
-        if (afterCollection !== 'ok') {
-          return await finishFailure([
-            stageFailure(afterCollection, 'create-session', null),
-          ]);
-        }
-        if (collectionReadiness.failures.length > 0) {
-          return await finishFailure(collectionReadiness.failures);
-        }
-        let source;
-        try {
-          source = prepared.binarySource ?? createFrozenSceneResourceSource(prepared.selectedResources);
-        } catch (error) {
-          const status = boundaryStatus(context);
-          if (status !== 'ok') {
-            return await finishFailure([
-              stageFailure(status, 'create-session', null),
-            ]);
-          }
-          return await finishFailure([
-            operationFailure(
-              'create-session',
-              'internal-error',
-              safeErrorMessage(error, 'Resource source creation failed'),
-            ),
-          ]);
-        }
-        const afterSource = boundaryStatus(context);
-        if (afterSource !== 'ok') {
-          return await finishFailure([
-            stageFailure(afterSource, 'create-session', null),
-          ]);
-        }
-
-        let rawSessionValue:
-          | SceneRasterizerHostSessionV1
-          | Promise<SceneRasterizerHostSessionV1>;
-        try {
-          phase('session', 'async');
-          invocationAt = performance.now();
-          rawSessionValue = createSession(controller.signal);
-        } catch (error) {
-          const status = boundaryStatus(context);
-          if (status !== 'ok') {
-            return await finishFailure([
-              stageFailure(status, 'create-session', null),
-            ]);
-          }
-          return await finishFailure([
-            operationFailure(
-              'create-session',
-              'host-rejected',
-              safeErrorMessage(error, 'Session creation failed'),
-            ),
-          ]);
-        }
-        invocationMs = invocationAt === undefined ? undefined : performance.now() - invocationAt;
-        const pendingSessionStage = awaitStage(
-          rawSessionValue,
-          context,
-          bestEffortDisposeRaw,
-        );
-        const sessionStage = isStageResultPromise(pendingSessionStage)
-          ? await ((awaitedAt = performance.now()), pendingSessionStage)
-          : pendingSessionStage;
-        if (awaitedAt !== undefined) {
-          awaitedMs = performance.now() - awaitedAt;
-          awaitedAt = undefined;
-        }
-        tracePhase('create-session', sessionStage.status);
-        if (sessionStage.status !== 'value') {
-          return await finishFailure([
-            stageFailure(
-              sessionStage.status,
-              'create-session',
-              null,
-              sessionStage.status === 'rejected'
-                ? sessionStage.error
-                : undefined,
-            ),
-          ]);
-        }
-        const rawSession = sessionStage.value;
-        try {
-          session = snapshotSession(rawSession);
-        } catch (error) {
-          let status = boundaryStatus(context);
-          bestEffortDisposeRaw(rawSession);
-          if (status === 'ok') status = boundaryStatus(context);
-          if (status !== 'ok') {
-            return await finishFailure([
-              stageFailure(status, 'create-session', null),
-            ]);
-          }
-          return await finishFailure([
-            operationFailure(
-              'create-session',
-              'host-rejected',
-              safeErrorMessage(error, 'Malformed host session'),
-            ),
-          ]);
-        }
-
-        const beforeRegister = boundaryStatus(context);
-        if (beforeRegister !== 'ok') {
-          return await finishFailure([
-            stageFailure(beforeRegister, 'register-resources', null),
-          ]);
-        }
-        const registerInput = Object.freeze({
-          graph,
-          requiredResources: prepared.requiredResources,
-          source,
-          signal: controller.signal,
-          remainingMs: context.deadline - context.lastNow,
-        });
-        let rawAcknowledgements: ReturnType<OwnedSession['registerResources']>;
-        try {
-          phase('resources', 'async', {
-            itemCount: prepared.requiredResources.length,
-            byteCount: prepared.requiredResources.reduce(
-              (sum, resource) => sum + resource.byteLength,
-              0,
-            ),
-          });
-          invocationAt = performance.now();
-          rawAcknowledgements = session.registerResources(registerInput);
-        } catch (error) {
-          const status = boundaryStatus(context);
-          if (status !== 'ok') {
-            return await finishFailure([
-              stageFailure(status, 'register-resources', null),
-            ]);
-          }
-          return await finishFailure([
-            operationFailure(
-              'register-resources',
-              'host-rejected',
-              safeErrorMessage(error, 'Resource registration threw'),
-            ),
-          ]);
-        }
-        invocationMs = invocationAt === undefined ? undefined : performance.now() - invocationAt;
-        const pendingRegisterStage = awaitStage(rawAcknowledgements, context);
-        const registerStage = isStageResultPromise(pendingRegisterStage)
-          ? await ((awaitedAt = performance.now()), pendingRegisterStage)
-          : pendingRegisterStage;
-        if (awaitedAt !== undefined) {
-          awaitedMs = performance.now() - awaitedAt;
-          awaitedAt = undefined;
-        }
-        tracePhase('register-resources', registerStage.status);
-        if (registerStage.status !== 'value') {
-          return await finishFailure([
-            stageFailure(
-              registerStage.status,
-              'register-resources',
-              null,
-              registerStage.status === 'rejected'
-                ? registerStage.error
-                : undefined,
-            ),
-          ]);
-        }
-        const registerMutation = graphMutationFailure(
-          graph,
-          preparedGraphVersion,
-          'register-resources',
-        );
-        if (registerMutation) return await finishFailure([registerMutation]);
-        let resourceReadiness;
-        try {
-          resourceReadiness = reduceCandidateRenderResourceAcknowledgements(
-            prepared.requiredResources,
-            registerStage.value,
-          );
-        } catch (error) {
-          const status = boundaryStatus(context);
-          if (status !== 'ok') {
-            return await finishFailure([
-              stageFailure(status, 'register-resources', null),
-            ]);
-          }
-          return await finishFailure([
-            operationFailure(
-              'register-resources',
-              'host-rejected',
-              safeErrorMessage(error, 'Malformed resource acknowledgements'),
-            ),
-          ]);
-        }
-        const afterRegisterFacts = boundaryStatus(context);
-        if (afterRegisterFacts !== 'ok') {
-          return await finishFailure([
-            stageFailure(afterRegisterFacts, 'register-resources', null),
-          ]);
-        }
-        if (resourceReadiness.failures.length > 0) {
-          return await finishFailure(resourceReadiness.failures);
-        }
-
-        if (!testingProjection) {
-          const beforeGeometry = boundaryStatus(context);
-          if (beforeGeometry !== 'ok') {
-            return await finishFailure([
-              stageFailure(beforeGeometry, 'prepare-geometry', null),
-            ]);
-          }
-          let rawGeometry: ReturnType<OwnedSession['prepareGeometry']>;
-          try {
-            phase('geometry', 'async');
-            invocationAt = performance.now();
-          rawGeometry = session.prepareGeometry(
-              Object.freeze({
-                signal: controller.signal,
-                remainingMs: context.deadline - context.lastNow,
-              }),
-            );
-          } catch (error) {
-            const status = boundaryStatus(context);
-            if (status !== 'ok') {
-              return await finishFailure([
-                stageFailure(status, 'prepare-geometry', null),
-              ]);
-            }
-            return await finishFailure([
-              operationFailure(
-                'prepare-geometry',
-                'host-rejected',
-                safeErrorMessage(error, 'Geometry preparation threw'),
-              ),
-            ]);
-          }
-          invocationMs = invocationAt === undefined ? undefined : performance.now() - invocationAt;
-          const pendingGeometryStage = awaitStage(rawGeometry, context);
-          const geometryStage = isStageResultPromise(pendingGeometryStage)
-            ? await ((awaitedAt = performance.now()), pendingGeometryStage)
-            : pendingGeometryStage;
-          if (awaitedAt !== undefined) {
-            awaitedMs = performance.now() - awaitedAt;
-            awaitedAt = undefined;
-          }
-          tracePhase('prepare-geometry', geometryStage.status);
-          if (geometryStage.status !== 'value') {
-            return await finishFailure([
-              stageFailure(
-                geometryStage.status,
-                'prepare-geometry',
-                null,
-                geometryStage.status === 'rejected'
-                  ? geometryStage.error
-                  : undefined,
-              ),
-            ]);
-          }
-          let geometry: ReturnType<typeof prepareCandidateRenderGeometry>;
-          try {
-            geometry = snapshotGeometryResult(geometryStage.value);
-          } catch (error) {
-            const status = boundaryStatus(context);
-            if (status !== 'ok') {
-              return await finishFailure([
-                stageFailure(status, 'prepare-geometry', null),
-              ]);
-            }
-            return await finishFailure([
-              operationFailure(
-                'prepare-geometry',
-                'host-rejected',
-                safeErrorMessage(error, 'Malformed geometry result'),
-              ),
-            ]);
-          }
-          if (!geometry.ok) return await finishFailure([geometry.failure]);
-          preparedGraphVersion = graph.getVersion();
-        }
-
-        // A file is framed at its own scale, so the session's surface covers its root; a scale
-        // the limits would lower is refused, never exported smaller than asked.
-        const framingRequest = file
-          ? {
-              kind: 'fit-selection' as const,
-              maxEdgePx: CANDIDATE_RENDER_LIMITS.maxDimension,
-              maxScale: prepared.viewport.scale,
-            }
-          : prepared.framing;
-        if (framingRequest) {
-          const fitted = fitSceneSelection(
-            graph,
-            prepared.selection.rootIds,
-            prepared.nodeIds,
-            viewport,
-            framingRequest,
-          );
-          if (!fitted.ok) return await finishFailure([fitted.error]);
-          if (file && fitted.viewport.scale !== prepared.viewport.scale) {
-            return await finishFailure([
-              Object.freeze({
-                kind: 'invalid-input' as const,
-                field: 'viewport.scale',
-                message: `the root does not fit ${CANDIDATE_RENDER_LIMITS.maxDimension} px at scale ${prepared.viewport.scale}`,
-              }),
-            ]);
-          }
-          viewport = fitted.viewport;
-          framing = fitted.framing;
-          preparedGraphVersion = graph.getVersion();
-        }
-
-        const beforeApply = boundaryStatus(context);
-        if (beforeApply !== 'ok') {
-          return await finishFailure([
-            stageFailure(beforeApply, 'apply-snapshot', null),
-          ]);
-        }
-        const applyInput = Object.freeze({
-          selection: prepared.selection,
-          viewport,
-          signal: controller.signal,
-          remainingMs: context.deadline - context.lastNow,
-        });
-        let rawApplied: ReturnType<OwnedSession['applySnapshot']>;
-        try {
-          phase('apply', 'async');
-          invocationAt = performance.now();
-          rawApplied = session.applySnapshot(applyInput);
-        } catch (error) {
-          const status = boundaryStatus(context);
-          if (status !== 'ok') {
-            return await finishFailure([
-              stageFailure(status, 'apply-snapshot', null),
-            ]);
-          }
-          return await finishFailure([
-            operationFailure(
-              'apply-snapshot',
-              'host-rejected',
-              safeErrorMessage(error, 'Snapshot application threw'),
-            ),
-          ]);
-        }
-        invocationMs = invocationAt === undefined ? undefined : performance.now() - invocationAt;
-        const pendingApplyStage = awaitStage(rawApplied, context);
-        const applyStage = isStageResultPromise(pendingApplyStage)
-          ? await ((awaitedAt = performance.now()), pendingApplyStage)
-          : pendingApplyStage;
-        if (awaitedAt !== undefined) {
-          awaitedMs = performance.now() - awaitedAt;
-          awaitedAt = undefined;
-        }
-        tracePhase('apply-snapshot', applyStage.status);
-        if (applyStage.status !== 'value') {
-          return await finishFailure([
-            stageFailure(
-              applyStage.status,
-              'apply-snapshot',
-              null,
-              applyStage.status === 'rejected' ? applyStage.error : undefined,
-            ),
-          ]);
-        }
-        const applyMutation = graphMutationFailure(
-          graph,
-          preparedGraphVersion,
-          'apply-snapshot',
-        );
-        if (applyMutation) return await finishFailure([applyMutation]);
-        let applied: SceneRasterizerApplySnapshotResultV1;
-        try {
-          applied = snapshotCandidateRenderApplySnapshotResult(
-            applyStage.value,
-            prepared,
-          );
-        } catch (error) {
-          const status = boundaryStatus(context);
-          if (status !== 'ok') {
-            return await finishFailure([
-              stageFailure(status, 'apply-snapshot', null),
-            ]);
-          }
-          return await finishFailure([
-            operationFailure(
-              'apply-snapshot',
-              'host-rejected',
-              safeErrorMessage(error, 'Malformed apply result'),
-            ),
-          ]);
-        }
-        const afterApplyFacts = boundaryStatus(context);
-        if (afterApplyFacts !== 'ok') {
-          return await finishFailure([
-            stageFailure(afterApplyFacts, 'apply-snapshot', null),
-          ]);
-        }
-        const applyFactMutation = graphMutationFailure(
-          graph,
-          preparedGraphVersion,
-          'apply-snapshot',
-        );
-        if (applyFactMutation) return await finishFailure([applyFactMutation]);
-
-        const beforeSettle = boundaryStatus(context);
-        if (beforeSettle !== 'ok') {
-          return await finishFailure([
-            stageFailure(beforeSettle, 'settle-render', null),
-          ]);
-        }
-        const settleBudget = Object.freeze({
-          maxFrames: CANDIDATE_RENDER_READINESS_LIMITS.maxSettleFrames,
-          maxWallTimeMs: context.deadline - context.lastNow,
-        });
-        const settleInput = Object.freeze({
-          budget: settleBudget,
-          signal: controller.signal,
-        });
-        let rawSettle: ReturnType<OwnedSession['settleRender']>;
-        try {
-          phase('settle', 'async');
-          invocationAt = performance.now();
-          rawSettle = session.settleRender(settleInput);
-        } catch (error) {
-          const status = boundaryStatus(context);
-          if (status !== 'ok') {
-            return await finishFailure([
-              stageFailure(status, 'settle-render', null),
-            ]);
-          }
-          return await finishFailure([
-            operationFailure(
-              'settle-render',
-              'host-rejected',
-              safeErrorMessage(error, 'Render settling threw'),
-            ),
-          ]);
-        }
-        invocationMs = invocationAt === undefined ? undefined : performance.now() - invocationAt;
-        const pendingSettleStage = awaitStage(rawSettle, context);
-        const settleStage = isStageResultPromise(pendingSettleStage)
-          ? await ((awaitedAt = performance.now()), pendingSettleStage)
-          : pendingSettleStage;
-        if (awaitedAt !== undefined) {
-          awaitedMs = performance.now() - awaitedAt;
-          awaitedAt = undefined;
-        }
-        tracePhase('settle-render', settleStage.status);
-        if (settleStage.status !== 'value') {
-          return await finishFailure([
-            stageFailure(
-              settleStage.status,
-              'settle-render',
-              null,
-              settleStage.status === 'rejected' ? settleStage.error : undefined,
-            ),
-          ]);
-        }
-        const settleMutation = graphMutationFailure(
-          graph,
-          preparedGraphVersion,
-          'settle-render',
-        );
-        if (settleMutation) return await finishFailure([settleMutation]);
-        let settleEvidence;
-        try {
-          settleEvidence = snapshotCandidateRenderSettleEvidence(
-            settleStage.value,
-            settleBudget,
-          );
-        } catch (error) {
-          const status = boundaryStatus(context);
-          if (status !== 'ok') {
-            return await finishFailure([
-              stageFailure(status, 'settle-render', null),
-            ]);
-          }
-          return await finishFailure([
-            operationFailure(
-              'settle-render',
-              'host-rejected',
-              safeErrorMessage(error, 'Malformed settle evidence'),
-            ),
-          ]);
-        }
-        const afterSettleFacts = boundaryStatus(context);
-        if (afterSettleFacts !== 'ok') {
-          return await finishFailure([
-            stageFailure(afterSettleFacts, 'settle-render', null),
-          ]);
-        }
-        const settleFactMutation = graphMutationFailure(
-          graph,
-          preparedGraphVersion,
-          'settle-render',
-        );
-        if (settleFactMutation) {
-          return await finishFailure([settleFactMutation]);
-        }
-        if (settleEvidence.status === 'exhausted') {
-          return await finishFailure([
-            Object.freeze({
-              kind: 'render-incomplete',
-              frames: settleEvidence.frames,
-              elapsedMs: settleEvidence.elapsedMs,
-            }),
-          ]);
-        }
-
-        if (file) {
-          // A file is one root exported in its own format; there is nothing to compose.
-          const rootId = prepared.selection.rootIds[0]!;
-          phase('export', 'async', { itemCount: 1 });
-          const beforeExport = boundaryStatus(context);
-          if (beforeExport !== 'ok') {
-            return await finishFailure([
-              stageFailure(beforeExport, 'export-root', rootId),
-            ]);
-          }
-          let rawExport: ExportResult | Promise<ExportResult>;
-          try {
-            rawExport = session.exportNode(
-              rootId,
-              file.format === 'pdf'
-                ? {
-                    format: 'pdf',
-                    scale: viewport.scale,
-                    contentsOnly: viewport.contentsOnly,
-                    limits: { maxBytes: viewport.maxOutputBytes },
-                  }
-                : {
-                    format: file.format,
-                    scale: viewport.scale,
-                    contentsOnly: viewport.contentsOnly,
-                    ...(file.quality !== undefined
-                      ? { quality: file.quality }
-                      : {}),
-                    bounds: applied.rootBounds[0]!.bounds,
-                    limits: {
-                      maxBytes: viewport.maxOutputBytes,
-                      maxPixels: CANDIDATE_RENDER_LIMITS.maxPixels,
-                      maxMs: context.deadline - context.lastNow,
-                    },
-                    signal: controller.signal,
-                  },
-            );
-          } catch (error) {
-            const status = boundaryStatus(context);
-            if (status !== 'ok') {
-              return await finishFailure([
-                stageFailure(status, 'export-root', rootId),
-              ]);
-            }
-            return await finishFailure([
-              operationFailure(
-                'export-root',
-                'host-rejected',
-                safeErrorMessage(error, 'Root export threw'),
-                rootId,
-              ),
-            ]);
-          }
-          const pendingFileStage = awaitStage(rawExport, context);
-          const fileStage = isStageResultPromise(pendingFileStage)
-            ? await pendingFileStage
-            : pendingFileStage;
-          tracePhase('export-root', fileStage.status);
-          if (fileStage.status !== 'value') {
-            return await finishFailure([
-              stageFailure(
-                fileStage.status,
-                'export-root',
-                rootId,
-                fileStage.status === 'rejected' ? fileStage.error : undefined,
-              ),
-            ]);
-          }
-          const fileMutation = graphMutationFailure(
-            graph,
-            preparedGraphVersion,
-            'export-root',
-            rootId,
-          );
-          if (fileMutation) return await finishFailure([fileMutation]);
-          let exported: OwnedExportResult;
-          try {
-            exported = snapshotExportResult(
-              fileStage.value,
-              viewport.maxOutputBytes,
-              0,
-              prepared.nodeIds.length,
-              new Set(prepared.nodeIds),
-            );
-          } catch (error) {
-            const status = boundaryStatus(context);
-            if (status !== 'ok') {
-              return await finishFailure([
-                stageFailure(status, 'export-root', rootId),
-              ]);
-            }
-            if (isMeasuredCandidateLimitError(error)) {
-              return await finishFailure([candidateLimitFailure(error)]);
-            }
-            return await finishFailure([
-              operationFailure(
-                'export-root',
-                'host-rejected',
-                safeErrorMessage(error, 'Malformed export result'),
-                rootId,
-              ),
-            ]);
-          }
-          if (!exported.ok) {
-            return await finishFailure([exportFailure(exported.error, rootId)]);
-          }
-          const fileBytes = new Uint8Array(exported.bytes);
-          const fileArtifact = Object.freeze({
-            sourceSnapshotHash: prepared.snapshotHash,
-            rootId,
-            format: file.format,
-            bytes: fileBytes,
-            sha256: `sha256:${sha256Bytes(fileBytes)}`,
-            report: exported.report,
-            renderer: session.renderer,
-            diagnostics: Object.freeze([
-              ...collectionReadiness.diagnostics,
-              ...applied.diagnostics,
-              ...reportDiagnostics(exported.report),
-            ]),
-            degradations: mergeCandidateRenderDegradations(
-              collectionReadiness.degradations,
-              resourceReadiness.degradations,
-            ),
-          });
-          phase('disposal', 'async', { byteCount: fileBytes.length });
-          const fileCleanupFailure = await cleanupAllocated(
-            session,
-            graph,
-            context,
-            true,
-          );
-          session = undefined;
-          graph = undefined;
-          endPhase(fileCleanupFailure ? 'failed' : 'completed');
-          if (fileCleanupFailure) return failedResult([fileCleanupFailure]);
-          return Object.freeze({ ok: true, file: fileArtifact });
-        }
-
-        const nodeIds = new Set(prepared.nodeIds);
-        const rootExports: SceneRasterizerOrderedRootExportV1[] = [];
-        phase('export', 'async', {
-          itemCount: prepared.selection.rootIds.length,
-        });
-        const exportDiagnostics: CandidateRenderDiagnosticV1[] = [];
-        let retainedRootBytes = 0;
-        let retainedOutcomeCount = 0;
-        // One raster owns shared fractional pixels. Hosts without selection capture
-        // retain the independently exported, strictly disjoint composition contract.
-        // A Slice is a document-region crop, rather than an isolated subtree.
-        const captureGraph = graph;
-        const jointCapture =
-          prepared.selection.rootIds.length > 1 &&
-          prepared.selection.rootIds.every(
-            (id) => captureGraph.getNode(id)?.type !== 'slice',
-          )
-            ? session.exportSelectionPng
-            : undefined;
-        const individualRoots = jointCapture ? [] : prepared.selection.rootIds;
-        for (const [index, rootId] of individualRoots.entries()) {
-          const beforeExport = boundaryStatus(context);
-          if (beforeExport !== 'ok') {
-            return await finishFailure([
-              stageFailure(beforeExport, 'export-root', rootId),
-            ]);
-          }
-          const remaining = context.deadline - context.lastNow;
-          let rawExport: ExportResult | Promise<ExportResult>;
-          try {
-            rawExport = session.exportNode(rootId, {
-              scale: viewport.scale,
-              format: 'png',
-              contentsOnly: viewport.contentsOnly,
-              bounds: applied.rootBounds[index]!.bounds,
-              limits: {
-                maxBytes: viewport.maxOutputBytes,
-                maxPixels: CANDIDATE_RENDER_LIMITS.maxPixels,
-                maxMs: remaining,
-              },
-              signal: controller.signal,
-            });
-          } catch (error) {
-            const status = boundaryStatus(context);
-            if (status !== 'ok') {
-              return await finishFailure([
-                stageFailure(status, 'export-root', rootId),
-              ]);
-            }
-            return await finishFailure([
-              operationFailure(
-                'export-root',
-                'host-rejected',
-                safeErrorMessage(error, 'Root export threw'),
-                rootId,
-              ),
-            ]);
-          }
-          const pendingExportStage = awaitStage(rawExport, context);
-          const exportStage = isStageResultPromise(pendingExportStage)
-            ? await pendingExportStage
-            : pendingExportStage;
-          tracePhase('export-root', exportStage.status);
-          if (exportStage.status !== 'value') {
-            return await finishFailure([
-              stageFailure(
-                exportStage.status,
-                'export-root',
-                rootId,
-                exportStage.status === 'rejected'
-                  ? exportStage.error
-                  : undefined,
-              ),
-            ]);
-          }
-          const exportMutation = graphMutationFailure(
-            graph,
-            preparedGraphVersion,
-            'export-root',
-            rootId,
-          );
-          if (exportMutation) return await finishFailure([exportMutation]);
-          let exported: OwnedExportResult;
-          try {
-            exported = snapshotExportResult(
-              exportStage.value,
-              viewport.maxOutputBytes,
-              retainedRootBytes,
-              prepared.nodeIds.length - retainedOutcomeCount,
-              nodeIds,
-            );
-          } catch (error) {
-            const status = boundaryStatus(context);
-            if (status !== 'ok') {
-              return await finishFailure([
-                stageFailure(status, 'export-root', rootId),
-              ]);
-            }
-            if (isMeasuredCandidateLimitError(error)) {
-              return await finishFailure([candidateLimitFailure(error)]);
-            }
-            return await finishFailure([
-              operationFailure(
-                'export-root',
-                'host-rejected',
-                safeErrorMessage(error, 'Malformed export result'),
-                rootId,
-              ),
-            ]);
-          }
-          const exportFactMutation = graphMutationFailure(
-            graph,
-            preparedGraphVersion,
-            'export-root',
-            rootId,
-          );
-          if (exportFactMutation) {
-            return await finishFailure([exportFactMutation]);
-          }
-          retainedOutcomeCount += exported.report.outcomes.length;
-          exportDiagnostics.push(...reportDiagnostics(exported.report));
-          if (!exported.ok) {
-            return await finishFailure([exportFailure(exported.error, rootId)]);
-          }
-          const nextTotal = retainedRootBytes + exported.bytes.length;
-          retainedRootBytes = nextTotal;
-          rootExports.push(
-            Object.freeze({
-              rootId,
-              pngBytes: exported.bytes,
-              report: exported.report,
-            }),
-          );
-        }
-
-        phase('png', 'async');
-        const beforeComposerInput = boundaryStatus(context);
-        if (beforeComposerInput !== 'ok') {
-          return await finishFailure([
-            stageFailure(beforeComposerInput, 'encode-png', null),
-          ]);
-        }
-        const composerInput = Object.freeze(
-          rootExports.map((root) =>
-            Object.freeze({
-              rootId: root.rootId,
-              pngBytes: new Uint8Array(root.pngBytes),
-              report: root.report,
-            }),
+        phase('resources', 'async', {
+          itemCount: prepared.requiredResources.length,
+          byteCount: prepared.requiredResources.reduce(
+            (sum, resource) => sum + resource.byteLength,
+            0,
           ),
-        );
-        const beforeCompose = boundaryStatus(context);
-        if (beforeCompose !== 'ok') {
+        });
+        invocationAt = performance.now();
+        rawAcknowledgements = session.registerResources(registerInput);
+      } catch (error) {
+        const status = boundaryStatus(context);
+        if (status !== 'ok') {
           return await finishFailure([
-            stageFailure(beforeCompose, 'encode-png', null),
+            stageFailure(status, 'register-resources', null),
           ]);
         }
-        let rawComposition:
-          | SceneRasterizerComposeResultV1
-          | Promise<SceneRasterizerComposeResultV1>;
+        return await finishFailure([
+          operationFailure(
+            'register-resources',
+            'host-rejected',
+            safeErrorMessage(error, 'Resource registration threw'),
+          ),
+        ]);
+      }
+      invocationMs =
+        invocationAt === undefined
+          ? undefined
+          : performance.now() - invocationAt;
+      const pendingRegisterStage = awaitStage(rawAcknowledgements, context);
+      const registerStage = isStageResultPromise(pendingRegisterStage)
+        ? await ((awaitedAt = performance.now()), pendingRegisterStage)
+        : pendingRegisterStage;
+      if (awaitedAt !== undefined) {
+        awaitedMs = performance.now() - awaitedAt;
+        awaitedAt = undefined;
+      }
+      tracePhase('register-resources', registerStage.status);
+      if (registerStage.status !== 'value') {
+        return await finishFailure([
+          stageFailure(
+            registerStage.status,
+            'register-resources',
+            null,
+            registerStage.status === 'rejected'
+              ? registerStage.error
+              : undefined,
+          ),
+        ]);
+      }
+      const registerMutation = graphMutationFailure(
+        graph,
+        preparedGraphVersion,
+        'register-resources',
+      );
+      if (registerMutation) return await finishFailure([registerMutation]);
+      let resourceReadiness;
+      try {
+        resourceReadiness = reduceCandidateRenderResourceAcknowledgements(
+          prepared.requiredResources,
+          registerStage.value,
+        );
+      } catch (error) {
+        const status = boundaryStatus(context);
+        if (status !== 'ok') {
+          return await finishFailure([
+            stageFailure(status, 'register-resources', null),
+          ]);
+        }
+        return await finishFailure([
+          operationFailure(
+            'register-resources',
+            'host-rejected',
+            safeErrorMessage(error, 'Malformed resource acknowledgements'),
+          ),
+        ]);
+      }
+      const afterRegisterFacts = boundaryStatus(context);
+      if (afterRegisterFacts !== 'ok') {
+        return await finishFailure([
+          stageFailure(afterRegisterFacts, 'register-resources', null),
+        ]);
+      }
+      if (resourceReadiness.failures.length > 0) {
+        return await finishFailure(resourceReadiness.failures);
+      }
+
+      if (!testingProjection) {
+        const beforeGeometry = boundaryStatus(context);
+        if (beforeGeometry !== 'ok') {
+          return await finishFailure([
+            stageFailure(beforeGeometry, 'prepare-geometry', null),
+          ]);
+        }
+        let rawGeometry: ReturnType<OwnedSession['prepareGeometry']>;
         try {
+          phase('geometry', 'async');
           invocationAt = performance.now();
-          rawComposition = jointCapture
-            ? jointCapture(
-                viewport,
-                controller.signal,
-                context.deadline - context.lastNow,
-              )
-            : session.composePng(composerInput, viewport, controller.signal);
-        } catch (error) {
-          const status = boundaryStatus(context);
-          if (status !== 'ok') {
-            return await finishFailure([
-              stageFailure(status, 'encode-png', null),
-            ]);
-          }
-          return await finishFailure([
-            operationFailure(
-              'encode-png',
-              'png-encode-failed',
-              safeErrorMessage(error, 'PNG composition threw'),
-            ),
-          ]);
-        }
-        invocationMs = invocationAt === undefined ? undefined : performance.now() - invocationAt;
-        const pendingCompositionStage = awaitStage(rawComposition, context);
-        const compositionStage = isStageResultPromise(pendingCompositionStage)
-          ? await ((awaitedAt = performance.now()), pendingCompositionStage)
-          : pendingCompositionStage;
-        if (awaitedAt !== undefined) {
-          awaitedMs = performance.now() - awaitedAt;
-          awaitedAt = undefined;
-        }
-        tracePhase('encode-png', compositionStage.status);
-        if (compositionStage.status !== 'value') {
-          return await finishFailure([
-            stageFailure(
-              compositionStage.status,
-              'encode-png',
-              null,
-              compositionStage.status === 'rejected'
-                ? compositionStage.error
-                : undefined,
-            ),
-          ]);
-        }
-        const compositionMutation = graphMutationFailure(
-          graph,
-          preparedGraphVersion,
-          'encode-png',
-        );
-        if (compositionMutation) {
-          return await finishFailure([compositionMutation]);
-        }
-        let composition: SceneRasterizerComposeResultV1;
-        try {
-          composition = snapshotComposeResult(
-            compositionStage.value,
-            viewport.maxOutputBytes,
+          rawGeometry = session.prepareGeometry(
+            Object.freeze({
+              signal: controller.signal,
+              remainingMs: context.deadline - context.lastNow,
+            }),
           );
         } catch (error) {
           const status = boundaryStatus(context);
           if (status !== 'ok') {
             return await finishFailure([
-              stageFailure(status, 'encode-png', null),
+              stageFailure(status, 'prepare-geometry', null),
+            ]);
+          }
+          return await finishFailure([
+            operationFailure(
+              'prepare-geometry',
+              'host-rejected',
+              safeErrorMessage(error, 'Geometry preparation threw'),
+            ),
+          ]);
+        }
+        invocationMs =
+          invocationAt === undefined
+            ? undefined
+            : performance.now() - invocationAt;
+        const pendingGeometryStage = awaitStage(rawGeometry, context);
+        const geometryStage = isStageResultPromise(pendingGeometryStage)
+          ? await ((awaitedAt = performance.now()), pendingGeometryStage)
+          : pendingGeometryStage;
+        if (awaitedAt !== undefined) {
+          awaitedMs = performance.now() - awaitedAt;
+          awaitedAt = undefined;
+        }
+        tracePhase('prepare-geometry', geometryStage.status);
+        if (geometryStage.status !== 'value') {
+          return await finishFailure([
+            stageFailure(
+              geometryStage.status,
+              'prepare-geometry',
+              null,
+              geometryStage.status === 'rejected'
+                ? geometryStage.error
+                : undefined,
+            ),
+          ]);
+        }
+        let geometry: ReturnType<typeof prepareCandidateRenderGeometry>;
+        try {
+          geometry = snapshotGeometryResult(geometryStage.value);
+        } catch (error) {
+          const status = boundaryStatus(context);
+          if (status !== 'ok') {
+            return await finishFailure([
+              stageFailure(status, 'prepare-geometry', null),
+            ]);
+          }
+          return await finishFailure([
+            operationFailure(
+              'prepare-geometry',
+              'host-rejected',
+              safeErrorMessage(error, 'Malformed geometry result'),
+            ),
+          ]);
+        }
+        if (!geometry.ok) return await finishFailure([geometry.failure]);
+        preparedGraphVersion = graph.getVersion();
+      }
+
+      // A file is framed at its own scale, so the session's surface covers its root; a scale
+      // the limits would lower is refused, never exported smaller than asked.
+      const framingRequest = file
+        ? {
+            kind: 'fit-selection' as const,
+            maxEdgePx: CANDIDATE_RENDER_LIMITS.maxDimension,
+            maxScale: prepared.viewport.scale,
+          }
+        : prepared.framing;
+      if (framingRequest) {
+        const fitted = fitSceneSelection(
+          graph,
+          prepared.selection.rootIds,
+          prepared.nodeIds,
+          viewport,
+          framingRequest,
+        );
+        if (!fitted.ok) return await finishFailure([fitted.error]);
+        if (file && fitted.viewport.scale !== prepared.viewport.scale) {
+          return await finishFailure([
+            Object.freeze({
+              kind: 'invalid-input' as const,
+              field: 'viewport.scale',
+              message: `the root does not fit ${CANDIDATE_RENDER_LIMITS.maxDimension} px at scale ${prepared.viewport.scale}`,
+            }),
+          ]);
+        }
+        viewport = fitted.viewport;
+        framing = fitted.framing;
+        preparedGraphVersion = graph.getVersion();
+      }
+
+      const beforeApply = boundaryStatus(context);
+      if (beforeApply !== 'ok') {
+        return await finishFailure([
+          stageFailure(beforeApply, 'apply-snapshot', null),
+        ]);
+      }
+      const applyInput = Object.freeze({
+        selection: prepared.selection,
+        viewport,
+        signal: controller.signal,
+        remainingMs: context.deadline - context.lastNow,
+      });
+      let rawApplied: ReturnType<OwnedSession['applySnapshot']>;
+      try {
+        phase('apply', 'async');
+        invocationAt = performance.now();
+        rawApplied = session.applySnapshot(applyInput);
+      } catch (error) {
+        const status = boundaryStatus(context);
+        if (status !== 'ok') {
+          return await finishFailure([
+            stageFailure(status, 'apply-snapshot', null),
+          ]);
+        }
+        return await finishFailure([
+          operationFailure(
+            'apply-snapshot',
+            'host-rejected',
+            safeErrorMessage(error, 'Snapshot application threw'),
+          ),
+        ]);
+      }
+      invocationMs =
+        invocationAt === undefined
+          ? undefined
+          : performance.now() - invocationAt;
+      const pendingApplyStage = awaitStage(rawApplied, context);
+      const applyStage = isStageResultPromise(pendingApplyStage)
+        ? await ((awaitedAt = performance.now()), pendingApplyStage)
+        : pendingApplyStage;
+      if (awaitedAt !== undefined) {
+        awaitedMs = performance.now() - awaitedAt;
+        awaitedAt = undefined;
+      }
+      tracePhase('apply-snapshot', applyStage.status);
+      if (applyStage.status !== 'value') {
+        return await finishFailure([
+          stageFailure(
+            applyStage.status,
+            'apply-snapshot',
+            null,
+            applyStage.status === 'rejected' ? applyStage.error : undefined,
+          ),
+        ]);
+      }
+      const applyMutation = graphMutationFailure(
+        graph,
+        preparedGraphVersion,
+        'apply-snapshot',
+      );
+      if (applyMutation) return await finishFailure([applyMutation]);
+      let applied: SceneRasterizerApplySnapshotResultV1;
+      try {
+        applied = snapshotCandidateRenderApplySnapshotResult(
+          applyStage.value,
+          prepared,
+        );
+      } catch (error) {
+        const status = boundaryStatus(context);
+        if (status !== 'ok') {
+          return await finishFailure([
+            stageFailure(status, 'apply-snapshot', null),
+          ]);
+        }
+        return await finishFailure([
+          operationFailure(
+            'apply-snapshot',
+            'host-rejected',
+            safeErrorMessage(error, 'Malformed apply result'),
+          ),
+        ]);
+      }
+      const afterApplyFacts = boundaryStatus(context);
+      if (afterApplyFacts !== 'ok') {
+        return await finishFailure([
+          stageFailure(afterApplyFacts, 'apply-snapshot', null),
+        ]);
+      }
+      const applyFactMutation = graphMutationFailure(
+        graph,
+        preparedGraphVersion,
+        'apply-snapshot',
+      );
+      if (applyFactMutation) return await finishFailure([applyFactMutation]);
+
+      const beforeSettle = boundaryStatus(context);
+      if (beforeSettle !== 'ok') {
+        return await finishFailure([
+          stageFailure(beforeSettle, 'settle-render', null),
+        ]);
+      }
+      const settleBudget = Object.freeze({
+        maxFrames: CANDIDATE_RENDER_READINESS_LIMITS.maxSettleFrames,
+        maxWallTimeMs: context.deadline - context.lastNow,
+      });
+      const settleInput = Object.freeze({
+        budget: settleBudget,
+        signal: controller.signal,
+      });
+      let rawSettle: ReturnType<OwnedSession['settleRender']>;
+      try {
+        phase('settle', 'async');
+        invocationAt = performance.now();
+        rawSettle = session.settleRender(settleInput);
+      } catch (error) {
+        const status = boundaryStatus(context);
+        if (status !== 'ok') {
+          return await finishFailure([
+            stageFailure(status, 'settle-render', null),
+          ]);
+        }
+        return await finishFailure([
+          operationFailure(
+            'settle-render',
+            'host-rejected',
+            safeErrorMessage(error, 'Render settling threw'),
+          ),
+        ]);
+      }
+      invocationMs =
+        invocationAt === undefined
+          ? undefined
+          : performance.now() - invocationAt;
+      const pendingSettleStage = awaitStage(rawSettle, context);
+      const settleStage = isStageResultPromise(pendingSettleStage)
+        ? await ((awaitedAt = performance.now()), pendingSettleStage)
+        : pendingSettleStage;
+      if (awaitedAt !== undefined) {
+        awaitedMs = performance.now() - awaitedAt;
+        awaitedAt = undefined;
+      }
+      tracePhase('settle-render', settleStage.status);
+      if (settleStage.status !== 'value') {
+        return await finishFailure([
+          stageFailure(
+            settleStage.status,
+            'settle-render',
+            null,
+            settleStage.status === 'rejected' ? settleStage.error : undefined,
+          ),
+        ]);
+      }
+      const settleMutation = graphMutationFailure(
+        graph,
+        preparedGraphVersion,
+        'settle-render',
+      );
+      if (settleMutation) return await finishFailure([settleMutation]);
+      let settleEvidence;
+      try {
+        settleEvidence = snapshotCandidateRenderSettleEvidence(
+          settleStage.value,
+          settleBudget,
+        );
+      } catch (error) {
+        const status = boundaryStatus(context);
+        if (status !== 'ok') {
+          return await finishFailure([
+            stageFailure(status, 'settle-render', null),
+          ]);
+        }
+        return await finishFailure([
+          operationFailure(
+            'settle-render',
+            'host-rejected',
+            safeErrorMessage(error, 'Malformed settle evidence'),
+          ),
+        ]);
+      }
+      const afterSettleFacts = boundaryStatus(context);
+      if (afterSettleFacts !== 'ok') {
+        return await finishFailure([
+          stageFailure(afterSettleFacts, 'settle-render', null),
+        ]);
+      }
+      const settleFactMutation = graphMutationFailure(
+        graph,
+        preparedGraphVersion,
+        'settle-render',
+      );
+      if (settleFactMutation) {
+        return await finishFailure([settleFactMutation]);
+      }
+      if (settleEvidence.status === 'exhausted') {
+        return await finishFailure([
+          Object.freeze({
+            kind: 'render-incomplete',
+            frames: settleEvidence.frames,
+            elapsedMs: settleEvidence.elapsedMs,
+          }),
+        ]);
+      }
+
+      if (file) {
+        // A file is one root exported in its own format; there is nothing to compose.
+        const rootId = prepared.selection.rootIds[0]!;
+        phase('export', 'async', { itemCount: 1 });
+        const beforeExport = boundaryStatus(context);
+        if (beforeExport !== 'ok') {
+          return await finishFailure([
+            stageFailure(beforeExport, 'export-root', rootId),
+          ]);
+        }
+        let rawExport: ExportResult | Promise<ExportResult>;
+        try {
+          rawExport = session.exportNode(
+            rootId,
+            file.format === 'pdf'
+              ? {
+                  format: 'pdf',
+                  scale: viewport.scale,
+                  contentsOnly: viewport.contentsOnly,
+                  limits: { maxBytes: viewport.maxOutputBytes },
+                }
+              : {
+                  format: file.format,
+                  scale: viewport.scale,
+                  contentsOnly: viewport.contentsOnly,
+                  ...(file.quality !== undefined
+                    ? { quality: file.quality }
+                    : {}),
+                  bounds: applied.rootBounds[0]!.bounds,
+                  limits: {
+                    maxBytes: viewport.maxOutputBytes,
+                    maxPixels: CANDIDATE_RENDER_LIMITS.maxPixels,
+                    maxMs: context.deadline - context.lastNow,
+                  },
+                  signal: controller.signal,
+                },
+          );
+        } catch (error) {
+          const status = boundaryStatus(context);
+          if (status !== 'ok') {
+            return await finishFailure([
+              stageFailure(status, 'export-root', rootId),
+            ]);
+          }
+          return await finishFailure([
+            operationFailure(
+              'export-root',
+              'host-rejected',
+              safeErrorMessage(error, 'Root export threw'),
+              rootId,
+            ),
+          ]);
+        }
+        const pendingFileStage = awaitStage(rawExport, context);
+        const fileStage = isStageResultPromise(pendingFileStage)
+          ? await pendingFileStage
+          : pendingFileStage;
+        tracePhase('export-root', fileStage.status);
+        if (fileStage.status !== 'value') {
+          return await finishFailure([
+            stageFailure(
+              fileStage.status,
+              'export-root',
+              rootId,
+              fileStage.status === 'rejected' ? fileStage.error : undefined,
+            ),
+          ]);
+        }
+        const fileMutation = graphMutationFailure(
+          graph,
+          preparedGraphVersion,
+          'export-root',
+          rootId,
+        );
+        if (fileMutation) return await finishFailure([fileMutation]);
+        let exported: OwnedExportResult;
+        try {
+          exported = snapshotExportResult(
+            fileStage.value,
+            viewport.maxOutputBytes,
+            0,
+            prepared.nodeIds.length,
+            new Set(prepared.nodeIds),
+          );
+        } catch (error) {
+          const status = boundaryStatus(context);
+          if (status !== 'ok') {
+            return await finishFailure([
+              stageFailure(status, 'export-root', rootId),
             ]);
           }
           if (isMeasuredCandidateLimitError(error)) {
@@ -2355,60 +2119,37 @@ function createSceneRasterizerLifecycle(
           }
           return await finishFailure([
             operationFailure(
-              'encode-png',
-              'png-encode-failed',
-              safeErrorMessage(error, 'Malformed PNG result'),
+              'export-root',
+              'host-rejected',
+              safeErrorMessage(error, 'Malformed export result'),
+              rootId,
             ),
           ]);
         }
-        const compositionFactMutation = graphMutationFailure(
-          graph,
-          preparedGraphVersion,
-          'encode-png',
-        );
-        if (compositionFactMutation) {
-          return await finishFailure([compositionFactMutation]);
+        if (!exported.ok) {
+          return await finishFailure([exportFailure(exported.error, rootId)]);
         }
-
-        const beforeHash = boundaryStatus(context);
-        if (beforeHash !== 'ok') {
-          return await finishFailure([
-            stageFailure(beforeHash, 'encode-png', null),
-          ]);
-        }
-        const digestBytes = new Uint8Array(composition.pngBytes);
-        const digest = `sha256:${sha256Bytes(digestBytes)}`;
-        const afterHash = boundaryStatus(context);
-        if (afterHash !== 'ok') {
-          return await finishFailure([
-            stageFailure(afterHash, 'encode-png', null),
-          ]);
-        }
-        const artifact = Object.freeze({
+        const fileBytes = new Uint8Array(exported.bytes);
+        const fileArtifact = Object.freeze({
           sourceSnapshotHash: prepared.snapshotHash,
-          rootIds: Object.freeze([...prepared.selection.rootIds]),
-          pngBytes: new Uint8Array(digestBytes),
-          sha256: digest,
-          width: composition.width,
-          height: composition.height,
+          rootId,
+          format: file.format,
+          bytes: fileBytes,
+          sha256: `sha256:${sha256Bytes(fileBytes)}`,
+          report: exported.report,
           renderer: session.renderer,
-          ...(framing ? { framing } : {}),
           diagnostics: Object.freeze([
             ...collectionReadiness.diagnostics,
             ...applied.diagnostics,
-            ...exportDiagnostics,
-            ...composition.diagnostics,
+            ...reportDiagnostics(exported.report),
           ]),
           degradations: mergeCandidateRenderDegradations(
             collectionReadiness.degradations,
             resourceReadiness.degradations,
           ),
         });
-        phase('disposal', 'async', {
-          byteCount: artifact.pngBytes.length,
-          pixelCount: artifact.width * artifact.height,
-        });
-        const cleanupFailure = await cleanupAllocated(
+        phase('disposal', 'async', { byteCount: fileBytes.length });
+        const fileCleanupFailure = await cleanupAllocated(
           session,
           graph,
           context,
@@ -2416,22 +2157,321 @@ function createSceneRasterizerLifecycle(
         );
         session = undefined;
         graph = undefined;
-        endPhase(cleanupFailure ? 'failed' : 'completed');
-        if (cleanupFailure) return failedResult([cleanupFailure]);
-        return Object.freeze({ ok: true, artifact });
+        endPhase(fileCleanupFailure ? 'failed' : 'completed');
+        if (fileCleanupFailure) return failedResult([fileCleanupFailure]);
+        return Object.freeze({ ok: true, file: fileArtifact });
+      }
+
+      const nodeIds = new Set(prepared.nodeIds);
+      const rootExports: SceneRasterizerOrderedRootExportV1[] = [];
+      phase('export', 'async', {
+        itemCount: prepared.selection.rootIds.length,
+      });
+      const exportDiagnostics: CandidateRenderDiagnosticV1[] = [];
+      let retainedRootBytes = 0;
+      let retainedOutcomeCount = 0;
+      // One raster owns shared fractional pixels. Hosts without selection capture
+      // retain the independently exported, strictly disjoint composition contract.
+      // A Slice is a document-region crop, rather than an isolated subtree.
+      const captureGraph = graph;
+      const jointCapture =
+        prepared.selection.rootIds.length > 1 &&
+        prepared.selection.rootIds.every(
+          (id) => captureGraph.getNode(id)?.type !== 'slice',
+        )
+          ? session.exportSelectionPng
+          : undefined;
+      const individualRoots = jointCapture ? [] : prepared.selection.rootIds;
+      for (const [index, rootId] of individualRoots.entries()) {
+        const beforeExport = boundaryStatus(context);
+        if (beforeExport !== 'ok') {
+          return await finishFailure([
+            stageFailure(beforeExport, 'export-root', rootId),
+          ]);
+        }
+        const remaining = context.deadline - context.lastNow;
+        let rawExport: ExportResult | Promise<ExportResult>;
+        try {
+          rawExport = session.exportNode(rootId, {
+            scale: viewport.scale,
+            format: 'png',
+            contentsOnly: viewport.contentsOnly,
+            bounds: applied.rootBounds[index]!.bounds,
+            limits: {
+              maxBytes: viewport.maxOutputBytes,
+              maxPixels: CANDIDATE_RENDER_LIMITS.maxPixels,
+              maxMs: remaining,
+            },
+            signal: controller.signal,
+          });
+        } catch (error) {
+          const status = boundaryStatus(context);
+          if (status !== 'ok') {
+            return await finishFailure([
+              stageFailure(status, 'export-root', rootId),
+            ]);
+          }
+          return await finishFailure([
+            operationFailure(
+              'export-root',
+              'host-rejected',
+              safeErrorMessage(error, 'Root export threw'),
+              rootId,
+            ),
+          ]);
+        }
+        const pendingExportStage = awaitStage(rawExport, context);
+        const exportStage = isStageResultPromise(pendingExportStage)
+          ? await pendingExportStage
+          : pendingExportStage;
+        tracePhase('export-root', exportStage.status);
+        if (exportStage.status !== 'value') {
+          return await finishFailure([
+            stageFailure(
+              exportStage.status,
+              'export-root',
+              rootId,
+              exportStage.status === 'rejected' ? exportStage.error : undefined,
+            ),
+          ]);
+        }
+        const exportMutation = graphMutationFailure(
+          graph,
+          preparedGraphVersion,
+          'export-root',
+          rootId,
+        );
+        if (exportMutation) return await finishFailure([exportMutation]);
+        let exported: OwnedExportResult;
+        try {
+          exported = snapshotExportResult(
+            exportStage.value,
+            viewport.maxOutputBytes,
+            retainedRootBytes,
+            prepared.nodeIds.length - retainedOutcomeCount,
+            nodeIds,
+          );
+        } catch (error) {
+          const status = boundaryStatus(context);
+          if (status !== 'ok') {
+            return await finishFailure([
+              stageFailure(status, 'export-root', rootId),
+            ]);
+          }
+          if (isMeasuredCandidateLimitError(error)) {
+            return await finishFailure([candidateLimitFailure(error)]);
+          }
+          return await finishFailure([
+            operationFailure(
+              'export-root',
+              'host-rejected',
+              safeErrorMessage(error, 'Malformed export result'),
+              rootId,
+            ),
+          ]);
+        }
+        const exportFactMutation = graphMutationFailure(
+          graph,
+          preparedGraphVersion,
+          'export-root',
+          rootId,
+        );
+        if (exportFactMutation) {
+          return await finishFailure([exportFactMutation]);
+        }
+        retainedOutcomeCount += exported.report.outcomes.length;
+        exportDiagnostics.push(...reportDiagnostics(exported.report));
+        if (!exported.ok) {
+          return await finishFailure([exportFailure(exported.error, rootId)]);
+        }
+        const nextTotal = retainedRootBytes + exported.bytes.length;
+        retainedRootBytes = nextTotal;
+        rootExports.push(
+          Object.freeze({
+            rootId,
+            pngBytes: exported.bytes,
+            report: exported.report,
+          }),
+        );
+      }
+
+      phase('png', 'async');
+      const beforeComposerInput = boundaryStatus(context);
+      if (beforeComposerInput !== 'ok') {
+        return await finishFailure([
+          stageFailure(beforeComposerInput, 'encode-png', null),
+        ]);
+      }
+      const composerInput = Object.freeze(
+        rootExports.map((root) =>
+          Object.freeze({
+            rootId: root.rootId,
+            pngBytes: new Uint8Array(root.pngBytes),
+            report: root.report,
+          }),
+        ),
+      );
+      const beforeCompose = boundaryStatus(context);
+      if (beforeCompose !== 'ok') {
+        return await finishFailure([
+          stageFailure(beforeCompose, 'encode-png', null),
+        ]);
+      }
+      let rawComposition:
+        | SceneRasterizerComposeResultV1
+        | Promise<SceneRasterizerComposeResultV1>;
+      try {
+        invocationAt = performance.now();
+        rawComposition = jointCapture
+          ? jointCapture(
+              viewport,
+              controller.signal,
+              context.deadline - context.lastNow,
+            )
+          : session.composePng(composerInput, viewport, controller.signal);
       } catch (error) {
+        const status = boundaryStatus(context);
+        if (status !== 'ok') {
+          return await finishFailure([
+            stageFailure(status, 'encode-png', null),
+          ]);
+        }
         return await finishFailure([
           operationFailure(
-            'create-session',
-            'internal-error',
-            safeErrorMessage(error, 'Rasterizer failed'),
+            'encode-png',
+            'png-encode-failed',
+            safeErrorMessage(error, 'PNG composition threw'),
           ),
         ]);
-      } finally {
-        if (prepared.signal && callerListener) {
-          removeAbortSignalListener(prepared.signal, callerListener);
-        }
       }
+      invocationMs =
+        invocationAt === undefined
+          ? undefined
+          : performance.now() - invocationAt;
+      const pendingCompositionStage = awaitStage(rawComposition, context);
+      const compositionStage = isStageResultPromise(pendingCompositionStage)
+        ? await ((awaitedAt = performance.now()), pendingCompositionStage)
+        : pendingCompositionStage;
+      if (awaitedAt !== undefined) {
+        awaitedMs = performance.now() - awaitedAt;
+        awaitedAt = undefined;
+      }
+      tracePhase('encode-png', compositionStage.status);
+      if (compositionStage.status !== 'value') {
+        return await finishFailure([
+          stageFailure(
+            compositionStage.status,
+            'encode-png',
+            null,
+            compositionStage.status === 'rejected'
+              ? compositionStage.error
+              : undefined,
+          ),
+        ]);
+      }
+      const compositionMutation = graphMutationFailure(
+        graph,
+        preparedGraphVersion,
+        'encode-png',
+      );
+      if (compositionMutation) {
+        return await finishFailure([compositionMutation]);
+      }
+      let composition: SceneRasterizerComposeResultV1;
+      try {
+        composition = snapshotComposeResult(
+          compositionStage.value,
+          viewport.maxOutputBytes,
+        );
+      } catch (error) {
+        const status = boundaryStatus(context);
+        if (status !== 'ok') {
+          return await finishFailure([
+            stageFailure(status, 'encode-png', null),
+          ]);
+        }
+        if (isMeasuredCandidateLimitError(error)) {
+          return await finishFailure([candidateLimitFailure(error)]);
+        }
+        return await finishFailure([
+          operationFailure(
+            'encode-png',
+            'png-encode-failed',
+            safeErrorMessage(error, 'Malformed PNG result'),
+          ),
+        ]);
+      }
+      const compositionFactMutation = graphMutationFailure(
+        graph,
+        preparedGraphVersion,
+        'encode-png',
+      );
+      if (compositionFactMutation) {
+        return await finishFailure([compositionFactMutation]);
+      }
+
+      const beforeHash = boundaryStatus(context);
+      if (beforeHash !== 'ok') {
+        return await finishFailure([
+          stageFailure(beforeHash, 'encode-png', null),
+        ]);
+      }
+      const digestBytes = new Uint8Array(composition.pngBytes);
+      const digest = `sha256:${sha256Bytes(digestBytes)}`;
+      const afterHash = boundaryStatus(context);
+      if (afterHash !== 'ok') {
+        return await finishFailure([
+          stageFailure(afterHash, 'encode-png', null),
+        ]);
+      }
+      const artifact = Object.freeze({
+        sourceSnapshotHash: prepared.snapshotHash,
+        rootIds: Object.freeze([...prepared.selection.rootIds]),
+        pngBytes: new Uint8Array(digestBytes),
+        sha256: digest,
+        width: composition.width,
+        height: composition.height,
+        renderer: session.renderer,
+        ...(framing ? { framing } : {}),
+        diagnostics: Object.freeze([
+          ...collectionReadiness.diagnostics,
+          ...applied.diagnostics,
+          ...exportDiagnostics,
+          ...composition.diagnostics,
+        ]),
+        degradations: mergeCandidateRenderDegradations(
+          collectionReadiness.degradations,
+          resourceReadiness.degradations,
+        ),
+      });
+      phase('disposal', 'async', {
+        byteCount: artifact.pngBytes.length,
+        pixelCount: artifact.width * artifact.height,
+      });
+      const cleanupFailure = await cleanupAllocated(
+        session,
+        graph,
+        context,
+        true,
+      );
+      session = undefined;
+      graph = undefined;
+      endPhase(cleanupFailure ? 'failed' : 'completed');
+      if (cleanupFailure) return failedResult([cleanupFailure]);
+      return Object.freeze({ ok: true, artifact });
+    } catch (error) {
+      return await finishFailure([
+        operationFailure(
+          'create-session',
+          'internal-error',
+          safeErrorMessage(error, 'Rasterizer failed'),
+        ),
+      ]);
+    } finally {
+      if (prepared.signal && callerListener) {
+        removeAbortSignalListener(prepared.signal, callerListener);
+      }
+    }
   };
 
   return Object.freeze({
@@ -2441,7 +2481,12 @@ function createSceneRasterizerLifecycle(
       request: unknown,
       output: SceneRasterizerFileOutputV1,
       binarySource?: FrozenSceneResourceSourceV1,
-    ) => run(request, binarySource, output) as Promise<SceneRasterizerFileResultV1>,
+    ) =>
+      run(
+        request,
+        binarySource,
+        output,
+      ) as Promise<SceneRasterizerFileResultV1>,
   });
 }
 

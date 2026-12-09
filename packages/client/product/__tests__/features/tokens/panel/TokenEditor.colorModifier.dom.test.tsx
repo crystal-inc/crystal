@@ -7,7 +7,11 @@
  */
 import { describe, expect, it, afterEach } from 'vitest';
 import { screen, cleanup } from '@testing-library/react';
-import { parseTokenId, type ColorModifier, type Token } from '@repo/engine/tokens';
+import {
+  parseTokenId,
+  type ColorModifier,
+  type Token,
+} from '@repo/engine/tokens';
 import { addTestSet, getTestToken } from '../../../_tokenTestUtils';
 import { editTarget, renderTokenEditor } from './_tokenEditorHarness';
 import type { WorkspaceDoc } from '@repo/workspace';

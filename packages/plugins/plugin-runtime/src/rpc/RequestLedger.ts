@@ -24,7 +24,11 @@ export type RequestBeginResult =
   | { readonly ok: false; readonly error: RequestLedgerError };
 
 export type RequestTerminalResult<T extends JsonValue = JsonValue> =
-  | { readonly ok: true; readonly effect: 'terminal'; readonly envelope: RpcTerminalEnvelope<T> }
+  | {
+      readonly ok: true;
+      readonly effect: 'terminal';
+      readonly envelope: RpcTerminalEnvelope<T>;
+    }
   | { readonly ok: false; readonly error: RequestLedgerError };
 
 export class RequestLedger {
@@ -33,26 +37,38 @@ export class RequestLedger {
   readonly #maxEntries: number;
 
   constructor(sessionId: string, maxEntries = MAX_REQUESTS_PER_SESSION) {
-    if (!isOpaqueRpcId(sessionId)) throw new TypeError('invalid RPC session id');
-    if (!Number.isSafeInteger(maxEntries) || maxEntries <= 0) throw new TypeError('invalid request ledger capacity');
+    if (!isOpaqueRpcId(sessionId))
+      throw new TypeError('invalid RPC session id');
+    if (!Number.isSafeInteger(maxEntries) || maxEntries <= 0)
+      throw new TypeError('invalid request ledger capacity');
     this.#sessionId = sessionId;
     this.#maxEntries = maxEntries;
   }
 
   begin(requestId: string): RequestBeginResult {
-    if (!isOpaqueRpcId(requestId)) return { ok: false, error: { kind: 'InvalidRequestId', requestId } };
-    if (this.#states.has(requestId)) return { ok: false, error: { kind: 'DuplicateRequestId', requestId } };
+    if (!isOpaqueRpcId(requestId))
+      return { ok: false, error: { kind: 'InvalidRequestId', requestId } };
+    if (this.#states.has(requestId))
+      return { ok: false, error: { kind: 'DuplicateRequestId', requestId } };
     if (this.#states.size >= this.#maxEntries) {
-      return { ok: false, error: { kind: 'LedgerCapacityExceeded', maxEntries: this.#maxEntries } };
+      return {
+        ok: false,
+        error: { kind: 'LedgerCapacityExceeded', maxEntries: this.#maxEntries },
+      };
     }
     this.#states.set(requestId, 'active');
     return { ok: true, effect: 'opened' };
   }
 
-  complete<T extends JsonValue>(requestId: string, terminal: RpcTerminal<T>): RequestTerminalResult<T> {
+  complete<T extends JsonValue>(
+    requestId: string,
+    terminal: RpcTerminal<T>,
+  ): RequestTerminalResult<T> {
     const state = this.#states.get(requestId);
-    if (state === undefined) return { ok: false, error: { kind: 'UnknownRequestId', requestId } };
-    if (state === 'terminal') return { ok: false, error: { kind: 'AlreadyTerminal', requestId } };
+    if (state === undefined)
+      return { ok: false, error: { kind: 'UnknownRequestId', requestId } };
+    if (state === 'terminal')
+      return { ok: false, error: { kind: 'AlreadyTerminal', requestId } };
     const envelope: RpcTerminalEnvelope<T> = {
       protocol: RPC_PROTOCOL,
       version: RPC_PROTOCOL_VERSION,
@@ -78,7 +94,10 @@ export class RequestLedger {
       .map(([requestId]) => requestId);
     return active.map((requestId) => {
       const result = this.cancel(requestId, reason);
-      if (!result.ok) throw new Error(`active RPC request ${requestId} could not be cancelled`);
+      if (!result.ok)
+        throw new Error(
+          `active RPC request ${requestId} could not be cancelled`,
+        );
       return result.envelope;
     });
   }

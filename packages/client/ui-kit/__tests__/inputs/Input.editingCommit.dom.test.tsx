@@ -23,7 +23,7 @@ function renderInput(onChange: (v: number) => void) {
   return render(
     <Input.Provider value={42} onChange={onChange}>
       <Input.Root>
-        <Input.Value aria-label="X" />
+        <Input.Value aria-label='X' />
       </Input.Root>
     </Input.Provider>,
   );

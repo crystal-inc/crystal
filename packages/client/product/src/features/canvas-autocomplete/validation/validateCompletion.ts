@@ -166,13 +166,21 @@ export function validateCompletion(input: ValidationInput): CompletionVerdict {
   // `unset` — it would silently reset what the user had. A malformed value is the model's error.
   const invalid = parsed.diagnostics.find((d) => d.code === 'invalid-attr');
   if (invalid)
-    return reject('invalid-attrs', invalid.nodeId ?? invalid.message, 'parse-invalid-attr');
+    return reject(
+      'invalid-attrs',
+      invalid.nodeId ?? invalid.message,
+      'parse-invalid-attr',
+    );
   const duplicate = parsed.diagnostics.find((d) => d.code === 'duplicate-id');
   // Insertions get their identity from the document, not from the model. The lenient parser
   // assigns a fresh id to every duplicate opening tag. The diff and hole checks below still
   // reject a completion that changes or renames any existing node in the suffix.
   if (duplicate && input.shape !== 'insert')
-    return reject('invalid-attrs', duplicate.nodeId ?? duplicate.message, 'duplicate-id');
+    return reject(
+      'invalid-attrs',
+      duplicate.nodeId ?? duplicate.message,
+      'duplicate-id',
+    );
   const candidateDoc: CrystalDocument = parsed.doc;
   const windowDoc = input.window.doc;
   const patch = diff(windowDoc, candidateDoc);
@@ -221,7 +229,11 @@ export function validateCompletion(input: ValidationInput): CompletionVerdict {
           tagForNode(variant) !== 'Variant' ||
           variant.parentId !== set.id
         )
-          return reject('invalid-attrs', `${op.node.id}:of`, 'missing-component-source');
+          return reject(
+            'invalid-attrs',
+            `${op.node.id}:of`,
+            'missing-component-source',
+          );
       }
     }
   }
@@ -243,7 +255,10 @@ export function validateCompletion(input: ValidationInput): CompletionVerdict {
   // The editor would clip these additions after Tab. Accepting an invisible continuation gives
   // the user a changed layer tree with no corresponding visible design result.
   for (const node of topAdds) {
-    const parent = node.parentId === null ? undefined : input.window.doc.nodes.get(node.parentId);
+    const parent =
+      node.parentId === null
+        ? undefined
+        : input.window.doc.nodes.get(node.parentId);
     if (
       !parent ||
       isAutoLayout(parent) ||
@@ -357,7 +372,8 @@ export function validateCompletion(input: ValidationInput): CompletionVerdict {
         : candidateDoc.nodes.get(op.node.parentId);
     if (op.node.parentId !== null) {
       const parent = parentNode ? engineOf(parentNode) : null;
-      if (!parent) return reject('invalid-attrs', op.node.id, 'parent-conversion');
+      if (!parent)
+        return reject('invalid-attrs', op.node.id, 'parent-conversion');
       if (
         !canAcceptChild(
           parent,

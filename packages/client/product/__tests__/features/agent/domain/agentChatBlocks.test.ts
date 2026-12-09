@@ -151,15 +151,16 @@ describe('consecutive tool groups', () => {
       'custom_tool',
     ];
     const calls = names.map(
-      (name) => [
-        {
-          ...tool(`${name}:first`),
-          name,
-          label: 'First subject',
-          status: 'running' as const,
-        },
-        { ...tool(`${name}:second`), name, label: 'Second subject' },
-      ] as const,
+      (name) =>
+        [
+          {
+            ...tool(`${name}:first`),
+            name,
+            label: 'First subject',
+            status: 'running' as const,
+          },
+          { ...tool(`${name}:second`), name, label: 'Second subject' },
+        ] as const,
     );
     const grouped = groupConsecutiveAgentTools(calls.flat());
     expect(grouped).toEqual(
@@ -182,7 +183,9 @@ describe('consecutive tool groups', () => {
         { ...second, key: `${second.name}:third` },
       ]),
     );
-    expect(updated.map(({ key }) => key)).toEqual(grouped.map(({ key }) => key));
+    expect(updated.map(({ key }) => key)).toEqual(
+      grouped.map(({ key }) => key),
+    );
   });
 
   it('seals runs at every message, notice, activity, child scope and different exact tool name', () => {

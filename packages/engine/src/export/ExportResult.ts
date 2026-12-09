@@ -73,29 +73,30 @@ export type ExportDegradationCode =
  * (and the contract's own tests) iterate/validate the closed set. Kept in lockstep
  * with the union by a test that asserts the two match exactly.
  */
-export const EXPORT_DEGRADATION_CODES: readonly ExportDegradationCode[] = Object.freeze([
-  'angular-gradient-flattened',
-  'diamond-gradient-flattened',
-  'stroke-alignment-approximated',
-  'squircle-approximated',
-  'blend-mode-unsupported',
-  'backdrop-unsupported',
-  'arrowhead-unsupported',
-  'image-attributes-dropped',
-  'effect-rasterized',
-  'effect-rasterization-failed',
-  'effect-property-unsupported',
-  'gradient-transform-approximated',
-  'stroke-gradient-flattened',
-  'image-asset-missing',
-  'image-budget-rejected',
-  'instance-not-vectorized',
-  'instance-rasterized',
-  'text-outlines-deferred',
-  'unconverted-glyphs',
-  'program-unsupported',
-  'unsupported-node',
-]);
+export const EXPORT_DEGRADATION_CODES: readonly ExportDegradationCode[] =
+  Object.freeze([
+    'angular-gradient-flattened',
+    'diamond-gradient-flattened',
+    'stroke-alignment-approximated',
+    'squircle-approximated',
+    'blend-mode-unsupported',
+    'backdrop-unsupported',
+    'arrowhead-unsupported',
+    'image-attributes-dropped',
+    'effect-rasterized',
+    'effect-rasterization-failed',
+    'effect-property-unsupported',
+    'gradient-transform-approximated',
+    'stroke-gradient-flattened',
+    'image-asset-missing',
+    'image-budget-rejected',
+    'instance-not-vectorized',
+    'instance-rasterized',
+    'text-outlines-deferred',
+    'unconverted-glyphs',
+    'program-unsupported',
+    'unsupported-node',
+  ]);
 
 /** A single reported fidelity loss: a closed `code` plus an optional rider. */
 export interface ExportDegradation {
@@ -104,7 +105,10 @@ export interface ExportDegradation {
 }
 
 /** Build an {@link ExportDegradation} — the one place a reason object is shaped. */
-export function degradation(code: ExportDegradationCode, detail?: string): ExportDegradation {
+export function degradation(
+  code: ExportDegradationCode,
+  detail?: string,
+): ExportDegradation {
   return detail === undefined ? { code } : { code, detail };
 }
 
@@ -123,12 +127,26 @@ export function degradation(code: ExportDegradationCode, detail?: string): Expor
  */
 export type ExportElementOutcome =
   | { readonly kind: 'vector'; readonly nodeId: NodeId }
-  | { readonly kind: 'rasterized'; readonly nodeId: NodeId; readonly reason: ExportDegradation }
-  | { readonly kind: 'approximated'; readonly nodeId: NodeId; readonly reason: ExportDegradation }
-  | { readonly kind: 'omitted'; readonly nodeId: NodeId; readonly reason: ExportDegradation };
+  | {
+      readonly kind: 'rasterized';
+      readonly nodeId: NodeId;
+      readonly reason: ExportDegradation;
+    }
+  | {
+      readonly kind: 'approximated';
+      readonly nodeId: NodeId;
+      readonly reason: ExportDegradation;
+    }
+  | {
+      readonly kind: 'omitted';
+      readonly nodeId: NodeId;
+      readonly reason: ExportDegradation;
+    };
 
 /** Construct a faithful ('vector') outcome for `nodeId`. Returns the narrowed member. */
-export function vectorOutcome(nodeId: NodeId): Extract<ExportElementOutcome, { kind: 'vector' }> {
+export function vectorOutcome(
+  nodeId: NodeId,
+): Extract<ExportElementOutcome, { kind: 'vector' }> {
   return { kind: 'vector', nodeId };
 }
 
@@ -169,7 +187,11 @@ export type ResourceLimitKind = 'bytes' | 'pixels' | 'time' | 'scene';
  */
 export type ExportError =
   | { readonly kind: 'cancelled' }
-  | { readonly kind: 'resource-limit'; readonly limit: ResourceLimitKind; readonly detail?: string }
+  | {
+      readonly kind: 'resource-limit';
+      readonly limit: ResourceLimitKind;
+      readonly detail?: string;
+    }
   | { readonly kind: 'failed'; readonly detail?: string };
 
 /**
@@ -203,7 +225,11 @@ export function createExportReportBuilder(): ExportReportBuilder {
       return builder;
     },
     build() {
-      return Object.freeze({ outcomes: Object.freeze([...outcomes]) as readonly ExportElementOutcome[] });
+      return Object.freeze({
+        outcomes: Object.freeze([
+          ...outcomes,
+        ]) as readonly ExportElementOutcome[],
+      });
     },
   };
   return builder;
@@ -223,15 +249,31 @@ export interface RasterExportGeometry {
 }
 
 export type ExportResult =
-  | { readonly ok: true; readonly bytes: Uint8Array; readonly report: ExportReport; readonly geometry?: RasterExportGeometry }
-  | { readonly ok: false; readonly error: ExportError; readonly report: ExportReport };
+  | {
+      readonly ok: true;
+      readonly bytes: Uint8Array;
+      readonly report: ExportReport;
+      readonly geometry?: RasterExportGeometry;
+    }
+  | {
+      readonly ok: false;
+      readonly error: ExportError;
+      readonly report: ExportReport;
+    };
 
 /** Construct a successful {@link ExportResult}. */
-export function exportOk(bytes: Uint8Array, report: ExportReport, geometry?: RasterExportGeometry): ExportResult {
+export function exportOk(
+  bytes: Uint8Array,
+  report: ExportReport,
+  geometry?: RasterExportGeometry,
+): ExportResult {
   return { ok: true, bytes, report, ...(geometry ? { geometry } : {}) };
 }
 
 /** Construct a failed {@link ExportResult} — the partial report rides along. */
-export function exportError(error: ExportError, report: ExportReport): ExportResult {
+export function exportError(
+  error: ExportError,
+  report: ExportReport,
+): ExportResult {
   return { ok: false, error, report };
 }

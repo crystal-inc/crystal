@@ -26,7 +26,13 @@ export {
   type EntityRecord,
   type TextUpdate,
 } from './state';
-export { applyOps, checkJsonValue, replayBatch, validateBatch, type DocumentOpsPolicy } from './applyOps';
+export {
+  applyOps,
+  checkJsonValue,
+  replayBatch,
+  validateBatch,
+  type DocumentOpsPolicy,
+} from './applyOps';
 export {
   COMPACT_SNAPSHOT_VERSION,
   CompactSnapshotError,

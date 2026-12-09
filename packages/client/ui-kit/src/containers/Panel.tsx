@@ -11,9 +11,7 @@ interface PanelProps {
 export function Panel({ children, className }: PanelProps): JSX.Element {
   return (
     <Glass>
-      <div className={cn('relative rounded-xl p-4', className)}>
-        {children}
-      </div>
+      <div className={cn('relative rounded-xl p-4', className)}>{children}</div>
     </Glass>
   );
 }

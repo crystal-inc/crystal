@@ -15,7 +15,14 @@
  * it like a user, assert against the node in `page.sceneGraph`.
  */
 import { describe, expect, it, afterEach, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createNode } from '@repo/engine/nodes';
 import { componentLayerId, LocalScene } from '@repo/engine/scene';
@@ -27,7 +34,10 @@ import {
 } from '@repo/workspace';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
-import { attachSceneGraph, useSceneNode } from '@/features/editor/core/stores/scene';
+import {
+  attachSceneGraph,
+  useSceneNode,
+} from '@/features/editor/core/stores/scene';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { PropertyInput } from '@/features/editor/ui/properties/inputs';
 import { renderWithDoc } from '../../../../_test-utils';
@@ -41,7 +51,7 @@ function seedRect(doc: WorkspaceDoc, width = 100) {
   attachSceneGraph(page.sceneGraph);
   setCurrentLocalScene(new LocalScene(page.sceneGraph));
   const rect = createNode('rect', {
-    transform: { x: 0, y: 0, width, height: 70 , rotation: 0 },
+    transform: { x: 0, y: 0, width, height: 70, rotation: 0 },
   });
   page.sceneGraph.addNode(rect);
   return { page, rect };
@@ -52,17 +62,23 @@ function seedRect(doc: WorkspaceDoc, width = 100) {
  * and feed its current width as `value`, write through the plain `onChange`
  * (the section's setter). `useSceneNode` keeps `value` live across commits.
  */
-function WidthField({ nodeId, onChange }: { nodeId: string; onChange: (n: number) => void }) {
+function WidthField({
+  nodeId,
+  onChange,
+}: {
+  nodeId: string;
+  onChange: (n: number) => void;
+}) {
   const node = useSceneNode(nodeId);
   const width = node?.components.transform.width ?? 0;
   return (
     <PropertyInput
       nodeId={nodeId}
       target={WIDTH_TARGET}
-      label="W"
+      label='W'
       value={width}
       onChange={onChange}
-      ariaLabel="Width"
+      ariaLabel='Width'
     />
   );
 }
@@ -98,9 +114,19 @@ describe('PropertyInput — sourceable delegation', () => {
   it('uses one native label relationship in plain, mixed, and read-only branches', async () => {
     await renderWithDoc(
       <div>
-        <PropertyInput label="Plain" value={8} onChange={() => {}} />
-        <PropertyInput label="Mixed field" value={8} onChange={() => {}} mixed />
-        <PropertyInput label="Read only field" value={8} onChange={() => {}} readOnly />
+        <PropertyInput label='Plain' value={8} onChange={() => {}} />
+        <PropertyInput
+          label='Mixed field'
+          value={8}
+          onChange={() => {}}
+          mixed
+        />
+        <PropertyInput
+          label='Read only field'
+          value={8}
+          onChange={() => {}}
+          readOnly
+        />
       </div>,
     );
 
@@ -128,14 +154,16 @@ describe('PropertyInput — sourceable delegation', () => {
         <PropertyInput
           nodeId={rect.id}
           target={WIDTH_TARGET}
-          label="X"
+          label='X'
           value={200}
           onChange={() => {}}
         />
       </WorkspaceDocProvider>,
     );
 
-    const input = screen.getByRole('textbox', { name: 'X' }) as HTMLInputElement;
+    const input = screen.getByRole('textbox', {
+      name: 'X',
+    }) as HTMLInputElement;
     const label = screen.getByText('X');
     expect(label.tagName).toBe('LABEL');
     expect(label.getAttribute('for')).toBe(input.id);
@@ -154,7 +182,9 @@ describe('PropertyInput — sourceable delegation', () => {
     render(<Harness doc={doc} nodeId={rect.id} />);
 
     const input = screen.getByLabelText('Width') as HTMLInputElement;
-    expect(screen.getByRole('button', { name: 'Token binding: Width' }).textContent).not.toContain('W');
+    expect(
+      screen.getByRole('button', { name: 'Token binding: Width' }).textContent,
+    ).not.toContain('W');
     expect(input.getAttribute('aria-label')).toBe('Width');
     expect(input.value).toBe('100');
 
@@ -166,9 +196,13 @@ describe('PropertyInput — sourceable delegation', () => {
     await waitFor(() => {
       const stored = page.sceneGraph.getNode(rect.id);
       expect(stored?.components.transform.width).toBe(50);
-      expect(stored?.components.valueSources?.sources['transform:width']).toBeUndefined();
+      expect(
+        stored?.components.valueSources?.sources['transform:width'],
+      ).toBeUndefined();
     });
-    expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe('50');
+    expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe(
+      '50',
+    );
     await user.click(input);
     await user.clear(input);
     await user.type(input, '25+3');
@@ -176,7 +210,9 @@ describe('PropertyInput — sourceable delegation', () => {
 
     // Field collapses to the resolved px.
     await waitFor(() => {
-      expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe('28');
+      expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe(
+        '28',
+      );
     });
 
     // Node carries the resolved px AND a valueSources entry holding the source.
@@ -311,7 +347,9 @@ describe('PropertyInput — sourceable delegation', () => {
       name: 'Token binding: Opacity',
     });
     // Bound, the pill is the field's one binding control and readout.
-    expect(screen.getAllByRole('button', { name: 'Token binding: Opacity' })).toHaveLength(1);
+    expect(
+      screen.getAllByRole('button', { name: 'Token binding: Opacity' }),
+    ).toHaveLength(1);
     expect(binding.getAttribute('value')).toBe('card.opacity');
     expect(
       screen.getByRole('button', {
@@ -328,12 +366,12 @@ describe('PropertyInput — sourceable delegation', () => {
     let committed = -1;
     const { doc } = await renderWithDoc(
       <PropertyInput
-        label="Gap"
+        label='Gap'
         value={8}
         onChange={(n) => {
           committed = n;
         }}
-        ariaLabel="Gap"
+        ariaLabel='Gap'
         min={0}
       />,
     );
@@ -364,18 +402,28 @@ describe('PropertyInput — sourceable delegation', () => {
 
     await waitFor(() => expect(committed).toBe(12));
     // No token pill / binding control surfaces without a target.
-    expect(screen.queryByRole('button', { name: /^Token binding:/ })).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: /^Token binding:/ }),
+    ).toBeNull();
     void doc;
   });
 
   it('delegates scrub lifecycle and values to an explicit edit binding', async () => {
     const requestPointerLock = HTMLElement.prototype.requestPointerLock;
     const exitPointerLock = document.exitPointerLock;
-    HTMLElement.prototype.requestPointerLock = vi.fn(async function (this: HTMLElement) {
-      Object.defineProperty(document, 'pointerLockElement', { configurable: true, value: this });
+    HTMLElement.prototype.requestPointerLock = vi.fn(async function (
+      this: HTMLElement,
+    ) {
+      Object.defineProperty(document, 'pointerLockElement', {
+        configurable: true,
+        value: this,
+      });
     });
     document.exitPointerLock = vi.fn(() => {
-      Object.defineProperty(document, 'pointerLockElement', { configurable: true, value: null });
+      Object.defineProperty(document, 'pointerLockElement', {
+        configurable: true,
+        value: null,
+      });
     });
     const begin = vi.fn();
     const write = vi.fn();
@@ -383,7 +431,12 @@ describe('PropertyInput — sourceable delegation', () => {
     const cancel = vi.fn();
     try {
       await renderWithDoc(
-        <PropertyInput label="Size" value={16} onChange={() => {}} editBinding={{ begin, write, end, cancel }} />,
+        <PropertyInput
+          label='Size'
+          value={16}
+          onChange={() => {}}
+          editBinding={{ begin, write, end, cancel }}
+        />,
       );
       const label = screen.getByText('Size');
       fireEvent.pointerDown(label);
@@ -415,7 +468,7 @@ describe('PropertyInput — sourceable delegation', () => {
         <PropertyInput
           nodeId={rect.id}
           target={WIDTH_TARGET}
-          label="W"
+          label='W'
           value={100}
           onChange={() => {}}
           editBinding={{ begin, write, end, cancel }}

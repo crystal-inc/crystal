@@ -6,11 +6,18 @@ import {
   type ClientBatch,
   type DocumentOp,
 } from '@repo/document-ops';
-import { CompactDocument, CompactSceneGraph, type DocumentChange } from '../../src/compact';
+import {
+  CompactDocument,
+  CompactSceneGraph,
+  type DocumentChange,
+} from '../../src/compact';
 import { createTestNode } from '../../src/testing';
 import type { SceneChangeFact } from '../../src/scene/changeFacts';
 
-const PAGE = { 'sys:name': 'Page', 'sys:placement': { parentId: null, index: 'a0' } };
+const PAGE = {
+  'sys:name': 'Page',
+  'sys:placement': { parentId: null, index: 'a0' },
+};
 
 /** A server state with pages, shared by every client of a test. */
 function serverState(pages = ['p']): CompactDocumentState {
@@ -30,17 +37,30 @@ function client(state: CompactDocumentState, clientID = 11) {
   const sent: ClientBatch[] = [];
   const doc = new CompactDocument(
     // Each client holds its own copy of the committed state.
-    CompactDocument.fromSnapshot(encodeSnapshot(state, { clocks: true })).committed,
+    CompactDocument.fromSnapshot(encodeSnapshot(state, { clocks: true }))
+      .committed,
     { clientID, outbox: { send: (batch) => sent.push(batch) } },
   );
   return { doc, sent };
 }
 
 function recordFacts(graph: CompactSceneGraph) {
-  const batches: { source: string; facts: readonly SceneChangeFact[]; dirty: string[] }[] = [];
-  graph.subscribeAll((dirty, batch) => batches.push({ source: batch.source.kind, facts: batch.facts, dirty: [...dirty] }), {
-    causal: true,
-  });
+  const batches: {
+    source: string;
+    facts: readonly SceneChangeFact[];
+    dirty: string[];
+  }[] = [];
+  graph.subscribeAll(
+    (dirty, batch) =>
+      batches.push({
+        source: batch.source.kind,
+        facts: batch.facts,
+        dirty: [...dirty],
+      }),
+    {
+      causal: true,
+    },
+  );
   return batches;
 }
 
@@ -64,33 +84,36 @@ describe('CompactDocument — transactions and the outbox', () => {
     expect(original.has(frame.id)).toBe(false);
     expect(inserted.get(frame.id)).toEqual([child.id]);
   });
-  it.each([10, 100, 1000])('removes a canonical leaf without scanning %s unrelated roots', (count) => {
-    const { doc } = client(serverState());
-    const graph = new CompactSceneGraph(doc, 'p');
-    const parent = createTestNode('frame');
-    const leaf = createTestNode('rect');
-    graph.batchUpdate(() => {
-      for (let i = 0; i < count; i++) graph.addNode(createTestNode('rect'));
-      graph.addNode(parent);
-      graph.addNode(leaf, parent.id);
-    });
-    const parentBefore = graph.getNode(parent.id);
-    const reads = vi.spyOn(doc, 'get');
-    let readCount = 0;
-    try {
-      graph.removeNode(leaf.id);
-      readCount = reads.mock.calls.length;
-    } finally {
-      reads.mockRestore();
-    }
-    expect(graph.getNode(leaf.id)).toBeUndefined();
-    expect(graph.getNode(parent.id)).toBe(parentBefore);
-    expect(graph.getChildIds(parent.id)).toEqual([]);
-    expect(graph.getRootIds()).toHaveLength(count + 1);
-    expect(readCount).toBeLessThan(40);
-    graph.destroy();
-    doc.destroy();
-  });
+  it.each([10, 100, 1000])(
+    'removes a canonical leaf without scanning %s unrelated roots',
+    (count) => {
+      const { doc } = client(serverState());
+      const graph = new CompactSceneGraph(doc, 'p');
+      const parent = createTestNode('frame');
+      const leaf = createTestNode('rect');
+      graph.batchUpdate(() => {
+        for (let i = 0; i < count; i++) graph.addNode(createTestNode('rect'));
+        graph.addNode(parent);
+        graph.addNode(leaf, parent.id);
+      });
+      const parentBefore = graph.getNode(parent.id);
+      const reads = vi.spyOn(doc, 'get');
+      let readCount = 0;
+      try {
+        graph.removeNode(leaf.id);
+        readCount = reads.mock.calls.length;
+      } finally {
+        reads.mockRestore();
+      }
+      expect(graph.getNode(leaf.id)).toBeUndefined();
+      expect(graph.getNode(parent.id)).toBe(parentBefore);
+      expect(graph.getChildIds(parent.id)).toEqual([]);
+      expect(graph.getRootIds()).toHaveLength(count + 1);
+      expect(readCount).toBeLessThan(40);
+      graph.destroy();
+      doc.destroy();
+    },
+  );
 
   it('keeps a new child rooted when its formerly empty parent leaves in the same batch', () => {
     const { doc } = client(serverState());
@@ -121,7 +144,11 @@ describe('CompactDocument — transactions and the outbox', () => {
     graph.batchUpdate(() => {});
     expect(sent).toHaveLength(1);
     expect(sent[0]!.baseSeq).toBe(1);
-    expect(sent[0]!.ops.map((op) => op.op)).toEqual(['create', 'create', 'set']);
+    expect(sent[0]!.ops.map((op) => op.op)).toEqual([
+      'create',
+      'create',
+      'set',
+    ]);
     expect(doc.pendingBatches).toHaveLength(1);
   });
 
@@ -174,7 +201,15 @@ describe('CompactDocument — server answers', () => {
       {
         source: 'remote',
         dirty: [node.id],
-        facts: [{ kind: 'field', nodeId: node.id, component: 'transform', field: 'x', replaced: true }],
+        facts: [
+          {
+            kind: 'field',
+            nodeId: node.id,
+            component: 'transform',
+            field: 'x',
+            replaced: true,
+          },
+        ],
       },
     ]);
   });
@@ -187,11 +222,16 @@ describe('CompactDocument — server answers', () => {
     doc.acknowledge(sent[0]!.opId, 2);
     graph.updateComponent(node.id, 'transform', { x: 10 });
     const batches = recordFacts(graph);
-    const remote = (seq: number, ops: DocumentOp[]) => doc.applyRemote({ seq, opId: `r${seq}`, actorId: 'peer', ops });
-    remote(3, [{ op: 'set', kind: 'node', id: node.id, key: 'transform:x', value: 99 }]);
+    const remote = (seq: number, ops: DocumentOp[]) =>
+      doc.applyRemote({ seq, opId: `r${seq}`, actorId: 'peer', ops });
+    remote(3, [
+      { op: 'set', kind: 'node', id: node.id, key: 'transform:x', value: 99 },
+    ]);
     expect(graph.getNode(node.id)!.components.transform.x).toBe(10);
     expect(batches).toEqual([]);
-    remote(4, [{ op: 'set', kind: 'node', id: node.id, key: 'transform:y', value: 5 }]);
+    remote(4, [
+      { op: 'set', kind: 'node', id: node.id, key: 'transform:y', value: 5 },
+    ]);
     expect(graph.getNode(node.id)!.components.transform.y).toBe(5);
     expect(batches.map((b) => b.source)).toEqual(['remote']);
     // The server sequences ours after the peer's: ours wins, committed agrees.
@@ -204,7 +244,12 @@ describe('CompactDocument — server answers', () => {
     const { doc, sent } = client(serverState());
     const graph = new CompactSceneGraph(doc, 'p');
     graph.addNode(createTestNode('rect'), null);
-    doc.applyRemote({ seq: 2, opId: sent[0]!.opId, actorId: 'me', ops: sent[0]!.ops });
+    doc.applyRemote({
+      seq: 2,
+      opId: sent[0]!.opId,
+      actorId: 'me',
+      ops: sent[0]!.ops,
+    });
     expect(doc.pendingBatches).toHaveLength(0);
     expect(doc.committed.headSeq).toBe(2);
   });
@@ -222,11 +267,23 @@ describe('CompactDocument — server answers', () => {
     const batches = recordFacts(graph);
     doc.reject(sent[2]!.opId, { code: 'policy', opIndex: 0, message: 'no' });
     expect(graph.readTextBody(text.id)).toEqual(
-      expect.objectContaining({ content: [expect.objectContaining({ content: [{ type: 'text', text: 'kept' }] })] }),
+      expect.objectContaining({
+        content: [
+          expect.objectContaining({
+            content: [{ type: 'text', text: 'kept' }],
+          }),
+        ],
+      }),
     );
     expect(graph.textBodyFragment(text.id)).not.toBe(before);
     expect(batches[0]!.facts).toEqual([
-      { kind: 'textBody', nodeId: text.id, replaced: true, content: false, formats: [] },
+      {
+        kind: 'textBody',
+        nodeId: text.id,
+        replaced: true,
+        content: false,
+        formats: [],
+      },
     ]);
   });
 
@@ -238,7 +295,12 @@ describe('CompactDocument — server answers', () => {
     const graphB = new CompactSceneGraph(b.doc, 'p');
     const text = createTestNode('text');
     graphA.addNode(text, null);
-    const deliver = (from: { sent: ClientBatch[] }, to: CompactDocument, self: CompactDocument, seq: number) => {
+    const deliver = (
+      from: { sent: ClientBatch[] },
+      to: CompactDocument,
+      self: CompactDocument,
+      seq: number,
+    ) => {
       const batch = from.sent.shift()!;
       self.acknowledge(batch.opId, seq);
       to.applyRemote({ seq, opId: batch.opId, actorId: 'x', ops: batch.ops });
@@ -250,7 +312,12 @@ describe('CompactDocument — server answers', () => {
     deliver(a, b.doc, a.doc, 3);
     expect(graphB.readTextBody(text.id)).toEqual(graphA.readTextBody(text.id));
     expect(batches[0]!.facts).toEqual([
-      expect.objectContaining({ kind: 'textBody', nodeId: text.id, replaced: false, content: true }),
+      expect.objectContaining({
+        kind: 'textBody',
+        nodeId: text.id,
+        replaced: false,
+        content: true,
+      }),
     ]);
   });
 });
@@ -271,10 +338,16 @@ describe('CompactSceneGraph — pages', () => {
     p.subscribeStructure((change) => removed.push([...change.removed].sort()));
     q.subscribeStructure((change) => added.push([...change.added].sort()));
     doc.transact('move', () =>
-      doc.set('node', frame.id, 'sys:placement', { parentId: 'q', parentKind: 'page', index: 'a0' }),
+      doc.set('node', frame.id, 'sys:placement', {
+        parentId: 'q',
+        parentKind: 'page',
+        index: 'a0',
+      }),
     );
     expect(p.getAllNodes().size).toBe(0);
-    expect([...q.getAllNodes().keys()].sort()).toEqual([frame.id, child.id].sort());
+    expect([...q.getAllNodes().keys()].sort()).toEqual(
+      [frame.id, child.id].sort(),
+    );
     expect(q.getChildIds(frame.id)).toEqual([child.id]);
     expect(removed).toEqual([[frame.id, child.id].sort()]);
     expect(added).toEqual([[frame.id, child.id].sort()]);
@@ -306,12 +379,17 @@ describe('CompactSceneGraph — pages', () => {
     const server = serverState(['p', 'q']);
     for (const [seq, batch] of sent.entries()) applyOps(server, batch, seq + 2);
     const lazy = CompactDocument.fromSnapshot(encodeSnapshot(server));
-    const reader = (lazy as unknown as { snapshot: { createPageNodeLookup(pageId: string): unknown } }).snapshot;
+    const reader = (
+      lazy as unknown as {
+        snapshot: { createPageNodeLookup(pageId: string): unknown };
+      }
+    ).snapshot;
     const directory = vi.spyOn(reader, 'createPageNodeLookup');
     expect(lazy.mayContainNode('display-name')).toBe(false);
     expect(lazy.mayContainNode(onQ.id)).toBe(true);
     expect(lazy.isPageLoaded('q')).toBe(false);
-    for (let i = 0; i < 3; i++) expect(lazy.createNodePageLookup()('absent')).toBeNull();
+    for (let i = 0; i < 3; i++)
+      expect(lazy.createNodePageLookup()('absent')).toBeNull();
     expect(directory).toHaveBeenCalledTimes(2);
     expect(lazy.isPageLoaded('q')).toBe(false);
     expect(lazy.createNodePageLookup()(onQ.id)).toBe('q');
@@ -355,8 +433,20 @@ describe('CompactSceneGraph — pages', () => {
         },
       ],
     });
-    expect(graph.getNode('n1')?.components.transform).toEqual({ x: 1, y: 2, width: 3, height: 4, rotation: 0 });
-    expect(batches).toEqual([{ source: 'remote', dirty: ['n1'], facts: [{ kind: 'node', nodeId: 'n1', change: 'added' }] }]);
+    expect(graph.getNode('n1')?.components.transform).toEqual({
+      x: 1,
+      y: 2,
+      width: 3,
+      height: 4,
+      rotation: 0,
+    });
+    expect(batches).toEqual([
+      {
+        source: 'remote',
+        dirty: ['n1'],
+        facts: [{ kind: 'node', nodeId: 'n1', change: 'added' }],
+      },
+    ]);
     expect(changes[0]!.provenance.local).toBe(false);
   });
 });

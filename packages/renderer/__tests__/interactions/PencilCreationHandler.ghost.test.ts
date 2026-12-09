@@ -2,7 +2,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { LocalScene, nodeSceneTarget } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
-import { WorldTransformCache, mapAffinePoint, nodeWorldAffine } from '@repo/engine/geometry';
+import {
+  WorldTransformCache,
+  mapAffinePoint,
+  nodeWorldAffine,
+} from '@repo/engine/geometry';
 import { hasComponent } from '@repo/engine/nodes';
 import { PencilCreationHandler } from '../../src/interactions/handlers/PencilCreationHandler';
 import { InteractionTaskScope } from '../../src/interactions/InteractionTaskScope';
@@ -15,9 +19,15 @@ function makeHarness() {
   const graph = createStandaloneSceneGraph();
   const localScene = new LocalScene(graph);
 
-  const commit = vi.fn(async (_label: string, action: (scene: typeof graph) => void) => action(graph));
+  const commit = vi.fn(
+    async (_label: string, action: (scene: typeof graph) => void) =>
+      action(graph),
+  );
   const state = {
-    getActiveTool: vi.fn(() => ({ activeTool: 'pen', activeSubTool: 'pencil' } satisfies ActiveTool)),
+    getActiveTool: vi.fn(
+      () =>
+        ({ activeTool: 'pen', activeSubTool: 'pencil' }) satisfies ActiveTool,
+    ),
     isEditable: () => true,
     getViewport: vi.fn(() => ({ x: 0, y: 0, scale: 1 })),
     getGraph: vi.fn(() => graph),
@@ -50,7 +60,11 @@ function canvasWithRect(): HTMLCanvasElement {
   return canvas;
 }
 
-function escapeContext(canvas: HTMLCanvasElement, x: number, y: number): EscapeContext {
+function escapeContext(
+  canvas: HTMLCanvasElement,
+  x: number,
+  y: number,
+): EscapeContext {
   return {
     canvas,
     pointerEvent: new PointerEvent('pointerup', { clientX: x, clientY: y }),
@@ -171,10 +185,19 @@ describe('PencilCreationHandler — LocalScene ghost preview', () => {
   });
 
   it('previews the sampled path without graph writes and commits it once on release', async () => {
-    handler.onPointerDown(new PointerEvent('pointerdown', { clientX: 10, clientY: 10 }), canvas);
-    handler.onPointerMove(new PointerEvent('pointermove', { clientX: 20, clientY: 30 }), canvas);
+    handler.onPointerDown(
+      new PointerEvent('pointerdown', { clientX: 10, clientY: 10 }),
+      canvas,
+    );
+    handler.onPointerMove(
+      new PointerEvent('pointermove', { clientX: 20, clientY: 30 }),
+      canvas,
+    );
     expect(harness.graph.getAllNodes().size).toBe(0);
-    handler.onPointerMove(new PointerEvent('pointermove', { clientX: 40, clientY: 50 }), canvas);
+    handler.onPointerMove(
+      new PointerEvent('pointermove', { clientX: 40, clientY: 50 }),
+      canvas,
+    );
 
     const ghostIds = [...harness.localScene.ghostIds()];
     expect(ghostIds).toHaveLength(1);
@@ -188,7 +211,10 @@ describe('PencilCreationHandler — LocalScene ghost preview', () => {
     expect(subPaths[0]!.vertices).toHaveLength(3);
     expect(harness.graph.getAllNodes().size).toBe(0);
 
-    await handler.onPointerUp(new PointerEvent('pointerup', { clientX: 40, clientY: 50 }), canvas);
+    await handler.onPointerUp(
+      new PointerEvent('pointerup', { clientX: 40, clientY: 50 }),
+      canvas,
+    );
 
     // Ghost cleared.
     expect([...harness.localScene.ghostIds()]).toHaveLength(0);
@@ -200,7 +226,9 @@ describe('PencilCreationHandler — LocalScene ghost preview', () => {
     const real = nodes[0]!;
     expect(real.type).toBe('path');
     expect(hasComponent(real, 'path')).toBe(true);
-    expect(real.components.path!.subPaths[0]!.vertices.length).toBeGreaterThanOrEqual(2);
+    expect(
+      real.components.path!.subPaths[0]!.vertices.length,
+    ).toBeGreaterThanOrEqual(2);
 
     expect(harness.state.select).toHaveBeenCalledWith([
       nodeSceneTarget(real.id),
@@ -210,12 +238,21 @@ describe('PencilCreationHandler — LocalScene ghost preview', () => {
   });
 
   it('Escape commits a sampled Pencil stroke once and leaves Pencil active', async () => {
-    handler.onPointerDown(new PointerEvent('pointerdown', { clientX: 10, clientY: 10 }), canvas);
-    handler.onPointerMove(new PointerEvent('pointermove', { clientX: 20, clientY: 30 }), canvas);
+    handler.onPointerDown(
+      new PointerEvent('pointerdown', { clientX: 10, clientY: 10 }),
+      canvas,
+    );
+    handler.onPointerMove(
+      new PointerEvent('pointermove', { clientX: 20, clientY: 30 }),
+      canvas,
+    );
 
     const resolution = handler.onEscape(escapeContext(canvas, 20, 30));
     await resolution.task;
-    handler.onPointerMove(new PointerEvent('pointermove', { clientX: 60, clientY: 70 }), canvas);
+    handler.onPointerMove(
+      new PointerEvent('pointermove', { clientX: 60, clientY: 70 }),
+      canvas,
+    );
 
     expect(harness.graph.getAllNodes().size).toBe(1);
     expect(harness.state.commit).toHaveBeenCalledTimes(1);
@@ -243,8 +280,14 @@ describe('PencilCreationHandler — LocalScene ghost preview', () => {
 
   it('cancels the live draft and later destroys a second live draft without committing', () => {
     for (const reason of ['pointer-cancel', 'destroy'] as const) {
-      handler.onPointerDown(new PointerEvent('pointerdown', { clientX: 10, clientY: 10 }), canvas);
-      handler.onPointerMove(new PointerEvent('pointermove', { clientX: 20, clientY: 30 }), canvas);
+      handler.onPointerDown(
+        new PointerEvent('pointerdown', { clientX: 10, clientY: 10 }),
+        canvas,
+      );
+      handler.onPointerMove(
+        new PointerEvent('pointermove', { clientX: 20, clientY: 30 }),
+        canvas,
+      );
 
       expect(handler.isInteractionActive()).toBe(true);
       if (reason === 'destroy') handler.destroy();

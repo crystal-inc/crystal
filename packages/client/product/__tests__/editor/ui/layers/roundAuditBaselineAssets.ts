@@ -1,5 +1,9 @@
 import type { WorkspaceDoc } from '@repo/workspace';
-import type { CrystalBundle, CrystalDocument, CrystalFontAsset } from '@repo/crystal-format';
+import type {
+  CrystalBundle,
+  CrystalDocument,
+  CrystalFontAsset,
+} from '@repo/crystal-format';
 
 /** Image keys referenced by `Image.src` and by image paints inside `fill` / `stroke` JSON. */
 export function referencedImageKeys(doc: CrystalDocument): Set<string> {

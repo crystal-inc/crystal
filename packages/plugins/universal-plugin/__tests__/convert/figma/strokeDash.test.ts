@@ -1,6 +1,9 @@
 /// <reference types="@figma/plugin-typings" />
 import { describe, it, expect } from 'vitest';
-import { neutralCapToFigma, figmaCapToNeutral } from '../../../src/convert/figma/strokeDash';
+import {
+  neutralCapToFigma,
+  figmaCapToNeutral,
+} from '../../../src/convert/figma/strokeDash';
 import type { StrokeCap as NeutralStrokeCap } from '../../../src/stroke';
 
 describe('figma dash cap mapping', () => {

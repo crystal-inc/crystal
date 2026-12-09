@@ -1,5 +1,5 @@
-import type { ViewportState } from "@repo/engine/geometry";
-import type { CanvasVisibleRect } from "@/features/editor/core/stores/canvasViewportSize";
+import type { ViewportState } from '@repo/engine/geometry';
+import type { CanvasVisibleRect } from '@/features/editor/core/stores/canvasViewportSize';
 
 /**
  * E2E viewport preconditions are local to the canvas, and the renderer surface

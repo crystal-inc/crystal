@@ -1,6 +1,9 @@
 import { nodeSceneTargets } from '@repo/engine/scene';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { getCurrentDoc, subscribeCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import {
+  getCurrentDoc,
+  subscribeCurrentDoc,
+} from '@/features/editor/core/engine/currentDoc';
 import {
   getCurrentLocalScene,
   subscribeCurrentLocalScene,
@@ -16,39 +19,60 @@ import { OPEN_OVERLAY_SELECTOR } from '@/shared/overlays/openOverlay';
 import { isKey } from '@/shared/utils/keyboard';
 import { isInputOwnedEvent } from '@repo/shared';
 import { createDismissals } from '../accept/dismissals';
-import { AUTOCOMPLETE_ACTION_LABEL, createEditHistoryBuffer } from '../editHistory/editHistoryBuffer';
+import {
+  AUTOCOMPLETE_ACTION_LABEL,
+  createEditHistoryBuffer,
+} from '../editHistory/editHistoryBuffer';
 import { createPatchPreview } from '../preview/patchPreview';
 import { acquireProjection } from '../projection/docProjection';
 import { createAutocompleteSession, type AutocompleteSession } from './session';
-import { getAutocompleteTransport, type AutocompleteTransport } from './transport';
+import {
+  getAutocompleteTransport,
+  type AutocompleteTransport,
+} from './transport';
 
 /** How long a gesture (pointer, text edit, tool switch, foreign preview) must be over before asking. */
 const SETTLE_MS = 120;
 
 /** Resolved per call, so a fixture installed after mount (E2E) is honoured. */
 const currentTransport: AutocompleteTransport = {
-  complete: (input, signal) => getAutocompleteTransport().complete(input, signal),
+  complete: (input, signal) =>
+    getAutocompleteTransport().complete(input, signal),
   report: (input) => getAutocompleteTransport().report(input),
 };
 
 /** One mounted editor session owns subscriptions, keyboard priority and request authority. */
-export function installCanvasAutocomplete(doc: WorkspaceDoc): { session: AutocompleteSession; dispose(): void } {
+export function installCanvasAutocomplete(doc: WorkspaceDoc): {
+  session: AutocompleteSession;
+  dispose(): void;
+} {
   const projectionHandle = acquireProjection(doc);
-  const editHistory = createEditHistoryBuffer({ doc, projection: projectionHandle.projection });
+  const editHistory = createEditHistoryBuffer({
+    doc,
+    projection: projectionHandle.projection,
+  });
   const preview = createPatchPreview(getCurrentLocalScene);
   const dismissals = createDismissals();
   let pointerActive = false;
   let settling = false;
   let settlement: ReturnType<typeof setTimeout> | undefined;
 
-  const enabled = () => useCanvasPreferencesStore.getState().autocomplete === 'on';
+  const enabled = () =>
+    useCanvasPreferencesStore.getState().autocomplete === 'on';
   const canEdit = () =>
     getCurrentDoc() === doc &&
     useToolStore.getState().activeTool === 'move' &&
     !useEditingStore.getState().nodeId &&
     !useSelectionStore.getState().editingPathId;
-  const canSuggest = () => enabled() && canEdit() && !pointerActive && !settling && preview.isAvailable();
-  const focusIds = () => [...sceneSelectionNodeIds(useSelectionStore.getState().selection)];
+  const canSuggest = () =>
+    enabled() &&
+    canEdit() &&
+    !pointerActive &&
+    !settling &&
+    preview.isAvailable();
+  const focusIds = () => [
+    ...sceneSelectionNodeIds(useSelectionStore.getState().selection),
+  ];
 
   const session = createAutocompleteSession({
     doc,
@@ -60,9 +84,11 @@ export function installCanvasAutocomplete(doc: WorkspaceDoc): { session: Autocom
     getPageId: () => useActivePageStore.getState().activePageId,
     getFocusIds: focusIds,
     canSuggest,
-    propagationEnabled: () => useCanvasPreferencesStore.getState().autocompletePropagation,
+    propagationEnabled: () =>
+      useCanvasPreferencesStore.getState().autocompletePropagation,
     // Focus follows the accepted nodes, so the follow-up request continues from them.
-    onApplied: (createdIds) => useSelectionStore.getState().setSelection(nodeSceneTargets(createdIds)),
+    onApplied: (createdIds) =>
+      useSelectionStore.getState().setSelection(nodeSceneTargets(createdIds)),
   });
 
   const settle = () => {
@@ -92,7 +118,11 @@ export function installCanvasAutocomplete(doc: WorkspaceDoc): { session: Autocom
 
   const cleanups: (() => void)[] = [
     observeWorkspaceActions(doc, (event) => {
-      if (event.phase !== 'committed' || event.label === AUTOCOMPLETE_ACTION_LABEL) return;
+      if (
+        event.phase !== 'committed' ||
+        event.label === AUTOCOMPLETE_ACTION_LABEL
+      )
+        return;
       if (pointerActive) return; // the settle after pointerup schedules it
       session.schedule({ kind: 'action' });
     }),
@@ -101,7 +131,12 @@ export function installCanvasAutocomplete(doc: WorkspaceDoc): { session: Autocom
     // document under the ghost; Tab would refuse it as stale, so it must not stay on screen.
     projectionHandle.projection.subscribe(() => {
       const { status, suggestion } = session.getSnapshot();
-      if (status === 'ready' && suggestion && suggestion.revision !== projectionHandle.projection.revision) session.invalidate();
+      if (
+        status === 'ready' &&
+        suggestion &&
+        suggestion.revision !== projectionHandle.projection.revision
+      )
+        session.invalidate();
     }),
     useActivePageStore.subscribe((state, previous) => {
       if (state.activePageId !== previous.activePageId) stop();
@@ -113,7 +148,8 @@ export function installCanvasAutocomplete(doc: WorkspaceDoc): { session: Autocom
       }
       if (state.selection !== previous.selection) {
         session.invalidate();
-        if (focusIds().length > 0 && canSuggest()) session.schedule({ kind: 'selection' });
+        if (focusIds().length > 0 && canSuggest())
+          session.schedule({ kind: 'selection' });
       }
     }),
     useEditingStore.subscribe((state, previous) => {
@@ -122,12 +158,20 @@ export function installCanvasAutocomplete(doc: WorkspaceDoc): { session: Autocom
       if (!state.nodeId) settle();
     }),
     useToolStore.subscribe((state, previous) => {
-      if (state.activeTool === previous.activeTool && state.pendingDrop === previous.pendingDrop) return;
+      if (
+        state.activeTool === previous.activeTool &&
+        state.pendingDrop === previous.pendingDrop
+      )
+        return;
       session.invalidate();
       if (state.activeTool === 'move') settle();
     }),
     useCanvasPreferencesStore.subscribe((state, previous) => {
-      if (state.autocomplete !== previous.autocomplete && state.autocomplete === 'off') session.invalidate();
+      if (
+        state.autocomplete !== previous.autocomplete &&
+        state.autocomplete === 'off'
+      )
+        session.invalidate();
     }),
   ];
 
@@ -167,7 +211,9 @@ export function installCanvasAutocomplete(doc: WorkspaceDoc): { session: Autocom
       event.metaKey ||
       event.ctrlKey ||
       event.altKey ||
-      active?.closest('button, a, [role="button"], [role="dialog"], [role="menu"]') ||
+      active?.closest(
+        'button, a, [role="button"], [role="dialog"], [role="menu"]',
+      ) ||
       // Nonmodal panels (devtools, plugins) may stay open while the canvas owns focus.
       document.querySelector(OPEN_OVERLAY_SELECTOR)
     )

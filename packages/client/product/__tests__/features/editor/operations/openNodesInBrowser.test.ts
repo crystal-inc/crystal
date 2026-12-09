@@ -153,7 +153,9 @@ describe('Open in browser', () => {
       dom.window.document.querySelector<HTMLInputElement>('#preview-width')
         ?.value,
     ).toBe('1900');
-    expect(dom.window.document.querySelector('iframe')?.srcdoc).toContain('width:1900px;height:1200px');
+    expect(dom.window.document.querySelector('iframe')?.srcdoc).toContain(
+      'width:1900px;height:1200px',
+    );
     dom.window.close();
   });
   it('exports document image paints and exact stored source fonts', async () => {

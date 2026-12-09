@@ -27,10 +27,7 @@ async function renderChild(
   { locked = false }: { locked?: boolean } = {},
 ) {
   const utils = await renderWithDoc(
-    <PropertyPanelSelectionHarness
-      ids={['child']}
-      component={LayoutSection}
-    />,
+    <PropertyPanelSelectionHarness ids={['child']} component={LayoutSection} />,
     {
       setup: (doc) => {
         const graph = attachLiveTestScene(doc).sceneGraph;
@@ -102,7 +99,9 @@ describe('Layout section — min/max size limits on a layout child', () => {
   it('reveals the four size limits, then writes a typed max width to the child', async () => {
     const { user, readChild } = await renderChild();
     expect(screen.queryByLabelText('Max width')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Toggle size limits' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Toggle size limits' }),
+    );
 
     expect(screen.getByLabelText('Min width')).toBeTruthy();
     expect(screen.getByLabelText('Max height')).toBeTruthy();

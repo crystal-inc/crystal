@@ -12,7 +12,10 @@ import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { attachSelectionPruning } from '@/features/editor/core/workspace/selectionPruning';
 
 afterEach(() => {
-  useSelectionStore.setState({ selection: createSceneSelection(), hoveredTarget: null });
+  useSelectionStore.setState({
+    selection: createSceneSelection(),
+    hoveredTarget: null,
+  });
 });
 
 it('does not scan a large ordinary selection on an unrelated transform write', () => {
@@ -21,7 +24,10 @@ it('does not scan a large ordinary selection on an unrelated transform write', (
   graph.addNode({ ...createTestNode('frame'), id: 'parent' });
   graph.batchUpdate(() => {
     for (let index = 0; index < count; index += 1) {
-      graph.addNode({ ...createTestNode('rect'), id: `node-${index}` }, 'parent');
+      graph.addNode(
+        { ...createTestNode('rect'), id: `node-${index}` },
+        'parent',
+      );
     }
   });
   useSelectionStore.setState({
@@ -46,7 +52,9 @@ it('does not scan a large ordinary selection on an unrelated transform write', (
   // The non-transform reconciliation checks each ordinary node once, without
   // following its parent chain or constructing world geometry.
   expect(getNode).toHaveBeenCalledTimes(count);
-  expect(sceneSelectionTargets(useSelectionStore.getState().selection)).toHaveLength(count);
+  expect(
+    sceneSelectionTargets(useSelectionStore.getState().selection),
+  ).toHaveLength(count);
   unsubscribe();
   getNode.mockRestore();
 });

@@ -11,19 +11,36 @@ import { createStandaloneSceneGraph } from '../../src/testing';
 describe('corner radius Yjs round-trip', () => {
   it('round-trips uniform and per-corner tags without collapsing mode identity', () => {
     const graph = createStandaloneSceneGraph();
-    const uniform = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 }, cornerRadius: { cornerRadius: uniformValue(8) } });
+    const uniform = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      cornerRadius: { cornerRadius: uniformValue(8) },
+    });
     const perCorner = createNode('rect', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
       cornerRadius: {
-        cornerRadius: perCornerValue({ topLeft: 4, topRight: 4, bottomRight: 4, bottomLeft: 4 }),
+        cornerRadius: perCornerValue({
+          topLeft: 4,
+          topRight: 4,
+          bottomRight: 4,
+          bottomLeft: 4,
+        }),
       },
     });
     graph.addNode(uniform);
     graph.addNode(perCorner);
 
-    expect(graph.getNode(uniform.id)?.components.cornerRadius?.cornerRadius).toEqual(uniformValue(8));
-    expect(graph.getNode(perCorner.id)?.components.cornerRadius?.cornerRadius).toEqual(
-      perCornerValue({ topLeft: 4, topRight: 4, bottomRight: 4, bottomLeft: 4 }),
+    expect(
+      graph.getNode(uniform.id)?.components.cornerRadius?.cornerRadius,
+    ).toEqual(uniformValue(8));
+    expect(
+      graph.getNode(perCorner.id)?.components.cornerRadius?.cornerRadius,
+    ).toEqual(
+      perCornerValue({
+        topLeft: 4,
+        topRight: 4,
+        bottomRight: 4,
+        bottomLeft: 4,
+      }),
     );
   });
 });
@@ -50,9 +67,24 @@ describe('corner radius persisted schema', () => {
     { kind: 'uniform', value: Number.POSITIVE_INFINITY },
     { kind: 'uniform', value: 1, extra: true },
     { kind: 'per-corner', values: { topLeft: 1, topRight: 2, bottomRight: 3 } },
-    { kind: 'per-corner', values: { topLeft: 1, topRight: 2, bottomRight: 3, bottomLeft: -1 } },
-    { kind: 'per-corner', values: { topLeft: 1, topRight: 2, bottomRight: 3, bottomLeft: Infinity } },
-    { kind: 'per-corner', values: { topLeft: 1, topRight: 2, bottomRight: 3, bottomLeft: 4, extra: 5 } },
+    {
+      kind: 'per-corner',
+      values: { topLeft: 1, topRight: 2, bottomRight: 3, bottomLeft: -1 },
+    },
+    {
+      kind: 'per-corner',
+      values: { topLeft: 1, topRight: 2, bottomRight: 3, bottomLeft: Infinity },
+    },
+    {
+      kind: 'per-corner',
+      values: {
+        topLeft: 1,
+        topRight: 2,
+        bottomRight: 3,
+        bottomLeft: 4,
+        extra: 5,
+      },
+    },
   ])('rejects malformed persisted value %#', (raw) => {
     expect(malformedShadow(raw)).toThrow(SceneSchemaError);
   });

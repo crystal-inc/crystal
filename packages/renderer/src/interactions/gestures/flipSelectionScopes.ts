@@ -42,9 +42,7 @@ export function flipSelectionScopes(
     const reflectLocal = concatAffine(
       translateAffine(centre.x, centre.y),
       concatAffine(
-        axis === 'horizontal'
-          ? scaleAffine(-1, 1)
-          : scaleAffine(1, -1),
+        axis === 'horizontal' ? scaleAffine(-1, 1) : scaleAffine(1, -1),
         translateAffine(-centre.x, -centre.y),
       ),
     );
@@ -64,8 +62,8 @@ export function flipSelectionScopes(
   }
   if (
     updates.size !== expectedIds.size ||
-    [...updates].some(([id, patch]) =>
-      !expectedIds.has(id) || !isValidPatch(patch)
+    [...updates].some(
+      ([id, patch]) => !expectedIds.has(id) || !isValidPatch(patch),
     )
   ) {
     return null;
@@ -82,8 +80,11 @@ function isValidPatch(patch: Partial<TransformComponent>): boolean {
     patch.rotation,
   ];
   return (
-    finiteFields.every((value) => value === undefined || Number.isFinite(value)) &&
+    finiteFields.every(
+      (value) => value === undefined || Number.isFinite(value),
+    ) &&
     (patch.skew === undefined || Number.isFinite(patch.skew)) &&
-    (patch.flipHorizontal === undefined || typeof patch.flipHorizontal === 'boolean')
+    (patch.flipHorizontal === undefined ||
+      typeof patch.flipHorizontal === 'boolean')
   );
 }

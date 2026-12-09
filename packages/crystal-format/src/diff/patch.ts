@@ -1,6 +1,14 @@
 import type { TokenSetStatus } from '@repo/engine/tokens';
 import type { ProgramDefinition } from '@repo/paint';
-import type { CrystalAttrs, CrystalNode, CrystalTextDoc, CrystalThemeGroup, CrystalToken, CrystalTokenSet, CrystalPageRole } from '../model/types';
+import type {
+  CrystalAttrs,
+  CrystalNode,
+  CrystalTextDoc,
+  CrystalThemeGroup,
+  CrystalToken,
+  CrystalTokenSet,
+  CrystalPageRole,
+} from '../model/types';
 
 /**
  * `diff` emits ops in this order, and `applyPatchToModel` / `applyPatch` rely on it:
@@ -32,24 +40,82 @@ import type { CrystalAttrs, CrystalNode, CrystalTextDoc, CrystalThemeGroup, Crys
  */
 export type CrystalPatchOp =
   | { readonly op: 'baseFontSize'; readonly value: number }
-  | { readonly op: 'page'; readonly action: 'add'; readonly id: string; readonly name: string; readonly index: number; readonly role?: CrystalPageRole }
+  | {
+      readonly op: 'page';
+      readonly action: 'add';
+      readonly id: string;
+      readonly name: string;
+      readonly index: number;
+      readonly role?: CrystalPageRole;
+    }
   | { readonly op: 'page'; readonly action: 'remove'; readonly id: string }
-  | { readonly op: 'page'; readonly action: 'rename'; readonly id: string; readonly name: string }
+  | {
+      readonly op: 'page';
+      readonly action: 'rename';
+      readonly id: string;
+      readonly name: string;
+    }
   | { readonly op: 'add'; readonly node: CrystalNode; readonly index: number }
   | { readonly op: 'remove'; readonly id: string }
-  | { readonly op: 'set'; readonly id: string; readonly attrs: CrystalAttrs; readonly unset: readonly string[] }
+  | {
+      readonly op: 'set';
+      readonly id: string;
+      readonly attrs: CrystalAttrs;
+      readonly unset: readonly string[];
+    }
   | { readonly op: 'text'; readonly id: string; readonly doc: CrystalTextDoc }
-  | { readonly op: 'move'; readonly id: string; readonly pageId: string; readonly parentId: string | null; readonly index: number }
-  | { readonly op: 'reorder'; readonly pageId: string; readonly parentId: string | null; readonly order: readonly string[] }
-  | { readonly op: 'tokenSet'; readonly action: 'add'; readonly set: CrystalTokenSet; readonly index: number }
+  | {
+      readonly op: 'move';
+      readonly id: string;
+      readonly pageId: string;
+      readonly parentId: string | null;
+      readonly index: number;
+    }
+  | {
+      readonly op: 'reorder';
+      readonly pageId: string;
+      readonly parentId: string | null;
+      readonly order: readonly string[];
+    }
+  | {
+      readonly op: 'tokenSet';
+      readonly action: 'add';
+      readonly set: CrystalTokenSet;
+      readonly index: number;
+    }
   | { readonly op: 'tokenSet'; readonly action: 'remove'; readonly id: string }
-  | { readonly op: 'tokenSet'; readonly action: 'update'; readonly id: string; readonly name?: string; readonly status?: TokenSetStatus }
-  | { readonly op: 'tokenSet'; readonly action: 'reorder'; readonly order: readonly string[] }
-  | { readonly op: 'token'; readonly action: 'set'; readonly setId: string; readonly token: CrystalToken }
-  | { readonly op: 'token'; readonly action: 'remove'; readonly setId: string; readonly path: string }
+  | {
+      readonly op: 'tokenSet';
+      readonly action: 'update';
+      readonly id: string;
+      readonly name?: string;
+      readonly status?: TokenSetStatus;
+    }
+  | {
+      readonly op: 'tokenSet';
+      readonly action: 'reorder';
+      readonly order: readonly string[];
+    }
+  | {
+      readonly op: 'token';
+      readonly action: 'set';
+      readonly setId: string;
+      readonly token: CrystalToken;
+    }
+  | {
+      readonly op: 'token';
+      readonly action: 'remove';
+      readonly setId: string;
+      readonly path: string;
+    }
   | { readonly op: 'themes'; readonly groups: readonly CrystalThemeGroup[] }
   /** `add` and `update` both carry the whole definition; applying either one upserts it. */
-  | { readonly op: 'program'; readonly action: 'add' | 'update'; readonly id: string; readonly definition: ProgramDefinition }
+  | {
+      readonly op: 'program';
+      readonly action: 'add' | 'update';
+      readonly id: string;
+      readonly definition: ProgramDefinition;
+    }
   | { readonly op: 'program'; readonly action: 'remove'; readonly id: string };
 
 export type CrystalPatch = readonly CrystalPatchOp[];
@@ -57,8 +123,14 @@ export type CrystalPatch = readonly CrystalPatchOp[];
 /** Every node id an op creates, changes, moves or removes (for ownership and conflict bookkeeping). */
 export function opNodeId(op: CrystalPatchOp): string | null {
   switch (op.op) {
-    case 'add': return op.node.id;
-    case 'remove': case 'set': case 'text': case 'move': return op.id;
-    default: return null;
+    case 'add':
+      return op.node.id;
+    case 'remove':
+    case 'set':
+    case 'text':
+    case 'move':
+      return op.id;
+    default:
+      return null;
   }
 }

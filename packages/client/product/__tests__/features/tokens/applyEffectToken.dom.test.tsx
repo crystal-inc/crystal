@@ -210,7 +210,10 @@ it('Apply uses inherited root Effect, Fill and Stroke rows and recognizes the ap
       position: 'inside',
     });
     expect(
-      (graph.getNode(variant.id)!.components.effects!.effects[0]! as BuiltinEffect).radius,
+      (
+        graph.getNode(variant.id)!.components.effects!
+          .effects[0]! as BuiltinEffect
+      ).radius,
     ).toBe(2);
     let repeated;
     await act(async () => {

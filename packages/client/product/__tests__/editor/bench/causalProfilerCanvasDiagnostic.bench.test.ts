@@ -239,7 +239,9 @@ describe('causal profiler canvas diagnostic', () => {
         machineResult.rawSuperblocks.every(
           ({ sweeps }) =>
             sweeps.length === 2 &&
-            sweeps.every(({ cases }) => cases.length === DIAGNOSTIC_SCENE_IDS.length),
+            sweeps.every(
+              ({ cases }) => cases.length === DIAGNOSTIC_SCENE_IDS.length,
+            ),
         ),
       ).toBe(true);
 

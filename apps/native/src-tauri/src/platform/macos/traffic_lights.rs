@@ -66,7 +66,13 @@ fn apply(native: &NSWindow, x: f64, y: f64) {
     };
     let close_frame = close.frame();
     let spacing = miniaturize.frame().origin.x - close_frame.origin.x;
-    let at = placement(x, y, native.frame().size.height, close_frame.size.height, spacing);
+    let at = placement(
+        x,
+        y,
+        native.frame().size.height,
+        close_frame.size.height,
+        spacing,
+    );
 
     let mut container_frame: NSRect = container.frame();
     container_frame.origin.y = at.container_y;
@@ -100,7 +106,9 @@ pub(crate) fn reapply(window: &Window) {
 pub(crate) fn on_window_event(window: &Window, event: &WindowEvent) {
     if matches!(
         event,
-        WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } | WindowEvent::Focused(true)
+        WindowEvent::Resized(_)
+            | WindowEvent::ScaleFactorChanged { .. }
+            | WindowEvent::Focused(true)
     ) {
         reapply(window);
     }

@@ -134,8 +134,10 @@ export function mergeTokenStoreChange(
     existing.path = change.path;
   }
   for (const path of input.changedPaths ?? []) target.changedPaths.add(path);
-  for (const setId of input.changedSetIds ?? []) target.changedSetIds.add(setId);
-  for (const themeId of input.changedTokenThemeIds ?? []) target.changedTokenThemeIds.add(themeId);
+  for (const setId of input.changedSetIds ?? [])
+    target.changedSetIds.add(setId);
+  for (const themeId of input.changedTokenThemeIds ?? [])
+    target.changedTokenThemeIds.add(themeId);
   for (const themeGroupId of input.changedTokenThemeGroupIds ?? [])
     target.changedTokenThemeGroupIds.add(themeGroupId);
   for (const change of input.activeTokenThemeChanges ?? []) {
@@ -151,7 +153,8 @@ export function mergeTokenStoreChange(
     target.changedSetStatusIds.add(setId);
   for (const tokenId of input.previewTokenIds ?? [])
     target.previewTokenIds.add(tokenId);
-  for (const owner of input.previewOwners ?? []) target.previewOwners.add(owner);
+  for (const owner of input.previewOwners ?? [])
+    target.previewOwners.add(owner);
   for (const origin of input.origins ?? []) target.origins.add(origin);
   target.baseFontSizeChanged ||= input.baseFontSizeChanged === true;
   target.resolutionContextChanged ||= input.resolutionContextChanged === true;
@@ -179,15 +182,21 @@ export function materializeTokenStoreChange(
           ...(change.previousSetId === undefined
             ? {}
             : { previousSetId: change.previousSetId }),
-          ...(change.previousPath === undefined ? {} : { previousPath: change.previousPath }),
+          ...(change.previousPath === undefined
+            ? {}
+            : { previousPath: change.previousPath }),
           ...(change.setId === undefined ? {} : { setId: change.setId }),
           ...(change.path === undefined ? {} : { path: change.path }),
         }),
       ];
     });
-  const changedPaths = Object.freeze([...source.changedPaths].sort(compareCodeUnits));
+  const changedPaths = Object.freeze(
+    [...source.changedPaths].sort(compareCodeUnits),
+  );
   const activeTokenThemeChanges = [...source.activeTokenThemeChanges.values()]
-    .sort((left, right) => compareCodeUnits(left.themeGroupId, right.themeGroupId))
+    .sort((left, right) =>
+      compareCodeUnits(left.themeGroupId, right.themeGroupId),
+    )
     .flatMap((change): ActiveTokenThemeChange[] => {
       if (!change.hadPrevious && !change.hasCurrent) return [];
       return [
@@ -206,8 +215,12 @@ export function materializeTokenStoreChange(
     tokenChanges: Object.freeze(tokenChanges),
     changedPaths,
     affectedPaths: Object.freeze([...affectedPathsFor(changedPaths)]),
-    changedSetIds: Object.freeze([...source.changedSetIds].sort(compareCodeUnits)),
-    changedTokenThemeIds: Object.freeze([...source.changedTokenThemeIds].sort(compareCodeUnits)),
+    changedSetIds: Object.freeze(
+      [...source.changedSetIds].sort(compareCodeUnits),
+    ),
+    changedTokenThemeIds: Object.freeze(
+      [...source.changedTokenThemeIds].sort(compareCodeUnits),
+    ),
     changedTokenThemeGroupIds: Object.freeze(
       [...source.changedTokenThemeGroupIds].sort(compareCodeUnits),
     ),

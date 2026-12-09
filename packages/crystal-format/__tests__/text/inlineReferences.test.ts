@@ -24,7 +24,12 @@ const stroke = {
 
 describe('inline property references', () => {
   it('reuses concrete attributes when no shorthand needs lowering', () => {
-    const attrs = { name: '{plain name}', x: 10, fill: [fill], bind: { 'transform:x': { source: '{space.x}' } } };
+    const attrs = {
+      name: '{plain name}',
+      x: 10,
+      fill: [fill],
+      bind: { 'transform:x': { source: '{space.x}' } },
+    };
     expect(lowerInlineReferences(attrs).attrs).toBe(attrs);
   });
 
@@ -297,7 +302,9 @@ describe('inline property references', () => {
   });
 });
 
-
 it('preserves legacy dollar-prefixed literals outside explicit sources', () => {
-  expect(lowerInlineReferences({ name: '$Card', src: '$asset' })).toEqual({ attrs: { name: '$Card', src: '$asset' }, errors: [] });
+  expect(lowerInlineReferences({ name: '$Card', src: '$asset' })).toEqual({
+    attrs: { name: '$Card', src: '$asset' },
+    errors: [],
+  });
 });

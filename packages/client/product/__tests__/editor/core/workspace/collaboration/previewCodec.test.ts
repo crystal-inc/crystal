@@ -21,7 +21,10 @@ describe('authored collaboration preview codec', () => {
     const preview = (count: number) => ({
       previewId: 'p',
       overrides: new Map(
-        Array.from({ length: count }, (_, i) => [`n${i}`, { appearance: { opacity: 0.5 } }]),
+        Array.from({ length: count }, (_, i) => [
+          `n${i}`,
+          { appearance: { opacity: 0.5 } },
+        ]),
       ),
       ghosts: [],
       hiddenNodeIds: [],
@@ -30,12 +33,17 @@ describe('authored collaboration preview codec', () => {
     });
     let refused: unknown;
     try {
-      encodeAuthoredPreview(preview(MAX_COLLABORATION_PREVIEW_ENTRIES + 1) as never, 1);
+      encodeAuthoredPreview(
+        preview(MAX_COLLABORATION_PREVIEW_ENTRIES + 1) as never,
+        1,
+      );
     } catch (error) {
       refused = error;
     }
     expect(isPreviewOverEntryLimit(refused)).toBe(true);
-    expect(isPreviewOverEntryLimit(new Error('UNSERIALIZABLE_AUTHORED_PREVIEW'))).toBe(false);
+    expect(
+      isPreviewOverEntryLimit(new Error('UNSERIALIZABLE_AUTHORED_PREVIEW')),
+    ).toBe(false);
   });
 
   it('retains sparse property patches and validates their effective shape', () => {

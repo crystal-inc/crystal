@@ -55,7 +55,9 @@ function setup() {
   graph.addNode(root, null);
   for (let i = 0; i < 60; i += 1)
     graph.addNode(
-      createNode('rect', { transform: { x: i * 5, y: 10, width: 4, height: 4 } }),
+      createNode('rect', {
+        transform: { x: i * 5, y: 10, width: 4, height: 4 },
+      }),
       root.id,
     );
   const everywhere = { x: -1000, y: -1000, width: 3000, height: 3000 };
@@ -64,7 +66,8 @@ function setup() {
 
 describe('staged landing consumers', () => {
   it('keeps a landing out of the spatial index until it is revealed', () => {
-    const { harness, spatialIndex, root, existing, everywhere, system } = setup();
+    const { harness, spatialIndex, root, existing, everywhere, system } =
+      setup();
     harness.frame();
     harness.frame();
     harness.frame();

@@ -23,7 +23,9 @@ export function nativeInvokeDiagnostics(
     // Keep the development overlay alive between recordings. A trace start/stop
     // swaps this token, so an invocation crossing that boundary is rejected by
     // NativeInvokeQueue rather than attributed to the wrong session.
-    recordingToken: () => recorder?.recordingToken() ?? (liveRecordingToken ? liveRecordingToken() : idleToken),
+    recordingToken: () =>
+      recorder?.recordingToken() ??
+      (liveRecordingToken ? liveRecordingToken() : idleToken),
     now: () => performance.now(),
     onTiming: (event) => {
       onLiveTiming?.(event);

@@ -100,7 +100,10 @@ export function useBrowserCaptureActions(
       : undefined;
     publishSource?.(
       created
-        ? { capturePage: (request) => created.capturePage(request), pane: readPane }
+        ? {
+            capturePage: (request) => created.capturePage(request),
+            pane: readPane,
+          }
         : null,
     );
     return () => {

@@ -51,7 +51,8 @@ export function parseStrokeWeight(raw: unknown): StrokeWeight | null {
     const v = r.values;
     if (typeof v !== 'object' || v === null) return null;
     const sides = v as Record<Side, unknown>;
-    if (!SIDE_KEYS.every((side) => isFiniteNonNegative(sides[side]))) return null;
+    if (!SIDE_KEYS.every((side) => isFiniteNonNegative(sides[side])))
+      return null;
     return perSideValue({
       top: sides.top as number,
       right: sides.right as number,

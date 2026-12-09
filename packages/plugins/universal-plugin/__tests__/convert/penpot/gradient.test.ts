@@ -36,10 +36,13 @@ describe('angleToPenpotPoints', () => {
 });
 
 describe('penpotPointsToAngle', () => {
-  it.each([0, 90, 180, 270])('recovers the angle from angleToPenpotPoints(%i)', (a) => {
-    // Round-trip: float noise + 0/360 wrap → tolerant compare to 1 decimal place.
-    expect(penpotPointsToAngle(angleToPenpotPoints(a))).toBeCloseTo(a, 1);
-  });
+  it.each([0, 90, 180, 270])(
+    'recovers the angle from angleToPenpotPoints(%i)',
+    (a) => {
+      // Round-trip: float noise + 0/360 wrap → tolerant compare to 1 decimal place.
+      expect(penpotPointsToAngle(angleToPenpotPoints(a))).toBeCloseTo(a, 1);
+    },
+  );
 
   it('normalizes into [0, 360): 0° round-trips to ~0, not 360', () => {
     expect(penpotPointsToAngle(angleToPenpotPoints(0))).toBeCloseTo(0, 1);
@@ -47,12 +50,17 @@ describe('penpotPointsToAngle', () => {
 
   it('reads a known vertical top→bottom gradient as 180°', () => {
     // The canonical .d.ts example: start (0.5, 0), end (0.5, 1).
-    expect(penpotPointsToAngle({ startX: 0.5, startY: 0, endX: 0.5, endY: 1 })).toBeCloseTo(180, 1);
+    expect(
+      penpotPointsToAngle({ startX: 0.5, startY: 0, endX: 0.5, endY: 1 }),
+    ).toBeCloseTo(180, 1);
   });
 });
 
 describe('gradientTransform ⟺ penpot handles', () => {
-  const expectPointsClose = (a: PenpotGradientPoints, b: PenpotGradientPoints) => {
+  const expectPointsClose = (
+    a: PenpotGradientPoints,
+    b: PenpotGradientPoints,
+  ) => {
     expect(a.startX).toBeCloseTo(b.startX, 5);
     expect(a.startY).toBeCloseTo(b.startY, 5);
     expect(a.endX).toBeCloseTo(b.endX, 5);
@@ -75,7 +83,12 @@ describe('gradientTransform ⟺ penpot handles', () => {
   });
 
   it('the derived transform maps the start handle to u=0 and the end handle to u=1', () => {
-    const p: PenpotGradientPoints = { startX: 0.1, startY: 0.2, endX: 0.8, endY: 0.7 };
+    const p: PenpotGradientPoints = {
+      startX: 0.1,
+      startY: 0.2,
+      endX: 0.8,
+      endY: 0.7,
+    };
     const [a, b, c] = penpotPointsToGradientTransform(p);
     const u = (x: number, y: number) => a * x + b * y + c;
     expect(u(p.startX, p.startY)).toBeCloseTo(0, 5);
@@ -84,7 +97,12 @@ describe('gradientTransform ⟺ penpot handles', () => {
 
   it('degrades a near-singular transform to the box diagonal (never throws) and reports the loss', () => {
     const collapsed = gradientTransformToPenpotPoints([0, 0, 0, 0, 0, 0]);
-    expect(collapsed.points).toEqual({ startX: 0.5, startY: 1, endX: 0.5, endY: 0 });
+    expect(collapsed.points).toEqual({
+      startX: 0.5,
+      startY: 1,
+      endX: 0.5,
+      endY: 0,
+    });
     // A collapsed gradient has no faithful axis — the loss is reported, never silent.
     expect(collapsed.exact).toBe(false);
   });

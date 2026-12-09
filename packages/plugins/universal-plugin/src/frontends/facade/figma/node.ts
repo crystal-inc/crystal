@@ -1,12 +1,25 @@
 /// <reference types="@figma/plugin-typings" />
 import type { Paint as NeutralPaint } from '../../../paint';
 import type { Stroke as NeutralStroke } from '../../../stroke';
-import { type CornerRadius, type NodeId, type ReadableNodeKind, nodeId } from '../../../ir/operation';
-import type { ComponentPropertyValue, Effect, RenderedBounds, RichNodeSnapshot } from '../../../ir/read';
+import {
+  type CornerRadius,
+  type NodeId,
+  type ReadableNodeKind,
+  nodeId,
+} from '../../../ir/operation';
+import type {
+  ComponentPropertyValue,
+  Effect,
+  RenderedBounds,
+  RichNodeSnapshot,
+} from '../../../ir/read';
 import type { ExportNodeOptions, PluginExport } from '../../session/types';
 import type { StagedAll } from '../../universal/recorder';
 import { figmaConverter } from '../../../convert/figma';
-import { figmaConstraintToNeutral, neutralConstraintToFigma } from '../../../convert/figma';
+import {
+  figmaConstraintToNeutral,
+  neutralConstraintToFigma,
+} from '../../../convert/figma';
 import { makeStrictProxy } from '../unimplemented';
 import { Unavailable } from '../../../errors';
 import { assertExportTargetSupported } from '../../runtime/export';
@@ -22,14 +35,21 @@ export type FigmaExportSettings = ExportSettings | ExportSettingsSVGString;
  * {@link Unavailable}. Omitted settings = figma's
  * default (`PNG` at 1×, `contentsOnly` true).
  */
-export function mapFigmaExportSettings(settings?: FigmaExportSettings): ExportNodeOptions {
+export function mapFigmaExportSettings(
+  settings?: FigmaExportSettings,
+): ExportNodeOptions {
   if (!settings) return { format: 'png', scale: 1, contentsOnly: true };
   const contentsOnly = settings.contentsOnly ?? true;
   switch (settings.format) {
     case 'PNG':
     case 'JPG': {
-      const scale = settings.constraint?.type === 'SCALE' ? settings.constraint.value : 1;
-      return { format: settings.format === 'PNG' ? 'png' : 'jpg', scale, contentsOnly };
+      const scale =
+        settings.constraint?.type === 'SCALE' ? settings.constraint.value : 1;
+      return {
+        format: settings.format === 'PNG' ? 'png' : 'jpg',
+        scale,
+        contentsOnly,
+      };
     }
     case 'SVG':
     case 'SVG_STRING':
@@ -64,7 +84,11 @@ const FIGMA_TYPE: Record<ReadableNodeKind, string | null> = {
 function figmaType(kind: ReadableNodeKind): string {
   const type = FIGMA_TYPE[kind];
   if (type !== null) return type;
-  throw new Unavailable('node.type', 'figma', `crystal node kind "${kind}" has no faithful Figma SceneNode type`);
+  throw new Unavailable(
+    'node.type',
+    'figma',
+    `crystal node kind "${kind}" has no faithful Figma SceneNode type`,
+  );
 }
 
 /**
@@ -219,7 +243,9 @@ export function figmaNodeProxy(
     get cornerRadius(): CornerRadius {
       // A rich run reads the REAL corner off the existing node; the recorder path
       // reads the bounded write buffer.
-      return richCtx && !staged.isStaged('cornerRadius') ? richCtx.rich.cornerRadius : staged.cornerRadius;
+      return richCtx && !staged.isStaged('cornerRadius')
+        ? richCtx.rich.cornerRadius
+        : staged.cornerRadius;
     },
     set cornerRadius(v: CornerRadius) {
       staged.cornerRadius = v;
@@ -237,7 +263,9 @@ export function figmaNodeProxy(
       };
     },
     get fills(): readonly NeutralPaint[] {
-      return richCtx && !staged.isStaged('fills') ? richCtx.rich.fills : staged.fills;
+      return richCtx && !staged.isStaged('fills')
+        ? richCtx.rich.fills
+        : staged.fills;
     },
     set fills(paints: readonly Paint[]) {
       staged.fills = paints.map((p) => figmaConverter.paintToNeutral(p));
@@ -258,7 +286,8 @@ export function figmaNodeProxy(
     setProperties(values: Record<string, string | boolean>): void {
       // figma's setProperties writes many at once; the neutral op is per-property,
       // so fan the record out into one `set-component-property` op per entry.
-      for (const [defId, value] of Object.entries(values)) staged.setComponentProperty(defId, value);
+      for (const [defId, value] of Object.entries(values))
+        staged.setComponentProperty(defId, value);
     },
     setPluginData(key: string, value: string): void {
       staged.setPrivatePluginData(key, value);
@@ -269,13 +298,20 @@ export function figmaNodeProxy(
   };
 
   if (kind !== undefined) {
-    Object.defineProperty(impl, 'type', { get: () => figmaType(kind), enumerable: true });
+    Object.defineProperty(impl, 'type', {
+      get: () => figmaType(kind),
+      enumerable: true,
+    });
   }
 
   if (staged.kind === 'text') {
     Object.defineProperty(impl, 'characters', {
       get: () => {
-        if (staged.isStaged('characters') || richCtx?.rich.characters === undefined) return staged.characters ?? '';
+        if (
+          staged.isStaged('characters') ||
+          richCtx?.rich.characters === undefined
+        )
+          return staged.characters ?? '';
         return richCtx.rich.characters;
       },
       set: (value: string) => {
@@ -290,17 +326,27 @@ export function figmaNodeProxy(
   // for the recorder path — never a silent `undefined`.
   if (richCtx !== undefined) {
     const { rich, resolve } = richCtx;
-    Object.defineProperty(impl, 'strokes', { get: () => rich.strokes, enumerable: true });
-    Object.defineProperty(impl, 'effects', { get: () => rich.effects, enumerable: true });
+    Object.defineProperty(impl, 'strokes', {
+      get: () => rich.strokes,
+      enumerable: true,
+    });
+    Object.defineProperty(impl, 'effects', {
+      get: () => rich.effects,
+      enumerable: true,
+    });
     Object.defineProperty(impl, 'children', {
-      get: () => rich.childrenIds.map(resolve).filter((n): n is FigmaNode => n !== null),
+      get: () =>
+        rich.childrenIds.map(resolve).filter((n): n is FigmaNode => n !== null),
       enumerable: true,
     });
     Object.defineProperty(impl, 'parent', {
       get: () => (rich.parentId === null ? null : resolve(rich.parentId)),
       enumerable: true,
     });
-    Object.defineProperty(impl, 'absoluteBoundingBox', { get: () => rich.renderedBounds ?? null, enumerable: true });
+    Object.defineProperty(impl, 'absoluteBoundingBox', {
+      get: () => rich.renderedBounds ?? null,
+      enumerable: true,
+    });
     // `variantProperties` / `componentProperties` exist ONLY on a variant / instance
     // node — a plain node reaching for either throws `Unimplemented`, matching figma
     // (a rectangle has no `.componentProperties`). Absent → the strict proxy throws.
@@ -324,7 +370,10 @@ export function figmaNodeProxy(
             const previous = values[key];
             values[key] = previous
               ? { ...previous, value }
-              : { type: typeof value === 'boolean' ? 'boolean' : 'text', value };
+              : {
+                  type: typeof value === 'boolean' ? 'boolean' : 'text',
+                  value,
+                };
           }
           return values;
         },
@@ -340,7 +389,9 @@ export function figmaNodeProxy(
     // `async` so an unmappable host-only format from the mapper
     // surfaces as a REJECTED promise, matching figma's async `exportAsync`.
     Object.defineProperty(impl, 'exportAsync', {
-      value: async (settings?: FigmaExportSettings): Promise<Uint8Array | string> => {
+      value: async (
+        settings?: FigmaExportSettings,
+      ): Promise<Uint8Array | string> => {
         const options = mapFigmaExportSettings(settings);
         assertExportTargetSupported(kind, options.format, 'figma');
         return exportCap.exportNode(String(staged.ref), options);

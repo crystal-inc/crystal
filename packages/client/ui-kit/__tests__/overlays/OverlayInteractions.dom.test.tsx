@@ -107,10 +107,7 @@ function NestedHarness({
             setOpen(false);
           }}
         >
-          <Nested
-            disabled={disabled}
-            onClose={() => onCloseRequest('child')}
-          />
+          <Nested disabled={disabled} onClose={() => onCloseRequest('child')} />
         </Panel>
       )}
     </>

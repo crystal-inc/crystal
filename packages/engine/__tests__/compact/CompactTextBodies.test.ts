@@ -21,7 +21,15 @@ describe('CompactTextBodies — building a body', () => {
   it('names each body document instead of minting a random guid', () => {
     const { store, updates } = bodies();
     updates.set('t1', [
-      initialTextBodyUpdate({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Hi' }] }] }, 3),
+      initialTextBodyUpdate(
+        {
+          type: 'doc',
+          content: [
+            { type: 'paragraph', content: [{ type: 'text', text: 'Hi' }] },
+          ],
+        },
+        3,
+      ),
     ]);
     const doc = store.bodyDoc('t1');
     expect(doc.guid).not.toMatch(UUID);

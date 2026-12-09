@@ -45,7 +45,9 @@ const host = vi.hoisted(() => ({
   localAi: undefined as
     | Pick<LocalAiHost, 'prepareProvider' | 'connectProvider'>
     | undefined,
-  mcp: undefined as { relayOrigin: string; clientSetup: McpClientSetupHost } | undefined,
+  mcp: undefined as
+    | { relayOrigin: string; clientSetup: McpClientSetupHost }
+    | undefined,
 }));
 vi.mock('@/platform/clientHostRegistry', () => ({ getClientHost: () => host }));
 
@@ -269,9 +271,7 @@ describe('in-editor onboarding', () => {
       const { user } = setup();
       await user.click(await screen.findByRole('radio', { name: /Founder/ }));
       await user.click(screen.getByRole('button', { name: 'Continue' }));
-      await user.click(
-        await screen.findByRole('radio', { name: /Reddit/ }),
-      );
+      await user.click(await screen.findByRole('radio', { name: /Reddit/ }));
       await user.click(screen.getByRole('button', { name: 'Continue' }));
       await screen.findByRole('heading', { name: 'Connect agents' });
       expect(transport.complete).not.toHaveBeenCalled();
@@ -504,7 +504,8 @@ function deviceHost(choice: McpSetupChoice | null = null) {
       entry: {
         name: 'crystal',
         url: 'http://127.0.0.1:23589/mcp',
-        command: '/Applications/Crystal.app/Contents/Resources/local-ai/bin/node',
+        command:
+          '/Applications/Crystal.app/Contents/Resources/local-ai/bin/node',
         args: [
           '/Applications/Crystal.app/Contents/Resources/local-ai/mcp.mjs',
           '--stdio',
@@ -513,20 +514,58 @@ function deviceHost(choice: McpSetupChoice | null = null) {
         ],
       },
       clients: [
-        { client: 'claude-code' as const, installed: true, status: 'absent' as const, via: ['Conductor', 'T3 Code'] },
-        { client: 'codex' as const, installed: true, status: 'configured' as const, via: [] },
-        { client: 'cursor' as const, installed: true, status: 'conflict' as const, via: [] },
-        { client: 'claude-desktop' as const, installed: false, status: 'absent' as const, via: [] },
-        { client: 'vscode' as const, installed: false, status: 'absent' as const, via: [] },
-        { client: 'gemini' as const, installed: true, status: 'absent' as const, via: [] },
-        { client: 'windsurf' as const, installed: false, status: 'absent' as const, via: [] },
+        {
+          client: 'claude-code' as const,
+          installed: true,
+          status: 'absent' as const,
+          via: ['Conductor', 'T3 Code'],
+        },
+        {
+          client: 'codex' as const,
+          installed: true,
+          status: 'configured' as const,
+          via: [],
+        },
+        {
+          client: 'cursor' as const,
+          installed: true,
+          status: 'conflict' as const,
+          via: [],
+        },
+        {
+          client: 'claude-desktop' as const,
+          installed: false,
+          status: 'absent' as const,
+          via: [],
+        },
+        {
+          client: 'vscode' as const,
+          installed: false,
+          status: 'absent' as const,
+          via: [],
+        },
+        {
+          client: 'gemini' as const,
+          installed: true,
+          status: 'absent' as const,
+          via: [],
+        },
+        {
+          client: 'windsurf' as const,
+          installed: false,
+          status: 'absent' as const,
+          via: [],
+        },
       ],
     })),
     apply: vi.fn(async (next: McpSetupChoice) => {
       recorded.push(next);
       choice = next;
       return next.mode === 'automatic'
-        ? next.clients.map((client) => ({ client, status: 'configured' as const }))
+        ? next.clients.map((client) => ({
+            client,
+            status: 'configured' as const,
+          }))
         : [];
     }),
   };
@@ -549,8 +588,12 @@ describe('device agent setup', () => {
       { name: 'Claude Code, Also in Conductor and T3 Code' },
       SEARCH,
     );
-    const codex = screen.getByRole('checkbox', { name: /Codex, Already added/ });
-    const cursor = screen.getByRole('checkbox', { name: /Grok Build, Has another/ });
+    const codex = screen.getByRole('checkbox', {
+      name: /Codex, Already added/,
+    });
+    const cursor = screen.getByRole('checkbox', {
+      name: /Grok Build, Has another/,
+    });
     const gemini = screen.getByRole('checkbox', { name: /Gemini CLI/ });
     // Found apps are ticked; one holding another server is offered but never ticked.
     expect(claude.getAttribute('aria-checked')).toBe('true');
@@ -566,7 +609,9 @@ describe('device agent setup', () => {
     expect(await screen.findByText('Added')).toBeTruthy();
     expect(recorded).toEqual([{ mode: 'automatic', clients: ['claude-code'] }]);
     await user.click(screen.getByRole('button', { name: 'Start designing' }));
-    await waitFor(() => expect(screen.queryByRole('heading', { name: AGENTS })).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByRole('heading', { name: AGENTS })).toBeNull(),
+    );
     expect(screen.getByText('Crystal product')).toBeTruthy();
     // A recorded choice is not overwritten by "later", and the account was not completed again.
     expect(recorded).toHaveLength(1);
@@ -617,11 +662,18 @@ describe('device agent setup', () => {
     const inspection = await clientSetup.inspect();
     clientSetup.inspect.mockImplementation(async () => ({
       ...inspection,
-      clients: inspection.clients.map((client) => ({ ...client, installed: false })),
+      clients: inspection.clients.map((client) => ({
+        ...client,
+        installed: false,
+      })),
     }));
     const { user } = setup();
     expect(
-      await screen.findByText(/No agent apps on this Mac yet/, undefined, SEARCH),
+      await screen.findByText(
+        /No agent apps on this Mac yet/,
+        undefined,
+        SEARCH,
+      ),
     ).toBeTruthy();
     expect(screen.queryByRole('checkbox')).toBeNull();
     const calls = clientSetup.inspect.mock.calls.length;
@@ -629,7 +681,9 @@ describe('device agent setup', () => {
     await waitFor(() =>
       expect(clientSetup.inspect.mock.calls.length).toBeGreaterThan(calls),
     );
-    await user.click(await screen.findByRole('button', { name: 'Set up manually' }, SEARCH));
+    await user.click(
+      await screen.findByRole('button', { name: 'Set up manually' }, SEARCH),
+    );
     expect(await screen.findByRole('tab', { name: 'Other' })).toBeTruthy();
   });
 
@@ -647,11 +701,17 @@ describe('device agent setup', () => {
       expect(transport.complete).not.toHaveBeenCalled();
       // Past the questions, the same control puts one setup step off at a time.
       const tools = screen.getByRole('toolbar', { name: 'Editor tools' });
-      expect(within(tools).queryByRole('button', { name: 'Skip questions' })).toBeNull();
-      await user.click(within(tools).getByRole('button', { name: 'Set up later' }));
+      expect(
+        within(tools).queryByRole('button', { name: 'Skip questions' }),
+      ).toBeNull();
+      await user.click(
+        within(tools).getByRole('button', { name: 'Set up later' }),
+      );
       await screen.findByRole('heading', { name: AGENTS });
       expect(transport.complete).not.toHaveBeenCalled();
-      await user.click(within(tools).getByRole('button', { name: 'Set up later' }));
+      await user.click(
+        within(tools).getByRole('button', { name: 'Set up later' }),
+      );
       await waitFor(() => expect(transport.complete).toHaveBeenCalledTimes(1));
       expect(transport.complete.mock.calls[0]![0].answers.role).toBe('founder');
     } finally {
@@ -665,23 +725,36 @@ describe('device agent setup', () => {
     const { user } = setup();
     await screen.findByRole('checkbox', { name: /Claude Code/ }, SEARCH);
     await user.click(screen.getByRole('button', { name: 'Set up manually' }));
-    expect(await screen.findByRole('heading', { name: 'Add Crystal yourself' })).toBeTruthy();
-    const command = () => screen.getByRole('tabpanel').querySelector('pre')!.textContent;
+    expect(
+      await screen.findByRole('heading', { name: 'Add Crystal yourself' }),
+    ).toBeTruthy();
+    const command = () =>
+      screen.getByRole('tabpanel').querySelector('pre')!.textContent;
     expect(command()).toBe(
       'claude mcp add --scope user --transport http crystal http://127.0.0.1:23589/mcp',
     );
     await user.click(screen.getByRole('tab', { name: /Codex/ }));
-    expect(command()).toBe('codex mcp add crystal --url http://127.0.0.1:23589/mcp');
+    expect(command()).toBe(
+      'codex mcp add crystal --url http://127.0.0.1:23589/mcp',
+    );
     // Any app not listed: the common config entry.
     await user.click(screen.getByRole('tab', { name: 'Other' }));
     expect(JSON.parse(command()!)).toEqual({
-      mcpServers: { crystal: { type: 'http', url: 'http://127.0.0.1:23589/mcp' } },
+      mcpServers: {
+        crystal: { type: 'http', url: 'http://127.0.0.1:23589/mcp' },
+      },
     });
-    expect(screen.getByRole('tabpanel').querySelectorAll('pre')).toHaveLength(1);
+    expect(screen.getByRole('tabpanel').querySelectorAll('pre')).toHaveLength(
+      1,
+    );
     // Claude's desktop app takes no address in its settings: only the automatic setup reaches it.
     expect(screen.queryByRole('tab', { name: /^Claude$/ })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Done' }));
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Add Crystal yourself' })).toBeNull());
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('heading', { name: 'Add Crystal yourself' }),
+      ).toBeNull(),
+    );
     expect(recorded).toEqual([{ mode: 'manual' }]);
   });
 

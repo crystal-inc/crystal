@@ -64,7 +64,9 @@ const discoveryServices: AgentSessionService[] = [];
 function renderProduct(
   path: string,
   discover?: AgentSessionService['listModels'],
-  createPreviewRenderer?: ReturnType<typeof createTestProductServices>['workspacePreview']['createRenderer'],
+  createPreviewRenderer?: ReturnType<
+    typeof createTestProductServices
+  >['workspacePreview']['createRenderer'],
 ) {
   window.history.replaceState(null, '', path);
   const { catalog } = createFakeWorkspaceCatalog();
@@ -90,7 +92,9 @@ function renderProduct(
           },
           workspacePreview: {
             ...localServices.workspacePreview,
-            ...(createPreviewRenderer && { createRenderer: createPreviewRenderer }),
+            ...(createPreviewRenderer && {
+              createRenderer: createPreviewRenderer,
+            }),
           },
         },
       })}
@@ -260,11 +264,17 @@ describe('ProductApp dashboard routing', () => {
     renderProduct('/', undefined, createPreviewRenderer);
 
     await waitFor(() => expect(createPreviewRenderer).toHaveBeenCalled());
-    const navigation = screen.getByRole('navigation', { name: 'Dashboard navigation' });
+    const navigation = screen.getByRole('navigation', {
+      name: 'Dashboard navigation',
+    });
     expect(screen.queryByText('File previews could not load')).toBeNull();
-    fireEvent.click(within(navigation).getByRole('button', { name: /^Drafts/ }));
+    fireEvent.click(
+      within(navigation).getByRole('button', { name: /^Drafts/ }),
+    );
     await waitFor(() => expect(window.location.pathname).toBe('/drafts'));
-    expect(screen.getByRole('navigation', { name: 'Dashboard navigation' })).toBe(navigation);
+    expect(
+      screen.getByRole('navigation', { name: 'Dashboard navigation' }),
+    ).toBe(navigation);
   });
 
   it('opens the profiler and opens a benchmark workspace through the product router', async () => {

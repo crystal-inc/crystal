@@ -13,7 +13,10 @@ import {
   createStandaloneSceneGraph,
   createTestComponentIndex,
 } from '@repo/engine/testing';
-import { MAX_TEXT_MEASUREMENT_BYTES_PER_PASS, SceneGeometrySystem } from '../../src/systems/SceneGeometryProjection';
+import {
+  MAX_TEXT_MEASUREMENT_BYTES_PER_PASS,
+  SceneGeometrySystem,
+} from '../../src/systems/SceneGeometryProjection';
 import { setActiveTextLayoutMetricsProvider } from '../../src/text-metrics';
 import { drainNodeChanges } from '../_nodeChanges';
 

@@ -56,7 +56,12 @@ const para = (
   attrs: Record<string, unknown> = {},
 ): Record<string, unknown> => ({
   type: 'paragraph',
-  attrs: { textAlign: 'left', paragraphSpacing: 0, paragraphIndent: 0, ...attrs },
+  attrs: {
+    textAlign: 'left',
+    paragraphSpacing: 0,
+    paragraphIndent: 0,
+    ...attrs,
+  },
   content,
 });
 const text = (t: string, marks: unknown[] = []): Record<string, unknown> => ({
@@ -85,21 +90,28 @@ const FIXTURES: FixtureSpec[] = [
   },
   {
     id: '02-multi-paragraph',
-    description: 'Two paragraphs — checks pm offset accounting across the structural close/open tokens.',
+    description:
+      'Two paragraphs — checks pm offset accounting across the structural close/open tokens.',
     fragmentJson: {
       type: 'doc',
-      content: [para([text('First paragraph')]), para([text('Second paragraph')])],
+      content: [
+        para([text('First paragraph')]),
+        para([text('Second paragraph')]),
+      ],
     },
     options: DEFAULT_OPTS,
   },
   {
     id: '03-wrap-narrow',
-    description: 'Long line forced to wrap by a narrow boxWidth — checks the wrap pass + per-line pm ranges.',
+    description:
+      'Long line forced to wrap by a narrow boxWidth — checks the wrap pass + per-line pm ranges.',
     fragmentJson: {
       type: 'doc',
       content: [
         para([
-          text('The quick brown fox jumps over the lazy dog and then some additional words to ensure wrapping'),
+          text(
+            'The quick brown fox jumps over the lazy dog and then some additional words to ensure wrapping',
+          ),
         ]),
       ],
     },
@@ -107,7 +119,8 @@ const FIXTURES: FixtureSpec[] = [
   },
   {
     id: '04-bold-mark',
-    description: 'Bold mark on the middle run — three contiguous runs sharing a single paragraph.',
+    description:
+      'Bold mark on the middle run — three contiguous runs sharing a single paragraph.',
     fragmentJson: {
       type: 'doc',
       content: [
@@ -167,7 +180,8 @@ const FIXTURES: FixtureSpec[] = [
   },
   {
     id: '08-mixed-marks',
-    description: 'Bold + italic + underline-strike overlapping on a single run.',
+    description:
+      'Bold + italic + underline-strike overlapping on a single run.',
     fragmentJson: {
       type: 'doc',
       content: [
@@ -186,7 +200,8 @@ const FIXTURES: FixtureSpec[] = [
   },
   {
     id: '09-bullet-list',
-    description: 'Three-item bullet list — checks listPrefix glyph + listIndent + per-item pm ranges.',
+    description:
+      'Three-item bullet list — checks listPrefix glyph + listIndent + per-item pm ranges.',
     fragmentJson: {
       type: 'doc',
       content: [
@@ -205,7 +220,8 @@ const FIXTURES: FixtureSpec[] = [
   },
   {
     id: '10-ordered-list',
-    description: 'Three-item ordered list — checks "1." / "2." / "3." prefix generation.',
+    description:
+      'Three-item ordered list — checks "1." / "2." / "3." prefix generation.',
     fragmentJson: {
       type: 'doc',
       content: [
@@ -224,7 +240,8 @@ const FIXTURES: FixtureSpec[] = [
   },
   {
     id: '11-nested-list',
-    description: 'Bullet list with a nested sub-list — checks two-deep listIndent + parent/child prefix glyphs.',
+    description:
+      'Bullet list with a nested sub-list — checks two-deep listIndent + parent/child prefix glyphs.',
     fragmentJson: {
       type: 'doc',
       content: [
@@ -252,7 +269,8 @@ const FIXTURES: FixtureSpec[] = [
   },
   {
     id: '12-text-align-center',
-    description: 'Center-aligned single paragraph — alignment-offset goes into lineStartX, not into the line metrics.',
+    description:
+      'Center-aligned single paragraph — alignment-offset goes into lineStartX, not into the line metrics.',
     fragmentJson: {
       type: 'doc',
       content: [para([text('Centered text')], { textAlign: 'center' })],
@@ -270,7 +288,8 @@ const FIXTURES: FixtureSpec[] = [
   },
   {
     id: '14-text-align-justify',
-    description: 'Justified paragraph forced to wrap — checks justifySlack on the non-last lines.',
+    description:
+      'Justified paragraph forced to wrap — checks justifySlack on the non-last lines.',
     fragmentJson: {
       type: 'doc',
       content: [
@@ -320,7 +339,8 @@ const FIXTURES: FixtureSpec[] = [
   },
   {
     id: '17-font-size-mixed',
-    description: 'Three runs at different fontSize — line.blockSize takes the max run blockSize.',
+    description:
+      'Three runs at different fontSize — line.blockSize takes the max run blockSize.',
     fragmentJson: {
       type: 'doc',
       content: [
@@ -335,7 +355,8 @@ const FIXTURES: FixtureSpec[] = [
   },
   {
     id: '18-font-family-mixed',
-    description: 'Two runs with different fontFamily — checks per-run fontFamily threads through.',
+    description:
+      'Two runs with different fontFamily — checks per-run fontFamily threads through.',
     fragmentJson: {
       type: 'doc',
       content: [
@@ -349,7 +370,8 @@ const FIXTURES: FixtureSpec[] = [
   },
   {
     id: '19-empty-paragraph',
-    description: 'Empty paragraph between two non-empty ones — checks the caret-tall empty-line height.',
+    description:
+      'Empty paragraph between two non-empty ones — checks the caret-tall empty-line height.',
     fragmentJson: {
       type: 'doc',
       content: [para([text('before')]), para([]), para([text('after')])],
@@ -358,7 +380,8 @@ const FIXTURES: FixtureSpec[] = [
   },
   {
     id: '20-letter-spacing',
-    description: 'letterSpacing mark in px — checks tracking is folded into inlineSize.',
+    description:
+      'letterSpacing mark in px — checks tracking is folded into inlineSize.',
     fragmentJson: {
       type: 'doc',
       content: [

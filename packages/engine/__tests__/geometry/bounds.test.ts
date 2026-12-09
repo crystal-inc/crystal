@@ -14,12 +14,18 @@ describe('axis-aligned bounds', () => {
     const barelyCovered = { x: 90, y: 90, width: 200, height: 200 };
     expect(overlapsFrame(item, mostlyCovered, 0.55)).toBe(true);
     expect(overlapsFrame(item, barelyCovered, 0.55)).toBe(false);
-    expect(overlapsFrame({ ...item, width: 0, height: 0 }, item, 0.55)).toBe(false);
-    expect(getIntersectionArea(item, { x: 50, y: 50, width: 100, height: 100 })).toBe(2500);
-    expect(getIntersectionArea(
-      { ...item, width: 50, height: 50 },
-      { x: 100, y: 100, width: 50, height: 50 },
-    )).toBe(0);
+    expect(overlapsFrame({ ...item, width: 0, height: 0 }, item, 0.55)).toBe(
+      false,
+    );
+    expect(
+      getIntersectionArea(item, { x: 50, y: 50, width: 100, height: 100 }),
+    ).toBe(2500);
+    expect(
+      getIntersectionArea(
+        { ...item, width: 50, height: 50 },
+        { x: 100, y: 100, width: 50, height: 50 },
+      ),
+    ).toBe(0);
   });
 
   it('tests the visible Slice outline against disjoint, interior and edge marquees', () => {
@@ -45,17 +51,31 @@ describe('boundsOverlapQuad', () => {
   ] as const;
 
   it('uses positive area for both quad windings', () => {
-    const reverseWinding = [diamond[3], diamond[2], diamond[1], diamond[0]] as const;
+    const reverseWinding = [
+      diamond[3],
+      diamond[2],
+      diamond[1],
+      diamond[0],
+    ] as const;
     for (const [label, bounds, expected] of [
       ['near a vertex', { x: -1, y: -9, width: 2, height: 2 }, true],
       ['contains the quad', { x: -20, y: -20, width: 40, height: 40 }, true],
       ['contained by the quad', { x: -1, y: -1, width: 2, height: 2 }, true],
-      ['outside the outline but inside its AABB', { x: 8, y: 8, width: 1, height: 1 }, false],
+      [
+        'outside the outline but inside its AABB',
+        { x: 8, y: 8, width: 1, height: 1 },
+        false,
+      ],
       ['touches at a point', { x: 10, y: -1, width: 2, height: 2 }, false],
       ['zero width', { x: -1, y: -1, width: 0, height: 2 }, false],
     ] as const) {
       expect.soft(boundsOverlapQuad(bounds, diamond), label).toBe(expected);
-      expect.soft(boundsOverlapQuad(bounds, reverseWinding), `${label}: reverse winding`).toBe(expected);
+      expect
+        .soft(
+          boundsOverlapQuad(bounds, reverseWinding),
+          `${label}: reverse winding`,
+        )
+        .toBe(expected);
     }
   });
 

@@ -207,7 +207,10 @@ export function createHostBridge(options: {
     const caller = callers.get(connectionId);
     if (caller) await releaseCaller(connectionId, caller);
   }
-  async function releaseCaller(connectionId: string, caller: Caller): Promise<void> {
+  async function releaseCaller(
+    connectionId: string,
+    caller: Caller,
+  ): Promise<void> {
     if (callers.get(connectionId) !== caller) return;
     callers.delete(connectionId);
     for (const host of hosts.values())
@@ -304,7 +307,10 @@ export function createHostBridge(options: {
         throw new McpToolError('The MCP client connection ended.');
       options.trace?.('call', hosts.size, name);
       context.signal.throwIfAborted();
-      if (caller.principal && !samePrincipal(caller.principal, host.principal)) {
+      if (
+        caller.principal &&
+        !samePrincipal(caller.principal, host.principal)
+      ) {
         if (!following.has(context.connectionId))
           throw new McpToolError(
             'Crystal account or host session changed. Start a new MCP session.',

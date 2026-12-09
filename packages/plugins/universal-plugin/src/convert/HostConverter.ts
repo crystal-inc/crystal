@@ -34,7 +34,12 @@ export interface ConversionResult<H> {
  * `unknown` — a host that hasn't modelled its effect shape (figma / penpot today)
  * declares the members but throws `Unavailable`, exactly as it does for strokes.
  */
-export interface HostConverter<HPaint, HStroke, HEffect = unknown, HReadEffect = HEffect> {
+export interface HostConverter<
+  HPaint,
+  HStroke,
+  HEffect = unknown,
+  HReadEffect = HEffect,
+> {
   readonly host: string;
   /** Neutral → host (+ soft losses). Throws `Unavailable` for a construct this host can't emit. */
   paintToHost(paint: Paint): ConversionResult<HPaint>;

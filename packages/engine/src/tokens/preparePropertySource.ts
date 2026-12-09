@@ -17,7 +17,13 @@ import {
   withCornerValue,
   withSideValue,
 } from '@repo/shared';
-import { isProgramEffect, isRGBA, type BuiltinEffect, type Paint, type RGBA } from '@repo/paint';
+import {
+  isProgramEffect,
+  isRGBA,
+  type BuiltinEffect,
+  type Paint,
+  type RGBA,
+} from '@repo/paint';
 import type {
   ClearBindingIntent,
   EditIntent,
@@ -1464,7 +1470,9 @@ function isCompositeLeg(
     input.currentNode?.components.valueSources?.sources[
       bindingTargetKey(binding)
     ];
-  return existing?.source === input.authoredSource && existing.subField === field;
+  return (
+    existing?.source === input.authoredSource && existing.subField === field
+  );
 }
 
 function clearBindingFor(
@@ -1518,7 +1526,9 @@ function validateColorTargetShape(
       items?.[target.itemIndex ?? -1];
     if (!item) return `Color target '${key}' does not exist`;
     if (target.stopId !== undefined) {
-      return item.paint.type !== 'solid' && item.paint.type !== 'image' && item.paint.type !== 'program' &&
+      return item.paint.type !== 'solid' &&
+        item.paint.type !== 'image' &&
+        item.paint.type !== 'program' &&
         item.paint.stops.some((stop) => stop.id === target.stopId)
         ? null
         : `Gradient stop '${target.stopId}' does not exist`;
@@ -1626,7 +1636,9 @@ function materializedIntent(
           ({ referenceId }) => referenceId === target.effectKey,
         ) ??
         input.currentNode?.components.effects?.effects[target.itemIndex ?? -1];
-      const offset = (effect && !isProgramEffect(effect) ? effect.offset : undefined) ?? { x: 0, y: 0 };
+      const offset = (effect && !isProgramEffect(effect)
+        ? effect.offset
+        : undefined) ?? { x: 0, y: 0 };
       return updateCollection(
         input,
         target.effectKey,

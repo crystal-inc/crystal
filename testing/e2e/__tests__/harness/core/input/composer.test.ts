@@ -1,22 +1,22 @@
-import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import test from "node:test";
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
 
-import { createInputComposer } from "../../../../harness/core/input/composer.ts";
+import { createInputComposer } from '../../../../harness/core/input/composer.ts';
 import {
   requiredCapabilities,
   viewportPoint,
   type InputProgram,
-} from "../../../../harness/core/input/program.ts";
+} from '../../../../harness/core/input/program.ts';
 import type {
   BoundsTarget,
   RelativePoint,
-} from "../../../../harness/core/input/geometry.ts";
+} from '../../../../harness/core/input/geometry.ts';
 
-test("builds composed input from canonical program ticks and wait ticks", () => {
+test('builds composed input from canonical program ticks and wait ticks', () => {
   const source = readFileSync(
-    new URL("../../../../harness/core/input/composer.ts", import.meta.url),
-    "utf8",
+    new URL('../../../../harness/core/input/composer.ts', import.meta.url),
+    'utf8',
   );
 
   assert.match(source, /from "\.\/program\.ts"/);
@@ -24,7 +24,7 @@ test("builds composed input from canonical program ticks and wait ticks", () => 
   assert.match(source, /\bwaitTick\(intent\.durationMs\)/);
 });
 
-test("composer resolves each referenced target once and executes one canonical program", async () => {
+test('composer resolves each referenced target once and executes one canonical program', async () => {
   let boundsCalls = 0;
   const target: BoundsTarget = {
     async bounds() {
@@ -39,26 +39,26 @@ test("composer resolves each referenced target once and executes one canonical p
 
   await composer
     .movePointerTo(target, { x: 0.25, y: 0.75 })
-    .keyDown("Shift")
+    .keyDown('Shift')
     .pointerDown()
     .movePointerTo(target, { x: 1, y: 1 })
     .pause(37)
     .pointerUp()
-    .keyUp("Shift")
+    .keyUp('Shift')
     .perform();
 
   assert.equal(boundsCalls, 1);
   assert.equal(programs.length, 1);
   assert.deepEqual(programs, [
     {
-      id: "composed-input",
+      id: 'composed-input',
       ticks: [
         {
           actions: [
             {
-              device: "pointer",
-              type: "pointerMove",
-              coordinateSpace: "viewport",
+              device: 'pointer',
+              type: 'pointerMove',
+              coordinateSpace: 'viewport',
               x: 120,
               y: 230,
             },
@@ -68,24 +68,24 @@ test("composer resolves each referenced target once and executes one canonical p
         {
           actions: [
             {
-              device: "key",
-              kind: "physicalKey",
-              type: "keyDown",
-              key: "Shift",
+              device: 'key',
+              kind: 'physicalKey',
+              type: 'keyDown',
+              key: 'Shift',
             },
           ],
           durationMs: 0,
         },
         {
-          actions: [{ device: "pointer", type: "pointerDown", button: "left" }],
+          actions: [{ device: 'pointer', type: 'pointerDown', button: 'left' }],
           durationMs: 0,
         },
         {
           actions: [
             {
-              device: "pointer",
-              type: "pointerMove",
-              coordinateSpace: "viewport",
+              device: 'pointer',
+              type: 'pointerMove',
+              coordinateSpace: 'viewport',
               x: 180,
               y: 240,
             },
@@ -94,16 +94,16 @@ test("composer resolves each referenced target once and executes one canonical p
         },
         { actions: [], durationMs: 37 },
         {
-          actions: [{ device: "pointer", type: "pointerUp", button: "left" }],
+          actions: [{ device: 'pointer', type: 'pointerUp', button: 'left' }],
           durationMs: 0,
         },
         {
           actions: [
             {
-              device: "key",
-              kind: "physicalKey",
-              type: "keyUp",
-              key: "Shift",
+              device: 'key',
+              kind: 'physicalKey',
+              type: 'keyUp',
+              key: 'Shift',
             },
           ],
           durationMs: 0,
@@ -113,7 +113,7 @@ test("composer resolves each referenced target once and executes one canonical p
   ]);
 });
 
-test("composer caches an immutable bounds snapshot across repeated target uses", async () => {
+test('composer caches an immutable bounds snapshot across repeated target uses', async () => {
   const mutableBounds = { x: 10, y: 20, width: 100, height: 80 };
   let targetBoundsCalls = 0;
   let mutatorBoundsCalls = 0;
@@ -147,62 +147,62 @@ test("composer caches an immutable bounds snapshot across repeated target uses",
   assert.equal(mutatorBoundsCalls, 1);
   assert.equal(executed.length, 1);
   const pointerActions = executed[0]?.ticks.flatMap((tick) =>
-    tick.actions.filter((action) => action.device === "pointer"),
+    tick.actions.filter((action) => action.device === 'pointer'),
   );
   assert.deepEqual(pointerActions, [
     {
-      device: "pointer",
-      type: "pointerMove",
-      coordinateSpace: "viewport",
+      device: 'pointer',
+      type: 'pointerMove',
+      coordinateSpace: 'viewport',
       x: 60,
       y: 60,
     },
     {
-      device: "pointer",
-      type: "pointerMove",
-      coordinateSpace: "viewport",
+      device: 'pointer',
+      type: 'pointerMove',
+      coordinateSpace: 'viewport',
       x: 210,
       y: 320,
     },
     {
-      device: "pointer",
-      type: "pointerMove",
-      coordinateSpace: "viewport",
+      device: 'pointer',
+      type: 'pointerMove',
+      coordinateSpace: 'viewport',
       x: 60,
       y: 60,
     },
   ]);
 });
 
-test("composer supports viewport moves, named buttons, physical keys, and wheel input", async () => {
+test('composer supports viewport moves, named buttons, physical keys, and wheel input', async () => {
   const programs: InputProgram[] = [];
   await createInputComposer(async (program) => {
     programs.push(program);
   })
     .movePointerToViewport(viewportPoint(17, 23))
-    .pointerDown("middle")
-    .pointerUp("middle")
-    .keyDown("Alt")
+    .pointerDown('middle')
+    .pointerUp('middle')
+    .keyDown('Alt')
     .wheel({ deltaX: 8, deltaY: -13 })
-    .keyUp("Alt")
+    .keyUp('Alt')
     .perform();
 
   assert.equal(programs.length, 1);
   const program = programs[0];
   assert.ok(program);
   assert.deepEqual(requiredCapabilities(program), [
-    "pointer",
-    "keyboard",
-    "scrollWheel",
+    'pointer',
+    'keyboard',
+    'scrollWheel',
   ]);
   const wheelTick = program.ticks[4];
   assert.ok(wheelTick);
-  const wheel = wheelTick?.actions.find((action) => action.device === "wheel");
+  const wheel = wheelTick?.actions.find((action) => action.device === 'wheel');
   assert.ok(wheel);
   assert.deepEqual(wheel, {
-    device: "wheel",
-    type: "scroll",
-    coordinateSpace: "viewport",
+    device: 'wheel',
+    type: 'scroll',
+    coordinateSpace: 'viewport',
     x: 17,
     y: 23,
     deltaX: 8,
@@ -211,7 +211,7 @@ test("composer supports viewport moves, named buttons, physical keys, and wheel 
   assert.equal(wheelTick.durationMs, 100);
 });
 
-test("composer is single-use before driver input", async () => {
+test('composer is single-use before driver input', async () => {
   let executions = 0;
   const composer = createInputComposer(async () => {
     executions += 1;
@@ -224,14 +224,14 @@ test("composer is single-use before driver input", async () => {
   assert.equal(executions, 1);
 });
 
-test("composer becomes single-use even when validation or execution fails", async () => {
+test('composer becomes single-use even when validation or execution fails', async () => {
   const invalid = createInputComposer(async () => {
-    assert.fail("invalid input must fail before execution");
+    assert.fail('invalid input must fail before execution');
   }).pointerUp();
   await assert.rejects(invalid.perform(), /pointer button is not down/i);
   await assert.rejects(invalid.perform(), /already performed/i);
 
-  const driverError = new Error("driver failed");
+  const driverError = new Error('driver failed');
   const rejected = createInputComposer(async () => {
     throw driverError;
   }).movePointerToViewport(viewportPoint(3, 5));
@@ -242,7 +242,7 @@ test("composer becomes single-use even when validation or execution fails", asyn
   await assert.rejects(rejected.perform(), /already performed/i);
 });
 
-test("composer validates exact pauses and viewport points before driver input", async () => {
+test('composer validates exact pauses and viewport points before driver input', async () => {
   let executions = 0;
   for (const duration of [
     -1,
@@ -266,7 +266,7 @@ test("composer validates exact pauses and viewport points before driver input", 
   assert.equal(executions, 0);
 });
 
-test("composer does not launder a forged viewport point into a relative point", async () => {
+test('composer does not launder a forged viewport point into a relative point', async () => {
   let boundsCalls = 0;
   let executions = 0;
   const target: BoundsTarget = {

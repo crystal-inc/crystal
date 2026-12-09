@@ -1,6 +1,9 @@
 import { jsonEqual } from '@repo/engine/compact';
 import { NATIVE_SCENE_SERIALIZED_DOCUMENT_MAX_LENGTH } from '@repo/engine/serialization';
-import { canonicalJsonStringify, type CanonicalJsonStringBudget } from '@repo/shared';
+import {
+  canonicalJsonStringify,
+  type CanonicalJsonStringBudget,
+} from '@repo/shared';
 
 /**
  * The per-string ceiling for every canonical string this package builds.
@@ -12,17 +15,23 @@ import { canonicalJsonStringify, type CanonicalJsonStringBudget } from '@repo/sh
  * could carry at all — the serialized-document bound (64 MiB of canonical JSON). A string
  * longer than that cannot be part of a document the engine would accept anyway.
  */
-const BUDGET: CanonicalJsonStringBudget = { maxStringLength: NATIVE_SCENE_SERIALIZED_DOCUMENT_MAX_LENGTH };
+const BUDGET: CanonicalJsonStringBudget = {
+  maxStringLength: NATIVE_SCENE_SERIALIZED_DOCUMENT_MAX_LENGTH,
+};
 
 /** A stand-in no canonical JSON text can equal, for a top-level `undefined`. */
 const ABSENT = 'undefined';
 
 /** Drops `undefined` object members (absent, as `JSON.stringify` treats them) and maps an `undefined` array slot to `null`. */
 function withoutUndefined(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map((item) => (item === undefined ? null : withoutUndefined(item)));
+  if (Array.isArray(value))
+    return value.map((item) =>
+      item === undefined ? null : withoutUndefined(item),
+    );
   if (value !== null && typeof value === 'object') {
     const out: Record<string, unknown> = {};
-    for (const [key, item] of Object.entries(value)) if (item !== undefined) out[key] = withoutUndefined(item);
+    for (const [key, item] of Object.entries(value))
+      if (item !== undefined) out[key] = withoutUndefined(item);
     return out;
   }
   return value;
@@ -47,6 +56,12 @@ export function sameCanonical(a: unknown, b: unknown): boolean {
  * preserves the treatment of omitted members, array holes and signed zero. */
 export function sameDocumentJson(a: unknown, b: unknown): boolean {
   if (a === b) return true;
-  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (
+    a === null ||
+    b === null ||
+    typeof a !== 'object' ||
+    typeof b !== 'object'
+  )
+    return false;
   return jsonEqual(a, b) || sameCanonical(a, b);
 }

@@ -25,9 +25,10 @@ function mapFormat(raw: string | undefined): ExportSetting['format'] | null {
  * Absent constraint → Figma's default of 1×. `normalizedFrom` names the dropped
  * constraint type when a normalization happened, else `undefined`.
  */
-function mapScale(
-  constraint: FigmaExportSettings['constraint'],
-): { scale: number; normalizedFrom?: string } {
+function mapScale(constraint: FigmaExportSettings['constraint']): {
+  scale: number;
+  normalizedFrom?: string;
+} {
   if (!constraint) return { scale: 1 };
   const type = (constraint.type ?? 'CONTENT_SCALE').toUpperCase();
   if (type.includes('SCALE')) return { scale: constraint.value ?? 1 };
@@ -44,7 +45,10 @@ function mapScale(
  *  - a WIDTH / HEIGHT export constraint → normalized to 1× (the pixel target is
  *    dropped) + warned; only SCALE targets map to the engine's scalar `scale`.
  */
-export function convertExportSettings(nc: FigmaNodeChange, push?: PushWarning): ExportSetting[] {
+export function convertExportSettings(
+  nc: FigmaNodeChange,
+  push?: PushWarning,
+): ExportSetting[] {
   const raw = nc.exportSettings;
   if (!raw || raw.length === 0) return [];
 
@@ -52,7 +56,10 @@ export function convertExportSettings(nc: FigmaNodeChange, push?: PushWarning): 
   for (const e of raw) {
     const format = mapFormat(e.imageType);
     if (!format) {
-      push?.('Export', `An unsupported "${e.imageType ?? 'unknown'}" export format was dropped`);
+      push?.(
+        'Export',
+        `An unsupported "${e.imageType ?? 'unknown'}" export format was dropped`,
+      );
       continue;
     }
 
@@ -63,14 +70,18 @@ export function convertExportSettings(nc: FigmaNodeChange, push?: PushWarning): 
     const { scale: mappedScale, normalizedFrom } = mapScale(e.constraint);
     const scale = format === 'svg' ? 1 : mappedScale;
     if (svgHadConstraint) {
-      push?.('Export', 'A legacy SVG scale constraint was normalized to 1× (current Figma SVG exports have no scale constraint)');
+      push?.(
+        'Export',
+        'A legacy SVG scale constraint was normalized to 1× (current Figma SVG exports have no scale constraint)',
+      );
     }
     if (normalizedFrom) {
       const dimension = normalizedFrom.includes('WIDTH') ? 'width' : 'height';
-      if (format !== 'svg') push?.(
-        'Export',
-        `A fixed-${dimension} export target was normalized to 1× (only scale export targets are supported)`,
-      );
+      if (format !== 'svg')
+        push?.(
+          'Export',
+          `A fixed-${dimension} export target was normalized to 1× (only scale export targets are supported)`,
+        );
     }
 
     const setting: ExportSetting = { format, scale, suffix: e.suffix ?? '' };

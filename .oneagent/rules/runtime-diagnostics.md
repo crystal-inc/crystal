@@ -4,10 +4,10 @@ description: 'Collecting structured runtime evidence with Editor Devtools traces
 globs: 'packages/client/**, packages/renderer/**, apps/web/**, apps/native/src/**'
 applyTo: 'packages/client/**, packages/renderer/**, apps/web/**, apps/native/src/**'
 paths:
-  - "packages/client/**"
-  - "packages/renderer/**"
-  - "apps/web/**"
-  - "apps/native/src/**"
+  - 'packages/client/**'
+  - 'packages/renderer/**'
+  - 'apps/web/**'
+  - 'apps/native/src/**'
 ---
 
 # Runtime diagnostics with Editor Devtools

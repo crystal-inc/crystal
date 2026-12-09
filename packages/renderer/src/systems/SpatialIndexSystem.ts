@@ -108,12 +108,7 @@ export function reconcileSpatialIndex(
   // Cascade: a parent move shifts descendants' world AABBs with no per-child
   // dirty signal, so each descendant's bounds are re-derived from the current
   // graph — once, however many of its ancestors are dirty with it.
-  for (const id of staleSubtrees(
-    graph,
-    dirtyIds,
-    nodeTouches,
-    isStaged,
-  )) {
+  for (const id of staleSubtrees(graph, dirtyIds, nodeTouches, isStaged)) {
     if (!graph.getNode(id)) index.remove(id);
     else if (shouldIndex(id)) index.update(id, nodeBounds(id));
     else index.remove(id);
@@ -343,8 +338,7 @@ function keepPreparedLanding(
       if (!appendStagedSubtree(prepared, graph, id)) return false;
     }
     // One not derived yet is derived when the walk reaches it.
-    if (prepared.instances.size === 0 || !mayMoveInstances(graph, id))
-      continue;
+    if (prepared.instances.size === 0 || !mayMoveInstances(graph, id)) continue;
     for (const instance of prepared.instances)
       if (prepared.bounds.has(instance)) prepared.stale.add(instance);
   }
@@ -419,8 +413,7 @@ function appendStagedSubtree(
       continue;
     prepared.order.push(current);
     prepared.ordered.add(current);
-    if (node.components.instance !== undefined)
-      prepared.instances.add(current);
+    if (node.components.instance !== undefined) prepared.instances.add(current);
     const children = graph.getChildIds(current);
     for (let i = children.length - 1; i >= 0; i -= 1) stack.push(children[i]!);
   }
@@ -934,9 +927,7 @@ export class SpatialIndexSystem implements EngineSystem {
     } else {
       changes?.reader.dispose();
       const reader = graph.createChangeReader?.();
-      this.insertionChanges = reader
-        ? { graph, reader, ids: new Set() }
-        : null;
+      this.insertionChanges = reader ? { graph, reader, ids: new Set() } : null;
     }
     this.context.insertionIndexGraph = graph;
     this.context.insertionIndexVersion = graph.getVersion();

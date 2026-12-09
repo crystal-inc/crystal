@@ -5,6 +5,7 @@ How to analyze fast-check failures and determine if they represent genuine bugs.
 ## The Self-Reflection Problem
 
 Property-based testing generates many failing examples. Not all failures are bugs:
+
 - **Test bugs**: property is wrong, arbitrary generates invalid inputs
 - **Ambiguous specs**: behavior undefined for edge cases
 - **Genuine bugs**: code violates a documented guarantee
@@ -52,7 +53,7 @@ it('regression: I-H4 violated by add-then-remove (seed -1743210188)', () => {
 });
 ```
 
-This re-runs the *exact* shrunk counterexample. Keep it while you debug. Once the bug is fixed, delete the `{ seed, path }` options so the test returns to random sampling.
+This re-runs the _exact_ shrunk counterexample. Keep it while you debug. Once the bug is fixed, delete the `{ seed, path }` options so the test returns to random sampling.
 
 If the seed reproduces reliably, the failure is deterministic (good — not flakiness).
 
@@ -60,14 +61,14 @@ If the seed reproduces reliably, the failure is deterministic (good — not flak
 
 Before assuming a bug, verify your property against authoritative sources:
 
-| Source | What it tells you |
-|--------|-------------------|
-| **Type signatures** | Return type, nullability, narrowing guards (`hasComponent`) |
-| **TSDoc** | Explicit guarantees, preconditions |
-| **Function / invariant name** | `canAcceptChild` implies yes/no, nothing more |
-| **Error handling** | What inputs should throw vs be accepted silently |
-| **Existing unit tests** | Implicit contracts — if `scene-graph.test.ts` already covers `moveNode(id, id)` and expects `void`, your property should not assume it throws |
-| **Architecture docs** | `.oneagent/rules/packages-engine-architecture.md` etc. — these are auto-synced from package READMEs |
+| Source                        | What it tells you                                                                                                                             |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Type signatures**           | Return type, nullability, narrowing guards (`hasComponent`)                                                                                   |
+| **TSDoc**                     | Explicit guarantees, preconditions                                                                                                            |
+| **Function / invariant name** | `canAcceptChild` implies yes/no, nothing more                                                                                                 |
+| **Error handling**            | What inputs should throw vs be accepted silently                                                                                              |
+| **Existing unit tests**       | Implicit contracts — if `scene-graph.test.ts` already covers `moveNode(id, id)` and expects `void`, your property should not assume it throws |
+| **Architecture docs**         | `.oneagent/rules/packages-engine-architecture.md` etc. — these are auto-synced from package READMEs                                           |
 
 **Example**: you write `expect(graph.getNode(removedId)).toBeUndefined()` and it fails. Before reporting: `SceneGraph.removeNode` TSDoc says "recursive — removes descendants". Does the counterexample hit a removed descendant? Yes → property is correct, report bug. Descendants were NOT in the subtree of `removedId`? Your property mis-reads the spec.
 
@@ -76,24 +77,26 @@ Before assuming a bug, verify your property against authoritative sources:
 Does the arbitrary generate inputs the function should actually handle?
 
 **Red flags**:
+
 - Generating `BaseNode` shapes without required components (`transform`, `appearance`) — our tests always use `makeRect`/`makeFrame` factories that build valid nodes
 - Floats outside a realistic range (`rotation: 1e308`)
 - Op sequences that reference ids which never existed — our "hint modulo live list" pattern avoids this; if your arbitrary hardcodes ids, double-check
 
 **Questions to ask**:
+
 - Would production code ever pass this input?
 - Does the TSDoc exclude this case?
 - Is this a precondition violation, not a bug?
 
 ### 4. Classify the Failure
 
-| Symptom | Likely cause | Action |
-|---------|--------------|--------|
-| Fails on an edge case not mentioned in TSDoc | Ambiguous spec | Clarify with a teammate / open discussion |
-| Fails on input that violates documented preconditions | Over-constrained arbitrary | Fix the arbitrary |
-| Property contradicts type signature or TSDoc | Wrong property | Fix the property |
-| Clear violation of documented guarantee | Genuine bug | Fix it, or mark with `it.fails(...)` if a fix is out of scope |
-| Behavior differs from a sibling function | Possible inconsistency | Investigate — might be a design decision |
+| Symptom                                               | Likely cause               | Action                                                        |
+| ----------------------------------------------------- | -------------------------- | ------------------------------------------------------------- |
+| Fails on an edge case not mentioned in TSDoc          | Ambiguous spec             | Clarify with a teammate / open discussion                     |
+| Fails on input that violates documented preconditions | Over-constrained arbitrary | Fix the arbitrary                                             |
+| Property contradicts type signature or TSDoc          | Wrong property             | Fix the property                                              |
+| Clear violation of documented guarantee               | Genuine bug                | Fix it, or mark with `it.fails(...)` if a fix is out of scope |
+| Behavior differs from a sibling function              | Possible inconsistency     | Investigate — might be a design decision                      |
 
 ### 5. Decide Action
 
@@ -120,6 +123,7 @@ it.fails(
 ```
 
 Why this is better than a TODO or a commented-out test:
+
 - The bug is visible in the test run output (`✓ 1 expected to fail`)
 - The second someone fixes the prune hook, the body stops throwing → `.fails()` inverts → the test FAILS the build → the committer is forced to flip `.fails` back to `.it`
 - No silent regression window
@@ -140,11 +144,13 @@ Before reporting a failure as a genuine bug, verify:
 
 ## Bug Report Template
 
-```markdown
+````markdown
 ## Summary
+
 [One-line description]
 
 ## Minimal Reproducer
+
 ```ts
 import fc from 'fast-check';
 import { freshGraph, makeRect } from './path/_arbitraries';
@@ -158,21 +164,27 @@ it('regression: I-H4 violated by …', () => {
   );
 });
 ```
+````
 
 ## Expected
+
 According to [TSDoc / invariant spec / architecture doc], `<function>` must [specific guarantee].
 
 ## Actual
+
 `<error message from expect()>`
 
 ## Evidence
+
 - TSDoc: "[relevant quote]"
 - Invariant list: `I-H4` in `_invariantChecks.ts`
 
 ## Environment
+
 - Package: `@repo/workspace`
 - Vitest version: X.Y
 - Node version: X.Y
+
 ```
 
 ## Real-World Failure Patterns
@@ -221,3 +233,4 @@ Report only when you can answer YES to all:
 5. Have you ruled out arbitrary bugs and ambiguous specs?
 
 If uncertain on any point, open a discussion or mark the test `it.fails(...)` with a clear "(EXPECTED FAIL — why)" — don't file a ghost bug.
+```

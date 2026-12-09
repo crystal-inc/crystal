@@ -270,7 +270,10 @@ describe('hitTestLabel', () => {
   ];
 
   it('accepts the label interior and its padding and misses beyond the pad', () => {
-    expect(hitTestLabel(30, 15, labels)).toEqual({ nodeId: 'a', distancePx: 0 });
+    expect(hitTestLabel(30, 15, labels)).toEqual({
+      nodeId: 'a',
+      distancePx: 0,
+    });
     // Probe one pixel on each side of the padded left edge.
     expect(hitTestLabel(10 - (GRAB_HIT_PADDING - 1), 15, labels)).toEqual({
       nodeId: 'a',
@@ -294,13 +297,16 @@ describe('hitTestLabel', () => {
     { x: 19, nodeId: 'front', distancePx: 1 },
     { x: 19.5, nodeId: 'front', distancePx: 0.5 },
     { x: 21, nodeId: 'front', distancePx: 0 },
-  ])('picks the nearest visible label at screen x=$x', ({ x, nodeId, distancePx }) => {
-    const adjacent: LabelHitInfo[] = [
-      { nodeId: 'front', quad: uprightQuad(20, 44, 8, 10) },
-      { nodeId: 'back', quad: uprightQuad(10, 44, 8, 10) },
-    ];
-    expect(hitTestLabel(x, 38, adjacent)).toEqual({ nodeId, distancePx });
-  });
+  ])(
+    'picks the nearest visible label at screen x=$x',
+    ({ x, nodeId, distancePx }) => {
+      const adjacent: LabelHitInfo[] = [
+        { nodeId: 'front', quad: uprightQuad(20, 44, 8, 10) },
+        { nodeId: 'back', quad: uprightQuad(10, 44, 8, 10) },
+      ];
+      expect(hitTestLabel(x, 38, adjacent)).toEqual({ nodeId, distancePx });
+    },
+  );
 
   it('follows a TURNED label round its own corners, not the box it fits into', () => {
     // A 40 × 12 label laid along a 45° edge, anchored at the origin: its own

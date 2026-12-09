@@ -13,22 +13,36 @@
  * nothing else can accidentally get in.
  */
 import { describe, it, expect } from 'vitest';
-import { NODE_TYPES, getParentingConfigByType, type NodeType } from '@repo/engine/nodes';
-import { KINDS_V2, BLEND_MODES } from '../../../src/render-core/generated/deltaLayoutV2';
-import { CONTAINER_WIRE_KINDS, coreBlendMode } from '../../../src/render-core/delta/DeltaSerializerV2';
+import {
+  NODE_TYPES,
+  getParentingConfigByType,
+  type NodeType,
+} from '@repo/engine/nodes';
+import {
+  KINDS_V2,
+  BLEND_MODES,
+} from '../../../src/render-core/generated/deltaLayoutV2';
+import {
+  CONTAINER_WIRE_KINDS,
+  coreBlendMode,
+} from '../../../src/render-core/delta/DeltaSerializerV2';
 
 // Independent recomputation — derived from the engine, NOT from
 // CONTAINER_WIRE_KINDS. If the serializer's set drifts from this, the equality
 // assertion below breaks.
 const expectedContainerKinds = new Set(
-  NODE_TYPES.filter((t) => getParentingConfigByType(t).acceptsChildren).map((t) => KINDS_V2[t]),
+  NODE_TYPES.filter((t) => getParentingConfigByType(t).acceptsChildren).map(
+    (t) => KINDS_V2[t],
+  ),
 );
 
 const sorted = (s: Iterable<number>): number[] => [...s].sort((a, b) => a - b);
 
 describe('container-blend gate is derived from typeConfig.acceptsChildren', () => {
   it('matches the engine’s container authority and the current frame, section and group kinds', () => {
-    expect(sorted(CONTAINER_WIRE_KINDS)).toEqual(sorted(expectedContainerKinds));
+    expect(sorted(CONTAINER_WIRE_KINDS)).toEqual(
+      sorted(expectedContainerKinds),
+    );
     expect(sorted(CONTAINER_WIRE_KINDS)).toEqual(
       sorted([KINDS_V2.frame, KINDS_V2.section, KINDS_V2.group]),
     );
@@ -41,11 +55,13 @@ describe('container-blend gate is derived from typeConfig.acceptsChildren', () =
       // Must be a real NodeType (excludes synthetic wire kinds like `instance`)…
       expect(NODE_TYPES).toContain(name as NodeType);
       // …and its typeConfig must actually declare it a container.
-      expect(getParentingConfigByType(name as NodeType).acceptsChildren).toBe(true);
+      expect(getParentingConfigByType(name as NodeType).acceptsChildren).toBe(
+        true,
+      );
     }
   });
 
-  it("uses pass-through for normal containers and preserves normal for non-containers", () => {
+  it('uses pass-through for normal containers and preserves normal for non-containers', () => {
     for (const kind of [KINDS_V2.frame, KINDS_V2.section, KINDS_V2.group]) {
       expect(coreBlendMode(kind, 'normal')).toBe(BLEND_MODES['pass-through']);
     }
@@ -65,7 +81,9 @@ describe('container-blend gate is derived from typeConfig.acceptsChildren', () =
   });
 
   it('a non-normal blend is passed straight through for containers AND leaves alike', () => {
-    expect(coreBlendMode(KINDS_V2.frame, 'multiply')).toBe(BLEND_MODES.multiply);
+    expect(coreBlendMode(KINDS_V2.frame, 'multiply')).toBe(
+      BLEND_MODES.multiply,
+    );
     expect(coreBlendMode(KINDS_V2.section, 'screen')).toBe(BLEND_MODES.screen);
     expect(coreBlendMode(KINDS_V2.rect, 'multiply')).toBe(BLEND_MODES.multiply);
   });

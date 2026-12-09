@@ -3,7 +3,10 @@ import { createInstanceNode, createNode } from '@repo/engine/nodes';
 import { componentLayerId } from '@repo/engine/scene';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { pagePreviewBackground, type WorkspaceDoc } from '@repo/workspace';
-import { workspacePageFingerprint, workspacePageFingerprints } from '../../src/fingerprint/pageFingerprint';
+import {
+  workspacePageFingerprint,
+  workspacePageFingerprints,
+} from '../../src/fingerprint/pageFingerprint';
 
 let doc: WorkspaceDoc;
 afterEach(async () => {
@@ -29,7 +32,9 @@ async function seed(): Promise<{ a: string; b: string; c: string }> {
     });
     variant.id = 'variant';
     doc.getPage(b)!.sceneGraph.addNode(variant, 'set');
-    const label = createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 } });
+    const label = createNode('rect', {
+      transform: { x: 0, y: 0, width: 10, height: 10 },
+    });
     label.id = 'label';
     doc.getPage(b)!.sceneGraph.addNode(label, 'variant');
 
@@ -41,7 +46,9 @@ async function seed(): Promise<{ a: string; b: string; c: string }> {
     instance.id = 'instance';
     doc.getPage(a)!.sceneGraph.addNode(instance, null);
 
-    const box = createNode('rect', { transform: { x: 0, y: 0, width: 40, height: 40 } });
+    const box = createNode('rect', {
+      transform: { x: 0, y: 0, width: 40, height: 40 },
+    });
     box.id = 'box';
     doc.getPage(c)!.sceneGraph.addNode(box, null);
   });
@@ -54,16 +61,21 @@ describe('workspacePageFingerprint', () => {
     const all = workspacePageFingerprints(doc);
     expect([...all.keys()]).toEqual([a, b, c]);
     expect(all.get(a)).toMatch(/^pf1:[0-9a-f]{64}$/);
-    for (const id of [a, b, c]) expect(all.get(id)).toBe(workspacePageFingerprint(doc, id));
+    for (const id of [a, b, c])
+      expect(all.get(id)).toBe(workspacePageFingerprint(doc, id));
     expect(workspacePageFingerprint(doc, 'nope')).toBeNull();
-    expect([...workspacePageFingerprints(doc, [c, 'nope']).keys()]).toEqual([c]);
+    expect([...workspacePageFingerprints(doc, [c, 'nope']).keys()]).toEqual([
+      c,
+    ]);
   });
 
   it('moves the fingerprint only on the page containing an ordinary edit', async () => {
     const { a, c } = await seed();
     const beforeA = workspacePageFingerprint(doc, a);
     const beforeC = workspacePageFingerprint(doc, c);
-    await doc.atomic('move', () => doc.getPage(c)!.sceneGraph.updateComponent('box', 'transform', { x: 1 }));
+    await doc.atomic('move', () =>
+      doc.getPage(c)!.sceneGraph.updateComponent('box', 'transform', { x: 1 }),
+    );
     expect(workspacePageFingerprint(doc, a)).toBe(beforeA);
     expect(workspacePageFingerprint(doc, c)).not.toBe(beforeC);
   });
@@ -72,7 +84,11 @@ describe('workspacePageFingerprint', () => {
     const { a, b, c } = await seed();
     const beforeA = workspacePageFingerprint(doc, a);
     const beforeC = workspacePageFingerprint(doc, c);
-    await doc.atomic('edit set', () => doc.getPage(b)!.sceneGraph.updateComponent('label', 'transform', { x: 5 }));
+    await doc.atomic('edit set', () =>
+      doc
+        .getPage(b)!
+        .sceneGraph.updateComponent('label', 'transform', { x: 5 }),
+    );
     expect(workspacePageFingerprint(doc, a)).not.toBe(beforeA);
     expect(workspacePageFingerprint(doc, c)).toBe(beforeC);
   });
@@ -113,7 +129,9 @@ describe('workspacePageFingerprint', () => {
     await doc.atomic('rename', () => doc.renamePage(c, 'Renamed'));
     expect(doc.getPage(c)!.name).toBe('Renamed');
     expect(workspacePageFingerprint(doc, c)).toBe(before);
-    await doc.atomic('background', () => doc.setPageCanvasBackground(c, { color: '#101010', pattern: 'plain' }));
+    await doc.atomic('background', () =>
+      doc.setPageCanvasBackground(c, { color: '#101010', pattern: 'plain' }),
+    );
     expect(workspacePageFingerprint(doc, c)).not.toBe(before);
   });
 });
@@ -122,7 +140,11 @@ describe('pagePreviewBackground', () => {
   it("is '#fafafa' when unset", () => {
     expect(pagePreviewBackground({ canvasBackground: null })).toBe('#fafafa');
     expect(pagePreviewBackground(undefined)).toBe('#fafafa');
-    expect(pagePreviewBackground({ canvasBackground: { color: '#123456', pattern: 'dots' } })).toBe('#123456');
+    expect(
+      pagePreviewBackground({
+        canvasBackground: { color: '#123456', pattern: 'dots' },
+      }),
+    ).toBe('#123456');
   });
 });
 
@@ -139,7 +161,9 @@ async function addTokens(): Promise<(source: string) => Promise<void>> {
       }),
     );
   };
-  await doc.atomic('set', () => doc.tokenStore.addSet({ id: 'core', name: 'Core', tokens: {} }));
+  await doc.atomic('set', () =>
+    doc.tokenStore.addSet({ id: 'core', name: 'Core', tokens: {} }),
+  );
   await write('40');
   return write;
 }
@@ -149,15 +173,25 @@ describe('workspacePageFingerprint — token reach', () => {
     const { a, c } = await seed();
     const writeToken = await addTokens();
     await doc.atomic('override', () =>
-      doc.getPage(a)!.sceneGraph.updateComponent('instance', 'instanceOverrides', {
-        properties: [
-          {
-            layerPath: [componentLayerId('label-layer')],
-            property: { kind: 'component-field', component: 'appearance', path: ['opacity'] },
-            value: { kind: 'value', value: 0.5, valueSource: { source: '{size.box}' } },
-          },
-        ],
-      }),
+      doc
+        .getPage(a)!
+        .sceneGraph.updateComponent('instance', 'instanceOverrides', {
+          properties: [
+            {
+              layerPath: [componentLayerId('label-layer')],
+              property: {
+                kind: 'component-field',
+                component: 'appearance',
+                path: ['opacity'],
+              },
+              value: {
+                kind: 'value',
+                value: 0.5,
+                valueSource: { source: '{size.box}' },
+              },
+            },
+          ],
+        }),
     );
     const beforeA = workspacePageFingerprint(doc, a);
     const beforeC = workspacePageFingerprint(doc, c);
@@ -171,9 +205,13 @@ describe('workspacePageFingerprint — token reach', () => {
     const textPage = doc.addPage('Text only');
     const writeToken = await addTokens();
     await doc.atomic('bind distinct pages', () => {
-      doc.getPage(c)!.sceneGraph.updateComponent('box', 'themeOverrides', { overrides: { scheme: 'dark' } });
+      doc.getPage(c)!.sceneGraph.updateComponent('box', 'themeOverrides', {
+        overrides: { scheme: 'dark' },
+      });
       const graph = doc.getPage(textPage)!.sceneGraph;
-      const text = createNode('text', { transform: { x: 0, y: 100, width: 120, height: 24 } });
+      const text = createNode('text', {
+        transform: { x: 0, y: 100, width: 120, height: 24 },
+      });
       text.id = 'text';
       graph.addNode(text, null);
       graph.editTextBody('text', (body) => {
@@ -209,7 +247,9 @@ describe('workspacePageFingerprint — transitive sets', () => {
       });
       variant.id = 'inner-variant';
       graph.addNode(variant, 'inner-set');
-      const dot = createNode('rect', { transform: { x: 0, y: 0, width: 5, height: 5 } });
+      const dot = createNode('rect', {
+        transform: { x: 0, y: 0, width: 5, height: 5 },
+      });
       dot.id = 'dot';
       graph.addNode(dot, 'inner-variant');
       const nested = createInstanceNode({
@@ -222,7 +262,9 @@ describe('workspacePageFingerprint — transitive sets', () => {
     });
     const beforeA = workspacePageFingerprint(doc, a);
     const beforeC = workspacePageFingerprint(doc, c);
-    await doc.atomic('edit inner', () => doc.getPage(d)!.sceneGraph.updateComponent('dot', 'transform', { x: 2 }));
+    await doc.atomic('edit inner', () =>
+      doc.getPage(d)!.sceneGraph.updateComponent('dot', 'transform', { x: 2 }),
+    );
     expect(workspacePageFingerprint(doc, a)).not.toBe(beforeA);
     expect(workspacePageFingerprint(doc, c)).toBe(beforeC);
   });

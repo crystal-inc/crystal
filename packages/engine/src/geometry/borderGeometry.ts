@@ -101,8 +101,14 @@ export function roundedRectContour(input: {
   const spanW = Math.max(0, R - L);
   const spanH = Math.max(0, B - T);
 
-  const tl = { rx: askedReach(cornerRadii.topLeft.rx), ry: askedReach(cornerRadii.topLeft.ry) };
-  const tr = { rx: askedReach(cornerRadii.topRight.rx), ry: askedReach(cornerRadii.topRight.ry) };
+  const tl = {
+    rx: askedReach(cornerRadii.topLeft.rx),
+    ry: askedReach(cornerRadii.topLeft.ry),
+  };
+  const tr = {
+    rx: askedReach(cornerRadii.topRight.rx),
+    ry: askedReach(cornerRadii.topRight.ry),
+  };
   const br = {
     rx: askedReach(cornerRadii.bottomRight.rx),
     ry: askedReach(cornerRadii.bottomRight.ry),
@@ -248,7 +254,10 @@ export function strokeOutwardExtents(
   weight: StrokeWeight,
   position: 'inside' | 'outside' | 'center',
 ): SideValues<number> {
-  return mapSides(expandSideValue(weight), (side) => splitByPosition(side, position).outward);
+  return mapSides(
+    expandSideValue(weight),
+    (side) => splitByPosition(side, position).outward,
+  );
 }
 
 /**
@@ -269,15 +278,16 @@ export function drawnCornerRadii(
   box: { width: number; height: number },
   radii: RectCornerRadii,
 ): RectCornerRadii {
-  const [topLeft = 0, topRight = 0, bottomRight = 0, bottomLeft = 0] = contourCornerRadii(
-    [
-      { x: 0, y: 0 },
-      { x: box.width, y: 0 },
-      { x: box.width, y: box.height },
-      { x: 0, y: box.height },
-    ],
-    [radii.topLeft, radii.topRight, radii.bottomRight, radii.bottomLeft],
-  );
+  const [topLeft = 0, topRight = 0, bottomRight = 0, bottomLeft = 0] =
+    contourCornerRadii(
+      [
+        { x: 0, y: 0 },
+        { x: box.width, y: 0 },
+        { x: box.width, y: box.height },
+        { x: 0, y: box.height },
+      ],
+      [radii.topLeft, radii.topRight, radii.bottomRight, radii.bottomLeft],
+    );
   return { topLeft, topRight, bottomRight, bottomLeft };
 }
 
@@ -321,14 +331,25 @@ export function borderRegion(
   const bottom = splitByPosition(w.bottom, position);
   const left = splitByPosition(w.left, position);
 
-  const o = { top: top.outward, right: right.outward, bottom: bottom.outward, left: left.outward };
-  const i = { top: top.inward, right: right.inward, bottom: bottom.inward, left: left.inward };
+  const o = {
+    top: top.outward,
+    right: right.outward,
+    bottom: bottom.outward,
+    left: left.outward,
+  };
+  const i = {
+    top: top.inward,
+    right: right.inward,
+    bottom: bottom.inward,
+    left: left.inward,
+  };
 
   // A SHARP base corner (`r === 0`) stays sharp (mitered) even when an outward
   // stroke expands it — only an already-rounded corner grows to `r + outward`.
   // Rounding a 0-radius corner by the stroke width would be wrong: Figma/CSS
   // miter a sharp corner regardless of the stroke.
-  const grow = (r: number, outward: number): number => (r > 0 ? r + outward : 0);
+  const grow = (r: number, outward: number): number =>
+    r > 0 ? r + outward : 0;
   const shrink = (r: number, inset: number): number => Math.max(0, r - inset);
 
   const outer = roundedRectContour({
@@ -336,10 +357,22 @@ export function borderRegion(
     height: box.height,
     insets: { top: -o.top, right: -o.right, bottom: -o.bottom, left: -o.left },
     cornerRadii: {
-      topLeft: { rx: grow(radii.topLeft, o.left), ry: grow(radii.topLeft, o.top) },
-      topRight: { rx: grow(radii.topRight, o.right), ry: grow(radii.topRight, o.top) },
-      bottomRight: { rx: grow(radii.bottomRight, o.right), ry: grow(radii.bottomRight, o.bottom) },
-      bottomLeft: { rx: grow(radii.bottomLeft, o.left), ry: grow(radii.bottomLeft, o.bottom) },
+      topLeft: {
+        rx: grow(radii.topLeft, o.left),
+        ry: grow(radii.topLeft, o.top),
+      },
+      topRight: {
+        rx: grow(radii.topRight, o.right),
+        ry: grow(radii.topRight, o.top),
+      },
+      bottomRight: {
+        rx: grow(radii.bottomRight, o.right),
+        ry: grow(radii.bottomRight, o.bottom),
+      },
+      bottomLeft: {
+        rx: grow(radii.bottomLeft, o.left),
+        ry: grow(radii.bottomLeft, o.bottom),
+      },
     },
   });
   const inner = roundedRectContour({
@@ -347,10 +380,22 @@ export function borderRegion(
     height: box.height,
     insets: { top: i.top, right: i.right, bottom: i.bottom, left: i.left },
     cornerRadii: {
-      topLeft: { rx: shrink(radii.topLeft, i.left), ry: shrink(radii.topLeft, i.top) },
-      topRight: { rx: shrink(radii.topRight, i.right), ry: shrink(radii.topRight, i.top) },
-      bottomRight: { rx: shrink(radii.bottomRight, i.right), ry: shrink(radii.bottomRight, i.bottom) },
-      bottomLeft: { rx: shrink(radii.bottomLeft, i.left), ry: shrink(radii.bottomLeft, i.bottom) },
+      topLeft: {
+        rx: shrink(radii.topLeft, i.left),
+        ry: shrink(radii.topLeft, i.top),
+      },
+      topRight: {
+        rx: shrink(radii.topRight, i.right),
+        ry: shrink(radii.topRight, i.top),
+      },
+      bottomRight: {
+        rx: shrink(radii.bottomRight, i.right),
+        ry: shrink(radii.bottomRight, i.bottom),
+      },
+      bottomLeft: {
+        rx: shrink(radii.bottomLeft, i.left),
+        ry: shrink(radii.bottomLeft, i.bottom),
+      },
     },
   });
 

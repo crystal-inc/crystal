@@ -210,15 +210,14 @@ describe('scene hover while a selection gesture owns the pointer', () => {
 
 describe('scene hover beneath idle selection controls', () => {
   it.each(
-    (['rect', 'line'] as const).flatMap(
-      (type) =>
-        [1, 2].flatMap((scale) =>
-          [
-            { rotation: 0, skew: 0 },
-            { rotation: 37, skew: 0 },
-            { rotation: 37, skew: 18 },
-          ].map((pose) => ({ type, scale, ...pose })),
-        ),
+    (['rect', 'line'] as const).flatMap((type) =>
+      [1, 2].flatMap((scale) =>
+        [
+          { rotation: 0, skew: 0 },
+          { rotation: 37, skew: 0 },
+          { rotation: 37, skew: 18 },
+        ].map((pose) => ({ type, scale, ...pose })),
+      ),
     ),
   )(
     'keeps $type control cursors without body hover at scale $scale, rotation $rotation, skew $skew',
@@ -263,11 +262,24 @@ describe('scene hover beneath idle selection controls', () => {
       const edge = geometry.handles.find((handle) => handle.position === 'e');
       const controls =
         type === 'line'
-          ? [{ kind: 'endpoint', x: geometry.segment!.points[0].x - 3, y: geometry.segment!.points[0].y }]
+          ? [
+              {
+                kind: 'endpoint',
+                x: geometry.segment!.points[0].x - 3,
+                y: geometry.segment!.points[0].y,
+              },
+            ]
           : [
               { kind: 'resize', x: edge!.screenX + 3, y: edge!.screenY },
-              { kind: 'rotate', ...rotationControlScreenPoint(geometry.corners[0]!) },
-              { kind: 'corner-radius', x: radius!.screenX + 3, y: radius!.screenY },
+              {
+                kind: 'rotate',
+                ...rotationControlScreenPoint(geometry.corners[0]!),
+              },
+              {
+                kind: 'corner-radius',
+                x: radius!.screenX + 3,
+                y: radius!.screenY,
+              },
             ];
       try {
         for (const { kind, x, y } of controls) {
@@ -277,7 +289,9 @@ describe('scene hover beneath idle selection controls', () => {
           handler.onPointerMove(move(x, y), canvas);
           expect.soft(h.selection.hoveredId, kind).toBeNull();
           expect(cursor.setHoverCursor.mock.lastCall?.[0], kind).toBeTruthy();
-          h.keydown(new KeyboardEvent('keydown', { key: 'Meta', metaKey: true }));
+          h.keydown(
+            new KeyboardEvent('keydown', { key: 'Meta', metaKey: true }),
+          );
           expect.soft(h.selection.hoveredId, kind).toBeNull();
           h.keyup(new KeyboardEvent('keyup', { key: 'Meta' }));
           expect.soft(h.selection.hoveredId, kind).toBeNull();

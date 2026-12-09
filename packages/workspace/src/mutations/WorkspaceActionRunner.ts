@@ -147,32 +147,39 @@ export class WorkspaceActionRunner {
     activeDocuments.add(this.doc);
     let value: T;
     try {
-      value = await runAttachedAtomic(this.doc, label, origin, () => {
-        devTrace('workspace-runner.action.entered', () => ({
-          runnerId: this.debugId,
-          label,
-          actionId: origin.actionId,
-        }));
-        try {
-          const returned = action(mutation.context, actionScope.scope);
-          if (
-            returned !== null &&
-            (typeof returned === 'object' || typeof returned === 'function') &&
-            typeof (returned as { then?: unknown }).then === 'function'
-          ) {
-            return Promise.resolve(returned).finally(() =>
-              actionScope.closeRegistration(),
-            );
+      value = await runAttachedAtomic(
+        this.doc,
+        label,
+        origin,
+        () => {
+          devTrace('workspace-runner.action.entered', () => ({
+            runnerId: this.debugId,
+            label,
+            actionId: origin.actionId,
+          }));
+          try {
+            const returned = action(mutation.context, actionScope.scope);
+            if (
+              returned !== null &&
+              (typeof returned === 'object' ||
+                typeof returned === 'function') &&
+              typeof (returned as { then?: unknown }).then === 'function'
+            ) {
+              return Promise.resolve(returned).finally(() =>
+                actionScope.closeRegistration(),
+              );
+            }
+            actionScope.closeRegistration();
+            return returned;
+          } catch (cause) {
+            actionScope.closeRegistration();
+            throw cause;
           }
-          actionScope.closeRegistration();
-          return returned;
-        } catch (cause) {
-          actionScope.closeRegistration();
-          throw cause;
-        }
-      }, {
-        beforeRollback: () => actionScope.runRollbackHandlers(),
-      });
+        },
+        {
+          beforeRollback: () => actionScope.runRollbackHandlers(),
+        },
+      );
     } catch (cause) {
       const atomicError = cause instanceof AtomicError ? cause : undefined;
       devTrace('workspace-runner.run.failed', () => ({

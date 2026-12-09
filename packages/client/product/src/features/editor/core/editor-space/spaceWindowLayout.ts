@@ -63,7 +63,10 @@ export function layoutSpaceWindows(
   const rects: SpaceWindowRect[] = [];
   rows.forEach((row, rowIndex) => {
     const top = rowIndex * (rowHeight + gap);
-    const aspectSum = row.reduce((sum, index) => sum + windows[index]!.aspect, 0);
+    const aspectSum = row.reduce(
+      (sum, index) => sum + windows[index]!.aspect,
+      0,
+    );
     const room = area.width - gap * (row.length - 1);
     let left = 0;
     for (const index of row) {

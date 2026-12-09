@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { rectToSubPath, ellipseToSubPath, lineToSubPath } from '../../src/paths/conversion';
+import {
+  rectToSubPath,
+  ellipseToSubPath,
+  lineToSubPath,
+} from '../../src/paths/conversion';
 
 describe('rectToSubPath', () => {
   it('converts a basic rect to 4-vertex closed subpath', () => {
@@ -45,7 +49,10 @@ describe('ellipseToSubPath', () => {
 
 describe('lineToSubPath', () => {
   it('converts line points to open subpath', () => {
-    const result = lineToSubPath([[0, 0], [100, 50]]);
+    const result = lineToSubPath([
+      [0, 0],
+      [100, 50],
+    ]);
     expect(result.vertices.length).toBe(2);
     expect(result.closed).toBe(false);
     expect(result.vertices[0]).toMatchObject({ x: 0, y: 0 });

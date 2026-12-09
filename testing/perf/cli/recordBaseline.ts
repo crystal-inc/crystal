@@ -10,7 +10,11 @@
  * `cli/main.ts`: `@repo/product` needs `installGlobalJsdom()` to have run first.
  */
 import { CliArgsError } from '../src/cli/args';
-import { parseRecordBaselineArgs, USAGE, type RecordBaselineArgs } from '../src/cli/recordBaselineArgs';
+import {
+  parseRecordBaselineArgs,
+  USAGE,
+  type RecordBaselineArgs,
+} from '../src/cli/recordBaselineArgs';
 
 async function main(): Promise<void> {
   let args: RecordBaselineArgs;
@@ -39,18 +43,25 @@ async function main(): Promise<void> {
   const { installGlobalJsdom } = await import('../src/env/installGlobalJsdom');
   await installGlobalJsdom();
 
-  const [{ PERF_HARNESS_VERSION }, { runAll }, { writeBaselineFile }] = await Promise.all([
-    import('../src/index'),
-    import('../src/cli/runAll'),
-    import('../src/ci/baselineStore'),
-  ]);
+  const [{ PERF_HARNESS_VERSION }, { runAll }, { writeBaselineFile }] =
+    await Promise.all([
+      import('../src/index'),
+      import('../src/cli/runAll'),
+      import('../src/ci/baselineStore'),
+    ]);
 
   try {
     const { results } = await runAll({
       onProgress: (target, index, total) =>
-        console.error(`[record-baseline] (${index}/${total}) ${target.script} @ ${target.scene}…`),
+        console.error(
+          `[record-baseline] (${index}/${total}) ${target.script} @ ${target.scene}…`,
+        ),
     });
-    const path = writeBaselineFile({ sha, harnessVersion: PERF_HARNESS_VERSION, results });
+    const path = writeBaselineFile({
+      sha,
+      harnessVersion: PERF_HARNESS_VERSION,
+      results,
+    });
     console.log(path);
   } catch (err) {
     console.error(err instanceof Error ? err.message : String(err));

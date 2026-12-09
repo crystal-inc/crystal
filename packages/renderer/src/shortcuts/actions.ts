@@ -106,7 +106,10 @@ function removeNodesSettlingSources(
   scenes: SceneGraphsByPage,
   input: Omit<RemoveNodesPreservingComponentInstancesInput, 'scenes'>,
 ): void {
-  const { sourceChangedNodes } = removeNodesPreservingComponentInstances({ ...input, scenes });
+  const { sourceChangedNodes } = removeNodesPreservingComponentInstances({
+    ...input,
+    scenes,
+  });
   context.state.settleRemovedComponentSources?.(scenes, sourceChangedNodes);
 }
 

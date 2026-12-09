@@ -39,8 +39,22 @@ if (ORIENTED_PAIR_ORIENTATION % 45 === 0) {
 }
 
 export const ORIENTED_PAIR: readonly MemberSpec[] = [
-  { id: 'a', x: 0, y: 0, width: 100, height: 100, rotation: ORIENTED_PAIR_ORIENTATION },
-  { id: 'b', x: 100, y: 0, width: 20, height: 300, rotation: ORIENTED_PAIR_ORIENTATION },
+  {
+    id: 'a',
+    x: 0,
+    y: 0,
+    width: 100,
+    height: 100,
+    rotation: ORIENTED_PAIR_ORIENTATION,
+  },
+  {
+    id: 'b',
+    x: 100,
+    y: 0,
+    width: 20,
+    height: 300,
+    rotation: ORIENTED_PAIR_ORIENTATION,
+  },
 ];
 
 /**
@@ -67,7 +81,10 @@ export const ORIENTED_PAIR: readonly MemberSpec[] = [
  * This constant survives only as the wrong answer both gestures must miss — a
  * fixture that cannot name the rejected candidate cannot prove it was rejected.
  */
-export const ORIENTED_PAIR_FRAME_CENTRE = { x: 48.528857, y: 114.509619 } as const;
+export const ORIENTED_PAIR_FRAME_CENTRE = {
+  x: 48.528857,
+  y: 114.509619,
+} as const;
 
 /**
  * The pair's PARENT-SPACE AABB — the box the selection chrome draws, whatever
@@ -85,8 +102,8 @@ export const ORIENTED_PAIR_FRAME_CENTRE = { x: 48.528857, y: 114.509619 } as con
  *     union y ∈ [−18.301270, 284.903811]  →  height 303.205081
  */
 export const ORIENTED_PAIR_AABB = {
-  x: -18.301270,
-  y: -18.301270,
+  x: -18.30127,
+  y: -18.30127,
   width: 211.961524,
   height: 303.205081,
 } as const;
@@ -103,7 +120,10 @@ export const ORIENTED_PAIR_AABB = {
  * box measured in the members' own frame, so nothing here passes by accident in
  * either direction.
  */
-export const ORIENTED_PAIR_AABB_CENTRE = { x: 87.679492, y: 133.3012705 } as const;
+export const ORIENTED_PAIR_AABB_CENTRE = {
+  x: 87.679492,
+  y: 133.3012705,
+} as const;
 
 /**
  * The midpoint of the parent-space AABB's WEST edge — the point a resize holds
@@ -111,4 +131,7 @@ export const ORIENTED_PAIR_AABB_CENTRE = { x: 87.679492, y: 133.3012705 } as con
  * measured in the members' shared frame would move it, which is what tells the
  * two apart.
  */
-export const ORIENTED_PAIR_AABB_WEST_MID = { x: -18.301270, y: 133.3012705 } as const;
+export const ORIENTED_PAIR_AABB_WEST_MID = {
+  x: -18.30127,
+  y: 133.3012705,
+} as const;

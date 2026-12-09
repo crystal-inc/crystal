@@ -46,7 +46,11 @@ function buildPage(graph: SceneGraph, sections: number, rows: number): void {
           children: {
             clipContent: false,
             ...(flex
-              ? { flexLayout: column(id.startsWith('row') ? 'horizontal' : 'vertical') }
+              ? {
+                  flexLayout: column(
+                    id.startsWith('row') ? 'horizontal' : 'vertical',
+                  ),
+                }
               : {}),
           },
           ...(parentId === null ? {} : { layoutChild: fill }),

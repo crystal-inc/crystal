@@ -54,19 +54,50 @@ function functionMatrix(name: string, args: readonly number[]): Affine2D {
       const radians = args[0]! * DEG_TO_RAD;
       const cos = Math.cos(radians);
       const sin = Math.sin(radians);
-      const rotation: Affine2D = { a: cos, b: sin, c: -sin, d: cos, tx: 0, ty: 0 };
+      const rotation: Affine2D = {
+        a: cos,
+        b: sin,
+        c: -sin,
+        d: cos,
+        tx: 0,
+        ty: 0,
+      };
       if (args.length === 1) return rotation;
       const [, cx = 0, cy = 0] = args;
-      return concat(concat(translation(cx, cy), rotation), translation(-cx, -cy));
+      return concat(
+        concat(translation(cx, cy), rotation),
+        translation(-cx, -cy),
+      );
     }
     case 'scale':
       return { a: args[0]!, b: 0, c: 0, d: args[1] ?? args[0]!, tx: 0, ty: 0 };
     case 'skewX':
-      return { a: 1, b: 0, c: Math.tan(args[0]! * DEG_TO_RAD), d: 1, tx: 0, ty: 0 };
+      return {
+        a: 1,
+        b: 0,
+        c: Math.tan(args[0]! * DEG_TO_RAD),
+        d: 1,
+        tx: 0,
+        ty: 0,
+      };
     case 'skewY':
-      return { a: 1, b: Math.tan(args[0]! * DEG_TO_RAD), c: 0, d: 1, tx: 0, ty: 0 };
+      return {
+        a: 1,
+        b: Math.tan(args[0]! * DEG_TO_RAD),
+        c: 0,
+        d: 1,
+        tx: 0,
+        ty: 0,
+      };
     case 'matrix':
-      return { a: args[0]!, b: args[1]!, c: args[2]!, d: args[3]!, tx: args[4]!, ty: args[5]! };
+      return {
+        a: args[0]!,
+        b: args[1]!,
+        c: args[2]!,
+        d: args[3]!,
+        tx: args[4]!,
+        ty: args[5]!,
+      };
     default:
       throw new Error(`Unsupported SVG transform function: ${name}`);
   }
@@ -88,7 +119,9 @@ export function evaluateSvgTransform(value: string | null): Affine2D {
       .map((arg) => {
         const parsed = Number.parseFloat(arg);
         if (!Number.isFinite(parsed)) {
-          throw new Error(`Unparseable SVG transform argument: ${JSON.stringify(arg)}`);
+          throw new Error(
+            `Unparseable SVG transform argument: ${JSON.stringify(arg)}`,
+          );
         }
         return parsed;
       });
@@ -103,7 +136,12 @@ export function firstTransformAttr(svg: string): string | null {
 }
 
 /** Parse a `viewBox="x y w h"` into its four numbers. */
-export function parseViewBox(svg: string): { x: number; y: number; w: number; h: number } {
+export function parseViewBox(svg: string): {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+} {
   const raw = /\sviewBox="([^"]*)"/.exec(svg)?.[1];
   if (raw === undefined) throw new Error('document has no viewBox');
   const [x, y, w, h] = raw.split(/[\s,]+/).map(Number);

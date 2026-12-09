@@ -2,7 +2,10 @@ import { useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
-import { createLocalWorkspaceCatalog, type WorkspaceRef } from '@repo/workspace';
+import {
+  createLocalWorkspaceCatalog,
+  type WorkspaceRef,
+} from '@repo/workspace';
 import { useOptionalAuthTransitions } from '@/features/auth/core/authServices';
 import { useOptionalWorkspaceCatalog } from '@/features/workspace-catalog';
 import { useNavigation } from '@/navigation/RouterProvider';

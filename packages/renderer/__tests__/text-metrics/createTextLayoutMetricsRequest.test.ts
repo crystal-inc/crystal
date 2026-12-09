@@ -330,23 +330,45 @@ describe('createTextLayoutMetricsRequest', () => {
     },
   );
 
-  it.each([{ textBytes: 3975, accepted: true }, { textBytes: 3976, accepted: false }])(
+  it.each([
+    { textBytes: 3975, accepted: true },
+    { textBytes: 3976, accepted: false },
+  ])(
     'counts full run Fill payloads at the wire boundary ($textBytes bytes)',
     ({ textBytes, accepted }) => {
       // Container/paragraph/span + u16 count = 82; each solid Fill is 8 + 1 + 4.
-      const fills = Array.from({ length: 3 }, () => solidFill({ r: 1, g: 0, b: 0, a: 1 }));
-      const input = baseInput({ text: { ...BASE_TEXT, doc: makeFragmentFromSpec([
-        { type: 'paragraph', runs: [{ text: 'x'.repeat(textBytes), marks: { fills } }] },
-      ]) } });
-      if (accepted) expect(createTextLayoutMetricsRequest(input).document.byteLength).toBe(4096);
+      const fills = Array.from({ length: 3 }, () =>
+        solidFill({ r: 1, g: 0, b: 0, a: 1 }),
+      );
+      const input = baseInput({
+        text: {
+          ...BASE_TEXT,
+          doc: makeFragmentFromSpec([
+            {
+              type: 'paragraph',
+              runs: [{ text: 'x'.repeat(textBytes), marks: { fills } }],
+            },
+          ]),
+        },
+      });
+      if (accepted)
+        expect(createTextLayoutMetricsRequest(input).document.byteLength).toBe(
+          4096,
+        );
       else {
         const nativeArrayBuffer = globalThis.ArrayBuffer;
-        const allocate = vi.fn((size: number) => Reflect.construct(nativeArrayBuffer, [size]));
+        const allocate = vi.fn((size: number) =>
+          Reflect.construct(nativeArrayBuffer, [size]),
+        );
         vi.stubGlobal('ArrayBuffer', allocate);
         try {
-          expect(() => createTextLayoutMetricsRequest(input)).toThrow(expect.objectContaining({ kind: 'measurement-limit-exceeded' }));
+          expect(() => createTextLayoutMetricsRequest(input)).toThrow(
+            expect.objectContaining({ kind: 'measurement-limit-exceeded' }),
+          );
           expect(allocate).not.toHaveBeenCalled();
-        } finally { vi.unstubAllGlobals(); }
+        } finally {
+          vi.unstubAllGlobals();
+        }
       }
     },
   );
@@ -356,7 +378,9 @@ describe('createTextLayoutMetricsRequest', () => {
       baseInput({
         text: {
           ...BASE_TEXT,
-          doc: makeWrapperFragment({ breadth: MAX_SYNC_TEXT_MEASUREMENT_NODES }),
+          doc: makeWrapperFragment({
+            breadth: MAX_SYNC_TEXT_MEASUREMENT_NODES,
+          }),
         },
       }),
     );
@@ -408,7 +432,9 @@ describe('createTextLayoutMetricsRequest', () => {
         baseInput({
           text: {
             ...BASE_TEXT,
-            doc: makeWrapperFragment({ depth: MAX_SYNC_TEXT_MEASUREMENT_DEPTH + 1 }),
+            doc: makeWrapperFragment({
+              depth: MAX_SYNC_TEXT_MEASUREMENT_DEPTH + 1,
+            }),
           },
           internFont,
         }),

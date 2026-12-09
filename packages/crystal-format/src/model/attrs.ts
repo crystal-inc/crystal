@@ -41,7 +41,11 @@ import {
   listError,
   strokeError,
 } from './paintShape';
-import { canonicalNumber, canonicalizeAttributeValue, canonicalizeValue } from './numbers';
+import {
+  canonicalNumber,
+  canonicalizeAttributeValue,
+  canonicalizeValue,
+} from './numbers';
 import { SILENT_PRECISION, type PrecisionPolicy } from './precision';
 import { NODE_TAGS } from './tags';
 import type { CrystalAttrValue, CrystalAttrs, CrystalTextDoc } from './types';
@@ -115,7 +119,9 @@ export interface AttrSpec<
    * The paints a value prints. A hex shorthand quantizes a solid colour, and for geometry a
    * colour counts only through its visibility (alpha above zero); weights still count.
    */
-  readonly paints?: (components: NodeComponents) => readonly { readonly paint: Paint }[] | undefined;
+  readonly paints?: (
+    components: NodeComponents,
+  ) => readonly { readonly paint: Paint }[] | undefined;
   /** `undefined` = nothing to print for this attribute. */
   read(components: NodeComponents): CrystalAttrValue | undefined;
   /** Writes into `draft`; `attrs` is the whole record for multi-attribute components. Returns an error message to reject. */
@@ -163,7 +169,11 @@ function field<
   fieldName: F,
   guard: (v: CrystalAttrValue) => boolean,
   seed: () => NonNullable<NodeComponents[K]>,
-  options: { alwaysPrint?: boolean; omitWhen?: (v: unknown) => boolean; geometryNeutral?: true } = {},
+  options: {
+    alwaysPrint?: boolean;
+    omitWhen?: (v: unknown) => boolean;
+    geometryNeutral?: true;
+  } = {},
 ): AttrSpec<K> {
   return {
     attr,
@@ -1084,7 +1094,9 @@ export const ATTR_SPECS = [
     oneOf(['fill', 'contain', 'cover', 'crop', 'tile'] as const),
     seeds.image,
   ),
-  field('adjustments', 'image', 'adjustments', isObj, seeds.image, { geometryNeutral: true }),
+  field('adjustments', 'image', 'adjustments', isObj, seeds.image, {
+    geometryNeutral: true,
+  }),
   field(
     'crop',
     'image',
@@ -1327,8 +1339,11 @@ function projectAttributeValue(
       const source = paint.color;
       const imported = hexToRgba(raw);
       const changed = geometry
-        ? (source.a > 0) !== (imported.a > 0)
-        : source.r !== imported.r || source.g !== imported.g || source.b !== imported.b || source.a !== imported.a;
+        ? source.a > 0 !== imported.a > 0
+        : source.r !== imported.r ||
+          source.g !== imported.g ||
+          source.b !== imported.b ||
+          source.a !== imported.a;
       if (changed) loss();
     }
     return raw;
@@ -1336,7 +1351,10 @@ function projectAttributeValue(
   if (!geometry) return canonicalizeAttributeValue(raw, loss);
   const geometryNeutralColors = new Set<object>();
   for (const { paint } of items) {
-    if (paint.type === 'solid' && (paint.color.a > 0) === (canonicalNumber(paint.color.a) > 0)) {
+    if (
+      paint.type === 'solid' &&
+      paint.color.a > 0 === canonicalNumber(paint.color.a) > 0
+    ) {
       geometryNeutralColors.add(paint.color);
     }
   }
@@ -1392,7 +1410,9 @@ const SUPPORT_CHECKED = new Set<keyof NodeComponents>(['text', 'behavior']);
 // Attribute writers edit container fields and never read or write the rich-text body.
 // Keep one private Text default for the finite node catalogue. Each draft owns all
 // mutable attributes, and a materialized Text always receives its own editable body.
-const textAttrDefaults = createCacheScope().slot<ReturnType<typeof createAttrNode> | undefined>(undefined);
+const textAttrDefaults = createCacheScope().slot<
+  ReturnType<typeof createAttrNode> | undefined
+>(undefined);
 function createTextAttrDraft() {
   const defaults = (textAttrDefaults.current ??= createAttrNode('text', false));
   const { text, ...plain } = defaults.components;
@@ -1406,9 +1426,13 @@ export function validateNodeAttrs(
   type: NodeType,
   attrs: CrystalAttrs,
 ): { name: string; diagnostics: AttrDiagnostic[] } {
-  const base = type === 'text'
-    ? createTextAttrDraft()
-    : createAttrNode(type, attrs.of !== undefined || attrs.ofSet !== undefined);
+  const base =
+    type === 'text'
+      ? createTextAttrDraft()
+      : createAttrNode(
+          type,
+          attrs.of !== undefined || attrs.ofSet !== undefined,
+        );
   const { name, diagnostics } = applyNodeAttrs(type, attrs, base);
   return { name, diagnostics };
 }
@@ -1423,7 +1447,10 @@ export function componentsFromAttrs(
     base.components.text.doc = createStandaloneTextFragment(text);
     return applyNodeAttrs(type, attrs, base);
   }
-  const base = createAttrNode(type, attrs.of !== undefined || attrs.ofSet !== undefined);
+  const base = createAttrNode(
+    type,
+    attrs.of !== undefined || attrs.ofSet !== undefined,
+  );
   return applyNodeAttrs(type, attrs, base);
 }
 

@@ -1,18 +1,18 @@
-import assert from "node:assert/strict";
-import test from "node:test";
+import assert from 'node:assert/strict';
+import test from 'node:test';
 
-import { _setGlobal } from "@wdio/globals";
+import { _setGlobal } from '@wdio/globals';
 
 import {
   createViewportAdapter,
   initializeApplicationViewport,
-} from "../../../harness/core/viewport.ts";
+} from '../../../harness/core/viewport.ts';
 import {
   MACOS_TARGET,
   WEB_TARGET,
-} from "../../../harness/core/runtime/target.ts";
+} from '../../../harness/core/runtime/target.ts';
 
-test("web viewport adapter resizes and restores the application viewport while preserving DPR", async () => {
+test('web viewport adapter resizes and restores the application viewport while preserving DPR', async () => {
   let application = {
     innerWidth: 1180,
     innerHeight: 760,
@@ -25,7 +25,7 @@ test("web viewport adapter resizes and restores the application viewport while p
   }> = [];
 
   _setGlobal(
-    "browser",
+    'browser',
     {
       async getWindowRect() {
         return { x: 12, y: 34, width: 1200, height: 800 };
@@ -72,7 +72,7 @@ test("web viewport adapter resizes and restores the application viewport while p
   ]);
 });
 
-test("viewport adapter reports both callback and restoration failures", async () => {
+test('viewport adapter reports both callback and restoration failures', async () => {
   let application = {
     innerWidth: 1180,
     innerHeight: 760,
@@ -80,7 +80,7 @@ test("viewport adapter reports both callback and restoration failures", async ()
   };
 
   _setGlobal(
-    "browser",
+    'browser',
     {
       async getWindowRect() {
         return { x: 12, y: 34, width: 1200, height: 800 };
@@ -113,7 +113,7 @@ test("viewport adapter reports both callback and restoration failures", async ()
   const viewport = createViewportAdapter(WEB_TARGET);
   await assert.rejects(
     viewport.withSize({ width: 1600, height: 400 }, async () => {
-      throw new Error("scenario callback failed");
+      throw new Error('scenario callback failed');
     }),
     (error: unknown) => {
       assert.ok(error instanceof AggregateError);
@@ -125,7 +125,7 @@ test("viewport adapter reports both callback and restoration failures", async ()
   );
 });
 
-test("macOS window adapter converts requested CSS content size to Retina driver pixels", async () => {
+test('macOS window adapter converts requested CSS content size to Retina driver pixels', async () => {
   let driverRect = { x: 20, y: 40, width: 2400, height: 1600 };
   const requestedRects: Array<{
     x: number;
@@ -135,17 +135,12 @@ test("macOS window adapter converts requested CSS content size to Retina driver 
   }> = [];
 
   _setGlobal(
-    "browser",
+    'browser',
     {
       async getWindowRect() {
         return driverRect;
       },
-      async setWindowRect(
-        x: number,
-        y: number,
-        width: number,
-        height: number,
-      ) {
+      async setWindowRect(x: number, y: number, width: number, height: number) {
         requestedRects.push({ x, y, width, height });
         driverRect = { x, y, width, height };
       },
@@ -177,9 +172,9 @@ test("macOS window adapter converts requested CSS content size to Retina driver 
   ]);
 });
 
-test("viewport adapter rejects invalid application DPR", async () => {
+test('viewport adapter rejects invalid application DPR', async () => {
   _setGlobal(
-    "browser",
+    'browser',
     {
       async execute() {
         return JSON.stringify({
@@ -198,7 +193,7 @@ test("viewport adapter rejects invalid application DPR", async () => {
   );
 });
 
-test("web viewport adapter rejects an application viewport not honored by WebDriver", async () => {
+test('web viewport adapter rejects an application viewport not honored by WebDriver', async () => {
   const application = {
     innerWidth: 1180,
     innerHeight: 760,
@@ -206,7 +201,7 @@ test("web viewport adapter rejects an application viewport not honored by WebDri
   };
 
   _setGlobal(
-    "browser",
+    'browser',
     {
       async setViewport() {},
       async execute() {
@@ -225,7 +220,7 @@ test("web viewport adapter rejects an application viewport not honored by WebDri
   );
 });
 
-test("web viewport initialization pins the current logical viewport and DPR", async () => {
+test('web viewport initialization pins the current logical viewport and DPR', async () => {
   const application = {
     innerWidth: 1180,
     innerHeight: 760,
@@ -238,7 +233,7 @@ test("web viewport initialization pins the current logical viewport and DPR", as
   }> = [];
 
   _setGlobal(
-    "browser",
+    'browser',
     {
       async setViewport(viewport: {
         width: number;
@@ -254,7 +249,10 @@ test("web viewport initialization pins the current logical viewport and DPR", as
     false,
   );
 
-  assert.deepEqual(await initializeApplicationViewport(WEB_TARGET), application);
+  assert.deepEqual(
+    await initializeApplicationViewport(WEB_TARGET),
+    application,
+  );
   assert.deepEqual(requestedViewports, [
     {
       width: 1180,

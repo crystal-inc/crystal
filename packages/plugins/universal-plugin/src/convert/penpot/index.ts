@@ -3,10 +3,21 @@ import type { HostConverter } from '../HostConverter';
 import { linearGradient, radialGradient, solid, type Stop } from '../../paint';
 import { Unavailable } from '../../errors';
 import { convertPaintToPenpot, type PenpotStop } from './paint';
-import { convertStrokeToPenpot, convertStrokeToNeutral, type PenpotHostStroke } from './stroke';
-import { convertEffectToPenpot, convertEffectToNeutral, type PenpotEffect } from './effect';
+import {
+  convertStrokeToPenpot,
+  convertStrokeToNeutral,
+  type PenpotHostStroke,
+} from './stroke';
+import {
+  convertEffectToPenpot,
+  convertEffectToNeutral,
+  type PenpotEffect,
+} from './effect';
 import { penpotColorToNeutralHex } from './color';
-import { penpotPointsToAngle, penpotPointsToGradientTransform } from './gradient';
+import {
+  penpotPointsToAngle,
+  penpotPointsToGradientTransform,
+} from './gradient';
 
 export {
   penpotHorizontalToNeutral,
@@ -16,16 +27,30 @@ export {
   type PenpotConstraintHorizontal,
   type PenpotConstraintVertical,
 } from './constraints';
-export { neutralLayoutGridsToPenpotGuides, penpotGuidesToNeutralLayoutGrids } from './layoutGrid';
-export { convertStrokeToPenpot, convertStrokeToNeutral, type PenpotHostStroke } from './stroke';
-export { convertEffectToPenpot, convertEffectToNeutral, type PenpotEffect } from './effect';
+export {
+  neutralLayoutGridsToPenpotGuides,
+  penpotGuidesToNeutralLayoutGrids,
+} from './layoutGrid';
+export {
+  convertStrokeToPenpot,
+  convertStrokeToNeutral,
+  type PenpotHostStroke,
+} from './stroke';
+export {
+  convertEffectToPenpot,
+  convertEffectToNeutral,
+  type PenpotEffect,
+} from './effect';
 
 /** The host's own fill representation. */
 export type PenpotFill = Fill;
 
 /** A Penpot gradient stop → neutral: `offset` renames to `position`, `opacity` folds back into the hex. */
 function penpotStopToNeutral(s: PenpotStop): Stop {
-  return { color: penpotColorToNeutralHex(s.color, s.opacity), position: s.offset };
+  return {
+    color: penpotColorToNeutralHex(s.color, s.opacity),
+    position: s.offset,
+  };
 }
 
 /**
@@ -47,7 +72,11 @@ function penpotStopToNeutral(s: PenpotStop): Stop {
  *   effect kinds ↔ penpot shadows + layer blur (loud degrade: neutral `backgroundBlur` —
  *   penpot has no background blur).
  */
-export const penpotConverter: HostConverter<PenpotFill, PenpotHostStroke, PenpotEffect> = {
+export const penpotConverter: HostConverter<
+  PenpotFill,
+  PenpotHostStroke,
+  PenpotEffect
+> = {
   host: 'penpot',
   paintToHost: convertPaintToPenpot,
   paintToNeutral(fill) {
@@ -64,17 +93,28 @@ export const penpotConverter: HostConverter<PenpotFill, PenpotHostStroke, Penpot
           return radialGradient({ stops: g.stops.map(penpotStopToNeutral) });
         default: {
           const _never: never = g.type;
-          throw new Unavailable('paint.toNeutral', 'penpot', `unknown gradient type: ${String(_never)}`);
+          throw new Unavailable(
+            'paint.toNeutral',
+            'penpot',
+            `unknown gradient type: ${String(_never)}`,
+          );
         }
       }
     }
     if (fill.fillColor !== undefined) {
       return solid(penpotColorToNeutralHex(fill.fillColor, fill.fillOpacity));
     }
-    throw new Unavailable('paint.toNeutral', 'penpot', 'penpot fill has neither a solid color nor a gradient');
+    throw new Unavailable(
+      'paint.toNeutral',
+      'penpot',
+      'penpot fill has neither a solid color nor a gradient',
+    );
   },
   strokeToHost: convertStrokeToPenpot,
   strokeToNeutral: convertStrokeToNeutral,
-  effectToHost: (effect) => ({ value: convertEffectToPenpot(effect), degrades: [] }),
+  effectToHost: (effect) => ({
+    value: convertEffectToPenpot(effect),
+    degrades: [],
+  }),
   effectToNeutral: convertEffectToNeutral,
 };

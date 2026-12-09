@@ -1,42 +1,42 @@
-import assert from "node:assert/strict";
-import test from "node:test";
+import assert from 'node:assert/strict';
+import test from 'node:test';
 
-import { _setGlobal } from "@wdio/globals";
+import { _setGlobal } from '@wdio/globals';
 
-import { createClipboard } from "../../../harness/core/clipboard.ts";
+import { createClipboard } from '../../../harness/core/clipboard.ts';
 import {
   MACOS_MAC2_PROFILE,
   WEB_CHROMIUM_PROFILE,
-} from "../../../harness/core/runtime/automationProfile.ts";
+} from '../../../harness/core/runtime/automationProfile.ts';
 import {
   MACOS_TARGET,
   WEB_TARGET,
-} from "../../../harness/core/runtime/target.ts";
-import { noopInput } from "./input/_fakeInput.ts";
-import { webNameSelector } from "./accessibility/_fakeAccessibility.ts";
+} from '../../../harness/core/runtime/target.ts';
+import { noopInput } from './input/_fakeInput.ts';
+import { webNameSelector } from './accessibility/_fakeAccessibility.ts';
 
 const PAYLOAD = {
-  plainText: "PASTED",
-  html: "<strong>PASTED</strong>",
+  plainText: 'PASTED',
+  html: '<strong>PASTED</strong>',
 } as const;
 
-test("web stages external clipboard data through the visible fixture controls", async () => {
+test('web stages external clipboard data through the visible fixture controls', async () => {
   const calls: string[] = [];
   const payloadInput = {
     async setValue(value: string) {
       calls.push(`value:${value}`);
     },
   };
-  const stageControl = { elementId: "stage-control" };
+  const stageControl = { elementId: 'stage-control' };
   _setGlobal(
-    "browser",
+    'browser',
     {
       async $$(selector: string) {
-        if (selector === webNameSelector("E2E external clipboard payload")) {
+        if (selector === webNameSelector('E2E external clipboard payload')) {
           return [payloadInput];
         }
         if (
-          selector === webNameSelector("Stage E2E external clipboard payload")
+          selector === webNameSelector('Stage E2E external clipboard payload')
         ) {
           return [stageControl];
         }
@@ -52,32 +52,27 @@ test("web stages external clipboard data through the visible fixture controls", 
   const input = noopInput();
   input.clickControl = async (control) => {
     assert.equal(control, stageControl);
-    calls.push("stage");
+    calls.push('stage');
   };
 
-  await createClipboard(
-    WEB_TARGET,
-    WEB_CHROMIUM_PROFILE,
-    input,
-  ).stageExternal(PAYLOAD);
+  await createClipboard(WEB_TARGET, WEB_CHROMIUM_PROFILE, input).stageExternal(
+    PAYLOAD,
+  );
 
-  assert.deepEqual(calls, [
-    `value:${JSON.stringify(PAYLOAD)}`,
-    "stage",
-  ]);
+  assert.deepEqual(calls, [`value:${JSON.stringify(PAYLOAD)}`, 'stage']);
 });
 
-test("Mac2 stages external clipboard data atomically through the native page runtime", async () => {
+test('Mac2 stages external clipboard data atomically through the native page runtime', async () => {
   const requests: unknown[] = [];
   _setGlobal(
-    "browser",
+    'browser',
     {
       async crystalActivateAccessibleControl(request: unknown) {
         requests.push(request);
         return {
-          status: "success",
+          status: 'success',
           protocolVersion: 1,
-          command: "activate_accessible_control",
+          command: 'activate_accessible_control',
         };
       },
     },
@@ -85,23 +80,23 @@ test("Mac2 stages external clipboard data atomically through the native page run
   );
   const input = noopInput();
   input.clickControl = async () => {
-    throw new Error("native clipboard staging must not click hidden controls");
+    throw new Error('native clipboard staging must not click hidden controls');
   };
   input.keyboard.type = async () => {
-    throw new Error("native clipboard staging must not type into hidden inputs");
+    throw new Error(
+      'native clipboard staging must not type into hidden inputs',
+    );
   };
 
-  await createClipboard(
-    MACOS_TARGET,
-    MACOS_MAC2_PROFILE,
-    input,
-  ).stageExternal(PAYLOAD);
+  await createClipboard(MACOS_TARGET, MACOS_MAC2_PROFILE, input).stageExternal(
+    PAYLOAD,
+  );
 
   assert.deepEqual(requests, [
     {
-      controlName: "Stage E2E external clipboard payload",
+      controlName: 'Stage E2E external clipboard payload',
       textInput: {
-        name: "E2E external clipboard payload",
+        name: 'E2E external clipboard payload',
         value: JSON.stringify(PAYLOAD),
       },
     },

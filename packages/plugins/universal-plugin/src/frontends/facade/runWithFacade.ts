@@ -3,7 +3,11 @@ import type { NodeId, NodeSnapshot, Operation } from '../../ir/operation';
 import type { RichNodeSnapshot } from '../../ir/read';
 import type { EventsHub } from '../runtime/events';
 import type { PluginExport } from '../session/types';
-import { type DegradeSink, type DegradeWarning, emitDegrades } from '../../degrade';
+import {
+  type DegradeSink,
+  type DegradeWarning,
+  emitDegrades,
+} from '../../degrade';
 
 /**
  * The narrow slice of a host backend a facade run needs: read the current
@@ -26,7 +30,9 @@ interface MinimalBackend {
  */
 export interface RichReadPort {
   getNodeRich(id: NodeId): Promise<RichNodeSnapshot | null>;
-  findAll(filter?: (n: RichNodeSnapshot) => boolean): Promise<RichNodeSnapshot[]>;
+  findAll(
+    filter?: (n: RichNodeSnapshot) => boolean,
+  ): Promise<RichNodeSnapshot[]>;
   getSelectionRich(): Promise<RichNodeSnapshot[]>;
   getPageRoot(): Promise<RichNodeSnapshot | null>;
 }
@@ -49,7 +55,11 @@ export type SnapshotRichReadBackend = RichReadBackend & {
    * Implementations must reject while still inside their transaction so an
    * abort rolls back host mutations rather than merely reporting one afterward.
    */
-  commitAction?(label: string, ops: Operation[], signal: AbortSignal): Promise<DegradeWarning[]>;
+  commitAction?(
+    label: string,
+    ops: Operation[],
+    signal: AbortSignal,
+  ): Promise<DegradeWarning[]>;
 };
 
 /**
@@ -88,7 +98,9 @@ export interface FacadeContext {
 }
 
 const isThenable = (v: unknown): v is Promise<unknown> =>
-  typeof v === 'object' && v !== null && typeof (v as { then?: unknown }).then === 'function';
+  typeof v === 'object' &&
+  v !== null &&
+  typeof (v as { then?: unknown }).then === 'function';
 
 /**
  * The shared inbound harness every host facade (figma, penpot, …) runs on.
@@ -112,7 +124,9 @@ export async function runWithFacade<F, R>(
   try {
     result = pluginFn(facade);
     if (isThenable(result)) {
-      throw new Error('plugin must be synchronous — no `await` inside; do async work outside the plugin run');
+      throw new Error(
+        'plugin must be synchronous — no `await` inside; do async work outside the plugin run',
+      );
     }
   } finally {
     rec.revoke();
@@ -146,7 +160,9 @@ export const toScalarSnapshot = (r: RichNodeSnapshot): NodeSnapshot => ({
  * a typed `Unavailable` rejection (the never-silent read degrade) — before any
  * façade getter is reached.
  */
-export function richViewFromSnapshot(snapshot: Pick<ActionReadSnapshot, 'all' | 'selection' | 'root'>): RichReadView {
+export function richViewFromSnapshot(
+  snapshot: Pick<ActionReadSnapshot, 'all' | 'selection' | 'root'>,
+): RichReadView {
   const { all, selection, root } = snapshot;
   const byId = new Map<NodeId, RichNodeSnapshot>();
   for (const n of all) byId.set(n.id, n);
@@ -160,11 +176,15 @@ export function richViewFromSnapshot(snapshot: Pick<ActionReadSnapshot, 'all' | 
   };
 }
 
-export async function loadRichView(backend: SnapshotRichReadBackend): Promise<RichReadView> {
+export async function loadRichView(
+  backend: SnapshotRichReadBackend,
+): Promise<RichReadView> {
   const captured = await backend.readActionSnapshot?.();
   if (captured) return richViewFromSnapshot(captured);
   const [all, selection, root] = await Promise.all([
-    backend.findAll(), backend.getSelectionRich(), backend.getPageRoot(),
+    backend.findAll(),
+    backend.getSelectionRich(),
+    backend.getPageRoot(),
   ]);
   return richViewFromSnapshot({ all, selection, root });
 }
@@ -185,8 +205,10 @@ export async function runWithFacadeRich<F, R>(
   onDegrade?: DegradeSink,
 ): Promise<R> {
   const captured = await backend.readActionSnapshot?.();
-  const selectionIds = captured?.selectionIds ?? await backend.selection();
-  const rich = captured ? richViewFromSnapshot(captured) : await loadRichView(backend);
+  const selectionIds = captured?.selectionIds ?? (await backend.selection());
+  const rich = captured
+    ? richViewFromSnapshot(captured)
+    : await loadRichView(backend);
   const hydrated = new Map<NodeId, NodeSnapshot>();
   for (const n of rich.findAll()) hydrated.set(n.id, toScalarSnapshot(n));
   for (const n of rich.selection) hydrated.set(n.id, toScalarSnapshot(n));

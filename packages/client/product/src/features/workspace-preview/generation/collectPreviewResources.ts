@@ -1,7 +1,11 @@
 import { decodeDataUrl } from '@repo/shared';
 import { NATIVE_SCENE_RESOURCE_LIMITS } from '@repo/engine/serialization';
 import { findDocumentFonts } from '@repo/workspace/resources';
-import { fontTupleKey, nodeImageSources, scanDocFontUsages } from '@repo/engine/nodes';
+import {
+  fontTupleKey,
+  nodeImageSources,
+  scanDocFontUsages,
+} from '@repo/engine/nodes';
 import type { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
 import {
   createInstanceTreeWorkBudget,
@@ -93,7 +97,10 @@ function occurrenceResourcePage(
       );
     if (result.status !== 'resolved') continue;
     const { root, layers } = result.tree;
-    nodes.set(node.id, resolveEffectiveInstanceBody(root.node, root.activeVariant));
+    nodes.set(
+      node.id,
+      resolveEffectiveInstanceBody(root.node, root.activeVariant),
+    );
     for (const layer of layers)
       nodes.set(
         `occurrence:${node.id}:${layer.occurrenceKey}`,
@@ -113,7 +120,8 @@ async function collectImages(
 }> {
   const sources = new Set<string>();
   for (const node of page.sceneGraph.getAllNodes().values()) {
-    for (const src of nodeImageSources(node, { overrides: false })) sources.add(src);
+    for (const src of nodeImageSources(node, { overrides: false }))
+      sources.add(src);
   }
 
   // An image may live outside the document and have to be fetched.

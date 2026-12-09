@@ -7,7 +7,11 @@
  * the facade unchanged; facade state routes through `internals`.
  */
 
-import { assertValidIdentityString, validateName, TokenDataValidationError } from '../validation';
+import {
+  assertValidIdentityString,
+  validateName,
+  TokenDataValidationError,
+} from '../validation';
 import type { TokenThemeGroup, TokenTheme } from '../types';
 import type {
   NameConflictFailure,
@@ -18,9 +22,18 @@ import type {
 } from '../conflicts';
 import { freezeResult, invalidNameFailure } from '../tokenStoreHelpers';
 import { prepareTokenThemeGroup, prepareTokenTheme } from '../preparedEntities';
-import { buildTokenThemeGroupYMap, buildTokenThemeYMap, encodeTokenSetStatuses } from '../setState';
+import {
+  buildTokenThemeGroupYMap,
+  buildTokenThemeYMap,
+  encodeTokenSetStatuses,
+} from '../setState';
 import { deepClone } from '../../utils/clone';
-import { TOKEN_THEME_GROUP_THEME_IDS, TOKEN_THEME_GROUP_ID, TOKEN_THEME_SET_STATUSES, SYS_NAME } from '../keys';
+import {
+  TOKEN_THEME_GROUP_THEME_IDS,
+  TOKEN_THEME_GROUP_ID,
+  TOKEN_THEME_SET_STATUSES,
+  SYS_NAME,
+} from '../keys';
 import { transact } from '../../crdt/transact';
 import type { NameOwnershipIndex } from '../NameOwnershipIndex';
 import type { TokenStoreInternals } from '../tokenStoreInternals';
@@ -80,7 +93,10 @@ export function addTokenTheme(
   );
   if (conflict) return conflict;
   transact(internals.ydoc, internals.origin, () => {
-    internals.yTokenThemes.set(preparedMode.id, buildTokenThemeYMap(preparedMode));
+    internals.yTokenThemes.set(
+      preparedMode.id,
+      buildTokenThemeYMap(preparedMode),
+    );
   });
   return freezeResult({ ok: true, themeId: preparedMode.id });
 }
@@ -130,7 +146,12 @@ export function updateTokenTheme(
     const validName = invalidNameFailure(validateName(nextName));
     if (validName) return validName;
     assertValidIdentityString(nextGroupId, 'modes.groupId');
-    const conflict = findTokenThemeNameConflict(internals.ownershipIndex, nextGroupId, nextName, id);
+    const conflict = findTokenThemeNameConflict(
+      internals.ownershipIndex,
+      nextGroupId,
+      nextName,
+      id,
+    );
     if (conflict) return conflict;
   }
   transact(internals.ydoc, internals.origin, () => {
@@ -142,7 +163,12 @@ export function updateTokenTheme(
       // the Token Theme's `groupId` leaves the old Group still listing it, which
       // fails the integrity check that gates EVERY TokenThemeStore mutation —
       // including the deletes that would otherwise repair it.
-      moveTokenThemeBetweenGroups(internals, id, current.groupId, partial.groupId);
+      moveTokenThemeBetweenGroups(
+        internals,
+        id,
+        current.groupId,
+        partial.groupId,
+      );
       yMap.set(TOKEN_THEME_GROUP_ID, partial.groupId);
     }
     if (partial.sets !== undefined) {
@@ -155,7 +181,10 @@ export function updateTokenTheme(
   return freezeResult({ ok: true, themeId: id });
 }
 
-export function removeTokenTheme(internals: TokenStoreInternals, id: string): void {
+export function removeTokenTheme(
+  internals: TokenStoreInternals,
+  id: string,
+): void {
   assertValidIdentityString(id, 'modes.id');
   transact(internals.ydoc, internals.origin, () => {
     internals.yTokenThemes.delete(id);
@@ -179,7 +208,10 @@ export function addTokenThemeGroup(
   );
   if (conflict) return conflict;
   transact(internals.ydoc, internals.origin, () => {
-    internals.yTokenThemeGroups.set(preparedCollection.id, buildTokenThemeGroupYMap(preparedCollection));
+    internals.yTokenThemeGroups.set(
+      preparedCollection.id,
+      buildTokenThemeGroupYMap(preparedCollection),
+    );
   });
   return freezeResult({ ok: true, themeGroupId: preparedCollection.id });
 }
@@ -201,7 +233,11 @@ export function updateTokenThemeGroup(
     const validName = invalidNameFailure(validateName(partial.name));
     if (validName) return validName;
     if (partial.name !== current.name) {
-      const conflict = findTokenThemeGroupNameConflict(internals.ownershipIndex, partial.name, id);
+      const conflict = findTokenThemeGroupNameConflict(
+        internals.ownershipIndex,
+        partial.name,
+        id,
+      );
       if (conflict) return conflict;
     }
   }
@@ -216,7 +252,10 @@ export function updateTokenThemeGroup(
   return freezeResult({ ok: true, themeGroupId: id });
 }
 
-export function removeTokenThemeGroup(internals: TokenStoreInternals, id: string): void {
+export function removeTokenThemeGroup(
+  internals: TokenStoreInternals,
+  id: string,
+): void {
   assertValidIdentityString(id, 'collections.id');
   transact(internals.ydoc, internals.origin, () => {
     internals.yTokenThemeGroups.delete(id);
@@ -258,7 +297,9 @@ export function clearActiveTokenTheme(
   });
 }
 
-export function clearAllActiveTokenThemes(internals: TokenStoreInternals): void {
+export function clearAllActiveTokenThemes(
+  internals: TokenStoreInternals,
+): void {
   transact(internals.ydoc, internals.origin, () => {
     internals.yActiveTokenThemes.clear();
   });

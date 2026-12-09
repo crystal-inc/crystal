@@ -28,18 +28,24 @@ describe('readGpuTimingOptIn', () => {
     expect(readGpuTimingOptIn('', storage)).toBe(false);
     expect(readGpuTimingOptIn(null, null)).toBe(false);
     expect(readGpuTimingOptIn('?other=1', storage)).toBe(false);
-    expect(readGpuTimingOptIn(`?${GPU_TIMING_OPT_IN_KEY}=maybe`, storage)).toBe(false);
+    expect(readGpuTimingOptIn(`?${GPU_TIMING_OPT_IN_KEY}=maybe`, storage)).toBe(
+      false,
+    );
     expect(storage.entries.size).toBe(0);
   });
 
   it('remembers opt-in across reload and clears it on explicit opt-out', () => {
     const storage = memoryStorage();
     expect(readGpuTimingOptIn(`?${GPU_TIMING_OPT_IN_KEY}`, null)).toBe(true);
-    expect(readGpuTimingOptIn(`?${GPU_TIMING_OPT_IN_KEY}=1`, storage)).toBe(true);
+    expect(readGpuTimingOptIn(`?${GPU_TIMING_OPT_IN_KEY}=1`, storage)).toBe(
+      true,
+    );
     expect(storage.entries.get(GPU_TIMING_OPT_IN_KEY)).toBe('1');
     expect(readGpuTimingOptIn('', storage)).toBe(true);
 
-    expect(readGpuTimingOptIn(`?${GPU_TIMING_OPT_IN_KEY}=0`, storage)).toBe(false);
+    expect(readGpuTimingOptIn(`?${GPU_TIMING_OPT_IN_KEY}=0`, storage)).toBe(
+      false,
+    );
     expect(storage.entries.has(GPU_TIMING_OPT_IN_KEY)).toBe(false);
   });
 

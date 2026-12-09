@@ -102,13 +102,11 @@ async function legacy(trashed = true) {
       value: '[0,255,3]',
     }).ok,
   ).toBe(true);
-  actual.ydoc
-    .getMap('editingSessions')
-    .set('legacy-extension', {
-      primary: '#abc',
-      dark: { color: 'primary' },
-      bytes: new Uint8Array([0, 255, 3]),
-    });
+  actual.ydoc.getMap('editingSessions').set('legacy-extension', {
+    primary: '#abc',
+    dark: { color: 'primary' },
+    bytes: new Uint8Array([0, 255, 3]),
+  });
   const doc = new Y.Doc();
   Y.applyUpdate(doc, actual.captureSnapshot().update);
   await actual.destroy();
@@ -293,16 +291,14 @@ it('refuses legacy external image references without consulting cloud storage or
     update: Y.encodeStateAsUpdate(doc),
     revision: 'legacy',
   });
-  current
-    .getPages()[0]!
-    .sceneGraph.addNode(
-      createNode('image', {
-        image: {
-          src: computeImageHash(new Uint8Array([7, 0, 7])),
-          fit: 'cover',
-        },
-      }),
-    );
+  current.getPages()[0]!.sceneGraph.addNode(
+    createNode('image', {
+      image: {
+        src: computeImageHash(new Uint8Array([7, 0, 7])),
+        fit: 'cover',
+      },
+    }),
+  );
   await seed('designer-workspace-same-id', current.ydoc);
   const before = await readUpdates('designer-workspace-same-id');
   const cloud = vi.fn(() => null);

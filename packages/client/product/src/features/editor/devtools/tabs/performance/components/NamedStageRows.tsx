@@ -19,24 +19,25 @@ export function NamedStageRows({
   empty: string;
 }) {
   if (rows.length === 0) {
-    return <div className="text-caption text-foreground-muted">{empty}</div>;
+    return <div className='text-caption text-foreground-muted'>{empty}</div>;
   }
   return (
-    <ul className="space-y-0.5 text-caption">
+    <ul className='space-y-0.5 text-caption'>
       {rows.map((row) => (
-        <li key={row.name} className="grid grid-cols-[8rem_1fr_3.5rem] items-center gap-x-2">
+        <li
+          key={row.name}
+          className='grid grid-cols-[8rem_1fr_3.5rem] items-center gap-x-2'
+        >
           <Tooltip text={row.name}>
-            <span className="truncate text-foreground-muted">
-              {row.name}
-            </span>
+            <span className='truncate text-foreground-muted'>{row.name}</span>
           </Tooltip>
-          <span className="h-1.5 overflow-hidden rounded bg-black/20">
+          <span className='h-1.5 overflow-hidden rounded bg-black/20'>
             <span
-              className="block h-full bg-emerald-500/70"
+              className='block h-full bg-emerald-500/70'
               style={{ width: `${Math.round(row.fraction * 100)}%` }}
             />
           </span>
-          <span className="text-right tabular-nums text-foreground-muted">
+          <span className='text-right tabular-nums text-foreground-muted'>
             {row.ms.toFixed(2)}ms
           </span>
         </li>

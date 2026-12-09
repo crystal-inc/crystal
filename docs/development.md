@@ -25,19 +25,19 @@ apps/native ───── Tauri-only ClientHost ──────────
 
 The client resolver has two host-specific suffixes:
 
-| Host | Resolution order |
-| --- | --- |
-| web | `.web` → shared |
+| Host                  | Resolution order  |
+| --------------------- | ----------------- |
+| web                   | `.web` → shared   |
 | Tauri (macOS and iOS) | `.tauri` → shared |
 
 Other filenames are ordinary source files. The composition root chooses the host; there is no platform environment variable or runtime guess. The native JavaScript frontend is identical for macOS and iOS, while the Tauri CLI and Rust target choose the operating system.
 
 ## Applications
 
-| Application | Responsibility |
-| --- | --- |
-| [apps/web](../apps/web/README.md) | Browser composition root and browser-only host adapters. |
-| [apps/native](../apps/native/README.md) | Tauri composition root for macOS and iOS. |
+| Application                             | Responsibility                                                                                                                                          |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [apps/web](../apps/web/README.md)       | Browser composition root and browser-only host adapters.                                                                                                |
+| [apps/native](../apps/native/README.md) | Tauri composition root for macOS and iOS.                                                                                                               |
 | [apps/server](../apps/server/README.md) | Independently deployed Fastify/oRPC server. Lives in the private `crystal-server` submodule; `apps/server` is a symlink into `.private/crystal-server`. |
 
 ## Development
@@ -70,9 +70,9 @@ Ordinary dev startup reuses any existing benchmark files.
 
 The server workspace lives in a separate private repository, mounted as a git submodule under `.private/` and exposed at its normal workspace path by a tracked symlink. `scripts/links.manifest.sh` is the single source of truth for those links; `scripts/ensure-links.sh` creates and repairs them.
 
-| Workspace path | Private repository | Submodule path |
-| --- | --- | --- |
-| `apps/server` | `crystal-inc/crystal-server` | `.private/crystal-server` |
+| Workspace path | Private repository           | Submodule path            |
+| -------------- | ---------------------------- | ------------------------- |
+| `apps/server`  | `crystal-inc/crystal-server` | `.private/crystal-server` |
 
 With access, `pnpm setup:submodules --bootstrap` initializes the server, and every command works unchanged through the symlink: `pnpm --filter server test`, `pnpm server:dev`.
 
@@ -99,14 +99,14 @@ The agent-rule generator (`scripts/sync-readme-rules.ts`, run by `pnpm sync:rule
 
 ## Key packages
 
-| Package | Responsibility |
-| --- | --- |
-| [@repo/product](../packages/client/product) | Shared client product and host contracts. |
-| [@repo/ui-kit](../packages/client/ui-kit/README.md) | Shared visual primitives. |
-| [@repo/engine](../packages/engine/README.md) | Scene-graph and domain operations. |
-| [@repo/workspace](../packages/workspace/README.md) | Workspace document, persistence, and undo. |
-| [@repo/renderer](../packages/renderer/README.md) | Canvas interactions and render-core orchestration. |
-| [@repo/render-core](../packages/render-core/README.md) | Rust/Skia render core. |
+| Package                                                | Responsibility                                     |
+| ------------------------------------------------------ | -------------------------------------------------- |
+| [@repo/product](../packages/client/product)            | Shared client product and host contracts.          |
+| [@repo/ui-kit](../packages/client/ui-kit/README.md)    | Shared visual primitives.                          |
+| [@repo/engine](../packages/engine/README.md)           | Scene-graph and domain operations.                 |
+| [@repo/workspace](../packages/workspace/README.md)     | Workspace document, persistence, and undo.         |
+| [@repo/renderer](../packages/renderer/README.md)       | Canvas interactions and render-core orchestration. |
+| [@repo/render-core](../packages/render-core/README.md) | Rust/Skia render core.                             |
 
 ## Rules
 

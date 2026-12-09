@@ -42,7 +42,9 @@ describe('assertNumber', () => {
 
 describe('validateRgba', () => {
   it('accepts an in-range colour', () => {
-    expect(() => validateRgba({ r: 0, g: 0.5, b: 1, a: 1 }, 'color')).not.toThrow();
+    expect(() =>
+      validateRgba({ r: 0, g: 0.5, b: 1, a: 1 }, 'color'),
+    ).not.toThrow();
   });
 
   it('rejects out-of-range channels', () => {
@@ -53,9 +55,9 @@ describe('validateRgba', () => {
 
   it('rejects every non-finite channel value', () => {
     for (const value of NON_FINITE) {
-      expect(() => validateRgba({ r: value, g: 0, b: 0, a: 1 }, 'color')).toThrow(
-        /color\.r must be a finite number/,
-      );
+      expect(() =>
+        validateRgba({ r: value, g: 0, b: 0, a: 1 }, 'color'),
+      ).toThrow(/color\.r must be a finite number/);
     }
   });
 });

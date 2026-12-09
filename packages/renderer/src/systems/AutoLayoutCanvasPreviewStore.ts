@@ -105,18 +105,24 @@ export class AutoLayoutCanvasPreviewStore implements AutoLayoutSizingPreviewPort
       pageId: context.state.getActivePageId(),
       components: context.state.getComponentIndex(),
     };
-    const tree = request.target.kind === 'instance-layer'
-      ? resolveInstanceTree({ ...read, instanceId: request.target.instanceId })
-      : undefined;
-    const resolved = request.target.kind === 'instance-layer'
-      ? tree?.hierarchy.find(request.target)
-      : resolveSceneTarget({ ...read, target: request.target });
+    const tree =
+      request.target.kind === 'instance-layer'
+        ? resolveInstanceTree({
+            ...read,
+            instanceId: request.target.instanceId,
+          })
+        : undefined;
+    const resolved =
+      request.target.kind === 'instance-layer'
+        ? tree?.hierarchy.find(request.target)
+        : resolveSceneTarget({ ...read, target: request.target });
     if (
       !resolved ||
       (tree && !tree.hierarchy.isVisibleAndUnlocked(resolved)) ||
       textProjection?.deferredInstanceIds.size ||
       textProjection?.refusedKeys.size
-    ) return [];
+    )
+      return [];
     // The tree checked its virtual layers. Continue through the physical page.
     let ancestor: ResolvedSceneTarget | undefined = tree?.root ?? resolved;
     while (ancestor) {
@@ -194,7 +200,8 @@ export class AutoLayoutCanvasPreviewStore implements AutoLayoutSizingPreviewPort
         !projected.converged ||
         textProjection?.deferredInstanceIds.size ||
         textProjection?.refusedKeys.size
-      ) return [];
+      )
+        return [];
       for (const [id, value] of projected.nodes) patches.set(id, value);
       const previewGraph = projectedSceneGraph(
         graph,

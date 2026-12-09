@@ -41,7 +41,12 @@ async function main(): Promise<void> {
   const { installGlobalJsdom } = await import('../src/env/installGlobalJsdom');
   await installGlobalJsdom();
 
-  const [{ PERF_HARNESS_VERSION }, { compareAgainstRef }, { buildOutput }, { runAll }] = await Promise.all([
+  const [
+    { PERF_HARNESS_VERSION },
+    { compareAgainstRef },
+    { buildOutput },
+    { runAll },
+  ] = await Promise.all([
     import('../src/index'),
     import('../src/cli/compare'),
     import('../src/cli/output'),
@@ -61,7 +66,11 @@ async function main(): Promise<void> {
         {
           target: outcome.after.target,
           harnessVersion: PERF_HARNESS_VERSION,
-          compare: { ref: outcome.ref, baseCommit: outcome.baseCommit, headCommit: outcome.headCommit },
+          compare: {
+            ref: outcome.ref,
+            baseCommit: outcome.baseCommit,
+            headCommit: outcome.headCommit,
+          },
           before: outcome.before,
           after: outcome.after,
           diff: outcome.diff,
@@ -76,7 +85,8 @@ async function main(): Promise<void> {
       scriptIds: args.scripts,
       sceneIds: args.scenes,
       repeat: args.repeat,
-      onProgress: (target, index, total) => log(`[perf] (${index}/${total}) ${target.script} @ ${target.scene}…`),
+      onProgress: (target, index, total) =>
+        log(`[perf] (${index}/${total}) ${target.script} @ ${target.scene}…`),
     });
 
     emit(buildOutput(PERF_HARNESS_VERSION, run), args.jsonPath);

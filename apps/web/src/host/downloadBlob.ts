@@ -3,7 +3,10 @@ export function downloadBlob(
   filename: string,
   mimeType = 'application/octet-stream',
 ): void {
-  const blob = data instanceof Blob ? data : new Blob([data as BlobPart], { type: mimeType });
+  const blob =
+    data instanceof Blob
+      ? data
+      : new Blob([data as BlobPart], { type: mimeType });
   const url = URL.createObjectURL(blob);
   let anchor: HTMLAnchorElement | null = null;
   try {

@@ -104,10 +104,9 @@ export async function runAll(opts: RunAllOptions = {}): Promise<RunAllResult> {
       last = await runScenario({
         scene,
         script,
-        onReleaseTiming:
-          wantsTiming
-            ? (sample) => releaseTiming.push(sample)
-            : undefined,
+        onReleaseTiming: wantsTiming
+          ? (sample) => releaseTiming.push(sample)
+          : undefined,
       });
       totalMs += performance.now() - start;
     }

@@ -14,7 +14,11 @@ interface TokenStoreLike {
 export interface UsageLocation {
   // Exactly one of the following is set.
   node?: { pageId: string; nodeId: string; targetKey: string };
-  token?: { setId: string; path: string; kind: 'reference' | 'expression' | 'composite-field' };
+  token?: {
+    setId: string;
+    path: string;
+    kind: 'reference' | 'expression' | 'composite-field';
+  };
 }
 
 export interface UsageInfo {
@@ -70,7 +74,10 @@ function classifyTokenKind(
 export function computeUsageIndex(
   store: TokenStoreLike,
   graph?: { getAllNodes(): ReadonlyMap<string, BaseNode> } | null,
-  pages?: Iterable<{ id: string; graph: { getAllNodes(): ReadonlyMap<string, BaseNode> } }>,
+  pages?: Iterable<{
+    id: string;
+    graph: { getAllNodes(): ReadonlyMap<string, BaseNode> };
+  }>,
 ): Map<string, UsageInfo> {
   const index = new Map<string, UsageInfo>();
 
@@ -117,7 +124,10 @@ export function computeUsageIndex(
   }
 
   // 2. Node bindings (single-page or multi-page)
-  const walkGraph = (pageId: string, g: { getAllNodes(): ReadonlyMap<string, BaseNode> }): void => {
+  const walkGraph = (
+    pageId: string,
+    g: { getAllNodes(): ReadonlyMap<string, BaseNode> },
+  ): void => {
     for (const [, node] of g.getAllNodes()) {
       const sources = node.components.valueSources?.sources;
       if (!sources) continue;

@@ -12,7 +12,9 @@ describe('page group moves', () => {
   it.prop([fc.array(moveArb, { maxLength: 8 })])(
     'preserve total page membership, contiguity, and non-empty groups',
     async (moves) => {
-      const doc = await WorkspaceTesting.open({ workspaceId: `test-${crypto.randomUUID()}` });
+      const doc = await WorkspaceTesting.open({
+        workspaceId: `test-${crypto.randomUUID()}`,
+      });
       try {
         const a = doc.addPage('A');
         const b = doc.addPage('B');
@@ -29,12 +31,16 @@ describe('page group moves', () => {
               ? undefined
               : groups[move.intoGroupAt % groups.length];
           const anchorPage =
-            move.anchorAt === null ? undefined : pages[move.anchorAt % pages.length];
+            move.anchorAt === null
+              ? undefined
+              : pages[move.anchorAt % pages.length];
 
           doc.movePagesToGroup(
             [page.id],
             group?.id ?? null,
-            anchorPage && anchorPage.id !== page.id ? { before: anchorPage.id } : null,
+            anchorPage && anchorPage.id !== page.id
+              ? { before: anchorPage.id }
+              : null,
           );
         }
 
@@ -47,7 +53,9 @@ describe('page group moves', () => {
             .map((page, index) => (page.groupId === group.id ? index : -1))
             .filter((index) => index !== -1);
           expect(positions.length).toBeGreaterThan(0);
-          expect(positions[positions.length - 1]! - positions[0]! + 1).toBe(positions.length);
+          expect(positions[positions.length - 1]! - positions[0]! + 1).toBe(
+            positions.length,
+          );
         }
       } finally {
         await doc.destroy();

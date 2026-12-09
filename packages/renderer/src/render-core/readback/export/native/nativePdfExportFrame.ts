@@ -46,7 +46,11 @@ function unframe(framed: Uint8Array): {
   readonly bytes: Uint8Array;
 } | null {
   if (framed.byteLength < 5) return null;
-  const view = new DataView(framed.buffer, framed.byteOffset, framed.byteLength);
+  const view = new DataView(
+    framed.buffer,
+    framed.byteOffset,
+    framed.byteLength,
+  );
   const status = view.getUint8(0);
   const reportLen = view.getUint32(1, true);
   const bodyStart = 5 + reportLen;

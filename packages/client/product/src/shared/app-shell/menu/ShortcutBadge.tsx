@@ -12,7 +12,7 @@ export function MenuShortcutBadge({ keys, active }: ShortcutBadgeProps) {
       className={`ml-auto flex items-center gap-0.5 text-caption text-app-label-muted ${active ? 'opacity-80' : ''}`}
     >
       {keys.map((key) => (
-        <kbd key={key} className="font-sans">
+        <kbd key={key} className='font-sans'>
           {formatShortcutKeys([key])}
         </kbd>
       ))}

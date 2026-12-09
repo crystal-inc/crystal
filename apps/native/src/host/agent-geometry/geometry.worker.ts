@@ -70,26 +70,30 @@ self.onmessage = async ({ data }: MessageEvent<GeometryWorkerCommand>) => {
   const controller = new AbortController();
   controllers.set(id, controller);
   try {
-    const result = await geometry.measure(data.request, {
-      signal: controller.signal,
-      loadFonts: async (usages) => {
-        const packet = await new Promise<NativeGeometryFontPacket>(
-          (resolve, reject) => {
-            waiting = { id, resolve, reject };
-            reply({ type: 'fonts-needed', id, usages });
-          },
-        );
-        return fonts.prepare(packet);
+    const result = await geometry.measure(
+      data.request,
+      {
+        signal: controller.signal,
+        loadFonts: async (usages) => {
+          const packet = await new Promise<NativeGeometryFontPacket>(
+            (resolve, reject) => {
+              waiting = { id, resolve, reject };
+              reply({ type: 'fonts-needed', id, usages });
+            },
+          );
+          return fonts.prepare(packet);
+        },
+        observer: data.observe
+          ? (event) =>
+              reply({
+                type: 'observation',
+                id,
+                event: { ...event, execution: 'async' },
+              })
+          : undefined,
       },
-      observer: data.observe
-        ? (event) =>
-            reply({
-              type: 'observation',
-              id,
-              event: { ...event, execution: 'async' },
-            })
-        : undefined,
-    }, () => null);
+      () => null,
+    );
     reply({ type: 'result', id, result, cursor: fonts.cursor() });
   } catch (error) {
     failure(id, error, controller.signal);

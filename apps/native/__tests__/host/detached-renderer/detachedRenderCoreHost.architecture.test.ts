@@ -39,9 +39,17 @@ describe('native detached render-core architecture', () => {
   });
 
   it('bounds a refused program reason exactly as the TypeScript side does', () => {
-    const registry = read('apps/native/src-tauri/src/detached_renderer/registry.rs');
-    const declared = /pub\(crate\) const MAX_PROGRAM_REFUSAL_REASON_CHARS: usize = (\d+);/.exec(registry);
-    expect(declared, 'MAX_PROGRAM_REFUSAL_REASON_CHARS declaration').not.toBeNull();
+    const registry = read(
+      'apps/native/src-tauri/src/detached_renderer/registry.rs',
+    );
+    const declared =
+      /pub\(crate\) const MAX_PROGRAM_REFUSAL_REASON_CHARS: usize = (\d+);/.exec(
+        registry,
+      );
+    expect(
+      declared,
+      'MAX_PROGRAM_REFUSAL_REASON_CHARS declaration',
+    ).not.toBeNull();
     expect(Number(declared![1])).toBe(MAX_PROGRAM_NOT_DRAWN_REASON);
   });
 

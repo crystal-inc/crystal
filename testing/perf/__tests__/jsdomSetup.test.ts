@@ -17,7 +17,9 @@ describe('installJsdomStubs', () => {
 
     // Stubs took effect.
     expect(window.devicePixelRatio).toBe(2);
-    expect((globalThis as Record<string, unknown>).ResizeObserver).not.toBe(originalRO);
+    expect((globalThis as Record<string, unknown>).ResizeObserver).not.toBe(
+      originalRO,
+    );
     expect(surface.canvas.width).toBe(1600);
     expect(surface.canvas.height).toBe(1200);
     expect(surface.container.clientWidth).toBe(800);
@@ -29,14 +31,18 @@ describe('installJsdomStubs', () => {
     expect(document.body.contains(surface.container)).toBe(true);
     // A real ResizeObserver constructed against the stub must not throw —
     // this is the guard `canvasDensityWatcher` needs to survive init.
-    expect(() => new ResizeObserver(() => {}).observe(surface!.canvas)).not.toThrow();
+    expect(() =>
+      new ResizeObserver(() => {}).observe(surface!.canvas),
+    ).not.toThrow();
 
     surface.restore();
     surface = null;
 
     // Every piece of touched global state is back to its pre-install value.
     expect(window.devicePixelRatio).toBe(originalDpr);
-    expect((globalThis as Record<string, unknown>).ResizeObserver).toBe(originalRO);
+    expect((globalThis as Record<string, unknown>).ResizeObserver).toBe(
+      originalRO,
+    );
     expect(document.body.children.length).toBe(bodyChildrenBefore);
   });
 

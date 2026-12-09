@@ -57,7 +57,9 @@ describe('detached render-core host architecture', () => {
       'cargo_build_args=(build --release',
     );
     expect(releaseArgs).toBeGreaterThan(-1);
-    const publishWasm = buildScript.indexOf('publish_artifact render_core.wasm');
+    const publishWasm = buildScript.indexOf(
+      'publish_artifact render_core.wasm',
+    );
     const publishJs = buildScript.indexOf('publish_artifact render_core.js');
     const stampWrite = buildScript.indexOf(
       'printf \'%s\\n\' "$fingerprint" > "$stamp_tmp"',

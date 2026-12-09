@@ -19,7 +19,9 @@ const NUMBER = { type: 'number', source: '1' } as const;
 describe('WorkspaceDoc — flat tokens root', () => {
   it('registers the root so its updates pass raw-update protection', async () => {
     expect(KNOWN_ROOTS.has(TOKENS)).toBe(true);
-    const workspace = await WorkspaceTesting.open({ workspaceId: 'flat-tokens-protection' });
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: 'flat-tokens-protection',
+    });
     const peer = new Y.Doc();
     try {
       Y.applyUpdate(peer, Y.encodeStateAsUpdate(workspace.ydoc));
@@ -32,7 +34,10 @@ describe('WorkspaceDoc — flat tokens root', () => {
       peer.getMap<Y.Map<unknown>>(TOKENS).set('token', record);
 
       expect(
-        inspectRawWorkspaceUpdateProtection(workspace, Y.encodeStateAsUpdate(peer, baseline)),
+        inspectRawWorkspaceUpdateProtection(
+          workspace,
+          Y.encodeStateAsUpdate(peer, baseline),
+        ),
       ).toEqual({ ok: true });
     } finally {
       peer.destroy();
@@ -41,7 +46,9 @@ describe('WorkspaceDoc — flat tokens root', () => {
   });
 
   it('undoes a cross-set move as one step back into the original set', async () => {
-    const workspace = await WorkspaceTesting.open({ workspaceId: 'flat-tokens-undo' });
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: 'flat-tokens-undo',
+    });
     try {
       const store = workspace.tokenStore;
       await workspace.atomic('Seed', () => {
@@ -78,7 +85,9 @@ describe('WorkspaceDoc — flat tokens root', () => {
   });
 
   it('opens a document whose tokens are nested in their set, without writing', async () => {
-    const source = await WorkspaceTesting.open({ workspaceId: 'flat-tokens-legacy' });
+    const source = await WorkspaceTesting.open({
+      workspaceId: 'flat-tokens-legacy',
+    });
     try {
       source.tokenStore.addSet({ id: 'set', name: 'Set', tokens: {} });
       const nested = source.ydoc
@@ -94,7 +103,9 @@ describe('WorkspaceDoc — flat tokens root', () => {
       const snapshot = source.captureSnapshot();
       const reopened = await WorkspaceDoc.createEphemeralFromSnapshot(snapshot);
       try {
-        expect(reopened.tokenStore.getTokenLocation('legacy' as TokenId)).toMatchObject({
+        expect(
+          reopened.tokenStore.getTokenLocation('legacy' as TokenId),
+        ).toMatchObject({
           kind: 'Found',
           location: { setId: 'set', path: 'space' },
         });

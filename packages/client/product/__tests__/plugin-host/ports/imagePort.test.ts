@@ -5,14 +5,20 @@ import type { ImageRegistryPort } from '@crystal/universal-plugin/session';
 import { computeImageHash } from '@repo/shared';
 import { createImagePort } from '@/features/plugin-host/core/ports/imagePort';
 import { ImageConversionError } from '@/shared/images/convertImage';
-import { HEIC_BYTES, gifHeader, pngHeader } from '@test/shared/images/_imageBytes';
+import {
+  HEIC_BYTES,
+  gifHeader,
+  pngHeader,
+} from '@test/shared/images/_imageBytes';
 
 describe('imagePort — over the WorkspaceDoc image registry', () => {
   let doc: WorkspaceDoc;
   let port: ImageRegistryPort;
 
   beforeEach(async () => {
-    doc = await WorkspaceTesting.open({ workspaceId: `img-${crypto.randomUUID()}` });
+    doc = await WorkspaceTesting.open({
+      workspaceId: `img-${crypto.randomUUID()}`,
+    });
     port = createImagePort(doc);
   });
 
@@ -38,11 +44,15 @@ describe('imagePort — over the WorkspaceDoc image registry', () => {
   });
 
   it('add(bytes) refuses an image no decoder here reads, adding nothing', async () => {
-    await expect(port.add(HEIC_BYTES)).rejects.toBeInstanceOf(ImageConversionError);
+    await expect(port.add(HEIC_BYTES)).rejects.toBeInstanceOf(
+      ImageConversionError,
+    );
     expect(doc.getImage(computeImageHash(HEIC_BYTES))).toBeFalsy();
   });
 
   it('get(unknown hash) resolves null', async () => {
-    expect(await port.get('0000000000000000000000000000000000000000')).toBeNull();
+    expect(
+      await port.get('0000000000000000000000000000000000000000'),
+    ).toBeNull();
   });
 });

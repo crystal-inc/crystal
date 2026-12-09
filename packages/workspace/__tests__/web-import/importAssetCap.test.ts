@@ -42,7 +42,14 @@ describe('convertWebLayers — oversized asset cap', () => {
     expect(root?.type).toBe('image');
     expect(root?.components.image?.src).toBeFalsy();
     // The loss is surfaced, never silent — and NOT as a spurious "missing" note.
-    expect(warnings.some((w) => w.feature === 'asset' && /too large/i.test(w.reason) && w.reason.includes('Huge photo'))).toBe(true);
+    expect(
+      warnings.some(
+        (w) =>
+          w.feature === 'asset' &&
+          /too large/i.test(w.reason) &&
+          w.reason.includes('Huge photo'),
+      ),
+    ).toBe(true);
     expect(warnings.some((w) => /missing/i.test(w.reason))).toBe(false);
   });
 
@@ -67,7 +74,11 @@ describe('convertWebLayers — oversized asset cap', () => {
     // there is no path child — parseSvg never saw the giant markup.
     expect(root?.type).toBe('image');
     expect(nodes.some((n) => n.type === 'path')).toBe(false);
-    expect(warnings.some((w) => w.feature === 'asset' && /too large/i.test(w.reason))).toBe(true);
+    expect(
+      warnings.some(
+        (w) => w.feature === 'asset' && /too large/i.test(w.reason),
+      ),
+    ).toBe(true);
   });
 
   it('still imports a within-cap image asset (the cap does not reject normal assets)', async () => {

@@ -1,12 +1,12 @@
-import { elementBounds } from "../core/accessibility/element.ts";
-import { type PointerInput, type Rect } from "../core/input/input.ts";
-import type { E2ETarget } from "../core/runtime/target.ts";
-import type { AutomationProfile } from "../core/runtime/automationProfile.ts";
-import { resolveCanvasNamed } from "./canvas.ts";
+import { elementBounds } from '../core/accessibility/element.ts';
+import { type PointerInput, type Rect } from '../core/input/input.ts';
+import type { E2ETarget } from '../core/runtime/target.ts';
+import type { AutomationProfile } from '../core/runtime/automationProfile.ts';
+import { resolveCanvasNamed } from './canvas.ts';
 import {
   createPointerTarget,
   type PointerTargetActions,
-} from "./pointerTarget.ts";
+} from './pointerTarget.ts';
 
 /**
  * An on-canvas contextual control (a resize/rotation handle, connector endpoint,
@@ -37,7 +37,7 @@ export async function createEditorHandle(
   name: string,
 ): Promise<EditorHandle> {
   if (name.trim().length === 0) {
-    throw new Error("Canvas control accessible name cannot be empty");
+    throw new Error('Canvas control accessible name cannot be empty');
   }
   await resolveCanvasNamed(target, automationProfile, name);
   const bounds = () => handleBounds(target, automationProfile, name);

@@ -42,12 +42,19 @@ it('scrolls ordinary, Shift-line and page wheel input in the expected axes', () 
     element.dispatchEvent(
       new WheelEvent('wheel', { deltaY: 2, deltaMode: 1, shiftKey: true }),
     );
-    expect(actions.scrollBy.mock.calls).toEqual([[12, 30], [40, 0]]);
+    expect(actions.scrollBy.mock.calls).toEqual([
+      [12, 30],
+      [40, 0],
+    ]);
 
     element.dispatchEvent(
       new WheelEvent('wheel', { deltaX: 1, deltaY: 1, deltaMode: 2 }),
     );
-    expect(actions.scrollBy.mock.calls).toEqual([[12, 30], [40, 0], [300, 200]]);
+    expect(actions.scrollBy.mock.calls).toEqual([
+      [12, 30],
+      [40, 0],
+      [300, 200],
+    ]);
     expect(actions.zoomBy).not.toHaveBeenCalled();
   } finally {
     cleanup();

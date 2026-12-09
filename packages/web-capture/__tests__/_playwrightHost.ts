@@ -22,10 +22,14 @@ export function playwrightTestHost(
     newStateKey: () => `__t${n++}`,
     evaluate: (fn, arg) => evaluateClosure(page, fn, arg),
     captureVisualRegion: async () => null,
-    readLoadedAsset: async (url, kind) => (await resources?.readDataUrl(url, kind)) ?? null,
+    readLoadedAsset: async (url, kind) =>
+      (await resources?.readDataUrl(url, kind)) ?? null,
     readStyleSheets: async () => (await resources?.readStyleSheets()) ?? [],
     normalizeFont: (bytes, request) =>
-      (normalize ??= createFontNormalizer(createNodeFontWasmLoaders()))(bytes, request),
+      (normalize ??= createFontNormalizer(createNodeFontWasmLoaders()))(
+        bytes,
+        request,
+      ),
     imageSize: async () => ({ width: 10, height: 10 }),
     // Chromium, like the server host it stands in for.
     fontFaceAutoWeight: 'font-range',

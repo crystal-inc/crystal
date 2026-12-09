@@ -38,11 +38,19 @@ function headerCaseBatches<T>(variants: readonly T[]) {
   // Keep the existing per-test deadline while amortizing browser context setup.
   const variantsPerPage = 4;
   return (['chromium', 'webkit'] as const).flatMap((browser) =>
-    Array.from({ length: Math.ceil(variants.length / variantsPerPage) }, (_, index) => {
-      const first = index * variantsPerPage;
-      const entries = variants.slice(first, first + variantsPerPage);
-      return { browser, first: first + 1, last: first + entries.length, entries };
-    }),
+    Array.from(
+      { length: Math.ceil(variants.length / variantsPerPage) },
+      (_, index) => {
+        const first = index * variantsPerPage;
+        const entries = variants.slice(first, first + variantsPerPage);
+        return {
+          browser,
+          first: first + 1,
+          last: first + entries.length,
+          entries,
+        };
+      },
+    ),
   );
 }
 
@@ -65,17 +73,21 @@ async function verifyHeaderPaint(
   variant: string,
 ) {
   // The source browser supplies an independent stacking-order oracle.
-  expect.soft(
-    await page.evaluate(() => document.elementFromPoint(100, 20)?.id),
-    `source paint order: ${variant}`,
-  ).toBe(expected);
+  expect
+    .soft(
+      await page.evaluate(() => document.elementFromPoint(100, 20)?.id),
+      `source paint order: ${variant}`,
+    )
+    .toBe(expected);
   const result = await capturePage(playwrightTestHost(page), {
     viewport: { width: 800, height: 600, pixelRatio: 1, fullHeight: true },
   });
-  expect.soft(
-    topBox(result.layerTree.root, 100, 20),
-    `captured paint order: ${variant}`,
-  ).toBe(expected);
+  expect
+    .soft(
+      topBox(result.layerTree.root, 100, 20),
+      `captured paint order: ${variant}`,
+    )
+    .toBe(expected);
 }
 
 const cases = [
@@ -112,13 +124,16 @@ it.each(headerCaseBatches(cases))(
       // Navigation discards capture globals and DOM from the previous variant.
       if (index > 0) await page.goto('about:blank');
       await page.setContent(html);
-      await page.locator('#shell').evaluate(
-        (element, value) => element.setAttribute('style', value),
-        entry.style,
-      );
-      const expected = browser === 'webkit'
-        ? (entry.webkitExpected ?? entry.expected)
-        : entry.expected;
+      await page
+        .locator('#shell')
+        .evaluate(
+          (element, value) => element.setAttribute('style', value),
+          entry.style,
+        );
+      const expected =
+        browser === 'webkit'
+          ? (entry.webkitExpected ?? entry.expected)
+          : entry.expected;
       await verifyHeaderPaint(page, expected, entry.style || 'unstyled shell');
     }
   },
@@ -173,7 +188,8 @@ it.each(headerCaseBatches(compositeCases))(
       });
       await page.locator('#shell').evaluate((element, variant) => {
         const shell = element as HTMLElement;
-        if (variant === 'preserve-3d') shell.style.transformStyle = 'preserve-3d';
+        if (variant === 'preserve-3d')
+          shell.style.transformStyle = 'preserve-3d';
         else if (variant.startsWith('transform on ')) {
           shell.style.display = variant.includes('inline-block')
             ? 'inline-block'
@@ -186,7 +202,8 @@ it.each(headerCaseBatches(compositeCases))(
           shell.style.willChange = variant
             .slice('inline will-change '.length)
             .replace(' positioned', '');
-          if (variant.endsWith(' positioned')) shell.style.position = 'relative';
+          if (variant.endsWith(' positioned'))
+            shell.style.position = 'relative';
           shell.prepend('Shell text');
         } else if (variant === 'flex item through display:contents') {
           shell.style.zIndex = '0';
@@ -216,9 +233,10 @@ it.each(headerCaseBatches(compositeCases))(
           shell.getAnimations()[0]!.finish();
         }
       }, scenario);
-      const expected = browser === 'webkit'
-        ? (entry.webkitExpected ?? entry.expected)
-        : entry.expected;
+      const expected =
+        browser === 'webkit'
+          ? (entry.webkitExpected ?? entry.expected)
+          : entry.expected;
       await verifyHeaderPaint(page, expected, scenario);
     }
   },

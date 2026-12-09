@@ -1,15 +1,27 @@
 import { describe, it, expect } from 'vitest';
-import { figmaFacade, type FigmaLike } from '../../../../src/frontends/facade/figma/figmaFacade';
+import {
+  figmaFacade,
+  type FigmaLike,
+} from '../../../../src/frontends/facade/figma/figmaFacade';
 import { createRecorder } from '../../../../src/frontends/universal/recorder';
 import { nodeId } from '../../../../src/ir/operation';
-import { createEventsHub, type EventsHub, type NeutralDocumentChange } from '../../../../src/frontends/runtime/events';
+import {
+  createEventsHub,
+  type EventsHub,
+  type NeutralDocumentChange,
+} from '../../../../src/frontends/runtime/events';
 import { Unimplemented } from '../../../../src/errors';
 import { makeFakeEvents, tick } from '../../runtime/_fakeEvents';
 
 /** Build a session-flavoured figma façade over a fresh recorder + the given events hub. */
 function figmaWithHub(hub: EventsHub): FigmaLike {
   const rec = createRecorder(new Map(), [], () => nodeId('t1'));
-  return figmaFacade({ tx: rec.tx, hydrated: new Map(), selectionIds: [], events: hub });
+  return figmaFacade({
+    tx: rec.tx,
+    hydrated: new Map(),
+    selectionIds: [],
+    events: hub,
+  });
 }
 
 describe('figma.on / once / off', () => {
@@ -111,7 +123,13 @@ describe('figma.on / once / off', () => {
 
   it('on the one-shot path (no events hub) figma.on access throws Unimplemented', () => {
     const rec = createRecorder(new Map(), [], () => nodeId('t1'));
-    const figma = figmaFacade({ tx: rec.tx, hydrated: new Map(), selectionIds: [] });
-    expect(() => (figma as unknown as { on: unknown }).on).toThrow(Unimplemented);
+    const figma = figmaFacade({
+      tx: rec.tx,
+      hydrated: new Map(),
+      selectionIds: [],
+    });
+    expect(() => (figma as unknown as { on: unknown }).on).toThrow(
+      Unimplemented,
+    );
   });
 });

@@ -1,5 +1,8 @@
 /// <reference types="@figma/plugin-typings" />
-import type { LayoutGrid as NeutralLayoutGrid, LayoutGridAlignment } from '../../layoutGrid';
+import type {
+  LayoutGrid as NeutralLayoutGrid,
+  LayoutGridAlignment,
+} from '../../layoutGrid';
 import { Unavailable } from '../../errors';
 import { figmaRGBToHex, hexToFigmaRGB } from './color';
 
@@ -14,7 +17,10 @@ import { figmaRGBToHex, hexToFigmaRGB } from './color';
  * `alignment` case-map, `color` hex ↔ RGBA (alpha carried on `a`).
  */
 
-const NEUTRAL_TO_FIGMA_ALIGN: Record<LayoutGridAlignment, 'MIN' | 'MAX' | 'STRETCH' | 'CENTER'> = {
+const NEUTRAL_TO_FIGMA_ALIGN: Record<
+  LayoutGridAlignment,
+  'MIN' | 'MAX' | 'STRETCH' | 'CENTER'
+> = {
   min: 'MIN',
   max: 'MAX',
   center: 'CENTER',
@@ -52,14 +58,29 @@ function neutralLayoutGridToFigma(g: NeutralLayoutGrid): LayoutGrid {
 }
 
 function figmaLayoutGridToNeutral(g: LayoutGrid): NeutralLayoutGrid {
-  const color = g.color ? figmaRGBToHex({ r: g.color.r, g: g.color.g, b: g.color.b }, g.color.a) : '#ff0000';
+  const color = g.color
+    ? figmaRGBToHex({ r: g.color.r, g: g.color.g, b: g.color.b }, g.color.a)
+    : '#ff0000';
   const visible = g.visible ?? true;
   if (g.pattern === 'GRID') {
-    return { pattern: 'grid', visible, color, count: 0, size: g.sectionSize, gutter: 0, margin: 0, alignment: 'stretch' };
+    return {
+      pattern: 'grid',
+      visible,
+      color,
+      count: 0,
+      size: g.sectionSize,
+      gutter: 0,
+      margin: 0,
+      alignment: 'stretch',
+    };
   }
   const alignment = FIGMA_TO_NEUTRAL_ALIGN[g.alignment];
   if (alignment === undefined) {
-    throw new Unavailable('node.layoutGrids', 'figma', `unknown figma grid alignment: ${JSON.stringify(g.alignment)}`);
+    throw new Unavailable(
+      'node.layoutGrids',
+      'figma',
+      `unknown figma grid alignment: ${JSON.stringify(g.alignment)}`,
+    );
   }
   return {
     pattern: g.pattern === 'COLUMNS' ? 'columns' : 'rows',
@@ -73,10 +94,14 @@ function figmaLayoutGridToNeutral(g: LayoutGrid): NeutralLayoutGrid {
   };
 }
 
-export function neutralLayoutGridsToFigma(grids: readonly NeutralLayoutGrid[]): LayoutGrid[] {
+export function neutralLayoutGridsToFigma(
+  grids: readonly NeutralLayoutGrid[],
+): LayoutGrid[] {
   return grids.map(neutralLayoutGridToFigma);
 }
 
-export function figmaLayoutGridsToNeutral(grids: readonly LayoutGrid[]): NeutralLayoutGrid[] {
+export function figmaLayoutGridsToNeutral(
+  grids: readonly LayoutGrid[],
+): NeutralLayoutGrid[] {
   return grids.map(figmaLayoutGridToNeutral);
 }

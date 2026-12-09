@@ -8,10 +8,17 @@ interface Modifiers {
 
 export type ModifierKey = 'mod' | 'alt' | 'shift';
 
-export function matchesModifiers(e: KeyboardEvent, modifiers?: ModifierKey[]): boolean {
+export function matchesModifiers(
+  e: KeyboardEvent,
+  modifiers?: ModifierKey[],
+): boolean {
   const required: Modifiers = { mod: false, alt: false, shift: false };
   for (const m of modifiers ?? []) required[m] = true;
-  return hasMod(e) === required.mod && e.altKey === required.alt && e.shiftKey === required.shift;
+  return (
+    hasMod(e) === required.mod &&
+    e.altKey === required.alt &&
+    e.shiftKey === required.shift
+  );
 }
 
 /**
@@ -19,9 +26,15 @@ export function matchesModifiers(e: KeyboardEvent, modifiers?: ModifierKey[]): b
  * On macOS, Alt changes `e.key` to a special character (e.g. ⌥+K → 'ż'),
  * so we also expose `codeKey` derived from the physical key (`e.code`).
  */
-export function normalizeKey(e: KeyboardEvent): { pressedKey: string; codeKey: string } {
+export function normalizeKey(e: KeyboardEvent): {
+  pressedKey: string;
+  codeKey: string;
+} {
   const pressedKey = e.key.toLowerCase();
-  const codeKey = (e.code ?? '').replace(/^Key/, '').replace(/^Digit/, '').toLowerCase();
+  const codeKey = (e.code ?? '')
+    .replace(/^Key/, '')
+    .replace(/^Digit/, '')
+    .toLowerCase();
   return { pressedKey, codeKey };
 }
 
@@ -44,7 +57,10 @@ export function normalizeKey(e: KeyboardEvent): { pressedKey: string; codeKey: s
  *      Plain-letter keys on non-QWERTY layouts do NOT trigger the fallback,
  *      so a French user pressing A never wrongly matches a 'q' shortcut.
  */
-export function matchShortcutKey(e: KeyboardEvent, candidates: string[]): string | null {
+export function matchShortcutKey(
+  e: KeyboardEvent,
+  candidates: string[],
+): string | null {
   if (e.isComposing) return null;
   const { pressedKey, codeKey } = normalizeKey(e);
   if (candidates.includes(pressedKey)) return pressedKey;
@@ -63,7 +79,12 @@ export function matchShortcutKey(e: KeyboardEvent, candidates: string[]): string
  * changes, without the pointer moving (the snap-without-moving behavior).
  */
 export function isModifierKeyEvent(e: KeyboardEvent): boolean {
-  return e.key === 'Shift' || e.key === 'Alt' || e.key === 'Meta' || e.key === 'Control';
+  return (
+    e.key === 'Shift' ||
+    e.key === 'Alt' ||
+    e.key === 'Meta' ||
+    e.key === 'Control'
+  );
 }
 
 /**

@@ -334,9 +334,7 @@ describe('frame-commit wire parity (TS encoder ↔ Rust decoder)', () => {
     expect(view.getFloat32(0, true)).toBe(12.5);
     expect(view.getFloat32(4, true)).toBe(-3);
     expect(view.getUint32(8, true)).toBe(3);
-    expect(rustSource).toMatch(
-      /TAG_SET_PROGRAM_POINTER => Some\(12\)/,
-    );
+    expect(rustSource).toMatch(/TAG_SET_PROGRAM_POINTER => Some\(12\)/);
   });
 
   it('agrees on every record tag', () => {

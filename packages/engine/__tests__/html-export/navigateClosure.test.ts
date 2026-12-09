@@ -51,7 +51,10 @@ describe('collectNavigateClosure', () => {
     const A = createNode('frame', {
       behavior: {
         entries: [
-          createBehaviorEntry({ kind: 'navigate', navigate: { frameId: B.id } }),
+          createBehaviorEntry({
+            kind: 'navigate',
+            navigate: { frameId: B.id },
+          }),
         ],
       },
     });

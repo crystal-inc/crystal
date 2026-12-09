@@ -689,7 +689,9 @@ function decodeChunk(chunk: string, index: number, final: boolean): Buffer {
   }
   const decoded = Buffer.from(chunk, 'base64');
   if (decoded.length > CANDIDATE_RENDER_E2E_TRANSPORT_LIMITS.chunkBytes) {
-    throw new Error(`Candidate render chunk ${index} decodes above 12288 bytes`);
+    throw new Error(
+      `Candidate render chunk ${index} decodes above 12288 bytes`,
+    );
   }
   if (decoded.toString('base64') !== chunk) {
     throw new Error(

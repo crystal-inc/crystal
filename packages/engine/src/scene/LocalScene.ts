@@ -374,7 +374,8 @@ export class LocalScene implements LocalSceneView {
         const ghostId = pending.pop()!;
         if (descendants.has(ghostId)) continue;
         descendants.add(ghostId);
-        for (const child of state.ghosts.childrenOf(ghostId)) pending.push(child);
+        for (const child of state.ghosts.childrenOf(ghostId))
+          pending.push(child);
       }
       // Release child claims before their parent, in authored sibling order.
       for (const ghostId of [...descendants].reverse()) {
@@ -596,7 +597,9 @@ export class LocalScene implements LocalSceneView {
       for (const id of state.hidden) membership.add(id);
     }
     for (const id of membership) {
-      count += Number(!!this.getEffectiveNode(id)) - Number(!!this.mainScene.getNode(id));
+      count +=
+        Number(!!this.getEffectiveNode(id)) -
+        Number(!!this.mainScene.getNode(id));
     }
     return count;
   }
@@ -743,9 +746,13 @@ export class LocalScene implements LocalSceneView {
     }
     const entries = new Map<NodeId, LocalSceneChildEntry>();
     for (const entry of committed) {
-      if (states.some((state) =>
-        state.reparents.has(entry.id) || state.hidden.has(entry.id),
-      )) continue;
+      if (
+        states.some(
+          (state) =>
+            state.reparents.has(entry.id) || state.hidden.has(entry.id),
+        )
+      )
+        continue;
       const node = this.effectiveNodeAmong(states, entry.id);
       if (!node) continue;
       let index = entry.index;

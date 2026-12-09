@@ -114,15 +114,26 @@ describe('useAgentChat', () => {
       h.fake.emit('s1', 't1', { kind: 'turn.completed' });
     });
     await waitFor(() =>
-      expect(hook.result.current.state.turns[0]).toMatchObject({ turnId: 't1', phase: 'completed' }),
+      expect(hook.result.current.state.turns[0]).toMatchObject({
+        turnId: 't1',
+        phase: 'completed',
+      }),
     );
     await act(async () => {
-      h.fake.emit('s1', 't1', { kind: 'turn.undone', result: 'undone', reverted: 1, skipped: 0 });
+      h.fake.emit('s1', 't1', {
+        kind: 'turn.undone',
+        result: 'undone',
+        reverted: 1,
+        skipped: 0,
+      });
     });
     hook.unmount();
     const replay = h.mount();
     await waitFor(() =>
-      expect(replay.result.current.state.turns[0]).toMatchObject({ turnId: 't1', outcome: null }),
+      expect(replay.result.current.state.turns[0]).toMatchObject({
+        turnId: 't1',
+        outcome: null,
+      }),
     );
     replay.unmount();
     h.fake.service.dispose();

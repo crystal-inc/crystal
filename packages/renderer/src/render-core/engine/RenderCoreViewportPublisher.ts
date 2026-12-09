@@ -92,7 +92,14 @@ export class RenderCoreViewportPublisher {
     }
 
     this.lastCamera = next;
-    core.setViewport(next.x, next.y, next.scale, next.width, next.height, next.dpr);
+    core.setViewport(
+      next.x,
+      next.y,
+      next.scale,
+      next.width,
+      next.height,
+      next.dpr,
+    );
   }
 
   publishChrome(chrome: Uint8Array): void {
@@ -107,7 +114,12 @@ export class RenderCoreViewportPublisher {
     const core = this.host.getCore();
     if (!core) return;
     const last = this.lastBackground;
-    if (last && last.background === background && last.dot === dot && last.pattern === pattern) {
+    if (
+      last &&
+      last.background === background &&
+      last.dot === dot &&
+      last.pattern === pattern
+    ) {
       return;
     }
     this.lastBackground = { background, dot, pattern };

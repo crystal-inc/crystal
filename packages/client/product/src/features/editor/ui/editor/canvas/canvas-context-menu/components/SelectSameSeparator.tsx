@@ -8,9 +8,15 @@ import { useCanvasContextMenu } from '../context/CanvasContextMenuContext';
 export function SelectSameSeparator() {
   const { meta } = useCanvasContextMenu();
   const mutateVisible =
-    meta.canWrap || meta.canConvertToSection || meta.canConvertToFrame || meta.canUngroup || meta.autoLayoutAction !== null;
+    meta.canWrap ||
+    meta.canConvertToSection ||
+    meta.canConvertToFrame ||
+    meta.canUngroup ||
+    meta.autoLayoutAction !== null;
   const selectVisible =
-    meta.canSelectSameFill || meta.canSelectSameStroke || meta.canSelectSameType;
+    meta.canSelectSameFill ||
+    meta.canSelectSameStroke ||
+    meta.canSelectSameType;
   if (!mutateVisible || !selectVisible) return null;
   return <ContextMenu.Separator />;
 }

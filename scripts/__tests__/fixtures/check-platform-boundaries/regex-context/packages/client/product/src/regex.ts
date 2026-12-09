@@ -1,1 +1,3 @@
-(() => { return /isTauri/.test(""); })();
+(() => {
+  return /isTauri/.test('');
+})();

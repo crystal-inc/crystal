@@ -55,7 +55,9 @@ function snapshotComponents(graph: SceneGraph): ComponentIndexReader {
       variantLayers(componentSetId, variantId)?.get(JSON.stringify(layerPath)),
     alternateVariantLayers: ({ componentSetId, variantId }) => {
       const index = variantLayers(componentSetId, variantId);
-      return index?.hasSharedPaths ? (path) => index.alternates(JSON.stringify(path)) : undefined;
+      return index?.hasSharedPaths
+        ? (path) => index.alternates(JSON.stringify(path))
+        : undefined;
     },
     getInstances: () => [],
   };

@@ -1,10 +1,10 @@
-import { useToolbarContext } from '../context/ToolbarContext'
+import { useToolbarContext } from '../context/ToolbarContext';
 
 /** Thin visual divider between toolbar groups, orientation-aware. */
 export function ToolbarSeparator() {
-  const { state } = useToolbarContext()
-  const isHorizontal = state.orientation === 'horizontal'
-  const isUnifiedHorizontal = isHorizontal && state.variant === 'default'
+  const { state } = useToolbarContext();
+  const isHorizontal = state.orientation === 'horizontal';
+  const isUnifiedHorizontal = isHorizontal && state.variant === 'default';
 
   return (
     <div
@@ -19,5 +19,5 @@ export function ToolbarSeparator() {
       }
       style={{ background: 'var(--panel-separator)' }}
     />
-  )
+  );
 }

@@ -1,6 +1,6 @@
-import type { WorkspaceActionOrigin } from "./WorkspaceActionRunner";
+import type { WorkspaceActionOrigin } from './WorkspaceActionRunner';
 
-const INACTIVE_SCOPE_ERROR = "WorkspaceActionScope is no longer active";
+const INACTIVE_SCOPE_ERROR = 'WorkspaceActionScope is no longer active';
 
 export type WorkspaceActionRollbackHandler = () => void;
 
@@ -19,8 +19,8 @@ export interface WorkspaceActionScopeLifecycle {
 function isPromiseLike(input: unknown): input is PromiseLike<unknown> {
   return (
     input !== null &&
-    (typeof input === "object" || typeof input === "function") &&
-    typeof (input as { then?: unknown }).then === "function"
+    (typeof input === 'object' || typeof input === 'function') &&
+    typeof (input as { then?: unknown }).then === 'function'
   );
 }
 
@@ -35,8 +35,8 @@ export function createWorkspaceActionScope(
     origin,
     onRollback(handler: WorkspaceActionRollbackHandler): void {
       if (!acceptingRegistrations) throw new Error(INACTIVE_SCOPE_ERROR);
-      if (typeof handler !== "function") {
-        throw new TypeError("Workspace rollback handler must be a function");
+      if (typeof handler !== 'function') {
+        throw new TypeError('Workspace rollback handler must be a function');
       }
       handlers.push(handler);
     },
@@ -57,7 +57,7 @@ export function createWorkspaceActionScope(
           if (isPromiseLike(returned)) {
             void Promise.resolve(returned).catch(() => undefined);
             throw new Error(
-              "Workspace rollback handlers must complete synchronously",
+              'Workspace rollback handlers must complete synchronously',
             );
           }
         } catch (cause) {
@@ -65,7 +65,7 @@ export function createWorkspaceActionScope(
         }
       }
       if (errors.length > 0) {
-        throw new AggregateError(errors, "Workspace rollback handlers failed");
+        throw new AggregateError(errors, 'Workspace rollback handlers failed');
       }
     },
     discard(): void {

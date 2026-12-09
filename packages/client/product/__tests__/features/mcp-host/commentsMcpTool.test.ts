@@ -52,12 +52,7 @@ describe('comments MCP tool', () => {
     execution: ReturnType<typeof port>,
     input: Record<string, unknown>,
     connectionId = 'connection-a',
-  ) =>
-    execution.execute(
-      'comments',
-      input as never,
-      callContext(connectionId),
-    );
+  ) => execution.execute('comments', input as never, callContext(connectionId));
 
   it('lists and reads threads with their messages', async () => {
     const execution = port();

@@ -240,7 +240,8 @@ describe('authoritative node placement', () => {
     const graph = createStandaloneSceneGraph();
     const node = createNode('rect');
     graph.addNode(node);
-    const fillId = graph.getNode(node.id)!.components.fills!.fills[0]!.referenceId!;
+    const fillId = graph.getNode(node.id)!.components.fills!.fills[0]!
+      .referenceId!;
     graph.batchUpdate(() => {
       graph.updateCollectionItem(node.id, 'fills', fillId, { opacity: 0.5 });
       const full = vi.spyOn(graph, 'getNode');

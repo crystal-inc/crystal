@@ -5,7 +5,10 @@ import path from 'path';
 export default defineConfig({
   resolve: {
     alias: {
-      'polyclip-ts': path.resolve(__dirname, '../engine/node_modules/polyclip-ts'),
+      'polyclip-ts': path.resolve(
+        __dirname,
+        '../engine/node_modules/polyclip-ts',
+      ),
     },
   },
   test: {

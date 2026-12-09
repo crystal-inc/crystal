@@ -1,9 +1,9 @@
-import type { SuiteName } from "../config/suites.ts";
+import type { SuiteName } from '../config/suites.ts';
 import {
   SUITE_TREE,
   flattenSuiteTree,
   type FlatSuiteTreeEntry,
-} from "./suiteTree.ts";
+} from './suiteTree.ts';
 
 export interface SuiteSelectionState {
   readonly direct: readonly SuiteName[];
@@ -17,7 +17,7 @@ export interface CreateSuiteSelectionStateOptions {
 
 const TREE_ENTRIES = flattenSuiteTree(SUITE_TREE);
 const SUITE_ORDER = TREE_ENTRIES.flatMap((entry) =>
-  entry.kind === "suite" ? [entry.name] : [],
+  entry.kind === 'suite' ? [entry.name] : [],
 );
 
 function sortSuites(names: ReadonlySet<SuiteName>): readonly SuiteName[] {
@@ -38,13 +38,13 @@ export function createSuiteSelectionState({
 }
 
 export interface SuiteSelectionGroupEntry {
-  readonly kind: "group";
+  readonly kind: 'group';
   readonly label: string;
   readonly depth: number;
 }
 
 export interface SuiteSelectionSuiteEntry {
-  readonly kind: "suite";
+  readonly kind: 'suite';
   readonly name: SuiteName;
   readonly depth: number;
   readonly direct: boolean;
@@ -59,13 +59,13 @@ export type SuiteSelectionEntry =
 
 function suiteEntry(
   state: SuiteSelectionState,
-  entry: Extract<FlatSuiteTreeEntry, { kind: "suite" }>,
+  entry: Extract<FlatSuiteTreeEntry, { kind: 'suite' }>,
 ): SuiteSelectionSuiteEntry {
   const direct = state.direct.includes(entry.name);
   const disabled = state.unavailable.includes(entry.name);
   const covered = entry.ancestors.some((name) => state.direct.includes(name));
   return {
-    kind: "suite",
+    kind: 'suite',
     name: entry.name,
     depth: entry.depth,
     direct,
@@ -79,9 +79,9 @@ export function suiteSelectionEntries(
   state: SuiteSelectionState,
 ): readonly SuiteSelectionEntry[] {
   return TREE_ENTRIES.map((entry) =>
-    entry.kind === "group"
+    entry.kind === 'group'
       ? {
-          kind: "group",
+          kind: 'group',
           label: entry.label,
           depth: entry.depth,
         }
@@ -94,9 +94,9 @@ export function toggleSuiteSelection(
   name: SuiteName,
 ): SuiteSelectionState {
   const entry = suiteSelectionEntries(state).find(
-    (candidate) => candidate.kind === "suite" && candidate.name === name,
+    (candidate) => candidate.kind === 'suite' && candidate.name === name,
   );
-  if (entry?.kind !== "suite" || entry.locked) return state;
+  if (entry?.kind !== 'suite' || entry.locked) return state;
 
   const direct = new Set(state.direct);
   if (direct.has(name)) {

@@ -46,13 +46,11 @@ export class HostedPagePreviewRepository implements PagePreviewReader {
         throw error;
       });
     this.assertActive();
-    if (!Array.isArray(raw) || raw.length > PAGE_PREVIEW_RECORDS_MAX)
-      return [];
+    if (!Array.isArray(raw) || raw.length > PAGE_PREVIEW_RECORDS_MAX) return [];
     const records: PagePreviewRecord[] = [];
     for (const value of raw) {
       const parsed = pagePreviewRecordSchema.safeParse(value);
-      if (!parsed.success || parsed.data.workspaceId !== workspaceId)
-        return [];
+      if (!parsed.success || parsed.data.workspaceId !== workspaceId) return [];
       records.push({ ...parsed.data, workspaceId });
     }
     return records;

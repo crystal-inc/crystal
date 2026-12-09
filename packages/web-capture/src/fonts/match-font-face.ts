@@ -74,7 +74,9 @@ function searchStep(
  * The weights a `@font-face` `font-weight` descriptor declares (`normal`, `bold`, one value or a
  * range), or `'auto'` when it declares none — CSS Fonts 4 then takes the range from the font.
  */
-export function declaredFontWeights(descriptor: string): FontWeightRange | 'auto' {
+export function declaredFontWeights(
+  descriptor: string,
+): FontWeightRange | 'auto' {
   const tokens = descriptor.trim().split(/\s+/).filter(Boolean);
   if (!tokens.length || (tokens.length === 1 && tokens[0] === 'auto'))
     return 'auto';

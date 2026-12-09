@@ -2,7 +2,7 @@ import type {
   NativePerformSuccess,
   NativePointerProgramRequest,
   NativeReleaseSuccess,
-} from "./pointerProtocol.ts";
+} from './pointerProtocol.ts';
 
 export interface NativePointerCommands {
   crystalBeginNativePointer(
@@ -22,7 +22,7 @@ export function requireNativePointerCommand<
   name: Name,
 ): asserts driver is Driver & Pick<NativePointerCommands, Name> {
   const command: unknown = Reflect.get(driver, name);
-  if (typeof command !== "function") {
+  if (typeof command !== 'function') {
     throw new Error(`macOS input driver is missing ${name}`);
   }
 }

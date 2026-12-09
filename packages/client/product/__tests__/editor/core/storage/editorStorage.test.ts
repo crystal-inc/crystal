@@ -33,7 +33,9 @@ describe('editorStorage', () => {
 
   it('round-trips a string value through set/get', () => {
     editorStorage.set(EDITOR_STORAGE_KEYS.sidebarView, 'tokens');
-    expect(editorStorage.get(EDITOR_STORAGE_KEYS.sidebarView, 'file')).toBe('tokens');
+    expect(editorStorage.get(EDITOR_STORAGE_KEYS.sidebarView, 'file')).toBe(
+      'tokens',
+    );
   });
 
   it('round-trips structured values (numbers)', () => {
@@ -47,7 +49,9 @@ describe('editorStorage', () => {
 
   it('returns the fallback when the stored JSON is corrupt', () => {
     mock.store.set('editor:sidebarView', '{not-valid-json');
-    expect(editorStorage.get(EDITOR_STORAGE_KEYS.sidebarView, 'file')).toBe('file');
+    expect(editorStorage.get(EDITOR_STORAGE_KEYS.sidebarView, 'file')).toBe(
+      'file',
+    );
   });
 
   it('namespaces every key under the `editor:` prefix', () => {
@@ -64,14 +68,22 @@ describe('editorStorage', () => {
   it('removes a stored value', () => {
     editorStorage.set(EDITOR_STORAGE_KEYS.sidebarView, 'assets');
     editorStorage.remove(EDITOR_STORAGE_KEYS.sidebarView);
-    expect(editorStorage.get(EDITOR_STORAGE_KEYS.sidebarView, 'file')).toBe('file');
+    expect(editorStorage.get(EDITOR_STORAGE_KEYS.sidebarView, 'file')).toBe(
+      'file',
+    );
     expect(mock.store.has('editor:sidebarView')).toBe(false);
   });
 
   it('falls back without a window (SSR safe)', () => {
     vi.stubGlobal('window', undefined);
-    expect(editorStorage.get(EDITOR_STORAGE_KEYS.sidebarView, 'file')).toBe('file');
-    expect(() => editorStorage.set(EDITOR_STORAGE_KEYS.sidebarView, 'tokens')).not.toThrow();
-    expect(() => editorStorage.remove(EDITOR_STORAGE_KEYS.sidebarView)).not.toThrow();
+    expect(editorStorage.get(EDITOR_STORAGE_KEYS.sidebarView, 'file')).toBe(
+      'file',
+    );
+    expect(() =>
+      editorStorage.set(EDITOR_STORAGE_KEYS.sidebarView, 'tokens'),
+    ).not.toThrow();
+    expect(() =>
+      editorStorage.remove(EDITOR_STORAGE_KEYS.sidebarView),
+    ).not.toThrow();
   });
 });

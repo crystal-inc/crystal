@@ -1,11 +1,23 @@
-import { copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import {
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import type { PluginManifest } from '@crystal/plugin-runtime';
 import { analyzeSource } from '../cli/analyze';
 import { buildReports } from '../cli/report';
-import { projectHostManifest, type BuildHost, type HostManifestProjectionReport } from './manifestProjection';
+import {
+  projectHostManifest,
+  type BuildHost,
+  type HostManifestProjectionReport,
+} from './manifestProjection';
 
 export interface BuildUniversalPluginInput {
   readonly sourceEntry: string;
@@ -33,16 +45,27 @@ export interface UniversalPluginBuildReport {
   readonly unknownApiCalls: readonly string[];
 }
 
-const universalModule = fileURLToPath(new URL('../frontends/universal/universal.ts', import.meta.url));
-const crystalRpcBackendModule = fileURLToPath(new URL('../backends/crystal/rpc.ts', import.meta.url));
-const figmaBackendModule = fileURLToPath(new URL('../backends/figma/index.ts', import.meta.url));
-const penpotBackendModule = fileURLToPath(new URL('../backends/penpot/index.ts', import.meta.url));
+const universalModule = fileURLToPath(
+  new URL('../frontends/universal/universal.ts', import.meta.url),
+);
+const crystalRpcBackendModule = fileURLToPath(
+  new URL('../backends/crystal/rpc.ts', import.meta.url),
+);
+const figmaBackendModule = fileURLToPath(
+  new URL('../backends/figma/index.ts', import.meta.url),
+);
+const penpotBackendModule = fileURLToPath(
+  new URL('../backends/penpot/index.ts', import.meta.url),
+);
 
 function json(value: unknown): string {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
 
-async function crystalBundle(sourceEntry: string, outfile: string): Promise<void> {
+async function crystalBundle(
+  sourceEntry: string,
+  outfile: string,
+): Promise<void> {
   await build({
     stdin: {
       contents: `
@@ -72,11 +95,18 @@ async function crystalBundle(sourceEntry: string, outfile: string): Promise<void
   });
 }
 
-async function hostBundle(host: BuildHost, sourceEntry: string, outfile: string, pluginId: string): Promise<void> {
+async function hostBundle(
+  host: BuildHost,
+  sourceEntry: string,
+  outfile: string,
+  pluginId: string,
+): Promise<void> {
   const backend = host === 'figma' ? figmaBackendModule : penpotBackendModule;
   const globalName = host === 'figma' ? 'figma' : 'penpot';
-  const backendFactory = host === 'figma' ? 'createFigmaBackend' : 'createPenpotBackend';
-  const pluginIdArgument = host === 'penpot' ? `, ${JSON.stringify(pluginId)}` : '';
+  const backendFactory =
+    host === 'figma' ? 'createFigmaBackend' : 'createPenpotBackend';
+  const pluginIdArgument =
+    host === 'penpot' ? `, ${JSON.stringify(pluginId)}` : '';
   await build({
     stdin: {
       contents: `
@@ -110,7 +140,9 @@ async function hostBundle(host: BuildHost, sourceEntry: string, outfile: string,
   });
 }
 
-export async function buildUniversalPlugin(input: BuildUniversalPluginInput): Promise<UniversalPluginBuildReport> {
+export async function buildUniversalPlugin(
+  input: BuildUniversalPluginInput,
+): Promise<UniversalPluginBuildReport> {
   const source = await readFile(input.sourceEntry, 'utf8');
   const analysis = analyzeSource(source);
   const parent = dirname(input.outputDirectory);
@@ -122,9 +154,18 @@ export async function buildUniversalPlugin(input: BuildUniversalPluginInput): Pr
     const crystalDirectory = join(staging, 'crystal');
     await mkdir(crystalDirectory, { recursive: true });
     await crystalBundle(input.sourceEntry, join(crystalDirectory, 'main.js'));
-    await writeFile(join(crystalDirectory, 'manifest.json'), json(input.manifest));
-    if (input.uiEntry) await copyFile(input.uiEntry, join(crystalDirectory, 'ui.html'));
-    targets.push({ host: 'crystal', status: 'built', manifest: 'crystal/manifest.json', bundle: 'crystal/main.js' });
+    await writeFile(
+      join(crystalDirectory, 'manifest.json'),
+      json(input.manifest),
+    );
+    if (input.uiEntry)
+      await copyFile(input.uiEntry, join(crystalDirectory, 'ui.html'));
+    targets.push({
+      host: 'crystal',
+      status: 'built',
+      manifest: 'crystal/manifest.json',
+      bundle: 'crystal/main.js',
+    });
 
     for (const host of ['figma', 'penpot'] as const) {
       const projection = projectHostManifest(host, input.manifest, {
@@ -144,12 +185,24 @@ export async function buildUniversalPlugin(input: BuildUniversalPluginInput): Pr
       const hostDirectory = join(staging, host);
       await mkdir(hostDirectory, { recursive: true });
       const bundleName = host === 'figma' ? 'code.js' : 'plugin.js';
-      await hostBundle(host, input.sourceEntry, join(hostDirectory, bundleName), input.manifest.id);
-      await writeFile(join(hostDirectory, 'manifest.json'), json(projection.manifest));
-      if (host === 'figma' && input.uiEntry) await copyFile(input.uiEntry, join(hostDirectory, 'ui.html'));
+      await hostBundle(
+        host,
+        input.sourceEntry,
+        join(hostDirectory, bundleName),
+        input.manifest.id,
+      );
+      await writeFile(
+        join(hostDirectory, 'manifest.json'),
+        json(projection.manifest),
+      );
+      if (host === 'figma' && input.uiEntry)
+        await copyFile(input.uiEntry, join(hostDirectory, 'ui.html'));
       targets.push({
         host,
-        status: projection.report.status === 'unverified' ? 'built-unverified' : 'built',
+        status:
+          projection.report.status === 'unverified'
+            ? 'built-unverified'
+            : 'built',
         manifest: `${host}/manifest.json`,
         bundle: `${host}/${bundleName}`,
         projection: projection.report,

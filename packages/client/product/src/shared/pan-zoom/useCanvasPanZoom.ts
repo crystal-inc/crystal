@@ -167,7 +167,10 @@ export function useCanvasPanZoom(
   const onPointerDownCapture = (event: PointerEvent<HTMLElement>) => {
     const pans = event.button === 1 || (event.button === 0 && spaceHeld);
     if (!pans) {
-      if (event.button !== 0 || pressBelongsTo(event.target, event.currentTarget))
+      if (
+        event.button !== 0 ||
+        pressBelongsTo(event.target, event.currentTarget)
+      )
         return;
       // Kept from selecting text under the drag, as the canvas is.
       event.preventDefault();

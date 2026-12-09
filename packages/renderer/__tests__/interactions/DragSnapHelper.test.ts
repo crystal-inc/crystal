@@ -95,11 +95,14 @@ describe('DragSnapHelper.computeSnap', () => {
     const setGuides = vi.spyOn(guides, 'setGuides');
     session.dispose();
     session.dispose();
-    expect(session.computeSnap(bounds, graph)).toEqual({ dx: 0, dy: 0, guides: [] });
+    expect(session.computeSnap(bounds, graph)).toEqual({
+      dx: 0,
+      dy: 0,
+      guides: [],
+    });
     expect(reads).not.toHaveBeenCalled();
     expect(setGuides).not.toHaveBeenCalled();
   });
-
 });
 
 describe('object snap reach after zoom changes', () => {

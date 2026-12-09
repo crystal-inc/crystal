@@ -4,5 +4,5 @@ export function fontTupleKey(
   weight: number,
   italic: boolean,
 ): string {
-  return `${family}|${weight}|${italic ? "italic" : "normal"}`;
+  return `${family}|${weight}|${italic ? 'italic' : 'normal'}`;
 }

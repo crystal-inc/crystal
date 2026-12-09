@@ -63,18 +63,13 @@ it('runs a second Cmd+D after the first, on what is selected by then', async () 
   );
   useSelectionStore.getState().setSelection(nodeSceneTargets(['r']));
   let second: Promise<void> | null = null;
-  const first = await duplicateNodes(
-    { nodeIds: ['r'] },
-    undefined,
-    undefined,
-    {
-      budgetMs: 0,
-      yield: async () => {
-        // Cmd+D again while the first copy is still being written.
-        second ??= duplicateFromSelection();
-      },
+  const first = await duplicateNodes({ nodeIds: ['r'] }, undefined, undefined, {
+    budgetMs: 0,
+    yield: async () => {
+      // Cmd+D again while the first copy is still being written.
+      second ??= duplicateFromSelection();
     },
-  );
+  });
   await second;
   expect(first.ok).toBe(true);
   const copy = first.ok ? first.data!.rootIds[0]! : '';

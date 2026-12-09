@@ -17,7 +17,11 @@ const NAME = /^[A-Za-z][A-Za-z0-9_.-]*/;
 const WS = /^\s+/;
 
 /** Reads the tag starting exactly at `pos` (which must be `<`). Returns `null` if it is not a tag. */
-export function readTag(src: string, pos: number, lenient: boolean): TagToken | null {
+export function readTag(
+  src: string,
+  pos: number,
+  lenient: boolean,
+): TagToken | null {
   if (src[pos] !== '<') return null;
   let i = pos + 1;
   const isClose = src[i] === '/';
@@ -33,10 +37,36 @@ export function readTag(src: string, pos: number, lenient: boolean): TagToken | 
     if (ws) i += ws[0].length;
     if (i >= src.length) {
       if (!lenient) errors.push(`unterminated tag <${name}>`);
-      return { kind: isClose ? 'close' : 'open', name, attrs, start: pos, end: src.length, errors, truncated: true };
+      return {
+        kind: isClose ? 'close' : 'open',
+        name,
+        attrs,
+        start: pos,
+        end: src.length,
+        errors,
+        truncated: true,
+      };
     }
-    if (src[i] === '>') return { kind: isClose ? 'close' : 'open', name, attrs, start: pos, end: i + 1, errors, truncated: false };
-    if (src[i] === '/' && src[i + 1] === '>') return { kind: 'selfClose', name, attrs, start: pos, end: i + 2, errors, truncated: false };
+    if (src[i] === '>')
+      return {
+        kind: isClose ? 'close' : 'open',
+        name,
+        attrs,
+        start: pos,
+        end: i + 1,
+        errors,
+        truncated: false,
+      };
+    if (src[i] === '/' && src[i + 1] === '>')
+      return {
+        kind: 'selfClose',
+        name,
+        attrs,
+        start: pos,
+        end: i + 2,
+        errors,
+        truncated: false,
+      };
     const attrMatch = NAME.exec(src.slice(i));
     if (!attrMatch) {
       errors.push(`unexpected "${src[i]}" in <${name}>`);
@@ -54,7 +84,15 @@ export function readTag(src: string, pos: number, lenient: boolean): TagToken | 
     if ('error' in result) {
       errors.push(`${attr}: ${result.error}`);
       if (result.end >= src.length) {
-        return { kind: isClose ? 'close' : 'open', name, attrs, start: pos, end: src.length, errors, truncated: true };
+        return {
+          kind: isClose ? 'close' : 'open',
+          name,
+          attrs,
+          start: pos,
+          end: src.length,
+          errors,
+          truncated: true,
+        };
       }
       i = Math.max(result.end, i + 1);
       continue;
@@ -71,7 +109,10 @@ export function skipComment(src: string, pos: number): number {
   return close === -1 ? src.length : close + 3;
 }
 
-export function lineColumn(src: string, pos: number): { line: number; column: number } {
+export function lineColumn(
+  src: string,
+  pos: number,
+): { line: number; column: number } {
   let line = 1;
   let last = 0;
   for (let i = 0; i < pos && i < src.length; i += 1) {

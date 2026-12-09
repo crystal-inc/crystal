@@ -14,7 +14,8 @@ export interface AutocompleteTransport {
 }
 
 export const apiAutocompleteTransport: AutocompleteTransport = {
-  complete: (input, signal) => apiClient.canvasAutocomplete.complete(input, { signal }),
+  complete: (input, signal) =>
+    apiClient.canvasAutocomplete.complete(input, { signal }),
   async report(input) {
     await apiClient.canvasAutocomplete.report(input);
   },
@@ -27,6 +28,8 @@ export function getAutocompleteTransport(): AutocompleteTransport {
 }
 
 /** Test and E2E-fixture seam only; production never calls this. `null` restores the API transport. */
-export function setAutocompleteTransport(transport: AutocompleteTransport | null): void {
+export function setAutocompleteTransport(
+  transport: AutocompleteTransport | null,
+): void {
   current = transport ?? apiAutocompleteTransport;
 }

@@ -4,7 +4,12 @@ import { solid } from '../../src/paint';
 import { dumpOps } from '../../src/ir/dump';
 
 const ops: Operation[] = [
-  { kind: 'create', ref: nodeId('n1'), nodeKind: 'rect', config: { x: 10, width: 200 } },
+  {
+    kind: 'create',
+    ref: nodeId('n1'),
+    nodeKind: 'rect',
+    config: { x: 10, width: 200 },
+  },
   { kind: 'set-fills', ref: nodeId('n1'), value: [solid('#f00')] },
 ];
 

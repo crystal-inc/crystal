@@ -6,11 +6,11 @@ exhaustive mapping so adding an OS cannot silently inherit another OS's behavior
 
 ```ts
 const undoShortcut = {
-  web: "Control+Z",
-  macos: "Meta+Z",
-  ios: "Meta+Z",
-  android: "Control+Z",
-} satisfies Record<E2ETarget["os"], string>;
+  web: 'Control+Z',
+  macos: 'Meta+Z',
+  ios: 'Meta+Z',
+  android: 'Control+Z',
+} satisfies Record<E2ETarget['os'], string>;
 
 await app.keyboard.press(undoShortcut[target.os]);
 ```

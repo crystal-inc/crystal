@@ -54,7 +54,14 @@ it('projects and culls boxes independently and reports each re-baseline reason b
   const offscreen = createNode('rect', {
     transform: { x: 5000, y: 0, width: 10, height: 10, rotation: 0 },
   });
-  const nodes = [plain, gradient, shadow, instance, outsideSmallFrame, offscreen];
+  const nodes = [
+    plain,
+    gradient,
+    shadow,
+    instance,
+    outsideSmallFrame,
+    offscreen,
+  ];
   for (const node of nodes) {
     graph.addNode(node, null);
   }

@@ -1,5 +1,10 @@
 import type { LayoutLine, LayoutOptions, LayoutRun } from './types';
-import { applyTextCase, approximateGraphemeAdvances, getMeasureContext, measureRunWidth } from './measure';
+import {
+  applyTextCase,
+  approximateGraphemeAdvances,
+  getMeasureContext,
+  measureRunWidth,
+} from './measure';
 import { buildCanvasFontString } from './fontString';
 import type { GeometryProjectionEnvironment } from '../../geometry-projection/environment';
 
@@ -35,17 +40,17 @@ export function applyTruncation(
   const last = sliced[lastIdx];
   if (!last) return { lines: sliced, truncated: true };
 
-  const ellipsized = ellipsizeLine(
-    last,
-    lineAvailableWidth(last),
-    environment,
-  );
+  const ellipsized = ellipsizeLine(last, lineAvailableWidth(last), environment);
   sliced[lastIdx] = ellipsized;
   return { lines: sliced, truncated: true };
 }
 
-function computeVisibleLineCount(lines: LayoutLine[], options: LayoutOptions): number {
-  const max = options.maxLines !== null ? options.maxLines : Number.POSITIVE_INFINITY;
+function computeVisibleLineCount(
+  lines: LayoutLine[],
+  options: LayoutOptions,
+): number {
+  const max =
+    options.maxLines !== null ? options.maxLines : Number.POSITIVE_INFINITY;
   if (options.autoResize !== 'fixed') {
     return Math.min(max, lines.length);
   }
@@ -212,34 +217,40 @@ function rebuildRun(
   const transformedEnd =
     kept >= fullGraphemeCount
       ? source.text.length
-      : source.graphemeToCodeUnit[kept] ?? source.text.length;
+      : (source.graphemeToCodeUnit[kept] ?? source.text.length);
   const transformedText = source.text.slice(0, transformedEnd);
   const sourceEnd =
     kept >= fullGraphemeCount
       ? source.sourceText.length
-      : source.graphemeToSourceCodeUnit[kept] ?? source.sourceText.length;
+      : (source.graphemeToSourceCodeUnit[kept] ?? source.sourceText.length);
   const sourceText = source.sourceText.slice(0, sourceEnd);
 
   // Build the FINAL rendered text (including ellipsis if applicable).
-  const finalText = appendEllipsis ? transformedText + ELLIPSIS : transformedText;
+  const finalText = appendEllipsis
+    ? transformedText + ELLIPSIS
+    : transformedText;
 
   // Recompute per-grapheme advances against the FINAL text via the shared
   // metrics walk (same source wrap.ts's buildRunsFromGlyphs uses, so ellipsis
   // geometry stays in lockstep with the laid-out runs).
   const ctx = environment?.createMeasureContext() ?? getMeasureContext();
   ctx.font = buildCanvasFontString(source);
-  const { graphemeStarts, glyphAdvances, inlineSize } = approximateGraphemeAdvances(
-    ctx,
-    finalText,
-    source.letterSpacing,
-    environment?.segmentGraphemes,
-  );
+  const { graphemeStarts, glyphAdvances, inlineSize } =
+    approximateGraphemeAdvances(
+      ctx,
+      finalText,
+      source.letterSpacing,
+      environment?.segmentGraphemes,
+    );
 
   // graphemeToSourceCodeUnit for the kept graphemes: take a prefix of the
   // source run's map. The ellipsis grapheme (when present) has no source
   // counterpart — map it to the end of the truncated source slice so caret
   // positions adjacent to the ellipsis land at the last valid source offset.
-  const graphemeToSourceCodeUnit = source.graphemeToSourceCodeUnit.slice(0, kept);
+  const graphemeToSourceCodeUnit = source.graphemeToSourceCodeUnit.slice(
+    0,
+    kept,
+  );
   if (appendEllipsis) {
     graphemeToSourceCodeUnit.push(sourceText.length);
   }

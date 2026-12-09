@@ -143,7 +143,10 @@ interface Lineage {
 interface Timeline {
   readonly key: string;
   base: unknown;
-  readonly writes: Array<{ readonly lineage: Lineage; readonly value: unknown }>;
+  readonly writes: Array<{
+    readonly lineage: Lineage;
+    readonly value: unknown;
+  }>;
   /** Live lineages that wrote the property while it had this timeline,
    * including those a permanent write shadowed: their undo changes nothing
    * here. Any other lineage wrote it before the timeline began. */
@@ -274,7 +277,10 @@ export class HistoryManager {
   /** Property step key → its write timeline. */
   private readonly timelines = new Map<string, Timeline>();
   /** Held actions open (see `recording`) → the entry each writes into. */
-  private readonly openHolds = new Map<object, () => MutableEntry | undefined>();
+  private readonly openHolds = new Map<
+    object,
+    () => MutableEntry | undefined
+  >();
   /** Timelines started while actions were open, pruned when the last one
    * settles. */
   private readonly startedTimelines = new Set<Timeline>();
@@ -447,7 +453,9 @@ export class HistoryManager {
    * Which properties a foreign transaction must be recorded for, or null for
    * everything (an open action also keeps what peers create inside it).
    */
-  foreignWriteFilter(): ((entity: HistoryEntityPath, key: string) => boolean) | null {
+  foreignWriteFilter():
+    | ((entity: HistoryEntityPath, key: string) => boolean)
+    | null {
     if (this.scope) return null;
     return (entity, key) => this.followsProperty(propertyKey(entity, key));
   }
@@ -555,7 +563,9 @@ export class HistoryManager {
         else {
           // A held action meets the entries' writes it writes over.
           const stacked =
-            held && !first ? this.startTimeline(key, undefined, step.before, lineage) : undefined;
+            held && !first
+              ? this.startTimeline(key, undefined, step.before, lineage)
+              : undefined;
           if (!stacked) {
             this.firstWriters.set(key, lineage);
             lineage.firstWritten.add(key);
@@ -658,7 +668,10 @@ export class HistoryManager {
   }
 
   /** Is the property's current value the open atomic action's own write? */
-  private leftByOpenAction(key: string, timeline: Timeline | undefined): boolean {
+  private leftByOpenAction(
+    key: string,
+    timeline: Timeline | undefined,
+  ): boolean {
     const scope = this.scope;
     if (!scope) return false;
     let lineage: Lineage | undefined;
@@ -711,7 +724,10 @@ export class HistoryManager {
     if (first) add(first);
     if (writes.length === 0 && !first) return undefined;
     let from = writes.length - 1;
-    while (from > 0 && historyValuesEqual(writes[from]!.under, writes[from - 1]!.value))
+    while (
+      from > 0 &&
+      historyValuesEqual(writes[from]!.under, writes[from - 1]!.value)
+    )
       from -= 1;
     const timeline: Timeline = {
       key,
@@ -749,7 +765,10 @@ export class HistoryManager {
 
   /** The write whose value the timeline leaves, with the lineages in
    * `flip` toggled (-1: the base). */
-  private countingWrite(timeline: Timeline, flip?: ReadonlySet<Lineage>): number {
+  private countingWrite(
+    timeline: Timeline,
+    flip?: ReadonlySet<Lineage>,
+  ): number {
     for (let at = timeline.writes.length - 1; at >= 0; at -= 1) {
       const { lineage } = timeline.writes[at]!;
       if (flip?.has(lineage) ? !lineage.active : lineage.active) return at;
@@ -785,7 +804,10 @@ export class HistoryManager {
     const owner = rules.ownerOf(index);
     if (timeline.seen.has(owner)) {
       decided.add(timeline);
-      const next = this.writeValue(timeline, this.countingWrite(timeline, rules.flip));
+      const next = this.writeValue(
+        timeline,
+        this.countingWrite(timeline, rules.flip),
+      );
       if (historyValuesEqual(next, current)) {
         // A permanent write took the place of the owner's own.
         if (!timeline.writes.some((write) => write.lineage === owner))
@@ -793,10 +815,13 @@ export class HistoryManager {
         // Nothing to write, but the way back reconsiders the property: what
         // it leaves then depends on which other writes still count.
         if (this.counterpart)
-          this.appendSteps(this.counterpart, [{ ...step, before: current, after: current }]);
+          this.appendSteps(this.counterpart, [
+            { ...step, before: current, after: current },
+          ]);
         return null;
       }
-      if (historyValuesEqual(current, this.timelineValue(timeline))) return { write: next };
+      if (historyValuesEqual(current, this.timelineValue(timeline)))
+        return { write: next };
       // A writer outside history wrote last: theirs wins, for good.
       this.overwrites.push({ key: stepKey(step), value: current });
       this.settleTimeline(timeline, current);
@@ -820,7 +845,12 @@ export class HistoryManager {
     }
     // Undo: its write leaves `after` over the `before` it replaced. Redo
     // (the counterpart's step): it leaves `before` over `after`.
-    this.placeWrite(timeline, owner, owner.active ? step.after : step.before, 'first');
+    this.placeWrite(
+      timeline,
+      owner,
+      owner.active ? step.after : step.before,
+      'first',
+    );
     if (owner.active) timeline.base = step.before;
     return { write: step.before };
   }
@@ -832,7 +862,8 @@ export class HistoryManager {
 
   private endRecording(): void {
     if (this.recording) return;
-    for (const lineage of this.firstWriters.values()) lineage.firstWritten.clear();
+    for (const lineage of this.firstWriters.values())
+      lineage.firstWritten.clear();
     this.firstWriters.clear();
     this.pruneTimelines();
   }
@@ -842,7 +873,10 @@ export class HistoryManager {
    * good (trimmed off the bottom, a discarded held action); otherwise they
    * are gone (rolled back, redo dropped, found dead).
    */
-  private retireLineages(entries: readonly MutableEntry[], permanent: boolean): void {
+  private retireLineages(
+    entries: readonly MutableEntry[],
+    permanent: boolean,
+  ): void {
     for (const entry of entries) this.retireLineage(entry.lineage, permanent);
   }
 
@@ -856,7 +890,9 @@ export class HistoryManager {
       if (this.firstWriters.get(key) === lineage) this.firstWriters.delete(key);
     lineage.firstWritten.clear();
     for (const timeline of lineage.timelines) {
-      const at = timeline.writes.findIndex((write) => write.lineage === lineage);
+      const at = timeline.writes.findIndex(
+        (write) => write.lineage === lineage,
+      );
       if (at >= 0) {
         if (permanent && lineage.active) {
           timeline.base = timeline.writes[at]!.value;
@@ -905,7 +941,8 @@ export class HistoryManager {
     for (const held of this.openHolds.values()) {
       const writer = held();
       if (!writer) continue;
-      for (const key of entry.index.keys()) if (writer.index.has(key)) return true;
+      for (const key of entry.index.keys())
+        if (writer.index.has(key)) return true;
     }
     return false;
   }
@@ -915,7 +952,9 @@ export class HistoryManager {
   private backgroundOverwrote(entry: MutableEntry): boolean {
     const lineage = entry.lineage;
     for (const timeline of lineage.timelines) {
-      const at = timeline.writes.findIndex((write) => write.lineage === lineage);
+      const at = timeline.writes.findIndex(
+        (write) => write.lineage === lineage,
+      );
       if (at < 0) continue;
       for (let later = at + 1; later < timeline.writes.length; later += 1) {
         const other = timeline.writes[later]!.lineage;
@@ -936,13 +975,19 @@ export class HistoryManager {
       // untracked writes (derived geometry) leave a dead entry, skipped.
       if (
         !this.outsideWrites.has(overwrite.key) ||
-        !historyValuesEqual(this.outsideWrites.get(overwrite.key), overwrite.value)
+        !historyValuesEqual(
+          this.outsideWrites.get(overwrite.key),
+          overwrite.value,
+        )
       )
         return false;
       return !stack.some((entry) => {
         const at = entry.index.get(overwrite.key);
         const step = at === undefined ? undefined : entry.steps[at];
-        return step?.kind === 'property' && historyValuesEqual(step.after, overwrite.value);
+        return (
+          step?.kind === 'property' &&
+          historyValuesEqual(step.after, overwrite.value)
+        );
       });
     });
   }
@@ -1252,8 +1297,13 @@ export class HistoryManager {
         const dropped = !entry.localOnly && !performed;
         // An edit a later write outside history replaced is consumed as its
         // own step rather than reaching past it.
-        if (dropped && !entry.effects.length && !this.foreignOverwrote(from) &&
-          !this.heldActionOverwrote(entry) && !this.backgroundOverwrote(entry)) {
+        if (
+          dropped &&
+          !entry.effects.length &&
+          !this.foreignOverwrote(from) &&
+          !this.heldActionOverwrote(entry) &&
+          !this.backgroundOverwrote(entry)
+        ) {
           this.retireLineage(entry.lineage, false);
           dead.push(entry, counterpart);
           continue;
@@ -1264,7 +1314,11 @@ export class HistoryManager {
         counterpart.retained.unshift(...entry.retained);
         to.push(counterpart);
         if (kind === 'undo') this.lastChange = 0;
-        this.emit('added', { entry: counterpart, origin: this, type: kind === 'undo' ? 'redo' : 'undo' });
+        this.emit('added', {
+          entry: counterpart,
+          origin: this,
+          type: kind === 'undo' ? 'redo' : 'undo',
+        });
         const failure = this.runEffects(entry.effects, kind);
         this.emit('popped', { entry, origin: this, type: kind });
         if (failure) throw failure.error;
@@ -1316,7 +1370,14 @@ export class HistoryManager {
           if (current === UNRESOLVED) continue;
           const timeline = this.timelines.get(stepKey(step));
           const value = timeline
-            ? this.timelineInversion(timeline, step, current, rules, index, decided)
+            ? this.timelineInversion(
+                timeline,
+                step,
+                current,
+                rules,
+                index,
+                decided,
+              )
             : historyValuesEqual(current, step.after)
               ? { write: step.before }
               : null;
@@ -1332,7 +1393,8 @@ export class HistoryManager {
           const holds =
             step.after === null
               ? current === null
-              : current !== null && target.sameInstance(current, step.after, step.entity);
+              : current !== null &&
+                target.sameInstance(current, step.after, step.entity);
           if (!holds) continue;
           if (step.after !== null) {
             if (rules.keeps) {
@@ -1418,7 +1480,8 @@ export class HistoryManager {
     }
     this.timelines.clear();
     this.startedTimelines.clear();
-    for (const lineage of this.firstWriters.values()) lineage.firstWritten.clear();
+    for (const lineage of this.firstWriters.values())
+      lineage.firstWritten.clear();
     this.firstWriters.clear();
   }
 
@@ -1579,11 +1642,18 @@ export class HistoryManager {
           ? step
           : { ...existing, after: step.after };
       } else if (existing.kind === 'lifecycle' && step.kind === 'lifecycle') {
-        const continuous = step.before === null || existing.after === null
-          ? step.before === existing.after
-          : this.target.sameInstance(step.before, existing.after, step.entity);
+        const continuous =
+          step.before === null || existing.after === null
+            ? step.before === existing.after
+            : this.target.sameInstance(
+                step.before,
+                existing.after,
+                step.entity,
+              );
         // A different incarnation starts a new chain at the same path.
-        entry.steps[at] = continuous ? { ...existing, after: step.after } : step;
+        entry.steps[at] = continuous
+          ? { ...existing, after: step.after }
+          : step;
       } else if (existing.kind === 'text' && step.kind === 'text')
         entry.steps[at] = {
           ...existing,

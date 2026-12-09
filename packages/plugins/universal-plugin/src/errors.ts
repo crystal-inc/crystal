@@ -20,7 +20,9 @@ export class Unavailable extends Error {
   readonly host: HostId;
   readonly reason: string;
   constructor(capability: string, host: HostId, reason: string) {
-    super(`Capability "${capability}" is unavailable on host "${host}": ${reason}`);
+    super(
+      `Capability "${capability}" is unavailable on host "${host}": ${reason}`,
+    );
     this.capability = capability;
     this.host = host;
     this.reason = reason;

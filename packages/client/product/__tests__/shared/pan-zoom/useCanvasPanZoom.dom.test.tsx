@@ -50,8 +50,10 @@ describe('useCanvasPanZoom', () => {
     surface.setPointerCapture = () => {};
     Object.defineProperty(surface, 'clientWidth', { value: 400 });
     Object.defineProperty(surface, 'clientHeight', { value: 400 });
-    const offset = () => screen.getByRole('status', { name: 'Offset' }).textContent;
-    const marquee = () => screen.getByRole('status', { name: 'Marquee' }).textContent;
+    const offset = () =>
+      screen.getByRole('status', { name: 'Offset' }).textContent;
+    const marquee = () =>
+      screen.getByRole('status', { name: 'Marquee' }).textContent;
 
     drag(surface, 0);
     expect(offset()).toBe('0,0');

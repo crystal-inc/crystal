@@ -33,7 +33,8 @@ export function dispatchDragFrame(
   const cx = origin?.clientX ?? rect.left + rect.width / 2;
   const cy = origin?.clientY ?? rect.top + rect.height / 2;
   const dx = Math.sin((tMs / durationMs) * Math.PI * 4) * 200;
-  const type = tMs === 0 ? 'pointerdown' : tMs >= durationMs ? 'pointerup' : 'pointermove';
+  const type =
+    tMs === 0 ? 'pointerdown' : tMs >= durationMs ? 'pointerup' : 'pointermove';
   canvas.dispatchEvent(
     new PointerEvent(type, {
       clientX: cx + dx,

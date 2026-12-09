@@ -189,12 +189,19 @@ function materializeIntent(node: BaseNode, intent: EditIntent): BaseNode {
   }
 }
 
-export function hasClipboardTextToken(json: TextDocJson, fields?: ReadonlySet<string>): boolean {
+export function hasClipboardTextToken(
+  json: TextDocJson,
+  fields?: ReadonlySet<string>,
+): boolean {
   return (
     (json.marks ?? []).some(
       (mark: { type: string; attrs?: Record<string, unknown> }) =>
-        typeof mark.attrs?.tokenRef === 'string' && (!fields || fields.has(mark.type)),
-    ) || (json.content ?? []).some((child: TextDocJson) => hasClipboardTextToken(child, fields))
+        typeof mark.attrs?.tokenRef === 'string' &&
+        (!fields || fields.has(mark.type)),
+    ) ||
+    (json.content ?? []).some((child: TextDocJson) =>
+      hasClipboardTextToken(child, fields),
+    )
   );
 }
 

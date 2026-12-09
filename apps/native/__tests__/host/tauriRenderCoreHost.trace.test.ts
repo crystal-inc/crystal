@@ -282,82 +282,91 @@ describe('createTauriRenderCoreHost causal frame tracing', () => {
     host.teardown();
   });
 
-  it.each(['trace', 'e2e'] as const)('binds a settled input to the exact native present in %s', async (mode) => {
-    vi.stubEnv('VITE_E2E', mode === 'e2e' ? 'true' : 'false');
-    vi.spyOn(performance, 'now').mockReturnValue(118);
-    const packed = frameReplies.cases.find((entry) => entry.name === 'presented-safe-max')!;
-    const reply = Uint8Array.from(packed.hex.match(/../g)!, (byte) => Number.parseInt(byte, 16));
-    const invoke = vi.fn<TauriInvoke>().mockResolvedValue(reply);
-    const { recorder, contexts } = traceHarness();
-    const probe = new InputLatencyProbe();
-    const host = createTauriRenderCoreHost({
-      textMeasurement: inertTextMeasurement(),
-      invoke,
-      ...(mode === 'trace' ? { traceRecorder: recorder, causalContexts: contexts } : {}),
-      inputLatencyProbe: probe,
-    });
-    probe.setEnabled(true);
-    const reservation = probe.reserveInput(
-      7,
-      100,
-      0,
-      0,
-      {} as HTMLCanvasElement,
-    );
-    expect(reservation).not.toBeNull();
-    expect(probe.latestPendingIdentity()).toBeNull();
-    expect(
-      probe.bindInput(reservation!, {
+  it.each(['trace', 'e2e'] as const)(
+    'binds a settled input to the exact native present in %s',
+    async (mode) => {
+      vi.stubEnv('VITE_E2E', mode === 'e2e' ? 'true' : 'false');
+      vi.spyOn(performance, 'now').mockReturnValue(118);
+      const packed = frameReplies.cases.find(
+        (entry) => entry.name === 'presented-safe-max',
+      )!;
+      const reply = Uint8Array.from(packed.hex.match(/../g)!, (byte) =>
+        Number.parseInt(byte, 16),
+      );
+      const invoke = vi.fn<TauriInvoke>().mockResolvedValue(reply);
+      const { recorder, contexts } = traceHarness();
+      const probe = new InputLatencyProbe();
+      const host = createTauriRenderCoreHost({
+        textMeasurement: inertTextMeasurement(),
+        invoke,
+        ...(mode === 'trace'
+          ? { traceRecorder: recorder, causalContexts: contexts }
+          : {}),
+        inputLatencyProbe: probe,
+      });
+      probe.setEnabled(true);
+      const reservation = probe.reserveInput(
+        7,
+        100,
+        0,
+        0,
+        {} as HTMLCanvasElement,
+      );
+      expect(reservation).not.toBeNull();
+      expect(probe.latestPendingIdentity()).toBeNull();
+      expect(
+        probe.bindInput(reservation!, {
+          inputSeq: 7,
+          sceneRevision: 12,
+          viewportRevision: 3,
+        }),
+      ).toBe(true);
+
+      host.setViewport(1, 2, 3, 400, 300, 2);
+      host.render(0, 16);
+      // This later input is temporally closer to the reply, but it was not the
+      // visual identity committed into this frame and therefore cannot resolve.
+      probe.markInput(
+        { inputSeq: 8, sceneRevision: 13, viewportRevision: 4 },
+        105,
+        0,
+        0,
+        {} as HTMLCanvasElement,
+      );
+      await flush();
+
+      const frameCall = invoke.mock.calls.find(
+        ([command]) => command === 'frame_commit',
+      );
+      expect(frameContext(frameCall!).context).toMatchObject({
         inputSeq: 7,
         sceneRevision: 12,
         viewportRevision: 3,
-      }),
-    ).toBe(true);
-
-    host.setViewport(1, 2, 3, 400, 300, 2);
-    host.render(0, 16);
-    // This later input is temporally closer to the reply, but it was not the
-    // visual identity committed into this frame and therefore cannot resolve.
-    probe.markInput(
-      { inputSeq: 8, sceneRevision: 13, viewportRevision: 4 },
-      105,
-      0,
-      0,
-      {} as HTMLCanvasElement,
-    );
-    await flush();
-
-    const frameCall = invoke.mock.calls.find(
-      ([command]) => command === 'frame_commit',
-    );
-    expect(frameContext(frameCall!).context).toMatchObject({
-      inputSeq: 7,
-      sceneRevision: 12,
-      viewportRevision: 3,
-    });
-    expect(probe.takeResolvedSamples()).toEqual([
-      {
-        kind: 'confirmed',
-        confirmation: 'presented-frame',
-        inputSeq: 7,
-        frameId: Number.MAX_SAFE_INTEGER,
-        containedInputSeq: 9,
-        demand: 'fresh',
-        sceneRevision: 12,
-        viewportRevision: 3,
-        inputMs: 100,
-        nativePresentedAtMs: 118,
-        receiptUpperBoundMs: 18,
-        absoluteLatencyEligible: false,
-      },
-    ]);
-    expect(probe.latestPendingIdentity()).toEqual({
-      inputSeq: 8,
-      sceneRevision: 13,
-      viewportRevision: 4,
-    });
-    host.teardown();
-  });
+      });
+      expect(probe.takeResolvedSamples()).toEqual([
+        {
+          kind: 'confirmed',
+          confirmation: 'presented-frame',
+          inputSeq: 7,
+          frameId: Number.MAX_SAFE_INTEGER,
+          containedInputSeq: 9,
+          demand: 'fresh',
+          sceneRevision: 12,
+          viewportRevision: 3,
+          inputMs: 100,
+          nativePresentedAtMs: 118,
+          receiptUpperBoundMs: 18,
+          absoluteLatencyEligible: false,
+        },
+      ]);
+      expect(probe.latestPendingIdentity()).toEqual({
+        inputSeq: 8,
+        sceneRevision: 13,
+        viewportRevision: 4,
+      });
+      host.teardown();
+    },
+  );
 
   it('ships the next frame before an applied frame is presented, then resolves its present', async () => {
     let now = 100;
@@ -406,7 +415,9 @@ describe('createTauriRenderCoreHost causal frame tracing', () => {
     host.render(0, 16);
     await flush();
 
-    const commits = invoke.mock.calls.filter(([command]) => command === 'frame_commit');
+    const commits = invoke.mock.calls.filter(
+      ([command]) => command === 'frame_commit',
+    );
     expect(commits).toHaveLength(2);
     expect([...presentations.keys()]).toEqual([9, 10]);
     expect(probe.takeResolvedSamples()).toEqual([]);

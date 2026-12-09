@@ -131,7 +131,9 @@ export async function preparePageCapture(
               startedAt,
               deadline,
               ...(options.log ? { log: options.log } : {}),
-              ...(options.probeControls === false ? { probeControls: false } : {}),
+              ...(options.probeControls === false
+                ? { probeControls: false }
+                : {}),
             });
           })();
           return work;

@@ -212,7 +212,19 @@ it('preserves mixed typography and explicit breaks within one reflowing paragrap
             marks: expect.arrayContaining([
               expect.objectContaining({
                 type: 'fills',
-                attrs: { value: [{ paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } }, opacity: 1, visible: true }], tokenRef: null },
+                attrs: {
+                  value: [
+                    {
+                      paint: {
+                        type: 'solid',
+                        color: { r: 1, g: 0, b: 0, a: 1 },
+                      },
+                      opacity: 1,
+                      visible: true,
+                    },
+                  ],
+                  tokenRef: null,
+                },
               }),
             ]),
           },

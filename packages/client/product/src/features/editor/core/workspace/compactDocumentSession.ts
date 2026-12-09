@@ -82,7 +82,9 @@ export interface CompactDocumentSessionInput {
   readonly endpoint: string;
   /** The session's (v3) subprotocol pair; mapped to v4 here. */
   readonly webSocketProtocols: Protocols | (() => Promise<Protocols>);
-  readonly reauthorizeWebSocketProtocols?: (rejected: Protocols) => Promise<Protocols | null>;
+  readonly reauthorizeWebSocketProtocols?: (
+    rejected: Protocols,
+  ) => Promise<Protocols | null>;
   readonly fetch?: AuthorizedFetch;
   readonly head: WorkspaceHeadController;
   readonly openDocument: CompactDocumentOpener;
@@ -132,9 +134,11 @@ function deferredCollaboration() {
     },
     getLocalState: () => bound?.getLocalState() ?? { seq: 0, views: [] },
     receive: (frame) => bound?.receive(frame),
-    captureQueuedUpdate: (updateId, origin) => bound?.captureQueuedUpdate(updateId, origin) ?? null,
+    captureQueuedUpdate: (updateId, origin) =>
+      bound?.captureQueuedUpdate(updateId, origin) ?? null,
     queuedAssociation: (updateId) => bound?.queuedAssociation(updateId),
-    acknowledgeQueuedUpdate: (receipt) => bound?.acknowledgeQueuedUpdate(receipt),
+    acknowledgeQueuedUpdate: (receipt) =>
+      bound?.acknowledgeQueuedUpdate(receipt),
     publishApplied: (head) => bound?.publishApplied(head),
     connectionLost: () => bound?.connectionLost(),
   };
@@ -142,7 +146,8 @@ function deferredCollaboration() {
     port,
     bind(owner: CompactCollaborationPort) {
       bound = owner;
-      if (transport) detach = owner.attachTransport(transport.send, transport.finish);
+      if (transport)
+        detach = owner.attachTransport(transport.send, transport.finish);
     },
   };
 }
@@ -154,7 +159,9 @@ function isAuthoredOrigin(origin: unknown, document: WorkspaceDoc): boolean {
     (origin !== null &&
       typeof origin === 'object' &&
       'kind' in origin &&
-      (origin.kind === 'local' || origin.kind === 'action' || origin.kind === 'drag'))
+      (origin.kind === 'local' ||
+        origin.kind === 'action' ||
+        origin.kind === 'drag'))
   );
 }
 
@@ -227,7 +234,8 @@ export async function openCompactDocumentSession(
     cleanups.push(
       compact.subscribe((change) => {
         if (!change.provenance.local || !change.batch) return;
-        if (isAuthoredOrigin(change.provenance.origin, doc)) origins.set(change.batch.opId, change.provenance.origin);
+        if (isAuthoredOrigin(change.provenance.origin, doc))
+          origins.set(change.batch.opId, change.provenance.origin);
       }),
     );
     collaboration.bind(getWorkspaceCollaboration(doc));

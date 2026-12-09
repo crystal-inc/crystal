@@ -1,5 +1,10 @@
 import { visitSceneHierarchy } from '@repo/engine/scene';
-import { fontTupleKey, hasComponent, scanTextNodeFonts, type BaseNode } from '@repo/engine/nodes';
+import {
+  fontTupleKey,
+  hasComponent,
+  scanTextNodeFonts,
+  type BaseNode,
+} from '@repo/engine/nodes';
 import { serializeTokenStore } from '@repo/engine/tokens';
 import { canonicalJsonStringify, sha256 } from '@repo/shared';
 import {
@@ -31,8 +36,11 @@ export const PAGE_PREVIEW_VERSION = 1;
  * still differs from one that uses no program, but editing the definition changes
  * nothing, so its preview would not follow.
  */
-export type PageFingerprintWorkspace =
-  WorkspaceSceneView<WorkspaceScenePage & { readonly canvasBackground: PageCanvasBackground | null }> &
+export type PageFingerprintWorkspace = WorkspaceSceneView<
+  WorkspaceScenePage & {
+    readonly canvasBackground: PageCanvasBackground | null;
+  }
+> &
   Pick<WorkspaceDoc, 'tokenStore' | 'getFonts'> &
   Partial<Pick<WorkspaceDoc, 'programs'>>;
 
@@ -50,7 +58,9 @@ interface NodeReading {
   readonly programIds: readonly string[];
 }
 
-type FingerprintGraph = NonNullable<ReturnType<PageFingerprintWorkspace['getPage']>>['sceneGraph'];
+type FingerprintGraph = NonNullable<
+  ReturnType<PageFingerprintWorkspace['getPage']>
+>['sceneGraph'];
 
 /**
  * Each node's reading, memoised per immutable scene-graph node value.
@@ -63,10 +73,14 @@ type FingerprintGraph = NonNullable<ReturnType<PageFingerprintWorkspace['getPage
  * It used to be keyed by the projected `CrystalNode`, which every call built
  * afresh, so nothing was ever reused and each call re-printed every node.
  */
-const nodeReadings = new WeakMap<BaseNode, { readonly textRevision: unknown; readonly reading: NodeReading }>();
+const nodeReadings = new WeakMap<
+  BaseNode,
+  { readonly textRevision: unknown; readonly reading: NodeReading }
+>();
 
 function readNode(graph: FingerprintGraph, base: BaseNode): NodeReading {
-  const textRevision = base.type === 'text' ? graph.getTextBodyRevision(base.id) : null;
+  const textRevision =
+    base.type === 'text' ? graph.getTextBodyRevision(base.id) : null;
   const cached = nodeReadings.get(base);
   if (cached && cached.textRevision === textRevision) return cached.reading;
   const node = crystalNodeFromBaseNode(base, '');
@@ -89,7 +103,9 @@ function readNode(graph: FingerprintGraph, base: BaseNode): NodeReading {
     fontKeys:
       node.text === null
         ? []
-        : scanTextNodeFonts(base).map((font) => fontTupleKey(font.family, font.weight, font.italic)),
+        : scanTextNodeFonts(base).map((font) =>
+            fontTupleKey(font.family, font.weight, font.italic),
+          ),
     programIds: [...nodeProgramIds(node)],
   };
   nodeReadings.set(base, { textRevision, reading });
@@ -98,7 +114,13 @@ function readNode(graph: FingerprintGraph, base: BaseNode): NodeReading {
 
 function nodeDigest(node: CrystalNode): string {
   return sha256(
-    canonicalString({ id: node.id, type: node.type, parentId: node.parentId, attrs: node.attrs, text: node.text }),
+    canonicalString({
+      id: node.id,
+      type: node.type,
+      parentId: node.parentId,
+      attrs: node.attrs,
+      text: node.text,
+    }),
   );
 }
 
@@ -121,13 +143,19 @@ interface SetAddress {
   readonly setId: string;
 }
 
-const setKey = (address: SetAddress): string => `${address.pageId}\u0000${address.setId}`;
+const setKey = (address: SetAddress): string =>
+  `${address.pageId}\u0000${address.setId}`;
 
-function collectStrings(value: CrystalAttrValue | undefined, into: string[]): void {
+function collectStrings(
+  value: CrystalAttrValue | undefined,
+  into: string[],
+): void {
   if (typeof value === 'string') into.push(value);
-  else if (Array.isArray(value)) for (const item of value) collectStrings(item, into);
+  else if (Array.isArray(value))
+    for (const item of value) collectStrings(item, into);
   else if (value !== null && typeof value === 'object')
-    for (const item of Object.values(value as Record<string, CrystalAttrValue>)) collectStrings(item, into);
+    for (const item of Object.values(value as Record<string, CrystalAttrValue>))
+      collectStrings(item, into);
 }
 
 /**
@@ -141,7 +169,8 @@ function overridesBindToken(value: CrystalAttrValue | undefined): boolean {
   if (Array.isArray(value)) return value.some(overridesBindToken);
   if (value === null || typeof value !== 'object') return false;
   const record = value as Record<string, CrystalAttrValue>;
-  if (record.valueSource !== undefined && record.valueSource !== null) return true;
+  if (record.valueSource !== undefined && record.valueSource !== null)
+    return true;
   return Object.values(record).some(overridesBindToken);
 }
 
@@ -156,7 +185,8 @@ function textBindsToken(value: unknown): boolean {
   if (Array.isArray(value)) return value.some(textBindsToken);
   if (value === null || typeof value !== 'object') return false;
   const record = value as Record<string, unknown>;
-  if (typeof record.tokenRef === 'string' && record.tokenRef.length > 0) return true;
+  if (typeof record.tokenRef === 'string' && record.tokenRef.length > 0)
+    return true;
   return Object.values(record).some(textBindsToken);
 }
 
@@ -170,7 +200,9 @@ class FingerprintRun {
   private tokenDigest: string | undefined;
   /** Per program id, read once per run (a call-local memo; nothing outlives the run). */
   private readonly programDigests = new Map<string, string | null>();
-  private fonts: readonly { readonly key: string; readonly digest: string }[] | undefined;
+  private fonts:
+    | readonly { readonly key: string; readonly digest: string }[]
+    | undefined;
   private pageOrder: readonly string[] | undefined;
 
   private readonly workspace: PageFingerprintWorkspace;
@@ -189,7 +221,8 @@ class FingerprintRun {
     const fontKeys = new Set(own.fontKeys);
     const programIds = new Set(own.programIds);
     const sets = new Map<string, string>();
-    const queue: { readonly id: string; readonly pageId: string }[] = own.candidates.map((id) => ({ id, pageId }));
+    const queue: { readonly id: string; readonly pageId: string }[] =
+      own.candidates.map((id) => ({ id, pageId }));
     for (let i = 0; i < queue.length; i++) {
       const { id, pageId: from } = queue[i]!;
       const address = this.resolveSet(id, from);
@@ -202,7 +235,8 @@ class FingerprintRun {
       usesTokens ||= reading.usesTokens;
       for (const fontKey of reading.fontKeys) fontKeys.add(fontKey);
       for (const programId of reading.programIds) programIds.add(programId);
-      for (const candidate of reading.candidates) queue.push({ id: candidate, pageId: address.pageId });
+      for (const candidate of reading.candidates)
+        queue.push({ id: candidate, pageId: address.pageId });
     }
 
     const payload: unknown[] = [
@@ -212,7 +246,11 @@ class FingerprintRun {
       own.digests,
       [...sets.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
       usesTokens ? this.readTokenDigest() : null,
-      fontKeys.size === 0 ? [] : this.readFonts().filter((font) => fontKeys.has(font.key)).map((font) => font.digest),
+      fontKeys.size === 0
+        ? []
+        : this.readFonts()
+            .filter((font) => fontKeys.has(font.key))
+            .map((font) => font.digest),
     ];
     // Only a page that uses a program carries this entry, so every other page keeps the
     // fingerprint (and the stored preview) it had before programs existed.
@@ -221,7 +259,10 @@ class FingerprintRun {
   }
 
   /** The page's roots (`rootId === null`) or one subtree, in pre-order. */
-  private readSubtree(pageId: string, rootId: string | null): SubtreeReading | null {
+  private readSubtree(
+    pageId: string,
+    rootId: string | null,
+  ): SubtreeReading | null {
     const graph = this.workspace.getPage(pageId)?.sceneGraph;
     if (!graph) return null;
     const digests: string[] = [];
@@ -231,7 +272,7 @@ class FingerprintRun {
     let usesTokens = false;
     const roots = rootId === null ? graph.getChildIds(null) : [rootId];
     if (rootId !== null && !graph.getNode(rootId)) return null;
-    visitSceneHierarchy(roots, id => {
+    visitSceneHierarchy(roots, (id) => {
       const node = graph.getNode(id);
       if (!node) return;
       const reading = readNode(graph, node);
@@ -270,8 +311,10 @@ class FingerprintRun {
       const node = graph?.getNode(id);
       if (!graph || !node) continue;
       if (hasComponent(node, 'componentSet')) return { pageId, setId: node.id };
-      const parent = node.parentId === null ? undefined : graph.getNode(node.parentId);
-      if (parent && hasComponent(parent, 'componentSet')) return { pageId, setId: parent.id };
+      const parent =
+        node.parentId === null ? undefined : graph.getNode(node.parentId);
+      if (parent && hasComponent(parent, 'componentSet'))
+        return { pageId, setId: parent.id };
     }
     return null;
   }
@@ -291,7 +334,9 @@ class FingerprintRun {
         if (registry === undefined) digest = PROGRAMS_UNAVAILABLE;
         else {
           const def = registry.get(id);
-          digest = def ? sha256(canonicalString(canonicalProgramDefinition(def))) : null;
+          digest = def
+            ? sha256(canonicalString(canonicalProgramDefinition(def)))
+            : null;
         }
         this.programDigests.set(id, digest);
       }
@@ -302,7 +347,9 @@ class FingerprintRun {
   private readTokenDigest(): string {
     if (this.tokenDigest === undefined) {
       const store = this.workspace.tokenStore;
-      this.tokenDigest = sha256(canonicalString([serializeTokenStore(store), store.getBaseFontSize()]));
+      this.tokenDigest = sha256(
+        canonicalString([serializeTokenStore(store), store.getBaseFontSize()]),
+      );
     }
     return this.tokenDigest;
   }
@@ -314,7 +361,10 @@ class FingerprintRun {
    * axis metadata identify what renders; hashing the bytes would copy and scan
    * every font on every call (`getFonts` returns defensive copies).
    */
-  private readFonts(): readonly { readonly key: string; readonly digest: string }[] {
+  private readFonts(): readonly {
+    readonly key: string;
+    readonly digest: string;
+  }[] {
     if (this.fonts === undefined) {
       this.fonts = this.workspace
         .getFonts()
@@ -322,7 +372,9 @@ class FingerprintRun {
           key: fontTupleKey(metadata.family, metadata.weight, metadata.italic),
           digest: sha256(canonicalString(metadata)),
         }))
-        .sort((a, b) => (a.digest < b.digest ? -1 : a.digest > b.digest ? 1 : 0));
+        .sort((a, b) =>
+          a.digest < b.digest ? -1 : a.digest > b.digest ? 1 : 0,
+        );
     }
     return this.fonts;
   }
@@ -336,7 +388,10 @@ class FingerprintRun {
  * uses. The page's name is not part of it. Equal fingerprints mean the stored
  * preview still shows the page; `"pf1:"` plus 64 hex.
  */
-export function workspacePageFingerprint(workspace: PageFingerprintWorkspace, pageId: string): string | null {
+export function workspacePageFingerprint(
+  workspace: PageFingerprintWorkspace,
+  pageId: string,
+): string | null {
   return new FingerprintRun(workspace).fingerprint(pageId);
 }
 

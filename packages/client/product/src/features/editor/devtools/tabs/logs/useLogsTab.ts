@@ -4,17 +4,17 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-} from "react";
+} from 'react';
 import {
   DEV_TRACE_CHANNELS,
   getDevTraceStore,
   type DevTraceChannel,
-} from "@repo/shared";
-import { useMountEffect } from "@repo/shared/react";
+} from '@repo/shared';
+import { useMountEffect } from '@repo/shared/react';
 import {
   setEditorTraceEnabled,
   subscribeEditorTrace,
-} from "../../installEditorDevtools";
+} from '../../installEditorDevtools';
 import {
   createTraceRecorder,
   filterBackgroundSnapshot,
@@ -22,7 +22,7 @@ import {
   type TraceRecorder,
   type TraceRecorderLifecycleSnapshot,
   type TraceRecording,
-} from "./traceRecorder";
+} from './traceRecorder';
 
 const ACTIVE_COUNT_REFRESH_MS = 100;
 const COPY_CONFIRMATION_MS = 2_000;
@@ -33,9 +33,9 @@ const UNAVAILABLE_LIFECYCLE: TraceRecorderLifecycleSnapshot = Object.freeze({
 const noopUnsubscribe = (): void => {};
 
 export type LogsCopyState =
-  | { readonly status: "idle" }
-  | { readonly status: "success" }
-  | { readonly status: "error"; readonly message: string };
+  | { readonly status: 'idle' }
+  | { readonly status: 'success' }
+  | { readonly status: 'error'; readonly message: string };
 
 export interface LogsTabState {
   /** Is the trace store installed — i.e. is anything being collected at all? */
@@ -71,7 +71,7 @@ export interface LogsTabState {
 function copyErrorMessage(error: unknown): string {
   return error instanceof Error && error.message
     ? error.message
-    : "Unable to copy trace JSON";
+    : 'Unable to copy trace JSON';
 }
 
 /** Build a recorder over the installed store, or `null` while the trace is off. */
@@ -96,7 +96,7 @@ export function useLogsTab(isVisible: () => boolean): LogsTabState {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [fullBackgroundSnapshot, setFullBackgroundSnapshot] =
     useState<BackgroundTraceSnapshot | null>(null);
-  const [copyState, setCopyState] = useState<LogsCopyState>({ status: "idle" });
+  const [copyState, setCopyState] = useState<LogsCopyState>({ status: 'idle' });
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const copyAttemptRef = useRef(0);
 
@@ -210,20 +210,20 @@ export function useLogsTab(isVisible: () => boolean): LogsTabState {
       clearTimeout(copyTimerRef.current);
       copyTimerRef.current = null;
     }
-    setCopyState({ status: "idle" });
+    setCopyState({ status: 'idle' });
 
     let write: Promise<void>;
     try {
       const serialized = JSON.stringify(payload, null, 2);
       if (serialized === undefined) {
-        throw new Error("Unable to serialize trace JSON");
+        throw new Error('Unable to serialize trace JSON');
       }
       const clipboard = navigator.clipboard;
-      if (!clipboard) throw new Error("Clipboard is unavailable");
+      if (!clipboard) throw new Error('Clipboard is unavailable');
       write = Promise.resolve(clipboard.writeText(serialized));
     } catch (error: unknown) {
       if (copyAttemptRef.current === attempt) {
-        setCopyState({ status: "error", message: copyErrorMessage(error) });
+        setCopyState({ status: 'error', message: copyErrorMessage(error) });
       }
       return;
     }
@@ -231,16 +231,16 @@ export function useLogsTab(isVisible: () => boolean): LogsTabState {
     void write.then(
       () => {
         if (copyAttemptRef.current !== attempt) return;
-        setCopyState({ status: "success" });
+        setCopyState({ status: 'success' });
         copyTimerRef.current = setTimeout(() => {
           if (copyAttemptRef.current !== attempt) return;
           copyTimerRef.current = null;
-          setCopyState({ status: "idle" });
+          setCopyState({ status: 'idle' });
         }, COPY_CONFIRMATION_MS);
       },
       (error: unknown) => {
         if (copyAttemptRef.current !== attempt) return;
-        setCopyState({ status: "error", message: copyErrorMessage(error) });
+        setCopyState({ status: 'error', message: copyErrorMessage(error) });
       },
     );
   }, []);
@@ -257,7 +257,7 @@ export function useLogsTab(isVisible: () => boolean): LogsTabState {
     if (!filteredBackgroundSnapshot) return;
     copyJson({
       version: 1,
-      kind: "crystal-dev-trace-history",
+      kind: 'crystal-dev-trace-history',
       capturedAt: filteredBackgroundSnapshot.capturedAt,
       channels: selectedChannels,
       sourceDroppedEntries: filteredBackgroundSnapshot.sourceDroppedEntries,
@@ -272,7 +272,7 @@ export function useLogsTab(isVisible: () => boolean): LogsTabState {
     (recording: TraceRecording) => {
       copyJson({
         version: 1,
-        kind: "crystal-dev-trace-recording",
+        kind: 'crystal-dev-trace-recording',
         id: recording.id,
         startedAt: recording.startedAt,
         endedAt: recording.endedAt,
@@ -298,7 +298,7 @@ export function useLogsTab(isVisible: () => boolean): LogsTabState {
   }, [recorder]);
 
   const dismissCopyError = useCallback(() => {
-    if (copyState.status === "error") setCopyState({ status: "idle" });
+    if (copyState.status === 'error') setCopyState({ status: 'idle' });
   }, [copyState.status]);
 
   return {

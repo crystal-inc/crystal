@@ -53,7 +53,9 @@ export function useBehaviorRewrite(nodeId: string | undefined): {
           entryId,
           description,
         },
-        documentSync ? { waitForReady: (id) => documentSync.waitForReady(id) } : {},
+        documentSync
+          ? { waitForReady: (id) => documentSync.waitForReady(id) }
+          : {},
       ).then((outcome) => {
         const { setStatus } = useBehaviorRewriteStore.getState();
         if (outcome.kind === 'completed') {

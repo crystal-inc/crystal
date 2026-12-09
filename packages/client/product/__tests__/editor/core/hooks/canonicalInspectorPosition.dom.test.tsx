@@ -695,7 +695,9 @@ it('releases component-index revision subscriptions when graph unsubscribe fails
     expect(indexSubscription.mock.calls.length).toBeLessThanOrEqual(1);
     expect(() => hook.unmount()).toThrow();
     expect(graphStop).toHaveBeenCalledOnce();
-    expect(indexStop).toHaveBeenCalledTimes(indexSubscription.mock.calls.length);
+    expect(indexStop).toHaveBeenCalledTimes(
+      indexSubscription.mock.calls.length,
+    );
     graphSubscription.mockRestore();
     indexSubscription.mockRestore();
     const again = renderHook(

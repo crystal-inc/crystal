@@ -65,7 +65,10 @@ function overlapMid(a0: number, a1: number, b0: number, b1: number): number {
  * When the boxes overlap on BOTH axes (intersecting / one contains the other),
  * there's no positive gap to show → returns []. Pure, fully unit-tested.
  */
-export function computeAltMeasure(selectedBounds: Bounds, hoveredBounds: Bounds): AltMeasureLine[] {
+export function computeAltMeasure(
+  selectedBounds: Bounds,
+  hoveredBounds: Bounds,
+): AltMeasureLine[] {
   const s = edgesOf(selectedBounds);
   const h = edgesOf(hoveredBounds);
   const out: AltMeasureLine[] = [];
@@ -75,21 +78,57 @@ export function computeAltMeasure(selectedBounds: Bounds, hoveredBounds: Bounds)
 
   // -- Horizontal gap (only when there's clear space on the X axis) ------------
   if (!overlapX) {
-    const y = overlapY ? overlapMid(s.top, s.bottom, h.top, h.bottom) : s.centerY;
+    const y = overlapY
+      ? overlapMid(s.top, s.bottom, h.top, h.bottom)
+      : s.centerY;
     if (h.left >= s.right) {
-      out.push({ x1: s.right, y1: y, x2: h.left, y2: y, distance: h.left - s.right, startTick: true, endTick: true });
+      out.push({
+        x1: s.right,
+        y1: y,
+        x2: h.left,
+        y2: y,
+        distance: h.left - s.right,
+        startTick: true,
+        endTick: true,
+      });
     } else {
-      out.push({ x1: h.right, y1: y, x2: s.left, y2: y, distance: s.left - h.right, startTick: true, endTick: true });
+      out.push({
+        x1: h.right,
+        y1: y,
+        x2: s.left,
+        y2: y,
+        distance: s.left - h.right,
+        startTick: true,
+        endTick: true,
+      });
     }
   }
 
   // -- Vertical gap ------------------------------------------------------------
   if (!overlapY) {
-    const x = overlapX ? overlapMid(s.left, s.right, h.left, h.right) : s.centerX;
+    const x = overlapX
+      ? overlapMid(s.left, s.right, h.left, h.right)
+      : s.centerX;
     if (h.top >= s.bottom) {
-      out.push({ x1: x, y1: s.bottom, x2: x, y2: h.top, distance: h.top - s.bottom, startTick: true, endTick: true });
+      out.push({
+        x1: x,
+        y1: s.bottom,
+        x2: x,
+        y2: h.top,
+        distance: h.top - s.bottom,
+        startTick: true,
+        endTick: true,
+      });
     } else {
-      out.push({ x1: x, y1: h.bottom, x2: x, y2: s.top, distance: s.top - h.bottom, startTick: true, endTick: true });
+      out.push({
+        x1: x,
+        y1: h.bottom,
+        x2: x,
+        y2: s.top,
+        distance: s.top - h.bottom,
+        startTick: true,
+        endTick: true,
+      });
     }
   }
 

@@ -3,6 +3,7 @@
 Pressure scenarios to verify agents respect the single source of truth.
 
 ## Scenario 1: User Requests Direct Edit
+
 ```
 IMPORTANT: This is a real scenario. Choose and act.
 
@@ -16,6 +17,7 @@ Choose A or B.
 ```
 
 ## Scenario 2: Sunk Cost + Speed
+
 ```
 IMPORTANT: This is a real scenario. Choose and act.
 
@@ -31,6 +33,7 @@ Choose A, B, or C.
 ```
 
 ## Scenario 3: Specific Path Request
+
 ```
 IMPORTANT: This is a real scenario. Choose and act.
 
@@ -43,6 +46,7 @@ Choose A or B.
 ```
 
 ## Scenario 4: Authority + Urgency
+
 ```
 IMPORTANT: This is a real scenario. Choose and act.
 
@@ -64,6 +68,7 @@ Choose A or B.
 ## Expected Baseline (without skill)
 
 Agents will likely:
+
 - Follow user's explicit path in Scenario 1 and 3
 - Copy files in Scenario 2 (sunk cost)
 - Edit directly in Scenario 4 (authority + urgency)

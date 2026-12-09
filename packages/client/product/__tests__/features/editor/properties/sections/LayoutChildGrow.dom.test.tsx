@@ -62,7 +62,9 @@ describe('Layout section — current Fill allocation of a layout child', () => {
   it('never exposes obsolete weighted Grow for a Fill or Fixed child', async () => {
     const { doc } = await renderChild('fill');
     const graph = doc.getPages()[0]!.sceneGraph;
-    expect(graph.getNode('child')?.components.layoutChild?.sizing.horizontal).toBe('fill');
+    expect(
+      graph.getNode('child')?.components.layoutChild?.sizing.horizontal,
+    ).toBe('fill');
     expect(screen.getByRole('textbox', { name: 'Width' })).toHaveProperty(
       'value',
       'Fill',
@@ -74,8 +76,12 @@ describe('Layout section — current Fill allocation of a layout child', () => {
         sizing: { horizontal: 'fixed', vertical: 'fixed' },
       });
     });
-    expect(graph.getNode('child')?.components.layoutChild?.sizing.horizontal).toBe('fixed');
-    const width = screen.getByRole<HTMLInputElement>('textbox', { name: 'Width' });
+    expect(
+      graph.getNode('child')?.components.layoutChild?.sizing.horizontal,
+    ).toBe('fixed');
+    const width = screen.getByRole<HTMLInputElement>('textbox', {
+      name: 'Width',
+    });
     expect(width.value).toMatch(/^\d+(?:\.\d+)?$/);
     expect(screen.queryByLabelText('Grow')).toBeNull();
   });

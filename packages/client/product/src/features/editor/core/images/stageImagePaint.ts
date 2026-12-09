@@ -6,5 +6,9 @@ export async function stageImagePaint(
   doc: WorkspaceDoc,
   file: Blob,
 ): Promise<ImagePaint> {
-  return { type: 'image', imageHash: await stageImage(doc, file), scaleMode: 'fill' };
+  return {
+    type: 'image',
+    imageHash: await stageImage(doc, file),
+    scaleMode: 'fill',
+  };
 }

@@ -25,7 +25,9 @@ function reply(
     magic?: number;
   } = {},
 ): ArrayBuffer {
-  const buf = new ArrayBuffer(FRAME_METRICS_BYTES + NATIVE_PRESENT_METRICS_BYTES);
+  const buf = new ArrayBuffer(
+    FRAME_METRICS_BYTES + NATIVE_PRESENT_METRICS_BYTES,
+  );
   const view = new DataView(buf);
   const fields = [
     present.magic ?? NATIVE_PRESENT_METRICS_MAGIC,
@@ -53,7 +55,12 @@ describe('parseNativePresentMetrics', () => {
     display.setFloat64(16, 1234.567, true);
     const parsed = parseNativePresentMetrics(out.buffer, FRAME_METRICS_BYTES);
     expect(parsed?.presentedFrames).toBe(17);
-    expect(parsed?.display).toEqual({ observed: 9, displayed: 7, displayedFull: 3, latestTimeSeconds: 1234.567 });
+    expect(parsed?.display).toEqual({
+      observed: 9,
+      displayed: 7,
+      displayedFull: 3,
+      latestTimeSeconds: 1234.567,
+    });
   });
 
   it('decodes cumulative render bands without changing the previous display and submission layouts', () => {
@@ -64,7 +71,10 @@ describe('parseNativePresentMetrics', () => {
     view.setUint32(FRAME_METRICS_BYTES + 4 + 15 * 4, 17, true);
     view.setUint32(FRAME_METRICS_BYTES + 4 + 16 * 4, 6, true);
     view.setUint32(FRAME_METRICS_BYTES + 132, 0x314d444e, true);
-    out.set(original.subarray(FRAME_METRICS_BYTES), FRAME_METRICS_BYTES + 132 + 24);
+    out.set(
+      original.subarray(FRAME_METRICS_BYTES),
+      FRAME_METRICS_BYTES + 132 + 24,
+    );
     const result = parseNativePresentMetrics(out.buffer, FRAME_METRICS_BYTES);
     expect(result?.presentedFrames).toBe(23);
     expect(result?.renderTimeBands?.slice(15, 17)).toEqual([17, 6]);
@@ -103,9 +113,14 @@ describe('parseNativePresentMetrics', () => {
    * the result.
    */
   it('reports absence rather than decoding a block whose magic does not match', () => {
-    expect(parseNativePresentMetrics(reply({ magic: 0 }), FRAME_METRICS_BYTES)).toBeNull();
     expect(
-      parseNativePresentMetrics(reply({ magic: 0xdeadbeef }), FRAME_METRICS_BYTES),
+      parseNativePresentMetrics(reply({ magic: 0 }), FRAME_METRICS_BYTES),
+    ).toBeNull();
+    expect(
+      parseNativePresentMetrics(
+        reply({ magic: 0xdeadbeef }),
+        FRAME_METRICS_BYTES,
+      ),
     ).toBeNull();
   });
 
@@ -117,7 +132,9 @@ describe('parseNativePresentMetrics', () => {
   it('reports absence when the reply carries only the shared block', () => {
     const shared = new ArrayBuffer(FRAME_METRICS_BYTES);
     expect(parseNativePresentMetrics(shared, FRAME_METRICS_BYTES)).toBeNull();
-    expect(parseNativePresentMetrics(new ArrayBuffer(0), FRAME_METRICS_BYTES)).toBeNull();
+    expect(
+      parseNativePresentMetrics(new ArrayBuffer(0), FRAME_METRICS_BYTES),
+    ).toBeNull();
   });
 
   /**
@@ -141,7 +158,10 @@ describe('parseNativePresentMetrics', () => {
    * this rides on the existing read-back instead of a new command.
    */
   it('leaves the shared frame-metrics decode untouched', () => {
-    const withPresent = reply({ presentToPresentUs: 8_333, presentedFrames: 2 });
+    const withPresent = reply({
+      presentToPresentUs: 8_333,
+      presentedFrames: 2,
+    });
     new DataView(withPresent).setUint32(4, 11, true); // tilesPainted
 
     const shared = parseFrameMetrics(withPresent);
@@ -161,6 +181,9 @@ it('recovers actual Metal timestamps in callback order and recognizes older repl
   view.setUint32(8, 2, true);
   view.setFloat64(12, 1.5, true);
   view.setFloat64(20, 1.25, true);
-  expect(readDisplayHistory(buffer, 4)).toEqual({ total: 140, times: [1500, 1250] });
+  expect(readDisplayHistory(buffer, 4)).toEqual({
+    total: 140,
+    times: [1500, 1250],
+  });
   expect(readDisplayHistory(buffer.slice(0, -1), 4)).toBeNull();
 });

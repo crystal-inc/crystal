@@ -29,11 +29,56 @@ afterEach(() => {
 });
 
 const PAGE = [
-  { id: 'r1', type: 'rect', name: 'Rectangle 1', x: 651, y: 257, width: 306, height: 255, rotation: 90 },
-  { id: 'f1', type: 'frame', name: 'Frame 1', x: 1281, y: 257, width: 514, height: 310, rotation: 0 },
-  { id: 'r2', type: 'rect', name: 'Rectangle 2', x: 1910, y: -779, width: 120, height: 657, rotation: 90 },
-  { id: 'f2', type: 'frame', name: 'Frame 2', x: 1767, y: -138, width: 656, height: 465, rotation: 0 },
-  { id: 'r3', type: 'rect', name: 'Rectangle 3', x: 2547, y: -281, width: 404, height: 242, rotation: 0 },
+  {
+    id: 'r1',
+    type: 'rect',
+    name: 'Rectangle 1',
+    x: 651,
+    y: 257,
+    width: 306,
+    height: 255,
+    rotation: 90,
+  },
+  {
+    id: 'f1',
+    type: 'frame',
+    name: 'Frame 1',
+    x: 1281,
+    y: 257,
+    width: 514,
+    height: 310,
+    rotation: 0,
+  },
+  {
+    id: 'r2',
+    type: 'rect',
+    name: 'Rectangle 2',
+    x: 1910,
+    y: -779,
+    width: 120,
+    height: 657,
+    rotation: 90,
+  },
+  {
+    id: 'f2',
+    type: 'frame',
+    name: 'Frame 2',
+    x: 1767,
+    y: -138,
+    width: 656,
+    height: 465,
+    rotation: 0,
+  },
+  {
+    id: 'r3',
+    type: 'rect',
+    name: 'Rectangle 3',
+    x: 2547,
+    y: -281,
+    width: 404,
+    height: 242,
+    rotation: 0,
+  },
 ] as const;
 
 async function renderPageWith(selectedId: string) {
@@ -41,7 +86,11 @@ async function renderPageWith(selectedId: string) {
     setup: (doc) => {
       const page = doc.getPages()[0]!;
       for (const { id, type, name, ...transform } of PAGE)
-        page.sceneGraph.addNode({ ...createTestNode(type, { transform }), id, name });
+        page.sceneGraph.addNode({
+          ...createTestNode(type, { transform }),
+          id,
+          name,
+        });
       attachSceneGraph(page.sceneGraph);
       useActivePageStore.setState({ activePageId: page.id });
       useSelectionStore.getState().setSelection([nodeSceneTarget(selectedId)]);

@@ -288,7 +288,9 @@ export function createNativeTextMeasurementCore(
       snapshotTransport = createRenderCoreTextLayoutSnapshotTransport(
         adapted.metrics,
       );
-      outlinesTransport = createRenderCoreTextOutlinesTransport(adapted.metrics);
+      outlinesTransport = createRenderCoreTextOutlinesTransport(
+        adapted.metrics,
+      );
       const replay = pending;
       pending = [];
       for (const font of replay) {
@@ -368,8 +370,9 @@ export function createNativeTextMeasurementCore(
       pushFont(adapted.font, familyId, faceId, bytes, opts);
     },
     textLayoutMetrics: (document, boxWidth, boxHeight, revision) =>
-      measureDevWork('native.text-metrics.measure', () =>
-        transport?.(document, boxWidth, boxHeight, revision) ?? null,
+      measureDevWork(
+        'native.text-metrics.measure',
+        () => transport?.(document, boxWidth, boxHeight, revision) ?? null,
       ),
     textLayoutSnapshot: (document, boxWidth, boxHeight, revision) =>
       snapshotTransport === null

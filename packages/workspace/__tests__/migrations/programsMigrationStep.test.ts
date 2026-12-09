@@ -63,10 +63,12 @@ it('Yjs: is pure and idempotent', () => {
 
 it('rejects older, newer, string and absent Yjs schema markers', () => {
   for (const version of [4, 7, '5', undefined]) {
-    expect.soft(
-      () => programsYjsV6.migrate(withYjsVersion(version)),
-      `Yjs schema ${String(version)}`,
-    ).toThrow('Expected workspace schema 5');
+    expect
+      .soft(
+        () => programsYjsV6.migrate(withYjsVersion(version)),
+        `Yjs schema ${String(version)}`,
+      )
+      .toThrow('Expected workspace schema 5');
   }
 });
 
@@ -110,10 +112,12 @@ async function compactSources() {
 it('migrates only Compact schema 5 and preserves the exact head, pending work and resources', async () => {
   const sourceAtVersion = await compactSources();
   for (const version of [4, 7]) {
-    expect.soft(
-      () => programsCompactV6.migrate(sourceAtVersion(version)),
-      `Compact schema ${version}`,
-    ).toThrow('Expected workspace schema 5');
+    expect
+      .soft(
+        () => programsCompactV6.migrate(sourceAtVersion(version)),
+        `Compact schema ${version}`,
+      )
+      .toThrow('Expected workspace schema 5');
   }
 
   const source = sourceAtVersion(5);

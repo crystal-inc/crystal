@@ -4,7 +4,10 @@ import type { CrystalPatchOp } from './patch';
 export type ParentLookup = (id: string) => string | null | undefined;
 
 /** A parent-approved Token Set whose existing content may change; any other set takes only additions. */
-export type TokenSetWriteGrant = Readonly<{ id: string; allowChanges?: boolean }>;
+export type TokenSetWriteGrant = Readonly<{
+  id: string;
+  allowChanges?: boolean;
+}>;
 
 /** Existence must reflect the current document, including earlier operations in this patch. */
 export interface TokenWriteScope {
@@ -20,7 +23,11 @@ export interface TokenWriteScope {
 }
 
 /** True for the scope root itself or one of its descendants. */
-export function isWithinScope(id: string, rootId: string, parentOf: ParentLookup): boolean {
+export function isWithinScope(
+  id: string,
+  rootId: string,
+  parentOf: ParentLookup,
+): boolean {
   let current: string | null | undefined = id;
   const visited = new Set<string>();
   while (current !== null && current !== undefined && !visited.has(current)) {
@@ -32,13 +39,20 @@ export function isWithinScope(id: string, rootId: string, parentOf: ParentLookup
 }
 
 const grantFor = (scope: TokenWriteScope, id: string): TokenSetWriteGrant =>
-  scope.grants.find(candidate => candidate.id === id) ?? { id };
+  scope.grants.find((candidate) => candidate.id === id) ?? { id };
 
 /** The single rule for writes confined to a subagent's assigned frames and Token Sets. */
-export function writeScopeAllows(op: CrystalPatchOp, scope: string | readonly string[], parentOf: ParentLookup, tokenScope?: TokenWriteScope): boolean {
+export function writeScopeAllows(
+  op: CrystalPatchOp,
+  scope: string | readonly string[],
+  parentOf: ParentLookup,
+  tokenScope?: TokenWriteScope,
+): boolean {
   const roots = typeof scope === 'string' ? [scope] : scope;
-  const within = (id: string | null): boolean => id !== null && roots.some(rootId => isWithinScope(id, rootId, parentOf));
-  const containsRoot = (id: string): boolean => roots.some(rootId => isWithinScope(rootId, id, parentOf));
+  const within = (id: string | null): boolean =>
+    id !== null && roots.some((rootId) => isWithinScope(id, rootId, parentOf));
+  const containsRoot = (id: string): boolean =>
+    roots.some((rootId) => isWithinScope(rootId, id, parentOf));
   switch (op.op) {
     case 'add':
       return within(op.node.parentId);
@@ -46,7 +60,13 @@ export function writeScopeAllows(op: CrystalPatchOp, scope: string | readonly st
       return !containsRoot(op.id) && within(op.id);
     case 'set':
       // Placement belongs to the parent; children may resize their target but cannot stack it on another variant.
-      if (roots.includes(op.id) && (Object.hasOwn(op.attrs, 'x') || Object.hasOwn(op.attrs, 'y') || op.unset.some(key => key === 'x' || key === 'y'))) return false;
+      if (
+        roots.includes(op.id) &&
+        (Object.hasOwn(op.attrs, 'x') ||
+          Object.hasOwn(op.attrs, 'y') ||
+          op.unset.some((key) => key === 'x' || key === 'y'))
+      )
+        return false;
       return within(op.id);
     case 'text':
       return within(op.id);
@@ -63,15 +83,25 @@ export function writeScopeAllows(op: CrystalPatchOp, scope: string | readonly st
       // Existing Sets must use explicit update/token operations, even with change permission.
       if (tokenScope.hasSet(id)) return false;
       // Embedded duplicate paths are sequential replacements, not additive writes.
-      return grant.allowChanges === true || new Set(op.set.tokens.map(token => token.path)).size === op.set.tokens.length;
+      return (
+        grant.allowChanges === true ||
+        new Set(op.set.tokens.map((token) => token.path)).size ===
+          op.set.tokens.length
+      );
     }
     case 'token': {
       if (!tokenScope) return false;
       if (grantFor(tokenScope, op.setId).allowChanges === true) return true;
-      return op.action === 'set' && !tokenScope.hasToken(op.setId, op.token.path);
+      return (
+        op.action === 'set' && !tokenScope.hasToken(op.setId, op.token.path)
+      );
     }
     case 'program':
-      return op.action === 'add' && tokenScope?.hasProgram !== undefined && !tokenScope.hasProgram(op.id);
+      return (
+        op.action === 'add' &&
+        tokenScope?.hasProgram !== undefined &&
+        !tokenScope.hasProgram(op.id)
+      );
     default:
       return false;
   }

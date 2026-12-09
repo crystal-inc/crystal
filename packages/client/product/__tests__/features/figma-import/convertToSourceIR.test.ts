@@ -59,7 +59,6 @@ const geometryEnvironment: GeometryProjectionEnvironment = {
   createStages: createDefaultGeometryStages,
 };
 
-
 describe('convertFigmaTreeToSourceIR', () => {
   it('emits ordered pages, shares image bytes and reports skipped layers across canvases', () => {
     const ir = convertFigmaTreeToSourceIR(
@@ -70,34 +69,53 @@ describe('convertFigmaTreeToSourceIR', () => {
           ]),
           imageRect('Hero A'),
         ]),
-        canvas('Page B', [treeNode('RECTANGLE', 'Box'), imageRect('Hero B'), treeNode('CONNECTOR', 'Arrow')]),
+        canvas('Page B', [
+          treeNode('RECTANGLE', 'Box'),
+          imageRect('Hero B'),
+          treeNode('CONNECTOR', 'Arrow'),
+        ]),
       ],
       [],
       zipImages(),
       new Map(),
     );
 
-    expect(ir.pages.map((page) => page.meta.name)).toEqual(['Page A', 'Page B']);
+    expect(ir.pages.map((page) => page.meta.name)).toEqual([
+      'Page A',
+      'Page B',
+    ]);
     const [pageA, pageB] = ir.pages;
-    const parentIndex = pageA!.nodes.findIndex((node) => node.name === 'Parent');
+    const parentIndex = pageA!.nodes.findIndex(
+      (node) => node.name === 'Parent',
+    );
     const childIndex = pageA!.nodes.findIndex((node) => node.name === 'Child');
     expect(parentIndex).toBeGreaterThanOrEqual(0);
     expect(childIndex).toBeGreaterThan(parentIndex);
-    expect(pageA!.nodes[childIndex]!.parentId).toBe(pageA!.nodes[parentIndex]!.id);
+    expect(pageA!.nodes[childIndex]!.parentId).toBe(
+      pageA!.nodes[parentIndex]!.id,
+    );
     expect(pageB!.nodes.map((node) => node.name)).toContain('Box');
 
     const hash = computeImageHash(PNG_BYTES);
     expect(ir.assets.size).toBe(1);
     expect(ir.assets.get(hash)).toEqual(PNG_BYTES);
-    for (const [page, name] of [[pageA!, 'Hero A'], [pageB!, 'Hero B']] as const) {
+    for (const [page, name] of [
+      [pageA!, 'Hero A'],
+      [pageB!, 'Hero B'],
+    ] as const) {
       const imageNode = page.nodes.find((node) => node.name === name)!;
       expect(imageNode.type, name).toBe('image');
-      expect(imageNode.components.image?.src, name).toMatch(/^data:image\/png;base64,/);
+      expect(imageNode.components.image?.src, name).toMatch(
+        /^data:image\/png;base64,/,
+      );
       expect([...page.imageNodeAssets], name).toEqual([[imageNode.id, hash]]);
     }
 
     expect(ir.warnings).toEqual([
-      { feature: 'Layer type', reason: expect.stringMatching(/Arrow.*CONNECTOR/) },
+      {
+        feature: 'Layer type',
+        reason: expect.stringMatching(/Arrow.*CONNECTOR/),
+      },
     ]);
   });
 });
@@ -299,19 +317,28 @@ describe('figma import → finalizeSourceImport', () => {
   });
 });
 
-
 it('stages text image Fills as shared assets and preserves editable text', () => {
   const text = treeNode('TEXT', 'Image text', {
     size: { x: 100, y: 30 },
     textData: { characters: 'Photo' },
     fillPaints: [{ type: 'IMAGE', image: { hash: IMG_HASH_BYTES } }],
   });
-  const ir = convertFigmaTreeToSourceIR([canvas('Paint', [text])], [], zipImages(), new Map());
+  const ir = convertFigmaTreeToSourceIR(
+    [canvas('Paint', [text])],
+    [],
+    zipImages(),
+    new Map(),
+  );
   const imported = ir.pages[0]!.nodes[0]!;
   const hash = computeImageHash(PNG_BYTES);
   expect(imported.type).toBe('text');
-  expect(imported.components.fills?.fills).toMatchObject([{ paint: { type: 'image', imageHash: hash } }]);
+  expect(imported.components.fills?.fills).toMatchObject([
+    { paint: { type: 'image', imageHash: hash } },
+  ]);
   expect(ir.assets.get(hash)).toEqual(PNG_BYTES);
   expect(validateSourceIR(ir)).toEqual({ ok: true });
-  expect(textFragmentToPmJson(imported.components.text!.doc).content[0]!.content![0]!.text).toBe('Photo');
+  expect(
+    textFragmentToPmJson(imported.components.text!.doc).content[0]!.content![0]!
+      .text,
+  ).toBe('Photo');
 });

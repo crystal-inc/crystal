@@ -481,8 +481,6 @@ describe('useFill — mixed (whole-section)', () => {
       page.sceneGraph.getNode('b')?.components.fills?.fills ?? [],
     ).toHaveLength(0);
   });
-
-
 });
 
 // ---------------------------------------------------------------------------
@@ -535,10 +533,10 @@ describe('useFill — scrub (gesture preview batches on release)', () => {
   it('adds a fill discretely, cancels a preview, and commits a later scrub in one undo step', async () => {
     const { doc, localScene, wrapper } = await setupGesture();
     const graph = doc.getPages()[0].sceneGraph;
-    const { result, rerender } = renderHook(
-      ({ ids }) => useFillHarness(ids),
-      { wrapper, initialProps: { ids: ['a', 'b'] } },
-    );
+    const { result, rerender } = renderHook(({ ids }) => useFillHarness(ids), {
+      wrapper,
+      initialProps: { ids: ['a', 'b'] },
+    });
     const beforeAdd = doc.undo.undoStackLength;
     await act(async () => {
       result.current.fill.addFill();
@@ -603,6 +601,4 @@ describe('useFill — scrub (gesture preview batches on release)', () => {
     expect(opacityOf(doc, 'a')).toBe(1);
     expect(opacityOf(doc, 'b')).toBe(1);
   });
-
-
 });

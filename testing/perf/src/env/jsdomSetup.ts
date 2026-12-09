@@ -18,7 +18,9 @@ export interface JsdomSurface {
  * faithful.
  */
 export function installJsdomStubs(opts: {
-  width: number; height: number; dpr: number;
+  width: number;
+  height: number;
+  dpr: number;
 }): JsdomSurface {
   const realRO = (globalThis as Record<string, unknown>).ResizeObserver;
   (globalThis as Record<string, unknown>).ResizeObserver = class {
@@ -27,8 +29,14 @@ export function installJsdomStubs(opts: {
     disconnect(): void {}
   };
 
-  const originalDprDescriptor = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio');
-  Object.defineProperty(window, 'devicePixelRatio', { value: opts.dpr, configurable: true });
+  const originalDprDescriptor = Object.getOwnPropertyDescriptor(
+    window,
+    'devicePixelRatio',
+  );
+  Object.defineProperty(window, 'devicePixelRatio', {
+    value: opts.dpr,
+    configurable: true,
+  });
 
   const canvas = document.createElement('canvas');
   canvas.width = opts.width * opts.dpr;
@@ -37,8 +45,17 @@ export function installJsdomStubs(opts: {
   canvas.releasePointerCapture = () => {};
   canvas.hasPointerCapture = () => false;
   canvas.getBoundingClientRect = () =>
-    ({ x: 0, y: 0, left: 0, top: 0, right: opts.width, bottom: opts.height,
-       width: opts.width, height: opts.height, toJSON: () => ({}) }) as DOMRect;
+    ({
+      x: 0,
+      y: 0,
+      left: 0,
+      top: 0,
+      right: opts.width,
+      bottom: opts.height,
+      width: opts.width,
+      height: opts.height,
+      toJSON: () => ({}),
+    }) as DOMRect;
 
   const container = document.createElement('div');
   Object.defineProperties(container, {
@@ -55,7 +72,11 @@ export function installJsdomStubs(opts: {
       container.remove();
       (globalThis as Record<string, unknown>).ResizeObserver = realRO;
       if (originalDprDescriptor) {
-        Object.defineProperty(window, 'devicePixelRatio', originalDprDescriptor);
+        Object.defineProperty(
+          window,
+          'devicePixelRatio',
+          originalDprDescriptor,
+        );
       } else {
         delete (window as unknown as Record<string, unknown>).devicePixelRatio;
       }

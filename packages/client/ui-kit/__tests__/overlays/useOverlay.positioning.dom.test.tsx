@@ -128,7 +128,9 @@ it('treats a virtual anchor context element as its interaction trigger', async (
     getBoundingClientRect: () => new DOMRect(80, 90, 0, 0),
   };
   const onDismiss = vi.fn();
-  render(<Overlay anchor={anchor} onDismiss={onDismiss} viewportPadding={12} />);
+  render(
+    <Overlay anchor={anchor} onDismiss={onDismiss} viewportPadding={12} />,
+  );
   await waitFor(() =>
     expect(screen.getByRole('dialog').style.transform).toBe(
       'translate(80px, 94px)',

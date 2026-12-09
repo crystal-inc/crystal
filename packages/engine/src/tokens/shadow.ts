@@ -26,7 +26,11 @@ import {
   SYS_VERSION,
 } from './keys';
 import { decodePersistedTokenRecord } from './persistedToken';
-import { isTokenSetStatus, prepareTokenThemeGroup, prepareTokenTheme } from './preparedEntities';
+import {
+  isTokenSetStatus,
+  prepareTokenThemeGroup,
+  prepareTokenTheme,
+} from './preparedEntities';
 import {
   assertMatchingIdentityString,
   assertExactPersistedRecordKeys,
@@ -57,7 +61,8 @@ export function rebuildSetShadow(
 ): MaterializedTokenSet {
   const ySetVars = readCanonicalTokenSetTokens(ySet);
   const embeddedId = ySet.get(SYS_ID);
-  if (expectedId === undefined) assertValidIdentityString(embeddedId, 'sets.id');
+  if (expectedId === undefined)
+    assertValidIdentityString(embeddedId, 'sets.id');
   else assertMatchingIdentityString(embeddedId, expectedId, 'sets.id');
   const setId = embeddedId;
   const name = ySet.get(SYS_NAME);
@@ -83,7 +88,10 @@ function rebuildToken(
   ) as MaterializedToken;
 }
 
-export function rebuildTokenThemeShadow(yMode: Y.Map<unknown>, expectedId?: string): TokenTheme {
+export function rebuildTokenThemeShadow(
+  yMode: Y.Map<unknown>,
+  expectedId?: string,
+): TokenTheme {
   assertExactPersistedRecordKeys(
     yMode,
     MODE_RECORD_KEYS,

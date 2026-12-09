@@ -179,9 +179,7 @@ export class BatchSiblingAllocator {
   }
 
   /** Sorted siblings reflecting prior writes in this same transaction. */
-  private batchSiblingsOf(
-    parentId: string | null,
-  ): readonly ChildOrderEntry[] {
+  private batchSiblingsOf(parentId: string | null): readonly ChildOrderEntry[] {
     const transaction = this.openTransaction();
     if (
       this.batchSiblingsTx.current !== transaction &&
@@ -229,9 +227,7 @@ export class BatchSiblingAllocator {
    *  `batchSiblingsOf` re-seeds from live `yNodes`. */
   private isLive(): boolean {
     const transaction = this.openTransaction();
-    return (
-      transaction !== null && this.batchSiblingsTx.current === transaction
-    );
+    return transaction !== null && this.batchSiblingsTx.current === transaction;
   }
 
   /** Record `id`'s freshly-written `sys:index` under `parentId` in the batch

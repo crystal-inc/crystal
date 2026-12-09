@@ -101,7 +101,13 @@ it('places a page or one element from exactly one of a tab or an address', () =>
   const url = { action: 'place_on_canvas', url: 'https://example.com/' };
   const selector = { ...url, element: { selector: 'section#pricing' } };
   const point = { ...tab, element: { point: { x: 120, y: 340 } } };
-  for (const input of [tab, url, selector, point, { ...tab, element: { selector: 'footer' } }])
+  for (const input of [
+    tab,
+    url,
+    selector,
+    point,
+    { ...tab, element: { selector: 'footer' } },
+  ])
     expect(BrowserInputSchema.parse(input)).toEqual(input);
   for (const input of [
     { ...tab, url: url.url },

@@ -1,10 +1,22 @@
-import type { NotifyPort, NotifyPortOptions } from '../../../src/frontends/runtime/notify';
-import type { ViewportPort, ViewportState } from '../../../src/frontends/runtime/viewport';
+import type {
+  NotifyPort,
+  NotifyPortOptions,
+} from '../../../src/frontends/runtime/notify';
+import type {
+  ViewportPort,
+  ViewportState,
+} from '../../../src/frontends/runtime/viewport';
 import type { ImageRegistryPort } from '../../../src/frontends/runtime/image';
 import type { KVPort } from '../../../src/frontends/runtime/clientStorage';
-import type { FontPort, FontFamilyStyles } from '../../../src/frontends/runtime/fonts';
+import type {
+  FontPort,
+  FontFamilyStyles,
+} from '../../../src/frontends/runtime/fonts';
 import type { ExportPort } from '../../../src/frontends/runtime/export';
-import type { ExportNodeOptions, NotifyHandle } from '../../../src/frontends/session/types';
+import type {
+  ExportNodeOptions,
+  NotifyHandle,
+} from '../../../src/frontends/session/types';
 
 /**
  * Fake host PORTS for the R5 side-channel capability tests (layer D). Each records
@@ -37,7 +49,9 @@ export interface FakeViewportPort extends ViewportPort {
   readonly state: ViewportState;
   readonly focused: string[][];
 }
-export function makeFakeViewportPort(initial: ViewportState = { x: 0, y: 0, zoom: 1 }): FakeViewportPort {
+export function makeFakeViewportPort(
+  initial: ViewportState = { x: 0, y: 0, zoom: 1 },
+): FakeViewportPort {
   const state = { ...initial };
   const focused: string[][] = [];
   return {
@@ -98,7 +112,11 @@ export interface FakeFontPort extends FontPort {
   readonly loaded: { family: string; style: string }[];
   readonly readyCalls: number;
 }
-export function makeFakeFontPort(families: FontFamilyStyles[] = [{ family: 'Inter', styles: ['Regular', 'Bold'] }]): FakeFontPort {
+export function makeFakeFontPort(
+  families: FontFamilyStyles[] = [
+    { family: 'Inter', styles: ['Regular', 'Bold'] },
+  ],
+): FakeFontPort {
   const loaded: { family: string; style: string }[] = [];
   const state = { readyCalls: 0 };
   return {
@@ -107,7 +125,8 @@ export function makeFakeFontPort(families: FontFamilyStyles[] = [{ family: 'Inte
       return state.readyCalls;
     },
     load: async (family, style) => void loaded.push({ family, style }),
-    list: async () => families.map((f) => ({ family: f.family, styles: [...f.styles] })),
+    list: async () =>
+      families.map((f) => ({ family: f.family, styles: [...f.styles] })),
     awaitReady: async () => void state.readyCalls++,
   };
 }
@@ -127,7 +146,8 @@ export function makeFakeExportPort(): FakeExportPort {
     calls,
     exportNode: async (id, opts): Promise<Uint8Array | string> => {
       calls.push({ id, opts });
-      if (opts.format === 'svg') return `<svg data-id="${id}" data-scale="${opts.scale ?? ''}"></svg>`;
+      if (opts.format === 'svg')
+        return `<svg data-id="${id}" data-scale="${opts.scale ?? ''}"></svg>`;
       const tag = { png: 0x50, jpg: 0x4a, pdf: 0x44 }[opts.format];
       return new Uint8Array([tag, Math.round((opts.scale ?? 1) * 10), 0xff]);
     },

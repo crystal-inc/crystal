@@ -153,7 +153,10 @@ describe('POSITION text layout identity ownership', () => {
       );
       expect(operations, control).not.toContain(OPS.POSITION);
       expect(currentSpy, control).toHaveBeenCalled();
-      expect(f.serializer.expectedTextLayoutRevision(node.id), control).not.toBeNull();
+      expect(
+        f.serializer.expectedTextLayoutRevision(node.id),
+        control,
+      ).not.toBeNull();
       currentSpy.mockRestore();
       if (currentSpy !== spy) spy.mockRestore();
     }

@@ -79,8 +79,7 @@ describe('boolean property — the whole user scenario in the full panel', () =>
       ).toEqual(['Ikona']),
     );
     const definitions = () =>
-      graph.getNode(setId)!.components.componentPropertyDefs?.definitions ??
-      [];
+      graph.getNode(setId)!.components.componentPropertyDefs?.definitions ?? [];
     const definition = definitions()[0]!;
     expect(definition).toMatchObject({
       name: 'Ikona',

@@ -51,7 +51,10 @@ import {
   createEffectiveTransformFrame,
   getEffectiveWorldCorners,
 } from '../../../../src/core/effectiveTransform';
-import type { PresenceProvider, NodeComponentOverride } from '../../../../src/core/PresenceProvider';
+import type {
+  PresenceProvider,
+  NodeComponentOverride,
+} from '../../../../src/core/PresenceProvider';
 
 const CORPUS_DIR = resolve(
   dirname(fileURLToPath(import.meta.url)),
@@ -200,7 +203,11 @@ const transformSpec = (
 const strokeSpec = (): fc.Arbitrary<StrokeSpec> =>
   fc.record({
     width: fc.integer({ min: 0, max: 400 }).map((n) => n / 4), // 0..100
-    position: fc.constantFrom<'inside' | 'center' | 'outside'>('inside', 'center', 'outside'),
+    position: fc.constantFrom<'inside' | 'center' | 'outside'>(
+      'inside',
+      'center',
+      'outside',
+    ),
     visible: fc.boolean(),
   });
 
@@ -399,7 +406,10 @@ function toEffect(spec: EffectSpec): Effect {
  * frames, the leaf as the deepest node carrying strokes + effects.
  * Returns the leaf id. Ancestors are plain frames so they accept children.
  */
-function buildGraph(inputs: CaseInputs): { graph: ReturnType<typeof createStandaloneSceneGraph>; leafId: string } {
+function buildGraph(inputs: CaseInputs): {
+  graph: ReturnType<typeof createStandaloneSceneGraph>;
+  leafId: string;
+} {
   const graph = createStandaloneSceneGraph();
 
   let parentId: string | null = null;
@@ -443,7 +453,10 @@ function buildGraph(inputs: CaseInputs): { graph: ReturnType<typeof createStanda
 }
 
 /** A presence stub serving ONE box override for the leaf (resize-style gesture). */
-function makePresenceWithBox(leafId: string, m: TransformSpec): PresenceProvider {
+function makePresenceWithBox(
+  leafId: string,
+  m: TransformSpec,
+): PresenceProvider {
   const override: NodeComponentOverride = {
     transform: {
       x: m.x,
@@ -477,10 +490,13 @@ function computeExpected(inputs: CaseInputs): CaseExpected {
   const { graph, leafId } = buildGraph(inputs);
   const leaf = graph.getNode(leafId)!;
   const world = getWorldTransform(graph, leafId);
-  const committedOrientedPoint = mapAffinePoint(nodeWorldAffine(graph, leafId), {
-    x: inputs.leaf.w,
-    y: 0,
-  });
+  const committedOrientedPoint = mapAffinePoint(
+    nodeWorldAffine(graph, leafId),
+    {
+      x: inputs.leaf.w,
+      y: 0,
+    },
+  );
 
   // Pair 1 — committed local corners mapped through the complete world affine.
   const cornersBounds = boundsFromPoints(getNodeWorldCorners(graph, leafId)!);
@@ -521,10 +537,13 @@ function computeExpected(inputs: CaseInputs): CaseExpected {
   const cache = new WorldTransformCache();
   const modifierGraph = buildGraph({ ...inputs, leaf: inputs.modifier }).graph;
   const modifierLocal = modifierGraph.getNode(leafId)!.components.transform;
-  const modifierOrientedPoint = mapAffinePoint(nodeWorldAffine(modifierGraph, leafId), {
-    x: inputs.modifier.w,
-    y: 0,
-  });
+  const modifierOrientedPoint = mapAffinePoint(
+    nodeWorldAffine(modifierGraph, leafId),
+    {
+      x: inputs.modifier.w,
+      y: 0,
+    },
+  );
   const parentOffset = getParentWorldOffset(graph, leaf.parentId);
   const hybridModifier: TransformSpec = {
     x: modifierLocal.x + parentOffset.x,
@@ -601,7 +620,10 @@ function roundExpected(e: CaseExpected): CaseExpected {
     cornersBounds: roundBounds(e.cornersBounds),
     rotatedVisualNoPad: roundBounds(e.rotatedVisualNoPad),
     worldBoundsUnrotated: roundBounds(e.worldBoundsUnrotated),
-    worldTranslation: { x: r6(e.worldTranslation.x), y: r6(e.worldTranslation.y) },
+    worldTranslation: {
+      x: r6(e.worldTranslation.x),
+      y: r6(e.worldTranslation.y),
+    },
     modifierAabb: roundBounds(e.modifierAabb),
     committedOrientedPoint: {
       x: r6(e.committedOrientedPoint.x),
@@ -679,7 +701,8 @@ describe('transform-math TS↔Rust equivalence corpus (§14.7)', () => {
         inputs.ancestors.filter((anc) => anc.skew !== 0).length +
         Number(inputs.leaf.skew !== 0);
       const ancestorAndLeafSkew =
-        inputs.ancestors.some((anc) => anc.skew !== 0) && inputs.leaf.skew !== 0;
+        inputs.ancestors.some((anc) => anc.skew !== 0) &&
+        inputs.leaf.skew !== 0;
       if (index < REQUIRED_CASES.length) {
         requiredMaxSkewLevels = Math.max(requiredMaxSkewLevels, skewLevels);
         requiredAncestorAndLeafSkew ||= ancestorAndLeafSkew;
@@ -731,11 +754,18 @@ describe('transform-math TS↔Rust equivalence corpus (§14.7)', () => {
       expect(r6(wb.width)).toBe(r6(inputs.leaf.w));
       expect(r6(wb.height)).toBe(r6(inputs.leaf.h));
       // Its x/y must equal the world translation (pair 4).
-      expect(boundsClose(
-        { x: wb.x, y: wb.y, width: 0, height: 0 },
-        { x: expected.worldTranslation.x, y: expected.worldTranslation.y, width: 0, height: 0 },
-        1e-6,
-      )).toBe(true);
+      expect(
+        boundsClose(
+          { x: wb.x, y: wb.y, width: 0, height: 0 },
+          {
+            x: expected.worldTranslation.x,
+            y: expected.worldTranslation.y,
+            width: 0,
+            height: 0,
+          },
+          1e-6,
+        ),
+      ).toBe(true);
     }
   });
 
@@ -762,8 +792,9 @@ describe('transform-math TS↔Rust equivalence corpus (§14.7)', () => {
       `missing committed ${CORPUS_FILE} — run with UPDATE_FIXTURES=1 to (re)generate`,
     ).toBe(true);
     const committed = readFileSync(path, 'utf8').trim();
-    expect(committed, `drift in ${CORPUS_FILE} — run UPDATE_FIXTURES=1 and re-commit`).toBe(
-      json,
-    );
+    expect(
+      committed,
+      `drift in ${CORPUS_FILE} — run UPDATE_FIXTURES=1 and re-commit`,
+    ).toBe(json);
   });
 });

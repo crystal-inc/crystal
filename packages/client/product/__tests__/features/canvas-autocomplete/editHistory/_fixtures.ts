@@ -10,5 +10,12 @@ export function node(
   extra: CrystalAttrs = {},
   pageId = 'p1',
 ): CrystalNode {
-  return { id, type, pageId, parentId, attrs: { name: id, ...box, ...extra }, text: null };
+  return {
+    id,
+    type,
+    pageId,
+    parentId,
+    attrs: { name: id, ...box, ...extra },
+    text: null,
+  };
 }

@@ -56,7 +56,9 @@ const captureIrFixture = () =>
   convertWebLayersToSourceIR(WebImportLayerTreeSchema.parse(TREE));
 
 describe('insertCapturedLayers', () => {
-  function measuredCanvas(session: Awaited<ReturnType<typeof openCanvasSession>>['session']) {
+  function measuredCanvas(
+    session: Awaited<ReturnType<typeof openCanvasSession>>['session'],
+  ) {
     const ports = session.binding.state;
     ports.viewportSize.getState().setSize(1000, 800);
     const visible = { x: 0, y: 0, width: 1000, height: 800 };

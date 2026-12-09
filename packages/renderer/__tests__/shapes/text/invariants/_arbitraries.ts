@@ -34,11 +34,13 @@ export const arbShortAsciiText = fc
  */
 export const arbMixedText = fc.oneof(
   arbAsciiText,
-  fc.tuple(
-    fc.string({ minLength: 1, maxLength: 10 }).filter((s) => /\w/.test(s)),
-    fc.constantFrom(' ', '  ', '. ', ', ', ' - ', '! '),
-    fc.string({ minLength: 1, maxLength: 10 }).filter((s) => /\w/.test(s)),
-  ).map(([a, sep, b]) => `${a}${sep}${b}`),
+  fc
+    .tuple(
+      fc.string({ minLength: 1, maxLength: 10 }).filter((s) => /\w/.test(s)),
+      fc.constantFrom(' ', '  ', '. ', ', ', ' - ', '! '),
+      fc.string({ minLength: 1, maxLength: 10 }).filter((s) => /\w/.test(s)),
+    )
+    .map(([a, sep, b]) => `${a}${sep}${b}`),
 );
 
 /**

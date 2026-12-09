@@ -1,7 +1,7 @@
-import type { SuiteName } from "./suites.ts";
+import type { SuiteName } from './suites.ts';
 
-const WDIO_SPEC_FLAG = "--spec";
-const WDIO_SUITE_FLAG = "--suite";
+const WDIO_SPEC_FLAG = '--spec';
+const WDIO_SUITE_FLAG = '--suite';
 
 export function parseExplicitWdioSpecSelection(
   argv: readonly string[],
@@ -37,7 +37,7 @@ export function parseExplicitWdioSpecSelection(
   const values: string[] = [];
   for (let index = flagIndex + 1; index < argv.length; index += 1) {
     const argument = argv[index];
-    if (argument === undefined || argument.startsWith("-")) break;
+    if (argument === undefined || argument.startsWith('-')) break;
     values.push(argument);
   }
   if (values.length !== 1) {

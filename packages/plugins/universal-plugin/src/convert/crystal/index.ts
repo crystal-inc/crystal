@@ -1,6 +1,11 @@
 import type { ConversionResult, HostConverter } from '../HostConverter';
 import { type Stroke, stroke } from '../../stroke';
-import type { CrystalEffect, CrystalPaint, CrystalProgramEffect, CrystalStroke } from '../../backends/crystal/surface';
+import type {
+  CrystalEffect,
+  CrystalPaint,
+  CrystalProgramEffect,
+  CrystalStroke,
+} from '../../backends/crystal/surface';
 import { Unavailable } from '../../errors';
 import { convertPaintToCrystal, convertPaintToNeutral } from './paint';
 import { convertEffectToCrystal, convertEffectToNeutral } from './effect';
@@ -29,9 +34,15 @@ export const crystalConverter: HostConverter<
   host: 'crystal',
   // crystal is our own tool — every neutral construct maps ~1:1, so the envelope
   // always carries `degrades: []` (a genuinely unreadable READ throws Unavailable).
-  paintToHost: (paint) => ({ value: convertPaintToCrystal(paint), degrades: [] }),
+  paintToHost: (paint) => ({
+    value: convertPaintToCrystal(paint),
+    degrades: [],
+  }),
   paintToNeutral: convertPaintToNeutral,
-  effectToHost: (effect) => ({ value: convertEffectToCrystal(effect), degrades: [] }),
+  effectToHost: (effect) => ({
+    value: convertEffectToCrystal(effect),
+    degrades: [],
+  }),
   effectToNeutral: convertEffectToNeutral,
   strokeToHost(s: Stroke): ConversionResult<CrystalStroke> {
     const dashed = s.dashPattern !== undefined && s.dashPattern.length > 0;
@@ -46,10 +57,14 @@ export const crystalConverter: HostConverter<
         // Only attach when actually dashed so a solid stroke stays solid.
         ...(dashed ? { dashPattern: [...s.dashPattern!] } : {}),
         ...(dashed && s.dashCap !== undefined ? { dashCap: s.dashCap } : {}),
-        ...(dashed && s.dashPhase !== undefined ? { dashOffset: s.dashPhase } : {}),
+        ...(dashed && s.dashPhase !== undefined
+          ? { dashOffset: s.dashPhase }
+          : {}),
         // Per-side widths ride 1:1 (crystal has native per-side stroke weight); only
         // attach when present so a uniform stroke stays byte-stable (no per-side field).
-        ...(s.perSideWidth !== undefined ? { perSideWidth: { ...s.perSideWidth } } : {}),
+        ...(s.perSideWidth !== undefined
+          ? { perSideWidth: { ...s.perSideWidth } }
+          : {}),
       },
       degrades: [],
     };
@@ -66,7 +81,10 @@ export const crystalConverter: HostConverter<
     // Per-side reads back ONLY when the sides genuinely differ; an all-equal set
     // collapses to the scalar `width` (mirrors collapseStrokeWeight), so a uniform
     // stroke never gains a spurious per-side field.
-    const perSide = gs.perSideWidth !== undefined && !crystalSidesAllEqual(gs.perSideWidth) ? gs.perSideWidth : undefined;
+    const perSide =
+      gs.perSideWidth !== undefined && !crystalSidesAllEqual(gs.perSideWidth)
+        ? gs.perSideWidth
+        : undefined;
     return stroke({
       color: crystalRGBAToHex(gs.paint.color),
       width: gs.width,
@@ -74,13 +92,20 @@ export const crystalConverter: HostConverter<
       opacity: gs.opacity,
       ...(dashed ? { dashPattern: [...gs.dashPattern!] } : {}),
       ...(dashed && gs.dashCap !== undefined ? { dashCap: gs.dashCap } : {}),
-      ...(dashed && gs.dashOffset !== undefined ? { dashPhase: gs.dashOffset } : {}),
+      ...(dashed && gs.dashOffset !== undefined
+        ? { dashPhase: gs.dashOffset }
+        : {}),
       ...(perSide !== undefined ? { perSideWidth: { ...perSide } } : {}),
     });
   },
 };
 
 /** True when all four sides carry the same width (an effectively-uniform per-side weight). */
-function crystalSidesAllEqual(w: { top: number; right: number; bottom: number; left: number }): boolean {
+function crystalSidesAllEqual(w: {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}): boolean {
   return w.top === w.right && w.right === w.bottom && w.bottom === w.left;
 }

@@ -159,9 +159,7 @@ describe('prepared region capture', () => {
     const f = regionFixture();
     f.exportRegion.mockResolvedValue(
       exportOk(f.bytes, {
-        outcomes: [
-          omittedOutcome('42', degradation('image-budget-rejected')),
-        ],
+        outcomes: [omittedOutcome('42', degradation('image-budget-rejected'))],
       }),
     );
     const output = await capturePreparedScene({
@@ -171,7 +169,11 @@ describe('prepared region capture', () => {
       signal: f.controller.signal,
     });
     expect(output.diagnostics).toEqual([
-      { kind: 'lossy-rendering', feature: 'image-budget-rejected', nodeId: '42' },
+      {
+        kind: 'lossy-rendering',
+        feature: 'image-budget-rejected',
+        nodeId: '42',
+      },
     ]);
   });
 

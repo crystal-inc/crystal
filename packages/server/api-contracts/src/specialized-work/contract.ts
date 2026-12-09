@@ -8,7 +8,11 @@ import { z } from 'zod';
 import { CANVAS_WORK_MAX_RESULT_BYTES } from './transport.js';
 import { CHECKPOINT_OBSERVATION_LIMITS } from '../frontier-run/v2/checkpoint-observation';
 
-export const SpecializedWorkInvocationIdSchema = z.string().trim().min(1).max(512);
+export const SpecializedWorkInvocationIdSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(512);
 export const SpecializedWorkInvocationCapabilitySchema = z
   .string()
   .trim()
@@ -54,8 +58,10 @@ const CanvasGenerationInvocationRequestSchema = z
     prompt: z.string().trim().min(1).max(1_000_000),
   })
   .strict();
-export const CanvasRootAuthoringRequestSchema = CanvasGenerationInvocationRequestSchema
-  .extend({ kind: z.literal('canvas-root-authoring') });
+export const CanvasRootAuthoringRequestSchema =
+  CanvasGenerationInvocationRequestSchema.extend({
+    kind: z.literal('canvas-root-authoring'),
+  });
 export const SpecializedWorkInvocationRequestSchema = z.discriminatedUnion(
   'kind',
   [CanvasGenerationInvocationRequestSchema, CanvasRootAuthoringRequestSchema],
@@ -313,66 +319,120 @@ const SpecializedWorkExecutorCapabilityInputSchema = z
   .strict();
 
 export const RootAuthoringDecisionSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('finish'), summary: z.string().trim().min(1).max(4096) }).strict(),
-  z.object({
-    kind: z.literal('tool_call'),
-    toolCallId: z.string().min(1).max(512),
-    name: z.enum(['read_scene', 'inspect_design', 'write_plan', 'apply_design_patch', 'validate_design']),
-    arguments: z.unknown(),
-  }).strict(),
+  z
+    .object({
+      kind: z.literal('finish'),
+      summary: z.string().trim().min(1).max(4096),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('tool_call'),
+      toolCallId: z.string().min(1).max(512),
+      name: z.enum([
+        'read_scene',
+        'inspect_design',
+        'write_plan',
+        'apply_design_patch',
+        'validate_design',
+      ]),
+      arguments: z.unknown(),
+    })
+    .strict(),
 ]);
 
 export const specializedWorkContract = {
   beginRootAuthoring: oc
-    .input(SpecializedWorkInvocationCapabilityInputSchema.extend({
-      request: CanvasRootAuthoringRequestSchema,
-    }).strict())
-    .output(z.discriminatedUnion('kind', [
-      z.object({ kind: z.literal('started'), invocationId: SpecializedWorkInvocationIdSchema }).strict(),
-      z.object({ kind: z.literal('refused'), invocationId: SpecializedWorkInvocationIdSchema }).strict(),
-    ])),
+    .input(
+      SpecializedWorkInvocationCapabilityInputSchema.extend({
+        request: CanvasRootAuthoringRequestSchema,
+      }).strict(),
+    )
+    .output(
+      z.discriminatedUnion('kind', [
+        z
+          .object({
+            kind: z.literal('started'),
+            invocationId: SpecializedWorkInvocationIdSchema,
+          })
+          .strict(),
+        z
+          .object({
+            kind: z.literal('refused'),
+            invocationId: SpecializedWorkInvocationIdSchema,
+          })
+          .strict(),
+      ]),
+    ),
   nextRootAuthoringTurn: oc
-    .input(SpecializedWorkInvocationCapabilityInputSchema.extend({
-      invocationId: SpecializedWorkInvocationIdSchema,
-    }).strict())
-    .output(z.discriminatedUnion('kind', [
-      z.object({ kind: z.literal('waiting'), retryAfterMs: z.number().int().min(0).max(5_000) }).strict(),
-      z.object({ kind: z.literal('terminal'), result: SpecializedWorkTerminalResultSchema }).strict(),
-      z.object({
-        kind: z.literal('turn'),
+    .input(
+      SpecializedWorkInvocationCapabilityInputSchema.extend({
         invocationId: SpecializedWorkInvocationIdSchema,
-        runId: z.string().min(1).max(512),
+      }).strict(),
+    )
+    .output(
+      z.discriminatedUnion('kind', [
+        z
+          .object({
+            kind: z.literal('waiting'),
+            retryAfterMs: z.number().int().min(0).max(5_000),
+          })
+          .strict(),
+        z
+          .object({
+            kind: z.literal('terminal'),
+            result: SpecializedWorkTerminalResultSchema,
+          })
+          .strict(),
+        z
+          .object({
+            kind: z.literal('turn'),
+            invocationId: SpecializedWorkInvocationIdSchema,
+            runId: z.string().min(1).max(512),
+            workUnitId: z.string().min(1).max(512),
+            step: z.number().int().min(0).safe(),
+            prompt: z.string().min(1).max(1_000_000),
+            promptHash: z.string().min(1).max(128),
+          })
+          .strict(),
+      ]),
+    ),
+  submitRootAuthoringDecision: oc
+    .input(
+      SpecializedWorkInvocationCapabilityInputSchema.extend({
+        invocationId: SpecializedWorkInvocationIdSchema,
         workUnitId: z.string().min(1).max(512),
         step: z.number().int().min(0).safe(),
-        prompt: z.string().min(1).max(1_000_000),
         promptHash: z.string().min(1).max(128),
+        decision: RootAuthoringDecisionSchema,
       }).strict(),
-    ])),
-  submitRootAuthoringDecision: oc
-    .input(SpecializedWorkInvocationCapabilityInputSchema.extend({
-      invocationId: SpecializedWorkInvocationIdSchema,
-      workUnitId: z.string().min(1).max(512),
-      step: z.number().int().min(0).safe(),
-      promptHash: z.string().min(1).max(128),
-      decision: RootAuthoringDecisionSchema,
-    }).strict())
+    )
     .output(z.object({ kind: z.enum(['accepted', 'replayed']) }).strict()),
   rootAuthoringImage: oc
-    .input(SpecializedWorkInvocationCapabilityInputSchema.extend({
-      invocationId: SpecializedWorkInvocationIdSchema,
-      workUnitId: z.string().min(1).max(512),
-      step: z.number().int().min(0).safe(),
-      promptHash: z.string().min(1).max(128),
-    }).strict())
-    .output(z.discriminatedUnion('kind', [
-      z.object({ kind: z.literal('unavailable') }).strict(),
-      z.object({
-        kind: z.literal('available'),
-        observationHash: z.string().regex(/^sha256:[a-f0-9]{64}$/u),
-        mediaType: z.literal('image/png'),
-        body: z.string().min(44).max(Math.ceil(CHECKPOINT_OBSERVATION_LIMITS.maxBytes / 3) * 4),
+    .input(
+      SpecializedWorkInvocationCapabilityInputSchema.extend({
+        invocationId: SpecializedWorkInvocationIdSchema,
+        workUnitId: z.string().min(1).max(512),
+        step: z.number().int().min(0).safe(),
+        promptHash: z.string().min(1).max(128),
       }).strict(),
-    ])),
+    )
+    .output(
+      z.discriminatedUnion('kind', [
+        z.object({ kind: z.literal('unavailable') }).strict(),
+        z
+          .object({
+            kind: z.literal('available'),
+            observationHash: z.string().regex(/^sha256:[a-f0-9]{64}$/u),
+            mediaType: z.literal('image/png'),
+            body: z
+              .string()
+              .min(44)
+              .max(Math.ceil(CHECKPOINT_OBSERVATION_LIMITS.maxBytes / 3) * 4),
+          })
+          .strict(),
+      ]),
+    ),
   invoke: oc
     .input(
       SpecializedWorkInvocationCapabilityInputSchema.extend({

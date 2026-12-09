@@ -9,8 +9,18 @@ import { Unavailable } from '../../errors';
  * `stretch`; `left`/`top` → `min`; `right`/`bottom` → `max`. Same 5-value model,
  * a total 1:1 rename per axis. Unknown enum → `Unavailable`, never silent.
  */
-export type PenpotConstraintHorizontal = 'left' | 'right' | 'leftright' | 'center' | 'scale';
-export type PenpotConstraintVertical = 'top' | 'bottom' | 'topbottom' | 'center' | 'scale';
+export type PenpotConstraintHorizontal =
+  | 'left'
+  | 'right'
+  | 'leftright'
+  | 'center'
+  | 'scale';
+export type PenpotConstraintVertical =
+  | 'top'
+  | 'bottom'
+  | 'topbottom'
+  | 'center'
+  | 'scale';
 
 const H_TO_NEUTRAL: Record<PenpotConstraintHorizontal, ConstraintValue> = {
   left: 'min',
@@ -44,26 +54,42 @@ const NEUTRAL_TO_V: Record<ConstraintValue, PenpotConstraintVertical> = {
   scale: 'scale',
 };
 
-export function penpotHorizontalToNeutral(v: PenpotConstraintHorizontal): ConstraintValue {
+export function penpotHorizontalToNeutral(
+  v: PenpotConstraintHorizontal,
+): ConstraintValue {
   const out = H_TO_NEUTRAL[v];
   if (out === undefined) {
-    throw new Unavailable('node.constraints', 'penpot', `unknown penpot horizontal constraint: ${JSON.stringify(v)}`);
+    throw new Unavailable(
+      'node.constraints',
+      'penpot',
+      `unknown penpot horizontal constraint: ${JSON.stringify(v)}`,
+    );
   }
   return out;
 }
 
-export function penpotVerticalToNeutral(v: PenpotConstraintVertical): ConstraintValue {
+export function penpotVerticalToNeutral(
+  v: PenpotConstraintVertical,
+): ConstraintValue {
   const out = V_TO_NEUTRAL[v];
   if (out === undefined) {
-    throw new Unavailable('node.constraints', 'penpot', `unknown penpot vertical constraint: ${JSON.stringify(v)}`);
+    throw new Unavailable(
+      'node.constraints',
+      'penpot',
+      `unknown penpot vertical constraint: ${JSON.stringify(v)}`,
+    );
   }
   return out;
 }
 
-export function neutralConstraintToPenpotHorizontal(v: ConstraintValue): PenpotConstraintHorizontal {
+export function neutralConstraintToPenpotHorizontal(
+  v: ConstraintValue,
+): PenpotConstraintHorizontal {
   return NEUTRAL_TO_H[v];
 }
 
-export function neutralConstraintToPenpotVertical(v: ConstraintValue): PenpotConstraintVertical {
+export function neutralConstraintToPenpotVertical(
+  v: ConstraintValue,
+): PenpotConstraintVertical {
   return NEUTRAL_TO_V[v];
 }

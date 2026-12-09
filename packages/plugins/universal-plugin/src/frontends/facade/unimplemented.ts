@@ -12,7 +12,11 @@ import type { HostId } from '../../host';
  * inspectable (`Symbol.toPrimitive`, `Symbol.iterator`, …). Only UNKNOWN string
  * props throw.
  */
-export function makeStrictProxy<T extends object>(target: T, host: HostId, label: string): T {
+export function makeStrictProxy<T extends object>(
+  target: T,
+  host: HostId,
+  label: string,
+): T {
   return new Proxy(target, {
     get(t, prop, receiver) {
       if (typeof prop === 'symbol' || prop === 'then' || Reflect.has(t, prop)) {

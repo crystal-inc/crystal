@@ -23,9 +23,13 @@ export function flexArrivalAllocation(
   const parent = parentId ? read.getNode(parentId) : undefined;
   const flex = parent?.components.children?.flexLayout;
   if (
-    !child || !parent || !flex || flexFlowParent(read, childId) === null ||
+    !child ||
+    !parent ||
+    !flex ||
+    flexFlowParent(read, childId) === null ||
     !flexAllocationIsKnown(parent, child)
-  ) return null;
+  )
+    return null;
   const cross = flex.direction === 'horizontal' ? 'vertical' : 'horizontal';
   if (child.components.layoutChild?.sizing[cross] !== 'fill') return null;
   const grandparentId = read.getParentId(parent.id);
@@ -41,7 +45,10 @@ export function flexArrivalAllocation(
   );
   if (!authored) return null;
   const canonical = canonicalizeFlexState(authored);
-  if (canonical.diagnostics.length > 0 || canonical.truncatedDiagnosticCount > 0)
+  if (
+    canonical.diagnostics.length > 0 ||
+    canonical.truncatedDiagnosticCount > 0
+  )
     return null;
   const box = resolveFlexLayout(canonical.state).items.get(childId);
   if (!box) return null;

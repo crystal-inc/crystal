@@ -9,7 +9,10 @@ describe('a page canvas background', () => {
     expect(page.canvasBackground).toBe(null);
 
     await doc.atomic('Canvas background', () =>
-      doc.setPageCanvasBackground(page.id, { color: '#ff0000', pattern: 'dots' }),
+      doc.setPageCanvasBackground(page.id, {
+        color: '#ff0000',
+        pattern: 'dots',
+      }),
     );
     expect(doc.getPage(page.id)!.canvasBackground).toEqual({
       color: '#ff0000',
@@ -30,7 +33,10 @@ describe('a page canvas background', () => {
     const stop = doc.subscribePages(changed);
 
     await doc.atomic('Canvas background', () =>
-      doc.setPageCanvasBackground(page.id, { color: '#00ff00', pattern: 'plain' }),
+      doc.setPageCanvasBackground(page.id, {
+        color: '#00ff00',
+        pattern: 'plain',
+      }),
     );
     expect(changed).toHaveBeenCalled();
     expect(doc.undo.peekUndoLabel()).toBe('Canvas background');
@@ -45,7 +51,10 @@ describe('a page canvas background', () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'w-page-bg-dup' });
     const page = doc.getPages()[0]!;
     await doc.atomic('Canvas background', () =>
-      doc.setPageCanvasBackground(page.id, { color: '#123456', pattern: 'dots' }),
+      doc.setPageCanvasBackground(page.id, {
+        color: '#123456',
+        pattern: 'dots',
+      }),
     );
     const copy = await doc.atomic('Duplicate page', () =>
       doc.duplicatePage(page.id),
@@ -59,7 +68,9 @@ describe('a page canvas background', () => {
 
   it('refuses a stored value that is not a whole background', () => {
     expect(parsePageCanvasBackground({ color: '#fff' })).toBe(null);
-    expect(parsePageCanvasBackground({ color: '', pattern: 'dots' })).toBe(null);
+    expect(parsePageCanvasBackground({ color: '', pattern: 'dots' })).toBe(
+      null,
+    );
     expect(parsePageCanvasBackground({ color: '#fff', pattern: 'grid' })).toBe(
       null,
     );

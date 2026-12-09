@@ -65,7 +65,13 @@ describe('file preview support', () => {
 });
 
 it('never classifies a directory as previewable media', () => {
-  for (const name of ['references.png', 'video.mp4', 'README', 'folder.pdf', 'folder']) {
+  for (const name of [
+    'references.png',
+    'video.mp4',
+    'README',
+    'folder.pdf',
+    'folder',
+  ]) {
     expect(filePreviewKind(name, 'inode/directory', 0), name).toBeNull();
   }
 });

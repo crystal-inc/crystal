@@ -1,12 +1,23 @@
 import type { JsonValue, PluginOperationKind } from '@crystal/plugin-runtime';
 import type { DegradeWarning } from '../../degrade';
-import { nodeId, type NodeId, type NodeSnapshot, type Operation, type ReadableNodeKind } from '../../ir/operation';
+import {
+  nodeId,
+  type NodeId,
+  type NodeSnapshot,
+  type Operation,
+  type ReadableNodeKind,
+} from '../../ir/operation';
 import type { HostBackend } from '../HostBackend';
 import { createCrystalCapabilities } from './capabilities';
 
-export type CrystalRpc = (method: string, params: JsonValue) => Promise<JsonValue>;
+export type CrystalRpc = (
+  method: string,
+  params: JsonValue,
+) => Promise<JsonValue>;
 
-type OperationPermissionContractIsTotal = [Operation['kind']] extends [PluginOperationKind]
+type OperationPermissionContractIsTotal = [Operation['kind']] extends [
+  PluginOperationKind,
+]
   ? [PluginOperationKind] extends [Operation['kind']]
     ? true
     : never
@@ -34,7 +45,9 @@ const DEGRADE_FIELDS = new Set<DegradeWarning['field']>([
   'textStructure',
 ]);
 
-function record(value: JsonValue): Readonly<Record<string, JsonValue>> | undefined {
+function record(
+  value: JsonValue,
+): Readonly<Record<string, JsonValue>> | undefined {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? (value as Readonly<Record<string, JsonValue>>)
     : undefined;
@@ -113,7 +126,11 @@ export function createCrystalRpcBackend(rpc: CrystalRpc): HostBackend {
     capabilities: createCrystalCapabilities(),
     async selection() {
       const response = record(await rpc('document.selection', null));
-      if (!response || !Array.isArray(response.nodeIds) || response.nodeIds.some((id) => typeof id !== 'string')) {
+      if (
+        !response ||
+        !Array.isArray(response.nodeIds) ||
+        response.nodeIds.some((id) => typeof id !== 'string')
+      ) {
         throw invalid('document.selection');
       }
       return response.nodeIds.map((id) => nodeId(id as string));
@@ -121,16 +138,25 @@ export function createCrystalRpcBackend(rpc: CrystalRpc): HostBackend {
     async hydrate(ids) {
       if (ids.length === 0) return new Map();
       const response = record(await rpc('document.hydrate', { nodeIds: ids }));
-      if (!response || !Array.isArray(response.nodes)) throw invalid('document.hydrate');
+      if (!response || !Array.isArray(response.nodes))
+        throw invalid('document.hydrate');
       const nodes = response.nodes.map(snapshot);
-      if (nodes.some((node) => node === undefined)) throw invalid('document.hydrate');
+      if (nodes.some((node) => node === undefined))
+        throw invalid('document.hydrate');
       return new Map(nodes.map((node) => [node!.id, node!]));
     },
     async commit(label, operations) {
-      const response = record(await rpc('workspace.applyOperations', { label, operations } as unknown as JsonValue));
-      if (!response || !Array.isArray(response.warnings)) throw invalid('workspace.applyOperations');
+      const response = record(
+        await rpc('workspace.applyOperations', {
+          label,
+          operations,
+        } as unknown as JsonValue),
+      );
+      if (!response || !Array.isArray(response.warnings))
+        throw invalid('workspace.applyOperations');
       const warnings = response.warnings.map(warning);
-      if (warnings.some((item) => item === undefined)) throw invalid('workspace.applyOperations');
+      if (warnings.some((item) => item === undefined))
+        throw invalid('workspace.applyOperations');
       return warnings as DegradeWarning[];
     },
     newId(): NodeId {

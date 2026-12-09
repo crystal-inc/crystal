@@ -7,7 +7,11 @@ describe('renderUsage', () => {
       command: 'pnpm widget',
       description: 'Does a thing.',
       options: {
-        color: { type: 'string', valueHint: '<hex>', description: 'The widget color.' },
+        color: {
+          type: 'string',
+          valueHint: '<hex>',
+          description: 'The widget color.',
+        },
       },
     });
     expect(usage).toContain('--color <hex>');
@@ -19,7 +23,12 @@ describe('renderUsage', () => {
       command: 'pnpm widget',
       description: 'Does a thing.',
       options: {
-        tag: { type: 'string', multiple: true, valueHint: '<id>', description: 'A tag.' },
+        tag: {
+          type: 'string',
+          multiple: true,
+          valueHint: '<id>',
+          description: 'A tag.',
+        },
         name: { type: 'string', valueHint: '<name>', description: 'A name.' },
       },
     });

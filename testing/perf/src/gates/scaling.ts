@@ -2,7 +2,11 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { runScenario } from '../metrics/collect';
 import { UNAVAILABLE_METRICS } from '../metrics/collect';
-import { PERF_METRICS, type PerfMetric, type PerfResult } from '../metrics/result';
+import {
+  PERF_METRICS,
+  type PerfMetric,
+  type PerfResult,
+} from '../metrics/result';
 import { SCENE_MANIFEST } from '../scene/sceneManifest';
 import { loadScriptFile } from '../script/scriptCatalog';
 
@@ -142,7 +146,10 @@ export interface ScalingGateVerdict {
  * comes back `unavailable` on this run — defence-in-depth if a fifth metric goes dark without
  * `UNAVAILABLE_METRICS` being updated to match. Exported so tests can reuse this reduction.
  */
-export function sumMetricAcrossPhases(results: PerfResult[], metric: PerfMetric): number {
+export function sumMetricAcrossPhases(
+  results: PerfResult[],
+  metric: PerfMetric,
+): number {
   let total = 0;
   let found = false;
   for (const r of results) {
@@ -196,9 +203,20 @@ export function evaluateScalingSeries(
     // A zero baseline has no ratio: zero-to-zero is flat (passes any class); zero-to-nonzero
     // is infinite relative growth, which no finite band contains.
     const valueRatio =
-      prev.value === 0 ? (curr.value === 0 ? 1 : Number.POSITIVE_INFINITY) : curr.value / prev.value;
+      prev.value === 0
+        ? curr.value === 0
+          ? 1
+          : Number.POSITIVE_INFINITY
+        : curr.value / prev.value;
     const pass = valueRatio >= band.min && valueRatio <= band.max;
-    checks.push({ from: prev.scene, to: curr.scene, sizeRatio, valueRatio, band, pass });
+    checks.push({
+      from: prev.scene,
+      to: curr.scene,
+      sizeRatio,
+      valueRatio,
+      band,
+      pass,
+    });
   }
 
   return { gate, points, checks, pass: checks.every((c) => c.pass) };
@@ -209,7 +227,9 @@ export function evaluateScalingSeries(
  * product singletons are not safe to interleave across concurrent boots (see the README's
  * "What `destroy()` does not unwind") — then hands the summed series to `evaluateScalingSeries`.
  */
-export async function runScalingGate(gate: ScalingGate): Promise<ScalingGateVerdict> {
+export async function runScalingGate(
+  gate: ScalingGate,
+): Promise<ScalingGateVerdict> {
   validateGateShape(gate);
   const script = loadScriptFile(gate.script);
 
@@ -231,14 +251,20 @@ const DEFAULT_GATES_PATH = resolve(import.meta.dirname, '../../gates.json');
  * checked by `validateGateShape` so a malformed or stale declaration fails at load time, not
  * deep inside a scenario run.
  */
-export function loadScalingGates(path: string = DEFAULT_GATES_PATH): ScalingGate[] {
+export function loadScalingGates(
+  path: string = DEFAULT_GATES_PATH,
+): ScalingGate[] {
   const raw: unknown = JSON.parse(readFileSync(path, 'utf8'));
   if (!Array.isArray(raw)) {
-    throw new Error(`${path}: expected a JSON array of scaling gates, got ${typeof raw}`);
+    throw new Error(
+      `${path}: expected a JSON array of scaling gates, got ${typeof raw}`,
+    );
   }
   return raw.map((entry, index) => {
     if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
-      throw new Error(`${path}[${index}]: expected a gate object, got ${JSON.stringify(entry)}`);
+      throw new Error(
+        `${path}[${index}]: expected a gate object, got ${JSON.stringify(entry)}`,
+      );
     }
     const e = entry as Record<string, unknown>;
     const required: Array<[key: string, kind: string]> = [
@@ -249,11 +275,18 @@ export function loadScalingGates(path: string = DEFAULT_GATES_PATH): ScalingGate
     ];
     for (const [key, kind] of required) {
       if (typeof e[key] !== kind) {
-        throw new Error(`${path}[${index}]: "${key}" must be a ${kind}, got ${JSON.stringify(e[key])}`);
+        throw new Error(
+          `${path}[${index}]: "${key}" must be a ${kind}, got ${JSON.stringify(e[key])}`,
+        );
       }
     }
-    if (!Array.isArray(e.scenes) || !e.scenes.every((s) => typeof s === 'string')) {
-      throw new Error(`${path}[${index}]: "scenes" must be an array of strings, got ${JSON.stringify(e.scenes)}`);
+    if (
+      !Array.isArray(e.scenes) ||
+      !e.scenes.every((s) => typeof s === 'string')
+    ) {
+      throw new Error(
+        `${path}[${index}]: "scenes" must be an array of strings, got ${JSON.stringify(e.scenes)}`,
+      );
     }
     const gate: ScalingGate = {
       metric: e.metric as string,

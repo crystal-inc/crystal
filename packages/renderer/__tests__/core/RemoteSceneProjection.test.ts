@@ -636,7 +636,10 @@ describe('RemoteSceneProjection', () => {
       ['rotate', { x: 52, y: 43, width: 74, height: 60, rotation: -32 }],
       ['scale', { x: -18, y: 39, width: 91, height: 72, rotation: 61 }],
       ['creation', { x: 73, y: -7, width: 48, height: 39, rotation: 17 }],
-      ['local-transform', { x: 11, y: 62, width: 63, height: 46, rotation: -48 }],
+      [
+        'local-transform',
+        { x: 11, y: 62, width: 63, height: 46, rotation: -48 },
+      ],
     ] as const;
 
     try {

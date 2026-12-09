@@ -87,7 +87,11 @@ export function asPureReference(source: string): string | null {
  *   replaceReference('{a.b} + $a.b', 'a.b', 'x.y') → '{x.y} + $x.y'
  *   replaceReference('rgba({color})', 'color', 'tone') → 'rgba({tone})'
  */
-export function replaceReference(source: string, oldPath: string, newPath: string): string {
+export function replaceReference(
+  source: string,
+  oldPath: string,
+  newPath: string,
+): string {
   return source.replace(REFERENCE_RE, (raw, bracedPath, dollarPath) => {
     const path = (bracedPath ?? dollarPath)?.trim();
     if (path !== oldPath) return raw;

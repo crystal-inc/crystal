@@ -18,7 +18,9 @@ describe('createInitialTextDoc', () => {
     expect(json.content).toHaveLength(1);
     expect(json.content[0].type).toBe('paragraph');
     expect(json.content[0].attrs.textAlign).toBe(preset.paragraph.textAlign);
-    expect(json.content[0].attrs.paragraphSpacing).toBe(preset.paragraph.paragraphSpacing);
+    expect(json.content[0].attrs.paragraphSpacing).toBe(
+      preset.paragraph.paragraphSpacing,
+    );
   });
 
   it('overrides only the sticky paragraph value from explicit creation properties', () => {

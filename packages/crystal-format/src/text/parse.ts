@@ -2,16 +2,40 @@ import { generateId } from '@repo/shared';
 import type { NodeType } from '@repo/engine/nodes';
 import type { ProgramDefinition } from '@repo/paint';
 import { asPureReference, type TokenSetStatus } from '@repo/engine/tokens';
-import { ABSENT_WHEN_SPECS, ATTR_BY_NAME, REPAIRABLE_SPECS, SUMMARY_ATTRS, componentsFromAttrs, validateNodeAttrs, fillsFromAttrValue, type AttrDiagnostic } from '../model/attrs';
+import {
+  ABSENT_WHEN_SPECS,
+  ATTR_BY_NAME,
+  REPAIRABLE_SPECS,
+  SUMMARY_ATTRS,
+  componentsFromAttrs,
+  validateNodeAttrs,
+  fillsFromAttrValue,
+  type AttrDiagnostic,
+} from '../model/attrs';
 import { nodeParentKey } from '../model/document';
 import { sameCanonical } from '../model/canonical';
 import { canonicalNumber, canonicalizeValue } from '../model/numbers';
 import { programsById } from '../model/programs';
 import { nodeTypeForTag } from '../model/tags';
-import type { CrystalAttrValue, CrystalAttrs, CrystalDocument, CrystalNode, CrystalPage, CrystalTextDoc, CrystalThemeGroup, CrystalTokenSet, CrystalTheme } from '../model/types';
+import type {
+  CrystalAttrValue,
+  CrystalAttrs,
+  CrystalDocument,
+  CrystalNode,
+  CrystalPage,
+  CrystalTextDoc,
+  CrystalThemeGroup,
+  CrystalTokenSet,
+  CrystalTheme,
+} from '../model/types';
 import { emptyTextDoc, parseRichText } from './richText';
 import { lineColumn, readTag, skipComment, type TagToken } from './tokenizer';
-import { PROGRAM_ATTRS, parseProgramBody, programFromParts, type ProgramBodyResult } from './programsSection';
+import {
+  PROGRAM_ATTRS,
+  parseProgramBody,
+  programFromParts,
+  type ProgramBodyResult,
+} from './programsSection';
 import { parseTokenBody } from './tokensSection';
 import { INLINE_TEXT_FIELDS, lowerInlineReferences } from './inlineReferences';
 import { LIBRARY_PAGE_NAME } from '@repo/workspace';
@@ -32,7 +56,8 @@ function finalizeNodeValue(value: CrystalAttrValue): CrystalAttrValue {
     }
     return changed ?? value;
   }
-  if (Object.getPrototypeOf(value) !== Object.prototype) return canonicalizeValue(value);
+  if (Object.getPrototypeOf(value) !== Object.prototype)
+    return canonicalizeValue(value);
   const attrs = value as Readonly<Record<string, CrystalAttrValue>>;
   let changed: Record<string, CrystalAttrValue> | undefined;
   for (const key of Object.keys(attrs)) {
@@ -43,7 +68,17 @@ function finalizeNodeValue(value: CrystalAttrValue): CrystalAttrValue {
 }
 
 export interface ParseDiagnostic {
-  readonly code: 'syntax' | 'unknown-tag' | 'unknown-attr' | 'invalid-attr' | 'missing-id' | 'duplicate-id' | 'truncated' | 'structure' | 'token' | 'program';
+  readonly code:
+    | 'syntax'
+    | 'unknown-tag'
+    | 'unknown-attr'
+    | 'invalid-attr'
+    | 'missing-id'
+    | 'duplicate-id'
+    | 'truncated'
+    | 'structure'
+    | 'token'
+    | 'program';
   readonly message: string;
   readonly nodeId?: string;
   readonly attr?: string;
@@ -61,7 +96,10 @@ export interface ParseOptions {
   /** Read/candidate snapshots retain identities and last valid values for short agent edits. */
   readonly sourceDocuments?: readonly CrystalDocument[];
   /** Parse a bare element list (no `<Crystal>`) as children of this anchor. */
-  readonly fragment?: { readonly pageId: string; readonly parentId: string | null };
+  readonly fragment?: {
+    readonly pageId: string;
+    readonly parentId: string | null;
+  };
 }
 
 export interface ParseResult {
@@ -74,16 +112,34 @@ type Frame =
   | { kind: 'crystal' }
   | { kind: 'themes' }
   | { kind: 'programs' }
-  | { kind: 'themeGroup'; group: { id: string; name: string; activeThemeId: string | null; themes: CrystalTheme[] } }
+  | {
+      kind: 'themeGroup';
+      group: {
+        id: string;
+        name: string;
+        activeThemeId: string | null;
+        themes: CrystalTheme[];
+      };
+    }
   | { kind: 'page'; pageId: string }
   /** A node whose own id was rejected (missing/duplicate in strict mode) or whose anchor
    * was itself rejected. It still occupies a stack frame — so its own closing tag matches
    * and its subtree is still walked for diagnostics — but carries no pageId/nodeId: nothing
    * under it may reach `doc.nodes` or `childOrder`, ever, under any placeholder id. */
   | { kind: 'node'; tag: string; rejected: true }
-  | { kind: 'node'; tag: string; rejected: false; pageId: string; nodeId: string };
+  | {
+      kind: 'node';
+      tag: string;
+      rejected: false;
+      pageId: string;
+      nodeId: string;
+    };
 
-const STATUSES: readonly TokenSetStatus[] = ['enabled', 'reference-only', 'disabled'];
+const STATUSES: readonly TokenSetStatus[] = [
+  'enabled',
+  'reference-only',
+  'disabled',
+];
 
 export function parse(text: string, options: ParseOptions): ParseResult {
   const lenient = options.mode === 'lenient';
@@ -100,23 +156,46 @@ export function parse(text: string, options: ParseOptions): ParseResult {
   const pages: CrystalPage[] = [];
   const stack: Frame[] = [];
   const seenIds = new Set<string>();
-  const compositeNodes = new Map<string, { attrs: CrystalAttrs; position: number }>();
+  const compositeNodes = new Map<
+    string,
+    { attrs: CrystalAttrs; position: number }
+  >();
   let produced = 0;
   const inFragment = options.fragment !== undefined;
   // A fragment's anchor occupies stack[0] but was never opened by any text in `text` — no
   // closing tag may pop it, and nothing above it may be treated as "still open" at EOF.
   const floor = inFragment ? 1 : 0;
 
-  const report = (code: ParseDiagnostic['code'], message: string, pos: number, extra: { nodeId?: string; attr?: string; detail?: string; loss?: 'part' | 'value'; partId?: string } = {}): void => {
+  const report = (
+    code: ParseDiagnostic['code'],
+    message: string,
+    pos: number,
+    extra: {
+      nodeId?: string;
+      attr?: string;
+      detail?: string;
+      loss?: 'part' | 'value';
+      partId?: string;
+    } = {},
+  ): void => {
     diagnostics.push({ code, message, ...extra, ...lineColumn(text, pos) });
   };
-  const str = (tag: TagToken, attr: string): string | undefined => (typeof tag.attrs[attr] === 'string' ? (tag.attrs[attr] as string) : undefined);
+  const str = (tag: TagToken, attr: string): string | undefined =>
+    typeof tag.attrs[attr] === 'string'
+      ? (tag.attrs[attr] as string)
+      : undefined;
 
   if (options.fragment) {
     stack.push(
       options.fragment.parentId === null
         ? { kind: 'page', pageId: options.fragment.pageId }
-        : { kind: 'node', tag: '#fragment', rejected: false, pageId: options.fragment.pageId, nodeId: options.fragment.parentId },
+        : {
+            kind: 'node',
+            tag: '#fragment',
+            rejected: false,
+            pageId: options.fragment.pageId,
+            nodeId: options.fragment.parentId,
+          },
     );
   }
 
@@ -124,13 +203,25 @@ export function parse(text: string, options: ParseOptions): ParseResult {
    * bottomed out on a rejected node (as opposed to no page context at all). A rejected
    * node's subtree has no anchor — the rejection does not stop at the node itself, it
    * blocks the whole subtree from reaching the document. */
-  const lookupAnchor = (): { at: { pageId: string; parentId: string | null } | null; insideRejected: boolean } => {
+  const lookupAnchor = (): {
+    at: { pageId: string; parentId: string | null } | null;
+    insideRejected: boolean;
+  } => {
     for (let i = stack.length - 1; i >= 0; i -= 1) {
       const frame = stack[i]!;
       if (frame.kind === 'node') {
-        return frame.rejected ? { at: null, insideRejected: true } : { at: { pageId: frame.pageId, parentId: frame.nodeId }, insideRejected: false };
+        return frame.rejected
+          ? { at: null, insideRejected: true }
+          : {
+              at: { pageId: frame.pageId, parentId: frame.nodeId },
+              insideRejected: false,
+            };
       }
-      if (frame.kind === 'page') return { at: { pageId: frame.pageId, parentId: null }, insideRejected: false };
+      if (frame.kind === 'page')
+        return {
+          at: { pageId: frame.pageId, parentId: null },
+          insideRejected: false,
+        };
     }
     return { at: null, insideRejected: false };
   };
@@ -181,9 +272,21 @@ export function parse(text: string, options: ParseOptions): ParseResult {
         });
         continue;
       }
-      if (type === 'text' && (Object.hasOwn(INLINE_TEXT_FIELDS, key) || key === 'typography') &&
-          !(typeof value === 'string' && value.trim().startsWith('{') && asPureReference(value) !== null)) {
-        report('syntax', `${key}: expected a Token reference, e.g. "{type.body}"; write literal typography on a span`, tag.start, { nodeId: id, attr: key });
+      if (
+        type === 'text' &&
+        (Object.hasOwn(INLINE_TEXT_FIELDS, key) || key === 'typography') &&
+        !(
+          typeof value === 'string' &&
+          value.trim().startsWith('{') &&
+          asPureReference(value) !== null
+        )
+      ) {
+        report(
+          'syntax',
+          `${key}: expected a Token reference, e.g. "{type.body}"; write literal typography on a span`,
+          tag.start,
+          { nodeId: id, attr: key },
+        );
         continue;
       }
       attrs[key] = finalizeNodeValue(value);
@@ -196,7 +299,10 @@ export function parse(text: string, options: ParseOptions): ParseResult {
         !Array.isArray(explicit)
       ) {
         for (const [key, source] of Object.entries(explicit)) {
-          if (Object.hasOwn(textBindings, key) && !sameCanonical(source, textBindings[key]))
+          if (
+            Object.hasOwn(textBindings, key) &&
+            !sameCanonical(source, textBindings[key])
+          )
             report(
               'syntax',
               `inline text reference conflicts with bind target "${key}"`,
@@ -267,7 +373,10 @@ export function parse(text: string, options: ParseOptions): ParseResult {
       }
     }
     // Validate every attribute before a lenient import drops the invalid ones.
-    const { diagnostics: attrDiagnostics, name } = validateNodeAttrs(type, attrs);
+    const { diagnostics: attrDiagnostics, name } = validateNodeAttrs(
+      type,
+      attrs,
+    );
     const reportedAttrs = new Set<string>();
     const dropInvalid = (found: readonly AttrDiagnostic[]): number => {
       let dropped = 0;
@@ -336,7 +445,12 @@ export function parse(text: string, options: ParseOptions): ParseResult {
   };
 
   const reportUnclosed = (frame: Frame, pos: number): void => {
-    report('structure', `unclosed <${frameLabel(frame)}>`, pos, frame.kind === 'node' && !frame.rejected ? { nodeId: frame.nodeId } : {});
+    report(
+      'structure',
+      `unclosed <${frameLabel(frame)}>`,
+      pos,
+      frame.kind === 'node' && !frame.rejected ? { nodeId: frame.nodeId } : {},
+    );
   };
 
   /** Pops down to (and including) the nearest frame matching `predicate`, at or above
@@ -344,7 +458,10 @@ export function parse(text: string, options: ParseOptions): ParseResult {
    * `unclosed` diagnostic; the matched frame itself is the one this closing tag legitimately
    * closes, so it gets none. No match at or above `floor` (including an attempt to close
    * past a fragment's synthetic anchor) reports `unexpected </Tag>` and pops nothing. */
-  const closeTo = (predicate: (frame: Frame) => boolean, tag: TagToken): void => {
+  const closeTo = (
+    predicate: (frame: Frame) => boolean,
+    tag: TagToken,
+  ): void => {
     let depth = -1;
     for (let i = stack.length - 1; i >= floor; i -= 1) {
       if (predicate(stack[i]!)) {
@@ -383,7 +500,8 @@ export function parse(text: string, options: ParseOptions): ParseResult {
       pos += 1;
       continue;
     }
-    for (const error of tag.errors) report('invalid-attr', error, tag.start, { attr: error.split(':')[0] });
+    for (const error of tag.errors)
+      report('invalid-attr', error, tag.start, { attr: error.split(':')[0] });
     if (tag.truncated) {
       report('truncated', `input ends inside <${tag.name}>`, tag.start);
       break;
@@ -410,7 +528,12 @@ export function parse(text: string, options: ParseOptions): ParseResult {
           break;
         default: {
           const type = nodeTypeForTag(tag.name);
-          if (type === undefined) report('unknown-tag', `unknown closing tag </${tag.name}>`, tag.start);
+          if (type === undefined)
+            report(
+              'unknown-tag',
+              `unknown closing tag </${tag.name}>`,
+              tag.start,
+            );
           else closeTo((f) => f.kind === 'node' && f.tag === tag.name, tag);
         }
       }
@@ -421,52 +544,92 @@ export function parse(text: string, options: ParseOptions): ParseResult {
       case 'Crystal': {
         const base = tag.attrs.baseFontSize;
         if (typeof base === 'number' && base > 0) baseFontSize = base;
-        if (inFragment) report('structure', '<Crystal> inside a fragment', tag.start);
+        if (inFragment)
+          report('structure', '<Crystal> inside a fragment', tag.start);
         if (tag.kind === 'open') stack.push({ kind: 'crystal' });
         break;
       }
       case 'Tokens': {
-        if (inFragment) report('structure', '<Tokens> inside a fragment', tag.start);
-        else if (stack.some((f) => f.kind === 'page' || f.kind === 'node')) report('structure', '<Tokens> must not be inside a <Page> or node', tag.start);
+        if (inFragment)
+          report('structure', '<Tokens> inside a fragment', tag.start);
+        else if (stack.some((f) => f.kind === 'page' || f.kind === 'node'))
+          report(
+            'structure',
+            '<Tokens> must not be inside a <Page> or node',
+            tag.start,
+          );
         const id = str(tag, 'id') ?? generateId();
         const status = str(tag, 'status') ?? 'enabled';
-        if (!(STATUSES as readonly string[]).includes(status)) report('invalid-attr', `Tokens status "${status}"`, tag.start, { attr: 'status' });
+        if (!(STATUSES as readonly string[]).includes(status))
+          report('invalid-attr', `Tokens status "${status}"`, tag.start, {
+            attr: 'status',
+          });
         const tokens: CrystalTokenSet['tokens'][number][] = [];
         if (tag.kind === 'open') {
           const close = text.indexOf('</Tokens>', pos);
           const end = close === -1 ? text.length : close;
-          if (close === -1) report('truncated', 'input ends inside <Tokens>', tag.start);
+          if (close === -1)
+            report('truncated', 'input ends inside <Tokens>', tag.start);
           const body = text.slice(pos, end);
           const parsedTokens = parseTokenBody(body);
           tokens.push(...parsedTokens.tokens);
-          for (const error of parsedTokens.errors) report('token', error.message, pos + error.offset);
+          for (const error of parsedTokens.errors)
+            report('token', error.message, pos + error.offset);
           pos = close === -1 ? text.length : close + '</Tokens>'.length;
         }
         tokens.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-        tokenSets.push({ id, name: str(tag, 'name') ?? id, status: (STATUSES as readonly string[]).includes(status) ? (status as TokenSetStatus) : 'enabled', tokens });
+        tokenSets.push({
+          id,
+          name: str(tag, 'name') ?? id,
+          status: (STATUSES as readonly string[]).includes(status)
+            ? (status as TokenSetStatus)
+            : 'enabled',
+          tokens,
+        });
         produced += 1;
         break;
       }
       case 'Themes':
-        if (inFragment) report('structure', '<Themes> inside a fragment', tag.start);
-        else if (stack.some((f) => f.kind === 'page' || f.kind === 'node')) report('structure', '<Themes> must not be inside a <Page> or node', tag.start);
+        if (inFragment)
+          report('structure', '<Themes> inside a fragment', tag.start);
+        else if (stack.some((f) => f.kind === 'page' || f.kind === 'node'))
+          report(
+            'structure',
+            '<Themes> must not be inside a <Page> or node',
+            tag.start,
+          );
         if (tag.kind === 'open') stack.push({ kind: 'themes' });
         break;
       case 'Programs':
-        if (inFragment) report('structure', '<Programs> inside a fragment', tag.start);
-        else if (stack.some((f) => f.kind === 'page' || f.kind === 'node')) report('structure', '<Programs> must not be inside a <Page> or node', tag.start);
+        if (inFragment)
+          report('structure', '<Programs> inside a fragment', tag.start);
+        else if (stack.some((f) => f.kind === 'page' || f.kind === 'node'))
+          report(
+            'structure',
+            '<Programs> must not be inside a <Page> or node',
+            tag.start,
+          );
         if (tag.kind === 'open') stack.push({ kind: 'programs' });
         break;
       case 'Program': {
         const top = stack[stack.length - 1];
-        if (!top || top.kind !== 'programs') report('structure', '<Program> outside of <Programs>', tag.start);
-        const body: ProgramBodyResult = tag.kind === 'open'
-          ? parseProgramBody(text, pos, lenient)
-          : { end: pos, errors: [], unknownAttrs: [], truncated: false };
+        if (!top || top.kind !== 'programs')
+          report('structure', '<Program> outside of <Programs>', tag.start);
+        const body: ProgramBodyResult =
+          tag.kind === 'open'
+            ? parseProgramBody(text, pos, lenient)
+            : { end: pos, errors: [], unknownAttrs: [], truncated: false };
         pos = body.end;
         // A truncated body ends with its truncation error; every other body error is the program's.
         body.errors.forEach((error, index) =>
-          report(body.truncated && index === body.errors.length - 1 ? 'truncated' : 'program', error.message, error.offset));
+          report(
+            body.truncated && index === body.errors.length - 1
+              ? 'truncated'
+              : 'program',
+            error.message,
+            error.offset,
+          ),
+        );
         if (!top || top.kind !== 'programs') break;
         const id = str(tag, 'id');
         const attrSubject = id === undefined || id === '' ? {} : { nodeId: id };
@@ -475,21 +638,37 @@ export function parse(text: string, options: ParseOptions): ParseResult {
         const known: Record<string, CrystalAttrValue> = {};
         for (const [key, value] of Object.entries(tag.attrs)) {
           if (PROGRAM_ATTRS.includes(key)) known[key] = value;
-          else report('unknown-attr', `unknown attribute "${key}" on <Program>`, tag.start, { ...attrSubject, attr: key });
+          else
+            report(
+              'unknown-attr',
+              `unknown attribute "${key}" on <Program>`,
+              tag.start,
+              { ...attrSubject, attr: key },
+            );
         }
         for (const unknown of body.unknownAttrs)
-          report('unknown-attr', `unknown attribute "${unknown.attr}" on <${unknown.tag}>`, unknown.offset, { ...attrSubject, attr: unknown.attr });
+          report(
+            'unknown-attr',
+            `unknown attribute "${unknown.attr}" on <${unknown.tag}>`,
+            unknown.offset,
+            { ...attrSubject, attr: unknown.attr },
+          );
         if (id === undefined || id === '') {
           report('missing-id', '<Program> has no id', tag.start);
           break;
         }
         if (seenProgramIds.has(id)) {
-          report('duplicate-id', `duplicate program id "${id}"`, tag.start, { nodeId: id });
+          report('duplicate-id', `duplicate program id "${id}"`, tag.start, {
+            nodeId: id,
+          });
           break;
         }
         const built = programFromParts(known, body);
         if (!built.ok) {
-          for (const error of built.errors) report('program', `program "${id}": ${error}`, tag.start, { nodeId: id });
+          for (const error of built.errors)
+            report('program', `program "${id}": ${error}`, tag.start, {
+              nodeId: id,
+            });
           break;
         }
         seenProgramIds.add(id);
@@ -498,8 +677,18 @@ export function parse(text: string, options: ParseOptions): ParseResult {
         break;
       }
       case 'ThemeGroup': {
-        if (stack.some((f) => f.kind === 'page' || f.kind === 'node')) report('structure', '<ThemeGroup> must not be inside a <Page> or node', tag.start);
-        const group = { id: str(tag, 'id') ?? generateId(), name: str(tag, 'name') ?? '', activeThemeId: str(tag, 'active') ?? null, themes: [] as CrystalTheme[] };
+        if (stack.some((f) => f.kind === 'page' || f.kind === 'node'))
+          report(
+            'structure',
+            '<ThemeGroup> must not be inside a <Page> or node',
+            tag.start,
+          );
+        const group = {
+          id: str(tag, 'id') ?? generateId(),
+          name: str(tag, 'name') ?? '',
+          activeThemeId: str(tag, 'active') ?? null,
+          themes: [] as CrystalTheme[],
+        };
         themeGroups.push(group);
         if (tag.kind === 'open') stack.push({ kind: 'themeGroup', group });
         break;
@@ -514,33 +703,60 @@ export function parse(text: string, options: ParseOptions): ParseResult {
         const record: Record<string, TokenSetStatus> = {};
         if (sets !== null && typeof sets === 'object' && !Array.isArray(sets)) {
           for (const [setId, status] of Object.entries(sets)) {
-            if ((STATUSES as readonly string[]).includes(String(status))) record[setId] = status as TokenSetStatus;
-            else report('invalid-attr', `Theme sets: "${setId}" has status ${JSON.stringify(status)}`, tag.start, { attr: 'sets' });
+            if ((STATUSES as readonly string[]).includes(String(status)))
+              record[setId] = status as TokenSetStatus;
+            else
+              report(
+                'invalid-attr',
+                `Theme sets: "${setId}" has status ${JSON.stringify(status)}`,
+                tag.start,
+                { attr: 'sets' },
+              );
           }
         }
-        frame.group.themes.push({ id: str(tag, 'id') ?? generateId(), name: str(tag, 'name') ?? '', sets: record });
+        frame.group.themes.push({
+          id: str(tag, 'id') ?? generateId(),
+          name: str(tag, 'name') ?? '',
+          sets: record,
+        });
         break;
       }
       case 'Page': {
-        if (inFragment) report('structure', '<Page> inside a fragment', tag.start);
+        if (inFragment)
+          report('structure', '<Page> inside a fragment', tag.start);
         else {
           const top = stack[stack.length - 1];
-          if (!top || top.kind !== 'crystal') report('structure', '<Page> must be directly under <Crystal>', tag.start);
+          if (!top || top.kind !== 'crystal')
+            report(
+              'structure',
+              '<Page> must be directly under <Crystal>',
+              tag.start,
+            );
         }
         const id = str(tag, 'id') ?? generateId();
         // A role this reader does not know is an ordinary page, as a newer file may carry one.
         const role = str(tag, 'role');
-        pages.push({ id, name: str(tag, 'name') ?? 'Page', ...(role === 'library' ? { role } : {}) });
+        pages.push({
+          id,
+          name: str(tag, 'name') ?? 'Page',
+          ...(role === 'library' ? { role } : {}),
+        });
         produced += 1;
         if (tag.kind === 'open') stack.push({ kind: 'page', pageId: id });
         break;
       }
       case 'Components': {
         // The agent view's form of the document's library page (see `pageWrapper`).
-        if (inFragment) report('structure', '<Components> inside a fragment', tag.start);
+        if (inFragment)
+          report('structure', '<Components> inside a fragment', tag.start);
         else {
           const top = stack[stack.length - 1];
-          if (!top || top.kind !== 'crystal') report('structure', '<Components> must be directly under <Crystal>', tag.start);
+          if (!top || top.kind !== 'crystal')
+            report(
+              'structure',
+              '<Components> must be directly under <Crystal>',
+              tag.start,
+            );
         }
         const id = str(tag, 'id') ?? generateId();
         pages.push({ id, name: LIBRARY_PAGE_NAME, role: 'library' });
@@ -597,7 +813,13 @@ export function parse(text: string, options: ParseOptions): ParseResult {
         if (tag.kind === 'open' && !consumedClose) {
           if (id !== null) {
             const node = nodes.get(id)!;
-            stack.push({ kind: 'node', tag: tag.name, rejected: false, pageId: node.pageId, nodeId: id });
+            stack.push({
+              kind: 'node',
+              tag: tag.name,
+              rejected: false,
+              pageId: node.pageId,
+              nodeId: id,
+            });
           } else {
             stack.push({ kind: 'node', tag: tag.name, rejected: true });
           }
@@ -625,7 +847,11 @@ export function parse(text: string, options: ParseOptions): ParseResult {
   if (compositeNodes.size > 0) {
     let context: ReturnType<typeof createTextTokenContext> | undefined;
     try {
-      context = createTextTokenContext(doc, options.sourceDocuments, inFragment);
+      context = createTextTokenContext(
+        doc,
+        options.sourceDocuments,
+        inFragment,
+      );
       for (const [id, deferred] of compositeNodes) {
         const current = nodes.get(id);
         if (!current) continue;

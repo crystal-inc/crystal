@@ -1,4 +1,4 @@
-import type { AppiumServiceConfig } from "@wdio/appium-service";
+import type { AppiumServiceConfig } from '@wdio/appium-service';
 
 import {
   ANDROID_TARGET,
@@ -6,25 +6,25 @@ import {
   packagedAppPath,
   requirePackagedApp,
   type BuildMode,
-} from "../../harness/core/runtime/target.ts";
-import { configureExecution } from "../../harness/core/runtime/execution.ts";
+} from '../../harness/core/runtime/target.ts';
+import { configureExecution } from '../../harness/core/runtime/execution.ts';
 import {
   ANDROID_APPIUM_PROFILE,
   configureAutomationProfile,
-} from "../../harness/core/runtime/automationProfile.ts";
+} from '../../harness/core/runtime/automationProfile.ts';
 import {
   artifactPath,
   createWdioConfig,
   E2E_TEST_TIMEOUT_MS,
-} from "../createWdioConfig.ts";
+} from '../createWdioConfig.ts';
 import {
   createExecutionContext,
   createTargetExecutionProfile,
-} from "../executionProfile.ts";
+} from '../executionProfile.ts';
 import {
   composeSessionConfig,
   resolveRemoteSession,
-} from "../remoteProvider.ts";
+} from '../remoteProvider.ts';
 
 /**
  * Android emulator target — Appium UiAutomator2 driver over the packaged crystal
@@ -44,11 +44,11 @@ import {
  * differs only in session — see `remoteProvider.ts`.
  */
 interface UiAutomator2Capabilities extends WebdriverIO.Capabilities {
-  "appium:automationName": "UiAutomator2";
-  "appium:app": string;
-  "appium:deviceName": string;
-  "appium:autoGrantPermissions": boolean;
-  "appium:noReset": boolean;
+  'appium:automationName': 'UiAutomator2';
+  'appium:app': string;
+  'appium:deviceName': string;
+  'appium:autoGrantPermissions': boolean;
+  'appium:noReset': boolean;
 }
 
 const target = configureTarget(ANDROID_TARGET);
@@ -57,48 +57,48 @@ const automationProfile = configureAutomationProfile(
   ANDROID_APPIUM_PROFILE,
 );
 const remote = resolveRemoteSession();
-const deviceName = process.env.CRYSTAL_ANDROID_DEVICE ?? "Android Emulator";
-const osVersion = process.env.CRYSTAL_ANDROID_VERSION ?? "managed";
+const deviceName = process.env.CRYSTAL_ANDROID_DEVICE ?? 'Android Emulator';
+const osVersion = process.env.CRYSTAL_ANDROID_VERSION ?? 'managed';
 export const execution = configureExecution(
   createExecutionContext(
     createTargetExecutionProfile(target, automationProfile, {
       deviceName,
       osVersion,
-      execution: remote === null ? "local" : "remote",
+      execution: remote === null ? 'local' : 'remote',
     }),
   ),
 );
-const APP_BUILD_MODE: BuildMode = "debug";
+const APP_BUILD_MODE: BuildMode = 'debug';
 const appPath = packagedAppPath(target, { mode: APP_BUILD_MODE });
 const baseConfig = createWdioConfig(target, automationProfile, execution);
 const appiumServiceConfig = {
-  command: "appium",
-  logPath: artifactPath(execution, "appium"),
+  command: 'appium',
+  logPath: artifactPath(execution, 'appium'),
 } satisfies AppiumServiceConfig;
 
 const capabilities = {
-  platformName: "Android",
-  "appium:automationName": "UiAutomator2",
-  "appium:app": appPath,
-  "appium:deviceName": deviceName,
+  platformName: 'Android',
+  'appium:automationName': 'UiAutomator2',
+  'appium:app': appPath,
+  'appium:deviceName': deviceName,
   // Named AVD to boot/attach — recorded here, overridable per machine.
   ...(process.env.CRYSTAL_ANDROID_AVD === undefined
     ? {}
-    : { "appium:avd": process.env.CRYSTAL_ANDROID_AVD }),
+    : { 'appium:avd': process.env.CRYSTAL_ANDROID_AVD }),
   ...(process.env.CRYSTAL_ANDROID_VERSION === undefined
     ? {}
-    : { "appium:platformVersion": osVersion }),
-  "appium:autoGrantPermissions": true,
-  "appium:noReset": false,
+    : { 'appium:platformVersion': osVersion }),
+  'appium:autoGrantPermissions': true,
+  'appium:noReset': false,
 } satisfies UiAutomator2Capabilities;
 export const session = composeSessionConfig({
   remote,
   capabilities,
-  localServices: [["appium", appiumServiceConfig]],
+  localServices: [['appium', appiumServiceConfig]],
   localOnPrepare: () => {
     requirePackagedApp(target, { mode: APP_BUILD_MODE });
   },
-  appCapability: "appium:app",
+  appCapability: 'appium:app',
 });
 
 export const config: WebdriverIO.Config = {

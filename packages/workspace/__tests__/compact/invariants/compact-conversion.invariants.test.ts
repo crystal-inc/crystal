@@ -11,13 +11,20 @@ import { CompactDocument, CompactSceneGraph } from '@repo/engine/compact';
 import { WorkspaceTesting } from '../../../src/testing';
 import { compactFromWorkspaceDoc } from '../../../src/compact/compactFromWorkspace';
 import { edit } from './_compactArbitraries';
-import { applyEdit, deterministic, graphState, type Edit } from './_compactWorlds';
+import {
+  applyEdit,
+  deterministic,
+  graphState,
+  type Edit,
+} from './_compactWorlds';
 
 let serial = 0;
 const converted = { nodes: 0, texts: 0 };
 
 async function check(edits: readonly Edit[], pages: number): Promise<void> {
-  const doc = await WorkspaceTesting.open({ workspaceId: `compact-conversion-${serial++}` });
+  const doc = await WorkspaceTesting.open({
+    workspaceId: `compact-conversion-${serial++}`,
+  });
   try {
     for (let page = 1; page < pages; page++) doc.addPage(`Page ${page + 1}`);
     const graphs = doc.getPages().map((page) => page.sceneGraph);
@@ -46,13 +53,21 @@ async function check(edits: readonly Edit[], pages: number): Promise<void> {
     );
     const { state } = compactFromWorkspaceDoc(doc, 5);
     converted.nodes += [...state.ids('node')].length;
-    converted.texts += [...state.ids('node')].filter((id) => state.textUpdates(id).length > 0).length;
+    converted.texts += [...state.ids('node')].filter(
+      (id) => state.textUpdates(id).length > 0,
+    ).length;
     const direct = new CompactDocument(state);
     const lazy = CompactDocument.fromSnapshot(encodeSnapshot(state));
     for (const page of doc.getPages()) {
       const expected = graphState(page.sceneGraph);
-      expect(graphState(new CompactSceneGraph(direct, page.id)), `page ${page.id}`).toEqual(expected);
-      expect(graphState(new CompactSceneGraph(lazy, page.id)), `lazy page ${page.id}`).toEqual(expected);
+      expect(
+        graphState(new CompactSceneGraph(direct, page.id)),
+        `page ${page.id}`,
+      ).toEqual(expected);
+      expect(
+        graphState(new CompactSceneGraph(lazy, page.id)),
+        `lazy page ${page.id}`,
+      ).toEqual(expected);
     }
   } finally {
     await doc.destroy();
@@ -62,8 +77,10 @@ async function check(edits: readonly Edit[], pages: number): Promise<void> {
 describe('compactFromWorkspaceDoc', () => {
   it('converts a workspace the compact graph reads identically (direct and lazy CDS2)', async () => {
     await fc.assert(
-      fc.asyncProperty(fc.array(edit, { minLength: 3, maxLength: 30 }), fc.integer({ min: 1, max: 3 }), (edits, pages) =>
-        check(edits, pages),
+      fc.asyncProperty(
+        fc.array(edit, { minLength: 3, maxLength: 30 }),
+        fc.integer({ min: 1, max: 3 }),
+        (edits, pages) => check(edits, pages),
       ),
       { numRuns: 150 },
     );

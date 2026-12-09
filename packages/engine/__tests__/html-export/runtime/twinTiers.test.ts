@@ -449,11 +449,16 @@ describe('paint-only patches against the solved geometry', () => {
     // Solved against the 500 px viewport (minus 10 px padding each side),
     // not the exported 120.
     expect(keyed(f.id)!.style.width).toBe('480px');
-    graph.updateCollectionItem(f.id, 'fills', graph.ensureCollectionItemId(f.id, 'fills', 0)!, {
-      visible: true,
-      opacity: 1,
-      paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
-    });
+    graph.updateCollectionItem(
+      f.id,
+      'fills',
+      graph.ensureCollectionItemId(f.id, 'fills', 0)!,
+      {
+        visible: true,
+        opacity: 1,
+        paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
+      },
+    );
     const patch = patchOf(graph, root);
     expect(patch.bodyHtml).toContain('width="120"');
     const layouts = preview.stats.layouts;
@@ -478,9 +483,14 @@ describe('paint-only patches against the solved geometry', () => {
     graph.insertCollectionItem(root.id, 'strokes', STROKE);
     const { preview, twin } = boot(graph, root);
     const replacePaint = vi.spyOn(preview, 'replacePaint');
-    graph.updateCollectionItem(root.id, 'strokes', graph.ensureCollectionItemId(root.id, 'strokes', 0)!, {
-      weight: uniformValue(6),
-    });
+    graph.updateCollectionItem(
+      root.id,
+      'strokes',
+      graph.ensureCollectionItemId(root.id, 'strokes', 0)!,
+      {
+        weight: uniformValue(6),
+      },
+    );
     const layouts = preview.stats.layouts;
     applyAndRecord(patchOf(graph, root));
     expect(replacePaint).toHaveBeenCalledTimes(1);

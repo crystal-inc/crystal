@@ -60,7 +60,13 @@ it('still sends a kind it does not know, named by a slug only', () => {
       detail: 'web-import',
       count: 2,
     },
-    { type: 'import.warning', source: 'web', code: 'other', detail: 'unknown', count: 1 },
+    {
+      type: 'import.warning',
+      source: 'web',
+      code: 'other',
+      detail: 'unknown',
+      count: 1,
+    },
   ]);
   for (const event of tracked)
     expect(AnalyticsDataSchema.safeParse(event).success).toBe(true);

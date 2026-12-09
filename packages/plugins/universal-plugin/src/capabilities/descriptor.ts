@@ -102,83 +102,654 @@ const U = (hosts: Record<HostId, 'unavailable'>) => hosts;
 
 const DESCRIPTORS = [
   // ---- Core (lossless-common; must be 'map' on all hosts) ----
-  { method: 'node.create', route: 'operation', tier: 'core', configField: null, op: 'create', syntax: { calls: ['createRectangle', 'createEllipse', 'createFrame', 'createBoard', 'createText'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }), note: 'rect·ellipse·frame(=board)·text' },
-  { method: 'node.create.line', route: 'operation', tier: 'extended', configField: null, op: 'create', syntax: { calls: ['createLine'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'unavailable' }), note: 'Penpot exposes no faithful two-point line primitive' },
-  { method: 'node.remove', route: 'operation', tier: 'core', configField: null, op: 'remove', syntax: { calls: ['remove'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }) },
-  { method: 'node.reparent', route: 'operation', tier: 'core', configField: null, op: 'place-node', syntax: { calls: ['appendChild', 'insertChild'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }), note: 'one placement primitive for new and existing nodes' },
-  { method: 'node.transform', route: 'operation', tier: 'core', configField: 'x', configFieldAliases: ['y', 'width', 'height', 'rotation', 'name'], op: 'set-scalar', syntax: { calls: ['resize'], writes: ['x', 'y', 'width', 'height', 'rotation', 'name'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }), note: 'x,y,width,height,rotation,name' },
-  { method: 'node.opacity', route: 'operation', tier: 'core', configField: 'opacity', op: 'set-scalar', syntax: { writes: ['opacity'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }) },
-  { method: 'node.visible', route: 'operation', tier: 'core', configField: 'visible', op: 'set-scalar', syntax: { writes: ['visible', 'hidden'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }) },
-  { method: 'node.locked', route: 'operation', tier: 'core', configField: 'locked', op: 'set-scalar', syntax: { writes: ['locked', 'blocked'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }) },
-  { method: 'node.blendMode', route: 'operation', tier: 'core', configField: 'blendMode', op: 'set-scalar', syntax: { writes: ['blendMode'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }), note: 'neutral lowercase blend vocabulary maps through each host adapter' },
-  { method: 'node.cornerRadius', route: 'operation', tier: 'core', configField: 'cornerRadius', op: 'set-corner', syntax: { writes: ['cornerRadius', 'borderRadius'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }), note: 'uniform AND per-corner' },
+  {
+    method: 'node.create',
+    route: 'operation',
+    tier: 'core',
+    configField: null,
+    op: 'create',
+    syntax: {
+      calls: [
+        'createRectangle',
+        'createEllipse',
+        'createFrame',
+        'createBoard',
+        'createText',
+      ],
+    },
+    async: false,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }),
+    note: 'rect·ellipse·frame(=board)·text',
+  },
+  {
+    method: 'node.create.line',
+    route: 'operation',
+    tier: 'extended',
+    configField: null,
+    op: 'create',
+    syntax: { calls: ['createLine'] },
+    async: false,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'unavailable' }),
+    note: 'Penpot exposes no faithful two-point line primitive',
+  },
+  {
+    method: 'node.remove',
+    route: 'operation',
+    tier: 'core',
+    configField: null,
+    op: 'remove',
+    syntax: { calls: ['remove'] },
+    async: false,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }),
+  },
+  {
+    method: 'node.reparent',
+    route: 'operation',
+    tier: 'core',
+    configField: null,
+    op: 'place-node',
+    syntax: { calls: ['appendChild', 'insertChild'] },
+    async: false,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }),
+    note: 'one placement primitive for new and existing nodes',
+  },
+  {
+    method: 'node.transform',
+    route: 'operation',
+    tier: 'core',
+    configField: 'x',
+    configFieldAliases: ['y', 'width', 'height', 'rotation', 'name'],
+    op: 'set-scalar',
+    syntax: {
+      calls: ['resize'],
+      writes: ['x', 'y', 'width', 'height', 'rotation', 'name'],
+    },
+    async: false,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }),
+    note: 'x,y,width,height,rotation,name',
+  },
+  {
+    method: 'node.opacity',
+    route: 'operation',
+    tier: 'core',
+    configField: 'opacity',
+    op: 'set-scalar',
+    syntax: { writes: ['opacity'] },
+    async: false,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }),
+  },
+  {
+    method: 'node.visible',
+    route: 'operation',
+    tier: 'core',
+    configField: 'visible',
+    op: 'set-scalar',
+    syntax: { writes: ['visible', 'hidden'] },
+    async: false,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }),
+  },
+  {
+    method: 'node.locked',
+    route: 'operation',
+    tier: 'core',
+    configField: 'locked',
+    op: 'set-scalar',
+    syntax: { writes: ['locked', 'blocked'] },
+    async: false,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }),
+  },
+  {
+    method: 'node.blendMode',
+    route: 'operation',
+    tier: 'core',
+    configField: 'blendMode',
+    op: 'set-scalar',
+    syntax: { writes: ['blendMode'] },
+    async: false,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }),
+    note: 'neutral lowercase blend vocabulary maps through each host adapter',
+  },
+  {
+    method: 'node.cornerRadius',
+    route: 'operation',
+    tier: 'core',
+    configField: 'cornerRadius',
+    op: 'set-corner',
+    syntax: { writes: ['cornerRadius', 'borderRadius'] },
+    async: false,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }),
+    note: 'uniform AND per-corner',
+  },
   // TODO: Add masks after the mask data model and cross-host compositing contract are approved.
-  { method: 'node.clipContent', route: 'operation', tier: 'core', configField: 'clipContent', op: 'set-scalar', syntax: { writes: ['clipContent'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }), note: 'frame/board clip toggle' },
-  { method: 'node.solidFill', route: 'operation', tier: 'core', configField: 'fills', op: 'set-fills', syntax: { writes: ['fills'], config: ['fills'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }) },
-  { method: 'node.dropShadow', route: 'operation', tier: 'core', configField: 'effects', op: 'set-effects', syntax: { writes: ['effects'], config: ['effects'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }), note: 'shared effects operation carries drop/inner shadow and layer/background blur' },
-  { method: 'node.innerShadow', route: 'operation', tier: 'core', configField: null, op: 'set-effects', syntax: { writes: ['effects'], config: ['effects'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }), note: 'carried by the shared effects operation' },
-  { method: 'node.layerBlur', route: 'operation', tier: 'core', configField: null, op: 'set-effects', syntax: { writes: ['effects'], config: ['effects'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }), note: 'carried by the shared effects operation' },
-  { method: 'text.characters', route: 'read', probe: 'read.characters', tier: 'core', configField: null, op: null, syntax: { reads: ['characters'] }, async: true, hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }), note: 'read-only rich-node text content' },
-  { method: 'text.setCharacters', route: 'operation', tier: 'extended', configField: 'characters', op: 'set-text', syntax: { writes: ['characters'], config: ['characters'] }, async: true, hosts: H({ figma: 'degrade', crystal: 'degrade', penpot: 'degrade' }), note: 'explicit full plain-text replacement with structured-text loss' },
+  {
+    method: 'node.clipContent',
+    route: 'operation',
+    tier: 'core',
+    configField: 'clipContent',
+    op: 'set-scalar',
+    syntax: { writes: ['clipContent'] },
+    async: false,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }),
+    note: 'frame/board clip toggle',
+  },
+  {
+    method: 'node.solidFill',
+    route: 'operation',
+    tier: 'core',
+    configField: 'fills',
+    op: 'set-fills',
+    syntax: { writes: ['fills'], config: ['fills'] },
+    async: false,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }),
+  },
+  {
+    method: 'node.dropShadow',
+    route: 'operation',
+    tier: 'core',
+    configField: 'effects',
+    op: 'set-effects',
+    syntax: { writes: ['effects'], config: ['effects'] },
+    async: false,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }),
+    note: 'shared effects operation carries drop/inner shadow and layer/background blur',
+  },
+  {
+    method: 'node.innerShadow',
+    route: 'operation',
+    tier: 'core',
+    configField: null,
+    op: 'set-effects',
+    syntax: { writes: ['effects'], config: ['effects'] },
+    async: false,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }),
+    note: 'carried by the shared effects operation',
+  },
+  {
+    method: 'node.layerBlur',
+    route: 'operation',
+    tier: 'core',
+    configField: null,
+    op: 'set-effects',
+    syntax: { writes: ['effects'], config: ['effects'] },
+    async: false,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }),
+    note: 'carried by the shared effects operation',
+  },
+  {
+    method: 'text.characters',
+    route: 'read',
+    probe: 'read.characters',
+    tier: 'core',
+    configField: null,
+    op: null,
+    syntax: { reads: ['characters'] },
+    async: true,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }),
+    note: 'read-only rich-node text content',
+  },
+  {
+    method: 'text.setCharacters',
+    route: 'operation',
+    tier: 'extended',
+    configField: 'characters',
+    op: 'set-text',
+    syntax: { writes: ['characters'], config: ['characters'] },
+    async: true,
+    hosts: H({ figma: 'degrade', crystal: 'degrade', penpot: 'degrade' }),
+    note: 'explicit full plain-text replacement with structured-text loss',
+  },
   // --- Rich reads (R1) — READ-only substrate (no write op). All three hosts expose
   //     children/parent/a rendered box, so these are lossless-common `map`. ---
-  { method: 'node.children', route: 'read', probe: 'read.children', tier: 'core', configField: null, op: null, syntax: { reads: ['children'] }, async: true, hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }), note: 'rich read — childrenIds traversal' },
-  { method: 'node.parent', route: 'read', probe: 'read.parent', tier: 'core', configField: null, op: null, syntax: { reads: ['parent'] }, async: true, hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }), note: 'rich read — parentId' },
-  { method: 'node.renderedBounds', route: 'read', probe: 'read.bounds', tier: 'core', configField: null, op: null, syntax: { reads: ['absoluteBoundingBox', 'bounds'] }, async: true, hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }), note: 'rich read — rendered bounds' },
-  { method: 'selection.read', route: 'read', probe: 'read.selection', tier: 'core', configField: null, op: null, syntax: { reads: ['selection'] }, async: true, hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }) },
-  { method: 'pluginData.set', route: 'operation', tier: 'extended', configField: null, op: 'set-private-plugin-data', syntax: { calls: ['setPluginData'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }), note: 'private scope is injected by the installed plugin identity and never carried in guest payloads' },
-  { method: 'pluginData.shared.set', route: 'operation', tier: 'extended', configField: null, op: 'set-shared-plugin-data', syntax: { calls: ['setSharedPluginData'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }), note: 'separately permissioned shared namespace with portable validation' },
+  {
+    method: 'node.children',
+    route: 'read',
+    probe: 'read.children',
+    tier: 'core',
+    configField: null,
+    op: null,
+    syntax: { reads: ['children'] },
+    async: true,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }),
+    note: 'rich read — childrenIds traversal',
+  },
+  {
+    method: 'node.parent',
+    route: 'read',
+    probe: 'read.parent',
+    tier: 'core',
+    configField: null,
+    op: null,
+    syntax: { reads: ['parent'] },
+    async: true,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }),
+    note: 'rich read — parentId',
+  },
+  {
+    method: 'node.renderedBounds',
+    route: 'read',
+    probe: 'read.bounds',
+    tier: 'core',
+    configField: null,
+    op: null,
+    syntax: { reads: ['absoluteBoundingBox', 'bounds'] },
+    async: true,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }),
+    note: 'rich read — rendered bounds',
+  },
+  {
+    method: 'selection.read',
+    route: 'read',
+    probe: 'read.selection',
+    tier: 'core',
+    configField: null,
+    op: null,
+    syntax: { reads: ['selection'] },
+    async: true,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }),
+  },
+  {
+    method: 'pluginData.set',
+    route: 'operation',
+    tier: 'extended',
+    configField: null,
+    op: 'set-private-plugin-data',
+    syntax: { calls: ['setPluginData'] },
+    async: false,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }),
+    note: 'private scope is injected by the installed plugin identity and never carried in guest payloads',
+  },
+  {
+    method: 'pluginData.shared.set',
+    route: 'operation',
+    tier: 'extended',
+    configField: null,
+    op: 'set-shared-plugin-data',
+    syntax: { calls: ['setSharedPluginData'] },
+    async: false,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }),
+    note: 'separately permissioned shared namespace with portable validation',
+  },
 
   // ---- Extended (emulate/degrade per host) ----
   // `node.gradientFill` shares the `fills` config field with `node.solidFill`
   // (a solid vs gradient paint is classified at runtime). `descriptorForConfigField('fills')`
   // returns the FIRST match (`node.solidFill`) by design — the paint-type
   // classifier picks the precise capability.
-  { method: 'node.gradientFill', route: 'operation', tier: 'extended', configField: 'fills', op: 'set-fills', syntax: { writes: ['fills'], config: ['fills'] }, async: false, hosts: H({ figma: 'degrade', crystal: 'map', penpot: 'map' }), note: 'linear/radial neutral fills; unsupported host cases remain never-silent' },
-  { method: 'node.solidStroke', route: 'operation', tier: 'extended', configField: 'strokes', op: 'set-strokes', syntax: { writes: ['strokes'], config: ['strokes'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }), note: 'solid stroke replacement through the shared stroke operation' },
-  { method: 'node.imageFill', route: 'operation', tier: 'extended', configField: null, op: 'set-fills', syntax: { writes: ['fills'], config: ['fills'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'unavailable' }), note: 'canonical image paint through whole-fill replacement; Penpot ImageData cannot be reconstructed from a stable id' },
-  { method: 'node.imageAdjust', route: 'operation', tier: 'extended', configField: null, op: 'set-image-properties', syntax: { calls: ['setImageProperties'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'unavailable' }), note: 'dedicated image-node patch; Figma projects it onto the node image paint' },
-  { method: 'node.autoLayoutFlex', route: 'operation', tier: 'extended', configField: null, op: 'set-flex-layout', syntax: { calls: ['setFlexLayout', 'addFlexLayout'] }, async: false, hosts: H({ figma: 'degrade', crystal: 'map', penpot: 'degrade' }), note: 'canonical no-wrap flex container; host-only values fail explicitly instead of being approximated' },
-  { method: 'node.autoLayoutFlexChild', route: 'operation', tier: 'extended', configField: null, op: 'set-flex-child', syntax: { calls: ['setFlexChild'] }, async: false, hosts: H({ figma: 'degrade', crystal: 'map', penpot: 'degrade' }), note: 'child sizing carries its parent explicitly so primary/cross axes are deterministic' },
+  {
+    method: 'node.gradientFill',
+    route: 'operation',
+    tier: 'extended',
+    configField: 'fills',
+    op: 'set-fills',
+    syntax: { writes: ['fills'], config: ['fills'] },
+    async: false,
+    hosts: H({ figma: 'degrade', crystal: 'map', penpot: 'map' }),
+    note: 'linear/radial neutral fills; unsupported host cases remain never-silent',
+  },
+  {
+    method: 'node.solidStroke',
+    route: 'operation',
+    tier: 'extended',
+    configField: 'strokes',
+    op: 'set-strokes',
+    syntax: { writes: ['strokes'], config: ['strokes'] },
+    async: false,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }),
+    note: 'solid stroke replacement through the shared stroke operation',
+  },
+  {
+    method: 'node.imageFill',
+    route: 'operation',
+    tier: 'extended',
+    configField: null,
+    op: 'set-fills',
+    syntax: { writes: ['fills'], config: ['fills'] },
+    async: false,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'unavailable' }),
+    note: 'canonical image paint through whole-fill replacement; Penpot ImageData cannot be reconstructed from a stable id',
+  },
+  {
+    method: 'node.imageAdjust',
+    route: 'operation',
+    tier: 'extended',
+    configField: null,
+    op: 'set-image-properties',
+    syntax: { calls: ['setImageProperties'] },
+    async: false,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'unavailable' }),
+    note: 'dedicated image-node patch; Figma projects it onto the node image paint',
+  },
+  {
+    method: 'node.autoLayoutFlex',
+    route: 'operation',
+    tier: 'extended',
+    configField: null,
+    op: 'set-flex-layout',
+    syntax: { calls: ['setFlexLayout', 'addFlexLayout'] },
+    async: false,
+    hosts: H({ figma: 'degrade', crystal: 'map', penpot: 'degrade' }),
+    note: 'canonical no-wrap flex container; host-only values fail explicitly instead of being approximated',
+  },
+  {
+    method: 'node.autoLayoutFlexChild',
+    route: 'operation',
+    tier: 'extended',
+    configField: null,
+    op: 'set-flex-child',
+    syntax: { calls: ['setFlexChild'] },
+    async: false,
+    hosts: H({ figma: 'degrade', crystal: 'map', penpot: 'degrade' }),
+    note: 'child sizing carries its parent explicitly so primary/cross axes are deterministic',
+  },
   // --- Runtime events (R2) — event subscription hub (no write op). The neutral
   //     intersection crystal can serve maps on all three hosts; the full host kind
   //     sets diverge (see note), so this is `extended`, not lossless-common core. ---
-  { method: 'runtime.events', route: 'runtime', probe: 'runtime.events', tier: 'extended', configField: null, op: null, syntax: { calls: ['on', 'once', 'off'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }), note: 'neutral event subscription hub' },
+  {
+    method: 'runtime.events',
+    route: 'runtime',
+    probe: 'runtime.events',
+    tier: 'extended',
+    configField: null,
+    op: null,
+    syntax: { calls: ['on', 'once', 'off'] },
+    async: false,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }),
+    note: 'neutral event subscription hub',
+  },
   // --- Runtime UI host (R4) — iframe UI panel + postMessage bridge (no write op).
   //     The neutral PluginUI speaks UNWRAPPED payloads; each façade owns its envelope,
   //     so the plugin-facing shapes diverge (see note) → extended, not core. ---
-  { method: 'runtime.ui', route: 'runtime', probe: 'runtime.ui', tier: 'extended', configField: null, op: null, syntax: { calls: ['showUI', 'open', 'postMessage', 'sendMessage'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }), note: 'iframe UI host + postMessage bridge' },
+  {
+    method: 'runtime.ui',
+    route: 'runtime',
+    probe: 'runtime.ui',
+    tier: 'extended',
+    configField: null,
+    op: null,
+    syntax: { calls: ['showUI', 'open', 'postMessage', 'sendMessage'] },
+    async: false,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }),
+    note: 'iframe UI host + postMessage bridge',
+  },
   // --- Runtime side-channels (R5) — notify / viewport / image / clientStorage /
   //     fonts. Each is a neutral capability over a host-injected port (crystal backs
   //     them via the toaster / focusBounds / doc image registry / per-plugin IDB KV
   //     / font loader). Plugin-facing shapes diverge per host, so all `extended`. ---
-  { method: 'runtime.notify', route: 'runtime', probe: 'runtime.notify', tier: 'extended', configField: null, op: null, syntax: { calls: ['notify'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'degrade' }), note: 'host-injected notification port' },
-  { method: 'runtime.viewport', route: 'runtime', probe: 'runtime.viewport', tier: 'extended', configField: null, op: null, syntax: { calls: ['scrollAndZoomIntoView', 'zoomIntoView'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }), note: 'host-injected viewport port' },
-  { method: 'runtime.image', route: 'runtime', probe: 'runtime.image', tier: 'extended', configField: null, op: null, syntax: { calls: ['createImage', 'getImageByHash', 'uploadMediaData'] }, async: true, hosts: H({ figma: 'map', crystal: 'map', penpot: 'degrade' }), note: 'host-injected content-addressed image port' },
-  { method: 'runtime.clientStorage', route: 'runtime', probe: 'runtime.storage', tier: 'extended', configField: null, op: null, syntax: { calls: ['getAsync', 'setAsync', 'keysAsync', 'deleteAsync'] }, async: true, hosts: H({ figma: 'map', crystal: 'map', penpot: 'unavailable' }), note: 'host-injected per-plugin storage port' },
-  { method: 'runtime.fonts', route: 'runtime', probe: 'runtime.fonts', tier: 'extended', configField: null, op: null, syntax: { calls: ['loadFontAsync', 'listAvailableFontsAsync'], qualifiedCalls: ['penpot.fonts.all'] }, async: true, hosts: H({ figma: 'map', crystal: 'map', penpot: 'degrade' }), note: 'host-injected font port' },
+  {
+    method: 'runtime.notify',
+    route: 'runtime',
+    probe: 'runtime.notify',
+    tier: 'extended',
+    configField: null,
+    op: null,
+    syntax: { calls: ['notify'] },
+    async: false,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'degrade' }),
+    note: 'host-injected notification port',
+  },
+  {
+    method: 'runtime.viewport',
+    route: 'runtime',
+    probe: 'runtime.viewport',
+    tier: 'extended',
+    configField: null,
+    op: null,
+    syntax: { calls: ['scrollAndZoomIntoView', 'zoomIntoView'] },
+    async: false,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }),
+    note: 'host-injected viewport port',
+  },
+  {
+    method: 'runtime.image',
+    route: 'runtime',
+    probe: 'runtime.image',
+    tier: 'extended',
+    configField: null,
+    op: null,
+    syntax: { calls: ['createImage', 'getImageByHash', 'uploadMediaData'] },
+    async: true,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'degrade' }),
+    note: 'host-injected content-addressed image port',
+  },
+  {
+    method: 'runtime.clientStorage',
+    route: 'runtime',
+    probe: 'runtime.storage',
+    tier: 'extended',
+    configField: null,
+    op: null,
+    syntax: { calls: ['getAsync', 'setAsync', 'keysAsync', 'deleteAsync'] },
+    async: true,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'unavailable' }),
+    note: 'host-injected per-plugin storage port',
+  },
+  {
+    method: 'runtime.fonts',
+    route: 'runtime',
+    probe: 'runtime.fonts',
+    tier: 'extended',
+    configField: null,
+    op: null,
+    syntax: {
+      calls: ['loadFontAsync', 'listAvailableFontsAsync'],
+      qualifiedCalls: ['penpot.fonts.all'],
+    },
+    async: true,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'degrade' }),
+    note: 'host-injected font port',
+  },
   // --- Runtime EXPORT (D) — figma node.exportAsync / penpot shape.export over the
   //     neutral `exportNode` capability (X1 svg serializer for svg, render-core
   //     for png/jpg/pdf). A ROW PER FORMAT so the per-host cell is honest. Export
   //     is a READ — no create-config field, no write op. ---
-  { method: 'node.export.png', route: 'runtime', probe: 'runtime.export.png', tier: 'extended', configField: null, op: null, syntax: { callSelectors: [{ call: 'exportAsync', option: 'format', literals: ['PNG'], defaultWhenArgumentMissing: true }, { call: 'export', option: 'type', literals: ['png'] }] }, async: true, hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }), note: 'render-core raster export through the neutral export port' },
-  { method: 'node.export.jpg', route: 'runtime', probe: 'runtime.export.jpg', tier: 'extended', configField: null, op: null, syntax: { callSelectors: [{ call: 'exportAsync', option: 'format', literals: ['JPG'] }, { call: 'export', option: 'type', literals: ['jpeg'] }] }, async: true, hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }), note: 'render-core raster export through the neutral export port' },
-  { method: 'node.export.svg', route: 'runtime', probe: 'runtime.export.svg', tier: 'extended', configField: null, op: null, syntax: { callSelectors: [{ call: 'exportAsync', option: 'format', literals: ['SVG', 'SVG_STRING'] }, { call: 'export', option: 'type', literals: ['svg'] }] }, async: true, hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }), note: 'serializer export through the neutral export port' },
-  { method: 'node.export.pdf', route: 'runtime', probe: 'runtime.export.pdf', tier: 'extended', configField: null, op: null, syntax: { callSelectors: [{ call: 'exportAsync', option: 'format', literals: ['PDF'] }, { call: 'export', option: 'type', literals: ['pdf'] }] }, async: true, hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }), targetKinds: ['slice'], note: 'Slice document-region PDF export through the neutral export port; ordinary node PDF remains unavailable' },
-  { method: 'node.strokeDash', route: 'operation', tier: 'extended', configField: null, op: 'set-strokes', syntax: { writes: ['strokes'], config: ['strokes'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'degrade' }), note: 'carried by the shared stroke replacement operation' },
-  { method: 'node.perSideStroke', route: 'operation', tier: 'extended', configField: null, op: 'set-strokes', syntax: { writes: ['strokes'], config: ['strokes'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'degrade' }), note: 'per-side stroke width via the shared stroke replacement operation; figma strokeTop/Right/Bottom/LeftWeight + crystal per-side weight map, penpot has one strokeWidth so it collapses to the max side with a loud degrade' },
-  { method: 'node.group', route: 'operation', tier: 'core', configField: null, op: 'group', syntax: { calls: ['group'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }) },
-  { method: 'node.ungroup', route: 'operation', tier: 'core', configField: null, op: 'ungroup', syntax: { calls: ['ungroup'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }) },
+  {
+    method: 'node.export.png',
+    route: 'runtime',
+    probe: 'runtime.export.png',
+    tier: 'extended',
+    configField: null,
+    op: null,
+    syntax: {
+      callSelectors: [
+        {
+          call: 'exportAsync',
+          option: 'format',
+          literals: ['PNG'],
+          defaultWhenArgumentMissing: true,
+        },
+        { call: 'export', option: 'type', literals: ['png'] },
+      ],
+    },
+    async: true,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }),
+    note: 'render-core raster export through the neutral export port',
+  },
+  {
+    method: 'node.export.jpg',
+    route: 'runtime',
+    probe: 'runtime.export.jpg',
+    tier: 'extended',
+    configField: null,
+    op: null,
+    syntax: {
+      callSelectors: [
+        { call: 'exportAsync', option: 'format', literals: ['JPG'] },
+        { call: 'export', option: 'type', literals: ['jpeg'] },
+      ],
+    },
+    async: true,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }),
+    note: 'render-core raster export through the neutral export port',
+  },
+  {
+    method: 'node.export.svg',
+    route: 'runtime',
+    probe: 'runtime.export.svg',
+    tier: 'extended',
+    configField: null,
+    op: null,
+    syntax: {
+      callSelectors: [
+        {
+          call: 'exportAsync',
+          option: 'format',
+          literals: ['SVG', 'SVG_STRING'],
+        },
+        { call: 'export', option: 'type', literals: ['svg'] },
+      ],
+    },
+    async: true,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }),
+    note: 'serializer export through the neutral export port',
+  },
+  {
+    method: 'node.export.pdf',
+    route: 'runtime',
+    probe: 'runtime.export.pdf',
+    tier: 'extended',
+    configField: null,
+    op: null,
+    syntax: {
+      callSelectors: [
+        { call: 'exportAsync', option: 'format', literals: ['PDF'] },
+        { call: 'export', option: 'type', literals: ['pdf'] },
+      ],
+    },
+    async: true,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }),
+    targetKinds: ['slice'],
+    note: 'Slice document-region PDF export through the neutral export port; ordinary node PDF remains unavailable',
+  },
+  {
+    method: 'node.strokeDash',
+    route: 'operation',
+    tier: 'extended',
+    configField: null,
+    op: 'set-strokes',
+    syntax: { writes: ['strokes'], config: ['strokes'] },
+    async: false,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'degrade' }),
+    note: 'carried by the shared stroke replacement operation',
+  },
+  {
+    method: 'node.perSideStroke',
+    route: 'operation',
+    tier: 'extended',
+    configField: null,
+    op: 'set-strokes',
+    syntax: { writes: ['strokes'], config: ['strokes'] },
+    async: false,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'degrade' }),
+    note: 'per-side stroke width via the shared stroke replacement operation; figma strokeTop/Right/Bottom/LeftWeight + crystal per-side weight map, penpot has one strokeWidth so it collapses to the max side with a loud degrade',
+  },
+  {
+    method: 'node.group',
+    route: 'operation',
+    tier: 'core',
+    configField: null,
+    op: 'group',
+    syntax: { calls: ['group'] },
+    async: false,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }),
+  },
+  {
+    method: 'node.ungroup',
+    route: 'operation',
+    tier: 'core',
+    configField: null,
+    op: 'ungroup',
+    syntax: { calls: ['ungroup'] },
+    async: false,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }),
+  },
 
   // ---- Host-specific (raw only) ----
-  { method: 'node.constraints', route: 'operation', tier: 'host-specific', configField: 'constraints', op: 'set-constraints', syntax: { writes: ['constraints', 'constraintsHorizontal', 'constraintsVertical'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }), note: 'neutral per-axis constraints map losslessly' },
+  {
+    method: 'node.constraints',
+    route: 'operation',
+    tier: 'host-specific',
+    configField: 'constraints',
+    op: 'set-constraints',
+    syntax: {
+      writes: ['constraints', 'constraintsHorizontal', 'constraintsVertical'],
+    },
+    async: false,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }),
+    note: 'neutral per-axis constraints map losslessly',
+  },
   // TODO: Add boolean operations after the live-versus-destructive node model is approved.
-  { method: 'node.booleanOp', route: 'unavailable', tier: 'host-specific', configField: null, op: null, syntax: { calls: ['booleanOp'] }, async: false, hosts: U({ figma: 'unavailable', crystal: 'unavailable', penpot: 'unavailable' }) },
-  { method: 'node.autoLayoutGrid', route: 'operation', tier: 'host-specific', configField: 'layoutGrids', op: 'set-layout-grids', syntax: { calls: ['addGridLayout'], writes: ['layoutGrids', 'guides'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }), note: 'layout-grid overlay, not CSS-grid auto-layout' },
-  { method: 'node.variantProps', route: 'operation', tier: 'host-specific', configField: null, op: 'set-component-property', syntax: { calls: ['setProperties', 'setVariantProperty'], reads: ['variantProperties'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'unavailable' }), note: 'variant-axis values route through set-component-property; Penpot has no per-instance setter' },
-  { method: 'variables.createSet', route: 'operation', tier: 'host-specific', configField: null, op: 'create-variable-set', syntax: { calls: ['createVariableSet'] }, async: true, hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }), note: 'creation-only common slice; host allocates the persistent set identity' },
-  { method: 'variables.set', route: 'operation', tier: 'host-specific', configField: null, op: 'create-variable', syntax: { calls: ['createVariable'] }, async: true, hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }), note: 'creates a finite number or CSS-hex color in a set created earlier in the same action' },
-  { method: 'node.componentProperties', route: 'operation', tier: 'host-specific', configField: null, op: 'set-component-property', syntax: { calls: ['setProperties'], reads: ['componentProperties'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'unavailable' }), note: 'typed component properties route through set-component-property' },
+  {
+    method: 'node.booleanOp',
+    route: 'unavailable',
+    tier: 'host-specific',
+    configField: null,
+    op: null,
+    syntax: { calls: ['booleanOp'] },
+    async: false,
+    hosts: U({
+      figma: 'unavailable',
+      crystal: 'unavailable',
+      penpot: 'unavailable',
+    }),
+  },
+  {
+    method: 'node.autoLayoutGrid',
+    route: 'operation',
+    tier: 'host-specific',
+    configField: 'layoutGrids',
+    op: 'set-layout-grids',
+    syntax: { calls: ['addGridLayout'], writes: ['layoutGrids', 'guides'] },
+    async: false,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }),
+    note: 'layout-grid overlay, not CSS-grid auto-layout',
+  },
+  {
+    method: 'node.variantProps',
+    route: 'operation',
+    tier: 'host-specific',
+    configField: null,
+    op: 'set-component-property',
+    syntax: {
+      calls: ['setProperties', 'setVariantProperty'],
+      reads: ['variantProperties'],
+    },
+    async: false,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'unavailable' }),
+    note: 'variant-axis values route through set-component-property; Penpot has no per-instance setter',
+  },
+  {
+    method: 'variables.createSet',
+    route: 'operation',
+    tier: 'host-specific',
+    configField: null,
+    op: 'create-variable-set',
+    syntax: { calls: ['createVariableSet'] },
+    async: true,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }),
+    note: 'creation-only common slice; host allocates the persistent set identity',
+  },
+  {
+    method: 'variables.set',
+    route: 'operation',
+    tier: 'host-specific',
+    configField: null,
+    op: 'create-variable',
+    syntax: { calls: ['createVariable'] },
+    async: true,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }),
+    note: 'creates a finite number or CSS-hex color in a set created earlier in the same action',
+  },
+  {
+    method: 'node.componentProperties',
+    route: 'operation',
+    tier: 'host-specific',
+    configField: null,
+    op: 'set-component-property',
+    syntax: { calls: ['setProperties'], reads: ['componentProperties'] },
+    async: false,
+    hosts: H({ figma: 'map', crystal: 'map', penpot: 'unavailable' }),
+    note: 'typed component properties route through set-component-property',
+  },
 ] satisfies readonly CapabilityDescriptor[];
 
 export const CAPABILITIES: readonly CapabilityDescriptor[] = DESCRIPTORS;
@@ -203,10 +774,14 @@ export function targetKindsFor(
  * per-kind classification. Alias matches (e.g. `width` → `node.transform`) are
  * considered only after no primary `configField` matches.
  */
-export function descriptorForConfigField(field: string): CapabilityDescriptor | undefined {
+export function descriptorForConfigField(
+  field: string,
+): CapabilityDescriptor | undefined {
   return (
     CAPABILITIES.find((c) => c.configField === field) ??
-    CAPABILITIES.find((c) => c.route === 'operation' && c.configFieldAliases?.includes(field))
+    CAPABILITIES.find(
+      (c) => c.route === 'operation' && c.configFieldAliases?.includes(field),
+    )
   );
 }
 
@@ -221,21 +796,33 @@ export function configFields(): Set<string> {
   return fields;
 }
 
-export function assertRegistryTotal(entries: readonly CapabilityDescriptor[] = CAPABILITIES): void {
+export function assertRegistryTotal(
+  entries: readonly CapabilityDescriptor[] = CAPABILITIES,
+): void {
   const seen = new Set<string>();
   for (const e of entries) {
-    if (seen.has(e.method)) throw new Error(`duplicate capability method: ${e.method}`);
+    if (seen.has(e.method))
+      throw new Error(`duplicate capability method: ${e.method}`);
     seen.add(e.method);
     for (const h of HOST_IDS) {
-      if (e.hosts[h] === undefined) throw new Error(`capability ${e.method} missing host ${h}`);
+      if (e.hosts[h] === undefined)
+        throw new Error(`capability ${e.method} missing host ${h}`);
     }
     if (e.tier === 'core' && HOST_IDS.some((h) => e.hosts[h] !== 'map')) {
       throw new Error(`Core method ${e.method} must be "map" on all hosts`);
     }
-    if (e.route === 'unavailable' && HOST_IDS.some((h) => e.hosts[h] !== 'unavailable')) {
-      throw new Error(`Unavailable method ${e.method} must be "unavailable" on all hosts`);
+    if (
+      e.route === 'unavailable' &&
+      HOST_IDS.some((h) => e.hosts[h] !== 'unavailable')
+    ) {
+      throw new Error(
+        `Unavailable method ${e.method} must be "unavailable" on all hosts`,
+      );
     }
-    if (e.route === 'operation' && Object.values(e.syntax).every((names) => names?.length === 0)) {
+    if (
+      e.route === 'operation' &&
+      Object.values(e.syntax).every((names) => names?.length === 0)
+    ) {
       throw new Error(`Operation method ${e.method} must have analyzer syntax`);
     }
   }

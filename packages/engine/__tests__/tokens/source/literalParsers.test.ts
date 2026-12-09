@@ -19,7 +19,8 @@ describe('parseLiteral', () => {
   describe('color', () => {
     it('parses hex8', () => {
       expect(parseLiteral('#ff0000ff', 'color')).toEqual({
-        type: 'color', rgba: { r: 1, g: 0, b: 0, a: 1 },
+        type: 'color',
+        rgba: { r: 1, g: 0, b: 0, a: 1 },
       });
     });
 
@@ -30,11 +31,17 @@ describe('parseLiteral', () => {
 
   describe('boolean', () => {
     it('parses "true"', () => {
-      expect(parseLiteral('true', 'boolean')).toEqual({ type: 'boolean', value: true });
+      expect(parseLiteral('true', 'boolean')).toEqual({
+        type: 'boolean',
+        value: true,
+      });
     });
 
     it('parses "false" case-insensitive', () => {
-      expect(parseLiteral('FALSE', 'boolean')).toEqual({ type: 'boolean', value: false });
+      expect(parseLiteral('FALSE', 'boolean')).toEqual({
+        type: 'boolean',
+        value: false,
+      });
     });
 
     it('returns null for non-boolean string', () => {
@@ -45,18 +52,25 @@ describe('parseLiteral', () => {
   describe('keyword', () => {
     it('passes through', () => {
       expect(parseLiteral('Hello world', 'keyword')).toEqual({
-        type: 'string', value: 'Hello world',
+        type: 'string',
+        value: 'Hello world',
       });
     });
   });
 
   describe('fontWeight', () => {
     it('numeric', () => {
-      expect(parseLiteral('600', 'fontWeight')).toEqual({ type: 'fontWeight', value: 600 });
+      expect(parseLiteral('600', 'fontWeight')).toEqual({
+        type: 'fontWeight',
+        value: 600,
+      });
     });
 
     it('keyword case-insensitive', () => {
-      expect(parseLiteral('Bold', 'fontWeight')).toEqual({ type: 'fontWeight', value: 700 });
+      expect(parseLiteral('Bold', 'fontWeight')).toEqual({
+        type: 'fontWeight',
+        value: 700,
+      });
     });
   });
 });

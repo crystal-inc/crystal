@@ -436,7 +436,10 @@ function parseShape(
 /** Refuse a `.penpot` input over the size limit, before anything reads it. */
 export function assertPenpotInputSize(
   size: number,
-  limits: Pick<PenpotImportLimits, 'maxInputBytes'> = DEFAULT_PENPOT_IMPORT_LIMITS,
+  limits: Pick<
+    PenpotImportLimits,
+    'maxInputBytes'
+  > = DEFAULT_PENPOT_IMPORT_LIMITS,
 ): void {
   if (size > limits.maxInputBytes)
     throw budgetError('input-size limit exceeded');

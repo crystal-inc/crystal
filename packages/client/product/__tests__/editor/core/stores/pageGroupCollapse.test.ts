@@ -25,7 +25,6 @@ afterEach(() => {
 });
 
 describe('page group collapse store', () => {
-
   it('persists collapsed state under the active workspace', () => {
     usePageGroupCollapseStore.getState().setWorkspaceId('w1');
     usePageGroupCollapseStore.getState().setCollapsed('g1', true);

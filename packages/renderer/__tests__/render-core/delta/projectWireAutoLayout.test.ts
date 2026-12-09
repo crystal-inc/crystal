@@ -180,7 +180,11 @@ describe('projectWireAutoLayout', () => {
     graph.addNode(sibling, outer.id);
 
     const project = (ids: readonly string[]) => {
-      const projection = projectWireAutoLayout(inputs(graph, ids), graph, undefined);
+      const projection = projectWireAutoLayout(
+        inputs(graph, ids),
+        graph,
+        undefined,
+      );
       return {
         converged: projection.converged,
         passes: projection.passes,
@@ -192,12 +196,27 @@ describe('projectWireAutoLayout', () => {
         ),
       };
     };
-    const outerFirst = project([outer.id, plain.id, inner.id, content.id, sibling.id]);
-    const innerFirst = project([inner.id, content.id, outer.id, plain.id, sibling.id]);
+    const outerFirst = project([
+      outer.id,
+      plain.id,
+      inner.id,
+      content.id,
+      sibling.id,
+    ]);
+    const innerFirst = project([
+      inner.id,
+      content.id,
+      outer.id,
+      plain.id,
+      sibling.id,
+    ]);
     expect(outerFirst.converged).toBe(true);
     expect(outerFirst.passes).toBe(2);
     expect(innerFirst).toEqual(outerFirst);
-    expect(outerFirst.boxes.get(inner.id)).toMatchObject({ width: 33, height: 20 });
+    expect(outerFirst.boxes.get(inner.id)).toMatchObject({
+      width: 33,
+      height: 20,
+    });
   });
 });
 

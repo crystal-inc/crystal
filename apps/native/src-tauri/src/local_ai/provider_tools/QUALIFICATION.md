@@ -25,10 +25,10 @@ and live authenticated sessions were not exercised.
 
 Qualified on 2026-10-07 from the official [rust-v0.161.0 release](https://github.com/openai/codex/releases/tag/rust-v0.161.0). The installer selects `codex-package-<target>-apple-darwin.tar.gz`, preserving the vendor's layout version 1. The former single-CLI archives omitted `codex-code-mode-host` and caused real canvas tool calls to fail before reaching Crystal.
 
-| macOS target | Archive bytes | Full payload bytes | CLI bytes | Archive SHA-256 | CLI SHA-256 |
-| --- | ---: | ---: | ---: | --- | --- |
-| aarch64 | 131,714,490 | 336,603,987 | 245,096,256 | `f0feee8537daf8dd6b4e0a36e764549ad14afdbb419d8775aeab9feb20182313` | `12ac11d2c7eee27cfae34393986d7b7c9ed0dea537cb749831cdd7033893e6de` |
-| x86_64 | 142,998,426 | 360,481,103 | 264,404,976 | `53f7c9081ab83684a3d4fb35dbc4b05d3ebb204beb2eab000626c15f0b15e738` | `f8866e40ddf59530511b0a7b44008ec662c1ee78302ec9c78ada2110f9c11b41` |
+| macOS target | Archive bytes | Full payload bytes |   CLI bytes | Archive SHA-256                                                    | CLI SHA-256                                                        |
+| ------------ | ------------: | -----------------: | ----------: | ------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| aarch64      |   131,714,490 |        336,603,987 | 245,096,256 | `f0feee8537daf8dd6b4e0a36e764549ad14afdbb419d8775aeab9feb20182313` | `12ac11d2c7eee27cfae34393986d7b7c9ed0dea537cb749831cdd7033893e6de` |
+| x86_64       |   142,998,426 |        360,481,103 | 264,404,976 | `53f7c9081ab83684a3d4fb35dbc4b05d3ebb204beb2eab000626c15f0b15e738` | `f8866e40ddf59530511b0a7b44008ec662c1ee78302ec9c78ada2110f9c11b41` |
 
 Each archive has 42 regular files and 10 directories: CLI, code-mode host, `rg`, packaged zsh, voice host, voice libraries/plugins, runtime manifests, notices and licenses. All are extracted; links, traversal, duplicate entries and excessive expansion are rejected. Required programs and package version/target/layout must match. Every file's digest, size and executable permission are recorded against the immutable archive digest and rechecked before readiness and helper binding. All Mach-O code, required programs and dynamic libraries independently pass strict OpenAI Developer ID verification (`2DC432GLL2`). No executable is resigned or stripped of quarantine. The upstream voice `runtime.json` has an executable permission bit but is data, so signature selection uses code format rather than that permission alone.
 
@@ -45,7 +45,6 @@ CRYSTAL_CODEX_PACKAGE_FIXTURES=/path/to/archives cargo test --lib local_ai::prov
 ```
 
 Routine native regressions cover complete extraction and all-resource integrity, missing required programs, unsafe archives and expansion bounds, legacy selection migration/restart, richer catalog metadata, owned-path symlinks and conservative package cleanup. Agent loop, dynamic tool bridge, prompts, authentication and Claude installation semantics are unchanged. Live authenticated canvas inference and physical Intel remain separate qualification evidence.
-
 
 # Claude Code 2.1.289 qualification
 
@@ -73,10 +72,10 @@ their captured binary and environment, including Codex process recovery. There
 is no app restart or polling timer. A signed future Crystal update may prefetch
 its catalog without selecting those tools in the current application process.
 
-| macOS target | Download and executable bytes | SHA-256 |
-| --- | ---: | --- |
-| aarch64 | 229,616,464 | `03d66745e3bb69ec727d66023696f3820bc0a00a8a5ba725eb6706d0c67cbe69` |
-| x86_64 | 238,082,176 | `358aa0e31666c48b2340ad9fa4003436105086ca12e1ecd4c5266d18598c2f7f` |
+| macOS target | Download and executable bytes | SHA-256                                                            |
+| ------------ | ----------------------------: | ------------------------------------------------------------------ |
+| aarch64      |                   229,616,464 | `03d66745e3bb69ec727d66023696f3820bc0a00a8a5ba725eb6706d0c67cbe69` |
+| x86_64       |                   238,082,176 | `358aa0e31666c48b2340ad9fa4003436105086ca12e1ecd4c5266d18598c2f7f` |
 
 Both binaries passed strict Apple Developer ID verification with `anchor apple generic and certificate leaf[subject.OU] = "Q6L2SF6YDW"` (Anthropic) and returned `2.1.289 (Claude Code)` under `--version` with empty temporary HOME and Claude configuration/storage directories. x86_64 ran through Rosetta, not physical Intel hardware. No credentials, login or inference were used for qualification. The manual real-artifact smoke checks installed each host-architecture provider through a local HTTP source and observed its version through the helper's absolute binary path, with updater flags enforced. Each run included a corrupt installation of the other provider: the corrupt provider's connector reports integrity failure, the helper receives its non-executable installation directory, and the healthy provider remains usable.
 
@@ -124,22 +123,20 @@ its executable. Higher system ancestors remain unrestricted, including macOS's
 legitimate `/var` symlink. This closes an inherited helper-startup invariant found
 by the parent review; it does not alter credentials or the private helper.
 
-
 ## Startup credential adoption (ticket 06)
 
 Live-account login, inference, refresh, real credential-store access and installed-app checks remain deferred by the user-approved 2026-10-04 amendment. Later isolated fixtures use synthetic credentials and a disposable test Keychain only. The following describes implemented production paths and synthetic boundary evidence, not live qualification.
 
-| Variant | Production behavior | Current evidence / limitation |
-| --- | --- | --- |
-| Codex 0.160 regular file subscription | Uses the original credential file through the isolated credential-only link; no rotating-token copy. Account + user claims and selected method bind execution and recovery. | Pinned source's writer truncates through the link. Synthetic startup, token-refresh identity and changed-account recovery checks pass. Official 0.160.0/0.160.1 reader/writer probes used local mock routing/refresh; 0.160.1 Connect also verified ordinary CLI recognition. Live-account refresh remains deferred. |
-| Codex regular file API | Sole API selection is automatic. Explicit `auth_mode` controls stale mixed fields; subscription is preferred when both candidates are usable in the provider's store. | Fake app-server validates selected mode. Static API-key fingerprint is conservative identity; changing a key invalidates continuation. |
-| Codex keyring-only / unsupported auth mode | Falls back to Connect using the default file store. | Keyring namespace is tied to canonical `CODEX_HOME`; safe isolated reuse is not established, and tokens are never cloned into another namespace. |
-| Claude 2.1.289 file / Keychain subscription | Uses the existing secure-storage namespace with isolated config/history and provider-owned refresh. Stable account metadata is checked before each new invocation. | Synthetic namespace/status/identity fixtures pass. The secure-storage override is undocumented; real Keychain permission/refresh behavior is unverified and remains a release qualification checkpoint. |
-| Claude default direct API store | Uses the default macOS API Keychain entry first, with the vendor config-file fallback. A valid subscription takes precedence; explicit API connection captures the shared key and validates it before invocation. | An isolated test Keychain and official 2.1.289/2.1.290 readers verified supplied-key interoperability, metadata preservation and subscription precedence. Auth helpers, cloud gateways and environment-only credentials are unsupported. |
-| Missing / unreadable / denied or locked diagnostics | Missing login and unavailable storage remain separate outcomes; unsupported variants use Connect in the default credential store. | Real file-kind failures and synthetic diagnostic handling; locked Keychain qualification remains deferred. Provider-suppressed access errors cannot be inferred from a signed-out JSON response alone. |
+| Variant                                             | Production behavior                                                                                                                                                                                               | Current evidence / limitation                                                                                                                                                                                                                                                                                        |
+| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Codex 0.160 regular file subscription               | Uses the original credential file through the isolated credential-only link; no rotating-token copy. Account + user claims and selected method bind execution and recovery.                                       | Pinned source's writer truncates through the link. Synthetic startup, token-refresh identity and changed-account recovery checks pass. Official 0.160.0/0.160.1 reader/writer probes used local mock routing/refresh; 0.160.1 Connect also verified ordinary CLI recognition. Live-account refresh remains deferred. |
+| Codex regular file API                              | Sole API selection is automatic. Explicit `auth_mode` controls stale mixed fields; subscription is preferred when both candidates are usable in the provider's store.                                             | Fake app-server validates selected mode. Static API-key fingerprint is conservative identity; changing a key invalidates continuation.                                                                                                                                                                               |
+| Codex keyring-only / unsupported auth mode          | Falls back to Connect using the default file store.                                                                                                                                                               | Keyring namespace is tied to canonical `CODEX_HOME`; safe isolated reuse is not established, and tokens are never cloned into another namespace.                                                                                                                                                                     |
+| Claude 2.1.289 file / Keychain subscription         | Uses the existing secure-storage namespace with isolated config/history and provider-owned refresh. Stable account metadata is checked before each new invocation.                                                | Synthetic namespace/status/identity fixtures pass. The secure-storage override is undocumented; real Keychain permission/refresh behavior is unverified and remains a release qualification checkpoint.                                                                                                              |
+| Claude default direct API store                     | Uses the default macOS API Keychain entry first, with the vendor config-file fallback. A valid subscription takes precedence; explicit API connection captures the shared key and validates it before invocation. | An isolated test Keychain and official 2.1.289/2.1.290 readers verified supplied-key interoperability, metadata preservation and subscription precedence. Auth helpers, cloud gateways and environment-only credentials are unsupported.                                                                             |
+| Missing / unreadable / denied or locked diagnostics | Missing login and unavailable storage remain separate outcomes; unsupported variants use Connect in the default credential store.                                                                                 | Real file-kind failures and synthetic diagnostic handling; locked Keychain qualification remains deferred. Provider-suppressed access errors cannot be inferred from a signed-out JSON response alone.                                                                                                               |
 
 Startup arms the app/profile owner once. Native current-catalog readiness events wake pending discovery without forcing downloads deferred by disk admission. Principal rebinding replaces only the task executor, identities and receipts. New Crystal logins update the default credential store used by ordinary CLI installations. Login and inference both retain private configuration/history; only credentials are shared. Custom credential locations are not selected by the desktop launcher. Shared credential changes never select another account during a task; lease guards refuse a changed identity at new-process, continuation recovery and inference boundaries. External stores may still change while a provider process is in flight, and provider authentication failures are reported without automatic inference retry.
-
 
 ## Crystal update preparation (ticket 07, 2026-10-04)
 
@@ -187,10 +184,10 @@ remain deferred to the user's later checkpoint.
 
 This release was added to the bundled catalog and set as the required minimum. Anthropic's [versioned manifest](https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/claude-code-releases/2.1.299/manifest.json) passed detached GPG verification in an isolated temporary keyring with fingerprint `31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE`. Both official executables were downloaded and matched the manifest's full SHA-256 digests and sizes below. Strict Apple signature verification passed with Anthropic's team requirement `Q6L2SF6YDW`. Each returned `2.1.299 (Claude Code)` in an isolated temporary HOME and Claude configuration directory with updates disabled, without credentials or inference. x86_64 ran through Rosetta; its initial 60-second version probe timed out, and a repeat with a 90-second bound passed. The installation owner independently verifies bytes, signature and version before activation.
 
-| macOS target | Download and executable bytes | SHA-256 |
-| --- | ---: | --- |
-| aarch64 | 247,931,696 | `ba5ab7b8c195fa03ab8d5bf3915c76153b576a2c40e79a5c46e265e7ed9744b3` |
-| x86_64 | 257,765,072 | `099dcc53dabbbefabed8926dab25b0318775c175a7c87bb6ba6c54fde9f8ece2` |
+| macOS target | Download and executable bytes | SHA-256                                                            |
+| ------------ | ----------------------------: | ------------------------------------------------------------------ |
+| aarch64      |                   247,931,696 | `ba5ab7b8c195fa03ab8d5bf3915c76153b576a2c40e79a5c46e265e7ed9744b3` |
+| x86_64       |                   257,765,072 | `099dcc53dabbbefabed8926dab25b0318775c175a7c87bb6ba6c54fde9f8ece2` |
 
 This baseline includes Anthropic's [image resizing fix](https://code.claude.com/docs/en/errors#image-was-too-large) for images attached while an agent is working.
 

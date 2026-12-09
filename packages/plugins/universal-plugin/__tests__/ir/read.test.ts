@@ -27,7 +27,11 @@ const richRect: CrystalRichNode = {
   visible: true,
   locked: false,
   fills: [
-    { paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } }, opacity: 0.5, visible: true },
+    {
+      paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
+      opacity: 0.5,
+      visible: true,
+    },
     {
       paint: {
         type: 'linear-gradient',
@@ -41,9 +45,26 @@ const richRect: CrystalRichNode = {
       visible: true,
     },
   ],
-  strokes: [{ paint: { type: 'solid', color: { r: 0, g: 0, b: 1, a: 1 } }, width: 2, position: 'inside', opacity: 1, visible: true }],
+  strokes: [
+    {
+      paint: { type: 'solid', color: { r: 0, g: 0, b: 1, a: 1 } },
+      width: 2,
+      position: 'inside',
+      opacity: 1,
+      visible: true,
+    },
+  ],
   cornerRadius: { topLeft: 1, topRight: 2, bottomRight: 3, bottomLeft: 4 },
-  effects: [{ type: 'dropShadow', visible: true, color: { r: 0, g: 0, b: 0, a: 0.5 }, offset: { x: 2, y: 3 }, radius: 4, spread: 1 }],
+  effects: [
+    {
+      type: 'dropShadow',
+      visible: true,
+      color: { r: 0, g: 0, b: 0, a: 0.5 },
+      offset: { x: 2, y: 3 },
+      radius: 4,
+      spread: 1,
+    },
+  ],
   blendMode: 'multiply',
   parentId: 'frame1',
   childrenIds: ['c1', 'c2'],
@@ -60,12 +81,23 @@ describe('RichNodeSnapshot — host → neutral round-trip via the crystal adapt
     if (rich === null) throw new Error('expected a rich snapshot');
 
     // scalar superset
-    expect(rich).toMatchObject({ id: 'r1', kind: 'rect', x: 10, width: 100, name: 'Card' });
+    expect(rich).toMatchObject({
+      id: 'r1',
+      kind: 'rect',
+      x: 10,
+      width: 100,
+      name: 'Card',
+    });
 
     // fills — solid carries its folded opacity; linear-gradient reads back angle + stops
-    expect(rich.fills[0]).toMatchObject({ type: 'solid', color: '#ff0000', opacity: 0.5 });
+    expect(rich.fills[0]).toMatchObject({
+      type: 'solid',
+      color: '#ff0000',
+      opacity: 0.5,
+    });
     const grad = rich.fills[1]!;
-    if (grad.type !== 'linear-gradient') throw new Error('expected a linear-gradient fill');
+    if (grad.type !== 'linear-gradient')
+      throw new Error('expected a linear-gradient fill');
     expect(grad.angle).toBe(90);
     expect(grad.stops).toEqual([
       { color: '#000000', position: 0 },
@@ -73,26 +105,49 @@ describe('RichNodeSnapshot — host → neutral round-trip via the crystal adapt
     ]);
 
     // strokes — solid stroke reads color/width/align/opacity
-    expect(rich.strokes).toEqual([{ color: '#0000ff', width: 2, align: 'inside', opacity: 1 }]);
+    expect(rich.strokes).toEqual([
+      { color: '#0000ff', width: 2, align: 'inside', opacity: 1 },
+    ]);
 
     // per-corner radius → neutral [tl, tr, br, bl] tuple
     expect(rich.cornerRadius).toEqual([1, 2, 3, 4]);
 
     // effect — drop shadow with an alpha color folds to #rrggbbaa
     expect(rich.effects).toEqual([
-      { type: 'dropShadow', visible: true, color: '#00000080', offset: { x: 2, y: 3 }, radius: 4, spread: 1 },
+      {
+        type: 'dropShadow',
+        visible: true,
+        color: '#00000080',
+        offset: { x: 2, y: 3 },
+        radius: 4,
+        spread: 1,
+      },
     ]);
 
     // blend + hierarchy
     expect(rich.blendMode).toBe('multiply');
     expect(String(rich.parentId)).toBe('frame1');
     expect(rich.childrenIds.map(String)).toEqual(['c1', 'c2']);
-    expect(rich.renderedBounds).toEqual({ x: 10, y: 20, width: 100, height: 40 });
+    expect(rich.renderedBounds).toEqual({
+      x: 10,
+      y: 20,
+      width: 100,
+      height: 40,
+    });
   });
 
   it('carries text characters on a text node', async () => {
     const fake = createFakeCrystal();
-    fake.seedRich({ ...richRect, id: 't1', type: 'text', fills: [], strokes: [], childrenIds: [], parentId: null, characters: 'hello' });
+    fake.seedRich({
+      ...richRect,
+      id: 't1',
+      type: 'text',
+      fills: [],
+      strokes: [],
+      childrenIds: [],
+      parentId: null,
+      characters: 'hello',
+    });
     const adapter = crystalAdapter(fake.surface);
 
     const rich = await adapter.getNodeRich!(nodeId('t1'));
@@ -103,7 +158,15 @@ describe('RichNodeSnapshot — host → neutral round-trip via the crystal adapt
   it('findAll returns the whole tree and honours a neutral filter', async () => {
     const fake = createFakeCrystal();
     fake.seedRich(richRect);
-    fake.seedRich({ ...richRect, id: 'e1', type: 'ellipse', name: 'Dot', fills: [], strokes: [], childrenIds: [] });
+    fake.seedRich({
+      ...richRect,
+      id: 'e1',
+      type: 'ellipse',
+      name: 'Dot',
+      fills: [],
+      strokes: [],
+      childrenIds: [],
+    });
     const adapter = crystalAdapter(fake.surface);
 
     const all = await adapter.findAll!();
@@ -120,7 +183,9 @@ describe('RichNodeSnapshot — host → neutral round-trip via the crystal adapt
     fake.setPageRoot('r1');
     const adapter = crystalAdapter(fake.surface);
 
-    expect((await adapter.getSelectionRich!()).map((n) => String(n.id))).toEqual(['r1']);
+    expect(
+      (await adapter.getSelectionRich!()).map((n) => String(n.id)),
+    ).toEqual(['r1']);
     expect(String((await adapter.getPageRoot!())?.id)).toBe('r1');
     expect(await adapter.getNodeRich!(nodeId('missing'))).toBeNull();
   });
@@ -132,7 +197,11 @@ describe('RichNodeSnapshot — host → neutral round-trip via the crystal adapt
       id: 'bad',
       strokes: [
         {
-          paint: { type: 'linear-gradient', angle: 0, stops: [{ position: 0, color: { r: 0, g: 0, b: 0, a: 1 } }] },
+          paint: {
+            type: 'linear-gradient',
+            angle: 0,
+            stops: [{ position: 0, color: { r: 0, g: 0, b: 0, a: 1 } }],
+          },
           width: 1,
           position: 'center',
           opacity: 1,
@@ -142,6 +211,8 @@ describe('RichNodeSnapshot — host → neutral round-trip via the crystal adapt
     });
     const adapter = crystalAdapter(fake.surface);
 
-    await expect(adapter.getNodeRich!(nodeId('bad'))).rejects.toBeInstanceOf(Unavailable);
+    await expect(adapter.getNodeRich!(nodeId('bad'))).rejects.toBeInstanceOf(
+      Unavailable,
+    );
   });
 });

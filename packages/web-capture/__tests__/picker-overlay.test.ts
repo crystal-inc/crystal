@@ -17,7 +17,10 @@ const attachShadow = Element.prototype.attachShadow;
 const rects = new Map<Element, Partial<DOMRect>>();
 const live: Picker[] = [];
 
-const PILL: Partial<DOMRect> & { width: number; height: number } = { width: 150, height: 28 };
+const PILL: Partial<DOMRect> & { width: number; height: number } = {
+  width: 150,
+  height: 28,
+};
 const INK = /#111318|rgb\(17, 19, 24\)/i;
 const WHITE = /#fff\b|#ffffff|rgb\(255, 255, 255\)|white/i;
 
@@ -61,7 +64,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function setup(rect: Partial<DOMRect> = { x: 100, y: 100, width: 200, height: 50 }) {
+function setup(
+  rect: Partial<DOMRect> = { x: 100, y: 100, width: 200, height: 50 },
+) {
   document.body.innerHTML = `<main><button id="b"><span id="s">Go</span></button></main>`;
   const messages: PickerMessage[] = [];
   const picker = createPicker((m) => messages.push(m));
@@ -71,25 +76,43 @@ function setup(rect: Partial<DOMRect> = { x: 100, y: 100, width: 200, height: 50
   return { picker, messages, span };
 }
 const click = (el: Element) =>
-  el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true }));
-const move = (el: Element) => el.dispatchEvent(new MouseEvent('pointermove', { bubbles: true }));
+  el.dispatchEvent(
+    new MouseEvent('click', {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+    }),
+  );
+const move = (el: Element) =>
+  el.dispatchEvent(new MouseEvent('pointermove', { bubbles: true }));
 const root = () => roots.at(-1)!;
 /** Each target's FILL (the box over its border box), the label and the pill. */
 const parts = () => {
   const [hover, selected, label, pill] = [...root().children] as HTMLElement[];
-  const fill = (layer: HTMLElement) => layer.querySelector<HTMLElement>('[data-part="box"]')!;
-  return { hover: fill(hover!), selected: fill(selected!), label: label!, pill: pill! };
+  const fill = (layer: HTMLElement) =>
+    layer.querySelector<HTMLElement>('[data-part="box"]')!;
+  return {
+    hover: fill(hover!),
+    selected: fill(selected!),
+    label: label!,
+    pill: pill!,
+  };
 };
 const button = (name: string) =>
   [...root().querySelectorAll('button')].find(
     (b) => b.textContent === name || b.getAttribute('aria-label') === name,
   )!;
 
-const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+const frame = () =>
+  new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 const key = (k: string) =>
-  window.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+  window.dispatchEvent(
+    new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }),
+  );
 const piece = (box: HTMLElement, part: 'padding' | 'content' | 'edge') =>
-  box.closest('[data-kind]')!.querySelector<HTMLElement>(`[data-part="${part}"]`)!;
+  box
+    .closest('[data-kind]')!
+    .querySelector<HTMLElement>(`[data-part="${part}"]`)!;
 /** The app's `--accent` violet, which the target is painted in. */
 const ACCENT = /rgba?\(124, ?91, ?245/;
 /** The alpha of an `rgba(124, 91, 245, a)` accent tint. */
@@ -165,16 +188,28 @@ describe('picker overlay', () => {
     picker.setPicking(true);
     click(span);
     const { selected } = parts();
-    expect([selected.style.left, selected.style.top, selected.style.width, selected.style.height])
-      .toEqual(['100px', '100px', '200px', '50px']);
+    expect([
+      selected.style.left,
+      selected.style.top,
+      selected.style.width,
+      selected.style.height,
+    ]).toEqual(['100px', '100px', '200px', '50px']);
     // Horizontal radii, then vertical; a percentage resolves against the box's own sides.
-    expect(selected.style.borderRadius).toBe('12px 0px 100px 0px / 12px 0px 25px 0px');
+    expect(selected.style.borderRadius).toBe(
+      '12px 0px 100px 0px / 12px 0px 25px 0px',
+    );
     expect(selected.style.clipPath).toBe('inset(1px round 4px)');
     const content = piece(selected, 'content');
-    expect([content.style.left, content.style.top, content.style.width, content.style.height])
-      .toEqual(['22px', '12px', '156px', '26px']);
+    expect([
+      content.style.left,
+      content.style.top,
+      content.style.width,
+      content.style.height,
+    ]).toEqual(['22px', '12px', '156px', '26px']);
     // The content box's corners are the border box's minus the band.
-    expect(content.style.borderRadius).toBe('0px 0px 78px 0px / 0px 0px 13px 0px');
+    expect(content.style.borderRadius).toBe(
+      '0px 0px 78px 0px / 0px 0px 13px 0px',
+    );
     const band = piece(selected, 'padding');
     expect(band.style.display).toBe('block');
     expect(band.style.backgroundColor).toMatch(ACCENT);
@@ -183,7 +218,9 @@ describe('picker overlay', () => {
       accentAlpha(band.style.backgroundColor) * 1.5,
     );
     expect(band.style.clipPath).toContain('evenodd');
-    expect(band.style.clipPath).toContain('22px 12px, 22px 38px, 178px 38px, 178px 12px');
+    expect(band.style.clipPath).toContain(
+      '22px 12px, 22px 38px, 178px 38px, 178px 12px',
+    );
   });
 
   it('draws no band for an element without padding or border, and skips an SVG clip reference', () => {
@@ -195,7 +232,10 @@ describe('picker overlay', () => {
     expect(piece(selected, 'padding').style.display).toBe('none');
     expect(selected.style.clipPath).toBe('');
     const content = piece(selected, 'content');
-    expect([content.style.width, content.style.height]).toEqual(['200px', '50px']);
+    expect([content.style.width, content.style.height]).toEqual([
+      '200px',
+      '50px',
+    ]);
   });
 
   it('tells hover from the selection: a lighter wash and a fainter edge', async () => {
@@ -333,10 +373,16 @@ describe('picker overlay', () => {
     click(span);
     key('ArrowUp');
     const { selected, label } = parts();
-    expect([selected.style.left, selected.style.width]).toEqual(['100px', '120px']);
+    expect([selected.style.left, selected.style.width]).toEqual([
+      '100px',
+      '120px',
+    ]);
     expect(label.textContent).toBe('button · “Go” · 120×40');
     key('ArrowDown');
-    expect([selected.style.left, selected.style.width]).toEqual(['110px', '40px']);
+    expect([selected.style.left, selected.style.width]).toEqual([
+      '110px',
+      '40px',
+    ]);
     expect(label.textContent).toBe('span · text “Go” · 40×20');
   });
 
@@ -349,12 +395,17 @@ describe('picker overlay', () => {
     const bubbled = vi.fn();
     document.addEventListener('click', bubbled);
     button('Insert').click();
-    button('Copy').dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+    button('Copy').dispatchEvent(
+      new MouseEvent('click', { bubbles: true, composed: true }),
+    );
     document.removeEventListener('click', bubbled);
     expect(messages.length).toBe(before);
     expect(bubbled).not.toHaveBeenCalled();
     // The selection is still the span: a click on the pill is never a page pick.
-    expect(messages.at(-1)).toMatchObject({ type: 'selection', selection: { tag: 'span' } });
+    expect(messages.at(-1)).toMatchObject({
+      type: 'selection',
+      selection: { tag: 'span' },
+    });
   });
 
   it('shows the busy spinner until both the action and editor release their holds', () => {
@@ -408,11 +459,19 @@ describe('picker overlay', () => {
 });
 
 /** The containers a target's paint is nested in, outermost first, below its kind's layer. */
-const clipsOf = (kind: 'hover' | 'selected') =>
-  [...root().querySelectorAll<HTMLElement>(`[data-kind="${kind}"] [data-part="clip"]`)];
+const clipsOf = (kind: 'hover' | 'selected') => [
+  ...root().querySelectorAll<HTMLElement>(
+    `[data-kind="${kind}"] [data-part="clip"]`,
+  ),
+];
 const fillOf = (kind: 'hover' | 'selected') =>
   root().querySelector<HTMLElement>(`[data-kind="${kind}"] [data-part="box"]`)!;
-const box = (el: HTMLElement) => [el.style.left, el.style.top, el.style.width, el.style.height];
+const box = (el: HTMLElement) => [
+  el.style.left,
+  el.style.top,
+  el.style.width,
+  el.style.height,
+];
 
 describe('picker overlay: the painted area', () => {
   /** A rounded card that clips a square background laid absolutely over it (crystal.design's hero). */
@@ -469,13 +528,24 @@ describe('picker overlay: the painted area', () => {
   });
 
   it('lets an absolute element escape a non-positioned clipping ancestor', () => {
-    card('overflow:hidden;border-top-left-radius:24px;border-top-right-radius:24px;border-bottom-right-radius:24px;border-bottom-left-radius:24px', 'position:absolute;inset:-14px');
+    card(
+      'overflow:hidden;border-top-left-radius:24px;border-top-right-radius:24px;border-bottom-right-radius:24px;border-bottom-left-radius:24px',
+      'position:absolute;inset:-14px',
+    );
     expect(clipsOf('selected')).toHaveLength(0);
-    expect(box(fillOf('selected'))).toEqual(['90px', '190px', '420px', '320px']);
+    expect(box(fillOf('selected'))).toEqual([
+      '90px',
+      '190px',
+      '420px',
+      '320px',
+    ]);
   });
 
   it('lets a fixed element escape every clipping ancestor but a transformed one', () => {
-    const escaped = card('position:relative;overflow:hidden;border-top-left-radius:24px;border-top-right-radius:24px;border-bottom-right-radius:24px;border-bottom-left-radius:24px', 'position:fixed;inset:0');
+    const escaped = card(
+      'position:relative;overflow:hidden;border-top-left-radius:24px;border-top-right-radius:24px;border-bottom-right-radius:24px;border-bottom-left-radius:24px',
+      'position:fixed;inset:0',
+    );
     expect(clipsOf('selected')).toHaveLength(0);
     escaped.picker.setPicking(false);
     escaped.picker.clearSelection();
@@ -492,9 +562,24 @@ describe('picker overlay: the painted area', () => {
     live.push(picker);
     document.getElementById('outer')!.style.cssText = 'overflow:hidden';
     document.getElementById('inner')!.style.cssText = 'overflow:clip';
-    rects.set(document.getElementById('outer')!, { x: 0, y: 0, width: 500, height: 500 });
-    rects.set(document.getElementById('inner')!, { x: 10, y: 10, width: 300, height: 100 });
-    rects.set(document.getElementById('t')!, { x: 20, y: 20, width: 400, height: 40 });
+    rects.set(document.getElementById('outer')!, {
+      x: 0,
+      y: 0,
+      width: 500,
+      height: 500,
+    });
+    rects.set(document.getElementById('inner')!, {
+      x: 10,
+      y: 10,
+      width: 300,
+      height: 100,
+    });
+    rects.set(document.getElementById('t')!, {
+      x: 20,
+      y: 20,
+      width: 400,
+      height: 40,
+    });
     picker.setPicking(true);
     click(document.getElementById('t')!);
     const clips = clipsOf('selected');
@@ -512,7 +597,9 @@ describe('picker overlay: the painted area', () => {
     picker.setPicking(true);
     click(span);
     expect(fillOf('selected').style.clipPath).toBe('circle(40%)');
-    const edge = root().querySelector<HTMLElement>('[data-kind="selected"] [data-part="edge"]')!;
+    const edge = root().querySelector<HTMLElement>(
+      '[data-kind="selected"] [data-part="edge"]',
+    )!;
     expect(edge.closest('[style*="clip-path"]')).toBeNull();
     expect(edge.style.boxShadow).toMatch(WHITE);
   });
@@ -536,7 +623,7 @@ describe('picker overlay: the label', () => {
     expect(parts().label.textContent).toBe('div · group of 2 · 320×200');
   });
 
-  it('reads a large container\'s text without laying it out or flattening all of it', () => {
+  it("reads a large container's text without laying it out or flattening all of it", () => {
     document.body.innerHTML = '<p id="t"></p>';
     const target = document.getElementById('t')!;
     target.append('Pricing for teams', document.createElement('b'));
@@ -545,8 +632,14 @@ describe('picker overlay: the label', () => {
     for (let index = 0; index < 2_000; index++) target.append(` word${index}`);
     // jsdom has no layout: a rendered-text read would be the real engine's full layout pass.
     const innerText = vi.fn(() => '');
-    Object.defineProperty(HTMLElement.prototype, 'innerText', { get: innerText, configurable: true });
-    const textContent = Object.getOwnPropertyDescriptor(Node.prototype, 'textContent')!;
+    Object.defineProperty(HTMLElement.prototype, 'innerText', {
+      get: innerText,
+      configurable: true,
+    });
+    const textContent = Object.getOwnPropertyDescriptor(
+      Node.prototype,
+      'textContent',
+    )!;
     const wholeReads = vi.fn();
     Object.defineProperty(Node.prototype, 'textContent', {
       ...textContent,
@@ -559,7 +652,9 @@ describe('picker overlay: the label', () => {
       expect(describeElement(target).name).toBe(
         'Pricing for teams word0 word1 word2 word3'.slice(0, 40),
       );
-      expect(elementHint(target, 1024, 320)).toBe('text “Pricing for teams word0 wor…”');
+      expect(elementHint(target, 1024, 320)).toBe(
+        'text “Pricing for teams word0 wor…”',
+      );
       expect(innerText).not.toHaveBeenCalled();
       expect(wholeReads).not.toHaveBeenCalled();
     } finally {

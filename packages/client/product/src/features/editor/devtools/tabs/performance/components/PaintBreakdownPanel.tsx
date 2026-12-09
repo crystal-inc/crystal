@@ -15,7 +15,13 @@ import {
  * recorded NDJSON frame (`snapshot.paint`) for AI / offline analysis — this is the
  * on-click UI view. Empty (all-zero) frames say "nothing painted" (a pure pan/blit).
  */
-export function PaintBreakdownPanel({ frame, onClose }: { frame: ProfilerFrame; onClose: () => void }) {
+export function PaintBreakdownPanel({
+  frame,
+  onClose,
+}: {
+  frame: ProfilerFrame;
+  onClose: () => void;
+}) {
   const s = frame.snapshot;
   const summary: PaintBreakdownSummary = summarizePaintBreakdown([s]);
   const renderMs = renderCostUs(s) / 1000;
@@ -23,31 +29,44 @@ export function PaintBreakdownPanel({ frame, onClose }: { frame: ProfilerFrame; 
   const empty = summary.totalShapes === 0 && summary.totalOps === 0;
   return (
     <section
-      aria-label="Paint breakdown"
-      className="mt-2 rounded border border-border bg-black/30 p-2 text-caption"
+      aria-label='Paint breakdown'
+      className='mt-2 rounded border border-border bg-black/30 p-2 text-caption'
     >
-      <div className="mb-1 flex items-center justify-between">
-        <span className="font-semibold text-foreground">paint breakdown (selected frame)</span>
+      <div className='mb-1 flex items-center justify-between'>
+        <span className='font-semibold text-foreground'>
+          paint breakdown (selected frame)
+        </span>
         <button
-          type="button"
-          aria-label="Close paint breakdown"
-          className="text-foreground-muted hover:text-foreground"
+          type='button'
+          aria-label='Close paint breakdown'
+          className='text-foreground-muted hover:text-foreground'
           onClick={onClose}
         >
           ✕
         </button>
       </div>
-      <div className="mb-1 text-foreground-muted">
-        render {renderMs.toFixed(2)}ms · tile_paint {tilePaintMs.toFixed(2)}ms · walk{' '}
-        {s.paintWalkNodes} nodes · {summary.totalShapes} shapes / {summary.totalOps} ops
+      <div className='mb-1 text-foreground-muted'>
+        render {renderMs.toFixed(2)}ms · tile_paint {tilePaintMs.toFixed(2)}ms ·
+        walk {s.paintWalkNodes} nodes · {summary.totalShapes} shapes /{' '}
+        {summary.totalOps} ops
       </div>
       <PassSplit s={s} />
       {empty ? (
-        <div className="text-foreground-muted">nothing painted this frame (pure pan / blit)</div>
+        <div className='text-foreground-muted'>
+          nothing painted this frame (pure pan / blit)
+        </div>
       ) : (
-        <div className="grid grid-cols-2 gap-x-3">
-          <PaintColumn title="shapes (kind)" rows={summary.kinds} total={summary.totalShapes} />
-          <PaintColumn title="draws (op)" rows={summary.ops} total={summary.totalOps} />
+        <div className='grid grid-cols-2 gap-x-3'>
+          <PaintColumn
+            title='shapes (kind)'
+            rows={summary.kinds}
+            total={summary.totalShapes}
+          />
+          <PaintColumn
+            title='draws (op)'
+            rows={summary.ops}
+            total={summary.totalOps}
+          />
         </div>
       )}
     </section>
@@ -78,20 +97,28 @@ function PassSplit({ s }: { s: ProfilerFrame['snapshot'] }) {
   const residual = Math.max(0, s.totalFrameUs - sum);
   const shown = passes.filter(([, us]) => us >= 100); // ≥0.1ms — hide noise
   return (
-    <div className="mb-1">
-      <div className="mb-0.5 font-semibold text-foreground-muted">passes (µs)</div>
-      <ul className="grid grid-cols-2 gap-x-3 space-y-px">
+    <div className='mb-1'>
+      <div className='mb-0.5 font-semibold text-foreground-muted'>
+        passes (µs)
+      </div>
+      <ul className='grid grid-cols-2 gap-x-3 space-y-px'>
         {shown.map(([label, us]) => (
-          <li key={label} className="flex items-baseline justify-between gap-2">
-            <span className="text-foreground-muted">{label}</span>
-            <span className="tabular-nums text-foreground">{us}</span>
+          <li key={label} className='flex items-baseline justify-between gap-2'>
+            <span className='text-foreground-muted'>{label}</span>
+            <span className='tabular-nums text-foreground'>{us}</span>
           </li>
         ))}
-        <li className="flex items-baseline justify-between gap-2">
-          <span className={residual > 5000 ? 'font-semibold text-red-400' : 'text-foreground-muted'}>
+        <li className='flex items-baseline justify-between gap-2'>
+          <span
+            className={
+              residual > 5000
+                ? 'font-semibold text-red-400'
+                : 'text-foreground-muted'
+            }
+          >
             unattributed
           </span>
-          <span className="tabular-nums text-foreground">{residual}</span>
+          <span className='tabular-nums text-foreground'>{residual}</span>
         </li>
       </ul>
     </div>
@@ -110,16 +137,19 @@ function PaintColumn({
 }) {
   return (
     <div>
-      <div className="mb-0.5 flex items-baseline justify-between text-foreground-muted">
-        <span className="font-semibold">{title}</span>
-        <span className="tabular-nums">{total}</span>
+      <div className='mb-0.5 flex items-baseline justify-between text-foreground-muted'>
+        <span className='font-semibold'>{title}</span>
+        <span className='tabular-nums'>{total}</span>
       </div>
-      <ul className="space-y-px">
-        {rows.length === 0 && <li className="text-foreground-muted">—</li>}
+      <ul className='space-y-px'>
+        {rows.length === 0 && <li className='text-foreground-muted'>—</li>}
         {rows.map((r) => (
-          <li key={r.label} className="flex items-baseline justify-between gap-2">
-            <span className="text-foreground-muted">{r.label}</span>
-            <span className="tabular-nums text-foreground">{r.count}</span>
+          <li
+            key={r.label}
+            className='flex items-baseline justify-between gap-2'
+          >
+            <span className='text-foreground-muted'>{r.label}</span>
+            <span className='tabular-nums text-foreground'>{r.count}</span>
           </li>
         ))}
       </ul>

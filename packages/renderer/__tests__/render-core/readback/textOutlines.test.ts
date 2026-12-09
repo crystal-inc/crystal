@@ -38,15 +38,39 @@ function encode(
 describe('decodeTextOutlines', () => {
   it('reads every outline with its span, colour and bounds', () => {
     const bytes = encode(7, [
-      { paragraph: 0, span: 1, rgba: 0, bounds: [1, 2, 5, 10], d: 'M1 2L5 10Z' },
-      { paragraph: 2, span: 0, rgba: 0xff000080, bounds: [0, 8, 4, 9], d: 'M0 8H4V9H0Z' },
+      {
+        paragraph: 0,
+        span: 1,
+        rgba: 0,
+        bounds: [1, 2, 5, 10],
+        d: 'M1 2L5 10Z',
+      },
+      {
+        paragraph: 2,
+        span: 0,
+        rgba: 0xff000080,
+        bounds: [0, 8, 4, 9],
+        d: 'M0 8H4V9H0Z',
+      },
     ]);
 
     expect(decodeTextOutlines(bytes)).toEqual({
       revision: 7,
       outlines: [
-        { paragraph: 0, span: 1, rgba: null, bounds: { x: 1, y: 2, width: 4, height: 8 }, d: 'M1 2L5 10Z' },
-        { paragraph: 2, span: 0, rgba: 0xff000080, bounds: { x: 0, y: 8, width: 4, height: 1 }, d: 'M0 8H4V9H0Z' },
+        {
+          paragraph: 0,
+          span: 1,
+          rgba: null,
+          bounds: { x: 1, y: 2, width: 4, height: 8 },
+          d: 'M1 2L5 10Z',
+        },
+        {
+          paragraph: 2,
+          span: 0,
+          rgba: 0xff000080,
+          bounds: { x: 0, y: 8, width: 4, height: 1 },
+          d: 'M0 8H4V9H0Z',
+        },
       ],
     });
   });

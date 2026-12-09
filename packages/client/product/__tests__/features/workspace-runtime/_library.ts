@@ -51,7 +51,8 @@ export function localLibraryFixture(
     publishMigration: async (input) => {
       const prior = receipts.get(input.operationId);
       if (prior) return prior;
-      if (input.expectedSequence !== String(sequence)) throw new Error('MIGRATION_CONFLICT');
+      if (input.expectedSequence !== String(sequence))
+        throw new Error('MIGRATION_CONFLICT');
       return journal.append(input);
     },
     checkpoint: async () => {

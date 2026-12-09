@@ -47,21 +47,19 @@ it('restores native font coverage through the real registry and browser descript
       ),
     ),
   });
-  doc
-    .getPages()[0]!
-    .sceneGraph.addNode(
-      createNode(
-        'text',
-        {},
-        {
-          creationProperties: {
-            ...DEFAULT_TEXT_CREATION_PROPERTIES,
-            fontFamily: family,
-          },
-          content: { textContent: 'A' },
+  doc.getPages()[0]!.sceneGraph.addNode(
+    createNode(
+      'text',
+      {},
+      {
+        creationProperties: {
+          ...DEFAULT_TEXT_CREATION_PROPERTIES,
+          fontFamily: family,
         },
-      ),
-    );
+        content: { textContent: 'A' },
+      },
+    ),
+  );
   const owner = createLocalResourceOwner(doc, undefined, {
     prepareExisting: true,
   });

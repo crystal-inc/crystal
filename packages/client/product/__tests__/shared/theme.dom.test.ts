@@ -37,7 +37,6 @@ describe('App theme preference', () => {
     },
   );
 
-
   it('follows system changes only while System is selected', async () => {
     const { store, change } = await loadTheme();
     store.getState().setPreference('system');

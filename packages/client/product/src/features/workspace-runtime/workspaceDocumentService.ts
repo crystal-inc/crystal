@@ -206,8 +206,14 @@ export function createWorkspaceDocumentService(
         });
         bindReference(doc, ref);
         if (options.localAgent && captured.executeAgentDocument) {
-          const detach = localAgentDocuments.register(doc, options.localAgent, captured.executeAgentDocument);
-          doc.subscribeDestroyed(() => { void detach(); });
+          const detach = localAgentDocuments.register(
+            doc,
+            options.localAgent,
+            captured.executeAgentDocument,
+          );
+          doc.subscribeDestroyed(() => {
+            void detach();
+          });
         }
         return doc;
       },

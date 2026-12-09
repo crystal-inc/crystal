@@ -98,8 +98,12 @@ describe('zoom domain', () => {
     });
 
     it('clamps the target scale', () => {
-      expect(zoomViewportToPoint({ x: 0, y: 0, scale: 1 }, 0, 0, 9999).scale).toBe(MAX_ZOOM);
-      expect(zoomViewportToPoint({ x: 0, y: 0, scale: 1 }, 0, 0, 0.0001).scale).toBe(MIN_ZOOM);
+      expect(
+        zoomViewportToPoint({ x: 0, y: 0, scale: 1 }, 0, 0, 9999).scale,
+      ).toBe(MAX_ZOOM);
+      expect(
+        zoomViewportToPoint({ x: 0, y: 0, scale: 1 }, 0, 0, 0.0001).scale,
+      ).toBe(MIN_ZOOM);
     });
   });
 });

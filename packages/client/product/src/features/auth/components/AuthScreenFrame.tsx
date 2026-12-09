@@ -271,9 +271,17 @@ export function AuthTextField({
 }
 
 export function AuthAlert({ children }: { readonly children: ReactNode }) {
-  return <InlineNotice appearance='plain' severity='error'>{children}</InlineNotice>;
+  return (
+    <InlineNotice appearance='plain' severity='error'>
+      {children}
+    </InlineNotice>
+  );
 }
 
 export function AuthStatus({ children }: { readonly children: ReactNode }) {
-  return <InlineNotice appearance='plain' severity='info'>{children}</InlineNotice>;
+  return (
+    <InlineNotice appearance='plain' severity='info'>
+      {children}
+    </InlineNotice>
+  );
 }

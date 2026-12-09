@@ -45,7 +45,11 @@ export function BehaviorDescriptionField({
     onApply(next);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+    if (
+      event.key === 'Enter' &&
+      !event.shiftKey &&
+      !event.nativeEvent.isComposing
+    ) {
       event.preventDefault();
       apply();
     } else if (event.key === 'Escape') {
@@ -64,11 +68,17 @@ export function BehaviorDescriptionField({
 
   return (
     <Properties.Field>
-      <div ref={container} onBlur={onBlur} className='flex w-full flex-col gap-1'>
+      <div
+        ref={container}
+        onBlur={onBlur}
+        className='flex w-full flex-col gap-1'
+      >
         <textarea
           aria-label={label}
           aria-busy={running || undefined}
-          placeholder={editable ? 'Describe what it should do' : 'No description'}
+          placeholder={
+            editable ? 'Describe what it should do' : 'No description'
+          }
           value={value}
           readOnly={readOnly}
           maxLength={MAX_BEHAVIOR_DESCRIPTION_LENGTH}

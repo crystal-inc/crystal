@@ -18,9 +18,27 @@ describe('file image types', () => {
       { name: 'icon', mime: SVG_MIME, svg: true, image: true, raster: false },
       { name: 'icon.svg', mime: '', svg: true, image: false, raster: false },
       { name: 'icon.SVG', mime: '', svg: true, image: false, raster: false },
-      { name: 'photo.png', mime: 'image/png', svg: false, image: true, raster: true },
-      { name: 'photo.jpg', mime: 'image/jpeg', svg: false, image: true, raster: true },
-      { name: 'photo.webp', mime: 'image/webp', svg: false, image: true, raster: true },
+      {
+        name: 'photo.png',
+        mime: 'image/png',
+        svg: false,
+        image: true,
+        raster: true,
+      },
+      {
+        name: 'photo.jpg',
+        mime: 'image/jpeg',
+        svg: false,
+        image: true,
+        raster: true,
+      },
+      {
+        name: 'photo.webp',
+        mime: 'image/webp',
+        svg: false,
+        image: true,
+        raster: true,
+      },
     ];
 
     for (const { name, mime, svg, image, raster } of cases) {
@@ -52,7 +70,9 @@ describe('looksLikeSvgMarkup', () => {
   it('accepts XML declaration before the root', () => {
     // Inkscape / Illustrator default save format.
     expect(looksLikeSvgMarkup('<?xml version="1.0"?><svg/>')).toBe(true);
-    expect(looksLikeSvgMarkup('<?xml version="1.0" encoding="UTF-8"?>\n<svg/>')).toBe(true);
+    expect(
+      looksLikeSvgMarkup('<?xml version="1.0" encoding="UTF-8"?>\n<svg/>'),
+    ).toBe(true);
   });
 
   it('accepts a DOCTYPE with or without an XML declaration', () => {

@@ -136,7 +136,9 @@ export class CaptureFailedError extends Error {
  */
 export class CaptureControlChangedPageError extends CaptureFailedError {
   constructor() {
-    super('capture failed: a scroll control changed content outside its component');
+    super(
+      'capture failed: a scroll control changed content outside its component',
+    );
     this.name = 'CaptureControlChangedPageError';
   }
 }

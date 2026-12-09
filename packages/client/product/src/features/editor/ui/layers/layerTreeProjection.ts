@@ -192,15 +192,17 @@ export class LayerTreeProjector {
     )
       this.invalidateAll();
     let nonPositionVersion = this.graph.getNonPositionVersion();
-    const stopGraph = this.graph.subscribeAll((dirtyIds: ReadonlySet<string>) => {
-      const complete = this.graph.hasCompleteShadowProjection();
-      const next = this.graph.getNonPositionVersion();
-      if (complete && next === nonPositionVersion) return;
-      nonPositionVersion = next;
-      if (complete) this.invalidateNodes(dirtyIds);
-      else this.invalidateAll();
-      notify();
-    });
+    const stopGraph = this.graph.subscribeAll(
+      (dirtyIds: ReadonlySet<string>) => {
+        const complete = this.graph.hasCompleteShadowProjection();
+        const next = this.graph.getNonPositionVersion();
+        if (complete && next === nonPositionVersion) return;
+        nonPositionVersion = next;
+        if (complete) this.invalidateNodes(dirtyIds);
+        else this.invalidateAll();
+        notify();
+      },
+    );
     const stopIndex = components.subscribeComponentIndex((change) => {
       const ids: string[] = [];
       for (const address of components.affectedInstances(change))
@@ -393,8 +395,7 @@ export class LayerTreeProjector {
       components: this.components,
       instanceId: node.id,
     });
-    const tree =
-      resolution.status === 'resolved' ? resolution.tree : undefined;
+    const tree = resolution.status === 'resolved' ? resolution.tree : undefined;
     const projection: InstanceProjection = {
       node,
       tree,
@@ -411,7 +412,11 @@ export class LayerTreeProjector {
     depth: number,
   ): void {
     const stack: LogicalPending[] = [];
-    const push = (occurrenceKey: number, path: InstanceLayerKeyPath, at: number) => {
+    const push = (
+      occurrenceKey: number,
+      path: InstanceLayerKeyPath,
+      at: number,
+    ) => {
       for (const layer of groups.get(occurrenceKey) ?? []) {
         // The engine emits an occurrence only for a source with a logical layer id.
         stack.push({

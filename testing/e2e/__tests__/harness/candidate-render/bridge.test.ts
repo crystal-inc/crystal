@@ -196,7 +196,9 @@ describe('frontier render bridge status parser', () => {
       const artifact = candidate.artifact as Record<string, unknown>;
       const renderer = artifact.renderer as Record<string, unknown>;
       mutation(artifact, renderer);
-      assert.throws(() => parseCandidateRenderStatus(JSON.stringify(candidate)));
+      assert.throws(() =>
+        parseCandidateRenderStatus(JSON.stringify(candidate)),
+      );
     }
   });
 
@@ -256,7 +258,9 @@ describe('frontier render bridge status parser', () => {
     ]) {
       const candidate = structuredClone(failed);
       (candidate.errors[0] as { failure: unknown }).failure = failure;
-      assert.throws(() => parseCandidateRenderStatus(JSON.stringify(candidate)));
+      assert.throws(() =>
+        parseCandidateRenderStatus(JSON.stringify(candidate)),
+      );
     }
   });
 });

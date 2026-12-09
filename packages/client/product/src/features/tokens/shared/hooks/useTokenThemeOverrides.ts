@@ -1,6 +1,9 @@
 import { useCallback, useMemo } from 'react';
 import { useSceneNode } from '@/features/editor/core/stores/scene';
-import { useTokenThemeGroups, useTokenThemes } from '@/features/editor/core/tokens';
+import {
+  useTokenThemeGroups,
+  useTokenThemes,
+} from '@/features/editor/core/tokens';
 import type { TokenTheme, TokenThemeGroup } from '@repo/engine/tokens';
 import { setNodeTokenThemeOverride } from '@repo/workspace';
 import { useScenePageId } from '@/features/editor/core/hooks';
@@ -20,7 +23,9 @@ interface TokenThemeOverridesResult {
  * available themeGroups/themes and a setter.
  * Subscribes per-node via `useSceneNode` for surgical re-renders.
  */
-export function useTokenThemeOverrides(nodeId: string): TokenThemeOverridesResult {
+export function useTokenThemeOverrides(
+  nodeId: string,
+): TokenThemeOverridesResult {
   const doc = useWorkspaceDoc();
   const pageId = useScenePageId();
   const node = useSceneNode(nodeId);
@@ -32,23 +37,27 @@ export function useTokenThemeOverrides(nodeId: string): TokenThemeOverridesResul
     [node],
   );
 
-  const setOverride = useCallback((groupId: string, themeId: string | null) => {
-    if (!pageId) return;
-    void runWorkspaceAction(doc, 'Set node theme', (mutation) => {
-      const result = setNodeTokenThemeOverride(
-        doc,
-        mutation,
-        {
-          pageId,
-          sceneTarget: { kind: 'node', nodeId },
-          groupId,
-          themeId,
-        },
-        TOKEN_GEOMETRY_PROPAGATION,
-      );
-      if (!result.ok) throw new Error(`Theme override failed: ${result.reason}`);
-    });
-  }, [doc, nodeId, pageId]);
+  const setOverride = useCallback(
+    (groupId: string, themeId: string | null) => {
+      if (!pageId) return;
+      void runWorkspaceAction(doc, 'Set node theme', (mutation) => {
+        const result = setNodeTokenThemeOverride(
+          doc,
+          mutation,
+          {
+            pageId,
+            sceneTarget: { kind: 'node', nodeId },
+            groupId,
+            themeId,
+          },
+          TOKEN_GEOMETRY_PROPAGATION,
+        );
+        if (!result.ok)
+          throw new Error(`Theme override failed: ${result.reason}`);
+      });
+    },
+    [doc, nodeId, pageId],
+  );
 
   return { overrides, themeGroups, themes, setOverride };
 }

@@ -29,7 +29,10 @@ const asset = (...bytes: number[]): WorkspacePreviewAsset => ({
 async function withRepository(
   factory: WorkspacePreviewRepositoryContractHarnessFactory,
   scope: string,
-  run: (catalog: WorkspaceCatalog, previews: WorkspacePreviewRepository) => Promise<void>,
+  run: (
+    catalog: WorkspaceCatalog,
+    previews: WorkspacePreviewRepository,
+  ) => Promise<void>,
 ): Promise<void> {
   const harness = await factory(scope);
   const catalog = await harness.open();
@@ -61,7 +64,6 @@ async function createWorkspace(
   });
   return projectId;
 }
-
 
 /**
  * Every workspace lives in a project, so a placement needs one. A case gets its
@@ -118,7 +120,11 @@ async function commit(
     leaseMs: 100,
   });
   if (!lease) throw new Error('Expected a preview generation lease');
-  const manifest = await previews.commitGeneration({ lease, asset: bytes, at: at + 1 });
+  const manifest = await previews.commitGeneration({
+    lease,
+    asset: bytes,
+    at: at + 1,
+  });
   if (!manifest) throw new Error('Expected preview generation to commit');
   return manifest;
 }
@@ -128,146 +134,163 @@ export function defineWorkspacePreviewRepositoryContract(
 ): void {
   describe('WorkspacePreviewRepository adapter contract', () => {
     it('keeps last-good bytes through repeated, superseded and failed preview generations', async () => {
-      await withRepository(factory, 'preview-revisions', async (catalog, previews) => {
-        const id = workspaceId('preview-revisions');
-        await createWorkspace(catalog, id);
-        const fresh = await commit(previews, id, 'revision-0', 1, asset(7));
-        await expect(markStale(previews, id, 'revision-0', 3)).resolves.toMatchObject({
-          status: 'fresh',
-          renderedRevision: 'revision-0',
-          reference: fresh.reference,
-        });
-        expect(await markStale(previews, id, 'revision-1', 3)).toMatchObject({
-          targetRevision: 'revision-1',
-          renderedRevision: 'revision-0',
-          reference: fresh.reference,
-          status: 'stale',
-        });
-        const first = await previews.beginGeneration({
-          workspaceId: id,
-          sourceRevision: 'revision-1',
-          firstPageId: 'first-page',
-          at: 4,
-          leaseMs: 20,
-        });
-        if (!first) throw new Error('Expected the first lease');
+      await withRepository(
+        factory,
+        'preview-revisions',
+        async (catalog, previews) => {
+          const id = workspaceId('preview-revisions');
+          await createWorkspace(catalog, id);
+          const fresh = await commit(previews, id, 'revision-0', 1, asset(7));
+          await expect(
+            markStale(previews, id, 'revision-0', 3),
+          ).resolves.toMatchObject({
+            status: 'fresh',
+            renderedRevision: 'revision-0',
+            reference: fresh.reference,
+          });
+          expect(await markStale(previews, id, 'revision-1', 3)).toMatchObject({
+            targetRevision: 'revision-1',
+            renderedRevision: 'revision-0',
+            reference: fresh.reference,
+            status: 'stale',
+          });
+          const first = await previews.beginGeneration({
+            workspaceId: id,
+            sourceRevision: 'revision-1',
+            firstPageId: 'first-page',
+            at: 4,
+            leaseMs: 20,
+          });
+          if (!first) throw new Error('Expected the first lease');
 
-        await markStale(previews, id, 'revision-2', 5);
-        await expect(
-          previews.commitGeneration({ lease: first, asset: asset(9), at: 6 }),
-        ).resolves.toBeNull();
-        await expect(previews.getManifest(id, 6)).resolves.toMatchObject({
-          targetRevision: 'revision-2',
-          renderedRevision: 'revision-0',
-          reference: fresh.reference,
-          status: 'stale',
-        });
-        await expect(previews.readAsset(fresh.reference!)).resolves.toEqual(asset(7));
+          await markStale(previews, id, 'revision-2', 5);
+          await expect(
+            previews.commitGeneration({ lease: first, asset: asset(9), at: 6 }),
+          ).resolves.toBeNull();
+          await expect(previews.getManifest(id, 6)).resolves.toMatchObject({
+            targetRevision: 'revision-2',
+            renderedRevision: 'revision-0',
+            reference: fresh.reference,
+            status: 'stale',
+          });
+          await expect(previews.readAsset(fresh.reference!)).resolves.toEqual(
+            asset(7),
+          );
 
-        const second = await previews.beginGeneration({
-          workspaceId: id,
-          sourceRevision: 'revision-2',
-          firstPageId: 'first-page',
-          at: 7,
-          leaseMs: 20,
-        });
-        if (!second) throw new Error('Expected the newer lease');
-        await expect(previews.failGeneration({ lease: second, at: 8 })).resolves.toMatchObject({
-          reference: fresh.reference,
-          renderedRevision: 'revision-0',
-          status: 'failed',
-        });
-        await expect(previews.readAsset(fresh.reference!)).resolves.toEqual(asset(7));
-      });
+          const second = await previews.beginGeneration({
+            workspaceId: id,
+            sourceRevision: 'revision-2',
+            firstPageId: 'first-page',
+            at: 7,
+            leaseMs: 20,
+          });
+          if (!second) throw new Error('Expected the newer lease');
+          await expect(
+            previews.failGeneration({ lease: second, at: 8 }),
+          ).resolves.toMatchObject({
+            reference: fresh.reference,
+            renderedRevision: 'revision-0',
+            status: 'failed',
+          });
+          await expect(previews.readAsset(fresh.reference!)).resolves.toEqual(
+            asset(7),
+          );
+        },
+      );
     });
 
     it('hides every legacy or mismatched appearance until repaired', async () => {
-      await withRepository(factory, 'appearance-repairs', async (catalog, previews) => {
-        for (const [scope, previousVersion, rendererVersion] of [
-          ['legacy background', '3', '4:dark'],
-          ['light to dark', '4:light', '4:dark'],
-          ['dark to light', '4:dark', '4:light'],
-        ] as const) {
-          const id = workspaceId(`preview-appearance-${scope}`);
-          await createWorkspace(catalog, id);
-          const target = {
-            workspaceId: id,
-            sourceRevision: 'revision',
-            firstPageId: 'first-page',
-            preset: 'workspace-card-v1' as const,
-            width: 960,
-            height: 600,
-          };
-          await previews.markStale({
-            ...target,
-            rendererVersion: previousVersion,
-            at: 1,
-          });
-          const previousLease = await previews.beginGeneration({
-            ...target,
-            at: 2,
-            leaseMs: 100,
-          });
-          if (!previousLease) throw new Error('Expected a preview lease');
-          const previous = await previews.commitGeneration({
-            lease: previousLease,
-            asset: asset(255),
-            at: 3,
-          });
-          if (!previous?.reference)
-            throw new Error('Expected a preview reference');
+      await withRepository(
+        factory,
+        'appearance-repairs',
+        async (catalog, previews) => {
+          for (const [scope, previousVersion, rendererVersion] of [
+            ['legacy background', '3', '4:dark'],
+            ['light to dark', '4:light', '4:dark'],
+            ['dark to light', '4:dark', '4:light'],
+          ] as const) {
+            const id = workspaceId(`preview-appearance-${scope}`);
+            await createWorkspace(catalog, id);
+            const target = {
+              workspaceId: id,
+              sourceRevision: 'revision',
+              firstPageId: 'first-page',
+              preset: 'workspace-card-v1' as const,
+              width: 960,
+              height: 600,
+            };
+            await previews.markStale({
+              ...target,
+              rendererVersion: previousVersion,
+              at: 1,
+            });
+            const previousLease = await previews.beginGeneration({
+              ...target,
+              at: 2,
+              leaseMs: 100,
+            });
+            if (!previousLease) throw new Error('Expected a preview lease');
+            const previous = await previews.commitGeneration({
+              lease: previousLease,
+              asset: asset(255),
+              at: 3,
+            });
+            if (!previous?.reference)
+              throw new Error('Expected a preview reference');
 
-          const stale = await previews.markStale({
-            ...target,
-            rendererVersion,
-            at: 4,
-          });
-          expect(stale).toMatchObject({
-            rendererVersion,
-            renderedRevision: 'revision',
-            generatedAt: 3,
-            reference: null,
-            status: 'stale',
-          });
-          await expect(
-            previews.readAsset(previous.reference),
-          ).resolves.toBeNull();
+            const stale = await previews.markStale({
+              ...target,
+              rendererVersion,
+              at: 4,
+            });
+            expect(stale).toMatchObject({
+              rendererVersion,
+              renderedRevision: 'revision',
+              generatedAt: 3,
+              reference: null,
+              status: 'stale',
+            });
+            await expect(
+              previews.readAsset(previous.reference),
+            ).resolves.toBeNull();
 
-          const lease = await previews.beginGeneration({
-            ...target,
-            at: 5,
-            leaseMs: 100,
-          });
-          if (!lease) throw new Error('Expected an appearance repair lease');
-          await expect(previews.getManifest(id, 5)).resolves.toMatchObject({
-            reference: null,
-            status: 'generating',
-          });
-          await expect(
-            previews.failGeneration({ lease, at: 6 }),
-          ).resolves.toMatchObject({
-            reference: null,
-            status: 'failed',
-          });
+            const lease = await previews.beginGeneration({
+              ...target,
+              at: 5,
+              leaseMs: 100,
+            });
+            if (!lease) throw new Error('Expected an appearance repair lease');
+            await expect(previews.getManifest(id, 5)).resolves.toMatchObject({
+              reference: null,
+              status: 'generating',
+            });
+            await expect(
+              previews.failGeneration({ lease, at: 6 }),
+            ).resolves.toMatchObject({
+              reference: null,
+              status: 'failed',
+            });
 
-          const retry = await previews.beginGeneration({
-            ...target,
-            at: 7,
-            leaseMs: 100,
-          });
-          if (!retry) throw new Error('Expected a repair retry lease');
-          const fresh = await previews.commitGeneration({
-            lease: retry,
-            asset: asset(36),
-            at: 8,
-          });
-          expect(fresh).toMatchObject({ rendererVersion, status: 'fresh' });
-          if (!fresh?.reference) throw new Error('Expected the matching preview');
-          await expect(previews.readAsset(fresh.reference)).resolves.toEqual(
-            asset(36),
-          );
-        }
-      });
+            const retry = await previews.beginGeneration({
+              ...target,
+              at: 7,
+              leaseMs: 100,
+            });
+            if (!retry) throw new Error('Expected a repair retry lease');
+            const fresh = await previews.commitGeneration({
+              lease: retry,
+              asset: asset(36),
+              at: 8,
+            });
+            expect(fresh).toMatchObject({ rendererVersion, status: 'fresh' });
+            if (!fresh?.reference)
+              throw new Error('Expected the matching preview');
+            await expect(previews.readAsset(fresh.reference)).resolves.toEqual(
+              asset(36),
+            );
+          }
+        },
+      );
     });
 
     it('keeps one live lease through repeated notifications and replaces it only at expiry', async () => {
@@ -329,36 +352,66 @@ export function defineWorkspacePreviewRepositoryContract(
           firstPageId: 'first-page',
           leaseMs: 10,
         };
-        const initial = await previews.beginGeneration({ ...initialRequest, at: 2 });
-        if (!initial) throw new Error('Expected the first lease of an unrendered workspace');
+        const initial = await previews.beginGeneration({
+          ...initialRequest,
+          at: 2,
+        });
+        if (!initial)
+          throw new Error(
+            'Expected the first lease of an unrendered workspace',
+          );
         const repeatedRequest = { ...initialRequest, at: 3 };
-        await expect(previews.beginGeneration(repeatedRequest)).resolves.toBeNull();
-        await expect(markStale(previews, withoutPreview, 'initial', 3)).resolves.toMatchObject({
+        await expect(
+          previews.beginGeneration(repeatedRequest),
+        ).resolves.toBeNull();
+        await expect(
+          markStale(previews, withoutPreview, 'initial', 3),
+        ).resolves.toMatchObject({
           status: 'generating',
           lease: initial,
           reference: null,
         });
-        await expect(previews.beginGeneration(repeatedRequest)).resolves.toBeNull();
+        await expect(
+          previews.beginGeneration(repeatedRequest),
+        ).resolves.toBeNull();
       });
     });
 
     it('publishes a matching asset and updates the summary projection only on commit', async () => {
-      await withRepository(factory, 'commit-projection', async (catalog, previews) => {
-        const id = workspaceId('preview-commit-projection');
-        const projectId = await createWorkspace(catalog, id);
-        const team = await catalog.getCurrentTeam();
-        if (!team) throw new Error('Fixture requires a bootstrapped team');
-        await markStale(previews, id, 'revision', 1);
-        const before = await catalog.listWorkspaces({ kind: 'project', teamId: team.id, projectId });
-        expect(before[0]?.thumbnail).toBeNull();
-        const fresh = await commit(previews, id, 'revision-2', 3, asset(4, 5, 6));
-        const bytes = await previews.readAsset(fresh.reference!);
-        const after = await catalog.listWorkspaces({ kind: 'project', teamId: team.id, projectId });
+      await withRepository(
+        factory,
+        'commit-projection',
+        async (catalog, previews) => {
+          const id = workspaceId('preview-commit-projection');
+          const projectId = await createWorkspace(catalog, id);
+          const team = await catalog.getCurrentTeam();
+          if (!team) throw new Error('Fixture requires a bootstrapped team');
+          await markStale(previews, id, 'revision', 1);
+          const before = await catalog.listWorkspaces({
+            kind: 'project',
+            teamId: team.id,
+            projectId,
+          });
+          expect(before[0]?.thumbnail).toBeNull();
+          const fresh = await commit(
+            previews,
+            id,
+            'revision-2',
+            3,
+            asset(4, 5, 6),
+          );
+          const bytes = await previews.readAsset(fresh.reference!);
+          const after = await catalog.listWorkspaces({
+            kind: 'project',
+            teamId: team.id,
+            projectId,
+          });
 
-        expect(fresh.reference).toBeTruthy();
-        expect(bytes).toEqual(asset(4, 5, 6));
-        expect(after[0]?.thumbnail).toBe(fresh.reference);
-      });
+          expect(fresh.reference).toBeTruthy();
+          expect(bytes).toEqual(asset(4, 5, 6));
+          expect(after[0]?.thumbnail).toBe(fresh.reference);
+        },
+      );
     });
   });
 }

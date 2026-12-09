@@ -1,8 +1,8 @@
-import { writeFileSync } from "node:fs";
+import { writeFileSync } from 'node:fs';
 
 export const EMBEDDED_SESSION_MARKER_ENV =
-  "CRYSTAL_TEST_LIVE_MACOS_EMBEDDED_SESSION_MARKER";
-export const EMBEDDED_SESSION_MARKER_CONTENT = "embedded-session-started\n";
+  'CRYSTAL_TEST_LIVE_MACOS_EMBEDDED_SESSION_MARKER';
+export const EMBEDDED_SESSION_MARKER_CONTENT = 'embedded-session-started\n';
 
 type MarkerEnvironment = Readonly<Record<string, string | undefined>>;
 
@@ -16,7 +16,7 @@ export function writeEmbeddedSessionMarker(
     );
   }
   writeFileSync(markerPath, EMBEDDED_SESSION_MARKER_CONTENT, {
-    encoding: "utf8",
-    flag: "wx",
+    encoding: 'utf8',
+    flag: 'wx',
   });
 }

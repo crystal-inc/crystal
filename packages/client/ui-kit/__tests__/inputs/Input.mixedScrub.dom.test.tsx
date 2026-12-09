@@ -24,7 +24,7 @@ function renderField(mixed: boolean, onChange: (v: number) => void) {
     <Input.Provider value={0} mixed={mixed} onChange={onChange}>
       <Input.Root>
         <Input.DragLabel>X</Input.DragLabel>
-        <Input.Value aria-label="X" />
+        <Input.Value aria-label='X' />
       </Input.Root>
     </Input.Provider>,
   );
@@ -39,11 +39,19 @@ function scrubBy(label: HTMLElement, movementX: number) {
 
 describe('<Input mixed> scrub', () => {
   beforeEach(() => {
-    HTMLElement.prototype.requestPointerLock = vi.fn(async function (this: HTMLElement) {
-      Object.defineProperty(document, 'pointerLockElement', { configurable: true, value: this });
+    HTMLElement.prototype.requestPointerLock = vi.fn(async function (
+      this: HTMLElement,
+    ) {
+      Object.defineProperty(document, 'pointerLockElement', {
+        configurable: true,
+        value: this,
+      });
     });
     Document.prototype.exitPointerLock = vi.fn(() => {
-      Object.defineProperty(document, 'pointerLockElement', { configurable: true, value: null });
+      Object.defineProperty(document, 'pointerLockElement', {
+        configurable: true,
+        value: null,
+      });
     });
   });
   afterEach(cleanup);

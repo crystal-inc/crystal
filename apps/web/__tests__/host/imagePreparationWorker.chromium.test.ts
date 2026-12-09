@@ -20,7 +20,6 @@ import type { PreparedSummary } from './_imagePreparationWorkerPage';
 const APP = resolve(__dirname, '../..');
 const ENTRY = resolve(__dirname, '_imagePreparationWorkerPage.ts');
 
-
 const CONTENT_TYPES: Record<string, string> = {
   '.js': 'text/javascript',
   '.wasm': 'application/wasm',

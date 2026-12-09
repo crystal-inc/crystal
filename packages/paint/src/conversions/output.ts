@@ -12,7 +12,11 @@ export function rgbaToCss(rgba: RGBA): string {
 export function cssToRgb24(raw: string): number {
   const parsed = rgb(parse(raw));
   if (!parsed) return 0x000000;
-  return (round255(parsed.r ?? 0) << 16) | (round255(parsed.g ?? 0) << 8) | round255(parsed.b ?? 0);
+  return (
+    (round255(parsed.r ?? 0) << 16) |
+    (round255(parsed.g ?? 0) << 8) |
+    round255(parsed.b ?? 0)
+  );
 }
 
 /**

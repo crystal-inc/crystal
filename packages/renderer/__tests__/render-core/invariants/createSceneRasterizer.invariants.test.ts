@@ -590,10 +590,16 @@ it.prop([deadlineStageArb], { numRuns: 36 })(
     const overrun = (candidate: typeof stage) => {
       if (stage === candidate) clock = 6;
     };
-    const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(() => {
-      overrun('export');
-      return { ok: true, bytes: new Uint8Array([1]), report: { outcomes: [] } };
-    });
+    const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(
+      () => {
+        overrun('export');
+        return {
+          ok: true,
+          bytes: new Uint8Array([1]),
+          report: { outcomes: [] },
+        };
+      },
+    );
     const composePng = vi.fn(() => {
       overrun('compose');
       return {
@@ -963,16 +969,18 @@ it.prop(
   async (failureStage, rootIds, generatedIndex) => {
     const failedExport = generatedIndex % rootIds.length;
     let exportCount = 0;
-    const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(() => {
-      const current = exportCount++;
-      return failureStage === 'export' && current === failedExport
-        ? {
-            ok: false,
-            error: { kind: 'failed', detail: 'generated export failure' },
-            report: { outcomes: [] },
-          }
-        : { ok: true, bytes: new Uint8Array([1]), report: { outcomes: [] } };
-    });
+    const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(
+      () => {
+        const current = exportCount++;
+        return failureStage === 'export' && current === failedExport
+          ? {
+              ok: false,
+              error: { kind: 'failed', detail: 'generated export failure' },
+              report: { outcomes: [] },
+            }
+          : { ok: true, bytes: new Uint8Array([1]), report: { outcomes: [] } };
+      },
+    );
     const composePng = vi.fn(() => ({
       pngBytes: new Uint8Array([1]),
       width: 1,

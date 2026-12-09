@@ -13,13 +13,13 @@ Files like `CLAUDE.md`, `.cursor/rules/`, `.github/instructions/` are **symlinks
 
 ## Where to Edit
 
-| Generated file (DO NOT edit) | Source (edit here) |
-|---|---|
-| `CLAUDE.md`, `AGENTS.md`, `.cursorrules`, `.windsurfrules` | `.oneagent/instructions.md` |
-| `.claude/rules/`, `.cursor/rules/`, `.windsurf/rules/`, `.github/instructions/` | `.oneagent/rules/` |
-| `.claude/skills/`, `.cursor/skills/`, `.agents/skills/` | `.oneagent/skills/` |
-| `.claude/commands/` | `.oneagent/commands/` |
-| `.github/prompts/` | `.oneagent/skills/` |
+| Generated file (DO NOT edit)                                                    | Source (edit here)          |
+| ------------------------------------------------------------------------------- | --------------------------- |
+| `CLAUDE.md`, `AGENTS.md`, `.cursorrules`, `.windsurfrules`                      | `.oneagent/instructions.md` |
+| `.claude/rules/`, `.cursor/rules/`, `.windsurf/rules/`, `.github/instructions/` | `.oneagent/rules/`          |
+| `.claude/skills/`, `.cursor/skills/`, `.agents/skills/`                         | `.oneagent/skills/`         |
+| `.claude/commands/`                                                             | `.oneagent/commands/`       |
+| `.github/prompts/`                                                              | `.oneagent/skills/`         |
 
 After changes, run: `npx oneagent@latest generate`
 
@@ -47,15 +47,15 @@ This auto-imports the most recently modified instructions file and sets up oneag
 
 Always use `npx oneagent@latest` to run the latest version.
 
-| Command | Purpose |
-|---|---|
-| `npx oneagent@latest init` | Initialize oneagent (run once) |
-| `npx oneagent@latest init --yes` | Non-interactive init |
-| `npx oneagent@latest generate` | Sync rules and skills to all agent directories |
-| `npx oneagent@latest status` | Verify symlinks and generated files |
-| `npx oneagent@latest add <target>` | Add agent target (claude, cursor, windsurf, opencode, copilot) |
-| `npx oneagent@latest remove <target>` | Remove agent target |
-| `npx oneagent@latest targets` | Interactively manage configured agents |
+| Command                               | Purpose                                                        |
+| ------------------------------------- | -------------------------------------------------------------- |
+| `npx oneagent@latest init`            | Initialize oneagent (run once)                                 |
+| `npx oneagent@latest init --yes`      | Non-interactive init                                           |
+| `npx oneagent@latest generate`        | Sync rules and skills to all agent directories                 |
+| `npx oneagent@latest status`          | Verify symlinks and generated files                            |
+| `npx oneagent@latest add <target>`    | Add agent target (claude, cursor, windsurf, opencode, copilot) |
+| `npx oneagent@latest remove <target>` | Remove agent target                                            |
+| `npx oneagent@latest targets`         | Interactively manage configured agents                         |
 
 ## Exception: Agent-Specific Files
 

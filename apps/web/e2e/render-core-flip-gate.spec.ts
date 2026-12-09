@@ -30,7 +30,12 @@ interface LatencyStats {
 }
 
 interface FlipGateScorecard {
-  caret: { pass: boolean; firstFrameCorrect: boolean; stats: LatencyStats; gateMs: number };
+  caret: {
+    pass: boolean;
+    firstFrameCorrect: boolean;
+    stats: LatencyStats;
+    gateMs: number;
+  };
   gesture: { stats: LatencyStats };
   pacing: {
     pass: boolean;
@@ -52,7 +57,12 @@ interface FlipGateScorecard {
   ime: {
     pass: boolean;
     glyphCorrectnessAsserted: boolean;
-    paths: Array<{ path: string; pass: boolean; committed: string; expected: string }>;
+    paths: Array<{
+      path: string;
+      pass: boolean;
+      committed: string;
+      expected: string;
+    }>;
   };
   pass: boolean;
 }
@@ -78,7 +88,8 @@ async function openHarness(page: Page): Promise<void> {
   await renderCoreLoaded;
 
   await page.waitForFunction(
-    () => window.__FLIP_GATE__?.ready === true && !!window.__FLIP_GATE__.runGate,
+    () =>
+      window.__FLIP_GATE__?.ready === true && !!window.__FLIP_GATE__.runGate,
     null,
     { timeout: 120_000 },
   );
@@ -90,7 +101,10 @@ test.describe('render-core flip gate', () => {
   test('caret / pacing / IME axes pass', async ({ page }) => {
     await openHarness(page);
 
-    const card = await page.evaluate(() => window.__FLIP_GATE__!.runGate!(), undefined);
+    const card = await page.evaluate(
+      () => window.__FLIP_GATE__!.runGate!(),
+      undefined,
+    );
 
     // LIVE flip-readiness numbers — the committed record.
     console.log('\n=== render-core flip gate (LIVE) ===');
@@ -110,26 +124,43 @@ test.describe('render-core flip gate', () => {
     );
     console.log(
       `  ime (PIPELINE only; glyph-correctness NOT asserted): ` +
-        card.ime.paths.map((p) => `${p.path}:${p.pass ? 'OK' : 'FAIL'}(${p.committed || '∅'})`).join('  ') +
+        card.ime.paths
+          .map(
+            (p) => `${p.path}:${p.pass ? 'OK' : 'FAIL'}(${p.committed || '∅'})`,
+          )
+          .join('  ') +
         ` → ${card.ime.pass ? 'PASS' : 'FAIL'}`,
     );
 
     // AXIS 2 — caret latency. p95 < 20ms AND first-frame correct.
-    expect(card.caret.stats.count, 'caret latency samples recorded').toBeGreaterThan(0);
+    expect(
+      card.caret.stats.count,
+      'caret latency samples recorded',
+    ).toBeGreaterThan(0);
     expect(card.caret.stats.p95, 'caret p95 < 20ms').toBeLessThan(20);
-    expect(card.caret.firstFrameCorrect, 'caret first-frame correct').toBe(true);
+    expect(card.caret.firstFrameCorrect, 'caret first-frame correct').toBe(
+      true,
+    );
     expect(card.caret.pass).toBe(true);
 
     // AXIS 4 — frame-pacing. ≥95% on-time, idle 0, plus the B#7 ceilings.
-    expect(card.pacing.stats.pacedFrames, 'paced frames recorded').toBeGreaterThan(0);
-    expect(card.pacing.stats.onTimeRatio, 'pacing ≥95% on-time').toBeGreaterThanOrEqual(0.95);
+    expect(
+      card.pacing.stats.pacedFrames,
+      'paced frames recorded',
+    ).toBeGreaterThan(0);
+    expect(
+      card.pacing.stats.onTimeRatio,
+      'pacing ≥95% on-time',
+    ).toBeGreaterThanOrEqual(0.95);
     expect(card.pacing.idleFrames, 'idle window produced 0 frames').toBe(0);
-    expect(card.pacing.stats.partialRatio, 'Partial ratio under ceiling').toBeLessThanOrEqual(
-      card.pacing.partialRatioCeiling,
-    );
-    expect(card.pacing.stats.maxPartialDeltaMs, 'no perceptibly-long Partial frame').toBeLessThan(
-      card.pacing.partialMaxDeltaGateMs,
-    );
+    expect(
+      card.pacing.stats.partialRatio,
+      'Partial ratio under ceiling',
+    ).toBeLessThanOrEqual(card.pacing.partialRatioCeiling);
+    expect(
+      card.pacing.stats.maxPartialDeltaMs,
+      'no perceptibly-long Partial frame',
+    ).toBeLessThan(card.pacing.partialMaxDeltaGateMs);
     // TIGHTENING (pacing diagnosis 2026-07-03): even the WORST paced frames must
     // stay inside the same vsync train — p99 under the 1.5×period dropped-frame
     // boundary. Measured headroom: edits p99=20.6ms vs the 25ms boundary.
@@ -142,7 +173,10 @@ test.describe('render-core flip gate', () => {
     // the "no frame's work may exceed 16.7ms" intent, gated on the work itself
     // rather than on scheduler-jittered callback timestamps. Measured headroom
     // today: edit-frame work is ~2–4ms.
-    expect(card.pacing.stats.workStats.count, 'work samples recorded').toBeGreaterThan(0);
+    expect(
+      card.pacing.stats.workStats.count,
+      'work samples recorded',
+    ).toBeGreaterThan(0);
     expect(
       card.pacing.stats.workStats.p95,
       'p95 per-frame engine work < 16.7ms frame budget',
@@ -153,7 +187,9 @@ test.describe('render-core flip gate', () => {
     // honoring the 9R-5P relabel: a headless run re-rasters a tile even for tofu).
     expect(card.ime.paths.length, 'IME paths exercised').toBeGreaterThan(0);
     for (const p of card.ime.paths) {
-      expect(p.committed, `IME ${p.path} committed === expected`).toBe(p.expected);
+      expect(p.committed, `IME ${p.path} committed === expected`).toBe(
+        p.expected,
+      );
       expect(p.pass, `IME ${p.path} pipeline pass`).toBe(true);
     }
     expect(card.ime.pass).toBe(true);

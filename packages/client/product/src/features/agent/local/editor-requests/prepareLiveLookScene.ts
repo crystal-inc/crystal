@@ -1,7 +1,10 @@
 import { attachedCanvasScene } from '@/features/editor/core/workspace/attachedCanvasScene';
 import { measureDevWork } from '@repo/shared';
 import type { RasterScene } from '@repo/design-render/rasterScene';
-import { referencedProgramIds, type ProgramRegistry } from '@repo/engine/programs';
+import {
+  referencedProgramIds,
+  type ProgramRegistry,
+} from '@repo/engine/programs';
 import type { ProgramDefinition } from '@repo/paint';
 import {
   decodeNativeSceneSnapshot,
@@ -38,7 +41,13 @@ export function prepareLiveLookScene(
   source: LiveSceneSource,
   programs: Pick<ProgramRegistry, 'get'>,
 ): LocalLookScene | undefined {
-  const frozen = freezeLiveLookSelection(canvas, request, maxNodes, source, programs);
+  const frozen = freezeLiveLookSelection(
+    canvas,
+    request,
+    maxNodes,
+    source,
+    programs,
+  );
   if (!frozen) return;
   const { snapshot, roots, programs: used } = frozen;
   try {
@@ -75,8 +84,7 @@ function freezeLiveLookSelection(
   const candidate = matchLiveAgentScene(canvas, request, maxNodes, source);
   if (!candidate) return;
   const { graph, roots } = candidate;
-  if (source.scopeRoots(page.id).length !== roots.length)
-    return;
+  if (source.scopeRoots(page.id).length !== roots.length) return;
   try {
     const snapshot = measureDevWork('agent.look.encode-selection', () =>
       encodeNativeSceneSnapshot(graph, roots),

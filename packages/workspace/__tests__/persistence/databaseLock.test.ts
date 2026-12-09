@@ -6,8 +6,14 @@ afterEach(() => vi.unstubAllGlobals());
 import * as Y from 'yjs';
 import { deleteWorkspaceDatabaseIfUnused } from '../../src/persistence/databaseLock';
 import { Persistence } from '../../src/persistence/Persistence';
-import { compactResourcesDbName, compactWorkspaceDbName } from '../../src/persistence/CompactPersistence';
-import { parseAcquisitionDbName, workspaceDbName } from '../../src/persistence/types';
+import {
+  compactResourcesDbName,
+  compactWorkspaceDbName,
+} from '../../src/persistence/CompactPersistence';
+import {
+  parseAcquisitionDbName,
+  workspaceDbName,
+} from '../../src/persistence/types';
 
 const exists = async (name: string) =>
   (await indexedDB.databases()).some((database) => database.name === name);
@@ -39,9 +45,17 @@ describe('workspace database ownership', () => {
 
     // A compact copy of an ended session's document must also be collected.
     const base = workspaceDbName('w1', 'abc');
-    for (const name of [compactWorkspaceDbName(base), compactResourcesDbName(base)])
-      expect(parseAcquisitionDbName(name)).toEqual({ workspaceId: 'w1', cacheKey: 'abc' });
-    expect(parseAcquisitionDbName(compactWorkspaceDbName(workspaceDbName('w1')))).toBeNull();
+    for (const name of [
+      compactWorkspaceDbName(base),
+      compactResourcesDbName(base),
+    ])
+      expect(parseAcquisitionDbName(name)).toEqual({
+        workspaceId: 'w1',
+        cacheKey: 'abc',
+      });
+    expect(
+      parseAcquisitionDbName(compactWorkspaceDbName(workspaceDbName('w1'))),
+    ).toBeNull();
     expect(parseAcquisitionDbName(`${base}:other`)).toBeNull();
   });
 });

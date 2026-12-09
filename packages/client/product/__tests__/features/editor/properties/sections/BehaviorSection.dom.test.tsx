@@ -55,7 +55,8 @@ async function renderSection(
 async function openEntry(user: UserEvent, n: number, { code = false } = {}) {
   const group = await screen.findByRole('group', { name: `Behavior ${n}` });
   await user.click(within(group).getByRole('button', { expanded: false }));
-  if (code) await user.click(within(group).getByRole('button', { name: 'Code' }));
+  if (code)
+    await user.click(within(group).getByRole('button', { name: 'Code' }));
 }
 
 afterEach(() => {
@@ -72,7 +73,9 @@ describe('BehaviorSection', () => {
     const afterAdd = doc.undo.undoStackLength;
 
     await openEntry(user, 1, { code: true });
-    expect(screen.queryByRole('combobox', { name: 'Behavior 1 target frame' })).toBeNull();
+    expect(
+      screen.queryByRole('combobox', { name: 'Behavior 1 target frame' }),
+    ).toBeNull();
     await user.type(screen.getByLabelText('Behavior 1 title'), 'Lift{Enter}');
     await waitFor(() => expect(readEntries()[0]!.title).toBe('Lift'));
     await user.click(screen.getByRole('combobox', { name: 'Behavior 1 kind' }));
@@ -135,7 +138,9 @@ describe('BehaviorSection', () => {
     const groups = screen
       .getAllByRole('group')
       .map((group) => group.getAttribute('aria-label'));
-    expect(groups.indexOf('Behavior 1')).toBeLessThan(groups.indexOf('Lift ×3'));
+    expect(groups.indexOf('Behavior 1')).toBeLessThan(
+      groups.indexOf('Lift ×3'),
+    );
 
     expect(screen.getByText('Navigate target missing')).toBeTruthy();
     await user.click(
@@ -143,7 +148,9 @@ describe('BehaviorSection', () => {
     );
     await waitFor(() => expect(readEntries('cta')).toEqual([]));
 
-    await user.click(screen.getByRole('button', { name: 'Select Lift owners' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Select Lift owners' }),
+    );
     expect([
       ...sceneSelectionNodeIds(useSelectionStore.getState().selection),
     ]).toEqual(['c1', 'c2', 'c3']);
@@ -160,15 +167,24 @@ describe('BehaviorSection', () => {
       screen.getByRole('button', { name: 'Remove broken behavior on cta' }),
     ).toBeTruthy();
 
-    rerender(<PropertyPanelSelectionHarness ids={['i']} component={BehaviorSection} />);
-    expect(screen.getByText('Behavior is edited on the component.')).toBeTruthy();
+    rerender(
+      <PropertyPanelSelectionHarness ids={['i']} component={BehaviorSection} />,
+    );
+    expect(
+      screen.getByText('Behavior is edited on the component.'),
+    ).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Add behavior' })).toBeNull();
     expect(screen.getByRole('group', { name: 'Bounce' })).toBeTruthy();
     expect(
       screen.queryByRole('button', { name: /Remove broken behavior/ }),
     ).toBeNull();
 
-    rerender(<PropertyPanelSelectionHarness ids={['slice']} component={BehaviorSection} />);
+    rerender(
+      <PropertyPanelSelectionHarness
+        ids={['slice']}
+        component={BehaviorSection}
+      />,
+    );
     expect(screen.queryByText('Behavior')).toBeNull();
   });
 
@@ -204,17 +220,23 @@ describe('BehaviorSection', () => {
       }),
     );
     expect(
-      (screen.getByRole('button', { name: 'Add behavior' }) as HTMLButtonElement)
-        .disabled,
+      (
+        screen.getByRole('button', {
+          name: 'Add behavior',
+        }) as HTMLButtonElement
+      ).disabled,
     ).toBe(true);
   });
 
   it('shows a refused write inline and clears it when the selection changes', async () => {
-    const { user, readEntries, rerender } = await renderSection(['page'], (graph) =>
-      graph.updateComponent('cta', 'appearance', { locked: true }),
+    const { user, readEntries, rerender } = await renderSection(
+      ['page'],
+      (graph) => graph.updateComponent('cta', 'appearance', { locked: true }),
     );
     await user.click(
-      await screen.findByRole('button', { name: 'Remove broken behavior on cta' }),
+      await screen.findByRole('button', {
+        name: 'Remove broken behavior on cta',
+      }),
     );
     expect(await screen.findByRole('alert')).toHaveProperty(
       'textContent',
@@ -225,8 +247,9 @@ describe('BehaviorSection', () => {
     rerender(
       <PropertyPanelSelectionHarness ids={['r']} component={BehaviorSection} />,
     );
-    expect(await screen.findByRole('button', { name: 'Add behavior' })).toBeTruthy();
+    expect(
+      await screen.findByRole('button', { name: 'Add behavior' }),
+    ).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
   });
 });
-

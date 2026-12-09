@@ -80,7 +80,9 @@ describe('transform skew — Yjs round-trip', () => {
       graph.addNode(unsheared);
 
       withReopened(ydoc, (reloaded) => {
-        expect(reloaded.getNode(integer.id)?.components.transform.skew).toBe(30);
+        expect(reloaded.getNode(integer.id)?.components.transform.skew).toBe(
+          30,
+        );
         // Unlike a rect's authored position and size, skew is not pixel-snapped.
         expect(reloaded.getNode(fractional.id)?.components.transform.skew).toBe(
           30.5,
@@ -123,9 +125,9 @@ describe('transform skew — Yjs round-trip', () => {
 
       withReopened(ydoc, (reloaded) => {
         expect(reloaded.getNode(plain.id)?.components.transform.skew).toBe(12);
-        expect(reloaded.getNode(rotates.id)?.components.transform).toMatchObject(
-          { rotation: 23, skew: 30 },
-        );
+        expect(
+          reloaded.getNode(rotates.id)?.components.transform,
+        ).toMatchObject({ rotation: 23, skew: 30 });
         expect(reloaded.getNode(shears.id)?.components.transform).toMatchObject(
           { rotation: 23, skew: 12 },
         );

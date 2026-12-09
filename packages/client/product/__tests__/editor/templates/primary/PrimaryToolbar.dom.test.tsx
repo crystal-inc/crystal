@@ -133,7 +133,6 @@ it('keeps the current main tool row but hides Crystal in the Local edition', () 
 });
 
 describe('PrimaryToolbar', () => {
-
   it('toggles AI mode and swaps the logo between outline and fill', async () => {
     const user = userEvent.setup();
     render(<PrimaryToolbar />);

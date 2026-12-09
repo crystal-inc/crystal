@@ -118,9 +118,7 @@ describe('editor text creation properties — exact values', () => {
       );
       await horizontal.click();
       await horizontal.waitForValue('selected');
-      const vertical = await harness.editor.property(
-        'Vertical alignment: top',
-      );
+      const vertical = await harness.editor.property('Vertical alignment: top');
       await vertical.click();
       await vertical.waitForValue('selected');
 

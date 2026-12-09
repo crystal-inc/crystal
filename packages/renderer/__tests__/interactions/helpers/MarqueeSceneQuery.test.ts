@@ -66,7 +66,10 @@ it('refreshes overlay candidates when a departure starts and ends during the mar
   query.begin();
   try {
     expect(query.query(overlayBounds).candidateIds).toContain(frame.id);
-    const departure = staging.beginDeparture({ pageId: 'page', rootIds: [frame.id] });
+    const departure = staging.beginDeparture({
+      pageId: 'page',
+      rootIds: [frame.id],
+    });
     expect(query.query(overlayBounds).candidateIds).not.toContain(frame.id);
     departure.end();
     expect(query.query(overlayBounds).candidateIds).toContain(frame.id);

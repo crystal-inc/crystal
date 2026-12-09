@@ -52,7 +52,10 @@ function remoteOutcome(value: unknown): TransportOutcome {
   const bytes = bytesFrom(value);
   return bytes
     ? decodeNativeRasterExportFrame(bytes)
-    : { kind: 'failed', detail: 'native host returned a non-binary raster export response' };
+    : {
+        kind: 'failed',
+        detail: 'native host returned a non-binary raster export response',
+      };
 }
 
 export class NativeExportTransport implements ExportTransport {
@@ -122,23 +125,23 @@ export class NativeExportTransport implements ExportTransport {
               ...(request.timeS !== undefined && { timeS: request.timeS }),
             })
           : request.kind === 'selection'
-          ? await this.orderedInvoke('begin_export_selection', {
-              nodeIds: [...request.nodeIds],
-              scale: request.scale,
-              format: request.format,
-              quality: request.quality,
-              contentsOnly: request.contentsOnly,
-            })
-          : await this.orderedInvoke('begin_export_region', {
-              viewportX: request.viewportX,
-              viewportY: request.viewportY,
-              scale: request.scale,
-              width: request.width,
-              height: request.height,
-              dpr: request.dpr,
-              backgroundRgb: request.background,
-              ...(request.format === 'png' && { transparent: true }),
-            });
+            ? await this.orderedInvoke('begin_export_selection', {
+                nodeIds: [...request.nodeIds],
+                scale: request.scale,
+                format: request.format,
+                quality: request.quality,
+                contentsOnly: request.contentsOnly,
+              })
+            : await this.orderedInvoke('begin_export_region', {
+                viewportX: request.viewportX,
+                viewportY: request.viewportY,
+                scale: request.scale,
+                width: request.width,
+                height: request.height,
+                dpr: request.dpr,
+                backgroundRgb: request.background,
+                ...(request.format === 'png' && { transparent: true }),
+              });
       if (!Number.isSafeInteger(remote) || (remote as number) < 0) {
         return {
           kind: 'failed',

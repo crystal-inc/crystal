@@ -80,7 +80,10 @@ export function planValueSourcePreviews(
       consumers.set(key, address);
     }
   }
-  const snapshotFor = createNodeAwareResolutionReader(doc, options.previewSelection);
+  const snapshotFor = createNodeAwareResolutionReader(
+    doc,
+    options.previewSelection,
+  );
   const result = new Map<
     string,
     ReadonlyMap<string, LocalSceneComponentPatch>
@@ -117,7 +120,11 @@ export function planValueSourcePreviews(
         try {
           if (bindingTarget) {
             if (bindingTarget.kind === 'composite') {
-              const key = compositeSourceKey(address, source.source, bindingTarget);
+              const key = compositeSourceKey(
+                address,
+                source.source,
+                bindingTarget,
+              );
               if (composites.has(key)) continue;
               composites.add(key);
             }

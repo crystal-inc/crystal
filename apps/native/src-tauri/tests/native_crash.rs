@@ -608,7 +608,9 @@ MDMP"#,
     })
     .await
     .unwrap();
-    service.set_privacy_policy(NativePrivacyPolicy::default()).unwrap();
+    service
+        .set_privacy_policy(NativePrivacyPolicy::default())
+        .unwrap();
     release.store(true, Ordering::SeqCst);
     assert!(upload.await.unwrap().is_err());
     server.join().unwrap();

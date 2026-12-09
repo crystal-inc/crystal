@@ -713,7 +713,11 @@ describe('SelectionHandler — thin object grab', () => {
     const s = setup(['a']);
     try {
       for (const id of ['b', 'c', 'd']) s.graph.removeNode(id);
-      vi.spyOn(s.state, 'getViewport').mockReturnValue({ x: 0, y: 0, scale: 0.1 });
+      vi.spyOn(s.state, 'getViewport').mockReturnValue({
+        x: 0,
+        y: 0,
+        scale: 0.1,
+      });
       const start = {
         ...s.graph.getNode('a')!.components.transform,
         x: 0,
@@ -724,9 +728,15 @@ describe('SelectionHandler — thin object grab', () => {
       for (const { label, from, by, expected } of probes) {
         s.graph.updateComponent('a', 'transform', start);
         expect(s.graph.getNode('a')!.components.transform).toEqual(start);
-        reconcileSpatialIndex(s.graph, s.ctx.spatialIndex, new Set(['__all__']));
+        reconcileSpatialIndex(
+          s.graph,
+          s.ctx.spatialIndex,
+          new Set(['__all__']),
+        );
         await drag(s, from, by);
-        expect(s.graph.getNode('a')!.components.transform, label).toMatchObject(expected);
+        expect(s.graph.getNode('a')!.components.transform, label).toMatchObject(
+          expected,
+        );
         expect(s.ctx.presence.getLocalPresence(), label).toBeNull();
       }
     } finally {
@@ -773,15 +783,25 @@ describe('SelectionHandler — thin object grab', () => {
     const s = setup(['a']);
     try {
       for (const id of ['b', 'c', 'd']) s.graph.removeNode(id);
-      vi.spyOn(s.state, 'getViewport').mockReturnValue({ x: 0, y: 0, scale: 0.1 });
+      vi.spyOn(s.state, 'getViewport').mockReturnValue({
+        x: 0,
+        y: 0,
+        scale: 0.1,
+      });
       const authored = { ...s.graph.getNode('a')!.components.transform };
       for (const { edge, width, height, from, by, expected } of probes) {
         const start = { ...authored, x: 0, y: 0, width, height };
         s.graph.updateComponent('a', 'transform', start);
         expect(s.graph.getNode('a')!.components.transform).toEqual(start);
-        reconcileSpatialIndex(s.graph, s.ctx.spatialIndex, new Set(['__all__']));
+        reconcileSpatialIndex(
+          s.graph,
+          s.ctx.spatialIndex,
+          new Set(['__all__']),
+        );
         await drag(s, from, by);
-        expect(s.graph.getNode('a')!.components.transform, edge).toMatchObject(expected);
+        expect(s.graph.getNode('a')!.components.transform, edge).toMatchObject(
+          expected,
+        );
         expect(s.ctx.presence.getLocalPresence(), edge).toBeNull();
       }
     } finally {
@@ -939,7 +959,9 @@ describe('SelectionHandler — the selection box is a drag surface, not a select
         await s.handler.onPointerUp(pointerEvent('pointerup', at), s.canvas);
         expect(s.selectedIds).toEqual(new Set(expected));
         expect(s.rec.commits).toEqual([]);
-        expect(['a', 'b', 'c'].map((id) => worldXY(s.graph, id))).toEqual(before);
+        expect(['a', 'b', 'c'].map((id) => worldXY(s.graph, id))).toEqual(
+          before,
+        );
       }
     });
 
@@ -1050,7 +1072,11 @@ describe('SelectionHandler — the selection box is a drag surface, not a select
           background.replaceOverride(id, patch);
         }
         const visible = drawnSceneRead(s.ctx).graph;
-        reconcileSpatialIndex(visible, s.ctx.spatialIndex, new Set(['__all__']));
+        reconcileSpatialIndex(
+          visible,
+          s.ctx.spatialIndex,
+          new Set(['__all__']),
+        );
         const center = mapAffinePoint(nodeWorldAffine(visible, 'c'), {
           x: 20,
           y: 20,
@@ -1127,7 +1153,11 @@ describe('SelectionHandler — the selection box is a drag surface, not a select
 
         s.graph.updateComponent('a', 'transform', { x: A.x, y: A.y });
         s.graph.updateComponent('b', 'transform', { x: B.x, y: B.y });
-        reconcileSpatialIndex(s.graph, s.ctx.spatialIndex, new Set(['__all__']));
+        reconcileSpatialIndex(
+          s.graph,
+          s.ctx.spatialIndex,
+          new Set(['__all__']),
+        );
         s.rec.commits.length = 0;
       }
     });

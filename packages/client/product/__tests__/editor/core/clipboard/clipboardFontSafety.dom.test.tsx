@@ -8,7 +8,11 @@ import {
   DEFAULT_TEXT_CREATION_PROPERTIES,
   textFragmentToPmJson,
 } from '@repo/engine/nodes';
-import { componentLayerId, deepCloneForest, deepCloneSubtree } from '@repo/engine/scene';
+import {
+  componentLayerId,
+  deepCloneForest,
+  deepCloneSubtree,
+} from '@repo/engine/scene';
 import { parseTokenId } from '@repo/engine/tokens';
 import { wrapVariantInComponentSet } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
 import { WorkspaceDoc } from '@repo/workspace';

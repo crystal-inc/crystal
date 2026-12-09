@@ -157,8 +157,8 @@ export function McpSetupStep({
           severity='info'
           action={{ label: 'Look again', onClick: () => search.refetch() }}
         >
-          No agent apps on this Mac yet. Install one, like Claude Code or
-          Codex, and look again, or add Crystal to any app by hand.
+          No agent apps on this Mac yet. Install one, like Claude Code or Codex,
+          and look again, or add Crystal to any app by hand.
         </InlineNotice>
       ) : (
         <ClientList label='Agent apps on this Mac'>
@@ -199,7 +199,10 @@ export function McpSetupStep({
       <StepError error={error} />
       <div className='flex w-full flex-col gap-6'>
         {phase === 'added' ? (
-          <OnboardingPrimaryButton disabled={session.saving} onClick={session.next}>
+          <OnboardingPrimaryButton
+            disabled={session.saving}
+            onClick={session.next}
+          >
             {session.saving ? 'Saving…' : leave}
           </OnboardingPrimaryButton>
         ) : found.length === 0 && search.data ? (
@@ -226,7 +229,9 @@ export function McpSetupStep({
         {search.data && phase !== 'adding' && found.length > 0 ? (
           <OnboardingQuietAction
             prompt={
-              phase === 'added' ? 'Using another app?' : 'Rather do it yourself?'
+              phase === 'added'
+                ? 'Using another app?'
+                : 'Rather do it yourself?'
             }
             action='Set up manually'
             disabled={session.saving}

@@ -10,11 +10,16 @@ import {
 describe('neutral variable authoring values', () => {
   it('builds the exact common number and color literal subset', () => {
     expect(numberVariable(12.5)).toEqual({ type: 'number', value: 12.5 });
-    expect(colorVariable('#ff00aa80')).toEqual({ type: 'color', value: '#ff00aa80' });
+    expect(colorVariable('#ff00aa80')).toEqual({
+      type: 'color',
+      value: '#ff00aa80',
+    });
   });
 
   it('rejects non-finite numbers and non-hex colors', () => {
-    expect(() => numberVariable(Number.NaN)).toThrow(InvalidVariableDefinitionError);
+    expect(() => numberVariable(Number.NaN)).toThrow(
+      InvalidVariableDefinitionError,
+    );
     expect(() => colorVariable('red')).toThrow(InvalidVariableDefinitionError);
   });
 

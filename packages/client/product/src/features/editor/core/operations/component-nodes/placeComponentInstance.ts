@@ -12,7 +12,11 @@ import { createInstance } from './createInstance';
 /** Where a new instance goes: the middle of the visible canvas, or under a pointer. */
 export type InstancePlacement =
   | { readonly kind: 'center' }
-  | { readonly kind: 'pointer'; readonly clientX: number; readonly clientY: number };
+  | {
+      readonly kind: 'pointer';
+      readonly clientX: number;
+      readonly clientY: number;
+    };
 
 /**
  * Place an instance of a component set, centred on the placement point, on
@@ -32,7 +36,10 @@ export async function placeComponentInstance(
   const screen =
     placement.kind === 'center'
       ? { x: visible.x + visible.width / 2, y: visible.y + visible.height / 2 }
-      : { x: placement.clientX - size.originX, y: placement.clientY - size.originY };
+      : {
+          x: placement.clientX - size.originX,
+          y: placement.clientY - size.originY,
+        };
   if (
     screen.x < visible.x ||
     screen.y < visible.y ||
@@ -62,7 +69,9 @@ function defaultVariantSize(
         })
       : undefined;
   const set = resolved?.node.components.componentSet;
-  const variant = set ? resolved.scene.getNode(set.defaultVariantId) : undefined;
+  const variant = set
+    ? resolved.scene.getNode(set.defaultVariantId)
+    : undefined;
   return variant
     ? {
         width: variant.components.transform.width,

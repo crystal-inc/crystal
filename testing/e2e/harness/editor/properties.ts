@@ -17,7 +17,10 @@ import type { E2ETarget } from '../core/runtime/target.ts';
 import type { AutomationProfile } from '../core/runtime/automationProfile.ts';
 import type { Input } from '../core/input/input.ts';
 import { KEYBOARD_SEQUENCE_INTERVAL_MS } from '../core/input/motionProfile.ts';
-import { accessibilityAdapterKey, inputAdapterKey } from '../core/runtime/adapters.ts';
+import {
+  accessibilityAdapterKey,
+  inputAdapterKey,
+} from '../core/runtime/adapters.ts';
 import {
   observedValue,
   retryableObservation,

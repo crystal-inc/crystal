@@ -43,8 +43,19 @@ describe('produceExport from a page', () => {
     const bytes = new Uint8Array([7, 7, 7]);
     const renderDetached = vi.fn<RenderDetachedOffThread>(async (job) =>
       job.op === 'export'
-        ? { op: 'export', ok: true, format: job.format, bytes, report: { outcomes: [] } }
-        : { op: 'render', ok: false, reason: 'render-failed', detail: 'not a look' },
+        ? {
+            op: 'export',
+            ok: true,
+            format: job.format,
+            bytes,
+            report: { outcomes: [] },
+          }
+        : {
+            op: 'render',
+            ok: false,
+            reason: 'render-failed',
+            detail: 'not a look',
+          },
     );
     installWorker(renderDetached);
 

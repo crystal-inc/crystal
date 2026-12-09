@@ -1,4 +1,4 @@
-import { z } from 'zod/v4'
+import { z } from 'zod/v4';
 
 /** Identical execution input for hosted HTTP and the native local helper. */
 export const DesignToolRequestSchema = z.strictObject({
@@ -13,6 +13,6 @@ export const DesignToolRequestSchema = z.strictObject({
   args: z.record(z.string(), z.unknown()).optional(),
   callId: z.string().uuid().optional(),
   activityStream: z.boolean().optional(),
-})
+});
 
-export type DesignToolRequest = z.infer<typeof DesignToolRequestSchema>
+export type DesignToolRequest = z.infer<typeof DesignToolRequestSchema>;

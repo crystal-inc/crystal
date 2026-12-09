@@ -660,7 +660,10 @@ describe('detached native host state-machine properties', () => {
         expect(vi.getTimerCount()).toBe(0);
       };
       await fc.assert(
-        fc.asyncProperty(fc.array(actionArbitrary, { maxLength: 24 }), runTrace),
+        fc.asyncProperty(
+          fc.array(actionArbitrary, { maxLength: 24 }),
+          runTrace,
+        ),
         { numRuns: 50 },
       );
     } finally {

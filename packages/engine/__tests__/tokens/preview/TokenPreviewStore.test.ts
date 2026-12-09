@@ -47,13 +47,17 @@ describe('TokenPreviewStore', () => {
     const { store, doc } = createStore(previews);
     const id = tokenId('size');
     store.setToken('set', id, numberToken(id, 'size', '4'));
-    const read = () => store.getResolutionSnapshot({ previewSelection: { kind: 'canonical' } });
+    const read = () =>
+      store.getResolutionSnapshot({ previewSelection: { kind: 'canonical' } });
     const original = read();
     previews.forOwner(Symbol('gesture')).set(numberToken(id, 'size', '9'));
     expect(read()).toBe(original);
     store.setToken('set', id, numberToken(id, 'size', '8'));
     expect(read()).not.toBe(original);
-    expect(read().flatContext.get('size')?.value).toEqual({ type: 'number', source: '8' });
+    expect(read().flatContext.get('size')?.value).toEqual({
+      type: 'number',
+      source: '8',
+    });
     store.destroy();
     doc.destroy();
   });

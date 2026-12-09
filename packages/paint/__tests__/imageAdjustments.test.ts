@@ -8,7 +8,6 @@ import {
 } from '../src';
 
 describe('ImageAdjustments', () => {
-
   it('wire order has exactly the 7 Figma-parity fields in the fixed order', () => {
     expect([...IMAGE_ADJUSTMENT_ORDER]).toEqual([
       'exposure',
@@ -23,7 +22,9 @@ describe('ImageAdjustments', () => {
 
   it('imageAdjustmentsAreNeutral: neutral / undefined / null are all neutral', () => {
     expect(imageAdjustmentsAreNeutral(NEUTRAL_IMAGE_ADJUSTMENTS)).toBe(true);
-    expect(imageAdjustmentsAreNeutral({ ...NEUTRAL_IMAGE_ADJUSTMENTS })).toBe(true);
+    expect(imageAdjustmentsAreNeutral({ ...NEUTRAL_IMAGE_ADJUSTMENTS })).toBe(
+      true,
+    );
     expect(imageAdjustmentsAreNeutral(undefined)).toBe(true);
     expect(imageAdjustmentsAreNeutral(null)).toBe(true);
   });

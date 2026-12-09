@@ -523,7 +523,8 @@ it('settles fresh animation target subscriptions after canonical create, edit an
     {
       name: 'edit',
       apply: () => graph.updateNode(f.frame.id, { name: 'Renamed frame' }),
-      verify: () => expect(graph.getNode(f.frame.id)?.name).toBe('Renamed frame'),
+      verify: () =>
+        expect(graph.getNode(f.frame.id)?.name).toBe('Renamed frame'),
       restore: () => graph.updateNode(f.frame.id, { name: originalName }),
     },
     {

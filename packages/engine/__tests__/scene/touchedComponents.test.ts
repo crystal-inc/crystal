@@ -36,8 +36,8 @@ describe('getRecentNodeChanges', () => {
       const node = createNode('rect');
       graph.addNode(node);
       graph.getRecentNodeChanges();
-      const fillId =
-        graph.getNode(node.id)!.components.fills!.fills[0]!.referenceId!;
+      const fillId = graph.getNode(node.id)!.components.fills!.fills[0]!
+        .referenceId!;
 
       graph.updateCollectionItem(node.id, 'fills', fillId, { opacity: 0.5 });
       const fillKeys = graph.getRecentNodeChanges().get(node.id)?.touched;
@@ -45,11 +45,15 @@ describe('getRecentNodeChanges', () => {
 
       graph.updateComponent(node.id, 'transform', { x: 10 });
       graph.updateComponent(node.id, 'transform', { y: 20 });
-      expect(graph.getRecentNodeChanges().get(node.id)?.positionOnly).toBe(true);
+      expect(graph.getRecentNodeChanges().get(node.id)?.positionOnly).toBe(
+        true,
+      );
 
       graph.updateComponent(node.id, 'transform', { x: 30 });
       graph.updateComponent(node.id, 'transform', { width: 200 });
-      expect(graph.getRecentNodeChanges().get(node.id)?.positionOnly).toBe(false);
+      expect(graph.getRecentNodeChanges().get(node.id)?.positionOnly).toBe(
+        false,
+      );
 
       graph.updateComponent(node.id, 'transform', { x: 40 });
       graph.getRecentNodeChanges();

@@ -79,7 +79,9 @@ function capacity(value: number | undefined, fallback: number): number {
   return Math.max(1, Math.floor(value));
 }
 
-function uuidFromRandomValues(randomSource: Pick<Crypto, 'getRandomValues'>): string {
+function uuidFromRandomValues(
+  randomSource: Pick<Crypto, 'getRandomValues'>,
+): string {
   const bytes = randomSource.getRandomValues(new Uint8Array(16));
   bytes[6] = (bytes[6]! & 0x0f) | 0x40;
   bytes[8] = (bytes[8]! & 0x3f) | 0x80;
@@ -88,7 +90,9 @@ function uuidFromRandomValues(randomSource: Pick<Crypto, 'getRandomValues'>): st
 }
 
 function localDiagnosticUuid(timestampMs: number, sequence: number): string {
-  const normalizedTimestamp = Number.isFinite(timestampMs) ? Math.max(0, Math.floor(timestampMs)) : 0;
+  const normalizedTimestamp = Number.isFinite(timestampMs)
+    ? Math.max(0, Math.floor(timestampMs))
+    : 0;
   const timeHex = normalizedTimestamp.toString(16).padStart(12, '0').slice(-12);
   const sequenceHex = sequence.toString(16).padStart(12, '0').slice(-12);
   return `${timeHex.slice(4)}-${timeHex.slice(0, 4)}-4000-8000-${sequenceHex}`;
@@ -99,7 +103,8 @@ function createDefaultIdGenerator(now: () => number): () => string {
   return () => {
     const runtimeCrypto = typeof crypto === 'undefined' ? undefined : crypto;
     try {
-      if (typeof runtimeCrypto?.randomUUID === 'function') return runtimeCrypto.randomUUID();
+      if (typeof runtimeCrypto?.randomUUID === 'function')
+        return runtimeCrypto.randomUUID();
       if (typeof runtimeCrypto?.getRandomValues === 'function') {
         return uuidFromRandomValues(runtimeCrypto);
       }
@@ -111,7 +116,10 @@ function createDefaultIdGenerator(now: () => number): () => string {
   };
 }
 
-function copyAndFreeze(value: unknown, copies = new WeakMap<object, unknown>()): unknown {
+function copyAndFreeze(
+  value: unknown,
+  copies = new WeakMap<object, unknown>(),
+): unknown {
   if (value === null || typeof value !== 'object') return value;
   const existing = copies.get(value);
   if (existing) return existing;
@@ -139,14 +147,19 @@ function freezeEntry(entry: DevTraceEntry): DevTraceEntry {
   });
 }
 
-function freezeEntries(entries: readonly DevTraceEntry[]): readonly DevTraceEntry[] {
+function freezeEntries(
+  entries: readonly DevTraceEntry[],
+): readonly DevTraceEntry[] {
   return Object.freeze(entries.map(freezeEntry));
 }
 
-function orderedActiveEntries(active: ActiveRecording): readonly DevTraceEntry[] {
+function orderedActiveEntries(
+  active: ActiveRecording,
+): readonly DevTraceEntry[] {
   const entries = Array.from(
     { length: active.size },
-    (_, index) => active.entries[(active.head + index) % active.entries.length]!,
+    (_, index) =>
+      active.entries[(active.head + index) % active.entries.length]!,
   );
   return Object.freeze(entries);
 }
@@ -174,8 +187,14 @@ export function filterBackgroundSnapshot(
   channels: readonly DevTraceChannel[],
 ): BackgroundTraceSnapshot {
   const selectedChannels = new Set(channels);
-  const entries = snapshot.entries.filter((entry) => selectedChannels.has(entry.channel));
-  return makeBackgroundSnapshot(snapshot.capturedAt, entries, snapshot.sourceDroppedEntries);
+  const entries = snapshot.entries.filter((entry) =>
+    selectedChannels.has(entry.channel),
+  );
+  return makeBackgroundSnapshot(
+    snapshot.capturedAt,
+    entries,
+    snapshot.sourceDroppedEntries,
+  );
 }
 
 /**
@@ -188,8 +207,14 @@ export function createTraceRecorder(
   source: DevTraceStore,
   options: TraceRecorderOptions = {},
 ): TraceRecorder {
-  const recordingCapacity = capacity(options.recordingCapacity, TRACE_RECORDING_CAPACITY);
-  const completedCapacity = capacity(options.completedCapacity, TRACE_COMPLETED_CAPACITY);
+  const recordingCapacity = capacity(
+    options.recordingCapacity,
+    TRACE_RECORDING_CAPACITY,
+  );
+  const completedCapacity = capacity(
+    options.completedCapacity,
+    TRACE_COMPLETED_CAPACITY,
+  );
   const now = options.now ?? Date.now;
   const createId = options.createId ?? createDefaultIdGenerator(now);
   const lifecycleListeners = new Set<() => void>();
@@ -221,7 +246,8 @@ export function createTraceRecorder(
     if (!active || !active.selectedChannels.has(entry.channel)) return;
     const frozenEntry = freezeEntry(entry);
     if (active.size < recordingCapacity) {
-      active.entries[(active.head + active.size) % recordingCapacity] = frozenEntry;
+      active.entries[(active.head + active.size) % recordingCapacity] =
+        frozenEntry;
       active.size += 1;
     } else {
       active.entries[active.head] = frozenEntry;
@@ -288,7 +314,8 @@ export function createTraceRecorder(
         droppedEvents: ending.droppedEvents,
       });
       completed.push(recording);
-      if (completed.length > completedCapacity) completed.splice(0, completed.length - completedCapacity);
+      if (completed.length > completedCapacity)
+        completed.splice(0, completed.length - completedCapacity);
       publishLifecycle();
       return { ok: true, recording };
     },

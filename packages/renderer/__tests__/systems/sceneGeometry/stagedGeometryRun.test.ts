@@ -128,10 +128,18 @@ describe('StagedGeometryRun', () => {
         unproved: () => false,
       }),
       // eslint-disable-next-line require-yield
-      project: function* (read): Generator<void, GeometryProjectionResult, void> {
+      project: function* (
+        read,
+      ): Generator<void, GeometryProjectionResult, void> {
         for (const id of nodes.keys())
-          if (read.getNode(id)?.components.instance) projectedInstanceReads += 1;
-        return { patches: new Map(), passes: 1, diagnostics: [], stageDurations: [] };
+          if (read.getNode(id)?.components.instance)
+            projectedInstanceReads += 1;
+        return {
+          patches: new Map(),
+          passes: 1,
+          diagnostics: [],
+          stageDurations: [],
+        };
       },
       splitWrites: () => ({ owned: null, unowned: null }),
       owns: () => true,

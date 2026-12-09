@@ -169,8 +169,8 @@ function hasVisibleColor(paint: Paint): boolean {
   return paint.type === 'solid'
     ? paint.color.a > 0
     : paint.type === 'image' ||
-      paint.type === 'program' ||
-      paint.stops.some((stop) => stop.color.a > 0);
+        paint.type === 'program' ||
+        paint.stops.some((stop) => stop.color.a > 0);
 }
 
 function strokeCoversPoint(

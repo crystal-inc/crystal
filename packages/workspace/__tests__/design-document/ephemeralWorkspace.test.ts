@@ -34,11 +34,18 @@ describe('ephemeral workspace documents', () => {
   });
 
   it('owns image and font byte copies and keeps them after a real scene undo', async () => {
-    const doc = await WorkspaceDoc.createEphemeral({ workspaceId: 'ephemeral-resources' });
+    const doc = await WorkspaceDoc.createEphemeral({
+      workspaceId: 'ephemeral-resources',
+    });
     try {
       const fontBytes = new Uint8Array([1, 2, 3, 4]);
       const imageBytes = new Uint8Array([9, 8, 7]);
-      const font = { id: 'font-1', family: 'Inter', weight: 400, italic: false };
+      const font = {
+        id: 'font-1',
+        family: 'Inter',
+        weight: 400,
+        italic: false,
+      };
       const scene = doc.getPages()[0]!.sceneGraph;
       const rect = createNode('rect');
 
@@ -50,7 +57,10 @@ describe('ephemeral workspace documents', () => {
       });
 
       const readFont = doc.getFont(font.id);
-      expect(readFont).toEqual({ ...font, bytes: new Uint8Array([1, 2, 3, 4]) });
+      expect(readFont).toEqual({
+        ...font,
+        bytes: new Uint8Array([1, 2, 3, 4]),
+      });
       fontBytes[0] = 99;
       readFont!.bytes[1] = 99;
       expect(doc.getFont(font.id)?.bytes).toEqual(new Uint8Array([1, 2, 3, 4]));

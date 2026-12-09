@@ -13,10 +13,26 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
 import { CliArgsError } from '../src/cli/args';
-import { parseRediffArgs, USAGE, type RediffCliArgs } from '../src/cli/rediffArgs';
-import { baselinePath, parseBaseline, type BaselineRecord } from '../src/ci/baselineStore';
-import type { GitHubCommentsApi, OpenPullRequest, RawComment } from '../src/ci/rediff';
-import { formatSummaryLine, rediffOpenPullRequests, summarizeOutcomes } from '../src/ci/rediff';
+import {
+  parseRediffArgs,
+  USAGE,
+  type RediffCliArgs,
+} from '../src/cli/rediffArgs';
+import {
+  baselinePath,
+  parseBaseline,
+  type BaselineRecord,
+} from '../src/ci/baselineStore';
+import type {
+  GitHubCommentsApi,
+  OpenPullRequest,
+  RawComment,
+} from '../src/ci/rediff';
+import {
+  formatSummaryLine,
+  rediffOpenPullRequests,
+  summarizeOutcomes,
+} from '../src/ci/rediff';
 
 function readBaseline(sha: string): BaselineRecord {
   const path = baselinePath(sha);
@@ -24,7 +40,9 @@ function readBaseline(sha: string): BaselineRecord {
   try {
     text = readFileSync(path, 'utf8');
   } catch (err) {
-    throw new Error(`could not read ${path}: ${err instanceof Error ? err.message : String(err)}`);
+    throw new Error(
+      `could not read ${path}: ${err instanceof Error ? err.message : String(err)}`,
+    );
   }
   return parseBaseline(text);
 }
@@ -32,17 +50,24 @@ function readBaseline(sha: string): BaselineRecord {
 /** `-f body=<markdown>` can be tens of KB — never let a failure message
  *  (which rides a `::warning::` annotation) inline the whole comment body. */
 function redactArg(arg: string): string {
-  return arg.startsWith('body=') ? `body=<${arg.length - 5} chars omitted>` : arg;
+  return arg.startsWith('body=')
+    ? `body=<${arg.length - 5} chars omitted>`
+    : arg;
 }
 
 /** `spawnSync` (not `execFileSync`) so a failing `gh` call's stderr is
  *  captured for the thrown error rather than only its exit code. */
 function runGh(args: string[]): string {
-  const result = spawnSync('gh', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const result = spawnSync('gh', args, {
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  });
   if (result.error) throw result.error;
   if (result.status !== 0) {
     const shown = args.map(redactArg).join(' ');
-    throw new Error(`gh ${shown} exited ${result.status}: ${(result.stderr ?? '').trim()}`);
+    throw new Error(
+      `gh ${shown} exited ${result.status}: ${(result.stderr ?? '').trim()}`,
+    );
   }
   return result.stdout ?? '';
 }
@@ -61,7 +86,10 @@ function ghApiLines(path: string, jqFilter: string): unknown[] {
 
 function repoSlug(): string {
   const repo = process.env.GITHUB_REPOSITORY;
-  if (!repo) throw new Error('GITHUB_REPOSITORY is not set — cannot address the GitHub API');
+  if (!repo)
+    throw new Error(
+      'GITHUB_REPOSITORY is not set — cannot address the GitHub API',
+    );
   return repo;
 }
 
@@ -70,16 +98,29 @@ function repoSlug(): string {
 function createGhCommentsApi(repo: string): GitHubCommentsApi {
   return {
     async listOpenPullRequests(): Promise<OpenPullRequest[]> {
-      const rows = ghApiLines(`repos/${repo}/pulls?state=open&per_page=100`, '.[].number');
+      const rows = ghApiLines(
+        `repos/${repo}/pulls?state=open&per_page=100`,
+        '.[].number',
+      );
       return rows.map((n) => ({ number: n as number }));
     },
     async listComments(prNumber: number): Promise<RawComment[]> {
-      const rows = ghApiLines(`repos/${repo}/issues/${prNumber}/comments?per_page=100`, '.[] | {id,body}');
+      const rows = ghApiLines(
+        `repos/${repo}/issues/${prNumber}/comments?per_page=100`,
+        '.[] | {id,body}',
+      );
       return rows as RawComment[];
     },
     async updateComment(commentId: number, body: string): Promise<void> {
       // -f, never -F: `body` is an in-memory string, not a file path (R-2).
-      runGh(['api', '--method', 'PATCH', `repos/${repo}/issues/comments/${commentId}`, '-f', `body=${body}`]);
+      runGh([
+        'api',
+        '--method',
+        'PATCH',
+        `repos/${repo}/issues/comments/${commentId}`,
+        '-f',
+        `body=${body}`,
+      ]);
     },
   };
 }

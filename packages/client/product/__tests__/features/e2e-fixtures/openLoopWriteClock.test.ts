@@ -45,7 +45,13 @@ describe('open-loop write clock', () => {
     const clock = manualTimers();
     const started: number[] = [];
     const handle = startOpenLoopWriteClock(
-      { periodMs: 250, writes: 4, run: async () => { started.push(clock.now); } },
+      {
+        periodMs: 250,
+        writes: 4,
+        run: async () => {
+          started.push(clock.now);
+        },
+      },
       clock.timers,
     );
     await clock.advanceTo(2000);
@@ -66,20 +72,28 @@ describe('open-loop write clock', () => {
         writes: 4,
         run: (index) => {
           order.push(index);
-          return index === 0 ? new Promise<void>((resolve) => { release = resolve; }) : Promise.resolve();
+          return index === 0
+            ? new Promise<void>((resolve) => {
+                release = resolve;
+              })
+            : Promise.resolve();
         },
       },
       clock.timers,
     );
     await clock.advanceTo(1350);
     // Writes 1..3 became due on time although write 0 is still running.
-    expect(handle.records.map((r) => r.scheduledAt)).toEqual([1000, 1100, 1200, 1300]);
+    expect(handle.records.map((r) => r.scheduledAt)).toEqual([
+      1000, 1100, 1200, 1300,
+    ]);
     expect(handle.records.map((r) => r.backlog)).toEqual([1, 2, 3, 4]);
     expect(order).toEqual([0]);
     release();
     const records = await handle.done;
     expect(order).toEqual([0, 1, 2, 3]);
-    expect(records.map((r) => r.startedAt! - r.scheduledAt)).toEqual([0, 250, 150, 50]);
+    expect(records.map((r) => r.startedAt! - r.scheduledAt)).toEqual([
+      0, 250, 150, 50,
+    ]);
   });
 
   it('releases every write that fell due while its timer was late, without losing one', async () => {
@@ -91,7 +105,9 @@ describe('open-loop write clock', () => {
     await clock.advanceTo(5000);
     const records = await handle.done;
     expect(records.map((r) => r.index)).toEqual([0, 1, 2, 3, 4]);
-    expect(records.map((r) => r.scheduledAt)).toEqual([1000, 1100, 1200, 1300, 1400]);
+    expect(records.map((r) => r.scheduledAt)).toEqual([
+      1000, 1100, 1200, 1300, 1400,
+    ]);
     // Timer due at 1100 fires at 1330: writes 1..3 are released together.
     expect(records[1]!.startedAt).toBe(1330);
     expect(records.every((r) => r.startedAt! >= r.scheduledAt)).toBe(true);
@@ -120,7 +136,11 @@ describe('open-loop write clock', () => {
 
   it('refuses an empty or non-positive schedule', () => {
     const run = async () => {};
-    expect(() => startOpenLoopWriteClock({ periodMs: 0, writes: 4, run })).toThrow();
-    expect(() => startOpenLoopWriteClock({ periodMs: 100, writes: 0, run })).toThrow();
+    expect(() =>
+      startOpenLoopWriteClock({ periodMs: 0, writes: 4, run }),
+    ).toThrow();
+    expect(() =>
+      startOpenLoopWriteClock({ periodMs: 100, writes: 0, run }),
+    ).toThrow();
   });
 });

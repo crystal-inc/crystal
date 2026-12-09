@@ -1,5 +1,5 @@
-import type { Point } from "./actionTrace.ts";
-import type { W3cPointerInputSource } from "./encoding/w3c.ts";
+import type { Point } from './actionTrace.ts';
+import type { W3cPointerInputSource } from './encoding/w3c.ts';
 
 /** A two-finger pinch descriptor. Only a multi-touch binding implements it. */
 export interface PinchGesture {

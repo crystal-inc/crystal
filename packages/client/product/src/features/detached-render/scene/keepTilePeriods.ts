@@ -35,5 +35,8 @@ export function keepTilePeriods(
     }
     return out;
   };
-  return { ...snapshot, nodes: rescale(snapshot.nodes) as NativeSceneSnapshotV4['nodes'] };
+  return {
+    ...snapshot,
+    nodes: rescale(snapshot.nodes) as NativeSceneSnapshotV4['nodes'],
+  };
 }

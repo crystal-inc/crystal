@@ -16,7 +16,9 @@ describe('<Popover focusTransparent>', () => {
         </Popover>,
       );
       expect(document.activeElement).toBe(input);
-      const content = document.querySelector<HTMLElement>('[data-popover-content]');
+      const content = document.querySelector<HTMLElement>(
+        '[data-popover-content]',
+      );
       expect(content?.style.pointerEvents).toBe('none');
     } finally {
       input.remove();

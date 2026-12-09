@@ -20,22 +20,36 @@ import type { ExportElementOutcome, ExportReport } from '../../src/export';
  * fidelity loss is REPORTED (never-silent), distinct from a faithful `vector`.
  */
 
-const redFill: Fill = { paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } }, opacity: 1, visible: true };
+const redFill: Fill = {
+  paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
+  opacity: 1,
+  visible: true,
+};
 
-const kinds = (report: ExportReport): string[] => report.outcomes.map((o) => o.kind);
+const kinds = (report: ExportReport): string[] =>
+  report.outcomes.map((o) => o.kind);
 const omittedReasons = (report: ExportReport): string[] =>
-  report.outcomes.filter((o): o is Extract<ExportElementOutcome, { kind: 'omitted' }> => o.kind === 'omitted').map(
-    (o) => o.reason.code,
-  );
+  report.outcomes
+    .filter(
+      (o): o is Extract<ExportElementOutcome, { kind: 'omitted' }> =>
+        o.kind === 'omitted',
+    )
+    .map((o) => o.reason.code);
 const approximatedReasons = (report: ExportReport): string[] =>
   report.outcomes
-    .filter((o): o is Extract<ExportElementOutcome, { kind: 'approximated' }> => o.kind === 'approximated')
+    .filter(
+      (o): o is Extract<ExportElementOutcome, { kind: 'approximated' }> =>
+        o.kind === 'approximated',
+    )
     .map((o) => o.reason.code);
 
 describe('SVG fidelity — faithful vector outcomes', () => {
   it('a plain solid-fill rect is a single vector outcome (no degradation)', () => {
     const graph = createStandaloneSceneGraph();
-    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 }, fills: { fills: [redFill] } });
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
+      fills: { fills: [redFill] },
+    });
     graph.addNode(rect);
 
     const { svg, report } = serializeNodeToSvg(graph, rect.id);
@@ -49,7 +63,18 @@ describe('SVG fidelity — faithful vector outcomes', () => {
       transform: { x: 0, y: 0, width: 80, height: 80, rotation: 0 },
       fills: {
         fills: [
-          { paint: { type: 'linear-gradient', angle: 90, stops: [{ id: 's0', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } }, { id: 's1', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } }] }, opacity: 1, visible: true },
+          {
+            paint: {
+              type: 'linear-gradient',
+              angle: 90,
+              stops: [
+                { id: 's0', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+                { id: 's1', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+              ],
+            },
+            opacity: 1,
+            visible: true,
+          },
         ],
       },
     });
@@ -61,7 +86,11 @@ describe('SVG fidelity — faithful vector outcomes', () => {
 
   it('a polygon serializes to a faithful vector <path>', () => {
     const graph = createStandaloneSceneGraph();
-    const polygon = createNode('polygon', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 }, radialShape: { pointCount: 5 }, fills: { fills: [redFill] } });
+    const polygon = createNode('polygon', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      radialShape: { pointCount: 5 },
+      fills: { fills: [redFill] },
+    });
     graph.addNode(polygon);
     const { svg, report } = serializeNodeToSvg(graph, polygon.id);
     expect(svg).toContain('<path');
@@ -75,7 +104,17 @@ describe('SVG fidelity — approximated (still-drawn but lossy) features', () =>
     const rect = createNode('rect', {
       transform: { x: 0, y: 0, width: 40, height: 40, rotation: 0 },
       fills: { fills: [] },
-      strokes: { strokes: [{ paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, weight: uniformValue(2), opacity: 1, position: 'inside', visible: true }] },
+      strokes: {
+        strokes: [
+          {
+            paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
+            weight: uniformValue(2),
+            opacity: 1,
+            position: 'inside',
+            visible: true,
+          },
+        ],
+      },
     });
     graph.addNode(rect);
     const code = 'stroke-alignment-approximated';
@@ -84,7 +123,11 @@ describe('SVG fidelity — approximated (still-drawn but lossy) features', () =>
     expect(svg).toContain('stroke-width="2"');
     // …but the alignment loss is REPORTED (never-silent), as an approximated outcome.
     expect(report.outcomes).toEqual([
-      { kind: 'approximated', nodeId: rect.id, reason: { code: code, detail: expect.any(String) } },
+      {
+        kind: 'approximated',
+        nodeId: rect.id,
+        reason: { code: code, detail: expect.any(String) },
+      },
     ]);
     expectSvgExportMatrixLoss('stroke-alignment', code);
   });
@@ -94,12 +137,24 @@ describe('SVG fidelity — approximated (still-drawn but lossy) features', () =>
     const rect = createNode('rect', {
       transform: { x: 0, y: 0, width: 40, height: 40, rotation: 0 },
       fills: { fills: [] },
-      strokes: { strokes: [{ paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, weight: uniformValue(3), opacity: 1, position: 'outside', visible: true }] },
+      strokes: {
+        strokes: [
+          {
+            paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
+            weight: uniformValue(3),
+            opacity: 1,
+            position: 'outside',
+            visible: true,
+          },
+        ],
+      },
     });
     graph.addNode(rect);
     const { svg, report } = serializeNodeToSvg(graph, rect.id);
     expect(svg).toContain('stroke-width="3"');
-    expect(approximatedReasons(report)).toEqual(['stroke-alignment-approximated']);
+    expect(approximatedReasons(report)).toEqual([
+      'stroke-alignment-approximated',
+    ]);
   });
 
   it('corner smoothing (squircle) is drawn as a plain rounded rect AND reported approximated + squircle-approximated', () => {
@@ -117,7 +172,11 @@ describe('SVG fidelity — approximated (still-drawn but lossy) features', () =>
     expect(svg).toContain('rx="8"');
     // …but the squircle loss is REPORTED as an approximated outcome.
     expect(report.outcomes).toEqual([
-      { kind: 'approximated', nodeId: rect.id, reason: { code: code, detail: expect.any(String) } },
+      {
+        kind: 'approximated',
+        nodeId: rect.id,
+        reason: { code: code, detail: expect.any(String) },
+      },
     ]);
     expectSvgExportMatrixLoss('corner-smoothing', code);
   });
@@ -128,7 +187,23 @@ describe('SVG fidelity — omitted (dropped) features', () => {
     const graph = createStandaloneSceneGraph();
     const rect = createNode('rect', {
       transform: { x: 0, y: 0, width: 60, height: 60, rotation: 0 },
-      fills: { fills: [{ paint: { type: 'angular-gradient', center: { x: 0.5, y: 0.5 }, angle: 0, stops: [{ id: 's0', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } }, { id: 's1', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } }] }, opacity: 1, visible: true }] },
+      fills: {
+        fills: [
+          {
+            paint: {
+              type: 'angular-gradient',
+              center: { x: 0.5, y: 0.5 },
+              angle: 0,
+              stops: [
+                { id: 's0', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+                { id: 's1', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+              ],
+            },
+            opacity: 1,
+            visible: true,
+          },
+        ],
+      },
     });
     graph.addNode(rect);
     const code = 'angular-gradient-flattened';
@@ -136,7 +211,13 @@ describe('SVG fidelity — omitted (dropped) features', () => {
     // dropped — no solid substitute, no gradient def
     expect(svg).toContain('fill="none"');
     expect(svg).not.toContain('url(');
-    expect(report.outcomes).toEqual([{ kind: 'omitted', nodeId: rect.id, reason: { code: code, detail: expect.any(String) } }]);
+    expect(report.outcomes).toEqual([
+      {
+        kind: 'omitted',
+        nodeId: rect.id,
+        reason: { code: code, detail: expect.any(String) },
+      },
+    ]);
     expectSvgExportMatrixLoss('paint-angular-gradient', code);
   });
 
@@ -144,7 +225,23 @@ describe('SVG fidelity — omitted (dropped) features', () => {
     const graph = createStandaloneSceneGraph();
     const rect = createNode('rect', {
       transform: { x: 0, y: 0, width: 60, height: 60, rotation: 0 },
-      fills: { fills: [{ paint: { type: 'diamond-gradient', center: { x: 0.5, y: 0.5 }, radius: { x: 0.5, y: 0.5 }, stops: [{ id: 's0', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } }, { id: 's1', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } }] }, opacity: 1, visible: true }] },
+      fills: {
+        fills: [
+          {
+            paint: {
+              type: 'diamond-gradient',
+              center: { x: 0.5, y: 0.5 },
+              radius: { x: 0.5, y: 0.5 },
+              stops: [
+                { id: 's0', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+                { id: 's1', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+              ],
+            },
+            opacity: 1,
+            visible: true,
+          },
+        ],
+      },
     });
     graph.addNode(rect);
     const code = 'diamond-gradient-flattened';
@@ -155,7 +252,12 @@ describe('SVG fidelity — omitted (dropped) features', () => {
 
   it('a backgroundBlur effect is OMITTED + backdrop-unsupported', () => {
     const graph = createStandaloneSceneGraph();
-    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 40, height: 40, rotation: 0 }, effects: { effects: [{ type: 'backgroundBlur', visible: true, radius: 8 }] } });
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 40, height: 40, rotation: 0 },
+      effects: {
+        effects: [{ type: 'backgroundBlur', visible: true, radius: 8 }],
+      },
+    });
     graph.addNode(rect);
     const code = 'backdrop-unsupported';
     const { report } = serializeNodeToSvg(graph, rect.id);
@@ -167,9 +269,24 @@ describe('SVG fidelity — omitted (dropped) features', () => {
     const graph = createStandaloneSceneGraph();
     const arrow = createNode('arrow', {
       transform: { x: 0, y: 0, width: 100, height: 0, rotation: 0 },
-      points: { points: [[0, 0], [100, 0]] },
+      points: {
+        points: [
+          [0, 0],
+          [100, 0],
+        ],
+      },
       endpoints: { start: 'none', end: 'arrow' },
-      strokes: { strokes: [{ paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, weight: uniformValue(2), opacity: 1, position: 'center', visible: true }] },
+      strokes: {
+        strokes: [
+          {
+            paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
+            weight: uniformValue(2),
+            opacity: 1,
+            position: 'center',
+            visible: true,
+          },
+        ],
+      },
     });
     graph.addNode(arrow);
     const code = 'arrowhead-unsupported';
@@ -177,26 +294,35 @@ describe('SVG fidelity — omitted (dropped) features', () => {
     expect(omittedReasons(report)).toContain(code);
     expectSvgExportMatrixLoss('node-line-arrow', code);
   });
-
 });
 
 describe('SVG fidelity — text', () => {
   it('outlined text is faithful vector', () => {
     const graph = createStandaloneSceneGraph();
-    const textNode = createNode('text', { transform: { x: 0, y: 0, width: 200, height: 40, rotation: 0 } });
+    const textNode = createNode('text', {
+      transform: { x: 0, y: 0, width: 200, height: 40, rotation: 0 },
+    });
     graph.addNode(textNode);
     const provider: TextGeometryProvider = {
       getTextOutlines: () => [
-        { d: 'M0 0L8 0L8 8Z', fills: [solidFill(hexToRgba('#111111'))], bounds: { x: 0, y: 0, width: 8, height: 8 } },
+        {
+          d: 'M0 0L8 0L8 8Z',
+          fills: [solidFill(hexToRgba('#111111'))],
+          bounds: { x: 0, y: 0, width: 8, height: 8 },
+        },
       ],
     };
-    const { report } = serializeNodeToSvg(graph, textNode.id, { text: provider });
+    const { report } = serializeNodeToSvg(graph, textNode.id, {
+      text: provider,
+    });
     expect(report.outcomes).toEqual([{ kind: 'vector', nodeId: textNode.id }]);
   });
 
   it('text with no layout (headless, no provider) is OMITTED + text-outlines-deferred', () => {
     const graph = createStandaloneSceneGraph();
-    const textNode = createNode('text', { transform: { x: 0, y: 0, width: 200, height: 40, rotation: 0 } });
+    const textNode = createNode('text', {
+      transform: { x: 0, y: 0, width: 200, height: 40, rotation: 0 },
+    });
     graph.addNode(textNode);
     const { report } = serializeNodeToSvg(graph, textNode.id);
     expect(omittedReasons(report)).toEqual(['text-outlines-deferred']);
@@ -206,26 +332,57 @@ describe('SVG fidelity — text', () => {
 describe('SVG fidelity — scene-traversal order', () => {
   it('reports outcomes depth-first: parent, then children in order', () => {
     const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 } });
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+    });
     graph.addNode(frame);
-    const faithful = createNode('rect', { transform: { x: 0, y: 0, width: 40, height: 40, rotation: 0 }, fills: { fills: [redFill] } });
+    const faithful = createNode('rect', {
+      transform: { x: 0, y: 0, width: 40, height: 40, rotation: 0 },
+      fills: { fills: [redFill] },
+    });
     graph.addNode(faithful, frame.id);
     const dropped = createNode('rect', {
       transform: { x: 60, y: 0, width: 40, height: 40, rotation: 0 },
-      fills: { fills: [{ paint: { type: 'angular-gradient', center: { x: 0.5, y: 0.5 }, angle: 0, stops: [{ id: 's0', position: 0, color: { r: 1, g: 1, b: 1, a: 1 } }, { id: 's1', position: 1, color: { r: 0, g: 0, b: 0, a: 1 } }] }, opacity: 1, visible: true }] },
+      fills: {
+        fills: [
+          {
+            paint: {
+              type: 'angular-gradient',
+              center: { x: 0.5, y: 0.5 },
+              angle: 0,
+              stops: [
+                { id: 's0', position: 0, color: { r: 1, g: 1, b: 1, a: 1 } },
+                { id: 's1', position: 1, color: { r: 0, g: 0, b: 0, a: 1 } },
+              ],
+            },
+            opacity: 1,
+            visible: true,
+          },
+        ],
+      },
     });
     graph.addNode(dropped, frame.id);
 
     const { report } = serializeNodeToSvg(graph, frame.id);
-    expect(report.outcomes.map((o) => o.nodeId)).toEqual([frame.id, faithful.id, dropped.id]);
+    expect(report.outcomes.map((o) => o.nodeId)).toEqual([
+      frame.id,
+      faithful.id,
+      dropped.id,
+    ]);
     expect(kinds(report)).toEqual(['vector', 'vector', 'omitted']);
   });
 
   it('an invisible node produces no outcome', () => {
     const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(frame);
-    const hidden = createNode('rect', { transform: { x: 0, y: 0, width: 40, height: 40, rotation: 0 }, appearance: { visible: false }, fills: { fills: [redFill] } });
+    const hidden = createNode('rect', {
+      transform: { x: 0, y: 0, width: 40, height: 40, rotation: 0 },
+      appearance: { visible: false },
+      fills: { fills: [redFill] },
+    });
     graph.addNode(hidden, frame.id);
     const { report } = serializeNodeToSvg(graph, frame.id);
     expect(report.outcomes.map((o) => o.nodeId)).toEqual([frame.id]);

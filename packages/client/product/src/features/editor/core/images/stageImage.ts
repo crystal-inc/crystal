@@ -33,7 +33,10 @@ export async function stageRasterImage(
  * or an image node then references the key; the bytes are kept once. A raster
  * image goes through `stageRasterImage`; SVG bytes are kept as they are.
  */
-export async function stageImage(doc: WorkspaceDoc, file: Blob): Promise<string> {
+export async function stageImage(
+  doc: WorkspaceDoc,
+  file: Blob,
+): Promise<string> {
   if (file instanceof File ? isSvgFile(file) : file.type === SVG_MIME) {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const key = computeImageHash(bytes);

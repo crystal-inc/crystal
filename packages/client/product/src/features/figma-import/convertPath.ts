@@ -1,4 +1,8 @@
-import type { FigmaBlob, FigmaNodeChange, FigmaVectorData } from './parseFigFile';
+import type {
+  FigmaBlob,
+  FigmaNodeChange,
+  FigmaVectorData,
+} from './parseFigFile';
 import type { PathComponent, PathVertex, SubPath } from '@repo/engine/nodes';
 import { decodeVectorCommands } from './decodeVectorCommands';
 
@@ -41,19 +45,29 @@ export function convertVectorPath(
   blobs: FigmaBlob[],
 ): { path: PathComponent; geometrySource: VectorGeometrySource } {
   const inline = convertPath(nc.vectorData);
-  if (inline.subPaths.length > 0) return { path: inline, geometrySource: 'fill' };
+  if (inline.subPaths.length > 0)
+    return { path: inline, geometrySource: 'fill' };
 
   const fromFill = decodeGeometry(nc.fillGeometry, blobs);
-  if (fromFill.subPaths.length > 0) return { path: fromFill, geometrySource: 'fill' };
+  if (fromFill.subPaths.length > 0)
+    return { path: fromFill, geometrySource: 'fill' };
 
   const fromStroke = decodeGeometry(nc.strokeGeometry, blobs);
-  if (fromStroke.subPaths.length > 0) return { path: fromStroke, geometrySource: 'stroke' };
+  if (fromStroke.subPaths.length > 0)
+    return { path: fromStroke, geometrySource: 'stroke' };
 
-  return { path: { subPaths: [], fillRule: 'nonzero' }, geometrySource: 'none' };
+  return {
+    path: { subPaths: [], fillRule: 'nonzero' },
+    geometrySource: 'none',
+  };
 }
 
-function decodeGeometry(geometry: GeometryEntry[] | undefined, blobs: FigmaBlob[]): PathComponent {
-  if (!geometry || geometry.length === 0) return { subPaths: [], fillRule: 'nonzero' };
+function decodeGeometry(
+  geometry: GeometryEntry[] | undefined,
+  blobs: FigmaBlob[],
+): PathComponent {
+  if (!geometry || geometry.length === 0)
+    return { subPaths: [], fillRule: 'nonzero' };
   const subPaths: SubPath[] = [];
   let evenodd = false;
   for (const g of geometry) {
@@ -125,7 +139,9 @@ function buildSubPaths(vertices: Vertex[], segments: Segment[]): SubPath[] {
         break;
       }
 
-      const candidates = (segsByStart.get(seg.end) ?? []).filter((i) => !used.has(i));
+      const candidates = (segsByStart.get(seg.end) ?? []).filter(
+        (i) => !used.has(i),
+      );
       if (candidates.length === 0) {
         const endV = vertices[seg.end];
         chain.push({
@@ -145,7 +161,11 @@ function buildSubPaths(vertices: Vertex[], segments: Segment[]): SubPath[] {
   return result;
 }
 
-function inferFillRule(regions: FigmaVectorData['regions']): 'nonzero' | 'evenodd' {
+function inferFillRule(
+  regions: FigmaVectorData['regions'],
+): 'nonzero' | 'evenodd' {
   if (!regions || regions.length === 0) return 'nonzero';
-  return regions.some((r) => r.windingRule === 'EVENODD') ? 'evenodd' : 'nonzero';
+  return regions.some((r) => r.windingRule === 'EVENODD')
+    ? 'evenodd'
+    : 'nonzero';
 }

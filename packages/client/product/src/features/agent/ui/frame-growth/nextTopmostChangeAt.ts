@@ -25,7 +25,9 @@ const shift = (poly: readonly number[], h: number): Poly => {
 const fractionPoly = (curve: GrowthFractionCurve | null, at: number): Poly =>
   curve && at < curve.end ? shift(curve.coefficients, at - curve.start) : [1];
 const fractionAt = (curve: GrowthFractionCurve | null, t: number) =>
-  curve && t < curve.end ? evaluate(curve.coefficients, Math.max(0, t - curve.start)) : 1;
+  curve && t < curve.end
+    ? evaluate(curve.coefficients, Math.max(0, t - curve.start))
+    : 1;
 
 // clipQuadHeight keeps q0 and q1 and moves q2/q3 out from q1/q0 by the fraction.
 const terms = (q: CanvasQuad, axis: Axis): readonly Term[] => [
@@ -34,10 +36,16 @@ const terms = (q: CanvasQuad, axis: Axis): readonly Term[] => [
   [q[0][axis], q[3][axis] - q[0][axis]],
 ];
 const active = (all: readonly Term[], f: number) =>
-  all.reduce((best, term) => (term[0] + term[1] * f < best[0] + best[1] * f ? term : best));
+  all.reduce((best, term) =>
+    term[0] + term[1] * f < best[0] + best[1] * f ? term : best,
+  );
 
 /** Time at which a growing curve reaches `fraction` (it increases monotonically). */
-const timeAtFraction = (curve: GrowthFractionCurve, fraction: number, from: number) => {
+const timeAtFraction = (
+  curve: GrowthFractionCurve,
+  fraction: number,
+  from: number,
+) => {
   let lo = Math.max(from, curve.start);
   let hi = curve.end;
   for (let i = 0; i < 64 && hi - lo > EPSILON; i++) {
@@ -48,7 +56,11 @@ const timeAtFraction = (curve: GrowthFractionCurve, fraction: number, from: numb
   return hi;
 };
 // Times after `now` where the active term of either key changes.
-const breakpoints = (q: CanvasQuad, curve: GrowthFractionCurve | null, now: number) => {
+const breakpoints = (
+  q: CanvasQuad,
+  curve: GrowthFractionCurve | null,
+  now: number,
+) => {
   if (!curve || now >= curve.end) return [];
   const f0 = fractionAt(curve, now);
   const times = [curve.end];
@@ -75,9 +87,17 @@ function firstBelow(poly: Poly, length: number, bound: number): number | null {
   const b = 2 * c2;
   if (Math.abs(a) > 0) {
     const disc = b * b - 4 * a * c1;
-    if (disc >= 0) critical.push((-b - Math.sqrt(disc)) / (2 * a), (-b + Math.sqrt(disc)) / (2 * a));
+    if (disc >= 0)
+      critical.push(
+        (-b - Math.sqrt(disc)) / (2 * a),
+        (-b + Math.sqrt(disc)) / (2 * a),
+      );
   } else if (b !== 0) critical.push(-c1 / b);
-  const points = [0, ...critical.filter((s) => s > 0 && s < length).sort((x, y) => x - y), length];
+  const points = [
+    0,
+    ...critical.filter((s) => s > 0 && s < length).sort((x, y) => x - y),
+    length,
+  ];
   for (let i = 0; i < points.length; i++) {
     const end = points[i]!;
     if (evaluate(poly, end) >= bound) continue;
@@ -95,7 +115,9 @@ function firstBelow(poly: Poly, length: number, bound: number): number | null {
 }
 // Coefficients from the linear one up, as `slice(1)` leaves them.
 const isZero = (rates: Poly, length: number) =>
-  rates.every((c, k) => Math.abs(c) * Math.max(1, length) ** (k + 1) <= EPSILON);
+  rates.every(
+    (c, k) => Math.abs(c) * Math.max(1, length) ** (k + 1) <= EPSILON,
+  );
 
 /**
  * Earliest time after `now` at which `leaderId` stops being the topmost of
@@ -117,7 +139,13 @@ export function nextTopmostChangeAt(
   for (const [index, board] of boards.entries()) {
     const boardCurve = curve(board.id);
     if (index === leaderIndex || !boardCurve || now >= boardCurve.end) continue;
-    const times = [...new Set([now, ...leaderBreaks, ...breakpoints(board.quad, boardCurve, now)])]
+    const times = [
+      ...new Set([
+        now,
+        ...leaderBreaks,
+        ...breakpoints(board.quad, boardCurve, now),
+      ]),
+    ]
       .filter((t) => t >= now)
       .sort((a, b) => a - b);
     // The last time is when both have settled; its zero-length piece is the final order.
@@ -128,9 +156,18 @@ export function nextTopmostChangeAt(
       const fL = fractionPoly(leaderCurve, start);
       const mid = start + length / 2;
       const difference = (axis: Axis): Poly => {
-        const [aB, bB] = active(terms(board.quad, axis), fractionAt(boardCurve, mid));
-        const [aL, bL] = active(terms(leader.quad, axis), fractionAt(leaderCurve, mid));
-        const poly = Array.from({ length: 4 }, (_, k) => bB * (fB[k] ?? 0) - bL * (fL[k] ?? 0));
+        const [aB, bB] = active(
+          terms(board.quad, axis),
+          fractionAt(boardCurve, mid),
+        );
+        const [aL, bL] = active(
+          terms(leader.quad, axis),
+          fractionAt(leaderCurve, mid),
+        );
+        const poly = Array.from(
+          { length: 4 },
+          (_, k) => bB * (fB[k] ?? 0) - bL * (fL[k] ?? 0),
+        );
         poly[0]! += aB - aL;
         return poly;
       };
@@ -138,7 +175,11 @@ export function nextTopmostChangeAt(
       // Tops tie only while both are still; the left edge, then list order, decides.
       const tied = isZero(y.slice(1), length) && Math.abs(y[0]!) <= EPSILON;
       const found = tied
-        ? firstBelow(difference('x'), length, index < leaderIndex ? EPSILON : -EPSILON)
+        ? firstBelow(
+            difference('x'),
+            length,
+            index < leaderIndex ? EPSILON : -EPSILON,
+          )
         : firstBelow(y, length, -EPSILON);
       if (found !== null) {
         earliest = Math.min(earliest, start + found);

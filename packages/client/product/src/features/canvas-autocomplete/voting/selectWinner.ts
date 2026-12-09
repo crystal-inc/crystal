@@ -22,8 +22,14 @@ function keyOf(completion: ValidCompletion): string | null {
  * `k >= 2` needs two structurally equal patches; `k === 1` takes the only valid reply.
  * Rejected and unkeyable slots abstain. Ties go to the earliest slot.
  */
-export function selectWinner(verdicts: readonly CompletionVerdict[], k: number): Winner | NoWinner {
-  const groups = new Map<string, { completion: ValidCompletion; votes: number }>();
+export function selectWinner(
+  verdicts: readonly CompletionVerdict[],
+  k: number,
+): Winner | NoWinner {
+  const groups = new Map<
+    string,
+    { completion: ValidCompletion; votes: number }
+  >();
   for (const verdict of verdicts) {
     if (verdict.kind !== 'patch') continue;
     const key = keyOf(verdict);
@@ -34,9 +40,11 @@ export function selectWinner(verdicts: readonly CompletionVerdict[], k: number):
   }
   if (groups.size === 0) return { reason: 'none-valid' };
   const needed = k >= 2 ? 2 : 1;
-  let best: { key: string; completion: ValidCompletion; votes: number } | null = null;
+  let best: { key: string; completion: ValidCompletion; votes: number } | null =
+    null;
   for (const [key, group] of groups) {
-    if (group.votes >= needed && (best === null || group.votes > best.votes)) best = { key, ...group };
+    if (group.votes >= needed && (best === null || group.votes > best.votes))
+      best = { key, ...group };
   }
   return best ?? { reason: 'no-consensus' };
 }

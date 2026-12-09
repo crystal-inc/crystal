@@ -40,11 +40,19 @@ import {
   type TextChange,
   type Unresolved,
 } from '../history/types';
-import { textBodyChangeOfUpdate, type TextBodyChange } from '../scene/textBodyStore';
+import {
+  textBodyChangeOfUpdate,
+  type TextBodyChange,
+} from '../scene/textBodyStore';
 import { TEXT_BODY } from '../scene/keys';
 import { COMPACT_COLLECTIONS, nestedMemberOf, presentKey } from './nodeCodec';
 import { jsonEqual } from '../utils/equality';
-import { entityKey, type CompactDocument, type DocumentChange, type EntityChange } from './CompactDocument';
+import {
+  entityKey,
+  type CompactDocument,
+  type DocumentChange,
+  type EntityChange,
+} from './CompactDocument';
 
 interface CompactInstance extends EntityInstance {
   readonly kind: EntityKind;
@@ -56,8 +64,9 @@ interface CompactInstance extends EntityInstance {
   readonly snapshot: ReadonlyMap<string, JsonValue> | JsonValue | null;
 }
 
-const asInstance = (instance: Omit<CompactInstance, '__entityInstance'>): CompactInstance =>
-  instance as CompactInstance;
+const asInstance = (
+  instance: Omit<CompactInstance, '__entityInstance'>,
+): CompactInstance => instance as CompactInstance;
 
 /** The body entity segment. */
 export const TEXT_BODY_SEGMENT = TEXT_BODY;
@@ -65,7 +74,11 @@ export const TEXT_BODY_SEGMENT = TEXT_BODY;
 /** A collection row key (not a member's presence marker). */
 function isRowKey(key: string): boolean {
   const member = nestedMemberOf(key);
-  return member !== null && COMPACT_COLLECTIONS.has(member) && key !== presentKey(member);
+  return (
+    member !== null &&
+    COMPACT_COLLECTIONS.has(member) &&
+    key !== presentKey(member)
+  );
 }
 
 /** A collection row or nested-map entry (not a member's presence marker). */
@@ -77,11 +90,17 @@ function isMemberItem(key: string): boolean {
 type Entity =
   | { readonly type: 'entity'; readonly kind: EntityKind; readonly id: string }
   | { readonly type: 'body'; readonly kind: EntityKind; readonly id: string }
-  | { readonly type: 'row'; readonly kind: EntityKind; readonly id: string; readonly row: string };
+  | {
+      readonly type: 'row';
+      readonly kind: EntityKind;
+      readonly id: string;
+      readonly row: string;
+    };
 
 function entityOf(path: HistoryEntityPath): Entity | null {
   const [kind, id, segment] = path;
-  if (!kind || !id || !(ENTITY_KINDS as readonly string[]).includes(kind)) return null;
+  if (!kind || !id || !(ENTITY_KINDS as readonly string[]).includes(kind))
+    return null;
   const k = kind as EntityKind;
   if (path.length === 2) return { type: 'entity', kind: k, id };
   if (path.length !== 3 || segment === undefined) return null;
@@ -91,16 +110,22 @@ function entityOf(path: HistoryEntityPath): Entity | null {
 }
 
 /** Properties an entity had before `entry`'s change. */
-function snapshotBefore(store: CompactDocument, entry: EntityChange): Map<string, JsonValue> {
+function snapshotBefore(
+  store: CompactDocument,
+  entry: EntityChange,
+): Map<string, JsonValue> {
   const snapshot = new Map<string, JsonValue>();
   store.forEachProp(entry.kind, entry.id, (key, value) => {
     if (key !== SYS_TOMBSTONE && !entry.keys.has(key)) snapshot.set(key, value);
   });
-  for (const [key, before] of entry.keys) if (key !== SYS_TOMBSTONE && before !== undefined) snapshot.set(key, before);
+  for (const [key, before] of entry.keys)
+    if (key !== SYS_TOMBSTONE && before !== undefined)
+      snapshot.set(key, before);
   return snapshot;
 }
 
-const valueOrAbsent = (value: JsonValue | undefined): HistoryValue => (value === undefined ? ABSENT : value);
+const valueOrAbsent = (value: JsonValue | undefined): HistoryValue =>
+  value === undefined ? ABSENT : value;
 
 /** Steps of one row key going from `before` to `after`. */
 function rowSteps(
@@ -118,8 +143,14 @@ function rowSteps(
     out.push({
       kind: 'lifecycle',
       entity,
-      before: before === undefined ? null : asInstance({ kind, id, row, incarnation: 0, snapshot: before }),
-      after: after === undefined ? null : asInstance({ kind, id, row, incarnation: 0, snapshot: null }),
+      before:
+        before === undefined
+          ? null
+          : asInstance({ kind, id, row, incarnation: 0, snapshot: before }),
+      after:
+        after === undefined
+          ? null
+          : asInstance({ kind, id, row, incarnation: 0, snapshot: null }),
     });
     return;
   }
@@ -128,13 +159,26 @@ function rowSteps(
   for (const field of new Set([...Object.keys(a), ...Object.keys(b)])) {
     // A field overwritten back to its value is still a step (as a Yjs map
     // records the key it overwrote); undo writing it back changes nothing.
-    if (jsonEqual(a[field], b[field]) && !(written?.has(field) && a[field] !== undefined)) continue;
-    out.push({ kind: 'property', entity, key: field, before: valueOrAbsent(a[field]), after: valueOrAbsent(b[field]) });
+    if (
+      jsonEqual(a[field], b[field]) &&
+      !(written?.has(field) && a[field] !== undefined)
+    )
+      continue;
+    out.push({
+      kind: 'property',
+      entity,
+      key: field,
+      before: valueOrAbsent(a[field]),
+      after: valueOrAbsent(b[field]),
+    });
   }
 }
 
 /** The history steps of one published change, in write order. */
-export function compactHistorySteps(store: CompactDocument, change: DocumentChange): HistoryStep[] {
+export function compactHistorySteps(
+  store: CompactDocument,
+  change: DocumentChange,
+): HistoryStep[] {
   const steps: HistoryStep[] = [];
   const removals: HistoryStep[] = [];
   const done = new Set<string>();
@@ -145,7 +189,8 @@ export function compactHistorySteps(store: CompactDocument, change: DocumentChan
     done.add(key);
     const live = store.isLive(entry.kind, entry.id);
     const incarnation = store.incarnationOf(entry.kind, entry.id);
-    const same = entry.liveBefore && live && incarnation === entry.incarnationBefore;
+    const same =
+      entry.liveBefore && live && incarnation === entry.incarnationBefore;
     sameIncarnation.set(key, same);
     if (same || (!entry.liveBefore && !live)) return;
     // A removal happened after everything else the change wrote into the
@@ -162,7 +207,14 @@ export function compactHistorySteps(store: CompactDocument, change: DocumentChan
             snapshot: snapshotBefore(store, entry),
           })
         : null,
-      after: live ? asInstance({ kind: entry.kind, id: entry.id, incarnation, snapshot: null }) : null,
+      after: live
+        ? asInstance({
+            kind: entry.kind,
+            id: entry.id,
+            incarnation,
+            snapshot: null,
+          })
+        : null,
     });
   };
   const property = (entry: EntityChange, key: string): void => {
@@ -173,14 +225,28 @@ export function compactHistorySteps(store: CompactDocument, change: DocumentChan
     const before = entry.keys.get(key);
     const after = store.get(entry.kind, entry.id, key);
     if (isRowKey(key)) {
-      rowSteps(entry.kind, entry.id, key, before, after, steps, entry.fields?.get(key));
+      rowSteps(
+        entry.kind,
+        entry.id,
+        key,
+        before,
+        after,
+        steps,
+        entry.fields?.get(key),
+      );
       return;
     }
     // Added and removed again inside the change: nothing for undo.
     if (before === undefined && after === undefined) return;
     // An entry edited back to what it held changes nothing undo restores.
     if (isMemberItem(key) && jsonEqual(before, after)) return;
-    steps.push({ kind: 'property', entity: [entry.kind, entry.id], key, before: valueOrAbsent(before), after: valueOrAbsent(after) });
+    steps.push({
+      kind: 'property',
+      entity: [entry.kind, entry.id],
+      key,
+      before: valueOrAbsent(before),
+      after: valueOrAbsent(after),
+    });
   };
   for (const op of change.ops) {
     const kind: EntityKind = op.op === 'text' ? 'node' : op.kind;
@@ -189,7 +255,11 @@ export function compactHistorySteps(store: CompactDocument, change: DocumentChan
     lifecycleOf(entry);
     // A body edited and then removed with its node is still reverted once
     // the node is restored (its snapshot does not hold the body).
-    if (op.op === 'text' && entry.liveBefore && store.incarnationOf(kind, op.id) === entry.incarnationBefore) {
+    if (
+      op.op === 'text' &&
+      entry.liveBefore &&
+      store.incarnationOf(kind, op.id) === entry.incarnationBefore
+    ) {
       const bytes = decodeBase64(op.update);
       if (bytes)
         steps.push({
@@ -229,10 +299,19 @@ export interface CompactHistoryRecorderOptions {
 }
 
 /** Report every published change's steps after the scene graphs saw it. */
-export function attachCompactHistoryRecorder(store: CompactDocument, options: CompactHistoryRecorderOptions): () => void {
+export function attachCompactHistoryRecorder(
+  store: CompactDocument,
+  options: CompactHistoryRecorderOptions,
+): () => void {
   return store.subscribeAfter((change) => {
     if (options.accepts && !options.accepts(change)) return;
-    options.onBatch({ origin: change.provenance.origin, steps: compactHistorySteps(store, change) }, change);
+    options.onBatch(
+      {
+        origin: change.provenance.origin,
+        steps: compactHistorySteps(store, change),
+      },
+      change,
+    );
   });
 }
 
@@ -264,13 +343,22 @@ export class CompactHistoryTarget implements HistoryTarget {
     });
   }
 
-  private row(entity: Entity & { type: 'row' }): Record<string, JsonValue> | undefined {
-    return this.store.get(entity.kind, entity.id, entity.row) as Record<string, JsonValue> | undefined;
+  private row(
+    entity: Entity & { type: 'row' },
+  ): Record<string, JsonValue> | undefined {
+    return this.store.get(entity.kind, entity.id, entity.row) as
+      | Record<string, JsonValue>
+      | undefined;
   }
 
   readProperty(path: HistoryEntityPath, key: string): HistoryValue {
     const entity = entityOf(path);
-    if (!entity || entity.type === 'body' || !this.store.isLive(entity.kind, entity.id)) return UNRESOLVED;
+    if (
+      !entity ||
+      entity.type === 'body' ||
+      !this.store.isLive(entity.kind, entity.id)
+    )
+      return UNRESOLVED;
     if (entity.type === 'row') {
       const row = this.row(entity);
       return row === undefined ? UNRESOLVED : valueOrAbsent(row[key]);
@@ -278,9 +366,18 @@ export class CompactHistoryTarget implements HistoryTarget {
     return valueOrAbsent(this.store.get(entity.kind, entity.id, key));
   }
 
-  writeProperty(path: HistoryEntityPath, key: string, value: HistoryValue): void {
+  writeProperty(
+    path: HistoryEntityPath,
+    key: string,
+    value: HistoryValue,
+  ): void {
     const entity = entityOf(path);
-    if (!entity || entity.type === 'body' || !this.store.isLive(entity.kind, entity.id)) return;
+    if (
+      !entity ||
+      entity.type === 'body' ||
+      !this.store.isLive(entity.kind, entity.id)
+    )
+      return;
     if (entity.type === 'row') {
       const row = this.row(entity);
       if (row === undefined) return;
@@ -295,9 +392,15 @@ export class CompactHistoryTarget implements HistoryTarget {
     }
     const write = () => {
       if (this.store.isLive(entity.kind, entity.id))
-        this.store.set(entity.kind, entity.id, key, value === ABSENT ? undefined : (value as JsonValue));
+        this.store.set(
+          entity.kind,
+          entity.id,
+          key,
+          value === ABSENT ? undefined : (value as JsonValue),
+        );
     };
-    if (key === SYS_PLACEMENT && this.deferred && this.ownerDeleted(value)) this.deferred.push(write);
+    if (key === SYS_PLACEMENT && this.deferred && this.ownerDeleted(value))
+      this.deferred.push(write);
     else write();
   }
 
@@ -306,7 +409,10 @@ export class CompactHistoryTarget implements HistoryTarget {
     const placement = readPlacement(value as JsonValue);
     if (!placement || placement.parentId === null) return false;
     const kind = placement.parentKind ?? 'node';
-    return this.store.exists(kind, placement.parentId) && !this.store.isLive(kind, placement.parentId);
+    return (
+      this.store.exists(kind, placement.parentId) &&
+      !this.store.isLive(kind, placement.parentId)
+    );
   }
 
   currentInstance(path: HistoryEntityPath): EntityInstance | null | Unresolved {
@@ -316,7 +422,13 @@ export class CompactHistoryTarget implements HistoryTarget {
       if (!this.store.isLive(entity.kind, entity.id)) return UNRESOLVED;
       return this.row(entity) === undefined
         ? null
-        : asInstance({ kind: entity.kind, id: entity.id, row: entity.row, incarnation: 0, snapshot: null });
+        : asInstance({
+            kind: entity.kind,
+            id: entity.id,
+            row: entity.row,
+            incarnation: 0,
+            snapshot: null,
+          });
     }
     if (!this.store.isLive(entity.kind, entity.id)) return null;
     return asInstance({
@@ -330,13 +442,24 @@ export class CompactHistoryTarget implements HistoryTarget {
   sameInstance(current: EntityInstance, recorded: EntityInstance): boolean {
     const a = current as CompactInstance;
     const b = recorded as CompactInstance;
-    return a.kind === b.kind && a.id === b.id && a.row === b.row && a.incarnation === b.incarnation;
+    return (
+      a.kind === b.kind &&
+      a.id === b.id &&
+      a.row === b.row &&
+      a.incarnation === b.incarnation
+    );
   }
 
   removeInstance(path: HistoryEntityPath): void {
     const entity = entityOf(path);
-    if (!entity || entity.type === 'body' || !this.store.isLive(entity.kind, entity.id)) return;
-    if (entity.type === 'row') this.store.set(entity.kind, entity.id, entity.row, undefined);
+    if (
+      !entity ||
+      entity.type === 'body' ||
+      !this.store.isLive(entity.kind, entity.id)
+    )
+      return;
+    if (entity.type === 'row')
+      this.store.set(entity.kind, entity.id, entity.row, undefined);
     else this.store.tombstone(entity.kind, entity.id);
   }
 
@@ -345,18 +468,41 @@ export class CompactHistoryTarget implements HistoryTarget {
     for (const { entity: path, instance } of parentsFirst(restores)) {
       const entity = entityOf(path);
       const recorded = instance as CompactInstance;
-      if (!entity || entity.type === 'body' || !this.store.exists(entity.kind, entity.id)) continue;
+      if (
+        !entity ||
+        entity.type === 'body' ||
+        !this.store.exists(entity.kind, entity.id)
+      )
+        continue;
       if (entity.type === 'row') {
-        if (!this.store.isLive(entity.kind, entity.id) || this.row(entity) !== undefined) continue;
-        this.store.set(entity.kind, entity.id, entity.row, recorded.snapshot as JsonValue);
+        if (
+          !this.store.isLive(entity.kind, entity.id) ||
+          this.row(entity) !== undefined
+        )
+          continue;
+        this.store.set(
+          entity.kind,
+          entity.id,
+          entity.row,
+          recorded.snapshot as JsonValue,
+        );
         changed = true;
         continue;
       }
       if (this.store.isLive(entity.kind, entity.id)) continue;
-      const snapshot = recorded.snapshot as ReadonlyMap<string, JsonValue> | null;
+      const snapshot = recorded.snapshot as ReadonlyMap<
+        string,
+        JsonValue
+      > | null;
       // Relocate first, while still deleted (see `CompactSceneGraph.recreate`).
       const placement = snapshot?.get(SYS_PLACEMENT);
-      if (placement !== undefined && !jsonEqual(placement, this.store.get(entity.kind, entity.id, SYS_PLACEMENT)))
+      if (
+        placement !== undefined &&
+        !jsonEqual(
+          placement,
+          this.store.get(entity.kind, entity.id, SYS_PLACEMENT),
+        )
+      )
         this.store.set(entity.kind, entity.id, SYS_PLACEMENT, placement);
       this.store.untombstone(entity.kind, entity.id);
       this.store.adoptIncarnation(entity.kind, entity.id, recorded.incarnation);
@@ -367,25 +513,44 @@ export class CompactHistoryTarget implements HistoryTarget {
         if (key === SYS_TOMBSTONE) return;
         const kept = snapshot.get(key);
         if (kept === undefined) stale.push(key);
-        else if (!jsonEqual(kept, value)) this.store.set(entity.kind, entity.id, key, kept);
+        else if (!jsonEqual(kept, value))
+          this.store.set(entity.kind, entity.id, key, kept);
       });
-      for (const key of stale) this.store.set(entity.kind, entity.id, key, undefined);
+      for (const key of stale)
+        this.store.set(entity.kind, entity.id, key, undefined);
       for (const [key, value] of snapshot)
-        if (this.store.get(entity.kind, entity.id, key) === undefined) this.store.set(entity.kind, entity.id, key, value);
+        if (this.store.get(entity.kind, entity.id, key) === undefined)
+          this.store.set(entity.kind, entity.id, key, value);
     }
     return changed;
   }
 
   revertText(path: HistoryEntityPath, change: TextChange): boolean {
     const entity = entityOf(path);
-    if (entity?.type !== 'body' || entity.kind !== 'node' || !this.store.isLive('node', entity.id)) return false;
-    return this.store.bodies.revert(entity.id, change as unknown as TextBodyChange);
+    if (
+      entity?.type !== 'body' ||
+      entity.kind !== 'node' ||
+      !this.store.isLive('node', entity.id)
+    )
+      return false;
+    return this.store.bodies.revert(
+      entity.id,
+      change as unknown as TextBodyChange,
+    );
   }
 
   textChangeIsLive(path: HistoryEntityPath, change: TextChange): boolean {
     const entity = entityOf(path);
-    if (entity?.type !== 'body' || entity.kind !== 'node' || !this.store.exists('node', entity.id)) return false;
-    return this.store.bodies.changeIsLive(entity.id, change as unknown as TextBodyChange);
+    if (
+      entity?.type !== 'body' ||
+      entity.kind !== 'node' ||
+      !this.store.exists('node', entity.id)
+    )
+      return false;
+    return this.store.bodies.changeIsLive(
+      entity.id,
+      change as unknown as TextBodyChange,
+    );
   }
 }
 
@@ -397,11 +562,14 @@ export class CompactHistoryTarget implements HistoryTarget {
 function parentsFirst(restores: readonly InstanceRestore[]): InstanceRestore[] {
   if (restores.length < 2) return [...restores];
   const byKey = new Map<string, InstanceRestore>();
-  for (const restore of restores) byKey.set(restore.entity.join('\u0001'), restore);
+  for (const restore of restores)
+    byKey.set(restore.entity.join('\u0001'), restore);
   const ownerOf = (restore: InstanceRestore): string | null => {
     const instance = restore.instance as CompactInstance;
-    if (restore.entity.length !== 2) return `${restore.entity[0]}\u0001${restore.entity[1]}`;
-    const snapshot = instance.snapshot instanceof Map ? instance.snapshot : null;
+    if (restore.entity.length !== 2)
+      return `${restore.entity[0]}\u0001${restore.entity[1]}`;
+    const snapshot =
+      instance.snapshot instanceof Map ? instance.snapshot : null;
     const placement = readPlacement(snapshot?.get(SYS_PLACEMENT));
     if (!placement || placement.parentId === null) return null;
     return `${placement.parentKind ?? instance.kind}\u0001${placement.parentId}`;

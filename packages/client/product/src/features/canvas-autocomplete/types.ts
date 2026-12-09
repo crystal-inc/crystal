@@ -11,7 +11,9 @@ export type AutocompleteShape = 'insert' | 'edit';
  * a slot the provider failed to produce. That one is the vendor's failure, not the model's
  * output, so it is kept apart from `unparseable` and reported as a bare `rejected`.
  */
-export type RejectionReason = CanvasAutocompleteRejectionReason | 'provider-error';
+export type RejectionReason =
+  | CanvasAutocompleteRejectionReason
+  | 'provider-error';
 
 export interface ValidCompletion {
   readonly kind: 'patch';

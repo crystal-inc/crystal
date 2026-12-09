@@ -2,9 +2,12 @@ import { WorkspacePersistenceError } from '@repo/workspace';
 import { messageForCode } from './messageForCode';
 
 const STORAGE_MESSAGES = {
-  QuotaExceededError: 'This device has run out of storage space. Free some space and try again.',
-  SecurityError: 'Local storage is unavailable. Check your browser settings and try again.',
-  InvalidStateError: 'Local storage is unavailable. Check your browser settings and try again.',
+  QuotaExceededError:
+    'This device has run out of storage space. Free some space and try again.',
+  SecurityError:
+    'Local storage is unavailable. Check your browser settings and try again.',
+  InvalidStateError:
+    'Local storage is unavailable. Check your browser settings and try again.',
 } as const;
 
 /** Translate browser-owned storage failures without displaying localized exception text. */

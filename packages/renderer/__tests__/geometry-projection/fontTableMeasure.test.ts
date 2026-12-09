@@ -13,7 +13,10 @@ import {
 // file one, so the font is resolved from the package root (vitest's cwd) instead.
 const interBytes = new Uint8Array(
   readFileSync(
-    resolve(process.cwd(), '../render-core/src/text/text_fonts/Inter-Regular.ttf'),
+    resolve(
+      process.cwd(),
+      '../render-core/src/text/text_fonts/Inter-Regular.ttf',
+    ),
   ),
 );
 
@@ -30,7 +33,11 @@ function faces(): readonly MeasurableFontFace[] {
 }
 
 /** Exactly what `buildCanvasFontString` writes (shapes/text/fontString.ts). */
-function productionFontString(weight: number, sizePx: number, italic = false): string {
+function productionFontString(
+  weight: number,
+  sizePx: number,
+  italic = false,
+): string {
   return `${italic ? 'italic ' : ''}${weight} ${sizePx}px "Inter", sans-serif`;
 }
 
@@ -103,7 +110,8 @@ describe('createFontTableMeasureContextFactory', () => {
     context.font = productionFontString(400, 16);
     // These sentinel bytes measure 88px through HarfBuzz's nominal advance — a
     // fabricated number 3% from the truth. It must not be returned.
-    expect(() => context.measureText('Hello world')).toThrow(UnusableFontFaceError);
+    expect(() => context.measureText('Hello world')).toThrow(
+      UnusableFontFaceError,
+    );
   });
-
 });

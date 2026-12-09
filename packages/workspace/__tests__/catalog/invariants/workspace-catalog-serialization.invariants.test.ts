@@ -189,24 +189,28 @@ const persistedVisitFixture = {
 
 describe('WorkspaceCatalog codec roundtrip invariants', () => {
   it('matches independently authored domain and wire fixtures in both directions', () => {
-    expect.soft(encodeWorkspaceLocation(projectLocationFixture)).toEqual(
-      persistedProjectLocationFixture,
-    );
-    expect.soft(decodeWorkspaceLocation(persistedProjectLocationFixture)).toEqual(
-      projectLocationFixture,
-    );
+    expect
+      .soft(encodeWorkspaceLocation(projectLocationFixture))
+      .toEqual(persistedProjectLocationFixture);
+    expect
+      .soft(decodeWorkspaceLocation(persistedProjectLocationFixture))
+      .toEqual(projectLocationFixture);
     expect.soft(encodeTeam(teamFixture)).toEqual(persistedTeamFixture);
     expect.soft(decodeTeam(persistedTeamFixture)).toEqual(teamFixture);
     expect.soft(encodeProject(projectFixture)).toEqual(persistedProjectFixture);
     expect.soft(decodeProject(persistedProjectFixture)).toEqual(projectFixture);
-    expect.soft(encodeWorkspace(projectWorkspaceFixture)).toStrictEqual(
-      persistedProjectWorkspaceFixture,
-    );
-    expect.soft(decodeWorkspace(persistedProjectWorkspaceFixture)).toEqual(
-      projectWorkspaceFixture,
-    );
-    expect.soft(encodeWorkspaceVisit(visitFixture)).toEqual(persistedVisitFixture);
-    expect.soft(decodeWorkspaceVisit(persistedVisitFixture)).toEqual(visitFixture);
+    expect
+      .soft(encodeWorkspace(projectWorkspaceFixture))
+      .toStrictEqual(persistedProjectWorkspaceFixture);
+    expect
+      .soft(decodeWorkspace(persistedProjectWorkspaceFixture))
+      .toEqual(projectWorkspaceFixture);
+    expect
+      .soft(encodeWorkspaceVisit(visitFixture))
+      .toEqual(persistedVisitFixture);
+    expect
+      .soft(decodeWorkspaceVisit(persistedVisitFixture))
+      .toEqual(visitFixture);
   });
 
   it('roundtrips every valid Team through a versioned persisted record', () => {
@@ -295,96 +299,120 @@ describe('WorkspaceCatalog codec roundtrip invariants', () => {
 
   it('rejects malformed wire records and validates headers before payloads', () => {
     expect.soft(() => decodeTeam(null)).toThrow(CatalogCodecError);
-    expect.soft(() => decodeTeam({ ...persistedTeamFixture, extra: true })).toThrow(
-      'unexpected fields',
-    );
-    expect.soft(() =>
-      decodeProject({
-        ...persistedProjectFixture,
-        recordType: 'team',
-      }),
-    ).toThrow('expected recordType project');
-    expect.soft(() =>
-      decodeWorkspaceVisit({
-        ...persistedVisitFixture,
-        recordType: 'workspace',
-      }),
-    ).toThrow('expected recordType workspace-visit');
+    expect
+      .soft(() => decodeTeam({ ...persistedTeamFixture, extra: true }))
+      .toThrow('unexpected fields');
+    expect
+      .soft(() =>
+        decodeProject({
+          ...persistedProjectFixture,
+          recordType: 'team',
+        }),
+      )
+      .toThrow('expected recordType project');
+    expect
+      .soft(() =>
+        decodeWorkspaceVisit({
+          ...persistedVisitFixture,
+          recordType: 'workspace',
+        }),
+      )
+      .toThrow('expected recordType workspace-visit');
 
-    expect.soft(() =>
-      decodeTeam({
-        ...persistedTeamFixture,
-        schemaVersion: CATALOG_SCHEMA_VERSION + 1,
-        extra: true,
-      }),
-    ).toThrow(`unsupported schemaVersion ${CATALOG_SCHEMA_VERSION + 1}`);
-    expect.soft(() =>
-      decodeProject({
-        ...persistedProjectFixture,
-        recordType: 'team',
-        extra: true,
-      }),
-    ).toThrow('expected recordType project');
-    expect.soft(() =>
-      decodeWorkspaceLocation({
-        schemaVersion: CATALOG_SCHEMA_VERSION + 1,
-        recordType: 'workspace-location',
-        locationKind: 'invalid',
-        extra: true,
-      }),
-    ).toThrow(`unsupported schemaVersion ${CATALOG_SCHEMA_VERSION + 1}`);
-    expect.soft(() =>
-      decodeWorkspace({
-        ...persistedProjectWorkspaceFixture,
-        recordType: 'project',
-        locationKind: 'invalid',
-        extra: true,
-      }),
-    ).toThrow('expected recordType workspace');
+    expect
+      .soft(() =>
+        decodeTeam({
+          ...persistedTeamFixture,
+          schemaVersion: CATALOG_SCHEMA_VERSION + 1,
+          extra: true,
+        }),
+      )
+      .toThrow(`unsupported schemaVersion ${CATALOG_SCHEMA_VERSION + 1}`);
+    expect
+      .soft(() =>
+        decodeProject({
+          ...persistedProjectFixture,
+          recordType: 'team',
+          extra: true,
+        }),
+      )
+      .toThrow('expected recordType project');
+    expect
+      .soft(() =>
+        decodeWorkspaceLocation({
+          schemaVersion: CATALOG_SCHEMA_VERSION + 1,
+          recordType: 'workspace-location',
+          locationKind: 'invalid',
+          extra: true,
+        }),
+      )
+      .toThrow(`unsupported schemaVersion ${CATALOG_SCHEMA_VERSION + 1}`);
+    expect
+      .soft(() =>
+        decodeWorkspace({
+          ...persistedProjectWorkspaceFixture,
+          recordType: 'project',
+          locationKind: 'invalid',
+          extra: true,
+        }),
+      )
+      .toThrow('expected recordType workspace');
 
-    expect.soft(() => decodeTeam({ ...persistedTeamFixture, id: '' })).toThrow(
-      'id must not be empty',
-    );
-    expect.soft(() =>
-      decodeProject({ ...persistedProjectFixture, teamId: '' }),
-    ).toThrow('teamId must not be empty');
-    expect.soft(() =>
-      decodeWorkspace({
-        ...persistedProjectWorkspaceFixture,
-        projectId: '',
-      }),
-    ).toThrow('projectId must not be empty');
-    expect.soft(() =>
-      decodeWorkspaceVisit({ ...persistedVisitFixture, userId: '' }),
-    ).toThrow('userId must not be empty');
+    expect
+      .soft(() => decodeTeam({ ...persistedTeamFixture, id: '' }))
+      .toThrow('id must not be empty');
+    expect
+      .soft(() => decodeProject({ ...persistedProjectFixture, teamId: '' }))
+      .toThrow('teamId must not be empty');
+    expect
+      .soft(() =>
+        decodeWorkspace({
+          ...persistedProjectWorkspaceFixture,
+          projectId: '',
+        }),
+      )
+      .toThrow('projectId must not be empty');
+    expect
+      .soft(() =>
+        decodeWorkspaceVisit({ ...persistedVisitFixture, userId: '' }),
+      )
+      .toThrow('userId must not be empty');
 
-    expect.soft(() =>
-      decodeTeam({ ...persistedTeamFixture, createdAt: -1 }),
-    ).toThrow('createdAt must be a finite non-negative number');
-    expect.soft(() =>
-      decodeProject({ ...persistedProjectFixture, updatedAt: Number.NaN }),
-    ).toThrow('updatedAt must be a finite non-negative number');
-    expect.soft(() =>
-      decodeWorkspace({
-        ...persistedProjectWorkspaceFixture,
-        trashedAt: Number.POSITIVE_INFINITY,
-      }),
-    ).toThrow('trashedAt must be a finite non-negative number');
+    expect
+      .soft(() => decodeTeam({ ...persistedTeamFixture, createdAt: -1 }))
+      .toThrow('createdAt must be a finite non-negative number');
+    expect
+      .soft(() =>
+        decodeProject({ ...persistedProjectFixture, updatedAt: Number.NaN }),
+      )
+      .toThrow('updatedAt must be a finite non-negative number');
+    expect
+      .soft(() =>
+        decodeWorkspace({
+          ...persistedProjectWorkspaceFixture,
+          trashedAt: Number.POSITIVE_INFINITY,
+        }),
+      )
+      .toThrow('trashedAt must be a finite non-negative number');
 
-    expect.soft(() =>
-      decodeWorkspaceLocation({
-        schemaVersion: CATALOG_SCHEMA_VERSION,
-        recordType: 'workspace-location',
-        locationKind: 'folder',
-        teamId: 'team',
-      }),
-    ).toThrow('locationKind must be project');
-    expect.soft(() =>
-      decodeWorkspace({
-        ...persistedProjectWorkspaceFixture,
-        locationKind: 'folder',
-      }),
-    ).toThrow('locationKind must be project');
+    expect
+      .soft(() =>
+        decodeWorkspaceLocation({
+          schemaVersion: CATALOG_SCHEMA_VERSION,
+          recordType: 'workspace-location',
+          locationKind: 'folder',
+          teamId: 'team',
+        }),
+      )
+      .toThrow('locationKind must be project');
+    expect
+      .soft(() =>
+        decodeWorkspace({
+          ...persistedProjectWorkspaceFixture,
+          locationKind: 'folder',
+        }),
+      )
+      .toThrow('locationKind must be project');
   });
 });
 

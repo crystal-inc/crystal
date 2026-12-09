@@ -41,9 +41,7 @@ test('serves a no-store Fontsource metadata and binary cold path', async () => {
       unicodeRange: { latin: 'U+0000-00FF', cyrillic: 'U+0400-04FF' },
     });
 
-    const binary = await fetch(
-      `${baseUrl}/fonts/lobster/latin-400-normal.ttf`,
-    );
+    const binary = await fetch(`${baseUrl}/fonts/lobster/latin-400-normal.ttf`);
     assert.equal(binary.status, 200);
     assert.equal(binary.headers.get('cache-control'), 'no-store');
     assert.equal(binary.headers.get('access-control-allow-origin'), '*');

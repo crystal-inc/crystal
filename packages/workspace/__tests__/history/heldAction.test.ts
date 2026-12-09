@@ -27,12 +27,17 @@ const graphOf = (doc: WorkspaceDoc) => doc.getPages()[0]!.sceneGraph;
 const ids = (doc: WorkspaceDoc) =>
   [...graphOf(doc).getAllNodes().keys()].sort();
 const sync = (from: WorkspaceDoc, to: WorkspaceDoc) =>
-  Y.applyUpdate(to.ydoc, Y.encodeStateAsUpdate(from.ydoc, Y.encodeStateVector(to.ydoc)));
+  Y.applyUpdate(
+    to.ydoc,
+    Y.encodeStateAsUpdate(from.ydoc, Y.encodeStateVector(to.ydoc)),
+  );
 
 it('preserves a peer rename between two coalesced local graph renames', async () => {
   const doc = await open();
   const graph = graphOf(doc);
-  await doc.atomic('Seed', () => graph.addNode({ ...rect('a'), name: 'Original' }));
+  await doc.atomic('Seed', () =>
+    graph.addNode({ ...rect('a'), name: 'Original' }),
+  );
   const peer = await WorkspaceTesting.openFromUpdate(
     { workspaceId: crypto.randomUUID() },
     Y.encodeStateAsUpdate(doc.ydoc),
@@ -59,7 +64,9 @@ describe('held action', () => {
   it('keeps a peer’s value through undo when it returns to the held write’s value', async () => {
     const doc = await open();
     const graph = graphOf(doc);
-    await doc.atomic('Seed', () => graph.addNode({ ...rect('a'), name: 'Original' }));
+    await doc.atomic('Seed', () =>
+      graph.addNode({ ...rect('a'), name: 'Original' }),
+    );
     const peer = await WorkspaceTesting.openFromUpdate(
       { workspaceId: crypto.randomUUID() },
       Y.encodeStateAsUpdate(doc.ydoc),

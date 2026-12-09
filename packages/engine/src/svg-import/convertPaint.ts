@@ -1,7 +1,10 @@
 import type { INode } from 'svgson';
 import { cssToRgba } from '@repo/paint';
 import type { Paint } from '@repo/paint';
-import { convertLinearGradient, convertRadialGradient } from './convertGradient';
+import {
+  convertLinearGradient,
+  convertRadialGradient,
+} from './convertGradient';
 import { parseUrlRef } from './parseUrlRef';
 
 /**
@@ -40,8 +43,10 @@ export function resolvePaintValue(
   if (id !== null) {
     const def = defs.get(id);
     if (!def) return undefined;
-    if (def.name === 'linearGradient') return convertLinearGradient(def, elementBox, opacity);
-    if (def.name === 'radialGradient') return convertRadialGradient(def, elementBox, opacity);
+    if (def.name === 'linearGradient')
+      return convertLinearGradient(def, elementBox, opacity);
+    if (def.name === 'radialGradient')
+      return convertRadialGradient(def, elementBox, opacity);
     return undefined;
   }
 

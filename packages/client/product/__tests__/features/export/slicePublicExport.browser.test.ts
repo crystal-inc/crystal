@@ -18,7 +18,6 @@ vi.mock('@/features/editor/core/operations/textGeometryProvider', () => ({
   }),
 }));
 
-
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { buildTextDocFragment, createNode } from '@repo/engine/nodes';
 import { uniformValue } from '@repo/shared';
@@ -76,7 +75,7 @@ function wasmModule(bytes: Uint8Array): RenderCoreExportExports {
       return 8;
     },
     _export_take_geometry: () => 0,
-      _export_take_len: () => takenLength,
+    _export_take_len: () => takenLength,
     _export_node_pdf: () => 8,
     _export_node_pdf_begin: () => 8,
     _export_node_pdf_job_status: () => 3,
@@ -203,25 +202,28 @@ describe('Slice public raster exports', () => {
   it.each([
     ['png', 'image/png', PNG_RED_BLUE, false],
     ['jpg', 'image/jpeg', JPG_RED_BLUE, true],
-  ] as const)('editor and plugin %s each decode the Slice delivered through the public channel', async (format, mime, encoded, lossy) => {
-    const { doc, slice } = await setup(encoded);
+  ] as const)(
+    'editor and plugin %s each decode the Slice delivered through the public channel',
+    async (format, mime, encoded, lossy) => {
+      const { doc, slice } = await setup(encoded);
 
-    const result = await runExport({
-      nodeId: slice.id,
-      setting: { format, scale: 1, suffix: '', contentsOnly: true },
-    });
-    expect(result.ok).toBe(true);
-    expectRedThenBlue(await decode(result.data!.bytes!, mime), lossy);
+      const result = await runExport({
+        nodeId: slice.id,
+        setting: { format, scale: 1, suffix: '', contentsOnly: true },
+      });
+      expect(result.ok).toBe(true);
+      expectRedThenBlue(await decode(result.data!.bytes!, mime), lossy);
 
-    const bytes = await createExportPort(doc).exportNode(slice.id, {
-      format,
-      scale: 1,
-      ...(format === 'jpg' ? { quality: 1 } : {}),
-      contentsOnly: true,
-    });
-    expect(bytes).toBeInstanceOf(Uint8Array);
-    expectRedThenBlue(await decode(bytes as Uint8Array, mime), lossy);
-  });
+      const bytes = await createExportPort(doc).exportNode(slice.id, {
+        format,
+        scale: 1,
+        ...(format === 'jpg' ? { quality: 1 } : {}),
+        contentsOnly: true,
+      });
+      expect(bytes).toBeInstanceOf(Uint8Array);
+      expectRedThenBlue(await decode(bytes as Uint8Array, mime), lossy);
+    },
+  );
 
   it('editor and plugin PDF each preserve bytes through the public export channel', async () => {
     const pdf = new TextEncoder().encode('%PDF-1.7\n%%EOF');
@@ -379,7 +381,10 @@ describe('Slice public raster exports', () => {
             text: 'FIRST',
             marks: [
               { type: 'fontSize', attrs: { value: 16 } },
-              { type: 'fills', attrs: { value: [solidFill(hexToRgba('#000000'))] } },
+              {
+                type: 'fills',
+                attrs: { value: [solidFill(hexToRgba('#000000'))] },
+              },
             ],
           },
         ],
@@ -390,7 +395,10 @@ describe('Slice public raster exports', () => {
             text: 'SECOND',
             marks: [
               { type: 'fontSize', attrs: { value: 16 } },
-              { type: 'fills', attrs: { value: [solidFill(hexToRgba('#000000'))] } },
+              {
+                type: 'fills',
+                attrs: { value: [solidFill(hexToRgba('#000000'))] },
+              },
             ],
           },
         ],
@@ -469,12 +477,12 @@ describe('Slice public raster exports', () => {
   });
 });
 
-
 it('exports translucent image tiles at intrinsic size without duplicate text', async () => {
   const { createStandaloneSceneGraph } = await import('@repo/engine/testing');
   const { serializeNodesToHtml } = await import('@repo/engine/html-export');
   const { encodeImageDataUrl } = await import('@repo/shared');
-  const { loadHtmlImageSize } = await import('@/features/html-export/loadHtmlImageSize');
+  const { loadHtmlImageSize } =
+    await import('@/features/html-export/loadHtmlImageSize');
   const canvas = new OffscreenCanvas(32, 24);
   const context = canvas.getContext('2d')!;
   context.fillStyle = '#ff0000';
@@ -484,10 +492,24 @@ it('exports translucent image tiles at intrinsic size without duplicate text', a
   const size = await loadHtmlImageSize(null, source);
   expect(size).toEqual({ width: 32, height: 24 });
   const graph = createStandaloneSceneGraph();
-  const text = createNode('text', { fills: { fills: [{ paint: { type: 'image', imageHash: source, scaleMode: 'tile' }, opacity: 0.5, visible: true }] } });
-  text.components.text!.doc = buildTextDocFragment([{ runs: [{ text: 'Paint', marks: [] }] }]);
+  const text = createNode('text', {
+    fills: {
+      fills: [
+        {
+          paint: { type: 'image', imageHash: source, scaleMode: 'tile' },
+          opacity: 0.5,
+          visible: true,
+        },
+      ],
+    },
+  });
+  text.components.text!.doc = buildTextDocFragment([
+    { runs: [{ text: 'Paint', marks: [] }] },
+  ]);
   graph.addNode(text);
-  const result = serializeNodesToHtml(graph, [text.id], { resources: { imageSize: () => size } });
+  const result = serializeNodesToHtml(graph, [text.id], {
+    resources: { imageSize: () => size },
+  });
   if (!result.ok) throw new Error(result.error.kind);
   const parsed = new DOMParser().parseFromString(result.html, 'text/html');
   const span = parsed.querySelector<HTMLElement>('.crystal-text span')!;

@@ -55,7 +55,10 @@ import {
   type MarqueeState,
 } from '../gestures/MarqueeInteraction';
 import { hitTestGrab } from '../helpers/hitTestGrab';
-import type { ContainerLabelHitProvider, LabelHit } from '../helpers/chromeHitTest';
+import type {
+  ContainerLabelHitProvider,
+  LabelHit,
+} from '../helpers/chromeHitTest';
 import {
   findInstanceLayerHit,
   resolveInstanceClickTarget,
@@ -650,18 +653,17 @@ export class SelectionHandler extends BaseInputHandler {
     const scene = hits?.scene ?? this.pointingScene();
     const viewport = this.context.state.getViewport();
     const selectedIds = selectedNodeIds(this.context.state.getSelection());
-    const rawHitId =
-      hits
-        ? hits.bodyId
-        : hitTestGrab(
-            scene.graph,
-            worldPoint,
-            viewport,
-            this.context.spatialIndex,
-            selectedIds,
-            this.instanceEffectiveBox(),
-            scene.unindexed,
-          );
+    const rawHitId = hits
+      ? hits.bodyId
+      : hitTestGrab(
+          scene.graph,
+          worldPoint,
+          viewport,
+          this.context.spatialIndex,
+          selectedIds,
+          this.instanceEffectiveBox(),
+          scene.unindexed,
+        );
     const { x, y } = canvasPoint;
     const candidates: Array<{
       kind: AutoLayoutCompetitor;
@@ -1058,7 +1060,8 @@ export class SelectionHandler extends BaseInputHandler {
     }
 
     if (
-      doubleClickTarget && this.selectDoubleClickTarget(doubleClickTarget, graph)
+      doubleClickTarget &&
+      this.selectDoubleClickTarget(doubleClickTarget, graph)
     )
       return;
 
@@ -1129,7 +1132,9 @@ export class SelectionHandler extends BaseInputHandler {
     if (!state.isEditable() || staging?.isStaged(primaryId)) return false;
     const origin: NodeDragOrigin = {
       primaryId,
-      rootIds: [...withoutStaged(selectedNodeIds(state.getSelection()), staging)],
+      rootIds: [
+        ...withoutStaged(selectedNodeIds(state.getSelection()), staging),
+      ],
       anchorWorld,
     };
     if (!this.nodeDrag.beginDragFor(origin)) return false;
@@ -1230,10 +1235,7 @@ export class SelectionHandler extends BaseInputHandler {
     let grabbed = allowSelectedTargetOutsideBox ? selectedTargetId : null;
     if (grabbed === null) {
       const scene = drawnSceneRead(this.context);
-      const resolvedTargets = resolveSelectedInstanceTargets(
-        selection,
-        scene,
-      );
+      const resolvedTargets = resolveSelectedInstanceTargets(selection, scene);
       const scopes = selectionScopeBoxes({
         selectedIds,
         graph: scene.graph,

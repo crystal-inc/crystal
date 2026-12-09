@@ -309,12 +309,16 @@ describe('indexed canvas insertion', () => {
 
     const projected = effectiveSceneGraph(setup.graph, setup.localScene);
     const point = { x: 750, y: 40 };
-    expect(findCanvasInsertionTarget(setup.context, projected, point)).toBeNull();
+    expect(
+      findCanvasInsertionTarget(setup.context, projected, point),
+    ).toBeNull();
     const added = createTestNode('frame', {
       transform: { x: 720, y: 10, width: 80, height: 80 },
     });
     setup.graph.addNode(added);
-    expect(setup.context.insertionIndexVersion).not.toBe(setup.graph.getVersion());
+    expect(setup.context.insertionIndexVersion).not.toBe(
+      setup.graph.getVersion(),
+    );
     expect(findCanvasInsertionTarget(setup.context, projected, point)).toBe(
       added.id,
     );
@@ -396,12 +400,12 @@ describe('indexed canvas insertion', () => {
     }
     // Keep full-scene traversal coverage at the unchanged nearby target,
     // the moved layout, and the moved distant root's old and new boxes.
-    expect(findCanvasInsertionTarget(linear, projected, { x: 100, y: 60 })).toBe(
-      setup.nested.id,
-    );
-    expect(findCanvasInsertionTarget(linear, projected, { x: 1_010, y: 30 })).toBe(
-      setup.layout.id,
-    );
+    expect(
+      findCanvasInsertionTarget(linear, projected, { x: 100, y: 60 }),
+    ).toBe(setup.nested.id);
+    expect(
+      findCanvasInsertionTarget(linear, projected, { x: 1_010, y: 30 }),
+    ).toBe(setup.layout.id);
     expect(
       findCanvasInsertionTarget(linear, projected, { x: 2_010, y: 410 }),
     ).toBe(frames[0]!.id);
@@ -447,16 +451,26 @@ describe('indexed canvas insertion', () => {
     }
     const projected = effectiveSceneGraph(setup.graph, setup.localScene);
     let childReads = 0;
-    const counted = Object.assign(Object.create(projected) as typeof projected, {
-      getNode(id: string) {
-        if (children.has(id)) childReads++;
-        return projected.getNode(id);
+    const counted = Object.assign(
+      Object.create(projected) as typeof projected,
+      {
+        getNode(id: string) {
+          if (children.has(id)) childReads++;
+          return projected.getNode(id);
+        },
       },
-    });
+    );
     const pointer = { x: 100, y: 60 };
     const options = { excluded: new Set([root.id]) };
-    expect(findCanvasInsertionTarget(setup.context, counted, pointer, options)).toBe(
-      findCanvasInsertionTarget(setup.linearContext, projected, pointer, options),
+    expect(
+      findCanvasInsertionTarget(setup.context, counted, pointer, options),
+    ).toBe(
+      findCanvasInsertionTarget(
+        setup.linearContext,
+        projected,
+        pointer,
+        options,
+      ),
     );
     expect(childReads).toBe(0);
   });
@@ -477,17 +491,28 @@ describe('indexed canvas insertion', () => {
     const projected = effectiveSceneGraph(setup.graph, setup.localScene);
     const check = (x: number, y: number, expected: string | null) => {
       const point = { x, y };
-      expect(findCanvasInsertionTarget(setup.context, projected, point)).toBe(expected);
-      expect(findCanvasInsertionTarget(setup.linearContext, projected, point)).toBe(expected);
+      expect(findCanvasInsertionTarget(setup.context, projected, point)).toBe(
+        expected,
+      );
+      expect(
+        findCanvasInsertionTarget(setup.linearContext, projected, point),
+      ).toBe(expected);
     };
     owner.addGhost(nested, root.id);
     other.addGhost(leaf, nested.id);
     owner.addGhost(root, null);
     check(626, 306, leaf.id);
     owner.reparent(nested.id, null, 'z');
-    other.addGhost({ ...nested, components: {
-      ...nested.components, transform: { ...nested.components.transform, x: 600, y: 470 },
-    } }, null);
+    other.addGhost(
+      {
+        ...nested,
+        components: {
+          ...nested.components,
+          transform: { ...nested.components.transform, x: 600, y: 470 },
+        },
+      },
+      null,
+    );
     check(606, 476, leaf.id);
     other.clear();
     check(26, 26, nested.id);

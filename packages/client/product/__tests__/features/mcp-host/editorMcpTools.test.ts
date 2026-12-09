@@ -11,10 +11,14 @@ import {
 import { callContext } from './_editorToolFixtures';
 
 const Input = z.strictObject({ value: z.number() });
-function tool(name: string, overrides: Partial<EditorMcpTool> = {}): EditorMcpTool {
+function tool(
+  name: string,
+  overrides: Partial<EditorMcpTool> = {},
+): EditorMcpTool {
   return {
     descriptor: mcpToolDescriptor(name, `${name} tool`, Input, true),
-    execute: async (input) => jsonResult({ echoed: parseToolInput(Input, input).value }),
+    execute: async (input) =>
+      jsonResult({ echoed: parseToolInput(Input, input).value }),
     ...overrides,
   };
 }
@@ -38,14 +42,22 @@ function documentPort(): McpExecutionPort & { calls: string[] } {
 describe('withEditorMcpTools', () => {
   it('appends present tools to the catalog and leaves the rest to the document port', async () => {
     const base = documentPort();
-    const port = withEditorMcpTools(base, [tool('alpha'), undefined, tool('beta')]);
+    const port = withEditorMcpTools(base, [
+      tool('alpha'),
+      undefined,
+      tool('beta'),
+    ]);
     const described = await port.execute('__describe', {}, callContext());
     expect(
-      (described.structuredContent!.tools as { name: string }[]).map((t) => t.name),
+      (described.structuredContent!.tools as { name: string }[]).map(
+        (t) => t.name,
+      ),
     ).toEqual(['read', 'alpha', 'beta']);
     expect(described.structuredContent!.instructions).toBe('x');
 
-    expect(await port.execute('alpha', { value: 3 }, callContext())).toMatchObject({
+    expect(
+      await port.execute('alpha', { value: 3 }, callContext()),
+    ).toMatchObject({
       structuredContent: { echoed: 3 },
     });
     await port.execute('read', {}, callContext());

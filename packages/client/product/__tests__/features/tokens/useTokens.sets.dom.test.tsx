@@ -1,4 +1,10 @@
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Profiler, useState } from 'react';
 
@@ -12,7 +18,11 @@ import {
 import { renderWithDoc } from '../../_test-utils';
 import { addTestSet, setTestToken } from '../../_tokenTestUtils';
 
-function Harness({ onRead }: { onRead: (sets: ReturnType<typeof useTokenSets>) => void }) {
+function Harness({
+  onRead,
+}: {
+  onRead: (sets: ReturnType<typeof useTokenSets>) => void;
+}) {
   const sets = useTokenSets();
   return <button onClick={() => onRead(sets)}>read sets</button>;
 }
@@ -26,8 +36,8 @@ function SelectorHarness() {
   const [collectionsMutation, setCollectionsMutation] = useState('not-run');
   return (
     <>
-      <div data-testid="at-path-frozen">{String(Object.isFrozen(atPath))}</div>
-      <div data-testid="by-id-frozen">{String(Object.isFrozen(byId))}</div>
+      <div data-testid='at-path-frozen'>{String(Object.isFrozen(atPath))}</div>
+      <div data-testid='by-id-frozen'>{String(Object.isFrozen(byId))}</div>
       <button
         onClick={() => {
           try {
@@ -40,7 +50,7 @@ function SelectorHarness() {
       >
         mutate modes
       </button>
-      <div data-testid="modes-mutation">{modesMutation}</div>
+      <div data-testid='modes-mutation'>{modesMutation}</div>
       <button
         onClick={() => {
           try {
@@ -53,7 +63,7 @@ function SelectorHarness() {
       >
         mutate collections
       </button>
-      <div data-testid="collections-mutation">{collectionsMutation}</div>
+      <div data-testid='collections-mutation'>{collectionsMutation}</div>
     </>
   );
 }
@@ -65,7 +75,7 @@ describe('useTokenSets', () => {
     let latestSets: ReturnType<typeof useTokenSets> | undefined;
     let commits = 0;
     const { doc } = await renderWithDoc(
-      <Profiler id="sets" onRender={() => commits++}>
+      <Profiler id='sets' onRender={() => commits++}>
         <Harness onRead={(sets) => (latestSets = sets)} />
       </Profiler>,
       {
@@ -127,6 +137,8 @@ describe('useTokenSets', () => {
     fireEvent.click(screen.getByRole('button', { name: 'mutate modes' }));
     fireEvent.click(screen.getByRole('button', { name: 'mutate collections' }));
     expect(screen.getByTestId('modes-mutation').textContent).toBe('threw');
-    expect(screen.getByTestId('collections-mutation').textContent).toBe('threw');
+    expect(screen.getByTestId('collections-mutation').textContent).toBe(
+      'threw',
+    );
   });
 });

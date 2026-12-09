@@ -10,15 +10,37 @@ import type { PermissionName } from '../../src/permissions/types';
 import { parsePluginManifest } from '../../src/package/manifest';
 import { DEFAULT_PLUGIN_PACKAGE_LIMITS } from '../../src/package/types';
 
-const expected: Readonly<Record<PermissionName, { scope: string; prompt: string; methods: readonly string[] }>> = {
+const expected: Readonly<
+  Record<
+    PermissionName,
+    { scope: string; prompt: string; methods: readonly string[] }
+  >
+> = {
   'document.read': {
     scope: 'document',
     prompt: 'install',
-    methods: ['document.hydrate', 'document.query', 'document.read', 'document.selection'],
+    methods: [
+      'document.hydrate',
+      'document.query',
+      'document.read',
+      'document.selection',
+    ],
   },
-  'document.write': { scope: 'document', prompt: 'install', methods: ['workspace.applyOperations'] },
-  'tokens.read': { scope: 'document', prompt: 'install', methods: ['tokens.read'] },
-  'tokens.write': { scope: 'document', prompt: 'install', methods: ['workspace.applyOperations'] },
+  'document.write': {
+    scope: 'document',
+    prompt: 'install',
+    methods: ['workspace.applyOperations'],
+  },
+  'tokens.read': {
+    scope: 'document',
+    prompt: 'install',
+    methods: ['tokens.read'],
+  },
+  'tokens.write': {
+    scope: 'document',
+    prompt: 'install',
+    methods: ['workspace.applyOperations'],
+  },
   'pluginData.private': {
     scope: 'plugin-document',
     prompt: 'install',
@@ -44,22 +66,57 @@ const expected: Readonly<Record<PermissionName, { scope: string; prompt: string;
   clientStorage: {
     scope: 'plugin-installation',
     prompt: 'install',
-    methods: ['clientStorage.delete', 'clientStorage.list', 'clientStorage.read', 'clientStorage.write'],
+    methods: [
+      'clientStorage.delete',
+      'clientStorage.list',
+      'clientStorage.read',
+      'clientStorage.write',
+    ],
   },
-  ui: { scope: 'session', prompt: 'install', methods: ['ui.close', 'ui.message', 'ui.open'] },
-  network: { scope: 'exact-origin', prompt: 'install-prominent', methods: ['network.request'] },
-  export: { scope: 'document', prompt: 'runtime', methods: ['export.render', 'export.save'] },
-  viewport: { scope: 'session', prompt: 'install', methods: ['viewport.read', 'viewport.write'] },
-  fonts: { scope: 'session', prompt: 'install', methods: ['fonts.list', 'fonts.load'] },
+  ui: {
+    scope: 'session',
+    prompt: 'install',
+    methods: ['ui.close', 'ui.message', 'ui.open'],
+  },
+  network: {
+    scope: 'exact-origin',
+    prompt: 'install-prominent',
+    methods: ['network.request'],
+  },
+  export: {
+    scope: 'document',
+    prompt: 'runtime',
+    methods: ['export.render', 'export.save'],
+  },
+  viewport: {
+    scope: 'session',
+    prompt: 'install',
+    methods: ['viewport.read', 'viewport.write'],
+  },
+  fonts: {
+    scope: 'session',
+    prompt: 'install',
+    methods: ['fonts.list', 'fonts.load'],
+  },
   images: { scope: 'document', prompt: 'install', methods: ['images.create'] },
-  notifications: { scope: 'session', prompt: 'install', methods: ['notifications.show'] },
-  events: { scope: 'session', prompt: 'install', methods: ['events.subscribe', 'events.unsubscribe'] },
+  notifications: {
+    scope: 'session',
+    prompt: 'install',
+    methods: ['notifications.show'],
+  },
+  events: {
+    scope: 'session',
+    prompt: 'install',
+    methods: ['events.subscribe', 'events.unsubscribe'],
+  },
 };
 
 describe('permission registry', () => {
   it('is a total immutable registry with explicit owners for every RPC method', () => {
     expect(validatePermissionRegistry()).toEqual({ ok: true });
-    expect(Object.keys(PERMISSION_REGISTRY).sort()).toEqual(Object.keys(expected).sort());
+    expect(Object.keys(PERMISSION_REGISTRY).sort()).toEqual(
+      Object.keys(expected).sort(),
+    );
     for (const permission of Object.keys(expected) as PermissionName[]) {
       const descriptor = PERMISSION_REGISTRY[permission];
       expect(descriptor).toMatchObject({
@@ -72,7 +129,8 @@ describe('permission registry', () => {
       expect(descriptor.rpcMethods).toEqual(expected[permission].methods);
       expect(Object.isFrozen(descriptor)).toBe(true);
       expect(Object.isFrozen(descriptor.rpcMethods)).toBe(true);
-      for (const method of descriptor.rpcMethods) expect(permissionsForRpcMethod(method)).toContain(permission);
+      for (const method of descriptor.rpcMethods)
+        expect(permissionsForRpcMethod(method)).toContain(permission);
     }
     expect(permissionsForRpcMethod('workspace.applyOperations')).toEqual([
       'document.write',
@@ -92,12 +150,32 @@ describe('permission registry', () => {
       }),
     ).toEqual({ ok: true, permissions: ['document.read'] });
     expect(
-      authorizeRpcRequest({ method: 'document.read', declaredPermissions: [], grantedPermissions: ['document.read'] }),
-    ).toMatchObject({ ok: false, error: { kind: 'PermissionDenied', reason: 'NotDeclared' } });
+      authorizeRpcRequest({
+        method: 'document.read',
+        declaredPermissions: [],
+        grantedPermissions: ['document.read'],
+      }),
+    ).toMatchObject({
+      ok: false,
+      error: { kind: 'PermissionDenied', reason: 'NotDeclared' },
+    });
     expect(
-      authorizeRpcRequest({ method: 'document.read', declaredPermissions: ['document.read'], grantedPermissions: [] }),
-    ).toMatchObject({ ok: false, error: { kind: 'PermissionDenied', reason: 'NotGranted' } });
-    expect(authorizeRpcRequest({ method: 'future.method', declaredPermissions: [], grantedPermissions: [] })).toEqual({
+      authorizeRpcRequest({
+        method: 'document.read',
+        declaredPermissions: ['document.read'],
+        grantedPermissions: [],
+      }),
+    ).toMatchObject({
+      ok: false,
+      error: { kind: 'PermissionDenied', reason: 'NotGranted' },
+    });
+    expect(
+      authorizeRpcRequest({
+        method: 'future.method',
+        declaredPermissions: [],
+        grantedPermissions: [],
+      }),
+    ).toEqual({
       ok: false,
       error: { kind: 'UnknownRpcMethod', method: 'future.method' },
     });
@@ -120,7 +198,12 @@ describe('permission registry', () => {
         { kind: 'set-shared-plugin-data' },
       ],
     };
-    const all = ['document.write', 'tokens.write', 'pluginData.private', 'pluginData.shared'] as PermissionName[];
+    const all = [
+      'document.write',
+      'tokens.write',
+      'pluginData.private',
+      'pluginData.shared',
+    ] as PermissionName[];
     expect(
       authorizeRpcRequest({
         method: 'workspace.applyOperations',
@@ -134,11 +217,19 @@ describe('permission registry', () => {
         method: 'workspace.applyOperations',
         params,
         declaredPermissions: all,
-        grantedPermissions: ['document.write', 'tokens.write', 'pluginData.private'],
+        grantedPermissions: [
+          'document.write',
+          'tokens.write',
+          'pluginData.private',
+        ],
       }),
     ).toMatchObject({
       ok: false,
-      error: { kind: 'PermissionDenied', permission: 'pluginData.shared', reason: 'NotGranted' },
+      error: {
+        kind: 'PermissionDenied',
+        permission: 'pluginData.shared',
+        reason: 'NotGranted',
+      },
     });
     expect(
       authorizeRpcRequest({
@@ -147,7 +238,10 @@ describe('permission registry', () => {
         declaredPermissions: all,
         grantedPermissions: all,
       }),
-    ).toMatchObject({ ok: false, error: { kind: 'InvalidRpcAuthorizationContext' } });
+    ).toMatchObject({
+      ok: false,
+      error: { kind: 'InvalidRpcAuthorizationContext' },
+    });
   });
 
   it('matches network authority by exact canonical origin', () => {
@@ -158,7 +252,9 @@ describe('permission registry', () => {
       declaredNetworkOrigins: ['https://api.example'],
       grantedNetworkOrigins: ['https://api.example'],
     };
-    expect(authorizeRpcRequest({ ...base, targetOrigin: 'https://api.example' })).toEqual({
+    expect(
+      authorizeRpcRequest({ ...base, targetOrigin: 'https://api.example' }),
+    ).toEqual({
       ok: true,
       permissions: ['network'],
     });
@@ -193,16 +289,27 @@ describe('permission registry', () => {
         ),
         DEFAULT_PLUGIN_PACKAGE_LIMITS,
       );
-    expect(parse(['future.permission'])).toMatchObject({ ok: false, error: { kind: 'InvalidManifest' } });
-    expect(parse([], { allowedOrigins: ['https://api.example'] })).toMatchObject({
+    expect(parse(['future.permission'])).toMatchObject({
       ok: false,
       error: { kind: 'InvalidManifest' },
     });
-    expect(parse(['network'])).toMatchObject({ ok: false, error: { kind: 'InvalidManifest' } });
-    expect(parse(['network'], { allowedOrigins: ['https://api.example'] }).ok).toBe(true);
+    expect(
+      parse([], { allowedOrigins: ['https://api.example'] }),
+    ).toMatchObject({
+      ok: false,
+      error: { kind: 'InvalidManifest' },
+    });
+    expect(parse(['network'])).toMatchObject({
+      ok: false,
+      error: { kind: 'InvalidManifest' },
+    });
+    expect(
+      parse(['network'], { allowedOrigins: ['https://api.example'] }).ok,
+    ).toBe(true);
   });
 });
 
-type RegistryKeysArePermissionName = keyof typeof PERMISSION_REGISTRY extends PermissionName ? true : never;
+type RegistryKeysArePermissionName =
+  keyof typeof PERMISSION_REGISTRY extends PermissionName ? true : never;
 const registryKeysArePermissionName: RegistryKeysArePermissionName = true;
 void registryKeysArePermissionName;

@@ -56,29 +56,41 @@ function design(pageId: string, state: Board): string {
 it.prop([fc.array(board, { minLength: 1, maxLength: 4 })], { numRuns: 15 })(
   'answers at the request revision exactly what a fresh import of its text answers',
   async (edits) => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'revision-geometry' });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'revision-geometry',
+    });
     const page = doc.getPages()[0]!;
     const view = createPageCanvasSession(
       doc,
       page,
-      { viewId: 'geometry', paneId: 'main', resource: { kind: 'canvas', key: doc.id } },
+      {
+        viewId: 'geometry',
+        paneId: 'main',
+        resource: { kind: 'canvas', key: doc.id },
+      },
       () => true,
     );
     const deps = { provider: fixedGlyphProvider, fonts: noFonts };
     try {
       for (const edit of edits) {
         const next = parse(design(page.id, edit), { mode: 'strict' });
-        const applied = await applyPatch(doc, diff(fromWorkspace(doc), next.doc), {
-          label: 'Edit board',
-          authority: { kind: 'user' },
-        });
+        const applied = await applyPatch(
+          doc,
+          diff(fromWorkspace(doc), next.doc),
+          {
+            label: 'Edit board',
+            authority: { kind: 'user' },
+          },
+        );
         expect(applied.rejected).toEqual([]);
         const rootIds = ['root'];
         const request = {
           op: 'geometry' as const,
           documentId: doc.id,
           rootIds,
-          crystal: print(restrictToRenderScope(fromWorkspace(doc), { rootIds })),
+          crystal: print(
+            restrictToRenderScope(fromWorkspace(doc), { rootIds }),
+          ),
         };
         const imported = await measureLocalGeometry(request, deps);
         const live = await measureRevisionGeometry(

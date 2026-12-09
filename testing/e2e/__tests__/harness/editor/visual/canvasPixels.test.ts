@@ -29,10 +29,10 @@ function maskCapture(
       const pixel = chrome?.(x, y)
         ? SELECTION_CHROME
         : contains(x, y)
-        ? FILL
-        : antialias?.(x, y)
-          ? { r: 232, g: 232, b: 232, a: 255 }
-          : BACKGROUND;
+          ? FILL
+          : antialias?.(x, y)
+            ? { r: 232, g: 232, b: 232, a: 255 }
+            : BACKGROUND;
       const offset = (y * width + x) * 4;
       data.set([pixel.r, pixel.g, pixel.b, pixel.a], offset);
     }
@@ -140,10 +140,8 @@ describe('contourMaskDistance', () => {
   it('excludes moving third-colour selection chrome without hiding a real contour mismatch', () => {
     const square = (x: number, y: number) =>
       x >= 4 && x <= 11 && y >= 4 && y <= 11;
-    const chromeBefore = (x: number, y: number) =>
-      x <= 1 && y <= 3;
-    const chromeAfter = (x: number, y: number) =>
-      x >= 14 && y >= 12;
+    const chromeBefore = (x: number, y: number) => x <= 1 && y <= 3;
+    const chromeAfter = (x: number, y: number) => x >= 14 && y >= 12;
     const staticDistance = contourMaskDistance(
       maskCapture(16, 16, square, undefined, chromeBefore),
       maskCapture(16, 16, square, undefined, chromeAfter),

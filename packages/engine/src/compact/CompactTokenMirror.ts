@@ -62,7 +62,8 @@ const META_MAPS: readonly (readonly [string, string])[] = [
 const SKIPPED = new Set([SYS_ID, SYS_TOMBSTONE]);
 
 function plain(value: unknown): JsonValue | undefined {
-  if (value instanceof Y.AbstractType || value instanceof Uint8Array) return undefined;
+  if (value instanceof Y.AbstractType || value instanceof Uint8Array)
+    return undefined;
   return value as JsonValue;
 }
 
@@ -93,14 +94,16 @@ export class CompactTokenMirror {
       theme: this.ydoc.getMap(ROOT_OF.theme),
       themeGroup: this.ydoc.getMap(ROOT_OF.themeGroup),
     };
-    for (const [kind, root] of Object.entries(this.roots)) this.kindOfRoot.set(root as Y.AbstractType<unknown>, kind as RecordKind);
+    for (const [kind, root] of Object.entries(this.roots))
+      this.kindOfRoot.set(root as Y.AbstractType<unknown>, kind as RecordKind);
     this.metaMaps = {
       [ACTIVE_THEMES]: this.ydoc.getMap(ACTIVE_THEMES),
       [SET_STATUSES]: this.ydoc.getMap(SET_STATUSES),
     };
     this.ydoc.transact(() => {
       for (const kind of Object.keys(this.roots) as RecordKind[]) {
-        for (const id of store.ids(kind)) if (store.isLive(kind, id)) this.writeRecord(kind, id);
+        for (const id of store.ids(kind))
+          if (store.isLive(kind, id)) this.writeRecord(kind, id);
       }
       this.writeMeta(null);
     }, MIRROR_APPLY);
@@ -152,7 +155,8 @@ export class CompactTokenMirror {
       if (!jsonEqual(plain(record!.get(key)), value)) record!.set(key, value);
     });
     for (const key of [...record.keys()]) {
-      if (key === SYS_ID || (kind === 'tokenSet' && key === SET_TOKENS)) continue;
+      if (key === SYS_ID || (kind === 'tokenSet' && key === SET_TOKENS))
+        continue;
       if (!present.has(key)) record.delete(key);
     }
   }
@@ -166,35 +170,46 @@ export class CompactTokenMirror {
       const wanted = new Map<string, string>();
       if (live)
         this.store.forEachProp('meta', COMPACT_META_ENTITY, (key, value) => {
-          if (key.startsWith(prefix) && typeof value === 'string') wanted.set(decodeURIComponent(key.slice(prefix.length)), value);
+          if (key.startsWith(prefix) && typeof value === 'string')
+            wanted.set(decodeURIComponent(key.slice(prefix.length)), value);
         });
       const scope =
         keys === null
           ? null
           : new Set(
-              keys.filter((key) => key.startsWith(prefix)).map((key) => decodeURIComponent(key.slice(prefix.length))),
+              keys
+                .filter((key) => key.startsWith(prefix))
+                .map((key) => decodeURIComponent(key.slice(prefix.length))),
             );
       if (scope?.size === 0) continue;
-      for (const [entry, value] of wanted) if ((!scope || scope.has(entry)) && map.get(entry) !== value) map.set(entry, value);
-      for (const entry of [...map.keys()]) if ((!scope || scope.has(entry)) && !wanted.has(entry)) map.delete(entry);
+      for (const [entry, value] of wanted)
+        if ((!scope || scope.has(entry)) && map.get(entry) !== value)
+          map.set(entry, value);
+      for (const entry of [...map.keys()])
+        if ((!scope || scope.has(entry)) && !wanted.has(entry))
+          map.delete(entry);
     }
   }
 
   private apply(change: DocumentChange): void {
     if (this.forwarding) return;
     let any = false;
-    for (const entity of change.entities.values()) if (entity.kind !== 'node' && entity.kind !== 'page') any = true;
+    for (const entity of change.entities.values())
+      if (entity.kind !== 'node' && entity.kind !== 'page') any = true;
     if (!any) return;
     this.ydoc.transact(() => {
       for (const entity of change.entities.values()) {
         if (entity.kind === 'meta') {
-          if (entity.id === COMPACT_META_ENTITY) this.writeMeta(entity.keys.keys());
+          if (entity.id === COMPACT_META_ENTITY)
+            this.writeMeta(entity.keys.keys());
           continue;
         }
         if (!(entity.kind in ROOT_OF)) continue;
         const kind = entity.kind as RecordKind;
-        if (this.store.isLive(kind, entity.id)) this.writeRecord(kind, entity.id);
-        else if (this.roots[kind].has(entity.id)) this.roots[kind].delete(entity.id);
+        if (this.store.isLive(kind, entity.id))
+          this.writeRecord(kind, entity.id);
+        else if (this.roots[kind].has(entity.id))
+          this.roots[kind].delete(entity.id);
       }
     }, MIRROR_APPLY);
   }
@@ -203,7 +218,10 @@ export class CompactTokenMirror {
 
   private forward(transaction: Y.Transaction): void {
     const writes: (() => void)[] = [];
-    const records = new Map<string, { kind: RecordKind; id: string; keys: Set<string> }>();
+    const records = new Map<
+      string,
+      { kind: RecordKind; id: string; keys: Set<string> }
+    >();
     transaction.changed.forEach((keys, type) => {
       const rootKind = this.kindOfRoot.get(type as Y.AbstractType<unknown>);
       if (rootKind) {
@@ -228,11 +246,14 @@ export class CompactTokenMirror {
       if (!parentKind || typeof id !== 'string') return;
       const slot = `${parentKind}\u0000${id}`;
       let entry = records.get(slot);
-      if (!entry) records.set(slot, (entry = { kind: parentKind, id, keys: new Set() }));
+      if (!entry)
+        records.set(slot, (entry = { kind: parentKind, id, keys: new Set() }));
       for (const key of keys) if (key !== null) entry.keys.add(key);
     });
     for (const { kind, id, keys } of records.values())
-      writes.push(() => this.forwardRecord(kind, id, this.roots[kind].get(id), keys));
+      writes.push(() =>
+        this.forwardRecord(kind, id, this.roots[kind].get(id), keys),
+      );
     if (writes.length === 0) return;
     this.forwarding = true;
     try {
@@ -245,7 +266,12 @@ export class CompactTokenMirror {
   }
 
   /** One record's state (`keys`: only those keys; `null`: the whole record). */
-  private forwardRecord(kind: RecordKind, id: string, record: Y.Map<unknown> | undefined, keys: Set<string> | null): void {
+  private forwardRecord(
+    kind: RecordKind,
+    id: string,
+    record: Y.Map<unknown> | undefined,
+    keys: Set<string> | null,
+  ): void {
     const store = this.store;
     if (!record || record._item?.deleted) {
       if (store.isLive(kind, id)) store.tombstone(kind, id);
@@ -253,7 +279,8 @@ export class CompactTokenMirror {
     }
     const props: Record<string, JsonValue> = {};
     for (const [key, value] of record) {
-      if (key === SYS_ID || (kind === 'tokenSet' && key === SET_TOKENS)) continue;
+      if (key === SYS_ID || (kind === 'tokenSet' && key === SET_TOKENS))
+        continue;
       const json = plain(value);
       if (json !== undefined) props[key] = json;
     }
@@ -262,11 +289,13 @@ export class CompactTokenMirror {
       return;
     }
     if (!store.isLive(kind, id)) store.untombstone(kind, id, true);
-    const scope = keys ?? new Set([...Object.keys(props), ...this.keysOf(kind, id)]);
+    const scope =
+      keys ?? new Set([...Object.keys(props), ...this.keysOf(kind, id)]);
     for (const key of scope) {
       if (SKIPPED.has(key)) continue;
       const value = props[key];
-      if (!jsonEqual(store.get(kind, id, key), value)) store.set(kind, id, key, value);
+      if (!jsonEqual(store.get(kind, id, key), value))
+        store.set(kind, id, key, value);
     }
   }
 
@@ -276,13 +305,18 @@ export class CompactTokenMirror {
     return keys;
   }
 
-  private forwardMeta(name: string, entry: string, value: string | undefined): void {
+  private forwardMeta(
+    name: string,
+    entry: string,
+    value: string | undefined,
+  ): void {
     const store = this.store;
     if (!store.exists('meta', COMPACT_META_ENTITY)) {
       if (value === undefined) return;
       store.create('meta', COMPACT_META_ENTITY, {});
     }
     const key = entryKey(name, entry);
-    if (store.get('meta', COMPACT_META_ENTITY, key) !== value) store.set('meta', COMPACT_META_ENTITY, key, value);
+    if (store.get('meta', COMPACT_META_ENTITY, key) !== value)
+      store.set('meta', COMPACT_META_ENTITY, key, value);
   }
 }

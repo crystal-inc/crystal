@@ -10,7 +10,10 @@ export const framing = {
   maxScale: 100,
 } as const;
 
-const coordinate = fc.integer({ min: -1_000_000_000_000, max: 1_000_000_000_000 });
+const coordinate = fc.integer({
+  min: -1_000_000_000_000,
+  max: 1_000_000_000_000,
+});
 const dimension = fc.integer({ min: 0, max: 1_000_000 });
 const positiveDimension = fc.integer({ min: 1, max: 1_000_000 });
 
@@ -19,8 +22,18 @@ const positiveDimension = fc.integer({ min: 1, max: 1_000_000 });
  * planner's deliberate exclusion of fully degenerate 0×0 bounds.
  */
 export const contentRect = fc.oneof(
-  fc.record({ x: coordinate, y: coordinate, width: positiveDimension, height: dimension }),
-  fc.record({ x: coordinate, y: coordinate, width: dimension, height: positiveDimension }),
+  fc.record({
+    x: coordinate,
+    y: coordinate,
+    width: positiveDimension,
+    height: dimension,
+  }),
+  fc.record({
+    x: coordinate,
+    y: coordinate,
+    width: dimension,
+    height: positiveDimension,
+  }),
 );
 
 export function toScreen(
@@ -28,14 +41,20 @@ export function toScreen(
   x: number,
   y: number,
 ): { x: number; y: number } {
-  return { x: x * viewport.scale + viewport.x, y: y * viewport.scale + viewport.y };
+  return {
+    x: x * viewport.scale + viewport.x,
+    y: y * viewport.scale + viewport.y,
+  };
 }
 
 /**
  * A few ULPs at the largest addend: world coordinates reach ±1e12, so
  * world→screen cancellation loses precision well before a pixel does.
  */
-export function screenTolerance(viewport: ViewportState, bounds: Bounds): number {
+export function screenTolerance(
+  viewport: ViewportState,
+  bounds: Bounds,
+): number {
   const magnitude = Math.max(
     1,
     Math.abs(viewport.x),

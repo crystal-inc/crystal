@@ -95,7 +95,9 @@ it('uses the current action and releases ownership when disabled or unmounted', 
   );
   expect(initial).not.toHaveBeenCalled();
   expect(current).toHaveBeenCalledOnce();
-  mounted.rerender(createElement(Editor, { onAction: current, enabled: false }));
+  mounted.rerender(
+    createElement(Editor, { onAction: current, enabled: false }),
+  );
   const disabled = new KeyboardEvent('keydown', {
     key: 'Backspace',
     cancelable: true,

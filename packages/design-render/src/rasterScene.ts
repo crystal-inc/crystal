@@ -7,14 +7,21 @@ import {
   type CrystalDocument,
   type RenderScope,
   type CrystalNode,
-} from '@repo/crystal-format'
-import { isInComponentDefinitionByLookup, type SceneGraph } from '@repo/engine/scene'
-import { nodeImageSources, type BaseNode } from '@repo/engine/nodes'
-import { getEffectPadding, getNodeStrokeOutset, getNodeWorldCorners } from '@repo/engine/geometry'
-import { measureDevWork } from '@repo/shared'
-import { textBodyStats } from '@repo/renderer/render-core/readback/export/textWorkingBytes'
-import { createSceneOverrideImageLookup, WorkspaceDoc } from '@repo/workspace'
-import type { WriteSlices } from '@repo/workspace/operations'
+} from '@repo/crystal-format';
+import {
+  isInComponentDefinitionByLookup,
+  type SceneGraph,
+} from '@repo/engine/scene';
+import { nodeImageSources, type BaseNode } from '@repo/engine/nodes';
+import {
+  getEffectPadding,
+  getNodeStrokeOutset,
+  getNodeWorldCorners,
+} from '@repo/engine/geometry';
+import { measureDevWork } from '@repo/shared';
+import { textBodyStats } from '@repo/renderer/render-core/readback/export/textWorkingBytes';
+import { createSceneOverrideImageLookup, WorkspaceDoc } from '@repo/workspace';
+import type { WriteSlices } from '@repo/workspace/operations';
 
 /**
  * The page a raster draws, as a live scene graph in an ephemeral, unpersisted workspace.
@@ -25,43 +32,64 @@ import type { WriteSlices } from '@repo/workspace/operations'
  * `maxNodes` bounds this required scene, rather than unrelated page content.
  */
 export interface RasterScene {
-  readonly workspace: WorkspaceDoc
-  readonly graph: SceneGraph
-  readonly pageId: string
+  readonly workspace: WorkspaceDoc;
+  readonly graph: SceneGraph;
+  readonly pageId: string;
   /** Requested roots present on the page, in paint order (page pre-order). */
-  readonly roots: readonly string[]
+  readonly roots: readonly string[];
   /** Pre-order position of every node of the page, for ordering. */
-  readonly order: ReadonlyMap<string, number>
-  readonly diagnostics: readonly string[]
-  dispose(): Promise<void>
+  readonly order: ReadonlyMap<string, number>;
+  readonly diagnostics: readonly string[];
+  dispose(): Promise<void>;
 }
 
 export type RasterSceneOutcome =
   | { readonly ok: true; readonly scene: RasterScene }
-  | { readonly ok: false; readonly reason: 'empty-scope' | 'too-large'; readonly detail: string }
+  | {
+      readonly ok: false;
+      readonly reason: 'empty-scope' | 'too-large';
+      readonly detail: string;
+    };
 
-let sequence = 0
+let sequence = 0;
 
 export interface RasterSceneScope extends RenderScope {
-  readonly document: CrystalDocument
+  readonly document: CrystalDocument;
 }
 
 /** Empty rootIds selects the page's current roots, in the supplied document. */
-export function requestedRasterSceneRoots(scope: RasterSceneScope, pageId: string): readonly string[] {
-  return scope.rootIds.length ? scope.rootIds : childrenOf(scope.document, `page:${pageId}`)
+export function requestedRasterSceneRoots(
+  scope: RasterSceneScope,
+  pageId: string,
+): readonly string[] {
+  return scope.rootIds.length
+    ? scope.rootIds
+    : childrenOf(scope.document, `page:${pageId}`);
 }
 
 /** The requested layout islands and transitive component definitions, shared by live and isolated reads. */
-export function prepareRasterSceneScope(source: CrystalDocument, input: RenderScope): RasterSceneScope {
-  const document = measureDevWork('agent.raster.scope', () => restrictToRenderScope(source, input))
-  return { document, rootIds: input.rootIds, ...(input.pageId === undefined ? {} : { pageId: input.pageId }) }
+export function prepareRasterSceneScope(
+  source: CrystalDocument,
+  input: RenderScope,
+): RasterSceneScope {
+  const document = measureDevWork('agent.raster.scope', () =>
+    restrictToRenderScope(source, input),
+  );
+  return {
+    document,
+    rootIds: input.rootIds,
+    ...(input.pageId === undefined ? {} : { pageId: input.pageId }),
+  };
 }
 
 export async function buildRasterScene(
   source: CrystalDocument,
   input: RenderScope & { readonly maxNodes: number },
 ): Promise<RasterSceneOutcome> {
-  return materializeRasterScene(prepareRasterSceneScope(source, input), input.maxNodes)
+  return materializeRasterScene(
+    prepareRasterSceneScope(source, input),
+    input.maxNodes,
+  );
 }
 
 export async function materializeRasterScene(
@@ -69,54 +97,80 @@ export async function materializeRasterScene(
   maxNodes: number,
   slices?: WriteSlices,
 ): Promise<RasterSceneOutcome> {
-  const { document } = input
-  const pageId = input.pageId
-    ?? input.rootIds.map((id) => document.nodes.get(id)?.pageId).find((id) => id !== undefined)
-    ?? document.pages[0]?.id
-  const page = document.pages.find((entry) => entry.id === pageId)
-  if (!page || pageId === undefined) return { ok: false, reason: 'empty-scope', detail: 'no such page' }
+  const { document } = input;
+  const pageId =
+    input.pageId ??
+    input.rootIds
+      .map((id) => document.nodes.get(id)?.pageId)
+      .find((id) => id !== undefined) ??
+    document.pages[0]?.id;
+  const page = document.pages.find((entry) => entry.id === pageId);
+  if (!page || pageId === undefined)
+    return { ok: false, reason: 'empty-scope', detail: 'no such page' };
 
-  const nodes = new Map<string, CrystalNode>()
-  const childOrder = new Map<string, string[]>()
-  const pageRoots: string[] = [...childrenOf(document, `page:${pageId}`)]
-  const order = new Map<string, number>()
-  let tooLarge = false
+  const nodes = new Map<string, CrystalNode>();
+  const childOrder = new Map<string, string[]>();
+  const pageRoots: string[] = [...childrenOf(document, `page:${pageId}`)];
+  const order = new Map<string, number>();
+  let tooLarge = false;
   const include = (rootId: string, asRoot: boolean): void => {
-    const stack = [rootId]
+    const stack = [rootId];
     while (stack.length) {
-      const id = stack.pop()!
-      const node = document.nodes.get(id)
-      if (!node || nodes.has(id)) continue
+      const id = stack.pop()!;
+      const node = document.nodes.get(id);
+      if (!node || nodes.has(id)) continue;
       if (nodes.size >= maxNodes) {
-        tooLarge = true
-        return
+        tooLarge = true;
+        return;
       }
-      nodes.set(id, asRoot && id === rootId ? { ...node, pageId, parentId: null } : { ...node, pageId })
-      order.set(id, order.size)
-      const children = childrenOf(document, `node:${id}`)
-      if (children.length) childOrder.set(`node:${id}`, [...children])
-      for (let index = children.length - 1; index >= 0; index -= 1) stack.push(children[index]!)
+      nodes.set(
+        id,
+        asRoot && id === rootId
+          ? { ...node, pageId, parentId: null }
+          : { ...node, pageId },
+      );
+      order.set(id, order.size);
+      const children = childrenOf(document, `node:${id}`);
+      if (children.length) childOrder.set(`node:${id}`, [...children]);
+      for (let index = children.length - 1; index >= 0; index -= 1)
+        stack.push(children[index]!);
     }
-  }
-  for (const id of pageRoots) include(id, false)
+  };
+  for (const id of pageRoots) include(id, false);
   // The shared scope already contains the transitive dependency closure.
   for (const dependencyPage of document.pages) {
-    if (dependencyPage.id === pageId) continue
+    if (dependencyPage.id === pageId) continue;
     for (const id of childrenOf(document, `page:${dependencyPage.id}`)) {
-      include(id, true)
-      pageRoots.push(id)
+      include(id, true);
+      pageRoots.push(id);
     }
   }
   if (tooLarge) {
-    return { ok: false, reason: 'too-large', detail: `page has more than ${maxNodes} nodes` }
+    return {
+      ok: false,
+      reason: 'too-large',
+      detail: `page has more than ${maxNodes} nodes`,
+    };
   }
-  for (const [key, children] of childOrder) childOrder.set(key, children.filter((id) => nodes.has(id)))
-  childOrder.set(`page:${pageId}`, pageRoots.filter((id) => nodes.has(id)))
+  for (const [key, children] of childOrder)
+    childOrder.set(
+      key,
+      children.filter((id) => nodes.has(id)),
+    );
+  childOrder.set(
+    `page:${pageId}`,
+    pageRoots.filter((id) => nodes.has(id)),
+  );
 
   const roots = [...new Set(requestedRasterSceneRoots(input, pageId))]
     .filter((id) => order.has(id))
-    .sort((left, right) => order.get(left)! - order.get(right)!)
-  if (roots.length === 0) return { ok: false, reason: 'empty-scope', detail: 'no requested node is on the page' }
+    .sort((left, right) => order.get(left)! - order.get(right)!);
+  if (roots.length === 0)
+    return {
+      ok: false,
+      reason: 'empty-scope',
+      detail: 'no requested node is on the page',
+    };
 
   const scoped: CrystalDocument = {
     version: 1,
@@ -127,31 +181,47 @@ export async function materializeRasterScene(
     pages: [page],
     nodes,
     childOrder,
-  }
-  sequence += 1
+  };
+  sequence += 1;
   const workspace = await WorkspaceDoc.createEphemeral({
     workspaceId: `design-raster-${sequence}`,
     workspaceName: 'Design raster',
-  })
+  });
   try {
-    const diagnostics = new Set<string>()
-    const patch = measureDevWork('agent.raster.diff', () => diff(fromWorkspace(workspace), scoped))
+    const diagnostics = new Set<string>();
+    const patch = measureDevWork('agent.raster.diff', () =>
+      diff(fromWorkspace(workspace), scoped),
+    );
     // This span ends at the first yield. The caller separately records total build time.
-    const applied = await measureDevWork('agent.raster.apply-before-yield', () => applyPatch(workspace, patch, {
-      label: 'Design raster',
-      authority: { kind: 'user' },
-      ...(slices ? { slices } : {}),
-    }), () => ({ operations: patch.length }))
-    for (const rejection of applied.rejected) diagnostics.add(`apply-rejected:${rejection.reason}`)
-    const graph = workspace.getPage(pageId)?.sceneGraph
+    const applied = await measureDevWork(
+      'agent.raster.apply-before-yield',
+      () =>
+        applyPatch(workspace, patch, {
+          label: 'Design raster',
+          authority: { kind: 'user' },
+          ...(slices ? { slices } : {}),
+        }),
+      () => ({ operations: patch.length }),
+    );
+    for (const rejection of applied.rejected)
+      diagnostics.add(`apply-rejected:${rejection.reason}`);
+    const graph = workspace.getPage(pageId)?.sceneGraph;
     if (!graph) {
-      await workspace.destroy()
-      return { ok: false, reason: 'empty-scope', detail: 'page did not materialize' }
+      await workspace.destroy();
+      return {
+        ok: false,
+        reason: 'empty-scope',
+        detail: 'page did not materialize',
+      };
     }
-    const present = roots.filter((id) => graph.getNode(id))
+    const present = roots.filter((id) => graph.getNode(id));
     if (present.length === 0) {
-      await workspace.destroy()
-      return { ok: false, reason: 'empty-scope', detail: 'no requested node materialized' }
+      await workspace.destroy();
+      return {
+        ok: false,
+        reason: 'empty-scope',
+        detail: 'no requested node materialized',
+      };
     }
     return {
       ok: true,
@@ -164,22 +234,24 @@ export async function materializeRasterScene(
         diagnostics: [...diagnostics].sort(),
         dispose: () => workspace.destroy(),
       },
-    }
+    };
   } catch (error) {
-    await workspace.destroy()
-    throw error
+    await workspace.destroy();
+    throw error;
   }
 }
 
 /** Images the rasterizer needs, including rich text and active instance overrides. */
 export function sceneImageKeys(graph: SceneGraph): readonly string[] {
-  const keys = new Set<string>()
-  const overrideImages = createSceneOverrideImageLookup(graph)
+  const keys = new Set<string>();
+  const overrideImages = createSceneOverrideImageLookup(graph);
   for (const node of graph.getAllNodes().values()) {
-    for (const source of nodeImageSources(node, { overrides: false })) keys.add(source)
-    for (const [key, use] of overrideImages(node)) if (use !== 'dormant') keys.add(key)
+    for (const source of nodeImageSources(node, { overrides: false }))
+      keys.add(source);
+    for (const [key, use] of overrideImages(node))
+      if (use !== 'dormant') keys.add(key);
   }
-  return [...keys].sort()
+  return [...keys].sort();
 }
 
 /**
@@ -195,63 +267,103 @@ export function sceneImageKeys(graph: SceneGraph): readonly string[] {
  * whatever box they resolve to. Every other key the scene references gets an extent.
  */
 export interface SceneImageExtent {
-  readonly width: number
-  readonly height: number
+  readonly width: number;
+  readonly height: number;
 }
 
-export function sceneImageExtents(graph: SceneGraph): ReadonlyMap<string, SceneImageExtent | null> {
-  const extents = new Map<string, SceneImageExtent | null>()
-  const insideComponent = new Map<string, boolean>()
-  const readNode = (id: string) => graph.getNode(id)
-  const readParentId = (id: string) => graph.getParent(id)?.id
+export function sceneImageExtents(
+  graph: SceneGraph,
+): ReadonlyMap<string, SceneImageExtent | null> {
+  const extents = new Map<string, SceneImageExtent | null>();
+  const insideComponent = new Map<string, boolean>();
+  const readNode = (id: string) => graph.getNode(id);
+  const readParentId = (id: string) => graph.getParent(id)?.id;
   const use = (key: string, extent: SceneImageExtent | null): void => {
     if (!extents.has(key)) {
-      extents.set(key, extent)
-      return
+      extents.set(key, extent);
+      return;
     }
-    const current = extents.get(key)!
+    const current = extents.get(key)!;
     if (current === null || extent === null) {
-      extents.set(key, null)
-      return
+      extents.set(key, null);
+      return;
     }
-    extents.set(key, { width: Math.max(current.width, extent.width), height: Math.max(current.height, extent.height) })
-  }
+    extents.set(key, {
+      width: Math.max(current.width, extent.width),
+      height: Math.max(current.height, extent.height),
+    });
+  };
   for (const node of graph.getAllNodes().values() as Iterable<BaseNode>) {
-    const components = node.components
-    const keys: { key: string; fit: string; crop: readonly number[] | undefined }[] = []
+    const components = node.components;
+    const keys: {
+      key: string;
+      fit: string;
+      crop: readonly number[] | undefined;
+    }[] = [];
     if (components.image && typeof components.image.src === 'string') {
-      keys.push({ key: components.image.src, fit: components.image.fit, crop: components.image.cropTransform })
+      keys.push({
+        key: components.image.src,
+        fit: components.image.fit,
+        crop: components.image.cropTransform,
+      });
     }
-    for (const item of [...(components.fills?.fills ?? []), ...(components.strokes?.strokes ?? [])]) {
-      const paint = item.paint as { type?: unknown; imageHash?: unknown; scaleMode?: unknown; cropTransform?: readonly number[] }
+    for (const item of [
+      ...(components.fills?.fills ?? []),
+      ...(components.strokes?.strokes ?? []),
+    ]) {
+      const paint = item.paint as {
+        type?: unknown;
+        imageHash?: unknown;
+        scaleMode?: unknown;
+        cropTransform?: readonly number[];
+      };
       if (paint?.type === 'image' && typeof paint.imageHash === 'string') {
-        keys.push({ key: paint.imageHash, fit: String(paint.scaleMode), crop: paint.cropTransform })
+        keys.push({
+          key: paint.imageHash,
+          fit: String(paint.scaleMode),
+          crop: paint.cropTransform,
+        });
       }
     }
-    if (keys.length === 0) continue
-    const box = isInComponentDefinitionByLookup(node.id, readNode, readParentId, insideComponent)
+    if (keys.length === 0) continue;
+    const box = isInComponentDefinitionByLookup(
+      node.id,
+      readNode,
+      readParentId,
+      insideComponent,
+    )
       ? null
-      : worldBoxEdges(graph, node.id)
+      : worldBoxEdges(graph, node.id);
     for (const { key, fit, crop } of keys) {
       if (box === null || fit === 'tile') {
-        use(key, null)
-        continue
+        use(key, null);
+        continue;
       }
-      const share = fit === 'crop' ? cropShare(crop) : { width: 1, height: 1 }
-      use(key, share === null ? null : { width: box.width / share.width, height: box.height / share.height })
+      const share = fit === 'crop' ? cropShare(crop) : { width: 1, height: 1 };
+      use(
+        key,
+        share === null
+          ? null
+          : {
+              width: box.width / share.width,
+              height: box.height / share.height,
+            },
+      );
     }
   }
-  return extents
+  return extents;
 }
 
 /** The lengths of a node's two box edges in world units, through its complete world affine. */
 function worldBoxEdges(graph: SceneGraph, id: string): SceneImageExtent | null {
-  const corners = getNodeWorldCorners(graph, id)
-  if (!corners) return null
-  const [origin, right, , down] = corners
-  const width = Math.hypot(right.x - origin.x, right.y - origin.y)
-  const height = Math.hypot(down.x - origin.x, down.y - origin.y)
-  return Number.isFinite(width) && Number.isFinite(height) ? { width, height } : null
+  const corners = getNodeWorldCorners(graph, id);
+  if (!corners) return null;
+  const [origin, right, , down] = corners;
+  const width = Math.hypot(right.x - origin.x, right.y - origin.y);
+  const height = Math.hypot(down.x - origin.x, down.y - origin.y);
+  return Number.isFinite(width) && Number.isFinite(height)
+    ? { width, height }
+    : null;
 }
 
 /**
@@ -260,16 +372,25 @@ function worldBoxEdges(graph: SceneGraph, id: string): SceneImageExtent | null {
  * when the transform is unusable (render-core then samples the whole image; keeping every pixel is
  * the safe answer either way).
  */
-function cropShare(crop: readonly number[] | undefined): SceneImageExtent | null {
-  if (crop === undefined) return { width: 1, height: 1 }
-  if (crop.length !== 6 || !crop.every(Number.isFinite)) return null
-  const [a, b, tx, c, d, ty] = crop as [number, number, number, number, number, number]
-  const xs = [tx, a + tx, b + tx, a + b + tx]
-  const ys = [ty, c + ty, d + ty, c + d + ty]
-  const clamp = (value: number) => Math.min(Math.max(value, 0), 1)
-  const width = clamp(Math.max(...xs)) - clamp(Math.min(...xs))
-  const height = clamp(Math.max(...ys)) - clamp(Math.min(...ys))
-  return width > 0 && height > 0 ? { width, height } : null
+function cropShare(
+  crop: readonly number[] | undefined,
+): SceneImageExtent | null {
+  if (crop === undefined) return { width: 1, height: 1 };
+  if (crop.length !== 6 || !crop.every(Number.isFinite)) return null;
+  const [a, b, tx, c, d, ty] = crop as [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
+  const xs = [tx, a + tx, b + tx, a + b + tx];
+  const ys = [ty, c + ty, d + ty, c + d + ty];
+  const clamp = (value: number) => Math.min(Math.max(value, 0), 1);
+  const width = clamp(Math.max(...xs)) - clamp(Math.min(...xs));
+  const height = clamp(Math.max(...ys)) - clamp(Math.min(...ys));
+  return width > 0 && height > 0 ? { width, height } : null;
 }
 
 /**
@@ -280,26 +401,32 @@ function cropShare(crop: readonly number[] | undefined): SceneImageExtent | null
  */
 export function rootPaintsNothing(graph: SceneGraph, rootId: string): boolean {
   for (const id of subtreeIds(graph, rootId)) {
-    const node = graph.getNode(id)
-    if (!node || node.components.appearance?.visible === false) continue
-    const box = node.components.transform
-    if (box && box.width > 0 && box.height > 0) return false
-    if (getNodeStrokeOutset(node) > 0 || getEffectPadding(node) > 0) return false
-    if (node.components.text && textBodyStats(graph, id).characters > 0) return false
+    const node = graph.getNode(id);
+    if (!node || node.components.appearance?.visible === false) continue;
+    const box = node.components.transform;
+    if (box && box.width > 0 && box.height > 0) return false;
+    if (getNodeStrokeOutset(node) > 0 || getEffectPadding(node) > 0)
+      return false;
+    if (node.components.text && textBodyStats(graph, id).characters > 0)
+      return false;
   }
-  return true
+  return true;
 }
 
 /** A root and every node below it, in pre-order. */
-export function subtreeIds(graph: SceneGraph, rootId: string): readonly string[] {
-  const out: string[] = []
-  const stack = [rootId]
+export function subtreeIds(
+  graph: SceneGraph,
+  rootId: string,
+): readonly string[] {
+  const out: string[] = [];
+  const stack = [rootId];
   while (stack.length) {
-    const id = stack.pop()!
-    if (!graph.getNode(id)) continue
-    out.push(id)
-    const children = graph.getChildIds(id)
-    for (let index = children.length - 1; index >= 0; index -= 1) stack.push(children[index]!)
+    const id = stack.pop()!;
+    if (!graph.getNode(id)) continue;
+    out.push(id);
+    const children = graph.getChildIds(id);
+    for (let index = children.length - 1; index >= 0; index -= 1)
+      stack.push(children[index]!);
   }
-  return out
+  return out;
 }

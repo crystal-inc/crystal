@@ -7,7 +7,9 @@ export function readFileAsDataURL(file: Blob): Promise<string> {
   });
 }
 
-export function getImageDimensions(file: File): Promise<{ width: number; height: number }> {
+export function getImageDimensions(
+  file: File,
+): Promise<{ width: number; height: number }> {
   return createImageBitmap(file).then((bitmap) => {
     const { width, height } = bitmap;
     bitmap.close();

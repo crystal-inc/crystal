@@ -30,7 +30,9 @@ test('an absent inherited row is reported as an observable collection mismatch',
           },
           item() {
             controlRequested = true;
-            throw new Error('a missing row must not fall through to control lookup');
+            throw new Error(
+              'a missing row must not fall through to control lookup',
+            );
           },
         };
       },
@@ -129,7 +131,9 @@ test('a partially materialized collection waits for the remaining inherited rows
           },
           item() {
             assert.equal(complete, true);
-            throw new Error('rows are read only after the partial render settles');
+            throw new Error(
+              'rows are read only after the partial render settles',
+            );
           },
         };
       },
@@ -210,7 +214,8 @@ test('effect numeric edits reopen details after a color edit remounts the row', 
                   },
                   async waitForValue(value: string) {
                     assert.equal(value, '2');
-                    if (!expanded) throw new Error('effect details are collapsed');
+                    if (!expanded)
+                      throw new Error('effect details are collapsed');
                   },
                 };
               },

@@ -13,7 +13,10 @@ import {
 import type { ScenePrograms } from './scenePrograms';
 import type { LocalEditorFontFace } from './sceneFonts';
 
-export type SceneImageSource = Omit<NativeSceneImageResourceV1, 'bytes' | 'contentHash'> & {
+export type SceneImageSource = Omit<
+  NativeSceneImageResourceV1,
+  'bytes' | 'contentHash'
+> & {
   readonly bytes: Uint8Array;
 };
 
@@ -44,7 +47,9 @@ export async function prepareSceneResourceBundle(
   programs: ScenePrograms['programs'],
   signal: AbortSignal | undefined,
 ) {
-  const slices = signal ? abortableWriteSlices(signal) : MAIN_THREAD_WRITE_SLICES;
+  const slices = signal
+    ? abortableWriteSlices(signal)
+    : MAIN_THREAD_WRITE_SLICES;
   const drive: DriveBinary = (steps) => runStepsInSlices(steps, slices);
   const preparedFonts: Awaited<ReturnType<typeof fontResource>>[] = [];
   const preparedImages: Omit<NativeSceneImageResourceV1, 'contentHash'>[] = [];
@@ -58,7 +63,12 @@ export async function prepareSceneResourceBundle(
     signal?.throwIfAborted();
     const resource = {
       ...image,
-      bytes: await drive(buildCanonicalByteArray(image.bytes, NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes)),
+      bytes: await drive(
+        buildCanonicalByteArray(
+          image.bytes,
+          NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes,
+        ),
+      ),
     };
     await prepareNativeSceneBinaryResourceHash('image', resource);
     preparedImages.push(resource);
@@ -84,9 +94,12 @@ export function sceneFontMetadata(face: LocalEditorFontFace) {
 async function fontResource(face: LocalEditorFontFace, drive: DriveBinary) {
   const bytes = face.prepareResourceBytes
     ? await face.prepareResourceBytes(drive)
-    : (face.resourceBytes ?? await drive(buildCanonicalByteArray(
-        face.bytes,
-        NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes,
+    : (face.resourceBytes ??
+      (await drive(
+        buildCanonicalByteArray(
+          face.bytes,
+          NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes,
+        ),
       )));
   return { ...sceneFontMetadata(face), bytes };
 }

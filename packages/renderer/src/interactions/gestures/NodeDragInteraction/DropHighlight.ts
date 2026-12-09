@@ -20,7 +20,9 @@ export class DropHighlight {
       return;
     }
     const node = this.context.state.getGraph().getNode(frameId);
-    this.context.state.setDropTargetFrame(node && getParentingConfig(node).acceptsChildren ? frameId : null);
+    this.context.state.setDropTargetFrame(
+      node && getParentingConfig(node).acceptsChildren ? frameId : null,
+    );
   }
 
   destroy(): void {

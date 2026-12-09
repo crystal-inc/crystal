@@ -21,7 +21,9 @@ function nodeItem(doc: WorkspaceDoc, id: string): Y.Item {
 
 describe('history retention', () => {
   it('keeps a deleted node restorable while its entry lives, and collects it once trimmed', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: crypto.randomUUID() });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: crypto.randomUUID(),
+    });
     docs.push(doc);
     const graph = doc.getPages()[0]!.sceneGraph;
     graph.addNode({ ...createTestNode('rect'), id: 'doomed' });
@@ -46,7 +48,9 @@ describe('history retention', () => {
   });
 
   it('drops retentions with the history on clear()', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: crypto.randomUUID() });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: crypto.randomUUID(),
+    });
     docs.push(doc);
     const graph = doc.getPages()[0]!.sceneGraph;
     graph.addNode({ ...createTestNode('rect'), id: 'doomed' });

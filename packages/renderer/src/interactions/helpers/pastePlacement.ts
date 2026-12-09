@@ -136,10 +136,9 @@ export function planPasteDestination(
    * Where a node lands directly after an anchor. A caller placing a run of
    * roots one after another already knows it for the root it just placed.
    */
-  pointAfter: (
-    anchorId: string,
-  ) => ReturnType<typeof insertionPointAfter> = (anchorId) =>
-    insertionPointAfter(graph, anchorId),
+  pointAfter: (anchorId: string) => ReturnType<typeof insertionPointAfter> = (
+    anchorId,
+  ) => insertionPointAfter(graph, anchorId),
 ): PasteDestination {
   const candidates: DestinationCandidate[] = [];
   if (target.kind === 'into') {

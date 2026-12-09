@@ -1,39 +1,39 @@
-import { browser } from "@wdio/globals";
+import { browser } from '@wdio/globals';
 
 import {
   findAllByAccessibleName,
   findAllElements,
   findUniqueByAccessibleName,
   waitForUniqueByAccessibleName,
-} from "../core/accessibility/element.ts";
+} from '../core/accessibility/element.ts';
 import { observedValue, waitUntilValue } from '../core/wait.ts';
-import { requireNativeRuntimeCommand } from "../../services/nativeRuntime/runtimeCommands.ts";
+import { requireNativeRuntimeCommand } from '../../services/nativeRuntime/runtimeCommands.ts';
 import type {
   Point,
   PointerInput,
   Rect,
   RelativePoint,
-} from "../core/input/input.ts";
-import type { E2ETarget } from "../core/runtime/target.ts";
-import type { AutomationProfile } from "../core/runtime/automationProfile.ts";
-import { accessibilityAdapterKey } from "../core/runtime/adapters.ts";
-import type { CanvasHarness } from "./canvas.ts";
+} from '../core/input/input.ts';
+import type { E2ETarget } from '../core/runtime/target.ts';
+import type { AutomationProfile } from '../core/runtime/automationProfile.ts';
+import { accessibilityAdapterKey } from '../core/runtime/adapters.ts';
+import type { CanvasHarness } from './canvas.ts';
 
 export type CreationTool =
-  | "rectangle"
-  | "ellipse"
-  | "polygon"
-  | "star"
-  | "frame"
-  | "section"
-  | "slice"
-  | "line"
-  | "arrow"
-  | "text"
-  | "image";
+  | 'rectangle'
+  | 'ellipse'
+  | 'polygon'
+  | 'star'
+  | 'frame'
+  | 'section'
+  | 'slice'
+  | 'line'
+  | 'arrow'
+  | 'text'
+  | 'image';
 
 interface MenuToolSelection {
-  readonly menu: "Frame" | "Shapes";
+  readonly menu: 'Frame' | 'Shapes';
   readonly item: string;
 }
 
@@ -42,41 +42,41 @@ type ToolSelection =
   | Readonly<{ control: string; menu?: never; item?: never }>;
 
 const TOOL_SELECTIONS = {
-  rectangle: { menu: "Shapes", item: "Rectangle" },
-  ellipse: { menu: "Shapes", item: "Ellipse" },
-  polygon: { menu: "Shapes", item: "Polygon" },
-  star: { menu: "Shapes", item: "Star" },
-  frame: { menu: "Frame", item: "Frame" },
-  section: { menu: "Frame", item: "Section" },
-  slice: { menu: "Frame", item: "Slice" },
-  line: { menu: "Shapes", item: "Line" },
-  arrow: { menu: "Shapes", item: "Arrow" },
-  text: { control: "Text" },
-  image: { menu: "Shapes", item: "Image" },
+  rectangle: { menu: 'Shapes', item: 'Rectangle' },
+  ellipse: { menu: 'Shapes', item: 'Ellipse' },
+  polygon: { menu: 'Shapes', item: 'Polygon' },
+  star: { menu: 'Shapes', item: 'Star' },
+  frame: { menu: 'Frame', item: 'Frame' },
+  section: { menu: 'Frame', item: 'Section' },
+  slice: { menu: 'Frame', item: 'Slice' },
+  line: { menu: 'Shapes', item: 'Line' },
+  arrow: { menu: 'Shapes', item: 'Arrow' },
+  text: { control: 'Text' },
+  image: { menu: 'Shapes', item: 'Image' },
 } satisfies Record<CreationTool, ToolSelection>;
 
-const EDITOR_TOOLBAR_NAME = "Editor tools";
+const EDITOR_TOOLBAR_NAME = 'Editor tools';
 
 /** Read the selected creation tool from the observable toolbar, without changing it. */
 export async function isCreationToolSelected(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
 ): Promise<boolean> {
-  if (accessibilityAdapterKey(target, automationProfile) !== "web-aria")
+  if (accessibilityAdapterKey(target, automationProfile) !== 'web-aria')
     return false;
   const labels = Object.values(TOOL_SELECTIONS).flatMap((selection) =>
-    "control" in selection
+    'control' in selection
       ? [selection.control]
       : [selection.menu, selection.item],
   );
   return browser.execute((creationLabels: readonly string[]) => {
     const toolbar = document.querySelector('[aria-label="Editor tools"]');
-    if (toolbar === null) throw new Error("Editor toolbar is not mounted");
+    if (toolbar === null) throw new Error('Editor toolbar is not mounted');
     return Array.from(
       toolbar.querySelectorAll('button[aria-pressed="true"]'),
     ).some((button) =>
       creationLabels.includes(
-        button.getAttribute("aria-label") ?? button.textContent?.trim() ?? "",
+        button.getAttribute('aria-label') ?? button.textContent?.trim() ?? '',
       ),
     );
   }, labels);
@@ -135,13 +135,15 @@ export async function waitForCompletedCreation(viewId: string): Promise<void> {
       state.viewCount === 1 &&
       state.mirrorCount === 1 &&
       (state.mirrorBusy === null || state.mirrorBusy === 'false'),
-    { description: `completed creation in canvas view ${JSON.stringify(viewId)}` },
+    {
+      description: `completed creation in canvas view ${JSON.stringify(viewId)}`,
+    },
   );
 }
 
 export interface CreationActions {
   selectTool(tool: CreationTool): Promise<void>;
-  setPanels(state: "open" | "closed"): Promise<void>;
+  setPanels(state: 'open' | 'closed'): Promise<void>;
   clickCanvas(point: Point): Promise<void>;
   dragCanvas(from: Point, to: Point): Promise<void>;
 }
@@ -153,7 +155,7 @@ export interface FramePresetChoice {
 }
 
 function normalizedVisibleText(value: string): string {
-  return value.replace(/\s+/g, " ").trim();
+  return value.replace(/\s+/g, ' ').trim();
 }
 
 /** Select one rendered frame-preset row through its user-visible label. */
@@ -166,11 +168,11 @@ export async function selectFramePreset(
   await waitForUniqueByAccessibleName(
     target,
     automationProfile,
-    "Create Frame",
+    'Create Frame',
   );
 
   const expected = `${preset.name} ${preset.width} × ${preset.height}`;
-  const buttons = await findAllElements<WebdriverIO.Element>(browser, "button");
+  const buttons = await findAllElements<WebdriverIO.Element>(browser, 'button');
   const labels = await Promise.all(
     buttons.map(async (button) =>
       normalizedVisibleText(await button.getText()),
@@ -220,8 +222,8 @@ async function setNamedToggleState(
   // it atomically through the page runtime on native targets so a chrome
   // control cannot make canvas-gesture coverage flaky. Tool selection and all
   // canvas gestures continue through the target's real pointer adapter.
-  if (target.os === "macos") {
-    requireNativeRuntimeCommand(browser, "crystalActivateAccessibleControl");
+  if (target.os === 'macos') {
+    requireNativeRuntimeCommand(browser, 'crystalActivateAccessibleControl');
     await browser.crystalActivateAccessibleControl({
       controlName: oppositeControlName,
       textInput: null,
@@ -247,7 +249,7 @@ async function ensureMenuOpen(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
   input: PointerInput,
-  label: MenuToolSelection["menu"],
+  label: MenuToolSelection['menu'],
 ): Promise<WebdriverIO.Element> {
   const popupName = `${label} options`;
   const openPopups = await findAllByAccessibleName(
@@ -293,7 +295,7 @@ async function selectMenuTool(
     popup,
   );
   const controls =
-    accessibilityAdapterKey(target, automationProfile) === "web-aria"
+    accessibilityAdapterKey(target, automationProfile) === 'web-aria'
       ? (
           await Promise.all(
             matches.map(async (match) => ({
@@ -302,7 +304,7 @@ async function selectMenuTool(
             })),
           )
         )
-          .filter(({ tagName }) => tagName.toLowerCase() === "button")
+          .filter(({ tagName }) => tagName.toLowerCase() === 'button')
           .map(({ match }) => match)
       : matches;
   if (controls.length !== 1) {
@@ -318,7 +320,7 @@ async function selectMenuTool(
   }
   // A menu item is not activated by name on Mac2 — the menu stays open and
   // nothing fires — so this one is aimed at.
-  await input.clickControl(control, { mustBeAimed: "menu-item" });
+  await input.clickControl(control, { mustBeAimed: 'menu-item' });
 }
 
 export function createCreationActions(
@@ -330,7 +332,7 @@ export function createCreationActions(
   return {
     async selectTool(tool: CreationTool): Promise<void> {
       const selection = TOOL_SELECTIONS[tool];
-      if ("menu" in selection) {
+      if ('menu' in selection) {
         await selectMenuTool(target, automationProfile, input, selection);
         return;
       }
@@ -348,15 +350,15 @@ export function createCreationActions(
         ),
       );
     },
-    async setPanels(state: "open" | "closed"): Promise<void> {
+    async setPanels(state: 'open' | 'closed'): Promise<void> {
       // Layers now float directly on the canvas once content exists; only the
       // inspector remains a collapsible panel with a shell toggle.
       await setNamedToggleState(
         target,
         automationProfile,
         input,
-        state === "open" ? "Hide inspector" : "Show inspector",
-        state === "open" ? "Show inspector" : "Hide inspector",
+        state === 'open' ? 'Hide inspector' : 'Show inspector',
+        state === 'open' ? 'Show inspector' : 'Hide inspector',
       );
     },
     async clickCanvas(point: Point): Promise<void> {

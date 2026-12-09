@@ -1,6 +1,9 @@
 /// <reference types="@figma/plugin-typings" />
 import { describe, it, expect } from 'vitest';
-import { runFigmaPlugin, type FigmaLike } from '../../../../src/frontends/facade/figma/figmaFacade';
+import {
+  runFigmaPlugin,
+  type FigmaLike,
+} from '../../../../src/frontends/facade/figma/figmaFacade';
 import { createPenpotBackend } from '../../../../src/backends/penpot';
 import { createCrystalBackend } from '../../../../src/backends/crystal';
 import { createFigmaBackend } from '../../../../src/backends/figma';
@@ -79,7 +82,10 @@ describe('composition — one figma plugin runs unchanged on penpot + crystal + 
     expect(comps.transform!.x).toBe(20);
     expect(comps.transform!.width).toBe(300);
     // figma SOLID {r:0,g:0,b:1} → neutral solid → crystal paint (RGBA, 0..1 channels)
-    expect(comps.fills![0]!.paint).toEqual({ type: 'solid', color: { r: 0, g: 0, b: 1, a: 1 } });
+    expect(comps.fills![0]!.paint).toEqual({
+      type: 'solid',
+      color: { r: 0, g: 0, b: 1, a: 1 },
+    });
   });
 
   it('a Figma plugin, unchanged, produced a node on figma (paint round-trips figma→neutral→figma)', async () => {

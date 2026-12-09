@@ -28,11 +28,16 @@ export function findNodesWithSame(
   const all = graph.getAllNodes();
 
   if (criterion === 'type') {
-    return [...all.values()].filter((n) => n.type === focus.type).map((n) => n.id);
+    return [...all.values()]
+      .filter((n) => n.type === focus.type)
+      .map((n) => n.id);
   }
 
   if (criterion === 'fill') {
-    if (!hasComponent(focus, 'fills') || focus.components.fills.fills.length === 0) {
+    if (
+      !hasComponent(focus, 'fills') ||
+      focus.components.fills.fills.length === 0
+    ) {
       return [focusedId];
     }
     const target = focus.components.fills.fills[0]!;
@@ -47,7 +52,10 @@ export function findNodesWithSame(
   }
 
   if (criterion === 'stroke') {
-    if (!hasComponent(focus, 'strokes') || focus.components.strokes.strokes.length === 0) {
+    if (
+      !hasComponent(focus, 'strokes') ||
+      focus.components.strokes.strokes.length === 0
+    ) {
       return [focusedId];
     }
     const target = focus.components.strokes.strokes[0]!;

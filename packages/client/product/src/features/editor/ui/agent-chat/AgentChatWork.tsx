@@ -26,7 +26,8 @@ function WorkDuration({
     const interval = window.setInterval(() => setNow(Date.now()), 1_000);
     return () => window.clearInterval(interval);
   });
-  const stopped = phase === 'paused' || phase === 'failed' || phase === 'cancelled';
+  const stopped =
+    phase === 'paused' || phase === 'failed' || phase === 'cancelled';
   const label = connectionLost
     ? 'Connection lost'
     : recovering

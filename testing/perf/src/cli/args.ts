@@ -36,7 +36,9 @@ function parseRepeat(raw: string): number {
 /** `node:util`'s `parseArgs`, with every thrown error turned into a
  *  `CliArgsError` — the one shape every CLI in this package turns into a
  *  stderr message and a nonzero exit. Shared by every `src/cli/*Args.ts`. */
-export function runParseArgs<T extends ParseArgsConfig>(config: T): ReturnType<typeof parseNodeArgs<T>> {
+export function runParseArgs<T extends ParseArgsConfig>(
+  config: T,
+): ReturnType<typeof parseNodeArgs<T>> {
   try {
     return parseNodeArgs(config);
   } catch (err) {
@@ -51,7 +53,8 @@ export const OPTIONS = {
     type: 'string',
     multiple: true,
     valueHint: '<id>',
-    description: 'Run only this script. Default: every committed script (testing/perf/scripts/*.json).',
+    description:
+      'Run only this script. Default: every committed script (testing/perf/scripts/*.json).',
   },
   scene: {
     type: 'string',
@@ -62,7 +65,11 @@ export const OPTIONS = {
       'With multiple values, every selected script runs against every given scene. This is the ' +
       'deliberately OPT-IN expensive path: mixed-15006 costs 25-55s PER SCRIPT in this headless harness.',
   },
-  json: { type: 'string', valueHint: '<path>', description: 'Write JSON to this file instead of stdout.' },
+  json: {
+    type: 'string',
+    valueHint: '<path>',
+    description: 'Write JSON to this file instead of stdout.',
+  },
   repeat: {
     type: 'string',
     valueHint: '<n>',
@@ -97,13 +104,18 @@ export const USAGE = renderUsage({
 });
 
 export function parseArgs(argv: string[]): CliArgs {
-  const { values } = runParseArgs({ args: argv, strict: true, options: OPTIONS });
+  const { values } = runParseArgs({
+    args: argv,
+    strict: true,
+    options: OPTIONS,
+  });
 
   return {
     scripts: values.script ?? [],
     scenes: values.scene ?? [],
     jsonPath: values.json ?? null,
-    repeat: values.repeat === undefined ? undefined : parseRepeat(values.repeat),
+    repeat:
+      values.repeat === undefined ? undefined : parseRepeat(values.repeat),
     compareRef: values.compare ?? null,
     help: values.help ?? false,
   };

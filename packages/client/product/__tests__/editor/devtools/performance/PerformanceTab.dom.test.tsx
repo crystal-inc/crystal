@@ -87,7 +87,6 @@ function emit(over: Partial<FrameMetricsSnapshot>, timestampMs = 0): void {
   act(() => publishFrameMetrics(frame));
 }
 
-
 /** Advance the 10Hz refresh tick (REFRESH_MS = 100) wrapped in act. */
 function flushTick(): void {
   act(() => vi.advanceTimersByTime(120));

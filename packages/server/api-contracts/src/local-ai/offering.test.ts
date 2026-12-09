@@ -19,6 +19,21 @@ it('same runtime model has distinct device/crystal offers', () => {
   expect(device.continuationFamily).not.toEqual(crystal.continuationFamily);
 });
 it('carries explicit local model metadata without decoding offering identifiers', () => {
-  const model = { id: 'opaque-arbitrary-id', displayName: 'Local', executionLocation: 'device', availability: 'available', deviceModel: { adapterId: 'codex-cli', runtimeModelId: 'runtime-model', capabilities: { streaming: true, tools: false, structuredOutput: true, vision: false } } };
+  const model = {
+    id: 'opaque-arbitrary-id',
+    displayName: 'Local',
+    executionLocation: 'device',
+    availability: 'available',
+    deviceModel: {
+      adapterId: 'codex-cli',
+      runtimeModelId: 'runtime-model',
+      capabilities: {
+        streaming: true,
+        tools: false,
+        structuredOutput: true,
+        vision: false,
+      },
+    },
+  };
   expect(AgentModelSummarySchema.parse(model)).toEqual(model);
 });

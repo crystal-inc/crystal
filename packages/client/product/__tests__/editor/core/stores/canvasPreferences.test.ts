@@ -42,9 +42,8 @@ describe('canvas preferences', () => {
     );
 
     vi.resetModules();
-    const { useCanvasPreferencesStore: reloadedStore } = await import(
-      '@/features/editor/core/stores/canvasPreferences'
-    );
+    const { useCanvasPreferencesStore: reloadedStore } =
+      await import('@/features/editor/core/stores/canvasPreferences');
 
     expect(reloadedStore.getState().background).toEqual({
       pattern: 'plain',
@@ -59,17 +58,25 @@ describe('canvas preferences', () => {
       JSON.stringify({ background: { pattern: 'plain', color: '#112233' } }),
     );
     vi.resetModules();
-    const before = await import('@/features/editor/core/stores/canvasPreferences');
-    expect(before.useCanvasPreferencesStore.getState().programAnimation).toBe(true);
+    const before =
+      await import('@/features/editor/core/stores/canvasPreferences');
+    expect(before.useCanvasPreferencesStore.getState().programAnimation).toBe(
+      true,
+    );
 
     before.useCanvasPreferencesStore.getState().setProgramAnimation(false);
     vi.resetModules();
-    const after = await import('@/features/editor/core/stores/canvasPreferences');
-    expect(after.useCanvasPreferencesStore.getState().programAnimation).toBe(false);
+    const after =
+      await import('@/features/editor/core/stores/canvasPreferences');
+    expect(after.useCanvasPreferencesStore.getState().programAnimation).toBe(
+      false,
+    );
   });
 
   it('persists locally without writing Yjs, undo, or a peer-visible root', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'local-canvas-preferences' });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'local-canvas-preferences',
+    });
     const updateListener = vi.fn();
     doc.ydoc.on('update', updateListener);
     const undoLength = doc.undo.undoStackLength;

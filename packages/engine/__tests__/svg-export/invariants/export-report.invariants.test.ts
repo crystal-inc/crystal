@@ -14,13 +14,18 @@ const rgbaArb: fc.Arbitrary<RGBA> = fc.record({
 });
 
 const stopsArb = fc.array(
-  fc.record({ id: fc.uuid(), position: fc.float({ min: 0, max: 1, noNaN: true }), color: rgbaArb }),
+  fc.record({
+    id: fc.uuid(),
+    position: fc.float({ min: 0, max: 1, noNaN: true }),
+    color: rgbaArb,
+  }),
   { minLength: 2, maxLength: 5 },
 );
 
 const hasOmitted = (report: ExportReport, code: string): boolean =>
   report.outcomes.some(
-    (o): o is Extract<ExportElementOutcome, { kind: 'omitted' }> => o.kind === 'omitted' && o.reason.code === code,
+    (o): o is Extract<ExportElementOutcome, { kind: 'omitted' }> =>
+      o.kind === 'omitted' && o.reason.code === code,
   );
 
 describe('never-silent invariant', () => {
@@ -33,7 +38,12 @@ describe('never-silent invariant', () => {
         fills: {
           fills: [
             {
-              paint: { type: 'angular-gradient', stops, center: { x: 0.5, y: 0.5 }, angle: 0 },
+              paint: {
+                type: 'angular-gradient',
+                stops,
+                center: { x: 0.5, y: 0.5 },
+                angle: 0,
+              },
               opacity: 1,
               visible: true,
             },
@@ -53,7 +63,9 @@ describe('never-silent invariant', () => {
       const graph = createStandaloneSceneGraph();
       const rect = createNode('rect', {
         transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-        effects: { effects: [{ type: 'backgroundBlur', visible: true, radius }] },
+        effects: {
+          effects: [{ type: 'backgroundBlur', visible: true, radius }],
+        },
       });
       graph.addNode(rect);
 

@@ -16,7 +16,12 @@ import { createNode } from '../../../src/nodes/factory';
 import type { BaseNode } from '../../../src/nodes/types';
 import type { SceneGraph } from '../../../src/scene/SceneGraph';
 import { createStandaloneSceneGraph } from '../../../src/testing';
-import { loadDocument, manifestEntries, pageWindow, recordingHost } from './_dom';
+import {
+  loadDocument,
+  manifestEntries,
+  pageWindow,
+  recordingHost,
+} from './_dom';
 
 const win = pageWindow();
 let runtime: CrystalDocumentRuntime | null = null;
@@ -43,9 +48,17 @@ const easing: BehaviorParam = {
   value: 'ease-out',
   options: ['ease-out', 'linear'],
 };
-const glow: BehaviorParam = { key: 'glow', label: 'Glow', type: 'toggle', value: true };
+const glow: BehaviorParam = {
+  key: 'glow',
+  label: 'Glow',
+  type: 'toggle',
+  value: true,
+};
 
-function fixture(entries: readonly BehaviorEntry[], otherEntries: readonly BehaviorEntry[] = []) {
+function fixture(
+  entries: readonly BehaviorEntry[],
+  otherEntries: readonly BehaviorEntry[] = [],
+) {
   const graph = createStandaloneSceneGraph();
   const root = createNode('frame', {
     transform: { x: 0, y: 0, width: 300, height: 200, rotation: 0 },
@@ -74,20 +87,31 @@ describe('behavior params in the HTML export', () => {
       params: [lift, easing, glow],
       css: '&:hover{translate:0 calc(var(--lift) * -1)}',
     });
-    const off = createBehaviorEntry({ kind: 'hover', enabled: false, params: [{ ...lift, value: 9 }] });
+    const off = createBehaviorEntry({
+      kind: 'hover',
+      enabled: false,
+      params: [{ ...lift, value: 9 }],
+    });
     const { graph, root, a } = fixture([entry, off]);
     const result = serializeNodesToHtml(graph, [root.id], {});
     if (!result.ok) throw new Error(result.error.kind);
     const scope = `[data-crystal-id="${a.id}"]>.crystal-body`;
-    expect(result.html).toContain(`${scope}{--lift:2px;--easing:ease-out;--glow:1}`);
+    expect(result.html).toContain(
+      `${scope}{--lift:2px;--easing:ease-out;--glow:1}`,
+    );
     expect(result.html).not.toContain('--lift:9px');
     // Params precede the entry's own CSS.
-    expect(result.html.indexOf('--lift:2px')).toBeLessThan(result.html.indexOf('&:hover'));
+    expect(result.html.indexOf('--lift:2px')).toBeLessThan(
+      result.html.indexOf('&:hover'),
+    );
   });
 
   it('lets the later enabled entry win a shared key by emitting rules in entry order', () => {
     const first = createBehaviorEntry({ kind: 'hover', params: [lift] });
-    const second = createBehaviorEntry({ kind: 'press', params: [{ ...lift, value: 4 }] });
+    const second = createBehaviorEntry({
+      kind: 'press',
+      params: [{ ...lift, value: 4 }],
+    });
     const { graph, root } = fixture([first, second]);
     const { patch } = twin(graph, root);
     expect(patch.behaviorCss.indexOf('--lift:2px')).toBeLessThan(
@@ -99,7 +123,12 @@ describe('behavior params in the HTML export', () => {
     const hostile = {
       ...createBehaviorEntry({ kind: 'hover' }),
       params: [
-        { ...easing, key: 'x', options: ['a} body{display:none'], value: 'a} body{display:none' },
+        {
+          ...easing,
+          key: 'x',
+          options: ['a} body{display:none'],
+          value: 'a} body{display:none',
+        },
         { key: 'y', label: 'Y', type: 'color', value: 'red;}*{color:red' },
         { ...lift, key: 'z;}x{', value: 1 },
         { ...easing, key: 'open', options: ['ease('], value: 'ease(' },
@@ -109,19 +138,29 @@ describe('behavior params in the HTML export', () => {
     const { patch } = twin(graph, root);
     expect(patch.behaviorCss).not.toMatch(/display:none|color:red|ease\(|z;/);
     // Defence in depth: an unbalanced value never forms a rule even if it got here.
-    expect(behaviorParamsRule('n', [{ ...easing, value: 'ease(' } as BehaviorParam])).toBeNull();
+    expect(
+      behaviorParamsRule('n', [{ ...easing, value: 'ease(' } as BehaviorParam]),
+    ).toBeNull();
   });
 
   it('carries typed params in the manifest only for entries that have them', () => {
-    const withParams = createBehaviorEntry({ kind: 'load', js: '', params: [lift, glow] });
+    const withParams = createBehaviorEntry({
+      kind: 'load',
+      js: '',
+      params: [lift, glow],
+    });
     const plain = createBehaviorEntry({ kind: 'load', js: '' });
     const { graph, root } = fixture([withParams], [plain]);
     const { patch } = twin(graph, root);
-    expect(patch.entries.find((e) => e.entryId === withParams.id)?.params).toEqual({
+    expect(
+      patch.entries.find((e) => e.entryId === withParams.id)?.params,
+    ).toEqual({
       lift: 2,
       glow: true,
     });
-    expect('params' in patch.entries.find((e) => e.entryId === plain.id)!).toBe(false);
+    expect('params' in patch.entries.find((e) => e.entryId === plain.id)!).toBe(
+      false,
+    );
   });
 });
 
@@ -146,12 +185,16 @@ describe('crystal.params in the runtime', () => {
     });
     const { graph, root } = fixture([entry], [other]);
     const host = boot(graph, root);
-    expect(manifestEntries().find((e) => e.entryId === entry.id)?.params).toEqual({
+    expect(
+      manifestEntries().find((e) => e.entryId === entry.id)?.params,
+    ).toEqual({
       lift: 2,
       easing: 'ease-out',
       glow: true,
     });
-    expect(win.__log).toEqual(expect.arrayContaining([[2, 'ease-out', true, true], 0]));
+    expect(win.__log).toEqual(
+      expect.arrayContaining([[2, 'ease-out', true, true], 0]),
+    );
     expect(host.diagnostics).toEqual([]);
   });
 
@@ -162,7 +205,10 @@ describe('crystal.params in the runtime', () => {
       params: [lift],
       js: 'window.__log.push("a:" + crystal.params.lift)',
     });
-    const other = createBehaviorEntry({ kind: 'load', js: 'window.__log.push("b")' });
+    const other = createBehaviorEntry({
+      kind: 'load',
+      js: 'window.__log.push("b")',
+    });
     const { graph, root, a, b } = fixture([entry], [other]);
     boot(graph, root);
     const elementA = document.querySelector(`[data-crystal-key="${a.id}"]`);
@@ -183,8 +229,12 @@ describe('crystal.params in the runtime', () => {
     expect(behaviorCss()).toContain('--lift:6px');
     expect(behaviorCss()).not.toContain('--lift:2px');
     expect(win.__log).toEqual(['a:6']);
-    expect(document.querySelector(`[data-crystal-key="${a.id}"]`)).toBe(elementA);
-    expect(document.querySelector(`[data-crystal-key="${b.id}"]`)).toBe(elementB);
+    expect(document.querySelector(`[data-crystal-key="${a.id}"]`)).toBe(
+      elementA,
+    );
+    expect(document.querySelector(`[data-crystal-key="${b.id}"]`)).toBe(
+      elementB,
+    );
   });
 });
 

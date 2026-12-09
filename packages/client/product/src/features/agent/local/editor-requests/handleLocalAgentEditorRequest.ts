@@ -20,7 +20,10 @@ import {
   editorFontResourceSource,
   type FontResourceSource,
 } from '@/features/detached-render/scene/editorFonts';
-import { measureLocalGeometry, measureRevisionGeometry } from './measureLocalGeometry';
+import {
+  measureLocalGeometry,
+  measureRevisionGeometry,
+} from './measureLocalGeometry';
 import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
 import { mainCanvasSession } from '@/features/editor/core/workspace/currentMainCanvasSession';
 import { localAgentEditorWork } from './localAgentEditorWork';
@@ -172,27 +175,38 @@ async function answer(
   if (request.op === 'geometry') {
     const provider = deps.provider();
     const geometryDeps = { provider, fonts: deps.fonts, signal, observer };
-    const revisionOnly = !requestSnapshotOnly && request.revision !== undefined && request.crystal.length === 0;
+    const revisionOnly =
+      !requestSnapshotOnly &&
+      request.revision !== undefined &&
+      request.crystal.length === 0;
     if (provider && deps.measureAgentGeometry && !revisionOnly) {
       // The helper supplies the design at its revision. Let the host measure
       // that source without synchronously certifying the open canvas first.
       const measured = await deps
         .measureAgentGeometry(
-          request, provider,
+          request,
+          provider,
           (usages, signal) => collectUsedSceneFonts(usages, deps.fonts, signal),
-          signal, observer,
+          signal,
+          observer,
         )
         .catch((error: unknown) => {
           if (signal.aborted || error instanceof LocalAgentEditorRequestError)
             throw error;
-          console.warn('[local-agent] off-thread geometry failed; measuring here', error);
+          console.warn(
+            '[local-agent] off-thread geometry failed; measuring here',
+            error,
+          );
           return null;
         });
       signal.throwIfAborted();
       if (measured) return measured;
     }
     if (!requestSnapshotOnly && request.revision !== undefined) {
-      const live = await measureRevisionGeometry(request, { ...geometryDeps, liveCanvas: deps.canvas?.(doc) });
+      const live = await measureRevisionGeometry(request, {
+        ...geometryDeps,
+        liveCanvas: deps.canvas?.(doc),
+      });
       if (live) return live;
       signal.throwIfAborted();
     }
@@ -203,10 +217,16 @@ async function answer(
   }
   const loadImage = (key: string) => readWorkspaceDocumentImage(doc, key);
   return renderDetached(request, {
-    get provider() { return deps.provider(); },
-    get rasterizer() { return deps.rasterizer(); },
+    get provider() {
+      return deps.provider();
+    },
+    get rasterizer() {
+      return deps.rasterizer();
+    },
     ...(deps.renderDetached ? { renderOffThread: deps.renderDetached } : {}),
-    get liveCanvas() { return requestSnapshotOnly ? undefined : deps.canvas?.(doc); },
+    get liveCanvas() {
+      return requestSnapshotOnly ? undefined : deps.canvas?.(doc);
+    },
     observer,
     fonts: deps.fonts,
     signal,
@@ -225,9 +245,14 @@ async function answer(
 /** Keep the host's off-thread geometry warm while the editor answers agent requests. */
 export function retainLocalAgentEditorWork(): () => void {
   const host = getClientHost();
-  const geometry = host.retainAgentGeometry?.(getActiveTextLayoutMetricsProvider());
+  const geometry = host.retainAgentGeometry?.(
+    getActiveTextLayoutMetricsProvider(),
+  );
   const detached = retainDetachedRender();
-  return () => { geometry?.(); detached(); };
+  return () => {
+    geometry?.();
+    detached();
+  };
 }
 
 /** The editor's handler over its open local documents: canvas metrics, fonts and renderer. */
@@ -238,7 +263,9 @@ export function createLocalAgentEditorRequestHandler(
   const deps: LocalAgentEditorRequestDeps = {
     findDocument,
     provider: getActiveTextLayoutMetricsProvider,
-    ...(detached.renderOffThread ? { renderDetached: detached.renderOffThread } : {}),
+    ...(detached.renderOffThread
+      ? { renderDetached: detached.renderOffThread }
+      : {}),
     measureAgentGeometry: getClientHost().measureAgentGeometry,
     canvas: (doc) => {
       const canvas = mainCanvasSession.read()?.session;

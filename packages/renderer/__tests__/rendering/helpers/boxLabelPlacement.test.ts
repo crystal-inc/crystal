@@ -48,7 +48,10 @@ const IDENTITY_VIEWPORT = { x: 0, y: 0, scale: 1 };
 const TOP_START = { side: 'top', align: 'start', gapPx: 6 } as const;
 const TOP_CENTER = { side: 'top', align: 'center', gapPx: 8 } as const;
 
-function turned(rotation: number, box: OrientedLabelBox = SQUARE): OrientedLabelBox {
+function turned(
+  rotation: number,
+  box: OrientedLabelBox = SQUARE,
+): OrientedLabelBox {
   return { ...box, rotation };
 }
 
@@ -236,7 +239,9 @@ describe('resolveBoxLabelPlacement — edge-selection and readability boundaries
             x: xs.reduce((sum, x) => sum + x, 0) / 4,
             y: ys.reduce((sum, y) => sum + y, 0) / 4,
           };
-          expect(hitTestLabel(centre.x, centre.y, hitTargets)?.nodeId).toBe(nodeId);
+          expect(hitTestLabel(centre.x, centre.y, hitTargets)?.nodeId).toBe(
+            nodeId,
+          );
 
           // Paint is the slanted quad. Its click target additionally forgives
           // ten screen pixels, so nearby AABB corners can legitimately hit it.
@@ -284,11 +289,14 @@ describe('resolveBoxLabelPlacement — edge-selection and readability boundaries
 
   it('keeps a vertical edge reading downward at exactly +90°, and flips it at -90°', () => {
     // A box whose local top edge runs straight DOWN the screen reads +90°.
-    const down = resolveBoxLabelPlacement(turned(90, { ...SQUARE, height: 10 }), {
-      side: 'right',
-      align: 'start',
-      gapPx: 6,
-    })!;
+    const down = resolveBoxLabelPlacement(
+      turned(90, { ...SQUARE, height: 10 }),
+      {
+        side: 'right',
+        align: 'start',
+        gapPx: 6,
+      },
+    )!;
     expect(down.angleRad).toBeCloseTo(HALF_PI, 9);
 
     // The opposite edge would read -90°; keep-upright turns it into +90°.
@@ -303,8 +311,16 @@ describe('resolveBoxLabelPlacement — edge-selection and readability boundaries
   it('reverses start and end with the tangent when keep-upright flips it', () => {
     // At 180° the local top edge runs right-to-left, so it is reversed.
     const box = turned(180);
-    const start = resolveBoxLabelPlacement(box, { side: 'bottom', align: 'start', gapPx: 6 })!;
-    const end = resolveBoxLabelPlacement(box, { side: 'bottom', align: 'end', gapPx: 6 })!;
+    const start = resolveBoxLabelPlacement(box, {
+      side: 'bottom',
+      align: 'start',
+      gapPx: 6,
+    })!;
+    const end = resolveBoxLabelPlacement(box, {
+      side: 'bottom',
+      align: 'end',
+      gapPx: 6,
+    })!;
 
     expect(start.edgeIndex).toBe(0);
     // Reading left to right, `start` is the leftmost end of the chosen edge.
@@ -324,10 +340,15 @@ describe('resolveBoxLabelPlacement — sheared and degenerate boxes', () => {
     const [tl, , , bl] = corners(sheared);
     // The left edge is BL → TL; a shear tilts it off vertical.
     expect(tl!.x).not.toBeCloseTo(bl!.x, 6);
-    expect(left.tangent.x * left.normal.x + left.tangent.y * left.normal.y).toBeCloseTo(0, 12);
+    expect(
+      left.tangent.x * left.normal.x + left.tangent.y * left.normal.y,
+    ).toBeCloseTo(0, 12);
     expect(Math.hypot(left.normal.x, left.normal.y)).toBeCloseTo(1, 12);
     // The anchor is the midpoint of the real, tilted edge.
-    expectPointClose(left.anchor, { x: (tl!.x + bl!.x) / 2, y: (tl!.y + bl!.y) / 2 });
+    expectPointClose(left.anchor, {
+      x: (tl!.x + bl!.x) / 2,
+      y: (tl!.y + bl!.y) / 2,
+    });
   });
 
   it('returns null when no edge has length', () => {
@@ -343,14 +364,16 @@ describe('resolveBoxLabelPlacement — sheared and degenerate boxes', () => {
   });
 
   it('still places on the surviving edges of a zero-width box', () => {
-    const placement = resolveBoxLabelPlacement({ ...SQUARE, width: 0 }, TOP_START);
+    const placement = resolveBoxLabelPlacement(
+      { ...SQUARE, width: 0 },
+      TOP_START,
+    );
     expect(placement).not.toBeNull();
     expect([1, 3]).toContain(placement!.edgeIndex);
   });
 });
 
 describe('boxLabelBounds', () => {
-
   it('stays bounded when the label has no width, and does not claim the whole line it sits on', () => {
     // A name edited down to nothing measures zero wide. The quad collapses to a
     // segment, and a containment rule that drops the constraints it can no
@@ -398,24 +421,41 @@ describe('boxLabelBounds', () => {
     expect(
       labelQuadContains(
         quad,
-        { x: centre.x + (along.x / unit) * 25, y: centre.y + (along.y / unit) * 25 },
+        {
+          x: centre.x + (along.x / unit) * 25,
+          y: centre.y + (along.y / unit) * 25,
+        },
         0,
       ),
     ).toBe(true);
     expect(
       labelQuadContains(
         quad,
-        { x: centre.x - (along.y / unit) * 20, y: centre.y + (along.x / unit) * 20 },
+        {
+          x: centre.x - (along.y / unit) * 20,
+          y: centre.y + (along.x / unit) * 20,
+        },
         0,
       ),
     ).toBe(false);
   });
 });
 
-
-it.each([0, 45, 90, 180, -60])('placed affine corners share the label rule at %s degrees', (rotation) => {
-  const box = { x: 10, y: 20, width: 120, height: 80, rotation, skew: 30 };
-  const corners = getRotatedCornersWorld(box.x, box.y, box.width, box.height, rotation, box.skew);
-  const request = { side: 'top', align: 'start', gapPx: 8 } as const;
-  expect(resolveBoxLabelPlacementFromCorners(corners, request)).toEqual(resolveBoxLabelPlacement(box, request));
-});
+it.each([0, 45, 90, 180, -60])(
+  'placed affine corners share the label rule at %s degrees',
+  (rotation) => {
+    const box = { x: 10, y: 20, width: 120, height: 80, rotation, skew: 30 };
+    const corners = getRotatedCornersWorld(
+      box.x,
+      box.y,
+      box.width,
+      box.height,
+      rotation,
+      box.skew,
+    );
+    const request = { side: 'top', align: 'start', gapPx: 8 } as const;
+    expect(resolveBoxLabelPlacementFromCorners(corners, request)).toEqual(
+      resolveBoxLabelPlacement(box, request),
+    );
+  },
+);

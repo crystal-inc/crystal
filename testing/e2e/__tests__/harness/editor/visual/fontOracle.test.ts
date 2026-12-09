@@ -29,7 +29,12 @@ test('accepts only oracle metadata that proves glyph coverage and painted ink', 
       interInkPixels: 90,
     },
     { probe: 'Crystal', glyphIds: [1], targetInkPixels: 0, interInkPixels: 90 },
-    { probe: 'Crystal', glyphIds: [], targetInkPixels: 100, interInkPixels: 90 },
+    {
+      probe: 'Crystal',
+      glyphIds: [],
+      targetInkPixels: 100,
+      interInkPixels: 90,
+    },
   ]) {
     assert.throws(
       () => parseFontOracleMetadata(JSON.stringify(invalid)),

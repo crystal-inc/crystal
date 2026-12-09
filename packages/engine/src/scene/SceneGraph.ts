@@ -1,5 +1,9 @@
 import { visitSceneHierarchy } from './visitSceneHierarchy';
-import { copyChangeFacts, scanEvents, type ObserverBatch } from './observerBatch';
+import {
+  copyChangeFacts,
+  scanEvents,
+  type ObserverBatch,
+} from './observerBatch';
 import { prepareYjsSubtreeTransfer } from './yjsSubtreeTransfer';
 import type {
   SceneChangeFact,
@@ -477,7 +481,10 @@ export class SceneGraph implements SceneGraphCausalSubscription {
   ): boolean => {
     const yNode = this.yNodes.get(nodeId);
     if (!yNode) return false;
-    if (!nodeTextBodyCarrier(yNode) && !(yNode.get(TEXT_DOC) instanceof Y.XmlFragment))
+    if (
+      !nodeTextBodyCarrier(yNode) &&
+      !(yNode.get(TEXT_DOC) instanceof Y.XmlFragment)
+    )
       return false;
     let edited = false;
     // Joins the caller's transaction; outside one it is written as every
@@ -605,7 +612,10 @@ export class SceneGraph implements SceneGraphCausalSubscription {
           hierarchy && write.placement
             ? write.placement.parentId
             : (this.shadow.get(id)?.parentId ?? null);
-        nodes.set(id, node.parentId === parentId ? node : { ...node, parentId });
+        nodes.set(
+          id,
+          node.parentId === parentId ? node : { ...node, parentId },
+        );
       }
       return nodes;
     }
@@ -632,8 +642,12 @@ export class SceneGraph implements SceneGraphCausalSubscription {
    * Reference-stable id array outside writes; cached until structural change.
    * Inside a transaction it includes earlier writes in the same batch.
    */
-  captureSettledChildOrder(): ReadonlyMap<string | null, readonly string[]> | undefined {
-    return this.readState() === null ? this.nodeIndex.captureChildOrder() : undefined;
+  captureSettledChildOrder():
+    | ReadonlyMap<string | null, readonly string[]>
+    | undefined {
+    return this.readState() === null
+      ? this.nodeIndex.captureChildOrder()
+      : undefined;
   }
 
   getChildIds(parentId: string | null): readonly string[] {
@@ -702,7 +716,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
   /** Depth-first descendants under `id` (excluding the node itself). */
   getDescendants(id: string): BaseNode[] {
     const out: BaseNode[] = [];
-    visitSceneHierarchy(this.getChildIds(id), childId => {
+    visitSceneHierarchy(this.getChildIds(id), (childId) => {
       const child = this.getNode(childId);
       if (!child) return;
       out.push(child);
@@ -877,7 +891,9 @@ export class SceneGraph implements SceneGraphCausalSubscription {
         ? this.effectiveParents(state)
         : null;
     for (const [id] of this.yNodes) {
-      if (state === null ? !this.shadow.has(id) : !this.liveNodeExists(state, id))
+      if (
+        state === null ? !this.shadow.has(id) : !this.liveNodeExists(state, id)
+      )
         continue;
       parents.set(
         id,
@@ -1335,13 +1351,21 @@ export class SceneGraph implements SceneGraphCausalSubscription {
     this.assertNotNotifying('transferSubtreeFrom');
     source.assertNotNotifying('transferSubtreeFrom');
     const subtree = prepareYjsSubtreeTransfer(
-      this, source, source.yNodes, id, parentId,
+      this,
+      source,
+      source.yNodes,
+      id,
+      parentId,
     );
     try {
       this.batchUpdate(() => {
         for (const [at, { node, body }] of subtree.entries()) {
           this.addNodeWithBody(
-            node, node.parentId, at === 0 ? index : undefined, undefined, body,
+            node,
+            node.parentId,
+            at === 0 ? index : undefined,
+            undefined,
+            body,
           );
         }
       });
@@ -1440,7 +1464,8 @@ export class SceneGraph implements SceneGraphCausalSubscription {
       const yNode = this.yNodes.get(id);
       if (!yNode) return;
       writeComponentPartial(yNode, key, partial, options);
-      if (writesComponent(key, partial)) this.recordWrites().recordComponent(id, key);
+      if (writesComponent(key, partial))
+        this.recordWrites().recordComponent(id, key);
     });
   }
 
@@ -1663,7 +1688,8 @@ export class SceneGraph implements SceneGraphCausalSubscription {
         for (const [nodeId, change] of event.changes.keys) {
           if (change.action === 'delete') continue;
           const carrier = this.yNodes.get(nodeId)?.get(TEXT_BODY);
-          if (isTextBodyCarrier(carrier)) textBodyStoreFor(this.ydoc).takeEffect(carrier);
+          if (isTextBodyCarrier(carrier))
+            textBodyStoreFor(this.ydoc).takeEffect(carrier);
         }
         continue;
       }
@@ -1878,7 +1904,9 @@ export class SceneGraph implements SceneGraphCausalSubscription {
     for (const [id, { op }] of batch.nodeChanges) {
       if (op === 'recreated') return null;
       if (op === 'removed') {
-        if (!removalOrphansNone(batch.nodeChanges, this.nodeIndex.childSetOf(id)))
+        if (
+          !removalOrphansNone(batch.nodeChanges, this.nodeIndex.childSetOf(id))
+        )
           return null;
         continue;
       }
@@ -1908,7 +1936,10 @@ export class SceneGraph implements SceneGraphCausalSubscription {
       while (id !== null && !visited.has(id)) {
         visited.set(id, start);
         const movedParent = moves.get(id);
-        id = movedParent === undefined ? this.shadow.get(id)!.parentId : movedParent;
+        id =
+          movedParent === undefined
+            ? this.shadow.get(id)!.parentId
+            : movedParent;
       }
       if (id !== null && visited.get(id) === start) return null;
     }

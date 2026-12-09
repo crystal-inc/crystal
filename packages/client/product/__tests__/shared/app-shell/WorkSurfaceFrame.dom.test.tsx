@@ -71,7 +71,9 @@ describe('AppShell.WorkSurfaceFrame', () => {
     expect(surfaceRef.current).toBe(surface);
     const workSurface = screen.getByLabelText('Filled work surface');
     expect(surface.contains(workSurface)).toBe(true);
-    expect(workSurface.contains(screen.getByText('Surface content'))).toBe(true);
+    expect(workSurface.contains(screen.getByText('Surface content'))).toBe(
+      true,
+    );
   });
 
   it('keeps decorative chrome hidden while explicit content remains interactive', async () => {

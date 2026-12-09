@@ -1,7 +1,4 @@
-import type {
-  ANALYTICS_FEATURES,
-  AnalyticsData,
-} from '@repo/api-contracts';
+import type { ANALYTICS_FEATURES, AnalyticsData } from '@repo/api-contracts';
 import { canCollectProduct, trackProduct } from './productAnalytics';
 
 /**

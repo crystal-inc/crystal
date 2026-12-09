@@ -662,7 +662,8 @@ export async function openHostedWorkspaceResource(
     devTrace('workspace.access-refresh-start', () => ({
       documentId,
       epoch,
-      reason: typeof reason === 'object' ? reason.kind : reason ?? 'access-change',
+      reason:
+        typeof reason === 'object' ? reason.kind : (reason ?? 'access-change'),
     }));
     const keepOfflineEdit =
       reason === 'reconnect' &&

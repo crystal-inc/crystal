@@ -29,5 +29,12 @@ export interface OKLCHA {
 
 /** Type guard for RGBA objects. */
 export function isRGBA(val: unknown): val is RGBA {
-  return typeof val === 'object' && val !== null && 'r' in val && 'g' in val && 'b' in val && 'a' in val;
+  return (
+    typeof val === 'object' &&
+    val !== null &&
+    'r' in val &&
+    'g' in val &&
+    'b' in val &&
+    'a' in val
+  );
 }

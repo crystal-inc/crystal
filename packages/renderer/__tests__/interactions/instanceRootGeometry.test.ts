@@ -186,14 +186,12 @@ function selectedByMarquee(
       dropTargetFrameId: null,
     }),
     clearSelection: vi.fn(() => selected.clear()),
-    select: vi.fn(
-      (targets: Parameters<CanvasStateProvider['select']>[0]) => {
-        selected.clear();
-        for (const target of targets) {
-          if (target.kind === 'node') selected.add(target.nodeId);
-        }
-      },
-    ),
+    select: vi.fn((targets: Parameters<CanvasStateProvider['select']>[0]) => {
+      selected.clear();
+      for (const target of targets) {
+        if (target.kind === 'node') selected.add(target.nodeId);
+      }
+    }),
   } as unknown as CanvasStateProvider;
   const interaction = new MarqueeInteraction({
     state,

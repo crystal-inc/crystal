@@ -8,7 +8,10 @@ import {
   rasterHeaderSize,
   type RasterFormat,
 } from '@repo/shared';
-import { ImageConversionError, convertImage } from '@/shared/images/convertImage';
+import {
+  ImageConversionError,
+  convertImage,
+} from '@/shared/images/convertImage';
 import {
   planImageConversion,
   type ImageFit,
@@ -185,9 +188,14 @@ function shareBytes(needs: readonly number[], budget: number): number[] {
   let left = Math.max(0, budget);
   const order = needs
     .map((_, index) => index)
-    .sort((a, b) => (needs[a]! < needs[b]! ? -1 : needs[a]! > needs[b]! ? 1 : 0));
+    .sort((a, b) =>
+      needs[a]! < needs[b]! ? -1 : needs[a]! > needs[b]! ? 1 : 0,
+    );
   for (const [rank, index] of order.entries()) {
-    shares[index] = Math.min(needs[index]!, Math.floor(left / (order.length - rank)));
+    shares[index] = Math.min(
+      needs[index]!,
+      Math.floor(left / (order.length - rank)),
+    );
     left -= shares[index]!;
   }
   return shares;
@@ -223,7 +231,11 @@ function sidePixels(bytes: Uint8Array): number | null {
   const header = rasterHeaderSize(bytes);
   if (header) {
     const { width, height } = header;
-    const scale = Math.min(1, SCENE_IMAGE_SIDE / width, SCENE_IMAGE_SIDE / height);
+    const scale = Math.min(
+      1,
+      SCENE_IMAGE_SIDE / width,
+      SCENE_IMAGE_SIDE / height,
+    );
     return Math.ceil(width * height * scale * scale);
   }
   const pixels = declaredPixelCount(bytes);

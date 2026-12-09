@@ -9,7 +9,12 @@ export type StrokeCap = 'butt' | 'round' | 'square';
  * SDK is dependency-free, so this mirrors `@repo/shared`'s `SideValues<number>`
  * by STRUCTURE only, never by import.
  */
-export type StrokeSideWidths = { top: number; right: number; bottom: number; left: number };
+export type StrokeSideWidths = {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+};
 
 const STROKE_SIDES = ['top', 'right', 'bottom', 'left'] as const;
 
@@ -44,12 +49,15 @@ export interface Stroke {
   dashPhase?: number;
 }
 export function stroke(o: Stroke): Stroke {
-  if (!isValidHex(o.color)) throw new InvalidPaintError(`invalid hex color: "${o.color}"`);
+  if (!isValidHex(o.color))
+    throw new InvalidPaintError(`invalid hex color: "${o.color}"`);
   if (o.perSideWidth !== undefined) {
     for (const side of STROKE_SIDES) {
       const value = o.perSideWidth[side];
       if (!Number.isFinite(value) || value < 0) {
-        throw new InvalidPaintError(`stroke perSideWidth.${side} must be a finite number >= 0, got ${value}`);
+        throw new InvalidPaintError(
+          `stroke perSideWidth.${side} must be a finite number >= 0, got ${value}`,
+        );
       }
     }
   }

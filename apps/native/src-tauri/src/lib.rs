@@ -25,7 +25,6 @@ mod build_identity;
 mod canvas_activity;
 mod canvas_outputs;
 mod commands;
-mod raster_export_frame;
 mod detached_renderer;
 #[cfg(target_os = "macos")]
 mod local_ai;
@@ -40,6 +39,7 @@ pub mod native_profile_trace;
 mod platform;
 mod plugin_artifact_store;
 mod plugin_network;
+mod raster_export_frame;
 #[cfg(target_os = "macos")]
 mod startup;
 #[cfg(test)]

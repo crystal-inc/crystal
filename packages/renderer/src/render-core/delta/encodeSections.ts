@@ -310,7 +310,13 @@ function writePaint(
         return off + 5;
       }
       view.setUint8(off, PAINT_TYPES.program);
-      return writeProgramPayload(view, off + 1, paint.programId, knobs, registry);
+      return writeProgramPayload(
+        view,
+        off + 1,
+        paint.programId,
+        knobs,
+        registry,
+      );
     }
     case 'image':
       view.setUint8(off, PAINT_TYPES.image);
@@ -820,7 +826,10 @@ export function measureText(
       TEXT_PARAGRAPH_HEADER_SIZE +
       paragraph.spans.length * TEXT_SPAN_RECORD_SIZE;
     for (const span of paragraph.spans)
-      size += utf8ByteLength(span.text) + 2 + span.fills.reduce((n, fill) => n + measureFill(fill, registry), 0);
+      size +=
+        utf8ByteLength(span.text) +
+        2 +
+        span.fills.reduce((n, fill) => n + measureFill(fill, registry), 0);
   }
   return size;
 }
@@ -868,7 +877,19 @@ export function encodeText(
     start +
     doc.paragraphs.reduce(
       (n, p) =>
-        n + TEXT_PARAGRAPH_HEADER_SIZE + p.spans.reduce((sum, span) => sum + TEXT_SPAN_RECORD_SIZE + 2 + span.fills.reduce((size, fill) => size + measureFill(fill, registry), 0), 0),
+        n +
+        TEXT_PARAGRAPH_HEADER_SIZE +
+        p.spans.reduce(
+          (sum, span) =>
+            sum +
+            TEXT_SPAN_RECORD_SIZE +
+            2 +
+            span.fills.reduce(
+              (size, fill) => size + measureFill(fill, registry),
+              0,
+            ),
+          0,
+        ),
       0,
     );
   blobOff += start; // back to absolute
@@ -922,7 +943,11 @@ export function encodeText(
       view.setUint32(off + TEXT_SPAN_OFFSETS.byteLen, bytes.length, true);
       setWireF32(view, off + TEXT_SPAN_OFFSETS.fontSize, span.fontSize, true);
       view.setUint32(off + TEXT_SPAN_OFFSETS.fontWeight, span.fontWeight, true);
-      view.setUint32(off + TEXT_SPAN_OFFSETS.fillsByteLength, 2 + span.fills.reduce((n, fill) => n + measureFill(fill, registry), 0), true);
+      view.setUint32(
+        off + TEXT_SPAN_OFFSETS.fillsByteLength,
+        2 + span.fills.reduce((n, fill) => n + measureFill(fill, registry), 0),
+        true,
+      );
       setWireF32(
         view,
         off + TEXT_SPAN_OFFSETS.letterSpacing,
@@ -982,7 +1007,8 @@ export function encodeText(
       off += TEXT_SPAN_RECORD_SIZE;
       view.setUint16(off, assertU16Count(span.fills.length, 'text fill'), true);
       off += 2;
-      for (const fill of span.fills) off = encodeFill(view, off, fill, registry);
+      for (const fill of span.fills)
+        off = encodeFill(view, off, fill, registry);
 
       // Append the span's UTF-8 bytes into the trailing blob region.
       for (let i = 0; i < bytes.length; i++)

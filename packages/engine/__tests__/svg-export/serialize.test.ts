@@ -15,7 +15,11 @@ import {
   parseViewBox,
 } from './_svgTransformList';
 
-const redFill: Fill = { paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } }, opacity: 1, visible: true };
+const redFill: Fill = {
+  paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
+  opacity: 1,
+  visible: true,
+};
 
 describe('serializeNodeToSvg — geometry', () => {
   it('serializes a rect with a solid fill (root drawn upright at origin)', () => {
@@ -64,9 +68,27 @@ describe('serializeNodeToSvg — geometry', () => {
           {
             closed: true,
             vertices: [
-              { x: 0, y: 0, handleIn: null, handleOut: null, vertexType: 'straight' },
-              { x: 50, y: 0, handleIn: null, handleOut: null, vertexType: 'straight' },
-              { x: 25, y: 50, handleIn: null, handleOut: null, vertexType: 'straight' },
+              {
+                x: 0,
+                y: 0,
+                handleIn: null,
+                handleOut: null,
+                vertexType: 'straight',
+              },
+              {
+                x: 50,
+                y: 0,
+                handleIn: null,
+                handleOut: null,
+                vertexType: 'straight',
+              },
+              {
+                x: 25,
+                y: 50,
+                handleIn: null,
+                handleOut: null,
+                vertexType: 'straight',
+              },
             ],
           },
         ],
@@ -139,7 +161,9 @@ describe('serializeNodeToSvg — hierarchy & transforms', () => {
     graph.addNode(child, frame.id);
 
     const { svg } = serializeNodeToSvg(graph, frame.id);
-    expect(svg).toContain('<g transform="matrix(0.707107 0.707107 -0.707107 0.707107 55.858 17.574)">');
+    expect(svg).toContain(
+      '<g transform="matrix(0.707107 0.707107 -0.707107 0.707107 55.858 17.574)">',
+    );
   });
 
   /**
@@ -175,12 +199,21 @@ describe('serializeNodeToSvg — hierarchy & transforms', () => {
     });
     graph.addNode(frame);
     const sheared = createNode('rect', {
-      transform: { x: -50, y: -40, width: 120, height: 100, rotation: 0, skew: 40 },
+      transform: {
+        x: -50,
+        y: -40,
+        width: 120,
+        height: 100,
+        rotation: 0,
+        skew: 40,
+      },
       fills: { fills: [redFill] },
     });
     graph.addNode(sheared, frame.id);
 
-    const { svg } = serializeNodeToSvg(graph, frame.id, { contentsOnly: false });
+    const { svg } = serializeNodeToSvg(graph, frame.id, {
+      contentsOnly: false,
+    });
 
     const drawn = localCorners(120, 100).map((corner) =>
       mapPoint(evaluateSvgTransform(firstTransformAttr(svg)), corner),
@@ -207,7 +240,9 @@ describe('serializeNodeToSvg — hierarchy & transforms', () => {
 
   it('skips an invisible node', () => {
     const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(frame);
     const hidden = createNode('rect', {
       transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
@@ -234,7 +269,9 @@ describe('serializeNodeToSvg — hierarchy & transforms', () => {
 
   it('contentsOnly:false expands the viewBox to the subtree union bounds', () => {
     const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(frame);
     // a child overflowing the frame to the right/bottom
     const child = createNode('rect', {
@@ -243,14 +280,18 @@ describe('serializeNodeToSvg — hierarchy & transforms', () => {
     });
     graph.addNode(child, frame.id);
 
-    const { svg } = serializeNodeToSvg(graph, frame.id, { contentsOnly: false });
+    const { svg } = serializeNodeToSvg(graph, frame.id, {
+      contentsOnly: false,
+    });
     // union spans 0..140 on both axes
     expect(svg).toContain('viewBox="0 0 140 140"');
   });
 
   it('contentsOnly:false unions the transformed corners of a rotated descendant', () => {
     const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(frame);
     const child = createNode('rect', {
       transform: { x: 90, y: 45, width: 20, height: 10, rotation: 90 },
@@ -258,7 +299,9 @@ describe('serializeNodeToSvg — hierarchy & transforms', () => {
     });
     graph.addNode(child, frame.id);
 
-    const { svg } = serializeNodeToSvg(graph, frame.id, { contentsOnly: false });
+    const { svg } = serializeNodeToSvg(graph, frame.id, {
+      contentsOnly: false,
+    });
 
     // Rotated about (100, 50), the child spans x=95..105 and y=40..60.
     expect(svg).toContain('viewBox="0 0 105 100"');
@@ -289,7 +332,9 @@ describe('serializeNodeToSvg — hierarchy & transforms', () => {
 
   it('contentsOnly:false unions the SHEARED corners of a skewed descendant', () => {
     const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(frame);
     const child = createNode('rect', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0, skew: 45 },
@@ -297,7 +342,9 @@ describe('serializeNodeToSvg — hierarchy & transforms', () => {
     });
     graph.addNode(child, frame.id);
 
-    const { svg } = serializeNodeToSvg(graph, frame.id, { contentsOnly: false });
+    const { svg } = serializeNodeToSvg(graph, frame.id, {
+      contentsOnly: false,
+    });
 
     // At skew 45 the Y axis tilts to (sin 45, cos 45), so the box shears about
     // its own centre: the corners land at x = ∓35.355 and 64.645 / 135.355, and
@@ -324,8 +371,13 @@ describe('serializeNodeToSvg — node appearance blend modes', () => {
     return serializeNodeToSvg(graph, rect.id);
   };
 
-  const hasBlendOmit = (report: { outcomes: readonly { kind: string; reason?: { code: string } }[] }): boolean =>
-    report.outcomes.some((o) => o.kind === 'omitted' && o.reason?.code === 'blend-mode-unsupported');
+  const hasBlendOmit = (report: {
+    outcomes: readonly { kind: string; reason?: { code: string } }[];
+  }): boolean =>
+    report.outcomes.some(
+      (o) =>
+        o.kind === 'omitted' && o.reason?.code === 'blend-mode-unsupported',
+    );
 
   it('emits mix-blend-mode for a valid CSS blend keyword (multiply)', () => {
     const { svg, report } = blendedRect('multiply');

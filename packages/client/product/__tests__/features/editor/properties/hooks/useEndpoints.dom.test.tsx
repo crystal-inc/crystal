@@ -86,7 +86,10 @@ describe('useEndpoints', () => {
       ['b', 'arrow', 'none'],
       ['different', 'circle', 'none'],
     ] as const) {
-      graph.addNode({ ...createTestNode('arrow', { endpoints: { start, end } }), id });
+      graph.addNode({
+        ...createTestNode('arrow', { endpoints: { start, end } }),
+        id,
+      });
     }
 
     const { result, rerender } = renderHook(

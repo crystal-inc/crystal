@@ -1,5 +1,9 @@
 import type { TextDocParagraph, TextDocRun } from '@repo/engine/nodes';
-import type { FigmaNodeChange as NodeChange, FigmaTextStyleOverride, FigmaPaint } from './parseFigFile';
+import type {
+  FigmaNodeChange as NodeChange,
+  FigmaTextStyleOverride,
+  FigmaPaint,
+} from './parseFigFile';
 import type { PushWarning } from './importWarnings';
 import {
   buildRunMarks,
@@ -36,7 +40,10 @@ const RUN_STYLE_FIELDS = [
  * fields laid over it (base ⊕ override). An override field that's `undefined`
  * leaves the base value in place.
  */
-function mergeRunStyle(base: NodeChange, override: FigmaTextStyleOverride): TextStyleSource {
+function mergeRunStyle(
+  base: NodeChange,
+  override: FigmaTextStyleOverride,
+): TextStyleSource {
   const merged: Record<string, unknown> = {};
   // `override` carries an index signature (`[key: string]: unknown`), so its
   // fields read as `unknown` directly; `base` reads through the `TextStyleSource`
@@ -71,7 +78,11 @@ function mergeRunStyle(base: NodeChange, override: FigmaTextStyleOverride): Text
  *  - a per-run `fontVariations` (variable-font axes) crystal doesn't model → warn.
  *  - a substituted font on any run → surfaced once per family by `buildRunMarks`.
  */
-export function buildStyledParagraphs(node: NodeChange, push?: PushWarning, resolveImage?: (paint: FigmaPaint) => string | null): TextDocParagraph[] {
+export function buildStyledParagraphs(
+  node: NodeChange,
+  push?: PushWarning,
+  resolveImage?: (paint: FigmaPaint) => string | null,
+): TextDocParagraph[] {
   const attrs = paragraphAttrsFor(node);
   const characters = node.textData?.characters ?? '';
   const styleIDs = node.textData?.characterStyleIDs;
@@ -89,7 +100,12 @@ export function buildStyledParagraphs(node: NodeChange, push?: PushWarning, reso
     }));
 
   // No per-run style data → the flat single-style path.
-  if (!styleIDs || styleIDs.length === 0 || !overrideTable || overrideTable.length === 0) {
+  if (
+    !styleIDs ||
+    styleIDs.length === 0 ||
+    !overrideTable ||
+    overrideTable.length === 0
+  ) {
     return asPlainParagraphs();
   }
 
@@ -105,8 +121,15 @@ export function buildStyledParagraphs(node: NodeChange, push?: PushWarning, reso
 
   // Never-silent: variable-font axis overrides per run aren't modeled (glyph
   // marks carry weight/style, not arbitrary axes).
-  if (overrideTable.some((o) => Array.isArray(o.fontVariations) && o.fontVariations.length > 0)) {
-    push?.('Mixed text', 'per-run font variations (variable-font axes) are not preserved');
+  if (
+    overrideTable.some(
+      (o) => Array.isArray(o.fontVariations) && o.fontVariations.length > 0,
+    )
+  ) {
+    push?.(
+      'Mixed text',
+      'per-run font variations (variable-font axes) are not preserved',
+    );
   }
 
   const overrideByStyleID = new Map<number, FigmaTextStyleOverride>();
@@ -130,7 +153,12 @@ export function buildStyledParagraphs(node: NodeChange, push?: PushWarning, reso
       );
     }
     const marks = override
-      ? buildRunMarks(mergeRunStyle(node, override), { push, seenFontSubs, includeFills: override.fillPaints !== undefined, resolveImage })
+      ? buildRunMarks(mergeRunStyle(node, override), {
+          push,
+          seenFontSubs,
+          includeFills: override.fillPaints !== undefined,
+          resolveImage,
+        })
       : baseMarks;
     marksByStyleID.set(styleID, marks);
     return marks;
@@ -147,9 +175,12 @@ export function buildStyledParagraphs(node: NodeChange, push?: PushWarning, reso
       // Group consecutive-equal styleIDs into one run; a surrogate pair's two
       // code units share a styleID in practice, so slicing by code-unit index
       // keeps the pair intact.
-      const style = atEnd ? curStyle : styleIDs[seg.start + i] ?? 0;
+      const style = atEnd ? curStyle : (styleIDs[seg.start + i] ?? 0);
       if (atEnd || style !== curStyle) {
-        runs.push({ text: seg.text.slice(runStart, i), marks: resolveMarks(curStyle) });
+        runs.push({
+          text: seg.text.slice(runStart, i),
+          marks: resolveMarks(curStyle),
+        });
         runStart = i;
         curStyle = style;
       }

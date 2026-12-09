@@ -110,7 +110,12 @@ export function useEditorTabsBinding() {
       if (opening) ports.page.getState().setActivePageId(opening);
       if (firstPage && opening === firstPage.id && target.pageId !== opening)
         controller.open(
-          { kind: 'canvas', workspaceId: doc.id, pageId: firstPage.id, reference },
+          {
+            kind: 'canvas',
+            workspaceId: doc.id,
+            pageId: firstPage.id,
+            reference,
+          },
           firstPage.name,
         );
     }
@@ -132,7 +137,12 @@ export function useEditorTabsBinding() {
       if (firstPage) {
         ports.page.getState().setActivePageId(firstPage.id);
         controller.open(
-          { kind: 'canvas', workspaceId: doc.id, pageId: firstPage.id, reference },
+          {
+            kind: 'canvas',
+            workspaceId: doc.id,
+            pageId: firstPage.id,
+            reference,
+          },
           firstPage.name,
         );
       }
@@ -145,14 +155,24 @@ export function useEditorTabsBinding() {
     ) {
       if (firstPage) {
         controller.open(
-          { kind: 'canvas', workspaceId: doc.id, pageId: firstPage.id, reference },
+          {
+            kind: 'canvas',
+            workspaceId: doc.id,
+            pageId: firstPage.id,
+            reference,
+          },
           firstPage.name,
         );
         ports.page.getState().setActivePageId(firstPage.id);
       }
     }
     const update = () => {
-      controller.updateWorkspace(doc.id, doc.getUserPages(), undefined, reference);
+      controller.updateWorkspace(
+        doc.id,
+        doc.getUserPages(),
+        undefined,
+        reference,
+      );
       controller.ensurePages(doc.id, doc.getUserPages(), reference);
     };
     update();

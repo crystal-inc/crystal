@@ -7,13 +7,13 @@ import { X } from '@repo/ui-kit/icons';
  * outside the dashboard's token scope, so it carries that scope itself — the raised surface and
  * shadow, and the text-field fill (#f4f4f4 in light, #1f1f1f in dark) the shared Select reads.
  */
-const DASHBOARD_DIALOG_STYLE: CSSProperties & Record<'--panel-input-bg', string> =
-  {
-    background: 'var(--dashboard-raised)',
-    borderRadius: 16,
-    boxShadow: 'var(--dashboard-shadow-raised)',
-    '--panel-input-bg': 'var(--dashboard-field)',
-  };
+const DASHBOARD_DIALOG_STYLE: CSSProperties &
+  Record<'--panel-input-bg', string> = {
+  background: 'var(--dashboard-raised)',
+  borderRadius: 16,
+  boxShadow: 'var(--dashboard-shadow-raised)',
+  '--panel-input-bg': 'var(--dashboard-field)',
+};
 
 /** A field with the buttons' contour, lifted on hover and focus — no border and no ring. */
 export const DASHBOARD_FIELD_SURFACE_CLASS =
@@ -30,7 +30,9 @@ export const DASHBOARD_FIELD_LABEL_CLASS =
  *  `Button`, 32px tall, `radius.lg`, white in dark. */
 export const DASHBOARD_PRIMARY_BUTTON_CLASS =
   'h-8 gap-2 px-3 text-[13px] dark:!bg-white dark:hover:!bg-white';
-export const DASHBOARD_PRIMARY_BUTTON_STYLE: CSSProperties = { borderRadius: 8 };
+export const DASHBOARD_PRIMARY_BUTTON_STYLE: CSSProperties = {
+  borderRadius: 8,
+};
 
 /** The dialog's own frame, with its title row and close button; `children` is its body. */
 export function DashboardDialog({

@@ -540,9 +540,9 @@ it.each([false, true])(
       release();
       await pending;
       expect(await completed).toMatchObject({ ok: true });
-      expect(
-        doc.undo.undoEntries().at(-1)?.meta.get(SELECTION_KEY),
-      ).toEqual(snapshot);
+      expect(doc.undo.undoEntries().at(-1)?.meta.get(SELECTION_KEY)).toEqual(
+        snapshot,
+      );
       if (inherited)
         expect(
           graph.getNode(node.id)?.components.effects?.effects,

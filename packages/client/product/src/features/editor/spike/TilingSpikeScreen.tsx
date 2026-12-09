@@ -21,9 +21,21 @@ import { WorkspaceDoc } from '@repo/workspace';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import { DeltaSerializerV2 } from '@repo/renderer/render-core/delta/DeltaSerializerV2';
 import type { FrameMetricsSnapshot } from '@repo/renderer/render-core/readback/FrameMetricsSnapshot';
-import { loadRenderCore, type LoadedRenderCore } from '@/features/editor/core/render-core/loadRenderCore';
-import { FrameSampler, summarizeFrames, type BenchResult, type FrameSummary } from '../bench/metrics';
-import { BENCH_SCENES, buildBenchScene, type BenchSceneId } from '../bench/buildBenchScene';
+import {
+  loadRenderCore,
+  type LoadedRenderCore,
+} from '@/features/editor/core/render-core/loadRenderCore';
+import {
+  FrameSampler,
+  summarizeFrames,
+  type BenchResult,
+  type FrameSummary,
+} from '../bench/metrics';
+import {
+  BENCH_SCENES,
+  buildBenchScene,
+  type BenchSceneId,
+} from '../bench/buildBenchScene';
 import { panPosition, zoomScale } from '../bench/scenarios';
 
 const CANVAS_W = 1200;
@@ -58,7 +70,13 @@ interface BenchPhase {
  */
 const BENCH_SCRIPT: readonly BenchPhase[] = [
   { phase: 'cold-idle', scale: 1.0, holdFrames: 1, panStepX: 0, scaleMul: 1.0 },
-  { phase: 'warm-idle', scale: 1.0, holdFrames: 30, panStepX: 0, scaleMul: 1.0 },
+  {
+    phase: 'warm-idle',
+    scale: 1.0,
+    holdFrames: 30,
+    panStepX: 0,
+    scaleMul: 1.0,
+  },
   { phase: 'pan', scale: 1.0, holdFrames: 60, panStepX: 24.0, scaleMul: 1.0 },
   { phase: 'zoom', scale: 1.0, holdFrames: 60, panStepX: 0, scaleMul: 0.85 },
   { phase: 'settle', scale: 0.05, holdFrames: 10, panStepX: 0, scaleMul: 1.0 },
@@ -174,7 +192,9 @@ function dumpBenchRows(scene: string, rows: readonly BenchMetricsRow[]): void {
   console.log(`[spike-tiling bench] ${scene} — CSV:`);
   console.log(`${csvHeader}\n${csvBody}`);
   console.table(summary);
-  (window as unknown as { __TILING_METRICS__?: BenchMetricsRow[] }).__TILING_METRICS__ = [...rows];
+  (
+    window as unknown as { __TILING_METRICS__?: BenchMetricsRow[] }
+  ).__TILING_METRICS__ = [...rows];
 }
 
 export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
@@ -222,7 +242,12 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
     let doc: WorkspaceDoc | null = null;
 
     // ── Input state (manual camera + node drag) ───────────────────────
-    type PanDrag = { startX: number; startY: number; camX: number; camY: number };
+    type PanDrag = {
+      startX: number;
+      startY: number;
+      camX: number;
+      camY: number;
+    };
     type NodeDrag = {
       internedId: number;
       nodeId: string;
@@ -255,7 +280,9 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
       if (!firstFrameLogged) {
         firstFrameLogged = true;
         setStatus('ready — init_gl=0, scene drawn');
-        console.log(`[spike-tiling] init_gl=0, first frame rendered (frameType=${frameType})`);
+        console.log(
+          `[spike-tiling] init_gl=0, first frame rendered (frameType=${frameType})`,
+        );
       }
       // Surface the last frame's metrics + VRAM in the HUD (8a.3). Read AFTER
       // render (the counters are reset at frame start, populated across the frame).
@@ -288,7 +315,14 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
       const core = coreRef.current;
       if (!core) return;
       const cam = cameraRef.current;
-      core.setViewport(cam.x, cam.y, cam.scale, canvas.width, canvas.height, window.devicePixelRatio);
+      core.setViewport(
+        cam.x,
+        cam.y,
+        cam.scale,
+        canvas.width,
+        canvas.height,
+        window.devicePixelRatio,
+      );
     };
 
     const onWheel = (e: WheelEvent) => {
@@ -309,7 +343,12 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
       // Right button (or middle) → pan; left → try to grab a node to drag.
       if (e.button === 2 || e.button === 1) {
         const cam = cameraRef.current;
-        panDrag = { startX: e.clientX, startY: e.clientY, camX: cam.x, camY: cam.y };
+        panDrag = {
+          startX: e.clientX,
+          startY: e.clientY,
+          camX: cam.x,
+          camY: cam.y,
+        };
         capture(e.pointerId);
         return;
       }
@@ -320,7 +359,12 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
         if (rootId === undefined) return;
         const internedId = serializer.internedId(rootId);
         if (internedId === undefined) return;
-        nodeDrag = { internedId, nodeId: rootId, startX: e.clientX, startY: e.clientY };
+        nodeDrag = {
+          internedId,
+          nodeId: rootId,
+          startX: e.clientX,
+          startY: e.clientY,
+        };
         capture(e.pointerId);
       }
     };
@@ -397,7 +441,10 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
       try {
         const [core, opened] = await Promise.all([
           loadRenderCore(canvas),
-          WorkspaceDoc.open({ workspaceId: `tiling-${sceneId}`, workspaceName: sceneId }),
+          WorkspaceDoc.open({
+            workspaceId: `tiling-${sceneId}`,
+            workspaceName: sceneId,
+          }),
         ]);
         if (cancelled) {
           void opened.destroy();
@@ -408,7 +455,8 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
         coreRef.current = core;
 
         const sceneGraph = opened.getPages()[0]?.sceneGraph;
-        if (!sceneGraph) throw new Error('No page scene graph on the opened doc.');
+        if (!sceneGraph)
+          throw new Error('No page scene graph on the opened doc.');
         if (sceneGraph.getRootIds().length === 0) {
           await opened.atomic('Bench scene', () =>
             buildBenchScene(sceneGraph, sceneId as BenchSceneId),
@@ -419,7 +467,10 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
 
         // Bulk-load the scene into the Rust mirror.
         // The spike drives no overlay — an empty LocalScene is pass-through.
-        const serializer = new DeltaSerializerV2(sceneGraph, new LocalScene(sceneGraph));
+        const serializer = new DeltaSerializerV2(
+          sceneGraph,
+          new LocalScene(sceneGraph),
+        );
         serializerRef.current = serializer;
         core.applyDeltas(serializer.serializeBulk());
 
@@ -485,7 +536,8 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
     const core = coreRef.current;
     const canvas = canvasRef.current;
     const serializer = serializerRef.current;
-    if (running || !core || !canvas || !serializer || !isBenchSceneId(sceneId)) return;
+    if (running || !core || !canvas || !serializer || !isBenchSceneId(sceneId))
+      return;
     setRunning(true);
     try {
       const sampler = new FrameSampler();
@@ -501,7 +553,14 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
       });
 
       const zoom = await runScenario(sampler, ZOOM_MS, (t) => {
-        core.setViewport(cam.x, cam.y, zoomScale(t), canvas.width, canvas.height, dpr);
+        core.setViewport(
+          cam.x,
+          cam.y,
+          zoomScale(t),
+          canvas.width,
+          canvas.height,
+          dpr,
+        );
         invalidateRef.current();
       });
 
@@ -509,7 +568,14 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
       const drag = await runDrag(sampler, core, serializer);
 
       // Restore the interactive camera.
-      core.setViewport(cam.x, cam.y, cam.scale, canvas.width, canvas.height, dpr);
+      core.setViewport(
+        cam.x,
+        cam.y,
+        cam.scale,
+        canvas.width,
+        canvas.height,
+        dpr,
+      );
       invalidateRef.current();
 
       const benchResult: BenchResult = {
@@ -524,7 +590,9 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
       };
 
       console.table(benchResult.scenarios);
-      (window as unknown as { __TILING_RESULT__?: BenchResult }).__TILING_RESULT__ = benchResult;
+      (
+        window as unknown as { __TILING_RESULT__?: BenchResult }
+      ).__TILING_RESULT__ = benchResult;
       setResult(benchResult);
     } finally {
       setRunning(false);
@@ -539,8 +607,10 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
     const graph = graphRef.current;
     if (!graph) return runScenario(sampler, DRAG_MS, () => {});
     const rootId = graph.getRootIds()[0];
-    const internedId = rootId !== undefined ? serializer.internedId(rootId) : undefined;
-    if (internedId === undefined) return runScenario(sampler, DRAG_MS, () => {});
+    const internedId =
+      rootId !== undefined ? serializer.internedId(rootId) : undefined;
+    if (internedId === undefined)
+      return runScenario(sampler, DRAG_MS, () => {});
 
     const summary = await runScenario(sampler, DRAG_MS, (t) => {
       const tx = Math.sin((t / DRAG_MS) * Math.PI * 4) * 200;
@@ -566,13 +636,22 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
     const canvas = canvasRef.current;
     const serializer = serializerRef.current;
     const graph = graphRef.current;
-    if (running || !core || !canvas || !graph || !serializer || !isBenchSceneId(sceneId)) return;
+    if (
+      running ||
+      !core ||
+      !canvas ||
+      !graph ||
+      !serializer ||
+      !isBenchSceneId(sceneId)
+    )
+      return;
     setRunning(true);
     try {
       const dpr = window.devicePixelRatio;
       // Drag target: the first root node (the fixtures' id 1 analogue here).
       const rootId = graph.getRootIds()[0];
-      const dragId = rootId !== undefined ? serializer.internedId(rootId) : undefined;
+      const dragId =
+        rootId !== undefined ? serializer.internedId(rootId) : undefined;
 
       const rows: BenchMetricsRow[] = [];
       let frame = 0;
@@ -606,7 +685,14 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
 
       // Restore the interactive camera + wake the mount loop to repaint it.
       const cam = cameraRef.current;
-      core.setViewport(cam.x, cam.y, cam.scale, canvas.width, canvas.height, dpr);
+      core.setViewport(
+        cam.x,
+        cam.y,
+        cam.scale,
+        canvas.width,
+        canvas.height,
+        dpr,
+      );
       invalidateRef.current();
 
       dumpBenchRows(sceneId, rows);
@@ -616,13 +702,23 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: 16 }}>
+    <div
+      style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: 16 }}
+    >
       <div style={{ font: '13px monospace', color: '#222' }}>
         <b>Tiling spike (D.6)</b> — scene: <b>{sceneId}</b> · status:{' '}
         <span data-spike-status>{status}</span>
       </div>
       {error && (
-        <div style={{ font: '12px monospace', color: '#c00', whiteSpace: 'pre-wrap' }}>{error}</div>
+        <div
+          style={{
+            font: '12px monospace',
+            color: '#c00',
+            whiteSpace: 'pre-wrap',
+          }}
+        >
+          {error}
+        </div>
       )}
       <canvas
         ref={canvasRef}
@@ -657,15 +753,26 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
           tiling: <b>{sceneId}</b>
         </div>
         <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
-          <button type="button" onClick={() => void run()} disabled={running || !!error}>
+          <button
+            type='button'
+            onClick={() => void run()}
+            disabled={running || !!error}
+          >
             {running ? 'Running…' : 'RUN'}
           </button>
-          <button type="button" onClick={() => void runBench()} disabled={running || !!error}>
+          <button
+            type='button'
+            onClick={() => void runBench()}
+            disabled={running || !!error}
+          >
             run bench script
           </button>
         </div>
         {metrics && (
-          <pre style={{ margin: '0 0 8px', lineHeight: 1.4 }} data-spike-metrics>
+          <pre
+            style={{ margin: '0 0 8px', lineHeight: 1.4 }}
+            data-spike-metrics
+          >
             {`frame:    ${metrics.frameType === 0 ? 'Full' : 'Partial'}\n`}
             {`painted:  ${metrics.tilesPainted}  pending: ${metrics.tilesPendingRemaining}\n`}
             {`hits:     ${metrics.cacheHits}  misses: ${metrics.cacheMisses}  reraster: ${metrics.tilesRerastered}\n`}

@@ -41,22 +41,30 @@ export interface MeasuredSceneGeometry {
  * A projection that throws is reported as `projection-failed:<name>` with the stored boxes kept; a
  * text node whose measurement throws is reported as `text-measurement-failed` and has no extent.
  */
-export function measureSceneGeometry(input: MeasureSceneGeometryInput): MeasuredSceneGeometry {
+export function measureSceneGeometry(
+  input: MeasureSceneGeometryInput,
+): MeasuredSceneGeometry {
   const { graph, nodeIds, textLayoutMetrics: metrics } = input;
   const diagnostics = new Set<string>();
   const patched = new Map<string, CrystalLocalBox>();
   try {
-    const result = measureDevWork('geometry.explicit.project', () => projectSceneGeometry(graph, {
-      environment: input.environment,
-      textLayoutMetrics: metrics,
-      allowedNodeIds: nodeIds,
-      maxPasses: input.maxPasses,
-      maxTextMeasurementBytesPerPass: input.maxTextBytesPerPass,
-    }));
-    for (const patch of result.patches) patched.set(patch.nodeId, patch.transform);
-    for (const entry of result.diagnostics) diagnostics.add(`projection:${entry.kind}`);
+    const result = measureDevWork('geometry.explicit.project', () =>
+      projectSceneGeometry(graph, {
+        environment: input.environment,
+        textLayoutMetrics: metrics,
+        allowedNodeIds: nodeIds,
+        maxPasses: input.maxPasses,
+        maxTextMeasurementBytesPerPass: input.maxTextBytesPerPass,
+      }),
+    );
+    for (const patch of result.patches)
+      patched.set(patch.nodeId, patch.transform);
+    for (const entry of result.diagnostics)
+      diagnostics.add(`projection:${entry.kind}`);
   } catch (cause) {
-    diagnostics.add(`projection-failed:${cause instanceof Error ? cause.name : 'unknown'}`);
+    diagnostics.add(
+      `projection-failed:${cause instanceof Error ? cause.name : 'unknown'}`,
+    );
   }
 
   const boxes = new Map<string, CrystalLocalBox>();
@@ -72,9 +80,12 @@ export function measureSceneGeometry(input: MeasureSceneGeometryInput): Measured
         const measured = measureTextIntrinsic(metrics, id, text, box);
         // A wrapping mode reports its paragraph's single-line (intrinsic) width; the lines it lays
         // out never run past the box they wrap in, so that is what the text occupies.
-        const wraps = text.autoResize === 'fixed' || text.autoResize === 'auto-height';
+        const wraps =
+          text.autoResize === 'fixed' || text.autoResize === 'auto-height';
         textExtents.set(id, {
-          width: wraps ? Math.min(measured.logicalSize.width, box.width) : measured.logicalSize.width,
+          width: wraps
+            ? Math.min(measured.logicalSize.width, box.width)
+            : measured.logicalSize.width,
           height: measured.logicalSize.height,
         });
       } catch {
@@ -82,5 +93,10 @@ export function measureSceneGeometry(input: MeasureSceneGeometryInput): Measured
       }
     }
   });
-  return { boxes, textExtents, patches: patched, diagnostics: [...diagnostics] };
+  return {
+    boxes,
+    textExtents,
+    patches: patched,
+    diagnostics: [...diagnostics],
+  };
 }

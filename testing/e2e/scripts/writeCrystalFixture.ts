@@ -22,7 +22,11 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { pack, parse, print } from '../../../packages/crystal-format/src/index.ts';
+import {
+  pack,
+  parse,
+  print,
+} from '../../../packages/crystal-format/src/index.ts';
 
 const SOURCE = [
   '<Crystal version="1" baseFontSize={16}>',

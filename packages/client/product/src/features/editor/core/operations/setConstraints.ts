@@ -34,10 +34,17 @@ export function _setConstraints(input: SetConstraintsInput): OperationResult {
  * `Operation` union member); follows the `updateComponent`-family pattern.
  * Wrapped in one labeled workspace action so a multi-node write is a single undo entry.
  */
-export async function setConstraints(input: SetConstraintsInput): Promise<OperationResult> {
+export async function setConstraints(
+  input: SetConstraintsInput,
+): Promise<OperationResult> {
   const doc = getCurrentDoc();
   if (!doc) {
-    return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
+    return {
+      ok: false,
+      error: { code: 'no-doc', message: 'No active workspace document' },
+    };
   }
-  return runWorkspaceAction(doc, 'Set constraints', () => _setConstraints(input));
+  return runWorkspaceAction(doc, 'Set constraints', () =>
+    _setConstraints(input),
+  );
 }

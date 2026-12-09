@@ -131,11 +131,7 @@ describe('getNodeWorldCorners', () => {
     expect(corners).not.toBeNull();
     expectCornersClose(
       corners!,
-      explicitWorldCorners(
-        ROOT_TRANSFORM,
-        MIDDLE_TRANSFORM,
-        LEAF_TRANSFORM,
-      ),
+      explicitWorldCorners(ROOT_TRANSFORM, MIDDLE_TRANSFORM, LEAF_TRANSFORM),
     );
 
     expect(corners).toHaveLength(4);
@@ -195,14 +191,14 @@ describe('getNodeWorldCorners', () => {
       },
     };
     const graph = {
-      getNode: (id: string) => id === invalidNode.id ? invalidNode : undefined,
+      getNode: (id: string) =>
+        id === invalidNode.id ? invalidNode : undefined,
     } as SceneGraphLike;
 
     expect(getNodeWorldCorners(graph, 'missing')).toBeNull();
     expect(getNodeWorldCorners(graph, invalidNode.id)).toBeNull();
   });
 });
-
 
 it('maps asymmetric stroke outsets through the same rotated local box', () => {
   const graph = createStandaloneSceneGraph();

@@ -1,9 +1,9 @@
-import { browser } from "@wdio/globals";
+import { browser } from '@wdio/globals';
 
 import {
   CapabilityUnavailableError,
   type E2ETarget,
-} from "./runtime/target.ts";
+} from './runtime/target.ts';
 
 export interface ApplicationViewportSize {
   readonly innerWidth: number;
@@ -41,15 +41,15 @@ function parseApplicationViewportSize(
   serialized: string,
 ): ApplicationViewportSize {
   const parsed: unknown = JSON.parse(serialized);
-  if (parsed === null || typeof parsed !== "object") {
-    throw new Error("WebDriver browsing context returned a non-object size");
+  if (parsed === null || typeof parsed !== 'object') {
+    throw new Error('WebDriver browsing context returned a non-object size');
   }
   const candidate = parsed as Readonly<Record<string, unknown>>;
   const { innerWidth, innerHeight, devicePixelRatio } = candidate;
   if (
-    typeof innerWidth !== "number" ||
-    typeof innerHeight !== "number" ||
-    typeof devicePixelRatio !== "number"
+    typeof innerWidth !== 'number' ||
+    typeof innerHeight !== 'number' ||
+    typeof devicePixelRatio !== 'number'
   ) {
     throw new Error(
       `WebDriver browsing context returned invalid application inner dimensions ${serialized}`,
@@ -66,8 +66,8 @@ async function readApplicationViewportSize(): Promise<ApplicationViewportSize> {
       devicePixelRatio: globalThis.devicePixelRatio,
     }),
   );
-  if (typeof serialized !== "string") {
-    throw new Error("WebDriver browsing context did not serialize its size");
+  if (typeof serialized !== 'string') {
+    throw new Error('WebDriver browsing context did not serialize its size');
   }
   return parseApplicationViewportSize(serialized);
 }
@@ -128,10 +128,10 @@ function assertExactWebViewport(
 export async function initializeApplicationViewport(
   target: Readonly<E2ETarget>,
 ): Promise<ApplicationViewportSize | undefined> {
-  if (target.os !== "web") return undefined;
+  if (target.os !== 'web') return undefined;
 
   const current = await readApplicationViewportSize();
-  validateApplicationSize(current, "Viewport initialization probe");
+  validateApplicationSize(current, 'Viewport initialization probe');
 
   const requested = {
     width: current.innerWidth,
@@ -142,7 +142,7 @@ export async function initializeApplicationViewport(
     devicePixelRatio: current.devicePixelRatio,
   });
   const observed = await readApplicationViewportSize();
-  validateApplicationSize(observed, "Viewport initialization verification");
+  validateApplicationSize(observed, 'Viewport initialization verification');
   assertExactWebViewport(requested, observed, current.devicePixelRatio);
   return observed;
 }
@@ -196,12 +196,12 @@ export function createViewportAdapter(
     size: ViewportSize,
   ): Promise<ApplicationViewportSize> => {
     validateRequestedSize(size);
-    if (target.os === "ios" || target.os === "android") {
-      throw new CapabilityUnavailableError("nativeWindow", target.id);
+    if (target.os === 'ios' || target.os === 'android') {
+      throw new CapabilityUnavailableError('nativeWindow', target.id);
     }
     const beforeInner = await readApplicationViewportSize();
-    validateApplicationSize(beforeInner, "Viewport pre-resize probe");
-    if (target.os === "web") {
+    validateApplicationSize(beforeInner, 'Viewport pre-resize probe');
+    if (target.os === 'web') {
       await browser.setViewport({
         width: size.width,
         height: size.height,
@@ -215,8 +215,8 @@ export function createViewportAdapter(
       );
     }
     const observed = await readApplicationViewportSize();
-    validateApplicationSize(observed, "Viewport post-resize probe");
-    if (target.os === "web") {
+    validateApplicationSize(observed, 'Viewport post-resize probe');
+    if (target.os === 'web') {
       assertExactWebViewport(size, observed, beforeInner.devicePixelRatio);
     } else {
       assertMacosViewport(size, observed);
@@ -225,16 +225,16 @@ export function createViewportAdapter(
   };
 
   const save = async (): Promise<SavedViewport> => {
-    if (target.os === "ios" || target.os === "android") {
-      throw new CapabilityUnavailableError("nativeWindow", target.id);
+    if (target.os === 'ios' || target.os === 'android') {
+      throw new CapabilityUnavailableError('nativeWindow', target.id);
     }
     const inner = await readApplicationViewportSize();
-    validateApplicationSize(inner, "Viewport save probe");
+    validateApplicationSize(inner, 'Viewport save probe');
     const rect =
-      target.os === "macos" ? await browser.getWindowRect() : undefined;
+      target.os === 'macos' ? await browser.getWindowRect() : undefined;
     return {
       async restore(): Promise<ApplicationViewportSize> {
-        if (target.os === "web") {
+        if (target.os === 'web') {
           await browser.setViewport({
             width: inner.innerWidth,
             height: inner.innerHeight,
@@ -242,7 +242,9 @@ export function createViewportAdapter(
           });
         } else {
           if (rect === undefined) {
-            throw new Error("macOS viewport restore is missing its saved window");
+            throw new Error(
+              'macOS viewport restore is missing its saved window',
+            );
           }
           await resizeMacosWindow(rect, {
             width: rect.width,
@@ -250,15 +252,14 @@ export function createViewportAdapter(
           });
         }
         const observed = await readApplicationViewportSize();
-        validateApplicationSize(observed, "Viewport restore probe");
+        validateApplicationSize(observed, 'Viewport restore probe');
         const widthDelta = Math.abs(observed.innerWidth - inner.innerWidth);
         const heightDelta = Math.abs(observed.innerHeight - inner.innerHeight);
         const dimensionsChanged =
-          target.os === "web"
+          target.os === 'web'
             ? widthDelta !== 0 || heightDelta !== 0
             : widthDelta > 2 || heightDelta > 2;
-        const dprChanged =
-          observed.devicePixelRatio !== inner.devicePixelRatio;
+        const dprChanged = observed.devicePixelRatio !== inner.devicePixelRatio;
         if (dimensionsChanged || dprChanged) {
           throw new Error(
             `Viewport restore did not recover saved application viewport ${inner.innerWidth}x${inner.innerHeight} at DPR ${inner.devicePixelRatio}; observed ${observed.innerWidth}x${observed.innerHeight} at DPR ${observed.devicePixelRatio}`,
@@ -272,7 +273,7 @@ export function createViewportAdapter(
   return {
     async size(): Promise<ApplicationViewportSize> {
       const observed = await readApplicationViewportSize();
-      validateApplicationSize(observed, "Viewport observation");
+      validateApplicationSize(observed, 'Viewport observation');
       return observed;
     },
     resize,
@@ -283,17 +284,17 @@ export function createViewportAdapter(
     ): Promise<Result> {
       const saved = await save();
       let outcome:
-        | Readonly<{ kind: "succeeded"; value: Result }>
-        | Readonly<{ kind: "failed"; error: unknown }>;
+        | Readonly<{ kind: 'succeeded'; value: Result }>
+        | Readonly<{ kind: 'failed'; error: unknown }>;
       try {
-        outcome = { kind: "succeeded", value: await run(await resize(size)) };
+        outcome = { kind: 'succeeded', value: await run(await resize(size)) };
       } catch (error: unknown) {
-        outcome = { kind: "failed", error };
+        outcome = { kind: 'failed', error };
       }
       try {
         await saved.restore();
       } catch (restoreError: unknown) {
-        if (outcome.kind === "failed") {
+        if (outcome.kind === 'failed') {
           throw new AggregateError(
             [outcome.error, restoreError],
             `Viewport-sized callback failed: ${errorMessage(outcome.error)}; viewport restoration failed: ${errorMessage(restoreError)}`,
@@ -302,7 +303,7 @@ export function createViewportAdapter(
         }
         throw restoreError;
       }
-      if (outcome.kind === "failed") throw outcome.error;
+      if (outcome.kind === 'failed') throw outcome.error;
       return outcome.value;
     },
   };

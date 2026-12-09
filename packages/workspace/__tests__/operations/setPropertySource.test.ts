@@ -12,7 +12,9 @@ import {
 
 describe('setPropertySource', () => {
   it('fails closed when persisted node data points a Theme Group at another Group Theme', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'cross-group-theme-override' });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'cross-group-theme-override',
+    });
     try {
       const page = doc.getPages()[0]!;
       const node = createTestNode('rect', {
@@ -24,17 +26,25 @@ describe('setPropertySource', () => {
       doc.tokenStore.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
       const tokenId = parseTokenId('cross-group-size');
       doc.tokenStore.setToken('tokens', tokenId, {
-        id: tokenId, setId: 'tokens', path: 'card.size', name: 'card.size',
-        type: 'sizing', value: { type: 'sizing', source: '32px' },
+        id: tokenId,
+        setId: 'tokens',
+        path: 'card.size',
+        name: 'card.size',
+        type: 'sizing',
+        value: { type: 'sizing', source: '32px' },
       });
       doc.tokenThemeStore.createGroup({ id: 'scheme', name: 'Scheme' });
       doc.tokenThemeStore.createGroup({ id: 'density', name: 'Density' });
       doc.tokenThemeStore.createTokenTheme({
-        id: 'light', name: 'Light', groupId: 'scheme',
+        id: 'light',
+        name: 'Light',
+        groupId: 'scheme',
         sets: [{ setId: 'tokens', status: 'disabled' }],
       });
       doc.tokenThemeStore.createTokenTheme({
-        id: 'compact', name: 'Compact', groupId: 'density',
+        id: 'compact',
+        name: 'Compact',
+        groupId: 'density',
         sets: [{ setId: 'tokens', status: 'enabled' }],
       });
       doc.tokenThemeStore.selectTokenTheme('scheme', 'light');
@@ -53,7 +63,9 @@ describe('setPropertySource', () => {
         ok: false,
         error: { code: 'missing-reference' },
       });
-      expect(page.sceneGraph.getNode(node.id)?.components.transform.width).toBe(initialWidth);
+      expect(page.sceneGraph.getNode(node.id)?.components.transform.width).toBe(
+        initialWidth,
+      );
     } finally {
       await doc.destroy();
     }
@@ -143,7 +155,9 @@ describe('setPropertySource', () => {
       const stored = graph.getNode(card.id)!;
       const bound = [{ node: stored, pageId: page.id }];
       expect(areValueSourcesMaterialized(doc, bound)).toBe(true);
-      graph.updateComponent(frame.id, 'themeOverrides', { overrides: { scheme: 'light' } });
+      graph.updateComponent(frame.id, 'themeOverrides', {
+        overrides: { scheme: 'light' },
+      });
       // Only the ancestor changed. A live geometry read must recheck the
       // child's 20px against its new 10px theme before propagation runs.
       expect(graph.getNode(card.id)).toBe(stored);
@@ -409,7 +423,9 @@ describe('setPropertySource', () => {
       // Both fills carry the same item id, so the two bindings share a key.
       for (const node of [first, second]) {
         node.components.fills = {
-          fills: [{ ...node.components.fills!.fills[0]!, referenceId: 'fill-1' }],
+          fills: [
+            { ...node.components.fills!.fills[0]!, referenceId: 'fill-1' },
+          ],
         };
       }
       doc.tokenStore.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
@@ -488,7 +504,6 @@ describe('setPropertySource', () => {
       await doc.destroy();
     }
   });
-
 
   it('returns a structured no-op failure without creating an undo entry', async () => {
     const doc = await WorkspaceTesting.open({

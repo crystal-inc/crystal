@@ -1585,7 +1585,8 @@ export class RenderCoreCanvasEngine {
     source: WakeSource = 'unattributed',
   ): void {
     if (!this.dirtyTracker || nodeIds.length === 0) return;
-    const graph = source === 'fonts' ? this.context?.state.getGraph() : undefined;
+    const graph =
+      source === 'fonts' ? this.context?.state.getGraph() : undefined;
     if (graph) this.remoteSceneProjection?.refreshGeometry(nodeIds);
     for (const nodeId of nodeIds) {
       const node = graph?.getNode(nodeId);

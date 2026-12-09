@@ -12,11 +12,7 @@ const TOKEN_SET_RECORD_KEYS = new Set([
   SYS_INDEX,
   SET_TOKENS,
 ]);
-const REQUIRED_TOKEN_SET_RECORD_KEYS = new Set([
-  SYS_ID,
-  SYS_NAME,
-  SET_TOKENS,
-]);
+const REQUIRED_TOKEN_SET_RECORD_KEYS = new Set([SYS_ID, SYS_NAME, SET_TOKENS]);
 
 export function readCanonicalTokenSetTokens(
   ySet: Y.Map<unknown>,

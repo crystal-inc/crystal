@@ -1,6 +1,6 @@
 import type { Bounds, Point } from './types';
 import { mapAffinePoint, nodeLocalAffine, transformAffine } from './affine';
-import type { SceneGraphLike } from "../scene/SceneGraphLike";
+import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import { getNodeWorldCorners } from './worldCorners';
 
 /**
@@ -39,7 +39,9 @@ export function boundsForTransformedBox(
   rotation: number,
   skew: number,
 ): Bounds {
-  return boundsFromPoints(getRotatedCornersWorld(x, y, width, height, rotation, skew));
+  return boundsFromPoints(
+    getRotatedCornersWorld(x, y, width, height, rotation, skew),
+  );
 }
 
 /**

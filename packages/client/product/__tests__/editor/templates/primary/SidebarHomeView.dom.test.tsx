@@ -64,7 +64,6 @@ afterEach(() => {
 });
 
 describe('editor sidebar', () => {
-
   it.each(['page', 'space'] as const)(
     'keeps task sessions out of the %s layers',
     async (mode) => {

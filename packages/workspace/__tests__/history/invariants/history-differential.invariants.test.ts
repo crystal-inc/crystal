@@ -50,7 +50,12 @@ async function runScenario(actions: readonly Action[]): Promise<void> {
     for (const [index, action] of actions.entries()) {
       now += action.kind === 'wait' ? action.ms : 10;
       vi.setSystemTime(now);
-      const { ruleDifference } = await runInBoth(yjs, history, action, index + 1);
+      const { ruleDifference } = await runInBoth(
+        yjs,
+        history,
+        action,
+        index + 1,
+      );
       if (ruleDifference || yjs.yjsDefect.current !== null) {
         outcomes.intendedDifference += 1;
         return;
@@ -72,8 +77,9 @@ async function runScenario(actions: readonly Action[]): Promise<void> {
 describe('HistoryManager ≡ Y.UndoManager (differential)', () => {
   it('produces the same document after random action / undo / redo / remote sequences', async () => {
     await fc.assert(
-      fc.asyncProperty(fc.array(action, { minLength: 1, maxLength: 30 }), (actions) =>
-        runScenario(actions),
+      fc.asyncProperty(
+        fc.array(action, { minLength: 1, maxLength: 30 }),
+        (actions) => runScenario(actions),
       ),
       { numRuns: 1000 },
     );
@@ -111,7 +117,10 @@ describe('differential harness sanity', () => {
     const { yjs, history } = await createWorlds();
     try {
       const steps: readonly Action[] = [
-        { kind: 'local', edit: { kind: 'rename', target: 'n3', name: 'Earlier' } },
+        {
+          kind: 'local',
+          edit: { kind: 'rename', target: 'n3', name: 'Earlier' },
+        },
         {
           kind: 'atomic',
           edits: [
@@ -130,7 +139,12 @@ describe('differential harness sanity', () => {
       ];
       for (const [index, step] of steps.entries()) {
         vi.setSystemTime(1_000_000 + (index + 1) * 10);
-        const { ruleDifference } = await runInBoth(yjs, history, step, index + 1);
+        const { ruleDifference } = await runInBoth(
+          yjs,
+          history,
+          step,
+          index + 1,
+        );
         expect(yjs.yjsDefect.current).toBeNull();
         const context = `after action ${index}: ${step.kind}`;
         if (index === steps.length - 1) {
@@ -160,12 +174,24 @@ describe('differential harness sanity', () => {
           expect(graph.getNode('n3')?.name, context).toBe('Earlier');
           expect(graph.getNode('n2')?.components.transform.x, context).toBe(2);
           expect(graph.readTextBody('n2'), context).toMatchObject({
-            content: [{ content: [{ text: step.kind === 'undo' ? 'hello' : 'a' }] }],
+            content: [
+              { content: [{ text: step.kind === 'undo' ? 'hello' : 'a' }] },
+            ],
           });
           expect(historyState(world.local), context).toEqual(
             step.kind === 'undo'
-              ? { undo: 1, canRedo: true, undoLabel: 'rename', redoLabel: 'Batch' }
-              : { undo: 2, canRedo: false, undoLabel: 'Batch', redoLabel: undefined },
+              ? {
+                  undo: 1,
+                  canRedo: true,
+                  undoLabel: 'rename',
+                  redoLabel: 'Batch',
+                }
+              : {
+                  undo: 2,
+                  canRedo: false,
+                  undoLabel: 'Batch',
+                  redoLabel: undefined,
+                },
           );
         }
       }
@@ -179,10 +205,19 @@ describe('differential harness sanity', () => {
     try {
       const steps: Action[] = [
         { kind: 'local', edit: { kind: 'addText', id: 'n4', text: 'a' } },
-        { kind: 'raw', edit: { kind: 'type', target: 'n4', chars: 'b', at: 9 } },
-        { kind: 'raw', edit: { kind: 'type', target: 'n4', chars: 'c', at: 9 } },
+        {
+          kind: 'raw',
+          edit: { kind: 'type', target: 'n4', chars: 'b', at: 9 },
+        },
+        {
+          kind: 'raw',
+          edit: { kind: 'type', target: 'n4', chars: 'c', at: 9 },
+        },
         { kind: 'wait', ms: 700 },
-        { kind: 'raw', edit: { kind: 'type', target: 'n4', chars: 'd', at: 9 } },
+        {
+          kind: 'raw',
+          edit: { kind: 'type', target: 'n4', chars: 'd', at: 9 },
+        },
       ];
       let now = 2_000_000;
       for (const [index, step] of steps.entries()) {

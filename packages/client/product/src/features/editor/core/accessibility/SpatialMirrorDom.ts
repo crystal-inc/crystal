@@ -62,7 +62,11 @@ const ATTRIBUTES = {
 } as const;
 const STYLES = ['width', 'height', 'transform', 'overflow'] as const;
 
-function applyPresentation(element: HTMLElement, next: Presentation, previous: Presentation | undefined): void {
+function applyPresentation(
+  element: HTMLElement,
+  next: Presentation,
+  previous: Presentation | undefined,
+): void {
   for (const key of Object.keys(ATTRIBUTES) as (keyof typeof ATTRIBUTES)[]) {
     const value = next[key];
     if (previous && previous[key] === value) continue;
@@ -70,7 +74,8 @@ function applyPresentation(element: HTMLElement, next: Presentation, previous: P
     else element.setAttribute(ATTRIBUTES[key], value);
   }
   for (const key of STYLES)
-    if (!previous || previous[key] !== next[key]) element.style[key] = next[key];
+    if (!previous || previous[key] !== next[key])
+      element.style[key] = next[key];
 }
 
 export class SpatialMirrorDom {
@@ -85,7 +90,10 @@ export class SpatialMirrorDom {
   private readonly presented = new WeakMap<HTMLElement, Presentation>();
   // Each live container remembers its last graph order by identity. Removed
   // groups and superseded graph lists can be collected independently.
-  private readonly childOrders = new WeakMap<HTMLElement, WeakRef<readonly string[]>>();
+  private readonly childOrders = new WeakMap<
+    HTMLElement,
+    WeakRef<readonly string[]>
+  >();
   private busy = false;
   private destroyed = false;
 
@@ -180,7 +188,10 @@ export class SpatialMirrorDom {
     applyPresentation(element, next, this.presented.get(element));
     this.presented.set(element, next);
 
-    const container = node.parentId === null ? this.scene : this.ensureChildGroup(node.parentId);
+    const container =
+      node.parentId === null
+        ? this.scene
+        : this.ensureChildGroup(node.parentId);
     if (element.parentElement === container) return;
     const previousContainer = element.parentElement;
     this.childOrders.delete(container);
@@ -193,7 +204,10 @@ export class SpatialMirrorDom {
     if (existing) return existing;
 
     const parent = this.elements.get(parentId);
-    if (!parent) throw new Error(`Accessible parent ${JSON.stringify(parentId)} must be upserted first`);
+    if (!parent)
+      throw new Error(
+        `Accessible parent ${JSON.stringify(parentId)} must be upserted first`,
+      );
     const group = this.root.ownerDocument.createElement('div');
     group.setAttribute('role', 'group');
     this.childGroups.set(parentId, group);
@@ -224,7 +238,10 @@ export class SpatialMirrorDom {
     const branch = [element, ...element.querySelectorAll<HTMLElement>('*')];
     for (const descendant of branch) {
       const descendantId = this.elementIds.get(descendant);
-      if (descendantId !== undefined && this.elements.get(descendantId) === descendant) {
+      if (
+        descendantId !== undefined &&
+        this.elements.get(descendantId) === descendant
+      ) {
         removed.push(descendantId);
         this.elements.delete(descendantId);
         this.childGroups.delete(descendantId);
@@ -244,7 +261,9 @@ export class SpatialMirrorDom {
     const previous = previousId === null ? null : this.elements.get(previousId);
     if (previous === undefined || previous === element) return;
     if (previous && previous.parentElement !== container) return;
-    const next = previous ? previous.nextElementSibling : container.firstElementChild;
+    const next = previous
+      ? previous.nextElementSibling
+      : container.firstElementChild;
     if (next !== element) {
       this.childOrders.delete(container);
       container.insertBefore(element, next);
@@ -252,8 +271,14 @@ export class SpatialMirrorDom {
   }
 
   orderChildren(parentId: string | null, ids: readonly string[]): void {
-    const container = parentId === null ? this.scene : this.childGroups.get(parentId);
-    if (this.destroyed || !container || this.childOrders.get(container)?.deref() === ids) return;
+    const container =
+      parentId === null ? this.scene : this.childGroups.get(parentId);
+    if (
+      this.destroyed ||
+      !container ||
+      this.childOrders.get(container)?.deref() === ids
+    )
+      return;
     let previous: string | null = null;
     for (const id of ids) {
       if (!this.elements.has(id)) continue;
@@ -269,7 +294,9 @@ export class SpatialMirrorDom {
    * positioned by its screen-space bounds (CSS px), and remove any control no
    * longer present. Kept separate from the scene-node element map.
    */
-  setContextualControls(controls: readonly AccessibleContextualControl[]): void {
+  setContextualControls(
+    controls: readonly AccessibleContextualControl[],
+  ): void {
     if (this.destroyed) return;
 
     const seen = new Set<string>();

@@ -355,7 +355,6 @@ describe('doc.atomic — Category C: Queue serialization', () => {
     expect(doc.undo.undoStackLength).toBe(0);
     await doc.destroy();
   });
-
 });
 
 // ---------------------------------------------------------------------------
@@ -811,7 +810,11 @@ describe('doc.atomic — Category F: ActionQueue stress', () => {
       apply: () => maybeAbsorbAfterPlace(graph, 'created-section'),
       revert: () => {
         graph.moveNode('sibling', null);
-        graph.updateComponent('sibling', 'transform', sibling.components.transform);
+        graph.updateComponent(
+          'sibling',
+          'transform',
+          sibling.components.transform,
+        );
       },
     });
     expect(graph.getNode('sibling')?.parentId).toBe('created-section');
@@ -829,7 +832,9 @@ describe('doc.atomic — Category F: ActionQueue stress', () => {
     );
 
     await doc.undo.redoAsync();
-    expect(graph.getNode('created-section')?.components.transform).toMatchObject({
+    expect(
+      graph.getNode('created-section')?.components.transform,
+    ).toMatchObject({
       width: 120,
       height: 120,
     });

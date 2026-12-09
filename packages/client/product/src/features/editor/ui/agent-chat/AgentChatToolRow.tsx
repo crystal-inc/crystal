@@ -53,7 +53,11 @@ export function AgentChatToolRow({
         <ChevronDown
           aria-hidden='true'
           size={12}
-          className={timeline ? 'ml-auto shrink-0' : `shrink-0 transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''}`}
+          className={
+            timeline
+              ? 'ml-auto shrink-0'
+              : `shrink-0 transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''}`
+          }
         />
       </summary>
       {children}

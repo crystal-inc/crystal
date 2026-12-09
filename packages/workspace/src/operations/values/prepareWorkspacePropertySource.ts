@@ -21,12 +21,18 @@ export function prepareWorkspacePropertySource(
   input: SetPropertySourceInput,
   baseFontSize: number,
 ) {
-  return prepareResolvedWorkspacePropertySource(doc, graph, input, baseFontSize, resolveSceneTarget({
-    pageId: input.pageId,
+  return prepareResolvedWorkspacePropertySource(
+    doc,
     graph,
-    components: doc.componentIndex,
-    target: input.sceneTarget,
-  }));
+    input,
+    baseFontSize,
+    resolveSceneTarget({
+      pageId: input.pageId,
+      graph,
+      components: doc.componentIndex,
+      target: input.sceneTarget,
+    }),
+  );
 }
 
 export function prepareResolvedWorkspacePropertySource(
@@ -47,7 +53,8 @@ export function prepareResolvedWorkspacePropertySource(
     toPropertySourceTokenSnapshot(
       getNodeAwareResolutionSnapshot(doc, input.pageId, input.sceneTarget),
     );
-  const textRangeReference = resolvedTarget && textRangeReferenceForTarget(resolvedTarget);
+  const textRangeReference =
+    resolvedTarget && textRangeReferenceForTarget(resolvedTarget);
   return preparePropertySource({
     sceneTarget: input.sceneTarget,
     bindingTarget: input.bindingTarget,

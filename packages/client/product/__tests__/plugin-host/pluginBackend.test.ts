@@ -173,19 +173,51 @@ describe('normalizeCrystalInsertNode', () => {
   it('refuses a program usage the shared validator refuses at the host boundary', () => {
     const transform = { x: 0, y: 0, width: 10, height: 10, rotation: 0 };
     const node = (components: Record<string, unknown>) =>
-      ({ parentId: null, node: { type: 'rect', components: { transform, ...components } } }) as never;
-    const badPaint = { type: 'program', programId: 'p', inputs: { 'my speed': 1 } };
-    expect(
-      normalizeCrystalInsertNode(node({ fills: [{ paint: badPaint, opacity: 1, visible: true }] })),
-    ).toMatchObject({ ok: false, error: { code: 'invalid-program-usage', message: expect.stringMatching(/my speed/) } });
+      ({
+        parentId: null,
+        node: { type: 'rect', components: { transform, ...components } },
+      }) as never;
+    const badPaint = {
+      type: 'program',
+      programId: 'p',
+      inputs: { 'my speed': 1 },
+    };
     expect(
       normalizeCrystalInsertNode(
-        node({ effects: [{ type: 'program', programId: 'p', inputs: { 'my speed': 1 }, visible: true }] }),
+        node({ fills: [{ paint: badPaint, opacity: 1, visible: true }] }),
+      ),
+    ).toMatchObject({
+      ok: false,
+      error: {
+        code: 'invalid-program-usage',
+        message: expect.stringMatching(/my speed/),
+      },
+    });
+    expect(
+      normalizeCrystalInsertNode(
+        node({
+          effects: [
+            {
+              type: 'program',
+              programId: 'p',
+              inputs: { 'my speed': 1 },
+              visible: true,
+            },
+          ],
+        }),
       ),
     ).toMatchObject({ ok: false, error: { code: 'invalid-program-usage' } });
     expect(
       normalizeCrystalInsertNode(
-        node({ fills: [{ paint: { ...badPaint, inputs: { speed: 1 } }, opacity: 1, visible: true }] }),
+        node({
+          fills: [
+            {
+              paint: { ...badPaint, inputs: { speed: 1 } },
+              opacity: 1,
+              visible: true,
+            },
+          ],
+        }),
       ),
     ).toMatchObject({ ok: true });
   });
@@ -301,9 +333,7 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
       expect(realTitle?.parentId).toBe(realFrame!.id);
       expect(doc.undo.undoStackLength).toBe(1);
       expect(doc.undo.peekUndoLabel()).toBe('Actual Golden composition');
-      expect(
-        doc.undo.undoEntries().at(-1)?.meta.get('origin'),
-      ).toMatchObject({
+      expect(doc.undo.undoEntries().at(-1)?.meta.get('origin')).toMatchObject({
         kind: 'local',
         ownerId: 'workspace-surface',
         sequence: 1,
@@ -426,7 +456,11 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
     rect.components.fills = {
       fills: [
         {
-          paint: { type: 'program', programId: 'p', inputs: { origin: [1, 2] } },
+          paint: {
+            type: 'program',
+            programId: 'p',
+            inputs: { origin: [1, 2] },
+          },
           opacity: 1,
           visible: true,
         },
@@ -470,7 +504,9 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
       {
         main(api) {
           const figma = api as FigmaSessionLike;
-          const node = figma.currentPage.selection[0] as unknown as { fills: unknown[] };
+          const node = figma.currentPage.selection[0] as unknown as {
+            fills: unknown[];
+          };
           seen = node.fills.length;
           // The plugin saw only the solid: it writes it back plus one more.
           node.fills = [
@@ -485,7 +521,11 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
 
     expect(seen).toBe(1);
     const fills = graph.getNode(rect.id)!.components.fills!.fills;
-    expect(fills.map((f) => f.paint.type)).toEqual(['program', 'solid', 'solid']);
+    expect(fills.map((f) => f.paint.type)).toEqual([
+      'program',
+      'solid',
+      'solid',
+    ]);
     expect(fills[0]!.referenceId).toBe('program-fill');
     expect(fills[2]!.paint).toMatchObject({ color: { r: 0, g: 0, b: 1 } });
   });
@@ -742,9 +782,9 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
       await backend.commit('update rounded rect', [
         { kind: 'set-corner', ref: nodeId(id), value },
       ]);
-      expect(
-        graph.getNode(id)?.components.cornerRadius?.cornerRadius,
-      ).toEqual(expected);
+      expect(graph.getNode(id)?.components.cornerRadius?.cornerRadius).toEqual(
+        expected,
+      );
     }
   });
 

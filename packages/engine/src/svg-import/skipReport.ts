@@ -17,7 +17,11 @@ export function createSkipReport(): SkipReportBuilder {
     build() {
       const skipped: SkippedEntry[] = [];
       for (const [kind, { count, details }] of counts) {
-        skipped.push({ kind, count, details: details.length > 0 ? details : undefined });
+        skipped.push({
+          kind,
+          count,
+          details: details.length > 0 ? details : undefined,
+        });
       }
       return { skipped };
     },

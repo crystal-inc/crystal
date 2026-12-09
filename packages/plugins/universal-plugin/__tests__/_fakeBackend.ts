@@ -1,5 +1,11 @@
 import type { HostBackend } from '../src/backends/HostBackend';
-import { type CornerRadius, type NodeId, type NodeSnapshot, type Operation, nodeId } from '../src/frontends/universal/recorder';
+import {
+  type CornerRadius,
+  type NodeId,
+  type NodeSnapshot,
+  type Operation,
+  nodeId,
+} from '../src/frontends/universal/recorder';
 import type { ReadableNodeKind } from '../src/ir/operation';
 import type { Paint } from '../src/paint';
 import type { Stroke } from '../src/stroke';
@@ -38,7 +44,12 @@ const toSnapshot = (n: FakeNode): NodeSnapshot => ({
   locked: n.locked,
 });
 
-const seed = (s: NodeSnapshot): FakeNode => ({ ...s, fills: [], strokes: [], cornerRadius: 0 });
+const seed = (s: NodeSnapshot): FakeNode => ({
+  ...s,
+  fills: [],
+  strokes: [],
+  cornerRadius: 0,
+});
 
 export function fakeBackend(
   initial: NodeSnapshot[] = [],
@@ -108,7 +119,12 @@ export function fakeBackend(
   };
   const backend: HostBackend = {
     capabilities,
-    hydrate: async (ids) => new Map(ids.filter((i) => nodes.has(i)).map((i) => [i, toSnapshot(nodes.get(i)!)])),
+    hydrate: async (ids) =>
+      new Map(
+        ids
+          .filter((i) => nodes.has(i))
+          .map((i) => [i, toSnapshot(nodes.get(i)!)]),
+      ),
     selection: async () => selection.map(nodeId),
     commit: async (label, ops) => {
       committed.push({ label, ops });

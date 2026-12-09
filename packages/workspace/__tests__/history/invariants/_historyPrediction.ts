@@ -56,7 +56,8 @@ export function predict(
       const holds =
         step.after === null
           ? current === null
-          : current !== null && target.sameInstance(current, step.after, step.entity);
+          : current !== null &&
+            target.sameInstance(current, step.after, step.entity);
       predictions.push({
         kind: 'lifecycle',
         entity: step.entity,

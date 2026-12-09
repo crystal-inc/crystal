@@ -89,7 +89,9 @@ describe('PluginDataStore', () => {
     ).toEqual({ ok: true, effect: 'set' });
     expect(doc.pluginData.readPrivate(node.id, 'plugin.a', 'state')).toBe('A');
     expect(doc.pluginData.readPrivate(node.id, 'plugin.b', 'state')).toBe('B');
-    expect(doc.pluginData.readShared(node.id, 'com.example', 'state')).toBe('shared');
+    expect(doc.pluginData.readShared(node.id, 'com.example', 'state')).toBe(
+      'shared',
+    );
 
     expect(
       doc.pluginData.writePrivate({
@@ -134,11 +136,15 @@ describe('PluginDataStore', () => {
         ).toBe(true);
       });
       expect(listener).toHaveBeenCalled();
-      expect(doc.pluginData.readPrivate('node', 'plugin.a', 'state')).toBe('saved');
+      expect(doc.pluginData.readPrivate('node', 'plugin.a', 'state')).toBe(
+        'saved',
+      );
       doc.undo.undo();
       expect(doc.pluginData.readPrivate('node', 'plugin.a', 'state')).toBe('');
       doc.undo.redo();
-      expect(doc.pluginData.readPrivate('node', 'plugin.a', 'state')).toBe('saved');
+      expect(doc.pluginData.readPrivate('node', 'plugin.a', 'state')).toBe(
+        'saved',
+      );
     } finally {
       unsubscribe();
       await doc.destroy();
@@ -167,18 +173,25 @@ describe('PluginDataStore', () => {
 
     doc.undo.undo();
     expect(graph.getNode(node.id)).toBeDefined();
-    expect(doc.pluginData.readPrivate(node.id, 'plugin.a', 'state')).toBe('saved');
+    expect(doc.pluginData.readPrivate(node.id, 'plugin.a', 'state')).toBe(
+      'saved',
+    );
   });
 
   it('deletes thousands of nodes in one transaction (no per-node write for nodes without data)', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'plugin-data-mass-delete' });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'plugin-data-mass-delete',
+    });
     try {
       const graph = doc.getPages()[0]!.sceneGraph;
       const root = { ...createTestNode('frame'), id: 'root' };
       graph.batchUpdate(() => {
         graph.addNode(root);
         for (let index = 0; index < 5_000; index += 1)
-          graph.addNode({ ...createTestNode('rect'), id: `child-${index}` }, 'root');
+          graph.addNode(
+            { ...createTestNode('rect'), id: `child-${index}` },
+            'root',
+          );
       });
       doc.pluginData.writePrivate({
         targetId: 'child-7',
@@ -193,7 +206,9 @@ describe('PluginDataStore', () => {
       await doc.atomic('Delete all', () => graph.removeNode('root'));
 
       expect(graph.getAllNodes().size).toBe(0);
-      expect(doc.pluginData.readPrivate('child-7', 'plugin.a', 'state')).toBe('');
+      expect(doc.pluginData.readPrivate('child-7', 'plugin.a', 'state')).toBe(
+        '',
+      );
     } finally {
       await doc.destroy();
     }

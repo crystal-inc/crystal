@@ -32,7 +32,9 @@ describe('universal top-level one-shot creators', () => {
     const { backend, committed, nodes } = fakeBackend();
     const u = createUniversal(backend);
 
-    const ref = await u.createEllipse({ strokes: [stroke({ color: '#00f', width: 2 })] });
+    const ref = await u.createEllipse({
+      strokes: [stroke({ color: '#00f', width: 2 })],
+    });
 
     expect(nodes.get(ref)!.kind).toBe('ellipse');
     expect(committed).toHaveLength(1);
@@ -61,7 +63,10 @@ describe('universal top-level one-shot creators', () => {
 
     expect(nodes.get(textRef)!.kind).toBe('text');
     expect(nodes.get(lineRef)!.kind).toBe('line');
-    expect(committed.map((c) => c.label)).toEqual(['Create text', 'Create line']);
+    expect(committed.map((c) => c.label)).toEqual([
+      'Create text',
+      'Create line',
+    ]);
   });
 
   it('each shortcut is a distinct single-op-group commit (undo grouping preserved)', async () => {

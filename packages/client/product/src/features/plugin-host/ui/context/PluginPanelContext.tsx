@@ -1,6 +1,17 @@
-import { createContext, use, useCallback, useMemo, useRef, type ReactNode } from 'react';
+import {
+  createContext,
+  use,
+  useCallback,
+  useMemo,
+  useRef,
+  type ReactNode,
+} from 'react';
 import { useMountEffect } from '@repo/shared/react';
-import { QuickJsWorkerVm, type PluginInstallConfirmation, type PluginVm } from '@crystal/plugin-runtime';
+import {
+  QuickJsWorkerVm,
+  type PluginInstallConfirmation,
+  type PluginVm,
+} from '@crystal/plugin-runtime';
 import { openPlugin } from '../../core/openPlugin';
 import { createPluginBackend } from '../../core/pluginBackend';
 import { createPluginRpcDispatcher } from '../../core/rpcDispatcher';
@@ -49,11 +60,17 @@ const PluginPanelContext = createContext<PluginPanelValue | null>(null);
 
 export function usePluginPanel(): PluginPanelValue {
   const context = use(PluginPanelContext);
-  if (!context) throw new Error('PluginPanel.* components must be used within <PluginPanel.Provider>');
+  if (!context)
+    throw new Error(
+      'PluginPanel.* components must be used within <PluginPanel.Provider>',
+    );
   return context;
 }
 
-function registryIssue(kind: PluginHostIssue['kind'], error: PluginRegistryError): PluginHostIssue {
+function registryIssue(
+  kind: PluginHostIssue['kind'],
+  error: PluginRegistryError,
+): PluginHostIssue {
   return { kind, message: `Plugin ${kind} failed (${error.kind}).` };
 }
 
@@ -120,7 +137,10 @@ export function PluginPanelProvider({
   );
 
   const finishMutation = useCallback(
-    async (kind: 'install' | 'remove' | 'permissions', result: PluginRegistryResult<unknown>): Promise<void> => {
+    async (
+      kind: 'install' | 'remove' | 'permissions',
+      result: PluginRegistryResult<unknown>,
+    ): Promise<void> => {
       if (!result.ok) {
         setIssue(registryIssue(kind, result.error));
         return;
@@ -136,7 +156,9 @@ export function PluginPanelProvider({
       setIssue(null);
       void file
         .arrayBuffer()
-        .then((buffer) => registry.installLocal(file.name, new Uint8Array(buffer), confirm))
+        .then((buffer) =>
+          registry.installLocal(file.name, new Uint8Array(buffer), confirm),
+        )
         .then((result) => finishMutation('install', result))
         .catch(() =>
           setIssue({
@@ -151,7 +173,9 @@ export function PluginPanelProvider({
   const installHttps = useCallback(
     (sourceUrl: string): void => {
       setIssue(null);
-      void registry.installHttps(sourceUrl, confirm).then((result) => finishMutation('install', result));
+      void registry
+        .installHttps(sourceUrl, confirm)
+        .then((result) => finishMutation('install', result));
     },
     [confirm, finishMutation, registry, setIssue],
   );
@@ -159,7 +183,9 @@ export function PluginPanelProvider({
   const remove = useCallback(
     (entry: InstalledPluginEntry): void => {
       setIssue(null);
-      void registry.remove(entry).then((result) => finishMutation('remove', result));
+      void registry
+        .remove(entry)
+        .then((result) => finishMutation('remove', result));
     },
     [finishMutation, registry, setIssue],
   );
@@ -171,7 +197,9 @@ export function PluginPanelProvider({
     if (handle) {
       const closeToken = Symbol('plugin-close');
       activeLaunchRef.current = closeToken;
-      setRuntime(runtime ? { pluginId: runtime.pluginId, state: 'stopping' } : null);
+      setRuntime(
+        runtime ? { pluginId: runtime.pluginId, state: 'stopping' } : null,
+      );
       await handle.close().finally(() => {
         if (activeLaunchRef.current === closeToken) {
           activeLaunchRef.current = null;
@@ -188,7 +216,10 @@ export function PluginPanelProvider({
 
   const close = useCallback((): void => {
     void stopRuntime().catch(() => {
-      setIssue({ kind: 'runtime', message: 'Plugin runtime could not be stopped safely.' });
+      setIssue({
+        kind: 'runtime',
+        message: 'Plugin runtime could not be stopped safely.',
+      });
     });
   }, [setIssue, stopRuntime]);
 
@@ -196,10 +227,16 @@ export function PluginPanelProvider({
     (entry: InstalledPluginEntry): void => {
       setIssue(null);
       void stopRuntime()
-        .then(() => registry.updateGrants(entry, { permissions: [], networkOrigins: [] }))
+        .then(() =>
+          registry.updateGrants(entry, { permissions: [], networkOrigins: [] }),
+        )
         .then((result) => finishMutation('permissions', result))
         .catch(() => {
-          setIssue({ kind: 'runtime', message: 'Plugin access was not revoked because its runtime did not stop.' });
+          setIssue({
+            kind: 'runtime',
+            message:
+              'Plugin access was not revoked because its runtime did not stop.',
+          });
         });
     },
     [finishMutation, registry, setIssue, stopRuntime],
@@ -211,63 +248,78 @@ export function PluginPanelProvider({
       const stopped = stopRuntime();
       activeLaunchRef.current = launch;
       setIssue(null);
-      void stopped.then(() => {
-        if (activeLaunchRef.current !== launch) return;
-        setRuntime({ pluginId: entry.id, state: 'starting' });
-        const pendingLaunch = openPlugin(entry.id, registry, {
-          vm,
-          createDispatch: (artifact, signal) =>
-            createPluginRpcDispatcher({
-              backend: createPluginBackend(surface, {
-                pluginId: artifact.pluginId,
-                doc,
+      void stopped
+        .then(() => {
+          if (activeLaunchRef.current !== launch) return;
+          setRuntime({ pluginId: entry.id, state: 'starting' });
+          const pendingLaunch = openPlugin(entry.id, registry, {
+            vm,
+            createDispatch: (artifact, signal) =>
+              createPluginRpcDispatcher({
+                backend: createPluginBackend(surface, {
+                  pluginId: artifact.pluginId,
+                  doc,
+                  signal,
+                }),
+                artifact,
                 signal,
               }),
-              artifact,
-              signal,
-            }),
-        }).then(async (result) => {
-          if (activeLaunchRef.current !== launch) {
-            if (result.ok) await result.close();
-            return;
-          }
-          if (result.ok) {
-            runtimeHandleRef.current = result;
-            setRuntime({ pluginId: entry.id, state: 'running' });
-            void result.closed.then((exit) => {
-              if (activeLaunchRef.current !== launch || runtimeHandleRef.current !== result) return;
-              runtimeHandleRef.current = null;
-              activeLaunchRef.current = null;
-              if (exit.kind === 'crashed') {
-                setRuntime({ pluginId: entry.id, state: 'crashed' });
-                setIssue({
-                  kind: 'runtime',
-                  message: 'Plugin runtime crashed inside the sandbox.',
-                });
-              } else {
-                setRuntime(null);
+          })
+            .then(async (result) => {
+              if (activeLaunchRef.current !== launch) {
+                if (result.ok) await result.close();
+                return;
               }
+              if (result.ok) {
+                runtimeHandleRef.current = result;
+                setRuntime({ pluginId: entry.id, state: 'running' });
+                void result.closed.then((exit) => {
+                  if (
+                    activeLaunchRef.current !== launch ||
+                    runtimeHandleRef.current !== result
+                  )
+                    return;
+                  runtimeHandleRef.current = null;
+                  activeLaunchRef.current = null;
+                  if (exit.kind === 'crashed') {
+                    setRuntime({ pluginId: entry.id, state: 'crashed' });
+                    setIssue({
+                      kind: 'runtime',
+                      message: 'Plugin runtime crashed inside the sandbox.',
+                    });
+                  } else {
+                    setRuntime(null);
+                  }
+                });
+                return;
+              }
+              setRuntime({ pluginId: entry.id, state: 'failed' });
+              setIssue({
+                kind:
+                  result.error.kind === 'RuntimeUnavailable'
+                    ? 'unavailable'
+                    : 'runtime',
+                message:
+                  result.error.kind === 'RuntimeUnavailable'
+                    ? 'Plugin runtime is unavailable in this environment.'
+                    : `Plugin runtime failed (${result.error.kind}).`,
+              });
+            })
+            .finally(() => {
+              if (pendingLaunchRef.current === pendingLaunch)
+                pendingLaunchRef.current = null;
             });
-            return;
-          }
+          pendingLaunchRef.current = pendingLaunch;
+        })
+        .catch(() => {
+          if (activeLaunchRef.current !== launch) return;
+          activeLaunchRef.current = null;
           setRuntime({ pluginId: entry.id, state: 'failed' });
           setIssue({
-            kind: result.error.kind === 'RuntimeUnavailable' ? 'unavailable' : 'runtime',
-            message:
-              result.error.kind === 'RuntimeUnavailable'
-                ? 'Plugin runtime is unavailable in this environment.'
-                : `Plugin runtime failed (${result.error.kind}).`,
+            kind: 'runtime',
+            message: 'Plugin runtime could not be replaced safely.',
           });
-        }).finally(() => {
-          if (pendingLaunchRef.current === pendingLaunch) pendingLaunchRef.current = null;
         });
-        pendingLaunchRef.current = pendingLaunch;
-      }).catch(() => {
-        if (activeLaunchRef.current !== launch) return;
-        activeLaunchRef.current = null;
-        setRuntime({ pluginId: entry.id, state: 'failed' });
-        setIssue({ kind: 'runtime', message: 'Plugin runtime could not be replaced safely.' });
-      });
     },
     [doc, registry, setIssue, setRuntime, stopRuntime, surface, vm],
   );
@@ -305,7 +357,9 @@ export function PluginPanelProvider({
         clearIssue: () => setIssue(null),
       },
       meta: {
-        isRunning: (id) => runtime?.pluginId === id && ['starting', 'running', 'stopping'].includes(runtime.state),
+        isRunning: (id) =>
+          runtime?.pluginId === id &&
+          ['starting', 'running', 'stopping'].includes(runtime.state),
       },
     }),
     [

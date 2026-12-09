@@ -169,7 +169,9 @@ describe('walker — <use> circular ref', () => {
     </svg>`;
     // Should resolve without hanging; expect the circular use to be reported as broken
     const { skipReport } = await parseSvg(svg);
-    expect(skipReport.skipped.some((s) => s.kind === 'use-broken-ref')).toBe(true);
+    expect(skipReport.skipped.some((s) => s.kind === 'use-broken-ref')).toBe(
+      true,
+    );
   });
 });
 
@@ -177,6 +179,8 @@ describe('walker — skip report', () => {
   it('reports a broken <use> reference', async () => {
     const svg = `<svg viewBox="0 0 100 100"><use href="#missing"/></svg>`;
     const { skipReport } = await parseSvg(svg);
-    expect(skipReport.skipped.some((s) => s.kind === 'use-broken-ref')).toBe(true);
+    expect(skipReport.skipped.some((s) => s.kind === 'use-broken-ref')).toBe(
+      true,
+    );
   });
 });

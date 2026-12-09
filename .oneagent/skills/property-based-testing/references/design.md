@@ -15,6 +15,7 @@ Design features by declaring properties upfront as executable specifications, be
 ### Phase 1: Understand the Feature
 
 Gather:
+
 - **Purpose**: what problem does this solve?
 - **Inputs**: what data does it accept? What makes inputs valid? (TS types already document a lot — read them.)
 - **Outputs**: what does it produce? What guarantees?
@@ -26,16 +27,16 @@ Gather:
 
 Work through these discovery questions:
 
-| Question | Property Type | Example |
-|----------|---------------|---------|
-| Does it have an inverse operation? | Roundtrip | `deserialize(serialize(store)) === store` |
-| Is applying it twice the same as once? | Idempotence | `reorderChildren(p, o); reorderChildren(p, o)` is a no-op |
-| What quantities are preserved? | Invariants | Hierarchy invariants I-H1..I-H7 hold after any op |
-| Is order of arguments irrelevant? | Commutativity | `fc.oneof(a, b) == fc.oneof(b, a)` for sampling (care with shrinking!) |
-| Can operations be regrouped? | Associativity | matrix composition |
-| Is there a neutral element? | Identity | `moveNode(id, id.parentId)` is a no-op (same parent) |
-| Is there an oracle / reference impl? | Oracle | new `findDropTargetFrame` == old `findDropTargetFrame` during a refactor |
-| Can output be easily verified? | Hard/Easy | `isSorted(sort(xs))` |
+| Question                               | Property Type | Example                                                                  |
+| -------------------------------------- | ------------- | ------------------------------------------------------------------------ |
+| Does it have an inverse operation?     | Roundtrip     | `deserialize(serialize(store)) === store`                                |
+| Is applying it twice the same as once? | Idempotence   | `reorderChildren(p, o); reorderChildren(p, o)` is a no-op                |
+| What quantities are preserved?         | Invariants    | Hierarchy invariants I-H1..I-H7 hold after any op                        |
+| Is order of arguments irrelevant?      | Commutativity | `fc.oneof(a, b) == fc.oneof(b, a)` for sampling (care with shrinking!)   |
+| Can operations be regrouped?           | Associativity | matrix composition                                                       |
+| Is there a neutral element?            | Identity      | `moveNode(id, id.parentId)` is a no-op (same parent)                     |
+| Is there an oracle / reference impl?   | Oracle        | new `findDropTargetFrame` == old `findDropTargetFrame` during a refactor |
+| Can output be easily verified?         | Hard/Easy     | `isSorted(sort(xs))`                                                     |
 
 ### Phase 3: Define the Input Domain
 
@@ -66,7 +67,12 @@ export const arbValidRect = fc
       parentId: null,
       components: {
         transform: { x, y, width, height, rotation },
-        appearance: { opacity, visible: true, locked: false, blendMode: 'normal' },
+        appearance: {
+          opacity,
+          visible: true,
+          locked: false,
+          blendMode: 'normal',
+        },
       },
     }),
   );
@@ -104,6 +110,7 @@ Red until the implementation lands — then your property suite guards against r
 ### Phase 5: Iterate on the Design
 
 Properties surface design questions:
+
 - "What if a Token references itself?" → cycle detection
 - "Case-sensitive path resolution?"
 - "Which mode wins when two are active?"
@@ -116,6 +123,7 @@ Raise these early, before implementation. The invariant list in `.../invariants/
 Build from weak to strong:
 
 ### Level 1: No Exception (weakest)
+
 ```ts
 fc.assert(
   fc.property(arbValidInput(), (x) => {
@@ -125,9 +133,11 @@ fc.assert(
 ```
 
 ### Level 2: Type Preservation
+
 Usually checked by the TS compiler — skip this level in a TS codebase.
 
 ### Level 3: Invariants
+
 ```ts
 fc.assert(
   fc.property(arbOpSequence(30), (ops) => {
@@ -139,6 +149,7 @@ fc.assert(
 ```
 
 ### Level 4: Full Specification (strongest)
+
 ```ts
 it('roundtrip: deserialize(serialize(store)) === store', () => {
   fc.assert(
@@ -181,25 +192,27 @@ it('edge: frame with 100 children', () => { /* ... */ });
 
 ## Common Design Questions Surfaced
 
-| Property attempt | Question raised |
-|------------------|-----------------|
-| Roundtrip for `TokenStore` | Are empty expressions (`{ kind: 'expression', expr: '' }`) valid? |
-| Hierarchy invariants | What happens when `moveNode(id, descendantOfId)`? (Cycle — reject.) |
-| ComponentSet integrity | Can a ComponentSet contain a nested ComponentSet? (No — `canAcceptChild` rules.) |
-| Reorder idempotence | Is stable-sort required? (Yes — fractional indices in Yjs.) |
-| Observer pipeline | Does `getRecentChangedNodeIds` survive rAF-tick delay? (That's the whole bug it guards against.) |
+| Property attempt           | Question raised                                                                                  |
+| -------------------------- | ------------------------------------------------------------------------------------------------ |
+| Roundtrip for `TokenStore` | Are empty expressions (`{ kind: 'expression', expr: '' }`) valid?                                |
+| Hierarchy invariants       | What happens when `moveNode(id, descendantOfId)`? (Cycle — reject.)                              |
+| ComponentSet integrity     | Can a ComponentSet contain a nested ComponentSet? (No — `canAcceptChild` rules.)                 |
+| Reorder idempotence        | Is stable-sort required? (Yes — fractional indices in Yjs.)                                      |
+| Observer pipeline          | Does `getRecentChangedNodeIds` survive rAF-tick delay? (That's the whole bug it guards against.) |
 
 ## Red Flags
 
 - **Writing tautological properties**: don't reimplement the function in the test
+
   ```ts
   // BAD — tests nothing
   expect(add(a, b)).toBe(a + b);
 
   // GOOD — algebraic
-  expect(add(a, 0)).toBe(a);               // identity
-  expect(add(a, b)).toBe(add(b, a));       // commutativity
+  expect(add(a, 0)).toBe(a); // identity
+  expect(add(a, b)).toBe(add(b, a)); // commutativity
   ```
+
 - **Starting too strong**: build from no-crash → invariant → roundtrip
 - **Ignoring design questions**: properties that feel awkward to write often reveal design gaps — surface them
 - **Overly complex arbitraries**: if the arbitrary is 50 lines, the domain model may need simplification

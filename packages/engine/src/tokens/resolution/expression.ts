@@ -58,7 +58,8 @@ export function evaluateExpression(
     }
 
     const result = parsed.evaluate(variables) as unknown;
-    if (typeof result !== 'number' || !Number.isFinite(result)) return undefined;
+    if (typeof result !== 'number' || !Number.isFinite(result))
+      return undefined;
     return result;
   } catch {
     return undefined;

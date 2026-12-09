@@ -1,23 +1,23 @@
-import assert from "node:assert/strict";
-import test from "node:test";
+import assert from 'node:assert/strict';
+import test from 'node:test';
 
 import {
   parseWdioSpecPlan,
   serializeWdioSpecPlan,
-} from "../../config/wdioSpecPlan.ts";
-import { e2eSpec, type WdioSuiteSpecs } from "../../config/suites.ts";
+} from '../../config/wdioSpecPlan.ts';
+import { e2eSpec, type WdioSuiteSpecs } from '../../config/suites.ts';
 import {
   MACOS_EMBEDDED_PROFILE,
   MACOS_MAC2_PROFILE,
   WEB_CHROMIUM_PROFILE,
-} from "../../harness/core/runtime/automationProfile.ts";
-import { MACOS_TARGET, WEB_TARGET } from "../../harness/core/runtime/target.ts";
+} from '../../harness/core/runtime/automationProfile.ts';
+import { MACOS_TARGET, WEB_TARGET } from '../../harness/core/runtime/target.ts';
 
-const ordinarySpec = e2eSpec("specs/editor/creation/create-frame.e2e.ts");
-const nativeGate = e2eSpec("specs/editor/creation/native-pointer.gate.e2e.ts");
+const ordinarySpec = e2eSpec('specs/editor/creation/create-frame.e2e.ts');
+const nativeGate = e2eSpec('specs/editor/creation/native-pointer.gate.e2e.ts');
 const validSpecs: WdioSuiteSpecs = [[ordinarySpec]];
 
-test("an exact WDIO spec plan round-trips without changing grouping", () => {
+test('an exact WDIO spec plan round-trips without changing grouping', () => {
   const serialized = serializeWdioSpecPlan({
     target: WEB_TARGET,
     automationProfile: WEB_CHROMIUM_PROFILE,
@@ -33,7 +33,7 @@ test("an exact WDIO spec plan round-trips without changing grouping", () => {
   );
 });
 
-test("a WDIO spec plan is bound to exactly one target and automation profile", () => {
+test('a WDIO spec plan is bound to exactly one target and automation profile', () => {
   const serialized = serializeWdioSpecPlan({
     target: MACOS_TARGET,
     automationProfile: MACOS_EMBEDDED_PROFILE,
@@ -58,15 +58,15 @@ test("a WDIO spec plan is bound to exactly one target and automation profile", (
   );
 });
 
-test("the plan rejects malformed envelopes and unknown specs", () => {
+test('the plan rejects malformed envelopes and unknown specs', () => {
   for (const serialized of [
-    "not-json",
+    'not-json',
     JSON.stringify({ version: 1 }),
     JSON.stringify({
       version: 1,
       targetId: WEB_TARGET.id,
       automationProfileId: WEB_CHROMIUM_PROFILE.id,
-      specs: [[e2eSpec("specs/editor/missing.e2e.ts")]],
+      specs: [[e2eSpec('specs/editor/missing.e2e.ts')]],
     }),
   ]) {
     assert.throws(
@@ -80,7 +80,7 @@ test("the plan rejects malformed envelopes and unknown specs", () => {
   }
 });
 
-test("the plan requires exactly one non-empty resettable group", () => {
+test('the plan requires exactly one non-empty resettable group', () => {
   for (const specs of [
     [],
     [[]],
@@ -106,7 +106,7 @@ test("the plan requires exactly one non-empty resettable group", () => {
   }
 });
 
-test("a plan cannot assign a spec to an ineligible automation profile", () => {
+test('a plan cannot assign a spec to an ineligible automation profile', () => {
   const serialized = JSON.stringify({
     version: 1,
     targetId: MACOS_TARGET.id,

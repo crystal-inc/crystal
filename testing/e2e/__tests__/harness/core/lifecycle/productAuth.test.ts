@@ -57,7 +57,10 @@ const signedIn = (id: number, state: 'running' | 'succeeded') =>
 
 test('only a request newer than the one seen before activation is an answer', () => {
   // A session that was already there, from an earlier request, says nothing about this one.
-  assert.equal(settledE2EAuthRequest(signedIn(3, 'succeeded'), 'sign-in', 3), null);
+  assert.equal(
+    settledE2EAuthRequest(signedIn(3, 'succeeded'), 'sign-in', 3),
+    null,
+  );
   assert.equal(
     settledE2EAuthRequest(
       { session: 'unauthenticated', request: null },
@@ -66,7 +69,10 @@ test('only a request newer than the one seen before activation is an answer', ()
     ),
     null,
   );
-  assert.equal(settledE2EAuthRequest(signedIn(4, 'running'), 'sign-in', 3), null);
+  assert.equal(
+    settledE2EAuthRequest(signedIn(4, 'running'), 'sign-in', 3),
+    null,
+  );
   assert.deepEqual(
     settledE2EAuthRequest(signedIn(4, 'succeeded'), 'sign-in', 3),
     signedIn(4, 'succeeded'),

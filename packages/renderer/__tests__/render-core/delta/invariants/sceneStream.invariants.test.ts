@@ -139,10 +139,9 @@ describe('scene streaming', () => {
     30_000,
   );
 
-  it.prop(
-    [forestArb, fc.nat(), fc.nat(), fc.integer({ min: 1, max: 4 })],
-    { numRuns: 100 },
-  )(
+  it.prop([forestArb, fc.nat(), fc.nat(), fc.integer({ min: 1, max: 4 })], {
+    numRuns: 100,
+  })(
     'the first bulk holds every component set, whole, and the way to it',
     (forest, hostPick, focusPick, nodesPerFrame) => {
       const graph = buildGraphFromForestV2(forest);

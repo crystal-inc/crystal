@@ -2,7 +2,10 @@ export type DeepPartial<T> = {
   [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K];
 };
 
-export function deepAssign<T extends object>(target: T, source: DeepPartial<T>): T {
+export function deepAssign<T extends object>(
+  target: T,
+  source: DeepPartial<T>,
+): T {
   for (const key of Object.keys(source) as (keyof T)[]) {
     const sv = source[key];
     if (sv === undefined) continue;
@@ -17,6 +20,10 @@ export function deepAssign<T extends object>(target: T, source: DeepPartial<T>):
 }
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
-  return typeof v === 'object' && v !== null && !Array.isArray(v)
-    && Object.getPrototypeOf(v) === Object.prototype;
+  return (
+    typeof v === 'object' &&
+    v !== null &&
+    !Array.isArray(v) &&
+    Object.getPrototypeOf(v) === Object.prototype
+  );
 }

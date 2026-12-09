@@ -14,7 +14,8 @@ import * as anchors from '@/features/comments/core/anchors';
 
 // The surface places every pin through this once per render.
 vi.mock('@/features/comments/core/anchors', async (actual) => {
-  const module = await actual<typeof import('@/features/comments/core/anchors')>();
+  const module =
+    await actual<typeof import('@/features/comments/core/anchors')>();
   return { ...module, anchorWorldPoint: vi.fn(module.anchorWorldPoint) };
 });
 const placements = vi.mocked(anchors.anchorWorldPoint);
@@ -60,7 +61,10 @@ it('re-places pins for a change to their anchors, not for every scene write', as
     id: 'parent',
   });
   graph.addNode(
-    { ...createTestNode('rect', { transform: { x: 10, y: 10 } }), id: 'anchored' },
+    {
+      ...createTestNode('rect', { transform: { x: 10, y: 10 } }),
+      id: 'anchored',
+    },
     'parent',
   );
   graph.addNode({ ...createTestNode('rect'), id: 'elsewhere' });

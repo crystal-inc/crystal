@@ -25,8 +25,17 @@ describe('a page role in .crystal', () => {
     expect(print(parsed.doc)).toBe(TEXT);
     const empty = emptyDocument();
     const patch = diff(empty, parsed.doc);
-    expect(patch).toContainEqual(expect.objectContaining({ op: 'page', action: 'add', id: 'lib', role: 'library' }));
-    expect(documentEquals(applyPatchToModel(empty, patch), parsed.doc)).toBe(true);
+    expect(patch).toContainEqual(
+      expect.objectContaining({
+        op: 'page',
+        action: 'add',
+        id: 'lib',
+        role: 'library',
+      }),
+    );
+    expect(documentEquals(applyPatchToModel(empty, patch), parsed.doc)).toBe(
+      true,
+    );
   });
 
   it('reads a role it does not know as an ordinary page, as a newer file may carry one', () => {
@@ -34,7 +43,10 @@ describe('a page role in .crystal', () => {
     for (const mode of ['strict', 'lenient'] as const) {
       const parsed = parse(text, { mode });
       expect(parsed.ok).toBe(true);
-      expect(parsed.doc.pages[1]).toEqual({ id: 'lib', name: 'Library components' });
+      expect(parsed.doc.pages[1]).toEqual({
+        id: 'lib',
+        name: 'Library components',
+      });
       expect(parsed.diagnostics).toEqual([]);
     }
   });
@@ -52,19 +64,42 @@ describe('a page role in .crystal', () => {
     expect(documentEquals(reread.doc, parsed.doc)).toBe(true);
   });
 
-  it('brings an instance\'s library component into a window as a component set, with no page around it', () => {
-    const frame = (id: string, pageId: string, parentId: string | null, extra: Record<string, unknown> = {}): CrystalNode => ({
-      id, type: 'frame', pageId, parentId, attrs: { name: id, x: 0, y: 0, w: 10, h: 10, ...extra }, text: null,
+  it("brings an instance's library component into a window as a component set, with no page around it", () => {
+    const frame = (
+      id: string,
+      pageId: string,
+      parentId: string | null,
+      extra: Record<string, unknown> = {},
+    ): CrystalNode => ({
+      id,
+      type: 'frame',
+      pageId,
+      parentId,
+      attrs: { name: id, x: 0, y: 0, w: 10, h: 10, ...extra },
+      text: null,
     });
     let doc: CrystalDocument = {
       ...blank(),
-      pages: [{ id: 'home', name: 'Home' }, { id: 'lib', name: 'Library components', role: 'library' }],
+      pages: [
+        { id: 'home', name: 'Home' },
+        { id: 'lib', name: 'Library components', role: 'library' },
+      ],
     };
-    doc = withNode(doc, frame('card', 'home', null, { of: 'btnV', ofSet: 'btnSet' }));
-    doc = withNode(doc, frame('btnSet', 'lib', null, { axes: [], defaultVariant: 'btnV' }));
+    doc = withNode(
+      doc,
+      frame('card', 'home', null, { of: 'btnV', ofSet: 'btnSet' }),
+    );
+    doc = withNode(
+      doc,
+      frame('btnSet', 'lib', null, { axes: [], defaultVariant: 'btnV' }),
+    );
     doc = withNode(doc, frame('btnV', 'lib', 'btnSet', { variant: {} }));
 
-    const { text, includedIds } = readWindow(doc, { pageId: 'home', focusIds: ['card'], maxChars: 10_000 });
+    const { text, includedIds } = readWindow(doc, {
+      pageId: 'home',
+      focusIds: ['card'],
+      maxChars: 10_000,
+    });
 
     expect(includedIds.has('btnSet')).toBe(true);
     expect(text).toMatch(/<Components id="lib">\n\s+<ComponentSet id="btnSet"/);

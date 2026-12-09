@@ -7,7 +7,14 @@ import { createDocumentImageStores } from '@/features/document-images/documentIm
 const bytes = new Uint8Array([137, 80, 78, 71, 4, 5, 6]);
 const key = computeImageHash(bytes);
 
-function stores(options: { indexedDB?: IDBFactory; accountId?: string; memoryBytes?: number; remote?: Map<string, Uint8Array> } = {}) {
+function stores(
+  options: {
+    indexedDB?: IDBFactory;
+    accountId?: string;
+    memoryBytes?: number;
+    remote?: Map<string, Uint8Array>;
+  } = {},
+) {
   const indexedDB = options.indexedDB ?? new IDBFactory();
   const requests: { url: string; headers: Record<string, string> }[] = [];
   const enqueue = vi.fn(async () => undefined);
@@ -15,12 +22,19 @@ function stores(options: { indexedDB?: IDBFactory; accountId?: string; memoryByt
   const created = createDocumentImageStores({
     baseUrl: 'https://api.test',
     fetch: async (url, init) => {
-      requests.push({ url: String(url), headers: (init?.headers ?? {}) as Record<string, string> });
+      requests.push({
+        url: String(url),
+        headers: (init?.headers ?? {}) as Record<string, string>,
+      });
       const found = remote.get(String(url).split('/').at(-1)!);
       return found ? new Response(found) : new Response(null, { status: 404 });
     },
-    originHeaders: (workspaceId): Record<string, string> => (workspaceId === 'shared' ? { 'x-crystal-resource-link': 'link-1' } : {}),
-    cache: openDocumentImageCache({ accountId: options.accountId ?? 'a', indexedDB }),
+    originHeaders: (workspaceId): Record<string, string> =>
+      workspaceId === 'shared' ? { 'x-crystal-resource-link': 'link-1' } : {},
+    cache: openDocumentImageCache({
+      accountId: options.accountId ?? 'a',
+      indexedDB,
+    }),
     enqueue,
     memoryBytes: options.memoryBytes,
   });
@@ -39,7 +53,10 @@ describe('document image stores', () => {
     const { provider, requests } = stores({ remote: new Map([[key, bytes]]) });
     expect(await provider('shared')!.load(key)).toEqual(bytes);
     expect(requests).toEqual([
-      { url: `https://api.test/rpc/documents/shared/images/${key}`, headers: { 'x-crystal-resource-link': 'link-1' } },
+      {
+        url: `https://api.test/rpc/documents/shared/images/${key}`,
+        headers: { 'x-crystal-resource-link': 'link-1' },
+      },
     ]);
     expect(provider('shared')!.peek(key)).toEqual(bytes);
   });
@@ -49,7 +66,12 @@ describe('document image stores', () => {
     const first = stores({ indexedDB });
     first.provider('w')!.put(key, bytes);
     await vi.waitFor(async () =>
-      expect(await openDocumentImageCache({ accountId: 'a', indexedDB }).read('w', key)).toEqual(bytes),
+      expect(
+        await openDocumentImageCache({ accountId: 'a', indexedDB }).read(
+          'w',
+          key,
+        ),
+      ).toEqual(bytes),
     );
     first.dispose();
     const again = stores({ indexedDB });

@@ -59,9 +59,9 @@ const PARENT = box({ width: 200, height: 140 });
 
 describe('transformBoxesCoincide — the boxes are the same rectangle', () => {
   it('accepts a child placed exactly on its parent', () => {
-    expect(transformBoxesCoincide(box({ width: 200, height: 140 }), PARENT)).toBe(
-      true,
-    );
+    expect(
+      transformBoxesCoincide(box({ width: 200, height: 140 }), PARENT),
+    ).toBe(true);
   });
 
   it('accepts a coinciding pair that a shared ancestor carries elsewhere', () => {
@@ -91,7 +91,11 @@ describe('transformBoxesCoincide — the boxes are the same rectangle', () => {
       ['rounded by an import', { width: 199.98, height: 140.01 }, true],
       ['a fraction under', { width: 200, height: 139.6 }, true],
       ['a fraction over', { width: 200.4, height: 140 }, true],
-      ['nudged off its origin', { x: 0.3, y: -0.2, width: 200, height: 140 }, true],
+      [
+        'nudged off its origin',
+        { x: 0.3, y: -0.2, width: 200, height: 140 },
+        true,
+      ],
       ['one pixel short in height', { width: 200, height: 139 }, false],
       ['one pixel short in width', { width: 199, height: 140 }, false],
       ['just past the slack', { width: 200, height: 139.4 }, false],
@@ -102,7 +106,9 @@ describe('transformBoxesCoincide — the boxes are the same rectangle', () => {
       ['sheared', { width: 200, height: 140, skew: 5 }, false],
       ['mirrored', { width: 200, height: 140, flipHorizontal: true }, false],
     ] as const) {
-      expect.soft(transformBoxesCoincide(box(spec), PARENT), label).toBe(expected);
+      expect
+        .soft(transformBoxesCoincide(box(spec), PARENT), label)
+        .toBe(expected);
     }
   });
 });
@@ -132,21 +138,31 @@ describe('transformBoxesCoincide — degenerate geometry fails closed', () => {
   it('fails closed independently for non-finite or empty dimensions in either role', () => {
     for (const [label, affected, spec] of [
       ['NaN width', 'child', { width: Number.NaN, height: 140 }],
-      ['infinite height', 'child', { width: 200, height: Number.POSITIVE_INFINITY }],
+      [
+        'infinite height',
+        'child',
+        { width: 200, height: Number.POSITIVE_INFINITY },
+      ],
       ['NaN width', 'parent', { width: Number.NaN, height: 140 }],
       ['zero height', 'parent', { width: 200, height: 0 }],
     ] as const) {
       const failed = box(spec);
       const child = affected === 'child' ? failed : PARENT;
       const parent = affected === 'parent' ? failed : PARENT;
-      expect.soft(transformBoxesCoincide(child, parent), `${affected}: ${label}`).toBe(false);
+      expect
+        .soft(transformBoxesCoincide(child, parent), `${affected}: ${label}`)
+        .toBe(false);
     }
   });
 
   it('refuses a child carried by a non-finite affine', () => {
     expect(
       transformBoxesCoincide(
-        { worldAffine: translateAffine(Number.NaN, 0), width: 200, height: 140 },
+        {
+          worldAffine: translateAffine(Number.NaN, 0),
+          width: 200,
+          height: 140,
+        },
         PARENT,
       ),
     ).toBe(false);
@@ -164,7 +180,10 @@ describe('transformBoxesCoincide — degenerate geometry fails closed', () => {
 
   it('refuses two boxes that are both degenerate rather than calling them equal', () => {
     expect(
-      transformBoxesCoincide(box({ width: 0, height: 0 }), box({ width: 0, height: 0 })),
+      transformBoxesCoincide(
+        box({ width: 0, height: 0 }),
+        box({ width: 0, height: 0 }),
+      ),
     ).toBe(false);
   });
 });

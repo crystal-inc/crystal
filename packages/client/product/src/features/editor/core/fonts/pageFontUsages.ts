@@ -81,8 +81,8 @@ function isUsageList(value: unknown): value is readonly UsedFontUsage[] {
         typeof (usage as UsedFontUsage).weight === 'number' &&
         typeof (usage as UsedFontUsage).italic === 'boolean' &&
         Array.isArray((usage as UsedFontUsage).codepoints) &&
-        (usage as UsedFontUsage).codepoints.every(
-          (codepoint) => Number.isInteger(codepoint),
+        (usage as UsedFontUsage).codepoints.every((codepoint) =>
+          Number.isInteger(codepoint),
         ),
     )
   );

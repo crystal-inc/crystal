@@ -71,7 +71,13 @@ describe('program effect items', () => {
     node({
       effects: {
         effects: [
-          { type: 'program', programId: 'p', inputs: {}, visible: true, referenceId: 'fx' },
+          {
+            type: 'program',
+            programId: 'p',
+            inputs: {},
+            visible: true,
+            referenceId: 'fx',
+          },
         ],
       },
     });
@@ -85,9 +91,18 @@ describe('program effect items', () => {
 
   it('supports only visible on a program effect, not built-in fields', () => {
     const targets = [{ target: realTarget, node: programEffectNode() }];
-    expect(resolvePropertyAvailability({ property: field('radius'), targets }).supported).toBe(false);
-    expect(resolvePropertyAvailability({ property: field('color'), targets }).supported).toBe(false);
-    expect(resolvePropertyAvailability({ property: field('visible'), targets }).supported).toBe(true);
+    expect(
+      resolvePropertyAvailability({ property: field('radius'), targets })
+        .supported,
+    ).toBe(false);
+    expect(
+      resolvePropertyAvailability({ property: field('color'), targets })
+        .supported,
+    ).toBe(false);
+    expect(
+      resolvePropertyAvailability({ property: field('visible'), targets })
+        .supported,
+    ).toBe(true);
   });
 });
 

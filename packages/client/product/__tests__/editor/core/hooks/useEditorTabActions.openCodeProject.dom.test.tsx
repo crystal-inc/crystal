@@ -61,9 +61,12 @@ vi.mock('@/features/editor/core/workspace/WorkspaceDocContext', () => ({
 vi.mock('@/features/editor/core/engine/currentDoc', () => ({
   getCurrentDoc: () => mock.doc,
 }));
-vi.mock('@/features/editor/core/code-projects/mutations/useWorkspaceProjects', () => ({
-  useWorkspaceProjects: () => ({}),
-}));
+vi.mock(
+  '@/features/editor/core/code-projects/mutations/useWorkspaceProjects',
+  () => ({
+    useWorkspaceProjects: () => ({}),
+  }),
+);
 vi.mock('@/features/auth/core/authServices', () => ({
   useOptionalAuthServices: () => null,
 }));

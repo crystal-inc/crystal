@@ -333,7 +333,12 @@ function windowCandidates(
       const size = display.containerLabelFontSizePx;
       const pill = display.containerLabelStyle === 'pill';
       const padX = pill ? 2 * SECTION_LABEL_PILL_PAD_X_PX : 0;
-      const name = fitLabelToEdge(label.node.name, size, edgeLengthPx - padX, inputs.measure);
+      const name = fitLabelToEdge(
+        label.node.name,
+        size,
+        edgeLengthPx - padX,
+        inputs.measure,
+      );
       if (!name) continue;
       const measured = inputs.measure(name, size);
       const { aabb } = boxLabelBounds(screen, {

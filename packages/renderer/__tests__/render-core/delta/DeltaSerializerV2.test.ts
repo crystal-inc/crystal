@@ -456,7 +456,9 @@ describe('DeltaSerializerV2', () => {
 
     g.addNode(b, frame.id);
     const appended = readRecords(new DataView(s.serializeIncremental()));
-    expect(appended.filter((record) => record.op === OPS.REORDER)).toHaveLength(0);
+    expect(appended.filter((record) => record.op === OPS.REORDER)).toHaveLength(
+      0,
+    );
 
     // Insert mid-list: the mirror's upsert APPENDS, so [a, b, c] is what it
     // would predictably hold — the true order [a, c, b] needs a REORDER.
@@ -489,10 +491,14 @@ describe('DeltaSerializerV2', () => {
 
     g.reorderChildren(frame.id, [c.id, a.id, b.id]);
     const reorderedView = new DataView(s.serializeIncremental());
-    const explicit = readRecords(reorderedView).filter((record) => record.op === OPS.REORDER);
+    const explicit = readRecords(reorderedView).filter(
+      (record) => record.op === OPS.REORDER,
+    );
     expect(explicit).toHaveLength(1);
     const reorder = recordAt(explicit, 0);
-    expect(reorderedView.getUint32(reorder.bodyOff, true)).toBe(s.internedId(frame.id));
+    expect(reorderedView.getUint32(reorder.bodyOff, true)).toBe(
+      s.internedId(frame.id),
+    );
     expect(reorderedView.getUint32(reorder.bodyOff + 4, true)).toBe(3);
     expect(reorder.bodyLen).toBe(8 + 4 * 3);
     expect([
@@ -581,7 +587,9 @@ describe('DeltaSerializerV2', () => {
     applyDeltaV2ToPool(pool, serializer.serializeBulk());
 
     const decoded = pool.get(serializer.internedId(text.id)!);
-    expect(decoded?.text?.paragraphs[0]?.spans[0]?.fills).toMatchObject([{ paint: { rgba: 0xff0000ff }, visible: true, opacity: 1 }]);
+    expect(decoded?.text?.paragraphs[0]?.spans[0]?.fills).toMatchObject([
+      { paint: { rgba: 0xff0000ff }, visible: true, opacity: 1 },
+    ]);
   });
 
   it('keeps range Fill overrides', () => {
@@ -600,7 +608,12 @@ describe('DeltaSerializerV2', () => {
             runs: [
               {
                 text: 'Text',
-                marks: [{ type: 'fills', attrs: { value: [solidFill({ r: 0, g: 0, b: 1, a: 1 })] } }],
+                marks: [
+                  {
+                    type: 'fills',
+                    attrs: { value: [solidFill({ r: 0, g: 0, b: 1, a: 1 })] },
+                  },
+                ],
               },
             ],
           },
@@ -614,7 +627,9 @@ describe('DeltaSerializerV2', () => {
     applyDeltaV2ToPool(pool, serializer.serializeBulk());
 
     const decoded = pool.get(serializer.internedId(text.id)!);
-    expect(decoded?.text?.paragraphs[0]?.spans[0]?.fills).toMatchObject([{ paint: { rgba: 0x0000ffff } }]);
+    expect(decoded?.text?.paragraphs[0]?.spans[0]?.fills).toMatchObject([
+      { paint: { rgba: 0x0000ffff } },
+    ]);
   });
 
   it('preserves every Fill layer with independent visibility and opacity', () => {
@@ -644,7 +659,10 @@ describe('DeltaSerializerV2', () => {
     applyDeltaV2ToPool(pool, serializer.serializeBulk());
 
     const decoded = pool.get(serializer.internedId(text.id)!);
-    expect(decoded?.text?.paragraphs[0]?.spans[0]?.fills).toMatchObject([{ visible: false, paint: { rgba: 0xff0000ff } }, { visible: true, opacity: 0.5, paint: { rgba: 0x00ff0080 } }]);
+    expect(decoded?.text?.paragraphs[0]?.spans[0]?.fills).toMatchObject([
+      { visible: false, paint: { rgba: 0xff0000ff } },
+      { visible: true, opacity: 0.5, paint: { rgba: 0x00ff0080 } },
+    ]);
   });
 
   it.each(['preview', 'committed'] as const)(
@@ -673,7 +691,9 @@ describe('DeltaSerializerV2', () => {
       const view = new DataView(delta);
       const emitted = readRecords(view)
         .filter((record) => record.op === OPS.UPSERT)
-        .map((record) => view.getUint32(record.bodyOff + CORE_OFFSETS.id, true));
+        .map((record) =>
+          view.getUint32(record.bodyOff + CORE_OFFSETS.id, true),
+        );
       expect(emitted).toEqual(ids);
     },
   );

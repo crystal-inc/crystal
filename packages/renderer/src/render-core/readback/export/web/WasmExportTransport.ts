@@ -32,7 +32,15 @@ export interface RenderCoreExportExports {
     timeS: number,
   ): number;
   /** Optional on older modules; selection export fails explicitly when unavailable. */
-  _export_selection?(idsPtr: number, idsLen: number, scale: number, format: number, quality: number, contentsOnly: number, textWorkingBytes: number): number;
+  _export_selection?(
+    idsPtr: number,
+    idsLen: number,
+    scale: number,
+    format: number,
+    quality: number,
+    contentsOnly: number,
+    textWorkingBytes: number,
+  ): number;
   _malloc?(bytes: number): number;
   _free?(ptr: number): void;
   _export_region(
@@ -84,11 +92,7 @@ interface PendingRequest {
 }
 
 function unsignedWasmRequestId(rawId: number): number | null {
-  if (
-    !Number.isInteger(rawId) ||
-    rawId < -0x80000000 ||
-    rawId > 0xffffffff
-  ) {
+  if (!Number.isInteger(rawId) || rawId < -0x80000000 || rawId > 0xffffffff) {
     return null;
   }
   return rawId >>> 0;
@@ -109,23 +113,31 @@ export class WasmExportTransport implements ExportTransport {
   }
 
   submit(request: ExportRequest): ExportTicket {
-    if (this.disposed) throw new Error('render-core export transport is disposed');
+    if (this.disposed)
+      throw new Error('render-core export transport is disposed');
     if (request.kind === 'pdf') return this.submitPdf(request);
 
-    const id = request.kind === 'node'
-      ? this.submitNode(request)
-      : request.kind === 'selection'
-      ? this.submitSelection(request)
-      : this.submitRegion(request);
+    const id =
+      request.kind === 'node'
+        ? this.submitNode(request)
+        : request.kind === 'selection'
+          ? this.submitSelection(request)
+          : this.submitRegion(request);
     if (!Number.isSafeInteger(id) || id < 0 || this.pending.has(id)) {
-      throw new Error(`render-core returned an invalid export request id (${id})`);
+      throw new Error(
+        `render-core returned an invalid export request id (${id})`,
+      );
     }
 
     let resolve!: (outcome: TransportOutcome) => void;
     const result = new Promise<TransportOutcome>((next) => {
       resolve = next;
     });
-    const pending: PendingRequest = { resolve, kind: 'raster', cancelSent: false };
+    const pending: PendingRequest = {
+      resolve,
+      kind: 'raster',
+      cancelSent: false,
+    };
     this.pending.set(id, pending);
     this.schedulePump();
 
@@ -144,45 +156,104 @@ export class WasmExportTransport implements ExportTransport {
     };
   }
 
-  private submitNode(request: Extract<ExportRequest, { kind: 'node' }>): number {
+  private submitNode(
+    request: Extract<ExportRequest, { kind: 'node' }>,
+  ): number {
     const { nodeId, scale, format, quality } = request;
     const contentsOnly = request.contentsOnly ? 1 : 0;
     // The editor's exports keep render-core's default text budget (0).
     if (request.timeS === undefined && format !== EXPORT_FORMAT_CODE.rgba)
-      return this.mod._export_node(nodeId, scale, format, quality, contentsOnly, 0);
+      return this.mod._export_node(
+        nodeId,
+        scale,
+        format,
+        quality,
+        contentsOnly,
+        0,
+      );
     if (typeof this.mod._export_node_at !== 'function')
       throw new Error('render-core timed export is unavailable');
-    return this.mod._export_node_at(nodeId, scale, format, quality, contentsOnly, 0, request.timeS ?? 0);
+    return this.mod._export_node_at(
+      nodeId,
+      scale,
+      format,
+      quality,
+      contentsOnly,
+      0,
+      request.timeS ?? 0,
+    );
   }
 
-  private submitRegion(request: Extract<ExportRequest, { kind: 'region' }>): number {
+  private submitRegion(
+    request: Extract<ExportRequest, { kind: 'region' }>,
+  ): number {
     const { viewportX, viewportY, scale, width, height, dpr } = request;
     const textWorkingBytes = request.textWorkingBytes ?? 0;
     if (request.format === 'png') {
       if (typeof this.mod._export_region_png !== 'function')
         throw new Error('render-core transparent region export is unavailable');
-      return this.mod._export_region_png(viewportX, viewportY, scale, width, height, dpr, textWorkingBytes);
+      return this.mod._export_region_png(
+        viewportX,
+        viewportY,
+        scale,
+        width,
+        height,
+        dpr,
+        textWorkingBytes,
+      );
     }
     if (typeof this.mod._export_region !== 'function')
       throw new Error('render-core region export is unavailable');
-    return this.mod._export_region(viewportX, viewportY, scale, width, height, dpr, request.background, textWorkingBytes);
+    return this.mod._export_region(
+      viewportX,
+      viewportY,
+      scale,
+      width,
+      height,
+      dpr,
+      request.background,
+      textWorkingBytes,
+    );
   }
 
-  private submitSelection(request: Extract<ExportRequest, { kind: 'selection' }>): number {
+  private submitSelection(
+    request: Extract<ExportRequest, { kind: 'selection' }>,
+  ): number {
     const mod = this.mod;
     if (!mod._export_selection || !mod._malloc || !mod._free)
       throw new Error('render-core selection export is unavailable');
-    if (request.nodeIds.length === 0 || request.nodeIds.length > 32
-      || request.nodeIds.some((id) => !Number.isInteger(id) || id < 0 || id > 0xffffffff))
+    if (
+      request.nodeIds.length === 0 ||
+      request.nodeIds.length > 32 ||
+      request.nodeIds.some(
+        (id) => !Number.isInteger(id) || id < 0 || id > 0xffffffff,
+      )
+    )
       throw new Error('invalid render-core selection roots');
     const byteLength = request.nodeIds.length * 4;
     const ptr = mod._malloc(byteLength);
-    if (!Number.isSafeInteger(ptr) || ptr <= 0) throw new Error('render-core selection allocation failed');
+    if (!Number.isSafeInteger(ptr) || ptr <= 0)
+      throw new Error('render-core selection allocation failed');
     try {
-      if (ptr + byteLength > mod.HEAPU8.byteLength) throw new Error('render-core selection allocation exceeds heap');
-      const view = new DataView(mod.HEAPU8.buffer, mod.HEAPU8.byteOffset + ptr, byteLength);
-      request.nodeIds.forEach((id, index) => view.setUint32(index * 4, id, true));
-      return mod._export_selection(ptr, request.nodeIds.length, request.scale, request.format, request.quality, request.contentsOnly ? 1 : 0, 0);
+      if (ptr + byteLength > mod.HEAPU8.byteLength)
+        throw new Error('render-core selection allocation exceeds heap');
+      const view = new DataView(
+        mod.HEAPU8.buffer,
+        mod.HEAPU8.byteOffset + ptr,
+        byteLength,
+      );
+      request.nodeIds.forEach((id, index) =>
+        view.setUint32(index * 4, id, true),
+      );
+      return mod._export_selection(
+        ptr,
+        request.nodeIds.length,
+        request.scale,
+        request.format,
+        request.quality,
+        request.contentsOnly ? 1 : 0,
+        0,
+      );
     } finally {
       mod._free(ptr);
     }
@@ -226,14 +297,18 @@ export class WasmExportTransport implements ExportTransport {
     }
   }
 
-  private submitPdf(request: Extract<ExportRequest, { kind: 'pdf' }>): ExportTicket {
+  private submitPdf(
+    request: Extract<ExportRequest, { kind: 'pdf' }>,
+  ): ExportTicket {
     const rawId = this.mod._export_node_pdf_begin(
       request.nodeId,
       request.contentsOnly ? 1 : 0,
     );
     const id = unsignedWasmRequestId(rawId);
     if (id === null || this.pending.has(id)) {
-      throw new Error(`render-core returned an invalid PDF export request id (${rawId})`);
+      throw new Error(
+        `render-core returned an invalid PDF export request id (${rawId})`,
+      );
     }
     let resolve!: (outcome: TransportOutcome) => void;
     const result = new Promise<TransportOutcome>((next) => {
@@ -254,14 +329,16 @@ export class WasmExportTransport implements ExportTransport {
   }
 
   private schedulePump(): void {
-    if (!this.disposed && this.pending.size > 0) this.scheduler.schedule(this.pump);
+    if (!this.disposed && this.pending.size > 0)
+      this.scheduler.schedule(this.pump);
   }
 
   private readonly pump = (): void => {
     if (this.disposed || this.pending.size === 0) return;
     try {
       this.mod._export_step();
-      for (const [id, pending] of [...this.pending]) this.settleFromStatus(id, pending);
+      for (const [id, pending] of [...this.pending])
+        this.settleFromStatus(id, pending);
       this.schedulePump();
     } catch (error) {
       for (const [id, pending] of [...this.pending]) {
@@ -284,18 +361,34 @@ export class WasmExportTransport implements ExportTransport {
         const len = this.mod._export_take_len();
         const bytes = copyWasmExportBuffer(this.mod, ptr, len);
         const geometryPtr = this.mod._export_take_geometry();
-        const geometryBytes = geometryPtr === 0 ? null : copyWasmExportBuffer(this.mod, geometryPtr, 16);
+        const geometryBytes =
+          geometryPtr === 0
+            ? null
+            : copyWasmExportBuffer(this.mod, geometryPtr, 16);
         if (geometryPtr !== 0 && geometryBytes === null)
-          throw new Error('render-core produced an invalid export geometry pointer');
-        const geometry = geometryBytes ? decodeRasterExportGeometry(geometryBytes) : undefined;
+          throw new Error(
+            'render-core produced an invalid export geometry pointer',
+          );
+        const geometry = geometryBytes
+          ? decodeRasterExportGeometry(geometryBytes)
+          : undefined;
         // The legacy-named getters describe the immediately preceding raster or PDF take.
         const reportJson = this.readReport();
         this.settle(
           id,
           pending,
           bytes
-            ? { kind: 'completed', bytes, ...(geometry ? { geometry } : {}), ...(reportJson && reportJson !== '[]' ? { reportJson } : {}) }
-            : { kind: 'failed', detail: 'render-core produced an empty buffer or invalid pointer' },
+            ? {
+                kind: 'completed',
+                bytes,
+                ...(geometry ? { geometry } : {}),
+                ...(reportJson && reportJson !== '[]' ? { reportJson } : {}),
+              }
+            : {
+                kind: 'failed',
+                detail:
+                  'render-core produced an empty buffer or invalid pointer',
+              },
         );
         return;
       }
@@ -320,26 +413,45 @@ export class WasmExportTransport implements ExportTransport {
     const terminal = decodePdfTerminalStatus(code);
     if (terminal.kind === 'completed') {
       const ptr = this.mod._export_node_pdf_take(id);
-      const bytes = copyWasmExportBuffer(this.mod, ptr, this.mod._export_node_pdf_len());
+      const bytes = copyWasmExportBuffer(
+        this.mod,
+        ptr,
+        this.mod._export_node_pdf_len(),
+      );
       const reportJson = this.readReport();
       this.settle(
         id,
         pending,
         bytes
           ? { kind: 'completed', bytes, reportJson }
-          : { kind: 'failed', detail: 'render-core produced an empty PDF buffer' },
+          : {
+              kind: 'failed',
+              detail: 'render-core produced an empty PDF buffer',
+            },
       );
       return;
     }
     if (terminal.kind === 'error') {
       this.mod._export_node_pdf_take(id);
-      this.settle(id, pending, { ...terminal.outcome, reportJson: this.readReport() });
+      this.settle(id, pending, {
+        ...terminal.outcome,
+        reportJson: this.readReport(),
+      });
       return;
     }
-    this.failAccepted(id, pending, 'PDF status', new Error('render-core lost the PDF export'));
+    this.failAccepted(
+      id,
+      pending,
+      'PDF status',
+      new Error('render-core lost the PDF export'),
+    );
   }
 
-  private settle(id: number, pending: PendingRequest, outcome: TransportOutcome): void {
+  private settle(
+    id: number,
+    pending: PendingRequest,
+    outcome: TransportOutcome,
+  ): void {
     if (this.pending.get(id) !== pending) return;
     this.pending.delete(id);
     pending.resolve(outcome);

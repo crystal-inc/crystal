@@ -1,4 +1,8 @@
-import type { ExportNodeOptions, NeutralExportFormat, PluginExport } from '../session/types';
+import type {
+  ExportNodeOptions,
+  NeutralExportFormat,
+  PluginExport,
+} from '../session/types';
 import type { HostId } from '../../host';
 import type { ReadableNodeKind } from '../../ir/operation';
 import { Unavailable } from '../../errors';
@@ -56,7 +60,9 @@ export function assertExportTargetSupported(
 
 /** A payload is empty when it's a zero-length string or a zero-byte buffer. */
 function isEmpty(result: Uint8Array | string): boolean {
-  return typeof result === 'string' ? result.length === 0 : result.byteLength === 0;
+  return typeof result === 'string'
+    ? result.length === 0
+    : result.byteLength === 0;
 }
 
 /** Build the neutral {@link PluginExport} over an {@link ExportPort}. */

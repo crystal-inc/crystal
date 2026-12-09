@@ -10,7 +10,10 @@ import {
   subtreeIds,
 } from '@repo/design-render/rasterScene';
 import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
-import { abortableWriteSlices, MAIN_THREAD_WRITE_SLICES } from '@/shared/mainThreadWriteSlices';
+import {
+  abortableWriteSlices,
+  MAIN_THREAD_WRITE_SLICES,
+} from '@/shared/mainThreadWriteSlices';
 import {
   agentSceneSourceMatcher,
   matchLiveAgentScene,
@@ -20,7 +23,10 @@ import {
 import type { TextLayoutMetricsProvider } from '@repo/renderer/text-metrics';
 import { LocalAgentEditorRequestError } from '@/platform';
 import { localAgentEditorWork } from './localAgentEditorWork';
-import { collectUsedSceneFonts, type FontResourceSource } from '@/features/detached-render/scene/sceneFonts';
+import {
+  collectUsedSceneFonts,
+  type FontResourceSource,
+} from '@/features/detached-render/scene/sceneFonts';
 import {
   LOCAL_GEOMETRY_LIMITS,
   loadGeometryFonts,
@@ -28,7 +34,11 @@ import {
   measureIsolatedGeometryScope,
   type IsolatedGeometryDeps,
 } from './measureIsolatedGeometry';
-export { LOCAL_GEOMETRY_LIMITS, boundedDiagnostics, wireBox } from './measureIsolatedGeometry';
+export {
+  LOCAL_GEOMETRY_LIMITS,
+  boundedDiagnostics,
+  wireBox,
+} from './measureIsolatedGeometry';
 
 export interface LocalGeometryDeps {
   /** The canvas's canonical text metrics; `null` until the canvas is ready. */
@@ -46,7 +56,10 @@ export function canvasNotReady(): LocalAgentEditorRequestError {
 type GeometryRequest = Extract<LocalAgentEditorRequest, { op: 'geometry' }>;
 type GeometryWork = ReturnType<typeof localAgentEditorWork>;
 
-function geometryDepsOf(deps: LocalGeometryDeps, provider: TextLayoutMetricsProvider): IsolatedGeometryDeps {
+function geometryDepsOf(
+  deps: LocalGeometryDeps,
+  provider: TextLayoutMetricsProvider,
+): IsolatedGeometryDeps {
   return {
     signal: deps.signal,
     loadFonts: async (usages, signal) => ({
@@ -79,7 +92,13 @@ export async function measureRevisionGeometry(
     return await measureLiveGeometry(
       canvas,
       request,
-      revisionSceneSource(canvas, request.revision, request.rootIds, 'geometry', LOCAL_GEOMETRY_LIMITS.maxNodes),
+      revisionSceneSource(
+        canvas,
+        request.revision,
+        request.rootIds,
+        'geometry',
+        LOCAL_GEOMETRY_LIMITS.maxNodes,
+      ),
       geometryDepsOf(deps, deps.provider),
       work,
     );
@@ -96,7 +115,12 @@ async function measureLiveGeometry(
   geometryDeps: IsolatedGeometryDeps,
   work: GeometryWork,
 ): Promise<LocalAgentGeometryResult | undefined> {
-  const candidate = matchLiveAgentScene(canvas, request, LOCAL_GEOMETRY_LIMITS.maxNodes, source);
+  const candidate = matchLiveAgentScene(
+    canvas,
+    request,
+    LOCAL_GEOMETRY_LIMITS.maxNodes,
+    source,
+  );
   work.end();
   if (!candidate) return undefined;
   const { graph, roots, nodes } = candidate;
@@ -104,7 +128,11 @@ async function measureLiveGeometry(
   // Font loading can yield to document edits. Re-certify the captured inputs before
   // the synchronous projection and fall back to the original request on any mismatch.
   const version = graph.getVersion();
-  const context = await loadGeometryFonts({ getAllNodes: () => nodes }, geometryDeps, work);
+  const context = await loadGeometryFonts(
+    { getAllNodes: () => nodes },
+    geometryDeps,
+    work,
+  );
   if (
     canvas.binding.isCurrent() &&
     attachedCanvasScene(canvas)?.graph === graph &&
@@ -133,7 +161,9 @@ export async function measureLocalGeometry(
     const parsed = parse(request.crystal, { mode: 'lenient' });
     work.end();
     const canvas = deps.liveCanvas;
-    const canPrepareLive = canvas?.document.id === request.documentId && parsed.diagnostics.length === 0;
+    const canPrepareLive =
+      canvas?.document.id === request.documentId &&
+      parsed.diagnostics.length === 0;
     work.start('build', canPrepareLive ? 'sync' : 'async');
     const scope = prepareRasterSceneScope(parsed.doc, request);
     if (canPrepareLive) {
@@ -151,7 +181,9 @@ export async function measureLocalGeometry(
       scope,
       {
         ...geometryDeps,
-        buildSlices: deps.signal ? abortableWriteSlices(deps.signal) : MAIN_THREAD_WRITE_SLICES,
+        buildSlices: deps.signal
+          ? abortableWriteSlices(deps.signal)
+          : MAIN_THREAD_WRITE_SLICES,
       },
       work,
     );

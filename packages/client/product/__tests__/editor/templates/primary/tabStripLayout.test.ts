@@ -13,7 +13,6 @@ const crowded = {
 };
 
 describe('titlebar tab allocation', () => {
-
   it('keeps both full cards before spending scarce room on labels', () => {
     const layout = tabStripLayout({ ...crowded, available: 400 });
     expect(layout.pageLabel).toBe(false);

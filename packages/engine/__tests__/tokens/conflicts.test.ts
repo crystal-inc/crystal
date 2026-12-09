@@ -26,7 +26,9 @@ const NUMBER_TOKEN: Token = {
 function tokenMap(
   tokens: Readonly<Record<string, MaterializedToken>>,
 ): ReadonlyMap<TokenId, MaterializedToken> {
-  return new Map(Object.entries(tokens).map(([id, token]) => [id as TokenId, token]));
+  return new Map(
+    Object.entries(tokens).map(([id, token]) => [id as TokenId, token]),
+  );
 }
 
 function openStore(
@@ -79,7 +81,12 @@ function tokenId(raw: string): TokenId {
   return parseTokenId(raw);
 }
 
-function addToken(store: TokenStore, setId: string, rawId: string, path: string): TokenId {
+function addToken(
+  store: TokenStore,
+  setId: string,
+  rawId: string,
+  path: string,
+): TokenId {
   const id = tokenId(rawId);
   const result = store.setToken(setId, id, {
     ...NUMBER_TOKEN,
@@ -95,7 +102,9 @@ function addToken(store: TokenStore, setId: string, rawId: string, path: string)
 describe('local token name uniqueness', () => {
   it('rejects same-name create and rename with the canonical tag and sorted stable IDs', () => {
     const { store } = openStore();
-    expect(store.addSet({ id: 'set', name: 'Tokens', tokens: {} }).ok).toBe(true);
+    expect(store.addSet({ id: 'set', name: 'Tokens', tokens: {} }).ok).toBe(
+      true,
+    );
     const occupied = addToken(store, 'set', 'var-z', 'color.primary');
     const movable = addToken(store, 'set', 'var-a', 'color.secondary');
 
@@ -112,7 +121,9 @@ describe('local token name uniqueness', () => {
       reason: 'TokenNameConflict',
       conflictingIds: [occupied],
     });
-    expect(store.renameToken(movable, 'color.secondary', 'color.primary')).toEqual({
+    expect(
+      store.renameToken(movable, 'color.secondary', 'color.primary'),
+    ).toEqual({
       ok: false,
       reason: 'TokenNameConflict',
       conflictingIds: [occupied],
@@ -165,7 +176,12 @@ describe('local token name uniqueness', () => {
     store.addSet({ id: 'source', name: 'Source', tokens: {} });
     store.addSet({ id: 'destination', name: 'Destination', tokens: {} });
     const source = addToken(store, 'source', 'var-source', 'source.path');
-    const occupied = addToken(store, 'destination', 'var-occupied', 'taken.path');
+    const occupied = addToken(
+      store,
+      'destination',
+      'var-occupied',
+      'taken.path',
+    );
 
     expect(
       store.moveToken({
@@ -247,7 +263,9 @@ describe('local token name uniqueness', () => {
       }
       expect(result.conflictingIds).toEqual([...result.conflictingIds].sort());
       expect(result.conflictingIds).toHaveLength(2);
-      expect(left.store.getTokenAtPath('set', 'copy.same').kind).toBe('Missing');
+      expect(left.store.getTokenAtPath('set', 'copy.same').kind).toBe(
+        'Missing',
+      );
     }
   });
 });
@@ -307,7 +325,12 @@ describe('remote token identity conflicts', () => {
     const right = fork(baseline.ydoc);
     // Two nested records under one id can only come from a document written
     // before tokens became flat; they still surface as a location conflict.
-    const sharedId = addLegacyNestedToken(left.ydoc, 'left-set', 'shared-id', 'left.path');
+    const sharedId = addLegacyNestedToken(
+      left.ydoc,
+      'left-set',
+      'shared-id',
+      'left.path',
+    );
     addLegacyNestedToken(right.ydoc, 'right-set', 'shared-id', 'right.path');
 
     expect(left.store.getFlatContext().has('left.path')).toBe(true);
@@ -315,10 +338,14 @@ describe('remote token identity conflicts', () => {
     leftWork.mockClear();
     mergeBoth(left.ydoc, right.ydoc);
 
-    expect(left.store.getTokenLocation(sharedId).kind).toBe('TokenLocationConflict');
+    expect(left.store.getTokenLocation(sharedId).kind).toBe(
+      'TokenLocationConflict',
+    );
     expect(left.store.getFlatContext().has('left.path')).toBe(false);
     expect(left.store.getFlatContext().has('right.path')).toBe(false);
-    expect(leftWork).toHaveBeenLastCalledWith(expect.objectContaining({ flatTokensVisited: 4 }));
+    expect(leftWork).toHaveBeenLastCalledWith(
+      expect.objectContaining({ flatTokensVisited: 4 }),
+    );
 
     const rightTokens = right.ydoc
       .getMap<Y.Map<unknown>>('tokenSets')
@@ -334,7 +361,9 @@ describe('remote token identity conflicts', () => {
     });
     expect(left.store.getFlatContext().has('left.path')).toBe(true);
     expect(left.store.getFlatContext().has('right.path')).toBe(false);
-    expect(leftWork).toHaveBeenLastCalledWith(expect.objectContaining({ flatTokensVisited: 4 }));
+    expect(leftWork).toHaveBeenLastCalledWith(
+      expect.objectContaining({ flatTokensVisited: 4 }),
+    );
   });
 });
 
@@ -344,11 +373,13 @@ describe('local set, collection, and mode name uniqueness', () => {
     store.addSet({ id: 'set-z', name: 'Tokens', tokens: {} });
     store.addSet({ id: 'set-a', name: 'Other', tokens: {} });
 
-    expect(store.addSet({ id: 'set-new', name: 'Tokens', tokens: {} })).toEqual({
-      ok: false,
-      reason: 'TokenSetNameConflict',
-      conflictingIds: ['set-z'],
-    });
+    expect(store.addSet({ id: 'set-new', name: 'Tokens', tokens: {} })).toEqual(
+      {
+        ok: false,
+        reason: 'TokenSetNameConflict',
+        conflictingIds: ['set-z'],
+      },
+    );
     expect(store.updateSet('set-a', { name: 'Tokens' })).toEqual({
       ok: false,
       reason: 'TokenSetNameConflict',
@@ -423,12 +454,22 @@ describe('local set, collection, and mode name uniqueness', () => {
     store.addTokenThemeGroup({ id: 'scheme', name: 'Scheme', themeIds: [] });
     store.addTokenThemeGroup({ id: 'density', name: 'Density', themeIds: [] });
     expect(
-      store.addTokenTheme({ id: 'dark-a', groupId: 'scheme', name: 'Dark', sets: [] }).ok,
+      store.addTokenTheme({
+        id: 'dark-a',
+        groupId: 'scheme',
+        name: 'Dark',
+        sets: [],
+      }).ok,
     ).toBe(true);
 
     // Same name, same Group — refused.
     expect(
-      store.addTokenTheme({ id: 'dark-z', groupId: 'scheme', name: 'Dark', sets: [] }),
+      store.addTokenTheme({
+        id: 'dark-z',
+        groupId: 'scheme',
+        name: 'Dark',
+        sets: [],
+      }),
     ).toEqual({
       ok: false,
       reason: 'ThemeNameConflict',
@@ -437,7 +478,12 @@ describe('local set, collection, and mode name uniqueness', () => {
 
     // Same name, a different Group — allowed, and reported as no conflict.
     expect(
-      store.addTokenTheme({ id: 'dark-z', groupId: 'density', name: 'Dark', sets: [] }).ok,
+      store.addTokenTheme({
+        id: 'dark-z',
+        groupId: 'density',
+        name: 'Dark',
+        sets: [],
+      }).ok,
     ).toBe(true);
     expect(store.getNameConflicts()).toEqual([]);
 
@@ -451,11 +497,13 @@ describe('local set, collection, and mode name uniqueness', () => {
 
   it('rejects malformed UTF-16 before persisting any named entity', () => {
     const { store } = openStore();
-    expect(store.addSet({ id: 'bad-set', name: '\uD800', tokens: {} })).toEqual({
-      ok: false,
-      reason: 'InvalidName',
-      validationError: 'Name must be well-formed UTF-16',
-    });
+    expect(store.addSet({ id: 'bad-set', name: '\uD800', tokens: {} })).toEqual(
+      {
+        ok: false,
+        reason: 'InvalidName',
+        validationError: 'Name must be well-formed UTF-16',
+      },
+    );
     store.addSet({ id: 'set', name: 'Tokens', tokens: {} });
     expect(
       store.setToken('set', tokenId('var-bad'), {
@@ -487,9 +535,7 @@ describe('local set, collection, and mode name uniqueness', () => {
         groupId: '\uDC00',
         sets: [],
       }),
-    ).toThrow(
-      expect.objectContaining({ code: 'TokenDataValidationFailed' }),
-    );
+    ).toThrow(expect.objectContaining({ code: 'TokenDataValidationFailed' }));
     expect(store.getSet('bad-set')).toBeUndefined();
     expect(store.getToken(tokenId('var-bad'))).toBeUndefined();
     expect(store.getTokenThemeGroup('bad-collection')).toBeUndefined();
@@ -534,7 +580,9 @@ describe('offline conflict convergence', () => {
     right.store.renameToken(z, 'right.path', 'same.path');
 
     mergeBoth(left.ydoc, right.ydoc, true);
-    expect(left.store.getNameConflicts()).toEqual(right.store.getNameConflicts());
+    expect(left.store.getNameConflicts()).toEqual(
+      right.store.getNameConflicts(),
+    );
     expect(left.store.getNameConflicts()).toEqual([
       {
         kind: 'TokenNameConflict',
@@ -575,7 +623,9 @@ describe('offline conflict convergence', () => {
     expect(left.store.getSetOrder()).toEqual(order);
     expect(left.store.getTokenSetStatus('set-a')).toBe('reference-only');
     expect(left.store.getTokenSetStatus('set-z')).toBe('enabled');
-    expect(left.store.getFlatContext().get('shared')?.id).toBe(tokenId('var-z'));
+    expect(left.store.getFlatContext().get('shared')?.id).toBe(
+      tokenId('var-z'),
+    );
   });
 
   it('converges offline set, collection, and mode duplicates in either merge order', () => {
@@ -703,8 +753,12 @@ describe('offline conflict convergence', () => {
         name: 'Dark',
         sets: [],
       });
-      left.store.updateTokenThemeGroup('collection-z', { themeIds: ['mode-z'] });
-      right.store.updateTokenThemeGroup('collection-a', { themeIds: ['mode-a'] });
+      left.store.updateTokenThemeGroup('collection-z', {
+        themeIds: ['mode-z'],
+      });
+      right.store.updateTokenThemeGroup('collection-a', {
+        themeIds: ['mode-a'],
+      });
       mergeBoth(left.ydoc, right.ydoc, reverse);
 
       const leftExport = serializeTokenStore(left.store);
@@ -712,23 +766,35 @@ describe('offline conflict convergence', () => {
       expect(JSON.stringify(leftExport)).toBe(JSON.stringify(rightExport));
 
       const restored = openStore();
-      const prepared = prepareTokenStoreImport(restored.store, leftExport, 'replace');
+      const prepared = prepareTokenStoreImport(
+        restored.store,
+        leftExport,
+        'replace',
+      );
       expect(prepared.ok).toBe(true);
       if (!prepared.ok) return;
       applyPreparedTokenStoreImport(restored.store, prepared.value);
-      expect(restored.store.getNameConflicts()).toEqual(left.store.getNameConflicts());
-      expect([...restored.store.getSets()].map(([id, set]) => [id, set.name]).sort()).toEqual([
+      expect(restored.store.getNameConflicts()).toEqual(
+        left.store.getNameConflicts(),
+      );
+      expect(
+        [...restored.store.getSets()].map(([id, set]) => [id, set.name]).sort(),
+      ).toEqual([
         ['set-a', 'Tokens'],
         ['set-z', 'Tokens'],
       ]);
       expect(
-        [...restored.store.getTokenThemeGroups()].map(([id, item]) => [id, item.name]).sort(),
+        [...restored.store.getTokenThemeGroups()]
+          .map(([id, item]) => [id, item.name])
+          .sort(),
       ).toEqual([
         ['collection-a', 'Theme'],
         ['collection-z', 'Theme'],
       ]);
       expect(
-        [...restored.store.getTokenThemes()].map(([id, item]) => [id, item.name]).sort(),
+        [...restored.store.getTokenThemes()]
+          .map(([id, item]) => [id, item.name])
+          .sort(),
       ).toEqual([
         ['mode-a', 'Dark'],
         ['mode-z', 'Dark'],
@@ -788,14 +854,26 @@ describe('deterministic conflict derivation', () => {
         ['aa', duplicateTokens('aa')],
       ]),
       themeGroups: new Map([
-        ['collection-z', { id: 'collection-z', name: 'Same collection', themeIds: [] }],
-        ['collection-a', { id: 'collection-a', name: 'Same collection', themeIds: [] }],
+        [
+          'collection-z',
+          { id: 'collection-z', name: 'Same collection', themeIds: [] },
+        ],
+        [
+          'collection-a',
+          { id: 'collection-a', name: 'Same collection', themeIds: [] },
+        ],
       ]),
       themes: new Map([
         ['mode-z', { id: 'mode-z', groupId: 'z', name: 'Same mode', sets: [] }],
         ['mode-a', { id: 'mode-a', groupId: 'z', name: 'Same mode', sets: [] }],
-        ['mode-b', { id: 'mode-b', groupId: 'aa', name: 'Same mode', sets: [] }],
-        ['mode-c', { id: 'mode-c', groupId: 'aa', name: 'Same mode', sets: [] }],
+        [
+          'mode-b',
+          { id: 'mode-b', groupId: 'aa', name: 'Same mode', sets: [] },
+        ],
+        [
+          'mode-c',
+          { id: 'mode-c', groupId: 'aa', name: 'Same mode', sets: [] },
+        ],
       ]),
     };
     const index = new NameOwnershipIndex();
@@ -839,11 +917,13 @@ describe('deterministic conflict derivation', () => {
     );
 
     expect(
-      index.getConflicts().map((conflict) =>
-        conflict.kind === 'ThemeNameConflict'
-          ? [conflict.groupId, conflict.name]
-          : conflict.kind,
-      ),
+      index
+        .getConflicts()
+        .map((conflict) =>
+          conflict.kind === 'ThemeNameConflict'
+            ? [conflict.groupId, conflict.name]
+            : conflict.kind,
+        ),
     ).toEqual([
       ['group-a', 'Autumn'],
       ['group-a', 'Winter'],
@@ -858,7 +938,13 @@ describe('deterministic conflict derivation', () => {
         ['z', { id: 'z', name, tokens: new Map() }],
         ['a', { id: 'a', name, tokens: new Map() }],
       ]);
-      expect(deriveNameConflicts({ sets, themes: new Map(), themeGroups: new Map() })).toEqual([
+      expect(
+        deriveNameConflicts({
+          sets,
+          themes: new Map(),
+          themeGroups: new Map(),
+        }),
+      ).toEqual([
         {
           kind: 'TokenSetNameConflict',
           name,
@@ -891,7 +977,9 @@ describe('deterministic conflict derivation', () => {
     expect(Object.isFrozen(conflicts)).toBe(true);
     expect(Object.isFrozen(conflicts[0])).toBe(true);
     expect(Object.isFrozen(conflicts[0]!.conflictingIds)).toBe(true);
-    expect(() => (conflicts[0]!.conflictingIds as string[]).push('changed')).toThrow();
+    expect(() =>
+      (conflicts[0]!.conflictingIds as string[]).push('changed'),
+    ).toThrow();
     expect(Object.isFrozen(first)).toBe(false);
     first.name = 'Caller can still edit';
   });

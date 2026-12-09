@@ -133,7 +133,8 @@ export function capturedResponsiveLayout(
     if (!shrinkToFit) return;
     for (const child of children) {
       const item = items.get(child.id);
-      if (!child.components.text || item?.sizing.horizontal !== 'fill') continue;
+      if (!child.components.text || item?.sizing.horizontal !== 'fill')
+        continue;
       items.set(child.id, {
         ...item,
         sizing: { ...item.sizing, horizontal: 'hug' },

@@ -1,9 +1,8 @@
 use super::registry::{
-    program_refusal_reason, ProgramRegistration, MAX_PROGRAM_DEFINITION_BYTES,
-    MAX_PROGRAM_REFUSAL_REASON_CHARS,
-    DetachedHost, DetachedHostCancellation, DetachedRenderSessionRegistry, SessionPhase,
-    ShutdownCoordinatorPhase, BACKGROUND_UNREADY, CANCELLED, HOST_DEAD, INVALID_PAYLOAD, LIMIT,
-    RESOURCE_BUSY, SESSION_CAP, SHUTDOWN, UNKNOWN_SESSION,
+    program_refusal_reason, DetachedHost, DetachedHostCancellation, DetachedRenderSessionRegistry,
+    ProgramRegistration, SessionPhase, ShutdownCoordinatorPhase, BACKGROUND_UNREADY, CANCELLED,
+    HOST_DEAD, INVALID_PAYLOAD, LIMIT, MAX_PROGRAM_DEFINITION_BYTES,
+    MAX_PROGRAM_REFUSAL_REASON_CHARS, RESOURCE_BUSY, SESSION_CAP, SHUTDOWN, UNKNOWN_SESSION,
 };
 use super::wire::{preflight_bulk_delta, validate_resize, validate_settle_budget};
 use render_core::native_api::{RenderSettleEvidence, RenderSettleStatus};
@@ -258,14 +257,29 @@ impl DetachedHost for FakeHost {
         _contents_only: bool,
     ) -> Result<render_core::render::engine::RasterExportArtifact, String> {
         self.calls.fetch_add(1, Ordering::SeqCst);
-        Ok(render_core::render::engine::RasterExportArtifact { bytes: vec![137, 80, 78, 71], node_geometry: Some([0, 0, 1, 1]), effects_omitted: Vec::new(), images_omitted: Vec::new() })
+        Ok(render_core::render::engine::RasterExportArtifact {
+            bytes: vec![137, 80, 78, 71],
+            node_geometry: Some([0, 0, 1, 1]),
+            effects_omitted: Vec::new(),
+            images_omitted: Vec::new(),
+        })
     }
 
     fn export_selection(
-        &self, _node_ids: Vec<u32>, _scale: f32, _format: u32, _quality: u32, _contents_only: bool,
+        &self,
+        _node_ids: Vec<u32>,
+        _scale: f32,
+        _format: u32,
+        _quality: u32,
+        _contents_only: bool,
     ) -> Result<render_core::render::engine::RasterExportArtifact, String> {
         self.calls.fetch_add(1, Ordering::SeqCst);
-        Ok(render_core::render::engine::RasterExportArtifact { bytes: vec![137, 80, 78, 71], node_geometry: Some([0, 0, 1, 1]), effects_omitted: Vec::new(), images_omitted: Vec::new() })
+        Ok(render_core::render::engine::RasterExportArtifact {
+            bytes: vec![137, 80, 78, 71],
+            node_geometry: Some([0, 0, 1, 1]),
+            effects_omitted: Vec::new(),
+            images_omitted: Vec::new(),
+        })
     }
 
     fn export_node_pdf(
@@ -275,7 +289,10 @@ impl DetachedHost for FakeHost {
     ) -> Result<render_core::native_api::PdfExportOutcome, String> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         Ok(render_core::native_api::PdfExportOutcome::Completed(
-            render_core::native_api::PdfExport { bytes: b"%PDF-".to_vec(), report_json: "{}".to_owned() },
+            render_core::native_api::PdfExport {
+                bytes: b"%PDF-".to_vec(),
+                report_json: "{}".to_owned(),
+            },
         ))
     }
 
@@ -477,10 +494,7 @@ fn four_concurrent_create_reservations_consume_the_cap_before_any_builder_return
     assert_eq!(fifth, Err(SESSION_CAP.to_owned()));
     assert_eq!(attempts_after_fifth, 4);
     assert_eq!(ids, vec![1, 2, 3, 4]);
-    assert_eq!(
-        registry.test_accounting(),
-        (4, 0, 0, 5, false, false, 0)
-    );
+    assert_eq!(registry.test_accounting(), (4, 0, 0, 5, false, false, 0));
 }
 
 #[test]
@@ -495,10 +509,7 @@ fn checked_id_exhaustion_never_wraps_reuses_or_starts_a_builder() {
     assert!(registry.destroy_session(u64::MAX).unwrap());
     assert_eq!(registry.create_session(), Err(SESSION_CAP.to_owned()));
     assert_eq!(facts.next_host.load(Ordering::SeqCst), 1);
-    assert_eq!(
-        registry.test_accounting(),
-        (0, 0, 0, 0, false, false, 0)
-    );
+    assert_eq!(registry.test_accounting(), (0, 0, 0, 0, false, false, 0));
 }
 
 #[test]
@@ -527,7 +538,10 @@ fn prepared_apply_close_race_refuses_late_commit_with_outer_locks_free() {
     };
     let deadline = Instant::now() + Duration::from_secs(2);
     while !lock(&facts.events).iter().any(|event| event == "cancel:1") {
-        assert!(Instant::now() < deadline, "destroy did not close-mark apply");
+        assert!(
+            Instant::now() < deadline,
+            "destroy did not close-mark apply"
+        );
         thread::yield_now();
     }
     let phase_before_release = lock(&session.state).phase;
@@ -535,10 +549,7 @@ fn prepared_apply_close_race_refuses_late_commit_with_outer_locks_free() {
     assert_eq!(phase_before_release, SessionPhase::Closing);
     assert_eq!(applying.join().unwrap(), Err(CANCELLED.to_owned()));
     assert_eq!(destroying.join().unwrap(), Ok(true));
-    assert_eq!(
-        registry.test_accounting(),
-        (0, 0, 0, 2, false, false, 0)
-    );
+    assert_eq!(registry.test_accounting(), (0, 0, 0, 2, false, false, 0));
 }
 
 #[test]
@@ -556,10 +567,7 @@ fn poisoned_registry_session_and_host_locks_recover_without_stranding_accounting
         .expect("all production lock helpers recover poison");
     assert!(registry.destroy_session(id).unwrap());
     registry.shutdown_all();
-    assert_eq!(
-        registry.test_accounting(),
-        (0, 0, 0, 2, true, false, 0)
-    );
+    assert_eq!(registry.test_accounting(), (0, 0, 0, 2, true, false, 0));
 }
 
 #[test]
@@ -835,7 +843,12 @@ fn phase_machine_requires_order_full_and_exact_export_parameters() {
         registry.geometry(id, 1, 2.0, true).unwrap(),
         Some([1, 2, 3, 4])
     );
-    assert_eq!(registry.export_selection(id, vec![1, 2], 2.0, 0, 100, true).unwrap_err(), INVALID_PAYLOAD);
+    assert_eq!(
+        registry
+            .export_selection(id, vec![1, 2], 2.0, 0, 100, true)
+            .unwrap_err(),
+        INVALID_PAYLOAD
+    );
     let evidence = registry.wait_until_full(id, 2, 10.0).unwrap();
     assert_eq!(evidence.status, RenderSettleStatus::Full);
     assert_eq!(
@@ -849,7 +862,11 @@ fn phase_machine_requires_order_full_and_exact_export_parameters() {
     );
     for format in [0, 1] {
         assert_eq!(
-            registry.export_node(id, 1, 2.0, format, 100, true).unwrap().artifact.bytes,
+            registry
+                .export_node(id, 1, 2.0, format, 100, true)
+                .unwrap()
+                .artifact
+                .bytes,
             vec![137, 80, 78, 71]
         );
     }
@@ -865,10 +882,27 @@ fn phase_machine_requires_order_full_and_exact_export_parameters() {
         render_core::native_api::PdfExportOutcome::Failed(_) => panic!("PDF export failed"),
     }
     for node_ids in [vec![], vec![1, 1], (0..33).collect()] {
-        assert_eq!(registry.export_selection(id, node_ids, 2.0, 0, 100, true).unwrap_err(), INVALID_PAYLOAD);
+        assert_eq!(
+            registry
+                .export_selection(id, node_ids, 2.0, 0, 100, true)
+                .unwrap_err(),
+            INVALID_PAYLOAD
+        );
     }
-    assert_eq!(registry.export_selection(id, vec![1, 2], 1.0, 0, 100, true).unwrap_err(), INVALID_PAYLOAD);
-    assert_eq!(registry.export_selection(id, vec![1, 2], 2.0, 0, 100, true).unwrap().artifact.bytes, vec![137, 80, 78, 71]);
+    assert_eq!(
+        registry
+            .export_selection(id, vec![1, 2], 1.0, 0, 100, true)
+            .unwrap_err(),
+        INVALID_PAYLOAD
+    );
+    assert_eq!(
+        registry
+            .export_selection(id, vec![1, 2], 2.0, 0, 100, true)
+            .unwrap()
+            .artifact
+            .bytes,
+        vec![137, 80, 78, 71]
+    );
     assert_eq!(
         registry.resize_surface(id, 1, 1).unwrap_err(),
         INVALID_PAYLOAD
@@ -955,12 +989,8 @@ fn exact_resource_limits_and_rejected_inputs_do_no_host_work() {
         state.entry_count = limits["combinedResourceEntries"]["accepted"]
             .as_u64()
             .unwrap() as usize;
-        state.font_bytes = limits["aggregateFontBytes"]["accepted"]
-            .as_u64()
-            .unwrap() as usize;
-        state.decoded_pixels = limits["aggregateRgbaPixels"]["accepted"]
-            .as_u64()
-            .unwrap();
+        state.font_bytes = limits["aggregateFontBytes"]["accepted"].as_u64().unwrap() as usize;
+        state.decoded_pixels = limits["aggregateRgbaPixels"]["accepted"].as_u64().unwrap();
     }
     let before = facts.calls.load(Ordering::SeqCst);
     assert_eq!(
@@ -1117,12 +1147,8 @@ fn count_font_byte_and_pixel_caps_each_accept_exact_and_reject_plus_one() {
     let max_entries = limits["combinedResourceEntries"]["accepted"]
         .as_u64()
         .unwrap() as usize;
-    let max_font_bytes = limits["aggregateFontBytes"]["accepted"]
-        .as_u64()
-        .unwrap() as usize;
-    let max_pixels = limits["aggregateRgbaPixels"]["accepted"]
-        .as_u64()
-        .unwrap();
+    let max_font_bytes = limits["aggregateFontBytes"]["accepted"].as_u64().unwrap() as usize;
+    let max_pixels = limits["aggregateRgbaPixels"]["accepted"].as_u64().unwrap();
     let facts = Arc::new(FakeFacts::default());
     let registry = registry(Arc::clone(&facts));
 
@@ -1400,9 +1426,7 @@ fn pure_validators_reject_boundaries_before_host_work() {
     let fixture = wire_fixture();
     let limits = &fixture["limits"];
     let frames = limits["maxFrames"]["accepted"].as_array().unwrap();
-    let walls = limits["maxWallTimeMs"]["accepted"]
-        .as_array()
-        .unwrap();
+    let walls = limits["maxWallTimeMs"]["accepted"].as_array().unwrap();
     assert!(validate_settle_budget(
         frames[0].as_u64().unwrap() as u32,
         walls[0].as_f64().unwrap(),
@@ -1426,20 +1450,12 @@ fn pure_validators_reject_boundaries_before_host_work() {
         );
     }
     for invalid in [f64::NAN, f64::INFINITY] {
-        assert_eq!(
-            validate_settle_budget(1, invalid),
-            Err(INVALID_PAYLOAD)
-        );
+        assert_eq!(validate_settle_budget(1, invalid), Err(INVALID_PAYLOAD));
     }
-    let dimensions = limits["surfaceDimension"]["accepted"]
-        .as_array()
-        .unwrap();
+    let dimensions = limits["surfaceDimension"]["accepted"].as_array().unwrap();
     assert!(validate_resize(dimensions[0].as_u64().unwrap() as u32, 1).is_ok());
     assert!(validate_resize(dimensions[1].as_u64().unwrap() as u32, 1).is_ok());
-    for invalid in limits["surfaceDimension"]["rejected"]
-        .as_array()
-        .unwrap()
-    {
+    for invalid in limits["surfaceDimension"]["rejected"].as_array().unwrap() {
         assert_eq!(
             validate_resize(invalid.as_u64().unwrap() as u32, 1),
             Err(INVALID_PAYLOAD)
@@ -1551,14 +1567,9 @@ fn shared_fixture_drives_production_viewport_and_export_limit_validators() {
         }
         for quality in qualities["rejected"].as_array().unwrap() {
             assert_eq!(
-                registry.export_node(
-                    id,
-                    1,
-                    scale,
-                    0,
-                    quality.as_u64().unwrap() as u32,
-                    true,
-                ).unwrap_err(),
+                registry
+                    .export_node(id, 1, scale, 0, quality.as_u64().unwrap() as u32, true,)
+                    .unwrap_err(),
                 INVALID_PAYLOAD.to_owned()
             );
         }
@@ -1571,15 +1582,7 @@ fn shared_fixture_drives_production_viewport_and_export_limit_validators() {
         registry.seal_resources(id).unwrap();
         registry.resize_surface(id, 1, 1).unwrap();
         assert_eq!(
-            registry.set_viewport(
-                id,
-                0.0,
-                0.0,
-                scale.as_f64().unwrap() as f32,
-                1.0,
-                1.0,
-                1.0,
-            ),
+            registry.set_viewport(id, 0.0, 0.0, scale.as_f64().unwrap() as f32, 1.0, 1.0, 1.0,),
             Err(INVALID_PAYLOAD.to_owned())
         );
     }
@@ -1696,7 +1699,10 @@ mod metal {
             let png = registry
                 .export_node(session_id, root_id, 1.0, 0, 100, true)
                 .unwrap();
-            assert!(png.artifact.bytes.starts_with(&[137, 80, 78, 71, 13, 10, 26, 10]));
+            assert!(png
+                .artifact
+                .bytes
+                .starts_with(&[137, 80, 78, 71, 13, 10, 26, 10]));
             let (width, height, rgba) = render_core::testing::decode_png_rgba(&png.artifact.bytes);
             assert_eq!((width, height), (geometry[2] as u32, geometry[3] as u32));
             assert!(
@@ -1898,7 +1904,9 @@ fn the_refusal_reason_is_the_latest_store_message_for_that_wire_id_bounded() {
     assert_eq!(program_refusal_reason(json, None), fallback);
     let long = format!(r#"[{{"wireId":1,"message":"{}"}}]"#, "e".repeat(2_000));
     assert_eq!(
-        program_refusal_reason(long.as_bytes(), Some(1)).chars().count(),
+        program_refusal_reason(long.as_bytes(), Some(1))
+            .chars()
+            .count(),
         MAX_PROGRAM_REFUSAL_REASON_CHARS
     );
 }

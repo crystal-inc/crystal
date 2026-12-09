@@ -15,7 +15,12 @@ export function createColorPickerAnchor(
     getBoundingClientRect() {
       const triggerRect = trigger.getBoundingClientRect();
       const sidecarRect = sidecarBoundary.getBoundingClientRect();
-      return new DOMRect(sidecarRect.left, triggerRect.top, 0, triggerRect.height);
+      return new DOMRect(
+        sidecarRect.left,
+        triggerRect.top,
+        0,
+        triggerRect.height,
+      );
     },
   };
 }

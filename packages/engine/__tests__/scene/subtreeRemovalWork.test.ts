@@ -26,7 +26,10 @@ const projectParentLinks = vi.mocked(hierarchyProjection.projectParentLinks);
 afterEach(() => vi.clearAllMocks());
 
 type Graph = SceneGraphLike & {
-  addNode(node: ReturnType<typeof createTestNode>, parentId?: string | null): void;
+  addNode(
+    node: ReturnType<typeof createTestNode>,
+    parentId?: string | null,
+  ): void;
   removeNode(id: string): void;
   removeNodeOnly(id: string): void;
   batchUpdate(fn: () => void): void;
@@ -58,13 +61,19 @@ function compactGraph(): { graph: Graph; dispose: () => void } {
       op: 'create',
       kind: 'page',
       id: 'p',
-      props: { 'sys:name': 'Page', 'sys:placement': { parentId: null, index: 'a0' } },
+      props: {
+        'sys:name': 'Page',
+        'sys:placement': { parentId: null, index: 'a0' },
+      },
     },
   ];
-  if (applyOps(state, { opId: 'seed', baseSeq: 0, ops }, 1).status !== 'accepted')
+  if (
+    applyOps(state, { opId: 'seed', baseSeq: 0, ops }, 1).status !== 'accepted'
+  )
     throw new Error('seed refused');
   const doc = new CompactDocument(
-    CompactDocument.fromSnapshot(encodeSnapshot(state, { clocks: true })).committed,
+    CompactDocument.fromSnapshot(encodeSnapshot(state, { clocks: true }))
+      .committed,
     { clientID: 11, outbox: { send: () => {} } },
   );
   const graph = new CompactSceneGraph(doc, 'p');

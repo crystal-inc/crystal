@@ -534,7 +534,8 @@ async function renderSpacingPair(
                   wrap: false,
                   distribution,
                   alignment: {
-                    horizontal: mixedHorizontal && id === 'second' ? 'end' : 'start',
+                    horizontal:
+                      mixedHorizontal && id === 'second' ? 'end' : 'start',
                     vertical: 'start',
                   },
                 },
@@ -572,11 +573,23 @@ describe('Auto Layout multi-selection gap spacing', () => {
     'typing Auto into Gap switches every frame to auto spacing (%s)',
     async (scenario, first, second) => {
       const checkMixedAlignment = scenario === 'equal fixed gaps';
-      const { user, readModes } = await renderSpacingPair(first, second, checkMixedAlignment);
+      const { user, readModes } = await renderSpacingPair(
+        first,
+        second,
+        checkMixedAlignment,
+      );
       if (checkMixedAlignment) {
-        const alignment = within(screen.getByRole('group', { name: 'Mixed alignment' }));
-        expect(alignment.queryByRole('button', { name: 'Baseline' })).toBeNull();
-        expect(alignment.queryByRole('checkbox', { name: 'Text baseline alignment' })).toBeNull();
+        const alignment = within(
+          screen.getByRole('group', { name: 'Mixed alignment' }),
+        );
+        expect(
+          alignment.queryByRole('button', { name: 'Baseline' }),
+        ).toBeNull();
+        expect(
+          alignment.queryByRole('checkbox', {
+            name: 'Text baseline alignment',
+          }),
+        ).toBeNull();
       }
       const input = screen.getByLabelText('Gap') as HTMLInputElement;
 

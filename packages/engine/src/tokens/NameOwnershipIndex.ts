@@ -80,14 +80,31 @@ export class NameOwnershipIndex {
     string,
     { readonly groupId: string; readonly name: string }
   >();
-  private readonly tokenThemeGroupEntries = new Map<string, { readonly name: string }>();
+  private readonly tokenThemeGroupEntries = new Map<
+    string,
+    { readonly name: string }
+  >();
 
-  private readonly tokenConflictRecords = new Map<string, TokenNameConflictState>();
-  private readonly setConflictRecords = new Map<string, TokenNameConflictState>();
-  private readonly tokenThemeGroupConflictRecords = new Map<string, TokenNameConflictState>();
-  private readonly tokenThemeConflictRecords = new Map<string, TokenNameConflictState>();
-  private locationSnapshot: PersistentOrderedMap<TokenId, readonly TokenLocation[]> | null =
-    null;
+  private readonly tokenConflictRecords = new Map<
+    string,
+    TokenNameConflictState
+  >();
+  private readonly setConflictRecords = new Map<
+    string,
+    TokenNameConflictState
+  >();
+  private readonly tokenThemeGroupConflictRecords = new Map<
+    string,
+    TokenNameConflictState
+  >();
+  private readonly tokenThemeConflictRecords = new Map<
+    string,
+    TokenNameConflictState
+  >();
+  private locationSnapshot: PersistentOrderedMap<
+    TokenId,
+    readonly TokenLocation[]
+  > | null = null;
   private pathSnapshot: PersistentOrderedMap<
     string,
     ReadonlyMap<string, readonly TokenId[]>
@@ -95,7 +112,12 @@ export class NameOwnershipIndex {
   private conflicts: readonly TokenNameConflictState[] = Object.freeze([]);
   private conflictsDirty = true;
 
-  constructor(onRebuild?: (domain: NameOwnershipDomain, stats: NameOwnershipRebuildStats) => void) {
+  constructor(
+    onRebuild?: (
+      domain: NameOwnershipDomain,
+      stats: NameOwnershipRebuildStats,
+    ) => void,
+  ) {
     this.onRebuild = onRebuild;
   }
 
@@ -157,7 +179,8 @@ export class NameOwnershipIndex {
         append(locationOwners, tokenId, deepFreeze({ setId, path }));
       }
       const frozenPaths = new Map<string, readonly TokenId[]>();
-      for (const [path, owners] of byPath) frozenPaths.set(path, freezeSorted(owners));
+      for (const [path, owners] of byPath)
+        frozenPaths.set(path, freezeSorted(owners));
       this.paths.set(setId, frozenPaths);
     }
     replaceOwners(this.setNames, setNameOwners);
@@ -177,7 +200,9 @@ export class NameOwnershipIndex {
     this.onRebuild?.('sets', { tokensVisited });
   }
 
-  applySetChanges(changes: readonly SetOwnershipChange[]): NameOwnershipDeltaStats {
+  applySetChanges(
+    changes: readonly SetOwnershipChange[],
+  ): NameOwnershipDeltaStats {
     let tokensVisited = 0;
     let pathBucketsVisited = 0;
     let entityNameBucketsVisited = 0;
@@ -214,7 +239,9 @@ export class NameOwnershipIndex {
       if (change.kind === 'add') {
         const existing = this.setEntries.get(change.setId);
         if (existing) {
-          const nested = this.applySetChanges([{ kind: 'remove', setId: change.setId }]);
+          const nested = this.applySetChanges([
+            { kind: 'remove', setId: change.setId },
+          ]);
           tokensVisited += nested.tokensVisited;
           pathBucketsVisited += nested.pathBucketsVisited;
           entityNameBucketsVisited += nested.entityNameBucketsVisited;
@@ -235,13 +262,21 @@ export class NameOwnershipIndex {
           tokensVisited += 1;
           entry.tokens.set(tokenId, path);
           append(byPath, path, tokenId);
-          append(newLocations, tokenId, deepFreeze({ setId: change.setId, path }));
+          append(
+            newLocations,
+            tokenId,
+            deepFreeze({ setId: change.setId, path }),
+          );
         }
         const frozenPaths = new Map<string, readonly TokenId[]>();
-        for (const [path, owners] of byPath) frozenPaths.set(path, freezeSorted(owners));
+        for (const [path, owners] of byPath)
+          frozenPaths.set(path, freezeSorted(owners));
         this.paths.set(change.setId, frozenPaths);
         for (const [tokenId, locations] of newLocations) {
-          const combined = [...(this.locations.get(tokenId) ?? EMPTY_ARRAY), ...locations];
+          const combined = [
+            ...(this.locations.get(tokenId) ?? EMPTY_ARRAY),
+            ...locations,
+          ];
           combined.sort(compareLocations);
           this.locations.set(tokenId, Object.freeze(combined));
         }
@@ -270,7 +305,11 @@ export class NameOwnershipIndex {
 
       if (change.previousPath !== undefined) {
         entry.tokens.delete(change.tokenId);
-        this.removeTokenOwnership(change.setId, change.tokenId, change.previousPath);
+        this.removeTokenOwnership(
+          change.setId,
+          change.tokenId,
+          change.previousPath,
+        );
         pathBucketsVisited += 1;
         this.refreshTokenConflict(change.setId, change.previousPath);
         conflictBucketsVisited += 1;
@@ -306,7 +345,10 @@ export class NameOwnershipIndex {
       const key = framedPair(tokenTheme.groupId, tokenTheme.name);
       append(owners, key, tokenTheme.id);
       contexts.set(key, { groupId: tokenTheme.groupId, name: tokenTheme.name });
-      this.tokenThemeEntries.set(tokenTheme.id, { groupId: tokenTheme.groupId, name: tokenTheme.name });
+      this.tokenThemeEntries.set(tokenTheme.id, {
+        groupId: tokenTheme.groupId,
+        name: tokenTheme.name,
+      });
     }
     replaceOwners(this.tokenThemeNames, owners);
     for (const [key, ids] of this.tokenThemeNames) {
@@ -325,7 +367,9 @@ export class NameOwnershipIndex {
     this.onRebuild?.('themes', { tokensVisited: 0 });
   }
 
-  rebuildTokenThemeGroups(collections: ReadonlyMap<string, TokenThemeGroup>): void {
+  rebuildTokenThemeGroups(
+    collections: ReadonlyMap<string, TokenThemeGroup>,
+  ): void {
     const owners = new Map<string, string[]>();
     this.tokenThemeGroupEntries.clear();
     this.tokenThemeGroupConflictRecords.clear();
@@ -335,7 +379,8 @@ export class NameOwnershipIndex {
       this.tokenThemeGroupEntries.set(group.id, { name: group.name });
     }
     replaceOwners(this.tokenThemeGroupNames, owners);
-    for (const name of this.tokenThemeGroupNames.keys()) this.refreshTokenThemeGroupConflict(name);
+    for (const name of this.tokenThemeGroupNames.keys())
+      this.refreshTokenThemeGroupConflict(name);
     this.conflictsDirty = true;
     this.onRebuild?.('themeGroups', { tokensVisited: 0 });
   }
@@ -350,22 +395,31 @@ export class NameOwnershipIndex {
         this.tokenThemeEntries.delete(change.id);
       }
       if (change.tokenTheme) {
-        const key = framedPair(change.tokenTheme.groupId, change.tokenTheme.name);
+        const key = framedPair(
+          change.tokenTheme.groupId,
+          change.tokenTheme.name,
+        );
         addOwner(this.tokenThemeNames, key, change.id);
         this.tokenThemeEntries.set(change.id, {
           groupId: change.tokenTheme.groupId,
           name: change.tokenTheme.name,
         });
-        this.refreshTokenThemeConflict(change.tokenTheme.groupId, change.tokenTheme.name);
+        this.refreshTokenThemeConflict(
+          change.tokenTheme.groupId,
+          change.tokenTheme.name,
+        );
       }
     }
     this.conflictsDirty = true;
     this.onRebuild?.('themes', { tokensVisited: 0 });
   }
 
-  applyTokenThemeGroupChanges(changes: readonly TokenThemeGroupOwnershipChange[]): void {
+  applyTokenThemeGroupChanges(
+    changes: readonly TokenThemeGroupOwnershipChange[],
+  ): void {
     for (const change of changes) {
-      const previous = change.previous ?? this.tokenThemeGroupEntries.get(change.id);
+      const previous =
+        change.previous ?? this.tokenThemeGroupEntries.get(change.id);
       if (change.id === UNGROUPED_TOKEN_THEME_GROUP_ID) continue;
       if (previous) {
         removeOwner(this.tokenThemeGroupNames, previous.name, change.id);
@@ -373,8 +427,14 @@ export class NameOwnershipIndex {
         this.tokenThemeGroupEntries.delete(change.id);
       }
       if (change.tokenThemeGroup) {
-        addOwner(this.tokenThemeGroupNames, change.tokenThemeGroup.name, change.id);
-        this.tokenThemeGroupEntries.set(change.id, { name: change.tokenThemeGroup.name });
+        addOwner(
+          this.tokenThemeGroupNames,
+          change.tokenThemeGroup.name,
+          change.id,
+        );
+        this.tokenThemeGroupEntries.set(change.id, {
+          name: change.tokenThemeGroup.name,
+        });
         this.refreshTokenThemeGroupConflict(change.tokenThemeGroup.name);
       }
     }
@@ -420,7 +480,9 @@ export class NameOwnershipIndex {
   getPathIndex(): ReadonlyMap<string, ReadonlyMap<string, readonly TokenId[]>> {
     if (!this.pathSnapshot) {
       this.pathSnapshot = persistentOrderedMapFrom(
-        [...this.paths].map(([setId, paths]) => [setId, persistentOrderedMapFrom(paths)] as const),
+        [...this.paths].map(
+          ([setId, paths]) => [setId, persistentOrderedMapFrom(paths)] as const,
+        ),
       );
     }
     return this.pathSnapshot;
@@ -438,16 +500,27 @@ export class NameOwnershipIndex {
     return byPath;
   }
 
-  private addTokenOwnership(setId: string, tokenId: TokenId, path: string): void {
+  private addTokenOwnership(
+    setId: string,
+    tokenId: TokenId,
+    path: string,
+  ): void {
     const byPath = this.ensurePathMap(setId);
     addOwner(byPath, path, tokenId);
     const location = deepFreeze({ setId, path });
-    const ownedLocations = [...(this.locations.get(tokenId) ?? EMPTY_ARRAY), location];
+    const ownedLocations = [
+      ...(this.locations.get(tokenId) ?? EMPTY_ARRAY),
+      location,
+    ];
     ownedLocations.sort(compareLocations);
     this.locations.set(tokenId, Object.freeze(ownedLocations));
   }
 
-  private removeTokenOwnership(setId: string, tokenId: TokenId, path: string): void {
+  private removeTokenOwnership(
+    setId: string,
+    tokenId: TokenId,
+    path: string,
+  ): void {
     const byPath = this.paths.get(setId);
     if (byPath) removeOwner(byPath, path, tokenId);
     const remaining = (this.locations.get(tokenId) ?? EMPTY_ARRAY).filter(
@@ -534,12 +607,22 @@ function append<K, V>(map: Map<K, V[]>, key: K, value: V): void {
   map.set(key, values);
 }
 
-function addOwner<K, V extends string>(map: Map<K, readonly V[]>, key: K, value: V): void {
+function addOwner<K, V extends string>(
+  map: Map<K, readonly V[]>,
+  key: K,
+  value: V,
+): void {
   map.set(key, freezeSorted([...(map.get(key) ?? []), value]));
 }
 
-function removeOwner<K, V extends string>(map: Map<K, readonly V[]>, key: K, value: V): void {
-  const remaining = (map.get(key) ?? []).filter((candidate) => candidate !== value);
+function removeOwner<K, V extends string>(
+  map: Map<K, readonly V[]>,
+  key: K,
+  value: V,
+): void {
+  const remaining = (map.get(key) ?? []).filter(
+    (candidate) => candidate !== value,
+  );
   if (remaining.length === 0) map.delete(key);
   else map.set(key, freezeSorted(remaining));
 }
@@ -576,7 +659,8 @@ function compareConflicts(
         { kind: 'TokenNameConflict' }
       >;
       return (
-        compareCodeUnits(left.setId, narrowed.setId) || compareCodeUnits(left.path, narrowed.path)
+        compareCodeUnits(left.setId, narrowed.setId) ||
+        compareCodeUnits(left.path, narrowed.path)
       );
     }
     case 'ThemeNameConflict': {
@@ -594,7 +678,8 @@ function compareConflicts(
       // name no longer on screen. Sorting by the stable id keeps the order
       // defined.
       return (
-        compareCodeUnits(left.groupId, narrowed.groupId) || compareCodeUnits(left.name, narrowed.name)
+        compareCodeUnits(left.groupId, narrowed.groupId) ||
+        compareCodeUnits(left.name, narrowed.name)
       );
     }
     case 'TokenSetNameConflict':
@@ -608,5 +693,8 @@ function framedPair(left: string, right: string): string {
 }
 
 function compareLocations(left: TokenLocation, right: TokenLocation): number {
-  return compareCodeUnits(left.setId, right.setId) || compareCodeUnits(left.path, right.path);
+  return (
+    compareCodeUnits(left.setId, right.setId) ||
+    compareCodeUnits(left.path, right.path)
+  );
 }

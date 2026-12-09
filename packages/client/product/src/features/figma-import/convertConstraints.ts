@@ -12,11 +12,18 @@ const FIGMA_CONSTRAINT: Record<string, ConstraintValue> = {
 };
 
 /** Map one axis; an unrecognised enum falls back to `min` AND reports the loss. */
-function mapAxis(raw: string | undefined, axis: 'horizontal' | 'vertical', push?: PushWarning): ConstraintValue {
+function mapAxis(
+  raw: string | undefined,
+  axis: 'horizontal' | 'vertical',
+  push?: PushWarning,
+): ConstraintValue {
   if (raw === undefined) return 'min';
   const mapped = FIGMA_CONSTRAINT[raw];
   if (mapped === undefined) {
-    push?.('Constraints', `unsupported ${axis} constraint "${raw}" — fell back to ${axis === 'horizontal' ? 'left' : 'top'} (min)`);
+    push?.(
+      'Constraints',
+      `unsupported ${axis} constraint "${raw}" — fell back to ${axis === 'horizontal' ? 'left' : 'top'} (min)`,
+    );
     return 'min';
   }
   return mapped;
@@ -28,9 +35,13 @@ function mapAxis(raw: string | undefined, axis: 'horizontal' | 'vertical', push?
  * no component needed, keeping the imported doc lean). An unknown enum is never
  * silently dropped: it falls back to `min` and pushes a lossy-report entry.
  */
-export function convertConstraints(nc: FigmaNodeChange, push?: PushWarning): ConstraintsComponent | null {
+export function convertConstraints(
+  nc: FigmaNodeChange,
+  push?: PushWarning,
+): ConstraintsComponent | null {
   const { horizontalConstraint, verticalConstraint } = nc;
-  if (horizontalConstraint === undefined && verticalConstraint === undefined) return null;
+  if (horizontalConstraint === undefined && verticalConstraint === undefined)
+    return null;
 
   const horizontal = mapAxis(horizontalConstraint, 'horizontal', push);
   const vertical = mapAxis(verticalConstraint, 'vertical', push);

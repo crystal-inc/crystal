@@ -12,12 +12,10 @@ export async function peerRectUpdate(
   );
   const before = Y.encodeStateVector(peer.ydoc);
   peer.ydoc.transact(() => {
-    peer
-      .getPages()[0]!
-      .sceneGraph.addNode({
-        ...createNode('rect', { transform: { x: 10, y: 10 } }),
-        id,
-      });
+    peer.getPages()[0]!.sceneGraph.addNode({
+      ...createNode('rect', { transform: { x: 10, y: 10 } }),
+      id,
+    });
   }, 'peer');
   const update = Y.encodeStateAsUpdate(peer.ydoc, before);
   await peer.destroy();

@@ -10,7 +10,13 @@
  * No Yjs here. `WorkspacePageGroups` and `WorkspaceDoc` feed plain snapshots in.
  */
 
-export type PageGroupColor = 'gray' | 'blue' | 'green' | 'yellow' | 'orange' | 'purple';
+export type PageGroupColor =
+  | 'gray'
+  | 'blue'
+  | 'green'
+  | 'yellow'
+  | 'orange'
+  | 'purple';
 
 export const PAGE_GROUP_COLORS: readonly PageGroupColor[] = [
   'blue',
@@ -90,7 +96,10 @@ export function partitionPages(
 }
 
 /** Where a moved entity lands among its destination siblings. `null` means the end. */
-export type PageStripAnchor = { readonly before: string } | { readonly after: string } | null;
+export type PageStripAnchor =
+  | { readonly before: string }
+  | { readonly after: string }
+  | null;
 
 /** An orderable entity in one index space: a root page, a group, or a member page. */
 export interface PageStripSibling {
@@ -141,13 +150,20 @@ export function buildPageStripEntries(
   ];
 
   return entries.sort((a, b) =>
-    byIndexThenId(a.kind === 'page' ? a.page : a.group, b.kind === 'page' ? b.page : b.group),
+    byIndexThenId(
+      a.kind === 'page' ? a.page : a.group,
+      b.kind === 'page' ? b.page : b.group,
+    ),
   );
 }
 
 /** Every page in visible strip order — groups read out in place. */
-export function flattenPageStrip(entries: readonly PageStripEntry[]): PageStripPage[] {
-  return entries.flatMap((entry) => (entry.kind === 'page' ? [entry.page] : [...entry.pages]));
+export function flattenPageStrip(
+  entries: readonly PageStripEntry[],
+): PageStripPage[] {
+  return entries.flatMap((entry) =>
+    entry.kind === 'page' ? [entry.page] : [...entry.pages],
+  );
 }
 
 /**
@@ -168,7 +184,12 @@ export function lastRootIndex(
 }
 
 /** First palette color no live group uses; wraps once all are taken. */
-export function nextUnusedGroupColor(groups: readonly PageStripGroup[]): PageGroupColor {
+export function nextUnusedGroupColor(
+  groups: readonly PageStripGroup[],
+): PageGroupColor {
   const taken = new Set(groups.map((g) => g.color));
-  return PAGE_GROUP_COLORS.find((color) => !taken.has(color)) ?? PAGE_GROUP_COLORS[0]!;
+  return (
+    PAGE_GROUP_COLORS.find((color) => !taken.has(color)) ??
+    PAGE_GROUP_COLORS[0]!
+  );
 }

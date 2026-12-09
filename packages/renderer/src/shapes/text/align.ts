@@ -15,7 +15,8 @@ export function computeAlignmentOffset(
   availableWidth: number,
 ): number {
   if (!isFinite(availableWidth)) return 0;
-  if (align === 'center') return Math.max(0, (availableWidth - lineContentWidth) / 2);
+  if (align === 'center')
+    return Math.max(0, (availableWidth - lineContentWidth) / 2);
   if (align === 'right') return Math.max(0, availableWidth - lineContentWidth);
   return 0;
 }

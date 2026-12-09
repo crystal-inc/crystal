@@ -14,16 +14,13 @@ interface CanvasBackgroundMutation {
 const previewOwners = new WeakMap<PresenceProvider, OverlayOwner>();
 const COMMIT_IDENTITY = Object.freeze({ kind: 'canvas-preferences' });
 
-class CanvasBackgroundProjection
-  implements
-    LiveEditProjection<
-      CanvasBackgroundState,
-      undefined,
-      CanvasBackgroundMutation,
-      CanvasBackgroundState,
-      CanvasBackgroundMutation
-    >
-{
+class CanvasBackgroundProjection implements LiveEditProjection<
+  CanvasBackgroundState,
+  undefined,
+  CanvasBackgroundMutation,
+  CanvasBackgroundState,
+  CanvasBackgroundMutation
+> {
   private readonly presence: PresenceProvider;
 
   constructor(presence: PresenceProvider) {
@@ -41,9 +38,7 @@ class CanvasBackgroundProjection
     this.presence.setLocalKey(CANVAS_BACKGROUND_GESTURE_SLOT, background);
   }
 
-  prepareCommit(
-    background: CanvasBackgroundState,
-  ): CanvasBackgroundState {
+  prepareCommit(background: CanvasBackgroundState): CanvasBackgroundState {
     return background;
   }
 

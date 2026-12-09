@@ -53,7 +53,9 @@ describe('history amendment receipts', () => {
   });
 
   it('keeps a throwing initial apply attached for later reversal', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'receipt-apply-error' });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'receipt-apply-error',
+    });
     const page = doc.getPages()[0]!;
     const action = await new WorkspaceActionRunner(doc).run(
       'Create node',
@@ -182,9 +184,9 @@ describe('history amendment receipts', () => {
       revert: () => {},
     });
 
-    expect(ownerPage.sceneGraph.getNode('owner-node')?.components.transform.x).toBe(
-      42,
-    );
+    expect(
+      ownerPage.sceneGraph.getNode('owner-node')?.components.transform.x,
+    ).toBe(42);
 
     // The amendment folded into the action it identified, through the OWNER's
     // untracked channel — so one undo takes the whole creation away. Were it
@@ -242,7 +244,9 @@ describe('history amendment receipts', () => {
   });
 
   it('rejects an origin that produced more than one stack item', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'receipt-ambiguous' });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'receipt-ambiguous',
+    });
     const page = doc.getPages()[0]!;
     const action = await new WorkspaceActionRunner(doc).run(
       'Ambiguous action',

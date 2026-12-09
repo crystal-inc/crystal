@@ -12,7 +12,11 @@ import {
   createTestNode,
   createTestSceneGraphsByPage,
 } from '@repo/engine/testing';
-import { SceneGraph, type ComponentIndexReader, type SceneGraphLike } from '@repo/engine/scene';
+import {
+  SceneGraph,
+  type ComponentIndexReader,
+  type SceneGraphLike,
+} from '@repo/engine/scene';
 import { addInstance, addSet } from './_removeNodesFixtures';
 
 function expectNativeSnapshotRoundTrip(
@@ -70,7 +74,9 @@ describe('removeNodesPreservingComponentInstances', () => {
         const reads = vi.spyOn(nodes, 'get');
         try {
           removeNodes(graph, ids);
-          expect(reads.mock.calls.length, context).toBeLessThan(count * 20 + 40);
+          expect(reads.mock.calls.length, context).toBeLessThan(
+            count * 20 + 40,
+          );
           expect(publications, context).toEqual([0]);
           expect(graph.getNode(parent.id), context).toBeDefined();
           expect(graph.getNodeCount(), context).toBe(1001);

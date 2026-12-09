@@ -46,7 +46,11 @@ describe('collectAggregatedBehavior', () => {
     const lift = rows.find((r) => r.title === 'Lift')!;
     expect(lift.owners.map((o) => o.nodeId)).toEqual(['c1', 'c2', 'c3']);
     expect(lift.owners.map((o) => o.entryId)).toEqual(ids.liftEntryIds);
-    expect(lift).toMatchObject({ kind: 'hover', inherited: false, warning: null });
+    expect(lift).toMatchObject({
+      kind: 'hover',
+      inherited: false,
+      warning: null,
+    });
   });
 
   it('reports a missing navigate target as its own warning row', () => {
@@ -84,7 +88,12 @@ describe('collectAggregatedBehavior', () => {
 
   it('lists disabled entries', () => {
     graph.updateComponent('c1', 'behavior', {
-      entries: [{ ...graph.getNode('c1')!.components.behavior!.entries[0]!, enabled: false }],
+      entries: [
+        {
+          ...graph.getNode('c1')!.components.behavior!.entries[0]!,
+          enabled: false,
+        },
+      ],
     });
     const rows = collect({ rootIds: ['c1'], includeRoots: true });
     expect(rows).toMatchObject([{ title: 'Lift', enabled: false }]);
@@ -94,9 +103,7 @@ describe('collectAggregatedBehavior', () => {
     const layer = resolveTestSceneTarget(doc, {
       kind: 'instance-layer',
       instanceId: 'i',
-      layerPath: [
-        graph.getNode('bounce-layer')!.components.componentLayer!.id,
-      ],
+      layerPath: [graph.getNode('bounce-layer')!.components.componentLayer!.id],
     });
     const rows = collectInstanceLayerBehavior({
       pageId: doc.getPages()[0]!.id,
@@ -109,9 +116,9 @@ describe('collectAggregatedBehavior', () => {
 
   it('counts a child once when a multi-selection holds it and its parent', () => {
     const rows = collect({ rootIds: ['page', 'c1'], includeRoots: true });
-    expect(rows.find((r) => r.title === 'Lift')!.owners.map((o) => o.nodeId)).toEqual(
-      ['c1', 'c2', 'c3'],
-    );
+    expect(
+      rows.find((r) => r.title === 'Lift')!.owners.map((o) => o.nodeId),
+    ).toEqual(['c1', 'c2', 'c3']);
   });
 
   it('flags a missing target only on a navigate entry', () => {
@@ -136,7 +143,9 @@ describe('collectAggregatedBehavior', () => {
     expect([...dependencies.subtreeRoots].sort()).toEqual(['i', 'page', 'set']);
     expect(dependencies.instances).toEqual(new Set(['i']));
     expect(dependencies.componentSets).toEqual(new Set(['set']));
-    expect(dependencies.nodes).toEqual(new Set(['c1', 'c2', 'c3', 'cta', 'gone', 'i', 'bounce-layer']));
+    expect(dependencies.nodes).toEqual(
+      new Set(['c1', 'c2', 'c3', 'cta', 'gone', 'i', 'bounce-layer']),
+    );
   });
 
   it('records every component set the resolved tree renders, nested ones included', () => {
@@ -155,4 +164,3 @@ describe('collectAggregatedBehavior', () => {
     expect(dependencies.componentSets).toEqual(new Set(['setA', 'setB']));
   });
 });
-

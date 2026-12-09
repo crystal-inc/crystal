@@ -2,11 +2,7 @@ import { fc, it } from '@fast-check/vitest';
 import { describe, expect } from 'vitest';
 import * as Y from 'yjs';
 import { TokenStore } from '../../../src/tokens/TokenStore';
-import type {
-  TokenSetStatus,
-  Token,
-  TokenId,
-} from '../../../src/tokens/types';
+import type { TokenSetStatus, Token, TokenId } from '../../../src/tokens/types';
 
 function freshStore() {
   const ydoc = new Y.Doc();
@@ -24,7 +20,11 @@ function freshStore() {
 function token(kind: 'number' | 'text', source: string): Token {
   return kind === 'number'
     ? { name: 'shared.path', type: 'number', value: { type: 'number', source } }
-    : { name: 'shared.path', type: 'fontFamily', value: { type: 'fontFamily', source } };
+    : {
+        name: 'shared.path',
+        type: 'fontFamily',
+        value: { type: 'fontFamily', source },
+      };
 }
 
 const statusArb = fc.constantFrom<TokenSetStatus>(
@@ -60,7 +60,10 @@ it.prop([
 
     const winner = [...order]
       .reverse()
-      .find((id) => statuses[ids.indexOf(id as (typeof ids)[number])] !== 'disabled');
+      .find(
+        (id) =>
+          statuses[ids.indexOf(id as (typeof ids)[number])] !== 'disabled',
+      );
     const flat = store.getFlatContext().get('shared.path');
     if (!winner) {
       expect(flat).toBeUndefined();

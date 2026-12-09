@@ -247,6 +247,7 @@ across occurrences.
 including its declared bleed, and is reported `effect-rasterized`.
 
 **Failures.** A program effect that is not drawn is never claimed as drawn. That covers an effect whose content cannot be baked, and an effect that cannot be used at all (unregistered, refused, or a knob count that does not match). Usable effects in the same stack still draw. In each case:
+
 - a raster export lists the node in `RasterExportArtifact::effects_omitted`;
 - a PDF island holding such a node is not embedded, and is reported
   `effect-rasterization-failed`.

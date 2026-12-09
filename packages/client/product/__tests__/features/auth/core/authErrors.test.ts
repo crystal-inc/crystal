@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { mapAuthError, MIN_PASSWORD_LENGTH } from '@/features/auth/core/authErrors';
+import {
+  mapAuthError,
+  MIN_PASSWORD_LENGTH,
+} from '@/features/auth/core/authErrors';
 
 describe('mapAuthError', () => {
   it('maps each server code to its own kind', () => {
@@ -31,15 +34,25 @@ describe('mapAuthError', () => {
   it('never says which half of email-or-password was wrong', () => {
     const view = mapAuthError('AUTH_INVALID_CREDENTIALS');
 
-    expect(view.message).toBe('That email and password do not match an account.');
-    expect(view.message).not.toMatch(/no account|not found|wrong password|unknown/i);
+    expect(view.message).toBe(
+      'That email and password do not match an account.',
+    );
+    expect(view.message).not.toMatch(
+      /no account|not found|wrong password|unknown/i,
+    );
     expect(view.canResendVerification).toBe(false);
   });
 
   it('offers a new link only where one can help', () => {
-    expect(mapAuthError('AUTH_EMAIL_NOT_VERIFIED').canResendVerification).toBe(true);
-    expect(mapAuthError('AUTH_EMAIL_LINK_INVALID').canResendVerification).toBe(true);
-    expect(mapAuthError('AUTH_TOO_MANY_ATTEMPTS').canResendVerification).toBe(false);
+    expect(mapAuthError('AUTH_EMAIL_NOT_VERIFIED').canResendVerification).toBe(
+      true,
+    );
+    expect(mapAuthError('AUTH_EMAIL_LINK_INVALID').canResendVerification).toBe(
+      true,
+    );
+    expect(mapAuthError('AUTH_TOO_MANY_ATTEMPTS').canResendVerification).toBe(
+      false,
+    );
   });
 
   it('tells the reader how long a password must be', () => {

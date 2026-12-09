@@ -11,17 +11,28 @@ import { makeFakeUi, makeUiRuntime, stubActionRunner } from '../_fakeUi';
  */
 function setup() {
   const fake = makeFakeUi();
-  const penpot = penpotSessionFacade(makeUiRuntime(fake.ui, 'penpot'), stubActionRunner());
+  const penpot = penpotSessionFacade(
+    makeUiRuntime(fake.ui, 'penpot'),
+    stubActionRunner(),
+  );
   return { fake, penpot };
 }
 
 describe('penpot.ui.open — url mount', () => {
   it('maps the URL mount and resize dimensions to the runtime', () => {
     const { fake, penpot } = setup();
-    penpot.ui.open('My plugin', 'https://plugin.example/ui', { width: 300, height: 400 });
+    penpot.ui.open('My plugin', 'https://plugin.example/ui', {
+      width: 300,
+      height: 400,
+    });
     expect(fake.shown).toHaveLength(1);
     expect(fake.shown[0]!.source).toBe('https://plugin.example/ui');
-    expect(fake.shown[0]!.opts).toEqual({ kind: 'url', title: 'My plugin', width: 300, height: 400 });
+    expect(fake.shown[0]!.opts).toEqual({
+      kind: 'url',
+      title: 'My plugin',
+      width: 300,
+      height: 400,
+    });
 
     penpot.ui.resize(320, 480);
     expect(fake.resized).toEqual({ width: 320, height: 480 });
@@ -29,7 +40,6 @@ describe('penpot.ui.open — url mount', () => {
 });
 
 describe('penpot.ui — pass-through messaging (no wrapper)', () => {
-
   it('a { pluginMessage } payload is delivered VERBATIM (penpot never unwraps)', () => {
     const { fake, penpot } = setup();
     const seen: unknown[] = [];

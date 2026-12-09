@@ -755,17 +755,15 @@ it('keeps sampled instance Fill ranges anchored to matching source text after in
   const sampler = publishSampler();
   await user.keyboard('i');
   act(() =>
-    sampler
-      .sample()
-      .onPick(
-        { r: 0, g: 1, b: 0, a: 1 },
-        {
-          color: { r: 0, g: 1, b: 0, a: 1 },
-          clientX: 10,
-          clientY: 10,
-          shiftKey: false,
-        },
-      ),
+    sampler.sample().onPick(
+      { r: 0, g: 1, b: 0, a: 1 },
+      {
+        color: { r: 0, g: 1, b: 0, a: 1 },
+        clientX: 10,
+        clientY: 10,
+        shiftKey: false,
+      },
+    ),
   );
   await awaitWorkspaceActionsIdle(doc);
   const graph = doc.getPages()[0]!.sceneGraph;
@@ -798,17 +796,15 @@ it('anchors sampled content overrides to the stable override text reference', as
   const sampler = publishSampler();
   await user.keyboard('i');
   act(() =>
-    sampler
-      .sample()
-      .onPick(
-        { r: 0, g: 1, b: 0, a: 1 },
-        {
-          color: { r: 0, g: 1, b: 0, a: 1 },
-          clientX: 10,
-          clientY: 10,
-          shiftKey: false,
-        },
-      ),
+    sampler.sample().onPick(
+      { r: 0, g: 1, b: 0, a: 1 },
+      {
+        color: { r: 0, g: 1, b: 0, a: 1 },
+        clientX: 10,
+        clientY: 10,
+        shiftKey: false,
+      },
+    ),
   );
   await awaitWorkspaceActionsIdle(doc);
   const page = doc.getPages()[0]!;

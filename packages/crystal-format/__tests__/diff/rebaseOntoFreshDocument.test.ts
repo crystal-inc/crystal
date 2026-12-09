@@ -26,15 +26,18 @@ it("a new workspace's document holds only pages, so the rebase equals diffing ag
     const graph = source.getPages()[0]!.sceneGraph;
     const frame = { ...createTestNode('frame'), id: 'card', name: 'Card' };
     graph.addNode(frame, null);
-    graph.addNode({ ...createTestNode('rect'), id: 'swatch', parentId: 'card' }, 'card');
+    graph.addNode(
+      { ...createTestNode('rect'), id: 'swatch', parentId: 'card' },
+      'card',
+    );
   });
   const parsed = parse(print(fromWorkspace(source)), { mode: 'strict' });
   if (!parsed.ok) throw new Error(JSON.stringify(parsed.diagnostics));
   const fresh = fromWorkspace(doc);
   expect(fresh.pages.length).toBeGreaterThan(0);
-  expect(rebaseOntoFreshDocument(diff(emptyDocument(), parsed.doc), fresh)).toStrictEqual(
-    diff(fresh, parsed.doc),
-  );
+  expect(
+    rebaseOntoFreshDocument(diff(emptyDocument(), parsed.doc), fresh),
+  ).toStrictEqual(diff(fresh, parsed.doc));
 });
 
 it('refuses a document holding more than pages', () => {

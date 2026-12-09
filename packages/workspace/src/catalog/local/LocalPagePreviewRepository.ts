@@ -309,7 +309,10 @@ function indexKey(workspaceId: WorkspaceId): string {
 }
 
 function assertAsset(asset: WorkspacePreviewAsset): void {
-  if (asset?.mimeType !== 'image/jpeg' || !(asset.bytes instanceof Uint8Array)) {
+  if (
+    asset?.mimeType !== 'image/jpeg' ||
+    !(asset.bytes instanceof Uint8Array)
+  ) {
     throw new TypeError('Page preview assets must be JPEG Uint8Array bytes');
   }
   if (asset.bytes.byteLength > WORKSPACE_PREVIEW_MAX_ASSET_BYTES) {

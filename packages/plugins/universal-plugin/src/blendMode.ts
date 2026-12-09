@@ -39,7 +39,9 @@ export const NEUTRAL_BLEND_MODES = [
 /** The 16 CSS blend modes, lowercase — derived from {@link NEUTRAL_BLEND_MODES} so type + set can't drift. */
 export type BlendMode = (typeof NEUTRAL_BLEND_MODES)[number];
 
-const NEUTRAL_BLEND_MODE_SET: ReadonlySet<string> = new Set(NEUTRAL_BLEND_MODES);
+const NEUTRAL_BLEND_MODE_SET: ReadonlySet<string> = new Set(
+  NEUTRAL_BLEND_MODES,
+);
 
 /** The one membership check — `true` iff `value` is one of the neutral 16 blend modes. */
 export function isNeutralBlendMode(value: unknown): value is BlendMode {
@@ -52,8 +54,15 @@ export function isNeutralBlendMode(value: unknown): value is BlendMode {
  * host's blendMode write path AND the atomic pre-flight, so an out-of-16 value is
  * NEVER written silently — it degrades identically on figma / penpot / crystal.
  */
-export function assertNeutralBlendMode(host: HostId, value: unknown): asserts value is BlendMode {
+export function assertNeutralBlendMode(
+  host: HostId,
+  value: unknown,
+): asserts value is BlendMode {
   if (!isNeutralBlendMode(value)) {
-    throw new Unavailable('node.blendMode', host, `unknown blend mode: ${JSON.stringify(value)}`);
+    throw new Unavailable(
+      'node.blendMode',
+      host,
+      `unknown blend mode: ${JSON.stringify(value)}`,
+    );
   }
 }

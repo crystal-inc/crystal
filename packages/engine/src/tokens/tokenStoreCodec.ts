@@ -112,11 +112,17 @@ export type PrepareTokenStoreImportResult =
        */
       readonly diagnostics: readonly TokenStoreDiagnostic[];
     }
-  | { readonly ok: false; readonly diagnostics: readonly TokenStoreDiagnostic[] };
+  | {
+      readonly ok: false;
+      readonly diagnostics: readonly TokenStoreDiagnostic[];
+    };
 
 export type ApplyPreparedTokenStoreImportResult =
   | { readonly ok: true }
-  | { readonly ok: false; readonly diagnostics: readonly TokenStoreDiagnostic[] };
+  | {
+      readonly ok: false;
+      readonly diagnostics: readonly TokenStoreDiagnostic[];
+    };
 
 function compareStrings(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
@@ -125,7 +131,9 @@ function compareStrings(left: string, right: string): number {
 function statusRecord(
   entries: Iterable<readonly [string, TokenSetStatus]>,
 ): Record<string, TokenSetStatus> {
-  return Object.fromEntries([...entries].sort(([left], [right]) => compareStrings(left, right)));
+  return Object.fromEntries(
+    [...entries].sort(([left], [right]) => compareStrings(left, right)),
+  );
 }
 
 function persistedTokenTheme(tokenTheme: TokenTheme): PersistedTokenTheme {
@@ -139,7 +147,9 @@ function persistedTokenTheme(tokenTheme: TokenTheme): PersistedTokenTheme {
   };
 }
 
-function persistedTokenThemeGroup(group: TokenThemeGroup): PersistedTokenThemeGroup {
+function persistedTokenThemeGroup(
+  group: TokenThemeGroup,
+): PersistedTokenThemeGroup {
   return {
     id: group.id,
     name: group.name,
@@ -154,7 +164,9 @@ function persistedToken(token: MaterializedToken): PersistedToken {
     path: token.path,
     type: token.type,
     value: structuredClone(token.value),
-    ...(token.description === undefined ? {} : { description: token.description }),
+    ...(token.description === undefined
+      ? {}
+      : { description: token.description }),
   };
 }
 
@@ -165,7 +177,9 @@ export function captureTokenStoreForSerialization(store: TokenStore) {
   return {
     sets: store.getSets(),
     tokenSetOrder,
-    statuses: tokenSetOrder.map((id) => [id, store.getManualTokenSetStatus(id)] as const),
+    statuses: tokenSetOrder.map(
+      (id) => [id, store.getManualTokenSetStatus(id)] as const,
+    ),
     themes: themes.getTokenThemes(),
     groups: themes.getGroups(),
     active: themes.getActiveTokenThemes(),
@@ -194,12 +208,13 @@ export function serializeCapturedTokenStore(
   }
 
   const themes: Record<string, PersistedTokenTheme> = Object.create(null);
-  for (const [themeId, tokenTheme] of [...snapshot.themes].sort(([left], [right]) =>
-    compareStrings(left, right),
+  for (const [themeId, tokenTheme] of [...snapshot.themes].sort(
+    ([left], [right]) => compareStrings(left, right),
   )) {
     themes[themeId] = persistedTokenTheme(tokenTheme);
   }
-  const themeGroups: Record<string, PersistedTokenThemeGroup> = Object.create(null);
+  const themeGroups: Record<string, PersistedTokenThemeGroup> =
+    Object.create(null);
   for (const [groupId, group] of [...snapshot.groups].sort(([left], [right]) =>
     compareStrings(left, right),
   )) {
@@ -215,7 +230,9 @@ export function serializeCapturedTokenStore(
     themes,
     themeGroups,
     activeThemes: Object.fromEntries(
-      [...snapshot.active].sort(([left], [right]) => compareStrings(left, right)),
+      [...snapshot.active].sort(([left], [right]) =>
+        compareStrings(left, right),
+      ),
     ),
     tokenSetOrder: [...snapshot.tokenSetOrder],
     tokenSetStatuses: statusRecord(snapshot.statuses),
@@ -249,7 +266,8 @@ export type MutableDiagnostic = {
 };
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+  if (value === null || typeof value !== 'object' || Array.isArray(value))
+    return false;
   const prototype = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;
 }
@@ -272,12 +290,22 @@ export function exactKeys(
 ): void {
   for (const key of Object.keys(value)) {
     if (!allowed.has(key)) {
-      diagnostic(diagnostics, 'unknown-field', [...path, key], `Unknown field '${key}'`);
+      diagnostic(
+        diagnostics,
+        'unknown-field',
+        [...path, key],
+        `Unknown field '${key}'`,
+      );
     }
   }
   for (const key of required) {
     if (!Object.prototype.hasOwnProperty.call(value, key)) {
-      diagnostic(diagnostics, 'missing-field', [...path, key], `Missing required field '${key}'`);
+      diagnostic(
+        diagnostics,
+        'missing-field',
+        [...path, key],
+        `Missing required field '${key}'`,
+      );
     }
   }
 }
@@ -297,8 +325,14 @@ export function readIdentity(
   path: readonly (string | number)[],
   diagnostics: MutableDiagnostic[],
 ): string | null {
-  if (typeof value === 'string' && value.length > 0 && isWellFormedUtf16(value)) return value;
-  diagnostic(diagnostics, 'invalid-id', path, 'Expected a non-empty, well-formed identity');
+  if (typeof value === 'string' && value.length > 0 && isWellFormedUtf16(value))
+    return value;
+  diagnostic(
+    diagnostics,
+    'invalid-id',
+    path,
+    'Expected a non-empty, well-formed identity',
+  );
   return null;
 }
 
@@ -319,8 +353,14 @@ function readStatus(
   path: readonly (string | number)[],
   diagnostics: MutableDiagnostic[],
 ): TokenSetStatus | null {
-  if (value === 'enabled' || value === 'reference-only' || value === 'disabled') return value;
-  diagnostic(diagnostics, 'invalid-status', path, `Invalid Token Set status '${String(value)}'`);
+  if (value === 'enabled' || value === 'reference-only' || value === 'disabled')
+    return value;
+  diagnostic(
+    diagnostics,
+    'invalid-status',
+    path,
+    `Invalid Token Set status '${String(value)}'`,
+  );
   return null;
 }
 
@@ -376,32 +416,54 @@ function parseTokenStore(
   }
 
   const tokenRecords = readRecord(input.tokens, ['tokens'], diagnostics) ?? {};
-  const tokenSetRecords = readRecord(input.tokenSets, ['tokenSets'], diagnostics) ?? {};
-  const tokenThemeRecords = readRecord(input.themes, ['themes'], diagnostics) ?? {};
-  const groupRecords = readRecord(input.themeGroups, ['themeGroups'], diagnostics) ?? {};
-  const activeRecords = readRecord(input.activeThemes, ['activeThemes'], diagnostics) ?? {};
-  const statusRecords = readRecord(input.tokenSetStatuses, ['tokenSetStatuses'], diagnostics) ?? {};
+  const tokenSetRecords =
+    readRecord(input.tokenSets, ['tokenSets'], diagnostics) ?? {};
+  const tokenThemeRecords =
+    readRecord(input.themes, ['themes'], diagnostics) ?? {};
+  const groupRecords =
+    readRecord(input.themeGroups, ['themeGroups'], diagnostics) ?? {};
+  const activeRecords =
+    readRecord(input.activeThemes, ['activeThemes'], diagnostics) ?? {};
+  const statusRecords =
+    readRecord(input.tokenSetStatuses, ['tokenSetStatuses'], diagnostics) ?? {};
 
   const tokenSetsById = new Map<string, TokenSet>();
   for (const [recordId, rawSet] of Object.entries(tokenSetRecords)) {
     const path = ['tokenSets', recordId] as const;
     const set = readRecord(rawSet, path, diagnostics);
     if (!set) continue;
-    exactKeys(set, new Set(['id', 'name']), new Set(['id', 'name']), path, diagnostics);
+    exactKeys(
+      set,
+      new Set(['id', 'name']),
+      new Set(['id', 'name']),
+      path,
+      diagnostics,
+    );
     const id = readIdentity(set.id, [...path, 'id'], diagnostics);
     const name = readName(set.name, true, [...path, 'name'], diagnostics);
     if (id !== null && id !== recordId) {
-      diagnostic(diagnostics, 'invalid-id', [...path, 'id'], 'Token Set id must match its record key');
+      diagnostic(
+        diagnostics,
+        'invalid-id',
+        [...path, 'id'],
+        'Token Set id must match its record key',
+      );
     }
     if (!id || !name) continue;
     if (mode === 'append' && store.getSets().has(id)) {
-      diagnostic(diagnostics, 'collision', path, `Token Set '${id}' already exists`);
+      diagnostic(
+        diagnostics,
+        'collision',
+        path,
+        `Token Set '${id}' already exists`,
+      );
     }
     tokenSetsById.set(id, { id, name, tokens: Object.create(null) });
   }
 
   const tokensBySet = new Map<string, Record<string, Token>>();
-  const seenTokenIds = mode === 'append' ? existingTokenIds(store) : new Set<string>();
+  const seenTokenIds =
+    mode === 'append' ? existingTokenIds(store) : new Set<string>();
   const pathsBySet = new Map<string, Set<string>>();
   for (const [recordId, rawToken] of Object.entries(tokenRecords)) {
     const recordPath = ['tokens', recordId] as const;
@@ -415,13 +477,27 @@ function parseTokenStore(
       diagnostics,
     );
     const id = readIdentity(token.id, [...recordPath, 'id'], diagnostics);
-    const tokenSetId = readIdentity(token.tokenSetId, [...recordPath, 'tokenSetId'], diagnostics);
+    const tokenSetId = readIdentity(
+      token.tokenSetId,
+      [...recordPath, 'tokenSetId'],
+      diagnostics,
+    );
     if (id !== null && id !== recordId) {
-      diagnostic(diagnostics, 'invalid-id', [...recordPath, 'id'], 'Token id must match its record key');
+      diagnostic(
+        diagnostics,
+        'invalid-id',
+        [...recordPath, 'id'],
+        'Token id must match its record key',
+      );
     }
     if (!id || !tokenSetId) continue;
     if (seenTokenIds.has(id)) {
-      diagnostic(diagnostics, 'collision', recordPath, `Token id '${id}' is not unique`);
+      diagnostic(
+        diagnostics,
+        'collision',
+        recordPath,
+        `Token id '${id}' is not unique`,
+      );
     }
     seenTokenIds.add(id);
     if (!tokenSetsById.has(tokenSetId)) {
@@ -434,12 +510,22 @@ function parseTokenStore(
     }
     const tokenPath = token.path;
     if (typeof tokenPath !== 'string') {
-      diagnostic(diagnostics, 'malformed-value', [...recordPath, 'path'], 'Expected a string');
+      diagnostic(
+        diagnostics,
+        'malformed-value',
+        [...recordPath, 'path'],
+        'Expected a string',
+      );
       continue;
     }
     const pathValidation = validateTokenPath(tokenPath);
     if (!pathValidation.ok) {
-      diagnostic(diagnostics, 'malformed-value', [...recordPath, 'path'], pathValidation.reason);
+      diagnostic(
+        diagnostics,
+        'malformed-value',
+        [...recordPath, 'path'],
+        pathValidation.reason,
+      );
       continue;
     }
     const concreteType = typeof token.type === 'string' ? token.type : '';
@@ -454,7 +540,13 @@ function parseTokenStore(
       continue;
     }
     const candidateValue = structuredClone(token.value);
-    if (!isValidTokenValue(definition, candidateValue, COMPILED_TOKEN_REGISTRY.byType)) {
+    if (
+      !isValidTokenValue(
+        definition,
+        candidateValue,
+        COMPILED_TOKEN_REGISTRY.byType,
+      )
+    ) {
       diagnostic(
         diagnostics,
         'malformed-value',
@@ -463,8 +555,16 @@ function parseTokenStore(
       );
       continue;
     }
-    if (token.description !== undefined && typeof token.description !== 'string') {
-      diagnostic(diagnostics, 'malformed-value', [...recordPath, 'description'], 'Expected a string');
+    if (
+      token.description !== undefined &&
+      typeof token.description !== 'string'
+    ) {
+      diagnostic(
+        diagnostics,
+        'malformed-value',
+        [...recordPath, 'description'],
+        'Expected a string',
+      );
       continue;
     }
     const setPaths = pathsBySet.get(tokenSetId) ?? new Set<string>();
@@ -478,7 +578,9 @@ function parseTokenStore(
     }
     setPaths.add(tokenPath);
     pathsBySet.set(tokenSetId, setPaths);
-    const values = tokensBySet.get(tokenSetId) ?? Object.create(null) as Record<string, Token>;
+    const values =
+      tokensBySet.get(tokenSetId) ??
+      (Object.create(null) as Record<string, Token>);
     values[id] = {
       id: id as TokenId,
       setId: tokenSetId,
@@ -486,7 +588,9 @@ function parseTokenStore(
       name: tokenPath,
       type: definition.type as TokenType,
       value: candidateValue,
-      ...(token.description === undefined ? {} : { description: token.description }),
+      ...(token.description === undefined
+        ? {}
+        : { description: token.description }),
     };
     tokensBySet.set(tokenSetId, values);
   }
@@ -494,39 +598,73 @@ function parseTokenStore(
   const rawOrder = input.tokenSetOrder;
   const order: string[] = [];
   if (!Array.isArray(rawOrder)) {
-    diagnostic(diagnostics, 'malformed-value', ['tokenSetOrder'], 'Expected an array');
+    diagnostic(
+      diagnostics,
+      'malformed-value',
+      ['tokenSetOrder'],
+      'Expected an array',
+    );
   } else {
     const seen = new Set<string>();
     rawOrder.forEach((candidate, index) => {
       const id = readIdentity(candidate, ['tokenSetOrder', index], diagnostics);
       if (!id) return;
       if (seen.has(id)) {
-        diagnostic(diagnostics, 'duplicate-order', ['tokenSetOrder', index], `Duplicate Set '${id}'`);
+        diagnostic(
+          diagnostics,
+          'duplicate-order',
+          ['tokenSetOrder', index],
+          `Duplicate Set '${id}'`,
+        );
       }
       seen.add(id);
       order.push(id);
       if (!tokenSetsById.has(id)) {
-        diagnostic(diagnostics, 'dangling-relation', ['tokenSetOrder', index], `Unknown Set '${id}'`);
+        diagnostic(
+          diagnostics,
+          'dangling-relation',
+          ['tokenSetOrder', index],
+          `Unknown Set '${id}'`,
+        );
       }
     });
     for (const setId of tokenSetsById.keys()) {
       if (!seen.has(setId)) {
-        diagnostic(diagnostics, 'duplicate-order', ['tokenSetOrder'], `Set '${setId}' is missing from order`);
+        diagnostic(
+          diagnostics,
+          'duplicate-order',
+          ['tokenSetOrder'],
+          `Set '${setId}' is missing from order`,
+        );
       }
     }
   }
 
   const tokenSetStatuses = new Map<string, TokenSetStatus>();
   for (const [setId, rawStatus] of Object.entries(statusRecords)) {
-    const status = readStatus(rawStatus, ['tokenSetStatuses', setId], diagnostics);
+    const status = readStatus(
+      rawStatus,
+      ['tokenSetStatuses', setId],
+      diagnostics,
+    );
     if (!tokenSetsById.has(setId)) {
-      diagnostic(diagnostics, 'dangling-relation', ['tokenSetStatuses', setId], `Unknown Set '${setId}'`);
+      diagnostic(
+        diagnostics,
+        'dangling-relation',
+        ['tokenSetStatuses', setId],
+        `Unknown Set '${setId}'`,
+      );
     }
     if (status) tokenSetStatuses.set(setId, status);
   }
   for (const setId of tokenSetsById.keys()) {
     if (!Object.prototype.hasOwnProperty.call(statusRecords, setId)) {
-      diagnostic(diagnostics, 'missing-field', ['tokenSetStatuses', setId], 'Missing Set status');
+      diagnostic(
+        diagnostics,
+        'missing-field',
+        ['tokenSetStatuses', setId],
+        'Missing Set status',
+      );
     }
   }
 
@@ -536,20 +674,40 @@ function parseTokenStore(
     const path = ['themeGroups', recordId] as const;
     const group = readRecord(rawGroup, path, diagnostics);
     if (!group) continue;
-    exactKeys(group, new Set(['id', 'name', 'themeIds']), new Set(['id', 'name', 'themeIds']), path, diagnostics);
+    exactKeys(
+      group,
+      new Set(['id', 'name', 'themeIds']),
+      new Set(['id', 'name', 'themeIds']),
+      path,
+      diagnostics,
+    );
     const id = readIdentity(group.id, [...path, 'id'], diagnostics);
     const name = readName(group.name, false, [...path, 'name'], diagnostics);
     if (id !== null && id !== recordId) {
-      diagnostic(diagnostics, 'invalid-id', [...path, 'id'], 'Theme Group id must match its record key');
+      diagnostic(
+        diagnostics,
+        'invalid-id',
+        [...path, 'id'],
+        'Theme Group id must match its record key',
+      );
     }
     if (!Array.isArray(group.themeIds)) {
-      diagnostic(diagnostics, 'malformed-value', [...path, 'themeIds'], 'Expected an array');
+      diagnostic(
+        diagnostics,
+        'malformed-value',
+        [...path, 'themeIds'],
+        'Expected an array',
+      );
       continue;
     }
     const themeIds: string[] = [];
     const local = new Set<string>();
     group.themeIds.forEach((candidate, index) => {
-      const themeId = readIdentity(candidate, [...path, 'themeIds', index], diagnostics);
+      const themeId = readIdentity(
+        candidate,
+        [...path, 'themeIds', index],
+        diagnostics,
+      );
       if (!themeId) return;
       if (local.has(themeId) || tokenThemeOwner.has(themeId)) {
         diagnostic(
@@ -564,8 +722,17 @@ function parseTokenStore(
       themeIds.push(themeId);
     });
     if (!id || !name) continue;
-    if (mode === 'append' && id !== UNGROUPED_TOKEN_THEME_GROUP_ID && store.getTokenThemeGroups().has(id)) {
-      diagnostic(diagnostics, 'collision', path, `Theme Group '${id}' already exists`);
+    if (
+      mode === 'append' &&
+      id !== UNGROUPED_TOKEN_THEME_GROUP_ID &&
+      store.getTokenThemeGroups().has(id)
+    ) {
+      diagnostic(
+        diagnostics,
+        'collision',
+        path,
+        `Theme Group '${id}' already exists`,
+      );
     }
     groups.set(id, { id, name, themeIds: themeIds });
   }
@@ -583,23 +750,58 @@ function parseTokenStore(
       diagnostics,
     );
     const id = readIdentity(tokenTheme.id, [...path, 'id'], diagnostics);
-    const name = readName(tokenTheme.name, false, [...path, 'name'], diagnostics);
-    const groupId = readIdentity(tokenTheme.themeGroupId, [...path, 'themeGroupId'], diagnostics);
+    const name = readName(
+      tokenTheme.name,
+      false,
+      [...path, 'name'],
+      diagnostics,
+    );
+    const groupId = readIdentity(
+      tokenTheme.themeGroupId,
+      [...path, 'themeGroupId'],
+      diagnostics,
+    );
     if (id !== null && id !== recordId) {
-      diagnostic(diagnostics, 'invalid-id', [...path, 'id'], 'Theme id must match its record key');
+      diagnostic(
+        diagnostics,
+        'invalid-id',
+        [...path, 'id'],
+        'Theme id must match its record key',
+      );
     }
     if (groupId && !groups.has(groupId)) {
-      diagnostic(diagnostics, 'dangling-relation', [...path, 'themeGroupId'], `Unknown Theme Group '${groupId}'`);
+      diagnostic(
+        diagnostics,
+        'dangling-relation',
+        [...path, 'themeGroupId'],
+        `Unknown Theme Group '${groupId}'`,
+      );
     }
     if (id && tokenThemeOwner.get(id) !== groupId) {
-      diagnostic(diagnostics, 'duplicate-ownership', path, `Theme '${id}' ownership does not match its Group`);
+      diagnostic(
+        diagnostics,
+        'duplicate-ownership',
+        path,
+        `Theme '${id}' ownership does not match its Group`,
+      );
     }
-    const configs = readRecord(tokenTheme.tokenSetStatuses, [...path, 'tokenSetStatuses'], diagnostics);
+    const configs = readRecord(
+      tokenTheme.tokenSetStatuses,
+      [...path, 'tokenSetStatuses'],
+      diagnostics,
+    );
     const selectedSets: Array<{ setId: string; status: TokenSetStatus }> = [];
     if (configs) {
       for (const [setId, rawStatus] of Object.entries(configs)) {
-        const status = readStatus(rawStatus, [...path, 'tokenSetStatuses', setId], diagnostics);
-        if (!tokenSetsById.has(setId) && !(mode === 'append' && store.getSets().has(setId))) {
+        const status = readStatus(
+          rawStatus,
+          [...path, 'tokenSetStatuses', setId],
+          diagnostics,
+        );
+        if (
+          !tokenSetsById.has(setId) &&
+          !(mode === 'append' && store.getSets().has(setId))
+        ) {
           diagnostic(
             diagnostics,
             'dangling-relation',
@@ -611,21 +813,46 @@ function parseTokenStore(
       }
     }
     if (!tokenThemeOwner.has(recordId)) {
-      diagnostic(diagnostics, 'dangling-relation', path, `Theme '${recordId}' is orphaned`);
+      diagnostic(
+        diagnostics,
+        'dangling-relation',
+        path,
+        `Theme '${recordId}' is orphaned`,
+      );
     }
     if (!id || !name || !groupId) continue;
     if (mode === 'append' && store.getTokenThemes().has(id)) {
-      diagnostic(diagnostics, 'collision', path, `Theme '${id}' already exists`);
+      diagnostic(
+        diagnostics,
+        'collision',
+        path,
+        `Theme '${id}' already exists`,
+      );
     }
-    if (mode === 'append' && groupId === UNGROUPED_TOKEN_THEME_GROUP_ID &&
-        [...store.getTokenThemes().values()].some((existing) => existing.groupId === groupId && existing.name === name)) {
-      diagnostic(diagnostics, 'collision', [...path, 'name'], `Ungrouped Theme '${name}' already exists`);
+    if (
+      mode === 'append' &&
+      groupId === UNGROUPED_TOKEN_THEME_GROUP_ID &&
+      [...store.getTokenThemes().values()].some(
+        (existing) => existing.groupId === groupId && existing.name === name,
+      )
+    ) {
+      diagnostic(
+        diagnostics,
+        'collision',
+        [...path, 'name'],
+        `Ungrouped Theme '${name}' already exists`,
+      );
     }
     themes.set(id, { id, name, groupId, sets: selectedSets });
   }
   for (const [themeId] of tokenThemeOwner) {
     if (!themes.has(themeId)) {
-      diagnostic(diagnostics, 'dangling-relation', ['themeGroups'], `Theme '${themeId}' does not exist`);
+      diagnostic(
+        diagnostics,
+        'dangling-relation',
+        ['themeGroups'],
+        `Theme '${themeId}' does not exist`,
+      );
     }
   }
 
@@ -633,10 +860,19 @@ function parseTokenStore(
     mode === 'append' ? store.getActiveTokenThemes() : [],
   );
   for (const [groupId, rawTokenThemeId] of Object.entries(activeRecords)) {
-    const themeId = readIdentity(rawTokenThemeId, ['activeThemes', groupId], diagnostics);
+    const themeId = readIdentity(
+      rawTokenThemeId,
+      ['activeThemes', groupId],
+      diagnostics,
+    );
     const group = groups.get(groupId);
     if (!group) {
-      diagnostic(diagnostics, 'dangling-relation', ['activeThemes', groupId], `Unknown Theme Group '${groupId}'`);
+      diagnostic(
+        diagnostics,
+        'dangling-relation',
+        ['activeThemes', groupId],
+        `Unknown Theme Group '${groupId}'`,
+      );
     } else if (themeId && !group.themeIds.includes(themeId)) {
       diagnostic(
         diagnostics,
@@ -649,7 +885,12 @@ function parseTokenStore(
       // Ungrouped themes share one switching slot across documents. Keep the
       // destination's selection when merging independently authored themes.
       if (groupId === UNGROUPED_TOKEN_THEME_GROUP_ID) continue;
-      diagnostic(diagnostics, 'collision', ['activeThemes', groupId], `Active Theme for '${groupId}' already exists`);
+      diagnostic(
+        diagnostics,
+        'collision',
+        ['activeThemes', groupId],
+        `Active Theme for '${groupId}' already exists`,
+      );
     }
     if (themeId) activeThemes.set(groupId, themeId);
   }
@@ -659,9 +900,24 @@ function parseTokenStore(
   if (input.metadata !== undefined) {
     const metadata = readRecord(input.metadata, ['metadata'], diagnostics);
     if (metadata) {
-      exactKeys(metadata, new Set(['baseFontSize']), new Set(['baseFontSize']), ['metadata'], diagnostics);
-      if (typeof metadata.baseFontSize !== 'number' || !Number.isFinite(metadata.baseFontSize) || metadata.baseFontSize <= 0) {
-        diagnostic(diagnostics, 'malformed-value', ['metadata', 'baseFontSize'], 'Expected a positive finite number');
+      exactKeys(
+        metadata,
+        new Set(['baseFontSize']),
+        new Set(['baseFontSize']),
+        ['metadata'],
+        diagnostics,
+      );
+      if (
+        typeof metadata.baseFontSize !== 'number' ||
+        !Number.isFinite(metadata.baseFontSize) ||
+        metadata.baseFontSize <= 0
+      ) {
+        diagnostic(
+          diagnostics,
+          'malformed-value',
+          ['metadata', 'baseFontSize'],
+          'Expected a positive finite number',
+        );
       } else {
         baseFontSize = metadata.baseFontSize;
       }
@@ -678,9 +934,11 @@ function parseTokenStore(
   }));
   const plannedStatuses = new Map<string, TokenSetStatus>();
   if (mode === 'append') {
-    for (const setId of store.getSetOrder()) plannedStatuses.set(setId, store.getManualTokenSetStatus(setId));
+    for (const setId of store.getSetOrder())
+      plannedStatuses.set(setId, store.getManualTokenSetStatus(setId));
   }
-  for (const [setId, status] of tokenSetStatuses) plannedStatuses.set(setId, status);
+  for (const [setId, status] of tokenSetStatuses)
+    plannedStatuses.set(setId, status);
   return {
     ok: true,
     diagnostics: [],

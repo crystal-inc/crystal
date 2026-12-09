@@ -10,7 +10,7 @@ interface RowProps {
 export function Row({ label, children, className }: RowProps): JSX.Element {
   return (
     <div className={cn('flex items-center justify-between', className)}>
-      <span className="text-section-label text-foreground-muted">{label}</span>
+      <span className='text-section-label text-foreground-muted'>{label}</span>
       {children}
     </div>
   );

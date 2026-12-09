@@ -61,8 +61,16 @@ describe('TransformInputs — instance root size', () => {
   it('typing Width stores a canonical Size override on the instance', async () => {
     const { rendered, graph, instanceId } =
       await renderInstanceTransformInputs();
-    const namedOverride = graph.getNode(instanceId)!.components.instanceOverrides!.properties.find((entry) => entry.property.kind === 'node-field' && entry.property.field === 'name');
-    expect(namedOverride).toMatchObject({value: {kind: 'value', value: 'Component 2'}});
+    const namedOverride = graph
+      .getNode(instanceId)!
+      .components.instanceOverrides!.properties.find(
+        (entry) =>
+          entry.property.kind === 'node-field' &&
+          entry.property.field === 'name',
+      );
+    expect(namedOverride).toMatchObject({
+      value: { kind: 'value', value: 'Component 2' },
+    });
     await typeWidth(rendered, '200');
 
     await waitFor(() => {
@@ -73,8 +81,13 @@ describe('TransformInputs — instance root size', () => {
           node.components.instanceOverrides?.properties ?? [],
           [],
         ),
-      ).toEqual([{kind: 'size'}, {kind: 'property', property: {kind: 'node-field', field: 'name'}}]);
-      expect(node.components.instanceOverrides!.properties).toContainEqual(namedOverride);
+      ).toEqual([
+        { kind: 'size' },
+        { kind: 'property', property: { kind: 'node-field', field: 'name' } },
+      ]);
+      expect(node.components.instanceOverrides!.properties).toContainEqual(
+        namedOverride,
+      );
     });
   });
 

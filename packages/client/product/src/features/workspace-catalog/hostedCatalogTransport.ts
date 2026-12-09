@@ -141,7 +141,10 @@ export function createHostedCatalogScope(input: {
     if (new URL(request.url).origin !== new URL(endpoint).origin)
       throw new Error('Hosted credentials cannot leave the server origin.');
     const response = await authorized(request, {
-      signal: AbortSignal.any([controller.signal, init?.signal ?? request.signal]),
+      signal: AbortSignal.any([
+        controller.signal,
+        init?.signal ?? request.signal,
+      ]),
     });
     try {
       assertActive();

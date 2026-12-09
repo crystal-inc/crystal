@@ -1,4 +1,7 @@
-import { describeAccessibleNode, type AccessibleSceneNode } from '@repo/engine/accessibility';
+import {
+  describeAccessibleNode,
+  type AccessibleSceneNode,
+} from '@repo/engine/accessibility';
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import {
   nodeSceneTarget,
@@ -349,7 +352,8 @@ export class CanvasAccessibilityController {
         )
           return;
         this.buildDisordered = null;
-        for (const parentId of disordered) mirror.orderChildren(parentId, this.childIdsOf(parentId));
+        for (const parentId of disordered)
+          mirror.orderChildren(parentId, this.childIdsOf(parentId));
         this.clearBusyIfSettled();
       },
     });
@@ -370,7 +374,9 @@ export class CanvasAccessibilityController {
 
   private childIdsOf(parentId: string | null): readonly string[] {
     if (!this.graph) return [];
-    return parentId === null ? this.graph.getRootIds() : this.graph.getChildIds(parentId);
+    return parentId === null
+      ? this.graph.getRootIds()
+      : this.graph.getChildIds(parentId);
   }
 
   private removeBranch(id: string): void {
@@ -417,7 +423,9 @@ export class CanvasAccessibilityController {
         this.removeBranch(id);
         continue;
       }
-      const missing = ancestry.find((node) => !this.mirror!.getElement(node.id));
+      const missing = ancestry.find(
+        (node) => !this.mirror!.getElement(node.id),
+      );
       if (!missing) {
         const node = ancestry[ancestry.length - 1]!;
         this.mirror.upsert(describe(node));
@@ -476,7 +484,8 @@ export class CanvasAccessibilityController {
     this.mirror.setContextualControls(
       projectContextualControls(
         this.provider,
-        this.readRuntimeState(this.controlGeometryIds).geometryGraph ?? undefined,
+        this.readRuntimeState(this.controlGeometryIds).geometryGraph ??
+          undefined,
       ),
     );
   }
@@ -499,7 +508,11 @@ export class CanvasAccessibilityController {
   }
 
   /** Show a node whose element is missing, with its whole visible branch. */
-  private materializeBranch(id: string, describe: Describe, building: boolean): void {
+  private materializeBranch(
+    id: string,
+    describe: Describe,
+    building: boolean,
+  ): void {
     if (!this.graph || !this.mirror) return;
     const node = this.graph.getNode(id);
     if (!node) return;

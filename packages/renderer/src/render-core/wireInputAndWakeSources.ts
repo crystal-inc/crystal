@@ -88,7 +88,8 @@ export function wireInputAndWakeSources(
   // cost the size of the selection: the id list is rebuilt only when the
   // selection VALUE changes, and "did the view change" compares the parts
   // instead of serializing the whole view.
-  let lastSelection: ReturnType<CanvasStateProvider["getSelection"]> | null = null;
+  let lastSelection: ReturnType<CanvasStateProvider['getSelection']> | null =
+    null;
   let lastSelectedIds: readonly string[] = [];
   let lastPublished: {
     pageId: string;
@@ -100,7 +101,9 @@ export function wireInputAndWakeSources(
   const publishView = () => {
     if (!presence.publishLocalViewState) return;
     const screen = pointer.screenPosition();
-    const cursor = screen ? screenToWorld(screen.x, screen.y, state.getViewport()) : null;
+    const cursor = screen
+      ? screenToWorld(screen.x, screen.y, state.getViewport())
+      : null;
     const selection = state.getSelection();
     if (selection !== lastSelection) {
       const ids = [...selectedNodeIds(selection)];

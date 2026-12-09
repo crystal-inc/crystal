@@ -22,7 +22,9 @@ const answer = {
 
 function client(response: () => Response) {
   return createORPCClient<{
-    capture: { renderWebLayers: (input: unknown, options?: unknown) => Promise<unknown> };
+    capture: {
+      renderWebLayers: (input: unknown, options?: unknown) => Promise<unknown>;
+    };
   }>(
     new RPCLink({
       url: 'https://api.test/rpc',

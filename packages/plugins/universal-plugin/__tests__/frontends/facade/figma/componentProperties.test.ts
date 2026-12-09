@@ -1,12 +1,18 @@
 import { describe, it, expect } from 'vitest';
 import { runFigmaPluginRich } from '../../../../src/frontends/facade/figma/figmaFacade';
 import type { RichReadBackend } from '../../../../src/frontends/facade/runWithFacade';
-import { nodeId, type NodeId, type Operation } from '../../../../src/ir/operation';
+import {
+  nodeId,
+  type NodeId,
+  type Operation,
+} from '../../../../src/ir/operation';
 import type { RichNodeSnapshot } from '../../../../src/ir/read';
 import { Unimplemented } from '../../../../src/errors';
 
 /** Build a neutral rich snapshot with sensible defaults for the fields a test doesn't set. */
-function rich(partial: Omit<Partial<RichNodeSnapshot>, 'id'> & { id: string }): RichNodeSnapshot {
+function rich(
+  partial: Omit<Partial<RichNodeSnapshot>, 'id'> & { id: string },
+): RichNodeSnapshot {
   return {
     kind: 'frame',
     x: 0,
@@ -31,14 +37,19 @@ function rich(partial: Omit<Partial<RichNodeSnapshot>, 'id'> & { id: string }): 
 }
 
 /** A `RichReadBackend` fake seeded with a rich tree + selection; records commits. */
-function richBackend(opts: { nodes?: RichNodeSnapshot[]; selection?: string[] } = {}) {
+function richBackend(
+  opts: { nodes?: RichNodeSnapshot[]; selection?: string[] } = {},
+) {
   const nodes = opts.nodes ?? [];
-  const byId = new Map<string, RichNodeSnapshot>(nodes.map((n) => [String(n.id), n]));
+  const byId = new Map<string, RichNodeSnapshot>(
+    nodes.map((n) => [String(n.id), n]),
+  );
   const committed: { label: string; ops: Operation[] }[] = [];
   let n = 0;
   const backend: RichReadBackend = {
     hydrate: async () => new Map(),
-    selection: async (): Promise<readonly NodeId[]> => (opts.selection ?? []).map(nodeId),
+    selection: async (): Promise<readonly NodeId[]> =>
+      (opts.selection ?? []).map(nodeId),
     commit: async (label, ops) => {
       committed.push({ label, ops });
       return [];
@@ -49,7 +60,10 @@ function richBackend(opts: { nodes?: RichNodeSnapshot[]; selection?: string[] } 
       const all = [...byId.values()];
       return filter ? all.filter(filter) : all;
     },
-    getSelectionRich: async () => (opts.selection ?? []).flatMap((id) => (byId.has(id) ? [byId.get(id)!] : [])),
+    getSelectionRich: async () =>
+      (opts.selection ?? []).flatMap((id) =>
+        byId.has(id) ? [byId.get(id)!] : [],
+      ),
     getPageRoot: async () => null,
   };
   return { backend, committed };
@@ -73,7 +87,10 @@ describe('figma façade — component / variant properties (get + set)', () => {
 
     const read = await runFigmaPluginRich(backend, (figma) => {
       const node = figma.getNodeById('inst')!;
-      return { variant: node.variantProperties, typed: node.componentProperties };
+      return {
+        variant: node.variantProperties,
+        typed: node.componentProperties,
+      };
     });
 
     expect(read.variant).toEqual({ Size: 'Large', State: 'Hover' });
@@ -85,13 +102,18 @@ describe('figma façade — component / variant properties (get + set)', () => {
   });
 
   it('setProperties({ Show icon#0:0: false }) emits ONE set-component-property op (via the recorder drain)', async () => {
-    const { backend, committed } = richBackend({ nodes: [instance], selection: ['inst'] });
+    const { backend, committed } = richBackend({
+      nodes: [instance],
+      selection: ['inst'],
+    });
 
     await runFigmaPluginRich(backend, (figma) => {
       figma.getNodeById('inst')!.setProperties({ 'Show icon#0:0': false });
     });
 
-    const ops = committed[0]!.ops.filter((o) => o.kind === 'set-component-property');
+    const ops = committed[0]!.ops.filter(
+      (o) => o.kind === 'set-component-property',
+    );
     expect(ops).toHaveLength(1);
     const op = ops[0]!;
     if (op.kind !== 'set-component-property') throw new Error('narrowing');
@@ -101,16 +123,25 @@ describe('figma façade — component / variant properties (get + set)', () => {
   });
 
   it('setProperties fans a multi-key record into ONE op per property', async () => {
-    const { backend, committed } = richBackend({ nodes: [instance], selection: ['inst'] });
-
-    await runFigmaPluginRich(backend, (figma) => {
-      figma.getNodeById('inst')!.setProperties({ Size: 'Small', 'Label#1:2': 'Cancel' });
+    const { backend, committed } = richBackend({
+      nodes: [instance],
+      selection: ['inst'],
     });
 
-    const ops = committed[0]!.ops.filter((o) => o.kind === 'set-component-property');
+    await runFigmaPluginRich(backend, (figma) => {
+      figma
+        .getNodeById('inst')!
+        .setProperties({ Size: 'Small', 'Label#1:2': 'Cancel' });
+    });
+
+    const ops = committed[0]!.ops.filter(
+      (o) => o.kind === 'set-component-property',
+    );
     expect(ops).toHaveLength(2);
     expect(
-      ops.map((o) => (o.kind === 'set-component-property' ? [o.defId, o.value] : null)),
+      ops.map((o) =>
+        o.kind === 'set-component-property' ? [o.defId, o.value] : null,
+      ),
     ).toEqual([
       ['Size', 'Small'],
       ['Label#1:2', 'Cancel'],
@@ -122,10 +153,16 @@ describe('figma façade — component / variant properties (get + set)', () => {
     const { backend } = richBackend({ nodes: [plain], selection: ['plain'] });
 
     await expect(
-      runFigmaPluginRich(backend, (figma) => figma.getNodeById('plain')!.componentProperties),
+      runFigmaPluginRich(
+        backend,
+        (figma) => figma.getNodeById('plain')!.componentProperties,
+      ),
     ).rejects.toBeInstanceOf(Unimplemented);
     await expect(
-      runFigmaPluginRich(backend, (figma) => figma.getNodeById('plain')!.variantProperties),
+      runFigmaPluginRich(
+        backend,
+        (figma) => figma.getNodeById('plain')!.variantProperties,
+      ),
     ).rejects.toBeInstanceOf(Unimplemented);
   });
 });

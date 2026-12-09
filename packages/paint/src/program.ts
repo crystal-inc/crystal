@@ -19,7 +19,10 @@ const encoder = new TextEncoder();
  * Closing tags that would end a source's raw body in the `.crystal` `<Programs>` section:
  * `<Source>` and `<Pass>` bodies are read raw up to them, so no source may contain one.
  */
-export const RESERVED_SOURCE_TAGS = { source: '</Source>', pass: '</Pass>' } as const;
+export const RESERVED_SOURCE_TAGS = {
+  source: '</Source>',
+  pass: '</Pass>',
+} as const;
 
 /**
  * The longest compiler message one refused definition carries back to whoever asked for the
@@ -68,7 +71,12 @@ function validateString(
   }
 }
 
-function validateInput(errors: string[], i: number, raw: unknown, seen: Set<string>): void {
+function validateInput(
+  errors: string[],
+  i: number,
+  raw: unknown,
+  seen: Set<string>,
+): void {
   const path = `inputs[${i}]`;
   if (!isRecord(raw)) {
     errors.push(`${path} must be an object`);
@@ -83,57 +91,87 @@ function validateInput(errors: string[], i: number, raw: unknown, seen: Set<stri
     seen.add(name);
   }
   validateString(errors, `${path}.label`, raw.label, 1, 60);
-  if (raw.description !== undefined) validateString(errors, `${path}.description`, raw.description, 0, 200);
-  if (raw.group !== undefined) validateString(errors, `${path}.group`, raw.group, 0, 40);
+  if (raw.description !== undefined)
+    validateString(errors, `${path}.description`, raw.description, 0, 200);
+  if (raw.group !== undefined)
+    validateString(errors, `${path}.group`, raw.group, 0, 40);
   const type = raw.type;
   if (typeof type !== 'string' || !INPUT_TYPES.includes(type)) {
     errors.push(`${path}.type must be one of ${INPUT_TYPES.join(', ')}`);
     return;
   }
-  if (raw.unit !== undefined && (typeof raw.unit !== 'string' || !UNITS.includes(raw.unit))) {
-    errors.push(`${path}.unit must be one of ${UNITS.map((u) => `"${u}"`).join(', ')}`);
+  if (
+    raw.unit !== undefined &&
+    (typeof raw.unit !== 'string' || !UNITS.includes(raw.unit))
+  ) {
+    errors.push(
+      `${path}.unit must be one of ${UNITS.map((u) => `"${u}"`).join(', ')}`,
+    );
   }
-  if (raw.step !== undefined && !isFiniteNumber(raw.step)) errors.push(`${path}.step must be a finite number`);
+  if (raw.step !== undefined && !isFiniteNumber(raw.step))
+    errors.push(`${path}.step must be a finite number`);
   const def = raw.default;
   switch (type) {
     case 'number': {
-      if (!isFiniteNumber(raw.min)) errors.push(`${path}.min is required for a number input`);
-      if (!isFiniteNumber(raw.max)) errors.push(`${path}.max is required for a number input`);
+      if (!isFiniteNumber(raw.min))
+        errors.push(`${path}.min is required for a number input`);
+      if (!isFiniteNumber(raw.max))
+        errors.push(`${path}.max is required for a number input`);
       if (isFiniteNumber(raw.min) && isFiniteNumber(raw.max)) {
         if (raw.min > raw.max) errors.push(`${path}.min must not exceed max`);
         else if (isFiniteNumber(def) && (def < raw.min || def > raw.max)) {
           errors.push(`${path}.default must lie within min..max`);
         }
       }
-      if (!isFiniteNumber(def)) errors.push(`${path}.default must be a finite number`);
+      if (!isFiniteNumber(def))
+        errors.push(`${path}.default must be a finite number`);
       break;
     }
     case 'choice': {
       const opts = raw.options;
-      if (!Array.isArray(opts) || opts.length < 1 || opts.length > PROGRAM_LIMITS.choiceOptions) {
-        errors.push(`${path}.options must hold 1..${PROGRAM_LIMITS.choiceOptions} entries`);
+      if (
+        !Array.isArray(opts) ||
+        opts.length < 1 ||
+        opts.length > PROGRAM_LIMITS.choiceOptions
+      ) {
+        errors.push(
+          `${path}.options must hold 1..${PROGRAM_LIMITS.choiceOptions} entries`,
+        );
       } else {
         const values: number[] = [];
         opts.forEach((o, j) => {
-          if (!isRecord(o) || typeof o.label !== 'string' || !isFiniteNumber(o.value)) {
-            errors.push(`${path}.options[${j}] must be { label: string, value: number }`);
+          if (
+            !isRecord(o) ||
+            typeof o.label !== 'string' ||
+            !isFiniteNumber(o.value)
+          ) {
+            errors.push(
+              `${path}.options[${j}] must be { label: string, value: number }`,
+            );
           } else values.push(o.value);
         });
-        if (isFiniteNumber(def) && values.length === opts.length && !values.includes(def)) {
+        if (
+          isFiniteNumber(def) &&
+          values.length === opts.length &&
+          !values.includes(def)
+        ) {
           errors.push(`${path}.default must be one of the option values`);
         }
       }
-      if (!isFiniteNumber(def)) errors.push(`${path}.default must be a finite number`);
+      if (!isFiniteNumber(def))
+        errors.push(`${path}.default must be a finite number`);
       break;
     }
     case 'toggle':
-      if (typeof def !== 'boolean') errors.push(`${path}.default must be a boolean`);
+      if (typeof def !== 'boolean')
+        errors.push(`${path}.default must be a boolean`);
       break;
     case 'point':
       if (!isNumberTuple(def, 2)) errors.push(`${path}.default must be [x, y]`);
       break;
     case 'color':
-      if (!isNumberTuple(def, 4)) errors.push(`${path}.default must be [r, g, b, a]`);
+      if (!isNumberTuple(def, 4))
+        errors.push(`${path}.default must be [r, g, b, a]`);
       break;
   }
 }
@@ -142,11 +180,16 @@ export function validateProgramDefinition(
   value: unknown,
 ): { ok: true; value: ProgramDefinition } | { ok: false; errors: string[] } {
   const errors: string[] = [];
-  if (!isRecord(value)) return { ok: false, errors: ['definition must be an object'] };
-  if (!isProgramId(value.id)) errors.push(`id must be a string of 1..${PROGRAM_LIMITS.idLength} characters`);
+  if (!isRecord(value))
+    return { ok: false, errors: ['definition must be an object'] };
+  if (!isProgramId(value.id))
+    errors.push(
+      `id must be a string of 1..${PROGRAM_LIMITS.idLength} characters`,
+    );
   validateString(errors, 'name', value.name, 1, 60);
   const role = value.role;
-  if (role !== 'fill' && role !== 'effect') errors.push('role must be "fill" or "effect"');
+  if (role !== 'fill' && role !== 'effect')
+    errors.push('role must be "fill" or "effect"');
 
   const checkSource = (path: string, src: unknown): void => {
     if (typeof src !== 'string' || src.length === 0) {
@@ -172,17 +215,24 @@ export function validateProgramDefinition(
   }
 
   if (value.pass !== undefined) {
-    if (role === 'effect') errors.push('pass is only allowed on a fill program');
+    if (role === 'effect')
+      errors.push('pass is only allowed on a fill program');
     else if (!isRecord(value.pass)) errors.push('pass must be an object');
     else {
       checkSource('pass.source', value.pass.source);
       const s = value.pass.resolutionScale;
-      if (!isFiniteNumber(s) || s <= 0 || s > 1) errors.push('pass.resolutionScale must be in (0, 1]');
+      if (!isFiniteNumber(s) || s <= 0 || s > 1)
+        errors.push('pass.resolutionScale must be in (0, 1]');
     }
   }
   if (value.bleed !== undefined) {
-    if (role === 'fill') errors.push('bleed is only allowed on an effect program');
-    else if (!isFiniteNumber(value.bleed) || value.bleed < 0 || value.bleed > PROGRAM_LIMITS.bleed) {
+    if (role === 'fill')
+      errors.push('bleed is only allowed on an effect program');
+    else if (
+      !isFiniteNumber(value.bleed) ||
+      value.bleed < 0 ||
+      value.bleed > PROGRAM_LIMITS.bleed
+    ) {
       errors.push(`bleed must be a number in 0..${PROGRAM_LIMITS.bleed}`);
     }
   }
@@ -192,7 +242,9 @@ export function validateProgramDefinition(
 }
 
 function isProgramId(v: unknown): v is string {
-  return typeof v === 'string' && v.length > 0 && v.length <= PROGRAM_LIMITS.idLength;
+  return (
+    typeof v === 'string' && v.length > 0 && v.length <= PROGRAM_LIMITS.idLength
+  );
 }
 
 const USAGE_KEYS = {
@@ -221,21 +273,28 @@ export function validateProgramUsage(
 export function validateProgramUsage(
   value: unknown,
   kind: 'paint' | 'effect',
-): { ok: true; value: ProgramPaint | ProgramEffect } | { ok: false; errors: string[] } {
+):
+  | { ok: true; value: ProgramPaint | ProgramEffect }
+  | { ok: false; errors: string[] } {
   if (!isRecord(value)) return { ok: false, errors: ['must be an object'] };
   const errors: string[] = [];
   const allowed: readonly string[] = USAGE_KEYS[kind];
   for (const key of Object.keys(value)) {
-    if (!allowed.includes(key) && value[key] !== undefined) errors.push(`${key} is not a program ${kind} field`);
+    if (!allowed.includes(key) && value[key] !== undefined)
+      errors.push(`${key} is not a program ${kind} field`);
   }
   if (value.type !== 'program') errors.push('type must be "program"');
-  if (!isProgramId(value.programId)) errors.push(`programId must be a string of 1..${PROGRAM_LIMITS.idLength} characters`);
+  if (!isProgramId(value.programId))
+    errors.push(
+      `programId must be a string of 1..${PROGRAM_LIMITS.idLength} characters`,
+    );
   const inputs = value.inputs;
   if (!isRecord(inputs)) {
     errors.push('inputs must be an object');
   } else {
     const names = Object.keys(inputs);
-    if (names.length > PROGRAM_LIMITS.inputs) errors.push(`inputs must hold at most ${PROGRAM_LIMITS.inputs} entries`);
+    if (names.length > PROGRAM_LIMITS.inputs)
+      errors.push(`inputs must hold at most ${PROGRAM_LIMITS.inputs} entries`);
     for (const name of names) {
       if (!PROGRAM_INPUT_NAME_PATTERN.test(name)) {
         errors.push(`inputs."${name}" is not a valid input name`);
@@ -245,19 +304,34 @@ export function validateProgramUsage(
       const ok =
         isFiniteNumber(v) ||
         typeof v === 'boolean' ||
-        (Array.isArray(v) && v.length >= 2 && v.length <= 4 && v.every(isFiniteNumber));
-      if (!ok) errors.push(`inputs.${name} must be a number, a boolean or 2..4 numbers`);
+        (Array.isArray(v) &&
+          v.length >= 2 &&
+          v.length <= 4 &&
+          v.every(isFiniteNumber));
+      if (!ok)
+        errors.push(
+          `inputs.${name} must be a number, a boolean or 2..4 numbers`,
+        );
     }
   }
   if (kind === 'effect') {
-    if (typeof value.visible !== 'boolean') errors.push('visible must be a boolean');
-    if (value.referenceId !== undefined && typeof value.referenceId !== 'string') errors.push('referenceId must be a string');
+    if (typeof value.visible !== 'boolean')
+      errors.push('visible must be a boolean');
+    if (
+      value.referenceId !== undefined &&
+      typeof value.referenceId !== 'string'
+    )
+      errors.push('referenceId must be a string');
   }
   if (errors.length > 0) return { ok: false, errors };
   return { ok: true, value: value as unknown as ProgramPaint | ProgramEffect };
 }
 
-function clamp(v: number, lo: number | undefined, hi: number | undefined): number {
+function clamp(
+  v: number,
+  lo: number | undefined,
+  hi: number | undefined,
+): number {
   let r = v;
   if (lo !== undefined && r < lo) r = lo;
   if (hi !== undefined && r > hi) r = hi;
@@ -294,7 +368,10 @@ function defaultValue(spec: ProgramInputSpec): ProgramInputValue {
 }
 
 /** The one clamp/default rule, for a value already known to have the spec's shape. */
-function normalize(spec: ProgramInputSpec, v: ProgramInputValue): ProgramInputValue {
+function normalize(
+  spec: ProgramInputSpec,
+  v: ProgramInputValue,
+): ProgramInputValue {
   switch (spec.type) {
     case 'number':
       return clamp(v as number, spec.min, spec.max);
@@ -313,13 +390,20 @@ function normalize(spec: ProgramInputSpec, v: ProgramInputValue): ProgramInputVa
  * axis, choice to its options), or the spec default when `raw` is missing or malformed. Color
  * stays straight RGBA as given.
  */
-export function readProgramInput(spec: ProgramInputSpec, raw: unknown): ProgramInputValue {
+export function readProgramInput(
+  spec: ProgramInputSpec,
+  raw: unknown,
+): ProgramInputValue {
   return isShapeOf(spec, raw) ? normalize(spec, raw) : defaultValue(spec);
 }
 
 /** The value to store for an edit: clamped like `readProgramInput`, but a wrong shape throws. */
-export function writeProgramInput(spec: ProgramInputSpec, value: ProgramInputValue): ProgramInputValue {
-  if (!isShapeOf(spec, value)) throw new ProgramInputError(spec.name, `expected a ${spec.type} value`);
+export function writeProgramInput(
+  spec: ProgramInputSpec,
+  value: ProgramInputValue,
+): ProgramInputValue {
+  if (!isShapeOf(spec, value))
+    throw new ProgramInputError(spec.name, `expected a ${spec.type} value`);
   return normalize(spec, value);
 }
 
@@ -350,7 +434,9 @@ export function resolveProgramInputs(
 ): number[] {
   const out: number[] = [];
   for (const spec of def.inputs) {
-    const v = Object.prototype.hasOwnProperty.call(inputs, spec.name) ? inputs[spec.name] : undefined;
+    const v = Object.prototype.hasOwnProperty.call(inputs, spec.name)
+      ? inputs[spec.name]
+      : undefined;
     out.push(...toFloats(readProgramInput(spec, v)));
   }
   return out;

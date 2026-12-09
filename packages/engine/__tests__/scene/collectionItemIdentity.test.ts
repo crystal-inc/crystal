@@ -15,7 +15,9 @@ function fill(r: number, referenceId?: string): Fill {
 }
 
 function graphOn(doc: Y.Doc): SceneGraph {
-  return new SceneGraph(doc, doc.getMap<Y.Map<unknown>>('nodes'), { kind: 'test' });
+  return new SceneGraph(doc, doc.getMap<Y.Map<unknown>>('nodes'), {
+    kind: 'test',
+  });
 }
 
 /** Two replicas of one document, in sync. */
@@ -57,10 +59,17 @@ describe('collection item identity', () => {
 
   it('re-mints an id a sibling already uses, on insert and on replace', () => {
     const { graphA, nodeId } = replicas([fill(0.1, 'dup')]);
-    const inserted = graphA.insertCollectionItem(nodeId, 'fills', fill(0.2, 'dup'));
+    const inserted = graphA.insertCollectionItem(
+      nodeId,
+      'fills',
+      fill(0.2, 'dup'),
+    );
     expect(inserted).not.toBe('dup');
 
-    graphA.replaceCollectionItems(nodeId, 'fills', [fill(0.4, 'x'), fill(0.5, 'x')]);
+    graphA.replaceCollectionItems(nodeId, 'fills', [
+      fill(0.4, 'x'),
+      fill(0.5, 'x'),
+    ]);
     const ids = fillsOf(graphA, nodeId).map((item) => item.referenceId);
     expect(ids[0]).toBe('x');
     expect(new Set(ids).size).toBe(2);
@@ -90,7 +99,11 @@ describe('collection item identity', () => {
 
     for (const graph of [graphA, graphB]) {
       const items = fillsOf(graph, nodeId);
-      expect(items.map((item) => item.referenceId)).toEqual(['new', 'first', 'second']);
+      expect(items.map((item) => item.referenceId)).toEqual([
+        'new',
+        'first',
+        'second',
+      ]);
       expect(items.map((item) => item.opacity)).toEqual([1, 1, 0.25]);
     }
   });
@@ -119,14 +132,18 @@ describe('collection item identity', () => {
     stripCollectionItemIds(graphA, nodeId, 'fills');
 
     expect(fillsOf(graphA, nodeId)).toEqual([fill(0.1), fill(0.2), fill(0.3)]);
-    expect(graphA.getCollectionItem(nodeId, 'fills', 'anything')).toBeUndefined();
+    expect(
+      graphA.getCollectionItem(nodeId, 'fills', 'anything'),
+    ).toBeUndefined();
   });
 
   it('stamps a legacy row on its first write and leaves its siblings unstamped', () => {
     const { graphA, nodeId } = replicas([fill(0.1), fill(0.2)]);
     stripCollectionItemIds(graphA, nodeId, 'fills');
 
-    expect(graphA.ensureCollectionItemId(nodeId, 'fills', 1, 'chosen')).toBe('chosen');
+    expect(graphA.ensureCollectionItemId(nodeId, 'fills', 1, 'chosen')).toBe(
+      'chosen',
+    );
     graphA.updateCollectionItem(nodeId, 'fills', 'chosen', { opacity: 0.5 });
 
     expect(fillsOf(graphA, nodeId)).toEqual([
@@ -134,7 +151,9 @@ describe('collection item identity', () => {
       { ...fill(0.2, 'chosen'), opacity: 0.5 },
     ]);
     // Already stamped: the row answers its own id, whatever is preferred.
-    expect(graphA.ensureCollectionItemId(nodeId, 'fills', 1, 'other')).toBe('chosen');
+    expect(graphA.ensureCollectionItemId(nodeId, 'fills', 1, 'other')).toBe(
+      'chosen',
+    );
     expect(graphA.ensureCollectionItemId(nodeId, 'fills', 5)).toBeUndefined();
   });
 
@@ -153,7 +172,11 @@ describe('collection item identity', () => {
     for (const graph of [graphA, graphB]) {
       const items = fillsOf(graph, nodeId);
       expect(items[0]!.referenceId).toBeUndefined();
-      expect(items[1]).toMatchObject({ referenceId: idA, opacity: 0.5, visible: false });
+      expect(items[1]).toMatchObject({
+        referenceId: idA,
+        opacity: 0.5,
+        visible: false,
+      });
     }
   });
 

@@ -3,12 +3,12 @@ export {
   type TextLayoutMetrics,
   type TextLayoutMetricsProvider,
   type TextLayoutMetricsRequest,
-} from "./types";
+} from './types';
 export {
   createTextLayoutMetricsRequest,
   type CreateTextLayoutMetricsRequestInput,
-} from "./createTextLayoutMetricsRequest";
+} from './createTextLayoutMetricsRequest';
 export {
   getActiveTextLayoutMetricsProvider,
   setActiveTextLayoutMetricsProvider,
-} from "./activeTextLayoutMetricsProvider";
+} from './activeTextLayoutMetricsProvider';

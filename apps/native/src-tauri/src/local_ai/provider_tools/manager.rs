@@ -2,9 +2,7 @@ use super::{
     catalog, notify_auth_ready, registry, releases, retention, storage, update, Artifact,
     Installation, Listener, Provider, ProviderListener,
 };
-use crate::local_ai::downloads::{
-    admission, disk, disk::private_directory, transfer, Progress,
-};
+use crate::local_ai::downloads::{admission, disk, disk::private_directory, transfer, Progress};
 use semver::Version;
 use std::{
     collections::{HashMap, HashSet},

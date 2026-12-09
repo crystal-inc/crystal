@@ -62,10 +62,7 @@ export function expectedTypeForTarget(
   }
 }
 
-export function canBindToken(
-  token: Token,
-  target: BindingTarget,
-): boolean {
+export function canBindToken(token: Token, target: BindingTarget): boolean {
   return (
     COMPILED_TOKEN_REGISTRY.byProperty
       .get(propertyTargetForBindingTarget(target))

@@ -1,6 +1,6 @@
 //! Trusted editor control plane. Guests are plain WebKit views with no Tauri runtime.
-mod types;
 pub mod external_apps;
+mod types;
 use tauri::ipc::Channel;
 pub use types::{
     BrowserEvent, BrowserHtmlDocument, BrowserOcclusion, BrowserOcclusionKind, BrowserRect,
@@ -141,28 +141,57 @@ macro_rules! browser_action {
 }
 /// Captures the same live document; native owns restoration and operation deadlines.
 #[tauri::command]
-pub async fn browser_screenshot(webview: tauri::Webview, id: String, capture_id: String, options: BrowserScreenshotOptions) -> Result<String, String> {
+pub async fn browser_screenshot(
+    webview: tauri::Webview,
+    id: String,
+    capture_id: String,
+    options: BrowserScreenshotOptions,
+) -> Result<String, String> {
     trusted_caller(&webview)?;
     #[cfg(target_os = "macos")]
     {
         use tauri::Manager;
         let (send, receive) = tokio::sync::oneshot::channel();
-        on_main(webview.app_handle(), move || macos::screenshot(&id, capture_id, options, Box::new(move |result| { let _ = send.send(result); }))).await?;
+        on_main(webview.app_handle(), move || {
+            macos::screenshot(
+                &id,
+                capture_id,
+                options,
+                Box::new(move |result| {
+                    let _ = send.send(result);
+                }),
+            )
+        })
+        .await?;
         receive.await.map_err(|_| "screenshot-failed".to_string())?
     }
     #[cfg(not(target_os = "macos"))]
-    { let _ = (id, capture_id, options); Err("Embedded browsing is available on macOS".into()) }
+    {
+        let _ = (id, capture_id, options);
+        Err("Embedded browsing is available on macOS".into())
+    }
 }
 #[tauri::command]
-pub async fn browser_cancel_screenshot(webview: tauri::Webview, id: String, capture_id: String) -> Result<(), String> {
+pub async fn browser_cancel_screenshot(
+    webview: tauri::Webview,
+    id: String,
+    capture_id: String,
+) -> Result<(), String> {
     trusted_caller(&webview)?;
     #[cfg(target_os = "macos")]
     {
         use tauri::Manager;
-        return on_main(webview.app_handle(), move || { macos::cancel_screenshot(&id, &capture_id); Ok(()) }).await;
+        return on_main(webview.app_handle(), move || {
+            macos::cancel_screenshot(&id, &capture_id);
+            Ok(())
+        })
+        .await;
     }
     #[cfg(not(target_os = "macos"))]
-    { let _ = (id, capture_id); Ok(()) }
+    {
+        let _ = (id, capture_id);
+        Ok(())
+    }
 }
 
 browser_action!(browser_back, "back");
@@ -228,7 +257,10 @@ pub async fn browser_element_at(
     {
         use tauri::Manager;
         let (send, receive) = tokio::sync::oneshot::channel();
-        on_main(webview.app_handle(), move || macos::element_at(&id, x, y, send)).await?;
+        on_main(webview.app_handle(), move || {
+            macos::element_at(&id, x, y, send)
+        })
+        .await?;
         match tokio::time::timeout(std::time::Duration::from_secs(2), receive).await {
             Ok(Ok(answer)) => answer,
             Ok(Err(_)) => Err("Browser session is closed".into()),

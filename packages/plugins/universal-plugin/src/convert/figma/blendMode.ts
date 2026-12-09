@@ -1,5 +1,8 @@
 /// <reference types="@figma/plugin-typings" />
-import { assertNeutralBlendMode, type BlendMode as NeutralBlendMode } from '../../blendMode';
+import {
+  assertNeutralBlendMode,
+  type BlendMode as NeutralBlendMode,
+} from '../../blendMode';
 
 /**
  * Neutral → Figma blend-mode casing map. Figma stores blend modes UPPERCASE with

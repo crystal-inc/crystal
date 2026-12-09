@@ -24,10 +24,18 @@ export function bootstrapBundledFonts(): Promise<void> {
     const hbPromise = loadHarfBuzz();
     try {
       const [regularBuffer, italicBuffer, fallbackBuffer] = await Promise.all([
-        axios.get<ArrayBuffer>(interVariable, { responseType: 'arraybuffer' }).then((r) => r.data),
-        axios.get<ArrayBuffer>(interVariableItalic, { responseType: 'arraybuffer' }).then((r) => r.data),
         axios
-          .get<ArrayBuffer>(notoSansArabicRegular, { responseType: 'arraybuffer' })
+          .get<ArrayBuffer>(interVariable, { responseType: 'arraybuffer' })
+          .then((r) => r.data),
+        axios
+          .get<ArrayBuffer>(interVariableItalic, {
+            responseType: 'arraybuffer',
+          })
+          .then((r) => r.data),
+        axios
+          .get<ArrayBuffer>(notoSansArabicRegular, {
+            responseType: 'arraybuffer',
+          })
           .then((r) => r.data),
       ]);
       await Promise.all([
@@ -49,7 +57,10 @@ export function bootstrapBundledFonts(): Promise<void> {
       await hbPromise;
     } catch (error) {
       bootstrapped = null;
-      console.error('[bootstrapBundledFonts] bundled font registration failed:', error);
+      console.error(
+        '[bootstrapBundledFonts] bundled font registration failed:',
+        error,
+      );
       throw error;
     }
   })();

@@ -63,7 +63,7 @@ describe('withholdWebRtc', () => {
         entries: [
           createBehaviorEntry({
             kind: 'load',
-            js: "window.__seen.push(typeof RTCPeerConnection, typeof window.webkitRTCPeerConnection, typeof window.mozRTCPeerConnection, typeof window.RTCDataChannel)",
+            js: 'window.__seen.push(typeof RTCPeerConnection, typeof window.webkitRTCPeerConnection, typeof window.mozRTCPeerConnection, typeof window.RTCDataChannel)',
           }),
         ],
       },

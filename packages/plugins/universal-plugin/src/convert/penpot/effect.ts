@@ -29,7 +29,11 @@ function hexToPenpotColor(hex: Hex): Color {
 function readShadowColor(c: Color | undefined): Hex | undefined {
   if (c === undefined) return undefined;
   if (c.gradient !== undefined) {
-    throw new Unavailable('effect', 'penpot', 'neutral shadow color is a solid hex; cannot read a gradient shadow color');
+    throw new Unavailable(
+      'effect',
+      'penpot',
+      'neutral shadow color is a solid hex; cannot read a gradient shadow color',
+    );
   }
   if (c.color === undefined) return undefined;
   return penpotColorToNeutralHex(c.color, c.opacity ?? 1);
@@ -63,10 +67,18 @@ export function convertEffectToPenpot(e: NeutralEffect): PenpotEffect {
     case 'blur':
       return { kind: 'blur', blur: { value: e.radius, hidden: !e.visible } };
     case 'backgroundBlur':
-      throw new Unavailable('effect', 'penpot', 'penpot has no background-blur effect (its only blur is layer-blur)');
+      throw new Unavailable(
+        'effect',
+        'penpot',
+        'penpot has no background-blur effect (its only blur is layer-blur)',
+      );
     default: {
       const _never: never = e.type;
-      throw new Unavailable('effect', 'penpot', `unsupported neutral effect type: ${JSON.stringify(_never)}`);
+      throw new Unavailable(
+        'effect',
+        'penpot',
+        `unsupported neutral effect type: ${JSON.stringify(_never)}`,
+      );
     }
   }
 }
@@ -86,7 +98,11 @@ export function convertEffectToNeutral(pe: PenpotEffect): NeutralEffect {
     case 'shadow': {
       const s = pe.shadow;
       if (s.style === undefined) {
-        throw new Unavailable('effect', 'penpot', 'penpot shadow has no style; cannot pick a neutral effect type');
+        throw new Unavailable(
+          'effect',
+          'penpot',
+          'penpot shadow has no style; cannot pick a neutral effect type',
+        );
       }
       const out: NeutralEffect = {
         type: s.style === 'drop-shadow' ? 'dropShadow' : 'innerShadow',
@@ -100,10 +116,18 @@ export function convertEffectToNeutral(pe: PenpotEffect): NeutralEffect {
       return out;
     }
     case 'blur':
-      return { type: 'blur', visible: !(pe.blur.hidden ?? false), radius: pe.blur.value ?? 0 };
+      return {
+        type: 'blur',
+        visible: !(pe.blur.hidden ?? false),
+        radius: pe.blur.value ?? 0,
+      };
     default: {
       const _never: never = pe;
-      throw new Unavailable('effect', 'penpot', `unknown penpot effect: ${JSON.stringify(_never)}`);
+      throw new Unavailable(
+        'effect',
+        'penpot',
+        `unknown penpot effect: ${JSON.stringify(_never)}`,
+      );
     }
   }
 }

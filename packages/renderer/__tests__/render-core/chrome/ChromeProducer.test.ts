@@ -1386,7 +1386,9 @@ describe('ChromeProducer — hover outline over a selected element', () => {
     const ids: string[] = [];
     graph.batchUpdate(() => {
       for (let index = 0; index < 2_000; index++) {
-        ids.push(addRect(graph, { x: index * 20, y: 0, width: 12, height: 12 }));
+        ids.push(
+          addRect(graph, { x: index * 20, y: 0, width: 12, height: 12 }),
+        );
       }
     });
     const other = addRect(graph, { x: 0, y: 100, width: 12, height: 12 });
@@ -2566,9 +2568,13 @@ describe('ChromeProducer — container labels (frame names)', () => {
       makeContext({}, { graph }),
       (text, fontSize) => ({ width: text.length * 7, height: fontSize }),
     );
-    expect(producer.build().labels.map((label) => label.text)).toEqual(['Idle']);
+    expect(producer.build().labels.map((label) => label.text)).toEqual([
+      'Idle',
+    ]);
     producer.setWorkingFrames([working]);
-    expect(producer.build().labels.map((label) => label.text)).toEqual(['Work']);
+    expect(producer.build().labels.map((label) => label.text)).toEqual([
+      'Work',
+    ]);
     expect(producer.readWorkingIndicator(working)).not.toBeNull();
   });
 
@@ -2694,7 +2700,10 @@ describe('ChromeProducer — container-label hit test (click-to-select)', () => 
     const reveals = [{ id: 12, clip: 0.25, opacity: 0.5 }];
     const animations = vi.fn(() => []);
     expect(producer.serialize(emptyDirty(), reveals, animations)).toEqual(
-      producer.serialize(emptyDirty(), () => ({ sceneReveals: reveals, animations: [] })),
+      producer.serialize(emptyDirty(), () => ({
+        sceneReveals: reveals,
+        animations: [],
+      })),
     );
     expect(animations).toHaveBeenCalledOnce();
     producer.dispose();
@@ -2702,16 +2711,28 @@ describe('ChromeProducer — container-label hit test (click-to-select)', () => 
 
   it('paints and hits a label exposed by enlarging the canvas without a pan', () => {
     const graph = createStandaloneSceneGraph();
-    const id = addFrame(graph, 'Far', { x: 600, y: 80, width: 100, height: 50 });
+    const id = addFrame(graph, 'Far', {
+      x: 600,
+      y: 80,
+      width: 100,
+      height: 50,
+    });
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 100;
-    const producer = new ChromeProducer({ ...makeContext({}, { graph }), canvas }, hitMeasure);
+    const producer = new ChromeProducer(
+      { ...makeContext({}, { graph }), canvas },
+      hitMeasure,
+    );
     const bounds = labelBounds(graph, id).aabb;
     const point = [bounds.x + 4, bounds.y + 4] as const;
     expect(producer.build(emptyDirty()).labels).toEqual([]);
     expect(producer.hitTestLabel(...point)).toBeNull();
     canvas.width = 800;
-    expect(producer.build({ ...emptyDirty(), viewport: true }).labels.map(({ text }) => text)).toEqual(['Far']);
+    expect(
+      producer
+        .build({ ...emptyDirty(), viewport: true })
+        .labels.map(({ text }) => text),
+    ).toEqual(['Far']);
     expect(producer.hitTestLabel(...point)?.nodeId).toBe(id);
     producer.dispose();
   });
@@ -2832,9 +2853,9 @@ describe('ChromeProducer — container-label hit test (click-to-select)', () => 
       hitMeasure,
     );
     const { aabb } = labelBounds(graph, id);
-    expect(producer.hitTestLabel(aabb.x + 2, aabb.y + aabb.height / 2)?.nodeId).toBe(
-      id,
-    );
+    expect(
+      producer.hitTestLabel(aabb.x + 2, aabb.y + aabb.height / 2)?.nodeId,
+    ).toBe(id);
   });
 
   /**
@@ -3155,7 +3176,12 @@ function emptyDirty(): DirtyFlags {
 describe('ChromeProducer — container-label caching (#6)', () => {
   it('refreshes label inputs while preserving cached world preparation through camera and hit changes', () => {
     const graph = createStandaloneSceneGraph();
-    const id = addFrame(graph, 'Frame 1', { x: 0, y: 0, width: 300, height: 150 });
+    const id = addFrame(graph, 'Frame 1', {
+      x: 0,
+      y: 0,
+      width: 300,
+      height: 150,
+    });
     let viewport = { x: 0, y: 0, scale: 1 };
     const componentIndex = {
       ...EMPTY_COMPONENT_INDEX,
@@ -3169,13 +3195,13 @@ describe('ChromeProducer — container-label caching (#6)', () => {
     // graph reads the committed map itself rather than copying it.
     const reads = vi.spyOn(graph, 'getAllNodes');
     const producer = new ChromeProducer(context);
-    expect(producer.build(emptyDirty()).labels.map((label) => label.text)).toEqual([
-      'Frame 1',
-    ]);
+    expect(
+      producer.build(emptyDirty()).labels.map((label) => label.text),
+    ).toEqual(['Frame 1']);
     graph.updateNode(id, { name: 'Renamed' });
-    expect(producer.build(emptyDirty()).labels.map((label) => label.text)).toEqual([
-      'Renamed',
-    ]);
+    expect(
+      producer.build(emptyDirty()).labels.map((label) => label.text),
+    ).toEqual(['Renamed']);
     const prepared = reads.mock.calls.length;
     expect(prepared).toBeGreaterThan(0);
     viewport = { x: -500, y: 200, scale: 1 };
@@ -3295,7 +3321,6 @@ describe('ChromeProducer — container-label caching (#6)', () => {
       producer.dispose();
     },
   );
-
 });
 
 /**
@@ -3471,7 +3496,6 @@ describe('ChromeProducer — layout-grid caching (#1)', () => {
     spy.mockRestore();
     producer.dispose();
   });
-
 });
 
 describe('ContainerLabelPreparation source lifetime', () => {
@@ -3533,8 +3557,13 @@ describe('ContainerLabelPreparation source lifetime', () => {
     const owner = context.localScene.forOwner('label-preview');
     const preparation = new ContainerLabelPreparation(context);
     expect(preparation.read().labels).toHaveLength(0);
-    owner.addGhost({ ...createTestNode('frame'), id: shape.id, name: 'Preview' }, null);
-    expect(preparation.read().labels.map(({ node }) => node.name)).toEqual(['Preview']);
+    owner.addGhost(
+      { ...createTestNode('frame'), id: shape.id, name: 'Preview' },
+      null,
+    );
+    expect(preparation.read().labels.map(({ node }) => node.name)).toEqual([
+      'Preview',
+    ]);
     owner.clear();
     expect(preparation.read().labels).toHaveLength(0);
     preparation.dispose();

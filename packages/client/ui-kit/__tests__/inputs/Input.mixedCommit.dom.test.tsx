@@ -23,7 +23,7 @@ function renderMixed(onChange: (v: number) => void) {
   render(
     <Input.Provider value={0} mixed onChange={onChange}>
       <Input.Root>
-        <Input.Value aria-label="X" />
+        <Input.Value aria-label='X' />
       </Input.Root>
     </Input.Provider>,
   );

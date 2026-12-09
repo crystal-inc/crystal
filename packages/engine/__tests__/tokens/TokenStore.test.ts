@@ -112,7 +112,9 @@ describe('TokenStore', () => {
       });
       expect(store.getToken(tokenId)?.path).toBe('old.path');
 
-      expect(store.renameToken(tokenId, 'old.path', 'new.path')).toEqual({ ok: true });
+      expect(store.renameToken(tokenId, 'old.path', 'new.path')).toEqual({
+        ok: true,
+      });
       expect(store.getToken(tokenId)?.path).toBe('new.path');
       expect(store.getToken(tokenId)?.type).toBe('number');
     });
@@ -267,7 +269,10 @@ describe('TokenStore', () => {
       expect(yActiveTokenThemes.get('c')).toBe('m');
       expect(yActiveTokenThemes.size).toBe(1);
 
-      store.addSet({ id: 'copy', name: 'Copy', tokens: {} }, { status: 'reference-only' });
+      store.addSet(
+        { id: 'copy', name: 'Copy', tokens: {} },
+        { status: 'reference-only' },
+      );
       expect(yActiveTokenThemes.get('c')).toBe('m');
       expect(yActiveTokenThemes.size).toBe(1);
       expect(ySetStatuses.get('copy')).toBeDefined();
@@ -319,7 +324,10 @@ describe('TokenStore', () => {
       store.setActiveTokenTheme('col', 'light');
 
       // Global: Light is active, light-set 'bg' resolves white.
-      expect(store.resolve('bg')).toMatchObject({ kind: 'Resolved', value: { r: 1 } });
+      expect(store.resolve('bg')).toMatchObject({
+        kind: 'Resolved',
+        value: { r: 1 },
+      });
 
       // With Dark override → dark-set wins.
       const scoped = store.getContextWithOverrides({ col: 'dark' });

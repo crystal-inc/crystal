@@ -1272,7 +1272,14 @@ export function createDetachedRenderCoreHostNative(
             (candidateRootId) => {
               const generation = serializer;
               const id = generation?.internedId(candidateRootId);
-              return id === undefined ? undefined : { id, generation, nodeIdsOf: (wireIds: ReadonlySet<number>) => generation!.nodeIdsOf(wireIds) };
+              return id === undefined
+                ? undefined
+                : {
+                    id,
+                    generation,
+                    nodeIdsOf: (wireIds: ReadonlySet<number>) =>
+                      generation!.nodeIdsOf(wireIds),
+                  };
             },
           );
           const result = await Promise.resolve(
@@ -1363,7 +1370,14 @@ export function createDetachedRenderCoreHostNative(
             (candidateRootId) => {
               const generation = serializer;
               const id = generation?.internedId(candidateRootId);
-              return id === undefined ? undefined : { id, generation, nodeIdsOf: (wireIds: ReadonlySet<number>) => generation!.nodeIdsOf(wireIds) };
+              return id === undefined
+                ? undefined
+                : {
+                    id,
+                    generation,
+                    nodeIdsOf: (wireIds: ReadonlySet<number>) =>
+                      generation!.nodeIdsOf(wireIds),
+                  };
             },
           );
           const result = await capturePreparedScene({

@@ -10,7 +10,9 @@ it('observes native cycles and completed GPU markers independently of shell work
 }) => {
   const raf = vi.fn((_callback: FrameRequestCallback) => 1);
   vi.stubGlobal('requestAnimationFrame', raf);
-  onTestFinished(() => { vi.unstubAllGlobals(); });
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
   const snapshot = parseFrameMetrics(new ArrayBuffer(FRAME_METRICS_BYTES));
   const present = (snapshot.nativePresent = {
     presentedFrames: 10,

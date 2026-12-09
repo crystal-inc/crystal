@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { computeAltMeasure } from '../../src/snapping/computeAltMeasure';
 import type { Bounds } from '../../src/geometry/types';
 
-const b = (x: number, y: number, width: number, height: number): Bounds => ({ x, y, width, height });
+const b = (x: number, y: number, width: number, height: number): Bounds => ({
+  x,
+  y,
+  width,
+  height,
+});
 
 describe('computeAltMeasure', () => {
   it('measures the H gap when the hovered box is to the right', () => {

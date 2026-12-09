@@ -201,7 +201,12 @@ describe('staged landing geometry', () => {
   );
 
   it.prop(
-    [spec(4), fc.integer({ min: 1, max: 40 }), fc.nat(16), fc.integer({ min: 1, max: 90 })],
+    [
+      spec(4),
+      fc.integer({ min: 1, max: 40 }),
+      fc.nat(16),
+      fc.integer({ min: 1, max: 90 }),
+    ],
     { seed: 20261207, numRuns: 120 },
   )(
     'lays out a member resized at any point of its landing, as a one-shot insert does',
@@ -224,7 +229,11 @@ describe('staged landing geometry', () => {
         const leaf = members[members.length - 1]!;
         let edited = false;
         for (let frame = 0; frame < 2000; frame += 1) {
-          if (!edited && (frame === editFrame || (frame > 0 && !harness.staging.hasLandings()))) {
+          if (
+            !edited &&
+            (frame === editFrame ||
+              (frame > 0 && !harness.staging.hasLandings()))
+          ) {
             edited = true;
             for (const f of [staged, reference])
               f.graph.updateComponent(leaf, 'transform', { width });

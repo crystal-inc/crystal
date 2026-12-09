@@ -84,28 +84,40 @@ export function encodeSnapshotV1(state: CompactDocumentState): Uint8Array {
 export function decodeSnapshotV1(bytes: Uint8Array): CompactDocumentState {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const headerLength = view.getUint32(4, true);
-  if (8 + headerLength > bytes.byteLength) throw new CompactSnapshotError('truncated header');
+  if (8 + headerLength > bytes.byteLength)
+    throw new CompactSnapshotError('truncated header');
   let header: SnapshotHeader;
   try {
-    header = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(8, 8 + headerLength)));
+    header = JSON.parse(
+      new TextDecoder('utf-8', { fatal: true }).decode(
+        bytes.subarray(8, 8 + headerLength),
+      ),
+    );
   } catch {
     throw new CompactSnapshotError('malformed header');
   }
-  if (header.v !== CDS1_VERSION) throw new CompactSnapshotError(`unsupported version ${header.v}`);
-  if (!Number.isSafeInteger(header.seq) || header.seq < 0) throw new CompactSnapshotError('invalid seq');
+  if (header.v !== CDS1_VERSION)
+    throw new CompactSnapshotError(`unsupported version ${header.v}`);
+  if (!Number.isSafeInteger(header.seq) || header.seq < 0)
+    throw new CompactSnapshotError('invalid seq');
   const state = new CompactDocumentState();
   state.headSeq = header.seq;
   const clock = { seq: header.seq, op: -1 };
   for (const row of header.entities) {
     const kind = header.kinds[row[0] as number];
     const id = row[1];
-    if (typeof id !== 'string' || kind === undefined || state.entities[kind].has(id)) {
+    if (
+      typeof id !== 'string' ||
+      kind === undefined ||
+      state.entities[kind].has(id)
+    ) {
       throw new CompactSnapshotError('invalid entity row');
     }
     const record = state.mergeCreate(kind, id, clock);
     for (let i = 2; i + 1 < row.length; i += 2) {
       const key = header.keys[row[i] as number];
-      if (key === undefined) throw new CompactSnapshotError('invalid key index');
+      if (key === undefined)
+        throw new CompactSnapshotError('invalid key index');
       record.props.set(key, {
         value: row[i + 1] as JsonValue,
         seq: clock.seq,
@@ -116,10 +128,15 @@ export function decodeSnapshotV1(bytes: Uint8Array): CompactDocumentState {
   let at = 8 + headerLength;
   for (const row of header.text) {
     const id = row[0];
-    if (typeof id !== 'string') throw new CompactSnapshotError('invalid text row');
+    if (typeof id !== 'string')
+      throw new CompactSnapshotError('invalid text row');
     for (let i = 1; i < row.length; i++) {
       const length = row[i] as number;
-      if (!Number.isSafeInteger(length) || length < 0 || at + length > bytes.byteLength) {
+      if (
+        !Number.isSafeInteger(length) ||
+        length < 0 ||
+        at + length > bytes.byteLength
+      ) {
         throw new CompactSnapshotError('invalid text body length');
       }
       // A copy: the snapshot buffer must not stay pinned by one body.

@@ -12,7 +12,12 @@ export type MixSpace = 'srgb' | 'hsl' | 'lch' | 'p3' | 'oklch';
  * space. `t` is clamped to [0, 1]. Alpha is interpolated linearly as a
  * fallback when the space doesn't carry alpha through.
  */
-export function mixColorsInSpace(a: RGBA, b: RGBA, t: number, space: MixSpace): RGBA {
+export function mixColorsInSpace(
+  a: RGBA,
+  b: RGBA,
+  t: number,
+  space: MixSpace,
+): RGBA {
   const clamped = Math.max(0, Math.min(1, t));
   const mode = space === 'srgb' ? 'rgb' : space;
   const fn = interpolate(
@@ -67,7 +72,8 @@ export function sampleGradient(stops: ColorStop[], t: number): RGBA {
   const clamped = Math.max(0, Math.min(1, t));
 
   if (clamped <= stops[0]!.position) return stops[0]!.color;
-  if (clamped >= stops[stops.length - 1]!.position) return stops[stops.length - 1]!.color;
+  if (clamped >= stops[stops.length - 1]!.position)
+    return stops[stops.length - 1]!.color;
 
   for (let i = 0; i < stops.length - 1; i++) {
     const a = stops[i]!;

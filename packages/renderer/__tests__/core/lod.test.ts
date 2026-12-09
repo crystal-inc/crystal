@@ -1,6 +1,11 @@
 // packages/renderer/__tests__/core/lod.test.ts
 import { describe, it, expect } from 'vitest';
-import { quantizeZoom, lodFlagsFor, nextLodFlags, LOD_LADDER } from '../../src/core/lod';
+import {
+  quantizeZoom,
+  lodFlagsFor,
+  nextLodFlags,
+  LOD_LADDER,
+} from '../../src/core/lod';
 import {
   LOD_SHADOWS,
   LOD_HIDE_TEXT,

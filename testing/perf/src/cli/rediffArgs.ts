@@ -16,7 +16,8 @@ export const OPTIONS = {
   sha: {
     type: 'string',
     valueHint: '<sha>',
-    description: 'The commit whose baseline this run re-diffs against. Required.',
+    description:
+      'The commit whose baseline this run re-diffs against. Required.',
   },
   help: { type: 'boolean', short: 'h', description: 'Show this help.' },
 } as const satisfies Record<string, CliOptionSpec>;
@@ -33,6 +34,10 @@ export const USAGE = renderUsage({
 });
 
 export function parseRediffArgs(argv: string[]): RediffCliArgs {
-  const { values } = runParseArgs({ args: argv, strict: true, options: OPTIONS });
+  const { values } = runParseArgs({
+    args: argv,
+    strict: true,
+    options: OPTIONS,
+  });
   return { sha: values.sha ?? null, help: values.help ?? false };
 }

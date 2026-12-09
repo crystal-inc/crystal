@@ -54,7 +54,10 @@ export function createDocumentCacheRegistry(
       };
       request.onerror = () => {
         opened = null;
-        reject(request.error ?? new Error('Could not open the document cache registry'));
+        reject(
+          request.error ??
+            new Error('Could not open the document cache registry'),
+        );
       };
     }));
   const run = async <T>(
@@ -73,10 +76,12 @@ export function createDocumentCacheRegistry(
   return {
     record: (record) => run<void>('readwrite', (store) => store.put(record)),
     get: async (dbName) =>
-      (await run<DocumentCacheRecord | undefined>('readonly', (store) => store.get(dbName))) ??
-      null,
+      (await run<DocumentCacheRecord | undefined>('readonly', (store) =>
+        store.get(dbName),
+      )) ?? null,
     remove: (dbName) => run<void>('readwrite', (store) => store.delete(dbName)),
-    list: () => run<DocumentCacheRecord[]>('readonly', (store) => store.getAll()),
+    list: () =>
+      run<DocumentCacheRecord[]>('readonly', (store) => store.getAll()),
   };
 }
 

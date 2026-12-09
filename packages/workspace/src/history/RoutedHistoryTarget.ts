@@ -35,7 +35,8 @@ export class RoutedHistoryTarget implements HistoryTarget {
 
   private route(path: HistoryEntityPath): HistoryTarget {
     const segment = path[0];
-    for (const route of this.routes) if (route.owns(segment)) return route.target;
+    for (const route of this.routes)
+      if (route.owns(segment)) return route.target;
     return this.routes[this.routes.length - 1]!.target;
   }
 
@@ -51,15 +52,25 @@ export class RoutedHistoryTarget implements HistoryTarget {
     return this.route(entity).readProperty(entity, key);
   }
 
-  writeProperty(entity: HistoryEntityPath, key: string, value: HistoryValue): void {
+  writeProperty(
+    entity: HistoryEntityPath,
+    key: string,
+    value: HistoryValue,
+  ): void {
     this.route(entity).writeProperty(entity, key, value);
   }
 
-  currentInstance(entity: HistoryEntityPath): EntityInstance | null | Unresolved {
+  currentInstance(
+    entity: HistoryEntityPath,
+  ): EntityInstance | null | Unresolved {
     return this.route(entity).currentInstance(entity);
   }
 
-  sameInstance(current: EntityInstance, recorded: EntityInstance, entity: HistoryEntityPath): boolean {
+  sameInstance(
+    current: EntityInstance,
+    recorded: EntityInstance,
+    entity: HistoryEntityPath,
+  ): boolean {
     return this.route(entity).sameInstance(current, recorded, entity);
   }
 
@@ -76,7 +87,8 @@ export class RoutedHistoryTarget implements HistoryTarget {
       list.push(restore);
     }
     let changed = false;
-    for (const [target, list] of byTarget) if (target.restoreInstances(list)) changed = true;
+    for (const [target, list] of byTarget)
+      if (target.restoreInstances(list)) changed = true;
     return changed;
   }
 

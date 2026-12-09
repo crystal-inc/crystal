@@ -21,7 +21,9 @@ export interface Picker {
 
 /** What the picker would pick for this event target: an element outside Crystal's own overlay. */
 function pickable(el: unknown): Element | null {
-  return el instanceof Element && !el.closest(`[${CAPTURE_IGNORE_ATTRIBUTE}]`) ? el : null;
+  return el instanceof Element && !el.closest(`[${CAPTURE_IGNORE_ATTRIBUTE}]`)
+    ? el
+    : null;
 }
 
 /**
@@ -30,7 +32,10 @@ function pickable(el: unknown): Element | null {
  */
 export function elementAtPoint(x: number, y: number): PickedElement | null {
   let el = document.elementFromPoint(x, y);
-  for (let inner = el?.shadowRoot?.elementFromPoint(x, y); inner && inner !== el; ) {
+  for (
+    let inner = el?.shadowRoot?.elementFromPoint(x, y);
+    inner && inner !== el;
+  ) {
     el = inner;
     inner = el.shadowRoot?.elementFromPoint(x, y);
   }
@@ -41,7 +46,14 @@ export function elementAtPoint(x: number, y: number): PickedElement | null {
 /** How long a posted action holds the pill when the editor never answers. */
 export const SELF_HOLD_FALLBACK_MS = 3000;
 
-const SWALLOWED_EVENTS = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'auxclick', 'dblclick'];
+const SWALLOWED_EVENTS = [
+  'pointerdown',
+  'mousedown',
+  'pointerup',
+  'mouseup',
+  'auxclick',
+  'dblclick',
+];
 
 /**
  * In-page element picker: hover outline, click to select, ArrowUp/ArrowDown to walk to the
@@ -97,7 +109,8 @@ export function createPicker(post: (message: PickerMessage) => void): Picker {
     sync();
     post({ type: 'selection', selection: el ? describeElement(el) : null });
   };
-  const target = (event: Event): Element | null => pickable(event.composedPath()[0]);
+  const target = (event: Event): Element | null =>
+    pickable(event.composedPath()[0]);
   const onMove = (event: Event) => overlay?.show('hover', target(event));
   const onClick = (event: Event) => {
     const el = target(event);
@@ -138,12 +151,14 @@ export function createPicker(post: (message: PickerMessage) => void): Picker {
       if (on) {
         addEventListener('pointermove', onMove, true);
         addEventListener('click', onClick, true);
-        for (const type of SWALLOWED_EVENTS) addEventListener(type, swallow, true);
+        for (const type of SWALLOWED_EVENTS)
+          addEventListener(type, swallow, true);
         addEventListener('keydown', onKey, true);
       } else {
         removeEventListener('pointermove', onMove, true);
         removeEventListener('click', onClick, true);
-        for (const type of SWALLOWED_EVENTS) removeEventListener(type, swallow, true);
+        for (const type of SWALLOWED_EVENTS)
+          removeEventListener(type, swallow, true);
         removeEventListener('keydown', onKey, true);
         overlay?.show('hover', null);
       }

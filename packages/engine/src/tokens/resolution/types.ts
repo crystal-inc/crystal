@@ -9,8 +9,16 @@ export type ResolutionResult<T> =
       readonly path: string;
       readonly conflictingIds: readonly TokenId[];
     }
-  | { readonly kind: 'Cycle'; readonly path: string; readonly cycle: readonly string[] }
-  | { readonly kind: 'Invalid'; readonly path?: string; readonly reason: string };
+  | {
+      readonly kind: 'Cycle';
+      readonly path: string;
+      readonly cycle: readonly string[];
+    }
+  | {
+      readonly kind: 'Invalid';
+      readonly path?: string;
+      readonly reason: string;
+    };
 
 export type TokenResolutionLookup =
   | { readonly kind: 'Found'; readonly token: Token }
@@ -50,9 +58,14 @@ export function isResolved<T>(
   return result.kind === 'Resolved';
 }
 
-export function freezeResolutionResult<T>(result: ResolutionResult<T>): ResolutionResult<T> {
+export function freezeResolutionResult<T>(
+  result: ResolutionResult<T>,
+): ResolutionResult<T> {
   if (result.kind === 'Conflict') {
-    return deepFreeze({ ...result, conflictingIds: [...result.conflictingIds] });
+    return deepFreeze({
+      ...result,
+      conflictingIds: [...result.conflictingIds],
+    });
   }
   if (result.kind === 'Cycle') {
     return deepFreeze({ ...result, cycle: [...result.cycle] });

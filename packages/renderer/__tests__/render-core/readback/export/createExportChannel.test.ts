@@ -59,33 +59,71 @@ function fakeTransport(outcome: TransportOutcome | Promise<TransportOutcome>) {
 }
 
 describe('createExportChannel', () => {
-  it('names the scene nodes a node export\'s report attributes losses to, through the source\'s own generation', async () => {
+  it("names the scene nodes a node export's report attributes losses to, through the source's own generation", async () => {
     const reportJson = JSON.stringify([
       { code: 'effect-rasterization-failed', status: 'omitted', node: 8 },
       { code: 'effect-rasterization-failed', status: 'omitted', node: 99 },
     ]);
     const fake = fakeTransport({ kind: 'completed', bytes: PNG, reportJson });
-    const nodeIdsOf = vi.fn((wireIds: ReadonlySet<number>) =>
-      new Map([...wireIds].filter((id) => id === 8).map((id) => [id, 'shadowed-card'])),
+    const nodeIdsOf = vi.fn(
+      (wireIds: ReadonlySet<number>) =>
+        new Map(
+          [...wireIds]
+            .filter((id) => id === 8)
+            .map((id) => [id, 'shadowed-card']),
+        ),
     );
-    const channel = createExportChannel(fake.transport, () => ({ id: 7, generation: 'doc-a', nodeIdsOf }));
+    const channel = createExportChannel(fake.transport, () => ({
+      id: 7,
+      generation: 'doc-a',
+      nodeIdsOf,
+    }));
 
-    const result = await channel.exportNode('root', { scale: 1, format: 'pdf', contentsOnly: true });
+    const result = await channel.exportNode('root', {
+      scale: 1,
+      format: 'pdf',
+      contentsOnly: true,
+    });
 
     expect(result).toMatchObject({ ok: true, bytes: PNG });
-    expect(result.report.outcomes.map((outcome) => outcome.nodeId)).toEqual(['shadowed-card', '99']);
+    expect(result.report.outcomes.map((outcome) => outcome.nodeId)).toEqual([
+      'shadowed-card',
+      '99',
+    ]);
     // One reverse lookup per export, for exactly the ids the report names.
     expect(nodeIdsOf).toHaveBeenCalledOnce();
     expect([...nodeIdsOf.mock.calls[0]![0]]).toEqual([8, 99]);
   });
 
   it('exports ordered roots in one job and preserves the selected union geometry', async () => {
-    const geometry = { deviceLeft: -1, deviceTop: 3, deviceWidth: 21, deviceHeight: 10 };
+    const geometry = {
+      deviceLeft: -1,
+      deviceTop: 3,
+      deviceWidth: 21,
+      deviceHeight: 10,
+    };
     const fake = fakeTransport({ kind: 'completed', bytes: PNG, geometry });
-    const channel = createExportChannel(fake.transport, (id) => ({ id: id === 'left' ? 7 : 11, generation: 'doc-a' }));
-    const result = await channel.exportSelection(['right', 'left'], { scale: 1.25, format: 'jpg', quality: 81.6, contentsOnly: false });
+    const channel = createExportChannel(fake.transport, (id) => ({
+      id: id === 'left' ? 7 : 11,
+      generation: 'doc-a',
+    }));
+    const result = await channel.exportSelection(['right', 'left'], {
+      scale: 1.25,
+      format: 'jpg',
+      quality: 81.6,
+      contentsOnly: false,
+    });
     expect(result).toMatchObject({ ok: true, bytes: PNG, geometry });
-    expect(fake.requests).toEqual([{ kind: 'selection', nodeIds: [11, 7], scale: 1.25, format: 1, quality: 82, contentsOnly: false }]);
+    expect(fake.requests).toEqual([
+      {
+        kind: 'selection',
+        nodeIds: [11, 7],
+        scale: 1.25,
+        format: 1,
+        quality: 82,
+        contentsOnly: false,
+      },
+    ]);
   });
 
   it('validates selection roots and pixel ceilings before transport and bytes after it', async () => {
@@ -134,7 +172,14 @@ describe('createExportChannel', () => {
     const prepare = vi.fn(() => ready.promise);
     const fake = fakeTransport({ kind: 'completed', bytes: PNG });
     let secondGeneration = 'a';
-    const channel = createExportChannel(fake.transport, (id) => ({ id: id === 'first' ? 1 : 2, generation: id === 'first' ? 'a' : secondGeneration }), prepare);
+    const channel = createExportChannel(
+      fake.transport,
+      (id) => ({
+        id: id === 'first' ? 1 : 2,
+        generation: id === 'first' ? 'a' : secondGeneration,
+      }),
+      prepare,
+    );
     const roots = ['first', 'second'];
     const pending = channel.exportSelection(roots, { scale: 1, format: 'png' });
     roots[1] = 'first';
@@ -150,21 +195,40 @@ describe('createExportChannel', () => {
     const ready = deferred<TransportOutcome>();
     const fake = fakeTransport(ready.promise);
     let second = 2;
-    const channel = createExportChannel(fake.transport, (id) => ({ id: id === 'first' ? 1 : second, generation: 'a' }));
-    const pending = channel.exportSelection(['first', 'second'], { scale: 1, format: 'png' });
+    const channel = createExportChannel(fake.transport, (id) => ({
+      id: id === 'first' ? 1 : second,
+      generation: 'a',
+    }));
+    const pending = channel.exportSelection(['first', 'second'], {
+      scale: 1,
+      format: 'png',
+    });
     second = 3;
     ready.resolve({ kind: 'completed', bytes: PNG });
-    expect(errorOf(await pending)).toMatchObject({ kind: 'failed', detail: expect.stringContaining('page-switch race') });
+    expect(errorOf(await pending)).toMatchObject({
+      kind: 'failed',
+      detail: expect.stringContaining('page-switch race'),
+    });
   });
 
   it('rechecks every selected root after native transport preparation', async () => {
     const ready = deferred<void>();
     const orderedInvoke = vi.fn().mockResolvedValue(7);
     const invoke = vi.fn().mockResolvedValue({ kind: 'completed', bytes: PNG });
-    const transport = new NativeExportTransport({ orderedInvoke, invoke, prepare: () => ready.promise });
+    const transport = new NativeExportTransport({
+      orderedInvoke,
+      invoke,
+      prepare: () => ready.promise,
+    });
     let generation = 'a';
-    const channel = createExportChannel(transport, () => ({ id: 1, generation }));
-    const pending = channel.exportSelection(['root'], { scale: 1, format: 'png' });
+    const channel = createExportChannel(transport, () => ({
+      id: 1,
+      generation,
+    }));
+    const pending = channel.exportSelection(['root'], {
+      scale: 1,
+      format: 'png',
+    });
     generation = 'b';
     ready.resolve();
     expect(errorOf(await pending).kind).toBe('failed');
@@ -175,9 +239,16 @@ describe('createExportChannel', () => {
   it('cancels an addressed selection exactly once', async () => {
     const ready = deferred<TransportOutcome>();
     const fake = fakeTransport(ready.promise);
-    const channel = createExportChannel(fake.transport, () => ({ id: 1, generation: 'a' }));
+    const channel = createExportChannel(fake.transport, () => ({
+      id: 1,
+      generation: 'a',
+    }));
     const controller = new AbortController();
-    const pending = channel.exportSelection(['root'], { scale: 1, format: 'png', signal: controller.signal });
+    const pending = channel.exportSelection(['root'], {
+      scale: 1,
+      format: 'png',
+      signal: controller.signal,
+    });
     controller.abort();
     channel.dispose();
     expect(errorOf(await pending).kind).toBe('cancelled');
@@ -371,25 +442,60 @@ describe('createExportChannel', () => {
   });
 
   it('asks for raw RGBA at a program time and returns the pixel geometry', async () => {
-    const geometry = { deviceLeft: 0, deviceTop: 0, deviceWidth: 2, deviceHeight: 1 };
+    const geometry = {
+      deviceLeft: 0,
+      deviceTop: 0,
+      deviceWidth: 2,
+      deviceHeight: 1,
+    };
     const raw = Uint8Array.from([1, 2, 3, 255, 4, 5, 6, 255]);
     const fake = fakeTransport({ kind: 'completed', bytes: raw, geometry });
-    const channel = createExportChannel(fake.transport, () => ({ id: 7, generation: 'doc-a' }));
+    const channel = createExportChannel(fake.transport, () => ({
+      id: 7,
+      generation: 'doc-a',
+    }));
 
-    const result = await channel.exportNode('node-a', { scale: 1, format: 'rgba', time: 1.5 });
+    const result = await channel.exportNode('node-a', {
+      scale: 1,
+      format: 'rgba',
+      time: 1.5,
+    });
 
     // Raw pixels: bytes are w*h*4 and the size rides in `geometry`.
     expect(result).toMatchObject({ ok: true, bytes: raw, geometry });
     expect(fake.requests).toEqual([
-      { kind: 'node', nodeId: 7, scale: 1, format: 2, quality: 90, contentsOnly: true, timeS: 1.5 },
+      {
+        kind: 'node',
+        nodeId: 7,
+        scale: 1,
+        format: 2,
+        quality: 90,
+        contentsOnly: true,
+        timeS: 1.5,
+      },
     ]);
   });
 
   it('refuses a selection export at a time or as raw pixels instead of dropping them', async () => {
     const fake = fakeTransport({ kind: 'completed', bytes: PNG });
-    const channel = createExportChannel(fake.transport, () => ({ id: 1, generation: 'a' }));
-    expect(errorOf(await channel.exportSelection(['a'], { scale: 1, format: 'rgba' })).kind).toBe('failed');
-    expect(errorOf(await channel.exportSelection(['a'], { scale: 1, format: 'png', time: 1 })).kind).toBe('failed');
+    const channel = createExportChannel(fake.transport, () => ({
+      id: 1,
+      generation: 'a',
+    }));
+    expect(
+      errorOf(
+        await channel.exportSelection(['a'], { scale: 1, format: 'rgba' }),
+      ).kind,
+    ).toBe('failed');
+    expect(
+      errorOf(
+        await channel.exportSelection(['a'], {
+          scale: 1,
+          format: 'png',
+          time: 1,
+        }),
+      ).kind,
+    ).toBe('failed');
     expect(fake.requests).toEqual([]);
   });
 
@@ -418,18 +524,35 @@ describe('createExportChannel', () => {
     const resolveSource = vi.fn(() => undefined);
     const channel = createExportChannel(fake.transport, resolveSource);
     const overflowingRegions = [
-      ['scale', { ...REGION, viewport: { ...REGION.viewport, scale: FINITE_F32_NEAR_MAX } }],
-      ['viewport x', { ...REGION, viewport: { ...REGION.viewport, x: FINITE_F32_NEAR_MAX } }],
-      ['viewport y', { ...REGION, viewport: { ...REGION.viewport, y: FINITE_F32_NEAR_MAX } }],
+      [
+        'scale',
+        {
+          ...REGION,
+          viewport: { ...REGION.viewport, scale: FINITE_F32_NEAR_MAX },
+        },
+      ],
+      [
+        'viewport x',
+        { ...REGION, viewport: { ...REGION.viewport, x: FINITE_F32_NEAR_MAX } },
+      ],
+      [
+        'viewport y',
+        { ...REGION, viewport: { ...REGION.viewport, y: FINITE_F32_NEAR_MAX } },
+      ],
       ['width', { ...REGION, width: FINITE_F32_NEAR_MAX }],
       ['height', { ...REGION, height: FINITE_F32_NEAR_MAX }],
     ] as const;
     for (const [field, region] of overflowingRegions) {
-      expect(errorOf(await channel.exportRegion(region)).kind, field).toBe('failed');
+      expect(errorOf(await channel.exportRegion(region)).kind, field).toBe(
+        'failed',
+      );
       expect(fake.requests, field).toEqual([]);
     }
 
-    expect(await channel.exportRegion(REGION)).toMatchObject({ ok: true, bytes: PNG });
+    expect(await channel.exportRegion(REGION)).toMatchObject({
+      ok: true,
+      bytes: PNG,
+    });
     expect(fake.requests).toEqual([
       {
         kind: 'region',
@@ -468,15 +591,23 @@ describe('createExportChannel', () => {
       })),
       dispose() {},
     };
-    const channel = createExportChannel(transport, () => ({ id: 7, generation: 'doc-a' }));
+    const channel = createExportChannel(transport, () => ({
+      id: 7,
+      generation: 'doc-a',
+    }));
     for (const [index, [reply, expected]] of cases.entries()) {
       outcome = reply;
-      const result = await channel.exportNode('node-a', { scale: 1, format: 'png' });
+      const result = await channel.exportNode('node-a', {
+        scale: 1,
+        format: 'png',
+      });
       expect(errorOf(result), reply.kind).toMatchObject(expected);
       expect(transport.submit).toHaveBeenCalledTimes(index + 1);
     }
     outcome = { kind: 'completed', bytes: PNG };
-    expect(await channel.exportNode('node-a', { scale: 1, format: 'png' })).toMatchObject({
+    expect(
+      await channel.exportNode('node-a', { scale: 1, format: 'png' }),
+    ).toMatchObject({
       ok: true,
       bytes: PNG,
     });

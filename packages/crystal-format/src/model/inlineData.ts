@@ -1,5 +1,10 @@
 import { sha256 } from '@repo/shared';
-import type { CrystalAttrValue, CrystalAttrs, CrystalDocument, CrystalNode } from './types';
+import type {
+  CrystalAttrValue,
+  CrystalAttrs,
+  CrystalDocument,
+  CrystalNode,
+} from './types';
 
 /**
  * Inline data — a `data:` URL stored in an attribute (an Image node's `src` after a web
@@ -21,7 +26,8 @@ import type { CrystalAttrValue, CrystalAttrs, CrystalDocument, CrystalNode } fro
 /** A data URL up to this many characters is printed verbatim: a small icon costs less than its handle. */
 export const MAX_VERBATIM_DATA_URL_CHARS = 256;
 
-const HANDLE_PATTERN = /^asset:[a-z0-9.+-]+\/[a-z0-9.+-]+;sha256=[0-9a-f]{24};bytes=\d+$/;
+const HANDLE_PATTERN =
+  /^asset:[a-z0-9.+-]+\/[a-z0-9.+-]+;sha256=[0-9a-f]{24};bytes=\d+$/;
 const MEDIA_TYPE_PATTERN = /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/;
 
 /** Whether `value` is spelled as a handle `elideInlineData` produces. */
@@ -30,19 +36,31 @@ export function isInlineDataHandle(value: string): boolean {
 }
 
 function isLongDataUrl(value: string): boolean {
-  return value.length > MAX_VERBATIM_DATA_URL_CHARS && value.slice(0, 5).toLowerCase() === 'data:';
+  return (
+    value.length > MAX_VERBATIM_DATA_URL_CHARS &&
+    value.slice(0, 5).toLowerCase() === 'data:'
+  );
 }
 
 /** The handle naming one data URL: its media type, payload size and a content hash. */
 function handleFor(dataUrl: string): string {
   const comma = dataUrl.indexOf(',');
-  const header = (comma < 0 ? dataUrl.slice(5) : dataUrl.slice(5, comma)).toLowerCase();
+  const header = (
+    comma < 0 ? dataUrl.slice(5) : dataUrl.slice(5, comma)
+  ).toLowerCase();
   const parameters = header.split(';');
   const declared = parameters[0]!.trim();
-  const mediaType = declared === '' ? 'text/plain' : MEDIA_TYPE_PATTERN.test(declared) ? declared : 'application/octet-stream';
+  const mediaType =
+    declared === ''
+      ? 'text/plain'
+      : MEDIA_TYPE_PATTERN.test(declared)
+        ? declared
+        : 'application/octet-stream';
   const payload = comma < 0 ? '' : dataUrl.slice(comma + 1);
   const padding = payload.endsWith('==') ? 2 : payload.endsWith('=') ? 1 : 0;
-  const bytes = parameters.includes('base64') ? Math.max(0, Math.floor((payload.length * 3) / 4) - padding) : payload.length;
+  const bytes = parameters.includes('base64')
+    ? Math.max(0, Math.floor((payload.length * 3) / 4) - padding)
+    : payload.length;
   return `asset:${mediaType};sha256=${sha256(dataUrl).slice(0, 24)};bytes=${bytes}`;
 }
 
@@ -59,7 +77,10 @@ type ElidedNode = Readonly<{
 const elided = new WeakMap<CrystalNode, ElidedNode>();
 
 /** Replaces every long data URL among `value`'s string leaves; returns `value` itself when there was none. */
-function elideValue(value: CrystalAttrValue, originals: Map<string, string>): CrystalAttrValue {
+function elideValue(
+  value: CrystalAttrValue,
+  originals: Map<string, string>,
+): CrystalAttrValue {
   if (typeof value === 'string') {
     if (!isLongDataUrl(value)) return value;
     const handle = handleFor(value);
@@ -78,7 +99,9 @@ function elideValue(value: CrystalAttrValue, originals: Map<string, string>): Cr
   if (value !== null && typeof value === 'object') {
     let changed = false;
     const out: Record<string, CrystalAttrValue> = {};
-    for (const [key, item] of Object.entries(value as { readonly [key: string]: CrystalAttrValue })) {
+    for (const [key, item] of Object.entries(
+      value as { readonly [key: string]: CrystalAttrValue },
+    )) {
       const next = elideValue(item, originals);
       if (next !== item) changed = true;
       out[key] = next;
@@ -94,7 +117,9 @@ function elidedEntry(node: CrystalNode): ElidedNode {
   const originals = new Map<string, string>();
   const attrs = elideValue(node.attrs, originals) as CrystalAttrs;
   const entry: ElidedNode =
-    attrs === node.attrs ? { node, originals: null } : { node: { ...node, attrs }, originals };
+    attrs === node.attrs
+      ? { node, originals: null }
+      : { node: { ...node, attrs }, originals };
   elided.set(node, entry);
   return entry;
 }
@@ -120,8 +145,16 @@ class ElidedNodeMap implements ReadonlyMap<string, CrystalNode> {
   has(id: string): boolean {
     return this.source.has(id);
   }
-  forEach(callback: (value: CrystalNode, key: string, map: ReadonlyMap<string, CrystalNode>) => void, thisArg?: unknown): void {
-    for (const [id, node] of this.source) callback.call(thisArg, elideInlineData(node), id, this);
+  forEach(
+    callback: (
+      value: CrystalNode,
+      key: string,
+      map: ReadonlyMap<string, CrystalNode>,
+    ) => void,
+    thisArg?: unknown,
+  ): void {
+    for (const [id, node] of this.source)
+      callback.call(thisArg, elideInlineData(node), id, this);
   }
   *entries(): MapIterator<[string, CrystalNode]> {
     for (const [id, node] of this.source) yield [id, elideInlineData(node)];
@@ -163,12 +196,19 @@ function collectHandles(value: CrystalAttrValue, into: Set<string>): void {
   }
 }
 
-function restoreValue(value: CrystalAttrValue, originals: ReadonlyMap<string, string>): CrystalAttrValue {
+function restoreValue(
+  value: CrystalAttrValue,
+  originals: ReadonlyMap<string, string>,
+): CrystalAttrValue {
   if (typeof value === 'string') return originals.get(value) ?? value;
-  if (Array.isArray(value)) return value.map((item: CrystalAttrValue) => restoreValue(item, originals));
+  if (Array.isArray(value))
+    return value.map((item: CrystalAttrValue) => restoreValue(item, originals));
   if (value !== null && typeof value === 'object') {
     const out: Record<string, CrystalAttrValue> = {};
-    for (const [key, item] of Object.entries(value as { readonly [key: string]: CrystalAttrValue })) out[key] = restoreValue(item, originals);
+    for (const [key, item] of Object.entries(
+      value as { readonly [key: string]: CrystalAttrValue },
+    ))
+      out[key] = restoreValue(item, originals);
     return out;
   }
   return value;
@@ -186,16 +226,21 @@ export interface InlineDataResolution {
  * name in `sources` — the documents the reader was shown. The handle → data URL map is built
  * only when the fragment actually contains a handle, from the per-node elision cache.
  */
-export function resolveInlineData(fragment: CrystalDocument, sources: readonly CrystalDocument[]): InlineDataResolution {
+export function resolveInlineData(
+  fragment: CrystalDocument,
+  sources: readonly CrystalDocument[],
+): InlineDataResolution {
   const handles = new Set<string>();
-  for (const node of fragment.nodes.values()) collectHandles(node.attrs, handles);
+  for (const node of fragment.nodes.values())
+    collectHandles(node.attrs, handles);
   if (handles.size === 0) return { doc: fragment, unresolved: [] };
   const originals = new Map<string, string>();
   for (const source of sources) {
     for (const node of source.nodes.values()) {
       const entry = elidedEntry(node);
       if (!entry.originals) continue;
-      for (const [handle, original] of entry.originals) if (handles.has(handle)) originals.set(handle, original);
+      for (const [handle, original] of entry.originals)
+        if (handles.has(handle)) originals.set(handle, original);
     }
     if (originals.size === handles.size) break;
   }
@@ -203,7 +248,18 @@ export function resolveInlineData(fragment: CrystalDocument, sources: readonly C
   for (const [id, node] of fragment.nodes) {
     const found = new Set<string>();
     collectHandles(node.attrs, found);
-    nodes.set(id, found.size === 0 ? node : { ...node, attrs: restoreValue(node.attrs, originals) as CrystalAttrs });
+    nodes.set(
+      id,
+      found.size === 0
+        ? node
+        : {
+            ...node,
+            attrs: restoreValue(node.attrs, originals) as CrystalAttrs,
+          },
+    );
   }
-  return { doc: { ...fragment, nodes }, unresolved: [...handles].filter((handle) => !originals.has(handle)) };
+  return {
+    doc: { ...fragment, nodes },
+    unresolved: [...handles].filter((handle) => !originals.has(handle)),
+  };
 }

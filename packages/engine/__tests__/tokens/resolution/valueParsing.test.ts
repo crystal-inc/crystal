@@ -49,12 +49,14 @@ function runCase(testCase: ValueParsingCase): void {
     return;
   }
 
-  expect.soft(
-    result.kind,
-    result.kind === 'Invalid'
-      ? `${label(testCase)}: ${result.reason}`
-      : label(testCase),
-  ).toBe('Resolved');
+  expect
+    .soft(
+      result.kind,
+      result.kind === 'Invalid'
+        ? `${label(testCase)}: ${result.reason}`
+        : label(testCase),
+    )
+    .toBe('Resolved');
   if (result.kind !== 'Resolved') return;
   expect.soft(result.value, label(testCase)).toEqual(testCase.expect.is);
 }
@@ -79,10 +81,12 @@ describe('token value parsing', () => {
         try {
           runCase(testCase);
         } catch (cause) {
-          expect.soft(
-            { threw: true, cause },
-            `Unexpected error for ${label(testCase)}`,
-          ).toEqual({ threw: false });
+          expect
+            .soft(
+              { threw: true, cause },
+              `Unexpected error for ${label(testCase)}`,
+            )
+            .toEqual({ threw: false });
         }
       }
     });

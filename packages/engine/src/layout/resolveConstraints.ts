@@ -1,4 +1,8 @@
-import type { ConstraintsComponent, ConstraintValue, TransformComponent } from '../nodes/types';
+import type {
+  ConstraintsComponent,
+  ConstraintValue,
+  TransformComponent,
+} from '../nodes/types';
 import { assertNever } from '../utils/assert';
 
 /** One child's LOCAL (parent-relative) transform + its constraints. */
@@ -89,8 +93,20 @@ export function resolveConstraints(
   const result = new Map<string, ConstraintPatch>();
   for (const child of children) {
     const { x, y, width, height } = child.transform;
-    const h = resolveAxis(child.constraints.horizontal, oldSize.width, newSize.width, x, width);
-    const v = resolveAxis(child.constraints.vertical, oldSize.height, newSize.height, y, height);
+    const h = resolveAxis(
+      child.constraints.horizontal,
+      oldSize.width,
+      newSize.width,
+      x,
+      width,
+    );
+    const v = resolveAxis(
+      child.constraints.vertical,
+      oldSize.height,
+      newSize.height,
+      y,
+      height,
+    );
 
     const patch: ConstraintPatch = {};
     if (h.pos !== undefined) patch.x = h.pos;
@@ -98,7 +114,12 @@ export function resolveConstraints(
     if (v.pos !== undefined) patch.y = v.pos;
     if (v.size !== undefined) patch.height = v.size;
 
-    if (patch.x !== undefined || patch.y !== undefined || patch.width !== undefined || patch.height !== undefined) {
+    if (
+      patch.x !== undefined ||
+      patch.y !== undefined ||
+      patch.width !== undefined ||
+      patch.height !== undefined
+    ) {
       result.set(child.id, patch);
     }
   }

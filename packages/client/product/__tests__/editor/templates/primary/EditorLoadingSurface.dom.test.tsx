@@ -118,7 +118,11 @@ describe('EditorLoadingSurface', () => {
     try {
       // The editor camera in render-core's world units, like the canvas pushes it.
       await vi.waitFor(() =>
-        expect(viewer.show).toHaveBeenCalledWith({ x: -400, y: 200, scale: 0.5 }),
+        expect(viewer.show).toHaveBeenCalledWith({
+          x: -400,
+          y: 200,
+          scale: 0.5,
+        }),
       );
     } finally {
       view.unmount();
@@ -221,7 +225,9 @@ describe('EditorLoadingSurface', () => {
     // The canvas pane is decoration under the single loading announcement.
     expect(screen.getAllByRole('status')).toEqual([surface]);
     expect(screen.queryByRole('toolbar')).toBeNull();
-    expect(screen.queryByRole('group', { name: 'Workspace actions' })).toBeNull();
+    expect(
+      screen.queryByRole('group', { name: 'Workspace actions' }),
+    ).toBeNull();
     expect(screen.queryByText('Layers')).toBeNull();
     expect(screen.queryByText('Share')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Show inspector' })).toBeNull();

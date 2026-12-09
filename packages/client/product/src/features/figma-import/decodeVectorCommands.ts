@@ -32,23 +32,30 @@ export function decodeVectorCommands(bytes: Uint8Array): SubPath[] {
     o += 1;
 
     switch (tag) {
-      case 1: { // MOVE_TO — start a new subpath
-        if (current && current.length > 0) subPaths.push({ vertices: current, closed: false });
+      case 1: {
+        // MOVE_TO — start a new subpath
+        if (current && current.length > 0)
+          subPaths.push({ vertices: current, closed: false });
         current = [vertex(f(o), f(o + 4))];
         o += 8;
         break;
       }
-      case 2: { // LINE_TO
+      case 2: {
+        // LINE_TO
         if (!current) current = [];
         current.push(vertex(f(o), f(o + 4)));
         o += 8;
         break;
       }
-      case 4: { // CUBIC_TO — c1, c2, end
+      case 4: {
+        // CUBIC_TO — c1, c2, end
         if (!current) current = [];
-        const c1x = f(o), c1y = f(o + 4);
-        const c2x = f(o + 8), c2y = f(o + 12);
-        const x = f(o + 16), y = f(o + 20);
+        const c1x = f(o),
+          c1y = f(o + 4);
+        const c2x = f(o + 8),
+          c2y = f(o + 12);
+        const x = f(o + 16),
+          y = f(o + 20);
         o += 24;
         const prev = current[current.length - 1];
         if (prev) prev.handleOut = { x: c1x - prev.x, y: c1y - prev.y };
@@ -57,22 +64,29 @@ export function decodeVectorCommands(bytes: Uint8Array): SubPath[] {
         current.push(v);
         break;
       }
-      case 3: { // QUAD_TO — control, end (raised to cubic)
+      case 3: {
+        // QUAD_TO — control, end (raised to cubic)
         if (!current) current = [];
-        const qcx = f(o), qcy = f(o + 4);
-        const x = f(o + 8), y = f(o + 12);
+        const qcx = f(o),
+          qcy = f(o + 4);
+        const x = f(o + 8),
+          y = f(o + 12);
         o += 16;
         const prev = current[current.length - 1];
-        const sx = prev?.x ?? x, sy = prev?.y ?? y;
-        const c1x = sx + (2 / 3) * (qcx - sx), c1y = sy + (2 / 3) * (qcy - sy);
-        const c2x = x + (2 / 3) * (qcx - x), c2y = y + (2 / 3) * (qcy - y);
+        const sx = prev?.x ?? x,
+          sy = prev?.y ?? y;
+        const c1x = sx + (2 / 3) * (qcx - sx),
+          c1y = sy + (2 / 3) * (qcy - sy);
+        const c2x = x + (2 / 3) * (qcx - x),
+          c2y = y + (2 / 3) * (qcy - y);
         if (prev) prev.handleOut = { x: c1x - prev.x, y: c1y - prev.y };
         const v = vertex(x, y);
         v.handleIn = { x: c2x - x, y: c2y - y };
         current.push(v);
         break;
       }
-      case 0: { // CLOSE
+      case 0: {
+        // CLOSE
         if (current && current.length > 0) {
           subPaths.push({ vertices: current, closed: true });
           current = null;
@@ -85,7 +99,8 @@ export function decodeVectorCommands(bytes: Uint8Array): SubPath[] {
     }
   }
 
-  if (current && current.length > 0) subPaths.push({ vertices: current, closed: false });
+  if (current && current.length > 0)
+    subPaths.push({ vertices: current, closed: false });
   return subPaths;
 }
 

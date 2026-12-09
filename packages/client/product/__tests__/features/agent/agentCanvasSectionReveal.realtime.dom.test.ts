@@ -158,13 +158,23 @@ it.each([
     if (transport === 'On-device') {
       const { host } = fakeLocalAgentHost(doc.id);
       await new Promise<void>((resolve) => {
-        closeDocument = attachLocalAgentDocument(doc, {
-          ...host,
-          subscribeAgentUpdates(listener) {
-            receiveLocal = listener;
-            return () => { receiveLocal = undefined; };
+        closeDocument = attachLocalAgentDocument(
+          doc,
+          {
+            ...host,
+            subscribeAgentUpdates(listener) {
+              receiveLocal = listener;
+              return () => {
+                receiveLocal = undefined;
+              };
+            },
           },
-        }, { onStatus: (status) => { if (status === 'in-sync') resolve(); } });
+          {
+            onStatus: (status) => {
+              if (status === 'in-sync') resolve();
+            },
+          },
+        );
       });
     } else {
       const client = createWorkspaceRealtimeClient({
@@ -238,26 +248,31 @@ it.each([
             : '',
         );
     let canonicalApplied = false;
-    const off = subscribeWorkspaceCanonicalActivity(doc, (event) => {
-      if (event.phase === 'applied') {
-        canonicalApplied = true;
-        const editedFirst = (a: string, b: string) =>
-          Number(b.startsWith('existing-')) - Number(a.startsWith('existing-'));
-        store.applied(
-          count === 8
-            ? {
-                ...event,
-                nodeIds: [...event.nodeIds].sort(editedFirst),
-                targets:
-                  event.targets &&
-                  [...event.targets].sort((a, b) =>
-                    editedFirst(a.nodeId, b.nodeId),
-                  ),
-              }
-            : event,
-        );
-      }
-    }, 'after-presentation');
+    const off = subscribeWorkspaceCanonicalActivity(
+      doc,
+      (event) => {
+        if (event.phase === 'applied') {
+          canonicalApplied = true;
+          const editedFirst = (a: string, b: string) =>
+            Number(b.startsWith('existing-')) -
+            Number(a.startsWith('existing-'));
+          store.applied(
+            count === 8
+              ? {
+                  ...event,
+                  nodeIds: [...event.nodeIds].sort(editedFirst),
+                  targets:
+                    event.targets &&
+                    [...event.targets].sort((a, b) =>
+                      editedFirst(a.nodeId, b.nodeId),
+                    ),
+                }
+              : event,
+          );
+        }
+      },
+      'after-presentation',
+    );
     const registryCapture = vi.spyOn(doc.componentRegistry, 'captureReader');
     const readPresentation = vi.fn();
     const geometry = createAgentCanvasGeometrySource(view.session);
@@ -300,7 +315,11 @@ it.each([
       serverSequence: 1,
       stateHash,
     };
-    const author = { kind: 'agent' as const, runId: 'turn-1', onBehalfOf: 'user-1' };
+    const author = {
+      kind: 'agent' as const,
+      runId: 'turn-1',
+      onBehalfOf: 'user-1',
+    };
     const commit = () =>
       store.receive(
         'agent',
@@ -327,7 +346,12 @@ it.each([
       if (earlyReceipt) commit();
       if (transport === 'On-device') {
         expect(receiveLocal).toBeDefined();
-        receiveLocal!({ kind: 'update', documentId: doc.id, update: bytes, commit: { ...receipt, author } });
+        receiveLocal!({
+          kind: 'update',
+          documentId: doc.id,
+          update: bytes,
+          commit: { ...receipt, author },
+        });
       } else {
         socket.message({
           kind: 'headAdvanced',

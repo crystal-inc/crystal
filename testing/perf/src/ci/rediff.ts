@@ -7,7 +7,11 @@
  */
 import type { BaselineRecord } from './baselineStore';
 import { compare } from './compare';
-import { COMMENT_MARKER, extractEmbeddedResults, renderComment } from './comment';
+import {
+  COMMENT_MARKER,
+  extractEmbeddedResults,
+  renderComment,
+} from './comment';
 
 export interface OpenPullRequest {
   number: number;
@@ -42,12 +46,20 @@ export interface RediffSummary {
   systemicFailure: boolean;
 }
 
-export function summarizeOutcomes(outcomes: readonly RediffOutcome[]): RediffSummary {
+export function summarizeOutcomes(
+  outcomes: readonly RediffOutcome[],
+): RediffSummary {
   const updated = outcomes.filter((o) => o.status === 'updated').length;
   const skipped = outcomes.filter((o) => o.status === 'skipped').length;
   const failed = outcomes.filter((o) => o.status === 'failed').length;
   const attempted = updated + failed;
-  return { updated, skipped, failed, total: outcomes.length, systemicFailure: attempted > 0 && updated === 0 };
+  return {
+    updated,
+    skipped,
+    failed,
+    total: outcomes.length,
+    systemicFailure: attempted > 0 && updated === 0,
+  };
 }
 
 export function formatSummaryLine(summary: RediffSummary): string {
@@ -56,7 +68,9 @@ export function formatSummaryLine(summary: RediffSummary): string {
 
 /** The first comment carrying `COMMENT_MARKER` — GitHub returns comments in creation order,
  *  so this is the original sticky comment even if a workflow race left a duplicate behind. */
-export function findStickyComment(comments: readonly RawComment[]): RawComment | null {
+export function findStickyComment(
+  comments: readonly RawComment[],
+): RawComment | null {
   return comments.find((c) => c.body.includes(COMMENT_MARKER)) ?? null;
 }
 
@@ -76,7 +90,9 @@ export async function rediffOpenPullRequests(
   try {
     prs = await api.listOpenPullRequests();
   } catch (err) {
-    throw new Error(`could not list open pull requests: ${err instanceof Error ? err.message : String(err)}`);
+    throw new Error(
+      `could not list open pull requests: ${err instanceof Error ? err.message : String(err)}`,
+    );
   }
 
   for (const pr of prs) {
@@ -84,7 +100,8 @@ export async function rediffOpenPullRequests(
       const comments = await api.listComments(pr.number);
       const sticky = findStickyComment(comments);
       if (sticky === null) {
-        const reason = 'no sticky perf comment on this pull request — it will get one on its next push';
+        const reason =
+          'no sticky perf comment on this pull request — it will get one on its next push';
         log(`[rediff] pull request #${pr.number}: skipped — ${reason}`);
         outcomes.push({ prNumber: pr.number, status: 'skipped', reason });
         continue;
@@ -110,11 +127,15 @@ export async function rediffOpenPullRequests(
       });
 
       await api.updateComment(sticky.id, markdown);
-      log(`[rediff] pull request #${pr.number}: updated against baseline ${baseline.sha}`);
+      log(
+        `[rediff] pull request #${pr.number}: updated against baseline ${baseline.sha}`,
+      );
       outcomes.push({ prNumber: pr.number, status: 'updated' });
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
-      log(`::warning title=perf rediff failed for pull request #${pr.number}::${reason}`);
+      log(
+        `::warning title=perf rediff failed for pull request #${pr.number}::${reason}`,
+      );
       outcomes.push({ prNumber: pr.number, status: 'failed', reason });
     }
   }

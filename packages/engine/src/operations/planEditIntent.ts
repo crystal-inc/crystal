@@ -6,7 +6,12 @@ import {
 } from '../tokens/binding/textFillSources';
 import { resolveTextRange } from '../nodes/text/textRange';
 import { canonicalJsonStringify, cloneCanonicalJson } from '@repo/shared';
-import { isProgramEffect, type BuiltinEffect, type Fill, type Paint } from '@repo/paint';
+import {
+  isProgramEffect,
+  type BuiltinEffect,
+  type Fill,
+  type Paint,
+} from '@repo/paint';
 import {
   getPropertyDefinition,
   cloneValueSource,
@@ -85,12 +90,15 @@ export interface EditIntentPlanningContext extends Omit<
 }
 
 /** The planning context's write policy, as each target context carries it. */
-function targetPolicy(
-  context: EditIntentPlanningContext,
-): { readonly readOnly?: boolean; readonly reevaluation?: boolean } {
+function targetPolicy(context: EditIntentPlanningContext): {
+  readonly readOnly?: boolean;
+  readonly reevaluation?: boolean;
+} {
   return {
     ...(context.readOnly === undefined ? {} : { readOnly: context.readOnly }),
-    ...(context.reevaluation === undefined ? {} : { reevaluation: context.reevaluation }),
+    ...(context.reevaluation === undefined
+      ? {}
+      : { reevaluation: context.reevaluation }),
   };
 }
 
@@ -386,7 +394,8 @@ function planBindingIntent(
     clearsOrphanNodeBinding
       ? context.readOnly
         ? ({ enabled: false, reason: 'read-only' } as const)
-        : effectiveNode.components.appearance.locked && context.reevaluation !== true
+        : effectiveNode.components.appearance.locked &&
+            context.reevaluation !== true
           ? ({ enabled: false, reason: 'locked' } as const)
           : ({ enabled: true } as const)
       : shapeDecision;
@@ -411,12 +420,14 @@ function planBindingIntent(
     // A non-ranged write affects one slot. Comparing the complete source bag
     // here serializes every other binding twice for each idempotent write.
     if (!ranged) {
-      const previous = effectiveNode.components.valueSources?.sources[bindingKey];
+      const previous =
+        effectiveNode.components.valueSources?.sources[bindingKey];
       if (
         previous === nextSource ||
         (previous !== undefined &&
           nextSource !== undefined &&
-          canonicalJsonStringify(previous) === canonicalJsonStringify(nextSource))
+          canonicalJsonStringify(previous) ===
+            canonicalJsonStringify(nextSource))
       ) {
         return { ok: true, decision, plan: null };
       }
@@ -788,7 +799,8 @@ function planPropertyValue(
     textRangeReferenceForTarget(resolved),
   );
   // An override list that comes out as it is writes nothing.
-  if (sameOverrides(current, properties)) return { ok: true, decision, plan: null };
+  if (sameOverrides(current, properties))
+    return { ok: true, decision, plan: null };
 
   return {
     ok: true,
@@ -1020,7 +1032,9 @@ function readPropertyValue(
           );
           if (!fill) return [];
           if ('stopId' in property)
-            return fill.paint.type === 'solid' || fill.paint.type === 'image' || fill.paint.type === 'program'
+            return fill.paint.type === 'solid' ||
+              fill.paint.type === 'image' ||
+              fill.paint.type === 'program'
               ? []
               : fill.paint.stops
                   .filter((stop) => stop.id === property.stopId)
@@ -1047,7 +1061,9 @@ function readPropertyValue(
       const value = Reflect.get(item, property.field);
       if ('stopId' in property) {
         const paint = value as import('@repo/paint').Paint;
-        return paint.type === 'solid' || paint.type === 'image' || paint.type === 'program'
+        return paint.type === 'solid' ||
+          paint.type === 'image' ||
+          paint.type === 'program'
           ? undefined
           : paint.stops.find((stop) => stop.id === property.stopId)?.color;
       }
@@ -1328,7 +1344,10 @@ function staleGradientStopBindings(
     const paint: Paint | undefined = items?.find(
       (item) => item.referenceId === key,
     )?.paint;
-    return paint && paint.type !== 'solid' && paint.type !== 'image' && paint.type !== 'program'
+    return paint &&
+      paint.type !== 'solid' &&
+      paint.type !== 'image' &&
+      paint.type !== 'program'
       ? paint.stops.find((stop) => stop.id === binding.stopId)?.color
       : undefined;
   };

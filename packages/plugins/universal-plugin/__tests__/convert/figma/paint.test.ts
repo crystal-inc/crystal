@@ -41,7 +41,8 @@ describe('convertPaintToFigma', () => {
         }),
       );
       expect(p.type).toBe('GRADIENT_LINEAR');
-      if (p.type !== 'GRADIENT_LINEAR') throw new Error('expected GRADIENT_LINEAR');
+      if (p.type !== 'GRADIENT_LINEAR')
+        throw new Error('expected GRADIENT_LINEAR');
       expect(p.gradientStops.length).toBe(2);
       const [s0, s1] = p.gradientStops;
       expect(s0!.position).toBeCloseTo(0);
@@ -56,11 +57,15 @@ describe('convertPaintToFigma', () => {
       const p = convertPaintToFigma(
         linearGradient({
           angle: 0, // ignored — the explicit transform wins
-          stops: [{ color: '#000000', position: 0 }, { color: '#ffffff', position: 1 }],
+          stops: [
+            { color: '#000000', position: 0 },
+            { color: '#ffffff', position: 1 },
+          ],
           transform: [0.8, 0.2, 0.05, -0.15, 0.9, 0.1],
         }),
       );
-      if (p.type !== 'GRADIENT_LINEAR') throw new Error('expected GRADIENT_LINEAR');
+      if (p.type !== 'GRADIENT_LINEAR')
+        throw new Error('expected GRADIENT_LINEAR');
       expect(p.gradientTransform).toEqual([
         [0.8, 0.2, 0.05],
         [-0.15, 0.9, 0.1],
@@ -71,7 +76,9 @@ describe('convertPaintToFigma', () => {
   describe('radial-gradient', () => {
     it('throws a typed Unavailable — not yet mapped to a Figma transform', () => {
       expect(() =>
-        convertPaintToFigma(radialGradient({ stops: [{ color: '#f00', position: 0 }] })),
+        convertPaintToFigma(
+          radialGradient({ stops: [{ color: '#f00', position: 0 }] }),
+        ),
       ).toThrow(Unavailable);
     });
   });

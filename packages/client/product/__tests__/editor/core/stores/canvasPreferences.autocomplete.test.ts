@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { editorStorage, EDITOR_STORAGE_KEYS } from '@/features/editor/core/storage/editorStorage';
+import {
+  editorStorage,
+  EDITOR_STORAGE_KEYS,
+} from '@/features/editor/core/storage/editorStorage';
 import {
   readCanvasPreferences,
   useCanvasPreferencesStore,
@@ -47,7 +50,9 @@ describe('canvas preferences: autocomplete', () => {
   it('migrates the legacy jev/local mode to on once and removes the old key', () => {
     editorStorage.set(EDITOR_STORAGE_KEYS.canvasAutocomplete, 'jev');
     expect(readCanvasPreferences().autocomplete).toBe('on');
-    expect(editorStorage.get<unknown>(EDITOR_STORAGE_KEYS.canvasAutocomplete, null)).toBeNull();
+    expect(
+      editorStorage.get<unknown>(EDITOR_STORAGE_KEYS.canvasAutocomplete, null),
+    ).toBeNull();
     // The migrated value survives the next read, now that the legacy key is gone.
     expect(readCanvasPreferences().autocomplete).toBe('on');
     editorStorage.set(EDITOR_STORAGE_KEYS.canvasAutocomplete, 'off');

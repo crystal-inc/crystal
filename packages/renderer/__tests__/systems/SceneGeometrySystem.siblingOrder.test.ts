@@ -7,7 +7,10 @@ import { SpatialIndex } from '@repo/engine/geometry';
 import { createNode } from '@repo/engine/nodes';
 import { LocalScene } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { reconcileSpatialIndex, settledSceneGraph } from '../../src/systems/SpatialIndexSystem';
+import {
+  reconcileSpatialIndex,
+  settledSceneGraph,
+} from '../../src/systems/SpatialIndexSystem';
 import { ALL_SENTINEL, DirtyTracker } from '../../src/core/DirtyTracker';
 import { SceneGeometrySystem } from '../../src/systems/SceneGeometryProjection';
 import { canvasStateFixture } from '../_canvasStateFixture';
@@ -115,7 +118,14 @@ it('repositions siblings without resolving their unchanged child layouts', () =>
     expect(solved).toEqual(new Set(['root']));
     expect(['c', 'b', 'a'].map((id) => f.boxOf(id).x)).toEqual([0, 105, 135]);
     expect(f.boxOf('a-leaf')).toEqual(before);
-    reconcileSpatialIndex(f.settled(), index, dirty.nodes, undefined, undefined, dirty.nodeTouches);
+    reconcileSpatialIndex(
+      f.settled(),
+      index,
+      dirty.nodes,
+      undefined,
+      undefined,
+      dirty.nodeTouches,
+    );
     expect(hit(5)).not.toContain('a-leaf');
     expect(hit(140)).toContain('a-leaf');
   } finally {

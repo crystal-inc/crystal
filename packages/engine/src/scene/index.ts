@@ -1,4 +1,7 @@
-export { ComponentSwapDependencies, componentOwnerLookup } from './ComponentSwapDependencies';
+export {
+  ComponentSwapDependencies,
+  componentOwnerLookup,
+} from './ComponentSwapDependencies';
 export { mapInstanceTextRange } from './mapInstanceTextRange';
 export { portableTextFillSources } from './textFillSourceHydration';
 export { visitSceneHierarchy } from './visitSceneHierarchy';
@@ -109,7 +112,10 @@ export {
   type LocalOrigin,
   type LocalOriginKind,
 } from '../crdt/transact';
-export { projectParentLinks, projectParentLinksInSteps } from './hierarchyProjection';
+export {
+  projectParentLinks,
+  projectParentLinksInSteps,
+} from './hierarchyProjection';
 export { rebuildShadow } from './shadow';
 export { SceneSchemaError, type SceneSchemaIssue } from './errors';
 // Key constants + fractional-index helpers — re-exported so `@repo/workspace`

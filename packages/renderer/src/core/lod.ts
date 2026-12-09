@@ -130,7 +130,11 @@ export function nextLodFlags(prev: LodFlags | null, scale: number): LodFlags {
   return {
     showShadows: nextGeFlag(prev.showShadows, scale, LOD_SHADOWS),
     showText: nextGeFlag(prev.showText, scale, LOD_HIDE_TEXT),
-    showContainerLabels: nextGeFlag(prev.showContainerLabels, scale, LOD_MIN_LABEL),
+    showContainerLabels: nextGeFlag(
+      prev.showContainerLabels,
+      scale,
+      LOD_MIN_LABEL,
+    ),
     // solidFills means "scale < LOD_SOLID_FILLS" → it's ON below the threshold.
     // Express via the ge-flag of the inverse condition: solidFills = !(scale >= T).
     solidFills: !nextGeFlag(!prev.solidFills, scale, LOD_SOLID_FILLS),

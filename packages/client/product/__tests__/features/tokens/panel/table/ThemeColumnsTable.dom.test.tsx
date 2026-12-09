@@ -133,7 +133,10 @@ describe('ThemeColumnsTable', () => {
       .closest('tr')!;
     expect(within(row).getByText('light-colors / dark-colors')).toBeTruthy();
     for (const theme of ['Light', 'Dark']) {
-      expect(table().getByRole('button', { name: `${theme} value of space.md` }).textContent).toBe('16');
+      expect(
+        table().getByRole('button', { name: `${theme} value of space.md` })
+          .textContent,
+      ).toBe('16');
     }
 
     await user.click(table().getByRole('button', { name: 'Dark value of bg' }));

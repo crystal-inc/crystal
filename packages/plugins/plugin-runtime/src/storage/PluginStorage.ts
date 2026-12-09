@@ -7,12 +7,13 @@ export interface PluginStoragePolicy {
   readonly maxTotalBytes: number;
 }
 
-export const DEFAULT_PLUGIN_STORAGE_POLICY: Readonly<PluginStoragePolicy> = Object.freeze({
-  maxKeyBytes: 256,
-  maxValueBytes: 1024 * 1024,
-  maxEntries: 1_024,
-  maxTotalBytes: 5 * 1024 * 1024,
-});
+export const DEFAULT_PLUGIN_STORAGE_POLICY: Readonly<PluginStoragePolicy> =
+  Object.freeze({
+    maxKeyBytes: 256,
+    maxValueBytes: 1024 * 1024,
+    maxEntries: 1_024,
+    maxTotalBytes: 5 * 1024 * 1024,
+  });
 
 export interface PluginStorageMutation {
   readonly key: string;
@@ -24,7 +25,10 @@ export interface PluginStorageMutation {
 export interface PluginStorageBackend {
   read(namespace: string, key: string): Promise<Uint8Array | undefined>;
   keys(namespace: string): Promise<readonly string[]>;
-  mutate(namespace: string, mutation: PluginStorageMutation): Promise<'committed' | 'quota-exceeded'>;
+  mutate(
+    namespace: string,
+    mutation: PluginStorageMutation,
+  ): Promise<'committed' | 'quota-exceeded'>;
   clear(namespace: string): Promise<void>;
 }
 
@@ -35,7 +39,9 @@ export type PluginStorageError =
   | { readonly kind: 'StorageFailure' };
 
 export type PluginStorageResult<T = void> =
-  | ([T] extends [void] ? { readonly ok: true } : { readonly ok: true; readonly value: T })
+  | ([T] extends [void]
+      ? { readonly ok: true }
+      : { readonly ok: true; readonly value: T })
   | { readonly ok: false; readonly error: PluginStorageError };
 
 export interface PluginStorageSession {
@@ -60,17 +66,23 @@ export class PluginStorage {
 
   /** Host-only factory: guest messages never carry or override this identity. */
   forPlugin(pluginId: string): PluginStorageSession {
-    if (!PLUGIN_ID_PATTERN.test(pluginId)) throw new Error('invalid installed plugin identity');
+    if (!PLUGIN_ID_PATTERN.test(pluginId))
+      throw new Error('invalid installed plugin identity');
     const namespace = `plugin-storage:v1:${pluginId}`;
     const backend = this.#backend;
     const policy = this.#policy;
     const keyError = (key: string): PluginStorageError | undefined => {
       const bytes = new TextEncoder().encode(key).byteLength;
-      return key.length === 0 || key.includes('\0') || bytes > policy.maxKeyBytes
+      return key.length === 0 ||
+        key.includes('\0') ||
+        bytes > policy.maxKeyBytes
         ? { kind: 'InvalidKey' }
         : undefined;
     };
-    const storageFailure = (): { readonly ok: false; readonly error: PluginStorageError } => ({
+    const storageFailure = (): {
+      readonly ok: false;
+      readonly error: PluginStorageError;
+    } => ({
       ok: false,
       error: { kind: 'StorageFailure' },
     });
@@ -80,7 +92,10 @@ export class PluginStorage {
         const invalid = keyError(key);
         if (invalid) return { ok: false, error: invalid };
         try {
-          return { ok: true, value: (await backend.read(namespace, key))?.slice() };
+          return {
+            ok: true,
+            value: (await backend.read(namespace, key))?.slice(),
+          };
         } catch {
           return storageFailure();
         }
@@ -89,7 +104,10 @@ export class PluginStorage {
         const invalid = keyError(key);
         if (invalid) return { ok: false, error: invalid };
         if (value.byteLength > policy.maxValueBytes) {
-          return { ok: false, error: { kind: 'ValueTooLarge', maxBytes: policy.maxValueBytes } };
+          return {
+            ok: false,
+            error: { kind: 'ValueTooLarge', maxBytes: policy.maxValueBytes },
+          };
         }
         try {
           const outcome = await backend.mutate(namespace, {
@@ -122,7 +140,10 @@ export class PluginStorage {
       },
       async keys() {
         try {
-          return { ok: true, value: Object.freeze([...(await backend.keys(namespace))].sort()) };
+          return {
+            ok: true,
+            value: Object.freeze([...(await backend.keys(namespace))].sort()),
+          };
         } catch {
           return storageFailure();
         }

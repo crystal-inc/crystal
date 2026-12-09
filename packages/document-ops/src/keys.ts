@@ -43,10 +43,30 @@ export interface OwnerRule {
 export const OWNER_RULES: { readonly [K in EntityKind]: OwnerRule | null } = {
   // A root node's placement parent is its PAGE: one write moves a subtree
   // between pages, and a page's deletion deletes its nodes.
-  node: { key: SYS_PLACEMENT, parents: ['node', 'page'], placement: true, required: true },
-  page: { key: SYS_PLACEMENT, parents: [null, 'pageGroup'], placement: true, required: true },
-  pageGroup: { key: SYS_PLACEMENT, parents: [null], placement: true, required: true },
-  token: { key: TOKEN_SET_ID, parents: ['tokenSet'], placement: false, required: true },
+  node: {
+    key: SYS_PLACEMENT,
+    parents: ['node', 'page'],
+    placement: true,
+    required: true,
+  },
+  page: {
+    key: SYS_PLACEMENT,
+    parents: [null, 'pageGroup'],
+    placement: true,
+    required: true,
+  },
+  pageGroup: {
+    key: SYS_PLACEMENT,
+    parents: [null],
+    placement: true,
+    required: true,
+  },
+  token: {
+    key: TOKEN_SET_ID,
+    parents: ['tokenSet'],
+    placement: false,
+    required: true,
+  },
   // A theme NAMES its Theme Group but is not owned by it: the engine keeps
   // themes whose group is the ungrouped sentinel or not (yet) a record, and
   // removing a group does not delete its themes.
@@ -58,7 +78,9 @@ export const OWNER_RULES: { readonly [K in EntityKind]: OwnerRule | null } = {
 };
 
 /** Properties `create` must supply beyond the owner reference, with their JSON type. */
-export const REQUIRED_PROPS: { readonly [K in EntityKind]: readonly (readonly [string, 'string'])[] } = {
+export const REQUIRED_PROPS: {
+  readonly [K in EntityKind]: readonly (readonly [string, 'string'])[];
+} = {
   node: [[SYS_TYPE, 'string']],
   page: [],
   pageGroup: [],

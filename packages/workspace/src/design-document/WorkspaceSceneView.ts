@@ -6,7 +6,9 @@ export interface WorkspaceScenePage {
   readonly sceneGraph: SceneGraphLike;
 }
 
-export interface WorkspaceSceneView<Page extends WorkspaceScenePage = WorkspaceScenePage> {
+export interface WorkspaceSceneView<
+  Page extends WorkspaceScenePage = WorkspaceScenePage,
+> {
   getPage(id: string): Page | undefined;
   getPages(): readonly Page[];
   /** Candidate pages for a node lookup without opening unrelated page graphs. */
@@ -14,6 +16,15 @@ export interface WorkspaceSceneView<Page extends WorkspaceScenePage = WorkspaceS
 }
 
 /** The live document capabilities used to settle authored values inside a write. */
-export type ValueSourceWorkspace<Page extends WorkspaceScenePage = WorkspaceScenePage> =
-  WorkspaceSceneView<Page> &
-  Pick<WorkspaceDoc, 'componentIndex' | 'componentRegistry' | 'valueSourceIndex' | 'propertySourceDiagnostics' | 'tokenStore' | 'tokenThemeStore'>;
+export type ValueSourceWorkspace<
+  Page extends WorkspaceScenePage = WorkspaceScenePage,
+> = WorkspaceSceneView<Page> &
+  Pick<
+    WorkspaceDoc,
+    | 'componentIndex'
+    | 'componentRegistry'
+    | 'valueSourceIndex'
+    | 'propertySourceDiagnostics'
+    | 'tokenStore'
+    | 'tokenThemeStore'
+  >;

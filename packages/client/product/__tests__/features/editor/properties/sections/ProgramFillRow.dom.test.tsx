@@ -91,14 +91,18 @@ describe('ProgramFillRow', () => {
     doc.undo.stopCapturing();
     const toggleDepth = doc.undo.undoStackLength;
     await user.click(enabled());
-    await waitFor(() => expect(storedInputs(doc)).toEqual({ amount: 30, on: true }));
+    await waitFor(() =>
+      expect(storedInputs(doc)).toEqual({ amount: 30, on: true }),
+    );
     expect(doc.undo.undoStackLength).toBe(toggleDepth + 1);
     expect(enabled().checked).toBe(true);
     act(() => doc.undo.undo());
     await waitFor(() => expect(storedInputs(doc)).toEqual({ amount: 30 }));
     expect(enabled().checked).toBe(false);
     act(() => doc.undo.redo());
-    await waitFor(() => expect(storedInputs(doc)).toEqual({ amount: 30, on: true }));
+    await waitFor(() =>
+      expect(storedInputs(doc)).toEqual({ amount: 30, on: true }),
+    );
     expect(enabled().checked).toBe(true);
 
     const requestPointerLock = HTMLElement.prototype.requestPointerLock;
@@ -133,12 +137,17 @@ describe('ProgramFillRow', () => {
   });
 
   it('reveals a newly installed program and keeps stored values when its inputs change', async () => {
-    const { user, doc } = await render(programFill({ amount: 30, on: true }), null);
+    const { user, doc } = await render(
+      programFill({ amount: 30, on: true }),
+      null,
+    );
     expect(screen.getByText('Missing program')).toBeTruthy();
     expect(screen.queryByLabelText('Amount')).toBeNull();
     act(() => doc.programs.upsert(NOISE));
     await expand(user);
-    expect((screen.getByLabelText('Amount') as HTMLInputElement).value).toBe('30');
+    expect((screen.getByLabelText('Amount') as HTMLInputElement).value).toBe(
+      '30',
+    );
     expect(screen.queryByText('Missing program')).toBeNull();
     act(() =>
       doc.programs.upsert({

@@ -27,7 +27,10 @@ import { wrapVariantInComponentSet } from '@/features/editor/core/operations/com
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
 import { mainCanvasViewState } from '@/features/editor/core/engine/canvasStateBinding';
 import { createWorkspaceClipboardTransfer } from '@/features/editor/core/clipboard/createWorkspaceClipboardTransfer';
-import { freezeClipboardSource, frozenClipboardWorkspace } from '@/features/editor/core/clipboard/frozenClipboardSource';
+import {
+  freezeClipboardSource,
+  frozenClipboardWorkspace,
+} from '@/features/editor/core/clipboard/frozenClipboardSource';
 
 const materialized = vi.hoisted(() => ({ calls: 0 }));
 vi.mock(
@@ -88,18 +91,33 @@ it('skips the token library for unbound copies and freezes visible bindings at c
   });
   const graph = source.page.sceneGraph;
   await source.doc.atomic('Fixture', () => {
-    tokenStore.addSet({ id: 's', name: 'Sizes', tokens: {
-      [id]: { id, name: 'Size', path: 'size', type: 'sizing', value: { type: 'sizing', source: '20px' } },
-    } }, { status: 'enabled' });
+    tokenStore.addSet(
+      {
+        id: 's',
+        name: 'Sizes',
+        tokens: {
+          [id]: {
+            id,
+            name: 'Size',
+            path: 'size',
+            type: 'sizing',
+            value: { type: 'sizing', source: '20px' },
+          },
+        },
+      },
+      { status: 'enabled' },
+    );
     graph.addNode(plain);
     graph.addNode(bound);
   });
   const copy = (sourceId: string) => {
     const nodes = deepCloneSubtree(graph, sourceId, 'independent');
     const rootId = nodes[0]!.id;
-    return source.clipboard.capture(source.state, [
-      { kind: 'subtree', rootId, nodes, destinationParentId: null },
-    ], new Map([[rootId, sourceId]]));
+    return source.clipboard.capture(
+      source.state,
+      [{ kind: 'subtree', rootId, nodes, destinationParentId: null }],
+      new Map([[rootId, sourceId]]),
+    );
   };
   const library = vi.spyOn(tokenStore, 'getSetOrder');
   copy(plain.id);
@@ -113,7 +131,9 @@ it('skips the token library for unbound copies and freezes visible bindings at c
   await source.doc.destroy();
   const result = await target.clipboard.preparePaste(target.state, snapshot);
   const item = result.items[0];
-  expect(item?.kind === 'subtree' && item.nodes[0]?.components.transform.width).toBe(71);
+  expect(
+    item?.kind === 'subtree' && item.nodes[0]?.components.transform.width,
+  ).toBe(71);
 });
 
 it('pastes into another file past unrelated Tokens an import would refuse', async () => {
@@ -128,27 +148,58 @@ it('pastes into another file past unrelated Tokens an import would refuse', asyn
   });
   const graph = source.page.sceneGraph;
   await source.doc.atomic('Fixture', () => {
-    tokenStore.addSet({ id: 's', name: 'Sizes', tokens: {
-      [size]: { id: size, name: 'Size', path: 'size', type: 'sizing', value: { type: 'sizing', source: '20px' } },
-    } }, { status: 'enabled' });
+    tokenStore.addSet(
+      {
+        id: 's',
+        name: 'Sizes',
+        tokens: {
+          [size]: {
+            id: size,
+            name: 'Size',
+            path: 'size',
+            type: 'sizing',
+            value: { type: 'sizing', source: '20px' },
+          },
+        },
+      },
+      { status: 'enabled' },
+    );
     graph.addNode(bound);
   });
   // Two peers naming one path at once: the engine keeps both.
-  const peer = await WorkspaceDoc.createEphemeralFromSnapshot(source.doc.captureSnapshot());
+  const peer = await WorkspaceDoc.createEphemeralFromSnapshot(
+    source.doc.captureSnapshot(),
+  );
   documents.push(peer);
-  const record = { setId: 's', path: 'unrelated', type: 'sizing', value: { type: 'sizing', source: '1px' } };
+  const record = {
+    setId: 's',
+    path: 'unrelated',
+    type: 'sizing',
+    value: { type: 'sizing', source: '1px' },
+  };
   tokenStore.setToken('s', first, record as never);
   peer.tokenStore.setToken('s', second, record as never);
-  Y.applyUpdate(source.doc.ydoc, Y.encodeStateAsUpdate(peer.ydoc, Y.encodeStateVector(source.doc.ydoc)));
-  expect([...tokenStore.getSet('s')!.tokens.values()].filter((t) => t.path === 'unrelated')).toHaveLength(2);
+  Y.applyUpdate(
+    source.doc.ydoc,
+    Y.encodeStateAsUpdate(peer.ydoc, Y.encodeStateVector(source.doc.ydoc)),
+  );
+  expect(
+    [...tokenStore.getSet('s')!.tokens.values()].filter(
+      (t) => t.path === 'unrelated',
+    ),
+  ).toHaveLength(2);
   const nodes = deepCloneSubtree(graph, bound.id, 'independent');
   const rootId = nodes[0]!.id;
-  const snapshot = source.clipboard.capture(source.state, [
-    { kind: 'subtree', rootId, nodes, destinationParentId: null },
-  ], new Map([[rootId, bound.id]]));
+  const snapshot = source.clipboard.capture(
+    source.state,
+    [{ kind: 'subtree', rootId, nodes, destinationParentId: null }],
+    new Map([[rootId, bound.id]]),
+  );
   const result = await target.clipboard.preparePaste(target.state, snapshot);
   const item = result.items[0];
-  expect(item?.kind === 'subtree' && item.nodes[0]?.components.transform.width).toBe(20);
+  expect(
+    item?.kind === 'subtree' && item.nodes[0]?.components.transform.width,
+  ).toBe(20);
 });
 
 it('pastes into another file past a Token Theme naming a Set a peer removed', async () => {
@@ -161,28 +212,71 @@ it('pastes into another file past a Token Theme naming a Set a peer removed', as
   });
   const themes = new TokenThemeStore(tokenStore);
   await source.doc.atomic('Fixture', () => {
-    tokenStore.addSet({ id: 's', name: 'Sizes', tokens: {
-      [size]: { id: size, name: 'Size', path: 'size', type: 'sizing', value: { type: 'sizing', source: '20px' } },
-    } }, { status: 'enabled' });
-    tokenStore.addSet({ id: 's2', name: 'Other', tokens: {} }, { status: 'enabled' });
+    tokenStore.addSet(
+      {
+        id: 's',
+        name: 'Sizes',
+        tokens: {
+          [size]: {
+            id: size,
+            name: 'Size',
+            path: 'size',
+            type: 'sizing',
+            value: { type: 'sizing', source: '20px' },
+          },
+        },
+      },
+      { status: 'enabled' },
+    );
+    tokenStore.addSet(
+      { id: 's2', name: 'Other', tokens: {} },
+      { status: 'enabled' },
+    );
     expect(themes.createGroup({ id: 'g', name: 'Mode' }).ok).toBe(true);
-    expect(themes.createTokenTheme({ id: 't1', name: 'Light', groupId: 'g', sets: [{ setId: 's', status: 'enabled' }] }).ok).toBe(true);
+    expect(
+      themes.createTokenTheme({
+        id: 't1',
+        name: 'Light',
+        groupId: 'g',
+        sets: [{ setId: 's', status: 'enabled' }],
+      }).ok,
+    ).toBe(true);
     source.page.sceneGraph.addNode(bound);
   });
   // One peer adds a Set to the Theme while another removes that Set.
-  const peer = await WorkspaceDoc.createEphemeralFromSnapshot(source.doc.captureSnapshot());
+  const peer = await WorkspaceDoc.createEphemeralFromSnapshot(
+    source.doc.captureSnapshot(),
+  );
   documents.push(peer);
-  expect(themes.editTokenTheme('t1', { sets: [{ setId: 's', status: 'enabled' }, { setId: 's2', status: 'enabled' }] }).ok).toBe(true);
+  expect(
+    themes.editTokenTheme('t1', {
+      sets: [
+        { setId: 's', status: 'enabled' },
+        { setId: 's2', status: 'enabled' },
+      ],
+    }).ok,
+  ).toBe(true);
   peer.tokenStore.removeSet('s2');
-  Y.applyUpdate(source.doc.ydoc, Y.encodeStateAsUpdate(peer.ydoc, Y.encodeStateVector(source.doc.ydoc)));
-  const nodes = deepCloneSubtree(source.page.sceneGraph, bound.id, 'independent');
+  Y.applyUpdate(
+    source.doc.ydoc,
+    Y.encodeStateAsUpdate(peer.ydoc, Y.encodeStateVector(source.doc.ydoc)),
+  );
+  const nodes = deepCloneSubtree(
+    source.page.sceneGraph,
+    bound.id,
+    'independent',
+  );
   const rootId = nodes[0]!.id;
-  const snapshot = source.clipboard.capture(source.state, [
-    { kind: 'subtree', rootId, nodes, destinationParentId: null },
-  ], new Map([[rootId, bound.id]]));
+  const snapshot = source.clipboard.capture(
+    source.state,
+    [{ kind: 'subtree', rootId, nodes, destinationParentId: null }],
+    new Map([[rootId, bound.id]]),
+  );
   const result = await target.clipboard.preparePaste(target.state, snapshot);
   const item = result.items[0];
-  expect(item?.kind === 'subtree' && item.nodes[0]?.components.transform.width).toBe(20);
+  expect(
+    item?.kind === 'subtree' && item.nodes[0]?.components.transform.width,
+  ).toBe(20);
 });
 
 it('derives the form another file receives only when another file pastes it', async () => {
@@ -294,17 +388,26 @@ it('pastes a component occurrence after source close without importing assets of
     transform: variant.components.transform,
   });
   second.components.instanceOverrides = {
-    properties: [{
-      layerPath: [],
-      property: { kind: 'node-field', field: 'name' },
-      value: { kind: 'value', value: 'Second occurrence' },
-    }],
+    properties: [
+      {
+        layerPath: [],
+        property: { kind: 'node-field', field: 'name' },
+        value: { kind: 'value', value: 'Second occurrence' },
+      },
+    ],
   };
   const unusedFont = 'Unused variant face';
-  const unusedText = createNode('text', { componentLayer: { id: componentLayerId('label') } }, {
-    creationProperties: { ...DEFAULT_TEXT_CREATION_PROPERTIES, fontFamily: unusedFont },
-    content: { textContent: 'Unused label' },
-  });
+  const unusedText = createNode(
+    'text',
+    { componentLayer: { id: componentLayerId('label') } },
+    {
+      creationProperties: {
+        ...DEFAULT_TEXT_CREATION_PROPERTIES,
+        fontFamily: unusedFont,
+      },
+      content: { textContent: 'Unused label' },
+    },
+  );
   const activeImage = createNode('image', {
     componentLayer: { id: componentLayerId('active-photo') },
     image: { src: 'active-photo', fit: 'cover' },
@@ -319,7 +422,13 @@ it('pastes a component occurrence after source close without importing assets of
     graph.addNode(activeImage, variant.id);
     graph.addNode(instance);
     graph.addNode(second);
-    source.doc.addFont({ id: 'unused-face', family: unusedFont, weight: 400, italic: false, bytes });
+    source.doc.addFont({
+      id: 'unused-face',
+      family: unusedFont,
+      weight: 400,
+      italic: false,
+      bytes,
+    });
     source.doc.addImage('other-variant-image', bytes);
     source.doc.addImage('active-photo', bytes);
   });
@@ -368,15 +477,26 @@ it('transfers an image overriding an empty placeholder and skips an override for
     transform: variant.components.transform,
   });
   instance.components.instanceOverrides = {
-    properties: [{
-      layerPath: [layer],
-      property: { kind: 'component-field', component: 'image', path: ['src'] },
-      value: { kind: 'value', value: 'alternate-photo' },
-    }, {
-      layerPath: [oldLayer],
-      property: { kind: 'component-field', component: 'image', path: ['src'] },
-      value: { kind: 'value', value: 'unused-photo' },
-    }],
+    properties: [
+      {
+        layerPath: [layer],
+        property: {
+          kind: 'component-field',
+          component: 'image',
+          path: ['src'],
+        },
+        value: { kind: 'value', value: 'alternate-photo' },
+      },
+      {
+        layerPath: [oldLayer],
+        property: {
+          kind: 'component-field',
+          component: 'image',
+          path: ['src'],
+        },
+        value: { kind: 'value', value: 'unused-photo' },
+      },
+    ],
   };
   const bytes = new Uint8Array([1, 2, 3]);
   await source.doc.atomic('Fixture', () => {
@@ -389,7 +509,9 @@ it('transfers an image overriding an empty placeholder and skips an override for
     source.doc.addImage('alternate-photo', bytes);
     source.doc.addImage('unused-photo', bytes);
   });
-  await source.doc.atomic('Delete image layer', () => source.page.sceneGraph.removeNode(removed.id));
+  await source.doc.atomic('Delete image layer', () =>
+    source.page.sceneGraph.removeNode(removed.id),
+  );
   const images = vi.spyOn(source.doc, 'getImage');
   const snapshot = copyRoots(source, [instance.id]);
   // The copy keeps every overridden source; the paste transfers the drawn one.
@@ -535,14 +657,20 @@ it('keeps the size a Flex parent allocated to a directly copied instance after s
     participation: 'flow' as const,
     bounds: { horizontal: {}, vertical: {} },
   };
-  const variant = createNode('frame', { children, transform: { width: 40, height: 20 } });
+  const variant = createNode('frame', {
+    children,
+    transform: { width: 40, height: 20 },
+  });
   const set = wrapVariantInComponentSet(variant);
   const rect = createNode('rect', {
     componentLayer: { id: componentLayerId('fill-rect') },
     layoutChild: fill,
     transform: { width: 40, height: 20 },
   });
-  const row = createNode('frame', { children, transform: { width: 200, height: 20 } });
+  const row = createNode('frame', {
+    children,
+    transform: { width: 200, height: 20 },
+  });
   const instance = createInstanceNode({
     componentSetId: set.id,
     variantId: variant.id,
@@ -563,7 +691,9 @@ it('keeps the size a Flex parent allocated to a directly copied instance after s
   const [item] = result.items;
   if (item?.kind !== 'subtree') throw Error('Expected a materialized instance');
   expect(item.nodes[0]?.components.transform.width).toBe(200);
-  expect(item.nodes.find(node => node.type === 'rect')?.components.transform.width).toBe(200);
+  expect(
+    item.nodes.find((node) => node.type === 'rect')?.components.transform.width,
+  ).toBe(200);
 });
 
 it('materializes a directly copied variant with its nearest source ancestor theme after close', async () => {
@@ -633,7 +763,6 @@ it('materializes a directly copied variant with its nearest source ancestor them
   ).toBe(80);
 });
 
-
 function copyRoots(
   source: ReturnType<typeof bindDocument>,
   ids: string[],
@@ -665,39 +794,60 @@ function copyRoots(
   ).capture(source.state, items, originals);
 }
 
-it.each(['inner-first', 'outer-first'] as const)('keeps physically nested master definitions in sibling order (%s)', async order => {
-  const source = await documentState('overlapping-masters');
-  const graph = source.page.sceneGraph;
-  const innerVariant = createNode('frame');
-  const inner = wrapVariantInComponentSet(innerVariant);
-  const outerVariant = createNode('frame');
-  const outer = wrapVariantInComponentSet(outerVariant);
-  const before = createNode('rect');
-  const after = createNode('rect');
-  await source.doc.atomic('Place overlapping component definitions', () => {
-    graph.addNode(outer);
-    graph.addNode(outerVariant, outer.id);
-    graph.addNode(before, outerVariant.id);
-    graph.addNode(inner, outerVariant.id);
-    graph.addNode(innerVariant, inner.id);
-    graph.addNode(after, outerVariant.id);
-  });
-  const variants = [
-    { kind: 'variant' as const, componentSetId: inner.id, variantId: innerVariant.id },
-    { kind: 'variant' as const, componentSetId: outer.id, variantId: outerVariant.id },
-  ];
-  if (order === 'outer-first') variants.reverse();
-  const frozen = freezeClipboardSource(source.doc, source.page.id, graph, variants, new Map());
-  expect(frozen.componentNodes).toHaveLength(6);
-  await source.doc.destroy();
-  const restored = await frozenClipboardWorkspace(frozen);
-  try {
-    expect(restored.graph.getChildIds(outerVariant.id)).toEqual([before.id, inner.id, after.id]);
-    expect(restored.graph.getChildIds(inner.id)).toEqual([innerVariant.id]);
-  } finally {
-    await restored.doc.destroy();
-  }
-});
+it.each(['inner-first', 'outer-first'] as const)(
+  'keeps physically nested master definitions in sibling order (%s)',
+  async (order) => {
+    const source = await documentState('overlapping-masters');
+    const graph = source.page.sceneGraph;
+    const innerVariant = createNode('frame');
+    const inner = wrapVariantInComponentSet(innerVariant);
+    const outerVariant = createNode('frame');
+    const outer = wrapVariantInComponentSet(outerVariant);
+    const before = createNode('rect');
+    const after = createNode('rect');
+    await source.doc.atomic('Place overlapping component definitions', () => {
+      graph.addNode(outer);
+      graph.addNode(outerVariant, outer.id);
+      graph.addNode(before, outerVariant.id);
+      graph.addNode(inner, outerVariant.id);
+      graph.addNode(innerVariant, inner.id);
+      graph.addNode(after, outerVariant.id);
+    });
+    const variants = [
+      {
+        kind: 'variant' as const,
+        componentSetId: inner.id,
+        variantId: innerVariant.id,
+      },
+      {
+        kind: 'variant' as const,
+        componentSetId: outer.id,
+        variantId: outerVariant.id,
+      },
+    ];
+    if (order === 'outer-first') variants.reverse();
+    const frozen = freezeClipboardSource(
+      source.doc,
+      source.page.id,
+      graph,
+      variants,
+      new Map(),
+    );
+    expect(frozen.componentNodes).toHaveLength(6);
+    await source.doc.destroy();
+    const restored = await frozenClipboardWorkspace(frozen);
+    try {
+      expect(restored.graph.getChildIds(outerVariant.id)).toEqual([
+        before.id,
+        inner.id,
+        after.id,
+      ]);
+      expect(restored.graph.getChildIds(inner.id)).toEqual([innerVariant.id]);
+    } finally {
+      await restored.doc.destroy();
+    }
+  },
+);
 
 it.each([false, true])(
   'preserves an orphaned component reference after its IDs are reused (replacement co-selected: %s)',
@@ -719,23 +869,37 @@ it.each([false, true])(
       source.page.sceneGraph.addNode(instance);
     });
     source.doc.removePage(library);
-    const replacementPage = withReplacement ? source.page.id : source.doc.addPage('Other library');
+    const replacementPage = withReplacement
+      ? source.page.id
+      : source.doc.addPage('Other library');
     await source.doc.atomic('Import colliding component', () => {
       const graph = source.doc.getPage(replacementPage)!.sceneGraph;
       graph.addNode(master);
       graph.addNode(variant, master.id);
     });
-    expect(source.doc.componentIndex.resolveComponentSet({
-      pageId: source.page.id, nodeId: master.id,
-    })).toBeUndefined();
+    expect(
+      source.doc.componentIndex.resolveComponentSet({
+        pageId: source.page.id,
+        nodeId: master.id,
+      }),
+    ).toBeUndefined();
 
-    const snapshot = copyRoots(source, withReplacement ? [master.id, instance.id] : [instance.id]);
-    const authored = await source.clipboard.preparePaste(source.state, snapshot);
+    const snapshot = copyRoots(
+      source,
+      withReplacement ? [master.id, instance.id] : [instance.id],
+    );
+    const authored = await source.clipboard.preparePaste(
+      source.state,
+      snapshot,
+    );
     const last = authored.items.at(-1);
-    expect(last?.kind === 'subtree' && last.nodes[0]?.components.instance).toBeTruthy();
+    expect(
+      last?.kind === 'subtree' && last.nodes[0]?.components.instance,
+    ).toBeTruthy();
     await source.doc.destroy();
-    await expect(target.clipboard.preparePaste(target.state, snapshot))
-      .rejects.toThrow('Copied component variant is unavailable');
+    await expect(
+      target.clipboard.preparePaste(target.state, snapshot),
+    ).rejects.toThrow('Copied component variant is unavailable');
   },
 );
 
@@ -860,15 +1024,24 @@ it('retains page-local Yjs masters when the process default has switched to comp
   const outerVariant = createNode('frame');
   const outer = wrapVariantInComponentSet(outerVariant);
   const makeInstance = (componentSetId: string, variantId: string) =>
-    createInstanceNode({ componentSetId, variantId, transform: variant.components.transform });
+    createInstanceNode({
+      componentSetId,
+      variantId,
+      transform: variant.components.transform,
+    });
   const local = makeInstance(master.id, variant.id);
   const foreign = makeInstance(outer.id, outerVariant.id);
   await source.doc.atomic('Place two page-local component families', () => {
-    for (const [page, name] of [[source.page, 'Local artwork'], [library, 'Library artwork']] as const) {
+    for (const [page, name] of [
+      [source.page, 'Local artwork'],
+      [library, 'Library artwork'],
+    ] as const) {
       const graph = page.sceneGraph;
       graph.addNode(master);
       graph.addNode(variant, master.id);
-      const art = createNode('rect', { componentLayer: { id: componentLayerId('art') } });
+      const art = createNode('rect', {
+        componentLayer: { id: componentLayerId('art') },
+      });
       art.name = name;
       graph.addNode(art, variant.id);
     }
@@ -886,9 +1059,15 @@ it('retains page-local Yjs masters when the process default has switched to comp
   try {
     configureWorkspaceBackend('compact');
     const result = await target.clipboard.preparePaste(target.state, snapshot);
-    expect(result.items.map(item => item.kind === 'subtree' &&
-      item.nodes.filter(node => node.type === 'rect').map(node => node.name),
-    )).toEqual([['Local artwork'], ['Library artwork']]);
+    expect(
+      result.items.map(
+        (item) =>
+          item.kind === 'subtree' &&
+          item.nodes
+            .filter((node) => node.type === 'rect')
+            .map((node) => node.name),
+      ),
+    ).toEqual([['Local artwork'], ['Library artwork']]);
   } finally {
     configureWorkspaceBackend(previous);
   }
@@ -1038,14 +1217,19 @@ it.each([false, true])(
     const text = item.nodes.find((node) => node.components.text)?.components
       .text;
     if (!text) throw Error('Expected copied text');
-    const runs: { text: string; marks?: unknown[] }[] =
-      textFragmentToPmJson(text.doc).content[0].content;
+    const runs: { text: string; marks?: unknown[] }[] = textFragmentToPmJson(
+      text.doc,
+    ).content[0].content;
     expect(runs.map((run) => run.text).join('')).toBe('prefix old blue');
     const blueMark = expect.objectContaining({
       type: 'fills',
-      attrs: expect.objectContaining({ value: [expect.objectContaining({ paint: blue.paint })] }),
+      attrs: expect.objectContaining({
+        value: [expect.objectContaining({ paint: blue.paint })],
+      }),
     });
-    expect(runs.find((run) => run.text === 'blue')?.marks).toContainEqual(blueMark);
+    expect(runs.find((run) => run.text === 'blue')?.marks).toContainEqual(
+      blueMark,
+    );
     for (const run of runs.filter((run) => run.text !== 'blue'))
       expect(run.marks ?? []).not.toContainEqual(blueMark);
   },
@@ -1060,9 +1244,11 @@ it.each([false, true])(
     const library = seed.doc.addPage('Library');
     const variant = createNode('frame');
     const set = wrapVariantInComponentSet(variant);
-    set.components.componentPropertyDefs = { definitions: [
-      { id: 'label', type: 'text', name: 'Label', defaultValue: 'Button' },
-    ] };
+    set.components.componentPropertyDefs = {
+      definitions: [
+        { id: 'label', type: 'text', name: 'Label', defaultValue: 'Button' },
+      ],
+    };
     const instance = createInstanceNode({
       componentSetId: set.id,
       variantId: variant.id,

@@ -32,10 +32,29 @@ export interface BorderCase {
   position: BorderPosition;
 }
 
-const arbDim = fc.double({ min: 1, max: 4000, noNaN: true, noDefaultInfinity: true });
-const arbWidth = fc.double({ min: 0, max: 200, noNaN: true, noDefaultInfinity: true });
-const arbFraction = fc.double({ min: 0, max: 4, noNaN: true, noDefaultInfinity: true });
-const arbPosition = fc.constantFrom<BorderPosition>('inside', 'center', 'outside');
+const arbDim = fc.double({
+  min: 1,
+  max: 4000,
+  noNaN: true,
+  noDefaultInfinity: true,
+});
+const arbWidth = fc.double({
+  min: 0,
+  max: 200,
+  noNaN: true,
+  noDefaultInfinity: true,
+});
+const arbFraction = fc.double({
+  min: 0,
+  max: 4,
+  noNaN: true,
+  noDefaultInfinity: true,
+});
+const arbPosition = fc.constantFrom<BorderPosition>(
+  'inside',
+  'center',
+  'outside',
+);
 
 /** A stroke width per edge, top/right/bottom/left ∈ [0,200]. */
 export const arbSideWidths = fc.record<SideValues<number>>({
@@ -108,8 +127,12 @@ export function flattenContour(sub: SubPath): Point[] {
     const b = v[(i + 1) % n]!;
     const p0: Point = { x: a.x, y: a.y };
     const p3: Point = { x: b.x, y: b.y };
-    const p1: Point = a.handleOut ? { x: a.x + a.handleOut.x, y: a.y + a.handleOut.y } : p0;
-    const p2: Point = b.handleIn ? { x: b.x + b.handleIn.x, y: b.y + b.handleIn.y } : p3;
+    const p1: Point = a.handleOut
+      ? { x: a.x + a.handleOut.x, y: a.y + a.handleOut.y }
+      : p0;
+    const p2: Point = b.handleIn
+      ? { x: b.x + b.handleIn.x, y: b.y + b.handleIn.y }
+      : p3;
     for (let k = 0; k < FLATTEN_STEPS; k++) {
       pts.push(cubicAt(p0, p1, p2, p3, k / FLATTEN_STEPS));
     }
@@ -131,7 +154,12 @@ function orient(a: Point, b: Point, c: Point): number {
  * SIMPLE curve (whose neighbouring samples merely touch at shared points) is not
  * flagged, only a genuine self-crossing is.
  */
-function properlyIntersect(p1: Point, p2: Point, p3: Point, p4: Point): boolean {
+function properlyIntersect(
+  p1: Point,
+  p2: Point,
+  p3: Point,
+  p4: Point,
+): boolean {
   const d1 = orient(p3, p4, p1);
   const d2 = orient(p3, p4, p2);
   const d3 = orient(p1, p2, p3);
@@ -168,7 +196,9 @@ export function handlesFinite(vertices: readonly PathVertex[]): boolean {
     (v) =>
       Number.isFinite(v.x) &&
       Number.isFinite(v.y) &&
-      (v.handleIn === null || (Number.isFinite(v.handleIn.x) && Number.isFinite(v.handleIn.y))) &&
-      (v.handleOut === null || (Number.isFinite(v.handleOut.x) && Number.isFinite(v.handleOut.y))),
+      (v.handleIn === null ||
+        (Number.isFinite(v.handleIn.x) && Number.isFinite(v.handleIn.y))) &&
+      (v.handleOut === null ||
+        (Number.isFinite(v.handleOut.x) && Number.isFinite(v.handleOut.y))),
   );
 }

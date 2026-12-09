@@ -156,8 +156,12 @@ describe('ComponentRegistry', () => {
     const after = registry.captureReader();
     expect(children).not.toHaveBeenCalled();
     const root = { pageId: 'page', nodeId: 'set-1' };
-    expect(before.resolveComponentSet(root)!.scene.getChildIds('variant-1')).not.toContain('new-child');
-    expect(after.resolveComponentSet(root)!.scene.getChildIds('variant-1')).toContain('new-child');
+    expect(
+      before.resolveComponentSet(root)!.scene.getChildIds('variant-1'),
+    ).not.toContain('new-child');
+    expect(
+      after.resolveComponentSet(root)!.scene.getChildIds('variant-1'),
+    ).toContain('new-child');
     children.mockRestore();
     graph.destroy();
     ydoc.destroy();
@@ -233,8 +237,18 @@ describe('ComponentRegistry', () => {
     const nested = { pageId: 'source', nodeId: 'nested-B' };
     const visible = { pageId: 'consumer', nodeId: 'visible-A' };
     expect(registry.affectedInstances(change)).toEqual([nested, visible]);
-    expect(registry.affectedInstances(change, { maxInstances: 1, maxAncestorVisits: 50 })).toEqual([nested]);
-    expect(registry.affectedInstances(change, { maxInstances: 50, maxAncestorVisits: 1 })).toEqual([nested]);
+    expect(
+      registry.affectedInstances(change, {
+        maxInstances: 1,
+        maxAncestorVisits: 50,
+      }),
+    ).toEqual([nested]);
+    expect(
+      registry.affectedInstances(change, {
+        maxInstances: 50,
+        maxAncestorVisits: 1,
+      }),
+    ).toEqual([nested]);
     source.graph.destroy();
     source.ydoc.destroy();
     consumer.graph.destroy();
@@ -339,7 +353,9 @@ describe('ComponentRegistry', () => {
       graph.updateComponent('n1', 'componentSet', { defaultVariantId: 'v1' });
       expect([...registry.getComponentSetIds('p1')]).toEqual(['n1']);
       graph.addNode(frameWithComponentSet('set2', 'v2'));
-      expect(registry.getComponentSetIds('p1')).toEqual(new Set(['n1', 'set2']));
+      expect(registry.getComponentSetIds('p1')).toEqual(
+        new Set(['n1', 'set2']),
+      );
       graph.removeNode('set2');
       expect([...registry.getComponentSetIds('p1')]).toEqual(['n1']);
     });
@@ -621,7 +637,9 @@ describe('ComponentRegistry', () => {
 
       graph.setHooks(registry.createHooksForPage('p1', () => graph));
       graph.addNode(frameWithComponentSet('stale', 'v2'));
-      expect(registry.getComponentSetIds('p1')).toEqual(new Set(['set1', 'stale']));
+      expect(registry.getComponentSetIds('p1')).toEqual(
+        new Set(['set1', 'stale']),
+      );
       // An external authoritative rebuild has no nodes for this page.
       const { graph: emptyGraph } = freshGraph();
       registry.rebuildPage('p1', emptyGraph);
@@ -666,7 +684,9 @@ describe('ComponentRegistry', () => {
       registry.removePage('source');
 
       expect(registry.getComponentSetIds('source').size).toBe(0);
-      expect([...registry.getComponentSetIds('consumer')]).toEqual(['kept-set']);
+      expect([...registry.getComponentSetIds('consumer')]).toEqual([
+        'kept-set',
+      ]);
       expect(listener).toHaveBeenCalledWith({
         pageId: 'source',
         componentSetIds: new Set(['set']),
@@ -970,8 +990,18 @@ describe('Theme references', () => {
     const { graph } = freshGraph();
     const registry = new ComponentRegistry();
     graph.setHooks(registry.createHooksForPage('page', () => graph));
-    const named = (themeId: string) => registry.getThemeReferences(themeId).map(({ nodeId }) => nodeId).sort();
-    graph.addNode({ ...plainRect('own'), components: { ...plainRect('own').components, themeOverrides: { overrides: { scheme: 'dark' } } } });
+    const named = (themeId: string) =>
+      registry
+        .getThemeReferences(themeId)
+        .map(({ nodeId }) => nodeId)
+        .sort();
+    graph.addNode({
+      ...plainRect('own'),
+      components: {
+        ...plainRect('own').components,
+        themeOverrides: { overrides: { scheme: 'dark' } },
+      },
+    });
     graph.addNode({
       ...plainRect('carrier'),
       components: {
@@ -980,7 +1010,11 @@ describe('Theme references', () => {
           properties: [
             {
               layerPath: [componentLayerId('layer')],
-              property: { kind: 'component-field', component: 'themeOverrides', path: ['overrides'] },
+              property: {
+                kind: 'component-field',
+                component: 'themeOverrides',
+                path: ['overrides'],
+              },
               value: { kind: 'value', value: { brand: 'dark' } },
             },
           ],
@@ -989,7 +1023,9 @@ describe('Theme references', () => {
     } as BaseNode);
     expect(named('dark')).toEqual(['carrier', 'own']);
 
-    graph.updateComponent('own', 'themeOverrides', { overrides: { scheme: 'light' } });
+    graph.updateComponent('own', 'themeOverrides', {
+      overrides: { scheme: 'light' },
+    });
     expect(named('dark')).toEqual(['carrier']);
     expect(named('light')).toEqual(['own']);
     graph.removeComponent('own', 'themeOverrides');

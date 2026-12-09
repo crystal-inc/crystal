@@ -2801,7 +2801,11 @@ describe('TransformInteraction — path resize lifecycle', () => {
         ).toBe(true);
         for (const offset of [100, 0, 200, 0, 50]) {
           const end = { x: start.x + offset, y: start.y };
-          interaction.onPointerMove(ptr('pointermove', end.x, end.y), end, RECT);
+          interaction.onPointerMove(
+            ptr('pointermove', end.x, end.y),
+            end,
+            RECT,
+          );
           const preview = projectAuthoredEditNode(
             graph,
             ctx.worldTransformCache,
@@ -2821,7 +2825,8 @@ describe('TransformInteraction — path resize lifecycle', () => {
           expect(commits).toEqual([]);
         } else {
           expect(
-            graph.getNode(path.id)?.components.path?.subPaths[0]?.vertices[1]?.x,
+            graph.getNode(path.id)?.components.path?.subPaths[0]?.vertices[1]
+              ?.x,
           ).toBe(150);
           expect(graph.getNode(path.id)?.components.transform.width).toBe(150);
           expect(commits).toHaveLength(1);
@@ -2833,7 +2838,6 @@ describe('TransformInteraction — path resize lifecycle', () => {
       }
     },
   );
-
 });
 
 describe('TransformInteraction — continuous proportional resize', () => {

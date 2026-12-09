@@ -52,9 +52,13 @@ describe('undo owner', () => {
       for (const file of sources(join(repo, root))) {
         const name = relative(repo, file);
         const text = readFileSync(file, 'utf8');
-        if (/new\s+Y\.UndoManager\b|new\s+UndoManager\b/.test(text) && !allowed.has(name))
+        if (
+          /new\s+Y\.UndoManager\b|new\s+UndoManager\b/.test(text) &&
+          !allowed.has(name)
+        )
           offenders.push(`${name}: constructs a Y.UndoManager`);
-        if (/\bundo\.manager\b/.test(text)) offenders.push(`${name}: reads doc.undo.manager`);
+        if (/\bundo\.manager\b/.test(text))
+          offenders.push(`${name}: reads doc.undo.manager`);
       }
     expect(offenders).toEqual([]);
   });

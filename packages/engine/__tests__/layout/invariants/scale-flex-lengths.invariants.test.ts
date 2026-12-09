@@ -122,15 +122,21 @@ const itemFixture: FlexItemLayout = {
 it('rejects invalid factors at the shared layout and item scaling boundary', () => {
   const message = 'Flex length scale factor must be positive and finite';
   for (const factor of [0, -1, Number.NaN]) {
-    expect(() => scaleFlexLayoutLengths(layoutFixture, factor), String(factor))
-      .toThrow(message);
-    expect(() => scaleFlexItemBounds(itemFixture, factor), String(factor))
-      .toThrow(message);
+    expect(
+      () => scaleFlexLayoutLengths(layoutFixture, factor),
+      String(factor),
+    ).toThrow(message);
+    expect(
+      () => scaleFlexItemBounds(itemFixture, factor),
+      String(factor),
+    ).toThrow(message);
   }
-  expect(() => scaleFlexLayoutLengths(layoutFixture, Number.POSITIVE_INFINITY))
-    .toThrow(message);
-  expect(() => scaleFlexItemBounds(itemFixture, Number.NEGATIVE_INFINITY))
-    .toThrow(message);
+  expect(() =>
+    scaleFlexLayoutLengths(layoutFixture, Number.POSITIVE_INFINITY),
+  ).toThrow(message);
+  expect(() =>
+    scaleFlexItemBounds(itemFixture, Number.NEGATIVE_INFINITY),
+  ).toThrow(message);
 });
 
 it('preserves modes and an omitted linked gap while scaling layout lengths', () => {

@@ -3,14 +3,14 @@ import {
   assertAutomationProfileTargets,
   type AutomationProfile,
   type AutomationProfileId,
-} from "../harness/core/runtime/automationProfile.ts";
-import type { E2ETarget } from "../harness/core/runtime/target.ts";
+} from '../harness/core/runtime/automationProfile.ts';
+import type { E2ETarget } from '../harness/core/runtime/target.ts';
 import {
   e2eSpec,
   executionForSpec,
   isSpecProfileEligible,
   type WdioSuiteSpecs,
-} from "./suites.ts";
+} from './suites.ts';
 
 export interface ProfileExecutionPartition {
   readonly profile: AutomationProfile;
@@ -24,8 +24,8 @@ export interface TargetExecutionPlan {
 }
 
 export type ProfileSelection =
-  | Readonly<{ mode: "auto" }>
-  | Readonly<{ mode: "forced"; profile: AutomationProfile }>;
+  | Readonly<{ mode: 'auto' }>
+  | Readonly<{ mode: 'forced'; profile: AutomationProfile }>;
 
 export interface TargetExecutionPlanInput {
   readonly target: E2ETarget;
@@ -35,18 +35,18 @@ export interface TargetExecutionPlanInput {
 
 export class UnavailableSpecProfileError extends Error {
   readonly specPath: string;
-  readonly targetId: E2ETarget["id"];
+  readonly targetId: E2ETarget['id'];
   readonly profileId: AutomationProfileId;
 
   constructor(
     specPath: string,
-    targetId: E2ETarget["id"],
+    targetId: E2ETarget['id'],
     profileId: AutomationProfileId,
   ) {
     super(
       `E2E spec ${JSON.stringify(specPath)} is unavailable on automation profile ${JSON.stringify(profileId)} for target ${JSON.stringify(targetId)}`,
     );
-    this.name = "UnavailableSpecProfileError";
+    this.name = 'UnavailableSpecProfileError';
     this.specPath = specPath;
     this.targetId = targetId;
     this.profileId = profileId;
@@ -55,13 +55,13 @@ export class UnavailableSpecProfileError extends Error {
 
 export class NoEligibleAutomationProfileError extends Error {
   readonly specPath: string;
-  readonly targetId: E2ETarget["id"];
+  readonly targetId: E2ETarget['id'];
 
-  constructor(specPath: string, targetId: E2ETarget["id"]) {
+  constructor(specPath: string, targetId: E2ETarget['id']) {
     super(
       `E2E spec ${JSON.stringify(specPath)} has no eligible automation profile for target ${JSON.stringify(targetId)}`,
     );
-    this.name = "NoEligibleAutomationProfileError";
+    this.name = 'NoEligibleAutomationProfileError';
     this.specPath = specPath;
     this.targetId = targetId;
   }
@@ -73,7 +73,7 @@ function buildWdioSpecs(concreteSpecs: readonly string[]): WdioSuiteSpecs {
 
   for (const spec of concreteSpecs) {
     const destination =
-      executionForSpec(spec) === "resettable" ? resettable : isolated;
+      executionForSpec(spec) === 'resettable' ? resettable : isolated;
     destination.push(e2eSpec(spec));
   }
 
@@ -99,7 +99,7 @@ export function createTargetExecutionPlan({
   concreteSpecs,
   profileSelection,
 }: TargetExecutionPlanInput): TargetExecutionPlan {
-  if (profileSelection.mode === "forced") {
+  if (profileSelection.mode === 'forced') {
     const { profile } = profileSelection;
     assertAutomationProfileTargets(profile, target);
     for (const spec of concreteSpecs) {

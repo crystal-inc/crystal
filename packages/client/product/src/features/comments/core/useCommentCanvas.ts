@@ -25,7 +25,10 @@ export function useCommentCanvas(): CommentCanvas {
   const session = useCanvasSession();
   const ports = session.binding.state;
   const pageId = useStore(ports.page, (state) => state.activePageId);
-  const graph = useStore(ports.scene, (state) => state.graph) as SceneGraph | null;
+  const graph = useStore(
+    ports.scene,
+    (state) => state.graph,
+  ) as SceneGraph | null;
   const x = useStore(ports.viewport, (state) => state.x);
   const y = useStore(ports.viewport, (state) => state.y);
   const scale = useStore(ports.viewport, (state) => state.scale);

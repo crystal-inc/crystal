@@ -14,6 +14,10 @@ import { assertNeutralBlendMode } from '../blendMode';
  * value-typed scalar (a font-weight enum, a text-case enum, …) adds ONE case here,
  * never a per-adapter special-case.
  */
-export function assertScalarValue(host: HostId, prop: string, value: number | string | boolean): void {
+export function assertScalarValue(
+  host: HostId,
+  prop: string,
+  value: number | string | boolean,
+): void {
   if (prop === 'blendMode') assertNeutralBlendMode(host, value);
 }

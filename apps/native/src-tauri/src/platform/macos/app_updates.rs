@@ -181,7 +181,8 @@ async fn receive_signals(
     if response
         .headers()
         .get(reqwest::header::CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok()).is_none_or(|value| value.split(';').next() != Some("text/event-stream"))
+        .and_then(|value| value.to_str().ok())
+        .is_none_or(|value| value.split(';').next() != Some("text/event-stream"))
     {
         return Err("Invalid release stream content type".into());
     }

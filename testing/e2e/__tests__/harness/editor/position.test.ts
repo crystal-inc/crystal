@@ -1,37 +1,37 @@
-import assert from "node:assert/strict";
-import test from "node:test";
+import assert from 'node:assert/strict';
+import test from 'node:test';
 
-import { _setGlobal } from "@wdio/globals";
+import { _setGlobal } from '@wdio/globals';
 
-import { WEB_TARGET } from "../../../harness/core/runtime/target.ts";
-import { WEB_CHROMIUM_PROFILE } from "../../../harness/core/runtime/automationProfile.ts";
-import { createEditor } from "../../../harness/editor/editor.ts";
-import { noopInput } from "../core/input/_fakeInput.ts";
-import { testExecution } from "../../support/executionTestUtils.ts";
-import { webNameSelector } from "../core/accessibility/_fakeAccessibility.ts";
+import { WEB_TARGET } from '../../../harness/core/runtime/target.ts';
+import { WEB_CHROMIUM_PROFILE } from '../../../harness/core/runtime/automationProfile.ts';
+import { createEditor } from '../../../harness/editor/editor.ts';
+import { noopInput } from '../core/input/_fakeInput.ts';
+import { testExecution } from '../../support/executionTestUtils.ts';
+import { webNameSelector } from '../core/accessibility/_fakeAccessibility.ts';
 
 const unusedInput = noopInput();
 
-test("waitForPosition retries absent visible inputs until they materialize", async () => {
+test('waitForPosition retries absent visible inputs until they materialize', async () => {
   let materialized = false;
   let observations = 0;
   const xInput = {
     async getValue() {
-      return "320";
+      return '320';
     },
   };
   const yInput = {
     async getValue() {
-      return "280";
+      return '280';
     },
   };
   _setGlobal(
-    "browser",
+    'browser',
     {
       async $$(selector: string) {
         if (!materialized) return [];
-        if (selector === webNameSelector("X")) return [xInput];
-        if (selector === webNameSelector("Y")) return [yInput];
+        if (selector === webNameSelector('X')) return [xInput];
+        if (selector === webNameSelector('Y')) return [yInput];
         return [];
       },
       async waitUntil(condition: () => Promise<boolean>) {
@@ -62,30 +62,30 @@ test("waitForPosition retries absent visible inputs until they materialize", asy
   assert.equal(observations, 2);
 });
 
-test("non-finite visible position is terminal on the first WDIO callback", async () => {
+test('non-finite visible position is terminal on the first WDIO callback', async () => {
   let callbacks = 0;
   const xInput = {
     async getValue() {
-      return "Infinity";
+      return 'Infinity';
     },
   };
   const yInput = {
     async getValue() {
-      return "280";
+      return '280';
     },
   };
   _setGlobal(
-    "browser",
+    'browser',
     {
       async $$(selector: string) {
-        return selector === webNameSelector("X") ? [xInput] : [yInput];
+        return selector === webNameSelector('X') ? [xInput] : [yInput];
       },
       async waitUntil(condition: () => Promise<boolean>) {
         for (let attempt = 0; attempt < 5; attempt += 1) {
           callbacks += 1;
           if (await condition()) return true;
         }
-        throw new Error("fake timeout");
+        throw new Error('fake timeout');
       },
     },
     false,

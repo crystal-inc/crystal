@@ -479,10 +479,7 @@ export function hitTestLabel(
 }
 
 /** Distance to the painted oriented label, excluding its grab allowance. */
-function labelHitDistance(
-  point: Point,
-  quad: LabelHitInfo['quad'],
-): number {
+function labelHitDistance(point: Point, quad: LabelHitInfo['quad']): number {
   if (labelQuadContains(quad, point, 0)) return 0;
   let nearest = Infinity;
   for (const [index, a] of quad.entries()) {
@@ -495,7 +492,10 @@ function labelHitDistance(
         ? 0
         : Math.max(
             0,
-            Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / lengthSq),
+            Math.min(
+              1,
+              ((point.x - a.x) * dx + (point.y - a.y) * dy) / lengthSq,
+            ),
           );
     nearest = Math.min(
       nearest,

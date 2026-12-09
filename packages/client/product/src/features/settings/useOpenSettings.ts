@@ -42,4 +42,3 @@ export function useOpenSettings(section: SettingsSection = 'profile') {
     [navigation, section],
   );
 }
-

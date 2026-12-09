@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { penpotSessionFacade, type PenpotSessionLike } from '../../../../src/frontends/facade/penpot/penpotFacade';
+import {
+  penpotSessionFacade,
+  type PenpotSessionLike,
+} from '../../../../src/frontends/facade/penpot/penpotFacade';
 import { Unimplemented } from '../../../../src/errors';
 import { makeSideChannelRuntime } from '../_fakeSideChannelRuntime';
 import { stubActionRunner } from '../_fakeUi';
@@ -10,7 +13,10 @@ import { stubActionRunner } from '../_fakeUi';
  * these map onto `runtime.*` as DEGRADES (and clientStorage is UNAVAILABLE — never
  * constructed). These assert the degrade behavior + the never-silent clientStorage.
  */
-function setup(): { penpot: PenpotSessionLike; ports: ReturnType<typeof makeSideChannelRuntime>['ports'] } {
+function setup(): {
+  penpot: PenpotSessionLike;
+  ports: ReturnType<typeof makeSideChannelRuntime>['ports'];
+} {
   const { runtime, ports } = makeSideChannelRuntime();
   const penpot = penpotSessionFacade(runtime, stubActionRunner());
   return { penpot, ports };
@@ -62,7 +68,11 @@ describe('penpot.fonts → runtime.fonts (DEGRADE — family listing only)', () 
 describe('penpot.clientStorage → UNAVAILABLE (never-silent)', () => {
   it('throws Unimplemented("penpot.clientStorage") — the capability is never constructed', () => {
     const { penpot } = setup();
-    expect(() => (penpot as unknown as { clientStorage: unknown }).clientStorage).toThrow(Unimplemented);
-    expect(() => (penpot as unknown as { clientStorage: unknown }).clientStorage).toThrow('penpot.clientStorage');
+    expect(
+      () => (penpot as unknown as { clientStorage: unknown }).clientStorage,
+    ).toThrow(Unimplemented);
+    expect(
+      () => (penpot as unknown as { clientStorage: unknown }).clientStorage,
+    ).toThrow('penpot.clientStorage');
   });
 });

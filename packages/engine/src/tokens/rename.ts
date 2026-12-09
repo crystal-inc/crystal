@@ -66,6 +66,10 @@ export function rewriteRefsInTokenValueBatch(
   return mapSources(value, (source) => replaceReferences(source, paths));
 }
 
-export function rewriteExpression(expr: string, oldPath: string, newPath: string): string {
+export function rewriteExpression(
+  expr: string,
+  oldPath: string,
+  newPath: string,
+): string {
   return replaceReference(expr, oldPath, newPath);
 }

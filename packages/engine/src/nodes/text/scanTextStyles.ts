@@ -82,10 +82,22 @@ export function scanTextStyles(scene: SceneLike): TextStyleSample[] {
     } catch (err) {
       // Malformed PM doc — skip silently. The text node will surface its
       // own failure on render; the scan must not block its caller.
-      console.warn(`[scanTextStyles] failed to parse PM doc for node ${node.id}`, err);
+      console.warn(
+        `[scanTextStyles] failed to parse PM doc for node ${node.id}`,
+        err,
+      );
       continue;
     }
-    walk(json, DEFAULT_FONT_FAMILY, DEFAULT_FONT_WEIGHT, DEFAULT_ITALIC, DEFAULT_FONT_SIZE, node.components.fills?.fills ?? [], DEFAULT_TEXT_ALIGN, out);
+    walk(
+      json,
+      DEFAULT_FONT_FAMILY,
+      DEFAULT_FONT_WEIGHT,
+      DEFAULT_ITALIC,
+      DEFAULT_FONT_SIZE,
+      node.components.fills?.fills ?? [],
+      DEFAULT_TEXT_ALIGN,
+      out,
+    );
   }
   return out;
 }
@@ -110,7 +122,8 @@ function walk(
       const v = m.attrs?.value;
       if (m.type === 'fontSize' && typeof v === 'number') s = v;
       else if (m.type === 'lineHeight' && isLineHeightValue(v)) lineHeight = v;
-      else if (m.type === 'letterSpacing' && isLetterSpacingValue(v)) letterSpacing = v;
+      else if (m.type === 'letterSpacing' && isLetterSpacingValue(v))
+        letterSpacing = v;
       else if (m.type === 'textCase' && isTextCaseValue(v)) textCase = v;
     }
     out.push({
@@ -131,7 +144,8 @@ function walk(
     block.type === 'paragraph' && typeof block.attrs?.textAlign === 'string'
       ? block.attrs.textAlign
       : textAlign;
-  for (const child of block.content ?? []) walk(child, family, weight, italic, size, defaultFills, align, out);
+  for (const child of block.content ?? [])
+    walk(child, family, weight, italic, size, defaultFills, align, out);
 }
 
 function isLineHeightValue(v: unknown): v is LineHeightValue {
@@ -147,5 +161,11 @@ function isLetterSpacingValue(v: unknown): v is LetterSpacingValue {
 }
 
 function isTextCaseValue(v: unknown): v is TextCaseValue {
-  return v === 'none' || v === 'upper' || v === 'lower' || v === 'title' || v === 'small-caps';
+  return (
+    v === 'none' ||
+    v === 'upper' ||
+    v === 'lower' ||
+    v === 'title' ||
+    v === 'small-caps'
+  );
 }

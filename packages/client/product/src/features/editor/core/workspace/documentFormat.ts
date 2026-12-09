@@ -11,7 +11,10 @@
  * (`defaultWorkspaceBackend`, set from `VITE_DOCUMENT_STORE`), which is only
  * a first guess the server corrects.
  */
-import { defaultWorkspaceBackend, type WorkspaceBackend } from '@repo/workspace';
+import {
+  defaultWorkspaceBackend,
+  type WorkspaceBackend,
+} from '@repo/workspace';
 
 const STORAGE_PREFIX = 'crystal.documentFormat.';
 const remembered = new Map<string, WorkspaceBackend>();
@@ -25,7 +28,9 @@ function storage(): Storage | null {
 }
 
 /** The format the server last reported for `documentId`, or `null`. */
-export function rememberedDocumentFormat(documentId: string): WorkspaceBackend | null {
+export function rememberedDocumentFormat(
+  documentId: string,
+): WorkspaceBackend | null {
   const known = remembered.get(documentId);
   if (known) return known;
   try {
@@ -46,7 +51,10 @@ export function documentFormatFor(documentId: string): WorkspaceBackend {
 }
 
 /** Record the server's answer. */
-export function rememberDocumentFormat(documentId: string, format: WorkspaceBackend): void {
+export function rememberDocumentFormat(
+  documentId: string,
+  format: WorkspaceBackend,
+): void {
   remembered.set(documentId, format);
   try {
     storage()?.setItem(STORAGE_PREFIX + documentId, format);

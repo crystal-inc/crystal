@@ -17,7 +17,11 @@ const UNKNOWN_ROW = 'futureComponent:row:e1';
 
 function peer() {
   const doc = new Y.Doc();
-  const graph = new SceneGraph(doc, doc.getMap<Y.Map<unknown>>('nodes'), ORIGIN);
+  const graph = new SceneGraph(
+    doc,
+    doc.getMap<Y.Map<unknown>>('nodes'),
+    ORIGIN,
+  );
   return { doc, graph };
 }
 
@@ -29,7 +33,12 @@ function writeUnknownKeys(doc: Y.Doc): void {
   const yNode = doc.getMap<Y.Map<unknown>>('nodes').get('n')!;
   doc.transact(() => {
     yNode.set(UNKNOWN_PRESENT, true);
-    yNode.set(UNKNOWN_ROW, { kind: 'hover', title: 't', enabled: true, js: 'x' });
+    yNode.set(UNKNOWN_ROW, {
+      kind: 'hover',
+      title: 't',
+      enabled: true,
+      js: 'x',
+    });
   });
 }
 
@@ -77,9 +86,9 @@ describe('unknown component keys', () => {
     // precisely, so the journal does distinguish the two cases.
     a.graph.updateComponent('n', 'appearance', { opacity: 0.5 });
     sync(a.doc, b.doc);
-    expect([...(b.graph.getRecentNodeChanges().get('n')?.touched ?? [])]).toEqual([
-      'appearance',
-    ]);
+    expect([
+      ...(b.graph.getRecentNodeChanges().get('n')?.touched ?? []),
+    ]).toEqual(['appearance']);
   });
 
   it('hydrates a document that already carries unknown component keys', () => {
@@ -87,11 +96,18 @@ describe('unknown component keys', () => {
     a.graph.addNode({ ...createNode('rect'), id: 'n' });
     writeUnknownKeys(a.doc);
 
-    const hydrated = new SceneGraph(a.doc, a.doc.getMap<Y.Map<unknown>>('nodes'), ORIGIN);
+    const hydrated = new SceneGraph(
+      a.doc,
+      a.doc.getMap<Y.Map<unknown>>('nodes'),
+      ORIGIN,
+    );
     expect(hydrated.getNode('n')).toBeDefined();
-    expect(hydrated.getNode('n')!.components).not.toHaveProperty('futureComponent');
+    expect(hydrated.getNode('n')!.components).not.toHaveProperty(
+      'futureComponent',
+    );
     expect(
-      rebuildShadow(a.doc.getMap<Y.Map<unknown>>('nodes').get('n')!)!.components,
+      rebuildShadow(a.doc.getMap<Y.Map<unknown>>('nodes').get('n')!)!
+        .components,
     ).not.toHaveProperty('futureComponent');
   });
 });

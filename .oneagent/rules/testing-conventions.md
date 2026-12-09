@@ -1,12 +1,12 @@
 ---
-name: "Testing conventions"
-description: "What a test must check, when a test is redundant, and the file naming, layout and helper rules for tests across the monorepo"
-globs: "**/*.test.{ts,tsx}, **/__tests__/**/_*.ts, **/tests/**/*.rs"
-applyTo: "**/*.test.{ts,tsx}, **/__tests__/**/_*.ts, **/tests/**/*.rs"
+name: 'Testing conventions'
+description: 'What a test must check, when a test is redundant, and the file naming, layout and helper rules for tests across the monorepo'
+globs: '**/*.test.{ts,tsx}, **/__tests__/**/_*.ts, **/tests/**/*.rs'
+applyTo: '**/*.test.{ts,tsx}, **/__tests__/**/_*.ts, **/tests/**/*.rs'
 paths:
-  - "**/*.test.{ts,tsx}"
-  - "**/__tests__/**/_*.ts"
-  - "**/tests/**/*.rs"
+  - '**/*.test.{ts,tsx}'
+  - '**/__tests__/**/_*.ts'
+  - '**/tests/**/*.rs'
 ---
 
 # Testing conventions
@@ -67,12 +67,12 @@ adds run time and maintenance but no protection.
 
 ## File-name suffixes
 
-| Suffix | Use | Tooling |
-|---|---|---|
-| `*.test.ts` / `*.test.tsx` | Plain unit tests (default) | vitest |
-| `*.invariants.test.ts` | Property-based invariant tests | vitest + `@fast-check/vitest` (`it.prop`) — fall back to `fc.assert(fc.property(...))` only when you need finer control |
-| `*.dom.test.tsx` | Component DOM tests | vitest + React Testing Library |
-| `*.types.test.ts` | Compile-time type tests (typecheck only, no runtime) | vitest `expectTypeOf` via `typecheck.include` |
+| Suffix                     | Use                                                  | Tooling                                                                                                                 |
+| -------------------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `*.test.ts` / `*.test.tsx` | Plain unit tests (default)                           | vitest                                                                                                                  |
+| `*.invariants.test.ts`     | Property-based invariant tests                       | vitest + `@fast-check/vitest` (`it.prop`) — fall back to `fc.assert(fc.property(...))` only when you need finer control |
+| `*.dom.test.tsx`           | Component DOM tests                                  | vitest + React Testing Library                                                                                          |
+| `*.types.test.ts`          | Compile-time type tests (typecheck only, no runtime) | vitest `expectTypeOf` via `typecheck.include`                                                                           |
 
 **One test category per file.** Never mix `fc.property`/`it.prop` into a plain `*.test.ts`, and never import `@testing-library/react` in a file that isn't `*.dom.test.tsx`.
 
@@ -125,6 +125,7 @@ Single-consumer helpers stay inside their feature's `invariants/` folder. Promot
 **Files prefixed with `_`** (`_arbitraries.ts`, `_invariantChecks.ts`, `_rendererArbitraries.ts`, `_appArbitraries.ts`) are non-runnable support modules — fast-check arbitraries, custom assertion helpers, fixture builders.
 
 The underscore is a contract:
+
 - **Vitest's test-discovery glob ignores them** — they are never run as test suites.
 - **It signals "support code, not a test"** to readers scanning a folder.
 - **Anything in `__tests__/` without the underscore is expected to be a runnable spec.**

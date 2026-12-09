@@ -20,11 +20,19 @@ export const CANDIDATE_RENDER_LIMITS = Object.freeze({
 });
 
 export function isCandidateScaleWithinLimits(value: number): boolean {
-  return typeof value === 'number' && value > 0 && value <= CANDIDATE_RENDER_LIMITS.maxScale;
+  return (
+    typeof value === 'number' &&
+    value > 0 &&
+    value <= CANDIDATE_RENDER_LIMITS.maxScale
+  );
 }
 
 export function isCandidateDimensionWithinLimits(value: number): boolean {
-  return typeof value === 'number' && value > 0 && value <= CANDIDATE_RENDER_LIMITS.maxDimension;
+  return (
+    typeof value === 'number' &&
+    value > 0 &&
+    value <= CANDIDATE_RENDER_LIMITS.maxDimension
+  );
 }
 
 export function isCandidateWallTimeWithinLimits(value: number): boolean {
@@ -53,7 +61,10 @@ export function isCandidateRootCountWithinLimits(value: number): boolean {
   );
 }
 
-export function isCandidatePixelCountWithinLimits(width: number, height: number): boolean {
+export function isCandidatePixelCountWithinLimits(
+  width: number,
+  height: number,
+): boolean {
   return (
     isCandidateDimensionWithinLimits(width) &&
     isCandidateDimensionWithinLimits(height) &&

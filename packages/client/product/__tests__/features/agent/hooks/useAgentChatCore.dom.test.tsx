@@ -132,7 +132,8 @@ function setup(
 describe('useAgentChatCore', () => {
   it('sends the inline canvas IDs in order even when another node is selected', async () => {
     const h = setup({ sessionId: 's-existing' });
-    const text = 'Compare [Hero](crystal-node:hero) to [2 nodes](crystal-node:hero,footer)';
+    const text =
+      'Compare [Hero](crystal-node:hero) to [2 nodes](crystal-node:hero,footer)';
     await act(async () => {
       expect(await h.result.current.actions.send(text)).toBe(true);
     });
@@ -419,10 +420,12 @@ describe('useAgentChatCore', () => {
     expect(h.result.current.state.draft).toBe('');
     expect(canvasState.submittedIds).toBeNull();
     expect(
-      h.fake.service.drafts.get('doc-1', 's1').canvasReferenceState.submittedIds,
+      h.fake.service.drafts.get('doc-1', 's1').canvasReferenceState
+        .submittedIds,
     ).toEqual(new Set(['exists']));
     expect(
-      h.fake.service.drafts.get('doc-2', 's1').canvasReferenceState.submittedIds,
+      h.fake.service.drafts.get('doc-2', 's1').canvasReferenceState
+        .submittedIds,
     ).toBeNull();
     h.fake.service.dispose();
   });
@@ -480,7 +483,10 @@ describe('useAgentChatCore', () => {
     let resolveSend!: (value: { turnId: string }) => void;
     const h = setup({ initialDraft: 'Make a card' });
     vi.mocked(h.fake.service.sendMessage).mockImplementationOnce(
-      () => new Promise((resolve) => { resolveSend = resolve; }),
+      () =>
+        new Promise((resolve) => {
+          resolveSend = resolve;
+        }),
     );
     await waitFor(() => expect(h.result.current.state.models).toHaveLength(1));
     let sent!: Promise<boolean>;
@@ -667,8 +673,13 @@ describe('useAgentChatCore', () => {
   });
 
   it('pauses a native turn and resumes the same turn without resending its message', async () => {
-    const model = { ...session('s-existing').model, canPauseTurn: true as const };
-    const h = setup({ sessionId: 's-existing' }, [{ ...session('s-existing'), model }]);
+    const model = {
+      ...session('s-existing').model,
+      canPauseTurn: true as const,
+    };
+    const h = setup({ sessionId: 's-existing' }, [
+      { ...session('s-existing'), model },
+    ]);
     const pauseTurn = vi.fn(async () => 'requested' as const);
     const resumeTurn = vi.fn(async () => 'requested' as const);
     Object.assign(h.fake.service, { pauseTurn, resumeTurn });
@@ -698,7 +709,9 @@ describe('useAgentChatCore', () => {
     h.fake.emit('s-existing', 't-original', { kind: 'turn.resumed' });
     await waitFor(() => expect(h.result.current.state.running).toBe(true));
     expect(h.result.current.state.paused).toBe(false);
-    expect(h.result.current.state.turns.map((turn) => turn.turnId)).toEqual(['t-original']);
+    expect(h.result.current.state.turns.map((turn) => turn.turnId)).toEqual([
+      't-original',
+    ]);
     h.fake.service.dispose();
   });
 
@@ -711,7 +724,16 @@ describe('useAgentChatCore', () => {
     const next = { ...current, id: 'device:codex-cli:gpt-6.1-terra' };
     const h = setup(
       { sessionId: 's-existing', initialDraft: 'My unsent draft' },
-      [{ ...session('s-existing'), model: { id: current.id, executionLocation: 'device', canPauseTurn: true } }],
+      [
+        {
+          ...session('s-existing'),
+          model: {
+            id: current.id,
+            executionLocation: 'device',
+            canPauseTurn: true,
+          },
+        },
+      ],
       [current, next],
     );
     const pauseTurn = vi.fn(async () => 'requested' as const);
@@ -719,8 +741,11 @@ describe('useAgentChatCore', () => {
     Object.assign(h.fake.service, { pauseTurn, resumeTurn });
     const context = { pageId: 'page-1', selectedIds: ['exists'] };
     h.fake.emit('s-existing', 't-original', {
-      kind: 'turn.queued', ordinal: 1, text: 'Make a dashboard',
-      editorContext: context, attachmentIds: [],
+      kind: 'turn.queued',
+      ordinal: 1,
+      text: 'Make a dashboard',
+      editorContext: context,
+      attachmentIds: [],
     });
     await waitFor(() => expect(h.result.current.state.running).toBe(true));
     expect(h.result.current.state.modelLocked).toBe(true);
@@ -740,7 +765,8 @@ describe('useAgentChatCore', () => {
     await act(async () => h.result.current.actions.resume?.());
     expect(resumeTurn).not.toHaveBeenCalled();
     expect(h.fake.service.sendMessage).toHaveBeenCalledExactlyOnceWith({
-      documentId: 'doc-1', sessionId: 's-existing',
+      documentId: 'doc-1',
+      sessionId: 's-existing',
       text: 'Continue the interrupted task from where you left off.\n\nOriginal request:\nMake a dashboard',
       model: expect.objectContaining({ id: next.id }),
       editorContext: context,
@@ -753,7 +779,10 @@ describe('useAgentChatCore', () => {
   it('sends a new message in the stopped chat with its existing model', async () => {
     const h = setup({ sessionId: 's-existing' }, [session('s-existing')]);
     h.fake.emit('s-existing', 't-original', {
-      kind: 'turn.queued', ordinal: 1, text: 'First request', attachmentIds: [],
+      kind: 'turn.queued',
+      ordinal: 1,
+      text: 'First request',
+      attachmentIds: [],
     });
     h.fake.emit('s-existing', 't-original', { kind: 'turn.paused' });
     await waitFor(() => expect(h.result.current.state.paused).toBe(true));
@@ -950,17 +979,29 @@ describe('useAgentChatCore', () => {
   });
 
   it('sends the new model on the next message in the existing chat', async () => {
-    const nextModel = { ...SCRIPTED_MODEL, id: 'other-model', displayName: 'Other' };
-    const h = setup({ sessionId: 's1' }, [session('s1')], [SCRIPTED_MODEL, nextModel]);
+    const nextModel = {
+      ...SCRIPTED_MODEL,
+      id: 'other-model',
+      displayName: 'Other',
+    };
+    const h = setup(
+      { sessionId: 's1' },
+      [session('s1')],
+      [SCRIPTED_MODEL, nextModel],
+    );
     await waitFor(() => expect(h.result.current.state.models).toHaveLength(2));
     act(() => h.result.current.actions.selectModel(nextModel.id));
     expect(h.result.current.state.selectedModelId).toBe(nextModel.id);
     expect(h.onNewChat).not.toHaveBeenCalled();
-    await act(async () => { expect(await h.result.current.actions.send('Continue here')).toBe(true); });
-    expect(h.fake.service.sendMessage).toHaveBeenCalledWith(expect.objectContaining({
-      sessionId: 's1',
-      model: nextModel,
-    }));
+    await act(async () => {
+      expect(await h.result.current.actions.send('Continue here')).toBe(true);
+    });
+    expect(h.fake.service.sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionId: 's1',
+        model: nextModel,
+      }),
+    );
     h.fake.service.dispose();
   });
 

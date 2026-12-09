@@ -9,8 +9,10 @@ const GENERAL = "Couldn't save your changes. Try again.";
  * so the person is sent to the field that is wrong instead of retyping the whole form.
  */
 const INVALID_FIELD: Readonly<Record<string, string>> = Object.freeze({
-  PROFILE_LOCALE_INVALID: 'That locale is not a language tag, such as en-GB or pl-PL.',
-  PROFILE_TIMEZONE_INVALID: 'That timezone is not known, such as Europe/Warsaw or UTC.',
+  PROFILE_LOCALE_INVALID:
+    'That locale is not a language tag, such as en-GB or pl-PL.',
+  PROFILE_TIMEZONE_INVALID:
+    'That timezone is not known, such as Europe/Warsaw or UTC.',
 });
 
 export function profileSaveErrorMessage(error: unknown): string {

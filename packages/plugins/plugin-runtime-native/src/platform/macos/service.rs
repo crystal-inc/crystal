@@ -19,10 +19,10 @@ use std::sync::Mutex;
 use block2::RcBlock;
 
 use super::sys::{
-    xpc_connection_resume, xpc_connection_send_message, xpc_connection_set_event_handler,
+    Xpc, xpc_connection_resume, xpc_connection_send_message, xpc_connection_set_event_handler,
     xpc_connection_t, xpc_dictionary_create_reply, xpc_dictionary_get_data,
     xpc_dictionary_get_int64, xpc_dictionary_set_bool, xpc_dictionary_set_data, xpc_get_type,
-    xpc_main, xpc_object_t, xpc_type_error, Xpc,
+    xpc_main, xpc_object_t, xpc_type_error,
 };
 use super::{
     KEY_ACCEPTED, KEY_ERROR, KEY_OP, KEY_REQUEST, KEY_RESPONSE, KEY_SECRET, OP_AUTHENTICATE,

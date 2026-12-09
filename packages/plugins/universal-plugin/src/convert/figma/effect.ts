@@ -29,7 +29,10 @@ export function convertEffectToFigma(e: NeutralEffect): Effect {
     case 'dropShadow':
       return {
         type: 'DROP_SHADOW',
-        color: e.color !== undefined ? hexToFigmaRGBA(e.color) : { r: 0, g: 0, b: 0, a: 1 },
+        color:
+          e.color !== undefined
+            ? hexToFigmaRGBA(e.color)
+            : { r: 0, g: 0, b: 0, a: 1 },
         offset: e.offset ?? { x: 0, y: 0 },
         radius: e.radius,
         visible: e.visible,
@@ -39,7 +42,10 @@ export function convertEffectToFigma(e: NeutralEffect): Effect {
     case 'innerShadow':
       return {
         type: 'INNER_SHADOW',
-        color: e.color !== undefined ? hexToFigmaRGBA(e.color) : { r: 0, g: 0, b: 0, a: 1 },
+        color:
+          e.color !== undefined
+            ? hexToFigmaRGBA(e.color)
+            : { r: 0, g: 0, b: 0, a: 1 },
         offset: e.offset ?? { x: 0, y: 0 },
         radius: e.radius,
         visible: e.visible,
@@ -47,12 +53,26 @@ export function convertEffectToFigma(e: NeutralEffect): Effect {
         ...(e.spread !== undefined ? { spread: e.spread } : {}),
       };
     case 'blur':
-      return { type: 'LAYER_BLUR', blurType: 'NORMAL', radius: e.radius, visible: e.visible };
+      return {
+        type: 'LAYER_BLUR',
+        blurType: 'NORMAL',
+        radius: e.radius,
+        visible: e.visible,
+      };
     case 'backgroundBlur':
-      return { type: 'BACKGROUND_BLUR', blurType: 'NORMAL', radius: e.radius, visible: e.visible };
+      return {
+        type: 'BACKGROUND_BLUR',
+        blurType: 'NORMAL',
+        radius: e.radius,
+        visible: e.visible,
+      };
     default: {
       const _never: never = e.type;
-      throw new Unavailable('effect', 'figma', `unsupported neutral effect type: ${JSON.stringify(_never)}`);
+      throw new Unavailable(
+        'effect',
+        'figma',
+        `unsupported neutral effect type: ${JSON.stringify(_never)}`,
+      );
     }
   }
 }
@@ -82,7 +102,10 @@ export function convertEffectToNeutral(e: Effect): NeutralEffect {
         type: e.type === 'DROP_SHADOW' ? 'dropShadow' : 'innerShadow',
         visible: e.visible,
         radius: e.radius,
-        color: figmaRGBToHex({ r: e.color.r, g: e.color.g, b: e.color.b }, e.color.a),
+        color: figmaRGBToHex(
+          { r: e.color.r, g: e.color.g, b: e.color.b },
+          e.color.a,
+        ),
         offset: { x: e.offset.x, y: e.offset.y },
       };
       if (e.spread !== undefined) out.spread = e.spread;
@@ -104,6 +127,10 @@ export function convertEffectToNeutral(e: Effect): NeutralEffect {
       };
     }
     default:
-      throw new Unavailable('effect', 'figma', `neutral effect cannot represent a figma "${e.type}" effect`);
+      throw new Unavailable(
+        'effect',
+        'figma',
+        `neutral effect cannot represent a figma "${e.type}" effect`,
+      );
   }
 }

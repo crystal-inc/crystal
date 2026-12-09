@@ -30,19 +30,35 @@ const pentagonBlob = () =>
 
 describe('.fig import — radial parametric shapes (polygon / star)', () => {
   it('maps a REGULAR_POLYGON with a point count to a parametric polygon node', () => {
-    const poly = treeNode('REGULAR_POLYGON', 'Hexagon', { size: { x: 40, y: 40 }, count: 6 });
+    const poly = treeNode('REGULAR_POLYGON', 'Hexagon', {
+      size: { x: 40, y: 40 },
+      count: 6,
+    });
     const { nodes } = convertFigmaTree([poly], [], new Map());
     const node = nodes.find((n) => n.name === 'Hexagon');
-    expect(node?.type, 'a polygon with a valid count should stay parametric').toBe('polygon');
+    expect(
+      node?.type,
+      'a polygon with a valid count should stay parametric',
+    ).toBe('polygon');
     expect(node?.components.radialShape).toEqual({ pointCount: 6 });
   });
 
   it('maps a STAR with count + inner scale to a parametric star node (params preserved)', () => {
-    const star = treeNode('STAR', 'Star', { size: { x: 40, y: 40 }, count: 5, starInnerScale: 0.4 });
+    const star = treeNode('STAR', 'Star', {
+      size: { x: 40, y: 40 },
+      count: 5,
+      starInnerScale: 0.4,
+    });
     const { nodes } = convertFigmaTree([star], [], new Map());
     const node = nodes.find((n) => n.name === 'Star');
-    expect(node?.type, 'a star with a valid count + inner scale should stay parametric').toBe('star');
-    expect(node?.components.radialShape).toEqual({ pointCount: 5, innerRatio: 0.4 });
+    expect(
+      node?.type,
+      'a star with a valid count + inner scale should stay parametric',
+    ).toBe('star');
+    expect(node?.components.radialShape).toEqual({
+      pointCount: 5,
+      innerRatio: 0.4,
+    });
   });
 
   it('imports a STAR whose point count exceeds the parametric maximum as a static path, with a warning', () => {
@@ -53,9 +69,18 @@ describe('.fig import — radial parametric shapes (polygon / star)', () => {
       starInnerScale: 0.5,
       fillGeometry: [{ commandsBlob: 0, windingRule: 'NONZERO' }],
     });
-    const { nodes } = convertFigmaTree([star], [{ bytes: pentagonBlob() }], new Map(), new Map(), c.push);
+    const { nodes } = convertFigmaTree(
+      [star],
+      [{ bytes: pentagonBlob() }],
+      new Map(),
+      new Map(),
+      c.push,
+    );
     const node = nodes.find((n) => n.name === 'Megastar');
-    expect(node?.type, 'a count above the max must degrade to the flattened path').toBe('path');
+    expect(
+      node?.type,
+      'a count above the max must degrade to the flattened path',
+    ).toBe('path');
     expect(node?.components.radialShape).toBeUndefined();
     expect(
       c.warnings.some((w) => w.feature === 'Star' && /path/i.test(w.reason)),
@@ -69,9 +94,18 @@ describe('.fig import — radial parametric shapes (polygon / star)', () => {
       size: { x: 24, y: 24 },
       fillGeometry: [{ commandsBlob: 0, windingRule: 'NONZERO' }],
     });
-    const { nodes } = convertFigmaTree([poly], [{ bytes: pentagonBlob() }], new Map(), new Map(), c.push);
+    const { nodes } = convertFigmaTree(
+      [poly],
+      [{ bytes: pentagonBlob() }],
+      new Map(),
+      new Map(),
+      c.push,
+    );
     const node = nodes.find((n) => n.name === 'Polygon 1');
-    expect(node?.type, 'no count ⇒ the flattened path is the faithful representation').toBe('path');
+    expect(
+      node?.type,
+      'no count ⇒ the flattened path is the faithful representation',
+    ).toBe('path');
     expect(
       c.warnings.some((w) => w.feature === 'Polygon' || w.feature === 'Star'),
       'a params-absent fallback is not a loss to report',

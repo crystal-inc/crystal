@@ -21,20 +21,49 @@ function deviceHost() {
       entry: {
         name: 'crystal',
         url: 'http://127.0.0.1:23589/mcp',
-        command: '/Applications/Crystal.app/Contents/Resources/local-ai/bin/node',
+        command:
+          '/Applications/Crystal.app/Contents/Resources/local-ai/bin/node',
         args: ['mcp.mjs', '--stdio'],
       },
       clients: [
-        { client: 'claude-code' as const, installed: true, status: 'absent' as const, via: [] },
-        { client: 'codex' as const, installed: true, status: 'configured' as const, via: [] },
-        { client: 'vscode' as const, installed: false, status: 'absent' as const, via: [] },
-        { client: 'zed' as const, installed: true, status: 'absent' as const, via: [] },
-        { client: 'goose' as const, installed: true, status: 'absent' as const, via: [] },
+        {
+          client: 'claude-code' as const,
+          installed: true,
+          status: 'absent' as const,
+          via: [],
+        },
+        {
+          client: 'codex' as const,
+          installed: true,
+          status: 'configured' as const,
+          via: [],
+        },
+        {
+          client: 'vscode' as const,
+          installed: false,
+          status: 'absent' as const,
+          via: [],
+        },
+        {
+          client: 'zed' as const,
+          installed: true,
+          status: 'absent' as const,
+          via: [],
+        },
+        {
+          client: 'goose' as const,
+          installed: true,
+          status: 'absent' as const,
+          via: [],
+        },
       ],
     })),
     apply: vi.fn(async (choice: McpSetupChoice) =>
       choice.mode === 'automatic'
-        ? choice.clients.map((client) => ({ client, status: 'configured' as const }))
+        ? choice.clients.map((client) => ({
+            client,
+            status: 'configured' as const,
+          }))
         : [],
     ),
   };
@@ -43,7 +72,9 @@ function deviceHost() {
 }
 
 function renderSettings() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   return render(
     <QueryClientProvider client={client}>
       <McpSettings />
@@ -55,7 +86,9 @@ it('lists the popular apps first, the rest on a click, and adds Crystal to the t
   const user = userEvent.setup();
   const clientSetup = deviceHost();
   renderSettings();
-  const apps = await screen.findByRole('group', { name: 'Agent apps on this Mac' });
+  const apps = await screen.findByRole('group', {
+    name: 'Agent apps on this Mac',
+  });
   // Popular apps lead; the others wait behind one click.
   expect(within(apps).getByText('Claude Code')).toBeTruthy();
   expect(within(apps).getByText('Codex')).toBeTruthy();
@@ -79,9 +112,13 @@ it('shows the manual instructions on request, with no change to any app', async 
   renderSettings();
   await screen.findByRole('group', { name: 'Agent apps on this Mac' });
   await user.click(screen.getByRole('button', { name: 'Set up manually' }));
-  expect(screen.getByRole('tab', { name: 'Claude Code', selected: true })).toBeTruthy();
   expect(
-    screen.getByText('claude mcp add --scope user --transport http crystal http://127.0.0.1:23589/mcp'),
+    screen.getByRole('tab', { name: 'Claude Code', selected: true }),
+  ).toBeTruthy();
+  expect(
+    screen.getByText(
+      'claude mcp add --scope user --transport http crystal http://127.0.0.1:23589/mcp',
+    ),
   ).toBeTruthy();
   expect(clientSetup.apply).not.toHaveBeenCalled();
 });

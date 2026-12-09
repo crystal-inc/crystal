@@ -7,7 +7,8 @@ export function scheduleNativeFrame(
   callback: () => void,
   canvasIsVisible: () => boolean,
 ): () => void {
-  const isVisible = () => canvasIsVisible() && document.visibilityState === 'visible';
+  const isVisible = () =>
+    canvasIsVisible() && document.visibilityState === 'visible';
   let pending = true;
   const finish = () => {
     if (!pending) return;

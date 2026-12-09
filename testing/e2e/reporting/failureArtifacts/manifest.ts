@@ -8,9 +8,9 @@
  * over inputs the collector has already gathered, so the shape is unit-testable
  * without a WebDriver session.
  */
-import type { ActionTraceEntry } from "../../harness/core/input/actionTrace.ts";
-import type { Rect } from "../../harness/core/input/input.ts";
-import type { E2ETarget } from "../../harness/core/runtime/target.ts";
+import type { ActionTraceEntry } from '../../harness/core/input/actionTrace.ts';
+import type { Rect } from '../../harness/core/input/input.ts';
+import type { E2ETarget } from '../../harness/core/runtime/target.ts';
 
 export interface FailureArtifactFile {
   readonly kind: string;
@@ -30,7 +30,7 @@ export interface FailureArtifactManifestV1 {
   readonly renderer: {
     // Sourced from the target union so a new renderer key never drifts a
     // duplicated literal here.
-    readonly expected: E2ETarget["renderer"];
+    readonly expected: E2ETarget['renderer'];
     readonly observedLabel: string;
   };
   readonly files: readonly FailureArtifactFile[];

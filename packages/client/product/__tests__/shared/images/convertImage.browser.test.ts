@@ -29,7 +29,10 @@ async function drawn(
 }
 
 /** An opaque PNG of random pixels, which no encoder compresses much. */
-async function noisy(width: number, height: number): Promise<Uint8Array<ArrayBuffer>> {
+async function noisy(
+  width: number,
+  height: number,
+): Promise<Uint8Array<ArrayBuffer>> {
   const canvas = new OffscreenCanvas(width, height);
   const pixels = new ImageData(width, height);
   for (let i = 0; i < pixels.data.length; i += 4) {
@@ -190,7 +193,11 @@ describe('convertImage in a real browser', () => {
 
   it('converts an image whose header names no size', async () => {
     // An icon holding a PNG: the browser reads it, the header reader does not.
-    const png = await drawn('image/png', { translucent: false, width: 32, height: 16 });
+    const png = await drawn('image/png', {
+      translucent: false,
+      width: 32,
+      height: 16,
+    });
     const icon = new Uint8Array(22 + png.byteLength);
     const view = new DataView(icon.buffer);
     view.setUint16(2, 1, true); // icon

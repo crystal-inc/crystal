@@ -67,7 +67,10 @@ export class CompactLoopbackServer implements CompactTransport {
   private seq: number;
   private readonly policy: DocumentOpsPolicy | undefined;
   private readonly clients = new Set<Client>();
-  private readonly queue: { readonly client: Client; readonly batch: ClientBatch }[] = [];
+  private readonly queue: {
+    readonly client: Client;
+    readonly batch: ClientBatch;
+  }[] = [];
   private scheduled = false;
   private readonly autoFlush: boolean;
   /** Every rejection answered, newest last (diagnostics). */
@@ -85,7 +88,11 @@ export class CompactLoopbackServer implements CompactTransport {
   }
 
   link(): CompactTransportLink {
-    const client: Client = { name: `loopback-${(nextClient += 1)}`, doc: null, open: true };
+    const client: Client = {
+      name: `loopback-${(nextClient += 1)}`,
+      doc: null,
+      open: true,
+    };
     this.clients.add(client);
     return {
       send: (batch) => {
@@ -122,7 +129,13 @@ export class CompactLoopbackServer implements CompactTransport {
       for (const other of this.clients) {
         if (!other.doc) continue;
         if (other === client) other.doc.acknowledge(batch.opId, seq);
-        else other.doc.applyRemote({ seq, opId: batch.opId, actorId: client.name, ops: batch.ops });
+        else
+          other.doc.applyRemote({
+            seq,
+            opId: batch.opId,
+            actorId: client.name,
+            ops: batch.ops,
+          });
       }
     }
   }

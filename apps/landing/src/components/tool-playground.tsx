@@ -114,7 +114,7 @@ function GradientGlyph({
   )}")`;
   return (
     <div
-      className="relative"
+      className='relative'
       style={{
         width: 22,
         height: 22,
@@ -125,7 +125,7 @@ function GradientGlyph({
       }}
     >
       <div
-        className="absolute inset-0"
+        className='absolute inset-0'
         style={{
           backgroundImage: "url('/gradient-strip.jpg')",
           backgroundSize: 'auto 100svh',
@@ -148,7 +148,7 @@ function GradientGlyph({
             little. */}
         {live ? (
           <div
-            className="absolute"
+            className='absolute'
             style={{
               width: '100vw',
               height: '100svh',
@@ -161,14 +161,14 @@ function GradientGlyph({
         ) : null}
       </div>
       <svg
-        className="absolute inset-0"
-        fill="none"
-        height="22"
-        viewBox="0 0 24 24"
-        width="22"
-        xmlns="http://www.w3.org/2000/svg"
+        className='absolute inset-0'
+        fill='none'
+        height='22'
+        viewBox='0 0 24 24'
+        width='22'
+        xmlns='http://www.w3.org/2000/svg'
       >
-        <path d={d} stroke="#ffffff" strokeWidth="1.2" />
+        <path d={d} stroke='#ffffff' strokeWidth='1.2' />
       </svg>
     </div>
   );
@@ -194,34 +194,40 @@ type ElementKind =
 type MiniIconId = 'search' | 'plus' | 'heart' | 'bell' | 'arrow';
 
 /** Tiny stroke icons for the shadcn-style controls (search, icon buttons). */
-function MiniIcon({ icon, size }: { icon: MiniIconId; size: number }): JSX.Element {
+function MiniIcon({
+  icon,
+  size,
+}: {
+  icon: MiniIconId;
+  size: number;
+}): JSX.Element {
   const paths: Record<MiniIconId, JSX.Element> = {
     search: (
       <>
-        <circle cx="11" cy="11" r="7" />
-        <path d="m20 20-3.5-3.5" />
+        <circle cx='11' cy='11' r='7' />
+        <path d='m20 20-3.5-3.5' />
       </>
     ),
-    plus: <path d="M12 5v14M5 12h14" />,
+    plus: <path d='M12 5v14M5 12h14' />,
     heart: (
-      <path d="M12 20s-7-4.35-9.33-8.11C1.1 9.34 2.36 5.5 5.86 5.5c2.09 0 3.35 1.13 4.14 2.3.79-1.17 2.05-2.3 4.14-2.3 3.5 0 4.76 3.84 3.19 6.39C19 15.65 12 20 12 20Z" />
+      <path d='M12 20s-7-4.35-9.33-8.11C1.1 9.34 2.36 5.5 5.86 5.5c2.09 0 3.35 1.13 4.14 2.3.79-1.17 2.05-2.3 4.14-2.3 3.5 0 4.76 3.84 3.19 6.39C19 15.65 12 20 12 20Z' />
     ),
     bell: (
-      <path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9ZM10.3 21a2 2 0 0 0 3.4 0" />
+      <path d='M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9ZM10.3 21a2 2 0 0 0 3.4 0' />
     ),
-    arrow: <path d="M5 12h14M13 6l6 6-6 6" />,
+    arrow: <path d='M5 12h14M13 6l6 6-6 6' />,
   };
   return (
     <svg
-      fill="none"
+      fill='none'
       height={size}
-      stroke="currentColor"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      strokeWidth="2"
-      viewBox="0 0 24 24"
+      stroke='currentColor'
+      strokeLinecap='round'
+      strokeLinejoin='round'
+      strokeWidth='2'
+      viewBox='0 0 24 24'
       width={size}
-      xmlns="http://www.w3.org/2000/svg"
+      xmlns='http://www.w3.org/2000/svg'
     >
       {paths[icon]}
     </svg>
@@ -267,10 +273,28 @@ const VARIANTS: Record<ElementKind, readonly VariantSpec[]> = {
   badge: [{ text: 'New' }, { text: 'Beta' }, { text: 'Pro' }, { text: 'v2.0' }],
   avatar: [{ text: 'CR' }, { text: 'AL' }, { text: 'MK' }, { text: 'JD' }],
   card: [
-    { layout: 'media', text: 'Weekly analytics', subtext: 'Track your team’s progress' },
-    { layout: 'stat', text: '$12,480', subtext: 'Monthly revenue', extra: '+12.4% from last month' },
-    { layout: 'media', text: 'Spring collection', subtext: '12 new components' },
-    { layout: 'stat', text: '2,341', subtext: 'Active users', extra: '+180 this week' },
+    {
+      layout: 'media',
+      text: 'Weekly analytics',
+      subtext: 'Track your team’s progress',
+    },
+    {
+      layout: 'stat',
+      text: '$12,480',
+      subtext: 'Monthly revenue',
+      extra: '+12.4% from last month',
+    },
+    {
+      layout: 'media',
+      text: 'Spring collection',
+      subtext: '12 new components',
+    },
+    {
+      layout: 'stat',
+      text: '2,341',
+      subtext: 'Active users',
+      extra: '+180 this week',
+    },
     { layout: 'media', text: 'Design review', subtext: 'Thursday · 4:00 PM' },
   ],
   image: [{}],
@@ -331,7 +355,8 @@ interface BuildState {
 /** Where the radius ramp ENDS — shadcn/ui radii: `rounded-md` controls, a
     `rounded-xl` card, a full circle only for the avatar, nothing for text. */
 function radiusTarget(kind: ElementKind, w: number, h: number): number {
-  if (kind === 'avatar' || kind === 'badge') return Math.ceil(Math.min(w, h) / 2);
+  if (kind === 'avatar' || kind === 'badge')
+    return Math.ceil(Math.min(w, h) / 2);
   if (kind === 'heading') return 0;
   if (kind === 'card') return 12;
   return 8;
@@ -427,7 +452,11 @@ interface ElementContext {
  * button, the same strip a bit taller an input, a small square an avatar,
  * anything card-shaped a card, extremes an image block.
  */
-function classifyElement(w: number, h: number, context: ElementContext = {}): ElementKind {
+function classifyElement(
+  w: number,
+  h: number,
+  context: ElementContext = {},
+): ElementKind {
   const aspect = w / h;
   // Composition-aware first: what sits directly BELOW the new rect?
   if (context.below === 'button' || context.below === 'input') {
@@ -471,8 +500,7 @@ function neighborKind(
     const ey = entry.y * bounds.height;
     const ew = entry.w * bounds.width;
     const eh = entry.h * bounds.height;
-    const overlap =
-      Math.min(box.x + box.w, ex + ew) - Math.max(box.x, ex);
+    const overlap = Math.min(box.x + box.w, ex + ew) - Math.max(box.x, ex);
     if (overlap < Math.min(box.w, ew) * 0.5) continue;
     const gap =
       direction === 'below' ? ey - (box.y + box.h) : box.y - (ey + eh);
@@ -534,12 +562,13 @@ function BuildContent({
   const typing = !!text && build.typed > 0 && build.typed < text.length;
   const caret = typing ? (
     <span
-      aria-hidden="true"
-      className="inline-block w-px animate-pulse bg-current align-middle"
+      aria-hidden='true'
+      className='inline-block w-px animate-pulse bg-current align-middle'
       style={{ height: '1.05em' }}
     />
   ) : null;
-  const pop = 'motion-safe:animate-[element-pop_0.3s_cubic-bezier(0.2,0.9,0.3,1.15)_both]';
+  const pop =
+    'motion-safe:animate-[element-pop_0.3s_cubic-bezier(0.2,0.9,0.3,1.15)_both]';
 
   // shadcn/ui faces, 1:1: text-sm font-medium button, a plain bordered
   // input, semibold card title with muted description, muted placeholders.
@@ -547,10 +576,12 @@ function BuildContent({
     if (!text || build.typed === 0) return null;
     return (
       <div
-        className="flex h-full w-full items-center justify-center gap-1.5 font-medium whitespace-nowrap text-white"
+        className='flex h-full w-full items-center justify-center gap-1.5 font-medium whitespace-nowrap text-white'
         style={{ fontSize: clamp(h * 0.32, 12, 15) }}
       >
-        {spec.icon ? <MiniIcon icon={spec.icon} size={clamp(h * 0.36, 13, 16)} /> : null}
+        {spec.icon ? (
+          <MiniIcon icon={spec.icon} size={clamp(h * 0.36, 13, 16)} />
+        ) : null}
         {text.slice(0, build.typed)}
         {caret}
       </div>
@@ -560,7 +591,7 @@ function BuildContent({
     if (build.parts < 1) return null;
     return (
       <div
-        className="flex h-full w-full items-center gap-2 px-3 text-[#71717a]"
+        className='flex h-full w-full items-center gap-2 px-3 text-[#71717a]'
         style={{ fontSize: clamp(h * 0.3, 12, 14) }}
       >
         {spec.icon ? (
@@ -568,7 +599,7 @@ function BuildContent({
             <MiniIcon icon={spec.icon} size={clamp(h * 0.36, 14, 16)} />
           </span>
         ) : null}
-        <span className="truncate">
+        <span className='truncate'>
           {text?.slice(0, build.typed)}
           {caret}
         </span>
@@ -578,8 +609,13 @@ function BuildContent({
   if (build.kind === 'icon-button') {
     if (build.parts < 1 || !spec.icon) return null;
     return (
-      <div className={`flex h-full w-full items-center justify-center text-[#18181b] ${pop}`}>
-        <MiniIcon icon={spec.icon} size={clamp(Math.min(w, h) * 0.45, 14, 22)} />
+      <div
+        className={`flex h-full w-full items-center justify-center text-[#18181b] ${pop}`}
+      >
+        <MiniIcon
+          icon={spec.icon}
+          size={clamp(Math.min(w, h) * 0.45, 14, 22)}
+        />
       </div>
     );
   }
@@ -612,9 +648,9 @@ function BuildContent({
     // a stat card its value.
     if (spec.layout === 'stat') {
       return (
-        <div className="flex h-full w-full flex-col justify-center gap-[3%] p-[8%]">
+        <div className='flex h-full w-full flex-col justify-center gap-[3%] p-[8%]'>
           <div
-            className="flex-none truncate font-semibold tracking-tight text-[#09090b]"
+            className='flex-none truncate font-semibold tracking-tight text-[#09090b]'
             style={{ fontSize: clamp(h * 0.19, 16, 30) }}
           >
             {text?.slice(0, build.typed)}
@@ -640,11 +676,11 @@ function BuildContent({
       );
     }
     return (
-      <div className="flex h-full w-full flex-col gap-[4%] p-[7%]">
+      <div className='flex h-full w-full flex-col gap-[4%] p-[7%]'>
         <div className={`w-full grow rounded-lg bg-[#f4f4f5] ${pop}`} />
         {build.parts >= 2 ? (
           <div
-            className="flex-none truncate font-semibold tracking-tight text-[#09090b]"
+            className='flex-none truncate font-semibold tracking-tight text-[#09090b]'
             style={{ fontSize: clamp(h * 0.085, 12, 18) }}
           >
             {text?.slice(0, build.typed)}
@@ -666,7 +702,7 @@ function BuildContent({
     if (!text || build.typed === 0) return null;
     return (
       <div
-        className="flex h-full w-full items-center font-semibold tracking-tight whitespace-nowrap text-[#09090b]"
+        className='flex h-full w-full items-center font-semibold tracking-tight whitespace-nowrap text-[#09090b]'
         style={{ fontSize: clamp(h * 0.62, 14, 44) }}
       >
         {text.slice(0, build.typed)}
@@ -678,20 +714,24 @@ function BuildContent({
     if (build.parts < 1) return null;
     const size = clamp(Math.min(w, h) * 0.32, 18, 44);
     return (
-      <div className="flex h-full w-full items-center justify-center text-[#a1a1aa]">
+      <div className='flex h-full w-full items-center justify-center text-[#a1a1aa]'>
         <svg
-          className="motion-safe:animate-[element-pop_0.3s_cubic-bezier(0.2,0.9,0.3,1.15)_both]"
-          fill="none"
+          className='motion-safe:animate-[element-pop_0.3s_cubic-bezier(0.2,0.9,0.3,1.15)_both]'
+          fill='none'
           height={size}
-          stroke="currentColor"
-          strokeWidth="1.5"
-          viewBox="0 0 24 24"
+          stroke='currentColor'
+          strokeWidth='1.5'
+          viewBox='0 0 24 24'
           width={size}
-          xmlns="http://www.w3.org/2000/svg"
+          xmlns='http://www.w3.org/2000/svg'
         >
-          <path d="M21 3.6v16.8a.6.6 0 0 1-.6.6H3.6a.6.6 0 0 1-.6-.6V3.6a.6.6 0 0 1 .6-.6h16.8a.6.6 0 0 1 .6.6Z" />
-          <path d="m3 16 7-3 11 5" strokeLinecap="round" strokeLinejoin="round" />
-          <path d="M16 10a2 2 0 1 1 0-4 2 2 0 0 1 0 4Z" />
+          <path d='M21 3.6v16.8a.6.6 0 0 1-.6.6H3.6a.6.6 0 0 1-.6-.6V3.6a.6.6 0 0 1 .6-.6h16.8a.6.6 0 0 1 .6.6Z' />
+          <path
+            d='m3 16 7-3 11 5'
+            strokeLinecap='round'
+            strokeLinejoin='round'
+          />
+          <path d='M16 10a2 2 0 1 1 0-4 2 2 0 0 1 0 4Z' />
         </svg>
       </div>
     );
@@ -705,7 +745,7 @@ function BuildContent({
 function AgentGlyph(): JSX.Element {
   return (
     <div
-      className="relative"
+      className='relative'
       style={{
         width: 22,
         height: 22,
@@ -715,13 +755,18 @@ function AgentGlyph(): JSX.Element {
       }}
     >
       <svg
-        fill="none"
-        height="22"
-        viewBox="0 0 24 24"
-        width="22"
-        xmlns="http://www.w3.org/2000/svg"
+        fill='none'
+        height='22'
+        viewBox='0 0 24 24'
+        width='22'
+        xmlns='http://www.w3.org/2000/svg'
       >
-        <path d={GLYPH_PATHS.arrow} fill="#0B0B0B" stroke="#ffffff" strokeWidth="1.2" />
+        <path
+          d={GLYPH_PATHS.arrow}
+          fill='#0B0B0B'
+          stroke='#ffffff'
+          strokeWidth='1.2'
+        />
       </svg>
     </div>
   );
@@ -828,7 +873,13 @@ type Gesture =
       lastX: number;
       lastY: number;
     }
-  | { kind: 'move'; pointerId: number; rectId: number; grabDX: number; grabDY: number }
+  | {
+      kind: 'move';
+      pointerId: number;
+      rectId: number;
+      grabDX: number;
+      grabDY: number;
+    }
   | {
       kind: 'resize';
       pointerId: number;
@@ -854,14 +905,19 @@ function clamp(value: number, min: number, max: number): number {
  * zone of TWO edges averages their normals, i.e. a 45° spray. Averaged as
  * vectors so the left+top pair does not wrap around the ±π seam.
  */
-function entryAngle(x: number, y: number, width: number, height: number): number {
+function entryAngle(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+): number {
   const edges = [
     { distance: y, angle: -Math.PI / 2 }, // top → up
     { distance: width - x, angle: 0 }, // right → right
     { distance: height - y, angle: Math.PI / 2 }, // bottom → down
     { distance: x, angle: Math.PI }, // left → left
   ].sort((a, b) => a.distance - b.distance);
-  const [nearest, second] = edges as [typeof edges[0], typeof edges[0]];
+  const [nearest, second] = edges as [(typeof edges)[0], (typeof edges)[0]];
   if (second.distance < CORNER_ZONE_PX) {
     const vx = Math.cos(nearest.angle) + Math.cos(second.angle);
     const vy = Math.sin(nearest.angle) + Math.sin(second.angle);
@@ -967,7 +1023,6 @@ export function ToolPlayground(): JSX.Element {
         name: entry.build?.done ? ELEMENT_NAMES[entry.build.kind] : undefined,
       }));
       syncEditorPanels(doc, named, selectedId, SHAPE_FILL);
-
     };
     apply();
     const frame = embedFrame();
@@ -998,7 +1053,10 @@ export function ToolPlayground(): JSX.Element {
 
   const surfaceBounds = () => boundsOf(surfaceRef.current);
 
-  const localPointIn = (element: HTMLElement | null, event: ReactPointerEvent) => {
+  const localPointIn = (
+    element: HTMLElement | null,
+    event: ReactPointerEvent,
+  ) => {
     const bounds = boundsOf(element);
     if (!bounds) return null;
     return {
@@ -1040,10 +1098,9 @@ export function ToolPlayground(): JSX.Element {
       kind = gesture.cursor;
     } else {
       const target = event.target as HTMLElement;
-      const handle = target.closest?.('[data-handle]')?.getAttribute('data-handle') as
-        | HandleId
-        | null
-        | undefined;
+      const handle = target
+        .closest?.('[data-handle]')
+        ?.getAttribute('data-handle') as HandleId | null | undefined;
       if (handle) kind = RESIZE_CURSOR_BY_HANDLE[handle];
       else if (target.closest?.('[data-playground-rect]')) kind = 'move';
     }
@@ -1064,7 +1121,8 @@ export function ToolPlayground(): JSX.Element {
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const now = Date.now();
-    if (reduceMotion || now - lastBurstAtRef.current < BURST_COOLDOWN_MS) return;
+    if (reduceMotion || now - lastBurstAtRef.current < BURST_COOLDOWN_MS)
+      return;
     lastBurstAtRef.current = now;
     const point = localPointIn(boundaryRef.current, event);
     if (!point) return;
@@ -1128,7 +1186,13 @@ export function ToolPlayground(): JSX.Element {
   };
 
   /** px box → the fractional fields every commit writes. */
-  const rectFields = (x: number, y: number, w: number, h: number, bounds: DOMRect) => ({
+  const rectFields = (
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    bounds: DOMRect,
+  ) => ({
     x: x / bounds.width,
     y: y / bounds.height,
     w: w / bounds.width,
@@ -1139,7 +1203,13 @@ export function ToolPlayground(): JSX.Element {
     labelH: Math.round(h),
   });
 
-  const addRect = (x: number, y: number, w: number, h: number, bounds: DOMRect) => {
+  const addRect = (
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    bounds: DOMRect,
+  ) => {
     const id = nextRectIdRef.current++;
     setRects((list) => [...list, { id, ...rectFields(x, y, w, h, bounds) }]);
     setSelectedId(id);
@@ -1155,7 +1225,9 @@ export function ToolPlayground(): JSX.Element {
   const patchBuild = (id: number, up: (build: BuildState) => BuildState) => {
     setRects((list) =>
       list.map((entry) =>
-        entry.id === id && entry.build ? { ...entry, build: up(entry.build) } : entry,
+        entry.id === id && entry.build
+          ? { ...entry, build: up(entry.build) }
+          : entry,
       ),
     );
   };
@@ -1172,7 +1244,9 @@ export function ToolPlayground(): JSX.Element {
   const runAgentJob = (job: AgentJob): (() => void) => {
     const removeJob = () => {
       jobCancelsRef.current.delete(job.rectId);
-      setAgentJobs((list) => list.filter((entry) => entry.rectId !== job.rectId));
+      setAgentJobs((list) =>
+        list.filter((entry) => entry.rectId !== job.rectId),
+      );
     };
     const cursorAt = (index: number) =>
       agentNodesRef.current.get(`${job.rectId}:${index}`);
@@ -1188,7 +1262,13 @@ export function ToolPlayground(): JSX.Element {
       if (needsResize && surface) {
         patchRect(
           job.rectId,
-          rectFields(job.final.x, job.final.y, job.final.w, job.final.h, surface),
+          rectFields(
+            job.final.x,
+            job.final.y,
+            job.final.w,
+            job.final.h,
+            surface,
+          ),
         );
       }
     };
@@ -1223,7 +1303,10 @@ export function ToolPlayground(): JSX.Element {
       frames: Keyframe[],
       options: KeyframeAnimationOptions,
     ) => {
-      const animation = target.animate(frames, { fill: 'forwards', ...options });
+      const animation = target.animate(frames, {
+        fill: 'forwards',
+        ...options,
+      });
       animations.push(animation);
       return animation;
     };
@@ -1264,11 +1347,10 @@ export function ToolPlayground(): JSX.Element {
           ),
         );
       }
-      play(
-        node,
-        [{ transform: at(bx + bw, by + bh) }],
-        { duration: geomSteps * geomStepMs, easing: 'ease-out' },
-      );
+      play(node, [{ transform: at(bx + bw, by + bh) }], {
+        duration: geomSteps * geomStepMs,
+        easing: 'ease-out',
+      });
     };
 
     // One STOP on a cursor's tour: fly there, click, run the edit; `holdMs`
@@ -1291,11 +1373,17 @@ export function ToolPlayground(): JSX.Element {
     const radiusEnd = radiusTarget(job.kind, job.final.w, job.final.h);
     const radiusSteps = 12;
     const radiusStepMs = 55;
-    const runRadiusRamp = (node: HTMLDivElement, from: { x: number; y: number }) => {
+    const runRadiusRamp = (
+      node: HTMLDivElement,
+      from: { x: number; y: number },
+    ) => {
       for (let step = 1; step <= radiusSteps; step += 1) {
         const eased = 1 - Math.pow(1 - step / radiusSteps, 2);
         later(step * radiusStepMs, () =>
-          patchBuild(job.rectId, (b) => ({ ...b, radius: Math.round(radiusEnd * eased) })),
+          patchBuild(job.rectId, (b) => ({
+            ...b,
+            radius: Math.round(radiusEnd * eased),
+          })),
         );
       }
       const pull = Math.min(radiusEnd * 0.8, 26);
@@ -1310,10 +1398,15 @@ export function ToolPlayground(): JSX.Element {
     };
 
     const setParts = (parts: number) =>
-      patchBuild(job.rectId, (b) => ({ ...b, parts: Math.max(b.parts, parts) }));
+      patchBuild(job.rectId, (b) => ({
+        ...b,
+        parts: Math.max(b.parts, parts),
+      }));
     const typeAll = () => {
       for (let n = 1; n <= text.length; n += 1) {
-        later(n * typeMs, () => patchBuild(job.rectId, (b) => ({ ...b, typed: n })));
+        later(n * typeMs, () =>
+          patchBuild(job.rectId, (b) => ({ ...b, typed: n })),
+        );
       }
     };
 
@@ -1339,12 +1432,24 @@ export function ToolPlayground(): JSX.Element {
                 },
                 holdMs: text.length * typeMs + 200,
               },
-              { target: { x: bx + bw * 0.16, y: by + bh * 0.58 }, run: () => setParts(2), holdMs: 140 },
-              { target: { x: bx + bw * 0.16, y: by + bh * 0.76 }, run: () => setParts(3), holdMs: 160 },
+              {
+                target: { x: bx + bw * 0.16, y: by + bh * 0.58 },
+                run: () => setParts(2),
+                holdMs: 140,
+              },
+              {
+                target: { x: bx + bw * 0.16, y: by + bh * 0.76 },
+                run: () => setParts(3),
+                holdMs: 160,
+              },
             ]
           : [
               // A media card: image block, typed title, description.
-              { target: { x: bx + bw * 0.5, y: by + bh * 0.35 }, run: () => setParts(1), holdMs: 160 },
+              {
+                target: { x: bx + bw * 0.5, y: by + bh * 0.35 },
+                run: () => setParts(1),
+                holdMs: 160,
+              },
               {
                 target: { x: bx + bw * 0.14, y: by + bh * 0.78 },
                 run: () => {
@@ -1353,7 +1458,11 @@ export function ToolPlayground(): JSX.Element {
                 },
                 holdMs: text.length * typeMs + 200,
               },
-              { target: { x: bx + bw * 0.14, y: by + bh * 0.92 }, run: () => setParts(3), holdMs: 160 },
+              {
+                target: { x: bx + bw * 0.14, y: by + bh * 0.92 },
+                run: () => setParts(3),
+                holdMs: 160,
+              },
             ]
         : job.kind === 'heading'
           ? [typedStop(0.06, 0.55)]
@@ -1413,7 +1522,8 @@ export function ToolPlayground(): JSX.Element {
     ];
     // Later cursors wait out the sizing drag, so they click a box that has
     // already reached its shape.
-    const afterResize = needsResize && surface ? geomSteps * geomStepMs + 780 : 0;
+    const afterResize =
+      needsResize && surface ? geomSteps * geomStepMs + 780 : 0;
     // No corner cursor where there is nothing to round (a heading is text).
     if (radiusEnd > 0) {
       scripts.push({
@@ -1438,14 +1548,19 @@ export function ToolPlayground(): JSX.Element {
     let pendingEdits = scripts.reduce((sum, s) => sum + s.stops.length, 0);
     const editApplied = () => {
       pendingEdits -= 1;
-      if (pendingEdits === 0) patchBuild(job.rectId, (b) => ({ ...b, done: true }));
+      if (pendingEdits === 0)
+        patchBuild(job.rectId, (b) => ({ ...b, done: true }));
     };
     scripts.forEach((script, index) => {
       const node = cursorAt(index);
       const press = pressAt(index);
       if (!node) return;
       node.style.opacity = '1';
-      const visit = (stopIndex: number, from: { x: number; y: number }, delay: number) => {
+      const visit = (
+        stopIndex: number,
+        from: { x: number; y: number },
+        delay: number,
+      ) => {
         const stop = script.stops[stopIndex];
         if (!stop) {
           // Single-keyframe: the flight starts from wherever the cursor
@@ -1547,7 +1662,9 @@ export function ToolPlayground(): JSX.Element {
     }
 
     const target = event.target as HTMLElement;
-    const rectElement = target.closest?.('[data-playground-rect]') as HTMLElement | null;
+    const rectElement = target.closest?.(
+      '[data-playground-rect]',
+    ) as HTMLElement | null;
 
     if (rectElement) {
       const id = Number(rectElement.dataset.rectId);
@@ -1559,10 +1676,9 @@ export function ToolPlayground(): JSX.Element {
           w: hit.w * bounds.width,
           h: hit.h * bounds.height,
         };
-        const handle = target.closest?.('[data-handle]')?.getAttribute('data-handle') as
-          | HandleId
-          | null
-          | undefined;
+        const handle = target
+          .closest?.('[data-handle]')
+          ?.getAttribute('data-handle') as HandleId | null | undefined;
         if (handle) {
           // Resize about the opposite corner/edge.
           const anchorX = handle.includes('w') ? px.x + px.w : px.x;
@@ -1688,7 +1804,15 @@ export function ToolPlayground(): JSX.Element {
     const spec = pool[variantIndex % pool.length]!;
     variantCursorRef.current[kind] = variantIndex + 1;
     patchRect(id, {
-      build: { kind, spec, fill: false, radius: 0, parts: 0, typed: 0, done: false },
+      build: {
+        kind,
+        spec,
+        fill: false,
+        radius: 0,
+        parts: 0,
+        typed: 0,
+        done: false,
+      },
     });
     const windowBox = boundsOf(boundaryRef.current);
     setAgentJobs((list) => [
@@ -1708,13 +1832,13 @@ export function ToolPlayground(): JSX.Element {
   const selectionChrome = (
     <>
       <span
-        aria-hidden="true"
-        className="pointer-events-none absolute -inset-px border"
+        aria-hidden='true'
+        className='pointer-events-none absolute -inset-px border'
         style={{ borderColor: SELECTION }}
       />
       {HANDLES.map((handle) => (
         <span
-          aria-hidden="true"
+          aria-hidden='true'
           className={`absolute ${handle.className} size-2 rounded-[2px] border bg-white`}
           data-handle={handle.id}
           key={handle.id}
@@ -1727,8 +1851,8 @@ export function ToolPlayground(): JSX.Element {
   /** Plain blue size readout above the top-right corner, like the product. */
   const sizeBadge = (label: string, ref?: React.Ref<HTMLSpanElement>) => (
     <span
-      aria-hidden="true"
-      className="pointer-events-none absolute -top-5 right-0 text-[12px] leading-none font-semibold whitespace-nowrap"
+      aria-hidden='true'
+      className='pointer-events-none absolute -top-5 right-0 text-[12px] leading-none font-semibold whitespace-nowrap'
       ref={ref}
       style={{ color: SELECTION }}
     >
@@ -1745,199 +1869,211 @@ export function ToolPlayground(): JSX.Element {
 
   return (
     <>
-    {/* The TOOL's boundary — the pictured window. Crossing it sprays the
+      {/* The TOOL's boundary — the pictured window. Crossing it sprays the
         particles and hands the pointer to the tool's cursor for the WHOLE
         window (chrome included); the drawable canvas is a child, so
         chrome→canvas moves never re-fire enter/leave. */}
-    <div
-      aria-hidden="true"
-      className="absolute z-[3] [cursor:none]"
-      data-tool-playground=""
-      onPointerEnter={handleToolEnter}
-      onPointerLeave={handleToolLeave}
-      onPointerMove={moveCursor}
-      ref={boundaryRef}
-      style={windowInsetStyle}
-    >
-    <div
-      className="absolute touch-none overflow-hidden select-none"
-      data-playground-canvas=""
-      onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUp}
-      ref={surfaceRef}
-      style={{
-        left: CANVAS_INSET_WITHIN_WINDOW.left,
-        top: CANVAS_INSET_WITHIN_WINDOW.top,
-        right: CANVAS_INSET_WITHIN_WINDOW.right,
-        bottom: CANVAS_INSET_WITHIN_WINDOW.bottom,
-        backgroundColor: CANVAS_BG,
-        /* The snapshot's work surface rounds at 12px of its 1200px design
+      <div
+        aria-hidden='true'
+        className='absolute z-[3] [cursor:none]'
+        data-tool-playground=''
+        onPointerEnter={handleToolEnter}
+        onPointerLeave={handleToolLeave}
+        onPointerMove={moveCursor}
+        ref={boundaryRef}
+        style={windowInsetStyle}
+      >
+        <div
+          className='absolute touch-none overflow-hidden select-none'
+          data-playground-canvas=''
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          ref={surfaceRef}
+          style={{
+            left: CANVAS_INSET_WITHIN_WINDOW.left,
+            top: CANVAS_INSET_WITHIN_WINDOW.top,
+            right: CANVAS_INSET_WITHIN_WINDOW.right,
+            bottom: CANVAS_INSET_WITHIN_WINDOW.bottom,
+            backgroundColor: CANVAS_BG,
+            /* The snapshot's work surface rounds at 12px of its 1200px design
            width — the figure's measured `--embed-scale` (width ÷ 1200)
            carries that into screen px on every browser. */
-        borderRadius: 'calc(var(--embed-scale, 1) * 12px)',
-      }}
-    >
-      {/* The empty-canvas watermark, exactly as the product draws it — only
+            borderRadius: 'calc(var(--embed-scale, 1) * 12px)',
+          }}
+        >
+          {/* The empty-canvas watermark, exactly as the product draws it — only
           while the canvas IS empty; the first rect replaces it as content. */}
-      {rects.length === 0 ? (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 flex items-center justify-center"
-          style={{
-            color: WATERMARK_COLOR,
-            filter:
-              'drop-shadow(-1px -1px 1.5px rgba(255,255,255,0.92)) drop-shadow(1.5px 2px 2.5px rgba(31,36,48,0.055))',
-          }}
-        >
-          <CrystalMark className="h-auto w-[17%]" solid />
-        </div>
-      ) : null}
-      {rects.map((entry) => (
-        <div
-          // The transitions ARE the agent's edits landing: the fill edit
-          // recolors in place, the radius edit rounds in place.
-          className="absolute transition-[background-color,border-radius,box-shadow] duration-300"
-          data-playground-rect=""
-          data-rect-id={entry.id}
-          key={entry.id}
-          style={{
-            left: `${entry.x * 100}%`,
-            top: `${entry.y * 100}%`,
-            width: `${entry.w * 100}%`,
-            height: `${entry.h * 100}%`,
-            ...buildStyle(entry.build),
-          }}
-        >
-          {entry.build ? (
+          {rects.length === 0 ? (
             <div
-              className="absolute inset-0 overflow-hidden"
-              data-playground-element={entry.build.kind}
-              style={{ borderRadius: 'inherit' }}
+              aria-hidden='true'
+              className='pointer-events-none absolute inset-0 flex items-center justify-center'
+              style={{
+                color: WATERMARK_COLOR,
+                filter:
+                  'drop-shadow(-1px -1px 1.5px rgba(255,255,255,0.92)) drop-shadow(1.5px 2px 2.5px rgba(31,36,48,0.055))',
+              }}
             >
-              <BuildContent build={entry.build} h={entry.labelH} w={entry.labelW} />
+              <CrystalMark className='h-auto w-[17%]' solid />
             </div>
           ) : null}
-          {entry.id === selectedId ? (
-            <>
-              {selectionChrome}
-              {sizeBadge(`${entry.labelW} × ${entry.labelH}`)}
-            </>
-          ) : null}
-        </div>
-      ))}
+          {rects.map((entry) => (
+            <div
+              // The transitions ARE the agent's edits landing: the fill edit
+              // recolors in place, the radius edit rounds in place.
+              className='absolute transition-[background-color,border-radius,box-shadow] duration-300'
+              data-playground-rect=''
+              data-rect-id={entry.id}
+              key={entry.id}
+              style={{
+                left: `${entry.x * 100}%`,
+                top: `${entry.y * 100}%`,
+                width: `${entry.w * 100}%`,
+                height: `${entry.h * 100}%`,
+                ...buildStyle(entry.build),
+              }}
+            >
+              {entry.build ? (
+                <div
+                  className='absolute inset-0 overflow-hidden'
+                  data-playground-element={entry.build.kind}
+                  style={{ borderRadius: 'inherit' }}
+                >
+                  <BuildContent
+                    build={entry.build}
+                    h={entry.labelH}
+                    w={entry.labelW}
+                  />
+                </div>
+              ) : null}
+              {entry.id === selectedId ? (
+                <>
+                  {selectionChrome}
+                  {sizeBadge(`${entry.labelW} × ${entry.labelH}`)}
+                </>
+              ) : null}
+            </div>
+          ))}
 
-      {/* The live rect while a new one is being drawn — driven
+          {/* The live rect while a new one is being drawn — driven
           imperatively so a drag never re-renders the tree per pointer move. */}
-      <div
-        className="absolute hidden"
-        data-playground-draft=""
-        ref={draftRef}
-        style={{ backgroundColor: SHAPE_FILL }}
-      >
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute -inset-px border"
-          style={{ borderColor: SELECTION }}
-        />
-        {sizeBadge('', draftBadgeRef)}
+          <div
+            className='absolute hidden'
+            data-playground-draft=''
+            ref={draftRef}
+            style={{ backgroundColor: SHAPE_FILL }}
+          >
+            <span
+              aria-hidden='true'
+              className='pointer-events-none absolute -inset-px border'
+              style={{ borderColor: SELECTION }}
+            />
+            {sizeBadge('', draftBadgeRef)}
+          </div>
+        </div>
       </div>
-    </div>
-    </div>
 
-    {/* The tool cursor (iconoir cursor-pointer, solid) — its own topmost
+      {/* The tool cursor (iconoir cursor-pointer, solid) — its own topmost
         layer, so it never dips under the floating panels. Coordinates come
         from the WINDOW's box, which shares this layer's insets — the cursor
         covers the whole pictured editor, not just the canvas. */}
-    <div
-      aria-hidden="true"
-      className="pointer-events-none absolute z-[5]"
-      style={windowInsetStyle}
-    >
-      {/* The SWARMS' cursors — one crew per running job, under the user's
+      <div
+        aria-hidden='true'
+        className='pointer-events-none absolute z-[5]'
+        style={windowInsetStyle}
+      >
+        {/* The SWARMS' cursors — one crew per running job, under the user's
           own cursor, each animated imperatively (WAAPI) through its flight;
           the inner ref carries the click dip so the two transforms never
           fight over one element. */}
-      {agentJobs.flatMap((job) =>
-        [0, 1, 2].map((index) => {
-          const slot = `${job.rectId}:${index}`;
-          return (
-            <div
-              className="pointer-events-none absolute top-0 left-0 opacity-0 will-change-transform"
-              data-playground-agent={slot}
-              key={slot}
-              ref={(el) => {
-                if (el) agentNodesRef.current.set(slot, el);
-                else agentNodesRef.current.delete(slot);
-              }}
-            >
+        {agentJobs.flatMap((job) =>
+          [0, 1, 2].map((index) => {
+            const slot = `${job.rectId}:${index}`;
+            return (
               <div
+                className='pointer-events-none absolute top-0 left-0 opacity-0 will-change-transform'
+                data-playground-agent={slot}
+                key={slot}
                 ref={(el) => {
-                  if (el) agentPressRef.current.set(slot, el);
-                  else agentPressRef.current.delete(slot);
+                  if (el) agentNodesRef.current.set(slot, el);
+                  else agentNodesRef.current.delete(slot);
                 }}
               >
-                <AgentGlyph />
+                <div
+                  ref={(el) => {
+                    if (el) agentPressRef.current.set(slot, el);
+                    else agentPressRef.current.delete(slot);
+                  }}
+                >
+                  <AgentGlyph />
+                </div>
               </div>
-            </div>
-          );
-        }),
-      )}
-      <div
-        className="pointer-events-none absolute top-0 left-0 opacity-0"
-        data-cursor-kind={cursorKind}
-        data-playground-cursor=""
-        ref={cursorRef}
-      >
-        {cursorKind === 'default' ? (
-          // The tool arrow; tip on the pointer.
-          <GradientGlyph hotspot={{ x: 5, y: 2 }} live={cursorLive} shape="arrow" />
-        ) : cursorKind === 'move' ? (
-          // Four-way move glyph, centred on the pointer.
-          <GradientGlyph hotspot={{ x: 11, y: 11 }} live={cursorLive} shape="move" />
-        ) : (
-          // Double-ended resize arrow, turned to its handle's direction.
-          <GradientGlyph
-            hotspot={{ x: 11, y: 11 }}
-            live={cursorLive}
-            rotation={RESIZE_CURSOR_ROTATION[cursorKind]}
-            shape="resize"
-          />
+            );
+          }),
         )}
+        <div
+          className='pointer-events-none absolute top-0 left-0 opacity-0'
+          data-cursor-kind={cursorKind}
+          data-playground-cursor=''
+          ref={cursorRef}
+        >
+          {cursorKind === 'default' ? (
+            // The tool arrow; tip on the pointer.
+            <GradientGlyph
+              hotspot={{ x: 5, y: 2 }}
+              live={cursorLive}
+              shape='arrow'
+            />
+          ) : cursorKind === 'move' ? (
+            // Four-way move glyph, centred on the pointer.
+            <GradientGlyph
+              hotspot={{ x: 11, y: 11 }}
+              live={cursorLive}
+              shape='move'
+            />
+          ) : (
+            // Double-ended resize arrow, turned to its handle's direction.
+            <GradientGlyph
+              hotspot={{ x: 11, y: 11 }}
+              live={cursorLive}
+              rotation={RESIZE_CURSOR_ROTATION[cursorKind]}
+              shape='resize'
+            />
+          )}
+        </div>
       </div>
-    </div>
 
-    {/* Entry-burst particles sit UNDER the screenshot (negative z inside the
+      {/* Entry-burst particles sit UNDER the screenshot (negative z inside the
         figure's stacking context), so the spray peeks out from behind the
         tool's edge instead of drawing over the window. */}
-    <div
-      aria-hidden="true"
-      className="pointer-events-none absolute -z-10"
-      data-playground-particles=""
-      style={windowInsetStyle}
-    >
-      {bursts.flatMap((burst) =>
-        burst.particles.map((particle, index) => (
-          <span
-            className="absolute rounded-full"
-            data-playground-particle=""
-            key={`${burst.id}:${index}`}
-            style={
-              {
-                left: `${burst.x}px`,
-                top: `${burst.y}px`,
-                width: `${particle.size}px`,
-                height: `${particle.size}px`,
-                backgroundColor: particle.color,
-                '--particle-x': `${particle.dx}px`,
-                '--particle-y': `${particle.dy}px`,
-                animation: `playground-particle ${particle.durationMs}ms cubic-bezier(0.15, 0.65, 0.3, 1) ${particle.delayMs}ms both`,
-              } as CSSProperties
-            }
-          />
-        )),
-      )}
-    </div>
+      <div
+        aria-hidden='true'
+        className='pointer-events-none absolute -z-10'
+        data-playground-particles=''
+        style={windowInsetStyle}
+      >
+        {bursts.flatMap((burst) =>
+          burst.particles.map((particle, index) => (
+            <span
+              className='absolute rounded-full'
+              data-playground-particle=''
+              key={`${burst.id}:${index}`}
+              style={
+                {
+                  left: `${burst.x}px`,
+                  top: `${burst.y}px`,
+                  width: `${particle.size}px`,
+                  height: `${particle.size}px`,
+                  backgroundColor: particle.color,
+                  '--particle-x': `${particle.dx}px`,
+                  '--particle-y': `${particle.dy}px`,
+                  animation: `playground-particle ${particle.durationMs}ms cubic-bezier(0.15, 0.65, 0.3, 1) ${particle.delayMs}ms both`,
+                } as CSSProperties
+              }
+            />
+          )),
+        )}
+      </div>
     </>
   );
 }

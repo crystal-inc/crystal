@@ -3,17 +3,22 @@ import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { runCheck, type CheckIO } from '../../src/cli/main';
 
-const fixture = fileURLToPath(new URL('./fixtures/samplePlugin.ts', import.meta.url));
+const fixture = fileURLToPath(
+  new URL('./fixtures/samplePlugin.ts', import.meta.url),
+);
 
 function io(): { io: CheckIO; out: string[]; json: Record<string, unknown> } {
   const out: string[] = [];
   const json: Record<string, unknown> = {};
   return {
-    out, json,
+    out,
+    json,
     io: {
       readFile: (p) => readFileSync(p, 'utf8'),
       write: (l) => out.push(l),
-      writeJson: (p, d) => { json[p] = d; },
+      writeJson: (p, d) => {
+        json[p] = d;
+      },
     },
   };
 }

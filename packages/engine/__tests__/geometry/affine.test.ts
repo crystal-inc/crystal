@@ -1,9 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
-import { createStandaloneSceneGraph } from "../../src/testing";
-import { createNode } from "../../src/nodes";
-import type { BaseNode } from "../../src/nodes";
-import type { SceneGraphLike } from "../../src/scene";
-import type { Bounds } from "../../src/geometry";
+import { describe, expect, it, vi } from 'vitest';
+import { createStandaloneSceneGraph } from '../../src/testing';
+import { createNode } from '../../src/nodes';
+import type { BaseNode } from '../../src/nodes';
+import type { SceneGraphLike } from '../../src/scene';
+import type { Bounds } from '../../src/geometry';
 import {
   IDENTITY_AFFINE,
   concatAffine,
@@ -18,7 +18,7 @@ import {
   translateAffine,
   wrapSignedDegrees,
   type Affine2D,
-} from "../../src/geometry/affine";
+} from '../../src/geometry/affine';
 
 /**
  * Test-local world AABB: map the node's four local corners
@@ -51,39 +51,39 @@ function graphWithNodes(nodes: readonly BaseNode[]): SceneGraphLike {
   return {
     getNode: (id: string) => byId.get(id),
     getAncestors: () => {
-      throw new Error("nodeWorldAffine must own parent traversal");
+      throw new Error('nodeWorldAffine must own parent traversal');
     },
   } as unknown as SceneGraphLike;
 }
 
-describe("canonical affine geometry", () => {
-  it.each([
-    "a",
-    "b",
-    "c",
-    "d",
-    "tx",
-    "ty",
-  ] as const)("rejects an affine whose %s cell is non-finite", (field) => {
-    expect(isFiniteAffine({
-      ...IDENTITY_AFFINE,
-      [field]: Number.NEGATIVE_INFINITY,
-    })).toBe(false);
+describe('canonical affine geometry', () => {
+  it.each(['a', 'b', 'c', 'd', 'tx', 'ty'] as const)(
+    'rejects an affine whose %s cell is non-finite',
+    (field) => {
+      expect(
+        isFiniteAffine({
+          ...IDENTITY_AFFINE,
+          [field]: Number.NEGATIVE_INFINITY,
+        }),
+      ).toBe(false);
+    },
+  );
+
+  it('accepts every finite affine cell', () => {
+    expect(
+      isFiniteAffine({
+        a: Number.MAX_VALUE,
+        b: -Number.MAX_VALUE,
+        c: 0,
+        d: -0,
+        tx: Number.MIN_VALUE,
+        ty: -Number.MIN_VALUE,
+      }),
+    ).toBe(true);
   });
 
-  it("accepts every finite affine cell", () => {
-    expect(isFiniteAffine({
-      a: Number.MAX_VALUE,
-      b: -Number.MAX_VALUE,
-      c: 0,
-      d: -0,
-      tx: Number.MIN_VALUE,
-      ty: -Number.MIN_VALUE,
-    })).toBe(true);
-  });
-
-  it("matches render-core D10 local affine order", () => {
-    const node = createNode("rect", {
+  it('matches render-core D10 local affine order', () => {
+    const node = createNode('rect', {
       transform: {
         x: 10,
         y: 20,
@@ -103,12 +103,12 @@ describe("canonical affine geometry", () => {
     });
   });
 
-  it("rotates a child position through its parent matrix", () => {
+  it('rotates a child position through its parent matrix', () => {
     const graph = createStandaloneSceneGraph();
-    const parent = createNode("frame", {
+    const parent = createNode('frame', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 90 },
     });
-    const child = createNode("rect", {
+    const child = createNode('rect', {
       transform: { x: 150, y: 0, width: 80, height: 20, rotation: 0 },
     });
     graph.addNode(parent);
@@ -122,18 +122,22 @@ describe("canonical affine geometry", () => {
     });
   });
 
-  it("throws a descriptive invariant error for cyclic parent links", () => {
-    const firstNode = createNode("frame", { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
-    const secondNode = createNode("frame", { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+  it('throws a descriptive invariant error for cyclic parent links', () => {
+    const firstNode = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    const secondNode = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     const first = {
       ...firstNode,
-      id: "first",
-      parentId: "second",
+      id: 'first',
+      parentId: 'second',
     };
     const second = {
       ...secondNode,
-      id: "second",
-      parentId: "first",
+      id: 'second',
+      parentId: 'first',
     };
     const graph = graphWithNodes([first, second]);
 
@@ -142,26 +146,26 @@ describe("canonical affine geometry", () => {
     );
   });
 
-  it("composes a deep parent chain in intrinsic root-to-child order", () => {
+  it('composes a deep parent chain in intrinsic root-to-child order', () => {
     const grandparent = {
-      ...createNode("frame", {
+      ...createNode('frame', {
         transform: { x: 0, y: 0, width: 100, height: 100, rotation: 90 },
       }),
-      id: "grandparent",
+      id: 'grandparent',
       parentId: null,
     };
     const parent = {
-      ...createNode("frame", {
+      ...createNode('frame', {
         transform: { x: 20, y: 0, width: 40, height: 40, rotation: 0 },
       }),
-      id: "parent",
+      id: 'parent',
       parentId: grandparent.id,
     };
     const child = {
-      ...createNode("rect", {
+      ...createNode('rect', {
         transform: { x: 10, y: 0, width: 10, height: 20, rotation: 0 },
       }),
-      id: "child",
+      id: 'child',
       parentId: parent.id,
     };
     const byId = new Map(
@@ -182,7 +186,7 @@ describe("canonical affine geometry", () => {
     });
   });
 
-  it("freezes the shared identity matrix at runtime and types its fields as readonly", () => {
+  it('freezes the shared identity matrix at runtime and types its fields as readonly', () => {
     const invalidMutation = (value: Affine2D): void => {
       // @ts-expect-error Affine matrices are immutable values.
       value.a = 2;
@@ -202,12 +206,16 @@ describe("canonical affine geometry", () => {
     });
   });
 
-  it("builds a translation with no linear part", () => {
-    expect(translateAffine(7, -3)).toEqual({ ...IDENTITY_AFFINE, tx: 7, ty: -3 });
+  it('builds a translation with no linear part', () => {
+    expect(translateAffine(7, -3)).toEqual({
+      ...IDENTITY_AFFINE,
+      tx: 7,
+      ty: -3,
+    });
   });
 
-  it("maps a world translation vector back through a rotated parent affine", () => {
-    const parent = createNode("frame", {
+  it('maps a world translation vector back through a rotated parent affine', () => {
+    const parent = createNode('frame', {
       transform: {
         x: 125,
         y: -40,
@@ -220,10 +228,7 @@ describe("canonical affine geometry", () => {
     const parentAffine = nodeLocalAffine(parent);
     const worldDelta = { x: 91.25, y: -47.75 };
 
-    const localDelta = mapAffineVector(
-      invertAffine(parentAffine),
-      worldDelta,
-    );
+    const localDelta = mapAffineVector(invertAffine(parentAffine), worldDelta);
 
     const roundTrip = mapAffineVector(parentAffine, localDelta);
     expect(roundTrip.x).toBeCloseTo(worldDelta.x, 12);
@@ -231,18 +236,18 @@ describe("canonical affine geometry", () => {
   });
 });
 
-describe("rotationAffine", () => {
+describe('rotationAffine', () => {
   // A zero-size local box rotates about its origin, as a pure rotation must.
   const localRotation = (rotation: number) =>
     transformAffine({ x: 0, y: 0, width: 0, height: 0, rotation });
 
-  it("is the exact identity at zero in both rotation entry points", () => {
+  it('is the exact identity at zero in both rotation entry points', () => {
     const matrix = rotationAffine(0);
     expect(matrix).toEqual(IDENTITY_AFFINE);
     expect(matrix).toEqual(localRotation(0));
   });
 
-  it("turns positive CLOCKWISE on a y-down canvas", () => {
+  it('turns positive CLOCKWISE on a y-down canvas', () => {
     const matrix = rotationAffine(90);
     // A quarter turn sends the X axis onto the Y axis.
     expect(mapAffinePoint(matrix, { x: 1, y: 0 })).toEqual({ x: 0, y: 1 });
@@ -250,7 +255,7 @@ describe("rotationAffine", () => {
     expect(matrix).toEqual(localRotation(90));
   });
 
-  it("never carries a translation", () => {
+  it('never carries a translation', () => {
     for (const degrees of [-180, -37, 360]) {
       expect(rotationAffine(degrees), String(degrees)).toMatchObject({
         tx: 0,
@@ -260,7 +265,7 @@ describe("rotationAffine", () => {
   });
 
   it.each([15, 30, 37, 45, 180, -30, -90, 137.5, 359.5])(
-    "agrees with transformAffine bit for bit at %s degrees",
+    'agrees with transformAffine bit for bit at %s degrees',
     (degrees) => {
       const matrix = rotationAffine(degrees);
       // The gesture and renderer must see the same exact matrix.
@@ -285,47 +290,93 @@ describe('wrapSignedDegrees', () => {
   });
 });
 
-describe("local matrices during scene edits", () => {
-  it("matches all three normalized compositions at floating-point boundaries", () => {
+describe('local matrices during scene edits', () => {
+  it('matches all three normalized compositions at floating-point boundaries', () => {
     for (const width of [0, 1e-12, 6.5, 1e16, Number.MAX_VALUE, Infinity]) {
-      for (const x of [-width / 2, -1e-13, -0, 1e-12, 1 / 3, Number.MAX_VALUE]) {
+      for (const x of [
+        -width / 2,
+        -1e-13,
+        -0,
+        1e-12,
+        1 / 3,
+        Number.MAX_VALUE,
+      ]) {
         for (const flipHorizontal of [false, true]) {
           const height = 1.125;
           const y = -0.5625 + x;
           const flip = { ...IDENTITY_AFFINE, a: flipHorizontal ? -1 : 1 };
-          const expected = concatAffine(concatAffine(concatAffine(
-            translateAffine(x + width / 2, y + height / 2), IDENTITY_AFFINE,
-          ), flip), translateAffine(-width / 2, -height / 2));
-          expect(transformAffine({ x, y, width, height, rotation: 0, flipHorizontal })).toStrictEqual(expected);
+          const expected = concatAffine(
+            concatAffine(
+              concatAffine(
+                translateAffine(x + width / 2, y + height / 2),
+                IDENTITY_AFFINE,
+              ),
+              flip,
+            ),
+            translateAffine(-width / 2, -height / 2),
+          );
+          expect(
+            transformAffine({
+              x,
+              y,
+              width,
+              height,
+              rotation: 0,
+              flipHorizontal,
+            }),
+          ).toStrictEqual(expected);
         }
       }
     }
   });
 
-  it("keeps the normalized matrix chain for rotated, sheared and invalid inputs", () => {
+  it('keeps the normalized matrix chain for rotated, sheared and invalid inputs', () => {
     for (const rotation of [-0, 1e-12, 90, 141.375, Infinity]) {
       for (const skew of [-12.75, 0, 44, NaN]) {
         for (const flipHorizontal of [false, true]) {
-          const angle = rotation * Math.PI / 180;
-          const shear = skew * Math.PI / 180;
-          const cos = Math.cos(angle), sin = Math.sin(angle);
+          const angle = (rotation * Math.PI) / 180;
+          const shear = (skew * Math.PI) / 180;
+          const cos = Math.cos(angle),
+            sin = Math.sin(angle);
           const basis = {
-            a: cos, b: sin, c: -sin * Math.cos(shear) + cos * Math.sin(shear),
-            d: cos * Math.cos(shear) + sin * Math.sin(shear), tx: 0, ty: 0,
+            a: cos,
+            b: sin,
+            c: -sin * Math.cos(shear) + cos * Math.sin(shear),
+            d: cos * Math.cos(shear) + sin * Math.sin(shear),
+            tx: 0,
+            ty: 0,
           };
           const flip = { ...IDENTITY_AFFINE, a: flipHorizontal ? -1 : 1 };
-          const frame = { x: 1e-13, y: -3, width: 9.25, height: 6, rotation, skew, flipHorizontal };
-          const expected = concatAffine(concatAffine(concatAffine(
-            translateAffine(frame.x + frame.width / 2, frame.y + frame.height / 2), basis,
-          ), flip), translateAffine(-frame.width / 2, -frame.height / 2));
+          const frame = {
+            x: 1e-13,
+            y: -3,
+            width: 9.25,
+            height: 6,
+            rotation,
+            skew,
+            flipHorizontal,
+          };
+          const expected = concatAffine(
+            concatAffine(
+              concatAffine(
+                translateAffine(
+                  frame.x + frame.width / 2,
+                  frame.y + frame.height / 2,
+                ),
+                basis,
+              ),
+              flip,
+            ),
+            translateAffine(-frame.width / 2, -frame.height / 2),
+          );
           expect(transformAffine(frame)).toStrictEqual(expected);
         }
       }
     }
   });
 
-  it("does not evaluate angles for axis-aligned cards and their children", () => {
-    const cos = vi.spyOn(Math, "cos");
+  it('does not evaluate angles for axis-aligned cards and their children', () => {
+    const cos = vi.spyOn(Math, 'cos');
     try {
       transformAffine({ x: 12.4, y: 20, width: 22, height: 45, rotation: 0 });
       expect(cos).not.toHaveBeenCalled();

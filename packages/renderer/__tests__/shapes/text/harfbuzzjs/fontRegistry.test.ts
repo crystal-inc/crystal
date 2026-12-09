@@ -575,8 +575,8 @@ describe('harfbuzzjs Font registry', () => {
       'Oversized render resource',
       new ArrayBuffer(NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes + 1),
     );
-    expect(() =>
-      getRegistered('Oversized render resource')!.resourceBytes,
+    expect(
+      () => getRegistered('Oversized render resource')!.resourceBytes,
     ).toThrow('exceed limit');
   });
 

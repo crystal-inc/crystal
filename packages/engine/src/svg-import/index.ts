@@ -4,4 +4,10 @@ export { attachTransientChildren } from './attachTransientChildren';
  *  already has path data (rather than a whole SVG document) needs this without
  *  going through `parseSvg`. */
 export { convertPathD } from './convertPath';
-export type { SkipKind, SkippedEntry, SkipReport, ParseSvgResult, ParseSvgOptions } from './types';
+export type {
+  SkipKind,
+  SkippedEntry,
+  SkipReport,
+  ParseSvgResult,
+  ParseSvgOptions,
+} from './types';

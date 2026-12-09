@@ -226,7 +226,6 @@ function setup(
   } = { select: ['r1'] },
   graph = createStandaloneSceneGraph(),
 ): Setup {
-
   if (opts.componentSet) {
     // A ComponentSet `cs` at the page root holding one variant `v1`, at a
     // non-zero origin so a copy left in the set's local space lands visibly wrong.
@@ -704,7 +703,10 @@ describe('NodeDragInteraction — drop-aware snap guides', () => {
     const s = setup({ withFrame: true, select: ['r1'] });
     s.graph.updateComponent('f1', 'transform', { skew: 25 });
     s.graph.moveNode('r1', 'f1');
-    const start = mapAffinePoint(nodeWorldAffine(s.graph, 'r1'), { x: 50, y: 50 });
+    const start = mapAffinePoint(nodeWorldAffine(s.graph, 'r1'), {
+      x: 50,
+      y: 50,
+    });
     const drag = startSession(s, 'r1', start);
 
     drag.sample(at(1010, 150));
@@ -724,7 +726,10 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
       {
         ...createNode('rect', {
           transform: { x: 45, y: 140, width: 22, height: 20 },
-          layoutChild: { ...DEFAULT_FLEX_ITEM_LAYOUT, participation: 'absolute' },
+          layoutChild: {
+            ...DEFAULT_FLEX_ITEM_LAYOUT,
+            participation: 'absolute',
+          },
         }),
         id: 'absolute',
       },
@@ -733,11 +738,15 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
     const drag = startSession(s, 'c1', { x: 50, y: 50 });
     drag.sample(at(92, 50));
     expect(s.localScene.getEffectiveChildIds('al').slice(0, 3)).toEqual([
-      'c1', 'c2', 'c3',
+      'c1',
+      'c2',
+      'c3',
     ]);
     drag.sample(at(94, 50));
     expect(s.localScene.getEffectiveChildIds('al').slice(0, 3)).toEqual([
-      'c2', 'c1', 'c3',
+      'c2',
+      'c1',
+      'c3',
     ]);
     drag.cancel('pointer-cancel');
   });
@@ -753,7 +762,9 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
       });
       const destination = createNode('frame', {
         transform: { width: 100, height: 100 },
-        children: { flexLayout: { ...DEFAULT_FLEX_LAYOUT, direction: 'vertical' } },
+        children: {
+          flexLayout: { ...DEFAULT_FLEX_LAYOUT, direction: 'vertical' },
+        },
       });
       expect(fitsAutoLayoutDrop(card, destination)).toBe(fits);
     },
@@ -764,62 +775,79 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
     { grab: 90, card: 'c1', delta: 1, step: 44, next: ['c2', 'c1', 'c3'] },
     { grab: 200, card: 'c2', delta: -1, step: 44, next: ['c2', 'c1', 'c3'] },
     { grab: 55, card: 'c1', delta: 1, step: 66, next: ['c2', 'c1', 'c3'] },
-    { grab: 10, card: 'c1', delta: 1, step: 44, next: ['c2', 'c1', 'c3'], vertical: true },
-    { grab: 50, card: 'c1', delta: 1, step: 44, next: ['c2', 'c1', 'c3'], wrap: true },
-  ])('reorders at 40% from grip $grab in direction $delta (Wrap=$wrap)', async ({
-    grab, card, delta, step, next, vertical, wrap,
-  }) => {
-    const { drag, graph, context, localScene, canvasRect } = setup({
-      autoLayout: true,
-      select: [card],
-    });
-    if (wrap) {
-      graph.updateComponent('al', 'transform', { width: 400 });
-      graph.updateComponent('al', 'children', {
-        flexLayout: {
-          ...graph.getNode('al')!.components.children!.flexLayout!,
-          wrap: true,
-        },
+    {
+      grab: 10,
+      card: 'c1',
+      delta: 1,
+      step: 44,
+      next: ['c2', 'c1', 'c3'],
+      vertical: true,
+    },
+    {
+      grab: 50,
+      card: 'c1',
+      delta: 1,
+      step: 44,
+      next: ['c2', 'c1', 'c3'],
+      wrap: true,
+    },
+  ])(
+    'reorders at 40% from grip $grab in direction $delta (Wrap=$wrap)',
+    async ({ grab, card, delta, step, next, vertical, wrap }) => {
+      const { drag, graph, context, localScene, canvasRect } = setup({
+        autoLayout: true,
+        select: [card],
       });
-    }
-    if (step === 66) {
-      graph.updateComponent('c2', 'transform', { width: 155 });
-      graph.updateComponent('c3', 'transform', { x: 275 });
-    }
-    if (vertical) {
-      graph.updateComponent('al', 'transform', { height: 400 });
-      graph.updateComponent('al', 'children', {
-        flexLayout: {
-          ...graph.getNode('al')!.components.children!.flexLayout!,
-          direction: 'vertical',
-        },
-      });
-      graph.updateComponent('c2', 'transform', { x: 0, y: 110 });
-      graph.updateComponent('c3', 'transform', { x: 0, y: 220 });
-    }
-    press(drag, card, vertical ? 50 : grab, vertical ? grab : 50);
-    const moveBy = (distance: number) => {
-      const position = grab + distance * delta;
-      const point = vertical ? { x: 50, y: position } : { x: position, y: 50 };
-      drag.onPointerMove(
-        pmove(point.x, point.y, { ctrlKey: true }),
-        point,
-        canvasRect,
-      );
-    };
-    const order = () => localScene.getEffectiveChildIds('al');
-    const original = ['c1', 'c2', 'c3'];
-    moveBy(step - 1);
-    expect(order()).toEqual(original);
-    moveBy(step + 1);
-    expect(order()).toEqual(next);
-    moveBy(step - 1);
-    expect(order()).toEqual(original);
-    moveBy(step + 1);
-    expect(readAutoLayoutInsertion(context)).toBeNull();
-    await drag.onPointerUp(pup());
-    expect(graph.getChildIds('al')).toEqual(next);
-  });
+      if (wrap) {
+        graph.updateComponent('al', 'transform', { width: 400 });
+        graph.updateComponent('al', 'children', {
+          flexLayout: {
+            ...graph.getNode('al')!.components.children!.flexLayout!,
+            wrap: true,
+          },
+        });
+      }
+      if (step === 66) {
+        graph.updateComponent('c2', 'transform', { width: 155 });
+        graph.updateComponent('c3', 'transform', { x: 275 });
+      }
+      if (vertical) {
+        graph.updateComponent('al', 'transform', { height: 400 });
+        graph.updateComponent('al', 'children', {
+          flexLayout: {
+            ...graph.getNode('al')!.components.children!.flexLayout!,
+            direction: 'vertical',
+          },
+        });
+        graph.updateComponent('c2', 'transform', { x: 0, y: 110 });
+        graph.updateComponent('c3', 'transform', { x: 0, y: 220 });
+      }
+      press(drag, card, vertical ? 50 : grab, vertical ? grab : 50);
+      const moveBy = (distance: number) => {
+        const position = grab + distance * delta;
+        const point = vertical
+          ? { x: 50, y: position }
+          : { x: position, y: 50 };
+        drag.onPointerMove(
+          pmove(point.x, point.y, { ctrlKey: true }),
+          point,
+          canvasRect,
+        );
+      };
+      const order = () => localScene.getEffectiveChildIds('al');
+      const original = ['c1', 'c2', 'c3'];
+      moveBy(step - 1);
+      expect(order()).toEqual(original);
+      moveBy(step + 1);
+      expect(order()).toEqual(next);
+      moveBy(step - 1);
+      expect(order()).toEqual(original);
+      moveBy(step + 1);
+      expect(readAutoLayoutInsertion(context)).toBeNull();
+      await drag.onPointerUp(pup());
+      expect(graph.getChildIds('al')).toEqual(next);
+    },
+  );
 
   it('uses the parent reorder over a neighboring frame even with the primary modifier', async () => {
     const { drag, graph, context, canvasRect } = setup({
@@ -857,7 +885,10 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
       {
         ...createNode('frame', {
           transform: { x: 420, width: 100, height: 100 },
-          layoutChild: { ...DEFAULT_FLEX_ITEM_LAYOUT, participation: 'absolute' },
+          layoutChild: {
+            ...DEFAULT_FLEX_ITEM_LAYOUT,
+            participation: 'absolute',
+          },
         }),
         id: 'outside',
       },
@@ -873,18 +904,28 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
   it('updates the visible insertion line as a sibling leaves and returns without pointer input', async () => {
     const s = setup({ autoLayout: true, select: ['external'] });
     s.graph.addNode({
-      ...createNode('rect', { transform: { x: 500, y: 0, width: 90, height: 90 } }),
+      ...createNode('rect', {
+        transform: { x: 500, y: 0, width: 90, height: 90 },
+      }),
       id: 'external',
     });
-    const harness = createStagingHarness(s.graph, { host: { getActivePageId: () => 'page-1' } });
+    const harness = createStagingHarness(s.graph, {
+      host: { getActivePageId: () => 'page-1' },
+    });
     s.context.staging = harness.staging;
     const drag = startSession(s, 'external', { x: 545, y: 45 });
-    const line = () => collectAutoLayoutCanvasChrome({ context: s.context, pointer: { x: 150, y: 50 } })
-      .marks.find(({ kind }) => kind === 'insertion-slot')?.points[0].x;
+    const line = () =>
+      collectAutoLayoutCanvasChrome({
+        context: s.context,
+        pointer: { x: 150, y: 50 },
+      }).marks.find(({ kind }) => kind === 'insertion-slot')?.points[0].x;
     try {
       drag.sample(at(150, 50));
       expect(line()).toBe(105);
-      const departure = harness.staging.beginDeparture({ pageId: 'page-1', rootIds: ['c2'] });
+      const departure = harness.staging.beginDeparture({
+        pageId: 'page-1',
+        rootIds: ['c2'],
+      });
       expect(line()).toBe(160);
       expect(s.localScene.getEffectiveParentId('external')).toBeNull();
       departure.end();
@@ -892,28 +933,43 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
       expect((await drag.finish()).kind).toBe('committed');
       expect(s.graph.getChildIds('al')).toEqual(['c1', 'external', 'c2', 'c3']);
       expect(line()).toBeUndefined();
-    } finally { drag.cancel('pointer-cancel'); harness.dispose(); }
+    } finally {
+      drag.cancel('pointer-cancel');
+      harness.dispose();
+    }
   });
 
   it('reflows a held reorder on membership changes and ignores unrelated subtrees', async () => {
     const s = setup({ autoLayout: true, select: ['c1'] });
     s.graph.addNode({
-      ...createNode('frame', { transform: { x: 900, y: 0, width: 100, height: 100 } }), id: 'outside',
+      ...createNode('frame', {
+        transform: { x: 900, y: 0, width: 100, height: 100 },
+      }),
+      id: 'outside',
     });
-    const harness = createStagingHarness(s.graph, { host: { getActivePageId: () => 'page-1' } });
+    const harness = createStagingHarness(s.graph, {
+      host: { getActivePageId: () => 'page-1' },
+    });
     s.context.staging = harness.staging;
     const drag = startSession(s, 'c1', { x: 50, y: 50 });
-    const position = (id: string) => s.presence.current?.overrides.get(id)?.transform?.x;
+    const position = (id: string) =>
+      s.presence.current?.overrides.get(id)?.transform?.x;
     try {
       drag.sample(at(150, 50));
       expect(position('c2')).toBe(0);
       expect(position('c3')).toBeUndefined();
       const resolve = vi.spyOn(s.context.state, 'tryReleaseLocks');
-      const unrelated = harness.staging.beginDeparture({ pageId: 'page-1', rootIds: ['outside'] });
+      const unrelated = harness.staging.beginDeparture({
+        pageId: 'page-1',
+        rootIds: ['outside'],
+      });
       expect(harness.staging.isStaged('outside')).toBe(true);
       unrelated.end();
       expect(resolve).not.toHaveBeenCalled();
-      const departure = harness.staging.beginDeparture({ pageId: 'page-1', rootIds: ['c2'] });
+      const departure = harness.staging.beginDeparture({
+        pageId: 'page-1',
+        rootIds: ['c2'],
+      });
       expect(position('c3')).toBe(0);
       expect(readAutoLayoutInsertion(s.context)).toBeNull();
       departure.end();
@@ -921,7 +977,10 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
       expect(position('c3')).toBeUndefined();
       expect((await drag.finish()).kind).toBe('committed');
       expect(s.graph.getChildIds('al')).toEqual(['c2', 'c1', 'c3']);
-    } finally { drag.cancel('pointer-cancel'); harness.dispose(); }
+    } finally {
+      drag.cancel('pointer-cancel');
+      harness.dispose();
+    }
   });
 
   it('shows no insertion line for a move within the same parent', async () => {
@@ -1145,7 +1204,9 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
       );
       materializeSceneGeometry(graph, ['destination']);
       expect(graph.getNode('c1')?.components.transform.x).toBe(10);
-      expect(graph.getNode('destination-child')?.components.transform.x).toBe(120);
+      expect(graph.getNode('destination-child')?.components.transform.x).toBe(
+        120,
+      );
       expect(readAutoLayoutInsertion(context)).toBeNull();
     } finally {
       vi.useRealTimers();
@@ -1161,12 +1222,18 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
       const graph = new NoopNativeSceneGraph(doc, nodes, user);
       const s = setup({ autoLayout: true, select: ['external'] }, graph);
       graph.addNode({
-        ...createNode('rect', { transform: { x: 500, y: 0, width: 90, height: 90 } }),
+        ...createNode('rect', {
+          transform: { x: 500, y: 0, width: 90, height: 90 },
+        }),
         id: 'external',
       });
-      const harness = createStagingHarness(graph, { host: { getActivePageId: () => 'page-1' } });
+      const harness = createStagingHarness(graph, {
+        host: { getActivePageId: () => 'page-1' },
+      });
       s.context.staging = harness.staging;
-      const undo = new NoopNativeY.UndoManager(nodes, { trackedOrigins: new Set([user]) });
+      const undo = new NoopNativeY.UndoManager(nodes, {
+        trackedOrigins: new Set([user]),
+      });
       const session = startSession(s, 'external', { x: 545, y: 45 });
       try {
         session.sample(at(150, 50));
@@ -1177,21 +1244,31 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
           expect(graph.getVersion()).toBe(version);
           session.sample(at(150, 50));
           expect(readAutoLayoutInsertion(s.context)).toMatchObject({
-            parentId: 'al', flowSlot: 1, structuralIndex: 2,
-            segment: [{ x: 160, y: 0 }, { x: 160, y: 100 }],
+            parentId: 'al',
+            flowSlot: 1,
+            structuralIndex: 2,
+            segment: [
+              { x: 160, y: 0 },
+              { x: 160, y: 100 },
+            ],
           });
         }
         if (middle === 'removed')
           doc.transact(() => graph.removeNode('c2'), 'agent');
         expect((await session.finish()).kind).toBe('committed');
-        const order = middle === 'visible' ? ['c1', 'external', 'c2', 'c3']
-          : middle === 'departing' ? ['c1', 'c2', 'external', 'c3']
-          : ['c1', 'external', 'c3'];
+        const order =
+          middle === 'visible'
+            ? ['c1', 'external', 'c2', 'c3']
+            : middle === 'departing'
+              ? ['c1', 'c2', 'external', 'c3']
+              : ['c1', 'external', 'c3'];
         expect(graph.getChildIds('al')).toEqual(order);
         expect(undo.undoStack).toHaveLength(1);
         undo.undo();
         expect(graph.getNode('external')?.parentId).toBeNull();
-        expect(graph.getChildIds('al')).toEqual(order.filter((id) => id !== 'external'));
+        expect(graph.getChildIds('al')).toEqual(
+          order.filter((id) => id !== 'external'),
+        );
       } finally {
         session.cancel('pointer-cancel');
         undo.destroy();
@@ -1223,76 +1300,89 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
     { acrossBlank: true, hug: true },
     { acrossBlank: false, hug: true },
     { acrossBlank: true, hug: false },
-  ])('uses the live outer insertion line after departure (blank=$acrossBlank, hug=$hug)', ({
-    acrossBlank, hug,
-  }) => {
-    const s = setup({ autoLayout: true, select: ['c1'] });
-    const vertical = {
-      ...DEFAULT_FLEX_LAYOUT,
-      direction: 'vertical' as const,
-      sizing: { horizontal: 'hug', vertical: 'hug' } as const,
-      padding: { top: 0, right: 0, bottom: 0, left: 0 },
-      distribution: { mode: 'packed', gap: 10 } as const,
-    };
-    s.graph.updateComponent('al', 'children', { flexLayout: vertical });
-    s.graph.addNode({
-      ...createNode('frame', {
-        transform: { width: 300, height: 100 },
-        children: {
-          flexLayout: hug ? vertical : {
-            ...vertical,
-            sizing: { horizontal: 'fixed', vertical: 'fixed' },
-          },
+  ])(
+    'uses the live outer insertion line after departure (blank=$acrossBlank, hug=$hug)',
+    ({ acrossBlank, hug }) => {
+      const s = setup({ autoLayout: true, select: ['c1'] });
+      const vertical = {
+        ...DEFAULT_FLEX_LAYOUT,
+        direction: 'vertical' as const,
+        sizing: { horizontal: 'hug', vertical: 'hug' } as const,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        distribution: { mode: 'packed', gap: 10 } as const,
+      };
+      s.graph.updateComponent('al', 'children', { flexLayout: vertical });
+      s.graph.addNode(
+        {
+          ...createNode('frame', {
+            transform: { width: 300, height: 100 },
+            children: {
+              flexLayout: hug
+                ? vertical
+                : {
+                    ...vertical,
+                    sizing: { horizontal: 'fixed', vertical: 'fixed' },
+                  },
+            },
+          }),
+          id: 'inner',
         },
-      }),
-      id: 'inner',
-    }, 'al');
-    s.graph.moveNode('c1', 'inner');
-    s.graph.moveNode('c2', 'inner');
-    s.graph.updateComponent('c1', 'transform', { width: 300, height: 40 });
-    s.graph.updateComponent('c2', 'transform', { width: 60, height: 50 });
-    s.graph.updateComponent('c3', 'transform', { width: 100, height: 80 });
-    s.graph.reorderChildren('al', ['inner', 'c3']);
-    materializeSceneGeometry(s.graph, ['c1', 'c2', 'c3', 'inner', 'al']);
-    expect(s.graph.getNode('al')?.components.transform.width).toBe(300);
+        'al',
+      );
+      s.graph.moveNode('c1', 'inner');
+      s.graph.moveNode('c2', 'inner');
+      s.graph.updateComponent('c1', 'transform', { width: 300, height: 40 });
+      s.graph.updateComponent('c2', 'transform', { width: 60, height: 50 });
+      s.graph.updateComponent('c3', 'transform', { width: 100, height: 80 });
+      s.graph.reorderChildren('al', ['inner', 'c3']);
+      materializeSceneGeometry(s.graph, ['c1', 'c2', 'c3', 'inner', 'al']);
+      expect(s.graph.getNode('al')?.components.transform.width).toBe(300);
 
-    const project = vi.spyOn(WireAutoLayout, 'projectWireAutoLayout');
-    const session = startSession(s, 'c1', { x: 20, y: 20 });
-    const move = (x: number, y: number) => session.sample({
-      pointerWorld: { x, y },
-      modifiers: { ...MOVE_MODIFIERS, primary: true, snapBypass: true },
-    });
-    try {
-      if (acrossBlank) {
-        move(600, 400);
-        expect(s.localScene.getEffectiveParentId('c1')).toBeNull();
+      const project = vi.spyOn(WireAutoLayout, 'projectWireAutoLayout');
+      const session = startSession(s, 'c1', { x: 20, y: 20 });
+      const move = (x: number, y: number) =>
+        session.sample({
+          pointerWorld: { x, y },
+          modifiers: { ...MOVE_MODIFIERS, primary: true, snapBypass: true },
+        });
+      try {
+        if (acrossBlank) {
+          move(600, 400);
+          expect(s.localScene.getEffectiveParentId('c1')).toBeNull();
+        }
+        move(50, 125);
+        expect(readAutoLayoutInsertion(s.context)).toMatchObject({
+          parentId: 'al',
+          flowSlot: hug ? 2 : 1,
+          segment: hug
+            ? [
+                { x: 0, y: 140 },
+                { x: 100, y: 140 },
+              ]
+            : [
+                { x: 0, y: 105 },
+                { x: 300, y: 105 },
+              ],
+        });
+        const preparations = project.mock.calls.length;
+        expect(preparations > 0).toBe(hug);
+        for (let x = 51; x <= 65; x++) move(x, 125);
+        expect(project).toHaveBeenCalledTimes(preparations);
+        if (hug) {
+          s.graph.updateComponent('c3', 'transform', { width: 140 });
+          move(66, 125);
+          expect(readAutoLayoutInsertion(s.context)?.segment[1].x).toBe(140);
+          expect(project).toHaveBeenCalledTimes(preparations + 1);
+        }
+      } finally {
+        session.cancel('pointer-cancel');
+        project.mockRestore();
       }
-      move(50, 125);
-      expect(readAutoLayoutInsertion(s.context)).toMatchObject({
-        parentId: 'al',
-        flowSlot: hug ? 2 : 1,
-        segment: hug
-          ? [{ x: 0, y: 140 }, { x: 100, y: 140 }]
-          : [{ x: 0, y: 105 }, { x: 300, y: 105 }],
-      });
-      const preparations = project.mock.calls.length;
-      expect(preparations > 0).toBe(hug);
-      for (let x = 51; x <= 65; x++) move(x, 125);
-      expect(project).toHaveBeenCalledTimes(preparations);
-      if (hug) {
-        s.graph.updateComponent('c3', 'transform', { width: 140 });
-        move(66, 125);
-        expect(readAutoLayoutInsertion(s.context)?.segment[1].x).toBe(140);
-        expect(project).toHaveBeenCalledTimes(preparations + 1);
-      }
-    } finally {
-      session.cancel('pointer-cancel');
-      project.mockRestore();
-    }
-    expect(s.localScene.isEmpty()).toBe(true);
-    expect(readAutoLayoutInsertion(s.context)).toBeNull();
-    expect(s.graph.getNode('c1')?.parentId).toBe('inner');
-  });
+      expect(s.localScene.isEmpty()).toBe(true);
+      expect(readAutoLayoutInsertion(s.context)).toBeNull();
+      expect(s.graph.getNode('c1')?.parentId).toBe('inner');
+    },
+  );
 
   it.each([
     { point: { x: 240, y: 70 }, expected: null, fillDepth: 0 },
@@ -1424,7 +1514,10 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
       move({ x: 600, y: 400 });
       expect(s.localScene.getEffectiveParentId('c1')).toBeNull();
       // The frame loop forwards the dirty id from the LocalScene reparent.
-      applyDeltaV2ToPool(pool, serializer.serializeIncremental(new Set(['c1'])));
+      applyDeltaV2ToPool(
+        pool,
+        serializer.serializeIncremental(new Set(['c1'])),
+      );
       const project = vi.spyOn(WireAutoLayout, 'projectWireAutoLayout');
       try {
         move(point);
@@ -1435,7 +1528,9 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
           const child = pool.get(serializer.internedId('nested')!);
           expect(destination).toMatchObject({ y: 60, w: 100 });
           if (fillDepth === 2) {
-            expect(pool.get(serializer.internedId('middle-fill')!)).toMatchObject({ w: 100 });
+            expect(
+              pool.get(serializer.internedId('middle-fill')!),
+            ).toMatchObject({ w: 100 });
           }
           expect(child).toMatchObject({ x: 60, y: 0, w: 40 });
           expect(marker?.segment).toEqual([
@@ -1678,7 +1773,11 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
         'c1',
       );
       materializeSceneGeometry(s.graph, ['al', 'destination']);
-      reconcileSpatialIndex(s.graph, s.context.spatialIndex, new Set(['__all__']));
+      reconcileSpatialIndex(
+        s.graph,
+        s.context.spatialIndex,
+        new Set(['__all__']),
+      );
 
       const before = nodeWorldAffine(s.graph, 'detail');
       const start = mapAffinePoint(nodeWorldAffine(s.graph, 'c1'), {
@@ -1750,7 +1849,8 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
             ?.parentId,
         ).toBe(carrierIds.at(-1));
         expect(
-          s.localScene.getEffectiveNode(carriedId)?.components.appearance.opacity,
+          s.localScene.getEffectiveNode(carriedId)?.components.appearance
+            .opacity,
         ).toBe(entering ? 0.5 : 1);
         if (entering) {
           expect(preview?.overrides.get(carriedId)?.appearance?.opacity).toBe(
@@ -1799,7 +1899,10 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
   it('settles a floating subtree at the page root when released over blank canvas', async () => {
     const s = setup({ autoLayout: true, select: ['c1'] });
     s.graph.updateComponent('al', 'transform', { rotation: 30 });
-    const start = mapAffinePoint(nodeWorldAffine(s.graph, 'c1'), { x: 50, y: 50 });
+    const start = mapAffinePoint(nodeWorldAffine(s.graph, 'c1'), {
+      x: 50,
+      y: 50,
+    });
     const drag = startSession(s, 'c1', start);
     drag.sample({
       pointerWorld: { x: 700, y: 600 },
@@ -1934,48 +2037,49 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
     { width: 180, force: false, parentId: 'nested' },
     { width: 75, force: false, parentId: null },
     { width: 75, force: true, parentId: 'nested' },
-  ])('uses the nested destination and fit rule (width=$width, modifier=$force)', async ({
-    width, force, parentId,
-  }) => {
-    const { drag, graph, context, canvasRect } = setup({
-      autoLayout: true,
-      select: ['c1'],
-    });
-    graph.addNode({
-      ...createNode('frame', {
-        transform: { x: 500, width: 400, height: 250 },
-      }),
-      id: 'outer',
-    });
-    graph.addNode(
-      {
+  ])(
+    'uses the nested destination and fit rule (width=$width, modifier=$force)',
+    async ({ width, force, parentId }) => {
+      const { drag, graph, context, canvasRect } = setup({
+        autoLayout: true,
+        select: ['c1'],
+      });
+      graph.addNode({
         ...createNode('frame', {
-          transform: { x: 370, width, height: 140 },
-          children: {
-            flexLayout: {
-              ...DEFAULT_FLEX_LAYOUT,
-              direction: 'vertical',
-              sizing: { horizontal: 'fixed', vertical: 'fixed' },
-            },
-          },
+          transform: { x: 500, width: 400, height: 250 },
         }),
-        id: 'nested',
-      },
-      'outer',
-    );
-    // The target extends outside its unclipped wrapper. A rejected nested
-    // frame has no alternate target here.
-    graph.updateComponent('outer', 'children', { clipContent: false });
-    press(drag, 'c1', 50, 50);
-    drag.onPointerMove(
-      pmove(920, 50, { metaKey: force, ctrlKey: force }),
-      { x: 920, y: 50 },
-      canvasRect,
-    );
-    expect(readAutoLayoutInsertion(context)?.parentId ?? null).toBe(parentId);
-    await drag.onPointerUp(pup());
-    expect(graph.getNode('c1')?.parentId).toBe(parentId);
-  });
+        id: 'outer',
+      });
+      graph.addNode(
+        {
+          ...createNode('frame', {
+            transform: { x: 370, width, height: 140 },
+            children: {
+              flexLayout: {
+                ...DEFAULT_FLEX_LAYOUT,
+                direction: 'vertical',
+                sizing: { horizontal: 'fixed', vertical: 'fixed' },
+              },
+            },
+          }),
+          id: 'nested',
+        },
+        'outer',
+      );
+      // The target extends outside its unclipped wrapper. A rejected nested
+      // frame has no alternate target here.
+      graph.updateComponent('outer', 'children', { clipContent: false });
+      press(drag, 'c1', 50, 50);
+      drag.onPointerMove(
+        pmove(920, 50, { metaKey: force, ctrlKey: force }),
+        { x: 920, y: 50 },
+        canvasRect,
+      );
+      expect(readAutoLayoutInsertion(context)?.parentId ?? null).toBe(parentId);
+      await drag.onPointerUp(pup());
+      expect(graph.getNode('c1')?.parentId).toBe(parentId);
+    },
+  );
 
   it('clears the destination line on return and restores the original reorder preview', async () => {
     const { drag, graph, context, localScene, canvasRect } = setup({
@@ -2218,10 +2322,11 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
     async ({ point, anchors, flowSlot, structuralIndex, markerX }) => {
       vi.useFakeTimers();
       try {
-        const { drag, graph, context, localScene, selectedIds, canvasRect } = setup({
-          autoLayout: true,
-          select: [],
-        });
+        const { drag, graph, context, localScene, selectedIds, canvasRect } =
+          setup({
+            autoLayout: true,
+            select: [],
+          });
         if (anchors) {
           graph.addNode(
             {
@@ -2807,10 +2912,11 @@ describe('NodeDragInteraction — reorder in auto-layout via LocalScene', () => 
   });
 
   it('previews the drop order and displaced siblings together before committing that order', async () => {
-    const { drag, presence, graph, context, canvasRect, localScene, rec } = setup({
-      autoLayout: true,
-      select: ['c1'],
-    });
+    const { drag, presence, graph, context, canvasRect, localScene, rec } =
+      setup({
+        autoLayout: true,
+        select: ['c1'],
+      });
 
     // Advance 100px to pass the first slot boundary and stop before the second.
     press(drag, 'c1', 50, 50);
@@ -2968,7 +3074,6 @@ describe('NodeDragInteraction — single commit + cancel semantics', () => {
     expect(presence.current).toBeNull();
     expect(localScene.isEmpty()).toBe(true);
   });
-
 });
 
 describe('NodeDragInteraction — alt-duplicate', () => {
@@ -3297,7 +3402,9 @@ describe('CanvasNodeDragSession — Move', () => {
             x: 0,
             y: 0,
           });
-          expect(s.localScene.getEffectiveNode('al')!.components.transform.x).toBe(40);
+          expect(
+            s.localScene.getEffectiveNode('al')!.components.transform.x,
+          ).toBe(40);
           expect(s.presence.current).toBeNull();
         } finally {
           session.cancel('pointer-cancel');
@@ -3391,10 +3498,16 @@ describe('CanvasNodeDragSession — Move', () => {
         session.sample(at(90, 90));
         expect(s.presence.current).not.toBeNull();
         session.cancel(cause);
-        expect(await session.finish(), cause).toEqual({ kind: 'cancelled', reason: cause });
+        expect(await session.finish(), cause).toEqual({
+          kind: 'cancelled',
+          reason: cause,
+        });
 
         expect(s.rec.commits, cause).toEqual([]);
-        expect(s.graph.getNode('r1')!.components.transform, cause).toMatchObject({
+        expect(
+          s.graph.getNode('r1')!.components.transform,
+          cause,
+        ).toMatchObject({
           x: 10,
           y: 10,
         });
@@ -4041,7 +4154,6 @@ describe('CanvasNodeDragSession — Option is a live, bidirectional Duplicate mo
       vi.useRealTimers();
     }
   });
-
 });
 
 /**
@@ -4288,7 +4400,10 @@ describe('CanvasNodeDragSession — a Duplicate that never lands', () => {
         expect(ghostIdsOf(s), cause).toHaveLength(1);
 
         session.cancel(cause);
-        expect(await session.finish(), cause).toEqual({ kind: 'cancelled', reason: cause });
+        expect(await session.finish(), cause).toEqual({
+          kind: 'cancelled',
+          reason: cause,
+        });
 
         expect(snapshotGraph(s), cause).toEqual(before);
         expect(s.localScene.isEmpty(), cause).toBe(true);

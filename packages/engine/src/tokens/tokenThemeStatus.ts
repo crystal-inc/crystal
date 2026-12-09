@@ -23,7 +23,11 @@ export function deriveActiveTokenThemeSetStatuses(
   for (const setId of setIds) statuses.set(setId, 'disabled');
   for (const [groupId, themeId] of activeTokenThemeEntries) {
     const group = getGroup(groupId);
-    if (!group || !group.themeIds.includes(themeId) || !getTokenTheme(themeId)) {
+    if (
+      !group ||
+      !group.themeIds.includes(themeId) ||
+      !getTokenTheme(themeId)
+    ) {
       return statuses;
     }
   }

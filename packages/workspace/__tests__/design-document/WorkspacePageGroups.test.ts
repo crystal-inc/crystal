@@ -4,7 +4,9 @@ import { WorkspaceTesting } from '../../src/testing';
 
 /** Every workspace starts with Page 1; return its id so tests include it. */
 async function openDoc() {
-  const doc = await WorkspaceTesting.open({ workspaceId: `test-${crypto.randomUUID()}` });
+  const doc = await WorkspaceTesting.open({
+    workspaceId: `test-${crypto.randomUUID()}`,
+  });
   const seeded = doc.getPages()[0]!;
   return { doc, seededId: seeded.id };
 }
@@ -12,7 +14,9 @@ async function openDoc() {
 function stripNames(doc: WorkspaceDoc): string[] {
   return doc
     .getPageStripEntries()
-    .map((entry) => (entry.kind === 'page' ? entry.page.name : `[${entry.group.name}]`));
+    .map((entry) =>
+      entry.kind === 'page' ? entry.page.name : `[${entry.group.name}]`,
+    );
 }
 
 describe('page group CRUD', () => {
@@ -80,8 +84,12 @@ describe('page group CRUD', () => {
 
       const newGroupId = doc.addPageGroup('New', 'green', [a]);
 
-      expect(doc.getPageGroups().map((group) => group.id)).toEqual([newGroupId]);
-      expect(doc.getPageGroups().some((group) => group.id === oldGroupId)).toBe(false);
+      expect(doc.getPageGroups().map((group) => group.id)).toEqual([
+        newGroupId,
+      ]);
+      expect(doc.getPageGroups().some((group) => group.id === oldGroupId)).toBe(
+        false,
+      );
     } finally {
       await doc.destroy();
     }
@@ -99,9 +107,16 @@ describe('page group membership', () => {
 
       doc.movePagesToGroup([loose], groupId, { before: b });
 
-      const groupEntry = doc.getPageStripEntries().find((entry) => entry.kind === 'group');
-      if (groupEntry?.kind !== 'group') throw new Error('expected a group entry');
-      expect(groupEntry.pages.map((page) => page.name)).toEqual(['A', 'C', 'B']);
+      const groupEntry = doc
+        .getPageStripEntries()
+        .find((entry) => entry.kind === 'group');
+      if (groupEntry?.kind !== 'group')
+        throw new Error('expected a group entry');
+      expect(groupEntry.pages.map((page) => page.name)).toEqual([
+        'A',
+        'C',
+        'B',
+      ]);
     } finally {
       await doc.destroy();
     }
@@ -194,8 +209,11 @@ describe('page group membership', () => {
       const copyId = doc.duplicatePage(a);
 
       expect(doc.getPage(copyId)?.groupId).toBe(groupId);
-      const groupEntry = doc.getPageStripEntries().find((entry) => entry.kind === 'group');
-      if (groupEntry?.kind !== 'group') throw new Error('expected a group entry');
+      const groupEntry = doc
+        .getPageStripEntries()
+        .find((entry) => entry.kind === 'group');
+      if (groupEntry?.kind !== 'group')
+        throw new Error('expected a group entry');
       expect(groupEntry.pages.map((page) => page.id)).toEqual([a, copyId, b]);
     } finally {
       await doc.destroy();

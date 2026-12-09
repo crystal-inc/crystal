@@ -83,22 +83,26 @@ export function computeEqualSpacing(
 
     if (overlaps(m.top, m.bottom, e.top, e.bottom)) {
       // LEFT side: a sibling right edge left of the box, else parent left edge.
-      const lEdge = e.right <= m.left ? e.right : e.left <= m.left ? e.left : null;
+      const lEdge =
+        e.right <= m.left ? e.right : e.left <= m.left ? e.left : null;
       if (lEdge !== null && (left === null || lEdge > left.edge)) {
         left = { edge: lEdge, gap: m.left - lEdge, id: t.id };
       }
-      const rEdge = e.left >= m.right ? e.left : e.right >= m.right ? e.right : null;
+      const rEdge =
+        e.left >= m.right ? e.left : e.right >= m.right ? e.right : null;
       if (rEdge !== null && (right === null || rEdge < right.edge)) {
         right = { edge: rEdge, gap: rEdge - m.right, id: t.id };
       }
     }
 
     if (overlaps(m.left, m.right, e.left, e.right)) {
-      const tEdge = e.bottom <= m.top ? e.bottom : e.top <= m.top ? e.top : null;
+      const tEdge =
+        e.bottom <= m.top ? e.bottom : e.top <= m.top ? e.top : null;
       if (tEdge !== null && (top === null || tEdge > top.edge)) {
         top = { edge: tEdge, gap: m.top - tEdge, id: t.id };
       }
-      const bEdge = e.top >= m.bottom ? e.top : e.bottom >= m.bottom ? e.bottom : null;
+      const bEdge =
+        e.top >= m.bottom ? e.top : e.bottom >= m.bottom ? e.bottom : null;
       if (bEdge !== null && (bottom === null || bEdge < bottom.edge)) {
         bottom = { edge: bEdge, gap: bEdge - m.bottom, id: t.id };
       }
@@ -114,7 +118,12 @@ export function computeEqualSpacing(
     Math.abs(left.gap - right.gap) <= epsilon
   ) {
     const lt = targets.find((t) => t.id === left.id)!;
-    const ly = overlapMid(m.top, m.bottom, lt.bounds.y, lt.bounds.y + lt.bounds.height);
+    const ly = overlapMid(
+      m.top,
+      m.bottom,
+      lt.bounds.y,
+      lt.bounds.y + lt.bounds.height,
+    );
     out.push({
       x1: left.edge,
       y1: ly,
@@ -125,7 +134,12 @@ export function computeEqualSpacing(
       equal: true,
     });
     const rt = targets.find((t) => t.id === right.id)!;
-    const ry = overlapMid(m.top, m.bottom, rt.bounds.y, rt.bounds.y + rt.bounds.height);
+    const ry = overlapMid(
+      m.top,
+      m.bottom,
+      rt.bounds.y,
+      rt.bounds.y + rt.bounds.height,
+    );
     out.push({
       x1: m.right,
       y1: ry,
@@ -146,7 +160,12 @@ export function computeEqualSpacing(
     Math.abs(top.gap - bottom.gap) <= epsilon
   ) {
     const tt = targets.find((t) => t.id === top.id)!;
-    const tx = overlapMid(m.left, m.right, tt.bounds.x, tt.bounds.x + tt.bounds.width);
+    const tx = overlapMid(
+      m.left,
+      m.right,
+      tt.bounds.x,
+      tt.bounds.x + tt.bounds.width,
+    );
     out.push({
       x1: tx,
       y1: top.edge,
@@ -157,7 +176,12 @@ export function computeEqualSpacing(
       equal: true,
     });
     const bt = targets.find((t) => t.id === bottom.id)!;
-    const bx = overlapMid(m.left, m.right, bt.bounds.x, bt.bounds.x + bt.bounds.width);
+    const bx = overlapMid(
+      m.left,
+      m.right,
+      bt.bounds.x,
+      bt.bounds.x + bt.bounds.width,
+    );
     out.push({
       x1: bx,
       y1: m.bottom,

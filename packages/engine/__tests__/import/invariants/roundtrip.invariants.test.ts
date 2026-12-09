@@ -66,7 +66,9 @@ function assertGeometryConverges(rt: RoundTripResult): void {
 describe('SVG round-trip — the tolerated allow-list is explicit + non-empty', () => {
   it('names every tolerated degradation (guard against tolerate-everything)', () => {
     expect(TOLERATED_ROUND_TRIP_DEGRADATIONS.size).toBeGreaterThan(0);
-    expect(TOLERATED_ROUND_TRIP_DEGRADATIONS.has('angular-gradient-flattened')).toBe(true);
+    expect(
+      TOLERATED_ROUND_TRIP_DEGRADATIONS.has('angular-gradient-flattened'),
+    ).toBe(true);
   });
 });
 
@@ -74,7 +76,13 @@ describe('SVG round-trip — supported geometry + paint converge with no new los
   it.prop([dimArb, dimArb, dimArb, colorArb], { numRuns: NUM_RUNS })(
     'solid-fill rect',
     async (w, rw, rh, fill) => {
-      const svg0 = solidRectSvg({ w: w + rw + 10, h: rw + rh + 10, rw, rh, fill });
+      const svg0 = solidRectSvg({
+        w: w + rw + 10,
+        h: rw + rh + 10,
+        rw,
+        rh,
+        fill,
+      });
       const rt = await roundTrip(svg0);
       // the fill colour survives the first import→export…
       expect(rt.svg1).toContain(`fill="${fill}"`);
@@ -82,66 +90,103 @@ describe('SVG round-trip — supported geometry + paint converge with no new los
     },
   );
 
-  it.prop([dimArb, dimArb, colorArb], { numRuns: NUM_RUNS })('ellipse', async (w, h, fill) => {
-    assertGeometryConverges(await roundTrip(ellipseSvg({ w: w + 10, h: h + 10, fill })));
-  });
+  it.prop([dimArb, dimArb, colorArb], { numRuns: NUM_RUNS })(
+    'ellipse',
+    async (w, h, fill) => {
+      assertGeometryConverges(
+        await roundTrip(ellipseSvg({ w: w + 10, h: h + 10, fill })),
+      );
+    },
+  );
 
-  it.prop([dimArb, dimArb, colorArb], { numRuns: NUM_RUNS })('closed path', async (a, b, fill) => {
-    assertGeometryConverges(await roundTrip(pathSvg({ w: a + 10, h: b + 10, a, b, fill })));
-  });
+  it.prop([dimArb, dimArb, colorArb], { numRuns: NUM_RUNS })(
+    'closed path',
+    async (a, b, fill) => {
+      assertGeometryConverges(
+        await roundTrip(pathSvg({ w: a + 10, h: b + 10, a, b, fill })),
+      );
+    },
+  );
 
-  it.prop([dimArb, dimArb, colorArb], { numRuns: NUM_RUNS })('polygon', async (w, h, fill) => {
-    assertGeometryConverges(await roundTrip(polygonSvg({ w: w + 10, h: h + 10, fill })));
-  });
+  it.prop([dimArb, dimArb, colorArb], { numRuns: NUM_RUNS })(
+    'polygon',
+    async (w, h, fill) => {
+      assertGeometryConverges(
+        await roundTrip(polygonSvg({ w: w + 10, h: h + 10, fill })),
+      );
+    },
+  );
 
-  it.prop([dimArb, dimArb, colorArb], { numRuns: NUM_RUNS })('nested group transform', async (rw, rh, fill) => {
-    assertGeometryConverges(await roundTrip(groupSvg({ w: rw + 60, h: rh + 60, dx: 20, dy: 25, rw, rh, fill })));
-  });
+  it.prop([dimArb, dimArb, colorArb], { numRuns: NUM_RUNS })(
+    'nested group transform',
+    async (rw, rh, fill) => {
+      assertGeometryConverges(
+        await roundTrip(
+          groupSvg({ w: rw + 60, h: rh + 60, dx: 20, dy: 25, rw, rh, fill }),
+        ),
+      );
+    },
+  );
 
   it.prop([dimArb, dimArb, radiusArb, colorArb], { numRuns: NUM_RUNS })(
     'rounded rect (corner radius)',
     async (rw, rh, r, fill) => {
-      assertGeometryConverges(await roundTrip(roundedRectSvg({ w: rw + 20, h: rh + 20, rw, rh, r, fill })));
+      assertGeometryConverges(
+        await roundTrip(
+          roundedRectSvg({ w: rw + 20, h: rh + 20, rw, rh, r, fill }),
+        ),
+      );
     },
   );
 
   it.prop([dimArb, dimArb, strokeWidthArb, colorArb], { numRuns: NUM_RUNS })(
     'uniform stroke',
     async (rw, rh, width, stroke) => {
-      assertGeometryConverges(await roundTrip(uniformStrokeSvg({ w: rw + 30, h: rh + 30, rw, rh, stroke, width })));
+      assertGeometryConverges(
+        await roundTrip(
+          uniformStrokeSvg({ w: rw + 30, h: rh + 30, rw, rh, stroke, width }),
+        ),
+      );
     },
   );
 
-  it.prop([dimArb, dimArb, fc.array(colorArb, { minLength: 2, maxLength: 4 })], { numRuns: NUM_RUNS })(
-    'linear gradient',
-    async (w, h, colors) => {
-      const svg0 = linearGradientSvg({ w: w + 10, h: h + 10, colors });
-      const rt = await roundTrip(svg0);
-      expect(rt.svg1).toContain('<linearGradient');
-      assertGeometryConverges(rt);
-    },
-  );
+  it.prop(
+    [dimArb, dimArb, fc.array(colorArb, { minLength: 2, maxLength: 4 })],
+    { numRuns: NUM_RUNS },
+  )('linear gradient', async (w, h, colors) => {
+    const svg0 = linearGradientSvg({ w: w + 10, h: h + 10, colors });
+    const rt = await roundTrip(svg0);
+    expect(rt.svg1).toContain('<linearGradient');
+    assertGeometryConverges(rt);
+  });
 
-  it.prop([dimArb, dimArb, fc.array(colorArb, { minLength: 2, maxLength: 4 })], { numRuns: NUM_RUNS })(
-    'radial gradient',
-    async (w, h, colors) => {
-      const svg0 = radialGradientSvg({ w: w + 10, h: h + 10, colors });
-      const rt = await roundTrip(svg0);
-      expect(rt.svg1).toContain('<radialGradient');
-      assertGeometryConverges(rt);
-    },
-  );
+  it.prop(
+    [dimArb, dimArb, fc.array(colorArb, { minLength: 2, maxLength: 4 })],
+    { numRuns: NUM_RUNS },
+  )('radial gradient', async (w, h, colors) => {
+    const svg0 = radialGradientSvg({ w: w + 10, h: h + 10, colors });
+    const rt = await roundTrip(svg0);
+    expect(rt.svg1).toContain('<radialGradient');
+    assertGeometryConverges(rt);
+  });
 
-  it.prop([dimArb, dimArb, coordSmall(), coordSmall(), colorArb], { numRuns: NUM_RUNS })(
-    'drop-shadow effect',
-    async (rw, rh, dx, dy, fill) => {
-      const svg0 = dropShadowSvg({ w: rw + 40, h: rh + 40, rw, rh, fill, dx, dy });
-      const rt = await roundTrip(svg0);
-      // the drop shadow round-trips as a faithful filter — no degradation.
-      expect(degradationCodes(rt.report1)).toEqual([]);
-      assertGeometryConverges(rt);
-    },
-  );
+  it.prop([dimArb, dimArb, coordSmall(), coordSmall(), colorArb], {
+    numRuns: NUM_RUNS,
+  })('drop-shadow effect', async (rw, rh, dx, dy, fill) => {
+    const svg0 = dropShadowSvg({
+      w: rw + 40,
+      h: rh + 40,
+      rw,
+      rh,
+      fill,
+      dx,
+      dy,
+    });
+    const rt = await roundTrip(svg0);
+    // the drop shadow round-trips as a faithful filter — no degradation.
+    expect(degradationCodes(rt.report1)).toEqual([]);
+    assertGeometryConverges(rt);
+  });
 });
 
 /** Small non-negative offsets for the drop-shadow dx/dy. */

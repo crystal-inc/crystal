@@ -85,7 +85,10 @@ async function installedClis(home: string, commands: readonly string[]) {
     await writeFile(join(home, 'bin', command), '#!/bin/sh\n');
     await chmod(join(home, 'bin', command), 0o755);
   }
-  return { applications: [join(home, 'Applications')], commands: [join(home, 'bin')] };
+  return {
+    applications: [join(home, 'Applications')],
+    commands: [join(home, 'bin')],
+  };
 }
 
 // Exercises the distributed executable and real MCP/host HTTP transports.
@@ -140,7 +143,11 @@ test('packaged native and stdio transports preserve discovery, ownership and rec
     );
     await mkdir(join(home, '.codex'));
     await mkdir(join(home, '.cursor'));
-    const searchPlaces = await installedClis(home, ['claude', 'codex', 'cursor']);
+    const searchPlaces = await installedClis(home, [
+      'claude',
+      'codex',
+      'cursor',
+    ]);
     await writeFile(
       join(home, '.codex/config.toml'),
       '# Keep this comment\nmodel = "test-model"\n[mcp_servers.other]\nurl = "https://example.com/mcp"\n',
@@ -266,20 +273,17 @@ syncBuiltinESMExports();
       const result: { origin: string } = await ready;
       assert.match(result.origin, /^http:\/\/127\.0\.0\.1:\d+$/);
       // A start only repairs; the shell applies the user's choice through the control pipe.
-      const chosen = (input as { configureClients?: unknown }).configureClients ?? [
-        'codex',
-        'claude-code',
-        'cursor',
-      ];
+      const chosen = (input as { configureClients?: unknown })
+        .configureClients ?? ['codex', 'claude-code', 'cursor'];
       if (chosen !== false) {
         const id = randomUUID();
         const answer = once(lines, 'line');
         process.stdin.write(
-          JSON.stringify({ id, action: 'configure-clients', clients: chosen }) + '\n',
+          JSON.stringify({ id, action: 'configure-clients', clients: chosen }) +
+            '\n',
         );
-        const applied: { result: { clients: { status: string }[] } } = JSON.parse(
-          (await answer)[0],
-        );
+        const applied: { result: { clients: { status: string }[] } } =
+          JSON.parse((await answer)[0]);
         assert.deepEqual(
           applied.result.clients.map((c) => c.status),
           statuses,
@@ -477,7 +481,10 @@ syncBuiltinESMExports();
     });
     assert.ok(calls.some((call) => call.name === 'read'));
     // An agent configured with the address alone connects without credentials.
-    const anonymous = new Client({ name: 'crystal-address-check', version: '1' });
+    const anonymous = new Client({
+      name: 'crystal-address-check',
+      version: '1',
+    });
     const anonymousTransport = new StreamableHTTPClientTransport(
       new URL(origin + '/mcp'),
     );
@@ -1286,7 +1293,10 @@ test('a native start adds Crystal to no client until the user chooses, then only
     const inspection = await next();
     assert.equal(inspection.id, inspectId);
     assert.equal(inspection.result.entry.name, 'crystal');
-    assert.match(inspection.result.entry.url, /^http:\/\/127\.0\.0\.1:\d+\/mcp$/);
+    assert.match(
+      inspection.result.entry.url,
+      /^http:\/\/127\.0\.0\.1:\d+\/mcp$/,
+    );
     assert.deepEqual(
       inspection.result.clients
         .filter((client: { installed: boolean }) => client.installed)
@@ -1361,8 +1371,13 @@ test('an agent connecting by address starts while no editor is connected', async
     lines.once('line', (line) => resolve(JSON.parse(line))),
   );
   const connect = async (origin: string) => {
-    const client = new Client({ name: 'crystal-no-editor-check', version: '1' });
-    const transport = new StreamableHTTPClientTransport(new URL(origin + '/mcp'));
+    const client = new Client({
+      name: 'crystal-no-editor-check',
+      version: '1',
+    });
+    const transport = new StreamableHTTPClientTransport(
+      new URL(origin + '/mcp'),
+    );
     await client.connect(transport);
     return { client, transport };
   };
@@ -1453,7 +1468,10 @@ test('a native relay brings agent apps back when another process moved them away
     // discovery and the agent apps there.
     const elsewhere = 'http://127.0.0.1:1';
     const saved = JSON.parse(await readFile(connection, 'utf8'));
-    await writeFile(connection, JSON.stringify({ ...saved, origin: elsewhere }));
+    await writeFile(
+      connection,
+      JSON.stringify({ ...saved, origin: elsewhere }),
+    );
     await writeFile(codex, `[mcp_servers.crystal]\nurl = "${elsewhere}/mcp"\n`);
     const resolveId = randomUUID();
     child.stdin.write(

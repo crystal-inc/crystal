@@ -41,7 +41,8 @@ export function createPreviewHostLease<Canvas extends PreviewCanvas>(
   let canvas: Canvas | null = null;
   let host: PreviewHost | null = null;
   let channel: ExportChannel | null = null;
-  let loading: Promise<{ host: PreviewHost; channel: ExportChannel }> | null = null;
+  let loading: Promise<{ host: PreviewHost; channel: ExportChannel }> | null =
+    null;
   let idleTeardown: ReturnType<typeof setTimeout> | null = null;
   let destroyed = false;
 
@@ -63,13 +64,18 @@ export function createPreviewHostLease<Canvas extends PreviewCanvas>(
     if (!nextHost.rasterExport) {
       throw new Error('Workspace preview region export is unavailable.');
     }
-    return createRenderCoreExportChannel(nextHost.rasterExport, () => undefined);
+    return createRenderCoreExportChannel(
+      nextHost.rasterExport,
+      () => undefined,
+    );
   };
 
   return {
     acquire() {
       if (destroyed) {
-        return Promise.reject(new Error('Workspace preview renderer is destroyed.'));
+        return Promise.reject(
+          new Error('Workspace preview renderer is destroyed.'),
+        );
       }
       clearIdleTeardown();
       if (host && canvas && channel) return Promise.resolve({ host, channel });
@@ -78,25 +84,28 @@ export function createPreviewHostLease<Canvas extends PreviewCanvas>(
       const nextCanvas = dependencies.createCanvas();
       nextCanvas.width = size.width;
       nextCanvas.height = size.height;
-      loading = dependencies.loadRenderCore(nextCanvas).then((nextHost) => {
-        if (destroyed) {
-          nextHost.teardown();
-          throw new Error('Workspace preview renderer is destroyed.');
-        }
-        let nextChannel: ExportChannel;
-        try {
-          nextChannel = createChannel(nextHost);
-        } catch (error) {
-          nextHost.teardown();
-          throw error;
-        }
-        canvas = nextCanvas;
-        host = nextHost;
-        channel = nextChannel;
-        return { host: nextHost, channel: nextChannel };
-      }).finally(() => {
-        loading = null;
-      });
+      loading = dependencies
+        .loadRenderCore(nextCanvas)
+        .then((nextHost) => {
+          if (destroyed) {
+            nextHost.teardown();
+            throw new Error('Workspace preview renderer is destroyed.');
+          }
+          let nextChannel: ExportChannel;
+          try {
+            nextChannel = createChannel(nextHost);
+          } catch (error) {
+            nextHost.teardown();
+            throw error;
+          }
+          canvas = nextCanvas;
+          host = nextHost;
+          channel = nextChannel;
+          return { host: nextHost, channel: nextChannel };
+        })
+        .finally(() => {
+          loading = null;
+        });
       return loading;
     },
     releaseWhenIdle() {

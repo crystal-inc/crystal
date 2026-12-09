@@ -655,10 +655,7 @@ function processNode(
         'a group carried a fill (a group has no box) — dropped',
       );
     }
-  } else if (
-    nodeType !== 'image' &&
-    nodeType !== 'line'
-  ) {
+  } else if (nodeType !== 'image' && nodeType !== 'line') {
     const paintSource =
       (nodeType === 'frame' || nodeType === 'section') &&
       nc.backgroundPaints?.length
@@ -677,9 +674,22 @@ function processNode(
         'A frame image background could not be represented and was dropped',
       );
     }
-    const fills = nodeType === 'text' && paintSource === undefined
-      ? node.components.fills?.fills ?? []
-      : convertFills(paintSource, pushForNode, nodeType === 'text' ? (paint) => resolveImageSrc({ ...nc, fillPaints: [paint] }, blobs, zipImages, pushForNode)?.src ?? null : undefined);
+    const fills =
+      nodeType === 'text' && paintSource === undefined
+        ? (node.components.fills?.fills ?? [])
+        : convertFills(
+            paintSource,
+            pushForNode,
+            nodeType === 'text'
+              ? (paint) =>
+                  resolveImageSrc(
+                    { ...nc, fillPaints: [paint] },
+                    blobs,
+                    zipImages,
+                    pushForNode,
+                  )?.src ?? null
+              : undefined,
+          );
     if (fills.length > 0 || node.components.fills) {
       node.components.fills = { fills };
     }
@@ -740,7 +750,17 @@ function processNode(
 
   // Text
   if (nodeType === 'text') {
-    node.components.text = convertText(nc, pushForNode, (paint) => resolveImageSrc({ ...nc, fillPaints: [paint] }, blobs, zipImages, pushForNode)?.src ?? null);
+    node.components.text = convertText(
+      nc,
+      pushForNode,
+      (paint) =>
+        resolveImageSrc(
+          { ...nc, fillPaints: [paint] },
+          blobs,
+          zipImages,
+          pushForNode,
+        )?.src ?? null,
+    );
   }
 
   // Image

@@ -121,7 +121,9 @@ export function useComponentSection(selection: PropertyPanelSelection) {
       if (!address) return;
       collectSceneTargetDependencies(current, [address], dependencies);
       const node =
-        address.kind === 'node' ? current.getNode(address.nodeId) : resolved?.node;
+        address.kind === 'node'
+          ? current.getNode(address.nodeId)
+          : resolved?.node;
       // Only an instance lists every set (its swap options).
       if (node?.components.instance) dependencies.componentSetList = true;
       if (address.kind !== 'node') return;

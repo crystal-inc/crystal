@@ -1,15 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { projectParentLinks, projectParentLinksInSteps } from '../../src/scene/hierarchyProjection';
+import {
+  projectParentLinks,
+  projectParentLinksInSteps,
+} from '../../src/scene/hierarchyProjection';
 
 describe('projectParentLinksInSteps', () => {
   it('suspends every few visits and projects exactly what one call does', () => {
     // A chain, a two-node cycle hanging a subtree, a self parent and a
     // missing parent.
     const nodes = new Map<string, { parentId: unknown }>([
-      ...Array.from({ length: 50 }, (_, index) => [
-        `c${index}`,
-        { parentId: index === 0 ? null : `c${index - 1}` },
-      ] as const),
+      ...Array.from(
+        { length: 50 },
+        (_, index) =>
+          [
+            `c${index}`,
+            { parentId: index === 0 ? null : `c${index - 1}` },
+          ] as const,
+      ),
       ['x', { parentId: 'y' }],
       ['y', { parentId: 'x' }],
       ['under', { parentId: 'y' }],

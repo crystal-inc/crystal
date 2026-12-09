@@ -22,7 +22,9 @@ function scene(child: BaseNode, flex = true) {
 
 describe('flexFlowParent', () => {
   it('names the Flex container that places a visible flow child', () => {
-    expect(flexFlowParent(scene(createNode('rect', {})), 'child')).toBe('parent');
+    expect(flexFlowParent(scene(createNode('rect', {})), 'child')).toBe(
+      'parent',
+    );
   });
 
   it('places nothing the solver leaves out of the flow', () => {
@@ -33,7 +35,9 @@ describe('flexFlowParent', () => {
     const nonParticipating = createNode('slice', {});
     for (const child of [hidden, absolute, nonParticipating])
       expect(flexFlowParent(scene(child), 'child')).toBeNull();
-    expect(flexFlowParent(scene(createNode('rect', {}), false), 'child')).toBeNull();
+    expect(
+      flexFlowParent(scene(createNode('rect', {}), false), 'child'),
+    ).toBeNull();
   });
 
   it('reads the parent the view places a node under', () => {

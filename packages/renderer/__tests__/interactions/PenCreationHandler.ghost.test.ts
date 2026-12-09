@@ -2,7 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocalScene } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
-import { WorldTransformCache, mapAffinePoint, nodeWorldAffine } from '@repo/engine/geometry';
+import {
+  WorldTransformCache,
+  mapAffinePoint,
+  nodeWorldAffine,
+} from '@repo/engine/geometry';
 import { PenCreationHandler } from '../../src/interactions/handlers/PenCreationHandler';
 import { InteractionTaskScope } from '../../src/interactions/InteractionTaskScope';
 import type { EscapeContext } from '../../src/interactions/InteractionLayer';
@@ -13,10 +17,15 @@ type ActiveTool = ReturnType<CanvasStateProvider['getActiveTool']>;
 function makeHarness() {
   const graph = createStandaloneSceneGraph();
   const localScene = new LocalScene(graph);
-  const commit = vi.fn(async (_label: string, action: (scene: typeof graph) => void) => action(graph));
+  const commit = vi.fn(
+    async (_label: string, action: (scene: typeof graph) => void) =>
+      action(graph),
+  );
   let keydown: ((event: KeyboardEvent) => void) | undefined;
   const state = {
-    getActiveTool: vi.fn(() => ({ activeTool: 'pen', activeSubTool: 'pen' } satisfies ActiveTool)),
+    getActiveTool: vi.fn(
+      () => ({ activeTool: 'pen', activeSubTool: 'pen' }) satisfies ActiveTool,
+    ),
     isEditable: () => true,
     getViewport: vi.fn(() => ({ x: 0, y: 0, scale: 1 })),
     getGraph: vi.fn(() => graph),
@@ -32,7 +41,9 @@ function makeHarness() {
     keyboard: {
       onKeydown: vi.fn((listener: (event: KeyboardEvent) => void) => {
         keydown = listener;
-        return () => { keydown = undefined; };
+        return () => {
+          keydown = undefined;
+        };
       }),
     },
     getPlugin: vi.fn(() => undefined),
@@ -58,12 +69,27 @@ function canvasWithRect(): HTMLCanvasElement {
   return canvas;
 }
 
-function click(handler: PenCreationHandler, canvas: HTMLCanvasElement, x: number, y: number): void {
-  handler.onPointerDown(new PointerEvent('pointerdown', { clientX: x, clientY: y }), canvas);
-  handler.onPointerUp(new PointerEvent('pointerup', { clientX: x, clientY: y }), canvas);
+function click(
+  handler: PenCreationHandler,
+  canvas: HTMLCanvasElement,
+  x: number,
+  y: number,
+): void {
+  handler.onPointerDown(
+    new PointerEvent('pointerdown', { clientX: x, clientY: y }),
+    canvas,
+  );
+  handler.onPointerUp(
+    new PointerEvent('pointerup', { clientX: x, clientY: y }),
+    canvas,
+  );
 }
 
-function escapeContext(canvas: HTMLCanvasElement, x: number, y: number): EscapeContext {
+function escapeContext(
+  canvas: HTMLCanvasElement,
+  x: number,
+  y: number,
+): EscapeContext {
   return {
     canvas,
     pointerEvent: new PointerEvent('pointerup', { clientX: x, clientY: y }),
@@ -213,13 +239,27 @@ describe('PenCreationHandler — staged path creation', () => {
   });
 
   it('keeps the existing Shift-constrained mirrored Pen handles after sharing angle geometry', async () => {
-    handler.onPointerDown(new PointerEvent('pointerdown', {clientX: 100, clientY: 100}), canvas);
-    handler.onPointerMove(new PointerEvent('pointermove', {clientX: 180, clientY: 160, shiftKey: true}), canvas);
-    handler.onPointerUp(new PointerEvent('pointerup', {clientX: 180, clientY: 160}), canvas);
+    handler.onPointerDown(
+      new PointerEvent('pointerdown', { clientX: 100, clientY: 100 }),
+      canvas,
+    );
+    handler.onPointerMove(
+      new PointerEvent('pointermove', {
+        clientX: 180,
+        clientY: 160,
+        shiftKey: true,
+      }),
+      canvas,
+    );
+    handler.onPointerUp(
+      new PointerEvent('pointerup', { clientX: 180, clientY: 160 }),
+      canvas,
+    );
     click(handler, canvas, 300, 100);
     const resolution = handler.onEscape(escapeContext(canvas, 300, 100));
     await resolution.task;
-    const vertex = [...harness.graph.getAllNodes().values()][0]!.components.path!.subPaths[0]!.vertices[0]!;
+    const vertex = [...harness.graph.getAllNodes().values()][0]!.components
+      .path!.subPaths[0]!.vertices[0]!;
     expect(vertex.handleOut!.x).toBeCloseTo(70.71067811865476, 10);
     expect(vertex.handleOut!.y).toBeCloseTo(70.71067811865476, 10);
     expect(vertex.handleIn!.x).toBeCloseTo(-70.71067811865476, 10);
@@ -243,8 +283,15 @@ describe('PenCreationHandler — staged path creation', () => {
     expect(harness.state.setActiveTool).not.toHaveBeenCalled();
 
     for (const samples of [
-      [[10, 10], [80, 30]],
-      [[140, 120], [80, 30], [120, 90]],
+      [
+        [10, 10],
+        [80, 30],
+      ],
+      [
+        [140, 120],
+        [80, 30],
+        [120, 90],
+      ],
     ] as const) {
       for (const [x, y] of samples) click(handler, canvas, x, y);
       expect(harness.graph.getAllNodes().size).toBe(0);
@@ -253,11 +300,16 @@ describe('PenCreationHandler — staged path creation', () => {
 
       const [x, y] = samples.at(-1)!;
       await handler.onEscape(escapeContext(canvas, x, y)).task;
-      handler.onPointerMove(new PointerEvent('pointermove', { clientX: 120, clientY: 90 }), canvas);
+      handler.onPointerMove(
+        new PointerEvent('pointermove', { clientX: 120, clientY: 90 }),
+        canvas,
+      );
       expect(harness.graph.getAllNodes().size).toBe(1);
       const node = [...harness.graph.getAllNodes().values()][0]!;
       expect(node.components.path?.subPaths[0]?.closed).toBe(false);
-      expect(node.components.path?.subPaths[0]?.vertices).toHaveLength(samples.length);
+      expect(node.components.path?.subPaths[0]?.vertices).toHaveLength(
+        samples.length,
+      );
       expect(harness.state.commit).toHaveBeenCalledTimes(1);
       expect(harness.localScene.isEmpty()).toBe(true);
       expect(harness.state.setActiveTool).not.toHaveBeenCalled();
@@ -277,7 +329,9 @@ describe('PenCreationHandler — staged path creation', () => {
     expect(node.components.path?.subPaths[0]?.closed).toBe(true);
     expect(node.components.path?.subPaths[0]?.vertices).toHaveLength(3);
     expect(harness.state.commit).toHaveBeenCalledTimes(1);
-    await vi.waitFor(() => expect(harness.state.setActiveTool).toHaveBeenCalledWith('move'));
+    await vi.waitFor(() =>
+      expect(harness.state.setActiveTool).toHaveBeenCalledWith('move'),
+    );
   });
 
   it('Enter commits the open path and returns to Move', async () => {
@@ -288,7 +342,9 @@ describe('PenCreationHandler — staged path creation', () => {
     await vi.waitFor(() => expect(harness.graph.getAllNodes().size).toBe(1));
 
     expect(harness.state.commit).toHaveBeenCalledTimes(1);
-    await vi.waitFor(() => expect(harness.state.setActiveTool).toHaveBeenCalledWith('move'));
+    await vi.waitFor(() =>
+      expect(harness.state.setActiveTool).toHaveBeenCalledWith('move'),
+    );
   });
 
   it('cancels the live draft and later destroys a second live draft without committing', () => {

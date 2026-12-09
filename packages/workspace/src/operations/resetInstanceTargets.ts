@@ -126,7 +126,10 @@ export function resetInstanceTargets(
       nodeId: instanceId,
       component: 'instanceOverrides',
       before,
-      after: before && { ...before, instanceOverrides: { properties: [...properties] } },
+      after: before && {
+        ...before,
+        instanceOverrides: { properties: [...properties] },
+      },
     };
   });
   for (const update of plan.updates) {

@@ -49,7 +49,9 @@ function object(
 }
 
 function reference(value: CrystalAttrValue | undefined): string | null {
-  return typeof value === 'string' && value.trim().startsWith('{') && asPureReference(value) !== null
+  return typeof value === 'string' &&
+    value.trim().startsWith('{') &&
+    asPureReference(value) !== null
     ? value
     : null;
 }
@@ -103,7 +105,10 @@ export function lowerInlineReferences(
     : {};
   const errors: InlineReferenceError[] = [];
   const add = (attr: string, key: string, source: string): void => {
-    if (Object.hasOwn(bindings, key) && !sameCanonical(bindings[key], { source })) {
+    if (
+      Object.hasOwn(bindings, key) &&
+      !sameCanonical(bindings[key], { source })
+    ) {
       errors.push({
         attr,
         message: `${attr}: conflicts with explicit bind target "${key}"`,
@@ -299,6 +304,7 @@ export function bindKeyAttribute(key: string): string | null {
   const kind = /^(fill|stroke|effect):/.exec(key)?.[1];
   if (kind) return kind === 'effect' ? 'effects' : kind;
   if (PADDING_KEYS.includes(key)) return 'padding';
-  for (const [attr, scalar] of Object.entries(SCALARS)) if (scalar.key === key) return attr;
+  for (const [attr, scalar] of Object.entries(SCALARS))
+    if (scalar.key === key) return attr;
   return null;
 }

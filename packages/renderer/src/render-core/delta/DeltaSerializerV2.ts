@@ -17,7 +17,12 @@ import {
   owningComponentSetIds,
 } from '../../systems/sceneGeometry/componentSourceConsumers';
 import { autoLayoutPaintOrder } from '@repo/engine/layout';
-import { OPS, HEADER_FLAGS, HEADER_OFFSETS, HEADER_SIZE } from '../generated/deltaLayoutV2';
+import {
+  OPS,
+  HEADER_FLAGS,
+  HEADER_OFFSETS,
+  HEADER_SIZE,
+} from '../generated/deltaLayoutV2';
 import {
   mergedEntries,
   orderedEffectiveChildEntries,
@@ -74,7 +79,9 @@ export { CONTAINER_WIRE_KINDS, coreBlendMode } from './coreBlendWire';
 export function isBulkSceneDelta(buffer: ArrayBuffer): boolean {
   return (
     buffer.byteLength >= HEADER_SIZE &&
-    (new DataView(buffer).getUint16(HEADER_OFFSETS.flags, true) & HEADER_FLAGS.BULK) !== 0
+    (new DataView(buffer).getUint16(HEADER_OFFSETS.flags, true) &
+      HEADER_FLAGS.BULK) !==
+      0
   );
 }
 
@@ -669,7 +676,11 @@ export class DeltaSerializerV2 {
       effectiveScene: this.localScene,
       textLayoutMetrics: this.getTextLayoutMetrics?.(),
       ...(this.stagedArrivals
-        ? { wireHidden: this.stagedArrivals.isWireHidden.bind(this.stagedArrivals) }
+        ? {
+            wireHidden: this.stagedArrivals.isWireHidden.bind(
+              this.stagedArrivals,
+            ),
+          }
         : {}),
       maxInstanceTextMeasurementBytes: this.maxInstanceTextMeasurementBytes,
       // A reflowed node is re-sent only where the batch could have sent it:
@@ -882,8 +893,10 @@ export class DeltaSerializerV2 {
       return { changed: changedIds, roots: [] };
     const onWire = (id: string) => this.registry.isEmitted(id);
     const unitOf = (id: string) =>
-      this.deferredUnits.unitOf(this.graph, id, (other) =>
-        other !== id && onWire(other),
+      this.deferredUnits.unitOf(
+        this.graph,
+        id,
+        (other) => other !== id && onWire(other),
       );
     const changed = new Set<string>();
     const required = new Set<string>();
@@ -1696,14 +1709,19 @@ export class DeltaSerializerV2 {
   private withAutoLayoutDependents(
     changedIds: ReadonlySet<string>,
     getNode: (id: string) => BaseNode | undefined,
-    parentOf: (id: string, node: BaseNode | undefined) => string | null | undefined,
+    parentOf: (
+      id: string,
+      node: BaseNode | undefined,
+    ) => string | null | undefined,
     childrenOf: (id: string) => readonly BaseNode[],
   ): ReadonlySet<string> {
     const containers = new Map<string, BaseNode>();
     // A departing container is off the canvas until its departure ends, which
     // marks its survivors dirty: removing it part by part costs each part only
     // its own nodes, not the islands around them.
-    const departing = this.stagedArrivals?.isDeparting.bind(this.stagedArrivals);
+    const departing = this.stagedArrivals?.isDeparting.bind(
+      this.stagedArrivals,
+    );
     const climb = (start: string | null | undefined) => {
       for (let id = start; id != null; ) {
         if (containers.has(id) || departing?.(id)) break;
@@ -1721,7 +1739,8 @@ export class DeltaSerializerV2 {
       climb(parentId);
       // A node removed or moved away leaves the layout it was emitted in.
       const wireParent = this.registry.parentOf.get(changedId);
-      if (wireParent !== undefined && wireParent !== parentId) climb(wireParent);
+      if (wireParent !== undefined && wireParent !== parentId)
+        climb(wireParent);
     }
     if (containers.size === 0) return changedIds;
 

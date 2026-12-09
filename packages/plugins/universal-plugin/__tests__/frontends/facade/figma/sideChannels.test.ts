@@ -33,7 +33,11 @@ describe('figma.notify → runtime.notify', () => {
     bareHandle.cancel();
     expect(ports.notify.cancels).toBe(1);
 
-    const configuredHandle = figma.notify('Saved', { timeout: 2000, error: false, button: { text: 'Undo', action } });
+    const configuredHandle = figma.notify('Saved', {
+      timeout: 2000,
+      error: false,
+      button: { text: 'Undo', action },
+    });
     expect(ports.notify.calls[1]).toEqual({
       message: 'Saved',
       opts: { timeoutMs: 2000, error: false, button: { text: 'Undo', action } },
@@ -41,7 +45,11 @@ describe('figma.notify → runtime.notify', () => {
     configuredHandle.cancel();
     expect(ports.notify.cancels).toBe(2);
 
-    figma.notify('Oops', { timeout: 3000, error: true, button: { text: 'Undo', action } });
+    figma.notify('Oops', {
+      timeout: 3000,
+      error: true,
+      button: { text: 'Undo', action },
+    });
     expect(ports.notify.calls[2]).toEqual({
       message: 'Oops',
       opts: { timeoutMs: 3000, error: true, button: { text: 'Undo', action } },
@@ -88,9 +96,16 @@ describe('figma.createImage / getImageByHash → runtime.image', () => {
 
     const fetched = figma.getImageByHash(handle.hash);
     expect(fetched?.hash).toBe(handle.hash);
-    expect(getBytes.mock.calls).toEqual([['sha-does-not-exist'], [handle.hash]]);
+    expect(getBytes.mock.calls).toEqual([
+      ['sha-does-not-exist'],
+      [handle.hash],
+    ]);
     expect(await fetched!.getBytesAsync()).toEqual(bytes);
-    expect(getBytes.mock.calls).toEqual([['sha-does-not-exist'], [handle.hash], [handle.hash]]);
+    expect(getBytes.mock.calls).toEqual([
+      ['sha-does-not-exist'],
+      [handle.hash],
+      [handle.hash],
+    ]);
   });
 });
 
@@ -102,7 +117,10 @@ describe('figma.clientStorage → runtime.storage', () => {
     await figma.clientStorage.setAsync('count', 3);
     expect(await figma.clientStorage.getAsync('k')).toEqual({ v: 1 });
     expect(await figma.clientStorage.getAsync('count')).toBe(3);
-    expect((await figma.clientStorage.keysAsync()).sort()).toEqual(['count', 'k']);
+    expect((await figma.clientStorage.keysAsync()).sort()).toEqual([
+      'count',
+      'k',
+    ]);
 
     await figma.clientStorage.deleteAsync('k');
     expect(ports.kv.store.has('k')).toBe(false);

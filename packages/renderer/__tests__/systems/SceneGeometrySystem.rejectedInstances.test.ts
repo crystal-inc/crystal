@@ -8,7 +8,10 @@
  * that was 300–1000 ms per camera step.
  */
 import { describe, expect, it } from 'vitest';
-import { createStandaloneSceneGraph, createTestComponentIndex } from '@repo/engine/testing';
+import {
+  createStandaloneSceneGraph,
+  createTestComponentIndex,
+} from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
 import { SceneGeometrySystem } from '../../src/systems/SceneGeometryProjection';
 import { geometryTestScene } from './_geometryTestScene';
@@ -35,7 +38,9 @@ function viewportOnly(): DirtyFlags {
 function sceneOverInstanceBudget() {
   const graph = createStandaloneSceneGraph();
   graph.addNode({
-    ...createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 } }),
+    ...createNode('frame', {
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+    }),
     id: 'set',
   });
   graph.updateComponent('set', 'componentSet', { defaultVariantId: 'variant' });
@@ -52,7 +57,12 @@ function sceneOverInstanceBudget() {
   );
   for (let i = 0; i < 5; i += 1)
     graph.addNode(
-      { ...createNode('rect', { transform: { x: i, y: 0, width: 1, height: 1, rotation: 0 } }), id: `layer-${i}` },
+      {
+        ...createNode('rect', {
+          transform: { x: i, y: 0, width: 1, height: 1, rotation: 0 },
+        }),
+        id: `layer-${i}`,
+      },
       'variant',
     );
   for (let i = 0; i < 5; i += 1)
@@ -78,7 +88,10 @@ describe('SceneGeometrySystem with a refused instance projection', () => {
         return typeof value === 'function'
           ? (...args: unknown[]) => {
               componentReads += 1;
-              return (value as (...a: unknown[]) => unknown).apply(target, args);
+              return (value as (...a: unknown[]) => unknown).apply(
+                target,
+                args,
+              );
             }
           : value;
       },

@@ -115,7 +115,10 @@ export function createGeometryWorkerClient(
       }
     };
     target.port.onerror = (event) =>
-      broken(target, new Error(event.message || 'Geometry worker failed to load'));
+      broken(
+        target,
+        new Error(event.message || 'Geometry worker failed to load'),
+      );
     target.port.onmessageerror = () =>
       broken(target, new Error('Geometry worker message could not be decoded'));
     return target;
@@ -174,7 +177,10 @@ export function createGeometryWorkerClient(
         post(worker, { type: 'cancel', id: job.id });
         setTimeout(() => {
           if (active === job)
-            broken(worker, new Error('Geometry worker did not release a cancelled job'));
+            broken(
+              worker,
+              new Error('Geometry worker did not release a cancelled job'),
+            );
         }, ABANDON_GRACE_MS);
       };
       const job: Job = {

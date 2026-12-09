@@ -4,7 +4,7 @@ description: 'Preserve released API, sync and persisted-data contracts when evol
 globs: '**/*.{ts,tsx,js,rs,sql,json,yml,yaml}'
 applyTo: '**/*.{ts,tsx,js,rs,sql,json,yml,yaml}'
 paths:
-  - "**/*.{ts,tsx,js,rs,sql,json,yml,yaml}"
+  - '**/*.{ts,tsx,js,rs,sql,json,yml,yaml}'
 ---
 
 # Preserve shipped clients

@@ -18,10 +18,7 @@ import {
   type WaitObservation,
 } from '../core/wait.ts';
 import { createEditorCanvas, type CanvasHarness } from './canvas.ts';
-import {
-  createContextMenu,
-  type ContextMenuHarness,
-} from './contextMenu.ts';
+import { createContextMenu, type ContextMenuHarness } from './contextMenu.ts';
 import { createCreationActions, type CreationActions } from './creation.ts';
 import { createDialog, type DialogHarness } from './dialog.ts';
 import { createEditorHandle, type EditorHandle } from './handles.ts';
@@ -88,10 +85,7 @@ async function readZoomLabel(
     accessibilityAdapterKey(target, automationProfile) === 'web-aria'
       ? '[aria-controls="zoom-panel"]'
       : "-ios predicate string:title BEGINSWITH 'Open view options,' OR title BEGINSWITH 'Close view options,'";
-  const matches = await findAllElements<WebdriverIO.Element>(
-    browser,
-    selector,
-  );
+  const matches = await findAllElements<WebdriverIO.Element>(browser, selector);
   if (matches.length !== 1) {
     throw new Error(
       `Expected one visible zoom control, found ${matches.length}`,

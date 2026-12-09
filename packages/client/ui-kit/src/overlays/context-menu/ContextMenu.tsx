@@ -73,7 +73,9 @@ const MENU_SURFACE_STYLE: CSSProperties = {
 type MenuAppearance = 'glass' | 'toolbar' | 'inverted';
 const MenuAppearanceCtx = createContext<MenuAppearance>('glass');
 
-type GetProps = (userProps?: Record<string, unknown>) => Record<string, unknown>;
+type GetProps = (
+  userProps?: Record<string, unknown>,
+) => Record<string, unknown>;
 
 /** Which end of a menu's item list takes focus. */
 type MenuItemFocusEnd = 'first' | 'last';
@@ -133,7 +135,9 @@ const MenuLevelCtx = createContext<MenuLevelValue | null>(null);
 function useMenuLevel(): MenuLevelValue {
   const ctx = use(MenuLevelCtx);
   if (!ctx)
-    throw new Error('ContextMenu compound components must be used within <ContextMenu>');
+    throw new Error(
+      'ContextMenu compound components must be used within <ContextMenu>',
+    );
   return ctx;
 }
 
@@ -169,7 +173,9 @@ function MenuLevel({
 
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
-  const [openFocusEnd, setOpenFocusEnd] = useState<MenuItemFocusEnd | null>(null);
+  const [openFocusEnd, setOpenFocusEnd] = useState<MenuItemFocusEnd | null>(
+    null,
+  );
 
   const elementsRef = useRef<Array<HTMLButtonElement | null>>([]);
   const labelsRef = useRef<Array<string | null>>([]);
@@ -208,7 +214,8 @@ function MenuLevel({
       const x = e.clientX;
       const y = e.clientY;
       refs.setPositionReference({
-        getBoundingClientRect: () => DOMRect.fromRect({ x, y, width: 0, height: 0 }),
+        getBoundingClientRect: () =>
+          DOMRect.fromRect({ x, y, width: 0, height: 0 }),
       });
       setOpen(true);
     },
@@ -332,7 +339,10 @@ function useTreeCoordination(
   useMountEffect(() => {
     if (!tree) return;
     const onTreeClick = () => close();
-    const onSubOpen = (event: { nodeId: string | undefined; parentId: string | null }) => {
+    const onSubOpen = (event: {
+      nodeId: string | undefined;
+      parentId: string | null;
+    }) => {
       if (event.nodeId !== nodeId && event.parentId === parentId) close();
     };
     tree.events.on('click', onTreeClick);
@@ -376,12 +386,17 @@ function Root({
  * Shared by both triggers: the panel is portalled away from either of them, so
  * "step into the list" is the same job whichever opened it.
  */
-function focusAvailableItem(level: MenuLevelValue, end: MenuItemFocusEnd): boolean {
+function focusAvailableItem(
+  level: MenuLevelValue,
+  end: MenuItemFocusEnd,
+): boolean {
   const availableItems = level.elementsRef.current.filter(
     (item): item is HTMLButtonElement => item !== null && !item.disabled,
   );
   const target =
-    end === 'first' ? availableItems[0] : availableItems[availableItems.length - 1];
+    end === 'first'
+      ? availableItems[0]
+      : availableItems[availableItems.length - 1];
   if (!target) return false;
   target.focus();
   return true;
@@ -454,7 +469,10 @@ function ButtonTrigger({
   );
 
   /** Anchor the menu to the button and open it, focusing `end` of the list. */
-  const openMenu = (button: HTMLButtonElement, end: MenuItemFocusEnd | null) => {
+  const openMenu = (
+    button: HTMLButtonElement,
+    end: MenuItemFocusEnd | null,
+  ) => {
     level.setOpenFocusEnd?.(end);
     level.floatingRefs.setPositionReference(button);
     level.floatingContext.onOpenChange(true);
@@ -507,7 +525,9 @@ function useAvailableItemFocus(level: MenuLevelValue, end: MenuItemFocusEnd) {
       level.floatingRefs.setFloating(node);
       const items = node
         ? Array.from(
-            node.querySelectorAll<HTMLButtonElement>(AVAILABLE_MENU_ITEM_SELECTOR),
+            node.querySelectorAll<HTMLButtonElement>(
+              AVAILABLE_MENU_ITEM_SELECTOR,
+            ),
           )
         : [];
       itemRef.current =
@@ -548,7 +568,10 @@ function Content({
   // button) focuses nothing and leaves the caret where the user left it.
   const focusEnd: MenuItemFocusEnd | null =
     initialFocus === 'first-item' ? 'first' : (level.openFocusEnd ?? null);
-  const { itemRef, setFloating } = useAvailableItemFocus(level, focusEnd ?? 'first');
+  const { itemRef, setFloating } = useAvailableItemFocus(
+    level,
+    focusEnd ?? 'first',
+  );
 
   if (!level.open) return null;
 
@@ -561,7 +584,11 @@ function Content({
   const floatingStyles =
     triggerWidth === undefined
       ? level.floatingStyles
-      : { ...level.floatingStyles, width: triggerWidth, minWidth: triggerWidth };
+      : {
+          ...level.floatingStyles,
+          width: triggerWidth,
+          minWidth: triggerWidth,
+        };
 
   const floatingProps = level.getFloatingProps({
     onContextMenu: (e: React.MouseEvent) => {
@@ -588,8 +615,12 @@ function Content({
             radius={MENU_SURFACE_RADIUS}
             tone={appearance === 'inverted' ? 'inverted' : 'light'}
             data-context-menu-content
-            data-context-menu-portal=""
-            className={cn('z-50 flex min-w-40 flex-col gap-0.5 outline-none', surfacePaddingClass(appearance), className)}
+            data-context-menu-portal=''
+            className={cn(
+              'z-50 flex min-w-40 flex-col gap-0.5 outline-none',
+              surfacePaddingClass(appearance),
+              className,
+            )}
             style={floatingStyles}
             {...floatingProps}
           >
@@ -599,8 +630,11 @@ function Content({
           <div
             ref={setFloating}
             data-context-menu-content
-            data-context-menu-portal=""
-            className={cn('z-50 min-w-[160px] py-1 rounded-lg outline-none', className)}
+            data-context-menu-portal=''
+            className={cn(
+              'z-50 min-w-[160px] py-1 rounded-lg outline-none',
+              className,
+            )}
             style={{ ...floatingStyles, ...MENU_SURFACE_STYLE }}
             {...floatingProps}
           >
@@ -663,11 +697,17 @@ function menuRowClass(options: {
   }
   if (options.appearance === 'toolbar') {
     return cn(
-      menuItemClassName(options.disabled ? 'disabled' : 'interactive', undefined, {
-        density: 'comfortable',
-        selectionSurface: 'toolbar',
-      }),
-      !options.disabled && options.highlighted && 'bg-app-control-hover text-foreground',
+      menuItemClassName(
+        options.disabled ? 'disabled' : 'interactive',
+        undefined,
+        {
+          density: 'comfortable',
+          selectionSurface: 'toolbar',
+        },
+      ),
+      !options.disabled &&
+        options.highlighted &&
+        'bg-app-control-hover text-foreground',
       options.destructive && !options.disabled && 'text-red-400',
     );
   }
@@ -749,11 +789,16 @@ function Item({
 
   return (
     <button
-      type="button"
+      type='button'
       ref={ref}
-      role="menuitem"
+      role='menuitem'
       {...disabledRowProps(disabled)}
-      className={menuRowClass({ disabled, destructive, highlighted: isActive, appearance })}
+      className={menuRowClass({
+        disabled,
+        destructive,
+        highlighted: isActive,
+        appearance,
+      })}
       tabIndex={isActive ? 0 : -1}
       {...level.getItemProps({
         onClick: () => {
@@ -766,7 +811,10 @@ function Item({
       })}
     >
       {icon && (
-        <span aria-hidden="true" className="flex size-3.5 shrink-0 items-center justify-center [&>svg]:size-full">
+        <span
+          aria-hidden='true'
+          className='flex size-3.5 shrink-0 items-center justify-center [&>svg]:size-full'
+        >
           {icon}
         </span>
       )}
@@ -794,7 +842,7 @@ function Item({
 // ---------------------------------------------------------------------------
 
 function Separator(): JSX.Element {
-  return <div className="my-1 h-px bg-foreground/8" role="separator" />;
+  return <div className='my-1 h-px bg-foreground/8' role='separator' />;
 }
 
 // ---------------------------------------------------------------------------
@@ -822,7 +870,11 @@ function SubTrigger({
   const parentLevel = useParentLevel(); // the menu this trigger is an item of
   // A SubTrigger renders inside the level it OPENS but belongs to the one
   // around it, so the parent is what decides whether navigation is on this row.
-  const { ref: listItemRef, isActive } = useMenuRow(parentLevel, children, disabled);
+  const { ref: listItemRef, isActive } = useMenuRow(
+    parentLevel,
+    children,
+    disabled,
+  );
 
   // A disabled trigger is not this level's floating reference at all. Both
   // halves of "opens the submenu" have to go: `useClick` arrives through the
@@ -844,23 +896,27 @@ function SubTrigger({
 
   return (
     <button
-      type="button"
+      type='button'
       ref={ref}
-      role="menuitem"
-      aria-haspopup="menu"
+      role='menuitem'
+      aria-haspopup='menu'
       aria-expanded={disabled ? undefined : level.open}
       {...disabledRowProps(disabled)}
       tabIndex={isActive ? 0 : -1}
       // A trigger also stays lit while the submenu it owns is open, and reserves
       // the trailing edge for its chevron.
       className={cn(
-        menuRowClass({ disabled, highlighted: isActive || level.open, appearance }),
+        menuRowClass({
+          disabled,
+          highlighted: isActive || level.open,
+          appearance,
+        }),
         'justify-between',
       )}
       {...mergedProps}
     >
       <span>{children}</span>
-      <ChevronRight size={12} className="ml-2 opacity-60" aria-hidden />
+      <ChevronRight size={12} className='ml-2 opacity-60' aria-hidden />
     </button>
   );
 }
@@ -884,22 +940,28 @@ function SubContent({ children }: { children: ReactNode }): JSX.Element | null {
             elementRef={setFloating}
             radius={MENU_SURFACE_RADIUS}
             tone={appearance === 'inverted' ? 'inverted' : 'light'}
-            role="menu"
-            data-context-menu-portal=""
-            className={cn('z-50 flex min-w-[200px] flex-col gap-0.5 outline-none', surfacePaddingClass(appearance))}
+            role='menu'
+            data-context-menu-portal=''
+            className={cn(
+              'z-50 flex min-w-[200px] flex-col gap-0.5 outline-none',
+              surfacePaddingClass(appearance),
+            )}
             style={level.floatingStyles}
             {...level.getFloatingProps()}
           >
-            <FloatingList elementsRef={level.elementsRef} labelsRef={level.labelsRef}>
+            <FloatingList
+              elementsRef={level.elementsRef}
+              labelsRef={level.labelsRef}
+            >
               {children}
             </FloatingList>
           </FloatingContainer>
         ) : (
           <div
             ref={setFloating}
-            role="menu"
-            data-context-menu-portal=""
-            className="z-50 py-1 rounded-lg outline-none"
+            role='menu'
+            data-context-menu-portal=''
+            className='z-50 py-1 rounded-lg outline-none'
             style={{
               ...level.floatingStyles,
               minWidth: SUBMENU_MIN_WIDTH,
@@ -907,7 +969,10 @@ function SubContent({ children }: { children: ReactNode }): JSX.Element | null {
             }}
             {...level.getFloatingProps()}
           >
-            <FloatingList elementsRef={level.elementsRef} labelsRef={level.labelsRef}>
+            <FloatingList
+              elementsRef={level.elementsRef}
+              labelsRef={level.labelsRef}
+            >
               {children}
             </FloatingList>
           </div>

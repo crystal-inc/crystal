@@ -73,7 +73,14 @@ function seed(
   graph.addNode(root);
   for (const extraType of extraRoots) {
     const extra = createNode(extraType, {
-      transform: { x: 40, y: 80, width: 300, height: 200, rotation: 30, skew: 12 },
+      transform: {
+        x: 40,
+        y: 80,
+        width: 300,
+        height: 200,
+        rotation: 30,
+        skew: 12,
+      },
     });
     extra.id = extraType;
     graph.addNode(extra);
@@ -268,19 +275,37 @@ describe('SceneGeometrySystem deletion', () => {
         materializeSceneGeometry(graph, change);
       });
 
-      const index = buildGeometryDependencyIndex(graphGeometryRead(reference.graph));
+      const index = buildGeometryDependencyIndex(
+        graphGeometryRead(reference.graph),
+      );
       const lookup = (id: string) => indexedFlowParent(index, id);
       reference.graph.removeNode('b');
       reference.graph.removeNode('lone');
       const dirty = drain(reference.graph);
-      expect(geometryInvalidationsForDirty(reference.graph, dirty)).toBeUndefined();
-      const facts = geometryInvalidationsForDirty(reference.graph, dirty, false, lookup);
-      expect(new Set(facts?.map(({ nodeId }) => nodeId))).toEqual(new Set(['row']));
+      expect(
+        geometryInvalidationsForDirty(reference.graph, dirty),
+      ).toBeUndefined();
+      const facts = geometryInvalidationsForDirty(
+        reference.graph,
+        dirty,
+        false,
+        lookup,
+      );
+      expect(new Set(facts?.map(({ nodeId }) => nodeId))).toEqual(
+        new Set(['row']),
+      );
       expect(facts?.every(({ reason }) => reason === 'delete')).toBe(true);
-      expect(geometryInvalidationsForDirty(reference.graph, {
-        ...dirty,
-        nodes: new Set(['never-indexed']),
-      }, false, lookup)).toBeUndefined();
+      expect(
+        geometryInvalidationsForDirty(
+          reference.graph,
+          {
+            ...dirty,
+            nodes: new Set(['never-indexed']),
+          },
+          false,
+          lookup,
+        ),
+      ).toBeUndefined();
       materializeSceneGeometry(reference.graph, ['row']);
       expect(graph.getNode('row')?.components.transform).toEqual(
         reference.graph.getNode('row')?.components.transform,
@@ -462,9 +487,13 @@ describe('SceneGeometrySystem semantic invalidation', () => {
         owner.system.update(dirty);
         expect.soft(allNodes, id).not.toHaveBeenCalled();
         expect.soft(owner.system.takeFrameStats().passes, id).toBe(0);
-        expect.soft(owner.graph.getNode(id)?.components.transform, id).toMatchObject(position);
+        expect
+          .soft(owner.graph.getNode(id)?.components.transform, id)
+          .toMatchObject(position);
         owner.system.update();
-        expect.soft(owner.system.takeFrameStats().passes, `idle after ${id}`).toBe(0);
+        expect
+          .soft(owner.system.takeFrameStats().passes, `idle after ${id}`)
+          .toBe(0);
       }
     } finally {
       allNodes.mockRestore();

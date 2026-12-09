@@ -23,7 +23,10 @@ const DEFAULT_FIXTURE_PATH = fileURLToPath(
   new URL('../../fixtures/fonts/lobster-latin-400-normal.ttf', import.meta.url),
 );
 const DEFAULT_SECONDARY_FIXTURE_PATH = fileURLToPath(
-  new URL('../../../../packages/render-core/src/text/text_fonts/Inter-Regular.ttf', import.meta.url),
+  new URL(
+    '../../../../packages/render-core/src/text/text_fonts/Inter-Regular.ttf',
+    import.meta.url,
+  ),
 );
 
 interface FontFixtureServerOptions {

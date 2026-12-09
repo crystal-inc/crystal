@@ -45,7 +45,10 @@ describe('TextValueInput — sizing/dimension persistence', () => {
   it('commits numeric, pixel and relative sizing sources unchanged with Enter', async () => {
     const onChange = vi.fn();
     const { user } = await renderWithDoc(
-      <Harness initial={{ type: 'sizing', source: '0' }} onChangeSpy={onChange} />,
+      <Harness
+        initial={{ type: 'sizing', source: '0' }}
+        onChangeSpy={onChange}
+      />,
     );
 
     const input = screen.getByLabelText('Value');
@@ -55,7 +58,10 @@ describe('TextValueInput — sizing/dimension persistence', () => {
       await user.type(input, source);
       await user.keyboard('{Enter}');
 
-      expect(onChange.mock.calls.at(-1)?.[0]).toEqual({ type: 'sizing', source });
+      expect(onChange.mock.calls.at(-1)?.[0]).toEqual({
+        type: 'sizing',
+        source,
+      });
       expect(screen.getByRole('status').textContent).toBe(source);
     }
   });
@@ -66,13 +72,19 @@ describe('TextValueInput — sizing/dimension persistence', () => {
   it('clearing the field commits an empty source, not a 0 nobody typed', async () => {
     const onChange = vi.fn();
     const { user } = await renderWithDoc(
-      <Harness initial={{ type: 'sizing', source: '5' }} onChangeSpy={onChange} />,
+      <Harness
+        initial={{ type: 'sizing', source: '5' }}
+        onChangeSpy={onChange}
+      />,
     );
 
     const input = screen.getByLabelText('Value');
     await user.clear(input);
     await user.keyboard('{Enter}');
 
-    expect(onChange.mock.calls.at(-1)?.[0]).toEqual({ type: 'sizing', source: '' });
+    expect(onChange.mock.calls.at(-1)?.[0]).toEqual({
+      type: 'sizing',
+      source: '',
+    });
   });
 });

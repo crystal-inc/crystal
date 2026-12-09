@@ -11,7 +11,11 @@ const editedGradient: GradientPaint = {
   angle: 35,
   stops: [
     { id: 'first', position: 0, color: { r: 0.2, g: 0.3, b: 0.4, a: 1 } },
-    { id: 'selected', position: 0.6, color: { r: 0.8, g: 0.1, b: 0.2, a: 0.7 } },
+    {
+      id: 'selected',
+      position: 0.6,
+      color: { r: 0.8, g: 0.1, b: 0.2, a: 0.7 },
+    },
   ],
 };
 
@@ -168,7 +172,9 @@ describe('rememberPaint', () => {
       color: { r: 0.1, g: 0.2, b: 0.3, a: 0.4 },
     };
 
-    expect(rememberPaint(createPaintTypeSession(editedGradient), solid)).toEqual({
+    expect(
+      rememberPaint(createPaintTypeSession(editedGradient), solid),
+    ).toEqual({
       lastSolid: solid,
       lastGradient: editedGradient,
       lastImage: null,
@@ -182,7 +188,9 @@ describe('rememberPaint', () => {
       scaleMode: 'fill',
     };
 
-    expect(rememberPaint(createPaintTypeSession(editedGradient), image)).toEqual({
+    expect(
+      rememberPaint(createPaintTypeSession(editedGradient), image),
+    ).toEqual({
       lastSolid: null,
       lastGradient: editedGradient,
       lastImage: image,

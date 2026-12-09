@@ -6,7 +6,11 @@ import { ToolPlayground } from '../../src/components/tool-playground';
 // pointer-to-canvas math the component runs on every event.
 const SURFACE = { width: 800, height: 600 } as const;
 
-function mockBox(element: HTMLElement, width: number, height: number): HTMLElement {
+function mockBox(
+  element: HTMLElement,
+  width: number,
+  height: number,
+): HTMLElement {
   vi.spyOn(element, 'getBoundingClientRect').mockReturnValue({
     x: 0,
     y: 0,
@@ -23,7 +27,9 @@ function mockBox(element: HTMLElement, width: number, height: number): HTMLEleme
 
 /** The drawable canvas — pointer target for creating/moving/resizing. */
 function canvasOf(container: HTMLElement): HTMLElement {
-  const canvas = container.querySelector<HTMLElement>('[data-playground-canvas]');
+  const canvas = container.querySelector<HTMLElement>(
+    '[data-playground-canvas]',
+  );
   if (!canvas) throw new Error('playground canvas not rendered');
   return mockBox(canvas, SURFACE.width, SURFACE.height);
 }
@@ -37,7 +43,12 @@ function toolOf(container: HTMLElement): HTMLElement {
 
 /** Drag-creates the single rect: (350, 250) → (450, 350) = a 100×100. */
 function createRect(surface: HTMLElement) {
-  fireEvent.pointerDown(surface, { button: 0, pointerId: 1, clientX: 350, clientY: 250 });
+  fireEvent.pointerDown(surface, {
+    button: 0,
+    pointerId: 1,
+    clientX: 350,
+    clientY: 250,
+  });
   fireEvent.pointerMove(surface, { pointerId: 1, clientX: 450, clientY: 350 });
   fireEvent.pointerUp(surface, { pointerId: 1, clientX: 450, clientY: 350 });
 }
@@ -206,7 +217,9 @@ describe('ToolPlayground', () => {
     };
 
     click(surface, 400, 300);
-    expect(container.querySelectorAll('[data-playground-rect]')).toHaveLength(0);
+    expect(container.querySelectorAll('[data-playground-rect]')).toHaveLength(
+      0,
+    );
 
     createRect(surface);
     expect(container.querySelector('[data-handle="nw"]')).toBeTruthy();
@@ -214,10 +227,14 @@ describe('ToolPlayground', () => {
     for (const coordinate of [50, 100]) {
       click(surface, coordinate, coordinate);
       expect(container.querySelector('[data-handle="nw"]')).toBeNull();
-      expect(container.querySelectorAll('[data-playground-rect]')).toHaveLength(1);
+      expect(container.querySelectorAll('[data-playground-rect]')).toHaveLength(
+        1,
+      );
     }
 
-    const rect = container.querySelector<HTMLElement>('[data-playground-rect]')!;
+    const rect = container.querySelector<HTMLElement>(
+      '[data-playground-rect]',
+    )!;
     click(rect, 400, 300);
     expect(container.querySelector('[data-handle="nw"]')).toBeTruthy();
   });
@@ -283,14 +300,24 @@ describe('ToolPlayground', () => {
       const { container } = render(<ToolPlayground />);
       const surface = toolOf(container);
 
-      fireEvent.pointerEnter(surface, { pointerId: 1, clientX: 200, clientY: 0 });
-      const particles = container.querySelectorAll<HTMLElement>('[data-playground-particle]');
+      fireEvent.pointerEnter(surface, {
+        pointerId: 1,
+        clientX: 200,
+        clientY: 0,
+      });
+      const particles = container.querySelectorAll<HTMLElement>(
+        '[data-playground-particle]',
+      );
       expect(particles.length).toBeGreaterThan(0);
       expect(particles[0]?.style.left).toBe('200px');
 
       // Re-entering within the cooldown does not stack a second burst.
       fireEvent.pointerLeave(surface);
-      fireEvent.pointerEnter(surface, { pointerId: 1, clientX: 300, clientY: 0 });
+      fireEvent.pointerEnter(surface, {
+        pointerId: 1,
+        clientX: 300,
+        clientY: 0,
+      });
       expect(
         container.querySelectorAll('[data-playground-particle]'),
       ).toHaveLength(particles.length);

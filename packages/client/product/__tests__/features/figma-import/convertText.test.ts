@@ -4,13 +4,29 @@ import { MAX_TEXT_LINES } from '@repo/engine/nodes';
 import { convertText } from '@/features/figma-import/convertText';
 import type { FigmaNodeChange } from '@/features/figma-import/parseFigFile';
 
-interface MarkAttrs { value?: unknown; tokenRef?: unknown }
-interface MarkJson { type: string; attrs?: MarkAttrs }
-interface RunJson { type: 'text'; text?: string; marks?: MarkJson[] }
-interface ParagraphJson { type: 'paragraph'; attrs?: Record<string, unknown>; content?: RunJson[] }
+interface MarkAttrs {
+  value?: unknown;
+  tokenRef?: unknown;
+}
+interface MarkJson {
+  type: string;
+  attrs?: MarkAttrs;
+}
+interface RunJson {
+  type: 'text';
+  text?: string;
+  marks?: MarkJson[];
+}
+interface ParagraphJson {
+  type: 'paragraph';
+  attrs?: Record<string, unknown>;
+  content?: RunJson[];
+}
 
 function getParagraph(node: ReturnType<typeof convertText>): ParagraphJson {
-  const json = yXmlFragmentToProsemirrorJSON(node.doc) as { content?: ParagraphJson[] };
+  const json = yXmlFragmentToProsemirrorJSON(node.doc) as {
+    content?: ParagraphJson[];
+  };
   const para = json.content?.[0];
   expect(para?.type).toBe('paragraph');
   return para!;
@@ -364,34 +380,56 @@ describe('convertText — mixed per-run styles reach the PM fragment', () => {
       textData: {
         characters: 'Hello world',
         characterStyleIDs: [0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1],
-        styleOverrideTable: [{ styleID: 1, fontName: { family: 'Inter', style: 'Bold', postscript: 'Inter-Bold' } }],
+        styleOverrideTable: [
+          {
+            styleID: 1,
+            fontName: {
+              family: 'Inter',
+              style: 'Bold',
+              postscript: 'Inter-Bold',
+            },
+          },
+        ],
       },
     });
     const runs = getDoc(convertText(node)).content?.[0]?.content ?? [];
     expect(runs).toHaveLength(2);
     expect(runs[0]?.text).toBe('Hello ');
-    expect(runs[0]?.marks?.find((m) => m.type === 'fontWeight')?.attrs?.value).toBe(400);
+    expect(
+      runs[0]?.marks?.find((m) => m.type === 'fontWeight')?.attrs?.value,
+    ).toBe(400);
     expect(runs[1]?.text).toBe('world');
-    expect(runs[1]?.marks?.find((m) => m.type === 'fontWeight')?.attrs?.value).toBe(700);
+    expect(
+      runs[1]?.marks?.find((m) => m.type === 'fontWeight')?.attrs?.value,
+    ).toBe(700);
   });
 });
 
 describe('convertText — lists', () => {
-  function withLines(characters: string, lines: { lineType?: string; indentationLevel?: number }[]): FigmaNodeChange {
+  function withLines(
+    characters: string,
+    lines: { lineType?: string; indentationLevel?: number }[],
+  ): FigmaNodeChange {
     return makeNode({ textData: { characters, lines } });
   }
 
   it('routes plain-only docs through the flat builder — NO list nodes (regression)', () => {
-    const doc = getDoc(convertText(withLines('one\ntwo', [{ lineType: 'PLAIN' }, { lineType: 'PLAIN' }])));
+    const doc = getDoc(
+      convertText(
+        withLines('one\ntwo', [{ lineType: 'PLAIN' }, { lineType: 'PLAIN' }]),
+      ),
+    );
     expect(doc.content?.every((b) => b.type === 'paragraph')).toBe(true);
   });
 
   it('wraps unordered lines in a bullet_list', () => {
     const doc = getDoc(
-      convertText(withLines('a\nb', [
-        { lineType: 'UNORDERED_LIST' },
-        { lineType: 'UNORDERED_LIST' },
-      ])),
+      convertText(
+        withLines('a\nb', [
+          { lineType: 'UNORDERED_LIST' },
+          { lineType: 'UNORDERED_LIST' },
+        ]),
+      ),
     );
     const list = doc.content?.[0];
     expect(list?.type).toBe('bullet_list');
@@ -401,10 +439,12 @@ describe('convertText — lists', () => {
 
   it('wraps ordered lines in an ordered_list', () => {
     const doc = getDoc(
-      convertText(withLines('first\nsecond', [
-        { lineType: 'ORDERED_LIST' },
-        { lineType: 'ORDERED_LIST' },
-      ])),
+      convertText(
+        withLines('first\nsecond', [
+          { lineType: 'ORDERED_LIST' },
+          { lineType: 'ORDERED_LIST' },
+        ]),
+      ),
     );
     expect(doc.content?.[0]?.type).toBe('ordered_list');
     expect(doc.content?.[0]?.attrs?.order).toBe(1);
@@ -412,11 +452,13 @@ describe('convertText — lists', () => {
 
   it('nests an indented list line inside the previous list item', () => {
     const doc = getDoc(
-      convertText(withLines('a\na.1\nb', [
-        { lineType: 'UNORDERED_LIST', indentationLevel: 0 },
-        { lineType: 'UNORDERED_LIST', indentationLevel: 1 },
-        { lineType: 'UNORDERED_LIST', indentationLevel: 0 },
-      ])),
+      convertText(
+        withLines('a\na.1\nb', [
+          { lineType: 'UNORDERED_LIST', indentationLevel: 0 },
+          { lineType: 'UNORDERED_LIST', indentationLevel: 1 },
+          { lineType: 'UNORDERED_LIST', indentationLevel: 0 },
+        ]),
+      ),
     );
     const outer = doc.content?.[0];
     expect(outer?.type).toBe('bullet_list');
@@ -428,10 +470,12 @@ describe('convertText — lists', () => {
 
   it('mixes a leading paragraph with a following list', () => {
     const doc = getDoc(
-      convertText(withLines('intro\nitem', [
-        { lineType: 'PLAIN' },
-        { lineType: 'UNORDERED_LIST' },
-      ])),
+      convertText(
+        withLines('intro\nitem', [
+          { lineType: 'PLAIN' },
+          { lineType: 'UNORDERED_LIST' },
+        ]),
+      ),
     );
     expect(doc.content?.[0]?.type).toBe('paragraph');
     expect(doc.content?.[1]?.type).toBe('bullet_list');
@@ -442,21 +486,46 @@ describe('convertText — lists', () => {
       textData: {
         characters: 'Aa',
         characterStyleIDs: [0, 1],
-        styleOverrideTable: [{ styleID: 1, fontName: { family: 'Inter', style: 'Bold', postscript: 'Inter-Bold' } }],
+        styleOverrideTable: [
+          {
+            styleID: 1,
+            fontName: {
+              family: 'Inter',
+              style: 'Bold',
+              postscript: 'Inter-Bold',
+            },
+          },
+        ],
         lines: [{ lineType: 'UNORDERED_LIST' }],
       },
     });
-    const itemPara = getDoc(convertText(node)).content?.[0]?.content?.[0]?.content?.[0];
+    const itemPara = getDoc(convertText(node)).content?.[0]?.content?.[0]
+      ?.content?.[0];
     const runs = itemPara?.content ?? [];
     expect(runs).toHaveLength(2);
-    expect(runs[0]?.marks?.find((m) => m.type === 'fontWeight')?.attrs?.value).toBe(400);
-    expect(runs[1]?.marks?.find((m) => m.type === 'fontWeight')?.attrs?.value).toBe(700);
+    expect(
+      runs[0]?.marks?.find((m) => m.type === 'fontWeight')?.attrs?.value,
+    ).toBe(400);
+    expect(
+      runs[1]?.marks?.find((m) => m.type === 'fontWeight')?.attrs?.value,
+    ).toBe(700);
   });
 
   it('warns (never-silent) when the list line count does not match the paragraph count', () => {
     const push = vi.fn();
     // 2 paragraphs ("a", "b") but only one line entry.
-    convertText(makeNode({ textData: { characters: 'a\nb', lines: [{ lineType: 'UNORDERED_LIST' }] } }), push);
-    expect(push).toHaveBeenCalledWith('List', expect.stringContaining("doesn't match"));
+    convertText(
+      makeNode({
+        textData: {
+          characters: 'a\nb',
+          lines: [{ lineType: 'UNORDERED_LIST' }],
+        },
+      }),
+      push,
+    );
+    expect(push).toHaveBeenCalledWith(
+      'List',
+      expect.stringContaining("doesn't match"),
+    );
   });
 });

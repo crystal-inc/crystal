@@ -133,27 +133,42 @@ function straightVertex(x: number, y: number): PathVertex {
  * valid so live effective boxes preserve mirror and degenerate behavior.
  */
 export function buildRadialContour(spec: RadialContourSpec): SubPath | null {
-  const { pointCount, innerRatio, width, height, cornerRadius, cornerSmoothing } = spec;
+  const {
+    pointCount,
+    innerRatio,
+    width,
+    height,
+    cornerRadius,
+    cornerSmoothing,
+  } = spec;
   if (!Number.isFinite(width) || !Number.isFinite(height)) return null;
   const normalized = radialShapePoints({ pointCount, innerRatio });
   if (normalized === null) return null;
 
   const points = normalized.map((p) => ({ x: p.x * width, y: p.y * height }));
 
-  const radius = Number.isFinite(cornerRadius) ? Math.max(0, cornerRadius as number) : 0;
+  const radius = Number.isFinite(cornerRadius)
+    ? Math.max(0, cornerRadius as number)
+    : 0;
   const smoothing = Number.isFinite(cornerSmoothing)
     ? Math.max(0, Math.min(1, cornerSmoothing as number))
     : 0;
 
   if (radius <= 0) {
-    return { vertices: points.map((p) => straightVertex(p.x, p.y)), closed: true };
+    return {
+      vertices: points.map((p) => straightVertex(p.x, p.y)),
+      closed: true,
+    };
   }
 
   // Every corner asks for the same radius; the kernel decides what each one can
   // actually have from its share of the two edges it sits between.
   return {
-    vertices: roundContourCorners(points, points.map(() => radius), smoothing),
+    vertices: roundContourCorners(
+      points,
+      points.map(() => radius),
+      smoothing,
+    ),
     closed: true,
   };
 }
-

@@ -6,9 +6,7 @@ import {
   screen,
 } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  ZoomPanel,
-} from '@/features/editor/templates/primary/ZoomPanel';
+import { ZoomPanel } from '@/features/editor/templates/primary/ZoomPanel';
 import {
   fitCanvas,
   fitSelection,

@@ -40,9 +40,15 @@ export type PluginRegistryResult<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly error: PluginRegistryError };
 
-type Download = (url: string, init: { readonly redirect: 'error' }) => Promise<Response>;
+type Download = (
+  url: string,
+  init: { readonly redirect: 'error' },
+) => Promise<Response>;
 
-function toEntry({ artifact, grants }: PluginInstallation): InstalledPluginEntry {
+function toEntry({
+  artifact,
+  grants,
+}: PluginInstallation): InstalledPluginEntry {
   return Object.freeze({
     id: artifact.pluginId,
     name: artifact.manifest.name,
@@ -60,14 +66,22 @@ function toEntry({ artifact, grants }: PluginInstallation): InstalledPluginEntry
 function validHttpsUrl(sourceUrl: string): string | undefined {
   try {
     const url = new URL(sourceUrl);
-    if (url.protocol !== 'https:' || url.username !== '' || url.password !== '' || url.hash !== '') return undefined;
+    if (
+      url.protocol !== 'https:' ||
+      url.username !== '' ||
+      url.password !== '' ||
+      url.hash !== ''
+    )
+      return undefined;
     return url.href;
   } catch {
     return undefined;
   }
 }
 
-async function readBoundedBody(response: Response): Promise<PluginRegistryResult<Uint8Array>> {
+async function readBoundedBody(
+  response: Response,
+): Promise<PluginRegistryResult<Uint8Array>> {
   const maxBytes = DEFAULT_PLUGIN_PACKAGE_LIMITS.maxArchiveBytes;
   const declaredLength = response.headers.get('content-length');
   if (declaredLength !== null) {
@@ -76,7 +90,8 @@ async function readBoundedBody(response: Response): Promise<PluginRegistryResult
       return { ok: false, error: { kind: 'DownloadTooLarge', maxBytes } };
     }
   }
-  if (!response.body) return { ok: false, error: { kind: 'DownloadBodyMissing' } };
+  if (!response.body)
+    return { ok: false, error: { kind: 'DownloadBodyMissing' } };
 
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -121,7 +136,8 @@ export class PluginRegistry {
 
   async list(): Promise<PluginRegistryResult<readonly InstalledPluginEntry[]>> {
     const result = await this.artifactStore.listActive();
-    if (!result.ok) return { ok: false, error: { kind: 'StoreError', cause: result.error } };
+    if (!result.ok)
+      return { ok: false, error: { kind: 'StoreError', cause: result.error } };
     return {
       ok: true,
       value: Object.freeze(
@@ -138,7 +154,10 @@ export class PluginRegistry {
 
   async updateGrants(
     entry: Pick<InstalledPluginEntry, 'id' | 'digest'>,
-    grants: { readonly permissions: readonly PermissionName[]; readonly networkOrigins: readonly string[] },
+    grants: {
+      readonly permissions: readonly PermissionName[];
+      readonly networkOrigins: readonly string[];
+    },
   ): Promise<PluginRegistryResult<void>> {
     const result = await this.artifactStore.updateGrants(
       {
@@ -175,13 +194,22 @@ export class PluginRegistry {
     } catch {
       return { ok: false, error: { kind: 'DownloadFailed' } };
     }
-    if (!response.ok) return { ok: false, error: { kind: 'DownloadHttpError', status: response.status } };
+    if (!response.ok)
+      return {
+        ok: false,
+        error: { kind: 'DownloadHttpError', status: response.status },
+      };
     const body = await readBoundedBody(response);
     if (!body.ok) return body;
-    return this.install({ kind: 'https-download', sourceUrl: url, bytes: body.value }, confirm);
+    return this.install(
+      { kind: 'https-download', sourceUrl: url, bytes: body.value },
+      confirm,
+    );
   }
 
-  async remove(entry: Pick<InstalledPluginEntry, 'id' | 'digest'>): Promise<PluginRegistryResult<void>> {
+  async remove(
+    entry: Pick<InstalledPluginEntry, 'id' | 'digest'>,
+  ): Promise<PluginRegistryResult<void>> {
     const result = await this.artifactStore.remove(entry.id, entry.digest);
     return result.ok
       ? { ok: true, value: undefined }
@@ -190,15 +218,33 @@ export class PluginRegistry {
 
   private async install(
     source:
-      | { readonly kind: 'local-file'; readonly fileName: string; readonly bytes: Uint8Array }
-      | { readonly kind: 'https-download'; readonly sourceUrl: string; readonly bytes: Uint8Array },
+      | {
+          readonly kind: 'local-file';
+          readonly fileName: string;
+          readonly bytes: Uint8Array;
+        }
+      | {
+          readonly kind: 'https-download';
+          readonly sourceUrl: string;
+          readonly bytes: Uint8Array;
+        },
     confirm: (request: PluginInstallConfirmation) => Promise<boolean>,
   ): Promise<PluginRegistryResult<InstalledPluginEntry>> {
-    const result = await installPlugin({ source, store: this.artifactStore, confirm });
-    if (!result.ok) return { ok: false, error: { kind: 'InstallError', cause: result.error } };
+    const result = await installPlugin({
+      source,
+      store: this.artifactStore,
+      confirm,
+    });
+    if (!result.ok)
+      return {
+        ok: false,
+        error: { kind: 'InstallError', cause: result.error },
+      };
     const active = await this.artifactStore.getActive(result.artifact.pluginId);
-    if (!active.ok) return { ok: false, error: { kind: 'StoreError', cause: active.error } };
-    if (!active.value) return { ok: false, error: { kind: 'InstalledPluginMissing' } };
+    if (!active.ok)
+      return { ok: false, error: { kind: 'StoreError', cause: active.error } };
+    if (!active.value)
+      return { ok: false, error: { kind: 'InstalledPluginMissing' } };
     return { ok: true, value: toEntry(active.value) };
   }
 }

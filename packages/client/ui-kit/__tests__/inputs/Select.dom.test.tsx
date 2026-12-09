@@ -58,27 +58,46 @@ const trigger = () => screen.getByRole('combobox', { name: 'Test' });
 describe('Select (custom dropdown)', () => {
   afterEach(() => cleanup());
 
-  it.each(['single', 'multiple'])('describes validation errors on the %s-value trigger through opening and correction', async (mode) => {
-    const user = userEvent.setup();
-    const props: SelectProps = mode === 'multiple'
-      ? { multiple: true, values: ['normal'], onToggle: () => {}, options: FLAT }
-      : { value: 'normal', onChange: () => {}, options: FLAT };
-    const { rerender } = render(
-      <>
-        <Select {...props} aria-label='Test' aria-invalid aria-describedby='value-error' />
-        <p id='value-error'>A value is required.</p>
-      </>,
-    );
-    expect(trigger().getAttribute('aria-invalid')).toBe('true');
-    expect(screen.getByRole('combobox', { name: 'Test', description: 'A value is required.' })).toBe(trigger());
-    await user.click(trigger());
-    await screen.findByRole('listbox');
-    expect(trigger().getAttribute('aria-describedby')).toBe('value-error');
-    await user.keyboard('{Escape}');
-    rerender(<Select {...props} aria-label='Test' />);
-    expect(trigger().getAttribute('aria-invalid')).toBeNull();
-    expect(trigger().getAttribute('aria-describedby')).toBeNull();
-  });
+  it.each(['single', 'multiple'])(
+    'describes validation errors on the %s-value trigger through opening and correction',
+    async (mode) => {
+      const user = userEvent.setup();
+      const props: SelectProps =
+        mode === 'multiple'
+          ? {
+              multiple: true,
+              values: ['normal'],
+              onToggle: () => {},
+              options: FLAT,
+            }
+          : { value: 'normal', onChange: () => {}, options: FLAT };
+      const { rerender } = render(
+        <>
+          <Select
+            {...props}
+            aria-label='Test'
+            aria-invalid
+            aria-describedby='value-error'
+          />
+          <p id='value-error'>A value is required.</p>
+        </>,
+      );
+      expect(trigger().getAttribute('aria-invalid')).toBe('true');
+      expect(
+        screen.getByRole('combobox', {
+          name: 'Test',
+          description: 'A value is required.',
+        }),
+      ).toBe(trigger());
+      await user.click(trigger());
+      await screen.findByRole('listbox');
+      expect(trigger().getAttribute('aria-describedby')).toBe('value-error');
+      await user.keyboard('{Escape}');
+      rerender(<Select {...props} aria-label='Test' />);
+      expect(trigger().getAttribute('aria-invalid')).toBeNull();
+      expect(trigger().getAttribute('aria-describedby')).toBeNull();
+    },
+  );
 
   it('opens the compact single-select panel and closes after an option is picked', async () => {
     const user = userEvent.setup();
@@ -158,7 +177,9 @@ describe('Select (custom dropdown)', () => {
       expect(screen.queryByRole('listbox')).toBeNull();
 
       await user.click(trigger());
-      const screenOption = await screen.findByRole('option', { name: 'Screen' });
+      const screenOption = await screen.findByRole('option', {
+        name: 'Screen',
+      });
       await waitFor(() => expect(document.activeElement).toBe(screenOption));
       await user.keyboard('{ArrowUp}');
       const multiplyOption = screen.getByRole('option', { name: 'Multiply' });

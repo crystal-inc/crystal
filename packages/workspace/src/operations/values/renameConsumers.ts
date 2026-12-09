@@ -86,10 +86,7 @@ export function renameTokensWithConsumersBatch(
     for (const [setId, set] of store.getSets()) {
       for (const token of set.tokens.values()) {
         const currentPath = token.path ?? token.name;
-        const nextValue = rewriteRefsInTokenValueBatch(
-          token.value,
-          paths,
-        );
+        const nextValue = rewriteRefsInTokenValueBatch(token.value, paths);
         if (nextValue === token.value) continue;
         const nextToken = {
           ...token,
@@ -139,11 +136,7 @@ export function renameTokensWithConsumersBatch(
   }
 
   for (const write of tokenWrites) {
-    const written = store.setToken(
-      write.setId,
-      write.tokenId,
-      write.token,
-    );
+    const written = store.setToken(write.setId, write.tokenId, write.token);
     if (!written.ok) {
       throw new TokenBatchApplyInvariantError({
         stage: 'TokenWrite',
@@ -226,11 +219,7 @@ export function renameTokenWithConsumers(
     });
   }
 
-  const renamePreflight = store.preflightTokenRename(
-    tokenId,
-    oldPath,
-    newPath,
-  );
+  const renamePreflight = store.preflightTokenRename(tokenId, oldPath, newPath);
   if (!renamePreflight.ok) {
     return conflictReport(oldPath, newPath, renamePreflight);
   }
@@ -299,11 +288,7 @@ export function renameTokenWithConsumers(
   }
 
   for (const write of tokenWrites) {
-    const written = store.setToken(
-      write.setId,
-      write.tokenId,
-      write.token,
-    );
+    const written = store.setToken(write.setId, write.tokenId, write.token);
     if (!written.ok) {
       throw new TokenConsumerApplyInvariantError({
         stage: 'TokenWrite',

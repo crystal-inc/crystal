@@ -22,14 +22,18 @@ async function main(): Promise<void> {
   // `--heap-load <file>` samples allocations from boot until the scene has
   // settled and writes what is STILL retained then, by allocation site.
   const heapLoadFlag = process.argv.indexOf('--heap-load');
-  const heapLoadFile = heapLoadFlag >= 0 ? process.argv[heapLoadFlag + 1] : null;
+  const heapLoadFile =
+    heapLoadFlag >= 0 ? process.argv[heapLoadFlag + 1] : null;
   const loadSession = heapLoadFile
     ? new (await import('node:inspector')).Session()
     : null;
   const loadPost = (method: string, params?: object): Promise<unknown> =>
     new Promise((resolve, reject) =>
-      loadSession!.post(method, params, (error: Error | null, result: unknown) =>
-        error ? reject(error) : resolve(result),
+      loadSession!.post(
+        method,
+        params,
+        (error: Error | null, result: unknown) =>
+          error ? reject(error) : resolve(result),
       ),
     );
   if (loadSession) {
@@ -128,7 +132,9 @@ async function main(): Promise<void> {
     const closedFlag = process.argv.indexOf('--snapshot-closed');
     if (closedFlag >= 0) {
       heapNow();
-      (await import('node:v8')).writeHeapSnapshot(process.argv[closedFlag + 1]!);
+      (await import('node:v8')).writeHeapSnapshot(
+        process.argv[closedFlag + 1]!,
+      );
     }
     console.log(
       `reopen: after closing the source ${heapNow()} MB` +
@@ -265,7 +271,9 @@ async function main(): Promise<void> {
   // `--profile <dir>` writes one CPU profile per gesture.
   const profileFlag = process.argv.indexOf('--profile');
   const profileDir = profileFlag >= 0 ? process.argv[profileFlag + 1] : null;
-  const session = profileDir ? new (await import('node:inspector')).Session() : null;
+  const session = profileDir
+    ? new (await import('node:inspector')).Session()
+    : null;
   session?.connect();
   const post = (method: string, params?: object): Promise<unknown> =>
     new Promise((resolve, reject) =>
@@ -445,9 +453,23 @@ async function main(): Promise<void> {
       );
     };
     await stream('pan @1', 360, 10, 14);
-    await step({ kind: 'camera', phase: 'c', x: 0, y: 0, scale: 0.1, frames: 3 });
+    await step({
+      kind: 'camera',
+      phase: 'c',
+      x: 0,
+      y: 0,
+      scale: 0.1,
+      frames: 3,
+    });
     await stream('pan @0.1', 360, 10, 14);
-    await step({ kind: 'camera', phase: 'c', x: 0, y: 0, scale: 0.02, frames: 3 });
+    await step({
+      kind: 'camera',
+      phase: 'c',
+      x: 0,
+      y: 0,
+      scale: 0.02,
+      frames: 3,
+    });
     await stream('pan @0.02', 360, 4, 14);
     await step({ kind: 'camera', phase: 'c', x: 0, y: 0, scale: 1, frames: 3 });
     await stream('zoom-out', 270, 0, 4, true);

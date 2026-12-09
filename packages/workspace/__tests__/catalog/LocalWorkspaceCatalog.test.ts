@@ -403,7 +403,9 @@ describe('LocalWorkspaceCatalog', () => {
         location: seedLocation,
         trashedAt: null,
       });
-      await expect(catalog.listProjects(team.id)).resolves.toEqual([seedProject]);
+      await expect(catalog.listProjects(team.id)).resolves.toEqual([
+        seedProject,
+      ]);
       await expect(catalog.listWorkspaces(seedLocation)).resolves.toEqual([
         seedWorkspace,
       ]);
@@ -413,7 +415,9 @@ describe('LocalWorkspaceCatalog', () => {
       catalog = await createLocalWorkspaceCatalog({ dbName, generateId });
       await expect(catalog.getLocalIdentity()).resolves.toEqual(identity);
       await expect(catalog.getCurrentTeam()).resolves.toEqual(team);
-      await expect(catalog.listProjects(team.id)).resolves.toEqual([seedProject]);
+      await expect(catalog.listProjects(team.id)).resolves.toEqual([
+        seedProject,
+      ]);
       await expect(catalog.listWorkspaces(seedLocation)).resolves.toEqual([
         seedWorkspace,
       ]);

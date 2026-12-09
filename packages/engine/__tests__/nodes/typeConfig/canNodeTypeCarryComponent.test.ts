@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { canNodeTypeCarryComponent, NODE_TYPES } from '../../../src/nodes/typeConfig';
+import {
+  canNodeTypeCarryComponent,
+  NODE_TYPES,
+} from '../../../src/nodes/typeConfig';
 import { createTestNode } from '../../../src/testing';
 
 describe('canNodeTypeCarryComponent', () => {
@@ -57,6 +60,9 @@ describe('canNodeTypeCarryComponent', () => {
 
 describe('canNodeTypeCarryComponent — behavior', () => {
   it('lets every node type but slice carry behavior', () => {
-    for (const type of NODE_TYPES) expect(canNodeTypeCarryComponent(type, 'behavior')).toBe(type !== 'slice');
+    for (const type of NODE_TYPES)
+      expect(canNodeTypeCarryComponent(type, 'behavior')).toBe(
+        type !== 'slice',
+      );
   });
 });

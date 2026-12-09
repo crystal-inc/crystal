@@ -8,7 +8,13 @@ describe('shapeToD', () => {
   });
 
   it('rect with rx produces 4 arc corners', () => {
-    const d = shapeToD('rect', { x: '0', y: '0', width: '20', height: '10', rx: '2' });
+    const d = shapeToD('rect', {
+      x: '0',
+      y: '0',
+      width: '20',
+      height: '10',
+      rx: '2',
+    });
     expect(d).toContain('A 2 2');
     expect(d).toMatch(/Z$/);
   });

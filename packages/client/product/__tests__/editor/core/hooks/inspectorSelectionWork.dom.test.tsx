@@ -11,7 +11,9 @@ import { renderEditorFixture } from './_editorFixture';
 const GREEN = { r: 0, g: 1, b: 0, a: 1 };
 const BLUE = { r: 0, g: 0, b: 1, a: 1 };
 const solidFill = (color: typeof GREEN) => ({
-  fills: [{ visible: true, opacity: 1, paint: { type: 'solid' as const, color } }],
+  fills: [
+    { visible: true, opacity: 1, paint: { type: 'solid' as const, color } },
+  ],
 });
 
 /** A selected frame whose last descendant carries a colour and a behavior. */
@@ -27,7 +29,10 @@ function largeSelection(childCount: number) {
               fills: solidFill(GREEN),
               behavior: {
                 entries: [
-                  createBehaviorEntry({ kind: 'hover', title: 'Lift last layer' }),
+                  createBehaviorEntry({
+                    kind: 'hover',
+                    title: 'Lift last layer',
+                  }),
                 ],
               },
             }
@@ -107,9 +112,9 @@ it('shows the frame fields before walking its descendants, then shows descendant
   // Charge one millisecond per work check to make the first budget reproducible.
   let time = performance.now();
   let measureFirstSlice = true;
-  const clock = vi.spyOn(performance, 'now').mockImplementation(() =>
-    (measureFirstSlice ? time++ : time),
-  );
+  const clock = vi
+    .spyOn(performance, 'now')
+    .mockImplementation(() => (measureFirstSlice ? time++ : time));
   try {
     act(() =>
       useSelectionStore.getState().setSelection([nodeSceneTarget('frame')]),
@@ -123,16 +128,16 @@ it('shows the frame fields before walking its descendants, then shows descendant
     expect(readLayers.size).toBeLessThan(childCount);
     measureFirstSlice = false;
     while (tasks.length) {
-      await act(async () => { tasks.shift()!(); });
+      await act(async () => {
+        tasks.shift()!();
+      });
     }
     expect(
       screen.getByRole('button', {
         name: 'Edit selection color 00FF00',
       }),
     ).toBeTruthy();
-    expect(
-      screen.getByRole('group', { name: 'Lift last layer' }),
-    ).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Lift last layer' })).toBeTruthy();
   } finally {
     clock.mockRestore();
     schedule.mockRestore();
@@ -156,7 +161,9 @@ it('finishes aggregating a selection while unrelated layers keep changing', asyn
       await act(async () => {
         slices.tasks.shift()!();
       });
-      act(() => fixture.graph.updateNode('outside', { name: `outside ${step}` }));
+      act(() =>
+        fixture.graph.updateNode('outside', { name: `outside ${step}` }),
+      );
     }
     expect(
       screen.getByRole('button', { name: 'Edit selection color 00FF00' }),
@@ -211,7 +218,9 @@ it('refreshes selection colors when a descendant of the selection is recolored',
   });
   try {
     expect(
-      await screen.findByRole('button', { name: 'Edit selection color 00FF00' }),
+      await screen.findByRole('button', {
+        name: 'Edit selection color 00FF00',
+      }),
     ).toBeTruthy();
     act(() =>
       fixture.graph.updateCollectionItem('layer-2', 'fills', 'fill-0', {
@@ -219,7 +228,9 @@ it('refreshes selection colors when a descendant of the selection is recolored',
       }),
     );
     expect(
-      await screen.findByRole('button', { name: 'Edit selection color 0000FF' }),
+      await screen.findByRole('button', {
+        name: 'Edit selection color 0000FF',
+      }),
     ).toBeTruthy();
   } finally {
     await fixture.close();
@@ -290,23 +301,37 @@ it('completes a walk whose request moves meanwhile, then reruns it, and stops af
 });
 
 it('keeps a repaired navigation while the displayed warning is being refreshed', async () => {
-  const entry = createBehaviorEntry({ kind: 'navigate', navigate: { frameId: 'restored' } });
+  const entry = createBehaviorEntry({
+    kind: 'navigate',
+    navigate: { frameId: 'restored' },
+  });
   const fixture = await renderEditorFixture(<PrimaryPropertiesPanel />, {
     ids: ['frame'],
     nodes: [
       ...largeSelection(400),
-      { ...createNode('rect', { behavior: { entries: [entry] } }), id: 'link', name: 'Link', parentId: 'frame' },
+      {
+        ...createNode('rect', { behavior: { entries: [entry] } }),
+        id: 'link',
+        name: 'Link',
+        parentId: 'frame',
+      },
     ],
   });
   try {
-    const button = await screen.findByRole('button', { name: 'Remove broken behavior on Link' });
+    const button = await screen.findByRole('button', {
+      name: 'Remove broken behavior on Link',
+    });
     const slices = sliceByHand();
     try {
-      act(() => fixture.graph.addNode({ ...createNode('frame'), id: 'restored' }));
+      act(() =>
+        fixture.graph.addNode({ ...createNode('frame'), id: 'restored' }),
+      );
       expect(slices.tasks.length).toBeGreaterThan(0);
       expect(button).toHaveProperty('disabled', true);
       fireEvent.click(button);
-      expect(fixture.graph.getNode('link')?.components.behavior?.entries).toMatchObject([{ id: entry.id }]);
+      expect(
+        fixture.graph.getNode('link')?.components.behavior?.entries,
+      ).toMatchObject([{ id: entry.id }]);
     } finally {
       slices.restore();
     }

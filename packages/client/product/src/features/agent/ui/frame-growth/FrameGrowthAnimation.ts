@@ -50,7 +50,9 @@ export function createFrameGrowthAnimation() {
         ...(timed && {
           heightTransition: {
             generation: frame.generation,
-            ...(frame.previousGeneration !== undefined && { previousGeneration: frame.previousGeneration }),
+            ...(frame.previousGeneration !== undefined && {
+              previousGeneration: frame.previousGeneration,
+            }),
             fromHeight: frame.fromHeight,
             toHeight: frame.toHeight,
             elapsedMs: Math.max(0, now - frame.start),
@@ -105,7 +107,12 @@ export function createFrameGrowthAnimation() {
       return {
         start: frame.start,
         end: frame.start + T,
-        coefficients: [frame.fromHeight / frame.toHeight, (3 * scale) / T, (-3 * scale) / T ** 2, scale / T ** 3],
+        coefficients: [
+          frame.fromHeight / frame.toHeight,
+          (3 * scale) / T,
+          (-3 * scale) / T ** 2,
+          scale / T ** 3,
+        ],
       };
     },
     hasFrame(id: string) {

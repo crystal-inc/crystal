@@ -16,7 +16,10 @@ function notify(): void {
 
 export interface PendingImportTracking {
   /** The import's current frames and hidden content roots. */
-  update(placeholderIds: readonly string[], contentIds: readonly string[]): void;
+  update(
+    placeholderIds: readonly string[],
+    contentIds: readonly string[],
+  ): void;
   end(): void;
 }
 
@@ -25,8 +28,7 @@ export function trackPendingImport(): PendingImportTracking {
   const drop = () => {
     for (const [node, owner] of placeholders)
       if (owner === id) placeholders.delete(node);
-    for (const [node, owner] of content)
-      if (owner === id) content.delete(node);
+    for (const [node, owner] of content) if (owner === id) content.delete(node);
   };
   return {
     update(placeholderIds, contentIds) {

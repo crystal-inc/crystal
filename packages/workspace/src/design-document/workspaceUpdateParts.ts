@@ -1,6 +1,10 @@
 import * as Y from 'yjs';
 import { devTrace } from '@repo/shared';
-import { NODES, projectParentLinksInSteps, readHierarchyParent } from '@repo/engine/scene';
+import {
+  NODES,
+  projectParentLinksInSteps,
+  readHierarchyParent,
+} from '@repo/engine/scene';
 import { PAGES } from './workspaceRoots';
 
 /** A part this many times what it was asked for defeats the pacing; reported. */
@@ -84,7 +88,8 @@ export function workspaceUpdatePartsIfLarge(
   minStructs: number,
 ): WorkspaceUpdateParts | null {
   const parts = new UpdateParts(ydoc, Y.createUpdateReader(update));
-  while (!parts.read(minStructs)) if (parts.structCount >= minStructs) return parts;
+  while (!parts.read(minStructs))
+    if (parts.structCount >= minStructs) return parts;
   if (parts.structCount >= minStructs) return parts;
   return parts.deletesMuch(minStructs) ? parts : null;
 }
@@ -110,7 +115,8 @@ const PENDING = null;
 
 const nodeOwner = (nodeId: string): Owner => nodeId;
 /** A record outside the scene (a Token, a Set, a Theme…): kept whole like a node. */
-const entryOwner = (root: string, key: string): Owner => `\u0001${root}\u0001${key}`;
+const entryOwner = (root: string, key: string): Owner =>
+  `\u0001${root}\u0001${key}`;
 
 /** What the update deletes of one owner, or outside every owner. */
 interface Deletes {
@@ -190,8 +196,10 @@ class UpdateParts implements WorkspaceUpdateParts {
     if (!this.read(minStructs * READ_STRUCTS_PER_APPLIED)) return {};
     if (!this.assignDeletes(minStructs * SCAN_STRUCTS_PER_APPLIED)) return {};
     this.applied ??= new Uint8Array(this.structs.length);
-    while (this.position < this.structs.length && this.applied[this.position]) this.position += 1;
-    if (this.position < this.structs.length) return this.nextStructPart(minStructs);
+    while (this.position < this.structs.length && this.applied[this.position])
+      this.position += 1;
+    if (this.position < this.structs.length)
+      return this.nextStructPart(minStructs);
     this.tail ??= new TailPlan(this.ydoc, this);
     return this.tail.next(minStructs);
   }
@@ -285,9 +293,12 @@ class UpdateParts implements WorkspaceUpdateParts {
 
   /** Index of the struct in this update that `struct`'s role is read from. */
   private dependencyOf(struct: Struct): number | undefined {
-    if (!(struct instanceof Y.Item) || typeof struct.parent === 'string') return undefined;
+    if (!(struct instanceof Y.Item) || typeof struct.parent === 'string')
+      return undefined;
     const id =
-      struct.parent instanceof Y.ID ? struct.parent : (struct.origin ?? struct.rightOrigin);
+      struct.parent instanceof Y.ID
+        ? struct.parent
+        : (struct.origin ?? struct.rightOrigin);
     return id ? this.pendingIndexOf(id) : undefined;
   }
 
@@ -332,7 +343,8 @@ class UpdateParts implements WorkspaceUpdateParts {
     if (sibling === PENDING) return PENDING;
     // A node's entry is overwritten only under its own id: the same node.
     if (sibling.kind === 'node') return sibling;
-    if (sibling.kind === 'other') return sibling.owner !== undefined ? sibling : OTHER;
+    if (sibling.kind === 'other')
+      return sibling.owner !== undefined ? sibling : OTHER;
     return { owner: sibling.owner, kind: sibling.kind };
   }
 
@@ -357,19 +369,26 @@ class UpdateParts implements WorkspaceUpdateParts {
     if (known) return known;
     let role: ItemRole = OTHER;
     const parent = item.parent;
-    if (parent === this.pagesRoot && item.parentSub !== null) role = { owner: undefined, kind: 'page' };
+    if (parent === this.pagesRoot && item.parentSub !== null)
+      role = { owner: undefined, kind: 'page' };
     else if (
       item.content instanceof Y.ContentType &&
       pageOfNodes(this.pagesRoot, item.content.type) !== undefined
     )
       role = { owner: undefined, kind: 'nodes' };
-    else if (item.parentSub !== null && pageOfNodes(this.pagesRoot, parent) !== undefined)
+    else if (
+      item.parentSub !== null &&
+      pageOfNodes(this.pagesRoot, parent) !== undefined
+    )
       role = { owner: nodeOwner(item.parentSub), kind: 'node' };
     else {
       for (let entry: Y.Item | null = item; entry; ) {
         const container = entry.parent as Y.AbstractType<unknown>;
         if (entry.parentSub !== null) {
-          if (entry !== item && pageOfNodes(this.pagesRoot, container) !== undefined) {
+          if (
+            entry !== item &&
+            pageOfNodes(this.pagesRoot, container) !== undefined
+          ) {
             role = { owner: nodeOwner(entry.parentSub), kind: 'other' };
             break;
           }
@@ -391,7 +410,8 @@ class UpdateParts implements WorkspaceUpdateParts {
   private rootName(type: unknown): string | undefined {
     if (!this.rootNames) {
       this.rootNames = new Map();
-      for (const [name, root] of this.ydoc.share) this.rootNames.set(root, name);
+      for (const [name, root] of this.ydoc.share)
+        this.rootNames.set(root, name);
     }
     return this.rootNames.get(type);
   }
@@ -408,8 +428,14 @@ class UpdateParts implements WorkspaceUpdateParts {
     return true;
   }
 
-  private assign(owner: Owner | undefined, client: number, clock: number, len: number): void {
-    let deletes = owner === undefined ? this.ownerless : this.deletes.get(owner);
+  private assign(
+    owner: Owner | undefined,
+    client: number,
+    clock: number,
+    len: number,
+  ): void {
+    let deletes =
+      owner === undefined ? this.ownerless : this.deletes.get(owner);
     if (!deletes) {
       deletes = { ranges: [], clocks: 0 };
       this.deletes.set(owner!, deletes);
@@ -417,7 +443,8 @@ class UpdateParts implements WorkspaceUpdateParts {
     deletes.clocks += len;
     // Struct by struct, a deleted run is many adjacent ranges: one range.
     const last = deletes.ranges[deletes.ranges.length - 1];
-    if (last && last[0] === client && last[1] + last[2] === clock) last[2] += len;
+    if (last && last[0] === client && last[1] + last[2] === clock)
+      last[2] += len;
     else deletes.ranges.push([client, clock, len]);
   }
 
@@ -467,11 +494,17 @@ class UpdateParts implements WorkspaceUpdateParts {
         let held = true;
         while (at < Math.min(end, cursor.state())) {
           const struct = cursor.structAt(at);
-          const stop = Math.min(end, cursor.state(), struct.id.clock + struct.length);
+          const stop = Math.min(
+            end,
+            cursor.state(),
+            struct.id.clock + struct.length,
+          );
           if (!struct.deleted) {
             held = false;
-            const role = struct instanceof Y.Item ? this.storeRole(struct) : OTHER;
-            if (role.kind === 'node' && struct.id.clock === at) this.noteRemoved(struct as Y.Item, role.owner!);
+            const role =
+              struct instanceof Y.Item ? this.storeRole(struct) : OTHER;
+            if (role.kind === 'node' && struct.id.clock === at)
+              this.noteRemoved(struct as Y.Item, role.owner!);
             this.assign(role.owner, client, at, stop - at);
           }
           at = stop;
@@ -498,7 +531,12 @@ class UpdateParts implements WorkspaceUpdateParts {
             const struct = this.structs[indexes[index]!]!;
             if (struct.id.clock > at) break;
             const stop = Math.min(end, struct.id.clock + struct.length);
-            this.assign(this.roles[indexes[index]!]?.owner, client, at, stop - at);
+            this.assign(
+              this.roles[indexes[index]!]?.owner,
+              client,
+              at,
+              stop - at,
+            );
             at = stop;
           }
         }
@@ -524,7 +562,8 @@ class UpdateParts implements WorkspaceUpdateParts {
       stack.push(index);
     };
     while (chosen.length < minStructs) {
-      while (this.position < this.structs.length && applied[this.position]) this.position += 1;
+      while (this.position < this.structs.length && applied[this.position])
+        this.position += 1;
       if (this.position >= this.structs.length) break;
       want(this.seedFrom(this.position));
       while (stack.length > 0) {
@@ -533,8 +572,10 @@ class UpdateParts implements WorkspaceUpdateParts {
         const client = struct.id.client;
         const clientIndexes = this.byClient.get(client)!;
         let next = this.clientNext.get(client) ?? 0;
-        for (; next < this.clientPosition[index]!; next += 1) want(clientIndexes[next]!);
-        while (next < clientIndexes.length && applied[clientIndexes[next]!]) next += 1;
+        for (; next < this.clientPosition[index]!; next += 1)
+          want(clientIndexes[next]!);
+        while (next < clientIndexes.length && applied[clientIndexes[next]!])
+          next += 1;
         this.clientNext.set(client, next);
         if (struct instanceof Y.Item) {
           for (const id of [struct.parent, struct.origin, struct.rightOrigin]) {
@@ -674,7 +715,11 @@ class TailPlan {
     }
     if (this.order === null) {
       this.ordering ??= removalOrder(this.state.removed);
-      for (let units = 0; units < minStructs * SCAN_STRUCTS_PER_APPLIED; units += SCAN_STEP) {
+      for (
+        let units = 0;
+        units < minStructs * SCAN_STRUCTS_PER_APPLIED;
+        units += SCAN_STEP
+      ) {
         const progress = this.ordering.next();
         if (!progress.done) continue;
         this.order = progress.value;
@@ -684,7 +729,11 @@ class TailPlan {
     }
     const [owners, roots] = this.order;
     if (this.orderAt < owners.length) {
-      for (let visits = 0; this.orderAt < owners.length && chunk.clocks < minStructs; visits += 1) {
+      for (
+        let visits = 0;
+        this.orderAt < owners.length && chunk.clocks < minStructs;
+        visits += 1
+      ) {
         if (visits >= minStructs * SCAN_STRUCTS_PER_APPLIED) break;
         const owner = owners[this.orderAt++]!;
         // A node id on two pages is one owner, removed with the first.
@@ -694,7 +743,8 @@ class TailPlan {
       }
       if (chunk.clocks > 0) {
         // The first removal part names the roots, for a departure.
-        const removedRoots = !this.rootsSent && this.state.manyRemoved ? roots : undefined;
+        const removedRoots =
+          !this.rootsSent && this.state.manyRemoved ? roots : undefined;
         this.rootsSent = true;
         return chunk.part(this.ydoc, removedRoots);
       }
@@ -705,7 +755,10 @@ class TailPlan {
     const { ranges } = this.state.ownerless;
     while (this.ownerlessAt < ranges.length && chunk.clocks < minStructs) {
       const [client, clock, len] = ranges[this.ownerlessAt]!;
-      const take = Math.min(len - this.ownerlessOffset, minStructs - chunk.clocks);
+      const take = Math.min(
+        len - this.ownerlessOffset,
+        minStructs - chunk.clocks,
+      );
       chunk.addRange([client, clock + this.ownerlessOffset, take]);
       this.ownerlessOffset += take;
       if (this.ownerlessOffset === len) {
@@ -732,7 +785,10 @@ class Chunk {
     this.clocks += range[2];
   }
 
-  part(ydoc: Y.Doc, removedRoots?: ReadonlyMap<string, readonly string[]>): WorkspaceUpdatePart {
+  part(
+    ydoc: Y.Doc,
+    removedRoots?: ReadonlyMap<string, readonly string[]>,
+  ): WorkspaceUpdatePart {
     const ds = this.ds;
     return {
       apply: (origin) => Y.applyUpdateStructs(ydoc, [], ds, origin),
@@ -752,7 +808,11 @@ function addRange(ds: DeleteSet, [client, clock, len]: Range): void {
 }
 
 /** Position in `indexes` of the first struct ending after `clock`. */
-function findStructPosition(structs: readonly Struct[], indexes: readonly number[], clock: number): number {
+function findStructPosition(
+  structs: readonly Struct[],
+  indexes: readonly number[],
+  clock: number,
+): number {
   let low = 0;
   let high = indexes.length;
   while (low < high) {
@@ -774,7 +834,9 @@ function findStructIndex(
   if (position >= indexes.length) return undefined;
   const index = indexes[position]!;
   const struct = structs[index]!;
-  return struct.id.clock <= clock && !(struct instanceof Y.Skip) ? index : undefined;
+  return struct.id.clock <= clock && !(struct instanceof Y.Skip)
+    ? index
+    : undefined;
 }
 
 /**
@@ -782,7 +844,10 @@ function findStructIndex(
  * as it is now: a page another write adds between parts counts for every item
  * whose role is read after that (roles already read are kept).
  */
-function pageOfNodes(pagesRoot: Y.Map<unknown>, type: unknown): string | undefined {
+function pageOfNodes(
+  pagesRoot: Y.Map<unknown>,
+  type: unknown,
+): string | undefined {
   if (!(type instanceof Y.Map)) return undefined;
   const nodes = type._item;
   if (!nodes || nodes.deleted || nodes.parentSub !== NODES) return undefined;
@@ -798,7 +863,9 @@ type RemovalOrder = [Owner[], Map<string, string[]>];
  * A node id is one owner on every page, so an owner follows its last removed
  * child on every page it is removed from.
  */
-function* removalOrder(removed: RemovedNodesByPage): Generator<void, RemovalOrder, void> {
+function* removalOrder(
+  removed: RemovedNodesByPage,
+): Generator<void, RemovalOrder, void> {
   const roots = new Map<string, string[]>();
   const parentsByOwner = new Map<Owner, Owner[]>();
   const pendingChildren = new Map<Owner, number>();
@@ -870,8 +937,12 @@ class Meter {
 }
 
 /** Run `steps` for about `units` of work; `true` once it is done. */
-function runSteps(steps: Generator<void, unknown, void>, units: number): boolean {
-  for (let spent = 0; spent < units; spent += SCAN_STEP) if (steps.next().done) return true;
+function runSteps(
+  steps: Generator<void, unknown, void>,
+  units: number,
+): boolean {
+  for (let spent = 0; spent < units; spent += SCAN_STEP)
+    if (steps.next().done) return true;
   return false;
 }
 
@@ -915,7 +986,11 @@ class StoreCursor {
   structAt(clock: number): Y.Item | Y.GC {
     const structs = this.load().structs!;
     // A sorted walk asks for the struct it found last or the one after it.
-    for (let index = this.hint; index >= 0 && index <= this.hint + 1 && index < structs.length; index += 1) {
+    for (
+      let index = this.hint;
+      index >= 0 && index <= this.hint + 1 && index < structs.length;
+      index += 1
+    ) {
       const struct = structs[index]!;
       if (struct.id.clock <= clock && clock < struct.id.clock + struct.length) {
         this.hint = index;

@@ -1,5 +1,3 @@
-const dialog = require(
-  `@tauri-apps/plugin-dialog`,
-);
+const dialog = require(`@tauri-apps/plugin-dialog`);
 
 void dialog;

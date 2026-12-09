@@ -35,7 +35,11 @@ describe('document helpers', () => {
     const ab = withNode(withNode(base, node('a', null)), node('b', null));
     const ba = withNode(withNode(base, node('b', null)), node('a', null));
     expect(documentEquals(ab, ba)).toBe(false);
-    const ab2 = withNode(withNode(base, node('b', null), 0), node('a', null), 0);
+    const ab2 = withNode(
+      withNode(base, node('b', null), 0),
+      node('a', null),
+      0,
+    );
     expect(documentEquals(ab, ab2)).toBe(true);
   });
 

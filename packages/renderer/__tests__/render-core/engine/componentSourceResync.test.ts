@@ -55,12 +55,14 @@ describe('a component source changing on the active page', () => {
       ).toEqual([]);
       // The next drag starts from the committed mirror box of its variant.
       for (const id of family.variantIds) {
-        const effective = probe
-          .context()
-          .localScene!.getEffectiveNode(id)!.components.transform;
+        const effective = probe.context().localScene!.getEffectiveNode(id)!
+          .components.transform;
         const projected = probe.serializer().projectedTransform(id);
         if (projected) {
-          expect([projected.x, projected.y]).toEqual([effective.x, effective.y]);
+          expect([projected.x, projected.y]).toEqual([
+            effective.x,
+            effective.y,
+          ]);
         }
       }
 
@@ -126,8 +128,8 @@ describe('a component source changing on the active page', () => {
     );
     const box = probe
       .context()
-      .localScene!.getEffectiveNode(SOURCE_DESIGN.libraryInstanceId)!
-      .components.transform;
+      .localScene!.getEffectiveNode(SOURCE_DESIGN.libraryInstanceId)!.components
+      .transform;
     expect(box.width).toBe(73);
     await twins.destroy();
   });

@@ -49,7 +49,14 @@ export const AnalyticsDataSchema = z.discriminatedUnion('type', [
   z
     .object({
       type: z.literal('agent.turn'),
-      status: z.enum(['started', 'succeeded', 'failed', 'cancelled', 'paused', 'resumed']),
+      status: z.enum([
+        'started',
+        'succeeded',
+        'failed',
+        'cancelled',
+        'paused',
+        'resumed',
+      ]),
       engine: z.enum(['crystal', 'device']),
       model: modelId.optional(),
       failure: AgentTurnFailureCodeSchema.optional(),
@@ -75,16 +82,18 @@ export const AnalyticsDataSchema = z.discriminatedUnion('type', [
       ...agentTrace,
     })
     .strict(),
-  z.object({
-    type: z.literal('agent.retry'),
-    engine: z.enum(['crystal', 'device']),
-    code: slug,
-    category: slug.optional(),
-    phase: slug.optional(),
-    source: z.enum(['parent-abort', 'worker-error']).optional(),
-    model: modelId.optional(),
-    ...agentTrace,
-  }).strict(),
+  z
+    .object({
+      type: z.literal('agent.retry'),
+      engine: z.enum(['crystal', 'device']),
+      code: slug,
+      category: slug.optional(),
+      phase: slug.optional(),
+      source: z.enum(['parent-abort', 'worker-error']).optional(),
+      model: modelId.optional(),
+      ...agentTrace,
+    })
+    .strict(),
   z
     .object({
       /** A document's size once it is open: pages, and nodes on the pages loaded so far. */
@@ -195,14 +204,16 @@ export const AnalyticsConsentSchema = z
 export type AnalyticsConsent = z.infer<typeof AnalyticsConsentSchema>;
 /** Optional metadata at turn admission. Carried in a header so released strict RPCs keep working. */
 export const AGENT_ANALYTICS_HEADER = 'x-crystal-agent-analytics';
-export const AgentAnalyticsOriginSchema = z.object({
-  consent: AnalyticsConsentSchema,
-  installId: z.string().uuid(),
-  launchId: z.string().uuid(),
-  platform: z.enum(['web', 'macos', 'ios', 'unknown']),
-  build: z.string().regex(/^[a-zA-Z0-9._+-]{1,128}$/),
-  storage: z.enum(['local', 'hosted']),
-}).strict();
+export const AgentAnalyticsOriginSchema = z
+  .object({
+    consent: AnalyticsConsentSchema,
+    installId: z.string().uuid(),
+    launchId: z.string().uuid(),
+    platform: z.enum(['web', 'macos', 'ios', 'unknown']),
+    build: z.string().regex(/^[a-zA-Z0-9._+-]{1,128}$/),
+    storage: z.enum(['local', 'hosted']),
+  })
+  .strict();
 export type AgentAnalyticsOrigin = z.infer<typeof AgentAnalyticsOriginSchema>;
 export const AnalyticsPurposesSchema = z
   .object({

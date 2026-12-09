@@ -10,11 +10,18 @@ export interface HostManifestProjectionOptions {
 
 export type PermissionProjection =
   | { readonly permission: PermissionName; readonly status: 'host-implicit' }
-  | { readonly permission: PermissionName; readonly status: 'mapped'; readonly values: readonly string[] }
+  | {
+      readonly permission: PermissionName;
+      readonly status: 'mapped';
+      readonly values: readonly string[];
+    }
   | { readonly permission: PermissionName; readonly status: 'unavailable' };
 
 export interface ManifestProjectionLoss {
-  readonly kind: 'ExactNetworkPolicyUnavailable' | 'FigmaPluginIdentityMissing' | 'ExternalIdentityUnverified';
+  readonly kind:
+    | 'ExactNetworkPolicyUnavailable'
+    | 'FigmaPluginIdentityMissing'
+    | 'ExternalIdentityUnverified';
   readonly field: string;
   readonly detail: string;
 }
@@ -53,7 +60,9 @@ const PENPOT_PERMISSIONS = {
 } as const satisfies Readonly<Record<PermissionName, readonly string[]>>;
 
 function sortedPermissions(manifest: PluginManifest): PermissionName[] {
-  return [...manifest.permissions].sort((left, right) => left.localeCompare(right));
+  return [...manifest.permissions].sort((left, right) =>
+    left.localeCompare(right),
+  );
 }
 
 function figmaProjection(
@@ -70,18 +79,27 @@ function figmaProjection(
           permission,
           status: 'host-implicit',
         })),
-        losses: [{
-          kind: 'FigmaPluginIdentityMissing',
-          field: 'id',
-          detail: 'Figma assigns plugin IDs; a registered ID is required to generate a runnable manifest.',
-        }],
+        losses: [
+          {
+            kind: 'FigmaPluginIdentityMissing',
+            field: 'id',
+            detail:
+              'Figma assigns plugin IDs; a registered ID is required to generate a runnable manifest.',
+          },
+        ],
       },
     };
   }
 
-  const permissionProjection: PermissionProjection[] = sortedPermissions(manifest).map((permission) =>
+  const permissionProjection: PermissionProjection[] = sortedPermissions(
+    manifest,
+  ).map((permission) =>
     permission === 'network'
-      ? { permission, status: 'mapped', values: [...(manifest.network?.allowedOrigins ?? [])] }
+      ? {
+          permission,
+          status: 'mapped',
+          values: [...(manifest.network?.allowedOrigins ?? [])],
+        }
       : { permission, status: 'host-implicit' },
   );
   const projected: Record<string, unknown> = {
@@ -92,17 +110,23 @@ function figmaProjection(
     documentAccess: 'dynamic-page',
     main: 'code.js',
     networkAccess: {
-      allowedDomains: manifest.network?.allowedOrigins.length ? [...manifest.network.allowedOrigins] : ['none'],
+      allowedDomains: manifest.network?.allowedOrigins.length
+        ? [...manifest.network.allowedOrigins]
+        : ['none'],
     },
   };
   if (manifest.ui) projected.ui = 'ui.html';
-  const identityLoss: ManifestProjectionLoss[] = options.figmaPluginIdStatus === 'fixture-placeholder'
-    ? [{
-        kind: 'ExternalIdentityUnverified',
-        field: 'id',
-        detail: 'The fixture placeholder is not a Figma-assigned plugin identity and is not runnable as-is.',
-      }]
-    : [];
+  const identityLoss: ManifestProjectionLoss[] =
+    options.figmaPluginIdStatus === 'fixture-placeholder'
+      ? [
+          {
+            kind: 'ExternalIdentityUnverified',
+            field: 'id',
+            detail:
+              'The fixture placeholder is not a Figma-assigned plugin identity and is not runnable as-is.',
+          },
+        ]
+      : [];
   return {
     ok: true,
     manifest: projected,
@@ -131,25 +155,39 @@ function penpotProjection(
             ? { permission, status: 'unavailable' }
             : PENPOT_PERMISSIONS[permission].length === 0
               ? { permission, status: 'host-implicit' }
-              : { permission, status: 'mapped', values: [...PENPOT_PERMISSIONS[permission]] },
+              : {
+                  permission,
+                  status: 'mapped',
+                  values: [...PENPOT_PERMISSIONS[permission]],
+                },
         ),
-        losses: [{
-          kind: 'ExactNetworkPolicyUnavailable',
-          field: 'network.allowedOrigins',
-          detail: 'Penpot manifest v2 cannot enforce Crystal exact-origin grants.',
-        }],
+        losses: [
+          {
+            kind: 'ExactNetworkPolicyUnavailable',
+            field: 'network.allowedOrigins',
+            detail:
+              'Penpot manifest v2 cannot enforce Crystal exact-origin grants.',
+          },
+        ],
       },
     };
   }
 
-  const permissionProjection: PermissionProjection[] = permissions.map((permission) => {
-    const values = PENPOT_PERMISSIONS[permission];
-    return values.length === 0
-      ? { permission, status: 'host-implicit' }
-      : { permission, status: 'mapped', values: [...values] };
-  });
-  const hostPermissions = [...new Set(permissionProjection.flatMap((entry) =>
-    entry.status === 'mapped' ? entry.values : []))].sort();
+  const permissionProjection: PermissionProjection[] = permissions.map(
+    (permission) => {
+      const values = PENPOT_PERMISSIONS[permission];
+      return values.length === 0
+        ? { permission, status: 'host-implicit' }
+        : { permission, status: 'mapped', values: [...values] };
+    },
+  );
+  const hostPermissions = [
+    ...new Set(
+      permissionProjection.flatMap((entry) =>
+        entry.status === 'mapped' ? entry.values : [],
+      ),
+    ),
+  ].sort();
   return {
     ok: true,
     manifest: {
@@ -159,7 +197,12 @@ function penpotProjection(
       code: 'plugin.js',
       permissions: hostPermissions,
     },
-    report: { host: 'penpot', status: 'mapped', permissionProjection, losses: [] },
+    report: {
+      host: 'penpot',
+      status: 'mapped',
+      permissionProjection,
+      losses: [],
+    },
   };
 }
 
@@ -168,5 +211,7 @@ export function projectHostManifest(
   manifest: PluginManifest,
   options: HostManifestProjectionOptions,
 ): HostManifestProjection {
-  return host === 'figma' ? figmaProjection(manifest, options) : penpotProjection(manifest, options);
+  return host === 'figma'
+    ? figmaProjection(manifest, options)
+    : penpotProjection(manifest, options);
 }

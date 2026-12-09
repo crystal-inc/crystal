@@ -349,7 +349,8 @@ export function createTauriRenderCoreHost(
     causalContexts !== undefined
       ? { recorder: traceRecorder, contexts: causalContexts }
       : null;
-  const supportsPresentation = activeTrace !== null || import.meta.env.VITE_E2E === 'true';
+  const supportsPresentation =
+    activeTrace !== null || import.meta.env.VITE_E2E === 'true';
   let host: NativeRenderCoreHost | null = null;
   let unregisterPixelReadbackCapability: (() => void) | null = null;
   inputLatencyProbe?.setPresentedFrameSupported(supportsPresentation);
@@ -381,27 +382,40 @@ export function createTauriRenderCoreHost(
   let cameraSequence = 0;
   // The slot's Vite frontend can reload before its native binary. Only the
   // binary can authorize stamped viewport records and paired camera receipts.
-  const cameraQueue = opts.enableCameraPresentation &&
+  const cameraQueue =
+    opts.enableCameraPresentation &&
     Reflect.get(globalThis, '__CRYSTAL_ORDERED_CAMERA__') === true
-    ? new NativeInvokeQueue(invoke, (command) => command)
-    : null;
-  type GesturePreview = NonNullable<NativeRenderCoreHost['cameraGesturePreview']>;
+      ? new NativeInvokeQueue(invoke, (command) => command)
+      : null;
+  type GesturePreview = NonNullable<
+    NativeRenderCoreHost['cameraGesturePreview']
+  >;
   type GestureReceipt = Parameters<GesturePreview['acknowledge']>[0];
   type StampedGestureReceipt = GestureReceipt & { intent: number };
   let acknowledgedCamera: StampedGestureReceipt | null = null;
   let cameraGeneration = 0;
   let pendingCameraSceneReset: number | null = null;
-  const syncGesture = (receipt: StampedGestureReceipt | null, receiptGeneration = cameraGeneration): void => {
-    if (cameraQueue === null || visibleCameraOwner === null || dead || disposed) return;
+  const syncGesture = (
+    receipt: StampedGestureReceipt | null,
+    receiptGeneration = cameraGeneration,
+  ): void => {
+    if (cameraQueue === null || visibleCameraOwner === null || dead || disposed)
+      return;
     // A later wheel receipt must not overwrite the end of a drag.
     const coalesce =
       receipt !== null &&
       (receipt.kind === 'wheel' || receipt.dragButton !== null);
-    void cameraQueue.invoke('sync_camera_gesture', {
-      owner: visibleCameraOwner,
-      cameraGeneration: receiptGeneration,
-      receipt,
-    }, coalesce ? 'sync_camera_gesture' : null).catch(() => {});
+    void cameraQueue
+      .invoke(
+        'sync_camera_gesture',
+        {
+          owner: visibleCameraOwner,
+          cameraGeneration: receiptGeneration,
+          receipt,
+        },
+        coalesce ? 'sync_camera_gesture' : null,
+      )
+      .catch(() => {});
   };
   const beginSceneReplacement = (): number => {
     const retiringGeneration = cameraGeneration;
@@ -412,20 +426,27 @@ export function createTauriRenderCoreHost(
     if (!alreadyPending) syncGesture(null, retiringGeneration);
     return reset;
   };
-  const cameraGesturePreview: GesturePreview | undefined = cameraQueue === null
-    ? undefined
-    : {
-        acknowledge(receipt) {
-          if (pendingCameraSceneReset !== null || visibleCameraOwner === null || dead || disposed) return;
-          acknowledgedCamera = { ...receipt, intent: ++cameraSequence };
-          syncGesture(acknowledgedCamera);
-        },
-        cancel() {
-          if (acknowledgedCamera === null) return;
-          acknowledgedCamera = null;
-          syncGesture(null);
-        },
-      };
+  const cameraGesturePreview: GesturePreview | undefined =
+    cameraQueue === null
+      ? undefined
+      : {
+          acknowledge(receipt) {
+            if (
+              pendingCameraSceneReset !== null ||
+              visibleCameraOwner === null ||
+              dead ||
+              disposed
+            )
+              return;
+            acknowledgedCamera = { ...receipt, intent: ++cameraSequence };
+            syncGesture(acknowledgedCamera);
+          },
+          cancel() {
+            if (acknowledgedCamera === null) return;
+            acknowledgedCamera = null;
+            syncGesture(null);
+          },
+        };
   const dispatchCanvasActivity = (
     request: CanvasActivityRequest,
   ): Promise<unknown> => {
@@ -481,7 +502,8 @@ export function createTauriRenderCoreHost(
         // The main renderer outlives a WebView reload. Every activation starts
         // a new comparison scope even if its JavaScript camera sequence restarts.
         const activation = ticket?.slice(ticket.lastIndexOf(':') + 1);
-        visibleCameraActivation = activation && /^\d+$/.test(activation) ? BigInt(activation) : 0n;
+        visibleCameraActivation =
+          activation && /^\d+$/.test(activation) ? BigInt(activation) : 0n;
       });
       enqueueCanvasActivity({ active: true, dispatched: false, acknowledge });
     } else {
@@ -551,8 +573,14 @@ export function createTauriRenderCoreHost(
           });
         }
       : undefined,
-    CANVAS_PROFILER_BUILD && (activeTrace !== null || onNativeInvokeTiming || onNativeQueueAdmission)
-      ? nativeInvokeDiagnostics(activeTrace?.recorder ?? null, onNativeInvokeTiming, nativeTimingToken, onNativeQueueAdmission)
+    CANVAS_PROFILER_BUILD &&
+      (activeTrace !== null || onNativeInvokeTiming || onNativeQueueAdmission)
+      ? nativeInvokeDiagnostics(
+          activeTrace?.recorder ?? null,
+          onNativeInvokeTiming,
+          nativeTimingToken,
+          onNativeQueueAdmission,
+        )
       : undefined,
     (key, queuedArgs, incomingArgs) =>
       isStateFrame(key)
@@ -572,7 +600,8 @@ export function createTauriRenderCoreHost(
         : null,
     // Adjacent state frames compose even when one also carries chrome, pointer
     // or modifiers. The merged log inherits the stricter ordering of mixed state.
-    (older, newer) => isStateFrame(older) && isStateFrame(newer) ? 'frame_commit:state' : null,
+    (older, newer) =>
+      isStateFrame(older) && isStateFrame(newer) ? 'frame_commit:state' : null,
   );
   const orderedInvoke = invokeQueue.invoke.bind(invokeQueue);
 
@@ -773,8 +802,10 @@ export function createTauriRenderCoreHost(
       : frameRecords.every((record) => record.tag !== FRAME_RECORD.APPLY_DELTAS)
         ? 'frame_commit:state'
         : null;
-    const hasCamera = CANVAS_PROFILER_BUILD && onNativeQueueAdmission !== undefined &&
-      frameRecords.some(record => record.tag === FRAME_RECORD.SET_VIEWPORT);
+    const hasCamera =
+      CANVAS_PROFILER_BUILD &&
+      onNativeQueueAdmission !== undefined &&
+      frameRecords.some((record) => record.tag === FRAME_RECORD.SET_VIEWPORT);
     const committed =
       activeTrace !== null
         ? visualIdentity === null
@@ -787,10 +818,18 @@ export function createTauriRenderCoreHost(
     const frameSeq = ++nextFrameSeq;
     // The optimized E2E shell has no trace recorder. Only a measured input
     // needs a V2 frame, and its receipt uses the normal asynchronous ticket.
-    const wireContext = committed !== null ? toWireContext(committed)
-      : supportsPresentation && visualIdentity !== null
-        ? { commitRef: { producerId: TRACE_PRODUCERS.ts, producerSeq: frameSeq }, ...visualIdentity }
-        : undefined;
+    const wireContext =
+      committed !== null
+        ? toWireContext(committed)
+        : supportsPresentation && visualIdentity !== null
+          ? {
+              commitRef: {
+                producerId: TRACE_PRODUCERS.ts,
+                producerSeq: frameSeq,
+              },
+              ...visualIdentity,
+            }
+          : undefined;
     const encoded = encodeFrame(frameRecords, wireContext);
     if (committed !== null) {
       activeTrace?.recorder.record({
@@ -820,9 +859,10 @@ export function createTauriRenderCoreHost(
       });
     }
     const resolvers = pendingFrameDeltas;
-    const frame: Uint8Array | SceneReplacementFrame = bufferedCameraGeneration === null
-      ? encoded.bytes
-      : { bytes: encoded.bytes, cameraGeneration: bufferedCameraGeneration };
+    const frame: Uint8Array | SceneReplacementFrame =
+      bufferedCameraGeneration === null
+        ? encoded.bytes
+        : { bytes: encoded.bytes, cameraGeneration: bufferedCameraGeneration };
     if (frameRecords.some((record) => VISIBILITY_RECORD_TAGS.has(record.tag))) {
       lastVisibilityFrameSeq = frameSeq;
     }
@@ -838,7 +878,8 @@ export function createTauriRenderCoreHost(
       hasCamera,
     );
     if (latestReceipt?.request === request) {
-      if (latestReceipt.visualIdentity) latestReceipt.probe?.onSuperseded(latestReceipt.visualIdentity);
+      if (latestReceipt.visualIdentity)
+        latestReceipt.probe?.onSuperseded(latestReceipt.visualIdentity);
       latestReceipt.frameSeq = frameSeq;
       latestReceipt.visualIdentity = visualIdentity;
       latestReceipt.probe = probe;
@@ -919,10 +960,12 @@ export function createTauriRenderCoreHost(
   );
   host = {
     resourceBudget: resourceBudget.port,
-    scheduleFrame: (callback) => scheduleNativeFrame(callback, () => canvasVisible),
+    scheduleFrame: (callback) =>
+      scheduleNativeFrame(callback, () => canvasVisible),
     outputId: opts.outputId,
     cameraGesturePreview,
-    beginSceneReplacement: cameraQueue === null ? undefined : beginSceneReplacement,
+    beginSceneReplacement:
+      cameraQueue === null ? undefined : beginSceneReplacement,
     // Only the render thread's presented-drawable callback can complete a
     // capture; a decoder ACK is never a visible-frame receipt.
     awaitPresentedScene: createNativePresentationReader(
@@ -957,14 +1000,21 @@ export function createTauriRenderCoreHost(
       // return a negative/rejected code once dead, or the engine re-arms BULK
       // every frame. The scene stops updating; onHostDead surfaces the failure.
       if (dead) return 0;
-      const reset = cameraQueue !== null && isBulkSceneDelta(buf) ? beginSceneReplacement() : null;
+      const reset =
+        cameraQueue !== null && isBulkSceneDelta(buf)
+          ? beginSceneReplacement()
+          : null;
       if (reset !== null) bufferedCameraGeneration = reset;
       // Buffered into the frame, NOT sent now — the status arrives with the
       // frame reply (see `flushFrame`).
       bufferFrameRecord(FRAME_RECORD.APPLY_DELTAS, new Uint8Array(buf));
       return new Promise<number>((resolve) => {
         pendingFrameDeltas.push((status) => {
-          if (reset !== null && pendingCameraSceneReset === reset && status === 0)
+          if (
+            reset !== null &&
+            pendingCameraSceneReset === reset &&
+            status === 0
+          )
             pendingCameraSceneReset = null;
           resolve(status);
         });
@@ -975,29 +1025,43 @@ export function createTauriRenderCoreHost(
     setViewport(x, y, scale, w, h, dpr): void {
       const camera = [x, y, scale, w, h, dpr];
       const confirmed = acknowledgedCamera;
-      if (confirmed !== null && camera.some((value, index) => confirmed.camera[index] !== value)) {
+      if (
+        confirmed !== null &&
+        camera.some((value, index) => confirmed.camera[index] !== value)
+      ) {
         cameraGesturePreview?.cancel();
       }
       const receipt = acknowledgedCamera;
-      const intent = cameraQueue === null ? 0 : receipt?.intent ?? ++cameraSequence;
+      const intent =
+        cameraQueue === null ? 0 : (receipt?.intent ?? ++cameraSequence);
       // Only a live drag has a matching raw AppKit point. Wheel, pointerup
       // and programmatic poses settle in editor order without waiting for one.
-      const eventTimeMs = receipt?.kind === 'drag' && receipt.dragButton !== null
-        ? receipt.timeMs
-        : undefined;
+      const eventTimeMs =
+        receipt?.kind === 'drag' && receipt.dragButton !== null
+          ? receipt.timeMs
+          : undefined;
       bufferFrameRecord(
         FRAME_RECORD.SET_VIEWPORT,
         viewportBody(camera, visibleCameraActivation, intent, eventTimeMs),
       );
-      if (cameraQueue !== null && visibleCameraOwner !== null && pendingCameraSceneReset === null &&
-          acknowledgedCamera === null && latestReceipt !== null && !dead && !disposed) {
+      if (
+        cameraQueue !== null &&
+        visibleCameraOwner !== null &&
+        pendingCameraSceneReset === null &&
+        acknowledgedCamera === null &&
+        latestReceipt !== null &&
+        !dead &&
+        !disposed
+      ) {
         // A dropped preview sample has no bearing on the ordered commit.
-        void cameraQueue.invoke('offer_camera_presentation', {
-          owner: visibleCameraOwner,
-          sequence: intent,
-          cameraGeneration,
-          camera,
-        }).catch(() => {});
+        void cameraQueue
+          .invoke('offer_camera_presentation', {
+            owner: visibleCameraOwner,
+            sequence: intent,
+            cameraGeneration,
+            camera,
+          })
+          .catch(() => {});
       }
     },
     setChrome(bytes): void {
@@ -1084,7 +1148,8 @@ export function createTauriRenderCoreHost(
     /** Feed the measuring and painting render-core instances from one font push. */
     registerFont(familyId, faceId, bytes, fontOpts): void {
       readCache.invalidateText();
-      if (geometryFonts) geometryFonts.install(familyId, faceId, bytes, fontOpts);
+      if (geometryFonts)
+        geometryFonts.install(familyId, faceId, bytes, fontOpts);
       else textMeasurement.registerFont(familyId, faceId, bytes, fontOpts);
       const flags =
         encodeTextFallbackFontFlag(fontOpts) | (fontOpts.isEmoji ? 0b10 : 0);
@@ -1108,11 +1173,13 @@ export function createTauriRenderCoreHost(
       noteOutOfBandVisibilityChange();
       fireVoid('unregister_program', { id: wireId });
     },
-    supportsFrameGrowth: Reflect.get(globalThis, '__CRYSTAL_FRAME_GROWTH__') === true,
+    supportsFrameGrowth:
+      Reflect.get(globalThis, '__CRYSTAL_FRAME_GROWTH__') === true,
     supportsAnimationFollow:
       Reflect.get(globalThis, '__CRYSTAL_ANIMATION_FOLLOW__') === true,
     supportsAnimationInstanceTransitions:
-      Reflect.get(globalThis, '__CRYSTAL_ANIMATION_INSTANCE_TRANSITIONS__') === true,
+      Reflect.get(globalThis, '__CRYSTAL_ANIMATION_INSTANCE_TRANSITIONS__') ===
+      true,
     registerAnimationClip(clipId, bytes): void {
       fireVoid('register_animation_clip', withHeader([clipId], bytes));
     },

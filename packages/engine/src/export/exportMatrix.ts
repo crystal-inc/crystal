@@ -89,18 +89,34 @@ export type ExportMatrixOutcome =
 
 /** The total feature-support table. */
 export type ExportMatrix = Readonly<
-  Record<ExportTargetFormat, Readonly<Record<ExportFeature, ExportMatrixOutcome>>>
+  Record<
+    ExportTargetFormat,
+    Readonly<Record<ExportFeature, ExportMatrixOutcome>>
+  >
 >;
 
 const VECTOR: ExportMatrixOutcome = { kind: 'vector' };
-const rasterized = (reason: ExportDegradationCode): ExportMatrixOutcome => ({ kind: 'rasterized', reason });
-const approximated = (reason: ExportDegradationCode): ExportMatrixOutcome => ({ kind: 'approximated', reason });
-const omitted = (reason: ExportDegradationCode): ExportMatrixOutcome => ({ kind: 'omitted', reason });
+const rasterized = (reason: ExportDegradationCode): ExportMatrixOutcome => ({
+  kind: 'rasterized',
+  reason,
+});
+const approximated = (reason: ExportDegradationCode): ExportMatrixOutcome => ({
+  kind: 'approximated',
+  reason,
+});
+const omitted = (reason: ExportDegradationCode): ExportMatrixOutcome => ({
+  kind: 'omitted',
+  reason,
+});
 
 /** Every raster feature is painted natively → faithful vector on both raster targets. */
-const RASTER_ALL_VECTOR: Readonly<Record<ExportFeature, ExportMatrixOutcome>> = Object.freeze(
-  Object.fromEntries(EXPORT_FEATURES.map((f) => [f, VECTOR])) as Record<ExportFeature, ExportMatrixOutcome>,
-);
+const RASTER_ALL_VECTOR: Readonly<Record<ExportFeature, ExportMatrixOutcome>> =
+  Object.freeze(
+    Object.fromEntries(EXPORT_FEATURES.map((f) => [f, VECTOR])) as Record<
+      ExportFeature,
+      ExportMatrixOutcome
+    >,
+  );
 
 export const EXPORT_FEATURE_MATRIX: ExportMatrix = Object.freeze({
   svg: Object.freeze({
@@ -150,6 +166,9 @@ export const EXPORT_FEATURE_MATRIX: ExportMatrix = Object.freeze({
 });
 
 /** Read one (format × feature) cell from the frozen matrix. */
-export function exportMatrixCell(format: ExportTargetFormat, feature: ExportFeature): ExportMatrixOutcome {
+export function exportMatrixCell(
+  format: ExportTargetFormat,
+  feature: ExportFeature,
+): ExportMatrixOutcome {
   return EXPORT_FEATURE_MATRIX[format][feature];
 }

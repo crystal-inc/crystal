@@ -26,8 +26,11 @@ import { configureWorkspaceBackend } from './design-document/workspaceBackend';
  * defaults to it. Read once, when the test helpers load.
  */
 const envBackend =
-  typeof process !== 'undefined' ? process.env.CRYSTAL_WORKSPACE_BACKEND : undefined;
-if (envBackend === 'compact' || envBackend === 'yjs') configureWorkspaceBackend(envBackend);
+  typeof process !== 'undefined'
+    ? process.env.CRYSTAL_WORKSPACE_BACKEND
+    : undefined;
+if (envBackend === 'compact' || envBackend === 'yjs')
+  configureWorkspaceBackend(envBackend);
 
 /**
  * Testing factory for `WorkspaceDoc`. Namespace sibling to
@@ -51,8 +54,13 @@ export const WorkspaceTesting = {
   },
 
   /** Open an in-memory document on the compact store (see `CompactWorkspaceOptions`). */
-  openCompact(opts: Omit<WorkspaceDocOptions, 'backend'>): Promise<WorkspaceDoc> {
-    return WorkspaceDoc.__openInMemoryForTesting({ ...opts, backend: 'compact' });
+  openCompact(
+    opts: Omit<WorkspaceDocOptions, 'backend'>,
+  ): Promise<WorkspaceDoc> {
+    return WorkspaceDoc.__openInMemoryForTesting({
+      ...opts,
+      backend: 'compact',
+    });
   },
 
   /** Apply a persistence-shaped Yjs update after construction, then run the real schema gate. */
@@ -61,7 +69,11 @@ export const WorkspaceTesting = {
     update: Uint8Array,
     undoFactory?: WorkspaceUndoFactory,
   ): Promise<WorkspaceDoc> {
-    return WorkspaceDoc.__openFromUpdateForTesting(opts, update, undoFactory ?? null);
+    return WorkspaceDoc.__openFromUpdateForTesting(
+      opts,
+      update,
+      undoFactory ?? null,
+    );
   },
 
   /** Inspect attachment state around a deliberately failing hydration gate. */

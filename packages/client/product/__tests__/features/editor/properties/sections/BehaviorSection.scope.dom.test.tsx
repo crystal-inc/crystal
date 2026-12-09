@@ -158,11 +158,15 @@ describe('BehaviorSection — scoped recomputation', () => {
         }),
       );
       for (let step = 0; tasks.length && step < 100; step++) {
-        await act(async () => { tasks.shift()!(); });
+        await act(async () => {
+          tasks.shift()!();
+        });
       }
       expect(tasks).toHaveLength(0);
       expect(screen.queryByRole('group', { name: 'Bounce' })).toBeNull();
-      expect(screen.getByRole('group', { name: 'Updated bounce' })).toBeTruthy();
+      expect(
+        screen.getByRole('group', { name: 'Updated bounce' }),
+      ).toBeTruthy();
     } finally {
       clock.mockRestore();
       schedule.mockRestore();

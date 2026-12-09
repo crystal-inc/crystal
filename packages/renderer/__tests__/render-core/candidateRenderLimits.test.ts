@@ -96,29 +96,55 @@ describe('isCandidateResourceBudgetWithinLimits', () => {
 describe('isCandidateScaledPixelCountWithinLimits', () => {
   it('accepts an exact 64M scaled factorization and rejects one scaled row above it', () => {
     expect(isCandidateScaledPixelCountWithinLimits(1_000, 1_000, 8)).toBe(true);
-    expect(isCandidateScaledPixelCountWithinLimits(1_000, 1_000.125, 8)).toBe(false);
+    expect(isCandidateScaledPixelCountWithinLimits(1_000, 1_000.125, 8)).toBe(
+      false,
+    );
   });
 
   it('rejects an invalid scale even when two subnormal axes underflow scaled area', () => {
-    for (const scale of [0, -1, 8.000000000000002, Number.NaN, Infinity, -Infinity]) {
+    for (const scale of [
+      0,
+      -1,
+      8.000000000000002,
+      Number.NaN,
+      Infinity,
+      -Infinity,
+    ]) {
       expect(
-        isCandidateScaledPixelCountWithinLimits(Number.MIN_VALUE, Number.MIN_VALUE, scale),
+        isCandidateScaledPixelCountWithinLimits(
+          Number.MIN_VALUE,
+          Number.MIN_VALUE,
+          scale,
+        ),
       ).toBe(false);
     }
   });
 
   it('rejects a huge height even when a subnormal width prevents a product overflow signal', () => {
     expect(
-      isCandidateScaledPixelCountWithinLimits(Number.MIN_VALUE, Number.MAX_VALUE, 1),
+      isCandidateScaledPixelCountWithinLimits(
+        Number.MIN_VALUE,
+        Number.MAX_VALUE,
+        1,
+      ),
     ).toBe(false);
   });
 
   it('accepts a subnormal axis in a passing scaled aggregate without rounding it down to zero', () => {
-    expect(isCandidateScaledPixelCountWithinLimits(Number.MIN_VALUE, 8_192, 1)).toBe(true);
+    expect(
+      isCandidateScaledPixelCountWithinLimits(Number.MIN_VALUE, 8_192, 1),
+    ).toBe(true);
   });
 
   it('rejects invalid width and height classes independently under a valid scale', () => {
-    for (const value of [0, -1, 8_192.000000000002, Number.NaN, Infinity, -Infinity]) {
+    for (const value of [
+      0,
+      -1,
+      8_192.000000000002,
+      Number.NaN,
+      Infinity,
+      -Infinity,
+    ]) {
       expect(isCandidateScaledPixelCountWithinLimits(value, 1, 1)).toBe(false);
       expect(isCandidateScaledPixelCountWithinLimits(1, value, 1)).toBe(false);
     }
@@ -130,31 +156,57 @@ describe('isCandidateScaledDimensionWithinLimits', () => {
     // A 1440 × 9000 page drawn 2000 px tall.
     const scale = 2000 / 9000;
     expect(isCandidateScaledDimensionWithinLimits(9_000, scale)).toBe(true);
-    expect(isCandidateScaledPixelCountWithinLimits(1_440, 9_000, scale)).toBe(true);
+    expect(isCandidateScaledPixelCountWithinLimits(1_440, 9_000, scale)).toBe(
+      true,
+    );
     // The same page at 1× is 9000 device px tall: refused.
     expect(isCandidateScaledDimensionWithinLimits(9_000, 1)).toBe(false);
-    expect(isCandidateScaledPixelCountWithinLimits(1_440, 9_000, 1)).toBe(false);
+    expect(isCandidateScaledPixelCountWithinLimits(1_440, 9_000, 1)).toBe(
+      false,
+    );
   });
 
   it('accepts an exact scaled axis ceiling and rejects the next representable product above it', () => {
     expect(isCandidateScaledDimensionWithinLimits(1_024, 8)).toBe(true);
-    expect(isCandidateScaledDimensionWithinLimits(1_024.0000000000002, 8)).toBe(false);
+    expect(isCandidateScaledDimensionWithinLimits(1_024.0000000000002, 8)).toBe(
+      false,
+    );
   });
 
   it('rejects an invalid scale even when a subnormal dimension makes the product look safe', () => {
-    for (const scale of [0, -1, 8.000000000000002, Number.NaN, Infinity, -Infinity]) {
-      expect(isCandidateScaledDimensionWithinLimits(Number.MIN_VALUE, scale)).toBe(false);
+    for (const scale of [
+      0,
+      -1,
+      8.000000000000002,
+      Number.NaN,
+      Infinity,
+      -Infinity,
+    ]) {
+      expect(
+        isCandidateScaledDimensionWithinLimits(Number.MIN_VALUE, scale),
+      ).toBe(false);
     }
   });
 
   it('rejects every invalid base-dimension class independently of a tiny valid scale', () => {
-    for (const dimension of [0, -1, 1_048_576.0000000002, Number.NaN, Infinity, -Infinity]) {
-      expect(isCandidateScaledDimensionWithinLimits(dimension, Number.MIN_VALUE)).toBe(false);
+    for (const dimension of [
+      0,
+      -1,
+      1_048_576.0000000002,
+      Number.NaN,
+      Infinity,
+      -Infinity,
+    ]) {
+      expect(
+        isCandidateScaledDimensionWithinLimits(dimension, Number.MIN_VALUE),
+      ).toBe(false);
     }
   });
 
   it('accepts a subnormal base dimension at maximum scale without treating it as zero', () => {
-    expect(isCandidateScaledDimensionWithinLimits(Number.MIN_VALUE, 8)).toBe(true);
+    expect(isCandidateScaledDimensionWithinLimits(Number.MIN_VALUE, 8)).toBe(
+      true,
+    );
   });
 });
 
@@ -165,15 +217,21 @@ describe('isCandidatePixelCountWithinLimits', () => {
   });
 
   it('rejects an over-limit width even when a compensating tiny height makes aggregate pixels look safe', () => {
-    expect(isCandidatePixelCountWithinLimits(8_192.000000000002, 0.5)).toBe(false);
+    expect(isCandidatePixelCountWithinLimits(8_192.000000000002, 0.5)).toBe(
+      false,
+    );
   });
 
   it('rejects a huge over-limit height even when a subnormal width prevents aggregate overflow', () => {
-    expect(isCandidatePixelCountWithinLimits(Number.MIN_VALUE, Number.MAX_VALUE)).toBe(false);
+    expect(
+      isCandidatePixelCountWithinLimits(Number.MIN_VALUE, Number.MAX_VALUE),
+    ).toBe(false);
   });
 
   it('accepts a subnormal axis in a passing raw aggregate without rounding it down to zero', () => {
-    expect(isCandidatePixelCountWithinLimits(Number.MIN_VALUE, 8_192)).toBe(true);
+    expect(isCandidatePixelCountWithinLimits(Number.MIN_VALUE, 8_192)).toBe(
+      true,
+    );
   });
 
   it('rejects invalid axes independently so zero, negative, and non-finite values cannot hide', () => {
@@ -305,14 +363,35 @@ describe('candidate limit trust-boundary regressions', () => {
       ['rootCount', (value) => isCandidateRootCountWithinLimits(value)],
       ['raw width', (value) => isCandidatePixelCountWithinLimits(value, 1)],
       ['raw height', (value) => isCandidatePixelCountWithinLimits(1, value)],
-      ['scaled dimension', (value) => isCandidateScaledDimensionWithinLimits(value, 1)],
-      ['scaled-dimension scale', (value) => isCandidateScaledDimensionWithinLimits(1, value)],
-      ['scaled-pixel width', (value) => isCandidateScaledPixelCountWithinLimits(value, 1, 1)],
-      ['scaled-pixel height', (value) => isCandidateScaledPixelCountWithinLimits(1, value, 1)],
-      ['scaled-pixel scale', (value) => isCandidateScaledPixelCountWithinLimits(1, 1, value)],
+      [
+        'scaled dimension',
+        (value) => isCandidateScaledDimensionWithinLimits(value, 1),
+      ],
+      [
+        'scaled-dimension scale',
+        (value) => isCandidateScaledDimensionWithinLimits(1, value),
+      ],
+      [
+        'scaled-pixel width',
+        (value) => isCandidateScaledPixelCountWithinLimits(value, 1, 1),
+      ],
+      [
+        'scaled-pixel height',
+        (value) => isCandidateScaledPixelCountWithinLimits(1, value, 1),
+      ],
+      [
+        'scaled-pixel scale',
+        (value) => isCandidateScaledPixelCountWithinLimits(1, 1, value),
+      ],
       ['wall time', (value) => isCandidateWallTimeWithinLimits(value)],
-      ['resource count', (value) => isCandidateResourceBudgetWithinLimits(value, 0)],
-      ['resource bytes', (value) => isCandidateResourceBudgetWithinLimits(0, value)],
+      [
+        'resource count',
+        (value) => isCandidateResourceBudgetWithinLimits(value, 0),
+      ],
+      [
+        'resource bytes',
+        (value) => isCandidateResourceBudgetWithinLimits(0, value),
+      ],
     ];
 
     for (const [name, invoke] of cases) {
@@ -320,7 +399,10 @@ describe('candidate limit trust-boundary regressions', () => {
 
       expect(invoke(hostile.value as never), name).toBe(false);
       expect(hostile.valueOf, `${name} valueOf`).not.toHaveBeenCalled();
-      expect(hostile.toPrimitive, `${name} Symbol.toPrimitive`).not.toHaveBeenCalled();
+      expect(
+        hostile.toPrimitive,
+        `${name} Symbol.toPrimitive`,
+      ).not.toHaveBeenCalled();
     }
   });
 });

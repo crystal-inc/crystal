@@ -1,9 +1,6 @@
 import { useMemo } from 'react';
 import { asPureReference } from '@repo/engine/tokens';
-import {
-  useSceneGraph,
-  useSelectedIds,
-} from '@/features/editor/core/hooks';
+import { useSceneGraph, useSelectedIds } from '@/features/editor/core/hooks';
 import { useSceneDependencyRevision } from '@/features/editor/core/hooks/sceneDependencies';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 

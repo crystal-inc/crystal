@@ -8,8 +8,9 @@
 mod types;
 #[cfg(target_os = "macos")]
 use types::{
-    BrowserEvent, BrowserHtmlDocument, BrowserOcclusion, BrowserOcclusionKind, BrowserRect, BrowserScreenshotOptions, BrowserState,
-    DocumentRect, PickedElement, PickerAction, ScreenshotViewport, UserViewport,
+    BrowserEvent, BrowserHtmlDocument, BrowserOcclusion, BrowserOcclusionKind, BrowserRect,
+    BrowserScreenshotOptions, BrowserState, DocumentRect, PickedElement, PickerAction,
+    ScreenshotViewport, UserViewport,
 };
 #[cfg(target_os = "macos")]
 #[path = "../src/browser/asset_fetch.rs"]
@@ -143,7 +144,7 @@ fn main() {
                 .decode(url.split_once(',').unwrap().1)
                 .unwrap(),
         );
-        
+
         NSBitmapImageRep::imageRepWithData(&data).unwrap()
     };
     let capture = || {
@@ -338,7 +339,10 @@ fn main() {
     };
     evaluate("document.getElementById('unique').style.background='red';return true;");
     for (options, size) in [
-        (BrowserScreenshotOptions::default(), CGSize::new(1440., 900.)),
+        (
+            BrowserScreenshotOptions::default(),
+            CGSize::new(1440., 900.),
+        ),
         (
             options(serde_json::json!({"viewport":"user"})),
             CGSize::new(800., 600.),
@@ -350,15 +354,21 @@ fn main() {
             .colorAtX_y(tucked.pixelsWide() / 2, tucked.pixelsHigh() / 2)
             .unwrap();
         assert_eq!(
-            [color.redComponent(), color.greenComponent(), color.blueComponent()],
+            [
+                color.redComponent(),
+                color.greenComponent(),
+                color.blueComponent()
+            ],
             [1., 0., 0.],
             "a hidden pane captures fresh pixels from its scrolled live document"
         );
         assert_tucked();
     }
-    assert!(capture_raw(options(serde_json::json!({"target":{"selector":".missing"}})))
-        .unwrap_err()
-        .contains("found 0"));
+    assert!(capture_raw(options(
+        serde_json::json!({"target":{"selector":".missing"}})
+    ))
+    .unwrap_err()
+    .contains("found 0"));
     assert_tucked();
     let hidden_cancelled = Arc::new(Mutex::new(None));
     let output = hidden_cancelled.clone();
@@ -367,12 +377,19 @@ fn main() {
         "cancel-hidden".into(),
         BrowserScreenshotOptions::default(),
         Box::new(move |value| *output.lock().unwrap() = Some(value)),
-    ).unwrap();
+    )
+    .unwrap();
     pump(&|| guest.frame().size.width == 1440.);
     assert!(container.isHidden());
     native::cancel_screenshot("live", "cancel-hidden");
     pump(&|| hidden_cancelled.lock().unwrap().is_some());
-    assert!(hidden_cancelled.lock().unwrap().take().unwrap().unwrap_err().contains("cancelled"));
+    assert!(hidden_cancelled
+        .lock()
+        .unwrap()
+        .take()
+        .unwrap()
+        .unwrap_err()
+        .contains("cancelled"));
     assert_tucked();
     evaluate("document.getElementById('unique').style.background='';return true;");
     native::update_view("live", pane, true).unwrap();
@@ -391,9 +408,15 @@ fn main() {
     }
     evaluate("document.body.insertAdjacentHTML('beforeend','<div id=viewport-relative style=\"position:absolute;top:100vh;left:0;width:100px;height:100px;background:lime\"></div>');return true;");
     let relative = decode(capture_raw(options(serde_json::json!({"viewport":{"width":390,"height":844},"target":{"selector":"#viewport-relative"}}))).unwrap());
-    let color = relative.colorAtX_y(relative.pixelsWide() / 2, relative.pixelsHigh() / 2).unwrap();
+    let color = relative
+        .colorAtX_y(relative.pixelsWide() / 2, relative.pixelsHigh() / 2)
+        .unwrap();
     assert_eq!(
-        [color.redComponent(), color.greenComponent(), color.blueComponent()],
+        [
+            color.redComponent(),
+            color.greenComponent(),
+            color.blueComponent()
+        ],
         [0., 1., 0.],
         "selector bounds and pixels use the requested CSS viewport"
     );
@@ -402,9 +425,15 @@ fn main() {
     evaluate("document.body.insertAdjacentHTML('beforeend','<div id=width-relative style=\"position:absolute;top:0;left:100vw;width:100vw;height:100px;background:lime\"></div>');return true;");
     let wide = decode(capture_raw(options(serde_json::json!({"viewport":{"width":390,"height":844},"target":{"selector":"#width-relative"}}))).unwrap());
     assert_eq!(wide.size(), CGSize::new(390., 100.));
-    let color = wide.colorAtX_y(wide.pixelsWide() / 2, wide.pixelsHigh() / 2).unwrap();
+    let color = wide
+        .colorAtX_y(wide.pixelsWide() / 2, wide.pixelsHigh() / 2)
+        .unwrap();
     assert_eq!(
-        [color.redComponent(), color.greenComponent(), color.blueComponent()],
+        [
+            color.redComponent(),
+            color.greenComponent(),
+            color.blueComponent()
+        ],
         [0., 1., 0.],
         "offscreen horizontal capture keeps vw and percentage layout fixed"
     );
@@ -412,12 +441,23 @@ fn main() {
     evaluate("document.getElementById('width-relative').remove();return true;");
     let original_html = evaluate("return document.body.innerHTML;");
     evaluate("document.body.innerHTML='<div id=viewport-hero></div><div id=viewport-tail></div>';document.head.insertAdjacentHTML('beforeend','<style id=viewport-test>html,body{height:auto!important;min-height:0}#viewport-hero{height:100vh;background:lime}#viewport-tail{height:1000px;background:red}@media(min-height:900px){#viewport-hero{background:blue}}@media(min-width:400px){#viewport-hero{background:yellow}}</style>');scrollTo({top:860,behavior:'instant'});return true;");
-    let full = decode(capture_raw(options(serde_json::json!({"viewport":{"width":390,"height":844},"target":"page"}))).unwrap());
+    let full = decode(
+        capture_raw(options(
+            serde_json::json!({"viewport":{"width":390,"height":844},"target":"page"}),
+        ))
+        .unwrap(),
+    );
     assert_eq!(full.size(), CGSize::new(390., 1844.));
     for (y, expected) in [(422, [0., 1., 0.]), (1344, [1., 0., 0.])] {
-        let color = full.colorAtX_y(full.pixelsWide() / 2, y * full.pixelsHigh() / 1844).unwrap();
+        let color = full
+            .colorAtX_y(full.pixelsWide() / 2, y * full.pixelsHigh() / 1844)
+            .unwrap();
         assert_eq!(
-            [color.redComponent(), color.greenComponent(), color.blueComponent()],
+            [
+                color.redComponent(),
+                color.greenComponent(),
+                color.blueComponent()
+            ],
             expected,
             "full page retains vh/media-query layout and includes content below the hero"
         );

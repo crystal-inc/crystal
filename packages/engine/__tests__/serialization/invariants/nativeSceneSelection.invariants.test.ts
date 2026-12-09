@@ -16,16 +16,16 @@ const forestArb = fc
     maxLength: 20,
   })
   .chain((ids) =>
-    fc.array(fc.nat(), { minLength: ids.length, maxLength: ids.length }).map(
-      (parentHints) => ({
+    fc
+      .array(fc.nat(), { minLength: ids.length, maxLength: ids.length })
+      .map((parentHints) => ({
         ids,
         parents: ids.map((_id, index) => {
           if (index === 0) return null;
           const slot = parentHints[index]! % (index + 1);
           return slot === index ? null : ids[slot]!;
         }),
-      }),
-    ),
+      })),
   );
 
 function addNode(

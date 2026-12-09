@@ -10,7 +10,9 @@ import {
 } from '@repo/engine/tokens';
 
 export function membershipOf(theme: TokenTheme, setId: string): TokenSetStatus {
-  return theme.sets.find((config) => config.setId === setId)?.status ?? 'disabled';
+  return (
+    theme.sets.find((config) => config.setId === setId)?.status ?? 'disabled'
+  );
 }
 
 /**

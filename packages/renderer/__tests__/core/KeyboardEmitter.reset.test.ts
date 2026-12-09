@@ -114,7 +114,12 @@ describe('KeyboardEmitter reset gate', () => {
     emitter.onKeyup(keyup);
     emitter.start();
     try {
-      for (const kind of ['input', 'textarea', 'select', 'contenteditable'] as const) {
+      for (const kind of [
+        'input',
+        'textarea',
+        'select',
+        'contenteditable',
+      ] as const) {
         const input = document.createElement(
           kind === 'contenteditable' ? 'div' : kind,
         );

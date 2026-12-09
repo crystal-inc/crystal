@@ -59,7 +59,9 @@ fn write_build_identity(canonical_app_bundle_id: &str, plugin_host_bundle_id: &s
         .join("../../..")
         .canonicalize()
         .expect("canonical native workspace root");
-    let workspace_digest = hex::encode(Sha256::digest(workspace_root.as_os_str().as_encoded_bytes()));
+    let workspace_digest = hex::encode(Sha256::digest(
+        workspace_root.as_os_str().as_encoded_bytes(),
+    ));
     let plugin_host_code_signing_requirement = format!("identifier \"{plugin_host_bundle_id}\"");
     let generated = format!(
         "#[cfg(any(test, target_os = \"macos\"))]\n\

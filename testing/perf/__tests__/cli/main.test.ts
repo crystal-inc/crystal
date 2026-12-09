@@ -44,17 +44,29 @@ function runCli(args: string[]): {
 
 describe('cli', () => {
   it('prints only parseable stdout with the same counters as the in-process runner', async () => {
-    const { status, stdout } = runCli(['--script', 'hover', '--scene', 'mixed-1506']);
+    const { status, stdout } = runCli([
+      '--script',
+      'hover',
+      '--scene',
+      'mixed-1506',
+    ]);
     expect(status).toBe(0);
     const fromCli = JSON.parse(stdout);
     expect(fromCli.target).toBe('node-headless');
     expect(typeof fromCli.harnessVersion).toBe('number');
     expect(Array.isArray(fromCli.results)).toBe(true);
     expect(fromCli.results.length).toBeGreaterThan(0);
-    expect(fromCli.results.every((record: { scene: string }) => record.scene === 'mixed-1506')).toBe(true);
+    expect(
+      fromCli.results.every(
+        (record: { scene: string }) => record.scene === 'mixed-1506',
+      ),
+    ).toBe(true);
     expect(fromCli.timing).toBeUndefined();
 
-    const inProcess = await runAll({ scriptIds: ['hover'], sceneIds: ['mixed-1506'] });
+    const inProcess = await runAll({
+      scriptIds: ['hover'],
+      sceneIds: ['mixed-1506'],
+    });
     expect(fromCli.results).toEqual(inProcess.results);
   }, 60_000);
 
@@ -63,7 +75,14 @@ describe('cli', () => {
     try {
       const outPath = join(dir, 'out.json');
       const { status, stdout, stderr } = runCli([
-        '--script', 'hover', '--scene', 'mixed-1506', '--repeat', '2', '--json', outPath,
+        '--script',
+        'hover',
+        '--scene',
+        'mixed-1506',
+        '--repeat',
+        '2',
+        '--json',
+        outPath,
       ]);
       expect(status).toBe(0);
       expect(stdout).toBe('');
@@ -73,7 +92,11 @@ describe('cli', () => {
       expect(Array.isArray(written.results)).toBe(true);
       expect(written.results.length).toBeGreaterThan(0);
       expect(written.timing).toHaveLength(1);
-      expect(written.timing[0]).toMatchObject({ script: 'hover', scene: 'mixed-1506', iterations: 2 });
+      expect(written.timing[0]).toMatchObject({
+        script: 'hover',
+        scene: 'mixed-1506',
+        iterations: 2,
+      });
       expect(written.timing[0].totalMs).toBeGreaterThan(0);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -81,7 +104,10 @@ describe('cli', () => {
   });
 
   it('exits nonzero with a legible error and no stdout JSON for an unknown script', () => {
-    const { status, stdout, stderr } = runCli(['--script', 'not-a-real-script']);
+    const { status, stdout, stderr } = runCli([
+      '--script',
+      'not-a-real-script',
+    ]);
     expect(status).not.toBe(0);
     expect(stdout).toBe('');
     expect(stderr).toMatch(/no script "not-a-real-script\.json"/);

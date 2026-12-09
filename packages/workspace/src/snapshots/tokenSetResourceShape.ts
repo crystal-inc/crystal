@@ -3,7 +3,7 @@ import type {
   Token,
   TokenId,
   TokenSet,
-} from "@repo/engine/tokens";
+} from '@repo/engine/tokens';
 
 /**
  * Two shapes describe the same token set:
@@ -29,12 +29,7 @@ export function resourceTokensFromSet(
 ): Record<string, Token> {
   const tokens: Record<string, Token> = {};
   for (const token of set.tokens.values()) {
-    const {
-      id: _id,
-      setId: _setId,
-      path,
-      ...portable
-    } = token;
+    const { id: _id, setId: _setId, path, ...portable } = token;
     tokens[path] = portable;
   }
   return tokens;

@@ -1,4 +1,9 @@
-import { cloneElement, isValidElement, type ReactElement, type CSSProperties } from 'react';
+import {
+  cloneElement,
+  isValidElement,
+  type ReactElement,
+  type CSSProperties,
+} from 'react';
 
 interface GlassProps {
   children: ReactElement;

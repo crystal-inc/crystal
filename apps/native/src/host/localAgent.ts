@@ -31,12 +31,62 @@ const MAX_EDITOR_ERROR_DETAIL = 2000;
 const MAX_TRACED_ERROR = 200;
 /** Diagnostic threshold only; never changes request admission or deadlines. */
 const SLOW_EDITOR_RESPONSE_MS = 1000;
-const WORK_STAGES = new Set(['geometry', 'parse', 'build', 'fonts', 'images', 'snapshot', 'live-capture', 'resources', 'export', 'png', 'disposal', 'preflight', 'session', 'apply', 'settle']);
-const WORK_STATES = new Set(['started', 'progress', 'completed', 'failed', 'cancelled']);
-const WORK_METRICS = ['itemCount', 'itemIndex', 'byteCount', 'pixelCount', 'slowestItemMs', 'budgetMs', 'remainingMs', 'invocationMs', 'awaitedMs'] as const;
-const boundedMetric = (value: number) => Number.isFinite(value) ? Math.min(1_000_000_000_000, Math.max(0, Math.round(value))) : 0;
-type EditorFailureKind = 'handler-exception' | 'invalid-result' | 'empty-scope' | 'nothing-painted' | 'too-large' | 'renderer-unavailable' | 'render-failed' | 'timeout' | 'busy';
-type EditorDiagnosticPhase = 'webview-received' | 'work-stage' | 'handler-aborted' | 'handler-failed' | 'response-failed' | 'slow-response';
+const WORK_STAGES = new Set([
+  'geometry',
+  'parse',
+  'build',
+  'fonts',
+  'images',
+  'snapshot',
+  'live-capture',
+  'resources',
+  'export',
+  'png',
+  'disposal',
+  'preflight',
+  'session',
+  'apply',
+  'settle',
+]);
+const WORK_STATES = new Set([
+  'started',
+  'progress',
+  'completed',
+  'failed',
+  'cancelled',
+]);
+const WORK_METRICS = [
+  'itemCount',
+  'itemIndex',
+  'byteCount',
+  'pixelCount',
+  'slowestItemMs',
+  'budgetMs',
+  'remainingMs',
+  'invocationMs',
+  'awaitedMs',
+] as const;
+const boundedMetric = (value: number) =>
+  Number.isFinite(value)
+    ? Math.min(1_000_000_000_000, Math.max(0, Math.round(value)))
+    : 0;
+type EditorFailureKind =
+  | 'handler-exception'
+  | 'invalid-result'
+  | 'empty-scope'
+  | 'nothing-painted'
+  | 'too-large'
+  | 'renderer-unavailable'
+  | 'render-failed'
+  | 'timeout'
+  | 'busy';
+type EditorDiagnosticPhase =
+  | 'webview-received'
+  | 'work-stage'
+  | 'handler-aborted'
+  | 'handler-failed'
+  | 'response-failed'
+  | 'slow-response';
 
 type NativeInvoke = (
   command: string,
@@ -220,8 +270,11 @@ export function createNativeLocalAgentHost(
     const post = async () => {
       if (!usesNamedEditorResponses) {
         // Raw JSON avoids rebuilding a whole-document value on the app's main thread.
-        const bytes = ('result' in answer ? answer.json : undefined) ??
-          new TextEncoder().encode(JSON.stringify('result' in answer ? answer.result : answer.error));
+        const bytes =
+          ('result' in answer ? answer.json : undefined) ??
+          new TextEncoder().encode(
+            JSON.stringify('result' in answer ? answer.result : answer.error),
+          );
         try {
           await invoke(command, bytes, {
             headers: {
@@ -234,7 +287,8 @@ export function createNativeLocalAgentHost(
         } catch (error) {
           // Tauri rejected the bytes before dispatch. Retrying an error from
           // inside the handler could otherwise post the same answer twice.
-          const legacyError = `invalid args \`requestToken\` for command \`${command}\`: ` +
+          const legacyError =
+            `invalid args \`requestToken\` for command \`${command}\`: ` +
             `command ${command} expected a value for key requestToken but the IPC call used a bytes payload`;
           if (errorDetail(error) !== legacyError) throw error;
           usesNamedEditorResponses = true;
@@ -284,7 +338,9 @@ export function createNativeLocalAgentHost(
     const op = parsed.data.op;
     const routing = {
       ...(ownerId === undefined ? {} : { ownerId }),
-      ...(parsed.data.op === 'hosted-document' ? { action: parsed.data.request.action } : {}),
+      ...(parsed.data.op === 'hosted-document'
+        ? { action: parsed.data.request.action }
+        : {}),
     };
     const receivedAtMs = Date.now();
     const received = performance.now();
@@ -299,34 +355,64 @@ export function createNativeLocalAgentHost(
     const elapsed = () => Math.max(0, Math.round(performance.now() - received));
     const ownerKey = JSON.stringify([libraryId ?? null, ownerId ?? null]);
     // One bounded failure/slow record; no successful-request history or raw payloads.
-    const report = (phase: EditorDiagnosticPhase, failureKind?: EditorFailureKind) => {
+    const report = (
+      phase: EditorDiagnosticPhase,
+      failureKind?: EditorFailureKind,
+    ) => {
       const summary = phase !== 'webview-received' && phase !== 'work-stage';
       if (summary && reported) return;
       if (summary) reported = true;
       try {
-        void invoke('local_agent_editor_diagnostic', { diagnostic: {
-          phase, ...(failureKind ? { failureKind } : {}), requestToken, documentId: parsed.data.documentId,
-          ...(libraryId ? { libraryId } : {}), op, ...routing,
-          receivedAtMs, observedAtMs: Date.now(), elapsedMs: elapsed(),
-          ...(workStages.size ? { workStages: [...workStages.values()] } : {}),
-          ...(stageObservationCount ? { stageObservationCount } : {}),
-          ...(stageObservationCount === 32 ? { stageObservationCapacity: 32 } : {}),
-          ...(stageObservationOverflow ? { stageObservationOverflow } : {}),
-          ...(handlerAfterMs === undefined ? {} : { handlerAfterMs }),
-          ...(postAfterMs === undefined ? {} : { postAfterMs }),
-          pendingRequests: editorWork.size,
-          pendingForOwner: pendingEditorRequests.get(ownerKey) ?? 0,
-        } }).catch(() => {});
-      } catch { /* Diagnostics never hold or fail editor work. */ }
+        void invoke('local_agent_editor_diagnostic', {
+          diagnostic: {
+            phase,
+            ...(failureKind ? { failureKind } : {}),
+            requestToken,
+            documentId: parsed.data.documentId,
+            ...(libraryId ? { libraryId } : {}),
+            op,
+            ...routing,
+            receivedAtMs,
+            observedAtMs: Date.now(),
+            elapsedMs: elapsed(),
+            ...(workStages.size
+              ? { workStages: [...workStages.values()] }
+              : {}),
+            ...(stageObservationCount ? { stageObservationCount } : {}),
+            ...(stageObservationCount === 32
+              ? { stageObservationCapacity: 32 }
+              : {}),
+            ...(stageObservationOverflow ? { stageObservationOverflow } : {}),
+            ...(handlerAfterMs === undefined ? {} : { handlerAfterMs }),
+            ...(postAfterMs === undefined ? {} : { postAfterMs }),
+            pendingRequests: editorWork.size,
+            pendingForOwner: pendingEditorRequests.get(ownerKey) ?? 0,
+          },
+        }).catch(() => {});
+      } catch {
+        /* Diagnostics never hold or fail editor work. */
+      }
     };
     report('webview-received');
-    const observe: LocalAgentEditorWorkObserver = event => {
-      if (!observing || signal.aborted || !WORK_STAGES.has(event.stage) || !WORK_STATES.has(event.state)) return;
-      const safe: LocalAgentEditorWorkObservation = { stage: event.stage, state: event.state, elapsedMs: boundedMetric(event.elapsedMs) };
-      if (event.execution === 'sync' || event.execution === 'async') safe.execution = event.execution;
+    const observe: LocalAgentEditorWorkObserver = (event) => {
+      if (
+        !observing ||
+        signal.aborted ||
+        !WORK_STAGES.has(event.stage) ||
+        !WORK_STATES.has(event.state)
+      )
+        return;
+      const safe: LocalAgentEditorWorkObservation = {
+        stage: event.stage,
+        state: event.state,
+        elapsedMs: boundedMetric(event.elapsedMs),
+      };
+      if (event.execution === 'sync' || event.execution === 'async')
+        safe.execution = event.execution;
       for (const key of WORK_METRICS) {
         const value = event[key];
-        if (typeof value === 'number' && Number.isFinite(value) && value >= 0) safe[key] = boundedMetric(value);
+        if (typeof value === 'number' && Number.isFinite(value) && value >= 0)
+          safe[key] = boundedMetric(value);
       }
       workStages.set(event.stage, safe);
       if (event.state === 'started') {
@@ -335,15 +421,27 @@ export function createNativeLocalAgentHost(
         if (stageObservationCount < 32) {
           stageObservationCount += 1;
           report('work-stage');
-        } else stageObservationOverflow = Math.min(1_000_000, stageObservationOverflow + 1);
+        } else
+          stageObservationOverflow = Math.min(
+            1_000_000,
+            stageObservationOverflow + 1,
+          );
       } else lastStartedStage = undefined;
     };
     const answer = (result: Parameters<typeof answerEditorRequest>[3]) =>
-      answerEditorRequest(requestToken, libraryId, op, result, routing, ok => {
-        postAfterMs = elapsed();
-        if (!ok) report('response-failed');
-        else if (postAfterMs >= SLOW_EDITOR_RESPONSE_MS) report('slow-response');
-      });
+      answerEditorRequest(
+        requestToken,
+        libraryId,
+        op,
+        result,
+        routing,
+        (ok) => {
+          postAfterMs = elapsed();
+          if (!ok) report('response-failed');
+          else if (postAfterMs >= SLOW_EDITOR_RESPONSE_MS)
+            report('slow-response');
+        },
+      );
     devTrace('design-agent.local-editor-request-received', () => ({
       requestToken,
       ...(libraryId ? { libraryId } : {}),
@@ -367,7 +465,10 @@ export function createNativeLocalAgentHost(
       });
     if ((pendingEditorRequests.get(ownerKey) ?? 0) >= 8)
       return answer({
-        error: { code: 'busy', detail: 'too many editor requests for this agent' },
+        error: {
+          code: 'busy',
+          detail: 'too many editor requests for this agent',
+        },
       });
     const work = {
       documentId: documentKey(parsed.data.documentId, libraryId),
@@ -376,9 +477,13 @@ export function createNativeLocalAgentHost(
       controller: new AbortController(),
     };
     editorWork.set(requestToken, work);
-    pendingEditorRequests.set(ownerKey, (pendingEditorRequests.get(ownerKey) ?? 0) + 1);
+    pendingEditorRequests.set(
+      ownerKey,
+      (pendingEditorRequests.get(ownerKey) ?? 0) + 1,
+    );
     const bounded = AbortSignal.any([signal, work.controller.signal]);
-    const delivery = parsed.data.op === 'render' ? beginLookDelivery(parsed.data) : undefined;
+    const delivery =
+      parsed.data.op === 'render' ? beginLookDelivery(parsed.data) : undefined;
     const clean = () => {
       delivery?.close();
       observing = false;
@@ -409,9 +514,11 @@ export function createNativeLocalAgentHost(
         const json = delivery?.bytesFor(result);
         const valid =
           result.op === parsed.data.op &&
-          (json !== undefined || LocalAgentEditorResultSchema.safeParse(result).success);
+          (json !== undefined ||
+            LocalAgentEditorResultSchema.safeParse(result).success);
         if (!valid) report('handler-failed', 'invalid-result');
-        else if (result.op === 'render' && !result.ok) report('handler-failed', result.reason);
+        else if (result.op === 'render' && !result.ok)
+          report('handler-failed', result.reason);
         answer(
           valid
             ? { result, json }
@@ -520,7 +627,9 @@ export function createNativeLocalAgentHost(
           if (payload.commit !== undefined && !update)
             throw new Error('LOCAL_AGENT_UPDATE_COMMIT_BEFORE_LAST_PART');
           if (update) {
-            const commit = LocalAgentDocumentCommitSchema.optional().parse(payload.commit);
+            const commit = LocalAgentDocumentCommitSchema.optional().parse(
+              payload.commit,
+            );
             deliver({
               kind: 'update',
               documentId,
@@ -633,9 +742,12 @@ export function createNativeLocalAgentHost(
       request.headers.forEach((value, key) => {
         if (count++ < MAX_HEADERS) headers[key] = value;
       });
-      const bytes = method === 'GET' ? null : new Uint8Array(await request.arrayBuffer());
+      const bytes =
+        method === 'GET' ? null : new Uint8Array(await request.arrayBuffer());
       signal.throwIfAborted();
-      const body = bytes ? encodePayload(bytes, LOCAL_AGENT_LIMITS.documentBytes) : '';
+      const body = bytes
+        ? encodePayload(bytes, LOCAL_AGENT_LIMITS.documentBytes)
+        : '';
       const requestId = `agent-rpc-${crypto.randomUUID()}`;
 
       return new Promise<Response>((resolve, reject) => {
@@ -797,7 +909,10 @@ export function createNativeLocalAgentHost(
           kind: 'document-sync',
           documentId,
           ...(libraryId ? { libraryId } : {}),
-          stateVector: encodePayload(stateVector, LOCAL_AGENT_LIMITS.stateVectorBytes),
+          stateVector: encodePayload(
+            stateVector,
+            LOCAL_AGENT_LIMITS.stateVectorBytes,
+          ),
         },
         'document-sync-result',
       );

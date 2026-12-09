@@ -7,7 +7,10 @@
  */
 
 import type * as Y from 'yjs';
-import { rebuildTokenThemeGroupShadow, rebuildTokenThemeShadow } from '../shadow';
+import {
+  rebuildTokenThemeGroupShadow,
+  rebuildTokenThemeShadow,
+} from '../shadow';
 import type {
   TokenThemeGroupOwnershipChange,
   TokenThemeOwnershipChange,
@@ -39,9 +42,17 @@ export function onModesChanged(
   for (const id of changedIds) {
     const previous = internals.getTokenThemeShadow().get(id);
     const yTokenTheme = internals.yTokenThemes.get(id);
-    const tokenTheme = yTokenTheme ? rebuildTokenThemeShadow(yTokenTheme, id) : undefined;
-    if (tokenTheme) internals.setTokenThemeShadow(internals.getTokenThemeShadow().withEntry(id, tokenTheme));
-    else internals.setTokenThemeShadow(internals.getTokenThemeShadow().without(id));
+    const tokenTheme = yTokenTheme
+      ? rebuildTokenThemeShadow(yTokenTheme, id)
+      : undefined;
+    if (tokenTheme)
+      internals.setTokenThemeShadow(
+        internals.getTokenThemeShadow().withEntry(id, tokenTheme),
+      );
+    else
+      internals.setTokenThemeShadow(
+        internals.getTokenThemeShadow().without(id),
+      );
     changes.push({
       id,
       ...(previous ? { previous } : {}),
@@ -66,10 +77,17 @@ export function onTokenThemeGroupsChanged(
   for (const id of changedIds) {
     const previous = internals.getTokenThemeGroupShadow().get(id);
     const yGroup = internals.yTokenThemeGroups.get(id);
-    const tokenThemeGroup = yGroup ? rebuildTokenThemeGroupShadow(yGroup, id) : undefined;
+    const tokenThemeGroup = yGroup
+      ? rebuildTokenThemeGroupShadow(yGroup, id)
+      : undefined;
     if (tokenThemeGroup)
-      internals.setTokenThemeGroupShadow(internals.getTokenThemeGroupShadow().withEntry(id, tokenThemeGroup));
-    else internals.setTokenThemeGroupShadow(internals.getTokenThemeGroupShadow().without(id));
+      internals.setTokenThemeGroupShadow(
+        internals.getTokenThemeGroupShadow().withEntry(id, tokenThemeGroup),
+      );
+    else
+      internals.setTokenThemeGroupShadow(
+        internals.getTokenThemeGroupShadow().without(id),
+      );
     changes.push({
       id,
       ...(previous ? { previous } : {}),
@@ -95,10 +113,14 @@ export function onActiveTokenThemesChanged(
       activeTokenThemeChanges.push({
         themeGroupId,
         hadPrevious: change.oldValue !== undefined,
-        ...(change.oldValue === undefined ? {} : { previousTokenThemeId: change.oldValue }),
+        ...(change.oldValue === undefined
+          ? {}
+          : { previousTokenThemeId: change.oldValue }),
         hasCurrent: false,
       });
-      internals.setActiveModesShadow(internals.getActiveTokenThemesShadow().without(themeGroupId));
+      internals.setActiveModesShadow(
+        internals.getActiveTokenThemesShadow().without(themeGroupId),
+      );
       continue;
     }
     const themeId = internals.yActiveTokenThemes.get(themeGroupId);
@@ -106,7 +128,9 @@ export function onActiveTokenThemesChanged(
       activeTokenThemeChanges.push({
         themeGroupId,
         hadPrevious: change.oldValue !== undefined,
-        ...(change.oldValue === undefined ? {} : { previousTokenThemeId: change.oldValue }),
+        ...(change.oldValue === undefined
+          ? {}
+          : { previousTokenThemeId: change.oldValue }),
         hasCurrent: true,
         themeId,
       });

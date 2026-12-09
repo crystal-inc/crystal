@@ -215,7 +215,9 @@ describe('distributeSelection (surface)', () => {
     expect(graph.getNode('b')!.components.transform.x).toBe(30);
     expect(doc.undo.undoStackLength).toBe(beforeTwo);
 
-    await doc.atomic('add third node', () => graph.addNode(rectAt('c', 100, 0)));
+    await doc.atomic('add third node', () =>
+      graph.addNode(rectAt('c', 100, 0)),
+    );
     const baseline = doc.undo.undoStackLength;
 
     const res = await distributeSelection({
@@ -286,7 +288,9 @@ describe('duplicateNodes (surface)', () => {
 
   it('returns duplicate-failed without graph or selection mutation for a stale source', async () => {
     const { doc, graph } = await setup();
-    await doc.atomic('seed', () => graph.addNode({ ...createTestNode('rect'), id: 'a' }));
+    await doc.atomic('seed', () =>
+      graph.addNode({ ...createTestNode('rect'), id: 'a' }),
+    );
     useSelectionStore.getState().setSelection(nodeSceneTargets(['a']));
     const baseline = doc.undo.undoStackLength;
     const nodesBefore = graph.getAllNodes().size;
@@ -310,7 +314,9 @@ describe('duplicateNodes (surface)', () => {
     // the action body is queued behind a microtask, so removing 'a' before
     // awaiting lands strictly between prepare and materialize.
     const { doc, graph } = await setup();
-    await doc.atomic('seed', () => graph.addNode({ ...createTestNode('rect'), id: 'a' }));
+    await doc.atomic('seed', () =>
+      graph.addNode({ ...createTestNode('rect'), id: 'a' }),
+    );
     useSelectionStore.getState().setSelection(nodeSceneTargets(['a']));
 
     const resultPromise = duplicateNodes({ nodeIds: ['a'] });

@@ -1162,10 +1162,7 @@ it.each(['unchanged', 'same-parent revision', 'link retirement'] as const)(
       await f.user.click(
         screen.getByRole('button', { name: 'Change acquired link' }),
       );
-    const file = new NodeFile(
-      [await workspaceBundle()],
-      'Imported.crystal',
-    );
+    const file = new NodeFile([await workspaceBundle()], 'Imported.crystal');
     await act(async () =>
       release({
         status: 'selected',
@@ -1278,10 +1275,7 @@ it.each(['supersede'] as const)(
     let release!: (file: File) => void;
     let older!: Promise<void>;
     let newer!: Promise<void>;
-    const oldFile = new File(
-      [await workspaceBundle()],
-      'Older.crystal',
-    );
+    const oldFile = new File([await workspaceBundle()], 'Older.crystal');
     const newFile = new File(
       [
         new Uint8Array(
@@ -1575,10 +1569,7 @@ it('I2 closing the page during an admitted server create keeps the file without 
   const { ImportCrystalButton } =
     await import('@/features/crystal-file/ImportCrystalButton');
   const { pickFiles } = await import('../../_setup/clientHost');
-  const file = new File(
-    [await workspaceBundle()],
-    'Admitted.crystal',
-  );
+  const file = new File([await workspaceBundle()], 'Admitted.crystal');
   pickFiles.mockResolvedValueOnce({
     status: 'selected',
     files: [{ name: file.name, toFile: async () => file }],
@@ -1754,10 +1745,7 @@ it.each([
       await import('@/features/crystal-file/ImportCrystalButton');
     const { pickFiles } = await import('../../_setup/clientHost');
     const { pack } = await import('@repo/crystal-format');
-    const oldFile = new File(
-      [await workspaceBundle()],
-      'Obsolete.crystal',
-    );
+    const oldFile = new File([await workspaceBundle()], 'Obsolete.crystal');
     const currentFile = new File(
       [
         new Uint8Array(
@@ -2444,10 +2432,7 @@ it('Drafts imports a file as a personal draft and other personal collections kee
   const menu = await screen.findByRole('dialog', { name: 'Import a file' });
   for (const name of ['Import .fig', 'Import .crystal', 'Import from web'])
     expect(within(menu).getByRole('button', { name })).toBeTruthy();
-  const file = new NodeFile(
-    [await workspaceBundle()],
-    'Imported.crystal',
-  );
+  const file = new NodeFile([await workspaceBundle()], 'Imported.crystal');
   pickFiles.mockResolvedValueOnce({
     status: 'selected',
     files: [{ name: file.name, toFile: async () => file as unknown as File }],

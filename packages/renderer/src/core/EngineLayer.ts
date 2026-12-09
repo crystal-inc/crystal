@@ -1,14 +1,18 @@
 // packages/renderer/src/core/EngineLayer.ts
-import type { EnginePlugin, SharedEngineContext, Disposable } from './EnginePlugin';
+import type {
+  EnginePlugin,
+  SharedEngineContext,
+  Disposable,
+} from './EnginePlugin';
 
 /**
  * `Ctx` defaults to the render-agnostic {@link SharedEngineContext}: the systems
  * + interactions layers init against it, so the SAME layer drives the engine
  * regardless of the concrete renderer behind it.
  */
-export abstract class EngineLayer<Ctx extends SharedEngineContext = SharedEngineContext>
-  implements Disposable
-{
+export abstract class EngineLayer<
+  Ctx extends SharedEngineContext = SharedEngineContext,
+> implements Disposable {
   protected plugins: EnginePlugin[] = [];
 
   register(plugin: EnginePlugin): void {

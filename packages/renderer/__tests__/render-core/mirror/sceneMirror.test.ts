@@ -60,18 +60,21 @@ describe('scene mirror', () => {
     vi.stubEnv('VITE_E2E', 'true');
     vi.resetModules();
     try {
-      const latency = await import('../../../src/render-core/latency/activeInputLatencyProbe');
-      const { recordSceneMirror } = await import('../../../src/render-core/mirror/sceneMirror');
+      const latency =
+        await import('../../../src/render-core/latency/activeInputLatencyProbe');
+      const { recordSceneMirror } =
+        await import('../../../src/render-core/mirror/sceneMirror');
       const { host } = fakeHost();
       latency.registerInputLatencyHostPixelReadbackCapability(host, 'async');
       const wrapped = recordSceneMirror(host, { maxBytes: 1024 }).host;
-      expect(latency.getInputLatencyHostPixelReadbackCapability(wrapped)).toBe('async');
+      expect(latency.getInputLatencyHostPixelReadbackCapability(wrapped)).toBe(
+        'async',
+      );
     } finally {
       vi.unstubAllEnvs();
       vi.resetModules();
     }
   });
-
 
   it('preserves live native probe ownership and capability lifetimes across recording wrappers', () => {
     const { host } = fakeHost();

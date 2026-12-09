@@ -27,12 +27,17 @@ export class FlatTokenState {
   }
 
   /** Flat members of one Set, in the order they joined it. */
-  membersOf(setId: string): ReadonlyMap<TokenId, MaterializedToken> | undefined {
+  membersOf(
+    setId: string,
+  ): ReadonlyMap<TokenId, MaterializedToken> | undefined {
     return this.bySet.get(setId);
   }
 
   /** Replace (or, with `undefined`, drop) one record; returns the previous one. */
-  put(tokenId: TokenId, next: MaterializedToken | undefined): MaterializedToken | undefined {
+  put(
+    tokenId: TokenId,
+    next: MaterializedToken | undefined,
+  ): MaterializedToken | undefined {
     const previous = this.byId.get(tokenId);
     if (previous && previous.setId !== next?.setId) {
       const members = this.bySet.get(previous.setId!);

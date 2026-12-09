@@ -62,11 +62,15 @@ export interface TokenStoreInternals {
 
   // --- reassignable shadow maps (get/set — the facade owns the field) ---
   getSetSnapshots(): PersistentOrderedMap<string, MaterializedTokenSet>;
-  setSetSnapshots(next: PersistentOrderedMap<string, MaterializedTokenSet>): void;
+  setSetSnapshots(
+    next: PersistentOrderedMap<string, MaterializedTokenSet>,
+  ): void;
   getTokenThemeShadow(): PersistentOrderedMap<string, TokenTheme>;
   setTokenThemeShadow(next: PersistentOrderedMap<string, TokenTheme>): void;
   getTokenThemeGroupShadow(): PersistentOrderedMap<string, TokenThemeGroup>;
-  setTokenThemeGroupShadow(next: PersistentOrderedMap<string, TokenThemeGroup>): void;
+  setTokenThemeGroupShadow(
+    next: PersistentOrderedMap<string, TokenThemeGroup>,
+  ): void;
   /** Effective membership, including themes without a user-defined group. */
   getTokenThemeGroups(): ReadonlyMap<string, TokenThemeGroup>;
   getActiveTokenThemesShadow(): PersistentOrderedMap<string, string>;

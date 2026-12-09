@@ -174,7 +174,10 @@ export type SceneRasterizerResultV1 =
     };
 
 /** A rasterizer call that did not finish, whatever it was asked to produce. */
-export type SceneRasterizerFailureV1 = Extract<SceneRasterizerResultV1, { ok: false }>;
+export type SceneRasterizerFailureV1 = Extract<
+  SceneRasterizerResultV1,
+  { ok: false }
+>;
 
 /**
  * The file a settled scene's one selected root is exported as: Crystal's own export formats

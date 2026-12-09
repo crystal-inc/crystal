@@ -3,7 +3,10 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { parsePluginPackage } from '../../src/package/archive';
-import { DEFAULT_PLUGIN_PACKAGE_LIMITS, type PluginPackageLimits } from '../../src/package/types';
+import {
+  DEFAULT_PLUGIN_PACKAGE_LIMITS,
+  type PluginPackageLimits,
+} from '../../src/package/types';
 
 const encoder = new TextEncoder();
 
@@ -11,7 +14,8 @@ function crc32(bytes: Uint8Array): number {
   let crc = 0xffffffff;
   for (const byte of bytes) {
     crc ^= byte;
-    for (let bit = 0; bit < 8; bit += 1) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
+    for (let bit = 0; bit < 8; bit += 1)
+      crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
   }
   return (crc ^ 0xffffffff) >>> 0;
 }
@@ -37,7 +41,8 @@ function zip(entries: readonly ZipEntryFixture[]): Uint8Array {
   const locals: number[] = [];
   const central: number[] = [];
   let localOffset = 0;
-  const u16 = (target: number[], value: number) => target.push(value & 0xff, (value >>> 8) & 0xff);
+  const u16 = (target: number[], value: number) =>
+    target.push(value & 0xff, (value >>> 8) & 0xff);
   const u32 = (target: number[], value: number) => {
     u16(target, value & 0xffff);
     u16(target, value >>> 16);
@@ -45,11 +50,14 @@ function zip(entries: readonly ZipEntryFixture[]): Uint8Array {
 
   for (const fixture of entries) {
     const method = fixture.method ?? 0;
-    const compressed = method === 8 ? deflateSync(fixture.content) : fixture.content;
+    const compressed =
+      method === 8 ? deflateSync(fixture.content) : fixture.content;
     const localName = fixture.localNameBytes ?? encoder.encode(fixture.name);
-    const centralName = fixture.centralNameBytes ?? encoder.encode(fixture.name);
+    const centralName =
+      fixture.centralNameBytes ?? encoder.encode(fixture.name);
     const checksum = crc32(fixture.content);
-    const flags = fixture.flags ?? (0x0800 | (fixture.dataDescriptor ? 0x0008 : 0));
+    const flags =
+      fixture.flags ?? 0x0800 | (fixture.dataDescriptor ? 0x0008 : 0);
     u32(locals, 0x04034b50);
     u16(locals, 20);
     u16(locals, flags);
@@ -57,8 +65,18 @@ function zip(entries: readonly ZipEntryFixture[]): Uint8Array {
     u16(locals, 0);
     u16(locals, 0);
     u32(locals, fixture.dataDescriptor ? 0 : (fixture.localCrc ?? checksum));
-    u32(locals, fixture.dataDescriptor ? 0 : (fixture.localCompressedSize ?? compressed.length));
-    u32(locals, fixture.dataDescriptor ? 0 : (fixture.localUncompressedSize ?? fixture.content.length));
+    u32(
+      locals,
+      fixture.dataDescriptor
+        ? 0
+        : (fixture.localCompressedSize ?? compressed.length),
+    );
+    u32(
+      locals,
+      fixture.dataDescriptor
+        ? 0
+        : (fixture.localUncompressedSize ?? fixture.content.length),
+    );
     u16(locals, localName.length);
     u16(locals, 0);
     locals.push(...localName, ...compressed);
@@ -119,7 +137,10 @@ function manifest(overrides: Record<string, unknown> = {}): Uint8Array {
 }
 
 const main = encoder.encode('export default {};');
-const artifact = (manifestBytes = manifest(), extra: readonly ZipEntryFixture[] = []) =>
+const artifact = (
+  manifestBytes = manifest(),
+  extra: readonly ZipEntryFixture[] = [],
+) =>
   zip([
     { name: '/manifest.json', content: manifestBytes },
     { name: 'main.js', content: main },
@@ -174,7 +195,10 @@ describe('parsePluginPackage', () => {
   });
 
   it('rejects duplicate raw and Unicode-normalized names before extraction', async () => {
-    const raw = await expectError(artifact(manifest(), [{ name: 'main.js', content: main }]), 'DuplicateEntry');
+    const raw = await expectError(
+      artifact(manifest(), [{ name: 'main.js', content: main }]),
+      'DuplicateEntry',
+    );
     expect(raw.duplicateKind).toBe('raw');
     const normalized = await expectError(
       artifact(manifest(), [
@@ -188,29 +212,58 @@ describe('parsePluginPackage', () => {
 
   it('rejects malformed UTF-8 entry names', async () => {
     await expectError(
-      artifact(manifest(), [{ name: 'placeholder', localNameBytes: Uint8Array.of(0xc3, 0x28), centralNameBytes: Uint8Array.of(0xc3, 0x28), content: main }]),
+      artifact(manifest(), [
+        {
+          name: 'placeholder',
+          localNameBytes: Uint8Array.of(0xc3, 0x28),
+          centralNameBytes: Uint8Array.of(0xc3, 0x28),
+          content: main,
+        },
+      ]),
       'InvalidPath',
     );
   });
 
   it('rejects ambiguous legacy names and unsupported ZIP flags', async () => {
-    await expectError(artifact(manifest(), [{ name: 'caf\u00e9.js', content: main, flags: 0 }]), 'InvalidPath');
-    await expectError(artifact(manifest(), [{ name: 'secret.js', content: main, flags: 0x0801 }]), 'UnsupportedArchive');
+    await expectError(
+      artifact(manifest(), [{ name: 'caf\u00e9.js', content: main, flags: 0 }]),
+      'InvalidPath',
+    );
+    await expectError(
+      artifact(manifest(), [
+        { name: 'secret.js', content: main, flags: 0x0801 },
+      ]),
+      'UnsupportedArchive',
+    );
   });
 
   it('rejects local/central metadata conflicts', async () => {
     const name = await expectError(
-      artifact(manifest(), [{ name: 'asset.js', localNameBytes: encoder.encode('other.js'), content: main }]),
+      artifact(manifest(), [
+        {
+          name: 'asset.js',
+          localNameBytes: encoder.encode('other.js'),
+          content: main,
+        },
+      ]),
       'MetadataMismatch',
     );
     expect(name.field).toBe('name');
     const size = await expectError(
-      artifact(manifest(), [{ name: 'asset.js', content: main, localUncompressedSize: main.length + 1 }]),
+      artifact(manifest(), [
+        {
+          name: 'asset.js',
+          content: main,
+          localUncompressedSize: main.length + 1,
+        },
+      ]),
       'MetadataMismatch',
     );
     expect(size.field).toBe('uncompressedSize');
     const descriptor = await expectError(
-      artifact(manifest(), [{ name: 'asset.js', content: main, dataDescriptor: true, localCrc: 1 }]),
+      artifact(manifest(), [
+        { name: 'asset.js', content: main, dataDescriptor: true, localCrc: 1 },
+      ]),
       'MetadataMismatch',
     );
     expect(descriptor.field).toBe('dataDescriptor.crc32');
@@ -218,14 +271,22 @@ describe('parsePluginPackage', () => {
 
   it('verifies content checksums after extraction', async () => {
     await expectError(
-      artifact(manifest(), [{ name: 'asset.js', content: main, localCrc: 1, centralCrc: 1 }]),
+      artifact(manifest(), [
+        { name: 'asset.js', content: main, localCrc: 1, centralCrc: 1 },
+      ]),
       'ChecksumMismatch',
     );
   });
 
   it('rejects symbolic links and other non-regular entries', async () => {
     const error = await expectError(
-      artifact(manifest(), [{ name: 'link', content: encoder.encode('main.js'), externalAttributes: 0xa1ff0000 }]),
+      artifact(manifest(), [
+        {
+          name: 'link',
+          content: encoder.encode('main.js'),
+          externalAttributes: 0xa1ff0000,
+        },
+      ]),
       'InvalidEntryType',
     );
     expect(error.entryType).toBe('symlink');
@@ -271,18 +332,32 @@ describe('parsePluginPackage', () => {
     ['entryUncompressedBytes', { maxEntryUncompressedBytes: 4 }],
     ['totalUncompressedBytes', { maxTotalUncompressedBytes: 20 }],
   ] as const)('enforces the %s ceiling', async (limitName, override) => {
-    const error = await expectError(artifact(), 'LimitExceeded', limits(override));
+    const error = await expectError(
+      artifact(),
+      'LimitExceeded',
+      limits(override),
+    );
     expect(error.limit).toBe(limitName);
   });
 
   it('applies a separate small ceiling to manifest content', async () => {
-    const error = await expectError(artifact(), 'LimitExceeded', limits({ maxManifestBytes: 8 }));
+    const error = await expectError(
+      artifact(),
+      'LimitExceeded',
+      limits({ maxManifestBytes: 8 }),
+    );
     expect(error.limit).toBe('manifestBytes');
   });
 
   it('rejects excessive declared compression ratios before extraction', async () => {
     const error = await expectError(
-      artifact(manifest(), [{ name: 'ratio.bin', content: new Uint8Array(1_000).fill(1), method: 8 }]),
+      artifact(manifest(), [
+        {
+          name: 'ratio.bin',
+          content: new Uint8Array(1_000).fill(1),
+          method: 8,
+        },
+      ]),
       'LimitExceeded',
       limits({ maxCompressionRatio: 2 }),
     );
@@ -292,25 +367,59 @@ describe('parsePluginPackage', () => {
   it.each([
     ['invalid JSON', encoder.encode('{'), 'InvalidManifest'],
     ['invalid UTF-8 JSON', Uint8Array.of(0xc3, 0x28), 'InvalidManifest'],
-    ['wrong schema version', manifest({ manifestVersion: 2 }), 'InvalidManifest'],
+    [
+      'wrong schema version',
+      manifest({ manifestVersion: 2 }),
+      'InvalidManifest',
+    ],
     ['invalid plugin ID', manifest({ id: 'Display Name' }), 'InvalidManifest'],
     ['empty display name', manifest({ name: '   ' }), 'InvalidManifest'],
-    ['non-semantic version', manifest({ version: 'latest' }), 'InvalidManifest'],
+    [
+      'non-semantic version',
+      manifest({ version: 'latest' }),
+      'InvalidManifest',
+    ],
     ['unknown dialect', manifest({ dialect: 'crystal' }), 'InvalidManifest'],
-    ['URL main', manifest({ main: { path: 'https://evil.example/main.js' } }), 'InvalidManifest'],
-    ['same main and UI', manifest({ ui: { path: 'main.js' } }), 'InvalidManifest'],
-    ['non-exact origin', manifest({ network: { allowedOrigins: ['https://api.example/path'] } }), 'InvalidManifest'],
-    ['duplicate permissions', manifest({ permissions: ['document.read', 'document.read'] }), 'InvalidManifest'],
+    [
+      'URL main',
+      manifest({ main: { path: 'https://evil.example/main.js' } }),
+      'InvalidManifest',
+    ],
+    [
+      'same main and UI',
+      manifest({ ui: { path: 'main.js' } }),
+      'InvalidManifest',
+    ],
+    [
+      'non-exact origin',
+      manifest({ network: { allowedOrigins: ['https://api.example/path'] } }),
+      'InvalidManifest',
+    ],
+    [
+      'duplicate permissions',
+      manifest({ permissions: ['document.read', 'document.read'] }),
+      'InvalidManifest',
+    ],
     ['unknown manifest field', manifest({ surprise: true }), 'InvalidManifest'],
   ])('rejects %s', async (_label, bytes, kind) => {
     await expectError(artifact(bytes), kind);
   });
 
   it('requires every declared entrypoint and permits unrelated assets', async () => {
-    await expectError(artifact(manifest({ main: { path: 'missing.js' } })), 'MissingEntrypoint');
-    const missingUi = await expectError(artifact(manifest({ ui: { path: 'ui.html' } })), 'MissingEntrypoint');
+    await expectError(
+      artifact(manifest({ main: { path: 'missing.js' } })),
+      'MissingEntrypoint',
+    );
+    const missingUi = await expectError(
+      artifact(manifest({ ui: { path: 'ui.html' } })),
+      'MissingEntrypoint',
+    );
     expect(missingUi.role).toBe('ui');
-    const result = await parsePluginPackage(artifact(manifest(), [{ name: 'assets/icon.svg', content: encoder.encode('<svg/>') }]));
+    const result = await parsePluginPackage(
+      artifact(manifest(), [
+        { name: 'assets/icon.svg', content: encoder.encode('<svg/>') },
+      ]),
+    );
     expect(result.ok).toBe(true);
   });
 
@@ -324,7 +433,9 @@ describe('parsePluginPackage', () => {
     );
     await fc.assert(
       fc.asyncProperty(fc.string({ maxLength: 80 }), async (name) => {
-        const result = await parsePluginPackage(artifact(manifest(), [{ name, content: main }]));
+        const result = await parsePluginPackage(
+          artifact(manifest(), [{ name, content: main }]),
+        );
         expect(typeof result.ok).toBe('boolean');
       }),
       { numRuns: 100 },

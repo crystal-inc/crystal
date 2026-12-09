@@ -82,7 +82,10 @@ export function observeWorkspaceCanonicalApply(
 }
 
 /** Hears the nodes a page's graph reports changed during a step. */
-export type WorkspaceStepChanges = (pageId: string, nodeIds: Iterable<string>) => void;
+export type WorkspaceStepChanges = (
+  pageId: string,
+  nodeIds: Iterable<string>,
+) => void;
 
 /** One canonical commit applied in one or more synchronous steps, presented once. */
 export interface WorkspaceCanonicalApply {
@@ -104,7 +107,9 @@ function withPageChanges(
   const releases = document
     .getPages()
     .filter((page) => page.isSceneGraphLoaded)
-    .map((page) => page.sceneGraph.subscribeAll((ids) => changes(page.id, ids)));
+    .map((page) =>
+      page.sceneGraph.subscribeAll((ids) => changes(page.id, ids)),
+    );
   releases.push(...more);
   try {
     apply();

@@ -75,7 +75,9 @@ export function installCanvasDensityWatcher(
       apply();
       armDprWatch();
     };
-    dprQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+    dprQuery = window.matchMedia(
+      `(resolution: ${window.devicePixelRatio || 1}dppx)`,
+    );
     dprListener = listener;
     dprQuery.addEventListener('change', listener);
   };

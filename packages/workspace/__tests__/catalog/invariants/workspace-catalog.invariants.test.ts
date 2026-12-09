@@ -284,7 +284,8 @@ describe('WorkspaceCatalog pure invariants', () => {
             workspacesById.set(workspace.id, workspace);
             if (
               workspace.trashedAt === null &&
-              workspace.location.kind === 'project' && workspace.location.teamId === query.teamId &&
+              workspace.location.kind === 'project' &&
+              workspace.location.teamId === query.teamId &&
               currentVisits.has(workspace.id)
             ) {
               expectedIds.add(workspace.id);

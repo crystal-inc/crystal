@@ -6,7 +6,10 @@ import {
 } from '../../../src/nodes/text/buildTextListDocFragment';
 import type { TextDocParagraph } from '../../../src/nodes/text/buildTextDocFragment';
 
-interface MarkJson { type: string; attrs?: Record<string, unknown> }
+interface MarkJson {
+  type: string;
+  attrs?: Record<string, unknown>;
+}
 interface Block {
   type: string;
   attrs?: Record<string, unknown>;
@@ -70,7 +73,10 @@ describe('buildTextListDocFragment', () => {
 
   it('honours the ordered-list start offset via ordered_list.attrs.order', () => {
     const doc = toJson(
-      buildTextListDocFragment([para('third')], [{ type: 'ordered', level: 0, startOffset: 3 }]),
+      buildTextListDocFragment(
+        [para('third')],
+        [{ type: 'ordered', level: 0, startOffset: 3 }],
+      ),
     );
     const list = doc.content?.[0];
     expect(list?.type).toBe('ordered_list');
@@ -78,7 +84,9 @@ describe('buildTextListDocFragment', () => {
   });
 
   it('defaults ordered_list order to 1 when no startOffset is given', () => {
-    const doc = toJson(buildTextListDocFragment([para('x')], [{ type: 'ordered', level: 0 }]));
+    const doc = toJson(
+      buildTextListDocFragment([para('x')], [{ type: 'ordered', level: 0 }]),
+    );
     expect(doc.content?.[0]?.attrs?.order).toBe(1);
   });
 
@@ -96,19 +104,35 @@ describe('buildTextListDocFragment', () => {
   it('preserves per-run marks inside list_items (composes with run grouping)', () => {
     const mixed: TextDocParagraph = {
       runs: [
-        { text: 'Hello ', marks: [{ type: 'fontWeight', attrs: { value: 400, tokenRef: null } }] },
-        { text: 'world', marks: [{ type: 'fontWeight', attrs: { value: 700, tokenRef: null } }] },
+        {
+          text: 'Hello ',
+          marks: [
+            { type: 'fontWeight', attrs: { value: 400, tokenRef: null } },
+          ],
+        },
+        {
+          text: 'world',
+          marks: [
+            { type: 'fontWeight', attrs: { value: 700, tokenRef: null } },
+          ],
+        },
       ],
     };
-    const doc = toJson(buildTextListDocFragment([mixed], [{ type: 'unordered', level: 0 }]));
+    const doc = toJson(
+      buildTextListDocFragment([mixed], [{ type: 'unordered', level: 0 }]),
+    );
     const itemParagraph = doc.content?.[0]?.content?.[0]?.content?.[0];
     expect(itemParagraph?.type).toBe('paragraph');
     const runs = itemParagraph?.content ?? [];
     expect(runs).toHaveLength(2);
     expect(runs[0]?.text).toBe('Hello ');
-    expect(runs[0]?.marks?.find((m) => m.type === 'fontWeight')?.attrs?.value).toBe(400);
+    expect(
+      runs[0]?.marks?.find((m) => m.type === 'fontWeight')?.attrs?.value,
+    ).toBe(400);
     expect(runs[1]?.text).toBe('world');
-    expect(runs[1]?.marks?.find((m) => m.type === 'fontWeight')?.attrs?.value).toBe(700);
+    expect(
+      runs[1]?.marks?.find((m) => m.type === 'fontWeight')?.attrs?.value,
+    ).toBe(700);
   });
 
   it('clamps a skipped nesting jump (0 → 2) so no list is orphaned', () => {
@@ -127,8 +151,13 @@ describe('buildTextListDocFragment', () => {
   });
 
   it('carries paragraph attrs onto the list item paragraph', () => {
-    const p: TextDocParagraph = { attrs: { textAlign: 'center' }, runs: [{ text: 'c', marks: [] }] };
-    const doc = toJson(buildTextListDocFragment([p], [{ type: 'unordered', level: 0 }]));
+    const p: TextDocParagraph = {
+      attrs: { textAlign: 'center' },
+      runs: [{ text: 'c', marks: [] }],
+    };
+    const doc = toJson(
+      buildTextListDocFragment([p], [{ type: 'unordered', level: 0 }]),
+    );
     const itemParagraph = doc.content?.[0]?.content?.[0]?.content?.[0];
     expect(itemParagraph?.attrs?.textAlign).toBe('center');
   });

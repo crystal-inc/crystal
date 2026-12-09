@@ -87,7 +87,11 @@ export class ChromeSourceSubscriptions {
   }
 
   observe(local: LocalSceneView, components: ComponentIndexReader): void {
-    this.replace<LocalSceneView, undefined>(this.state.local, local, subscribeLocal);
+    this.replace<LocalSceneView, undefined>(
+      this.state.local,
+      local,
+      subscribeLocal,
+    );
     if (this.state.components.source !== components)
       this.state.componentChanges = 'all';
     this.replace(

@@ -215,7 +215,10 @@ describe('onboarding draft store', () => {
 
   it('keeps a draft parked on a step that is no longer asked, so its answers survive', () => {
     const storage = createStorage();
-    const retired: PendingOnboarding = { ...partialDraft, currentStep: 'company' };
+    const retired: PendingOnboarding = {
+      ...partialDraft,
+      currentStep: 'company',
+    };
     createStore(storage).save(retired);
     expect(createStore(storage).load(initialState)).toEqual(retired);
   });

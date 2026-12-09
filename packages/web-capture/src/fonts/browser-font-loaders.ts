@@ -37,7 +37,8 @@ async function instantiateWasm(
 ): Promise<WebAssembly.WebAssemblyInstantiatedSource> {
   if (typeof source !== 'string') return WebAssembly.instantiate(source, {});
   const response = await fetch(source);
-  if (!response.ok) throw new Error(`wasm fetch failed: HTTP ${response.status}`);
+  if (!response.ok)
+    throw new Error(`wasm fetch failed: HTTP ${response.status}`);
   try {
     return await WebAssembly.instantiateStreaming(response.clone(), {});
   } catch (error) {

@@ -149,7 +149,9 @@ let phantomCheckOn = false;
 
 /** The engine registers (or clears with `null`) its phantom-check toggle. On
  * (re)registration the current state is re-applied so a page switch keeps it. */
-export function registerPhantomCheckHandler(h: PhantomCheckHandler | null): void {
+export function registerPhantomCheckHandler(
+  h: PhantomCheckHandler | null,
+): void {
   phantomCheckHandler = h;
   if (h) h(phantomCheckOn);
 }

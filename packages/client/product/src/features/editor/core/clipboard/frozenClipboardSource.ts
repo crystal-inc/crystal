@@ -256,23 +256,25 @@ function restoreFrozenTokens(
   for (let pass = 1; ; pass++) {
     const prepared = prepareTokenStoreImport(doc.tokenStore, store, 'replace');
     if (prepared.ok) {
-      if (applyPreparedTokenStoreImport(doc.tokenStore, prepared.value).ok) return;
+      if (applyPreparedTokenStoreImport(doc.tokenStore, prepared.value).ok)
+        return;
       break;
     }
     let dropped = false;
     for (const { path } of prepared.diagnostics)
       dropped =
-        dropRefused(
-          store,
-          path[0] === 'tokens' ? path.slice(0, 2) : path,
-        ) || dropped;
+        dropRefused(store, path[0] === 'tokens' ? path.slice(0, 2) : path) ||
+        dropped;
     if (!dropped || pass === MAX_TOKEN_RESTORE_PASSES) break;
   }
   throw new Error('The copied Tokens could not be restored');
 }
 
 /** Remove the entry `path` names; whether anything was removed. */
-function dropRefused(root: unknown, path: readonly (string | number)[]): boolean {
+function dropRefused(
+  root: unknown,
+  path: readonly (string | number)[],
+): boolean {
   if (path.length < 2) return false;
   let parent: unknown = root;
   for (const key of path.slice(0, -1)) {
@@ -306,7 +308,10 @@ export async function frozenClipboardWorkspace(
   });
   try {
     if (frozen.tokens) {
-      restoreFrozenTokens(doc, serializeCapturedTokenStore(frozen.tokens.store));
+      restoreFrozenTokens(
+        doc,
+        serializeCapturedTokenStore(frozen.tokens.store),
+      );
       const { previews } = frozen.tokens;
       if (previews.length) {
         const layer = doc.tokenStore
@@ -323,49 +328,54 @@ export async function frozenClipboardWorkspace(
     for (const id of frozen.pageIds) doc.addPage(id, { id });
     for (const id of seeded) doc.removePage(id);
     const graphOf = (id: string) => doc.getPage(id)!.sceneGraph;
-    const built = await new WorkspaceActionRunner(doc).run('Clipboard source', () => {
-      const graph = graphOf(frozen.copyPageId);
-      const parentByRoot = new Map<string, string>();
-      for (const { rootIds, themes, flexLayout } of frozen.parents) {
-        const wrapper = createNode('frame', {
-          children: {
-            clipContent: false,
-            ...(flexLayout !== undefined && { flexLayout }),
-          },
-          ...(themes && { themeOverrides: { overrides: { ...themes } } }),
-        });
-        graph.addNode(wrapper);
-        for (const id of rootIds) parentByRoot.set(id, wrapper.id);
-      }
-      for (const member of frozen.componentNodes) {
-        const { pageId, node } = member;
-        const scene = graphOf(pageId);
-        const parentId =
-          node.parentId && scene.getNode(node.parentId)
-            ? node.parentId
-            : pageId === frozen.copyPageId
-              ? parentByRoot.get(node.id)
-              : undefined;
-        scene.addNode(restoreNode(member), parentId, undefined, {
-          preserveFractionalTransform: true,
-        });
-      }
-      for (const item of frozen.items) {
-        if (item.kind !== 'subtree') continue;
-        for (const node of item.nodes) {
-          const parentId =
-            node.id === item.rootId ? parentByRoot.get(node.id) : node.parentId;
-          graph.addNode(
-            { ...node, parentId: parentId ?? null },
-            parentId,
-            undefined,
-            {
-              preserveFractionalTransform: true,
+    const built = await new WorkspaceActionRunner(doc).run(
+      'Clipboard source',
+      () => {
+        const graph = graphOf(frozen.copyPageId);
+        const parentByRoot = new Map<string, string>();
+        for (const { rootIds, themes, flexLayout } of frozen.parents) {
+          const wrapper = createNode('frame', {
+            children: {
+              clipContent: false,
+              ...(flexLayout !== undefined && { flexLayout }),
             },
-          );
+            ...(themes && { themeOverrides: { overrides: { ...themes } } }),
+          });
+          graph.addNode(wrapper);
+          for (const id of rootIds) parentByRoot.set(id, wrapper.id);
         }
-      }
-    });
+        for (const member of frozen.componentNodes) {
+          const { pageId, node } = member;
+          const scene = graphOf(pageId);
+          const parentId =
+            node.parentId && scene.getNode(node.parentId)
+              ? node.parentId
+              : pageId === frozen.copyPageId
+                ? parentByRoot.get(node.id)
+                : undefined;
+          scene.addNode(restoreNode(member), parentId, undefined, {
+            preserveFractionalTransform: true,
+          });
+        }
+        for (const item of frozen.items) {
+          if (item.kind !== 'subtree') continue;
+          for (const node of item.nodes) {
+            const parentId =
+              node.id === item.rootId
+                ? parentByRoot.get(node.id)
+                : node.parentId;
+            graph.addNode(
+              { ...node, parentId: parentId ?? null },
+              parentId,
+              undefined,
+              {
+                preserveFractionalTransform: true,
+              },
+            );
+          }
+        }
+      },
+    );
     if (!built.ok)
       throw new Error(built.error.message, { cause: built.error.cause });
     doc.componentRegistry.restoreRemovedSources(frozen.removedSources);

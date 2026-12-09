@@ -495,7 +495,8 @@ function LegacySideOpeners({
               undefined,
               'side',
             );
-            if (!editor || !canvas) throw new Error('Missing legacy Side owner');
+            if (!editor || !canvas)
+              throw new Error('Missing legacy Side owner');
             editor.open(canvas);
           }}
         >
@@ -544,7 +545,9 @@ export async function openLegacySidePage(
   name: string,
 ) {
   await user.click(
-    await screen.findByRole('button', { name: `Open legacy Side page ${name}` }),
+    await screen.findByRole('button', {
+      name: `Open legacy Side page ${name}`,
+    }),
   );
 }
 
@@ -1038,7 +1041,9 @@ export function RetainedSideBorrowerOpeners({
         tabIndex={-1}
         onClick={() => {
           if (
-            !editor?.panelSpace?.some((pane) => pane.id === SECOND_PANEL_SPACE_PANE)
+            !editor?.panelSpace?.some(
+              (pane) => pane.id === SECOND_PANEL_SPACE_PANE,
+            )
           )
             throw new Error('Expected the current Side panel');
           const content = tabsOwner.createCanvas(

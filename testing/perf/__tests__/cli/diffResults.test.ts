@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { diffResults, rowKey } from '../../src/cli/diffResults';
 import { METRIC_LABELS } from '../../src/metrics/labels';
-import type { MeasuredPerfResult, UnavailablePerfResult } from '../../src/metrics/result';
+import type {
+  MeasuredPerfResult,
+  UnavailablePerfResult,
+} from '../../src/metrics/result';
 
-function measured(overrides: Partial<MeasuredPerfResult> = {}): MeasuredPerfResult {
+function measured(
+  overrides: Partial<MeasuredPerfResult> = {},
+): MeasuredPerfResult {
   return {
     target: 'node-headless',
     scene: 'mixed-1506',
@@ -19,7 +24,9 @@ function measured(overrides: Partial<MeasuredPerfResult> = {}): MeasuredPerfResu
   };
 }
 
-function unavailable(overrides: Partial<UnavailablePerfResult> = {}): UnavailablePerfResult {
+function unavailable(
+  overrides: Partial<UnavailablePerfResult> = {},
+): UnavailablePerfResult {
   return {
     target: 'node-headless',
     scene: 'mixed-1506',
@@ -40,11 +47,20 @@ describe('diffResults', () => {
   it('reports a zero delta and zero percent for an unchanged measured metric', () => {
     const rows = diffResults([measured()], [measured()]);
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ presence: 'both', before: 10, after: 10, delta: 0, percent: 0 });
+    expect(rows[0]).toMatchObject({
+      presence: 'both',
+      before: 10,
+      after: 10,
+      delta: 0,
+      percent: 0,
+    });
   });
 
   it('computes delta and percent for a metric that moved', () => {
-    const rows = diffResults([measured({ value: 10 })], [measured({ value: 15 })]);
+    const rows = diffResults(
+      [measured({ value: 10 })],
+      [measured({ value: 15 })],
+    );
     expect(rows[0]!.delta).toBe(5);
     expect(rows[0]!.percent).toBeCloseTo(50, 5);
   });
@@ -98,7 +114,10 @@ describe('diffResults', () => {
   });
 
   it('does not divide by zero when before is exactly 0', () => {
-    const rows = diffResults([measured({ value: 0 })], [measured({ value: 5 })]);
+    const rows = diffResults(
+      [measured({ value: 0 })],
+      [measured({ value: 5 })],
+    );
     expect(rows[0]!.delta).toBe(5);
     expect(rows[0]!.percent).toBeNull();
   });
@@ -106,25 +125,45 @@ describe('diffResults', () => {
   it('reports a key present only in after as after-only, before null', () => {
     const rows = diffResults([], [measured({ phase: 'new-phase' })]);
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ presence: 'after-only', before: null, after: 10, delta: null, percent: null });
+    expect(rows[0]).toMatchObject({
+      presence: 'after-only',
+      before: null,
+      after: 10,
+      delta: null,
+      percent: null,
+    });
   });
 
   it('reports a key present only in before as before-only, after null', () => {
     const rows = diffResults([measured({ phase: 'removed-phase' })], []);
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ presence: 'before-only', before: 10, after: null, delta: null, percent: null });
+    expect(rows[0]).toMatchObject({
+      presence: 'before-only',
+      before: 10,
+      after: null,
+      delta: null,
+      percent: null,
+    });
   });
 
   // A real cross-target case needs a second `PerfResult.target` value, which
   // doesn't exist yet, so this pins the key mechanism instead.
   it('includes target as the leading key segment', () => {
-    expect(rowKey(measured())).toBe('node-headless|hover|mixed-1506|hover|resolveSceneTarget');
+    expect(rowKey(measured())).toBe(
+      'node-headless|hover|mixed-1506|hover|resolveSceneTarget',
+    );
   });
 
   it('matches rows by the full (script, scene, phase, metric) key, not metric alone', () => {
     const rows = diffResults(
-      [measured({ scene: 'mixed-1506', value: 10 }), measured({ scene: 'mixed-4506', value: 20 })],
-      [measured({ scene: 'mixed-1506', value: 11 }), measured({ scene: 'mixed-4506', value: 22 })],
+      [
+        measured({ scene: 'mixed-1506', value: 10 }),
+        measured({ scene: 'mixed-4506', value: 20 }),
+      ],
+      [
+        measured({ scene: 'mixed-1506', value: 11 }),
+        measured({ scene: 'mixed-4506', value: 22 }),
+      ],
     );
     expect(rows).toHaveLength(2);
     const byScene = new Map(rows.map((r) => [r.scene, r]));

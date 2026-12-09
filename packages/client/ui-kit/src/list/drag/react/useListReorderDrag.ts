@@ -1,6 +1,9 @@
 import { useState, useMemo, useCallback, useEffect } from 'react';
 import { useWindowEvent } from '@repo/shared/react';
-import { ListReorderController, type ReorderDropIntent } from '../core/ListReorderController';
+import {
+  ListReorderController,
+  type ReorderDropIntent,
+} from '../core/ListReorderController';
 import type { DragEndEvent } from '../core/types';
 
 export interface UseListReorderDragOptions {
@@ -20,12 +23,17 @@ export interface UseListReorderDragOptions {
  * The hook owns pointer tracking and emits one `onReorder(newOrder)` call
  * at drop commit.
  */
-export function useListReorderDrag({ rowAttribute, getOrder, onReorder }: UseListReorderDragOptions) {
+export function useListReorderDrag({
+  rowAttribute,
+  getOrder,
+  onReorder,
+}: UseListReorderDragOptions) {
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [intent, setIntent] = useState<ReorderDropIntent>(null);
 
   const controller = useMemo(
-    () => new ListReorderController({ rowAttribute, onIntentChange: setIntent }),
+    () =>
+      new ListReorderController({ rowAttribute, onIntentChange: setIntent }),
     [rowAttribute],
   );
 

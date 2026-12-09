@@ -12,7 +12,11 @@ const seed = (doc: WorkspaceDoc) =>
     id: 'core',
     name: 'Core',
     tokens: {
-      'space.lg': { name: 'space.lg', type: 'spacing', value: { type: 'spacing', source: '24' } },
+      'space.lg': {
+        name: 'space.lg',
+        type: 'spacing',
+        value: { type: 'spacing', source: '24' },
+      },
     },
   });
 
@@ -68,10 +72,14 @@ describe('<BoundTokenPill>', () => {
       description: 'space.lg',
     });
     expect(open.textContent).toBe('lg');
-    expect(open.parentElement!.classList.contains('text-foreground')).toBe(true);
+    expect(open.parentElement!.classList.contains('text-foreground')).toBe(
+      true,
+    );
     expect(open.parentElement!.classList.contains('text-danger')).toBe(false);
 
-    const detach = screen.getByRole('button', { name: 'Detach token from Width' });
+    const detach = screen.getByRole('button', {
+      name: 'Detach token from Width',
+    });
     const overlay = detach.parentElement!;
     // Out of flow at the trailing edge, so the leaf never truncates for it and
     // hovering moves nothing; opacity (not visibility) keeps it focusable.
@@ -79,7 +87,9 @@ describe('<BoundTokenPill>', () => {
     expect(overlay.className).toContain('right-0');
     expect(overlay.className).toContain('opacity-0');
     expect(overlay.className).toContain('group-hover/pill:opacity-100');
-    expect(overlay.className).toContain('group-has-[:focus-visible]/pill:opacity-100');
+    expect(overlay.className).toContain(
+      'group-has-[:focus-visible]/pill:opacity-100',
+    );
     expect(detach.className).not.toContain('invisible');
     expect(detach.tabIndex).toBe(0);
 
@@ -88,7 +98,9 @@ describe('<BoundTokenPill>', () => {
     expect(detach.parentElement!.className).toContain('pointer-events-none');
     expect(detach.className).toContain('pointer-events-none');
     expect(detach.className).toContain('group-hover/pill:pointer-events-auto');
-    expect(detach.className).toContain('group-focus-within/pill:pointer-events-auto');
+    expect(detach.className).toContain(
+      'group-focus-within/pill:pointer-events-auto',
+    );
     expect(detach.className).not.toMatch(/(^|\s)pointer-events-auto/);
     // …and a short leaf still leaves most of the pill as the open target: a
     // static minimum width the open button fills.
@@ -96,12 +108,26 @@ describe('<BoundTokenPill>', () => {
     expect(open.parentElement!.className).not.toContain('min-w-0');
     expect(open.className).toContain('flex-1');
 
-    expect(screen.getByRole('button', { name: 'Change token for Width' }).querySelector('svg')).not.toBeNull();
-    expect(screen.getByRole('button', { name: 'Change token for Height' }).querySelector('svg')).toBeNull();
+    expect(
+      screen
+        .getByRole('button', { name: 'Change token for Width' })
+        .querySelector('svg'),
+    ).not.toBeNull();
+    expect(
+      screen
+        .getByRole('button', { name: 'Change token for Height' })
+        .querySelector('svg'),
+    ).toBeNull();
 
-    const field = screen.getByRole('button', { name: 'Change token for Width' }).parentElement!;
-    const panel = screen.getByRole('button', { name: 'Token binding: Text style' }).parentElement!;
-    expect(field.className).toContain('bg-[color-mix(in_srgb,var(--foreground)_8%,transparent)]');
+    const field = screen.getByRole('button', {
+      name: 'Change token for Width',
+    }).parentElement!;
+    const panel = screen.getByRole('button', {
+      name: 'Token binding: Text style',
+    }).parentElement!;
+    expect(field.className).toContain(
+      'bg-[color-mix(in_srgb,var(--foreground)_8%,transparent)]',
+    );
     expect(panel.className).toContain('bg-[var(--panel-input-bg)]');
     expect(panel.className).not.toContain('color-mix');
     expect(panel.style.maxWidth).toBe('min(100%, 120px)');

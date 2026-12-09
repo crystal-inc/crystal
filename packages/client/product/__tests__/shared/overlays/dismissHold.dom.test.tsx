@@ -64,7 +64,9 @@ describe('a confirmation holding its overlay', () => {
     await user.click(screen.getByRole('button', { name: 'Ask' }));
     const confirmation = await screen.findByRole('dialog', { name: 'Sure?' });
     expect(heldState()).toBe('held');
-    await user.click(within(confirmation).getByRole('button', { name: 'Cancel' }));
+    await user.click(
+      within(confirmation).getByRole('button', { name: 'Cancel' }),
+    );
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: 'Sure?' })).toBeNull();
       expect(heldState()).toBe('free');
@@ -72,16 +74,22 @@ describe('a confirmation holding its overlay', () => {
 
     rerender(<Host asking={false} />);
     rerender(<Host title='Close project?' />);
-    expect(screen.getByRole('status', { name: 'Held', hidden: true })).toBe(status);
+    expect(screen.getByRole('status', { name: 'Held', hidden: true })).toBe(
+      status,
+    );
     await user.click(screen.getByRole('button', { name: 'Ask' }));
     await screen.findByRole('dialog', { name: 'Close project?' });
     expect(heldState()).toBe('held');
 
     rerender(<Host asking={false} />);
     await waitFor(() => {
-      expect(screen.queryByRole('dialog', { name: 'Close project?' })).toBeNull();
+      expect(
+        screen.queryByRole('dialog', { name: 'Close project?' }),
+      ).toBeNull();
       expect(heldState()).toBe('free');
     });
-    expect(screen.getByRole('status', { name: 'Held', hidden: true })).toBe(status);
+    expect(screen.getByRole('status', { name: 'Held', hidden: true })).toBe(
+      status,
+    );
   });
 });

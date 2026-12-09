@@ -14,7 +14,15 @@ beforeAll(() => {
   const out = mkdtempSync(join(tmpdir(), 'web-capture-pill-'));
   execFileSync(
     'pnpm',
-    ['exec', 'vite', 'build', '--config', 'vite.bundle.config.ts', '--outDir', out],
+    [
+      'exec',
+      'vite',
+      'build',
+      '--config',
+      'vite.bundle.config.ts',
+      '--outDir',
+      out,
+    ],
     { cwd: join(__dirname, '..'), stdio: 'pipe' },
   );
   bundle = readFileSync(join(out, 'webCapture.js'), 'utf8');
@@ -25,7 +33,10 @@ const HTML = `<!doctype html><body style="margin:0">
   <section id="target" style="position:absolute;left:120px;top:80px;width:240px;height:120px;background:#eee">Card</section>
 </body>`;
 
-async function boot({ fakeClock = false } = {}): Promise<{ page: Page; cdp: CDPSession }> {
+async function boot({ fakeClock = false } = {}): Promise<{
+  page: Page;
+  cdp: CDPSession;
+}> {
   const page = await openPage(HTML);
   if (fakeClock) await page.clock.install();
   await page.evaluate(() => {
@@ -39,7 +50,9 @@ async function boot({ fakeClock = false } = {}): Promise<{ page: Page; cdp: CDPS
       messageHandlers: {
         crystalCapture: {
           postMessage(message: unknown) {
-            (w.__messages as unknown[]).push(JSON.parse(JSON.stringify(message)));
+            (w.__messages as unknown[]).push(
+              JSON.parse(JSON.stringify(message)),
+            );
             return Promise.resolve(null);
           },
         },
@@ -51,9 +64,15 @@ async function boot({ fakeClock = false } = {}): Promise<{ page: Page; cdp: CDPS
 }
 
 const messages = (page: Page) =>
-  page.evaluate(() => (window as unknown as { __messages: Record<string, unknown>[] }).__messages);
+  page.evaluate(
+    () =>
+      (window as unknown as { __messages: Record<string, unknown>[] })
+        .__messages,
+  );
 const pageClicks = (page: Page) =>
-  page.evaluate(() => (window as unknown as { __pageClicks: number }).__pageClicks);
+  page.evaluate(
+    () => (window as unknown as { __pageClicks: number }).__pageClicks,
+  );
 
 interface DomNode {
   nodeId: number;
@@ -65,8 +84,14 @@ interface DomNode {
 }
 
 /** A pill button by its text or aria-label, found through closed shadow roots. */
-async function pillButton(cdp: CDPSession, name: string): Promise<number | null> {
-  const { root } = (await cdp.send('DOM.getDocument', { depth: -1, pierce: true })) as {
+async function pillButton(
+  cdp: CDPSession,
+  name: string,
+): Promise<number | null> {
+  const { root } = (await cdp.send('DOM.getDocument', {
+    depth: -1,
+    pierce: true,
+  })) as {
     root: DomNode;
   };
   const visit = (node: DomNode): number | null => {
@@ -74,9 +99,13 @@ async function pillButton(cdp: CDPSession, name: string): Promise<number | null>
       const attrs = node.attributes ?? [];
       const label = attrs[attrs.indexOf('aria-label') + 1];
       const text = (node.children ?? []).map((c) => c.nodeValue ?? '').join('');
-      if ((attrs.includes('aria-label') && label === name) || text === name) return node.nodeId;
+      if ((attrs.includes('aria-label') && label === name) || text === name)
+        return node.nodeId;
     }
-    for (const child of [...(node.shadowRoots ?? []), ...(node.children ?? [])]) {
+    for (const child of [
+      ...(node.shadowRoots ?? []),
+      ...(node.children ?? []),
+    ]) {
       const found = visit(child);
       if (found !== null) return found;
     }
@@ -89,7 +118,14 @@ async function centerOf(cdp: CDPSession, nodeId: number) {
   const { model } = (await cdp.send('DOM.getBoxModel', { nodeId })) as {
     model: { border: number[] };
   };
-  const [x1, y1, , , x3, y3] = model.border as [number, number, number, number, number, number];
+  const [x1, y1, , , x3, y3] = model.border as [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
   return { x: (x1 + x3) / 2, y: (y1 + y3) / 2 };
 }
 
@@ -103,7 +139,11 @@ async function realClick(page: Page, cdp: CDPSession, name: string) {
 const setBusy = (page: Page, on: boolean) =>
   page.evaluate(
     (value) =>
-      (window as unknown as { __crystalWebCapture: { setBusy(on: boolean): void } }).__crystalWebCapture.setBusy(value),
+      (
+        window as unknown as {
+          __crystalWebCapture: { setBusy(on: boolean): void };
+        }
+      ).__crystalWebCapture.setBusy(value),
     on,
   );
 const actionsOf = async (page: Page) =>
@@ -111,7 +151,11 @@ const actionsOf = async (page: Page) =>
 
 async function pick(page: Page) {
   await page.evaluate(() =>
-    (window as unknown as { __crystalWebCapture: { setPicking(on: boolean): void } }).__crystalWebCapture.setPicking(true),
+    (
+      window as unknown as {
+        __crystalWebCapture: { setPicking(on: boolean): void };
+      }
+    ).__crystalWebCapture.setPicking(true),
   );
   await page.mouse.click(200, 120);
 }
@@ -137,7 +181,9 @@ describe('picker action pill (real pointer)', () => {
     ]);
     expect(await pageClicks(page)).toBe(clicksBefore);
     // A click on the pill is not a page pick: the selection is still the section.
-    expect((await messages(page)).filter((m) => m.type === 'selection')).toHaveLength(1);
+    expect(
+      (await messages(page)).filter((m) => m.type === 'selection'),
+    ).toHaveLength(1);
     await page.close();
   });
 
@@ -152,7 +198,9 @@ describe('picker action pill (real pointer)', () => {
       objectId: object.objectId,
       functionDeclaration: 'function () { this.click(); }',
     });
-    expect((await messages(page)).filter((m) => m.type === 'action')).toEqual([]);
+    expect((await messages(page)).filter((m) => m.type === 'action')).toEqual(
+      [],
+    );
     await page.close();
   });
 
@@ -160,12 +208,22 @@ describe('picker action pill (real pointer)', () => {
     const { page, cdp } = await boot();
     await pick(page);
     await page.evaluate(() =>
-      (window as unknown as { __crystalWebCapture: { setPicking(on: boolean): void } }).__crystalWebCapture.setPicking(false),
+      (
+        window as unknown as {
+          __crystalWebCapture: { setPicking(on: boolean): void };
+        }
+      ).__crystalWebCapture.setPicking(false),
     );
     await realClick(page, cdp, 'Copy');
-    expect((await messages(page)).at(-1)).toEqual({ type: 'action', action: 'copy' });
+    expect((await messages(page)).at(-1)).toEqual({
+      type: 'action',
+      action: 'copy',
+    });
     await realClick(page, cdp, 'Clear selection');
-    expect((await messages(page)).at(-1)).toEqual({ type: 'selection', selection: null });
+    expect((await messages(page)).at(-1)).toEqual({
+      type: 'selection',
+      selection: null,
+    });
     expect(await pillButton(cdp, 'Insert')).toBeNull();
     await page.close();
   });
@@ -176,7 +234,9 @@ describe('picker action pill (real pointer)', () => {
     await setBusy(page, true);
     await realClick(page, cdp, 'Insert');
     await realClick(page, cdp, 'Copy');
-    expect((await messages(page)).filter((m) => m.type === 'action')).toEqual([]);
+    expect((await messages(page)).filter((m) => m.type === 'action')).toEqual(
+      [],
+    );
     await setBusy(page, false);
     await realClick(page, cdp, 'Copy');
     expect((await messages(page)).filter((m) => m.type === 'action')).toEqual([
@@ -202,14 +262,20 @@ describe('picker action pill (real pointer)', () => {
     expect(await actionsOf(page)).toHaveLength(1);
     await setBusy(page, false);
     await realClick(page, cdp, 'Insert');
-    expect((await actionsOf(page)).at(-1)).toEqual({ type: 'action', action: 'insert' });
+    expect((await actionsOf(page)).at(-1)).toEqual({
+      type: 'action',
+      action: 'insert',
+    });
     // The editor never answers that one: the hold falls away after 3 s.
     await page.clock.runFor(2_900);
     await realClick(page, cdp, 'Copy');
     expect(await actionsOf(page)).toHaveLength(2);
     await page.clock.runFor(200);
     await realClick(page, cdp, 'Copy');
-    expect((await actionsOf(page)).at(-1)).toEqual({ type: 'action', action: 'copy' });
+    expect((await actionsOf(page)).at(-1)).toEqual({
+      type: 'action',
+      action: 'copy',
+    });
     expect(await actionsOf(page)).toHaveLength(3);
     await page.close();
   });

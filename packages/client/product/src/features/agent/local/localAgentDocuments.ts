@@ -6,8 +6,14 @@ import { workspaceHeadRegistry } from '@/features/editor/core/workspace/workspac
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { LocalAgentHost } from '@/platform';
 import { LocalAgentEditorRequestError } from '@/platform';
-import type { HostedDocumentRequest, HostedAgentDocumentResult } from '@repo/api-contracts';
-import type { LocalAgentEditorWorkObservation, LocalAgentEditorResult } from '@repo/api-contracts/local-ai/helper';
+import type {
+  HostedDocumentRequest,
+  HostedAgentDocumentResult,
+} from '@repo/api-contracts';
+import type {
+  LocalAgentEditorWorkObservation,
+  LocalAgentEditorResult,
+} from '@repo/api-contracts/local-ai/helper';
 import { bytesToBase64, measureDevWork, sha256 } from '@repo/shared';
 import { getWorkspaceEditAuthority } from '@/features/editor/core/workspace/workspaceEditAuthority';
 import {
@@ -51,7 +57,10 @@ type Registered = {
   status: LocalAgentDocumentStatus;
 };
 
-type HostedDocumentHandler = (request: HostedDocumentRequest, signal: AbortSignal) => Promise<HostedAgentDocumentResult>;
+type HostedDocumentHandler = (
+  request: HostedDocumentRequest,
+  signal: AbortSignal,
+) => Promise<HostedAgentDocumentResult>;
 
 export function hostedAgentLibraryId(endpoint: string): string {
   return `hosted:${sha256(new URL(endpoint).href)}`;
@@ -103,10 +112,21 @@ export function createLocalAgentDocuments(
         releaseWork: options.retainEditorWork?.(),
         release: host.handleEditorRequests(async (request, signal, observe) => {
           const entry = registered.get(request.documentId);
-          if (!entry || entry.host !== host || !hasEditor(entry) || entry.libraryId !== request.libraryId)
+          if (
+            !entry ||
+            entry.host !== host ||
+            !hasEditor(entry) ||
+            entry.libraryId !== request.libraryId
+          )
             throw localAgentError('NOT_OPEN');
           const lifetime = AbortSignal.any([signal, entry.lifetime.signal]);
-          const note = (event: LocalAgentEditorWorkObservation) => { try { observe?.(event); } catch { /* Observations never fail document work. */ } };
+          const note = (event: LocalAgentEditorWorkObservation) => {
+            try {
+              observe?.(event);
+            } catch {
+              /* Observations never fail document work. */
+            }
+          };
           lifetime.throwIfAborted();
           if (request.op === 'hosted-snapshot') {
             if (!entry.hosted) throw localAgentError('NOT_OPEN');
@@ -116,31 +136,58 @@ export function createLocalAgentDocuments(
             const landed = workspaceWritesLanded(entry.doc);
             if (landed) await untilAborted(landed, lifetime);
             lifetime.throwIfAborted();
-            const access = getWorkspaceEditAuthority(entry.doc)?.getSnapshot().status;
+            const access = getWorkspaceEditAuthority(entry.doc)?.getSnapshot()
+              .status;
             if (access !== 'edit' && access !== 'view')
-              throw new LocalAgentEditorRequestError('document-access-denied', 'The hosted document is not accessible.');
+              throw new LocalAgentEditorRequestError(
+                'document-access-denied',
+                'The hosted document is not accessible.',
+              );
             const { generation, serverSequence, stateHash, connectivity } =
               workspaceHeadRegistry.storeFor(entry.doc.id).getSnapshot();
             const pending = entry.doc.compactDocument?.pendingBatches.length;
-            const head = connectivity === 'online' && !pending &&
-              generation !== null && serverSequence !== null && stateHash !== null
-              ? { generation, serverSequence, stateHash }
-              : null;
+            const head =
+              connectivity === 'online' &&
+              !pending &&
+              generation !== null &&
+              serverSequence !== null &&
+              stateHash !== null
+                ? { generation, serverSequence, stateHash }
+                : null;
             const revision = entry.doc.getRevision();
             if (request.knownRevision === revision)
               return { op: request.op, head, revision, document: null };
             const projectionStarted = performance.now();
-            note({ stage: 'snapshot', state: 'started', execution: 'sync', elapsedMs: 0 });
-            const { version, baseFontSize, tokenSets, themeGroups, pages, nodes, childOrder, programs } =
-              measureDevWork('agent.hosted.snapshot-project', () => {
-                // Held only while requests are served, so releasing them releases it.
-                if (entry.releaseRequests) entry.projection ??= acquireProjection(entry.doc);
-                const live = entry.projection?.projection.current();
-                if (!live) return fromWorkspace(entry.doc);
-                // A live projection that cannot prove it shows this revision falls back to a full one.
-                return CrystalProjection.revisionOf(live) === revision ? live : fromWorkspace(entry.doc);
-              });
-            const snapshot: Extract<LocalAgentEditorResult, { op: 'hosted-snapshot' }> = {
+            note({
+              stage: 'snapshot',
+              state: 'started',
+              execution: 'sync',
+              elapsedMs: 0,
+            });
+            const {
+              version,
+              baseFontSize,
+              tokenSets,
+              themeGroups,
+              pages,
+              nodes,
+              childOrder,
+              programs,
+            } = measureDevWork('agent.hosted.snapshot-project', () => {
+              // Held only while requests are served, so releasing them releases it.
+              if (entry.releaseRequests)
+                entry.projection ??= acquireProjection(entry.doc);
+              const live = entry.projection?.projection.current();
+              if (!live) return fromWorkspace(entry.doc);
+              // A live projection that cannot prove it shows this revision falls back to a full one.
+              return CrystalProjection.revisionOf(live) === revision
+                ? live
+                : fromWorkspace(entry.doc);
+            });
+            const snapshot: Extract<
+              LocalAgentEditorResult,
+              { op: 'hosted-snapshot' }
+            > = {
               op: request.op,
               head,
               revision,
@@ -151,22 +198,64 @@ export function createLocalAgentDocuments(
                 themeGroups: themeGroups.map((group) => ({ ...group })),
                 pages: pages.map((page) => ({ ...page })),
                 nodes: Array.from(nodes, ([id, node]) => [id, { ...node }]),
-                childOrder: Array.from(childOrder, ([id, ids]) => [id, [...ids]]),
+                childOrder: Array.from(childOrder, ([id, ids]) => [
+                  id,
+                  [...ids],
+                ]),
                 // Only when present: a document without programs projects exactly as before.
-                ...(programs?.size ? { programs: Array.from(programs, ([id, definition]) => [id, structuredClone(definition) as unknown as Record<string, unknown>] as [string, Record<string, unknown>]) } : {}),
+                ...(programs?.size
+                  ? {
+                      programs: Array.from(
+                        programs,
+                        ([id, definition]) =>
+                          [
+                            id,
+                            structuredClone(definition) as unknown as Record<
+                              string,
+                              unknown
+                            >,
+                          ] as [string, Record<string, unknown>],
+                      ),
+                    }
+                  : {}),
               },
             };
-            note({ stage: 'snapshot', state: 'completed', execution: 'sync', elapsedMs: performance.now() - projectionStarted, itemCount: nodes.size });
+            note({
+              stage: 'snapshot',
+              state: 'completed',
+              execution: 'sync',
+              elapsedMs: performance.now() - projectionStarted,
+              itemCount: nodes.size,
+            });
             return snapshot;
           }
           if (request.op === 'hosted-document') {
-            if (!entry.hosted || request.request.documentId !== request.documentId)
-              throw new LocalAgentEditorRequestError('document-access-denied', 'The hosted document is not attached.');
-            return { op: request.op, result: await entry.hosted(request.request, lifetime) };
+            if (
+              !entry.hosted ||
+              request.request.documentId !== request.documentId
+            )
+              throw new LocalAgentEditorRequestError(
+                'document-access-denied',
+                'The hosted document is not attached.',
+              );
+            return {
+              op: request.op,
+              result: await entry.hosted(request.request, lifetime),
+            };
           }
           if (request.op === 'hosted-access') {
-            const status = entry.hosted && getWorkspaceEditAuthority(entry.doc)?.getSnapshot().status;
-            return { op: request.op, role: status === 'edit' ? 'editor' : status === 'view' ? 'viewer' : null };
+            const status =
+              entry.hosted &&
+              getWorkspaceEditAuthority(entry.doc)?.getSnapshot().status;
+            return {
+              op: request.op,
+              role:
+                status === 'edit'
+                  ? 'editor'
+                  : status === 'view'
+                    ? 'viewer'
+                    : null,
+            };
           }
           if (request.op === 'hosted-image') {
             if (!entry.hosted) throw localAgentError('NOT_OPEN');
@@ -174,30 +263,63 @@ export function createLocalAgentDocuments(
             const assertCanView = () => {
               const status = authority?.getSnapshot().status;
               if (status !== 'view' && status !== 'edit')
-                throw new LocalAgentEditorRequestError('document-access-denied', 'The hosted document is not accessible.');
+                throw new LocalAgentEditorRequestError(
+                  'document-access-denied',
+                  'The hosted document is not accessible.',
+                );
             };
             assertCanView();
             const started = performance.now();
-            note({ stage: 'images', state: 'started', execution: 'async', elapsedMs: 0, itemCount: 1 });
+            note({
+              stage: 'images',
+              state: 'started',
+              execution: 'async',
+              elapsedMs: 0,
+              itemCount: 1,
+            });
             try {
               const bytes = await entry.doc.loadImage(request.hash);
               lifetime.throwIfAborted();
               assertCanView();
-              const result: Extract<LocalAgentEditorResult, { op: 'hosted-image' }> = { op: request.op, bytesBase64: bytes ? bytesToBase64(bytes) : null };
-              note({ stage: 'images', state: 'completed', execution: 'async', elapsedMs: performance.now() - started, byteCount: bytes?.byteLength ?? 0, itemCount: 1 });
+              const result: Extract<
+                LocalAgentEditorResult,
+                { op: 'hosted-image' }
+              > = {
+                op: request.op,
+                bytesBase64: bytes ? bytesToBase64(bytes) : null,
+              };
+              note({
+                stage: 'images',
+                state: 'completed',
+                execution: 'async',
+                elapsedMs: performance.now() - started,
+                byteCount: bytes?.byteLength ?? 0,
+                itemCount: 1,
+              });
               return result;
             } catch (error) {
-              note({ stage: 'images', state: lifetime.aborted ? 'cancelled' : 'failed', execution: 'async', elapsedMs: performance.now() - started, itemCount: 1 });
+              note({
+                stage: 'images',
+                state: lifetime.aborted ? 'cancelled' : 'failed',
+                execution: 'async',
+                elapsedMs: performance.now() - started,
+                itemCount: 1,
+              });
               throw error;
             }
           }
-          const readsCanvas = request.op === 'geometry' || request.op === 'render';
-          const pending = readsCanvas ? workspaceWritesLanded(entry.doc) : undefined;
+          const readsCanvas =
+            request.op === 'geometry' || request.op === 'render';
+          const pending = readsCanvas
+            ? workspaceWritesLanded(entry.doc)
+            : undefined;
           // A revisioned geometry or render request already carries the helper's
           // design snapshot. If the editor is mid-write, answer from that snapshot
           // without reading a partially integrated canvas.
           const requestSnapshotOnly =
-            pending !== undefined && readsCanvas && request.revision !== undefined;
+            pending !== undefined &&
+            readsCanvas &&
+            request.revision !== undefined;
           if (pending) {
             if (requestSnapshotOnly) {
               // A snapshot read may never need the write, or need it only for a later image lookup.
@@ -213,10 +335,19 @@ export function createLocalAgentDocuments(
             return current?.host === host && hasEditor(current)
               ? current.doc
               : undefined;
-          })(request, lifetime, observe, requestSnapshotOnly ? {
-            requestSnapshotOnly,
-            ...(request.op === 'render' ? { pendingAssets: pending } : {}),
-          } : undefined);
+          })(
+            request,
+            lifetime,
+            observe,
+            requestSnapshotOnly
+              ? {
+                  requestSnapshotOnly,
+                  ...(request.op === 'render'
+                    ? { pendingAssets: pending }
+                    : {}),
+                }
+              : undefined,
+          );
         }),
       });
     entry.releaseRequests = () => {
@@ -321,16 +452,27 @@ export function createLocalAgentDocuments(
     },
 
     /** Register a resource; release waits for final helper delivery before local IO closes. */
-    register(doc: WorkspaceDoc, host: LocalAgentHost, hosted?: HostedDocumentHandler): () => Promise<void> {
+    register(
+      doc: WorkspaceDoc,
+      host: LocalAgentHost,
+      hosted?: HostedDocumentHandler,
+    ): () => Promise<void> {
       if (retiredHosts.has(host)) return () => Promise.resolve();
       const ref = getWorkspaceDocumentRef(doc);
-      if (!ref || ref.workspaceId !== doc.id || (ref.origin.kind === 'hosted' && !hosted))
+      if (
+        !ref ||
+        ref.workspaceId !== doc.id ||
+        (ref.origin.kind === 'hosted' && !hosted)
+      )
         return () => Promise.resolve();
       const entry: Registered = {
         doc,
         host,
         accountId: ref.origin.accountId,
-        libraryId: ref.origin.kind === 'local' ? ref.origin.libraryId : hostedAgentLibraryId(ref.origin.endpoint),
+        libraryId:
+          ref.origin.kind === 'local'
+            ? ref.origin.libraryId
+            : hostedAgentLibraryId(ref.origin.endpoint),
         ...(ref.origin.kind === 'hosted' && hosted ? { hosted } : {}),
         lifetime: new AbortController(),
         status: 'detached',

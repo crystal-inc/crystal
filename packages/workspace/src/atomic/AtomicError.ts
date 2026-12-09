@@ -17,7 +17,9 @@ export class AtomicError extends Error {
     cleanupErrors: readonly unknown[] = [],
   ) {
     const why = cause instanceof Error ? cause.message : String(cause);
-    super(`Atomic action "${label}" failed${rolledBack ? ' (rolled back)' : ''}: ${why}`);
+    super(
+      `Atomic action "${label}" failed${rolledBack ? ' (rolled back)' : ''}: ${why}`,
+    );
     this.name = 'AtomicError';
     this.label = label;
     this.cause = cause;

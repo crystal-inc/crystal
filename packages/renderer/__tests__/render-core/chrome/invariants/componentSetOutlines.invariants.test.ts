@@ -124,7 +124,11 @@ const op: fc.Arbitrary<Op> = fc.oneof(
     x: fc.integer({ min: 0, max: 400 }),
   }),
   fc.record({ kind: fc.constant('rect' as const), parent: fc.nat() }),
-  fc.record({ kind: fc.constant('move' as const), node: fc.nat(), parent: fc.nat() }),
+  fc.record({
+    kind: fc.constant('move' as const),
+    node: fc.nat(),
+    parent: fc.nat(),
+  }),
   fc.record({ kind: fc.constant('remove' as const), node: fc.nat() }),
   fc.record({
     kind: fc.constant('nudge' as const),
@@ -137,71 +141,81 @@ const op: fc.Arbitrary<Op> = fc.oneof(
 it.prop([fc.array(op, { minLength: 1, maxLength: 24 })], {
   numRuns: 200,
   seed: 20261130,
-})('structural changes keep incremental outlines equal to a full walk', (ops) => {
-  const graph = createStandaloneSceneGraph();
-  const reader = graph.createChangeReader();
-  try {
-    let next = 0;
-    const live = () => [...graph.getAllNodes().keys()];
-    const add = (
-      type: 'frame' | 'rect',
-      parentId: string | null,
-      init: Parameters<typeof createTestNode>[1],
-    ) => {
-      const node = createTestNode(type, init);
-      node.id = `n${next++}`;
-      graph.addNode(node, parentId ?? undefined);
-    };
-    add('frame', null, { transform: { x: 0, y: 0, width: 1000, height: 1000 } });
-    const inputs = () => ({
-      graph,
-      presence,
-      worldTransformCache: new WorldTransformCache(),
-    });
-    let outlines = collectComponentSetOutlines(inputs());
-    reader.read();
-    for (const step of ops) {
-      const ids = live();
-      const at = (n: number) => (ids.length ? ids[n % ids.length]! : null);
-      if (step.kind === 'set')
-        add('frame', at(step.parent), {
-          transform: { x: 10, y: 10, width: 300, height: 200 },
-          componentSet: { defaultVariantId: 'none', variantAxes: [] },
-        });
-      else if (step.kind === 'variant')
-        add('frame', at(step.parent), {
-          transform: { x: step.x, y: 20, width: 80, height: 60 },
-          componentVariant: { coordinates: {} },
-        });
-      else if (step.kind === 'rect')
-        add('rect', at(step.parent), {
-          transform: { x: 5, y: 5, width: 20, height: 20 },
-        });
-      else if (step.kind === 'move') {
-        const node = at(step.node);
-        const parent = at(step.parent);
-        if (!node || node === parent) continue;
-        if (parent && graph.getAncestors(parent).some((a) => a.id === node)) continue;
-        graph.moveNode(node, parent);
-      } else if (step.kind === 'remove') {
-        const node = at(step.node);
-        if (!node || node === 'n0') continue;
-        graph.removeNode(node);
-      } else {
-        const node = at(step.node);
-        if (node) graph.updateComponent(node, 'transform', { x: step.x });
-      }
-      const changes = reader.read();
-      const structuralIds = new Set(
-        [...changes].filter(([, row]) => !row.touched?.size).map(([id]) => id),
-      );
-      outlines = updateComponentSetOutlines(outlines, changes, inputs(), {
-        structuralIds,
+})(
+  'structural changes keep incremental outlines equal to a full walk',
+  (ops) => {
+    const graph = createStandaloneSceneGraph();
+    const reader = graph.createChangeReader();
+    try {
+      let next = 0;
+      const live = () => [...graph.getAllNodes().keys()];
+      const add = (
+        type: 'frame' | 'rect',
+        parentId: string | null,
+        init: Parameters<typeof createTestNode>[1],
+      ) => {
+        const node = createTestNode(type, init);
+        node.id = `n${next++}`;
+        graph.addNode(node, parentId ?? undefined);
+      };
+      add('frame', null, {
+        transform: { x: 0, y: 0, width: 1000, height: 1000 },
       });
-      expect(new Map(outlines)).toEqual(collectComponentSetOutlines(inputs()));
+      const inputs = () => ({
+        graph,
+        presence,
+        worldTransformCache: new WorldTransformCache(),
+      });
+      let outlines = collectComponentSetOutlines(inputs());
+      reader.read();
+      for (const step of ops) {
+        const ids = live();
+        const at = (n: number) => (ids.length ? ids[n % ids.length]! : null);
+        if (step.kind === 'set')
+          add('frame', at(step.parent), {
+            transform: { x: 10, y: 10, width: 300, height: 200 },
+            componentSet: { defaultVariantId: 'none', variantAxes: [] },
+          });
+        else if (step.kind === 'variant')
+          add('frame', at(step.parent), {
+            transform: { x: step.x, y: 20, width: 80, height: 60 },
+            componentVariant: { coordinates: {} },
+          });
+        else if (step.kind === 'rect')
+          add('rect', at(step.parent), {
+            transform: { x: 5, y: 5, width: 20, height: 20 },
+          });
+        else if (step.kind === 'move') {
+          const node = at(step.node);
+          const parent = at(step.parent);
+          if (!node || node === parent) continue;
+          if (parent && graph.getAncestors(parent).some((a) => a.id === node))
+            continue;
+          graph.moveNode(node, parent);
+        } else if (step.kind === 'remove') {
+          const node = at(step.node);
+          if (!node || node === 'n0') continue;
+          graph.removeNode(node);
+        } else {
+          const node = at(step.node);
+          if (node) graph.updateComponent(node, 'transform', { x: step.x });
+        }
+        const changes = reader.read();
+        const structuralIds = new Set(
+          [...changes]
+            .filter(([, row]) => !row.touched?.size)
+            .map(([id]) => id),
+        );
+        outlines = updateComponentSetOutlines(outlines, changes, inputs(), {
+          structuralIds,
+        });
+        expect(new Map(outlines)).toEqual(
+          collectComponentSetOutlines(inputs()),
+        );
+      }
+    } finally {
+      reader.dispose();
+      graph.destroy();
     }
-  } finally {
-    reader.dispose();
-    graph.destroy();
-  }
-});
+  },
+);

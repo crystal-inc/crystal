@@ -528,11 +528,17 @@ describe('SceneGeometryProjection pipeline', () => {
       name: 'same-size-cycle',
       project({ read }) {
         const transform = read.getNode(node.id)!.components.transform;
-        return new Map([[node.id, { transform: { ...transform, width: cycle[index++]! } }]]);
+        return new Map([
+          [node.id, { transform: { ...transform, width: cycle[index++]! } }],
+        ]);
       },
     };
-    const result = new SceneGeometryProjection({ stages: [stage] }).project(readGraph(graph));
-    expect(result.diagnostics).toMatchObject([{ kind: 'cycle', repeatedAtPass: 1, period: 3 }]);
+    const result = new SceneGeometryProjection({ stages: [stage] }).project(
+      readGraph(graph),
+    );
+    expect(result.diagnostics).toMatchObject([
+      { kind: 'cycle', repeatedAtPass: 1, period: 3 },
+    ]);
     graph.destroy();
   });
 

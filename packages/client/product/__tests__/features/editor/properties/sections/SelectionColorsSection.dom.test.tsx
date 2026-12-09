@@ -134,7 +134,9 @@ describe('Selection colors inspector', () => {
     const { doc } = await setup();
     const graph = doc.getPages()[0]!.sceneGraph;
     let slot: string | undefined;
-    act(() => { slot = graph.ensureCollectionItemId('first', 'fills', 1); });
+    act(() => {
+      slot = graph.ensureCollectionItemId('first', 'fills', 1);
+    });
     const redSwatch = { name: 'Edit selection color FF0000' };
     const blueSwatch = { name: 'Edit selection color 0000FF' };
     const greenSwatch = { name: 'Edit selection color 00FF00' };
@@ -152,7 +154,9 @@ describe('Selection colors inspector', () => {
       .mockImplementation(() => (time += 2));
     const drain = async () => {
       for (let step = 0; tasks.length && step < 100; step++) {
-        await act(async () => { tasks.shift()!(); });
+        await act(async () => {
+          tasks.shift()!();
+        });
       }
       expect(tasks).toHaveLength(0);
     };

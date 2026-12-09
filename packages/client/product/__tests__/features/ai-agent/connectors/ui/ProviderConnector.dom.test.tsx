@@ -59,9 +59,13 @@ it.each(['Codex', 'Claude Code'])(
     ).toBe('50');
     const announcement = screen.getByRole('status');
     expect(announcement.textContent).toBe(`Downloading ${name}…`);
-    const bar = screen.getByRole('progressbar', { name: `Downloading ${name}` });
+    const bar = screen.getByRole('progressbar', {
+      name: `Downloading ${name}`,
+    });
     expect(bar.getAttribute('aria-valuenow')).toBe('50');
-    act(() => progress!({ phase: 'downloading', receivedBytes: 60, totalBytes: 100 }));
+    act(() =>
+      progress!({ phase: 'downloading', receivedBytes: 60, totalBytes: 100 }),
+    );
     expect(announcement.textContent).toBe(`Downloading ${name}…`);
     expect(bar.getAttribute('aria-valuenow')).toBe('60');
     act(() => progress!({ phase: 'verifying' }));

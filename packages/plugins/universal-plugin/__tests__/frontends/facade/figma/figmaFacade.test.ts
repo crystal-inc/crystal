@@ -1,18 +1,32 @@
 import { describe, it, expect } from 'vitest';
 import { runFigmaPlugin } from '../../../../src/frontends/facade/figma/figmaFacade';
-import { nodeId, type NodeId, type NodeSnapshot, type Operation } from '../../../../src/ir/operation';
+import {
+  nodeId,
+  type NodeId,
+  type NodeSnapshot,
+  type Operation,
+} from '../../../../src/ir/operation';
 import { solid } from '../../../../src/paint';
 import { Unimplemented } from '../../../../src/errors';
 
 /** A `MinimalBackend` fake that records commits and (optionally) seeds a selection. */
-function fakeBackend(opts: { selection?: string[]; hydrate?: NodeSnapshot[] } = {}) {
+function fakeBackend(
+  opts: { selection?: string[]; hydrate?: NodeSnapshot[] } = {},
+) {
   const committed: { label: string; ops: Operation[] }[] = [];
-  const snaps = new Map<NodeId, NodeSnapshot>((opts.hydrate ?? []).map((s) => [s.id, s]));
+  const snaps = new Map<NodeId, NodeSnapshot>(
+    (opts.hydrate ?? []).map((s) => [s.id, s]),
+  );
   let n = 0;
   const backend = {
-    hydrate: async (ids: readonly NodeId[]): Promise<ReadonlyMap<NodeId, NodeSnapshot>> =>
-      new Map(ids.flatMap((i) => (snaps.has(i) ? [[i, snaps.get(i)!] as const] : []))),
-    selection: async (): Promise<readonly NodeId[]> => (opts.selection ?? []).map(nodeId),
+    hydrate: async (
+      ids: readonly NodeId[],
+    ): Promise<ReadonlyMap<NodeId, NodeSnapshot>> =>
+      new Map(
+        ids.flatMap((i) => (snaps.has(i) ? [[i, snaps.get(i)!] as const] : [])),
+      ),
+    selection: async (): Promise<readonly NodeId[]> =>
+      (opts.selection ?? []).map(nodeId),
     commit: async (label: string, ops: Operation[]) => {
       committed.push({ label, ops });
       return [];
@@ -30,9 +44,15 @@ describe('runFigmaPlugin', () => {
       node.setPluginData('state', 'private');
       node.setSharedPluginData('com.example', 'state', 'shared');
     });
-    expect(committed[0]!.ops.filter((op) => op.kind === 'set-private-plugin-data')).toHaveLength(1);
-    expect(committed[0]!.ops.filter((op) => op.kind === 'set-shared-plugin-data')).toHaveLength(1);
-    expect(committed[0]!.ops.find((op) => op.kind === 'set-private-plugin-data')).not.toHaveProperty('pluginId');
+    expect(
+      committed[0]!.ops.filter((op) => op.kind === 'set-private-plugin-data'),
+    ).toHaveLength(1);
+    expect(
+      committed[0]!.ops.filter((op) => op.kind === 'set-shared-plugin-data'),
+    ).toHaveLength(1);
+    expect(
+      committed[0]!.ops.find((op) => op.kind === 'set-private-plugin-data'),
+    ).not.toHaveProperty('pluginId');
   });
 
   it('re-shapes figma.* create/set calls into neutral ops (solid fill converts inbound)', async () => {
@@ -49,14 +69,34 @@ describe('runFigmaPlugin', () => {
     expect(committed).toHaveLength(1);
     expect(committed[0]!.label).toBe('figma-plugin');
     const ops = committed[0]!.ops;
-    expect(ops).toContainEqual(expect.objectContaining({ kind: 'create', nodeKind: 'rect' }));
-    expect(ops).toContainEqual(expect.objectContaining({ kind: 'set-scalar', prop: 'x', value: 10 }));
+    expect(ops).toContainEqual(
+      expect.objectContaining({ kind: 'create', nodeKind: 'rect' }),
+    );
+    expect(ops).toContainEqual(
+      expect.objectContaining({ kind: 'set-scalar', prop: 'x', value: 10 }),
+    );
     // resize → two scalar sets
-    expect(ops).toContainEqual(expect.objectContaining({ kind: 'set-scalar', prop: 'width', value: 200 }));
-    expect(ops).toContainEqual(expect.objectContaining({ kind: 'set-scalar', prop: 'height', value: 100 }));
-    expect(ops).toContainEqual(expect.objectContaining({ kind: 'set-corner', value: 8 }));
+    expect(ops).toContainEqual(
+      expect.objectContaining({
+        kind: 'set-scalar',
+        prop: 'width',
+        value: 200,
+      }),
+    );
+    expect(ops).toContainEqual(
+      expect.objectContaining({
+        kind: 'set-scalar',
+        prop: 'height',
+        value: 100,
+      }),
+    );
+    expect(ops).toContainEqual(
+      expect.objectContaining({ kind: 'set-corner', value: 8 }),
+    );
     // INBOUND: figma SOLID #ff0000 → neutral solid('#ff0000')
-    expect(ops).toContainEqual(expect.objectContaining({ kind: 'set-fills', value: [solid('#ff0000')] }));
+    expect(ops).toContainEqual(
+      expect.objectContaining({ kind: 'set-fills', value: [solid('#ff0000')] }),
+    );
   });
 
   it('exposes the figma type string for a created node, derived from its kind', async () => {
@@ -92,10 +132,12 @@ describe('runFigmaPlugin', () => {
     });
 
     const fillOp = committed[0]!.ops.find((o) => o.kind === 'set-fills');
-    if (fillOp?.kind !== 'set-fills') throw new Error('expected a set-fills op');
+    if (fillOp?.kind !== 'set-fills')
+      throw new Error('expected a set-fills op');
     expect(fillOp.value).toHaveLength(1);
     const paint = fillOp.value[0]!;
-    if (paint.type !== 'linear-gradient') throw new Error('expected a neutral linear-gradient');
+    if (paint.type !== 'linear-gradient')
+      throw new Error('expected a neutral linear-gradient');
     expect(paint.angle).toBeCloseTo(90);
     expect(paint.stops).toEqual([
       { color: '#000000', position: 0 },
@@ -167,7 +209,11 @@ describe('runFigmaPlugin', () => {
     const ops = committed[0]!.ops;
     expect(ops.filter((op) => op.kind === 'place-node')).toEqual([
       expect.objectContaining({ ref: nodeId('t2'), parent: nodeId('t1') }),
-      expect.objectContaining({ ref: nodeId('t3'), parent: nodeId('t1'), index: 0 }),
+      expect.objectContaining({
+        ref: nodeId('t3'),
+        parent: nodeId('t1'),
+        index: 0,
+      }),
     ]);
     expect(ops.filter((op) => op.kind === 'remove')).toEqual([
       expect.objectContaining({ ref: nodeId('t2') }),
@@ -176,7 +222,12 @@ describe('runFigmaPlugin', () => {
       expect.objectContaining({ ref: nodeId('t4'), characters: 'Hello' }),
     ]);
     expect(ops.filter((op) => op.kind === 'group')).toEqual([
-      expect.objectContaining({ ref: nodeId('t5'), nodes: [nodeId('t3'), nodeId('t4')], parent: null, index: 0 }),
+      expect.objectContaining({
+        ref: nodeId('t5'),
+        nodes: [nodeId('t3'), nodeId('t4')],
+        parent: null,
+        index: 0,
+      }),
     ]);
     expect(ops.filter((op) => op.kind === 'ungroup')).toEqual([
       expect.objectContaining({ ref: nodeId('t5') }),

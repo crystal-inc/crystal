@@ -40,7 +40,8 @@ export interface BehaviorTargetFrame {
  * so an instance is listed read-only and edited on the component.
  */
 export function isBehaviorEditable(selection: PropertyPanelSelection): boolean {
-  const single = selection.targets.length === 1 ? selection.targets[0] : undefined;
+  const single =
+    selection.targets.length === 1 ? selection.targets[0] : undefined;
   return (
     single !== undefined &&
     single.target.kind === 'node' &&
@@ -83,7 +84,8 @@ export function useBehaviorEntries(selection: PropertyPanelSelection): {
   const single =
     selection.targets.length === 1 ? selection.targets[0] : undefined;
   const editable = isBehaviorEditable(selection);
-  const nodeId = single?.target.kind === 'node' ? single.target.nodeId : undefined;
+  const nodeId =
+    single?.target.kind === 'node' ? single.target.nodeId : undefined;
   const entries = single?.node.components.behavior?.entries ?? NO_ENTRIES;
 
   // The page's root list (navigate targets) and each navigate frame's existence.
@@ -157,9 +159,11 @@ export function useBehaviorEntries(selection: PropertyPanelSelection): {
       const next = withBehaviorParamValue(current, entryId, key, value);
       if (!next) return;
       liveEdit.write(EDIT_BEHAVIOR_LABEL, [
-        createSetPropertyIntent(nodeSceneTarget(nodeId), PROPERTY_TARGET.behavior, [
-          ...next,
-        ]),
+        createSetPropertyIntent(
+          nodeSceneTarget(nodeId),
+          PROPERTY_TARGET.behavior,
+          [...next],
+        ),
       ]);
     },
     remove(entryId) {

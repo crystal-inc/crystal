@@ -105,7 +105,11 @@ describe('agent chat view', () => {
       { kind: 'tool', label: 'Managing subagents', status: 'running' },
     ]);
     expect(timeline.turns[0]?.items).toContainEqual(
-      expect.objectContaining({ kind: 'tool', toolCallId: 'cancel', status: 'failed' }),
+      expect.objectContaining({
+        kind: 'tool',
+        toolCallId: 'cancel',
+        status: 'failed',
+      }),
     );
   });
 
@@ -203,14 +207,22 @@ describe('agent chat view', () => {
 
   it('counts active time across pause, resume and model replacement', () => {
     const events = [
-      at({ kind: 'turn.started', ordinal: 1 }, 't1', [], '2026-10-01T10:00:00Z'),
+      at(
+        { kind: 'turn.started', ordinal: 1 },
+        't1',
+        [],
+        '2026-10-01T10:00:00Z',
+      ),
       at({ kind: 'turn.paused' }, 't1', [], '2026-10-01T10:00:05Z'),
       at({ kind: 'turn.resumed' }, 't1', [], '2026-10-01T10:01:05Z'),
       at({ kind: 'turn.paused' }, 't1', [], '2026-10-01T10:01:08Z'),
       at({ kind: 'turn.cancelled' }, 't1', [], '2026-10-01T10:02:00Z'),
     ];
     const elapsed = (length: number) => {
-      const timeline = foldAgentEvents(EMPTY_AGENT_TIMELINE, events.slice(0, length));
+      const timeline = foldAgentEvents(
+        EMPTY_AGENT_TIMELINE,
+        events.slice(0, length),
+      );
       const { timing } = buildAgentChatView({ timeline, pending: [] })[0]!;
       return timing!.endedAtMs! - timing!.startedAtMs;
     };

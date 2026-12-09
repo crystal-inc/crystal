@@ -221,10 +221,7 @@ export function AiChatInput({
         ? caretLineEdges(editable)
         : { onFirstLine: true, onLastLine: true };
       if (
-        onRecallPrompt(
-          event.key === 'ArrowUp' ? 'backward' : 'forward',
-          caret,
-        )
+        onRecallPrompt(event.key === 'ArrowUp' ? 'backward' : 'forward', caret)
       )
         event.preventDefault();
       return;

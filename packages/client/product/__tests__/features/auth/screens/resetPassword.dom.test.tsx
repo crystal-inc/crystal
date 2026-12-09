@@ -66,7 +66,9 @@ describe('ResetPasswordScreen', () => {
     expect((await screen.findByRole('alert')).textContent).toMatch(
       /expired or was already used/,
     );
-    await user.click(screen.getByRole('button', { name: 'Request a new link' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Request a new link' }),
+    );
     expect(currentRoute()).toEqual({ screen: 'forgot-password' });
   });
 
@@ -74,8 +76,6 @@ describe('ResetPasswordScreen', () => {
     renderAuthScreen(<ResetPasswordScreen token={null} />);
 
     expect(screen.getByRole('alert').textContent).toMatch(/incomplete/i);
-    expect(
-      screen.queryByRole('button', { name: 'Reset password' }),
-    ).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reset password' })).toBeNull();
   });
 });

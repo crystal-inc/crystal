@@ -23,9 +23,17 @@ import {
  * this red.
  */
 it('the corner projections take their skew angle, with no default', () => {
-  expectTypeOf<Parameters<typeof getRotatedCornersWorld>['length']>().toEqualTypeOf<6>();
-  expectTypeOf<Parameters<typeof getRotatedCornersWorld>[5]>().toEqualTypeOf<number>();
+  expectTypeOf<
+    Parameters<typeof getRotatedCornersWorld>['length']
+  >().toEqualTypeOf<6>();
+  expectTypeOf<
+    Parameters<typeof getRotatedCornersWorld>[5]
+  >().toEqualTypeOf<number>();
 
-  expectTypeOf<Parameters<typeof boundsForTransformedBox>['length']>().toEqualTypeOf<6>();
-  expectTypeOf<Parameters<typeof boundsForTransformedBox>[5]>().toEqualTypeOf<number>();
+  expectTypeOf<
+    Parameters<typeof boundsForTransformedBox>['length']
+  >().toEqualTypeOf<6>();
+  expectTypeOf<
+    Parameters<typeof boundsForTransformedBox>[5]
+  >().toEqualTypeOf<number>();
 });

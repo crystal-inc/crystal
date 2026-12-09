@@ -24,7 +24,10 @@ function blob(...cmds: number[][]): Uint8Array {
   return bytes;
 }
 
-const MOVE = 1, LINE = 2, CUBIC = 4, CLOSE = 0;
+const MOVE = 1,
+  LINE = 2,
+  CUBIC = 4,
+  CLOSE = 0;
 
 describe('decodeVectorCommands', () => {
   it('decodes move/line/cubic/close into one closed subpath with relative handles', () => {
@@ -43,24 +46,48 @@ describe('decodeVectorCommands', () => {
     expect(vertices).toHaveLength(3);
 
     // v0 — move target, no handles
-    expect(vertices[0]).toMatchObject({ x: 10, y: 20, handleIn: null, handleOut: null });
+    expect(vertices[0]).toMatchObject({
+      x: 10,
+      y: 20,
+      handleIn: null,
+      handleOut: null,
+    });
     // v1 — line target; cubic that follows sets its handleOut = c1 - v1 (relative)
-    expect(vertices[1]).toMatchObject({ x: 30, y: 20, handleIn: null, handleOut: { x: 10, y: 0 } });
+    expect(vertices[1]).toMatchObject({
+      x: 30,
+      y: 20,
+      handleIn: null,
+      handleOut: { x: 10, y: 0 },
+    });
     // v2 — cubic end; handleIn = c2 - v2 (relative)
-    expect(vertices[2]).toMatchObject({ x: 50, y: 40, handleIn: { x: 0, y: -10 }, handleOut: null });
+    expect(vertices[2]).toMatchObject({
+      x: 50,
+      y: 40,
+      handleIn: { x: 0, y: -10 },
+      handleOut: null,
+    });
   });
 
   it('splits into multiple subpaths at each MOVE (open when not closed)', () => {
     const bytes = blob(
-      [MOVE, 0, 0], [LINE, 10, 0],
-      [MOVE, 0, 50], [LINE, 10, 50], [CLOSE],
+      [MOVE, 0, 0],
+      [LINE, 10, 0],
+      [MOVE, 0, 50],
+      [LINE, 10, 50],
+      [CLOSE],
     );
     const subPaths = decodeVectorCommands(bytes);
     expect(subPaths).toHaveLength(2);
     expect(subPaths[0]).toMatchObject({ closed: false });
-    expect(subPaths[0]!.vertices.map((v) => [v.x, v.y])).toEqual([[0, 0], [10, 0]]);
+    expect(subPaths[0]!.vertices.map((v) => [v.x, v.y])).toEqual([
+      [0, 0],
+      [10, 0],
+    ]);
     expect(subPaths[1]).toMatchObject({ closed: true });
-    expect(subPaths[1]!.vertices.map((v) => [v.x, v.y])).toEqual([[0, 50], [10, 50]]);
+    expect(subPaths[1]!.vertices.map((v) => [v.x, v.y])).toEqual([
+      [0, 50],
+      [10, 50],
+    ]);
   });
 
   it('returns no subpaths for an empty blob', () => {

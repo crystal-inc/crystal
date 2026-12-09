@@ -50,7 +50,10 @@ mod tests {
     #[test]
     fn reads_a_head_delivered_in_pieces() {
         let head = read_request_head(&mut Trickle(b"GET / HTTP/1.1\r\nHost: x\r\n\r\n"));
-        assert_eq!(head.as_deref(), Some(&b"GET / HTTP/1.1\r\nHost: x\r\n\r\n"[..]));
+        assert_eq!(
+            head.as_deref(),
+            Some(&b"GET / HTTP/1.1\r\nHost: x\r\n\r\n"[..])
+        );
     }
 
     #[test]

@@ -41,11 +41,13 @@ export function useDeviceSetup(): DeviceSetup {
     markSettled();
   };
   const pending =
-    setup !== null && (replay || (data?.offered === true && data.choice === null));
+    setup !== null &&
+    (replay || (data?.offered === true && data.choice === null));
   // Looked for as soon as the setup is ahead, while the account's questions are answered, so the
   // step opens on the apps already found (it looks again, quietly, when it opens).
   useAgentApps(setup, { enabled: pending });
-  if (!setup) return { status: 'unavailable', setup: null, replay: false, settled };
+  if (!setup)
+    return { status: 'unavailable', setup: null, replay: false, settled };
   if (replay) return { status: 'pending', setup, replay: true, settled };
   if (!data || !data.offered)
     return { status: 'unavailable', setup: null, replay: false, settled };

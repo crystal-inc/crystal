@@ -89,7 +89,9 @@ export function ConfirmScreen({ token }: { readonly token: string | null }) {
           onChange={setRepeated}
           disabled={pending}
         />
-        {mismatch ? <AuthAlert>The two passwords do not match.</AuthAlert> : null}
+        {mismatch ? (
+          <AuthAlert>The two passwords do not match.</AuthAlert>
+        ) : null}
         {error ? <AuthAlert>{error.message}</AuthAlert> : null}
         <AuthPrimaryButton disabled={pending}>
           {pending ? 'Setting password…' : 'Set password'}

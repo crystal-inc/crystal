@@ -1,12 +1,28 @@
 import { describe, expect, it } from 'vitest';
-import type { CompletionVerdict, ValidCompletion } from '@/features/canvas-autocomplete/types';
+import type {
+  CompletionVerdict,
+  ValidCompletion,
+} from '@/features/canvas-autocomplete/types';
 import { selectWinner } from '@/features/canvas-autocomplete/voting/selectWinner';
 import { emptyDocument } from '@repo/crystal-format';
 import { longTextDoc } from './_longText';
 
 const valid = (x: number): ValidCompletion => ({
   kind: 'patch',
-  patch: [{ op: 'add', index: 0, node: { id: `n${x}`, type: 'rect', pageId: 'p1', parentId: null, attrs: { x, y: 0, w: 10, h: 10 }, text: null } }],
+  patch: [
+    {
+      op: 'add',
+      index: 0,
+      node: {
+        id: `n${x}`,
+        type: 'rect',
+        pageId: 'p1',
+        parentId: null,
+        attrs: { x, y: 0, w: 10, h: 10 },
+        text: null,
+      },
+    },
+  ],
   candidateDoc: emptyDocument(),
   addedIds: [`n${x}`],
   changedIds: [],
@@ -37,16 +53,31 @@ describe('selectWinner', () => {
     expect(selectWinner([rejected], 1)).toEqual({ reason: 'none-valid' });
   });
   it('resolves a vote whose slots carry a text doc longer than an ordinary canonical field', () => {
-    const long: ValidCompletion = { ...valid(0), patch: [{ op: 'text', id: 'e1', doc: longTextDoc('a') }], addedIds: [] };
+    const long: ValidCompletion = {
+      ...valid(0),
+      patch: [{ op: 'text', id: 'e1', doc: longTextDoc('a') }],
+      addedIds: [],
+    };
     const win = selectWinner([long, valid(10), long], 3);
     expect('votes' in win && win.votes).toBe(2);
     expect('completion' in win && win.completion).toBe(long);
-    expect(selectWinner([long, valid(10), valid(10)], 3)).toMatchObject({ votes: 2 });
+    expect(selectWinner([long, valid(10), valid(10)], 3)).toMatchObject({
+      votes: 2,
+    });
   });
   it('counts a slot that cannot be keyed as an abstention', () => {
-    const unkeyable: ValidCompletion = { ...valid(10), patch: [{ op: 'set', id: 'e1', attrs: { x: Number.NaN }, unset: [] }] };
-    expect(selectWinner([unkeyable, valid(10), valid(10)], 3)).toMatchObject({ votes: 2 });
-    expect(selectWinner([unkeyable, valid(10)], 3)).toEqual({ reason: 'no-consensus' });
-    expect(selectWinner([unkeyable, rejected], 3)).toEqual({ reason: 'none-valid' });
+    const unkeyable: ValidCompletion = {
+      ...valid(10),
+      patch: [{ op: 'set', id: 'e1', attrs: { x: Number.NaN }, unset: [] }],
+    };
+    expect(selectWinner([unkeyable, valid(10), valid(10)], 3)).toMatchObject({
+      votes: 2,
+    });
+    expect(selectWinner([unkeyable, valid(10)], 3)).toEqual({
+      reason: 'no-consensus',
+    });
+    expect(selectWinner([unkeyable, rejected], 3)).toEqual({
+      reason: 'none-valid',
+    });
   });
 });

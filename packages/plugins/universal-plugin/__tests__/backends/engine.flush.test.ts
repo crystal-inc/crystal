@@ -40,7 +40,11 @@ function deferredAdapter(opts: { failFills?: boolean } = {}): {
 } {
   const committed: Buffer[] = [];
   let n = 0;
-  const capabilities: Capabilities = { host: 'crystal', has: () => true, fidelity: () => 'native' };
+  const capabilities: Capabilities = {
+    host: 'crystal',
+    has: () => true,
+    fidelity: () => 'native',
+  };
   const adapter: HostAdapter<Buffer> = {
     host: 'crystal',
     pluginData: {
@@ -61,7 +65,11 @@ function deferredAdapter(opts: { failFills?: boolean } = {}): {
       h.scalars.parent = parent === null ? 'page' : parent.kind;
       if (index !== undefined) h.scalars.index = index;
     },
-    groupNodes: (handles) => ({ kind: 'group', scalars: { childCount: handles.length }, fills: [] }),
+    groupNodes: (handles) => ({
+      kind: 'group',
+      scalars: { childCount: handles.length },
+      fills: [],
+    }),
     ungroup: (h) => {
       h.removed = true;
     },
@@ -116,7 +124,12 @@ function deferredAdapter(opts: { failFills?: boolean } = {}): {
     assertUngroup: () => {},
     assertScalar: () => {},
     assertFills: () => {
-      if (opts.failFills) throw new Unavailable('node.fill', 'crystal', 'fills unsupported in this fake');
+      if (opts.failFills)
+        throw new Unavailable(
+          'node.fill',
+          'crystal',
+          'fills unsupported in this fake',
+        );
     },
     assertStrokes: () => {},
     assertEffects: () => {},
@@ -161,7 +174,9 @@ describe('createBackend — optional async flush for deferred hosts', () => {
     const { adapter, committed } = deferredAdapter({ failFills: true });
     const universal = createUniversal(createBackend(adapter));
 
-    await expect(universal.createRectangle({ fills: [solid('#ff0000')] })).rejects.toThrow(Unavailable);
+    await expect(
+      universal.createRectangle({ fills: [solid('#ff0000')] }),
+    ).rejects.toThrow(Unavailable);
     // The atomic assert-all pre-flight throws BEFORE apply, so flush never ran.
     expect(committed.length).toBe(0);
   });

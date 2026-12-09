@@ -13,7 +13,8 @@ it('the background worker imports no runner, UI, store or platform module', () =
   const entry = resolve(root, 'shared/background/backgroundTask.worker.ts');
   const forbiddenFiles =
     /shared\/background\/(runBackgroundTask|startBackgroundWorker)|\/stores\/|\/ui\/|\.tsx$/;
-  const forbiddenPackages = /^(react|react-dom|zustand|@tauri-apps\/.*)$|^@\/platform/;
+  const forbiddenPackages =
+    /^(react|react-dom|zustand|@tauri-apps\/.*)$|^@\/platform/;
   const seen = new Set<string>();
   const offending: string[] = [];
   const visit = (file: string): void => {

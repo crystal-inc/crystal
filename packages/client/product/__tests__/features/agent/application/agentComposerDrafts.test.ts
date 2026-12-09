@@ -44,7 +44,8 @@ it('restores unsent new and existing chats without mixing documents or accounts'
     'New chat in the other document',
   );
   expect(
-    createAgentComposerDrafts('account-b').get('doc', 'chat').store.getState().text,
+    createAgentComposerDrafts('account-b').get('doc', 'chat').store.getState()
+      .text,
   ).toBe('');
   reopened.clear();
 });
@@ -54,7 +55,10 @@ it('keeps live canvas selection out of the local copy until the user edits the d
   const drafts = createAgentComposerDrafts('account');
   const draft = drafts.get('doc', null);
   const pill = canvasReference({ label: 'Hero', nodeIds: ['hero'] });
-  draft.canvasReferenceState.provisional = { offsetFromEnd: 2, baseText: 'Use ' };
+  draft.canvasReferenceState.provisional = {
+    offsetFromEnd: 2,
+    baseText: 'Use ',
+  };
   draft.setText('Use ' + pill);
   draft.restoreFailedPrompt('Earlier request');
   expect(draft.store.getState().text).toBe('Earlier request\nUse ' + pill);

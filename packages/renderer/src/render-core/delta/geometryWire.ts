@@ -22,8 +22,9 @@ export function borderContourFor(
   if (stroke.weight.kind !== 'per-side') return undefined;
   if (getGeometryConfig(node).primitive !== 'rect') return undefined;
   const transform = node.components.transform;
-  const [topLeft, topRight, bottomRight, bottomLeft] =
-    cornerRadiusToWireTuple(node.components.cornerRadius);
+  const [topLeft, topRight, bottomRight, bottomLeft] = cornerRadiusToWireTuple(
+    node.components.cornerRadius,
+  );
   const radii: RectCornerRadii = {
     topLeft,
     topRight,

@@ -8,7 +8,11 @@ import {
   type TokenId,
 } from '../../src/tokens';
 
-function numberToken(setId: string, path: string, source: string): MaterializedToken {
+function numberToken(
+  setId: string,
+  path: string,
+  source: string,
+): MaterializedToken {
   return {
     id: `${setId}-${path}` as TokenId,
     setId,
@@ -31,7 +35,8 @@ function createStore(previews = new TokenPreviewStore()) {
     Symbol('test-origin'),
     { previewStore: previews },
   );
-  for (const setId of ['base', 'brand', 'other']) store.addSet({ id: setId, name: setId, tokens: {} });
+  for (const setId of ['base', 'brand', 'other'])
+    store.addSet({ id: setId, name: setId, tokens: {} });
   const put = (setId: string, path: string, source: string) => {
     const token = numberToken(setId, path, source);
     store.setToken(setId, token.id, token);
@@ -46,7 +51,10 @@ function createStore(previews = new TokenPreviewStore()) {
 function changeOf(store: TokenStore, edit: () => void) {
   const before = store.captureResolutionEnvironment();
   edit();
-  return diffTokenResolutionEnvironments(before, store.captureResolutionEnvironment());
+  return diffTokenResolutionEnvironments(
+    before,
+    store.captureResolutionEnvironment(),
+  );
 }
 
 describe('diffTokenResolutionEnvironments', () => {
@@ -60,11 +68,15 @@ describe('diffTokenResolutionEnvironments', () => {
 
   it('names the paths shared by Sets whose relative order changed, not every path they hold', () => {
     const { store } = createStore();
-    expect(changeOf(store, () => store.reorderSets(['other', 'base', 'brand']))).toEqual({
+    expect(
+      changeOf(store, () => store.reorderSets(['other', 'base', 'brand'])),
+    ).toEqual({
       kind: 'paths',
       paths: new Set(),
     });
-    expect(changeOf(store, () => store.reorderSets(['brand', 'base', 'other']))).toEqual({
+    expect(
+      changeOf(store, () => store.reorderSets(['brand', 'base', 'other'])),
+    ).toEqual({
       kind: 'paths',
       paths: new Set(['shared']),
     });
@@ -72,7 +84,9 @@ describe('diffTokenResolutionEnvironments', () => {
 
   it('names every path of a Set whose status changed', () => {
     const { store } = createStore();
-    expect(changeOf(store, () => store.setTokenSetStatus('base', 'reference-only'))).toEqual({
+    expect(
+      changeOf(store, () => store.setTokenSetStatus('base', 'reference-only')),
+    ).toEqual({
       kind: 'paths',
       paths: new Set(['shared', 'only-base']),
     });
@@ -80,21 +94,33 @@ describe('diffTokenResolutionEnvironments', () => {
 
   it('names the Sets a Theme switch gives a different status', () => {
     const { store } = createStore();
-    store.addTokenThemeGroup({ id: 'scheme', name: 'Scheme', themeIds: ['light', 'dark'] });
+    store.addTokenThemeGroup({
+      id: 'scheme',
+      name: 'Scheme',
+      themeIds: ['light', 'dark'],
+    });
     store.addTokenTheme({
       id: 'light',
       name: 'Light',
       groupId: 'scheme',
-      sets: [{ setId: 'base', status: 'enabled' }, { setId: 'other', status: 'enabled' }],
+      sets: [
+        { setId: 'base', status: 'enabled' },
+        { setId: 'other', status: 'enabled' },
+      ],
     });
     store.addTokenTheme({
       id: 'dark',
       name: 'Dark',
       groupId: 'scheme',
-      sets: [{ setId: 'brand', status: 'enabled' }, { setId: 'other', status: 'enabled' }],
+      sets: [
+        { setId: 'brand', status: 'enabled' },
+        { setId: 'other', status: 'enabled' },
+      ],
     });
     store.setActiveTokenTheme('scheme', 'light');
-    expect(changeOf(store, () => store.setActiveTokenTheme('scheme', 'dark'))).toEqual({
+    expect(
+      changeOf(store, () => store.setActiveTokenTheme('scheme', 'dark')),
+    ).toEqual({
       kind: 'paths',
       paths: new Set(['shared', 'only-base']),
     });
@@ -102,22 +128,46 @@ describe('diffTokenResolutionEnvironments', () => {
 
   it('answers every path when the base font size changes', () => {
     const { store } = createStore();
-    expect(changeOf(store, () => store.setBaseFontSize(20))).toEqual({ kind: 'all' });
+    expect(changeOf(store, () => store.setBaseFontSize(20))).toEqual({
+      kind: 'all',
+    });
   });
 
   it('names a Theme whose validity changed while no active Theme is it, instead of every path', () => {
     const { store } = createStore();
     expect(
       changeOf(store, () => {
-        store.addTokenThemeGroup({ id: 'scheme', name: 'Scheme', themeIds: [] });
-        store.addTokenTheme({ id: 'light', name: 'Light', groupId: 'scheme', sets: [] });
+        store.addTokenThemeGroup({
+          id: 'scheme',
+          name: 'Scheme',
+          themeIds: [],
+        });
+        store.addTokenTheme({
+          id: 'light',
+          name: 'Light',
+          groupId: 'scheme',
+          sets: [],
+        });
         store.updateTokenThemeGroup('scheme', { themeIds: ['light'] });
       }),
-    ).toEqual({ kind: 'paths', paths: new Set(), themes: [{ groupId: 'scheme', themeId: 'light' }] });
-    store.addTokenTheme({ id: 'dark', name: 'Dark', groupId: 'scheme', sets: [] });
+    ).toEqual({
+      kind: 'paths',
+      paths: new Set(),
+      themes: [{ groupId: 'scheme', themeId: 'light' }],
+    });
+    store.addTokenTheme({
+      id: 'dark',
+      name: 'Dark',
+      groupId: 'scheme',
+      sets: [],
+    });
     store.setActiveTokenTheme('scheme', 'light');
     // An inactive Theme joining the Group moves only the nodes that name it.
-    expect(changeOf(store, () => store.updateTokenThemeGroup('scheme', { themeIds: ['light', 'dark'] }))).toEqual({
+    expect(
+      changeOf(store, () =>
+        store.updateTokenThemeGroup('scheme', { themeIds: ['light', 'dark'] }),
+      ),
+    ).toEqual({
       kind: 'paths',
       paths: new Set(),
       themes: [{ groupId: 'scheme', themeId: 'dark' }],
@@ -126,27 +176,70 @@ describe('diffTokenResolutionEnvironments', () => {
 
   it('names every Group pair of an inactive Theme two Groups list when its entries change', () => {
     const { store } = createStore();
-    store.addTokenThemeGroup({ id: 'scheme', name: 'Scheme', themeIds: ['light', 'dark'] });
-    store.addTokenThemeGroup({ id: 'brand', name: 'Brand', themeIds: ['dark'] });
-    store.addTokenTheme({ id: 'light', name: 'Light', groupId: 'scheme', sets: [] });
-    store.addTokenTheme({ id: 'dark', name: 'Dark', groupId: 'scheme', sets: [] });
+    store.addTokenThemeGroup({
+      id: 'scheme',
+      name: 'Scheme',
+      themeIds: ['light', 'dark'],
+    });
+    store.addTokenThemeGroup({
+      id: 'brand',
+      name: 'Brand',
+      themeIds: ['dark'],
+    });
+    store.addTokenTheme({
+      id: 'light',
+      name: 'Light',
+      groupId: 'scheme',
+      sets: [],
+    });
+    store.addTokenTheme({
+      id: 'dark',
+      name: 'Dark',
+      groupId: 'scheme',
+      sets: [],
+    });
     store.setActiveTokenTheme('scheme', 'light');
     expect(
-      changeOf(store, () => store.updateTokenTheme('dark', { sets: [{ setId: 'base', status: 'enabled' }] })),
+      changeOf(store, () =>
+        store.updateTokenTheme('dark', {
+          sets: [{ setId: 'base', status: 'enabled' }],
+        }),
+      ),
     ).toEqual({
       kind: 'paths',
       paths: new Set(),
-      themes: [{ groupId: 'scheme', themeId: 'dark' }, { groupId: 'brand', themeId: 'dark' }],
+      themes: [
+        { groupId: 'scheme', themeId: 'dark' },
+        { groupId: 'brand', themeId: 'dark' },
+      ],
     });
   });
 
   it('answers every path when the validity of an active Theme changes', () => {
     const { store } = createStore();
-    store.addTokenThemeGroup({ id: 'scheme', name: 'Scheme', themeIds: ['light'] });
-    store.addTokenTheme({ id: 'light', name: 'Light', groupId: 'scheme', sets: [] });
-    store.addTokenTheme({ id: 'dark', name: 'Dark', groupId: 'scheme', sets: [] });
+    store.addTokenThemeGroup({
+      id: 'scheme',
+      name: 'Scheme',
+      themeIds: ['light'],
+    });
+    store.addTokenTheme({
+      id: 'light',
+      name: 'Light',
+      groupId: 'scheme',
+      sets: [],
+    });
+    store.addTokenTheme({
+      id: 'dark',
+      name: 'Dark',
+      groupId: 'scheme',
+      sets: [],
+    });
     store.setActiveTokenTheme('scheme', 'light');
-    expect(changeOf(store, () => store.updateTokenThemeGroup('scheme', { themeIds: [] }))).toEqual({ kind: 'all' });
+    expect(
+      changeOf(store, () =>
+        store.updateTokenThemeGroup('scheme', { themeIds: [] }),
+      ),
+    ).toEqual({ kind: 'all' });
   });
 });
 
@@ -157,7 +250,13 @@ describe('getAffectedTokenPaths under drafts', () => {
     put('other', 'only-other', '{only-base} + 1');
     const owner = Symbol('gesture');
     previews.forOwner(owner).set(numberToken('other', 'only-other', '5'));
-    expect(store.getAffectedTokenPaths(['only-base'])).not.toContain('only-other');
-    expect(store.getAffectedTokenPaths(['only-base'], { excludePreviewOwner: owner })).toContain('only-other');
+    expect(store.getAffectedTokenPaths(['only-base'])).not.toContain(
+      'only-other',
+    );
+    expect(
+      store.getAffectedTokenPaths(['only-base'], {
+        excludePreviewOwner: owner,
+      }),
+    ).toContain('only-other');
   });
 });

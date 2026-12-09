@@ -1,5 +1,9 @@
 import type { NodeType, TextDocJson } from '@repo/engine/nodes';
-import type { TokenSetStatus, TokenType, TokenValue } from '@repo/engine/tokens';
+import type {
+  TokenSetStatus,
+  TokenType,
+  TokenValue,
+} from '@repo/engine/tokens';
 import type { ProgramDefinition } from '@repo/paint';
 
 /** JSON-shaped attribute value. `undefined` never appears: an absent attribute is the type default. */

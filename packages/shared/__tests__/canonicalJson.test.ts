@@ -250,8 +250,12 @@ describe('createCanonicalByteArray', () => {
 
     const sliced = step.value;
     expect(Object.isFrozen(sliced)).toBe(true);
-    expect(canonicalJsonStringify(sliced)).toBe(canonicalJsonStringify(expected));
-    expect(canonicalJsonByteLength(sliced)).toBe(canonicalJsonByteLength(expected));
+    expect(canonicalJsonStringify(sliced)).toBe(
+      canonicalJsonStringify(expected),
+    );
+    expect(canonicalJsonByteLength(sliced)).toBe(
+      canonicalJsonByteLength(expected),
+    );
     expect(cloneCanonicalJson(sliced)).toBe(sliced);
     const copied = copyCanonicalBytes(sliced);
     expect(copied).toEqual(Uint8Array.from(expected));

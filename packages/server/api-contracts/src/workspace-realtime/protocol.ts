@@ -54,6 +54,7 @@ export function workspaceSubprotocolCloseCode(
   protocol: string,
 ): number | null | undefined {
   const protocols = WORKSPACE_SUBPROTOCOLS[carrier];
-  if (protocol === protocols.current || protocols.supported.includes(protocol)) return null;
+  if (protocol === protocols.current || protocols.supported.includes(protocol))
+    return null;
   return protocols.retired.get(protocol);
 }

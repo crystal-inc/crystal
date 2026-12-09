@@ -25,7 +25,11 @@ export interface PreserveAspectRatio {
   meetOrSlice: 'meet' | 'slice' | 'none';
 }
 
-const DEFAULT_PAR: PreserveAspectRatio = { alignX: 'Mid', alignY: 'Mid', meetOrSlice: 'meet' };
+const DEFAULT_PAR: PreserveAspectRatio = {
+  alignX: 'Mid',
+  alignY: 'Mid',
+  meetOrSlice: 'meet',
+};
 const PAR_PATTERN = /^x(Min|Mid|Max)Y(Min|Mid|Max)$/;
 
 /**
@@ -34,16 +38,23 @@ const PAR_PATTERN = /^x(Min|Mid|Max)Y(Min|Mid|Max)$/;
  * `none` is special — scale x and y independently (no aspect ratio
  * preservation). Default per SVG spec is `xMidYMid meet`.
  */
-export function parsePreserveAspectRatio(raw: string | undefined): PreserveAspectRatio {
+export function parsePreserveAspectRatio(
+  raw: string | undefined,
+): PreserveAspectRatio {
   if (!raw) return DEFAULT_PAR;
   const tokens = raw.trim().split(/\s+/);
   const align = tokens[0] ?? '';
-  if (align === 'none') return { alignX: 'Mid', alignY: 'Mid', meetOrSlice: 'none' };
+  if (align === 'none')
+    return { alignX: 'Mid', alignY: 'Mid', meetOrSlice: 'none' };
 
   const match = align.match(PAR_PATTERN);
   if (!match) return DEFAULT_PAR;
   const meetOrSlice = tokens[1] === 'slice' ? 'slice' : 'meet';
-  return { alignX: match[1] as AlignX, alignY: match[2] as AlignY, meetOrSlice };
+  return {
+    alignX: match[1] as AlignX,
+    alignY: match[2] as AlignY,
+    meetOrSlice,
+  };
 }
 
 function parseLengthAttr(v: string | undefined): number | null {
@@ -67,8 +78,12 @@ function parseLengthAttr(v: string | undefined): number | null {
  */
 export function parseViewBox(raw: string | undefined): ViewBox | null {
   if (!raw) return null;
-  const parts = raw.trim().split(/[\s,]+/).map(Number);
-  if (parts.length !== 4 || !parts.every((n) => Number.isFinite(n))) return null;
+  const parts = raw
+    .trim()
+    .split(/[\s,]+/)
+    .map(Number);
+  if (parts.length !== 4 || !parts.every((n) => Number.isFinite(n)))
+    return null;
   const [x, y, width, height] = parts as [number, number, number, number];
   if (width <= 0 || height <= 0) return null;
   return { x, y, width, height };
@@ -83,7 +98,10 @@ export function parseViewBox(raw: string | undefined): ViewBox | null {
  * imports as an 800×800 frame (the user's stated rendered size), with content
  * scaled from viewBox-space to frame-space.
  */
-export function resolveRootSize(attrs: SvgRootAttrs): { width: number; height: number } {
+export function resolveRootSize(attrs: SvgRootAttrs): {
+  width: number;
+  height: number;
+} {
   const w = parseLengthAttr(attrs.width);
   const h = parseLengthAttr(attrs.height);
   if (w !== null && h !== null) return { width: w, height: h };
@@ -130,12 +148,20 @@ export function computeViewBoxTransform(
   let sx = sxRaw;
   let sy = syRaw;
   if (par.meetOrSlice !== 'none') {
-    const uniform = par.meetOrSlice === 'meet' ? Math.min(sxRaw, syRaw) : Math.max(sxRaw, syRaw);
+    const uniform =
+      par.meetOrSlice === 'meet'
+        ? Math.min(sxRaw, syRaw)
+        : Math.max(sxRaw, syRaw);
     sx = uniform;
     sy = uniform;
   }
 
-  const slack = (size: number, vbSize: number, scale: number, align: AlignX | AlignY): number => {
+  const slack = (
+    size: number,
+    vbSize: number,
+    scale: number,
+    align: AlignX | AlignY,
+  ): number => {
     const remaining = size - vbSize * scale;
     if (align === 'Min') return 0;
     if (align === 'Max') return remaining;
@@ -148,9 +174,18 @@ export function computeViewBoxTransform(
 }
 
 /** Create the root frame node for an imported SVG. */
-export function buildRootFrame(size: { width: number; height: number }, name = 'SVG'): BaseNode {
+export function buildRootFrame(
+  size: { width: number; height: number },
+  name = 'SVG',
+): BaseNode {
   const node = createNode('frame', {
-    transform: { x: 0, y: 0, width: size.width, height: size.height, rotation: 0 },
+    transform: {
+      x: 0,
+      y: 0,
+      width: size.width,
+      height: size.height,
+      rotation: 0,
+    },
     children: { clipContent: false },
     fills: { fills: [] },
   });

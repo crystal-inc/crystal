@@ -17,7 +17,8 @@ import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceAc
 // conversion can never fail through real graph state — the createComponent
 // guard is only reachable via this spy.
 vi.mock('@repo/engine/operations', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@repo/engine/operations')>();
+  const actual =
+    await importOriginal<typeof import('@repo/engine/operations')>();
   return { ...actual, convertNodeType: vi.fn(actual.convertNodeType) };
 });
 
@@ -39,22 +40,34 @@ describe('component-nodes (canonical)', () => {
       parentId: null,
       node: {
         type: 'rect',
-        components: { transform: { x: 0, y: 0, width: 100, height: 60, rotation: 0 } },
+        components: {
+          transform: { x: 0, y: 0, width: 100, height: 60, rotation: 0 },
+        },
       } as never,
     });
     const id = inserted.data!.nodeId;
-    await runWorkspaceAction(doc, 'Move', () => graph.updateComponent(id, 'transform', { x: 80 }));
-    await runWorkspaceAction(doc, 'Rotate', () => graph.updateComponent(id, 'transform', { rotation: 30 }));
+    await runWorkspaceAction(doc, 'Move', () =>
+      graph.updateComponent(id, 'transform', { x: 80 }),
+    );
+    await runWorkspaceAction(doc, 'Rotate', () =>
+      graph.updateComponent(id, 'transform', { rotation: 30 }),
+    );
 
     const component = await createComponent({ nodeIds: [id] });
     expect(component.ok).toBe(true);
     expect(doc.undo.peekUndoLabel()).toBe('Create component');
     await doc.undo.undoAsync();
     expect(graph.getNode(component.data!.setId)).toBeUndefined();
-    expect(graph.getNode(id)?.components.transform).toMatchObject({ x: 80, rotation: 30 });
+    expect(graph.getNode(id)?.components.transform).toMatchObject({
+      x: 80,
+      rotation: 30,
+    });
     expect(doc.undo.peekUndoLabel()).toBe('Rotate');
     await doc.undo.undoAsync();
-    expect(graph.getNode(id)?.components.transform).toMatchObject({ x: 80, rotation: 0 });
+    expect(graph.getNode(id)?.components.transform).toMatchObject({
+      x: 80,
+      rotation: 0,
+    });
     expect(doc.undo.peekUndoLabel()).toBe('Move');
   });
 
@@ -67,7 +80,9 @@ describe('component-nodes (canonical)', () => {
       parentId: null,
       node: {
         type: 'frame',
-        components: { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } },
+        components: {
+          transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+        },
       } as never,
     });
     expect(f.ok).toBe(true);
@@ -92,10 +107,15 @@ describe('component-nodes (canonical)', () => {
       parentId: null,
       node: {
         type: 'rect',
-        components: { transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 } },
+        components: {
+          transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+        },
       } as never,
     });
-    const grp = await wrapInContainer({ nodeIds: [rect.data!.nodeId], type: 'group' });
+    const grp = await wrapInContainer({
+      nodeIds: [rect.data!.nodeId],
+      type: 'group',
+    });
     expect(grp.ok).toBe(true);
     expect(page.sceneGraph.getNode(grp.data!.containerId)!.type).toBe('group');
 
@@ -126,10 +146,15 @@ describe('component-nodes (canonical)', () => {
       parentId: null,
       node: {
         type: 'rect',
-        components: { transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 } },
+        components: {
+          transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+        },
       } as never,
     });
-    const grp = await wrapInContainer({ nodeIds: [rect.data!.nodeId], type: 'group' });
+    const grp = await wrapInContainer({
+      nodeIds: [rect.data!.nodeId],
+      type: 'group',
+    });
     expect(grp.ok).toBe(true);
     const groupId = grp.data!.containerId;
 
@@ -163,7 +188,9 @@ describe('component-nodes (canonical)', () => {
       parentId: null,
       node: {
         type: 'frame',
-        components: { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } },
+        components: {
+          transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+        },
       } as never,
     });
     const c = await createComponent({ nodeIds: [f.data!.nodeId] });
@@ -181,11 +208,16 @@ describe('component-nodes (canonical)', () => {
       parentId: null,
       node: {
         type: 'rect',
-        components: { transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 } },
+        components: {
+          transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+        },
       } as never,
     });
     // Generated Group names use the neutral Component family for the set.
-    const grp = await wrapInContainer({ nodeIds: [rect.data!.nodeId], type: 'group' });
+    const grp = await wrapInContainer({
+      nodeIds: [rect.data!.nodeId],
+      type: 'group',
+    });
     const c = await createComponent({ nodeIds: [grp.data!.containerId] });
     expect(c.ok).toBe(true);
     expect(page.sceneGraph.getNode(c.data!.setId)!.name).toBe('Component 1');
@@ -201,7 +233,9 @@ describe('component-nodes (canonical)', () => {
       node: {
         type: 'frame',
         name: 'Button',
-        components: { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } },
+        components: {
+          transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+        },
       } as never,
     });
     const c = await createComponent({ nodeIds: [f.data!.nodeId] });
@@ -229,7 +263,9 @@ describe('component-nodes (canonical)', () => {
       parentId: null,
       node: {
         type: 'section',
-        components: { transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 } },
+        components: {
+          transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 },
+        },
       } as never,
     });
     expect(s.ok).toBe(true);
@@ -248,18 +284,24 @@ describe('component-nodes (canonical)', () => {
       parentId: null,
       node: {
         type: 'frame',
-        components: { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } },
+        components: {
+          transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+        },
       } as never,
     });
     const s = await insertNode({
       parentId: null,
       node: {
         type: 'section',
-        components: { transform: { x: 200, y: 0, width: 400, height: 400, rotation: 0 } },
+        components: {
+          transform: { x: 200, y: 0, width: 400, height: 400, rotation: 0 },
+        },
       } as never,
     });
 
-    const r = await createComponent({ nodeIds: [f.data!.nodeId, s.data!.nodeId] });
+    const r = await createComponent({
+      nodeIds: [f.data!.nodeId, s.data!.nodeId],
+    });
     expect(r.ok).toBe(false);
     expect(r.error?.code).toBe('not-componentable');
 
@@ -282,7 +324,9 @@ describe('component-nodes (canonical)', () => {
       parentId: null,
       node: {
         type: 'frame',
-        components: { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } },
+        components: {
+          transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+        },
       } as never,
     });
     await insertNode({
@@ -319,13 +363,18 @@ describe('component-nodes (canonical)', () => {
       parentId: null,
       node: {
         type: 'frame',
-        components: { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } },
+        components: {
+          transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+        },
       } as never,
     });
     const c = await createComponent({ nodeIds: [f.data!.nodeId] });
     expect(c.ok).toBe(true);
 
-    const inst = await createInstance({ componentSetId: c.data!.setId, position: { x: 200, y: 200 } });
+    const inst = await createInstance({
+      componentSetId: c.data!.setId,
+      position: { x: 200, y: 200 },
+    });
     expect(inst.ok).toBe(true);
     expect(inst.data?.instanceId).toBeDefined();
 
@@ -342,11 +391,16 @@ describe('component-nodes (canonical)', () => {
       parentId: null,
       node: {
         type: 'frame',
-        components: { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } },
+        components: {
+          transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+        },
       } as never,
     });
     const c = await createComponent({ nodeIds: [f.data!.nodeId] });
-    const inst = await createInstance({ componentSetId: c.data!.setId, position: { x: 200, y: 200 } });
+    const inst = await createInstance({
+      componentSetId: c.data!.setId,
+      position: { x: 200, y: 200 },
+    });
     expect(inst.ok).toBe(true);
 
     const det = await detachInstance({ instanceId: inst.data!.instanceId });
@@ -366,7 +420,9 @@ describe('component-nodes (canonical)', () => {
       parentId: null,
       node: {
         type: 'frame',
-        components: { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } },
+        components: {
+          transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+        },
       } as never,
     });
 

@@ -262,18 +262,24 @@ describe('LayoutLiveEditSession', () => {
     session.begin();
     notify();
     session.preview([setLayoutGap(frame.id, 8)]);
-    expect(localScene.getEffectiveNode(second.id)?.components.transform.x).toBe(18);
+    expect(localScene.getEffectiveNode(second.id)?.components.transform.x).toBe(
+      18,
+    );
     notify();
 
     session.preview([setLayoutGap(frame.id, 20)]);
     expect(
-      graph.getNode(frame.id)?.components.children?.flexLayout?.distribution.gap,
+      graph.getNode(frame.id)?.components.children?.flexLayout?.distribution
+        .gap,
     ).toBe(8);
     expect(graph.getNode(second.id)?.components.transform.x).toBe(18);
     expect(
-      localScene.getEffectiveNode(frame.id)?.components.children?.flexLayout?.distribution.gap,
+      localScene.getEffectiveNode(frame.id)?.components.children?.flexLayout
+        ?.distribution.gap,
     ).toBe(20);
-    expect(localScene.getEffectiveNode(second.id)?.components.transform.x).toBe(30);
+    expect(localScene.getEffectiveNode(second.id)?.components.transform.x).toBe(
+      30,
+    );
 
     graph.updateComponent(frame.id, 'children', { clipContent: true });
     notify();
@@ -283,7 +289,9 @@ describe('LayoutLiveEditSession', () => {
     expect(localScene.getEffectiveNode(first.id)?.components.transform.y).toBe(
       0,
     );
-    expect(localScene.getEffectiveNode(second.id)?.components.transform.x).toBe(30);
+    expect(localScene.getEffectiveNode(second.id)?.components.transform.x).toBe(
+      30,
+    );
 
     await session.commit('Edit gap');
 
@@ -341,7 +349,9 @@ describe('LayoutLiveEditSession', () => {
     );
     expect(localScene.isEmpty()).toBe(true);
     session.preview([setLayoutGap(frame.id, 20)]);
-    expect(localScene.getEffectiveNode(second.id)?.components.transform.x).toBe(30);
+    expect(localScene.getEffectiveNode(second.id)?.components.transform.x).toBe(
+      30,
+    );
     expect(graph.getNode(second.id)?.components.transform.x).toBe(18);
     expect(
       localScene.getEffectiveNode(frame.id)?.components.children?.flexLayout
@@ -351,7 +361,9 @@ describe('LayoutLiveEditSession', () => {
     session.cancel();
 
     expect(localScene.isEmpty()).toBe(true);
-    expect(localScene.getEffectiveNode(second.id)?.components.transform.x).toBe(18);
+    expect(localScene.getEffectiveNode(second.id)?.components.transform.x).toBe(
+      18,
+    );
     expect(commit).not.toHaveBeenCalled();
   });
 

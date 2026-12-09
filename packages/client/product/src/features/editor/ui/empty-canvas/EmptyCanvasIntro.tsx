@@ -1,4 +1,7 @@
-import { CrystalMark, embossedMarkStyle } from '@/shared/components/CrystalMark';
+import {
+  CrystalMark,
+  embossedMarkStyle,
+} from '@/shared/components/CrystalMark';
 import { useTheme } from '@/features/editor/core/hooks/useTheme';
 
 /**

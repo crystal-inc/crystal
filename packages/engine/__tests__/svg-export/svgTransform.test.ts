@@ -32,7 +32,11 @@ const TRANSLATION_KEYS = ['tx', 'ty'] as const;
 const BASIS_TOLERANCE = 1e-6;
 const TRANSLATION_TOLERANCE = 5e-4;
 
-function expectAffineEqual(actual: Affine2D, expected: Affine2D, label: string): void {
+function expectAffineEqual(
+  actual: Affine2D,
+  expected: Affine2D,
+  label: string,
+): void {
   for (const [keys, tolerance] of [
     [BASIS_KEYS, BASIS_TOLERANCE],
     [TRANSLATION_KEYS, TRANSLATION_TOLERANCE],
@@ -61,12 +65,26 @@ describe('nodeTransformAttr', () => {
     // `transformAffine` folds the centre-pivot translate pair into tx/ty, so a
     // node whose centre is (50, 40) and which turns 30° about it moves its own
     // local origin to (50, 40) - R(30)·(40, 20) = (50 - 24.641, 40 - 37.320).
-    const t = { ...EXPLICIT_TRANSFORM, x: 10, y: 20, width: 80, height: 40, rotation: 30 };
-    expect(nodeTransformAttr(t)).toBe('matrix(0.866025 0.5 -0.5 0.866025 25.359 2.679)');
+    const t = {
+      ...EXPLICIT_TRANSFORM,
+      x: 10,
+      y: 20,
+      width: 80,
+      height: 40,
+      rotation: 30,
+    };
+    expect(nodeTransformAttr(t)).toBe(
+      'matrix(0.866025 0.5 -0.5 0.866025 25.359 2.679)',
+    );
   });
 
   it('emits the canonical matrix for a horizontal flip', () => {
-    const t = { ...EXPLICIT_TRANSFORM, width: 60, height: 30, flipHorizontal: true };
+    const t = {
+      ...EXPLICIT_TRANSFORM,
+      width: 60,
+      height: 30,
+      flipHorizontal: true,
+    };
     expect(nodeTransformAttr(t)).toBe('matrix(-1 0 0 1 60 0)');
   });
 
@@ -92,34 +110,102 @@ describe('nodeTransformAttr', () => {
    * The corpus is chosen so every plausible way of getting it wrong moves at
    * least one component by O(1) rather than by a rounding error.
    */
-  const FAITHFUL_CASES: ReadonlyArray<{ name: string; transform: TransformComponent }> = [
-    { name: 'shear alone', transform: { x: -30, y: 15, width: 120, height: 40, rotation: 0, skew: 30 } },
-    { name: 'negative shear alone', transform: { x: 12, y: 34, width: 90, height: 70, rotation: 0, skew: -30 } },
-    { name: 'rotation and shear', transform: { x: 150, y: 150, width: 100, height: 100, rotation: 45, skew: 30 } },
+  const FAITHFUL_CASES: ReadonlyArray<{
+    name: string;
+    transform: TransformComponent;
+  }> = [
+    {
+      name: 'shear alone',
+      transform: {
+        x: -30,
+        y: 15,
+        width: 120,
+        height: 40,
+        rotation: 0,
+        skew: 30,
+      },
+    },
+    {
+      name: 'negative shear alone',
+      transform: {
+        x: 12,
+        y: 34,
+        width: 90,
+        height: 70,
+        rotation: 0,
+        skew: -30,
+      },
+    },
+    {
+      name: 'rotation and shear',
+      transform: {
+        x: 150,
+        y: 150,
+        width: 100,
+        height: 100,
+        rotation: 45,
+        skew: 30,
+      },
+    },
     {
       name: 'rotation past a half turn with a negative shear',
-      transform: { x: 7, y: -9, width: 90, height: 110, rotation: 200, skew: -12.5 },
+      transform: {
+        x: 7,
+        y: -9,
+        width: 90,
+        height: 110,
+        rotation: 200,
+        skew: -12.5,
+      },
     },
     {
       name: 'shear with a flip',
-      transform: { x: 0, y: 0, width: 64, height: 48, rotation: 15, skew: 30, flipHorizontal: true },
+      transform: {
+        x: 0,
+        y: 0,
+        width: 64,
+        height: 48,
+        rotation: 15,
+        skew: 30,
+        flipHorizontal: true,
+      },
     },
     {
       name: 'shear near the persistable bound',
-      transform: { x: 30, y: 30, width: 100, height: 100, rotation: 10, skew: 80 },
+      transform: {
+        x: 30,
+        y: 30,
+        width: 100,
+        height: 100,
+        rotation: 10,
+        skew: 80,
+      },
     },
-    { name: 'rotation without shear', transform: { x: 5, y: 5, width: 50, height: 50, rotation: 45 } },
+    {
+      name: 'rotation without shear',
+      transform: { x: 5, y: 5, width: 50, height: 50, rotation: 45 },
+    },
     {
       name: 'flip without shear',
-      transform: { x: 5, y: 5, width: 50, height: 50, rotation: 45, flipHorizontal: true },
+      transform: {
+        x: 5,
+        y: 5,
+        width: 50,
+        height: 50,
+        rotation: 45,
+        flipHorizontal: true,
+      },
     },
   ];
 
-  it.each(FAITHFUL_CASES)('resolves $name to the canonical affine', ({ transform }) => {
-    expectAffineEqual(
-      evaluateSvgTransform(nodeTransformAttr(transform)),
-      transformAffine(transform),
-      'exported transform',
-    );
-  });
+  it.each(FAITHFUL_CASES)(
+    'resolves $name to the canonical affine',
+    ({ transform }) => {
+      expectAffineEqual(
+        evaluateSvgTransform(nodeTransformAttr(transform)),
+        transformAffine(transform),
+        'exported transform',
+      );
+    },
+  );
 });

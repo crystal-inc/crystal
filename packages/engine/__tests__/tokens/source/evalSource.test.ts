@@ -15,14 +15,18 @@ describe('evalSource', () => {
   };
 
   it('evaluates literal directly', () => {
-    expect(evalSource(parseSource('16px', 'dimension'), 'dimension', ctx)).toEqual({
+    expect(
+      evalSource(parseSource('16px', 'dimension'), 'dimension', ctx),
+    ).toEqual({
       kind: 'Resolved',
       value: { type: 'dimension', value: 16, unit: 'px' },
     });
   });
 
   it('follows reference', () => {
-    expect(evalSource(parseSource('{a}', 'dimension'), 'dimension', ctx)).toEqual({
+    expect(
+      evalSource(parseSource('{a}', 'dimension'), 'dimension', ctx),
+    ).toEqual({
       kind: 'Resolved',
       value: { type: 'dimension', value: 8, unit: 'px' },
     });
@@ -30,11 +34,16 @@ describe('evalSource', () => {
 
   it('evaluates expression with refs', () => {
     const r = evalSource(parseSource('{b} * 2', 'number'), 'number', ctx);
-    expect(r).toEqual({ kind: 'Resolved', value: { type: 'dimension', value: 8, unit: null } });
+    expect(r).toEqual({
+      kind: 'Resolved',
+      value: { type: 'dimension', value: 8, unit: null },
+    });
   });
 
   it('returns error on parse-invalid source', () => {
-    expect(evalSource({ kind: 'invalid', error: 'bad' }, 'dimension', ctx)).toEqual({
+    expect(
+      evalSource({ kind: 'invalid', error: 'bad' }, 'dimension', ctx),
+    ).toEqual({
       kind: 'Invalid',
       reason: 'bad',
     });
@@ -51,7 +60,11 @@ describe('evalSource', () => {
       visited: new Set<string>(),
       baseFontSize: 16,
     };
-    const r = evalSource(parseSource('{x}', 'dimension'), 'dimension', cyclicCtx);
+    const r = evalSource(
+      parseSource('{x}', 'dimension'),
+      'dimension',
+      cyclicCtx,
+    );
     expect(r).toMatchObject({ kind: 'Cycle', path: 'x' });
   });
 });

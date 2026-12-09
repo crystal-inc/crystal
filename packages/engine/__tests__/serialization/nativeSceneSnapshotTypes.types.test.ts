@@ -25,14 +25,10 @@ describe('NativeSceneNodeComponentsSnapshot', () => {
   it('carries every runtime component under its canonical wire name', () => {
     expectTypeOf<
       keyof Omit<NativeSceneNodeComponentsSnapshot, 'themeOverrides'>
-    >().toEqualTypeOf<
-      keyof Omit<NodeComponents, 'themeOverrides'>
-    >();
+    >().toEqualTypeOf<keyof Omit<NodeComponents, 'themeOverrides'>>();
     expectTypeOf<
       NativeSceneNodeComponentsSnapshot['themeOverrides']
-    >().toEqualTypeOf<
-      NativeSceneReadonly<NodeComponents['themeOverrides']>
-    >();
+    >().toEqualTypeOf<NativeSceneReadonly<NodeComponents['themeOverrides']>>();
   });
 
   it('keeps the same components required and the same components optional', () => {
@@ -40,9 +36,9 @@ describe('NativeSceneNodeComponentsSnapshot', () => {
       [K in keyof T]-?: undefined extends T[K] ? never : K;
     }[keyof T];
 
-    expectTypeOf<RequiredKeys<NativeSceneNodeComponentsSnapshot>>().toEqualTypeOf<
-      RequiredKeys<NodeComponents>
-    >();
+    expectTypeOf<
+      RequiredKeys<NativeSceneNodeComponentsSnapshot>
+    >().toEqualTypeOf<RequiredKeys<NodeComponents>>();
   });
 
   it('projects componentSet from its live definition rather than redeclaring it', () => {
@@ -77,8 +73,8 @@ describe('NativeTextComponentSnapshot', () => {
   });
 
   it('does not carry the live Yjs fragment', () => {
-    expectTypeOf<
-      NativeTextComponentSnapshot['doc']
-    >().not.toEqualTypeOf<TextComponent['doc']>();
+    expectTypeOf<NativeTextComponentSnapshot['doc']>().not.toEqualTypeOf<
+      TextComponent['doc']
+    >();
   });
 });

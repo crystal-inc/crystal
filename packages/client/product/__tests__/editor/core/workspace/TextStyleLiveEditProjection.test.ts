@@ -515,7 +515,9 @@ describe('TextStyleLiveEditSession', () => {
         fontSize: 40,
       });
       expect(transactions[0]?.origin).toBe(doc);
-      expect(transactions[0]?.actionOrigin).toBe(doc.undo.history.peekUndo()?.origin);
+      expect(transactions[0]?.actionOrigin).toBe(
+        doc.undo.history.peekUndo()?.origin,
+      );
       expect(transactions[0]?.actionEventId).toBe(actions[0]?.id);
       expect(doc.undo.history.peekUndo()?.origin).toMatchObject({
         kind: 'local',

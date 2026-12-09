@@ -97,10 +97,12 @@ function carousel(left = 300, loop = true) {
 }
 
 it('leaves carousel scroll areas and their controls as plain layers', async () => {
-  const ir = await convertWebLayersToSourceIR(carousel(), { inferAutoLayout: false });
-  expect(
-    ir.pages[0]!.nodes.filter((node) => node.components.behavior),
-  ).toEqual([]);
+  const ir = await convertWebLayersToSourceIR(carousel(), {
+    inferAutoLayout: false,
+  });
+  expect(ir.pages[0]!.nodes.filter((node) => node.components.behavior)).toEqual(
+    [],
+  );
 });
 
 function pinnedScene() {

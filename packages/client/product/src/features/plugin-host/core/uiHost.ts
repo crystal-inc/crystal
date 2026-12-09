@@ -15,7 +15,10 @@
  * verbatim in both directions and never inspects or rewraps it.
  */
 
-import type { PluginUI, PluginUIShowOptions } from '@crystal/universal-plugin/session';
+import type {
+  PluginUI,
+  PluginUIShowOptions,
+} from '@crystal/universal-plugin/session';
 import { bytesToHex } from '@repo/shared';
 import type { PluginBridge } from './bridge';
 import { usePluginHostStore } from './pluginHostStore';
@@ -45,7 +48,10 @@ export class PluginUiSourceError extends Error {
  * duplicate-delivery across plugin runs). Ownership tokens ensure a late close
  * or resize from an older session cannot affect its replacement.
  */
-export function createUiHost(bridge: PluginBridge, signal?: AbortSignal): PluginUI {
+export function createUiHost(
+  bridge: PluginBridge,
+  signal?: AbortSignal,
+): PluginUI {
   const owner = Symbol('plugin-ui-session');
   const sessionNonce = createSessionNonce();
   let closed = signal?.aborted ?? false;
@@ -63,7 +69,8 @@ export function createUiHost(bridge: PluginBridge, signal?: AbortSignal): Plugin
       bridge.registerIframe(null);
     }
   };
-  if (!signal?.aborted) signal?.addEventListener('abort', clearOwnedUi, { once: true });
+  if (!signal?.aborted)
+    signal?.addEventListener('abort', clearOwnedUi, { once: true });
 
   return {
     show(source: string, opts: PluginUIShowOptions): void {
@@ -81,7 +88,8 @@ export function createUiHost(bridge: PluginBridge, signal?: AbortSignal): Plugin
       });
     },
     postMessage(payload: unknown): void {
-      if (!closed && usePluginHostStore.getState().ui?.owner === owner) bridge.postToUI(payload);
+      if (!closed && usePluginHostStore.getState().ui?.owner === owner)
+        bridge.postToUI(payload);
     },
     onMessage(cb: (payload: unknown) => void): void {
       if (closed) return;

@@ -1006,12 +1006,19 @@ function row(graph: SceneGraph, group = false, prefix = '') {
 
 describe('final fix wave contributors', () => {
   it('keeps received intrinsic text fields private while separate owned fields publish', () => {
-    const keys = ['textCase', 'paragraphIndent', 'listStyle', 'bulletStyle'] as const;
+    const keys = [
+      'textCase',
+      'paragraphIndent',
+      'listStyle',
+      'bulletStyle',
+    ] as const;
     const unusedListSpacing = 'unused-list-spacing';
     const initialize = (graph: SceneGraph, ids: readonly string[] = keys) => {
       graph.removeNode('text');
       for (const key of ids) {
-        const node = createNode('text', { transform: { width: 50, height: 20 } });
+        const node = createNode('text', {
+          transform: { width: 50, height: 20 },
+        });
         node.id = key;
         const text = node.components.text!;
         text.autoResize = 'auto-width';
@@ -1047,16 +1054,22 @@ describe('final fix wave contributors', () => {
           else if (key === 'paragraphIndent')
             paragraph.setAttribute('paragraphIndent', 12 as never);
           else {
-            const list = graph.getNode(key)!.components.text!.doc.get(0) as Y.XmlElement;
-            (key === 'bulletStyle' ? list : (list.get(0) as Y.XmlElement))
-              .setAttribute(key, 'none');
+            const list = graph
+              .getNode(key)!
+              .components.text!.doc.get(0) as Y.XmlElement;
+            (key === 'bulletStyle'
+              ? list
+              : (list.get(0) as Y.XmlElement)
+            ).setAttribute(key, 'none');
           }
           const measured = flattenTextDoc(
             graph.getNode(key)!.components.text!,
             () => 0,
           ).paragraphs[0]!;
-          if (key === 'textCase') expect(measured.spans[0]!.textCase).toBe('upper');
-          else if (key === 'paragraphIndent') expect(measured.paragraphIndent).toBe(12);
+          if (key === 'textCase')
+            expect(measured.spans[0]!.textCase).toBe('upper');
+          else if (key === 'paragraphIndent')
+            expect(measured.paragraphIndent).toBe(12);
           else expect(measured.listStyle).toBe('none');
         };
 
@@ -1069,19 +1082,28 @@ describe('final fix wave contributors', () => {
         );
         received.updates.length = 0;
         received.frame([key]);
-        expect.soft(
-          received.localScene.getEffectiveNode(key)!.components.transform.width,
-          key,
-        ).toBe(153);
-        expect.soft(received.graph.getNode(key)!.components.transform.width, key).toBe(50);
+        expect
+          .soft(
+            received.localScene.getEffectiveNode(key)!.components.transform
+              .width,
+            key,
+          )
+          .toBe(153);
+        expect
+          .soft(received.graph.getNode(key)!.components.transform.width, key)
+          .toBe(50);
         expect.soft(received.updates, key).toHaveLength(0);
 
         owned.provider(true);
-        expect.soft(owned.graph.getNode(key)!.components.transform.width, key).toBe(50);
+        expect
+          .soft(owned.graph.getNode(key)!.components.transform.width, key)
+          .toBe(50);
         owned.mutate(true, () => edit(owned.graph));
         owned.updates.length = 0;
         owned.frame([key]);
-        expect.soft(owned.graph.getNode(key)!.components.transform.width, key).toBe(153);
+        expect
+          .soft(owned.graph.getNode(key)!.components.transform.width, key)
+          .toBe(153);
         expect.soft(owned.updates, key).toHaveLength(1);
       }
 
@@ -1130,7 +1152,9 @@ describe('final fix wave contributors', () => {
       ['reparent', true],
     ] as const;
     const f = fixture('auto-width', false, undefined, (graph) => {
-      stations.forEach(([, group], index) => row(graph, group, `station-${index}-`));
+      stations.forEach(([, group], index) =>
+        row(graph, group, `station-${index}-`),
+      );
     });
     try {
       for (const [index, [kind, group]] of stations.entries()) {
@@ -1158,7 +1182,9 @@ describe('final fix wave contributors', () => {
         expect.soft(width(), label).toBe(50);
         expect.soft(f.updates, label).toHaveLength(0);
 
-        f.mutate(true, () => f.graph.updateComponent(first, 'transform', { width: 60 }));
+        f.mutate(true, () =>
+          f.graph.updateComponent(first, 'transform', { width: 60 }),
+        );
         f.updates.length = 0;
         f.frame([frame, first]);
         expect.soft(width(), label).toBe(60);
@@ -1311,19 +1337,45 @@ describe('final fix wave contributors', () => {
     });
     try {
       const steps = [
-        ['add', () => f.graph.insertCollectionItem('frame', 'strokes', stroke), 104, 2],
-        ['weight', () =>
-          f.graph.updateCollectionItem('frame', 'strokes', firstStrokeId(f.graph), {
-            weight: uniformValue(4),
-          }), 108, 4],
-        ['remove', () =>
-          f.graph.removeCollectionItem('frame', 'strokes', firstStrokeId(f.graph)), 100, 0],
+        [
+          'add',
+          () => f.graph.insertCollectionItem('frame', 'strokes', stroke),
+          104,
+          2,
+        ],
+        [
+          'weight',
+          () =>
+            f.graph.updateCollectionItem(
+              'frame',
+              'strokes',
+              firstStrokeId(f.graph),
+              {
+                weight: uniformValue(4),
+              },
+            ),
+          108,
+          4,
+        ],
+        [
+          'remove',
+          () =>
+            f.graph.removeCollectionItem(
+              'frame',
+              'strokes',
+              firstStrokeId(f.graph),
+            ),
+          100,
+          0,
+        ],
       ] as const;
       for (const [name, change, width, x] of steps) {
         f.mutate(true, change);
         f.updates.length = 0;
         f.frame(['frame', 'a', 'b']);
-        expect.soft(f.graph.getNode('frame')!.components.transform.width, name).toBe(width);
+        expect
+          .soft(f.graph.getNode('frame')!.components.transform.width, name)
+          .toBe(width);
         expect.soft(f.graph.getNode('a')!.components.transform.x, name).toBe(x);
         expect.soft(f.localScene.isEmpty(), name).toBe(true);
       }
@@ -1845,7 +1897,9 @@ describe('derived-background LocalScene echoes', () => {
     };
     f.system.update(dirty as never);
     // The private resize reached this frame's consumers with its exact touch…
-    expect(dirty.nodeTouches.get('text')).toEqual(new Set(['text', 'transform']));
+    expect(dirty.nodeTouches.get('text')).toEqual(
+      new Set(['text', 'transform']),
+    );
     // …so forwarding its LocalScene change into the next frame is an echo.
     expect(seen.filter((entry) => entry.refed)).toHaveLength(1);
     // Another owner's edit is a real invalidation, inside or outside a frame.
@@ -1860,7 +1914,13 @@ describe('derived-background LocalScene echoes', () => {
 
 /** Collection items are addressed by id: the frame's first stroke's. */
 function firstStrokeId(graph: {
-  getNode(id: string): { components: { strokes?: { strokes: readonly { referenceId?: string }[] } } } | undefined;
+  getNode(id: string):
+    | {
+        components: {
+          strokes?: { strokes: readonly { referenceId?: string }[] };
+        };
+      }
+    | undefined;
 }): string {
   return graph.getNode('frame')!.components.strokes!.strokes[0]!.referenceId!;
 }

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { createTestNode } from '@repo/engine/testing';
-import  type { NodeId } from '@repo/engine/nodes';
+import type { NodeId } from '@repo/engine/nodes';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { resolveSceneTarget, type SceneGraph } from '@repo/engine/scene';
@@ -15,7 +15,9 @@ describe('renameSelection', () => {
   let doc: Awaited<ReturnType<typeof WorkspaceTesting.open>>;
 
   beforeEach(async () => {
-    doc = await WorkspaceTesting.open({ workspaceId: `test-${crypto.randomUUID()}` });
+    doc = await WorkspaceTesting.open({
+      workspaceId: `test-${crypto.randomUUID()}`,
+    });
     setCurrentDoc(doc);
     graph = doc.getPages()[0]!.sceneGraph;
     useSceneStore.setState({ graph } as never);
@@ -57,7 +59,10 @@ describe('renameSelection', () => {
   it('leaves empty selections alone and skips missing IDs when renaming a live node', async () => {
     graph.addNode({ ...createTestNode('rect'), id: 'a', name: 'original' });
 
-    const empty = await _renameSelection({ nodeIds: [], pattern: 'Whatever %n' });
+    const empty = await _renameSelection({
+      nodeIds: [],
+      pattern: 'Whatever %n',
+    });
 
     expect(empty.ok).toBe(true);
     expect(graph.getNode('a')!.name).toBe('original');

@@ -147,9 +147,7 @@ describe('holdImportPlace', () => {
       .getRootIds()
       .filter((id) => !place.placeholderIds().includes(id));
     expect(roots).toHaveLength(1);
-    expect(graph.getNode(roots[0]!)?.components.appearance.visible).toBe(
-      false,
-    );
+    expect(graph.getNode(roots[0]!)?.components.appearance.visible).toBe(false);
   });
 
   it('stops listing a frame the user deleted while the page is captured', async () => {

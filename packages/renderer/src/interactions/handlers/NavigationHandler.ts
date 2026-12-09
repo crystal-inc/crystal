@@ -53,7 +53,14 @@ export class NavigationHandler extends BaseInputHandler {
       dragButton: this.cameraDragButton,
       point: [event.clientX, event.clientY],
       bounds: [bounds.left, bounds.top, bounds.width, bounds.height],
-      camera: [x / scale, y / scale, scale, canvas.width, canvas.height, window.devicePixelRatio || 1],
+      camera: [
+        x / scale,
+        y / scale,
+        scale,
+        canvas.width,
+        canvas.height,
+        window.devicePixelRatio || 1,
+      ],
     });
   }
 
@@ -98,17 +105,24 @@ export class NavigationHandler extends BaseInputHandler {
       e.preventDefault();
       const rect = context.canvas.getBoundingClientRect();
       const viewport = context.state.getViewport();
-      const next = wheelToViewport(viewport, {
-        deltaX: e.deltaX,
-        deltaY: e.deltaY,
-        deltaMode: e.deltaMode,
-        zoom: hasMod(e),
-        horizontal: e.shiftKey,
-      }, { x: e.clientX - rect.left, y: e.clientY - rect.top });
-      const moved = (next.x ?? viewport.x) !== viewport.x
-        || (next.y ?? viewport.y) !== viewport.y
-        || (next.scale ?? viewport.scale) !== viewport.scale;
-      const reservation = moved ? reserveGestureInput(context, context.canvas, 'camera', e) : null;
+      const next = wheelToViewport(
+        viewport,
+        {
+          deltaX: e.deltaX,
+          deltaY: e.deltaY,
+          deltaMode: e.deltaMode,
+          zoom: hasMod(e),
+          horizontal: e.shiftKey,
+        },
+        { x: e.clientX - rect.left, y: e.clientY - rect.top },
+      );
+      const moved =
+        (next.x ?? viewport.x) !== viewport.x ||
+        (next.y ?? viewport.y) !== viewport.y ||
+        (next.scale ?? viewport.scale) !== viewport.scale;
+      const reservation = moved
+        ? reserveGestureInput(context, context.canvas, 'camera', e)
+        : null;
       try {
         context.state.setViewport(next);
       } catch (error) {
@@ -198,9 +212,8 @@ export class NavigationHandler extends BaseInputHandler {
     this.unsubKeyDown?.();
     this.unsubKeyUp?.();
     window.removeEventListener('blur', this.handleBlur);
-    (this.context.interactionSurface ?? this.context.canvas).removeEventListener(
-      'wheel',
-      this.handleWheel,
-    );
+    (
+      this.context.interactionSurface ?? this.context.canvas
+    ).removeEventListener('wheel', this.handleWheel);
   }
 }

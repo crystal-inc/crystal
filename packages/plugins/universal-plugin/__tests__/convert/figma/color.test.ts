@@ -7,8 +7,14 @@ describe('hexToFigmaRGB', () => {
     const red = { color: { r: 1, g: 0, b: 0 }, opacity: 1 };
     expect(hexToFigmaRGB('#ff0000')).toEqual(red);
     expect(hexToFigmaRGB('#f00')).toEqual(red);
-    expect(hexToFigmaRGB('#00FF00')).toEqual({ color: { r: 0, g: 1, b: 0 }, opacity: 1 });
-    expect(hexToFigmaRGB('#0000ffff')).toEqual({ color: { r: 0, g: 0, b: 1 }, opacity: 1 });
+    expect(hexToFigmaRGB('#00FF00')).toEqual({
+      color: { r: 0, g: 1, b: 0 },
+      opacity: 1,
+    });
+    expect(hexToFigmaRGB('#0000ffff')).toEqual({
+      color: { r: 0, g: 0, b: 1 },
+      opacity: 1,
+    });
   });
 
   it('maps a mid grey to ~0.5019 per channel', () => {
@@ -27,7 +33,9 @@ describe('hexToFigmaRGB', () => {
 
   it('rejects invalid hex colors', () => {
     for (const bad of ['red', '#12', '#1234567', '']) {
-      expect(() => hexToFigmaRGB(bad), JSON.stringify(bad)).toThrow(InvalidPaintError);
+      expect(() => hexToFigmaRGB(bad), JSON.stringify(bad)).toThrow(
+        InvalidPaintError,
+      );
     }
   });
 });

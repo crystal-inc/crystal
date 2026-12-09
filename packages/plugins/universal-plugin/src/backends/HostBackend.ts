@@ -1,5 +1,9 @@
 import type { Capabilities } from '../capabilities';
-import { type NodeId, type NodeSnapshot, type Operation } from '../ir/operation';
+import {
+  type NodeId,
+  type NodeSnapshot,
+  type Operation,
+} from '../ir/operation';
 import type { RichNodeSnapshot } from '../ir/read';
 import type { DegradeWarning } from '../degrade';
 
@@ -28,7 +32,9 @@ export interface HostBackend {
   newId(): NodeId;
 
   getNodeRich?(id: NodeId): Promise<RichNodeSnapshot | null>;
-  findAll?(filter?: (n: RichNodeSnapshot) => boolean): Promise<RichNodeSnapshot[]>;
+  findAll?(
+    filter?: (n: RichNodeSnapshot) => boolean,
+  ): Promise<RichNodeSnapshot[]>;
   getSelectionRich?(): Promise<RichNodeSnapshot[]>;
   getPageRoot?(): Promise<RichNodeSnapshot | null>;
 }

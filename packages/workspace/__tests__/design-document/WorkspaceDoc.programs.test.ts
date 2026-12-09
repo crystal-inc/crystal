@@ -250,7 +250,7 @@ describe('programs (compact)', () => {
     await Promise.all([a.destroy(), b.destroy(), seed.destroy()]);
   });
 
-  it('concurrent upserts converge on one author\'s whole definition', async () => {
+  it("concurrent upserts converge on one author's whole definition", async () => {
     const seed = await WorkspaceTesting.openCompact({
       workspaceId: 'programs-compact-concurrent',
     });
@@ -272,8 +272,15 @@ describe('programs (compact)', () => {
     expect(b.programs.get('grain')).toEqual(grain);
 
     // A changes source + inputs, B changes only the source, neither seeing the other.
-    const fromA: ProgramDefinition = { ...grain, source: 'half4 main(float2 p) { return half4(0.2); }', inputs: [] };
-    const fromB: ProgramDefinition = { ...grain, source: 'half4 main(float2 p) { return half4(0.7); }' };
+    const fromA: ProgramDefinition = {
+      ...grain,
+      source: 'half4 main(float2 p) { return half4(0.2); }',
+      inputs: [],
+    };
+    const fromB: ProgramDefinition = {
+      ...grain,
+      source: 'half4 main(float2 p) { return half4(0.7); }',
+    };
     const releaseA = a.compactDocument!.holdOutbound();
     const releaseB = b.compactDocument!.holdOutbound();
     await a.atomic('Edit', () => a.programs.upsert(fromA));

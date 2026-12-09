@@ -9,9 +9,7 @@ import {
 } from '@repo/engine/scene';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
-import {
-  LayerTreeProjector,
-} from '@/features/editor/ui/layers/layerTreeProjection';
+import { LayerTreeProjector } from '@/features/editor/ui/layers/layerTreeProjection';
 import { buildLayerTreeProjection, rowShape } from '../_layerRows';
 
 const docs: WorkspaceDoc[] = [];
@@ -38,7 +36,9 @@ const op = fc.tuple(
 it.prop([fc.array(op, { maxLength: 40 })], { numRuns: 60 })(
   'incremental projection equals a full rebuild after any edit sequence',
   async (ops) => {
-    const doc = await WorkspaceTesting.open({ workspaceId: crypto.randomUUID() });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: crypto.randomUUID(),
+    });
     docs.push(doc);
     const page = doc.getPages()[0]!;
     const graph = page.sceneGraph;
@@ -50,19 +50,28 @@ it.prop([fc.array(op, { maxLength: 40 })], { numRuns: 60 })(
         id: 'set',
       });
       graph.addNode(
-        { ...createTestNode('frame', { componentVariant: { coordinates: {} } }), id: 'variant' },
+        {
+          ...createTestNode('frame', { componentVariant: { coordinates: {} } }),
+          id: 'variant',
+        },
         'set',
       );
       graph.addNode(
         {
-          ...createTestNode('rect', { componentLayer: { id: componentLayerId('leaf') } }),
+          ...createTestNode('rect', {
+            componentLayer: { id: componentLayerId('leaf') },
+          }),
           id: 'leaf',
           name: 'Leaf',
         },
         'variant',
       );
     });
-    const projector = new LayerTreeProjector(page.id, graph, doc.componentRegistry);
+    const projector = new LayerTreeProjector(
+      page.id,
+      graph,
+      doc.componentRegistry,
+    );
     const stop = projector.connect(doc.componentRegistry, () => {});
     let collapsed: ReadonlySet<SceneTargetKey> = new Set();
     let next = 0;
@@ -70,12 +79,20 @@ it.prop([fc.array(op, { maxLength: 40 })], { numRuns: 60 })(
       [...graph.getAllNodes().keys()].filter(
         (id) => id !== 'set' && id !== 'variant' && id !== 'leaf',
       );
-    const pick = <T,>(items: readonly T[], i: number) =>
+    const pick = <T>(items: readonly T[], i: number) =>
       items.length ? items[i % items.length] : undefined;
     const containers = () =>
-      authored().filter((id) => graph.getNode(id)?.components.children && !graph.getNode(id)?.components.instance);
+      authored().filter(
+        (id) =>
+          graph.getNode(id)?.components.children &&
+          !graph.getNode(id)?.components.instance,
+      );
     const isWithin = (id: string, ancestor: string) => {
-      for (let n = graph.getNode(id); n; n = n.parentId ? graph.getNode(n.parentId) : undefined)
+      for (
+        let n = graph.getNode(id);
+        n;
+        n = n.parentId ? graph.getNode(n.parentId) : undefined
+      )
         if (n.id === ancestor) return true;
       return false;
     };
@@ -117,10 +134,13 @@ it.prop([fc.array(op, { maxLength: 40 })], { numRuns: 60 })(
             if (target) graph.removeNode(target);
             break;
           case 'xy':
-            if (target) graph.updateComponent(target, 'transform', { x: a, y: b });
+            if (target)
+              graph.updateComponent(target, 'transform', { x: a, y: b });
             break;
           case 'toggle': {
-            const key = target ? sceneTargetKey(nodeSceneTarget(target)) : undefined;
+            const key = target
+              ? sceneTargetKey(nodeSceneTarget(target))
+              : undefined;
             if (key) {
               const toggled = new Set(collapsed);
               if (!toggled.delete(key)) toggled.add(key);

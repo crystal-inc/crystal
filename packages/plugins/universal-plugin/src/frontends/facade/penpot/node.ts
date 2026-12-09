@@ -1,8 +1,18 @@
 import type { Export, Fill } from '@penpot/plugin-types';
 import type { Paint as NeutralPaint } from '../../../paint';
 import type { Stroke as NeutralStroke } from '../../../stroke';
-import { type CornerRadius, type NodeId, type ReadableNodeKind, nodeId } from '../../../ir/operation';
-import type { ComponentPropertyValue, Effect, RenderedBounds, RichNodeSnapshot } from '../../../ir/read';
+import {
+  type CornerRadius,
+  type NodeId,
+  type ReadableNodeKind,
+  nodeId,
+} from '../../../ir/operation';
+import type {
+  ComponentPropertyValue,
+  Effect,
+  RenderedBounds,
+  RichNodeSnapshot,
+} from '../../../ir/read';
 import type { ExportNodeOptions, PluginExport } from '../../session/types';
 import type { StagedAll } from '../../universal/recorder';
 import { penpotConverter } from '../../../convert/penpot';
@@ -53,7 +63,11 @@ const PENPOT_TYPE: Record<ReadableNodeKind, string | null> = {
 function penpotType(kind: ReadableNodeKind): string {
   const type = PENPOT_TYPE[kind];
   if (type !== null) return type;
-  throw new Unavailable('node.type', 'penpot', `crystal node kind "${kind}" has no faithful Penpot Shape type`);
+  throw new Unavailable(
+    'node.type',
+    'penpot',
+    `crystal node kind "${kind}" has no faithful Penpot Shape type`,
+  );
 }
 
 /**
@@ -74,7 +88,11 @@ export function mapPenpotExportConfig(config: Export): ExportNodeOptions {
     case 'pdf':
       return { format: 'pdf' };
     default:
-      throw new Unavailable('node.export', 'penpot', `unsupported export type "${(config as { type: string }).type}"`);
+      throw new Unavailable(
+        'node.export',
+        'penpot',
+        `unsupported export type "${(config as { type: string }).type}"`,
+      );
   }
 }
 
@@ -233,7 +251,9 @@ export function penpotShapeProxy(
       staged.locked = v;
     },
     get borderRadius(): CornerRadius {
-      return richCtx && !staged.isStaged('cornerRadius') ? richCtx.rich.cornerRadius : staged.cornerRadius;
+      return richCtx && !staged.isStaged('cornerRadius')
+        ? richCtx.rich.cornerRadius
+        : staged.cornerRadius;
     },
     set borderRadius(v: CornerRadius) {
       staged.cornerRadius = v;
@@ -244,16 +264,24 @@ export function penpotShapeProxy(
     set constraintsHorizontal(v: PenpotConstraintHorizontal) {
       // Write the FULL neutral pair (the recorder emits both axes as one op);
       // preserve the current vertical value from the staged buffer.
-      staged.constraints = { ...staged.constraints, horizontal: penpotHorizontalToNeutral(v) };
+      staged.constraints = {
+        ...staged.constraints,
+        horizontal: penpotHorizontalToNeutral(v),
+      };
     },
     get constraintsVertical(): PenpotConstraintVertical {
       return neutralConstraintToPenpotVertical(staged.constraints.vertical);
     },
     set constraintsVertical(v: PenpotConstraintVertical) {
-      staged.constraints = { ...staged.constraints, vertical: penpotVerticalToNeutral(v) };
+      staged.constraints = {
+        ...staged.constraints,
+        vertical: penpotVerticalToNeutral(v),
+      };
     },
     get fills(): readonly NeutralPaint[] {
-      return richCtx && !staged.isStaged('fills') ? richCtx.rich.fills : staged.fills;
+      return richCtx && !staged.isStaged('fills')
+        ? richCtx.rich.fills
+        : staged.fills;
     },
     set fills(fills: readonly Fill[]) {
       staged.fills = fills.map((f) => penpotConverter.paintToNeutral(f));
@@ -300,13 +328,20 @@ export function penpotShapeProxy(
   };
 
   if (kind !== undefined) {
-    Object.defineProperty(impl, 'type', { get: () => penpotType(kind), enumerable: true });
+    Object.defineProperty(impl, 'type', {
+      get: () => penpotType(kind),
+      enumerable: true,
+    });
   }
 
   if (staged.kind === 'text') {
     Object.defineProperty(impl, 'characters', {
       get: () => {
-        if (staged.isStaged('characters') || richCtx?.rich.characters === undefined) return staged.characters ?? '';
+        if (
+          staged.isStaged('characters') ||
+          richCtx?.rich.characters === undefined
+        )
+          return staged.characters ?? '';
         return richCtx.rich.characters;
       },
       set: (value: string) => {
@@ -322,21 +357,36 @@ export function penpotShapeProxy(
   // name; layer blur lives on a separate `blur` object, left `Unimplemented`).
   if (richCtx !== undefined) {
     const { rich, resolve } = richCtx;
-    Object.defineProperty(impl, 'strokes', { get: () => rich.strokes, enumerable: true });
-    Object.defineProperty(impl, 'shadows', {
-      get: () => rich.effects.filter((e) => e.type === 'dropShadow' || e.type === 'innerShadow'),
+    Object.defineProperty(impl, 'strokes', {
+      get: () => rich.strokes,
       enumerable: true,
     });
-    Object.defineProperty(impl, 'blendMode', { get: () => rich.blendMode, enumerable: true });
+    Object.defineProperty(impl, 'shadows', {
+      get: () =>
+        rich.effects.filter(
+          (e) => e.type === 'dropShadow' || e.type === 'innerShadow',
+        ),
+      enumerable: true,
+    });
+    Object.defineProperty(impl, 'blendMode', {
+      get: () => rich.blendMode,
+      enumerable: true,
+    });
     Object.defineProperty(impl, 'children', {
-      get: () => rich.childrenIds.map(resolve).filter((n): n is PenpotShape => n !== null),
+      get: () =>
+        rich.childrenIds
+          .map(resolve)
+          .filter((n): n is PenpotShape => n !== null),
       enumerable: true,
     });
     Object.defineProperty(impl, 'parent', {
       get: () => (rich.parentId === null ? null : resolve(rich.parentId)),
       enumerable: true,
     });
-    Object.defineProperty(impl, 'bounds', { get: () => rich.renderedBounds ?? null, enumerable: true });
+    Object.defineProperty(impl, 'bounds', {
+      get: () => rich.renderedBounds ?? null,
+      enumerable: true,
+    });
     // VARIANT axes READ maps on penpot (its variant model). Present only on a
     // variant/instance node → a plain node reaching for `variantProps` throws
     // `Unimplemented`. (Typed `componentProperties` above is UNAVAILABLE regardless.)

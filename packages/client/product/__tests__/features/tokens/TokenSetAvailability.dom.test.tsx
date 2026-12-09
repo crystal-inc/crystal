@@ -92,7 +92,10 @@ describe('Token Set status availability', () => {
   it('offers only enabled Tokens in the direct Property picker', async () => {
     await renderWithDoc(
       <TokenPicker
-        accepts={{ kind: 'binding', target: { kind: 'transform', field: 'width' } }}
+        accepts={{
+          kind: 'binding',
+          target: { kind: 'transform', field: 'width' },
+        }}
         anchorRect={new DOMRect(0, 0, 100, 20)}
         currentPath={null}
         onPick={vi.fn()}

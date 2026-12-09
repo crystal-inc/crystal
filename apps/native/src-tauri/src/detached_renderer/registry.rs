@@ -50,14 +50,25 @@ fn export_with_diagnostics(
     artifact: render_core::render::engine::RasterExportArtifact,
     bytes: &[u8],
 ) -> Result<DetachedRasterExport, String> {
-    if bytes.len() > 64 * 1024 { return Err(INVALID_PAYLOAD.to_owned()); }
-    let mut messages: Vec<ProgramRenderMessage> = serde_json::from_slice(bytes)
-        .map_err(|_| INVALID_PAYLOAD.to_owned())?;
-    if messages.len() > 64 { return Err(INVALID_PAYLOAD.to_owned()); }
-    for entry in &mut messages {
-        entry.message = entry.message.chars().take(MAX_PROGRAM_REFUSAL_REASON_CHARS).collect();
+    if bytes.len() > 64 * 1024 {
+        return Err(INVALID_PAYLOAD.to_owned());
     }
-    Ok(DetachedRasterExport { artifact, program_diagnostics: messages })
+    let mut messages: Vec<ProgramRenderMessage> =
+        serde_json::from_slice(bytes).map_err(|_| INVALID_PAYLOAD.to_owned())?;
+    if messages.len() > 64 {
+        return Err(INVALID_PAYLOAD.to_owned());
+    }
+    for entry in &mut messages {
+        entry.message = entry
+            .message
+            .chars()
+            .take(MAX_PROGRAM_REFUSAL_REASON_CHARS)
+            .collect();
+    }
+    Ok(DetachedRasterExport {
+        artifact,
+        program_diagnostics: messages,
+    })
 }
 
 #[cfg(test)]
@@ -65,15 +76,32 @@ mod program_diagnostic_tests {
     use super::*;
 
     fn artifact() -> render_core::render::engine::RasterExportArtifact {
-        render_core::render::engine::RasterExportArtifact { bytes: vec![1], node_geometry: Some([0, 0, 1, 1]), effects_omitted: Vec::new(), images_omitted: Vec::new() }
+        render_core::render::engine::RasterExportArtifact {
+            bytes: vec![1],
+            node_geometry: Some([0, 0, 1, 1]),
+            effects_omitted: Vec::new(),
+            images_omitted: Vec::new(),
+        }
     }
 
     #[test]
     fn painter_messages_are_bounded_before_crossing_the_detached_wire() {
-        let payload = serde_json::to_vec(&vec![ProgramRenderMessage { wire_id: 7, message: "x".repeat(1_000) }]).unwrap();
+        let payload = serde_json::to_vec(&vec![ProgramRenderMessage {
+            wire_id: 7,
+            message: "x".repeat(1_000),
+        }])
+        .unwrap();
         let result = export_with_diagnostics(artifact(), &payload).unwrap();
         assert_eq!(result.program_diagnostics[0].message.len(), 500);
-        let payload = serde_json::to_vec(&(0..65).map(|wire_id| ProgramRenderMessage { wire_id, message: "warning".to_owned() }).collect::<Vec<_>>()).unwrap();
+        let payload = serde_json::to_vec(
+            &(0..65)
+                .map(|wire_id| ProgramRenderMessage {
+                    wire_id,
+                    message: "warning".to_owned(),
+                })
+                .collect::<Vec<_>>(),
+        )
+        .unwrap();
         assert!(export_with_diagnostics(artifact(), &payload).is_err());
         assert!(export_with_diagnostics(artifact(), b"invalid JSON").is_err());
     }
@@ -100,7 +128,10 @@ pub(crate) fn program_refusal_reason(diagnostics: &[u8], wire_id: Option<u32>) -
         })
         .filter(|message| !message.trim().is_empty())
         .unwrap_or_else(|| "render-core refused the definition".to_owned());
-    message.chars().take(MAX_PROGRAM_REFUSAL_REASON_CHARS).collect()
+    message
+        .chars()
+        .take(MAX_PROGRAM_REFUSAL_REASON_CHARS)
+        .collect()
 }
 
 pub(crate) const SESSION_CAP: &str = "detached-renderer: session-cap";
@@ -183,7 +214,12 @@ pub(crate) trait DetachedHost: Send + 'static {
         contents_only: bool,
     ) -> Result<render_core::render::engine::RasterExportArtifact, String>;
     fn export_selection(
-        &self, node_ids: Vec<u32>, scale: f32, format: u32, quality: u32, contents_only: bool,
+        &self,
+        node_ids: Vec<u32>,
+        scale: f32,
+        format: u32,
+        quality: u32,
+        contents_only: bool,
     ) -> Result<render_core::render::engine::RasterExportArtifact, String>;
     /// The node's vector PDF, or the renderer's typed terminal failure.
     fn export_node_pdf(&self, id: u32, contents_only: bool) -> Result<PdfExportOutcome, String>;
@@ -324,9 +360,18 @@ impl DetachedHost for RenderHost {
         quality: u32,
         contents_only: bool,
     ) -> Result<render_core::render::engine::RasterExportArtifact, String> {
-        host_dead(RenderHost::export_node_artifact(self, render_core::render::engine::NodeExportRequest {
-            node_id: id, scale, format, quality, contents_only, time_s: 0.0,
-        }))?.ok_or_else(|| "detached-renderer: export-failed".to_owned())
+        host_dead(RenderHost::export_node_artifact(
+            self,
+            render_core::render::engine::NodeExportRequest {
+                node_id: id,
+                scale,
+                format,
+                quality,
+                contents_only,
+                time_s: 0.0,
+            },
+        ))?
+        .ok_or_else(|| "detached-renderer: export-failed".to_owned())
     }
 
     fn export_selection(
@@ -1955,7 +2000,8 @@ impl<H: DetachedHost> DetachedRenderSessionRegistry<H> {
             },
         )?;
         let result = Self::with_host(&session, |host| {
-            let artifact = host.export_selection(node_ids, scale, format, quality, contents_only)?;
+            let artifact =
+                host.export_selection(node_ids, scale, format, quality, contents_only)?;
             export_with_diagnostics(artifact, &host.take_program_diagnostics()?)
         });
         match result {

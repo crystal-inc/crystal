@@ -87,13 +87,22 @@ export interface EntityChange {
 }
 
 /** Fields whose values differ between two row objects (non-objects: none). */
-function changedFields(a: JsonValue | undefined, b: JsonValue | undefined, into: Set<string>): void {
+function changedFields(
+  a: JsonValue | undefined,
+  b: JsonValue | undefined,
+  into: Set<string>,
+): void {
   const objectOf = (v: JsonValue | undefined) =>
-    typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, JsonValue>) : null;
+    typeof v === 'object' && v !== null && !Array.isArray(v)
+      ? (v as Record<string, JsonValue>)
+      : null;
   const left = objectOf(a);
   const right = objectOf(b);
   if (!left && !right) return;
-  for (const field of new Set([...Object.keys(left ?? {}), ...Object.keys(right ?? {})]))
+  for (const field of new Set([
+    ...Object.keys(left ?? {}),
+    ...Object.keys(right ?? {}),
+  ]))
     if (!jsonEqual(left?.[field], right?.[field])) into.add(field);
 }
 
@@ -124,7 +133,11 @@ export type DocumentChangeListener = (change: DocumentChange) => void;
  */
 export type CompactLedgerEvent =
   | { readonly kind: 'pending'; readonly batches: readonly ClientBatch[] }
-  | { readonly kind: 'committed'; readonly seq: number; readonly batch: ClientBatch };
+  | {
+      readonly kind: 'committed';
+      readonly seq: number;
+      readonly batch: ClientBatch;
+    };
 
 export type CompactLedgerListener = (event: CompactLedgerEvent) => void;
 
@@ -169,7 +182,8 @@ interface OpenTransaction {
   readonly journal: JournalEntry[];
 }
 
-export const entityKey = (kind: EntityKind, id: string): string => `${kind}\u0000${id}`;
+export const entityKey = (kind: EntityKind, id: string): string =>
+  `${kind}\u0000${id}`;
 
 const ROOT_PARENT = '\u0000root';
 const parentRefKey = (kind: EntityKind | null, id: string | null): string =>
@@ -186,7 +200,8 @@ export class CompactDocument {
   private readonly mintOpId: () => string;
   private pending: ClientBatch[] = [];
   /** Effective overlay of every pending batch and the open transaction. */
-  private overlay: Record<EntityKind, Map<string, OverlayEntity>> = emptyOverlay();
+  private overlay: Record<EntityKind, Map<string, OverlayEntity>> =
+    emptyOverlay();
   /** Pending text updates per node, in order. */
   private pendingText = new Map<string, Uint8Array[]>();
   private txn: OpenTransaction | null = null;
@@ -223,30 +238,44 @@ export class CompactDocument {
   private readonly cacheScope = createCacheScope();
   /** Node-row directory of each cold page. Valid while the page stays unloaded:
    * the snapshot bytes are immutable; bounded by the snapshot's page count. */
-  private readonly coldPageLookups = this.cacheScope.map<string, (id: string) => boolean>();
+  private readonly coldPageLookups = this.cacheScope.map<
+    string,
+    (id: string) => boolean
+  >();
 
   /**
    * Open a CDS2 snapshot LAZILY: the base chunk (pages, tokens, meta) is
    * decoded now, each page's nodes and bodies when {@link loadPage} (or a
    * page graph) first asks for them.
    */
-  static fromSnapshot(bytes: Uint8Array, options: CompactDocumentOptions = {}): CompactDocument {
+  static fromSnapshot(
+    bytes: Uint8Array,
+    options: CompactDocumentOptions = {},
+  ): CompactDocument {
     const reader = openSnapshot(bytes);
     return new CompactDocument(reader.state, options, reader);
   }
 
-  constructor(state = new CompactDocumentState(), options: CompactDocumentOptions = {}, snapshot: SnapshotReader | null = null) {
+  constructor(
+    state = new CompactDocumentState(),
+    options: CompactDocumentOptions = {},
+    snapshot: SnapshotReader | null = null,
+  ) {
     this.committed = state;
     this.snapshot = snapshot;
     this.outbox = options.outbox;
     this.clientID = options.clientID ?? Math.floor(Math.random() * 2 ** 31) + 1;
     const serial = ++documentSerial;
     let counter = 0;
-    this.mintOpId = options.mintOpId ?? (() => `${this.clientID.toString(36)}.${serial}.${++counter}.${generateId()}`);
+    this.mintOpId =
+      options.mintOpId ??
+      (() =>
+        `${this.clientID.toString(36)}.${serial}.${++counter}.${generateId()}`);
     this.bodies = new CompactTextBodies({
       clientID: this.clientID,
       bodyUpdates: (nodeId) => this.bodyUpdates(nodeId),
-      recordBodyUpdate: (nodeId, update, origin) => this.recordBodyUpdate(nodeId, update, origin),
+      recordBodyUpdate: (nodeId, update, origin) =>
+        this.recordBodyUpdate(nodeId, update, origin),
     });
     this.committedChain = options.revisionSeed ?? `seq:${state.headSeq}`;
     this.indexNodes();
@@ -313,14 +342,23 @@ export class CompactDocument {
       return;
     }
     const merged: ClientBatch[] = [];
-    let current: { opId: string; baseSeq: number; ops: DocumentOp[] } | null = null;
+    let current: { opId: string; baseSeq: number; ops: DocumentOp[] } | null =
+      null;
     for (const batch of held) {
-      if (current && current.ops.length + batch.ops.length <= DOCUMENT_OPS_LIMITS.maxOpsPerBatch) {
+      if (
+        current &&
+        current.ops.length + batch.ops.length <=
+          DOCUMENT_OPS_LIMITS.maxOpsPerBatch
+      ) {
         current.ops.push(...batch.ops);
         continue;
       }
       if (current) merged.push(current);
-      current = { opId: batch.opId, baseSeq: batch.baseSeq, ops: [...batch.ops] };
+      current = {
+        opId: batch.opId,
+        baseSeq: batch.baseSeq,
+        ops: [...batch.ops],
+      };
     }
     if (current) merged.push(current);
     this.pending.splice(first, held.length, ...merged);
@@ -343,8 +381,14 @@ export class CompactDocument {
    * server answered them). Only before anything read the document: no graph,
    * no transaction, nothing pending. `send` hands them to the outbox again.
    */
-  restorePending(batches: readonly ClientBatch[], options: { readonly send?: boolean } = {}): void {
-    if (this.txn || this.pending.length > 0) throw new Error('CompactDocument.restorePending: document already in use');
+  restorePending(
+    batches: readonly ClientBatch[],
+    options: { readonly send?: boolean } = {},
+  ): void {
+    if (this.txn || this.pending.length > 0)
+      throw new Error(
+        'CompactDocument.restorePending: document already in use',
+      );
     if (batches.length === 0) return;
     this.pending = [...batches];
     this.rebuildOverlay();
@@ -352,7 +396,8 @@ export class CompactDocument {
     this.childrenOf.clear();
     this.pageMemo.clear();
     this.indexNodes();
-    if (options.send) for (const batch of this.pending) this.outbox?.send(batch);
+    if (options.send)
+      for (const batch of this.pending) this.outbox?.send(batch);
   }
 
   /**
@@ -361,8 +406,13 @@ export class CompactDocument {
    * anything read the document. Decodes every page first (a log entry may
    * touch any page).
    */
-  replayCommitted(entries: readonly { readonly seq: number; readonly batch: ClientBatch }[]): void {
-    if (this.txn || this.pending.length > 0) throw new Error('CompactDocument.replayCommitted: document already in use');
+  replayCommitted(
+    entries: readonly { readonly seq: number; readonly batch: ClientBatch }[],
+  ): void {
+    if (this.txn || this.pending.length > 0)
+      throw new Error(
+        'CompactDocument.replayCommitted: document already in use',
+      );
     if (entries.length === 0) return;
     this.snapshot?.loadAll();
     this.coldPageLookups.clear();
@@ -379,7 +429,8 @@ export class CompactDocument {
 
   /** Hand every pending batch to the outbox again (a reconnect). */
   resendPending(): void {
-    for (const batch of this.pending) if (!this.held.includes(batch)) this.outbox?.send(batch);
+    for (const batch of this.pending)
+      if (!this.held.includes(batch)) this.outbox?.send(batch);
   }
 
   /** Decode every page of a lazily opened snapshot. */
@@ -394,7 +445,10 @@ export class CompactDocument {
 
   /** The record exists (live or tombstoned). */
   exists(kind: EntityKind, id: string): boolean {
-    return this.overlay[kind].get(id)?.created === true || this.committed.exists(kind, id);
+    return (
+      this.overlay[kind].get(id)?.created === true ||
+      this.committed.exists(kind, id)
+    );
   }
 
   isLive(kind: EntityKind, id: string): boolean {
@@ -424,11 +478,21 @@ export class CompactDocument {
   cursor(kind: EntityKind, id: string): PropertyCursor {
     const overlay = this.overlay[kind].get(id);
     const record = this.committed.entities[kind].get(id);
-    return new PropertyCursor(record?.created != null && overlay?.created !== true ? record.props : null, overlay?.props ?? null, overlay?.created === true);
+    return new PropertyCursor(
+      record?.created != null && overlay?.created !== true
+        ? record.props
+        : null,
+      overlay?.props ?? null,
+      overlay?.created === true,
+    );
   }
 
   /** Every present property, committed keys first (insertion order). */
-  forEachProp(kind: EntityKind, id: string, fn: (key: string, value: JsonValue) => void): void {
+  forEachProp(
+    kind: EntityKind,
+    id: string,
+    fn: (key: string, value: JsonValue) => void,
+  ): void {
     const entity = this.overlay[kind].get(id);
     const record = this.committed.entities[kind].get(id);
     const committedLive = record?.created != null && entity?.created !== true;
@@ -459,7 +523,11 @@ export class CompactDocument {
   }
 
   /** The committed cell, for diffing what a server batch replaced. */
-  private committedCell(kind: EntityKind, id: string, key: string): Cell | undefined {
+  private committedCell(
+    kind: EntityKind,
+    id: string,
+    key: string,
+  ): Cell | undefined {
     return this.committed.entities[kind].get(id)?.props.get(key);
   }
 
@@ -587,7 +655,9 @@ export class CompactDocument {
     const stack = [id];
     const seen = new Set<string>([id]);
     while (stack.length > 0) {
-      for (const child of this.childrenOf.get(entityKey('node', stack.pop()!)) ?? []) {
+      for (const child of this.childrenOf.get(
+        entityKey('node', stack.pop()!),
+      ) ?? []) {
         if (seen.has(child)) continue;
         seen.add(child);
         out.push(child);
@@ -607,7 +677,8 @@ export class CompactDocument {
       if (seen.has(id)) continue;
       seen.add(id);
       out.push(id);
-      for (const child of this.childrenOf.get(entityKey('node', id)) ?? []) stack.push(child);
+      for (const child of this.childrenOf.get(entityKey('node', id)) ?? [])
+        stack.push(child);
     }
     return out;
   }
@@ -667,7 +738,8 @@ export class CompactDocument {
     // quadratic in its depth for no effect.
     if (this.pageMemo.size === 0) return;
     this.pageMemo.delete(id);
-    for (const descendant of this.rawDescendantIds(id)) this.pageMemo.delete(descendant);
+    for (const descendant of this.rawDescendantIds(id))
+      this.pageMemo.delete(descendant);
   }
 
   // --- Incarnations --------------------------------------------------------
@@ -675,7 +747,8 @@ export class CompactDocument {
   incarnationOf(kind: EntityKind, id: string): number {
     const key = entityKey(kind, id);
     let incarnation = this.incarnations.get(key);
-    if (incarnation === undefined) this.incarnations.set(key, (incarnation = ++this.nextIncarnation));
+    if (incarnation === undefined)
+      this.incarnations.set(key, (incarnation = ++this.nextIncarnation));
     return incarnation;
   }
 
@@ -720,7 +793,13 @@ export class CompactDocument {
       fn();
       return;
     }
-    const txn: OpenTransaction = { origin, ops: [], log: new Map(), text: new Set(), journal: [] };
+    const txn: OpenTransaction = {
+      origin,
+      ops: [],
+      log: new Map(),
+      text: new Set(),
+      journal: [],
+    };
     this.txn = txn;
     try {
       fn();
@@ -734,9 +813,14 @@ export class CompactDocument {
     return this.txn?.origin;
   }
 
-  create(kind: EntityKind, id: string, props: { readonly [key: string]: JsonValue }): void {
+  create(
+    kind: EntityKind,
+    id: string,
+    props: { readonly [key: string]: JsonValue },
+  ): void {
     const txn = this.requireTxn();
-    if (this.exists(kind, id)) throw new Error(`CompactDocument.create: ${kind} ${id} already exists`);
+    if (this.exists(kind, id))
+      throw new Error(`CompactDocument.create: ${kind} ${id} already exists`);
     const entry = this.logEntry(txn, kind, id);
     entry.created = true;
     const entity = this.overlayEntity(kind, id);
@@ -752,32 +836,54 @@ export class CompactDocument {
     if (kind === 'node') this.reindexNode(id);
   }
 
-  set(kind: EntityKind, id: string, key: string, value: JsonValue | undefined): void {
+  set(
+    kind: EntityKind,
+    id: string,
+    key: string,
+    value: JsonValue | undefined,
+  ): void {
     const txn = this.requireTxn();
     // Removing a key the record does not hold, and the transaction never
     // wrote, changes nothing (as deleting a missing Y.Map key).
-    if (value === undefined && this.get(kind, id, key) === undefined && !txn.log.get(entityKey(kind, id))?.keys.has(key))
+    if (
+      value === undefined &&
+      this.get(kind, id, key) === undefined &&
+      !txn.log.get(entityKey(kind, id))?.keys.has(key)
+    )
       return;
     const entry = this.logEntry(txn, kind, id);
     const previous = this.get(kind, id, key);
     if (!entry.keys.has(key)) entry.keys.set(key, previous);
     if (typeof value === 'object' || typeof previous === 'object') {
-      const fields = ((entry as { fields?: Map<string, Set<string>> }).fields ??= new Map());
+      const fields = ((
+        entry as { fields?: Map<string, Set<string>> }
+      ).fields ??= new Map());
       let set = fields.get(key);
       if (!set) fields.set(key, (set = new Set()));
       changedFields(previous, value, set);
     }
-    this.overlayEntity(kind, id).props.set(key, value === undefined ? DELETED : value);
+    this.overlayEntity(kind, id).props.set(
+      key,
+      value === undefined ? DELETED : value,
+    );
     txn.journal.push({ kind, id, key });
     if (key === SYS_TOMBSTONE) {
       if (value === true) {
         entry.removed = true;
         txn.ops.push({ op: 'tombstone', kind, id });
       } else {
-        txn.ops.push(value === undefined ? { op: 'set', kind, id, key, absent: true } : { op: 'set', kind, id, key, value });
+        txn.ops.push(
+          value === undefined
+            ? { op: 'set', kind, id, key, absent: true }
+            : { op: 'set', kind, id, key, value },
+        );
       }
     } else {
-      txn.ops.push(value === undefined ? { op: 'set', kind, id, key, absent: true } : { op: 'set', kind, id, key, value });
+      txn.ops.push(
+        value === undefined
+          ? { op: 'set', kind, id, key, absent: true }
+          : { op: 'set', kind, id, key, value },
+      );
     }
     if (kind === 'node' && key === SYS_PLACEMENT) this.reindexNode(id);
   }
@@ -816,11 +922,16 @@ export class CompactDocument {
   }
 
   private requireTxn(): OpenTransaction {
-    if (!this.txn) throw new Error('CompactDocument: write outside a transaction');
+    if (!this.txn)
+      throw new Error('CompactDocument: write outside a transaction');
     return this.txn;
   }
 
-  private logEntry(txn: OpenTransaction, kind: EntityKind, id: string): EntityChange {
+  private logEntry(
+    txn: OpenTransaction,
+    kind: EntityKind,
+    id: string,
+  ): EntityChange {
     const key = entityKey(kind, id);
     let entry = txn.log.get(key);
     if (!entry) {
@@ -844,7 +955,11 @@ export class CompactDocument {
 
   private overlayEntity(kind: EntityKind, id: string): OverlayEntity {
     let entity = this.overlay[kind].get(id);
-    if (!entity) this.overlay[kind].set(id, (entity = { created: false, props: new Map() }));
+    if (!entity)
+      this.overlay[kind].set(
+        id,
+        (entity = { created: false, props: new Map() }),
+      );
     return entity;
   }
 
@@ -859,23 +974,36 @@ export class CompactDocument {
     return pending ? [...committed, ...pending] : committed;
   }
 
-  private recordBodyUpdate(nodeId: string, update: Uint8Array, origin: unknown): void {
+  private recordBodyUpdate(
+    nodeId: string,
+    update: Uint8Array,
+    origin: unknown,
+  ): void {
     if (this.txn) this.text(nodeId, update);
     else this.openTransaction(origin, () => this.text(nodeId, update));
   }
 
   private commit(txn: OpenTransaction): void {
     if (txn.ops.length === 0) return;
-    const batch: ClientBatch = { opId: this.mintOpId(), baseSeq: this.committed.headSeq, ops: txn.ops };
+    const batch: ClientBatch = {
+      opId: this.mintOpId(),
+      baseSeq: this.committed.headSeq,
+      ops: txn.ops,
+    };
     this.pending.push(batch);
     const text = new Map<string, TextBodyEventEffect | null>();
-    for (const nodeId of txn.text) text.set(nodeId, this.bodies.takeEffect(nodeId));
+    for (const nodeId of txn.text)
+      text.set(nodeId, this.bodies.takeEffect(nodeId));
     const entities = new Map<string, EntityChange>();
     const transient = new Set<string>();
     for (const [key, entry] of txn.log) {
       // A record created and removed again inside the transaction never
       // existed outside it.
-      if (!entry.existedBefore && !this.isLive(entry.kind, entry.id) && entry.created) {
+      if (
+        !entry.existedBefore &&
+        !this.isLive(entry.kind, entry.id) &&
+        entry.created
+      ) {
         transient.add(key);
         continue;
       }
@@ -926,11 +1054,17 @@ export class CompactDocument {
     const rebuilt = new Set<string>();
     for (const op of batch.ops) if (op.op === 'text') rebuilt.add(op.id);
     for (const nodeId of rebuilt) this.bodies.takeEffect(nodeId);
-    this.reconcile({ local: false, origin: null }, batch.ops, 'value', () => {
-      this.pending.splice(at, 1);
-      this.rebuildOverlay();
-      for (const nodeId of rebuilt) this.bodies.invalidate(nodeId);
-    }, rebuilt);
+    this.reconcile(
+      { local: false, origin: null },
+      batch.ops,
+      'value',
+      () => {
+        this.pending.splice(at, 1);
+        this.rebuildOverlay();
+        for (const nodeId of rebuilt) this.bodies.invalidate(nodeId);
+      },
+      rebuilt,
+    );
     this.emitLedger({ kind: 'pending', batches: this.pending });
     return true;
   }
@@ -943,7 +1077,11 @@ export class CompactDocument {
       this.acknowledge(batch.opId, batch.seq);
       return;
     }
-    const clientBatch: ClientBatch = { opId: batch.opId, baseSeq: batch.seq - 1, ops: batch.ops };
+    const clientBatch: ClientBatch = {
+      opId: batch.opId,
+      baseSeq: batch.seq - 1,
+      ops: batch.ops,
+    };
     this.reconcile({ local: false, origin }, batch.ops, 'cell', () => {
       replayBatch(this.committed, clientBatch, batch.seq);
       this.committedChain = foldRevision(this.committedChain, batch.opId);
@@ -957,7 +1095,8 @@ export class CompactDocument {
   }
 
   private assertIdle(method: string): void {
-    if (this.txn) throw new Error(`CompactDocument.${method}() inside a transaction`);
+    if (this.txn)
+      throw new Error(`CompactDocument.${method}() inside a transaction`);
   }
 
   private rebuildOverlay(): void {
@@ -969,11 +1108,15 @@ export class CompactDocument {
           case 'create': {
             const entity = this.overlayEntity(op.kind, op.id);
             entity.created = true;
-            for (const key of Object.keys(op.props)) entity.props.set(key, op.props[key]!);
+            for (const key of Object.keys(op.props))
+              entity.props.set(key, op.props[key]!);
             break;
           }
           case 'set':
-            this.overlayEntity(op.kind, op.id).props.set(op.key, 'absent' in op ? DELETED : op.value);
+            this.overlayEntity(op.kind, op.id).props.set(
+              op.key,
+              'absent' in op ? DELETED : op.value,
+            );
             break;
           case 'tombstone':
             this.overlayEntity(op.kind, op.id).props.set(SYS_TOMBSTONE, true);
@@ -1048,7 +1191,9 @@ export class CompactDocument {
       if (op.op !== 'set' || mode !== 'cell') continue;
       const key = entityKey(op.kind, op.id);
       const slot = `${key}\u0001${op.key}`;
-      const previous = running.has(slot) ? running.get(slot) : this.get(op.kind, op.id, op.key);
+      const previous = running.has(slot)
+        ? running.get(slot)
+        : this.get(op.kind, op.id, op.key);
       const value = 'absent' in op ? undefined : op.value;
       running.set(slot, value);
       let fields = fieldsOf.get(key);
@@ -1085,7 +1230,8 @@ export class CompactDocument {
     const entities = new Map<string, EntityChange>();
     for (const [key, entry] of before) {
       const existed = this.exists(entry.kind, entry.id);
-      const live = existed && this.get(entry.kind, entry.id, SYS_TOMBSTONE) !== true;
+      const live =
+        existed && this.get(entry.kind, entry.id, SYS_TOMBSTONE) !== true;
       const change: EntityChange = {
         kind: entry.kind,
         id: entry.id,
@@ -1098,16 +1244,23 @@ export class CompactDocument {
         incarnationBefore: entry.incarnation,
       };
       const opFields = fieldsOf.get(key);
-      if (opFields) (change as { fields?: Map<string, Set<string>> }).fields = opFields;
+      if (opFields)
+        (change as { fields?: Map<string, Set<string>> }).fields = opFields;
       for (const [prop, value] of entry.values) {
         const now = this.get(entry.kind, entry.id, prop);
         const changed =
           mode === 'cell'
-            ? this.committedCell(entry.kind, entry.id, prop) !== entry.cells.get(prop) && !this.masked(entry.kind, entry.id, prop)
+            ? this.committedCell(entry.kind, entry.id, prop) !==
+                entry.cells.get(prop) &&
+              !this.masked(entry.kind, entry.id, prop)
             : !jsonEqual(value, now);
         // A server write that left a key absent still touched the record
         // (as a received Yjs update does), unless it only acknowledged ours.
-        if (changed && (mode === 'cell' || !(value === undefined && now === undefined))) change.keys.set(prop, value);
+        if (
+          changed &&
+          (mode === 'cell' || !(value === undefined && now === undefined))
+        )
+          change.keys.set(prop, value);
       }
       // A fresh incarnation outlives a deletion later in the same batch.
       // Legacy delete/restore pairs identify replacements only from live to live.
@@ -1125,7 +1278,12 @@ export class CompactDocument {
       if (entry.kind === 'node' && change.keys.has(SYS_PLACEMENT))
         this.reindexNode(entry.id);
       if (change.created && entry.kind === 'node') this.reindexNode(entry.id);
-      if (change.keys.size > 0 || change.created || entry.existed !== existed || text.has(entry.id))
+      if (
+        change.keys.size > 0 ||
+        change.created ||
+        entry.existed !== existed ||
+        text.has(entry.id)
+      )
         entities.set(key, change);
     }
     for (const nodeId of rebuiltBodies) {
@@ -1145,9 +1303,16 @@ export class CompactDocument {
       });
     }
     const textEffects = new Map<string, TextBodyEventEffect | null>();
-    for (const nodeId of text) textEffects.set(nodeId, this.bodies.takeEffect(nodeId));
+    for (const nodeId of text)
+      textEffects.set(nodeId, this.bodies.takeEffect(nodeId));
     if (entities.size === 0 && textEffects.size === 0) return;
-    this.publish({ provenance, entities, text: textEffects, rebuiltBodies, ops });
+    this.publish({
+      provenance,
+      entities,
+      text: textEffects,
+      rebuiltBodies,
+      ops,
+    });
   }
 
   private masked(kind: EntityKind, id: string, key: string): boolean {
@@ -1186,7 +1351,11 @@ export class PropertyCursor {
   private readonly overlay: ReadonlyMap<string, OverlayValue> | null;
   private readonly created: boolean;
 
-  constructor(committed: ReadonlyMap<string, Cell> | null, overlay: ReadonlyMap<string, OverlayValue> | null, created: boolean) {
+  constructor(
+    committed: ReadonlyMap<string, Cell> | null,
+    overlay: ReadonlyMap<string, OverlayValue> | null,
+    created: boolean,
+  ) {
     this.committed = committed;
     this.overlay = overlay;
     this.created = created;
@@ -1224,7 +1393,8 @@ export class PropertyCursor {
 
 const EMPTY_JOURNAL: readonly JournalEntry[] = [];
 
-const foldRevision = (chain: string, opId: string): string => sha256(`${chain}\u0000${opId}`);
+const foldRevision = (chain: string, opId: string): string =>
+  sha256(`${chain}\u0000${opId}`);
 const EMPTY_SET: ReadonlySet<string> = new Set();
 
 function emptyOverlay(): Record<EntityKind, Map<string, OverlayEntity>> {
@@ -1240,4 +1410,3 @@ function emptyOverlay(): Record<EntityKind, Map<string, OverlayEntity>> {
     program: new Map(),
   };
 }
-

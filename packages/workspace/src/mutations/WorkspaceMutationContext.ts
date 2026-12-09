@@ -19,7 +19,8 @@ interface WorkspaceMutationScope {
 
 /** @internal Action runners and atomic document reconciliation own the scope lifecycle. */
 export function createWorkspaceMutationContext(
-  doc: WorkspaceSceneView & Pick<WorkspaceDoc, 'tokenStore' | 'tokenThemeStore'>,
+  doc: WorkspaceSceneView &
+    Pick<WorkspaceDoc, 'tokenStore' | 'tokenThemeStore'>,
 ): WorkspaceMutationScope {
   const contextId = devTraceId('mutation-context');
   devTrace('mutation-context.created', () => ({

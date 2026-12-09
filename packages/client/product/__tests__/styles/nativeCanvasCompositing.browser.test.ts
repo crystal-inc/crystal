@@ -38,7 +38,9 @@ it('reveals the native renderer only while its canvas is active', () => {
       dispose();
     }
 
-    expect(getComputedStyle(document.body).backgroundColor).toBe(inactiveBackground);
+    expect(getComputedStyle(document.body).backgroundColor).toBe(
+      inactiveBackground,
+    );
     expect(host.setCanvasActive).toHaveBeenCalledWith(false);
   } finally {
     root.classList.toggle('dark', wasDark);

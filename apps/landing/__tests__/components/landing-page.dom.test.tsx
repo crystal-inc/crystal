@@ -22,16 +22,20 @@ describe('LandingPage', () => {
     vi.stubGlobal('umami', { track });
     const user = userEvent.setup();
     const { container } = render(<Page />);
-    expect(container.querySelector('#after-tour')?.getAttribute('data-section')).toBe('teamwork');
-    const product = screen.getByRole('img', { name: 'Crystal AI design editor canvas' });
+    expect(
+      container.querySelector('#after-tour')?.getAttribute('data-section'),
+    ).toBe('teamwork');
+    const product = screen.getByRole('img', {
+      name: 'Crystal AI design editor canvas',
+    });
     const editor = product.querySelector('iframe[data-editor-chrome]');
     expect(editor?.getAttribute('src')).toBe('/editor-embed.html');
     expect(editor?.hasAttribute('sandbox')).toBe(false);
     expect(editor?.hasAttribute('inert')).toBe(true);
     expect(editor?.getAttribute('aria-hidden')).toBe('true');
-    expect(container.querySelector('.hero-contact a')?.getAttribute('href')).toBe(
-      'mailto:hello@crystal.design',
-    );
+    expect(
+      container.querySelector('.hero-contact a')?.getAttribute('href'),
+    ).toBe('mailto:hello@crystal.design');
 
     const navigation = screen.getByRole('navigation', {
       name: 'Main navigation',

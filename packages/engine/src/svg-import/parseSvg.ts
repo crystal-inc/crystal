@@ -1,6 +1,12 @@
 import { parseSync, type INode } from 'svgson';
 import type { ParseSvgResult, ParseSvgOptions } from './types';
-import { resolveRootSize, buildRootFrame, parseViewBox, computeViewBoxTransform, parsePreserveAspectRatio } from './buildFrameNode';
+import {
+  resolveRootSize,
+  buildRootFrame,
+  parseViewBox,
+  computeViewBoxTransform,
+  parsePreserveAspectRatio,
+} from './buildFrameNode';
 import { walk, type WalkContext } from './walker';
 import { createSkipReport } from './skipReport';
 import { resolveStyle, toInheritedStyle } from './styleResolver';
@@ -26,11 +32,15 @@ export const MAX_SVG_NESTING_DEPTH = 512;
  * the check itself can never overflow.
  */
 function assertBoundedNestingDepth(root: INode): void {
-  const stack: Array<{ node: INode; depth: number }> = [{ node: root, depth: 1 }];
+  const stack: Array<{ node: INode; depth: number }> = [
+    { node: root, depth: 1 },
+  ];
   while (stack.length > 0) {
     const { node, depth } = stack.pop()!;
     if (depth > MAX_SVG_NESTING_DEPTH) {
-      throw new Error(`SVG nesting too deep (exceeds ${MAX_SVG_NESTING_DEPTH} levels)`);
+      throw new Error(
+        `SVG nesting too deep (exceeds ${MAX_SVG_NESTING_DEPTH} levels)`,
+      );
     }
     for (const child of node.children ?? []) {
       stack.push({ node: child, depth: depth + 1 });
@@ -38,7 +48,10 @@ function assertBoundedNestingDepth(root: INode): void {
   }
 }
 
-export async function parseSvg(svgString: string, options: ParseSvgOptions = {}): Promise<ParseSvgResult> {
+export async function parseSvg(
+  svgString: string,
+  options: ParseSvgOptions = {},
+): Promise<ParseSvgResult> {
   // svgson's parser throws a raw `TypeError` ("Cannot read properties of undefined
   // (reading 'children')") on malformed / incomplete markup — e.g. a tag truncated
   // mid-attribute. Wrap it so EVERY caller (web-import, drag-drop, clipboard) gets a
@@ -47,7 +60,9 @@ export async function parseSvg(svgString: string, options: ParseSvgOptions = {})
   try {
     ast = parseSync(svgString);
   } catch (cause) {
-    throw new Error('Could not parse SVG markup (malformed or unsupported)', { cause });
+    throw new Error('Could not parse SVG markup (malformed or unsupported)', {
+      cause,
+    });
   }
   if (ast.name !== 'svg') {
     throw new Error(`Expected root <svg> element, got <${ast.name}>`);
@@ -61,8 +76,11 @@ export async function parseSvg(svgString: string, options: ParseSvgOptions = {})
   // positive on both axes, otherwise the SVG's intrinsic width/height/viewBox.
   const intrinsic = resolveRootSize(ast.attributes);
   const override = options.size;
-  const useOverride = override !== undefined && override.width > 0 && override.height > 0;
-  const size = useOverride ? { width: override.width, height: override.height } : intrinsic;
+  const useOverride =
+    override !== undefined && override.width > 0 && override.height > 0;
+  const size = useOverride
+    ? { width: override.width, height: override.height }
+    : intrinsic;
   const root = buildRootFrame(size);
 
   // Map viewBox coordinates → frame coordinates. When `width`/`height` differ

@@ -98,6 +98,4 @@ describe('buildInsertRequest', () => {
     expect(request.window.printed).toBe(print(doc));
     expect(request.window.includedIds.has('library-card')).toBe(true);
   });
-
-
 });

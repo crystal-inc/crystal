@@ -171,10 +171,7 @@ afterEach(async () => {
 
 /** A main-thread renderer that renders through `render` and counts its copies. */
 function fallbackRenderer(
-  render: (request: {
-    pageId: string;
-    background: string;
-  }) => Promise<{
+  render: (request: { pageId: string; background: string }) => Promise<{
     bytes: Uint8Array;
     mimeType: 'image/jpeg';
     incomplete?: boolean;
@@ -248,7 +245,9 @@ describe('localPagePreviewBaker', () => {
     ]);
     const [init] = worker.of('init');
     expect(init!.snapshot.workspaceId).toBe('w1');
-    expect(post).toHaveBeenCalledWith(init, { transfer: [init!.wasm, init!.snapshot.update.buffer] });
+    expect(post).toHaveBeenCalledWith(init, {
+      transfer: [init!.wasm, init!.snapshot.update.buffer],
+    });
     const [bake] = worker.of('bake');
     expect(bake!.pageIds).toEqual([pageA, pageB]);
     // An incomplete record is rendered again: it is sent with no fingerprint.
@@ -673,26 +672,29 @@ describe('localPagePreviewBaker', () => {
     await baker.stop();
   });
 
-  it.each([true, false])('retains only existing pages after deletion (worker WebGL2 %s)', async (webgl2) => {
-    const worker = new FakeWorker();
-    const { repository, retained } = memoryRepository([
-      record(pageA, 'fp-a'),
-      record(pageB, 'fp-b'),
-    ]);
-    const baker = localPagePreviewBaker({
-      doc,
-      ref: REF,
-      repository,
-      createWorker: () => worker,
-      resources: resources(),
-    });
-    await start(worker, webgl2);
-    retained.length = 0;
-    doc.removePage(pageB);
-    await settle();
-    expect(retained).toEqual([[pageA]]);
-    await baker.stop();
-  });
+  it.each([true, false])(
+    'retains only existing pages after deletion (worker WebGL2 %s)',
+    async (webgl2) => {
+      const worker = new FakeWorker();
+      const { repository, retained } = memoryRepository([
+        record(pageA, 'fp-a'),
+        record(pageB, 'fp-b'),
+      ]);
+      const baker = localPagePreviewBaker({
+        doc,
+        ref: REF,
+        repository,
+        createWorker: () => worker,
+        resources: resources(),
+      });
+      await start(worker, webgl2);
+      retained.length = 0;
+      doc.removePage(pageB);
+      await settle();
+      expect(retained).toEqual([[pageA]]);
+      await baker.stop();
+    },
+  );
 
   it('ignores a baked reply for a deleted page', async () => {
     const worker = new FakeWorker();
