@@ -15,6 +15,7 @@ import { LogsTab } from "./tabs/logs/LogsTab";
 import { useLogsTab } from "./tabs/logs/useLogsTab";
 import { AutocompleteTab } from "./tabs/autocomplete/AutocompleteTab";
 import { OnboardingTab } from "./tabs/onboarding/OnboardingTab";
+import { TourTab } from "./tabs/tour/TourTab";
 
 import type { WorkspaceCatalogService } from "@/composition";
 
@@ -122,6 +123,14 @@ export function EditorDevtools({
         hidden={activeTab !== "onboarding"}
       >
         {activeTab === "onboarding" ? <OnboardingTab /> : null}
+      </div>
+      <div
+        role="tabpanel"
+        id={editorDevtoolsPanelId("tour")}
+        aria-labelledby={editorDevtoolsTabId("tour")}
+        hidden={activeTab !== "tour"}
+      >
+        {activeTab === "tour" ? <TourTab /> : null}
       </div>
     </div>
   );
