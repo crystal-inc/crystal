@@ -145,7 +145,7 @@ export interface RenderCoreModule {
   _register_asset: (id: number, ptr: number, len: number) => void;
   // Image preparation handed to a worker (`image-preparation/`): the rest of
   // that ABI is typed by `ImagePreparationModule`.
-  _raster_prep_finish_here?: () => void;
+  _raster_prep_finish_here: () => void;
   // Off-thread-decode twin (the perf fix): raw RGBA8888 pixels (w·h·4 bytes,
   // UNPREMULTIPLIED, row-major) decoded in TS off the render thread — render-core
   // wraps them with NO `from_encoded` decode (`decodeUs` ≈ 0). Same channel id space.
@@ -830,14 +830,12 @@ export async function loadRenderCore(
   // The canvas's images are decoded and resampled on a worker running this
   // module's own preparation code, so its main thread does neither while the
   // worker lives.
-  const imagePreparation =
-    options.imagePreparationWorker &&
-    typeof module._raster_prep_finish_here === 'function'
-      ? startImagePreparation(
-          module as unknown as ImagePreparationModule,
-          options.imagePreparationWorker,
-        )
-      : null;
+  const imagePreparation = options.imagePreparationWorker
+    ? startImagePreparation(
+        module as unknown as ImagePreparationModule,
+        options.imagePreparationWorker,
+      )
+    : null;
 
   /**
    * GPU timing over the live context (T5). Created disabled unless this TAB
@@ -1064,7 +1062,7 @@ export async function loadRenderCore(
       return imagePreparation?.active ?? false;
     },
     ...(imagePreparation && {
-      finishImagePreparation: () => module._raster_prep_finish_here!(),
+      finishImagePreparation: () => module._raster_prep_finish_here(),
     }),
     nodeExportGeometry: (id, scale, contentsOnly) => {
       const ptr = module._node_export_geometry(id, scale, contentsOnly ? 1 : 0);

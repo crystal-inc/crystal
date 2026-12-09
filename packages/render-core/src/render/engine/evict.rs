@@ -481,9 +481,8 @@ impl RenderState {
         self.image_hold.is_holding()
     }
 
-    /// TEST PROBE: run the VRAM tier that shrinks on-screen image textures held
-    /// above their current target, as if every byte were needed. Returns how
-    /// many textures were shrunk.
+    /// TEST PROBE: run the VRAM tier that drops unused image details, as if
+    /// every byte were needed. Returns how many were dropped.
     pub fn shrink_oversized_images_for_test(&mut self) -> u32 {
         let mut report = EvictionReport::default();
         shrink_oversized_images(self, usize::MAX, &mut report);
@@ -491,29 +490,17 @@ impl RenderState {
     }
 }
 
-/// (3b) Shrink on-screen image textures held above their current target (not
-/// yet replaced at it), largest surplus first, until `need` is freed. Each
-/// shrink changes the pixels its users sampled, so their cached tiles and
-/// snapshots are invalidated exactly as for any other upload. Image details
-/// a zoom-out left unused go first (`drop_unused_details`).
+/// (3b) Drop image details (`render::images::detail`) of images whose whole
+/// texture is no longer held below its footprint: they draw it at about its
+/// own size, never enlarged, so no draw reads the detail. A detail stays
+/// through a zoom-out, so a zoom back in finds it, until memory is needed.
+/// Largest first. No pixels change. (A whole texture is always replaced at
+/// its target once a zoom settles, so none is held above it to shrink.)
 fn shrink_oversized_images(
     state: &mut RenderState,
     need: usize,
     report: &mut EvictionReport,
 ) -> usize {
-    let freed = drop_unused_details(state, need, report);
-    if freed >= need {
-        return freed;
-    }
-    freed + shrink_oversized_textures(state, need - freed, report)
-}
-
-/// Drop image details (`render::images::detail`) of images whose whole
-/// texture is no longer held below its footprint: they draw it at about its
-/// own size, never enlarged, so no draw reads the detail. Like a texture kept
-/// above its target, a detail stays through a zoom-out, so a zoom back in
-/// finds it, until memory is needed. Largest first. No pixels change.
-fn drop_unused_details(state: &mut RenderState, need: usize, report: &mut EvictionReport) -> usize {
     let cap = crate::render::images::MAX_IMAGE_UPLOAD_PX;
     let mut unused: Vec<(u32, usize)> = state
         .assets
@@ -540,51 +527,6 @@ fn drop_unused_details(state: &mut RenderState, need: usize, report: &mut Evicti
             report.oversized_images += 1;
             crate::metrics::bump_evictions();
         }
-    }
-    freed
-}
-
-fn shrink_oversized_textures(
-    state: &mut RenderState,
-    need: usize,
-    report: &mut EvictionReport,
-) -> usize {
-    let mut oversized: Vec<(u32, usize)> = state
-        .assets
-        .iter()
-        .filter(|(_, e)| {
-            e.gpu_texture.is_some()
-                && e.target_px != (0, 0)
-                && (e.upload_px.0.max(0) as u32 > e.target_px.0
-                    || e.upload_px.1.max(0) as u32 > e.target_px.1)
-        })
-        .map(|(id, e)| {
-            let held = (e.upload_px.0.max(0) as usize) * (e.upload_px.1.max(0) as usize);
-            let wanted = (e.target_px.0 as usize) * (e.target_px.1 as usize);
-            (*id, held.saturating_sub(wanted))
-        })
-        .collect();
-    oversized.sort_by_key(|&(id, surplus)| (std::cmp::Reverse(surplus), id));
-    let mut freed = 0;
-    let mut shrunk = Vec::new();
-    for (id, _) in oversized {
-        if freed >= need {
-            break;
-        }
-        super::resource_needs::release_text_image_paints(state, id);
-        let RenderState { assets, ctx, .. } = &mut *state;
-        let Some(entry) = assets.get_mut(&id) else {
-            continue;
-        };
-        if let Some(bytes) = super::raster::shrink_to_target(entry, ctx) {
-            freed += bytes;
-            report.oversized_images += 1;
-            crate::metrics::bump_evictions();
-            shrunk.push(id);
-        }
-    }
-    for id in shrunk {
-        super::resource_needs::invalidate_resource_users(state, id);
     }
     freed
 }

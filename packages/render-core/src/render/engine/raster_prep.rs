@@ -188,18 +188,6 @@ fn prepare(
     (mipped, made)
 }
 
-/// Resample a CPU raster to `(target_w, target_h)`. `None` when the target is
-/// the source size (upload the source as is) or the scale fails.
-pub(super) fn resize(src: &Image, target_w: u32, target_h: u32) -> Option<Image> {
-    if target_w == 0 || target_h == 0 {
-        return None;
-    }
-    if src.width() as u32 == target_w && src.height() as u32 == target_h {
-        return None;
-    }
-    downsample(src, (target_w, target_h))
-}
-
 /// Bring `src` to `target` the way every image the canvas or an export shows is
 /// brought down: each output pixel is the area average of the source pixels it
 /// covers, as a photo looks when it is simply seen smaller (`downsample_from`).
@@ -1007,7 +995,7 @@ mod tests {
         }
         let stripes = surface.image_snapshot();
 
-        let small = resize(&stripes, 64, 64).expect("resampled");
+        let small = downsample(&stripes, (64, 64)).expect("resampled");
         assert_eq!((small.width(), small.height()), (64, 64));
         for (i, px) in pixels(&small).chunks(4).enumerate() {
             let tone = px[0].max(px[1]).max(px[2]);

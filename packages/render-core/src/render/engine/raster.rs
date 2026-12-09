@@ -53,16 +53,6 @@ pub(super) fn upload_raster(
     (Some(raster.clone()), false)
 }
 
-/// Resize a CPU raster to `(target_w, target_h)` device pixels (8e.2
-/// footprint-downscale). Returns `None` (so the caller falls back to uploading
-/// the source as-is) when the target equals the source size OR the scale fails.
-/// `make_scaled` retains the raster (CPU) domain, so the result is still a
-/// non-texture image suitable for `upload_raster`. Linear sampling keeps the
-/// downscaled texture clean before any mip chain is attached on upload.
-fn resize_raster(src: &Image, target_w: u32, target_h: u32) -> Option<Image> {
-    super::raster_prep::resize(src, target_w, target_h)
-}
-
 /// The stepped upload size this frame's `footprint` asks of a `native` source
 /// (8e.2): ≈ the displayed footprint, never above native; an atlas keeps the
 /// full source. `None` for a degenerate source.
@@ -93,55 +83,6 @@ pub(super) fn upload_shape(
     let size = upload_target(footprint, native_w, native_h)?;
     let mips = !footprint.atlas && footprint.wants_mipmaps(native_w as f32, native_h as f32);
     Some((size, mips))
-}
-
-/// Replace a resident texture LARGER than the asset's current target with one
-/// at the target, when VRAM is short. A zoom-out keeps the larger texture
-/// (`resident_texture_serves`); this is where the bytes it holds come back.
-/// Returns the estimated bytes freed, `None` when the texture already fits or
-/// has no CPU source to resample from.
-pub(super) fn shrink_to_target(
-    entry: &mut AssetEntry,
-    ctx: &mut gpu::DirectContext,
-) -> Option<usize> {
-    let (target_w, target_h) = entry.target_px;
-    let (upload_w, upload_h) = (
-        entry.upload_px.0.max(0) as u32,
-        entry.upload_px.1.max(0) as u32,
-    );
-    if entry.gpu_texture.is_none()
-        || target_w == 0
-        || target_h == 0
-        || (upload_w <= target_w && upload_h <= target_h)
-    {
-        return None;
-    }
-    let src = entry.cpu_source.clone()?;
-    let resized = resize_raster(&src, target_w, target_h);
-    let upload_src = resized.as_ref().unwrap_or(&src);
-    // The smaller texture still draws the footprint it was sized for, and a
-    // second, smaller footprint is exactly why it had a mip chain.
-    let (texture, mipped) = upload_raster(upload_src, ctx, entry.mipmapped);
-    let texture = texture?;
-    let bytes = |w: u32, h: u32, mip: bool| {
-        let px = (w as usize) * (h as usize) * 4;
-        if mip {
-            px + px / 3
-        } else {
-            px
-        }
-    };
-    let before = bytes(upload_w, upload_h, entry.mipmapped);
-    let after = bytes(
-        upload_src.width() as u32,
-        upload_src.height() as u32,
-        mipped,
-    );
-    entry.upload_px = (upload_src.width(), upload_src.height());
-    entry.gpu_texture = Some(texture);
-    entry.mipmapped = mipped;
-    crate::metrics::bump_image_uploads(after as u64);
-    Some(before.saturating_sub(after))
 }
 
 /// Ensure an asset's GPU texture is resident at the SIZE + mip mode this frame's

@@ -160,9 +160,9 @@ uploads it within the same budget and repaints the image's tiles. Its size is
 bounded by the tiles on screen and in the interest ring, not by the photo, so
 sharpness has no zoom ceiling. A draw uses the detail only when it covers the
 whole visible part at about the resolution needed, so each pixel has one
-source. A detail stays through a zoom-out, so a zoom back in finds it; the
-eviction tier that shrinks oversized image textures drops unused details
-first, and a cold image loses both.
+source. A detail stays through a zoom-out, so a zoom back in finds it, until
+VRAM is short: then unused details are dropped first, and a cold image loses
+both.
 
 The preparation pool decodes and resamples off the render thread on both
 hosts. Native runs up to four threads. The wasm build has no threads, so the
