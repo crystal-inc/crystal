@@ -9,7 +9,7 @@ import {
   MAX_IMAGE_SIDE,
 } from '@/shared/images/imageConversionRules';
 import { sniffRasterFormat } from '@repo/shared';
-import { HEIC_BYTES } from './_imageBytes';
+import { HEIC_BYTES, pngHeader } from './_imageBytes';
 
 /** A picture drawn in the browser and encoded as `type`. */
 async function drawn(
@@ -160,6 +160,15 @@ describe('convertImage in a real browser', () => {
       width: MAX_IMAGE_SIDE,
       height: 1,
     });
+  });
+
+  it('refuses, before decoding, an image declaring more than it decodes', async () => {
+    // 30000 × 30000 is 900 MP: the header alone, nothing to decode.
+    const failure = await convertImage(pngHeader(30_000, 30_000), {
+      keep: DOCUMENT_IMAGE_FORMATS,
+    }).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(ImageConversionError);
+    expect(failure).toMatchObject({ kind: 'too-large' });
   });
 
   it('rejects an image this browser cannot decode', async () => {

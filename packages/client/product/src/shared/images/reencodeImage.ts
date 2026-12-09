@@ -1,5 +1,7 @@
+import { rasterHeaderSize } from '@repo/shared';
 import {
   JPEG_QUALITY,
+  MAX_DECODE_PIXELS,
   encodedMimeType,
   fitImageWithinLimits,
   hasTranslucentPixel,
@@ -15,10 +17,14 @@ export type ReencodedImage =
     }
   /**
    * `undecodable`: this browser cannot read the bytes (HEIC in Chromium, a
-   * file that is not an image). `unencodable`: it read them but could not
-   * write a PNG or JPEG.
+   * file that is not an image). `too-large`: the header declares more than
+   * `MAX_DECODE_PIXELS`. `unencodable`: it read them but could not write a
+   * PNG or JPEG.
    */
-  | { readonly ok: false; readonly problem: 'undecodable' | 'unencodable' };
+  | {
+      readonly ok: false;
+      readonly problem: 'undecodable' | 'too-large' | 'unencodable';
+    };
 
 /** Rows of about this many pixels are read at a time while looking for alpha. */
 const ALPHA_SCAN_PIXELS = 1 << 20;
@@ -35,11 +41,24 @@ export async function reencodeImage(
 ): Promise<ReencodedImage> {
   if (typeof createImageBitmap !== 'function')
     return { ok: false, problem: 'undecodable' };
+  // A size the header declares is checked before decoding, and a picture
+  // over the limits is decoded straight to the size it is encoded at.
+  const declared = rasterHeaderSize(bytes);
+  if (declared && declared.width * declared.height > MAX_DECODE_PIXELS)
+    return { ok: false, problem: 'too-large' };
+  const fitted = declared && fitImageWithinLimits(declared);
   let bitmap: ImageBitmap;
   try {
     bitmap = await createImageBitmap(new Blob([bytes]), {
       imageOrientation: 'from-image',
       premultiplyAlpha: 'none',
+      ...(fitted && fitted !== declared
+        ? {
+            resizeWidth: fitted.width,
+            resizeHeight: fitted.height,
+            resizeQuality: 'high' as const,
+          }
+        : {}),
     });
   } catch {
     return { ok: false, problem: 'undecodable' };

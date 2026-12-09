@@ -23,12 +23,15 @@ export interface ConvertedImage {
 export type ImageConversionFailure =
   /** This browser cannot read the image (HEIC in Chromium, not an image at all). */
   | 'unsupported-format'
+  /** The image declares more pixels than the converter decodes. */
+  | 'too-large'
   /** The image was read but could not be written as a PNG or JPEG. */
   | 'conversion-failed';
 
 const USER_MESSAGES: Readonly<Record<ImageConversionFailure, string>> = {
   'unsupported-format':
     "This image format isn't supported here. Try a PNG, JPEG, GIF or WebP.",
+  'too-large': 'This image is too large. Try one under 512 megapixels.',
   'conversion-failed': "This image couldn't be prepared. Try another file.",
 };
 
@@ -93,7 +96,9 @@ export async function convertImage(
     throw new ImageConversionError(
       result.problem === 'undecodable'
         ? 'unsupported-format'
-        : 'conversion-failed',
+        : result.problem === 'too-large'
+          ? 'too-large'
+          : 'conversion-failed',
     );
   return {
     bytes: result.bytes,
