@@ -155,7 +155,7 @@ mod experiment {
 
     fn blob(root: &Path, input: &Blob) -> Result<Vec<u8>, String> {
         let bytes = fs::read(root.join(&input.path)).map_err(|e| e.to_string())?;
-        let hash = format!("{:x}", Sha256::digest(&bytes));
+        let hash = hex::encode(Sha256::digest(&bytes));
         if hash != input.sha256 {
             return Err(format!("fixture hash mismatch: {}", input.path));
         }
@@ -346,7 +346,7 @@ mod experiment {
         let mut policy = control(&m)?;
         let initial_caps = policy.caps(&areas(&m.steps[0]))?;
         emit(
-            json!({"event":"configuration", "manifest_sha256":format!("{:x}", Sha256::digest(&raw)),
+            json!({"event":"configuration", "manifest_sha256":hex::encode(Sha256::digest(&raw)),
             "source_revision":m.source_revision, "linked_renderer_build_id":render_core::renderer_build_id(),
             "declared_build_profile":m.build_profile, "declared_device":m.device, "dpr":m.dpr,
             "case":m.case, "control":m.control, "baseline_id":m.baseline_id, "acceptance":m.acceptance,
@@ -477,7 +477,7 @@ mod experiment {
                     return Err(format!("output {index} final offscreen pixels differ from qualified baseline"));
                 }
                 emit(json!({"event":"final_offscreen_scene","output":index,"pass":true,
-                    "rgba_sha256":format!("{:x}",Sha256::digest(&rgba)),
+                    "rgba_sha256":hex::encode(Sha256::digest(&rgba)),
                     "applied_generation":applied.scene_generation,"cycles_before":before,"cycles_after":after,
                     "freshness":"no subsequent inputs; fresh accepted Full offscreen cycle plus canonical pixel comparison",
                     "input_causal_receipt":null,"display_correctness":null}));

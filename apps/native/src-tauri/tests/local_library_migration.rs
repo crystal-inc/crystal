@@ -66,10 +66,7 @@ fn publication_requires_real_receipts_and_then_allows_normal_reopen() {
         .unwrap();
     let complete = || json!({"handleId":target.handle_id,"operation":"migration_complete","sourceId":source,"revision":revision});
     assert!(state.execute("main", complete(), vec![]).is_err());
-    let operation = format!(
-        "migration-{:x}",
-        Sha256::digest(serde_json::to_vec(&[&source, "catalog", &doc_revision]).unwrap())
-    );
+    let operation = format!("migration-{}", hex::encode(Sha256::digest(serde_json::to_vec(&[&source, "catalog", &doc_revision]).unwrap())));
     let reply=state.execute("main",json!({"handleId":target.handle_id,"operation":"append","streamId":"catalog","operationId":operation}),vec![0,0]).unwrap();
     let sequence = decode_frame(&reply).unwrap().0["receipt"]["sequence"]
         .as_str()

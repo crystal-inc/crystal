@@ -947,6 +947,7 @@ dependencies = [
  "eventsource-stream",
  "flate2",
  "futures-util",
+ "hex",
  "libc",
  "liblzma",
  "minidumper",
@@ -4179,6 +4180,7 @@ name = "render-core"
 version = "0.1.0"
 dependencies = [
  "block2",
+ "hex",
  "imagesize",
  "krilla",
  "objc2",

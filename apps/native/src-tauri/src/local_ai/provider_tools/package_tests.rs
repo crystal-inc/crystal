@@ -50,8 +50,8 @@ pub(super) fn package_version(version: &str, omit: Option<&str>) -> (Artifact, V
     }
     let bytes = archive.into_inner().unwrap().finish().unwrap();
     artifact.download_bytes = bytes.len() as u64;
-    artifact.download_sha256 = format!("{:x}", Sha256::digest(&bytes));
-    artifact.executable_sha256 = Some(format!("{:x}", Sha256::digest(&cli)));
+    artifact.download_sha256 = hex::encode(Sha256::digest(&bytes));
+    artifact.executable_sha256 = Some(hex::encode(Sha256::digest(&cli)));
     artifact.installed_bytes = Some(cli.len() as u64);
     (artifact, bytes)
 }

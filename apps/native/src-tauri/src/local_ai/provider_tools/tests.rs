@@ -23,10 +23,10 @@ fn fixture() -> (tempfile::TempDir, Artifact, Vec<u8>) {
         version: "fixture".into(),
         architecture: "test".into(),
         url: String::new(),
-        download_sha256: format!("{:x}", Sha256::digest(&bytes)),
+        download_sha256: hex::encode(Sha256::digest(&bytes)),
         download_bytes: bytes.len() as u64,
         executable_name: "codex-fixture".into(),
-        executable_sha256: Some(format!("{:x}", Sha256::digest(executable))),
+        executable_sha256: Some(hex::encode(Sha256::digest(executable))),
         installed_bytes: Some(executable.len() as u64),
     };
     (root, artifact, bytes)
@@ -42,8 +42,8 @@ fn codex_version_fixture(mut artifact: Artifact, version: &str) -> (Artifact, Ve
     tar.append_data(&mut header, &artifact.executable_name, &script[..])
         .unwrap();
     let bytes = tar.into_inner().unwrap().finish().unwrap();
-    artifact.download_sha256 = format!("{:x}", Sha256::digest(&bytes));
-    artifact.executable_sha256 = Some(format!("{:x}", Sha256::digest(&script)));
+    artifact.download_sha256 = hex::encode(Sha256::digest(&bytes));
+    artifact.executable_sha256 = Some(hex::encode(Sha256::digest(&script)));
     artifact.download_bytes = bytes.len() as u64;
     artifact.installed_bytes = Some(script.len() as u64);
     (artifact, bytes)
@@ -54,7 +54,7 @@ pub(super) fn raw_claude_fixture(bytes: &[u8]) -> Artifact {
     artifact.architecture = "test".into();
     artifact.download_bytes = bytes.len() as u64;
     artifact.installed_bytes = Some(bytes.len() as u64);
-    artifact.download_sha256 = format!("{:x}", Sha256::digest(bytes));
+    artifact.download_sha256 = hex::encode(Sha256::digest(bytes));
     artifact.executable_sha256 = Some(artifact.download_sha256.clone());
     artifact
 }
@@ -248,7 +248,7 @@ fn failed_downloads_and_admission_never_activate_an_executable() {
                 .unwrap();
             let bytes = archive.into_inner().unwrap().finish().unwrap();
             artifact.download_bytes = bytes.len() as u64;
-            artifact.download_sha256 = format!("{:x}", Sha256::digest(&bytes));
+            artifact.download_sha256 = hex::encode(Sha256::digest(&bytes));
             bytes
         } else {
             bytes

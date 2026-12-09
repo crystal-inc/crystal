@@ -112,7 +112,7 @@ pub(crate) fn verify_manifest(root: &Path) -> Result<(), String> {
         if !fs::symlink_metadata(&file).map_err(|_| "LOCAL_AI_ARTIFACT_MISSING")?.file_type().is_file() {
             return Err("LOCAL_AI_ARTIFACT_INVALID".into());
         }
-        let actual = format!("sha256:{:x}", Sha256::digest(fs::read(file).map_err(|_| "LOCAL_AI_ARTIFACT_MISSING")?));
+        let actual = format!("sha256:{}", hex::encode(Sha256::digest(fs::read(file).map_err(|_| "LOCAL_AI_ARTIFACT_MISSING")?)));
         if actual != *expected { return Err("LOCAL_AI_ARTIFACT_TAMPERED".into()); }
     }
     let mut stack = vec![root.to_path_buf()];
@@ -696,7 +696,7 @@ mod tests {
         fs::write(root.join("mcp-shim.mjs"), "").unwrap();
         fs::write(root.join("assets/phosphor-glyphs.json"), "{}").unwrap();
         let assets: HashMap<_, _> = ["executor.mjs", "mcp-shim.mjs", "assets/phosphor-glyphs.json"].into_iter().map(|name| {
-            (name, format!("sha256:{:x}", Sha256::digest(fs::read(root.join(name)).unwrap())))
+            (name, format!("sha256:{}", hex::encode(Sha256::digest(fs::read(root.join(name)).unwrap()))))
         }).collect();
         fs::write(root.join("manifest.json"), serde_json::to_vec(&json!({
             "protocolVersion": 1,
@@ -718,7 +718,7 @@ mod tests {
         fs::write(root.join("executor.mjs"), "").unwrap();
         fs::write(root.join("mcp-shim.mjs"), "").unwrap();
         let assets: HashMap<_, _> = ["executor.mjs", "mcp-shim.mjs"].into_iter().map(|name| {
-            (name, format!("sha256:{:x}", Sha256::digest(fs::read(root.join(name)).unwrap())))
+            (name, format!("sha256:{}", hex::encode(Sha256::digest(fs::read(root.join(name)).unwrap()))))
         }).collect();
         let manifest = |assets: &HashMap<&str, String>| serde_json::to_vec(&json!({
             "protocolVersion": 1,
@@ -743,7 +743,7 @@ mod tests {
         fs::write(root.join("bin/node"), "#!/bin/sh\nexec /bin/cat\n").unwrap();
         fs::set_permissions(root.join("bin/node"), fs::Permissions::from_mode(0o700)).unwrap();
         let assets: HashMap<_, _> = ["bin/node", "executor.mjs", "mcp-shim.mjs"].into_iter().map(|name| {
-            (name, format!("sha256:{:x}", Sha256::digest(fs::read(root.join(name)).unwrap())))
+            (name, format!("sha256:{}", hex::encode(Sha256::digest(fs::read(root.join(name)).unwrap()))))
         }).collect();
         fs::write(root.join("manifest.json"), serde_json::to_vec(&json!({
             "protocolVersion": 1,
@@ -807,7 +807,7 @@ mod tests {
         )).unwrap();
         fs::set_permissions(root.join("bin/node"), fs::Permissions::from_mode(0o700)).unwrap();
         let assets: HashMap<_, _> = ["bin/node", "executor.mjs", "mcp-shim.mjs"].into_iter().map(|name| {
-            (name, format!("sha256:{:x}", Sha256::digest(fs::read(root.join(name)).unwrap())))
+            (name, format!("sha256:{}", hex::encode(Sha256::digest(fs::read(root.join(name)).unwrap()))))
         }).collect();
         fs::write(root.join("manifest.json"), serde_json::to_vec(&json!({
             "protocolVersion": 1,
@@ -833,7 +833,7 @@ mod tests {
         fs::write(root.join("bin/node"), script).unwrap();
         fs::set_permissions(root.join("bin/node"), fs::Permissions::from_mode(0o700)).unwrap();
         let assets: HashMap<_, _> = ["bin/node", "executor.mjs", "mcp-shim.mjs"].into_iter().map(|name| {
-            (name, format!("sha256:{:x}", Sha256::digest(fs::read(root.join(name)).unwrap())))
+            (name, format!("sha256:{}", hex::encode(Sha256::digest(fs::read(root.join(name)).unwrap()))))
         }).collect();
         fs::write(root.join("manifest.json"), serde_json::to_vec(&json!({
             "protocolVersion": 1,
