@@ -119,6 +119,60 @@ describe('native lifecycle', () => {
     ).toBe(true);
   });
 
+  it('builds the fixed dev account app ad hoc, without Apple signing or a private server checkout', async () => {
+    const steps: NativeProcessStep[] = [];
+    const directories: string[] = [];
+    await runNativeLifecycle('dev', {
+      repoRoot: '/workspace/crystal',
+      credentialSigning: () => {
+        throw new Error('no provisioning profile on this Mac');
+      },
+      readFile: readNativeFile,
+      env: { ...devStackEnv(devStack(0)), VITE_DEV_ACCOUNT: 'true' },
+      worktreeLabel: () => 'dev-account',
+      waitForDevServer: async () => {},
+      tmpDirectory: '/tmp',
+      uniqueId: () => 'test-dev-account-install',
+      exists: () => false,
+      remove: (path) => directories.push(`remove ${path}`),
+      makeDirectory: (path) => directories.push(path),
+      writeFile: () => {},
+      copy: () => {},
+      rename: () => {},
+      run: async (step) => {
+        steps.push(step);
+      },
+    });
+    const build = steps.find(
+      (step) => step.command === 'cargo' && step.args.includes('build'),
+    );
+    expect(build!.args).toEqual(
+      expect.arrayContaining(['--features', 'dev-account']),
+    );
+    expect(steps.some((step) => step.args.includes('build:local-ai'))).toBe(
+      false,
+    );
+    // An empty helper folder, even after a build that bundled the helper.
+    const localAi = '/workspace/crystal/apps/native/src-tauri/resources/local-ai';
+    expect(directories.indexOf(`remove ${localAi}`)).toBeGreaterThanOrEqual(0);
+    expect(directories.indexOf(`remove ${localAi}`)).toBeLessThan(
+      directories.indexOf(localAi),
+    );
+    const signApp = steps.find(
+      (step) =>
+        step.args.at(-1)?.endsWith('.app') && step.args.includes('--sign'),
+    );
+    expect(signApp!.args).toEqual([
+      '--force',
+      '--sign',
+      '-',
+      signApp!.args.at(-1),
+    ]);
+    expect(steps.some((step) => step.args.includes('provision-profile'))).toBe(
+      false,
+    );
+  });
+
   it('loads the live Vite frontend inside the signed dev-stack slot app', async () => {
     const steps: NativeProcessStep[] = [];
     const files: string[] = [];

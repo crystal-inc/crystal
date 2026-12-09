@@ -22,6 +22,7 @@ export const forbiddenMarkers = [
   '__resetForMeasurement',
   '__resetThemeCacheForMeasurement',
   'CRYSTAL_DEV_AI_EXPERIMENTS',
+  'crystal-dev-account:',
   'v1-autocomplete-local',
   '[ai-devPanel]',
   'autocomplete.demo-suggestion',
@@ -88,12 +89,6 @@ export const requiredProductFlowMarkers = [
   'Show changes',
 ] as const;
 
-interface PackageManagerRuntime {
-  env: Readonly<Record<string, string | undefined>>;
-  execPath: string;
-  platform: NodeJS.Platform;
-}
-
 interface BuildProcess {
   stderr: {
     setEncoding(encoding: BufferEncoding): void;
@@ -114,8 +109,6 @@ type SpawnBuildProcess = (
 
 interface StartViteBuildOptions {
   platform?: NodeJS.Platform;
-  env?: Readonly<Record<string, string | undefined>>;
-  execPath?: string;
   spawnProcess?: SpawnBuildProcess;
 }
 
@@ -157,20 +150,10 @@ interface CoordinatorOptions {
 
 export function resolvePackageManagerInvocation(
   args: readonly string[],
-  runtime: PackageManagerRuntime = {
-    env: process.env,
-    execPath: process.execPath,
-    platform: process.platform,
-  },
+  platform: NodeJS.Platform = process.platform,
 ) {
-  if (runtime.env.npm_execpath) {
-    return {
-      command: runtime.execPath,
-      args: [runtime.env.npm_execpath, ...args],
-    };
-  }
   return {
-    command: runtime.platform === 'win32' ? 'pnpm.cmd' : 'pnpm',
+    command: platform === 'win32' ? 'pnpm.cmd' : 'pnpm',
     args: [...args],
   };
 }
@@ -256,11 +239,7 @@ export function startViteBuild(
   const platform = options.platform ?? process.platform;
   const invocation = resolvePackageManagerInvocation(
     ['exec', 'vite', 'build', '--outDir', outDir, '--emptyOutDir'],
-    {
-      env: options.env ?? process.env,
-      execPath: options.execPath ?? process.execPath,
-      platform,
-    },
+    platform,
   );
   const spawnProcess =
     options.spawnProcess ?? (spawn as unknown as SpawnBuildProcess);

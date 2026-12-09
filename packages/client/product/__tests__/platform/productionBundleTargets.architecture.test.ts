@@ -21,6 +21,7 @@ const expectedForbiddenMarkers = [
   '__resetForMeasurement',
   '__resetThemeCacheForMeasurement',
   'CRYSTAL_DEV_AI_EXPERIMENTS',
+  'crystal-dev-account:',
   'v1-autocomplete-local',
   '[ai-devPanel]',
   'autocomplete.demo-suggestion',
@@ -285,37 +286,17 @@ describe('production bundle targets', () => {
     });
   });
 
-  it('uses npm_execpath through Node when the package manager provides it', () => {
-    expect(boundary?.resolvePackageManagerInvocation).toBeTypeOf('function');
-    if (!boundary) return;
-
-    expect(
-      boundary.resolvePackageManagerInvocation(['exec', 'vite'], {
-        env: { npm_execpath: '/tools/pnpm.cjs' },
-        execPath: '/tools/node',
-        platform: 'linux',
-      }),
-    ).toEqual({
-      command: '/tools/node',
-      args: ['/tools/pnpm.cjs', 'exec', 'vite'],
-    });
-  });
-
   it.each([
     ['win32', 'pnpm.cmd'],
     ['linux', 'pnpm'],
   ] as const)(
-    'uses the platform package-manager fallback on %s',
+    'runs the platform pnpm executable on %s',
     (platform, command) => {
       expect(boundary?.resolvePackageManagerInvocation).toBeTypeOf('function');
       if (!boundary) return;
 
       expect(
-        boundary.resolvePackageManagerInvocation(['exec', 'vite'], {
-          env: {},
-          execPath: '/tools/node',
-          platform,
-        }),
+        boundary.resolvePackageManagerInvocation(['exec', 'vite'], platform),
       ).toEqual({ command, args: ['exec', 'vite'] });
     },
   );
@@ -333,8 +314,6 @@ describe('production bundle targets', () => {
     };
     child.stderr = stderr;
     const build = boundary.startViteBuild('/repo/web', '/tmp/out', {
-      env: { npm_execpath: '/tools/pnpm.cjs' },
-      execPath: '/tools/node',
       platform: 'linux',
       spawnProcess: () => child,
     });

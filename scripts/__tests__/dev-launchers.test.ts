@@ -62,6 +62,7 @@ for (const mode of ['native', 'web'] as const) {
         'web-dev.ts',
         'dev-stack.ts',
         'dev-processes.ts',
+        'bench-workspaces.ts',
       ]) {
         const path = new URL(name, source);
         if (existsSync(path)) await copyFile(path, join(root, 'scripts', name));
@@ -123,7 +124,13 @@ for (const mode of ['native', 'web'] as const) {
       );
       const launcher = spawn(
         process.execPath,
-        ['--import', tsx, `scripts/${mode}-dev.ts`],
+        // `native:dev` alone runs without a server; `--local` runs the private stack.
+        [
+          '--import',
+          tsx,
+          `scripts/${mode}-dev.ts`,
+          ...(mode === 'native' ? ['--local'] : []),
+        ],
         {
           cwd: root,
           stdio: 'ignore',

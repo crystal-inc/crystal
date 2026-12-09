@@ -14,12 +14,21 @@ export type MacosAppSigning =
   | Readonly<{ kind: 'development'; identity: string }>
   | Readonly<{ kind: 'developer-id'; identity: string }>;
 
+/**
+ * A dev app that never touches the Keychain (`pnpm native:dev`'s fixed account): signed
+ * ad hoc, without a provisioning profile or credential entitlements, on any Mac.
+ */
+export const KEYCHAIN_FREE_DEV_SIGNING = {
+  kind: 'adhoc',
+  identity: '-',
+} as const;
+
 /** Sign inside out: the plugin host before the app that contains it. */
 export async function signMacosApp(
   input: Readonly<{
     app: string;
     repoRoot: string;
-    signing: ProvisionedMacosAppSigning;
+    signing: ProvisionedMacosAppSigning | typeof KEYCHAIN_FREE_DEV_SIGNING;
     run: (step: NativeProcessStep) => Promise<void>;
     reportProgress?: ReleaseProgressReporter;
   }>,
@@ -48,12 +57,16 @@ export async function signMacosApp(
   const pluginHost = join(app, 'Contents/XPCServices/CrystalPluginHost.xpc');
   const directory = mkdtempSync(join(tmpdir(), 'crystal-credential-signing-'));
   const entitlements = join(directory, 'credentials.plist');
+  const credentials =
+    signing.kind === 'adhoc' ? undefined : signing.credentials;
   try {
-    writeFileSync(entitlements, signing.credentials.entitlements);
-    await execute('provision-profile', '/bin/cp', [
-      signing.credentials.profilePath,
-      join(app, 'Contents/embedded.provisionprofile'),
-    ]);
+    if (credentials) {
+      writeFileSync(entitlements, credentials.entitlements);
+      await execute('provision-profile', '/bin/cp', [
+        credentials.profilePath,
+        join(app, 'Contents/embedded.provisionprofile'),
+      ]);
+    }
     // File-provider metadata in copied bundles prevents signing.
     await execute('clear-attributes', '/usr/bin/xattr', ['-c', '-r', app]);
     await execute('sign-plugin-host', 'codesign', [
@@ -67,8 +80,7 @@ export async function signMacosApp(
     ]);
     await execute('sign-app', 'codesign', [
       ...signingArgs,
-      '--entitlements',
-      entitlements,
+      ...(credentials ? ['--entitlements', entitlements] : []),
       app,
     ]);
     await execute('verify-plugin-host', 'codesign', [

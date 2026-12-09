@@ -7,16 +7,16 @@ import {
   mkdtemp,
   readFile,
   rm,
-  symlink,
   writeFile,
 } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { fileURLToPath } from 'node:url';
 
 const source = new URL('../../', import.meta.url);
+const tsx = createRequire(import.meta.url).resolve('tsx');
 let directory: string;
 let executable: string;
 
@@ -85,7 +85,7 @@ for (const [signal, behavior] of [
   ['SIGTERM', 'refuse'],
 ] as const) {
   test(
-    `native:dev closes its LaunchServices app after ${signal} (${behavior}) and preserves another slot`,
+    `native:dev:local closes its LaunchServices app after ${signal} (${behavior}) and preserves another slot`,
     { skip: process.platform !== 'darwin', timeout: 30_000 },
     async () => {
       const root = await mkdtemp(join(directory, 'session-'));
@@ -98,6 +98,7 @@ for (const [signal, behavior] of [
         'native-dev.ts',
         'dev-stack.ts',
         'dev-processes.ts',
+        'bench-workspaces.ts',
         'apps/native/scripts/dev/quit-worktree-app.swift',
       ]) {
         const relative = name.startsWith('apps/') ? name : `scripts/${name}`;
@@ -120,16 +121,17 @@ for (const [signal, behavior] of [
         JSON.stringify({
           type: 'module',
           scripts: {
-            'native:dev': JSON.parse(
+            // The real script, with tsx resolved from this repository. The session gets
+            // no node_modules: pnpm prunes a dependency-less package's node_modules before
+            // running a script, and a link here would prune the repository's own.
+            'native:dev:local': JSON.parse(
               await readFile(new URL('package.json', source), 'utf8'),
-            ).scripts['native:dev'],
+            ).scripts['native:dev:local'].replace(
+              '--import tsx ',
+              `--import ${tsx} `,
+            ),
           },
         }),
-      );
-      await symlink(
-        fileURLToPath(new URL('node_modules', source)),
-        join(root, 'node_modules'),
-        'dir',
       );
       await writeFile(join(root, 'scripts/ensure-links.sh'), 'exit 0\n');
       await writeFile(
@@ -146,7 +148,7 @@ wait "$!"
         { stdio: 'ignore' },
       );
       const otherExited = new Promise((resolve) => other.once('exit', resolve));
-      const launcher = spawn('pnpm', ['native:dev', '--slot', '18'], {
+      const launcher = spawn('pnpm', ['native:dev:local', '--slot', '18'], {
         cwd: root,
         detached: true,
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -158,7 +160,12 @@ wait "$!"
       launcher.stderr!.on('data', (data) => {
         output += String(data);
       });
-      const exited = new Promise((resolve) => launcher.once('exit', resolve));
+      const exited = new Promise<{
+        code: number | null;
+        signal: NodeJS.Signals | null;
+      }>((resolve) =>
+        launcher.once('exit', (code, signal) => resolve({ code, signal })),
+      );
       let targetPid: number | undefined;
       try {
         const otherPid = await readyPid(otherReady);
@@ -167,16 +174,17 @@ wait "$!"
         // A terminal shortcut signals the foreground group, including pnpm
         // and tsx, rather than just the Node launcher at the end of the chain.
         process.kill(-launcher.pid!, signal);
-        assert.equal(
-          await Promise.race([
-            exited,
-            delay(20_000, undefined, { ref: false }).then(() => {
-              throw new Error(`Launcher did not stop: ${output}`);
-            }),
-          ]),
-          signal === 'SIGINT' ? 130 : 143,
-          output,
-        );
+        const stopped = await Promise.race([
+          exited,
+          delay(20_000, undefined, { ref: false }).then(() => {
+            throw new Error(`Launcher did not stop: ${output}`);
+          }),
+        ]);
+        // pnpm ends on the signal itself while the launcher still closes the app.
+        assert.equal(stopped.signal, signal, output);
+        const closeDeadline = Date.now() + 20_000;
+        while (running(targetPid) && Date.now() < closeDeadline)
+          await delay(50);
         assert.equal(
           running(targetPid),
           false,

@@ -2,7 +2,7 @@
  * The API server's E2E port is fixed and configurable, not randomly assigned like the
  * container ports in services/authStack: the web build bakes VITE_API_URL into its static
  * output before WDIO starts, so the port has to be known ahead of the build. The default
- * sits outside the ports already claimed by the ordinary dev server (3001), native:dev
+ * sits outside the ports already claimed by the ordinary dev server (3001), native:dev:local
  * (3011), and the plan-1 manual auth-stack runs (3099).
  */
 export const DEFAULT_E2E_API_PORT = 3021;
