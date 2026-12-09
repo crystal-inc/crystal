@@ -1,4 +1,8 @@
-import { replaySceneMirror } from '@repo/renderer/render-core/mirror';
+import {
+  replaySceneMirror,
+  sceneMirrorViewport,
+} from '@repo/renderer/render-core/mirror';
+import type { ViewportState } from '@repo/engine/geometry';
 import {
   loadSceneMirrorViewer,
   type SceneMirrorViewer,
@@ -19,8 +23,18 @@ const PICTURE_BLUR_PX = 10;
 /** How long opening waits for the account's store before showing the placeholder. */
 const STORE_WAIT_MS = 2000;
 
+/**
+ * Where the canvas will open the file (`resolveMainOpening`): the picture is
+ * shown only when it is of that page, through that camera.
+ */
+export interface SceneMirrorOpening {
+  readonly pageId: string;
+  readonly camera: ViewportState;
+}
+
 interface Preview {
   readonly workspaceId: string;
+  readonly opening: SceneMirrorOpening | null;
   readonly canvas: HTMLCanvasElement;
   viewer: SceneMirrorViewer | null;
   camera: { x: number; y: number; scale: number } | null;
@@ -123,12 +137,13 @@ async function load(preview: Preview): Promise<void> {
   const ready = readinessFor(preview.workspaceId);
   try {
     const store = await whenSceneMirrorStore(STORE_WAIT_MS);
+    const { opening } = preview;
+    // Without a camera for the page the canvas opens, the picture cannot
+    // stand where the canvas will: a different page, or one this device has
+    // never shown (the canvas frames it anew), shows the placeholder instead.
+    if (opening === null) return;
     const stored = store ? await store.read(preview.workspaceId) : null;
-    if (
-      preview.disposed ||
-      stored === null ||
-      stored.recording.viewport === null
-    )
+    if (preview.disposed || stored === null || stored.pageId !== opening.pageId)
       return;
     let viewer: SceneMirrorViewer;
     try {
@@ -152,7 +167,7 @@ async function load(preview: Preview): Promise<void> {
       return;
     }
     preview.viewer = viewer;
-    preview.camera = stored.recording.viewport;
+    preview.camera = sceneMirrorViewport(opening.camera);
     preview.frame = stored.frame ?? null;
     show(preview);
     await presented();
@@ -163,12 +178,14 @@ async function load(preview: Preview): Promise<void> {
 
 /**
  * Show, inside `container`, this device's last picture of `workspaceId` while
- * the file opens. Nothing appears when there is no picture; the caller's own
- * placeholder shows through. Returns the detach.
+ * the file opens, where the canvas will open it (`opening`, read once, by the
+ * first placeholder to show it). Nothing appears when there is no such
+ * picture; the caller's own placeholder shows through. Returns the detach.
  */
 export function attachSceneMirrorPreview(
   workspaceId: string,
   container: HTMLElement,
+  opening: () => SceneMirrorOpening | null,
 ): () => void {
   if (current && current.workspaceId !== workspaceId) dispose(current);
   let preview = current;
@@ -182,6 +199,7 @@ export function attachSceneMirrorPreview(
     canvas.style.cssText = `position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:0;filter:blur(${PICTURE_BLUR_PX}px)`;
     preview = {
       workspaceId,
+      opening: opening(),
       canvas,
       viewer: null,
       camera: null,

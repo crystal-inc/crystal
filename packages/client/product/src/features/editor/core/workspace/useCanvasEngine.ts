@@ -89,6 +89,7 @@ import {
 import { SCENE_MIRROR_MAX_BYTES } from '@/features/editor/core/render-mirror/sceneMirrorLimits';
 import { getWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
 import { workspaceViewIdentity } from './workspaceViewIdentity';
+import { showsLocalPreview } from './showsLocalPreview';
 import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
 
 /**
@@ -403,8 +404,7 @@ export function useCanvasEngine(
             : null;
         },
         isSettled: () =>
-          engine?.getLocalScene()?.isEmpty() !== false &&
-          presence.getLocalPresence() === null,
+          !showsLocalPreview(engine?.getLocalScene(), presence),
       });
       return recorder.host;
     }

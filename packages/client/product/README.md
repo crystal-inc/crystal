@@ -637,7 +637,9 @@ one enforced.
 
 Main remembers a camera per page: leaving a page keeps where it was, and
 showing it again goes back there (`core/workspace/mainPageCameras`), across
-reloads through the editor space's saved state. A page this device has never
+reloads through the editor space's saved state. Which page opens, and through
+which camera, is one rule (`core/workspace/mainOpening`): the page the active
+tab names, else the saved view's page. A page this device has never
 shown — and a pane with no saved camera — opens framed on its content at no
 more than 100%, or with the origin in the middle on an empty page
 (`operations/viewport/frameOpeningView`). The editor space is written at most
@@ -652,10 +654,13 @@ and device, the scene mirror the main canvas last showed of each recently
 opened file (IndexedDB `crystal-scene-mirrors`, the 6 most recent, account
 scoped like document images): the main canvas's host is wrapped by
 `recordSceneMirror`, and `persistSceneMirror` saves the recording 4 s after it
-stops changing, never mid-gesture, together with the canvas's box in the
-window — the camera means that box. A pan or zoom without an edit rewrites only
-the camera, 1 s after the camera settles, into the small index row
-(`sceneMirrorStore.writeView`), so the picture opens where the canvas will.
+stops changing, never while a preview is drawn over the file
+(`core/workspace/showsLocalPreview`; geometry the canvas derives privately to
+draw the file, as it does for an agent's content, is not a preview), together
+with its page and the canvas's box in the window. The picture keeps no camera
+of its own: it is shown only when it is of the page Main will open, through the
+camera Main will open it with (`resolveMainOpening` over the editor space's
+saved view, the same rule the canvas opens by), and not at all otherwise.
 Opening the file again, the canvas
 placeholder (the loading surface's and the mounted editor's, one canvas moved
 between them) replays it into a standalone WebGL/WASM render-core

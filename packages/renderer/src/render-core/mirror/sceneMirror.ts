@@ -15,6 +15,19 @@
 import { inheritInputLatencyHost } from '../latency/activeInputLatencyProbe';
 import type { RenderCoreHost } from '../RenderCoreHost';
 import { HEADER_FLAGS, HEADER_OFFSETS, HEADER_SIZE } from '../generated/deltaLayoutV2';
+import { renderCoreCamera } from '../engine/RenderCoreViewportPublisher';
+
+/**
+ * The `viewport` a recording holds for an editor camera (`ViewportState`):
+ * what the canvas showing that camera hands its host.
+ */
+export function sceneMirrorViewport(camera: {
+  readonly x: number;
+  readonly y: number;
+  readonly scale: number;
+}): NonNullable<SceneMirrorRecording['viewport']> {
+  return renderCoreCamera(camera.x, camera.y, camera.scale);
+}
 
 export interface SceneMirrorFont {
   readonly familyId: number;
@@ -73,13 +86,6 @@ export interface SceneMirrorRecorder<
   snapshot(): SceneMirrorRecording | null;
   /** Called after every recorded change; returns an unsubscribe. */
   subscribe(listener: () => void): () => void;
-  /** The camera the host was last given, or `null` before the first one. */
-  viewport(): SceneMirrorRecording['viewport'];
-  /**
-   * Called after every camera change, which `subscribe` does not report: a
-   * pan moves the camera every frame, so a listener must stay cheap.
-   */
-  subscribeViewport(listener: () => void): () => void;
 }
 
 /** Reads a delta header: whether it is a bulk and which wire version it carries. */
@@ -109,7 +115,6 @@ export function recordSceneMirror<Host extends RenderCoreHost>(
   let background: [number, number, number] | null = null;
   let viewport: { x: number; y: number; scale: number } | null = null;
   const listeners = new Set<() => void>();
-  const viewportListeners = new Set<() => void>();
   const changed = () => {
     for (const listener of [...listeners]) listener();
   };
@@ -177,10 +182,7 @@ export function recordSceneMirror<Host extends RenderCoreHost>(
     },
     setViewport(x, y, scale, w, h, dpr) {
       host.setViewport(x, y, scale, w, h, dpr);
-      if (viewport?.x === x && viewport.y === y && viewport.scale === scale)
-        return;
       viewport = { x, y, scale };
-      for (const listener of viewportListeners) listener();
     },
   };
   if (host.registerAssetRgba) {
@@ -226,11 +228,6 @@ export function recordSceneMirror<Host extends RenderCoreHost>(
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
-    },
-    viewport: () => viewport,
-    subscribeViewport(listener) {
-      viewportListeners.add(listener);
-      return () => viewportListeners.delete(listener);
     },
   };
 }

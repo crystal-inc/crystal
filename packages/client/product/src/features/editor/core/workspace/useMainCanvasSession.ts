@@ -1,14 +1,11 @@
 import { useOptionalEditorTabsOwner } from '../hooks/useEditorTabs';
 import { resolveSceneTarget } from '@repo/engine/scene';
-import {
-  captureCanvasViewSnapshot,
-  decodeCanvasViewSnapshot,
-} from './canvasViewSnapshot';
+import { captureCanvasViewSnapshot } from './canvasViewSnapshot';
+import { resolveMainOpening } from './mainOpening';
 import { useState } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { useWorkspaceDoc } from './WorkspaceDocContext';
 import { useWorkspaceViewIdentity } from './workspaceViewIdentity';
-import { editorTabWorkspaceKey } from '../editor-tabs/editorTabs';
 import { useWorkspaceSurface } from './useWorkspaceSurface';
 import {
   createMainCanvasSession,
@@ -44,42 +41,21 @@ export function useMainCanvasSession() {
         releaseReveal();
         release();
       };
-    const initial = decodeCanvasViewSnapshot(
-      editor.getMainViewState(key) ??
-        (legacyKey ? editor.getMainViewState(legacyKey) : undefined),
-      doc.id,
-    );
-    const snapshot = tabOwner?.controller.getSnapshot();
-    const active = snapshot?.tabs.find(
-      (tab) => tab.id === snapshot.activeTabId,
-    )?.resource;
-    const requestedPage =
-      active?.kind === 'canvas' &&
-      editorTabWorkspaceKey(active) === key &&
-      doc.getPage(active.pageId)
-        ? active.pageId
-        : undefined;
-    const restoringBrowser = active?.kind === 'browser';
     const ports = session.binding.state;
-    if (requestedPage) ports.page.getState().setActivePageId(requestedPage);
-    const restoring =
-      initial &&
-      doc.getPage(initial.pageId) &&
-      (!requestedPage || requestedPage === initial.pageId) &&
-      (!restoringBrowser ||
-        ports.page.getState().activePageId === initial.pageId)
-        ? initial
-        : undefined;
+    const opening = resolveMainOpening({
+      workspaceId: doc.id,
+      key,
+      legacyKey,
+      savedView: editor.getMainViewState,
+      tabs: tabOwner?.controller.getSnapshot(),
+      hasPage: (pageId) => !!doc.getPage(pageId),
+      currentPageId: ports.page.getState().activePageId,
+    });
+    const { restoring } = opening;
     // Settle the opening page before pages follow their own cameras, so
     // opening it does not record the camera these ports held into another page.
-    if (restoring && !restoringBrowser)
-      ports.page.getState().setActivePageId(restoring.pageId);
-    // The snapshot's own camera is its page's, also when another page opens.
-    const cameras = followPageCameras(
-      doc,
-      ports,
-      initial && { ...initial.pageCameras, [initial.pageId]: initial.camera },
-    );
+    if (opening.pageId) ports.page.getState().setActivePageId(opening.pageId);
+    const cameras = followPageCameras(doc, ports, opening.cameras);
     if (restoring) {
       ports.viewport.getState().setViewport(restoring.camera);
       // Restoring view UI does not choose a new source for creation properties.

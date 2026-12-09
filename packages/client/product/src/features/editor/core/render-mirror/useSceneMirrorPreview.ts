@@ -1,20 +1,59 @@
 import { useCallback } from 'react';
-import { attachSceneMirrorPreview } from './sceneMirrorPreview';
+import type { WorkspaceRef } from '@repo/workspace';
+import {
+  attachSceneMirrorPreview,
+  type SceneMirrorOpening,
+} from './sceneMirrorPreview';
+import { useEditorSpace } from '../workspace/EditorSpaceContext';
+import { useOptionalEditorTabsOwner } from '../hooks/useEditorTabs';
+import { workspaceViewIdentity } from '../workspace/workspaceViewIdentity';
+import {
+  mainOpeningCamera,
+  resolveMainOpening,
+} from '../workspace/mainOpening';
 
 /**
  * A ref for the element that shows this device's last picture of
- * `workspaceId` while the file opens. The picture moves to whichever element
- * holds it next, so the loading surface hands it to the editor without
- * loading it twice.
+ * `workspaceId` while the file opens, on the page and through the camera
+ * Main will open it with. The picture moves to whichever element holds it
+ * next, so the loading surface hands it to the editor without loading it
+ * twice.
  */
 export function useSceneMirrorPreview(
   workspaceId: string | undefined,
+  reference?: WorkspaceRef,
 ): (element: HTMLElement | null) => (() => void) | undefined {
+  const editor = useEditorSpace();
+  const tabOwner = useOptionalEditorTabsOwner();
+  const identity =
+    workspaceId === undefined
+      ? undefined
+      : workspaceViewIdentity(workspaceId, reference);
+  const key = identity?.key;
+  const legacyKey = identity?.legacyKey;
   return useCallback(
-    (element: HTMLElement | null) =>
-      element && workspaceId
-        ? attachSceneMirrorPreview(workspaceId, element)
-        : undefined,
-    [workspaceId],
+    (element: HTMLElement | null) => {
+      if (!element || workspaceId === undefined || key === undefined)
+        return undefined;
+      const opening = (): SceneMirrorOpening | null => {
+        if (!editor?.persistenceEnabled) return null;
+        const main = resolveMainOpening({
+          workspaceId,
+          key,
+          legacyKey,
+          savedView: editor.getMainViewState,
+          tabs: tabOwner?.controller.getSnapshot(),
+          // The document is not loaded yet: the pages it names are taken as there.
+          hasPage: () => true,
+          currentPageId: null,
+        });
+        const camera = mainOpeningCamera(main);
+        return main.pageId !== undefined && camera
+          ? { pageId: main.pageId, camera }
+          : null;
+      };
+      return attachSceneMirrorPreview(key, element, opening);
+    },
+    [editor, tabOwner, workspaceId, key, legacyKey],
   );
 }

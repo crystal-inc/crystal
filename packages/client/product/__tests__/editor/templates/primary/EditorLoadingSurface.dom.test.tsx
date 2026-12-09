@@ -14,7 +14,50 @@ import { APP_SHELL_BAR_HEIGHT, WORK_SURFACE_GUTTER } from '@/shared/app-shell';
 import { installSceneMirrorStore } from '@/features/editor/core/render-mirror/sceneMirrorStore';
 import { workspaceViewIdentity } from '@/features/editor/core/workspace/workspaceViewIdentity';
 
-afterEach(cleanup);
+// Main's saved view of the file, as the editor space would hand it over.
+const savedViews = vi.hoisted(() => new Map<string, unknown>());
+vi.mock('@/features/editor/core/workspace/EditorSpaceContext', () => ({
+  useEditorSpace: () => ({
+    persistenceEnabled: true,
+    getMainViewState: (key: string) => savedViews.get(key),
+  }),
+}));
+const viewer = vi.hoisted(() => ({
+  show: vi.fn(),
+  teardown: vi.fn(),
+  applyDeltas: vi.fn(async () => 0),
+  registerFont: vi.fn(),
+  registerAsset: vi.fn(),
+  setBackground: vi.fn(),
+}));
+vi.mock('@/features/editor/core/render-core/loadSceneMirrorViewer', () => ({
+  loadSceneMirrorViewer: async () => viewer,
+}));
+
+const recording = {
+  wireVersion: 12,
+  bulk: new Uint8Array([1]),
+  deltas: [],
+  fonts: [],
+  assets: [],
+  background: null,
+  // The camera the picture was recorded through: not where Main opens now.
+  viewport: { x: 0, y: 0, scale: 1 },
+  byteLength: 1,
+};
+const savedView = (pageId: string) => ({
+  workspaceId: 'file',
+  pageId,
+  camera: { x: -200, y: 100, scale: 0.5 },
+  pageCameras: { other: { x: 0, y: 0, scale: 2 } },
+  selection: { targets: [] },
+});
+
+afterEach(() => {
+  cleanup();
+  savedViews.clear();
+  viewer.show.mockClear();
+});
 
 describe('EditorLoadingSurface', () => {
   it('reads only the selected native library picture when document ids coincide', async () => {
@@ -26,11 +69,14 @@ describe('EditorLoadingSurface', () => {
         libraryId: 'selected-library',
       },
     };
+    savedViews.set(workspaceViewIdentity('same-id', reference).key, {
+      ...savedView('p'),
+      workspaceId: 'same-id',
+    });
     const read = vi.fn(async () => null);
     const release = installSceneMirrorStore({
       read,
       write: async () => {},
-      writeView: async () => {},
       close: () => {},
     });
     const view = render(
@@ -47,6 +93,59 @@ describe('EditorLoadingSurface', () => {
         ),
       );
       expect(read).not.toHaveBeenCalledWith('same-id');
+    } finally {
+      view.unmount();
+      release();
+    }
+  });
+
+  it('shows the picture of the page Main opens, through the camera Main opens it with', async () => {
+    savedViews.set('file', savedView('page'));
+    const release = installSceneMirrorStore({
+      read: async () => ({
+        workspaceId: 'file',
+        pageId: 'page',
+        savedAt: 1,
+        recording,
+      }),
+      write: async () => {},
+      close: () => {},
+    });
+    const view = render(
+      <EditorLoadingSurface onBack={() => {}} workspaceId='file' />,
+    );
+    try {
+      // The editor camera in render-core's world units, like the canvas pushes it.
+      await vi.waitFor(() =>
+        expect(viewer.show).toHaveBeenCalledWith({ x: -400, y: 200, scale: 0.5 }),
+      );
+    } finally {
+      view.unmount();
+      release();
+    }
+  });
+
+  it('shows no picture of another page than the one Main opens', async () => {
+    // The picture is of `page`; Main last showed `other`.
+    savedViews.set('second', { ...savedView('other'), workspaceId: 'second' });
+    const read = vi.fn(async () => ({
+      workspaceId: 'second',
+      pageId: 'page',
+      savedAt: 1,
+      recording,
+    }));
+    const release = installSceneMirrorStore({
+      read,
+      write: async () => {},
+      close: () => {},
+    });
+    const view = render(
+      <EditorLoadingSurface onBack={() => {}} workspaceId='second' />,
+    );
+    try {
+      await vi.waitFor(() => expect(read).toHaveBeenCalled());
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(viewer.show).not.toHaveBeenCalled();
     } finally {
       view.unmount();
       release();

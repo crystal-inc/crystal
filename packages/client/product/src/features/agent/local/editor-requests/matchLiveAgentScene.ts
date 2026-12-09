@@ -15,6 +15,7 @@ import { areValueSourcesMaterialized } from '@repo/workspace';
 import { measureDevWork } from '@repo/shared';
 import type { CanvasSession } from '@/features/editor/core/workspace/canvasSession';
 import { attachedCanvasScene } from '@/features/editor/core/workspace/attachedCanvasScene';
+import { showsLocalPreview } from '@/features/editor/core/workspace/showsLocalPreview';
 
 /** What an open canvas must hold for it to answer an agent request instead of an isolated scene. */
 export interface LiveSceneSource {
@@ -253,9 +254,7 @@ function isBound(node: BaseNode): boolean {
 
 export function hasLivePreview(canvas: CanvasSession, pageId: string): boolean {
   return (
-    canvas.getLocalScene()?.isEmpty(undefined, { normalOnly: true }) ===
-      false ||
-    canvas.presence.getLocalPresence() !== null ||
+    showsLocalPreview(canvas.getLocalScene(), canvas.presence) ||
     canvas.presence.getRemotePresences().size > 0 ||
     canvas.presence
       .getRemoteCollaborators?.(pageId)

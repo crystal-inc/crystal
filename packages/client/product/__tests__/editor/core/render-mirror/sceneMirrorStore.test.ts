@@ -66,68 +66,6 @@ describe('openSceneMirrorStore', () => {
     theirs.close();
   });
 
-  it('shows the picture through the camera kept after it, for its own page only', async () => {
-    const store = openSceneMirrorStore({
-      accountId: 'a',
-      indexedDB: new IDBFactory(),
-    });
-    const moved = { x: -300, y: 120, scale: 0.5 };
-    const movedFrame = { x: 240, y: 48, width: 900, height: 700 };
-    // No picture yet: a camera alone keeps nothing.
-    await store.writeView({
-      workspaceId: 'w',
-      pageId: 'p',
-      viewport: moved,
-      frame: movedFrame,
-    });
-    expect(await store.read('w')).toBeNull();
-    await store.write({
-      workspaceId: 'w',
-      pageId: 'p',
-      savedAt: 1,
-      recording: recording(7),
-      frame,
-    });
-    await store.writeView({
-      workspaceId: 'w',
-      pageId: 'p',
-      viewport: moved,
-      frame: movedFrame,
-    });
-    const shown = await store.read('w');
-    expect(shown?.recording.viewport).toEqual(moved);
-    expect(shown?.frame).toEqual(movedFrame);
-    expect(shown?.recording.bulk).toEqual(new Uint8Array([7]));
-    // A camera on another page does not move this page's picture.
-    await store.writeView({
-      workspaceId: 'w',
-      pageId: 'other',
-      viewport: { x: 1, y: 2, scale: 3 },
-      frame,
-    });
-    expect((await store.read('w'))?.recording.viewport).toEqual(
-      recording(7).viewport,
-    );
-    // A new picture carries its own camera.
-    await store.writeView({
-      workspaceId: 'w',
-      pageId: 'p',
-      viewport: moved,
-      frame: movedFrame,
-    });
-    await store.write({
-      workspaceId: 'w',
-      pageId: 'p',
-      savedAt: 2,
-      recording: recording(8),
-      frame,
-    });
-    expect((await store.read('w'))?.recording.viewport).toEqual(
-      recording(8).viewport,
-    );
-    store.close();
-  });
-
   it('keeps only the most recent pictures of an account', async () => {
     const indexedDB = new IDBFactory();
     const store = openSceneMirrorStore({ accountId: 'a', indexedDB, kept: 2 });
