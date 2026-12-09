@@ -16,7 +16,7 @@ export class NativeCaptureError extends Error {
 
 /**
  * Import from web on a device that captures pages itself (the macOS app's hidden capture
- * session), for an account or document the server does not capture for. The page is loaded at
+ * session), which every account and document on it uses instead of the server. The page is loaded at
  * the same viewport and density as the server's import, so one page imports the same either way.
  * Its tree is answered unchecked: the conversion holds it to the contract in the background.
  */

@@ -10,7 +10,7 @@ import {
  * lands. URLs without a scheme are accepted (`stripe.com`) — `importWebPage`
  * prepends `https://`.
  */
-import { useState, type ReactNode } from 'react';
+import { useState, type ComponentType, type ReactNode, type Ref } from 'react';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import { Globe, Loader2 } from '@repo/ui-kit/icons';
 import { Button } from '@repo/ui-kit/buttons/Button';
@@ -39,6 +39,15 @@ interface ImportFromWebButtonProps {
   origin?: ResourceOrigin;
   disabled?: boolean;
   children?: ReactNode;
+  /** Replaces the default button that opens the dialog, e.g. with a home-screen tile. */
+  Trigger?: ComponentType<WebImportTriggerProps>;
+}
+
+/** What a custom trigger wires onto its own button. */
+export interface WebImportTriggerProps {
+  readonly ref: Ref<HTMLButtonElement>;
+  readonly disabled: boolean;
+  readonly onClick: () => void;
 }
 
 // Capture has no real progress events, so cycle a few reassuring messages while
@@ -54,6 +63,7 @@ function AvailableImportFromWebButton({
   origin,
   disabled = false,
   children = 'Import from website',
+  Trigger,
 }: ImportFromWebButtonProps) {
   const [open, setOpen] = useState(false);
   const [url, setUrl] = useState('');
@@ -90,14 +100,22 @@ function AvailableImportFromWebButton({
       {/* The shared Button, not a hand-rolled one: this sits beside Import .fig
           in a collection toolbar, so it takes the same h-7 / rounded-md metrics
           rather than carrying its own taller, rounder shape. */}
-      <Button
-        icon={<Globe aria-hidden='true' size={15} />}
-        disabled={disabled}
-        ref={triggerRef}
-        onClick={() => setOpen(true)}
-      >
-        {children}
-      </Button>
+      {Trigger ? (
+        <Trigger
+          ref={triggerRef}
+          disabled={disabled}
+          onClick={() => setOpen(true)}
+        />
+      ) : (
+        <Button
+          icon={<Globe aria-hidden='true' size={15} />}
+          disabled={disabled}
+          ref={triggerRef}
+          onClick={() => setOpen(true)}
+        >
+          {children}
+        </Button>
+      )}
 
       {open ? (
         <DashboardDialog

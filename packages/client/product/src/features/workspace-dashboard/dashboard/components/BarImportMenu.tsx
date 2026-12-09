@@ -81,7 +81,7 @@ export function DashboardImportMenu({ target }: { target?: ImportTarget }) {
         className='dashboard-surface absolute top-full right-0 z-50 mt-1.5 min-w-48 rounded-[12px] p-1'
         style={MENU_SURFACE_STYLE}
       >
-        {target ? <TargetImports target={target} /> : <DraftImports />}
+        <TargetImports target={target} />
       </div>
     </div>
   );
@@ -89,15 +89,17 @@ export function DashboardImportMenu({ target }: { target?: ImportTarget }) {
 
 /**
  * The import menu itself, anchored to whatever opened it: the bar's Import button or the home
- * screen's import tile.
+ * screen's import tile. `web={false}` leaves web import out where it has an entry of its own.
  */
 export function ImportMenuPopover({
   anchor,
   target,
+  web = true,
   onClose,
 }: {
   anchor: HTMLElement;
   target?: ImportTarget;
+  web?: boolean;
   onClose: () => void;
 }) {
   return (
@@ -115,33 +117,42 @@ export function ImportMenuPopover({
       surfaceStyle={MENU_SURFACE_STYLE}
       onClose={onClose}
     >
-      {target ? <TargetImports target={target} /> : <DraftImports />}
+      <TargetImports target={target} web={web} />
     </Popover>
   );
 }
 
-function DraftImports() {
+/**
+ * Where an import lands (`target`, else the person's Drafts) and how its new file is opened —
+ * shared by the import menu and the home screen's web-import tile.
+ */
+export function useImportDestination(target?: ImportTarget) {
   const { identity } = useWorkspaceCatalog();
-  return (
-    <TargetImports
-      target={{
-        location: { kind: 'draft', userId: identity.userId },
-        label: 'Drafts',
-      }}
-    />
-  );
-}
-
-function TargetImports({ target }: { target: ImportTarget }) {
+  const resolved: ImportTarget = target ?? {
+    location: { kind: 'draft', userId: identity.userId },
+    label: 'Drafts',
+  };
   // Catalog navigation carries a local file's library, without which Free has no editor route.
   const { navigate } = useCatalogNavigation();
-  const { location, origin } = target;
+  const { origin } = resolved;
   const openEditor = (workspaceId: string) =>
     navigate({
       screen: 'editor',
       workspaceId,
       ...(origin?.linkId ? { linkId: origin.linkId } : {}),
     });
+  return { target: resolved, openEditor };
+}
+
+function TargetImports({
+  target: given,
+  web = true,
+}: {
+  target?: ImportTarget;
+  web?: boolean;
+}) {
+  const { target, openEditor } = useImportDestination(given);
+  const { location, origin } = target;
   const crystalImport = useCrystalImport(
     location,
     openEditor,
@@ -174,6 +185,7 @@ function TargetImports({ target }: { target: ImportTarget }) {
           disabled={target.disabled}
           crystalImport={crystalImport}
           onImported={openEditor}
+          web={web}
         />
       )}
     </div>
