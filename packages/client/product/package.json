@@ -80,7 +80,7 @@
     "parse5": "8.0.0",
     "posthog-js": "1.447.3",
     "prosemirror-commands": "catalog:prosemirror",
-    "prosemirror-history": "^1.5.1",
+    "prosemirror-history": "^1.5.2",
     "prosemirror-keymap": "catalog:prosemirror",
     "prosemirror-model": "catalog:prosemirror",
     "prosemirror-schema-list": "catalog:prosemirror",
