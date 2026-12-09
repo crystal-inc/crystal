@@ -90,10 +90,12 @@ updates:
     open-pull-requests-limit: 5
     commit-message:
       prefix: chore(deps)
+    # crash-handler and minidumper must stay at the versions minidumper-child
+    # depends on, which Dependabot does not follow; they are bumped by hand.
+    ignore:
+      - dependency-name: "crash-handler"
+      - dependency-name: "minidumper*"
     groups:
-      # Pinned exactly and released together; one without the others breaks crash reports.
-      crash-reporting:
-        patterns: ["crash-handler", "minidumper*"]
       skia:
         patterns: ["skia-*"]
       objc2:
