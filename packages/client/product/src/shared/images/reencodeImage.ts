@@ -49,12 +49,12 @@ export async function reencodeImage(
   const maxBytes = fit.maxBytes ?? Infinity;
   if (typeof createImageBitmap !== 'function')
     return { ok: false, problem: 'undecodable' };
-  // Decoding holds every pixel in memory, so the size the header declares is
-  // checked first; bytes declaring none are not decoded at all. A picture over
-  // the limits is decoded straight to the size it is encoded at.
+  // Decoding holds every pixel in memory, so a size the header declares is
+  // checked first. A picture over the limits is decoded straight to the size
+  // it is encoded at; one whose header names no size is decoded as it is.
   const pixels = declaredPixelCount(bytes);
-  if (pixels === null) return { ok: false, problem: 'undecodable' };
-  if (pixels > MAX_DECODE_PIXELS) return { ok: false, problem: 'too-large' };
+  if (pixels !== null && pixels > MAX_DECODE_PIXELS)
+    return { ok: false, problem: 'too-large' };
   const declared = rasterHeaderSize(bytes);
   const fitted = declared && fitImageWithinLimits(declared, fit);
   let bitmap: ImageBitmap;

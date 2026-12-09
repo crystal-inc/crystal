@@ -93,6 +93,9 @@ export async function collectSceneImages(
       signal?.throwIfAborted();
       bytes = undefined;
     }
+    // An image whose header names no size is converted first, to learn it.
+    if (bytes && sidePixels(bytes) === null)
+      bytes = await sizedImage(bytes, signal);
     slowestItemMs = Math.max(slowestItemMs, performance.now() - itemStartedAt);
     const pixels = bytes ? sidePixels(bytes) : null;
     if (!bytes || pixels === null || sources.length >= budget.count) {
@@ -188,6 +191,28 @@ function shareBytes(needs: readonly number[], budget: number): number[] {
     left -= shares[index]!;
   }
   return shares;
+}
+
+/**
+ * `bytes` converted to a format the session takes, within its side and pixel
+ * limits, so their header names their size; `undefined` when they do not
+ * convert.
+ */
+async function sizedImage(
+  bytes: Uint8Array,
+  signal: AbortSignal | undefined,
+): Promise<Uint8Array | undefined> {
+  try {
+    const image = await convertImage(new Uint8Array(bytes), {
+      keep: SCENE_IMAGE_FORMATS,
+      fit: { maxPixels: SCENE_IMAGE_PIXELS, maxSide: SCENE_IMAGE_SIDE },
+      ...(signal ? { signal } : {}),
+    });
+    return image.bytes;
+  } catch (error) {
+    if (error instanceof ImageConversionError) return undefined;
+    throw error;
+  }
 }
 
 /**

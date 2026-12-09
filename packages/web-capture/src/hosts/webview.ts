@@ -516,10 +516,10 @@ export function createWebViewCaptureHost(
     normalizeFont,
     async imageSize(dataUrl, maxPixels) {
       try {
-        // The page chose these bytes: refuse a declared size past the budget, or one that
-        // cannot be read, before anything decodes them in this process.
+        // The page chose these bytes: refuse a declared size past the budget before
+        // anything decodes them in this process.
         const declared = rasterHeaderSize(dataUrlBytes(dataUrl));
-        if (!declared || declared.width * declared.height > maxPixels)
+        if (declared && declared.width * declared.height > maxPixels)
           return null;
         const bitmap = await createImageBitmap(
           await (await fetch(dataUrl)).blob(),

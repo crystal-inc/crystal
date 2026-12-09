@@ -188,6 +188,29 @@ describe('convertImage in a real browser', () => {
     expect(image.width / image.height).toBeCloseTo(800 / 600, 1);
   });
 
+  it('converts an image whose header names no size', async () => {
+    // An icon holding a PNG: the browser reads it, the header reader does not.
+    const png = await drawn('image/png', { translucent: false, width: 32, height: 16 });
+    const icon = new Uint8Array(22 + png.byteLength);
+    const view = new DataView(icon.buffer);
+    view.setUint16(2, 1, true); // icon
+    view.setUint16(4, 1, true); // one image
+    icon.set([32, 16], 6);
+    view.setUint16(10, 1, true);
+    view.setUint16(12, 32, true);
+    view.setUint32(14, png.byteLength, true);
+    view.setUint32(18, 22, true);
+    icon.set(png, 22);
+    expect(sniffRasterFormat(icon)).toBeNull();
+    const image = await convertImage(icon, { keep: DOCUMENT_IMAGE_FORMATS });
+    expect(image).toMatchObject({
+      converted: true,
+      mimeType: 'image/jpeg',
+      width: 32,
+      height: 16,
+    });
+  });
+
   it('refuses, before decoding, an image declaring more than it decodes', async () => {
     // 30000 × 30000 is 900 MP: the header alone, nothing to decode.
     const failure = await convertImage(pngHeader(30_000, 30_000), {

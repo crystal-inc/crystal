@@ -821,7 +821,7 @@ describe('WebViewCaptureHost', () => {
     expect(session.snapshots()).toEqual([]);
   });
 
-  it('refuses an image whose header declares more pixels than the budget without decoding it', async () => {
+  it('refuses, without decoding it, an image whose header declares more pixels than the budget', async () => {
     const decode = vi.fn(async () => ({ width: 3, height: 2, close() {} }));
     vi.stubGlobal('createImageBitmap', decode);
     try {
@@ -829,18 +829,16 @@ describe('WebViewCaptureHost', () => {
       // A 33-byte PNG header claiming 100 000 × 100 000 pixels.
       const huge = pngHeader(100_000, 100_000);
       await expect(host.imageSize(huge, 1_000_000)).resolves.toBeNull();
-      await expect(
-        host.imageSize('data:image/png;base64,bm90IGFuIGltYWdl', 1_000_000),
-      ).resolves.toBeNull();
       expect(decode).not.toHaveBeenCalled();
-      // Within the budget it is decoded, and the decoded size is the answer.
+      // Within the budget, or with no size in the header, it is decoded and
+      // the decoded size is the answer.
       await expect(host.imageSize(pngHeader(3, 2), 1_000_000)).resolves.toEqual(
-        {
-          width: 3,
-          height: 2,
-        },
+        { width: 3, height: 2 },
       );
-      expect(decode).toHaveBeenCalledOnce();
+      await expect(
+        host.imageSize('data:image/x-icon;base64,AAABAAEA', 1_000_000),
+      ).resolves.toEqual({ width: 3, height: 2 });
+      expect(decode).toHaveBeenCalledTimes(2);
     } finally {
       vi.unstubAllGlobals();
     }
