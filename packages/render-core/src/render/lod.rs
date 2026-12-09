@@ -192,12 +192,16 @@ pub struct EdgeAntiAlias {
 
 impl EdgeAntiAlias {
     /// Every edge anti-aliased: a settled bake, an export, a snapshot.
-    pub const ALWAYS: Self = Self { aliased_from: f32::INFINITY };
+    pub const ALWAYS: Self = Self {
+        aliased_from: f32::INFINITY,
+    };
 
     /// The pass's rule at the world→device `factor`.
     pub fn for_pass(fast_mode: bool, factor: f32) -> Self {
         if fast_mode && factor > 0.0 {
-            Self { aliased_from: ALIASED_MIN_DEVICE_PX / factor }
+            Self {
+                aliased_from: ALIASED_MIN_DEVICE_PX / factor,
+            }
         } else {
             Self::ALWAYS
         }
@@ -232,9 +236,15 @@ mod edge_tests {
     #[test]
     fn only_thin_features_keep_anti_aliasing_while_moving() {
         let moving = EdgeAntiAlias::for_pass(true, 0.5);
-        assert!(moving.for_thickness(1.0), "half a device pixel stays smooth");
+        assert!(
+            moving.for_thickness(1.0),
+            "half a device pixel stays smooth"
+        );
         assert!(moving.for_thickness(7.9));
-        assert!(!moving.for_thickness(8.0), "four device pixels may go aliased");
+        assert!(
+            !moving.for_thickness(8.0),
+            "four device pixels may go aliased"
+        );
         assert!(EdgeAntiAlias::for_pass(false, 0.5).for_thickness(1000.0));
         assert_eq!(EdgeAntiAlias::for_pass(true, 0.0), EdgeAntiAlias::ALWAYS);
     }
@@ -300,7 +310,7 @@ mod tests {
             ..LodFlags::default()
         };
         let upper_edge = LOD_PATH_SIMPLIFY * (1.0 + HYSTERESIS); // 0.2625
-        // Just above the threshold but inside the band → HELD on.
+                                                                 // Just above the threshold but inside the band → HELD on.
         assert!(next_lod_flags(prev_on, 0.26).simplify_paths);
         // Above the upper edge → finally OFF (full path again).
         assert!(!next_lod_flags(prev_on, upper_edge + 0.001).simplify_paths);
@@ -310,7 +320,7 @@ mod tests {
             ..LodFlags::default()
         };
         let lower_edge = LOD_PATH_SIMPLIFY * (1.0 - HYSTERESIS); // 0.2375
-        // Just below the threshold but inside the band → HELD off.
+                                                                 // Just below the threshold but inside the band → HELD off.
         assert!(!next_lod_flags(prev_off, 0.24).simplify_paths);
         // Below the lower edge → finally ON (simplify).
         assert!(next_lod_flags(prev_off, lower_edge - 0.001).simplify_paths);
@@ -354,7 +364,10 @@ mod tests {
 
         // Just ABOVE the threshold but BELOW the upper edge → HELD off.
         let held = next_lod_flags(prev, 0.26);
-        assert!(!held.show_shadows, "OFF flag must hold inside the dead-band");
+        assert!(
+            !held.show_shadows,
+            "OFF flag must hold inside the dead-band"
+        );
 
         // AT the upper edge → on (>= is inclusive).
         let at_edge = next_lod_flags(prev, upper_edge);
@@ -376,7 +389,7 @@ mod tests {
             ..LodFlags::default()
         };
         let lower = LOD_MIN_LABEL * (1.0 - HYSTERESIS); // 0.19
-        // Held on inside the band (just below the threshold).
+                                                        // Held on inside the band (just below the threshold).
         assert!(next_lod_flags(on, 0.195).show_labels);
         // Drops only below the lower edge.
         assert!(!next_lod_flags(on, lower - 0.001).show_labels);
@@ -386,7 +399,7 @@ mod tests {
             ..LodFlags::default()
         };
         let upper = LOD_MIN_LABEL * (1.0 + HYSTERESIS); // 0.21
-        // Held off inside the band (just above the threshold).
+                                                        // Held off inside the band (just above the threshold).
         assert!(!next_lod_flags(off, 0.205).show_labels);
         // Rises only above the upper edge.
         assert!(next_lod_flags(off, upper + 0.001).show_labels);

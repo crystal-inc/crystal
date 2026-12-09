@@ -73,7 +73,8 @@ fn reports_effect_discovery_cost_across_scene_structures() {
                         blend_mode: BlendMode::Normal,
                         paint: Paint::Solid { rgba: 0xEF1F49C0 },
                     }],
-                    effects: vec![Effect { program: None,
+                    effects: vec![Effect {
+                        program: None,
                         kind: EffectKind::Blur,
                         visible: true,
                         radius: 8.0,
@@ -115,7 +116,8 @@ fn reports_effect_discovery_cost_across_scene_structures() {
                         blend_mode: BlendMode::Normal,
                         paint: Paint::Solid { rgba: 0xF1356F80 },
                     }],
-                    effects: vec![Effect { program: None,
+                    effects: vec![Effect {
+                        program: None,
                         kind: EffectKind::Blur,
                         visible: true,
                         radius: 8.0,
@@ -199,7 +201,8 @@ fn overflowing_child_is_indexed_for_the_complete_ancestor_filter_chain() {
     let (ctx, screen) = crate::platform::metal::offscreen_pair(512, 512)
         .expect("Metal device required for the native renderer regression");
     let mut state = RenderState::new(ctx, screen, Viewport::default());
-    let blur = Effect { program: None,
+    let blur = Effect {
+        program: None,
         kind: EffectKind::Blur,
         visible: true,
         blend_mode: BlendMode::Normal,
@@ -295,7 +298,8 @@ fn scene(shape_count: u32, with_blur: bool) -> (ShapesPool, HashSet<u32>) {
             corner_radius: [18.0 + (i % 5) as f32 * 4.0; 4],
             fills: vec![gradient_fill(i)],
             effects: with_blur
-                .then_some(Effect { program: None,
+                .then_some(Effect {
+                    program: None,
                     kind: EffectKind::Blur,
                     visible: true,
                     blend_mode: BlendMode::Normal,
@@ -337,7 +341,8 @@ fn disjoint_gradient_blur_scene() -> (ShapesPool, HashSet<u32>) {
             w: 24.0,
             h: 24.0,
             fills: vec![gradient_fill(i)],
-            effects: vec![Effect { program: None,
+            effects: vec![Effect {
+                program: None,
                 kind: EffectKind::Blur,
                 visible: true,
                 blend_mode: BlendMode::Normal,
@@ -424,9 +429,8 @@ fn a_solid_frame_clipped_outside_the_metatile_has_no_paint_units() {
     child.x = 1_064.0;
     pool.upsert(child);
 
-    let plan = RegionPaintPlan::for_tile(
-        &relevant, &pool, &Modifiers::new(), (0, 0), (2, 2), 32, 1.0,
-    );
+    let plan =
+        RegionPaintPlan::for_tile(&relevant, &pool, &Modifiers::new(), (0, 0), (2, 2), 32, 1.0);
     assert_eq!(plan.unit_count(), 0);
 }
 
@@ -454,9 +458,8 @@ fn a_solid_frame_does_not_schedule_children_behind_an_empty_clipping_frame() {
         pool.upsert(child);
     }
 
-    let plan = RegionPaintPlan::for_tile(
-        &relevant, &pool, &Modifiers::new(), (0, 0), (2, 2), 32, 1.0,
-    );
+    let plan =
+        RegionPaintPlan::for_tile(&relevant, &pool, &Modifiers::new(), (0, 0), (2, 2), 32, 1.0);
     assert_eq!(plan.unit_count(), 1);
 }
 
@@ -483,9 +486,8 @@ fn clipping_a_solid_frame_uses_the_render_walk_transform_order() {
             ..Shape::default()
         });
     }
-    let plan = RegionPaintPlan::for_tile(
-        &relevant, &pool, &Modifiers::new(), (0, 0), (2, 2), 32, 1.0,
-    );
+    let plan =
+        RegionPaintPlan::for_tile(&relevant, &pool, &Modifiers::new(), (0, 0), (2, 2), 32, 1.0);
     assert_eq!(plan.unit_count(), 2);
 }
 
@@ -530,9 +532,8 @@ fn region_plan_bounds_reopened_scopes_in_deep_solid_hierarchies() {
             ..Shape::default()
         });
     }
-    let plan = RegionPaintPlan::for_tile(
-        &relevant, &pool, &Modifiers::new(), (0, 0), (2, 2), 32, 1.0,
-    );
+    let plan =
+        RegionPaintPlan::for_tile(&relevant, &pool, &Modifiers::new(), (0, 0), (2, 2), 32, 1.0);
     assert!((2..=32).contains(&plan.unit_count()));
 }
 
@@ -1643,29 +1644,60 @@ fn assert_passthrough_frame_slices_match_recursive_paint(filled: bool) {
         use crate::render::paint::paint_region_root_slice_with_effects;
 
         let plan = RegionPaintPlan::for_tile(
-            &relevant, &pool, &modifiers, (0, 0), (GROUP_W, GROUP_H), MARGIN, viewport.factor(),
+            &relevant,
+            &pool,
+            &modifiers,
+            (0, 0),
+            (GROUP_W, GROUP_H),
+            MARGIN,
+            viewport.factor(),
         );
         let mut executor = crate::platform::metal::gaussian::GaussianExecutor::new(
-            queue.clone(), crate::budget::VramBudget::desktop(),
-        ).expect("Metal filter executor");
+            queue.clone(),
+            crate::budget::VramBudget::desktop(),
+        )
+        .expect("Metal filter executor");
         prepare_region_with_bleed(&mut chunked_scratch, MARGIN, true);
         let mut next = 0;
         while next < plan.unit_count() {
             executor.begin_frame();
             let consumed = paint_region_root_slice_with_effects(
-                chunked_scratch.canvas(), (0, 0), GROUP_W, GROUP_H, MARGIN,
-                &pool, &modifiers, &viewport, &EmptyImageProvider, &EmptyInstanceProvider,
-                &EmptyTextLayoutProvider, &crate::render::programs::NoPrograms,
-                LodFlags::default(), false, Some(&plan), next..next + 5, 8, false,
-                &mut ctx, &mut executor,
+                chunked_scratch.canvas(),
+                (0, 0),
+                GROUP_W,
+                GROUP_H,
+                MARGIN,
+                &pool,
+                &modifiers,
+                &viewport,
+                &EmptyImageProvider,
+                &EmptyInstanceProvider,
+                &EmptyTextLayoutProvider,
+                &crate::render::programs::NoPrograms,
+                LodFlags::default(),
+                false,
+                Some(&plan),
+                next..next + 5,
+                8,
+                false,
+                &mut ctx,
+                &mut executor,
             );
             assert!(consumed > next);
             next = consumed;
             ctx.flush_and_submit();
         }
         copy_region_with_bleed(
-            &mut chunked_scratch, MARGIN, GROUP_W, GROUP_H, |col, row, image, src| {
-                copy_bleed_cell(image, src, &mut chunked_outputs[(row * GROUP_W + col) as usize]);
+            &mut chunked_scratch,
+            MARGIN,
+            GROUP_W,
+            GROUP_H,
+            |col, row, image, src| {
+                copy_bleed_cell(
+                    image,
+                    src,
+                    &mut chunked_outputs[(row * GROUP_W + col) as usize],
+                );
             },
         );
         force_completion(chunked_outputs.last_mut().expect("chunked tile"));
@@ -1673,8 +1705,16 @@ fn assert_passthrough_frame_slices_match_recursive_paint(filled: bool) {
         let mut timer = crate::platform::metal::MetalGpuTimer::new();
         timer.set_enabled(true);
         encode_chunked_metatile(
-            &mut ctx, &queue, &mut timer, &mut chunked_scratch, &mut chunked_outputs,
-            &pool, &relevant, &viewport, &modifiers, 5,
+            &mut ctx,
+            &queue,
+            &mut timer,
+            &mut chunked_scratch,
+            &mut chunked_outputs,
+            &pool,
+            &relevant,
+            &viewport,
+            &modifiers,
+            5,
         );
     }
 
@@ -1997,18 +2037,29 @@ fn continuous_zoom_across_the_label_threshold_finishes_the_current_tile() {
         state.render(1000., &clock);
         assert_eq!(state.lod_flags.show_labels, high);
         if frame == 0 {
-            let batch = state.inflight_metatile.as_ref().expect("first slice started").batch();
+            let batch = state
+                .inflight_metatile
+                .as_ref()
+                .expect("first slice started")
+                .batch();
             let tile = batch.origin();
             let pixels = read_tile(state.textures.get_mut(tile).expect("seeded tile"));
             initial = Some((tile, pixels));
         } else if let Some((tile, old)) = &initial {
-            if state.textures.get_mut(*tile).is_some_and(|surface| read_tile(surface) != *old) {
+            if state
+                .textures
+                .get_mut(*tile)
+                .is_some_and(|surface| read_tile(surface) != *old)
+            {
                 published = true;
                 break;
             }
         }
     }
-    assert!(published, "the same visible batch restarted on every chrome-only threshold crossing");
+    assert!(
+        published,
+        "the same visible batch restarted on every chrome-only threshold crossing"
+    );
 }
 
 #[test]
@@ -2255,7 +2306,8 @@ fn geometric_leaf_blur_keeps_its_authored_radius_across_zoom_and_dpr() {
                     blend_mode: BlendMode::Normal,
                     paint: Paint::Solid { rgba: 0xEF1F49FF },
                 }],
-                effects: vec![Effect { program: None,
+                effects: vec![Effect {
+                    program: None,
                     kind: EffectKind::Blur,
                     visible: true,
                     blend_mode: BlendMode::Normal,
@@ -2369,7 +2421,8 @@ fn large_solid_leaf_blur_keeps_center_coverage_across_zoom() {
                     w: 100.0,
                     h: 100.0,
                     fills,
-                    effects: vec![Effect { program: None,
+                    effects: vec![Effect {
+                        program: None,
                         kind: EffectKind::Blur,
                         visible: true,
                         blend_mode: BlendMode::Normal,
@@ -2431,7 +2484,8 @@ fn large_solid_leaf_blur_has_no_tile_seam() {
             blend_mode: BlendMode::Normal,
             paint: Paint::Solid { rgba: 0xE86B19FF },
         }],
-        effects: vec![Effect { program: None,
+        effects: vec![Effect {
+            program: None,
             kind: EffectKind::Blur,
             visible: true,
             blend_mode: BlendMode::Normal,
@@ -2543,7 +2597,8 @@ fn background_blur_tile_matches_uncapped_export_across_zoom() {
                     blend_mode: BlendMode::Normal,
                     paint: Paint::Solid { rgba: 0xFFFFFF80 },
                 }],
-                effects: vec![Effect { program: None,
+                effects: vec![Effect {
+                    program: None,
                     kind: EffectKind::BackgroundBlur,
                     visible: true,
                     blend_mode: BlendMode::Normal,
@@ -2665,7 +2720,8 @@ fn nested_background_blur_tile_matches_ordered_export() {
         w: 80.0,
         h: 80.0,
         fills: fill(0xFFFFFF33),
-        effects: vec![Effect { program: None,
+        effects: vec![Effect {
+            program: None,
             kind: EffectKind::BackgroundBlur,
             visible: true,
             blend_mode: BlendMode::Normal,
@@ -2761,7 +2817,8 @@ fn stacked_layer_blurs_match_uncapped_export_across_zoom() {
                 paint: Paint::Solid { rgba: 0x2244EEFF },
             }],
             effects: (0..2)
-                .map(|_| Effect { program: None,
+                .map(|_| Effect {
+                    program: None,
                     kind: EffectKind::Blur,
                     visible: true,
                     blend_mode: BlendMode::Normal,
@@ -2832,7 +2889,8 @@ fn stacked_layer_blurs_match_uncapped_export_across_zoom() {
 #[test]
 fn geometric_blur_does_not_remove_sampling_support_of_other_filters() {
     use crate::scene::shape::Kind;
-    let blur = Effect { program: None,
+    let blur = Effect {
+        program: None,
         kind: EffectKind::Blur,
         visible: true,
         blend_mode: BlendMode::Normal,
@@ -2923,7 +2981,8 @@ fn reports_geometric_blur_scratch_removal_cost() {
                     blend_mode: BlendMode::Normal,
                     paint: Paint::Solid { rgba: 0xEF1F49C0 },
                 }],
-                effects: vec![Effect { program: None,
+                effects: vec![Effect {
+                    program: None,
                     kind: EffectKind::Blur,
                     visible: true,
                     blend_mode: BlendMode::Normal,
@@ -3028,7 +3087,8 @@ fn writes_geometric_blur_zoom_comparison() {
                 blend_mode: BlendMode::Normal,
                 paint: Paint::Solid { rgba: 0xEF1F49FF },
             }],
-            effects: vec![Effect { program: None,
+            effects: vec![Effect {
+                program: None,
                 kind: EffectKind::Blur,
                 visible: true,
                 blend_mode: BlendMode::Normal,

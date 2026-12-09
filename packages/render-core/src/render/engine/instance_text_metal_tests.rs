@@ -24,7 +24,18 @@ const LABEL: u32 = 11;
 const INSTANCES: u32 = super::snapshot_variants::VARIANT_SNAPSHOT_MIN_INSTANCES + 1;
 
 fn frame(id: u32, parent: u32, x: f32, y: f32, w: f32, h: f32) -> Shape {
-    Shape { id, parent, kind: Kind::Frame, x, y, w, h, opacity: 1.0, visible: true, ..Shape::default() }
+    Shape {
+        id,
+        parent,
+        kind: Kind::Frame,
+        x,
+        y,
+        w,
+        h,
+        opacity: 1.0,
+        visible: true,
+        ..Shape::default()
+    }
 }
 
 fn white_fill() -> Vec<Fill> {
@@ -65,7 +76,12 @@ fn label_saying(
         text: text.to_string(),
         font_size,
         font_weight: 400,
-        fills: vec![crate::scene::paint_data::Fill { visible: true, opacity: 1.0, blend_mode: crate::scene::paint_data::BlendMode::Normal, paint: crate::scene::paint_data::Paint::Solid { rgba: 0x000000FF } }],
+        fills: vec![crate::scene::paint_data::Fill {
+            visible: true,
+            opacity: 1.0,
+            blend_mode: crate::scene::paint_data::BlendMode::Normal,
+            paint: crate::scene::paint_data::Paint::Solid { rgba: 0x000000FF },
+        }],
         letter_spacing: 0.0,
         letter_spacing_unit: LetterSpacingUnit::default(),
         line_height: 0.0,
@@ -138,7 +154,14 @@ fn label_ink_of_first_instance(variant_x: f32, variant_y: f32) -> Option<(u8, u3
     // point: the same component below the threshold renders correctly, so a
     // count is what decides whether the caption survives.
     for i in 0..INSTANCES {
-        let mut inst = frame(1000 + i, 0, 40.0, 40.0 + f32::from(i as u16) * 120.0, 180.0, 60.0);
+        let mut inst = frame(
+            1000 + i,
+            0,
+            40.0,
+            40.0 + f32::from(i as u16) * 120.0,
+            180.0,
+            60.0,
+        );
         inst.kind = Kind::Instance;
         inst.instance_variant = Some(VARIANT);
         state.pool.upsert(inst);
@@ -167,7 +190,10 @@ fn a_promoted_component_still_shows_its_label() {
     let Some((ink, bakes)) = label_ink_of_first_instance(0.0, 0.0) else {
         return;
     };
-    assert!(bakes > 0, "the group was not promoted, so this proves nothing about the bake");
+    assert!(
+        bakes > 0,
+        "the group was not promoted, so this proves nothing about the bake"
+    );
     assert!(
         ink < 100,
         "a promoted component must still draw its label — darkest pixel in the caption box was {ink}, \
@@ -185,7 +211,10 @@ fn a_promoted_component_off_screen_still_shows_its_label() {
     let Some((ink, bakes)) = label_ink_of_first_instance(6000.0, 6000.0) else {
         return;
     };
-    assert!(bakes > 0, "the group was not promoted, so this proves nothing about the bake");
+    assert!(
+        bakes > 0,
+        "the group was not promoted, so this proves nothing about the bake"
+    );
     assert!(
         ink < 100,
         "a component parked off screen must still draw its label through its instances — \
@@ -241,7 +270,14 @@ fn blank_caption_boxes_after_settling(instances: u32, component_at: f32) {
     let mut state = RenderState::new(ctx, screen, viewport);
     crate::testing::configure_test_background(&mut state);
 
-    let mut variant = frame(VARIANT, 0, component_at, component_at, COLS as f32 * CELL_W, rows as f32 * CELL_H);
+    let mut variant = frame(
+        VARIANT,
+        0,
+        component_at,
+        component_at,
+        COLS as f32 * CELL_W,
+        rows as f32 * CELL_H,
+    );
     variant.fills = white_fill();
     state.pool.upsert(variant);
     for i in 0..labels {
@@ -260,7 +296,14 @@ fn blank_caption_boxes_after_settling(instances: u32, component_at: f32) {
     // instance, so the group is promoted while only one card is under the lens.
     for i in 0..instances {
         let far = if i == 0 { 0.0 } else { 6000.0 };
-        let mut inst = frame(1000 + i, 0, 20.0 + far, 20.0, COLS as f32 * CELL_W, rows as f32 * CELL_H);
+        let mut inst = frame(
+            1000 + i,
+            0,
+            20.0 + far,
+            20.0,
+            COLS as f32 * CELL_W,
+            rows as f32 * CELL_H,
+        );
         inst.kind = Kind::Instance;
         inst.instance_variant = Some(VARIANT);
         state.pool.upsert(inst);
@@ -341,7 +384,14 @@ fn assert_promoted_override_caption(normalized: bool) {
     // Every instance overrides it with the SAME string, so they stay one group
     // and the group is promoted on count alone.
     for i in 0..INSTANCES {
-        let mut inst = frame(1000 + i, 0, 40.0, 40.0 + f32::from(i as u16) * 120.0, 180.0, 60.0);
+        let mut inst = frame(
+            1000 + i,
+            0,
+            40.0,
+            40.0 + f32::from(i as u16) * 120.0,
+            180.0,
+            60.0,
+        );
         inst.kind = Kind::Instance;
         inst.instance_variant = Some(VARIANT);
         if normalized {
@@ -379,7 +429,10 @@ fn assert_promoted_override_caption(normalized: bool) {
 
     // Without this the test would pass on the inline path too, and prove nothing
     // about the bake.
-    assert!(bakes > 0, "the group was not promoted, so this proves nothing about the bake");
+    assert!(
+        bakes > 0,
+        "the group was not promoted, so this proves nothing about the bake"
+    );
     let ink = darkest(&mut state, 44, 44, 150, 40);
     assert!(
         ink < 100,
@@ -390,15 +443,26 @@ fn assert_promoted_override_caption(normalized: bool) {
 
 #[test]
 fn glyphs_outside_the_caption_box_survive_instance_promotion() {
-    let (ctx, screen) = crate::platform::metal::offscreen_pair(SIZE, SIZE).expect("real Metal required");
-    let mut state = RenderState::new(ctx, screen, Viewport {
-        scale: 1., dpr: 1., surface_w: SIZE as f32, surface_h: SIZE as f32, ..Default::default()
-    });
+    let (ctx, screen) =
+        crate::platform::metal::offscreen_pair(SIZE, SIZE).expect("real Metal required");
+    let mut state = RenderState::new(
+        ctx,
+        screen,
+        Viewport {
+            scale: 1.,
+            dpr: 1.,
+            surface_w: SIZE as f32,
+            surface_h: SIZE as f32,
+            ..Default::default()
+        },
+    );
     crate::testing::configure_test_background(&mut state);
     let mut variant = frame(VARIANT, 0, 30., 30., 140., 12.);
     variant.clip_content = false;
     state.pool.upsert(variant);
-    state.pool.upsert(label_saying(LABEL, VARIANT, 2., 4., 140., 8., 64., "Ag"));
+    state
+        .pool
+        .upsert(label_saying(LABEL, VARIANT, 2., 4., 140., 8., 64., "Ag"));
     for i in 0..INSTANCES {
         let mut inst = frame(100 + i, 0, 30. + i as f32 * 180., 500., 140., 12.);
         inst.kind = Kind::Instance;
@@ -407,28 +471,50 @@ fn glyphs_outside_the_caption_box_survive_instance_promotion() {
     }
     super::tiles::reindex_grid(&mut state);
     let clock = InstantClock::new();
-    for _ in 0..32 { state.render(1000., &clock); }
+    for _ in 0..32 {
+        state.render(1000., &clock);
+    }
     assert!(state.snapshot_pool.variant_count() > 0);
     let original = state.sample_pixels(30, 50, 140, 50);
     let instance = state.sample_pixels(30, 520, 140, 50);
-    assert!(original.chunks_exact(4).any(|px| px[0] < 100),
-        "the original must paint ink below the caption box");
-    assert_eq!(original.iter().zip(&instance).filter(|(a, b)| a != b).count(), 0,
-        "the same glyph crosses into the tile below a promoted instance");
+    assert!(
+        original.chunks_exact(4).any(|px| px[0] < 100),
+        "the original must paint ink below the caption box"
+    );
+    assert_eq!(
+        original
+            .iter()
+            .zip(&instance)
+            .filter(|(a, b)| a != b)
+            .count(),
+        0,
+        "the same glyph crosses into the tile below a promoted instance"
+    );
 }
 
 #[test]
 fn inline_instance_culls_its_overridden_caption_with_the_paragraph_it_draws() {
     use crate::scene::shape::{InstanceNodeOverride, InstanceOverrides};
-    let (ctx, screen) = crate::platform::metal::offscreen_pair(SIZE, SIZE).expect("real Metal required");
-    let mut state = RenderState::new(ctx, screen, Viewport {
-        scale: 1., dpr: 1., surface_w: SIZE as f32, surface_h: SIZE as f32, ..Default::default()
-    });
+    let (ctx, screen) =
+        crate::platform::metal::offscreen_pair(SIZE, SIZE).expect("real Metal required");
+    let mut state = RenderState::new(
+        ctx,
+        screen,
+        Viewport {
+            scale: 1.,
+            dpr: 1.,
+            surface_w: SIZE as f32,
+            surface_h: SIZE as f32,
+            ..Default::default()
+        },
+    );
     crate::testing::configure_test_background(&mut state);
     let mut variant = frame(VARIANT, 0, 5000., 0., 180., 8.);
     variant.clip_content = false;
     state.pool.upsert(variant);
-    state.pool.upsert(label_saying(LABEL, VARIANT, 0., 0., 180., 8., 12., "i"));
+    state
+        .pool
+        .upsert(label_saying(LABEL, VARIANT, 0., 0., 180., 8., 12., "i"));
     let reference = label_saying(300, 0, 250., 470., 180., 8., 120., "Ag");
     let mut instance = frame(100, 0, 40., 470., 180., 8.);
     instance.kind = Kind::Instance;
@@ -446,13 +532,22 @@ fn inline_instance_culls_its_overridden_caption_with_the_paragraph_it_draws() {
     state.pool.upsert(reference);
     super::tiles::reindex_grid(&mut state);
     let clock = InstantClock::new();
-    for _ in 0..32 { state.render(1000., &clock); }
-    assert_eq!(state.snapshot_pool.variant_count(), 0, "requires inline instance paint");
+    for _ in 0..32 {
+        state.render(1000., &clock);
+    }
+    assert_eq!(
+        state.snapshot_pool.variant_count(),
+        0,
+        "requires inline instance paint"
+    );
     let expected = state.sample_pixels(250, 520, 180, 90);
     let actual = state.sample_pixels(40, 520, 180, 90);
     assert!(expected.chunks_exact(4).any(|px| px[0] < 100));
-    assert_eq!(expected.iter().zip(&actual).filter(|(a, b)| a != b).count(), 0,
-        "the override's ink must continue into the second tile");
+    assert_eq!(
+        expected.iter().zip(&actual).filter(|(a, b)| a != b).count(),
+        0,
+        "the override's ink must continue into the second tile"
+    );
 }
 
 /// A caption ADDED to a component after its instances are already on screen.
@@ -485,7 +580,14 @@ fn a_caption_added_to_a_component_reaches_the_instances_already_on_screen() {
     state.pool.upsert(variant);
     state.pool.upsert(label(VARIANT));
     for i in 0..INSTANCES {
-        let mut inst = frame(1000 + i, 0, 40.0, 40.0 + f32::from(i as u16) * 160.0, 180.0, 120.0);
+        let mut inst = frame(
+            1000 + i,
+            0,
+            40.0,
+            40.0 + f32::from(i as u16) * 160.0,
+            180.0,
+            120.0,
+        );
         inst.kind = Kind::Instance;
         inst.instance_variant = Some(VARIANT);
         state.pool.upsert(inst);
@@ -506,7 +608,9 @@ fn a_caption_added_to_a_component_reaches_the_instances_already_on_screen() {
     );
 
     // The edit: a second caption below the first, applied the way a delta does.
-    state.pool.upsert(label_at(SECOND, VARIANT, 6.0, 56.0, 160.0, 40.0, 28.0));
+    state
+        .pool
+        .upsert(label_at(SECOND, VARIANT, 6.0, 56.0, 160.0, 40.0, 28.0));
     super::tiles::update_subtree_tiles(&mut state, SECOND);
     super::delta::invalidate_stale_variants(
         &mut state,
@@ -600,7 +704,15 @@ fn a_component_edited_while_nothing_used_it_still_renders_its_new_caption() {
     settle(&mut state);
 
     // The edit nobody is looking at.
-    state.pool.upsert(label_at(SECOND_CAPTION, VARIANT, 6.0, 56.0, 160.0, 40.0, 28.0));
+    state.pool.upsert(label_at(
+        SECOND_CAPTION,
+        VARIANT,
+        6.0,
+        56.0,
+        160.0,
+        40.0,
+        28.0,
+    ));
     super::tiles::update_subtree_tiles(&mut state, SECOND_CAPTION);
     super::delta::invalidate_stale_variants(
         &mut state,

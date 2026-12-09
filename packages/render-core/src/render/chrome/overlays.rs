@@ -9,9 +9,9 @@ use super::consts::{
     MEASURE_MAGENTA, MEASURE_TICK_PX, SNAP_RED,
 };
 use super::project::world_to_device;
+use crate::render::paints::rgba_color;
 use crate::render::primitives::{draw_dashed_rounded_rect, DashedRoundedRect};
 use crate::render::Viewport;
-use crate::render::paints::rgba_color;
 use crate::scene::chrome_state::{ChromeBox, ChromeLayoutGrid, ChromeMeasureLine};
 use skia_safe::{Canvas, Color, Paint, PaintStyle, Rect};
 

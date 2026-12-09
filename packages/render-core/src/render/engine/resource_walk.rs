@@ -1,11 +1,11 @@
 use crate::scene::modifiers::{EffectiveLocal, Modifiers};
-use crate::scene::shapes_pool::{instance_source_pose_base, Affine, local_affine};
+use crate::scene::shapes_pool::{instance_source_pose_base, local_affine, Affine};
 use std::collections::HashSet;
 
 use crate::render::paint::{
-    ComponentValuesSource, EffectiveOccurrence, NestedOccurrenceScope,
-    NestedScopeCursor, NestedScopeStep, OccurrenceResolveCursor, OccurrenceResolveStep,
-    OccurrenceResolver, OccurrenceScope,
+    ComponentValuesSource, EffectiveOccurrence, NestedOccurrenceScope, NestedScopeCursor,
+    NestedScopeStep, OccurrenceResolveCursor, OccurrenceResolveStep, OccurrenceResolver,
+    OccurrenceScope,
 };
 use crate::scene::shape::Kind;
 use crate::scene::shapes_pool::{SceneWalkBudget, SceneWalkError, ShapeSource};
@@ -210,7 +210,8 @@ impl EffectiveOccurrenceResourceWalk {
                 return Ok(EffectiveOccurrenceResourceStep::Node(Box::new(
                     EffectiveOccurrenceResourceNode {
                         depth: frame_index,
-                        variant_root: frame_index > 0 && self.stack[frame_index - 1].variant_scheduled,
+                        variant_root: frame_index > 0
+                            && self.stack[frame_index - 1].variant_scheduled,
                         source_id: id,
                         root_id: roots[self.next_root - 1],
                         world,
@@ -298,12 +299,7 @@ impl EffectiveOccurrenceResourceWalk {
         }
     }
 
-    fn push(
-        &mut self,
-        id: u32,
-        scope: Option<OccurrenceScope>,
-        parent_world: Affine,
-    ) {
+    fn push(&mut self, id: u32, scope: Option<OccurrenceScope>, parent_world: Affine) {
         self.stack.push(Frame {
             id,
             parent_world,
@@ -331,7 +327,7 @@ mod tests {
     use super::*;
     use crate::delta::generated_layout_v2::INSTANCE_OVERRIDE_CORE_FLAG_VISIBLE;
     use crate::scene::shape::{InstanceNodeOverride, InstanceOverrides, PropValue, Shape};
-    use crate::scene::shapes_pool::{ROOT_PARENT, ShapesPool};
+    use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
 
     fn shape(id: u32, parent: u32, kind: Kind) -> Shape {
         Shape {

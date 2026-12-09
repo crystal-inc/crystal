@@ -17,8 +17,8 @@ use crate::scene::paint_data::ProgramUse;
 
 use super::{
     reads_pointer_builtin, reads_time_builtin, BuiltinInputs, ProgramDef, ProgramDiagnostic, Role,
-    Skeleton, BUILTIN_NAMES, MAX_BLEED, MAX_DIAGNOSTICS, MAX_DIAGNOSTICS_JSON_BYTES, MAX_INPUTS, MAX_SOURCE_BYTES,
-    MAX_STATE_BYTES, MAX_STATE_SIDE,
+    Skeleton, BUILTIN_NAMES, MAX_BLEED, MAX_DIAGNOSTICS, MAX_DIAGNOSTICS_JSON_BYTES, MAX_INPUTS,
+    MAX_SOURCE_BYTES, MAX_STATE_BYTES, MAX_STATE_SIDE,
 };
 
 /// Where `pointer` / `prevPointer` read when there is no pointer: far outside
@@ -174,7 +174,9 @@ impl ProgramStore {
                 }
                 message = &message[..cut];
             };
-            let Some((separator, entry)) = entry else { break };
+            let Some((separator, entry)) = entry else {
+                break;
+            };
             if separator == 1 {
                 out.push(b',');
             }

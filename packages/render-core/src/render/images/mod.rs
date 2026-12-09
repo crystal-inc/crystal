@@ -40,6 +40,7 @@ use crate::scene::paint_data::{BlendMode, ImageFit, ImageRef};
 
 mod adjust;
 mod crop;
+mod detail;
 mod footprint;
 mod placeholder;
 mod tile;
@@ -47,7 +48,9 @@ mod tile;
 use adjust::build_tone_color_filter;
 use crop::crop_src_rect;
 use placeholder::draw_placeholder;
-use tile::tile_shader;
+use tile::{tile_period, tile_shader};
+
+pub use detail::{DetailWant, ImageDetail};
 
 pub use footprint::{
     export_raster_target, fit_device_footprint, image_source_device_footprint,
@@ -72,6 +75,17 @@ pub trait ImageProvider {
     /// samples trilinear; `false` → plain bilinear (no mip mode, no aliasing
     /// risk since it's drawn at/above native size).
     fn image(&self, asset_id: u32) -> Option<(&Image, bool, (u32, u32))>;
+
+    /// Part of `asset_id`'s source held sharper than its whole-image texture,
+    /// when the host prepared one (`detail`).
+    fn detail(&self, _asset_id: u32) -> Option<ImageDetail<'_>> {
+        None
+    }
+
+    /// A draw enlarged `asset_id`'s whole-image texture and would show
+    /// `want` from a detail (`detail`). A host that prepares details unions
+    /// the wants of a frame.
+    fn want_detail(&self, _asset_id: u32, _want: DetailWant) {}
 }
 
 /// An `ImageProvider` with no assets — every lookup misses. Used by paint-walk
@@ -85,21 +99,62 @@ impl ImageProvider for EmptyImageProvider {
     }
 }
 
-/// Per-image linear sampling, mip-mode gated on whether the texture carries a
-/// mip chain (8e.1). When `mipmapped` (a visible node downscales the asset) the
-/// `MipmapMode::Linear` trilinear path kills the zoom-out aliasing a single
-/// full-res level would speckle. When NOT mipmapped (the asset is only ever
-/// drawn at/above its native pixel size — UI icons, 1:1 photos) the texture has
-/// no mip levels to sample, so `MipmapMode::None` plain bilinear is correct AND
-/// avoids paying the +1/3 mip-chain VRAM the asset never needs. `FilterMode` is
-/// always `Linear` (smooth magnify either way).
-fn image_sampling(mipmapped: bool) -> SamplingOptions {
-    let mip = if mipmapped {
+/// How far from 1:1 a texture may be drawn and still be sampled as if it were
+/// at its own size. An upload is sized to the image's footprint rounded up to
+/// whole pixels, so a settled view draws it at 1:1 or a hair below.
+const NEAR_ONE_TO_ONE: f32 = 1.1;
+
+/// The sampling for one image draw, from how many texels land on one device
+/// pixel (`texels_per_px`, the larger of the two axes).
+///
+/// * Near 1:1, Catmull-Rom. A footprint-sized texture is never aligned to the
+///   pixel grid: its edge sits at a fraction of a pixel and its size differs
+///   from the drawn size by under a pixel, so bilinear sampling lands between
+///   two texels across most of the image and averages them, which halves fine
+///   detail. The cubic keeps it, as a vector edge is kept.
+/// * Magnified, bilinear: enlarging a texture past its pixels, a cubic would
+///   ring around hard edges.
+/// * Minified further — mid-gesture, before the settled view uploads the
+///   smaller texture — trilinear when the texture carries mips (unbiased, see
+///   `canvas_context_options`), so it never shimmers; plain bilinear when it
+///   carries none, because then it is never drawn below its native size.
+fn image_sampling(mipmapped: bool, texels_per_px: f32) -> SamplingOptions {
+    if (1.0 / NEAR_ONE_TO_ONE..=NEAR_ONE_TO_ONE).contains(&texels_per_px) {
+        return SamplingOptions::from(skia_safe::CubicResampler::catmull_rom());
+    }
+    let mip = if mipmapped && texels_per_px > 1.0 {
         MipmapMode::Linear
     } else {
         MipmapMode::None
     };
     SamplingOptions::new(FilterMode::Linear, mip)
+}
+
+/// Texels per device pixel when `src` texels of an image are drawn into the
+/// LOCAL `dst` size under the canvas's current matrix: the larger axis, at the
+/// matrix's smallest scale. A perspective matrix reports infinity, so it keeps
+/// the minifying sampling.
+fn texels_per_px(canvas: &Canvas, src: (f32, f32), dst: (f32, f32)) -> f32 {
+    let scale = canvas.local_to_device_as_3x3().min_scale();
+    if scale <= 0.0 || dst.0 <= 0.0 || dst.1 <= 0.0 {
+        return f32::INFINITY;
+    }
+    (src.0 / dst.0).max(src.1 / dst.1) / scale
+}
+
+/// The options every canvas `DirectContext` is made with, so that the image
+/// sampling above means the same thing on Metal and WebGL.
+///
+/// Skia biases mipmapped texture fetches toward the larger level by default
+/// (`sharpen_mipmapped_textures`). For a photo drawn between two levels that
+/// is aliasing: at a zoom of 55–95 % the GPU still reads the full-size level,
+/// fine detail turns to moiré that crawls as the zoom changes, and only an
+/// exact power-of-two scale looks right. Unbiased trilinear sampling reads the
+/// level the footprint needs.
+pub fn canvas_context_options() -> skia_safe::gpu::ContextOptions {
+    let mut options = skia_safe::gpu::ContextOptions::default();
+    options.sharpen_mipmapped_textures = false;
+    options
 }
 
 /// The fit-computed LOCAL destination rect for an image of pixel size
@@ -168,6 +223,9 @@ fn needs_mask(fit: ImageFit, corner_radius: [f32; 4]) -> bool {
 pub struct ImageDraw<'a> {
     pub eff: &'a EffectiveLocal,
     pub image: Option<(&'a Image, bool, (u32, u32))>,
+    /// Where a sharper part of the image may come from when the draw enlarges
+    /// its texture (`detail`); `None` draws the texture alone.
+    pub detail: Option<&'a dyn ImageProvider>,
     pub image_ref: &'a ImageRef,
     pub smoothing: f32,
     pub opacity: f32,
@@ -204,6 +262,7 @@ fn draw_image_impl(canvas: &Canvas, draw: &ImageDraw<'_>, blend_mode: Option<Ble
     let &ImageDraw {
         eff,
         image,
+        detail,
         image_ref,
         smoothing,
         opacity: world_opacity,
@@ -218,7 +277,6 @@ fn draw_image_impl(canvas: &Canvas, draw: &ImageDraw<'_>, blend_mode: Option<Ble
     };
 
     let fit = image_ref.fit;
-    let sampling = image_sampling(mipmapped);
 
     // The mask clips BOTH the cover overflow and any corner cut to the rounded
     // silhouette. Pushed inside a save() so it pops cleanly.
@@ -248,6 +306,9 @@ fn draw_image_impl(canvas: &Canvas, draw: &ImageDraw<'_>, blend_mode: Option<Ble
         // TILE (P3): repeat the source across the box via an image shader, one
         // tile = the source's native pixel size × tileScale in LOCAL units.
         ImageFit::Tile => {
+            let period = tile_period(native_size, image_ref.tile_scale);
+            let texels = (image.width() as f32, image.height() as f32);
+            let sampling = image_sampling(mipmapped, texels_per_px(canvas, texels, period));
             if let Some(shader) = tile_shader(image, native_size, image_ref.tile_scale, sampling) {
                 paint.set_shader(shader);
                 canvas.draw_rect(Rect::from_wh(eff.w, eff.h), &paint);
@@ -258,13 +319,35 @@ fn draw_image_impl(canvas: &Canvas, draw: &ImageDraw<'_>, blend_mode: Option<Ble
         ImageFit::Crop => {
             let src = crop_src_rect(image, image_ref.crop);
             let dst = Rect::from_wh(eff.w, eff.h);
-            canvas.draw_image_rect_with_sampling_options(
-                image,
-                Some((&src, SrcRectConstraint::Strict)),
-                dst,
-                sampling,
-                &paint,
+            let drawn = detail.is_some_and(|provider| {
+                detail::draw_from_detail(
+                    canvas,
+                    provider,
+                    image_ref.asset_id,
+                    image,
+                    native_size,
+                    src,
+                    dst,
+                    &paint,
+                )
+            });
+            let sampling = image_sampling(
+                mipmapped,
+                texels_per_px(
+                    canvas,
+                    (src.width(), src.height()),
+                    (dst.width(), dst.height()),
+                ),
             );
+            if !drawn {
+                canvas.draw_image_rect_with_sampling_options(
+                    image,
+                    Some((&src, SrcRectConstraint::Strict)),
+                    dst,
+                    sampling,
+                    &paint,
+                );
+            }
         }
         // FILL / CONTAIN / COVER: the existing fit math (whole source → dst rect).
         _ => {
@@ -275,7 +358,27 @@ fn draw_image_impl(canvas: &Canvas, draw: &ImageDraw<'_>, blend_mode: Option<Ble
                 image.width() as f32,
                 image.height() as f32,
             );
-            canvas.draw_image_rect_with_sampling_options(image, None, dst, sampling, &paint);
+            let texels = (image.width() as f32, image.height() as f32);
+            let whole = Rect::from_wh(texels.0, texels.1);
+            let drawn = detail.is_some_and(|provider| {
+                detail::draw_from_detail(
+                    canvas,
+                    provider,
+                    image_ref.asset_id,
+                    image,
+                    native_size,
+                    whole,
+                    dst,
+                    &paint,
+                )
+            });
+            if !drawn {
+                let sampling = image_sampling(
+                    mipmapped,
+                    texels_per_px(canvas, texels, (dst.width(), dst.height())),
+                );
+                canvas.draw_image_rect_with_sampling_options(image, None, dst, sampling, &paint);
+            }
         }
     }
 

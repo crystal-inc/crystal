@@ -145,7 +145,9 @@ pub(super) fn start_settle_retile(state: &mut RenderState) {
             #[cfg(all(target_os = "macos", feature = "metal"))]
             let surface = {
                 let mut surface = surface;
-                state.zoom_preview.retire(tile, outgoing_factor, surface.as_deref_mut());
+                state
+                    .zoom_preview
+                    .retire(tile, outgoing_factor, surface.as_deref_mut());
                 surface
             };
             (tile, surface.map(Surface::image_snapshot))
@@ -252,7 +254,10 @@ fn project_subtrees_tiles(
                 state.grid.remove(node.id);
             }
             if stage_hidden_text
-                && state.pool.get(node.id).is_some_and(|shape| shape.text.is_some())
+                && state
+                    .pool
+                    .get(node.id)
+                    .is_some_and(|shape| shape.text.is_some())
                 && state.valid_cached_text(node.id).is_none()
             {
                 state.staged_text.push_back(node.id);
@@ -281,7 +286,11 @@ fn project_subtrees_tiles(
 /// The index and invalidation use this exact projection, including cached text
 /// ink and rotation of displaced shadows. Ancestor clips are not subtracted:
 /// the spatial index is a conservative superset of the final painted output.
-pub(super) fn projected_paint_bounds(state: &RenderState, node: &ProjectedNode, modifiers: &crate::scene::modifiers::Modifiers) -> Bounds {
+pub(super) fn projected_paint_bounds(
+    state: &RenderState,
+    node: &ProjectedNode,
+    modifiers: &crate::scene::modifiers::Modifiers,
+) -> Bounds {
     let shape = state
         .pool
         .get(node.id)
@@ -296,7 +305,8 @@ pub(super) fn projected_paint_bounds(state: &RenderState, node: &ProjectedNode, 
     } else {
         [0.0, 0.0, node.local.w, node.local.h]
     };
-    let reach = subtree_painted_outset_per_side(&state.pool, shape, modifiers, &state.text_layouts());
+    let reach =
+        subtree_painted_outset_per_side(&state.pool, shape, modifiers, &state.text_layouts());
     let aabb = world_paint_bounds(&node.world, local_body, reach);
     let [x, y] = node.ancestor_filter_support;
     Bounds {

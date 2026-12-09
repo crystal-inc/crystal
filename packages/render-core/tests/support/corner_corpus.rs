@@ -115,7 +115,11 @@ pub fn assert_paths_close(
     assert_eq!(got.fill_type(), want.fill_type(), "{name}: fill type");
     let got_records = path_records(got);
     let want_records = path_records(want);
-    assert_eq!(got_records.len(), want_records.len(), "{name}: record count");
+    assert_eq!(
+        got_records.len(),
+        want_records.len(),
+        "{name}: record count"
+    );
     for (record_index, (got_record, want_record)) in
         got_records.iter().zip(&want_records).enumerate()
     {
@@ -183,13 +187,7 @@ pub fn sample_expected_contour(contour: &ExpectedContour, steps: usize) -> Vec<(
     points
 }
 
-fn cubic_at(
-    p0: (f64, f64),
-    p1: (f64, f64),
-    p2: (f64, f64),
-    p3: (f64, f64),
-    t: f64,
-) -> (f64, f64) {
+fn cubic_at(p0: (f64, f64), p1: (f64, f64), p2: (f64, f64), p3: (f64, f64), t: f64) -> (f64, f64) {
     let u = 1.0 - t;
     let (a, b, c, d) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
     (

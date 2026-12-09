@@ -34,8 +34,9 @@ pub(crate) use thread_priority::mark_render_thread as mark_presentation_thread;
 
 pub use crate::trace::{
     decode_frame_commit_reply, FrameCommitOutcome, FrameCommitReply, FrameDemand,
-    PresentedVisualIdentity, FRAME_COMMIT_REPLY_BYTES, FRAME_COMMIT_REPLY_FLAG_PROGRAM_POINTER_LIVE,
-    FRAME_COMMIT_REPLY_MAGIC, FRAME_COMMIT_REPLY_VERSION,
+    PresentedVisualIdentity, FRAME_COMMIT_REPLY_BYTES,
+    FRAME_COMMIT_REPLY_FLAG_PROGRAM_POINTER_LIVE, FRAME_COMMIT_REPLY_MAGIC,
+    FRAME_COMMIT_REPLY_VERSION,
 };
 pub use frame_commit::{
     decode_frame, decode_frame_commit, DecodedFrameCommit, Records, FRAME_ERR_BODY_LEN,
@@ -43,8 +44,8 @@ pub use frame_commit::{
     FRAME_ERR_VERSION, FRAME_MAGIC,
 };
 pub use frame_target::{
-    CameraAdmission, CameraDisplayObserver, CameraFrameAdmission, FramePresentOutcome,
-    FrameTarget, OffscreenTarget,
+    CameraAdmission, CameraDisplayObserver, CameraFrameAdmission, FramePresentOutcome, FrameTarget,
+    OffscreenTarget,
 };
 pub use gpu_metrics::{
     GpuFrameSpan, GpuTimingDrain, NativeGpuMetrics, GPU_TIMING_MEASURED, GPU_TIMING_UNSUPPORTED,
@@ -59,8 +60,8 @@ pub use host::{
 };
 pub use messages::{PdfExport, PdfExportOutcome};
 pub use present_metrics::{
-    NATIVE_DISPLAY_METRICS_BYTES,
-    NativePresentMetrics, NATIVE_PRESENT_METRICS_BYTES, NATIVE_PRESENT_METRICS_MAGIC,
+    NativePresentMetrics, NATIVE_DISPLAY_METRICS_BYTES, NATIVE_PRESENT_METRICS_BYTES,
+    NATIVE_PRESENT_METRICS_MAGIC,
 };
 pub use presentation::{PresentationSnapshot, PresentedFrameCallback};
 
@@ -183,7 +184,10 @@ mod protocol_tests {
             receive_strategy(due.ready().is_some(), false, true, true, None),
             ReceiveStrategy::Wait(Duration::from_millis(16))
         );
-        assert_eq!(receive_strategy(false, false, true, true, None), ReceiveStrategy::Block);
+        assert_eq!(
+            receive_strategy(false, false, true, true, None),
+            ReceiveStrategy::Block
+        );
     }
 
     #[test]
@@ -510,7 +514,11 @@ mod metal_tests {
         };
         // No background, so nothing can be presented: the warm-up waits.
         std::thread::sleep(std::time::Duration::from_millis(100));
-        assert_eq!(steps.load(Ordering::SeqCst), 0, "no step before a presented frame");
+        assert_eq!(
+            steps.load(Ordering::SeqCst),
+            0,
+            "no step before a presented frame"
+        );
         tx.send(Msg::SetBackground {
             bg_color: 0x00FA_FAFA,
             dot_color: 0x00E0_E0E0,
@@ -1143,7 +1151,10 @@ mod metal_tests {
             host.read_frame_metrics().unwrap();
             let served_at = std::time::Instant::now();
             let (read, read_at) = read.join().unwrap();
-            assert!(read >= Duration::from_millis(60), "the read waited for rest ({read:?})");
+            assert!(
+                read >= Duration::from_millis(60),
+                "the read waited for rest ({read:?})"
+            );
             // Ordering, not a wall-clock bound: a loaded machine slows both replies.
             assert!(
                 served_at < read_at,
@@ -1610,5 +1621,52 @@ mod production_resource_budget_tests {
             host.read_resource_budget(12),
             Err(ResourceBudgetError::HostDead)
         ));
+    }
+    #[test]
+    fn memory_pressure_holds_a_device_budget_to_the_fixed_one_until_it_passes() {
+        let device = VramBudget::with_cap_bytes(2 * 1024 * 1024 * 1024);
+        let host = RenderHost::spawn(
+            || OffscreenTarget::build_metal(64, 64),
+            HostConfig {
+                viewport: Viewport {
+                    surface_w: 64.0,
+                    surface_h: 64.0,
+                    ..Default::default()
+                },
+                budget: Some(device),
+                frame_budget_ms: 16.0,
+                render_drive: RenderDrivePolicy::Explicit,
+            },
+        )
+        .expect("actual Metal host required; unavailable is not pass");
+        let before = host.claim_resource_budget(21).unwrap();
+        assert_eq!(before.cache_limit_bytes, device.skia_cache_limit_bytes());
+
+        host.set_memory_pressure(true).unwrap();
+        let pressed = host.read_resource_budget(21).unwrap();
+        assert_eq!(
+            pressed.cache_limit_bytes,
+            VramBudget::desktop().skia_cache_limit_bytes(),
+            "under pressure the canvas holds itself to the fixed budget"
+        );
+        assert_eq!(
+            pressed.cap_bytes, before.cap_bytes,
+            "the owner's quota is unchanged, so its receipts still match"
+        );
+
+        // A quota the owner sets meanwhile is held down too, and applies in
+        // full once the pressure passes.
+        let set = host.set_resource_budget(21, 1, 1024 * 1024 * 1024).unwrap();
+        assert_eq!(set.cap_bytes, 1024 * 1024 * 1024);
+        assert_eq!(
+            set.cache_limit_bytes,
+            VramBudget::desktop().skia_cache_limit_bytes()
+        );
+        host.set_memory_pressure(false).unwrap();
+        assert_eq!(
+            host.read_resource_budget(21).unwrap().cache_limit_bytes,
+            VramBudget::with_cap_bytes(1024 * 1024 * 1024).skia_cache_limit_bytes()
+        );
+        host.shutdown();
     }
 }

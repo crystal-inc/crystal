@@ -674,9 +674,7 @@ describe('loadRenderCore program-definition channel', () => {
     const { canvas } = canvasWith(context());
     const loaded = await load(fake, canvas);
 
-    expect(loaded.registerProgram!(new Uint8Array([7, 0, 0, 0, 1, 0]))).toBe(
-      0,
-    );
+    expect(loaded.registerProgram!(new Uint8Array([7, 0, 0, 0, 1, 0]))).toBe(0);
     loaded.unregisterProgram!(7);
 
     expect(register).toHaveBeenCalledWith(256, 6);
@@ -743,5 +741,71 @@ describe('loadRenderCore program-pointer channel', () => {
     expect(loaded.programPointerLive!()).toBe(true);
     loaded.teardown();
   });
+});
 
+describe('loadRenderCore image preparation worker', () => {
+  function withPreparation(fake: FakeModule) {
+    const order: string[] = [];
+    const exports = {
+      _raster_prep_enable_remote: vi.fn(),
+      _raster_prep_job_words: vi.fn(() => 16),
+      _raster_prep_take_jobs: vi.fn(() => {
+        order.push('take-jobs');
+        return 512;
+      }),
+      _raster_prep_jobs_len: vi.fn(() => 0),
+      _raster_prep_take_retired: vi.fn(() => 512),
+      _raster_prep_retired_len: vi.fn(() => 0),
+      _raster_prep_answer_buffer: vi.fn(() => 512),
+      _raster_prep_complete: vi.fn(),
+    };
+    Object.assign(fake.module, exports);
+    const render = fake.module._render as unknown as ReturnType<typeof vi.fn>;
+    render.mockImplementation(() => {
+      order.push('render');
+      return 0;
+    });
+    const worker = {
+      onmessage: null as ((event: MessageEvent) => void) | null,
+      onerror: null as ((event: Event) => void) | null,
+      postMessage: vi.fn(),
+      terminate: vi.fn(),
+    };
+    return { exports, order, worker };
+  }
+
+  it('hands images to the worker after each frame and stops it on teardown', async () => {
+    const fake = fakeModule();
+    const { exports, order, worker } = withPreparation(fake);
+    const { canvas } = canvasWith(context());
+    createModule.mockResolvedValueOnce(fake.module);
+    const loaded = await loadRenderCore(
+      canvas,
+      {},
+      { imagePreparationWorker: () => worker },
+    );
+
+    expect(exports._raster_prep_enable_remote).toHaveBeenCalledWith(1);
+    order.length = 0;
+    loaded.render(0, 8);
+    expect(order).toEqual(['render', 'take-jobs']);
+    expect(loaded.preparingImages).toBe(false);
+    await expect(loaded.awaitImagePreparation?.()).resolves.toBe(true);
+
+    loaded.teardown();
+    expect(worker.terminate).toHaveBeenCalledOnce();
+    expect(exports._raster_prep_enable_remote).toHaveBeenLastCalledWith(0);
+  });
+
+  it('prepares within its frames without a worker', async () => {
+    const fake = fakeModule();
+    const { exports } = withPreparation(fake);
+    const { canvas } = canvasWith(context());
+    const loaded = await load(fake, canvas);
+
+    expect(loaded.preparingImages).toBe(false);
+    expect(loaded.awaitImagePreparation).toBeUndefined();
+    expect(exports._raster_prep_enable_remote).not.toHaveBeenCalled();
+    loaded.teardown();
+  });
 });

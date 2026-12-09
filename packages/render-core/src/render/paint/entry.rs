@@ -49,14 +49,24 @@ impl ViewportPaintPlan {
         let Some((parent, order)) = pool.child_order(id) else {
             return false;
         };
-        self.tree.children_of(parent).binary_search_by_key(&order, |&child| {
-            pool.child_order(child).expect("current paint tree").1
-        }).is_ok()
+        self.tree
+            .children_of(parent)
+            .binary_search_by_key(&order, |&child| {
+                pool.child_order(child).expect("current paint tree").1
+            })
+            .is_ok()
     }
 
     /// See `RetainedProgramCache::keep_across_edit`.
-    pub(crate) fn keep_across_edit(&mut self, previous: u64, current: u64, ids: impl IntoIterator<Item = u32>) {
-        self.retained.get_mut().keep_across_edit(previous, current, ids);
+    pub(crate) fn keep_across_edit(
+        &mut self,
+        previous: u64,
+        current: u64,
+        ids: impl IntoIterator<Item = u32>,
+    ) {
+        self.retained
+            .get_mut()
+            .keep_across_edit(previous, current, ids);
     }
 
     /// Replace `older` for the same viewport owner. Its traversal is rebuilt
@@ -94,7 +104,10 @@ impl Reusable for RegionPlanBuffers {
         self.units.clear();
     }
     fn retained(&self) -> usize {
-        self.tree.retained().max(self.ancestors.capacity()).max(self.units.capacity())
+        self.tree
+            .retained()
+            .max(self.ancestors.capacity())
+            .max(self.units.capacity())
     }
 }
 
@@ -147,10 +160,19 @@ impl RegionPaintPlan {
         clipping: Option<(Rect, &Modifiers)>,
     ) -> Self {
         let mut buffers = REGION_PLANS.acquire();
-        let RegionPlanBuffers { tree, ancestors, units } = &mut *buffers;
+        let RegionPlanBuffers {
+            tree,
+            ancestors,
+            units,
+        } = &mut *buffers;
         tree.rebuild(relevant, pool);
         let mut pending = REGION_PENDING.acquire();
-        pending.extend(tree.children_of(ROOT_PARENT).iter().rev().map(|&id| (id, None)));
+        pending.extend(
+            tree.children_of(ROOT_PARENT)
+                .iter()
+                .rev()
+                .map(|&id| (id, None)),
+        );
         while let Some((id, ancestor)) = pending.pop() {
             let children = tree.children_of(id);
             let parent = ancestor.map(|index| &ancestors[index]);
@@ -178,7 +200,8 @@ impl RegionPaintPlan {
                 world = parent.map_or(world, |parent| parent.world) * local_matrix(&local);
                 // A painted frame used to cull every nested clipping scope in
                 // the same walk. Do that before generating units for its children.
-                if (draw_body || !native_filters) && shape.kind == Kind::Frame && shape.clip_content {
+                if (draw_body || !native_filters) && shape.kind == Kind::Frame && shape.clip_content
+                {
                     let bounds = world.map_rect(Rect::from_wh(local.w, local.h)).0;
                     if !rects_touch(bounds, tile_world) {
                         continue;
@@ -232,11 +255,7 @@ impl RegionPaintPlan {
 /// A pass-through scope can restore after its own static background and resume
 /// later with its children under the same transform and clip. Composited scopes
 /// still own an uninterrupted subtree.
-fn sliceable_container(
-    shape: &Shape,
-    children: &[u32],
-    split_solid_frames: bool,
-) -> bool {
+fn sliceable_container(shape: &Shape, children: &[u32], split_solid_frames: bool) -> bool {
     shape.visible
         && !children.is_empty()
         && matches!(shape.kind, Kind::Frame | Kind::Section | Kind::Group)
@@ -244,7 +263,10 @@ fn sliceable_container(
         && shape.blend_mode == BlendMode::PassThrough
         && (shape.fills.is_empty()
             || (split_solid_frames
-                && shape.fills.iter().all(|fill| matches!(fill.paint, Paint::Solid { .. }))))
+                && shape
+                    .fills
+                    .iter()
+                    .all(|fill| matches!(fill.paint, Paint::Solid { .. }))))
         && shape.strokes.is_empty()
         && shape.effects.is_empty()
         && shape.image.is_none()
@@ -264,7 +286,11 @@ fn region_unit_at(
         (unit.target, unit.scope, unit.native_filters)
     } else {
         ancestors.clear();
-        (pool.children_of(ROOT_PARENT)[index], RootPaintScope::Complete, true)
+        (
+            pool.children_of(ROOT_PARENT)[index],
+            RootPaintScope::Complete,
+            true,
+        )
     }
 }
 
@@ -603,7 +629,15 @@ fn paint_region_root_slice_inner(
                 continue;
             }
         }
-        let _ = paint_region_unit(canvas, &pass, &ancestor_ids, root, &identity, &mut active, root_scope);
+        let _ = paint_region_unit(
+            canvas,
+            &pass,
+            &ancestor_ids,
+            root,
+            &identity,
+            &mut active,
+            root_scope,
+        );
         debug_assert!(active.is_empty());
         if super::save_layer_count().saturating_sub(cost_start) >= max_save_layers {
             break;
@@ -614,7 +648,12 @@ fn paint_region_root_slice_inner(
     next
 }
 
-fn region_world((col, row): Tile, (width, height): (u32, u32), margin_px: i32, factor: f32) -> Rect {
+fn region_world(
+    (col, row): Tile,
+    (width, height): (u32, u32),
+    margin_px: i32,
+    factor: f32,
+) -> Rect {
     let inv = 1.0 / factor;
     Rect::new(
         col as f32 * TILE_SIZE * inv,
@@ -663,8 +702,19 @@ pub(crate) fn paint_viewport(
     // Compile a reveal’s retained commands after its viewport plan recurs.
     let retained = reveal.is_none() || plan.painted_reveal.replace(true);
     paint_viewport_impl(
-        canvas, pool, modifiers, viewport, images, instances, text_layout, programs,
-        lod, fast_mode, plan, reveal, retained,
+        canvas,
+        pool,
+        modifiers,
+        viewport,
+        images,
+        instances,
+        text_layout,
+        programs,
+        lod,
+        fast_mode,
+        plan,
+        reveal,
+        retained,
     );
 }
 
@@ -757,8 +807,7 @@ fn paint_viewport_impl(
     canvas.save();
     canvas.translate((viewport.tx * factor, viewport.ty * factor));
     canvas.scale((factor, factor));
-    if retained && plan.retained.borrow_mut().paint(canvas, &pass, &plan.tree)
-    {
+    if retained && plan.retained.borrow_mut().paint(canvas, &pass, &plan.tree) {
         canvas.restore();
         crate::metrics::with_metrics(|m| m.direct_draw_us = crate::metrics::elapsed_us(draw_start));
         return;
@@ -1284,12 +1333,11 @@ fn paint_filtered_units(
             if cursor > first && started.elapsed() >= slice_time {
                 break;
             }
-            let (id, root_scope, native_filters) = region_unit_at(plan, pass.pool, cursor, &mut ancestors);
-            if pass
-                .pool
-                .get(id)
-                .is_some_and(|s| is_subpixel_leaf(s, pass.pool, pass.factor, pass.modifiers, pass.text_layout))
-            {
+            let (id, root_scope, native_filters) =
+                region_unit_at(plan, pass.pool, cursor, &mut ancestors);
+            if pass.pool.get(id).is_some_and(|s| {
+                is_subpixel_leaf(s, pass.pool, pass.factor, pass.modifiers, pass.text_layout)
+            }) {
                 if !sources.is_empty() {
                     break;
                 }

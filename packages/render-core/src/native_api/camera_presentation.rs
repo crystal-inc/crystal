@@ -155,7 +155,9 @@ impl CameraInput {
 
     fn accepts_input(&self, activation: CameraActivation, generation: u32) -> bool {
         generation == self.scene_scope.input_generation
-            && self.snapshot_scope().is_some_and(|(owner, _)| owner == activation)
+            && self
+                .snapshot_scope()
+                .is_some_and(|(owner, _)| owner == activation)
     }
 
     fn publish(&mut self, pose: CameraPose, order: CameraOrder) -> bool {
@@ -244,7 +246,13 @@ impl CameraPresentation {
         };
         state.intent = intent;
         let native_tail = state.gesture.is_projecting();
-        if state.publish(pose, CameraOrder { intent, native_tail }) {
+        if state.publish(
+            pose,
+            CameraOrder {
+                intent,
+                native_tail,
+            },
+        ) {
             self.wake();
         }
         true
@@ -293,10 +301,14 @@ impl CameraPresentation {
         }
     }
 
-    pub(crate) fn latest(&self) -> Option<(SnapshotScope, u64, CameraPose, CameraOrder, Option<f64>)> {
+    pub(crate) fn latest(
+        &self,
+    ) -> Option<(SnapshotScope, u64, CameraPose, CameraOrder, Option<f64>)> {
         let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         #[cfg(target_os = "macos")]
-        let cancelled = state.cancelled_anchor.map(|pose| (pose, CameraOrder::exact(state.intent)));
+        let cancelled = state
+            .cancelled_anchor
+            .map(|pose| (pose, CameraOrder::exact(state.intent)));
         #[cfg(not(target_os = "macos"))]
         let cancelled = None;
         let (pose, order) = state.pose.or(cancelled)?;
@@ -304,7 +316,13 @@ impl CameraPresentation {
         let frontier_ms = state.gesture.projection_frontier_ms();
         #[cfg(not(target_os = "macos"))]
         let frontier_ms = None;
-        Some((state.snapshot_scope()?, state.revision, pose, order, frontier_ms))
+        Some((
+            state.snapshot_scope()?,
+            state.revision,
+            pose,
+            order,
+            frontier_ms,
+        ))
     }
 
     #[cfg(test)]
@@ -323,7 +341,10 @@ impl CameraPresentation {
 
     #[cfg(test)]
     fn snapshot_scope(&self) -> Option<SnapshotScope> {
-        self.state.lock().unwrap_or_else(|e| e.into_inner()).snapshot_scope()
+        self.state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .snapshot_scope()
     }
 
     pub(crate) fn ready_output_scope(&self) -> Option<(Option<CameraActivation>, u64)> {
@@ -363,7 +384,16 @@ mod tests {
         input.offer((1, 21), 3, 0, pose);
         input.offer((1, 21), 2, 0, [100., 0., 1., 800., 600., 2.]);
         input.offer((1, 21), 4, 0, [0., 0., 0., 800., 600., 2.]);
-        assert_eq!(input.latest(), Some((((1, 21), 0), 1, CameraPose(pose), CameraOrder::exact(3), None)));
+        assert_eq!(
+            input.latest(),
+            Some((
+                ((1, 21), 0),
+                1,
+                CameraPose(pose),
+                CameraOrder::exact(3),
+                None
+            ))
+        );
         input.activate(Some((1, 22)));
         input.offer((1, 21), 5, 0, pose);
         assert_eq!(input.latest(), None);
@@ -389,7 +419,13 @@ mod tests {
         assert!(!input.acknowledge_gesture(owner, 0, 6, 105., [30., 0., 1., 800., 600., 2.]));
         let (_, _, projected, order, frontier) = input.latest().unwrap();
         assert_eq!(projected.values()[0], 5.);
-        assert_eq!(order, CameraOrder { intent: 7, native_tail: true });
+        assert_eq!(
+            order,
+            CameraOrder {
+                intent: 7,
+                native_tail: true
+            }
+        );
         assert_eq!(frontier, Some(110.));
 
         assert!(input.acknowledge_gesture(owner, 0, 8, 110., [5., 0., 1., 800., 600., 2.]));
@@ -427,12 +463,16 @@ mod tests {
         let scope = input.snapshot_scope().unwrap();
         input.offer(owner, 1, 0, [5., 0., 1., 800., 600., 2.]);
         assert_eq!(
-            input.projection_for(scope, source).map(|(revision, _, projection)| (revision, projection)),
+            input
+                .projection_for(scope, source)
+                .map(|(revision, _, projection)| (revision, projection)),
             Some((1, [1., -10., 0.]))
         );
         input.offer(owner, 2, 0, [10., 0., 1., 800., 600., 2.]);
         assert_eq!(
-            input.projection_for(scope, source).map(|(revision, _, projection)| (revision, projection)),
+            input
+                .projection_for(scope, source)
+                .map(|(revision, _, projection)| (revision, projection)),
             Some((2, [1., -20., 0.]))
         );
         input.cancel_gesture(owner, 0);
@@ -483,6 +523,8 @@ mod tests {
         assert!(!input.acknowledge_gesture(owner, 2, 3, 31., [10., 0., 1., 800., 600., 2.]));
         input.offer(owner, 3, 3, [10., 0., 1., 800., 600., 2.]);
         assert_eq!(input.projection_for(old_scope, source), None);
-        assert!(input.projection_for(input.snapshot_scope().unwrap(), source).is_some());
+        assert!(input
+            .projection_for(input.snapshot_scope().unwrap(), source)
+            .is_some());
     }
 }

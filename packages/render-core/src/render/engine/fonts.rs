@@ -1,6 +1,6 @@
-use super::delta::{stale_variants, invalidate_variants_and_repaint_instances};
-use super::resources::pinned_fonts::{FontKey, FontRegistration};
+use super::delta::{invalidate_variants_and_repaint_instances, stale_variants};
 use super::paint_bounds::resource_paint_bounds;
+use super::resources::pinned_fonts::{FontKey, FontRegistration};
 use super::tiles::{drop_tile, update_subtree_tiles};
 use super::RenderState;
 use crate::scene::shape::Kind;
@@ -23,7 +23,11 @@ fn invalidate_text_rendering(state: &mut RenderState, family_alias: &str, global
     let mut regions: Vec<Bounds> = Vec::new();
     let mut affected: HashSet<u32> = HashSet::new();
     let committed = crate::scene::modifiers::Modifiers::default();
-    let raster_modifiers = if state.tiles_use_committed_geometry() { &committed } else { &state.modifiers };
+    let raster_modifiers = if state.tiles_use_committed_geometry() {
+        &committed
+    } else {
+        &state.modifiers
+    };
     for id in state.pool.ids() {
         let Some(shape) = state.pool.get(id) else {
             continue;
@@ -41,8 +45,15 @@ fn invalidate_text_rendering(state: &mut RenderState, family_alias: &str, global
         }
         affected.insert(id);
         // Read the old glyph ink before evicting its layout.
-        if let Some(aabb) = resource_paint_bounds(&state.pool, raster_modifiers, shape, &state.text_layouts()) {
-            regions.push(Bounds { x: aabb.x, y: aabb.y, w: aabb.w, h: aabb.h });
+        if let Some(aabb) =
+            resource_paint_bounds(&state.pool, raster_modifiers, shape, &state.text_layouts())
+        {
+            regions.push(Bounds {
+                x: aabb.x,
+                y: aabb.y,
+                w: aabb.w,
+                h: aabb.h,
+            });
         }
     }
 

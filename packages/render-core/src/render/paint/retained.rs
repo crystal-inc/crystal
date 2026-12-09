@@ -71,7 +71,9 @@ fn body_digest(pass: &PaintPass, id: u32, scope: &NodeScope) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     pass.pool.paint_stamp(id).hash(&mut hasher);
     scope.body_opacity.to_bits().hash(&mut hasher);
-    [r.left, r.top, r.right, r.bottom].map(f32::to_bits).hash(&mut hasher);
+    [r.left, r.top, r.right, r.bottom]
+        .map(f32::to_bits)
+        .hash(&mut hasher);
     scope.fused_blur.map(f32::to_bits).hash(&mut hasher);
     scope.shadows_visible.hash(&mut hasher);
     hasher.finish()
@@ -155,8 +157,7 @@ impl RetainedProgramCache {
         // This contract is about immutable intrinsic geometry and dynamic
         // translation slots, not scene size or flatness. Other edit kinds keep
         // the ordinary path until their changing intrinsic inputs are compiled.
-        let reveal_without_modifiers =
-            pass.scene_reveals.is_some() && pass.modifiers.is_empty();
+        let reveal_without_modifiers = pass.scene_reveals.is_some() && pass.modifiers.is_empty();
         if !reveal_without_modifiers && !pass.modifiers.is_pure_translation_group() {
             self.key = None;
             self.program = None;
@@ -182,7 +183,8 @@ impl RetainedProgramCache {
             }
         }
         if compile {
-            self.program = Program::compile(pass, tree, self.byte_limit, self.program.take(), &stale);
+            self.program =
+                Program::compile(pass, tree, self.byte_limit, self.program.take(), &stale);
             self.key = Some(key);
             #[cfg(test)]
             {
@@ -209,7 +211,12 @@ impl RetainedProgramCache {
 
     /// The scene moved from `previous` to `current` by a content edit of
     /// `ids` that keeps the traversal. A current program refreshes just them.
-    pub(super) fn keep_across_edit(&mut self, previous: u64, current: u64, ids: impl IntoIterator<Item = u32>) {
+    pub(super) fn keep_across_edit(
+        &mut self,
+        previous: u64,
+        current: u64,
+        ids: impl IntoIterator<Item = u32>,
+    ) {
         if self.program.is_none() {
             return;
         }
@@ -275,13 +282,18 @@ impl Node {
     fn recorded_bytes(&self) -> usize {
         let body = match &self.body {
             Body::Fills(fills) => {
-                let paths = fills.first().map_or(0, |fill| fill.path.approximate_bytes_used());
+                let paths = fills
+                    .first()
+                    .map_or(0, |fill| fill.path.approximate_bytes_used());
                 (fills.capacity() * std::mem::size_of::<FillCommand>()).saturating_add(paths)
             }
             Body::Picture(picture, _) => picture.approximate_bytes_used(),
             Body::Live | Body::Empty => 0,
         };
-        let clip = self.scope.as_ref().and_then(|scope| scope.clip_path.as_ref());
+        let clip = self
+            .scope
+            .as_ref()
+            .and_then(|scope| scope.clip_path.as_ref());
         body.saturating_add(clip.map_or(0, Path::approximate_bytes_used))
     }
 }
@@ -329,7 +341,10 @@ impl Program {
             .saturating_add(self.nodes.capacity() * std::mem::size_of::<Node>())
             .saturating_add(self.runtime.capacity() * std::mem::size_of::<Runtime>())
             .saturating_add(self.exits.capacity() * std::mem::size_of::<usize>())
-            .saturating_add(self.picture_metrics.capacity() * std::mem::size_of::<crate::metrics::FrameMetrics>())
+            .saturating_add(
+                self.picture_metrics.capacity()
+                    * std::mem::size_of::<crate::metrics::FrameMetrics>(),
+            )
             .saturating_add(self.free_metrics.capacity() * std::mem::size_of::<usize>())
     }
 
@@ -372,13 +387,26 @@ impl Program {
                 continue;
             };
             let shape = pass.pool.get(id)?;
-            if !shape.visible { continue; }
-            if !active.enter(id) { return None; }
+            if !shape.visible {
+                continue;
+            }
+            if !active.enter(id) {
+                return None;
+            }
             let (parent, opacity) = (*parent, *opacity);
             let children = tree.children_of(id);
             let index = program.nodes.len();
-            let child_opacity = program.compile_node(pass, shape, parent, opacity, frames.len() - 1,
-                &selected, !children.is_empty(), cap, &mut retired)?;
+            let child_opacity = program.compile_node(
+                pass,
+                shape,
+                parent,
+                opacity,
+                frames.len() - 1,
+                &selected,
+                !children.is_empty(),
+                cap,
+                &mut retired,
+            )?;
             if !program.nodes[index].fallback && !children.is_empty() {
                 frames.push((Some(index), children.iter(), child_opacity));
             } else {
@@ -437,7 +465,9 @@ impl Program {
             Some(walk::prepare_node_scope(pass, s, s, eff, opacity, false))
         };
         let child_opacity = scope.as_ref().map_or(opacity, |s| s.body_opacity);
-        let digest = scope.as_ref().map_or(0, |scope| body_digest(pass, id, scope));
+        let digest = scope
+            .as_ref()
+            .map_or(0, |scope| body_digest(pass, id, scope));
         let body = match scope.as_ref() {
             None => Body::Empty,
             Some(scope) => match self.adopt_body(retired, id, digest)? {
@@ -481,7 +511,11 @@ impl Program {
     ) -> Option<bool> {
         // A fallback node keeps compile-time state (its cull, scope, box)
         // that nothing here re-derives: compile, reusing every body.
-        if self.nodes.iter().any(|node| node.fallback && changed.contains(&node.id)) {
+        if self
+            .nodes
+            .iter()
+            .any(|node| node.fallback && changed.contains(&node.id))
+        {
             return Some(false);
         }
         let targets: Vec<usize> = (0..self.nodes.len())
@@ -532,11 +566,14 @@ impl Program {
                 self.nodes[index].body_digest = digest;
             }
             let node = &mut self.nodes[index];
-            node.subpixel = is_subpixel_leaf(s, pass.pool, pass.factor, pass.modifiers, pass.text_layout);
+            node.subpixel =
+                is_subpixel_leaf(s, pass.pool, pass.factor, pass.modifiers, pass.text_layout);
             node.eff = eff;
             node.base = local_matrix(&eff);
             node.scope = Some(scope);
-            self.recorded_bytes = self.recorded_bytes.checked_add(self.nodes[index].recorded_bytes())?;
+            self.recorded_bytes = self
+                .recorded_bytes
+                .checked_add(self.nodes[index].recorded_bytes())?;
             if self.owned_bytes() > cap {
                 return None;
             }
@@ -552,7 +589,8 @@ impl Program {
             let s = pass.pool.get(node.id)?;
             if s.opacity < 1. {
                 let eff = EffectiveLocal::from_shape(s);
-                let scope = walk::prepare_node_scope(pass, s, s, eff, node.inherited_opacity, false);
+                let scope =
+                    walk::prepare_node_scope(pass, s, s, eff, node.inherited_opacity, false);
                 if scope.body_opacity != node.scope.as_ref()?.body_opacity {
                     return Some(false);
                 }
@@ -569,10 +607,18 @@ impl Program {
             .filter(|node| !node.fallback && !stale.contains(&node.id))
             .map(|node| (node.id, (node.body_digest, node.body)))
             .collect();
-        Retired { bodies, metrics: self.picture_metrics }
+        Retired {
+            bodies,
+            metrics: self.picture_metrics,
+        }
     }
     /// Move `id`'s retired body here when its digest matches.
-    fn adopt_body(&mut self, retired: &mut Option<Retired>, id: u32, digest: u64) -> Option<Option<Body>> {
+    fn adopt_body(
+        &mut self,
+        retired: &mut Option<Retired>,
+        id: u32,
+        digest: u64,
+    ) -> Option<Option<Body>> {
         let Some(retired) = retired.as_mut() else {
             return Some(None);
         };
@@ -655,7 +701,9 @@ impl Program {
                         &eff,
                         scope.body_opacity,
                         flatten,
-                        pass.edges().for_thickness(crate::render::geometry::silhouette_min_thickness(s, &eff)),
+                        pass.edges().for_thickness(
+                            crate::render::geometry::silhouette_min_thickness(s, &eff),
+                        ),
                     ),
                     gradient: !flatten
                         && matches!(
@@ -676,7 +724,16 @@ impl Program {
         bounds.outset((1., 1.));
         let canvas = recorder.begin_recording(bounds, false);
         let (_, counts) = telemetry::capture_body_metrics(|| {
-            walk::paint_body(canvas, pass, s, eff, scope.body_opacity, scope.shadows_visible, scope.fused_blur, Matrix::new_identity())
+            walk::paint_body(
+                canvas,
+                pass,
+                s,
+                eff,
+                scope.body_opacity,
+                scope.shadows_visible,
+                scope.fused_blur,
+                Matrix::new_identity(),
+            )
         });
         let picture = recorder.finish_recording_as_picture(None)?;
         #[cfg(test)]
@@ -811,7 +868,16 @@ impl Program {
                     }
                     (Body::Live, _) | (_, true) => {
                         let s = pass.pool.get(node.id).expect("retained scene epoch");
-                        walk::paint_body(canvas, pass, s, eff, scope.body_opacity, scope.shadows_visible, scope.fused_blur, world);
+                        walk::paint_body(
+                            canvas,
+                            pass,
+                            s,
+                            eff,
+                            scope.body_opacity,
+                            scope.shadows_visible,
+                            scope.fused_blur,
+                            world,
+                        );
                     }
                 }
             }
@@ -978,26 +1044,45 @@ mod tests {
         const DEPTH: u32 = 12_000;
         let mut pool = crate::scene::shapes_pool::ShapesPool::new();
         for id in 1..=DEPTH {
-            pool.upsert(Shape { id, parent: id - 1, kind: Kind::Frame, ..Shape::default() });
+            pool.upsert(Shape {
+                id,
+                parent: id - 1,
+                kind: Kind::Frame,
+                ..Shape::default()
+            });
         }
         let ids = (1..=DEPTH).collect();
         let tree = PaintTree::new(&ids, &pool);
         let modifiers = crate::scene::modifiers::Modifiers::new();
-        let program = Program::compile(&pass(&pool, &modifiers), &tree, MAX_RETAINED_BYTES, None, &HashSet::new()).unwrap();
+        let program = Program::compile(
+            &pass(&pool, &modifiers),
+            &tree,
+            MAX_RETAINED_BYTES,
+            None,
+            &HashSet::new(),
+        )
+        .unwrap();
         assert_eq!(program.nodes.len(), DEPTH as usize);
         assert_eq!(program.nodes.last().unwrap().id, DEPTH);
-        assert!(program.nodes.iter().all(|node| node.end + 1 == program.nodes.len()));
+        assert!(program
+            .nodes
+            .iter()
+            .all(|node| node.end + 1 == program.nodes.len()));
     }
 
     #[test]
     fn replacing_fill_bodies_releases_the_old_paths_and_commands() {
         let (pool, mods, tree) = fixture(2, false);
         let pass = pass(&pool, &mods);
-        let mut program = Program::compile(&pass, &tree, usize::MAX, None, &HashSet::new()).unwrap();
+        let mut program =
+            Program::compile(&pass, &tree, usize::MAX, None, &HashSet::new()).unwrap();
         let cap = program.owned_bytes();
         let stale = HashSet::from([2]);
         for _ in 0..4 {
-            assert_eq!(program.refresh(&pass, &stale, &HashSet::new(), cap), Some(true));
+            assert_eq!(
+                program.refresh(&pass, &stale, &HashSet::new(), cap),
+                Some(true)
+            );
             assert_eq!(program.owned_bytes(), cap);
         }
     }
@@ -1008,19 +1093,35 @@ mod tests {
         let none = HashSet::new();
         let first = Program::compile(&pass(&pool, &mods), &tree, usize::MAX, None, &none).unwrap();
         let bytes = first.owned_bytes();
-        let RetainedCounts { recorded, reused, .. } = retained_counts_for_test();
-        let counts = || { let c = retained_counts_for_test(); (c.recorded, c.reused) };
-        let second = Program::compile(&pass(&pool, &mods), &tree, bytes, Some(first), &none).unwrap();
-        assert_eq!(second.owned_bytes(), bytes, "a reused body costs what it cost");
+        let RetainedCounts {
+            recorded, reused, ..
+        } = retained_counts_for_test();
+        let counts = || {
+            let c = retained_counts_for_test();
+            (c.recorded, c.reused)
+        };
+        let second =
+            Program::compile(&pass(&pool, &mods), &tree, bytes, Some(first), &none).unwrap();
+        assert_eq!(
+            second.owned_bytes(),
+            bytes,
+            "a reused body costs what it cost"
+        );
         assert_eq!(counts(), (recorded, reused + 3));
 
         let stale = HashSet::from([2]);
-        let third = Program::compile(&pass(&pool, &mods), &tree, bytes, Some(second), &stale).unwrap();
-        assert_eq!(counts(), (recorded + 1, reused + 5), "stale is never reused");
+        let third =
+            Program::compile(&pass(&pool, &mods), &tree, bytes, Some(second), &stale).unwrap();
+        assert_eq!(
+            counts(),
+            (recorded + 1, reused + 5),
+            "stale is never reused"
+        );
         let mut edited = pool.get(3).unwrap().clone();
         edited.w += 1.;
         pool.upsert(edited);
-        let fourth = Program::compile(&pass(&pool, &mods), &tree, usize::MAX, Some(third), &none).unwrap();
+        let fourth =
+            Program::compile(&pass(&pool, &mods), &tree, usize::MAX, Some(third), &none).unwrap();
         assert_eq!(counts(), (recorded + 2, reused + 7), "a new paint stamp");
         let mut zoomed = pass(&pool, &mods);
         zoomed.factor = 2.;
@@ -1048,9 +1149,15 @@ mod tests {
             paint: UserPaint::Solid { rgba: 0x112233ff },
             border_contour: None,
         };
-        let image = || UserPaint::Image { image: ImageRef { asset_id: 77, ..Default::default() } };
+        let image = || UserPaint::Image {
+            image: ImageRef {
+                asset_id: 77,
+                ..Default::default()
+            },
+        };
         let none = HashSet::new();
-        let mut program = Program::compile(&pass(&pool, &mods), &tree, usize::MAX, None, &none).unwrap();
+        let mut program =
+            Program::compile(&pass(&pool, &mods), &tree, usize::MAX, None, &none).unwrap();
         let mut seed = 0x9e3779b97f4a7c15u64;
         for round in 0..400 {
             let mut changed = HashSet::new();
@@ -1083,15 +1190,29 @@ mod tests {
                 match (&a.body, &b.body) {
                     (Body::Picture(_, sa), Body::Picture(_, sb)) => {
                         assert!(used.insert(*sa), "slot {sa} shared (round {round})");
-                        assert!(!program.free_metrics.contains(sa), "live slot {sa} is free (round {round})");
+                        assert!(
+                            !program.free_metrics.contains(sa),
+                            "live slot {sa} is free (round {round})"
+                        );
                         let (ma, mb) = (program.picture_metrics[*sa], fresh.picture_metrics[*sb]);
-                        assert_eq!((ma.paint, ma.save_layers), (mb.paint, mb.save_layers), "node {} round {round}", a.id);
+                        assert_eq!(
+                            (ma.paint, ma.save_layers),
+                            (mb.paint, mb.save_layers),
+                            "node {} round {round}",
+                            a.id
+                        );
                     }
-                    (Body::Fills(_), Body::Fills(_)) | (Body::Empty, Body::Empty) | (Body::Live, Body::Live) => {}
+                    (Body::Fills(_), Body::Fills(_))
+                    | (Body::Empty, Body::Empty)
+                    | (Body::Live, Body::Live) => {}
                     _ => panic!("body kinds differ for node {} round {round}", a.id),
                 }
             }
-            assert!(program.picture_metrics.len() <= 6, "slots grew to {} (round {round})", program.picture_metrics.len());
+            assert!(
+                program.picture_metrics.len() <= 6,
+                "slots grew to {} (round {round})",
+                program.picture_metrics.len()
+            );
         }
     }
 
@@ -1115,7 +1236,8 @@ mod tests {
             + program.picture_metrics.capacity()
                 * std::mem::size_of::<crate::metrics::FrameMetrics>();
         assert_eq!(
-            program.owned_bytes(), expected,
+            program.owned_bytes(),
+            expected,
             "include unused metrics capacity, not just its length"
         );
         assert!(Program::compile(&pass, &tree, expected, None, &HashSet::new()).is_some());
@@ -1126,7 +1248,14 @@ mod tests {
     fn picture_metrics_allocate_in_batches_and_scalar_paint_reuses_them() {
         const NODES: u32 = 10_000;
         let (pool, mut mods, tree) = fixture(NODES, true);
-        let mut program = Program::compile(&pass(&pool, &mods), &tree, MAX_RETAINED_BYTES, None, &HashSet::new()).unwrap();
+        let mut program = Program::compile(
+            &pass(&pool, &mods),
+            &tree,
+            MAX_RETAINED_BYTES,
+            None,
+            &HashSet::new(),
+        )
+        .unwrap();
         assert_eq!(program.picture_metrics.len(), NODES as usize);
         assert!(
             program.metrics_growths <= 32,
@@ -1141,7 +1270,14 @@ mod tests {
         }
         assert_eq!(program.metrics_growths, growths);
         let (pool, mods, tree) = fixture(NODES, false);
-        let plain = Program::compile(&pass(&pool, &mods), &tree, MAX_RETAINED_BYTES, None, &HashSet::new()).unwrap();
+        let plain = Program::compile(
+            &pass(&pool, &mods),
+            &tree,
+            MAX_RETAINED_BYTES,
+            None,
+            &HashSet::new(),
+        )
+        .unwrap();
         assert_eq!(
             plain.picture_metrics.capacity(),
             0,

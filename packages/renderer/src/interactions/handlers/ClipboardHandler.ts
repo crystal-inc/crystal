@@ -157,11 +157,23 @@ export interface ClipboardHandlerOptions {
   clipboardTransfer?: ClipboardTransferPort;
   stageImagePaint?: (file: File) => Promise<ImagePaint>;
   /**
-   * Keep a pasted or dropped image's bytes with the document and answer the
-   * key a new image node points at. Without it the node carries a data URL.
+   * Keep a pasted or dropped raster image with the document and answer the
+   * key a new image node points at, with the size it was kept at. Without it
+   * the node carries a data URL of the file as it is.
    */
-  stageImage?: (file: File) => Promise<string>;
-  onDropError?: () => void;
+  stageImage?: (file: File) => Promise<StagedImage>;
+  /**
+   * A pasted or dropped file could not be added. A drop reports its first
+   * failure once the files it could add are on the canvas.
+   */
+  onExternalError?: (error: unknown, action: 'paste' | 'drop') => void;
+}
+
+/** A raster image kept with the document, as `stageImage` answers it. */
+export interface StagedImage {
+  readonly key: string;
+  readonly width: number;
+  readonly height: number;
 }
 
 export class ClipboardHandler extends BaseInputHandler {
@@ -329,6 +341,7 @@ export class ClipboardHandler extends BaseInputHandler {
               );
             } catch (err) {
               console.error('[clipboard] placePayload threw:', err);
+              this.options.onExternalError?.(err, 'paste');
             }
           }),
         )
@@ -386,7 +399,7 @@ export class ClipboardHandler extends BaseInputHandler {
       submitCanvasCommand(context, state, async () => {
         const placements: ExternalPlacement[] = [];
         let label = 'Add images';
-        let failed = false;
+        let failure: { error: unknown } | null = null;
         for (const read of typeof files === 'function' ? await files() : files) {
           if (!context.interactionTasks.isCurrent(generation)) return;
           try {
@@ -401,7 +414,7 @@ export class ClipboardHandler extends BaseInputHandler {
             });
             label = COMMIT_LABEL[payload.kind];
           } catch (error) {
-            failed = true;
+            failure ??= { error };
             console.error('[clipboard] file drop failed:', error);
           }
         }
@@ -412,7 +425,7 @@ export class ClipboardHandler extends BaseInputHandler {
             placements,
             state,
           );
-        if (failed) this.options.onDropError?.();
+        if (failure) this.options.onExternalError?.(failure.error, 'drop');
       }),
     );
   }
@@ -492,10 +505,15 @@ export class ClipboardHandler extends BaseInputHandler {
       }
       case 'image-file': {
         const stageImage = this.options.stageImage;
-        const { width, height } = await getImageDimensions(payload.file);
-        const src = await (stageImage
-          ? stageImage(payload.file)
-          : readFileAsDataURL(payload.file));
+        const { src, width, height } = stageImage
+          ? await stageImage(payload.file).then(({ key, ...size }) => ({
+              src: key,
+              ...size,
+            }))
+          : {
+              ...(await getImageDimensions(payload.file)),
+              src: await readFileAsDataURL(payload.file),
+            };
         const maxSize =
           imageSize ??
           screenDistanceToWorld(DEFAULT_IMAGE_SIZE_PX, state.getViewport());

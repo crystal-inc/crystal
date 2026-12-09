@@ -42,9 +42,21 @@ struct SpatialQuery {
 }
 
 impl SpatialQuery {
-    fn covers_region(&self, scene: u64, grid: u64, mode: u8, modifiers: u64, factor: f32, world: Bounds) -> bool {
-        self.scene == scene && self.grid == grid && self.modifier_mode == mode && self.modifiers == modifiers
-            && self.factor == factor && covers(self.world, world)
+    fn covers_region(
+        &self,
+        scene: u64,
+        grid: u64,
+        mode: u8,
+        modifiers: u64,
+        factor: f32,
+        world: Bounds,
+    ) -> bool {
+        self.scene == scene
+            && self.grid == grid
+            && self.modifier_mode == mode
+            && self.modifiers == modifiers
+            && self.factor == factor
+            && covers(self.world, world)
     }
 }
 
@@ -60,9 +72,21 @@ pub(super) fn indexed_candidates(
         return None;
     }
     let query = state.resource_needs.query.as_ref()?;
-    let (mode, modifiers) = if state.compositor_translation.is_some() { (1, 0) } else { (0, state.modifiers.revision()) };
-    query.covers_region(state.pool.scene_revision(), state.grid.membership_revision(),
-        mode, modifiers, factor, range_world(range, factor)).then_some(&query.candidates)
+    let (mode, modifiers) = if state.compositor_translation.is_some() {
+        (1, 0)
+    } else {
+        (0, state.modifiers.revision())
+    };
+    query
+        .covers_region(
+            state.pool.scene_revision(),
+            state.grid.membership_revision(),
+            mode,
+            modifiers,
+            factor,
+            range_world(range, factor),
+        )
+        .then_some(&query.candidates)
 }
 
 #[cfg(test)]
@@ -108,17 +132,25 @@ fn candidates_within(grid: &TileGrid, query: &SpatialQuery, world: Bounds) -> Ha
 
 /// The canonical cells `candidates_within(world)` keeps the query's ids by.
 fn within_range(query: &SpatialQuery, world: Bounds) -> TileRange {
-    world_to_tiles(&grown(world, query.bleed, query.bleed), CANONICAL_INDEX_FACTOR, 1.0)
+    world_to_tiles(
+        &grown(world, query.bleed, query.bleed),
+        CANONICAL_INDEX_FACTOR,
+        1.0,
+    )
 }
 
 fn within(grid: &TileGrid, range: TileRange, id: u32) -> bool {
-    grid.tiles_of(id).is_some_and(|tiles| ranges_overlap(tiles, range))
+    grid.tiles_of(id)
+        .is_some_and(|tiles| ranges_overlap(tiles, range))
 }
 
 fn ranges_overlap(a: TileRange, b: TileRange) -> bool {
     !a.is_empty()
         && !b.is_empty()
-        && a.min_col <= b.max_col && a.max_col >= b.min_col && a.min_row <= b.max_row && a.max_row >= b.min_row
+        && a.min_col <= b.max_col
+        && a.max_col >= b.min_col
+        && a.min_row <= b.max_row
+        && a.max_row >= b.min_row
 }
 
 /// The most ids one catch-up re-tests; past it a fresh query is cheaper.
@@ -228,6 +260,10 @@ pub(super) struct ResourceNeeds {
     pub images: Vec<ImageNeed>,
     pub variants: HashSet<u32>,
     pub uploads_pending: bool,
+    /// Scene assets this frame did not bring to their target texture: a
+    /// first decode, a resample still being prepared, or an upload the frame
+    /// had no room for. Their users' tiles wait for them (`image_hold`).
+    pub awaiting_uploads: HashSet<u32>,
     pub animation_uploads_pending: bool,
     pub animation_images: HashMap<u32, (u32, u32)>,
     /// Last observed dependencies per indexed root, including roots that have
@@ -262,7 +298,11 @@ impl ResourceNeeds {
         let mut edits = match self.edits.take() {
             Some(edits) if usable && edits.to == from => edits,
             _ if usable && self.query.as_ref().is_some_and(|query| query.scene == from) => {
-                SceneEdits { from, to, ids: HashSet::new() }
+                SceneEdits {
+                    from,
+                    to,
+                    ids: HashSet::new(),
+                }
             }
             _ => return,
         };
@@ -356,10 +396,16 @@ impl ResourceNeeds {
         // were below one pixel when the query measured them. A changed node
         // that claims a margin itself gives up before the closure is built.
         if pool.effect_node_count() > 0 {
-            let live: Vec<u32> = changed.iter().copied().filter(|&id| pool.get(id).is_some()).collect();
+            let live: Vec<u32> = changed
+                .iter()
+                .copied()
+                .filter(|&id| pool.get(id).is_some())
+                .collect();
             if live.iter().any(|&id| {
                 pool.get(id).is_some_and(|shape| {
-                    shape.effects.iter().any(|effect| effect.visible && crate::render::effects::claims_bleed_margin(effect))
+                    shape.effects.iter().any(|effect| {
+                        effect.visible && crate::render::effects::claims_bleed_margin(effect)
+                    })
                 })
             }) {
                 return None;
@@ -418,14 +464,18 @@ impl ResourceNeeds {
     ) -> bool {
         let relevant = |root: u32| !self.candidates.contains(&root) || relevant(root);
         let finished = self.complete || self.failed;
-        self.roots.iter().copied().filter(|&root| relevant(root)).all(|root| {
-            (finished || self.discovered.contains(&root))
-                && self.text.root_settled(root, layouts)
-                && self
-                    .root_variants
-                    .get(&root)
-                    .is_none_or(|variants| variants.is_disjoint(deferred_variants))
-        })
+        self.roots
+            .iter()
+            .copied()
+            .filter(|&root| relevant(root))
+            .all(|root| {
+                (finished || self.discovered.contains(&root))
+                    && self.text.root_settled(root, layouts)
+                    && self
+                        .root_variants
+                        .get(&root)
+                        .is_none_or(|variants| variants.is_disjoint(deferred_variants))
+            })
     }
 
     /// Positively observed image identities of current selected roots. Supported
@@ -541,7 +591,14 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
             } else {
                 let world = range_world(interest, vp.factor());
                 let current = needs.query.as_ref().is_some_and(|query| {
-                    query.covers_region(key.scene, key.grid, key.modifier_mode, key.modifiers, key.factor, world)
+                    query.covers_region(
+                        key.scene,
+                        key.grid,
+                        key.modifier_mode,
+                        key.modifiers,
+                        key.factor,
+                        world,
+                    )
                 });
                 if !current {
                     let tile = tile_baked_world_rect((0, 0), vp.factor());
@@ -587,7 +644,8 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
         }
         // Only instances and direct image users are roots; a scene with
         // neither has none to find among the candidates.
-        let may_hold_roots = state.pool.instance_count() > 0 || state.pool.has_authored_image_users();
+        let may_hold_roots =
+            state.pool.instance_count() > 0 || state.pool.has_authored_image_users();
         let mut roots: Vec<_> = needs
             .candidates
             .iter()
@@ -722,7 +780,11 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
                                 // Authored image users receive changes directly from the
                                 // shape index, even before camera discovery reaches them.
                                 // A newly resolved instance can still hold a fallback bake.
-                                if state.pool.get(pending.root).is_some_and(|s| matches!(s.kind, Kind::Instance)) {
+                                if state
+                                    .pool
+                                    .get(pending.root)
+                                    .is_some_and(|s| matches!(s.kind, Kind::Instance))
+                                {
                                     newly_observed_roots.insert(pending.root);
                                 }
                             }
@@ -888,8 +950,13 @@ pub(super) fn invalidate_resource_users(state: &mut RenderState, asset: u32) {
     release_text_image_paints(state, asset);
 
     let mut roots: HashSet<_> = state.pool.authored_image_users(asset).collect();
-    roots.extend(state.resource_needs.users.iter()
-        .filter_map(|(id, assets)| assets.contains(&asset).then_some(*id)));
+    roots.extend(
+        state
+            .resource_needs
+            .users
+            .iter()
+            .filter_map(|(id, assets)| assets.contains(&asset).then_some(*id)),
+    );
     invalidate_resource_roots(state, roots.into_iter().collect());
 }
 
@@ -932,44 +999,78 @@ pub(super) fn invalidate_resource_roots(state: &mut RenderState, roots: Vec<u32>
 #[cfg(all(test, target_os = "macos", feature = "metal"))]
 mod tests {
     use super::*;
-    use crate::scene::shapes_pool::ROOT_PARENT;
     use crate::delta::generated_layout_v2::{SECTION_BIT_FILLS, SECTION_BIT_IMAGE};
     use crate::render::{InstantClock, Viewport};
     use crate::scene::paint_data::{Fill, ImageRef, Paint};
     use crate::scene::shape::{InstanceNodeOverride, InstanceOverrides, Shape};
+    use crate::scene::shapes_pool::ROOT_PARENT;
 
     #[test]
     fn authored_image_invalidation_follows_asset_changes_even_before_discovery() {
         let (ctx, screen) = crate::platform::metal::offscreen_pair(256, 128).unwrap();
-        let mut state = RenderState::new(ctx, screen, Viewport {
-            surface_w: 256., surface_h: 128., ..Default::default()
-        });
+        let mut state = RenderState::new(
+            ctx,
+            screen,
+            Viewport {
+                surface_w: 256.,
+                surface_h: 128.,
+                ..Default::default()
+            },
+        );
         state.pool.upsert(Shape {
-            id: 1, parent: ROOT_PARENT, kind: Kind::Image,
-            x: 20., y: 20., w: 16., h: 16.,
-            image: Some(ImageRef { asset_id: 42, ..Default::default() }),
+            id: 1,
+            parent: ROOT_PARENT,
+            kind: Kind::Image,
+            x: 20.,
+            y: 20.,
+            w: 16.,
+            h: 16.,
+            image: Some(ImageRef {
+                asset_id: 42,
+                ..Default::default()
+            }),
             ..Default::default()
         });
         super::super::tiles::reindex_grid(&mut state);
         state.grid.take_dirty();
         state.register_asset_rgba(42, vec![255, 0, 0, 255], 1, 1);
-        assert!(state.grid.take_dirty().contains(&(0, 0)), "arrival must reach an undiscovered authored consumer");
+        assert!(
+            state.grid.take_dirty().contains(&(0, 0)),
+            "arrival must reach an undiscovered authored consumer"
+        );
         prepare_resource_needs(&mut state, &InstantClock::new(), f64::MAX);
         assert_eq!(state.resource_needs.images.len(), 1);
-        assert!(state.grid.take_dirty().is_empty(), "learning an existing authored dependency must not repaint its pixels");
+        assert!(
+            state.grid.take_dirty().is_empty(),
+            "learning an existing authored dependency must not repaint its pixels"
+        );
     }
 
     #[test]
     fn camera_crossings_preserve_progress_for_the_same_visible_resources() {
         let (ctx, screen) = crate::platform::metal::offscreen_pair(256, 128).unwrap();
-        let mut state = RenderState::new(ctx, screen, Viewport {
-            surface_w: 256., surface_h: 128., ..Default::default()
-        });
+        let mut state = RenderState::new(
+            ctx,
+            screen,
+            Viewport {
+                surface_w: 256.,
+                surface_h: 128.,
+                ..Default::default()
+            },
+        );
         for id in 1..=64 {
             state.pool.upsert(Shape {
-                id, parent: ROOT_PARENT, kind: Kind::Image,
-                x: 30., y: 30., w: 10., h: 10.,
-                image: Some(ImageRef { asset_id: id, ..Default::default() }),
+                id,
+                parent: ROOT_PARENT,
+                kind: Kind::Image,
+                x: 30.,
+                y: 30.,
+                w: 10.,
+                h: 10.,
+                image: Some(ImageRef {
+                    asset_id: id,
+                    ..Default::default()
+                }),
                 ..Default::default()
             });
         }
@@ -986,7 +1087,10 @@ mod tests {
             previous_range = Some(visible);
             assert_eq!(needs.visible_roots.len(), 64);
         }
-        assert!(state.resource_needs.complete, "camera motion restarted unfinished work");
+        assert!(
+            state.resource_needs.complete,
+            "camera motion restarted unfinished work"
+        );
         assert_eq!(state.resource_needs.images.len(), 64);
         state.set_viewport(10_000., 0., 1., 256., 128., 1.);
         prepare_resource_needs(&mut state, &clock, f64::MAX);
@@ -996,33 +1100,68 @@ mod tests {
     #[test]
     fn a_camera_move_discovers_only_the_roots_it_brings_in() {
         let (ctx, screen) = crate::platform::metal::offscreen_pair(256, 128).unwrap();
-        let mut state = RenderState::new(ctx, screen, Viewport {
-            surface_w: 256., surface_h: 128., ..Default::default()
-        });
+        let mut state = RenderState::new(
+            ctx,
+            screen,
+            Viewport {
+                surface_w: 256.,
+                surface_h: 128.,
+                ..Default::default()
+            },
+        );
         // An instance of a variant holding an image, and plain images, side by
         // side along x: panning changes which of them are visible.
         state.pool.upsert(Shape {
-            id: 500, parent: ROOT_PARENT, kind: Kind::Frame,
-            x: 0., y: 2000., w: 20., h: 20., ..Default::default()
+            id: 500,
+            parent: ROOT_PARENT,
+            kind: Kind::Frame,
+            x: 0.,
+            y: 2000.,
+            w: 20.,
+            h: 20.,
+            ..Default::default()
         });
         state.pool.upsert(Shape {
-            id: 501, parent: 500, kind: Kind::Image, x: 0., y: 0., w: 20., h: 20.,
-            image: Some(ImageRef { asset_id: 900, ..Default::default() }),
+            id: 501,
+            parent: 500,
+            kind: Kind::Image,
+            x: 0.,
+            y: 0.,
+            w: 20.,
+            h: 20.,
+            image: Some(ImageRef {
+                asset_id: 900,
+                ..Default::default()
+            }),
             ..Default::default()
         });
         for i in 0..24u32 {
             let x = i as f32 * 40.;
             if i % 4 == 0 {
                 state.pool.upsert(Shape {
-                    id: 100 + i, parent: ROOT_PARENT, kind: Kind::Instance,
-                    x, y: 30., w: 20., h: 20., instance_variant: Some(500),
+                    id: 100 + i,
+                    parent: ROOT_PARENT,
+                    kind: Kind::Instance,
+                    x,
+                    y: 30.,
+                    w: 20.,
+                    h: 20.,
+                    instance_variant: Some(500),
                     ..Default::default()
                 });
             } else {
                 state.pool.upsert(Shape {
-                    id: 100 + i, parent: ROOT_PARENT, kind: Kind::Image,
-                    x, y: 30., w: 20., h: 20.,
-                    image: Some(ImageRef { asset_id: 1 + i, ..Default::default() }),
+                    id: 100 + i,
+                    parent: ROOT_PARENT,
+                    kind: Kind::Image,
+                    x,
+                    y: 30.,
+                    w: 20.,
+                    h: 20.,
+                    image: Some(ImageRef {
+                        asset_id: 1 + i,
+                        ..Default::default()
+                    }),
                     ..Default::default()
                 });
             }
@@ -1038,8 +1177,16 @@ mod tests {
         };
         let first = steps(&mut state, 0.);
         let roots = state.resource_needs.roots.clone();
-        let images: HashSet<_> = state.resource_needs.images.iter().map(|n| n.asset).collect();
-        assert!(first as usize > roots.len(), "the first plan walks every root");
+        let images: HashSet<_> = state
+            .resource_needs
+            .images
+            .iter()
+            .map(|n| n.asset)
+            .collect();
+        assert!(
+            first as usize > roots.len(),
+            "the first plan walks every root"
+        );
         // Small pans: the visible roots change, the roots do not.
         let mut visible_changed = false;
         for x in [-300., -600., -300., 0.] {
@@ -1047,15 +1194,29 @@ mod tests {
             let taken = steps(&mut state, x);
             visible_changed |= before != state.resource_needs.visible_roots;
             assert_eq!(state.resource_needs.roots.len(), roots.len());
-            assert!(taken <= 1, "a pan over discovered roots walks none of them ({taken} steps)");
-            let now: HashSet<_> = state.resource_needs.images.iter().map(|n| n.asset).collect();
+            assert!(
+                taken <= 1,
+                "a pan over discovered roots walks none of them ({taken} steps)"
+            );
+            let now: HashSet<_> = state
+                .resource_needs
+                .images
+                .iter()
+                .map(|n| n.asset)
+                .collect();
             assert_eq!(now, images, "kept roots keep their images");
             for need in &state.resource_needs.images {
-                assert_eq!(need.visible, state.resource_needs.visible_roots.contains(&need.root));
+                assert_eq!(
+                    need.visible,
+                    state.resource_needs.visible_roots.contains(&need.root)
+                );
             }
             assert!(state.resource_needs.variants.contains(&500));
         }
-        assert!(visible_changed, "the pans must move roots across the visible range");
+        assert!(
+            visible_changed,
+            "the pans must move roots across the visible range"
+        );
         // A scene edit invalidates what was discovered: everything is walked again.
         let mut moved = state.pool.get(101).unwrap().clone();
         moved.y += 1.;
@@ -1272,16 +1433,34 @@ mod tests {
     fn edits_caught_up_give_the_candidates_a_fresh_plan_finds() {
         use crate::scene::paint_data::{BlendMode, Effect, EffectKind};
         let (ctx, screen) = crate::platform::metal::offscreen_pair(512, 256).unwrap();
-        let mut state = RenderState::new(ctx, screen, Viewport {
-            surface_w: 512., surface_h: 256., ..Default::default()
-        });
+        let mut state = RenderState::new(
+            ctx,
+            screen,
+            Viewport {
+                surface_w: 512.,
+                surface_h: 256.,
+                ..Default::default()
+            },
+        );
         let text = |id, parent, x: f32, y: f32| Shape {
-            id, parent, kind: Kind::Text, x, y, w: 30., h: 12.,
+            id,
+            parent,
+            kind: Kind::Text,
+            x,
+            y,
+            w: 30.,
+            h: 12.,
             text: Some(Default::default()),
             ..Default::default()
         };
         let frame = |id, x: f32, y: f32| Shape {
-            id, parent: ROOT_PARENT, kind: Kind::Frame, x, y, w: 120., h: 80.,
+            id,
+            parent: ROOT_PARENT,
+            kind: Kind::Frame,
+            x,
+            y,
+            w: 120.,
+            h: 80.,
             ..Default::default()
         };
         let mut seed = Vec::new();
@@ -1289,18 +1468,33 @@ mod tests {
         // texts only through a node the edit did not write.
         for f in 0..6u32 {
             seed.push(frame(100 + f, f as f32 * 160. - 200., 40.));
-            seed.push(Shape { parent: 100 + f, x: 4., y: 4., ..frame(200 + f, 0., 0.) });
+            seed.push(Shape {
+                parent: 100 + f,
+                x: 4.,
+                y: 4.,
+                ..frame(200 + f, 0., 0.)
+            });
             for t in 0..3u32 {
                 seed.push(text(1000 + f * 10 + t, 200 + f, 8., 8. + t as f32 * 20.));
             }
         }
         // A variant far off-screen drawn by instances in view: its blur
         // reaches the view only through them.
-        seed.push(Shape { id: 90, ..frame(90, 20_000., 40.) });
-        seed.push(Shape { parent: 90, x: 4., y: 4., ..frame(89, 0., 0.) });
+        seed.push(Shape {
+            id: 90,
+            ..frame(90, 20_000., 40.)
+        });
+        seed.push(Shape {
+            parent: 90,
+            x: 4.,
+            y: 4.,
+            ..frame(89, 0., 0.)
+        });
         for i in 0..3u32 {
             seed.push(Shape {
-                id: 91 + i, kind: Kind::Instance, instance_variant: Some(90),
+                id: 91 + i,
+                kind: Kind::Instance,
+                instance_variant: Some(90),
                 ..frame(91 + i, i as f32 * 200. - 100., 160.)
             });
         }
@@ -1322,7 +1516,9 @@ mod tests {
             let mut removes = Vec::new();
             match next(14) {
                 12 | 13 => {
-                    let Some(mut variant) = state.pool.get(if step % 2 == 0 { 90 } else { 89 }).cloned() else {
+                    let Some(mut variant) =
+                        state.pool.get(if step % 2 == 0 { 90 } else { 89 }).cloned()
+                    else {
                         continue;
                     };
                     variant.effects = if variant.effects.is_empty() {
@@ -1347,8 +1543,17 @@ mod tests {
                     let parent = 200 + next(6);
                     if state.pool.get(parent).is_some() {
                         upserts.push(Shape {
-                            id: fresh_id, parent, kind: Kind::Image, x: 40., y: 10., w: 20., h: 20.,
-                            image: Some(ImageRef { asset_id: 1 + next(3), ..Default::default() }),
+                            id: fresh_id,
+                            parent,
+                            kind: Kind::Image,
+                            x: 40.,
+                            y: 10.,
+                            w: 20.,
+                            h: 20.,
+                            image: Some(ImageRef {
+                                asset_id: 1 + next(3),
+                                ..Default::default()
+                            }),
                             ..Default::default()
                         });
                     }
@@ -1367,9 +1572,18 @@ mod tests {
                 }
                 0 | 1 => {
                     fresh_id += 1;
-                    let parent = if next(2) == 0 { ROOT_PARENT } else { 100 + next(6) };
+                    let parent = if next(2) == 0 {
+                        ROOT_PARENT
+                    } else {
+                        100 + next(6)
+                    };
                     if state.pool.get(parent).is_some() || parent == ROOT_PARENT {
-                        upserts.push(text(fresh_id, parent, next(900) as f32 - 300., next(400) as f32 - 50.));
+                        upserts.push(text(
+                            fresh_id,
+                            parent,
+                            next(900) as f32 - 300.,
+                            next(400) as f32 - 50.,
+                        ));
                     }
                 }
                 2 => {
@@ -1432,9 +1646,19 @@ mod tests {
                 queries_saved += 1;
             }
             let plan = |needs: &ResourceNeeds| {
-                let images: HashSet<_> = needs.images.iter().map(|n| (n.root, n.asset, n.visible)).collect();
+                let images: HashSet<_> = needs
+                    .images
+                    .iter()
+                    .map(|n| (n.root, n.asset, n.visible))
+                    .collect();
                 let roots: HashSet<_> = needs.roots.iter().copied().collect();
-                (needs.candidates.clone(), roots, needs.visible_roots.clone(), images, needs.complete)
+                (
+                    needs.candidates.clone(),
+                    roots,
+                    needs.visible_roots.clone(),
+                    images,
+                    needs.complete,
+                )
             };
             let caught_up = plan(&state.resource_needs);
             let kept = std::mem::take(&mut state.resource_needs);
@@ -1442,7 +1666,10 @@ mod tests {
             assert_eq!(caught_up, plan(&state.resource_needs), "step {step}");
             state.resource_needs = kept;
         }
-        assert!(queries_saved > 100, "edits must be caught up, not re-queried ({queries_saved})");
+        assert!(
+            queries_saved > 100,
+            "edits must be caught up, not re-queried ({queries_saved})"
+        );
     }
 
     /// Where no catch-up can apply, edits are not journaled at all; an edit
@@ -1451,11 +1678,23 @@ mod tests {
     fn journaling_costs_nothing_where_catch_up_cannot_apply() {
         use crate::scene::paint_data::{BlendMode, Effect, EffectKind};
         let (ctx, screen) = crate::platform::metal::offscreen_pair(256, 128).unwrap();
-        let mut state = RenderState::new(ctx, screen, Viewport {
-            surface_w: 256., surface_h: 128., ..Default::default()
-        });
+        let mut state = RenderState::new(
+            ctx,
+            screen,
+            Viewport {
+                surface_w: 256.,
+                surface_h: 128.,
+                ..Default::default()
+            },
+        );
         let text = |id, x: f32| Shape {
-            id, parent: ROOT_PARENT, kind: Kind::Text, x, y: 10., w: 30., h: 12.,
+            id,
+            parent: ROOT_PARENT,
+            kind: Kind::Text,
+            x,
+            y: 10.,
+            w: 30.,
+            h: 12.,
             text: Some(Default::default()),
             ..Default::default()
         };
@@ -1467,7 +1706,9 @@ mod tests {
         // than querying the view, so the view is queried.
         for step in 0..20u32 {
             let queries = test_spatial_queries();
-            let batch: Vec<_> = (0..200).map(|k| text(100 + step * 200 + k, 50_000. + k as f32)).collect();
+            let batch: Vec<_> = (0..200)
+                .map(|k| text(100 + step * 200 + k, 50_000. + k as f32))
+                .collect();
             state.apply_edit_for_test(batch, &[]);
             prepare_resource_needs(&mut state, &clock, f64::MAX);
             assert_eq!(state.resource_needs.candidates, HashSet::from([1]));
@@ -1481,24 +1722,55 @@ mod tests {
         assert_eq!(test_spatial_queries(), queries);
 
         // A parent with more children than a catch-up re-tests drops the journal.
-        let parent = Shape { id: 90_000, kind: Kind::Frame, x: 60_000., w: 10., h: 10., ..Default::default() };
+        let parent = Shape {
+            id: 90_000,
+            kind: Kind::Frame,
+            x: 60_000.,
+            w: 10.,
+            h: 10.,
+            ..Default::default()
+        };
         let children: Vec<_> = (0..SCENE_EDIT_LIMIT as u32 + 1)
-            .map(|k| Shape { parent: 90_000, ..text(100_000 + k, 0.) })
+            .map(|k| Shape {
+                parent: 90_000,
+                ..text(100_000 + k, 0.)
+            })
             .collect();
-        state.apply_edit_for_test(std::iter::once(parent.clone()).chain(children).collect(), &[]);
+        state.apply_edit_for_test(
+            std::iter::once(parent.clone()).chain(children).collect(),
+            &[],
+        );
         assert!(state.resource_needs.edits.is_none());
         prepare_resource_needs(&mut state, &clock, f64::MAX);
-        state.apply_edit_for_test(vec![Shape { x: 61_000., ..parent }], &[]);
-        assert!(state.resource_needs.edits.is_none(), "a subtree past the limit is not collected");
+        state.apply_edit_for_test(
+            vec![Shape {
+                x: 61_000.,
+                ..parent
+            }],
+            &[],
+        );
+        assert!(
+            state.resource_needs.edits.is_none(),
+            "a subtree past the limit is not collected"
+        );
 
         // A blur in view gives the query a bleed margin: nothing is journaled.
-        state.apply_edit_for_test(vec![Shape {
-            effects: vec![Effect {
-                kind: EffectKind::Blur, visible: true, blend_mode: BlendMode::Normal,
-                rgba: 0, offset: (0., 0.), radius: 12., spread: 0., program: None,
+        state.apply_edit_for_test(
+            vec![Shape {
+                effects: vec![Effect {
+                    kind: EffectKind::Blur,
+                    visible: true,
+                    blend_mode: BlendMode::Normal,
+                    rgba: 0,
+                    offset: (0., 0.),
+                    radius: 12.,
+                    spread: 0.,
+                    program: None,
+                }],
+                ..text(2, 40.)
             }],
-            ..text(2, 40.)
-        }], &[]);
+            &[],
+        );
         prepare_resource_needs(&mut state, &clock, f64::MAX);
         assert_ne!(state.resource_needs.query.as_ref().unwrap().bleed, 0.0);
         state.apply_edit_for_test(vec![text(3, 60.)], &[]);
@@ -1516,11 +1788,21 @@ pub(super) fn layout_resource_text(state: &mut RenderState, clock: &impl Clock, 
     let _pass = crate::diagnostics::PassGuard::begin(crate::diagnostics::Pass::Overrides);
     let mut needs = std::mem::take(&mut state.resource_needs);
     let limit = super::resource_text::layout_limit();
-    let mut budget = super::text_nodes::TextPreparationBudget { spent: 0, deadline_ms: deadline,
-        max_work: limit as u32, min_progress: 1, hard_extra_ms: 0.0 };
-    let paints = super::text_overrides::refresh_effective_text_paints(&state.pool, &state.fonts,
-        &super::providers::DecodedAssets(&state.assets), &mut state.text_override_layout,
-        &mut budget, || clock.now_ms());
+    let mut budget = super::text_nodes::TextPreparationBudget {
+        spent: 0,
+        deadline_ms: deadline,
+        max_work: limit as u32,
+        min_progress: 1,
+        hard_extra_ms: 0.0,
+    };
+    let paints = super::text_overrides::refresh_effective_text_paints(
+        &state.pool,
+        &state.fonts,
+        &super::providers::DecodedAssets(&state.assets),
+        &mut state.text_override_layout,
+        &mut budget,
+        || clock.now_ms(),
+    );
     needs.text.paint_pending = !paints.deferred.is_empty();
     let mut arrived = paints.changed;
     while let Some(queued) = needs.text.jobs.front() {
@@ -1529,7 +1811,9 @@ pub(super) fn layout_resource_text(state: &mut RenderState, clock: &impl Clock, 
             needs.text.jobs.pop_front();
             continue;
         }
-        if !budget.admit(clock.now_ms()) { break; }
+        if !budget.admit(clock.now_ms()) {
+            break;
+        }
         let job = needs.text.jobs.pop_front().expect("inspected queued text");
         // Rebuild is performed before this call at the existing resource stage;
         // no queued locator may be interpreted against a different revision.

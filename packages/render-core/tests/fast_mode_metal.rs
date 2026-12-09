@@ -61,7 +61,16 @@ impl Clock for InstantClock {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn core_bytes(id: u32, parent: u32, kind: u8, x: f32, y: f32, w: f32, h: f32, mask: u16) -> Vec<u8> {
+fn core_bytes(
+    id: u32,
+    parent: u32,
+    kind: u8,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    mask: u16,
+) -> Vec<u8> {
     let mut core = vec![0u8; UPSERT_CORE_SIZE];
     core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
     core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&parent.to_le_bytes());
@@ -149,7 +158,12 @@ fn make_metal() -> Option<(gpu::DirectContext, skia_safe::Surface)> {
         )
     };
     let mut ctx = gpu::direct_contexts::make_metal(&backend, None)?;
-    let image_info = ImageInfo::new((SURFACE, SURFACE), ColorType::RGBA8888, AlphaType::Premul, None);
+    let image_info = ImageInfo::new(
+        (SURFACE, SURFACE),
+        ColorType::RGBA8888,
+        AlphaType::Premul,
+        None,
+    );
     let surface = gpu::surfaces::render_target(
         &mut ctx,
         Budgeted::Yes,
@@ -167,9 +181,14 @@ fn make_metal() -> Option<(gpu::DirectContext, skia_safe::Surface)> {
 /// live), returning `(fast_mode_active, save_layers)` for THIS frame.
 fn render_at(state: &mut RenderState, x: f32, y: f32, scale: f32) -> (bool, u32) {
     state.set_viewport(x, y, scale, SURFACE as f32, SURFACE as f32, 1.0);
-    let clock = InstantClock { start: Instant::now() };
+    let clock = InstantClock {
+        start: Instant::now(),
+    };
     state.render(16.0, &clock);
-    (state.fast_mode_active_for_test(), frame_metrics().save_layers)
+    (
+        state.fast_mode_active_for_test(),
+        frame_metrics().save_layers,
+    )
 }
 
 fn fresh_state() -> Option<RenderState> {
@@ -335,7 +354,10 @@ fn fast_mode_skips_blur_when_a_tile_rerasters_under_motion() {
     // `save_layer` per tile — so the cold frame BAKES the leaf (effect_rebakes > 0)
     // and the live `save_layers` blur counter stays 0 (the blur is in the bake).
     let (fast0, _saved0) = render_at(&mut state, 0.0, 0.0, 1.0);
-    assert!(!fast0, "the cold rest frame is full fidelity (fast-mode off)");
+    assert!(
+        !fast0,
+        "the cold rest frame is full fidelity (fast-mode off)"
+    );
     assert!(
         frame_metrics().effect_rebakes > 0,
         "the cold full-fidelity frame bakes the blur leaf's snapshot (blur baked in, not a live save_layer)"
@@ -383,7 +405,9 @@ fn zoom_re_tiles_without_further_viewport_events() {
 
     // The LAST event of a wheel-zoom: jump to 2× and then send NOTHING more.
     state.set_viewport(0.0, 0.0, 2.0, SURFACE as f32, SURFACE as f32, 1.0);
-    let clock = InstantClock { start: Instant::now() };
+    let clock = InstantClock {
+        start: Instant::now(),
+    };
 
     // Drive frames with NO further set_viewport — the loop is kept awake by
     // `retile_owed`, the render-driven settle counter climbs, and the re-tile must
@@ -419,7 +443,9 @@ fn fast_zoom_re_tiles_mid_sweep_before_settling() {
     // Jump to 3× (> 2×) — the FIRST render is in-motion (settle counter resets), so
     // ONLY the stretch bound can trigger the re-tile here.
     state.set_viewport(0.0, 0.0, 3.0, SURFACE as f32, SURFACE as f32, 1.0);
-    let clock = InstantClock { start: Instant::now() };
+    let clock = InstantClock {
+        start: Instant::now(),
+    };
     state.render(16.0, &clock);
     // The stretch bound re-tiled THIS frame: the bake scale advanced to ~3×, so the
     // blit stretch dropped from 3× back to ~1.0 — not stuck stretched until the zoom
@@ -443,7 +469,9 @@ fn presence_gesture_engages_fast_mode_immediately() {
     // A presence drag overlay = an active transform gesture. It must engage
     // fast-mode IMMEDIATELY (no magnitude / sustain gate) — the legitimate case.
     assert!(state.set_modifier_group(&[1], 5.0, 5.0));
-    let clock = InstantClock { start: Instant::now() };
+    let clock = InstantClock {
+        start: Instant::now(),
+    };
     state.render(16.0, &clock);
     assert!(
         state.fast_mode_active_for_test(),
@@ -491,7 +519,13 @@ fn first_full_pixels_do_not_change_with_extra_idle_frames() {
     write_upsert(
         &mut scene,
         &core_bytes(
-            1, 0, KIND_RECT, 200.3, 200.3, 160.4, 120.4,
+            1,
+            0,
+            KIND_RECT,
+            200.3,
+            200.3,
+            160.4,
+            120.4,
             SECTION_BIT_FILLS | SECTION_BIT_EFFECTS,
         ),
         &[fills_section(RED), vec![0, 0]].concat(),
@@ -563,13 +597,17 @@ fn terminal_quality_frame(
     scale: f32,
 ) -> render_core::render::FrameType {
     state.set_viewport(x, y, scale, SURFACE as f32, SURFACE as f32, 1.0);
-    let clock = InstantClock { start: Instant::now() };
+    let clock = InstantClock {
+        start: Instant::now(),
+    };
     state.render(1000.0, &clock)
 }
 
 #[test]
 fn explicit_clean_restores_full_quality_in_its_first_render_including_live_flush() {
-    let Some(mut state) = fresh_state() else { return; };
+    let Some(mut state) = fresh_state() else {
+        return;
+    };
     settle_at_rest(&mut state);
     assert!(state.set_modifier_box(1, 223.3, 211.7, 170.4, 133.6, 12.0, 0.0, false));
     terminal_quality_frame(&mut state, 0.0, 0.0, 1.0);
@@ -583,12 +621,20 @@ fn explicit_clean_restores_full_quality_in_its_first_render_including_live_flush
 
 #[test]
 fn explicit_clean_before_first_preview_is_terminal_and_repeated_clean_is_noop() {
-    let Some(mut state) = fresh_state() else { return; };
+    let Some(mut state) = fresh_state() else {
+        return;
+    };
     settle_at_rest(&mut state);
-    assert!(!state.clean_modifiers(), "empty CLEAN at rest is still a no-op");
+    assert!(
+        !state.clean_modifiers(),
+        "empty CLEAN at rest is still a no-op"
+    );
     assert!(state.set_modifier_group(&[1], 5.0, 5.0));
     assert!(state.clean_modifiers());
-    assert!(!state.clean_modifiers(), "second CLEAN retains the terminal event");
+    assert!(
+        !state.clean_modifiers(),
+        "second CLEAN retains the terminal event"
+    );
     terminal_quality_frame(&mut state, 0.0, 0.0, 1.0);
     assert!(!state.fast_mode_active_for_test());
     assert!(!state.clean_modifiers());
@@ -596,7 +642,9 @@ fn explicit_clean_before_first_preview_is_terminal_and_repeated_clean_is_noop() 
 
 #[test]
 fn successful_new_presence_after_clean_cancels_terminal_even_before_a_render() {
-    let Some(mut state) = fresh_state() else { return; };
+    let Some(mut state) = fresh_state() else {
+        return;
+    };
     settle_at_rest(&mut state);
     assert!(state.set_modifier_group(&[1], 5.0, 5.0));
     assert!(state.clean_modifiers());
@@ -611,7 +659,9 @@ fn successful_new_presence_after_clean_cancels_terminal_even_before_a_render() {
 
 #[test]
 fn rejected_or_empty_presence_write_after_clean_does_not_cancel_terminal() {
-    let Some(mut state) = fresh_state() else { return; };
+    let Some(mut state) = fresh_state() else {
+        return;
+    };
     settle_at_rest(&mut state);
     assert!(state.set_modifier_group(&[1], 5.0, 5.0));
     terminal_quality_frame(&mut state, 0.0, 0.0, 1.0);
@@ -624,7 +674,9 @@ fn rejected_or_empty_presence_write_after_clean_does_not_cancel_terminal() {
 
 #[test]
 fn silent_presence_without_clean_keeps_the_four_frame_idle_window() {
-    let Some(mut state) = fresh_state() else { return; };
+    let Some(mut state) = fresh_state() else {
+        return;
+    };
     settle_at_rest(&mut state);
     assert!(state.set_modifier_group(&[1], 5.0, 5.0));
     terminal_quality_frame(&mut state, 0.0, 0.0, 1.0);
@@ -637,10 +689,15 @@ fn silent_presence_without_clean_keeps_the_four_frame_idle_window() {
 
 #[test]
 fn clean_during_sustained_pan_preserves_viewport_idle_window() {
-    let Some(mut state) = fresh_state() else { return; };
+    let Some(mut state) = fresh_state() else {
+        return;
+    };
     settle_at_rest(&mut state);
     terminal_quality_frame(&mut state, 40.0, 0.0, 1.0);
-    assert!(!state.fast_mode_active_for_test(), "first viewport tick is below sustain");
+    assert!(
+        !state.fast_mode_active_for_test(),
+        "first viewport tick is below sustain"
+    );
     assert!(state.set_modifier_group(&[1], 5.0, 5.0));
     terminal_quality_frame(&mut state, 80.0, 0.0, 1.0);
     assert!(state.fast_mode_active_for_test());
@@ -656,7 +713,9 @@ fn clean_during_sustained_pan_preserves_viewport_idle_window() {
 
 #[test]
 fn clean_preserves_both_explicit_override_values_and_clear_uses_ended_presence() {
-    let Some(mut state) = fresh_state() else { return; };
+    let Some(mut state) = fresh_state() else {
+        return;
+    };
     settle_at_rest(&mut state);
     for forced in [true, false] {
         state.set_fast_mode(forced);
@@ -675,8 +734,12 @@ fn clean_preserves_both_explicit_override_values_and_clear_uses_ended_presence()
 
 #[test]
 fn clean_does_not_shorten_zoom_retile_or_its_viewport_quality_window() {
-    let Some(mut state) = fresh_state() else { return; };
-    let Some(mut reference) = fresh_state() else { return; };
+    let Some(mut state) = fresh_state() else {
+        return;
+    };
+    let Some(mut reference) = fresh_state() else {
+        return;
+    };
     settle_at_rest(&mut state);
     settle_at_rest(&mut reference);
     terminal_quality_frame(&mut state, 0.0, 0.0, 1.5);
@@ -685,43 +748,71 @@ fn clean_does_not_shorten_zoom_retile_or_its_viewport_quality_window() {
     assert!(state.fast_mode_active_for_test());
     assert!(state.clean_modifiers());
     terminal_quality_frame(&mut state, 0.0, 0.0, 3.0);
-    assert!(state.fast_mode_active_for_test(), "viewport idle frame 1 remains fast");
+    assert!(
+        state.fast_mode_active_for_test(),
+        "viewport idle frame 1 remains fast"
+    );
     for _ in 0..12 {
         terminal_quality_frame(&mut state, 0.0, 0.0, 3.0);
         terminal_quality_frame(&mut reference, 0.0, 0.0, 3.0);
     }
     assert!(!state.fast_mode_active_for_test());
     assert_eq!(frame_metrics().bake_scale_milli, 3000);
-    assert_eq!(state.read_screen_rgba_for_test(), reference.read_screen_rgba_for_test());
+    assert_eq!(
+        state.read_screen_rgba_for_test(),
+        reference.read_screen_rgba_for_test()
+    );
 }
 
 #[test]
 fn canonical_delta_then_clean_paints_full_quality_once_and_matches_fresh_pixels() {
-    let Some(mut state) = fresh_state() else { return; };
-    let Some(mut reference) = fresh_state() else { return; };
+    let Some(mut state) = fresh_state() else {
+        return;
+    };
+    let Some(mut reference) = fresh_state() else {
+        return;
+    };
     settle_at_rest(&mut state);
     assert!(state.set_modifier_group(&[1], 5.0, 5.0));
     terminal_quality_frame(&mut state, 0.0, 0.0, 1.0);
     let mut committed = bulk_header(1);
     write_upsert(
         &mut committed,
-        &core_bytes(1, 0, KIND_RECT, 205.3, 205.7, 160.4, 120.4,
-                    SECTION_BIT_FILLS | SECTION_BIT_EFFECTS),
+        &core_bytes(
+            1,
+            0,
+            KIND_RECT,
+            205.3,
+            205.7,
+            160.4,
+            120.4,
+            SECTION_BIT_FILLS | SECTION_BIT_EFFECTS,
+        ),
         &[fills_section(RED), vec![0, 0]].concat(),
     );
     state.apply_deltas(&committed);
     reference.apply_deltas(&committed);
     assert!(state.clean_modifiers());
     let outcome = terminal_quality_frame(&mut state, 0.0, 0.0, 1.0);
-    assert!(!state.fast_mode_active_for_test(), "release renders full AA immediately");
+    assert!(
+        !state.fast_mode_active_for_test(),
+        "release renders full AA immediately"
+    );
     assert_eq!(outcome, render_core::render::FrameType::Partial);
     let release_pixels = state.read_screen_rgba_for_test();
     let mut completed = false;
     for _ in 0..8 {
         let outcome = terminal_quality_frame(&mut state, 0.0, 0.0, 1.0);
-        assert!(release_pixels == state.read_screen_rgba_for_test(), "tile catchup must preserve the first full-quality release image");
+        assert!(
+            release_pixels == state.read_screen_rgba_for_test(),
+            "tile catchup must preserve the first full-quality release image"
+        );
         if completed {
-            assert_eq!(frame_metrics().tiles_rerastered, 0, "no later presence falling-edge bake");
+            assert_eq!(
+                frame_metrics().tiles_rerastered,
+                0,
+                "no later presence falling-edge bake"
+            );
         }
         completed |= outcome == render_core::render::FrameType::Full;
     }
@@ -735,7 +826,9 @@ fn canonical_delta_then_clean_paints_full_quality_once_and_matches_fresh_pixels(
 
 #[test]
 fn repeated_empty_clean_after_committed_cleanup_flush_keeps_noop_wake_semantics() {
-    let Some(mut state) = fresh_state() else { return; };
+    let Some(mut state) = fresh_state() else {
+        return;
+    };
     settle_at_rest(&mut state);
     assert!(state.set_modifier_box(1, 220.0, 213.0, 170.0, 130.0, 0.0, 0.0, false));
     terminal_quality_frame(&mut state, 0.0, 0.0, 1.0);
@@ -750,7 +843,9 @@ fn repeated_empty_clean_after_committed_cleanup_flush_keeps_noop_wake_semantics(
 
 #[test]
 fn new_per_node_translation_and_corner_after_clean_cancel_terminal() {
-    let Some(mut state) = fresh_state() else { return; };
+    let Some(mut state) = fresh_state() else {
+        return;
+    };
     // Two roots make the per-node translation a live-raster fallback, retaining
     // its existing flush-based engage behavior rather than changing the
     // compositor-only full-root translation policy.
@@ -768,9 +863,15 @@ fn new_per_node_translation_and_corner_after_clean_cancel_terminal() {
     assert!(state.clean_modifiers());
     assert!(state.set_modifier(1, 11.0, 7.0));
     terminal_quality_frame(&mut state, 0.0, 0.0, 1.0);
-    assert!(state.fast_mode_active_for_test(), "accepted per-node flush restarts presence");
+    assert!(
+        state.fast_mode_active_for_test(),
+        "accepted per-node flush restarts presence"
+    );
     assert!(state.clean_modifiers());
     assert!(state.set_modifier_corner(1, [3.0, 4.0, 5.0, 6.0]));
     terminal_quality_frame(&mut state, 0.0, 0.0, 1.0);
-    assert!(state.fast_mode_active_for_test(), "accepted corner write restarts presence");
+    assert!(
+        state.fast_mode_active_for_test(),
+        "accepted corner write restarts presence"
+    );
 }

@@ -268,14 +268,17 @@ impl RenderState {
         let image_est: usize = self
             .assets
             .values()
-            .filter_map(|e| e.gpu_texture.as_ref().map(|img| (img, e.mipmapped)))
-            .map(|(img, mipmapped)| {
-                let px = (img.width() as usize) * (img.height() as usize) * 4;
-                if mipmapped {
-                    px + px / 3
-                } else {
-                    px
-                }
+            .map(|e| {
+                let detail = e.detail.as_ref().map_or(0, |d| d.bytes());
+                let whole = e.gpu_texture.as_ref().map_or(0, |img| {
+                    let px = (img.width() as usize) * (img.height() as usize) * 4;
+                    if e.mipmapped {
+                        px + px / 3
+                    } else {
+                        px
+                    }
+                });
+                whole + detail
             })
             .sum();
 

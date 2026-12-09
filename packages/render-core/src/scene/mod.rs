@@ -16,9 +16,9 @@ pub mod versioned;
 pub use apply_delta_v2::{apply_delta_v2, AppliedDelta, DeltaError};
 pub use chrome_state::{
     decode_chrome, ChromeBox as ChromeStateBox, ChromeContourVertex, ChromeCornerHandles,
-    ChromeCursor, ChromeLabel, ChromeLabelAlign,
-    ChromeLayoutGrid, ChromeMeasureLine, ChromePathVertex, ChromePenGuide, ChromeRemoteSelection,
-    ChromeSelection, ChromeState, SnapLine,
+    ChromeCursor, ChromeLabel, ChromeLabelAlign, ChromeLayoutGrid, ChromeMeasureLine,
+    ChromePathVertex, ChromePenGuide, ChromeRemoteSelection, ChromeSelection, ChromeState,
+    SnapLine,
 };
 pub use dump::dump_json_v2;
 pub use shape::{Kind, PropValue, Shape};

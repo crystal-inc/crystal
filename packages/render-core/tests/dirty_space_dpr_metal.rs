@@ -74,7 +74,16 @@ impl Clock for InstantClock {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn core_bytes(id: u32, parent: u32, kind: u8, x: f32, y: f32, w: f32, h: f32, mask: u16) -> Vec<u8> {
+fn core_bytes(
+    id: u32,
+    parent: u32,
+    kind: u8,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    mask: u16,
+) -> Vec<u8> {
     let mut core = vec![0u8; UPSERT_CORE_SIZE];
     core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
     core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&parent.to_le_bytes());
@@ -132,7 +141,16 @@ fn scene(rect_xy: f32) -> Vec<u8> {
     );
     write_upsert(
         &mut buf,
-        &core_bytes(DUMMY_ID, 0, KIND_RECT, 1_000_000.0, 1_000_000.0, 50.0, 50.0, mask),
+        &core_bytes(
+            DUMMY_ID,
+            0,
+            KIND_RECT,
+            1_000_000.0,
+            1_000_000.0,
+            50.0,
+            50.0,
+            mask,
+        ),
         &fills_section(RED),
     );
     buf
@@ -148,8 +166,12 @@ fn make_metal() -> Option<(gpu::DirectContext, skia_safe::Surface)> {
         )
     };
     let mut ctx = gpu::direct_contexts::make_metal(&backend, None)?;
-    let image_info =
-        ImageInfo::new((SURFACE, SURFACE), ColorType::RGBA8888, AlphaType::Premul, None);
+    let image_info = ImageInfo::new(
+        (SURFACE, SURFACE),
+        ColorType::RGBA8888,
+        AlphaType::Premul,
+        None,
+    );
     let surface = gpu::surfaces::render_target(
         &mut ctx,
         Budgeted::Yes,
@@ -202,7 +224,9 @@ fn run_fast_mode_restore_case(dpr: f32, tx: f32, rect_xy: f32) -> Option<CaseRes
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
     render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&scene(rect_xy));
-    let clock = InstantClock { start: Instant::now() };
+    let clock = InstantClock {
+        start: Instant::now(),
+    };
 
     // Warm fully at rest (identical viewport → no motion latch): visible (4
     // tiles) + interest ring all bake within the first frames' 48-tile budget.

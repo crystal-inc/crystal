@@ -13,10 +13,10 @@ mod text_fixture;
 
 use std::sync::Arc;
 
-use hayro::hayro_interpret::InterpreterSettings;
 use hayro::hayro_interpret::hayro_syntax::Pdf;
+use hayro::hayro_interpret::InterpreterSettings;
 use hayro::vello_cpu::color::{AlphaColor, Srgb};
-use hayro::{RenderCache, RenderSettings, render};
+use hayro::{render, RenderCache, RenderSettings};
 use render_core::delta::generated_layout_v2::{
     BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
     IMAGE_FIT_FILL, KIND_FRAME, KIND_IMAGE, KIND_INSTANCE, KIND_RECT, KIND_SLICE, KIND_TEXT,
@@ -29,8 +29,8 @@ use render_core::render::{
     ExportOutcome, ExportStatus, InstantClock, NodeExportRequest, RenderState, Viewport,
 };
 use skia_safe::{
-    AlphaType, Color, ColorType, Data, EncodedImageFormat, Image, ImageInfo, image::CachingHint,
-    surfaces,
+    image::CachingHint, surfaces, AlphaType, Color, ColorType, Data, EncodedImageFormat, Image,
+    ImageInfo,
 };
 
 const PNG: u32 = 0;

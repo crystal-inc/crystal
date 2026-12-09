@@ -138,7 +138,9 @@ fn present_trace_distinguishes_zero_revisions_from_missing_context() {
     record.native_frame_id = 1;
     record.input_seq = 1;
     record.context_flags = 0x07;
-    let identity = record.presented_visual_identity().expect("initial revisions are present");
+    let identity = record
+        .presented_visual_identity()
+        .expect("initial revisions are present");
     assert_eq!(identity.scene_revision, 0);
     assert_eq!(identity.viewport_revision, 0);
     for flags in [0, 1, 2, 3, 4, 5, 6] {
@@ -460,7 +462,9 @@ fn offscreen_render_cannot_confirm_a_displayed_input() {
     assert_eq!(rejected.outcome, FrameCommitOutcome::StatusOnly);
     assert!(rejected.presented.is_none());
 
-    let unknown = host.frame_presentation(u64::MAX).expect("unknown ticket reply");
+    let unknown = host
+        .frame_presentation(u64::MAX)
+        .expect("unknown ticket reply");
     let unknown = decode_frame_commit_reply(&unknown).expect("unknown ticket wire");
     assert_eq!(unknown.outcome, FrameCommitOutcome::Superseded);
     host.shutdown();
@@ -521,7 +525,8 @@ fn frame_commit_presented_acknowledges_before_any_present() {
     // The legacy viewport setter shares the same mutation owner as a frame
     // record. Re-delivering the current camera cannot replace the second input.
     host.set_viewport(0., 0., 1., 32., 32., 1.).unwrap();
-    host.wait_until_full(8, 1_000.0).expect("explicit render settles");
+    host.wait_until_full(8, 1_000.0)
+        .expect("explicit render settles");
     let second = decode_frame_commit_reply(
         &host
             .frame_presentation(second.ticket.unwrap())

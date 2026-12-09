@@ -76,8 +76,14 @@ pub(super) fn effective_override_text_key(
     pool: &dyn ShapeSource,
     occurrence: &EffectiveOverrideTextOccurrence<'_>,
 ) -> Option<OccurrenceTextLayoutKey> {
-    Some(OccurrenceTextLayoutKey::for_occurrence(pool, occurrence.node,
-        occurrence.source, occurrence.text, occurrence.box_size, occurrence.stroke))
+    Some(OccurrenceTextLayoutKey::for_occurrence(
+        pool,
+        occurrence.node,
+        occurrence.source,
+        occurrence.text,
+        occurrence.box_size,
+        occurrence.stroke,
+    ))
 }
 
 /// Build the retained locator after the caller has incrementally admitted the
@@ -110,7 +116,11 @@ fn job_text_data(pool: &dyn ShapeSource, job: &ExportOverrideTextJob) -> Option<
     text_data_for_source(pool, job.node, job.source)
 }
 
-fn text_data_for_source(pool: &dyn ShapeSource, node: u32, source: OccurrenceTextSource) -> Option<TextData> {
+fn text_data_for_source(
+    pool: &dyn ShapeSource,
+    node: u32,
+    source: OccurrenceTextSource,
+) -> Option<TextData> {
     match source {
         OccurrenceTextSource::Base { .. } => Some(pool.get(node)?.text.as_ref()?.clone()),
         OccurrenceTextSource::Normalized { owner, record } => pool
@@ -167,8 +177,14 @@ pub(super) fn layout_effective_override_text_job(
     #[cfg(test)]
     EXPORT_OVERRIDE_JOB_LAYOUTS.set(EXPORT_OVERRIDE_JOB_LAYOUTS.get() + 1);
     let mut cached = layout_text(fonts, &data, job.box_w, job.box_h, job.version, job.stroke);
-    crate::render::text::prepare_text_paints(fonts, &data, &mut cached, images,
-        f32::from_bits(job.key.paint_box_w), f32::from_bits(job.key.paint_box_h));
+    crate::render::text::prepare_text_paints(
+        fonts,
+        &data,
+        &mut cached,
+        images,
+        f32::from_bits(job.key.paint_box_w),
+        f32::from_bits(job.key.paint_box_h),
+    );
     destination.insert((job.node, job.key), cached);
     true
 }
@@ -180,7 +196,8 @@ pub(super) struct EffectiveTextPaintRefresh {
 }
 
 pub(super) fn refresh_effective_text_paints(
-    pool: &dyn ShapeSource, fonts: &FontStore,
+    pool: &dyn ShapeSource,
+    fonts: &FontStore,
     images: &dyn crate::render::images::ImageProvider,
     destination: &mut OverrideTextLayoutCache,
     budget: &mut super::text_nodes::TextPreparationBudget,
@@ -189,17 +206,25 @@ pub(super) fn refresh_effective_text_paints(
     let mut changed = std::collections::HashSet::new();
     let mut deferred = std::collections::HashSet::new();
     for (&(node, key), cached) in destination.iter_mut() {
-        if !key.inputs_current(pool, node) { continue; }
+        if !key.inputs_current(pool, node) {
+            continue;
+        }
         let width = f32::from_bits(key.paint_box_w);
         let height = f32::from_bits(key.paint_box_h);
-        if !crate::render::text::text_paints_need_refresh(cached, images, width, height) { continue; }
+        if !crate::render::text::text_paints_need_refresh(cached, images, width, height) {
+            continue;
+        }
         if !budget.admit(now_ms()) {
             crate::render::text::release_text_paints(cached);
             deferred.insert((node, key));
             continue;
         }
-        let Some(data) = text_data_for_source(pool, node, key.source) else { continue; };
-        if crate::render::text::prepare_text_paints(fonts, &data, cached, images, width, height) { changed.insert((node, key)); }
+        let Some(data) = text_data_for_source(pool, node, key.source) else {
+            continue;
+        };
+        if crate::render::text::prepare_text_paints(fonts, &data, cached, images, width, height) {
+            changed.insert((node, key));
+        }
     }
     EffectiveTextPaintRefresh { changed, deferred }
 }

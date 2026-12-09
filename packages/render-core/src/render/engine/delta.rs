@@ -1,14 +1,14 @@
+use super::reveal_hold::HeldPixels;
 use super::tile_space::clamped_bake_scale;
 use super::tiles::{
     reindex_grid, update_subtree_tiles, update_subtrees_tiles, update_subtrees_tiles_and_invalidate,
 };
-use super::reveal_hold::HeldPixels;
 use super::RenderState;
 use crate::scene::apply_delta_v2::{apply_delta_v2, AppliedDelta, DeltaError};
 use crate::scene::shape::NodeChange;
-use crate::scene::shapes_pool::{dependent_variant_roots, ShapeSource, ShapesPool};
 #[cfg(test)]
 use crate::scene::shapes_pool::ROOT_PARENT;
+use crate::scene::shapes_pool::{dependent_variant_roots, ShapeSource, ShapesPool};
 use crate::tiles::grid::TileGrid;
 
 /// INSTANCE-SNAPSHOT INVALIDATION + INSTANCE REPAINT (C.7 + 8d.3 + #2/#3). A change
@@ -92,7 +92,11 @@ pub(super) fn invalidate_stale_variants(state: &mut RenderState, applied: &Appli
     invalidate_changed_variants(state, applied, dirty);
 }
 
-fn invalidate_changed_variants(state: &mut RenderState, applied: &AppliedDelta, dirty: std::collections::HashSet<u32>) {
+fn invalidate_changed_variants(
+    state: &mut RenderState,
+    applied: &AppliedDelta,
+    dirty: std::collections::HashSet<u32>,
+) {
     #[cfg(debug_assertions)]
     let _scope = crate::diagnostics::functions::Scope::enter(
         crate::diagnostics::functions::Function::DeltaVariantInvalidate,
@@ -405,10 +409,19 @@ impl RenderState {
         // variant a nested swap draws. Leave those to the full revision reset.
         if applied.removed.is_empty()
             && self.pool.instance_count() == previous_instance_count
-            && applied.upserted.iter().all(|&id| self.pool.get(id).is_none_or(|s|
-                s.instance_variant.is_none() && s.instance_overrides.is_none() && s.component_props.is_none()))
+            && applied.upserted.iter().all(|&id| {
+                self.pool.get(id).is_none_or(|s| {
+                    s.instance_variant.is_none()
+                        && s.instance_overrides.is_none()
+                        && s.component_props.is_none()
+                })
+            })
         {
-            self.variant_bounds.get_mut().advance_scene(previous_scene, &self.pool, &dirty_variants);
+            self.variant_bounds.get_mut().advance_scene(
+                previous_scene,
+                &self.pool,
+                &dirty_variants,
+            );
         }
         self.validate_translation_after_scene_delta();
         // Snapshot the screen before the revealed tiles start re-baking in place;
@@ -483,11 +496,20 @@ impl RenderState {
             {
                 self.direct_paint_plan = None;
             } else if edit_keeps_paint_traversal(&self.pool, &applied) {
-                plan.keep_across_edit(previous_scene, &self.pool, &self.grid, applied.changes.keys().copied());
+                plan.keep_across_edit(
+                    previous_scene,
+                    &self.pool,
+                    &self.grid,
+                    applied.changes.keys().copied(),
+                );
             }
         }
-        self.resource_needs
-            .note_scene_edit(&self.pool, previous_scene, &applied, self.direct_modifier_paint);
+        self.resource_needs.note_scene_edit(
+            &self.pool,
+            previous_scene,
+            &applied,
+            self.direct_modifier_paint,
+        );
         Ok(!applied.upserted.is_empty()
             || !applied.removed.is_empty()
             || !applied.reordered_moved.is_empty())
@@ -533,12 +555,15 @@ impl RenderState {
         let vp = self.bake_viewport();
         let factor = vp.factor();
         let (visible, _) = super::tile_space::visible_interest_rects(&vp);
-        let older: Vec<f32> = self.bake_factors.values().fold(Vec::new(), |mut factors, &bf| {
-            if (bf - factor).abs() > 1e-3 && !factors.iter().any(|&f| (f - bf).abs() <= 1e-3) {
-                factors.push(bf);
-            }
-            factors
-        });
+        let older: Vec<f32> = self
+            .bake_factors
+            .values()
+            .fold(Vec::new(), |mut factors, &bf| {
+                if (bf - factor).abs() > 1e-3 && !factors.iter().any(|&f| (f - bf).abs() <= 1e-3) {
+                    factors.push(bf);
+                }
+                factors
+            });
         let tiles = visible
             .tiles()
             .map(|tile| {
@@ -550,7 +575,9 @@ impl RenderState {
                     ShownPixels::Held(
                         self.textures
                             .get_mut(tile)
-                            .map_or(HeldPixels::Empty, |surface| HeldPixels::Tile(surface.image_snapshot())),
+                            .map_or(HeldPixels::Empty, |surface| {
+                                HeldPixels::Tile(surface.image_snapshot())
+                            }),
                     )
                 } else {
                     ShownPixels::Older(self.older_tiles_under(tile, factor, &older))
@@ -558,7 +585,11 @@ impl RenderState {
                 (tile, shown)
             })
             .collect();
-        ScreenSnapshot { factor, range: visible, tiles }
+        ScreenSnapshot {
+            factor,
+            range: visible,
+            tiles,
+        }
     }
 
     /// What `blit_visible` draws over `tile` at `factor` from older bake
@@ -585,8 +616,15 @@ impl RenderState {
         let mut sources: Vec<(skia_safe::Rect, Option<skia_safe::Image>)> = Vec::new();
         for &source_factor in older {
             for source in world_to_tiles(&world, source_factor, 1.0).tiles() {
-                if self.bake_factors.get(&source).is_some_and(|&bf| (bf - source_factor).abs() <= 1e-3) {
-                    let image = self.textures.get_mut(source).map(|surface| surface.image_snapshot());
+                if self
+                    .bake_factors
+                    .get(&source)
+                    .is_some_and(|&bf| (bf - source_factor).abs() <= 1e-3)
+                {
+                    let image = self
+                        .textures
+                        .get_mut(source)
+                        .map(|surface| surface.image_snapshot());
                     sources.push((local(source, source_factor), image));
                 }
             }
@@ -621,7 +659,13 @@ impl RenderState {
             for (newer, _) in &sources[..index] {
                 canvas.clip_rect(newer, skia_safe::ClipOp::Difference, false);
             }
-            canvas.draw_image_rect_with_sampling_options(image, None, dest, sampling, &skia_safe::Paint::default());
+            canvas.draw_image_rect_with_sampling_options(
+                image,
+                None,
+                dest,
+                sampling,
+                &skia_safe::Paint::default(),
+            );
             canvas.restore();
         }
         Some(surface.image_snapshot())
@@ -701,7 +745,11 @@ impl RenderState {
 impl RenderState {
     /// Insert, update and remove shapes as one decoded delta would: one scene
     /// edit, reparenting included. Removal cascades to descendants.
-    pub(super) fn apply_edit_for_test(&mut self, upserts: Vec<crate::scene::shape::Shape>, removes: &[u32]) {
+    pub(super) fn apply_edit_for_test(
+        &mut self,
+        upserts: Vec<crate::scene::shape::Shape>,
+        removes: &[u32],
+    ) {
         let applied = self.apply_scene_edit(|pool| {
             let mut applied = AppliedDelta::default();
             for shape in upserts {

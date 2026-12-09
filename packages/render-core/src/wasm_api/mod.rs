@@ -12,6 +12,7 @@
 mod export;
 mod frame;
 mod measure;
+mod raster_prep;
 mod readback;
 mod resource_budget;
 mod resources;

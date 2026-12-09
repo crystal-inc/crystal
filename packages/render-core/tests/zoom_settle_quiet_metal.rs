@@ -40,7 +40,12 @@ fn make_state() -> Option<RenderState> {
         )
     };
     let mut ctx = gpu::direct_contexts::make_metal(&backend, None)?;
-    let info = ImageInfo::new((SURFACE, SURFACE), ColorType::RGBA8888, AlphaType::Premul, None);
+    let info = ImageInfo::new(
+        (SURFACE, SURFACE),
+        ColorType::RGBA8888,
+        AlphaType::Premul,
+        None,
+    );
     let surface = gpu::surfaces::render_target(
         &mut ctx,
         Budgeted::Yes,

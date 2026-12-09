@@ -138,7 +138,11 @@ fn ramp(x: f32, lo: f32, hi: f32) -> f32 {
 /// `PIXEL_GRID_FADE_SPAN` just below it, and 0 beneath that — a quick "appear"
 /// animation. The dot grid crossfades against this.
 pub(crate) fn pixel_grid_presence(scale: f32) -> f32 {
-    ramp(scale, PIXEL_GRID_FULL - PIXEL_GRID_FADE_SPAN, PIXEL_GRID_FULL)
+    ramp(
+        scale,
+        PIXEL_GRID_FULL - PIXEL_GRID_FADE_SPAN,
+        PIXEL_GRID_FULL,
+    )
 }
 
 /// The dot grid's fade multiplier: 1 (full) at/below `DOT_FADE_START`, ramping
@@ -407,16 +411,22 @@ mod tests {
         };
         let dots = camera_grid(&background, &viewport);
         let (step, _) = dot_grid_spacing(viewport.scale, viewport.dpr).unwrap();
-        assert_eq!(dots.dots, [
-            step,
-            (-6.0_f32).rem_euclid(step),
-            8.0_f32.rem_euclid(step),
-            DOT_RADIUS_PX * 2.,
-        ]);
+        assert_eq!(
+            dots.dots,
+            [
+                step,
+                (-6.0_f32).rem_euclid(step),
+                8.0_f32.rem_euclid(step),
+                DOT_RADIUS_PX * 2.,
+            ]
+        );
         assert!(dots.opacity[0] > 0.);
         assert_eq!(dots.opacity[1], 0.);
 
-        let plain = BackgroundState { pattern: BackgroundPattern::Plain, ..background };
+        let plain = BackgroundState {
+            pattern: BackgroundPattern::Plain,
+            ..background
+        };
         assert_eq!(camera_grid(&plain, &viewport).opacity, [0., 0.]);
         viewport.scale = PIXEL_GRID_FULL;
         let precision = camera_grid(&plain, &viewport);
@@ -464,7 +474,10 @@ mod tests {
         // constants, so tuning them never breaks this.
         assert_eq!(pixel_grid_presence(fade_start), 0.0);
         assert_eq!(pixel_grid_presence(PIXEL_GRID_FULL), 1.0);
-        assert_eq!(pixel_grid_presence(PIXEL_GRID_FULL + PIXEL_GRID_FADE_SPAN), 1.0);
+        assert_eq!(
+            pixel_grid_presence(PIXEL_GRID_FULL + PIXEL_GRID_FADE_SPAN),
+            1.0
+        );
         let mid = pixel_grid_presence(fade_start + PIXEL_GRID_FADE_SPAN / 2.0);
         assert!((mid - 0.5).abs() < 1e-6, "mid presence = {mid}");
     }
@@ -540,7 +553,10 @@ mod tests {
             (5.0, 4.0, 2.0),     // above an inverted band
         ] {
             let r = ramp(x, lo, hi);
-            assert!(!r.is_nan() && (0.0..=1.0).contains(&r), "ramp({x}, {lo}, {hi}) = {r}");
+            assert!(
+                !r.is_nan() && (0.0..=1.0).contains(&r),
+                "ramp({x}, {lo}, {hi}) = {r}"
+            );
         }
         // A normal band still ramps linearly through the middle.
         assert!((ramp(3.5, 3.0, 4.0) - 0.5).abs() < 1e-6);

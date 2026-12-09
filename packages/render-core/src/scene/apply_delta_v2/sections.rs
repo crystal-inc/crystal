@@ -7,12 +7,13 @@ use super::error::DeltaError;
 use super::reader::{blend_mode, f32_at, u16_at, Cursor};
 use crate::delta::generated_layout_v2::{
     HANDLE_FLAG_IN, HANDLE_FLAG_OUT, PAINT_ANGULAR, PAINT_DIAMOND, PAINT_IMAGE, PAINT_LINEAR,
-    PAINT_PROGRAM, PAINT_RADIAL, PAINT_SOLID, RADIAL_FLAG_HAS_INNER_RATIO, RADIAL_OFFSET_FLAGS, RADIAL_OFFSET_INNER_RATIO,
-    RADIAL_OFFSET_POINT_COUNT, RADIAL_RECORD_SIZE,
+    PAINT_PROGRAM, PAINT_RADIAL, PAINT_SOLID, RADIAL_FLAG_HAS_INNER_RATIO, RADIAL_OFFSET_FLAGS,
+    RADIAL_OFFSET_INNER_RATIO, RADIAL_OFFSET_POINT_COUNT, RADIAL_RECORD_SIZE,
 };
 use crate::scene::paint_data::{
-    EndpointKind, Effect, EffectKind, Fill, FillRule, GradientStop, ImageFit, ImageRef, Paint,
-    PathData, PathVertex, PointsData, ProgramUse, Stroke, StrokeCap, StrokePosition, SubPath, VertexType,
+    Effect, EffectKind, EndpointKind, Fill, FillRule, GradientStop, ImageFit, ImageRef, Paint,
+    PathData, PathVertex, PointsData, ProgramUse, Stroke, StrokeCap, StrokePosition, SubPath,
+    VertexType,
 };
 use crate::scene::path_simplify::populate_effective_areas;
 use crate::scene::shape::RadialShapeData;
@@ -42,7 +43,7 @@ fn parse_program_payload(c: &mut Cursor) -> Result<(u32, Box<[f32]>), DeltaError
     let wire_id = c.u32()?;
     let float_count = c.u16()? as usize;
     c.skip(2)?; // pad
-    // floatCount is attacker-controlled: never reserve more than the bytes left.
+                // floatCount is attacker-controlled: never reserve more than the bytes left.
     let mut knobs = Vec::with_capacity(float_count.min(c.remaining() / 4));
     for _ in 0..float_count {
         knobs.push(c.f32()?);

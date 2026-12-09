@@ -73,7 +73,15 @@ fn paint_to_surface(
         fit,
         ..Default::default()
     };
-    paint_ref_to_surface(surf_w, surf_h, eff, image, &image_ref, smoothing, world_opacity)
+    paint_ref_to_surface(
+        surf_w,
+        surf_h,
+        eff,
+        image,
+        &image_ref,
+        smoothing,
+        world_opacity,
+    )
 }
 
 /// Same as `paint_to_surface` but takes a full `ImageRef` so the tone /
@@ -89,12 +97,11 @@ fn paint_ref_to_surface(
 ) -> Surface {
     let mut surface = surfaces::raster_n32_premul((surf_w, surf_h)).expect("raster surface");
     surface.canvas().clear(Color::WHITE);
-    let image = image.map(|(img, mip)| {
-        (img, mip, (img.width() as u32, img.height() as u32))
-    });
+    let image = image.map(|(img, mip)| (img, mip, (img.width() as u32, img.height() as u32)));
     draw_image(
         surface.canvas(),
         ImageDraw {
+            detail: None,
             eff,
             image,
             image_ref,
@@ -143,10 +150,30 @@ fn fill_stretches_to_the_whole_box() {
         paint_to_surface(200, 100, &eff, Some((&img, true)), ImageFit::Fill, 0.0, 1.0);
     // TL quadrant = red, TR = blue, BL = blue, BR = red (the checker
     // stretched). Sample well inside each quadrant.
-    assert_close(read_px(&mut surface, 40, 20), [255, 0, 0, 255], 6, "fill TL red");
-    assert_close(read_px(&mut surface, 160, 20), [0, 0, 255, 255], 6, "fill TR blue");
-    assert_close(read_px(&mut surface, 40, 80), [0, 0, 255, 255], 6, "fill BL blue");
-    assert_close(read_px(&mut surface, 160, 80), [255, 0, 0, 255], 6, "fill BR red");
+    assert_close(
+        read_px(&mut surface, 40, 20),
+        [255, 0, 0, 255],
+        6,
+        "fill TL red",
+    );
+    assert_close(
+        read_px(&mut surface, 160, 20),
+        [0, 0, 255, 255],
+        6,
+        "fill TR blue",
+    );
+    assert_close(
+        read_px(&mut surface, 40, 80),
+        [0, 0, 255, 255],
+        6,
+        "fill BL blue",
+    );
+    assert_close(
+        read_px(&mut surface, 160, 80),
+        [255, 0, 0, 255],
+        6,
+        "fill BR red",
+    );
 }
 
 #[test]
@@ -234,8 +261,18 @@ fn rounded_corner_clips_the_image_at_the_corner() {
     let eff = box_eff(100.0, 100.0, [30.0; 4]);
     let mut surface =
         paint_to_surface(100, 100, &eff, Some((&img, true)), ImageFit::Fill, 0.0, 1.0);
-    assert_close(read_px(&mut surface, 1, 1), [255, 255, 255, 255], 4, "rounded TL corner clipped");
-    assert_close(read_px(&mut surface, 50, 50), [0, 200, 0, 255], 6, "rounded center painted");
+    assert_close(
+        read_px(&mut surface, 1, 1),
+        [255, 255, 255, 255],
+        4,
+        "rounded TL corner clipped",
+    );
+    assert_close(
+        read_px(&mut surface, 50, 50),
+        [0, 200, 0, 255],
+        6,
+        "rounded center painted",
+    );
 }
 
 // ── (c) placeholder when the asset is unregistered ───────────────────────
@@ -280,7 +317,12 @@ fn placeholder_icon_suppressed_on_a_tiny_box() {
     // 12×12 → icon_size = 3 (<= 4) → no icon, just the gray fill everywhere.
     let eff = box_eff(12.0, 12.0, [0.0; 4]);
     let mut surface = paint_to_surface(12, 12, &eff, None, ImageFit::Fill, 0.0, 1.0);
-    assert_close(read_px(&mut surface, 6, 6), [0xE8, 0xE8, 0xE8, 255], 2, "tiny box: gray, no icon");
+    assert_close(
+        read_px(&mut surface, 6, 6),
+        [0xE8, 0xE8, 0xE8, 255],
+        2,
+        "tiny box: gray, no icon",
+    );
 }
 
 // ── (d) mipmaps: zoom-out has no hard aliasing (sanity, not pixel-exact) ──
@@ -307,10 +349,7 @@ fn mipmaps_downscale_without_hard_aliasing() {
                 } else {
                     Color::from_rgb(0, 0, 255)
                 });
-                canvas.draw_rect(
-                    Rect::from_xywh(tx as f32, ty as f32, 1.0, 1.0),
-                    &p,
-                );
+                canvas.draw_rect(Rect::from_xywh(tx as f32, ty as f32, 1.0, 1.0), &p);
             }
         }
     }
@@ -337,17 +376,23 @@ fn mipmaps_downscale_without_hard_aliasing() {
 // ── (8e.1) gated mipmaps: sampling mode + at-native correctness ──────────
 
 #[test]
-fn image_sampling_mode_is_gated_on_mipmapped() {
-    // The mip mode is the ONLY thing the gate flips: a downscaled (mipmapped)
-    // texture samples trilinear (`MipmapMode::Linear`); an at/above-native
-    // (plain) texture has no mip levels, so `MipmapMode::None`. The filter
-    // mode stays `Linear` either way (smooth magnify).
-    let mip = image_sampling(true);
-    let plain = image_sampling(false);
-    assert_eq!(mip.mipmap, MipmapMode::Linear, "downscaled → trilinear mip");
-    assert_eq!(plain.mipmap, MipmapMode::None, "at-native → no mip mode");
-    assert_eq!(mip.filter, FilterMode::Linear, "filter linear (mip)");
-    assert_eq!(plain.filter, FilterMode::Linear, "filter linear (plain)");
+fn image_sampling_follows_the_draw_scale() {
+    // Near 1:1 a cubic keeps detail bilinear would average away at a
+    // fractional pixel offset; magnified stays bilinear; minified, a mipmapped
+    // texture samples trilinear and a plain one bilinear.
+    for (mipmapped, texels_per_px, cubic, mip) in [
+        (true, 0.25, false, MipmapMode::None),
+        (true, 0.95, true, MipmapMode::None),
+        (true, 1.0, true, MipmapMode::None),
+        (false, 1.05, true, MipmapMode::None),
+        (true, 1.5, false, MipmapMode::Linear),
+        (false, 1.5, false, MipmapMode::None),
+        (true, f32::INFINITY, false, MipmapMode::Linear),
+    ] {
+        let sampling = image_sampling(mipmapped, texels_per_px);
+        assert_eq!(sampling.use_cubic, cubic, "{mipmapped} at {texels_per_px}");
+        assert_eq!(sampling.mipmap, mip, "{mipmapped} at {texels_per_px}");
+    }
 }
 
 #[test]
@@ -360,9 +405,13 @@ fn at_native_non_mipmapped_image_paints_its_color() {
     // doesn't carry).
     let img = decode(&solid_png(50, 50, Color::from_rgb(0, 200, 0)));
     let eff = box_eff(50.0, 50.0, [0.0; 4]);
-    let mut surface =
-        paint_to_surface(50, 50, &eff, Some((&img, false)), ImageFit::Fill, 0.0, 1.0);
-    assert_close(read_px(&mut surface, 25, 25), [0, 200, 0, 255], 6, "at-native green");
+    let mut surface = paint_to_surface(50, 50, &eff, Some((&img, false)), ImageFit::Fill, 0.0, 1.0);
+    assert_close(
+        read_px(&mut surface, 25, 25),
+        [0, 200, 0, 255],
+        6,
+        "at-native green",
+    );
 }
 
 #[test]
@@ -372,8 +421,14 @@ fn downscale_decision_mips_when_any_node_shrinks_below_native() {
     // drawn into a 200px device box does NOT downscale (it upscales → no mip
     // needed); into an 80px device box it DOES.
     let native = 100.0;
-    assert!(!node_downscales_asset(200.0, 200.0, native, native), "upscale: no mip");
-    assert!(node_downscales_asset(80.0, 80.0, native, native), "downscale: mip");
+    assert!(
+        !node_downscales_asset(200.0, 200.0, native, native),
+        "upscale: no mip"
+    );
+    assert!(
+        node_downscales_asset(80.0, 80.0, native, native),
+        "downscale: mip"
+    );
 
     // Mixed footprints across nodes, run through the PRODUCTION aggregation
     // (`AssetFootprint`) — NOT a hand-rolled `.any()` composed independently
@@ -384,13 +439,19 @@ fn downscale_decision_mips_when_any_node_shrinks_below_native() {
     let mut mixed = AssetFootprint::new();
     mixed.accumulate(200.0, 200.0); // one node upscales
     mixed.accumulate(80.0, 80.0); // another downscales
-    assert!(mixed.wants_mipmaps(native, native), "any-node-downscales → mipmapped");
+    assert!(
+        mixed.wants_mipmaps(native, native),
+        "any-node-downscales → mipmapped"
+    );
 
     // All upscale → no mip.
     let mut all_up = AssetFootprint::new();
     all_up.accumulate(200.0, 200.0);
     all_up.accumulate(150.0, 150.0);
-    assert!(!all_up.wants_mipmaps(native, native), "all-upscale → not mipmapped");
+    assert!(
+        !all_up.wants_mipmaps(native, native),
+        "all-upscale → not mipmapped"
+    );
 }
 
 // ── FIX #6: mipmap gate must use MIN (ANY node downscales), not MAX ───────
@@ -435,8 +496,16 @@ fn fit_device_footprint_uses_the_cover_dst_rect_not_the_raw_box() {
     // clip) — sizing from the raw box would starve the height axis to a
     // small fraction of what's sampled.
     let (dw, dh) = fit_device_footprint(ImageFit::Cover, 800.0, 100.0, 1000.0, 1000.0, 1.0);
-    assert_eq!((dw, dh), (800.0, 800.0), "cover footprint follows the dictating edge");
-    assert_ne!((dw, dh), (800.0, 100.0), "must NOT equal the raw AABB box — the pre-fix bug");
+    assert_eq!(
+        (dw, dh),
+        (800.0, 800.0),
+        "cover footprint follows the dictating edge"
+    );
+    assert_ne!(
+        (dw, dh),
+        (800.0, 100.0),
+        "must NOT equal the raw AABB box — the pre-fix bug"
+    );
 }
 
 #[test]
@@ -468,7 +537,8 @@ fn export_image(fit: ImageFit) -> crate::scene::paint_data::ImageRef {
 #[test]
 fn export_footprint_follows_every_fit() {
     // A 400 × 100 box drawn at half size (200 × 50 device px) over a 1000 × 1000 source.
-    let footprint = |image| image_source_device_footprint(&image, (400.0, 100.0), (200.0, 50.0), (1000, 1000));
+    let footprint =
+        |image| image_source_device_footprint(&image, (400.0, 100.0), (200.0, 50.0), (1000, 1000));
     assert_eq!(footprint(export_image(ImageFit::Fill)), (200.0, 50.0));
     assert_eq!(footprint(export_image(ImageFit::Contain)), (50.0, 50.0));
     // Cover scales by the dominating edge; the overflow is clipped, not absent.
@@ -488,35 +558,51 @@ fn export_footprint_follows_every_fit() {
 #[test]
 fn export_footprint_answers_native_when_it_cannot_measure() {
     let image = export_image(ImageFit::Fill);
-    assert_eq!(image_source_device_footprint(&image, (0.0, 10.0), (0.0, 5.0), (640, 480)), (640.0, 480.0));
+    assert_eq!(
+        image_source_device_footprint(&image, (0.0, 10.0), (0.0, 5.0), (640, 480)),
+        (640.0, 480.0)
+    );
     let mut crop = export_image(ImageFit::Crop);
     crop.crop = Some([f32::NAN, 0.0, 0.0, 0.0, 1.0, 0.0]);
-    assert_eq!(image_source_device_footprint(&crop, (10.0, 10.0), (5.0, 5.0), (640, 480)), (640.0, 480.0));
+    assert_eq!(
+        image_source_device_footprint(&crop, (10.0, 10.0), (5.0, 5.0), (640, 480)),
+        (640.0, 480.0)
+    );
 }
 
 #[test]
 fn export_raster_target_rounds_up_per_axis_and_never_exceeds_native() {
-    assert_eq!(export_raster_target((159.2, 119.9), (2000, 1500)), Some((160, 120)));
+    assert_eq!(
+        export_raster_target((159.2, 119.9), (2000, 1500)),
+        Some((160, 120))
+    );
     // Each axis on its own: a fill that squeezes one axis keeps the other sharp.
-    assert_eq!(export_raster_target((100.0, 1400.0), (1000, 1000)), Some((100, 1000)));
-    assert_eq!(export_raster_target((f32::INFINITY, 0.2), (300, 200)), Some((300, 1)));
+    assert_eq!(
+        export_raster_target((100.0, 1400.0), (1000, 1000)),
+        Some((100, 1000))
+    );
+    assert_eq!(
+        export_raster_target((f32::INFINITY, 0.2), (300, 200)),
+        Some((300, 1))
+    );
     assert_eq!(export_raster_target((10.0, 10.0), (0, 10)), None);
 }
 
 // ── (8e.2) upload-target downscale: texture sized to displayed footprint ──
 
 #[test]
-fn upload_target_downscales_a_huge_asset_to_its_small_footprint() {
-    // A 4000×3000 photo shown at ~200px device → the upload edge steps to the
-    // smallest power-of-two >= 200 (256), applied aspect-preserving. The
-    // texture is TINY vs native (4000×3000) — the VRAM lever. Asserting the
-    // uploaded dims ≈ footprint, NOT native, is the core Lever-1 contract.
-    let (w, h) = upload_target_dim(200.0, 150.0, 4000, 3000).expect("dims");
-    assert!(w <= 256 && h <= 256, "downscaled near footprint, got {w}×{h}");
-    assert!(w < 4000 && h < 3000, "not native: {w}×{h}");
-    // Aspect ratio preserved (4:3 ≈ 1.333).
-    let ar = w as f32 / h as f32;
-    assert!((ar - 4.0 / 3.0).abs() < 0.05, "aspect ~4:3, got {ar}");
+fn upload_target_is_the_footprint_in_whole_texels() {
+    // A 4000×3000 photo shown at 200×150 device px uploads exactly that, not
+    // native: the VRAM lever, and the size that samples 1:1 beside vectors.
+    // A fractional footprint rounds up so the texture covers every pixel.
+    assert_eq!(
+        upload_target_dim(200.0, 150.0, 4000, 3000),
+        Some((200, 150))
+    );
+    assert_eq!(
+        upload_target_dim(819.2, 614.4, 4000, 3000),
+        Some((820, 615))
+    );
 }
 
 #[test]
@@ -533,27 +619,11 @@ fn upload_target_caps_a_giant_at_max_upload_px() {
     // A 8000×8000 native asset drawn larger than the cap → the upload edge is
     // clamped to MAX_IMAGE_UPLOAD_PX (2048), so one heavy image can't blow the
     // VRAM budget on a single texture.
-    let (w, h) =
-        upload_target_dim(9000.0, 9000.0, 8000, 8000).expect("dims");
+    let (w, h) = upload_target_dim(9000.0, 9000.0, 8000, 8000).expect("dims");
     assert!(
         w <= MAX_IMAGE_UPLOAD_PX && h <= MAX_IMAGE_UPLOAD_PX,
         "capped at {MAX_IMAGE_UPLOAD_PX}, got {w}×{h}"
     );
-}
-
-#[test]
-fn upload_target_is_stepped_no_reupload_within_a_band() {
-    // The stepping contract: a continuous zoom that grows the footprint within
-    // one power-of-two band yields the SAME upload dims (no re-upload). 200 and
-    // 250 both step to 256; 130 also steps to 256 → identical target.
-    let a = upload_target_dim(200.0, 200.0, 4000, 4000).unwrap();
-    let b = upload_target_dim(250.0, 250.0, 4000, 4000).unwrap();
-    let c = upload_target_dim(130.0, 130.0, 4000, 4000).unwrap();
-    assert_eq!(a, b, "no re-upload within a step band (200 vs 250)");
-    assert_eq!(a, c, "no re-upload within a step band (130 vs 200)");
-    // Crossing the band (260 → 512 rung) DOES change the target.
-    let d = upload_target_dim(600.0, 600.0, 4000, 4000).unwrap();
-    assert_ne!(a, d, "crossing the band re-uploads sharper");
 }
 
 #[test]
@@ -571,8 +641,7 @@ fn world_opacity_fades_both_image_and_placeholder() {
     let img = solid_png(50, 50, Color::from_rgb(0, 200, 0));
     let img = decode(&img);
     let eff = box_eff(50.0, 50.0, [0.0; 4]);
-    let mut surface =
-        paint_to_surface(50, 50, &eff, Some((&img, true)), ImageFit::Fill, 0.0, 0.5);
+    let mut surface = paint_to_surface(50, 50, &eff, Some((&img, true)), ImageFit::Fill, 0.0, 0.5);
     // On the white clear, half-alpha green composites to [128, 228, 128].
     let px = read_px(&mut surface, 25, 25);
     assert!(px[0] > 100 && px[0] < 160, "opacity-blended R, got {px:?}");
@@ -581,7 +650,10 @@ fn world_opacity_fades_both_image_and_placeholder() {
     // Placeholder at opacity 0.5 over white: #E8E8E8 (232) blends to ~244.
     let mut surface2 = paint_to_surface(50, 50, &eff, None, ImageFit::Fill, 0.0, 0.5);
     let pp = read_px(&mut surface2, 5, 5);
-    assert!(pp[0] > 238 && pp[0] < 250, "faded placeholder gray, got {pp:?}");
+    assert!(
+        pp[0] > 238 && pp[0] < 250,
+        "faded placeholder gray, got {pp:?}"
+    );
 }
 
 // ── (P2/P3) tone adjustments / crop / tile ───────────────────────────────
@@ -690,8 +762,7 @@ fn saturation_minus_one_fully_desaturates_to_grey() {
         adjust: Some(adjust),
         ..Default::default()
     };
-    let mut surface =
-        paint_ref_to_surface(64, 64, &eff, Some((&img, false)), &image_ref, 0.0, 1.0);
+    let mut surface = paint_ref_to_surface(64, 64, &eff, Some((&img, false)), &image_ref, 0.0, 1.0);
     let px = read_px(&mut surface, 32, 32);
     assert!(
         (px[0] as i16 - px[1] as i16).abs() <= 3 && (px[1] as i16 - px[2] as i16).abs() <= 3,
@@ -867,9 +938,9 @@ use std::path::PathBuf;
 struct MapProvider(HashMap<u32, (Image, bool)>);
 impl ImageProvider for MapProvider {
     fn image(&self, asset_id: u32) -> Option<(&Image, bool, (u32, u32))> {
-        self.0.get(&asset_id).map(|(img, mip)| {
-            (img, *mip, (img.width() as u32, img.height() as u32))
-        })
+        self.0
+            .get(&asset_id)
+            .map(|(img, mip)| (img, *mip, (img.width() as u32, img.height() as u32)))
     }
 }
 
@@ -882,7 +953,11 @@ fn image_node(id: u32, x: f32, y: f32, w: f32, h: f32, asset_id: u32, fit: Image
         y,
         w,
         h,
-        image: Some(ImageRef { asset_id, fit, ..Default::default() }),
+        image: Some(ImageRef {
+            asset_id,
+            fit,
+            ..Default::default()
+        }),
         ..Shape::default()
     }
 }
@@ -907,7 +982,15 @@ fn render_image_scene_png() -> Vec<u8> {
     // fill (square asset stretched into a wide box)
     pool.upsert(image_node(1, 10.0, 10.0, 180.0, 80.0, 7, ImageFit::Fill));
     // contain (letterboxed in a wide box)
-    pool.upsert(image_node(2, 10.0, 110.0, 180.0, 80.0, 7, ImageFit::Contain));
+    pool.upsert(image_node(
+        2,
+        10.0,
+        110.0,
+        180.0,
+        80.0,
+        7,
+        ImageFit::Contain,
+    ));
     // cover + rounded corners (clipped overflow + rounded mask)
     let mut covered = image_node(3, 10.0, 210.0, 180.0, 80.0, 7, ImageFit::Cover);
     covered.corner_radius = [16.0; 4];
@@ -965,7 +1048,10 @@ fn image_scene_matches_golden() {
     if golden_update_requested() {
         std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
         std::fs::write(&path, &png).expect("write golden");
-        eprintln!("image_scene_matches_golden: wrote baseline to {}", path.display());
+        eprintln!(
+            "image_scene_matches_golden: wrote baseline to {}",
+            path.display()
+        );
         return;
     }
     assert!(
@@ -1090,19 +1176,4 @@ fn adjust_crop_tile_scene_matches_golden() {
     );
     let expected = std::fs::read(&path).expect("read golden");
     assert_image_close(&png, &expected, 2, 0.01);
-}
-
-#[test]
-fn a_resident_texture_serves_any_target_it_covers_and_samples_down_cleanly() {
-    use super::resident_texture_serves;
-    // The exact target always serves, mipmapped or not.
-    assert!(resident_texture_serves((256, 128), false, (256, 128)));
-    assert!(resident_texture_serves((256, 128), true, (256, 128)));
-    // Zooming out: a larger MIPMAPPED texture serves the smaller footprint.
-    assert!(resident_texture_serves((512, 256), true, (128, 64)));
-    // …but a larger plain one would alias, so it is replaced.
-    assert!(!resident_texture_serves((512, 256), false, (128, 64)));
-    // Zooming in past the resident resolution needs a sharper upload.
-    assert!(!resident_texture_serves((128, 64), true, (256, 128)));
-    assert!(!resident_texture_serves((256, 64), true, (256, 128)));
 }

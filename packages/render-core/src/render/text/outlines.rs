@@ -42,11 +42,19 @@ pub fn text_outlines(cached: &mut CachedText, text: &TextData, v_offset: f32) ->
     let mut out = Vec::new();
 
     for run in positioned_runs(cached, text, v_offset) {
-        let Some(span) = text.paragraphs[run.paragraph].spans.get(run.span) else { continue };
+        let Some(span) = text.paragraphs[run.paragraph].spans.get(run.span) else {
+            continue;
+        };
         let (paragraph, span_index) = (run.paragraph as u32, run.span as u32);
         push(&mut out, paragraph, span_index, 0, glyph_outlines(&run));
         for path in native_decorations(&run, span) {
-            push(&mut out, paragraph, span_index, span.decoration_color, Some(path));
+            push(
+                &mut out,
+                paragraph,
+                span_index,
+                span.decoration_color,
+                Some(path),
+            );
         }
     }
 
@@ -54,22 +62,54 @@ pub fn text_outlines(cached: &mut CachedText, text: &TextData, v_offset: f32) ->
         let Some(prefix) = prefix else { continue };
         let top = v_offset + cached.block_offsets.get(index).copied().unwrap_or(0.0);
         let mut runs = Vec::new();
-        visit_runs(&mut prefix.paragraph, (prefix.x, top + prefix.y), &[], index, &mut runs);
+        visit_runs(
+            &mut prefix.paragraph,
+            (prefix.x, top + prefix.y),
+            &[],
+            index,
+            &mut runs,
+        );
         for run in &runs {
             push(&mut out, index as u32, 0, 0, glyph_outlines(run));
         }
     }
 
     for overlay in &cached.decoration_overlays {
-        let Some(span) = text.paragraphs.get(overlay.paragraph).and_then(|p| p.spans.get(overlay.span)) else {
+        let Some(span) = text
+            .paragraphs
+            .get(overlay.paragraph)
+            .and_then(|p| p.spans.get(overlay.span))
+        else {
             continue;
         };
-        let x = cached.x_origins.get(overlay.paragraph).copied().unwrap_or(0.0);
-        let top = v_offset + cached.block_offsets.get(overlay.paragraph).copied().unwrap_or(0.0);
+        let x = cached
+            .x_origins
+            .get(overlay.paragraph)
+            .copied()
+            .unwrap_or(0.0);
+        let top = v_offset
+            + cached
+                .block_offsets
+                .get(overlay.paragraph)
+                .copied()
+                .unwrap_or(0.0);
         let y = top + overlay.baseline_y + overlay.offset + overlay.thickness / 2.0;
         // Paint draws the overlay as a solid band whatever the style.
-        let path = stroked_line(x + overlay.x0, x + overlay.x1, y, overlay.thickness, 0, span.font_size);
-        push(&mut out, overlay.paragraph as u32, overlay.span as u32, span.decoration_color, path);
+        let path = stroked_line(
+            x + overlay.x0,
+            x + overlay.x1,
+            y,
+            overlay.thickness,
+            0,
+            span.font_size,
+        );
+        push(
+            &mut out,
+            overlay.paragraph as u32,
+            overlay.span as u32,
+            span.decoration_color,
+            path,
+        );
     }
     out
 }
@@ -105,7 +145,12 @@ pub fn encode_text_outlines(outlines: &[TextOutline], revision: u32) -> Vec<u8> 
 
 fn push(out: &mut Vec<TextOutline>, paragraph: u32, span: u32, rgba: u32, path: Option<Path>) {
     if let Some(path) = path.filter(|path| !path.is_empty()) {
-        out.push(TextOutline { paragraph, span, rgba, path });
+        out.push(TextOutline {
+            paragraph,
+            span,
+            rgba,
+            path,
+        });
     }
 }
 
@@ -129,22 +174,51 @@ fn native_decorations(run: &PositionedRun, span: &TextSpan) -> Vec<Path> {
     if !(underline || strike) {
         return Vec::new();
     }
-    let Some((x0, x1)) = run_extent(run) else { return Vec::new() };
+    let Some((x0, x1)) = run_extent(run) else {
+        return Vec::new();
+    };
     let (_, metrics) = run.font.metrics();
     let size = run.font.size();
     let multiplier = decoration_thickness_multiplier(span);
     let baseline = run.origin.1;
     let mut paths = Vec::new();
     if underline {
-        let thickness = metrics.underline_thickness().filter(|t| *t > 0.0).unwrap_or(size / 14.0) * multiplier;
-        let position = metrics.underline_position().filter(|p| *p > 0.0).unwrap_or(thickness);
-        paths.extend(stroked_line(x0, x1, baseline + position, thickness, span.decoration_style, size));
+        let thickness = metrics
+            .underline_thickness()
+            .filter(|t| *t > 0.0)
+            .unwrap_or(size / 14.0)
+            * multiplier;
+        let position = metrics
+            .underline_position()
+            .filter(|p| *p > 0.0)
+            .unwrap_or(thickness);
+        paths.extend(stroked_line(
+            x0,
+            x1,
+            baseline + position,
+            thickness,
+            span.decoration_style,
+            size,
+        ));
     }
     if strike {
-        let thickness = metrics.strikeout_thickness().filter(|t| *t > 0.0).unwrap_or(size / 14.0) * multiplier;
+        let thickness = metrics
+            .strikeout_thickness()
+            .filter(|t| *t > 0.0)
+            .unwrap_or(size / 14.0)
+            * multiplier;
         // Metrics are y-down: the strikeout sits above the baseline (negative).
-        let position = metrics.strikeout_position().unwrap_or(metrics.x_height / -2.0);
-        paths.extend(stroked_line(x0, x1, baseline + position, thickness, span.decoration_style, size));
+        let position = metrics
+            .strikeout_position()
+            .unwrap_or(metrics.x_height / -2.0);
+        paths.extend(stroked_line(
+            x0,
+            x1,
+            baseline + position,
+            thickness,
+            span.decoration_style,
+            size,
+        ));
     }
     paths
 }
@@ -155,7 +229,8 @@ fn run_extent(run: &PositionedRun) -> Option<(f32, f32)> {
     let first = run.positions.first()?.0;
     let last = run.positions.last()?.0;
     let mut width = [0.0];
-    run.font.get_widths(&run.glyphs[run.glyphs.len() - 1..], &mut width);
+    run.font
+        .get_widths(&run.glyphs[run.glyphs.len() - 1..], &mut width);
     Some((run.origin.0 + first, run.origin.0 + last + width[0]))
 }
 
@@ -163,7 +238,14 @@ fn run_extent(run: &PositionedRun) -> Option<(f32, f32)> {
 /// span's decoration style (0 solid, 1 wavy, 2 dotted, 3 dashed), as a fill —
 /// SkParagraph's own geometry (`Decorations.cpp`): a dash or dot pattern scaled by
 /// `font_size / 14`, a wave of quarter-length `thickness`.
-fn stroked_line(x0: f32, x1: f32, y: f32, thickness: f32, style: u8, font_size: f32) -> Option<Path> {
+fn stroked_line(
+    x0: f32,
+    x1: f32,
+    y: f32,
+    thickness: f32,
+    style: u8,
+    font_size: f32,
+) -> Option<Path> {
     if !(x0.is_finite() && x1.is_finite() && y.is_finite() && thickness.is_finite())
         || x1 <= x0
         || thickness <= 0.0
@@ -180,7 +262,11 @@ fn stroked_line(x0: f32, x1: f32, y: f32, thickness: f32, style: u8, font_size: 
         3 => scale * 6.0,
         _ => f32::INFINITY,
     };
-    let style = if (x1 - x0) / period > MAX_DECORATION_PERIODS as f32 { 0 } else { style };
+    let style = if (x1 - x0) / period > MAX_DECORATION_PERIODS as f32 {
+        0
+    } else {
+        style
+    };
     let mut line = PathBuilder::new();
     line.move_to((x0, y));
     if style == 1 {
@@ -230,7 +316,11 @@ mod tests {
         // A 0.01 px font under a 10 000 px line: millions of dashes or waves.
         for style in [1, 2, 3] {
             let path = stroked_line(0.0, 10_000.0, 0.0, 0.001, style, 0.01).expect("a line");
-            assert!(path.count_points() <= 8, "style {style}: {} points", path.count_points());
+            assert!(
+                path.count_points() <= 8,
+                "style {style}: {} points",
+                path.count_points()
+            );
         }
         // At an ordinary size the pattern is kept.
         let dashed = stroked_line(0.0, 200.0, 0.0, 2.0, 3, 28.0).expect("a line");

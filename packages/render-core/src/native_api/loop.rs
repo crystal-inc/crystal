@@ -142,7 +142,9 @@ impl PendingPresentations {
         generation: Option<super::PresentedFrameCallback>,
     ) -> Option<super::PresentedFrameCallback> {
         let demand = self.demand.take();
-        let Some(pending) = self.pending.take() else { return generation; };
+        let Some(pending) = self.pending.take() else {
+            return generation;
+        };
         let frame_id = self.next_frame_id;
         let composition = FrameComposition {
             demand,
@@ -151,7 +153,9 @@ impl PendingPresentations {
         let mut receipt = DrawableReceipt(Some(pending));
         Some(Box::new(move |time| {
             if time.is_finite() && time > 0. {
-                if let Some(generation) = generation { generation(time); }
+                if let Some(generation) = generation {
+                    generation(time);
+                }
                 if frame_id <= MAX_SAFE_FRAME_ID {
                     receipt.displayed(frame_id, time * 1000., composition);
                 }
@@ -173,7 +177,9 @@ struct DrawableReceipt(Option<PendingPresentation>);
 
 impl DrawableReceipt {
     fn displayed(&mut self, frame_id: u64, presented_at_ms: f64, composition: FrameComposition) {
-        let Some(pending) = self.0.take() else { return; };
+        let Some(pending) = self.0.take() else {
+            return;
+        };
         let _ = pending.reply.send(FrameCommitReply {
             status: pending.status,
             outcome: FrameCommitOutcome::Presented,
@@ -196,7 +202,8 @@ impl Drop for DrawableReceipt {
     fn drop(&mut self) {
         if let Some(pending) = self.0.take() {
             let _ = pending.reply.send(FrameCommitReply::terminal(
-                pending.status, FrameCommitOutcome::Unsupported,
+                pending.status,
+                FrameCommitOutcome::Unsupported,
             ));
         }
     }
@@ -884,7 +891,9 @@ fn drive_frame_cycle(
     // Scene readiness requires a Full frame. The profiler also needs to know
     // when a Partial drawable was actually shown during a gesture.
     let full = frame_type == FrameType::Full;
-    let generation = presentation.filter(|_| full).map(PresentationTracker::completion);
+    let generation = presentation
+        .filter(|_| full)
+        .map(PresentationTracker::completion);
     let mut observer = generation;
     if let Some(pending) = presentations.as_deref_mut() {
         observer = pending.observe_display(observer);
@@ -1058,7 +1067,9 @@ pub(crate) fn run_thread(
             autonomous_frame(
                 demand,
                 |demand| {
-                    pacing.as_ref().map_or(FrameAdmission::Ready(demand), |p| p.admission(demand))
+                    pacing
+                        .as_ref()
+                        .map_or(FrameAdmission::Ready(demand), |p| p.admission(demand))
                 },
                 resource_active,
                 render_drive,
@@ -1418,7 +1429,18 @@ pub(crate) fn render_until_full(
     };
     matches!(
         drain_until_full(
-            target, ctx, state, budget_ms, 240, 1_000.0, clock, recorder, gpu, None, None, None,
+            target,
+            ctx,
+            state,
+            budget_ms,
+            240,
+            1_000.0,
+            clock,
+            recorder,
+            gpu,
+            None,
+            None,
+            None,
             &control,
             #[cfg(debug_assertions)]
             None,
@@ -1681,6 +1703,11 @@ fn handle(
             pattern,
         } => state.set_background(bg_color, dot_color, pattern as u8),
         Msg::SetChrome { buf } => state.set_chrome(&buf),
+        Msg::SetMemoryPressure { under_pressure } => {
+            state.set_memory_pressure(under_pressure);
+            // A frame sheds what the lower budget no longer holds.
+            true
+        }
         Msg::SetModifier { id, tx, ty } => state.set_modifier(id, tx, ty),
         Msg::SetModifierBox {
             id,
@@ -1723,7 +1750,14 @@ fn handle(
             present.snapshot().pack(&mut present_buf);
             let (history, display_buf) = present.display_blocks();
             let bands = present.render_band_bytes();
-            let mut out = Vec::with_capacity(buf.len() + gpu_buf.len() + history.len() + bands.len() + display_buf.len() + present_buf.len());
+            let mut out = Vec::with_capacity(
+                buf.len()
+                    + gpu_buf.len()
+                    + history.len()
+                    + bands.len()
+                    + display_buf.len()
+                    + present_buf.len(),
+            );
             out.extend_from_slice(&buf);
             out.extend_from_slice(&gpu_buf);
             out.extend_from_slice(&history);
@@ -1789,7 +1823,11 @@ fn handle(
             let _ = accepted.send(id);
             false
         }
-        Msg::ExportSelection { request, accepted, outcome } => {
+        Msg::ExportSelection {
+            request,
+            accepted,
+            outcome,
+        } => {
             let id = state.begin_selection_export(request);
             export_replies.insert(id, outcome);
             let _ = accepted.send(id);
@@ -2022,11 +2060,20 @@ mod owed_work_tests {
             FrameDemand::Clock,
             FrameDemand::Continuation,
         ] {
-            assert!(!warmup_may_run(Some(demand), false, false, true), "{demand:?}");
+            assert!(
+                !warmup_may_run(Some(demand), false, false, true),
+                "{demand:?}"
+            );
         }
-        assert!(!warmup_may_run(None, true, false, true), "an export is stepping");
+        assert!(
+            !warmup_may_run(None, true, false, true),
+            "an export is stepping"
+        );
         assert!(!warmup_may_run(None, false, true, true), "a read is parked");
-        assert!(!warmup_may_run(None, false, false, false), "the canvas is hidden");
+        assert!(
+            !warmup_may_run(None, false, false, false),
+            "the canvas is hidden"
+        );
         assert!(warmup_may_run(None, false, false, true));
     }
 
@@ -2074,7 +2121,9 @@ mod owed_work_tests {
         let (noop_tx, _noop_rx) = mpsc::sync_channel(1);
         presentations.accept(noop_tx, 0, Some(&context(9)), false);
         presentations.demand = Some(FrameDemand::Fresh);
-        presentations.observe_display(None).expect("ticket observer")(0.5);
+        presentations
+            .observe_display(None)
+            .expect("ticket observer")(0.5);
         let presented = reply_rx.recv().unwrap().presented.expect("presented");
         assert_eq!(presented.input_seq, 7);
         assert_eq!(presented.contained_input_seq, 9);
@@ -2093,8 +2142,12 @@ mod owed_work_tests {
 
     #[test]
     fn a_full_frame_settles_owed_work() {
-        let owed = OwedWork { dirty: true, fresh: true, ..IDLE }
-            .after(PresentAttempt::Presented(FrameType::Full));
+        let owed = OwedWork {
+            dirty: true,
+            fresh: true,
+            ..IDLE
+        }
+        .after(PresentAttempt::Presented(FrameType::Full));
         assert_eq!(owed, IDLE);
     }
 
@@ -2102,9 +2155,15 @@ mod owed_work_tests {
     /// a tile slice) must still reach the display.
     #[test]
     fn an_unshown_frame_is_owed_again() {
-        for attempt in [PresentAttempt::MissingDrawable, PresentAttempt::SubmitFailed] {
+        for attempt in [
+            PresentAttempt::MissingDrawable,
+            PresentAttempt::SubmitFailed,
+        ] {
             let owed = IDLE.after(attempt);
-            assert!(owed.dirty && owed.retry_after_missing_drawable, "{attempt:?}");
+            assert!(
+                owed.dirty && owed.retry_after_missing_drawable,
+                "{attempt:?}"
+            );
         }
     }
 }
@@ -2165,7 +2224,10 @@ mod trace_tests {
             self.submit
         }
 
-        fn end_frame_observed(&mut self, callback: super::super::PresentedFrameCallback) -> FramePresentOutcome {
+        fn end_frame_observed(
+            &mut self,
+            callback: super::super::PresentedFrameCallback,
+        ) -> FramePresentOutcome {
             if self.submit == FramePresentOutcome::Presented {
                 self.display = Some(callback);
             }
@@ -2289,7 +2351,10 @@ mod trace_tests {
             PresentAttempt::Presented(FrameType::Full),
         );
 
-        assert!(matches!(reply_rx.try_recv(), Err(mpsc::TryRecvError::Empty)), "submission alone cannot confirm display");
+        assert!(
+            matches!(reply_rx.try_recv(), Err(mpsc::TryRecvError::Empty)),
+            "submission alone cannot confirm display"
+        );
         target.display.take().expect("drawable observer")(12.5);
         let displayed = reply_rx
             .recv()
@@ -2393,7 +2458,9 @@ mod trace_tests {
         visual_context.input_seq = Some(7);
         let (reply_tx, reply_rx) = mpsc::sync_channel(1);
         presentations.accept(reply_tx, 3, Some(&visual_context), true);
-        presentations.observe_display(None).expect("ticket observer")(0.020);
+        presentations
+            .observe_display(None)
+            .expect("ticket observer")(0.020);
 
         let reply = reply_rx.recv().expect("present reply");
         assert_eq!(reply.outcome, FrameCommitOutcome::Presented);
@@ -2419,7 +2486,10 @@ mod trace_tests {
         assert!(matches!(a.try_recv(), Err(mpsc::TryRecvError::Empty)));
         display_a(1.);
         let first = a.recv().unwrap().presented.unwrap();
-        assert_eq!((first.input_seq, first.frame_id, first.presented_at_ms), (11, 1, 1000.));
+        assert_eq!(
+            (first.input_seq, first.frame_id, first.presented_at_ms),
+            (11, 1, 1000.)
+        );
     }
 
     #[test]
@@ -2432,11 +2502,20 @@ mod trace_tests {
         let (tx, noop) = mpsc::sync_channel(1);
         pending.accept(tx, 0, None, false);
         assert_eq!(noop.recv().unwrap().outcome, FrameCommitOutcome::Unpainted);
-        assert!(matches!(original.try_recv(), Err(mpsc::TryRecvError::Empty)));
+        assert!(matches!(
+            original.try_recv(),
+            Err(mpsc::TryRecvError::Empty)
+        ));
         let (tx, untracked) = mpsc::sync_channel(1);
         pending.accept(tx, 0, None, true);
-        assert_eq!(original.recv().unwrap().outcome, FrameCommitOutcome::Superseded);
-        assert_eq!(untracked.recv().unwrap().outcome, FrameCommitOutcome::Unsupported);
+        assert_eq!(
+            original.recv().unwrap().outcome,
+            FrameCommitOutcome::Superseded
+        );
+        assert_eq!(
+            untracked.recv().unwrap().outcome,
+            FrameCommitOutcome::Unsupported
+        );
     }
 
     #[test]
@@ -2455,7 +2534,9 @@ mod trace_tests {
 
         let (success_tx, success_rx) = mpsc::sync_channel(1);
         presentations.accept(success_tx, 0, Some(&visual_context), true);
-        presentations.observe_display(None).expect("ticket observer")(0.020);
+        presentations
+            .observe_display(None)
+            .expect("ticket observer")(0.020);
         assert_eq!(
             success_rx
                 .recv()

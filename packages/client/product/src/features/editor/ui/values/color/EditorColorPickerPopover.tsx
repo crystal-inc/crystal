@@ -21,8 +21,11 @@ import {
 } from '@/features/editor/core/eyedropper/sampledColorSource';
 import { startColorSampling } from '@/features/editor/core/eyedropper/startColorSampling';
 import { pickFilesWithFeedback } from '@/shared/pickFilesWithFeedback';
+import { ImageConversionError } from '@/shared/images/convertImage';
+import { notifyFailure } from '@/shared/notifyFailure';
 import { registerColorSamplingShortcutScope } from '@/features/editor/core/eyedropper/colorSamplingShortcutScope';
 import { isApplePlatform } from '@/shared/utils/keyboard';
+import { imagePickerFilter } from '@/shared/images/imageFileExtensions';
 
 export const EDITOR_COLOR_PICKER_SURFACE = {
   width: PROPERTIES_PANEL_DEFAULT_WIDTH,
@@ -153,15 +156,17 @@ export function EditorColorPickerPopover({
         const files = await pickFilesWithFeedback({
           selection: 'single',
           filters: [
-            {
-              label: 'Images',
-              extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif'],
-              mediaTypes: ['image/*'],
-            },
+            imagePickerFilter(),
           ],
         });
         if (!files) return null;
-        return stageImagePaint(doc, await files[0].toFile());
+        try {
+          return await stageImagePaint(doc, await files[0].toFile());
+        } catch (error) {
+          if (!(error instanceof ImageConversionError)) throw error;
+          notifyFailure(error, 'Could not add this image.');
+          return null;
+        }
       }}
       documentColors={capabilities.documentColors ? documentColors : []}
       advanced={

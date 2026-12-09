@@ -1,9 +1,9 @@
 //! Fill foregrounds share the shape paint/image owners. Complex paints retain
 //! parallel SkParagraphs beside canonical layout, just like the stroke pass.
 //! Preparation is pre-pass only; tile paint replays these already shaped handles.
-use super::{CachedText, fractional::FractionalParagraph};
+use super::{fractional::FractionalParagraph, CachedText};
 use crate::render::{
-    images::{ImageDraw, ImageProvider, draw_image},
+    images::{draw_image, ImageDraw, ImageProvider},
     paints::{apply_user_blend, skia_paint},
 };
 use crate::scene::{
@@ -15,8 +15,8 @@ use crate::text::{
     fonts::FontStore,
 };
 use skia_safe::{
-    Paint, Picture, PictureRecorder, Rect, TileMode,
     textlayout::{Paragraph, TextStyle},
+    Paint, Picture, PictureRecorder, Rect, TileMode,
 };
 
 pub(super) fn paragraph_has_complex_fills(paragraph: &crate::text::doc::TextParagraph) -> bool {
@@ -116,6 +116,7 @@ fn foreground(fill: Option<&Fill>, images: &dyn ImageProvider, w: f32, h: f32) -
             draw_image(
                 canvas,
                 ImageDraw {
+                    detail: None,
                     eff: &eff,
                     image: images.image(image.asset_id),
                     image_ref: image,

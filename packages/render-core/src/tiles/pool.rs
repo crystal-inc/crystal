@@ -114,11 +114,14 @@ impl<T> TexturePool<T> {
         if !self.contains(tile) {
             self.reclaim_slot();
         }
-        self.textures.entry(tile).or_default().get_or_insert_with(|| {
-            let texture = make();
-            self.resident_textures += 1;
-            texture
-        })
+        self.textures
+            .entry(tile)
+            .or_default()
+            .get_or_insert_with(|| {
+                let texture = make();
+                self.resident_textures += 1;
+                texture
+            })
     }
 
     /// Whether this tile has a drawable result, including known transparency.
@@ -234,7 +237,12 @@ impl<T> TexturePool<T> {
     /// made room via [`reclaim_slot`]. Pairs with the recycle path so a reused
     /// surface re-enters the map under its new tile key.
     pub fn insert_directly(&mut self, tile: Tile, surface: T) {
-        if self.textures.insert(tile, Some(surface)).flatten().is_none() {
+        if self
+            .textures
+            .insert(tile, Some(surface))
+            .flatten()
+            .is_none()
+        {
             self.resident_textures += 1;
         }
     }

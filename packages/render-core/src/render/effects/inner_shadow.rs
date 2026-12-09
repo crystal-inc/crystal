@@ -235,7 +235,8 @@ mod analytic_rect_tests {
             let mut surface = surfaces::raster_n32_premul((W, H)).unwrap();
             surface.canvas().clear(Color::TRANSPARENT);
             surface.canvas().translate((32.0, 32.0));
-            let effect = Effect { program: None,
+            let effect = Effect {
+                program: None,
                 kind: EffectKind::InnerShadow,
                 visible: true,
                 blend_mode: BlendMode::Normal,
@@ -268,7 +269,8 @@ mod analytic_rect_tests {
     fn rounded_inner_shadow_respects_geometric_and_morphology_boundaries() {
         let mut surface = surfaces::raster_n32_premul((W, H)).unwrap();
         let source = crate::render::geometry::rounded_rect_path(140.0, 110.0, [12.5; 4], 0.0);
-        let effect = Effect { program: None,
+        let effect = Effect {
+            program: None,
             kind: EffectKind::InnerShadow,
             visible: true,
             blend_mode: BlendMode::Normal,
@@ -322,7 +324,8 @@ mod analytic_rect_tests {
     #[test]
     fn rounded_inner_shadow_uses_the_contours_actual_local_origin() {
         let source = crate::render::geometry::rounded_rect_path(140.0, 110.0, [12.5; 4], 0.0);
-        let effect = Effect { program: None,
+        let effect = Effect {
+            program: None,
             kind: EffectKind::InnerShadow,
             visible: true,
             blend_mode: BlendMode::Multiply,
@@ -462,7 +465,8 @@ mod analytic_rect_tests {
 
     #[test]
     fn zero_spread_unblurred_unshifted_inner_shadow_is_a_noop_for_every_silhouette() {
-        let effect = Effect { program: None,
+        let effect = Effect {
+            program: None,
             kind: EffectKind::InnerShadow,
             blend_mode: BlendMode::Normal,
             visible: true,
@@ -518,7 +522,8 @@ mod analytic_rect_tests {
 
     #[test]
     fn analytic_rect_zero_blur_without_offset_is_a_noop_at_fractional_placement() {
-        let effect = Effect { program: None,
+        let effect = Effect {
+            program: None,
             kind: EffectKind::InnerShadow,
             blend_mode: BlendMode::Normal,
             visible: true,
@@ -568,7 +573,8 @@ mod analytic_rect_tests {
 
     #[test]
     fn analytic_rect_preserves_pixel_coverage_for_fractional_unblurred_offsets() {
-        let effect = Effect { program: None,
+        let effect = Effect {
+            program: None,
             kind: EffectKind::InnerShadow,
             blend_mode: BlendMode::Normal,
             visible: true,
@@ -598,7 +604,8 @@ mod analytic_rect_tests {
             (16.0, (12.0, -9.0), 0x66, 1.0),
             (32.0, (-18.0, 15.0), 0xE0, 0.4),
         ] {
-            let effect = Effect { program: None,
+            let effect = Effect {
+                program: None,
                 kind: EffectKind::InnerShadow,
                 blend_mode: BlendMode::Normal,
                 visible: true,
@@ -627,7 +634,8 @@ mod analytic_rect_tests {
 
     #[test]
     fn analytic_rect_matches_the_filter_chain_under_canvas_transforms() {
-        let effect = Effect { program: None,
+        let effect = Effect {
+            program: None,
             kind: EffectKind::InnerShadow,
             blend_mode: BlendMode::Normal,
             visible: true,
@@ -677,7 +685,8 @@ mod analytic_rect_tests {
 
     #[test]
     fn zero_spread_complement_matches_filter_chain_for_non_rect_silhouettes() {
-        let effect = Effect { program: None,
+        let effect = Effect {
+            program: None,
             kind: EffectKind::InnerShadow,
             blend_mode: BlendMode::Normal,
             visible: true,

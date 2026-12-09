@@ -91,6 +91,7 @@ pub(super) fn draw_shape_fills(
             draw_image_fill(
                 canvas,
                 ImageDraw {
+                    detail: Some(images),
                     eff,
                     image: images.image(image.asset_id),
                     image_ref: image,

@@ -249,14 +249,26 @@ async function runOnThisThread<Input, Output, Part>(
 
 let shared: BackgroundTaskRunner | null = null;
 
+/**
+ * Whether a run goes to the shared worker: only from the editor's own thread,
+ * where `Worker` exists. A caller already on a worker (a detached render) has
+ * no editor's thread to keep free, so its runs stay where they are.
+ */
+function offloads(): boolean {
+  return (
+    typeof Worker !== 'undefined' &&
+    typeof (globalThis as { WorkerGlobalScope?: unknown }).WorkerGlobalScope ===
+      'undefined'
+  );
+}
+
 /** Run `task` in the shared background worker (see the lifetime contract above). */
 export function runBackgroundTask<Input, Output, Part = never>(
   task: BackgroundTask<Input, Output, Part>,
   input: Input,
   options: BackgroundRunOptions<Part> = {},
 ): Promise<Output> {
-  if (typeof Worker === 'undefined')
-    return runOnThisThread(task, input, options);
+  if (!offloads()) return runOnThisThread(task, input, options);
   shared ??= createBackgroundTaskRunner({ start: startBackgroundWorker });
   return shared.run(task, input, options);
 }
@@ -266,7 +278,7 @@ export function runBackgroundTask<Input, Output, Part = never>(
  * capture or file read takes a while), so loading it does not delay the run.
  */
 export function prepareBackgroundTasks(): void {
-  if (typeof Worker === 'undefined') return;
+  if (!offloads()) return;
   shared ??= createBackgroundTaskRunner({ start: startBackgroundWorker });
   shared.prepare();
 }

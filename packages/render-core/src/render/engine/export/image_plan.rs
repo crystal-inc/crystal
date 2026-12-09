@@ -60,8 +60,10 @@ impl ExportImagePlan {
     pub(super) fn new(view: Option<(&Matrix, (i32, i32))>, paint_scale: f32) -> Self {
         let view = view.and_then(|(base, device)| {
             let inverse = base.invert()?;
-            let (rect, _) =
-                inverse.map_rect(Rect::from_wh(device.0.max(0) as f32, device.1.max(0) as f32));
+            let (rect, _) = inverse.map_rect(Rect::from_wh(
+                device.0.max(0) as f32,
+                device.1.max(0) as f32,
+            ));
             rect.is_finite().then_some(rect)
         });
         Self {
@@ -81,13 +83,18 @@ impl ExportImagePlan {
         modifiers: &Modifiers,
         node: &EffectiveOccurrenceResourceNode<'_>,
     ) {
-        if self.root_parent.is_none_or(|(root, _)| root != node.root_id) {
+        if self
+            .root_parent
+            .is_none_or(|(root, _)| root != node.root_id)
+        {
             let parent = pool
                 .parent_world_affine(node.root_id, modifiers)
                 .unwrap_or(Affine::IDENTITY);
             self.root_parent = Some((node.root_id, parent));
         }
-        let parent = self.root_parent.map_or(Affine::IDENTITY, |(_, parent)| parent);
+        let parent = self
+            .root_parent
+            .map_or(Affine::IDENTITY, |(_, parent)| parent);
         let world = parent.concat(&node.world);
         let local = node.occurrence.resources.local(node.source_id, modifiers);
         let edge = |x: f32, y: f32| {
@@ -106,9 +113,9 @@ impl ExportImagePlan {
                 support[1] + x.1.abs() + y.1.abs(),
             ]
         };
-        let reach = pool.get(node.source_id).and_then(|shape| {
-            node.occurrence.resources.paint_reach(pool, shape)
-        });
+        let reach = pool
+            .get(node.source_id)
+            .and_then(|shape| node.occurrence.resources.paint_reach(pool, shape));
         let measured = reach.is_some();
         let (body, subtree) = reach.map_or(([0.0; 4], [0.0; 4]), |reach| {
             (reach.body(), reach.subtree())
@@ -159,12 +166,15 @@ impl ExportImagePlan {
         if !occurrence.in_view {
             return false;
         }
-        let draw = self.assets.entry(image.asset_id).or_insert_with(|| AssetDraw {
-            footprint: (0.0, 0.0),
-            // Read once per asset: every later occurrence reuses it.
-            native: native(),
-            node: occurrence.node,
-        });
+        let draw = self
+            .assets
+            .entry(image.asset_id)
+            .or_insert_with(|| AssetDraw {
+                footprint: (0.0, 0.0),
+                // Read once per asset: every later occurrence reuses it.
+                native: native(),
+                node: occurrence.node,
+            });
         let footprint = match draw.native {
             Some(native) => crate::render::images::image_source_device_footprint(
                 image,
@@ -203,7 +213,10 @@ mod tests {
         let base = Matrix::translate((-100.0, -50.0)) * Matrix::scale((0.5, 0.5));
         let plan = ExportImagePlan::new(Some((&base, (720, 450))), 0.5);
         let view = plan.view.expect("invertible base");
-        assert_eq!((view.left, view.top, view.right, view.bottom), (200.0, 100.0, 1640.0, 1000.0));
+        assert_eq!(
+            (view.left, view.top, view.right, view.bottom),
+            (200.0, 100.0, 1640.0, 1000.0)
+        );
     }
 
     #[test]

@@ -27,7 +27,9 @@ fn step_clock() -> StepClock {
 }
 
 fn rgba(w: u32, h: u32, seed: u8) -> Vec<u8> {
-    (0..w * h).flat_map(|i| [seed, (i % 251) as u8, 255 - seed, 255]).collect()
+    (0..w * h)
+        .flat_map(|i| [seed, (i % 251) as u8, 255 - seed, 255])
+        .collect()
 }
 
 fn image_page() -> RenderState {
@@ -88,14 +90,23 @@ fn uploads_and_an_unaffordable_tile_alternate_instead_of_stacking() {
     state.render(16., &step_clock());
     let uploading = crate::metrics::frame_metrics();
     assert!(uploading.image_uploads > 0, "the frame uploads");
-    assert_eq!(uploading.tiles_painted, 0, "and does not force a tile on top");
+    assert_eq!(
+        uploading.tiles_painted, 0,
+        "and does not force a tile on top"
+    );
     assert!(uploading.tiles_pending_remaining > 0);
 
     state.render(16., &step_clock());
     let painting = crate::metrics::frame_metrics();
-    assert_eq!(painting.image_uploads, 0, "the next frame belongs to the owed tiles");
+    assert_eq!(
+        painting.image_uploads, 0,
+        "the next frame belongs to the owed tiles"
+    );
     assert!(painting.tiles_painted > 0, "and paints one item of them");
-    assert!(painting.tiles_painted <= 4, "only the forced item: no other fits");
+    assert!(
+        painting.tiles_painted <= 4,
+        "only the forced item: no other fits"
+    );
 
     // Both kinds of work still finish.
     for _ in 0..200 {

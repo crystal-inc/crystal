@@ -279,7 +279,8 @@ pub(super) fn count_phantom_pixels(
         // ADAPTIVE BLEED (P1): mirror production's two-phase bucket + padded
         // relevant set (see `paint_one_tile`) — the probe must re-bake through
         // the SAME path or a bucket difference would read as a phantom.
-        let bucket = super::compose::tile_bleed_bucket(pool, &relevant, viewport.factor(), modifiers);
+        let bucket =
+            super::compose::tile_bleed_bucket(pool, &relevant, viewport.factor(), modifiers);
         if bucket > 0 {
             let mut padded = tile_baked_world_rect(tile, viewport.factor());
             let pad_world = bucket as f32 / viewport.factor();

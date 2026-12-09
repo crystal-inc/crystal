@@ -37,9 +37,9 @@ use reader::{f32_at, u16_at, u32_at};
 use upsert::parse_upsert;
 
 use crate::delta::generated_layout_v2::{
-    DELTA_MAGIC_LE, DELTA_V2_VERSION, HEADER_FLAG_BULK, HEADER_SIZE, OP_REMOVE, OP_REORDER,
-    OP_UPSERT, OP_POSITION, POSITION_RECORD_SIZE, POSITION_OFFSET_ID, POSITION_OFFSET_X,
-    POSITION_OFFSET_Y, RECORD_TAG_V2_SIZE, REMOVE_SIZE,
+    DELTA_MAGIC_LE, DELTA_V2_VERSION, HEADER_FLAG_BULK, HEADER_SIZE, OP_POSITION, OP_REMOVE,
+    OP_REORDER, OP_UPSERT, POSITION_OFFSET_ID, POSITION_OFFSET_X, POSITION_OFFSET_Y,
+    POSITION_RECORD_SIZE, RECORD_TAG_V2_SIZE, REMOVE_SIZE,
 };
 use crate::scene::shape::NodeChange;
 use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
@@ -186,7 +186,8 @@ pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta,
                     return Err(DeltaError::ParentCycle);
                 }
                 pool.acknowledge_text_upsert(
-                    shape.id, matches!(shape.kind, crate::scene::shape::Kind::Text),
+                    shape.id,
+                    matches!(shape.kind, crate::scene::shape::Kind::Text),
                 );
                 if pool.get(shape.id) != Some(&shape) {
                     if !applied.bulk {
@@ -236,7 +237,8 @@ pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta,
                     id,
                     f32_at(buf, body_off + POSITION_OFFSET_X),
                     f32_at(buf, body_off + POSITION_OFFSET_Y),
-                ) == Some(true) {
+                ) == Some(true)
+                {
                     applied.upserted.push(id);
                     applied.note(id, NodeChange::PLACEMENT);
                 }

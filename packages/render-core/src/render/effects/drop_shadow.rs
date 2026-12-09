@@ -7,8 +7,7 @@ use crate::render::strokes::stroke_outline;
 use crate::scene::paint_data::PointsData;
 
 use skia_safe::{
-    image_filters, BlurStyle, Canvas, MaskFilter, Paint, PaintStyle, Path, PathOp,
-    RRect, Rect,
+    image_filters, BlurStyle, Canvas, MaskFilter, Paint, PaintStyle, Path, PathOp, RRect, Rect,
 };
 
 use crate::render::geometry::{
@@ -146,11 +145,11 @@ fn shadow_geometry(shape: &Shape, eff: &EffectiveLocal, spread: f32) -> Option<S
         // Same construction as the stroke pass's clip/erase routes, but as
         // path ops so the result is a fillable silhouette: a doubled-width
         // band intersected with (inside) / subtracted by (outside) the body.
-        StrokePosition::Inside => {
-            stroke_fill_path(&base, 2.0 * ring_width, shape.points.as_ref())?.op(&base, PathOp::Intersect)?
-        }
+        StrokePosition::Inside => stroke_fill_path(&base, 2.0 * ring_width, shape.points.as_ref())?
+            .op(&base, PathOp::Intersect)?,
         StrokePosition::Outside => {
-            stroke_fill_path(&base, 2.0 * ring_width, shape.points.as_ref())?.op(&base, PathOp::Difference)?
+            stroke_fill_path(&base, 2.0 * ring_width, shape.points.as_ref())?
+                .op(&base, PathOp::Difference)?
         }
     };
     Some(ShadowGeometry::Geometric(ring))

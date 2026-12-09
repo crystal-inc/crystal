@@ -48,20 +48,35 @@ fn budgeted_text_batches_group_visible_tiles_including_their_instance_text() {
         state.pool.upsert(node);
     }
     state.pool.upsert(Shape {
-        id: 30, parent: ROOT_PARENT, kind: Kind::Frame,
-        x: 8192., w: 100., h: 50., ..Default::default()
+        id: 30,
+        parent: ROOT_PARENT,
+        kind: Kind::Frame,
+        x: 8192.,
+        w: 100.,
+        h: 50.,
+        ..Default::default()
     });
     let mut caption = source.get(1).unwrap().clone();
     caption.id = 31;
     caption.parent = 30;
     state.pool.upsert(caption);
     state.pool.upsert(Shape {
-        id: 32, parent: ROOT_PARENT, kind: Kind::Instance,
-        w: 100., h: 50., instance_variant: Some(30), ..Default::default()
+        id: 32,
+        parent: ROOT_PARENT,
+        kind: Kind::Instance,
+        w: 100.,
+        h: 50.,
+        instance_variant: Some(30),
+        ..Default::default()
     });
     tiles::reindex_grid(&mut state);
     state.render(16., &InstantClock::new());
-    let ordered = &state.resource_needs.text_candidates.as_ref().unwrap().ordered;
+    let ordered = &state
+        .resource_needs
+        .text_candidates
+        .as_ref()
+        .unwrap()
+        .ordered;
     let first_ring: std::collections::HashSet<_> = ordered[..13].iter().copied().collect();
     assert_eq!(first_ring, (2..=24).step_by(2).chain([31]).collect());
     assert_eq!(ordered.len(), 25);

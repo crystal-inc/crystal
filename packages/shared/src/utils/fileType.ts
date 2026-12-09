@@ -17,11 +17,15 @@ const IMAGE_MIME_BY_EXTENSION: Readonly<Record<string, string>> = {
   avif: 'image/avif',
   bmp: 'image/bmp',
   gif: 'image/gif',
+  heic: 'image/heic',
+  heif: 'image/heif',
   ico: 'image/x-icon',
   jpeg: 'image/jpeg',
   jpg: 'image/jpeg',
   png: 'image/png',
   svg: SVG_MIME,
+  tif: 'image/tiff',
+  tiff: 'image/tiff',
   webp: 'image/webp',
 };
 

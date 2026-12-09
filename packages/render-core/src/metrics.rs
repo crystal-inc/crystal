@@ -90,6 +90,9 @@ pub struct FrameMetrics {
     /// freezing one frame for seconds. Distinct from `image_decodes` — a
     /// re-upload after eviction / a zoom-band crossing uploads WITHOUT decoding.
     pub image_uploads: u32,
+    /// Bytes those uploads copied to the GPU, mip chains included; the
+    /// per-frame budget is `MAX_IMAGE_UPLOAD_BYTES_PER_FRAME`.
+    pub image_upload_bytes: u64,
     /// Visible tiles with NO cached texture at this frame's schedule time — the
     /// content the user SEES blank until the frame paints it (dev-tools). A
     /// non-zero value on a frame that wakes after a long idle gap is the
@@ -436,6 +439,7 @@ thread_local! {
         reindex_active: 0,
         image_decodes: 0,
         image_uploads: 0,
+        image_upload_bytes: 0,
         blank_visible_tiles: 0,
         blit_stretch_milli: 0,
         tiles_blitted: 0,
@@ -722,8 +726,11 @@ pub fn bump_image_decodes() {
 
 /// Add one GPU-texture (re)upload to `image_uploads` (8e.2 Lever 3 — bumped per
 /// ACTUAL upload, the per-frame budget gates on this).
-pub fn bump_image_uploads() {
-    with_metrics(|m| m.image_uploads = m.image_uploads.saturating_add(1));
+pub fn bump_image_uploads(bytes: u64) {
+    with_metrics(|m| {
+        m.image_uploads = m.image_uploads.saturating_add(1);
+        m.image_upload_bytes = m.image_upload_bytes.saturating_add(bytes);
+    });
 }
 
 /// The image (re)uploads counted so far this frame (8e.2 Lever 3 budget gate).

@@ -494,6 +494,14 @@ as `.crystal` text, so it runs unchanged wherever it runs.
   (`SceneRasterizerV1.exportFile`: PNG or JPG at the requested scale, or a
   vector PDF), framed at that scale and refused rather than shrunk when it does
   not fit.
+- **Images in at the size the session takes.** `collectSceneImages` never
+  leaves an image out for its size or format: one over the session's side
+  (`CANDIDATE_RENDER_LIMITS.maxDimension`), its share of the session's pixels
+  (`maxPixels`, shared evenly by pixel count) or of the input bytes, or a GIF,
+  is converted in the background to fit (`convertImage` with an `ImageFit`).
+  A tiled use of a smaller image gets a tile scale that keeps its period
+  (`keepTilePeriods`). Only an unreadable image, or one past the resource
+  count, is reported missing.
 
 ## MCP tools the editor runs itself
 
@@ -891,7 +899,8 @@ its frames while they work. `shared/background` owns the mechanism:
   ONE shared worker, started on first use and stopped 30 s after its last run,
   at once when its last pending run is cancelled, or when it crashes (every
   pending run then rejects with `BackgroundWorkerCrashed`). Without `Worker`
-  (tests) the task runs on the calling thread. The worker starts like the page
+  (tests), or when the caller is itself on a worker (the macOS detached render
+  worker), the task runs on the calling thread. The worker starts like the page
   preview worker: a module URL on web, a Blob in the app. It sets its own id
   generator, so ids it mints never repeat the editor's.
 - An RPC call can take its answer undecoded (`callForRawResponseBody`, wired

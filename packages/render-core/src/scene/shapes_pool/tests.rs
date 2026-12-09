@@ -1243,7 +1243,12 @@ fn cycle_guard_walks_no_ancestors_for_a_parent_first_load_or_an_unchanged_link()
 #[test]
 fn paint_stamps_follow_body_inputs_only_and_never_repeat() {
     let mut pool = ShapesPool::new();
-    let base = Shape { id: 1, w: 10., h: 10., ..Shape::default() };
+    let base = Shape {
+        id: 1,
+        w: 10.,
+        h: 10.,
+        ..Shape::default()
+    };
     pool.upsert(base.clone());
     let inserted = pool.paint_stamp(1);
     assert!(inserted > 0);
@@ -1253,7 +1258,11 @@ fn paint_stamps_follow_body_inputs_only_and_never_repeat() {
     moved.parent = 7;
     pool.upsert(moved.clone());
     assert_eq!(pool.update_position(1, 9., 9.), Some(true));
-    assert_eq!(pool.paint_stamp(1), inserted, "placement, scope and hierarchy keep the body");
+    assert_eq!(
+        pool.paint_stamp(1),
+        inserted,
+        "placement, scope and hierarchy keep the body"
+    );
     let mut resized = moved;
     resized.w = 11.;
     pool.upsert(resized);
@@ -1262,5 +1271,8 @@ fn paint_stamps_follow_body_inputs_only_and_never_repeat() {
     pool.remove(1);
     assert_eq!(pool.paint_stamp(1), 0);
     pool.upsert(base);
-    assert!(pool.paint_stamp(1) > resized_stamp, "a reinserted id is a new body");
+    assert!(
+        pool.paint_stamp(1) > resized_stamp,
+        "a reinserted id is a new body"
+    );
 }

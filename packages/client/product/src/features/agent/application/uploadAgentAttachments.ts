@@ -8,10 +8,19 @@ import {
   type CompleteAgentAttachmentUploadInput,
   type PrepareAgentAttachmentUploadInput,
 } from '@repo/api-contracts';
-import { sha256Async } from '@repo/shared';
+import { SVG_MIME, isImageMime, sha256Async } from '@repo/shared';
 import type { RequestAuthorization } from '@/features/auth/authSession';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 import { uploadStagedBytes } from '@/features/uploads/uploadStagedBytes';
+import {
+  ImageConversionError,
+  convertImage,
+  type ConvertedImage,
+} from '@/shared/images/convertImage';
+import {
+  CHAT_IMAGE_FORMATS,
+  DOCUMENT_IMAGE_FIT,
+} from '@/shared/images/imageConversionRules';
 
 export type AgentAttachmentGateway = Readonly<{
   prepareAttachmentUpload(
@@ -77,6 +86,61 @@ export function attachmentMediaType(
   return BY_EXTENSION[extension] ?? null;
 }
 
+/** A raster image (not SVG, which travels as text): by its kind or declared type. */
+function isRasterImageAttachment(
+  attachment: AiAttachmentRef,
+  declaredType: string | undefined,
+): boolean {
+  if (declaredType === SVG_MIME || /\.svg$/i.test(attachment.name))
+    return false;
+  return attachment.kind === 'image' || isImageMime(declaredType);
+}
+
+const CHAT_IMAGE_EXTENSION: Readonly<Record<'image/png' | 'image/jpeg', string>> =
+  { 'image/png': 'png', 'image/jpeg': 'jpg' };
+
+/**
+ * An image attachment as the agent contract takes it: a PNG or JPEG within
+ * the upload limit kept as it is, anything else converted (`convertImage`),
+ * scaled down until it fits that limit, and renamed to match.
+ */
+async function prepareImageAttachment(
+  file: File,
+  name: string,
+  signal: AbortSignal | undefined,
+): Promise<{
+  bytes: Uint8Array<ArrayBuffer>;
+  mediaType: AgentAttachmentMediaType;
+  name: string;
+}> {
+  let image: ConvertedImage;
+  try {
+    image = await convertImage(file, {
+      keep: CHAT_IMAGE_FORMATS,
+      fit: { ...DOCUMENT_IMAGE_FIT, maxBytes: AGENT_ATTACHMENT_MAX_BYTES },
+      ...(signal ? { signal } : {}),
+    });
+  } catch (cause) {
+    if (cause instanceof ImageConversionError)
+      throw new AttachmentUploadError(
+        cause.kind === 'too-large' ? 'too-large' : 'unsupported',
+        name,
+        { cause },
+      );
+    throw cause;
+  }
+  const { mimeType } = image;
+  if (mimeType !== 'image/png' && mimeType !== 'image/jpeg')
+    throw new AttachmentUploadError('unsupported', name);
+  return {
+    bytes: image.bytes,
+    mediaType: mimeType,
+    name: image.converted
+      ? `${name.replace(/\.[^./\\]*$/, '')}.${CHAT_IMAGE_EXTENSION[mimeType]}`
+      : name,
+  };
+}
+
 export async function uploadAgentAttachments(
   input: Readonly<{
     sessionId: string;
@@ -112,7 +176,12 @@ export async function uploadAgentAttachments(
     }
     if (!attachment.file)
       throw new AttachmentUploadError('unreadable', attachment.name);
-    if ((attachment.file.size ?? 0) > AGENT_ATTACHMENT_MAX_BYTES)
+    // An image over the limit is scaled down to fit it; any other file is
+    // refused before it is read.
+    if (
+      !isRasterImageAttachment(attachment, attachment.file.mediaType) &&
+      (attachment.file.size ?? 0) > AGENT_ATTACHMENT_MAX_BYTES
+    )
       throw new AttachmentUploadError('too-large', attachment.name);
     let file: File;
     try {
@@ -121,21 +190,31 @@ export async function uploadAgentAttachments(
       throw new AttachmentUploadError('unreadable', attachment.name, { cause });
     }
     assertActive();
-    const mediaType = attachmentMediaType(
-      attachment.name,
-      file.type || attachment.file.mediaType,
-    );
-    if (!mediaType)
+    const declaredType = file.type || attachment.file.mediaType;
+    const image = isRasterImageAttachment(attachment, declaredType);
+    const declaredMediaType = image
+      ? null
+      : attachmentMediaType(attachment.name, declaredType);
+    if (!image && !declaredMediaType)
       throw new AttachmentUploadError('unsupported', attachment.name);
     if (file.size === 0)
       throw new AttachmentUploadError('unreadable', attachment.name);
-    if (file.size > AGENT_ATTACHMENT_MAX_BYTES)
+    if (!image && file.size > AGENT_ATTACHMENT_MAX_BYTES)
       throw new AttachmentUploadError('too-large', attachment.name);
-    const bytes = new Uint8Array(await file.arrayBuffer());
+    const prepared = image
+      ? await prepareImageAttachment(file, attachment.name, input.signal)
+      : {
+          bytes: new Uint8Array(await file.arrayBuffer()),
+          mediaType: declaredMediaType!,
+          name: attachment.name,
+        };
+    const { bytes, mediaType } = prepared;
     assertActive();
+    if (bytes.byteLength > AGENT_ATTACHMENT_MAX_BYTES)
+      throw new AttachmentUploadError('too-large', attachment.name);
     const sha256 = await sha256Async(bytes);
     assertActive();
-    const name = attachment.name.slice(0, 255);
+    const name = prepared.name.slice(0, 255);
     const grant = await input.gateway.prepareAttachmentUpload({
       sessionId: input.sessionId,
       name,

@@ -111,7 +111,8 @@ fn fixture_unprepared_with_budget(budget: crate::budget::VramBudget) -> RenderSt
         180.,
         0xffffff60,
     );
-    glass.effects = vec![Effect { program: None,
+    glass.effects = vec![Effect {
+        program: None,
         kind: EffectKind::BackgroundBlur,
         visible: true,
         blend_mode: ShapeBlend::Normal,
@@ -122,7 +123,8 @@ fn fixture_unprepared_with_budget(budget: crate::budget::VramBudget) -> RenderSt
     }];
     state.pool.upsert(glass);
     let mut edge = shape(6, ROOT_PARENT, Kind::Rect, 496., 40., 48., 300., 0x20d080ff);
-    edge.effects = vec![Effect { program: None,
+    edge.effects = vec![Effect {
+        program: None,
         kind: EffectKind::Blur,
         visible: true,
         blend_mode: ShapeBlend::Normal,
@@ -158,7 +160,12 @@ fn fixture_unprepared_with_budget(budget: crate::budget::VramBudget) -> RenderSt
         text: "Ordered tile text".into(),
         font_size: 26.,
         font_weight: 400,
-        fills: vec![crate::scene::paint_data::Fill { visible: true, opacity: 1.0, blend_mode: crate::scene::paint_data::BlendMode::Normal, paint: crate::scene::paint_data::Paint::Solid { rgba: 0x101018ff } }],
+        fills: vec![crate::scene::paint_data::Fill {
+            visible: true,
+            opacity: 1.0,
+            blend_mode: crate::scene::paint_data::BlendMode::Normal,
+            paint: crate::scene::paint_data::Paint::Solid { rgba: 0x101018ff },
+        }],
         letter_spacing: 0.,
         letter_spacing_unit: Default::default(),
         line_height: 0.,
@@ -309,7 +316,11 @@ fn camera_and_modifier_continuity_preserves_pixels_and_avoids_churn() {
             // The pan keeps the same ordered consumers and root visibility.
             // Completed discovery stays current, including under pressure.
             assert!(state.resource_needs.complete);
-            assert!(state.resource_needs.images.iter().any(|need| need.asset == 77));
+            assert!(state
+                .resource_needs
+                .images
+                .iter()
+                .any(|need| need.asset == 77));
             assert!(state.assets.get(&77).unwrap().gpu_texture.is_some());
             assert_eq!(state.last_eviction.images, 0);
             assert_eq!(crate::metrics::frame_metrics().image_uploads, 0);
@@ -564,14 +575,20 @@ fn newly_discovered_current_asset_is_protected() {
     assert!(state.assets.get(&78).unwrap().gpu_texture.is_some());
     // Visible assets are stamped before the upload deadline, even when the
     // frame has no upload budget.
-    assert_eq!(state.assets.get(&78).unwrap().last_used, state.frame_counter);
+    assert_eq!(
+        state.assets.get(&78).unwrap().last_used,
+        state.frame_counter
+    );
     assert_eq!(crate::metrics::frame_metrics().image_uploads, 0);
 
     // Keep pressure pinned. Once both users leave the interest region, the
     // same resident texture must become eligible for eviction.
     state.set_viewport(-6000., 0., 1., 512., 512., 1.);
     state.render(0., &InstantClock::new());
-    assert!(!state.resource_needs.current_image_assets().any(|id| id == 78));
+    assert!(!state
+        .resource_needs
+        .current_image_assets()
+        .any(|id| id == 78));
     assert!(state.assets.get(&78).unwrap().gpu_texture.is_none());
     drop(pressure);
 }
@@ -613,18 +630,26 @@ fn a_malformed_image_settles_on_its_placeholder() {
     state.register_asset(77, vec![1, 2, 3, 4]);
     for _ in 0..24 {
         state.render(1000., &InstantClock::new());
-        assert!(state.raster_prep.wait_idle(std::time::Duration::from_secs(5)));
+        assert!(state
+            .raster_prep
+            .wait_idle(std::time::Duration::from_secs(5)));
     }
     for _ in 0..8 {
-        assert_eq!(state.render(1000., &InstantClock::new()), crate::render::FrameType::Full);
-        assert!(state.raster_prep.wait_idle(std::time::Duration::from_secs(5)));
+        assert_eq!(
+            state.render(1000., &InstantClock::new()),
+            crate::render::FrameType::Full
+        );
+        assert!(state
+            .raster_prep
+            .wait_idle(std::time::Duration::from_secs(5)));
     }
 }
 
 #[test]
 fn a_prepared_raster_the_upload_budget_defers_is_kept_for_the_next_frame() {
     use super::raster::{ensure_asset_uploaded, UploadOutcome};
-    let (mut ctx, _) = crate::platform::metal::offscreen_pair(64, 64).expect("actual Metal required");
+    let (mut ctx, _) =
+        crate::platform::metal::offscreen_pair(64, 64).expect("actual Metal required");
     let mut surface = skia_safe::surfaces::raster_n32_premul((512, 512)).expect("surface");
     surface.canvas().clear(Color::from_rgb(30, 160, 90));
     let png = surface
@@ -633,7 +658,9 @@ fn a_prepared_raster_the_upload_budget_defers_is_kept_for_the_next_frame() {
         .expect("png")
         .as_bytes()
         .to_vec();
-    let registration = std::sync::Arc::new(super::resources::pinned_assets::AssetRegistration::encoded(png));
+    let registration = std::sync::Arc::new(
+        super::resources::pinned_assets::AssetRegistration::encoded(png),
+    );
     let mut entry = super::assets::AssetEntry::new(registration, None);
     let mut prep = super::raster_prep::RasterPrep::new();
     let mut footprint = crate::render::images::AssetFootprint::new();

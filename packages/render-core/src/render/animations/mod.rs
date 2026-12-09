@@ -123,6 +123,6 @@ impl crate::render::RenderState {
 }
 
 #[cfg(test)]
-mod tests;
-#[cfg(test)]
 mod follow_tests;
+#[cfg(test)]
+mod tests;

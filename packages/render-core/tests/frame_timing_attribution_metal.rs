@@ -63,7 +63,16 @@ impl Clock for InstantClock {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn core_bytes(id: u32, parent: u32, kind: u8, x: f32, y: f32, w: f32, h: f32, mask: u16) -> Vec<u8> {
+fn core_bytes(
+    id: u32,
+    parent: u32,
+    kind: u8,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    mask: u16,
+) -> Vec<u8> {
     let mut core = vec![0u8; UPSERT_CORE_SIZE];
     core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
     core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&parent.to_le_bytes());
@@ -116,7 +125,11 @@ fn grid_scene() -> Vec<u8> {
             let id = 1 + r * COLS + c;
             let x = c as f32 * 50.0 + 4.0;
             let y = r as f32 * 50.0 + 4.0;
-            let rgba = if (r + c) % 2 == 0 { 0x3366CCFF } else { 0xCC6633FF };
+            let rgba = if (r + c) % 2 == 0 {
+                0x3366CCFF
+            } else {
+                0xCC6633FF
+            };
             write_upsert(
                 &mut buf,
                 &core_bytes(id, 0, KIND_RECT, x, y, 40.0, 40.0, SECTION_BIT_FILLS),
@@ -137,8 +150,12 @@ fn make_metal() -> Option<(gpu::DirectContext, skia_safe::Surface)> {
         )
     };
     let mut ctx = gpu::direct_contexts::make_metal(&backend, None)?;
-    let image_info =
-        ImageInfo::new((SURFACE, SURFACE), ColorType::RGBA8888, AlphaType::Premul, None);
+    let image_info = ImageInfo::new(
+        (SURFACE, SURFACE),
+        ColorType::RGBA8888,
+        AlphaType::Premul,
+        None,
+    );
     let surface = gpu::surfaces::render_target(
         &mut ctx,
         Budgeted::Yes,
@@ -194,7 +211,9 @@ fn per_pass_timers_account_for_the_frame() {
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
     render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&grid_scene());
-    let clock = InstantClock { start: Instant::now() };
+    let clock = InstantClock {
+        start: Instant::now(),
+    };
     state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
     for _ in 0..6 {
         state.render(100_000.0, &clock);

@@ -147,15 +147,20 @@ impl TextLayoutWorkingBytesCursor {
                 for fill in &span.fills {
                     use crate::scene::paint_data::Paint;
                     let stops = match &fill.paint {
-                        Paint::Linear { stops, .. } | Paint::Radial { stops, .. }
-                        | Paint::Angular { stops, .. } | Paint::Diamond { stops, .. } => stops.len(),
+                        Paint::Linear { stops, .. }
+                        | Paint::Radial { stops, .. }
+                        | Paint::Angular { stops, .. }
+                        | Paint::Diamond { stops, .. } => stops.len(),
                         // Program knobs are not counted yet; a later P3 task
                         // accounts for them with the program store.
                         Paint::Program { .. } => 0,
                         _ => 0,
                     };
-                    input = input.checked_add(std::mem::size_of::<crate::scene::paint_data::Fill>())?
-                        .checked_add(stops.checked_mul(std::mem::size_of::<crate::scene::paint_data::GradientStop>())?)?;
+                    input = input
+                        .checked_add(std::mem::size_of::<crate::scene::paint_data::Fill>())?
+                        .checked_add(stops.checked_mul(std::mem::size_of::<
+                            crate::scene::paint_data::GradientStop,
+                        >())?)?;
                 }
                 let fractional_candidate = paragraph
                     .spans
@@ -168,13 +173,21 @@ impl TextLayoutWorkingBytesCursor {
                     } else {
                         0
                     };
-                self.paragraph_input = self.paragraph_input.checked_add(input.checked_mul(per_byte)?)?;
+                self.paragraph_input = self
+                    .paragraph_input
+                    .checked_add(input.checked_mul(per_byte)?)?;
                 self.fill_layers = self.fill_layers.max(span.fills.len());
-                self.complex_fills |= span.fills.len() > 1 || span.fills.iter().any(|fill| !matches!(fill.paint, crate::scene::paint_data::Paint::Solid { .. }));
+                self.complex_fills |= span.fills.len() > 1
+                    || span.fills.iter().any(|fill| {
+                        !matches!(fill.paint, crate::scene::paint_data::Paint::Solid { .. })
+                    });
                 use crate::scene::paint_data::TextDecoration as Deco;
-                let native_decoration = matches!(span.decoration, Deco::Strike | Deco::UnderlineStrike)
-                    || (span.decoration == Deco::Underline && span.decoration_offset == 0.);
-                if native_decoration && span.decoration_color == 0 { self.decoration_masks = self.decoration_masks.checked_add(1)?; }
+                let native_decoration =
+                    matches!(span.decoration, Deco::Strike | Deco::UnderlineStrike)
+                        || (span.decoration == Deco::Underline && span.decoration_offset == 0.);
+                if native_decoration && span.decoration_color == 0 {
+                    self.decoration_masks = self.decoration_masks.checked_add(1)?;
+                }
                 self.bytes = self.bytes.checked_add(
                     input
                         .checked_mul(per_byte)?
@@ -187,11 +200,19 @@ impl TextLayoutWorkingBytesCursor {
             }
             if self.complex_fills {
                 let extra_passes = self.fill_layers.checked_add(self.decoration_masks)?;
-                self.bytes = self.bytes.checked_add(self.per_paragraph.checked_add(self.paragraph_input)?.checked_mul(extra_passes)?)?;
+                self.bytes = self.bytes.checked_add(
+                    self.per_paragraph
+                        .checked_add(self.paragraph_input)?
+                        .checked_mul(extra_passes)?,
+                )?;
                 if !matches!(paragraph.list_style, ListStyle::None) {
                     let marker_input = text.paragraphs.len().checked_div(1000)?.checked_add(16)?;
-                    let marker_bytes = OPAQUE_PARAGRAPH_WORKING_BYTES.checked_add(marker_input.checked_mul(TEXT_INPUT_WORKING_BYTES_PER_BYTE)?)?;
-                    self.bytes = self.bytes.checked_add(marker_bytes.checked_mul(self.fill_layers)?)?;
+                    let marker_bytes = OPAQUE_PARAGRAPH_WORKING_BYTES.checked_add(
+                        marker_input.checked_mul(TEXT_INPUT_WORKING_BYTES_PER_BYTE)?,
+                    )?;
+                    self.bytes = self
+                        .bytes
+                        .checked_add(marker_bytes.checked_mul(self.fill_layers)?)?;
                 }
             }
             self.paragraph_input = 0;
@@ -252,17 +273,16 @@ pub fn layout_text(
     // count (so a truncated heading's stroke ends with the glyphs, not beyond).
     if let Some(stroke) = stroke {
         if stroke.width > 0.0 {
-            cached.stroke_paragraphs = Some(build_stroke_paragraphs(
-                fonts,
-                text,
-                &mut cached,
-                stroke,
-            ));
+            cached.stroke_paragraphs =
+                Some(build_stroke_paragraphs(fonts, text, &mut cached, stroke));
             cached.stroke_position = stroke.position;
         }
     }
 
-    cached.fill_paint_simple = !text.paragraphs.iter().any(super::fills::paragraph_has_complex_fills);
+    cached.fill_paint_simple = !text
+        .paragraphs
+        .iter()
+        .any(super::fills::paragraph_has_complex_fills);
     cached
 }
 
@@ -287,7 +307,9 @@ fn build_stroke_paragraphs(
     } else {
         stroke.width * 2.0
     };
-    let transform = move |base: &TextStyle, _: &crate::text::doc::TextSpan| stroke_text_style(base, stroke.color, stroke_w);
+    let transform = move |base: &TextStyle, _: &crate::text::doc::TextSpan| {
+        stroke_text_style(base, stroke.color, stroke_w)
+    };
     let mut out = Vec::with_capacity(cached.paragraphs.len());
     for (slot, fill_para) in cached.paragraphs.iter().enumerate() {
         let Some(src) = text.paragraphs.get(slot) else {
@@ -299,7 +321,11 @@ fn build_stroke_paragraphs(
         // Replay the fill's final constraint so a truncation cap cannot bypass
         // its authored balance/pretty policy or run a second width search.
         let mut paragraph = super::style::build_paint_paragraph(
-            fonts, src, fill_para, matches!(text.truncation, TextTruncation::Ending), &transform,
+            fonts,
+            src,
+            fill_para,
+            matches!(text.truncation, TextTruncation::Ending),
+            &transform,
         );
         let fractional = cached.fractional_paragraphs[slot]
             .as_ref()

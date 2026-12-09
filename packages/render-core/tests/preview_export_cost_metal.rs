@@ -59,12 +59,36 @@ enum SceneSource {
 }
 
 const SCENES: &[SceneFixture] = &[
-    SceneFixture { name: "light", category: "light", source: SceneSource::Committed("mixed-1k") },
-    SceneFixture { name: "text-heavy", category: "text", source: SceneSource::Committed("text-5k") },
-    SceneFixture { name: "nested", category: "deep/nested", source: SceneSource::Committed("real-file") },
-    SceneFixture { name: "wide-flat", category: "wide/flat", source: SceneSource::Committed("flat-100k") },
-    SceneFixture { name: "effects-heavy", category: "effects", source: SceneSource::Committed("heavy-mixed") },
-    SceneFixture { name: "real-image", category: "encoded-image", source: SceneSource::RealImage },
+    SceneFixture {
+        name: "light",
+        category: "light",
+        source: SceneSource::Committed("mixed-1k"),
+    },
+    SceneFixture {
+        name: "text-heavy",
+        category: "text",
+        source: SceneSource::Committed("text-5k"),
+    },
+    SceneFixture {
+        name: "nested",
+        category: "deep/nested",
+        source: SceneSource::Committed("real-file"),
+    },
+    SceneFixture {
+        name: "wide-flat",
+        category: "wide/flat",
+        source: SceneSource::Committed("flat-100k"),
+    },
+    SceneFixture {
+        name: "effects-heavy",
+        category: "effects",
+        source: SceneSource::Committed("heavy-mixed"),
+    },
+    SceneFixture {
+        name: "real-image",
+        category: "encoded-image",
+        source: SceneSource::RealImage,
+    },
 ];
 
 #[derive(Default)]
@@ -222,7 +246,12 @@ fn measure(scene: SceneFixture, bytes: &[u8], validate_image: bool) -> Option<Sa
 fn assert_visible_image(encoded: &[u8]) {
     let image = Image::from_encoded(Data::new_copy(encoded)).expect("decode real-image preview");
     assert_eq!((image.width(), image.height()), (SURFACE_W, SURFACE_H));
-    let info = ImageInfo::new((SURFACE_W, SURFACE_H), ColorType::RGBA8888, AlphaType::Unpremul, None);
+    let info = ImageInfo::new(
+        (SURFACE_W, SURFACE_H),
+        ColorType::RGBA8888,
+        AlphaType::Unpremul,
+        None,
+    );
     let mut pixels = vec![0u8; EXPORT_TARGET_BYTES];
     assert!(image.read_pixels(
         &info,
@@ -242,7 +271,10 @@ fn assert_visible_image(encoded: &[u8]) {
                 .any(|(actual, expected)| actual.abs_diff(expected) > 12)
         })
         .count();
-    assert!(visibly_different > 100, "registered encoded image was not visibly painted");
+    assert!(
+        visibly_different > 100,
+        "registered encoded image was not visibly painted"
+    );
 }
 
 fn elapsed_ms(duration: Duration) -> f64 {
@@ -261,7 +293,10 @@ fn field(samples: &[Sample], get: impl Fn(&Sample) -> f64) -> Vec<f64> {
 }
 
 fn report(build: &str, label: &str, scene: SceneFixture, samples: &[Sample]) {
-    let yield_values: Vec<f64> = samples.iter().filter_map(|sample| sample.worst_yield_ms).collect();
+    let yield_values: Vec<f64> = samples
+        .iter()
+        .filter_map(|sample| sample.worst_yield_ms)
+        .collect();
     let yield_p95 = if yield_values.is_empty() {
         "-".to_string()
     } else {
@@ -269,7 +304,12 @@ fn report(build: &str, label: &str, scene: SceneFixture, samples: &[Sample]) {
     };
     let max_resource = samples
         .iter()
-        .map(|sample| sample.resource_before.max(sample.resource_active).max(sample.resource_after))
+        .map(|sample| {
+            sample
+                .resource_before
+                .max(sample.resource_active)
+                .max(sample.resource_after)
+        })
         .max()
         .unwrap_or(0);
     let encoded = samples.last().map_or(0, |sample| sample.encoded_bytes);
@@ -306,23 +346,35 @@ fn preview_export_cost_on_a_cold_detached_host() {
     let scene_filter = std::env::var("PREVIEW_EXPORT_BENCH_SCENE").ok();
 
     println!("# profile=release cohort=cold-detached budget_ms={BUDGET_MS:.1} warmups={warmups} samples_per_label={samples_per_label}");
-    println!("# fixture_image_bytes={} target_bytes={EXPORT_TARGET_BYTES}", REAL_IMAGE_BYTES.len());
+    println!(
+        "# fixture_image_bytes={} target_bytes={EXPORT_TARGET_BYTES}",
+        REAL_IMAGE_BYTES.len()
+    );
     println!("build,label,scene,category,samples,host_p50_ms,load_p50_ms,accept_p50_ms,busy_p50_ms,busy_p95_ms,wall_p50_ms,wall_p95_ms,worst_step_p95_ms,worst_yield_p95_ms,steps_p50,peak_resource_bytes,encoded_bytes,target_mib");
 
     for scene in SCENES.iter().copied().filter(|scene| {
-        scene_filter.as_ref().is_none_or(|filter| filter == scene.name)
+        scene_filter
+            .as_ref()
+            .is_none_or(|filter| filter == scene.name)
     }) {
         let Some(bytes) = scene_bytes(scene) else {
             eprintln!("[skip] missing fixture: {}", scene.name);
             continue;
         };
         for warmup in 0..warmups {
-            let Some(_) = measure(scene, &bytes, matches!(scene.source, SceneSource::RealImage) && warmup == 0) else {
+            let Some(_) = measure(
+                scene,
+                &bytes,
+                matches!(scene.source, SceneSource::RealImage) && warmup == 0,
+            ) else {
                 eprintln!("[skip] no system-default Metal device");
                 return;
             };
         }
-        let mut labels = [Vec::with_capacity(samples_per_label), Vec::with_capacity(samples_per_label)];
+        let mut labels = [
+            Vec::with_capacity(samples_per_label),
+            Vec::with_capacity(samples_per_label),
+        ];
         for round in 0..samples_per_label {
             let order = if round % 2 == 0 { [0, 1] } else { [1, 0] };
             for label in order {

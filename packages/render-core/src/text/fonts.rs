@@ -534,7 +534,11 @@ impl FontStore {
         let (_, font_metrics) = font.metrics();
         let (advance, _) = font.measure_str(text, None);
         let glyphs = LabelGlyphs {
-            metrics: LabelMetrics { advance, ascent: font_metrics.ascent, descent: font_metrics.descent },
+            metrics: LabelMetrics {
+                advance,
+                ascent: font_metrics.ascent,
+                descent: font_metrics.descent,
+            },
             blob: skia_safe::TextBlob::from_str(text, font),
         };
         let mut cache = self.label_metrics.borrow_mut();
@@ -599,13 +603,25 @@ mod tests {
         let font = skia_safe::Font::from_typeface(typeface.clone(), 22.0);
         let first = store.label_metrics(&font, "Frame 12", 22.0);
         let (_, direct) = font.metrics();
-        assert_eq!(first.advance, measure_label_width(&typeface, "Frame 12", 22.0));
-        assert_eq!((first.ascent, first.descent), (direct.ascent, direct.descent));
+        assert_eq!(
+            first.advance,
+            measure_label_width(&typeface, "Frame 12", 22.0)
+        );
+        assert_eq!(
+            (first.ascent, first.descent),
+            (direct.ascent, direct.descent)
+        );
         assert_eq!(store.label_metrics(&font, "Frame 12", 22.0), first);
         assert_eq!(store.label_metrics_len(), 1);
         // The glyph run is shaped with the measurement and reused, not rebuilt.
-        let shaped = store.label_glyphs(&font, "Frame 12", 22.0).blob.expect("shaped run");
-        let again = store.label_glyphs(&font, "Frame 12", 22.0).blob.expect("shaped run");
+        let shaped = store
+            .label_glyphs(&font, "Frame 12", 22.0)
+            .blob
+            .expect("shaped run");
+        let again = store
+            .label_glyphs(&font, "Frame 12", 22.0)
+            .blob
+            .expect("shaped run");
         assert_eq!(shaped.unique_id(), again.unique_id());
         assert_eq!(store.label_metrics_len(), 1);
         let larger = skia_safe::Font::from_typeface(typeface, 33.0);
@@ -701,7 +717,12 @@ mod tests {
                     text: text.to_string(),
                     font_size: 40.0,
                     font_weight: 400,
-                    fills: vec![crate::scene::paint_data::Fill { visible: true, opacity: 1.0, blend_mode: crate::scene::paint_data::BlendMode::Normal, paint: crate::scene::paint_data::Paint::Solid { rgba: 0x000000ff } }],
+                    fills: vec![crate::scene::paint_data::Fill {
+                        visible: true,
+                        opacity: 1.0,
+                        blend_mode: crate::scene::paint_data::BlendMode::Normal,
+                        paint: crate::scene::paint_data::Paint::Solid { rgba: 0x000000ff },
+                    }],
                     letter_spacing: 0.0,
                     letter_spacing_unit: Default::default(),
                     line_height: 0.0,

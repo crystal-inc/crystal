@@ -44,9 +44,7 @@ pub use report::{
     PdfExportFailure, PdfTerminalStatus,
 };
 
-pub use font_embed::{
-    reconstruct_sfnt, FontEmbedError, PdfFontEmbedder, SkiaTypefaceEmbedder,
-};
+pub use font_embed::{reconstruct_sfnt, FontEmbedError, PdfFontEmbedder, SkiaTypefaceEmbedder};
 
 /// Shared walk state. `text_layouts` + `report` are the mutable slots (disjoint
 /// fields, so a text node can read its `&mut CachedText` and record a degradation

@@ -1,3 +1,5 @@
+// Written by `scripts/generate-profiler-trace.ts`, not by hand or rustfmt.
+#[rustfmt::skip]
 pub mod generated_schema_v2;
 mod record;
 mod recorder;

@@ -90,7 +90,12 @@ fn statuses_and_outcomes_are_id_addressed_and_consumed_once() {
     let first = queue.pop_queued().expect("first request");
     queue.activate(first.id, ());
     assert_eq!(queue.status(first_id), ExportStatus::Active);
-    queue.terminalize_active(ExportOutcome::Completed(super::RasterExportArtifact { bytes: vec![1, 2, 3], node_geometry: None, effects_omitted: Vec::new(), images_omitted: Vec::new() }));
+    queue.terminalize_active(ExportOutcome::Completed(super::RasterExportArtifact {
+        bytes: vec![1, 2, 3],
+        node_geometry: None,
+        effects_omitted: Vec::new(),
+        images_omitted: Vec::new(),
+    }));
     assert_eq!(queue.status(first_id), ExportStatus::Completed);
 
     let second = queue.pop_queued().expect("second request");
@@ -104,7 +109,12 @@ fn statuses_and_outcomes_are_id_addressed_and_consumed_once() {
     );
     assert_eq!(
         queue.take_outcome(first_id),
-        Some(ExportOutcome::Completed(super::RasterExportArtifact { bytes: vec![1, 2, 3], node_geometry: None, effects_omitted: Vec::new(), images_omitted: Vec::new() })),
+        Some(ExportOutcome::Completed(super::RasterExportArtifact {
+            bytes: vec![1, 2, 3],
+            node_geometry: None,
+            effects_omitted: Vec::new(),
+            images_omitted: Vec::new()
+        })),
     );
     assert_eq!(queue.take_outcome(first_id), None);
     assert_eq!(queue.take_outcome(second_id), None);
@@ -253,7 +263,8 @@ fn export_paint_produces_png_and_jpeg_of_the_right_size() {
     pool.upsert(solid_rect(1, 10.0, 20.0, 40.0, 30.0, 0xFF0000FF));
     let modifiers = Modifiers::new();
 
-    let (ox, oy, w, h) = export_bounds(&pool, &modifiers, &EmptyTextLayoutProvider, 1, true).expect("bounds");
+    let (ox, oy, w, h) =
+        export_bounds(&pool, &modifiers, &EmptyTextLayoutProvider, 1, true).expect("bounds");
     assert_eq!((w, h), (40.0, 30.0));
     let scale = 2.0;
     let (dw, dh) = export_device_size(w, h, scale).expect("device size");
@@ -586,7 +597,8 @@ fn decoded_slice_png_resolves_instances_inline_in_the_region() {
 fn decoded_slice_png_keeps_an_outside_sources_shadow_then_crops_its_exit() {
     let mut pool = ShapesPool::new();
     let mut outside = solid_rect(1, -20.0, 4.0, 10.0, 12.0, 0xFF0000FF);
-    outside.effects = vec![Effect { program: None,
+    outside.effects = vec![Effect {
+        program: None,
         kind: EffectKind::DropShadow,
         visible: true,
         blend_mode: BlendMode::Normal,
@@ -699,7 +711,8 @@ fn region_geometry_rejects_finite_values_that_overflow_the_device_transform() {
 fn effect_island_bakes_the_drop_shadow_into_an_isolated_raster() {
     let mut pool = ShapesPool::new();
     let mut rect = solid_rect(1, 100.0, 100.0, 40.0, 40.0, 0xFF0000FF);
-    rect.effects = vec![Effect { program: None,
+    rect.effects = vec![Effect {
+        program: None,
         kind: EffectKind::DropShadow,
         visible: true,
         blend_mode: BlendMode::Normal,
@@ -847,7 +860,14 @@ fn directional_export_keeps_instance_overflow_inside_a_wide_frame() {
     });
 
     let bounds = |id, contents_only| {
-        compute_node_export_geometry(&pool, &Modifiers::new(), &EmptyTextLayoutProvider, id, 1., contents_only)
+        compute_node_export_geometry(
+            &pool,
+            &Modifiers::new(),
+            &EmptyTextLayoutProvider,
+            id,
+            1.,
+            contents_only,
+        )
     };
     assert_eq!(bounds(1, false), Some((0, 0, 3000, 100)));
     assert_eq!(bounds(4, false), Some((0, 0, 2600, 100)));
@@ -896,12 +916,16 @@ fn directional_export_rotates_instance_overflow_and_its_child_shadow() {
     });
 
     // Local [0, 220] × [0, 100] rotates clockwise about the instance center.
-    let bounds = export_bounds(&pool, &Modifiers::new(), &EmptyTextLayoutProvider, 3, false).unwrap();
+    let bounds =
+        export_bounds(&pool, &Modifiers::new(), &EmptyTextLayoutProvider, 3, false).unwrap();
     for (actual, expected) in [bounds.0, bounds.1, bounds.2, bounds.3]
         .into_iter()
         .zip([200., 300., 100., 220.])
     {
-        assert!((actual - expected).abs() < 0.001, "unexpected bounds {bounds:?}");
+        assert!(
+            (actual - expected).abs() < 0.001,
+            "unexpected bounds {bounds:?}"
+        );
     }
 }
 
@@ -1034,7 +1058,8 @@ fn export_paints_instance_variant_at_scaled_origin_via_inline_base_matrix() {
 
     // Export bounds = the instance's OWN world box (contents-only), never the
     // variant's far-away box.
-    let (ox, oy, w, h) = export_bounds(&pool, &modifiers, &EmptyTextLayoutProvider, 20, true).expect("bounds");
+    let (ox, oy, w, h) =
+        export_bounds(&pool, &modifiers, &EmptyTextLayoutProvider, 20, true).expect("bounds");
     assert_eq!((ox, oy, w, h), (400.0, 250.0, 300.0, 40.0));
     let scale = 2.0;
     let (dw, dh) = export_device_size(w, h, scale).expect("device size");
@@ -1096,7 +1121,8 @@ fn contents_only_false_unions_a_child_drop_shadow_reaching_past_the_frame() {
         y: 40.0,
         w: 20.0,
         h: 20.0,
-        effects: vec![Effect { program: None,
+        effects: vec![Effect {
+            program: None,
             kind: EffectKind::DropShadow,
             visible: true,
             blend_mode: BlendMode::Normal,
@@ -1191,7 +1217,13 @@ fn export_bounds_read_the_retained_shape_after_live_removal() {
     pool.remove(1);
     assert!(pool.get(1).is_none(), "fixture must remove the live shape");
     assert_eq!(
-        export_bounds(&pool.pinned(&pin), &Modifiers::new(), &EmptyTextLayoutProvider, 1, true),
+        export_bounds(
+            &pool.pinned(&pin),
+            &Modifiers::new(),
+            &EmptyTextLayoutProvider,
+            1,
+            true
+        ),
         Some((10.0, 20.0, 40.0, 30.0)),
     );
 }
@@ -1201,10 +1233,19 @@ fn export_text_budget_defaults_on_zero_and_clamps_to_its_ceiling() {
     use super::request::{
         export_text_working_bytes, DEFAULT_EXPORT_TEXT_WORKING_BYTES, MAX_EXPORT_TEXT_WORKING_BYTES,
     };
-    assert_eq!(export_text_working_bytes(0), DEFAULT_EXPORT_TEXT_WORKING_BYTES);
+    assert_eq!(
+        export_text_working_bytes(0),
+        DEFAULT_EXPORT_TEXT_WORKING_BYTES
+    );
     assert_eq!(export_text_working_bytes(1), 1024 * 1024);
-    assert_eq!(export_text_working_bytes(96 * 1024 * 1024), 96 * 1024 * 1024);
-    assert_eq!(export_text_working_bytes(usize::MAX), MAX_EXPORT_TEXT_WORKING_BYTES);
+    assert_eq!(
+        export_text_working_bytes(96 * 1024 * 1024),
+        96 * 1024 * 1024
+    );
+    assert_eq!(
+        export_text_working_bytes(usize::MAX),
+        MAX_EXPORT_TEXT_WORKING_BYTES
+    );
     let registry = PinRegistry::new();
     assert_eq!(
         accepted_node(&registry, 1).text_working_bytes,
@@ -1212,7 +1253,6 @@ fn export_text_budget_defaults_on_zero_and_clamps_to_its_ceiling() {
         "an export that does not ask keeps the default budget",
     );
 }
-
 
 #[test]
 fn selection_export_bounds_validate_roots_and_union_fractional_world_context() {
@@ -1225,10 +1265,16 @@ fn selection_export_bounds_validate_roots_and_union_fractional_world_context() {
     b.parent = 10;
     pool.upsert(b);
     let modifiers = Modifiers::new();
-    let bounds = selection_export_bounds(&pool, &modifiers, &EmptyTextLayoutProvider, &[1, 2], false).unwrap();
+    let bounds =
+        selection_export_bounds(&pool, &modifiers, &EmptyTextLayoutProvider, &[1, 2], false)
+            .unwrap();
     assert_eq!((bounds.0, bounds.1, bounds.2), (100.0, 200.0, 100.0));
     assert!((bounds.3 - 1896.6).abs() < 0.001);
     for ids in [vec![], vec![1, 1], vec![10, 1], vec![999], vec![1; 33]] {
-        assert!(selection_export_bounds(&pool, &modifiers, &EmptyTextLayoutProvider, &ids, false).is_none(), "invalid roots {ids:?}");
+        assert!(
+            selection_export_bounds(&pool, &modifiers, &EmptyTextLayoutProvider, &ids, false)
+                .is_none(),
+            "invalid roots {ids:?}"
+        );
     }
 }

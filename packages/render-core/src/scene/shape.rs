@@ -379,7 +379,10 @@ impl Shape {
         mark(*flip_horizontal != old.flip_horizontal, C::PLACEMENT);
         mark(*w != old.w || *h != old.h, C::PLACEMENT | C::BODY);
         mark(*visible != old.visible, C::VISIBILITY);
-        mark(*opacity != old.opacity || *blend_mode != old.blend_mode, C::SCOPE);
+        mark(
+            *opacity != old.opacity || *blend_mode != old.blend_mode,
+            C::SCOPE,
+        );
         mark(*clip_content != old.clip_content, C::SCOPE);
         mark(
             *corner_radius != old.corner_radius || *corner_smoothing != old.corner_smoothing,
@@ -390,7 +393,10 @@ impl Shape {
             C::BODY,
         );
         mark(
-            *points != old.points || *path != old.path || *radial != old.radial || *image != old.image,
+            *points != old.points
+                || *path != old.path
+                || *radial != old.radial
+                || *image != old.image,
             C::BODY,
         );
         // Effects decide the bleed bucket and whether the node is drawn whole.
@@ -538,7 +544,10 @@ mod tests {
         assert!(original.change_from(&original).is_empty());
         type Edit = fn(&mut Shape);
         let cases: [(Edit, NodeChange); 14] = [
-            (|s| s.fills[1].paint = Paint::Solid { rgba: 0xffaa33ff }, C::BODY),
+            (
+                |s| s.fills[1].paint = Paint::Solid { rgba: 0xffaa33ff },
+                C::BODY,
+            ),
             (|s| s.fills.swap(0, 1), C::BODY),
             (|s| s.strokes.clear(), C::NONE),
             (|s| s.x = 4., C::PLACEMENT),
@@ -560,7 +569,11 @@ mod tests {
         }
         let mut nan = original.clone();
         nan.y = f32::NAN;
-        assert_eq!(nan.change_from(&nan), C::PLACEMENT, "an unequal value is a change");
+        assert_eq!(
+            nan.change_from(&nan),
+            C::PLACEMENT,
+            "an unequal value is a change"
+        );
     }
 
     #[test]

@@ -45,7 +45,8 @@ fn emit_fx(
     )
 }
 fn drop_shadow() -> Effect {
-    Effect { program: None,
+    Effect {
+        program: None,
         kind: EffectKind::DropShadow,
         visible: true,
         blend_mode: BlendMode::Normal,
@@ -57,7 +58,8 @@ fn drop_shadow() -> Effect {
 }
 
 fn effect_of(kind: EffectKind, radius: f32) -> Effect {
-    Effect { program: None,
+    Effect {
+        program: None,
         kind,
         visible: true,
         blend_mode: BlendMode::Normal,

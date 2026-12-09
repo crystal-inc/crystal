@@ -207,7 +207,9 @@ fn forced_cross_pool_eviction_holds_the_line_in_pool_order() {
     let render_one = |state: &mut RenderState, ty: f32| -> f64 {
         // Pan in world units: ty is NEGATIVE to bring a node at +y on-screen.
         state.set_viewport(0.0, ty, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
-        let clock = InstantClock { start: Instant::now() };
+        let clock = InstantClock {
+            start: Instant::now(),
+        };
         state.render(16.0, &clock);
         state.vram_report().resource_bytes as f64
     };
@@ -303,7 +305,9 @@ fn forced_cross_pool_eviction_holds_the_line_in_pool_order() {
     // `image_decodes` this frame (no `from_encoded`).
     let cold_world_y = (cold_id as f32 - 1.0) * 600.0;
     state.set_viewport(0.0, -cold_world_y, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
-    let clock = InstantClock { start: Instant::now() };
+    let clock = InstantClock {
+        start: Instant::now(),
+    };
     state.render(16.0, &clock);
     let decodes_on_reupload = frame_metrics().image_decodes;
 
@@ -321,7 +325,9 @@ fn forced_cross_pool_eviction_holds_the_line_in_pool_order() {
     // is unchanged, the texture stayed resident, so the pixel must read the asset
     // color (not the placeholder gray).
     state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
-    let clock = InstantClock { start: Instant::now() };
+    let clock = InstantClock {
+        start: Instant::now(),
+    };
     state.render(16.0, &clock);
     // Read back a pixel inside image 1's box (world 0..256, 0..256 → device same).
     let px = state.screen_pixel(40, 40);
@@ -457,7 +463,9 @@ fn shadow_heavy_pan_holds_the_vram_line_under_a_small_cap() {
     let render_at = |state: &mut RenderState, ty: f32| {
         // Hold the viewport a few frames so the bake pre-pass (which skips during a
         // continuous zoom/sweep) settles and bakes the newly-visible leaf.
-        let clock = InstantClock { start: Instant::now() };
+        let clock = InstantClock {
+            start: Instant::now(),
+        };
         for _ in 0..4 {
             state.set_viewport(0.0, ty, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
             state.render(1000.0, &clock);
@@ -559,12 +567,21 @@ fn reclaiming_purgeable_scratch_preserves_visible_pixels_and_cached_tiles() {
     assert!(state.apply_deltas(&plain_rects_scene()) >= 0);
     let mut warm = FrameType::Partial;
     for _ in 0..16 {
-        warm = state.render(16.0, &InstantClock { start: Instant::now() });
+        warm = state.render(
+            16.0,
+            &InstantClock {
+                start: Instant::now(),
+            },
+        );
         if warm == FrameType::Full {
             break;
         }
     }
-    assert_eq!(warm, FrameType::Full, "the small scene must converge before pressure");
+    assert_eq!(
+        warm,
+        FrameType::Full,
+        "the small scene must converge before pressure"
+    );
     let before = state.sample_pixels(0, 0, SURFACE, SURFACE);
     assert_eq!(before.len(), (SURFACE * SURFACE * 4) as usize);
     assert!(before.chunks_exact(4).any(|pixel| pixel != &before[..4]));
@@ -575,16 +592,28 @@ fn reclaiming_purgeable_scratch_preserves_visible_pixels_and_cached_tiles() {
     // Hold distinct real budgeted surfaces so Skia cannot reuse the same scratch
     // texture for every allocation. Stay below its unchanged cache backstop.
     let scratch_target = soft_target + 3 * 1024 * 1024;
-    let info = ImageInfo::new((SURFACE, SURFACE), ColorType::RGBA8888, AlphaType::Premul, None);
+    let info = ImageInfo::new(
+        (SURFACE, SURFACE),
+        ColorType::RGBA8888,
+        AlphaType::Premul,
+        None,
+    );
     let mut scratch = Vec::new();
     for _ in 0..64 {
         if ctx.resource_cache_usage().resource_bytes >= scratch_target {
             break;
         }
         let mut surface = gpu::surfaces::render_target(
-            &mut ctx, Budgeted::Yes, &info, None, SurfaceOrigin::TopLeft,
-            None, false, None,
-        ).expect("scratch surface");
+            &mut ctx,
+            Budgeted::Yes,
+            &info,
+            None,
+            SurfaceOrigin::TopLeft,
+            None,
+            false,
+            None,
+        )
+        .expect("scratch surface");
         surface.canvas().clear(Color::MAGENTA);
         scratch.push(surface);
         // Ganesh allocates these deferred targets when their work is flushed.
@@ -597,14 +626,30 @@ fn reclaiming_purgeable_scratch_preserves_visible_pixels_and_cached_tiles() {
     ctx.flush_submit_and_sync_cpu();
     drop(scratch);
     let pressure = state.vram_report();
-    assert!(pressure.resource_bytes > soft_target, "must exercise soft-target pressure");
+    assert!(
+        pressure.resource_bytes > soft_target,
+        "must exercise soft-target pressure"
+    );
     assert!(pressure.resource_bytes < budget.skia_cache_limit_bytes());
-    assert!(pressure.purgeable_bytes > 0, "scratch must actually be reclaimable");
-    assert!(pressure.resource_bytes.saturating_sub(pressure.purgeable_bytes) <= soft_target);
+    assert!(
+        pressure.purgeable_bytes > 0,
+        "scratch must actually be reclaimable"
+    );
+    assert!(
+        pressure
+            .resource_bytes
+            .saturating_sub(pressure.purgeable_bytes)
+            <= soft_target
+    );
 
     state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
     assert_eq!(
-        state.render(16.0, &InstantClock { start: Instant::now() }),
+        state.render(
+            16.0,
+            &InstantClock {
+                start: Instant::now()
+            }
+        ),
         FrameType::Full,
         "reclaiming scratch must not create deferred visible work",
     );
@@ -645,11 +690,20 @@ fn retained_settle_layer_is_attributed_in_vram_report_and_drains() {
     let mut state = RenderState::new(ctx, screen, viewport);
     render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&plain_rects_scene());
-    let clock = InstantClock { start: Instant::now() };
+    let clock = InstantClock {
+        start: Instant::now(),
+    };
 
     // Bake + settle at scale 1 (full budget â Full frames, tiles cached).
     for _ in 0..4 {
-        state.set_viewport(0.0, 0.0, 1.0, RETAIN_SURFACE as f32, RETAIN_SURFACE as f32, 1.0);
+        state.set_viewport(
+            0.0,
+            0.0,
+            1.0,
+            RETAIN_SURFACE as f32,
+            RETAIN_SURFACE as f32,
+            1.0,
+        );
         state.render(1000.0, &clock);
     }
     assert_eq!(
@@ -670,7 +724,14 @@ fn retained_settle_layer_is_attributed_in_vram_report_and_drains() {
     // the settle populates it. The pre-fix version of this assert only stayed
     // >0 through the drain leak (off-screen cover tiles pinning entries).
     for _ in 0..8 {
-        state.set_viewport(0.0, 0.0, 1.9, RETAIN_SURFACE as f32, RETAIN_SURFACE as f32, 1.0);
+        state.set_viewport(
+            0.0,
+            0.0,
+            1.9,
+            RETAIN_SURFACE as f32,
+            RETAIN_SURFACE as f32,
+            1.0,
+        );
         state.render(0.01, &clock);
         let retained_tiles = frame_metrics().retained_tiles as usize;
         assert_eq!(
@@ -686,7 +747,14 @@ fn retained_settle_layer_is_attributed_in_vram_report_and_drains() {
     // Drive bounded extra frames until the visible set re-bakes.
     let mut extra = 0;
     while frame_metrics().retained_tiles > 0 && extra < 64 {
-        state.set_viewport(0.0, 0.0, 1.9, RETAIN_SURFACE as f32, RETAIN_SURFACE as f32, 1.0);
+        state.set_viewport(
+            0.0,
+            0.0,
+            1.9,
+            RETAIN_SURFACE as f32,
+            RETAIN_SURFACE as f32,
+            1.0,
+        );
         state.render(0.01, &clock);
         extra += 1;
     }
@@ -702,7 +770,14 @@ fn retained_settle_layer_is_attributed_in_vram_report_and_drains() {
     // Full-budget frames complete the fresh-scale bake â the coverage-drain
     // empties the layer â the attribution follows it back to zero.
     for _ in 0..32 {
-        state.set_viewport(0.0, 0.0, 1.9, RETAIN_SURFACE as f32, RETAIN_SURFACE as f32, 1.0);
+        state.set_viewport(
+            0.0,
+            0.0,
+            1.9,
+            RETAIN_SURFACE as f32,
+            RETAIN_SURFACE as f32,
+            1.0,
+        );
         state.render(1000.0, &clock);
         if frame_metrics().retained_tiles == 0 {
             break;
@@ -754,13 +829,22 @@ fn retained_prev_is_shed_first_under_vram_pressure() {
         state.register_asset(id, solid_png(c));
     }
     state.apply_deltas(&many_images_scene());
-    let clock = InstantClock { start: Instant::now() };
+    let clock = InstantClock {
+        start: Instant::now(),
+    };
 
     // Pan through the first images at scale 1 â sustained over-target pressure
     // (resident textures + tiles exceed the 19.2 MiB soft target every frame).
     for i in 0..16 {
         let ty = -(i as f32) * 600.0;
-        state.set_viewport(0.0, ty, 1.0, RETAIN_SURFACE as f32, RETAIN_SURFACE as f32, 1.0);
+        state.set_viewport(
+            0.0,
+            ty,
+            1.0,
+            RETAIN_SURFACE as f32,
+            RETAIN_SURFACE as f32,
+            1.0,
+        );
         state.render(16.0, &clock);
     }
 
@@ -771,7 +855,14 @@ fn retained_prev_is_shed_first_under_vram_pressure() {
     let ty = -15.0 * 600.0;
     let mut saw_retained_evict = false;
     for _ in 0..8 {
-        state.set_viewport(0.0, ty, 1.5, RETAIN_SURFACE as f32, RETAIN_SURFACE as f32, 1.0);
+        state.set_viewport(
+            0.0,
+            ty,
+            1.5,
+            RETAIN_SURFACE as f32,
+            RETAIN_SURFACE as f32,
+            1.0,
+        );
         state.render(0.01, &clock);
         if state.last_eviction_report().retained > 0 {
             saw_retained_evict = true;

@@ -6,13 +6,30 @@
 //! Skia and present queue, a persistent device-size screen in the swapchain
 //! format, and a resize that keeps `drawableSize` in lockstep with it.
 
+use render_core::budget::VramBudget;
 use render_core::native_api::{
     HostConfig, OffscreenTarget, RenderDrivePolicy, RenderHost, SpawnError,
 };
 use render_core::platform::metal::{LayerTarget, SendLayer};
 use render_core::render::Viewport;
+
 #[cfg(debug_assertions)]
 use render_core::trace::NativeTraceRuntime;
+
+/// The GPU budget of the main canvas: sized to the device on macOS
+/// (`VramBudget::for_device`), the fixed default elsewhere. Further canvas
+/// outputs keep the fixed default, so opening several never multiplies the
+/// device-sized share.
+pub fn main_canvas_budget() -> Option<VramBudget> {
+    #[cfg(target_os = "macos")]
+    {
+        Some(render_core::platform::metal::device_budget())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        None
+    }
+}
 
 /// Spawn the render thread whose builder wires a `LayerTarget` over `send_layer`.
 /// `initial_drawable` is the initial drawable size in DEVICE pixels; `viewport`
@@ -22,6 +39,7 @@ pub fn spawn_render_host(
     send_layer: SendLayer,
     initial_drawable: (f64, f64),
     viewport: Viewport,
+    budget: Option<VramBudget>,
     #[cfg(debug_assertions)] trace: Option<NativeTraceRuntime>,
 ) -> Result<RenderHost, SpawnError> {
     let dev_w = initial_drawable.0 as i32;
@@ -33,7 +51,7 @@ pub fn spawn_render_host(
     let build = move || LayerTarget::build(send_layer, dev_w, dev_h);
     let config = HostConfig {
         viewport,
-        budget: None,
+        budget,
         frame_budget_ms: 16.0,
         render_drive: RenderDrivePolicy::Autonomous,
     };

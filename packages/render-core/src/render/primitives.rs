@@ -111,7 +111,9 @@ pub(crate) enum DashPiece {
 impl DashPiece {
     fn bounds(&self) -> Rect {
         match *self {
-            DashPiece::Line(a, b) => Rect::new(a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y)),
+            DashPiece::Line(a, b) => {
+                Rect::new(a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y))
+            }
             DashPiece::Corner(a, c, b) => Rect::new(
                 a.x.min(b.x).min(c.x),
                 a.y.min(b.y).min(c.y),
@@ -314,16 +316,30 @@ mod tests {
         let mut out: Vec<(Point, f32, Point, bool, bool)> = Vec::new();
         for piece in rounded_rect_dashes(rect, radii, dash, gap, None) {
             let (start, end, len, arc) = match piece {
-                DashPiece::Line(a, b) => (a, b, ((b.x - a.x).powi(2) + (b.y - a.y).powi(2)).sqrt(), false),
+                DashPiece::Line(a, b) => (
+                    a,
+                    b,
+                    ((b.x - a.x).powi(2) + (b.y - a.y).powi(2)).sqrt(),
+                    false,
+                ),
                 DashPiece::Corner(a, c, b) => (a, b, (c - a).length() + (b - c).length(), false),
-                DashPiece::Arc { oval, start_deg, sweep_deg } => {
+                DashPiece::Arc {
+                    oval,
+                    start_deg,
+                    sweep_deg,
+                } => {
                     let c = oval.center();
                     let r = oval.width() / 2.0;
                     let at = |deg: f32| {
                         let a = deg.to_radians();
                         Point::new(c.x + r * a.cos(), c.y + r * a.sin())
                     };
-                    (at(start_deg), at(start_deg + sweep_deg), r * sweep_deg.to_radians(), true)
+                    (
+                        at(start_deg),
+                        at(start_deg + sweep_deg),
+                        r * sweep_deg.to_radians(),
+                        true,
+                    )
                 }
             };
             match out.last_mut() {
@@ -394,8 +410,16 @@ mod tests {
         match (x, y) {
             (DashPiece::Line(a, b), DashPiece::Line(c, d)) => close(*a, *c) && close(*b, *d),
             (
-                DashPiece::Arc { oval: o1, start_deg: s1, sweep_deg: w1 },
-                DashPiece::Arc { oval: o2, start_deg: s2, sweep_deg: w2 },
+                DashPiece::Arc {
+                    oval: o1,
+                    start_deg: s1,
+                    sweep_deg: w1,
+                },
+                DashPiece::Arc {
+                    oval: o2,
+                    start_deg: s2,
+                    sweep_deg: w2,
+                },
             ) => o1 == o2 && (s1 - s2).abs() < 1e-3 && (w1 - w2).abs() < 1e-3,
             _ => false,
         }
@@ -431,11 +455,17 @@ mod tests {
                 let shown = legs(rounded_rect_dashes(rect, radii, 10.0, 5.0, Some(w)));
                 // Nothing the full layout does not have…
                 for p in &shown {
-                    assert!(full.iter().any(|f| same_piece(f, p)), "{rect:?} {w:?}: extra {p:?}");
+                    assert!(
+                        full.iter().any(|f| same_piece(f, p)),
+                        "{rect:?} {w:?}: extra {p:?}"
+                    );
                 }
                 // …and every dash the window can show.
                 for f in full.iter().filter(|f| touches(f, w)) {
-                    assert!(shown.iter().any(|p| same_piece(f, p)), "{rect:?} {w:?}: missing {f:?}");
+                    assert!(
+                        shown.iter().any(|p| same_piece(f, p)),
+                        "{rect:?} {w:?}: missing {f:?}"
+                    );
                 }
                 assert!(shown.len() <= full.iter().filter(|f| touches(f, w)).count() + 8);
             }

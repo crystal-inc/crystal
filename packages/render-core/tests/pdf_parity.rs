@@ -1463,7 +1463,8 @@ fn scene_effect(effect: Effect) -> Scene {
 }
 
 fn drop_shadow_effect() -> Effect {
-    Effect { program: None,
+    Effect {
+        program: None,
         kind: EffectKind::DropShadow,
         visible: true,
         blend_mode: BlendMode::Normal,
@@ -1475,7 +1476,8 @@ fn drop_shadow_effect() -> Effect {
 }
 
 fn inner_shadow_effect() -> Effect {
-    Effect { program: None,
+    Effect {
+        program: None,
         kind: EffectKind::InnerShadow,
         visible: true,
         blend_mode: BlendMode::Normal,
@@ -1487,7 +1489,8 @@ fn inner_shadow_effect() -> Effect {
 }
 
 fn layer_blur_effect() -> Effect {
-    Effect { program: None,
+    Effect {
+        program: None,
         kind: EffectKind::Blur,
         visible: true,
         blend_mode: BlendMode::Normal,
@@ -1800,7 +1803,8 @@ fn layer_blur_effect_pdf_rasterizes_and_matches_raster() {
 /// the emit records the degradation and does not vector-emit the frost body.
 #[test]
 fn background_blur_node_reports_backdrop_unsupported() {
-    let effect = Effect { program: None,
+    let effect = Effect {
+        program: None,
         kind: EffectKind::BackgroundBlur,
         visible: true,
         blend_mode: BlendMode::Normal,
@@ -2033,7 +2037,12 @@ fn text_scene_and_layout(
         text: s.to_string(),
         font_size: 40.0,
         font_weight: 400,
-        fills: vec![render_core::scene::paint_data::Fill { visible: true, opacity: 1.0, blend_mode: render_core::scene::paint_data::BlendMode::Normal, paint: render_core::scene::paint_data::Paint::Solid { rgba: 0x0000_00ff } }],
+        fills: vec![render_core::scene::paint_data::Fill {
+            visible: true,
+            opacity: 1.0,
+            blend_mode: render_core::scene::paint_data::BlendMode::Normal,
+            paint: render_core::scene::paint_data::Paint::Solid { rgba: 0x0000_00ff },
+        }],
         letter_spacing,
         letter_spacing_unit: LetterSpacingUnit::Px,
         line_height: 0.0,
@@ -2133,7 +2142,12 @@ fn instance_island_projection_uses_override_text_extent() {
                     text: content.to_string(),
                     font_size: 18.0,
                     font_weight: 400,
-                    fills: vec![render_core::scene::paint_data::Fill { visible: true, opacity: 1.0, blend_mode: render_core::scene::paint_data::BlendMode::Normal, paint: render_core::scene::paint_data::Paint::Solid { rgba: 0x000000ff } }],
+                    fills: vec![render_core::scene::paint_data::Fill {
+                        visible: true,
+                        opacity: 1.0,
+                        blend_mode: render_core::scene::paint_data::BlendMode::Normal,
+                        paint: render_core::scene::paint_data::Paint::Solid { rgba: 0x000000ff },
+                    }],
                     letter_spacing: 0.0,
                     letter_spacing_unit: Default::default(),
                     line_height: 0.0,
@@ -2443,7 +2457,11 @@ fn embedded_text_pdf_uses_the_corrected_auto_width_origin() {
 fn embedded_text_pdf_preserves_fractional_authored_line_advance() {
     use render_core::scene::paint_data::LineHeightUnit;
     let (mut scene, mut layout) = text_scene_and_layout(
-        "Test\nTest\nTest\nTest\nTest\nTest", 120.0, 160.0, AutoResize::Fixed, 0.0,
+        "Test\nTest\nTest\nTest\nTest\nTest",
+        120.0,
+        160.0,
+        AutoResize::Fixed,
+        0.0,
     );
     let mut shape = scene.pool.get(1).unwrap().clone();
     let text = shape.text.as_mut().unwrap();
@@ -2452,7 +2470,12 @@ fn embedded_text_pdf_preserves_fractional_authored_line_advance() {
     span.line_height = 23.25;
     span.line_height_unit = LineHeightUnit::Px;
     let cached = render_core::render::text::layout_text(
-        &FontStore::with_bundled(), text, 120.0, 160.0, 2, None,
+        &FontStore::with_bundled(),
+        text,
+        120.0,
+        160.0,
+        2,
+        None,
     );
     assert_eq!(cached.total_height, 139.5);
     layout.insert(1, cached);
@@ -2464,7 +2487,9 @@ fn embedded_text_pdf_preserves_fractional_authored_line_advance() {
     for y in 0..height {
         let row = &pixels[y as usize * width as usize * 4..(y as usize + 1) * width as usize * 4];
         let has_ink = row.chunks_exact(4).any(|pixel| pixel[0] < 128);
-        if has_ink && !preceding_ink { line_starts.push(y); }
+        if has_ink && !preceding_ink {
+            line_starts.push(y);
+        }
         preceding_ink = has_ink;
     }
     assert_eq!(line_starts.len(), 6, "six embedded visual lines must paint");

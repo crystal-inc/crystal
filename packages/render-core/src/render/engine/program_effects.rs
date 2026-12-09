@@ -113,7 +113,9 @@ pub(super) fn forget_host(state: &mut RenderState, id: u32) {
     state.program_effect_stamps.remove(&id);
     state.program_effect_extents.remove(&id);
     state.program_effect_frame_bakes.remove(&id);
-    state.snapshot_pool.invalidate(SnapshotKey::ProgramEffect { node_id: id });
+    state
+        .snapshot_pool
+        .invalidate(SnapshotKey::ProgramEffect { node_id: id });
 }
 
 /// Program-effect nodes at or above `id` (bounded walk).
@@ -183,10 +185,11 @@ pub(super) fn bake_program_effects(
     let bake_vp = state.bake_viewport();
     let (_, interest) = visible_interest_rects(&bake_vp);
     let all = state.program_users.effect_hosts();
-    let mut hosts: Vec<u32> = match super::resource_needs::indexed_candidates(state, interest, bake_vp.factor()) {
-        Some(nearby) => all.intersection(nearby).copied().collect(),
-        None => all.iter().copied().collect(),
-    };
+    let mut hosts: Vec<u32> =
+        match super::resource_needs::indexed_candidates(state, interest, bake_vp.factor()) {
+            Some(nearby) => all.intersection(nearby).copied().collect(),
+            None => all.iter().copied().collect(),
+        };
     hosts.sort_unstable();
     let committed = crate::scene::modifiers::Modifiers::default();
     let modifiers = if state.compositor_translation.is_some() {
@@ -211,7 +214,11 @@ pub(super) fn bake_program_effects(
     let mut measured: Vec<(u32, u64, skia_safe::Rect, bool)> = Vec::new();
     {
         let mut memo = ContextMemo::new(&state.pool, modifiers);
-        let text = TextLayouts(&state.text_layout, &state.text_override_layout, Some(&state.variant_bounds));
+        let text = TextLayouts(
+            &state.text_layout,
+            &state.text_override_layout,
+            Some(&state.variant_bounds),
+        );
         for id in hosts {
             if !super::frame::shown_with_ancestors(&state.pool, id) {
                 continue;

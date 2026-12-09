@@ -17,7 +17,12 @@ fn span(text: &str, alias: &str, size: f32, color: u32) -> TextSpan {
         text: text.to_string(),
         font_size: size,
         font_weight: 400,
-        fills: vec![crate::scene::paint_data::Fill { visible: true, opacity: 1.0, blend_mode: crate::scene::paint_data::BlendMode::Normal, paint: crate::scene::paint_data::Paint::Solid { rgba: color } }],
+        fills: vec![crate::scene::paint_data::Fill {
+            visible: true,
+            opacity: 1.0,
+            blend_mode: crate::scene::paint_data::BlendMode::Normal,
+            paint: crate::scene::paint_data::Paint::Solid { rgba: color },
+        }],
         letter_spacing: 0.0,
         letter_spacing_unit: LetterSpacingUnit::default(),
         line_height: 0.0,
@@ -317,9 +322,8 @@ fn bundled_arabic_fallback_shapes_the_figma_reference_without_tofu_metrics() {
     };
     let latin_before_fallback = measure_text_layout(&fonts, &node("A"), 0.0, f32::MAX, 1);
 
-    let noto_arabic = include_bytes!(
-        "../../../../client/product/src/assets/fonts/NotoSansArabic-Regular.ttf"
-    );
+    let noto_arabic =
+        include_bytes!("../../../../client/product/src/assets/fonts/NotoSansArabic-Regular.ttf");
     assert!(fonts.register(
         noto_arabic,
         "noto-arabic-400-normal",
@@ -731,7 +735,10 @@ fn snapshot_preserves_center_and_right_alignment_with_vertical_paint_offsets() {
         };
         let cached = layout_text(&fonts, &text, 300.0, 180.0, 92, None);
         let metrics = cached.paragraphs[0].get_line_metrics_at(0).unwrap();
-        assert!(metrics.left > 0.0, "fixture must carry horizontal alignment");
+        assert!(
+            metrics.left > 0.0,
+            "fixture must carry horizontal alignment"
+        );
 
         let v_offset = 180.0 - cached.total_height;
         let buf = serialize_layout_snapshot(&cached, &text, v_offset, cached.version);
@@ -981,7 +988,8 @@ fn font_pushed_under_numeric_id_renders_as_real_inter() {
 #[test]
 fn non_bundled_font_pushed_under_numeric_id_changes_production_layout() {
     use crate::text::fonts::FontFlags;
-    let lobster = include_bytes!("../../../../../testing/e2e/fixtures/fonts/lobster-latin-400-normal.ttf");
+    let lobster =
+        include_bytes!("../../../../../testing/e2e/fixtures/fonts/lobster-latin-400-normal.ttf");
     let alias = numeric_alias(5, 400, false);
     let probe = "Crystal 2026";
 
@@ -1026,7 +1034,8 @@ fn non_bundled_font_pushed_under_numeric_id_changes_production_layout() {
 #[test]
 fn logical_font_family_keeps_canonical_face_when_subset_arrives_later() {
     use crate::text::fonts::FontFlags;
-    let lobster = include_bytes!("../../../../../testing/e2e/fixtures/fonts/lobster-latin-400-normal.ttf");
+    let lobster =
+        include_bytes!("../../../../../testing/e2e/fixtures/fonts/lobster-latin-400-normal.ttf");
     let inter = include_bytes!("../../text/text_fonts/Inter-Regular.ttf");
     let family_alias = numeric_alias(5, 400, false);
     let subset_alias = format!("{family_alias}@2147483648");
@@ -1060,11 +1069,7 @@ fn logical_font_family_keeps_canonical_face_when_subset_arrives_later() {
     let actual_layout = layout_text(&family, &actual, 2000.0, f32::MAX, 1, None);
 
     let mut lobster_reference = FontStore::new();
-    assert!(lobster_reference.register(
-        lobster,
-        "lobster-reference",
-        FontFlags::default(),
-    ));
+    assert!(lobster_reference.register(lobster, "lobster-reference", FontFlags::default(),));
     let expected = TextData {
         paragraphs: vec![paragraph(vec![span(
             probe,
@@ -1074,14 +1079,7 @@ fn logical_font_family_keeps_canonical_face_when_subset_arrives_later() {
         )])],
         ..Default::default()
     };
-    let expected_layout = layout_text(
-        &lobster_reference,
-        &expected,
-        2000.0,
-        f32::MAX,
-        1,
-        None,
-    );
+    let expected_layout = layout_text(&lobster_reference, &expected, 2000.0, f32::MAX, 1, None);
 
     let actual_width = actual_layout.content_width;
     let expected_width = expected_layout.content_width;
@@ -1094,7 +1092,8 @@ fn logical_font_family_keeps_canonical_face_when_subset_arrives_later() {
 #[test]
 fn logical_font_family_uses_secondary_face_for_a_missing_script() {
     use crate::text::fonts::FontFlags;
-    let lobster = include_bytes!("../../../../../testing/e2e/fixtures/fonts/lobster-latin-400-normal.ttf");
+    let lobster =
+        include_bytes!("../../../../../testing/e2e/fixtures/fonts/lobster-latin-400-normal.ttf");
     let inter = include_bytes!("../../text/text_fonts/Inter-Regular.ttf");
     let family_alias = numeric_alias(5, 400, false);
     let subset_alias = format!("{family_alias}@2147483648");
@@ -1127,11 +1126,7 @@ fn logical_font_family_uses_secondary_face_for_a_missing_script() {
     let actual_layout = layout_text(&family, &actual, 2000.0, f32::MAX, 1, None);
 
     let mut inter_reference = FontStore::new();
-    assert!(inter_reference.register(
-        inter,
-        "inter-reference",
-        FontFlags::default(),
-    ));
+    assert!(inter_reference.register(inter, "inter-reference", FontFlags::default(),));
     let expected = TextData {
         paragraphs: vec![paragraph(vec![span(
             probe,
@@ -1141,14 +1136,7 @@ fn logical_font_family_uses_secondary_face_for_a_missing_script() {
         )])],
         ..Default::default()
     };
-    let expected_layout = layout_text(
-        &inter_reference,
-        &expected,
-        2000.0,
-        f32::MAX,
-        1,
-        None,
-    );
+    let expected_layout = layout_text(&inter_reference, &expected, 2000.0, f32::MAX, 1, None);
 
     let actual_width = actual_layout.content_width;
     let expected_width = expected_layout.content_width;
@@ -1240,7 +1228,10 @@ fn text_paint_extent_covers_the_box_the_block_and_the_ink() {
         cached.total_height,
     );
     // The reference payload overflows on more than one side.
-    assert!(r > 40.0, "the reference payload must overflow to the RIGHT: {r}");
+    assert!(
+        r > 40.0,
+        "the reference payload must overflow to the RIGHT: {r}"
+    );
 }
 
 /// A FIXED box with slack distributes it as a vertical-align shift, and the
@@ -1251,7 +1242,12 @@ fn text_paint_extent_covers_the_box_the_block_and_the_ink() {
 fn text_paint_extent_follows_the_vertical_align_shift() {
     let fonts = FontStore::with_bundled();
     let mut text = TextData {
-        paragraphs: vec![paragraph(vec![span("Ag", "inter-400-normal", 20.0, 0x000000FF)])],
+        paragraphs: vec![paragraph(vec![span(
+            "Ag",
+            "inter-400-normal",
+            20.0,
+            0x000000FF,
+        )])],
         auto_resize: AutoResize::Fixed,
         vertical_align: VerticalAlign::Bottom,
         ..Default::default()
@@ -1274,7 +1270,10 @@ fn text_paint_extent_follows_the_vertical_align_shift() {
     // amount is the ink's own overhang, not a pad.
     let ink = cached.paint_ink.expect("glyphs");
     let ink_below_block = (ink.y + ink.height - cached.total_height).max(0.0);
-    assert!(ink_below_block > 0.0, "the fixture must have a descender: {ink:?}");
+    assert!(
+        ink_below_block > 0.0,
+        "the fixture must have a descender: {ink:?}"
+    );
     assert_eq!(bottom_aligned[3], 400.0 + ink_below_block);
     assert!(
         bottom_aligned[1] >= top_aligned[1],
@@ -1540,7 +1539,6 @@ fn override_layout_differs_from_base_for_a_different_string_and_matches_for_the_
     );
 }
 
-
 #[test]
 fn list_marker_is_included_in_layout_memory_admission() {
     let mut text = TextData {
@@ -1580,8 +1578,8 @@ mod canonical_metrics {
         caret_rect_for, encode_text_layout_metrics, layout_text, measure_text_layout,
         measure_text_layout_payload, selection_rects_for, serialize_layout_snapshot,
         snapshot_text_layout_payload, TextLayoutMeasurementError, TextLayoutMetrics,
-        LAYOUT_SNAPSHOT_VERSION,
-        MAX_SYNC_TEXT_MEASUREMENT_BYTES, TEXT_LAYOUT_METRICS_BYTES, TEXT_LAYOUT_METRICS_VERSION,
+        LAYOUT_SNAPSHOT_VERSION, MAX_SYNC_TEXT_MEASUREMENT_BYTES, TEXT_LAYOUT_METRICS_BYTES,
+        TEXT_LAYOUT_METRICS_VERSION,
     };
     use crate::scene::paint_data::{
         AutoResize, LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase,
@@ -1608,7 +1606,12 @@ mod canonical_metrics {
             text: text.to_string(),
             font_size: SIZE,
             font_weight: 400,
-            fills: vec![crate::scene::paint_data::Fill { visible: true, opacity: 1.0, blend_mode: crate::scene::paint_data::BlendMode::Normal, paint: crate::scene::paint_data::Paint::Solid { rgba: 0x000000FF } }],
+            fills: vec![crate::scene::paint_data::Fill {
+                visible: true,
+                opacity: 1.0,
+                blend_mode: crate::scene::paint_data::BlendMode::Normal,
+                paint: crate::scene::paint_data::Paint::Solid { rgba: 0x000000FF },
+            }],
             letter_spacing: spacing_percent,
             letter_spacing_unit: LetterSpacingUnit::Percent,
             line_height: line_height.0,
@@ -2129,9 +2132,9 @@ mod canonical_metrics {
                 expected.logical_height,
                 measured.logical_height,
             );
-            let first = measured
-                .first_line
-                .unwrap_or_else(|| panic!("{label}: an empty document still has a line to type on"));
+            let first = measured.first_line.unwrap_or_else(|| {
+                panic!("{label}: an empty document still has a line to type on")
+            });
             let reference_first = expected.first_line.expect("reference line");
             assert!(
                 (first.block_size - reference_first.block_size).abs() < 0.01
@@ -2156,9 +2159,11 @@ mod canonical_metrics {
         // Geometry and paint must give the blank paragraph the same styled line
         // height as its neighbours.
         let fonts = FontStore::with_bundled();
-        let mut doc = payload("A
+        let mut doc = payload(
+            "A
 
-B", AUTO, 0.0);
+B", AUTO, 0.0,
+        );
         for para in doc.paragraphs.iter_mut() {
             if para.spans.first().is_some_and(|span| span.text.is_empty()) {
                 para.spans = vec![styled("", AUTO, 0.0)];
@@ -2411,14 +2416,9 @@ B", AUTO, 0.0);
         // fontId 0 + weight 400 + normal → the alias `0-400-normal`, which is not
         // registered, so Skia style-matches. Register the tuple explicitly so the
         // row is measured against the bundled Inter rather than a fallback.
-        let bytes = measure_text_layout_payload(
-            &fonts,
-            &text_section_bytes("A", 0),
-            0.0,
-            f32::MAX,
-            42,
-        )
-        .expect("a well-formed TEXT section measures");
+        let bytes =
+            measure_text_layout_payload(&fonts, &text_section_bytes("A", 0), 0.0, f32::MAX, 42)
+                .expect("a well-formed TEXT section measures");
         assert_eq!(bytes.len(), TEXT_LAYOUT_METRICS_BYTES);
         assert_eq!(
             u32::from_le_bytes(bytes[0..4].try_into().unwrap()),
@@ -2687,7 +2687,8 @@ fn fractional_shadow_and_ink_follow_the_same_authored_line_origins() {
             )
         })
         .collect();
-    let shadow = Effect { program: None,
+    let shadow = Effect {
+        program: None,
         kind: EffectKind::DropShadow,
         visible: true,
         blend_mode: BlendMode::Normal,
@@ -2697,7 +2698,15 @@ fn fractional_shadow_and_ink_follow_the_same_authored_line_origins() {
         spread: 0.0,
     };
     let actual = fractional_raster(|canvas| {
-        paint_text_shadows(canvas, &cached, 4.0, 8.0, 0.0, std::slice::from_ref(&shadow), 0.7)
+        paint_text_shadows(
+            canvas,
+            &cached,
+            4.0,
+            8.0,
+            0.0,
+            std::slice::from_ref(&shadow),
+            0.7,
+        )
     });
     let expected = fractional_raster(|canvas| {
         for (index, line) in lines.iter().enumerate() {
@@ -3126,8 +3135,16 @@ fn layered_fills_paint_glyphs_without_painting_the_box() {
     use crate::scene::paint_data::Fill;
     let fonts = FontStore::with_bundled();
     let mut run = span("MMMM", "inter-400-normal", 64., 0xff0000ff);
-    run.fills.push(Fill { visible: true, opacity: 0.5, blend_mode: BlendMode::Normal, paint: Paint::Solid { rgba: 0x0000ffff } });
-    let text = TextData { paragraphs: vec![paragraph(vec![run])], ..Default::default() };
+    run.fills.push(Fill {
+        visible: true,
+        opacity: 0.5,
+        blend_mode: BlendMode::Normal,
+        paint: Paint::Solid { rgba: 0x0000ffff },
+    });
+    let text = TextData {
+        paragraphs: vec![paragraph(vec![run])],
+        ..Default::default()
+    };
     let mut cached = layout_text(&fonts, &text, 300., 100., 1, None);
     prepare_text_paints(&fonts, &text, &mut cached, &EmptyImageProvider, 300., 100.);
     let mut surface = skia_safe::surfaces::raster_n32_premul((300, 100)).unwrap();
@@ -3135,183 +3152,495 @@ fn layered_fills_paint_glyphs_without_painting_the_box() {
     paint_text(surface.canvas(), &cached, 0., 0., 0., 1.);
     let image = surface.image_snapshot();
     let mut pixels = vec![0u8; 300 * 100 * 4];
-    let info = skia_safe::ImageInfo::new((300, 100), skia_safe::ColorType::RGBA8888, skia_safe::AlphaType::Premul, None);
-    assert!(image.read_pixels(&info, &mut pixels, 300 * 4, (0, 0), skia_safe::image::CachingHint::Disallow));
-    assert!(pixels.chunks_exact(4).any(|p| p[3] > 250 && p[0] > 110 && p[0] < 145 && p[2] > 110 && p[2] < 145), "opaque glyph interior must composite blue over red");
-    assert_eq!(&pixels[(99 * 300 + 299) * 4..(99 * 300 + 300) * 4], &[0,0,0,0], "Fill never paints the box");
+    let info = skia_safe::ImageInfo::new(
+        (300, 100),
+        skia_safe::ColorType::RGBA8888,
+        skia_safe::AlphaType::Premul,
+        None,
+    );
+    assert!(image.read_pixels(
+        &info,
+        &mut pixels,
+        300 * 4,
+        (0, 0),
+        skia_safe::image::CachingHint::Disallow
+    ));
+    assert!(
+        pixels.chunks_exact(4).any(|p| p[3] > 250
+            && p[0] > 110
+            && p[0] < 145
+            && p[2] > 110
+            && p[2] < 145),
+        "opaque glyph interior must composite blue over red"
+    );
+    assert_eq!(
+        &pixels[(99 * 300 + 299) * 4..(99 * 300 + 300) * 4],
+        &[0, 0, 0, 0],
+        "Fill never paints the box"
+    );
     let before = cached.fill_layers[0][0].paragraph.height();
-    for _ in 0..4 { assert!(!prepare_text_paints(&fonts, &text, &mut cached, &EmptyImageProvider, 300., 100.)); paint_text(surface.canvas(), &cached, 0., 0., 0., 1.); }
+    for _ in 0..4 {
+        assert!(!prepare_text_paints(
+            &fonts,
+            &text,
+            &mut cached,
+            &EmptyImageProvider,
+            300.,
+            100.
+        ));
+        paint_text(surface.canvas(), &cached, 0., 0., 0., 1.);
+    }
     assert_eq!(cached.fill_layers[0].len(), 2);
     assert_eq!(cached.fill_layers[0][0].paragraph.height(), before);
 }
 
 #[test]
 fn gradient_fills_use_the_node_box_across_paragraph_and_fractional_offsets() {
-    use crate::scene::paint_data::{Fill, GradientStop};
     use crate::render::{images::EmptyImageProvider, paints::skia_paint};
+    use crate::scene::paint_data::{Fill, GradientStop};
     let fonts = FontStore::with_bundled();
-    let fill = Fill { visible: true, opacity: 1., blend_mode: BlendMode::Normal, paint: Paint::Linear { angle: 25., transform: None, stops: vec![GradientStop { position: 0., rgba: 0xff0000ff }, GradientStop { position: 1., rgba: 0x0000ffff }] } };
-    for (fractional, list_style) in [(false, ListStyle::None), (true, ListStyle::None), (false, ListStyle::Dot), (true, ListStyle::Decimal)] {
+    let fill = Fill {
+        visible: true,
+        opacity: 1.,
+        blend_mode: BlendMode::Normal,
+        paint: Paint::Linear {
+            angle: 25.,
+            transform: None,
+            stops: vec![
+                GradientStop {
+                    position: 0.,
+                    rgba: 0xff0000ff,
+                },
+                GradientStop {
+                    position: 1.,
+                    rgba: 0x0000ffff,
+                },
+            ],
+        },
+    };
+    for (fractional, list_style) in [
+        (false, ListStyle::None),
+        (true, ListStyle::None),
+        (false, ListStyle::Dot),
+        (true, ListStyle::Decimal),
+    ] {
         let mut run = span("MMMM", "inter-400-normal", 40., 0);
         run.fills = vec![fill.clone()];
-        if fractional { run.line_height_unit = LineHeightUnit::Px; run.line_height = 47.5; }
-        let mut para = paragraph(vec![run]); para.align = TextAlign::Center; para.list_style = list_style;
-        let text = TextData { auto_resize: AutoResize::Fixed, vertical_align: VerticalAlign::Bottom, paragraphs: vec![para.clone(), para], ..Default::default() };
+        if fractional {
+            run.line_height_unit = LineHeightUnit::Px;
+            run.line_height = 47.5;
+        }
+        let mut para = paragraph(vec![run]);
+        para.align = TextAlign::Center;
+        para.list_style = list_style;
+        let text = TextData {
+            auto_resize: AutoResize::Fixed,
+            vertical_align: VerticalAlign::Bottom,
+            paragraphs: vec![para.clone(), para],
+            ..Default::default()
+        };
         let mut cached = layout_text(&fonts, &text, 300., 180., 1, None);
         prepare_text_paints(&fonts, &text, &mut cached, &EmptyImageProvider, 300., 180.);
         let v = text_vertical_offset(Some(&text), 180., cached.total_height);
-        let mut actual = skia_safe::surfaces::raster_n32_premul((300,180)).unwrap();
+        let mut actual = skia_safe::surfaces::raster_n32_premul((300, 180)).unwrap();
         actual.canvas().clear(skia_safe::Color::TRANSPARENT);
         paint_text(actual.canvas(), &cached, 0., 0., v, 1.);
-        let mut expected = skia_safe::surfaces::raster_n32_premul((300,180)).unwrap();
-        expected.canvas().draw_rect(skia_safe::Rect::from_wh(300.,180.), &skia_paint(&fill.paint, 1.,300.,180.,false,true));
-        let info = skia_safe::ImageInfo::new((300,180),skia_safe::ColorType::RGBA8888,skia_safe::AlphaType::Unpremul,None);
-        let mut a=vec![0u8;300*180*4]; let mut e=a.clone();
-        actual.image_snapshot().read_pixels(&info,&mut a,300*4,(0,0),skia_safe::image::CachingHint::Disallow);
-        expected.image_snapshot().read_pixels(&info,&mut e,300*4,(0,0),skia_safe::image::CachingHint::Disallow);
-        let mut compared=0;
-        for (a,e) in a.chunks_exact(4).zip(e.chunks_exact(4)) {
-            if a[3] == 255 { compared+=1; assert!(a[..3].iter().zip(&e[..3]).all(|(a,e)| (*a as i16-*e as i16).abs()<=2),"node-local gradient mismatch fractional={fractional}: {a:?} vs {e:?}"); }
+        let mut expected = skia_safe::surfaces::raster_n32_premul((300, 180)).unwrap();
+        expected.canvas().draw_rect(
+            skia_safe::Rect::from_wh(300., 180.),
+            &skia_paint(&fill.paint, 1., 300., 180., false, true),
+        );
+        let info = skia_safe::ImageInfo::new(
+            (300, 180),
+            skia_safe::ColorType::RGBA8888,
+            skia_safe::AlphaType::Unpremul,
+            None,
+        );
+        let mut a = vec![0u8; 300 * 180 * 4];
+        let mut e = a.clone();
+        actual.image_snapshot().read_pixels(
+            &info,
+            &mut a,
+            300 * 4,
+            (0, 0),
+            skia_safe::image::CachingHint::Disallow,
+        );
+        expected.image_snapshot().read_pixels(
+            &info,
+            &mut e,
+            300 * 4,
+            (0, 0),
+            skia_safe::image::CachingHint::Disallow,
+        );
+        let mut compared = 0;
+        for (a, e) in a.chunks_exact(4).zip(e.chunks_exact(4)) {
+            if a[3] == 255 {
+                compared += 1;
+                assert!(
+                    a[..3]
+                        .iter()
+                        .zip(&e[..3])
+                        .all(|(a, e)| (*a as i16 - *e as i16).abs() <= 2),
+                    "node-local gradient mismatch fractional={fractional}: {a:?} vs {e:?}"
+                );
+            }
         }
-        assert!(compared>500);
+        assert!(compared > 500);
     }
 }
 
-
 fn text_fill_pixels(cached: &CachedText) -> Vec<u8> {
-    let mut surface = skia_safe::surfaces::raster_n32_premul((300,100)).unwrap();
+    let mut surface = skia_safe::surfaces::raster_n32_premul((300, 100)).unwrap();
     surface.canvas().clear(skia_safe::Color::TRANSPARENT);
     paint_text(surface.canvas(), cached, 0., 0., 0., 1.);
-    let info = skia_safe::ImageInfo::new((300,100),skia_safe::ColorType::RGBA8888,skia_safe::AlphaType::Unpremul,None);
-    let mut pixels=vec![0u8;300*100*4];
-    assert!(surface.image_snapshot().read_pixels(&info,&mut pixels,300*4,(0,0),skia_safe::image::CachingHint::Disallow));
+    let info = skia_safe::ImageInfo::new(
+        (300, 100),
+        skia_safe::ColorType::RGBA8888,
+        skia_safe::AlphaType::Unpremul,
+        None,
+    );
+    let mut pixels = vec![0u8; 300 * 100 * 4];
+    assert!(surface.image_snapshot().read_pixels(
+        &info,
+        &mut pixels,
+        300 * 4,
+        (0, 0),
+        skia_safe::image::CachingHint::Disallow
+    ));
     pixels
 }
 
 #[test]
 fn empty_range_fill_does_not_fall_back_to_another_color() {
-    let fonts=FontStore::with_bundled();
-    let mut run=span("MMMM", "inter-400-normal",64.,0xff0000ff);
+    let fonts = FontStore::with_bundled();
+    let mut run = span("MMMM", "inter-400-normal", 64., 0xff0000ff);
     run.fills.clear();
-    let text=TextData { paragraphs:vec![paragraph(vec![run])],..Default::default() };
-    let cached=layout_text(&fonts,&text,300.,100.,1,None);
-    assert!(text_fill_pixels(&cached).iter().all(|value| *value==0));
+    let text = TextData {
+        paragraphs: vec![paragraph(vec![run])],
+        ..Default::default()
+    };
+    let cached = layout_text(&fonts, &text, 300., 100., 1, None);
+    assert!(text_fill_pixels(&cached).iter().all(|value| *value == 0));
 }
 
 #[test]
 fn image_fill_refreshes_after_readiness_and_replacement_without_relayout() {
-    use crate::render::images::{ImageProvider,EmptyImageProvider};
-    use crate::scene::paint_data::{Fill,ImageRef,ImageFit};
+    use crate::render::images::{EmptyImageProvider, ImageProvider};
+    use crate::scene::paint_data::{Fill, ImageFit, ImageRef};
     struct Images(skia_safe::Image);
     impl ImageProvider for Images {
-        fn image(&self,id:u32)->Option<(&skia_safe::Image,bool,(u32,u32))> {
-            (id==7).then_some((&self.0,false,(1,1)))
+        fn image(&self, id: u32) -> Option<(&skia_safe::Image, bool, (u32, u32))> {
+            (id == 7).then_some((&self.0, false, (1, 1)))
         }
     }
-    fn image(color:skia_safe::Color)->Images {
-        let mut s=skia_safe::surfaces::raster_n32_premul((1,1)).unwrap();s.canvas().clear(color);Images(s.image_snapshot())
+    fn image(color: skia_safe::Color) -> Images {
+        let mut s = skia_safe::surfaces::raster_n32_premul((1, 1)).unwrap();
+        s.canvas().clear(color);
+        Images(s.image_snapshot())
     }
-    let fonts=FontStore::with_bundled();
-    let mut run=span("MMMM","inter-400-normal",64.,0);
-    run.fills=vec![Fill { visible:true,opacity:1.,blend_mode:BlendMode::Normal,paint:Paint::Image { image:ImageRef { asset_id:7,fit:ImageFit::Fill,..Default::default() } } }];
-    let text=TextData { paragraphs:vec![paragraph(vec![run])],..Default::default() };
-    let mut cached=layout_text(&fonts,&text,300.,100.,1,None);
-    assert!(prepare_text_paints(&fonts,&text,&mut cached,&EmptyImageProvider,300.,100.));
-    let missing=text_fill_pixels(&cached);
-    let red=image(skia_safe::Color::RED);let blue=image(skia_safe::Color::BLUE);
-    assert!(prepare_text_paints(&fonts,&text,&mut cached,&red,300.,100.));
-    assert!(!prepare_text_paints(&fonts,&text,&mut cached,&red,300.,100.));
-    let ready=text_fill_pixels(&cached);
-    assert!(ready.chunks_exact(4).any(|p| p==[255,0,0,255]));
-    assert_ne!(ready,missing);
-    assert!(prepare_text_paints(&fonts,&text,&mut cached,&blue,300.,100.));
-    let replaced=text_fill_pixels(&cached);
-    assert!(replaced.chunks_exact(4).any(|p| p==[0,0,255,255]));
-    assert_eq!(cached.version,1);
-    assert_eq!(cached.fill_layers[0].len(),1);
+    let fonts = FontStore::with_bundled();
+    let mut run = span("MMMM", "inter-400-normal", 64., 0);
+    run.fills = vec![Fill {
+        visible: true,
+        opacity: 1.,
+        blend_mode: BlendMode::Normal,
+        paint: Paint::Image {
+            image: ImageRef {
+                asset_id: 7,
+                fit: ImageFit::Fill,
+                ..Default::default()
+            },
+        },
+    }];
+    let text = TextData {
+        paragraphs: vec![paragraph(vec![run])],
+        ..Default::default()
+    };
+    let mut cached = layout_text(&fonts, &text, 300., 100., 1, None);
+    assert!(prepare_text_paints(
+        &fonts,
+        &text,
+        &mut cached,
+        &EmptyImageProvider,
+        300.,
+        100.
+    ));
+    let missing = text_fill_pixels(&cached);
+    let red = image(skia_safe::Color::RED);
+    let blue = image(skia_safe::Color::BLUE);
+    assert!(prepare_text_paints(
+        &fonts,
+        &text,
+        &mut cached,
+        &red,
+        300.,
+        100.
+    ));
+    assert!(!prepare_text_paints(
+        &fonts,
+        &text,
+        &mut cached,
+        &red,
+        300.,
+        100.
+    ));
+    let ready = text_fill_pixels(&cached);
+    assert!(ready.chunks_exact(4).any(|p| p == [255, 0, 0, 255]));
+    assert_ne!(ready, missing);
+    assert!(prepare_text_paints(
+        &fonts,
+        &text,
+        &mut cached,
+        &blue,
+        300.,
+        100.
+    ));
+    let replaced = text_fill_pixels(&cached);
+    assert!(replaced.chunks_exact(4).any(|p| p == [0, 0, 255, 255]));
+    assert_eq!(cached.version, 1);
+    assert_eq!(cached.fill_layers[0].len(), 1);
     let canonical_height = cached.paragraphs[0].height();
     release_text_paints(&mut cached);
     assert!(cached.fill_layers.is_empty());
     assert!(cached.fill_decorations.is_empty());
     assert!(text_paints_need_refresh(&cached, &blue, 300., 100.));
     assert_eq!(cached.paragraphs[0].height(), canonical_height);
-    assert!(prepare_text_paints(&fonts,&text,&mut cached,&blue,300.,100.));
+    assert!(prepare_text_paints(
+        &fonts,
+        &text,
+        &mut cached,
+        &blue,
+        300.,
+        100.
+    ));
     assert_eq!(text_fill_pixels(&cached), replaced);
 }
 
 #[cfg(target_os = "macos")]
 #[test]
 fn native_decoration_masks_do_not_repaint_color_emoji_or_ligatures() {
-    use crate::scene::paint_data::{Fill,GradientStop};
     use crate::render::images::EmptyImageProvider;
-    let bytes = std::fs::read("/System/Library/Fonts/Apple Color Emoji.ttc").expect("system color emoji fixture");
-    let mut fonts=FontStore::with_bundled();
-    assert!(fonts.register(&bytes,"emoji",crate::text::fonts::FontFlags { is_fallback:true,is_emoji:true }));
-    let mut run=span("ffi 😀","inter-400-normal",64.,0);
-    run.fills=vec![Fill { visible:true,opacity:1.,blend_mode:BlendMode::Normal,paint:Paint::Linear { stops:vec![GradientStop { position:0.,rgba:0xff0000ff },GradientStop { position:1.,rgba:0x0000ffff }],angle:0.,transform:None } }];
-    let mut text=TextData { paragraphs:vec![paragraph(vec![run])],..Default::default() };
-    let mut plain=layout_text(&fonts,&text,300.,100.,1,None);
-    prepare_text_paints(&fonts,&text,&mut plain,&EmptyImageProvider,300.,100.);
-    let plain_pixels=text_fill_pixels(&plain);
-    assert!(plain_pixels.chunks_exact(4).any(|p| p[0]>200 && p[1]>150 && p[2]<100),"fixture must render intrinsic emoji color");
-    text.paragraphs[0].spans[0].decoration=TextDecoration::Underline;
-    let mut decorated=layout_text(&fonts,&text,300.,100.,2,None);
-    prepare_text_paints(&fonts,&text,&mut decorated,&EmptyImageProvider,300.,100.);
-    let decorated_pixels=text_fill_pixels(&decorated);
-    let baseline=plain.paragraphs[0].alphabetic_baseline().floor() as usize;
-    assert_eq!(&decorated_pixels[..baseline*300*4],&plain_pixels[..baseline*300*4],"decoration-only mask must not recolor emoji or repeat antialiased ligatures");
+    use crate::scene::paint_data::{Fill, GradientStop};
+    let bytes = std::fs::read("/System/Library/Fonts/Apple Color Emoji.ttc")
+        .expect("system color emoji fixture");
+    let mut fonts = FontStore::with_bundled();
+    assert!(fonts.register(
+        &bytes,
+        "emoji",
+        crate::text::fonts::FontFlags {
+            is_fallback: true,
+            is_emoji: true
+        }
+    ));
+    let mut run = span("ffi 😀", "inter-400-normal", 64., 0);
+    run.fills = vec![Fill {
+        visible: true,
+        opacity: 1.,
+        blend_mode: BlendMode::Normal,
+        paint: Paint::Linear {
+            stops: vec![
+                GradientStop {
+                    position: 0.,
+                    rgba: 0xff0000ff,
+                },
+                GradientStop {
+                    position: 1.,
+                    rgba: 0x0000ffff,
+                },
+            ],
+            angle: 0.,
+            transform: None,
+        },
+    }];
+    let mut text = TextData {
+        paragraphs: vec![paragraph(vec![run])],
+        ..Default::default()
+    };
+    let mut plain = layout_text(&fonts, &text, 300., 100., 1, None);
+    prepare_text_paints(&fonts, &text, &mut plain, &EmptyImageProvider, 300., 100.);
+    let plain_pixels = text_fill_pixels(&plain);
+    assert!(
+        plain_pixels
+            .chunks_exact(4)
+            .any(|p| p[0] > 200 && p[1] > 150 && p[2] < 100),
+        "fixture must render intrinsic emoji color"
+    );
+    text.paragraphs[0].spans[0].decoration = TextDecoration::Underline;
+    let mut decorated = layout_text(&fonts, &text, 300., 100., 2, None);
+    prepare_text_paints(
+        &fonts,
+        &text,
+        &mut decorated,
+        &EmptyImageProvider,
+        300.,
+        100.,
+    );
+    let decorated_pixels = text_fill_pixels(&decorated);
+    let baseline = plain.paragraphs[0].alphabetic_baseline().floor() as usize;
+    assert_eq!(
+        &decorated_pixels[..baseline * 300 * 4],
+        &plain_pixels[..baseline * 300 * 4],
+        "decoration-only mask must not recolor emoji or repeat antialiased ligatures"
+    );
 }
 
 #[test]
 fn inherited_gradient_decoration_uses_the_full_fill() {
-    use crate::scene::paint_data::{Fill,GradientStop};
     use crate::render::images::EmptyImageProvider;
-    let fonts=FontStore::with_bundled();
-    let mut run=span("MMMM","inter-400-normal",64.,0);
-    run.fills=vec![Fill { visible:true,opacity:1.,blend_mode:BlendMode::Normal,paint:Paint::Linear { stops:vec![GradientStop { position:0.,rgba:0xff0000ff },GradientStop { position:1.,rgba:0x0000ffff }],angle:0.,transform:None } }];
-    let mut text=TextData { paragraphs:vec![paragraph(vec![run])],..Default::default() };
-    let mut plain=layout_text(&fonts,&text,300.,100.,1,None);
-    prepare_text_paints(&fonts,&text,&mut plain,&EmptyImageProvider,300.,100.);
-    let plain=text_fill_pixels(&plain);
-    text.paragraphs[0].spans[0].decoration=TextDecoration::Underline;
-    let mut decorated=layout_text(&fonts,&text,300.,100.,2,None);
-    prepare_text_paints(&fonts,&text,&mut decorated,&EmptyImageProvider,300.,100.);
-    let decorated=text_fill_pixels(&decorated);
-    let extra:Vec<_>=plain.chunks_exact(4).zip(decorated.chunks_exact(4)).filter_map(|(p,d)| (p[3]==0 && d[3]>250).then_some(d)).collect();
-    assert!(extra.len()>100,"native inherited underline must remain visible");
-    assert!(extra.iter().any(|p| p[0] as i16-p[2] as i16>30) && extra.iter().any(|p| p[2] as i16-p[0] as i16>30),"inherited underline must carry the gradient across its width");
+    use crate::scene::paint_data::{Fill, GradientStop};
+    let fonts = FontStore::with_bundled();
+    let mut run = span("MMMM", "inter-400-normal", 64., 0);
+    run.fills = vec![Fill {
+        visible: true,
+        opacity: 1.,
+        blend_mode: BlendMode::Normal,
+        paint: Paint::Linear {
+            stops: vec![
+                GradientStop {
+                    position: 0.,
+                    rgba: 0xff0000ff,
+                },
+                GradientStop {
+                    position: 1.,
+                    rgba: 0x0000ffff,
+                },
+            ],
+            angle: 0.,
+            transform: None,
+        },
+    }];
+    let mut text = TextData {
+        paragraphs: vec![paragraph(vec![run])],
+        ..Default::default()
+    };
+    let mut plain = layout_text(&fonts, &text, 300., 100., 1, None);
+    prepare_text_paints(&fonts, &text, &mut plain, &EmptyImageProvider, 300., 100.);
+    let plain = text_fill_pixels(&plain);
+    text.paragraphs[0].spans[0].decoration = TextDecoration::Underline;
+    let mut decorated = layout_text(&fonts, &text, 300., 100., 2, None);
+    prepare_text_paints(
+        &fonts,
+        &text,
+        &mut decorated,
+        &EmptyImageProvider,
+        300.,
+        100.,
+    );
+    let decorated = text_fill_pixels(&decorated);
+    let extra: Vec<_> = plain
+        .chunks_exact(4)
+        .zip(decorated.chunks_exact(4))
+        .filter_map(|(p, d)| (p[3] == 0 && d[3] > 250).then_some(d))
+        .collect();
+    assert!(
+        extra.len() > 100,
+        "native inherited underline must remain visible"
+    );
+    assert!(
+        extra.iter().any(|p| p[0] as i16 - p[2] as i16 > 30)
+            && extra.iter().any(|p| p[2] as i16 - p[0] as i16 > 30),
+        "inherited underline must carry the gradient across its width"
+    );
 }
 
 #[test]
 fn image_glyph_fill_reuses_fit_crop_tile_and_tone_in_node_space() {
-    use crate::render::images::{ImageProvider, ImageDraw, draw_image};
-    use crate::scene::paint_data::{Fill, ImageRef, ImageFit};
+    use crate::render::images::{draw_image, ImageDraw, ImageProvider};
+    use crate::scene::paint_data::{Fill, ImageFit, ImageRef};
     struct Images(skia_safe::Image);
     impl ImageProvider for Images {
-        fn image(&self,_:u32)->Option<(&skia_safe::Image,bool,(u32,u32))> { Some((&self.0,false,(4,2))) }
-    }
-    let mut source=skia_safe::surfaces::raster_n32_premul((4,2)).unwrap();
-    source.canvas().clear(skia_safe::Color::RED);
-    let mut blue=skia_safe::Paint::default();blue.set_color(skia_safe::Color::BLUE);
-    source.canvas().draw_rect(skia_safe::Rect::from_xywh(2.,0.,2.,2.),&blue);
-    let images=Images(source.image_snapshot());let fonts=FontStore::with_bundled();
-    for fit in [ImageFit::Fill,ImageFit::Contain,ImageFit::Cover,ImageFit::Crop,ImageFit::Tile] {
-        let image=ImageRef { asset_id:7, fit, crop:Some([0.5,0.,0.5,0.,1.,0.]), tile_scale:Some(20.),adjust:Some([0.2,0.,0.,0.,0.,0.,0.]) };
-        let mut run=span("MMMM","inter-400-normal",64.,0);run.fills=vec![Fill { visible:true,opacity:1.,blend_mode:BlendMode::Normal,paint:Paint::Image { image } }];
-        let text=TextData { paragraphs:vec![paragraph(vec![run])],..Default::default() };
-        let mut cached=layout_text(&fonts,&text,300.,100.,1,None);
-        prepare_text_paints(&fonts,&text,&mut cached,&images,300.,100.);
-        let actual=text_fill_pixels(&cached);
-        let mut expected=skia_safe::surfaces::raster_n32_premul((300,100)).unwrap();expected.canvas().clear(skia_safe::Color::TRANSPARENT);
-        let eff=crate::scene::modifiers::EffectiveLocal { x:0.,y:0.,w:300.,h:100.,rotation:0.,skew:0.,flip_horizontal:false,corner_radius:[0.;4] };
-        draw_image(expected.canvas(),ImageDraw { eff:&eff,image:images.image(7),image_ref:&image,smoothing:0.,opacity:1. });
-        let info=skia_safe::ImageInfo::new((300,100),skia_safe::ColorType::RGBA8888,skia_safe::AlphaType::Unpremul,None);
-        let mut reference=vec![0u8;300*100*4];assert!(expected.image_snapshot().read_pixels(&info,&mut reference,300*4,(0,0),skia_safe::image::CachingHint::Disallow));
-        let mut compared=0;
-        for (actual,expected) in actual.chunks_exact(4).zip(reference.chunks_exact(4)) {
-            if actual[3]==255 { compared+=1;assert!(actual.iter().zip(expected).all(|(a,e)| (*a as i16-*e as i16).abs()<=2),"image fit {fit:?}: {actual:?} vs {expected:?}"); }
+        fn image(&self, _: u32) -> Option<(&skia_safe::Image, bool, (u32, u32))> {
+            Some((&self.0, false, (4, 2)))
         }
-        assert!(compared>100);
+    }
+    let mut source = skia_safe::surfaces::raster_n32_premul((4, 2)).unwrap();
+    source.canvas().clear(skia_safe::Color::RED);
+    let mut blue = skia_safe::Paint::default();
+    blue.set_color(skia_safe::Color::BLUE);
+    source
+        .canvas()
+        .draw_rect(skia_safe::Rect::from_xywh(2., 0., 2., 2.), &blue);
+    let images = Images(source.image_snapshot());
+    let fonts = FontStore::with_bundled();
+    for fit in [
+        ImageFit::Fill,
+        ImageFit::Contain,
+        ImageFit::Cover,
+        ImageFit::Crop,
+        ImageFit::Tile,
+    ] {
+        let image = ImageRef {
+            asset_id: 7,
+            fit,
+            crop: Some([0.5, 0., 0.5, 0., 1., 0.]),
+            tile_scale: Some(20.),
+            adjust: Some([0.2, 0., 0., 0., 0., 0., 0.]),
+        };
+        let mut run = span("MMMM", "inter-400-normal", 64., 0);
+        run.fills = vec![Fill {
+            visible: true,
+            opacity: 1.,
+            blend_mode: BlendMode::Normal,
+            paint: Paint::Image { image },
+        }];
+        let text = TextData {
+            paragraphs: vec![paragraph(vec![run])],
+            ..Default::default()
+        };
+        let mut cached = layout_text(&fonts, &text, 300., 100., 1, None);
+        prepare_text_paints(&fonts, &text, &mut cached, &images, 300., 100.);
+        let actual = text_fill_pixels(&cached);
+        let mut expected = skia_safe::surfaces::raster_n32_premul((300, 100)).unwrap();
+        expected.canvas().clear(skia_safe::Color::TRANSPARENT);
+        let eff = crate::scene::modifiers::EffectiveLocal {
+            x: 0.,
+            y: 0.,
+            w: 300.,
+            h: 100.,
+            rotation: 0.,
+            skew: 0.,
+            flip_horizontal: false,
+            corner_radius: [0.; 4],
+        };
+        draw_image(
+            expected.canvas(),
+            ImageDraw {
+                detail: None,
+                eff: &eff,
+                image: images.image(7),
+                image_ref: &image,
+                smoothing: 0.,
+                opacity: 1.,
+            },
+        );
+        let info = skia_safe::ImageInfo::new(
+            (300, 100),
+            skia_safe::ColorType::RGBA8888,
+            skia_safe::AlphaType::Unpremul,
+            None,
+        );
+        let mut reference = vec![0u8; 300 * 100 * 4];
+        assert!(expected.image_snapshot().read_pixels(
+            &info,
+            &mut reference,
+            300 * 4,
+            (0, 0),
+            skia_safe::image::CachingHint::Disallow
+        ));
+        let mut compared = 0;
+        for (actual, expected) in actual.chunks_exact(4).zip(reference.chunks_exact(4)) {
+            if actual[3] == 255 {
+                compared += 1;
+                assert!(
+                    actual
+                        .iter()
+                        .zip(expected)
+                        .all(|(a, e)| (*a as i16 - *e as i16).abs() <= 2),
+                    "image fit {fit:?}: {actual:?} vs {expected:?}"
+                );
+            }
+        }
+        assert!(compared > 100);
     }
 }
 
@@ -3337,7 +3666,10 @@ fn program_fill_on_text_draws_nothing() {
         assert!(surface.read_pixels(&info, &mut px, 400 * 4, (0, 0)));
         px.iter().filter(|&&b| b != 255).count()
     };
-    assert!(ink(Paint::Solid { rgba: 0x000000FF }) > 0, "control draws glyphs");
+    assert!(
+        ink(Paint::Solid { rgba: 0x000000FF }) > 0,
+        "control draws glyphs"
+    );
     assert_eq!(
         ink(Paint::Program {
             wire_id: 9,

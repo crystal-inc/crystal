@@ -71,7 +71,12 @@ fn text(paragraphs: Vec<(ListStyle, Vec<TextSpan>)>) -> TextData {
 }
 
 fn decorated(text: &str, decoration: TextDecoration, style: u8, offset: f32) -> TextSpan {
-    TextSpan { decoration, decoration_style: style, decoration_offset: offset, ..span(text, INTER) }
+    TextSpan {
+        decoration,
+        decoration_style: style,
+        decoration_offset: offset,
+        ..span(text, INTER)
+    }
 }
 
 /// Raster `draw` onto white, `w × h` plus padding, as one luminance byte per pixel.
@@ -90,47 +95,117 @@ fn raster(w: i32, h: i32, draw: impl FnOnce(&skia_safe::Canvas)) -> Vec<u8> {
 fn outlines_draw_what_paint_draws() {
     let fonts = fonts();
     let corpus = [
-        ("two lines", text(vec![
-            (ListStyle::None, vec![span("Hamburgefonstiv", INTER)]),
-            (ListStyle::None, vec![span("Żółć 0123", INTER)]),
-        ])),
-        ("mixed families", text(vec![(ListStyle::None, vec![span("Inter ", INTER), span("Lobster", LOBSTER_ALIAS)])])),
-        ("underline + strike", text(vec![(ListStyle::None, vec![
-            decorated("under", TextDecoration::Underline, 0, 0.0),
-            decorated(" struck", TextDecoration::Strike, 0, 0.0),
-        ])])),
-        ("weight, italic, spacing, case, line height", text(vec![
-            (ListStyle::None, vec![
-                TextSpan { font_weight: 700, ..span("Bold ", INTER) },
-                TextSpan { italic: true, ..span("Italic ", INTER) },
-                TextSpan { font_weight: 700, italic: true, ..span("Both", INTER) },
+        (
+            "two lines",
+            text(vec![
+                (ListStyle::None, vec![span("Hamburgefonstiv", INTER)]),
+                (ListStyle::None, vec![span("Żółć 0123", INTER)]),
             ]),
-            (ListStyle::None, vec![
-                TextSpan { letter_spacing: 8.0, ..span("Spaced ", INTER) },
-                TextSpan { text_case: TextCase::Upper, ..span("upper", INTER) },
+        ),
+        (
+            "mixed families",
+            text(vec![(
+                ListStyle::None,
+                vec![span("Inter ", INTER), span("Lobster", LOBSTER_ALIAS)],
+            )]),
+        ),
+        (
+            "underline + strike",
+            text(vec![(
+                ListStyle::None,
+                vec![
+                    decorated("under", TextDecoration::Underline, 0, 0.0),
+                    decorated(" struck", TextDecoration::Strike, 0, 0.0),
+                ],
+            )]),
+        ),
+        (
+            "weight, italic, spacing, case, line height",
+            text(vec![
+                (
+                    ListStyle::None,
+                    vec![
+                        TextSpan {
+                            font_weight: 700,
+                            ..span("Bold ", INTER)
+                        },
+                        TextSpan {
+                            italic: true,
+                            ..span("Italic ", INTER)
+                        },
+                        TextSpan {
+                            font_weight: 700,
+                            italic: true,
+                            ..span("Both", INTER)
+                        },
+                    ],
+                ),
+                (
+                    ListStyle::None,
+                    vec![
+                        TextSpan {
+                            letter_spacing: 8.0,
+                            ..span("Spaced ", INTER)
+                        },
+                        TextSpan {
+                            text_case: TextCase::Upper,
+                            ..span("upper", INTER)
+                        },
+                    ],
+                ),
+                (
+                    ListStyle::None,
+                    vec![TextSpan {
+                        line_height: 90.0,
+                        line_height_unit: LineHeightUnit::Px,
+                        ..span("Tall line", INTER)
+                    }],
+                ),
             ]),
-            (ListStyle::None, vec![TextSpan {
-                line_height: 90.0,
-                line_height_unit: LineHeightUnit::Px,
-                ..span("Tall line", INTER)
-            }]),
-        ])),
-        ("styled underlines", text(vec![(ListStyle::None, vec![
-            decorated("wavy ", TextDecoration::Underline, 1, 0.0),
-            decorated("dotted ", TextDecoration::Underline, 2, 0.0),
-            decorated("dashed", TextDecoration::Underline, 3, 0.0),
-        ])])),
-        ("offset underline", text(vec![(ListStyle::None, vec![decorated("offset", TextDecoration::Underline, 0, 6.0)])])),
-        ("bullets", text(vec![
-            (ListStyle::Dot, vec![span("first", INTER)]),
-            (ListStyle::Decimal, vec![span("second", INTER)]),
-        ])),
+        ),
+        (
+            "styled underlines",
+            text(vec![(
+                ListStyle::None,
+                vec![
+                    decorated("wavy ", TextDecoration::Underline, 1, 0.0),
+                    decorated("dotted ", TextDecoration::Underline, 2, 0.0),
+                    decorated("dashed", TextDecoration::Underline, 3, 0.0),
+                ],
+            )]),
+        ),
+        (
+            "offset underline",
+            text(vec![(
+                ListStyle::None,
+                vec![decorated("offset", TextDecoration::Underline, 0, 6.0)],
+            )]),
+        ),
+        (
+            "bullets",
+            text(vec![
+                (ListStyle::Dot, vec![span("first", INTER)]),
+                (ListStyle::Decimal, vec![span("second", INTER)]),
+            ]),
+        ),
     ];
 
     for (name, data) in corpus {
-        let mut cached = layout_text(&fonts, &data, layout_width(data.auto_resize, 0.0), f32::MAX, 1, None);
-        let (w, h) = (cached.content_width.ceil() as i32 + 40, cached.total_height.ceil() as i32);
-        let painted = raster(w, h, |canvas| paint_text(canvas, &cached, PAD as f32, PAD as f32, 0.0, 1.0));
+        let mut cached = layout_text(
+            &fonts,
+            &data,
+            layout_width(data.auto_resize, 0.0),
+            f32::MAX,
+            1,
+            None,
+        );
+        let (w, h) = (
+            cached.content_width.ceil() as i32 + 40,
+            cached.total_height.ceil() as i32,
+        );
+        let painted = raster(w, h, |canvas| {
+            paint_text(canvas, &cached, PAD as f32, PAD as f32, 0.0, 1.0)
+        });
         let outlines = text_outlines(&mut cached, &data, 0.0);
         let mut black = Paint::default();
         black.set_anti_alias(true);
@@ -149,12 +224,17 @@ fn outlines_draw_what_paint_draws() {
         let near = |img: &[u8], i: usize| {
             let (x, y) = (i % stride, i / stride);
             (y.saturating_sub(1)..=y + 1).any(|yy| {
-                (x.saturating_sub(1)..=x + 1).any(|xx| img.get(yy * stride + xx).is_some_and(|v| *v < 128))
+                (x.saturating_sub(1)..=x + 1)
+                    .any(|xx| img.get(yy * stride + xx).is_some_and(|v| *v < 128))
             })
         };
         let ink = painted.iter().filter(|v| **v < 128).count();
-        let missing = (0..painted.len()).filter(|&i| painted[i] < 128 && !near(&outlined, i)).count();
-        let extra = (0..outlined.len()).filter(|&i| outlined[i] < 128 && !near(&painted, i)).count();
+        let missing = (0..painted.len())
+            .filter(|&i| painted[i] < 128 && !near(&outlined, i))
+            .count();
+        let extra = (0..outlined.len())
+            .filter(|&i| outlined[i] < 128 && !near(&painted, i))
+            .count();
         assert!(ink > 100, "{name}: paint drew no ink");
         assert!(
             missing + extra < ink / 100,
@@ -178,11 +258,21 @@ fn each_span_owns_its_glyphs_within_one_shaped_run() {
         ..span("red", INTER)
     };
     let data = text(vec![(ListStyle::None, vec![span("black ", INTER), red])]);
-    let mut cached = layout_text(&fonts, &data, layout_width(data.auto_resize, 0.0), f32::MAX, 1, None);
+    let mut cached = layout_text(
+        &fonts,
+        &data,
+        layout_width(data.auto_resize, 0.0),
+        f32::MAX,
+        1,
+        None,
+    );
     let outlines = text_outlines(&mut cached, &data, 0.0);
     let spans: Vec<u32> = outlines.iter().map(|outline| outline.span).collect();
     assert_eq!(spans, vec![0, 1]);
     let black = outlines[0].path.bounds();
     let red = outlines[1].path.bounds();
-    assert!(black.right() <= red.left(), "{black:?} should end before {red:?}");
+    assert!(
+        black.right() <= red.left(),
+        "{black:?} should end before {red:?}"
+    );
 }

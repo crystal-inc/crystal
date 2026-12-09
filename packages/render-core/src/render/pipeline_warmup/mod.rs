@@ -29,7 +29,7 @@ use skia_safe::{gpu::DirectContext, Surface};
 
 use crate::budget::VramBudget;
 use crate::render::{FrameType, InstantClock, RenderState, Viewport};
-pub use gate::{drive_steps, StepFrame, WarmupGate, WarmupOutcome, WarmupOnce, PROCESS_WARMUP};
+pub use gate::{drive_steps, StepFrame, WarmupGate, WarmupOnce, WarmupOutcome, PROCESS_WARMUP};
 
 /// Device-pixel size of the warm-up's private screen.
 pub const SCREEN_W: i32 = 512;
@@ -136,7 +136,9 @@ pub fn run(
         report.frames += 1;
         report.busy_ms += ms;
         report.max_frame_ms = report.max_frame_ms.max(ms);
-        report.peak_gpu_bytes = report.peak_gpu_bytes.max(usage.resource_cache_usage().resource_bytes);
+        report.peak_gpu_bytes = report
+            .peak_gpu_bytes
+            .max(usage.resource_cache_usage().resource_bytes);
         if let Some(last) = report.steps.last_mut() {
             last.0 += 1;
             last.1 += ms;
@@ -183,7 +185,10 @@ mod metal_tests {
         let views = scene::steps(SCREEN_W as f32 / DPR, SCREEN_H as f32 / DPR);
         assert_eq!(report.steps.len(), views.len());
         let cap = MAX_FRAMES_PER_STEP as u32;
-        assert!(report.steps.iter().all(|(frames, _)| (1..=cap).contains(frames)));
+        assert!(report
+            .steps
+            .iter()
+            .all(|(frames, _)| (1..=cap).contains(frames)));
     }
 
     #[test]

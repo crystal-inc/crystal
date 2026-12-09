@@ -141,11 +141,15 @@ fn poll_until_measured(host: &RenderHost, timeout: Duration) -> (GpuBlock, Prese
         // push is the cheapest honest way to stay dirty — it is what a user
         // panning does.
         nudge += 1.0;
-        host.set_viewport(nudge, 0.0, 1.0, SIZE as f32, SIZE as f32, 1.0).unwrap();
+        host.set_viewport(nudge, 0.0, 1.0, SIZE as f32, SIZE as f32, 1.0)
+            .unwrap();
         last = host.read_frame_metrics().unwrap_or(last);
         if let Some(gpu) = gpu_block(&last) {
             if gpu.state == GPU_TIMING_MEASURED {
-                return (gpu, present_block(&last).expect("present block rides along"));
+                return (
+                    gpu,
+                    present_block(&last).expect("present block rides along"),
+                );
             }
         }
         if Instant::now() >= deadline {
@@ -283,7 +287,8 @@ fn a_target_without_a_queue_reports_unsupported_rather_than_a_free_gpu() {
     // going to warm up would have.
     let mut block = None;
     for _ in 0..10 {
-        host.set_viewport(1.0, 0.0, 1.0, SIZE as f32, SIZE as f32, 1.0).unwrap();
+        host.set_viewport(1.0, 0.0, 1.0, SIZE as f32, SIZE as f32, 1.0)
+            .unwrap();
         let reply = host.read_frame_metrics().unwrap();
         block = gpu_block(&reply);
         std::thread::sleep(Duration::from_millis(5));

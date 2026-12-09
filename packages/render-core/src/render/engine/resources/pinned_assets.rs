@@ -22,6 +22,23 @@ pub(crate) enum AssetSource {
 
 pub struct AssetRegistration {
     source: AssetSource,
+    /// Unique for the process: names this registration to a preparation
+    /// service that holds its decoded source elsewhere (`raster_prep::remote`).
+    serial: u64,
+}
+
+/// On the web the preparation worker keeps a registration's decoded source;
+/// once the registration is gone it can let it go.
+#[cfg(target_arch = "wasm32")]
+impl Drop for AssetRegistration {
+    fn drop(&mut self) {
+        crate::render::engine::raster_prep::remote::retire(self.serial);
+    }
+}
+
+fn next_serial() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 pub(crate) enum AssetExportSnapshot {
@@ -48,6 +65,7 @@ impl AssetRegistration {
     pub fn encoded(bytes: Vec<u8>) -> Self {
         Self {
             source: AssetSource::Encoded(bytes.into()),
+            serial: next_serial(),
         }
     }
 
@@ -58,7 +76,12 @@ impl AssetRegistration {
                 width,
                 height,
             },
+            serial: next_serial(),
         }
+    }
+
+    pub(crate) fn serial(&self) -> u64 {
+        self.serial
     }
 
     pub fn encoded_bytes(&self) -> Option<&[u8]> {
@@ -127,13 +150,13 @@ impl AssetRegistration {
         let native = rgba(width, height)?;
         let retained = rgba(target.0, target.1)?;
         let peak = match &self.source {
-            // One encoded copy plus the decoder's overlapping full-size backings
-            // (the same conservative count `export_working_bytes` makes), plus
-            // the halving chain, which is under a third of the decoded source,
-            // and the retained raster.
+            // The decode (`raster_prep::decode`): the copy of the encoded
+            // bytes it reads and the one raster it decodes into, which stays
+            // the source. Then the halving chain, under a third of it, and the
+            // retained raster.
             AssetSource::Encoded(bytes) => bytes
                 .len()
-                .checked_add(native.checked_mul(3)?)?
+                .checked_add(native)?
                 .checked_add(native / 3)?
                 .checked_add(retained)?,
             AssetSource::Rgba { pixels, .. } if pixels.len() != native => return None,
@@ -150,6 +173,9 @@ impl AssetRegistration {
 
 pub(crate) struct AssetStore {
     entries: HashMap<u32, AssetEntry>,
+    /// What this frame's draws asked of image details (`images::detail`),
+    /// unioned per asset; drained by the next upload pass.
+    detail_wants: std::cell::RefCell<HashMap<u32, crate::render::images::DetailWant>>,
     history: VersionHistory<u32, Option<Arc<AssetRegistration>>>,
     pin_registry: PinRegistry,
     #[cfg(test)]
@@ -167,6 +193,7 @@ impl AssetStore {
     pub(crate) fn with_pin_registry(pin_registry: PinRegistry) -> Self {
         Self {
             entries: HashMap::new(),
+            detail_wants: Default::default(),
             history: VersionHistory::new(),
             pin_registry,
             #[cfg(test)]
@@ -229,6 +256,20 @@ impl AssetStore {
                 .record(&self.pin_registry, revision, id, Some(old_registration));
         }
         self.entries.remove(&id)
+    }
+
+    /// Note that a draw asked `want` of `id`'s detail.
+    pub(crate) fn want_detail(&self, id: u32, want: crate::render::images::DetailWant) {
+        self.detail_wants
+            .borrow_mut()
+            .entry(id)
+            .and_modify(|wanted| *wanted = wanted.union(want))
+            .or_insert(want);
+    }
+
+    /// What draws asked of details since the last call.
+    pub(crate) fn take_detail_wants(&mut self) -> HashMap<u32, crate::render::images::DetailWant> {
+        std::mem::take(self.detail_wants.get_mut())
     }
 
     pub(crate) fn live_registration(&self, id: u32) -> Option<&Arc<AssetRegistration>> {
@@ -305,11 +346,15 @@ impl AssetStore {
             return RasterAssetSnapshot::Missing;
         };
         let entry_bytes = std::mem::size_of::<AssetEntry>();
-        let Some((peak, retained)) = registration
-            .export_raster_bytes(target)
-            .and_then(|(peak, retained)| {
-                Some((peak.checked_add(entry_bytes)?, retained.checked_add(entry_bytes)?))
-            })
+        let Some((peak, retained)) =
+            registration
+                .export_raster_bytes(target)
+                .and_then(|(peak, retained)| {
+                    Some((
+                        peak.checked_add(entry_bytes)?,
+                        retained.checked_add(entry_bytes)?,
+                    ))
+                })
         else {
             return RasterAssetSnapshot::Missing;
         };
@@ -466,8 +511,13 @@ mod export_admission_tests {
         let mut snapshot = AssetStore::empty_export();
         let budget = 128 * 1024 * 1024;
         let mut remaining = budget;
-        let outcome =
-            store.export_raster_snapshot_into(&pin, 7, (160.0, 120.0), &mut snapshot, &mut remaining);
+        let outcome = store.export_raster_snapshot_into(
+            &pin,
+            7,
+            (160.0, 120.0),
+            &mut snapshot,
+            &mut remaining,
+        );
         let retained = 160 * 120 * 4 + std::mem::size_of::<AssetEntry>();
         assert_eq!(outcome, RasterAssetSnapshot::Added { retained });
         assert_eq!(budget - remaining, retained);
@@ -483,14 +533,21 @@ mod export_admission_tests {
         let mut store = AssetStore::new();
         store.register(
             7,
-            Arc::new(AssetRegistration::rgba([1u8, 2, 3, 255].repeat(8 * 4), 8, 4)),
+            Arc::new(AssetRegistration::rgba(
+                [1u8, 2, 3, 255].repeat(8 * 4),
+                8,
+                4,
+            )),
             None,
         );
         let pin = store.pin_registry.pin();
         let mut snapshot = AssetStore::empty_export();
         let mut remaining = usize::MAX;
         store.export_raster_snapshot_into(&pin, 7, (800.0, 400.0), &mut snapshot, &mut remaining);
-        let image = snapshot.get(&7).and_then(|entry| entry.cpu_source.as_ref()).expect("raster");
+        let image = snapshot
+            .get(&7)
+            .and_then(|entry| entry.cpu_source.as_ref())
+            .expect("raster");
         assert_eq!((image.width(), image.height()), (8, 4));
     }
 
@@ -499,7 +556,11 @@ mod export_admission_tests {
     #[test]
     fn a_raster_export_omits_an_image_whose_preparation_cannot_fit() {
         let mut store = AssetStore::new();
-        store.register(7, Arc::new(AssetRegistration::encoded(png_header(10_000, 10_000))), None);
+        store.register(
+            7,
+            Arc::new(AssetRegistration::encoded(png_header(10_000, 10_000))),
+            None,
+        );
         let pin = store.pin_registry.pin();
         let mut snapshot = AssetStore::empty_export();
         let mut remaining = 128 * 1024 * 1024;

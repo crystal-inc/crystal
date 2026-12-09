@@ -23,6 +23,11 @@ import {
 } from '@repo/renderer/render-core/readback/FrameMetricsSnapshot';
 import { registerFont as pushFont } from '@repo/renderer/render-core/channels/registerFont';
 import {
+  startImagePreparation,
+  type ImagePreparationModule,
+  type ImagePreparationWorker,
+} from './image-preparation/imagePreparationClient';
+import {
   createRenderCoreTextLayoutMetricsTransport,
   createRenderCoreTextLayoutSnapshotTransport,
   createRenderCoreTextOutlinesTransport,
@@ -161,7 +166,11 @@ export interface RenderCoreModule {
   // Program pointer — the WORLD-space pointer programs read (`flags` bit 0
   // present, bit 1 pressed), and whether a pointer-reading program may be on
   // screen. Absent from a module built before them.
-  _set_program_pointer?: (worldX: number, worldY: number, flags: number) => void;
+  _set_program_pointer?: (
+    worldX: number,
+    worldY: number,
+    flags: number,
+  ) => void;
   _program_pointer_maybe_live?: () => number;
   // Font channel — TTF bytes cross here, not in the scene
   // delta (the serializer emits only the per-span `fontId`). The core keys the
@@ -623,9 +632,7 @@ function programChannel(
             if (ptr === 0) return [];
             const len = takeLen.call(module);
             return parseProgramDiagnostics(
-              new TextDecoder().decode(
-                module.HEAPU8.slice(ptr, ptr + len),
-              ),
+              new TextDecoder().decode(module.HEAPU8.slice(ptr, ptr + len)),
             );
           },
         }
@@ -669,6 +676,15 @@ function programPointerChannel(
   };
 }
 
+export interface LoadRenderCoreOptions {
+  /**
+   * Start the worker the canvas hands its image preparation to. Only the
+   * editor's canvas has one; a renderer without it prepares images within its
+   * frames.
+   */
+  readonly imagePreparationWorker?: () => ImagePreparationWorker;
+}
+
 /**
  * Load the WASM module, bind it to `canvas`'s WebGL2 context, and run `init_gl`.
  * Throws if the GL context can't be acquired or if `init_gl` returns non-zero.
@@ -676,6 +692,7 @@ function programPointerChannel(
 export async function loadRenderCore(
   canvas: HTMLCanvasElement,
   callbacks: WebRenderCoreLoadCallbacksV1 = {},
+  options: LoadRenderCoreOptions = {},
 ): Promise<LoadedRenderCore> {
   const createModule = (await import('@repo/render-core/dist/render_core.js'))
     .default as unknown as (
@@ -807,6 +824,15 @@ export async function loadRenderCore(
     throw error;
   }
   let contextLost = false;
+
+  // The canvas's images are decoded and resampled on a worker running this
+  // module's own preparation code, so its main thread does neither.
+  const imagePreparation = options.imagePreparationWorker
+    ? startImagePreparation(
+        module as unknown as ImagePreparationModule,
+        options.imagePreparationWorker,
+      )
+    : null;
 
   /**
    * GPU timing over the live context (T5). Created disabled unless this TAB
@@ -1021,6 +1047,7 @@ export async function loadRenderCore(
       : undefined;
 
   const teardown = (): void => {
+    imagePreparation?.dispose();
     gpuTiming.dispose();
     cleanup();
   };
@@ -1028,6 +1055,13 @@ export async function loadRenderCore(
   return {
     module,
     rendererBuildId,
+    // A getter, so each read sees the worker's jobs now.
+    get preparingImages() {
+      return imagePreparation?.busy ?? false;
+    },
+    ...(imagePreparation && {
+      awaitImagePreparation: () => imagePreparation.whenIdle(),
+    }),
     nodeExportGeometry: (id, scale, contentsOnly) => {
       const ptr = module._node_export_geometry(id, scale, contentsOnly ? 1 : 0);
       if (ptr <= 0 || ptr + 16 > module.HEAPU8.length) return null;
@@ -1076,7 +1110,9 @@ export async function loadRenderCore(
       // TIME_ELAPSED target would reject every later frame's `beginQuery`.
       gpuTiming.beginFrame();
       try {
-        return module._render(nowMs, budgetMs);
+        const outcome = module._render(nowMs, budgetMs);
+        imagePreparation?.pump();
+        return outcome;
       } finally {
         gpuTiming.endFrame();
       }

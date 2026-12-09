@@ -4,9 +4,7 @@
 // the axis-aligned angle / center / radius path. Diamond has no native Skia
 // sweep, so it rides a thread-local SkSL runtime effect over a 1D ramp child.
 
-use skia_safe::{
-    gradient, runtime_effect::ChildPtr, Data, Matrix, Point, RuntimeEffect, Shader,
-};
+use skia_safe::{gradient, runtime_effect::ChildPtr, Data, Matrix, Point, RuntimeEffect, Shader};
 
 use crate::scene::paint_data::GradientStop;
 
@@ -86,9 +84,8 @@ pub(super) fn radial_shader(
     let rx = guard_radius(radius.0, 0.001);
     let r_px = rx * w;
     let sy = (guard_radius(radius.1, 0.001) * h) / r_px;
-    let local = Matrix::translate((cx, cy))
-        * Matrix::scale((1.0, sy))
-        * Matrix::translate((-cx, -cy));
+    let local =
+        Matrix::translate((cx, cy)) * Matrix::scale((1.0, sy)) * Matrix::translate((-cx, -cy));
     gradient::shaders::radial_gradient(
         (Point::new(cx, cy), r_px),
         &clamped_straight_gradient(&colors, &pos),
@@ -209,10 +206,6 @@ pub(super) fn diamond_shader(
         .flat_map(|f| f.to_ne_bytes())
         .collect();
     DIAMOND_EFFECT.with(|effect| {
-        effect.make_shader(
-            Data::new_copy(&uniforms),
-            &[ChildPtr::Shader(ramp)],
-            None,
-        )
+        effect.make_shader(Data::new_copy(&uniforms), &[ChildPtr::Shader(ramp)], None)
     })
 }

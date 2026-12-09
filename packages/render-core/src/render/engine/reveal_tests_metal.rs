@@ -106,8 +106,14 @@ fn squares_shown(state: &mut RenderState) -> usize {
 }
 
 fn assert_no_tile_work(state: &mut RenderState) {
-    assert!(state.grid.take_dirty().is_empty(), "no canonical tile is dirtied");
-    assert!(state.rebake_tiles.is_empty(), "no cached tile is marked for re-bake");
+    assert!(
+        state.grid.take_dirty().is_empty(),
+        "no canonical tile is dirtied"
+    );
+    assert!(
+        state.rebake_tiles.is_empty(),
+        "no cached tile is marked for re-bake"
+    );
     assert!(!state.reveal_hold.is_active());
     assert_eq!(state.render(1000., &InstantClock::new()), FrameType::Full);
 }
@@ -117,7 +123,10 @@ fn adding_a_hidden_subtree_schedules_no_tiles() {
     let mut state = fixture();
     state.apply_edit_for_test(subtree(false), &[]);
     for id in std::iter::once(FRAME).chain(11..19) {
-        assert!(state.grid.tiles_of(id).is_none(), "hidden node {id} is not indexed");
+        assert!(
+            state.grid.tiles_of(id).is_none(),
+            "hidden node {id} is not indexed"
+        );
     }
     assert_no_tile_work(&mut state);
     assert_eq!(squares_shown(&mut state), 0);
@@ -181,15 +190,25 @@ fn a_reveal_presents_every_affected_tile_in_one_frame() {
     for held_frames in 0..super::reveal_hold::MAX_HELD_FRAMES {
         let frame_type = state.render(16., &clock);
         let shown = squares_shown(&mut state);
-        assert!(shown == 0 || shown == 8, "a reveal never shows part of itself ({shown} of 8)");
+        assert!(
+            shown == 0 || shown == 8,
+            "a reveal never shows part of itself ({shown} of 8)"
+        );
         if shown == 8 {
             assert!(!state.reveal_hold.is_active());
-            assert!(held_frames > 0, "the starved frames must have baked over several frames");
+            assert!(
+                held_frames > 0,
+                "the starved frames must have baked over several frames"
+            );
             settle(&mut state);
             assert_eq!(squares_shown(&mut state), 8);
             return;
         }
-        assert_eq!(frame_type, FrameType::Partial, "a held reveal keeps the loop awake");
+        assert_eq!(
+            frame_type,
+            FrameType::Partial,
+            "a held reveal keeps the loop awake"
+        );
     }
     panic!("the reveal must present before its frame allowance runs out");
 }
@@ -225,10 +244,10 @@ fn a_reveal_shows_geometry_and_text_while_an_image_upload_is_pending() {
             id: asset_id,
             parent: FRAME,
             kind: Kind::Image,
-            x: (asset_id - 100) as f32 * 120. + 20.,
+            x: (asset_id - 100) as f32 * 60. + 20.,
             y: 380.,
-            w: 100.,
-            h: 100.,
+            w: 50.,
+            h: 50.,
             image: Some(ImageRef {
                 asset_id,
                 ..Default::default()
@@ -242,12 +261,15 @@ fn a_reveal_shows_geometry_and_text_while_an_image_upload_is_pending() {
     state.apply_edit_for_test(vec![frame(true)], &[]);
     assert!(state.reveal_hold.is_active());
 
-    assert_eq!(state.render(1000., &InstantClock::new()), FrameType::Partial);
+    assert_eq!(
+        state.render(1000., &InstantClock::new()),
+        FrameType::Partial
+    );
     assert!(state.assets[&last_asset].gpu_texture.is_none());
     assert_eq!(squares_shown(&mut state), 8);
     assert_ne!(state.sample_pixels(600, 100, 200, 100), hidden_text);
     assert!(!state.reveal_hold.is_active());
-    let pixel_x = MAX_IMAGE_UPLOADS_PER_FRAME as i32 * 120 + 28;
+    let pixel_x = MAX_IMAGE_UPLOADS_PER_FRAME as i32 * 60 + 28;
     assert_eq!(
         state.sample_pixels(pixel_x, 388, 1, 1),
         [0xE8, 0xE8, 0xE8, 0xFF]
@@ -270,11 +292,21 @@ fn hidden_text_is_laid_out_ahead_of_its_reveal() {
     let mut moved = frame(false);
     moved.y = 1.;
     state.apply_edit_for_test(vec![moved], &[]);
-    assert_eq!(state.staged_text.len(), 1, "a re-upserted hidden ancestor stages its text once");
+    assert_eq!(
+        state.staged_text.len(),
+        1,
+        "a re-upserted hidden ancestor stages its text once"
+    );
     settle(&mut state);
     assert!(state.staged_text.is_empty());
-    assert!(state.valid_cached_text(40).is_some(), "the layout waits in the retained cache");
-    assert!(state.grid.tiles_of(40).is_none(), "and the text is still not indexed");
+    assert!(
+        state.valid_cached_text(40).is_some(),
+        "the layout waits in the retained cache"
+    );
+    assert!(
+        state.grid.tiles_of(40).is_none(),
+        "and the text is still not indexed"
+    );
 
     state.apply_edit_for_test(vec![frame(true)], &[]);
     assert!(state.grid.tiles_of(40).is_some());
@@ -293,11 +325,17 @@ fn hidden_text_laid_out_ahead_never_keeps_an_idle_loop_awake() {
     }
     state.apply_edit_for_test(shapes, &[]);
     assert_eq!(state.render(1000., &InstantClock::new()), FrameType::Full);
-    assert!(!state.staged_text.is_empty(), "one frame lays out only part of it");
+    assert!(
+        !state.staged_text.is_empty(),
+        "one frame lays out only part of it"
+    );
     for _ in 0..8 {
         state.render(1000., &InstantClock::new());
     }
-    assert!(state.staged_text.is_empty(), "frames the loop renders keep laying it out");
+    assert!(
+        state.staged_text.is_empty(),
+        "frames the loop renders keep laying it out"
+    );
 }
 
 #[test]
@@ -315,7 +353,10 @@ fn discarding_derived_resources_releases_a_held_reveal_and_staged_text() {
     state
         .discard_derived_resources(state.resource_owner_generation)
         .expect("current owner");
-    assert!(!state.reveal_hold.is_active(), "held pixels are derived resources");
+    assert!(
+        !state.reveal_hold.is_active(),
+        "held pixels are derived resources"
+    );
     assert!(state.staged_text.is_empty());
     settle(&mut state);
     assert_eq!(squares_shown(&mut state), 8);
@@ -337,8 +378,14 @@ fn a_reveal_holds_only_the_tiles_its_content_reaches() {
     shown.w = 1536.;
     state.apply_edit_for_test(vec![shown, rect(51, 0, x - 50., y - 50., 0x0000FFFF)], &[]);
     let factor = state.bake_viewport().factor();
-    assert!(state.reveal_hold.image((0, 0), factor).is_some(), "a revealed tile is held");
-    assert!(state.reveal_hold.image((3, 1), factor).is_none(), "an unrelated tile is not held");
+    assert!(
+        state.reveal_hold.image((0, 0), factor).is_some(),
+        "a revealed tile is held"
+    );
+    assert!(
+        state.reveal_hold.image((3, 1), factor).is_none(),
+        "an unrelated tile is not held"
+    );
 
     let clock = StarvedClock(std::cell::Cell::new(0.));
     let at = (y as usize * SIZE.0 as usize + x as usize) * 4;
@@ -352,9 +399,15 @@ fn a_reveal_holds_only_the_tiles_its_content_reaches() {
                 pixels[i..i + 4] == [0xFF, 0, 0, 0xFF]
             })
             .count();
-        assert!(revealed == 0 || revealed == 7, "a reveal never shows part of itself ({revealed} of 7)");
+        assert!(
+            revealed == 0 || revealed == 7,
+            "a reveal never shows part of itself ({revealed} of 7)"
+        );
         if pixels[at..at + 4] == [0, 0, 0xFF, 0xFF] {
-            assert!(state.reveal_hold.is_active(), "the unrelated edit showed while the reveal was held");
+            assert!(
+                state.reveal_hold.is_active(),
+                "the unrelated edit showed while the reveal was held"
+            );
             return;
         }
     }
@@ -371,14 +424,26 @@ fn a_reveal_off_screen_holds_nothing() {
     let mut shown = frame(true);
     shown.x = 20_000.;
     state.apply_edit_for_test(vec![shown], &[]);
-    assert!(state.grid.tiles_of(11).is_some(), "the revealed content is indexed");
-    assert!(!state.reveal_hold.is_active(), "nothing on screen waits for it");
+    assert!(
+        state.grid.tiles_of(11).is_some(),
+        "the revealed content is indexed"
+    );
+    assert!(
+        !state.reveal_hold.is_active(),
+        "nothing on screen waits for it"
+    );
 }
 
 #[test]
 fn a_reveal_during_a_zoom_settle_keeps_the_stretched_tiles_on_screen() {
     let mut state = fixture();
-    state.pool.upsert(Shape { w: 4000., h: 2000., x: -100., y: -100., ..rect(2, 0, 0., 0., 0x0000FFFF) });
+    state.pool.upsert(Shape {
+        w: 4000.,
+        h: 2000.,
+        x: -100.,
+        y: -100.,
+        ..rect(2, 0, 0., 0., 0x0000FFFF)
+    });
     tiles::reindex_grid(&mut state);
     state.apply_edit_for_test(subtree(false), &[]);
     settle(&mut state);
@@ -395,7 +460,9 @@ fn a_reveal_during_a_zoom_settle_keeps_the_stretched_tiles_on_screen() {
     let factor = state.bake_viewport().factor();
     let (visible, _) = super::tile_space::visible_interest_rects(&state.bake_viewport());
     assert!(
-        visible.tiles().any(|tile| state.bake_factors.get(&tile) != Some(&factor)),
+        visible
+            .tiles()
+            .any(|tile| state.bake_factors.get(&tile) != Some(&factor)),
         "the settle must still be re-baking when the reveal lands"
     );
 
@@ -408,7 +475,8 @@ fn a_reveal_during_a_zoom_settle_keeps_the_stretched_tiles_on_screen() {
             for x in (8..SIZE.0 as usize).step_by(64) {
                 let at = (y * SIZE.0 as usize + x) * 4;
                 assert!(
-                    pixels[at..at + 3] != [0xF6, 0xF7, 0xF8] && pixels[at..at + 3] != [0xE0, 0xE0, 0xE0],
+                    pixels[at..at + 3] != [0xF6, 0xF7, 0xF8]
+                        && pixels[at..at + 3] != [0xE0, 0xE0, 0xE0],
                     "the canvas background shows at ({x}, {y}) while the reveal is held"
                 );
             }
@@ -422,7 +490,13 @@ fn a_reveal_during_a_zoom_settle_keeps_the_stretched_tiles_on_screen() {
 #[test]
 fn a_reveal_during_a_zoom_settle_composes_stand_ins_only_for_the_tiles_it_reaches() {
     let mut state = fixture();
-    state.pool.upsert(Shape { w: 4000., h: 2000., x: -100., y: -100., ..rect(2, 0, 0., 0., 0x0000FFFF) });
+    state.pool.upsert(Shape {
+        w: 4000.,
+        h: 2000.,
+        x: -100.,
+        y: -100.,
+        ..rect(2, 0, 0., 0., 0x0000FFFF)
+    });
     tiles::reindex_grid(&mut state);
     let mut shapes = subtree(false);
     shapes.truncate(2);
@@ -442,8 +516,14 @@ fn a_reveal_during_a_zoom_settle_composes_stand_ins_only_for_the_tiles_it_reache
     assert_ne!(state.bake_scale, outgoing, "the zoom must settle");
     let factor = state.bake_viewport().factor();
     let (visible, _) = super::tile_space::visible_interest_rects(&state.bake_viewport());
-    let unbaked = visible.tiles().filter(|tile| state.bake_factors.get(tile) != Some(&factor)).count();
-    assert!(unbaked > 2, "the settle must still be re-baking most tiles ({unbaked})");
+    let unbaked = visible
+        .tiles()
+        .filter(|tile| state.bake_factors.get(tile) != Some(&factor))
+        .count();
+    assert!(
+        unbaked > 2,
+        "the settle must still be re-baking most tiles ({unbaked})"
+    );
 
     let mut shown = frame(true);
     shown.w = 400.;
@@ -461,7 +541,13 @@ fn a_reveal_during_a_zoom_settle_composes_stand_ins_only_for_the_tiles_it_reache
 #[test]
 fn a_stand_in_over_its_baked_tile_composites_a_translucent_fill_once() {
     let mut state = fixture();
-    state.pool.upsert(Shape { w: 4000., h: 2000., x: -100., y: -100., ..rect(2, 0, 0., 0., 0x0000FF80) });
+    state.pool.upsert(Shape {
+        w: 4000.,
+        h: 2000.,
+        x: -100.,
+        y: -100.,
+        ..rect(2, 0, 0., 0., 0x0000FF80)
+    });
     tiles::reindex_grid(&mut state);
     state.apply_edit_for_test(subtree(false), &[]);
     settle(&mut state);
@@ -495,11 +581,17 @@ fn a_stand_in_over_its_baked_tile_composites_a_translucent_fill_once() {
         if !state.reveal_hold.is_active() {
             break;
         }
-        if visible.tiles().all(|tile| state.bake_factors.get(&tile) == Some(&factor)) {
+        if visible
+            .tiles()
+            .all(|tile| state.bake_factors.get(&tile) == Some(&factor))
+        {
             held_over_baked.push(state.read_screen_rgba_for_test());
         }
     }
-    assert!(!held_over_baked.is_empty(), "stand-ins must be drawn over their baked tiles");
+    assert!(
+        !held_over_baked.is_empty(),
+        "stand-ins must be drawn over their baked tiles"
+    );
     settle(&mut state);
     let settled = state.read_screen_rgba_for_test();
     let at = |x: usize, y: usize| (y * SIZE.0 as usize + x) * 4;
@@ -513,8 +605,14 @@ fn a_stand_in_over_its_baked_tile_composites_a_translucent_fill_once() {
                 if (0..3).any(|c| settled[i + c].abs_diff(fill[c]) > 3) {
                     continue;
                 }
-                let worst = (0..3).map(|c| pixels[i + c].abs_diff(fill[c])).max().unwrap_or(0);
-                assert!(worst <= 3, "the fill at ({x}, {y}) is composited twice while held");
+                let worst = (0..3)
+                    .map(|c| pixels[i + c].abs_diff(fill[c]))
+                    .max()
+                    .unwrap_or(0);
+                assert!(
+                    worst <= 3,
+                    "the fill at ({x}, {y}) is composited twice while held"
+                );
             }
         }
     }

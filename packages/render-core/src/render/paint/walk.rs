@@ -17,8 +17,7 @@ use crate::render::instances::{draw_instance, subtree_painted_outset_per_side};
 use crate::render::paints::apply_user_blend;
 use crate::render::strokes::draw_shape_strokes;
 use crate::render::text::{
-    paint_text, paint_text_shadows, text_paint_extent,
-    text_vertical_offset,
+    paint_text, paint_text_shadows, text_paint_extent, text_vertical_offset,
 };
 use crate::render::transform::{instance_source_pose_base_matrix, local_matrix};
 use crate::scene::paint_data::BlendMode;
@@ -207,7 +206,13 @@ pub(super) fn paint_subtree_scope(
             } else {
                 frame.children.find(|&&id| {
                     pass.pool.get(id).is_some_and(|s| {
-                        !is_subpixel_leaf(s, pass.pool, pass.factor, pass.modifiers, pass.text_layout)
+                        !is_subpixel_leaf(
+                            s,
+                            pass.pool,
+                            pass.factor,
+                            pass.modifiers,
+                            pass.text_layout,
+                        )
                     })
                 })
             };
@@ -305,9 +310,18 @@ fn enter_node<'a>(
     // An inherited record can move a nested variant's descendants beyond
     // either authored box. Their resolved bodies own the final visibility test.
     let inherited_variant = matches!(source.kind, Kind::Instance)
-        && pass.overrides.is_some_and(|lens| lens.can_change_variant_contents());
-    if node.check_effective_leaf && !inherited_variant
-        && is_subpixel_leaf(effective_source, pass.pool, pass.factor, pass.modifiers, pass.text_layout)
+        && pass
+            .overrides
+            .is_some_and(|lens| lens.can_change_variant_contents());
+    if node.check_effective_leaf
+        && !inherited_variant
+        && is_subpixel_leaf(
+            effective_source,
+            pass.pool,
+            pass.factor,
+            pass.modifiers,
+            pass.text_layout,
+        )
     {
         return Ok(None);
     }
@@ -471,7 +485,8 @@ fn enter_node<'a>(
     // Fade the complete output, including a procedural effect's replacement
     // draw. A bake of this node is the input to that draw, before its opacity.
     let restore_count = canvas.save_count();
-    if let Some(reveal) = reveal.filter(|r| r.opacity < 1. && pass.program_content_root != Some(id)) {
+    if let Some(reveal) = reveal.filter(|r| r.opacity < 1. && pass.program_content_root != Some(id))
+    {
         begin_reveal_opacity(canvas, reveal.opacity);
     }
     // PROGRAM EFFECTS: drawn from a node-local image of the subtree, in place
@@ -775,7 +790,18 @@ pub(super) fn prepare_node_scope(
     };
     let [l, t, r, b] = crate::render::effects::painted_outset_per_side(cull_shape);
     let [bl, bt, br, bb] = if matches!(s.kind, Kind::Text) {
-        text_paint_extent(s.text.as_ref(), eff.w, eff.h, super::occurrence_paragraph(pass.pool, pass.text_layout, pass.overrides, s, (eff.w, eff.h)))
+        text_paint_extent(
+            s.text.as_ref(),
+            eff.w,
+            eff.h,
+            super::occurrence_paragraph(
+                pass.pool,
+                pass.text_layout,
+                pass.overrides,
+                s,
+                (eff.w, eff.h),
+            ),
+        )
     } else {
         [0., 0., eff.w, eff.h]
     };
@@ -884,6 +910,7 @@ pub(super) fn paint_body(
                 draw_image(
                     canvas,
                     ImageDraw {
+                        detail: Some(pass.images),
                         eff: &eff,
                         image: pass.images.image(image.asset_id),
                         image_ref: image,
@@ -911,7 +938,8 @@ pub(super) fn paint_body(
             flatten_gradient,
             // FAST-MODE (B1): edge AA off while moving, except on thin features;
             // on at rest so goldens stay byte-identical.
-            pass.edges().for_thickness(silhouette_min_thickness(s, &eff)),
+            pass.edges()
+                .for_thickness(silhouette_min_thickness(s, &eff)),
             pass.path_simplify_area,
             fused_blur,
             super::fills::ProgramScope {
@@ -951,7 +979,13 @@ pub(super) fn paint_body(
             // extreme zoom-out a glyph just collapses into a cheap sub-pixel
             // smudge (Skia clips it) — never a box. A cache miss (text not laid
             // out yet) simply paints nothing.
-            let cached = super::occurrence_paragraph(pass.pool, pass.text_layout, pass.overrides, s, (eff.w, eff.h));
+            let cached = super::occurrence_paragraph(
+                pass.pool,
+                pass.text_layout,
+                pass.overrides,
+                s,
+                (eff.w, eff.h),
+            );
             if let Some(cached) = cached {
                 // Vertical-align shift (B.7) — CHEAP, computed here per frame,
                 // NO layout (reads the cached `total_height`).

@@ -112,6 +112,8 @@ pub async fn create_canvas_output(app: tauri::AppHandle, id: String) -> Result<(
                     surface_h: 1.0,
                     ..Default::default()
                 },
+                // Only the main canvas is sized to the device.
+                None,
                 #[cfg(debug_assertions)]
                 None,
             );

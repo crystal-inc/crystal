@@ -4,6 +4,7 @@ use super::compose::{
     MetatilePaintKey, TileBatchPaint,
 };
 use super::evict::run_priority_eviction_if_over_target;
+use super::live_drawers::{live_drawers, ProgramInput};
 use super::paint_bounds::{ContextMemo, ProjectedNode};
 use super::providers::{DecodedAssets, RenderedInstances, TextLayouts};
 use super::resource_needs::layout_resource_text;
@@ -22,7 +23,6 @@ use super::{
 };
 use crate::render::paint::reset_save_layer_count;
 use crate::render::programs::LivePrograms;
-use super::live_drawers::{live_drawers, ProgramInput};
 use crate::render::{next_lod_flags, run_frame_admitted, Clock, FrameType, Viewport};
 use crate::tiles::grid::{Tile, TileRange};
 use crate::tiles::pending::{PendingTiles, TileBatch};
@@ -209,14 +209,23 @@ impl RenderState {
     /// Readiness of the pixels used for presentation at the current camera.
     /// Prefetch may still be outstanding. A private batch can straddle the
     /// edge after a pan; its members only become drawable when published.
-    fn visible_raster_ready(&self, pending: &PendingTiles, visible: TileRange, factor: f32) -> bool {
+    fn visible_raster_ready(
+        &self,
+        pending: &PendingTiles,
+        visible: TileRange,
+        factor: f32,
+    ) -> bool {
         !pending.has_visible_work()
-            && !self.inflight_metatile.as_ref().is_some_and(|job| {
-                job.batch().tiles().any(|tile| visible.contains(tile))
-            })
+            && !self
+                .inflight_metatile
+                .as_ref()
+                .is_some_and(|job| job.batch().tiles().any(|tile| visible.contains(tile)))
             && visible.tiles().all(|tile| {
                 self.textures.contains(tile)
-                    && self.bake_factors.get(&tile).is_some_and(|&baked| (baked - factor).abs() <= 1e-3)
+                    && self
+                        .bake_factors
+                        .get(&tile)
+                        .is_some_and(|&baked| (baked - factor).abs() <= 1e-3)
                     && !self.rebake_tiles.contains_key(&tile)
             })
     }
@@ -242,8 +251,11 @@ impl RenderState {
             .copied()
             .filter(|id| !self.deferred_text_ids.contains(id))
             .collect();
-        self.resource_needs
-            .ready_to_reveal(paints_here, &deferred_variants, &self.text_override_layout)
+        self.resource_needs.ready_to_reveal(
+            paints_here,
+            &deferred_variants,
+            &self.text_override_layout,
+        )
     }
 
     /// Count the live programs on screen without repainting anything, and
@@ -300,7 +312,9 @@ fn repaint_drawers(
         return 0;
     }
     if repaint {
-        state.program_live_content.extend(plan.content.iter().copied());
+        state
+            .program_live_content
+            .extend(plan.content.iter().copied());
     }
     let nearby = super::resource_needs::indexed_candidates(state, *visible, bake_vp.factor());
     let drawers: Vec<u32> = match nearby {
@@ -360,7 +374,9 @@ fn repaint_drawers(
         if repaint && plan.content.contains(&id) {
             state.program_live_hosts.insert(id);
         }
-        if repaint { tiles.extend(range.tiles()); }
+        if repaint {
+            tiles.extend(range.tiles());
+        }
     }
     // A visible drawer renders its variant AND every variant nested in it: an
     // inline-drawn variant reaches a nested instance's own cached snapshot, so
@@ -416,10 +432,7 @@ fn live_variant_closure(
 }
 
 /// Whether `id` and every ancestor are visible.
-pub(super) fn shown_with_ancestors(
-    pool: &crate::scene::shapes_pool::ShapesPool,
-    id: u32,
-) -> bool {
+pub(super) fn shown_with_ancestors(pool: &crate::scene::shapes_pool::ShapesPool, id: u32) -> bool {
     let mut chain = crate::scene::shapes_pool::parent_chain(pool, id);
     chain.all(|shape| shape.visible) && !chain.cyclic
 }
@@ -637,7 +650,10 @@ impl RenderState {
 
         // All modifier setters share one reverse-use closure before providers and
         // tile scheduling can consume cached variant pixels.
-        state.variant_bounds.get_mut().prepare_overlays(&state.pool, &state.modifiers);
+        state
+            .variant_bounds
+            .get_mut()
+            .prepare_overlays(&state.pool, &state.modifiers);
         state.prepare_pending_modifiers_for_frame();
         // Every placement read below (asset admission, compose) sees this frame's
         // node boxes, modifiers included.
@@ -691,8 +707,12 @@ impl RenderState {
         state.presence_motion.observe(presence_motion, now_ms);
         state.viewport_motion.observe(viewport_engaged, now_ms);
         let interacting = state.fast_mode_override.unwrap_or(
-            state.presence_motion.active(settle_clock, FAST_MODE_IDLE_FRAMES, now_ms)
-                || state.viewport_motion.active(settle_clock, FAST_MODE_IDLE_FRAMES, now_ms),
+            state
+                .presence_motion
+                .active(settle_clock, FAST_MODE_IDLE_FRAMES, now_ms)
+                || state
+                    .viewport_motion
+                    .active(settle_clock, FAST_MODE_IDLE_FRAMES, now_ms),
         );
         // TEST-ONLY mirror of the fast-mode decision (see the field doc).
         state.last_interacting_for_test = interacting;
@@ -740,7 +760,9 @@ impl RenderState {
             state.last_render_scale = state.viewport.scale;
         }
         state.zoom_motion.observe(!scale_stable_vs_render, now_ms);
-        state.zoom_settled = !state.zoom_motion.active(settle_clock, SETTLE_FRAMES, now_ms);
+        state.zoom_settled = !state
+            .zoom_motion
+            .active(settle_clock, SETTLE_FRAMES, now_ms);
 
         // EAGER ZOOM RE-TILING. During a continuous sweep the scale
         // moves every frame so `zoom_motion` never rests → blit-only (~9 ms/
@@ -978,6 +1000,38 @@ impl RenderState {
         let _schedule_scope = crate::diagnostics::functions::Scope::enter(
             crate::diagnostics::functions::Function::TileSchedule,
         );
+        // Tiles that keep showing the previous generation while the images they
+        // draw get their texture for this factor (`image_hold`).
+        let image_held = {
+            let awaiting = &state.resource_needs.awaiting_uploads;
+            let user_ranges: Vec<_> = if awaiting.is_empty() {
+                Vec::new()
+            } else {
+                let roots: std::collections::HashSet<u32> = state
+                    .resource_needs
+                    .images
+                    .iter()
+                    .filter(|need| need.visible && awaiting.contains(&need.asset))
+                    .map(|need| need.root)
+                    .collect();
+                roots
+                    .into_iter()
+                    .filter_map(|root| state.grid.tiles_of(root))
+                    .collect()
+            };
+            let window = crate::tiles::grid::TileRange {
+                min_col: visible.min_col.min(interest.min_col),
+                min_row: visible.min_row.min(interest.min_row),
+                max_col: visible.max_col.max(interest.max_col),
+                max_row: visible.max_row.max(interest.max_row),
+            };
+            let retained = &state.retained_prev;
+            state
+                .image_hold
+                .held_tiles(bake_vp.factor(), window, &user_ranges, |x, y| {
+                    retained.covers_point(x, y)
+                })
+        };
         let carried: Vec<Tile> = match state.pending.take() {
             Some(p) => p.collect(),
             None => Vec::new(),
@@ -1053,7 +1107,9 @@ impl RenderState {
                     }
                 }
                 for tile in visible.tiles() {
-                    if !state.textures.contains(tile) || is_stale_factor(tile) {
+                    if (!state.textures.contains(tile) || is_stale_factor(tile))
+                        && !image_held.contains(&tile)
+                    {
                         dirty.insert(tile);
                     }
                 }
@@ -1066,7 +1122,9 @@ impl RenderState {
                 // the margin fills only with spare budget (typically at rest / slow
                 // pan), never stealing a frame from the visible region.
                 for tile in interest.tiles() {
-                    if !state.textures.contains(tile) || is_stale_factor(tile) {
+                    if (!state.textures.contains(tile) || is_stale_factor(tile))
+                        && !image_held.contains(&tile)
+                    {
                         dirty.insert(tile);
                     }
                 }
@@ -1127,9 +1185,10 @@ impl RenderState {
         // replaceable tile cache. Later camera or resource changes invalidate
         // the recorded image, but the replacement tiles still get their turn.
         let tile_work = !pending.is_empty() || state.inflight_metatile.is_some();
-        let defer_direct_tile_raster = tile_work && (state.direct_modifier_paint
-            || (state.scene_presentation.is_first_frame()
-                && !state.visible_raster_ready(&pending, visible, bake_vp.factor())));
+        let defer_direct_tile_raster = tile_work
+            && (state.direct_modifier_paint
+                || (state.scene_presentation.is_first_frame()
+                    && !state.visible_raster_ready(&pending, visible, bake_vp.factor())));
         let allow_resumable_metatile = deferred_decodes.is_empty()
             && state.deferred_bake_ids.is_empty()
             && state.deferred_text_ids.is_empty()
@@ -1185,7 +1244,11 @@ impl RenderState {
             let instances = RenderedInstances(&instance_images, &instance_hashes);
             // Read-only laid-out-text provider (B.1 — the pre-pass laid out every
             // text node just above; paint only blits the cached paragraphs).
-            let text_layouts = TextLayouts(&state.text_layout, &state.text_override_layout, Some(&state.variant_bounds));
+            let text_layouts = TextLayouts(
+                &state.text_layout,
+                &state.text_override_layout,
+                Some(&state.variant_bounds),
+            );
             // The frame's programs: fills read their shaders (and step their
             // state, once per frame) through this.
             let programs = LivePrograms::new(&mut state.programs, program_frame)
@@ -1209,9 +1272,10 @@ impl RenderState {
             // drains Partial to completion even with no input).
             // The compose and submit that follow paint are part of this frame:
             // stop painting early enough for them to fit.
-            let paint_budget_ms = state
-                .compose_reserve
-                .paint_budget_ms(remaining_budget_ms(budget_ms, frame_start_ms, clock.now_ms()), budget_ms);
+            let paint_budget_ms = state.compose_reserve.paint_budget_ms(
+                remaining_budget_ms(budget_ms, frame_start_ms, clock.now_ms()),
+                budget_ms,
+            );
             let frame_type_result = if defer_direct_tile_raster {
                 // Direct modifier paint is the complete visible frame. Baking the
                 // committed tile cache at the same time cannot affect the pixels
@@ -1460,7 +1524,9 @@ impl RenderState {
             VisibleRaster::Ready
         } else if !state.visible_raster_ready(&pending, visible, bake_vp.factor()) {
             VisibleRaster::Incomplete
-        } else if pending_remaining == 0 || (state.viewport.factor() - bake_vp.factor()).abs() <= 1e-3 {
+        } else if pending_remaining == 0
+            || (state.viewport.factor() - bake_vp.factor()).abs() <= 1e-3
+        {
             VisibleRaster::Ready
         } else {
             VisibleRaster::BakeLevel
@@ -1485,7 +1551,9 @@ impl RenderState {
             interacting,
             visible_ready,
         );
-        state.compose_reserve.observe(clock.now_ms() - compose_start_ms);
+        state
+            .compose_reserve
+            .observe(clock.now_ms() - compose_start_ms);
 
         // 8e.1 PLACEHOLDER-THEN-UPGRADE. The placeholder frame is now SUBMITTED, so
         // the deferred first-decode (the `from_encoded` stall) runs OFF the visible
@@ -1501,6 +1569,8 @@ impl RenderState {
         let asset_upgrade_start = crate::metrics::now();
         let upgraded_assets =
             upgrade_deferred_assets(state, &deferred_decodes, clock, frame_start_ms, budget_ms);
+        // Sharper parts of the images this frame's draws enlarged.
+        let image_details = super::image_detail::update_image_details(state);
         crate::metrics::with_metrics(|m| {
             m.asset_upgrade_us = crate::metrics::elapsed_us(asset_upgrade_start)
         });
@@ -1694,11 +1764,13 @@ impl RenderState {
             || state.program_effect_compose_deferred
             || deferred_bakes
             || upgraded_assets
+            || image_details
+            || state.image_detail_wants.is_pending()
             || state.resource_needs.uploads_pending
             || state.resource_needs.text.pending()
             || (!state.resource_needs.complete && !state.resource_needs.failed);
         // A held reveal keeps the loop awake without raster work: live programs keep their clock.
-        let held_work_owed = state.reveal_hold.is_active();
+        let held_work_owed = state.reveal_hold.is_active() || state.image_hold.is_holding();
         let effective_type = if scene_work_owed || camera_settle_owed || held_work_owed {
             FrameType::Partial
         } else {

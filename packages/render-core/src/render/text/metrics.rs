@@ -62,8 +62,8 @@ use crate::text::doc::{TextData, TextParagraph};
 use crate::text::fonts::FontStore;
 
 use super::ink::{text_vertical_offset, InkBounds};
-use super::outlines::{encode_text_outlines, text_outlines};
 use super::layout::{layout_paragraphs, layout_text, layout_width};
+use super::outlines::{encode_text_outlines, text_outlines};
 use super::snapshot::serialize_layout_snapshot;
 use super::style::build_paragraph;
 use super::CachedText;
@@ -361,7 +361,10 @@ pub fn outline_text_layout_payload(
 ) -> Result<Vec<u8>, TextLayoutMeasurementError> {
     let text = parse_text_layout_payload(document, box_w, box_h, MAX_EXPORT_TEXT_OUTLINE_BYTES)?;
     let (mut cached, v_offset) = lay_out_payload(fonts, &text, box_w, box_h, revision);
-    Ok(encode_text_outlines(&text_outlines(&mut cached, &text, v_offset), revision))
+    Ok(encode_text_outlines(
+        &text_outlines(&mut cached, &text, v_offset),
+        revision,
+    ))
 }
 
 /// Lay a decoded payload out as paint would, with its vertical-align shift.

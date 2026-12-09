@@ -100,7 +100,8 @@ impl RenderState {
     }
 
     pub(crate) fn has_pending_animation_inputs(&self) -> bool {
-        self.animation_instances_pending || self.growth_inputs_pending
+        self.animation_instances_pending
+            || self.growth_inputs_pending
             || self.resource_needs.animation_uploads_pending
             || self.program_pointer_pending()
     }
@@ -215,7 +216,14 @@ impl RenderState {
         let changed = self.set_viewport(x, y, scale, w, h, dpr);
         let view = &self.viewport;
         let accepted = values
-            == [view.tx, view.ty, view.scale, view.surface_w, view.surface_h, view.dpr];
+            == [
+                view.tx,
+                view.ty,
+                view.scale,
+                view.surface_w,
+                view.surface_h,
+                view.dpr,
+            ];
         let intent_changed = accepted && stamp > self.viewport_intent;
         if intent_changed {
             self.viewport_intent = stamp;
@@ -240,7 +248,11 @@ impl RenderState {
     #[cfg(all(feature = "metal", target_os = "macos"))]
     pub(crate) fn screen_capture_camera(
         &self,
-    ) -> (crate::render::Viewport, Option<crate::render::BackgroundState>, bool) {
+    ) -> (
+        crate::render::Viewport,
+        Option<crate::render::BackgroundState>,
+        bool,
+    ) {
         let chrome = &self.chrome;
         let background = self.background.get().copied();
         let fixed_dots = background.is_some_and(|bg| {
@@ -697,7 +709,10 @@ impl RenderState {
         // queued; in that case the existing direct ordered painter is complete.
         let canonical_tiles_ready = !self.grid.has_dirty()
             && self.rebake_tiles.is_empty()
-            && self.pending.as_ref().is_none_or(|pending| pending.is_empty())
+            && self
+                .pending
+                .as_ref()
+                .is_none_or(|pending| pending.is_empty())
             && self.inflight_metatile.is_none();
         let common = (!self.modifier_tiles_live && canonical_tiles_ready)
             .then(|| {
@@ -999,7 +1014,10 @@ mod tests {
         let camera = |x| [x, 0., 1., 16., 16., 1.];
 
         assert!(state.set_frame_viewport(camera(1.), 7, 42, Some(11.)));
-        assert_eq!(state.screen_capture_camera_stamp(Some((0, 7))), (42, Some(11.)));
+        assert_eq!(
+            state.screen_capture_camera_stamp(Some((0, 7))),
+            (42, Some(11.))
+        );
         assert_eq!(state.screen_capture_camera_stamp(Some((0, 8))), (0, None));
 
         assert!(state.set_frame_viewport(camera(2.), 8, 1, None));

@@ -181,7 +181,17 @@ fn recolor_variant_child() -> Vec<u8> {
     buf.extend_from_slice(&0u16.to_le_bytes()); // incremental
     write_upsert(
         &mut buf,
-        &core_bytes(11, 10, KIND_RECT, 50.0, 50.0, 40.0, 40.0, SECTION_BIT_FILLS, 0),
+        &core_bytes(
+            11,
+            10,
+            KIND_RECT,
+            50.0,
+            50.0,
+            40.0,
+            40.0,
+            SECTION_BIT_FILLS,
+            0,
+        ),
         &fills_section(GREEN),
     );
     buf
@@ -251,7 +261,12 @@ fn make_metal() -> Option<(gpu::DirectContext, skia_safe::Surface)> {
         )
     };
     let mut ctx = gpu::direct_contexts::make_metal(&backend, None)?;
-    let image_info = ImageInfo::new((SURFACE, SURFACE), ColorType::RGBA8888, AlphaType::Premul, None);
+    let image_info = ImageInfo::new(
+        (SURFACE, SURFACE),
+        ColorType::RGBA8888,
+        AlphaType::Premul,
+        None,
+    );
     let surface = gpu::surfaces::render_target(
         &mut ctx,
         Budgeted::Yes,
@@ -270,7 +285,9 @@ fn make_metal() -> Option<(gpu::DirectContext, skia_safe::Surface)> {
 /// a settled band). `SETTLE_FRAMES` is 4, so we drive a few identical viewport +
 /// render passes to cross the settle threshold and trigger the band re-tile.
 fn render_settled(state: &mut RenderState, scale: f32) {
-    let clock = InstantClock { start: Instant::now() };
+    let clock = InstantClock {
+        start: Instant::now(),
+    };
     for _ in 0..8 {
         state.set_viewport(0.0, 0.0, scale, SURFACE as f32, SURFACE as f32, 1.0);
         state.render(1000.0, &clock);
@@ -298,7 +315,9 @@ fn shared_snapshot_matches_live_pixels_and_rebakes_only_on_content_change() {
     // (a) COLD FRAME: the variant referenced by TWO instances bakes EXACTLY ONCE
     // (shared snapshot), and occupies VRAM. We render a single cold frame first
     // (the first frame is allowed through the mid-sweep gate).
-    let clock = InstantClock { start: Instant::now() };
+    let clock = InstantClock {
+        start: Instant::now(),
+    };
     state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
     state.render(1000.0, &clock);
     let cold = frame_metrics();
@@ -310,7 +329,11 @@ fn shared_snapshot_matches_live_pixels_and_rebakes_only_on_content_change() {
     let est_step1 = state.vram_report().instance_est;
     assert!(est_step1 > 0, "the shared variant snapshot occupies VRAM");
     // SHARING: instance_est is ONE variant's snapshot (100×100×4 = 40000), not two.
-    assert_eq!(est_step1, 100 * 100 * 4, "exactly one shared snapshot, not per-instance");
+    assert_eq!(
+        est_step1,
+        100 * 100 * 4,
+        "exactly one shared snapshot, not per-instance"
+    );
 
     let full = state.read_screen_rgba_for_test();
     assert!(!full.is_empty(), "screen read-back succeeded");
@@ -373,7 +396,11 @@ fn instance_snapshot_is_sharper_when_zoomed_in() {
     // Settle at scale 1.0 → the variant snapshot bakes at the 1× band (100×100×4).
     render_settled(&mut state, 1.0);
     let est_1x = state.vram_report().instance_est;
-    assert_eq!(est_1x, 100 * 100 * 4, "1× band: one snapshot pixel per local unit");
+    assert_eq!(
+        est_1x,
+        100 * 100 * 4,
+        "1× band: one snapshot pixel per local unit"
+    );
 
     // Settle at scale 2.0 → the band re-tiles to 2×, so the variant re-bakes at 2×
     // the pixels (200×200×4 = 4× the bytes). THIS is the 8d.3 sharpness fix: the
@@ -455,7 +482,11 @@ fn sub_region(full: &[u8], ox: usize, oy: usize, r: usize) -> Vec<u8> {
 /// comparison `render_core::testing::assert_image_close` runs, on the already-decoded
 /// GPU read-back regions. Fails if more than `max_frac` of channels differ by > `tol`.
 fn assert_rgba_close(actual: &[u8], expected: &[u8], tol: u8, max_frac: f64) {
-    assert_eq!(actual.len(), expected.len(), "rgba regions differ in length");
+    assert_eq!(
+        actual.len(),
+        expected.len(),
+        "rgba regions differ in length"
+    );
     assert!(!actual.is_empty(), "empty rgba region");
     let diff = actual
         .iter()
@@ -489,7 +520,9 @@ fn editing_a_variant_repaints_its_on_screen_instances() {
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
     render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&variant_with_distant_instance());
-    let clock = InstantClock { start: Instant::now() };
+    let clock = InstantClock {
+        start: Instant::now(),
+    };
     state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
     state.render(1000.0, &clock);
 
@@ -533,7 +566,9 @@ fn deleting_inside_a_variant_repaints_its_on_screen_instances() {
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
     render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&variant_with_distant_instance());
-    let clock = InstantClock { start: Instant::now() };
+    let clock = InstantClock {
+        start: Instant::now(),
+    };
     state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
     state.render(1000.0, &clock);
 
@@ -569,9 +604,9 @@ fn thirteen_variants_with_instances() -> Vec<u8> {
     for i in 0..13u32 {
         let vid = 100 + i; // variant root id
         let iid = 200 + i; // instance id
-        // Variant root: a 60×60 green rect at the origin. Its position is irrelevant to
-        // the snapshot (the base matrix cancels x,y) — it only needs to exist so the
-        // variant id resolves.
+                           // Variant root: a 60×60 green rect at the origin. Its position is irrelevant to
+                           // the snapshot (the base matrix cancels x,y) — it only needs to exist so the
+                           // variant id resolves.
         write_upsert(
             &mut buf,
             &core_bytes(vid, 0, KIND_RECT, 0.0, 0.0, 60.0, 60.0, fmask, 0),
@@ -582,7 +617,17 @@ fn thirteen_variants_with_instances() -> Vec<u8> {
         let row = (i / 4) as f32;
         write_upsert(
             &mut buf,
-            &core_bytes(iid, 0, KIND_INSTANCE, col * 110.0, row * 110.0, 60.0, 60.0, 0, vid),
+            &core_bytes(
+                iid,
+                0,
+                KIND_INSTANCE,
+                col * 110.0,
+                row * 110.0,
+                60.0,
+                60.0,
+                0,
+                vid,
+            ),
             &[],
         );
     }
@@ -674,7 +719,9 @@ fn instance_snapshot_rebakes_on_zoom_settle_without_a_pan() {
         "1× band baseline before the zoom"
     );
 
-    let clock = InstantClock { start: Instant::now() };
+    let clock = InstantClock {
+        start: Instant::now(),
+    };
     // ZOOM to 2× with ONE viewport event (the last wheel tick), then STOP sending
     // viewport events — the moment a wheel/pinch zoom ends.
     state.set_viewport(0.0, 0.0, 2.0, SURFACE as f32, SURFACE as f32, 1.0);
@@ -750,7 +797,9 @@ fn under_threshold_variant_paints_inline_without_a_snapshot() {
     );
     state.apply_deltas(&buf);
 
-    let clock = InstantClock { start: Instant::now() };
+    let clock = InstantClock {
+        start: Instant::now(),
+    };
     let mut total_rebakes = 0u32;
     for _ in 0..6 {
         state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
@@ -853,7 +902,17 @@ fn variant_visible_override_two_instances() -> Vec<u8> {
     let mut buf = bulk_header(4);
     write_upsert(
         &mut buf,
-        &core_bytes(10, 0, KIND_FRAME, 0.0, 0.0, 100.0, 100.0, SECTION_BIT_FILLS, 0),
+        &core_bytes(
+            10,
+            0,
+            KIND_FRAME,
+            0.0,
+            0.0,
+            100.0,
+            100.0,
+            SECTION_BIT_FILLS,
+            0,
+        ),
         &fills_section(GREEN),
     );
     // Child 11: magenta fill + a visible ref to def 1 (fills THEN componentProps —
@@ -878,13 +937,33 @@ fn variant_visible_override_two_instances() -> Vec<u8> {
     // Instance 20: def1 = true → SHOW the child.
     write_upsert(
         &mut buf,
-        &core_bytes(20, 0, KIND_INSTANCE, 200.0, 200.0, 100.0, 100.0, SECTION_BIT_COMPONENT_PROPS, 10),
+        &core_bytes(
+            20,
+            0,
+            KIND_INSTANCE,
+            200.0,
+            200.0,
+            100.0,
+            100.0,
+            SECTION_BIT_COMPONENT_PROPS,
+            10,
+        ),
         &cp_values_bool(&[(1, true)]),
     );
     // Instance 21: def1 = false → HIDE the child.
     write_upsert(
         &mut buf,
-        &core_bytes(21, 0, KIND_INSTANCE, 400.0, 400.0, 100.0, 100.0, SECTION_BIT_COMPONENT_PROPS, 10),
+        &core_bytes(
+            21,
+            0,
+            KIND_INSTANCE,
+            400.0,
+            400.0,
+            100.0,
+            100.0,
+            SECTION_BIT_COMPONENT_PROPS,
+            10,
+        ),
         &cp_values_bool(&[(1, false)]),
     );
     buf
@@ -911,7 +990,9 @@ fn per_instance_visible_override_hides_only_that_instances_child() {
     render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&variant_visible_override_two_instances());
 
-    let clock = InstantClock { start: Instant::now() };
+    let clock = InstantClock {
+        start: Instant::now(),
+    };
     let mut total_rebakes = 0u32;
     for _ in 0..6 {
         state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
@@ -957,7 +1038,17 @@ fn variant_two_override_groups_six_instances() -> Vec<u8> {
     let mut buf = bulk_header(8);
     write_upsert(
         &mut buf,
-        &core_bytes(10, 0, KIND_FRAME, 0.0, 0.0, 100.0, 100.0, SECTION_BIT_FILLS, 0),
+        &core_bytes(
+            10,
+            0,
+            KIND_FRAME,
+            0.0,
+            0.0,
+            100.0,
+            100.0,
+            SECTION_BIT_FILLS,
+            0,
+        ),
         &fills_section(GREEN),
     );
     let mut child = fills_section(MAGENTA);
@@ -981,7 +1072,17 @@ fn variant_two_override_groups_six_instances() -> Vec<u8> {
     for (i, y) in [100.0f32, 300.0, 500.0].iter().enumerate() {
         write_upsert(
             &mut buf,
-            &core_bytes(20 + i as u32, 0, KIND_INSTANCE, 100.0, *y, 100.0, 100.0, SECTION_BIT_COMPONENT_PROPS, 10),
+            &core_bytes(
+                20 + i as u32,
+                0,
+                KIND_INSTANCE,
+                100.0,
+                *y,
+                100.0,
+                100.0,
+                SECTION_BIT_COMPONENT_PROPS,
+                10,
+            ),
             &cp_values_bool(&[(1, false)]),
         );
     }
@@ -989,7 +1090,17 @@ fn variant_two_override_groups_six_instances() -> Vec<u8> {
     for (i, y) in [100.0f32, 300.0, 500.0].iter().enumerate() {
         write_upsert(
             &mut buf,
-            &core_bytes(23 + i as u32, 0, KIND_INSTANCE, 400.0, *y, 100.0, 100.0, SECTION_BIT_COMPONENT_PROPS, 10),
+            &core_bytes(
+                23 + i as u32,
+                0,
+                KIND_INSTANCE,
+                400.0,
+                *y,
+                100.0,
+                100.0,
+                SECTION_BIT_COMPONENT_PROPS,
+                10,
+            ),
             &cp_values_bool(&[(1, true)]),
         );
     }
@@ -1018,7 +1129,9 @@ fn identical_override_instances_share_one_bake_distinct_groups_split() {
     render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&variant_two_override_groups_six_instances());
 
-    let clock = InstantClock { start: Instant::now() };
+    let clock = InstantClock {
+        start: Instant::now(),
+    };
     state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
     state.render(1000.0, &clock);
     let cold = frame_metrics();
@@ -1096,7 +1209,11 @@ fn variant_swap_three_instances() -> Vec<u8> {
     );
     // Off-screen swap targets (x = 2000 → never paints at top-level; the nested
     // instance cancels their (x,y) and paints them at its own origin).
-    for (id, y, color) in [(30u32, 0.0f32, CYAN), (40, 200.0, YELLOW), (50, 400.0, GRAY)] {
+    for (id, y, color) in [
+        (30u32, 0.0f32, CYAN),
+        (40, 200.0, YELLOW),
+        (50, 400.0, GRAY),
+    ] {
         write_upsert(
             &mut buf,
             &core_bytes(id, 0, KIND_FRAME, 2000.0, y, 100.0, 100.0, fmask, 0),
@@ -1106,13 +1223,33 @@ fn variant_swap_three_instances() -> Vec<u8> {
     // Outer instance 20 at (200,200): swap def 2 → target 30 (CYAN).
     write_upsert(
         &mut buf,
-        &core_bytes(20, 0, KIND_INSTANCE, 200.0, 200.0, 100.0, 100.0, SECTION_BIT_COMPONENT_PROPS, 10),
+        &core_bytes(
+            20,
+            0,
+            KIND_INSTANCE,
+            200.0,
+            200.0,
+            100.0,
+            100.0,
+            SECTION_BIT_COMPONENT_PROPS,
+            10,
+        ),
         &cp_values_ref(&[(2, 30)]),
     );
     // Outer instance 21 at (400,400): swap def 2 → target 40 (YELLOW).
     write_upsert(
         &mut buf,
-        &core_bytes(21, 0, KIND_INSTANCE, 400.0, 400.0, 100.0, 100.0, SECTION_BIT_COMPONENT_PROPS, 10),
+        &core_bytes(
+            21,
+            0,
+            KIND_INSTANCE,
+            400.0,
+            400.0,
+            100.0,
+            100.0,
+            SECTION_BIT_COMPONENT_PROPS,
+            10,
+        ),
         &cp_values_ref(&[(2, 40)]),
     );
     // Outer instance 22 at (600,600): NO componentProps section → swap UNSET →
@@ -1146,7 +1283,9 @@ fn per_instance_swap_repoints_the_nested_instance_per_outer_value() {
     render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&variant_swap_three_instances());
 
-    let clock = InstantClock { start: Instant::now() };
+    let clock = InstantClock {
+        start: Instant::now(),
+    };
     let mut total_rebakes = 0u32;
     for _ in 0..6 {
         state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
@@ -1249,13 +1388,33 @@ fn variant_characters_override_three_instances() -> Vec<u8> {
     // Instance 20: def1 = "HHHHHHHH" (wide ink).
     write_upsert(
         &mut buf,
-        &core_bytes(20, 0, KIND_INSTANCE, 200.0, 200.0, 200.0, 48.0, SECTION_BIT_COMPONENT_PROPS, 10),
+        &core_bytes(
+            20,
+            0,
+            KIND_INSTANCE,
+            200.0,
+            200.0,
+            200.0,
+            48.0,
+            SECTION_BIT_COMPONENT_PROPS,
+            10,
+        ),
         &cp_values_text(&[(1, "HHHHHHHH")]),
     );
     // Instance 21: def1 = "." (minimal ink).
     write_upsert(
         &mut buf,
-        &core_bytes(21, 0, KIND_INSTANCE, 400.0, 400.0, 200.0, 48.0, SECTION_BIT_COMPONENT_PROPS, 10),
+        &core_bytes(
+            21,
+            0,
+            KIND_INSTANCE,
+            400.0,
+            400.0,
+            200.0,
+            48.0,
+            SECTION_BIT_COMPONENT_PROPS,
+            10,
+        ),
         &cp_values_text(&[(1, ".")]),
     );
     // Instance 22: NO componentProps → the text child renders its OWN base "Base".
@@ -1304,7 +1463,9 @@ fn per_instance_characters_override_renders_different_text_per_outer_value() {
     render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&variant_characters_override_three_instances());
 
-    let clock = InstantClock { start: Instant::now() };
+    let clock = InstantClock {
+        start: Instant::now(),
+    };
     let mut total_rebakes = 0u32;
     for _ in 0..6 {
         state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
@@ -1379,19 +1540,42 @@ fn five_deep_component_chain() -> Vec<u8> {
             // The level's whole content: an instance of the level below it.
             write_upsert(
                 &mut buf,
-                &core_bytes(variant + 1, variant, KIND_INSTANCE, 0.0, 0.0, 100.0, 100.0, 0, (depth + 1) * 10),
+                &core_bytes(
+                    variant + 1,
+                    variant,
+                    KIND_INSTANCE,
+                    0.0,
+                    0.0,
+                    100.0,
+                    100.0,
+                    0,
+                    (depth + 1) * 10,
+                ),
                 &[],
             );
         } else {
             // The innermost component's own content — the pixel under test.
             write_upsert(
                 &mut buf,
-                &core_bytes(variant + 1, variant, KIND_RECT, 50.0, 50.0, 40.0, 40.0, fmask, 0),
+                &core_bytes(
+                    variant + 1,
+                    variant,
+                    KIND_RECT,
+                    50.0,
+                    50.0,
+                    40.0,
+                    40.0,
+                    fmask,
+                    0,
+                ),
                 &fills_section(MAGENTA),
             );
         }
     }
-    for (i, (x, y)) in [(700.0, 700.0), (700.0, 500.0), (500.0, 700.0)].into_iter().enumerate() {
+    for (i, (x, y)) in [(700.0, 700.0), (700.0, 500.0), (500.0, 700.0)]
+        .into_iter()
+        .enumerate()
+    {
         write_upsert(
             &mut buf,
             &core_bytes(60 + i as u32, 0, KIND_INSTANCE, x, y, 100.0, 100.0, 0, 10),
@@ -1411,7 +1595,17 @@ fn recolor_innermost_child() -> Vec<u8> {
     buf.extend_from_slice(&0u16.to_le_bytes()); // incremental
     write_upsert(
         &mut buf,
-        &core_bytes(51, 50, KIND_RECT, 50.0, 50.0, 40.0, 40.0, SECTION_BIT_FILLS, 0),
+        &core_bytes(
+            51,
+            50,
+            KIND_RECT,
+            50.0,
+            50.0,
+            40.0,
+            40.0,
+            SECTION_BIT_FILLS,
+            0,
+        ),
         &fills_section(CYAN),
     );
     buf
@@ -1437,7 +1631,9 @@ fn editing_a_component_five_levels_down_repaints_the_instances_on_screen() {
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
     render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&five_deep_component_chain());
-    let clock = InstantClock { start: Instant::now() };
+    let clock = InstantClock {
+        start: Instant::now(),
+    };
     state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
     state.render(1000.0, &clock);
 

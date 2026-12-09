@@ -88,7 +88,10 @@ impl<T: Reusable> Pool<T> {
 
     /// A clean buffer whose allocation returns to this pool on drop.
     pub(crate) fn acquire(self) -> Recycled<T> {
-        Recycled { value: self.take(), pool: self }
+        Recycled {
+            value: self.take(),
+            pool: self,
+        }
     }
 
     /// Return a buffer for reuse; it is cleared here.
