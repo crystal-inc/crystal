@@ -29,8 +29,14 @@ krilla = { version = "=0.8.2", default-features = false, features = ["raster-ima
 # before Skia performs a full pixel decode.
 imagesize = "0.15.0"
 
+# Skia's GPU backend per target: the browser draws through GL; macOS through
+# Metal, also for a build without this crate's `metal` feature (`cargo check`,
+# `clippy`), since the published Skia binaries with WebP carry no GL there.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 skia-safe = { version = "0.97", features = ["gl"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+skia-safe = { version = "0.97", features = ["metal"] }
 
 [patch.crates-io]
 krilla = { path = "vendor/krilla" }
