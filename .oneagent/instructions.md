@@ -26,6 +26,7 @@ Every package's README is its architecture rule, loaded automatically for files 
 - **Verify** with the tests, type checks and lint of the packages you changed (`pnpm --filter <pkg> test|check-types|lint`), narrowed to the affected areas.
 - **Agent config** lives in `.oneagent/`; use the `oneagent` skill before editing it, `CLAUDE.md`/`AGENTS.md` or a package README (READMEs generate rules: run `pnpm sync:rules`).
 - **Planning documents** (`docs/superpowers/`, `docs/research/`, `.superpowers/`) are **never committed**: they stay on the author's machine. A tracked one was force-added past the ignore rule; remove it from history, not just the tip. Docs that belong to the code (READMEs, rules) are committed.
+- **Commits and pull request titles** follow Conventional Commits (`type(scope): summary`, the `conventional-commit` skill). A pull request is squash-merged, so its title becomes the commit on `main`: it names the whole change.
 - **Runtime diagnostics** go through Editor Devtools traces (`.oneagent/rules/runtime-diagnostics.md`).
 - **Planned work** lives in Linear (`.oneagent/context/issue-tracker.md`); domain language in `.oneagent/context/domain.md`.
 
