@@ -76,6 +76,19 @@ pub extern "C" fn raster_prep_abandon(ticket: u32) {
     remote::abandon(ticket);
 }
 
+/// Prepare every job still handed over here and now, for a synchronous
+/// settle that cannot wait for the worker's answers.
+#[no_mangle]
+pub extern "C" fn raster_prep_finish_here() {
+    remote::finish_here();
+}
+
+/// Free the last answer once the host has copied it.
+#[no_mangle]
+pub extern "C" fn raster_prep_result_release() {
+    RESULT.with_borrow_mut(|result| *result = Vec::new());
+}
+
 /// Whether the worker holds the bytes of the registration `low`/`high` names.
 #[no_mangle]
 pub extern "C" fn raster_prep_service_has(low: u32, high: u32) -> u32 {

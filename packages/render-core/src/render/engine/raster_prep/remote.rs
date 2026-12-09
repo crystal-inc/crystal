@@ -240,6 +240,29 @@ pub fn abandon(ticket: u32) {
     });
 }
 
+/// Prepare here, now, every job still handed over, for a caller that cannot
+/// wait for the worker (a synchronous settle on the web). Their records leave
+/// the outbox, and a later answer from the worker finds nothing waiting.
+pub fn finish_here() {
+    let pending: Vec<(u32, Pending)> = HUB.with_borrow_mut(|hub| {
+        let pending: Vec<_> = hub.waiting.drain().collect();
+        hub.outbox.clear();
+        pending
+    });
+    for (_, pending) in pending {
+        let (pool, asset) = (pending.pool, pending.asset);
+        let (_, done) = run_guarded(Job {
+            asset,
+            registration: pending.registration,
+            source: None,
+            levels: Vec::new(),
+            target: pending.target,
+            cpu_mips: true,
+        });
+        HUB.with_borrow_mut(|hub| hub.finished.push((pool, asset, done)));
+    }
+}
+
 fn finish(ticket: u32, done: impl FnOnce(Pending) -> Done) {
     HUB.with_borrow_mut(|hub| {
         let Some(pending) = hub.waiting.remove(&ticket) else {
@@ -318,6 +341,17 @@ impl Drop for Client {
         HUB.with_borrow_mut(|hub| {
             hub.waiting.retain(|_, p| p.pool != id);
             hub.finished.retain(|(pool, ..)| *pool != id);
+            // A record not yet taken points at bytes its registration, now
+            // possibly gone, owned: drop the records of tickets nobody waits for.
+            let waiting = &hub.waiting;
+            let records: Vec<u32> = hub
+                .outbox
+                .chunks_exact(JOB_WORDS)
+                .filter(|record| waiting.contains_key(&record[0]))
+                .flatten()
+                .copied()
+                .collect();
+            hub.outbox = records;
         });
     }
 }
@@ -367,8 +401,9 @@ pub fn service_forget(serial: u64) {
 }
 
 /// Run the job `record` (`JOB_WORDS`) describes, against the source it names
-/// (`service_put` first). Answers the result bytes for `complete`, or `None`
-/// when the source is unknown, does not decode, or prepares nothing.
+/// (`service_put` first). Answers the result bytes for `complete` (without an
+/// image when it prepares nothing), or `None` when the source is unknown or
+/// does not decode.
 pub fn service_run(record: &[u32]) -> Option<Vec<u8>> {
     if record.len() < JOB_WORDS {
         return None;
@@ -590,6 +625,64 @@ mod tests {
         assert!(image.is_none(), "no raster, never the whole decode");
         assert_eq!(native, (400, 300));
         service_forget(77);
+    }
+
+    /// A synchronous settle cannot wait for the worker: what is still handed
+    /// over is prepared here, its record leaves the outbox, and the worker's
+    /// late answer changes nothing.
+    #[test]
+    fn a_settle_prepares_what_the_worker_still_owes_here() {
+        enable(true);
+        let registration = Arc::new(AssetRegistration::encoded(photo_png(400, 300)));
+        let mut prep = RasterPrep::new();
+        let target = Target::Exact {
+            size: (100, 75),
+            mips: false,
+        };
+        assert!(matches!(
+            prep.request(4, &registration, None, &[], target),
+            super::super::Prepared::Pending
+        ));
+        finish_here();
+        assert!(take_jobs().is_empty(), "nothing left to post");
+        assert!(matches!(
+            prep.request(4, &registration, None, &[], target),
+            super::super::Prepared::Ready {
+                raster: Some(_),
+                ..
+            }
+        ));
+        complete(1, None);
+        enable(false);
+    }
+
+    /// A pool that goes away takes its records with it: none is posted later
+    /// pointing at bytes its registration no longer holds.
+    #[test]
+    fn a_dropped_pool_leaves_no_record_behind() {
+        enable(true);
+        let registration = Arc::new(AssetRegistration::encoded(photo_png(40, 30)));
+        let mut kept = Client::new();
+        let mut dropped = Client::new();
+        let job = |asset| Job {
+            asset,
+            registration: registration.clone(),
+            source: None,
+            levels: Vec::new(),
+            target: Target::Exact {
+                size: (10, 10),
+                mips: false,
+            },
+            cpu_mips: true,
+        };
+        assert!(kept.submit(job(1)).is_ok());
+        assert!(dropped.submit(job(2)).is_ok());
+        drop(dropped);
+        let jobs = take_jobs();
+        assert_eq!(jobs.len(), JOB_WORDS);
+        assert_eq!(jobs[1], 1, "only the live pool's record");
+        drop(kept);
+        enable(false);
     }
 
     /// A job the worker will never answer is handed back and prepared again,

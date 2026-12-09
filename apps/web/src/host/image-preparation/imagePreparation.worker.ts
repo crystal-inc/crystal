@@ -4,11 +4,11 @@
  * wasm, with no canvas, that decodes and resamples images with the code a
  * native preparation thread runs (`raster_prep::remote`). It keeps each
  * registration's decoded source for the next job, so the canvas's main thread
- * never decodes, resamples or holds a full-size photo.
+ * neither decodes nor resamples it, nor holds it at full size.
  *
  * Jobs that arrive while the module starts wait for it. It says `broken`
- * when the module could not start or stopped: a wasm panic aborts the
- * module, and every later call would throw.
+ * when the module could not start, stopped (a wasm panic aborts it and every
+ * later call throws) or has no room left on its heap.
  */
 import createRenderCore from '@repo/render-core/dist/render_core.js';
 import renderCoreWasm from '@repo/render-core/dist/render_core.wasm?url';
@@ -33,6 +33,7 @@ interface PreparationModule {
   _raster_prep_service_forget(low: number, high: number): void;
   _raster_prep_service_run(record: number): number;
   _raster_prep_result_len(): number;
+  _raster_prep_result_release(): void;
 }
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
@@ -43,7 +44,8 @@ function reply(message: ImagePreparationReply, transfer: Transferable[] = []) {
 
 async function start(): Promise<PreparationModule> {
   const response = await fetch(new URL(renderCoreWasm, import.meta.url));
-  if (!response.ok) throw new Error(`render_core.wasm: HTTP ${response.status}`);
+  if (!response.ok)
+    throw new Error(`render_core.wasm: HTTP ${response.status}`);
   const wasmBinary = await response.arrayBuffer();
   const create = createRenderCore as unknown as (
     options: Record<string, unknown>,
@@ -51,10 +53,11 @@ async function start(): Promise<PreparationModule> {
   return create({ wasmBinary });
 }
 
-/** Copy `bytes` into the module; `0` when its heap cannot hold them. */
+/** Copy `bytes` into the module; throws when its heap cannot hold them. */
 function copyIn(module: PreparationModule, bytes: Uint8Array): number {
   const pointer = module._malloc(bytes.byteLength);
-  if (pointer !== 0) module.HEAPU8.set(bytes, pointer);
+  if (pointer === 0) throw new Error('image preparation: heap exhausted');
+  module.HEAPU8.set(bytes, pointer);
   return pointer;
 }
 
@@ -68,7 +71,6 @@ function run(
   const high = record[RECORD.serialHigh]!;
   if (bytes && module._raster_prep_service_has(low, high) === 0) {
     const pointer = copyIn(module, new Uint8Array(bytes));
-    if (pointer === 0) return null;
     module._raster_prep_service_put(low, high, pointer, bytes.byteLength);
     module._free(pointer);
   }
@@ -77,22 +79,21 @@ function run(
     module,
     new Uint8Array(record.buffer, record.byteOffset, words * 4),
   );
-  if (recordPointer === 0) return null;
   const result = module._raster_prep_service_run(recordPointer);
   module._free(recordPointer);
   if (result === 0) return null;
   const length = module._raster_prep_result_len();
-  return module.HEAPU8.slice(result, result + length).buffer;
+  const answer = module.HEAPU8.slice(result, result + length).buffer;
+  module._raster_prep_result_release();
+  return answer;
 }
 
 let broken = false;
-const ready: Promise<PreparationModule | null> = start().catch(
-  () => {
-    broken = true;
-    reply({ type: 'broken' });
-    return null;
-  },
-);
+const ready: Promise<PreparationModule | null> = start().catch(() => {
+  broken = true;
+  reply({ type: 'broken' });
+  return null;
+});
 
 // Jobs run one at a time, in the order the canvas asked for them.
 let queue: Promise<void> = Promise.resolve();
@@ -116,7 +117,8 @@ scope.onmessage = (event: MessageEvent<ImagePreparationRequest>) => {
         result ? [result] : [],
       );
     } catch {
-      // The module aborted (a panic): nothing it holds can be trusted again.
+      // The module aborted (a panic) or its heap is full: nothing it holds
+      // can be trusted again.
       broken = true;
       reply({ type: 'broken' });
     }

@@ -1268,6 +1268,9 @@ export class RenderCoreCanvasEngine {
       completeLandings();
       const pass = this.settleSystemsPass();
       this.graphBinding.completeSceneStream();
+      // Images handed off the render thread last frame cannot arrive while
+      // this task runs: prepare them here so the next frame uploads them.
+      this.core.finishImagePreparation?.();
       const { code } = this.pushAndRender(now, pass?.changed, pass?.dirty);
       now += RENDER_BUDGET_MS;
       if (
@@ -1293,6 +1296,7 @@ export class RenderCoreCanvasEngine {
     let now = performance.now();
     for (let i = 0; i < maxFrames; i++) {
       this.graphBinding.completeSceneStream();
+      this.core.finishImagePreparation?.();
       const { code } = this.pushAndRender(now, EMPTY_IDS);
       now += RENDER_BUDGET_MS;
       if (code === RENDER_FULL && !this.graphBinding.hasDeferredScene())

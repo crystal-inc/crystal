@@ -41,10 +41,11 @@ pub(super) fn update_image_details(state: &mut RenderState) -> bool {
         let Some(entry) = state.assets.get(&asset) else {
             continue;
         };
-        let served = entry
-            .detail
-            .as_ref()
-            .is_some_and(|detail| serves(detail, &want));
+        let served = entry.detail.as_ref().is_some_and(|detail| {
+            entry
+                .native()
+                .is_some_and(|native| serves(detail, &want, native))
+        });
         if served || !whole_falls_short(entry, &want) {
             continue;
         }
@@ -105,13 +106,23 @@ fn prepare(state: &mut RenderState, asset: u32, want: DetailWant) -> Step {
         .request(asset, &registration, source.as_ref(), &[], target)
     {
         Prepared::Pending => return Step::Waiting,
+        // A source decoded for this asset stays: the region is prepared from
+        // it next frame rather than decoded again.
+        Prepared::Decoded(decoded) => {
+            entry.set_cpu_source(Some(decoded));
+            return Step::Waiting;
+        }
         Prepared::Ready {
             raster: Some(raster),
+            decoded,
             ..
-        } => raster,
-        Prepared::Ready { raster: None, .. } | Prepared::Failed | Prepared::Decoded(_) => {
-            return Step::Done(false)
+        } => {
+            if decoded.is_some() {
+                entry.set_cpu_source(decoded);
+            }
+            raster
         }
+        Prepared::Ready { raster: None, .. } | Prepared::Failed => return Step::Done(false),
     };
     let bytes = (size.0 as f64) * (size.1 as f64) * 4.0;
     if !image_upload_fits(bytes) {
@@ -172,15 +183,28 @@ fn whole_falls_short(entry: &super::assets::AssetEntry, want: &DetailWant) -> bo
     whole * RESOLUTION_SLACK < want.texels_per_source_px.min(1.0)
 }
 
-/// Whether `detail` draws everything `want` asks for at its resolution.
-fn serves(detail: &DetailTexture, want: &DetailWant) -> bool {
-    let (r, w) = (&detail.region, &want.region);
-    let covers = r.left <= w.left && r.top <= w.top && r.right >= w.right && r.bottom >= w.bottom;
-    covers
-        && same_resolution(
-            detail.texels_per_source_px,
-            want.texels_per_source_px.min(1.0),
-        )
+/// Whether `detail` is what `want` would be prepared as (`plan`): it covers
+/// that region at about that resolution. Compared with the plan, not the raw
+/// want, so a want reaching a hair past the source's edge or past the largest
+/// texture is served by the detail made for it rather than prepared again.
+fn serves(detail: &DetailTexture, want: &DetailWant, native: (u32, u32)) -> bool {
+    serves_region(detail.region, detail.texels_per_source_px, want, native)
+}
+
+fn serves_region(
+    region: skia_safe::Rect,
+    texels_per_source_px: f32,
+    want: &DetailWant,
+    native: (u32, u32),
+) -> bool {
+    let Some(([left, top, right, bottom], _, texels)) = plan(*want, native) else {
+        return true;
+    };
+    let covers = region.left <= left as f32
+        && region.top <= top as f32
+        && region.right >= right as f32
+        && region.bottom >= bottom as f32;
+    covers && same_resolution(texels_per_source_px, texels)
 }
 
 fn same_resolution(a: f32, b: f32) -> bool {
@@ -191,6 +215,50 @@ fn same_resolution(a: f32, b: f32) -> bool {
 mod tests {
     use super::*;
     use skia_safe::Rect;
+
+    /// The detail prepared for a want serves it, even when the want reaches a
+    /// hair past the source's edge or past the largest texture; otherwise it
+    /// would be prepared, uploaded and repainted again every frame.
+    #[test]
+    fn the_detail_made_for_a_want_serves_it() {
+        let native = (3000, 2000);
+        let made = |want: DetailWant| {
+            let ([l, t, r, b], _, texels) = plan(want, native).expect("a plan");
+            (
+                Rect::from_ltrb(l as f32, t as f32, r as f32, b as f32),
+                texels,
+            )
+        };
+        for want in [
+            // Past the right edge by float error.
+            DetailWant {
+                region: Rect::from_ltrb(2000.0, 100.0, 3_000.000_2, 900.0),
+                texels_per_source_px: 0.9,
+            },
+            // Longer than the largest texture: prepared at a lower resolution.
+            DetailWant {
+                region: Rect::from_ltrb(0.0, 0.0, 3000.0, 2000.0),
+                texels_per_source_px: 1.0,
+            },
+        ] {
+            let (region, texels) = made(want);
+            assert!(
+                serves_region(region, texels, &want, native),
+                "{want:?} is served by its own detail"
+            );
+        }
+        // A finer want is not served by a coarse detail.
+        let coarse = DetailWant {
+            region: Rect::from_ltrb(0.0, 0.0, 500.0, 500.0),
+            texels_per_source_px: 0.3,
+        };
+        let (region, texels) = made(coarse);
+        let finer = DetailWant {
+            texels_per_source_px: 0.9,
+            ..coarse
+        };
+        assert!(!serves_region(region, texels, &finer, native));
+    }
 
     #[test]
     fn a_plan_holds_the_wanted_part_at_its_resolution_within_the_source() {

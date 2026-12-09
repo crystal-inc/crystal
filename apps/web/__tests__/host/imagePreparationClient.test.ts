@@ -130,11 +130,34 @@ const answer = (ticket: number, bytes: number[] | null) =>
     result: bytes ? new Uint8Array(bytes).buffer : null,
   }) as const;
 
+const start = (
+  canvas: ReturnType<typeof fakeModule>,
+  worker: ReturnType<typeof fakeWorker>,
+) => startImagePreparation(canvas.module, worker.create)!;
+
 describe('image preparation on a worker', () => {
+  it('leaves preparation inline when no worker can be created', () => {
+    const canvas = fakeModule();
+    const client = startImagePreparation(canvas.module, () => {
+      throw new Error('no module workers');
+    });
+    expect(client).toBeNull();
+    expect(canvas.isEnabled()).toBe(false);
+  });
+
+  it('tells the worker to forget only the registrations it holds', () => {
+    const canvas = fakeModule();
+    const worker = fakeWorker();
+    const client = start(canvas, worker);
+    canvas.retire(3);
+    client.pump();
+    expect(worker.posted).toEqual([]);
+  });
+
   it('sends a registration’s bytes once and copies each answer into the module', () => {
     const canvas = fakeModule();
     const worker = fakeWorker();
-    const client = startImagePreparation(canvas.module, worker.create);
+    const client = start(canvas, worker);
     expect(canvas.isEnabled()).toBe(true);
 
     canvas.job(1, 7, [1, 2, 3]);
@@ -156,7 +179,7 @@ describe('image preparation on a worker', () => {
   it('lets the worker forget a registration that is gone, then sends its bytes again', () => {
     const canvas = fakeModule();
     const worker = fakeWorker();
-    const client = startImagePreparation(canvas.module, worker.create);
+    const client = start(canvas, worker);
     canvas.job(1, 7, [5]);
     client.pump();
     canvas.retire(7);
@@ -172,14 +195,17 @@ describe('image preparation on a worker', () => {
   });
 
   it.each([
-    ['says it is broken', (w: ReturnType<typeof fakeWorker>) => w.reply({ type: 'broken' })],
+    [
+      'says it is broken',
+      (w: ReturnType<typeof fakeWorker>) => w.reply({ type: 'broken' }),
+    ],
     ['fails to load', (w: ReturnType<typeof fakeWorker>) => w.fail()],
   ])(
     'gives a worker that %s up and hands every job it owed back, once',
     (_, breakIt) => {
       const canvas = fakeModule();
       const worker = fakeWorker();
-      const client = startImagePreparation(canvas.module, worker.create);
+      const client = start(canvas, worker);
       canvas.job(1, 7, [1]);
       canvas.job(2, 8, [2]);
       client.pump();
@@ -187,8 +213,10 @@ describe('image preparation on a worker', () => {
       // Handed over during the last frame, not yet posted.
       canvas.job(3, 9, [3]);
 
+      expect(client.active).toBe(true);
       breakIt(worker);
       breakIt(worker);
+      expect(client.active).toBe(false);
       expect(worker.terminated()).toBe(true);
       expect(worker.created()).toBe(1);
       expect(canvas.isEnabled()).toBe(false);
@@ -201,7 +229,7 @@ describe('image preparation on a worker', () => {
   it('fails a job whose answer the module has no room for', () => {
     const canvas = fakeModule();
     const worker = fakeWorker();
-    const client = startImagePreparation(canvas.module, worker.create);
+    const client = start(canvas, worker);
     canvas.job(1, 7, [1]);
     client.pump();
     canvas.failAllocations();
@@ -212,7 +240,7 @@ describe('image preparation on a worker', () => {
   it('stops handing over and ignores late answers once disposed', () => {
     const canvas = fakeModule();
     const worker = fakeWorker();
-    const client = startImagePreparation(canvas.module, worker.create);
+    const client = start(canvas, worker);
     canvas.job(1, 7, [1]);
     client.pump();
     client.dispose();

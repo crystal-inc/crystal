@@ -143,6 +143,9 @@ export interface RenderCoreModule {
   _supports_animation_follow?: () => number;
   _register_animation_clip: (id: number, ptr: number, len: number) => void;
   _register_asset: (id: number, ptr: number, len: number) => void;
+  // Image preparation handed to a worker (`image-preparation/`): the rest of
+  // that ABI is typed by `ImagePreparationModule`.
+  _raster_prep_finish_here?: () => void;
   // Off-thread-decode twin (the perf fix): raw RGBA8888 pixels (w·h·4 bytes,
   // UNPREMULTIPLIED, row-major) decoded in TS off the render thread — render-core
   // wraps them with NO `from_encoded` decode (`decodeUs` ≈ 0). Same channel id space.
@@ -166,7 +169,11 @@ export interface RenderCoreModule {
   // Program pointer — the WORLD-space pointer programs read (`flags` bit 0
   // present, bit 1 pressed), and whether a pointer-reading program may be on
   // screen. Absent from a module built before them.
-  _set_program_pointer?: (worldX: number, worldY: number, flags: number) => void;
+  _set_program_pointer?: (
+    worldX: number,
+    worldY: number,
+    flags: number,
+  ) => void;
   _program_pointer_maybe_live?: () => number;
   // Font channel — TTF bytes cross here, not in the scene
   // delta (the serializer emits only the per-span `fontId`). The core keys the
@@ -628,9 +635,7 @@ function programChannel(
             if (ptr === 0) return [];
             const len = takeLen.call(module);
             return parseProgramDiagnostics(
-              new TextDecoder().decode(
-                module.HEAPU8.slice(ptr, ptr + len),
-              ),
+              new TextDecoder().decode(module.HEAPU8.slice(ptr, ptr + len)),
             );
           },
         }
@@ -823,11 +828,11 @@ export async function loadRenderCore(
   let contextLost = false;
 
   // The canvas's images are decoded and resampled on a worker running this
-  // module's own preparation code, so its main thread never does either.
+  // module's own preparation code, so its main thread does neither while the
+  // worker lives.
   const imagePreparation =
     options.imagePreparationWorker &&
-    typeof (module as Partial<ImagePreparationModule>)
-      ._raster_prep_abandon === 'function'
+    typeof module._raster_prep_finish_here === 'function'
       ? startImagePreparation(
           module as unknown as ImagePreparationModule,
           options.imagePreparationWorker,
@@ -1055,7 +1060,12 @@ export async function loadRenderCore(
   return {
     module,
     rendererBuildId,
-    preparesImagesOffThread: imagePreparation !== null,
+    get preparesImagesOffThread() {
+      return imagePreparation?.active ?? false;
+    },
+    ...(imagePreparation && {
+      finishImagePreparation: () => module._raster_prep_finish_here!(),
+    }),
     nodeExportGeometry: (id, scale, contentsOnly) => {
       const ptr = module._node_export_geometry(id, scale, contentsOnly ? 1 : 0);
       if (ptr <= 0 || ptr + 16 > module.HEAPU8.length) return null;

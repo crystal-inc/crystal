@@ -28,6 +28,8 @@ export interface ImagePreparationWorker {
 }
 
 export interface ImagePreparationClient {
+  /** Whether the worker still prepares images; once given up, never again. */
+  readonly active: boolean;
   /** Post the jobs and retirements of the frame just rendered. */
   pump(): void;
   dispose(): void;
@@ -44,19 +46,25 @@ export interface ImagePreparationClient {
  *
  * A worker that cannot start or stops is given up for good: render-core
  * prepares inline again, and every job it still owed is handed back
- * (`_raster_prep_abandon`) to be prepared that way.
+ * (`_raster_prep_abandon`) to be prepared that way. `null` when no worker
+ * can be created at all.
  */
 export function startImagePreparation(
   module: ImagePreparationModule,
   createWorker: () => ImagePreparationWorker,
-): ImagePreparationClient {
+): ImagePreparationClient | null {
+  let worker: ImagePreparationWorker;
+  try {
+    worker = createWorker();
+  } catch {
+    return null;
+  }
   const words = module._raster_prep_job_words();
   /** Tickets posted and not yet answered. */
   const outstanding = new Set<number>();
   /** Registrations whose bytes the worker holds. */
   const held = new Set<string>();
   let live = true;
-  const worker = createWorker();
 
   function take(pointer: number, length: number): Uint32Array {
     return new Uint32Array(
@@ -65,7 +73,10 @@ export function startImagePreparation(
   }
 
   function takeJobs(): Uint32Array {
-    return take(module._raster_prep_take_jobs(), module._raster_prep_jobs_len());
+    return take(
+      module._raster_prep_take_jobs(),
+      module._raster_prep_jobs_len(),
+    );
   }
 
   function stop(): void {
@@ -128,6 +139,9 @@ export function startImagePreparation(
   module._raster_prep_enable_remote(1);
 
   return {
+    get active() {
+      return live;
+    },
     pump() {
       if (!live) return;
       const jobs = takeJobs();
@@ -140,8 +154,8 @@ export function startImagePreparation(
       for (let index = 0; index + 1 < retired.length; index += 2) {
         const serialLow = retired[index]!;
         const serialHigh = retired[index + 1]!;
-        held.delete(serialKey(serialLow, serialHigh));
-        worker.postMessage({ type: 'forget', serialLow, serialHigh }, []);
+        if (held.delete(serialKey(serialLow, serialHigh)))
+          worker.postMessage({ type: 'forget', serialLow, serialHigh }, []);
       }
     },
     dispose() {
@@ -153,8 +167,8 @@ export function startImagePreparation(
 
 /** The image preparation worker of the browser build. */
 export function createImagePreparationWorker(): ImagePreparationWorker {
-  return new Worker(
-    new URL('./imagePreparation.worker.ts', import.meta.url),
-    { type: 'module', name: 'image-preparation' },
-  ) as unknown as ImagePreparationWorker;
+  return new Worker(new URL('./imagePreparation.worker.ts', import.meta.url), {
+    type: 'module',
+    name: 'image-preparation',
+  }) as unknown as ImagePreparationWorker;
 }

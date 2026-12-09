@@ -1676,6 +1676,34 @@ describe('RenderCoreCanvasEngine', () => {
       engine.destroy();
     });
 
+    it('prepares images still off the render thread before each frame it drives', () => {
+      // The host's worker cannot answer while the drive holds the thread: the
+      // images it still owes are prepared here, so a later frame can be Full.
+      const { core } = recordingCore([RENDER_PARTIAL, RENDER_FULL]);
+      const order: string[] = [];
+      const render = core.render.bind(core);
+      const host: RenderCoreHost = {
+        ...core,
+        render: (now, budget) => {
+          order.push('render');
+          return render(now, budget);
+        },
+        finishImagePreparation: () => order.push('finish'),
+      };
+      const engine = new RenderCoreCanvasEngine(host, makeCanvas());
+      engine.systems.register(new SpatialIndexSystem());
+      engine.init(
+        document.createElement('div'),
+        makeStateProvider(seedGraph()).provider,
+        makePresence(),
+      );
+      order.length = 0;
+
+      expect(engine.settleToFull()).toBe(true);
+      expect(order).toEqual(['finish', 'render', 'finish', 'render']);
+      engine.destroy();
+    });
+
     it('binds the switched page before polling and returns after its first Full paint', () => {
       const { core, calls } = recordingCore();
       const sp = makeStateProvider(seedGraph());

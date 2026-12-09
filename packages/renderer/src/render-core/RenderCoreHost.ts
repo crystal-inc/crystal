@@ -233,10 +233,18 @@ export interface RenderCoreHost {
   /**
    * The host decodes and resamples images off the render thread itself (the
    * browser canvas's preparation worker), from the encoded bytes
-   * `registerAsset` hands it. Such a host is given encoded bytes, never
+   * `registerAsset` hands it. While it does, it is given encoded bytes, never
    * `registerAssetRgba` pixels, so it keeps each photo at its full resolution.
+   * Read at each push: a host whose worker stopped answers `false`.
    */
   readonly preparesImagesOffThread?: boolean;
+  /**
+   * Prepare here, now, every image still being prepared off the render thread,
+   * so a synchronous settle (`settleToFull`) can finish within its frames: it
+   * cannot yield for the worker's answers. A host that waits for its own
+   * preparation (native) or prepares inline omits it.
+   */
+  finishImagePreparation?(): void;
   /**
    * Register an image asset's ALREADY-DECODED raw RGBA8888 pixels under the
    * serializer's `assetId` — the OFF-THREAD-DECODE web fast path that kills the

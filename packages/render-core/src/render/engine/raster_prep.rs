@@ -11,8 +11,9 @@
 //! itself; without one a request is prepared inline.
 //!
 //! A prepared raster is a function of the registration (by identity) and the
-//! upload target, computed by the same `prepare` both ways, so where it was
-//! computed never changes a pixel.
+//! upload target, computed by the same `prepare` everywhere, so where it was
+//! computed never changes its pixels. Only a worker's raster comes without its
+//! mip chain, which the upload builds on the GPU.
 
 use super::resources::pinned_assets::AssetRegistration;
 use skia_safe::{sampling_options::FilterMode, Data, Image, ImageInfo, SamplingOptions};
@@ -255,10 +256,21 @@ pub(super) fn downsample_from(
     let mut chain = Vec::new();
     let mut current = src.clone();
     let (mut w, mut h) = (w, h);
-    while w / 2 >= target_w.saturating_mul(HALVING_KEEPS)
-        && h / 2 >= target_h.saturating_mul(HALVING_KEEPS)
-    {
-        let next = (w.div_ceil(2), h.div_ceil(2));
+    // Each axis is halved while it keeps enough reduction, so a long, thin
+    // reduction (one axis brought down hundreds of times) reaches the area
+    // average at a ratio its weights resolve too.
+    let halve = |from: u32, to: u32| {
+        if from / 2 >= to.saturating_mul(HALVING_KEEPS) {
+            from.div_ceil(2)
+        } else {
+            from
+        }
+    };
+    loop {
+        let next = (halve(w, target_w), halve(h, target_h));
+        if next == (w, h) {
+            break;
+        }
         let kept = levels
             .get(chain.len())
             .filter(|image| (image.width() as u32, image.height() as u32) == next);
@@ -303,7 +315,8 @@ const WEIGHT_BITS: u32 = 12;
 const WEIGHT_ONE: u32 = 1 << WEIGHT_BITS;
 
 /// Bring tightly packed RGBA8 `pixels` of size `from` down to `to`, each
-/// output pixel the area average of the source pixels it covers, rounded once.
+/// output pixel the area average of the source pixels it covers: within one
+/// level of it (rounded to 1/256 between the passes, then to a level).
 ///
 /// Separable and in fixed point: each output row first sums the source rows
 /// it covers, whole rows at a time (contiguous, so the compiler vectorises
@@ -369,18 +382,17 @@ impl AreaWeights {
             let stop = ((i + 1) as f64 * scale).min(from as f64);
             let begin = start.floor() as usize;
             let last = (stop.ceil() as usize).min(from as usize).max(begin + 1);
-            let at = weights.len();
+            // Each weight is the difference of the rounded coverage up to its
+            // pixel's two edges, so the weights are never negative and sum to
+            // exactly `WEIGHT_ONE` (flat colour is kept) however many pixels
+            // one output pixel spans, each within one unit of its overlap.
+            let covered = |x: f64| {
+                ((x.clamp(start, stop) - start) / scale * f64::from(WEIGHT_ONE)).round() as u32
+            };
             for j in begin..last {
-                let overlap = stop.min(j as f64 + 1.0) - start.max(j as f64);
-                weights.push((overlap / scale * f64::from(WEIGHT_ONE)).round() as u16);
+                let (a, b) = (covered(j as f64), covered(j as f64 + 1.0));
+                weights.push((b - a) as u16);
             }
-            // Rounding may leave the sum a little off one: the largest weight
-            // takes the difference, so flat colour is kept exactly.
-            let sum: i32 = weights[at..].iter().map(|&w| i32::from(w)).sum();
-            let largest = (at..weights.len())
-                .max_by_key(|&k| weights[k])
-                .unwrap_or(at);
-            weights[largest] = (i32::from(weights[largest]) + WEIGHT_ONE as i32 - sum) as u16;
             first.push(begin);
             end.push(weights.len());
         }
@@ -505,6 +517,8 @@ pub(crate) struct RasterPrep {
     failed: HashMap<u32, Arc<AssetRegistration>>,
     sequence: u64,
     batch: u64,
+    /// The latest batch at the last trim: one collected since is spared.
+    trimmed_batch: u64,
     /// Advances at every trim; results wanted since the last one are kept.
     epoch: u64,
     /// The CPU decoded-raster budget finished results are held to.
@@ -527,6 +541,7 @@ impl RasterPrep {
             failed: HashMap::new(),
             sequence: 0,
             batch: 0,
+            trimmed_batch: 0,
             epoch: 0,
             byte_limit: crate::budget::VramBudget::default().cpu_decoded_limit_bytes(),
             unclaimed_ttl: UNCLAIMED_TTL,
@@ -564,7 +579,12 @@ impl RasterPrep {
         }
         let now = std::time::Instant::now();
         let (ttl, latest) = (self.unclaimed_ttl, self.batch);
-        let kept = |w: &Waiting| w.batch == latest || w.wanted == epoch;
+        // The latest collection is spared until a frame could claim it: only
+        // when it arrived since the last trim. Unclaimed past that, it is
+        // bounded like any other.
+        let fresh = self.trimmed_batch;
+        self.trimmed_batch = latest;
+        let kept = |w: &Waiting| (w.batch == latest && w.batch > fresh) || w.wanted == epoch;
         self.done
             .retain(|_, w| kept(w) || now.duration_since(w.since) < ttl);
         let mut bytes: usize = self.done.values().map(|w| w.done.bytes()).sum();
@@ -998,8 +1018,8 @@ mod tests {
         }
     }
 
-    /// The fixed-point average is the exact area average, rounded once: within
-    /// one level of an f64 reference at fractional and whole ratios, and a
+    /// The fixed-point average is the exact area average within one level of
+    /// an f64 reference at fractional and whole ratios, and a
     /// flat colour stays exactly that colour.
     #[test]
     fn the_area_average_is_exact_to_a_level() {
@@ -1041,6 +1061,62 @@ mod tests {
         assert!(area_average(&flat, (w, h), (13, 7))
             .chunks(4)
             .all(|px| px == [200, 17, 99, 255]));
+    }
+
+    /// However far one output pixel reaches, its weights are never negative
+    /// and sum to exactly one, so no reduction wraps into garbage or tints a
+    /// flat colour.
+    #[test]
+    fn area_weights_stay_whole_at_any_reduction() {
+        for (from, to) in [
+            (97, 40),
+            (300, 1),
+            (2999, 7),
+            (10_000, 1),
+            (8192, 3),
+            (5, 5),
+        ] {
+            let weights = AreaWeights::new(from, to);
+            for i in 0..to as usize {
+                let (first, row) = weights.of(i);
+                let sum: u32 = row.iter().map(|&w| u32::from(w)).sum();
+                assert_eq!(sum, WEIGHT_ONE, "{from} -> {to}, pixel {i}");
+                assert!(first + row.len() <= from as usize);
+            }
+        }
+    }
+
+    /// A long, thin reduction (one axis brought down hundreds of times) is
+    /// halved along that axis first, and lands within a couple of levels of
+    /// the exact average.
+    #[test]
+    fn a_long_thin_reduction_is_averaged_not_wrapped() {
+        let (w, h) = (2400u32, 6u32);
+        let mut surface = surfaces::raster_n32_premul((w as i32, h as i32)).expect("surface");
+        let mut paint = skia_safe::Paint::default();
+        let level = |x: u32| (x * 255 / (w - 1)) as u8;
+        for x in 0..w {
+            let v = level(x);
+            paint.set_color(Color::from_rgb(v, 255 - v, 40));
+            surface.canvas().draw_rect(
+                skia_safe::Rect::from_xywh(x as f32, 0.0, 1.0, h as f32),
+                &paint,
+            );
+        }
+        let src = surface.image_snapshot();
+        let (out, chain) = downsample_from(&src, &[], (2, 3));
+        assert!(
+            chain.iter().all(|level| level.height() as u32 == h),
+            "only the long axis is halved"
+        );
+        let out = pixels(&out.expect("resampled"));
+        for (i, px) in out.chunks(4).enumerate() {
+            let x = (i % 2) as u32;
+            let half = (x * w / 2..(x + 1) * w / 2).map(|x| f64::from(level(x)));
+            let red = half.clone().sum::<f64>() / f64::from(w / 2);
+            let error = (f64::from(px[0]) - red).abs();
+            assert!(error <= 2.0, "pixel {i}: {px:?} vs red {red:.1}");
+        }
     }
 
     /// A zoom asks for a new size again and again; each resample starts from

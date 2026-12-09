@@ -491,8 +491,8 @@ impl RenderState {
     }
 }
 
-/// (3b) Shrink on-screen image textures held above their current target (a
-/// zoom-out kept them), largest surplus first, until `need` is freed. Each
+/// (3b) Shrink on-screen image textures held above their current target (not
+/// yet replaced at it), largest surplus first, until `need` is freed. Each
 /// shrink changes the pixels its users sampled, so their cached tiles and
 /// snapshots are invalidated exactly as for any other upload. Image details
 /// a zoom-out left unused go first (`drop_unused_details`).

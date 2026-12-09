@@ -150,13 +150,13 @@ impl AssetRegistration {
         let native = rgba(width, height)?;
         let retained = rgba(target.0, target.1)?;
         let peak = match &self.source {
-            // One encoded copy plus the decoder's overlapping full-size backings
-            // (the same conservative count `export_working_bytes` makes), plus
-            // the halving chain, which is under a third of the decoded source,
-            // and the retained raster.
+            // The decode (`raster_prep::decode`): the copy of the encoded
+            // bytes it reads and the one raster it decodes into, which stays
+            // the source. Then the halving chain, under a third of it, and the
+            // retained raster.
             AssetSource::Encoded(bytes) => bytes
                 .len()
-                .checked_add(native.checked_mul(3)?)?
+                .checked_add(native)?
                 .checked_add(native / 3)?
                 .checked_add(retained)?,
             AssetSource::Rgba { pixels, .. } if pixels.len() != native => return None,

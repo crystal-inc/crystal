@@ -334,8 +334,9 @@ pub(super) fn ensure_asset_uploaded(
                 levels,
                 native,
             } => {
-                crate::metrics::bump_image_decodes();
                 if decoded.is_some() {
+                    // A decode on this side (a web worker's stays with it).
+                    crate::metrics::bump_image_decodes();
                     entry.set_cpu_source(decoded);
                 } else if let Some(native) = native {
                     entry.native_px = native;
@@ -414,7 +415,13 @@ pub(super) fn ensure_asset_uploaded(
                     entry.keep_levels(levels);
                     raster
                 }
-                Prepared::Pending | Prepared::Decoded(_) => return UploadOutcome::Deferred,
+                Prepared::Pending => return UploadOutcome::Deferred,
+                // The source was decoded for another size: keep it, and resample
+                // from it next frame rather than decode again.
+                Prepared::Decoded(decoded) => {
+                    entry.set_cpu_source(Some(decoded));
+                    return UploadOutcome::Deferred;
+                }
                 Prepared::Failed => None,
             }
         }
