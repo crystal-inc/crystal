@@ -6,8 +6,9 @@
 //! display a frame every refresh. On a host with threads the work runs on a
 //! small pool and the render thread only collects finished rasters; a frame
 //! that finds its raster not ready keeps the texture (or placeholder) it has and
-//! asks again next frame. Without threads (wasm) a request is prepared inline,
-//! exactly as before.
+//! asks again next frame. Without threads (wasm) the web host hands the work to
+//! a worker running this same code (`remote`), which keeps the decoded sources
+//! itself; without one a request is prepared inline.
 //!
 //! A prepared raster is a function of the registration (by identity) and the
 //! upload target, computed by the same `prepare` both ways, so where it was
@@ -17,6 +18,8 @@ use super::resources::pinned_assets::AssetRegistration;
 use skia_safe::{sampling_options::FilterMode, Data, Image, ImageInfo, SamplingOptions};
 use std::collections::HashMap;
 use std::sync::Arc;
+
+pub mod remote;
 
 /// Jobs in flight at once. Each holds at most one decoded source and one
 /// target-sized raster, so this bounds the memory preparation adds.
@@ -32,7 +35,7 @@ const UNCLAIMED_TTL: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// One preparation: decode `registration` when `source` is absent, then
 /// resample to the target `target_for` picks from the native size.
-struct Job {
+pub(super) struct Job {
     asset: u32,
     registration: Arc<AssetRegistration>,
     source: Option<Image>,
@@ -90,6 +93,8 @@ struct Done {
     upload: Option<Upload>,
     /// The part of the source it holds, for a `Target::Region`.
     region: Option<[u32; 4]>,
+    /// The source's native pixel size, when the job knew it.
+    native: Option<(u32, u32)>,
     failed: bool,
 }
 
@@ -102,6 +107,7 @@ impl Done {
             levels: Vec::new(),
             upload: None,
             region: None,
+            native: None,
             failed: true,
         }
     }
@@ -131,10 +137,13 @@ pub(super) enum Prepared {
     /// `raster` is what to upload — `None` meaning the source as it is;
     /// `levels` the chain of the source's halvings the resample went
     /// through, to keep with it when longer than the one it has.
+    /// `native` is the source's pixel size, also when the source itself is
+    /// kept by the preparation service rather than handed back.
     Ready {
         decoded: Option<Image>,
         raster: Option<Image>,
         levels: Vec<Image>,
+        native: Option<(u32, u32)>,
     },
 }
 
@@ -408,9 +417,8 @@ fn run(job: Job) -> (u32, Done) {
         .as_ref()
         .or(decoded.as_ref())
         .expect("source or decoded");
-    let upload = job
-        .target
-        .resolve(source.width() as u32, source.height() as u32);
+    let native = (source.width() as u32, source.height() as u32);
+    let upload = job.target.resolve(native.0, native.1);
     let levels = if decoded.is_some() {
         &[][..]
     } else {
@@ -431,6 +439,7 @@ fn run(job: Job) -> (u32, Done) {
             levels,
             upload,
             region,
+            native: Some(native),
             failed: false,
         },
     )
@@ -657,6 +666,7 @@ impl RasterPrep {
             levels: Vec::new(),
             upload: Some(upload),
             region,
+            native: None,
             failed: false,
         };
         let waiting = Waiting {
@@ -692,14 +702,21 @@ impl RasterPrep {
                 }
                 let native = source
                     .or(done.decoded.as_ref())
-                    .map(|src| (src.width() as u32, src.height() as u32));
-                let fits = native.is_some_and(|(w, h)| target.resolve(w, h) == done.upload)
-                    && target.region() == done.region;
+                    .map(|src| (src.width() as u32, src.height() as u32))
+                    .or(done.native);
+                // Only a footprint needs the native size to resolve.
+                let wanted = match target {
+                    Target::Footprint(_) => native.and_then(|(w, h)| target.resolve(w, h)),
+                    _ => target.resolve(0, 0),
+                };
+                let fits =
+                    wanted.is_some() && wanted == done.upload && target.region() == done.region;
                 if fits {
                     return Prepared::Ready {
                         decoded: done.decoded,
                         raster: done.resized,
                         levels: done.levels,
+                        native,
                     };
                 }
                 if source.is_none() {
@@ -742,6 +759,7 @@ impl RasterPrep {
                         decoded: done.decoded,
                         raster: done.resized,
                         levels: done.levels,
+                        native: done.native,
                     }
                 }
             }
@@ -749,9 +767,10 @@ impl RasterPrep {
     }
 }
 
+/// Threads, unless a test hands the work to a stand-in worker (`remote`).
 #[cfg(not(target_arch = "wasm32"))]
 mod pool {
-    use super::{run_guarded, Done, Job};
+    use super::{remote, run_guarded, Done, Job};
     use std::sync::{mpsc, Arc, Mutex};
 
     pub(super) struct Pool {
@@ -759,6 +778,7 @@ mod pool {
         results: mpsc::Receiver<(u32, Done)>,
         result_tx: mpsc::Sender<(u32, Done)>,
         started: bool,
+        remote: remote::Client,
     }
 
     impl Pool {
@@ -769,6 +789,7 @@ mod pool {
                 results,
                 result_tx,
                 started: false,
+                remote: remote::Client::new(),
             }
         }
 
@@ -806,6 +827,10 @@ mod pool {
 
         /// Queue `job`; hands it back when no worker can take it.
         pub(super) fn submit(&mut self, job: Job) -> Result<(), Job> {
+            let job = match self.remote.submit(job) {
+                Ok(()) => return Ok(()),
+                Err(job) => job,
+            };
             if !self.started {
                 self.start();
             }
@@ -816,11 +841,17 @@ mod pool {
         }
 
         pub(super) fn finished(&mut self) -> Vec<(u32, Done)> {
-            self.results.try_iter().collect()
+            let mut finished: Vec<_> = self.results.try_iter().collect();
+            finished.extend(self.remote.finished());
+            finished
         }
 
         /// Block until a result arrives (or `timeout`), then take every one waiting.
         pub(super) fn wait(&mut self, timeout: std::time::Duration) -> Vec<(u32, Done)> {
+            let remote = self.remote.finished();
+            if !remote.is_empty() {
+                return remote;
+            }
             match self.results.recv_timeout(timeout) {
                 Ok(first) => std::iter::once(first)
                     .chain(self.results.try_iter())
@@ -831,24 +862,26 @@ mod pool {
     }
 }
 
+/// Without threads the pool is the web host's worker when it has one
+/// (`remote`), and inline otherwise.
 #[cfg(target_arch = "wasm32")]
 mod pool {
-    use super::{Done, Job};
+    use super::{remote, Done, Job};
 
-    pub(super) struct Pool;
+    pub(super) struct Pool(remote::Client);
 
     impl Pool {
         pub(super) fn new() -> Self {
-            Pool
+            Pool(remote::Client::new())
         }
         pub(super) fn submit(&mut self, job: Job) -> Result<(), Job> {
-            Err(job)
+            self.0.submit(job)
         }
         pub(super) fn finished(&mut self) -> Vec<(u32, Done)> {
-            Vec::new()
+            self.0.finished()
         }
         pub(super) fn wait(&mut self, _: std::time::Duration) -> Vec<(u32, Done)> {
-            Vec::new()
+            self.0.finished()
         }
     }
 }

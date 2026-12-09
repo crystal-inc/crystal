@@ -40,6 +40,7 @@ vi.mock(
 );
 
 import { createWebHost } from '../../src/host/createWebHost';
+import { createImagePreparationWorker } from '../../src/host/image-preparation/imagePreparationClient';
 
 describe('createWebHost', () => {
   beforeEach(() => {
@@ -55,9 +56,13 @@ describe('createWebHost', () => {
 
     expect(host).not.toHaveProperty('runtime');
     expect(host).not.toHaveProperty('os');
-    expect(host.renderer).toEqual({
-      kind: 'wasm',
-      load: concreteLoadRenderCore,
+    expect(host.renderer.kind).toBe('wasm');
+    const canvas = document.createElement('canvas');
+    const callbacks = { onContextLost: vi.fn() };
+    if (host.renderer.kind === 'wasm') void host.renderer.load(canvas, callbacks);
+    // The editor's canvas hands its image preparation to the browser worker.
+    expect(concreteLoadRenderCore).toHaveBeenCalledWith(canvas, callbacks, {
+      imagePreparationWorker: createImagePreparationWorker,
     });
     expect(host.configureViewport(document)).toBeTypeOf('function');
     expect(host.sessionCarrier).toEqual({ kind: 'cookie' });
@@ -84,10 +89,7 @@ describe('createWebHost', () => {
 
     expect(host.detachedRenderer).toBe(detachedRenderer);
     expect(Object.isFrozen(detachedRenderer)).toBe(false);
-    expect(host.renderer).toEqual({
-      kind: 'wasm',
-      load: concreteLoadRenderCore,
-    });
+    expect(host.renderer.kind).toBe('wasm');
   });
 
   it('binds navigation to browser history and popstate', () => {

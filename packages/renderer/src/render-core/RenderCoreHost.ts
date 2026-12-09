@@ -231,6 +231,13 @@ export interface RenderCoreHost {
   /** Immutable clip definition; ordered before any frame that references it. */
   registerAnimationClip(clipId: number, bytes: Uint8Array): void;
   /**
+   * The host decodes and resamples images off the render thread itself (the
+   * browser canvas's preparation worker), from the encoded bytes
+   * `registerAsset` hands it. Such a host is given encoded bytes, never
+   * `registerAssetRgba` pixels, so it keeps each photo at its full resolution.
+   */
+  readonly preparesImagesOffThread?: boolean;
+  /**
    * Register an image asset's ALREADY-DECODED raw RGBA8888 pixels under the
    * serializer's `assetId` — the OFF-THREAD-DECODE web fast path that kills the
    * render-thread `from_encoded` stall. The shell decodes the encoded image OFF

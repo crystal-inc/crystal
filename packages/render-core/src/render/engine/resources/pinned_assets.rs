@@ -22,6 +22,23 @@ pub(crate) enum AssetSource {
 
 pub struct AssetRegistration {
     source: AssetSource,
+    /// Unique for the process: names this registration to a preparation
+    /// service that holds its decoded source elsewhere (`raster_prep::remote`).
+    serial: u64,
+}
+
+/// On the web the preparation worker keeps a registration's decoded source;
+/// once the registration is gone it can let it go.
+#[cfg(target_arch = "wasm32")]
+impl Drop for AssetRegistration {
+    fn drop(&mut self) {
+        crate::render::engine::raster_prep::remote::retire(self.serial);
+    }
+}
+
+fn next_serial() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 pub(crate) enum AssetExportSnapshot {
@@ -48,6 +65,7 @@ impl AssetRegistration {
     pub fn encoded(bytes: Vec<u8>) -> Self {
         Self {
             source: AssetSource::Encoded(bytes.into()),
+            serial: next_serial(),
         }
     }
 
@@ -58,7 +76,12 @@ impl AssetRegistration {
                 width,
                 height,
             },
+            serial: next_serial(),
         }
+    }
+
+    pub(crate) fn serial(&self) -> u64 {
+        self.serial
     }
 
     pub fn encoded_bytes(&self) -> Option<&[u8]> {

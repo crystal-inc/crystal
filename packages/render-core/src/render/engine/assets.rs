@@ -42,8 +42,14 @@ use std::sync::Arc;
 pub(crate) struct AssetEntry {
     pub(super) registration: Arc<AssetRegistration>,
     /// The decoded raster (non-texture / CPU-backed), kept across GPU eviction
-    /// so a re-upload never re-decodes. `None` until first decode.
+    /// so a re-upload never re-decodes. `None` until first decode, after a
+    /// budget drop, and always where the preparation service keeps the decoded
+    /// source itself (`raster_prep::remote`, the web worker).
     pub(super) cpu_source: Option<Image>,
+    /// The source's native pixel size once any preparation decoded it: kept
+    /// when `cpu_source` is dropped or held elsewhere, so the image still
+    /// draws and sizes its uploads. `(0, 0)` until known.
+    pub(super) native_px: (u32, u32),
     /// Successive 2×2 halvings of `cpu_source`, made as resamples needed them,
     /// so the next resample starts from the nearest one rather than from the
     /// full source (`raster_prep::downsample_from`). Dropped with the source.
@@ -102,6 +108,9 @@ impl AssetEntry {
     pub(super) fn new(registration: Arc<AssetRegistration>, cpu_source: Option<Image>) -> Self {
         Self {
             registration,
+            native_px: cpu_source.as_ref().map_or((0, 0), |image| {
+                (image.width() as u32, image.height() as u32)
+            }),
             cpu_source,
             cpu_levels: Vec::new(),
             detail: None,
@@ -116,8 +125,16 @@ impl AssetEntry {
 
     /// Replace the decoded source; its halvings go with the old one.
     pub(super) fn set_cpu_source(&mut self, source: Option<Image>) {
+        if let Some(image) = &source {
+            self.native_px = (image.width() as u32, image.height() as u32);
+        }
         self.cpu_source = source;
         self.cpu_levels.clear();
+    }
+
+    /// The source's native pixel size, `None` until a preparation decoded it.
+    pub(super) fn native(&self) -> Option<(u32, u32)> {
+        (self.native_px != (0, 0)).then_some(self.native_px)
     }
 
     /// Keep `chain`, the halvings of `cpu_source` a resample went through,
@@ -768,8 +785,8 @@ impl RenderState {
     pub fn asset_native_px(&self, id: u32) -> (i32, i32) {
         self.assets
             .get(&id)
-            .and_then(|e| e.cpu_source.as_ref())
-            .map(|img| (img.width(), img.height()))
+            .and_then(AssetEntry::native)
+            .map(|(w, h)| (w as i32, h as i32))
             .unwrap_or((0, 0))
     }
 }
@@ -879,6 +896,7 @@ mod rgba_asset_tests {
         let entry = AssetEntry {
             registration: Arc::new(AssetRegistration::rgba(rgba, 8, 8)),
             cpu_source,
+            native_px: (0, 0),
             cpu_levels: Vec::new(),
             detail: None,
             gpu_texture: None,
@@ -994,6 +1012,7 @@ mod cpu_budget_tests {
         AssetEntry {
             registration: Arc::new(AssetRegistration::encoded(vec![0xAB; 16])),
             cpu_source: raster_from_rgba(&solid_rgba(px, px), px, px),
+            native_px: (0, 0),
             cpu_levels: Vec::new(),
             detail: None,
             gpu_texture: None,
@@ -1010,6 +1029,7 @@ mod cpu_budget_tests {
         AssetEntry {
             registration: Arc::new(AssetRegistration::rgba(solid_rgba(px, px), px, px)),
             cpu_source: raster_from_rgba(&solid_rgba(px, px), px, px),
+            native_px: (0, 0),
             cpu_levels: Vec::new(),
             detail: None,
             gpu_texture: None,
@@ -1116,6 +1136,7 @@ mod cpu_budget_tests {
         let mut entry = AssetEntry {
             registration: Arc::new(AssetRegistration::encoded(png)),
             cpu_source: None,
+            native_px: (0, 0),
             cpu_levels: Vec::new(),
             detail: None,
             gpu_texture: None,

@@ -161,3 +161,80 @@ fn a_photo_past_its_texture_is_drawn_from_the_source_at_one_to_one() {
     state.shrink_oversized_images_for_test();
     assert!(!state.asset_has_detail(1), "dropped once memory is needed");
 }
+
+/// The web host's worker keeps the decoded source and the canvas only the
+/// raster it uploads and the source's size: the photo is drawn as sharp as when
+/// the canvas holds the source, at the whole texture and in a detail.
+#[test]
+fn a_photo_prepared_by_a_worker_holding_its_source_is_as_sharp() {
+    let Some((ctx, screen)) = render_core::platform::metal::offscreen_pair(SURFACE, SURFACE) else {
+        eprintln!("image_detail: no system-default Metal device — skipping");
+        return;
+    };
+    let rgba = fine_pattern();
+    let source: Vec<f32> = rgba.chunks(4).map(|p| p[0] as f32).collect();
+    let png = skia_safe::images::raster_from_data(
+        &skia_safe::ImageInfo::new(
+            (NATIVE, NATIVE),
+            skia_safe::ColorType::RGBA8888,
+            skia_safe::AlphaType::Unpremul,
+            None,
+        ),
+        skia_safe::Data::new_copy(&rgba),
+        NATIVE as usize * 4,
+    )
+    .and_then(|image| image.encode(None, skia_safe::EncodedImageFormat::PNG, 100))
+    .expect("png")
+    .as_bytes()
+    .to_vec();
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: SURFACE as f32,
+        surface_h: SURFACE as f32,
+        ..Viewport::default()
+    };
+    render_core::testing::hand_image_preparation_to_a_worker(true);
+    let mut state = RenderState::new(ctx, screen, viewport);
+    render_core::testing::configure_test_background(&mut state);
+    state.register_asset(1, png);
+    state.apply_deltas(&image_scene());
+    let clock = InstantClock(Instant::now());
+    let (x, y) = (1500, 1900);
+    state.set_viewport(
+        -x as f32,
+        -y as f32,
+        1.0,
+        SURFACE as f32,
+        SURFACE as f32,
+        1.0,
+    );
+    let mut ran = 0;
+    for _ in 0..24 {
+        state.render(16.0, &clock);
+        ran += render_core::testing::run_handed_over_image_preparation();
+    }
+    render_core::testing::hand_image_preparation_to_a_worker(false);
+    assert!(
+        ran >= 2,
+        "the whole texture and the detail were handed over ({ran} jobs)"
+    );
+    assert!(
+        !state.asset_cpu_source_retained(1),
+        "the canvas holds no decoded source"
+    );
+    assert_eq!(state.asset_native_px(1), (NATIVE, NATIVE));
+    assert!(state.asset_has_detail(1));
+    let canvas: Vec<f32> = state
+        .read_screen_rgba_for_test()
+        .chunks(4)
+        .map(|p| p[0] as f32)
+        .collect();
+    let shown = &source[(y * NATIVE + x) as usize..];
+    let n = SURFACE - 2;
+    let ratio = detail(&canvas, SURFACE, n) / detail(shown, NATIVE, n);
+    assert!(
+        ratio > 0.95,
+        "the canvas shows {ratio:.2}× the source's detail"
+    );
+}

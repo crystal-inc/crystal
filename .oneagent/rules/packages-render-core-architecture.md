@@ -150,7 +150,7 @@ Catmull-Rom cubic near 1:1, since bilinear sampling at the fractional pixel
 offset every image sits at halves its fine detail. The footprint follows the
 bake scale, so the texture is replaced once a zoom settles, never during the
 gesture: one resample per visible image per settled zoom, on the preparation
-pool on native and inline on the web. Until then the resident texture keeps
+pool. Until then the resident texture keeps
 drawing, minified through an unbiased trilinear mip chain
 (`canvas_context_options`) or magnified bilinearly.
 
@@ -172,6 +172,18 @@ whole visible part at about the resolution needed, so each pixel has one
 source. Like a texture kept above its target, a detail stays through a
 zoom-out, so a zoom back in finds it; the eviction tier that shrinks those
 textures drops unused details first, and a cold image loses both.
+
+The preparation pool decodes and resamples off the render thread on both
+hosts. Native runs up to four threads. The wasm build has no threads, so the
+web canvas hands each job to a worker running a second instance of the same
+module (`raster_prep::remote`). After each frame the host takes the jobs
+(`raster_prep_take_jobs`), sends a registration's encoded bytes the first time
+the worker needs them, and returns each answer (`raster_prep_complete`) for
+the next frame to upload. The worker keeps each photo's decoded source and its
+halvings, up to 1 GiB, least recently used first. It drops a source once its
+registration is gone (`raster_prep_take_retired`). The canvas keeps only the
+uploaded raster and the photo's native size, never its full decode. A
+detached or export renderer without the worker still prepares inline.
 
 ## Images in raster exports
 
@@ -284,7 +296,6 @@ Metal tests cover native-host parity, surface resizing, effects, text budgets, i
 ## Known limitations
 
 - A component instance nested inside a baked snapshot paints inline within that bake rather than getting a cached snapshot of its own, so the content is correct but the amortization is one level deep.
-- Image decoding and resampling run on a small worker pool on native; the render thread only uploads finished rasters. The wasm build has no threads and still prepares them inline, so the web host registers decoded RGBA bytes.
 - A background blur samples only the tile plus its bleed margin, so a radius wide enough to reach beyond that margin blurs against the clamped edge rather than the true neighbouring content — the same bound the layer-blur path accepts.
 - The wire representation does not currently distinguish a normal-blend container that explicitly requests isolation from pass-through behavior.
 

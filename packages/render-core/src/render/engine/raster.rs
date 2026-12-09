@@ -293,12 +293,13 @@ pub(super) fn ensure_asset_uploaded(
     footprint: AssetFootprint,
     budget_remaining: impl FnOnce(f64) -> u32,
 ) -> UploadOutcome {
-    // A missing `cpu_source` is a first decode (or a FIX #17 budget-dropped
-    // raster re-materializing). The decode runs on the preparation pool, not
-    // here; until it lands the entry keeps its placeholder (or stale texture).
-    // It is prepared together with the resample this footprint wants.
+    // An unknown native size is a first decode. The decode runs on the
+    // preparation pool, not here; until it lands the entry keeps its
+    // placeholder (or stale texture). It is prepared together with the resample
+    // this footprint wants. Where the pool keeps the decoded source itself (the
+    // web worker) only the raster and the native size come back.
     let mut prepared = None;
-    if entry.cpu_source.is_none() {
+    if entry.native().is_none() {
         if !entry.is_encoded() {
             return UploadOutcome::Skipped;
         }
@@ -320,10 +321,15 @@ pub(super) fn ensure_asset_uploaded(
                 decoded,
                 raster,
                 levels,
+                native,
             } => {
                 crate::metrics::bump_image_decodes();
-                entry.set_cpu_source(decoded);
-                if entry.cpu_source.is_none() {
+                if decoded.is_some() {
+                    entry.set_cpu_source(decoded);
+                } else if let Some(native) = native {
+                    entry.native_px = native;
+                }
+                if entry.native().is_none() {
                     return UploadOutcome::Skipped;
                 }
                 entry.keep_levels(levels);
@@ -332,12 +338,12 @@ pub(super) fn ensure_asset_uploaded(
         }
     }
 
-    // The full native raster is resident CPU-side. Compute this frame's stepped
-    // upload target (the displayed footprint, capped at native + MAX_IMAGE_UPLOAD_PX)
-    // and the mip gate against the source's native pixel size.
-    let src = entry.cpu_source.as_ref().expect("cpu_source present");
-    let native_w = src.width() as u32;
-    let native_h = src.height() as u32;
+    // Compute this frame's stepped upload target (the displayed footprint,
+    // capped at native + MAX_IMAGE_UPLOAD_PX) and the mip gate against the
+    // source's native pixel size.
+    let Some((native_w, native_h)) = entry.native() else {
+        return UploadOutcome::Skipped;
+    };
     let Some(((target_w, target_h), want_mip)) = upload_shape(footprint, native_w, native_h) else {
         return UploadOutcome::Skipped; // degenerate 0px source — nothing to upload
     };
@@ -362,15 +368,16 @@ pub(super) fn ensure_asset_uploaded(
     }
 
     // A (re)upload IS needed. The raster for it is resampled to the footprint
-    // on the preparation pool, from the retained source's nearest halving, so
-    // a re-upload after eviction / a zoom / a mode flip never decodes or
+    // on the preparation pool, from the retained source's nearest halving (or,
+    // without one here, from the source the pool decodes or keeps), so a
+    // re-upload after eviction / a zoom / a mode flip never decodes or
     // resamples here. It is asked for before the upload budget, so the pool
     // prepares it while earlier uploads take this frame's budget. A raster
     // prepared with the decode above is already at this target.
-    let src = src.clone();
+    let src = entry.cpu_source.clone();
     let raster = match prepared {
         Some(raster) => raster,
-        None if (native_w, native_h) == (target_w, target_h) && !want_mip => None,
+        None if src.is_some() && (native_w, native_h) == (target_w, target_h) && !want_mip => None,
         None => {
             let registration = entry.registration.clone();
             let target = Target::Exact {
@@ -380,11 +387,19 @@ pub(super) fn ensure_asset_uploaded(
             match prep.request(
                 asset_id,
                 &registration,
-                Some(&src),
+                src.as_ref(),
                 &entry.cpu_levels,
                 target,
             ) {
-                Prepared::Ready { raster, levels, .. } => {
+                Prepared::Ready {
+                    raster,
+                    levels,
+                    decoded,
+                    ..
+                } => {
+                    if decoded.is_some() {
+                        entry.set_cpu_source(decoded);
+                    }
                     entry.keep_levels(levels);
                     raster
                 }
@@ -393,6 +408,7 @@ pub(super) fn ensure_asset_uploaded(
             }
         }
     };
+    let src = entry.cpu_source.clone();
 
     // LEVER 3: timeslice — defer when the per-frame upload budget is
     // exhausted, leaving the existing texture state untouched; the prepared
@@ -414,7 +430,9 @@ pub(super) fn ensure_asset_uploaded(
         }
         return UploadOutcome::Deferred;
     }
-    let upload_src = raster.as_ref().unwrap_or(&src);
+    let Some(upload_src) = raster.as_ref().or(src.as_ref()) else {
+        return UploadOutcome::Skipped;
+    };
     let (texture, mipped) = upload_raster(upload_src, ctx, want_mip);
     let uploaded = texture.is_some();
     entry.upload_px = if uploaded {

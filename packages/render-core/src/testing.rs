@@ -2965,6 +2965,37 @@ pub fn await_image_preparation(state: &mut crate::render::RenderState) {
     );
 }
 
+/// Hand this thread's image preparations to a stand-in for the web worker
+/// (`on`), as the web host does, or back to the native pool.
+pub fn hand_image_preparation_to_a_worker(on: bool) {
+    crate::render::engine::raster_prep::remote::enable(on);
+}
+
+/// Play the web host for one round: post every job handed over since the last
+/// call to the stand-in worker, its bytes first when the worker lacks them, and
+/// hand each answer back. Answers how many jobs ran.
+pub fn run_handed_over_image_preparation() -> usize {
+    use crate::render::engine::raster_prep::remote;
+    let jobs = remote::take_jobs();
+    for record in jobs.chunks_exact(remote::JOB_WORDS) {
+        let serial = u64::from(record[2]) | (u64::from(record[3]) << 32);
+        if !remote::service_has(serial) {
+            let pointer = (u64::from(record[14]) << 32 | u64::from(record[4])) as usize;
+            // SAFETY: the record's registration, and so its bytes, is held
+            // until its ticket completes, below.
+            let bytes =
+                unsafe { std::slice::from_raw_parts(pointer as *const u8, record[5] as usize) };
+            remote::service_put(serial, bytes.to_vec());
+        }
+        let answer = remote::service_run(record);
+        remote::complete(record[0], answer.as_deref());
+    }
+    for pair in remote::take_retired().chunks_exact(2) {
+        remote::service_forget(u64::from(pair[0]) | (u64::from(pair[1]) << 32));
+    }
+    jobs.len() / remote::JOB_WORDS
+}
+
 /// Assert two PNG byte buffers are visually close: decode both to RGBA8888 and
 /// compare channel-by-channel, failing if more than `max_frac` of all RGBA
 /// channels differ by more than `tol` (absolute, 0..=255). Channel granularity

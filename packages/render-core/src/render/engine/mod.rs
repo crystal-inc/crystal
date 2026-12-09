@@ -70,7 +70,7 @@ mod input;
 mod paint_bounds;
 mod providers;
 mod raster;
-mod raster_prep;
+pub mod raster_prep;
 use compose_reserve::ComposeReserve;
 use frame_admission::FrameAdmission;
 #[cfg(all(test, target_os = "macos", feature = "metal"))]

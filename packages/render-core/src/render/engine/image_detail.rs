@@ -90,10 +90,11 @@ fn prepare(state: &mut RenderState, asset: u32, want: DetailWant) -> Step {
     if !whole_falls_short(entry, &want) {
         return Step::Done(false);
     }
-    let Some(source) = entry.cpu_source.clone() else {
+    // Without a source here the pool decodes it, or (the web worker) keeps it.
+    let source = entry.cpu_source.clone();
+    let Some(native) = entry.native() else {
         return Step::Done(false);
     };
-    let native = (source.width() as u32, source.height() as u32);
     let Some((region, size, texels)) = plan(want, native) else {
         return Step::Done(false);
     };
@@ -101,7 +102,7 @@ fn prepare(state: &mut RenderState, asset: u32, want: DetailWant) -> Step {
     let registration = entry.registration.clone();
     let raster = match state
         .raster_prep
-        .request(asset, &registration, Some(&source), &[], target)
+        .request(asset, &registration, source.as_ref(), &[], target)
     {
         Prepared::Pending => return Step::Waiting,
         Prepared::Ready {
@@ -164,10 +165,10 @@ fn plan(want: DetailWant, native: (u32, u32)) -> Option<([u32; 4], (u32, u32), f
 /// than `want`. A draw that enlarged a texture about to be replaced at its
 /// footprint asks for nothing the replacement will not give.
 fn whole_falls_short(entry: &super::assets::AssetEntry, want: &DetailWant) -> bool {
-    let Some(source) = entry.cpu_source.as_ref() else {
+    let Some((native_w, _)) = entry.native() else {
         return false;
     };
-    let whole = entry.target_px.0 as f32 / source.width().max(1) as f32;
+    let whole = entry.target_px.0 as f32 / native_w.max(1) as f32;
     whole * RESOLUTION_SLACK < want.texels_per_source_px.min(1.0)
 }
 

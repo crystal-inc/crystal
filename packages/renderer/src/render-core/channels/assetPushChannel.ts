@@ -110,7 +110,9 @@ export function createAssetPushChannel(
 
   /**
    * Push one asset under the engine registry's stable assetId, then wake the
-   * loop so the image node repaints off its placeholder. On the web the encoded
+   * loop so the image node repaints off its placeholder. A host that prepares
+   * images off its render thread itself (`preparesImagesOffThread`) takes the
+   * encoded bytes as they are. Otherwise, on the web, the encoded
    * bytes are decoded OFF the render thread (`decodeToRgba` → `createImageBitmap`)
    * and pushed as RAW RGBA via `registerAssetRgba` (render-core skips the decode
    * → `decodeUs` ≈ 0). A failed/unavailable off-thread decode falls back to the
@@ -132,7 +134,11 @@ export function createAssetPushChannel(
     // `core` is a const local, so its `registerAssetRgba` narrowing survives the
     // await; the render-core handle instance is fixed for the engine's life
     // (only nulled on teardown, caught by the post-await liveness guard).
-    if (core.registerAssetRgba && isOffThreadDecodeAvailable()) {
+    if (
+      core.registerAssetRgba &&
+      !core.preparesImagesOffThread &&
+      isOffThreadDecodeAvailable()
+    ) {
       // Instrument the off-thread image-decode lane (profiler thread view).
       reportImageDecodeEnqueued();
       const decodeStart = performance.now();
@@ -164,8 +170,8 @@ export function createAssetPushChannel(
       // encoded push so render-core gets a chance to decode it itself.
     }
 
-    // Encoded fallback (native, jsdom tests, or a failed off-thread decode):
-    // render-core decodes the bytes on its render thread (the original C.5 path).
+    // Encoded bytes: a host preparing images off its render thread (native, the
+    // browser canvas's worker), jsdom tests, or a failed off-thread decode.
     core.registerAsset(assetId, bytes);
     pushed.set(src, bytes);
     deps.markDirty();

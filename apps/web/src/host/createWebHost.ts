@@ -8,6 +8,7 @@ import type {
 import type { SceneRasterizerHostFactoryV1 } from '@repo/renderer';
 import { createDetachedRenderCoreHost } from './detached-renderer/createDetachedRenderCoreHost.web';
 import { downloadBlob } from './downloadBlob';
+import { createImagePreparationWorker } from './image-preparation/imagePreparationClient';
 import { loadRenderCore } from './loadRenderCore.web';
 import { MCP_LOCAL_ORIGIN } from '@repo/api-contracts/mcp-host/relay';
 
@@ -124,7 +125,13 @@ export function createWebHost(options: CreateWebHostOptions = {}): ClientHost {
       platform: 'web',
       build: import.meta.env.VITE_APP_BUILD || 'development',
     },
-    renderer: { kind: 'wasm', load: loadRenderCore },
+    renderer: {
+      kind: 'wasm',
+      load: (canvas, callbacks) =>
+        loadRenderCore(canvas, callbacks, {
+          imagePreparationWorker: createImagePreparationWorker,
+        }),
+    },
     detachedRenderer:
       options.detachedRenderer ?? createDetachedRenderCoreHost(),
     configureViewport: () => () => {},
