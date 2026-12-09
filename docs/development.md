@@ -48,8 +48,9 @@ Requires pnpm 10.34.5 or newer.
 pnpm setup:submodules --bootstrap
 
 pnpm web:dev
-pnpm native:dev
-pnpm native:dev:hosted
+pnpm native:dev          # no server: signed in to a fixed Free dev account
+pnpm native:dev:local    # against the local dev stack
+pnpm native:dev:hosted   # against the hosted API
 pnpm native:ios
 pnpm server:dev
 
@@ -62,7 +63,7 @@ pnpm lint
 Focused endpoint commands are available through their own manifests; for example `pnpm --filter native build:macos` and `pnpm --filter web test`.
 
 To prepare the editable Performance scenes, start development with
-`pnpm native:dev --bench-workspaces` or `pnpm web:dev --bench-workspaces`.
+`pnpm native:dev:local --bench-workspaces` or `pnpm web:dev --bench-workspaces`.
 Ordinary dev startup reuses any existing benchmark files.
 
 ### Private submodules

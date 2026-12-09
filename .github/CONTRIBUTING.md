@@ -78,6 +78,8 @@ dependencies and which parts of the repository you can build and run on your
 own; its Status section says what still needs services that are not public. Each package's `README.md`
 explains its architecture and lists its own commands.
 
+Change dependencies with `pnpm add`.
+
 Before you open a pull request, run the tests, type checks and linting for the
 packages you touched, and add or update a test that fails without your fix.
 

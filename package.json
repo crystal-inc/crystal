@@ -16,6 +16,7 @@
     "web:test": "pnpm --filter=web test",
     "web:check-types": "pnpm --filter=web check-types",
     "native:dev": "node --import tsx scripts/native-dev.ts",
+    "native:dev:local": "node --import tsx scripts/native-dev.ts --local",
     "native:dev:hosted": "node --env-file=apps/native/hosted.env --import tsx scripts/native-dev.ts --hosted",
     "native:ios": "turbo run native#dev:ios native#dev:ios:tauri",
     "native:build:macos": "turbo run native#build:macos",

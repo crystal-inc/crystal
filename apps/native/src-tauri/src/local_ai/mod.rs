@@ -15,6 +15,22 @@ pub(crate) use process::{stop_child, verify_manifest};
 use serde_json::{json, Value};
 use tauri::{ipc::Channel, State};
 
+/// Whether this build carries the Local AI helper. A checkout without the private server
+/// source builds the app without it, and then nothing that runs on it is offered: no
+/// on-device AI, no MCP, and no Node runtime or provider CLIs are downloaded.
+pub struct LocalAiBundle(pub bool);
+
+impl LocalAiBundle {
+    pub fn of(root: &std::path::Path) -> Self {
+        Self(root.join("manifest.json").is_file())
+    }
+}
+
+#[tauri::command]
+pub fn local_ai_bundled(bundle: State<'_, LocalAiBundle>) -> bool {
+    bundle.0
+}
+
 async fn expect_kind(state: &LocalAiProcessState, payload: Value, expected: &str) -> Result<Value, String> {
     let result = state.request(payload).await?;
     if result["kind"] != expected { return Err("LOCAL_AI_INVALID_RESPONSE".into()); }

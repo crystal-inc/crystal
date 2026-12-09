@@ -104,6 +104,7 @@ From the repository root:
 
 ```bash
 pnpm native:dev
+pnpm native:dev:local
 pnpm native:dev:hosted
 pnpm native:ios
 pnpm native:build:macos
@@ -117,6 +118,25 @@ pnpm native:build:ios
 up in the shipped bundle. `pnpm native:build:macos` without `VITE_API_URL`
 still builds a release that talks to the local dev stack.
 
+The three development modes differ only in the backend the app talks to:
+
+- `pnpm native:dev` needs no server. The app opens already signed in to one
+  fixed Free account, so everything except signing in can be worked on: the
+  editor, local files, plugins and the on-device agent. What only Crystal's
+  servers provide (Pro, Teams, sharing, Crystal AI) is unavailable. Everything
+  this mode fakes lives in `src/dev/devAccount.ts` (the account, its session and
+  its edition); the native library accepts that account without asking a
+  server only in a debug build with the `dev-account` Cargo feature
+  (`src-tauri/src/local_library/dev_account.rs`), which only this mode enables,
+  and `test:production-bundles` keeps the file out of release bundles. Nothing
+  in this mode uses the Keychain, so the app is signed ad hoc and needs no Apple
+  signing identity or provisioning profile; without the private `crystal-server`
+  checkout it is built without Local AI, and the app then offers no on-device
+  agent or MCP and downloads neither Node nor the provider CLIs
+  (`local_ai_bundled`).
+- `pnpm native:dev:local` runs against the local dev stack, described below.
+- `pnpm native:dev:hosted` runs against the hosted API.
+
 `pnpm native:dev:hosted` runs the native development app with hot reload against
 the same hosted API, using `apps/native/hosted.env`. It starts Vite and the native
 app without starting the local API or Docker services. Local AI and MCP remain
@@ -127,12 +147,12 @@ server returns provider sign-in to `crystal-auth://callback`, so this dev mode r
 scheme too. If a release Crystal app is installed, macOS may route that callback
 to the other app; close the release app while testing provider sign-in.
 
-`pnpm native:dev` runs one local **dev stack**: the API, the native Vite server
+`pnpm native:dev:local` runs one local **dev stack**: the API, the native Vite server
 and a development app. Stacks are numbered by slot, and slot `n` uses API port
 `3011 + 100n` and native Vite port `5172 + 100n` (slot 0 is 3011/5172). The
 launcher picks the first slot whose ports are free and prints it, for example
 `[native:dev] slot 1 · API :3111 · frontend :5272 · app "Crystal 3111"`;
-`pnpm native:dev --slot 1` forces a slot and fails if its ports are busy. So a
+`pnpm native:dev:local --slot 1` forces a slot and fails if its ports are busy. So a
 second worktree runs beside the first without configuration. (Two stacks of one
 worktree share its Cargo build directory: start the second once the first app
 has opened.) `scripts/dev-stack.ts` owns these values and hands the chosen stack
@@ -204,7 +224,7 @@ name `Crystal`, which is also the E2E and release executable.
 
 A slot is not tied to a worktree: whichever worktree last ran `native:dev` on
 it owns the installed app. To confirm which source a running app came from,
-check its window title, or find the launcher serving its API port:
+check its window title, or, on a local stack, find the launcher serving its API port:
 
 ```bash
 lsof -nP -iTCP:3111 -sTCP:LISTEN   # the slot's API port

@@ -17,6 +17,8 @@ pub use writer::LibraryWriter;
 
 #[cfg(target_os = "macos")]
 pub mod commands;
+#[cfg(all(target_os = "macos", feature = "dev-account"))]
+mod dev_account;
 #[cfg(target_os = "macos")]
 mod registry;
 #[cfg(target_os = "macos")]

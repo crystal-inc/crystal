@@ -50,7 +50,9 @@ async function startNativeApp(): Promise<void> {
         })
       : undefined;
   const platform = await invoke<string>('host_platform');
-  const enableLocalAi = platform === 'macos';
+  // A build without the Local AI helper (no private server checkout) offers no AI or MCP.
+  const enableLocalAi =
+    platform === 'macos' && (await invoke<boolean>('local_ai_bundled'));
   const host = createNativeHost({
     providerSignInPorts,
     enableBrowser: platform === 'macos',
@@ -93,6 +95,15 @@ async function startNativeApp(): Promise<void> {
     });
     host.startDeviceServices = (signal) => deviceRuntime.acquire(signal);
   }
+  // `pnpm native:dev` without a server: one fixed signed-in account (src/dev/devAccount.ts).
+  const devAccount =
+    import.meta.env.DEV && import.meta.env.VITE_DEV_ACCOUNT === 'true'
+      ? await import('./dev/devAccount')
+      : undefined;
+  devAccount?.adaptHost(host);
+  const composition =
+    devAccount?.withDevAccount(nativeProductComposition) ??
+    nativeProductComposition;
   const cleanupHost = installClientHost(host);
   if (import.meta.env.DEV && import.meta.env.VITE_CRYSTAL_AGENT_CANVAS_CAPTURE === '1' && platform === 'macos') {
     void import('./dev/agentCanvasCapture').then(({ startAgentCanvasCapture }) => startAgentCanvasCapture());
@@ -124,7 +135,7 @@ async function startNativeApp(): Promise<void> {
   });
   product.root.render(
     <StrictMode>
-      <ProductApp composition={nativeProductComposition} />
+      <ProductApp composition={composition} />
       <Toaster />
     </StrictMode>,
   );
