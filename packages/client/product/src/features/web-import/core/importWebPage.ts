@@ -94,12 +94,27 @@ export function fileNameFromUrl(url: string): string {
   return labels.length > 1 ? labels.slice(0, -1).join('.') : labels[0]!;
 }
 
-/** The frame's name while the page is on its way: its host, without `www.`. */
-function pageHost(url: string): string {
+/**
+ * The frame's name: the host without `www.`, then the last path segment when
+ * the page is not the landing one, e.g. `stripe.com - pricing`.
+ */
+export function pageNameFromUrl(url: string): string {
+  let parsed: URL;
   try {
-    return new URL(url).hostname.replace(/^www\./, '');
+    parsed = new URL(url);
   } catch {
     return url;
+  }
+  const host = parsed.hostname.replace(/^www\./, '');
+  const last = parsed.pathname.split('/').filter(Boolean).at(-1);
+  return last ? `${host} - ${decodedSegment(last)}` : host;
+}
+
+function decodedSegment(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
   }
 }
 
@@ -214,7 +229,11 @@ async function fillFromWebPage(
             doc: opened.doc,
             pageId: page.id,
             label: 'Import web page',
-            frame: { ...place, ...HELD_PAGE_SIZE, name: pageHost(target) },
+            frame: {
+              ...place,
+              ...HELD_PAGE_SIZE,
+              name: pageNameFromUrl(target),
+            },
           })
         : null;
     // Until the content lands, aborting gives the held place up and stops
