@@ -65,9 +65,6 @@ updates:
       - /packages/render-core
       - /apps/native/src-tauri
       - /packages/plugins/plugin-runtime-native
-    # Vendored crates are patched forks; their manifests are not ours to bump.
-    exclude-paths:
-      - "vendor/**"
     schedule:
       interval: weekly
       day: monday
