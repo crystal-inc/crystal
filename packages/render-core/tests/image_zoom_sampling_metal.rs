@@ -1,9 +1,9 @@
 //! A zoomed-out photo shows the detail the source has at that size: no less,
-//! as vectors beside it keep theirs, and no more. Two regressions it holds:
-//! Skia's default `sharpen_mipmapped_textures` read the larger mip level at
-//! 55–95 %, so fine detail turned into moiré that crawled with the zoom; and a
-//! texture kept larger than its footprint, or sampled bilinearly at a
-//! fractional pixel offset, drew the photo visibly soft. Rendered through a
+//! as vectors beside it keep theirs, and no more. It guards two failures:
+//! Skia's default `sharpen_mipmapped_textures` reads the larger mip level at
+//! 55–95 %, so fine detail turns into moiré that crawls with the zoom; and a
+//! texture larger than its footprint, or sampled bilinearly at a fractional
+//! pixel offset, draws the photo visibly soft. Rendered through a
 //! real `RenderState` on the canvas' own Metal context (`platform::metal`), so
 //! its context options, upload sizing and sampling are the ones under test.
 

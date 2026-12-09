@@ -169,18 +169,15 @@ pub use text_nodes::MAX_TEXT_LAYOUTS_PER_FRAME;
 /// so they blit instead of re-blurring; until then this bounds the stutter.)
 pub const MAX_SAVE_LAYERS_PER_FRAME: u32 = 32;
 
-/// LEVER 3 (8e.2 timeslice): what image GPU-texture (re)uploads ONE `render()`
+/// What image GPU-texture (re)uploads ONE `render()`
 /// may perform across BOTH the pre-paint upload pass and the post-paint
-/// deferred-decode upgrade combined. The profiler caught a 2.5s frame where an
-/// aggressive pan over a heavy-image scene forced the whole working set to
-/// re-upload in ONE frame, and 8-upload frames flushing ~40ms: the cost that
-/// blocks a frame is the GPU flush draining the copied bytes. So the budget is
-/// in bytes (`MAX_IMAGE_UPLOAD_BYTES_PER_FRAME`): a frame's first upload always
-/// lands, then more while their bytes fit. A texture is the size its image
-/// draws, so after a zoom settles a screen of small thumbnails refreshes in a
-/// frame or two instead of three images a frame, while a few large ones still
-/// spread over frames. The deferred ones keep painting their stale or
-/// placeholder texture until they land.
+/// deferred-decode upgrade combined. What an upload costs a frame is the GPU
+/// flush draining the copied bytes, so the budget is in bytes: a frame's first
+/// upload always lands, then more while their bytes fit. A texture is the size
+/// its image draws, so after a zoom settles a screen of small thumbnails
+/// refreshes in a frame or two, while a few large ones spread over frames. The
+/// deferred ones keep painting their stale or placeholder texture until they
+/// land.
 pub const MAX_IMAGE_UPLOAD_BYTES_PER_FRAME: u64 = 8 * 1024 * 1024;
 
 /// A cap on the COUNT of uploads in one frame, for the fixed cost of each

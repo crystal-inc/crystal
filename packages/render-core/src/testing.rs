@@ -2988,7 +2988,7 @@ pub fn run_handed_over_image_preparation() -> usize {
             remote::service_put(serial, bytes.to_vec());
         }
         let answer = remote::service_run(record);
-        remote::complete(record[0], answer.as_deref());
+        remote::complete(record[0], answer.as_deref().map(skia_safe::Data::new_copy));
     }
     for pair in remote::take_retired().chunks_exact(2) {
         remote::service_forget(u64::from(pair[0]) | (u64::from(pair[1]) << 32));

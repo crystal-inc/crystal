@@ -170,7 +170,7 @@ export function createAssetPushChannel(
       // encoded push so render-core gets a chance to decode it itself.
     }
 
-    // Encoded bytes: a host preparing images off its render thread (native, the
+    // Encoded bytes: a host preparing images off its render thread (the
     // browser canvas's worker), jsdom tests, or a failed off-thread decode.
     core.registerAsset(assetId, bytes);
     pushed.set(src, bytes);

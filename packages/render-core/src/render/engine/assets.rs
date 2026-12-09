@@ -148,10 +148,6 @@ impl AssetEntry {
     pub(super) fn is_encoded(&self) -> bool {
         self.registration.is_encoded()
     }
-
-    pub(super) fn encoded_bytes(&self) -> Option<&[u8]> {
-        self.registration.encoded_bytes()
-    }
 }
 
 /// The per-asset device footprint accumulated across this frame's referencing
@@ -910,7 +906,7 @@ mod rgba_asset_tests {
         );
         // The encoded bytes are NOT carried — the encoded source stays in TS.
         assert!(
-            entry.encoded_bytes().is_none(),
+            entry.registration.encoded_bytes().is_none(),
             "RGBA path carries no encoded bytes"
         );
         // The decode-or-defer decision in `decode_referenced_assets` keys off this
@@ -1065,7 +1061,7 @@ mod cpu_budget_tests {
         assert!(assets[&4].cpu_source.is_some(), "newest raster kept");
         for id in 1..=4u32 {
             assert!(
-                assets[&id].encoded_bytes().is_some(),
+                assets[&id].registration.encoded_bytes().is_some(),
                 "encoded bytes always stay (id {id})"
             );
         }
@@ -1151,7 +1147,7 @@ mod cpu_budget_tests {
         let entry = assets.get_mut(&1).expect("entry");
         assert!(entry.cpu_source.is_none(), "budget dropped the raster");
         assert!(
-            entry.encoded_bytes().is_some(),
+            entry.registration.encoded_bytes().is_some(),
             "the encoded source survived the drop"
         );
 

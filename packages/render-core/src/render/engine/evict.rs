@@ -494,8 +494,8 @@ impl RenderState {
 /// texture is no longer held below its footprint: they draw it at about its
 /// own size, never enlarged, so no draw reads the detail. A detail stays
 /// through a zoom-out, so a zoom back in finds it, until memory is needed.
-/// Largest first. No pixels change. (A whole texture is always replaced at
-/// its target once a zoom settles, so none is held above it to shrink.)
+/// Largest first. No pixels change. A whole texture needs no tier of its own:
+/// it is replaced at its target once a zoom settles.
 fn shrink_oversized_images(
     state: &mut RenderState,
     need: usize,

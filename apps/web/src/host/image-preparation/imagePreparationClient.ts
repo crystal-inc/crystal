@@ -8,15 +8,14 @@ import {
 /** The canvas module's side of `raster_prep::remote`. */
 export interface ImagePreparationModule {
   readonly HEAPU8: Uint8Array;
-  _malloc(size: number): number;
-  _free(pointer: number): void;
   _raster_prep_enable_remote(on: number): void;
   _raster_prep_job_words(): number;
   _raster_prep_take_jobs(): number;
   _raster_prep_jobs_len(): number;
   _raster_prep_take_retired(): number;
   _raster_prep_retired_len(): number;
-  _raster_prep_complete(ticket: number, pointer: number, length: number): void;
+  _raster_prep_answer_buffer(ticket: number, length: number): number;
+  _raster_prep_complete(ticket: number): void;
   _raster_prep_abandon(ticket: number): void;
 }
 
@@ -99,14 +98,14 @@ export function startImagePreparation(
 
   function answer(ticket: number, result: ArrayBuffer | null): void {
     if (!outstanding.delete(ticket)) return;
-    const pointer = result ? module._malloc(result.byteLength) : 0;
-    if (!result || pointer === 0) {
-      module._raster_prep_complete(ticket, 0, 0);
-      return;
+    if (result) {
+      const pointer = module._raster_prep_answer_buffer(
+        ticket,
+        result.byteLength,
+      );
+      module.HEAPU8.set(new Uint8Array(result), pointer);
     }
-    module.HEAPU8.set(new Uint8Array(result), pointer);
-    module._raster_prep_complete(ticket, pointer, result.byteLength);
-    module._free(pointer);
+    module._raster_prep_complete(ticket);
   }
 
   function post(record: Uint32Array): void {

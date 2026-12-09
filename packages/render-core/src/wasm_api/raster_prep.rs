@@ -15,6 +15,8 @@ thread_local! {
     static JOBS: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
     static RETIRED: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
     static RESULT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+    /// The buffer the host is copying a worker's answer into, by ticket.
+    static ANSWER: RefCell<Option<(u32, skia_safe::Data)>> = const { RefCell::new(None) };
 }
 
 fn serial(low: u32, high: u32) -> u64 {
@@ -60,12 +62,27 @@ pub extern "C" fn raster_prep_retired_len() -> usize {
     RETIRED.with_borrow(Vec::len)
 }
 
-/// The worker's answer to `ticket`: `len` result bytes at `ptr`, or a null
-/// `ptr` when it prepared nothing (its bytes do not decode).
+/// Where the host copies the worker's `len`-byte answer to `ticket`, before
+/// `raster_prep_complete`. The prepared image keeps these bytes as they are,
+/// so the answer is copied into the module once.
 #[no_mangle]
-pub extern "C" fn raster_prep_complete(ticket: u32, ptr: *const u8, len: usize) {
-    let result =
-        (!ptr.is_null() && len > 0).then(|| unsafe { std::slice::from_raw_parts(ptr, len) });
+pub extern "C" fn raster_prep_answer_buffer(ticket: u32, len: usize) -> *mut u8 {
+    // Skia owns the buffer; the host writes it through this address while
+    // Rust holds no reference to it.
+    let data = skia_safe::Data::new_zero_initialized(len);
+    let pointer = data.as_bytes().as_ptr().cast_mut();
+    ANSWER.with_borrow_mut(|answer| *answer = Some((ticket, data)));
+    pointer
+}
+
+/// The worker answered `ticket`: with the bytes the host copied into
+/// `raster_prep_answer_buffer`, or with none when its bytes do not decode.
+#[no_mangle]
+pub extern "C" fn raster_prep_complete(ticket: u32) {
+    let result = ANSWER.with_borrow_mut(|answer| match answer.take() {
+        Some((owner, data)) if owner == ticket => Some(data),
+        _ => None,
+    });
     remote::complete(ticket, result);
 }
 

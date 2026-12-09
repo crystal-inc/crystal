@@ -5,7 +5,7 @@
 //! Draws report what they would need while tiles bake. After the frame this
 //! pass asks the preparation pool for each wanted part, uploads what is ready
 //! within the frame's upload budget and repaints the image's tiles, which then
-//! draw from it. Until then they draw the whole texture enlarged, as before.
+//! draw from it. Until then they draw the whole texture enlarged.
 
 use std::collections::HashMap;
 
@@ -128,12 +128,10 @@ fn prepare(state: &mut RenderState, asset: u32, want: DetailWant) -> Step {
     if !image_upload_fits(bytes) {
         state
             .raster_prep
-            .keep(asset, &registration, raster, (size, false), target);
+            .keep(asset, &registration, raster, size, target);
         return Step::Waiting;
     }
-    let (Some(image), _) = super::raster::upload_raster(&raster, &mut state.ctx, false) else {
-        return Step::Done(false);
-    };
+    let (image, _) = super::raster::upload_raster(&raster, &mut state.ctx, false);
     crate::metrics::bump_image_uploads(bytes as u64);
     let [left, top, right, bottom] = region;
     let entry = state.assets.get_mut(&asset).expect("asset checked above");

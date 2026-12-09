@@ -178,8 +178,10 @@ hosts. Native runs up to four threads. The wasm build has no threads, so the
 web canvas hands each job to a worker running a second instance of the same
 module (`raster_prep::remote`). After each frame the host takes the jobs
 (`raster_prep_take_jobs`), sends a registration's encoded bytes the first time
-the worker needs them, and returns each answer (`raster_prep_complete`) for
-the next frame to upload, with no mip chain: the upload builds it on the GPU.
+the worker needs them, and copies each answer once, into a buffer the module
+hands out (`raster_prep_answer_buffer`), before `raster_prep_complete` passes
+it to the next frame to upload. On both hosts a prepared raster has no mip chain:
+the upload builds it on the GPU from the texture already at its drawn size.
 The worker keeps each photo's decoded source and its halvings, up to 512 MiB,
 least recently used first. It drops a source once its registration is gone
 (`raster_prep_take_retired`). The canvas keeps only the uploaded raster and

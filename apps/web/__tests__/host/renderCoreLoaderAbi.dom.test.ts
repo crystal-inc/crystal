@@ -756,6 +756,7 @@ describe('loadRenderCore image preparation worker', () => {
       _raster_prep_jobs_len: vi.fn(() => 0),
       _raster_prep_take_retired: vi.fn(() => 512),
       _raster_prep_retired_len: vi.fn(() => 0),
+      _raster_prep_answer_buffer: vi.fn(() => 512),
       _raster_prep_complete: vi.fn(),
       _raster_prep_abandon: vi.fn(),
       _raster_prep_finish_here: vi.fn(),

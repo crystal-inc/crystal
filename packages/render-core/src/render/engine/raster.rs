@@ -4,57 +4,32 @@ use super::resources::pinned_assets::AssetRegistration;
 use crate::render::images::AssetFootprint;
 use skia_safe::{gpu, Data, Image};
 
-/// Upload a raster to the GPU at the requested mip mode (8e.1 gated mipmaps).
-/// `want_mip` → `new_texture_image(Mipmapped::Yes)` (a mip chain — for downscaled
-/// assets); else `Mipmapped::No` (plain — for at/above-native assets, −1/3 VRAM).
-/// Falls back to a CPU mipmap build then the raw raster so a GPU-upload failure
-/// still yields *a* texture (the gate degrades, never breaks). Returns the
-/// uploaded image (or `None` on total failure).
-/// Upload `raster` to a GPU texture at the requested mip mode, returning the
-/// uploaded image AND whether a mip chain was ACTUALLY attached. The final
-/// fallback path uploads the chainless raster as-is, so even with `want_mip` it
-/// produces a NON-mipmapped texture — the returned bool reflects the real upload,
-/// not the request, so the caller's `mipmapped` flag + VRAM estimate stay honest
-/// (#1 M2). `(None, _)` only when every path failed (never, given the clone
-/// fallback); `(Some(img), false)` = uploaded without mips.
+/// Upload `raster` to a GPU texture, answering it and whether it carries a
+/// mip chain, so the caller's `mipmapped` flag and VRAM estimate stay honest.
+///
+/// With `want_mip` the GPU builds the chain from the base level, already at
+/// the size it draws: the raster is uploaded, then copied into a mipmapped
+/// texture. Should either step fail, the caller gets what was made (the plain
+/// texture, or the raster itself for Skia to upload where it is drawn).
 pub(super) fn upload_raster(
     raster: &Image,
     ctx: &mut gpu::DirectContext,
     want_mip: bool,
-) -> (Option<Image>, bool) {
-    let mipmapped = if want_mip {
-        gpu::Mipmapped::Yes
-    } else {
-        gpu::Mipmapped::No
+) -> (Image, bool) {
+    let Some(base) = raster.new_texture_image(ctx, gpu::Mipmapped::No) else {
+        return (raster.clone(), false);
     };
-    // A raster without its mip chain (a web worker's result, a source uploaded
-    // as is) gets the chain built on the GPU: upload the base level, then copy
-    // it into a mipmapped texture, rather than building it on this thread.
-    if want_mip && !raster.has_mipmaps() {
-        if let Some(img) = raster
-            .new_texture_image(ctx, gpu::Mipmapped::No)
-            .and_then(|base| base.new_texture_image(ctx, gpu::Mipmapped::Yes))
-        {
-            return (Some(img), true);
-        }
+    if !want_mip {
+        return (base, false);
     }
-    // GPU upload at the requested mode: mips are attached iff we asked for them.
-    if let Some(img) = raster.new_texture_image(ctx, mipmapped) {
-        return (Some(img), want_mip);
+    match base.new_texture_image(ctx, gpu::Mipmapped::Yes) {
+        Some(mipped) => (mipped, true),
+        None => (base, false),
     }
-    // CPU fallback only carries mips when we asked for them.
-    if want_mip {
-        if let Some(img) = raster.with_default_mipmaps() {
-            return (Some(img), true);
-        }
-    }
-    // Last resort: the chainless raster itself — NO mip chain, regardless of the
-    // request. Report `false` so the flag/estimate don't claim mips that aren't there.
-    (Some(raster.clone()), false)
 }
 
-/// The stepped upload size this frame's `footprint` asks of a `native` source
-/// (8e.2): ≈ the displayed footprint, never above native; an atlas keeps the
+/// The upload size this frame's `footprint` asks of a `native` source: the
+/// displayed footprint, never above native; an atlas keeps the
 /// full source. `None` for a degenerate source.
 pub(super) fn upload_target(
     footprint: AssetFootprint,
@@ -73,8 +48,8 @@ pub(super) fn upload_target(
     }
 }
 
-/// `upload_target` plus the mip gate (FIX #6: the MIN footprint — any
-/// referencing node downscaling — decides, not the MAX one that sizes it).
+/// `upload_target` plus the mip gate: the SMALLEST footprint decides (any
+/// referencing node drawing it smaller), not the largest one that sizes it.
 pub(super) fn upload_shape(
     footprint: AssetFootprint,
     native_w: u32,
@@ -85,48 +60,25 @@ pub(super) fn upload_shape(
     Some((size, mips))
 }
 
-/// Ensure an asset's GPU texture is resident at the SIZE + mip mode this frame's
-/// footprint wants (8e.2 footprint-downscale + 8e.1 gated mipmaps), decoding +
-/// uploading the minimum work (phase 8b.2 keep-CPU-source contract).
-/// `footprint` is the asset's device-footprint AGGREGATE across this frame's
-/// referencing visible nodes (see `AssetFootprint`'s doc): `max_w`/`max_h` (the
-/// LARGEST on-screen draw size) drives the upload SIZE below, `min_w`/`min_h`
-/// (the SMALLEST) drives the MIPMAP GATE — FIX #6, a shared hero+thumbnail
-/// asset must mip because the thumbnail downscales, even though the hero alone
-/// wouldn't.
+/// Ensure an asset's GPU texture is resident at the size and mip mode this
+/// frame's footprint wants. `footprint` aggregates the asset's visible
+/// referencing nodes (`AssetFootprint`): the LARGEST draw sizes the upload and
+/// the SMALLEST decides whether it needs a mip chain, so an asset shared by a
+/// hero and a thumbnail minifies cleanly in the thumbnail.
 ///
-/// LEVER 1 (8e.2): the GPU texture is uploaded at the DISPLAYED FOOTPRINT, not
-/// the native size — a 4000×3000 photo shown at 200px uploads a ~256² texture
-/// (~0.25MB) instead of ~48MB. The footprint is STEPPED (`upload_target_dim` →
-/// power-of-two ladder) so a continuous zoom re-uploads only on a band crossing,
-/// capped at native (never upscale) and at `MAX_IMAGE_UPLOAD_PX`. `cpu_source`
-/// keeps the FULL native raster so a zoom-in can re-derive a sharper texture.
+/// The texture is the displayed footprint, never above native nor
+/// `MAX_IMAGE_UPLOAD_PX`, so a 4000×3000 photo shown at 200 px uploads a
+/// 200 px texture rather than 48 MB.
 ///
-///   * `gpu_texture` present AND its uploaded size + mip mode already match this
-///     frame's target → nothing to do (the common steady-state — no re-upload).
-///   * `gpu_texture` present but the target SIZE or mode changed (zoom crossed a
-///     band, or the gate flipped) → re-upload from `cpu_source` resized to the
-///     new target (cheap — no decode).
-///   * `cpu_source` present, `gpu_texture` gone (an 8b.2 eviction) → RE-UPLOAD at
-///     the target size from the retained raster. NO decode.
-///   * neither present (first paint) → DECODE once (bumps the decode counter),
-///     keep the FULL raster as `cpu_source`, then upload resized.
+///   * a resident texture that already serves the target → nothing to do;
+///   * otherwise the raster at the target is prepared by `RasterPrep` (decode
+///     and resample off the render thread where the host has threads) and
+///     uploaded once ready; the mip chain is built on the GPU.
 ///
-/// Decoding, resampling and the mip chain are prepared by `RasterPrep` — off the
-/// render thread where the host has threads. A preparation not finished yet is
-/// `Deferred` like an exhausted upload budget: the entry keeps what it shows.
-///
-/// A decode/upload failure leaves `gpu_texture` `None` and is retried next frame
-/// (cheap; a malformed asset never decodes regardless).
-///
-/// LEVER 3 (8e.2 timeslice): `budget_remaining` caps the (re)upload work this
-/// call may do. When this entry NEEDS a (re)upload (first paint, eviction
-/// recovery, or a size/mode change) but `budget_remaining == 0`, the upload is
-/// DEFERRED — the entry's texture state is left untouched (a stale-but-resident
-/// texture keeps painting; a not-yet-resident one paints the placeholder) and
-/// `UploadOutcome::Deferred` is returned so the caller retries it next frame.
-/// A no-op (already resident at the right size) returns `Skipped` and costs no
-/// budget. An actual upload returns `Uploaded` and bumps the frame counter.
+/// A preparation not finished yet, or an upload past the per-frame budget
+/// (`image_upload_fits`), is `Deferred`: the entry keeps the texture it shows
+/// (or its placeholder) and the caller retries it next frame. A malformed
+/// asset is `Skipped` until it is registered again.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum UploadOutcome {
     /// Already resident at the target size + mode — no work, no budget spent.
@@ -137,29 +89,20 @@ pub(super) enum UploadOutcome {
     Deferred,
 }
 
-/// Materialize `cpu_source` from the encoded `bytes` — the ONLY
-/// `Image::from_encoded` site in the crate (bumps the decode counter). `true`
-/// when the raster is (now) resident; `false` when the bytes are malformed (the
-/// caller keeps the placeholder and retries next frame). A no-op returning
-/// `true` when already materialized. This is ALSO the RE-DECODE recovery path
-/// for FIX #17: a `cpu_source` the CPU-asset budget dropped re-materializes
-/// here on the next upload need — the conscious re-decode stall the budget's
-/// policy comment documents (consistent with C.5).
+/// Materialize `cpu_source` by decoding the registration
+/// (`raster_prep::decode`, bumping the decode counter), for a PDF export that
+/// embeds the full source. `true` when the raster is (now) resident; `false`
+/// when the bytes are malformed. A no-op returning `true` when already
+/// materialized.
 pub(super) fn ensure_cpu_source(entry: &mut AssetEntry) -> bool {
     if entry.cpu_source.is_some() {
         return true;
     }
     crate::metrics::bump_image_decodes();
-    let Some(bytes) = entry.encoded_bytes() else {
-        return false;
-    };
-    let Some(decoded) = Image::from_encoded(Data::new_copy(bytes)) else {
+    let Some(decoded) = super::raster_prep::decode(&entry.registration) else {
         return false; // malformed — retried next frame
     };
-    // The CPU-resident raster: a non-texture copy survives GPU eviction. Falls
-    // back to the decoded image itself if the raster copy can't be made.
-    let raster = decoded.make_non_texture_image(None).unwrap_or(decoded);
-    entry.set_cpu_source(Some(raster));
+    entry.set_cpu_source(Some(decoded));
     true
 }
 
@@ -330,12 +273,11 @@ pub(super) fn ensure_asset_uploaded(
     let src = entry.cpu_source.clone();
     let raster = match prepared {
         Some(raster) => raster,
-        None if src.is_some() && (native_w, native_h) == (target_w, target_h) && !want_mip => None,
+        None if src.is_some() && (native_w, native_h) == (target_w, target_h) => None,
         None => {
             let registration = entry.registration.clone();
             let target = Target::Exact {
                 size: (target_w, target_h),
-                mips: want_mip,
             };
             match prep.request(
                 asset_id,
@@ -369,7 +311,7 @@ pub(super) fn ensure_asset_uploaded(
     };
     let src = entry.cpu_source.clone();
 
-    // LEVER 3: timeslice — defer when the per-frame upload budget is
+    // Defer when the per-frame upload budget is
     // exhausted, leaving the existing texture state untouched; the prepared
     // raster waits for the next frame. The budget is asked with the bytes
     // this upload copies, so the caller can predict what it costs
@@ -380,10 +322,9 @@ pub(super) fn ensure_asset_uploaded(
                 asset_id,
                 &entry.registration,
                 raster,
-                ((target_w, target_h), want_mip),
+                (target_w, target_h),
                 Target::Exact {
                     size: (target_w, target_h),
-                    mips: want_mip,
                 },
             );
         }
@@ -393,33 +334,19 @@ pub(super) fn ensure_asset_uploaded(
         return UploadOutcome::Skipped;
     };
     let (texture, mipped) = upload_raster(upload_src, ctx, want_mip);
-    let uploaded = texture.is_some();
-    entry.upload_px = if uploaded {
-        (upload_src.width(), upload_src.height())
-    } else {
-        (0, 0)
-    };
-    entry.gpu_texture = texture;
-    entry.mipmapped = mipped && uploaded;
-    if uploaded {
-        crate::metrics::bump_image_uploads(texture_bytes(
-            (entry.upload_px.0 as u32, entry.upload_px.1 as u32),
-            entry.mipmapped,
-        ) as u64);
-        UploadOutcome::Uploaded
-    } else {
-        // Upload failed (never, given the clone fallback) — treat as deferred so
-        // the caller retries; no budget consumed for a non-upload.
-        UploadOutcome::Deferred
-    }
+    entry.upload_px = (upload_src.width(), upload_src.height());
+    entry.gpu_texture = Some(texture);
+    entry.mipmapped = mipped;
+    crate::metrics::bump_image_uploads(texture_bytes((target_w, target_h), mipped) as u64);
+    UploadOutcome::Uploaded
 }
 
 #[cfg(all(test, feature = "metal"))]
 mod upload_tests_metal {
     use super::upload_raster;
 
-    /// A raster without its mip chain (a web worker's answer) gets one built
-    /// on the GPU, so a zoomed-out image still minifies through mips.
+    /// A prepared raster carries no mip chain; the upload builds one on the
+    /// GPU, so a zoomed-out image still minifies through mips.
     #[test]
     fn a_raster_without_mips_is_uploaded_with_a_chain() {
         let (mut ctx, _) =
@@ -431,7 +358,6 @@ mod upload_tests_metal {
         let raster = surface.image_snapshot();
         assert!(!raster.has_mipmaps());
         let (uploaded, mipped) = upload_raster(&raster, &mut ctx, true);
-        let uploaded = uploaded.expect("uploaded");
         assert!(mipped);
         assert!(uploaded.is_texture_backed());
         assert!(uploaded.has_mipmaps(), "the chain is attached");

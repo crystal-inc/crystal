@@ -19,7 +19,7 @@ const WORDS = 16;
 function fakeModule() {
   const heap = new Uint8Array(1 << 16);
   let top = 1024;
-  let failAllocations = false;
+  let answer: { ticket: number; pointer: number; length: number } | null = null;
   const jobs: number[] = [];
   const retired: number[] = [];
   const completed: { ticket: number; bytes: number[] | null }[] = [];
@@ -36,8 +36,6 @@ function fakeModule() {
     get HEAPU8() {
       return heap;
     },
-    _malloc: (size) => (failAllocations ? 0 : malloc(size)),
-    _free() {},
     _raster_prep_enable_remote(on) {
       enabled = on !== 0;
     },
@@ -56,11 +54,18 @@ function fakeModule() {
       return at;
     },
     _raster_prep_retired_len: () => takenRetired,
-    _raster_prep_complete(ticket, pointer, length) {
+    _raster_prep_answer_buffer(ticket, length) {
+      answer = { ticket, pointer: malloc(length), length };
+      return answer.pointer;
+    },
+    _raster_prep_complete(ticket) {
+      const given = answer?.ticket === ticket ? answer : null;
+      answer = null;
       completed.push({
         ticket,
-        bytes:
-          pointer === 0 ? null : [...heap.slice(pointer, pointer + length)],
+        bytes: given
+          ? [...heap.slice(given.pointer, given.pointer + given.length)]
+          : null,
       });
     },
     _raster_prep_abandon: (ticket) => abandoned.push(ticket),
@@ -84,9 +89,6 @@ function fakeModule() {
     completed,
     abandoned,
     isEnabled: () => enabled,
-    failAllocations: () => {
-      failAllocations = true;
-    },
   };
 }
 
@@ -225,17 +227,6 @@ describe('image preparation on a worker', () => {
       expect(worker.runs()).toHaveLength(2);
     },
   );
-
-  it('fails a job whose answer the module has no room for', () => {
-    const canvas = fakeModule();
-    const worker = fakeWorker();
-    const client = start(canvas, worker);
-    canvas.job(1, 7, [1]);
-    client.pump();
-    canvas.failAllocations();
-    worker.reply(answer(1, [4, 4, 4]));
-    expect(canvas.completed).toEqual([{ ticket: 1, bytes: null }]);
-  });
 
   it('stops handing over and ignores late answers once disposed', () => {
     const canvas = fakeModule();

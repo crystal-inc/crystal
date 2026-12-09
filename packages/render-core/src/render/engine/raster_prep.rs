@@ -1,9 +1,9 @@
 //! CPU preparation of image uploads: decoding encoded bytes and resampling the
 //! decoded raster to the size the next texture upload needs.
 //!
-//! Both are CPU work proportional to the image (a 960×640 resample measured
-//! 2–20 ms, a first decode tens to hundreds), and the render thread owes the
-//! display a frame every refresh. On a host with threads the work runs on a
+//! Both are CPU work proportional to the image (milliseconds for a resample,
+//! up to hundreds for a large decode), and the render thread owes the display
+//! a frame every refresh. On a host with threads the work runs on a
 //! small pool and the render thread only collects finished rasters; a frame
 //! that finds its raster not ready keeps the texture (or placeholder) it has and
 //! asks again next frame. Without threads (wasm) the web host hands the work to
@@ -12,8 +12,9 @@
 //!
 //! A prepared raster is a function of the registration (by identity) and the
 //! upload target, computed by the same `prepare` everywhere, so where it was
-//! computed never changes its pixels. Only a worker's raster comes without its
-//! mip chain, which the upload builds on the GPU.
+//! computed never changes its pixels. A prepared raster never carries a mip
+//! chain: the upload builds one on the GPU (`raster::upload_raster`) from the
+//! texture already at the size it draws, like everything else drawn there.
 
 use super::resources::pinned_assets::AssetRegistration;
 use skia_safe::{sampling_options::FilterMode, Data, Image, ImageInfo, SamplingOptions};
@@ -43,18 +44,6 @@ pub(super) struct Job {
     /// The halvings of `source` already made (`downsample_from`).
     levels: Vec<Image>,
     target: Target,
-    /// Build a wanted mip chain here; otherwise the upload builds it on the
-    /// GPU (`raster::upload_raster`). The native pool builds it, the web
-    /// worker does not.
-    ///
-    /// TODO: settle on one. Measured on Apple M1 (Metal, and ANGLE over Metal
-    /// in Chrome) with 2048 px photos: the GPU chain costs the render thread
-    /// 1.2–1.4 ms against 1.5–1.7 ms for uploading this one (built here in
-    /// 1.1–1.7 ms), and is slightly closer to the exact area average (Skia's
-    /// 3-tap filter on an odd edge softens). The differences are invisible.
-    /// Against it: the GPU filter is the driver's, and the upload briefly
-    /// holds two copies of the texture. Not yet checked on Windows or Intel.
-    cpu_mips: bool,
 }
 
 /// How the upload follows from the native size: its pixel size and whether it
@@ -63,26 +52,26 @@ pub(super) struct Job {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) enum Target {
     /// Known exactly (the source is already known).
-    Exact { size: (u32, u32), mips: bool },
-    /// The stepped footprint target and mip gate, known once the source is
-    /// decoded.
+    Exact { size: (u32, u32) },
+    /// The stepped footprint target, known once the source is decoded.
     Footprint(crate::render::images::AssetFootprint),
     /// A part of the source, `[left, top, right, bottom]` in source pixels,
-    /// at `size` and without mips: an image detail (`images::detail`).
+    /// at `size`: an image detail (`images::detail`).
     Region { region: [u32; 4], size: (u32, u32) },
 }
 
-/// A resolved upload: pixel size and mip chain.
-pub(super) type Upload = ((u32, u32), bool);
+/// A resolved upload: its pixel size. Its mip chain is the upload's
+/// (`raster::upload_raster`), so it is no part of the raster prepared for it.
+pub(super) type Upload = (u32, u32);
 
 impl Target {
     fn resolve(self, native_w: u32, native_h: u32) -> Option<Upload> {
         match self {
-            Target::Exact { size, mips } => Some((size, mips)),
+            Target::Exact { size } => Some(size),
             Target::Footprint(footprint) => {
-                super::raster::upload_shape(footprint, native_w, native_h)
+                super::raster::upload_target(footprint, native_w, native_h)
             }
-            Target::Region { size, .. } => Some((size, false)),
+            Target::Region { size, .. } => Some(size),
         }
     }
 
@@ -172,30 +161,14 @@ pub(super) fn decode(registration: &AssetRegistration) -> Option<Image> {
 }
 
 /// The raster an upload of `src` as `upload` sends: resampled to its size, from
-/// the nearest of its `levels` (`downsample_from`), with its mip chain built
-/// here rather than inside the upload. `None` when that is the source as it
-/// is. Also answers the chain of halvings it went through.
-fn prepare(
-    src: &Image,
-    levels: &[Image],
-    ((w, h), mips): Upload,
-    cpu_mips: bool,
-) -> (Option<Image>, Vec<Image>) {
-    let (resized, made) = if w == 0 || h == 0 || (src.width() as u32, src.height() as u32) == (w, h)
-    {
-        (None, Vec::new())
-    } else {
-        downsample_from(src, levels, (w, h))
-    };
-    if !mips || !cpu_mips {
-        return (resized, made);
+/// the nearest of its `levels` (`downsample_from`). `None` when that is the
+/// source as it is. Also answers the chain of halvings it went through. A
+/// wanted mip chain is the upload's (`raster::upload_raster`).
+fn prepare(src: &Image, levels: &[Image], (w, h): Upload) -> (Option<Image>, Vec<Image>) {
+    if w == 0 || h == 0 || (src.width() as u32, src.height() as u32) == (w, h) {
+        return (None, Vec::new());
     }
-    let mipped = resized
-        .as_ref()
-        .unwrap_or(src)
-        .with_default_mipmaps()
-        .or(resized);
-    (mipped, made)
+    downsample_from(src, levels, (w, h))
 }
 
 /// Bring `src` to `target` the way every image the canvas or an export shows is
@@ -445,8 +418,8 @@ fn run(job: Job) -> (u32, Done) {
     };
     let region = job.target.region();
     let (resized, levels) = match (upload, region) {
-        (Some((size, _)), Some(region)) => (crop_and_downsample(source, region, size), Vec::new()),
-        (Some(upload), None) => prepare(source, levels, upload, job.cpu_mips),
+        (Some(size), Some(region)) => (crop_and_downsample(source, region, size), Vec::new()),
+        (Some(upload), None) => prepare(source, levels, upload),
         (None, _) => (None, Vec::new()),
     };
     (
@@ -769,7 +742,6 @@ impl RasterPrep {
             source: source.cloned(),
             levels: levels.to_vec(),
             target,
-            cpu_mips: true,
         };
         match self.pool.submit(job) {
             Ok(()) => {
@@ -1151,13 +1123,10 @@ mod tests {
     fn a_prepared_raster_is_the_inline_resample_pixel_for_pixel() {
         let reg = Arc::new(AssetRegistration::encoded(png(&photo(300, 200, 1))));
         let decoded = decode(&reg).expect("decodes");
-        let upload = ((120, 80), true);
-        let inline = prepare(&decoded, &[], upload, true).0.expect("resampled");
+        let upload = (120, 80);
+        let inline = prepare(&decoded, &[], upload).0.expect("resampled");
         let mut prep = RasterPrep::new();
-        let target = Target::Exact {
-            size: upload.0,
-            mips: upload.1,
-        };
+        let target = Target::Exact { size: upload };
         let Prepared::Ready {
             raster: Some(raster),
             ..
@@ -1183,8 +1152,8 @@ mod tests {
             panic!("expected a decode");
         };
         assert_eq!(pixels(&decoded), pixels(&decode(&reg).unwrap()));
-        let shape = super::super::raster::upload_shape(footprint, 300, 200).unwrap();
-        let expected = prepare(&decoded, &[], shape, true).0;
+        let size = super::super::raster::upload_target(footprint, 300, 200).unwrap();
+        let expected = prepare(&decoded, &[], size).0;
         assert_eq!(raster.map(|r| pixels(&r)), expected.map(|r| pixels(&r)));
     }
 
@@ -1267,10 +1236,7 @@ mod tests {
     fn unclaimed_results_are_dropped_by_age_bytes_and_registration() {
         let reg = Arc::new(AssetRegistration::encoded(png(&photo(64, 64, 7))));
         let decoded = decode(&reg).unwrap();
-        let target = Target::Exact {
-            size: (32, 32),
-            mips: false,
-        };
+        let target = Target::Exact { size: (32, 32) };
         let finish = |prep: &mut RasterPrep, asset: u32| {
             let _ = prep.request(asset, &reg, Some(&decoded), &[], target);
             assert!(prep.wait_idle(std::time::Duration::from_secs(5)));
@@ -1314,10 +1280,7 @@ mod tests {
     fn a_result_a_frame_asked_for_survives_until_it_is_claimed() {
         let reg = Arc::new(AssetRegistration::encoded(png(&photo(64, 64, 9))));
         let decoded = decode(&reg).unwrap();
-        let target = Target::Exact {
-            size: (32, 32),
-            mips: false,
-        };
+        let target = Target::Exact { size: (32, 32) };
         let mut prep = RasterPrep::new();
         prep.set_byte_limit(0);
         prep.unclaimed_ttl = std::time::Duration::ZERO;
@@ -1342,10 +1305,7 @@ mod tests {
     fn finished_preparations_nobody_collects_stay_bounded() {
         let reg = Arc::new(AssetRegistration::encoded(png(&photo(64, 64, 5))));
         let decoded = decode(&reg).unwrap();
-        let target = Target::Exact {
-            size: (32, 32),
-            mips: false,
-        };
+        let target = Target::Exact { size: (32, 32) };
         let mut prep = RasterPrep::new();
         for asset in 0..(4 * MAX_DONE as u32) {
             let _ = prep.request(asset, &reg, Some(&decoded), &[], target);

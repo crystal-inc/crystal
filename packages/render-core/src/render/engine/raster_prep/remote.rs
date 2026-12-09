@@ -35,7 +35,7 @@ const SERVICE_DECODED_BYTES: usize = 512 << 20;
 
 fn encode_target(target: Target) -> [u32; 8] {
     match target {
-        Target::Exact { size, mips } => [0, size.0, size.1, u32::from(mips), 0, 0, 0, 0],
+        Target::Exact { size } => [0, size.0, size.1, 0, 0, 0, 0, 0],
         Target::Footprint(f) => [
             1,
             f.max_w.to_bits(),
@@ -56,7 +56,6 @@ fn decode_target(words: &[u32]) -> Option<Target> {
     match words.first()? {
         0 => Some(Target::Exact {
             size: (words[1], words[2]),
-            mips: words[3] != 0,
         }),
         1 => Some(Target::Footprint(AssetFootprint {
             max_w: f32::from_bits(words[1]),
@@ -117,7 +116,8 @@ fn encode_result(image: Option<&Image>, native: (u32, u32)) -> Option<Vec<u8>> {
         .then_some(out)
 }
 
-fn decode_result(bytes: &[u8]) -> Option<(Option<Image>, (u32, u32))> {
+fn decode_result(data: &Data) -> Option<(Option<Image>, (u32, u32))> {
+    let bytes = data.as_bytes();
     let word = |i: usize| -> Option<u32> {
         Some(u32::from_le_bytes(
             bytes.get(i * 4..i * 4 + 4)?.try_into().ok()?,
@@ -133,10 +133,12 @@ fn decode_result(bytes: &[u8]) -> Option<(Option<Image>, (u32, u32))> {
     let space = bytes.get(24..24 + space_len)?;
     let space = (!space.is_empty()).then(|| ColorSpace::deserialize(Data::new_copy(space)));
     let start = (24 + space_len).next_multiple_of(4);
-    let pixels = bytes.get(start..start + (w as usize) * (h as usize) * 4)?;
+    let length = (w as usize) * (h as usize) * 4;
+    bytes.get(start..start + length)?;
+    // The image shares the answer's bytes rather than copying them.
     let image = skia_safe::images::raster_from_data(
         &info((w, h), opaque, space),
-        Data::new_copy(pixels),
+        Data::new_subset(data, start, length),
         w as usize * 4,
     )?;
     Some((Some(image), native))
@@ -176,8 +178,8 @@ thread_local! {
     static HUB: RefCell<Hub> = RefCell::new(Hub::default());
 }
 
-/// Hand preparations to the host's worker from now on (`on`), or prepare them
-/// as before (inline, or on the native pool). Jobs already handed over still
+/// Hand preparations to the host's worker (`on`), or prepare them where the
+/// pool runs (inline, or on the native threads). Jobs already handed over still
 /// complete. Only the web host turns it on, and tests of the canvas side.
 pub fn enable(on: bool) {
     HUB.with_borrow_mut(|hub| hub.enabled = on);
@@ -207,8 +209,8 @@ pub(crate) fn retire(serial: u64) {
 
 /// The worker answered `ticket`: the result bytes (`encode_result`), or `None`
 /// when its bytes do not decode.
-pub fn complete(ticket: u32, result: Option<&[u8]>) {
-    let result = result.map(decode_result);
+pub fn complete(ticket: u32, result: Option<Data>) {
+    let result = result.as_ref().map(decode_result);
     finish(ticket, |pending| match result {
         Some(Some((image, native))) => Done {
             registration: pending.registration,
@@ -251,14 +253,19 @@ pub fn finish_here() {
     });
     for (_, pending) in pending {
         let (pool, asset) = (pending.pool, pending.asset);
-        let (_, done) = run_guarded(Job {
+        let (_, mut done) = run_guarded(Job {
             asset,
             registration: pending.registration,
             source: None,
             levels: Vec::new(),
             target: pending.target,
-            cpu_mips: true,
         });
+        // The canvas keeps only what it uploads, never the decoded source.
+        if let Some(decoded) = done.decoded.take() {
+            if done.upload.is_some() {
+                done.resized.get_or_insert(decoded);
+            }
+        }
         HUB.with_borrow_mut(|hub| hub.finished.push((pool, asset, done)));
     }
 }
@@ -430,8 +437,6 @@ pub fn service_run(record: &[u32]) -> Option<Vec<u8>> {
         source,
         levels,
         target,
-        // The canvas builds the mip chain on the GPU as it uploads.
-        cpu_mips: false,
     });
     if done.failed {
         return None;
@@ -529,7 +534,7 @@ mod tests {
                 service_put(serial, bytes.to_vec());
             }
             let answer = service_run(record);
-            complete(record[0], answer.as_deref());
+            complete(record[0], answer.as_deref().map(Data::new_copy));
         }
     }
 
@@ -541,17 +546,13 @@ mod tests {
         enable(true);
         let registration = Arc::new(AssetRegistration::encoded(photo_png(400, 300)));
         let mut client = Client::new();
-        let target = Target::Exact {
-            size: (100, 75),
-            mips: false,
-        };
+        let target = Target::Exact { size: (100, 75) };
         let job = Job {
             asset: 5,
             registration: registration.clone(),
             source: None,
             levels: Vec::new(),
             target,
-            cpu_mips: true,
         };
         assert!(client.submit(job).is_ok());
         pump(&registration);
@@ -567,7 +568,6 @@ mod tests {
             source: None,
             levels: Vec::new(),
             target,
-            cpu_mips: true,
         });
         let pixels = |image: &Image| {
             let info = ImageInfo::new_n32_premul((image.width(), image.height()), None);
@@ -595,7 +595,7 @@ mod tests {
         surface.canvas().clear(Color::from_argb(128, 255, 0, 0));
         let image = surface.image_snapshot();
         let bytes = encode_result(Some(&image), (70, 50)).expect("encoded");
-        let (back, native) = decode_result(&bytes).expect("decoded");
+        let (back, native) = decode_result(&Data::new_copy(&bytes)).expect("decoded");
         let back = back.expect("an image");
         assert_eq!(native, (70, 50));
         assert_eq!((back.width(), back.height()), (7, 5));
@@ -603,7 +603,7 @@ mod tests {
 
         let nothing = encode_result(None, (70, 50)).expect("encoded");
         assert_eq!(
-            decode_result(&nothing).map(|(i, n)| (i.is_none(), n)),
+            decode_result(&Data::new_copy(&nothing)).map(|(i, n)| (i.is_none(), n)),
             Some((true, (70, 50)))
         );
     }
@@ -621,24 +621,21 @@ mod tests {
             size: (50, 50),
         }));
         let answer = service_run(&record).expect("an answer");
-        let (image, native) = decode_result(&answer).expect("decoded");
+        let (image, native) = decode_result(&Data::new_copy(&answer)).expect("decoded");
         assert!(image.is_none(), "no raster, never the whole decode");
         assert_eq!(native, (400, 300));
         service_forget(77);
     }
 
     /// A synchronous settle cannot wait for the worker: what is still handed
-    /// over is prepared here, its record leaves the outbox, and the worker's
-    /// late answer changes nothing.
+    /// over is prepared here, its record leaves the outbox, the canvas keeps
+    /// only the raster, and the worker's late answer changes nothing.
     #[test]
     fn a_settle_prepares_what_the_worker_still_owes_here() {
         enable(true);
         let registration = Arc::new(AssetRegistration::encoded(photo_png(400, 300)));
         let mut prep = RasterPrep::new();
-        let target = Target::Exact {
-            size: (100, 75),
-            mips: false,
-        };
+        let target = Target::Exact { size: (100, 75) };
         assert!(matches!(
             prep.request(4, &registration, None, &[], target),
             super::super::Prepared::Pending
@@ -649,6 +646,8 @@ mod tests {
             prep.request(4, &registration, None, &[], target),
             super::super::Prepared::Ready {
                 raster: Some(_),
+                decoded: None,
+                native: Some((400, 300)),
                 ..
             }
         ));
@@ -669,11 +668,7 @@ mod tests {
             registration: registration.clone(),
             source: None,
             levels: Vec::new(),
-            target: Target::Exact {
-                size: (10, 10),
-                mips: false,
-            },
-            cpu_mips: true,
+            target: Target::Exact { size: (10, 10) },
         };
         assert!(kept.submit(job(1)).is_ok());
         assert!(dropped.submit(job(2)).is_ok());
@@ -692,10 +687,7 @@ mod tests {
         enable(true);
         let registration = Arc::new(AssetRegistration::encoded(photo_png(400, 300)));
         let mut prep = RasterPrep::new();
-        let target = Target::Exact {
-            size: (100, 75),
-            mips: false,
-        };
+        let target = Target::Exact { size: (100, 75) };
         assert!(matches!(
             prep.request(9, &registration, None, &[], target),
             super::super::Prepared::Pending
@@ -727,10 +719,7 @@ mod tests {
     #[test]
     fn every_target_round_trips_through_a_record() {
         for target in [
-            Target::Exact {
-                size: (12, 34),
-                mips: true,
-            },
+            Target::Exact { size: (12, 34) },
             Target::Footprint(AssetFootprint {
                 max_w: 640.5,
                 max_h: 480.25,
