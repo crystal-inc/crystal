@@ -71,4 +71,23 @@ describe('placing agent roots that carry no position', () => {
     expect(position(graph, 'child')).toEqual({ x: 0, y: 0 });
     expect(position(graph, 'origin')).toEqual({ x: 0, y: 0 });
   });
+
+  it('keeps a position the patch gives later, and places a root moved to another page on that page', async () => {
+    const { pageId, graph } = await page('place-later');
+    const other = 'other-page';
+    const result = await applyPatch(
+      doc,
+      [
+        { op: 'page', action: 'add', id: other, name: 'Other', index: 1 },
+        { op: 'add', node: frame('set-later', pageId, {}), index: 0 },
+        { op: 'set', id: 'set-later', attrs: { x: 500, y: 0 }, unset: [] },
+        { op: 'add', node: frame('moved', pageId, {}), index: 1 },
+        { op: 'move', id: 'moved', pageId: other, parentId: null, index: 0 },
+      ],
+      agent,
+    );
+    expect(result.rejected).toEqual([]);
+    expect(position(graph, 'set-later')).toEqual({ x: 500, y: 0 });
+    expect(position(doc.getPage(other)!.sceneGraph, 'moved')).toEqual({ x: -100, y: -50 });
+  });
 });

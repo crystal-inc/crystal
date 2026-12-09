@@ -143,7 +143,8 @@ class Writer {
    */
   readonly notCreated = new Set<string>();
   /** Page roots an agent added without `x` or `y`, in patch order, to place once the patch is written. */
-  private readonly unpositionedRoots: { readonly pageId: string; readonly id: string }[] = [];
+  /** Page roots an agent added without a position, until the patch positions them. */
+  private readonly unpositionedRoots = new Set<string>();
   /**
    * Per-op state left by `prepareTokenSetRenames` for a `tokenSet update` op
    * that carries a `name`: the set's ORIGINAL name (to restore if the FINAL
@@ -354,7 +355,7 @@ class Writer {
     if (node.parentId === null) {
       this.createdRoots.push(node.id);
       if (this.authority.kind === 'agent' && node.attrs.x === undefined && node.attrs.y === undefined) {
-        this.unpositionedRoots.push({ pageId: node.pageId, id: node.id });
+        this.unpositionedRoots.add(node.id);
       }
     }
     this.applied += 1;
@@ -364,15 +365,17 @@ class Writer {
    * Places each page root an agent added without a position the way web import
    * places a capture: right of the page's content, or centred on the origin of an
    * empty page. Content is what the page held plus every root the patch placed
-   * explicitly; each placed root then counts as content for the next one.
+   * explicitly; each placed root then counts as content for the next one. A
+   * root the patch later gave a position, or moved under a parent, is left
+   * where it is; one moved to another page is placed on that page.
    */
   placeUnpositionedRoots(): void {
-    const pending = new Set(this.unpositionedRoots.map(({ id }) => id));
-    for (const { pageId, id } of this.unpositionedRoots) {
+    const pending = new Set(this.unpositionedRoots);
+    for (const id of this.unpositionedRoots) {
       pending.delete(id);
-      const graph = this.graphOf(pageId);
-      const node = graph?.getNode(id);
-      if (!graph || !node || node.parentId !== null) continue;
+      const found = this.locate(id);
+      if (!found || found.node.parentId !== null) continue;
+      const { graph, node } = found;
       const { width, height } = node.components.transform;
       const content = graph.getRootIds().filter((rootId) => rootId !== id && !pending.has(rootId));
       try {
@@ -395,6 +398,8 @@ class Writer {
     const found = this.locate(op.id);
     if (!found) return this.reject(op, 'missing-node', `node "${op.id}" does not exist`, op.id);
     const { graph, node } = found;
+    if (['x', 'y'].some((key) => key in op.attrs || op.unset.includes(key)))
+      this.unpositionedRoots.delete(op.id);
     const before = crystalNodeFromBaseNode(node, found.pageId);
     const merged: Record<string, unknown> = { ...before.attrs, ...op.attrs };
     for (const key of op.unset) delete merged[key];

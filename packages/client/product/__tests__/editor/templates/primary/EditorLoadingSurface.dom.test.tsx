@@ -12,6 +12,7 @@ import { MainCanvasLoadingPlaceholder } from '@/features/editor/templates/primar
 import { useRendererStatusStore } from '@/features/editor/core/stores/rendererStatus';
 import { APP_SHELL_BAR_HEIGHT, WORK_SURFACE_GUTTER } from '@/shared/app-shell';
 import { installSceneMirrorStore } from '@/features/editor/core/render-mirror/sceneMirrorStore';
+import { confirmSceneMirrorPage } from '@/features/editor/core/render-mirror/sceneMirrorPreview';
 import { workspaceViewIdentity } from '@/features/editor/core/workspace/workspaceViewIdentity';
 
 // Main's saved view of the file, as the editor space would hand it over.
@@ -177,6 +178,36 @@ describe('EditorLoadingSurface', () => {
       await vi.waitFor(() => expect(read).toHaveBeenCalled());
       await new Promise((resolve) => setTimeout(resolve, 20));
       expect(viewer.show).not.toHaveBeenCalled();
+    } finally {
+      view.unmount();
+      release();
+    }
+  });
+
+  it('takes the picture away once the document opens on another page', async () => {
+    // Kept as the first page; since then another page was moved above it.
+    savedViews.set('fourth', { ...savedView('page'), workspaceId: 'fourth' });
+    const release = installSceneMirrorStore({
+      read: async () => ({
+        workspaceId: 'fourth',
+        pageId: 'page',
+        firstPage: true,
+        savedAt: 1,
+        recording,
+      }),
+      write: async () => {},
+      close: () => {},
+    });
+    const view = render(
+      <EditorLoadingSurface onBack={() => {}} workspaceId='fourth' />,
+    );
+    try {
+      await vi.waitFor(() => expect(viewer.show).toHaveBeenCalled());
+      viewer.teardown.mockClear();
+      confirmSceneMirrorPage('fourth', 'page');
+      expect(viewer.teardown).not.toHaveBeenCalled();
+      confirmSceneMirrorPage('fourth', 'moved-up');
+      expect(viewer.teardown).toHaveBeenCalledTimes(1);
     } finally {
       view.unmount();
       release();

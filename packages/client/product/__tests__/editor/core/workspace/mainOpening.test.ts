@@ -32,7 +32,6 @@ const open = (input: Partial<Parameters<typeof resolveMainOpening>[0]> = {}) =>
     tabs: undefined,
     firstPageId: 'p1',
     hasPage: () => true,
-    currentPageId: null,
     ...input,
   });
 
@@ -71,11 +70,9 @@ describe('resolveMainOpening', () => {
     expect(opening.restoring?.pageId).toBe('p2');
   });
 
-  it('behind a browser tab keeps the page Main already shows', () => {
+  it('opens on the first page behind a browser tab too', () => {
     const browser = tabs({ kind: 'browser', contentViewId: 'b' });
-    expect(open({ tabs: browser, currentPageId: 'p2' }).restoring?.pageId).toBe(
-      'p2',
-    );
+    expect(open({ tabs: browser }).pageId).toBe('p1');
   });
 
   it('reads the legacy key, and nothing saved for another file', () => {

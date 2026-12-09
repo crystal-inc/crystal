@@ -106,7 +106,6 @@ export function useEditorTabsBinding() {
         tabs: initial,
         firstPageId: firstPage?.id,
         hasPage: (id) => userPage(id) !== undefined,
-        currentPageId: ports.page.getState().activePageId,
       });
       if (opening) ports.page.getState().setActivePageId(opening);
       if (firstPage && opening === firstPage.id && target.pageId !== opening)
@@ -130,12 +129,11 @@ export function useEditorTabsBinding() {
             page.name,
           );
       }
-      const active = firstPage;
-      if (active) {
-        ports.page.getState().setActivePageId(active.id);
+      if (firstPage) {
+        ports.page.getState().setActivePageId(firstPage.id);
         controller.open(
-          { kind: 'canvas', workspaceId: doc.id, pageId: active.id, reference },
-          active.name,
+          { kind: 'canvas', workspaceId: doc.id, pageId: firstPage.id, reference },
+          firstPage.name,
         );
       }
     } else if (
@@ -145,13 +143,12 @@ export function useEditorTabsBinding() {
         !userPage(target.pageId) &&
         !isPanelSpace(activeTab?.resource))
     ) {
-      const page = firstPage;
-      if (page) {
+      if (firstPage) {
         controller.open(
-          { kind: 'canvas', workspaceId: doc.id, pageId: page.id, reference },
-          page.name,
+          { kind: 'canvas', workspaceId: doc.id, pageId: firstPage.id, reference },
+          firstPage.name,
         );
-        ports.page.getState().setActivePageId(page.id);
+        ports.page.getState().setActivePageId(firstPage.id);
       }
     }
     const update = () => {

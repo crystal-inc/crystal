@@ -1,8 +1,9 @@
 /**
- * Quiet time after the last UI change before the checkpoint is written. A
+ * Quiet time after the last camera change before the checkpoint is written. A
  * checkpoint validates and serializes every open view into localStorage on the
  * editor's thread, so a pan or zoom, which changes the camera every frame, is
- * written once it stops, never during it. A crash loses at most this much.
+ * written once it stops, never during it. A crash loses at most this much of
+ * the camera; every other change is written at once.
  */
 export const EDITOR_SPACE_CHECKPOINT_DELAY_MS = 1000;
 
@@ -29,8 +30,10 @@ export function createEditorSpacePersistence(writeCheckpoint: () => void) {
     else flush();
   };
   return {
-    /** Persist a UI change once changes stop; `flush` writes the latest at once. */
-    request() {
+    /** Persist a UI change (tabs, layout, panes) at once. */
+    request: flush,
+    /** Persist a change that repeats every frame (the camera) once it stops. */
+    defer() {
       if (!active) return;
       requestedAt = performance.now();
       timer ??= setTimeout(settle, EDITOR_SPACE_CHECKPOINT_DELAY_MS);

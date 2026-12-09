@@ -77,10 +77,6 @@ export function EditorLoadingSurface({
   readonly workspaceId?: string;
   readonly reference?: WorkspaceRef;
 }) {
-  const openingKey =
-    workspaceId === undefined
-      ? undefined
-      : workspaceViewIdentity(workspaceId, reference).key;
   const chrome = useWorkspaceSwitchChrome();
   const mountTools = useMountChromeSnapshot(chrome?.tools?.row);
   return (
@@ -95,11 +91,7 @@ export function EditorLoadingSurface({
         aria-busy='true'
         className='bg-app-shell'
       >
-        <LoadingCanvas
-          openingKey={openingKey}
-          workspaceId={workspaceId}
-          reference={reference}
-        />
+        <LoadingCanvas workspaceId={workspaceId} reference={reference} />
         {chrome?.tools ? (
           <div
             ref={mountTools}
@@ -139,14 +131,16 @@ export function EditorLoadingSurface({
  * canvas placeholder — where the editor's canvases will be.
  */
 function LoadingCanvas({
-  openingKey,
   workspaceId,
   reference,
 }: {
-  readonly openingKey?: string;
   readonly workspaceId?: string;
   readonly reference?: WorkspaceRef;
 }) {
+  const openingKey =
+    workspaceId === undefined
+      ? undefined
+      : workspaceViewIdentity(workspaceId, reference).key;
   return (
     <div
       aria-hidden='true'

@@ -41,6 +41,13 @@ export interface SceneMirrorOpening {
 interface Preview {
   readonly workspaceId: string;
   readonly opening: SceneMirrorOpening | null;
+  /** The page the picture is of, once read. */
+  pageId: string | null;
+  /**
+   * The page Main opens on, once the document has named it
+   * (`confirmSceneMirrorPage`); `undefined` until then.
+   */
+  openedOn: string | null | undefined;
   readonly canvas: HTMLCanvasElement;
   viewer: SceneMirrorViewer | null;
   camera: { x: number; y: number; scale: number } | null;
@@ -155,7 +162,10 @@ async function load(preview: Preview): Promise<void> {
       opening.pageId === undefined
         ? stored.firstPage === true
         : stored.pageId === opening.pageId;
-    if (!onOpeningPage || !camera) return;
+    const contradicted =
+      preview.openedOn !== undefined && preview.openedOn !== stored.pageId;
+    if (!onOpeningPage || contradicted || !camera) return;
+    preview.pageId = stored.pageId;
     let viewer: SceneMirrorViewer;
     try {
       // Sized to its frame before the viewer reads its backing size from it.
@@ -211,6 +221,8 @@ export function attachSceneMirrorPreview(
     preview = {
       workspaceId,
       opening: opening(),
+      pageId: null,
+      openedOn: undefined,
       canvas,
       viewer: null,
       camera: null,
@@ -245,6 +257,21 @@ export function attachSceneMirrorPreview(
       RELEASE_AFTER_MS,
     );
   };
+}
+
+/**
+ * The document has named the page Main opens `workspaceId` on. A picture of
+ * another page goes at once: chosen before the document loaded, it can be of
+ * a page that has since moved down the list or that a Space no longer shows.
+ */
+export function confirmSceneMirrorPage(
+  workspaceId: string,
+  pageId: string | undefined,
+): void {
+  const preview = current;
+  if (preview?.workspaceId !== workspaceId) return;
+  preview.openedOn = pageId ?? null;
+  if (preview.pageId !== null && preview.pageId !== pageId) dispose(preview);
 }
 
 /** The editor's canvas has painted the document: the picture is no longer needed. */

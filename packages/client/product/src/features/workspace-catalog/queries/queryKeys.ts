@@ -41,6 +41,15 @@ export const workspaceCatalogQueryKeys = {
       ...(scope ? [scope] : []),
     ] as const,
   collections: () => [...workspaceCatalogQueryKeys.all, 'collections'] as const,
+  /** Whether `queryKey` is a Recent list's, built by `collection` below. */
+  isRecentCollection: (queryKey: readonly unknown[]) => {
+    const collections = workspaceCatalogQueryKeys.collections();
+    if (!collections.every((part, index) => queryKey[index] === part))
+      return false;
+    // ['workspace-catalog', 'collections', scope?, 'recent', teamId, userId]
+    const rest = queryKey.slice(collections.length);
+    return rest.length === 4 ? rest[1] === 'recent' : rest[0] === 'recent';
+  },
   collection: (query: WorkspaceQuery, scope?: string) => {
     switch (query.kind) {
       case 'recent':

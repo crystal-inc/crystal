@@ -33,9 +33,8 @@ export function useWorkspaceCatalogResourceCache() {
       refreshRecent: () =>
         client.refetchQueries({
           queryKey: workspaceCatalogQueryKeys.collections(),
-          // ['workspace-catalog', 'collections', scope?, 'recent', …]
-          predicate: ({ queryKey: [, , kind, scopedKind] }) =>
-            kind === 'recent' || scopedKind === 'recent',
+          predicate: ({ queryKey }) =>
+            workspaceCatalogQueryKeys.isRecentCollection(queryKey),
           type: 'all',
         }),
       invalidateCurrentTeam: (userId: UserId, scope?: string) =>

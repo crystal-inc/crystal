@@ -642,13 +642,14 @@ reloads through the editor space's saved state. A file always opens on its
 first page, through the camera this device last showed it with; which page
 was shown last is not carried over (`mainOpeningPageId` in
 `core/workspace/mainOpening`, which the canvas, the tab strip and the loading
-picture all open by). A Space opens on the page it shows beside, and behind
-a browser tab Main keeps its page. A page this device has never
+picture all open by), behind a browser tab too. A Space opens on the page it
+shows beside. A page this device has never
 shown — and a pane with no saved camera — opens framed on its content at no
 more than 100%, or with the origin in the middle on an empty page
-(`operations/viewport/frameOpeningView`). The editor space is written at most
-once a second while the camera moves, and at once when the window hides or
-closes, so saving never costs a frame.
+(`operations/viewport/frameOpeningView`). The editor space writes tabs and
+layout at once, but a moving camera only once it has been still for a second,
+and at once when the window hides or closes, so saving never costs a frame. A
+camera from before the canvas is measured is never saved.
 
 ## Opening a file shows its last picture first
 
@@ -665,7 +666,9 @@ with its page and the canvas's box in the window. Only the page the file opens
 on is kept, since no other picture would be shown, and it records whether that
 was the file's first page: opening shows the picture before the document can
 name its first page, so a picture not kept as the first page (one an older
-build kept of the page shown last) is not shown. The picture keeps no camera
+build kept of the page shown last) is not shown. Once the document names the
+page Main opens on, a picture of any other page (pages reordered elsewhere
+since, a Space's page deleted) is taken away (`confirmSceneMirrorPage`). The picture keeps no camera
 of its own: it is shown through the camera Main will open that page with
 (`resolveMainOpening` over the editor space's saved view, the same rule the
 canvas opens by), and not at all when there is none or a Space opens on

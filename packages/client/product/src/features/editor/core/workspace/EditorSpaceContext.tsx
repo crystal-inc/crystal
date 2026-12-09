@@ -1280,13 +1280,14 @@ function useOwnedEditorSpace(
     /**
      * Main's view state for `key` is `capture()` while it is tracked; call
      * `changed` when it changes (cheap: the checkpoint reads it once changes
-     * stop) and the returned release when Main goes, which keeps its last state.
+     * stop, a camera moving every frame included) and the returned release
+     * when Main goes, which keeps its last state.
      */
     trackMainViewState: (key: string, capture: () => unknown) => {
       liveMainViews.current.set(key, capture);
       checkpoint();
       return {
-        changed: checkpoint,
+        changed: () => getPersistenceOwner().defer(),
         release() {
           if (liveMainViews.current.get(key) !== capture) return;
           const last = capture();

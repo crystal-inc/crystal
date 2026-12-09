@@ -2,6 +2,7 @@ import { useOptionalEditorTabsOwner } from '../hooks/useEditorTabs';
 import { resolveSceneTarget } from '@repo/engine/scene';
 import { captureCanvasViewSnapshot } from './canvasViewSnapshot';
 import { resolveMainOpening } from './mainOpening';
+import { confirmSceneMirrorPage } from '../render-mirror/sceneMirrorPreview';
 import { useState } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { useWorkspaceDoc } from './WorkspaceDocContext';
@@ -14,6 +15,7 @@ import {
 import { createEditorSpace } from '../editor-space/editorSpace';
 import { useEditorSpace } from './EditorSpaceContext';
 import { followPageCameras } from './mainPageCameras';
+import { getCanvasVisibleRect } from '../stores/canvasViewportSize';
 import { revealAgentFirstContent } from './revealAgentFirstContent';
 
 /** The ready main editor owns one content registration, without dormant split resources. */
@@ -49,9 +51,10 @@ export function useMainCanvasSession() {
       savedView: editor.getMainViewState,
       tabs: tabOwner?.controller.getSnapshot(),
       firstPageId: doc.getUserPages()[0]?.id,
-      hasPage: (pageId) => !!doc.getPage(pageId),
-      currentPageId: ports.page.getState().activePageId,
+      hasPage: (pageId) =>
+        doc.getUserPages().some((page) => page.id === pageId),
     });
+    confirmSceneMirrorPage(key, opening.pageId);
     const { restoring } = opening;
     // Settle the opening page before pages follow their own cameras, so
     // opening it does not record the camera these ports held into another page.
@@ -81,10 +84,16 @@ export function useMainCanvasSession() {
     ports.selection.getState().setHovered(null);
     // Read when the editor space checkpoints, never on every camera frame.
     // Main's owned ports keep its own state while they serve another view.
-    const tracked = editor.trackMainViewState(key, () => ({
-      ...captureCanvasViewSnapshot(session),
-      pageCameras: cameras.capture(),
-    }));
+    // Until the canvas is measured its camera is a placeholder no one saw:
+    // the view saved before this open is kept (`undefined`) instead.
+    const tracked = editor.trackMainViewState(key, () => {
+      const visible = getCanvasVisibleRect(ports.viewportSize);
+      if (visible.width === 0 || visible.height === 0) return undefined;
+      return {
+        ...captureCanvasViewSnapshot(session),
+        pageCameras: cameras.capture(),
+      };
+    });
     const changed = () => {
       if (session.binding.isCurrent()) tracked.changed();
     };

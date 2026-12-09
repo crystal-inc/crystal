@@ -400,18 +400,19 @@ export function useCanvasEngine(
         workspaceId: document.id,
         reference: getWorkspaceDocumentRef(document),
         pageId: () => provider.getActivePageId() ?? null,
-        openingPageId: () =>
-          mainOpeningPageId({
+        openingPage: () => {
+          const pages = document.getUserPages();
+          const id = mainOpeningPageId({
             key: workspaceViewIdentity(
               document.id,
               getWorkspaceDocumentRef(document),
             ).key,
             tabs: tabOwner?.controller.getSnapshot(),
-            firstPageId: document.getUserPages()[0]?.id,
-            hasPage: (id) => Boolean(document.getPage(id)),
-            currentPageId: provider.getActivePageId() ?? null,
-          }),
-        firstPageId: () => document.getUserPages()[0]?.id,
+            firstPageId: pages[0]?.id,
+            hasPage: (pageId) => pages.some((page) => page.id === pageId),
+          });
+          return id === undefined ? undefined : { id, first: id === pages[0]?.id };
+        },
         frame: () => {
           const box = canvas.getBoundingClientRect();
           return box.width > 0 && box.height > 0

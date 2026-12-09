@@ -7,11 +7,11 @@ import {
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
-it('writes a stream of changes (a pan, a zoom) once, after it goes quiet', () => {
+it('writes a stream of camera changes (a pan, a zoom) once, after it goes quiet', () => {
   const write = vi.fn();
   const owner = createEditorSpacePersistence(write);
   for (let frame = 0; frame < 120; frame += 1) {
-    owner.request();
+    owner.defer();
     vi.advanceTimersByTime(16);
   }
   expect(write).not.toHaveBeenCalled();
@@ -19,11 +19,11 @@ it('writes a stream of changes (a pan, a zoom) once, after it goes quiet', () =>
   expect(write).toHaveBeenCalledTimes(1);
 });
 
-it('flush writes a pending change at once and leaves nothing to write later', () => {
+it('writes a tab or layout change at once, a pending camera with it, and nothing later', () => {
   const write = vi.fn();
   const owner = createEditorSpacePersistence(write);
+  owner.defer();
   owner.request();
-  owner.flush();
   expect(write).toHaveBeenCalledTimes(1);
   vi.advanceTimersByTime(EDITOR_SPACE_CHECKPOINT_DELAY_MS * 2);
   expect(write).toHaveBeenCalledTimes(1);
@@ -32,8 +32,9 @@ it('flush writes a pending change at once and leaves nothing to write later', ()
 it('writes nothing after dispose, even a change requested before it', () => {
   const write = vi.fn();
   const owner = createEditorSpacePersistence(write);
-  owner.request();
+  owner.defer();
   owner.dispose();
+  owner.defer();
   owner.request();
   owner.flush();
   vi.advanceTimersByTime(EDITOR_SPACE_CHECKPOINT_DELAY_MS * 2);

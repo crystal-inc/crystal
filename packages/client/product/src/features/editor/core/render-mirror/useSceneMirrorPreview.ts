@@ -45,7 +45,6 @@ export function useSceneMirrorPreview(
           tabs: tabOwner?.controller.getSnapshot(),
           firstPageId: undefined,
           hasPage: () => true,
-          currentPageId: null,
         });
         return { pageId: main.pageId, cameras: main.cameras };
       };

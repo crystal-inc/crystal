@@ -23,6 +23,8 @@ export interface StoredSceneMirror {
   /**
    * The scene as the canvas drew it. Its own camera is the one it was
    * recorded through; opening shows it through Main's saved camera instead.
+   * The recording still carries that camera because release 1.0.0 reads it
+   * from rows a later build wrote on the same device.
    */
   readonly recording: SceneMirrorRecording;
   /**

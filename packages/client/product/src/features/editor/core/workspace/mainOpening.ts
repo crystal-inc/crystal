@@ -43,24 +43,22 @@ function mainViewCameras(
 }
 
 /**
- * The one rule for which page Main opens a file on: its FIRST page. Which
- * page was shown last is not carried over. The exceptions keep a view the
- * user arranged in place: a Space (split) opens on the page it shows beside,
- * and behind a browser tab Main keeps the page it holds (`undefined` when it
- * holds none). The canvas, the tab strip and the loading picture all open by
- * it.
+ * The one rule for which page Main opens a file on: its FIRST page, also
+ * behind a browser tab. Which page was shown last is not carried over. The
+ * one exception keeps a view the user arranged in place: a Space (split)
+ * opens on the page it shows beside. The canvas, the tab strip, the loading
+ * picture and the picture's save all open by it. `hasPage` answers for the
+ * pages a user works on (`getUserPages`).
  */
 export function mainOpeningPageId(input: {
   readonly key: string;
   readonly tabs: EditorTabsSnapshot | undefined;
   readonly firstPageId: string | undefined;
   readonly hasPage: (pageId: string) => boolean;
-  readonly currentPageId: string | null;
 }): string | undefined {
   const tabs = input.tabs;
   const active = tabs?.tabs.find((tab) => tab.id === tabs.activeTabId)
     ?.resource;
-  if (active?.kind === 'browser') return input.currentPageId ?? undefined;
   if (
     active?.kind === 'split' &&
     active.primary.kind === 'canvas' &&
@@ -84,7 +82,6 @@ export function resolveMainOpening(input: {
   readonly tabs: EditorTabsSnapshot | undefined;
   readonly firstPageId: string | undefined;
   readonly hasPage: (pageId: string) => boolean;
-  readonly currentPageId: string | null;
 }): MainOpening {
   const saved = readMainView(input);
   const pageId = mainOpeningPageId(input);
