@@ -102,4 +102,5 @@ the full app currently needs a server that is not yet public.
 
 Crystal is licensed under [AGPL-3.0](LICENSE). A package with a `LICENSE` file
 of its own is licensed under that file instead. The Crystal name and logo are
-covered by [TRADEMARKS.md](.github/TRADEMARKS.md).
+covered by [TRADEMARKS.md](.github/TRADEMARKS.md). Third-party names and logos
+in this repository belong to their owners and are not licensed under AGPL-3.0.
