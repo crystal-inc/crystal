@@ -23,7 +23,7 @@
     "@repo/paint": "workspace:*",
     "@repo/shared": "workspace:*",
     "css-tree": "=3.2.1",
-    "harfbuzzjs": "^1.2.0",
+    "harfbuzzjs": "^1.6.4",
     "wawoff2": "2.0.1"
   },
   "devDependencies": {
@@ -34,7 +34,7 @@
     "@types/css-tree": "2.3.11",
     "eslint": "catalog:eslint-9",
     "jsdom": "catalog:testing",
-    "playwright": "1.60.0",
+    "playwright": "1.65.2",
     "typescript": "catalog:typescript-5",
     "vite": "catalog:vite-8",
     "vitest": "catalog:testing"
