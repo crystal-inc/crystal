@@ -378,12 +378,7 @@ class Writer {
       const { graph, node } = found;
       const { width, height } = node.components.transform;
       const content = graph.getRootIds().filter((rootId) => rootId !== id && !pending.has(rootId));
-      try {
-        graph.updateComponent(id, 'transform', placeRightOfContent(graph, { width, height }, content));
-      } catch (error) {
-        // A placement is a convenience: the root keeps its origin rather than costing the patch.
-        console.error('[applyPatch] placing an unpositioned root failed', error);
-      }
+      graph.updateComponent(id, 'transform', placeRightOfContent(graph, { width, height }, content));
     }
   }
 
