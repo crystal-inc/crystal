@@ -26,6 +26,10 @@ updates:
         patterns: ["yjs", "y-*", "prosemirror-*"]
       tauri:
         patterns: ["@tauri-apps/*"]
+      vitest:
+        patterns: ["vitest", "@vitest/*"]
+      webdriverio:
+        patterns: ["webdriverio", "@wdio/*"]
       npm-minor-and-patch:
         update-types: [minor, patch]
     ignore:
