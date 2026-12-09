@@ -120,9 +120,12 @@ allowBuilds:
   "workerd": false
 
 # A version is resolved only once it has been published for 3 days: short-lived or
-# compromised releases are usually pulled by then. Dependabot waits longer (7 days),
-# so its updates always pass.
+# compromised releases are usually pulled by then. Dependabot waits longer (7 days).
 minimumReleaseAge: 4320
+# Entries already in pnpm-lock.yaml are not checked again: each was checked when it was
+# added. Without this Dependabot re-checks the whole lockfile against its 7 days, fails
+# on every 3-to-7-day-old entry and times out.
+trustLockfile: true
 # Refuse a version that lost the publishing trust (provenance) its earlier releases had.
 # Releases older than 30 days are exempt: a takeover is caught well before then, and
 # old maintenance lines (semver 6, chokidar 4) predate their packages' provenance.
