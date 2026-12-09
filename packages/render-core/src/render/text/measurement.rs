@@ -19,12 +19,9 @@
 
 use super::metrics::{
     measure_text_layout_payload, outline_text_layout_payload, snapshot_text_layout_payload,
-    TextLayoutMeasurementError,
-    TEXT_LAYOUT_METRICS_BYTES,
+    TextLayoutMeasurementError, TEXT_LAYOUT_METRICS_BYTES,
 };
-use crate::text::fonts::{
-    font_face_alias, font_family_alias, FontFaceStyle, FontFlags, FontStore,
-};
+use crate::text::fonts::{font_face_alias, font_family_alias, FontFaceStyle, FontFlags, FontStore};
 
 /// A font store that can be asked how big text is, and nothing else.
 ///

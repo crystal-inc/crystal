@@ -92,11 +92,7 @@ pub extern "C" fn measure_text_layout_snapshot(
         return std::ptr::null();
     }
     let document = unsafe { std::slice::from_raw_parts(ptr, len) };
-    let encoded = MEASURE.with(|store| {
-        store
-            .borrow()
-            .snapshot(document, box_w, box_h, revision)
-    });
+    let encoded = MEASURE.with(|store| store.borrow().snapshot(document, box_w, box_h, revision));
     let Ok(encoded) = encoded else {
         return std::ptr::null();
     };

@@ -58,7 +58,16 @@ impl Clock for InstantClock {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn core_bytes(id: u32, parent: u32, kind: u8, x: f32, y: f32, w: f32, h: f32, mask: u16) -> Vec<u8> {
+fn core_bytes(
+    id: u32,
+    parent: u32,
+    kind: u8,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    mask: u16,
+) -> Vec<u8> {
     let mut core = vec![0u8; UPSERT_CORE_SIZE];
     core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
     core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&parent.to_le_bytes());
@@ -163,7 +172,12 @@ fn make_metal() -> Option<(gpu::DirectContext, skia_safe::Surface)> {
         )
     };
     let mut ctx = gpu::direct_contexts::make_metal(&backend, None)?;
-    let image_info = ImageInfo::new((SURFACE, SURFACE), ColorType::RGBA8888, AlphaType::Premul, None);
+    let image_info = ImageInfo::new(
+        (SURFACE, SURFACE),
+        ColorType::RGBA8888,
+        AlphaType::Premul,
+        None,
+    );
     let surface = gpu::surfaces::render_target(
         &mut ctx,
         Budgeted::Yes,
@@ -206,7 +220,14 @@ fn make_metal_sized(px: i32) -> Option<(gpu::DirectContext, skia_safe::Surface)>
     let mut ctx = gpu::direct_contexts::make_metal(&backend, None)?;
     let image_info = ImageInfo::new((px, px), ColorType::RGBA8888, AlphaType::Premul, None);
     let surface = gpu::surfaces::render_target(
-        &mut ctx, Budgeted::Yes, &image_info, None, SurfaceOrigin::TopLeft, None, false, None,
+        &mut ctx,
+        Budgeted::Yes,
+        &image_info,
+        None,
+        SurfaceOrigin::TopLeft,
+        None,
+        false,
+        None,
     )?;
     Some((ctx, surface))
 }
@@ -229,7 +250,9 @@ fn fresh_state_sized(px: i32) -> Option<RenderState> {
 /// schedulable frame drains to `Full` — but a zoom that hasn't settled never
 /// triggers a reindex, so this is the steady-state per-frame cost.
 fn render(state: &mut RenderState) {
-    let clock = InstantClock { start: Instant::now() };
+    let clock = InstantClock {
+        start: Instant::now(),
+    };
     state.render(1000.0, &clock);
 }
 
@@ -436,7 +459,10 @@ fn dragging_a_node_clears_its_vacated_tiles_no_trail() {
     // Precondition: the rect is RED at its centre (140, 140).
     let before = state.read_screen_rgba_for_test();
     let (r, _g, _b, _) = pixel_at(&before, 140, 140);
-    assert!(r > 200, "precondition: rect must be RED at (140,140) before the drag; got r={r}");
+    assert!(
+        r > 200,
+        "precondition: rect must be RED at (140,140) before the drag; got r={r}"
+    );
 
     // DRAG the rect +600px right via the modifier (the presence path). Drain a few
     // frames so the vacated + new tiles fully re-bake (the drag latches fast-mode and
@@ -457,7 +483,10 @@ fn dragging_a_node_clears_its_vacated_tiles_no_trail() {
     );
     // (b) MOVED: the rect must now paint RED at its new position (740, 140).
     let (nr, _ng, _nb, _) = pixel_at(&after, 740, 140);
-    assert!(nr > 200, "the rect must paint RED at its new position (740,140); got r={nr}");
+    assert!(
+        nr > 200,
+        "the rect must paint RED at its new position (740,140); got r={nr}"
+    );
 
     // (c) METRIC — NO FALSE POSITIVE: the content-staleness detector must read ZERO
     // on this clean drag. The vacated tile re-baked (asserted in (a)), so no on-screen
@@ -509,7 +538,10 @@ fn clean_drag_leaves_no_trail_after_fix() {
     state.set_phantom_check(true);
     render(&mut state);
     let clean = frame_metrics();
-    assert_eq!(clean.phantom_checked, 1, "the probe must RUN on an at-rest frame");
+    assert_eq!(
+        clean.phantom_checked, 1,
+        "the probe must RUN on an at-rest frame"
+    );
     assert_eq!(
         clean.phantom_pixels, 0,
         "a clean static view must report 0 phantom pixels; got {}",
@@ -531,7 +563,10 @@ fn clean_drag_leaves_no_trail_after_fix() {
     );
     // (b) the rect MOVED: RED at its new position (180+600=780, 180).
     let (nr, _ng, _nb, _) = pixel_at(&after, 780, 180);
-    assert!(nr > 200, "the rect must paint RED at its new position (780,180); got r={nr}");
+    assert!(
+        nr > 200,
+        "the rect must paint RED at its new position (780,180); got r={nr}"
+    );
     // (c) the probe agrees: 0 phantom pixels after the (now-clean) drag.
     let trailed = frame_metrics();
     assert_eq!(
@@ -554,9 +589,21 @@ fn paint_breakdown_counts_kinds_and_ops() {
     };
     let mask = SECTION_BIT_FILLS;
     let mut scene = bulk_header(3);
-    write_upsert(&mut scene, &core_bytes(1, 0, KIND_RECT, 20.0, 20.0, 40.0, 40.0, mask), &fills_section(RED));
-    write_upsert(&mut scene, &core_bytes(2, 0, KIND_RECT, 120.0, 120.0, 40.0, 40.0, mask), &fills_section(BLUE));
-    write_upsert(&mut scene, &core_bytes(3, 0, KIND_RECT, 250.0, 250.0, 40.0, 40.0, mask), &fills_section(GREEN));
+    write_upsert(
+        &mut scene,
+        &core_bytes(1, 0, KIND_RECT, 20.0, 20.0, 40.0, 40.0, mask),
+        &fills_section(RED),
+    );
+    write_upsert(
+        &mut scene,
+        &core_bytes(2, 0, KIND_RECT, 120.0, 120.0, 40.0, 40.0, mask),
+        &fills_section(BLUE),
+    );
+    write_upsert(
+        &mut scene,
+        &core_bytes(3, 0, KIND_RECT, 250.0, 250.0, 40.0, 40.0, mask),
+        &fills_section(GREEN),
+    );
     state.apply_deltas(&scene);
     // 512² viewport → only tile (0,0) is visible; all three rects live inside it.
     state.set_viewport(0.0, 0.0, 1.0, 512.0, 512.0, 1.0);
@@ -566,8 +613,16 @@ fn paint_breakdown_counts_kinds_and_ops() {
 
     let p = frame_metrics().paint;
     assert_eq!(p.rect, 3, "3 rects painted into tile (0,0); got {}", p.rect);
-    assert_eq!(p.solid_fills, 3, "3 solid fills drawn; got {}", p.solid_fills);
-    assert_eq!(p.gradient_fills, 0, "no gradients; got {}", p.gradient_fills);
+    assert_eq!(
+        p.solid_fills, 3,
+        "3 solid fills drawn; got {}",
+        p.solid_fills
+    );
+    assert_eq!(
+        p.gradient_fills, 0,
+        "no gradients; got {}",
+        p.gradient_fills
+    );
     assert_eq!(p.strokes, 0, "no strokes; got {}", p.strokes);
     assert_eq!(p.text, 0, "no text nodes; got {}", p.text);
     assert_eq!(p.glyph_runs, 0, "no glyph runs; got {}", p.glyph_runs);
@@ -597,9 +652,21 @@ fn motion_leaves_no_phantom_smudge() {
     // Three rects spread across the viewport so a motion crosses several tiles.
     let mask = SECTION_BIT_FILLS;
     let mut scene = bulk_header(3);
-    write_upsert(&mut scene, &core_bytes(1, 0, KIND_RECT, 100.0, 100.0, 180.0, 180.0, mask), &fills_section(RED));
-    write_upsert(&mut scene, &core_bytes(2, 0, KIND_RECT, 540.0, 200.0, 180.0, 180.0, mask), &fills_section(BLUE));
-    write_upsert(&mut scene, &core_bytes(3, 0, KIND_RECT, 300.0, 560.0, 180.0, 180.0, mask), &fills_section(GREEN));
+    write_upsert(
+        &mut scene,
+        &core_bytes(1, 0, KIND_RECT, 100.0, 100.0, 180.0, 180.0, mask),
+        &fills_section(RED),
+    );
+    write_upsert(
+        &mut scene,
+        &core_bytes(2, 0, KIND_RECT, 540.0, 200.0, 180.0, 180.0, mask),
+        &fills_section(BLUE),
+    );
+    write_upsert(
+        &mut scene,
+        &core_bytes(3, 0, KIND_RECT, 300.0, 560.0, 180.0, 180.0, mask),
+        &fills_section(GREEN),
+    );
     state.apply_deltas(&scene);
     state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
     render(&mut state);
@@ -611,7 +678,10 @@ fn motion_leaves_no_phantom_smudge() {
     render(&mut state);
     render(&mut state);
     let m = frame_metrics();
-    assert_eq!(m.phantom_checked, 1, "the probe must run on the settled frame");
+    assert_eq!(
+        m.phantom_checked, 1,
+        "the probe must run on the settled frame"
+    );
     assert!(
         m.phantom_us > 0,
         "the probe's cost must be recorded in phantom_us; got {}",
@@ -621,7 +691,8 @@ fn motion_leaves_no_phantom_smudge() {
         m.phantom_us > m.tile_paint_us,
         "on a settled frame the probe (re-bake all + read-back) dominates and must NOT be folded \
          into tile_paint; got tile_paint={} phantom={}",
-        m.tile_paint_us, m.phantom_us
+        m.tile_paint_us,
+        m.phantom_us
     );
 
     // Settle to rest (so the probe runs) and assert NO phantom content.
@@ -630,7 +701,10 @@ fn motion_leaves_no_phantom_smudge() {
             render(state);
         }
         let m = frame_metrics();
-        assert_eq!(m.phantom_checked, 1, "{label}: the phantom probe must run at rest");
+        assert_eq!(
+            m.phantom_checked, 1,
+            "{label}: the phantom probe must run at rest"
+        );
         assert_eq!(
             m.phantom_pixels, 0,
             "{label}: motion left a smudge — {} phantom px (a tile shows content a clean \
@@ -874,8 +948,8 @@ fn visible_node_edit_during_zoom_never_blanks() {
     let mut scale = 1.0_f32;
     for frame in 0..6 {
         scale *= 1.15; // continuous zoom-in → fast-mode stays on, never settles
-        // Alternate the edit so a fresh delta lands while zooming (drives the
-        // invalidate_stale_textures path on a visible cached tile every other frame).
+                       // Alternate the edit so a fresh delta lands while zooming (drives the
+                       // invalidate_stale_textures path on a visible cached tile every other frame).
         if frame % 2 == 0 {
             state.apply_deltas(&recolor_node1_blue());
         } else {
@@ -935,7 +1009,10 @@ fn bulk_reset_does_not_ghost_the_previous_scene() {
     render(&mut state);
     render(&mut state);
     let (ra, _, _, _) = pixel_at(&state.read_screen_rgba_for_test(), 100, 100);
-    assert!(ra > 200, "precondition: page A is RED at (100,100); got r={ra}");
+    assert!(
+        ra > 200,
+        "precondition: page A is RED at (100,100); got r={ra}"
+    );
 
     // PAGE SWITCH (BULK reset): page B is EMPTY, at the SAME zoom + dpr (so the old
     // tiles share the current bake factor — the factor-only ghost-prune won't drop them).

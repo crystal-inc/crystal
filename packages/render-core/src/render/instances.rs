@@ -76,8 +76,11 @@ pub trait InstanceProvider {
     /// identifies one distinct override group so instances with DIFFERENT
     /// component-property values don't share a texture, while instances with
     /// IDENTICAL values still share one bake.
-    fn resolved_instance_snapshot(&self, variant_id: u32, props_hash: u64)
-        -> Option<(&Image, Rect)>;
+    fn resolved_instance_snapshot(
+        &self,
+        variant_id: u32,
+        props_hash: u64,
+    ) -> Option<(&Image, Rect)>;
 
     /// The `props_hash` the pre-pass computed for INSTANCE node `instance_id` — the
     /// second half of its `resolved_instance_snapshot` key. Computed ONCE in the
@@ -139,13 +142,7 @@ pub fn draw_instance(
     let mut paint = Paint::default();
     paint.set_anti_alias(true);
     paint.set_alpha_f(world_opacity);
-    canvas.draw_image_rect_with_sampling_options(
-        image,
-        None,
-        dst,
-        snapshot_sampling(),
-        &paint,
-    );
+    canvas.draw_image_rect_with_sampling_options(image, None, dst, snapshot_sampling(), &paint);
 }
 
 /// The variant-parent-space box a snapshot must cover: the variant's own box
@@ -178,15 +175,36 @@ pub fn snapshot_bake_bounds(variant: &Shape) -> Rect {
 
 /// Source-space rectangle used for both allocating and placing a variant image.
 /// Round the margin outwards so padding never shifts the original pixel grid.
-pub(crate) fn variant_bake_bounds(pool: &dyn ShapeSource, variant: &Shape, occurrence: Option<&Shape>, modifiers: &crate::scene::modifiers::Modifiers, layouts: &dyn crate::render::text::TextLayoutProvider) -> Rect {
-    let owner = occurrence.filter(|shape|
-        shape.instance_appearance_overrides != 0 ||
-        shape.instance_overrides.as_ref().is_some_and(|overrides| !overrides.records.is_empty()) ||
-        shape.component_props.as_ref().is_some_and(|values| !values.is_empty())
-    ).map(|shape| shape.id);
-    let local = layouts.instance_bounds((pool.scene_revision(), modifiers.revision()), variant.id, owner, &|| {
-        crate::render::subtree_paint_bounds::instance_content_bounds(pool, variant.id, owner, modifiers, layouts)
-    });
+pub(crate) fn variant_bake_bounds(
+    pool: &dyn ShapeSource,
+    variant: &Shape,
+    occurrence: Option<&Shape>,
+    modifiers: &crate::scene::modifiers::Modifiers,
+    layouts: &dyn crate::render::text::TextLayoutProvider,
+) -> Rect {
+    let owner = occurrence
+        .filter(|shape| {
+            shape.instance_appearance_overrides != 0
+                || shape
+                    .instance_overrides
+                    .as_ref()
+                    .is_some_and(|overrides| !overrides.records.is_empty())
+                || shape
+                    .component_props
+                    .as_ref()
+                    .is_some_and(|values| !values.is_empty())
+        })
+        .map(|shape| shape.id);
+    let local = layouts.instance_bounds(
+        (pool.scene_revision(), modifiers.revision()),
+        variant.id,
+        owner,
+        &|| {
+            crate::render::subtree_paint_bounds::instance_content_bounds(
+                pool, variant.id, owner, modifiers, layouts,
+            )
+        },
+    );
     let mut bounds = snapshot_bake_bounds(variant);
     if let Some(local) = local {
         bounds.join(Rect::new(
@@ -211,7 +229,12 @@ pub(crate) fn variant_bake_bounds(pool: &dyn ShapeSource, variant: &Shape, occur
 /// The per-side MAX of the two: an instance carrying an appearance override has
 /// its own effects applied to the variant root, and the variant's descendants
 /// still reach on their own.
-pub(crate) fn subtree_painted_outset_per_side(shapes: &dyn ShapeSource, shape: &Shape, modifiers: &crate::scene::modifiers::Modifiers, layouts: &dyn crate::render::text::TextLayoutProvider) -> [f32; 4] {
+pub(crate) fn subtree_painted_outset_per_side(
+    shapes: &dyn ShapeSource,
+    shape: &Shape,
+    modifiers: &crate::scene::modifiers::Modifiers,
+    layouts: &dyn crate::render::text::TextLayoutProvider,
+) -> [f32; 4] {
     let own = painted_outset_per_side(shape);
     let Some(footprint) = instance_variant_footprint(shapes, shape, modifiers, layouts) else {
         return own;
@@ -235,7 +258,8 @@ pub(crate) fn instance_variant_footprint(
     modifiers: &crate::scene::modifiers::Modifiers,
     layouts: &dyn crate::render::text::TextLayoutProvider,
 ) -> Option<Rect> {
-    let variant = shape.instance_variant
+    let variant = shape
+        .instance_variant
         .filter(|_| matches!(shape.kind, Kind::Instance))
         .and_then(|id| shapes.get(id))?;
     let bake = variant_bake_bounds(shapes, variant, Some(shape), modifiers, layouts);
@@ -245,20 +269,32 @@ pub(crate) fn instance_variant_footprint(
 /// The root's own reach, including appearance inherited from its variant.
 pub fn resolved_painted_outset_per_side(pool: &dyn ShapeSource, shape: &Shape) -> [f32; 4] {
     let own = painted_outset_per_side(shape);
-    let Some(variant) = shape.instance_variant.filter(|_| matches!(shape.kind, Kind::Instance))
-        .and_then(|id| pool.get(id)) else { return own; };
+    let Some(variant) = shape
+        .instance_variant
+        .filter(|_| matches!(shape.kind, Kind::Instance))
+        .and_then(|id| pool.get(id))
+    else {
+        return own;
+    };
     let source = painted_outset_per_side(variant);
     std::array::from_fn(|side| own[side].max(source[side]))
 }
 
 /// Contents-only export frames the root appearance and clips overflowing children.
 pub fn resolved_painted_outset(pool: &dyn ShapeSource, shape: &Shape) -> f32 {
-    resolved_painted_outset_per_side(pool, shape).into_iter().fold(0., f32::max)
+    resolved_painted_outset_per_side(pool, shape)
+        .into_iter()
+        .fold(0., f32::max)
 }
 
 /// The scalar counterpart of `subtree_painted_outset_per_side`, for the callers
 /// that inflate a world AABB uniformly rather than per side.
-pub(crate) fn subtree_painted_outset(shapes: &dyn ShapeSource, shape: &Shape, modifiers: &crate::scene::modifiers::Modifiers, layouts: &dyn crate::render::text::TextLayoutProvider) -> f32 {
+pub(crate) fn subtree_painted_outset(
+    shapes: &dyn ShapeSource,
+    shape: &Shape,
+    modifiers: &crate::scene::modifiers::Modifiers,
+    layouts: &dyn crate::render::text::TextLayoutProvider,
+) -> f32 {
     subtree_painted_outset_per_side(shapes, shape, modifiers, layouts)
         .into_iter()
         .fold(0.0_f32, f32::max)
@@ -401,8 +437,18 @@ mod tests {
         // (NOT stretched to fill the surface). TS parity: Sprite at (0,0) scale 1.
         let snap = solid_snapshot(60, 40, Color::from_rgb(0, 200, 0));
         let mut surface = paint_to_surface(100, 100, Some((&snap, Rect::from_wh(60.0, 40.0))), 1.0);
-        assert_close(read_px(&mut surface, 30, 20), [0, 200, 0, 255], 4, "snapshot interior");
-        assert_close(read_px(&mut surface, 80, 80), [255, 255, 255, 255], 4, "outside the natural box stays clear");
+        assert_close(
+            read_px(&mut surface, 30, 20),
+            [0, 200, 0, 255],
+            4,
+            "snapshot interior",
+        );
+        assert_close(
+            read_px(&mut surface, 80, 80),
+            [255, 255, 255, 255],
+            4,
+            "outside the natural box stays clear",
+        );
     }
 
     #[test]
@@ -410,7 +456,12 @@ mod tests {
         // No snapshot → the instance paints nothing (the surface stays its white
         // clear everywhere). No panic, no placeholder.
         let mut surface = paint_to_surface(50, 50, None, 1.0);
-        assert_close(read_px(&mut surface, 25, 25), [255, 255, 255, 255], 0, "no snapshot → untouched");
+        assert_close(
+            read_px(&mut surface, 25, 25),
+            [255, 255, 255, 255],
+            0,
+            "no snapshot → untouched",
+        );
     }
 
     #[test]
@@ -426,7 +477,8 @@ mod tests {
     /// A variant frame with one visible drop shadow pushed down-right.
     fn variant_with_drop_shadow() -> Shape {
         let mut s = frame(1, 0, 20.0, 20.0, 240.0, 140.0);
-        s.effects = vec![crate::scene::paint_data::Effect { program: None,
+        s.effects = vec![crate::scene::paint_data::Effect {
+            program: None,
             kind: crate::scene::paint_data::EffectKind::DropShadow,
             blend_mode: crate::scene::paint_data::BlendMode::Normal,
             visible: true,
@@ -446,7 +498,10 @@ mod tests {
         // hand-computed expectation would pass a stale value straight through.
         let variant = variant_with_drop_shadow();
         let [l, t, r, b] = painted_outset_per_side(&variant).map(f32::ceil);
-        assert!(r > 0.0 && b > 0.0, "a down-right shadow reaches right and down");
+        assert!(
+            r > 0.0 && b > 0.0,
+            "a down-right shadow reaches right and down"
+        );
 
         let bounds = snapshot_bake_bounds(&variant);
         assert_eq!(bounds.left, variant.x - l);
@@ -463,7 +518,8 @@ mod tests {
         // not just the margin, and only on displays where the fraction does not
         // land on a whole device pixel.
         let mut variant = frame(1, 0, 20.0, 20.0, 240.0, 140.0);
-        variant.effects = vec![crate::scene::paint_data::Effect { program: None,
+        variant.effects = vec![crate::scene::paint_data::Effect {
+            program: None,
             kind: crate::scene::paint_data::EffectKind::DropShadow,
             blend_mode: crate::scene::paint_data::BlendMode::Normal,
             visible: true,
@@ -473,11 +529,18 @@ mod tests {
             spread: 0.0,
         }];
         let raw = painted_outset_per_side(&variant);
-        assert!(raw.iter().any(|side| side.fract() != 0.0), "the fixture reach is fractional");
+        assert!(
+            raw.iter().any(|side| side.fract() != 0.0),
+            "the fixture reach is fractional"
+        );
 
         let dst = snapshot_blit_rect(&variant, snapshot_bake_bounds(&variant));
         for edge in [dst.left, dst.top, dst.right, dst.bottom] {
-            assert_eq!(edge.fract(), 0.0, "every blit edge is a whole unit: {dst:?}");
+            assert_eq!(
+                edge.fract(),
+                0.0,
+                "every blit edge is a whole unit: {dst:?}"
+            );
         }
     }
 
@@ -508,9 +571,16 @@ mod tests {
         let [l, t, ..] = painted_outset_per_side(&variant).map(f32::ceil);
         let dst = snapshot_blit_rect(&variant, snapshot_bake_bounds(&variant));
 
-        assert_eq!(dst.left, -l, "the surface starts at the negative left reach");
+        assert_eq!(
+            dst.left, -l,
+            "the surface starts at the negative left reach"
+        );
         assert_eq!(dst.top, -t, "the surface starts at the negative top reach");
-        assert_eq!(dst.left + l, 0.0, "the variant box still begins at the origin");
+        assert_eq!(
+            dst.left + l,
+            0.0,
+            "the variant box still begins at the origin"
+        );
     }
 
     #[test]
@@ -551,8 +621,14 @@ mod tests {
         // cap) → the factor is reduced to 4096/3000 ≈ 1.365 so the wide axis fits.
         let (factor, w, h) = snapshot_factor_stepped(3000.0, 1000.0, 2.0).expect("factor");
         let expected = (MAX_SNAPSHOT_PX as f32) / 3000.0;
-        assert!((factor - expected).abs() < 1e-4, "factor {factor} want {expected}");
-        assert!(w <= MAX_SNAPSHOT_PX && h <= MAX_SNAPSHOT_PX, "fits cap: {w}×{h}");
+        assert!(
+            (factor - expected).abs() < 1e-4,
+            "factor {factor} want {expected}"
+        );
+        assert!(
+            w <= MAX_SNAPSHOT_PX && h <= MAX_SNAPSHOT_PX,
+            "fits cap: {w}×{h}"
+        );
     }
 
     #[test]
@@ -601,7 +677,11 @@ mod tests {
         pool.upsert(instance(21, 0, Some(10)));
 
         let refs = referenced_variant_ids(&pool);
-        assert_eq!(refs.len(), 1, "two instances of one variant → one cache key");
+        assert_eq!(
+            refs.len(),
+            1,
+            "two instances of one variant → one cache key"
+        );
         assert!(refs.contains(&10));
     }
 
@@ -630,7 +710,9 @@ mod tests {
             variant_id: u32,
             props_hash: u64,
         ) -> Option<(&Image, Rect)> {
-            self.0.get(&(variant_id, props_hash)).map(|(img, local)| (img, *local))
+            self.0
+                .get(&(variant_id, props_hash))
+                .map(|(img, local)| (img, *local))
         }
     }
 
@@ -722,9 +804,19 @@ mod tests {
         );
 
         // Inside the instance box (world 200..260, 100..160) → variant green.
-        assert_close(read_px(&mut surface, 230, 130), [0x33, 0xCC, 0x66, 255], 4, "instance shows variant green");
+        assert_close(
+            read_px(&mut surface, 230, 130),
+            [0x33, 0xCC, 0x66, 255],
+            4,
+            "instance shows variant green",
+        );
         // Outside the instance box → transparent (variant content didn't leak).
-        assert_close(read_px(&mut surface, 100, 100), [0, 0, 0, 0], 4, "outside instance stays clear");
+        assert_close(
+            read_px(&mut surface, 100, 100),
+            [0, 0, 0, 0],
+            4,
+            "outside instance stays clear",
+        );
     }
 
     #[test]
@@ -739,8 +831,7 @@ mod tests {
         variant.fills = solid_fill(0x33CC66FF);
         pool.upsert(variant.clone());
 
-        let (factor, sw, sh) =
-            snapshot_factor_stepped(variant.w, variant.h, 2.0).expect("factor");
+        let (factor, sw, sh) = snapshot_factor_stepped(variant.w, variant.h, 2.0).expect("factor");
         assert_eq!((factor, sw, sh), (2.0, 480, 280));
         let mut surface = surfaces::raster_n32_premul((sw, sh)).expect("snapshot surface");
         snapshot_variant(
@@ -774,7 +865,8 @@ mod tests {
     /// A visible `backgroundBlur` effect — the one kind that reads the content
     /// already painted beneath the node rather than the node's own paint.
     fn background_blur(radius: f32) -> crate::scene::paint_data::Effect {
-        crate::scene::paint_data::Effect { program: None,
+        crate::scene::paint_data::Effect {
+            program: None,
             kind: crate::scene::paint_data::EffectKind::BackgroundBlur,
             blend_mode: BlendMode::Normal,
             visible: true,
@@ -867,8 +959,7 @@ mod tests {
         let (mut pool, _variant) = green_variant_and_instance();
         let mut inst = pool.get(20).expect("instance").clone();
         inst.effects = vec![background_blur(7.0)];
-        inst.instance_appearance_overrides =
-            crate::delta::generated_layout_v2::SECTION_BIT_EFFECTS;
+        inst.instance_appearance_overrides = crate::delta::generated_layout_v2::SECTION_BIT_EFFECTS;
         pool.upsert(inst);
 
         let mut surface = paint_inline_tile(&pool);
@@ -892,7 +983,8 @@ mod tests {
         let mut pool = ShapesPool::new();
         let mut variant = frame(10, 0, 0.0, 0.0, 60.0, 60.0);
         variant.fills = solid_fill(0x33CC66FF);
-        variant.effects = vec![crate::scene::paint_data::Effect { program: None,
+        variant.effects = vec![crate::scene::paint_data::Effect {
+            program: None,
             kind: crate::scene::paint_data::EffectKind::DropShadow,
             blend_mode: crate::scene::paint_data::BlendMode::Normal,
             visible: true,
@@ -933,9 +1025,18 @@ mod tests {
         instance.instance_variant = Some(10);
         pool.upsert(instance.clone());
 
-        assert_eq!(painted_outset_per_side(&instance), [0.0; 4], "its own bag is empty");
         assert_eq!(
-            subtree_painted_outset_per_side(&pool, &instance, &Default::default(), &crate::render::text::EmptyTextLayoutProvider),
+            painted_outset_per_side(&instance),
+            [0.0; 4],
+            "its own bag is empty"
+        );
+        assert_eq!(
+            subtree_painted_outset_per_side(
+                &pool,
+                &instance,
+                &Default::default(),
+                &crate::render::text::EmptyTextLayoutProvider
+            ),
             painted_outset_per_side(&variant),
             "an inheriting instance reaches exactly as far as the variant it draws",
         );
@@ -955,7 +1056,12 @@ mod tests {
         pool.upsert(instance.clone());
 
         assert_eq!(
-            subtree_painted_outset_per_side(&pool, &instance, &Default::default(), &crate::render::text::EmptyTextLayoutProvider),
+            subtree_painted_outset_per_side(
+                &pool,
+                &instance,
+                &Default::default(),
+                &crate::render::text::EmptyTextLayoutProvider
+            ),
             painted_outset_per_side(&instance),
         );
     }
@@ -968,7 +1074,12 @@ mod tests {
         pool.upsert(shape.clone());
 
         assert_eq!(
-            subtree_painted_outset_per_side(&pool, &shape, &Default::default(), &crate::render::text::EmptyTextLayoutProvider),
+            subtree_painted_outset_per_side(
+                &pool,
+                &shape,
+                &Default::default(),
+                &crate::render::text::EmptyTextLayoutProvider
+            ),
             painted_outset_per_side(&shape),
         );
     }
@@ -1013,7 +1124,10 @@ mod tests {
         let x = (pad_l + variant.w + pad_r * 0.5).round() as i32;
         let y = (pad_t + variant.h * 0.5).round() as i32;
         let px = read_px(&mut surface, x, y);
-        assert!(px[3] > 0, "the shadow paints in the padded margin, got {px:?}");
+        assert!(
+            px[3] > 0,
+            "the shadow paints in the padded margin, got {px:?}"
+        );
 
         // The body still starts where the instance origin is, not shifted by the
         // padding — the whole point of carrying an offset blit rect.
@@ -1160,7 +1274,11 @@ mod tests {
         let mut out = surfaces::raster_n32_premul((80, 80)).expect("out surface");
         out.canvas().clear(Color::WHITE);
         out.canvas().scale((2.0, 2.0)); // the instance is zoomed to 2×
-        draw_instance(out.canvas(), Some((snapshot, Rect::from_wh(40.0, 40.0))), 1.0);
+        draw_instance(
+            out.canvas(),
+            Some((snapshot, Rect::from_wh(40.0, 40.0))),
+            1.0,
+        );
         out
     }
 

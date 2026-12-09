@@ -127,7 +127,14 @@ pub fn draw_stroke_dash(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         let eff = EffectiveLocal::from_shape(&shape);
         canvas.save();
         canvas.translate((shape.x, shape.y));
-        draw_shape_strokes(canvas, &shape, &eff, 1.0, false, crate::render::lod::EdgeAntiAlias::ALWAYS);
+        draw_shape_strokes(
+            canvas,
+            &shape,
+            &eff,
+            1.0,
+            false,
+            crate::render::lod::EdgeAntiAlias::ALWAYS,
+        );
         canvas.restore();
     };
 
@@ -212,9 +219,9 @@ pub fn draw_stroke_dash(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 pub fn tiny_scene_delta_v2() -> (Vec<u8>, u32) {
     use crate::delta::generated_layout_v2::{
         BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
-        KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY,
-        OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, PAINT_SOLID, SECTION_BIT_FILLS,
-        UPSERT_CORE_SIZE,
+        KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND,
+        OFFSET_OPACITY, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, PAINT_SOLID,
+        SECTION_BIT_FILLS, UPSERT_CORE_SIZE,
     };
 
     const RECT_ID: u32 = 1;
@@ -248,7 +255,8 @@ pub fn tiny_scene_delta_v2() -> (Vec<u8>, u32) {
     core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&80.0f32.to_le_bytes());
     core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&60.0f32.to_le_bytes());
     core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
-    core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2].copy_from_slice(&SECTION_BIT_FILLS.to_le_bytes());
+    core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2]
+        .copy_from_slice(&SECTION_BIT_FILLS.to_le_bytes());
 
     // UPSERT record: op + 3 pad + bodyLen, then core, then the fills section.
     buf.push(OP_UPSERT);
@@ -270,9 +278,9 @@ pub fn tiny_scene_delta_v2() -> (Vec<u8>, u32) {
 pub fn grid_scene_delta_v2(cols: u32, rows: u32) -> Vec<u8> {
     use crate::delta::generated_layout_v2::{
         BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
-        KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY,
-        OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, PAINT_SOLID, SECTION_BIT_FILLS,
-        UPSERT_CORE_SIZE,
+        KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND,
+        OFFSET_OPACITY, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, PAINT_SOLID,
+        SECTION_BIT_FILLS, UPSERT_CORE_SIZE,
     };
 
     let mut buf = Vec::new();
@@ -284,7 +292,11 @@ pub fn grid_scene_delta_v2(cols: u32, rows: u32) -> Vec<u8> {
     for row in 0..rows {
         for col in 0..cols {
             // A fill-less rect draws nothing, so every cell carries one.
-            let rgba: u32 = if (row + col) % 2 == 0 { 0x3366_CCFF } else { 0xCC66_33FF };
+            let rgba: u32 = if (row + col) % 2 == 0 {
+                0x3366_CCFF
+            } else {
+                0xCC66_33FF
+            };
             let mut fills = Vec::new();
             fills.extend_from_slice(&1u16.to_le_bytes()); // count
             fills.push(1); // visible
@@ -300,10 +312,8 @@ pub fn grid_scene_delta_v2(cols: u32, rows: u32) -> Vec<u8> {
             core[OFFSET_KIND] = KIND_RECT;
             core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
             core[OFFSET_BLENDMODE] = BLEND_NORMAL;
-            core[OFFSET_X..OFFSET_X + 4]
-                .copy_from_slice(&(col as f32 * 50.0 + 4.0).to_le_bytes());
-            core[OFFSET_Y..OFFSET_Y + 4]
-                .copy_from_slice(&(row as f32 * 50.0 + 4.0).to_le_bytes());
+            core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&(col as f32 * 50.0 + 4.0).to_le_bytes());
+            core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&(row as f32 * 50.0 + 4.0).to_le_bytes());
             core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&40.0f32.to_le_bytes());
             core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&40.0f32.to_le_bytes());
             core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
@@ -344,7 +354,12 @@ pub fn draw_text_single(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         text: "The quick brown fox".to_string(),
         font_size: 24.0,
         font_weight: 400,
-        fills: vec![crate::scene::paint_data::Fill { visible: true, opacity: 1.0, blend_mode: crate::scene::paint_data::BlendMode::Normal, paint: crate::scene::paint_data::Paint::Solid { rgba: 0x000000FF } }],
+        fills: vec![crate::scene::paint_data::Fill {
+            visible: true,
+            opacity: 1.0,
+            blend_mode: crate::scene::paint_data::BlendMode::Normal,
+            paint: crate::scene::paint_data::Paint::Solid { rgba: 0x000000FF },
+        }],
         letter_spacing: 0.0,
         letter_spacing_unit: LetterSpacingUnit::default(),
         line_height: 0.0,
@@ -407,7 +422,12 @@ pub fn draw_text_marks(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         text: text.to_string(),
         font_size: 22.0,
         font_weight: weight,
-        fills: vec![crate::scene::paint_data::Fill { visible: true, opacity: 1.0, blend_mode: crate::scene::paint_data::BlendMode::Normal, paint: crate::scene::paint_data::Paint::Solid { rgba: color } }],
+        fills: vec![crate::scene::paint_data::Fill {
+            visible: true,
+            opacity: 1.0,
+            blend_mode: crate::scene::paint_data::BlendMode::Normal,
+            paint: crate::scene::paint_data::Paint::Solid { rgba: color },
+        }],
         letter_spacing,
         letter_spacing_unit: ls_unit,
         line_height: 0.0,
@@ -423,15 +443,55 @@ pub fn draw_text_marks(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 
     let spans = vec![
         // regular 400
-        span("Reg ", "inter-400-normal", 400, false, 0x000000FF, 0.0, LetterSpacingUnit::Px),
+        span(
+            "Reg ",
+            "inter-400-normal",
+            400,
+            false,
+            0x000000FF,
+            0.0,
+            LetterSpacingUnit::Px,
+        ),
         // bold 700 — proven heavier than 400 only if the wght axis applies.
-        span("Bold ", "inter-700-normal", 700, false, 0x000000FF, 0.0, LetterSpacingUnit::Px),
+        span(
+            "Bold ",
+            "inter-700-normal",
+            700,
+            false,
+            0x000000FF,
+            0.0,
+            LetterSpacingUnit::Px,
+        ),
         // synthetic italic (roman variable Inter → Skia skews it).
-        span("Ital ", "inter-400-italic", 400, true, 0x000000FF, 0.0, LetterSpacingUnit::Px),
+        span(
+            "Ital ",
+            "inter-400-italic",
+            400,
+            true,
+            0x000000FF,
+            0.0,
+            LetterSpacingUnit::Px,
+        ),
         // wide letter spacing (px).
-        span("Wide ", "inter-400-normal", 400, false, 0x000000FF, 6.0, LetterSpacingUnit::Px),
+        span(
+            "Wide ",
+            "inter-400-normal",
+            400,
+            false,
+            0x000000FF,
+            6.0,
+            LetterSpacingUnit::Px,
+        ),
         // colored run (red).
-        span("Red", "inter-400-normal", 400, false, 0xFF0000FF, 0.0, LetterSpacingUnit::Px),
+        span(
+            "Red",
+            "inter-400-normal",
+            400,
+            false,
+            0xFF0000FF,
+            0.0,
+            LetterSpacingUnit::Px,
+        ),
     ];
 
     let text = TextData {
@@ -479,7 +539,12 @@ pub fn draw_text_lineheight(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         text: text.to_string(),
         font_size: 16.0,
         font_weight: 400,
-        fills: vec![crate::scene::paint_data::Fill { visible: true, opacity: 1.0, blend_mode: crate::scene::paint_data::BlendMode::Normal, paint: crate::scene::paint_data::Paint::Solid { rgba: 0x000000FF } }],
+        fills: vec![crate::scene::paint_data::Fill {
+            visible: true,
+            opacity: 1.0,
+            blend_mode: crate::scene::paint_data::BlendMode::Normal,
+            paint: crate::scene::paint_data::Paint::Solid { rgba: 0x000000FF },
+        }],
         letter_spacing: 0.0,
         letter_spacing_unit: LetterSpacingUnit::Px,
         line_height,
@@ -535,7 +600,11 @@ pub fn draw_text_lineheight(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     let justified = TextData {
         paragraphs: vec![para(
             TextAlign::Justify,
-            span("justify stretches lines to both edges", 0.0, LineHeightUnit::Auto),
+            span(
+                "justify stretches lines to both edges",
+                0.0,
+                LineHeightUnit::Auto,
+            ),
         )],
         ..Default::default()
     };
@@ -586,7 +655,12 @@ pub fn draw_text_decoration(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         text: text.to_string(),
         font_size: 20.0,
         font_weight: 400,
-        fills: vec![crate::scene::paint_data::Fill { visible: true, opacity: 1.0, blend_mode: crate::scene::paint_data::BlendMode::Normal, paint: crate::scene::paint_data::Paint::Solid { rgba: 0x000000FF } }],
+        fills: vec![crate::scene::paint_data::Fill {
+            visible: true,
+            opacity: 1.0,
+            blend_mode: crate::scene::paint_data::BlendMode::Normal,
+            paint: crate::scene::paint_data::Paint::Solid { rgba: 0x000000FF },
+        }],
         letter_spacing: 0.0,
         letter_spacing_unit: LetterSpacingUnit::Px,
         line_height: 0.0,
@@ -613,15 +687,57 @@ pub fn draw_text_decoration(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     // Each variant in its own TextData so they stack with controlled gaps.
     let blocks = [
         para(span("Underline", TextDecoration::Underline, 0, 0, 0.0, 0.0)),
-        para(span("Strikethrough", TextDecoration::Strike, 0, 0, 0.0, 0.0)),
-        para(span("Under + strike", TextDecoration::UnderlineStrike, 0, 0, 0.0, 0.0)),
-        para(span("Wavy under", TextDecoration::Underline, 1, 0, 0.0, 0.0)),
-        para(span("Dotted under", TextDecoration::Underline, 2, 0, 0.0, 0.0)),
+        para(span(
+            "Strikethrough",
+            TextDecoration::Strike,
+            0,
+            0,
+            0.0,
+            0.0,
+        )),
+        para(span(
+            "Under + strike",
+            TextDecoration::UnderlineStrike,
+            0,
+            0,
+            0.0,
+            0.0,
+        )),
+        para(span(
+            "Wavy under",
+            TextDecoration::Underline,
+            1,
+            0,
+            0.0,
+            0.0,
+        )),
+        para(span(
+            "Dotted under",
+            TextDecoration::Underline,
+            2,
+            0,
+            0.0,
+            0.0,
+        )),
         // Red underline on black text (custom decoration color).
-        para(span("Red underline", TextDecoration::Underline, 0, 0xFF0000FF, 0.0, 0.0)),
+        para(span(
+            "Red underline",
+            TextDecoration::Underline,
+            0,
+            0xFF0000FF,
+            0.0,
+            0.0,
+        )),
         // D5: explicit offset pushes the self-painted underline well below the
         // baseline (thicker, too, so it's unmistakable in the golden).
-        para(span("Offset under", TextDecoration::Underline, 0, 0, 3.0, 7.0)),
+        para(span(
+            "Offset under",
+            TextDecoration::Underline,
+            0,
+            0,
+            3.0,
+            7.0,
+        )),
     ];
 
     let box_w = 240.0_f32;
@@ -671,7 +787,12 @@ pub fn draw_text_case(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         text: SRC.to_string(),
         font_size: 22.0,
         font_weight: 400,
-        fills: vec![crate::scene::paint_data::Fill { visible: true, opacity: 1.0, blend_mode: crate::scene::paint_data::BlendMode::Normal, paint: crate::scene::paint_data::Paint::Solid { rgba: 0x000000FF } }],
+        fills: vec![crate::scene::paint_data::Fill {
+            visible: true,
+            opacity: 1.0,
+            blend_mode: crate::scene::paint_data::BlendMode::Normal,
+            paint: crate::scene::paint_data::Paint::Solid { rgba: 0x000000FF },
+        }],
         letter_spacing: 0.0,
         letter_spacing_unit: LetterSpacingUnit::Px,
         line_height: 0.0,
@@ -751,7 +872,12 @@ pub fn draw_text_lists(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         text: text.to_string(),
         font_size: 15.0,
         font_weight: 400,
-        fills: vec![crate::scene::paint_data::Fill { visible: true, opacity: 1.0, blend_mode: crate::scene::paint_data::BlendMode::Normal, paint: crate::scene::paint_data::Paint::Solid { rgba: 0x000000FF } }],
+        fills: vec![crate::scene::paint_data::Fill {
+            visible: true,
+            opacity: 1.0,
+            blend_mode: crate::scene::paint_data::BlendMode::Normal,
+            paint: crate::scene::paint_data::Paint::Solid { rgba: 0x000000FF },
+        }],
         letter_spacing: 0.0,
         letter_spacing_unit: LetterSpacingUnit::Px,
         line_height: 0.0,
@@ -833,7 +959,12 @@ pub fn draw_text_valign(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         text: "Aligned".to_string(),
         font_size: 22.0,
         font_weight: 400,
-        fills: vec![crate::scene::paint_data::Fill { visible: true, opacity: 1.0, blend_mode: crate::scene::paint_data::BlendMode::Normal, paint: crate::scene::paint_data::Paint::Solid { rgba: 0x000000FF } }],
+        fills: vec![crate::scene::paint_data::Fill {
+            visible: true,
+            opacity: 1.0,
+            blend_mode: crate::scene::paint_data::BlendMode::Normal,
+            paint: crate::scene::paint_data::Paint::Solid { rgba: 0x000000FF },
+        }],
         letter_spacing: 0.0,
         letter_spacing_unit: LetterSpacingUnit::Px,
         line_height: 0.0,
@@ -932,7 +1063,12 @@ pub fn draw_text_truncate(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         text: long.to_string(),
         font_size: 18.0,
         font_weight: 400,
-        fills: vec![crate::scene::paint_data::Fill { visible: true, opacity: 1.0, blend_mode: crate::scene::paint_data::BlendMode::Normal, paint: crate::scene::paint_data::Paint::Solid { rgba: 0x000000FF } }],
+        fills: vec![crate::scene::paint_data::Fill {
+            visible: true,
+            opacity: 1.0,
+            blend_mode: crate::scene::paint_data::BlendMode::Normal,
+            paint: crate::scene::paint_data::Paint::Solid { rgba: 0x000000FF },
+        }],
         letter_spacing: 0.0,
         letter_spacing_unit: LetterSpacingUnit::Px,
         line_height: 0.0,
@@ -998,8 +1134,8 @@ pub fn draw_text_truncate(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 pub fn draw_text_stroke(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     use crate::render::text::{layout_text, paint_text, paint_text_shadows, TextStroke};
     use crate::scene::paint_data::{
-        BlendMode, Effect, EffectKind, LetterSpacingUnit, LineHeightUnit, ListStyle, StrokePosition,
-        TextAlign, TextCase, TextDecoration,
+        BlendMode, Effect, EffectKind, LetterSpacingUnit, LineHeightUnit, ListStyle,
+        StrokePosition, TextAlign, TextCase, TextDecoration,
     };
     use crate::text::doc::{TextData, TextParagraph, TextSpan};
     use crate::text::fonts::FontStore;
@@ -1015,7 +1151,12 @@ pub fn draw_text_stroke(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         font_size: 64.0,
         font_weight: 700,
         // Amber fill so the black stroke around the glyph edges is unmistakable.
-        fills: vec![crate::scene::paint_data::Fill { visible: true, opacity: 1.0, blend_mode: crate::scene::paint_data::BlendMode::Normal, paint: crate::scene::paint_data::Paint::Solid { rgba: 0xF5A623FF } }],
+        fills: vec![crate::scene::paint_data::Fill {
+            visible: true,
+            opacity: 1.0,
+            blend_mode: crate::scene::paint_data::BlendMode::Normal,
+            paint: crate::scene::paint_data::Paint::Solid { rgba: 0xF5A623FF },
+        }],
         letter_spacing: 0.0,
         letter_spacing_unit: LetterSpacingUnit::default(),
         line_height: 0.0,
@@ -1052,7 +1193,8 @@ pub fn draw_text_stroke(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     let cached = layout_text(&fonts, &text, 320.0, f32::MAX, 1, Some(stroke));
 
     // A node-level drop shadow on the text node — soft, offset down-right.
-    let shadow = Effect { program: None,
+    let shadow = Effect {
+        program: None,
         kind: EffectKind::DropShadow,
         blend_mode: BlendMode::Normal,
         visible: true,
@@ -1065,7 +1207,15 @@ pub fn draw_text_stroke(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     let x = 20.0_f32;
     let y = 40.0_f32;
     // Shadow first (under the glyphs), then the stroke + fill via paint_text.
-    paint_text_shadows(canvas, &cached, x, y, 0.0, std::slice::from_ref(&shadow), 1.0);
+    paint_text_shadows(
+        canvas,
+        &cached,
+        x,
+        y,
+        0.0,
+        std::slice::from_ref(&shadow),
+        1.0,
+    );
     paint_text(canvas, &cached, x, y, 0.0, 1.0);
 }
 
@@ -1097,7 +1247,12 @@ pub fn draw_text_stroke_positions(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
             text: "Stroke".to_string(),
             font_size: 52.0,
             font_weight: 700,
-            fills: vec![crate::scene::paint_data::Fill { visible: true, opacity: 1.0, blend_mode: crate::scene::paint_data::BlendMode::Normal, paint: crate::scene::paint_data::Paint::Solid { rgba: 0x000000FF } }],
+            fills: vec![crate::scene::paint_data::Fill {
+                visible: true,
+                opacity: 1.0,
+                blend_mode: crate::scene::paint_data::BlendMode::Normal,
+                paint: crate::scene::paint_data::Paint::Solid { rgba: 0x000000FF },
+            }],
             letter_spacing: 0.0,
             letter_spacing_unit: LetterSpacingUnit::default(),
             line_height: 0.0,
@@ -1201,7 +1356,12 @@ pub fn draw_text_fallback(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         text: "Hello Świat Привет".to_string(),
         font_size: 32.0,
         font_weight: 400,
-        fills: vec![crate::scene::paint_data::Fill { visible: true, opacity: 1.0, blend_mode: crate::scene::paint_data::BlendMode::Normal, paint: crate::scene::paint_data::Paint::Solid { rgba: 0x000000FF } }],
+        fills: vec![crate::scene::paint_data::Fill {
+            visible: true,
+            opacity: 1.0,
+            blend_mode: crate::scene::paint_data::BlendMode::Normal,
+            paint: crate::scene::paint_data::Paint::Solid { rgba: 0x000000FF },
+        }],
         letter_spacing: 0.0,
         letter_spacing_unit: LetterSpacingUnit::default(),
         line_height: 0.0,
@@ -1346,7 +1506,13 @@ pub fn draw_chrome_selection(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             handle_mask: 0xFF, // all 8 handles
         }],
         // Vertical snap line at world x = 30 → device x = 60, spanning the height.
-        snap_lines: vec![SnapLine { axis: 0, value: 30.0, from: 0.0, to: 1000.0, contacts: vec![] }],
+        snap_lines: vec![SnapLine {
+            axis: 0,
+            value: 30.0,
+            from: 0.0,
+            to: 1000.0,
+            contacts: vec![],
+        }],
         component_set_outlines: vec![],
         auto_layout_marks: vec![],
         scene_reveals: vec![],
@@ -1378,9 +1544,9 @@ pub fn draw_chrome_selection(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         remote_selections: vec![],
         pen_guides: vec![],
         layout_grids: vec![],
-        selection_color: 0x0D99FFFF, // chrome blue
-        component_selection_color: 0x9747FFFF,   // component purple
-        theme: 1,                    // dark
+        selection_color: 0x0D99FFFF,           // chrome blue
+        component_selection_color: 0x9747FFFF, // component purple
+        theme: 1,                              // dark
     };
 
     paint_chrome(canvas, &chrome, &viewport, &fonts, true);
@@ -1418,9 +1584,27 @@ pub fn draw_chrome_snap_guides(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         // Two vertical guides (an edge at x=30 → device 60, a center at x=96 →
         // device 192) and one horizontal guide (an edge at y=70 → device 140).
         snap_lines: vec![
-            SnapLine { axis: 0, value: 30.0, from: 0.0, to: 1000.0, contacts: vec![] },
-            SnapLine { axis: 0, value: 96.0, from: 0.0, to: 1000.0, contacts: vec![] },
-            SnapLine { axis: 1, value: 70.0, from: 0.0, to: 1000.0, contacts: vec![] },
+            SnapLine {
+                axis: 0,
+                value: 30.0,
+                from: 0.0,
+                to: 1000.0,
+                contacts: vec![],
+            },
+            SnapLine {
+                axis: 0,
+                value: 96.0,
+                from: 0.0,
+                to: 1000.0,
+                contacts: vec![],
+            },
+            SnapLine {
+                axis: 1,
+                value: 70.0,
+                from: 0.0,
+                to: 1000.0,
+                contacts: vec![],
+            },
         ],
         marquee: None,
         hover: vec![],
@@ -1485,9 +1669,30 @@ pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
     // size badge hangs 8 CSS px BELOW it and is another ~16 tall, so a taller
     // selection would push the pill's rounded bottom off a 256² golden and
     // leave the unrotated badge only half pinned.
-    let box_a = ChromeBox { x: 10.0, y: 10.0, w: 60.0, h: 40.0, rotation: 0.0, skew: 0.0 };
-    let box_b = ChromeBox { x: 90.0, y: 66.0, w: 50.0, h: 30.0, rotation: 0.0, skew: 0.0 };
-    let combined = ChromeBox { x: 10.0, y: 10.0, w: 130.0, h: 86.0, rotation: 0.0, skew: 0.0 };
+    let box_a = ChromeBox {
+        x: 10.0,
+        y: 10.0,
+        w: 60.0,
+        h: 40.0,
+        rotation: 0.0,
+        skew: 0.0,
+    };
+    let box_b = ChromeBox {
+        x: 90.0,
+        y: 66.0,
+        w: 50.0,
+        h: 30.0,
+        rotation: 0.0,
+        skew: 0.0,
+    };
+    let combined = ChromeBox {
+        x: 10.0,
+        y: 10.0,
+        w: 130.0,
+        h: 86.0,
+        rotation: 0.0,
+        skew: 0.0,
+    };
 
     let secondary = |bbox: ChromeBox, uses_component_accent: bool| ChromeSelection {
         contour: Vec::new(),
@@ -1505,7 +1710,14 @@ pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
             // Drop-target frame (drawn first, behind): big dashed rect.
             ChromeSelection {
                 contour: Vec::new(),
-                bbox: ChromeBox { x: 4.0, y: 4.0, w: 122.0, h: 60.0, rotation: 0.0, skew: 0.0 },
+                bbox: ChromeBox {
+                    x: 4.0,
+                    y: 4.0,
+                    w: 122.0,
+                    h: 60.0,
+                    rotation: 0.0,
+                    skew: 0.0,
+                },
                 uses_component_accent: false,
                 is_primary: false,
                 show_handles: false,
@@ -1528,7 +1740,14 @@ pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
             // A rotated COMPONENT node: purple box + purple handles.
             ChromeSelection {
                 contour: Vec::new(),
-                bbox: ChromeBox { x: 60.0, y: 74.0, w: 44.0, h: 28.0, rotation: 0.52, skew: 0.0 },
+                bbox: ChromeBox {
+                    x: 60.0,
+                    y: 74.0,
+                    w: 44.0,
+                    h: 28.0,
+                    rotation: 0.52,
+                    skew: 0.0,
+                },
                 uses_component_accent: true,
                 is_primary: true,
                 show_handles: true,
@@ -1561,9 +1780,9 @@ pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
         remote_selections: vec![],
         pen_guides: vec![],
         layout_grids: vec![],
-        selection_color: 0x0D99FFFF, // chrome blue
-        component_selection_color: 0x9747FFFF,   // component purple
-        theme: 1,                    // dark
+        selection_color: 0x0D99FFFF,           // chrome blue
+        component_selection_color: 0x9747FFFF, // component purple
+        theme: 1,                              // dark
     };
 
     paint_chrome(canvas, &chrome, &viewport, &fonts, true);
@@ -1617,9 +1836,9 @@ pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         auto_layout_marks: vec![],
         scene_reveals: vec![],
         frame_growth: Default::default(),
-        selection_color: 0x0D99FFFF, // chrome blue
-        component_selection_color: 0x9747FFFF,   // component purple
-        theme: 1,                    // dark
+        selection_color: 0x0D99FFFF,           // chrome blue
+        component_selection_color: 0x9747FFFF, // component purple
+        theme: 1,                              // dark
     };
     paint_chrome(canvas, &upright, &viewport, &fonts, true);
 
@@ -1679,7 +1898,14 @@ pub fn draw_chrome_corner_radius(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     let upright = ChromeState {
         animations: vec![],
         corner_handles: vec![ChromeCornerHandles {
-            bbox: ChromeBox { x: 16.0, y: 16.0, w: 80.0, h: 56.0, rotation: 0.0, skew: 0.0 },
+            bbox: ChromeBox {
+                x: 16.0,
+                y: 16.0,
+                w: 80.0,
+                h: 56.0,
+                rotation: 0.0,
+                skew: 0.0,
+            },
             radii: [20.0, 20.0, 20.0, 20.0],
         }],
         selection_color: 0x0D99FFFF, // chrome blue
@@ -1694,7 +1920,14 @@ pub fn draw_chrome_corner_radius(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     let rotated = ChromeState {
         animations: vec![],
         corner_handles: vec![ChromeCornerHandles {
-            bbox: ChromeBox { x: 56.0, y: 86.0, w: 72.0, h: 48.0, rotation: 0.42, skew: 0.0 },
+            bbox: ChromeBox {
+                x: 56.0,
+                y: 86.0,
+                w: 72.0,
+                h: 48.0,
+                rotation: 0.42,
+                skew: 0.0,
+            },
             radii: [0.0, 12.0, 24.0, 18.0],
         }],
         selection_color: 0x0D99FFFF,
@@ -1741,9 +1974,27 @@ pub fn draw_chrome_layout_grids(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     let chrome = ChromeState {
         animations: vec![],
         layout_grids: vec![
-            ChromeLayoutGrid { x: 24.0, y: 16.0, w: 24.0, h: 80.0, color: GRID_RED },
-            ChromeLayoutGrid { x: 72.0, y: 16.0, w: 24.0, h: 80.0, color: GRID_RED },
-            ChromeLayoutGrid { x: 24.0, y: 108.0, w: 72.0, h: 16.0, color: GRID_RED },
+            ChromeLayoutGrid {
+                x: 24.0,
+                y: 16.0,
+                w: 24.0,
+                h: 80.0,
+                color: GRID_RED,
+            },
+            ChromeLayoutGrid {
+                x: 72.0,
+                y: 16.0,
+                w: 24.0,
+                h: 80.0,
+                color: GRID_RED,
+            },
+            ChromeLayoutGrid {
+                x: 24.0,
+                y: 108.0,
+                w: 72.0,
+                h: 16.0,
+                color: GRID_RED,
+            },
         ],
         selection_color: 0x0D99FFFF,
         component_selection_color: 0x9747FFFF,
@@ -1917,9 +2168,9 @@ pub fn draw_chrome_labels(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
                 "Rotated",
             ),
         ],
-        selection_color: 0x0D99FFFF, // chrome blue
-        component_selection_color: 0x9747FFFF,   // component purple
-        theme: 0,                    // light
+        selection_color: 0x0D99FFFF,           // chrome blue
+        component_selection_color: 0x9747FFFF, // component purple
+        theme: 0,                              // light
         ..ChromeState::default()
     };
 
@@ -2108,7 +2359,14 @@ pub fn draw_chrome_measure(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 
     // The dragged box (drawn as a blue selection outline for context) at (44,50)
     // 50×40 → left=44 right=94 top=50 bottom=90.
-    let dragged = ChromeBox { x: 44.0, y: 50.0, w: 50.0, h: 40.0, rotation: 0.0, skew: 0.0 };
+    let dragged = ChromeBox {
+        x: 44.0,
+        y: 50.0,
+        w: 50.0,
+        h: 40.0,
+        rotation: 0.0,
+        skew: 0.0,
+    };
 
     // The distance NUMBER: the segment's midpoint IS its anchor, so the number
     // sits just above its own line. Measure red, straight alpha.
@@ -2195,7 +2453,14 @@ pub fn draw_chrome_equal_spacing(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     };
 
     // Dragged box left=70 right=110 (40 wide), top=50 bottom=90, at y-center=70.
-    let dragged = ChromeBox { x: 70.0, y: 50.0, w: 40.0, h: 40.0, rotation: 0.0, skew: 0.0 };
+    let dragged = ChromeBox {
+        x: 70.0,
+        y: 50.0,
+        w: 40.0,
+        h: 40.0,
+        rotation: 0.0,
+        skew: 0.0,
+    };
     // Left neighbor right edge = 40 → left gap 30. Right neighbor left edge = 140 →
     // right gap 30. Gaps equal → both matched. Equal-spacing numbers are MAGENTA
     // (0xRRGGBBAA = 0xFF00FFFF) so the markers read as one set vs plain red measures.
@@ -2270,9 +2535,23 @@ pub fn draw_chrome_alt_measure(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     };
 
     // Selected box left=20 right=60 top=20 bottom=60 (center 40,40).
-    let selected = ChromeBox { x: 20.0, y: 20.0, w: 40.0, h: 40.0, rotation: 0.0, skew: 0.0 };
+    let selected = ChromeBox {
+        x: 20.0,
+        y: 20.0,
+        w: 40.0,
+        h: 40.0,
+        rotation: 0.0,
+        skew: 0.0,
+    };
     // Hovered box left=100 right=140 top=110 bottom=150 (right + below).
-    let hovered = ChromeBox { x: 100.0, y: 110.0, w: 40.0, h: 40.0, rotation: 0.0, skew: 0.0 };
+    let hovered = ChromeBox {
+        x: 100.0,
+        y: 110.0,
+        w: 40.0,
+        h: 40.0,
+        rotation: 0.0,
+        skew: 0.0,
+    };
     // H gap = 100 - 60 = 40 at selected center-y = 40. V gap = 110 - 60 = 50 at
     // selected center-x = 40.
 
@@ -2290,7 +2569,10 @@ pub fn draw_chrome_alt_measure(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 
     let chrome = ChromeState {
         animations: vec![],
-        selection: vec![outline(selected.clone(), true), outline(hovered.clone(), false)],
+        selection: vec![
+            outline(selected.clone(), true),
+            outline(hovered.clone(), false),
+        ],
         measure_lines: vec![
             // H dimension line: selected.right(60) → hovered.left(100) at y=40.
             ChromeMeasureLine {
@@ -2364,18 +2646,42 @@ pub fn draw_chrome_cursors(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         animations: vec![],
         remote_selections: vec![
             ChromeRemoteSelection {
-                bbox: ChromeBox { x: 16.0, y: 16.0, w: 64.0, h: 40.0, rotation: 0.0, skew: 0.0 },
+                bbox: ChromeBox {
+                    x: 16.0,
+                    y: 16.0,
+                    w: 64.0,
+                    h: 40.0,
+                    rotation: 0.0,
+                    skew: 0.0,
+                },
                 color: ann,
             },
             ChromeRemoteSelection {
-                bbox: ChromeBox { x: 70.0, y: 80.0, w: 50.0, h: 34.0, rotation: 0.42, skew: 0.0 },
+                bbox: ChromeBox {
+                    x: 70.0,
+                    y: 80.0,
+                    w: 50.0,
+                    h: 34.0,
+                    rotation: 0.42,
+                    skew: 0.0,
+                },
                 color: bob,
             },
         ],
         cursors: vec![
             // Eased positions near each peer's selection box.
-            ChromeCursor { x: 24.0, y: 60.0, color: ann, name: "Ann".to_string() },
-            ChromeCursor { x: 92.0, y: 100.0, color: bob, name: "Bob".to_string() },
+            ChromeCursor {
+                x: 24.0,
+                y: 60.0,
+                color: ann,
+                name: "Ann".to_string(),
+            },
+            ChromeCursor {
+                x: 92.0,
+                y: 100.0,
+                color: bob,
+                name: "Bob".to_string(),
+            },
         ],
         selection_color: 0x0D99FFFF,
         component_selection_color: 0x9747FFFF,
@@ -2576,9 +2882,9 @@ pub fn draw_program_fill_solid(canvas: &skia_safe::Canvas, w: f32, h: f32) {
 /// panel stays a hard edge. GPU-agnostic (any Skia canvas), so the same
 /// reference runs on Metal + raster.
 pub fn draw_background_blur(canvas: &skia_safe::Canvas, w: f32, h: f32) {
+    use crate::render::instances::EmptyInstanceProvider;
     use crate::render::paint::paint_export_roots;
     use crate::render::{EmptyImageProvider, EmptyTextLayoutProvider};
-    use crate::render::instances::EmptyInstanceProvider;
     use crate::scene::modifiers::Modifiers;
     use crate::scene::paint_data::{BlendMode, Effect, EffectKind, Fill, Paint as PaintData};
     use crate::scene::shape::{Kind, Shape};
@@ -2614,7 +2920,8 @@ pub fn draw_background_blur(canvas: &skia_safe::Canvas, w: f32, h: f32) {
     let mut panel = solid(3, w * 0.2, h * 0.25, w * 0.6, h * 0.5, 0xFFFFFFFF);
     panel.corner_radius = [w * 0.06; 4];
     panel.fills[0].opacity = 0.35; // translucent — required for the frost to show
-    panel.effects = vec![Effect { program: None,
+    panel.effects = vec![Effect {
+        program: None,
         kind: EffectKind::BackgroundBlur,
         blend_mode: BlendMode::Normal,
         visible: true,
@@ -2726,8 +3033,14 @@ fn draw_gradient_with_transform(canvas: &skia_safe::Canvas, w: f32, h: f32, tran
     canvas.clear(Color::WHITE);
     let data = PaintData::Linear {
         stops: vec![
-            GradientStop { position: 0.0, rgba: 0xFF0000FF }, // red
-            GradientStop { position: 1.0, rgba: 0x0000FFFF }, // blue
+            GradientStop {
+                position: 0.0,
+                rgba: 0xFF0000FF,
+            }, // red
+            GradientStop {
+                position: 1.0,
+                rgba: 0x0000FFFF,
+            }, // blue
         ],
         angle: 0.0, // base is left→right; the transform re-orients it
         transform: Some(transform),
@@ -2761,9 +3074,18 @@ pub fn draw_gradient_radial(canvas: &skia_safe::Canvas, w: f32, h: f32) {
     canvas.clear(Color::WHITE);
     let data = PaintData::Radial {
         stops: vec![
-            GradientStop { position: 0.0, rgba: 0xFFFF00FF }, // yellow core
-            GradientStop { position: 0.55, rgba: 0xFF0000FF }, // red mid-stop
-            GradientStop { position: 1.0, rgba: 0x0000FFFF }, // blue rim
+            GradientStop {
+                position: 0.0,
+                rgba: 0xFFFF00FF,
+            }, // yellow core
+            GradientStop {
+                position: 0.55,
+                rgba: 0xFF0000FF,
+            }, // red mid-stop
+            GradientStop {
+                position: 1.0,
+                rgba: 0x0000FFFF,
+            }, // blue rim
         ],
         center: (0.35, 0.45),
         radius: (0.6, 0.35),

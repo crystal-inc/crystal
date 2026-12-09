@@ -113,7 +113,8 @@ impl ProgramUsers {
     /// Users of matching definitions, including override-only users. Time and
     /// pointer dependencies belong to a definition, so classify it once.
     pub fn nodes_using(&self, mut accepts: impl FnMut(u32) -> bool) -> HashSet<u32> {
-        self.by_program.iter()
+        self.by_program
+            .iter()
             .filter(|(wire, _)| accepts(**wire))
             .flat_map(|(_, users)| users.iter().copied())
             .collect()
@@ -241,7 +242,10 @@ mod tests {
         assert_eq!(users.users_of(5), vec![4]);
         assert_eq!(users.users_of(6), vec![4]);
         let mut definitions = Vec::new();
-        let live = users.nodes_using(|id| { definitions.push(id); true });
+        let live = users.nodes_using(|id| {
+            definitions.push(id);
+            true
+        });
         definitions.sort_unstable();
         assert_eq!(definitions, vec![5, 6]);
         assert_eq!(live, HashSet::from([4]));

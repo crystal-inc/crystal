@@ -37,7 +37,12 @@ fn probe_text(alias: &str) -> TextData {
                 text: PROBE.to_string(),
                 font_size: 96.0,
                 font_weight: 400,
-                fills: vec![render_core::scene::paint_data::Fill { visible: true, opacity: 1., blend_mode: render_core::scene::paint_data::BlendMode::Normal, paint: render_core::scene::paint_data::Paint::Solid { rgba: 0x000000FF } }],
+                fills: vec![render_core::scene::paint_data::Fill {
+                    visible: true,
+                    opacity: 1.,
+                    blend_mode: render_core::scene::paint_data::BlendMode::Normal,
+                    paint: render_core::scene::paint_data::Paint::Solid { rgba: 0x000000FF },
+                }],
                 letter_spacing: 0.0,
                 letter_spacing_unit: LetterSpacingUnit::default(),
                 line_height: 0.0,
@@ -69,7 +74,12 @@ fn raster(fonts: &FontStore, alias: &str) -> Result<RasterResult, String> {
     );
     paint_text(surface.canvas(), &layout, 12.0, 12.0, 0.0, 1.0);
 
-    let info = ImageInfo::new((WIDTH, HEIGHT), ColorType::RGBA8888, skia_safe::AlphaType::Premul, None);
+    let info = ImageInfo::new(
+        (WIDTH, HEIGHT),
+        ColorType::RGBA8888,
+        skia_safe::AlphaType::Premul,
+        None,
+    );
     let mut pixels = vec![0u8; (WIDTH * HEIGHT * 4) as usize];
     if !surface.read_pixels(&info, &mut pixels, (WIDTH * 4) as usize, (0, 0)) {
         return Err("failed to read oracle raster".to_string());
@@ -157,13 +167,16 @@ mod tests {
 
     #[test]
     fn pinned_fixture_decodes_covers_every_probe_glyph_and_paints_ink() {
-        let bytes = include_bytes!("../../../testing/e2e/fixtures/fonts/lobster-latin-400-normal.ttf");
+        let bytes =
+            include_bytes!("../../../testing/e2e/fixtures/fonts/lobster-latin-400-normal.ttf");
         let (fonts, glyphs) = target_oracle(bytes).expect("valid fixture");
         assert!(glyphs.iter().all(|glyph| *glyph > 0));
-        assert!(raster(&fonts, "e2e-lobster-400-normal")
-            .expect("painted fixture")
-            .ink_pixels
-            > 100);
+        assert!(
+            raster(&fonts, "e2e-lobster-400-normal")
+                .expect("painted fixture")
+                .ink_pixels
+                > 100
+        );
     }
 
     #[test]

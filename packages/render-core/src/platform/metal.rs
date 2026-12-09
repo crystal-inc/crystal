@@ -41,6 +41,19 @@ pub struct MetalContext {
     pub skia: gpu::DirectContext,
 }
 
+/// The canvas budget for the system-default Metal device
+/// (`VramBudget::for_device` over its `recommendedMaxWorkingSetSize`), or the
+/// fixed desktop budget when there is no device.
+#[cfg(target_os = "macos")]
+pub fn device_budget() -> crate::budget::VramBudget {
+    match MTLCreateSystemDefaultDevice() {
+        Some(device) => {
+            crate::budget::VramBudget::for_device(device.recommendedMaxWorkingSetSize())
+        }
+        None => crate::budget::VramBudget::desktop(),
+    }
+}
+
 /// Create the system-default Metal device + command queue and wrap them into a
 /// Skia `DirectContext`. Returns `None` when no Metal device is available (a
 /// headless CI box) so callers keep their skip-gracefully behavior.
@@ -57,7 +70,10 @@ pub fn make_context() -> Option<MetalContext> {
             Retained::as_ptr(&queue) as mtl::Handle,
         )
     };
-    let skia = gpu::direct_contexts::make_metal(&backend, None)?;
+    let skia = gpu::direct_contexts::make_metal(
+        &backend,
+        Some(&crate::render::images::canvas_context_options()),
+    )?;
     Some(MetalContext {
         device,
         queue,
@@ -193,8 +209,10 @@ pub fn layer_screen_surface(
 
 /// The Metal texture behind a Ganesh surface, retained for a command buffer.
 fn surface_texture(surface: &mut Surface) -> Option<Retained<ProtocolObject<dyn MTLTexture>>> {
-    let backend =
-        gpu::surfaces::get_backend_texture(surface, skia_safe::surface::BackendHandleAccess::FlushRead)?;
+    let backend = gpu::surfaces::get_backend_texture(
+        surface,
+        skia_safe::surface::BackendHandleAccess::FlushRead,
+    )?;
     let handle = backend.metal_texture_info()?.texture();
     // SAFETY: Ganesh's Metal backend stores an `id<MTLTexture>` here; retaining it
     // keeps it alive past `backend` until the copy's command buffer is committed.
@@ -648,7 +666,11 @@ impl LayerTarget {
     /// builder: one device for layer, Skia and present queue; a device-size
     /// screen in the swapchain format; a resize that keeps `drawableSize` in
     /// lockstep with the rebuilt screen.
-    pub fn build(send_layer: SendLayer, width: i32, height: i32) -> Option<crate::native_api::BuiltTarget> {
+    pub fn build(
+        send_layer: SendLayer,
+        width: i32,
+        height: i32,
+    ) -> Option<crate::native_api::BuiltTarget> {
         let metal = make_context()?;
         // SAFETY: the caller runs this inside the render-thread builder, the role
         // `send_layer` was created for; it is used only for device/drawables.
@@ -718,10 +740,7 @@ impl LayerTarget {
         (target.width() == source.width()
             && target.height() == source.height()
             && target.pixelFormat() == source.pixelFormat())
-        .then_some(PendingCopy {
-            source,
-            drawable,
-        })
+        .then_some(PendingCopy { source, drawable })
     }
 
     #[cfg(target_os = "macos")]
@@ -733,7 +752,9 @@ impl LayerTarget {
         self.sync_drawable_size(state);
         #[cfg(debug_assertions)]
         self.debug_assert_device_parity();
-        self.camera.as_mut()?.prepare_scene(&self.queue, &source, state)
+        self.camera
+            .as_mut()?
+            .prepare_scene(&self.queue, &source, state)
     }
 }
 
@@ -756,11 +777,16 @@ impl crate::native_api::FrameTarget for LayerTarget {
 
     #[cfg(target_os = "macos")]
     fn camera_presentation(&self) -> Option<std::sync::Arc<crate::native_api::CameraPresentation>> {
-        self.camera.as_ref().map(camera_presentation::CameraPresenter::camera)
+        self.camera
+            .as_ref()
+            .map(camera_presentation::CameraPresenter::camera)
     }
 
     #[cfg(target_os = "macos")]
-    fn set_camera_presentation_observer(&mut self, observer: crate::native_api::CameraDisplayObserver) {
+    fn set_camera_presentation_observer(
+        &mut self,
+        observer: crate::native_api::CameraDisplayObserver,
+    ) {
         if let Some(camera) = &self.camera {
             camera.set_observer(observer);
         }
@@ -801,7 +827,11 @@ impl crate::native_api::FrameTarget for LayerTarget {
         _state: &mut crate::render::RenderState,
     ) -> bool {
         #[cfg(target_os = "macos")]
-        if self.camera.as_mut().is_some_and(|camera| !camera.begin_frame()) {
+        if self
+            .camera
+            .as_mut()
+            .is_some_and(|camera| !camera.begin_frame())
+        {
             return false;
         }
         // Nothing waits here: the screen is persistent and current.
@@ -936,7 +966,10 @@ mod tests {
             },
         );
         crate::testing::configure_test_background(&mut state);
-        assert_eq!(state.apply_deltas(&crate::testing::tiny_scene_delta_v2().0), 0);
+        assert_eq!(
+            state.apply_deltas(&crate::testing::tiny_scene_delta_v2().0),
+            0
+        );
         state
     }
 

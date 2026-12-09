@@ -232,7 +232,12 @@ pub(super) fn build_paint_paragraph(
     paragraph
 }
 
-pub(super) fn build_list_marker(fonts: &FontStore, text: &str, size: f32, paint: &skia_safe::Paint) -> Paragraph {
+pub(super) fn build_list_marker(
+    fonts: &FontStore,
+    text: &str,
+    size: f32,
+    paint: &skia_safe::Paint,
+) -> Paragraph {
     let mut pstyle = ParagraphStyle::new();
     pstyle.set_text_align(skia_safe::textlayout::TextAlign::Left);
     let mut builder = ParagraphBuilder::new(&pstyle, fonts.collection().clone());

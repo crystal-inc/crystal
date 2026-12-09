@@ -109,7 +109,11 @@ fn retained_reveals_match_the_ordered_walk_as_the_animated_scope_changes() {
         let info = ImageInfo::new((192, 192), ColorType::RGBA8888, AlphaType::Premul, None);
         let mut surface = surfaces::raster(&info, None, None).unwrap();
         surface.canvas().clear(Color::WHITE);
-        let painter = if reuse_plan { paint_viewport } else { paint_viewport_oracle };
+        let painter = if reuse_plan {
+            paint_viewport
+        } else {
+            paint_viewport_oracle
+        };
         painter(
             surface.canvas(),
             &pool,
@@ -131,24 +135,43 @@ fn retained_reveals_match_the_ordered_walk_as_the_animated_scope_changes() {
     for (id, clip, opacity) in [(2, 0.4, 1.), (2, 0.8, 0.37), (3, 1., 0.), (4, 1., 0.65)] {
         let reveals = [ChromeSceneReveal { id, clip, opacity }];
         assert!(
-            pixels(&plan, &viewport, &reveals, true)
-                == pixels(&plan, &viewport, &reveals, false),
+            pixels(&plan, &viewport, &reveals, true) == pixels(&plan, &viewport, &reveals, false),
             "reveal on {id}"
         );
     }
     assert_eq!(plan.retained_builds_for_test(), 1);
     assert!(plan.retained_bytes_for_test() > 0);
 
-    let moved = Viewport { tx: 3.75, ty: -8.25, ..viewport };
+    let moved = Viewport {
+        tx: 3.75,
+        ty: -8.25,
+        ..viewport
+    };
     let reveal = [
-        ChromeSceneReveal { id: 2, clip: 0., opacity: 0.7 },
-        ChromeSceneReveal { id: 3, clip: 0.7, opacity: 0.6 },
-        ChromeSceneReveal { id: 4, clip: 1., opacity: 0. },
+        ChromeSceneReveal {
+            id: 2,
+            clip: 0.,
+            opacity: 0.7,
+        },
+        ChromeSceneReveal {
+            id: 3,
+            clip: 0.7,
+            opacity: 0.6,
+        },
+        ChromeSceneReveal {
+            id: 4,
+            clip: 1.,
+            opacity: 0.,
+        },
     ];
     assert!(pixels(&plan, &moved, &reveal, true) == pixels(&plan, &moved, &reveal, false));
     assert_eq!(plan.retained_builds_for_test(), 1);
 
-    let zoomed = Viewport { scale: 0.61, dpr: 2., ..moved };
+    let zoomed = Viewport {
+        scale: 0.61,
+        dpr: 2.,
+        ..moved
+    };
     assert!(pixels(&plan, &zoomed, &reveal, true) == pixels(&plan, &zoomed, &reveal, false));
     assert_eq!(plan.retained_builds_for_test(), 2);
 
@@ -271,7 +294,8 @@ fn retained_program_keeps_live_effects_and_unclipped_overflow_children() {
         let mut node = rect(2, 0, 36.375, 38.625, 83., 62., 0xeeaa7770);
         node.rotation = 13.;
         node.skew = -7.;
-        node.effects = vec![Effect { program: None,
+        node.effects = vec![Effect {
+            program: None,
             kind,
             visible: true,
             blend_mode: BlendMode::Normal,
@@ -514,14 +538,28 @@ fn retained_program_records_new_text_layouts_without_rebuilding_the_plan() {
             "refresh during held drag",
         );
         let bytes = plan.retained_bytes_for_test();
-        assert!(bytes > 0 && bytes <= ready_bytes, "refresh {turn} lost the plan: {bytes} bytes");
+        assert!(
+            bytes > 0 && bytes <= ready_bytes,
+            "refresh {turn} lost the plan: {bytes} bytes"
+        );
         if turn % 2 == 1 {
             assert_eq!(bytes, ready_bytes);
         }
     }
-    assert!(ready_bytes > pending_bytes, "the laid-out paragraph has a larger recording");
+    assert!(
+        ready_bytes > pending_bytes,
+        "the laid-out paragraph has a larger recording"
+    );
     plan.retained_limit_for_test(pending_bytes);
-    pixels_with(&pool, &mods, &vp, &plan, false, &EmptyImageProvider, &pending);
+    pixels_with(
+        &pool,
+        &mods,
+        &vp,
+        &plan,
+        false,
+        &EmptyImageProvider,
+        &pending,
+    );
     assert_eq!(plan.retained_bytes_for_test(), pending_bytes);
     plan.invalidate_bodies([3]);
     equal_pixels(
@@ -555,10 +593,22 @@ fn an_adopting_plan_records_again_what_its_predecessor_was_told_is_stale() {
     node.text = Some(doc.clone());
     pool.upsert(node);
     let plan = ViewportPaintPlan::new(&[1, 2, 3].into_iter().collect(), &pool);
-    let vp = Viewport { surface_w: 192., surface_h: 192., ..Default::default() };
+    let vp = Viewport {
+        surface_w: 192.,
+        surface_h: 192.,
+        ..Default::default()
+    };
     let mut mods = Modifiers::new();
     mods.set_translation_group(&[2], 3., 2.);
-    pixels_with(&pool, &mods, &vp, &plan, false, &EmptyImageProvider, &Text(None));
+    pixels_with(
+        &pool,
+        &mods,
+        &vp,
+        &plan,
+        false,
+        &EmptyImageProvider,
+        &Text(None),
+    );
     // The layout arrives in the frame that also rebuilds the plan.
     plan.invalidate_bodies([3]);
     let mut next = ViewportPaintPlan::new(&[2, 3].into_iter().collect(), &pool);

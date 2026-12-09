@@ -36,10 +36,10 @@ mod frame;
 pub mod geometry;
 pub mod images;
 pub mod instances;
-pub(crate) mod subtree_paint_bounds;
 pub mod lod;
 pub mod paint;
 pub mod paints;
+pub(crate) mod subtree_paint_bounds;
 // Idle pipeline warm-up: a private probe scene rendered on its own context
 // while the canvas is idle, so first-use GPU pipeline compiles happen there.
 pub mod pipeline_warmup;
@@ -72,15 +72,14 @@ pub use background::{
 pub use chrome::paint_chrome;
 pub use engine::{
     ExportOutcome, ExportRequestId, ExportStatus, NodeExportRequest, RasterExportStatus,
-    RegionExportRequest, RenderState, MAX_IMAGE_UPLOADS_PER_FRAME, MAX_SNAPSHOT_BAKES_PER_FRAME,
-    MAX_TEXT_LAYOUTS_PER_FRAME, MAX_TILE_BAKES_PER_FRAME,
+    RegionExportRequest, RenderState, MAX_IMAGE_UPLOADS_PER_FRAME,
+    MAX_IMAGE_UPLOAD_BYTES_PER_FRAME, MAX_SNAPSHOT_BAKES_PER_FRAME, MAX_TEXT_LAYOUTS_PER_FRAME,
+    MAX_TILE_BAKES_PER_FRAME,
 };
 pub use eviction::{EvictPool, EvictionReport, WarmSet};
 pub use frame::{run_frame, run_frame_admitted, run_reindex, Clock, FrameType, InstantClock};
 pub use images::{draw_image, EmptyImageProvider, ImageProvider};
-pub use instances::{
-    draw_instance, snapshot_factor, EmptyInstanceProvider, InstanceProvider,
-};
+pub use instances::{draw_instance, snapshot_factor, EmptyInstanceProvider, InstanceProvider};
 pub use lod::{lod_flags_for, next_lod_flags, path_simplify_threshold, LodFlags};
 pub use paint::{paint_tile, snapshot_variant, OverrideContext};
 pub use paints::{apply_user_blend, skia_blend, skia_paint};

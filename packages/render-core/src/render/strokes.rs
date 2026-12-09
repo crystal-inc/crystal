@@ -61,7 +61,7 @@ use crate::render::geometry::{
 use crate::render::lod::EdgeAntiAlias;
 use crate::render::paints::{apply_user_blend, skia_paint};
 use crate::scene::modifiers::EffectiveLocal;
-use crate::scene::paint_data::{EndpointKind, BlendMode, PointsData, StrokeCap, StrokePosition};
+use crate::scene::paint_data::{BlendMode, EndpointKind, PointsData, StrokeCap, StrokePosition};
 use crate::scene::shape::{Kind, Shape};
 
 /// Map our wire `StrokeCap` to Skia's `PaintCap`.
@@ -94,7 +94,15 @@ pub fn draw_shape_strokes(
     flatten_gradients: bool,
     edges: EdgeAntiAlias,
 ) {
-    draw_shape_strokes_dashed(canvas, shape, eff, world_opacity, flatten_gradients, edges, None);
+    draw_shape_strokes_dashed(
+        canvas,
+        shape,
+        eff,
+        world_opacity,
+        flatten_gradients,
+        edges,
+        None,
+    );
 }
 
 /// `draw_shape_strokes` with an optional dash pattern applied to EVERY stroke
@@ -124,18 +132,16 @@ pub fn draw_shape_strokes_dashed(
     // ENDPOINT_NONE for lines, so this fires for arrows with heads only.
     let heads = shape.points.as_ref().filter(|p| {
         p.points.len() >= 2
-            && (p.start_endpoint != EndpointKind::None
-                || p.end_endpoint != EndpointKind::None)
+            && (p.start_endpoint != EndpointKind::None || p.end_endpoint != EndpointKind::None)
     });
 
-    for stroke in shape
-        .strokes
-        .iter()
-        .filter(|s| s.visible && s.width > 0.0)
-    {
+    for stroke in shape.strokes.iter().filter(|s| s.visible && s.width > 0.0) {
         // A program paint is a fill-only concept: a stroke with one draws
         // nothing (the wire carries it; the renderer refuses it here).
-        if matches!(stroke.paint, crate::scene::paint_data::Paint::Program { .. }) {
+        if matches!(
+            stroke.paint,
+            crate::scene::paint_data::Paint::Program { .. }
+        ) {
             continue;
         }
         // PAINT BREAKDOWN: one stroke pass drawn.
@@ -145,9 +151,19 @@ pub fn draw_shape_strokes_dashed(
         // rides a custom blender, not a `SkBlendMode` — is honored on every
         // route: per-side fill, alignment arms, arrowheads, and the outside layer.
         // A per-side ring carries only its widest side's width; its other sides can be hairlines.
-        let thickness = if stroke.border_contour.is_some() { 0.0 } else { stroke.width };
-        let mut paint =
-            skia_paint(&stroke.paint, stroke.opacity, eff.w, eff.h, flatten_gradients, edges.for_thickness(thickness));
+        let thickness = if stroke.border_contour.is_some() {
+            0.0
+        } else {
+            stroke.width
+        };
+        let mut paint = skia_paint(
+            &stroke.paint,
+            stroke.opacity,
+            eff.w,
+            eff.h,
+            flatten_gradients,
+            edges.for_thickness(thickness),
+        );
         paint.set_alpha_f(paint.alpha_f() * world_opacity);
 
         // PER-SIDE stroke (task 4.7): the engine transported a precomputed
@@ -237,9 +253,15 @@ pub fn draw_shape_strokes_dashed(
                         apply_user_blend(&mut paint, stroke.blend_mode);
                         canvas.draw_drrect(outer, inner, &paint);
                     }
-                    None => {
-                        draw_outside_layer(canvas, &path, stroke.width, paint, stroke.blend_mode, cap, effective_dash)
-                    }
+                    None => draw_outside_layer(
+                        canvas,
+                        &path,
+                        stroke.width,
+                        paint,
+                        stroke.blend_mode,
+                        cap,
+                        effective_dash,
+                    ),
                 }
             }
         }
@@ -254,29 +276,52 @@ pub fn draw_shape_strokes_dashed(
 /// One filled stroke silhouette, including independently rounded endpoints.
 /// Union before painting keeps opacity/shaders continuous at the cap/shaft join.
 /// Read endpoint positions from the prepared path so effective-box refits stay shared.
-pub(crate) fn stroke_outline(path: &Path, paint: &Paint, endpoints: Option<&PointsData>) -> Option<Path> {
+pub(crate) fn stroke_outline(
+    path: &Path,
+    paint: &Paint,
+    endpoints: Option<&PointsData>,
+) -> Option<Path> {
     let mut builder = PathBuilder::new();
     if !skia_safe::path_utils::fill_path_with_paint(path, paint, &mut builder, None, None) {
         return None;
     }
     let mut outline = builder.detach();
-    let Some(ends) = endpoints else { return Some(outline) };
+    let Some(ends) = endpoints else {
+        return Some(outline);
+    };
     let vertices = path.points();
-    if vertices.len() < 2 { return Some(outline); }
+    if vertices.len() < 2 {
+        return Some(outline);
+    }
     let radius = paint.stroke_width() / 2.0;
     let first = vertices[0];
     let last = vertices[vertices.len() - 1];
-    let start_from = vertices.iter().skip(1).find(|&&point| point != first).copied();
-    let end_from = vertices.iter().rev().skip(1).find(|&&point| point != last).copied();
+    let start_from = vertices
+        .iter()
+        .skip(1)
+        .find(|&&point| point != first)
+        .copied();
+    let end_from = vertices
+        .iter()
+        .rev()
+        .skip(1)
+        .find(|&&point| point != last)
+        .copied();
     for (kind, tip, from) in [
         (ends.start_endpoint, first, start_from),
         (ends.end_endpoint, last, end_from),
     ] {
-        if kind != EndpointKind::Round { continue; }
+        if kind != EndpointKind::Round {
+            continue;
+        }
         let mut cap = PathBuilder::new();
         if let Some(from) = from {
             let angle = (tip.y - from.y).atan2(tip.x - from.x).to_degrees();
-            cap.add_arc(Rect::from_xywh(tip.x - radius, tip.y - radius, radius * 2.0, radius * 2.0), angle - 90.0, 180.0);
+            cap.add_arc(
+                Rect::from_xywh(tip.x - radius, tip.y - radius, radius * 2.0, radius * 2.0),
+                angle - 90.0,
+                180.0,
+            );
             cap.close();
         } else {
             cap.add_circle(tip, radius, None);
@@ -371,12 +416,12 @@ fn rect_family_rings(shape: &Shape, eff: &EffectiveLocal, width: f32) -> Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scene::paint_data::EndpointKind;
     use crate::scene::paint_data::{
         BlendMode, FillRule, GradientStop, Paint as PaintData, PathData, PathVertex, PointsData,
         Stroke, StrokeCap, SubPath, VertexType,
     };
     use crate::scene::shape::RadialShapeData;
-    use crate::scene::paint_data::EndpointKind;
     use skia_safe::{surfaces, Color, Surface};
 
     const RED: u32 = 0xFF0000FF;
@@ -430,7 +475,15 @@ mod tests {
         let eff = EffectiveLocal::from_shape(shape);
         surface.canvas().save();
         surface.canvas().translate((shape.x, shape.y));
-        draw_shape_strokes_dashed(surface.canvas(), shape, &eff, world_opacity, false, EdgeAntiAlias::ALWAYS, dash);
+        draw_shape_strokes_dashed(
+            surface.canvas(),
+            shape,
+            &eff,
+            world_opacity,
+            false,
+            EdgeAntiAlias::ALWAYS,
+            dash,
+        );
         surface.canvas().restore();
         surface
     }
@@ -571,20 +624,43 @@ mod tests {
         // Top band ~5px deep (local y 5.5): PAINTED. A non-filling fallback would
         // Skia-stroke the 1px scalar width and leave this EMPTY — the load-bearing
         // red→green discriminator.
-        assert_px_close(read_px(&mut surface, 100, 55), [255, 0, 0, 255], 3, "top band filled");
+        assert_px_close(
+            read_px(&mut surface, 100, 55),
+            [255, 0, 0, 255],
+            3,
+            "top band filled",
+        );
         // Rect interior (local 50.5, 50.5): inside the inner contour → even-odd
         // leaves it EMPTY (the border is outer XOR inner, not a solid fill).
-        assert_eq!(read_px(&mut surface, 100, 100), [0, 0, 0, 0], "interior empty (even-odd)");
+        assert_eq!(
+            read_px(&mut surface, 100, 100),
+            [0, 0, 0, 0],
+            "interior empty (even-odd)"
+        );
         // Top-RIGHT corner (local 98.5, 5.5): outside the inner contour on BOTH
         // axes → top and right bands meet with NO transparent gap (continuous).
-        assert_px_close(read_px(&mut surface, 148, 55), [255, 0, 0, 255], 3, "corner continuous");
+        assert_px_close(
+            read_px(&mut surface, 148, 55),
+            [255, 0, 0, 255],
+            3,
+            "corner continuous",
+        );
         // Right band (local 98.5, 50.5): inside the 4px right ring → PAINTED.
-        assert_px_close(read_px(&mut surface, 148, 100), [255, 0, 0, 255], 3, "right band filled");
+        assert_px_close(
+            read_px(&mut surface, 148, 100),
+            [255, 0, 0, 255],
+            3,
+            "right band filled",
+        );
         // PER-SIDE discriminator (local 94.5, 50.5): 5.5px in from the right edge,
         // but the right band is only 4px (inner right edge at x 96) → EMPTY. A
         // UNIFORM 12px ring would paint here; the emptiness proves the ring is
         // genuinely per-side.
-        assert_eq!(read_px(&mut surface, 144, 100), [0, 0, 0, 0], "thin right band (per-side)");
+        assert_eq!(
+            read_px(&mut surface, 144, 100),
+            [0, 0, 0, 0],
+            "thin right band (per-side)"
+        );
     }
 
     // ── (a) center ───────────────────────────────────────────────────────
@@ -597,9 +673,19 @@ mod tests {
         s.strokes = vec![solid_stroke(RED, 8.0, StrokePosition::Center)];
         let mut surface = stroke_surface(&s, None);
         // (47, 100): pixel center 47.5 — 2.5px OUTSIDE the edge → covered.
-        assert_px_close(read_px(&mut surface, 47, 100), [255, 0, 0, 255], 3, "outside half");
+        assert_px_close(
+            read_px(&mut surface, 47, 100),
+            [255, 0, 0, 255],
+            3,
+            "outside half",
+        );
         // (52, 100): pixel center 52.5 — 2.5px INSIDE the edge → covered.
-        assert_px_close(read_px(&mut surface, 52, 100), [255, 0, 0, 255], 3, "inside half");
+        assert_px_close(
+            read_px(&mut surface, 52, 100),
+            [255, 0, 0, 255],
+            3,
+            "inside half",
+        );
         // (44, 100): center 44.5 < 46 → past the outer band edge → EMPTY.
         assert_eq!(read_px(&mut surface, 44, 100), [0, 0, 0, 0], "beyond outer");
         // (57, 100): center 57.5 > 54 → shape interior, no fill here → EMPTY.
@@ -617,8 +703,18 @@ mod tests {
         // Outside-edge pixel (48, 100), center 48.5 < 50 → EMPTY (exact).
         assert_eq!(read_px(&mut surface, 48, 100), [0, 0, 0, 0], "outside edge");
         // 8px-inside band covered: centers 52.5 and 56.5 ∈ [50, 58].
-        assert_px_close(read_px(&mut surface, 52, 100), [255, 0, 0, 255], 3, "band start");
-        assert_px_close(read_px(&mut surface, 56, 100), [255, 0, 0, 255], 3, "band end");
+        assert_px_close(
+            read_px(&mut surface, 52, 100),
+            [255, 0, 0, 255],
+            3,
+            "band start",
+        );
+        assert_px_close(
+            read_px(&mut surface, 56, 100),
+            [255, 0, 0, 255],
+            3,
+            "band end",
+        );
         // (60, 100): center 60.5 > 58 → interior past the band → EMPTY.
         assert_eq!(read_px(&mut surface, 60, 100), [0, 0, 0, 0], "past band");
     }
@@ -635,12 +731,26 @@ mod tests {
         s.strokes = vec![solid_stroke(RED, 8.0, StrokePosition::Outside)];
         let mut surface = stroke_surface(&s, None);
         // Left edge mid-height: (45, 100) center 45.5 ∈ [42, 50] → covered.
-        assert_px_close(read_px(&mut surface, 45, 100), [255, 0, 0, 255], 3, "8px outside");
+        assert_px_close(
+            read_px(&mut surface, 45, 100),
+            [255, 0, 0, 255],
+            3,
+            "8px outside",
+        );
         // Just-inside-edge (52, 100): center 52.5 — shape interior → EMPTY.
-        assert_eq!(read_px(&mut surface, 52, 100), [0, 0, 0, 0], "just inside edge");
+        assert_eq!(
+            read_px(&mut surface, 52, 100),
+            [0, 0, 0, 0],
+            "just inside edge"
+        );
         // Corner ring pixel (52, 52): center (52.5, 52.5), dist from (70, 70)
         // = 17.5·√2 ≈ 24.75 ∈ (20, 28) → inside the grown ring → covered.
-        assert_px_close(read_px(&mut surface, 52, 52), [255, 0, 0, 255], 3, "corner ring");
+        assert_px_close(
+            read_px(&mut surface, 52, 52),
+            [255, 0, 0, 255],
+            3,
+            "corner ring",
+        );
         // GROWTH DISCRIMINATOR (48, 48): center (48.5, 48.5), dist ≈ 30.4 >
         // 28 → outside the grown outer arc → EMPTY. With UN-grown outer radii
         // (outer rect outset 8 keeping r=20: arc center (62, 62)) the same
@@ -658,7 +768,12 @@ mod tests {
         let mut s = base_rect();
         s.strokes = vec![solid_stroke(RED, 8.0, StrokePosition::Outside)];
         let mut surface = stroke_surface(&s, None);
-        assert_px_close(read_px(&mut surface, 43, 43), [255, 0, 0, 255], 3, "sharp corner");
+        assert_px_close(
+            read_px(&mut surface, 43, 43),
+            [255, 0, 0, 255],
+            3,
+            "sharp corner",
+        );
         // Interior stays empty.
         assert_eq!(read_px(&mut surface, 60, 60), [0, 0, 0, 0], "interior");
     }
@@ -674,7 +789,11 @@ mod tests {
         // (100, 46): center (100.5, 46.5) → dist ≈ 53.5 ∈ (50, 58) → covered.
         assert_px_close(read_px(&mut surface, 100, 46), [255, 0, 0, 255], 3, "ring");
         // (100, 54): center (100.5, 54.5) → dist ≈ 45.5 < 50 → interior EMPTY.
-        assert_eq!(read_px(&mut surface, 100, 54), [0, 0, 0, 0], "just inside edge");
+        assert_eq!(
+            read_px(&mut surface, 100, 54),
+            [0, 0, 0, 0],
+            "just inside edge"
+        );
         // (100, 40): center (100.5, 40.5) → dist ≈ 59.5 > 58 → EMPTY.
         assert_eq!(read_px(&mut surface, 100, 40), [0, 0, 0, 0], "beyond ring");
     }
@@ -696,7 +815,12 @@ mod tests {
             canvas.draw_rect(Rect::from_wh(256.0, 256.0), &bg);
         });
         // Ring pixel (100, 46): multiply(red, blue) = (0, 0, 0) opaque.
-        assert_px_close(read_px(&mut surface, 100, 46), [0, 0, 0, 255], 3, "multiply ring");
+        assert_px_close(
+            read_px(&mut surface, 100, 46),
+            [0, 0, 0, 255],
+            3,
+            "multiply ring",
+        );
         // Off the ring the blue background is untouched.
         assert_px_close(read_px(&mut surface, 100, 100), [0, 0, 255, 255], 1, "bg");
     }
@@ -715,7 +839,10 @@ mod tests {
         center.strokes = vec![solid_stroke(RED, 4.0, StrokePosition::Center)];
         let mut inside = base_rect();
         inside.strokes = vec![solid_stroke(RED, 4.0, StrokePosition::Inside)];
-        let dash = DashPattern { intervals: &[10.0, 5.0], phase: 0.0 };
+        let dash = DashPattern {
+            intervals: &[10.0, 5.0],
+            phase: 0.0,
+        };
 
         let mut center_s = stroke_surface(&center, Some(dash));
         let mut inside_s = stroke_surface(&inside, Some(dash));
@@ -735,15 +862,36 @@ mod tests {
             }
         }
         // The compared span must actually contain both dashes and gaps.
-        assert!(on > 0 && off > 0, "degenerate dash row (on={on}, off={off})");
+        assert!(
+            on > 0 && off > 0,
+            "degenerate dash row (on={on}, off={off})"
+        );
 
         // Thickness differs: the top contour starts dash-ON for arc [0, 10)
         // → x ∈ [50, 60); probe column 56. Row y=49 (center 49.5) is
         // center-only; row y=53 (center 53.5) is inside-only.
-        assert_px_close(read_px(&mut center_s, 56, 49), [255, 0, 0, 255], 3, "center outer half");
-        assert_eq!(read_px(&mut inside_s, 56, 49), [0, 0, 0, 0], "inside has no outer half");
-        assert_px_close(read_px(&mut inside_s, 56, 53), [255, 0, 0, 255], 3, "inside inner band");
-        assert_eq!(read_px(&mut center_s, 56, 53), [0, 0, 0, 0], "center stops at 52");
+        assert_px_close(
+            read_px(&mut center_s, 56, 49),
+            [255, 0, 0, 255],
+            3,
+            "center outer half",
+        );
+        assert_eq!(
+            read_px(&mut inside_s, 56, 49),
+            [0, 0, 0, 0],
+            "inside has no outer half"
+        );
+        assert_px_close(
+            read_px(&mut inside_s, 56, 53),
+            [255, 0, 0, 255],
+            3,
+            "inside inner band",
+        );
+        assert_eq!(
+            read_px(&mut center_s, 56, 53),
+            [0, 0, 0, 0],
+            "center stops at 52"
+        );
     }
 
     // ── (d.wire) dash carried PER-STROKE on the v2 wire (stroke.dash) ────
@@ -775,10 +923,22 @@ mod tests {
                 off += 1;
             }
         }
-        assert!(on > 0 && off > 0, "degenerate wire dash row (on={on}, off={off})");
+        assert!(
+            on > 0 && off > 0,
+            "degenerate wire dash row (on={on}, off={off})"
+        );
         // Thickness still differs (center has the outer half; inside doesn't).
-        assert_px_close(read_px(&mut center_s, 56, 49), [255, 0, 0, 255], 3, "center outer half");
-        assert_eq!(read_px(&mut inside_s, 56, 49), [0, 0, 0, 0], "inside has no outer half");
+        assert_px_close(
+            read_px(&mut center_s, 56, 49),
+            [255, 0, 0, 255],
+            3,
+            "center outer half",
+        );
+        assert_eq!(
+            read_px(&mut inside_s, 56, 49),
+            [0, 0, 0, 0],
+            "inside has no outer half"
+        );
     }
 
     #[test]
@@ -798,13 +958,26 @@ mod tests {
 
         // Round: a dot at arc 12 → world (62, 50), filled circle radius 4.
         let mut round_s = stroke_surface(&dotted(StrokeCap::Round), None);
-        assert_px_close(read_px(&mut round_s, 62, 50), [255, 0, 0, 255], 3, "round dot");
+        assert_px_close(
+            read_px(&mut round_s, 62, 50),
+            [255, 0, 0, 255],
+            3,
+            "round dot",
+        );
         // Mid-gap arc 6 → world (56, 50): >4 from either neighbouring dot → empty.
-        assert_eq!(read_px(&mut round_s, 56, 50), [0, 0, 0, 0], "gap between dots");
+        assert_eq!(
+            read_px(&mut round_s, 56, 50),
+            [0, 0, 0, 0],
+            "gap between dots"
+        );
 
         // Butt: zero-length dashes have no extent → the whole top edge is empty.
         let mut butt_s = stroke_surface(&dotted(StrokeCap::Butt), None);
-        assert_eq!(read_px(&mut butt_s, 62, 50), [0, 0, 0, 0], "butt zero-dash empty");
+        assert_eq!(
+            read_px(&mut butt_s, 62, 50),
+            [0, 0, 0, 0],
+            "butt zero-dash empty"
+        );
     }
 
     // ── (e) open paths: inside / outside degrade to center ───────────────
@@ -836,10 +1009,23 @@ mod tests {
         let mut outside_s = stroke_surface(&line(StrokePosition::Outside), None);
 
         let center = surface_rgba(&mut center_s);
-        assert_eq!(center, surface_rgba(&mut inside_s), "inside == center on open path");
-        assert_eq!(center, surface_rgba(&mut outside_s), "outside == center on open path");
+        assert_eq!(
+            center,
+            surface_rgba(&mut inside_s),
+            "inside == center on open path"
+        );
+        assert_eq!(
+            center,
+            surface_rgba(&mut outside_s),
+            "outside == center on open path"
+        );
         // Sanity: the line actually painted — band y ∈ [96, 104] at w=8.
-        assert_px_close(read_px(&mut center_s, 100, 98), [255, 0, 0, 255], 3, "line band");
+        assert_px_close(
+            read_px(&mut center_s, 100, 98),
+            [255, 0, 0, 255],
+            3,
+            "line band",
+        );
     }
 
     #[test]
@@ -869,7 +1055,10 @@ mod tests {
                 h: 60.0,
                 ..Shape::default()
             };
-            s.path = Some(PathData { fill_rule: FillRule::NonZero, sub_paths });
+            s.path = Some(PathData {
+                fill_rule: FillRule::NonZero,
+                sub_paths,
+            });
             s.strokes = vec![solid_stroke(RED, 8.0, StrokePosition::Inside)];
             s
         };
@@ -878,13 +1067,27 @@ mod tests {
         // the square's left edge (world x=50) paints its OUTER half too.
         // Probe (47, 80): center 47.5 ∈ [46, 54] center band → covered.
         let mut mixed = stroke_surface(&path_shape(vec![square(true), open_tail]), None);
-        assert_px_close(read_px(&mut mixed, 47, 80), [255, 0, 0, 255], 3, "mixed → center");
+        assert_px_close(
+            read_px(&mut mixed, 47, 80),
+            [255, 0, 0, 255],
+            3,
+            "mixed → center",
+        );
 
         // ALL closed → true inside: the same outer-half pixel is EMPTY.
         let mut closed = stroke_surface(&path_shape(vec![square(true)]), None);
-        assert_eq!(read_px(&mut closed, 47, 80), [0, 0, 0, 0], "all-closed → inside");
+        assert_eq!(
+            read_px(&mut closed, 47, 80),
+            [0, 0, 0, 0],
+            "all-closed → inside"
+        );
         // …and the inner band is covered: (53, 80) center 53.5 ∈ [50, 58].
-        assert_px_close(read_px(&mut closed, 53, 80), [255, 0, 0, 255], 3, "inner band");
+        assert_px_close(
+            read_px(&mut closed, 53, 80),
+            [255, 0, 0, 255],
+            3,
+            "inner band",
+        );
     }
 
     fn vertex(x: f32, y: f32) -> PathVertex {
@@ -916,8 +1119,14 @@ mod tests {
             dash_phase: 0.0,
             paint: PaintData::Linear {
                 stops: vec![
-                    GradientStop { position: 0.0, rgba: RED },
-                    GradientStop { position: 1.0, rgba: BLUE },
+                    GradientStop {
+                        position: 0.0,
+                        rgba: RED,
+                    },
+                    GradientStop {
+                        position: 1.0,
+                        rgba: BLUE,
+                    },
                 ],
                 angle: 0.0,
                 transform: None,
@@ -926,11 +1135,26 @@ mod tests {
         }];
         let mut surface = stroke_surface(&s, None);
         // Left band (47, 100): local x = −2.5 → t < 0 → clamped red.
-        assert_px_close(read_px(&mut surface, 47, 100), [255, 0, 0, 255], 3, "red end");
+        assert_px_close(
+            read_px(&mut surface, 47, 100),
+            [255, 0, 0, 255],
+            3,
+            "red end",
+        );
         // Right band (152, 100): local x = 102.5 → t > 1 → clamped blue.
-        assert_px_close(read_px(&mut surface, 152, 100), [0, 0, 255, 255], 3, "blue end");
+        assert_px_close(
+            read_px(&mut surface, 152, 100),
+            [0, 0, 255, 255],
+            3,
+            "blue end",
+        );
         // Top band middle (100, 47): local x = 50.5 → t = 0.505 → midpoint.
-        assert_px_close(read_px(&mut surface, 100, 47), [126, 0, 129, 255], 3, "midpoint");
+        assert_px_close(
+            read_px(&mut surface, 100, 47),
+            [126, 0, 129, 255],
+            3,
+            "midpoint",
+        );
     }
 
     #[test]
@@ -979,9 +1203,17 @@ mod tests {
             assert_px_close(read_px(&mut surface, 50, 100), want, 2, name);
         };
         // SIGNATURE: mid-grey stroke over mid-grey backdrop → pure black.
-        check("mid-grey-over-mid-grey-black", [0.5, 0.5, 0.5, 1.0], [0.5, 0.5, 0.5, 1.0]);
+        check(
+            "mid-grey-over-mid-grey-black",
+            [0.5, 0.5, 0.5, 1.0],
+            [0.5, 0.5, 0.5, 1.0],
+        );
         // opaque-over-opaque: G clamps to 0, B survives — per-channel darkening.
-        check("opaque-over-opaque", [0.5, 0.5, 0.9, 1.0], [0.75, 0.5, 0.25, 1.0]);
+        check(
+            "opaque-over-opaque",
+            [0.5, 0.5, 0.9, 1.0],
+            [0.75, 0.5, 0.25, 1.0],
+        );
     }
 
     #[test]

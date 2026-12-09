@@ -13,7 +13,6 @@ use crate::tiles::grid::{Tile, TileRange, TILE_SIZE};
 /// without the dead-band.
 const RETILE_SCALE_EPS: f32 = 0.01;
 
-
 /// Overscan interest-ring margin, in TILES, on each side of the visible rect (see
 /// `visible_interest_rects`). A small FIXED margin — NOT proportional to the visible
 /// span — so `visible ∪ interest` stays ≈ visible + a constant perimeter and fits
@@ -22,7 +21,6 @@ const RETILE_SCALE_EPS: f32 = 0.01;
 /// overflowed the 128-tile pool → eviction thrash (8% cache hit-rate, 98% Partial
 /// frames in the live profiler). 2 tiles ≈ a 1024-device-px reveal margin each side.
 const INTEREST_RING_TILES: i32 = 2;
-
 
 /// GIANT-TILE BOUND (B3). The maximum WORLD-UNIT span a single tile cell may
 /// cover. At extreme zoom-out the device-anchored grid makes one 512-device-px
@@ -60,7 +58,6 @@ const INTEREST_RING_TILES: i32 = 2;
 /// floor (4000×) only guards a degenerate sub-pixel scale.
 const MAX_TILE_WORLD_SPAN: f32 = 1_048_576.0;
 
-
 /// The BAKE scale clamped so a tile cell spans at most `MAX_TILE_WORLD_SPAN` world
 /// units (B3). A tile spans `TILE_SIZE / (scale·dpr)` world units, so the floor is
 /// `scale >= TILE_SIZE / (MAX_TILE_WORLD_SPAN · dpr)`. Above the floor (working
@@ -75,7 +72,6 @@ pub(super) fn clamped_bake_scale(scale: f32, dpr: f32) -> f32 {
     scale.max(floor)
 }
 
-
 /// Whether the baked tile scale has drifted from the live view enough that a
 /// re-tile would visibly sharpen it. Compares the IDEAL bake scale for the live
 /// view (`clamped_bake_scale`, so a clamped zoom-out already at the floor reports
@@ -89,7 +85,6 @@ pub(super) fn retile_needed(scale: f32, dpr: f32, bake_scale: f32) -> bool {
     }
     (target / bake_scale).ln().abs() > RETILE_SCALE_EPS
 }
-
 
 /// Snap a continuous scale to its ladder band index. Used to detect a STEP
 /// crossing between `set_viewport` calls.
@@ -112,7 +107,6 @@ pub(super) fn zoom_step(scale: f32) -> usize {
     }
     step
 }
-
 
 /// STALE-TEXTURE CONTENT INVALIDATION (C.8 step 3). A cached tile texture baked at
 /// some factor shows the scene as it was WHEN it baked; the stale-scale blit keeps
@@ -146,7 +140,6 @@ pub(super) fn tile_on_screen(tile: Tile, bake_factor: f32, vp: &Viewport) -> boo
     !(r.right <= 0.0 || r.bottom <= 0.0 || r.left >= vp.surface_w || r.top >= vp.surface_h)
 }
 
-
 /// The device-px destination rect a tile baked at `bake_factor` projects to under
 /// `vp` — its baked world rect (`tile cell × TILE_SIZE / bake_factor`) mapped by the
 /// live factor + pan. The SAME projection `blit_visible` / `tile_on_screen` / the
@@ -169,7 +162,6 @@ pub(super) fn tile_device_rect(tile: Tile, bake_factor: f32, vp: &Viewport) -> s
     let dy1 = ((row + 1) as f32 * TILE_SIZE * inv_bf) * factor + pan_dy;
     skia_safe::Rect::new(dx0, dy0, dx1, dy1)
 }
-
 
 /// Dirty every CANONICAL tile a BAKE-space tile's world footprint overlaps.
 ///
@@ -198,7 +190,6 @@ pub(super) fn mark_bake_tile_dirty(
     rebake.insert(tile, bake_factor);
 }
 
-
 /// The viewport center tile (drives spiral scheduling + farthest eviction).
 pub(super) fn viewport_center_tile(vp: &Viewport) -> Tile {
     let factor = vp.factor();
@@ -211,7 +202,6 @@ pub(super) fn viewport_center_tile(vp: &Viewport) -> Tile {
         (cy_dev / TILE_SIZE).floor() as i32,
     )
 }
-
 
 /// The BAKE-space viewport: the bake scale, the live pan/dpr, and the surface
 /// span EXPRESSED IN BAKE-DEVICE PIXELS. Every tile-space query (visible/interest
@@ -238,7 +228,6 @@ pub(super) fn bake_space_viewport(live: &Viewport, bake_scale: f32) -> Viewport 
         ..*live
     }
 }
-
 
 /// The visible tile rect (tiles covering the screen) and the interest rect (one
 /// ring wider). Both in tile coordinates, derived from the surface size + pan.
@@ -268,8 +257,12 @@ pub(super) fn visible_interest_rects(vp: &Viewport) -> (TileRange, TileRange) {
     // the P0 #15 regression test). `saturating_sub` clamps at the i32 floor
     // instead, so an extreme-but-finite viewport degrades to a tiny
     // (possibly single-tile) range rather than crashing the render thread.
-    let max_col = ((max_x / TILE_SIZE).ceil() as i32).saturating_sub(1).max(min_col);
-    let max_row = ((max_y / TILE_SIZE).ceil() as i32).saturating_sub(1).max(min_row);
+    let max_col = ((max_x / TILE_SIZE).ceil() as i32)
+        .saturating_sub(1)
+        .max(min_col);
+    let max_row = ((max_y / TILE_SIZE).ceil() as i32)
+        .saturating_sub(1)
+        .max(min_row);
 
     let visible = TileRange {
         min_col,
@@ -377,13 +370,21 @@ pub(super) fn bake_tiles_for_canonical_dirty(
     let mut scheduled = std::collections::HashSet::new();
     for &ctile in canonical {
         let world = tile_baked_world_rect(ctile, CANONICAL_INDEX_FACTOR);
-        scheduled.extend(world_to_tiles(&world, bake_scale, dpr).intersection(window).tiles());
+        scheduled.extend(
+            world_to_tiles(&world, bake_scale, dpr)
+                .intersection(window)
+                .tiles(),
+        );
     }
     let dirty: std::collections::HashSet<Tile> = canonical.iter().copied().collect();
     let stale_cached = cached
         .filter(|&(tile, factor)| !window.contains(tile) && factor > 0.0)
         .filter(|&(tile, factor)| {
-            let covered = world_to_tiles(&tile_baked_world_rect(tile, factor), CANONICAL_INDEX_FACTOR, 1.0);
+            let covered = world_to_tiles(
+                &tile_baked_world_rect(tile, factor),
+                CANONICAL_INDEX_FACTOR,
+                1.0,
+            );
             let span = (covered.max_col - covered.min_col + 1) as i64
                 * (covered.max_row - covered.min_row + 1) as i64;
             if span <= dirty.len() as i64 {
@@ -435,8 +436,8 @@ mod culling_tests {
     //! factor); here we prove that AT ANY ONE factor the two agree by construction.
 
     use super::{
-        bake_space_viewport, clamped_bake_scale, retile_needed, visible_interest_rects,
-        viewport_center_tile, Viewport,
+        bake_space_viewport, clamped_bake_scale, retile_needed, viewport_center_tile,
+        visible_interest_rects, Viewport,
     };
 
     /// A dirty scene at 8000% schedules only the window it is seen through.
@@ -445,11 +446,26 @@ mod culling_tests {
     /// 1.2 GB and aborted.
     #[test]
     fn canonical_dirty_maps_only_into_the_baked_window() {
-        let window = crate::tiles::grid::TileRange { min_col: 10, min_row: 10, max_col: 13, max_row: 12 };
-        let canonical: Vec<crate::tiles::grid::Tile> = (0..40).flat_map(|c| (0..40).map(move |r| (c, r))).collect();
-        let (scheduled, stale) =
-            super::bake_tiles_for_canonical_dirty(&canonical, 80.0, 1.0, &window, std::iter::empty());
-        assert_eq!(scheduled.len(), 12, "every window tile, and nothing outside it");
+        let window = crate::tiles::grid::TileRange {
+            min_col: 10,
+            min_row: 10,
+            max_col: 13,
+            max_row: 12,
+        };
+        let canonical: Vec<crate::tiles::grid::Tile> =
+            (0..40).flat_map(|c| (0..40).map(move |r| (c, r))).collect();
+        let (scheduled, stale) = super::bake_tiles_for_canonical_dirty(
+            &canonical,
+            80.0,
+            1.0,
+            &window,
+            std::iter::empty(),
+        );
+        assert_eq!(
+            scheduled.len(),
+            12,
+            "every window tile, and nothing outside it"
+        );
         assert!(scheduled.iter().all(|&t| window.contains(t)));
         assert!(stale.is_empty());
     }
@@ -458,7 +474,12 @@ mod culling_tests {
     /// was baked over — at its own factor — was dirtied.
     #[test]
     fn stale_cached_tiles_are_judged_by_their_own_bake_factor() {
-        let window = crate::tiles::grid::TileRange { min_col: 0, min_row: 0, max_col: 1, max_row: 1 };
+        let window = crate::tiles::grid::TileRange {
+            min_col: 0,
+            min_row: 0,
+            max_col: 1,
+            max_row: 1,
+        };
         // Canonical tile (5, 5) is world [2560, 3072)².
         let canonical = [(5, 5)];
         let cached = [
@@ -467,8 +488,13 @@ mod culling_tests {
             ((5, 5), 2.0),   // world [1280, 1536)² at factor 2: untouched
             ((1, 1), 1.0),   // inside the window: re-baked in place, not dropped
         ];
-        let (_scheduled, mut stale) =
-            super::bake_tiles_for_canonical_dirty(&canonical, 1.0, 1.0, &window, cached.into_iter());
+        let (_scheduled, mut stale) = super::bake_tiles_for_canonical_dirty(
+            &canonical,
+            1.0,
+            1.0,
+            &window,
+            cached.into_iter(),
+        );
         stale.sort();
         assert_eq!(stale, vec![(5, 5), (10, 10)]);
     }
@@ -550,7 +576,10 @@ mod culling_tests {
     fn visible_range_covers_the_screen_at_a_zoom_out() {
         for &scale in &[0.008f32, 0.015, 0.025] {
             let bake_scale = clamped_bake_scale(scale, 1.0);
-            assert_eq!(bake_scale, scale, "clamp is disabled — bake at the live scale");
+            assert_eq!(
+                bake_scale, scale,
+                "clamp is disabled — bake at the live scale"
+            );
             for &(tx, ty) in &[(0.0f32, 0.0f32), (-3000.0, -1500.0), (1500.0, 900.0)] {
                 let live = vp(scale, tx, ty);
                 let bake_vp = bake_space_viewport(&live, bake_scale);
@@ -634,7 +663,12 @@ mod culling_tests {
         // A node FAR from the origin, indexed canonically (factor 1.0) exactly as the
         // reindex does (`tiles.rs`: `world_to_tiles` at `CANONICAL_INDEX_FACTOR`).
         let mut grid = TileGrid::new();
-        let node = Bounds { x: 2000.0, y: 100.0, w: 40.0, h: 40.0 };
+        let node = Bounds {
+            x: 2000.0,
+            y: 100.0,
+            w: 40.0,
+            h: 40.0,
+        };
         grid.insert(7, world_to_tiles(&node, CANONICAL_INDEX_FACTOR, 1.0));
 
         // Zoom to 4× and pan so the node's world centre (2020,120) lands near device
@@ -699,7 +733,6 @@ mod culling_tests {
             h: 1024.0,
         };
         assert_eq!(
-
             super::count_blank_visible(&visible, 1.0, &screen, |x, y| cached.contains(&at(x, y))),
             2
         );
@@ -769,13 +802,41 @@ mod culling_tests {
     fn visible_interest_rects_does_not_panic_on_an_extreme_finite_viewport() {
         for v in [
             // Absurd scale, nonzero pan (the audit's own "1e30" case).
-            Viewport { tx: 50.0, ty: 30.0, scale: 1.0e30, dpr: 1.0, surface_w: 256.0, surface_h: 256.0 },
-            Viewport { tx: 50.0, ty: 30.0, scale: -1.0e30, dpr: 1.0, surface_w: 256.0, surface_h: 256.0 },
+            Viewport {
+                tx: 50.0,
+                ty: 30.0,
+                scale: 1.0e30,
+                dpr: 1.0,
+                surface_w: 256.0,
+                surface_h: 256.0,
+            },
+            Viewport {
+                tx: 50.0,
+                ty: 30.0,
+                scale: -1.0e30,
+                dpr: 1.0,
+                surface_w: 256.0,
+                surface_h: 256.0,
+            },
             // Absurd pan alone, with an otherwise-sane scale — the case a
             // `scale`-only sanity gate at `set_viewport` can't catch; only
             // this function's own saturating arithmetic protects it.
-            Viewport { tx: 1.0e30, ty: 30.0, scale: 1.0, dpr: 1.0, surface_w: 256.0, surface_h: 256.0 },
-            Viewport { tx: 30.0, ty: -1.0e30, scale: 1.0, dpr: 1.0, surface_w: 256.0, surface_h: 256.0 },
+            Viewport {
+                tx: 1.0e30,
+                ty: 30.0,
+                scale: 1.0,
+                dpr: 1.0,
+                surface_w: 256.0,
+                surface_h: 256.0,
+            },
+            Viewport {
+                tx: 30.0,
+                ty: -1.0e30,
+                scale: 1.0,
+                dpr: 1.0,
+                surface_w: 256.0,
+                surface_h: 256.0,
+            },
             // Absurd surface size alone. UNLIKE the scale/pan cases above, this
             // one does NOT stay small — `max_x = surface_w - pan_dx` inflates
             // ONLY the max side, so `min_col`/`max_col` diverge instead of
@@ -783,7 +844,14 @@ mod culling_tests {
             // tiles). No panic either way (that's this test's assertion) — but
             // bounding SURFACE SIZE specifically is `set_viewport`'s
             // `MAX_SANE_SURFACE_PX` gate, not this function's job.
-            Viewport { tx: 0.0, ty: 0.0, scale: 1.0, dpr: 1.0, surface_w: 1.0e30, surface_h: 256.0 },
+            Viewport {
+                tx: 0.0,
+                ty: 0.0,
+                scale: 1.0,
+                dpr: 1.0,
+                surface_w: 1.0e30,
+                surface_h: 256.0,
+            },
         ] {
             // The call itself must not panic — that is this test's entire
             // assertion (a `for` loop over a non-panicking call has nothing
@@ -804,18 +872,41 @@ mod culling_tests {
     #[test]
     fn visible_interest_rects_stays_bounded_when_min_and_max_saturate_together() {
         let span = |r: crate::tiles::grid::TileRange| {
-            (r.max_col as i64 - r.min_col as i64, r.max_row as i64 - r.min_row as i64)
+            (
+                r.max_col as i64 - r.min_col as i64,
+                r.max_row as i64 - r.min_row as i64,
+            )
         };
         const MAX_SANE_SPAN: i64 = 1_000_000;
         for v in [
-            Viewport { tx: 50.0, ty: 30.0, scale: 1.0e30, dpr: 1.0, surface_w: 256.0, surface_h: 256.0 },
-            Viewport { tx: 1.0e30, ty: 30.0, scale: 1.0, dpr: 1.0, surface_w: 256.0, surface_h: 256.0 },
+            Viewport {
+                tx: 50.0,
+                ty: 30.0,
+                scale: 1.0e30,
+                dpr: 1.0,
+                surface_w: 256.0,
+                surface_h: 256.0,
+            },
+            Viewport {
+                tx: 1.0e30,
+                ty: 30.0,
+                scale: 1.0,
+                dpr: 1.0,
+                surface_w: 256.0,
+                surface_h: 256.0,
+            },
         ] {
             let (visible, interest) = visible_interest_rects(&v);
             let (vw, vh) = span(visible);
             let (iw, ih) = span(interest);
-            assert!(vw.abs() < MAX_SANE_SPAN && vh.abs() < MAX_SANE_SPAN, "visible span exploded: {visible:?}");
-            assert!(iw.abs() < MAX_SANE_SPAN && ih.abs() < MAX_SANE_SPAN, "interest span exploded: {interest:?}");
+            assert!(
+                vw.abs() < MAX_SANE_SPAN && vh.abs() < MAX_SANE_SPAN,
+                "visible span exploded: {visible:?}"
+            );
+            assert!(
+                iw.abs() < MAX_SANE_SPAN && ih.abs() < MAX_SANE_SPAN,
+                "interest span exploded: {interest:?}"
+            );
         }
     }
 }

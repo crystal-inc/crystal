@@ -137,7 +137,8 @@ impl CameraGesture {
         if !self.is_projecting() {
             return None;
         }
-        self.discarded_through.or_else(|| self.pending.back().map(|sample| sample.at))
+        self.discarded_through
+            .or_else(|| self.pending.back().map(|sample| sample.at))
     }
 
     pub(super) fn exact_anchor_for(&self, published: CameraPose) -> Option<CameraPose> {

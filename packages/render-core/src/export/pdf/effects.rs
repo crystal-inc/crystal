@@ -12,14 +12,12 @@ use super::report::PdfExportError;
 
 #[cfg(test)]
 use crate::delta::generated_layout_v2::SECTION_BIT_FILLS;
-use crate::render::effects::{
-    degrades_in_pdf, requires_pdf_raster,
-};
-use crate::render::text::{
-    effective_layout_box, override_text_data, text_stroke, CachedText,
-    OccurrenceTextLayoutKey, OccurrenceTextSource, TextLayoutProvider,
-};
+use crate::render::effects::{degrades_in_pdf, requires_pdf_raster};
 use crate::render::subtree_paint_bounds::SubtreePaintBounds;
+use crate::render::text::{
+    effective_layout_box, override_text_data, text_stroke, CachedText, OccurrenceTextLayoutKey,
+    OccurrenceTextSource, TextLayoutProvider,
+};
 use crate::render::transform::local_matrix;
 use crate::scene::modifiers::Modifiers;
 use crate::scene::resource_accounting::{
@@ -27,8 +25,7 @@ use crate::scene::resource_accounting::{
 };
 use crate::scene::shape::{InstanceNodeOverride, Kind, PropValue, Shape};
 use crate::scene::shapes_pool::{
-    Aabb, SceneWalkBudget, ShapeSource,
-    ROOT_PARENT, SCENE_WALK_VISIT_LIMIT,
+    Aabb, SceneWalkBudget, ShapeSource, ROOT_PARENT, SCENE_WALK_VISIT_LIMIT,
 };
 
 /// The device cap for an effect island (same 4096² limit the raster export honors).
@@ -1313,20 +1310,36 @@ fn paints_program_fill(shape: &Shape) -> bool {
 /// same raster-island owner as effects, preserving the composed appearance.
 pub(super) fn text_requires_raster(shape: &Shape) -> bool {
     use crate::scene::paint_data::{BlendMode, Paint};
-    shape.text.as_ref().is_some_and(|text| text.paragraphs.iter().any(|paragraph| {
-        paragraph.spans.iter().any(|span| {
-            let mut visible = span.fills.iter().filter(|fill| fill.visible && fill.opacity > 0.0);
-            let Some(fill) = visible.next() else { return false; };
-            if visible.next().is_some() { return true; }
-            matches!(fill.blend_mode, BlendMode::LinearBurn | BlendMode::LinearDodge)
-                || match &fill.paint {
-                    Paint::Solid { .. } => false,
-                    Paint::Linear { transform, .. } | Paint::Radial { transform, .. } => transform.is_some(),
-                    // A program paint has no vector form: the run is island-rasterized.
-                    Paint::Angular { .. } | Paint::Diamond { .. } | Paint::Image { .. } | Paint::Program { .. } => true,
+    shape.text.as_ref().is_some_and(|text| {
+        text.paragraphs.iter().any(|paragraph| {
+            paragraph.spans.iter().any(|span| {
+                let mut visible = span
+                    .fills
+                    .iter()
+                    .filter(|fill| fill.visible && fill.opacity > 0.0);
+                let Some(fill) = visible.next() else {
+                    return false;
+                };
+                if visible.next().is_some() {
+                    return true;
                 }
+                matches!(
+                    fill.blend_mode,
+                    BlendMode::LinearBurn | BlendMode::LinearDodge
+                ) || match &fill.paint {
+                    Paint::Solid { .. } => false,
+                    Paint::Linear { transform, .. } | Paint::Radial { transform, .. } => {
+                        transform.is_some()
+                    }
+                    // A program paint has no vector form: the run is island-rasterized.
+                    Paint::Angular { .. }
+                    | Paint::Diamond { .. }
+                    | Paint::Image { .. }
+                    | Paint::Program { .. } => true,
+                }
+            })
         })
-    }))
+    })
 }
 
 /// The leaf-compatible device size, world-cancel base matrix, and node-local rect
@@ -1406,14 +1419,27 @@ impl EffectSubtreeBoundsPlan {
     ) -> Option<Self> {
         let mut limitations = HashMap::new();
         let bounds = SubtreePaintBounds::build(pool, modifiers, roots, text_layout, |shape| {
-            let edges = pool.children_of(shape.id).iter().copied()
-                .chain(shape.instance_variant.filter(|_| matches!(shape.kind, Kind::Instance)))
+            let edges = pool
+                .children_of(shape.id)
+                .iter()
+                .copied()
+                .chain(
+                    shape
+                        .instance_variant
+                        .filter(|_| matches!(shape.kind, Kind::Instance)),
+                )
                 .filter(|id| limitations.contains_key(id))
                 .collect();
-            limitations.insert(shape.id, LimitationNode {
-                backdrop: shape.effects.iter().any(|e| e.visible && degrades_in_pdf(e)),
-                edges,
-            });
+            limitations.insert(
+                shape.id,
+                LimitationNode {
+                    backdrop: shape
+                        .effects
+                        .iter()
+                        .any(|e| e.visible && degrades_in_pdf(e)),
+                    edges,
+                },
+            );
         })?;
         let visits = bounds.visits;
         Some(Self {
@@ -1552,9 +1578,14 @@ mod bounded_walk_tests {
             if live {
                 modifiers.set_box(10, 131.0, 97.0, 100.0, 80.0, 90.0, 0.0, false);
             }
-            let geometry =
-                effect_subtree_island_geometry(&pool, &modifiers, 20, &EmptyTextLayoutProvider, 1.0)
-                    .unwrap();
+            let geometry = effect_subtree_island_geometry(
+                &pool,
+                &modifiers,
+                20,
+                &EmptyTextLayoutProvider,
+                1.0,
+            )
+            .unwrap();
             let (x, y, w, h) = geometry.local_rect;
             assert!(
                 x.abs() < 0.001
@@ -1605,7 +1636,8 @@ mod bounded_walk_tests {
         let mut modifiers = Modifiers::new();
         modifiers.set_box(10, 131.0, 97.0, 100.0, 80.0, 73.0, 23.0, true);
         let mut projection =
-            EffectSubtreeProjection::build(&pool, &modifiers, &[20], &EmptyTextLayoutProvider).unwrap();
+            EffectSubtreeProjection::build(&pool, &modifiers, &[20], &EmptyTextLayoutProvider)
+                .unwrap();
         projection.prepare_vector_pdf().unwrap();
         let instance = projection
             .get(projection.projected_id(20).unwrap())
@@ -1887,7 +1919,8 @@ mod bounded_walk_tests {
             visible: true,
             w: 20.0,
             h: 20.0,
-            effects: vec![Effect { program: None,
+            effects: vec![Effect {
+                program: None,
                 kind: EffectKind::BackgroundBlur,
                 visible: true,
                 blend_mode: BlendMode::Normal,
@@ -2096,7 +2129,8 @@ mod bounded_walk_tests {
                 visible: true,
                 w: 10.0,
                 h: 10.0,
-                effects: vec![Effect { program: None,
+                effects: vec![Effect {
+                    program: None,
                     kind: EffectKind::BackgroundBlur,
                     visible: true,
                     blend_mode: BlendMode::Normal,

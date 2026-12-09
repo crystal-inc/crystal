@@ -1,14 +1,14 @@
 use super::consts::{
     AUTO_LAYOUT_CONTENT_DASH_STROKE_PX, COMPONENT_SET_OUTLINE_CORNER_RADIUS_WORLD,
     COMPONENT_SET_OUTLINE_DASH_WORLD, COMPONENT_SET_OUTLINE_GAP_WORLD,
-    COMPONENT_SET_OUTLINE_STROKE_WORLD, HANDLE_PX, HOVER_STROKE_PX, MEASURE_MAGENTA, SNAP_RED, SNAP_GUIDE_RED,
+    COMPONENT_SET_OUTLINE_STROKE_WORLD, HANDLE_PX, HOVER_STROKE_PX, MEASURE_MAGENTA,
+    SNAP_GUIDE_RED, SNAP_RED,
 };
 use super::handles::corner_handle_world_position;
-use super::*;
 use super::project::world_to_device;
+use super::*;
 use crate::scene::chrome_state::{
-    ChromeBox, ChromeContourVertex, ChromeCornerHandles, ChromeLabel,
-    ChromeLabelAlign,
+    ChromeBox, ChromeContourVertex, ChromeCornerHandles, ChromeLabel, ChromeLabelAlign,
 };
 
 fn vp(scale: f32, dpr: f32) -> Viewport {
@@ -65,10 +65,7 @@ fn chrome_constants_match_canonical_targets() {
     // Selection and handle-border hairline = 1 CSS px; hover is intentionally
     // wider so it remains easy to see without changing selected chrome.
     assert_eq!(HAIRLINE_PX, 1.0, "hairline must be a 1px CSS stroke");
-    assert_eq!(
-        HOVER_STROKE_PX, 1.5,
-        "hover must be a 1.5px CSS stroke"
-    );
+    assert_eq!(HOVER_STROKE_PX, 1.5, "hover must be a 1.5px CSS stroke");
 
     // The handle's drawn device side at dpr 2 is 8 × 2 = 16 device px.
     let dpr = 2.0;
@@ -1056,7 +1053,10 @@ fn hover_outline_bends_where_its_handles_say_it_does() {
 
     // The bulge: a cubic from (20,50) to (80,50) with both controls pulled to
     // y = 0 reaches y ≈ 12.5 at its midpoint.
-    assert!(painted_at(&bent, 50, 13), "the curve bows up to its handles");
+    assert!(
+        painted_at(&bent, 50, 13),
+        "the curve bows up to its handles"
+    );
     assert!(
         !painted_at(&flat, 50, 13),
         "the same anchors without handles stay on the chord"
@@ -1150,7 +1150,13 @@ fn hover_outline_draws_its_closing_segment_with_the_handles_it_carries() {
 /// left→right, hanging off the side its upward normal points, aligned at the
 /// anchor. A test that wants another side or alignment overrides just
 /// those fields with a struct update.
-fn label_at(anchor: (f32, f32), gap_px: f32, font_size: f32, color: u32, text: &str) -> ChromeLabel {
+fn label_at(
+    anchor: (f32, f32),
+    gap_px: f32,
+    font_size: f32,
+    color: u32,
+    text: &str,
+) -> ChromeLabel {
     ChromeLabel {
         anchor_x: anchor.0,
         anchor_y: anchor.1,
@@ -1198,7 +1204,10 @@ fn fit_based_labels_paint_when_only_ordinary_labels_are_gated() {
     let gated = label_at((30.0, 90.0), 6.0, 11.0, 0x000000FF, "Size");
     paint_chrome(
         surface.canvas(),
-        &ChromeState { labels: vec![label, gated], ..ChromeState::default() },
+        &ChromeState {
+            labels: vec![label, gated],
+            ..ChromeState::default()
+        },
         &vp(1.0, 1.0),
         &FontStore::with_bundled(),
         false,
@@ -1268,7 +1277,6 @@ fn measure_label_text(text: &str, font_px: f32) -> LabelTextMetrics {
         ink,
     }
 }
-
 
 /// The zoom × dpr matrix the CSS-size criterion names: 25%, 100% and 200% zoom,
 /// at dpr 1 and dpr 2.
@@ -1403,26 +1411,49 @@ fn a_pill_label_fills_its_tag_and_a_plain_one_does_not() {
         radius: 4.0,
     };
     let plain = label_at(anchor, gap, font_size, 0x000000FF, "Section 5");
-    let tagged = ChromeLabel { pill: Some(pill), ..plain.clone() };
+    let tagged = ChromeLabel {
+        pill: Some(pill),
+        ..plain.clone()
+    };
 
     let (ax, ay) = world_to_device(anchor.0, anchor.1, &viewport);
     // Inside the left padding (no glyph there), a little above the tag's
     // near side, which sits the gap above the edge.
-    let probe = (
-        (ax + 3.0 * dpr) as i32,
-        (ay - (gap + 2.0) * dpr) as i32,
+    let probe = ((ax + 3.0 * dpr) as i32, (ay - (gap + 2.0) * dpr) as i32);
+    let painted = pixel_at(
+        &paint_label(tagged, (512, 512), &viewport),
+        probe.0,
+        probe.1,
     );
-    let painted = pixel_at(&paint_label(tagged, (512, 512), &viewport), probe.0, probe.1);
-    assert_eq!(painted, [255, 0, 0, 255], "the pad is the pill's background");
+    assert_eq!(
+        painted,
+        [255, 0, 0, 255],
+        "the pad is the pill's background"
+    );
     let untouched = pixel_at(&paint_label(plain, (512, 512), &viewport), probe.0, probe.1);
-    assert_eq!(untouched, [255, 255, 255, 255], "a plain label paints no tag");
+    assert_eq!(
+        untouched,
+        [255, 255, 255, 255],
+        "a plain label paints no tag"
+    );
     // Just below the near side (between tag and edge) stays clear for both.
     let below = pixel_at(
-        &paint_label(ChromeLabel { pill: Some(pill), ..label_at(anchor, gap, font_size, 0x000000FF, "Section 5") }, (512, 512), &viewport),
+        &paint_label(
+            ChromeLabel {
+                pill: Some(pill),
+                ..label_at(anchor, gap, font_size, 0x000000FF, "Section 5")
+            },
+            (512, 512),
+            &viewport,
+        ),
         probe.0,
         (ay - (gap - 2.0) * dpr) as i32,
     );
-    assert_eq!(below, [255, 255, 255, 255], "the gap stays clear under the tag");
+    assert_eq!(
+        below,
+        [255, 255, 255, 255],
+        "the gap stays clear under the tag"
+    );
 }
 
 // ── LABELS: the painted rectangle IS the one the placement implies ──────
@@ -1609,7 +1640,7 @@ fn every_label_lands_in_the_rectangle_its_placement_implies() {
                         normal_x: side * -sin,
                         normal_y: side * cos,
                         align,
-                                ..label_at(anchor, gap, font_size, 0x0D99FFFF, text)
+                        ..label_at(anchor, gap, font_size, 0x0D99FFFF, text)
                     };
                     let case = format!("{angle_deg}° normal {side:+} {align:?}");
 
@@ -1693,7 +1724,13 @@ fn selected_member_contour_matches_selection_width_without_handles() {
             for component in [false, true] {
                 let contour = crate::testing::hover_box_contour(10.0, 10.0, 30.0, 30.0, 0.0);
                 let member = ChromeSelection {
-                    bbox: ChromeBox { x: 10.0, y: 10.0, w: 30.0, h: 30.0, ..ChromeBox::default() },
+                    bbox: ChromeBox {
+                        x: 10.0,
+                        y: 10.0,
+                        w: 30.0,
+                        h: 30.0,
+                        ..ChromeBox::default()
+                    },
                     contour: contour.clone(),
                     uses_component_accent: component,
                     is_primary: false,
@@ -1709,25 +1746,48 @@ fn selected_member_contour_matches_selection_width_without_handles() {
                 let draw = |state: ChromeState| {
                     let mut surface = skia_safe::surfaces::raster_n32_premul((200, 200)).unwrap();
                     surface.canvas().clear(Color::TRANSPARENT);
-                    paint_chrome(surface.canvas(), &state, &vp(scale, dpr), &FontStore::default(), false);
+                    paint_chrome(
+                        surface.canvas(),
+                        &state,
+                        &vp(scale, dpr),
+                        &FontStore::default(),
+                        false,
+                    );
                     let info = skia_safe::ImageInfo::new(
-                        (200, 200), skia_safe::ColorType::RGBA8888,
-                        skia_safe::AlphaType::Unpremul, None,
+                        (200, 200),
+                        skia_safe::ColorType::RGBA8888,
+                        skia_safe::AlphaType::Unpremul,
+                        None,
                     );
                     let mut pixels = vec![0u8; 200 * 200 * 4];
                     assert!(surface.image_snapshot().read_pixels(
-                        &info, &mut pixels, 200 * 4, (0, 0), skia_safe::image::CachingHint::Allow,
+                        &info,
+                        &mut pixels,
+                        200 * 4,
+                        (0, 0),
+                        skia_safe::image::CachingHint::Allow,
                     ));
                     pixels
                 };
-                let selected = draw(ChromeState { selection: vec![member.clone()], ..palette.clone() });
+                let selected = draw(ChromeState {
+                    selection: vec![member.clone()],
+                    ..palette.clone()
+                });
                 // A regular selection frame with handles disabled is the visual oracle.
                 let frame = draw(ChromeState {
-                    selection: vec![ChromeSelection { contour: Vec::new(), is_primary: true, ..member }],
+                    selection: vec![ChromeSelection {
+                        contour: Vec::new(),
+                        is_primary: true,
+                        ..member
+                    }],
                     ..palette.clone()
                 });
                 let edges = [10.0 * scale * dpr, 40.0 * scale * dpr];
-                for (index, (actual, expected)) in selected.chunks_exact(4).zip(frame.chunks_exact(4)).enumerate() {
+                for (index, (actual, expected)) in selected
+                    .chunks_exact(4)
+                    .zip(frame.chunks_exact(4))
+                    .enumerate()
+                {
                     let x = (index % 200) as f32 + 0.5;
                     let y = (index / 200) as f32 + 0.5;
                     // Contours have joined corners; frames are four butt-capped
@@ -1742,9 +1802,17 @@ fn selected_member_contour_matches_selection_width_without_handles() {
                             "pixel {x},{y}: {actual:?} != {expected:?}, dpr={dpr}, scale={scale}, component={component}");
                     }
                 }
-                let hover = draw(ChromeState { hover: contour, hover_uses_component_accent: component, ..palette });
-                let coverage = |pixels: &[u8]| pixels.chunks_exact(4).map(|p| u64::from(p[3])).sum::<u64>();
-                assert!(coverage(&hover) > coverage(&selected), "hover retains its thicker stroke");
+                let hover = draw(ChromeState {
+                    hover: contour,
+                    hover_uses_component_accent: component,
+                    ..palette
+                });
+                let coverage =
+                    |pixels: &[u8]| pixels.chunks_exact(4).map(|p| u64::from(p[3])).sum::<u64>();
+                assert!(
+                    coverage(&hover) > coverage(&selected),
+                    "hover retains its thicker stroke"
+                );
             }
         }
     }
@@ -2269,7 +2337,11 @@ fn snap_segments_are_bounded_and_contact_size_is_zoom_invariant() {
                 (100.0 / scale, 180.0 / scale),
             ],
         };
-        super::snap_guides::draw_snap_lines(surface.canvas(), std::slice::from_ref(&line), &vp(scale, 1.0));
+        super::snap_guides::draw_snap_lines(
+            surface.canvas(),
+            std::slice::from_ref(&line),
+            &vp(scale, 1.0),
+        );
         super::snap_guides::draw_snap_contacts(surface.canvas(), &[line], &vp(scale, 1.0));
         let image = surface.image_snapshot();
         assert_eq!(pixel_at(&image, 100, 10), [255, 255, 255, 255]);

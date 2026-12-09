@@ -62,7 +62,12 @@ pub(super) fn crop_unit_rect(crop: Option<[f32; 6]>) -> Option<(f32, f32, f32, f
         max_y = max_y.max(y);
     }
     let clamp01 = |v: f32| v.clamp(0.0, 1.0);
-    Some((clamp01(min_x), clamp01(min_y), clamp01(max_x), clamp01(max_y)))
+    Some((
+        clamp01(min_x),
+        clamp01(min_y),
+        clamp01(max_x),
+        clamp01(max_y),
+    ))
 }
 
 #[cfg(test)]

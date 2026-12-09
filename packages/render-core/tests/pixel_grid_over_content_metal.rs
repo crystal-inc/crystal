@@ -48,7 +48,16 @@ impl Clock for InstantClock {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn core_bytes(id: u32, parent: u32, kind: u8, x: f32, y: f32, w: f32, h: f32, mask: u16) -> Vec<u8> {
+fn core_bytes(
+    id: u32,
+    parent: u32,
+    kind: u8,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    mask: u16,
+) -> Vec<u8> {
     let mut core = vec![0u8; UPSERT_CORE_SIZE];
     core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
     core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&parent.to_le_bytes());
@@ -115,7 +124,12 @@ fn make_metal() -> Option<(gpu::DirectContext, skia_safe::Surface)> {
         )
     };
     let mut ctx = gpu::direct_contexts::make_metal(&backend, None)?;
-    let image_info = ImageInfo::new((SURFACE, SURFACE), ColorType::RGBA8888, AlphaType::Premul, None);
+    let image_info = ImageInfo::new(
+        (SURFACE, SURFACE),
+        ColorType::RGBA8888,
+        AlphaType::Premul,
+        None,
+    );
     let surface = gpu::surfaces::render_target(
         &mut ctx,
         Budgeted::Yes,
@@ -146,7 +160,12 @@ fn pixel_grid_overlay_paints_over_content() {
     render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&full_content_scene());
     state.set_viewport(0.0, 0.0, GRID_SCALE, SURFACE as f32, SURFACE as f32, 1.0);
-    state.render(1000.0, &InstantClock { start: Instant::now() }); // generous budget → Full frame
+    state.render(
+        1000.0,
+        &InstantClock {
+            start: Instant::now(),
+        },
+    ); // generous budget → Full frame
 
     // Read a horizontal strip well inside the RED content. At 5× the vertical grid
     // lines land every 5 device px, so a 40px strip crosses several of them: line
@@ -166,9 +185,18 @@ fn pixel_grid_overlay_paints_over_content() {
     }
 
     // Content shows through everywhere (every pixel is still red-dominant).
-    assert!(min_r > 180, "content should stay red under the grid, min R = {min_r}");
+    assert!(
+        min_r > 180,
+        "content should stay red under the grid, min R = {min_r}"
+    );
     // A grid line tinted at least one pixel grey (green channel lifted well off 0)...
-    assert!(max_g > 20, "no grid line found over the content (max G = {max_g})");
+    assert!(
+        max_g > 20,
+        "no grid line found over the content (max G = {max_g})"
+    );
     // ...while between the lines the red content is essentially untinted.
-    assert!(min_g < 15, "content never shows through between grid lines (min G = {min_g})");
+    assert!(
+        min_g < 15,
+        "content never shows through between grid lines (min G = {min_g})"
+    );
 }

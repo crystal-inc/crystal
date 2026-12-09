@@ -63,7 +63,11 @@ pub(super) fn emit_text(
         ) else {
             continue;
         };
-        let Some(fill) = span.fills.iter().find(|fill| fill.visible && fill.opacity > 0.0) else {
+        let Some(fill) = span
+            .fills
+            .iter()
+            .find(|fill| fill.visible && fill.opacity > 0.0)
+        else {
             continue;
         };
         let Some(paint) = build_fill(

@@ -250,7 +250,8 @@ fn automatic_fidelity_restore_keeps_the_previous_receipt_until_full_completion()
 
     // Resizing changes the raster. Translating the only root can reuse its
     // full-quality texture immediately and requires no fidelity restore.
-    host.set_modifier_box(node, 5.0, 5.0, 50.0, 45.0, 8.0, 0.0, false).unwrap();
+    host.set_modifier_box(node, 5.0, 5.0, 50.0, 45.0, 8.0, 0.0, false)
+        .unwrap();
     let changed = host.read_presentation_state().unwrap();
     assert!(changed.scene_generation > previous.scene_generation);
     for (partials, _) in (0..20).enumerate() {

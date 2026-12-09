@@ -111,24 +111,35 @@ fn panning_text_out_and_back_preserves_completed_scene_pixels_until_an_edit() {
         assert_eq!(state.text_layout.contains_key(&1), visible);
         assert_eq!(state.retained_text_layout.get(1).is_some(), !visible);
         assert!(
-            state.zoom_overview().is_some_and(|view| std::sync::Arc::ptr_eq(&view, &original)),
+            state
+                .zoom_overview()
+                .is_some_and(|view| std::sync::Arc::ptr_eq(&view, &original)),
             "moving the camera to {x} must preserve already rendered text"
         );
     }
 
     position(&mut state);
-    assert!(state.zoom_overview().is_none(), "moving the text changes its pixels");
+    assert!(
+        state.zoom_overview().is_none(),
+        "moving the text changes its pixels"
+    );
 
     for _ in 0..32 {
         state.render(16., &clock);
     }
     state.prepare_idle_zoom_overview(&device);
-    assert!(state.zoom_overview().is_some(), "the edited view can be captured again");
+    assert!(
+        state.zoom_overview().is_some(),
+        "the edited view can be captured again"
+    );
     assert_eq!(
         state.apply_deltas(&packet(OP_REMOVE, &1u32.to_le_bytes(), false)),
         0
     );
-    assert!(state.zoom_overview().is_none(), "deleted text must disappear from the preview");
+    assert!(
+        state.zoom_overview().is_none(),
+        "deleted text must disappear from the preview"
+    );
 }
 
 #[test]

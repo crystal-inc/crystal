@@ -221,11 +221,7 @@ impl SceneWalkState {
         }
     }
 
-    fn push(
-        &mut self,
-        id: u32,
-        instance_scope: Option<SceneWalkInstanceScope>,
-    ) {
+    fn push(&mut self, id: u32, instance_scope: Option<SceneWalkInstanceScope>) {
         self.stack.push(Frame {
             id,
             instance_scope,
@@ -292,7 +288,11 @@ mod tests {
         }
 
         fn children_of(&self, id: u32) -> &[u32] {
-            if id == self.root.id { self.children.as_slice() } else { &[] }
+            if id == self.root.id {
+                self.children.as_slice()
+            } else {
+                &[]
+            }
         }
 
         fn text_version(&self, _id: u32) -> u64 {

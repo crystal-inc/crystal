@@ -278,7 +278,10 @@ fn v2_text() {
     assert_eq!(bold.text, "Bold ");
     assert_eq!(bold.font_id, 1);
     assert_eq!(bold.font_weight, 700);
-    assert_eq!(bold.fills[0].paint, render_core::scene::paint_data::Paint::Solid { rgba: 0xFF0000FF });
+    assert_eq!(
+        bold.fills[0].paint,
+        render_core::scene::paint_data::Paint::Solid { rgba: 0xFF0000FF }
+    );
     assert!(!bold.italic);
     assert_eq!(bold.font_alias, "1-700-normal");
 
@@ -296,7 +299,10 @@ fn v2_text() {
     assert_eq!(p1.align, TextAlign::Center);
     assert_eq!(p1.spans.len(), 1);
     assert_eq!(p1.spans[0].text, "green");
-    assert_eq!(p1.spans[0].fills[0].paint, render_core::scene::paint_data::Paint::Solid { rgba: 0x00FF00FF });
+    assert_eq!(
+        p1.spans[0].fills[0].paint,
+        render_core::scene::paint_data::Paint::Solid { rgba: 0x00FF00FF }
+    );
     assert_eq!(p1.spans[0].font_alias, "3-400-normal");
 }
 
@@ -363,11 +369,17 @@ fn chrome_roundtrip() {
         vec![
             SnapLine {
                 axis: 0,
-                value: 12.5, from:20.0,to:80.0,contacts:vec![(12.5,20.0),(12.5,80.0)]
+                value: 12.5,
+                from: 20.0,
+                to: 80.0,
+                contacts: vec![(12.5, 20.0), (12.5, 80.0)]
             },
             SnapLine {
                 axis: 1,
-                value: 42.0, from:0.0,to:500.0,contacts:vec![]
+                value: 42.0,
+                from: 0.0,
+                to: 500.0,
+                contacts: vec![]
             },
         ]
     );

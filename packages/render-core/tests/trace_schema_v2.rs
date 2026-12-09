@@ -208,31 +208,58 @@ fn ts_fixture_round_trips_across_the_rust_contract() {
 
     assert_eq!(records.len(), 19);
     assert_eq!(
-        records.iter().map(|record| record.producer_id).collect::<BTreeSet<_>>(),
+        records
+            .iter()
+            .map(|record| record.producer_id)
+            .collect::<BTreeSet<_>>(),
         BTreeSet::from([1, 2, 3, 4, 5]),
     );
     assert_eq!(
-        records.iter().map(|record| record.record_kind_id).collect::<BTreeSet<_>>(),
+        records
+            .iter()
+            .map(|record| record.record_kind_id)
+            .collect::<BTreeSet<_>>(),
         BTreeSet::from([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
     );
     assert_eq!(
-        records.iter().map(|record| record.action_id).collect::<BTreeSet<_>>(),
+        records
+            .iter()
+            .map(|record| record.action_id)
+            .collect::<BTreeSet<_>>(),
         BTreeSet::from([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
     );
     assert_eq!(
-        records.iter().map(|record| record.subject_id).collect::<BTreeSet<_>>(),
+        records
+            .iter()
+            .map(|record| record.subject_id)
+            .collect::<BTreeSet<_>>(),
         BTreeSet::from([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]),
     );
     assert_eq!(
-        records.iter().map(|record| record.reason_id).collect::<BTreeSet<_>>(),
+        records
+            .iter()
+            .map(|record| record.reason_id)
+            .collect::<BTreeSet<_>>(),
         BTreeSet::from([1, 2, 3, 4, 5, 6, 7, 8]),
     );
-    assert!(records.iter().any(|record| record.context.cause_ref.is_some()));
-    assert!(records.iter().any(|record| record.context.scene_revision.is_some()));
-    assert!(records.iter().any(|record| record.context.viewport_revision.is_some()));
-    assert!(records.iter().any(|record| record.context.input_seq.is_some()));
-    assert!(records.iter().any(|record| record.context.gesture_seq.is_some()));
-    assert!(records.iter().any(|record| record.context.scenario_step_seq.is_some()));
+    assert!(records
+        .iter()
+        .any(|record| record.context.cause_ref.is_some()));
+    assert!(records
+        .iter()
+        .any(|record| record.context.scene_revision.is_some()));
+    assert!(records
+        .iter()
+        .any(|record| record.context.viewport_revision.is_some()));
+    assert!(records
+        .iter()
+        .any(|record| record.context.input_seq.is_some()));
+    assert!(records
+        .iter()
+        .any(|record| record.context.gesture_seq.is_some()));
+    assert!(records
+        .iter()
+        .any(|record| record.context.scenario_step_seq.is_some()));
 
     assert_eq!(
         encode_trace_fixture(&records).expect("fixture re-encodes"),
@@ -255,7 +282,10 @@ fn fixture_decoder_rejects_unknown_major_version() {
 fn fixture_decoder_rejects_truncated_optional_fields() {
     let bytes = &TRACE_V2_ROUND_TRIP_FIXTURE[..TRACE_V2_ROUND_TRIP_FIXTURE.len() - 1];
 
-    assert_eq!(decode_trace_fixture(bytes), Err(TraceFixtureError::Truncated));
+    assert_eq!(
+        decode_trace_fixture(bytes),
+        Err(TraceFixtureError::Truncated)
+    );
 }
 
 #[test]

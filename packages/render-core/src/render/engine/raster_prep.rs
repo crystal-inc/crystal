@@ -36,6 +36,8 @@ struct Job {
     asset: u32,
     registration: Arc<AssetRegistration>,
     source: Option<Image>,
+    /// The halvings of `source` already made (`downsample_from`).
+    levels: Vec<Image>,
     target: Target,
 }
 
@@ -49,6 +51,9 @@ pub(super) enum Target {
     /// The stepped footprint target and mip gate, known once the source is
     /// decoded.
     Footprint(crate::render::images::AssetFootprint),
+    /// A part of the source, `[left, top, right, bottom]` in source pixels,
+    /// at `size` and without mips: an image detail (`images::detail`).
+    Region { region: [u32; 4], size: (u32, u32) },
 }
 
 /// A resolved upload: pixel size and mip chain.
@@ -61,6 +66,14 @@ impl Target {
             Target::Footprint(footprint) => {
                 super::raster::upload_shape(footprint, native_w, native_h)
             }
+            Target::Region { size, .. } => Some((size, false)),
+        }
+    }
+
+    fn region(self) -> Option<[u32; 4]> {
+        match self {
+            Target::Region { region, .. } => Some(region),
+            _ => None,
         }
     }
 }
@@ -72,19 +85,36 @@ struct Done {
     decoded: Option<Image>,
     /// The raster to upload as `upload`, or `None` when the source itself is.
     resized: Option<Image>,
+    /// The chain of the source's halvings the resample went through.
+    levels: Vec<Image>,
     upload: Option<Upload>,
+    /// The part of the source it holds, for a `Target::Region`.
+    region: Option<[u32; 4]>,
     failed: bool,
 }
 
 impl Done {
     fn failed(registration: Arc<AssetRegistration>) -> Self {
-        Done { registration, decoded: None, resized: None, upload: None, failed: true }
+        Done {
+            registration,
+            decoded: None,
+            resized: None,
+            levels: Vec::new(),
+            upload: None,
+            region: None,
+            failed: true,
+        }
     }
 
     /// Estimated host bytes of the rasters this result holds.
     fn bytes(&self) -> usize {
         let raster = |image: &Image| image.width() as usize * image.height() as usize * 4;
-        self.decoded.iter().chain(&self.resized).map(raster).sum()
+        self.decoded
+            .iter()
+            .chain(&self.resized)
+            .chain(&self.levels)
+            .map(raster)
+            .sum()
     }
 }
 
@@ -98,10 +128,13 @@ pub(super) enum Prepared {
     /// wants: keep it, the resample follows.
     Decoded(Image),
     /// `decoded` is the newly decoded source (when the request had none);
-    /// `raster` is what to upload — `None` meaning the source as it is.
+    /// `raster` is what to upload — `None` meaning the source as it is;
+    /// `levels` the chain of the source's halvings the resample went
+    /// through, to keep with it when longer than the one it has.
     Ready {
         decoded: Option<Image>,
         raster: Option<Image>,
+        levels: Vec<Image>,
     },
 }
 
@@ -116,19 +149,26 @@ pub(super) fn decode(registration: &AssetRegistration) -> Option<Image> {
     Some(raster.make_non_texture_image(None).unwrap_or(raster))
 }
 
-/// The raster an upload of `src` as `upload` sends: resampled to its size, with
-/// its mip chain built here rather than inside the upload. `None` when that is
-/// the source as it is.
-pub(super) fn prepare(src: &Image, ((w, h), mips): Upload) -> Option<Image> {
-    let resized = resize(src, w, h);
+/// The raster an upload of `src` as `upload` sends: resampled to its size, from
+/// the nearest of its `levels` (`downsample_from`), with its mip chain built
+/// here rather than inside the upload. `None` when that is the source as it
+/// is. Also answers the chain of halvings it went through.
+fn prepare(src: &Image, levels: &[Image], ((w, h), mips): Upload) -> (Option<Image>, Vec<Image>) {
+    let (resized, made) = if w == 0 || h == 0 || (src.width() as u32, src.height() as u32) == (w, h)
+    {
+        (None, Vec::new())
+    } else {
+        downsample_from(src, levels, (w, h))
+    };
     if !mips {
-        return resized;
+        return (resized, made);
     }
-    resized
+    let mipped = resized
         .as_ref()
         .unwrap_or(src)
         .with_default_mipmaps()
-        .or(resized)
+        .or(resized);
+    (mipped, made)
 }
 
 /// Resample a CPU raster to `(target_w, target_h)`. `None` when the target is
@@ -140,14 +180,152 @@ pub(super) fn resize(src: &Image, target_w: u32, target_h: u32) -> Option<Image>
     if src.width() as u32 == target_w && src.height() as u32 == target_h {
         return None;
     }
-    let info = ImageInfo::new(
-        (target_w as i32, target_h as i32),
-        src.color_type(),
-        src.alpha_type(),
-        src.color_space(),
-    );
+    downsample(src, (target_w, target_h))
+}
+
+/// Bring `src` to `target` the way every image the canvas or an export shows is
+/// brought down: each output pixel is the area average of the source pixels it
+/// covers, as a photo looks when it is simply seen smaller (`downsample_from`).
+pub(super) fn downsample(src: &Image, target: (u32, u32)) -> Option<Image> {
+    downsample_from(src, &[], target).0
+}
+
+/// `downsample`, starting from the nearest of `levels`, the successive 2×2
+/// halvings of `src` an earlier call made; answers the raster and the chain of
+/// halvings it went through (the kept ones and any it made), for the caller to
+/// keep with `src` when it is longer than `levels`.
+///
+/// A bilinear or cubic resample reads a fixed few source pixels per output
+/// pixel and skips the rest, so below a 2× reduction fine detail turns to moiré
+/// and a zoomed-out photo reads grainy beside crisp vectors; only a halving
+/// escapes that. So it halves first, while both axes are more than four times
+/// their target (Skia's bilinear at 2× is the 2×2 box), then averages the rest
+/// of the reduction exactly, separably, in a pass that reads a few source
+/// pixels per output pixel. Halving further would cost detail: two box filters
+/// in a row are softer than one. The halvings depend only on `src`, so a zoom
+/// that asks for a new size again resamples from the nearest one, in time
+/// proportional to the size it draws rather than to the source.
+///
+/// An axis the target enlarges is resampled bilinearly instead, which has no
+/// pixels to skip. Premultiplied RGBA8, so transparent pixels carry no colour
+/// into the average; the source's colour space is kept. The results own their
+/// pixels.
+pub(super) fn downsample_from(
+    src: &Image,
+    levels: &[Image],
+    target: (u32, u32),
+) -> (Option<Image>, Vec<Image>) {
+    let (target_w, target_h) = (target.0.max(1), target.1.max(1));
+    let (w, h) = (src.width() as u32, src.height() as u32);
+    let alpha = match src.alpha_type() {
+        skia_safe::AlphaType::Opaque => skia_safe::AlphaType::Opaque,
+        _ => skia_safe::AlphaType::Premul,
+    };
+    let info = |w: u32, h: u32| {
+        ImageInfo::new(
+            (w as i32, h as i32),
+            skia_safe::ColorType::RGBA8888,
+            alpha,
+            src.color_space(),
+        )
+    };
     let sampling = SamplingOptions::new(FilterMode::Linear, skia_safe::MipmapMode::None);
-    src.make_scaled(&info, sampling)
+    if target_w > w || target_h > h {
+        return (
+            src.make_scaled(&info(target_w, target_h), sampling),
+            Vec::new(),
+        );
+    }
+    let mut chain = Vec::new();
+    let mut current = src.clone();
+    let (mut w, mut h) = (w, h);
+    while w > target_w.saturating_mul(4) && h > target_h.saturating_mul(4) {
+        let next = (w.div_ceil(2), h.div_ceil(2));
+        let kept = levels
+            .get(chain.len())
+            .filter(|image| (image.width() as u32, image.height() as u32) == next);
+        current = match kept {
+            Some(image) => image.clone(),
+            None => match current.make_scaled(&info(next.0, next.1), sampling) {
+                Some(image) => image,
+                None => return (None, chain),
+            },
+        };
+        chain.push(current.clone());
+        (w, h) = next;
+    }
+    if (w, h) == (target_w, target_h) {
+        return (Some(current), chain);
+    }
+    let src = &current;
+    let mut pixels = vec![0u8; (w as usize) * (h as usize) * 4];
+    if !src.read_pixels(
+        &info(w, h),
+        &mut pixels,
+        w as usize * 4,
+        (0, 0),
+        skia_safe::image::CachingHint::Disallow,
+    ) {
+        return (None, chain);
+    }
+    // Rows: w → target_w, kept in f32 so the columns pass averages unrounded.
+    let columns = area_weights(w, target_w);
+    let mut rows = vec![0f32; (target_w as usize) * (h as usize) * 4];
+    for y in 0..h as usize {
+        let line = &pixels[y * w as usize * 4..(y + 1) * w as usize * 4];
+        for (x, (first, weights)) in columns.iter().enumerate() {
+            let out = &mut rows[(y * target_w as usize + x) * 4..][..4];
+            for (i, weight) in weights.iter().enumerate() {
+                let px = &line[(first + i) * 4..][..4];
+                for c in 0..4 {
+                    out[c] += px[c] as f32 * weight;
+                }
+            }
+        }
+    }
+    // Columns: h → target_h.
+    let lines = area_weights(h, target_h);
+    let mut out = vec![0u8; (target_w as usize) * (target_h as usize) * 4];
+    for (y, (first, weights)) in lines.iter().enumerate() {
+        for x in 0..target_w as usize {
+            let mut sum = [0f32; 4];
+            for (i, weight) in weights.iter().enumerate() {
+                let px = &rows[((first + i) * target_w as usize + x) * 4..][..4];
+                for c in 0..4 {
+                    sum[c] += px[c] * weight;
+                }
+            }
+            let dst = &mut out[(y * target_w as usize + x) * 4..][..4];
+            for c in 0..4 {
+                dst[c] = sum[c].round().clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+    let raster = skia_safe::images::raster_from_data(
+        &info(target_w, target_h),
+        Data::new_copy(&out),
+        target_w as usize * 4,
+    );
+    (raster, chain)
+}
+
+/// For each of `to` output pixels along an axis of `from` source pixels, the
+/// first source pixel it covers and the weights of every one it covers: the
+/// overlap of that source pixel with the output pixel's span, normalised to sum
+/// to one.
+fn area_weights(from: u32, to: u32) -> Vec<(usize, Vec<f32>)> {
+    let scale = from as f64 / to as f64;
+    (0..to)
+        .map(|i| {
+            let (start, end) = (i as f64 * scale, (i + 1) as f64 * scale);
+            let first = start.floor() as usize;
+            let last = (end.ceil() as usize).min(from as usize);
+            let weights = (first..last)
+                .map(|j| ((end.min(j as f64 + 1.0) - start.max(j as f64)) / scale) as f32)
+                .collect();
+            (first, weights)
+        })
+        .collect()
 }
 
 /// The asset id whose preparation panics, for the worker's unwind test.
@@ -180,18 +358,59 @@ fn run(job: Job) -> (u32, Done) {
     let upload = job
         .target
         .resolve(source.width() as u32, source.height() as u32);
-    let resized = upload.and_then(|upload| prepare(source, upload));
+    let levels = if decoded.is_some() {
+        &[][..]
+    } else {
+        &job.levels[..]
+    };
+    let region = job.target.region();
+    let (resized, levels) = match (upload, region) {
+        (Some((size, _)), Some(region)) => (crop_and_downsample(source, region, size), Vec::new()),
+        (Some(upload), None) => prepare(source, levels, upload),
+        (None, _) => (None, Vec::new()),
+    };
     (
         job.asset,
         Done {
             registration: job.registration,
             decoded,
             resized,
+            levels,
             upload,
+            region,
             failed: false,
         },
     )
 }
+
+/// `region` of `source` (`[left, top, right, bottom]` in its pixels) brought
+/// to `size` by `downsample`. `None` when the region is empty or outside it.
+fn crop_and_downsample(source: &Image, region: [u32; 4], size: (u32, u32)) -> Option<Image> {
+    let [left, top, right, bottom] = region;
+    let bounds = skia_safe::IRect::from_ltrb(
+        left as i32,
+        top as i32,
+        (right as i32).min(source.width()),
+        (bottom as i32).min(source.height()),
+    );
+    if bounds.is_empty() {
+        return None;
+    }
+    let part = source.make_subset(
+        None,
+        bounds,
+        skia_safe::image::RequiredProperties { mipmapped: false },
+    )?;
+    if (part.width() as u32, part.height() as u32) == size {
+        return Some(part);
+    }
+    downsample(&part, size)
+}
+
+/// What a preparation is keyed by: its asset, and whether it prepares part of
+/// the source (an image detail) rather than the whole texture. The two run
+/// side by side and neither replaces the other.
+type Key = (u32, bool);
 
 /// A finished preparation waiting for its request.
 struct Waiting {
@@ -209,8 +428,8 @@ struct Waiting {
 pub(crate) struct RasterPrep {
     pool: pool::Pool,
     /// The registration each asset's in-flight job prepares.
-    in_flight: HashMap<u32, Arc<AssetRegistration>>,
-    done: HashMap<u32, Waiting>,
+    in_flight: HashMap<Key, Arc<AssetRegistration>>,
+    done: HashMap<Key, Waiting>,
     /// Registrations whose preparation failed: answered `Failed` until re-registered.
     failed: HashMap<u32, Arc<AssetRegistration>>,
     sequence: u64,
@@ -252,7 +471,7 @@ impl RasterPrep {
     /// Drop whatever was prepared for `asset`: its registration changed or left.
     pub(super) fn forget(&mut self, asset: u32) {
         self.collect();
-        self.done.remove(&asset);
+        self.done.retain(|&(id, _), _| id != asset);
         self.failed.remove(&asset);
     }
 
@@ -278,18 +497,18 @@ impl RasterPrep {
         self.done
             .retain(|_, w| kept(w) || now.duration_since(w.since) < ttl);
         let mut bytes: usize = self.done.values().map(|w| w.done.bytes()).sum();
-        let mut oldest: Vec<(u64, u32, usize)> = self
+        let mut oldest: Vec<(u64, Key, usize)> = self
             .done
             .iter()
             .filter(|(_, w)| !kept(w))
-            .map(|(&asset, w)| (w.sequence, asset, w.done.bytes()))
+            .map(|(&key, w)| (w.sequence, key, w.done.bytes()))
             .collect();
         oldest.sort_unstable();
-        for (_, asset, size) in oldest {
+        for (_, key, size) in oldest {
             if self.done.len() <= MAX_DONE && bytes <= self.byte_limit {
                 break;
             }
-            self.done.remove(&asset);
+            self.done.remove(&key);
             bytes -= size;
         }
     }
@@ -306,12 +525,13 @@ impl RasterPrep {
         self.batch += 1;
         let since = std::time::Instant::now();
         for (asset, done) in finished {
+            let key = (asset, done.region.is_some());
             if self
                 .in_flight
-                .get(&asset)
+                .get(&key)
                 .is_some_and(|reg| Arc::ptr_eq(reg, &done.registration))
             {
-                self.in_flight.remove(&asset);
+                self.in_flight.remove(&key);
             }
             self.sequence += 1;
             let waiting = Waiting {
@@ -321,7 +541,7 @@ impl RasterPrep {
                 wanted: u64::MAX,
                 done,
             };
-            self.done.insert(asset, waiting);
+            self.done.insert(key, waiting);
         }
     }
 
@@ -333,7 +553,7 @@ impl RasterPrep {
             return true;
         }
         let (epoch, now) = (self.epoch, std::time::Instant::now());
-        self.done.get_mut(&asset).is_some_and(|w| {
+        self.done.get_mut(&(asset, false)).is_some_and(|w| {
             let current = Arc::ptr_eq(&w.done.registration, registration);
             if current {
                 (w.wanted, w.since) = (epoch, now);
@@ -343,7 +563,9 @@ impl RasterPrep {
     }
 
     fn has_failed(&self, asset: u32, registration: &Arc<AssetRegistration>) -> bool {
-        self.failed.get(&asset).is_some_and(|reg| Arc::ptr_eq(reg, registration))
+        self.failed
+            .get(&asset)
+            .is_some_and(|reg| Arc::ptr_eq(reg, registration))
     }
 
     /// Block on the pool until nothing is in flight, or `timeout` passes.
@@ -363,20 +585,25 @@ impl RasterPrep {
         }
     }
 
-    /// Hold a claimed raster the upload budget turned away until a frame asks for `upload` again.
+    /// Hold a claimed raster the upload budget turned away until a frame asks
+    /// for `target` again.
     pub(super) fn keep(
         &mut self,
         asset: u32,
         registration: &Arc<AssetRegistration>,
         raster: Image,
         upload: Upload,
+        target: Target,
     ) {
+        let region = target.region();
         self.sequence += 1;
         let done = Done {
             registration: registration.clone(),
             decoded: None,
             resized: Some(raster),
+            levels: Vec::new(),
             upload: Some(upload),
+            region,
             failed: false,
         };
         let waiting = Waiting {
@@ -386,7 +613,7 @@ impl RasterPrep {
             wanted: self.epoch,
             done,
         };
-        self.done.insert(asset, waiting);
+        self.done.insert((asset, region.is_some()), waiting);
     }
 
     /// The raster to upload for `asset` at `target`, from `source` (decoded
@@ -396,13 +623,15 @@ impl RasterPrep {
         asset: u32,
         registration: &Arc<AssetRegistration>,
         source: Option<&Image>,
+        levels: &[Image],
         target: Target,
     ) -> Prepared {
         self.collect();
         if self.has_failed(asset, registration) {
             return Prepared::Failed;
         }
-        if let Some(Waiting { done, .. }) = self.done.remove(&asset) {
+        let key = (asset, target.region().is_some());
+        if let Some(Waiting { done, .. }) = self.done.remove(&key) {
             if Arc::ptr_eq(&done.registration, registration) {
                 if done.failed {
                     self.failed.insert(asset, done.registration);
@@ -411,11 +640,13 @@ impl RasterPrep {
                 let native = source
                     .or(done.decoded.as_ref())
                     .map(|src| (src.width() as u32, src.height() as u32));
-                let fits = native.is_some_and(|(w, h)| target.resolve(w, h) == done.upload);
+                let fits = native.is_some_and(|(w, h)| target.resolve(w, h) == done.upload)
+                    && target.region() == done.region;
                 if fits {
                     return Prepared::Ready {
                         decoded: done.decoded,
                         raster: done.resized,
+                        levels: done.levels,
                     };
                 }
                 if source.is_none() {
@@ -427,7 +658,7 @@ impl RasterPrep {
         }
         if self
             .in_flight
-            .get(&asset)
+            .get(&key)
             .is_some_and(|reg| Arc::ptr_eq(reg, registration))
         {
             return Prepared::Pending;
@@ -439,11 +670,12 @@ impl RasterPrep {
             asset,
             registration: registration.clone(),
             source: source.cloned(),
+            levels: levels.to_vec(),
             target,
         };
         match self.pool.submit(job) {
             Ok(()) => {
-                self.in_flight.insert(asset, registration.clone());
+                self.in_flight.insert(key, registration.clone());
                 Prepared::Pending
             }
             // No worker: prepare inline.
@@ -456,6 +688,7 @@ impl RasterPrep {
                     Prepared::Ready {
                         decoded: done.decoded,
                         raster: done.resized,
+                        levels: done.levels,
                     }
                 }
             }
@@ -536,7 +769,9 @@ mod pool {
         /// Block until a result arrives (or `timeout`), then take every one waiting.
         pub(super) fn wait(&mut self, timeout: std::time::Duration) -> Vec<(u32, Done)> {
             match self.results.recv_timeout(timeout) {
-                Ok(first) => std::iter::once(first).chain(self.results.try_iter()).collect(),
+                Ok(first) => std::iter::once(first)
+                    .chain(self.results.try_iter())
+                    .collect(),
                 Err(_) => Vec::new(),
             }
         }
@@ -627,7 +862,7 @@ mod tests {
         target: Target,
     ) -> Prepared {
         for _ in 0..5000 {
-            match prep.request(asset, reg, source, target) {
+            match prep.request(asset, reg, source, &[], target) {
                 Prepared::Pending => std::thread::sleep(std::time::Duration::from_millis(1)),
                 other => return other,
             }
@@ -635,12 +870,74 @@ mod tests {
         panic!("preparation never finished");
     }
 
+    /// A photo shown far below its size keeps what it shows: every source pixel
+    /// counts toward the texture, so fine detail averages to its true tone
+    /// instead of aliasing. One white column in four is 25 % white; a single
+    /// bilinear 8× pass samples only the black/white pair at each centre and
+    /// reads 50 %.
+    #[test]
+    fn a_zoomed_out_image_averages_every_source_pixel() {
+        let (w, h) = (512, 512);
+        let mut surface = surfaces::raster_n32_premul((w, h)).expect("surface");
+        let canvas = surface.canvas();
+        canvas.clear(Color::BLACK);
+        let mut paint = skia_safe::Paint::default();
+        paint.set_color(Color::WHITE);
+        for x in (0..w).step_by(4) {
+            canvas.draw_rect(
+                skia_safe::Rect::from_xywh(x as f32, 0.0, 1.0, h as f32),
+                &paint,
+            );
+        }
+        let stripes = surface.image_snapshot();
+
+        let small = resize(&stripes, 64, 64).expect("resampled");
+        assert_eq!((small.width(), small.height()), (64, 64));
+        for (i, px) in pixels(&small).chunks(4).enumerate() {
+            let tone = px[0].max(px[1]).max(px[2]);
+            assert!(
+                (56..=72).contains(&tone),
+                "pixel {i} reads {tone}, not the 25 % (≈64) its source averages to"
+            );
+        }
+    }
+
+    /// A zoom asks for a new size again and again; each resample starts from
+    /// the nearest halving an earlier one kept, and draws exactly what a
+    /// resample from the full source draws.
+    #[test]
+    fn a_resample_from_kept_halvings_matches_one_from_the_source() {
+        let source = photo(1000, 800, 3);
+        let (_, chain) = downsample_from(&source, &[], (60, 48));
+        assert_eq!(
+            chain
+                .iter()
+                .map(|level| (level.width(), level.height()))
+                .collect::<Vec<_>>(),
+            vec![(500, 400), (250, 200), (125, 100)],
+            "halved while both axes are over four times the target"
+        );
+        for target in [(100, 80), (240, 192), (61, 49)] {
+            let (kept, longer) = downsample_from(&source, &chain, target);
+            let fresh = downsample(&source, target).expect("resampled");
+            assert_eq!(
+                pixels(&kept.expect("resampled")),
+                pixels(&fresh),
+                "{target:?}"
+            );
+            assert!(
+                longer.len() <= chain.len(),
+                "nothing beyond the kept halvings"
+            );
+        }
+    }
+
     #[test]
     fn a_prepared_raster_is_the_inline_resample_pixel_for_pixel() {
         let reg = Arc::new(AssetRegistration::encoded(png(&photo(300, 200, 1))));
         let decoded = decode(&reg).expect("decodes");
         let upload = ((120, 80), true);
-        let inline = prepare(&decoded, upload).expect("resampled");
+        let inline = prepare(&decoded, &[], upload).0.expect("resampled");
         let mut prep = RasterPrep::new();
         let target = Target::Exact {
             size: upload.0,
@@ -665,13 +962,14 @@ mod tests {
         let Prepared::Ready {
             decoded: Some(decoded),
             raster,
+            ..
         } = settle(&mut prep, 3, &reg, None, Target::Footprint(footprint))
         else {
             panic!("expected a decode");
         };
         assert_eq!(pixels(&decoded), pixels(&decode(&reg).unwrap()));
         let shape = super::super::raster::upload_shape(footprint, 300, 200).unwrap();
-        let expected = prepare(&decoded, shape);
+        let expected = prepare(&decoded, &[], shape).0;
         assert_eq!(raster.map(|r| pixels(&r)), expected.map(|r| pixels(&r)));
     }
 
@@ -696,14 +994,23 @@ mod tests {
         let reg = Arc::new(AssetRegistration::encoded(vec![1, 2, 3, 4]));
         let target = Target::Footprint(footprint(10.0, 10.0));
         let mut prep = RasterPrep::new();
-        assert!(matches!(settle(&mut prep, 1, &reg, None, target), Prepared::Failed));
+        assert!(matches!(
+            settle(&mut prep, 1, &reg, None, target),
+            Prepared::Failed
+        ));
         assert!(prep.finished(1, &reg), "the failure stays answered");
-        assert!(matches!(prep.request(1, &reg, None, target), Prepared::Failed));
+        assert!(matches!(
+            prep.request(1, &reg, None, &[], target),
+            Prepared::Failed
+        ));
         assert!(prep.in_flight.is_empty(), "nothing is resubmitted");
         let replaced = Arc::new(AssetRegistration::encoded(vec![5, 6, 7, 8]));
         assert!(!prep.finished(1, &replaced));
         prep.forget(1);
-        assert!(!prep.finished(1, &reg), "a re-registration forgets the failure");
+        assert!(
+            !prep.finished(1, &reg),
+            "a re-registration forgets the failure"
+        );
     }
 
     #[test]
@@ -713,7 +1020,7 @@ mod tests {
         let target = Target::Footprint(footprint(100.0, 60.0));
         let mut prep = RasterPrep::new();
         // Queue the old registration's decode, then replace it before asking again.
-        let _ = prep.request(5, &old, None, target);
+        let _ = prep.request(5, &old, None, &[], target);
         let Prepared::Ready {
             decoded: Some(decoded),
             ..
@@ -745,9 +1052,12 @@ mod tests {
     fn unclaimed_results_are_dropped_by_age_bytes_and_registration() {
         let reg = Arc::new(AssetRegistration::encoded(png(&photo(64, 64, 7))));
         let decoded = decode(&reg).unwrap();
-        let target = Target::Exact { size: (32, 32), mips: false };
+        let target = Target::Exact {
+            size: (32, 32),
+            mips: false,
+        };
         let finish = |prep: &mut RasterPrep, asset: u32| {
-            let _ = prep.request(asset, &reg, Some(&decoded), target);
+            let _ = prep.request(asset, &reg, Some(&decoded), &[], target);
             assert!(prep.wait_idle(std::time::Duration::from_secs(5)));
         };
         let mut prep = RasterPrep::new();
@@ -755,36 +1065,59 @@ mod tests {
         finish(&mut prep, 1);
         finish(&mut prep, 2);
         prep.trim();
-        assert_eq!(prep.done.keys().copied().collect::<Vec<_>>(), vec![2], "only the latest batch outlives its time");
+        assert_eq!(
+            prep.done
+                .keys()
+                .map(|&(asset, _)| asset)
+                .collect::<Vec<_>>(),
+            vec![2],
+            "only the latest batch outlives its time"
+        );
 
         let mut prep = RasterPrep::new();
         prep.set_byte_limit(0);
         finish(&mut prep, 1);
         finish(&mut prep, 2);
         prep.trim();
-        assert_eq!(prep.done.keys().copied().collect::<Vec<_>>(), vec![2], "over budget, older results go");
+        assert_eq!(
+            prep.done
+                .keys()
+                .map(|&(asset, _)| asset)
+                .collect::<Vec<_>>(),
+            vec![2],
+            "over budget, older results go"
+        );
 
         prep.forget(2);
-        assert!(prep.done.is_empty(), "a re-registered or removed asset drops its result");
+        assert!(
+            prep.done.is_empty(),
+            "a re-registered or removed asset drops its result"
+        );
     }
 
     #[test]
     fn a_result_a_frame_asked_for_survives_until_it_is_claimed() {
         let reg = Arc::new(AssetRegistration::encoded(png(&photo(64, 64, 9))));
         let decoded = decode(&reg).unwrap();
-        let target = Target::Exact { size: (32, 32), mips: false };
+        let target = Target::Exact {
+            size: (32, 32),
+            mips: false,
+        };
         let mut prep = RasterPrep::new();
         prep.set_byte_limit(0);
         prep.unclaimed_ttl = std::time::Duration::ZERO;
-        let _ = prep.request(1, &reg, Some(&decoded), target);
+        let _ = prep.request(1, &reg, Some(&decoded), &[], target);
         assert!(prep.wait_idle(std::time::Duration::from_secs(5)));
         assert!(prep.finished(1, &reg));
         // Another job lands, and frame housekeeping trims, before the claim.
-        let _ = prep.request(2, &reg, Some(&decoded), target);
+        let _ = prep.request(2, &reg, Some(&decoded), &[], target);
         assert!(prep.wait_idle(std::time::Duration::from_secs(5)));
         prep.trim();
         assert!(
-            matches!(prep.request(1, &reg, Some(&decoded), target), Prepared::Ready { .. }),
+            matches!(
+                prep.request(1, &reg, Some(&decoded), &[], target),
+                Prepared::Ready { .. }
+            ),
             "a wanted result is claimed, not re-decoded"
         );
         assert!(prep.in_flight.is_empty());
@@ -800,7 +1133,7 @@ mod tests {
         };
         let mut prep = RasterPrep::new();
         for asset in 0..(4 * MAX_DONE as u32) {
-            let _ = prep.request(asset, &reg, Some(&decoded), target);
+            let _ = prep.request(asset, &reg, Some(&decoded), &[], target);
             assert!(prep.in_flight.len() <= MAX_IN_FLIGHT);
             std::thread::sleep(std::time::Duration::from_millis(2));
         }

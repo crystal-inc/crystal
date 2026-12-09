@@ -101,7 +101,10 @@ mod tests {
         assert!(!settle.active(SettleClock::Ticks, 4, 0.0));
         settle.observe(true, 0.0);
         for tick in 0..4 {
-            assert!(settle.active(SettleClock::Ticks, 4, 10_000.0), "tick {tick}");
+            assert!(
+                settle.active(SettleClock::Ticks, 4, 10_000.0),
+                "tick {tick}"
+            );
             settle.observe(false, 0.0);
         }
         assert!(!settle.active(SettleClock::Ticks, 4, 0.0));

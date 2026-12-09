@@ -17,7 +17,7 @@ use skia_safe::{gpu, Data, Image};
 /// not the request, so the caller's `mipmapped` flag + VRAM estimate stay honest
 /// (#1 M2). `(None, _)` only when every path failed (never, given the clone
 /// fallback); `(Some(img), false)` = uploaded without mips.
-fn upload_raster(
+pub(super) fn upload_raster(
     raster: &Image,
     ctx: &mut gpu::DirectContext,
     want_mip: bool,
@@ -55,17 +55,30 @@ fn resize_raster(src: &Image, target_w: u32, target_h: u32) -> Option<Image> {
 /// The stepped upload size this frame's `footprint` asks of a `native` source
 /// (8e.2): ≈ the displayed footprint, never above native; an atlas keeps the
 /// full source. `None` for a degenerate source.
-pub(super) fn upload_target(footprint: AssetFootprint, native_w: u32, native_h: u32) -> Option<(u32, u32)> {
+pub(super) fn upload_target(
+    footprint: AssetFootprint,
+    native_w: u32,
+    native_h: u32,
+) -> Option<(u32, u32)> {
     if footprint.atlas {
         (native_w > 0 && native_h > 0).then_some((native_w, native_h))
     } else {
-        crate::render::images::upload_target_dim(footprint.max_w, footprint.max_h, native_w, native_h)
+        crate::render::images::upload_target_dim(
+            footprint.max_w,
+            footprint.max_h,
+            native_w,
+            native_h,
+        )
     }
 }
 
 /// `upload_target` plus the mip gate (FIX #6: the MIN footprint — any
 /// referencing node downscaling — decides, not the MAX one that sizes it).
-pub(super) fn upload_shape(footprint: AssetFootprint, native_w: u32, native_h: u32) -> Option<((u32, u32), bool)> {
+pub(super) fn upload_shape(
+    footprint: AssetFootprint,
+    native_w: u32,
+    native_h: u32,
+) -> Option<((u32, u32), bool)> {
     let size = upload_target(footprint, native_w, native_h)?;
     let mips = !footprint.atlas && footprint.wants_mipmaps(native_w as f32, native_h as f32);
     Some((size, mips))
@@ -116,7 +129,7 @@ pub(super) fn shrink_to_target(
     entry.upload_px = (upload_src.width(), upload_src.height());
     entry.gpu_texture = Some(texture);
     entry.mipmapped = mipped;
-    crate::metrics::bump_image_uploads();
+    crate::metrics::bump_image_uploads(after as u64);
     Some(before.saturating_sub(after))
 }
 
@@ -194,7 +207,7 @@ pub(super) fn ensure_cpu_source(entry: &mut AssetEntry) -> bool {
     // The CPU-resident raster: a non-texture copy survives GPU eviction. Falls
     // back to the decoded image itself if the raster copy can't be made.
     let raster = decoded.make_non_texture_image(None).unwrap_or(decoded);
-    entry.cpu_source = Some(raster);
+    entry.set_cpu_source(Some(raster));
     true
 }
 
@@ -204,10 +217,7 @@ pub(super) fn ensure_cpu_source(entry: &mut AssetEntry) -> bool {
 ///
 /// Only what the export needs survives: a pixel registration is read in place
 /// rather than copied, an encoded one is decoded and dropped, and either is
-/// brought down to `target` by successive halvings, each a 2×2 average, then
-/// one final bilinear step of at most 2×. A single bilinear pass from a source
-/// many times larger than its destination would sample four of its pixels per
-/// output pixel and alias; the chain reads every one of them.
+/// brought down to `target` by `raster_prep::downsample`, as the canvas does.
 ///
 /// A decoder that applies an orientation the header did not state swaps the
 /// axes; the target swaps with them.
@@ -234,9 +244,12 @@ pub(super) fn export_raster(
         // SAFETY: `borrowed` and every image read from it are dropped before
         // this function returns; `downsample` returns only rasters that own
         // their pixels, so nothing outlives the `pixels` borrow.
-        let borrowed =
-            skia_safe::images::raster_from_data(&info, unsafe { Data::new_bytes(pixels) }, row_bytes)?;
-        let raster = downsample(&borrowed, target)?;
+        let borrowed = skia_safe::images::raster_from_data(
+            &info,
+            unsafe { Data::new_bytes(pixels) },
+            row_bytes,
+        )?;
+        let raster = super::raster_prep::downsample(&borrowed, target)?;
         return Some((raster, (width, height)));
     }
     crate::metrics::bump_image_decodes();
@@ -258,43 +271,8 @@ pub(super) fn export_raster(
     if native == target {
         return Some((decoded, native));
     }
-    let raster = downsample(&decoded, target)?;
+    let raster = super::raster_prep::downsample(&decoded, target)?;
     Some((raster, native))
-}
-
-/// Halve `src` toward `target` (an exact 2×2 average per step), then resample
-/// the last step of at most 2× bilinearly. The result owns its pixels.
-fn downsample(src: &Image, target: (u32, u32)) -> Option<Image> {
-    let (target_w, target_h) = (target.0.max(1), target.1.max(1));
-    let sampling = skia_safe::SamplingOptions::new(
-        skia_safe::sampling_options::FilterMode::Linear,
-        skia_safe::MipmapMode::None,
-    );
-    let mut current: Option<Image> = None;
-    loop {
-        let from = current.as_ref().unwrap_or(src);
-        let (w, h) = (from.width() as u32, from.height() as u32);
-        let step = |size: u32, target: u32| {
-            if size > target.saturating_mul(2) {
-                size.div_ceil(2)
-            } else {
-                target
-            }
-        };
-        let next = (step(w, target_w), step(h, target_h));
-        let info = skia_safe::ImageInfo::new(
-            (next.0 as i32, next.1 as i32),
-            skia_safe::ColorType::RGBA8888,
-            skia_safe::AlphaType::Premul,
-            from.color_space(),
-        );
-        let scaled = from.make_scaled(&info, sampling)?;
-        let done = next == (target_w, target_h);
-        current = Some(scaled);
-        if done {
-            return current;
-        }
-    }
 }
 
 /// Bytes a texture of `size` pixels occupies, its mip chain included.
@@ -325,26 +303,37 @@ pub(super) fn ensure_asset_uploaded(
             return UploadOutcome::Skipped;
         }
         let registration = entry.registration.clone();
-        match prep.request(asset_id, &registration, None, Target::Footprint(footprint)) {
+        match prep.request(
+            asset_id,
+            &registration,
+            None,
+            &[],
+            Target::Footprint(footprint),
+        ) {
             Prepared::Pending => return UploadOutcome::Deferred,
             Prepared::Failed => return UploadOutcome::Skipped, // malformed — placeholder until re-registered
             Prepared::Decoded(decoded) => {
                 crate::metrics::bump_image_decodes();
-                entry.cpu_source = Some(decoded);
+                entry.set_cpu_source(Some(decoded));
             }
-            Prepared::Ready { decoded, raster } => {
+            Prepared::Ready {
+                decoded,
+                raster,
+                levels,
+            } => {
                 crate::metrics::bump_image_decodes();
-                entry.cpu_source = decoded;
+                entry.set_cpu_source(decoded);
                 if entry.cpu_source.is_none() {
                     return UploadOutcome::Skipped;
                 }
+                entry.keep_levels(levels);
                 prepared = Some(raster);
             }
         }
     }
 
     // The full native raster is resident CPU-side. Compute this frame's stepped
-    // upload target (≈ displayed footprint, capped at native + MAX_IMAGE_UPLOAD_PX)
+    // upload target (the displayed footprint, capped at native + MAX_IMAGE_UPLOAD_PX)
     // and the mip gate against the source's native pixel size.
     let src = entry.cpu_source.as_ref().expect("cpu_source present");
     let native_w = src.width() as u32;
@@ -355,17 +344,16 @@ pub(super) fn ensure_asset_uploaded(
     entry.target_px = (target_w, target_h);
 
     // A hot texture that already serves the target → nothing to do (the
-    // steady state: pan / within-band zoom never re-uploads, and neither does a
-    // zoom-out — see `resident_texture_serves`). A texture drawn below its
-    // size needs a mip chain to sample down cleanly, so the plain one an
-    // at-native draw uploaded is replaced once the footprint shrinks.
+    // steady state: a pan never re-uploads; a settled zoom does — see
+    // `resident_texture_serves`). A texture drawn below its size needs a mip
+    // chain to sample down cleanly, so the plain one an at-native draw
+    // uploaded is replaced once the footprint shrinks.
     if entry.gpu_texture.is_some()
         && crate::render::images::resident_texture_serves(
             (
                 entry.upload_px.0.max(0) as u32,
                 entry.upload_px.1.max(0) as u32,
             ),
-            entry.mipmapped,
             (target_w, target_h),
         )
         && (entry.mipmapped || !want_mip)
@@ -373,21 +361,12 @@ pub(super) fn ensure_asset_uploaded(
         return UploadOutcome::Skipped;
     }
 
-    // A (re)upload IS needed. LEVER 3: timeslice — defer when the per-frame upload
-    // budget is exhausted, leaving the existing texture state untouched. The
-    // budget is asked only now, with the bytes this upload copies, so the
-    // caller can predict what it costs (`frame_admission`).
-    if budget_remaining(texture_bytes((target_w, target_h), want_mip)) == 0 {
-        if let Some(Some(raster)) = prepared {
-            prep.keep(asset_id, &entry.registration, raster, ((target_w, target_h), want_mip));
-        }
-        return UploadOutcome::Deferred;
-    }
-
-    // (Re)upload at the target size + gated mode — from the retained FULL raster,
-    // resampled to the footprint on the preparation pool, so a re-upload after
-    // eviction / a band crossing / a mode flip never decodes or resamples here.
-    // A raster prepared with the decode above is already at this target.
+    // A (re)upload IS needed. The raster for it is resampled to the footprint
+    // on the preparation pool, from the retained source's nearest halving, so
+    // a re-upload after eviction / a zoom / a mode flip never decodes or
+    // resamples here. It is asked for before the upload budget, so the pool
+    // prepares it while earlier uploads take this frame's budget. A raster
+    // prepared with the decode above is already at this target.
     let src = src.clone();
     let raster = match prepared {
         Some(raster) => raster,
@@ -398,13 +377,43 @@ pub(super) fn ensure_asset_uploaded(
                 size: (target_w, target_h),
                 mips: want_mip,
             };
-            match prep.request(asset_id, &registration, Some(&src), target) {
-                Prepared::Ready { raster, .. } => raster,
+            match prep.request(
+                asset_id,
+                &registration,
+                Some(&src),
+                &entry.cpu_levels,
+                target,
+            ) {
+                Prepared::Ready { raster, levels, .. } => {
+                    entry.keep_levels(levels);
+                    raster
+                }
                 Prepared::Pending | Prepared::Decoded(_) => return UploadOutcome::Deferred,
                 Prepared::Failed => None,
             }
         }
     };
+
+    // LEVER 3: timeslice — defer when the per-frame upload budget is
+    // exhausted, leaving the existing texture state untouched; the prepared
+    // raster waits for the next frame. The budget is asked with the bytes
+    // this upload copies, so the caller can predict what it costs
+    // (`frame_admission`).
+    if budget_remaining(texture_bytes((target_w, target_h), want_mip)) == 0 {
+        if let Some(raster) = raster {
+            prep.keep(
+                asset_id,
+                &entry.registration,
+                raster,
+                ((target_w, target_h), want_mip),
+                Target::Exact {
+                    size: (target_w, target_h),
+                    mips: want_mip,
+                },
+            );
+        }
+        return UploadOutcome::Deferred;
+    }
     let upload_src = raster.as_ref().unwrap_or(&src);
     let (texture, mipped) = upload_raster(upload_src, ctx, want_mip);
     let uploaded = texture.is_some();
@@ -416,7 +425,10 @@ pub(super) fn ensure_asset_uploaded(
     entry.gpu_texture = texture;
     entry.mipmapped = mipped && uploaded;
     if uploaded {
-        crate::metrics::bump_image_uploads();
+        crate::metrics::bump_image_uploads(texture_bytes(
+            (entry.upload_px.0 as u32, entry.upload_px.1 as u32),
+            entry.mipmapped,
+        ) as u64);
         UploadOutcome::Uploaded
     } else {
         // Upload failed (never, given the clone fallback) — treat as deferred so

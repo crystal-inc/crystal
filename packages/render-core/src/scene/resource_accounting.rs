@@ -43,9 +43,14 @@ fn text_paragraph_payload_header_bytes(
 }
 
 fn text_span_payload_bytes(span: &crate::text::doc::TextSpan) -> Option<usize> {
-    let mut bytes = span.font_alias.len().checked_add(span.text.len())?
+    let mut bytes = span
+        .font_alias
+        .len()
+        .checked_add(span.text.len())?
         .checked_add(vec_storage::<super::paint_data::Fill>(span.fills.len())?)?;
-    for fill in &span.fills { bytes = bytes.checked_add(paint_payload_bytes(&fill.paint)?)?; }
+    for fill in &span.fills {
+        bytes = bytes.checked_add(paint_payload_bytes(&fill.paint)?)?;
+    }
     Some(bytes)
 }
 
@@ -425,8 +430,8 @@ pub(crate) fn shape_payload_bytes(shape: &Shape) -> Option<usize> {
 mod tests {
     use super::*;
     use crate::scene::paint_data::{
-        EndpointKind, BlendMode, Effect, EffectKind, Fill, FillRule, GradientStop, Paint,
-        PathData, PathVertex, PointsData, Stroke, StrokeCap, StrokePosition, SubPath, VertexType,
+        BlendMode, Effect, EffectKind, EndpointKind, Fill, FillRule, GradientStop, Paint, PathData,
+        PathVertex, PointsData, Stroke, StrokeCap, StrokePosition, SubPath, VertexType,
     };
     use crate::scene::shape::{InstanceOverrides, PropValue};
     use crate::text::doc::{TextData, TextParagraph, TextSpan};
@@ -464,7 +469,12 @@ mod tests {
                     text: "glyphs".to_string(),
                     font_size: 16.0,
                     font_weight: 400,
-                    fills: vec![crate::scene::paint_data::Fill { visible: true, opacity: 1.0, blend_mode: crate::scene::paint_data::BlendMode::Normal, paint: crate::scene::paint_data::Paint::Solid { rgba: 0 } }],
+                    fills: vec![crate::scene::paint_data::Fill {
+                        visible: true,
+                        opacity: 1.0,
+                        blend_mode: crate::scene::paint_data::BlendMode::Normal,
+                        paint: crate::scene::paint_data::Paint::Solid { rgba: 0 },
+                    }],
                     letter_spacing: 0.0,
                     letter_spacing_unit: Default::default(),
                     line_height: 0.0,
@@ -528,7 +538,8 @@ mod tests {
                 },
                 border_contour: Some(path()),
             }],
-            effects: vec![Effect { program: None,
+            effects: vec![Effect {
+                program: None,
                 kind: EffectKind::Blur,
                 visible: true,
                 blend_mode: BlendMode::Normal,

@@ -3,12 +3,10 @@
 //! name). All run LAST in the `paint_chrome` back-to-front pass (on top of
 //! every other chrome element).
 
-use super::consts::{
-    CURSOR_ARROW_PX, HAIRLINE_PX, TEXT_GAP_PX,
-};
+use super::consts::{CURSOR_ARROW_PX, HAIRLINE_PX, TEXT_GAP_PX};
 use super::project::world_to_device;
-use crate::render::Viewport;
 use crate::render::paints::rgba_color;
+use crate::render::Viewport;
 use crate::scene::chrome_state::{ChromeLabelAlign, ChromeState};
 use crate::text::fonts::FontStore;
 use skia_safe::{
@@ -69,9 +67,9 @@ pub(super) fn draw_labels(
 
         // A plain label hugs its glyphs; a pill insets them by the producer's
         // padding, which is what its click quad was measured with.
-        let (pad_x, pad_y) = label
-            .pill
-            .map_or((0.0f32, 0.0f32), |pill| (pill.pad_x * dpr, pill.pad_y * dpr));
+        let (pad_x, pad_y) = label.pill.map_or((0.0f32, 0.0f32), |pill| {
+            (pill.pad_x * dpr, pill.pad_y * dpr)
+        });
         let glyph_color = rgba_color(label.color);
         let w = advance + 2.0 * pad_x;
         let h = text_h + 2.0 * pad_y;

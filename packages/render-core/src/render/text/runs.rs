@@ -33,17 +33,29 @@ pub struct PositionedRun {
 /// fractional line translation, then each glyph at `origin + position`. Skia runs
 /// one face across spans that differ only in paint, so a run is split wherever its
 /// glyphs move into another span of `text`.
-pub fn positioned_runs(cached: &mut CachedText, text: &TextData, v_offset: f32) -> Vec<PositionedRun> {
+pub fn positioned_runs(
+    cached: &mut CachedText,
+    text: &TextData,
+    v_offset: f32,
+) -> Vec<PositionedRun> {
     let mut runs = Vec::new();
     for paragraph in 0..cached.paragraphs.len() {
-        let Some(source) = text.paragraphs.get(paragraph) else { continue };
+        let Some(source) = text.paragraphs.get(paragraph) else {
+            continue;
+        };
         let translations: Vec<f32> = (0..cached.paragraphs[paragraph].line_number())
             .map(|line| cached.line_translation(paragraph, line))
             .collect();
         let x0 = cached.x_origins.get(paragraph).copied().unwrap_or(0.0);
         let y0 = v_offset + cached.block_offsets.get(paragraph).copied().unwrap_or(0.0);
         let mut visited = Vec::new();
-        visit_runs(&mut cached.paragraphs[paragraph], (x0, y0), &translations, paragraph, &mut visited);
+        visit_runs(
+            &mut cached.paragraphs[paragraph],
+            (x0, y0),
+            &translations,
+            paragraph,
+            &mut visited,
+        );
         let (_, span_ends) = paragraph_text(source);
         for run in visited {
             split_at_spans(run, &span_ends, &mut runs);

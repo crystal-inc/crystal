@@ -77,7 +77,13 @@ fn sub_px_threshold(kind: &Kind) -> f32 {
 /// shape's painted reach (`painted_outset`) so a tiny node with a thick stroke /
 /// large shadow is not wrongly skipped.
 #[inline]
-pub(super) fn is_subpixel_leaf(s: &Shape, pool: &dyn ShapeSource, factor: f32, modifiers: &crate::scene::modifiers::Modifiers, layouts: &dyn crate::render::text::TextLayoutProvider) -> bool {
+pub(super) fn is_subpixel_leaf(
+    s: &Shape,
+    pool: &dyn ShapeSource,
+    factor: f32,
+    modifiers: &crate::scene::modifiers::Modifiers,
+    layouts: &dyn crate::render::text::TextLayoutProvider,
+) -> bool {
     if !pool.children_of(s.id).is_empty() {
         return false; // container — descendants may exceed the parent's footprint
     }
@@ -89,7 +95,11 @@ pub(super) fn is_subpixel_leaf(s: &Shape, pool: &dyn ShapeSource, factor: f32, m
     if size * factor >= threshold {
         return false;
     }
-    if let Some(variant) = s.instance_variant.filter(|_| matches!(s.kind, Kind::Instance)).and_then(|id| pool.get(id)) {
+    if let Some(variant) = s
+        .instance_variant
+        .filter(|_| matches!(s.kind, Kind::Instance))
+        .and_then(|id| pool.get(id))
+    {
         let (w, h) = modifiers.effective_size(variant);
         if w.max(h) * factor >= threshold {
             return false;
@@ -200,13 +210,20 @@ pub fn relevant_ids_for_tile(candidates: &HashSet<u32>, pool: &ShapesPool) -> Ha
     relevant
 }
 
-pub(crate) fn relevant_from_ids(candidates: impl ExactSizeIterator<Item = u32>, pool: &ShapesPool) -> crate::scratch::Recycled<HashSet<u32>> {
+pub(crate) fn relevant_from_ids(
+    candidates: impl ExactSizeIterator<Item = u32>,
+    pool: &ShapesPool,
+) -> crate::scratch::Recycled<HashSet<u32>> {
     let mut relevant = crate::scratch::ID_SETS.acquire();
     extend_relevant(candidates, pool, &mut relevant);
     relevant
 }
 
-fn extend_relevant(candidates: impl ExactSizeIterator<Item = u32>, pool: &ShapesPool, relevant: &mut HashSet<u32>) {
+fn extend_relevant(
+    candidates: impl ExactSizeIterator<Item = u32>,
+    pool: &ShapesPool,
+    relevant: &mut HashSet<u32>,
+) {
     #[cfg(debug_assertions)]
     let _function_scope = crate::diagnostics::functions::Scope::enter(
         crate::diagnostics::functions::Function::AncestorClosure,

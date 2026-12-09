@@ -565,6 +565,7 @@ pub fn run() {
                     render_layer,
                     (dev_w, dev_h),
                     viewport,
+                    platform::apple::host::main_canvas_budget(),
                     #[cfg(debug_assertions)]
                     Some(runtime),
                 ) {
@@ -591,6 +592,9 @@ pub fn run() {
                             Some(Arc::new(host));
                         *state.main_layer.lock().unwrap_or_else(|e| e.into_inner()) =
                             Some(main_layer);
+                        // The device-sized budget yields while macOS is short of memory.
+                        #[cfg(target_os = "macos")]
+                        platform::macos::memory_pressure::watch(app.handle().clone());
 
                         // Setup breadcrumb (dev and release-derived E2E): distinguishes "Rust host
                         // never spawned" from "webview never sent commands" during

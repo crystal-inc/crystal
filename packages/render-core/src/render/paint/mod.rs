@@ -132,20 +132,19 @@ mod tree;
 mod walk;
 
 #[cfg(test)]
-mod tests;
-#[cfg(test)]
 mod lod_fidelity_tests;
+#[cfg(test)]
+mod tests;
 
-pub use cull::relevant_ids_for_tile;
 pub(crate) use cull::relevant_from_ids;
+pub use cull::relevant_ids_for_tile;
 pub use entry::{
     bake_program_effect_content, paint_export_root_slice, paint_export_roots, paint_export_subtree,
     paint_tile, snapshot_variant, try_paint_export_root_slice, try_paint_export_roots,
     try_paint_export_subtree,
 };
 pub(crate) use entry::{
-    paint_region, paint_region_root_slice, paint_viewport,
-    RegionPaintPlan, ViewportPaintPlan,
+    paint_region, paint_region_root_slice, paint_viewport, RegionPaintPlan, ViewportPaintPlan,
 };
 
 pub(crate) use occurrence::{
@@ -533,14 +532,20 @@ fn occurrence_paragraph<'a>(
     shape: &Shape,
     size: (f32, f32),
 ) -> Option<&'a crate::render::text::CachedText> {
-    overrides.and_then(|lens| {
-        let definition = shape.component_prop_refs.and_then(|refs| refs[1]);
-        let key = crate::render::text::OccurrenceTextLayoutKey::for_occurrence(
-            pool, shape.id, lens.text_source(shape.id, definition), shape.text.as_ref()?,
-            size, crate::render::text::text_stroke(&shape.strokes),
-        );
-        layouts.layout_override(shape.id, key)
-    }).or_else(|| layouts.layout(shape.id))
+    overrides
+        .and_then(|lens| {
+            let definition = shape.component_prop_refs.and_then(|refs| refs[1]);
+            let key = crate::render::text::OccurrenceTextLayoutKey::for_occurrence(
+                pool,
+                shape.id,
+                lens.text_source(shape.id, definition),
+                shape.text.as_ref()?,
+                size,
+                crate::render::text::text_stroke(&shape.strokes),
+            );
+            layouts.layout_override(shape.id, key)
+        })
+        .or_else(|| layouts.layout(shape.id))
 }
 
 impl<'a> OverrideContext<'a> {
@@ -653,7 +658,13 @@ impl<'a> OverrideContext<'a> {
         root_id: u32,
         parent: Option<&OverrideContext<'a>>,
     ) -> Option<Self> {
-        Self::nested(instance, appearance_source, source_id, root_id, parent.cloned().map(Arc::new))
+        Self::nested(
+            instance,
+            appearance_source,
+            source_id,
+            root_id,
+            parent.cloned().map(Arc::new),
+        )
     }
 
     fn nested(
@@ -663,7 +674,9 @@ impl<'a> OverrideContext<'a> {
         root_id: u32,
         parent: Option<Arc<OverrideContext<'a>>>,
     ) -> Option<Self> {
-        let inherited_values = parent.as_deref().map(|context| context.values_for(source_id));
+        let inherited_values = parent
+            .as_deref()
+            .map(|context| context.values_for(source_id));
         let values = inherited_values
             .map(|binding| binding.values)
             .unwrap_or_else(|| instance.component_props.as_deref().unwrap_or(&[]));
@@ -681,7 +694,11 @@ impl<'a> OverrideContext<'a> {
         }
         let scope_depth = parent.as_ref().map_or(1, |lens| lens.scope_depth + 1);
         let normalized_parent = parent.as_ref().and_then(|lens| {
-            if lens.normalized.is_empty() { lens.normalized_parent.clone() } else { Some(lens.clone()) }
+            if lens.normalized.is_empty() {
+                lens.normalized_parent.clone()
+            } else {
+                Some(lens.clone())
+            }
         });
         Some(Self {
             owner: instance.id,
@@ -709,10 +726,7 @@ impl<'a> OverrideContext<'a> {
     }
 
     fn values_for(&self, id: u32) -> ComponentValueBinding<'a> {
-        let mut adapter = BorrowedOverrideLayers {
-            context: self,
-            id,
-        };
+        let mut adapter = BorrowedOverrideLayers { context: self, id };
         match reduce_ordered_override_layers(None, &mut adapter) {
             Ok(reduction) => reduction.values,
             Err(never) => match never {},
@@ -741,7 +755,11 @@ impl<'a> OverrideContext<'a> {
         let mut context = Some(self);
         while let Some(layer) = context {
             if let Some((index, record)) = layer.normalized_record_with_index(id, current_scope) {
-                matches.push(OverrideRecordLayer { owner: layer.owner, index, record });
+                matches.push(OverrideRecordLayer {
+                    owner: layer.owner,
+                    index,
+                    record,
+                });
             }
             context = layer.normalized_parent.as_deref();
         }
@@ -811,10 +829,7 @@ impl<'a> OverrideContext<'a> {
         id: u32,
         definition: Option<u32>,
     ) -> crate::render::text::OccurrenceTextSource {
-        let mut adapter = BorrowedOverrideLayers {
-            context: self,
-            id,
-        };
+        let mut adapter = BorrowedOverrideLayers { context: self, id };
         let reduction = match reduce_ordered_override_layers(None, &mut adapter) {
             Ok(reduction) => reduction,
             Err(never) => match never {},

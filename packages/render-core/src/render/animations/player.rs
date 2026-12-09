@@ -144,10 +144,11 @@ impl Playing {
             || self.instance.reduced_motion != next.reduced_motion
         {
             // What is on screen now, the node's live preview included.
-            let drawn = match super::follow::followed(self.follow_delta, self.sampled_placement(now)) {
-                Cow::Owned(Placement::World(from)) => Some(from),
-                _ => None,
-            };
+            let drawn =
+                match super::follow::followed(self.follow_delta, self.sampled_placement(now)) {
+                    Cow::Owned(Placement::World(from)) => Some(from),
+                    _ => None,
+                };
             self.departs_from_drawn = false;
             self.placement = next.placement_transition.clone().map(|mut track| {
                 // The clip can have arrived long before this command. A new
@@ -213,7 +214,10 @@ impl Playing {
     ) -> (Cow<'a, Placement>, bool) {
         let sampled = growth.placement(self.instance.id, self.sampled_placement(now));
         let transitioning = matches!(sampled, Cow::Owned(_));
-        (super::follow::followed(self.follow_delta, sampled), transitioning)
+        (
+            super::follow::followed(self.follow_delta, sampled),
+            transitioning,
+        )
     }
     /// Where a transition lands, under the same live preview.
     pub(super) fn target(&self) -> Cow<'_, Placement> {

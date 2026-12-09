@@ -39,7 +39,11 @@ fn state_with(scene: &str) -> Option<RenderState> {
     let mut state = RenderState::new(
         ctx,
         screen,
-        Viewport { surface_w: 1600.0, surface_h: 1000.0, ..Viewport::default() },
+        Viewport {
+            surface_w: 1600.0,
+            surface_h: 1000.0,
+            ..Viewport::default()
+        },
     );
     state.set_background(0x00fa_fafa, 0x00e0_e0e0, 0);
     use render_core::testing::export_fixture::{FONT_BYTES, FONT_ID};
@@ -146,7 +150,14 @@ fn stepped_export_preserves_bytes_and_leaves_the_last_frame_metrics_unchanged() 
 /// Warm the live paragraphs before testing their invalidation.
 fn warm_the_export_region(state: &mut RenderState) {
     let clock = InstantClock::default();
-    state.set_viewport(REQUEST.viewport_x, REQUEST.viewport_y, REQUEST.scale, 1600.0, 1000.0, 1.0);
+    state.set_viewport(
+        REQUEST.viewport_x,
+        REQUEST.viewport_y,
+        REQUEST.scale,
+        1600.0,
+        1000.0,
+        1.0,
+    );
     for _ in 0..40 {
         state.render(16.0, &clock);
     }
@@ -162,7 +173,10 @@ fn assert_interleaved_export_preserves_bytes(expected: &[u8]) {
     let mut stepped = state_with("blue").expect("second state");
     warm_the_export_region(&mut stepped);
     let clock = InstantClock::default();
-    assert!(!stepped.text_layout_snapshot(1).is_empty(), "live text must be warm");
+    assert!(
+        !stepped.text_layout_snapshot(1).is_empty(),
+        "live text must be warm"
+    );
     let stepped_id = stepped.begin_region_export(REQUEST);
 
     let mut steps = 0u32;
@@ -179,7 +193,10 @@ fn assert_interleaved_export_preserves_bytes(expected: &[u8]) {
         }
         if steps == 1 {
             assert_eq!(stepped.apply_deltas(&load_scene("amber")), 0);
-            assert!(stepped.text_layout_snapshot(1).is_empty(), "bulk replacement must discard the old live paragraphs");
+            assert!(
+                stepped.text_layout_snapshot(1).is_empty(),
+                "bulk replacement must discard the old live paragraphs"
+            );
         }
         // The old export stays pinned while the editor renders both a disjoint
         // view and the changed scene. Neither missing nor newly laid-out live
@@ -188,12 +205,20 @@ fn assert_interleaved_export_preserves_bytes(expected: &[u8]) {
         stepped.set_viewport(-panned, -panned, 1.0, 1600.0, 1000.0, 1.0);
         stepped.render(16.0, &clock);
         stepped.set_viewport(
-            REQUEST.viewport_x, REQUEST.viewport_y, REQUEST.scale, 1600.0, 1000.0, 1.0,
+            REQUEST.viewport_x,
+            REQUEST.viewport_y,
+            REQUEST.scale,
+            1600.0,
+            1000.0,
+            1.0,
         );
         stepped.render(16.0, &clock);
     };
 
-    assert!(steps > 2, "work must yield before the mandatory encode boundary");
+    assert!(
+        steps > 2,
+        "work must yield before the mandatory encode boundary"
+    );
     assert_eq!(
         expected,
         chunked.as_slice(),
@@ -221,7 +246,10 @@ fn an_export_converges_on_a_budget_with_nothing_to_spend() {
     };
     let request_id = state.begin_region_export(REQUEST);
     let (bytes, steps) = drive(&mut state, request_id, f64::NAN);
-    assert!(steps > 1, "an unspendable budget must still yield between steps");
+    assert!(
+        steps > 1,
+        "an unspendable budget must still yield between steps"
+    );
     assert!(!bytes.is_empty(), "and must still finish");
 }
 
@@ -248,18 +276,32 @@ fn a_rejected_request_yields_no_bytes_after_the_in_flight_export_it_queued_behin
     assert_eq!(state.export_step(0.0, &clock), FrameType::Partial);
 
     // A non-positive camera scale is rejected before anything is allocated.
-    let rejected_id = state.begin_region_export(RegionExportRequest { scale: 0.0, ..REQUEST });
-    assert!(state.take_export_outcome(rejected_id).is_none(), "a queued request has no early outcome");
+    let rejected_id = state.begin_region_export(RegionExportRequest {
+        scale: 0.0,
+        ..REQUEST
+    });
+    assert!(
+        state.take_export_outcome(rejected_id).is_none(),
+        "a queued request has no early outcome"
+    );
 
     let (running, _) = drive(&mut state, running_id, f64::INFINITY);
     assert!(
         !running.is_empty(),
         "the running export must still produce its bytes",
     );
-    assert_eq!(state.export_step(f64::INFINITY, &clock), FrameType::Full,
-        "no job means the very first step reports Full");
-    assert!(matches!(state.take_export_outcome(rejected_id), Some(ExportOutcome::Rejected)),
-        "the rejected request must return its typed rejection, not another request's bytes");
+    assert_eq!(
+        state.export_step(f64::INFINITY, &clock),
+        FrameType::Full,
+        "no job means the very first step reports Full"
+    );
+    assert!(
+        matches!(
+            state.take_export_outcome(rejected_id),
+            Some(ExportOutcome::Rejected)
+        ),
+        "the rejected request must return its typed rejection, not another request's bytes"
+    );
 }
 
 /// A QUEUED REQUEST STARTS CLEAN. The job ahead of it is answered from its own
@@ -291,7 +333,10 @@ fn a_queued_request_inherits_nothing_from_the_export_ahead_of_it() {
     const SCENE: &str = "amber";
     // The queued request. A different output HEIGHT, so its surface, its device
     // size and every byte it encodes differ from the one ahead of it.
-    const TALLER: RegionExportRequest = RegionExportRequest { height: 400.0, ..REQUEST };
+    const TALLER: RegionExportRequest = RegionExportRequest {
+        height: 400.0,
+        ..REQUEST
+    };
 
     let Some(mut reference) = state_with(SCENE) else {
         eprintln!("[skip] no Metal device");
@@ -299,7 +344,10 @@ fn a_queued_request_inherits_nothing_from_the_export_ahead_of_it() {
     };
     let reference_id = reference.begin_region_export(TALLER);
     let (expected_queued, _) = drive(&mut reference, reference_id, f64::INFINITY);
-    assert!(!expected_queued.is_empty(), "the reference export produced no bytes");
+    assert!(
+        !expected_queued.is_empty(),
+        "the reference export produced no bytes"
+    );
 
     let mut first_alone = state_with(SCENE).expect("a state for the first request");
     let first_alone_id = first_alone.begin_region_export(REQUEST);
@@ -312,7 +360,10 @@ fn a_queued_request_inherits_nothing_from_the_export_ahead_of_it() {
     let mut calibration = state_with(SCENE).expect("a state to count the first job's units");
     let calibration_id = calibration.begin_region_export(REQUEST);
     let (_, total) = drive(&mut calibration, calibration_id, 0.0);
-    assert!(total > 8, "the first job must have enough units to queue across, got {total}");
+    assert!(
+        total > 8,
+        "the first job must have enough units to queue across, got {total}"
+    );
 
     for point in [1, total / 4, total / 2, 3 * total / 4, total - 1] {
         let mut state = state_with(SCENE).expect("a state per hand-off point");
@@ -355,12 +406,17 @@ fn resource_and_scene_mutations_do_not_cancel_accepted_exports() {
     let clock = InstantClock::default();
 
     for (label, mutate) in [
-        ("register_asset", &(|state: &mut RenderState| state.register_asset(1, vec![0u8; 8]))
-            as &dyn Fn(&mut RenderState)),
+        (
+            "register_asset",
+            &(|state: &mut RenderState| state.register_asset(1, vec![0u8; 8]))
+                as &dyn Fn(&mut RenderState),
+        ),
         ("register_asset_rgba", &|state: &mut RenderState| {
             state.register_asset_rgba(2, PIXEL.to_vec(), 1, 1)
         }),
-        ("unregister_asset", &|state: &mut RenderState| state.unregister_asset(3)),
+        ("unregister_asset", &|state: &mut RenderState| {
+            state.unregister_asset(3)
+        }),
         ("register_font", &|state: &mut RenderState| {
             // Real Inter bytes exercise the face-decoded branch; putting the
             // face in the store must leave the accepted export's text intact.
@@ -419,7 +475,10 @@ fn oversized_generated_text_fixtures_have_a_typed_rejection() {
         }
         assert!(done, "{name}: admission did not terminate");
         assert!(
-            matches!(state.take_export_outcome(id), Some(ExportOutcome::ResourceBytes)),
+            matches!(
+                state.take_export_outcome(id),
+                Some(ExportOutcome::ResourceBytes)
+            ),
             "{name}: oversized real text payload must have a typed byte rejection",
         );
     }

@@ -324,10 +324,7 @@ pub(super) fn round_contour_corners(
         return Vec::new();
     }
     if count < 3 {
-        return points
-            .iter()
-            .map(|&(x, y)| straight_vertex(x, y))
-            .collect();
+        return points.iter().map(|&(x, y)| straight_vertex(x, y)).collect();
     }
 
     let (_, budgets) = allocate_contour_edges(points, radii);

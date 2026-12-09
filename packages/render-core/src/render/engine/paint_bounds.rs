@@ -8,8 +8,8 @@ use std::collections::{HashMap, HashSet};
 use crate::render::effects::{subtree_effect_outset_per_side, subtree_sample_outset_per_side};
 use crate::scene::modifiers::{EffectiveLocal, Modifiers};
 use crate::scene::shape::Shape;
-use crate::scratch::{scratch_pool, Recycled};
 use crate::scene::shapes_pool::{local_affine, Aabb, Affine, ShapeSource, ROOT_PARENT};
+use crate::scratch::{scratch_pool, Recycled};
 
 /// Paint extends in the body's local axes. Its full envelope must rotate and
 /// shear with the body before becoming a world-space axis-aligned rectangle.
@@ -174,9 +174,12 @@ impl<'a> PaintBoundsWalk<'a> {
     }
 
     fn parent_context(&self, id: u32) -> Option<Context> {
-        let mut chain = crate::scene::shapes_pool::parent_chain(self.pool, self.pool.get(id)?.parent);
+        let mut chain =
+            crate::scene::shapes_pool::parent_chain(self.pool, self.pool.get(id)?.parent);
         let ancestors: Vec<_> = chain.by_ref().collect();
-        if chain.cyclic { return None; }
+        if chain.cyclic {
+            return None;
+        }
         let mut context = Context::ROOT;
         for shape in ancestors.into_iter().rev() {
             context = context.descend(shape, &self.modifiers.effective_local(shape));
@@ -318,10 +321,15 @@ impl<'a> ContextMemo<'a> {
                 break;
             }
         }
-        if parents.cyclic { base = None; }
+        if parents.cyclic {
+            base = None;
+        }
         let mut context = base;
         for &id in self.chain.iter().rev() {
-            let shape = self.pool.get(id).expect("ancestor belongs to the borrowed source");
+            let shape = self
+                .pool
+                .get(id)
+                .expect("ancestor belongs to the borrowed source");
             context = context.map(|c| c.descend(shape, &self.modifiers.effective_local(shape)));
             self.after.insert(shape.id, context);
         }
@@ -356,7 +364,8 @@ mod tests {
                 h: 128.0,
                 rotation: if index % 7 == 0 { 13.0 } else { 0.0 },
                 effects: if index % 3 == 0 {
-                    vec![Effect { program: None,
+                    vec![Effect {
+                        program: None,
                         kind: EffectKind::Blur,
                         visible: true,
                         radius: 12.0,
@@ -630,7 +639,12 @@ mod tests {
                     let shape = state.pool.get(id).unwrap();
                     let local = state.modifiers.effective_local(shape);
                     let world = parent.concat(&local_affine(&local));
-                    let [l, t, r, b] = subtree_painted_outset_per_side(&state.pool, shape, &state.modifiers, &state.text_layouts());
+                    let [l, t, r, b] = subtree_painted_outset_per_side(
+                        &state.pool,
+                        shape,
+                        &state.modifiers,
+                        &state.text_layouts(),
+                    );
                     let aabb = world.map_rect_aabb_ltrb(-l, -t, local.w + r, local.h + b);
                     for &child in state.pool.children_of(id) {
                         stack.push((child, world));

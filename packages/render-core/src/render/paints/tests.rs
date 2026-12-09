@@ -105,14 +105,29 @@ fn radial_elliptical_rx_ne_ry() {
 
     // (150,100): center (150.5, 100.5) → dist = sqrt(50.5² + 1²) = 50.51
     // → t = 0.5051 → r = 126.2, b = 128.8 (≈ halfway along x).
-    assert_px_close(read_px(&mut s, 150, 100), [126, 0, 129, 255], 3, "+50px along x");
+    assert_px_close(
+        read_px(&mut s, 150, 100),
+        [126, 0, 129, 255],
+        3,
+        "+50px along x",
+    );
     // (100,125): center (100.5, 125.5) → dist = sqrt(0.5² + 51²) = 51.0
     // → t = 0.510 → ≈ halfway along y at only 25px (ry is half of rx).
-    assert_px_close(read_px(&mut s, 100, 125), [125, 0, 130, 255], 3, "+25px along y");
+    assert_px_close(
+        read_px(&mut s, 100, 125),
+        [125, 0, 130, 255],
+        3,
+        "+25px along y",
+    );
     // (100,150): center (100.5, 150.5) → dist = 101 → t > 1 → blue end.
     // SAME 50px offset as the x probe above — ellipticity pinned: along x
     // it's the midpoint, along y it's already the end color.
-    assert_px_close(read_px(&mut s, 100, 150), [0, 0, 255, 255], 3, "+50px along y");
+    assert_px_close(
+        read_px(&mut s, 100, 150),
+        [0, 0, 255, 255],
+        3,
+        "+50px along y",
+    );
 }
 
 #[test]
@@ -135,15 +150,30 @@ fn radial_non_square_bounds_uses_px_space_axis_ratio() {
     // 45.5 (y = 100 would fall outside the 100px-tall surface): well past
     // the 25 px y-semi-axis, t = sqrt(0.5² + (45.5/0.25)²)/100 ≈ 1.82 →
     // clamped blue end. Naive ry/rx gives t ≈ 0.91 (r ≈ 23, b ≈ 232).
-    assert_px_close(read_px(&mut s, 100, 95), [0, 0, 255, 255], 3, "+45.5px along y");
+    assert_px_close(
+        read_px(&mut s, 100, 95),
+        [0, 0, 255, 255],
+        3,
+        "+45.5px along y",
+    );
     // +12.5px along y — probe (100, 62), dy = 12.5, dx = 0.5 →
     // t = sqrt(0.5² + (12.5/0.25)²)/100 = 0.5000 → r = 127.5, b = 127.5.
     // Naive ry/rx gives t = 0.25 (r = 191, b = 64) — the discriminator.
-    assert_px_close(read_px(&mut s, 100, 62), [127, 0, 128, 255], 3, "+12.5px along y");
+    assert_px_close(
+        read_px(&mut s, 100, 62),
+        [127, 0, 128, 255],
+        3,
+        "+12.5px along y",
+    );
     // +50px along x — probe (150, 50), dx = 50.5, dy = 0.5 →
     // t = sqrt(50.5² + (0.5/0.25)²)/100 = 0.5054 → r = 126.1, b = 128.9:
     // the x semi-axis (rx·w = 100 px) is untouched by the y-axis scale.
-    assert_px_close(read_px(&mut s, 150, 50), [126, 0, 129, 255], 3, "+50px along x");
+    assert_px_close(
+        read_px(&mut s, 150, 50),
+        [126, 0, 129, 255],
+        3,
+        "+50px along x",
+    );
 }
 
 #[test]
@@ -160,7 +190,12 @@ fn non_finite_radius_does_not_panic_and_paints_deterministically() {
     };
     let mut s = paint_rect(&radial, 1.0, 16, 16);
     // rx → 0.001 → R = 0.016 px; (12,12) is ~6.4 px out → t ≫ 1 → blue.
-    assert_px_close(read_px(&mut s, 12, 12), [0, 0, 255, 255], 2, "radial NaN radius");
+    assert_px_close(
+        read_px(&mut s, 12, 12),
+        [0, 0, 255, 255],
+        2,
+        "radial NaN radius",
+    );
 
     let diamond = PaintData::Diamond {
         stops: stops(&[(0.0, RED), (1.0, BLUE)]),
@@ -170,7 +205,12 @@ fn non_finite_radius_does_not_panic_and_paints_deterministically() {
     };
     let mut s = paint_rect(&diamond, 1.0, 16, 16);
     // rx·w = NaN → 1 px; (12,12): t = 4.5/1 + 4.5/8 = 5.06 → blue end.
-    assert_px_close(read_px(&mut s, 12, 12), [0, 0, 255, 255], 2, "diamond NaN rx");
+    assert_px_close(
+        read_px(&mut s, 12, 12),
+        [0, 0, 255, 255],
+        2,
+        "diamond NaN rx",
+    );
 }
 
 #[test]
@@ -194,7 +234,12 @@ fn angular_starts_at_12_oclock_clockwise() {
     // t = 0.749 here — this pixel pins the direction.)
     assert_px_close(read_px(&mut s, 180, 100), [191, 0, 64, 255], 3, "3 o'clock");
     // 6 o'clock (100,180): t ≈ 0.499 → the straight-sRGB midpoint.
-    assert_px_close(read_px(&mut s, 100, 180), [128, 0, 127, 255], 3, "6 o'clock");
+    assert_px_close(
+        read_px(&mut s, 100, 180),
+        [128, 0, 127, 255],
+        3,
+        "6 o'clock",
+    );
 
     // The paint-data angle rotates the start: angle = 90° puts t = 0 at
     // 3 o'clock, and 6 o'clock becomes the quarter sweep.
@@ -205,8 +250,18 @@ fn angular_starts_at_12_oclock_clockwise() {
         transform: None,
     };
     let mut s = paint_rect(&rotated, 1.0, 200, 200);
-    assert_px_close(read_px(&mut s, 180, 100), [255, 0, 0, 255], 3, "rotated start");
-    assert_px_close(read_px(&mut s, 100, 180), [191, 0, 64, 255], 3, "rotated quarter");
+    assert_px_close(
+        read_px(&mut s, 180, 100),
+        [255, 0, 0, 255],
+        3,
+        "rotated start",
+    );
+    assert_px_close(
+        read_px(&mut s, 100, 180),
+        [191, 0, 64, 255],
+        3,
+        "rotated quarter",
+    );
 }
 
 #[test]
@@ -224,11 +279,21 @@ fn diamond_runtime_effect_manhattan_ramp() {
     // Center (100,100): pixel center (100.5, 100.5) → t = 0.01 → ≈ red.
     assert_px_close(read_px(&mut s, 100, 100), [252, 0, 3, 255], 3, "center");
     // (150,100): t = (50.5 + 0.5)/100 = 0.51.
-    assert_px_close(read_px(&mut s, 150, 100), [125, 0, 130, 255], 3, "axis probe");
+    assert_px_close(
+        read_px(&mut s, 150, 100),
+        [125, 0, 130, 255],
+        3,
+        "axis probe",
+    );
     // (125,125): t = (25.5 + 25.5)/100 = 0.51 — the SAME value as the axis
     // probe: |x| + |y| isocontours are diagonal lines (a radial gradient
     // would give t = 0.36 here — this pixel pins the Manhattan metric).
-    assert_px_close(read_px(&mut s, 125, 125), [125, 0, 130, 255], 3, "diagonal probe");
+    assert_px_close(
+        read_px(&mut s, 125, 125),
+        [125, 0, 130, 255],
+        3,
+        "diagonal probe",
+    );
     // (150,150): t = 1.01 → clamps to the blue end.
     assert_px_close(read_px(&mut s, 150, 150), [0, 0, 255, 255], 2, "t>1");
 }
@@ -268,7 +333,12 @@ fn gradient_fill_opacity_multiplies_shader_alpha() {
     // (2,100): t = 0.0125 → straight (251.8, 0, 3.2) @ a = 128.
     assert_px_close(read_px(&mut s, 2, 100), [252, 0, 3, 128], 3, "near red end");
     // (197,100): t = 0.9875 → straight (3.2, 0, 251.8) @ a = 128.
-    assert_px_close(read_px(&mut s, 197, 100), [3, 0, 252, 128], 3, "near blue end");
+    assert_px_close(
+        read_px(&mut s, 197, 100),
+        [3, 0, 252, 128],
+        3,
+        "near blue end",
+    );
 }
 
 #[test]
@@ -281,8 +351,18 @@ fn stop_positions_are_nan_guarded_clamped_and_sorted() {
         transform: None,
     };
     let mut s = paint_rect(&data, 1.0, 200, 200);
-    assert_px_close(read_px(&mut s, 1, 100), [253, 0, 2, 255], 3, "red @ guarded 0");
-    assert_px_close(read_px(&mut s, 198, 100), [2, 0, 253, 255], 3, "blue @ clamped 1");
+    assert_px_close(
+        read_px(&mut s, 1, 100),
+        [253, 0, 2, 255],
+        3,
+        "red @ guarded 0",
+    );
+    assert_px_close(
+        read_px(&mut s, 198, 100),
+        [2, 0, 253, 255],
+        3,
+        "blue @ clamped 1",
+    );
 }
 
 #[test]
@@ -311,8 +391,18 @@ fn flatten_gradients_paints_first_stop_solid_with_opacity_folded() {
     surface
         .canvas()
         .draw_rect(Rect::from_wh(200.0, 200.0), &paint);
-    assert_px_close(read_px(&mut surface, 2, 100), [255, 0, 0, 128], 2, "left end");
-    assert_px_close(read_px(&mut surface, 197, 100), [255, 0, 0, 128], 2, "right end");
+    assert_px_close(
+        read_px(&mut surface, 2, 100),
+        [255, 0, 0, 128],
+        2,
+        "left end",
+    );
+    assert_px_close(
+        read_px(&mut surface, 197, 100),
+        [255, 0, 0, 128],
+        2,
+        "right end",
+    );
 }
 
 #[test]
@@ -328,7 +418,12 @@ fn linear_90deg_transform_rotates_left_right_to_top_bottom() {
     let mut s = paint_rect(&data, 1.0, 200, 200);
     // top → red (t ≈ 0.0125), bottom → blue (t ≈ 0.9875).
     assert_px_close(read_px(&mut s, 100, 2), [252, 0, 3, 255], 4, "top = red");
-    assert_px_close(read_px(&mut s, 100, 197), [3, 0, 252, 255], 4, "bottom = blue");
+    assert_px_close(
+        read_px(&mut s, 100, 197),
+        [3, 0, 252, 255],
+        4,
+        "bottom = blue",
+    );
     // No horizontal variation — left and right at the same y match (a base
     // left→right gradient would differ strongly here).
     let left = read_px(&mut s, 20, 100);
@@ -350,7 +445,12 @@ fn linear_45deg_transform_moves_axis_diagonal() {
     let mut s = paint_rect(&data, 1.0, 200, 200);
     // top-left → red, bottom-right → blue.
     assert_px_close(read_px(&mut s, 2, 2), [252, 0, 3, 255], 4, "top-left = red");
-    assert_px_close(read_px(&mut s, 197, 197), [3, 0, 252, 255], 4, "bottom-right = blue");
+    assert_px_close(
+        read_px(&mut s, 197, 197),
+        [3, 0, 252, 255],
+        4,
+        "bottom-right = blue",
+    );
     // The anti-diagonal corners are BOTH the midpoint — the discriminator vs
     // a left→right base (which would give blue top-right, red bottom-left).
     let top_right = read_px(&mut s, 197, 2);
@@ -380,7 +480,10 @@ fn linear_shear_transform_bends_isolines() {
     // would hold it constant.
     let down = read_px(&mut s, 100, 120);
     let d_blue = (a[2] as i16 - down[2] as i16).abs();
-    assert!(d_blue > 40, "straight-down crosses iso-lines (Δblue {d_blue})");
+    assert!(
+        d_blue > 40,
+        "straight-down crosses iso-lines (Δblue {d_blue})"
+    );
 }
 
 #[test]
@@ -406,7 +509,12 @@ fn identity_transform_matches_axis_aligned_linear() {
     for &(x, y) in &[(2, 50), (100, 100), (197, 150), (50, 10)] {
         let want = read_px(&mut sb, x, y);
         let got = read_px(&mut si, x, y);
-        assert_px_close(got, want, 1, "identity transform diverged from axis-aligned");
+        assert_px_close(
+            got,
+            want,
+            1,
+            "identity transform diverged from axis-aligned",
+        );
     }
 }
 
@@ -478,7 +586,12 @@ fn apply_user_blend_routes_linear_burn_to_the_custom_blender() {
     apply_user_blend(&mut src, BlendMode::LinearBurn);
     surface.canvas().draw_rect(rect, &src);
 
-    assert_px_close(read_px(&mut surface, 4, 4), [0, 0, 0, 255], 2, "linear-burn → black");
+    assert_px_close(
+        read_px(&mut surface, 4, 4),
+        [0, 0, 0, 255],
+        2,
+        "linear-burn → black",
+    );
 
     // A native mode (linear-dodge → Plus) over the same dst does NOT go
     // black: 0.5 + 0.5 clamps to white — the discriminator that the two
@@ -490,5 +603,10 @@ fn apply_user_blend_routes_linear_burn_to_the_custom_blender() {
     add.set_color4f(Color4f::new(0.5, 0.5, 0.5, 1.0), None);
     apply_user_blend(&mut add, BlendMode::LinearDodge);
     surface2.canvas().draw_rect(rect, &add);
-    assert_px_close(read_px(&mut surface2, 4, 4), [255, 255, 255, 255], 2, "linear-dodge → white");
+    assert_px_close(
+        read_px(&mut surface2, 4, 4),
+        [255, 255, 255, 255],
+        2,
+        "linear-dodge → white",
+    );
 }

@@ -69,7 +69,7 @@ src/
 │   ├── chrome/            screen-space editor chrome drawing
 │   ├── effects/           shadows, blur, backdrop effects, painted reach
 │   ├── geometry/          the shared corner kernel, boxes, radial, paths, caches
-│   ├── images/            image adjustment, crop, tile, and placeholders
+│   ├── images/            image fit, crop, tile, detail, adjustment, and placeholders
 │   ├── paint/             tile-local paint walk, culling, fills, groups
 │   ├── paints/            colors, gradients, blend, and shader helpers
 │   ├── text/              text layout, painting, styles, lists, readbacks, metrics, painted ink
@@ -140,6 +140,39 @@ hard scene/projection limits and the byte ceiling fail atomically instead of
 returning partial bytes. The public terminal status distinguishes the byte ceiling
 from scene-work exhaustion.
 
+## Images on the canvas
+
+An image is drawn from a texture the size of its on-screen footprint (rounded
+up to whole pixels, never above native, at most 2048 px on its long edge), so
+a photo is as sharp as the vectors beside it. The source is brought down by
+area averaging (`raster_prep::downsample`) and the texture is sampled with a
+Catmull-Rom cubic near 1:1, since bilinear sampling at the fractional pixel
+offset every image sits at halves its fine detail. The footprint follows the
+bake scale, so the texture is replaced once a zoom settles, never during the
+gesture: one resample per visible image per settled zoom, on the preparation
+pool on native and inline on the web. Until then the resident texture keeps
+drawing, minified through an unbiased trilinear mip chain
+(`canvas_context_options`) or magnified bilinearly.
+
+Tiles that draw an image whose new texture is still being prepared keep their
+previous pixels until it is uploaded (`engine/image_hold`), for at most 30
+frames, so a settled zoom changes each image once. Uploads share a per-frame
+budget of `MAX_IMAGE_UPLOAD_BYTES_PER_FRAME` and `MAX_IMAGE_UPLOADS_PER_FRAME`;
+the first upload of a frame always fits.
+
+Zoomed in past the 2048 px texture, an image is drawn from a detail
+(`render/images/detail`, `engine/image_detail`): the part of the source its
+tiles show, prepared from the source at the resolution it is drawn, at most
+8192 px on its long edge. Draws report the part and resolution they need while
+tiles bake; the pass after the frame prepares it on the preparation pool,
+uploads it within the same budget and repaints the image's tiles. Its size is
+bounded by the tiles on screen and in the interest ring, not by the photo, so
+sharpness has no zoom ceiling. A draw uses the detail only when it covers the
+whole visible part at about the resolution needed, so each pixel has one
+source. Like a texture kept above its target, a detail stays through a
+zoom-out, so a zoom back in finds it; the eviction tier that shrinks those
+textures drops unused details first, and a cold image loses both.
+
 ## Images in raster exports
 
 A raster export (node, selection, region) retains each image at the size it
@@ -147,7 +180,8 @@ DRAWS it, not at the source's resolution. The resource walk records, per
 asset, the largest device size any occurrence paints the whole source at
 (honouring fill/contain/cover, the cropped fraction and the tile period), and
 snapshotting decodes the source and brings it down to that size, never above
-native, by successive 2×2 halvings, so a photo drawn at 160 × 120 in a page
+native, by area averaging (`raster_prep::downsample`, the canvas's own
+resampler), so a photo drawn at 160 × 120 in a page
 preview costs 75 KiB rather than its full decode. A region export prepares only
 images whose painted reach, including ancestor effect support, meets the
 exported rect.
@@ -220,6 +254,8 @@ The first time a canvas draws a family it has not drawn before — a drop shadow
 On macOS a `LayerTarget` hands presentation to a camera presenter (`platform/metal/camera_presentation`): the render thread copies each finished frame into a snapshot texture and a worker thread, the only drawable owner, presents it. While native camera input (`native_api::CameraPresentation`) moves and the scene misses its refresh, the worker reprojects the last snapshot at the newer camera, so loaded content keeps following the gesture. Native motions not yet acknowledged by the editor are replayed onto each receipt, up to 4096 of them.
 
 A zoom-out exposes strips no current-factor tile covers yet, so a `LayerTarget` host keeps a zoom preview (`render/engine/zoom_preview`) to fill them. Once a view is fully drained at its bake factor — nothing pending, no animation, modifier, reveal or fast-baked tile — its tiles become candidates, and a candidate whose surface is unchanged when it later retires (a settle or a ghost prune) is kept as an image, closest to each visited view's centre first. While the loop is idle on such a view it also captures one scene-only overview texture of the whole viewport, at most 1024 px on its long side (`platform/metal/zoom_overview`); the camera presenter samples it where its reprojected snapshot has no pixels. Compose draws preview tiles, then the overview, only into what no live tile or retained generation already shows, so each pixel has one source. Any content change, a smaller budget or memory pressure drops the preview. Its pixels are charged to the tile pool: retained preview tiles and overview frames still held by a presentation are capped at a quarter of the pool (at most 48 tiles), never take the room the current interest range needs, and shrink the live pool's target by what they hold, so the two together stay within the pool's budget.
+
+A host's GPU budget is fixed unless its caller passes one. The macOS app sizes its main canvas to the device (`platform::metal::device_budget`, `VramBudget::for_device`): a quarter of the Metal device's `recommendedMaxWorkingSetSize`, never below the 512 MiB desktop budget nor above 4 GiB. The tile pool keeps its own 256 MiB ceiling, so the extra room goes to image textures and instance snapshots. Further canvas outputs keep the fixed budget, so several canvases never multiply the device-sized share. While the system reports memory pressure (`RenderHost::set_memory_pressure`, which the app drives from macOS's memory-pressure source), a canvas holds itself to no more than the desktop budget and sheds the rest; the resource owner's quota is unchanged, and applies again once the pressure passes.
 
 `shutdown()` is idempotent and `Drop` joins the render thread. Channel failure is reported as `HostDead` to the application host.
 

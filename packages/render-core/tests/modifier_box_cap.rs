@@ -65,7 +65,11 @@ const WATCHDOG_TIMEOUT: Duration = Duration::from_secs(2);
 /// `update_subtree_tiles` would otherwise do collapses to the identity, so the
 /// box override's own `w`/`h` is the whole story for the resulting device span.
 fn root_shape(id: u32) -> Shape {
-    Shape { id, parent: ROOT_PARENT, ..Shape::default() }
+    Shape {
+        id,
+        parent: ROOT_PARENT,
+        ..Shape::default()
+    }
 }
 
 #[test]
@@ -74,10 +78,24 @@ fn giant_box_override_tile_range_does_not_hang_the_grid() {
         || {
             let mut mods = Modifiers::new();
             // The audit's worked example: a box on the order of 1e9 world units.
-            mods.set_box(1, 0.0, 0.0, 1_000_000_000.0, 1_000_000_000.0, 0.0, 0.0, false);
+            mods.set_box(
+                1,
+                0.0,
+                0.0,
+                1_000_000_000.0,
+                1_000_000_000.0,
+                0.0,
+                0.0,
+                false,
+            );
             let eff = mods.effective_local(&root_shape(1));
             let range = world_to_tiles(
-                &Bounds { x: eff.x, y: eff.y, w: eff.w, h: eff.h },
+                &Bounds {
+                    x: eff.x,
+                    y: eff.y,
+                    w: eff.w,
+                    h: eff.h,
+                },
                 CANONICAL_INDEX_FACTOR,
                 1.0,
             );

@@ -26,6 +26,19 @@ impl ImageProvider for DecodedAssets<'_> {
             ))
         })
     }
+
+    fn detail(&self, asset_id: u32) -> Option<crate::render::images::ImageDetail<'_>> {
+        let detail = self.0.get(&asset_id)?.detail.as_ref()?;
+        Some(crate::render::images::ImageDetail {
+            image: &detail.image,
+            region: detail.region,
+            texels_per_source_px: detail.texels_per_source_px,
+        })
+    }
+
+    fn want_detail(&self, asset_id: u32, want: crate::render::images::DetailWant) {
+        self.0.want_detail(asset_id, want);
+    }
 }
 
 /// Export-local provider: reads the export's own retained CPU raster rather
@@ -353,6 +366,8 @@ mod tests {
             AssetEntry {
                 registration: Arc::new(AssetRegistration::rgba(vec![0; 4], 1, 1)),
                 cpu_source: Some(cpu),
+                cpu_levels: Vec::new(),
+                detail: None,
                 gpu_texture: Some(gpu),
                 mipmapped: true,
                 upload_px: (40, 30),

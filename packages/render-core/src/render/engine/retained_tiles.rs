@@ -121,7 +121,11 @@ impl<I> RetainedTiles<I> {
         }
         self.generations.retain(|g| !g.tiles.is_empty());
         let snapshots = tiles.values().flatten().count();
-        self.generations.push(RetainedGeneration { factor, tiles, snapshots });
+        self.generations.push(RetainedGeneration {
+            factor,
+            tiles,
+            snapshots,
+        });
         while self.generations.len() > MAX_RETAINED_GENERATIONS {
             self.generations.remove(0);
         }

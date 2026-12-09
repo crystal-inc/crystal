@@ -1,6 +1,6 @@
 use super::*;
 use crate::scene::shape::{PropValue, Shape};
-use crate::scene::shapes_pool::{ROOT_PARENT, ShapesPool};
+use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
 
 fn shape(id: u32, parent: u32, kind: Kind) -> Shape {
     Shape {
@@ -146,7 +146,12 @@ fn a_live_instance_chain_reaches_every_referenced_node() {
         pool.upsert(instance);
     }
     pool.upsert(shape(LAST, ROOT_PARENT, Kind::Rect));
-    let visited = occurrences(EffectiveOccurrenceResourceWalk::for_indexed_roots(), &pool, &[1]).unwrap();
+    let visited = occurrences(
+        EffectiveOccurrenceResourceWalk::for_indexed_roots(),
+        &pool,
+        &[1],
+    )
+    .unwrap();
     assert_eq!(visited.len(), LAST as usize);
     assert_eq!(visited.last().map(|row| row.1), Some(LAST));
 }

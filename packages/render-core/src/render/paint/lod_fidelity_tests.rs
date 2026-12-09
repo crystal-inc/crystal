@@ -27,7 +27,12 @@ fn with_lod_overrides<T>(leaf_px: Option<f32>, vw_area: Option<f32>, f: impl FnO
 }
 
 fn fills(rgba: u32) -> Vec<Fill> {
-    vec![Fill { visible: true, blend_mode: BlendMode::Normal, opacity: 1.0, paint: PaintData::Solid { rgba } }]
+    vec![Fill {
+        visible: true,
+        blend_mode: BlendMode::Normal,
+        opacity: 1.0,
+        paint: PaintData::Solid { rgba },
+    }]
 }
 
 fn stroke(width: f32) -> Vec<Stroke> {
@@ -46,7 +51,13 @@ fn stroke(width: f32) -> Vec<Stroke> {
 }
 
 fn v(x: f32, y: f32) -> PathVertex {
-    PathVertex { x, y, handle_in: None, handle_out: None, vertex_type: VertexType::Straight }
+    PathVertex {
+        x,
+        y,
+        handle_in: None,
+        handle_out: None,
+        vertex_type: VertexType::Straight,
+    }
 }
 
 fn with_weights(mut data: PathData) -> PathData {
@@ -55,7 +66,13 @@ fn with_weights(mut data: PathData) -> PathData {
 }
 
 /// A path leaf whose box is its local bounds, as the SVG importer writes one.
-fn path(id: u32, parent: u32, sub_paths: Vec<SubPath>, fill: Option<u32>, stroke_w: Option<f32>) -> Shape {
+fn path(
+    id: u32,
+    parent: u32,
+    sub_paths: Vec<SubPath>,
+    fill: Option<u32>,
+    stroke_w: Option<f32>,
+) -> Shape {
     let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
     for sp in &sub_paths {
         for p in &sp.vertices {
@@ -72,7 +89,11 @@ fn path(id: u32, parent: u32, sub_paths: Vec<SubPath>, fill: Option<u32>, stroke
                 sp.closed,
                 sp.vertices
                     .into_iter()
-                    .map(|p| PathVertex { x: p.x - x0, y: p.y - y0, ..p })
+                    .map(|p| PathVertex {
+                        x: p.x - x0,
+                        y: p.y - y0,
+                        ..p
+                    })
                     .collect(),
             )
         })
@@ -87,17 +108,35 @@ fn path(id: u32, parent: u32, sub_paths: Vec<SubPath>, fill: Option<u32>, stroke
         h: (y1 - y0).max(0.0),
         fills: fill.map(fills).unwrap_or_default(),
         strokes: stroke_w.map(stroke).unwrap_or_default(),
-        path: Some(with_weights(PathData { fill_rule: FillRule::NonZero, sub_paths: local })),
+        path: Some(with_weights(PathData {
+            fill_rule: FillRule::NonZero,
+            sub_paths: local,
+        })),
         ..Shape::default()
     }
 }
 
 fn line(id: u32, parent: u32, a: (f32, f32), b: (f32, f32), w: f32) -> Shape {
-    path(id, parent, vec![SubPath::new(false, vec![v(a.0, a.1), v(b.0, b.1)])], None, Some(w))
+    path(
+        id,
+        parent,
+        vec![SubPath::new(false, vec![v(a.0, a.1), v(b.0, b.1)])],
+        None,
+        Some(w),
+    )
 }
 
 fn polyline(id: u32, parent: u32, pts: &[(f32, f32)], w: f32) -> Shape {
-    path(id, parent, vec![SubPath::new(false, pts.iter().map(|p| v(p.0, p.1)).collect())], None, Some(w))
+    path(
+        id,
+        parent,
+        vec![SubPath::new(
+            false,
+            pts.iter().map(|p| v(p.0, p.1)).collect(),
+        )],
+        None,
+        Some(w),
+    )
 }
 
 fn ellipse(id: u32, parent: u32, x: f32, y: f32, w: f32, h: f32, stroke_w: f32) -> Shape {
@@ -115,7 +154,16 @@ fn ellipse(id: u32, parent: u32, x: f32, y: f32, w: f32, h: f32, stroke_w: f32) 
 }
 
 fn frame(id: u32, x: f32, y: f32, size: f32) -> Shape {
-    Shape { id, parent: 0, kind: Kind::Frame, x, y, w: size, h: size, ..Shape::default() }
+    Shape {
+        id,
+        parent: 0,
+        kind: Kind::Frame,
+        x,
+        y,
+        w: size,
+        h: size,
+        ..Shape::default()
+    }
 }
 
 /// A Lucide-style 24-unit globe: outline, meridian, parallels, "www" strokes, ticks and dots.
@@ -137,7 +185,21 @@ fn globe(pool: &mut ShapesPool, base: u32, x: f32, y: f32) {
     id += 1;
     for (i, x0) in [5.0f32, 10.0, 15.0].into_iter().enumerate() {
         let _ = i;
-        add(pool, polyline(id, base, &[(x0, 10.0), (x0 + 1.0, 14.0), (x0 + 2.0, 11.5), (x0 + 3.0, 14.0), (x0 + 4.0, 10.0)], 0.75));
+        add(
+            pool,
+            polyline(
+                id,
+                base,
+                &[
+                    (x0, 10.0),
+                    (x0 + 1.0, 14.0),
+                    (x0 + 2.0, 11.5),
+                    (x0 + 3.0, 14.0),
+                    (x0 + 4.0, 10.0),
+                ],
+                0.75,
+            ),
+        );
         id += 1;
     }
     for (tx, ty) in [(12.0, 3.0), (12.0, 19.5), (3.0, 12.0), (19.5, 12.0)] {
@@ -145,7 +207,15 @@ fn globe(pool: &mut ShapesPool, base: u32, x: f32, y: f32) {
         id += 1;
     }
     for (dx, dy) in [(6.0, 4.5), (17.0, 4.5), (11.25, 15.0)] {
-        let dot = SubPath::new(true, vec![v(dx, dy), v(dx + 1.5, dy), v(dx + 1.5, dy + 1.5), v(dx, dy + 1.5)]);
+        let dot = SubPath::new(
+            true,
+            vec![
+                v(dx, dy),
+                v(dx + 1.5, dy),
+                v(dx + 1.5, dy + 1.5),
+                v(dx, dy + 1.5),
+            ],
+        );
         add(pool, path(id, base, vec![dot], Some(INK), None));
         id += 1;
     }
@@ -160,7 +230,15 @@ fn glyph(pool: &mut ShapesPool, base: u32, x: f32, y: f32) {
             let size = 0.5 + ((row * 5 + col) % 6) as f32 * 0.5;
             let px = 1.0 + col as f32 * 3.0;
             let py = 1.0 + row as f32 * 3.6;
-            let sq = SubPath::new(true, vec![v(px, py), v(px + size, py), v(px + size, py + size), v(px, py + size)]);
+            let sq = SubPath::new(
+                true,
+                vec![
+                    v(px, py),
+                    v(px + size, py),
+                    v(px + size, py + size),
+                    v(px, py + size),
+                ],
+            );
             pool.upsert(path(id, base, vec![sq], Some(INK), None));
             id += 1;
         }
@@ -187,7 +265,13 @@ fn wavy(pool: &mut ShapesPool, base: u32, x: f32, y: f32, filled: bool) {
         });
     }
     let sp = SubPath::new(filled, verts);
-    pool.upsert(path(base + 1, base, vec![sp], filled.then_some(INK), (!filled).then_some(1.5)));
+    pool.upsert(path(
+        base + 1,
+        base,
+        vec![sp],
+        filled.then_some(INK),
+        (!filled).then_some(1.5),
+    ));
 }
 
 /// One path of 30 small square holes/dots (> 100 vertices total): a compound icon.
@@ -198,7 +282,10 @@ fn compound(pool: &mut ShapesPool, base: u32, x: f32, y: f32) {
         let px = 1.0 + (i % 6) as f32 * 3.8;
         let py = 1.0 + (i / 6) as f32 * 4.4;
         let s = 1.0 + (i % 3) as f32 * 0.6;
-        subs.push(SubPath::new(true, vec![v(px, py), v(px + s, py), v(px + s, py + s), v(px, py + s)]));
+        subs.push(SubPath::new(
+            true,
+            vec![v(px, py), v(px + s, py), v(px + s, py + s), v(px, py + s)],
+        ));
     }
     pool.upsert(path(base + 1, base, subs, Some(INK), None));
 }
@@ -229,7 +316,14 @@ fn render_alpha(pool: &ShapesPool, scale: f32, dpr: f32) -> Vec<u8> {
 }
 
 fn render_alpha_mode(pool: &ShapesPool, scale: f32, dpr: f32, fast_mode: bool) -> Vec<u8> {
-    let vp = Viewport { tx: 0.0, ty: 0.0, scale, dpr, surface_w: 512.0, surface_h: 512.0 };
+    let vp = Viewport {
+        tx: 0.0,
+        ty: 0.0,
+        scale,
+        dpr,
+        surface_w: 512.0,
+        surface_h: 512.0,
+    };
     let mut surface = surfaces::raster_n32_premul((512, 512)).expect("surface");
     paint_tile(
         surface.canvas(),
@@ -246,7 +340,12 @@ fn render_alpha_mode(pool: &ShapesPool, scale: f32, dpr: f32, fast_mode: bool) -
         fast_mode,
         None,
     );
-    let info = skia_safe::ImageInfo::new((512, 512), skia_safe::ColorType::RGBA8888, skia_safe::AlphaType::Premul, None);
+    let info = skia_safe::ImageInfo::new(
+        (512, 512),
+        skia_safe::ColorType::RGBA8888,
+        skia_safe::AlphaType::Premul,
+        None,
+    );
     let mut px = vec![0u8; 512 * 512 * 4];
     assert!(surface.read_pixels(&info, &mut px, 512 * 4, (0, 0)));
     px.chunks(4).map(|c| c[3]).collect()
@@ -267,24 +366,38 @@ fn compare(reference: &[u8], got: &[u8]) -> (f32, usize, u8) {
         }
         max = max.max(d);
     }
-    ((if ref_sum > 0.0 { lost / ref_sum } else { 0.0 }) as f32, changed, max)
+    (
+        (if ref_sum > 0.0 { lost / ref_sum } else { 0.0 }) as f32,
+        changed,
+        max,
+    )
 }
 
 /// An icon still a dozen or more device pixels across keeps its ink.
 #[test]
 fn icons_keep_their_details_while_still_legible() {
-    for (dpr, scales) in [(1.0f32, &[1.0f32, 0.5, 0.35, 0.25][..]), (2.0, &[0.5, 0.25, 0.2][..])] {
+    for (dpr, scales) in [
+        (1.0f32, &[1.0f32, 0.5, 0.35, 0.25][..]),
+        (2.0, &[0.5, 0.25, 0.2][..]),
+    ] {
         for (name, pool) in fixtures() {
             for &scale in scales {
-                let reference = with_lod_overrides(Some(0.0), Some(0.0), || render_alpha(&pool, scale, dpr));
+                let reference =
+                    with_lod_overrides(Some(0.0), Some(0.0), || render_alpha(&pool, scale, dpr));
                 let (lost, _, _) = compare(&reference, &render_alpha(&pool, scale, dpr));
-                assert!(lost <= 0.02, "{name} at scale {scale} dpr {dpr} lost {:.0}% of its ink", lost * 100.0);
+                assert!(
+                    lost <= 0.02,
+                    "{name} at scale {scale} dpr {dpr} lost {:.0}% of its ink",
+                    lost * 100.0
+                );
             }
         }
     }
 }
 
-const SCALES: [f32; 12] = [4.0, 2.0, 1.0, 0.75, 0.5, 0.35, 0.25, 0.2, 0.15, 0.1, 0.07, 0.05];
+const SCALES: [f32; 12] = [
+    4.0, 2.0, 1.0, 0.75, 0.5, 0.35, 0.25, 0.2, 0.15, 0.1, 0.07, 0.05,
+];
 
 #[test]
 #[ignore]
@@ -311,7 +424,10 @@ fn lod_measure() {
                 for (i, &s) in SCALES.iter().enumerate() {
                     let got = with_lod_overrides(leaf, vw, || render_alpha(&pool, s, dpr));
                     let (lost, changed, max) = compare(&references[i], &got);
-                    print!("{:>16}", format!("{:.0}%/{}/{}", lost * 100.0, changed, max));
+                    print!(
+                        "{:>16}",
+                        format!("{:.0}%/{}/{}", lost * 100.0, changed, max)
+                    );
                 }
                 println!();
             }
@@ -325,12 +441,22 @@ fn lod_measure() {
 #[ignore]
 fn lod_cost() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/scenes");
-    let configs: [(&str, Option<f32>); 3] =
-        [("old 1px everywhere", Some(1.0)), ("shipped", None), ("0.25px everywhere", Some(0.25))];
-    let mut names: Vec<_> = std::fs::read_dir(&dir).expect("fixtures").filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.ends_with(".delta.bin") && !n.starts_with("v2-")).collect();
+    let configs: [(&str, Option<f32>); 3] = [
+        ("old 1px everywhere", Some(1.0)),
+        ("shipped", None),
+        ("0.25px everywhere", Some(0.25)),
+    ];
+    let mut names: Vec<_> = std::fs::read_dir(&dir)
+        .expect("fixtures")
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.ends_with(".delta.bin") && !n.starts_with("v2-"))
+        .collect();
     names.sort();
     for name in names {
-        let Ok(bytes) = std::fs::read(dir.join(&name)) else { continue };
+        let Ok(bytes) = std::fs::read(dir.join(&name)) else {
+            continue;
+        };
         let mut pool = ShapesPool::new();
         if crate::scene::apply_delta_v2(&mut pool, &bytes).is_err() {
             continue;
@@ -346,7 +472,13 @@ fn lod_cost() {
                             .filter(|&&id| {
                                 let s = pool.get(id).expect("shape");
                                 pool.children_of(id).is_empty()
-                                    && !super::cull::is_subpixel_leaf(s, &pool, scale * 2.0, &Modifiers::new(), &crate::render::text::EmptyTextLayoutProvider)
+                                    && !super::cull::is_subpixel_leaf(
+                                        s,
+                                        &pool,
+                                        scale * 2.0,
+                                        &Modifiers::new(),
+                                        &crate::render::text::EmptyTextLayoutProvider,
+                                    )
                             })
                             .count()
                     })
@@ -364,8 +496,15 @@ fn fast_mode_keeps_thin_features_whole() {
     for (name, pool) in fast_mode_fixtures() {
         for dpr in [1.0f32, 2.0] {
             for scale in [1.0f32, 0.75, 0.5, 0.35, 0.25] {
-                let (lost, _, _) = compare(&render_alpha_mode(&pool, scale, dpr, false), &render_alpha_mode(&pool, scale, dpr, true));
-                assert!(lost <= 0.03, "{name} at scale {scale} dpr {dpr} lost {:.0}% of its ink while moving", lost * 100.0);
+                let (lost, _, _) = compare(
+                    &render_alpha_mode(&pool, scale, dpr, false),
+                    &render_alpha_mode(&pool, scale, dpr, true),
+                );
+                assert!(
+                    lost <= 0.03,
+                    "{name} at scale {scale} dpr {dpr} lost {:.0}% of its ink while moving",
+                    lost * 100.0
+                );
             }
         }
     }
@@ -374,16 +513,45 @@ fn fast_mode_keeps_thin_features_whole() {
 fn fast_mode_fixtures() -> Vec<(&'static str, ShapesPool)> {
     let mut rects = ShapesPool::new();
     rects.upsert(frame(1, 4.0, 4.0, 24.0));
-    rects.upsert(Shape { id: 2, parent: 1, kind: Kind::Rect, x: 2.0, y: 2.0, w: 20.0, h: 20.0, strokes: stroke(1.0), ..Shape::default() });
+    rects.upsert(Shape {
+        id: 2,
+        parent: 1,
+        kind: Kind::Rect,
+        x: 2.0,
+        y: 2.0,
+        w: 20.0,
+        h: 20.0,
+        strokes: stroke(1.0),
+        ..Shape::default()
+    });
     let mut per_side = ShapesPool::new();
     per_side.upsert(frame(1, 4.0, 4.0, 24.0));
     let ring = vec![
-        SubPath::new(true, vec![v(0.0, 0.0), v(20.0, 0.0), v(20.0, 20.0), v(0.0, 20.0)]),
-        SubPath::new(true, vec![v(0.5, 0.5), v(19.5, 0.5), v(19.5, 16.0), v(0.5, 16.0)]),
+        SubPath::new(
+            true,
+            vec![v(0.0, 0.0), v(20.0, 0.0), v(20.0, 20.0), v(0.0, 20.0)],
+        ),
+        SubPath::new(
+            true,
+            vec![v(0.5, 0.5), v(19.5, 0.5), v(19.5, 16.0), v(0.5, 16.0)],
+        ),
     ];
     let mut border = stroke(4.0);
-    border[0].border_contour = Some(PathData { fill_rule: FillRule::EvenOdd, sub_paths: ring });
-    per_side.upsert(Shape { id: 2, parent: 1, kind: Kind::Rect, x: 2.0, y: 2.0, w: 20.0, h: 20.0, strokes: border, ..Shape::default() });
+    border[0].border_contour = Some(PathData {
+        fill_rule: FillRule::EvenOdd,
+        sub_paths: ring,
+    });
+    per_side.upsert(Shape {
+        id: 2,
+        parent: 1,
+        kind: Kind::Rect,
+        x: 2.0,
+        y: 2.0,
+        w: 20.0,
+        h: 20.0,
+        strokes: border,
+        ..Shape::default()
+    });
     let mut all = fixtures();
     all.push(("rect-1px-stroke", rects));
     all.push(("rect-per-side-stroke", per_side));
@@ -407,4 +575,3 @@ fn fast_mode_measure() {
         }
     }
 }
-

@@ -172,7 +172,9 @@ fn estimate_vector_pdf_working_bytes(
         if super::walk::transform_only_container(shape, framing) {
             // Only the walk frame, affine and visited IDs stay live. This
             // conservative allowance includes spare vector/hash capacity.
-            bytes = bytes.checked_add(1024).ok_or(PdfExportError::ResourceBytes)?;
+            bytes = bytes
+                .checked_add(1024)
+                .ok_or(PdfExportError::ResourceBytes)?;
             continue;
         }
         bytes = bytes
@@ -572,8 +574,13 @@ mod memory_tests {
             ..Shape::default()
         });
         let mut layouts = HashMap::new();
-        let estimated =
-            estimate_vector_pdf_working_bytes(&pool, &[1], &mut layouts, ExportFraming::NodeSubtree).expect("bounded scene");
+        let estimated = estimate_vector_pdf_working_bytes(
+            &pool,
+            &[1],
+            &mut layouts,
+            ExportFraming::NodeSubtree,
+        )
+        .expect("bounded scene");
         let (baseline, _) = emit_pdf_with_resource_limits(
             &pool,
             &Modifiers::new(),

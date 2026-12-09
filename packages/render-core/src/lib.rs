@@ -39,8 +39,8 @@ pub mod diagnostics;
 // backstop that enforces it, and the tile-pool sub-budget derived from it.
 pub mod budget;
 // Per-thread recycled buffers for per-tile work.
-pub(crate) mod scratch;
 pub mod resource_budget;
+pub(crate) mod scratch;
 
 // Per-platform surface/context creation (the ONLY place platform code lives).
 // The `metal` submodule is compiled behind the `metal` feature on Apple targets.

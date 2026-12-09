@@ -130,7 +130,18 @@ fn addressed_export_adapter_signatures_are_exact() {
         ),
         (
             "export_selection",
-            signature(&["ids_ptr", "ids_len", "scale", "format", "quality", "contents_only", "text_working_bytes"], "number"),
+            signature(
+                &[
+                    "ids_ptr",
+                    "ids_len",
+                    "scale",
+                    "format",
+                    "quality",
+                    "contents_only",
+                    "text_working_bytes",
+                ],
+                "number",
+            ),
         ),
         (
             "export_region",

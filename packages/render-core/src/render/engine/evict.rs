@@ -436,7 +436,7 @@ fn evict_cold_images(
         .assets
         .iter()
         .filter(|(id, e)| {
-            e.gpu_texture.is_some()
+            (e.gpu_texture.is_some() || e.detail.is_some())
                 && !warm.warm_assets.contains(*id)
                 // This-frame protection: an asset referenced/uploaded this frame
                 // is immediately re-needed — never evict it (the thrash guard).
@@ -444,7 +444,9 @@ fn evict_cold_images(
         })
         .map(|(id, e)| (*id, e.last_used))
         .collect();
-    if !cold.is_empty() {state.invalidate_paint_commands();}
+    if !cold.is_empty() {
+        state.invalidate_paint_commands();
+    }
     cold.sort_by_key(|&(_, last_used)| last_used); // oldest first
 
     let mut freed = 0;
@@ -454,6 +456,9 @@ fn evict_cold_images(
         }
         super::resource_needs::release_text_image_paints(state, id);
         if let Some(entry) = state.assets.get_mut(&id) {
+            if let Some(detail) = entry.detail.take() {
+                freed += detail.bytes();
+            }
             if let Some(tex) = entry.gpu_texture.take() {
                 // Estimated VRAM the dropped texture held (mip overhead ×1.33),
                 // matching `vram_report`'s image_est formula.
@@ -470,6 +475,12 @@ fn evict_cold_images(
 }
 
 impl RenderState {
+    /// TEST PROBE: whether the last frame kept a tile at its previous
+    /// generation while an image it draws waited for its texture.
+    pub fn image_tiles_held_for_test(&self) -> bool {
+        self.image_hold.is_holding()
+    }
+
     /// TEST PROBE: run the VRAM tier that shrinks on-screen image textures held
     /// above their current target, as if every byte were needed. Returns how
     /// many textures were shrunk.
@@ -483,8 +494,61 @@ impl RenderState {
 /// (3b) Shrink on-screen image textures held above their current target (a
 /// zoom-out kept them), largest surplus first, until `need` is freed. Each
 /// shrink changes the pixels its users sampled, so their cached tiles and
-/// snapshots are invalidated exactly as for any other upload.
-fn shrink_oversized_images(state: &mut RenderState, need: usize, report: &mut EvictionReport) -> usize {
+/// snapshots are invalidated exactly as for any other upload. Image details
+/// a zoom-out left unused go first (`drop_unused_details`).
+fn shrink_oversized_images(
+    state: &mut RenderState,
+    need: usize,
+    report: &mut EvictionReport,
+) -> usize {
+    let freed = drop_unused_details(state, need, report);
+    if freed >= need {
+        return freed;
+    }
+    freed + shrink_oversized_textures(state, need - freed, report)
+}
+
+/// Drop image details (`render::images::detail`) of images whose whole
+/// texture is no longer held below its footprint: they draw it at about its
+/// own size, never enlarged, so no draw reads the detail. Like a texture kept
+/// above its target, a detail stays through a zoom-out, so a zoom back in
+/// finds it, until memory is needed. Largest first. No pixels change.
+fn drop_unused_details(state: &mut RenderState, need: usize, report: &mut EvictionReport) -> usize {
+    let cap = crate::render::images::MAX_IMAGE_UPLOAD_PX;
+    let mut unused: Vec<(u32, usize)> = state
+        .assets
+        .iter()
+        .filter_map(|(id, e)| {
+            let detail = e.detail.as_ref()?;
+            let enlarged = e.target_px.0 >= cap || e.target_px.1 >= cap;
+            (!enlarged && e.target_px != (0, 0)).then(|| (*id, detail.bytes()))
+        })
+        .collect();
+    unused.sort_by_key(|&(id, bytes)| (std::cmp::Reverse(bytes), id));
+    if !unused.is_empty() {
+        // Recorded paint may still hold the texture it drew.
+        state.invalidate_paint_commands();
+    }
+    let mut freed = 0;
+    for (id, bytes) in unused {
+        if freed >= need {
+            break;
+        }
+        if let Some(entry) = state.assets.get_mut(&id) {
+            entry.detail = None;
+            freed += bytes;
+            report.oversized_images += 1;
+            crate::metrics::bump_evictions();
+        }
+    }
+    freed
+}
+
+fn shrink_oversized_textures(
+    state: &mut RenderState,
+    need: usize,
+    report: &mut EvictionReport,
+) -> usize {
     let mut oversized: Vec<(u32, usize)> = state
         .assets
         .iter()
@@ -509,7 +573,9 @@ fn shrink_oversized_images(state: &mut RenderState, need: usize, report: &mut Ev
         }
         super::resource_needs::release_text_image_paints(state, id);
         let RenderState { assets, ctx, .. } = &mut *state;
-        let Some(entry) = assets.get_mut(&id) else { continue };
+        let Some(entry) = assets.get_mut(&id) else {
+            continue;
+        };
         if let Some(bytes) = super::raster::shrink_to_target(entry, ctx) {
             freed += bytes;
             report.oversized_images += 1;

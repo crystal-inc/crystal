@@ -3,7 +3,9 @@
 // all-unbound decode, wire-order after text, and the unknown-value-kind guard.
 
 use super::*;
-use crate::delta::generated_layout_v2::{KIND_FRAME, KIND_INSTANCE, KIND_RECT, SECTION_BIT_COMPONENT_PROPS};
+use crate::delta::generated_layout_v2::{
+    KIND_FRAME, KIND_INSTANCE, KIND_RECT, SECTION_BIT_COMPONENT_PROPS,
+};
 use crate::scene::apply_delta_v2::{apply_delta_v2, DeltaError};
 use crate::scene::shape::{Kind, PropValue};
 use crate::scene::shapes_pool::ShapesPool;
@@ -88,7 +90,10 @@ fn variant_child_component_prop_refs_round_trip() {
     let mut pool = ShapesPool::new();
     apply_delta_v2(&mut pool, &buf).unwrap();
     let shape = pool.get(1).unwrap();
-    assert!(shape.component_props.is_none(), "a child carries refs, not values");
+    assert!(
+        shape.component_props.is_none(),
+        "a child carries refs, not values"
+    );
     assert_eq!(
         shape.component_prop_refs,
         Some([Some(42), None, None]),
@@ -120,7 +125,11 @@ fn component_props_section_follows_text_in_wire_order() {
     let mut spec = CoreSpec::new(1, 0, KIND_INSTANCE);
     spec.section_mask = SECTION_BIT_COMPONENT_PROPS;
     let (kb, pb) = prop_bool(true);
-    write_upsert(&mut buf, &spec, &instance_component_props((0, 0, 0), &[(5, kb, pb)]));
+    write_upsert(
+        &mut buf,
+        &spec,
+        &instance_component_props((0, 0, 0), &[(5, kb, pb)]),
+    );
 
     let mut pool = ShapesPool::new();
     apply_delta_v2(&mut pool, &buf).unwrap();

@@ -107,7 +107,12 @@ impl FrameAdmission {
     /// `prior_ms` the frame already spent before tile paint in a budget of
     /// `budget_ms`. Withheld only when other resumable work already took a real
     /// share of the frame: then it would stack on top of that work.
-    pub(crate) fn first_tile_forced(&self, blank_visible: bool, prior_ms: f64, budget_ms: f64) -> bool {
+    pub(crate) fn first_tile_forced(
+        &self,
+        blank_visible: bool,
+        prior_ms: f64,
+        budget_ms: f64,
+    ) -> bool {
         self.tiles_owed || blank_visible || prior_ms <= budget_ms.max(0.0) * PRIOR_WORK_SHARE
     }
 

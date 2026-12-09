@@ -66,7 +66,16 @@ fn make_metal(w: i32, h: i32) -> Option<(gpu::DirectContext, Surface)> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn core_bytes(id: u32, parent: u32, kind: u8, x: f32, y: f32, w: f32, h: f32, mask: u16) -> Vec<u8> {
+fn core_bytes(
+    id: u32,
+    parent: u32,
+    kind: u8,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    mask: u16,
+) -> Vec<u8> {
     let mut core = vec![0u8; UPSERT_CORE_SIZE];
     core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
     core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&parent.to_le_bytes());
@@ -145,7 +154,16 @@ fn red_and_blue_bulk() -> Vec<u8> {
     );
     write_upsert(
         &mut buf,
-        &core_bytes(2, 0, KIND_RECT, 300.0, 40.0, 120.0, 120.0, SECTION_BIT_FILLS),
+        &core_bytes(
+            2,
+            0,
+            KIND_RECT,
+            300.0,
+            40.0,
+            120.0,
+            120.0,
+            SECTION_BIT_FILLS,
+        ),
         &fills_section(BLUE),
     );
     buf
@@ -161,7 +179,16 @@ fn malformed_incremental_upserts_blue_then_bogus_op() -> Vec<u8> {
     let mut buf = header(2, false);
     write_upsert(
         &mut buf,
-        &core_bytes(2, 0, KIND_RECT, 300.0, 40.0, 120.0, 120.0, SECTION_BIT_FILLS),
+        &core_bytes(
+            2,
+            0,
+            KIND_RECT,
+            300.0,
+            40.0,
+            120.0,
+            120.0,
+            SECTION_BIT_FILLS,
+        ),
         &fills_section(BLUE),
     );
     write_bogus_op(&mut buf);
@@ -181,7 +208,9 @@ fn bad_version_bulk() -> Vec<u8> {
 }
 
 fn render_once(state: &mut RenderState) {
-    let clock = InstantClock { start: Instant::now() };
+    let clock = InstantClock {
+        start: Instant::now(),
+    };
     state.render(1000.0, &clock); // generous budget → a Full frame
 }
 
@@ -222,9 +251,21 @@ fn apply_deltas_returns_the_documented_status_codes() {
         return;
     };
 
-    assert_eq!(state.apply_deltas(&red_rect_bulk()), 0, "a well-formed BULK must return 0");
-    assert_eq!(state.apply_deltas(&bad_magic_bulk()), -1, "Magic must map to -1");
-    assert_eq!(state.apply_deltas(&bad_version_bulk()), -2, "Version must map to -2");
+    assert_eq!(
+        state.apply_deltas(&red_rect_bulk()),
+        0,
+        "a well-formed BULK must return 0"
+    );
+    assert_eq!(
+        state.apply_deltas(&bad_magic_bulk()),
+        -1,
+        "Magic must map to -1"
+    );
+    assert_eq!(
+        state.apply_deltas(&bad_version_bulk()),
+        -2,
+        "Version must map to -2"
+    );
     assert_eq!(
         state.apply_deltas(&malformed_incremental_upserts_blue_then_bogus_op()),
         -3,
@@ -255,9 +296,15 @@ fn malformed_mid_buffer_then_bulk_resync_reconciles_pool_and_grid() {
     assert_eq!(state.apply_deltas(&red_rect_bulk()), 0);
     render_once(&mut state);
     let red_px = state.screen_pixel(80, 80);
-    assert!(is_red(red_px), "red rect must paint after the seed bulk, got {red_px:?}");
+    assert!(
+        is_red(red_px),
+        "red rect must paint after the seed bulk, got {red_px:?}"
+    );
     let blue_region_before = state.screen_pixel(360, 80);
-    assert!(!is_blue(blue_region_before), "nothing painted at the blue rect's region yet");
+    assert!(
+        !is_blue(blue_region_before),
+        "nothing painted at the blue rect's region yet"
+    );
 
     // Step 2: the malformed incremental — status must be negative (UnknownOp = -3).
     let status = state.apply_deltas(&malformed_incremental_upserts_blue_then_bogus_op());
@@ -284,6 +331,12 @@ fn malformed_mid_buffer_then_bulk_resync_reconciles_pool_and_grid() {
     render_once(&mut state);
     let red_px_final = state.screen_pixel(80, 80);
     let blue_px_final = state.screen_pixel(360, 80);
-    assert!(is_red(red_px_final), "red rect must still paint after the recovery bulk, got {red_px_final:?}");
-    assert!(is_blue(blue_px_final), "blue rect must now paint — the BULK reconciled the grid, got {blue_px_final:?}");
+    assert!(
+        is_red(red_px_final),
+        "red rect must still paint after the recovery bulk, got {red_px_final:?}"
+    );
+    assert!(
+        is_blue(blue_px_final),
+        "blue rect must now paint — the BULK reconciled the grid, got {blue_px_final:?}"
+    );
 }

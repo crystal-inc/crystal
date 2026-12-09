@@ -4,15 +4,16 @@
 
 use super::*;
 use crate::delta::generated_layout_v2::{
-    ENDPOINT_ARROW, ENDPOINT_NONE, BLEND_LINEAR_DODGE, BLEND_MULTIPLY, BLEND_NORMAL,
-    CORE_FLAG_CLIP_CONTENT, CORE_FLAG_FLIP_HORIZONTAL, CORE_FLAG_VISIBLE,
+    BLEND_LINEAR_DODGE, BLEND_MULTIPLY, BLEND_NORMAL, CORE_FLAG_CLIP_CONTENT,
+    CORE_FLAG_FLIP_HORIZONTAL, CORE_FLAG_VISIBLE, EFFECT_PROGRAM, ENDPOINT_ARROW, ENDPOINT_NONE,
     FILL_RULE_EVENODD, HANDLE_FLAG_OUT, IMAGE_FIT_COVER, KIND_GROUP, KIND_IMAGE, KIND_INSTANCE,
-    KIND_LINE, KIND_PATH, KIND_RECT, KIND_TEXT, SECTION_BIT_EFFECTS, SECTION_BIT_FILLS, SECTION_BIT_IMAGE,
-    EFFECT_PROGRAM, PAINT_PROGRAM, SECTION_BIT_PATH, SECTION_BIT_POINTS, SECTION_BIT_STROKES, VERTEX_MIRRORED, VERTEX_STRAIGHT,
+    KIND_LINE, KIND_PATH, KIND_RECT, KIND_TEXT, PAINT_PROGRAM, SECTION_BIT_EFFECTS,
+    SECTION_BIT_FILLS, SECTION_BIT_IMAGE, SECTION_BIT_PATH, SECTION_BIT_POINTS,
+    SECTION_BIT_STROKES, VERTEX_MIRRORED, VERTEX_STRAIGHT,
 };
 use crate::scene::apply_delta_v2::{apply_delta_v2, DeltaError};
 use crate::scene::paint_data::{
-    EndpointKind, BlendMode, EffectKind, FillRule, GradientStop, ImageFit, ImageRef, Paint,
+    BlendMode, EffectKind, EndpointKind, FillRule, GradientStop, ImageFit, ImageRef, Paint,
     ProgramUse, StrokePosition, VertexType,
 };
 use crate::scene::shape::Kind;
@@ -57,8 +58,7 @@ fn group_decodes_as_body_less_container_with_effect_and_children() {
     group.h = 120.0;
     group.opacity = 0.5; // group opacity applies as a composition layer
     group.section_mask = SECTION_BIT_EFFECTS;
-    let sections =
-        effects_section_one_shadow(0x00000080, 2.0, 3.0, 6.0, 0.0, BLEND_NORMAL);
+    let sections = effects_section_one_shadow(0x00000080, 2.0, 3.0, 6.0, 0.0, BLEND_NORMAL);
     write_upsert(&mut buf, &group, &sections);
 
     // Two rect children paint THROUGH the group.
@@ -128,8 +128,14 @@ fn mixed_fill_list_round_trips_invisible_and_gradient_fills() {
         shape.fills[1].paint,
         Paint::Linear {
             stops: vec![
-                GradientStop { position: 0.0, rgba: 0xFF0000FF },
-                GradientStop { position: 1.0, rgba: 0x0000FFFF },
+                GradientStop {
+                    position: 0.0,
+                    rgba: 0xFF0000FF
+                },
+                GradientStop {
+                    position: 1.0,
+                    rgba: 0x0000FFFF
+                },
             ],
             angle: 90.0,
             transform: None,
@@ -324,7 +330,14 @@ fn high_vertex_path_gets_effective_area_weights_small_one_does_not() {
         let verts: Vec<Vec<u8>> = (0..n)
             .map(|i| {
                 let t = i as f32;
-                vertex_bytes(t, (t * 0.3).sin() * 5.0, (0.0, 0.0), (0.0, 0.0), VERTEX_STRAIGHT, 0)
+                vertex_bytes(
+                    t,
+                    (t * 0.3).sin() * 5.0,
+                    (0.0, 0.0),
+                    (0.0, 0.0),
+                    VERTEX_STRAIGHT,
+                    0,
+                )
             })
             .collect();
         let sections = path_section(FILL_RULE_NONZERO, false, &verts);

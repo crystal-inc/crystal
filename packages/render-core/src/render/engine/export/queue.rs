@@ -40,7 +40,9 @@ impl RasterExportArtifact {
 
 impl std::ops::Deref for RasterExportArtifact {
     type Target = [u8];
-    fn deref(&self) -> &[u8] { &self.bytes }
+    fn deref(&self) -> &[u8] {
+        &self.bytes
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -256,13 +258,18 @@ mod artifact_report_tests {
     #[test]
     fn raster_program_omissions_use_the_shared_export_report() {
         let mut artifact = RasterExportArtifact {
-            bytes: vec![3, 1, 4], node_geometry: None, effects_omitted: vec![7, 11],
+            bytes: vec![3, 1, 4],
+            node_geometry: None,
+            effects_omitted: vec![7, 11],
             images_omitted: Vec::new(),
         };
         assert_eq!(artifact.report().to_json(), "[{\"code\":\"effect-rasterization-failed\",\"status\":\"omitted\",\"node\":7},{\"code\":\"effect-rasterization-failed\",\"status\":\"omitted\",\"node\":11}]");
         artifact.effects_omitted.clear();
         assert_eq!(artifact.report().to_json(), "[]");
         artifact.images_omitted.push(5);
-        assert_eq!(artifact.report().to_json(), "[{\"code\":\"image-budget-rejected\",\"status\":\"omitted\",\"node\":5}]");
+        assert_eq!(
+            artifact.report().to_json(),
+            "[{\"code\":\"image-budget-rejected\",\"status\":\"omitted\",\"node\":5}]"
+        );
     }
 }

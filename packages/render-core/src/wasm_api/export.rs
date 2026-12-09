@@ -25,7 +25,15 @@ pub extern "C" fn export_node(
     contents_only: u32,
     text_working_bytes: u32,
 ) -> u32 {
-    export_node_at(id, scale, format, quality, contents_only, text_working_bytes, 0.0)
+    export_node_at(
+        id,
+        scale,
+        format,
+        quality,
+        contents_only,
+        text_working_bytes,
+        0.0,
+    )
 }
 
 /// [`export_node`] with every program drawn at `time_s` seconds (a video
@@ -190,22 +198,33 @@ pub extern "C" fn export_cancel(id: u32) {
 
 #[no_mangle]
 pub extern "C" fn export_take(id: u32) -> *const u8 {
-    let artifact = with_state_mut(|state| match state.and_then(|state| state.take_export_outcome(id)) {
-        Some(ExportOutcome::Completed(artifact)) => Some(artifact),
-        _ => None,
-    });
+    let artifact =
+        with_state_mut(
+            |state| match state.and_then(|state| state.take_export_outcome(id)) {
+                Some(ExportOutcome::Completed(artifact)) => Some(artifact),
+                _ => None,
+            },
+        );
     let (bytes, geometry, report) = artifact.map_or((Vec::new(), None, Vec::new()), |artifact| {
         let report = artifact.report().to_json().into_bytes();
         (artifact.bytes, artifact.node_geometry, report)
     });
-    unsafe { EXPORT_BUF = bytes; EXPORT_GEOMETRY = geometry; EXPORT_REPORT_BUF = report; };
+    unsafe {
+        EXPORT_BUF = bytes;
+        EXPORT_GEOMETRY = geometry;
+        EXPORT_REPORT_BUF = report;
+    };
     unsafe { (*(&raw const EXPORT_BUF)).as_ptr() }
 }
 
 /// Metadata belongs to the bytes from the immediately preceding addressed take.
 #[no_mangle]
 pub extern "C" fn export_take_geometry() -> *const i32 {
-    unsafe { (*&raw const EXPORT_GEOMETRY).as_ref().map_or(std::ptr::null(), |geometry| geometry.as_ptr()) }
+    unsafe {
+        (*&raw const EXPORT_GEOMETRY)
+            .as_ref()
+            .map_or(std::ptr::null(), |geometry| geometry.as_ptr())
+    }
 }
 
 #[no_mangle]

@@ -352,7 +352,11 @@ impl TileGrid {
 
     /// Visit only occupied canonical cells, leaving deduplication and storage
     /// to the caller (owned sets or a reusable dense-slot query).
-    pub(crate) fn visit_occupied_cells(&self, bounds: &Bounds, mut visit: impl FnMut(&HashSet<u32>)) {
+    pub(crate) fn visit_occupied_cells(
+        &self,
+        bounds: &Bounds,
+        mut visit: impl FnMut(&HashSet<u32>),
+    ) {
         #[cfg(debug_assertions)]
         let _function_scope = crate::diagnostics::functions::Scope::enter(
             crate::diagnostics::functions::Function::GridQuery,
@@ -419,15 +423,29 @@ mod tests {
 
     #[test]
     fn the_membership_log_answers_only_revisions_of_its_own_grid() {
-        let range = TileRange { min_col: 0, min_row: 0, max_col: 1, max_row: 1 };
+        let range = TileRange {
+            min_col: 0,
+            min_row: 0,
+            max_col: 1,
+            max_row: 1,
+        };
         let mut grid = TileGrid::new();
         let start = grid.membership_revision();
         grid.insert(1, range);
         grid.update(1, range); // unchanged membership: not a revision
-        grid.update(1, TileRange { max_col: 2, ..range });
+        grid.update(
+            1,
+            TileRange {
+                max_col: 2,
+                ..range
+            },
+        );
         grid.remove(1);
         assert_eq!(grid.membership_changes_since(start), Some(&[1, 1, 1][..]));
-        assert_eq!(grid.membership_changes_since(grid.membership_revision()), Some(&[][..]));
+        assert_eq!(
+            grid.membership_changes_since(grid.membership_revision()),
+            Some(&[][..])
+        );
         let mut replaced = TileGrid::new();
         for id in 0..8 {
             replaced.insert(id, range);
@@ -437,8 +455,11 @@ mod tests {
         for id in 0..MEMBERSHIP_LOG_LIMIT as u32 {
             replaced.insert(100 + id, range);
         }
-        assert_eq!(replaced.membership_changes_since(replaced.membership_revision() - 9), None,
-            "a restarted log cannot reach back past its restart");
+        assert_eq!(
+            replaced.membership_changes_since(replaced.membership_revision() - 9),
+            None,
+            "a restarted log cannot reach back past its restart"
+        );
     }
 
     proptest::proptest! {

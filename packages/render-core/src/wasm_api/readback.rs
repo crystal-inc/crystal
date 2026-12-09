@@ -1,7 +1,7 @@
 use super::state::{with_state, with_state_mut};
+use render_core::render::engine::RenderState;
 use render_core::render::text::TEXT_LAYOUT_METRICS_BYTES;
 use render_core::renderer_build_id as compiled_renderer_build_id;
-use render_core::render::engine::RenderState;
 
 /// Native and WASM use the same CPU dependency preparation, independent of tiles.
 fn with_text_state<R>(id: u32, read: impl FnOnce(Option<&RenderState>) -> R) -> R {
@@ -14,7 +14,6 @@ fn with_text_state<R>(id: u32, read: impl FnOnce(Option<&RenderState>) -> R) -> 
         }
     })
 }
-
 
 static mut TEXT_CARET_BUF: [f32; 3] = [0.0; 3];
 static mut TEXT_SELECTION_BUF: Vec<u8> = Vec::new();
@@ -38,11 +37,7 @@ pub extern "C" fn renderer_build_id_len() -> usize {
 }
 
 #[no_mangle]
-pub extern "C" fn node_export_geometry(
-    id: u32,
-    scale: f32,
-    contents_only: u32,
-) -> *const i32 {
+pub extern "C" fn node_export_geometry(id: u32, scale: f32, contents_only: u32) -> *const i32 {
     let geometry = with_state(|state| {
         state.and_then(|state| state.node_export_geometry(id, scale, contents_only != 0))
     });
@@ -170,9 +165,7 @@ pub extern "C" fn text_layout_payload_snapshot(
     }
     let document = unsafe { std::slice::from_raw_parts(ptr, len) };
     let encoded = with_state(|state| {
-        state.and_then(|state| {
-            state.text_layout_payload_snapshot(document, box_w, box_h, revision)
-        })
+        state.and_then(|state| state.text_layout_payload_snapshot(document, box_w, box_h, revision))
     });
     let Some(encoded) = encoded else {
         return std::ptr::null();

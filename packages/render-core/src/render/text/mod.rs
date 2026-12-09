@@ -25,9 +25,12 @@ use skia_safe::{textlayout::Paragraph, Color};
 use crate::scene::paint_data::StrokePosition;
 use crate::text::doc::{TextData, TextParagraph};
 
-mod fractional;
 mod fills;
-pub use fills::{prepare_text_paints, release_text_paints, release_text_paints_for_image, text_paints_need_refresh, text_paints_ready};
+mod fractional;
+pub use fills::{
+    prepare_text_paints, release_text_paints, release_text_paints_for_image,
+    text_paints_need_refresh, text_paints_ready,
+};
 mod ink;
 mod layout;
 mod lists;
@@ -53,11 +56,12 @@ pub(crate) use layout::{
 pub use measurement::TextMeasurementStore;
 pub use metrics::{
     encode_text_layout_metrics, measure_text_layout, measure_text_layout_payload,
-    outline_text_layout_payload, snapshot_text_layout_payload, MAX_EXPORT_TEXT_OUTLINE_BYTES, FirstLineMetrics, TextLayoutMeasurementError, TextLayoutMetrics,
+    outline_text_layout_payload, snapshot_text_layout_payload, FirstLineMetrics,
+    TextLayoutMeasurementError, TextLayoutMetrics, MAX_EXPORT_TEXT_OUTLINE_BYTES,
     MAX_SYNC_TEXT_MEASUREMENT_BYTES, TEXT_LAYOUT_METRICS_BYTES, TEXT_LAYOUT_METRICS_VERSION,
 };
-pub use paint::{paint_text, paint_text_shadows};
 pub use outlines::{encode_text_outlines, text_outlines, TextOutline, TEXT_OUTLINES_VERSION};
+pub use paint::{paint_text, paint_text_shadows};
 pub use readback::{caret_rect_for, pm_pos_at_point, selection_rects_for};
 pub use runs::{paragraph_text, positioned_runs, PositionedRun};
 pub use snapshot::{serialize_layout_snapshot, LAYOUT_SNAPSHOT_VERSION};
@@ -475,9 +479,14 @@ pub trait TextLayoutProvider {
     /// Only a live frame shares bounds across calls. Exports measure against
     /// their independently prepared paragraphs, including pinned occurrences.
     fn instance_bounds(
-        &self, _revision: (u64, u64), _variant: u32, _owner: Option<u32>,
+        &self,
+        _revision: (u64, u64),
+        _variant: u32,
+        _owner: Option<u32>,
         measure: &dyn Fn() -> Option<crate::scene::shapes_pool::Aabb>,
-    ) -> Option<crate::scene::shapes_pool::Aabb> { measure() }
+    ) -> Option<crate::scene::shapes_pool::Aabb> {
+        measure()
+    }
 
     fn layout(&self, node_id: u32) -> Option<&CachedText>;
 

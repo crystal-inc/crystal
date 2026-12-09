@@ -90,7 +90,12 @@ mod tests {
             text: String::new(),
             font_size: 16.0,
             font_weight: 400,
-            fills: vec![crate::scene::paint_data::Fill { visible: true, opacity: 1.0, blend_mode: crate::scene::paint_data::BlendMode::Normal, paint: crate::scene::paint_data::Paint::Solid { rgba: 0 } }],
+            fills: vec![crate::scene::paint_data::Fill {
+                visible: true,
+                opacity: 1.0,
+                blend_mode: crate::scene::paint_data::BlendMode::Normal,
+                paint: crate::scene::paint_data::Paint::Solid { rgba: 0 },
+            }],
             letter_spacing: 0.0,
             letter_spacing_unit: LetterSpacingUnit::default(),
             line_height: 0.0,

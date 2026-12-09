@@ -43,7 +43,14 @@ pub(crate) struct ParentChain<'a, S: ShapeSource + ?Sized> {
 }
 
 pub(crate) fn parent_chain<S: ShapeSource + ?Sized>(source: &S, start: u32) -> ParentChain<'_, S> {
-    ParentChain { source, next_id: start, checkpoint: ROOT_PARENT, window: 1, distance: 0, cyclic: false }
+    ParentChain {
+        source,
+        next_id: start,
+        checkpoint: ROOT_PARENT,
+        window: 1,
+        distance: 0,
+        cyclic: false,
+    }
 }
 
 impl<'a, S: ShapeSource + ?Sized> Iterator for ParentChain<'a, S> {
@@ -51,13 +58,17 @@ impl<'a, S: ShapeSource + ?Sized> Iterator for ParentChain<'a, S> {
 
     fn next(&mut self) -> Option<Self::Item> {
         let id = self.next_id;
-        if id == ROOT_PARENT { return None; }
+        if id == ROOT_PARENT {
+            return None;
+        }
         if id == self.checkpoint {
             self.cyclic = true;
             self.next_id = ROOT_PARENT;
             return None;
         }
-        if self.distance == 0 { self.checkpoint = id; }
+        if self.distance == 0 {
+            self.checkpoint = id;
+        }
         let shape = self.source.get(id)?;
         self.next_id = shape.parent;
         self.distance += 1;
@@ -546,7 +557,9 @@ impl ShapesPool {
 
         let change = self
             .get(id)
-            .map_or(NodeChange::HIERARCHY | NodeChange::BODY, |old| shape.change_from(old));
+            .map_or(NodeChange::HIERARCHY | NodeChange::BODY, |old| {
+                shape.change_from(old)
+            });
         let stamp = self.pin_registry.revision();
 
         if let Some(&idx) = self.id_to_idx.get(&id) {

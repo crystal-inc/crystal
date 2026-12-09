@@ -36,6 +36,28 @@ impl RenderState {
         Ok(self.resource_budget_snapshot())
     }
     pub(crate) fn set_resource_budget(&mut self, budget: VramBudget) {
+        self.requested_budget = budget;
+        self.apply_effective_budget();
+    }
+
+    /// Whether the system is short of memory. While it is, the canvas holds
+    /// itself to no more than the fixed desktop budget
+    /// (`VramBudget::under_memory_pressure`) and sheds what it holds above
+    /// that; once it passes, the requested budget applies again.
+    pub fn set_memory_pressure(&mut self, under_pressure: bool) {
+        if self.memory_pressure == under_pressure {
+            return;
+        }
+        self.memory_pressure = under_pressure;
+        self.apply_effective_budget();
+    }
+
+    fn apply_effective_budget(&mut self) {
+        let budget = if self.memory_pressure {
+            self.requested_budget.under_memory_pressure()
+        } else {
+            self.requested_budget
+        };
         if budget.cap_bytes() < self.budget.cap_bytes() {
             // Derived scratch may retain an allocation sized for the old quota.
             // A continuation's private pixels are discarded and its full-fidelity
@@ -57,7 +79,8 @@ impl RenderState {
             self.frame_counter,
             budget.cpu_decoded_limit_bytes(),
         );
-        self.raster_prep.set_byte_limit(budget.cpu_decoded_limit_bytes());
+        self.raster_prep
+            .set_byte_limit(budget.cpu_decoded_limit_bytes());
         // Snapshot admission, soft pressure, coverage, effects and export all
         // consume this live field. Visible working sets and active jobs remain protected.
         self.scene_reveal_region.clear();
@@ -111,6 +134,7 @@ impl RenderState {
         self.text_layout.clear();
         self.text_override_layout.clear();
         self.resource_needs = Default::default();
+        self.image_detail_wants = Default::default();
         self.variant_facts.clear();
         self.instance_groups = None;
         self.pending = None;
@@ -119,10 +143,11 @@ impl RenderState {
         for id in asset_ids {
             let entry = self.assets.get_mut(&id).expect("registered asset");
             entry.gpu_texture = None;
+            entry.detail = None;
             entry.mipmapped = false;
             entry.upload_px = (0, 0);
             if entry.is_encoded() {
-                entry.cpu_source = None;
+                entry.set_cpu_source(None);
             }
         }
         // Canonical ShapesPool, immutable asset/font registrations, modifiers,
@@ -140,7 +165,8 @@ impl RenderState {
             owner_generation: self.resource_owner_generation,
             revision: self.resource_budget_revision,
             reference_bytes: self.reference_budget.cap_bytes(),
-            cap_bytes: self.budget.cap_bytes(),
+            // The owner's quota; the limits below are what applies now.
+            cap_bytes: self.requested_budget.cap_bytes(),
             cache_limit_bytes: self.budget.skia_cache_limit_bytes(),
             tile_pool_bytes: self.budget.tile_pool_bytes(),
             cpu_decoded_limit_bytes: self.budget.cpu_decoded_limit_bytes(),

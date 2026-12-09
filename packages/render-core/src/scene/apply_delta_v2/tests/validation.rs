@@ -49,7 +49,6 @@ fn identical_text_upserts_advance_the_accepted_layout_revision() {
     assert_eq!(pool.text_readback_revision(1), 3);
     assert_eq!(pool.version_of(1), input_stamp);
     assert!(applied.upserted.is_empty());
-
 }
 
 #[test]
@@ -376,7 +375,10 @@ fn invalid_geometry_appends_status_without_renumbering_existing_errors() {
     assert_eq!(DeltaError::ParentCycle.code(), -8);
     assert_eq!(DeltaError::InvalidGeometry.code(), -10);
     assert_eq!(DeltaError::MissingPositionNode.code(), -11);
-    assert_eq!(DeltaError::MissingPositionNode.name(), "MissingPositionNode");
+    assert_eq!(
+        DeltaError::MissingPositionNode.name(),
+        "MissingPositionNode"
+    );
     assert_eq!(DeltaError::InvalidGeometry.name(), "InvalidGeometry");
 }
 
@@ -490,5 +492,8 @@ fn every_record_reports_what_it_changed_merged_per_id() {
     ];
     assert_eq!(applied.changes, expected.into_iter().collect());
     let bulk = apply_delta_v2(&mut pool, &buffer_frame_three_children()).unwrap();
-    assert!(bulk.changes.is_empty(), "a bulk replaces everything and reports nothing");
+    assert!(
+        bulk.changes.is_empty(),
+        "a bulk replaces everything and reports nothing"
+    );
 }

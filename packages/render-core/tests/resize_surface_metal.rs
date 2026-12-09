@@ -288,7 +288,10 @@ fn failed_layer_resize_preserves_output_and_same_size_retry_recovers() {
         CGSize::new(64.0, 48.0),
         "frame acquisition must restore committed size after bounds drift"
     );
-    assert!(acquired, "old output must acquire a drawable after failed resize and bounds drift");
+    assert!(
+        acquired,
+        "old output must acquire a drawable after failed resize and bounds drift"
+    );
     target.end_frame(&mut metal.skia);
 
     fail.set(false);
@@ -301,6 +304,9 @@ fn failed_layer_resize_preserves_output_and_same_size_retry_recovers() {
     assert!(target.begin_frame(&mut metal.skia, &mut state));
     let acquired = target.acquire_presentation(&mut metal.skia, &mut state);
     assert_eq!(state.screen_size(), (80, 60));
-    assert!(acquired, "successful retry must acquire the new-size drawable");
+    assert!(
+        acquired,
+        "successful retry must acquire the new-size drawable"
+    );
     target.end_frame(&mut metal.skia);
 }

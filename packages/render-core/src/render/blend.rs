@@ -117,9 +117,7 @@ pub(crate) fn premul_bytes(c: [f32; 4]) -> [u8; 4] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use skia_safe::{
-        surfaces, AlphaType, Color4f, ColorType, ImageInfo, Paint, Rect, Surface,
-    };
+    use skia_safe::{surfaces, AlphaType, Color4f, ColorType, ImageInfo, Paint, Rect, Surface};
 
     const W: i32 = 8;
     const H: i32 = 8;
@@ -151,7 +149,13 @@ mod tests {
         let image = surface.image_snapshot();
         let info = ImageInfo::new((1, 1), ColorType::RGBA8888, AlphaType::Premul, None);
         let mut px = [0u8; 4];
-        assert!(image.read_pixels(&info, &mut px, 4, (x, y), skia_safe::image::CachingHint::Allow));
+        assert!(image.read_pixels(
+            &info,
+            &mut px,
+            4,
+            (x, y),
+            skia_safe::image::CachingHint::Allow
+        ));
         px
     }
 

@@ -62,7 +62,8 @@ use std::sync::mpsc::SyncSender;
 
 use crate::export::pdf::PdfExportFailure;
 use crate::render::engine::{
-    ExportOutcome, ExportRequestId, NodeExportRequest, RegionExportFormat, RegionExportRequest, SelectionExportRequest,
+    ExportOutcome, ExportRequestId, NodeExportRequest, RegionExportFormat, RegionExportRequest,
+    SelectionExportRequest,
 };
 use crate::trace::generated_schema_v2::CompactFrameContextV2;
 use crate::trace::FrameCommitReply;
@@ -245,6 +246,12 @@ pub(crate) enum Msg {
     #[cfg(feature = "test-seams")]
     ReadMemoryExperimentEvidence {
         reply: Reply<super::MemoryExperimentEvidence>,
+    },
+
+    /// The system is (or is no longer) short of memory
+    /// (`RenderState::set_memory_pressure`).
+    SetMemoryPressure {
+        under_pressure: bool,
     },
 
     ClaimResourceBudget {

@@ -7,9 +7,7 @@ use std::sync::Arc;
 
 use crate::scene::shapes_pool::SCENE_WALK_VISIT_LIMIT;
 use crate::scene::versioned::{PinRegistry, ScenePin, VersionHistory};
-use crate::text::fonts::{
-    font_face_alias, font_family_alias, FontFaceStyle, FontFlags, FontStore,
-};
+use crate::text::fonts::{font_face_alias, font_family_alias, FontFaceStyle, FontFlags, FontStore};
 
 // Candidate indexes are metadata and can outlive the registration revision they
 // accelerated, so byte admission alone cannot bound this scan.

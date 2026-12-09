@@ -243,16 +243,25 @@ fn direct_drag_defers_invisible_tile_work_and_release_resumes_it() {
         assert!(dragging.tiles_pending_remaining > 0);
 
         assert!(state.clean_modifiers());
-        assert_eq!(state.render(100_000.0, &clock), render_core::render::FrameType::Partial);
+        assert_eq!(
+            state.render(100_000.0, &clock),
+            render_core::render::FrameType::Partial
+        );
         let released = frame_metrics();
-        assert_eq!(released.tiles_painted, 0, "present the release before baking");
+        assert_eq!(
+            released.tiles_painted, 0,
+            "present the release before baking"
+        );
         assert!(released.tiles_pending_remaining > 0);
         let pixel = state.screen_pixel(230, 190);
         assert_eq!(pixel == [0x35, 0x6f, 0xd6, 255], expects_raster);
 
         state.render(100_000.0, &clock);
         let resumed = frame_metrics();
-        assert!(resumed.tiles_painted > 0, "the deferred schedule must resume");
+        assert!(
+            resumed.tiles_painted > 0,
+            "the deferred schedule must resume"
+        );
         assert!(resumed.tiles_pending_remaining < released.tiles_pending_remaining);
         assert_eq!(resumed.tiles_rerastered > 0, expects_raster);
         assert_eq!(state.screen_pixel(230, 190), pixel);
@@ -266,11 +275,13 @@ fn dragging_an_indexed_frame_brings_its_overflowing_child_into_view() {
     let mut live = make_state().expect("requires Metal");
     let mut committed = make_state().expect("requires Metal");
     let clock = InstantClock::default();
-    let document = |x| bulk([
-        frame_core(10, x),
-        rect_core_under(1, 10, 3000., 40., 0xE05252FF),
-        rect_core(2, 300., 360., 0x356FD6FF),
-    ]);
+    let document = |x| {
+        bulk([
+            frame_core(10, x),
+            rect_core_under(1, 10, 3000., 40., 0xE05252FF),
+            rect_core(2, 300., 360., 0x356FD6FF),
+        ])
+    };
     assert_eq!(live.apply_deltas(&document(20.)), 0);
     assert_eq!(committed.apply_deltas(&document(-2980.)), 0);
     settle(&mut live, &clock);
@@ -279,7 +290,11 @@ fn dragging_an_indexed_frame_brings_its_overflowing_child_into_view() {
     assert_ne!(pixel(&mut live), pixel(&mut committed));
     assert!(live.set_modifier_group(&[10], -3000., 0.));
     live.render(16., &clock);
-    assert_eq!(pixel(&mut live), pixel(&mut committed), "child missing during drag");
+    assert_eq!(
+        pixel(&mut live),
+        pixel(&mut committed),
+        "child missing during drag"
+    );
     assert!(live.read_screen_rgba_for_test() == committed.read_screen_rgba_for_test());
 }
 

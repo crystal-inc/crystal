@@ -30,8 +30,8 @@ use skia_safe::{
 use render_core::delta::generated_layout_v2::{
     BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
     IMAGE_FIT_COVER, IMAGE_FIT_FILL, KIND_IMAGE, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H,
-    OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W,
-    OFFSET_X, OFFSET_Y, OP_UPSERT, SECTION_BIT_IMAGE, UPSERT_CORE_SIZE,
+    OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X,
+    OFFSET_Y, OP_UPSERT, SECTION_BIT_IMAGE, UPSERT_CORE_SIZE,
 };
 use render_core::metrics::frame_metrics;
 use render_core::render::{Clock, RenderState, Viewport};
@@ -145,8 +145,12 @@ fn make_metal() -> Option<(gpu::DirectContext, skia_safe::Surface)> {
         )
     };
     let mut ctx = gpu::direct_contexts::make_metal(&backend, None)?;
-    let image_info =
-        ImageInfo::new((SURFACE, SURFACE), ColorType::RGBA8888, AlphaType::Premul, None);
+    let image_info = ImageInfo::new(
+        (SURFACE, SURFACE),
+        ColorType::RGBA8888,
+        AlphaType::Premul,
+        None,
+    );
     let surface = gpu::surfaces::render_target(
         &mut ctx,
         Budgeted::Yes,
@@ -173,7 +177,9 @@ fn viewport() -> Viewport {
 /// One frame, then wait for the image preparation it queued (decodes and
 /// resamples run off the render thread), so the next frame finds it ready.
 fn render_once(state: &mut RenderState) {
-    let clock = InstantClock { start: Instant::now() };
+    let clock = InstantClock {
+        start: Instant::now(),
+    };
     state.render(16.0, &clock);
     render_core::testing::await_image_preparation(state);
 }
@@ -299,7 +305,11 @@ fn placeholder_first_frame_then_real_image_pops_next_frame() {
 
     // ── FRAME 3: the asset is hot — NO new decode.
     render_once(&mut state);
-    assert_eq!(frame_metrics().image_decodes, 0, "(2) a hot texture never decodes again");
+    assert_eq!(
+        frame_metrics().image_decodes,
+        0,
+        "(2) a hot texture never decodes again"
+    );
     eprintln!(
         "{{\"event\":\"placeholder_pop\",\"frame1_pixel\":{px1:?},\"frame2_pixel\":{px2:?},\"frame1_decodes\":{decodes_frame1},\"frame2_decodes\":{decodes_frame2}}}"
     );
@@ -396,14 +406,21 @@ fn upload_downscales_a_large_asset_to_its_small_footprint() {
     let (uw, uh) = state.asset_upload_px(1);
     let (nw, nh) = state.asset_native_px(1);
     // The native source is retained full-size (for a future zoom-in re-derive)…
-    assert_eq!((nw, nh), (ASSET_PX, ASSET_PX), "native source kept full-size");
+    assert_eq!(
+        (nw, nh),
+        (ASSET_PX, ASSET_PX),
+        "native source kept full-size"
+    );
     // …but the GPU texture is uploaded at ≈ the displayed footprint (50 → step 64),
     // FAR below native (200). This is THE Lever-1 assertion: dims ≈ footprint.
     assert!(
         uw <= 64 && uh <= 64,
         "uploaded texture ≈ footprint (≤64), not native — got {uw}×{uh}"
     );
-    assert!(uw < nw && uh < nh, "uploaded smaller than native: {uw}×{uh} vs {nw}×{nh}");
+    assert!(
+        uw < nw && uh < nh,
+        "uploaded smaller than native: {uw}×{uh} vs {nw}×{nh}"
+    );
 
     // VRAM: the image's attributed share is the small texture, a fraction of the
     // full-size ~200²×4 ≈ 160KB it would otherwise hold.
@@ -418,11 +435,13 @@ fn upload_downscales_a_large_asset_to_its_small_footprint() {
     );
 }
 
-/// (3 — Lever 3) UPLOAD TIMESLICE: a single frame newly referencing MANY heavy
-/// never-decoded images caps its (re)uploads at `MAX_IMAGE_UPLOADS_PER_FRAME` —
-/// the rest defer to later frames (placeholder meanwhile), so one frame can never
-/// freeze on a pathological batch. Renders repeatedly and asserts NO frame ever
-/// exceeds the budget, and that the working set fully resolves across frames.
+/// (3 — Lever 3) UPLOAD TIMESLICE: a single frame newly referencing MANY
+/// never-decoded images keeps its (re)uploads within the per-frame budget
+/// (`MAX_IMAGE_UPLOADS_PER_FRAME` uploads, `MAX_IMAGE_UPLOAD_BYTES_PER_FRAME`
+/// bytes) — the rest defer to later frames (placeholder meanwhile), so one frame
+/// can never freeze on a pathological batch. Renders repeatedly and asserts NO
+/// frame ever exceeds the budget, and that the working set fully resolves across
+/// frames.
 #[test]
 fn per_frame_image_uploads_are_capped_by_the_budget() {
     let Some((ctx, screen)) = make_metal() else {
@@ -471,6 +490,12 @@ fn per_frame_image_uploads_are_capped_by_the_budget() {
             uploaded <= budget,
             "frame {f}: image_uploads {uploaded} must not exceed the budget {budget}"
         );
+        assert!(
+            uploaded <= 1
+                || frame_metrics().image_upload_bytes
+                    <= render_core::render::MAX_IMAGE_UPLOAD_BYTES_PER_FRAME,
+            "frame {f}: more bytes than the budget"
+        );
         if state.resident_image_textures() == N as usize {
             frames_to_resolve = f + 1;
             break;
@@ -480,9 +505,8 @@ fn per_frame_image_uploads_are_capped_by_the_budget() {
         state.resident_image_textures() == N as usize,
         "the full {N}-image working set resolved across frames (timeslice drained)"
     );
-    // With N=30 and a budget of 8, it takes at least ceil(30/8)=4 paint frames
-    // (each first-decode also needs a following frame to pop) — so MORE than one
-    // frame did the work (proving the spread), never all in one.
+    // Each first decode is prepared off the render thread and uploads on a
+    // later frame — so MORE than one frame did the work, never all in one.
     assert!(
         frames_to_resolve > 1,
         "the batch spread across multiple frames (not one freeze), took {frames_to_resolve}"
@@ -555,7 +579,15 @@ fn cover_fit_footprint_follows_the_dst_rect_not_the_raw_box() {
     state.register_asset(1, png);
 
     let mut buf = bulk_header(1);
-    push_image_upsert(&mut buf, 10, 20.0, 20.0, 200.0, 25.0, image_section_fit(1, IMAGE_FIT_COVER));
+    push_image_upsert(
+        &mut buf,
+        10,
+        20.0,
+        20.0,
+        200.0,
+        25.0,
+        image_section_fit(1, IMAGE_FIT_COVER),
+    );
     state.apply_deltas(&buf);
 
     // Keep decode/admission deterministic in this geometry probe. The real
@@ -611,7 +643,11 @@ impl Clock for StepClock {
     fn now_ms(&self) -> f64 {
         let v = self.t.get();
         let n = self.calls.get();
-        let step = if n < self.switch_after { self.pre_step } else { self.post_step };
+        let step = if n < self.switch_after {
+            self.pre_step
+        } else {
+            self.post_step
+        };
         self.t.set(v + step);
         self.calls.set(n + 1);
         v
@@ -687,51 +723,117 @@ fn deferred_decode_batch_spreads_across_frames_under_a_tight_budget() {
         state.render(budget_ms, &make_clock());
         render_core::testing::await_image_preparation(&mut state);
     }
-    let missing: Vec<u32> = (0..N).filter(|&i| !state.asset_texture_resident(i + 1)).collect();
-    assert!(missing.is_empty(), "every asset must eventually resolve, missing ids: {missing:?}");
+    let missing: Vec<u32> = (0..N)
+        .filter(|&i| !state.asset_texture_resident(i + 1))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "every asset must eventually resolve, missing ids: {missing:?}"
+    );
     eprintln!(
         "{{\"event\":\"decode_budget\",\"decodes_frame1\":{decodes_frame1},\"total_assets\":{N}}}"
     );
 }
 
-/// ZOOM-OUT KEEPS THE RESIDENT TEXTURE. Zooming out shrinks an image's footprint
-/// one power-of-two step after another; re-uploading at each step (a CPU
-/// resample of the native raster plus a GPU upload) made an image-heavy page
-/// spend hundreds of uploads per zoom gesture, throttled into the frames after
-/// it. The resident mipmapped texture already draws the smaller footprint, and
-/// zooming back in finds it still resident — neither direction uploads again.
+/// A SETTLED ZOOM UPLOADS ONCE, A PAN NEVER. An image is drawn from a texture
+/// the size of its footprint, so it is as sharp as the vectors beside it; each
+/// settled zoom that changes the footprint replaces it with exactly one upload,
+/// and moving the view at the same zoom uploads nothing.
 #[test]
-fn zooming_out_and_back_keeps_the_resident_image_texture() {
+fn a_settled_zoom_uploads_the_image_once_at_its_footprint() {
     let Some((ctx, screen)) = make_metal() else {
-        eprintln!("zoom_out_keeps_texture: no system-default Metal device — skipping");
+        eprintln!("settled_zoom_upload: no system-default Metal device — skipping");
         return;
     };
     let mut state = RenderState::new(ctx, screen, viewport());
     render_core::testing::configure_test_background(&mut state);
     state.register_asset(1, solid_png(Color::from_rgb(0, 200, 0)));
-    // 200px native drawn into a 160×160 box at scale 1: a downscale, so the
-    // texture is uploaded mipmapped at native size.
+    // 200px native drawn into a 160×160 box.
     state.apply_deltas(&one_image_scene(10, 0.0, 0.0, 160.0, 160.0, 1));
     for _ in 0..4 {
         render_once(&mut state);
     }
-    let resident = state.asset_upload_px(1);
-    assert!(state.asset_mipmapped(1), "the downscaled draw uploads a mip chain");
+    assert_eq!(state.asset_upload_px(1), (160, 160));
 
-    let mut uploads = 0;
     for scale in [0.5_f32, 0.25, 0.125, 0.25, 0.5, 1.0] {
         state.set_viewport(0.0, 0.0, scale, SURFACE as f32, SURFACE as f32, 1.0);
+        let mut uploads = 0;
         for _ in 0..4 {
             render_once(&mut state);
             uploads += frame_metrics().image_uploads;
         }
         let edge = (160.0 * scale) as i32;
+        assert_eq!(uploads, 1, "the zoom to {scale} uploaded {uploads} time(s)");
+        assert_eq!(state.asset_upload_px(1), (edge, edge));
         let px = state.screen_pixel(edge / 2, edge / 2);
         assert!(
             px[1] > 150 && px[0] < 90 && px[2] < 90,
-            "the image still draws at scale {scale}, got {px:?}"
+            "the image draws at scale {scale}, got {px:?}"
         );
     }
-    assert_eq!(uploads, 0, "a zoom out and back re-uploaded the image {uploads} time(s)");
-    assert_eq!(state.asset_upload_px(1), resident);
+
+    state.set_viewport(-40.0, -30.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+    let mut uploads = 0;
+    for _ in 0..4 {
+        render_once(&mut state);
+        uploads += frame_metrics().image_uploads;
+    }
+    assert_eq!(uploads, 0, "a pan re-uploaded the image {uploads} time(s)");
+}
+
+/// A SETTLED ZOOM SHARPENS AN IMAGE IN ONE STEP. The image's texture for the
+/// new zoom is prepared off the render thread; until it lands, the image's
+/// tiles keep showing the previous generation rather than being baked from the
+/// old texture and baked again when the new one arrives.
+#[test]
+fn a_settled_zoom_bakes_the_image_tiles_once_with_the_new_texture() {
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("settled_zoom_once: no system-default Metal device — skipping");
+        return;
+    };
+    let mut state = RenderState::new(ctx, screen, viewport());
+    render_core::testing::configure_test_background(&mut state);
+    state.register_asset(1, solid_png(Color::from_rgb(0, 200, 0)));
+    state.apply_deltas(&one_image_scene(10, 0.0, 0.0, 160.0, 160.0, 1));
+    for _ in 0..4 {
+        render_once(&mut state);
+    }
+    state.set_viewport(0.0, 0.0, 0.5, SURFACE as f32, SURFACE as f32, 1.0);
+    let clock = InstantClock {
+        start: Instant::now(),
+    };
+    // (tiles painted, image uploads, image tiles held) per frame.
+    let mut frames = Vec::new();
+    for _ in 0..12 {
+        state.render(16.0, &clock);
+        let m = frame_metrics();
+        frames.push((
+            m.tiles_painted,
+            m.image_uploads,
+            state.image_tiles_held_for_test(),
+        ));
+        render_core::testing::await_image_preparation(&mut state);
+    }
+    let upload = frames
+        .iter()
+        .position(|&(_, uploads, _)| uploads > 0)
+        .expect("the zoom re-uploads the image");
+    let held = frames
+        .iter()
+        .position(|&(_, _, held)| held)
+        .unwrap_or_else(|| panic!("the image's tile was baked from the old texture: {frames:?}"));
+    assert!(
+        held < upload,
+        "the texture is prepared off the render thread: {frames:?}"
+    );
+    assert!(
+        frames[held..upload].iter().all(|&(_, _, held)| held),
+        "the image's tile was baked from the old texture: {frames:?}"
+    );
+    assert!(
+        frames[upload].0 > 0,
+        "the image's tile bakes with the new texture: {frames:?}"
+    );
+    assert!(!frames[upload].2);
+    assert_eq!(state.asset_upload_px(1), (80, 80));
 }

@@ -17,12 +17,12 @@ use super::request::{
     export_text_working_bytes, AcceptedExport, DEFAULT_EXPORT_TEXT_WORKING_BYTES,
 };
 use super::{
-    compute_node_export_geometry, export_encoded_format, parent_world_matrix,
-    raster_export_format_supported, EXPORT_FORMAT_RGBA,
-    region_export_geometry, slice_raster_geometry, slice_region_base, ExportOutcome, ExportRequest,
-    ExportRequestId, ExportStatus, NodeExportRequest, RegionExportFormat, RegionExportRequest,
-    EXPORT_FORMAT_JPEG, EXPORT_FORMAT_PNG, PREVIEW_JPEG_QUALITY, SelectionExportRequest,
-    selection_export_bounds, outward_device_geometry,
+    compute_node_export_geometry, export_encoded_format, outward_device_geometry,
+    parent_world_matrix, raster_export_format_supported, region_export_geometry,
+    selection_export_bounds, slice_raster_geometry, slice_region_base, ExportOutcome,
+    ExportRequest, ExportRequestId, ExportStatus, NodeExportRequest, RegionExportFormat,
+    RegionExportRequest, SelectionExportRequest, EXPORT_FORMAT_JPEG, EXPORT_FORMAT_PNG,
+    EXPORT_FORMAT_RGBA, PREVIEW_JPEG_QUALITY,
 };
 use crate::export::framing::ExportFraming;
 use crate::render::engine::frame::remaining_budget_ms;
@@ -256,7 +256,11 @@ impl RenderState {
         request: RegionExportRequest,
         format: RegionExportFormat,
     ) -> ExportRequestId {
-        self.begin_region_export_with_text_budget(request, format, DEFAULT_EXPORT_TEXT_WORKING_BYTES)
+        self.begin_region_export_with_text_budget(
+            request,
+            format,
+            DEFAULT_EXPORT_TEXT_WORKING_BYTES,
+        )
     }
 
     /// [`RenderState::begin_region_export_with_format`] with its own text-layout
@@ -317,7 +321,9 @@ impl RenderState {
                     ExportRequest::Region(request, format) => {
                         self.region_export_start(*request, *format)
                     }
-                    ExportRequest::Selection(request) => self.selection_export_start(&shapes, &accepted.modifiers, request),
+                    ExportRequest::Selection(request) => {
+                        self.selection_export_start(&shapes, &accepted.modifiers, request)
+                    }
                 }
             };
             let Some(start) = start else {
@@ -880,9 +886,7 @@ impl RenderState {
                     Err(error) => {
                         job.failure = Some(match error {
                             SceneWalkError::Cycle => ExportJobFailure::SceneCycle,
-                            SceneWalkError::Limit => {
-                                ExportJobFailure::ResourceLimit
-                            }
+                            SceneWalkError::Limit => ExportJobFailure::ResourceLimit,
                         });
                         job.surface = None;
                         job.phase = ExportPhase::Done;
@@ -1273,8 +1277,10 @@ impl RenderState {
             if job.effective_override_laid_out < job.effective_override_text.len() {
                 return;
             }
-            if matches!(&job.framing, ExportFramingPlan::Node { .. } | ExportFramingPlan::Selection { .. })
-                && !self.finalize_export_framing(job)
+            if matches!(
+                &job.framing,
+                ExportFramingPlan::Node { .. } | ExportFramingPlan::Selection { .. }
+            ) && !self.finalize_export_framing(job)
             {
                 job.surface = None;
                 job.phase = ExportPhase::Done;

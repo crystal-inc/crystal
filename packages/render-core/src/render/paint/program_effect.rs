@@ -81,9 +81,21 @@ pub(crate) fn linear_scale(m: &Matrix) -> f32 {
 
 /// The local box a node draws its body in: its box, or for text the laid-out
 /// block and its ink.
-fn body_rect(pool: &dyn ShapeSource, text: &dyn TextLayoutProvider, overrides: Option<&OverrideContext>, shape: &Shape, w: f32, h: f32) -> Rect {
+fn body_rect(
+    pool: &dyn ShapeSource,
+    text: &dyn TextLayoutProvider,
+    overrides: Option<&OverrideContext>,
+    shape: &Shape,
+    w: f32,
+    h: f32,
+) -> Rect {
     if matches!(shape.kind, Kind::Text) {
-        let [l, t, r, b] = text_paint_extent(shape.text.as_ref(), w, h, super::occurrence_paragraph(pool, text, overrides, shape, (w, h)));
+        let [l, t, r, b] = text_paint_extent(
+            shape.text.as_ref(),
+            w,
+            h,
+            super::occurrence_paragraph(pool, text, overrides, shape, (w, h)),
+        );
         Rect::new(l, t, r, b)
     } else {
         Rect::new(0.0, 0.0, w, h)
@@ -417,7 +429,9 @@ fn effect_content(
     depth: usize,
     active: &mut ActivePath,
 ) -> Result<Content, PaintWalkError> {
-    let transient = pass.scene_reveals.is_some_and(|plan| plan.changed_inputs.contains(&request.id));
+    let transient = pass
+        .scene_reveals
+        .is_some_and(|plan| plan.changed_inputs.contains(&request.id));
     if !transient && pass.overrides.is_none() {
         if let Some(content) = pass.programs.baked_effect_content(request.id) {
             return Ok(
@@ -501,15 +515,23 @@ fn effect_content(
             "on-demand effect bake budget of one render exhausted; \
              the rest bake on later renders",
         );
-        let stand_in = pass.programs.latest_effect_content(&occurrence).or_else(|| {
-            if !transient { return None; }
-            if pass.overrides.is_none() {
-                if let Some(content) = pass.programs.baked_effect_content(request.id) {
-                    return Some(content);
+        let stand_in = pass
+            .programs
+            .latest_effect_content(&occurrence)
+            .or_else(|| {
+                if !transient {
+                    return None;
                 }
-            }
-            pass.programs.latest_effect_content(&EffectOccurrence { revealed: false, ..occurrence })
-        });
+                if pass.overrides.is_none() {
+                    if let Some(content) = pass.programs.baked_effect_content(request.id) {
+                        return Some(content);
+                    }
+                }
+                pass.programs.latest_effect_content(&EffectOccurrence {
+                    revealed: false,
+                    ..occurrence
+                })
+            });
         return Ok(match stand_in {
             Some(content) => Content::Ready(content),
             None => Content::Deferred,

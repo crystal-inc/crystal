@@ -329,14 +329,18 @@ fn host_export_parity_smoke() {
     // block in this reply, including its empty display-history header.
     let history_at = render_core::render::engine::FRAME_METRICS_BYTES
         + render_core::native_api::NATIVE_GPU_METRICS_BYTES;
-    assert_eq!(&metrics[history_at..history_at + 12], b"NDH1\0\0\0\0\0\0\0\0");
+    assert_eq!(
+        &metrics[history_at..history_at + 12],
+        b"NDH1\0\0\0\0\0\0\0\0"
+    );
     let bands_at = history_at + 12;
     assert_eq!(&metrics[bands_at..bands_at + 4], b"NRH1");
     let display_at = bands_at + 4 + 32 * 4;
     assert_eq!(&metrics[display_at..display_at + 4], b"NDM1");
     assert_eq!(
         metrics.len(),
-        display_at + render_core::native_api::NATIVE_DISPLAY_METRICS_BYTES
+        display_at
+            + render_core::native_api::NATIVE_DISPLAY_METRICS_BYTES
             + render_core::native_api::NATIVE_PRESENT_METRICS_BYTES,
     );
     let gpu_magic_at = render_core::render::engine::FRAME_METRICS_BYTES;

@@ -54,7 +54,10 @@ fn drain(state: &mut RenderState, id: ExportRequestId) -> ExportOutcome {
     let clock = InstantClock::default();
     for _ in 0..100_000 {
         if state.export_step(8.0, &clock) == FrameType::Full
-            && !matches!(state.export_status(id), ExportStatus::Queued | ExportStatus::Active)
+            && !matches!(
+                state.export_status(id),
+                ExportStatus::Queued | ExportStatus::Active
+            )
         {
             break;
         }
@@ -85,12 +88,9 @@ fn encoded_photo(rgba: [u8; 4]) -> Vec<u8> {
         None,
     );
     let pixels = photo_rgba(rgba);
-    let image = skia_safe::images::raster_from_data(
-        &info,
-        Data::new_copy(&pixels),
-        (PHOTO_W * 4) as usize,
-    )
-    .expect("raster");
+    let image =
+        skia_safe::images::raster_from_data(&info, Data::new_copy(&pixels), (PHOTO_W * 4) as usize)
+            .expect("raster");
     image
         .encode(None, skia_safe::EncodedImageFormat::PNG, None)
         .expect("png")
@@ -123,17 +123,28 @@ fn a_page_of_large_photos_exports_at_the_size_it_draws_them() {
             }
             let x = (index % 4) as f32 * 1800.0;
             let y = (index / 4) as f32 * 2000.0;
-            state.pool.upsert(image_node(10 + index, asset, x, y, 1600.0, 1200.0));
+            state
+                .pool
+                .upsert(image_node(10 + index, asset, x, y, 1600.0, 1200.0));
         }
         crate::metrics::reset_frame_metrics();
-        let id = state.begin_region_export_with_format(preview_request(), RegionExportFormat::TransparentPng);
+        let id = state
+            .begin_region_export_with_format(preview_request(), RegionExportFormat::TransparentPng);
         let artifact = match drain(&mut state, id) {
             ExportOutcome::Completed(artifact) => artifact,
             outcome => panic!("encoded {encoded}: preview failed with {outcome:?}"),
         };
-        assert!(artifact.images_omitted.is_empty(), "encoded {encoded}: {:?}", artifact.images_omitted);
+        assert!(
+            artifact.images_omitted.is_empty(),
+            "encoded {encoded}: {:?}",
+            artifact.images_omitted
+        );
         // The centre of the first photo, drawn at (0..160, 0..120).
-        assert_eq!(pixel(&artifact.bytes, 80, 60), [0, 128, 255, 255], "encoded {encoded}");
+        assert_eq!(
+            pixel(&artifact.bytes, 80, 60),
+            [0, 128, 255, 255],
+            "encoded {encoded}"
+        );
         // Between photos the page stays transparent.
         assert_eq!(pixel(&artifact.bytes, 170, 60)[3], 0, "encoded {encoded}");
     }
@@ -156,10 +167,15 @@ fn an_image_that_cannot_fit_degrades_to_a_reported_placeholder() {
     png_header.extend_from_slice(&[8, 6, 0, 0, 0]);
     state.register_asset(HUGE, png_header);
     state.register_asset_rgba(SMALL, [255, 0, 0, 255].repeat(4), 2, 2);
-    state.pool.upsert(image_node(20, HUGE, 0.0, 0.0, 1000.0, 1000.0));
-    state.pool.upsert(image_node(21, SMALL, 2000.0, 0.0, 1000.0, 1000.0));
+    state
+        .pool
+        .upsert(image_node(20, HUGE, 0.0, 0.0, 1000.0, 1000.0));
+    state
+        .pool
+        .upsert(image_node(21, SMALL, 2000.0, 0.0, 1000.0, 1000.0));
     crate::metrics::reset_frame_metrics();
-    let id = state.begin_region_export_with_format(preview_request(), RegionExportFormat::TransparentPng);
+    let id = state
+        .begin_region_export_with_format(preview_request(), RegionExportFormat::TransparentPng);
     let artifact = match drain(&mut state, id) {
         ExportOutcome::Completed(artifact) => artifact,
         outcome => panic!("export failed with {outcome:?}"),
@@ -190,8 +206,11 @@ fn a_region_export_skips_images_outside_its_rect() {
     png_header.extend_from_slice(&10_000u32.to_be_bytes());
     png_header.extend_from_slice(&[8, 6, 0, 0, 0]);
     state.register_asset(7, png_header);
-    state.pool.upsert(image_node(20, 7, 50_000.0, 50_000.0, 1000.0, 1000.0));
-    let id = state.begin_region_export_with_format(preview_request(), RegionExportFormat::TransparentPng);
+    state
+        .pool
+        .upsert(image_node(20, 7, 50_000.0, 50_000.0, 1000.0, 1000.0));
+    let id = state
+        .begin_region_export_with_format(preview_request(), RegionExportFormat::TransparentPng);
     match drain(&mut state, id) {
         ExportOutcome::Completed(artifact) => assert!(artifact.images_omitted.is_empty()),
         outcome => panic!("export failed with {outcome:?}"),
@@ -216,7 +235,9 @@ fn a_downsampled_image_averages_its_source() {
         })
         .collect();
     state.register_asset_rgba(5, stripes, W, H);
-    state.pool.upsert(image_node(40, 5, 0.0, 0.0, W as f32, H as f32));
+    state
+        .pool
+        .upsert(image_node(40, 5, 0.0, 0.0, W as f32, H as f32));
     let id = state.begin_region_export_with_format(
         RegionExportRequest {
             scale: 1.0 / 16.0,
@@ -234,7 +255,10 @@ fn a_downsampled_image_averages_its_source() {
         let [r, g, b, a] = pixel(&artifact.bytes, x, 2);
         assert_eq!(a, 255);
         for channel in [r, g, b] {
-            assert!((112..=144).contains(&channel), "x {x}: {channel} is not the stripes' average");
+            assert!(
+                (112..=144).contains(&channel),
+                "x {x}: {channel} is not the stripes' average"
+            );
         }
     }
 }
