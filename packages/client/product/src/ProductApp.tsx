@@ -150,6 +150,7 @@ import { AuthServicesProvider } from '@/features/auth';
 import { SettingsBar, SettingsPage } from '@/features/settings/SettingsPage';
 import { useSettingsShortcut } from '@/features/settings/useSettingsShortcut';
 import { AuthenticatedOnboardingBoundary } from '@/features/onboarding/AuthenticatedOnboardingBoundary';
+import { AuthenticatedTour } from '@/features/tour/AuthenticatedTour';
 import { useOnboardingSession } from '@/features/onboarding/core/OnboardingSession';
 import { OnboardingSurface } from '@/features/editor/templates/primary/OnboardingSurface';
 import { AppUpdateNotice } from '@/features/app-updates/AppUpdateNotice';
@@ -227,8 +228,9 @@ function AppRoutes({
   if (onboarding) return <OnboardingSurface session={onboarding} />;
   return (
     <>
-      {/* Past sign-in and onboarding only: neither screen shows it. */}
+      {/* Past sign-in and onboarding only: neither screen shows them. */}
       <AppUpdateNotice />
+      <AuthenticatedTour />
       <ProductScreen
         screens={screens}
         documents={documents}
