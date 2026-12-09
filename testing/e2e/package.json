@@ -42,7 +42,7 @@
     "@wdio/visual-service": "10.0.1",
     "commander": "14.0.3",
     "fast-png": "8.0.0",
-    "pixelmatch": "7.2.0",
+    "pixelmatch": "8.0.0",
     "testcontainers": "12.1.0",
     "tsx": "catalog:",
     "typescript": "catalog:typescript-5",
