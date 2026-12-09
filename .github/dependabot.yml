@@ -26,6 +26,22 @@ updates:
         patterns: ["yjs", "y-*", "prosemirror-*"]
       tauri:
         patterns: ["@tauri-apps/*"]
+      vitest:
+        patterns: ["vitest", "@vitest/*"]
+      webdriverio:
+        patterns: ["webdriverio", "@wdio/*"]
+      embedpdf:
+        patterns: ["@embedpdf/*"]
+      orpc:
+        patterns: ["@orpc/*"]
+      next:
+        patterns: ["next", "@next/*"]
+      react-query:
+        patterns: ["@tanstack/react-query*"]
+      stryker:
+        patterns: ["@stryker-mutator/*"]
+      testcontainers:
+        patterns: ["@testcontainers/*"]
       npm-minor-and-patch:
         update-types: [minor, patch]
     ignore:
@@ -84,7 +100,9 @@ updates:
       skia:
         patterns: ["skia-*"]
       objc2:
-        patterns: ["objc2*"]
+        patterns: ["objc2*", "block2", "dispatch2"]
+      rusqlite:
+        patterns: ["rusqlite*"]
       tauri:
         patterns: ["tauri*"]
       cargo-minor-and-patch:
