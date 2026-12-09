@@ -81,13 +81,13 @@ export function useEffectiveSceneRevision(
     // Subscription state, not a node cache: the snapshot is a stable primitive.
     // Each subscription owns its listeners and can be replayed after cleanup.
     const selected = new Set(ids);
-    let revision = 0;
+    const counter = { revision: 0 };
     return {
-      getSnapshot: () => revision,
+      getSnapshot: () => counter.revision,
       subscribe(notify: () => void) {
         let unsubscribeScene: (() => void) | undefined;
         const invalidate = () => {
-          revision += 1;
+          counter.revision += 1;
           notify();
         };
         const bind = () => {

@@ -5,7 +5,7 @@ import type { DocumentSyncRuntime } from '@/features/editor/core/workspace/docum
 import type { WorkspaceOrigin } from '@repo/workspace';
 import { getLocalWorkspaceCatalogBinding } from '@repo/workspace';
 import { prepareNativeScenario } from './prepareNativeScenario';
-import { useRef, useState, useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 import {
@@ -377,9 +377,9 @@ export function E2EWorkspaceLauncher() {
   const { catalog, identity, origin } = useWorkspaceCatalog();
   const documents = useOptionalWorkspaceDocumentService(),
     sync = useDocumentSync();
-  const owner = useRef<OwnerToken>(
+  const [owner] = useState<OwnerToken>(() =>
     Symbol('E2E workspace launcher owner'),
-  ).current;
+  );
   const launcher = useSyncExternalStore(subscribe, getSnapshot);
   const [storageReset, setStorageReset] = useState<
     | { readonly state: 'idle' | 'applying' }

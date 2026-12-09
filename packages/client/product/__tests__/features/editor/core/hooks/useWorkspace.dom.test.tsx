@@ -150,7 +150,7 @@ describe('useWorkspaceNameAvailability', () => {
     let publish!: (state: WorkspaceCatalogState | null) => void;
     function CatalogStateWrapper({ children }: { children: ReactNode }) {
       const [state, setState] = useState<WorkspaceCatalogState | null>(null);
-      // eslint-disable-next-line react-hooks/globals -- the test drives the wrapper from outside.
+
       publish = setState;
       return (
         <WorkspaceCatalogContext value={state}>

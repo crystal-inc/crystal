@@ -215,8 +215,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
           steering: false,
           ...(draftMessage.stopped ? { stopped: true } : {}),
         }
-      : sentMessage &&
-        !isAgentOutgoingDelivered(sentMessage, snapshot.timeline)
+      : sentMessage && !isAgentOutgoingDelivered(sentMessage, snapshot.timeline)
         ? {
             key: `outgoing:${sentMessage.localId}`,
             text: sentMessage.text,
@@ -347,19 +346,21 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
           launch,
         );
         if (stopDraftRequested.current) {
-          void service.cancelTurn(started.turnId).catch((error: unknown) =>
-            setSubmissionError(agentFailureMessage(error)),
-          );
+          void service
+            .cancelTurn(started.turnId)
+            .catch((error: unknown) =>
+              setSubmissionError(agentFailureMessage(error)),
+            );
         }
         queryCache.rememberOpenedSessionModel(
           input.documentId,
           started.sessionId,
           model.id,
         );
-        const openedDraft = service.drafts.get(documentKey, started.sessionId);
-        openedDraft.canvasReferenceState.submittedIds =
-          composer.canvasReferenceState.submittedIds;
-        composer.canvasReferenceState.submittedIds = null;
+        composer.moveSubmittedReferencesTo(
+          service.drafts.get(documentKey, started.sessionId)
+            .canvasReferenceState,
+        );
         refreshSessions();
         input.onOpenSession(started.sessionId);
       } else {
@@ -474,7 +475,10 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
           currentPrompt: draft,
         });
         if (!step) return false;
-        recall.current = { sessionId: input.sessionId, position: step.position };
+        recall.current = {
+          sessionId: input.sessionId,
+          position: step.position,
+        };
         setDraft(step.prompt);
         return true;
       },

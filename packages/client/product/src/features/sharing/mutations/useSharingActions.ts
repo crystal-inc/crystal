@@ -3,7 +3,7 @@ import {
   createHostedCatalogApi,
   useWorkspaceCatalog,
 } from '@/features/workspace-catalog';
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { getClientHost } from '@/platform';
 import { sharingQueryKeys } from '../queries/useResourceSharing';
 import { useMountEffect } from '@repo/shared/react';
@@ -30,7 +30,9 @@ export function useSharingActions(resource: ContentResourceRef) {
   const pending = useRef<number | null>(null);
   const identity = `${hosted?.scope.key}:${resource.kind}:${resource.id}`;
   const current = useRef(identity);
-  current.current = identity;
+  useLayoutEffect(() => {
+    current.current = identity;
+  });
   useMountEffect(() => {
     alive.current = true;
     return () => {

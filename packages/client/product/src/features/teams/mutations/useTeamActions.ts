@@ -2,7 +2,7 @@ import {
   useWorkspaceCatalogResourceCache,
   useWorkspaceCatalog,
 } from '@/features/workspace-catalog';
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { ORPCError } from '@orpc/client';
 import { getClientHost } from '@/platform';
 import { uploadStagedBytes } from '@/features/uploads/uploadStagedBytes';
@@ -36,7 +36,9 @@ export function useTeamActions(teamId: string) {
   const alive = useRef(false);
   const generation = useRef(0);
   const currentScope = useRef(hosted?.scope.key);
-  currentScope.current = hosted?.scope.key;
+  useLayoutEffect(() => {
+    currentScope.current = hosted?.scope.key;
+  });
   const pendingAttempt = useRef<number | null>(null);
   useMountEffect(() => {
     alive.current = true;

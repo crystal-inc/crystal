@@ -84,7 +84,7 @@ export function useAuthoredPosition(
         subscribers: 0,
       };
     };
-    let owned = create();
+    const holder = { owned: create() };
     // Canonical batches reach this readout only through the targets' chains.
     const dependencies = createSceneDependencyTracker(doc, committedGraph, {
       collect: (collected) => {
@@ -106,11 +106,11 @@ export function useAuthoredPosition(
       y: value.y === 'mixed' ? MIXED : value.y,
     });
     const read = (): Position => {
-      const { scope, cached, compiledNodes } = owned;
+      const { scope, cached, compiledNodes } = holder.owned;
       // React can read after terminal cleanup and before replay subscribes.
       // Those reads use a temporary world cache and never refill a retired one.
       const transient = scope.disposed;
-      const world = transient ? new WorldTransformCache() : owned.world;
+      const world = transient ? new WorldTransformCache() : holder.owned.world;
       try {
         const active = getActiveAuthoredEditProjection(presenceSource);
         const owner = getLocalScene();
@@ -127,7 +127,7 @@ export function useAuthoredPosition(
         if (
           cached.current?.presence === presence &&
           cached.current.version === version &&
-          cached.current.overlayRevision === owned.overlayRevision &&
+          cached.current.overlayRevision === holder.owned.overlayRevision &&
           cached.current.owner === owner &&
           cached.current.compatible === compatible &&
           cached.current.complete === complete
@@ -212,7 +212,7 @@ export function useAuthoredPosition(
           cached.current = {
             presence,
             version,
-            overlayRevision: owned.overlayRevision,
+            overlayRevision: holder.owned.overlayRevision,
             owner,
             compatible,
             complete,
@@ -226,8 +226,8 @@ export function useAuthoredPosition(
     return {
       read,
       subscribe: (notify: () => void) => {
-        if (owned.scope.disposed) owned = create();
-        const lease = owned;
+        if (holder.owned.scope.disposed) holder.owned = create();
+        const lease = holder.owned;
         const resources = createCacheScope();
         let localResources = createCacheScope();
         let active = true;

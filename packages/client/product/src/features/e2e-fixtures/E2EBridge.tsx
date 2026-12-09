@@ -55,6 +55,30 @@ const LOCAL_EDIT_STATUS: WorkspaceEditSnapshot = {
 const subscribeLocal = () => () => {};
 const getLocalEditStatus = () => LOCAL_EDIT_STATUS;
 
+type ScenarioId = (typeof E2E_SCENARIO_ENTRIES)[number]['id'];
+type ScenarioSessionStorage = 'clear' | 'preserve';
+
+function ScenarioControls(props: {
+  disabled: boolean;
+  onRequest(
+    scenarioId: ScenarioId,
+    sessionStorage: ScenarioSessionStorage,
+  ): void;
+}) {
+  return E2E_SCENARIO_ENTRIES.flatMap((scenario) =>
+    (['clear', 'preserve'] as const).map((sessionStorage) => (
+      <button
+        key={`${scenario.id}:${sessionStorage}`}
+        type='button'
+        aria-label={scenarioControlLabel(scenario.id, sessionStorage)}
+        disabled={props.disabled}
+        className='size-1 shrink-0 border-0 p-0'
+        onClick={() => props.onRequest(scenario.id, sessionStorage)}
+      />
+    )),
+  );
+}
+
 export function E2EBridge() {
   const document = useOptionalWorkspaceDoc();
   const authority = document ? getWorkspaceEditAuthority(document) : undefined;
@@ -98,6 +122,22 @@ export function E2EBridge() {
     resetStatus.state === 'idle'
       ? { ...resetStatus, engineId: engine?.id ?? null }
       : resetStatus;
+  const requestScenario = (
+    scenarioId: ScenarioId,
+    sessionStorage: ScenarioSessionStorage,
+  ) => {
+    const viewportInput = viewportInputRef.current;
+    if (!viewportInput) {
+      throw new Error('E2E viewport precondition is not mounted');
+    }
+    const viewport = parseE2EViewportPrecondition(viewportInput.value);
+    viewportInput.value = JSON.stringify(INITIAL_E2E_SCENARIO.viewport);
+    void resetCoordinator
+      .request({ scenarioId, viewport, sessionStorage })
+      .catch(() => {
+        // The typed status value is the single failure transport.
+      });
+  };
 
   return (
     <>
@@ -167,38 +207,10 @@ export function E2EBridge() {
             );
           }}
         />
-        {E2E_SCENARIO_ENTRIES.flatMap((scenario) =>
-          (['clear', 'preserve'] as const).map((sessionStorage) => (
-            <button
-              key={`${scenario.id}:${sessionStorage}`}
-              type='button'
-              aria-label={scenarioControlLabel(scenario.id, sessionStorage)}
-              disabled={editStatus.status !== 'edit'}
-              className='size-1 shrink-0 border-0 p-0'
-              onClick={() => {
-                const viewportInput = viewportInputRef.current;
-                if (!viewportInput) {
-                  throw new Error('E2E viewport precondition is not mounted');
-                }
-                const viewport = parseE2EViewportPrecondition(
-                  viewportInput.value,
-                );
-                viewportInput.value = JSON.stringify(
-                  INITIAL_E2E_SCENARIO.viewport,
-                );
-                void resetCoordinator
-                  .request({
-                    scenarioId: scenario.id,
-                    viewport,
-                    sessionStorage,
-                  })
-                  .catch(() => {
-                    // The typed status value is the single failure transport.
-                  });
-              }}
-            />
-          )),
-        )}
+        <ScenarioControls
+          disabled={editStatus.status !== 'edit'}
+          onRequest={requestScenario}
+        />
       </div>
       <input
         type='text'
