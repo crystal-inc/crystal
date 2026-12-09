@@ -45,8 +45,7 @@ pub use report::{
 };
 
 pub use font_embed::{
-    fs_type_prohibits_embedding, reconstruct_sfnt, FontEmbedError, PdfFontEmbedder,
-    SkiaTypefaceEmbedder,
+    reconstruct_sfnt, FontEmbedError, PdfFontEmbedder, SkiaTypefaceEmbedder,
 };
 
 /// Shared walk state. `text_layouts` + `report` are the mutable slots (disjoint
