@@ -15,12 +15,12 @@
 //!      the SAME `measure_text_layout_payload`, so parity is asserted with
 //!      identical serialized payloads and identical registered font bytes.
 
+use render_core::render::text::{layout_text, layout_width};
 use render_core::render::text::{
     measure_text_layout, measure_text_layout_payload, paint_text, text_paint_extent, InkBounds,
     TextLayoutMetrics, TextMeasurementStore, TEXT_LAYOUT_METRICS_BYTES,
     TEXT_LAYOUT_METRICS_VERSION,
 };
-use render_core::render::text::{layout_text, layout_width};
 use render_core::scene::paint_data::{
     AutoResize, LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase, TextDecoration,
 };
@@ -28,7 +28,8 @@ use render_core::text::doc::{TextData, TextParagraph, TextSpan};
 use render_core::text::fonts::{FontFlags, FontStore};
 use skia_safe::{surfaces, Color, ColorType, ImageInfo};
 
-const LOBSTER: &[u8] = include_bytes!("../../../testing/e2e/fixtures/fonts/lobster-latin-400-normal.ttf");
+const LOBSTER: &[u8] =
+    include_bytes!("../../../testing/e2e/fixtures/fonts/lobster-latin-400-normal.ttf");
 
 const INTER: &str = "inter-400-normal";
 const LOBSTER_ALIAS: &str = "lobster-400-normal";
@@ -77,7 +78,12 @@ fn span(text: &str, alias: &str, line_height: (f32, LineHeightUnit), spacing: f3
         text: text.to_string(),
         font_size: SIZE,
         font_weight: 400,
-        fills: vec![render_core::scene::paint_data::Fill { visible: true, opacity: 1., blend_mode: render_core::scene::paint_data::BlendMode::Normal, paint: render_core::scene::paint_data::Paint::Solid { rgba: 0x000000FF } }],
+        fills: vec![render_core::scene::paint_data::Fill {
+            visible: true,
+            opacity: 1.,
+            blend_mode: render_core::scene::paint_data::BlendMode::Normal,
+            paint: render_core::scene::paint_data::Paint::Solid { rgba: 0x000000FF },
+        }],
         letter_spacing: spacing,
         letter_spacing_unit: LetterSpacingUnit::Percent,
         line_height: line_height.0,
@@ -236,7 +242,10 @@ fn raster_free_ink_bounds_agree_with_a_dark_pixel_scan() {
             payload("\u{00c5}g", INTER, (50.0, LineHeightUnit::Px), 0.0),
         ),
         ("reference/Inter", payload(REFERENCE, INTER, AUTO, 0.0)),
-        ("reference/Lobster", payload(REFERENCE, LOBSTER_ALIAS, AUTO, 0.0)),
+        (
+            "reference/Lobster",
+            payload(REFERENCE, LOBSTER_ALIAS, AUTO, 0.0),
+        ),
         ("reference +20%", payload(REFERENCE, INTER, AUTO, 20.0)),
         ("reference -10%", payload(REFERENCE, INTER, AUTO, -10.0)),
         ("two lines", payload("A\nVV", INTER, AUTO, 0.0)),
@@ -355,7 +364,10 @@ fn overflow_corpus(fonts: &FontStore) -> Vec<(&'static str, TextData)> {
     vec![
         // Lobster's final tail is painted PAST the right edge of the box: the
         // reference capture reads a right inset of -4 at 100 px.
-        ("Lobster right overhang", payload(REFERENCE, LOBSTER_ALIAS, AUTO, 0.0)),
+        (
+            "Lobster right overhang",
+            payload(REFERENCE, LOBSTER_ALIAS, AUTO, 0.0),
+        ),
         // Synthesized oblique (render-core bundles no italic face): the slant
         // pushes ink past the box on the inline axis.
         ("Inter Italic slant", italic_payload(REFERENCE, INTER, AUTO)),
@@ -527,7 +539,10 @@ fn parity_payloads() -> Vec<(&'static str, Vec<u8>)> {
             "bundled/reference +20%",
             text_section_bytes(REFERENCE, 0, 20.0),
         ),
-        ("registered/reference", text_section_bytes(REFERENCE, 1, 0.0)),
+        (
+            "registered/reference",
+            text_section_bytes(REFERENCE, 1, 0.0),
+        ),
     ]
 }
 
@@ -580,8 +595,9 @@ fn parity_measurement_store() -> TextMeasurementStore {
 #[test]
 fn the_measurement_only_store_matches_the_shared_entrypoint() {
     for (label, document) in parity_payloads() {
-        let expected = measure_text_layout_payload(&parity_font_store(), &document, 0.0, f32::MAX, 7)
-            .unwrap_or_else(|_| panic!("{label}: the shared entrypoint measures"));
+        let expected =
+            measure_text_layout_payload(&parity_font_store(), &document, 0.0, f32::MAX, 7)
+                .unwrap_or_else(|_| panic!("{label}: the shared entrypoint measures"));
         let actual = parity_measurement_store()
             .measure(&document, 0.0, f32::MAX, 7)
             .unwrap_or_else(|_| panic!("{label}: the measurement store measures"));
@@ -609,8 +625,9 @@ fn the_measurement_only_store_matches_the_shared_entrypoint() {
 #[test]
 fn an_unregistered_family_falls_back_identically_in_the_measurement_store() {
     let document = text_section_bytes(REFERENCE, 99, 0.0);
-    let expected = measure_text_layout_payload(&FontStore::with_bundled(), &document, 0.0, f32::MAX, 4)
-        .expect("the shared entrypoint measures");
+    let expected =
+        measure_text_layout_payload(&FontStore::with_bundled(), &document, 0.0, f32::MAX, 4)
+            .expect("the shared entrypoint measures");
     assert_eq!(
         TextMeasurementStore::new()
             .measure(&document, 0.0, f32::MAX, 4)

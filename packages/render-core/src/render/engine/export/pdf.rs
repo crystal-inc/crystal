@@ -709,8 +709,15 @@ impl RenderState {
                             job.resource_span_fill_cursor += 1;
                             if let crate::scene::paint_data::Paint::Image { image } = &fill.paint {
                                 if fill.visible && job.asset_set.insert(image.asset_id) {
-                                    if !job.image_budget.reserve_bytes(PDF_ASSET_COLLECTION_SLOT_BYTES) || job.asset_ids.try_reserve(1).is_err() {
-                                        return Self::fail_pdf_job(job, PdfExportError::ResourceBytes);
+                                    if !job
+                                        .image_budget
+                                        .reserve_bytes(PDF_ASSET_COLLECTION_SLOT_BYTES)
+                                        || job.asset_ids.try_reserve(1).is_err()
+                                    {
+                                        return Self::fail_pdf_job(
+                                            job,
+                                            PdfExportError::ResourceBytes,
+                                        );
                                     }
                                     job.asset_ids.push(image.asset_id);
                                 }
@@ -1296,7 +1303,7 @@ impl RenderState {
         ctx: &mut skia_safe::gpu::DirectContext,
         programs: &mut crate::render::programs::ProgramStore,
         assets: &crate::render::engine::AssetStore,
-            projection: &EffectSubtreeProjection<'_>,
+        projection: &EffectSubtreeProjection<'_>,
         budget: &mut PdfImageMemoryBudget,
         vectorize_instances: bool,
     ) -> Result<std::collections::HashMap<u32, RasterIsland>, PdfExportError> {
@@ -1702,7 +1709,12 @@ mod island_budget_tests {
             text: String::new(),
             font_size: 16.0,
             font_weight: 400,
-            fills: vec![crate::scene::paint_data::Fill { visible: true, opacity: 1.0, blend_mode: crate::scene::paint_data::BlendMode::Normal, paint: crate::scene::paint_data::Paint::Solid { rgba: 0x000000ff } }],
+            fills: vec![crate::scene::paint_data::Fill {
+                visible: true,
+                opacity: 1.0,
+                blend_mode: crate::scene::paint_data::BlendMode::Normal,
+                paint: crate::scene::paint_data::Paint::Solid { rgba: 0x000000ff },
+            }],
             letter_spacing: 0.0,
             letter_spacing_unit: LetterSpacingUnit::default(),
             line_height: 0.0,

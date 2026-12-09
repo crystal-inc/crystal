@@ -6,9 +6,9 @@
 //! is omitted honestly. A cumulative visit budget and active-path cycle guard
 //! reject malformed graphs without recursion or partial output.
 
-use std::collections::HashSet;
-use skia_safe::Matrix;
 use crate::export::framing::ExportFraming;
+use skia_safe::Matrix;
+use std::collections::HashSet;
 
 use krilla::blend::BlendMode as KBlendMode;
 use krilla::geom::{Size, Transform as KTransform};
@@ -239,7 +239,9 @@ fn close_scopes(surface: &mut Surface<'_>, scopes: OpenScopes) {
         surface.pop();
     }
     pop_composition(surface, scopes.opacity, scopes.isolated, scopes.blend);
-    if scopes.transform { surface.pop(); }
+    if scopes.transform {
+        surface.pop();
+    }
 }
 
 fn pop_composition(
@@ -430,8 +432,12 @@ fn emit_body(
 
     // Silhouette in LOCAL space (0,0,w,h) — the same contour the raster fill /
     // stroke / clip passes derive.
-    let Some(path) = silhouette(shape, eff) else { return; };
-    let Some(kpath) = path_to_krilla(&path) else { return; };
+    let Some(path) = silhouette(shape, eff) else {
+        return;
+    };
+    let Some(kpath) = path_to_krilla(&path) else {
+        return;
+    };
     let rule = shape_fill_rule(shape);
 
     for fill in &shape.fills {
@@ -456,12 +462,22 @@ fn emit_body(
                 p.start_endpoint == EndpointKind::Round || p.end_endpoint == EndpointKind::Round
             }) {
                 let mut paint = skia_safe::Paint::default();
-                let dash = (!stroke.dash.is_empty()).then_some(DashPattern { intervals: &stroke.dash, phase: stroke.dash_phase });
+                let dash = (!stroke.dash.is_empty()).then_some(DashPattern {
+                    intervals: &stroke.dash,
+                    phase: stroke.dash_phase,
+                });
                 set_stroke_geometry(&mut paint, stroke.width, stroke.cap, dash);
-                if let Some(outline) = stroke_outline(&path, &paint, Some(endpoints)).as_ref().and_then(path_to_krilla) {
+                if let Some(outline) = stroke_outline(&path, &paint, Some(endpoints))
+                    .as_ref()
+                    .and_then(path_to_krilla)
+                {
                     with_paint_blend(surface, ctx, stroke.blend_mode, id, |surface| {
                         surface.set_stroke(None);
-                        surface.set_fill(Some(krilla::paint::Fill { paint: kstroke.paint, opacity: kstroke.opacity, rule }));
+                        surface.set_fill(Some(krilla::paint::Fill {
+                            paint: kstroke.paint,
+                            opacity: kstroke.opacity,
+                            rule,
+                        }));
                         surface.draw_path(&outline);
                     });
                     continue;

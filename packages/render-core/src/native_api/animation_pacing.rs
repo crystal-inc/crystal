@@ -326,7 +326,9 @@ impl Drop for Submission {
         let latest = pacing.latest_scene_submission.load(Ordering::SeqCst);
         match (self.queue, self.shown_at) {
             (OutputQueue::Scene, Some(at)) => {
-                pacing.present_clock().shown(self.ordinal, pacing.local_ms(at));
+                pacing
+                    .present_clock()
+                    .shown(self.ordinal, pacing.local_ms(at));
             }
             (OutputQueue::Scene, None) => pacing.present_clock().dropped(self.ordinal),
             (OutputQueue::Camera, Some(at)) => {

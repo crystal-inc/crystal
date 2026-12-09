@@ -25,6 +25,7 @@ import {
 import { measureDevWork } from '@repo/shared';
 import { namesLimit } from '../rasterFailure';
 import { collectSceneImages } from './sceneImages';
+import { keepTilePeriods } from './keepTilePeriods';
 import { collectScenePrograms, type ScenePrograms } from './scenePrograms';
 import { sceneFontUsages, type SceneFonts } from './sceneFonts';
 import {
@@ -137,7 +138,7 @@ export async function prepareDesignScene(
       reason: 'nothing-painted',
       detail: `no requested root paints anything: ${unpaintedRoots.join(', ')}`,
     };
-  const { images, missingImages } = await collectSceneImages(
+  const { images, missingImages, scaled } = await collectSceneImages(
     graph,
     deps.images,
     {
@@ -170,14 +171,16 @@ export async function prepareDesignScene(
   const unrendered: ProgramNotDrawn[] = [];
   try {
     const prepared = scene.snapshot;
-    snapshot =
+    snapshot = keepTilePeriods(
       prepared &&
-      snapshotRoots.length === prepared.rootIds.length &&
-      snapshotRoots.every((id, index) => id === prepared.rootIds[index])
+        snapshotRoots.length === prepared.rootIds.length &&
+        snapshotRoots.every((id, index) => id === prepared.rootIds[index])
         ? prepared
         : measureDevWork('agent.look.encode-snapshot', () =>
             encodeNativeSceneSnapshot(graph, snapshotRoots),
-          );
+          ),
+      scaled,
+    );
     programs = measureDevWork('agent.look.program-resources', () =>
       collectScenePrograms(snapshot, scene.programs),
     );

@@ -3,12 +3,13 @@ import { computeImageHash } from '@repo/shared';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { stageImage } from '@/features/editor/core/images/stageImage';
 import { stageImagePaint } from '@/features/editor/core/images/stageImagePaint';
-
-const bytes = new Uint8Array([137, 80, 78, 71, 7, 7]);
+import { ImageConversionError } from '@/shared/images/convertImage';
+import { HEIC_BYTES, pngHeader } from '@test/shared/images/_imageBytes';
 
 describe('stageImage', () => {
-  it('keeps the bytes with the document under their SHA-256', async () => {
+  it('keeps a PNG with the document under its SHA-256, byte for byte', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'stage-image' });
+    const bytes = pngHeader(64, 48);
     const key = await stageImage(doc, new Blob([bytes]));
     expect(key).toBe(computeImageHash(bytes));
     expect(key).toMatch(/^[a-f0-9]{64}$/);
@@ -18,6 +19,30 @@ describe('stageImage', () => {
       imageHash: key,
       scaleMode: 'fill',
     });
+    await doc.destroy();
+  });
+
+  it('keeps SVG bytes as they are', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'stage-image-svg' });
+    const bytes = new TextEncoder().encode(
+      '<svg xmlns="http://www.w3.org/2000/svg"/>',
+    );
+    const key = await stageImage(
+      doc,
+      new Blob([bytes], { type: 'image/svg+xml' }),
+    );
+    expect(doc.getImage(key)).toEqual(bytes);
+    await doc.destroy();
+  });
+
+  it('adds nothing for an image no decoder here reads', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'stage-image-heic',
+    });
+    await expect(
+      stageImage(doc, new Blob([HEIC_BYTES])),
+    ).rejects.toBeInstanceOf(ImageConversionError);
+    expect(doc.getImage(computeImageHash(HEIC_BYTES))).toBeFalsy();
     await doc.destroy();
   });
 });

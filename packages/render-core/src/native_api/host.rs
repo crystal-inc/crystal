@@ -10,7 +10,8 @@ use skia_safe::gpu::DirectContext;
 use skia_safe::Surface;
 
 use crate::render::engine::{
-    ExportOutcome, ExportRequestId, NodeExportRequest, RegionExportFormat, RegionExportRequest, SelectionExportRequest,
+    ExportOutcome, ExportRequestId, NodeExportRequest, RegionExportFormat, RegionExportRequest,
+    SelectionExportRequest,
 };
 use crate::render::Viewport;
 #[cfg(debug_assertions)]
@@ -666,6 +667,12 @@ impl RenderHost {
         self.send(Msg::SetPhantomCheck { on })
     }
 
+    /// Tell the canvas whether the system is short of memory: while it is, the
+    /// canvas holds itself to the fixed desktop budget and sheds the rest.
+    pub fn set_memory_pressure(&self, under_pressure: bool) -> Result<(), HostDead> {
+        self.send(Msg::SetMemoryPressure { under_pressure })
+    }
+
     pub fn set_background(
         &self,
         bg_color: u32,
@@ -818,9 +825,9 @@ impl RenderHost {
         at: f64,
         motion: super::CameraMotion,
     ) -> bool {
-        self.camera_presentation.as_ref().is_some_and(|camera| {
-            camera.offer_gesture_motion(owner, camera_generation, at, motion)
-        })
+        self.camera_presentation
+            .as_ref()
+            .is_some_and(|camera| camera.offer_gesture_motion(owner, camera_generation, at, motion))
     }
 
     #[cfg(target_os = "macos")]

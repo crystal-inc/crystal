@@ -595,7 +595,8 @@ fn font_replacement_updates_dormant_snapshots_before_instances_return() {
 
 #[test]
 fn repeated_nested_variants_prepare_every_caption_across_partial_frames() {
-    let mut state = nested_state().expect("Metal device required for nested preparation regression");
+    let mut state =
+        nested_state().expect("Metal device required for nested preparation regression");
     let mut records = vec![
         nested_record(10, 0, KIND_FRAME, 6000.0, 6000.0, 0, None),
         nested_record(20, 0, KIND_FRAME, 7000.0, 7000.0, 0, None),
@@ -678,11 +679,23 @@ fn repeated_nested_variants_prepare_every_caption_across_partial_frames() {
 fn font_arrival_and_resize_finish_caption_preparation_after_viewport_reentry() {
     let mut state = nested_state().expect("Metal device required for text preparation lifecycle");
     let mut records = vec![nested_record(
-        2, 0, KIND_TEXT, 0.0, 0.0, 0, Some("Direct caption with wrapping words"),
+        2,
+        0,
+        KIND_TEXT,
+        0.0,
+        0.0,
+        0,
+        Some("Direct caption with wrapping words"),
     )];
     for id in 100..180 {
         records.push(nested_record(
-            id, 20, KIND_TEXT, 0.0, 0.0, 0, Some(&format!("Caption {id}")),
+            id,
+            20,
+            KIND_TEXT,
+            0.0,
+            0.0,
+            0,
+            Some(&format!("Caption {id}")),
         ));
     }
     assert_eq!(state.apply_deltas(&delta_records(false, &records)), 0);
@@ -691,7 +704,14 @@ fn font_arrival_and_resize_finish_caption_preparation_after_viewport_reentry() {
     assert!(!before_font.is_empty());
 
     // Leave and re-enter the working set with valid paragraphs still retained.
-    state.set_viewport(-20000.0, -20000.0, 1.0, SURFACE_W as f32, SURFACE_H as f32, 1.0);
+    state.set_viewport(
+        -20000.0,
+        -20000.0,
+        1.0,
+        SURFACE_W as f32,
+        SURFACE_H as f32,
+        1.0,
+    );
     settle_nested(&mut state);
     state.set_viewport(0.0, 0.0, 1.0, SURFACE_W as f32, SURFACE_H as f32, 1.0);
     settle_nested(&mut state);
@@ -700,11 +720,17 @@ fn font_arrival_and_resize_finish_caption_preparation_after_viewport_reentry() {
     // Font registration invalidates payloads without changing source text IDs.
     // More than one frame's worth of cold captions must finish on later frames.
     state.register_font(
-        1, 1,
+        1,
+        1,
         include_bytes!("../../../testing/e2e/fixtures/fonts/lobster-latin-400-normal.ttf"),
-        400, 0, 0,
+        400,
+        0,
+        0,
     );
-    assert_eq!(state.render(1000.0, &InstantClock::default()), FrameType::Partial);
+    assert_eq!(
+        state.render(1000.0, &InstantClock::default()),
+        FrameType::Partial
+    );
     assert!((100..180).any(|id| state.text_layout_snapshot(id).is_empty()));
     settle_nested(&mut state);
     assert!((100..180).all(|id| !state.text_layout_snapshot(id).is_empty()));
@@ -726,8 +752,12 @@ fn live_tile_repaints_preserve_a_recorded_export_on_the_same_context() {
     const WIDTH: i32 = 1024;
     const HEIGHT: i32 = 512;
     const REQUEST: RegionExportRequest = RegionExportRequest {
-        viewport_x: 0.0, viewport_y: 0.0, scale: 1.0,
-        width: WIDTH as f32, height: HEIGHT as f32, dpr: 1.0,
+        viewport_x: 0.0,
+        viewport_y: 0.0,
+        scale: 1.0,
+        width: WIDTH as f32,
+        height: HEIGHT as f32,
+        dpr: 1.0,
         background_rgb: 0x00f6_f7f8,
     };
 
@@ -736,8 +766,21 @@ fn live_tile_repaints_preserve_a_recorded_export_on_the_same_context() {
         // Reuse the real normalized text/stroke occurrence fixture, extending
         // its instances across multiple live tiles without another wire encoder.
         for col in 0..6u32 {
-            push(&mut bytes, &core(40 + col, 0, KIND_INSTANCE,
-                col as f32 * 180.0 + if changed { 13.0 } else { 0.0 }, 250.0, 130.0, 160.0, 0, 10), &[]);
+            push(
+                &mut bytes,
+                &core(
+                    40 + col,
+                    0,
+                    KIND_INSTANCE,
+                    col as f32 * 180.0 + if changed { 13.0 } else { 0.0 },
+                    250.0,
+                    130.0,
+                    160.0,
+                    0,
+                    10,
+                ),
+                &[],
+            );
         }
         bytes[6..10].copy_from_slice(&10u32.to_le_bytes());
         bytes
@@ -749,28 +792,51 @@ fn live_tile_repaints_preserve_a_recorded_export_on_the_same_context() {
         for _ in 0..100 {
             let frame = state.render(1000.0, &clock);
             let metrics = render_core::metrics::frame_metrics();
-            if frame == FrameType::Full && metrics.tiles_pending_remaining == 0
-                && metrics.text_nodes_laid_out == 0 && metrics.blank_visible_tiles == 0 {
+            if frame == FrameType::Full
+                && metrics.tiles_pending_remaining == 0
+                && metrics.text_nodes_laid_out == 0
+                && metrics.blank_visible_tiles == 0
+            {
                 quiet += 1;
-            } else { quiet = 0; }
-            if quiet == 24 { return; }
+            } else {
+                quiet = 0;
+            }
+            if quiet == 24 {
+                return;
+            }
         }
         panic!("live multi-tile scene did not settle");
     }
     fn state(changed: bool) -> RenderState {
         let (ctx, screen) = render_core::platform::metal::offscreen_pair(WIDTH, HEIGHT)
             .expect("Metal device required for shared-context export regression");
-        let mut state = RenderState::new(ctx, screen, Viewport {
-            surface_w: WIDTH as f32, surface_h: HEIGHT as f32, ..Viewport::default()
-        });
+        let mut state = RenderState::new(
+            ctx,
+            screen,
+            Viewport {
+                surface_w: WIDTH as f32,
+                surface_h: HEIGHT as f32,
+                ..Viewport::default()
+            },
+        );
         render_core::testing::configure_test_background(&mut state);
-        state.register_font(1, 1, include_bytes!("../src/text/text_fonts/Inter-Regular.ttf"), 400, 0, 0);
+        state.register_font(
+            1,
+            1,
+            include_bytes!("../src/text/text_fonts/Inter-Regular.ttf"),
+            400,
+            0,
+            0,
+        );
         assert_eq!(state.apply_deltas(&export_scene(changed)), 0);
         finish_live(&mut state);
         state
     }
     fn finish_export(state: &mut RenderState, id: u32) -> Vec<u8> {
-        assert_eq!(state.export_step(f64::INFINITY, &InstantClock::default()), FrameType::Full);
+        assert_eq!(
+            state.export_step(f64::INFINITY, &InstantClock::default()),
+            FrameType::Full
+        );
         match state.take_export_outcome(id) {
             Some(ExportOutcome::Completed(artifact)) => artifact.bytes,
             other => panic!("recorded export did not complete: {other:?}"),
@@ -780,16 +846,25 @@ fn live_tile_repaints_preserve_a_recorded_export_on_the_same_context() {
     let mut whole = state(false);
     let whole_id = whole.begin_region_export(REQUEST);
     // The unbounded first step records all painting and yields before encoding.
-    assert_eq!(whole.export_step(f64::INFINITY, &InstantClock::default()), FrameType::Partial);
+    assert_eq!(
+        whole.export_step(f64::INFINITY, &InstantClock::default()),
+        FrameType::Partial
+    );
     let expected = render_core::testing::decode_png_rgba(&finish_export(&mut whole, whole_id));
-    assert!(expected.2.chunks_exact(4).any(|p| p[0].min(p[1]).min(p[2]) < 160));
+    assert!(expected
+        .2
+        .chunks_exact(4)
+        .any(|p| p[0].min(p[1]).min(p[2]) < 160));
 
     let mut interleaved = state(false);
     let live_before = interleaved.sample_pixels(0, 0, WIDTH, HEIGHT);
     let layout_before = interleaved.text_layout_snapshot(SOURCE_TEXT);
     assert!(!layout_before.is_empty());
     let id = interleaved.begin_region_export(REQUEST);
-    assert_eq!(interleaved.export_step(f64::INFINITY, &InstantClock::default()), FrameType::Partial);
+    assert_eq!(
+        interleaved.export_step(f64::INFINITY, &InstantClock::default()),
+        FrameType::Partial
+    );
     // Move six live instances across multiple tiles while the pinned export's
     // original scene and pending surface remain alive on this same context.
     let mut dirty = export_scene(true);
@@ -797,12 +872,18 @@ fn live_tile_repaints_preserve_a_recorded_export_on_the_same_context() {
     assert_eq!(interleaved.apply_deltas(&dirty), 0);
     interleaved.render(1000.0, &InstantClock::default());
     let painted = render_core::metrics::frame_metrics();
-    assert!(painted.tiles_painted > 1 && painted.paint_walk_nodes > 0,
+    assert!(
+        painted.tiles_painted > 1 && painted.paint_walk_nodes > 0,
         "the interleave must paint real content in multiple live tiles (painted={}, walk={})",
-        painted.tiles_painted, painted.paint_walk_nodes);
+        painted.tiles_painted,
+        painted.paint_walk_nodes
+    );
     finish_live(&mut interleaved);
     let live_after = interleaved.sample_pixels(0, 0, WIDTH, HEIGHT);
-    assert_ne!(live_after, live_before, "instance moves must change actual live pixels");
+    assert_ne!(
+        live_after, live_before,
+        "instance moves must change actual live pixels"
+    );
     let mut fresh_changed = state(true);
     assert_eq!(live_after, fresh_changed.sample_pixels(0, 0, WIDTH, HEIGHT));
     let layout_after = interleaved.text_layout_snapshot(SOURCE_TEXT);
@@ -820,5 +901,8 @@ fn live_tile_repaints_preserve_a_recorded_export_on_the_same_context() {
         "moving instances must preserve the source paragraph geometry"
     );
     let actual = render_core::testing::decode_png_rgba(&finish_export(&mut interleaved, id));
-    assert_eq!(actual, expected, "live context-wide flushes changed the pinned export");
+    assert_eq!(
+        actual, expected,
+        "live context-wide flushes changed the pinned export"
+    );
 }

@@ -105,7 +105,9 @@ fn bridge_dropped_runs(sub_path: &SubPath, kept: &[usize]) -> Vec<PathVertex> {
         let chord = (verts[next].x - verts[k].x, verts[next].y - verts[k].y);
         let reach = chord.0.hypot(chord.1) / 3.0;
         verts[k].handle_out = verts[k].handle_out.and_then(|h| toward(h, chord, reach));
-        verts[next].handle_in = verts[next].handle_in.and_then(|h| toward(h, (-chord.0, -chord.1), reach));
+        verts[next].handle_in = verts[next]
+            .handle_in
+            .and_then(|h| toward(h, (-chord.0, -chord.1), reach));
     }
     verts
 }
@@ -168,12 +170,25 @@ mod bridge_tests {
     use crate::scene::paint_data::VertexType;
 
     fn curved(x: f32, y: f32, handle_in: (f32, f32), handle_out: (f32, f32)) -> PathVertex {
-        PathVertex { x, y, handle_in: Some(handle_in), handle_out: Some(handle_out), vertex_type: VertexType::Mirrored }
+        PathVertex {
+            x,
+            y,
+            handle_in: Some(handle_in),
+            handle_out: Some(handle_out),
+            vertex_type: VertexType::Mirrored,
+        }
     }
 
     #[test]
     fn a_bridged_handle_spans_a_third_of_the_new_chord() {
-        let sp = SubPath::new(false, vec![curved(0.0, 0.0, (-1.0, 0.0), (1.0, 0.0)), curved(5.0, 1.0, (-1.0, 0.0), (1.0, 0.0)), curved(9.0, 0.0, (-1.0, 0.0), (1.0, 0.0))]);
+        let sp = SubPath::new(
+            false,
+            vec![
+                curved(0.0, 0.0, (-1.0, 0.0), (1.0, 0.0)),
+                curved(5.0, 1.0, (-1.0, 0.0), (1.0, 0.0)),
+                curved(9.0, 0.0, (-1.0, 0.0), (1.0, 0.0)),
+            ],
+        );
         let verts = bridge_dropped_runs(&sp, &[0, 2]);
         assert_eq!(verts[0].handle_out, Some((3.0, 0.0)));
         assert_eq!(verts[1].handle_in, Some((-3.0, 0.0)));
@@ -181,7 +196,14 @@ mod bridge_tests {
 
     #[test]
     fn a_handle_turned_away_from_the_new_chord_straightens_the_segment() {
-        let sp = SubPath::new(false, vec![curved(0.0, 0.0, (1.0, 0.0), (-1.0, 0.0)), curved(5.0, 4.0, (-1.0, 0.0), (1.0, 0.0)), curved(9.0, 0.0, (1.0, 0.0), (-1.0, 0.0))]);
+        let sp = SubPath::new(
+            false,
+            vec![
+                curved(0.0, 0.0, (1.0, 0.0), (-1.0, 0.0)),
+                curved(5.0, 4.0, (-1.0, 0.0), (1.0, 0.0)),
+                curved(9.0, 0.0, (1.0, 0.0), (-1.0, 0.0)),
+            ],
+        );
         let verts = bridge_dropped_runs(&sp, &[0, 2]);
         assert_eq!(verts[0].handle_out, None);
         assert_eq!(verts[1].handle_in, None);

@@ -45,12 +45,7 @@ fn gaussian_image_filter(sigma: f32, device_sigma: f32) -> Option<ImageFilter> {
         FilterMode::Linear,
         None,
     )?;
-    let blurred = image_filters::blur(
-        (sigma / downscale, sigma / downscale),
-        None,
-        reduced,
-        None,
-    )?;
+    let blurred = image_filters::blur((sigma / downscale, sigma / downscale), None, reduced, None)?;
     image_filters::matrix_transform(
         &Matrix::scale((downscale, downscale)),
         FilterMode::Linear,
@@ -191,10 +186,14 @@ pub fn push_layer_blurs(
 /// The isolated Gaussian operation at this scope. Stacked operations keep their
 /// existing ordered chain until the executor can accept a chain as one program.
 pub(crate) fn single_layer_sigma(shape: &Shape, sigma_cap: f32) -> Option<f32> {
-    let mut sigmas = shape.effects.iter().filter(|e| e.visible
-        && e.kind == EffectKind::Blur && e.radius > 0.0)
+    let mut sigmas = shape
+        .effects
+        .iter()
+        .filter(|e| e.visible && e.kind == EffectKind::Blur && e.radius > 0.0)
         .map(|e| shadow_sigma(e.radius).min(sigma_cap));
     let sigma = sigmas.next()?;
-    if sigmas.next().is_some() || !sigma.is_finite() || sigma <= 0.0 { return None; }
+    if sigmas.next().is_some() || !sigma.is_finite() || sigma <= 0.0 {
+        return None;
+    }
     Some(sigma)
 }

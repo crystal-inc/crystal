@@ -1,12 +1,18 @@
+use super::tiles::update_subtree_tiles;
+use super::{RenderState, TextLayoutCache};
 #[cfg(debug_assertions)]
 use crate::diagnostics::{self, Pass, PassGuard, Phase, PhaseTimer};
-use crate::render::text::{CachedText, TextStroke, TEXT_LAYOUT_METRICS_BYTES, caret_rect_for as caret_rect_query, effective_layout_box, layout_text, measure_text_layout_payload, pm_pos_at_point as pm_pos_at_point_query, selection_rects_for as selection_rects_query, serialize_layout_snapshot, outline_text_layout_payload, snapshot_text_layout_payload, text_paint_extent, text_vertical_offset};
+use crate::render::text::{
+    caret_rect_for as caret_rect_query, effective_layout_box, layout_text,
+    measure_text_layout_payload, outline_text_layout_payload,
+    pm_pos_at_point as pm_pos_at_point_query, selection_rects_for as selection_rects_query,
+    serialize_layout_snapshot, snapshot_text_layout_payload, text_paint_extent,
+    text_vertical_offset, CachedText, TextStroke, TEXT_LAYOUT_METRICS_BYTES,
+};
 use crate::scene::modifiers::Modifiers;
 use crate::scene::paint_data::Paint as PaintData;
 use crate::scene::shapes_pool::ShapeSource;
-use crate::text::fonts::{FontStore, measure_label_width};
-use super::tiles::update_subtree_tiles;
-use super::{RenderState, TextLayoutCache};
+use crate::text::fonts::{measure_label_width, FontStore};
 
 /// TEXT-LAYOUT PRE-PASS (B.1) — the SPEED MECHANISM. Walk the pool for
 /// `Kind::Text` nodes and lay out (EXPENSIVE: HarfBuzz + ICU) any whose cache is
@@ -67,7 +73,8 @@ impl TextPreparationBudget {
     pub fn admit(&mut self, now: f64) -> bool {
         if self.spent >= self.max_work
             || (self.spent >= self.min_progress && now >= self.deadline_ms)
-            || (self.spent >= 1 && now >= self.deadline_ms + self.hard_extra_ms) {
+            || (self.spent >= 1 && now >= self.deadline_ms + self.hard_extra_ms)
+        {
             return false;
         }
         self.spent += 1;
@@ -112,7 +119,12 @@ pub(super) fn text_layout_job(
 
 /// Scene upserts version all text inputs (including stroke); fonts explicitly
 /// evict affected entries. Camera scale/DPR are deliberately absent from this key.
-fn layout_is_current(pool: &dyn ShapeSource, modifiers: &Modifiers, id: u32, cached: &CachedText) -> bool {
+fn layout_is_current(
+    pool: &dyn ShapeSource,
+    modifiers: &Modifiers,
+    id: u32,
+    cached: &CachedText,
+) -> bool {
     text_layout_job(pool, modifiers, id).is_some_and(|(version, box_w, box_h, _)| {
         cached.version == version && cached.box_w == box_w && cached.box_h == box_h
     })
@@ -192,7 +204,15 @@ pub(super) fn layout_text_batch(
     batch: TextLayoutBatch<'_>,
     now_ms: impl Fn() -> f64,
 ) -> TextLayoutBatchResult {
-    layout_text_batch_with_paints(pool, fonts, &crate::render::images::EmptyImageProvider, modifiers, hot, batch, now_ms)
+    layout_text_batch_with_paints(
+        pool,
+        fonts,
+        &crate::render::images::EmptyImageProvider,
+        modifiers,
+        hot,
+        batch,
+        now_ms,
+    )
 }
 
 pub(super) fn layout_text_batch_with_paints(
@@ -205,7 +225,9 @@ pub(super) fn layout_text_batch_with_paints(
     now_ms: impl Fn() -> f64,
 ) -> TextLayoutBatchResult {
     #[cfg(debug_assertions)]
-    let _function_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::TextBatch);
+    let _function_scope = crate::diagnostics::functions::Scope::enter(
+        crate::diagnostics::functions::Function::TextBatch,
+    );
     // CONVERGENCE PRECONDITION. A batch that is allowed to lay out nothing returns
     // `consumed == 0` on a blown deadline (gate 2 fires at `laid_out == 0`), so a
     // caller draining until `consumed == candidates.len()` would spin forever. Both
@@ -221,8 +243,13 @@ pub(super) fn layout_text_batch_with_paints(
     let mut deferred = Vec::new();
     let mut overflowed = Vec::new();
     let mut over_budget = false;
-    let mut admission = TextPreparationBudget { spent: 0, deadline_ms: batch.deadline_ms,
-        max_work: batch.max_layouts, min_progress: batch.min_progress, hard_extra_ms: batch.hard_extra_ms };
+    let mut admission = TextPreparationBudget {
+        spent: 0,
+        deadline_ms: batch.deadline_ms,
+        max_work: batch.max_layouts,
+        min_progress: batch.min_progress,
+        hard_extra_ms: batch.hard_extra_ms,
+    };
 
     for (i, &nid) in batch.candidates.iter().enumerate() {
         #[cfg(debug_assertions)]
@@ -243,7 +270,12 @@ pub(super) fn layout_text_batch_with_paints(
         // BEFORE the budget so a hot node is never reported as deferred: it owes no
         // work, and marking it would tell the caller its tiles hold a textless bake.
         #[cfg(debug_assertions)]
-        diagnostics::cache_lookup(|| hot.get(&nid).map(|c| (c.version, c.box_w, c.box_h)), version, box_w, box_h);
+        diagnostics::cache_lookup(
+            || hot.get(&nid).map(|c| (c.version, c.box_w, c.box_h)),
+            version,
+            box_w,
+            box_h,
+        );
         if let Some(cached) = hot.get(&nid) {
             if cached.version == version && cached.box_w == box_w && cached.box_h == box_h {
                 if !over_budget {
@@ -283,7 +315,14 @@ pub(super) fn layout_text_batch_with_paints(
         laid_out += 1;
         let mut cached = layout_text(fonts, text, box_w, box_h, version, stroke);
         let node_box = modifiers.effective_local(shape);
-        crate::render::text::prepare_text_paints(fonts, text, &mut cached, images, node_box.w, node_box.h);
+        crate::render::text::prepare_text_paints(
+            fonts,
+            text,
+            &mut cached,
+            images,
+            node_box.w,
+            node_box.h,
+        );
         // Did the layout put anything OUTSIDE the node's box, in any direction?
         // `update_subtree_tiles` had only the box to index this node by (the
         // layout did not exist yet), so anything outside it needs the range
@@ -300,7 +339,12 @@ pub(super) fn layout_text_batch_with_paints(
 
     #[cfg(debug_assertions)]
     diagnostics::record(|d| d.deferred = d.deferred.saturating_add(deferred.len() as u64));
-    let result = TextLayoutBatchResult { consumed, deferred, overflowed, laid_out };
+    let result = TextLayoutBatchResult {
+        consumed,
+        deferred,
+        overflowed,
+        laid_out,
+    };
     // PROGRESS POSTCONDITION (B#22), the other half of the precondition above. A batch
     // that pushed work out must have laid out at least one node AND advanced its resume
     // point — otherwise a caller draining `candidates[consumed..]` re-examines the same
@@ -318,8 +362,8 @@ pub(super) fn layout_text_batch_with_paints(
 /// dirties every dense tile again even though only a few glyphs in each arrived.
 /// A shared source paragraph takes the priority of its closest visible use.
 fn text_candidates(state: &mut RenderState) -> super::resource_needs::TextCandidates {
-    use crate::tiles::grid::{world_to_tiles, CANONICAL_INDEX_FACTOR};
     use super::tile_space::{viewport_center_tile, visible_interest_rects};
+    use crate::tiles::grid::{world_to_tiles, CANONICAL_INDEX_FACTOR};
     use std::collections::HashMap;
 
     let viewport = state.bake_viewport();
@@ -328,22 +372,38 @@ fn text_candidates(state: &mut RenderState) -> super::resource_needs::TextCandid
     let priority = |id| {
         // The grid indexes painted extents at the canonical factor. Choose the
         // nearest covered bake tile, including for text spanning several tiles.
-        let tile = state.grid.tiles_of(id).and_then(|range| {
-            let world = super::resource_needs::range_world(range, CANONICAL_INDEX_FACTOR);
-            let range = world_to_tiles(&world, viewport.scale, viewport.dpr);
-            (!range.is_empty()).then(|| (
-                center.0.clamp(range.min_col, range.max_col),
-                center.1.clamp(range.min_row, range.max_row),
-            ))
-        }).unwrap_or(center);
-        (!screen.contains(tile), center.0.abs_diff(tile.0).max(center.1.abs_diff(tile.1)), tile)
+        let tile = state
+            .grid
+            .tiles_of(id)
+            .and_then(|range| {
+                let world = super::resource_needs::range_world(range, CANONICAL_INDEX_FACTOR);
+                let range = world_to_tiles(&world, viewport.scale, viewport.dpr);
+                (!range.is_empty()).then(|| {
+                    (
+                        center.0.clamp(range.min_col, range.max_col),
+                        center.1.clamp(range.min_row, range.max_row),
+                    )
+                })
+            })
+            .unwrap_or(center);
+        (
+            !screen.contains(tile),
+            center.0.abs_diff(tile.0).max(center.1.abs_diff(tile.1)),
+            tile,
+        )
     };
     let mut paragraphs = HashMap::new();
     let mut variants = HashMap::new();
     #[cfg(debug_assertions)]
-    diagnostics::record(|d| d.source_nodes_visited = d.source_nodes_visited.saturating_add(state.resource_needs.candidates.len() as u64));
+    diagnostics::record(|d| {
+        d.source_nodes_visited = d
+            .source_nodes_visited
+            .saturating_add(state.resource_needs.candidates.len() as u64)
+    });
     for &id in &state.resource_needs.candidates {
-        let Some(shape) = state.pool.get(id) else { continue };
+        let Some(shape) = state.pool.get(id) else {
+            continue;
+        };
         if shape.text.is_some() {
             paragraphs.insert(id, priority(id));
         }
@@ -365,15 +425,24 @@ fn text_candidates(state: &mut RenderState) -> super::resource_needs::TextCandid
         }
     }
     let visible = paragraphs.keys().copied().collect();
-    let mut ranked: Vec<_> = paragraphs.into_iter().map(|(id, rank)| (rank, id)).collect();
+    let mut ranked: Vec<_> = paragraphs
+        .into_iter()
+        .map(|(id, rank)| (rank, id))
+        .collect();
     ranked.sort_unstable();
     let ordered = ranked.into_iter().map(|(_, id)| id).collect();
     super::resource_needs::TextCandidates { visible, ordered }
 }
 
-pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_ms: impl Fn() -> f64) {
+pub(super) fn layout_text_nodes(
+    state: &mut RenderState,
+    deadline_ms: f64,
+    now_ms: impl Fn() -> f64,
+) {
     #[cfg(debug_assertions)]
-    let _function_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::TextPrepare);
+    let _function_scope = crate::diagnostics::functions::Scope::enter(
+        crate::diagnostics::functions::Function::TextPrepare,
+    );
     #[cfg(debug_assertions)]
     let _pass = PassGuard::begin(Pass::Base);
     // O(1) SHORT-CIRCUIT: no text nodes → nothing to lay out. Drop any lingering
@@ -385,7 +454,11 @@ pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_m
             #[cfg(debug_assertions)]
             let _retain_timer = PhaseTimer::start(Phase::Retain);
             #[cfg(debug_assertions)]
-            diagnostics::record(|d| d.cache_removed = d.cache_removed.saturating_add(state.text_layout.len() as u64));
+            diagnostics::record(|d| {
+                d.cache_removed = d
+                    .cache_removed
+                    .saturating_add(state.text_layout.len() as u64)
+            });
             state.invalidate_paint_commands();
             state.text_layout.clear();
         }
@@ -434,17 +507,28 @@ pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_m
             }
         }
     }
-    let outgoing: Vec<u32> = state.text_layout.keys()
-        .filter(|id| !visible.contains(id)).copied().collect();
+    let outgoing: Vec<u32> = state
+        .text_layout
+        .keys()
+        .filter(|id| !visible.contains(id))
+        .copied()
+        .collect();
     if !restored.is_empty() || !outgoing.is_empty() {
         state.invalidate_text_recordings(restored.into_iter().chain(outgoing.iter().copied()));
     }
     for id in outgoing {
         let cached = state.text_layout.remove(&id).expect("outgoing layout");
         if layout_is_current(&state.pool, &state.modifiers, id, &cached) {
-            if let Some(bytes) = state.pool.get(id).and_then(|shape| shape.text.as_ref())
-                .and_then(|text| crate::render::text::text_layout_working_bytes(
-                    text, cached.stroke_paragraphs.is_some()))
+            if let Some(bytes) = state
+                .pool
+                .get(id)
+                .and_then(|shape| shape.text.as_ref())
+                .and_then(|text| {
+                    crate::render::text::text_layout_working_bytes(
+                        text,
+                        cached.stroke_paragraphs.is_some(),
+                    )
+                })
             {
                 state.retained_text_layout.insert(id, cached, bytes);
             }
@@ -452,8 +536,13 @@ pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_m
     }
     state.deferred_text_ids.retain(|id| visible.contains(id));
     #[cfg(debug_assertions)]
-    diagnostics::record(|d| d.cache_removed = d.cache_removed.saturating_add(
-        previous_entries.saturating_sub(state.text_layout.len() + state.retained_text_layout.len()) as u64));
+    diagnostics::record(|d| {
+        d.cache_removed = d.cache_removed.saturating_add(
+            previous_entries
+                .saturating_sub(state.text_layout.len() + state.retained_text_layout.len())
+                as u64,
+        )
+    });
     #[cfg(debug_assertions)]
     drop(retain_timer);
 
@@ -505,19 +594,40 @@ pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_m
     // otherwise attribute its layouts to whichever frame ran last (see
     // `TextLayoutBatchResult::laid_out`).
     crate::metrics::bump_text_laid_out(result.laid_out);
-    let mut paint_budget = TextPreparationBudget { spent: result.laid_out, deadline_ms,
-        max_work: MAX_TEXT_LAYOUTS_PER_FRAME, min_progress: MIN_TEXT_LAYOUT_PROGRESS,
-        hard_extra_ms: MIN_PROGRESS_HARD_EXTRA_MS };
+    let mut paint_budget = TextPreparationBudget {
+        spent: result.laid_out,
+        deadline_ms,
+        max_work: MAX_TEXT_LAYOUTS_PER_FRAME,
+        min_progress: MIN_TEXT_LAYOUT_PROGRESS,
+        hard_extra_ms: MIN_PROGRESS_HARD_EXTRA_MS,
+    };
     publish_text_layout_batch(state, fresh, result);
-    let paints = refresh_text_node_paints(&state.pool, &state.fonts, &state.modifiers,
-        &super::providers::DecodedAssets(&state.assets), candidates, &mut state.text_layout,
-        &mut paint_budget, &now_ms);
+    let paints = refresh_text_node_paints(
+        &state.pool,
+        &state.fonts,
+        &state.modifiers,
+        &super::providers::DecodedAssets(&state.assets),
+        candidates,
+        &mut state.text_layout,
+        &mut paint_budget,
+        &now_ms,
+    );
     let prepared = paints.changed.len() as u32;
-    let fresh_paints = paints.changed.into_iter().filter_map(|id|
-        state.text_layout.remove(&id).map(|cached| (id, cached))).collect();
-    publish_text_layout_batch(state, fresh_paints, TextLayoutBatchResult {
-        consumed: candidates.len(), deferred: paints.deferred, overflowed: Vec::new(), laid_out: 0,
-    });
+    let fresh_paints = paints
+        .changed
+        .into_iter()
+        .filter_map(|id| state.text_layout.remove(&id).map(|cached| (id, cached)))
+        .collect();
+    publish_text_layout_batch(
+        state,
+        fresh_paints,
+        TextLayoutBatchResult {
+            consumed: candidates.len(),
+            deferred: paints.deferred,
+            overflowed: Vec::new(),
+            laid_out: 0,
+        },
+    );
     crate::metrics::bump_text_laid_out(prepared);
 }
 
@@ -568,13 +678,22 @@ pub(super) const MAX_STAGED_TEXT_LAYOUTS_PER_FRAME: u32 = 16;
 /// `MAX_STAGED_TEXT_LAYOUTS_PER_FRAME`, on frames rendered for other work: it never
 /// keeps the loop awake. Paint is prepared on reveal, as for any
 /// paragraph restored from the retained cache.
-pub(super) fn prelayout_staged_text(state: &mut RenderState, deadline_ms: f64, now_ms: impl Fn() -> f64) {
-    if state.staged_text.is_empty() || !state.deferred_text_ids.is_empty() || now_ms() >= deadline_ms {
+pub(super) fn prelayout_staged_text(
+    state: &mut RenderState,
+    deadline_ms: f64,
+    now_ms: impl Fn() -> f64,
+) {
+    if state.staged_text.is_empty()
+        || !state.deferred_text_ids.is_empty()
+        || now_ms() >= deadline_ms
+    {
         return;
     }
     let mut batch = Vec::new();
     while batch.len() < MAX_STAGED_TEXT_LAYOUTS_PER_FRAME as usize {
-        let Some(id) = state.staged_text.pop_front() else { break };
+        let Some(id) = state.staged_text.pop_front() else {
+            break;
+        };
         let owed = state.pool.get(id).is_some_and(|shape| shape.text.is_some())
             && !super::frame::shown_with_ancestors(&state.pool, id)
             && state.valid_cached_text(id).is_none();
@@ -606,9 +725,16 @@ pub(super) fn prelayout_staged_text(state: &mut RenderState, deadline_ms: f64, n
         state.staged_text.push_front(id);
     }
     for (id, cached) in fresh {
-        let bytes = state.pool.get(id).and_then(|shape| shape.text.as_ref()).and_then(|text| {
-            crate::render::text::text_layout_working_bytes(text, cached.stroke_paragraphs.is_some())
-        });
+        let bytes = state
+            .pool
+            .get(id)
+            .and_then(|shape| shape.text.as_ref())
+            .and_then(|text| {
+                crate::render::text::text_layout_working_bytes(
+                    text,
+                    cached.stroke_paragraphs.is_some(),
+                )
+            });
         if let Some(bytes) = bytes {
             state.retained_text_layout.insert(id, cached, bytes);
         }
@@ -635,12 +761,22 @@ pub(super) fn refresh_text_node_paints(
     let mut changed = Vec::new();
     let mut deferred = Vec::new();
     for &id in candidates {
-        let Some(shape) = pool.get(id) else { continue; };
-        let Some(text) = shape.text.as_ref() else { continue; };
-        let Some(cached) = layouts.get_mut(&id) else { continue; };
-        if !layout_is_current(pool, modifiers, id, cached) { continue; }
+        let Some(shape) = pool.get(id) else {
+            continue;
+        };
+        let Some(text) = shape.text.as_ref() else {
+            continue;
+        };
+        let Some(cached) = layouts.get_mut(&id) else {
+            continue;
+        };
+        if !layout_is_current(pool, modifiers, id, cached) {
+            continue;
+        }
         let eff = modifiers.effective_local(shape);
-        if !crate::render::text::text_paints_need_refresh(cached, images, eff.w, eff.h) { continue; }
+        if !crate::render::text::text_paints_need_refresh(cached, images, eff.w, eff.h) {
+            continue;
+        }
         if !budget.admit(now_ms()) {
             crate::render::text::release_text_paints(cached);
             deferred.push(id);
@@ -654,7 +790,11 @@ pub(super) fn refresh_text_node_paints(
 }
 
 /// Publish through the same invalidation path for frame preparation and local reads.
-fn publish_text_layout_batch(state: &mut RenderState, fresh: TextLayoutCache, result: TextLayoutBatchResult) {
+fn publish_text_layout_batch(
+    state: &mut RenderState,
+    fresh: TextLayoutCache,
+    result: TextLayoutBatchResult,
+) {
     if !fresh.is_empty() {
         // Previously drawn tiles may contain a placeholder or the old glyph paints.
         state.invalidate_zoom_preview();
@@ -672,17 +812,23 @@ fn publish_text_layout_batch(state: &mut RenderState, fresh: TextLayoutCache, re
     // the waiting frames — re-derive + dirty its range so the glyphs paint
     // (grid.update dirties even an unchanged range).
     for &id in fresh.keys() {
-        if state.deferred_text_ids.remove(&id) { reindex_overflow.push(id); }
+        if state.deferred_text_ids.remove(&id) {
+            reindex_overflow.push(id);
+        }
     }
     state.text_layout.extend(fresh);
     reindex_overflow.sort_unstable();
     reindex_overflow.dedup();
     // A prepared caption can change the painted bounds of every enclosing
     // instance, including nested uses whose source is parked off screen.
-    let owners = state.pool.revealed_variants(reindex_overflow.iter().copied());
+    let owners = state
+        .pool
+        .revealed_variants(reindex_overflow.iter().copied());
     if !owners.is_empty() {
         #[cfg(debug_assertions)]
-        diagnostics::record(|d| d.invalidated_owners = d.invalidated_owners.saturating_add(owners.len() as u64));
+        diagnostics::record(|d| {
+            d.invalidated_owners = d.invalidated_owners.saturating_add(owners.len() as u64)
+        });
         super::delta::invalidate_variants_and_repaint_instances(state, owners);
     }
     // Re-derive the grid range for any overflowing text NOW (layout is cached, so
@@ -694,7 +840,6 @@ fn publish_text_layout_batch(state: &mut RenderState, fresh: TextLayoutCache, re
         update_subtree_tiles(state, id);
     }
 }
-
 
 /// The node's vertical-align shift in node-local paint space — the SAME
 /// `text_vertical_offset` the paint walk positions the glyphs by and
@@ -709,7 +854,6 @@ fn text_v_offset(state: &RenderState, id: u32, cached: &CachedText) -> f32 {
     };
     text_vertical_offset(shape.text.as_ref(), shape.h, cached.total_height)
 }
-
 
 impl RenderState {
     /// Prepare only the requested paragraph dependency, regardless of viewport or
@@ -748,14 +892,18 @@ impl RenderState {
     /// not change local paragraph geometry. Invalid hot and retained entries
     /// are reclaimed independently, including removed or repurposed node ids.
     pub(super) fn evict_stale_text_layout(&mut self, id: u32) {
-        if self.text_layout.get(&id).is_some_and(|cached| {
-            !layout_is_current(&self.pool, &self.modifiers, id, cached)
-        }) {
+        if self
+            .text_layout
+            .get(&id)
+            .is_some_and(|cached| !layout_is_current(&self.pool, &self.modifiers, id, cached))
+        {
             self.text_layout.remove(&id);
         }
-        if self.retained_text_layout.get(id).is_some_and(|cached| {
-            !layout_is_current(&self.pool, &self.modifiers, id, cached)
-        }) {
+        if self
+            .retained_text_layout
+            .get(id)
+            .is_some_and(|cached| !layout_is_current(&self.pool, &self.modifiers, id, cached))
+        {
             self.retained_text_layout.take(id);
         }
     }
@@ -764,7 +912,9 @@ impl RenderState {
     /// including for offscreen text. Never expose an old paragraph with new
     /// source text or geometry. An invalid entry follows the existing miss API.
     pub(super) fn valid_cached_text(&self, id: u32) -> Option<&CachedText> {
-        self.text_layout.get(&id).or_else(|| self.retained_text_layout.get(id))
+        self.text_layout
+            .get(&id)
+            .or_else(|| self.retained_text_layout.get(id))
             .filter(|cached| layout_is_current(&self.pool, &self.modifiers, id, cached))
     }
 
@@ -821,7 +971,12 @@ impl RenderState {
     pub fn text_layout_snapshot(&self, id: u32) -> Vec<u8> {
         match (self.valid_cached_text(id), self.pool.get(id)) {
             (Some(cached), Some(shape)) => match shape.text.as_ref() {
-                Some(text) => serialize_layout_snapshot(cached, text, text_v_offset(self, id, cached), self.pool.text_readback_revision(id)),
+                Some(text) => serialize_layout_snapshot(
+                    cached,
+                    text,
+                    text_v_offset(self, id, cached),
+                    self.pool.text_readback_revision(id),
+                ),
                 None => Vec::new(),
             },
             _ => Vec::new(),
@@ -883,14 +1038,15 @@ impl RenderState {
     }
 }
 
-
 /// Fixtures for the budgeted-batch tests. `layout_text_batch` is CPU-only (pool +
 /// font store, no GPU / no `RenderState`), so its contract is exercised directly.
 #[cfg(test)]
 pub(super) mod testing {
-    use crate::scene::paint_data::{LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase, TextDecoration};
+    use crate::scene::paint_data::{
+        LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase, TextDecoration,
+    };
     use crate::scene::shape::{Kind, Shape};
-    use crate::scene::shapes_pool::{ROOT_PARENT, ShapesPool};
+    use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
     use crate::text::doc::{TextData, TextParagraph, TextSpan};
     use crate::text::fonts::FontStore;
 
@@ -904,7 +1060,12 @@ pub(super) mod testing {
             text: "Lay me out".to_string(),
             font_size: 24.0,
             font_weight: 400,
-            fills: vec![crate::scene::paint_data::Fill { visible: true, opacity: 1.0, blend_mode: crate::scene::paint_data::BlendMode::Normal, paint: crate::scene::paint_data::Paint::Solid { rgba: 0x000000FF } }],
+            fills: vec![crate::scene::paint_data::Fill {
+                visible: true,
+                opacity: 1.0,
+                blend_mode: crate::scene::paint_data::BlendMode::Normal,
+                paint: crate::scene::paint_data::Paint::Solid { rgba: 0x000000FF },
+            }],
             letter_spacing: 0.0,
             letter_spacing_unit: LetterSpacingUnit::default(),
             line_height: 0.0,
@@ -954,30 +1115,49 @@ pub(super) mod testing {
     }
 }
 
-
 #[cfg(test)]
 mod layout_batch_tests {
     use super::*;
 
     #[test]
     fn fresh_and_hot_complex_paints_obey_the_canonical_work_budget() {
-        use crate::scene::paint_data::{Fill, BlendMode, ImageRef, Paint};
-        use crate::render::images::{ImageProvider, EmptyImageProvider};
+        use crate::render::images::{EmptyImageProvider, ImageProvider};
+        use crate::scene::paint_data::{BlendMode, Fill, ImageRef, Paint};
         let (mut pool, fonts) = super::testing::five_text_nodes();
         let modifiers = Modifiers::new();
         for id in 1..=5 {
             let mut shape = pool.get(id).unwrap().clone();
             shape.text.as_mut().unwrap().paragraphs[0].spans[0].fills = vec![Fill {
-                visible: true, opacity: 1., blend_mode: BlendMode::Normal,
-                paint: Paint::Image { image: ImageRef { asset_id: 7, ..Default::default() } },
+                visible: true,
+                opacity: 1.,
+                blend_mode: BlendMode::Normal,
+                paint: Paint::Image {
+                    image: ImageRef {
+                        asset_id: 7,
+                        ..Default::default()
+                    },
+                },
             }];
             pool.upsert(shape);
         }
         let ids = [1, 2, 3, 4, 5];
         let mut fresh = TextLayoutCache::new();
-        let result = layout_text_batch_with_paints(&pool, &fonts, &EmptyImageProvider, &modifiers,
-            &TextLayoutCache::new(), TextLayoutBatch { candidates: &ids, destination: &mut fresh,
-                deadline_ms: f64::INFINITY, max_layouts: 2, min_progress: 1, hard_extra_ms: 0. }, || 0.);
+        let result = layout_text_batch_with_paints(
+            &pool,
+            &fonts,
+            &EmptyImageProvider,
+            &modifiers,
+            &TextLayoutCache::new(),
+            TextLayoutBatch {
+                candidates: &ids,
+                destination: &mut fresh,
+                deadline_ms: f64::INFINITY,
+                max_layouts: 2,
+                min_progress: 1,
+                hard_extra_ms: 0.,
+            },
+            || 0.,
+        );
         assert_eq!(result.laid_out, 2);
         assert_eq!(result.deferred.len(), 3);
         assert!(fresh.values().all(crate::render::text::text_paints_ready));
@@ -985,55 +1165,154 @@ mod layout_batch_tests {
             let shape = pool.get(id).unwrap();
             let text = shape.text.as_ref().unwrap();
             let mut cached = layout_text(&fonts, text, 200., 100., pool.text_version(id), None);
-            crate::render::text::prepare_text_paints(&fonts, text, &mut cached, &EmptyImageProvider, 200., 100.);
+            crate::render::text::prepare_text_paints(
+                &fonts,
+                text,
+                &mut cached,
+                &EmptyImageProvider,
+                200.,
+                100.,
+            );
             fresh.insert(id, cached);
         }
         struct Ready(skia_safe::Image);
         impl ImageProvider for Ready {
-            fn image(&self, _: u32) -> Option<(&skia_safe::Image, bool, (u32, u32))> { Some((&self.0, false, (1, 1))) }
+            fn image(&self, _: u32) -> Option<(&skia_safe::Image, bool, (u32, u32))> {
+                Some((&self.0, false, (1, 1)))
+            }
         }
         let mut surface = skia_safe::surfaces::raster_n32_premul((1, 1)).unwrap();
         surface.canvas().clear(skia_safe::Color::BLUE);
         let images = Ready(surface.image_snapshot());
-        let mut budget = TextPreparationBudget { spent: 0, deadline_ms: 0., max_work: 2, min_progress: 1, hard_extra_ms: 0. };
-        let paints = refresh_text_node_paints(&pool, &fonts, &modifiers, &images, &ids, &mut fresh, &mut budget, || 1.);
-        assert_eq!(paints.changed.len(), 1, "expired work still makes exactly one progress unit");
+        let mut budget = TextPreparationBudget {
+            spent: 0,
+            deadline_ms: 0.,
+            max_work: 2,
+            min_progress: 1,
+            hard_extra_ms: 0.,
+        };
+        let paints = refresh_text_node_paints(
+            &pool,
+            &fonts,
+            &modifiers,
+            &images,
+            &ids,
+            &mut fresh,
+            &mut budget,
+            || 1.,
+        );
+        assert_eq!(
+            paints.changed.len(),
+            1,
+            "expired work still makes exactly one progress unit"
+        );
         assert_eq!(paints.deferred.len(), 4);
-        assert_eq!(fresh.values().filter(|cached| crate::render::text::text_paints_ready(cached)).count(), 1);
+        assert_eq!(
+            fresh
+                .values()
+                .filter(|cached| crate::render::text::text_paints_ready(cached))
+                .count(),
+            1
+        );
         for expected_ready in [3, 5] {
-            let mut budget = TextPreparationBudget { spent: 0, deadline_ms: f64::INFINITY, max_work: 2, min_progress: 1, hard_extra_ms: 0. };
-            let paints = refresh_text_node_paints(&pool, &fonts, &modifiers, &images, &ids, &mut fresh, &mut budget, || 0.);
+            let mut budget = TextPreparationBudget {
+                spent: 0,
+                deadline_ms: f64::INFINITY,
+                max_work: 2,
+                min_progress: 1,
+                hard_extra_ms: 0.,
+            };
+            let paints = refresh_text_node_paints(
+                &pool,
+                &fonts,
+                &modifiers,
+                &images,
+                &ids,
+                &mut fresh,
+                &mut budget,
+                || 0.,
+            );
             assert_eq!(paints.changed.len(), 2);
-            assert_eq!(budget.spent, 2, "hot paint hits must not consume preparation budget");
-            assert_eq!(fresh.values().filter(|cached| crate::render::text::text_paints_ready(cached)).count(), expected_ready);
+            assert_eq!(
+                budget.spent, 2,
+                "hot paint hits must not consume preparation budget"
+            );
+            assert_eq!(
+                fresh
+                    .values()
+                    .filter(|cached| crate::render::text::text_paints_ready(cached))
+                    .count(),
+                expected_ready
+            );
         }
     }
 
     #[test]
     fn released_override_paints_never_reconstruct_from_a_newer_source_revision() {
-        use crate::render::text::{OccurrenceTextLayoutKey, OccurrenceTextSource};
         use crate::render::images::EmptyImageProvider;
-        use crate::scene::paint_data::{Fill, BlendMode, ImageRef, Paint};
+        use crate::render::text::{OccurrenceTextLayoutKey, OccurrenceTextSource};
+        use crate::scene::paint_data::{BlendMode, Fill, ImageRef, Paint};
         let (mut pool, fonts) = super::testing::five_text_nodes();
         let mut shape = pool.get(1).unwrap().clone();
         let text = shape.text.as_mut().unwrap();
-        text.paragraphs[0].spans[0].fills = vec![Fill { visible: true, opacity: 1., blend_mode: BlendMode::Normal,
-            paint: Paint::Image { image: ImageRef { asset_id: 7, ..Default::default() } } }];
+        text.paragraphs[0].spans[0].fills = vec![Fill {
+            visible: true,
+            opacity: 1.,
+            blend_mode: BlendMode::Normal,
+            paint: Paint::Image {
+                image: ImageRef {
+                    asset_id: 7,
+                    ..Default::default()
+                },
+            },
+        }];
         text.paragraphs.push(text.paragraphs[0].clone());
         pool.upsert(shape.clone());
-        let key = OccurrenceTextLayoutKey::new(pool.text_version(1), OccurrenceTextSource::Base { node: 1 }, 200., 100., None);
-        let cached = layout_text(&fonts, shape.text.as_ref().unwrap(), 200., 100., key.revision, None);
+        let key = OccurrenceTextLayoutKey::new(
+            pool.text_version(1),
+            OccurrenceTextSource::Base { node: 1 },
+            200.,
+            100.,
+            None,
+        );
+        let cached = layout_text(
+            &fonts,
+            shape.text.as_ref().unwrap(),
+            200.,
+            100.,
+            key.revision,
+            None,
+        );
         let mut layouts = super::super::OverrideTextLayoutCache::new();
         layouts.insert((1, key), cached);
         shape.text.as_mut().unwrap().paragraphs.pop();
         pool.upsert(shape);
-        let mut budget = TextPreparationBudget { spent: 0, deadline_ms: f64::INFINITY, max_work: 2, min_progress: 1, hard_extra_ms: 0. };
-        let refresh = super::super::text_overrides::refresh_effective_text_paints(&pool, &fonts,
-            &EmptyImageProvider, &mut layouts, &mut budget, || 0.);
+        let mut budget = TextPreparationBudget {
+            spent: 0,
+            deadline_ms: f64::INFINITY,
+            max_work: 2,
+            min_progress: 1,
+            hard_extra_ms: 0.,
+        };
+        let refresh = super::super::text_overrides::refresh_effective_text_paints(
+            &pool,
+            &fonts,
+            &EmptyImageProvider,
+            &mut layouts,
+            &mut budget,
+            || 0.,
+        );
         assert!(refresh.changed.is_empty());
         assert!(refresh.deferred.is_empty());
-        assert_eq!(budget.spent, 0, "a stale source is never admitted as paint work");
-        assert_eq!(layouts[&(1, key)].paragraphs.len(), 2, "existing discovery owns stale layout retirement");
+        assert_eq!(
+            budget.spent, 0,
+            "a stale source is never admitted as paint work"
+        );
+        assert_eq!(
+            layouts[&(1, key)].paragraphs.len(),
+            2,
+            "existing discovery owns stale layout retirement"
+        );
     }
 
     #[cfg(debug_assertions)]
@@ -1043,19 +1322,41 @@ mod layout_batch_tests {
         let (mut pool, fonts) = super::testing::five_text_nodes();
         let mut modifiers = Modifiers::new();
         let mut hot = TextLayoutCache::new();
-        layout_text_batch(&pool, &fonts, &modifiers, &TextLayoutCache::new(), TextLayoutBatch {
-            candidates: &[3], destination: &mut hot, deadline_ms: f64::INFINITY,
-            max_layouts: 1, min_progress: 1, hard_extra_ms: f64::INFINITY,
-        }, || 0.0);
+        layout_text_batch(
+            &pool,
+            &fonts,
+            &modifiers,
+            &TextLayoutCache::new(),
+            TextLayoutBatch {
+                candidates: &[3],
+                destination: &mut hot,
+                deadline_ms: f64::INFINITY,
+                max_layouts: 1,
+                min_progress: 1,
+                hard_extra_ms: f64::INFINITY,
+            },
+            || 0.0,
+        );
         diagnostics::set_enabled(true);
         diagnostics::reset();
         let mut out = TextLayoutCache::new();
         {
             let _pass = PassGuard::begin(Pass::Base);
-            layout_text_batch(&pool, &fonts, &modifiers, &hot, TextLayoutBatch {
-                candidates: &[1, 2, 3, 4], destination: &mut out, deadline_ms: f64::INFINITY,
-                max_layouts: 1, min_progress: 1, hard_extra_ms: f64::INFINITY,
-            }, || 0.0);
+            layout_text_batch(
+                &pool,
+                &fonts,
+                &modifiers,
+                &hot,
+                TextLayoutBatch {
+                    candidates: &[1, 2, 3, 4],
+                    destination: &mut out,
+                    deadline_ms: f64::INFINITY,
+                    max_layouts: 1,
+                    min_progress: 1,
+                    hard_extra_ms: f64::INFINITY,
+                },
+                || 0.0,
+            );
         }
         let sample = diagnostics::snapshot().base;
         assert_eq!(sample.candidates, 4);
@@ -1069,16 +1370,28 @@ mod layout_batch_tests {
         assert_eq!(out.len(), 1);
         hot.extend(out.drain());
         let mut changed = pool.get(3).expect("fixture node").clone();
-        changed.text.as_mut().expect("fixture text").paragraphs[0].spans[0].text = "Edited text".to_string();
+        changed.text.as_mut().expect("fixture text").paragraphs[0].spans[0].text =
+            "Edited text".to_string();
         pool.upsert(changed);
         modifiers.set_box(1, 0.0, 0.0, 50.0, 100.0, 0.0, 0.0, false);
         diagnostics::reset();
         {
             let _pass = PassGuard::begin(Pass::Base);
-            layout_text_batch(&pool, &fonts, &modifiers, &hot, TextLayoutBatch {
-                candidates: &[1, 3], destination: &mut out, deadline_ms: f64::INFINITY,
-                max_layouts: 2, min_progress: 1, hard_extra_ms: f64::INFINITY,
-            }, || 0.0);
+            layout_text_batch(
+                &pool,
+                &fonts,
+                &modifiers,
+                &hot,
+                TextLayoutBatch {
+                    candidates: &[1, 3],
+                    destination: &mut out,
+                    deadline_ms: f64::INFINITY,
+                    max_layouts: 2,
+                    min_progress: 1,
+                    hard_extra_ms: f64::INFINITY,
+                },
+                || 0.0,
+            );
         }
         let changed = diagnostics::snapshot().base;
         assert_eq!(changed.cache_miss_version, 1);
@@ -1087,11 +1400,25 @@ mod layout_batch_tests {
         assert_eq!(changed.layouts, 2);
         diagnostics::set_enabled(false);
         diagnostics::reset();
-        layout_text_batch(&pool, &fonts, &modifiers, &hot, TextLayoutBatch {
-            candidates: &[1, 2, 3, 4], destination: &mut out, deadline_ms: f64::INFINITY,
-            max_layouts: 1, min_progress: 1, hard_extra_ms: f64::INFINITY,
-        }, || 0.0);
-        assert_eq!(diagnostics::snapshot(), diagnostics::TextDiagnosticsSnapshot::default());
+        layout_text_batch(
+            &pool,
+            &fonts,
+            &modifiers,
+            &hot,
+            TextLayoutBatch {
+                candidates: &[1, 2, 3, 4],
+                destination: &mut out,
+                deadline_ms: f64::INFINITY,
+                max_layouts: 1,
+                min_progress: 1,
+                hard_extra_ms: f64::INFINITY,
+            },
+            || 0.0,
+        );
+        assert_eq!(
+            diagnostics::snapshot(),
+            diagnostics::TextDiagnosticsSnapshot::default()
+        );
     }
 
     /// Opt-in observer-cost probe: real warmed Inter layouts, no timing gate.
@@ -1106,22 +1433,48 @@ mod layout_batch_tests {
         let mut hot = TextLayoutCache::new();
         let mut out = TextLayoutCache::new();
         let ids = [1, 2, 3, 4, 5];
-        layout_text_batch(&pool, &fonts, &modifiers, &out, TextLayoutBatch {
-            candidates: &ids, destination: &mut hot, deadline_ms: f64::INFINITY,
-            max_layouts: 5, min_progress: 1, hard_extra_ms: f64::INFINITY,
-        }, || 0.0);
+        layout_text_batch(
+            &pool,
+            &fonts,
+            &modifiers,
+            &out,
+            TextLayoutBatch {
+                candidates: &ids,
+                destination: &mut hot,
+                deadline_ms: f64::INFINITY,
+                max_layouts: 5,
+                min_progress: 1,
+                hard_extra_ms: f64::INFINITY,
+            },
+            || 0.0,
+        );
         for round in 0..5 {
             // Alternate the order to expose drift instead of favoring one mode.
-            for enabled in if round % 2 == 0 { [false, true] } else { [true, false] } {
+            for enabled in if round % 2 == 0 {
+                [false, true]
+            } else {
+                [true, false]
+            } {
                 diagnostics::set_enabled(enabled);
                 diagnostics::reset();
                 let start = Instant::now();
                 for _ in 0..2000 {
                     let _pass = PassGuard::begin(Pass::Base);
-                    let result = layout_text_batch(&pool, &fonts, &modifiers, &hot, TextLayoutBatch {
-                        candidates: &ids, destination: &mut out, deadline_ms: f64::INFINITY,
-                        max_layouts: 5, min_progress: 1, hard_extra_ms: f64::INFINITY,
-                    }, || 0.0);
+                    let result = layout_text_batch(
+                        &pool,
+                        &fonts,
+                        &modifiers,
+                        &hot,
+                        TextLayoutBatch {
+                            candidates: &ids,
+                            destination: &mut out,
+                            deadline_ms: f64::INFINITY,
+                            max_layouts: 5,
+                            min_progress: 1,
+                            hard_extra_ms: f64::INFINITY,
+                        },
+                        || 0.0,
+                    );
                     assert_eq!(result.laid_out, 0);
                 }
                 let elapsed = start.elapsed().as_secs_f64() * 1000.0;
@@ -1161,7 +1514,11 @@ mod layout_batch_tests {
         );
         assert_eq!(first.consumed, 2);
         assert_eq!(out.len(), 2);
-        assert_eq!(first.deferred, vec![3, 4, 5], "the rest are reported, not dropped");
+        assert_eq!(
+            first.deferred,
+            vec![3, 4, 5],
+            "the rest are reported, not dropped"
+        );
 
         let rest = layout_text_batch(
             &pool,
@@ -1344,7 +1701,10 @@ mod layout_batch_tests {
             vec![2, 4],
             "only the COLD tail entries are deferred"
         );
-        assert_eq!(result.consumed, 1, "the resume point freezes at the first deferral");
+        assert_eq!(
+            result.consumed, 1,
+            "the resume point freezes at the first deferral"
+        );
     }
 
     /// Text whose glyphs escape their box is reported so the caller can re-derive

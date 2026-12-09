@@ -3,8 +3,8 @@
 
 use super::consts::{HAIRLINE_PX, HANDLE_PX, REMOTE_SELECTION_STROKE_PX};
 use super::project::{device_corners, stroke_corner_quad};
-use crate::render::Viewport;
 use crate::render::paints::rgba_color;
+use crate::render::Viewport;
 use crate::scene::chrome_state::ChromeRemoteSelection;
 use skia_safe::{Canvas, Color, Paint, PaintStyle, Rect};
 
@@ -74,8 +74,10 @@ pub fn selection_draw_plan(
             max_x = max_x.max(x);
             max_y = max_y.max(y);
         }
-        let on_screen =
-            max_x >= 0.0 && max_y >= 0.0 && min_x <= viewport.surface_w && min_y <= viewport.surface_h;
+        let on_screen = max_x >= 0.0
+            && max_y >= 0.0
+            && min_x <= viewport.surface_w
+            && min_y <= viewport.surface_h;
         if !on_screen {
             continue;
         }
@@ -137,7 +139,14 @@ mod selection_plan_tests {
     fn sel(x: f32, primary: bool) -> ChromeSelection {
         ChromeSelection {
             contour: Vec::new(),
-            bbox: ChromeBox { x, y: 10.0, w: 50.0, h: 50.0, rotation: 0.0, skew: 0.0 },
+            bbox: ChromeBox {
+                x,
+                y: 10.0,
+                w: 50.0,
+                h: 50.0,
+                rotation: 0.0,
+                skew: 0.0,
+            },
             uses_component_accent: false,
             is_primary: primary,
             show_handles: primary,
@@ -157,13 +166,17 @@ mod selection_plan_tests {
     #[test]
     fn secondary_outlines_cap_but_primary_always_draws() {
         // Primary LAST so the cap logic can't ride on ordering.
-        let mut selection: Vec<ChromeSelection> =
-            (0..300).map(|i| sel(10.0 + (i % 15) as f32, false)).collect();
+        let mut selection: Vec<ChromeSelection> = (0..300)
+            .map(|i| sel(10.0 + (i % 15) as f32, false))
+            .collect();
         selection.push(sel(20.0, true));
         let plan = selection_draw_plan(&selection, &vp(), 128);
         // 128 secondary + the primary.
         assert_eq!(plan.len(), 129);
-        assert!(plan.contains(&300), "a primary, handle-bearing box always draws");
+        assert!(
+            plan.contains(&300),
+            "a primary, handle-bearing box always draws"
+        );
         // Stable first-N subset: the first 128 secondaries, in order.
         assert_eq!(&plan[..128], &(0..128).collect::<Vec<_>>()[..]);
     }

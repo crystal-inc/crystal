@@ -185,7 +185,9 @@ pub(super) fn export_bounds(
             continue;
         };
         let Some(shape) = pool.get(nid) else { continue };
-        let Some(parent) = pool.parent_world_affine(nid, modifiers) else { continue };
+        let Some(parent) = pool.parent_world_affine(nid, modifiers) else {
+            continue;
+        };
         let eff = modifiers.effective_local(shape);
         let world = parent.concat(&local_affine(&eff));
         let local_body = if matches!(shape.kind, Kind::Text) {
@@ -207,9 +209,8 @@ pub(super) fn export_bounds(
         let body = super::paint_bounds::world_paint_bounds(&world, local_body, reach);
         // The occurrence and its natural-sized variant have distinct boxes.
         // Project each before union so a rotated overflow only grows the sides it reaches.
-        let variant = variant.map(|rect| {
-            world.map_rect_aabb_ltrb(rect.left, rect.top, rect.right, rect.bottom)
-        });
+        let variant = variant
+            .map(|rect| world.map_rect_aabb_ltrb(rect.left, rect.top, rect.right, rect.bottom));
         for aabb in std::iter::once(body).chain(variant) {
             if aabb.w > 0.0 && aabb.h > 0.0 {
                 union = Some(match union {
@@ -310,7 +311,9 @@ pub(super) fn selection_export_bounds(
     let mut union: Option<(f32, f32, f32, f32)> = None;
     for &id in ids {
         let mut parents = crate::scene::shapes_pool::parent_chain(pool, pool.get(id)?.parent);
-        if parents.any(|shape| selected.contains(&shape.id)) || parents.cyclic { return None; }
+        if parents.any(|shape| selected.contains(&shape.id)) || parents.cyclic {
+            return None;
+        }
         let (x, y, w, h) = export_bounds(pool, modifiers, text_layout, id, contents_only)?;
         if ![x, y, w, h].into_iter().all(f32::is_finite) || w <= 0.0 || h <= 0.0 {
             return None;
@@ -372,7 +375,9 @@ pub(super) fn parent_world_matrix(
     modifiers: &Modifiers,
     id: u32,
 ) -> Matrix {
-    let Some(shape) = pool.get(id) else { return Matrix::default() };
+    let Some(shape) = pool.get(id) else {
+        return Matrix::default();
+    };
     let chain: Vec<_> = crate::scene::shapes_pool::parent_chain(pool, shape.parent).collect();
     let mut world = Matrix::default();
     for ancestor in chain.into_iter().rev() {
@@ -417,9 +422,9 @@ pub use request::{ExportRequestId, NodeExportRequest, SelectionExportRequest};
 mod tests;
 
 #[cfg(all(test, feature = "metal", target_os = "macos"))]
-mod resource_admission_tests_metal;
-#[cfg(all(test, feature = "metal", target_os = "macos"))]
 mod image_footprint_tests_metal;
+#[cfg(all(test, feature = "metal", target_os = "macos"))]
+mod resource_admission_tests_metal;
 /// Offscreen-export regressions that need a real GPU context (gated on the native
 /// Metal build). Two independent bugs are covered:
 ///   * text scrolled off-screen exported BLANK-of-text (the frame text cache

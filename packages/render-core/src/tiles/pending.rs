@@ -299,7 +299,10 @@ impl PendingTiles {
     /// All visible priorities precede prefetch, including after a batch pop.
     pub(crate) fn has_visible_work(&self) -> bool {
         self.ordered.front().is_some_and(|entry| {
-            matches!(entry.priority, TilePriority::VisibleCached | TilePriority::VisibleUncached)
+            matches!(
+                entry.priority,
+                TilePriority::VisibleCached | TilePriority::VisibleUncached
+            )
         })
     }
 

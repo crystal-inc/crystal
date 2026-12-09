@@ -229,12 +229,29 @@ fn card_depth() -> u32 {
 /// One card at `(x, y)` in `parent`: its content nested `card_depth()` frames
 /// deep, then a shadowed panel, an image of `asset` and the text. Returns the
 /// nodes written.
-fn card(buf: &mut Vec<u8>, id: &mut u32, mut parent: u32, mut x: f32, mut y: f32, asset: u32) -> u32 {
+fn card(
+    buf: &mut Vec<u8>,
+    id: &mut u32,
+    mut parent: u32,
+    mut x: f32,
+    mut y: f32,
+    asset: u32,
+) -> u32 {
     let mut count = 0;
     for _ in 0..card_depth() {
         upsert(
             buf,
-            &core(*id, parent, KIND_FRAME, x, y, CARD_W, CARD_H, 0, shown("card")),
+            &core(
+                *id,
+                parent,
+                KIND_FRAME,
+                x,
+                y,
+                CARD_W,
+                CARD_H,
+                0,
+                shown("card"),
+            ),
             &[],
         );
         parent = *id;
@@ -394,7 +411,17 @@ fn scene() -> Vec<u8> {
         // places its component sets.
         upsert(
             &mut buf,
-            &core(VARIANT, 0, KIND_FRAME, 1600., 0., CARD_W, CARD_H, 0, CORE_FLAG_VISIBLE),
+            &core(
+                VARIANT,
+                0,
+                KIND_FRAME,
+                1600.,
+                0.,
+                CARD_W,
+                CARD_H,
+                0,
+                CORE_FLAG_VISIBLE,
+            ),
             &[],
         );
         let mut variant_id = VARIANT + 1;

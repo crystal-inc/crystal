@@ -39,7 +39,11 @@ pub(crate) fn draw_strokes(canvas: &Canvas, batches: &[StrokeBatch]) {
             // the batch's coverage semantics at every width (as on Metal).
             let mut outline = skia_safe::PathBuilder::new();
             if skia_safe::path_utils::fill_path_with_paint(
-                &batch.path, &batch.paint, &mut outline, None, None,
+                &batch.path,
+                &batch.paint,
+                &mut outline,
+                None,
+                None,
             ) {
                 let mut fill = batch.paint.clone();
                 fill.set_style(PaintStyle::Fill);

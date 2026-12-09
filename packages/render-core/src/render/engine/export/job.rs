@@ -154,7 +154,6 @@ pub(crate) enum ExportFramingPlan {
     },
 }
 
-
 /// One in-flight offscreen export. The top block is captured at start and never
 /// changes for the job's life; the rest is the continuation.
 ///

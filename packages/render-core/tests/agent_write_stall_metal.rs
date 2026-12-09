@@ -44,7 +44,10 @@ const CARD_W: f32 = 220.;
 const CARD_H: f32 = 160.;
 const GAP: f32 = 24.;
 fn stream_frames() -> u32 {
-    std::env::var("AGENT_STREAM").ok().and_then(|v| v.parse().ok()).unwrap_or(30)
+    std::env::var("AGENT_STREAM")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(30)
 }
 
 struct InstantClock(Instant);
@@ -136,7 +139,16 @@ fn card(buf: &mut Vec<u8>, i: u32, slot: u32, rgba: u32) -> u32 {
     frame.extend(shadow());
     upsert(
         buf,
-        &core(id, ROOT, KIND_FRAME, x, y, CARD_W, CARD_H, SECTION_BIT_FILLS | SECTION_BIT_EFFECTS),
+        &core(
+            id,
+            ROOT,
+            KIND_FRAME,
+            x,
+            y,
+            CARD_W,
+            CARD_H,
+            SECTION_BIT_FILLS | SECTION_BIT_EFFECTS,
+        ),
         &frame,
     );
     let blurred = i % 50 == 0 && i < seed_cards() && std::env::var("AGENT_BLUR").is_ok();
@@ -148,17 +160,44 @@ fn card(buf: &mut Vec<u8>, i: u32, slot: u32, rgba: u32) -> u32 {
     }
     upsert(
         buf,
-        &core(id + 1, id, KIND_RECT, 12., 12., CARD_W - 24., 70., body_mask),
+        &core(
+            id + 1,
+            id,
+            KIND_RECT,
+            12.,
+            12.,
+            CARD_W - 24.,
+            70.,
+            body_mask,
+        ),
         &body,
     );
     upsert(
         buf,
-        &core(id + 2, id, KIND_TEXT, 12., 92., CARD_W - 24., 24., SECTION_BIT_TEXT),
+        &core(
+            id + 2,
+            id,
+            KIND_TEXT,
+            12.,
+            92.,
+            CARD_W - 24.,
+            24.,
+            SECTION_BIT_TEXT,
+        ),
         &text_fixture::solid_text_section("Quarterly harbour report", 1, 16., 0x202024ff, 1),
     );
     upsert(
         buf,
-        &core(id + 3, id, KIND_TEXT, 12., 118., CARD_W - 24., 36., SECTION_BIT_TEXT),
+        &core(
+            id + 3,
+            id,
+            KIND_TEXT,
+            12.,
+            118.,
+            CARD_W - 24.,
+            36.,
+            SECTION_BIT_TEXT,
+        ),
         &text_fixture::solid_text_section(
             "Tide tables, ferry times and a short walk to every trailhead.",
             1,
@@ -174,18 +213,33 @@ fn edit(buf: &mut Vec<u8>, i: u32, rgba: u32) -> u32 {
     let id = 10 + 4 * i;
     upsert(
         buf,
-        &core(id + 1, id, KIND_RECT, 12., 12., CARD_W - 24., 70., SECTION_BIT_FILLS),
+        &core(
+            id + 1,
+            id,
+            KIND_RECT,
+            12.,
+            12.,
+            CARD_W - 24.,
+            70.,
+            SECTION_BIT_FILLS,
+        ),
         &fills(rgba),
     );
     1
 }
 
 fn seed_cards() -> u32 {
-    std::env::var("AGENT_SEED").ok().and_then(|v| v.parse().ok()).unwrap_or(1200)
+    std::env::var("AGENT_SEED")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1200)
 }
 
 fn camera_scale() -> f32 {
-    std::env::var("AGENT_SCALE").ok().and_then(|v| v.parse().ok()).unwrap_or(1.)
+    std::env::var("AGENT_SCALE")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1.)
 }
 
 fn seed() -> Vec<u8> {
@@ -194,7 +248,16 @@ fn seed() -> Vec<u8> {
     let page_h = 40. + (seed_cards * 2 / COLS + 2) as f32 * (CARD_H + GAP);
     upsert(
         &mut body,
-        &core(ROOT, 0, KIND_FRAME, 0., 0., 40. + COLS as f32 * (CARD_W + GAP), page_h, SECTION_BIT_FILLS),
+        &core(
+            ROOT,
+            0,
+            KIND_FRAME,
+            0.,
+            0.,
+            40. + COLS as f32 * (CARD_W + GAP),
+            page_h,
+            SECTION_BIT_FILLS,
+        ),
         &fills(0xf4f4f6ff),
     );
     let mut count = 1;
@@ -214,7 +277,12 @@ fn make_state() -> Option<RenderState> {
         )
     };
     let mut ctx = gpu::direct_contexts::make_metal(&backend, &gpu::ContextOptions::new())?;
-    let info = ImageInfo::new((SURFACE_W, SURFACE_H), ColorType::BGRA8888, AlphaType::Premul, None);
+    let info = ImageInfo::new(
+        (SURFACE_W, SURFACE_H),
+        ColorType::BGRA8888,
+        AlphaType::Premul,
+        None,
+    );
     let surface = gpu::surfaces::render_target(
         &mut ctx,
         Budgeted::Yes,
@@ -234,7 +302,14 @@ fn make_state() -> Option<RenderState> {
     };
     let mut state = RenderState::new(ctx, surface, vp);
     render_core::testing::configure_test_background(&mut state);
-    state.register_font(1, 1, include_bytes!("../src/text/text_fonts/Inter-Regular.ttf"), 400, 0, 0);
+    state.register_font(
+        1,
+        1,
+        include_bytes!("../src/text/text_fonts/Inter-Regular.ttf"),
+        400,
+        0,
+        0,
+    );
     Some(state)
 }
 
@@ -245,7 +320,9 @@ fn ms(us: u32) -> f64 {
 fn percentile(v: &[f64], p: f64) -> f64 {
     let mut s = v.to_vec();
     s.sort_by(f64::total_cmp);
-    s.get(((s.len() as f64 - 1.) * p).round() as usize).copied().unwrap_or(0.)
+    s.get(((s.len() as f64 - 1.) * p).round() as usize)
+        .copied()
+        .unwrap_or(0.)
 }
 
 #[test]
@@ -256,7 +333,10 @@ fn agent_stream_while_panning_frame_costs() {
         return;
     };
     let clock = InstantClock(Instant::now());
-    let batch: u32 = std::env::var("AGENT_BATCH").ok().and_then(|v| v.parse().ok()).unwrap_or(200);
+    let batch: u32 = std::env::var("AGENT_BATCH")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(200);
     let editing = std::env::var("AGENT_MODE").is_ok_and(|m| m == "edit");
     // Stack every new card over the cards already on screen.
     let stacking = std::env::var("AGENT_MODE").is_ok_and(|m| m == "stack");
@@ -283,18 +363,32 @@ fn agent_stream_while_panning_frame_costs() {
                 count += if editing {
                     // Rewrite cards that are on screen around the camera.
                     let i = (frame * 7 + k) % (COLS * 8);
-                    edit(&mut body, i + (frame / 4) * COLS, 0x6a8dff00 | (frame * 3 + k) & 0xff)
+                    edit(
+                        &mut body,
+                        i + (frame / 4) * COLS,
+                        0x6a8dff00 | (frame * 3 + k) & 0xff,
+                    )
                 } else {
                     // New cards continue the page below the seeded ones,
                     // where the camera is looking.
                     next += 1;
-                    let slot = if stacking { (frame / 4) * COLS + k % (COLS * 8) } else { next };
+                    let slot = if stacking {
+                        (frame / 4) * COLS + k % (COLS * 8)
+                    } else {
+                        next
+                    };
                     card(&mut body, next, slot, 0xff8d6aff)
                 };
             }
             let t = Instant::now();
             assert_eq!(state.apply_deltas(&delta(count, body, false)), 0);
-            rows.push((frame, true, t.elapsed().as_secs_f64() * 1000., 0., frame_metrics()));
+            rows.push((
+                frame,
+                true,
+                t.elapsed().as_secs_f64() * 1000.,
+                0.,
+                frame_metrics(),
+            ));
         }
         // A steady pan downward, one refresh at a time.
         let ty = if stacking || editing { 0. } else { camera_top } - (frame as f32) * 6.;
@@ -341,7 +435,11 @@ fn agent_stream_while_panning_frame_costs() {
         }
     }
     for streaming in [true, false] {
-        let v: Vec<f64> = totals.iter().filter(|r| r.0 == streaming).map(|r| r.1).collect();
+        let v: Vec<f64> = totals
+            .iter()
+            .filter(|r| r.0 == streaming)
+            .map(|r| r.1)
+            .collect();
         eprintln!(
             "batch={batch} edit={editing} phase={} frames={} max={:.1} p95={:.1} mean={:.1} over20={}",
             if streaming { "stream" } else { "settle" },
@@ -353,7 +451,10 @@ fn agent_stream_while_panning_frame_costs() {
         );
     }
     let sum = |f: fn(&render_core::metrics::FrameMetrics) -> u32| {
-        rows.iter().filter(|r| r.1).map(|r| ms(f(&r.4))).sum::<f64>()
+        rows.iter()
+            .filter(|r| r.1)
+            .map(|r| ms(f(&r.4)))
+            .sum::<f64>()
     };
     eprintln!(
         "stream sums: apply={:.0} render={:.0} reindex={:.0} text={:.0} tile={:.0} compose={:.0} house={:.0}",

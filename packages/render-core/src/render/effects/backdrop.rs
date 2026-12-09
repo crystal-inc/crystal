@@ -107,7 +107,8 @@ mod tests {
     use crate::scene::shape::Kind;
 
     fn background_blur(radius: f32) -> Effect {
-        Effect { program: None,
+        Effect {
+            program: None,
             kind: EffectKind::BackgroundBlur,
             blend_mode: BlendMode::Normal,
             visible: true,
@@ -132,7 +133,8 @@ mod tests {
             None,
             "no effect → None"
         );
-        s.effects = vec![Effect { program: None,
+        s.effects = vec![Effect {
+            program: None,
             kind: EffectKind::Blur,
             blend_mode: BlendMode::Normal,
             visible: true,
@@ -154,7 +156,8 @@ mod tests {
             Some(12.0),
             "widest VISIBLE backgroundBlur wins; hidden ignored",
         );
-        s.effects = vec![Effect { program: None,
+        s.effects = vec![Effect {
+            program: None,
             kind: EffectKind::DropShadow,
             blend_mode: BlendMode::Normal,
             visible: true,

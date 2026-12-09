@@ -125,7 +125,10 @@ fn radii_budget_reduces_two_greedy_neighbours_to_their_shares_of_the_edge() {
         [10.0, 20.0, 30.0, 40.0]
     );
     // Negative radii floor to 0.
-    assert_eq!(budgeted_corner_radii(100.0, 100.0, [-5.0, 0.0, 10.0, 0.0])[0], 0.0);
+    assert_eq!(
+        budgeted_corner_radii(100.0, 100.0, [-5.0, 0.0, 10.0, 0.0])[0],
+        0.0
+    );
 }
 
 #[test]

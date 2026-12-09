@@ -117,6 +117,23 @@ const EXPORTS_WITHOUT_MSG_TWIN: &[&str] = &[
     "measure_text_layout_outlines_len",
     "text_layout_payload_outlines",
     "text_layout_payload_outlines_len",
+    // Image preparation handed to a web worker (`raster_prep::remote`). The
+    // native preparation pool runs on its own threads inside the render core,
+    // so the host never ferries a job, an answer or a source between modules.
+    "raster_prep_enable_remote",
+    "raster_prep_job_words",
+    "raster_prep_take_jobs",
+    "raster_prep_jobs_len",
+    "raster_prep_take_retired",
+    "raster_prep_retired_len",
+    "raster_prep_complete",
+    "raster_prep_answer_buffer",
+    "raster_prep_service_put",
+    "raster_prep_service_has",
+    "raster_prep_service_forget",
+    "raster_prep_service_run",
+    "raster_prep_result_len",
+    "raster_prep_result_release",
 ];
 
 /// Every top-level variant identifier of `pub(crate) enum Msg { … }` in
@@ -255,6 +272,11 @@ fn every_wasm_export_has_a_msg_twin_or_is_allow_listed() {
         }
         if variant == "SetMemoryExperimentBudget" || variant == "ReadMemoryExperimentEvidence" {
             continue; // feature-gated native experiment controls; no production wasm API
+        }
+        if variant == "SetMemoryPressure" {
+            // The macOS memory-pressure source reaches the native render
+            // thread; a browser reports no system memory pressure to a page.
+            continue;
         }
         if variant == "WaitUntilFull" {
             // Native-only explicit-drive control: the wasm host renders inside

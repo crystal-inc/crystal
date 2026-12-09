@@ -107,6 +107,15 @@ pub const SNAPSHOT_VARIANT_MAX_CAP_FRACTION: f32 = 0.0625;
 /// pool is pinned to 64 MiB regardless of the fraction.
 pub const IPAD_TILE_POOL_BYTES: usize = 64 * 1024 * 1024;
 
+/// The share of the device's recommended working set one canvas may claim
+/// (`VramBudget::for_device`). On Apple silicon the GPU draws from the same
+/// memory as everything else, so a canvas takes a quarter of what the system
+/// says the GPU can use without slowing down, and leaves the rest.
+pub const DEVICE_WORKING_SET_FRACTION: f64 = 0.25;
+
+/// The most a device-derived budget claims, however much the device has.
+pub const MAX_DEVICE_VRAM_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+
 /// The VRAM budget for one `RenderState`: the absolute byte ceiling plus the
 /// derived Skia-limit + tile-pool sub-budget. Constructed per target; the
 /// absolute `cap_bytes` is the number the budget GATE asserts `resource_bytes`
@@ -127,6 +136,23 @@ pub struct VramBudget {
 }
 
 impl VramBudget {
+    /// The desktop budget sized to a device whose recommended GPU working set
+    /// is `working_set_bytes`: `DEVICE_WORKING_SET_FRACTION` of it, never below
+    /// the fixed desktop budget nor above `MAX_DEVICE_VRAM_BYTES`. Only the cap
+    /// grows; the tile pool keeps its own ceiling (`TILE_POOL_BYTES`), so the
+    /// room goes to image textures and instance snapshots.
+    pub fn for_device(working_set_bytes: u64) -> Self {
+        let share = (working_set_bytes as f64 * DEVICE_WORKING_SET_FRACTION) as u64;
+        let cap = share.clamp(DESKTOP_VRAM_BYTES as u64, MAX_DEVICE_VRAM_BYTES);
+        Self::with_cap_bytes(usize::try_from(cap).unwrap_or(usize::MAX))
+    }
+
+    /// This budget while the system is short of memory: no more than the fixed
+    /// desktop budget.
+    pub fn under_memory_pressure(&self) -> Self {
+        self.with_runtime_cap(self.cap_bytes.min(DESKTOP_VRAM_BYTES))
+    }
+
     /// The desktop budget (512 MiB cap, desktop tile-pool sizing).
     pub const fn desktop() -> Self {
         Self {
@@ -238,6 +264,36 @@ impl Default for VramBudget {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_device_budget_is_a_quarter_of_its_working_set_within_bounds() {
+        const GIB: u64 = 1024 * 1024 * 1024;
+        for (working_set, cap) in [
+            (GIB, DESKTOP_VRAM_BYTES),
+            (12 * GIB, 3 * GIB as usize),
+            (64 * GIB, MAX_DEVICE_VRAM_BYTES as usize),
+            (0, DESKTOP_VRAM_BYTES),
+        ] {
+            let budget = VramBudget::for_device(working_set);
+            assert_eq!(budget.cap_bytes(), cap, "working set {working_set}");
+            assert_eq!(
+                budget.tile_pool_bytes(),
+                TILE_POOL_BYTES,
+                "tiles keep their ceiling"
+            );
+            assert_eq!(
+                budget.under_memory_pressure().cap_bytes(),
+                DESKTOP_VRAM_BYTES,
+                "under pressure a device budget falls back to the fixed one"
+            );
+        }
+        let small = VramBudget::with_cap_bytes(64 * 1024 * 1024);
+        assert_eq!(
+            small.under_memory_pressure(),
+            small,
+            "pressure never raises a budget"
+        );
+    }
 
     #[test]
     fn desktop_cap_is_512_mib() {

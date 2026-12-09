@@ -18,13 +18,21 @@ impl ImageProvider for DecodedAssets<'_> {
     fn image(&self, asset_id: u32) -> Option<(&Image, bool, (u32, u32))> {
         self.0.get(&asset_id).and_then(|e| {
             let img = e.gpu_texture.as_ref()?;
-            let native = e.cpu_source.as_ref()?;
-            Some((
-                img,
-                e.mipmapped,
-                (native.width() as u32, native.height() as u32),
-            ))
+            Some((img, e.mipmapped, e.native()?))
         })
+    }
+
+    fn detail(&self, asset_id: u32) -> Option<crate::render::images::ImageDetail<'_>> {
+        let detail = self.0.get(&asset_id)?.detail.as_ref()?;
+        Some(crate::render::images::ImageDetail {
+            image: &detail.image,
+            region: detail.region,
+            texels_per_source_px: detail.texels_per_source_px,
+        })
+    }
+
+    fn want_detail(&self, asset_id: u32, want: crate::render::images::DetailWant) {
+        self.0.want_detail(asset_id, want);
     }
 }
 
@@ -353,6 +361,9 @@ mod tests {
             AssetEntry {
                 registration: Arc::new(AssetRegistration::rgba(vec![0; 4], 1, 1)),
                 cpu_source: Some(cpu),
+                native_px: (400, 300),
+                cpu_levels: Vec::new(),
+                detail: None,
                 gpu_texture: Some(gpu),
                 mipmapped: true,
                 upload_px: (40, 30),

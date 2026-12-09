@@ -350,7 +350,11 @@ mod tests {
         );
         assert_eq!(result, FrameType::Partial);
         assert_eq!(painted, vec![(0, 0), (1, 0)]);
-        assert_eq!(pending.next(), Some((2, 0)), "the refused tile was not taken");
+        assert_eq!(
+            pending.next(),
+            Some((2, 0)),
+            "the refused tile was not taken"
+        );
     }
 
     #[test]

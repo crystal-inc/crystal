@@ -322,7 +322,13 @@ fn write_cells(w: &mut Writer, first: u32, clipped: bool) {
     let mut n = p.node(KIND_RECT, inset);
     n.radius = 16.;
     n.fills = Some(fills(&[solid(0xffffffff)]));
-    n.strokes = Some(stroke(STROKE_POSITION_INSIDE, STROKE_CAP_BUTT, 1., &[], solid(0x00000022)));
+    n.strokes = Some(stroke(
+        STROKE_POSITION_INSIDE,
+        STROKE_CAP_BUTT,
+        1.,
+        &[],
+        solid(0x00000022),
+    ));
     n.effects = Some(effect(EFFECT_DROP_SHADOW, 0x00000040, (0., 12.), 32., 0.));
     w.add(n);
     // A large square card (its snapshot spans several tiles once zoomed in)
@@ -399,7 +405,13 @@ fn write_cells(w: &mut Writer, first: u32, clipped: bool) {
     ));
     w.add(n);
     let mut n = p.node(KIND_ELLIPSE, (160., 50., 110., 160.));
-    n.strokes = Some(stroke(STROKE_POSITION_CENTER, STROKE_CAP_BUTT, 2., &[], solid(0x222222ff)));
+    n.strokes = Some(stroke(
+        STROKE_POSITION_CENTER,
+        STROKE_CAP_BUTT,
+        2.,
+        &[],
+        solid(0x222222ff),
+    ));
     w.add(n);
 
     // Group compositing: a translucent clipping frame with a blended child.
@@ -501,7 +513,12 @@ pub fn steps(view_w: f32, view_h: f32) -> Vec<WarmupView> {
 
 fn centred(index: u32, scale: f32, settle: bool, view_w: f32, view_h: f32) -> WarmupView {
     let (x, y) = cell(index);
-    look_at((x + CELL / 2., y + CELL / 2.), scale, settle, (view_w, view_h))
+    look_at(
+        (x + CELL / 2., y + CELL / 2.),
+        scale,
+        settle,
+        (view_w, view_h),
+    )
 }
 
 fn look_at(centre: (f32, f32), scale: f32, settle: bool, view: (f32, f32)) -> WarmupView {
@@ -578,6 +595,9 @@ mod tests {
             .iter()
             .all(|v| v.scale == 1. && v.settle && !v.fast));
         assert!(views.iter().any(|v| v.fast), "fast mode is warmed too");
-        assert!(views.iter().any(|v| !v.settle), "a zoom sweep composes stale tiles");
+        assert!(
+            views.iter().any(|v| !v.settle),
+            "a zoom sweep composes stale tiles"
+        );
     }
 }

@@ -28,7 +28,10 @@ impl TranslatedSubtrees {
     /// The moved ids for the live `pool` and `modifiers`. Callers must pass
     /// the render state's own pool and modifiers: the key is their revisions.
     pub(super) fn get(&mut self, pool: &ShapesPool, modifiers: &Modifiers) -> Arc<HashSet<u32>> {
-        let key = (pool.child_membership_revision(), modifiers.membership_revision());
+        let key = (
+            pool.child_membership_revision(),
+            modifiers.membership_revision(),
+        );
         if self.key != Some(key) {
             self.ids = Arc::new(walk(pool, modifiers));
             self.key = Some(key);

@@ -346,8 +346,7 @@ mod tests {
         assert_eq!(snapshot.dropped_samples, 3);
         assert_eq!(snapshot.sampled_frames, 0);
         assert_eq!(
-            snapshot.state,
-            GPU_TIMING_WARMING_UP,
+            snapshot.state, GPU_TIMING_WARMING_UP,
             "drops alone never promote the channel to a measurement",
         );
     }

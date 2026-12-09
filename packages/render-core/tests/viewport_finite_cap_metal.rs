@@ -82,7 +82,16 @@ fn offscreen(ctx: &mut gpu::DirectContext, w: i32, h: i32) -> Option<Surface> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn core_bytes(id: u32, parent: u32, kind: u8, x: f32, y: f32, w: f32, h: f32, mask: u16) -> Vec<u8> {
+fn core_bytes(
+    id: u32,
+    parent: u32,
+    kind: u8,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    mask: u16,
+) -> Vec<u8> {
     let mut core = vec![0u8; UPSERT_CORE_SIZE];
     core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
     core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&parent.to_le_bytes());
@@ -156,8 +165,7 @@ fn assert_returns_within_after_setup<Setup, Action, State>(
     setup_timeout: Duration,
     timeout: Duration,
     what: &str,
-)
-where
+) where
     Setup: FnOnce() -> State + panic::UnwindSafe + Send + 'static,
     Action: FnOnce(State) + Send + 'static,
     State: 'static,
@@ -244,16 +252,28 @@ const BASELINE: ViewportArgs = (0.0, 0.0, 1.0, 256.0, 256.0, 1.0);
 /// gets a chance to run.
 fn corrupt_cases() -> Vec<(&'static str, ViewportArgs)> {
     vec![
-        ("w = +inf (surface-driven)", (0.0, 0.0, 1.0, f32::INFINITY, 256.0, 1.0)),
-        ("h = +inf (surface-driven)", (0.0, 0.0, 1.0, 256.0, f32::INFINITY, 1.0)),
-        ("x = +inf (pan-driven)", (f32::INFINITY, 30.0, 1.0, 256.0, 256.0, 1.0)),
+        (
+            "w = +inf (surface-driven)",
+            (0.0, 0.0, 1.0, f32::INFINITY, 256.0, 1.0),
+        ),
+        (
+            "h = +inf (surface-driven)",
+            (0.0, 0.0, 1.0, 256.0, f32::INFINITY, 1.0),
+        ),
+        (
+            "x = +inf (pan-driven)",
+            (f32::INFINITY, 30.0, 1.0, 256.0, 256.0, 1.0),
+        ),
         // Absurd-but-FINITE surface size, sane everything else — does NOT trip
         // `is_finite()`, and (unlike a pan/scale-driven corruption, where the
         // SAME shift moves both `min_x`/`max_x` together) inflates only the
         // `max` side, so `MAX_SANE_SCALE` alone would not catch it either.
         // Needs its OWN `MAX_SANE_SURFACE_PX` gate (see `input.rs`'s doc
         // comment on that constant).
-        ("w = 1e30 (surface-driven, absurd-but-finite)", (0.0, 0.0, 1.0, 1.0e30, 256.0, 1.0)),
+        (
+            "w = 1e30 (surface-driven, absurd-but-finite)",
+            (0.0, 0.0, 1.0, 1.0e30, 256.0, 1.0),
+        ),
         (
             "scale = +inf, nonzero pan (audit's named vector)",
             (50.0, 30.0, f32::INFINITY, 256.0, 256.0, 1.0),
@@ -262,20 +282,38 @@ fn corrupt_cases() -> Vec<(&'static str, ViewportArgs)> {
             "scale = -inf, nonzero pan",
             (50.0, 30.0, f32::NEG_INFINITY, 256.0, 256.0, 1.0),
         ),
-        ("scale = NaN, nonzero pan", (50.0, 30.0, f32::NAN, 256.0, 256.0, 1.0)),
-        ("scale = 1e30, nonzero pan", (50.0, 30.0, 1.0e30, 256.0, 256.0, 1.0)),
+        (
+            "scale = NaN, nonzero pan",
+            (50.0, 30.0, f32::NAN, 256.0, 256.0, 1.0),
+        ),
+        (
+            "scale = 1e30, nonzero pan",
+            (50.0, 30.0, 1.0e30, 256.0, 256.0, 1.0),
+        ),
         // `x` alone at an absurd-but-finite magnitude, with a SANE scale — the
         // `MAX_SANE_SCALE` gate in `set_viewport` does NOT catch this (scale is
         // fine), so this case exercises `visible_interest_rects`'s saturating
         // arithmetic as the sole remaining defense.
-        ("x = 1e30, sane scale (pan-only, defense-in-depth)", (1.0e30, 30.0, 1.0, 256.0, 256.0, 1.0)),
+        (
+            "x = 1e30, sane scale (pan-only, defense-in-depth)",
+            (1.0e30, 30.0, 1.0, 256.0, 256.0, 1.0),
+        ),
         // `dpr` multiplies into `factor = scale · dpr` exactly like `scale`, so a
         // huge FINITE dpr reaches the same tile-space casts a huge scale would —
         // needs its own `MAX_SANE_DPR` gate (review tightening of P0 #15).
-        ("dpr = 1e30 (absurd-but-finite)", (50.0, 30.0, 1.0, 256.0, 256.0, 1.0e30)),
+        (
+            "dpr = 1e30 (absurd-but-finite)",
+            (50.0, 30.0, 1.0, 256.0, 256.0, 1.0e30),
+        ),
         ("dpr = NaN", (50.0, 30.0, 1.0, 256.0, 256.0, f32::NAN)),
-        ("dpr = -2 (non-positive)", (50.0, 30.0, 1.0, 256.0, 256.0, -2.0)),
-        ("dpr = 0 (non-positive)", (50.0, 30.0, 1.0, 256.0, 256.0, 0.0)),
+        (
+            "dpr = -2 (non-positive)",
+            (50.0, 30.0, 1.0, 256.0, 256.0, -2.0),
+        ),
+        (
+            "dpr = 0 (non-positive)",
+            (50.0, 30.0, 1.0, 256.0, 256.0, 0.0),
+        ),
     ]
 }
 
@@ -315,17 +353,24 @@ fn corrupt_viewport_does_not_hang_and_leaves_the_state_usable() {
                 // Baseline: a normal frame paints the red rect.
                 let (x, y, scale, w, h, dpr) = BASELINE;
                 state.set_viewport(x, y, scale, w, h, dpr);
-                let clock = InstantClock { start: Instant::now() };
+                let clock = InstantClock {
+                    start: Instant::now(),
+                };
                 state.render(1000.0, &clock);
                 let baseline = state.screen_pixel(80, 80);
-                assert!(is_red(baseline), "baseline frame must paint red, got {baseline:?}");
+                assert!(
+                    is_red(baseline),
+                    "baseline frame must paint red, got {baseline:?}"
+                );
 
                 // Corrupt: the audit's exact scenario — `set_viewport` with a
                 // non-finite/absurd field, then a frame. Pre-fix, this is the hang
                 // site (or an OOB / saturated-cast panic for some inputs).
                 let (x, y, scale, w, h, dpr) = corrupt;
                 state.set_viewport(x, y, scale, w, h, dpr);
-                let clock = InstantClock { start: Instant::now() };
+                let clock = InstantClock {
+                    start: Instant::now(),
+                };
                 state.render(1000.0, &clock);
 
                 // Recovery: a subsequent GOOD `set_viewport` must still work — the
@@ -333,7 +378,9 @@ fn corrupt_viewport_does_not_hang_and_leaves_the_state_usable() {
                 // viewport), not partially applied.
                 let (x, y, scale, w, h, dpr) = BASELINE;
                 state.set_viewport(x, y, scale, w, h, dpr);
-                let clock = InstantClock { start: Instant::now() };
+                let clock = InstantClock {
+                    start: Instant::now(),
+                };
                 state.render(1000.0, &clock);
                 let recovered = state.screen_pixel(80, 80);
                 assert!(

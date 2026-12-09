@@ -28,6 +28,16 @@ pub(super) fn tile_shader(
     )
 }
 
+/// The LOCAL size of one tile: the source's native pixel size × the
+/// sanitized `tile_scale`.
+pub(super) fn tile_period(native_size: (u32, u32), tile_scale: Option<f32>) -> (f32, f32) {
+    let scale = match tile_scale {
+        Some(s) if s.is_finite() && s > 0.0 => s,
+        _ => 1.0,
+    };
+    (native_size.0 as f32 * scale, native_size.1 as f32 * scale)
+}
+
 fn tile_axis_scale(native: f32, resident: f32, tile_scale: Option<f32>) -> f32 {
     let authored = match tile_scale {
         Some(s) if s.is_finite() && s > 0.0 => s,

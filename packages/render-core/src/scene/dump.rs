@@ -14,7 +14,8 @@
 //   * `kind` is the lowercase string; enum bytes dump as their wire values.
 
 use crate::delta::generated_layout_v2::{
-    PAINT_ANGULAR, PAINT_DIAMOND, PAINT_IMAGE, PAINT_LINEAR, PAINT_PROGRAM, PAINT_RADIAL, PAINT_SOLID,
+    PAINT_ANGULAR, PAINT_DIAMOND, PAINT_IMAGE, PAINT_LINEAR, PAINT_PROGRAM, PAINT_RADIAL,
+    PAINT_SOLID,
 };
 
 use super::paint_data::{
@@ -421,7 +422,9 @@ fn write_span(out: &mut String, span: &TextSpan) {
     out.push_str(&span.font_weight.to_string());
     out.push_str(",\"fills\":[");
     for (index, fill) in span.fills.iter().enumerate() {
-        if index > 0 { out.push(','); }
+        if index > 0 {
+            out.push(',');
+        }
         write_fill(out, fill);
     }
     out.push(']');
@@ -466,11 +469,14 @@ fn write_paragraph(out: &mut String, p: &TextParagraph) {
     // Omitted zero preserves canonical dumps of pre-strategy fixtures.
     if !matches!(p.wrap_strategy, crate::text::doc::TextWrapStrategy::Wrap) {
         out.push_str(",\"wrap_strategy\":");
-        push_u32(out, match p.wrap_strategy {
-            crate::text::doc::TextWrapStrategy::Balance => 1,
-            crate::text::doc::TextWrapStrategy::Pretty => 2,
-            crate::text::doc::TextWrapStrategy::Wrap => 0,
-        });
+        push_u32(
+            out,
+            match p.wrap_strategy {
+                crate::text::doc::TextWrapStrategy::Balance => 1,
+                crate::text::doc::TextWrapStrategy::Pretty => 2,
+                crate::text::doc::TextWrapStrategy::Wrap => 0,
+            },
+        );
     }
     out.push_str(",\"spans\":[");
     for (i, span) in p.spans.iter().enumerate() {
@@ -744,7 +750,7 @@ mod tests {
     #[test]
     fn v2_dump_emits_sections_and_null_optionals() {
         use crate::scene::paint_data::{
-            EndpointKind, BlendMode, Fill, GradientStop, Paint, PointsData,
+            BlendMode, EndpointKind, Fill, GradientStop, Paint, PointsData,
         };
         let mut pool = ShapesPool::new();
         let mut s = shape(1, 0, Kind::Line);

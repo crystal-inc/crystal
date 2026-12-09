@@ -512,12 +512,23 @@ fn replacing_a_program_effect_releases_only_its_content_before_the_next_frame() 
         rect(2, (180.0, 80.0, 50.0, 50.0), RED).with_effect(FLOOD),
     ]);
     assert!(state.program_effect_bake_density(1).is_some());
-    assert_eq!(state.apply_deltas(&delta(false, &[rect(1, bounds, BLUE).with_shadow(3.0, 4.0)])), 0);
+    assert_eq!(
+        state.apply_deltas(&delta(
+            false,
+            &[rect(1, bounds, BLUE).with_shadow(3.0, 4.0)]
+        )),
+        0
+    );
     assert_eq!(state.program_effect_bake_density(1), None);
     assert!(state.program_effect_bake_density(2).is_some());
     settle(&mut state, &clock);
     assert_rgb_near(pixel(&mut state, 100, 100), [0, 0, 255], 2, "edited node");
-    assert_rgb_near(pixel(&mut state, 200, 100), [0, 255, 0], 2, "unchanged effect");
+    assert_rgb_near(
+        pixel(&mut state, 200, 100),
+        [0, 255, 0],
+        2,
+        "unchanged effect",
+    );
 }
 
 #[test]
@@ -1377,10 +1388,16 @@ fn live_effect_population_follows_camera_edits_and_definition_replacement() {
     let (mut state, clock) = scene(&[rect(1, bounds, RED).with_effect(CLOCK)]);
     frame_at(&mut state, &clock);
     assert_eq!(frame_metrics().program_live_visible, 1);
-    assert_eq!(state.register_program(&definition(CLOCK, 1, IDENTITY_SRC, 0.)), REGISTER_PROGRAM_OK);
+    assert_eq!(
+        state.register_program(&definition(CLOCK, 1, IDENTITY_SRC, 0.)),
+        REGISTER_PROGRAM_OK
+    );
     frame_at(&mut state, &clock);
     assert_eq!(frame_metrics().program_live_visible, 0);
-    assert_eq!(state.register_program(&definition(CLOCK, 1, CLOCK_SRC, 0.)), REGISTER_PROGRAM_OK);
+    assert_eq!(
+        state.register_program(&definition(CLOCK, 1, CLOCK_SRC, 0.)),
+        REGISTER_PROGRAM_OK
+    );
     let offscreen = rect(2, (5000., 100., 96., 96.), BLUE).with_effect(CLOCK);
     assert_eq!(state.apply_deltas(&delta(true, &[offscreen])), 0);
     frame_at(&mut state, &clock);
@@ -1400,9 +1417,12 @@ fn set_reveals(state: &mut RenderState, reveals: &[(u32, f32, f32)]) {
         CHROME_SCENE_REVEAL_RECORD_SIZE,
     };
     let mut chrome = vec![0; CHROME_HEADER_SIZE + reveals.len() * CHROME_SCENE_REVEAL_RECORD_SIZE];
-    chrome[CHROME_HEADER_OFFSET_SCENEREVEALCOUNT..][..2].copy_from_slice(&(reveals.len() as u16).to_le_bytes());
+    chrome[CHROME_HEADER_OFFSET_SCENEREVEALCOUNT..][..2]
+        .copy_from_slice(&(reveals.len() as u16).to_le_bytes());
     for (record, &(id, clip, opacity)) in chrome[CHROME_HEADER_SIZE..]
-        .chunks_exact_mut(CHROME_SCENE_REVEAL_RECORD_SIZE).zip(reveals) {
+        .chunks_exact_mut(CHROME_SCENE_REVEAL_RECORD_SIZE)
+        .zip(reveals)
+    {
         record[CHROME_SCENE_REVEAL_OFFSET_ID..][..4].copy_from_slice(&id.to_le_bytes());
         record[CHROME_SCENE_REVEAL_OFFSET_CLIP..][..4].copy_from_slice(&clip.to_le_bytes());
         record[CHROME_SCENE_REVEAL_OFFSET_OPACITY..][..4].copy_from_slice(&opacity.to_le_bytes());
@@ -1414,7 +1434,11 @@ fn set_reveals(state: &mut RenderState, reveals: &[(u32, f32, f32)]) {
 /// the ordinary painter, even after the canonical content has been baked.
 #[test]
 fn revealed_program_content_and_output_match_an_identity_effect() {
-    let root = Node { kind: KIND_FRAME, clip_content: true, ..rect(1, (100., 100., 100., 80.), BLUE) };
+    let root = Node {
+        kind: KIND_FRAME,
+        clip_content: true,
+        ..rect(1, (100., 100., 100., 80.), BLUE)
+    };
     let child = rect(2, (10., 20., 30., 30.), RED).child_of(1);
     let (mut plain, clock) = scene(&[root.clone(), child.clone()]);
     let (mut filtered, _) = scene(&[root.with_effect(IDENTITY), child]);
@@ -1424,8 +1448,11 @@ fn revealed_program_content_and_output_match_an_identity_effect() {
             frame_at(state, &clock);
         }
         for (x, y) in [(108, 108), (125, 135), (125, 145), (150, 170)] {
-            assert_eq!(pixel(&mut filtered, x, y), pixel(&mut plain, x, y),
-                "identity program changed reveal id={id} clip={clip} opacity={opacity} at {x},{y}");
+            assert_eq!(
+                pixel(&mut filtered, x, y),
+                pixel(&mut plain, x, y),
+                "identity program changed reveal id={id} clip={clip} opacity={opacity} at {x},{y}"
+            );
         }
     }
     for state in [&mut plain, &mut filtered] {
@@ -1468,7 +1495,10 @@ fn reveal_of_an_offscreen_child_reaches_pixels_sampled_by_a_visible_shader() {
         rect(2, (2100., 20., 60., 40.), RED).child_of(1),
     ]);
     let source = "half4 main(float2 p) { return content.eval(p + float2(1800, 0)); }";
-    assert_eq!(state.register_program(&definition(SHIFT, 1, source, 0.)), REGISTER_PROGRAM_OK);
+    assert_eq!(
+        state.register_program(&definition(SHIFT, 1, source, 0.)),
+        REGISTER_PROGRAM_OK
+    );
     settle(&mut state, &clock);
     assert_eq!(pixel(&mut state, 320, 40), [255, 0, 0, 255]);
     set_reveals(&mut state, &[(2, 1., 0.)]);

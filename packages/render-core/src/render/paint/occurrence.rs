@@ -1,10 +1,11 @@
 use std::collections::HashMap;
 
 use crate::delta::generated_layout_v2::{
-    INSTANCE_OVERRIDE_CORE_FLAG_CLIP_CONTENT, INSTANCE_OVERRIDE_CORE_FLAG_X, INSTANCE_OVERRIDE_CORE_FLAG_Y, SECTION_BIT_EFFECTS, SECTION_BIT_POINTS,
-    INSTANCE_OVERRIDE_CORE_FLAG_HEIGHT, INSTANCE_OVERRIDE_CORE_FLAG_INSTANCE_VARIANT,
-    INSTANCE_OVERRIDE_CORE_FLAG_VISIBLE, INSTANCE_OVERRIDE_CORE_FLAG_WIDTH,
-    SECTION_BIT_COMPONENT_PROPS, SECTION_BIT_FILLS, SECTION_BIT_IMAGE, SECTION_BIT_STROKES,
+    INSTANCE_OVERRIDE_CORE_FLAG_CLIP_CONTENT, INSTANCE_OVERRIDE_CORE_FLAG_HEIGHT,
+    INSTANCE_OVERRIDE_CORE_FLAG_INSTANCE_VARIANT, INSTANCE_OVERRIDE_CORE_FLAG_VISIBLE,
+    INSTANCE_OVERRIDE_CORE_FLAG_WIDTH, INSTANCE_OVERRIDE_CORE_FLAG_X,
+    INSTANCE_OVERRIDE_CORE_FLAG_Y, SECTION_BIT_COMPONENT_PROPS, SECTION_BIT_EFFECTS,
+    SECTION_BIT_FILLS, SECTION_BIT_IMAGE, SECTION_BIT_POINTS, SECTION_BIT_STROKES,
     SECTION_BIT_TEXT,
 };
 use crate::scene::resource_accounting::{PayloadMeasureCursor, PayloadMeasureStep};
@@ -130,7 +131,11 @@ impl EffectiveOccurrenceResources {
         }
     }
 
-    pub(crate) fn paint_reach<'a>(&self, pool: &'a dyn ShapeSource, shape: &'a Shape) -> Option<crate::render::effects::PaintReach<'a>> {
+    pub(crate) fn paint_reach<'a>(
+        &self,
+        pool: &'a dyn ShapeSource,
+        shape: &'a Shape,
+    ) -> Option<crate::render::effects::PaintReach<'a>> {
         let effects = match self.effects {
             ResourceFieldLocator::Shape(id) => &pool.get(id)?.effects,
             locator => &Self::record(pool, locator)?.effects,
@@ -139,7 +144,12 @@ impl EffectiveOccurrenceResources {
             ResourceFieldLocator::Shape(id) => pool.get(id)?.points.as_ref(),
             locator => Self::record(pool, locator)?.points.as_ref(),
         };
-        Some(crate::render::effects::PaintReach { kind: &shape.kind, strokes: self.strokes(pool)?, effects, points })
+        Some(crate::render::effects::PaintReach {
+            kind: &shape.kind,
+            strokes: self.strokes(pool)?,
+            effects,
+            points,
+        })
     }
 
     pub(crate) fn text<'a>(
@@ -607,10 +617,16 @@ impl OccurrenceResolver {
                 let body = scope.inherited_body.is_some_and(|(parent, owner, root)| {
                     cursor.id == root && self.records.contains_key(&(parent, owner))
                 });
-                let appearance = scope.appearance.is_some_and(|(root, _, _)| cursor.id == root);
-                let references = source.component_prop_refs.is_some_and(|refs| refs.iter().any(Option::is_some))
+                let appearance = scope
+                    .appearance
+                    .is_some_and(|(root, _, _)| cursor.id == root);
+                let references = source
+                    .component_prop_refs
+                    .is_some_and(|refs| refs.iter().any(Option::is_some))
                     && !indexed_values(pool, scope.values).is_empty();
-                if !body && !appearance && !references
+                if !body
+                    && !appearance
+                    && !references
                     && !self.records.contains_key(&(scope.scope, cursor.id))
                 {
                     self.spend(1)?;

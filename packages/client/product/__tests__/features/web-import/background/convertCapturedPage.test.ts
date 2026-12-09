@@ -3,12 +3,16 @@ import {
   StandardRPCJsonSerializer,
   StandardRPCSerializer,
 } from '@orpc/client/standard';
-import type { CaptureResult } from '@repo/api-contracts';
+import type { CaptureResult, WebImportLayerTree } from '@repo/api-contracts';
 import type { SourceImportIR } from '@repo/engine/import';
 import { textFragmentToPmJson } from '@repo/engine/nodes';
-import { setIdGenerator } from '@repo/shared';
+import { bytesToBase64, decodeDataUrl, setIdGenerator } from '@repo/shared';
 import { convertWebLayersToSourceIR } from '@repo/workspace/web-import';
-import { sampleTree } from '@repo/workspace/web-import/testing';
+import {
+  SAMPLE_ASSET_DATA_URL,
+  sampleTree,
+} from '@repo/workspace/web-import/testing';
+import { HEIC_BYTES } from '@test/shared/images/_imageBytes';
 import { resolveAvailableFontFamily } from '@/features/editor/core/fonts/resolveFontFamily';
 import { convertCapturedPageInBackground } from '@/features/web-import/background/convertCapturedPageInBackground';
 import { BACKGROUND_TASKS } from '@/shared/background/backgroundTaskRegistry';
@@ -162,5 +166,43 @@ describe('converting a captured page in the background', () => {
     );
     runner.dispose();
     expect(outcome).toEqual({ ok: false, problem: 'layer-tree' });
+  });
+
+  it('keeps a document image as it is and leaves out one no decoder there reads, by its asset id', async () => {
+    const heic = `data:image/heic;base64,${bytesToBase64(HEIC_BYTES)}`;
+    const root = sampleTree.root;
+    if (root.kind !== 'frame') throw new Error('expected a frame root');
+    const tree: WebImportLayerTree = {
+      ...sampleTree,
+      assets: [...sampleTree.assets, { id: 'asset-heic', dataUrl: heic }],
+      root: {
+        ...root,
+        children: [
+          ...root.children,
+          {
+            kind: 'image',
+            name: 'Phone photo',
+            rect: { x: 220, y: 80, width: 100, height: 100 },
+            opacity: 1,
+            fills: [],
+            cornerRadius: 0,
+            assetId: 'asset-heic',
+          },
+        ],
+      },
+    };
+    const runner = fakeWorkerRunner();
+    const outcome = await convertCapturedPageInBackground(
+      { source: { kind: 'capture', capture: { layerTree: tree, warnings: [] } } },
+      { slices: SLICES, runner },
+    );
+    runner.dispose();
+    if (!outcome.ok) throw new Error('expected a conversion');
+    const png = decodeDataUrl(SAMPLE_ASSET_DATA_URL);
+    if (!png.ok) throw new Error('expected the sample PNG');
+    expect([...outcome.ir.assets.values()]).toEqual([png.bytes]);
+    const photo = outcome.ir.pages[0]!.nodes.find((node) => node.name === 'Phone photo');
+    expect(photo).toBeDefined();
+    expect(outcome.ir.pages[0]!.imageNodeAssets.has(photo!.id)).toBe(false);
   });
 });

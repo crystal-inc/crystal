@@ -43,9 +43,7 @@ impl Drop for DetachedState {
 /// functions; those calls must observe an unavailable renderer instead of
 /// panicking on a second mutable borrow. The guard restores the state on every
 /// normal or unwinding exit.
-pub(super) fn with_state_detached<R>(
-    write: impl FnOnce(Option<&mut RenderState>) -> R,
-) -> R {
+pub(super) fn with_state_detached<R>(write: impl FnOnce(Option<&mut RenderState>) -> R) -> R {
     let state = STATE.with(|slot| slot.borrow_mut().take());
     let mut detached = DetachedState { state };
     write(detached.state.as_mut())
@@ -85,7 +83,8 @@ fn build_state(width: i32, height: i32) -> i32 {
     let Some(interface) = interface else {
         return 1;
     };
-    let Some(mut ctx) = gpu::direct_contexts::make_gl(interface, None) else {
+    let options = render_core::render::images::canvas_context_options();
+    let Some(mut ctx) = gpu::direct_contexts::make_gl(interface, Some(&options)) else {
         return 2;
     };
     let Some(screen) = wrap_screen(&mut ctx, width, height) else {

@@ -216,7 +216,10 @@ impl PresentClock {
     /// Camera projections share this display, but own no scene prediction.
     pub(crate) fn observe_display(&mut self, presented: f64) -> bool {
         if !presented.is_finite()
-            || self.shown.back().is_some_and(|last| presented <= *last + 0.5)
+            || self
+                .shown
+                .back()
+                .is_some_and(|last| presented <= *last + 0.5)
         {
             return false;
         }

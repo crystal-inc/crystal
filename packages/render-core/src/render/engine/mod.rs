@@ -62,17 +62,22 @@ use tile_space::zoom_step;
 
 mod assets;
 mod compose;
+mod compose_reserve;
 mod delta;
 mod fonts;
+mod frame_admission;
 mod input;
 mod paint_bounds;
 mod providers;
 mod raster;
-mod raster_prep;
-mod compose_reserve;
-mod frame_admission;
-use frame_admission::FrameAdmission;
+pub mod raster_prep;
 use compose_reserve::ComposeReserve;
+use frame_admission::FrameAdmission;
+#[cfg(all(test, target_os = "macos", feature = "metal"))]
+mod animation_follow_tests_metal;
+mod moving_paint_regions;
+mod program_effects;
+mod region_scratch;
 mod resource_budget;
 mod resource_needs;
 mod resource_occurrence;
@@ -80,25 +85,20 @@ mod resource_text;
 pub(super) mod resource_walk;
 mod retained_text;
 mod retained_tiles;
-mod program_effects;
+#[cfg(all(test, feature = "metal"))]
+mod reveal_tests_metal;
 mod snapshot_variants;
+#[cfg(all(test, feature = "metal"))]
+mod text_delta_layout_tests_metal;
 mod text_nodes;
 mod text_overrides;
-#[cfg(all(test, target_os = "macos", feature = "metal"))]
-mod animation_follow_tests_metal;
 #[cfg(all(test, feature = "metal"))]
 mod text_read_tests_metal;
 #[cfg(all(test, feature = "metal"))]
-mod text_delta_layout_tests_metal;
-#[cfg(all(test, feature = "metal"))]
 mod tile_delta_projection_tests_metal;
-#[cfg(all(test, feature = "metal"))]
-mod reveal_tests_metal;
 mod tile_space;
 mod tiles;
 mod translation_membership;
-mod moving_paint_regions;
-mod region_scratch;
 /// The per-tile bleed budget, re-exported for the effect policy matrix that
 /// checks every effect kind's answer to it alongside its other decisions.
 /// Test-only: production callers reach it through `compose` itself.
@@ -107,16 +107,18 @@ pub(crate) use compose::tile_bleed_bucket;
 mod evict;
 pub(crate) mod export;
 mod frame;
+mod image_detail;
+mod image_hold;
 mod live_drawers;
 mod metrics;
-pub mod resources;
-mod staleness;
 #[cfg(test)]
 mod region_scratch_tests;
+pub mod resources;
 mod reveal_hold;
 mod scene_presentation;
 mod scene_reveal;
 mod settle;
+mod staleness;
 #[cfg(all(target_os = "macos", feature = "metal"))]
 mod zoom_preview;
 
@@ -152,8 +154,9 @@ pub const MAX_SNAPSHOT_BAKES_PER_FRAME: u32 = 12;
 /// frames (stale-blit fills meanwhile) instead of one flush spike.
 pub const MAX_TILE_BAKES_PER_FRAME: usize = 48;
 pub use export::{
-    ExportOutcome, ExportRequestId, ExportStatus, NodeExportRequest, RasterExportArtifact, RasterExportStatus,
-    RegionExportFormat, RegionExportRequest, SelectionExportRequest, MAX_SELECTION_EXPORT_ROOTS,
+    ExportOutcome, ExportRequestId, ExportStatus, NodeExportRequest, RasterExportArtifact,
+    RasterExportStatus, RegionExportFormat, RegionExportRequest, SelectionExportRequest,
+    MAX_SELECTION_EXPORT_ROOTS,
 };
 pub use metrics::{pack_frame_metrics, FRAME_METRICS_BYTES};
 pub use text_nodes::MAX_TEXT_LAYOUTS_PER_FRAME;
@@ -166,23 +169,29 @@ pub use text_nodes::MAX_TEXT_LAYOUTS_PER_FRAME;
 /// so they blit instead of re-blurring; until then this bounds the stutter.)
 pub const MAX_SAVE_LAYERS_PER_FRAME: u32 = 32;
 
-/// LEVER 3 (8e.2 timeslice): the maximum number of image GPU-texture (re)uploads
-/// ONE `render()` may perform across BOTH the pre-paint upload pass and the
-/// post-paint deferred-decode upgrade combined. The profiler caught a 2.5s frame
-/// where an aggressive pan over a heavy-image scene forced the whole working set
-/// to re-upload in ONE frame (eviction had dropped them). Capping the per-frame
-/// upload work spreads a pathological batch over several frames (the deferred
-/// uploads keep painting their stale/placeholder texture until they land) — the
-/// SAME timeslice model the snapshot bakes + tile paint use.
-/// Tuned generously: with Lever 1 (footprint downscale) each upload is now a
-/// small texture, so even a full visible-set refresh fits a couple of frames at
-/// 8, while a steady pan re-uploads ~0 (the size is stepped, so nothing changes).
-// Lowered 8 → 3: the cost that blocks a frame is the GPU FLUSH draining the
-// uploaded textures, not the CPU enqueue. The profiler caught 8-upload frames
-// flushing ~40ms; 3 keeps the per-frame upload flush bounded (~one budget), and
-// the rest spread over the next frames (decode re-derives every call, so it's
-// resumable). Images appear in a couple more waves — never a freeze.
-pub const MAX_IMAGE_UPLOADS_PER_FRAME: u32 = 3;
+/// What image GPU-texture (re)uploads ONE `render()`
+/// may perform across BOTH the pre-paint upload pass and the post-paint
+/// deferred-decode upgrade combined. What an upload costs a frame is the GPU
+/// flush draining the copied bytes, so the budget is in bytes: a frame's first
+/// upload always lands, then more while their bytes fit. A texture is the size
+/// its image draws, so after a zoom settles a screen of small thumbnails
+/// refreshes in a frame or two, while a few large ones spread over frames. The
+/// deferred ones keep painting their stale or placeholder texture until they
+/// land.
+pub const MAX_IMAGE_UPLOAD_BYTES_PER_FRAME: u64 = 8 * 1024 * 1024;
+
+/// A cap on the COUNT of uploads in one frame, for the fixed cost of each
+/// upload however small its texture.
+pub const MAX_IMAGE_UPLOADS_PER_FRAME: u32 = 32;
+
+/// Whether this frame may start an upload of `bytes`, given what it uploaded
+/// already (`metrics::frame_metrics`).
+pub(super) fn image_upload_fits(bytes: f64) -> bool {
+    let done = crate::metrics::frame_metrics();
+    done.image_uploads == 0
+        || (done.image_uploads < MAX_IMAGE_UPLOADS_PER_FRAME
+            && done.image_upload_bytes as f64 + bytes <= MAX_IMAGE_UPLOAD_BYTES_PER_FRAME as f64)
+}
 
 /// How many consecutive stable `set_viewport` frames mark the gesture as SETTLED.
 /// At ~60 Hz this is ~33 ms of no scale movement — a continuous sweep moves every
@@ -364,6 +373,12 @@ pub struct RenderState {
     /// Tiles on screen held at their pre-reveal pixels until a revealed
     /// subtree's tiles are all baked (`reveal_hold`).
     reveal_hold: reveal_hold::RevealHold,
+    /// Tiles on screen held at the previous generation's pixels after a
+    /// settle while the images they draw get their new texture (`image_hold`).
+    image_hold: image_hold::ImageHold,
+    /// Parts of image sources draws want sharper than they have
+    /// (`image_detail`), until prepared.
+    image_detail_wants: image_detail::DetailWants,
     scene_reveal_region: scene_reveal::SceneRevealRegion,
     /// One-entry cache owned by this renderer: an ordered, viewport-pruned direct
     /// paint plan retained for one translation gesture. Valid only for its exact
@@ -439,6 +454,10 @@ pub struct RenderState {
     effect_executor: Option<Box<dyn crate::render::effects::executor::EffectExecutor>>,
     budget: VramBudget,
     reference_budget: VramBudget,
+    /// The budget the resource owner last set; `budget` is it, or less while
+    /// the system is short of memory (`memory_pressure`).
+    requested_budget: VramBudget,
+    memory_pressure: bool,
     resource_owner_generation: u64,
     resource_budget_revision: u64,
     /// MONOTONIC FRAME COUNTER (phase 8b.2): bumped once per `render()`. The LRU
@@ -667,7 +686,8 @@ pub struct RenderState {
     program_live_content: std::collections::HashSet<u32>,
     /// The program-effect bakes of the current render's pre-pass, for every
     /// paint of the render (tiles, direct scene, release raster).
-    program_effect_frame_bakes: std::collections::HashMap<u32, crate::render::programs::EffectContent>,
+    program_effect_frame_bakes:
+        std::collections::HashMap<u32, crate::render::programs::EffectContent>,
     /// A paint outside the tile pass (a variant snapshot, the direct scene,
     /// the release raster) left an effect occurrence for a later render: the
     /// frame is `Partial`.
@@ -773,6 +793,8 @@ impl RenderState {
             direct_modifier_paint: false,
             scene_presentation: Default::default(),
             reveal_hold: Default::default(),
+            image_hold: Default::default(),
+            image_detail_wants: Default::default(),
             scene_reveal_region: Default::default(),
             direct_paint_plan: None,
             translated_subtrees: Default::default(),
@@ -798,6 +820,8 @@ impl RenderState {
             effect_executor: None,
             budget,
             reference_budget: budget,
+            requested_budget: budget,
+            memory_pressure: false,
             resource_owner_generation: 0,
             resource_budget_revision: 0,
             frame_counter: 0,
@@ -1018,5 +1042,5 @@ impl RenderState {
     }
 }
 
-#[cfg(all(test,feature="metal",target_os="macos"))]
+#[cfg(all(test, feature = "metal", target_os = "macos"))]
 mod retained_resource_tests_metal;

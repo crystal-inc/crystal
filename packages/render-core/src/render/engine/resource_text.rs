@@ -248,8 +248,12 @@ impl EffectiveTextNeeds {
     pub(super) fn root_ready(&self, root: u32, layouts: &OverrideTextLayoutCache) -> bool {
         !self.failed_roots.contains_key(&root)
             && self.required.get(&root).is_none_or(|keys| {
-                keys.iter()
-                    .all(|key| !self.failed_keys.contains(key) && layouts.get(key).is_some_and(crate::render::text::text_paints_ready))
+                keys.iter().all(|key| {
+                    !self.failed_keys.contains(key)
+                        && layouts
+                            .get(key)
+                            .is_some_and(crate::render::text::text_paints_ready)
+                })
             })
     }
 
@@ -259,7 +263,9 @@ impl EffectiveTextNeeds {
         self.required.get(&root).is_none_or(|keys| {
             keys.iter().all(|key| {
                 self.failed_keys.contains(key)
-                    || layouts.get(key).is_some_and(crate::render::text::text_paints_ready)
+                    || layouts
+                        .get(key)
+                        .is_some_and(crate::render::text::text_paints_ready)
             })
         })
     }

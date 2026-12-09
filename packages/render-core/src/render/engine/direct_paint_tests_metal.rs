@@ -379,7 +379,10 @@ fn content_fixture() -> RenderState {
     group.kind = Kind::Group;
     group.fills.clear();
     state.pool.upsert(group);
-    state.pool.upsert(Shape { parent: 8, ..shape(9, 4., 4., 20., 20., 0x22aa44ff) });
+    state.pool.upsert(Shape {
+        parent: 8,
+        ..shape(9, 4., 4., 20., 20., 0x22aa44ff)
+    });
     let mut stroked = shape(10, 56.5, 64.25, 24., 20., 0x8844ccff);
     stroked.strokes = vec![Stroke {
         visible: true,
@@ -397,7 +400,13 @@ fn content_fixture() -> RenderState {
     let mut text = shape(11, 6., 86., 140., 20., 0);
     text.kind = Kind::Text;
     text.fills.clear();
-    text.text = Some(single_text("Body text", 1, "inter-400-normal", 12., 0x112266ff));
+    text.text = Some(single_text(
+        "Body text",
+        1,
+        "inter-400-normal",
+        12.,
+        0x112266ff,
+    ));
     state.pool.upsert(text);
     super::tiles::reindex_grid(&mut state);
     for _ in 0..4 {
@@ -424,9 +433,16 @@ fn content_edits_keep_the_plan_and_record_only_the_bodies_they_change() {
     for (id, edit) in edits {
         let shapes = edited(&state, id, edit);
         state.apply_shapes_for_test(shapes);
-        assert!(state.direct_paint_plan.is_some(), "edit of {id} kept the plan");
+        assert!(
+            state.direct_paint_plan.is_some(),
+            "edit of {id} kept the plan"
+        );
         let (builds, counts) = compiled_frame(&mut state);
-        assert_eq!((builds, counts.recorded, counts.compiles), (0, 1, 0), "edit of {id} in place");
+        assert_eq!(
+            (builds, counts.recorded, counts.compiles),
+            (0, 1, 0),
+            "edit of {id} in place"
+        );
         for _ in 0..3 {
             render(&mut state);
         }
@@ -436,14 +452,25 @@ fn content_edits_keep_the_plan_and_record_only_the_bodies_they_change() {
     // Opacity on a container reaches its child's body, and nothing else.
     state.apply_shapes_for_test(edited(&state, 8, |s| s.opacity = 0.5));
     let (builds, counts) = compiled_frame(&mut state);
-    assert_eq!((builds, counts.recorded), (0, 1), "the group has no body; its child has");
+    assert_eq!(
+        (builds, counts.recorded),
+        (0, 1),
+        "the group has no body; its child has"
+    );
     assert_eq!(counts.compiles, 1, "the opacity it hands down changed");
     compare(&mut state);
     // A leaf's own scope is refreshed in place.
-    for edit in [|s: &mut Shape| s.opacity = 0.4, |s: &mut Shape| s.corner_radius = [2.; 4]] {
+    for edit in [
+        |s: &mut Shape| s.opacity = 0.4,
+        |s: &mut Shape| s.corner_radius = [2.; 4],
+    ] {
         state.apply_shapes_for_test(edited(&state, 3, edit));
         let (builds, counts) = compiled_frame(&mut state);
-        assert_eq!((builds, counts.recorded, counts.compiles), (0, 1, 0), "leaf scope");
+        assert_eq!(
+            (builds, counts.recorded, counts.compiles),
+            (0, 1, 0),
+            "leaf scope"
+        );
         compare(&mut state);
     }
     // A second drawable under the translucent group gives it an alpha layer,
@@ -463,20 +490,37 @@ fn content_edits_keep_the_plan_and_record_only_the_bodies_they_change() {
     compare(&mut state);
     assert_eq!(state.apply_deltas(&upsert(7, 48.25, 0x99bb22af)), 0);
     let (builds, counts) = compiled_frame(&mut state);
-    assert_eq!((builds, counts.recorded, counts.compiles), (0, 1, 0), "recolour");
+    assert_eq!(
+        (builds, counts.recorded, counts.compiles),
+        (0, 1, 0),
+        "recolour"
+    );
     compare(&mut state);
     // A move within the same tiles changes no body.
     assert_eq!(state.apply_deltas(&position(10, 57.25, 64.75)), 0);
     let (builds, counts) = compiled_frame(&mut state);
-    assert_eq!((builds, counts.recorded, counts.compiles), (0, 0, 0), "placement");
+    assert_eq!(
+        (builds, counts.recorded, counts.compiles),
+        (0, 0, 0),
+        "placement"
+    );
     compare(&mut state);
 
     // Structure changes rebuild the traversal but record nothing new.
     let hide = edited(&state, 10, |s| s.visible = false);
     let structural: [(&str, StateEdit); 3] = [
-        ("removal", Box::new(|s| assert_eq!(s.apply_deltas(&packet(wire::OP_REMOVE, &[7])), 0))),
-        ("reorder", Box::new(|s| assert_eq!(s.apply_deltas(&roots_reversed(s)), 0))),
-        ("hide", Box::new(move |s| s.apply_shapes_for_test(hide.clone()))),
+        (
+            "removal",
+            Box::new(|s| assert_eq!(s.apply_deltas(&packet(wire::OP_REMOVE, &[7])), 0)),
+        ),
+        (
+            "reorder",
+            Box::new(|s| assert_eq!(s.apply_deltas(&roots_reversed(s)), 0)),
+        ),
+        (
+            "hide",
+            Box::new(move |s| s.apply_shapes_for_test(hide.clone())),
+        ),
     ];
     for (case, apply) in structural {
         apply(&mut state);
@@ -519,7 +563,9 @@ fn apply_generated_edit(state: &mut RenderState, kind: u8, target: u8, value: i1
             text.unwrap_or(&mut s.fills)[0].paint = Paint::Solid { rgba };
         }),
         1 => edited(state, 10, |s| s.strokes[0].width = (v / 40.).abs() + 0.5),
-        2 => edited(state, if target.is_multiple_of(2) { 8 } else { 2 }, |s| s.opacity = (v.abs() % 100.) / 100.),
+        2 => edited(state, if target.is_multiple_of(2) { 8 } else { 2 }, |s| {
+            s.opacity = (v.abs() % 100.) / 100.
+        }),
         3 => edited(state, id, |s| s.corner_radius = [(v.abs() % 9.); 4]),
         4 => edited(state, id, |s| s.x += v / 16.),
         5 => edited(state, id, |s| s.w = (s.w + v / 8.).max(1.)),
@@ -686,7 +732,6 @@ fn fractional_edges_match_the_full_redraw_at_a_fractional_density() {
     }
 }
 
-
 fn drop_shadow() -> crate::scene::paint_data::Effect {
     use crate::scene::paint_data::{Effect, EffectKind};
     Effect {
@@ -710,10 +755,16 @@ fn translucent_group_fixture() -> RenderState {
     group.fills.clear();
     group.opacity = 0.5;
     state.pool.upsert(group);
-    let mut red = Shape { parent: 20, ..shape(21, 4., 4., 30., 24., 0xdd2222ff) };
+    let mut red = Shape {
+        parent: 20,
+        ..shape(21, 4., 4., 30., 24., 0xdd2222ff)
+    };
     red.effects.push(drop_shadow());
     state.pool.upsert(red);
-    let mut far = Shape { parent: 20, ..shape(22, 3000., 3000., 10., 10., 0) };
+    let mut far = Shape {
+        parent: 20,
+        ..shape(22, 3000., 3000., 10., 10., 0)
+    };
     far.fills.clear();
     state.pool.upsert(far);
     super::tiles::reindex_grid(&mut state);
@@ -745,7 +796,10 @@ fn an_off_plan_child_edit_reaches_its_translucent_ancestor_alpha_layer() {
 #[test]
 fn a_fallback_child_edit_reaches_its_translucent_ancestor_alpha_layer() {
     let mut state = translucent_group_fixture();
-    let mut instance = Shape { parent: 20, ..shape(23, 40., 4., 10., 10., 0) };
+    let mut instance = Shape {
+        parent: 20,
+        ..shape(23, 40., 4., 10., 10., 0)
+    };
     instance.fills.clear();
     instance.kind = Kind::Instance;
     state.pool.upsert(instance);
@@ -776,7 +830,10 @@ fn nested_translucency_fixture() -> RenderState {
     frame.clip_content = true;
     frame.opacity = 0.7;
     state.pool.upsert(frame);
-    let mut stroked = Shape { parent: 30, ..shape(31, 10., 10., 30., 50., 0x8844ccff) };
+    let mut stroked = Shape {
+        parent: 30,
+        ..shape(31, 10., 10., 30., 50., 0x8844ccff)
+    };
     stroked.strokes = vec![Stroke {
         visible: true,
         blend_mode: BlendMode::Normal,
@@ -790,13 +847,25 @@ fn nested_translucency_fixture() -> RenderState {
         border_contour: None,
     }];
     state.pool.upsert(stroked);
-    state.pool.upsert(Shape { parent: 30, ..shape(32, 4000., 10., 10., 10., 0x00ff00ff) });
+    state.pool.upsert(Shape {
+        parent: 30,
+        ..shape(32, 4000., 10., 10., 10., 0x00ff00ff)
+    });
     state.pool.upsert(group(40, 10., 70., 1.));
-    state.pool.upsert(Shape { parent: 40, ..group(41, 2., 2., 0.6) });
-    let mut rounded = Shape { parent: 41, ..shape(42, 3., 3., 20., 20., 0x2299ffff) };
+    state.pool.upsert(Shape {
+        parent: 40,
+        ..group(41, 2., 2., 0.6)
+    });
+    let mut rounded = Shape {
+        parent: 41,
+        ..shape(42, 3., 3., 20., 20., 0x2299ffff)
+    };
     rounded.corner_radius = [4.; 4];
     state.pool.upsert(rounded);
-    state.pool.upsert(Shape { parent: 41, ..shape(43, 5000., 5000., 10., 10., 0xffff00ff) });
+    state.pool.upsert(Shape {
+        parent: 41,
+        ..shape(43, 5000., 5000., 10., 10., 0xffff00ff)
+    });
     super::tiles::reindex_grid(&mut state);
     for _ in 0..3 {
         render(&mut state);
@@ -831,7 +900,11 @@ fn nested_translucency_edit(state: &mut RenderState, kind: u8, target: u8, value
         7 => edited(state, id, |s| s.rotation = v / 8.),
         8 => edited(state, id, |s| s.clip_content = !s.clip_content),
         9 => edited(state, id, |s| s.visible = !s.visible),
-        10 => edited(state, id, |s| s.strokes.iter_mut().for_each(|st| st.width = (v / 40.).abs() + 0.5)),
+        10 => edited(state, id, |s| {
+            s.strokes
+                .iter_mut()
+                .for_each(|st| st.width = (v / 40.).abs() + 0.5)
+        }),
         11 => {
             let shape = state.pool.get(id).unwrap();
             let (x, y) = (shape.x + v / 64., shape.y);
@@ -840,7 +913,14 @@ fn nested_translucency_edit(state: &mut RenderState, kind: u8, target: u8, value
         }
         12 => {
             let vp = state.viewport;
-            state.set_viewport(vp.tx + v / 40., vp.ty, vp.scale, vp.surface_w, vp.surface_h, vp.dpr);
+            state.set_viewport(
+                vp.tx + v / 40.,
+                vp.ty,
+                vp.scale,
+                vp.surface_w,
+                vp.surface_h,
+                vp.dpr,
+            );
             return;
         }
         13 => {
@@ -908,7 +988,8 @@ fn upsert_stroked(x: f32, rgba: u32, stroke: bool) -> Vec<u8> {
         section.extend_from_slice(&0x102030ffu32.to_le_bytes());
         bytes.extend_from_slice(&section);
         let tag = wire::HEADER_SIZE + 4;
-        let len = u32::from_le_bytes(bytes[tag..tag + 4].try_into().unwrap()) + section.len() as u32;
+        let len =
+            u32::from_le_bytes(bytes[tag..tag + 4].try_into().unwrap()) + section.len() as u32;
         bytes[tag..tag + 4].copy_from_slice(&len.to_le_bytes());
     }
     bytes
@@ -918,12 +999,24 @@ fn upsert_stroked(x: f32, rgba: u32, stroke: bool) -> Vec<u8> {
 fn a_body_switching_between_fills_and_picture_keeps_retained_bytes_flat() {
     let mut state = fixture(1.);
     render(&mut state);
-    assert_eq!(state.apply_deltas(&upsert_stroked(48.25, 0x121500af, false)), 0);
+    assert_eq!(
+        state.apply_deltas(&upsert_stroked(48.25, 0x121500af, false)),
+        0
+    );
     render(&mut state);
-    let retained = |state: &RenderState| state.direct_paint_plan.as_ref().unwrap().retained_bytes_for_test();
+    let retained = |state: &RenderState| {
+        state
+            .direct_paint_plan
+            .as_ref()
+            .unwrap()
+            .retained_bytes_for_test()
+    };
     let mut by_state = [0; 2];
     for i in 0..400usize {
-        assert_eq!(state.apply_deltas(&upsert_stroked(48.25, 0x121500af, i % 2 == 0)), 0);
+        assert_eq!(
+            state.apply_deltas(&upsert_stroked(48.25, 0x121500af, i % 2 == 0)),
+            0
+        );
         state.update_modifier_group(0.5 + (i % 7) as f32, 0.);
         let (builds, counts) = compiled_frame(&mut state);
         assert_eq!((builds, counts.compiles), (0, 0), "refreshed in place");
@@ -940,14 +1033,25 @@ fn a_body_switching_between_fills_and_picture_keeps_retained_bytes_flat() {
 fn a_viewport_change_rebuilds_the_plan_reusing_bodies_drawn_at_the_same_scale() {
     let mut state = content_fixture();
     let vp = state.viewport;
-    state.set_viewport(vp.tx + 7.5, vp.ty - 3.25, vp.scale, vp.surface_w, vp.surface_h, vp.dpr);
+    state.set_viewport(
+        vp.tx + 7.5,
+        vp.ty - 3.25,
+        vp.scale,
+        vp.surface_w,
+        vp.surface_h,
+        vp.dpr,
+    );
     let (builds, counts) = compiled_frame(&mut state);
     assert_eq!((builds, counts.recorded), (1, 0), "pan");
     assert!(counts.reused > 0);
     compare(&mut state);
     state.set_viewport(vp.tx, vp.ty, 1.5, vp.surface_w, vp.surface_h, vp.dpr);
     let (builds, counts) = compiled_frame(&mut state);
-    assert_eq!((builds, counts.reused), (1, 0), "a new scale reuses nothing");
+    assert_eq!(
+        (builds, counts.reused),
+        (1, 0),
+        "a new scale reuses nothing"
+    );
     assert!(counts.recorded > 0);
     for _ in 0..3 {
         render(&mut state);
@@ -961,7 +1065,9 @@ fn small_instance_fixture(size: f32) -> RenderState {
     let mut state = fixture(1.);
     let vp = state.viewport;
     state.set_viewport(vp.tx, vp.ty, 0.4, vp.surface_w, vp.surface_h, vp.dpr);
-    state.pool.upsert(shape(50, 300., 200., 1.9, 1.9, 0xff2020ff));
+    state
+        .pool
+        .upsert(shape(50, 300., 200., 1.9, 1.9, 0xff2020ff));
     let mut instance = shape(51, 20.5, 150.5, size, size, 0);
     instance.kind = Kind::Instance;
     instance.fills.clear();
@@ -1057,14 +1163,24 @@ fn churn_action(state: &mut RenderState, kind: u8, target: u8, value: i16) {
             assert_eq!(state.apply_deltas(&delta), 0);
         }
         6 => {
-            let live: Vec<u32> = (60..72).chain(80..84).filter(|i| state.pool.get(*i).is_some()).collect();
+            let live: Vec<u32> = (60..72)
+                .chain(80..84)
+                .filter(|i| state.pool.get(*i).is_some())
+                .collect();
             let mut ids = vec![2];
             ids.extend(live.get(usize::from(target) % live.len().max(1)));
             state.set_modifier_group(&ids, v / 16., 0.5);
         }
         7 => {
             let vp = state.viewport;
-            state.set_viewport(vp.tx + v / 64., vp.ty, vp.scale, vp.surface_w, vp.surface_h, vp.dpr);
+            state.set_viewport(
+                vp.tx + v / 64.,
+                vp.ty,
+                vp.scale,
+                vp.surface_w,
+                vp.surface_h,
+                vp.dpr,
+            );
         }
         _ => {
             state.update_modifier_group(v / 8., f32::from(target) / 16.);

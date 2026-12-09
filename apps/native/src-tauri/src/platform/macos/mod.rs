@@ -11,6 +11,7 @@ pub mod cursor;
 pub mod file_clipboard;
 pub mod file_drop;
 pub mod file_picker;
+pub(crate) mod memory_pressure;
 pub mod sandbox;
 pub mod traffic_lights;
 pub mod window_geometry;

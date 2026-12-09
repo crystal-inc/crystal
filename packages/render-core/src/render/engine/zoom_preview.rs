@@ -564,7 +564,10 @@ mod tests {
             prepare(&mut state, true, area, area);
             retire_tile(&mut state, (0, 0), 1.);
             state.sync_tile_pool_target();
-            assert!(state.textures.budget_bytes() < full, "preview holds a share");
+            assert!(
+                state.textures.budget_bytes() < full,
+                "preview holds a share"
+            );
             reset(&mut state);
             prepare(&mut state, false, area, area);
             assert!(state.zoom_preview.tiles.is_empty());

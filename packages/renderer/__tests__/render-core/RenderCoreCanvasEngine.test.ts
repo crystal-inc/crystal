@@ -1676,6 +1676,67 @@ describe('RenderCoreCanvasEngine', () => {
       engine.destroy();
     });
 
+    it('waits for images prepared off the render thread, then drives again', async () => {
+      // A drive cannot receive the worker's answers while it holds the thread:
+      // it stops on a Partial frame, and the applied settle waits for the
+      // worker before driving again.
+      const { core } = recordingCore([RENDER_PARTIAL, RENDER_FULL]);
+      const order: string[] = [];
+      let preparing = true;
+      const render = core.render.bind(core);
+      const host: RenderCoreHost = {
+        ...core,
+        render: (now, budget) => {
+          order.push('render');
+          return render(now, budget);
+        },
+        get preparingImages() {
+          return preparing;
+        },
+        awaitImagePreparation: async () => {
+          order.push('wait');
+          preparing = false;
+          return true;
+        },
+      };
+      const engine = new RenderCoreCanvasEngine(host, makeCanvas());
+      engine.systems.register(new SpatialIndexSystem());
+      engine.init(
+        document.createElement('div'),
+        makeStateProvider(seedGraph()).provider,
+        makePresence(),
+      );
+      order.length = 0;
+
+      await expect(engine.settleToFullApplied()).resolves.toBe(true);
+      expect(order).toEqual(['render', 'wait', 'render']);
+      engine.destroy();
+    });
+
+    it('fails a settle whose images are not coming instead of waiting for them', async () => {
+      const { core } = recordingCore([RENDER_PARTIAL, RENDER_FULL]);
+      let waits = 0;
+      const host: RenderCoreHost = {
+        ...core,
+        preparingImages: true,
+        awaitImagePreparation: async () => {
+          waits += 1;
+          return false;
+        },
+      };
+      const engine = new RenderCoreCanvasEngine(host, makeCanvas());
+      engine.systems.register(new SpatialIndexSystem());
+      engine.init(
+        document.createElement('div'),
+        makeStateProvider(seedGraph()).provider,
+        makePresence(),
+      );
+
+      await expect(engine.settleToFullApplied()).resolves.toBe(false);
+      expect(waits).toBe(1);
+      engine.destroy();
+    });
+
     it('binds the switched page before polling and returns after its first Full paint', () => {
       const { core, calls } = recordingCore();
       const sp = makeStateProvider(seedGraph());
@@ -2067,7 +2128,7 @@ describe('RenderCoreCanvasEngine', () => {
     });
 
     /**
-     * A core that ALSO implements the off-thread-decode RGBA channel. Records
+     * A core that also takes raw RGBA pixels (`registerAssetRgba`). Records
      * encoded `registerAsset` pushes AND raw-RGBA `registerAssetRgba` pushes
      * separately so a test can assert which channel an asset took.
      */
@@ -2106,94 +2167,32 @@ describe('RenderCoreCanvasEngine', () => {
       return { core, encoded, rgba, deltas };
     }
 
-    /** Stub `createImageBitmap` + `OffscreenCanvas` to decode to a `w×h` bitmap. */
-    function stubOffThreadDecode(w: number, h: number): void {
-      vi.stubGlobal(
-        'createImageBitmap',
-        vi.fn().mockResolvedValue({ width: w, height: h, close: () => {} }),
-      );
-      const data = new Uint8ClampedArray(w * h * 4).fill(200);
-      class FakeOffscreenCanvas {
-        constructor(
-          public width: number,
-          public height: number,
-        ) {}
-        getContext() {
-          return {
-            drawImage: () => {},
-            getImageData: () => ({ data, width: w, height: h }),
-          };
-        }
-      }
-      vi.stubGlobal('OffscreenCanvas', FakeOffscreenCanvas);
-    }
-
-    it('decodes OFF-THREAD and pushes RAW RGBA (no encoded push) when the core supports it', async () => {
-      // The web fast path: the encoded bytes are decoded off the render thread
-      // (createImageBitmap) and handed to render-core as raw RGBA — so the core
-      // NEVER runs its on-render-thread `from_encoded` decode (decodeUs ≈ 0).
-      stubOffThreadDecode(3, 2);
-      const src = 'img-rgba';
+    it('pushes an image as its encoded bytes under its wire asset id, never as pixels', async () => {
+      // render-core decodes off the render thread itself; the main thread
+      // hands it the bytes as they are.
+      const src = 'img-encoded';
       const { core, encoded, rgba, deltas } = rgbaRecordingCore();
       const sp = makeStateProvider(imageGraph(src));
       const engine = new RenderCoreCanvasEngine(core, makeCanvas());
-      engine.registerAsset(src, new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
+      engine.registerAsset(src, new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d]));
       engine.systems.register(new SpatialIndexSystem());
       engine.init(document.createElement('div'), sp.provider, makePresence());
       flushFrames(1);
 
-      // The off-thread decode is async — let the microtask chain settle.
-      await vi.waitFor(() => expect(rgba.length).toBeGreaterThanOrEqual(1));
-
-      // Pushed as RGBA, w·h·4 bytes, with the decoded dims — NOT the encoded channel.
-      const pushed = rgba.find((a) => a.w === 3 && a.h === 2);
-      expect(pushed).toBeDefined();
-      expect(pushed!.len).toBe(3 * 2 * 4);
-      expect(encoded.length).toBe(0); // the C.5 render-thread decode is bypassed
+      await vi.waitFor(() => expect(encoded.length).toBeGreaterThanOrEqual(1));
+      expect(rgba.length).toBe(0);
       const pool = decodeDeltas(deltas);
       const imageShape = pool
         .sortedIds()
         .map((id) => pool.get(id))
         .find((shape) => shape?.kind === 'image');
       expect(imageShape?.image).not.toBeNull();
-      expect(pushed!.id).toBe(imageShape!.image!.assetId);
-
-      engine.destroy();
-    });
-
-    it('falls back to the ENCODED push when off-thread decode fails', async () => {
-      // A malformed/unsupported image: createImageBitmap rejects → the engine
-      // falls back to the encoded push so render-core still gets a chance to paint.
-      vi.stubGlobal(
-        'createImageBitmap',
-        vi.fn().mockRejectedValue(new Error('bad')),
+      expect(encoded.find((a) => a.len === 5)?.id).toBe(
+        imageShape!.image!.assetId,
       );
-      class FakeOffscreenCanvas {
-        getContext() {
-          return {
-            drawImage: () => {},
-            getImageData: () => ({ data: new Uint8ClampedArray(4) }),
-          };
-        }
-      }
-      vi.stubGlobal('OffscreenCanvas', FakeOffscreenCanvas);
-
-      const src = 'img-bad';
-      const { core, encoded, rgba } = rgbaRecordingCore();
-      const sp = makeStateProvider(imageGraph(src));
-      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
-      engine.registerAsset(src, new Uint8Array([1, 2, 3, 4, 5]));
-      engine.systems.register(new SpatialIndexSystem());
-      engine.init(document.createElement('div'), sp.provider, makePresence());
-      flushFrames(1);
-
-      await vi.waitFor(() => expect(encoded.length).toBeGreaterThanOrEqual(1));
-      expect(encoded.some((a) => a.len === 5)).toBe(true);
-      expect(rgba.length).toBe(0); // decode failed → no RGBA push
 
       engine.destroy();
     });
-
   });
 
   describe('frame-metrics sink (dev-tools profiler feed)', () => {
@@ -3723,44 +3722,6 @@ describe('RenderCoreCanvasEngine', () => {
         fixture.engine.destroy();
       },
     );
-
-    it('waits for real off-thread image decode and raw registration before admission', async () => {
-      let finishDecode!: (bitmap: ImageBitmap) => void;
-      const bitmap = new Promise<ImageBitmap>((resolve) => {
-        finishDecode = resolve;
-      });
-      vi.stubGlobal('createImageBitmap', () => bitmap);
-      vi.stubGlobal(
-        'OffscreenCanvas',
-        class {
-          getContext() {
-            return {
-              drawImage() {},
-              getImageData: () => ({
-                data: new Uint8ClampedArray([1, 2, 3, 255]),
-              }),
-            };
-          }
-        },
-      );
-      const fixture = imageExportFixture(async () => new Uint8Array([1, 2, 3]));
-      let registered = false;
-      fixture.core.registerAssetRgba = () => {
-        registered = true;
-      };
-      flushFrames(1);
-      const pending = fixture.engine
-        .getExportChannel()!
-        .exportNode(fixture.image.id, { format: 'png', scale: 1 });
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      expect(fixture.snapshots).toEqual([]);
-      expect(registered).toBe(false);
-      finishDecode({ width: 1, height: 1, close() {} } as ImageBitmap);
-      expect((await pending).ok).toBe(true);
-      expect(registered).toBe(true);
-      expect(fixture.snapshots).toHaveLength(1);
-      fixture.engine.destroy();
-    });
 
     it('rejects an unknown export id before forwarding an interned id and encoded bytes', async () => {
       const { core, calls, deltas } = exportRecordingCore(FAKE_PNG);

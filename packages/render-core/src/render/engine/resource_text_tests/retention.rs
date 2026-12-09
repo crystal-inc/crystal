@@ -104,7 +104,8 @@ fn interrupted_retention_remains_bounded(single_root: bool) {
                 state.render(1000.0, &InstantClock::new());
             });
             assert_eq!(
-                state.resource_needs.complete, mode == "camera",
+                state.resource_needs.complete,
+                mode == "camera",
                 "only the camera preserves this already-warm root set: {mode} {frame}"
             );
             assert!(!state.resource_needs.failed);

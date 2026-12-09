@@ -142,10 +142,10 @@ fn rrect_boundary_distance(point: (f64, f64), w: f64, h: f64, radii: [f64; 4]) -
     // Straight edge runs, each valid only between the tangent points of the two
     // corners it joins.
     for (distance, along, low, high) in [
-        (y.abs(), x, tl, w - tr),                 // top
-        ((w - x).abs(), y, tr, h - br),           // right
-        ((h - y).abs(), x, bl, w - br),           // bottom
-        (x.abs(), y, tl, h - bl),                 // left
+        (y.abs(), x, tl, w - tr),       // top
+        ((w - x).abs(), y, tr, h - br), // right
+        ((h - y).abs(), x, bl, w - br), // bottom
+        (x.abs(), y, tl, h - bl),       // left
     ] {
         if along >= low - SLACK && along <= high + SLACK {
             best = best.min(distance);
@@ -207,9 +207,9 @@ fn rectangle_geometry_matches_the_complete_ts_corpus() {
                 );
             }
             if width > 0.0 && height > 0.0 {
-                let (rect, ..) = painted.is_rect().unwrap_or_else(|| {
-                    panic!("{name}: expected a plain rect, got {painted:?}")
-                });
+                let (rect, ..) = painted
+                    .is_rect()
+                    .unwrap_or_else(|| panic!("{name}: expected a plain rect, got {painted:?}"));
                 assert_eq!(rect, Rect::from_wh(width, height), "{name}: box");
             }
             continue;
@@ -237,8 +237,14 @@ fn rectangle_geometry_matches_the_complete_ts_corpus() {
         assert_eq!(rrect.rect(), &Rect::from_wh(width, height), "{name}: box");
         for (corner, want) in [
             (skia_safe::rrect::Corner::UpperLeft, case.effective_radii[0]),
-            (skia_safe::rrect::Corner::UpperRight, case.effective_radii[1]),
-            (skia_safe::rrect::Corner::LowerRight, case.effective_radii[2]),
+            (
+                skia_safe::rrect::Corner::UpperRight,
+                case.effective_radii[1],
+            ),
+            (
+                skia_safe::rrect::Corner::LowerRight,
+                case.effective_radii[2],
+            ),
             (skia_safe::rrect::Corner::LowerLeft, case.effective_radii[3]),
         ] {
             let radii = rrect.radii(corner);

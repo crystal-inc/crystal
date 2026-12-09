@@ -181,7 +181,10 @@ impl SnapshotPool {
 
     pub(crate) fn retained_instance_groups(&self) -> impl Iterator<Item = (u32, u64)> + '_ {
         self.entries.keys().filter_map(|key| match key {
-            SnapshotKey::ResolvedInstance { variant_id, props_hash } => Some((*variant_id, *props_hash)),
+            SnapshotKey::ResolvedInstance {
+                variant_id,
+                props_hash,
+            } => Some((*variant_id, *props_hash)),
             SnapshotKey::ProgramEffect { .. } => None,
         })
     }
@@ -343,7 +346,6 @@ impl SnapshotPool {
         self.bytes = 0;
     }
 
-
     /// Evict snapshots LRU-oldest-first until at least `need` bytes are freed (or
     /// none remain), keeping every entry in `keep` (the WARM set — referenced by a
     /// visible node this frame). Returns the bytes freed + the count dropped. The
@@ -432,8 +434,14 @@ mod tests {
         // two different settled scales give two different steps (a re-bake), and
         // the SAME settled scale gives the same step (no churn).
         assert_eq!(stepped_snapshot_step(1.5, 1.0), 1.5);
-        assert_ne!(stepped_snapshot_step(1.5, 1.0), stepped_snapshot_step(1.6, 1.0));
-        assert_eq!(stepped_snapshot_step(1.5, 1.0), stepped_snapshot_step(1.5, 1.0));
+        assert_ne!(
+            stepped_snapshot_step(1.5, 1.0),
+            stepped_snapshot_step(1.6, 1.0)
+        );
+        assert_eq!(
+            stepped_snapshot_step(1.5, 1.0),
+            stepped_snapshot_step(1.5, 1.0)
+        );
     }
 
     #[test]
@@ -531,7 +539,10 @@ mod tests {
         // A GPU alloc failure (bake → None) leaves no entry — the caller falls
         // back to the live path and retries next frame.
         let mut pool = SnapshotPool::new();
-        let key = SnapshotKey::ResolvedInstance { variant_id: 3, props_hash: 0 };
+        let key = SnapshotKey::ResolvedInstance {
+            variant_id: 3,
+            props_hash: 0,
+        };
         let got = pool.get_or_bake(key, 1.0, 0, 1, || None);
         assert!(got.is_none());
         assert_eq!(pool.len(), 0);
@@ -542,24 +553,66 @@ mod tests {
     fn evict_lru_sheds_coldest_first_and_keeps_warm() {
         let mut pool = SnapshotPool::new();
         // Three snapshots, stamped at increasing frames → 1 is coldest.
-        pool.get_or_bake(SnapshotKey::ResolvedInstance { variant_id: 1, props_hash: 0 }, 1.0, 0, 1, || {
-            Some(solid_snapshot(50, 50, Color::RED))
-        });
-        pool.get_or_bake(SnapshotKey::ResolvedInstance { variant_id: 2, props_hash: 0 }, 1.0, 0, 2, || {
-            Some(solid_snapshot(50, 50, Color::BLUE))
-        });
-        pool.get_or_bake(SnapshotKey::ResolvedInstance { variant_id: 3, props_hash: 0 }, 1.0, 0, 3, || {
-            Some(solid_snapshot(50, 50, Color::GREEN))
-        });
+        pool.get_or_bake(
+            SnapshotKey::ResolvedInstance {
+                variant_id: 1,
+                props_hash: 0,
+            },
+            1.0,
+            0,
+            1,
+            || Some(solid_snapshot(50, 50, Color::RED)),
+        );
+        pool.get_or_bake(
+            SnapshotKey::ResolvedInstance {
+                variant_id: 2,
+                props_hash: 0,
+            },
+            1.0,
+            0,
+            2,
+            || Some(solid_snapshot(50, 50, Color::BLUE)),
+        );
+        pool.get_or_bake(
+            SnapshotKey::ResolvedInstance {
+                variant_id: 3,
+                props_hash: 0,
+            },
+            1.0,
+            0,
+            3,
+            || Some(solid_snapshot(50, 50, Color::GREEN)),
+        );
         let entry_bytes = 50 * 50 * 4;
         // Need to free one entry; keep nothing warm; frame past all stamps.
         let (freed, dropped) = pool.evict_lru(1, |_| false, 10);
         assert_eq!(dropped, 1);
         assert_eq!(freed, entry_bytes);
         // The COLDEST (leaf 1, last_used 1) is gone; 2 and 3 remain.
-        assert!(!pool.is_valid(SnapshotKey::ResolvedInstance { variant_id: 1, props_hash: 0 }, 1.0, 0));
-        assert!(pool.is_valid(SnapshotKey::ResolvedInstance { variant_id: 2, props_hash: 0 }, 1.0, 0));
-        assert!(pool.is_valid(SnapshotKey::ResolvedInstance { variant_id: 3, props_hash: 0 }, 1.0, 0));
+        assert!(!pool.is_valid(
+            SnapshotKey::ResolvedInstance {
+                variant_id: 1,
+                props_hash: 0
+            },
+            1.0,
+            0
+        ));
+        assert!(pool.is_valid(
+            SnapshotKey::ResolvedInstance {
+                variant_id: 2,
+                props_hash: 0
+            },
+            1.0,
+            0
+        ));
+        assert!(pool.is_valid(
+            SnapshotKey::ResolvedInstance {
+                variant_id: 3,
+                props_hash: 0
+            },
+            1.0,
+            0
+        ));
     }
 
     #[test]
@@ -570,8 +623,12 @@ mod tests {
             props_hash: 0,
         };
         let effect = SnapshotKey::ProgramEffect { node_id: 7 };
-        pool.get_or_bake(variant, 1.0, 0, 1, || Some(solid_snapshot(4, 4, Color::RED)));
-        pool.get_or_bake(effect, 1.0, 3, 1, || Some(solid_snapshot(8, 8, Color::BLUE)));
+        pool.get_or_bake(variant, 1.0, 0, 1, || {
+            Some(solid_snapshot(4, 4, Color::RED))
+        });
+        pool.get_or_bake(effect, 1.0, 3, 1, || {
+            Some(solid_snapshot(8, 8, Color::BLUE))
+        });
         assert_eq!(pool.byte_usage(), 4 * 4 * 4 + 8 * 8 * 4);
         assert_eq!(pool.program_effect_byte_usage(), 8 * 8 * 4);
         assert_eq!(pool.retained_variant_ids().collect::<Vec<_>>(), vec![7]);
@@ -583,7 +640,9 @@ mod tests {
         let (freed, dropped) =
             pool.evict_lru(1, |k| matches!(k, SnapshotKey::ResolvedInstance { .. }), 2);
         assert_eq!((freed, dropped), (8 * 8 * 4, 1));
-        pool.get_or_bake(effect, 1.0, 3, 3, || Some(solid_snapshot(8, 8, Color::BLUE)));
+        pool.get_or_bake(effect, 1.0, 3, 3, || {
+            Some(solid_snapshot(8, 8, Color::BLUE))
+        });
         pool.invalidate(effect);
         assert_eq!(pool.program_effect_byte_usage(), 0);
         assert_eq!(pool.byte_usage(), 4 * 4 * 4);
@@ -594,17 +653,55 @@ mod tests {
         // A variant whose instances all left (keep → false) drops; a still-
         // referenced variant AND every effect leaf are untouched.
         let mut pool = SnapshotPool::new();
-        pool.get_or_bake(SnapshotKey::ResolvedInstance { variant_id: 1, props_hash: 0 }, 1.0, 0, 1, || {
-            Some(solid_snapshot(10, 10, Color::RED))
-        });
-        pool.get_or_bake(SnapshotKey::ResolvedInstance { variant_id: 2, props_hash: 0 }, 1.0, 0, 1, || {
-            Some(solid_snapshot(10, 10, Color::BLUE))
-        });
+        pool.get_or_bake(
+            SnapshotKey::ResolvedInstance {
+                variant_id: 1,
+                props_hash: 0,
+            },
+            1.0,
+            0,
+            1,
+            || Some(solid_snapshot(10, 10, Color::RED)),
+        );
+        pool.get_or_bake(
+            SnapshotKey::ResolvedInstance {
+                variant_id: 2,
+                props_hash: 0,
+            },
+            1.0,
+            0,
+            1,
+            || Some(solid_snapshot(10, 10, Color::BLUE)),
+        );
         // Keep only variant 1; variant 2 is unreferenced.
         pool.retain_variants(|id| id == 1);
-        assert!(pool.is_valid(SnapshotKey::ResolvedInstance { variant_id: 1, props_hash: 0 }, 1.0, 0), "referenced variant kept");
-        assert!(!pool.is_valid(SnapshotKey::ResolvedInstance { variant_id: 2, props_hash: 0 }, 1.0, 0), "unreferenced variant dropped");
-        assert_eq!(pool.byte_usage(), 10 * 10 * 4, "byte accounting tracks the drop");
+        assert!(
+            pool.is_valid(
+                SnapshotKey::ResolvedInstance {
+                    variant_id: 1,
+                    props_hash: 0
+                },
+                1.0,
+                0
+            ),
+            "referenced variant kept"
+        );
+        assert!(
+            !pool.is_valid(
+                SnapshotKey::ResolvedInstance {
+                    variant_id: 2,
+                    props_hash: 0
+                },
+                1.0,
+                0
+            ),
+            "unreferenced variant dropped"
+        );
+        assert_eq!(
+            pool.byte_usage(),
+            10 * 10 * 4,
+            "byte accounting tracks the drop"
+        );
     }
 
     #[test]
@@ -649,30 +746,92 @@ mod tests {
         // The eviction `keep` closure protects selected keys (the warm-variant
         // filter) while shedding the cold rest — the cross-pool priority order.
         let mut pool = SnapshotPool::new();
-        pool.get_or_bake(SnapshotKey::ResolvedInstance { variant_id: 1, props_hash: 0 }, 1.0, 0, 1, || {
-            Some(solid_snapshot(50, 50, Color::RED))
-        });
-        pool.get_or_bake(SnapshotKey::ResolvedInstance { variant_id: 2, props_hash: 0 }, 1.0, 0, 1, || {
-            Some(solid_snapshot(50, 50, Color::BLUE))
-        });
+        pool.get_or_bake(
+            SnapshotKey::ResolvedInstance {
+                variant_id: 1,
+                props_hash: 0,
+            },
+            1.0,
+            0,
+            1,
+            || Some(solid_snapshot(50, 50, Color::RED)),
+        );
+        pool.get_or_bake(
+            SnapshotKey::ResolvedInstance {
+                variant_id: 2,
+                props_hash: 0,
+            },
+            1.0,
+            0,
+            1,
+            || Some(solid_snapshot(50, 50, Color::BLUE)),
+        );
         // Evict cold entries but keep variant 2 (warm). Frame past the stamps.
-        let (freed, dropped) =
-            pool.evict_lru(usize::MAX, |k| matches!(k, SnapshotKey::ResolvedInstance { variant_id: 2, props_hash: 0 }), 10);
-        assert_eq!(dropped, 1, "only the cold unprotected variant is a candidate");
+        let (freed, dropped) = pool.evict_lru(
+            usize::MAX,
+            |k| {
+                matches!(
+                    k,
+                    SnapshotKey::ResolvedInstance {
+                        variant_id: 2,
+                        props_hash: 0
+                    }
+                )
+            },
+            10,
+        );
+        assert_eq!(
+            dropped, 1,
+            "only the cold unprotected variant is a candidate"
+        );
         assert_eq!(freed, 50 * 50 * 4);
-        assert!(!pool.is_valid(SnapshotKey::ResolvedInstance { variant_id: 1, props_hash: 0 }, 1.0, 0), "cold variant shed");
-        assert!(pool.is_valid(SnapshotKey::ResolvedInstance { variant_id: 2, props_hash: 0 }, 1.0, 0), "kept variant protected");
+        assert!(
+            !pool.is_valid(
+                SnapshotKey::ResolvedInstance {
+                    variant_id: 1,
+                    props_hash: 0
+                },
+                1.0,
+                0
+            ),
+            "cold variant shed"
+        );
+        assert!(
+            pool.is_valid(
+                SnapshotKey::ResolvedInstance {
+                    variant_id: 2,
+                    props_hash: 0
+                },
+                1.0,
+                0
+            ),
+            "kept variant protected"
+        );
     }
 
     #[test]
     fn evict_lru_never_sheds_a_warm_or_this_frame_entry() {
         let mut pool = SnapshotPool::new();
-        pool.get_or_bake(SnapshotKey::ResolvedInstance { variant_id: 1, props_hash: 0 }, 1.0, 0, 5, || {
-            Some(solid_snapshot(50, 50, Color::RED))
-        });
-        pool.get_or_bake(SnapshotKey::ResolvedInstance { variant_id: 2, props_hash: 0 }, 1.0, 0, 5, || {
-            Some(solid_snapshot(50, 50, Color::BLUE))
-        });
+        pool.get_or_bake(
+            SnapshotKey::ResolvedInstance {
+                variant_id: 1,
+                props_hash: 0,
+            },
+            1.0,
+            0,
+            5,
+            || Some(solid_snapshot(50, 50, Color::RED)),
+        );
+        pool.get_or_bake(
+            SnapshotKey::ResolvedInstance {
+                variant_id: 2,
+                props_hash: 0,
+            },
+            1.0,
+            0,
+            5,
+            || Some(solid_snapshot(50, 50, Color::BLUE)),
+        );
         // Both used THIS frame (5) → neither is a candidate even under pressure.
         let (freed, dropped) = pool.evict_lru(usize::MAX, |_| false, 5);
         assert_eq!(dropped, 0);

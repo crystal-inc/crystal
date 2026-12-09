@@ -298,7 +298,10 @@ fn decodes_full_chrome_buffer() {
         chrome.snap_lines[0],
         SnapLine {
             axis: 1,
-            value: 42.0, from: 0.0, to: 0.0, contacts: vec![]
+            value: 42.0,
+            from: 0.0,
+            to: 0.0,
+            contacts: vec![]
         }
     );
 
@@ -549,12 +552,7 @@ fn hover_vertices_are_walked_even_when_the_flag_is_clear() {
     buf[CHROME_HEADER_OFFSET_LABELCOUNT..CHROME_HEADER_OFFSET_LABELCOUNT + 2]
         .copy_from_slice(&1u16.to_le_bytes());
     buf.extend_from_slice(&hover_vertex_bytes((1.0, 2.0), None, None, true));
-    buf.extend_from_slice(&label_record_bytes(
-        (7.0, 0.0),
-        (1.0, 0.0),
-        (0.0, -1.0),
-        2,
-    ));
+    buf.extend_from_slice(&label_record_bytes((7.0, 0.0), (1.0, 0.0), (0.0, -1.0), 2));
     buf.extend_from_slice(b"Hi");
 
     let chrome = decode_chrome(&buf).expect("buffer decodes");
@@ -621,7 +619,12 @@ fn label_visibility_defaults_to_lod_without_the_fit_flag() {
 fn an_unusable_label_placement_is_dropped_and_its_neighbour_kept() {
     let broken = [
         ("nan anchor", (f32::NAN, 0.0), (1.0, 0.0), (0.0, -1.0)),
-        ("infinite anchor", (0.0, f32::INFINITY), (1.0, 0.0), (0.0, -1.0)),
+        (
+            "infinite anchor",
+            (0.0, f32::INFINITY),
+            (1.0, 0.0),
+            (0.0, -1.0),
+        ),
         ("nan tangent", (0.0, 0.0), (f32::NAN, 0.0), (0.0, -1.0)),
         ("zero tangent", (0.0, 0.0), (0.0, 0.0), (0.0, -1.0)),
         ("nan normal", (0.0, 0.0), (1.0, 0.0), (0.0, f32::NAN)),
@@ -631,12 +634,7 @@ fn an_unusable_label_placement_is_dropped_and_its_neighbour_kept() {
     for (what, anchor, tangent, normal) in broken {
         let mut buf = label_only_header(2);
         buf.extend_from_slice(&label_record_bytes(anchor, tangent, normal, 3));
-        buf.extend_from_slice(&label_record_bytes(
-            (5.0, 6.0),
-            (1.0, 0.0),
-            (0.0, -1.0),
-            4,
-        ));
+        buf.extend_from_slice(&label_record_bytes((5.0, 6.0), (1.0, 0.0), (0.0, -1.0), 4));
         buf.extend_from_slice(b"BadGood");
 
         let chrome = decode_chrome(&buf)
@@ -662,7 +660,10 @@ fn a_non_finite_gap_or_font_size_drops_the_label() {
         buf.extend_from_slice(b"Hi");
 
         let chrome = decode_chrome(&buf).expect("the buffer is still valid");
-        assert!(chrome.labels.is_empty(), "offset {offset} must gate the label");
+        assert!(
+            chrome.labels.is_empty(),
+            "offset {offset} must gate the label"
+        );
     }
 }
 
@@ -861,30 +862,32 @@ fn decode_clamps_negative_marquee_dimensions_to_zero() {
 
 #[test]
 fn selection_contour_uses_hover_vertex_layout_without_shifting_later_records() {
-    let mut bytes=build_chrome_buffer();
-    let count_at=CHROME_HEADER_SIZE+CHROME_SELECTION_OFFSET_CONTOURVERTEXCOUNT;
-    bytes[count_at..count_at+2].copy_from_slice(&1u16.to_le_bytes());
-    let mut vertex=vec![0;CHROME_HOVER_VERTEX_RECORD_SIZE];
-    vertex[CHROME_HOVER_VERTEX_OFFSET_AX..CHROME_HOVER_VERTEX_OFFSET_AX+4].copy_from_slice(&17f32.to_le_bytes());
-    vertex[CHROME_HOVER_VERTEX_OFFSET_FLAGS]=CHROME_HOVER_VERTEX_FLAG_STARTS_SUB_PATH;
-    let at=CHROME_HEADER_SIZE+CHROME_SELECTION_RECORD_SIZE;
-    bytes.splice(at..at,vertex);
-    let expected=decode_chrome(&build_chrome_buffer()).unwrap();
-    let mut actual=decode_chrome(&bytes).unwrap();
-    assert_eq!(actual.selection[0].contour[0].ax,17.0);
+    let mut bytes = build_chrome_buffer();
+    let count_at = CHROME_HEADER_SIZE + CHROME_SELECTION_OFFSET_CONTOURVERTEXCOUNT;
+    bytes[count_at..count_at + 2].copy_from_slice(&1u16.to_le_bytes());
+    let mut vertex = vec![0; CHROME_HOVER_VERTEX_RECORD_SIZE];
+    vertex[CHROME_HOVER_VERTEX_OFFSET_AX..CHROME_HOVER_VERTEX_OFFSET_AX + 4]
+        .copy_from_slice(&17f32.to_le_bytes());
+    vertex[CHROME_HOVER_VERTEX_OFFSET_FLAGS] = CHROME_HOVER_VERTEX_FLAG_STARTS_SUB_PATH;
+    let at = CHROME_HEADER_SIZE + CHROME_SELECTION_RECORD_SIZE;
+    bytes.splice(at..at, vertex);
+    let expected = decode_chrome(&build_chrome_buffer()).unwrap();
+    let mut actual = decode_chrome(&bytes).unwrap();
+    assert_eq!(actual.selection[0].contour[0].ax, 17.0);
     assert!(actual.selection[0].contour[0].starts_sub_path);
     actual.selection[0].contour.clear();
-    assert_eq!(actual,expected);
-    bytes[at..at+4].copy_from_slice(&f32::NAN.to_le_bytes());
-    assert_eq!(decode_chrome(&bytes).unwrap(),expected);
-    bytes.truncate(at+CHROME_HOVER_VERTEX_RECORD_SIZE-1);
-    assert_eq!(decode_chrome(&bytes),Err(DeltaError::Truncated));
+    assert_eq!(actual, expected);
+    bytes[at..at + 4].copy_from_slice(&f32::NAN.to_le_bytes());
+    assert_eq!(decode_chrome(&bytes).unwrap(), expected);
+    bytes.truncate(at + CHROME_HOVER_VERTEX_RECORD_SIZE - 1);
+    assert_eq!(decode_chrome(&bytes), Err(DeltaError::Truncated));
 }
 
 #[test]
 fn auto_layout_marks_decode_all_kinds_and_reject_truncation() {
     let mut bytes = vec![0; CHROME_HEADER_SIZE];
-    bytes[CHROME_HEADER_OFFSET_AUTOLAYOUTMARKCOUNT..CHROME_HEADER_OFFSET_AUTOLAYOUTMARKCOUNT + 2].copy_from_slice(&5u16.to_le_bytes());
+    bytes[CHROME_HEADER_OFFSET_AUTOLAYOUTMARKCOUNT..CHROME_HEADER_OFFSET_AUTOLAYOUTMARKCOUNT + 2]
+        .copy_from_slice(&5u16.to_le_bytes());
     for kind in 0..5u8 {
         for value in [-10.5f32, 20.0, 5.0, -7.25, 9.0, 11.0, -3.0, 8.0] {
             bytes.extend_from_slice(&value.to_le_bytes());
@@ -919,7 +922,8 @@ fn auto_layout_marks_decode_all_kinds_and_reject_truncation() {
 #[test]
 fn auto_layout_discards_unknown_and_nonfinite_marks_without_losing_later_marks() {
     let mut bytes = vec![0; CHROME_HEADER_SIZE];
-    bytes[CHROME_HEADER_OFFSET_AUTOLAYOUTMARKCOUNT..CHROME_HEADER_OFFSET_AUTOLAYOUTMARKCOUNT + 2].copy_from_slice(&3u16.to_le_bytes());
+    bytes[CHROME_HEADER_OFFSET_AUTOLAYOUTMARKCOUNT..CHROME_HEADER_OFFSET_AUTOLAYOUTMARKCOUNT + 2]
+        .copy_from_slice(&3u16.to_le_bytes());
     for kind in [255u8, 0, 4] {
         for value in [
             if kind == 0 { f32::NAN } else { 1.0 },
@@ -997,8 +1001,7 @@ fn scene_reveal_decodes_before_label_blob_and_sanitizes_presentation() {
         .copy_from_slice(&7u32.to_le_bytes());
     buf[base + CHROME_SCENE_REVEAL_OFFSET_CLIP..base + CHROME_SCENE_REVEAL_OFFSET_CLIP + 4]
         .copy_from_slice(&0.5f32.to_le_bytes());
-    buf[base + CHROME_SCENE_REVEAL_OFFSET_OPACITY
-        ..base + CHROME_SCENE_REVEAL_OFFSET_OPACITY + 4]
+    buf[base + CHROME_SCENE_REVEAL_OFFSET_OPACITY..base + CHROME_SCENE_REVEAL_OFFSET_OPACITY + 4]
         .copy_from_slice(&(-1f32).to_le_bytes());
     buf.extend_from_slice(b"name");
     let chrome = decode_chrome(&buf).unwrap();
@@ -1041,7 +1044,6 @@ fn truncated_retired_overlay_record_is_rejected() {
     buf.extend_from_slice(&[0u8; CHROME_FOCUS_DIM_RECORD_SIZE - 1]);
     assert_eq!(decode_chrome(&buf), Err(DeltaError::Truncated));
 }
-
 
 #[test]
 fn optional_instance_tracks_share_the_encoder_fixture_and_leave_the_next_record_aligned() {
@@ -1143,7 +1145,11 @@ fn a_followed_node_shares_the_encoder_fixture_and_leaves_the_next_record_aligned
     ));
     let instances = decode_chrome(&buf).unwrap().animations;
     assert_eq!(
-        (instances[0].id, instances[0].follow_node, instances[0].tints.as_slice()),
+        (
+            instances[0].id,
+            instances[0].follow_node,
+            instances[0].tints.as_slice()
+        ),
         (9, Some(42), &[0x123456ff][..])
     );
     assert_eq!(

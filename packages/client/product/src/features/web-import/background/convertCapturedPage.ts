@@ -1,7 +1,8 @@
 /**
  * The background task that turns a captured page into an import: decode the
  * capture answer (when it arrives raw from the RPC call), check a layer tree
- * a device captured itself against the contract, lower the tree into the
+ * a device captured itself against the contract, bring its images to formats
+ * the render engine decodes (`prepareCapturedImages`), lower the tree into the
  * source IR, and hand the IR back in its transferable form with every image
  * and font buffer moved, not copied (`sendSourceIR`). The caller revives the
  * text bodies (`reviveSourceIRSteps`) in slices on its own thread.
@@ -27,6 +28,7 @@ import {
   type SourceIRNodesPart,
 } from '@/shared/background/sourceIRParts';
 import type { WebLayersCapture } from '../core/importWebPage';
+import { prepareCapturedImages } from './prepareCapturedImages';
 
 export type CapturedPageSource =
   /** The capture RPC's undecoded answer (`callForRawResponseBody`). */
@@ -68,7 +70,7 @@ export const convertCapturedPageTask = defineBackgroundTask<
   SourceIRNodesPart
 >({
   name: 'web-import/convert-captured-page',
-  async run({ source, rootName, validate }, { emit }) {
+  async run({ source, rootName, validate }, { emit, signal }) {
     let capture: WebLayersCapture;
     if (source.kind === 'rpc-body')
       capture = decodeRpcResponseBody(source.bytes) as CaptureResult;
@@ -81,7 +83,8 @@ export const convertCapturedPageTask = defineBackgroundTask<
         warnings: source.warnings.map(deviceCaptureWarning),
       };
     }
-    const converted = await convertWebLayersToSourceIR(capture.layerTree, {
+    const layerTree = await prepareCapturedImages(capture.layerTree, signal);
+    const converted = await convertWebLayersToSourceIR(layerTree, {
       resolveFontFamily: resolveAvailableFontFamily,
     });
     const ir =

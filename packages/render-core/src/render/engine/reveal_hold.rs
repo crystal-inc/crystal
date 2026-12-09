@@ -49,7 +49,11 @@ impl RevealHold {
     /// already held keeps its older snapshot: that is what is on screen. The
     /// frame allowance counts from the first hold, so repeated reveals cannot
     /// keep old pixels on screen indefinitely.
-    pub(super) fn hold(&mut self, factor: f32, tiles: impl IntoIterator<Item = (Tile, HeldPixels)>) {
+    pub(super) fn hold(
+        &mut self,
+        factor: f32,
+        tiles: impl IntoIterator<Item = (Tile, HeldPixels)>,
+    ) {
         if self.is_active() && (self.factor - factor).abs() > 1e-3 {
             self.release();
         }
@@ -136,7 +140,10 @@ mod tests {
             assert!(hold.is_active());
         }
         hold.settle(false, 1.0);
-        assert!(!hold.is_active(), "a reveal that never gets ready still shows");
+        assert!(
+            !hold.is_active(),
+            "a reveal that never gets ready still shows"
+        );
     }
 
     #[test]
@@ -144,7 +151,10 @@ mod tests {
         let mut hold = RevealHold::default();
         hold.hold(1.0, [((0, 0), HeldPixels::Empty)]);
         assert!(hold.image((0, 0), 1.0).is_some());
-        assert!(hold.image((0, 0), 2.0).is_none(), "another band's tile is not held");
+        assert!(
+            hold.image((0, 0), 2.0).is_none(),
+            "another band's tile is not held"
+        );
         hold.settle(false, 2.0);
         assert!(!hold.is_active());
     }
@@ -159,10 +169,16 @@ mod tests {
         hold.hold(1.0, [((0, 1), HeldPixels::Empty)]);
         assert!(hold.image((0, 0), 1.0).is_some() && hold.image((0, 1), 1.0).is_some());
         hold.settle(false, 1.0);
-        assert!(!hold.is_active(), "a repeated reveal does not extend the hold");
+        assert!(
+            !hold.is_active(),
+            "a repeated reveal does not extend the hold"
+        );
 
         hold.hold(1.0, [((0, 0), HeldPixels::Empty)]);
         hold.settle(false, 1.0);
-        assert!(hold.is_active(), "a hold after release starts a fresh allowance");
+        assert!(
+            hold.is_active(),
+            "a hold after release starts a fresh allowance"
+        );
     }
 }

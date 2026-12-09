@@ -832,10 +832,6 @@ export class RenderCoreGraphBinding {
     return this.assetRegistry.get(src)?.slice();
   }
 
-  releaseResourceWaiters(): void {
-    this.assetPushChannel.releaseWaiters();
-  }
-
   async awaitPendingResourcePushes(
     nodeId?: string,
     region?: ExportRegionOptions,

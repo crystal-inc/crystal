@@ -331,7 +331,6 @@ fn image_fills_respect_layer_order_node_clip_and_opacity() {
         "solid fill paints above image fill",
     );
 
-
     assert_px_close(
         read_px(&mut surface, 100, 30),
         [0, 0, 255, 128],
@@ -487,16 +486,27 @@ fn subpixel_leaf_is_skipped_at_low_scale_and_paints_at_normal_scale() {
 fn line_art_keeps_quarter_pixel_parts_while_other_leaves_drop_below_a_pixel() {
     let visited = |kind: Kind, size: f32| {
         let mut pool = ShapesPool::new();
-        pool.upsert(Shape { kind, ..rect(1, 0, 10.0, 10.0, size, size, 0xFF0000FF) });
+        pool.upsert(Shape {
+            kind,
+            ..rect(1, 0, 10.0, 10.0, size, size, 0xFF0000FF)
+        });
         crate::metrics::reset_frame_metrics();
         paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
         crate::metrics::frame_metrics().paint_walk_nodes
     };
     for kind in [Kind::Path, Kind::Line, Kind::Arrow] {
-        assert_eq!(visited(kind.clone(), 0.5), 1, "{kind:?} half a pixel wide still paints");
+        assert_eq!(
+            visited(kind.clone(), 0.5),
+            1,
+            "{kind:?} half a pixel wide still paints"
+        );
         assert_eq!(visited(kind, 0.2), 0, "below a quarter pixel it is dropped");
     }
-    assert_eq!(visited(Kind::Rect, 0.5), 0, "a half-pixel rect is still dropped");
+    assert_eq!(
+        visited(Kind::Rect, 0.5),
+        0,
+        "a half-pixel rect is still dropped"
+    );
     assert_eq!(visited(Kind::Rect, 1.0), 1);
 }
 
@@ -511,14 +521,22 @@ fn resizing_a_subpixel_leaf_paints_its_live_box() {
         pool.upsert(leaf.clone());
         let mut modifiers = Modifiers::new();
         let sample = |pool: &ShapesPool, modifiers: &Modifiers| {
-            read_px(&mut paint_to_surface(pool, modifiers, &test_viewport()), 40, 40)
+            read_px(
+                &mut paint_to_surface(pool, modifiers, &test_viewport()),
+                40,
+                40,
+            )
         };
         assert_eq!(sample(&pool, &modifiers), [0; 4]);
         modifiers.set_box(2, 0., 0., 80., 80., 0., 0., false);
         assert_eq!(sample(&pool, &modifiers), [255, 0, 0, 255]);
         modifiers.clean();
         assert_eq!(sample(&pool, &modifiers), [0; 4]);
-        pool.upsert(Shape { w: 80., h: 80., ..leaf });
+        pool.upsert(Shape {
+            w: 80.,
+            h: 80.,
+            ..leaf
+        });
         assert_eq!(sample(&pool, &modifiers), [255, 0, 0, 255]);
     }
 }
@@ -530,7 +548,8 @@ fn subpixel_node_with_large_shadow_is_not_skipped() {
     // world px → 200.6 × 0.05 ≈ 10 device px ≫ 1 → must NOT be skipped: the
     // shadow is visible even when the body is sub-pixel.
     let mut s = rect(1, 0, 10.0, 10.0, 0.6, 0.6, 0xFF0000FF);
-    s.effects = vec![Effect { program: None,
+    s.effects = vec![Effect {
+        program: None,
         kind: EffectKind::DropShadow,
         blend_mode: BlendMode::Normal,
         visible: true,
@@ -1118,7 +1137,8 @@ fn save_layer_telemetry_counts_d2_d4_and_blur_layers() {
     // fusion gate declines it (a fused solid leaf pushes NO layer by design;
     // the layered route remains for stroked/gradient/shadowed casters).
     let mut blurred = rect(6, 0, 300.0, 0.0, 80.0, 80.0, 0xFF0000FF);
-    blurred.effects = vec![Effect { program: None,
+    blurred.effects = vec![Effect {
+        program: None,
         kind: EffectKind::Blur,
         blend_mode: BlendMode::Normal,
         visible: true,
@@ -1143,7 +1163,8 @@ fn save_layer_telemetry_counts_d2_d4_and_blur_layers() {
     // (d) FUSED blur: a solid stroke-less leaf — the mask-filter fusion
     // handles it with ZERO save_layers (backlog 19).
     let mut fused = rect(7, 0, 450.0, 0.0, 80.0, 80.0, 0x00FF00FF);
-    fused.effects = vec![Effect { program: None,
+    fused.effects = vec![Effect {
+        program: None,
         kind: EffectKind::Blur,
         blend_mode: BlendMode::Normal,
         visible: true,
@@ -2026,18 +2047,44 @@ fn arrows_paint_only_the_authored_endpoint_shape_with_the_shaft_paint() {
 fn round_endpoints_follow_stroke_width_independently_without_double_opacity() {
     for kind in [Kind::Line, Kind::Arrow] {
         for width in [4.0, 20.0] {
-            let mut shape = polyline_shape(kind.clone(), 50.0, 50.0, 100.0, 0.0,
-                vec![(0.0, 0.0), (100.0, 0.0)], EndpointKind::Round, EndpointKind::None);
+            let mut shape = polyline_shape(
+                kind.clone(),
+                50.0,
+                50.0,
+                100.0,
+                0.0,
+                vec![(0.0, 0.0), (100.0, 0.0)],
+                EndpointKind::Round,
+                EndpointKind::None,
+            );
             shape.strokes = vec![solid_stroke(0xFF000080, width, StrokePosition::Center)];
             let mut pool = ShapesPool::new();
             pool.upsert(shape);
             let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
             let left = 50 - (width / 2.0) as i32 + 1;
-            assert_px_close(read_px(&mut surface, left, 49), [255, 0, 0, 128], 3, "round start radius follows width");
-            assert_px_close(read_px(&mut surface, 50, 49), [255, 0, 0, 128], 3, "cap/shaft join paints once");
-            assert_eq!(read_px(&mut surface, 151, 49), [0, 0, 0, 0], "other end remains flat");
+            assert_px_close(
+                read_px(&mut surface, left, 49),
+                [255, 0, 0, 128],
+                3,
+                "round start radius follows width",
+            );
+            assert_px_close(
+                read_px(&mut surface, 50, 49),
+                [255, 0, 0, 128],
+                3,
+                "cap/shaft join paints once",
+            );
+            assert_eq!(
+                read_px(&mut surface, 151, 49),
+                [0, 0, 0, 0],
+                "other end remains flat"
+            );
             if width == 20.0 {
-                assert_eq!(read_px(&mut surface, 41, 41), [0, 0, 0, 0], "rounded corner, not a projecting square");
+                assert_eq!(
+                    read_px(&mut surface, 41, 41),
+                    [0, 0, 0, 0],
+                    "rounded corner, not a projecting square"
+                );
             }
         }
     }
@@ -2046,17 +2093,46 @@ fn round_endpoints_follow_stroke_width_independently_without_double_opacity() {
 #[test]
 fn round_endpoints_follow_reversed_and_vertical_segments() {
     for (points, w, h, round_pixel, flat_pixel) in [
-        (vec![(100.0, 0.0), (0.0, 0.0)], 100.0, 0.0, (154, 49), (49, 49)),
-        (vec![(0.0, 100.0), (0.0, 0.0)], 0.0, 100.0, (49, 154), (49, 49)),
+        (
+            vec![(100.0, 0.0), (0.0, 0.0)],
+            100.0,
+            0.0,
+            (154, 49),
+            (49, 49),
+        ),
+        (
+            vec![(0.0, 100.0), (0.0, 0.0)],
+            0.0,
+            100.0,
+            (49, 154),
+            (49, 49),
+        ),
     ] {
-        let mut shape = polyline_shape(Kind::Line, 50.0, 50.0, w, h, points,
-            EndpointKind::Round, EndpointKind::None);
+        let mut shape = polyline_shape(
+            Kind::Line,
+            50.0,
+            50.0,
+            w,
+            h,
+            points,
+            EndpointKind::Round,
+            EndpointKind::None,
+        );
         shape.strokes = vec![solid_stroke(0xFF0000FF, 20.0, StrokePosition::Center)];
         let mut pool = ShapesPool::new();
         pool.upsert(shape);
         let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
-        assert_px_close(read_px(&mut surface, round_pixel.0, round_pixel.1), [255, 0, 0, 255], 3, "round follows ordered start");
-        assert_eq!(read_px(&mut surface, flat_pixel.0, flat_pixel.1), [0, 0, 0, 0], "ordered end stays flat");
+        assert_px_close(
+            read_px(&mut surface, round_pixel.0, round_pixel.1),
+            [255, 0, 0, 255],
+            3,
+            "round follows ordered start",
+        );
+        assert_eq!(
+            read_px(&mut surface, flat_pixel.0, flat_pixel.1),
+            [0, 0, 0, 0],
+            "ordered end stays flat"
+        );
     }
 }
 
@@ -2066,15 +2142,33 @@ fn round_endpoints_skip_duplicate_vertices_and_collapsed_segments_form_a_disc() 
         (vec![(0.0, 0.0), (0.0, 0.0), (100.0, 0.0)], 100.0),
         (vec![(0.0, 0.0), (0.0, 0.0)], 0.0),
     ] {
-        let mut shape = polyline_shape(Kind::Line, 50.0, 50.0, width, 0.0, points,
-            EndpointKind::Round, EndpointKind::Round);
+        let mut shape = polyline_shape(
+            Kind::Line,
+            50.0,
+            50.0,
+            width,
+            0.0,
+            points,
+            EndpointKind::Round,
+            EndpointKind::Round,
+        );
         shape.strokes = vec![solid_stroke(0xFF0000FF, 20.0, StrokePosition::Center)];
         let mut pool = ShapesPool::new();
         pool.upsert(shape);
         let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
-        assert_px_close(read_px(&mut surface, 44, 49), [255, 0, 0, 255], 3, "round projects outward even with no first segment");
+        assert_px_close(
+            read_px(&mut surface, 44, 49),
+            [255, 0, 0, 255],
+            3,
+            "round projects outward even with no first segment",
+        );
         if width == 0.0 {
-            assert_px_close(read_px(&mut surface, 55, 49), [255, 0, 0, 255], 3, "collapsed round is a whole disc");
+            assert_px_close(
+                read_px(&mut surface, 55, 49),
+                [255, 0, 0, 255],
+                3,
+                "collapsed round is a whole disc",
+            );
         }
     }
 }
@@ -2828,7 +2922,8 @@ fn build_composite_scene() -> ShapesPool {
         border_contour: None,
     }];
     f.effects = vec![
-        Effect { program: None,
+        Effect {
+            program: None,
             kind: EffectKind::DropShadow,
             blend_mode: BlendMode::Normal,
             visible: true,
@@ -2837,7 +2932,8 @@ fn build_composite_scene() -> ShapesPool {
             radius: 0.0,
             spread: 0.0,
         },
-        Effect { program: None,
+        Effect {
+            program: None,
             kind: EffectKind::InnerShadow,
             blend_mode: BlendMode::Normal,
             visible: true,
@@ -2846,7 +2942,8 @@ fn build_composite_scene() -> ShapesPool {
             radius: 8.0,
             spread: 0.0,
         },
-        Effect { program: None,
+        Effect {
+            program: None,
             kind: EffectKind::Blur,
             blend_mode: BlendMode::Normal,
             visible: true,
@@ -3145,8 +3242,11 @@ fn variant_root_rotation_is_placement_but_instance_and_child_rotations_are_conte
                 [0, 0, 0, 0],
                 "the child rotation must still affect its silhouette"
             );
-            assert_eq!(read_px(&mut surface, 250, 170), [0, 0, 0, 0],
-                "the source clip still clips overflow inside the rotated instance");
+            assert_eq!(
+                read_px(&mut surface, 250, 170),
+                [0, 0, 0, 0],
+                "the source clip still clips overflow inside the rotated instance"
+            );
         }
     }
 }
@@ -3197,7 +3297,8 @@ fn variant_snapshot_cancels_root_rotation_at_scaled_padded_bake_origin() {
     let mut variant = frame(10, ROOT_PARENT, 31.0, 27.0, 100.0, 80.0, 0);
     variant.rotation = 37.0;
     variant.fills = solid_fills(0x0000FFFF);
-    variant.effects = vec![Effect { program: None,
+    variant.effects = vec![Effect {
+        program: None,
         kind: EffectKind::DropShadow,
         blend_mode: BlendMode::Normal,
         visible: true,
@@ -4279,21 +4380,31 @@ fn ordered_tile_tree_preserves_pixels_after_reorder_reparent_and_remove() {
     check(&pool);
 }
 
-
 #[test]
 fn layer_blur_source_preserves_child_effects_clips_and_opacity_without_scene_mutation() {
     use crate::render::{EmptyImageProvider, EmptyInstanceProvider, EmptyTextLayoutProvider};
     use skia_safe::Matrix;
     fn pixels(mut surface: Surface) -> Vec<u8> {
-        let info = skia_safe::ImageInfo::new((256, 256), skia_safe::ColorType::RGBA8888,
-            skia_safe::AlphaType::Premul, None);
+        let info = skia_safe::ImageInfo::new(
+            (256, 256),
+            skia_safe::ColorType::RGBA8888,
+            skia_safe::AlphaType::Premul,
+            None,
+        );
         let mut bytes = vec![0; 256 * 256 * 4];
         assert!(surface.read_pixels(&info, &mut bytes, 256 * 4, (0, 0)));
         bytes
     }
-    let effect = |kind, radius| Effect { program: None,kind, radius, visible: true,
-        blend_mode: BlendMode::Normal, rgba: 0x112233A0, offset: (2.0, 3.0),
-        spread: 0.0};
+    let effect = |kind, radius| Effect {
+        program: None,
+        kind,
+        radius,
+        visible: true,
+        blend_mode: BlendMode::Normal,
+        rgba: 0x112233A0,
+        offset: (2.0, 3.0),
+        spread: 0.0,
+    };
     for (children, leaf) in [(1, false), (2, false), (10000, false), (0, true)] {
         let mut pool = ShapesPool::new();
         let mut root = frame(1, ROOT_PARENT, 35.375, 25.625, 150.0, 160.0, 0xFF334499);
@@ -4301,46 +4412,102 @@ fn layer_blur_source_preserves_child_effects_clips_and_opacity_without_scene_mut
         root.blend_mode = BlendMode::Multiply;
         root.clip_content = true;
         root.corner_radius = [13.25; 4];
-        root.effects = vec![effect(EffectKind::Blur, 28.0), effect(EffectKind::InnerShadow, 6.0)];
-        if leaf { root.fills.extend(solid_fills(0x3399FF77)); }
+        root.effects = vec![
+            effect(EffectKind::Blur, 28.0),
+            effect(EffectKind::InnerShadow, 6.0),
+        ];
+        if leaf {
+            root.fills.extend(solid_fills(0x3399FF77));
+        }
         pool.upsert(root.clone());
         for index in 0..children {
-            let mut child = rect(index + 2, 1, (index % 100) as f32 * 1.5 - 8.0,
-                (index / 100) as f32 * 1.6 - 7.0, 15.0, 12.0, 0x2277CCBB);
+            let mut child = rect(
+                index + 2,
+                1,
+                (index % 100) as f32 * 1.5 - 8.0,
+                (index / 100) as f32 * 1.6 - 7.0,
+                15.0,
+                12.0,
+                0x2277CCBB,
+            );
             child.opacity = 0.61;
-            if index < 2 { child.effects.push(effect(EffectKind::Blur, 4.0)); }
+            if index < 2 {
+                child.effects.push(effect(EffectKind::Blur, 4.0));
+            }
             pool.upsert(child);
         }
         // Independent reference: replace just the root through the existing
         // source view, preserving authored sibling order and all descendants.
         let mut control_root = root.clone();
-        control_root.effects.retain(|effect| effect.kind != EffectKind::Blur);
+        control_root
+            .effects
+            .retain(|effect| effect.kind != EffectKind::Blur);
         control_root.blend_mode = BlendMode::Normal;
         // A multi-drawable group's opacity lives outside its source. A leaf
         // keeps the original per-drawable opacity inside it.
-        if !leaf { control_root.opacity = 1.0; }
+        if !leaf {
+            control_root.opacity = 1.0;
+        }
         let control = super::group::WithSubstitutedShape {
-            inner: &pool, id: 1, shape: &control_root,
+            inner: &pool,
+            id: 1,
+            shape: &control_root,
         };
         let mut expected = surfaces::raster_n32_premul((256, 256)).unwrap();
         let mut source = surfaces::raster_n32_premul((256, 256)).unwrap();
-        for surface in [&mut expected, &mut source] { surface.canvas().clear(skia_safe::Color::TRANSPARENT); }
+        for surface in [&mut expected, &mut source] {
+            surface.canvas().clear(skia_safe::Color::TRANSPARENT);
+        }
         let modifiers = Modifiers::new();
-        try_paint_export_root_slice(expected.canvas(), &control, &modifiers,
-            &EmptyImageProvider, &EmptyInstanceProvider, &EmptyTextLayoutProvider,
+        try_paint_export_root_slice(
+            expected.canvas(),
+            &control,
+            &modifiers,
+            &EmptyImageProvider,
+            &EmptyInstanceProvider,
+            &EmptyTextLayoutProvider,
             &crate::render::programs::NoPrograms,
-            &[1], &Matrix::new_identity(), 1.0).unwrap();
-        let composition = try_paint_layer_blur_source(source.canvas(), &pool, &modifiers,
-            &EmptyImageProvider, &EmptyInstanceProvider, &EmptyTextLayoutProvider,
+            &[1],
+            &Matrix::new_identity(),
+            1.0,
+        )
+        .unwrap();
+        let composition = try_paint_layer_blur_source(
+            source.canvas(),
+            &pool,
+            &modifiers,
+            &EmptyImageProvider,
+            &EmptyInstanceProvider,
+            &EmptyTextLayoutProvider,
             &crate::render::programs::NoPrograms,
-            1, &Matrix::new_identity(), 1.0).unwrap().unwrap();
+            1,
+            &Matrix::new_identity(),
+            1.0,
+        )
+        .unwrap()
+        .unwrap();
         assert!((composition.alpha_f() - if leaf { 1.0 } else { 0.57 }).abs() < 0.0001);
-        assert_eq!(composition.as_blend_mode(), Some(skia_safe::BlendMode::Multiply));
+        assert_eq!(
+            composition.as_blend_mode(),
+            Some(skia_safe::BlendMode::Multiply)
+        );
         let before = pixels(expected);
         let after = pixels(source);
-        let max = before.iter().zip(after).map(|(a,b)| a.abs_diff(b)).max().unwrap();
-        assert_eq!(max, 0, "children={children} leaf={leaf}: source scope changed input pixels");
-        assert_eq!(pool.get(1).unwrap().effects.len(), 2, "source capture must not edit authored effects");
+        let max = before
+            .iter()
+            .zip(after)
+            .map(|(a, b)| a.abs_diff(b))
+            .max()
+            .unwrap();
+        assert_eq!(
+            max, 0,
+            "children={children} leaf={leaf}: source scope changed input pixels"
+        );
+        assert_eq!(
+            pool.get(1).unwrap().effects.len(),
+            2,
+            "source capture must not edit authored effects"
+        );
         assert_eq!(pool.get(1).unwrap().opacity, 0.57);
     }
 }
@@ -4366,7 +4533,8 @@ fn nested_backdrop_reads_prior_siblings_but_not_later_siblings() {
             pool.upsert(rect(4, 3, 50.0, 32.0, 24.0, 64.0, 0xFF0000FF));
         }
         let mut pane = rect(5, 3, 40.0, 32.0, 48.0, 64.0, 0xFFFFFF33);
-        pane.effects.push(Effect { program: None,
+        pane.effects.push(Effect {
+            program: None,
             kind: EffectKind::BackgroundBlur,
             blend_mode: BlendMode::Normal,
             visible: true,
@@ -4427,19 +4595,31 @@ fn nested_backdrop_reads_prior_siblings_but_not_later_siblings() {
 
 #[test]
 fn reveal_only_bypasses_snapshots_that_contain_the_animated_source() {
-    use crate::render::{images::EmptyImageProvider, instances::InstanceProvider, text::EmptyTextLayoutProvider};
+    use crate::render::{
+        images::EmptyImageProvider, instances::InstanceProvider, text::EmptyTextLayoutProvider,
+    };
     use crate::scene::chrome_state::ChromeSceneReveal;
 
     struct Snapshots(std::cell::RefCell<Vec<u32>>);
     impl InstanceProvider for Snapshots {
-        fn resolved_instance_snapshot(&self, variant: u32, _: u64) -> Option<(&skia_safe::Image, Rect)> {
+        fn resolved_instance_snapshot(
+            &self,
+            variant: u32,
+            _: u64,
+        ) -> Option<(&skia_safe::Image, Rect)> {
             self.0.borrow_mut().push(variant);
             None
         }
     }
     let instance = |id, parent, x, variant| Shape {
-        id, parent, x, kind: Kind::Instance, instance_variant: Some(variant),
-        w: 64., h: 64., ..Default::default()
+        id,
+        parent,
+        x,
+        kind: Kind::Instance,
+        instance_variant: Some(variant),
+        w: 64.,
+        h: 64.,
+        ..Default::default()
     };
     let mut pool = ShapesPool::new();
     pool.upsert(frame(10, 0, 2000., 0., 64., 64., 0));
@@ -4452,10 +4632,27 @@ fn reveal_only_bypasses_snapshots_that_contain_the_animated_source() {
     let plan = ViewportPaintPlan::new(&[1, 2].into_iter().collect(), &pool);
     let mut surface = surfaces::raster_n32_premul((512, 512)).unwrap();
     let snapshots = Snapshots(Default::default());
-    paint_viewport(surface.canvas(), &pool, &Modifiers::new(), &test_viewport(),
-        &EmptyImageProvider, &snapshots, &EmptyTextLayoutProvider,
-        &crate::render::programs::NoPrograms, crate::render::lod::lod_flags_for(1.), false, &plan,
-        Some(&super::SceneRevealPlan::new(&pool, &[ChromeSceneReveal { id: 11, clip: 1., opacity: 0. }])));
+    paint_viewport(
+        surface.canvas(),
+        &pool,
+        &Modifiers::new(),
+        &test_viewport(),
+        &EmptyImageProvider,
+        &snapshots,
+        &EmptyTextLayoutProvider,
+        &crate::render::programs::NoPrograms,
+        crate::render::lod::lod_flags_for(1.),
+        false,
+        &plan,
+        Some(&super::SceneRevealPlan::new(
+            &pool,
+            &[ChromeSceneReveal {
+                id: 11,
+                clip: 1.,
+                opacity: 0.,
+            }],
+        )),
+    );
     assert_eq!(*snapshots.0.borrow(), [30]);
     assert_eq!(read_px(&mut surface, 16, 16), [0; 4]);
     assert_eq!(read_px(&mut surface, 116, 16), [0, 0, 255, 255]);
@@ -4504,10 +4701,21 @@ fn section_reveal_clips_only_screen_pixels_and_fades_children_after_opening() {
                 crate::render::lod::lod_flags_for(1.),
                 false,
                 &plan,
-                Some(&super::SceneRevealPlan::new(&pool, &[
-                    ChromeSceneReveal { id: 1, clip, opacity: 1. },
-                    ChromeSceneReveal { id: 2, clip: 1., opacity },
-                ])),
+                Some(&super::SceneRevealPlan::new(
+                    &pool,
+                    &[
+                        ChromeSceneReveal {
+                            id: 1,
+                            clip,
+                            opacity: 1.,
+                        },
+                        ChromeSceneReveal {
+                            id: 2,
+                            clip: 1.,
+                            opacity,
+                        },
+                    ],
+                )),
             );
         }
         surface.image_snapshot()
@@ -4543,7 +4751,9 @@ fn section_reveal_clips_only_screen_pixels_and_fades_children_after_opening() {
 
 #[test]
 fn frame_growth_keeps_hero_visible_and_expands_the_new_section_background() {
-    use crate::render::{images::EmptyImageProvider, instances::EmptyInstanceProvider, text::EmptyTextLayoutProvider};
+    use crate::render::{
+        images::EmptyImageProvider, instances::EmptyInstanceProvider, text::EmptyTextLayoutProvider,
+    };
     use crate::scene::chrome_state::ChromeSceneReveal;
     let mut pool = ShapesPool::new();
     let mut landing = frame(1, 0, 0., 0., 200., 400., 0xeeeeeeff);
@@ -4560,34 +4770,86 @@ fn frame_growth_keeps_hero_visible_and_expands_the_new_section_background() {
     let vp = test_viewport();
     let mut surface = surfaces::raster_n32_premul((512, 512)).unwrap();
     surface.canvas().clear(skia_safe::Color::TRANSPARENT);
-    paint_viewport(surface.canvas(), &pool, &modifiers, &vp,
-        &EmptyImageProvider, &EmptyInstanceProvider, &EmptyTextLayoutProvider,
+    paint_viewport(
+        surface.canvas(),
+        &pool,
+        &modifiers,
+        &vp,
+        &EmptyImageProvider,
+        &EmptyInstanceProvider,
+        &EmptyTextLayoutProvider,
         &crate::render::programs::NoPrograms,
-        crate::render::lod::lod_flags_for(1.), false, &plan,
-        Some(&super::SceneRevealPlan::new(&pool, &[
-            ChromeSceneReveal { id: 1, clip: 0.75, opacity: 1. },
-            ChromeSceneReveal { id: 3, clip: 0.5, opacity: 1. },
-            ChromeSceneReveal { id: 4, clip: 1., opacity: 0. },
-        ])));
+        crate::render::lod::lod_flags_for(1.),
+        false,
+        &plan,
+        Some(&super::SceneRevealPlan::new(
+            &pool,
+            &[
+                ChromeSceneReveal {
+                    id: 1,
+                    clip: 0.75,
+                    opacity: 1.,
+                },
+                ChromeSceneReveal {
+                    id: 3,
+                    clip: 0.5,
+                    opacity: 1.,
+                },
+                ChromeSceneReveal {
+                    id: 4,
+                    clip: 1.,
+                    opacity: 0.,
+                },
+            ],
+        )),
+    );
     let image = surface.image_snapshot();
     let pixel = |x, y| {
-        let info = skia_safe::ImageInfo::new((1, 1), skia_safe::ColorType::RGBA8888, skia_safe::AlphaType::Unpremul, None);
+        let info = skia_safe::ImageInfo::new(
+            (1, 1),
+            skia_safe::ColorType::RGBA8888,
+            skia_safe::AlphaType::Unpremul,
+            None,
+        );
         let mut pixel = [0u8; 4];
-        assert!(image.read_pixels(&info, &mut pixel, 4, (x, y), skia_safe::image::CachingHint::Disallow));
+        assert!(image.read_pixels(
+            &info,
+            &mut pixel,
+            4,
+            (x, y),
+            skia_safe::image::CachingHint::Disallow
+        ));
         pixel
     };
-    assert_eq!(pixel(40, 40), [255, 0, 0, 255], "existing hero stays visible");
-    assert_eq!(pixel(40, 240), [0, 0, 255, 255], "only the section's own background is visible under new content");
-    assert_eq!(pixel(40, 320), [0, 0, 0, 0], "the landing has not visually reached its final height");
-    assert_eq!(pixel(1, 298), [238, 238, 238, 255], "rounded bottom corners move with the resized background, rather than being wiped off");
+    assert_eq!(
+        pixel(40, 40),
+        [255, 0, 0, 255],
+        "existing hero stays visible"
+    );
+    assert_eq!(
+        pixel(40, 240),
+        [0, 0, 255, 255],
+        "only the section's own background is visible under new content"
+    );
+    assert_eq!(
+        pixel(40, 320),
+        [0, 0, 0, 0],
+        "the landing has not visually reached its final height"
+    );
+    assert_eq!(
+        pixel(1, 298),
+        [238, 238, 238, 255],
+        "rounded bottom corners move with the resized background, rather than being wiped off"
+    );
     assert_eq!(pool.get(1).unwrap().h, 400.);
     assert_eq!(pool.get(3).unwrap().h, 200.);
 }
 
-
 #[test]
 fn frame_growth_keeps_existing_content_visible_after_insertion_before_it() {
-    use crate::render::{images::EmptyImageProvider, instances::EmptyInstanceProvider, text::EmptyTextLayoutProvider};
+    use crate::render::{
+        images::EmptyImageProvider, instances::EmptyInstanceProvider, text::EmptyTextLayoutProvider,
+    };
     use crate::scene::chrome_state::ChromeSceneReveal;
     let mut pool = ShapesPool::new();
     let mut landing = frame(1, 0, 0., 0., 200., 400., 0xeeeeeeff);
@@ -4604,37 +4866,96 @@ fn frame_growth_keeps_existing_content_visible_after_insertion_before_it() {
     let vp = test_viewport();
     let mut surface = surfaces::raster_n32_premul((512, 512)).unwrap();
     surface.canvas().clear(skia_safe::Color::TRANSPARENT);
-    paint_viewport(surface.canvas(), &pool, &modifiers, &vp,
-        &EmptyImageProvider, &EmptyInstanceProvider, &EmptyTextLayoutProvider,
+    paint_viewport(
+        surface.canvas(),
+        &pool,
+        &modifiers,
+        &vp,
+        &EmptyImageProvider,
+        &EmptyInstanceProvider,
+        &EmptyTextLayoutProvider,
         &crate::render::programs::NoPrograms,
-        crate::render::lod::lod_flags_for(1.), false, &plan,
-        Some(&super::SceneRevealPlan::new(&pool, &[
-            ChromeSceneReveal { id: 1, clip: 0.75, opacity: 1. },
-            ChromeSceneReveal { id: 3, clip: 0.5, opacity: 1. },
-            ChromeSceneReveal { id: 4, clip: 1., opacity: 0. },
-        ])));
+        crate::render::lod::lod_flags_for(1.),
+        false,
+        &plan,
+        Some(&super::SceneRevealPlan::new(
+            &pool,
+            &[
+                ChromeSceneReveal {
+                    id: 1,
+                    clip: 0.75,
+                    opacity: 1.,
+                },
+                ChromeSceneReveal {
+                    id: 3,
+                    clip: 0.5,
+                    opacity: 1.,
+                },
+                ChromeSceneReveal {
+                    id: 4,
+                    clip: 1.,
+                    opacity: 0.,
+                },
+            ],
+        )),
+    );
     let image = surface.image_snapshot();
     let pixel = |x, y| {
-        let info = skia_safe::ImageInfo::new((1, 1), skia_safe::ColorType::RGBA8888, skia_safe::AlphaType::Unpremul, None);
+        let info = skia_safe::ImageInfo::new(
+            (1, 1),
+            skia_safe::ColorType::RGBA8888,
+            skia_safe::AlphaType::Unpremul,
+            None,
+        );
         let mut pixel = [0u8; 4];
-        assert!(image.read_pixels(&info, &mut pixel, 4, (x, y), skia_safe::image::CachingHint::Disallow));
+        assert!(image.read_pixels(
+            &info,
+            &mut pixel,
+            4,
+            (x, y),
+            skia_safe::image::CachingHint::Disallow
+        ));
         pixel
     };
     assert_eq!(pixel(40, 340), [255, 0, 0, 255], "existing sibling at its canonical position must not be hidden by artificial background height");
-    assert_eq!(pixel(40, 40), [0, 0, 255, 255], "inserted section shows its background before new content");
+    assert_eq!(
+        pixel(40, 40),
+        [0, 0, 255, 255],
+        "inserted section shows its background before new content"
+    );
     // Wrapping an existing node in a new, initially zero-height painted body
     // must also preserve it. New content remains hidden through its own opacity.
     pool.upsert(rect(2, 3, 0., 0., 200., 200., 0xff0000ff));
     let wrapped_plan = ViewportPaintPlan::new(&[1, 2, 3, 4].into_iter().collect(), &pool);
     surface.canvas().clear(skia_safe::Color::TRANSPARENT);
-    paint_viewport(surface.canvas(), &pool, &modifiers, &vp,
-        &EmptyImageProvider, &EmptyInstanceProvider, &EmptyTextLayoutProvider,
+    paint_viewport(
+        surface.canvas(),
+        &pool,
+        &modifiers,
+        &vp,
+        &EmptyImageProvider,
+        &EmptyInstanceProvider,
+        &EmptyTextLayoutProvider,
         &crate::render::programs::NoPrograms,
-        crate::render::lod::lod_flags_for(1.), false, &wrapped_plan,
-        Some(&super::SceneRevealPlan::new(&pool, &[
-            ChromeSceneReveal { id: 3, clip: 0., opacity: 1. },
-            ChromeSceneReveal { id: 4, clip: 1., opacity: 0. },
-        ])));
+        crate::render::lod::lod_flags_for(1.),
+        false,
+        &wrapped_plan,
+        Some(&super::SceneRevealPlan::new(
+            &pool,
+            &[
+                ChromeSceneReveal {
+                    id: 3,
+                    clip: 0.,
+                    opacity: 1.,
+                },
+                ChromeSceneReveal {
+                    id: 4,
+                    clip: 1.,
+                    opacity: 0.,
+                },
+            ],
+        )),
+    );
     assert_eq!(read_px(&mut surface, 40, 40), [255, 0, 0, 255]);
     assert_eq!(pool.get(1).unwrap().h, 400.);
     assert_eq!(pool.get(3).unwrap().h, 200.);
@@ -4802,7 +5123,11 @@ fn a_raster_canvas_never_allocates_or_steps_program_state() {
         false,
         None,
     );
-    assert_eq!(read_px(&mut surface, 50, 30)[3], 0, "no state, nothing drawn");
+    assert_eq!(
+        read_px(&mut surface, 50, 30)[3],
+        0,
+        "no state, nothing drawn"
+    );
     assert_eq!(store.state_count(), 0);
     assert_eq!(store.state_step_count(), 0);
 }
@@ -4852,8 +5177,14 @@ fn a_raster_presentation_reads_each_state_step_back_once() {
     let vp = test_viewport();
     let mut device = surfaces::raster_n32_premul((16, 16)).unwrap();
     let mut present = |store: &mut ProgramStore, frame: u64| {
-        let programs = LivePrograms::new(store, ProgramFrame { frame, ..Default::default() })
-            .with_raster_presentation(device.canvas());
+        let programs = LivePrograms::new(
+            store,
+            ProgramFrame {
+                frame,
+                ..Default::default()
+            },
+        )
+        .with_raster_presentation(device.canvas());
         for _ in 0..2 {
             let mut tile = surfaces::raster_n32_premul((512, 512)).unwrap();
             paint_tile(
@@ -4871,7 +5202,11 @@ fn a_raster_presentation_reads_each_state_step_back_once() {
                 false,
                 None,
             );
-            assert_eq!(read_px(&mut tile, 50, 30), [255, 0, 0, 255], "the state is drawn");
+            assert_eq!(
+                read_px(&mut tile, 50, 30),
+                [255, 0, 0, 255],
+                "the state is drawn"
+            );
         }
     };
     present(&mut store, 1);

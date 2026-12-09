@@ -1,11 +1,12 @@
 /**
  * DEV-tools instrumentation bus for the OFF-the-render() costs the per-frame
- * metrics read-back can't see — currently off-thread image decode. The
+ * metrics read-back can't see — currently image preparation on the browser
+ * canvas's worker (decode and resample). The
  * render-core profiler reads these alongside the wasm per-pass µs and the
  * TS-engine per-stage timings the engine sink supplies.
  *
  * This is a tiny module-level COUNTER bus, not a pub/sub: the producers
- * (the engine's off-thread decode) call the `report*` functions, which mutate a
+ * (the web host's image preparation client) call the `report*` functions, which mutate a
  * module-level {@link InstrumentationState}; the
  * profiler polls {@link readInstrumentation} at its ~10Hz refresh. No
  * subscription / fan-out — the profiler already has a refresh tick, so a pull is
@@ -20,7 +21,7 @@
 
 /** A point-in-time snapshot of worker + decode activity (read by the profiler). */
 export interface InstrumentationSnapshot {
-  /** Off-thread image decode (`createImageBitmap` + pixel read-back). */
+  /** Image preparation jobs on the canvas's worker (decode and resample). */
   imageDecode: WorkerLaneSnapshot;
   /** `apply_deltas` rejections (render-core-audit P0 #19). */
   deltaErrors: DeltaErrorSnapshot;
@@ -105,12 +106,12 @@ function complete(lane: MutableLane, durationMs: number): void {
   if (d > lane.maxDurationMs) lane.maxDurationMs = d;
 }
 
-/** Report an off-thread image decode ENQUEUED. */
+/** Report an image preparation job handed to the worker. */
 export function reportImageDecodeEnqueued(): void {
   enqueue(state.imageDecode);
 }
 
-/** Report an off-thread image decode COMPLETE with its wall-clock duration (ms). */
+/** Report an image preparation job answered, with its wall-clock duration (ms). */
 export function reportImageDecodeComplete(durationMs: number): void {
   complete(state.imageDecode, durationMs);
 }

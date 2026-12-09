@@ -182,9 +182,21 @@ fn committing_a_settled_partial_translation_group_restores_canonical_tiles() {
     state.prepare_pending_modifiers_for_frame();
     assert_eq!(state.pool.get(1).unwrap().x, 620.0);
     assert!(state.modifiers.is_empty());
-    assert_eq!(state.modifiers.effective_local(state.pool.get(1).unwrap()).x, 620.0);
-    let moved = state.grid.tiles_of(1).expect("committed root must remain indexed");
+    assert_eq!(
+        state
+            .modifiers
+            .effective_local(state.pool.get(1).unwrap())
+            .x,
+        620.0
+    );
+    let moved = state
+        .grid
+        .tiles_of(1)
+        .expect("committed root must remain indexed");
     assert_eq!((moved.min_col, moved.max_col), (1, 1));
-    let untouched = state.grid.tiles_of(2).expect("unselected root must remain indexed");
+    let untouched = state
+        .grid
+        .tiles_of(2)
+        .expect("unselected root must remain indexed");
     assert_eq!((untouched.min_col, untouched.max_col), (5, 5));
 }

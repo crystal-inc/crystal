@@ -11,12 +11,10 @@ import {
   bytesToBase64,
   createCacheScope,
   type CacheScope,
-  type CacheSlot,
-} from '@repo/shared';
+  type CacheSlot, rasterHeaderSize } from '@repo/shared';
 import { DEFAULT_CAPTURE_LIMITS, type CaptureLimits } from '../capture-limits';
 import { fetchAssetInPage } from '../in-page/fetch-asset';
 import { listProtectedStyleSheetUrls } from '../in-page/list-protected-style-sheets';
-import { rasterHeaderSize } from '../raster-header-size';
 import { extractCssImportUrls } from '../resources/css-import-urls';
 import {
   isolateVisualRegion,
@@ -518,10 +516,10 @@ export function createWebViewCaptureHost(
     normalizeFont,
     async imageSize(dataUrl, maxPixels) {
       try {
-        // The page chose these bytes: refuse a declared size past the budget, or one that
-        // cannot be read, before anything decodes them in this process.
+        // The page chose these bytes: refuse a declared size past the budget before
+        // anything decodes them in this process.
         const declared = rasterHeaderSize(dataUrlBytes(dataUrl));
-        if (!declared || declared.width * declared.height > maxPixels)
+        if (declared && declared.width * declared.height > maxPixels)
           return null;
         const bitmap = await createImageBitmap(
           await (await fetch(dataUrl)).blob(),

@@ -1,11 +1,10 @@
 import { getClientHost, type PickedFile } from '@/platform';
+import { RASTER_IMAGE_EXTENSIONS } from '@/shared/images/imageFileExtensions';
 import { pickFilesWithFeedback } from '@/shared/pickFilesWithFeedback';
 
 /** Extensions a host without local file references offers for an agent message. */
-const UPLOADABLE_EXTENSIONS = [
-  'png',
-  'jpg',
-  'jpeg',
+export const UPLOADABLE_EXTENSIONS = [
+  ...RASTER_IMAGE_EXTENSIONS,
   'svg',
   'txt',
   'md',

@@ -166,9 +166,7 @@ pub(crate) fn instance_content_bounds(
 ) -> Option<Aabb> {
     let roots = [owner.unwrap_or(variant)];
     let mut walk = match owner {
-        Some(owner) => {
-            EffectiveOccurrenceResourceWalk::for_instance_variant(owner, variant)
-        }
+        Some(owner) => EffectiveOccurrenceResourceWalk::for_instance_variant(owner, variant),
         None => EffectiveOccurrenceResourceWalk::new(),
     };
     let mut stack: Vec<OccurrenceBounds> = Vec::new();

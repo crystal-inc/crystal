@@ -35,14 +35,15 @@ use proptest::prelude::*;
 
 use render_core::delta::generated_layout_v2::{
     BLEND_MULTIPLY, BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION,
-    EFFECT_DROP_SHADOW, FILL_RULE_EVENODD, HANDLE_FLAG_OUT, HEADER_FLAG_BULK, HEADER_SIZE,
-    IMAGE_FIT_COVER, KIND_ELLIPSE, KIND_FRAME, KIND_IMAGE, KIND_LINE, KIND_PATH, KIND_RECT,
-    KIND_TEXT, OFFSET_BLENDMODE, OFFSET_CORNERRADIUS, OFFSET_CORNERSMOOTHING, OFFSET_FLAGS,
-    OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY, OFFSET_PARENT, OFFSET_ROTATION,
+    EFFECT_DROP_SHADOW, EFFECT_PROGRAM, FILL_RULE_EVENODD, HANDLE_FLAG_OUT, HEADER_FLAG_BULK,
+    HEADER_SIZE, IMAGE_FIT_COVER, KIND_ELLIPSE, KIND_FRAME, KIND_IMAGE, KIND_LINE, KIND_PATH,
+    KIND_RECT, KIND_TEXT, OFFSET_BLENDMODE, OFFSET_CORNERRADIUS, OFFSET_CORNERSMOOTHING,
+    OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY, OFFSET_PARENT, OFFSET_ROTATION,
     OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_REMOVE, OP_REORDER, OP_UPSERT,
-    EFFECT_PROGRAM, PAINT_PROGRAM, PAINT_SOLID, RECORD_TAG_V2_SIZE, REMOVE_SIZE, SECTION_BIT_EFFECTS, SECTION_BIT_FILLS,
-    SECTION_BIT_IMAGE, SECTION_BIT_PATH, SECTION_BIT_POINTS, SECTION_BIT_STROKES, SECTION_BIT_TEXT,
-    STROKE_POSITION_INSIDE, UPSERT_CORE_SIZE, VERTEX_MIRRORED, VERTEX_STRAIGHT,
+    PAINT_PROGRAM, PAINT_SOLID, RECORD_TAG_V2_SIZE, REMOVE_SIZE, SECTION_BIT_EFFECTS,
+    SECTION_BIT_FILLS, SECTION_BIT_IMAGE, SECTION_BIT_PATH, SECTION_BIT_POINTS,
+    SECTION_BIT_STROKES, SECTION_BIT_TEXT, STROKE_POSITION_INSIDE, UPSERT_CORE_SIZE,
+    VERTEX_MIRRORED, VERTEX_STRAIGHT,
 };
 use render_core::scene::{apply_delta_v2, AppliedDelta, DeltaError, Kind, Shape, ShapesPool};
 
@@ -141,7 +142,8 @@ fn core_bytes(spec: &CoreSpec) -> Vec<u8> {
     }
     core[OFFSET_CORNERSMOOTHING..OFFSET_CORNERSMOOTHING + 4]
         .copy_from_slice(&spec.corner_smoothing.to_le_bytes());
-    core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2].copy_from_slice(&spec.section_mask.to_le_bytes());
+    core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2]
+        .copy_from_slice(&spec.section_mask.to_le_bytes());
     core
 }
 
@@ -378,7 +380,14 @@ fn buffer_path_two_vertices() -> Vec<u8> {
         FILL_RULE_EVENODD,
         true,
         &[
-            vertex_bytes(10.0, 20.0, (7.0, 8.0), (1.0, 2.0), VERTEX_MIRRORED, HANDLE_FLAG_OUT),
+            vertex_bytes(
+                10.0,
+                20.0,
+                (7.0, 8.0),
+                (1.0, 2.0),
+                VERTEX_MIRRORED,
+                HANDLE_FLAG_OUT,
+            ),
             vertex_bytes(30.0, 40.0, (0.0, 0.0), (0.0, 0.0), VERTEX_STRAIGHT, 0),
         ],
     );
@@ -415,7 +424,8 @@ fn text_section_one_span(declared_len: u32, blob: &[u8]) -> Vec<u8> {
         TEXT_CONTAINER_HEADER_SIZE, TEXT_PARAGRAPH_HEADER_SIZE, TEXT_SPAN_OFFSET_BYTELEN,
     };
     let mut section = text_fixture::solid_text_section(blob, 1, 16.0, 0x000000ff, 1);
-    let byte_len = TEXT_CONTAINER_HEADER_SIZE + TEXT_PARAGRAPH_HEADER_SIZE + TEXT_SPAN_OFFSET_BYTELEN;
+    let byte_len =
+        TEXT_CONTAINER_HEADER_SIZE + TEXT_PARAGRAPH_HEADER_SIZE + TEXT_SPAN_OFFSET_BYTELEN;
     // Preserve the adversarial length independently of the actual blob bytes.
     section[byte_len..byte_len + 4].copy_from_slice(&declared_len.to_le_bytes());
     section
@@ -447,7 +457,9 @@ fn buffer_text_normal() -> Vec<u8> {
 /// `upsert`, independent of whether the parent shape itself exists).
 fn assert_pool_invariants(pool: &ShapesPool) {
     for id in pool.ids() {
-        let shape = pool.get(id).unwrap_or_else(|| panic!("id {id} from ids() has no get()"));
+        let shape = pool
+            .get(id)
+            .unwrap_or_else(|| panic!("id {id} from ids() has no get()"));
         assert_eq!(shape.id, id, "shape.id must equal its own pool key");
         let siblings = pool.children_of(shape.parent);
         assert!(
@@ -583,7 +595,8 @@ fn mutation_strategy() -> impl Strategy<Value = Mutation> {
     ];
     let extreme_u16 = prop_oneof![Just(u16::MAX), Just(u16::MAX - 1), Just(0u16), Just(1u16)];
     prop_oneof![
-        (any::<u8>(), any::<usize>()).prop_map(|(mask, offset)| Mutation::FlipByte { mask, offset }),
+        (any::<u8>(), any::<usize>())
+            .prop_map(|(mask, offset)| Mutation::FlipByte { mask, offset }),
         any::<usize>().prop_map(|offset| Mutation::Truncate { offset }),
         (any::<usize>(), extreme_u32)
             .prop_map(|(offset, value)| Mutation::OverwriteU32 { offset, value }),
@@ -744,7 +757,12 @@ fn length_field_set_to_u32_max_never_panics() {
 /// construct an actually-cyclic pool now that (a) rejects one via the public
 /// delta API.
 fn cyclic_rect(id: u32, parent: u32) -> Shape {
-    Shape { id, parent, kind: Kind::Rect, ..Shape::default() }
+    Shape {
+        id,
+        parent,
+        kind: Kind::Rect,
+        ..Shape::default()
+    }
 }
 
 #[test]
@@ -757,7 +775,11 @@ fn remove_on_self_parented_node_terminates() {
     // wire-encoded OP_REMOVE record) — only the seed bypasses it, since
     // OP_UPSERT is the only record kind the new wire guard touches.
     pool.upsert(cyclic_rect(1, 1));
-    assert_eq!(pool.children_of(1), &[1], "sanity: node 1 is now listed as its own child");
+    assert_eq!(
+        pool.children_of(1),
+        &[1],
+        "sanity: node 1 is now listed as its own child"
+    );
 
     let mut remove_buf = Vec::new();
     write_header(&mut remove_buf, 1, false);
@@ -804,8 +826,14 @@ fn upsert_self_parent_is_rejected_as_parent_cycle() {
     let mut buf = Vec::new();
     write_header(&mut buf, 1, true);
     write_upsert(&mut buf, &CoreSpec::new(1, 1, KIND_RECT), &[]); // id == parent
-    assert_eq!(apply_delta_v2(&mut pool, &buf), Err(DeltaError::ParentCycle));
-    assert!(pool.get(1).is_none(), "the self-parented shape must never land in the pool");
+    assert_eq!(
+        apply_delta_v2(&mut pool, &buf),
+        Err(DeltaError::ParentCycle)
+    );
+    assert!(
+        pool.get(1).is_none(),
+        "the self-parented shape must never land in the pool"
+    );
     assert_pool_invariants(&pool);
 }
 
@@ -820,7 +848,10 @@ fn upsert_two_cycle_in_same_buffer_is_rejected_as_parent_cycle() {
     // this record must be rejected.
     write_upsert(&mut buf, &CoreSpec::new(1, 2, KIND_RECT), &[]);
     write_upsert(&mut buf, &CoreSpec::new(2, 1, KIND_RECT), &[]);
-    assert_eq!(apply_delta_v2(&mut pool, &buf), Err(DeltaError::ParentCycle));
+    assert_eq!(
+        apply_delta_v2(&mut pool, &buf),
+        Err(DeltaError::ParentCycle)
+    );
     // Partial-apply contract (documented on `apply_delta_v2`): record 1
     // landed before record 2's rejection. id 2 never made it in.
     assert_eq!(pool.get(1).map(|s| s.parent), Some(2));
@@ -844,22 +875,28 @@ fn upsert_two_cycle_across_two_buffers_is_rejected_as_parent_cycle() {
     let mut first = Vec::new();
     write_header(&mut first, 1, true);
     write_upsert(&mut first, &CoreSpec::new(1, 2, KIND_RECT), &[]); // A→B (forward ref)
-    assert_eq!(apply_delta_v2(&mut pool, &first), Ok(AppliedDelta {
-        bulk: true,
-        upserted: vec![1],
-        removed: Vec::new(),
-        reordered_moved: Vec::new(),
-        dirty_variants: Vec::new(),
-        previous_ancestors: Vec::new(),
-        removed_ancestors: Vec::new(),
-        changes: Default::default(),
-    }));
+    assert_eq!(
+        apply_delta_v2(&mut pool, &first),
+        Ok(AppliedDelta {
+            bulk: true,
+            upserted: vec![1],
+            removed: Vec::new(),
+            reordered_moved: Vec::new(),
+            dirty_variants: Vec::new(),
+            previous_ancestors: Vec::new(),
+            removed_ancestors: Vec::new(),
+            changes: Default::default(),
+        })
+    );
     assert_eq!(pool.get(1).map(|s| s.parent), Some(2));
 
     let mut second = Vec::new();
     write_header(&mut second, 1, false);
     write_upsert(&mut second, &CoreSpec::new(2, 1, KIND_RECT), &[]); // B→A — closes the loop
-    assert_eq!(apply_delta_v2(&mut pool, &second), Err(DeltaError::ParentCycle));
+    assert_eq!(
+        apply_delta_v2(&mut pool, &second),
+        Err(DeltaError::ParentCycle)
+    );
 
     // The cycle never actually formed: id 2 was never admitted.
     assert!(pool.get(2).is_none());
@@ -903,7 +940,10 @@ fn text_section_builder_round_trips_a_normal_span() {
     let mut pool = ShapesPool::new();
     apply_delta_v2(&mut pool, &buffer_text_normal()).unwrap();
     let shape = pool.get(1).unwrap();
-    let text = shape.text.as_ref().expect("KIND_TEXT with SECTION_BIT_TEXT must decode a TextData");
+    let text = shape
+        .text
+        .as_ref()
+        .expect("KIND_TEXT with SECTION_BIT_TEXT must decode a TextData");
     assert_eq!(text.paragraphs.len(), 1);
     assert_eq!(text.paragraphs[0].spans.len(), 1);
     assert_eq!(text.paragraphs[0].spans[0].text, "hi");
@@ -1059,15 +1099,22 @@ fn malformed_mid_buffer_leaves_a_partial_pool_then_a_fresh_bulk_yields_a_consist
     // partial state first, id=1 would still be the STALE rect from step 1
     // instead of becoming the frame this buffer upserts.
     let bulk = buffer_frame_three_children();
-    let applied = apply_delta_v2(&mut pool, &bulk).expect("a well-formed BULK buffer always applies");
+    let applied =
+        apply_delta_v2(&mut pool, &bulk).expect("a well-formed BULK buffer always applies");
     assert!(applied.bulk);
 
     // No trace of the step-1 partial state: exactly the BULK's 4 ids, id=1 is
     // now a FRAME (not the stray rect), and the pool is internally consistent.
     assert_eq!(pool.ids().count(), 4);
-    assert_eq!(pool.get(1).expect("frame id=1 from the bulk").kind, Kind::Frame);
+    assert_eq!(
+        pool.get(1).expect("frame id=1 from the bulk").kind,
+        Kind::Frame
+    );
     for id in 2..=4 {
-        assert_eq!(pool.get(id).expect("rect child from the bulk").kind, Kind::Rect);
+        assert_eq!(
+            pool.get(id).expect("rect child from the bulk").kind,
+            Kind::Rect
+        );
     }
     assert_pool_invariants(&pool);
 }
@@ -1082,7 +1129,8 @@ fn partial_incremental_after_a_real_bulk_seed_also_resyncs_cleanly() {
     let mut pool = ShapesPool::new();
 
     // Normal boot: a real bulk seed (frame 1 + rects 2..4).
-    let seed = apply_delta_v2(&mut pool, &buffer_frame_three_children()).expect("seed bulk applies");
+    let seed =
+        apply_delta_v2(&mut pool, &buffer_frame_three_children()).expect("seed bulk applies");
     assert!(seed.bulk);
     assert_pool_invariants(&pool);
 
@@ -1107,7 +1155,10 @@ fn partial_incremental_after_a_real_bulk_seed_also_resyncs_cleanly() {
     let applied = apply_delta_v2(&mut pool, &recovery).expect("recovery bulk applies");
     assert!(applied.bulk);
     assert_eq!(pool.ids().count(), 1);
-    assert!(pool.get(5).is_none(), "the partial id must not survive a BULK resync");
+    assert!(
+        pool.get(5).is_none(),
+        "the partial id must not survive a BULK resync"
+    );
     assert!(pool.get(1).is_some());
     assert_pool_invariants(&pool);
 }

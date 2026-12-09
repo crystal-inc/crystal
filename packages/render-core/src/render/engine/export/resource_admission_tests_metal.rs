@@ -58,7 +58,12 @@ fn text_data(paragraphs: usize) -> TextData {
             text: "x".to_string(),
             font_size: 12.0,
             font_weight: 400,
-            fills: vec![crate::scene::paint_data::Fill { visible: true, opacity: 1.0, blend_mode: crate::scene::paint_data::BlendMode::Normal, paint: crate::scene::paint_data::Paint::Solid { rgba: 0x101010ff } }],
+            fills: vec![crate::scene::paint_data::Fill {
+                visible: true,
+                opacity: 1.0,
+                blend_mode: crate::scene::paint_data::BlendMode::Normal,
+                paint: crate::scene::paint_data::Paint::Solid { rgba: 0x101010ff },
+            }],
             letter_spacing: 0.0,
             letter_spacing_unit: LetterSpacingUnit::Px,
             line_height: 0.0,
@@ -477,7 +482,11 @@ fn zero_budget_resumes_while_reducing_many_inherited_override_layers() {
         }
     }
     for level in 0..DEPTH {
-        let id = if level == 0 { 1 } else { FIRST_INSTANCE + level - 1 };
+        let id = if level == 0 {
+            1
+        } else {
+            FIRST_INSTANCE + level - 1
+        };
         let parent = if level == 0 {
             ROOT_PARENT
         } else {
@@ -620,7 +629,11 @@ fn deep_hierarchy_exports_frames_and_nested_component_overrides() {
         let request = begin_slice_export(&mut state);
         let clock = InstantClock::default();
         while state.export_step(100., &clock) != FrameType::Full {}
-        assert_eq!(state.export_status(request), ExportStatus::Completed, "depth {DEPTH}, components {components}");
+        assert_eq!(
+            state.export_status(request),
+            ExportStatus::Completed,
+            "depth {DEPTH}, components {components}"
+        );
         assert_eq!(
             exported_pixel(&mut state, request),
             [255, 0, 0, if components { 128 } else { 255 }]
@@ -700,7 +713,10 @@ fn a_raised_text_budget_admits_a_page_the_default_refuses() {
         };
         let clock = InstantClock::default();
         for _ in 0..10_000 {
-            if !matches!(state.export_status(id), ExportStatus::Queued | ExportStatus::Active) {
+            if !matches!(
+                state.export_status(id),
+                ExportStatus::Queued | ExportStatus::Active
+            ) {
                 break;
             }
             state.export_step(4.0, &clock);
@@ -712,7 +728,11 @@ fn a_raised_text_budget_admits_a_page_the_default_refuses() {
         return;
     };
     assert_eq!(default, ExportStatus::ResourceBytes);
-    assert_eq!(run(Some(0)), Some(ExportStatus::ResourceBytes), "0 asks for the default");
+    assert_eq!(
+        run(Some(0)),
+        Some(ExportStatus::ResourceBytes),
+        "0 asks for the default"
+    );
     assert_eq!(run(Some(96 * 1024 * 1024)), Some(ExportStatus::Completed));
 }
 
@@ -742,15 +762,16 @@ fn a_region_export_takes_the_text_budget_its_page_needs() {
         };
         let id = match budget {
             None => state.begin_region_export(request),
-            Some(bytes) => state.begin_region_export_with_text_budget(
-                request,
-                RegionExportFormat::Jpeg,
-                bytes,
-            ),
+            Some(bytes) => {
+                state.begin_region_export_with_text_budget(request, RegionExportFormat::Jpeg, bytes)
+            }
         };
         let clock = InstantClock::default();
         for _ in 0..10_000 {
-            if !matches!(state.export_status(id), ExportStatus::Queued | ExportStatus::Active) {
+            if !matches!(
+                state.export_status(id),
+                ExportStatus::Queued | ExportStatus::Active
+            ) {
                 break;
             }
             state.export_step(4.0, &clock);
@@ -762,6 +783,10 @@ fn a_region_export_takes_the_text_budget_its_page_needs() {
         return;
     };
     assert_eq!(default, ExportStatus::ResourceBytes);
-    assert_eq!(run(Some(0)), Some(ExportStatus::ResourceBytes), "0 asks for the default");
+    assert_eq!(
+        run(Some(0)),
+        Some(ExportStatus::ResourceBytes),
+        "0 asks for the default"
+    );
     assert_eq!(run(Some(96 * 1024 * 1024)), Some(ExportStatus::Completed));
 }

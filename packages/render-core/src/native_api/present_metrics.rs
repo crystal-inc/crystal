@@ -44,8 +44,8 @@
 //! plumbing exists for it. The shared TypeScript parser is length-tolerant and
 //! ignores trailing bytes; the native host reads this block by its magic.
 
-use std::sync::{Arc, Mutex};
 use super::PresentedFrameCallback;
+use std::sync::{Arc, Mutex};
 
 /// Optional measurement of positively confirmed drawables while the profiler reads metrics.
 /// Callbacks may arrive out of submission order. The latest time is in Metal host seconds.

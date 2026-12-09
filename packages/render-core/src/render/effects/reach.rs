@@ -92,7 +92,11 @@ pub fn subtree_effect_outset_per_side(shape: &Shape) -> [f32; 4] {
 /// subtree samples its own image, so it reads no tile margin; it still widens
 /// where its descendants' output may land (`subtree_effect_outset_per_side`).
 pub fn subtree_sample_outset_per_side(shape: &Shape) -> [f32; 4] {
-    painted_outset_per_side_where(&PaintReach::from(shape), |e| wraps_subtree(e) && !reads_node_image(e), false)
+    painted_outset_per_side_where(
+        &PaintReach::from(shape),
+        |e| wraps_subtree(e) && !reads_node_image(e),
+        false,
+    )
 }
 
 /// What a node paints outside its box BEFORE its node-image effects: the
@@ -278,7 +282,8 @@ mod support_tests {
     use crate::scene::paint_data::{BlendMode, Effect, EffectKind};
 
     fn effect(kind: EffectKind, radius: f32, offset: (f32, f32)) -> Effect {
-        Effect { program: None,
+        Effect {
+            program: None,
             kind,
             visible: true,
             blend_mode: BlendMode::Normal,

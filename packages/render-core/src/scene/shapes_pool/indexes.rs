@@ -190,7 +190,9 @@ impl ShapesPool {
         // guard keeps every existing link acyclic: a childless node or an
         // unchanged link answers without the O(depth) walk (bulk loads stay linear).
         if self.children_of(child_id).is_empty()
-            || self.get(child_id).is_some_and(|shape| shape.parent == new_parent_id)
+            || self
+                .get(child_id)
+                .is_some_and(|shape| shape.parent == new_parent_id)
         {
             return false;
         }
@@ -221,7 +223,13 @@ impl ShapesPool {
     /// new-state, `-1` on remove / old-state. Takes only the count-relevant fields
     /// (kind and paint requirements) so the caller need not hand over a whole `&Shape`
     /// reference that would clash with a concurrent `&mut self.shapes[idx]` borrow.
-    pub(super) fn adjust_counts(&mut self, kind: &Kind, has_effect: bool, has_filter: bool, delta: isize) {
+    pub(super) fn adjust_counts(
+        &mut self,
+        kind: &Kind,
+        has_effect: bool,
+        has_filter: bool,
+        delta: isize,
+    ) {
         let apply = |c: &mut usize| {
             if delta > 0 {
                 *c += 1;
@@ -293,7 +301,11 @@ impl ShapesPool {
     /// Direct references, including image fills on text spans. Instance overrides
     /// have an occurrence-specific owner in the resource walk.
     pub(crate) fn authored_image_users(&self, asset: u32) -> impl Iterator<Item = u32> + '_ {
-        self.authored_image_users.get(&asset).into_iter().flatten().copied()
+        self.authored_image_users
+            .get(&asset)
+            .into_iter()
+            .flatten()
+            .copied()
     }
 
     pub(super) fn index_shape(&mut self, shape: &Shape, delta: isize) {
@@ -310,7 +322,12 @@ impl ShapesPool {
             adjust_user(&mut self.instances_by_variant, variant, shape.id, delta);
         }
         for image in shape.visible_image_refs() {
-            adjust_user(&mut self.authored_image_users, image.asset_id, shape.id, delta);
+            adjust_user(
+                &mut self.authored_image_users,
+                image.asset_id,
+                shape.id,
+                delta,
+            );
         }
     }
 }

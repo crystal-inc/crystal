@@ -95,7 +95,17 @@ impl UnitScope {
         }
         let mut result = Ok(());
         self.apply(canvas, |canvas| {
-            result = paint_subtree_scope(canvas, pass, id, &self.world, 1.0, self.steps.len(), active, root_scope).map(|_| ());
+            result = paint_subtree_scope(
+                canvas,
+                pass,
+                id,
+                &self.world,
+                1.0,
+                self.steps.len(),
+                active,
+                root_scope,
+            )
+            .map(|_| ());
         });
         self.leave(active);
         result
@@ -266,8 +276,11 @@ fn mapping(
         source_sigma,
         [center.x - domain.left, center.y - domain.top],
     )?;
-    let source_base = Matrix::translate((-domain.left, -domain.top)) * source_filter * local.invert()?;
-    let world_input = (scope.world * local * source_filter.invert()?).map_rect(domain).0;
+    let source_base =
+        Matrix::translate((-domain.left, -domain.top)) * source_filter * local.invert()?;
+    let world_input = (scope.world * local * source_filter.invert()?)
+        .map_rect(domain)
+        .0;
     let placement = parent.invert()? * residual;
     let placement = if source_reduction == 1.0 {
         placement

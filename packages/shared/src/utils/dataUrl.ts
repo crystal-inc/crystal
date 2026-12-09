@@ -1,3 +1,4 @@
+import { RASTER_MIME_TYPE, sniffRasterFormat } from './rasterHeader';
 import { bytesToBase64 } from './bytesToBase64';
 
 /**
@@ -24,16 +25,8 @@ export function encodeImageDataUrl(bytes: Uint8Array): string {
 }
 
 function detectImageMime(bytes: Uint8Array): string {
-  if (bytes[0] === 0x89 && bytes[1] === 0x50) return 'image/png';
-  if (bytes[0] === 0xff && bytes[1] === 0xd8) return 'image/jpeg';
-  if (bytes[0] === 0x47 && bytes[1] === 0x49) return 'image/gif';
-  if (
-    bytes[0] === 0x52 &&
-    bytes[1] === 0x49 &&
-    bytes[8] === 0x57 &&
-    bytes[9] === 0x45
-  )
-    return 'image/webp';
+  const format = sniffRasterFormat(bytes);
+  if (format) return RASTER_MIME_TYPE[format];
   if (new TextDecoder().decode(bytes.subarray(0, 256)).includes('<svg'))
     return 'image/svg+xml';
   return 'image/png';

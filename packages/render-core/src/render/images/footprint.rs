@@ -198,26 +198,19 @@ pub fn node_downscales_asset(device_w: f32, device_h: f32, native_w: f32, native
 
 /// Whether a RESIDENT texture of `resident` device pixels (`mipmapped` or not)
 /// can draw an asset whose upload target is now `target`, so no re-upload is
-/// needed. It can when it has at least the target's resolution on both axes and
-/// samples down cleanly: a mip chain, or no downscale at all (exactly the
-/// target).
+/// needed: only when it IS the target.
 ///
-/// A texture LARGER than the target is kept rather than replaced by a smaller
-/// upload. Zooming out shrinks every image's footprint by a power-of-two step
-/// after another; re-uploading each image at every step — a full CPU resample
-/// of the native raster plus a GPU upload — was hundreds of uploads per zoom
-/// on an image-heavy page, throttled into the frames after the gesture. The
-/// larger mipmapped texture draws the smaller footprint at least as well (the
-/// mip chain is box-filtered, the resample was a single bilinear pass), and
-/// zooming back in finds it already resident. What it costs is VRAM, which the
-/// cross-pool eviction reclaims under pressure: an evicted texture re-uploads
-/// at the then-current target.
-pub fn resident_texture_serves(
-    resident: (u32, u32),
-    mipmapped: bool,
-    target: (u32, u32),
-) -> bool {
-    resident.0 >= target.0 && resident.1 >= target.1 && (mipmapped || resident == target)
+/// A photo is drawn as sharply as the vectors around it only when its texture
+/// is the size it covers on screen and is sampled 1:1 (see `image_sampling`).
+/// A larger texture kept after a zoom-out is drawn through a blend of mip
+/// levels and reads soft beside crisp paths and text; a smaller one kept after
+/// a zoom-in is enlarged. Either is replaced by one at the new target. The
+/// target follows the BAKE scale, which changes only once a zoom settles, so
+/// this costs one resample per visible image per settled zoom, prepared off
+/// the render thread on hosts with threads and spread by the upload budget;
+/// during the gesture the resident texture keeps drawing.
+pub fn resident_texture_serves(resident: (u32, u32), target: (u32, u32)) -> bool {
+    resident == target
 }
 
 /// Hard ceiling on an UPLOADED image texture's longest edge in device pixels
@@ -228,29 +221,15 @@ pub fn resident_texture_serves(
 /// screen at 1:1 while keeping a single heavy image at ~16MB instead of ~48MB.
 pub const MAX_IMAGE_UPLOAD_PX: u32 = 2048;
 
-/// Snap a continuous device footprint edge to a coarse power-of-two STEP ladder
-/// (8e.2). A zoom-in grows the footprint continuously, but the uploaded texture
-/// edge only jumps when the footprint crosses a power-of-two rung — so a slow
-/// zoom re-uploads at most once per doubling, not every frame. Mirrors the
-/// `ZOOM_LADDER` stepping the snapshot bake uses (constant within a band ⇒ no
-/// per-frame re-upload), but on the raw pixel edge rather than the zoom scale.
-///
-/// Returns the SMALLEST power of two `>= footprint` (so the upload never has
-/// LESS resolution than the node draws at), floored at 1. A non-finite / <= 0
-/// footprint returns 1 (the degenerate-tiny path; the 0px asset is handled
-/// upstream).
-fn step_up_pow2(footprint: f32) -> u32 {
+/// A continuous device footprint edge as a whole number of texels: rounded up,
+/// so the texture covers every pixel it touches and is sampled at its own
+/// size. A non-finite or at-most-one-pixel footprint answers 1 (the 0px asset
+/// is handled upstream).
+fn footprint_texels(footprint: f32) -> u32 {
     if !footprint.is_finite() || footprint <= 1.0 {
         return 1;
     }
-    let mut step = 1u32;
-    // Grow until the rung covers the footprint. `footprint` is bounded by the
-    // surface size × MAX_SNAPSHOT_RESOLUTION in practice; the cap below clamps
-    // anything pathological, so this loop is short.
-    while (step as f32) < footprint && step < (1u32 << 30) {
-        step <<= 1;
-    }
-    step
+    footprint.min((1u32 << 30) as f32).ceil() as u32
 }
 
 /// The device-pixel size to UPLOAD an asset's GPU texture at, for a node whose
@@ -261,13 +240,14 @@ fn step_up_pow2(footprint: f32) -> u32 {
 ///
 /// Rules, in order:
 ///   * a degenerate source (0px) → `None` (nothing to upload; placeholder path).
-///   * the upload edge is STEPPED (`step_up_pow2`) off the footprint so a
-///     continuous zoom re-uploads only on a power-of-two crossing, not per frame.
+///   * the upload edge is the footprint in whole texels (`footprint_texels`);
+///     the footprint follows the bake scale, so a zoom re-uploads once it
+///     settles, never per frame.
 ///   * NEVER UPSCALE: the upload edge is capped at the native pixel size — a
 ///     node drawn above native still only uploads the native texture (uploading
 ///     bigger than the source can't add detail, only waste VRAM).
 ///   * capped at `MAX_IMAGE_UPLOAD_PX` so one giant node/asset can't blow VRAM.
-///   * ASPECT-PRESERVING: the stepped/capped factor is taken on the dimension
+///   * ASPECT-PRESERVING: the capped factor is taken on the dimension
 ///     whose limit binds hardest and applied to BOTH axes, so the uploaded
 ///     texture keeps the source's aspect ratio (no distortion — `draw_image`'s
 ///     fit math expects the source aspect).
@@ -284,11 +264,11 @@ pub fn upload_target_dim(
     if native_w == 0 || native_h == 0 {
         return None;
     }
-    // Stepped device edge per axis, then never above native (no upscale) and
-    // never above the hard cap.
+    // Footprint edge per axis, then never above native (no upscale) and never
+    // above the hard cap.
     let cap = MAX_IMAGE_UPLOAD_PX;
-    let want_w = step_up_pow2(device_w).clamp(1, native_w.min(cap));
-    let want_h = step_up_pow2(device_h).clamp(1, native_h.min(cap));
+    let want_w = footprint_texels(device_w).clamp(1, native_w.min(cap));
+    let want_h = footprint_texels(device_h).clamp(1, native_h.min(cap));
 
     // Preserve the source aspect ratio: take the per-axis downscale factor that
     // binds hardest (the smallest want/native), apply it to both axes. This

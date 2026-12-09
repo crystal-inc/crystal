@@ -44,13 +44,17 @@ pub(super) fn effective_drawables(pool: &dyn ShapeSource, id: u32) -> usize {
     let mut active = super::walk::ActivePath::default();
     loop {
         let Some(&child_id) = children.next() else {
-            let Some((previous, siblings)) = parents.pop() else { return count };
+            let Some((previous, siblings)) = parents.pop() else {
+                return count;
+            };
             active.leave(parent);
             parent = previous;
             children = siblings;
             continue;
         };
-        let Some(child) = pool.get(child_id) else { continue };
+        let Some(child) = pool.get(child_id) else {
+            continue;
+        };
         if !child.visible {
             continue;
         }
@@ -117,7 +121,10 @@ fn own_drawables(s: &Shape) -> usize {
         return 2;
     }
     let mut count = s.fills.iter().filter(|f| f.visible).count()
-        + s.strokes.iter().filter(|st| st.visible && st.width > 0.0).count();
+        + s.strokes
+            .iter()
+            .filter(|st| st.visible && st.width > 0.0)
+            .count();
     // IMAGE (C.5) / INSTANCE (C.7): both paint their OWN pixel content outside
     // fills/strokes — an image draws its decoded asset (or placeholder) UNDER
     // any fills, an instance draws its variant snapshot with no fills/strokes
@@ -141,8 +148,8 @@ fn own_drawables(s: &Shape) -> usize {
 mod tests {
     use super::*;
     use crate::scene::paint_data::{BlendMode, Fill, ImageFit, ImageRef, Paint};
-    use crate::scene::shapes_pool::ShapesPool;
     use crate::scene::shape::Shape;
+    use crate::scene::shapes_pool::ShapesPool;
 
     fn leaf(id: u32, parent: u32, kind: Kind) -> Shape {
         Shape {
@@ -156,7 +163,11 @@ mod tests {
     }
 
     fn image_ref() -> Option<ImageRef> {
-        Some(ImageRef { asset_id: 1, fit: ImageFit::Fill, ..Default::default() })
+        Some(ImageRef {
+            asset_id: 1,
+            fit: ImageFit::Fill,
+            ..Default::default()
+        })
     }
 
     fn fill(rgba: u32) -> Fill {
@@ -180,7 +191,11 @@ mod tests {
         assert_eq!(effective_drawables(&pool, 1), 1);
         assert_eq!(
             effective_drawables(
-                &WithSubstitutedShape { inner: &pool, id: 1, shape: &effective },
+                &WithSubstitutedShape {
+                    inner: &pool,
+                    id: 1,
+                    shape: &effective
+                },
                 1,
             ),
             2,
@@ -286,5 +301,4 @@ mod tests {
         pool.upsert(bottom);
         assert_eq!(effective_drawables(&pool, 1), 1);
     }
-
 }

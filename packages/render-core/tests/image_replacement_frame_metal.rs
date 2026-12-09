@@ -93,10 +93,14 @@ fn delta(bulk: bool, records: &[Vec<u8>]) -> Vec<u8> {
     bytes
 }
 
+/// Render until four Full frames in a row, letting each frame's image
+/// preparation finish first so the count does not depend on how fast the
+/// preparation pool runs in this build.
 fn settle(state: &mut RenderState) -> u32 {
     let mut snapshot_bakes = 0;
     let mut quiet = 0;
     for _ in 0..80 {
+        render_core::testing::await_image_preparation(state);
         let kind = state.render(1000.0, &InstantClock::new());
         let m = frame_metrics();
         snapshot_bakes += m.instance_rebakes;
@@ -129,18 +133,10 @@ fn changed_pixels(a: &[u8], b: &[u8]) -> usize {
         .count()
 }
 
-/// How the shared texture reacts to the second user's new size.
-#[derive(PartialEq)]
-enum Replacement {
-    /// The texture is re-uploaded at the new size.
-    Resized,
-    /// The resident texture still serves the smaller footprint and is kept.
-    Kept,
-    /// It is kept, then VRAM pressure resamples it down to the new size.
-    ShrunkUnderPressure,
-}
-
-fn assert_shared_image_replacement(initial_other: f32, updated_other: f32, expected: Replacement) {
+/// A shared image's texture follows its largest user: when the second user
+/// changes size, the texture is re-uploaded at the new size, and the first
+/// user's cached tiles, though their shape is untouched, follow it.
+fn assert_shared_image_replacement(initial_other: f32, updated_other: f32) {
     let mut state = make_state();
     state.register_asset(1, patterned_png());
     assert_eq!(
@@ -165,10 +161,6 @@ fn assert_shared_image_replacement(initial_other: f32, updated_other: f32, expec
         0
     );
     settle(&mut state);
-    if expected == Replacement::ShrunkUnderPressure {
-        assert_eq!(state.shrink_oversized_images_for_test(), 1);
-        settle(&mut state);
-    }
     let cached = state.sample_pixels(20, 20, 93, 93);
     let new_upload = state.asset_upload_px(1);
     let new_mip = state.asset_mipmapped(1);
@@ -192,21 +184,14 @@ fn assert_shared_image_replacement(initial_other: f32, updated_other: f32, expec
         (true, true),
         "size replacement is isolated from mip-mode changes"
     );
-    if expected == Replacement::Kept {
-        assert_eq!(
-            old_upload, new_upload,
-            "a smaller footprint is drawn from the resident texture, not re-uploaded"
-        );
-    } else {
-        assert_ne!(
-            old_upload, new_upload,
-            "the shared resident texture must actually change size"
-        );
-        assert!(
-            changed_pixels(&before, &fresh) > 0,
-            "the fixture must distinguish the two sampled textures"
-        );
-    }
+    assert_ne!(
+        old_upload, new_upload,
+        "the shared resident texture must actually change size"
+    );
+    assert!(
+        changed_pixels(&before, &fresh) > 0,
+        "the fixture must distinguish the two sampled textures"
+    );
     assert_eq!(
         changed_pixels(&cached, &fresh),
         0,
@@ -227,17 +212,12 @@ fn assert_shared_image_replacement(initial_other: f32, updated_other: f32, expec
 
 #[test]
 fn increasing_shared_image_resolution_refreshes_unchanged_cached_users() {
-    assert_shared_image_replacement(80.0, 300.0, Replacement::Resized);
+    assert_shared_image_replacement(80.0, 300.0);
 }
 
 #[test]
-fn decreasing_shared_image_footprint_keeps_the_resident_texture() {
-    assert_shared_image_replacement(300.0, 80.0, Replacement::Kept);
-}
-
-#[test]
-fn shrinking_an_oversized_shared_texture_refreshes_unchanged_cached_users() {
-    assert_shared_image_replacement(300.0, 80.0, Replacement::ShrunkUnderPressure);
+fn decreasing_shared_image_footprint_refreshes_unchanged_cached_users() {
+    assert_shared_image_replacement(300.0, 80.0);
 }
 
 #[test]
@@ -339,10 +319,13 @@ fn assert_incremental_resource_plan(interrupt: bool) {
         // The frame after the change is still owed work (the resample is
         // prepared off the render thread); the next one uploads the
         // replacement, and only then does a new change replace the plan.
-        assert_eq!(state.render(1000.0, &InstantClock::new()), FrameType::Partial);
+        assert_eq!(
+            state.render(1000.0, &InstantClock::new()),
+            FrameType::Partial
+        );
         render_core::testing::await_image_preparation(&mut state);
         state.render(1000.0, &InstantClock::new());
-        assert_eq!(state.asset_upload_px(1), (512, 512));
+        assert_eq!(state.asset_upload_px(1), (300, 300));
         assert_eq!(
             state.apply_deltas(&delta(false, &[image_record(1, 600.0, 200.0)])),
             0
@@ -475,7 +458,7 @@ fn completed_resource_plan_retires_the_previous_user_of_an_image() {
         0
     );
     assert_eq!(render_prepared(&mut state), FrameType::Full);
-    assert_eq!(state.asset_upload_px(1), (512, 512));
+    assert_eq!(state.asset_upload_px(1), (300, 300));
     assert_eq!(state.sample_pixels(20, 20, 93, 93), before);
     assert_eq!(
         frame_metrics().tiles_painted,

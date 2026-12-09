@@ -69,7 +69,7 @@ src/
 │   ├── chrome/            screen-space editor chrome drawing
 │   ├── effects/           shadows, blur, backdrop effects, painted reach
 │   ├── geometry/          the shared corner kernel, boxes, radial, paths, caches
-│   ├── images/            image adjustment, crop, tile, and placeholders
+│   ├── images/            image fit, crop, tile, detail, adjustment, and placeholders
 │   ├── paint/             tile-local paint walk, culling, fills, groups
 │   ├── paints/            colors, gradients, blend, and shader helpers
 │   ├── text/              text layout, painting, styles, lists, readbacks, metrics, painted ink
@@ -140,6 +140,71 @@ hard scene/projection limits and the byte ceiling fail atomically instead of
 returning partial bytes. The public terminal status distinguishes the byte ceiling
 from scene-work exhaustion.
 
+## Images on the canvas
+
+An image is drawn from a texture the size of its on-screen footprint (rounded
+up to whole pixels, never above native, at most 2048 px on its long edge), so
+a photo is as sharp as the vectors beside it. The source is brought down by
+area averaging (`raster_prep::downsample`) and the texture is sampled with a
+Catmull-Rom cubic near 1:1, since bilinear sampling at the fractional pixel
+offset every image sits at halves its fine detail. The footprint follows the
+bake scale, so the texture is replaced once a zoom settles, never during the
+gesture: one resample per visible image per settled zoom, on the preparation
+pool. Until then the resident texture keeps
+drawing, minified through an unbiased trilinear mip chain
+(`canvas_context_options`) or magnified bilinearly.
+
+Tiles that draw an image whose new texture is still being prepared keep their
+previous pixels until it is uploaded (`engine/image_hold`), for at most 30
+frames, so a settled zoom changes each image once. Uploads share a per-frame
+budget of `MAX_IMAGE_UPLOAD_BYTES_PER_FRAME` and `MAX_IMAGE_UPLOADS_PER_FRAME`;
+the first upload of a frame always fits.
+
+Zoomed in past the 2048 px texture, an image is drawn from a detail
+(`render/images/detail`, `engine/image_detail`): the part of the source its
+tiles show, prepared from the source at the resolution it is drawn, at most
+8192 px on its long edge. Draws report the part and resolution they need while
+tiles bake; the pass after the frame prepares it on the preparation pool,
+uploads it within the same budget and repaints the image's tiles. Its size is
+bounded by the tiles on screen and in the interest ring, not by the photo, so
+sharpness has no zoom ceiling. A draw uses the detail only when it covers the
+whole visible part at about the resolution needed, so each pixel has one
+source. A detail stays through a zoom-out, so a zoom back in finds it, until
+VRAM is short: then unused details are dropped first, and a cold image loses
+both.
+
+The preparation pool decodes and resamples off the render thread on both
+hosts. Native runs up to four threads. The wasm build has no threads, so the
+web canvas hands each job to a worker running a second instance of the same
+module (`raster_prep::remote`). After each frame the host takes the jobs
+(`raster_prep_take_jobs`), sends a registration's encoded bytes the first time
+the worker needs them, and copies each answer once, into a buffer the module
+hands out (`raster_prep_answer_buffer`), before `raster_prep_complete` passes
+it to the next frame to upload. On both hosts a prepared raster has no mip chain:
+the upload builds it on the GPU from the texture already at its drawn size.
+The worker keeps each photo's decoded source and its halvings, up to 512 MiB,
+least recently used first. It drops a source once its registration is gone
+(`raster_prep_take_retired`). A registration's encoded bytes live in both
+modules for as long as it does: the worker's copy is the one it decodes
+again after trimming, so only decoded sources count against its 512 MiB. The canvas keeps only the uploaded raster and
+the photo's native size, never its full decode. A worker that stops (a panic
+aborts a wasm module, or its heap is full) is replaced, and every job it owed
+is posted to the new one with its bytes; a job that stopped two workers is
+answered with nothing and its image shows the placeholder. A worker that fails
+to start is started again, waiting longer each time. The canvas never prepares
+on its own thread, so a settle (`settleToFullApplied`) waits for the worker's
+answers between drives. A detached or export renderer without the worker
+prepares within its frames.
+
+Every host registers an image's encoded bytes; render-core decodes them with
+Skia. A document's images are PNG, JPEG, GIF or WebP (the `webp` feature);
+the product converts anything else when it is brought in. An image decodes
+only when its header gives at most `MAX_IMAGE_PIXELS` (16384 × 16384, 1 GiB of
+RGBA), so the worker holds one such source and its halvings within the 2 GiB
+its module can grow to; before a decode it drops least recently used sources
+to make room for it. A larger image, or one Skia cannot decode, shows the
+placeholder.
+
 ## Images in raster exports
 
 A raster export (node, selection, region) retains each image at the size it
@@ -147,7 +212,8 @@ DRAWS it, not at the source's resolution. The resource walk records, per
 asset, the largest device size any occurrence paints the whole source at
 (honouring fill/contain/cover, the cropped fraction and the tile period), and
 snapshotting decodes the source and brings it down to that size, never above
-native, by successive 2×2 halvings, so a photo drawn at 160 × 120 in a page
+native, by area averaging (`raster_prep::downsample`, the canvas's own
+resampler), so a photo drawn at 160 × 120 in a page
 preview costs 75 KiB rather than its full decode. A region export prepares only
 images whose painted reach, including ancestor effect support, meets the
 exported rect.
@@ -221,6 +287,8 @@ On macOS a `LayerTarget` hands presentation to a camera presenter (`platform/met
 
 A zoom-out exposes strips no current-factor tile covers yet, so a `LayerTarget` host keeps a zoom preview (`render/engine/zoom_preview`) to fill them. Once a view is fully drained at its bake factor — nothing pending, no animation, modifier, reveal or fast-baked tile — its tiles become candidates, and a candidate whose surface is unchanged when it later retires (a settle or a ghost prune) is kept as an image, closest to each visited view's centre first. While the loop is idle on such a view it also captures one scene-only overview texture of the whole viewport, at most 1024 px on its long side (`platform/metal/zoom_overview`); the camera presenter samples it where its reprojected snapshot has no pixels. Compose draws preview tiles, then the overview, only into what no live tile or retained generation already shows, so each pixel has one source. Any content change, a smaller budget or memory pressure drops the preview. Its pixels are charged to the tile pool: retained preview tiles and overview frames still held by a presentation are capped at a quarter of the pool (at most 48 tiles), never take the room the current interest range needs, and shrink the live pool's target by what they hold, so the two together stay within the pool's budget.
 
+A host's GPU budget is fixed unless its caller passes one. The macOS app sizes its main canvas to the device (`platform::metal::device_budget`, `VramBudget::for_device`): a quarter of the Metal device's `recommendedMaxWorkingSetSize`, never below the 512 MiB desktop budget nor above 4 GiB. The tile pool keeps its own 256 MiB ceiling, so the extra room goes to image textures and instance snapshots. Further canvas outputs keep the fixed budget, so several canvases never multiply the device-sized share. While the system reports memory pressure (`RenderHost::set_memory_pressure`, which the app drives from macOS's memory-pressure source), a canvas holds itself to no more than the desktop budget and sheds the rest; the resource owner's quota is unchanged, and applies again once the pressure passes.
+
 `shutdown()` is idempotent and `Drop` joins the render thread. Channel failure is reported as `HostDead` to the application host.
 
 ## Verification
@@ -248,7 +316,6 @@ Metal tests cover native-host parity, surface resizing, effects, text budgets, i
 ## Known limitations
 
 - A component instance nested inside a baked snapshot paints inline within that bake rather than getting a cached snapshot of its own, so the content is correct but the amortization is one level deep.
-- Image decoding and resampling run on a small worker pool on native; the render thread only uploads finished rasters. The wasm build has no threads and still prepares them inline, so the web host registers decoded RGBA bytes.
 - A background blur samples only the tile plus its bleed margin, so a radius wide enough to reach beyond that margin blurs against the clamped edge rather than the true neighbouring content — the same bound the layer-blur path accepts.
 - The wire representation does not currently distinguish a normal-blend container that explicitly requests isolation from pass-through behavior.
 

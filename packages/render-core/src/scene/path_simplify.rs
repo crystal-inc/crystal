@@ -55,12 +55,13 @@ pub const SIMPLIFY_MIN_SUB_PATH_VERTICES: usize = 16;
 pub fn populate_effective_areas(sub_paths: &mut [SubPath]) {
     let total: usize = sub_paths.iter().map(|sp| sp.vertices.len()).sum();
     for sp in sub_paths {
-        sp.effective_areas =
-            if total > SIMPLIFY_MIN_VERTICES && sp.vertices.len() >= SIMPLIFY_MIN_SUB_PATH_VERTICES {
-                compute_effective_areas(&sp.vertices, sp.closed)
-            } else {
-                Vec::new()
-            };
+        sp.effective_areas = if total > SIMPLIFY_MIN_VERTICES
+            && sp.vertices.len() >= SIMPLIFY_MIN_SUB_PATH_VERTICES
+        {
+            compute_effective_areas(&sp.vertices, sp.closed)
+        } else {
+            Vec::new()
+        };
     }
 }
 
@@ -117,7 +118,7 @@ pub fn compute_effective_areas(vertices: &[PathVertex], closed: bool) -> Vec<f32
             next[i] = (i + 1) % n;
         }
         alive[0] = false; // pinned: keep it out of the removable set
-        // weights[0] stays INFINITY (pinned).
+                          // weights[0] stays INFINITY (pinned).
     } else {
         // Open chain. Endpoints (0 and n-1) are pinned; the rest are interior.
         for i in 0..n {
@@ -126,7 +127,7 @@ pub fn compute_effective_areas(vertices: &[PathVertex], closed: bool) -> Vec<f32
         }
         alive[0] = false; // pinned endpoint
         alive[n - 1] = false; // pinned endpoint
-        // weights[0] / weights[n-1] stay INFINITY (pinned).
+                              // weights[0] / weights[n-1] stay INFINITY (pinned).
     }
 
     // The current doubled effective area of a live interior vertex `i` against
@@ -303,7 +304,7 @@ mod tests {
         // the first to drop as the threshold rises above 0.
         let verts = vec![
             v(0.0, 0.0),
-            v(5.0, 0.0),  // collinear: dead-on the line 0,0 → 10,0
+            v(5.0, 0.0), // collinear: dead-on the line 0,0 → 10,0
             v(10.0, 0.0),
             v(10.0, 10.0),
             v(0.0, 10.0),
@@ -311,7 +312,7 @@ mod tests {
         let w = compute_effective_areas(&verts, false);
         assert_eq!(w[0], f32::INFINITY); // endpoint
         assert_eq!(w[4], f32::INFINITY); // endpoint
-        // The collinear vertex (index 1) has the smallest weight (≈0).
+                                         // The collinear vertex (index 1) has the smallest weight (≈0).
         assert!(w[1] <= w[2] + 1e-3);
         assert!(w[1].abs() < 1e-3, "collinear weight ≈ 0, got {}", w[1]);
 
@@ -382,13 +383,19 @@ mod tests {
         let kept = simplified_indices(&w, 1e9, true);
         assert_eq!(kept.len(), 3);
         assert!(kept.contains(&0));
-        assert!(kept.windows(2).all(|pair| pair[0] < pair[1]), "kept in ring order");
+        assert!(
+            kept.windows(2).all(|pair| pair[0] < pair[1]),
+            "kept in ring order"
+        );
     }
 
     #[test]
     fn degenerate_subpaths_pin_everything() {
         assert_eq!(compute_effective_areas(&[], false), Vec::<f32>::new());
-        assert_eq!(compute_effective_areas(&[v(0.0, 0.0)], false), vec![f32::INFINITY]);
+        assert_eq!(
+            compute_effective_areas(&[v(0.0, 0.0)], false),
+            vec![f32::INFINITY]
+        );
         assert_eq!(
             compute_effective_areas(&[v(0.0, 0.0), v(1.0, 1.0)], false),
             vec![f32::INFINITY, f32::INFINITY]

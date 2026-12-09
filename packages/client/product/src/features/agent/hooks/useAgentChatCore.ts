@@ -70,6 +70,7 @@ import {
   useAgentTimelineReplaying,
 } from './useAgentTimeline';
 import { useLocalAgentDocumentStatus } from './useLocalAgentDocumentStatus';
+import { UPLOADABLE_EXTENSIONS } from '@/features/agent/application/pickAgentAttachmentFiles';
 
 export interface UseAgentChatInput {
   readonly documentId: string;
@@ -526,19 +527,7 @@ export function useAgentChatCore(input: UseAgentChatInput): AgentChatCoreValue {
                   filters: [
                     {
                       label: 'Images and text files',
-                      extensions: [
-                        'png',
-                        'jpg',
-                        'jpeg',
-                        'svg',
-                        'txt',
-                        'md',
-                        'markdown',
-                        'csv',
-                        'html',
-                        'htm',
-                        'json',
-                      ],
+                      extensions: [...UPLOADABLE_EXTENSIONS],
                     },
                   ],
                 }),
