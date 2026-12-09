@@ -25,6 +25,18 @@ export function useWorkspaceCatalogResourceCache() {
         client.getQueryState<T>(
           workspaceCatalogQueryKeys.resource(key, nativeScope),
         ),
+      /**
+       * Fetch every Recent list again now, including lists no screen shows.
+       * Invalidating only marks an unseen list stale, so the screen that
+       * shows it next would draw the old order first and then reorder it.
+       */
+      refreshRecent: () =>
+        client.refetchQueries({
+          queryKey: workspaceCatalogQueryKeys.collections(),
+          predicate: ({ queryKey }) =>
+            workspaceCatalogQueryKeys.isRecentCollection(queryKey),
+          type: 'all',
+        }),
       invalidateCurrentTeam: (userId: UserId, scope?: string) =>
         invalidateQueriesIncludingInFlight(
           client,

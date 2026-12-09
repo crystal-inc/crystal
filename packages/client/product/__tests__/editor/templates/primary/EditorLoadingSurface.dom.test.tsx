@@ -12,9 +12,52 @@ import { MainCanvasLoadingPlaceholder } from '@/features/editor/templates/primar
 import { useRendererStatusStore } from '@/features/editor/core/stores/rendererStatus';
 import { APP_SHELL_BAR_HEIGHT, WORK_SURFACE_GUTTER } from '@/shared/app-shell';
 import { installSceneMirrorStore } from '@/features/editor/core/render-mirror/sceneMirrorStore';
+import { confirmSceneMirrorPage } from '@/features/editor/core/render-mirror/sceneMirrorPreview';
 import { workspaceViewIdentity } from '@/features/editor/core/workspace/workspaceViewIdentity';
 
-afterEach(cleanup);
+// Main's saved view of the file, as the editor space would hand it over.
+const savedViews = vi.hoisted(() => new Map<string, unknown>());
+vi.mock('@/features/editor/core/workspace/EditorSpaceContext', () => ({
+  useEditorSpace: () => ({
+    persistenceEnabled: true,
+    getMainViewState: (key: string) => savedViews.get(key),
+  }),
+}));
+const viewer = vi.hoisted(() => ({
+  show: vi.fn(),
+  teardown: vi.fn(),
+  applyDeltas: vi.fn(async () => 0),
+  registerFont: vi.fn(),
+  registerAsset: vi.fn(),
+  setBackground: vi.fn(),
+}));
+vi.mock('@/features/editor/core/render-core/loadSceneMirrorViewer', () => ({
+  loadSceneMirrorViewer: async () => viewer,
+}));
+
+const recording = {
+  wireVersion: 12,
+  bulk: new Uint8Array([1]),
+  deltas: [],
+  fonts: [],
+  assets: [],
+  background: null,
+  // The camera the picture was recorded through: not where Main opens now.
+  byteLength: 1,
+};
+const savedView = (pageId: string) => ({
+  workspaceId: 'file',
+  pageId,
+  camera: { x: -200, y: 100, scale: 0.5 },
+  pageCameras: { other: { x: 0, y: 0, scale: 2 } },
+  selection: { targets: [] },
+});
+
+afterEach(() => {
+  cleanup();
+  savedViews.clear();
+  viewer.show.mockClear();
+});
 
 describe('EditorLoadingSurface', () => {
   it('reads only the selected native library picture when document ids coincide', async () => {
@@ -26,6 +69,10 @@ describe('EditorLoadingSurface', () => {
         libraryId: 'selected-library',
       },
     };
+    savedViews.set(workspaceViewIdentity('same-id', reference).key, {
+      ...savedView('p'),
+      workspaceId: 'same-id',
+    });
     const read = vi.fn(async () => null);
     const release = installSceneMirrorStore({
       read,
@@ -46,6 +93,120 @@ describe('EditorLoadingSurface', () => {
         ),
       );
       expect(read).not.toHaveBeenCalledWith('same-id');
+    } finally {
+      view.unmount();
+      release();
+    }
+  });
+
+  it('shows the picture through the camera Main opens its page with', async () => {
+    savedViews.set('file', savedView('page'));
+    const release = installSceneMirrorStore({
+      read: async () => ({
+        workspaceId: 'file',
+        pageId: 'page',
+        firstPage: true,
+        savedAt: 1,
+        recording,
+      }),
+      write: async () => {},
+      close: () => {},
+    });
+    const view = render(
+      <EditorLoadingSurface onBack={() => {}} workspaceId='file' />,
+    );
+    try {
+      // The editor camera in render-core's world units, like the canvas pushes it.
+      await vi.waitFor(() =>
+        expect(viewer.show).toHaveBeenCalledWith({ x: -400, y: 200, scale: 0.5 }),
+      );
+    } finally {
+      view.unmount();
+      release();
+    }
+  });
+
+  it('shows no picture of a page this device has no camera for', async () => {
+    // The picture is of `page`, which Main never showed here: the canvas will
+    // frame it anew, somewhere the picture cannot know.
+    savedViews.set('second', { ...savedView('other'), workspaceId: 'second' });
+    const read = vi.fn(async () => ({
+      workspaceId: 'second',
+      pageId: 'page',
+      firstPage: true,
+      savedAt: 1,
+      recording,
+    }));
+    const release = installSceneMirrorStore({
+      read,
+      write: async () => {},
+      close: () => {},
+    });
+    const view = render(
+      <EditorLoadingSurface onBack={() => {}} workspaceId='second' />,
+    );
+    try {
+      await vi.waitFor(() => expect(read).toHaveBeenCalled());
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(viewer.show).not.toHaveBeenCalled();
+    } finally {
+      view.unmount();
+      release();
+    }
+  });
+
+  it('shows no picture kept before it was known to be of the first page', async () => {
+    // Kept by an older build, of whichever page was shown last: the canvas
+    // opens on the first page, which it may not be.
+    savedViews.set('third', { ...savedView('page'), workspaceId: 'third' });
+    const read = vi.fn(async () => ({
+      workspaceId: 'third',
+      pageId: 'page',
+      savedAt: 1,
+      recording,
+    }));
+    const release = installSceneMirrorStore({
+      read,
+      write: async () => {},
+      close: () => {},
+    });
+    const view = render(
+      <EditorLoadingSurface onBack={() => {}} workspaceId='third' />,
+    );
+    try {
+      await vi.waitFor(() => expect(read).toHaveBeenCalled());
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(viewer.show).not.toHaveBeenCalled();
+    } finally {
+      view.unmount();
+      release();
+    }
+  });
+
+  it('takes the picture away once the document opens on another page', async () => {
+    // Kept as the first page; since then another page was moved above it.
+    savedViews.set('fourth', { ...savedView('page'), workspaceId: 'fourth' });
+    const release = installSceneMirrorStore({
+      read: async () => ({
+        workspaceId: 'fourth',
+        pageId: 'page',
+        firstPage: true,
+        savedAt: 1,
+        recording,
+      }),
+      write: async () => {},
+      close: () => {},
+    });
+    const view = render(
+      <EditorLoadingSurface onBack={() => {}} workspaceId='fourth' />,
+    );
+    try {
+      await vi.waitFor(() => expect(viewer.show).toHaveBeenCalled());
+      viewer.teardown.mockClear();
+      confirmSceneMirrorPage('fourth', 'page');
+      expect(viewer.teardown).not.toHaveBeenCalled();
+      confirmSceneMirrorPage('fourth', 'moved-up');
+      expect(viewer.teardown).toHaveBeenCalledTimes(1);
     } finally {
       view.unmount();
       release();

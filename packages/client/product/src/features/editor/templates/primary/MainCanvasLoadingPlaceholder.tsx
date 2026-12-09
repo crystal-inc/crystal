@@ -42,7 +42,7 @@ export function MainCanvasLoadingPlaceholder({
       workspaceId={openingKey}
       canvasColor={resolveWorkSurfaceColor(background.color, theme)}
     >
-      <SceneMirrorPreview workspaceId={openingKey} />
+      <SceneMirrorPreview workspaceId={workspaceId} reference={reference} />
     </EditorCanvasPlaceholder>
   );
 }

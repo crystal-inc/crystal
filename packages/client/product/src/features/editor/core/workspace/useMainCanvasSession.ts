@@ -1,14 +1,12 @@
 import { useOptionalEditorTabsOwner } from '../hooks/useEditorTabs';
 import { resolveSceneTarget } from '@repo/engine/scene';
-import {
-  captureCanvasViewSnapshot,
-  decodeCanvasViewSnapshot,
-} from './canvasViewSnapshot';
+import { captureCanvasViewSnapshot } from './canvasViewSnapshot';
+import { resolveMainOpening } from './mainOpening';
+import { confirmSceneMirrorPage } from '../render-mirror/sceneMirrorPreview';
 import { useState } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { useWorkspaceDoc } from './WorkspaceDocContext';
 import { useWorkspaceViewIdentity } from './workspaceViewIdentity';
-import { editorTabWorkspaceKey } from '../editor-tabs/editorTabs';
 import { useWorkspaceSurface } from './useWorkspaceSurface';
 import {
   createMainCanvasSession,
@@ -16,7 +14,9 @@ import {
 } from './canvasSession';
 import { createEditorSpace } from '../editor-space/editorSpace';
 import { useEditorSpace } from './EditorSpaceContext';
-import { centerOriginInView } from '../operations/viewport/centerOriginInView';
+import { followPageCameras } from './mainPageCameras';
+import { getCanvasVisibleRect } from '../stores/canvasViewportSize';
+import { revealAgentFirstContent } from './revealAgentFirstContent';
 
 /** The ready main editor owns one content registration, without dormant split resources. */
 export function useMainCanvasSession() {
@@ -37,42 +37,40 @@ export function useMainCanvasSession() {
   );
   useMountEffect(() => {
     const release = registerMainCanvasSession(space, session);
-    if (!editor?.persistenceEnabled) return release;
-    const initial = decodeCanvasViewSnapshot(
-      editor.getMainViewState(key) ??
-        (legacyKey ? editor.getMainViewState(legacyKey) : undefined),
-      doc.id,
-    );
-    const snapshot = tabOwner?.controller.getSnapshot();
-    const active = snapshot?.tabs.find(
-      (tab) => tab.id === snapshot.activeTabId,
-    )?.resource;
-    const requestedPage =
-      active?.kind === 'canvas' &&
-      editorTabWorkspaceKey(active) === key &&
-      doc.getPage(active.pageId)
-        ? active.pageId
-        : undefined;
-    const restoringBrowser = active?.kind === 'browser';
-    let releaseCenter = () => {};
-    if (requestedPage)
-      session.binding.state.page.getState().setActivePageId(requestedPage);
-    if (
-      initial &&
-      doc.getPage(initial.pageId) &&
-      (!requestedPage || requestedPage === initial.pageId) &&
-      (!restoringBrowser ||
-        session.binding.state.page.getState().activePageId === initial.pageId)
-    ) {
-      if (!restoringBrowser)
-        session.binding.state.page.getState().setActivePageId(initial.pageId);
-      session.binding.state.viewport.getState().setViewport(initial.camera);
+    const releaseReveal = revealAgentFirstContent(doc, session.binding.state);
+    if (!editor?.persistenceEnabled)
+      return () => {
+        releaseReveal();
+        release();
+      };
+    const ports = session.binding.state;
+    const opening = resolveMainOpening({
+      workspaceId: doc.id,
+      key,
+      legacyKey,
+      savedView: editor.getMainViewState,
+      tabs: tabOwner?.controller.getSnapshot(),
+      firstPageId: doc.getUserPages()[0]?.id,
+      hasPage: (pageId) =>
+        doc.getUserPages().some((page) => page.id === pageId),
+    });
+    confirmSceneMirrorPage(key, opening.pageId);
+    const { restoring } = opening;
+    // Settle the opening page before pages follow their own cameras, so
+    // opening it does not record the camera these ports held into another page.
+    if (opening.pageId) ports.page.getState().setActivePageId(opening.pageId);
+    const cameras = followPageCameras(doc, ports, opening.cameras);
+    // The page's own camera; compatibility Main ports may still hold another
+    // document's.
+    const pageId = ports.page.getState().activePageId;
+    if (pageId) cameras.show(pageId);
+    if (restoring) {
       // Restoring view UI does not choose a new source for creation properties.
-      session.binding.state.selection.getState().restoreSelection({
-        ...initial.selection,
-        targets: initial.selection.targets.filter((target) =>
+      ports.selection.getState().restoreSelection({
+        ...restoring.selection,
+        targets: restoring.selection.targets.filter((target) =>
           resolveSceneTarget({
-            pageId: initial.pageId,
+            pageId: restoring.pageId,
             graph: session.binding.getGraph(),
             components: doc.componentIndex,
             target,
@@ -80,29 +78,37 @@ export function useMainCanvasSession() {
         ),
       });
     } else {
-      // Compatibility Main ports may still hold another document's camera/selection.
-      releaseCenter = centerOriginInView(session.binding.state);
-      session.binding.state.selection.getState().clearSelection();
+      // Compatibility Main ports may still hold another document's selection.
+      ports.selection.getState().clearSelection();
     }
-    session.binding.state.selection.getState().setHovered(null);
-    const save = () => {
-      if (session.binding.isCurrent())
-        editor.saveMainViewState(key, captureCanvasViewSnapshot(session));
+    ports.selection.getState().setHovered(null);
+    // Read when the editor space checkpoints, never on every camera frame.
+    // Main's owned ports keep its own state while they serve another view.
+    // Until the canvas is measured its camera is a placeholder no one saw:
+    // the view saved before this open is kept (`undefined`) instead.
+    const tracked = editor.trackMainViewState(key, () => {
+      const visible = getCanvasVisibleRect(ports.viewportSize);
+      if (visible.width === 0 || visible.height === 0) return undefined;
+      return {
+        ...captureCanvasViewSnapshot(session),
+        pageCameras: cameras.capture(),
+      };
+    });
+    const changed = () => {
+      if (session.binding.isCurrent()) tracked.changed();
     };
-    const releaseViewport = session.binding.state.viewport.subscribe(save);
-    const releaseSelection = session.binding.state.selection.subscribe(
-      (next, previous) => {
-        if (next.selection !== previous.selection) save();
-      },
-    );
-    const releasePage = session.binding.state.page.subscribe(save);
-    save();
+    const releaseViewport = ports.viewport.subscribe(changed);
+    const releaseSelection = ports.selection.subscribe((next, previous) => {
+      if (next.selection !== previous.selection) changed();
+    });
+    const releasePage = ports.page.subscribe(changed);
     return () => {
-      releaseCenter();
-      save();
       releaseViewport();
       releaseSelection();
       releasePage();
+      tracked.release();
+      cameras.release();
+      releaseReveal();
       release();
     };
   });

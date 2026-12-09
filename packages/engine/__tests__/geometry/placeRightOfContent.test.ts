@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { createNode } from '@repo/engine/nodes';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { createNode } from '../../src/nodes';
+import { createStandaloneSceneGraph } from '../../src/testing';
 import {
   PLACE_RIGHT_GAP,
   placeRightOfContent,
-} from '@/features/editor/core/operations/placement/placeRightOfContent';
+} from '../../src/geometry/placeRightOfContent';
 
 describe('placeRightOfContent', () => {
   it('starts at the origin on an empty page', () => {
@@ -39,5 +39,25 @@ describe('placeRightOfContent', () => {
       x: 500 + PLACE_RIGHT_GAP,
       y: -20,
     });
+  });
+
+  it('measures only the roots named as content', () => {
+    const g = createStandaloneSceneGraph();
+    const kept = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100 },
+    });
+    g.addNode(kept);
+    g.addNode(
+      createNode('rect', {
+        transform: { x: 5000, y: 5000, width: 100, height: 100 },
+      }),
+    );
+    expect(placeRightOfContent(g, undefined, [kept.id])).toEqual({
+      x: 100 + PLACE_RIGHT_GAP,
+      y: 0,
+    });
+    expect(
+      placeRightOfContent(g, { width: 40, height: 20 }, []),
+    ).toEqual({ x: -20, y: -10 });
   });
 });

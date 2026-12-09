@@ -12,12 +12,22 @@ import type { SceneMirrorRecording } from '@repo/renderer/render-core/mirror';
 export interface StoredSceneMirror {
   readonly workspaceId: string;
   readonly pageId: string;
+  /**
+   * Whether `pageId` was the file's first page when the picture was kept.
+   * Opening shows a picture before the document says which page is first,
+   * so this is how it knows; rows written before files opened on their
+   * first page lack it, and are not shown.
+   */
+  readonly firstPage?: boolean;
   readonly savedAt: number;
+  /**
+   * The scene as the canvas drew it, with no camera: opening shows it through
+   * the camera Main opens that page with.
+   */
   readonly recording: SceneMirrorRecording;
   /**
-   * Where, in the window, the canvas the recording's camera looked through
-   * sat (CSS px). The camera means that box: shown anywhere else, the picture
-   * would be offset from the file it stands for.
+   * Where, in the window, the canvas sat (CSS px). A camera means that box:
+   * shown anywhere else, the picture would be offset from the file it stands for.
    */
   readonly frame?: SceneMirrorFrame;
 }

@@ -11,6 +11,22 @@ export interface RenderCoreViewportPublisherHost {
   getCanvas(): Pick<HTMLCanvasElement, 'width' | 'height'> | null;
 }
 
+/**
+ * The camera render-core is given for an editor viewport: render-core takes
+ * the offset in world units, the editor keeps it in screen pixels.
+ */
+export function renderCoreCamera(
+  x: number,
+  y: number,
+  scale: number,
+): { x: number; y: number; scale: number } {
+  return {
+    x: scale > 0 ? x / scale : 0,
+    y: scale > 0 ? y / scale : 0,
+    scale,
+  };
+}
+
 interface CameraPush {
   x: number;
   y: number;
@@ -56,12 +72,8 @@ export class RenderCoreViewportPublisher {
     const canvas = this.host.getCanvas();
     if (!core || !canvas) return;
 
-    const worldX = scale > 0 ? x / scale : 0;
-    const worldY = scale > 0 ? y / scale : 0;
     const next: CameraPush = {
-      x: worldX,
-      y: worldY,
-      scale,
+      ...renderCoreCamera(x, y, scale),
       width: canvas.width,
       height: canvas.height,
       dpr: this.dpr,

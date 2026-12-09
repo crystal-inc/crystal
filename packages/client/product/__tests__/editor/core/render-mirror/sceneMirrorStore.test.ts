@@ -10,7 +10,6 @@ const recording = (byte: number): SceneMirrorRecording => ({
   fonts: [],
   assets: [],
   background: null,
-  viewport: { x: 0, y: 0, scale: 1 },
   byteLength: 1,
 });
 const frame = { x: 0, y: 0, width: 800, height: 600 };

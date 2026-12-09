@@ -1,4 +1,8 @@
-import { replaySceneMirror } from '@repo/renderer/render-core/mirror';
+import {
+  replaySceneMirror,
+  sceneMirrorViewport,
+} from '@repo/renderer/render-core/mirror';
+import type { ViewportState } from '@repo/engine/geometry';
 import {
   loadSceneMirrorViewer,
   type SceneMirrorViewer,
@@ -19,8 +23,31 @@ const PICTURE_BLUR_PX = 10;
 /** How long opening waits for the account's store before showing the placeholder. */
 const STORE_WAIT_MS = 2000;
 
+/**
+ * Where the canvas will open the file (`resolveMainOpening`), read before the
+ * document has loaded. The picture is shown only of that page, through the
+ * camera this device last showed it with, and not at all without one.
+ */
+export interface SceneMirrorOpening {
+  /**
+   * The page the opening names (a Space's), or `undefined` for the file's
+   * first page, which only the document can name: a picture then stands for
+   * it only when it was kept as the first page.
+   */
+  readonly pageId: string | undefined;
+  readonly cameras: Readonly<Record<string, ViewportState>>;
+}
+
 interface Preview {
   readonly workspaceId: string;
+  readonly opening: SceneMirrorOpening | null;
+  /** The page the picture is of, once read. */
+  pageId: string | null;
+  /**
+   * The page Main opens on, once the document has named it
+   * (`confirmSceneMirrorPage`); `undefined` until then.
+   */
+  openedOn: string | null | undefined;
   readonly canvas: HTMLCanvasElement;
   viewer: SceneMirrorViewer | null;
   camera: { x: number; y: number; scale: number } | null;
@@ -123,13 +150,22 @@ async function load(preview: Preview): Promise<void> {
   const ready = readinessFor(preview.workspaceId);
   try {
     const store = await whenSceneMirrorStore(STORE_WAIT_MS);
+    const { opening } = preview;
+    // Without a camera for the page the canvas opens, the picture cannot
+    // stand where the canvas will: another page, or one this device has never
+    // shown (the canvas frames it anew), shows the placeholder instead.
+    if (opening === null) return;
     const stored = store ? await store.read(preview.workspaceId) : null;
-    if (
-      preview.disposed ||
-      stored === null ||
-      stored.recording.viewport === null
-    )
-      return;
+    if (preview.disposed || stored === null) return;
+    const camera = opening.cameras[stored.pageId];
+    const onOpeningPage =
+      opening.pageId === undefined
+        ? stored.firstPage === true
+        : stored.pageId === opening.pageId;
+    const contradicted =
+      preview.openedOn !== undefined && preview.openedOn !== stored.pageId;
+    if (!onOpeningPage || contradicted || !camera) return;
+    preview.pageId = stored.pageId;
     let viewer: SceneMirrorViewer;
     try {
       // Sized to its frame before the viewer reads its backing size from it.
@@ -152,7 +188,7 @@ async function load(preview: Preview): Promise<void> {
       return;
     }
     preview.viewer = viewer;
-    preview.camera = stored.recording.viewport;
+    preview.camera = sceneMirrorViewport(camera);
     preview.frame = stored.frame ?? null;
     show(preview);
     await presented();
@@ -163,12 +199,14 @@ async function load(preview: Preview): Promise<void> {
 
 /**
  * Show, inside `container`, this device's last picture of `workspaceId` while
- * the file opens. Nothing appears when there is no picture; the caller's own
- * placeholder shows through. Returns the detach.
+ * the file opens, where the canvas will open it (`opening`, read once, by the
+ * first placeholder to show it). Nothing appears when there is no such
+ * picture; the caller's own placeholder shows through. Returns the detach.
  */
 export function attachSceneMirrorPreview(
   workspaceId: string,
   container: HTMLElement,
+  opening: () => SceneMirrorOpening | null,
 ): () => void {
   if (current && current.workspaceId !== workspaceId) dispose(current);
   let preview = current;
@@ -182,6 +220,9 @@ export function attachSceneMirrorPreview(
     canvas.style.cssText = `position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:0;filter:blur(${PICTURE_BLUR_PX}px)`;
     preview = {
       workspaceId,
+      opening: opening(),
+      pageId: null,
+      openedOn: undefined,
       canvas,
       viewer: null,
       camera: null,
@@ -216,6 +257,21 @@ export function attachSceneMirrorPreview(
       RELEASE_AFTER_MS,
     );
   };
+}
+
+/**
+ * The document has named the page Main opens `workspaceId` on. A picture of
+ * another page goes at once: chosen before the document loaded, it can be of
+ * a page that has since moved down the list or that a Space no longer shows.
+ */
+export function confirmSceneMirrorPage(
+  workspaceId: string,
+  pageId: string | undefined,
+): void {
+  const preview = current;
+  if (preview?.workspaceId !== workspaceId) return;
+  preview.openedOn = pageId ?? null;
+  if (preview.pageId !== null && preview.pageId !== pageId) dispose(preview);
 }
 
 /** The editor's canvas has painted the document: the picture is no longer needed. */

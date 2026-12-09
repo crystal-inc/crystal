@@ -8,6 +8,7 @@ import {
   type OptionalComponentKey,
 } from '@repo/engine/nodes';
 import type { CollectionItem, CollectionKey, SceneGraphLike } from '@repo/engine/scene';
+import { placeRightOfContent } from '@repo/engine/geometry';
 import type { TokenId, TokenSetStatus } from '@repo/engine/tokens';
 import { validateProgramDefinition } from '@repo/paint';
 import {
@@ -141,6 +142,9 @@ class Writer {
    * lives in a different namespace entirely.
    */
   readonly notCreated = new Set<string>();
+  /** Page roots an agent added without `x` or `y`, in patch order, to place once the patch is written. */
+  /** Page roots an agent added without a position, until the patch positions them. */
+  private readonly unpositionedRoots = new Set<string>();
   /**
    * Per-op state left by `prepareTokenSetRenames` for a `tokenSet update` op
    * that carries a `name`: the set's ORIGINAL name (to restore if the FINAL
@@ -348,8 +352,34 @@ class Writer {
     if (built.node.components.valueSources || built.node.components.instanceOverrides) {
       this.declaringSlots.set(op, new Set(slotSources(node.pageId, built.node).keys()));
     }
-    if (node.parentId === null) this.createdRoots.push(node.id);
+    if (node.parentId === null) {
+      this.createdRoots.push(node.id);
+      if (this.authority.kind === 'agent' && node.attrs.x === undefined && node.attrs.y === undefined) {
+        this.unpositionedRoots.add(node.id);
+      }
+    }
     this.applied += 1;
+  }
+
+  /**
+   * Places each page root an agent added without a position the way web import
+   * places a capture: right of the page's content, or centred on the origin of an
+   * empty page. Content is what the page held plus every root the patch placed
+   * explicitly; each placed root then counts as content for the next one. A
+   * root the patch later gave a position, or moved under a parent, is left
+   * where it is; one moved to another page is placed on that page.
+   */
+  placeUnpositionedRoots(): void {
+    const pending = new Set(this.unpositionedRoots);
+    for (const id of this.unpositionedRoots) {
+      pending.delete(id);
+      const found = this.locate(id);
+      if (!found || found.node.parentId !== null) continue;
+      const { graph, node } = found;
+      const { width, height } = node.components.transform;
+      const content = graph.getRootIds().filter((rootId) => rootId !== id && !pending.has(rootId));
+      graph.updateComponent(id, 'transform', placeRightOfContent(graph, { width, height }, content));
+    }
   }
 
   remove(op: Extract<CrystalPatchOp, { op: 'remove' }>): void {
@@ -363,6 +393,8 @@ class Writer {
     const found = this.locate(op.id);
     if (!found) return this.reject(op, 'missing-node', `node "${op.id}" does not exist`, op.id);
     const { graph, node } = found;
+    if (['x', 'y'].some((key) => key in op.attrs || op.unset.includes(key)))
+      this.unpositionedRoots.delete(op.id);
     const before = crystalNodeFromBaseNode(node, found.pageId);
     const merged: Record<string, unknown> = { ...before.attrs, ...op.attrs };
     for (const key of op.unset) delete merged[key];
@@ -922,6 +954,7 @@ async function applyPatchAttempt(workspace: WritableCrystalWorkspace, patch: Cry
         ? async () => {
             begin();
             await writeInSlices(slices, writeSlice);
+            writer.placeUnpositionedRoots();
             // Resolving what the patch wrote takes a turn of its own.
             await slices.yield();
             const invalidation = finish();
@@ -930,6 +963,7 @@ async function applyPatchAttempt(workspace: WritableCrystalWorkspace, patch: Cry
         : () => {
             begin();
             writeSlice(() => true);
+            writer.placeUnpositionedRoots();
             const invalidation = finish();
             if (invalidation) reconcileValueSources(workspace, invalidation);
           },
