@@ -197,14 +197,14 @@ pub(super) fn downsample(src: &Image, target: (u32, u32)) -> Option<Image> {
 ///
 /// A bilinear or cubic resample reads a fixed few source pixels per output
 /// pixel and skips the rest, so below a 2× reduction fine detail turns to moiré
-/// and a zoomed-out photo reads grainy beside crisp vectors; only a halving
-/// escapes that. So it halves first, while both axes are more than four times
-/// their target (Skia's bilinear at 2× is the 2×2 box), then averages the rest
-/// of the reduction exactly, separably, in a pass that reads a few source
-/// pixels per output pixel. Halving further would cost detail: two box filters
-/// in a row are softer than one. The halvings depend only on `src`, so a zoom
-/// that asks for a new size again resamples from the nearest one, in time
-/// proportional to the size it draws rather than to the source.
+/// and a zoomed-out photo reads grainy beside crisp vectors. So every output
+/// pixel is the exact area average of the source pixels it covers
+/// (`area_average`). It starts from a 2×2 halving of `src` (Skia's bilinear at
+/// 2× is the 2×2 box) while at least `HALVING_KEEPS` of the reduction is left
+/// after it: two box filters in a row are softer than one, but with that much
+/// left to average the difference stays below a level of 8-bit colour, and the
+/// average reads a quarter of the pixels. The halvings depend only on `src`,
+/// so a zoom that asks for a new size again resamples from the nearest one.
 ///
 /// An axis the target enlarges is resampled bilinearly instead, which has no
 /// pixels to skip. Premultiplied RGBA8, so transparent pixels carry no colour
@@ -239,7 +239,9 @@ pub(super) fn downsample_from(
     let mut chain = Vec::new();
     let mut current = src.clone();
     let (mut w, mut h) = (w, h);
-    while w > target_w.saturating_mul(4) && h > target_h.saturating_mul(4) {
+    while w / 2 >= target_w.saturating_mul(HALVING_KEEPS)
+        && h / 2 >= target_h.saturating_mul(HALVING_KEEPS)
+    {
         let next = (w.div_ceil(2), h.div_ceil(2));
         let kept = levels
             .get(chain.len())
@@ -257,9 +259,8 @@ pub(super) fn downsample_from(
     if (w, h) == (target_w, target_h) {
         return (Some(current), chain);
     }
-    let src = &current;
     let mut pixels = vec![0u8; (w as usize) * (h as usize) * 4];
-    if !src.read_pixels(
+    if !current.read_pixels(
         &info(w, h),
         &mut pixels,
         w as usize * 4,
@@ -268,39 +269,7 @@ pub(super) fn downsample_from(
     ) {
         return (None, chain);
     }
-    // Rows: w → target_w, kept in f32 so the columns pass averages unrounded.
-    let columns = area_weights(w, target_w);
-    let mut rows = vec![0f32; (target_w as usize) * (h as usize) * 4];
-    for y in 0..h as usize {
-        let line = &pixels[y * w as usize * 4..(y + 1) * w as usize * 4];
-        for (x, (first, weights)) in columns.iter().enumerate() {
-            let out = &mut rows[(y * target_w as usize + x) * 4..][..4];
-            for (i, weight) in weights.iter().enumerate() {
-                let px = &line[(first + i) * 4..][..4];
-                for c in 0..4 {
-                    out[c] += px[c] as f32 * weight;
-                }
-            }
-        }
-    }
-    // Columns: h → target_h.
-    let lines = area_weights(h, target_h);
-    let mut out = vec![0u8; (target_w as usize) * (target_h as usize) * 4];
-    for (y, (first, weights)) in lines.iter().enumerate() {
-        for x in 0..target_w as usize {
-            let mut sum = [0f32; 4];
-            for (i, weight) in weights.iter().enumerate() {
-                let px = &rows[((first + i) * target_w as usize + x) * 4..][..4];
-                for c in 0..4 {
-                    sum[c] += px[c] * weight;
-                }
-            }
-            let dst = &mut out[(y * target_w as usize + x) * 4..][..4];
-            for c in 0..4 {
-                dst[c] = sum[c].round().clamp(0.0, 255.0) as u8;
-            }
-        }
-    }
+    let out = area_average(&pixels, (w, h), (target_w, target_h));
     let raster = skia_safe::images::raster_from_data(
         &info(target_w, target_h),
         Data::new_copy(&out),
@@ -309,23 +278,107 @@ pub(super) fn downsample_from(
     (raster, chain)
 }
 
+/// How much of a reduction a 2×2 halving must leave for the area average
+/// (`downsample_from`).
+const HALVING_KEEPS: u32 = 8;
+
+/// One in fixed point: area weights are fractions of `WEIGHT_ONE`.
+const WEIGHT_BITS: u32 = 12;
+const WEIGHT_ONE: u32 = 1 << WEIGHT_BITS;
+
+/// Bring tightly packed RGBA8 `pixels` of size `from` down to `to`, each
+/// output pixel the area average of the source pixels it covers, rounded once.
+///
+/// Separable and in fixed point: each output row first sums the source rows
+/// it covers, whole rows at a time (contiguous, so the compiler vectorises
+/// it), into a row kept with 8 fractional bits; then each output pixel sums
+/// the columns of that row it covers. Weights are 12-bit and sum to exactly
+/// one per output pixel, so a flat colour stays exactly that colour.
+fn area_average(pixels: &[u8], from: (u32, u32), to: (u32, u32)) -> Vec<u8> {
+    let (w, tw, th) = (from.0 as usize, to.0 as usize, to.1 as usize);
+    let rows = AreaWeights::new(from.1, to.1);
+    let columns = AreaWeights::new(from.0, to.0);
+    let mut sums = vec![0u32; w * 4];
+    let mut row = vec![0u16; w * 4];
+    let mut out = vec![0u8; tw * th * 4];
+    for (y, line) in out.chunks_exact_mut(tw * 4).enumerate() {
+        sums.fill(0);
+        let (first, weights) = rows.of(y);
+        for (k, &weight) in weights.iter().enumerate() {
+            let source = &pixels[(first + k) * w * 4..][..w * 4];
+            for (sum, &value) in sums.iter_mut().zip(source) {
+                *sum += u32::from(value) * u32::from(weight);
+            }
+        }
+        // value × 256, at most 255 × 256: fits a u16.
+        for (value, &sum) in row.iter_mut().zip(&sums) {
+            *value = ((sum + (1 << (WEIGHT_BITS - 9))) >> (WEIGHT_BITS - 8)) as u16;
+        }
+        for (x, px) in line.chunks_exact_mut(4).enumerate() {
+            let (first, weights) = columns.of(x);
+            let mut sum = [0u32; 4];
+            for (k, &weight) in weights.iter().enumerate() {
+                let source = &row[(first + k) * 4..][..4];
+                for c in 0..4 {
+                    sum[c] += u32::from(source[c]) * u32::from(weight);
+                }
+            }
+            let round = 1 << (WEIGHT_BITS + 8 - 1);
+            for c in 0..4 {
+                px[c] = ((sum[c] + round) >> (WEIGHT_BITS + 8)).min(255) as u8;
+            }
+        }
+    }
+    out
+}
+
 /// For each of `to` output pixels along an axis of `from` source pixels, the
-/// first source pixel it covers and the weights of every one it covers: the
-/// overlap of that source pixel with the output pixel's span, normalised to sum
-/// to one.
-fn area_weights(from: u32, to: u32) -> Vec<(usize, Vec<f32>)> {
-    let scale = from as f64 / to as f64;
-    (0..to)
-        .map(|i| {
-            let (start, end) = (i as f64 * scale, (i + 1) as f64 * scale);
-            let first = start.floor() as usize;
-            let last = (end.ceil() as usize).min(from as usize);
-            let weights = (first..last)
-                .map(|j| ((end.min(j as f64 + 1.0) - start.max(j as f64)) / scale) as f32)
-                .collect();
-            (first, weights)
-        })
-        .collect()
+/// first source pixel it covers and the weight of every one it covers: its
+/// overlap with the output pixel's span, as a fraction of `WEIGHT_ONE`, the
+/// weights of one output pixel summing to exactly `WEIGHT_ONE`.
+struct AreaWeights {
+    first: Vec<usize>,
+    end: Vec<usize>,
+    weights: Vec<u16>,
+}
+
+impl AreaWeights {
+    fn new(from: u32, to: u32) -> Self {
+        let scale = from as f64 / to as f64;
+        let mut first = Vec::with_capacity(to as usize);
+        let mut end = Vec::with_capacity(to as usize);
+        let mut weights = Vec::new();
+        for i in 0..to {
+            let start = i as f64 * scale;
+            let stop = ((i + 1) as f64 * scale).min(from as f64);
+            let begin = start.floor() as usize;
+            let last = (stop.ceil() as usize).min(from as usize).max(begin + 1);
+            let at = weights.len();
+            for j in begin..last {
+                let overlap = stop.min(j as f64 + 1.0) - start.max(j as f64);
+                weights.push((overlap / scale * f64::from(WEIGHT_ONE)).round() as u16);
+            }
+            // Rounding may leave the sum a little off one: the largest weight
+            // takes the difference, so flat colour is kept exactly.
+            let sum: i32 = weights[at..].iter().map(|&w| i32::from(w)).sum();
+            let largest = (at..weights.len())
+                .max_by_key(|&k| weights[k])
+                .unwrap_or(at);
+            weights[largest] = (i32::from(weights[largest]) + WEIGHT_ONE as i32 - sum) as u16;
+            first.push(begin);
+            end.push(weights.len());
+        }
+        Self {
+            first,
+            end,
+            weights,
+        }
+    }
+
+    fn of(&self, i: usize) -> (usize, &[u16]) {
+        let start = if i == 0 { 0 } else { self.end[i - 1] };
+        (self.first[i], &self.weights[start..self.end[i]])
+    }
 }
 
 /// The asset id whose preparation panics, for the worker's unwind test.
@@ -902,22 +955,67 @@ mod tests {
         }
     }
 
+    /// The fixed-point average is the exact area average, rounded once: within
+    /// one level of an f64 reference at fractional and whole ratios, and a
+    /// flat colour stays exactly that colour.
+    #[test]
+    fn the_area_average_is_exact_to_a_level() {
+        let (w, h) = (97u32, 61u32);
+        let pixels: Vec<u8> = (0..w * h * 4)
+            .map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8)
+            .collect();
+        for to in [(40, 25), (13, 7), (97, 30), (1, 1)] {
+            let out = area_average(&pixels, (w, h), to);
+            let span = |from: u32, to: u32, i: u32| {
+                let s = f64::from(from) / f64::from(to);
+                (f64::from(i) * s, f64::from(i + 1) * s)
+            };
+            for y in 0..to.1 {
+                for x in 0..to.0 {
+                    let (x0, x1) = span(w, to.0, x);
+                    let (y0, y1) = span(h, to.1, y);
+                    for c in 0..4 {
+                        let mut sum = 0.0;
+                        for sy in y0.floor() as u32..(y1.ceil() as u32).min(h) {
+                            let wy = y1.min(f64::from(sy) + 1.0) - y0.max(f64::from(sy));
+                            for sx in x0.floor() as u32..(x1.ceil() as u32).min(w) {
+                                let wx = x1.min(f64::from(sx) + 1.0) - x0.max(f64::from(sx));
+                                sum +=
+                                    f64::from(pixels[((sy * w + sx) * 4 + c) as usize]) * wx * wy;
+                            }
+                        }
+                        let exact = sum / ((x1 - x0) * (y1 - y0));
+                        let got = f64::from(out[((y * to.0 + x) * 4 + c) as usize]);
+                        assert!(
+                            (got - exact).abs() <= 1.0,
+                            "{to:?} ({x}, {y}) channel {c}: {got} vs {exact:.2}"
+                        );
+                    }
+                }
+            }
+        }
+        let flat = [200u8, 17, 99, 255].repeat((w * h) as usize);
+        assert!(area_average(&flat, (w, h), (13, 7))
+            .chunks(4)
+            .all(|px| px == [200, 17, 99, 255]));
+    }
+
     /// A zoom asks for a new size again and again; each resample starts from
     /// the nearest halving an earlier one kept, and draws exactly what a
     /// resample from the full source draws.
     #[test]
     fn a_resample_from_kept_halvings_matches_one_from_the_source() {
         let source = photo(1000, 800, 3);
-        let (_, chain) = downsample_from(&source, &[], (60, 48));
+        let (_, chain) = downsample_from(&source, &[], (30, 24));
         assert_eq!(
             chain
                 .iter()
                 .map(|level| (level.width(), level.height()))
                 .collect::<Vec<_>>(),
-            vec![(500, 400), (250, 200), (125, 100)],
-            "halved while both axes are over four times the target"
+            vec![(500, 400), (250, 200)],
+            "halved while eight times the target is left on both axes"
         );
-        for target in [(100, 80), (240, 192), (61, 49)] {
+        for target in [(30, 24), (61, 49), (100, 80), (240, 192)] {
             let (kept, longer) = downsample_from(&source, &chain, target);
             let fresh = downsample(&source, target).expect("resampled");
             assert_eq!(
