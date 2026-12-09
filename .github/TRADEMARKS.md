@@ -47,4 +47,5 @@ If you are unsure whether a use is fine, or want to do something not covered
 here, write to **support@crystal.design**. We would rather say yes.
 
 Third-party names and logos that appear in this repository belong to their
-respective owners and are used only to refer to their products.
+respective owners, are used only to refer to their products, and are not
+licensed under AGPL-3.0.
