@@ -48,6 +48,7 @@ export function useMainCanvasSession() {
       legacyKey,
       savedView: editor.getMainViewState,
       tabs: tabOwner?.controller.getSnapshot(),
+      firstPageId: doc.getUserPages()[0]?.id,
       hasPage: (pageId) => !!doc.getPage(pageId),
       currentPageId: ports.page.getState().activePageId,
     });

@@ -24,12 +24,14 @@ const PICTURE_BLUR_PX = 10;
 const STORE_WAIT_MS = 2000;
 
 /**
- * Where the canvas will open the file (`resolveMainOpening`): the picture is
- * shown only when it is of that page, through that camera.
+ * Where the canvas will open the file (`resolveMainOpening`). The picture is
+ * kept only of the page a file opens on, so it is shown on that page — or on
+ * `pageId`, when the opening names another one (a Space) — through the
+ * camera this device last showed that page with, and not at all without one.
  */
 export interface SceneMirrorOpening {
-  readonly pageId: string;
-  readonly camera: ViewportState;
+  readonly pageId: string | undefined;
+  readonly cameras: Readonly<Record<string, ViewportState>>;
 }
 
 interface Preview {
@@ -139,11 +141,16 @@ async function load(preview: Preview): Promise<void> {
     const store = await whenSceneMirrorStore(STORE_WAIT_MS);
     const { opening } = preview;
     // Without a camera for the page the canvas opens, the picture cannot
-    // stand where the canvas will: a different page, or one this device has
-    // never shown (the canvas frames it anew), shows the placeholder instead.
+    // stand where the canvas will: another page, or one this device has never
+    // shown (the canvas frames it anew), shows the placeholder instead.
     if (opening === null) return;
     const stored = store ? await store.read(preview.workspaceId) : null;
-    if (preview.disposed || stored === null || stored.pageId !== opening.pageId)
+    if (preview.disposed || stored === null) return;
+    const camera = opening.cameras[stored.pageId];
+    if (
+      (opening.pageId !== undefined && stored.pageId !== opening.pageId) ||
+      !camera
+    )
       return;
     let viewer: SceneMirrorViewer;
     try {
@@ -167,7 +174,7 @@ async function load(preview: Preview): Promise<void> {
       return;
     }
     preview.viewer = viewer;
-    preview.camera = sceneMirrorViewport(opening.camera);
+    preview.camera = sceneMirrorViewport(camera);
     preview.frame = stored.frame ?? null;
     show(preview);
     await presented();

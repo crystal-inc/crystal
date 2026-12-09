@@ -21,15 +21,36 @@ export interface MainOpening {
   readonly cameras: Readonly<Record<string, ViewportState>>;
 }
 
+/** Main's saved view of a file on this device, under its key or legacy key. */
+export function readMainView(input: {
+  readonly workspaceId: string;
+  readonly key: string;
+  readonly legacyKey?: string;
+  readonly savedView: (key: string) => unknown;
+}): CanvasViewSnapshot | undefined {
+  return decodeCanvasViewSnapshot(
+    input.savedView(input.key) ??
+      (input.legacyKey ? input.savedView(input.legacyKey) : undefined),
+    input.workspaceId,
+  );
+}
+
+/** Every page's last camera in Main's saved view, its own page included. */
+export function mainViewCameras(
+  saved: CanvasViewSnapshot | undefined,
+): Readonly<Record<string, ViewportState>> {
+  return saved ? { ...saved.pageCameras, [saved.pageId]: saved.camera } : {};
+}
+
 /**
- * The one rule for where Main opens a file, read from what this device kept
- * (the editor space's saved view of the file and the active tab). The canvas
- * opens through it, and the loading preview shows the same page through the
- * same camera, so the picture stands where the canvas will.
+ * The one rule for where Main opens a file: on its FIRST page, through the
+ * camera this device last showed that page with. Which page was shown last
+ * is not carried over. The exceptions keep a view the user arranged in
+ * place: a Space (split) opens on the page it shows beside, and behind a
+ * browser tab Main keeps the page it holds.
  *
- * A page the active tab names wins; otherwise the saved view's page opens.
- * While a browser is the active tab, the saved view is restored only for the
- * page Main already shows (`currentPageId`).
+ * The canvas opens through it; the loading picture is kept only of the first
+ * page, so it shows where the canvas will (`persistSceneMirror`).
  */
 export function resolveMainOpening(input: {
   readonly workspaceId: string;
@@ -37,39 +58,29 @@ export function resolveMainOpening(input: {
   readonly legacyKey?: string;
   readonly savedView: (key: string) => unknown;
   readonly tabs: EditorTabsSnapshot | undefined;
-  /** Whether the document has the page; before it loads, assume it does. */
+  readonly firstPageId: string | undefined;
   readonly hasPage: (pageId: string) => boolean;
   readonly currentPageId: string | null;
 }): MainOpening {
-  const saved = decodeCanvasViewSnapshot(
-    input.savedView(input.key) ??
-      (input.legacyKey ? input.savedView(input.legacyKey) : undefined),
-    input.workspaceId,
-  );
+  const saved = readMainView(input);
   const tabs = input.tabs;
   const active = tabs?.tabs.find((tab) => tab.id === tabs.activeTabId)
     ?.resource;
-  const requestedPage =
-    active?.kind === 'canvas' &&
-    editorTabWorkspaceKey(active) === input.key &&
-    input.hasPage(active.pageId)
-      ? active.pageId
+  const split =
+    active?.kind === 'split' &&
+    active.primary.kind === 'canvas' &&
+    editorTabWorkspaceKey(active.primary) === input.key &&
+    input.hasPage(active.primary.pageId)
+      ? active.primary.pageId
       : undefined;
-  const browser = active?.kind === 'browser';
-  const shownPage = requestedPage ?? input.currentPageId ?? undefined;
-  const restoring =
-    saved &&
-    input.hasPage(saved.pageId) &&
-    (!requestedPage || requestedPage === saved.pageId) &&
-    (!browser || shownPage === saved.pageId)
-      ? saved
-      : undefined;
+  const pageId =
+    active?.kind === 'browser'
+      ? (input.currentPageId ?? undefined)
+      : (split ?? input.firstPageId);
   return {
-    pageId: restoring && !browser ? restoring.pageId : shownPage,
-    restoring,
-    cameras: saved
-      ? { ...saved.pageCameras, [saved.pageId]: saved.camera }
-      : {},
+    pageId,
+    restoring: saved && saved.pageId === pageId ? saved : undefined,
+    cameras: mainViewCameras(saved),
   };
 }
 

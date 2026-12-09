@@ -99,7 +99,7 @@ describe('EditorLoadingSurface', () => {
     }
   });
 
-  it('shows the picture of the page Main opens, through the camera Main opens it with', async () => {
+  it('shows the picture through the camera Main opens its page with', async () => {
     savedViews.set('file', savedView('page'));
     const release = installSceneMirrorStore({
       read: async () => ({
@@ -125,8 +125,9 @@ describe('EditorLoadingSurface', () => {
     }
   });
 
-  it('shows no picture of another page than the one Main opens', async () => {
-    // The picture is of `page`; Main last showed `other`.
+  it('shows no picture of a page this device has no camera for', async () => {
+    // The picture is of `page`, which Main never showed here: the canvas will
+    // frame it anew, somewhere the picture cannot know.
     savedViews.set('second', { ...savedView('other'), workspaceId: 'second' });
     const read = vi.fn(async () => ({
       workspaceId: 'second',

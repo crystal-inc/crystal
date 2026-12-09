@@ -397,6 +397,7 @@ export function useCanvasEngine(
         workspaceId: document.id,
         reference: getWorkspaceDocumentRef(document),
         pageId: () => provider.getActivePageId() ?? null,
+        openingPageId: () => document.getUserPages()[0]?.id ?? null,
         frame: () => {
           const box = canvas.getBoundingClientRect();
           return box.width > 0 && box.height > 0

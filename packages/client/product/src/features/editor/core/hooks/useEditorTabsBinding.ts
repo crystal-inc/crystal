@@ -1,5 +1,4 @@
 import { useEditorSpace } from '../workspace/EditorSpaceContext';
-import { decodeCanvasViewSnapshot } from '../workspace/canvasViewSnapshot';
 import { useMountEffect } from '@repo/shared/react';
 import { useEditorTabsOwner } from './useEditorTabs';
 import { useCanvasPorts } from './useCanvasState';
@@ -94,12 +93,23 @@ export function useEditorTabsBinding() {
       (tab) => tab.id === initial.activeTabId,
     );
     const target = activeTab ? mainViewResource(activeTab) : undefined;
+    // A file opens on its first page (`resolveMainOpening`), whichever of its
+    // pages was shown last; a Space keeps the page it shows beside.
+    const firstPage = doc.getUserPages()[0];
     if (
       target?.kind === 'canvas' &&
       editorTabWorkspaceKey(target) === identity.key &&
       userPage(target.pageId)
-    )
-      ports.page.getState().setActivePageId(target.pageId);
+    ) {
+      const opening =
+        activeTab?.resource.kind === 'split' ? target.pageId : firstPage?.id;
+      if (opening) ports.page.getState().setActivePageId(opening);
+      if (firstPage && opening === firstPage.id && target.pageId !== opening)
+        controller.open(
+          { kind: 'canvas', workspaceId: doc.id, pageId: firstPage.id, reference },
+          firstPage.name,
+        );
+    }
     if (initial.tabs.length === 0) {
       const legacy = editorStorage.get<Record<string, unknown>>(
         EDITOR_STORAGE_KEYS.openPageTabs,
@@ -115,12 +125,14 @@ export function useEditorTabsBinding() {
             page.name,
           );
       }
-      const active = userPage(ports.page.getState().activePageId ?? '');
-      if (active)
+      const active = firstPage;
+      if (active) {
+        ports.page.getState().setActivePageId(active.id);
         controller.open(
           { kind: 'canvas', workspaceId: doc.id, pageId: active.id, reference },
           active.name,
         );
+      }
     } else if (
       (initial.contextWorkspaceKey ?? initial.contextWorkspaceId) !==
         identity.key ||
@@ -128,17 +140,7 @@ export function useEditorTabsBinding() {
         !userPage(target.pageId) &&
         !isPanelSpace(activeTab?.resource))
     ) {
-      const saved = decodeCanvasViewSnapshot(
-        editor?.getMainViewState(identity.key) ??
-          (identity.legacyKey
-            ? editor?.getMainViewState(identity.legacyKey)
-            : undefined),
-        doc.id,
-      );
-      const page =
-        userPage(saved?.pageId ?? '') ??
-        userPage(ports.page.getState().activePageId ?? '') ??
-        doc.getUserPages()[0];
+      const page = firstPage;
       if (page) {
         controller.open(
           { kind: 'canvas', workspaceId: doc.id, pageId: page.id, reference },

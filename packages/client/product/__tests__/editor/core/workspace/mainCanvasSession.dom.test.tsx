@@ -6155,3 +6155,43 @@ it('removes Side baseline layout with its live metrics after the unrelated Main 
     4,
   );
 });
+
+it('opens a file on its first page after a restart, whichever page was shown last', async () => {
+  const doc = await WorkspaceDoc.open({
+    workspaceId: `first-page-${crypto.randomUUID()}`,
+  });
+  documents.push(doc);
+  const firstPage = doc.getUserPages()[0]!;
+  const reference = doc.addPage('Reference');
+  const user = userEvent.setup();
+  window.history.replaceState(null, '', `/editor/${doc.id}`);
+  const first = render(persistedProduct([doc]));
+  await screen.findByText(`Ready ${doc.id}`);
+  await user.click(
+    within(screen.getByRole('tablist', { name: 'Open views' })).getByRole(
+      'tab',
+      { name: 'Reference' },
+    ),
+  );
+  await waitFor(() =>
+    expect(mainCanvasSession.read()?.session.binding.getPage()?.id).toBe(
+      reference,
+    ),
+  );
+
+  const [restarted] = await reopenProductDocuments(first, [doc]);
+  if (!restarted) throw new Error('Expected the reopened document');
+  render(persistedProduct([restarted]));
+  await screen.findByText(`Ready ${restarted.id}`);
+  await waitFor(() => {
+    expect(mainCanvasSession.read()?.session.binding.getPage()?.id).toBe(
+      firstPage.id,
+    );
+    expect(
+      within(screen.getByRole('tablist', { name: 'Open views' })).getByRole(
+        'tab',
+        { name: firstPage.name, selected: true },
+      ),
+    ).toBeTruthy();
+  });
+});

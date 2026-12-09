@@ -5,11 +5,12 @@ import {
 } from '@/features/editor/core/workspace/mainOpening';
 import type { EditorTabsSnapshot } from '@/features/editor/core/editor-tabs/editorTabs';
 
+// Main last showed p2; p1 is the file's first page.
 const saved = {
   workspaceId: 'w',
-  pageId: 'p1',
+  pageId: 'p2',
   camera: { x: -100, y: 40, scale: 0.5 },
-  pageCameras: { p2: { x: 10, y: 20, scale: 2 } },
+  pageCameras: { p1: { x: 10, y: 20, scale: 2 } },
   selection: { targets: [] },
 };
 type Resource = EditorTabsSnapshot['tabs'][number]['resource'];
@@ -18,9 +19,9 @@ const tabs = (resource: Resource): EditorTabsSnapshot => ({
   activeTabId: 't',
   contextWorkspaceId: 'w',
 });
-const page = (workspaceId: string, pageId: string): Resource => ({
+const page = (pageId: string): Resource => ({
   kind: 'canvas',
-  workspaceId,
+  workspaceId: 'w',
   pageId,
 });
 const open = (input: Partial<Parameters<typeof resolveMainOpening>[0]> = {}) =>
@@ -29,55 +30,54 @@ const open = (input: Partial<Parameters<typeof resolveMainOpening>[0]> = {}) =>
     key: 'w',
     savedView: (key) => (key === 'w' ? saved : undefined),
     tabs: undefined,
+    firstPageId: 'p1',
     hasPage: () => true,
     currentPageId: null,
     ...input,
   });
 
 describe('resolveMainOpening', () => {
-  it('opens the saved page through its saved camera', () => {
-    const opening = open();
-    expect(opening.pageId).toBe('p1');
-    expect(opening.restoring?.pageId).toBe('p1');
+  it('opens the first page through its own camera, whichever page was shown last', () => {
+    for (const opening of [open(), open({ tabs: tabs(page('p2')) })]) {
+      expect(opening.pageId).toBe('p1');
+      expect(opening.restoring).toBeUndefined();
+      expect(mainOpeningCamera(opening)).toEqual(saved.pageCameras.p1);
+    }
+  });
+
+  it('restores the saved view when it was of the first page', () => {
+    const opening = open({ firstPageId: 'p2' });
+    expect(opening.restoring?.pageId).toBe('p2');
     expect(mainOpeningCamera(opening)).toEqual(saved.camera);
   });
 
-  it('opens the page the active tab names, through that page’s own camera', () => {
-    const opening = open({ tabs: tabs(page('w', 'p2')) });
-    expect(opening.pageId).toBe('p2');
-    expect(opening.restoring).toBeUndefined();
-    expect(mainOpeningCamera(opening)).toEqual(saved.pageCameras.p2);
+  it('has no camera for a first page this device never showed', () => {
+    expect(mainOpeningCamera(open({ firstPageId: 'p3' }))).toBeUndefined();
   });
 
-  it('has no camera for a page this device never showed', () => {
-    const opening = open({ tabs: tabs(page('w', 'p3')) });
-    expect(opening.pageId).toBe('p3');
-    expect(mainOpeningCamera(opening)).toBeUndefined();
-  });
-
-  it('ignores a tab of another file and a page the document lacks', () => {
-    expect(open({ tabs: tabs(page('x', 'p2')) }).pageId).toBe('p1');
-    const gone = open({
-      tabs: tabs(page('w', 'p2')),
-      hasPage: (pageId) => pageId !== 'p2',
+  it('keeps a Space on the page it shows beside', () => {
+    const split = tabs({
+      kind: 'split',
+      splitId: 's',
+      primary: page('p2'),
+      mainSide: 'left',
     });
-    expect(gone.pageId).toBe('p1');
+    const opening = open({ tabs: split });
+    expect(opening.pageId).toBe('p2');
+    expect(opening.restoring?.pageId).toBe('p2');
+  });
+
+  it('behind a browser tab keeps the page Main already shows', () => {
+    const browser = tabs({ kind: 'browser', contentViewId: 'b' });
+    expect(open({ tabs: browser, currentPageId: 'p2' }).restoring?.pageId).toBe(
+      'p2',
+    );
   });
 
   it('reads the legacy key, and nothing saved for another file', () => {
-    expect(open({ key: 'ref', legacyKey: 'w' }).restoring?.pageId).toBe('p1');
-    const other = open({ workspaceId: 'x' });
-    expect(other.pageId).toBeUndefined();
-    expect(mainOpeningCamera(other)).toBeUndefined();
-  });
-
-  it('behind a browser tab restores only the page Main already shows', () => {
-    const browser = tabs({ kind: 'browser', contentViewId: 'b' });
     expect(
-      open({ tabs: browser, currentPageId: 'p1' }).restoring?.pageId,
-    ).toBe('p1');
-    const elsewhere = open({ tabs: browser, currentPageId: 'p2' });
-    expect(elsewhere.restoring).toBeUndefined();
-    expect(elsewhere.pageId).toBe('p2');
+      mainOpeningCamera(open({ key: 'ref', legacyKey: 'w' })),
+    ).toEqual(saved.pageCameras.p1);
+    expect(mainOpeningCamera(open({ workspaceId: 'x' }))).toBeUndefined();
   });
 });

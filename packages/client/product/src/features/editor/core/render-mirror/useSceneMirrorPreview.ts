@@ -7,10 +7,7 @@ import {
 import { useEditorSpace } from '../workspace/EditorSpaceContext';
 import { useOptionalEditorTabsOwner } from '../hooks/useEditorTabs';
 import { workspaceViewIdentity } from '../workspace/workspaceViewIdentity';
-import {
-  mainOpeningCamera,
-  resolveMainOpening,
-} from '../workspace/mainOpening';
+import { resolveMainOpening } from '../workspace/mainOpening';
 
 /**
  * A ref for the element that shows this device's last picture of
@@ -37,20 +34,19 @@ export function useSceneMirrorPreview(
         return undefined;
       const opening = (): SceneMirrorOpening | null => {
         if (!editor?.persistenceEnabled) return null;
+        // The document is not loaded yet: its first page is the one the
+        // picture was kept of, and the pages it names are taken as there.
         const main = resolveMainOpening({
           workspaceId,
           key,
           legacyKey,
           savedView: editor.getMainViewState,
           tabs: tabOwner?.controller.getSnapshot(),
-          // The document is not loaded yet: the pages it names are taken as there.
+          firstPageId: undefined,
           hasPage: () => true,
           currentPageId: null,
         });
-        const camera = mainOpeningCamera(main);
-        return main.pageId !== undefined && camera
-          ? { pageId: main.pageId, camera }
-          : null;
+        return { pageId: main.pageId, cameras: main.cameras };
       };
       return attachSceneMirrorPreview(key, element, opening);
     },

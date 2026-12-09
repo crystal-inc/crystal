@@ -637,9 +637,11 @@ one enforced.
 
 Main remembers a camera per page: leaving a page keeps where it was, and
 showing it again goes back there (`core/workspace/mainPageCameras`), across
-reloads through the editor space's saved state. Which page opens, and through
-which camera, is one rule (`core/workspace/mainOpening`): the page the active
-tab names, else the saved view's page. A page this device has never
+reloads through the editor space's saved state. A file always opens on its
+first page, through the camera this device last showed it with; which page
+was shown last is not carried over (`core/workspace/mainOpening`, which the
+tab strip follows too). A Space opens on the page it shows beside, and behind
+a browser tab Main keeps its page. A page this device has never
 shown — and a pane with no saved camera — opens framed on its content at no
 more than 100%, or with the origin in the middle on an empty page
 (`operations/viewport/frameOpeningView`). The editor space is written at most
@@ -657,10 +659,12 @@ scoped like document images): the main canvas's host is wrapped by
 stops changing, never while a preview is drawn over the file
 (`core/workspace/showsLocalPreview`; geometry the canvas derives privately to
 draw the file, as it does for an agent's content, is not a preview), together
-with its page and the canvas's box in the window. The picture keeps no camera
-of its own: it is shown only when it is of the page Main will open, through the
-camera Main will open it with (`resolveMainOpening` over the editor space's
-saved view, the same rule the canvas opens by), and not at all otherwise.
+with its page and the canvas's box in the window. Only the page the file opens
+on is kept, since no other picture would be shown. The picture keeps no camera
+of its own: it is shown through the camera Main will open that page with
+(`resolveMainOpening` over the editor space's saved view, the same rule the
+canvas opens by), and not at all when there is none or a Space opens on
+another page.
 Opening the file again, the canvas
 placeholder (the loading surface's and the mounted editor's, one canvas moved
 between them) replays it into a standalone WebGL/WASM render-core

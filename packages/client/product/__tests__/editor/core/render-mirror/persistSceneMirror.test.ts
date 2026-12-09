@@ -87,6 +87,7 @@ describe('persistSceneMirror', () => {
         workspaceId: 'same-id',
         reference,
         pageId: () => 'page',
+        openingPageId: () => 'page',
         frame: () => ({ x: 0, y: 0, width: 800, height: 600 }),
         isSettled: () => true,
       });
@@ -108,6 +109,7 @@ describe('persistSceneMirror', () => {
       workspaceId: 'w1',
       frame: () => ({ x: 0, y: 0, width: 800, height: 600 }),
       pageId: () => 'p1',
+      openingPageId: () => 'p1',
       isSettled: () => settled,
       now: () => 42,
       delayMs: 1000,
@@ -142,6 +144,7 @@ describe('persistSceneMirror', () => {
       workspaceId: 'w1',
       frame: () => ({ x: 0, y: 0, width: 800, height: 600 }),
       pageId: () => 'p1',
+      openingPageId: () => 'p1',
       isSettled: () => true,
       delayMs: 1000,
     });
@@ -154,6 +157,7 @@ describe('persistSceneMirror', () => {
       workspaceId: 'w1',
       frame: () => ({ x: 0, y: 0, width: 800, height: 600 }),
       pageId: () => 'p1',
+      openingPageId: () => 'p1',
       isSettled: () => true,
       now: () => 7,
       delayMs: 1000,
@@ -173,6 +177,7 @@ describe('persistSceneMirror', () => {
       workspaceId: 'w1',
       frame: () => frame,
       pageId: () => 'p1',
+      openingPageId: () => 'p1',
       isSettled: () => true,
       delayMs: 1000,
     });
@@ -184,5 +189,28 @@ describe('persistSceneMirror', () => {
     vi.advanceTimersByTime(1000);
     expect(written.map((mirror) => mirror.frame)).toEqual([frame]);
     stop();
+  });
+
+  it('keeps only a picture of the page the file opens on', () => {
+    const { recorder, store, written, change } = fixture();
+    let shown = 'p2';
+    const stop = persistSceneMirror({
+      recorder,
+      store,
+      workspaceId: 'w1',
+      frame: () => ({ x: 0, y: 0, width: 800, height: 600 }),
+      pageId: () => shown,
+      openingPageId: () => 'p1',
+      isSettled: () => true,
+      delayMs: 1000,
+    });
+    // Another page's picture would never be shown, and would replace one that can.
+    change(recording(6));
+    vi.advanceTimersByTime(1000);
+    expect(written).toEqual([]);
+    shown = 'p1';
+    change(recording(7));
+    stop();
+    expect(written.map((mirror) => mirror.pageId)).toEqual(['p1']);
   });
 });
