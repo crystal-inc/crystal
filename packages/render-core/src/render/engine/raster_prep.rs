@@ -43,7 +43,17 @@ pub(super) struct Job {
     /// The halvings of `source` already made (`downsample_from`).
     levels: Vec<Image>,
     target: Target,
-    /// Build a wanted mip chain here; otherwise the upload builds it.
+    /// Build a wanted mip chain here; otherwise the upload builds it on the
+    /// GPU (`raster::upload_raster`). The native pool builds it, the web
+    /// worker does not.
+    ///
+    /// TODO: settle on one. Measured on Apple M1 (Metal, and ANGLE over Metal
+    /// in Chrome) with 2048 px photos: the GPU chain costs the render thread
+    /// 1.2–1.4 ms against 1.5–1.7 ms for uploading this one (built here in
+    /// 1.1–1.7 ms), and is slightly closer to the exact area average (Skia's
+    /// 3-tap filter on an odd edge softens). The differences are invisible.
+    /// Against it: the GPU filter is the driver's, and the upload briefly
+    /// holds two copies of the texture. Not yet checked on Windows or Intel.
     cpu_mips: bool,
 }
 
