@@ -38,7 +38,7 @@ function readShadowColor(c: Color | undefined): Hex | undefined {
 /**
  * Neutral {@link NeutralEffect} → a {@link PenpotEffect}. `dropShadow`/`innerShadow`
  * map to a penpot `Shadow` (`style: drop-shadow`/`inner-shadow`), `blur` to a
- * `Blur` (`type: layer-blur`). Penpot stores visibility as `hidden` (inverse of the
+ * `Blur` (a layer blur). Penpot stores visibility as `hidden` (inverse of the
  * neutral `visible`, matching the adapter's scalar polarity). `offset` defaults to
  * `0,0`; `color` / `spread` ride only when present.
  *
@@ -61,7 +61,7 @@ export function convertEffectToPenpot(e: NeutralEffect): PenpotEffect {
       return { kind: 'shadow', shadow };
     }
     case 'blur':
-      return { kind: 'blur', blur: { type: 'layer-blur', value: e.radius, hidden: !e.visible } };
+      return { kind: 'blur', blur: { value: e.radius, hidden: !e.visible } };
     case 'backgroundBlur':
       throw new Unavailable('effect', 'penpot', 'penpot has no background-blur effect (its only blur is layer-blur)');
     default: {

@@ -509,14 +509,13 @@ describe('createPenpotBackend — op stream → penpot.*', () => {
 
     const node = rectsOf(page)[0]!;
     expect(node.shadows).toEqual([]); // no shadow effect
-    expect(node.blur?.type).toBe('layer-blur');
     expect(node.blur?.value).toBe(12);
   });
 
   it('clears an existing blur when the replacement effect array has no blur', async () => {
     const { penpot, makeShape } = createFakePenpot();
     const node = makeShape('rectangle');
-    node.blur = { type: 'layer-blur', value: 12, hidden: false };
+    node.blur = { value: 12, hidden: false };
     const backend = createPenpotBackend(penpot);
 
     await backend.commit('clear blur', [
