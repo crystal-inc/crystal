@@ -7,10 +7,12 @@
  * (`convertImage` is the caller's side).
  */
 import { defineBackgroundTask } from '@/shared/background/backgroundTask';
+import type { ImageFit } from './imageConversionRules';
 import { reencodeImage, type ReencodedImage } from './reencodeImage';
 
 export interface ConvertImageRequest {
   readonly bytes: ArrayBuffer;
+  readonly fit: ImageFit;
 }
 
 export const convertImageTask = defineBackgroundTask<
@@ -18,8 +20,8 @@ export const convertImageTask = defineBackgroundTask<
   ReencodedImage
 >({
   name: 'images/convert-image',
-  async run({ bytes }, { signal }) {
-    const output = await reencodeImage(new Uint8Array(bytes), signal);
+  async run({ bytes, fit }, { signal }) {
+    const output = await reencodeImage(new Uint8Array(bytes), { fit, signal });
     return {
       output,
       transfer: output.ok ? [output.bytes.buffer] : [],

@@ -41,33 +41,53 @@ export const CHAT_IMAGE_FORMATS: ReadonlySet<RasterFormat> = new Set([
   'jpeg',
 ]);
 
-export function isWithinImageLimits({ width, height }: ImageSize): boolean {
+/** The most an image may be: pixels, pixels a side, and optionally bytes. */
+export interface ImageFit {
+  readonly maxPixels: number;
+  readonly maxSide: number;
+  /** The most bytes its encoding may take; a larger one is encoded smaller. */
+  readonly maxBytes?: number;
+}
+
+/** What a document holds: render-core's decode cap and a canvas's side. */
+export const DOCUMENT_IMAGE_FIT: ImageFit = {
+  maxPixels: MAX_IMAGE_PIXELS,
+  maxSide: MAX_IMAGE_SIDE,
+};
+
+export function isWithinImageLimits(
+  { width, height }: ImageSize,
+  fit: ImageFit = DOCUMENT_IMAGE_FIT,
+): boolean {
   return (
-    width <= MAX_IMAGE_SIDE &&
-    height <= MAX_IMAGE_SIDE &&
-    width * height <= MAX_IMAGE_PIXELS
+    width <= fit.maxSide &&
+    height <= fit.maxSide &&
+    width * height <= fit.maxPixels
   );
 }
 
 /**
- * The size an image is encoded at: its own when it is within the limits,
- * otherwise scaled down proportionally, in whole pixels, to fit both the
- * side limit and the pixel cap.
+ * The size an image is encoded at: its own when it is within `fit`,
+ * otherwise scaled down proportionally, in whole pixels, to fit both its
+ * side limit and its pixel cap.
  */
-export function fitImageWithinLimits(size: ImageSize): ImageSize {
-  if (isWithinImageLimits(size)) return size;
+export function fitImageWithinLimits(
+  size: ImageSize,
+  fit: ImageFit = DOCUMENT_IMAGE_FIT,
+): ImageSize {
+  if (isWithinImageLimits(size, fit)) return size;
   const { width, height } = size;
   const scale = Math.min(
-    MAX_IMAGE_SIDE / width,
-    MAX_IMAGE_SIDE / height,
-    Math.sqrt(MAX_IMAGE_PIXELS / (width * height)),
+    fit.maxSide / width,
+    fit.maxSide / height,
+    Math.sqrt(fit.maxPixels / (width * height)),
   );
   let fitted = {
     width: Math.max(1, Math.floor(width * scale)),
     height: Math.max(1, Math.floor(height * scale)),
   };
   // A rounding step of the square root can land a pixel over the cap.
-  while (!isWithinImageLimits(fitted)) {
+  while (!isWithinImageLimits(fitted, fit)) {
     fitted =
       fitted.width >= fitted.height
         ? { ...fitted, width: fitted.width - 1 }
@@ -106,18 +126,21 @@ export type ImageConversionPlan =
 
 /**
  * Whether bytes can be used as they are: a format in `keep` whose header
- * declares a size within the limits. Anything else (another format, a header
- * that cannot be read, an image over the limits) is converted.
+ * declares a size within `fit`, in at most its bytes. Anything else (another
+ * format, a header that cannot be read, an image over the limits) is
+ * converted.
  */
 export function planImageConversion(
   bytes: Uint8Array,
   keep: ReadonlySet<RasterFormat>,
+  fit: ImageFit = DOCUMENT_IMAGE_FIT,
 ): ImageConversionPlan {
   const header = rasterHeaderSize(bytes);
   if (
     header === null ||
+    bytes.byteLength > (fit.maxBytes ?? Infinity) ||
     !keep.has(header.format) ||
-    !isWithinImageLimits(header)
+    !isWithinImageLimits(header, fit)
   )
     return { kind: 'convert' };
   return {

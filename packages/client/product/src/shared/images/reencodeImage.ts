@@ -3,8 +3,10 @@ import {
   JPEG_QUALITY,
   MAX_DECODE_PIXELS,
   encodedMimeType,
+  DOCUMENT_IMAGE_FIT,
   fitImageWithinLimits,
   hasTranslucentPixel,
+  type ImageFit,
 } from './imageConversionRules';
 
 export type ReencodedImage =
@@ -18,8 +20,8 @@ export type ReencodedImage =
   /**
    * `undecodable`: this browser cannot read the bytes (HEIC in Chromium, a
    * file that is not an image). `too-large`: the header declares more than
-   * `MAX_DECODE_PIXELS`. `unencodable`: it read them but could not write a
-   * PNG or JPEG.
+   * `MAX_DECODE_PIXELS`, or no size fits its bytes. `unencodable`: it read
+   * them but could not write a PNG or JPEG.
    */
   | {
       readonly ok: false;
@@ -29,16 +31,22 @@ export type ReencodedImage =
 /** Rows of about this many pixels are read at a time while looking for alpha. */
 const ALPHA_SCAN_PIXELS = 1 << 20;
 
+/** Smaller encodes tried for a `maxBytes` before giving up. */
+const BYTE_FIT_ATTEMPTS = 6;
+
 /**
  * Decode image bytes with the browser's own decoders, scale the picture down
- * when it is over the limits (`fitImageWithinLimits`), and encode it as a PNG
- * when any pixel is not fully opaque, else as a JPEG. Runs on the calling
+ * when it is over `fit` (`fitImageWithinLimits`), and encode it as a PNG
+ * when any pixel is not fully opaque, else as a JPEG. An encode over the
+ * fit's bytes is encoded again smaller until it fits. Runs on the calling
  * thread; the editor calls it in the background worker (`convertImageTask`).
  */
 export async function reencodeImage(
   bytes: Uint8Array<ArrayBuffer>,
-  signal?: AbortSignal,
+  options: { readonly fit?: ImageFit; readonly signal?: AbortSignal } = {},
 ): Promise<ReencodedImage> {
+  const { fit = DOCUMENT_IMAGE_FIT, signal } = options;
+  const maxBytes = fit.maxBytes ?? Infinity;
   if (typeof createImageBitmap !== 'function')
     return { ok: false, problem: 'undecodable' };
   // Decoding holds every pixel in memory, so the size the header declares is
@@ -48,7 +56,7 @@ export async function reencodeImage(
   if (pixels === null) return { ok: false, problem: 'undecodable' };
   if (pixels > MAX_DECODE_PIXELS) return { ok: false, problem: 'too-large' };
   const declared = rasterHeaderSize(bytes);
-  const fitted = declared && fitImageWithinLimits(declared);
+  const fitted = declared && fitImageWithinLimits(declared, fit);
   let bitmap: ImageBitmap;
   try {
     bitmap = await createImageBitmap(new Blob([bytes]), {
@@ -71,7 +79,7 @@ export async function reencodeImage(
       return { ok: false, problem: 'undecodable' };
     if (typeof OffscreenCanvas !== 'function')
       return { ok: false, problem: 'unencodable' };
-    const { width, height } = fitImageWithinLimits(bitmap);
+    const { width, height } = fitImageWithinLimits(bitmap, fit);
     const canvas = new OffscreenCanvas(width, height);
     const context = canvas.getContext('2d', { willReadFrequently: true });
     if (!context) return { ok: false, problem: 'unencodable' };
@@ -82,18 +90,43 @@ export async function reencodeImage(
     const mimeType = encodedMimeType(
       canvasHasTranslucentPixel(context, width, height),
     );
-    signal?.throwIfAborted();
-    const blob = await canvas.convertToBlob({
-      type: mimeType,
-      ...(mimeType === 'image/jpeg' ? { quality: JPEG_QUALITY } : {}),
-    });
-    if (blob.type !== mimeType) return { ok: false, problem: 'unencodable' };
+    const encode = async (source: OffscreenCanvas): Promise<Blob | null> => {
+      signal?.throwIfAborted();
+      const blob = await source.convertToBlob({
+        type: mimeType,
+        ...(mimeType === 'image/jpeg' ? { quality: JPEG_QUALITY } : {}),
+      });
+      return blob.type === mimeType ? blob : null;
+    };
+    let size = { width, height };
+    let blob = await encode(canvas);
+    // Encoded size follows the pixel count, so each retry scales the area by
+    // the bytes it is over, with a margin.
+    for (
+      let attempt = 0;
+      blob && blob.size > maxBytes && attempt < BYTE_FIT_ATTEMPTS;
+      attempt += 1
+    ) {
+      const scale = Math.sqrt(maxBytes / blob.size) * 0.9;
+      size = {
+        width: Math.max(1, Math.floor(size.width * scale)),
+        height: Math.max(1, Math.floor(size.height * scale)),
+      };
+      const smaller = new OffscreenCanvas(size.width, size.height);
+      const smallerContext = smaller.getContext('2d');
+      if (!smallerContext) return { ok: false, problem: 'unencodable' };
+      smallerContext.imageSmoothingEnabled = true;
+      smallerContext.imageSmoothingQuality = 'high';
+      smallerContext.drawImage(canvas, 0, 0, size.width, size.height);
+      blob = await encode(smaller);
+    }
+    if (!blob) return { ok: false, problem: 'unencodable' };
+    if (blob.size > maxBytes) return { ok: false, problem: 'too-large' };
     return {
       ok: true,
       bytes: new Uint8Array(await blob.arrayBuffer()),
       mimeType,
-      width,
-      height,
+      ...size,
     };
   } catch (error) {
     if (signal?.aborted) throw error;

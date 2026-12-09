@@ -472,7 +472,7 @@ it('a resource the bundle refuses answers render-failed instead of throwing', as
   expect(rasterize).not.toHaveBeenCalled();
 });
 
-it('images past the rasterizer budget are listed missing, not fatal', async () => {
+it('images past the resource count are listed missing, not fatal', async () => {
   const parsed = parse(
     crystalPage(`    <Frame id="f" x={0} y={0} w={100} h={100}>
       <Image id="one" x={0} y={0} w={10} h={10} src="first" />
@@ -489,7 +489,7 @@ it('images past the rasterizer budget are listed missing, not fatal', async () =
     const collected = await collectSceneImages(
       built.scene.graph,
       async () => TWO_BY_TWO_PNG,
-      { count: 10, bytes: TWO_BY_TWO_PNG.byteLength },
+      { count: 1, bytes: 1 << 20 },
     );
     expect(collected.images.map((image) => image.id)).toEqual(['first']);
     expect(collected.missingImages).toEqual(['second']);

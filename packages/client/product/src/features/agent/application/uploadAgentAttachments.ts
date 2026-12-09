@@ -17,7 +17,10 @@ import {
   convertImage,
   type ConvertedImage,
 } from '@/shared/images/convertImage';
-import { CHAT_IMAGE_FORMATS } from '@/shared/images/imageConversionRules';
+import {
+  CHAT_IMAGE_FORMATS,
+  DOCUMENT_IMAGE_FIT,
+} from '@/shared/images/imageConversionRules';
 
 export type AgentAttachmentGateway = Readonly<{
   prepareAttachmentUpload(
@@ -97,8 +100,9 @@ const CHAT_IMAGE_EXTENSION: Readonly<Record<'image/png' | 'image/jpeg', string>>
   { 'image/png': 'png', 'image/jpeg': 'jpg' };
 
 /**
- * An image attachment as the agent contract takes it: a PNG or JPEG kept as
- * it is, anything else converted (`convertImage`) and renamed to match.
+ * An image attachment as the agent contract takes it: a PNG or JPEG within
+ * the upload limit kept as it is, anything else converted (`convertImage`),
+ * scaled down until it fits that limit, and renamed to match.
  */
 async function prepareImageAttachment(
   file: File,
@@ -113,11 +117,16 @@ async function prepareImageAttachment(
   try {
     image = await convertImage(file, {
       keep: CHAT_IMAGE_FORMATS,
+      fit: { ...DOCUMENT_IMAGE_FIT, maxBytes: AGENT_ATTACHMENT_MAX_BYTES },
       ...(signal ? { signal } : {}),
     });
   } catch (cause) {
     if (cause instanceof ImageConversionError)
-      throw new AttachmentUploadError('unsupported', name, { cause });
+      throw new AttachmentUploadError(
+        cause.kind === 'too-large' ? 'too-large' : 'unsupported',
+        name,
+        { cause },
+      );
     throw cause;
   }
   const { mimeType } = image;
@@ -167,7 +176,12 @@ export async function uploadAgentAttachments(
     }
     if (!attachment.file)
       throw new AttachmentUploadError('unreadable', attachment.name);
-    if ((attachment.file.size ?? 0) > AGENT_ATTACHMENT_MAX_BYTES)
+    // An image over the limit is scaled down to fit it; any other file is
+    // refused before it is read.
+    if (
+      !isRasterImageAttachment(attachment, attachment.file.mediaType) &&
+      (attachment.file.size ?? 0) > AGENT_ATTACHMENT_MAX_BYTES
+    )
       throw new AttachmentUploadError('too-large', attachment.name);
     let file: File;
     try {
@@ -185,7 +199,7 @@ export async function uploadAgentAttachments(
       throw new AttachmentUploadError('unsupported', attachment.name);
     if (file.size === 0)
       throw new AttachmentUploadError('unreadable', attachment.name);
-    if (file.size > AGENT_ATTACHMENT_MAX_BYTES)
+    if (!image && file.size > AGENT_ATTACHMENT_MAX_BYTES)
       throw new AttachmentUploadError('too-large', attachment.name);
     const prepared = image
       ? await prepareImageAttachment(file, attachment.name, input.signal)

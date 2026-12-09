@@ -3,7 +3,11 @@ import {
   type BackgroundTaskRunner,
 } from '@/shared/background/runBackgroundTask';
 import { convertImageTask } from './convertImageTask';
-import { planImageConversion } from './imageConversionRules';
+import {
+  DOCUMENT_IMAGE_FIT,
+  planImageConversion,
+  type ImageFit,
+} from './imageConversionRules';
 import {
   RASTER_MIME_TYPE,
   type RasterFormat,
@@ -50,6 +54,11 @@ export class ImageConversionError extends Error {
 export interface ConvertImageOptions {
   /** Formats used as they are when within the size limits (`DOCUMENT_IMAGE_FORMATS`, `CHAT_IMAGE_FORMATS`). */
   readonly keep: ReadonlySet<RasterFormat>;
+  /**
+   * The most the result may be (`DOCUMENT_IMAGE_FIT` when absent): a larger
+   * image is converted, scaled down until it fits.
+   */
+  readonly fit?: ImageFit;
   readonly signal?: AbortSignal;
   readonly runner?: Pick<BackgroundTaskRunner, 'run'>;
 }
@@ -71,7 +80,8 @@ export async function convertImage(
       ? source
       : new Uint8Array(await source.arrayBuffer());
   options.signal?.throwIfAborted();
-  const plan = planImageConversion(bytes, options.keep);
+  const fit = options.fit ?? DOCUMENT_IMAGE_FIT;
+  const plan = planImageConversion(bytes, options.keep, fit);
   if (plan.kind === 'keep')
     return {
       bytes,
@@ -86,7 +96,7 @@ export async function convertImage(
   const runner = options.runner ?? { run: runBackgroundTask };
   const result = await runner.run(
     convertImageTask,
-    { bytes: input },
+    { bytes: input, fit },
     {
       transfer: [input],
       ...(options.signal ? { signal: options.signal } : {}),

@@ -5,6 +5,7 @@ import {
 } from '@/shared/images/convertImage';
 import {
   CHAT_IMAGE_FORMATS,
+  DOCUMENT_IMAGE_FIT,
   DOCUMENT_IMAGE_FORMATS,
   MAX_IMAGE_SIDE,
 } from '@/shared/images/imageConversionRules';
@@ -24,6 +25,21 @@ async function drawn(
   context.fillRect(0, 0, canvas.width, canvas.height);
   const blob = await canvas.convertToBlob({ type });
   expect(blob.type).toBe(type);
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+/** An opaque PNG of random pixels, which no encoder compresses much. */
+async function noisy(width: number, height: number): Promise<Uint8Array<ArrayBuffer>> {
+  const canvas = new OffscreenCanvas(width, height);
+  const pixels = new ImageData(width, height);
+  for (let i = 0; i < pixels.data.length; i += 4) {
+    pixels.data[i] = Math.random() * 256;
+    pixels.data[i + 1] = Math.random() * 256;
+    pixels.data[i + 2] = Math.random() * 256;
+    pixels.data[i + 3] = 255;
+  }
+  canvas.getContext('2d')!.putImageData(pixels, 0, 0);
+  const blob = await canvas.convertToBlob({ type: 'image/png' });
   return new Uint8Array(await blob.arrayBuffer());
 }
 
@@ -160,6 +176,16 @@ describe('convertImage in a real browser', () => {
       width: MAX_IMAGE_SIDE,
       height: 1,
     });
+  });
+
+  it('scales an image down until it fits a byte limit', async () => {
+    const image = await convertImage(await noisy(800, 600), {
+      keep: CHAT_IMAGE_FORMATS,
+      fit: { ...DOCUMENT_IMAGE_FIT, maxBytes: 20_000 },
+    });
+    expect(image.bytes.byteLength).toBeLessThanOrEqual(20_000);
+    expect(image.width).toBeLessThan(800);
+    expect(image.width / image.height).toBeCloseTo(800 / 600, 1);
   });
 
   it('refuses, before decoding, an image declaring more than it decodes', async () => {
