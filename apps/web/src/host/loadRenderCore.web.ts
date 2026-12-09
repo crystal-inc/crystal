@@ -143,9 +143,6 @@ export interface RenderCoreModule {
   _supports_animation_follow?: () => number;
   _register_animation_clip: (id: number, ptr: number, len: number) => void;
   _register_asset: (id: number, ptr: number, len: number) => void;
-  // Image preparation handed to a worker (`image-preparation/`): the rest of
-  // that ABI is typed by `ImagePreparationModule`.
-  _raster_prep_finish_here: () => void;
   // Off-thread-decode twin (the perf fix): raw RGBA8888 pixels (w·h·4 bytes,
   // UNPREMULTIPLIED, row-major) decoded in TS off the render thread — render-core
   // wraps them with NO `from_encoded` decode (`decodeUs` ≈ 0). Same channel id space.
@@ -682,7 +679,8 @@ function programPointerChannel(
 export interface LoadRenderCoreOptions {
   /**
    * Start the worker the canvas hands its image preparation to. Only the
-   * editor's canvas has one; a renderer without it prepares images inline.
+   * editor's canvas has one; a renderer without it prepares images within its
+   * frames.
    */
   readonly imagePreparationWorker?: () => ImagePreparationWorker;
 }
@@ -828,8 +826,7 @@ export async function loadRenderCore(
   let contextLost = false;
 
   // The canvas's images are decoded and resampled on a worker running this
-  // module's own preparation code, so its main thread does neither while the
-  // worker lives.
+  // module's own preparation code, so its main thread does neither.
   const imagePreparation = options.imagePreparationWorker
     ? startImagePreparation(
         module as unknown as ImagePreparationModule,
@@ -1058,11 +1055,12 @@ export async function loadRenderCore(
   return {
     module,
     rendererBuildId,
-    get preparesImagesOffThread() {
-      return imagePreparation?.active ?? false;
+    // A getter, so each read sees the worker's jobs now.
+    get preparingImages() {
+      return imagePreparation?.busy ?? false;
     },
     ...(imagePreparation && {
-      finishImagePreparation: () => module._raster_prep_finish_here(),
+      awaitImagePreparation: () => imagePreparation.whenIdle(),
     }),
     nodeExportGeometry: (id, scale, contentsOnly) => {
       const ptr = module._node_export_geometry(id, scale, contentsOnly ? 1 : 0);

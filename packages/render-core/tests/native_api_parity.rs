@@ -128,8 +128,6 @@ const EXPORTS_WITHOUT_MSG_TWIN: &[&str] = &[
     "raster_prep_retired_len",
     "raster_prep_complete",
     "raster_prep_answer_buffer",
-    "raster_prep_abandon",
-    "raster_prep_finish_here",
     "raster_prep_service_put",
     "raster_prep_service_has",
     "raster_prep_service_forget",

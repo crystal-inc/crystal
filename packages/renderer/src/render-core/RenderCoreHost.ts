@@ -231,28 +231,24 @@ export interface RenderCoreHost {
   /** Immutable clip definition; ordered before any frame that references it. */
   registerAnimationClip(clipId: number, bytes: Uint8Array): void;
   /**
-   * The host decodes and resamples images off the render thread itself (the
-   * browser canvas's preparation worker), from the encoded bytes
-   * `registerAsset` hands it. While it does, it is given encoded bytes, never
-   * `registerAssetRgba` pixels, so it keeps each photo at its full resolution.
-   * Read at each push: a host whose worker stopped answers `false`.
+   * Whether images are being prepared outside the frames this host renders
+   * (the browser canvas's preparation worker), so a frame cannot finish them.
    */
-  readonly preparesImagesOffThread?: boolean;
+  readonly preparingImages?: boolean;
   /**
-   * Prepare here, now, every image still being prepared off the render thread,
-   * so a synchronous settle (`settleToFull`) can finish within its frames: it
-   * cannot yield for the worker's answers. A host that waits for its own
-   * preparation (native) or prepares inline omits it.
+   * Resolves `true` once every image being prepared outside the frames is
+   * ready for the next frame to upload, for a settle that waits for them
+   * (`settleToFullApplied`); `false` when they are not coming soon (the host's
+   * worker cannot start). A host that prepares within its frames omits it.
    */
-  finishImagePreparation?(): void;
+  awaitImagePreparation?(): Promise<boolean>;
   /**
-   * Register an image asset's ALREADY-DECODED raw RGBA8888 pixels under the
-   * serializer's `assetId` — the OFF-THREAD-DECODE web fast path that kills the
-   * render-thread `from_encoded` stall. The shell decodes the encoded image OFF
-   * the render thread in TS (browser `createImageBitmap`) and hands the
-   * tightly-packed UNPREMULTIPLIED RGBA (`w·h·4` bytes, row-major, top-left
-   * origin) here; render-core wraps them with NO decode (`decodeUs` ≈ 0).
-   * Optional — a handle that omits it falls back to the encoded `registerAsset`.
+   * Register an image asset's already-decoded pixels under the serializer's
+   * `assetId`: tightly packed UNPREMULTIPLIED RGBA8888 (`w·h·4` bytes,
+   * row-major, top-left origin), which render-core wraps without decoding.
+   * The canvas registers encoded bytes (`registerAsset`); this is for a caller
+   * that holds pixels already, such as a scene mirror replaying what it
+   * recorded.
    */
   registerAssetRgba?(
     assetId: number,

@@ -47,22 +47,24 @@ describe('ClipboardHandler reset boundary', () => {
     setInternalClipboard([]);
   });
 
-  it('imports the readable images from a mixed drop in one edit', async () => {
+  it('imports the readable images from a mixed drop in one edit, sized as they were kept', async () => {
     const graph = createStandaloneSceneGraph();
     const canvas = document.createElement('canvas');
     const commits: string[] = [];
     const stored: string[] = [];
+    const damaged = new Error('Cannot decode image');
+    const onExternalError = vi.fn();
     const handler = new ClipboardHandler({
+      // The staged size wins: the browser could not read these files itself.
       stageImage: async (file) => {
+        if (file.name === 'damaged.heic') throw damaged;
         stored.push(file.name);
-        return file.name;
+        return { key: file.name, width: 200, height: 100 };
       },
+      onExternalError,
     });
     handlers.push(handler);
-    mockedGetImageDimensions.mockImplementation(async (file) => {
-      if (file.name === 'damaged.png') throw new Error('Cannot decode image');
-      return { width: 200, height: 100 };
-    });
+    mockedGetImageDimensions.mockRejectedValue(new Error('not read here'));
     handler.init({
       canvas,
       interactionTasks: new InteractionTaskScope(),
@@ -78,13 +80,18 @@ describe('ClipboardHandler reset boundary', () => {
       },
     } as unknown as SharedEngineContext);
 
-    const files = ['first.png', 'damaged.png', 'second.png'].map(
-      (name) => async () => new File(['image'], name, { type: 'image/png' }),
+    const files = ['first.heic', 'damaged.heic', 'second.heic'].map(
+      (name) => async () => new File(['image'], name, { type: 'image/heic' }),
     );
     await handler.dropFiles(files, { clientX: 60, clientY: 80 });
 
-    expect(stored).toEqual(['first.png', 'second.png']);
+    expect(stored).toEqual(['first.heic', 'second.heic']);
     expect(commits).toEqual(['Add images']);
+    expect(onExternalError.mock.calls).toEqual([[damaged, 'drop']]);
+    for (const id of graph.getRootIds()) {
+      const { width, height } = graph.getNode(id)!.components.transform;
+      expect(width / height).toBe(2);
+    }
     const positions = graph.getRootIds().map((id) => {
       const { x, y } = graph.getNode(id)!.components.transform;
       return [x, y];
@@ -465,20 +472,18 @@ describe('ClipboardHandler reset boundary', () => {
     const canvas = document.createElement('canvas');
     canvas.getBoundingClientRect = () =>
       ({ left: 0, top: 0, width: 800, height: 600 }) as DOMRect;
-    mockedGetImageDimensions
-      .mockResolvedValueOnce({ width: 40, height: 20 })
-      .mockResolvedValueOnce({ width: 40, height: 20 });
     let enteredRead!: () => void;
     const reading = new Promise<void>((resolve) => {
       enteredRead = resolve;
     });
     let releaseRead!: () => void;
+    const staged = (file: File) => ({ key: file.name, width: 40, height: 20 });
     const stageImage = vi
-      .fn(async (file: File) => file.name)
+      .fn(async (file: File) => staged(file))
       .mockImplementationOnce(
         (file) =>
-          new Promise<string>((resolve) => {
-            releaseRead = () => resolve(file.name);
+          new Promise((resolve) => {
+            releaseRead = () => resolve(staged(file));
             enteredRead();
           }),
       );

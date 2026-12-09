@@ -15,7 +15,8 @@ import {
   type PendingDrop,
 } from '@/features/editor/core/stores/tools';
 import { insertNodeAtPoint } from '@/features/editor/core/operations/insertNodeAtPoint';
-import { getImageDimensions, readFileAsDataURL } from '@repo/shared';
+import { encodeImageDataUrl } from '@repo/shared';
+import { convertImage, type ConvertedImage } from '@/shared/images/convertImage';
 import { parseSvg } from '@repo/engine/svg-import';
 import { createTestNode } from '@repo/engine/testing';
 import { InteractionLayer } from '@repo/renderer';
@@ -42,18 +43,24 @@ vi.mock('@repo/engine/svg-import', () => ({
   parseSvg: vi.fn(),
 }));
 
-vi.mock('@repo/shared', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@repo/shared')>();
-  return {
-    ...actual,
-    readFileAsDataURL: vi.fn(),
-    getImageDimensions: vi.fn(),
-  };
-});
+vi.mock('@/shared/images/convertImage', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/shared/images/convertImage')>()),
+  convertImage: vi.fn(),
+}));
 
 const mockedInsertNodeAtPoint = vi.mocked(insertNodeAtPoint);
-const mockedReadFileAsDataURL = vi.mocked(readFileAsDataURL);
-const mockedGetImageDimensions = vi.mocked(getImageDimensions);
+const mockedConvertImage = vi.mocked(convertImage);
+
+/** What converting a picked image answers: its bytes and size. */
+function converted(seed: number, width: number, height: number): ConvertedImage {
+  return {
+    bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47, seed]),
+    mimeType: 'image/png',
+    width,
+    height,
+    converted: false,
+  };
+}
 const mockedParseSvg = vi.mocked(parseSvg);
 
 function deferred<T>() {
@@ -208,10 +215,8 @@ describe('EditorImagePlacer', () => {
   });
 
   it('Escape invalidates image preparation before placement opens', async () => {
-    const dataUrl = deferred<string>();
-    const dimensions = deferred<{ width: number; height: number }>();
-    mockedReadFileAsDataURL.mockReturnValue(dataUrl.promise);
-    mockedGetImageDimensions.mockReturnValue(dimensions.promise);
+    const image = deferred<ConvertedImage>();
+    mockedConvertImage.mockReturnValue(image.promise);
     const file = new File(['image'], 'slow.png', { type: 'image/png' });
     hostPickFiles.mockResolvedValueOnce({
       status: 'selected',
@@ -220,16 +225,11 @@ describe('EditorImagePlacer', () => {
     const { container } = render(<EditorImagePlacer />);
 
     openImagePicker();
-    await waitFor(() =>
-      expect(mockedGetImageDimensions).toHaveBeenCalledOnce(),
-    );
+    await waitFor(() => expect(mockedConvertImage).toHaveBeenCalledOnce());
     fireEvent.keyDown(window, { key: 'Escape' });
-    dataUrl.resolve('data:image/png;base64,AA==');
-    dimensions.resolve({ width: 20, height: 10 });
+    image.resolve(converted(0, 20, 10));
 
-    await waitFor(() =>
-      expect(mockedGetImageDimensions).toHaveBeenCalledTimes(1),
-    );
+    await waitFor(() => expect(mockedConvertImage).toHaveBeenCalledTimes(1));
     expect(useToolStore.getState().pendingDrop).toBeNull();
     expect(container.querySelector('.absolute.inset-0')).toBeNull();
   });
@@ -250,15 +250,14 @@ describe('EditorImagePlacer', () => {
     );
 
     await Promise.resolve();
-    expect(mockedGetImageDimensions).not.toHaveBeenCalled();
+    expect(mockedConvertImage).not.toHaveBeenCalled();
     expect(useToolStore.getState().pendingDrop).toBeNull();
     expect(container.querySelector('.absolute.inset-0')).toBeNull();
   });
 
   it('keeps the tool the user selects while the image is still decoding', async () => {
-    const dimensions = deferred<{ width: number; height: number }>();
-    mockedReadFileAsDataURL.mockResolvedValueOnce('data:image/png;base64,AA==');
-    mockedGetImageDimensions.mockReturnValueOnce(dimensions.promise);
+    const image = deferred<ConvertedImage>();
+    mockedConvertImage.mockReturnValueOnce(image.promise);
     const file = new File(['image'], 'slow.png', { type: 'image/png' });
     hostPickFiles.mockResolvedValueOnce({
       status: 'selected',
@@ -267,12 +266,12 @@ describe('EditorImagePlacer', () => {
     render(<EditorImagePlacer />);
     openImagePicker();
     await waitFor(() =>
-      expect(mockedGetImageDimensions).toHaveBeenCalledWith(file),
+      expect(mockedConvertImage).toHaveBeenCalledWith(file, expect.anything()),
     );
 
     await act(async () => {
       useToolStore.getState().setTool('text');
-      dimensions.resolve({ width: 20, height: 10 });
+      image.resolve(converted(0, 20, 10));
     });
 
     expect(useToolStore.getState().activeTool).toBe('text');
@@ -291,8 +290,8 @@ describe('EditorImagePlacer', () => {
         status: 'selected',
         files: [{ name: second.name, toFile: async () => second }],
       });
-    mockedReadFileAsDataURL.mockResolvedValue('data:image/png;base64,Ag==');
-    mockedGetImageDimensions.mockResolvedValue({ width: 40, height: 20 });
+    const image = converted(2, 40, 20);
+    mockedConvertImage.mockResolvedValue(image);
     render(<EditorImagePlacer />);
 
     openImagePicker();
@@ -302,7 +301,7 @@ describe('EditorImagePlacer', () => {
       expect(useToolStore.getState().pendingDrop).toEqual({
         kind: 'image',
         payload: {
-          src: 'data:image/png;base64,Ag==',
+          src: encodeImageDataUrl(image.bytes),
           naturalWidth: 40,
           naturalHeight: 20,
         },
@@ -312,15 +311,15 @@ describe('EditorImagePlacer', () => {
     first.resolve(new File(['first'], 'first.png', { type: 'image/png' }));
     await Promise.resolve();
 
-    expect(mockedGetImageDimensions).toHaveBeenCalledOnce();
+    expect(mockedConvertImage).toHaveBeenCalledOnce();
   });
 
   it('keeps the first dialog valid when its action is invoked again while opening', async () => {
     const picker = deferred<PickFilesResult>();
     const file = new File(['image'], 'chosen.png', { type: 'image/png' });
     hostPickFiles.mockReturnValueOnce(picker.promise);
-    mockedReadFileAsDataURL.mockResolvedValue('data:image/png;base64,Aw==');
-    mockedGetImageDimensions.mockResolvedValue({ width: 30, height: 15 });
+    const image = converted(3, 30, 15);
+    mockedConvertImage.mockResolvedValue(image);
     render(<EditorImagePlacer />);
 
     openImagePicker();
@@ -336,7 +335,7 @@ describe('EditorImagePlacer', () => {
       expect(useToolStore.getState().pendingDrop).toEqual({
         kind: 'image',
         payload: {
-          src: 'data:image/png;base64,Aw==',
+          src: encodeImageDataUrl(image.bytes),
           naturalWidth: 30,
           naturalHeight: 15,
         },

@@ -131,6 +131,10 @@ export default defineConfig({
             'react-dom/client',
             'jszip',
             '@streamdown/cjk',
+            // The background task worker's own imports.
+            'kiwi-schema',
+            'pako',
+            'fzstd',
             ...documentPreviewPrebundle,
           ],
         },

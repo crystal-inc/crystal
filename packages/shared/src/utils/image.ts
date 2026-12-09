@@ -1,4 +1,4 @@
-export function readFileAsDataURL(file: File): Promise<string> {
+export function readFileAsDataURL(file: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = (e) => resolve(e.target!.result as string);

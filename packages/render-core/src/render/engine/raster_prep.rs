@@ -149,10 +149,27 @@ pub(super) enum Prepared {
     },
 }
 
+/// The most pixels an image may decode to: 16384 × 16384, 1 GiB of RGBA. The
+/// web canvas's preparation worker decodes one such source and its halvings
+/// within the 2 GiB its module can grow to (`remote`). The product scales an
+/// image down to this when it is brought into a document.
+pub const MAX_IMAGE_PIXELS: u64 = 16384 * 16384;
+
+/// Whether an image of `(w, h)` may be decoded (`MAX_IMAGE_PIXELS`).
+fn decodable(w: u32, h: u32) -> bool {
+    w > 0 && h > 0 && u64::from(w) * u64::from(h) <= MAX_IMAGE_PIXELS
+}
+
 /// Decode an encoded registration to a concrete CPU raster. A lazy image would
-/// defer the decode to its first upload, back on the render thread.
+/// defer the decode to its first upload, back on the render thread. An image
+/// whose header declares more than `MAX_IMAGE_PIXELS` is refused before any
+/// decode, so no image can exhaust the memory it is decoded in.
 pub(super) fn decode(registration: &AssetRegistration) -> Option<Image> {
     let bytes = registration.encoded_bytes()?;
+    let (w, h) = registration.pixel_dimensions()?;
+    if !decodable(w, h) {
+        return None;
+    }
     let lazy = Image::from_encoded(Data::new_copy(bytes))?;
     let raster = lazy
         .make_raster_image(None, skia_safe::image::CachingHint::Disallow)
@@ -386,8 +403,8 @@ const PANICKING_ASSET: u32 = u32::MAX;
 
 /// `run`, answering a panic in decode or resample as a failed preparation, so
 /// the asset resolves to its placeholder and the pool thread lives on. The
-/// wasm build aborts on a panic instead: its worker's host gives the worker up
-/// and prepares inline (`remote::abandon`).
+/// wasm build aborts on a panic instead: its worker's host replaces the
+/// worker and fails the job it stopped twice on.
 fn run_guarded(job: Job) -> (u32, Done) {
     let (asset, registration) = (job.asset, job.registration.clone());
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(job)))
@@ -918,6 +935,25 @@ mod tests {
             .expect("png")
             .as_bytes()
             .to_vec()
+    }
+
+    /// An image whose header declares more than `MAX_IMAGE_PIXELS` is refused
+    /// before it is decoded; one within the cap is not refused for its size.
+    #[test]
+    fn an_image_over_the_pixel_cap_is_refused_before_decode() {
+        assert!(decodable(16384, 16384));
+        assert!(decodable(65535, 4096));
+        assert!(!decodable(16385, 16384));
+        assert!(!decodable(0, 10));
+        let mut bytes = png(&photo(8, 8, 1));
+        // PNG IHDR: width and height, big-endian, at bytes 16 and 20.
+        bytes[16..20].copy_from_slice(&20000u32.to_be_bytes());
+        bytes[20..24].copy_from_slice(&20000u32.to_be_bytes());
+        let oversized = AssetRegistration::encoded(bytes);
+        assert_eq!(oversized.pixel_dimensions(), Some((20000, 20000)));
+        assert!(decode(&oversized).is_none());
+        let fine = AssetRegistration::encoded(png(&photo(8, 8, 1)));
+        assert!(decode(&fine).is_some());
     }
 
     fn pixels(image: &Image) -> Vec<u8> {

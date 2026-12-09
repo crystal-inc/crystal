@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { rasterHeaderSize } from '../src/raster-header-size';
+import { rasterHeaderSize, sniffRasterFormat } from '../../src/utils/rasterHeader';
 
 const bytes = (...parts: (number[] | string)[]) =>
   new Uint8Array(
@@ -18,8 +18,9 @@ describe('rasterHeaderSize', () => {
       rasterHeaderSize(
         bytes([0x89], 'PNG\r\n\x1a\n', be32(13), 'IHDR', be32(640), be32(480)),
       ),
-    ).toEqual({ width: 640, height: 480 });
+    ).toEqual({ format: 'png', width: 640, height: 480 });
     expect(rasterHeaderSize(bytes('GIF89a', le16(320), le16(200)))).toEqual({
+      format: 'gif',
       width: 320,
       height: 200,
     });
@@ -27,19 +28,19 @@ describe('rasterHeaderSize', () => {
       bytes('RIFF', [0, 0, 0, 0], 'WEBP', chunk, [0, 0, 0, 0], body);
     expect(
       rasterHeaderSize(riff('VP8X', [0, 0, 0, 0, ...le24(1919), ...le24(1079)])),
-    ).toEqual({ width: 1920, height: 1080 });
+    ).toEqual({ format: 'webp', width: 1920, height: 1080 });
     expect(
       rasterHeaderSize(
         riff('VP8 ', [0, 0, 0, 0x9d, 0x01, 0x2a, ...le16(800), ...le16(600)]),
       ),
-    ).toEqual({ width: 800, height: 600 });
+    ).toEqual({ format: 'webp', width: 800, height: 600 });
     // VP8L: 14-bit (width - 1) then 14-bit (height - 1), little-endian.
     const packed = (99 | (49 << 14)) >>> 0;
     expect(
       rasterHeaderSize(
         riff('VP8L', [0x2f, packed & 0xff, (packed >> 8) & 0xff, (packed >> 16) & 0xff, packed >>> 24, 0, 0, 0, 0, 0]),
       ),
-    ).toEqual({ width: 100, height: 50 });
+    ).toEqual({ format: 'webp', width: 100, height: 50 });
     // An APP1 segment, fill bytes, then SOF2 (progressive).
     expect(
       rasterHeaderSize(
@@ -48,7 +49,53 @@ describe('rasterHeaderSize', () => {
           [0xff, 0xff, 0xc2, ...be16(11), 8, ...be16(300), ...be16(400), 3, 0, 0, 0],
         ),
       ),
-    ).toEqual({ width: 400, height: 300 });
+    ).toEqual({ format: 'jpeg', width: 400, height: 300 });
+  });
+
+  it.each([
+    ['II', 6, { width: 300, height: 400 }],
+    ['MM', 8, { width: 300, height: 400 }],
+    ['II', 3, { width: 400, height: 300 }],
+    ['MM', 1, { width: 400, height: 300 }],
+  ] as const)(
+    'gives a %s JPEG with EXIF orientation %i the size it is drawn at',
+    (order, orientation, size) => {
+      const u16 = (n: number) => (order === 'II' ? le16(n) : be16(n));
+      const u32 = (n: number) =>
+        order === 'II' ? [...le16(n & 0xffff), ...le16(n >>> 16)] : be32(n);
+      // TIFF header, an IFD of one entry: Orientation, SHORT, count 1.
+      const tiff = [
+        ...[...order].map((c) => c.charCodeAt(0)),
+        ...u16(42),
+        ...u32(8),
+        ...u16(1),
+        ...u16(0x0112),
+        ...u16(3),
+        ...u32(1),
+        ...u16(orientation),
+        0,
+        0,
+        ...u32(0),
+      ];
+      const app1 = bytes('Exif\0\0', tiff);
+      expect(
+        rasterHeaderSize(
+          bytes(
+            [0xff, 0xd8, 0xff, 0xe1, ...be16(app1.length + 2)],
+            [...app1],
+            [0xff, 0xc0, ...be16(11), 8, ...be16(300), ...be16(400), 3, 0, 0, 0],
+          ),
+        ),
+      ).toEqual({ format: 'jpeg', ...size });
+    },
+  );
+
+  it('names a format by its signature alone', () => {
+    expect(sniffRasterFormat(bytes([0x89], 'PNG\r\n'))).toBe('png');
+    expect(sniffRasterFormat(bytes([0xff, 0xd8, 0xff]))).toBe('jpeg');
+    expect(sniffRasterFormat(bytes('GIF87a'))).toBe('gif');
+    expect(sniffRasterFormat(bytes('RIFF', [0, 0, 0, 0], 'WEBP'))).toBe('webp');
+    expect(sniffRasterFormat(bytes('BM', [0, 0]))).toBeNull();
   });
 
   it('answers null for anything it cannot read in full', () => {

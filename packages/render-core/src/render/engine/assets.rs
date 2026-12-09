@@ -179,11 +179,10 @@ fn cpu_source_bytes_est(entry: &AssetEntry) -> usize {
 ///     `ensure_cpu_source` on the next upload need. Over budget → dropped
 ///     LRU-oldest (`last_used`) first. The cost of coming back is one re-decode
 ///     stall — a conscious trade, consistent with the crate's C.5 stance.
-///   * NEVER EVICTED — an RGBA-path entry's `cpu_source`: the
-///     decode happened in TS (`createImageBitmap`) and the raster was handed
-///     over ready; it is the ONLY pixel source on this side and there is NO
-///     re-push path, so dropping it would be PERMANENT data loss (the node
-///     would placeholder forever). It is counted in the separately-reported
+///   * NEVER EVICTED — an RGBA-path entry's `cpu_source`: the raster was
+///     handed over ready; it is the ONLY pixel source on this side and there
+///     is NO re-push path, so dropping it would be PERMANENT data loss (the
+///     node would placeholder forever). It is counted in the separately-reported
 ///     pinned share (`cpu_asset_bytes`), never against the enforced budget.
 ///   * NOT CAPPED — the immutable registration source is DOCUMENT data, not cache:
 ///     it cannot be re-derived on this side, so it is bounded by the document's
@@ -656,24 +655,19 @@ impl RenderState {
         self.assets.register(id, registration, None);
     }
 
-    /// Register an image asset's ALREADY-DECODED raw RGBA8888 pixels (the
-    /// off-thread-decode path that kills the C.5 render-thread `from_encoded`
-    /// stall — the #1 felt jank on image-bearing scenes). The web shell decodes
-    /// the encoded image OFF the render thread (browser `createImageBitmap` →
-    /// `OffscreenCanvas` → `getImageData`) and hands the tightly-packed,
-    /// UNPREMULTIPLIED RGBA pixels here. We wrap them into a CPU-backed raster
-    /// `Image` (`images::raster_from_data` — a no-decode pixel wrap) and seat it
-    /// straight into `cpu_source`, so the render pre-pass NEVER decodes this
-    /// asset: `decode_referenced_assets` sees `cpu_source.is_some()` and just
-    /// uploads (`decodeUs` ≈ 0). The raw source pixels remain in the immutable
-    /// registration so a pinned export never depends on mutable cache residency.
+    /// Register an image asset's ALREADY-DECODED raw RGBA8888 pixels, for a
+    /// caller that holds pixels rather than encoded bytes (a scene mirror
+    /// replaying what it recorded). The tightly-packed, UNPREMULTIPLIED pixels
+    /// are wrapped into a CPU-backed raster `Image` (`images::raster_from_data`
+    /// — a no-decode pixel wrap) and seated straight into `cpu_source`, so the
+    /// render pre-pass never decodes this asset. The raw source pixels remain
+    /// in the immutable registration so a pinned export never depends on
+    /// mutable cache residency.
     ///
     /// `w`/`h` are the pixel dimensions; `rgba.len()` must be `w * h * 4`
     /// (UNPREMULTIPLIED, row-major, top-left origin) or the wrap fails and the
     /// node keeps its placeholder. A re-register REPLACES the entry (drops the old
-    /// GPU texture; the next paint re-uploads from the new raster). The NATIVE
-    /// (Metal) path has no `createImageBitmap`, so it keeps using `register_asset`
-    /// + the Skia decode — this RGBA twin is the web fast path.
+    /// GPU texture; the next paint re-uploads from the new raster).
     pub fn register_asset_rgba(&mut self, id: u32, rgba: Vec<u8>, w: u32, h: u32) {
         let cpu_source = raster_from_rgba(&rgba, w, h);
         let registration = Arc::new(AssetRegistration::rgba(rgba, w, h));

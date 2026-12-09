@@ -184,11 +184,26 @@ it to the next frame to upload. On both hosts a prepared raster has no mip chain
 the upload builds it on the GPU from the texture already at its drawn size.
 The worker keeps each photo's decoded source and its halvings, up to 512 MiB,
 least recently used first. It drops a source once its registration is gone
-(`raster_prep_take_retired`). The canvas keeps only the uploaded raster and
-the photo's native size, never its full decode. A worker that cannot start or
-stops (a panic aborts a wasm module) is given up: every job it owed is handed
-back (`raster_prep_abandon`) and the canvas prepares inline from then on. A
-detached or export renderer without the worker also prepares inline.
+(`raster_prep_take_retired`). A registration's encoded bytes live in both
+modules for as long as it does: the worker's copy is the one it decodes
+again after trimming, so only decoded sources count against its 512 MiB. The canvas keeps only the uploaded raster and
+the photo's native size, never its full decode. A worker that stops (a panic
+aborts a wasm module, or its heap is full) is replaced, and every job it owed
+is posted to the new one with its bytes; a job that stopped two workers is
+answered with nothing and its image shows the placeholder. A worker that fails
+to start is started again, waiting longer each time. The canvas never prepares
+on its own thread, so a settle (`settleToFullApplied`) waits for the worker's
+answers between drives. A detached or export renderer without the worker
+prepares within its frames.
+
+Every host registers an image's encoded bytes; render-core decodes them with
+Skia. A document's images are PNG, JPEG, GIF or WebP (the `webp` feature);
+the product converts anything else when it is brought in. An image decodes
+only when its header gives at most `MAX_IMAGE_PIXELS` (16384 × 16384, 1 GiB of
+RGBA), so the worker holds one such source and its halvings within the 2 GiB
+its module can grow to; before a decode it drops least recently used sources
+to make room for it. A larger image, or one Skia cannot decode, shows the
+placeholder.
 
 ## Images in raster exports
 

@@ -20,7 +20,8 @@ import {
 import { SceneGeometryProjection } from '@repo/renderer';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import { stageImagePaint } from '@/features/editor/core/images/stageImagePaint';
-import { stageImage } from '@/features/editor/core/images/stageImage';
+import { stageRasterImage } from '@/features/editor/core/images/stageImage';
+import { ImageConversionError } from '@/shared/images/convertImage';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { getCurrentDoc } from './currentDoc';
 import { createWorkspaceClipboardTransfer } from '../clipboard/createWorkspaceClipboardTransfer';
@@ -99,10 +100,14 @@ export function createRenderCoreEngine(
         if (!doc) {
           throw new Error('Cannot paste an image without an active workspace');
         }
-        return stageImage(doc, file);
+        return stageRasterImage(doc, file);
       },
-      onDropError: () =>
-        notify('Could not add one or more images.', { severity: 'error' }),
+      onExternalError: (error, action) => {
+        if (error instanceof ImageConversionError)
+          notify(error.userMessage, { severity: 'error' });
+        else if (action === 'drop')
+          notify('Could not add one or more images.', { severity: 'error' });
+      },
     }),
   );
   engine.interactions.register(

@@ -19,7 +19,7 @@ use crate::render::engine::resources::pinned_assets::AssetRegistration;
 use crate::render::images::AssetFootprint;
 use skia_safe::{ColorSpace, ColorType, Data, Image, ImageInfo};
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 /// Words in a job record: `[ticket, asset, serial low, serial high, bytes
@@ -30,7 +30,9 @@ pub const JOB_WORDS: usize = 16;
 /// Decoded sources the worker keeps for later jobs, least recently used
 /// dropped first. A dropped one is decoded again from its bytes. A quarter of
 /// the 2 GiB a wasm32 heap can grow to, which also holds every registration's
-/// encoded bytes, the decode in progress and its result.
+/// encoded bytes, the decode in progress and its result. Room for a decode is
+/// made before it runs, so the largest image (`MAX_IMAGE_PIXELS`, 1 GiB with
+/// its halvings 1.33 GiB) decodes with every other source dropped.
 const SERVICE_DECODED_BYTES: usize = 512 << 20;
 
 fn encode_target(target: Target) -> [u32; 8] {
@@ -172,6 +174,8 @@ struct Hub {
     retired: Vec<u32>,
     waiting: HashMap<u32, Pending>,
     finished: Vec<(u32, u32, Done)>,
+    /// Pools gone while the host still owed them answers.
+    dropped: HashSet<u32>,
 }
 
 thread_local! {
@@ -226,57 +230,17 @@ pub fn complete(ticket: u32, result: Option<Data>) {
     });
 }
 
-/// `ticket` will get no answer (the worker is gone): hand it back unprepared,
-/// so the next frame asks for it again and, with the worker off, prepares it
-/// inline.
-pub fn abandon(ticket: u32) {
-    finish(ticket, |pending| Done {
-        registration: pending.registration,
-        decoded: None,
-        resized: None,
-        levels: Vec::new(),
-        upload: None,
-        region: pending.target.region(),
-        native: None,
-        failed: false,
-    });
-}
-
-/// Prepare here, now, every job still handed over, for a caller that cannot
-/// wait for the worker (a synchronous settle on the web). Their records leave
-/// the outbox, and a later answer from the worker finds nothing waiting.
-pub fn finish_here() {
-    let pending: Vec<(u32, Pending)> = HUB.with_borrow_mut(|hub| {
-        let pending: Vec<_> = hub.waiting.drain().collect();
-        hub.outbox.clear();
-        pending
-    });
-    for (_, pending) in pending {
-        let (pool, asset) = (pending.pool, pending.asset);
-        let (_, mut done) = run_guarded(Job {
-            asset,
-            registration: pending.registration,
-            source: None,
-            levels: Vec::new(),
-            target: pending.target,
-        });
-        // The canvas keeps only what it uploads, never the decoded source.
-        if let Some(decoded) = done.decoded.take() {
-            if done.upload.is_some() {
-                done.resized.get_or_insert(decoded);
-            }
-        }
-        HUB.with_borrow_mut(|hub| hub.finished.push((pool, asset, done)));
-    }
-}
-
 fn finish(ticket: u32, done: impl FnOnce(Pending) -> Done) {
     HUB.with_borrow_mut(|hub| {
         let Some(pending) = hub.waiting.remove(&ticket) else {
             return;
         };
         let (pool, asset) = (pending.pool, pending.asset);
-        hub.finished.push((pool, asset, done(pending)));
+        if !hub.dropped.contains(&pool) {
+            hub.finished.push((pool, asset, done(pending)));
+        } else if !hub.waiting.values().any(|other| other.pool == pool) {
+            hub.dropped.remove(&pool);
+        }
     });
 }
 
@@ -346,19 +310,22 @@ impl Drop for Client {
     fn drop(&mut self) {
         let id = self.id;
         HUB.with_borrow_mut(|hub| {
-            hub.waiting.retain(|_, p| p.pool != id);
             hub.finished.retain(|(pool, ..)| *pool != id);
-            // A record not yet taken points at bytes its registration, now
-            // possibly gone, owned: drop the records of tickets nobody waits for.
-            let waiting = &hub.waiting;
-            let records: Vec<u32> = hub
-                .outbox
-                .chunks_exact(JOB_WORDS)
-                .filter(|record| waiting.contains_key(&record[0]))
-                .flatten()
-                .copied()
-                .collect();
+            // Records the host has not taken leave with their jobs. A job the
+            // host took keeps its registration, and so the bytes the host may
+            // still send, until the host answers it; that answer is dropped.
+            let mut records = Vec::with_capacity(hub.outbox.len());
+            for record in hub.outbox.chunks_exact(JOB_WORDS) {
+                if hub.waiting.get(&record[0]).is_some_and(|p| p.pool == id) {
+                    hub.waiting.remove(&record[0]);
+                } else {
+                    records.extend_from_slice(record);
+                }
+            }
             hub.outbox = records;
+            if hub.waiting.values().any(|pending| pending.pool == id) {
+                hub.dropped.insert(id);
+            }
         });
     }
 }
@@ -419,8 +386,14 @@ pub fn service_run(record: &[u32]) -> Option<Vec<u8>> {
     let serial = u64::from(record[2]) | (u64::from(record[3]) << 32);
     let target = decode_target(&record[6..14])?;
     let (registration, source, levels) = STORE.with_borrow_mut(|store| {
-        // Make room before this job decodes, not only after it.
-        trim(store, serial);
+        // Make room for what this job decodes before it decodes it.
+        let incoming = store
+            .sources
+            .get(&serial)
+            .filter(|held| held.decoded.is_none())
+            .and_then(|held| held.registration.pixel_dimensions())
+            .map_or(0, |(w, h)| decoded_bytes(w, h));
+        trim(store, serial, incoming);
         store.clock += 1;
         let clock = store.clock;
         let held = store.sources.get_mut(&serial)?;
@@ -457,15 +430,22 @@ pub fn service_run(record: &[u32]) -> Option<Vec<u8>> {
         let image = done
             .resized
             .or_else(|| whole.then(|| held.decoded.clone()).flatten());
-        trim(store, serial);
+        trim(store, serial, 0);
         Some(image)
     })?;
     encode_result(image.as_ref(), native)
 }
 
-/// Hold the decoded sources to `SERVICE_DECODED_BYTES`, dropping the least
-/// recently used first, never `keep`'s.
-fn trim(store: &mut Store, keep: u64) {
+/// What decoding a `w` × `h` source holds: its RGBA and the halvings a
+/// resample takes from it (a third more).
+fn decoded_bytes(w: u32, h: u32) -> usize {
+    (w as usize * h as usize * 4).saturating_mul(4) / 3
+}
+
+/// Hold the decoded sources, with `incoming` bytes about to be decoded, to
+/// `SERVICE_DECODED_BYTES`, dropping the least recently used first, never
+/// `keep`'s.
+fn trim(store: &mut Store, keep: u64, incoming: usize) {
     let bytes = |held: &Held| {
         held.decoded
             .iter()
@@ -473,7 +453,7 @@ fn trim(store: &mut Store, keep: u64) {
             .map(|i| i.width() as usize * i.height() as usize * 4)
             .sum::<usize>()
     };
-    let mut total: usize = store.sources.values().map(bytes).sum();
+    let mut total: usize = store.sources.values().map(bytes).sum::<usize>() + incoming;
     if total <= SERVICE_DECODED_BYTES {
         return;
     }
@@ -499,7 +479,6 @@ fn trim(store: &mut Store, keep: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::render::engine::raster_prep::RasterPrep;
     use skia_safe::{surfaces, Color, EncodedImageFormat};
 
     fn photo_png(w: i32, h: i32) -> Vec<u8> {
@@ -586,7 +565,6 @@ mod tests {
             pixels(local.resized.as_ref().expect("raster"))
         );
         enable(false);
-        let _ = RasterPrep::new();
     }
 
     #[test]
@@ -627,36 +605,9 @@ mod tests {
         service_forget(77);
     }
 
-    /// A synchronous settle cannot wait for the worker: what is still handed
-    /// over is prepared here, its record leaves the outbox, the canvas keeps
-    /// only the raster, and the worker's late answer changes nothing.
-    #[test]
-    fn a_settle_prepares_what_the_worker_still_owes_here() {
-        enable(true);
-        let registration = Arc::new(AssetRegistration::encoded(photo_png(400, 300)));
-        let mut prep = RasterPrep::new();
-        let target = Target::Exact { size: (100, 75) };
-        assert!(matches!(
-            prep.request(4, &registration, None, &[], target),
-            super::super::Prepared::Pending
-        ));
-        finish_here();
-        assert!(take_jobs().is_empty(), "nothing left to post");
-        assert!(matches!(
-            prep.request(4, &registration, None, &[], target),
-            super::super::Prepared::Ready {
-                raster: Some(_),
-                decoded: None,
-                native: Some((400, 300)),
-                ..
-            }
-        ));
-        complete(1, None);
-        enable(false);
-    }
-
-    /// A pool that goes away takes its records with it: none is posted later
-    /// pointing at bytes its registration no longer holds.
+    /// A pool that goes away takes the records the host has not taken with
+    /// it: none is posted later pointing at bytes its registration no longer
+    /// holds.
     #[test]
     fn a_dropped_pool_leaves_no_record_behind() {
         enable(true);
@@ -680,40 +631,40 @@ mod tests {
         enable(false);
     }
 
-    /// A job the worker will never answer is handed back and prepared again,
-    /// by the pool once the worker is off, instead of waiting forever.
+    /// A job the host took before its pool went away keeps its registration,
+    /// so the bytes the host may post again (to a replaced worker) stay
+    /// valid, until the host answers it; that answer reaches no pool.
     #[test]
-    fn an_abandoned_job_is_prepared_again_without_the_worker() {
+    fn a_taken_job_keeps_its_bytes_past_its_pool_until_answered() {
         enable(true);
-        let registration = Arc::new(AssetRegistration::encoded(photo_png(400, 300)));
-        let mut prep = RasterPrep::new();
-        let target = Target::Exact { size: (100, 75) };
-        assert!(matches!(
-            prep.request(9, &registration, None, &[], target),
-            super::super::Prepared::Pending
-        ));
+        let registration = Arc::new(AssetRegistration::encoded(photo_png(40, 30)));
+        let mut client = Client::new();
+        assert!(client
+            .submit(Job {
+                asset: 3,
+                registration: registration.clone(),
+                source: None,
+                levels: Vec::new(),
+                target: Target::Exact { size: (10, 10) },
+            })
+            .is_ok());
         let jobs = take_jobs();
-        assert_eq!(jobs.len(), JOB_WORDS);
-        enable(false);
-        abandon(jobs[0]);
-        let mut ready = false;
-        for _ in 0..200 {
-            match prep.request(9, &registration, None, &[], target) {
-                super::super::Prepared::Ready { raster, .. } => {
-                    ready = raster.is_some();
-                    break;
-                }
-                super::super::Prepared::Failed => panic!("an abandoned job is not a failure"),
-                _ => {
-                    prep.wait_idle(std::time::Duration::from_millis(50));
-                }
-            }
-        }
-        assert!(ready, "prepared again without the worker");
-        assert!(
-            take_jobs().is_empty(),
-            "nothing handed to a worker that is off"
+        drop(client);
+        assert_eq!(
+            Arc::strong_count(&registration),
+            2,
+            "the job still holds it"
         );
+        complete(jobs[0], None);
+        assert_eq!(
+            Arc::strong_count(&registration),
+            1,
+            "released once answered"
+        );
+        let mut next = Client::new();
+        assert!(next.finished().is_empty(), "the answer reaches no pool");
+        assert!(HUB.with_borrow(|hub| hub.dropped.is_empty()));
+        enable(false);
     }
 
     #[test]

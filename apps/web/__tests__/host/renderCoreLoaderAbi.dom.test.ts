@@ -758,8 +758,6 @@ describe('loadRenderCore image preparation worker', () => {
       _raster_prep_retired_len: vi.fn(() => 0),
       _raster_prep_answer_buffer: vi.fn(() => 512),
       _raster_prep_complete: vi.fn(),
-      _raster_prep_abandon: vi.fn(),
-      _raster_prep_finish_here: vi.fn(),
     };
     Object.assign(fake.module, exports);
     const render = fake.module._render as unknown as ReturnType<typeof vi.fn>;
@@ -776,7 +774,7 @@ describe('loadRenderCore image preparation worker', () => {
     return { exports, order, worker };
   }
 
-  it('hands images to the worker after each frame, and inline once it is given up', async () => {
+  it('hands images to the worker after each frame and stops it on teardown', async () => {
     const fake = fakeModule();
     const { exports, order, worker } = withPreparation(fake);
     const { canvas } = canvasWith(context());
@@ -788,27 +786,25 @@ describe('loadRenderCore image preparation worker', () => {
     );
 
     expect(exports._raster_prep_enable_remote).toHaveBeenCalledWith(1);
-    expect(loaded.preparesImagesOffThread).toBe(true);
     order.length = 0;
     loaded.render(0, 8);
     expect(order).toEqual(['render', 'take-jobs']);
-    loaded.finishImagePreparation?.();
-    expect(exports._raster_prep_finish_here).toHaveBeenCalledOnce();
+    expect(loaded.preparingImages).toBe(false);
+    await expect(loaded.awaitImagePreparation?.()).resolves.toBe(true);
 
-    worker.onmessage?.({ data: { type: 'broken' } } as MessageEvent);
-    expect(loaded.preparesImagesOffThread).toBe(false);
-    expect(exports._raster_prep_enable_remote).toHaveBeenLastCalledWith(0);
     loaded.teardown();
+    expect(worker.terminate).toHaveBeenCalledOnce();
+    expect(exports._raster_prep_enable_remote).toHaveBeenLastCalledWith(0);
   });
 
-  it('prepares inline without a worker', async () => {
+  it('prepares within its frames without a worker', async () => {
     const fake = fakeModule();
     const { exports } = withPreparation(fake);
     const { canvas } = canvasWith(context());
     const loaded = await load(fake, canvas);
 
-    expect(loaded.preparesImagesOffThread).toBe(false);
-    expect(loaded.finishImagePreparation).toBeUndefined();
+    expect(loaded.preparingImages).toBe(false);
+    expect(loaded.awaitImagePreparation).toBeUndefined();
     expect(exports._raster_prep_enable_remote).not.toHaveBeenCalled();
     loaded.teardown();
   });

@@ -6,9 +6,10 @@
  * registration's decoded source for the next job, so the canvas's main thread
  * neither decodes nor resamples it, nor holds it at full size.
  *
- * Jobs that arrive while the module starts wait for it. It says `broken`
- * when the module could not start, stopped (a wasm panic aborts it and every
- * later call throws) or has no room left on its heap.
+ * Jobs that arrive while the module starts wait for it. It says `ready` once
+ * the module runs, and `broken`, with the job it was running, when the module
+ * could not start, stopped (a wasm panic aborts it and every later call
+ * throws) or has no room left on its heap; the canvas then replaces it.
  */
 import createRenderCore from '@repo/render-core/dist/render_core.js';
 import renderCoreWasm from '@repo/render-core/dist/render_core.wasm?url';
@@ -89,11 +90,17 @@ function run(
 }
 
 let broken = false;
-const ready: Promise<PreparationModule | null> = start().catch(() => {
-  broken = true;
-  reply({ type: 'broken' });
-  return null;
-});
+const ready: Promise<PreparationModule | null> = start().then(
+  (module) => {
+    reply({ type: 'ready' });
+    return module;
+  },
+  () => {
+    broken = true;
+    reply({ type: 'broken' });
+    return null;
+  },
+);
 
 // Jobs run one at a time, in the order the canvas asked for them.
 let queue: Promise<void> = Promise.resolve();
@@ -120,7 +127,11 @@ scope.onmessage = (event: MessageEvent<ImagePreparationRequest>) => {
       // The module aborted (a panic) or its heap is full: nothing it holds
       // can be trusted again.
       broken = true;
-      reply({ type: 'broken' });
+      reply(
+        message.type === 'run'
+          ? { type: 'broken', ticket: message.ticket }
+          : { type: 'broken' },
+      );
     }
   });
 };

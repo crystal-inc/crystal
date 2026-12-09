@@ -17,6 +17,14 @@ export {
 } from './utils/imageHash';
 export { readFileAsDataURL, getImageDimensions } from './utils/image';
 export {
+  RASTER_MIME_TYPE,
+  rasterHeaderSize,
+  sniffRasterFormat,
+  type RasterFormat,
+  type RasterHeader,
+  type RasterMimeType,
+} from './utils/rasterHeader';
+export {
   type UniformValue,
   uniformValue,
   isUniformValue,

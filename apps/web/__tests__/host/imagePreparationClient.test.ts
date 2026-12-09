@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   startImagePreparation,
   type ImagePreparationModule,
@@ -14,7 +14,7 @@ const WORDS = 16;
 /**
  * A canvas module holding encoded bytes in its heap, with render-core's
  * `raster_prep_*` hand-over: jobs and retirements queued by the test, results
- * and abandoned tickets recorded as the module would receive them.
+ * recorded as the module would receive them.
  */
 function fakeModule() {
   const heap = new Uint8Array(1 << 16);
@@ -23,7 +23,6 @@ function fakeModule() {
   const jobs: number[] = [];
   const retired: number[] = [];
   const completed: { ticket: number; bytes: number[] | null }[] = [];
-  const abandoned: number[] = [];
   let enabled = false;
   let takenJobs = 0;
   let takenRetired = 0;
@@ -68,7 +67,6 @@ function fakeModule() {
           : null,
       });
     },
-    _raster_prep_abandon: (ticket) => abandoned.push(ticket),
   };
 
   /** Queue a job for `serial` whose encoded bytes sit in the heap. */
@@ -87,36 +85,44 @@ function fakeModule() {
     job,
     retire: (serial: number) => retired.push(serial, 0),
     completed,
-    abandoned,
     isEnabled: () => enabled,
   };
 }
 
-function fakeWorker() {
-  const posted: ImagePreparationRequest[] = [];
-  let terminated = false;
-  const worker: ImagePreparationWorker = {
-    onmessage: null,
-    onerror: null,
-    postMessage: (message) => posted.push(message),
-    terminate: () => {
-      terminated = true;
-    },
-  };
-  let created = 0;
+/** Every worker the client creates; the last one is the live one. */
+function fakeWorkers() {
+  const all: {
+    worker: ImagePreparationWorker;
+    posted: ImagePreparationRequest[];
+    terminated: boolean;
+  }[] = [];
+  const last = () => all[all.length - 1]!;
   return {
-    posted,
     create: () => {
-      created += 1;
-      return worker;
+      const entry = {
+        posted: [] as ImagePreparationRequest[],
+        terminated: false,
+        worker: null as unknown as ImagePreparationWorker,
+      };
+      entry.worker = {
+        onmessage: null,
+        onerror: null,
+        postMessage: (message) => entry.posted.push(message),
+        terminate: () => {
+          entry.terminated = true;
+        },
+      };
+      all.push(entry);
+      return entry.worker;
     },
-    created: () => created,
-    terminated: () => terminated,
+    created: () => all.length,
+    terminated: (index: number) => all[index]!.terminated,
+    posted: () => last().posted,
     reply: (message: ImagePreparationReply) =>
-      worker.onmessage?.({ data: message } as MessageEvent),
-    fail: () => worker.onerror?.({} as ErrorEvent),
+      last().worker.onmessage?.({ data: message } as MessageEvent),
+    fail: () => last().worker.onerror?.({} as ErrorEvent),
     runs: () =>
-      posted.filter(
+      last().posted.filter(
         (
           message,
         ): message is Extract<ImagePreparationRequest, { type: 'run' }> =>
@@ -132,46 +138,75 @@ const answer = (ticket: number, bytes: number[] | null) =>
     result: bytes ? new Uint8Array(bytes).buffer : null,
   }) as const;
 
+/** Start a client whose first worker's module is running. */
 const start = (
   canvas: ReturnType<typeof fakeModule>,
-  worker: ReturnType<typeof fakeWorker>,
-) => startImagePreparation(canvas.module, worker.create)!;
+  workers: ReturnType<typeof fakeWorkers>,
+) => {
+  const client = startImagePreparation(canvas.module, workers.create);
+  workers.reply({ type: 'ready' });
+  return client;
+};
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('image preparation on a worker', () => {
-  it('leaves preparation inline when no worker can be created', () => {
+  it('keeps trying to create a worker, and fails a settle meanwhile', async () => {
     const canvas = fakeModule();
+    let attempts = 0;
     const client = startImagePreparation(canvas.module, () => {
-      throw new Error('no module workers');
+      attempts += 1;
+      throw new Error('no worker');
     });
-    expect(client).toBeNull();
-    expect(canvas.isEnabled()).toBe(false);
+    expect(canvas.isEnabled()).toBe(true);
+    canvas.job(1, 7, [1]);
+    client.pump();
+    const idle = client.whenIdle();
+    vi.advanceTimersByTime(1000);
+    await expect(idle).resolves.toBe(false);
+    expect(attempts).toBe(2);
+    expect(client.busy).toBe(true);
+    client.dispose();
   });
 
   it('tells the worker to forget only the registrations it holds', () => {
     const canvas = fakeModule();
-    const worker = fakeWorker();
-    const client = start(canvas, worker);
+    const workers = fakeWorkers();
+    const client = start(canvas, workers);
     canvas.retire(3);
     client.pump();
-    expect(worker.posted).toEqual([]);
+    expect(workers.posted()).toEqual([]);
   });
 
-  it('sends a registration’s bytes once and copies each answer into the module', () => {
+  it('sends a registration’s bytes once and copies each answer into the module', async () => {
     const canvas = fakeModule();
-    const worker = fakeWorker();
-    const client = start(canvas, worker);
+    const workers = fakeWorkers();
+    const client = start(canvas, workers);
     expect(canvas.isEnabled()).toBe(true);
 
     canvas.job(1, 7, [1, 2, 3]);
     canvas.job(2, 7, [1, 2, 3]);
     client.pump();
-    const [first, second] = worker.runs();
+    const [first, second] = workers.runs();
     expect([...new Uint8Array(first!.bytes!)]).toEqual([1, 2, 3]);
     expect(second!.bytes).toBeNull();
     expect(second!.record[0]).toBe(2);
 
-    worker.reply(answer(1, [9, 8]));
-    worker.reply(answer(2, null));
+    expect(client.busy).toBe(true);
+    let idle: boolean | null = null;
+    void client.whenIdle().then((answered) => (idle = answered));
+    workers.reply(answer(1, [9, 8]));
+    await Promise.resolve();
+    expect(idle).toBeNull();
+    workers.reply(answer(2, null));
+    await Promise.resolve();
+    expect(idle).toBe(true);
+    expect(client.busy).toBe(false);
     expect(canvas.completed).toEqual([
       { ticket: 1, bytes: [9, 8] },
       { ticket: 2, bytes: null },
@@ -180,64 +215,137 @@ describe('image preparation on a worker', () => {
 
   it('lets the worker forget a registration that is gone, then sends its bytes again', () => {
     const canvas = fakeModule();
-    const worker = fakeWorker();
-    const client = start(canvas, worker);
+    const workers = fakeWorkers();
+    const client = start(canvas, workers);
     canvas.job(1, 7, [5]);
     client.pump();
     canvas.retire(7);
     client.pump();
-    expect(worker.posted[1]).toEqual({
+    expect(workers.posted()[1]).toEqual({
       type: 'forget',
       serialLow: 7,
       serialHigh: 0,
     });
     canvas.job(2, 7, [5]);
     client.pump();
-    expect(worker.runs()[1]!.bytes).not.toBeNull();
+    expect(workers.runs()[1]!.bytes).not.toBeNull();
   });
 
   it.each([
     [
-      'says it is broken',
-      (w: ReturnType<typeof fakeWorker>) => w.reply({ type: 'broken' }),
+      'says it broke on a job',
+      (w: ReturnType<typeof fakeWorkers>) =>
+        w.reply({ type: 'broken', ticket: 2 }),
     ],
-    ['fails to load', (w: ReturnType<typeof fakeWorker>) => w.fail()],
+    ['stops with an error', (w: ReturnType<typeof fakeWorkers>) => w.fail()],
   ])(
-    'gives a worker that %s up and hands every job it owed back, once',
+    'replaces a worker that %s and posts every job it owed, with its bytes',
     (_, breakIt) => {
       const canvas = fakeModule();
-      const worker = fakeWorker();
-      const client = start(canvas, worker);
+      const workers = fakeWorkers();
+      const client = start(canvas, workers);
       canvas.job(1, 7, [1]);
       canvas.job(2, 8, [2]);
+      canvas.job(3, 8, [2]);
       client.pump();
-      worker.reply(answer(1, [4]));
-      // Handed over during the last frame, not yet posted.
-      canvas.job(3, 9, [3]);
+      workers.reply(answer(1, [4]));
 
-      expect(client.active).toBe(true);
-      breakIt(worker);
-      breakIt(worker);
-      expect(client.active).toBe(false);
-      expect(worker.terminated()).toBe(true);
-      expect(worker.created()).toBe(1);
-      expect(canvas.isEnabled()).toBe(false);
-      expect(canvas.abandoned.sort()).toEqual([2, 3]);
+      breakIt(workers);
+      expect(workers.terminated(0)).toBe(true);
+      // Handed over while the replacement starts: posted with the others.
+      canvas.job(4, 9, [3]);
       client.pump();
-      expect(worker.runs()).toHaveLength(2);
+      vi.runAllTimers();
+
+      expect(workers.created()).toBe(2);
+      expect(canvas.isEnabled()).toBe(true);
+      const runs = workers.runs();
+      expect(runs.map((run) => run.record[0])).toEqual([2, 3, 4]);
+      expect(runs.map((run) => run.bytes && [...new Uint8Array(run.bytes)])).toEqual([
+        [2],
+        null,
+        [3],
+      ]);
+      workers.reply(answer(2, [5]));
+      expect(canvas.completed.map((done) => done.ticket)).toEqual([1, 2]);
     },
   );
 
-  it('stops handing over and ignores late answers once disposed', () => {
+  it('answers a job that stopped two workers with nothing, and goes on with the rest', () => {
     const canvas = fakeModule();
-    const worker = fakeWorker();
-    const client = start(canvas, worker);
+    const workers = fakeWorkers();
+    const client = start(canvas, workers);
+    canvas.job(1, 7, [1]);
+    canvas.job(2, 8, [2]);
+    client.pump();
+    workers.reply({ type: 'broken', ticket: 1 });
+    vi.runAllTimers();
+    expect(canvas.completed).toEqual([]);
+    workers.reply({ type: 'broken', ticket: 1 });
+    expect(canvas.completed).toEqual([{ ticket: 1, bytes: null }]);
+    vi.runAllTimers();
+    expect(workers.created()).toBe(3);
+    expect(workers.runs().map((run) => run.record[0])).toEqual([2]);
+    workers.reply(answer(2, [6]));
+    expect(client.busy).toBe(false);
+  });
+
+  it('starts a worker that failed to start again, waiting longer each time', async () => {
+    const canvas = fakeModule();
+    const workers = fakeWorkers();
+    const client = startImagePreparation(canvas.module, workers.create);
     canvas.job(1, 7, [1]);
     client.pump();
+    const settle = client.whenIdle();
+    workers.reply({ type: 'broken' });
+    await expect(settle).resolves.toBe(false);
+    vi.advanceTimersByTime(999);
+    expect(workers.created()).toBe(1);
+    vi.advanceTimersByTime(1);
+    expect(workers.created()).toBe(2);
+    workers.fail();
+    vi.advanceTimersByTime(1999);
+    expect(workers.created()).toBe(2);
+    vi.advanceTimersByTime(1);
+    expect(workers.created()).toBe(3);
+    // A start failure never fails the job it could not run.
+    expect(canvas.completed).toEqual([]);
+    workers.reply({ type: 'ready' });
+    workers.reply(answer(1, [7]));
+    expect(client.busy).toBe(false);
+  });
+
+  it('blames the oldest job it owes on a ready worker that stops without naming one', () => {
+    const canvas = fakeModule();
+    const workers = fakeWorkers();
+    const client = start(canvas, workers);
+    canvas.job(1, 7, [1]);
+    canvas.job(2, 8, [2]);
+    client.pump();
+    workers.fail();
+    vi.runAllTimers();
+    workers.reply({ type: 'ready' });
+    workers.fail();
+    expect(canvas.completed).toEqual([{ ticket: 1, bytes: null }]);
+    // Ready workers stopping on a job never wait to be replaced.
+    vi.advanceTimersByTime(0);
+    expect(workers.created()).toBe(3);
+    expect(workers.runs().map((run) => run.record[0])).toEqual([2]);
+    expect(client.busy).toBe(true);
+  });
+
+  it('stops handing over, releases a settle and ignores late answers once disposed', async () => {
+    const canvas = fakeModule();
+    const workers = fakeWorkers();
+    const client = start(canvas, workers);
+    canvas.job(1, 7, [1]);
+    client.pump();
+    const idle = client.whenIdle();
     client.dispose();
+    await expect(idle).resolves.toBe(false);
     expect(canvas.isEnabled()).toBe(false);
-    expect(worker.terminated()).toBe(true);
-    worker.reply(answer(1, [4]));
+    expect(workers.terminated(0)).toBe(true);
+    workers.reply(answer(1, [4]));
     expect(canvas.completed).toEqual([]);
   });
 });

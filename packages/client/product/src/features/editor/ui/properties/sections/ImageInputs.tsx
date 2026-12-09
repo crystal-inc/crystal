@@ -2,11 +2,14 @@ import { useImage } from '../hooks/useImage';
 import { Properties } from '../index';
 import { PropertyInput } from '../inputs';
 import { PropertySelect } from '../components/PropertySelect';
-import { readFileAsDataURL } from '@repo/shared';
 import { isMixed, valueOrFallback } from '@/features/editor/core/utils/mixed';
 import type { ImageFit } from '@repo/engine/nodes';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 import { pickFilesWithFeedback } from '@/shared/pickFilesWithFeedback';
+import { notifyFailure } from '@/shared/notifyFailure';
+import { ImageConversionError } from '@/shared/images/convertImage';
+import { imageFileDataUrl } from '@/features/editor/core/images/imageFileDataUrl';
+import { imagePickerFilter } from '@/shared/images/imageFileExtensions';
 
 /** Fit options (matches the engine's `ImageFit` union). */
 const IMAGE_FIT_OPTIONS: { value: string; label: string }[] = [
@@ -43,18 +46,16 @@ export function ImageInputs({
     const files = await pickFilesWithFeedback({
       selection: 'single',
       filters: [
-        {
-          label: 'Images',
-          extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif'],
-          mediaTypes: ['image/*'],
-        },
+        imagePickerFilter(),
       ],
     });
     if (!files) return;
     try {
-      setImage(await readFileAsDataURL(await files[0].toFile()));
-    } catch {
-      // Keep the current image when the selected file cannot be read.
+      setImage(await imageFileDataUrl(await files[0].toFile()));
+    } catch (error) {
+      // The current image stays; a format the editor cannot take is named.
+      if (error instanceof ImageConversionError)
+        notifyFailure(error, 'Could not open this image.');
     }
   }
 

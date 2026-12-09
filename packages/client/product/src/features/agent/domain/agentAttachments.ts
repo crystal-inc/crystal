@@ -2,7 +2,7 @@ import { generateId } from '@repo/shared';
 import type { PickedFile } from '@/platform';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 
-const IMAGE_EXTENSION = /\.(?:jpe?g|png|webp|gif|avif|heic|bmp)$/i;
+const IMAGE_EXTENSION = /\.(?:jpe?g|png|webp|gif|avif|heic|heif|bmp|tiff?)$/i;
 
 export function attachmentFromPickedFile(file: PickedFile): AiAttachmentRef {
   const reference = file.localReference;

@@ -1268,9 +1268,6 @@ export class RenderCoreCanvasEngine {
       completeLandings();
       const pass = this.settleSystemsPass();
       this.graphBinding.completeSceneStream();
-      // Images handed off the render thread last frame cannot arrive while
-      // this task runs: prepare them here so the next frame uploads them.
-      this.core.finishImagePreparation?.();
       const { code } = this.pushAndRender(now, pass?.changed, pass?.dirty);
       now += RENDER_BUDGET_MS;
       if (
@@ -1281,6 +1278,9 @@ export class RenderCoreCanvasEngine {
         return true;
       // A negative (uninit) code can never become Full by re-driving — bail.
       if (code < 0) return false;
+      // Images prepared off the render thread cannot arrive while this task
+      // runs: `settleApplied` waits for them and drives again.
+      if (this.core.preparingImages) return false;
     }
     return false;
   }
@@ -1296,12 +1296,12 @@ export class RenderCoreCanvasEngine {
     let now = performance.now();
     for (let i = 0; i < maxFrames; i++) {
       this.graphBinding.completeSceneStream();
-      this.core.finishImagePreparation?.();
       const { code } = this.pushAndRender(now, EMPTY_IDS);
       now += RENDER_BUDGET_MS;
       if (code === RENDER_FULL && !this.graphBinding.hasDeferredScene())
         return true;
       if (code < 0) return false;
+      if (this.core.preparingImages) return false;
     }
     return false;
   }
@@ -1354,12 +1354,33 @@ export class RenderCoreCanvasEngine {
     return this.settleApplied(() => this.settleToFull(maxFrames));
   }
 
-  /** Run `drive`, then wait for the native acknowledgement of what it pushed. */
+  /**
+   * Run `drive`, then wait for the native acknowledgement of what it pushed.
+   * While images are prepared off the render thread, wait for them and drive
+   * again: each round lands every job the last one handed over (an image, then
+   * the detail its zoom needs), so a page of many images settles over as many
+   * rounds as the drive's own frame cap allows. A host whose preparation is
+   * not coming fails the settle.
+   */
   private async settleApplied(drive: () => boolean): Promise<boolean> {
-    for (let pass = 0; pass < 3; pass += 1) {
+    let imageRounds = 0;
+    for (let pass = 0; pass < 3; ) {
       const drained = drive();
       await this.graphBinding.awaitPendingDeltaApplications();
       if (this.destroyed || this.reloadRequired) return false;
+      const core = this.core;
+      if (
+        !drained &&
+        core?.preparingImages &&
+        core.awaitImagePreparation &&
+        imageRounds < SETTLE_MAX_FRAMES
+      ) {
+        imageRounds += 1;
+        const answered = await core.awaitImagePreparation();
+        if (!answered || this.destroyed || this.reloadRequired) return false;
+        continue;
+      }
+      pass += 1;
       if (this.graphBinding.hasPendingBulk()) continue;
       return drained;
     }
@@ -1651,10 +1672,6 @@ export class RenderCoreCanvasEngine {
     this.latencyProbe.setPixelSampler(null);
     this.uninstallLatencyProbe?.();
     this.uninstallLatencyProbe = null;
-
-    // Release any decode acquirers parked on a slot — they re-check `isDestroyed`
-    // after the await and bail, so no orphaned image-push runs post-teardown.
-    this.graphBinding.releaseResourceWaiters();
 
     // Drop any export caught mid-flight while the core is still reachable — the
     // host is about to stop, and an unsettled export would leave its caller

@@ -9,8 +9,6 @@ import { mainCanvasSession } from '@/features/editor/core/workspace/currentMainC
 import { registerImagePickerAction } from '@/features/editor/core/utils/imagePicker';
 import {
   isSvgFile,
-  readFileAsDataURL,
-  getImageDimensions,
   isInputOwnedEvent,
   createInputDismissalClickGuard,
 } from '@repo/shared';
@@ -19,7 +17,11 @@ import { insertNodeAtPoint } from '@/features/editor/core/operations/insertNodeA
 import { nodeSceneTarget } from '@repo/engine/scene';
 import { pickFilesWithFeedback } from '@/shared/pickFilesWithFeedback';
 import { useToolStore } from '@/features/editor/core/stores/tools';
-import { notify } from '@repo/ui-kit/feedback/notify';
+import { notifyFailure } from '@/shared/notifyFailure';
+import { convertImage } from '@/shared/images/convertImage';
+import { DOCUMENT_IMAGE_FORMATS } from '@/shared/images/imageConversionRules';
+import { imagePickerFilter } from '@/shared/images/imageFileExtensions';
+import { convertedImageDataUrl } from '@/features/editor/core/images/imageFileDataUrl';
 
 const LOCAL_ESCAPE_OWNER_SELECTOR = [
   'input',
@@ -69,12 +71,16 @@ export function useImagePlacementWorkflow() {
         return;
       }
 
-      const [src, { width: naturalWidth, height: naturalHeight }] =
-        await Promise.all([readFileAsDataURL(file), getImageDimensions(file)]);
+      const image = await convertImage(file, { keep: DOCUMENT_IMAGE_FORMATS });
+      const src = await convertedImageDataUrl(image);
       if (!isCurrent()) return;
       const nextDrop = {
         kind: 'image',
-        payload: { src, naturalWidth, naturalHeight },
+        payload: {
+          src,
+          naturalWidth: image.width,
+          naturalHeight: image.height,
+        },
       } as const;
       pendingDropRef.current = nextDrop;
       setPendingDrop(nextDrop);
@@ -103,11 +109,7 @@ export function useImagePlacementWorkflow() {
         const files = await pickFilesWithFeedback({
           selection: 'single',
           filters: [
-            {
-              label: 'Images',
-              extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif'],
-              mediaTypes: ['image/*'],
-            },
+            imagePickerFilter(),
           ],
         });
         if (pickerOpeningGenerationRef.current === generation)
@@ -119,7 +121,7 @@ export function useImagePlacementWorkflow() {
       } catch (error) {
         if (isCurrent()) {
           console.error('[EditorImagePlacer] image selection failed', error);
-          notify('Could not open this image.', { severity: 'error' });
+          notifyFailure(error, 'Could not open this image.');
         }
       } finally {
         if (generation === preparationGenerationRef.current) {

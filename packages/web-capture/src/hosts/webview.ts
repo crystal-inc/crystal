@@ -11,12 +11,10 @@ import {
   bytesToBase64,
   createCacheScope,
   type CacheScope,
-  type CacheSlot,
-} from '@repo/shared';
+  type CacheSlot, rasterHeaderSize } from '@repo/shared';
 import { DEFAULT_CAPTURE_LIMITS, type CaptureLimits } from '../capture-limits';
 import { fetchAssetInPage } from '../in-page/fetch-asset';
 import { listProtectedStyleSheetUrls } from '../in-page/list-protected-style-sheets';
-import { rasterHeaderSize } from '../raster-header-size';
 import { extractCssImportUrls } from '../resources/css-import-urls';
 import {
   isolateVisualRegion,

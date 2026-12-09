@@ -22,11 +22,13 @@ export type ImagePreparationRequest =
 
 /** Worker → canvas. */
 export type ImagePreparationReply =
+  /** The module started: jobs will be answered from now on. */
+  | { readonly type: 'ready' }
   /**
-   * The module could not start, or stopped (a wasm panic aborts it): no job
-   * will be answered again.
+   * The module could not start, or stopped (a wasm panic aborts it) while
+   * running `ticket`: no job will be answered again.
    */
-  | { readonly type: 'broken' }
+  | { readonly type: 'broken'; readonly ticket?: number }
   /**
    * The answer to `ticket`: the encoded result, or `null` when its bytes do
    * not decode.

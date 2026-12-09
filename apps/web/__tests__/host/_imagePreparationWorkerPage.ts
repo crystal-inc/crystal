@@ -1,6 +1,6 @@
 // The page `imagePreparationWorker.chromium.test.ts` loads: it starts the web
-// build's real image preparation worker and has it prepare one photo twice,
-// the second time from the source it kept.
+// build's real image preparation worker and has it prepare a PNG photo twice,
+// the second time from the source it kept, then a WebP one.
 import { createImagePreparationWorker } from '../../src/host/image-preparation/imagePreparationClient';
 import type { ImagePreparationReply } from '../../src/host/image-preparation/imagePreparationProtocol';
 
@@ -14,20 +14,26 @@ export interface PreparedSummary {
   middle: [number, number, number];
 }
 
-async function photo(): Promise<ArrayBuffer> {
+async function photo(type: string): Promise<ArrayBuffer> {
   const canvas = new OffscreenCanvas(1600, 1200);
   const context = canvas.getContext('2d')!;
   context.fillStyle = 'rgb(200, 40, 40)';
   context.fillRect(0, 0, 1600, 1200);
-  const blob = await canvas.convertToBlob({ type: 'image/png' });
+  const blob = await canvas.convertToBlob({ type, quality: 1 });
+  if (blob.type !== type) throw new Error(`no ${type} encoder`);
   return blob.arrayBuffer();
 }
 
-function record(ticket: number, width: number, height: number): Uint32Array {
+function record(
+  ticket: number,
+  serial: number,
+  width: number,
+  height: number,
+): Uint32Array {
   const words = new Uint32Array(16);
   words[0] = ticket;
-  words[1] = 1; // asset
-  words[2] = 42; // serial
+  words[1] = serial; // asset
+  words[2] = serial;
   words[6] = 0; // an exact target
   words[7] = width;
   words[8] = height;
@@ -57,21 +63,23 @@ async function prepare(): Promise<(PreparedSummary | null)[]> {
   };
   const ask = (
     ticket: number,
+    serial: number,
     size: [number, number],
     bytes: ArrayBuffer | null,
   ) =>
     new Promise<Answer>((done) => {
       answers.set(ticket, done);
       worker.postMessage(
-        { type: 'run', ticket, record: record(ticket, ...size), bytes },
+        { type: 'run', ticket, record: record(ticket, serial, ...size), bytes },
         bytes ? [bytes] : [],
       );
     });
-  const first = await ask(1, [400, 300], await photo());
+  const first = await ask(1, 42, [400, 300], await photo('image/png'));
   // No bytes: the worker prepares this from the source it kept.
-  const second = await ask(2, [160, 120], null);
+  const second = await ask(2, 42, [160, 120], null);
+  const webp = await ask(3, 43, [400, 300], await photo('image/webp'));
   worker.terminate();
-  return [first, second].map((answer) =>
+  return [first, second, webp].map((answer) =>
     answer.result ? summarize(answer.result) : null,
   );
 }

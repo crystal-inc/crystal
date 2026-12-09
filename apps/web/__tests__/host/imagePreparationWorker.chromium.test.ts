@@ -13,7 +13,8 @@ import type { PreparedSummary } from './_imagePreparationWorkerPage';
  * The canvas's REAL image preparation worker — the module worker the web build
  * emits beside the app, running render-core's wasm — driven in headless
  * Chromium from a page on the app's own origin. It brings a 1600 × 1200 photo
- * down to the size asked, and prepares it again from the source it kept.
+ * down to the size asked, prepares it again from the source it kept, and
+ * decodes a WebP photo as it does a PNG one.
  */
 
 const APP = resolve(__dirname, '../..');
@@ -89,7 +90,7 @@ afterAll(async () => {
 });
 
 describe('the web build (a module worker beside the app)', () => {
-  it('prepares a photo at the size asked, again from the source it kept', async () => {
+  it('prepares a photo at the size asked, again from the source it kept, and a WebP one', async () => {
     const page = await browser.newPage();
     const messages: string[] = [];
     page.on('pageerror', (error) => messages.push(error.message));
@@ -117,6 +118,12 @@ describe('the web build (a module worker beside the app)', () => {
           native: [1600, 1200],
           size: [160, 120],
           pixelBytes: 160 * 120 * 4,
+          middle: [200, 40, 40],
+        },
+        {
+          native: [1600, 1200],
+          size: [400, 300],
+          pixelBytes: 400 * 300 * 4,
           middle: [200, 40, 40],
         },
       ]);

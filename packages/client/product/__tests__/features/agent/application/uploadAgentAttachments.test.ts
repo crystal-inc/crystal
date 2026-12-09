@@ -8,6 +8,7 @@ import {
   type AgentAttachmentGateway,
 } from '@/features/agent/application/uploadAgentAttachments';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
+import { HEIC_BYTES, jpegHeader } from '@test/shared/images/_imageBytes';
 
 const picked = (
   name: string,
@@ -168,6 +169,42 @@ describe('uploadAgentAttachments', () => {
       }),
     ).rejects.toMatchObject({ code: 'too-large' });
     expect(toFile).not.toHaveBeenCalled();
+    expect(g.calls).toEqual([]);
+  });
+
+  it('sends a PNG or JPEG image as it is, typed by its bytes', async () => {
+    const g = gateway();
+    const jpeg = jpegHeader(800, 600);
+    await uploadAgentAttachments({
+      sessionId: 's-1',
+      attachments: [
+        // Named and declared as a PNG, but a JPEG.
+        { id: 'a', name: 'shot.png', kind: 'image', file: picked('shot.png', jpeg, 'image/png') },
+      ],
+      gateway: g,
+      baseUrl: 'https://api.crystal.design',
+      getAuthorization,
+      upload: vi.fn(),
+    });
+    expect(g.calls[0]).toBe(
+      `prepare shot.png image/jpeg ${jpeg.byteLength} ${await sha256Async(jpeg)}`,
+    );
+  });
+
+  it('refuses an image it cannot convert to PNG or JPEG before any request', async () => {
+    const g = gateway();
+    await expect(
+      uploadAgentAttachments({
+        sessionId: 's-1',
+        attachments: [
+          { id: 'a', name: 'IMG_0001.HEIC', kind: 'image', file: picked('IMG_0001.HEIC', HEIC_BYTES) },
+        ],
+        gateway: g,
+        baseUrl: 'https://api.crystal.design',
+        getAuthorization,
+        upload: vi.fn(),
+      }),
+    ).rejects.toMatchObject({ code: 'unsupported', attachmentName: 'IMG_0001.HEIC' });
     expect(g.calls).toEqual([]);
   });
 

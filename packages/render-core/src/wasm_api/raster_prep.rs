@@ -86,20 +86,6 @@ pub extern "C" fn raster_prep_complete(ticket: u32) {
     remote::complete(ticket, result);
 }
 
-/// `ticket` will get no answer: the worker is gone. Its asset is prepared
-/// again, inline once `raster_prep_enable_remote(0)`.
-#[no_mangle]
-pub extern "C" fn raster_prep_abandon(ticket: u32) {
-    remote::abandon(ticket);
-}
-
-/// Prepare every job still handed over here and now, for a synchronous
-/// settle that cannot wait for the worker's answers.
-#[no_mangle]
-pub extern "C" fn raster_prep_finish_here() {
-    remote::finish_here();
-}
-
 /// Free the last answer once the host has copied it.
 #[no_mangle]
 pub extern "C" fn raster_prep_result_release() {

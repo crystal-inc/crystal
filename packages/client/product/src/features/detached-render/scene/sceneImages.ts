@@ -6,26 +6,17 @@ import {
   type NativeSceneImageResourceV1,
 } from '@repo/engine/serialization';
 import { parseCandidateImageDimensions } from '@repo/renderer/render-core/browserCandidateRuntime';
+import { RASTER_MIME_TYPE, sniffRasterFormat } from '@repo/shared';
 import type { SceneImageSource } from './sceneResources';
 
 type ImageMime = NativeSceneImageResourceV1['mimeType'];
 
+/** The scene image types: those the native scene resource carries (no GIF). */
 function sniffImageMime(bytes: Uint8Array): ImageMime | null {
-  if (
-    bytes[0] === 0x89 &&
-    bytes[1] === 0x50 &&
-    bytes[2] === 0x4e &&
-    bytes[3] === 0x47
-  )
-    return 'image/png';
-  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff)
-    return 'image/jpeg';
-  if (
-    String.fromCharCode(...bytes.subarray(0, 4)) === 'RIFF' &&
-    String.fromCharCode(...bytes.subarray(8, 12)) === 'WEBP'
-  )
-    return 'image/webp';
-  return null;
+  const format = sniffRasterFormat(bytes);
+  return format === 'png' || format === 'jpeg' || format === 'webp'
+    ? RASTER_MIME_TYPE[format]
+    : null;
 }
 
 /**
