@@ -1,4 +1,4 @@
-import { rasterHeaderSize } from '@repo/shared';
+import { declaredPixelCount, rasterHeaderSize } from '@repo/shared';
 import {
   JPEG_QUALITY,
   MAX_DECODE_PIXELS,
@@ -41,11 +41,13 @@ export async function reencodeImage(
 ): Promise<ReencodedImage> {
   if (typeof createImageBitmap !== 'function')
     return { ok: false, problem: 'undecodable' };
-  // A size the header declares is checked before decoding, and a picture
-  // over the limits is decoded straight to the size it is encoded at.
+  // Decoding holds every pixel in memory, so the size the header declares is
+  // checked first; bytes declaring none are not decoded at all. A picture over
+  // the limits is decoded straight to the size it is encoded at.
+  const pixels = declaredPixelCount(bytes);
+  if (pixels === null) return { ok: false, problem: 'undecodable' };
+  if (pixels > MAX_DECODE_PIXELS) return { ok: false, problem: 'too-large' };
   const declared = rasterHeaderSize(bytes);
-  if (declared && declared.width * declared.height > MAX_DECODE_PIXELS)
-    return { ok: false, problem: 'too-large' };
   const fitted = declared && fitImageWithinLimits(declared);
   let bitmap: ImageBitmap;
   try {

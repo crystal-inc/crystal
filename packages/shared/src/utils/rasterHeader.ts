@@ -143,7 +143,19 @@ function jpeg(b: Uint8Array): Size | null {
 /** The Orientation tag (0x0112) of an APP1 Exif segment's first IFD. */
 function exifOrientation(b: Uint8Array, start: number, end: number): number | null {
   if (end > b.length || !ascii(b, start, 'Exif\0\0')) return null;
-  const tiff = start + 6;
+  return tiffTags(b, start + 6, end, [0x0112])?.[0] ?? null;
+}
+
+/**
+ * The values of `tags` (SHORT or LONG, `null` when absent) in the first IFD of
+ * the TIFF structure at `tiff`, or `null` when it is not one or is cut short.
+ */
+function tiffTags(
+  b: Uint8Array,
+  tiff: number,
+  end: number,
+  tags: readonly number[],
+): (number | null)[] | null {
   if (tiff + 8 > end) return null;
   const little = ascii(b, tiff, 'II');
   if (!little && !ascii(b, tiff, 'MM')) return null;
@@ -152,11 +164,78 @@ function exifOrientation(b: Uint8Array, start: number, end: number): number | nu
     little ? (u16le(b, at) | (u16le(b, at + 2) << 16)) >>> 0 : u32be(b, at);
   const ifd = tiff + u32(tiff + 4);
   if (ifd + 2 > end) return null;
+  const values: (number | null)[] = tags.map(() => null);
   const count = u16(ifd);
   for (let entry = 0; entry < count; entry += 1) {
     const at = ifd + 2 + entry * 12;
     if (at + 12 > end) return null;
-    if (u16(at) === 0x0112) return u16(at + 8);
+    const index = tags.indexOf(u16(at));
+    if (index !== -1) values[index] = u16(at + 2) === 4 ? u32(at + 8) : u16(at + 8);
   }
-  return null;
+  return values;
+}
+
+/**
+ * How many pixels an image declares it decodes to, read from its header
+ * without decoding it, or `null` when the header names no size this can read.
+ * It covers the formats a browser decodes: PNG, JPEG, GIF, WebP, BMP, TIFF,
+ * and HEIC / HEIF / AVIF. A decoder holds this many pixels in memory, so an
+ * untrusted file is checked by it before anything decodes it.
+ */
+export function declaredPixelCount(bytes: Uint8Array): number | null {
+  const size = rasterHeaderSize(bytes) ?? bmp(bytes) ?? tiff(bytes) ?? heif(bytes);
+  return size && size.width > 0 && size.height > 0
+    ? size.width * size.height
+    : null;
+}
+
+/** BMP: the DIB header's width and height (a negative height is top-down). */
+function bmp(b: Uint8Array): Size | null {
+  if (b.length < 26 || !ascii(b, 0, 'BM')) return null;
+  const i32 = (at: number) => u16le(b, at) | (u16le(b, at + 2) << 16);
+  // BITMAPCOREHEADER carries 16-bit sizes; every later header 32-bit ones.
+  if (i32(14) === 12) return { width: u16le(b, 18), height: u16le(b, 20) };
+  return { width: Math.abs(i32(18)), height: Math.abs(i32(22)) };
+}
+
+/** TIFF: ImageWidth (256) and ImageLength (257) of the first IFD. */
+function tiff(b: Uint8Array): Size | null {
+  const values = tiffTags(b, 0, b.length, [256, 257]);
+  const [width, height] = values ?? [];
+  return width != null && height != null ? { width, height } : null;
+}
+
+/**
+ * HEIC / HEIF / AVIF: the largest image spatial extent (`ispe`) among the
+ * item properties (`meta` → `iprp` → `ipco`). A tiled photo declares both its
+ * tiles and the whole; the largest is the whole.
+ */
+function heif(b: Uint8Array): Size | null {
+  if (!ascii(b, 4, 'ftyp')) return null;
+  let largest: Size | null = null;
+  const walk = (start: number, end: number): void => {
+    let at = start;
+    while (at + 8 <= end) {
+      let size = u32be(b, at);
+      const type = String.fromCharCode(b[at + 4]!, b[at + 5]!, b[at + 6]!, b[at + 7]!);
+      let header = 8;
+      if (size === 1) {
+        if (at + 16 > end || u32be(b, at + 8) !== 0) return;
+        size = u32be(b, at + 12);
+        header = 16;
+      } else if (size === 0) size = end - at;
+      if (size < header || at + size > end) return;
+      if (type === 'meta') walk(at + header + 4, at + size);
+      else if (type === 'iprp' || type === 'ipco') walk(at + header, at + size);
+      else if (type === 'ispe' && header + 12 <= size) {
+        const width = u32be(b, at + header + 4);
+        const height = u32be(b, at + header + 8);
+        if (!largest || width * height > largest.width * largest.height)
+          largest = { width, height };
+      }
+      at += size;
+    }
+  };
+  walk(0, b.length);
+  return largest;
 }

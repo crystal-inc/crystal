@@ -18,6 +18,7 @@ export {
 export { readFileAsDataURL, getImageDimensions } from './utils/image';
 export {
   RASTER_MIME_TYPE,
+  declaredPixelCount,
   rasterHeaderSize,
   sniffRasterFormat,
   type RasterFormat,

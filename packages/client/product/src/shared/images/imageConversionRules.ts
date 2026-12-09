@@ -16,8 +16,8 @@ export const MAX_IMAGE_PIXELS = 16_384 * 16_384;
  * The largest image, in declared pixels, the converter decodes in order to
  * bring it within `MAX_IMAGE_PIXELS`: 512 MP, twice the cap and past any
  * camera's photo. Decoding holds the whole picture in memory (2 GiB of RGBA
- * at this size), so a header declaring more is refused before anything
- * decodes it: a web page or a plugin chooses those bytes.
+ * at this size), so a header declaring more, or no size at all, is refused
+ * before anything decodes it: a web page or a plugin chooses those bytes.
  */
 export const MAX_DECODE_PIXELS = 2 * MAX_IMAGE_PIXELS;
 

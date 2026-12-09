@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { rasterHeaderSize, sniffRasterFormat } from '../../src/utils/rasterHeader';
+import {
+  declaredPixelCount,
+  rasterHeaderSize,
+  sniffRasterFormat,
+} from '../../src/utils/rasterHeader';
 
 const bytes = (...parts: (number[] | string)[]) =>
   new Uint8Array(
@@ -106,5 +110,59 @@ describe('rasterHeaderSize', () => {
     expect(rasterHeaderSize(bytes([0xff, 0xd8, 0xff, 0xda, 0, 2, 0, 0, 0, 0, 0]))).toBeNull();
     // A zero dimension is no image.
     expect(rasterHeaderSize(bytes('GIF87a', le16(0), le16(10)))).toBeNull();
+  });
+});
+
+describe('declaredPixelCount', () => {
+  const le32 = (n: number) => [...le16(n & 0xffff), ...le16((n >>> 16) & 0xffff)];
+  const box = (type: string, body: number[]) => [
+    ...be32(8 + body.length),
+    ...[...type].map((c) => c.charCodeAt(0)),
+    ...body,
+  ];
+  const ispe = (w: number, h: number) =>
+    box('ispe', [0, 0, 0, 0, ...be32(w), ...be32(h)]);
+  const ftyp = box('ftyp', [...'heic'].map((c) => c.charCodeAt(0)));
+
+  it('reads the formats a browser decodes beyond the four kept ones', () => {
+    // BMP: BITMAPINFOHEADER, top-down (negative height).
+    expect(
+      declaredPixelCount(
+        bytes('BM', new Array(12).fill(0), le32(40), le32(300), le32(-200 >>> 0), [0, 0]),
+      ),
+    ).toBe(60_000);
+    // BMP: BITMAPCOREHEADER's 16-bit sizes.
+    expect(
+      declaredPixelCount(
+        bytes('BM', new Array(12).fill(0), le32(12), le16(30), le16(20), new Array(6).fill(0)),
+      ),
+    ).toBe(600);
+    // TIFF, both byte orders: ImageWidth SHORT, ImageLength LONG.
+    expect(
+      declaredPixelCount(
+        bytes('II', le16(42), le32(8), le16(2), le16(256), le16(3), le32(1), le16(4000), [0, 0], le16(257), le16(4), le32(1), le32(3000)),
+      ),
+    ).toBe(12_000_000);
+    expect(
+      declaredPixelCount(
+        bytes('MM', be16(42), be32(8), be16(2), be16(256), be16(3), be32(1), be16(4000), [0, 0], be16(257), be16(4), be32(1), be32(3000)),
+      ),
+    ).toBe(12_000_000);
+    // HEIC: a tiled photo declares its tiles and the whole; the whole counts.
+    const ipco = box('ipco', [...ispe(512, 512), ...ispe(4032, 3024)]);
+    const meta = box('meta', [0, 0, 0, 0, ...box('hdlr', [0, 0, 0, 0]), ...box('iprp', ipco)]);
+    expect(declaredPixelCount(bytes(ftyp, meta))).toBe(4032 * 3024);
+    expect(
+      declaredPixelCount(
+        bytes([0x89], 'PNG\r\n\x1a\n', be32(13), 'IHDR', be32(640), be32(480)),
+      ),
+    ).toBe(640 * 480);
+  });
+
+  it('answers null when no size can be read', () => {
+    expect(declaredPixelCount(bytes(ftyp))).toBeNull();
+    expect(declaredPixelCount(bytes('<svg xmlns="http://www.w3.org/2000/svg"/>'))).toBeNull();
+    expect(declaredPixelCount(bytes('BM', [0, 0]))).toBeNull();
+    expect(declaredPixelCount(new Uint8Array())).toBeNull();
   });
 });
