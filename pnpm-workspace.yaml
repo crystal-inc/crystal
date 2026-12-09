@@ -38,7 +38,6 @@ catalogs:
     # future React-version bump moves the query client in lockstep with the
     # framework (avoids the "RQ vN works only with React vM" gotcha).
     "@tanstack/react-query": ^5.100.14
-    "@tanstack/react-query-devtools": ^5.100.14
     "@tanstack/react-virtual": ^3.14.13
 
   landing-react-19:

@@ -278,9 +278,6 @@ catalogs:
     '@tanstack/react-query':
       specifier: ^5.100.14
       version: 5.100.14
-    '@tanstack/react-query-devtools':
-      specifier: ^5.100.14
-      version: 5.100.14
     '@tanstack/react-virtual':
       specifier: ^3.14.13
       version: 3.14.13
@@ -1163,9 +1160,6 @@ importers:
       '@tanstack/react-query':
         specifier: catalog:react-19
         version: 5.100.14(react@19.2.4)
-      '@tanstack/react-query-devtools':
-        specifier: catalog:react-19
-        version: 5.100.14(@tanstack/react-query@5.100.14(react@19.2.4))(react@19.2.4)
       '@tanstack/react-virtual':
         specifier: catalog:react-19
         version: 3.14.13(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
@@ -5100,15 +5094,6 @@ packages:
 
   '@tanstack/query-core@5.100.14':
     resolution: {integrity: sha512-5X41dGpxgeaHISCRW2oYwcSycZeULZzAunaudXT9ov1KOTj9xwt0CH6hbwqP1/z74ZWF7rYFnDpyYH07XFcZew==}
-
-  '@tanstack/query-devtools@5.100.14':
-    resolution: {integrity: sha512-g96SmSSQecYTYcyuAMRXr895GplJv01UGt7qttQWPOUyZ5EGz5tbRc589bMc2m5BsPFD6O0PCEAHdbDYNP6UBw==}
-
-  '@tanstack/react-query-devtools@5.100.14':
-    resolution: {integrity: sha512-JkP5VDgKOw3t/QSA1OABRHEqx8BuNs5MfvZRooNqdvN57SzTuGq3fKR1a2IH5rqa5HDLUm+FOXUEnB9ueHiLzg==}
-    peerDependencies:
-      '@tanstack/react-query': ^5.100.14
-      react: ^18 || ^19
 
   '@tanstack/react-query@5.100.14':
     resolution: {integrity: sha512-oOr6aRdSFEwWhzxEkD/9ZcItM3+LjBSkeVmadWKwUssAHTsqd/7bOjWrX4AbvEkoEhgAxzN0Xk6H/aYzXiYBAw==}
@@ -13981,14 +13966,6 @@ snapshots:
       vite: 8.0.0(@types/node@24.12.0)(esbuild@0.27.4)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1)
 
   '@tanstack/query-core@5.100.14': {}
-
-  '@tanstack/query-devtools@5.100.14': {}
-
-  '@tanstack/react-query-devtools@5.100.14(@tanstack/react-query@5.100.14(react@19.2.4))(react@19.2.4)':
-    dependencies:
-      '@tanstack/query-devtools': 5.100.14
-      '@tanstack/react-query': 5.100.14(react@19.2.4)
-      react: 19.2.4
 
   '@tanstack/react-query@5.100.14(react@19.2.4)':
     dependencies:
