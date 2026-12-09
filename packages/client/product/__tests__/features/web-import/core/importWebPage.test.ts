@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CaptureResult, WebImportLayerTree } from '@repo/api-contracts';
 import { WorkspaceDoc } from '@repo/workspace';
 import {
-  fileNameFromUrl,
+  pageNameFromUrl,
   importWebPage,
   normalizeImportUrl,
   UnresolvablePageError,
@@ -52,15 +52,34 @@ describe('normalizeImportUrl', () => {
   });
 });
 
-describe('fileNameFromUrl', () => {
-  it('names the file after the host without its last label', () => {
-    expect(fileNameFromUrl('https://analytics.sentry.com/x')).toBe(
-      'analytics.sentry',
+describe('pageNameFromUrl', () => {
+  it('names a landing page after its host', () => {
+    expect(pageNameFromUrl('https://www.stripe.com')).toBe('stripe.com');
+    expect(pageNameFromUrl('https://stripe.com/?q=1#top')).toBe('stripe.com');
+    expect(pageNameFromUrl('http://localhost:3000')).toBe('localhost');
+    expect(pageNameFromUrl('http://127.0.0.1:8080')).toBe('127.0.0.1');
+  });
+
+  it('adds the last path segment after the host', () => {
+    expect(pageNameFromUrl('https://stripe.com/pricing')).toBe(
+      'stripe.com - pricing',
     );
-    expect(fileNameFromUrl('https://e2e.com')).toBe('e2e');
-    expect(fileNameFromUrl('https://www.stripe.com')).toBe('stripe');
-    expect(fileNameFromUrl('http://localhost:3000')).toBe('localhost');
-    expect(fileNameFromUrl('http://127.0.0.1:8080')).toBe('127.0.0.1');
+    expect(pageNameFromUrl('https://stripe.com/docs/payments/?q=1')).toBe(
+      'stripe.com - payments',
+    );
+    expect(pageNameFromUrl('https://analytics.sentry.com/x')).toBe(
+      'analytics.sentry.com - x',
+    );
+    expect(pageNameFromUrl('https://example.com/caf%C3%A9')).toBe(
+      'example.com - café',
+    );
+    expect(pageNameFromUrl('https://example.com/100%')).toBe(
+      'example.com - 100%',
+    );
+  });
+
+  it('keeps an unparsable target as typed', () => {
+    expect(pageNameFromUrl('not a url')).toBe('not a url');
   });
 });
 
@@ -291,7 +310,7 @@ describe('importWebPage', () => {
     expect(fake.catalog.createWorkspace).toHaveBeenCalledWith(
       expect.objectContaining({
         id: result.workspaceId,
-        name: 'example',
+        name: 'example.com',
         location: { kind: 'project', teamId: fakeTeamId, projectId },
         actorId: fakeUserId,
       }),

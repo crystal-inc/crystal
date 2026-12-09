@@ -79,27 +79,26 @@ export interface ImportWebPageResult {
 }
 
 /**
- * The file's name: the URL's host without its last label (and a leading
- * `www.`), so `analytics.sentry.com` → `analytics.sentry`, `e2e.com` → `e2e`.
+ * The file's and frame's name: the host without `www.`, then the last path
+ * segment when the page is not the landing one, e.g. `stripe.com - pricing`.
  */
-export function fileNameFromUrl(url: string): string {
-  let host: string;
+export function pageNameFromUrl(url: string): string {
+  let parsed: URL;
   try {
-    host = new URL(url).hostname;
+    parsed = new URL(url);
   } catch {
     return url;
   }
-  if (/^[\d.]+$/.test(host) || host.includes(':')) return host;
-  const labels = host.replace(/^www\./, '').split('.');
-  return labels.length > 1 ? labels.slice(0, -1).join('.') : labels[0]!;
+  const host = parsed.hostname.replace(/^www\./, '');
+  const last = parsed.pathname.split('/').filter(Boolean).at(-1);
+  return last ? `${host} - ${decodedSegment(last)}` : host;
 }
 
-/** The frame's name while the page is on its way: its host, without `www.`. */
-function pageHost(url: string): string {
+function decodedSegment(segment: string): string {
   try {
-    return new URL(url).hostname.replace(/^www\./, '');
+    return decodeURIComponent(segment);
   } catch {
-    return url;
+    return segment;
   }
 }
 
@@ -161,7 +160,7 @@ export async function importWebPage(
       source: 'web',
       // A device that captures pages itself brings its own `render`.
       engine: deps.render ? 'device' : 'crystal',
-      workspaceName: fileNameFromUrl(target),
+      workspaceName: pageNameFromUrl(target),
       admit: async () => {
         if ((await lookup) === 'unresolvable')
           throw new UnresolvablePageError();
@@ -214,7 +213,7 @@ async function fillFromWebPage(
             doc: opened.doc,
             pageId: page.id,
             label: 'Import web page',
-            frame: { ...place, ...HELD_PAGE_SIZE, name: pageHost(target) },
+            frame: { ...place, ...HELD_PAGE_SIZE, name: pageNameFromUrl(target) },
           })
         : null;
     // Until the content lands, aborting gives the held place up and stops
