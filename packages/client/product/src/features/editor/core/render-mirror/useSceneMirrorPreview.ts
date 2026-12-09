@@ -34,8 +34,9 @@ export function useSceneMirrorPreview(
         return undefined;
       const opening = (): SceneMirrorOpening | null => {
         if (!editor?.persistenceEnabled) return null;
-        // The document is not loaded yet: its first page is the one the
-        // picture was kept of, and the pages it names are taken as there.
+        // The document is not loaded yet: its first page is left unnamed
+        // (the picture says whether it was kept of it), and a page a Space
+        // names is taken as there.
         const main = resolveMainOpening({
           workspaceId,
           key,

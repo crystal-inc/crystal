@@ -1,11 +1,13 @@
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { CanvasViewStatePorts } from '../engine/canvasStateBinding';
-import { revealIntoEmptyPage } from '../operations/viewport/revealIntoEmptyPage';
+import { revealOpeningView } from '../operations/viewport/frameOpeningView';
 import { subscribeWorkspaceCanonicalActivity } from './workspaceCanonicalActivity';
 
 /**
  * When an agent's write puts the first content on the empty page a canvas
- * shows, frame it (`revealIntoEmptyPage`), as an Insert on an empty page does.
+ * shows, frame it as opening that page would (`revealOpeningView`), as an
+ * Insert on an empty page does (`revealIntoEmptyPage`). The page was empty
+ * when the write began, so everything on it is the write's.
  * Only live writes: opening a file or catching up after a reconnect never
  * moves the camera. Returns the release.
  */
@@ -36,7 +38,8 @@ export function revealAgentFirstContent(
       if (activity.phase !== 'applied' || !pageId) return;
       if (ports.page.getState().activePageId !== pageId) return;
       const graph = document.getPage(pageId)?.sceneGraph;
-      if (graph) revealIntoEmptyPage(document, [...graph.getRootIds()], ports);
+      if (graph && graph.getRootIds().length > 0)
+        revealOpeningView(ports, graph);
     },
     'after-presentation',
   );

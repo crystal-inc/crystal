@@ -105,6 +105,7 @@ describe('EditorLoadingSurface', () => {
       read: async () => ({
         workspaceId: 'file',
         pageId: 'page',
+        firstPage: true,
         savedAt: 1,
         recording,
       }),
@@ -132,6 +133,7 @@ describe('EditorLoadingSurface', () => {
     const read = vi.fn(async () => ({
       workspaceId: 'second',
       pageId: 'page',
+      firstPage: true,
       savedAt: 1,
       recording,
     }));
@@ -142,6 +144,34 @@ describe('EditorLoadingSurface', () => {
     });
     const view = render(
       <EditorLoadingSurface onBack={() => {}} workspaceId='second' />,
+    );
+    try {
+      await vi.waitFor(() => expect(read).toHaveBeenCalled());
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(viewer.show).not.toHaveBeenCalled();
+    } finally {
+      view.unmount();
+      release();
+    }
+  });
+
+  it('shows no picture kept before it was known to be of the first page', async () => {
+    // Kept by an older build, of whichever page was shown last: the canvas
+    // opens on the first page, which it may not be.
+    savedViews.set('third', { ...savedView('page'), workspaceId: 'third' });
+    const read = vi.fn(async () => ({
+      workspaceId: 'third',
+      pageId: 'page',
+      savedAt: 1,
+      recording,
+    }));
+    const release = installSceneMirrorStore({
+      read,
+      write: async () => {},
+      close: () => {},
+    });
+    const view = render(
+      <EditorLoadingSurface onBack={() => {}} workspaceId='third' />,
     );
     try {
       await vi.waitFor(() => expect(read).toHaveBeenCalled());

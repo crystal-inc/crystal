@@ -57,8 +57,11 @@ export function useMainCanvasSession() {
     // opening it does not record the camera these ports held into another page.
     if (opening.pageId) ports.page.getState().setActivePageId(opening.pageId);
     const cameras = followPageCameras(doc, ports, opening.cameras);
+    // The page's own camera; compatibility Main ports may still hold another
+    // document's.
+    const pageId = ports.page.getState().activePageId;
+    if (pageId) cameras.show(pageId);
     if (restoring) {
-      ports.viewport.getState().setViewport(restoring.camera);
       // Restoring view UI does not choose a new source for creation properties.
       ports.selection.getState().restoreSelection({
         ...restoring.selection,
@@ -72,9 +75,7 @@ export function useMainCanvasSession() {
         ),
       });
     } else {
-      // Compatibility Main ports may still hold another document's camera/selection.
-      const pageId = ports.page.getState().activePageId;
-      if (pageId) cameras.show(pageId);
+      // Compatibility Main ports may still hold another document's selection.
       ports.selection.getState().clearSelection();
     }
     ports.selection.getState().setHovered(null);

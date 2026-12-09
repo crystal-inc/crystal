@@ -16,6 +16,7 @@ import {
   isPanelSpace,
   mainViewResource,
 } from '../editor-tabs/editorTabs';
+import { mainOpeningPageId } from '../workspace/mainOpening';
 
 /** Reconcile only the document whose authenticated editor is actually ready. */
 export function useEditorTabsBinding() {
@@ -93,16 +94,20 @@ export function useEditorTabsBinding() {
       (tab) => tab.id === initial.activeTabId,
     );
     const target = activeTab ? mainViewResource(activeTab) : undefined;
-    // A file opens on its first page (`resolveMainOpening`), whichever of its
-    // pages was shown last; a Space keeps the page it shows beside.
+    // The tab strip opens the file where Main does (`mainOpeningPageId`).
     const firstPage = doc.getUserPages()[0];
     if (
       target?.kind === 'canvas' &&
       editorTabWorkspaceKey(target) === identity.key &&
       userPage(target.pageId)
     ) {
-      const opening =
-        activeTab?.resource.kind === 'split' ? target.pageId : firstPage?.id;
+      const opening = mainOpeningPageId({
+        key: identity.key,
+        tabs: initial,
+        firstPageId: firstPage?.id,
+        hasPage: (id) => userPage(id) !== undefined,
+        currentPageId: ports.page.getState().activePageId,
+      });
       if (opening) ports.page.getState().setActivePageId(opening);
       if (firstPage && opening === firstPage.id && target.pageId !== opening)
         controller.open(

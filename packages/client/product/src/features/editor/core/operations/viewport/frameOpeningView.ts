@@ -65,3 +65,17 @@ export function frameOpeningView(
   };
   return stop;
 }
+
+/**
+ * Move the canvas, animated, to {@link openingViewport} of the page it shows:
+ * the first content on a page is framed as opening that page would frame it.
+ * Nothing moves before the canvas is measured.
+ */
+export function revealOpeningView(
+  ports: Pick<CanvasViewStatePorts, 'viewport' | 'viewportSize'>,
+  graph: SceneGraphLike,
+): void {
+  const visible = getCanvasVisibleRect(ports.viewportSize);
+  if (visible.width === 0 || visible.height === 0) return;
+  ports.viewport.getState().animateTo(openingViewport(graph, visible));
+}

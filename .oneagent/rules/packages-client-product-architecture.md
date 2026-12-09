@@ -266,7 +266,8 @@ Insert lands it (`core/operations/placeCapturedLayers`) but without touching
 anyone's view: no camera move, no selection, and a page the canvas does not
 show receives the content hidden until it is shown. Only the user's own Insert
 (`insertCapturedLayers`) selects what landed, and it frames it only when the
-page held nothing else (`operations/viewport/revealIntoEmptyPage`); on a page
+page held nothing else (`operations/viewport/revealIntoEmptyPage`), as opening that page would
+frame it (`revealOpeningView`); on a page
 with content the camera stays where the user left it. An agent's live write
 that puts the first content on the empty page the canvas shows is framed by
 the same rule (`core/workspace/revealAgentFirstContent`), once. It
@@ -648,8 +649,9 @@ Main remembers a camera per page: leaving a page keeps where it was, and
 showing it again goes back there (`core/workspace/mainPageCameras`), across
 reloads through the editor space's saved state. A file always opens on its
 first page, through the camera this device last showed it with; which page
-was shown last is not carried over (`core/workspace/mainOpening`, which the
-tab strip follows too). A Space opens on the page it shows beside, and behind
+was shown last is not carried over (`mainOpeningPageId` in
+`core/workspace/mainOpening`, which the canvas, the tab strip and the loading
+picture all open by). A Space opens on the page it shows beside, and behind
 a browser tab Main keeps its page. A page this device has never
 shown — and a pane with no saved camera — opens framed on its content at no
 more than 100%, or with the origin in the middle on an empty page
@@ -669,7 +671,10 @@ stops changing, never while a preview is drawn over the file
 (`core/workspace/showsLocalPreview`; geometry the canvas derives privately to
 draw the file, as it does for an agent's content, is not a preview), together
 with its page and the canvas's box in the window. Only the page the file opens
-on is kept, since no other picture would be shown. The picture keeps no camera
+on is kept, since no other picture would be shown, and it records whether that
+was the file's first page: opening shows the picture before the document can
+name its first page, so a picture not kept as the first page (one an older
+build kept of the page shown last) is not shown. The picture keeps no camera
 of its own: it is shown through the camera Main will open that page with
 (`resolveMainOpening` over the editor space's saved view, the same rule the
 canvas opens by), and not at all when there is none or a Space opens on

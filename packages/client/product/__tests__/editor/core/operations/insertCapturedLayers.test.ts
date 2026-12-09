@@ -100,7 +100,7 @@ describe('insertCapturedLayers', () => {
     expect(graph.getNode(roots[0]!)).toBeUndefined();
   });
 
-  it('frames the page on an empty page, centred on its origin', async () => {
+  it('frames the page on an empty page as opening it would, centred on its origin', async () => {
     const { session, graph } = await openCanvasSession();
     const animateTo = measuredCanvas(session);
 
@@ -114,6 +114,7 @@ describe('insertCapturedLayers', () => {
       fitBoundsToViewport(
         { x: -60, y: -20, width: 120, height: 40 },
         { width: 1000, height: 800 },
+        { maxScale: 1 },
       ),
     );
   });

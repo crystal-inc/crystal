@@ -97,7 +97,7 @@ describe('WorkspaceVisitRecorder', () => {
     expect(persisted).toEqual([]);
   });
 
-  it('brings a file list no screen shows up to date with the visit', async () => {
+  it('brings a Recent list no screen shows up to date with the visit, and no other list', async () => {
     // The dashboard is not mounted while a file is open: its Recent list must
     // already hold the new order when it comes back, not reorder in front of
     // the user.
@@ -118,6 +118,13 @@ describe('WorkspaceVisitRecorder', () => {
       defaultOptions: { queries: { staleTime: Infinity } },
     });
     await client.fetchQuery({ queryKey, queryFn: listWorkspaces });
+    // A visit changes no other list: it is not fetched again.
+    const draftsKey = workspaceCatalogQueryKeys.collection({
+      kind: 'drafts',
+      userId,
+    });
+    const listDrafts = vi.fn(async () => []);
+    await client.fetchQuery({ queryKey: draftsKey, queryFn: listDrafts });
     renderRecorder(recordVisit, 'opened-now', {
       client,
       catalog: { listWorkspaces } as Partial<WorkspaceCatalog>,
@@ -129,6 +136,7 @@ describe('WorkspaceVisitRecorder', () => {
           ?.map((workspace) => workspace.id),
       ).toEqual(['opened-now', 'older']),
     );
+    expect(listDrafts).toHaveBeenCalledTimes(1);
   });
 
   it('swallows a failed visit', async () => {

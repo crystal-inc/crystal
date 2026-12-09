@@ -9,7 +9,7 @@ import { useWorkspaceCatalogResourceCache } from '../queries/useWorkspaceCatalog
 
 /**
  * Records one visit to the workspace that is open, for as long as it is open,
- * and brings every file list up to date with it at once.
+ * and brings every Recent list up to date with it at once.
  *
  * It is rendered under `RequireWorkspaceCatalog` rather than reading an
  * optional catalog itself, so the catalog arriving is what mounts it. On a cold
@@ -44,10 +44,10 @@ function RecordVisit({ workspaceId }: { workspaceId: string }) {
       .recordVisit(workspaceId as WorkspaceId, identity.userId, Date.now(), {
         signal: controller.signal,
       })
-      // The file lists reorder now, while the file is open, rather than in
-      // front of the user when they go back to one.
+      // Recent reorders now, while the file is open, rather than in front
+      // of the user when they go back to it.
       .then(() => {
-        if (!controller.signal.aborted) return cache.refreshCollections();
+        if (!controller.signal.aborted) return cache.refreshRecent();
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;

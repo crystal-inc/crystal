@@ -57,16 +57,20 @@ export function createPageCanvasSession(
   const viewport = createViewportStore(selection);
   const viewportSize = createCanvasViewportSizeStore();
   let releaseOpeningView = () => {};
-  const restoresCamera =
-    initial?.workspaceId === document.id &&
-    initial.pageId === page.id &&
-    Number.isFinite(initial.camera.x) &&
-    Number.isFinite(initial.camera.y) &&
-    Number.isFinite(initial.camera.scale) &&
-    initial.camera.scale > 0;
-  if (initial?.workspaceId === document.id && initial.pageId === page.id)
-    selection.getState().restoreSelection(initial.selection);
-  if (restoresCamera) viewport.getState().setViewport(initial.camera);
+  const restoring =
+    initial?.workspaceId === document.id && initial.pageId === page.id
+      ? initial
+      : undefined;
+  if (restoring) selection.getState().restoreSelection(restoring.selection);
+  const camera = restoring?.camera;
+  if (
+    camera &&
+    Number.isFinite(camera.x) &&
+    Number.isFinite(camera.y) &&
+    Number.isFinite(camera.scale) &&
+    camera.scale > 0
+  )
+    viewport.getState().setViewport(camera);
   // A page this view never showed opens as Main opens one.
   else
     releaseOpeningView = frameOpeningView(

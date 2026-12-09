@@ -26,13 +26,16 @@ export function useWorkspaceCatalogResourceCache() {
           workspaceCatalogQueryKeys.resource(key, nativeScope),
         ),
       /**
-       * Fetch every file list again now, including lists no screen shows.
+       * Fetch every Recent list again now, including lists no screen shows.
        * Invalidating only marks an unseen list stale, so the screen that
        * shows it next would draw the old order first and then reorder it.
        */
-      refreshCollections: () =>
+      refreshRecent: () =>
         client.refetchQueries({
           queryKey: workspaceCatalogQueryKeys.collections(),
+          // ['workspace-catalog', 'collections', scope?, 'recent', …]
+          predicate: ({ queryKey: [, , kind, scopedKind] }) =>
+            kind === 'recent' || scopedKind === 'recent',
           type: 'all',
         }),
       invalidateCurrentTeam: (userId: UserId, scope?: string) =>

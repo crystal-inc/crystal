@@ -89,6 +89,8 @@ import {
 import { SCENE_MIRROR_MAX_BYTES } from '@/features/editor/core/render-mirror/sceneMirrorLimits';
 import { getWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
 import { workspaceViewIdentity } from './workspaceViewIdentity';
+import { mainOpeningPageId } from './mainOpening';
+import { useOptionalEditorTabsOwner } from '../hooks/useEditorTabs';
 import { showsLocalPreview } from './showsLocalPreview';
 import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
 
@@ -133,6 +135,7 @@ export function useCanvasEngine(
 ): void {
   const editorSpace = useEditorSpace();
   const layoutOwner = editorSpace?.layoutOwner;
+  const tabOwner = useOptionalEditorTabsOwner();
   useMountEffect(() => {
     const signal = session?.signal ?? workspaceSignal;
     const state = session?.binding.state ?? mainCanvasViewState;
@@ -397,7 +400,18 @@ export function useCanvasEngine(
         workspaceId: document.id,
         reference: getWorkspaceDocumentRef(document),
         pageId: () => provider.getActivePageId() ?? null,
-        openingPageId: () => document.getUserPages()[0]?.id ?? null,
+        openingPageId: () =>
+          mainOpeningPageId({
+            key: workspaceViewIdentity(
+              document.id,
+              getWorkspaceDocumentRef(document),
+            ).key,
+            tabs: tabOwner?.controller.getSnapshot(),
+            firstPageId: document.getUserPages()[0]?.id,
+            hasPage: (id) => Boolean(document.getPage(id)),
+            currentPageId: provider.getActivePageId() ?? null,
+          }),
+        firstPageId: () => document.getUserPages()[0]?.id,
         frame: () => {
           const box = canvas.getBoundingClientRect();
           return box.width > 0 && box.height > 0

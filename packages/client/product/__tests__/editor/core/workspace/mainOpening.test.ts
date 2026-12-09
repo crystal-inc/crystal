@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  mainOpeningCamera,
   resolveMainOpening,
+  type MainOpening,
 } from '@/features/editor/core/workspace/mainOpening';
 import type { EditorTabsSnapshot } from '@/features/editor/core/editor-tabs/editorTabs';
 
@@ -36,23 +36,27 @@ const open = (input: Partial<Parameters<typeof resolveMainOpening>[0]> = {}) =>
     ...input,
   });
 
+/** The camera Main opens its page through, if this device kept one. */
+const openingCamera = (opening: MainOpening) =>
+  opening.pageId === undefined ? undefined : opening.cameras[opening.pageId];
+
 describe('resolveMainOpening', () => {
   it('opens the first page through its own camera, whichever page was shown last', () => {
     for (const opening of [open(), open({ tabs: tabs(page('p2')) })]) {
       expect(opening.pageId).toBe('p1');
       expect(opening.restoring).toBeUndefined();
-      expect(mainOpeningCamera(opening)).toEqual(saved.pageCameras.p1);
+      expect(openingCamera(opening)).toEqual(saved.pageCameras.p1);
     }
   });
 
   it('restores the saved view when it was of the first page', () => {
     const opening = open({ firstPageId: 'p2' });
     expect(opening.restoring?.pageId).toBe('p2');
-    expect(mainOpeningCamera(opening)).toEqual(saved.camera);
+    expect(openingCamera(opening)).toEqual(saved.camera);
   });
 
   it('has no camera for a first page this device never showed', () => {
-    expect(mainOpeningCamera(open({ firstPageId: 'p3' }))).toBeUndefined();
+    expect(openingCamera(open({ firstPageId: 'p3' }))).toBeUndefined();
   });
 
   it('keeps a Space on the page it shows beside', () => {
@@ -76,8 +80,8 @@ describe('resolveMainOpening', () => {
 
   it('reads the legacy key, and nothing saved for another file', () => {
     expect(
-      mainOpeningCamera(open({ key: 'ref', legacyKey: 'w' })),
+      openingCamera(open({ key: 'ref', legacyKey: 'w' })),
     ).toEqual(saved.pageCameras.p1);
-    expect(mainOpeningCamera(open({ workspaceId: 'x' }))).toBeUndefined();
+    expect(openingCamera(open({ workspaceId: 'x' }))).toBeUndefined();
   });
 });

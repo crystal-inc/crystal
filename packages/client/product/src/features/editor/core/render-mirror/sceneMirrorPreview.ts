@@ -24,12 +24,16 @@ const PICTURE_BLUR_PX = 10;
 const STORE_WAIT_MS = 2000;
 
 /**
- * Where the canvas will open the file (`resolveMainOpening`). The picture is
- * kept only of the page a file opens on, so it is shown on that page — or on
- * `pageId`, when the opening names another one (a Space) — through the
- * camera this device last showed that page with, and not at all without one.
+ * Where the canvas will open the file (`resolveMainOpening`), read before the
+ * document has loaded. The picture is shown only of that page, through the
+ * camera this device last showed it with, and not at all without one.
  */
 export interface SceneMirrorOpening {
+  /**
+   * The page the opening names (a Space's), or `undefined` for the file's
+   * first page, which only the document can name: a picture then stands for
+   * it only when it was kept as the first page.
+   */
   readonly pageId: string | undefined;
   readonly cameras: Readonly<Record<string, ViewportState>>;
 }
@@ -147,11 +151,11 @@ async function load(preview: Preview): Promise<void> {
     const stored = store ? await store.read(preview.workspaceId) : null;
     if (preview.disposed || stored === null) return;
     const camera = opening.cameras[stored.pageId];
-    if (
-      (opening.pageId !== undefined && stored.pageId !== opening.pageId) ||
-      !camera
-    )
-      return;
+    const onOpeningPage =
+      opening.pageId === undefined
+        ? stored.firstPage === true
+        : stored.pageId === opening.pageId;
+    if (!onOpeningPage || !camera) return;
     let viewer: SceneMirrorViewer;
     try {
       // Sized to its frame before the viewer reads its backing size from it.

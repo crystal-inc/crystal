@@ -21,10 +21,12 @@ export function persistSceneMirror(input: {
   readonly reference?: WorkspaceRef;
   readonly pageId: () => string | null;
   /**
-   * The page a file opens on (`resolveMainOpening`): the only page whose
+   * The page a file opens on (`mainOpeningPageId`): the only page whose
    * picture is kept, since it is the only one opening can show.
    */
-  readonly openingPageId: () => string | null;
+  readonly openingPageId: () => string | undefined;
+  /** The file's first page, recorded with the picture (`firstPage`). */
+  readonly firstPageId: () => string | undefined;
   /** The canvas's box in the window; `null` while it is not laid out. */
   readonly frame: () => SceneMirrorFrame | null;
   readonly isSettled: () => boolean;
@@ -50,6 +52,7 @@ export function persistSceneMirror(input: {
     void input.store.write({
       workspaceId: key,
       pageId,
+      firstPage: pageId === input.firstPageId(),
       savedAt: (input.now ?? Date.now)(),
       recording,
       frame,

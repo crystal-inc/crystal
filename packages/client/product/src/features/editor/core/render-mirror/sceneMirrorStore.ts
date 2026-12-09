@@ -12,7 +12,18 @@ import type { SceneMirrorRecording } from '@repo/renderer/render-core/mirror';
 export interface StoredSceneMirror {
   readonly workspaceId: string;
   readonly pageId: string;
+  /**
+   * Whether `pageId` was the file's first page when the picture was kept.
+   * Opening shows a picture before the document says which page is first,
+   * so this is how it knows; rows written before files opened on their
+   * first page lack it, and are not shown.
+   */
+  readonly firstPage?: boolean;
   readonly savedAt: number;
+  /**
+   * The scene as the canvas drew it. Its own camera is the one it was
+   * recorded through; opening shows it through Main's saved camera instead.
+   */
   readonly recording: SceneMirrorRecording;
   /**
    * Where, in the window, the canvas the recording's camera looked through

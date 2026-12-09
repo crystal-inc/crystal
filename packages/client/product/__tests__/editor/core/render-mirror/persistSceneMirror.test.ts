@@ -88,6 +88,7 @@ describe('persistSceneMirror', () => {
         reference,
         pageId: () => 'page',
         openingPageId: () => 'page',
+        firstPageId: () => 'p1',
         frame: () => ({ x: 0, y: 0, width: 800, height: 600 }),
         isSettled: () => true,
       });
@@ -110,6 +111,7 @@ describe('persistSceneMirror', () => {
       frame: () => ({ x: 0, y: 0, width: 800, height: 600 }),
       pageId: () => 'p1',
       openingPageId: () => 'p1',
+      firstPageId: () => 'p1',
       isSettled: () => settled,
       now: () => 42,
       delayMs: 1000,
@@ -128,6 +130,7 @@ describe('persistSceneMirror', () => {
       {
         workspaceId: 'w1',
         pageId: 'p1',
+        firstPage: true,
         savedAt: 42,
         recording: recording(2),
         frame: { x: 0, y: 0, width: 800, height: 600 },
@@ -145,6 +148,7 @@ describe('persistSceneMirror', () => {
       frame: () => ({ x: 0, y: 0, width: 800, height: 600 }),
       pageId: () => 'p1',
       openingPageId: () => 'p1',
+      firstPageId: () => 'p1',
       isSettled: () => true,
       delayMs: 1000,
     });
@@ -158,6 +162,7 @@ describe('persistSceneMirror', () => {
       frame: () => ({ x: 0, y: 0, width: 800, height: 600 }),
       pageId: () => 'p1',
       openingPageId: () => 'p1',
+      firstPageId: () => 'p1',
       isSettled: () => true,
       now: () => 7,
       delayMs: 1000,
@@ -178,6 +183,7 @@ describe('persistSceneMirror', () => {
       frame: () => frame,
       pageId: () => 'p1',
       openingPageId: () => 'p1',
+      firstPageId: () => 'p1',
       isSettled: () => true,
       delayMs: 1000,
     });
@@ -201,6 +207,7 @@ describe('persistSceneMirror', () => {
       frame: () => ({ x: 0, y: 0, width: 800, height: 600 }),
       pageId: () => shown,
       openingPageId: () => 'p1',
+      firstPageId: () => 'p1',
       isSettled: () => true,
       delayMs: 1000,
     });
