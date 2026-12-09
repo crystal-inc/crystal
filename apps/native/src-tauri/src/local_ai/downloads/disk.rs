@@ -121,7 +121,7 @@ pub fn file_digest(path: &Path) -> Result<String, String> {
         }
         digest.update(&bytes[..count]);
     }
-    Ok(format!("{:x}", digest.finalize()))
+    Ok(hex::encode(digest.finalize()))
 }
 
 /// A staging directory beside its destination, removed unless it was renamed into place.

@@ -161,7 +161,7 @@ pub fn tree_digest(root: &Path) -> Result<(String, u64), String> {
             file_digest(&path)?
         ));
     }
-    Ok((format!("{:x}", digest.finalize()), bytes))
+    Ok((hex::encode(digest.finalize()), bytes))
 }
 
 /// The tree is exactly the pinned one, and its `node` carries the expected signature.
@@ -219,13 +219,13 @@ pub(super) mod fixture {
         let mut digest = Sha256::new();
         for (path, bytes, executable) in &sorted {
             digest.update(format!(
-                "{path}\t{}\t{:x}\n",
+                "{path}\t{}\t{}\n",
                 if *executable { "x" } else { "-" },
-                Sha256::digest(bytes)
+                hex::encode(Sha256::digest(bytes))
             ));
         }
         let size = files.iter().map(|(_, bytes, _)| bytes.len() as u64).sum();
-        (archive, format!("{:x}", digest.finalize()), size)
+        (archive, hex::encode(digest.finalize()), size)
     }
 
     pub const NODE: &[u8] = b"#!/bin/sh\nexit 0\n";

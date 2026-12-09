@@ -38,7 +38,7 @@ fn runtime_for(
     runtime.artifact = catalog::Artifact {
         architecture: catalog::architecture().into(),
         url,
-        download_sha256: format!("{:x}", Sha256::digest(archive)),
+        download_sha256: hex::encode(Sha256::digest(archive)),
         download_bytes: archive.len() as u64,
         tree_sha256: tree,
         installed_bytes: installed,

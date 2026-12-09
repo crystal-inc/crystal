@@ -31,6 +31,7 @@ imagesize = "0.14.0"
 krilla = { path = "vendor/krilla" }
 
 [build-dependencies]
+hex = "0.4.3"
 sha2 = "=0.10.9"
 
 [features]
@@ -105,6 +106,7 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = ["objc
 # used by render/geometry.rs to cross-verify our squircle (corner smoothing)
 # path against an independent implementation. Never a runtime dependency.
 [dev-dependencies]
+hex = "0.4.3"
 sha2 = "=0.10.9"
 figma_squircle = "0.1.0"
 # TEST-ONLY: property-based / fuzz-style testing (mirrors fast-check on the TS
