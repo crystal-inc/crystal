@@ -14,7 +14,6 @@ const recording = (byte: number): SceneMirrorRecording => ({
   fonts: [],
   assets: [],
   background: null,
-  viewport: null,
   byteLength: 1,
 });
 
@@ -87,6 +86,7 @@ describe('persistSceneMirror', () => {
         workspaceId: 'same-id',
         reference,
         pageId: () => 'page',
+        openingPage: () => ({ id: 'page', first: false }),
         frame: () => ({ x: 0, y: 0, width: 800, height: 600 }),
         isSettled: () => true,
       });
@@ -108,6 +108,7 @@ describe('persistSceneMirror', () => {
       workspaceId: 'w1',
       frame: () => ({ x: 0, y: 0, width: 800, height: 600 }),
       pageId: () => 'p1',
+      openingPage: () => ({ id: 'p1', first: true }),
       isSettled: () => settled,
       now: () => 42,
       delayMs: 1000,
@@ -126,6 +127,7 @@ describe('persistSceneMirror', () => {
       {
         workspaceId: 'w1',
         pageId: 'p1',
+        firstPage: true,
         savedAt: 42,
         recording: recording(2),
         frame: { x: 0, y: 0, width: 800, height: 600 },
@@ -142,6 +144,7 @@ describe('persistSceneMirror', () => {
       workspaceId: 'w1',
       frame: () => ({ x: 0, y: 0, width: 800, height: 600 }),
       pageId: () => 'p1',
+      openingPage: () => ({ id: 'p1', first: true }),
       isSettled: () => true,
       delayMs: 1000,
     });
@@ -154,6 +157,7 @@ describe('persistSceneMirror', () => {
       workspaceId: 'w1',
       frame: () => ({ x: 0, y: 0, width: 800, height: 600 }),
       pageId: () => 'p1',
+      openingPage: () => ({ id: 'p1', first: true }),
       isSettled: () => true,
       now: () => 7,
       delayMs: 1000,
@@ -173,6 +177,7 @@ describe('persistSceneMirror', () => {
       workspaceId: 'w1',
       frame: () => frame,
       pageId: () => 'p1',
+      openingPage: () => ({ id: 'p1', first: true }),
       isSettled: () => true,
       delayMs: 1000,
     });
@@ -184,5 +189,28 @@ describe('persistSceneMirror', () => {
     vi.advanceTimersByTime(1000);
     expect(written.map((mirror) => mirror.frame)).toEqual([frame]);
     stop();
+  });
+
+  it('keeps only a picture of the page the file opens on', () => {
+    const { recorder, store, written, change } = fixture();
+    let shown = 'p2';
+    const stop = persistSceneMirror({
+      recorder,
+      store,
+      workspaceId: 'w1',
+      frame: () => ({ x: 0, y: 0, width: 800, height: 600 }),
+      pageId: () => shown,
+      openingPage: () => ({ id: 'p1', first: true }),
+      isSettled: () => true,
+      delayMs: 1000,
+    });
+    // Another page's picture would never be shown, and would replace one that can.
+    change(recording(6));
+    vi.advanceTimersByTime(1000);
+    expect(written).toEqual([]);
+    shown = 'p1';
+    change(recording(7));
+    stop();
+    expect(written.map((mirror) => mirror.pageId)).toEqual(['p1']);
   });
 });

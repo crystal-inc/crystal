@@ -77,10 +77,6 @@ export function EditorLoadingSurface({
   readonly workspaceId?: string;
   readonly reference?: WorkspaceRef;
 }) {
-  const openingKey =
-    workspaceId === undefined
-      ? undefined
-      : workspaceViewIdentity(workspaceId, reference).key;
   const chrome = useWorkspaceSwitchChrome();
   const mountTools = useMountChromeSnapshot(chrome?.tools?.row);
   return (
@@ -95,7 +91,7 @@ export function EditorLoadingSurface({
         aria-busy='true'
         className='bg-app-shell'
       >
-        <LoadingCanvas workspaceId={openingKey} />
+        <LoadingCanvas workspaceId={workspaceId} reference={reference} />
         {chrome?.tools ? (
           <div
             ref={mountTools}
@@ -134,7 +130,17 @@ export function EditorLoadingSurface({
  * The canvas layer under the shell: the panes' tray and, in the one pane, the
  * canvas placeholder — where the editor's canvases will be.
  */
-function LoadingCanvas({ workspaceId }: { readonly workspaceId?: string }) {
+function LoadingCanvas({
+  workspaceId,
+  reference,
+}: {
+  readonly workspaceId?: string;
+  readonly reference?: WorkspaceRef;
+}) {
+  const openingKey =
+    workspaceId === undefined
+      ? undefined
+      : workspaceViewIdentity(workspaceId, reference).key;
   return (
     <div
       aria-hidden='true'
@@ -156,8 +162,8 @@ function LoadingCanvas({ workspaceId }: { readonly workspaceId?: string }) {
           boxShadow: 'var(--app-split-pane-shadow)',
         }}
       >
-        <EditorCanvasPlaceholder workspaceId={workspaceId}>
-          <SceneMirrorPreview workspaceId={workspaceId} />
+        <EditorCanvasPlaceholder workspaceId={openingKey}>
+          <SceneMirrorPreview workspaceId={workspaceId} reference={reference} />
         </EditorCanvasPlaceholder>
       </div>
     </div>

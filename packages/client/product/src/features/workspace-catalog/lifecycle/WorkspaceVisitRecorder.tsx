@@ -5,9 +5,11 @@ import {
   catalogHoldsDocument,
   useWorkspaceCatalog,
 } from '../context/WorkspaceCatalogContext';
+import { useWorkspaceCatalogResourceCache } from '../queries/useWorkspaceCatalogResourceCache';
 
 /**
- * Records one visit to the workspace that is open, for as long as it is open.
+ * Records one visit to the workspace that is open, for as long as it is open,
+ * and brings every Recent list up to date with it at once.
  *
  * It is rendered under `RequireWorkspaceCatalog` rather than reading an
  * optional catalog itself, so the catalog arriving is what mounts it. On a cold
@@ -33,6 +35,7 @@ export function WorkspaceVisitRecorder({
 }
 function RecordVisit({ workspaceId }: { workspaceId: string }) {
   const { catalog, identity } = useWorkspaceCatalog();
+  const cache = useWorkspaceCatalogResourceCache();
 
   useMountEffect(() => {
     const controller = new AbortController();
@@ -40,6 +43,11 @@ function RecordVisit({ workspaceId }: { workspaceId: string }) {
     void catalog
       .recordVisit(workspaceId as WorkspaceId, identity.userId, Date.now(), {
         signal: controller.signal,
+      })
+      // Recent reorders now, while the file is open, rather than in front
+      // of the user when they go back to it.
+      .then(() => {
+        if (!controller.signal.aborted) return cache.refreshRecent();
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;

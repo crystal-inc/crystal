@@ -132,7 +132,6 @@ describe('scene mirror', () => {
     expect(engineHost.render(0, 16)).toBe(0);
 
     const recording = recorder.snapshot();
-    expect(recording?.viewport).toEqual({ x: -40, y: 25, scale: 0.5 });
     const target = fakeHost();
     expect(await replaySceneMirror(target.host, recording!)).toBe(0);
     expect(target.calls).toEqual([

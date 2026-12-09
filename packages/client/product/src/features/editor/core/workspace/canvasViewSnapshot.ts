@@ -14,6 +14,12 @@ export interface CanvasViewSnapshot {
   readonly pageId: string;
   readonly camera: ViewportState;
   readonly selection: SceneSelectionSnapshot;
+  /**
+   * Main's camera on each other page it showed, so going back to a page
+   * returns to where it was. Absent in snapshots saved before pages had their
+   * own camera, and ignored by clients older than it.
+   */
+  readonly pageCameras?: Readonly<Record<string, ViewportState>>;
 }
 export function captureCanvasViewSnapshot(
   session: CanvasSession,
@@ -29,14 +35,21 @@ export function captureCanvasViewSnapshot(
   };
 }
 
+const cameraSchema = z.object({
+  x: z.number().finite(),
+  y: z.number().finite(),
+  scale: z.number().finite().positive(),
+});
+
 const snapshotSchema = z.object({
   workspaceId: z.string().min(1),
   pageId: z.string().min(1),
-  camera: z.object({
-    x: z.number().finite(),
-    y: z.number().finite(),
-    scale: z.number().finite().positive(),
-  }),
+  camera: cameraSchema,
+  // One bad entry drops the page cameras, never the snapshot.
+  pageCameras: z
+    .record(z.string().min(1), cameraSchema)
+    .optional()
+    .catch(undefined),
   selection: z.object({
     targets: z.array(
       z.discriminatedUnion('kind', [
@@ -69,8 +82,10 @@ export function decodeCanvasViewSnapshot(
       ? target
       : { ...target, layerPath: target.layerPath.map(componentLayerId) },
   );
+  const { pageCameras, ...snapshot } = parsed.data;
   return {
-    ...parsed.data,
+    ...snapshot,
+    ...(pageCameras ? { pageCameras } : {}),
     selection: captureSceneSelection(createSceneSelection(targets)),
   };
 }

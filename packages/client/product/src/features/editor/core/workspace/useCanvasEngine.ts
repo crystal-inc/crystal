@@ -89,6 +89,9 @@ import {
 import { SCENE_MIRROR_MAX_BYTES } from '@/features/editor/core/render-mirror/sceneMirrorLimits';
 import { getWorkspaceDocumentRef } from '@/features/workspace-runtime/workspaceDocumentReferences';
 import { workspaceViewIdentity } from './workspaceViewIdentity';
+import { mainOpeningPageId } from './mainOpening';
+import { useOptionalEditorTabsOwner } from '../hooks/useEditorTabs';
+import { showsLocalPreview } from './showsLocalPreview';
 import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
 
 /**
@@ -132,6 +135,7 @@ export function useCanvasEngine(
 ): void {
   const editorSpace = useEditorSpace();
   const layoutOwner = editorSpace?.layoutOwner;
+  const tabOwner = useOptionalEditorTabsOwner();
   useMountEffect(() => {
     const signal = session?.signal ?? workspaceSignal;
     const state = session?.binding.state ?? mainCanvasViewState;
@@ -396,6 +400,19 @@ export function useCanvasEngine(
         workspaceId: document.id,
         reference: getWorkspaceDocumentRef(document),
         pageId: () => provider.getActivePageId() ?? null,
+        openingPage: () => {
+          const pages = document.getUserPages();
+          const id = mainOpeningPageId({
+            key: workspaceViewIdentity(
+              document.id,
+              getWorkspaceDocumentRef(document),
+            ).key,
+            tabs: tabOwner?.controller.getSnapshot(),
+            firstPageId: pages[0]?.id,
+            hasPage: (pageId) => pages.some((page) => page.id === pageId),
+          });
+          return id === undefined ? undefined : { id, first: id === pages[0]?.id };
+        },
         frame: () => {
           const box = canvas.getBoundingClientRect();
           return box.width > 0 && box.height > 0
@@ -403,8 +420,7 @@ export function useCanvasEngine(
             : null;
         },
         isSettled: () =>
-          engine?.getLocalScene()?.isEmpty() !== false &&
-          presence.getLocalPresence() === null,
+          !showsLocalPreview(engine?.getLocalScene(), presence),
       });
       return recorder.host;
     }

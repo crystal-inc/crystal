@@ -15,7 +15,7 @@ import { abortableWriteSlices } from '@/shared/mainThreadWriteSlices';
 import { observeImportWarnings } from '@/features/product-analytics/core/observeImportWarnings';
 import type { CaptureResult } from '@repo/api-contracts';
 import type { PageHostLookup } from '@/platform';
-import { placeRightOfContent } from '@/features/editor/core/operations/placement/placeRightOfContent';
+import { placeRightOfContent } from '@repo/engine/geometry';
 import {
   startImportJob,
   type FillAttempt,
