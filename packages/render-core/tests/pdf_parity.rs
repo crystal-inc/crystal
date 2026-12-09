@@ -25,13 +25,14 @@
 //! wasm32-unknown-emscripten`) therefore never sees it. Verified in the task's
 //! Cargo.toml note.
 
+#[path = "support/pdf_oracle.rs"]
+mod pdf_oracle;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use hayro::hayro_interpret::hayro_syntax::Pdf;
-use hayro::hayro_interpret::InterpreterSettings;
-use hayro::vello_cpu::color::{AlphaColor, Srgb};
-use hayro::{render, RenderCache, RenderSettings};
+use hayro::vello_cpu::color::palette::css::WHITE;
 
 use skia_safe::{
     surfaces, AlphaType, Color, ColorType, Data, EncodedImageFormat, Image, ImageInfo, Matrix,
@@ -378,16 +379,7 @@ fn pdf_raster_fx(
     let pdf = Pdf::new(Arc::new(bytes.clone())).expect("hayro parses the emitted PDF");
     let pages = pdf.pages();
     assert_eq!(pages.len(), 1, "the emitter always writes a single page");
-    let cache = RenderCache::new();
-    let isettings = InterpreterSettings::default();
-    let rsettings = RenderSettings {
-        x_scale: scale,
-        y_scale: scale,
-        width: None,
-        height: None,
-        bg_color: AlphaColor::<Srgb>::new([1.0, 1.0, 1.0, 1.0]),
-    };
-    let pixmap = render(&pages[0], &cache, &isettings, &rsettings);
+    let pixmap = pdf_oracle::rasterize_page(&pages[0], scale, WHITE);
     let (pw, ph) = (pixmap.width() as u32, pixmap.height() as u32);
     let png = pixmap.into_png().expect("hayro pixmap → png");
     (png, pw, ph, report)
@@ -667,19 +659,7 @@ fn slice_region_pdf_matches_full_scene_raster_with_exact_crop_and_order() {
     let pdf = Pdf::new(Arc::new(bytes)).expect("parse Slice PDF");
     let pages = pdf.pages();
     assert_eq!(pages.len(), 1);
-    let cache = RenderCache::new();
-    let rendered = render(
-        &pages[0],
-        &cache,
-        &InterpreterSettings::default(),
-        &RenderSettings {
-            x_scale: 3.0,
-            y_scale: 3.0,
-            width: None,
-            height: None,
-            bg_color: AlphaColor::<Srgb>::new([1.0, 1.0, 1.0, 1.0]),
-        },
-    );
+    let rendered = pdf_oracle::rasterize_page(&pages[0], 3.0, WHITE);
     assert_eq!(
         (rendered.width(), rendered.height()),
         (300, 240),
@@ -740,19 +720,7 @@ fn slice_region_pdf_keeps_a_clipping_frames_own_centered_stroke() {
 
     let pdf = Pdf::new(Arc::new(bytes)).expect("parse clipping-frame Slice PDF");
     let pages = pdf.pages();
-    let cache = RenderCache::new();
-    let rendered = render(
-        &pages[0],
-        &cache,
-        &InterpreterSettings::default(),
-        &RenderSettings {
-            x_scale: 3.0,
-            y_scale: 3.0,
-            width: None,
-            height: None,
-            bg_color: AlphaColor::<Srgb>::new([1.0, 1.0, 1.0, 1.0]),
-        },
-    );
+    let rendered = pdf_oracle::rasterize_page(&pages[0], 3.0, WHITE);
     let pdf_png = rendered.into_png().expect("clipping-frame PDF png");
 
     let mut surface = surfaces::raster_n32_premul((240, 240)).expect("reference surface");
@@ -814,18 +782,7 @@ fn slice_region_pdf_keeps_overflowing_children_of_an_effect_island() {
 
     let pdf = Pdf::new(Arc::new(bytes)).expect("parse open effect-container Slice PDF");
     let pages = pdf.pages();
-    let rendered = render(
-        &pages[0],
-        &RenderCache::new(),
-        &InterpreterSettings::default(),
-        &RenderSettings {
-            x_scale: 3.0,
-            y_scale: 3.0,
-            width: None,
-            height: None,
-            bg_color: AlphaColor::<Srgb>::new([1.0, 1.0, 1.0, 1.0]),
-        },
-    );
+    let rendered = pdf_oracle::rasterize_page(&pages[0], 3.0, WHITE);
     let pdf_png = rendered.into_png().expect("open effect-container PDF png");
 
     let mut surface = surfaces::raster_n32_premul((300, 300)).expect("reference surface");
@@ -891,18 +848,7 @@ fn slice_region_pdf_keeps_overflowing_variant_descendants_in_an_instance_island(
 
     let pdf = Pdf::new(Arc::new(bytes)).expect("parse instance-variant Slice PDF");
     let pages = pdf.pages();
-    let rendered = render(
-        &pages[0],
-        &RenderCache::new(),
-        &InterpreterSettings::default(),
-        &RenderSettings {
-            x_scale: 3.0,
-            y_scale: 3.0,
-            width: None,
-            height: None,
-            bg_color: AlphaColor::<Srgb>::new([1.0, 1.0, 1.0, 1.0]),
-        },
-    );
+    let rendered = pdf_oracle::rasterize_page(&pages[0], 3.0, WHITE);
     let pdf_png = rendered.into_png().expect("instance-variant PDF png");
 
     let mut surface = surfaces::raster_n32_premul((360, 300)).expect("reference surface");
@@ -972,20 +918,9 @@ fn slice_region_pdf_applies_instance_and_normalized_child_opacity_once() {
     assert!(report.has(DegradationCode::InstanceRasterized));
 
     let pdf = Pdf::new(Arc::new(bytes)).expect("parse translucent instance Slice PDF");
-    let pdf_png = render(
-        &pdf.pages()[0],
-        &RenderCache::new(),
-        &InterpreterSettings::default(),
-        &RenderSettings {
-            x_scale: 3.0,
-            y_scale: 3.0,
-            width: None,
-            height: None,
-            bg_color: AlphaColor::<Srgb>::new([1.0, 1.0, 1.0, 1.0]),
-        },
-    )
-    .into_png()
-    .expect("translucent instance PDF png");
+    let pdf_png = pdf_oracle::rasterize_page(&pdf.pages()[0], 3.0, WHITE)
+        .into_png()
+        .expect("translucent instance PDF png");
 
     let mut surface = surfaces::raster_n32_premul((300, 300)).expect("reference surface");
     paint_export_roots(
@@ -1059,20 +994,9 @@ fn slice_region_pdf_composes_variant_root_and_physical_instance_opacity() {
     assert!(report.has(DegradationCode::InstanceRasterized));
 
     let pdf = Pdf::new(Arc::new(bytes)).expect("parse variant-root opacity Slice PDF");
-    let pdf_png = render(
-        &pdf.pages()[0],
-        &RenderCache::new(),
-        &InterpreterSettings::default(),
-        &RenderSettings {
-            x_scale: 3.0,
-            y_scale: 3.0,
-            width: None,
-            height: None,
-            bg_color: AlphaColor::<Srgb>::new([1.0, 1.0, 1.0, 1.0]),
-        },
-    )
-    .into_png()
-    .expect("variant-root opacity PDF png");
+    let pdf_png = pdf_oracle::rasterize_page(&pdf.pages()[0], 3.0, WHITE)
+        .into_png()
+        .expect("variant-root opacity PDF png");
 
     let mut surface = surfaces::raster_n32_premul((270, 120)).expect("reference surface");
     paint_export_roots(
@@ -1163,20 +1087,9 @@ fn slice_region_pdf_composes_active_variant_root_blend_against_document_backdrop
     assert!(report.has(DegradationCode::InstanceRasterized));
 
     let pdf = Pdf::new(Arc::new(bytes)).expect("parse active variant-root blend Slice PDF");
-    let pdf_png = render(
-        &pdf.pages()[0],
-        &RenderCache::new(),
-        &InterpreterSettings::default(),
-        &RenderSettings {
-            x_scale: 3.0,
-            y_scale: 3.0,
-            width: None,
-            height: None,
-            bg_color: AlphaColor::<Srgb>::new([1.0, 1.0, 1.0, 1.0]),
-        },
-    )
-    .into_png()
-    .expect("active variant-root blend PDF png");
+    let pdf_png = pdf_oracle::rasterize_page(&pdf.pages()[0], 3.0, WHITE)
+        .into_png()
+        .expect("active variant-root blend PDF png");
 
     let mut surface = surfaces::raster_n32_premul((450, 120)).expect("reference surface");
     paint_export_roots(
@@ -1280,20 +1193,9 @@ fn instance_island_projection_keeps_revealed_and_swapped_overflow() {
         )
         .expect("emit override-aware instance PDF");
         let pdf = Pdf::new(Arc::new(bytes)).expect("parse override-aware PDF");
-        render(
-            &pdf.pages()[0],
-            &RenderCache::new(),
-            &InterpreterSettings::default(),
-            &RenderSettings {
-                x_scale: 3.0,
-                y_scale: 3.0,
-                width: None,
-                height: None,
-                bg_color: AlphaColor::<Srgb>::new([1.0, 1.0, 1.0, 1.0]),
-            },
-        )
-        .into_png()
-        .expect("override-aware PDF png")
+        pdf_oracle::rasterize_page(&pdf.pages()[0], 3.0, WHITE)
+            .into_png()
+            .expect("override-aware PDF png")
     };
 
     let mut surface = surfaces::raster_n32_premul((390, 270)).expect("reference surface");
@@ -2232,20 +2134,9 @@ fn instance_island_projection_uses_override_text_extent() {
         )
         .expect("emit override-text PDF");
         let pdf = Pdf::new(Arc::new(bytes)).expect("parse override-text PDF");
-        render(
-            &pdf.pages()[0],
-            &RenderCache::new(),
-            &InterpreterSettings::default(),
-            &RenderSettings {
-                x_scale: 3.0,
-                y_scale: 3.0,
-                width: None,
-                height: None,
-                bg_color: AlphaColor::<Srgb>::new([1.0, 1.0, 1.0, 1.0]),
-            },
-        )
-        .into_png()
-        .expect("override-text PDF png")
+        pdf_oracle::rasterize_page(&pdf.pages()[0], 3.0, WHITE)
+            .into_png()
+            .expect("override-text PDF png")
     };
 
     let mut surface = surfaces::raster_n32_premul((330, 360)).expect("reference surface");
@@ -2327,16 +2218,7 @@ fn text_pdf_raster(
     let pdf = Pdf::new(Arc::new(bytes)).expect("hayro parses the embedded-font PDF");
     let pages = pdf.pages();
     assert_eq!(pages.len(), 1);
-    let cache = RenderCache::new();
-    let isettings = InterpreterSettings::default();
-    let rsettings = RenderSettings {
-        x_scale: scale,
-        y_scale: scale,
-        width: None,
-        height: None,
-        bg_color: AlphaColor::<Srgb>::new([1.0, 1.0, 1.0, 1.0]),
-    };
-    let pixmap = render(&pages[0], &cache, &isettings, &rsettings);
+    let pixmap = pdf_oracle::rasterize_page(&pages[0], scale, WHITE);
     let (pw, ph) = (pixmap.width() as u32, pixmap.height() as u32);
     (pixmap.into_png().expect("hayro pixmap → png"), pw, ph)
 }
