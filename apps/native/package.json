@@ -64,6 +64,7 @@
     "@babel/core": "^7.29.0",
     "@repo/eslint-config": "workspace:*",
     "@repo/platform-resolution": "workspace:*",
+    "@repo/third-party-licenses": "workspace:*",
     "@rolldown/plugin-babel": "^0.2.0",
     "@tailwindcss/vite": "catalog:tailwind-4",
     "@types/babel__core": "^7.20.5",

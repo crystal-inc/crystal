@@ -43,3 +43,13 @@ pnpm --filter web test:e2e
 ```
 
 `predev`, `prebuild`, `pretest`, and `precheck-types` ensure workspace links before resolving the graph.
+
+## Third-party notices
+
+A production build serves `/THIRD_PARTY_LICENSES.txt`: the third-party software
+the web app distributes, with each license text. Nothing in the app shows it.
+`prebuild` runs `pnpm --filter web prepare:third-party-licenses`
+(`scripts/thirdPartyLicenses.ts`), which generates it into the ignored
+`public/THIRD_PARTY_LICENSES.txt` through `@repo/third-party-licenses`, from the
+Rust crates render-core compiles for `wasm32-unknown-emscripten`, the web app's
+production npm packages, and the software every Crystal app bundles.
