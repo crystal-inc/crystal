@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { useNavigation } from '@/navigation/RouterProvider';
@@ -32,7 +32,9 @@ export function CommittedWorkspaceRecovery({
   const [message, setMessage] = useState<string | null>(null);
   const generation = useRef(0);
   const owner = useRef({ hosted, error });
-  owner.current = { hosted, error };
+  useLayoutEffect(() => {
+    owner.current = { hosted, error };
+  });
   const alive = useRef(true);
   useMountEffect(() => {
     alive.current = true;

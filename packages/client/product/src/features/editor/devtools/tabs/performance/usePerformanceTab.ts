@@ -370,9 +370,10 @@ export function usePerformanceTab(
   // the current canvas activation point prevents dashboard stalls (including
   // buffered observer delivery) from being attached to the first later canvas
   // frame.
-  const canvasActivatedAtRef = useRef<number | null>(
+  const [mountedAt] = useState(() =>
     backend === 'render-core' ? performance.now() : null,
   );
+  const canvasActivatedAtRef = useRef<number | null>(mountedAt);
   // LoAF entries not yet attributed to a sample. They are joined to the first
   // sample taken at or after the entry started, so an exported recording says
   // WHICH frame the browser reported as blocked rather than leaving a separate

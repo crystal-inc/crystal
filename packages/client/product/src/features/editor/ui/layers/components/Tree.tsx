@@ -37,7 +37,10 @@ interface LayersTreeProps {
   contentRef?: Ref<HTMLDivElement>;
 }
 
-export function LayersTree({ label = 'Layer tree', contentRef }: LayersTreeProps) {
+export function LayersTree({
+  label = 'Layer tree',
+  contentRef,
+}: LayersTreeProps) {
   const graph = useCanvasSceneStore((state) => state.graph);
   return graph ? (
     <LayersTreeContent label={label} contentRef={contentRef} graph={graph} />
@@ -101,6 +104,7 @@ function LayersTreeContent({
   // measure without the panel above having to hand one down.
   // Fixed-height slots keep their measurements by index. React rows below
   // keep their layer key when a row moves to a different slot.
+  // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Virtual keeps mutable state the compiler cannot memoize.
   const virtualizer = useVirtualizer({
     count: flatItems.length,
     getScrollElement: () => scrollRef.current,
