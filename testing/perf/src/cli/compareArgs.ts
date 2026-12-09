@@ -28,7 +28,11 @@ export const OPTIONS = {
     description:
       "Path to the harness's --json output ({ target, harnessVersion, results, timing? }). Required.",
   },
-  out: { type: 'string', valueHint: '<path>', description: 'Where to write the rendered markdown. Required.' },
+  out: {
+    type: 'string',
+    valueHint: '<path>',
+    description: 'Where to write the rendered markdown. Required.',
+  },
   'baselines-dir': {
     type: 'string',
     valueHint: '<path>',
@@ -54,7 +58,8 @@ export const OPTIONS = {
 } as const satisfies Record<string, CliOptionSpec>;
 
 export const USAGE = renderUsage({
-  command: 'pnpm --filter @repo/perf exec tsx cli/compare.ts --head <path> --out <path> [options]',
+  command:
+    'pnpm --filter @repo/perf exec tsx cli/compare.ts --head <path> --out <path> [options]',
   description:
     'Diffs a HEAD perf run against the nearest recorded baseline and writes the\n' +
     'rendered pull-request comment as markdown. Exits 0 once arguments are valid —\n' +
@@ -64,7 +69,11 @@ export const USAGE = renderUsage({
 });
 
 export function parseCompareArgs(argv: string[]): CompareCliArgs {
-  const { values } = runParseArgs({ args: argv, strict: true, options: OPTIONS });
+  const { values } = runParseArgs({
+    args: argv,
+    strict: true,
+    options: OPTIONS,
+  });
 
   const candidates = (values.candidates ?? '')
     .split(',')
@@ -75,7 +84,9 @@ export function parseCompareArgs(argv: string[]): CompareCliArgs {
   // which is the signal for a repository that has never recorded one. A caller
   // error must not be able to wear it.
   if (values['baselines-dir'] !== undefined && candidates.length === 0) {
-    throw new CliArgsError('--baselines-dir requires a non-empty --candidates <sha,sha,…>');
+    throw new CliArgsError(
+      '--baselines-dir requires a non-empty --candidates <sha,sha,…>',
+    );
   }
 
   return {

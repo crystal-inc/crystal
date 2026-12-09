@@ -115,7 +115,11 @@ it('measures locally when the off-thread worker fails', async () => {
     const result = await handleLocalAgentEditorRequest(
       GEOMETRY,
       new AbortController().signal,
-      { ...deps(() => doc), canvas: () => undefined, measureAgentGeometry: host },
+      {
+        ...deps(() => doc),
+        canvas: () => undefined,
+        measureAgentGeometry: host,
+      },
     );
     expect(host).toHaveBeenCalledOnce();
     expect(result).toMatchObject({
@@ -162,13 +166,17 @@ it('propagates a host refusal with its error code and performs no second measure
   const canvas = vi.fn();
   try {
     await expect(
-      handleLocalAgentEditorRequest({ ...GEOMETRY, revision: doc.getRevision() }, new AbortController().signal, {
-        ...deps(() => doc),
-        canvas,
-        measureAgentGeometry: async () => {
-          throw error;
+      handleLocalAgentEditorRequest(
+        { ...GEOMETRY, revision: doc.getRevision() },
+        new AbortController().signal,
+        {
+          ...deps(() => doc),
+          canvas,
+          measureAgentGeometry: async () => {
+            throw error;
+          },
         },
-      }),
+      ),
     ).rejects.toBe(error);
     expect(canvas).not.toHaveBeenCalled();
   } finally {
@@ -385,7 +393,18 @@ it('renders supplied resources without persisting them into the open document', 
   const doc = await WorkspaceTesting.open({ workspaceId: 'doc' });
   const key = 'temporary-thumbnail';
   expect(await doc.loadImage(key)).toBeNull();
-  const result = await handleLocalAgentEditorRequest({ ...RENDER, crystal: crystalPage(`<Image id="img" x={0} y={0} w={50} h={50} src="${key}" />`), rootIds: ['img'], images: [{ key, base64: Buffer.from(TWO_BY_TWO_PNG).toString('base64') }] }, new AbortController().signal, deps(() => doc));
+  const result = await handleLocalAgentEditorRequest(
+    {
+      ...RENDER,
+      crystal: crystalPage(
+        `<Image id="img" x={0} y={0} w={50} h={50} src="${key}" />`,
+      ),
+      rootIds: ['img'],
+      images: [{ key, base64: Buffer.from(TWO_BY_TWO_PNG).toString('base64') }],
+    },
+    new AbortController().signal,
+    deps(() => doc),
+  );
   expect(result).toMatchObject({ op: 'render', ok: true, missingImages: [] });
   expect(await doc.loadImage(key)).toBeNull();
 });

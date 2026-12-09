@@ -42,7 +42,10 @@ describe('isGenuineAbortSignal', () => {
   });
 
   it('uses the Node proxy detector before brand checks so a rejected proxy triggers zero traps', async () => {
-    const descriptor = Object.getOwnPropertyDescriptor(process, 'getBuiltinModule');
+    const descriptor = Object.getOwnPropertyDescriptor(
+      process,
+      'getBuiltinModule',
+    );
     const util = await import('node:util');
     let observedValue: unknown;
     const isProxy = vi.fn((value: unknown) => {
@@ -80,10 +83,16 @@ describe('isGenuineAbortSignal', () => {
         'getBuiltinModule',
         descriptor
           ? { ...descriptor, value: getBuiltinModule }
-          : { configurable: true, enumerable: false, value: getBuiltinModule, writable: true },
+          : {
+              configurable: true,
+              enumerable: false,
+              value: getBuiltinModule,
+              writable: true,
+            },
       );
       vi.resetModules();
-      const freshBoundary = await import('../../src/render-core/abortSignalBoundary');
+      const freshBoundary =
+        await import('../../src/render-core/abortSignalBoundary');
 
       expect(freshBoundary.isGenuineAbortSignal(proxy)).toBe(false);
       expect(getBuiltinModule).toHaveBeenCalledWith('node:util');
@@ -96,14 +105,18 @@ describe('isGenuineAbortSignal', () => {
       if (descriptor) {
         Object.defineProperty(process, 'getBuiltinModule', descriptor);
       } else {
-        delete (process as unknown as { getBuiltinModule?: unknown }).getBuiltinModule;
+        delete (process as unknown as { getBuiltinModule?: unknown })
+          .getBuiltinModule;
       }
       vi.resetModules();
     }
   });
 
   it('preserves genuine signal behavior without a detector and exercises the swallowed proxy trap path', async () => {
-    const descriptor = Object.getOwnPropertyDescriptor(process, 'getBuiltinModule');
+    const descriptor = Object.getOwnPropertyDescriptor(
+      process,
+      'getBuiltinModule',
+    );
     let iframe: HTMLIFrameElement | undefined;
     let contentWindow: typeof window | undefined;
     const traps = {
@@ -131,10 +144,16 @@ describe('isGenuineAbortSignal', () => {
         'getBuiltinModule',
         descriptor
           ? { ...descriptor, value: undefined }
-          : { configurable: true, enumerable: false, value: undefined, writable: true },
+          : {
+              configurable: true,
+              enumerable: false,
+              value: undefined,
+              writable: true,
+            },
       );
       vi.resetModules();
-      const freshBoundary = await import('../../src/render-core/abortSignalBoundary');
+      const freshBoundary =
+        await import('../../src/render-core/abortSignalBoundary');
 
       const controller = new AbortController();
       const retainedListener = vi.fn();
@@ -143,9 +162,18 @@ describe('isGenuineAbortSignal', () => {
       expect(freshBoundary.isAbortSignalAborted(controller.signal)).toBe(false);
       freshBoundary.addAbortSignalListener(controller.signal, retainedListener);
       freshBoundary.addAbortSignalListener(controller.signal, removedListener);
-      freshBoundary.removeAbortSignalListener(controller.signal, removedListener);
-      EventTarget.prototype.dispatchEvent.call(controller.signal, new Event('abort'));
-      EventTarget.prototype.dispatchEvent.call(controller.signal, new Event('abort'));
+      freshBoundary.removeAbortSignalListener(
+        controller.signal,
+        removedListener,
+      );
+      EventTarget.prototype.dispatchEvent.call(
+        controller.signal,
+        new Event('abort'),
+      );
+      EventTarget.prototype.dispatchEvent.call(
+        controller.signal,
+        new Event('abort'),
+      );
       expect(retainedListener).toHaveBeenCalledTimes(1);
       expect(removedListener).not.toHaveBeenCalled();
       controller.abort();
@@ -159,11 +187,20 @@ describe('isGenuineAbortSignal', () => {
       expect(contentWindow.EventTarget).not.toBe(EventTarget);
       const iframeController = new contentWindow.AbortController();
       const iframeListener = vi.fn();
-      expect(freshBoundary.isGenuineAbortSignal(iframeController.signal)).toBe(true);
-      expect(freshBoundary.isAbortSignalAborted(iframeController.signal)).toBe(false);
-      freshBoundary.addAbortSignalListener(iframeController.signal, iframeListener);
+      expect(freshBoundary.isGenuineAbortSignal(iframeController.signal)).toBe(
+        true,
+      );
+      expect(freshBoundary.isAbortSignalAborted(iframeController.signal)).toBe(
+        false,
+      );
+      freshBoundary.addAbortSignalListener(
+        iframeController.signal,
+        iframeListener,
+      );
       iframeController.abort();
-      expect(freshBoundary.isAbortSignalAborted(iframeController.signal)).toBe(true);
+      expect(freshBoundary.isAbortSignalAborted(iframeController.signal)).toBe(
+        true,
+      );
       expect(iframeListener).toHaveBeenCalledTimes(1);
 
       let proxyResult: boolean | undefined;
@@ -178,7 +215,8 @@ describe('isGenuineAbortSignal', () => {
       if (descriptor) {
         Object.defineProperty(process, 'getBuiltinModule', descriptor);
       } else {
-        delete (process as unknown as { getBuiltinModule?: unknown }).getBuiltinModule;
+        delete (process as unknown as { getBuiltinModule?: unknown })
+          .getBuiltinModule;
       }
       vi.resetModules();
     }

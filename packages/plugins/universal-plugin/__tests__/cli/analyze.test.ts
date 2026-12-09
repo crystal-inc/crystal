@@ -13,9 +13,9 @@ describe('analyzeSource', () => {
         });
       }`;
     const { methods } = analyzeSource(code);
-    expect(methods.has('node.create')).toBe(true);      // createRectangle
-    expect(methods.has('node.transform')).toBe(true);   // .width =
-    expect(methods.has('node.gradientFill')).toBe(true);// .fills =
+    expect(methods.has('node.create')).toBe(true); // createRectangle
+    expect(methods.has('node.transform')).toBe(true); // .width =
+    expect(methods.has('node.gradientFill')).toBe(true); // .fills =
   });
 
   it('flags a universal-looking call it cannot map as unknown, not silently dropped', () => {
@@ -25,7 +25,9 @@ describe('analyzeSource', () => {
   });
 
   it('ignores non-API identifiers', () => {
-    const { methods, unknown } = analyzeSource('const a = Math.max(1, 2); console.log(a);');
+    const { methods, unknown } = analyzeSource(
+      'const a = Math.max(1, 2); console.log(a);',
+    );
     expect(methods.size).toBe(0);
     expect(unknown.size).toBe(0);
   });
@@ -36,9 +38,9 @@ describe('analyzeSource', () => {
         tx.createRectangle({ fills: [linearGradient({ angle: 0, stops: [] })], cornerRadius: 8 });
       }`;
     const { methods } = analyzeSource(code);
-    expect(methods.has('node.create')).toBe(true);         // createRectangle callee
-    expect(methods.has('node.gradientFill')).toBe(true);   // via the `fills` config key
-    expect(methods.has('node.cornerRadius')).toBe(true);   // via the `cornerRadius` config key
+    expect(methods.has('node.create')).toBe(true); // createRectangle callee
+    expect(methods.has('node.gradientFill')).toBe(true); // via the `fills` config key
+    expect(methods.has('node.cornerRadius')).toBe(true); // via the `cornerRadius` config key
   });
 
   it('resolves a config-only field (no property-set spelling) via the descriptor', () => {
@@ -47,13 +49,16 @@ describe('analyzeSource', () => {
     // descriptor is the SSOT for config-only fields. `effects` is now a writable
     // config field (the `node.dropShadow` row OWNS it: configField 'effects',
     // op set-effects), so it resolves to `node.dropShadow`.
-    const { methods } = analyzeSource('tx.createFrame({ clipContent: true, effects: [] });');
+    const { methods } = analyzeSource(
+      'tx.createFrame({ clipContent: true, effects: [] });',
+    );
     expect(methods.has('node.clipContent')).toBe(true);
     expect(methods.has('node.dropShadow')).toBe(true); // effects → node.dropShadow via the descriptor configField row
   });
 
   it('ignores a config key with no descriptor row — no crash', () => {
-    const analyze = () => analyzeSource('tx.createRectangle({ nonsenseField: 1 });');
+    const analyze = () =>
+      analyzeSource('tx.createRectangle({ nonsenseField: 1 });');
     expect(analyze).not.toThrow();
     const { methods } = analyze();
     expect(methods.has('node.create')).toBe(true); // the create call is still counted
@@ -63,7 +68,9 @@ describe('analyzeSource', () => {
   it('does not treat a nested non-create call config as create-config keys', () => {
     // `linearGradient({ stops })` has an Identifier callee (not `create*`), so its
     // object keys must NOT be mis-read as capabilities.
-    const { methods, unknown } = analyzeSource('linearGradient({ angle: 0, stops: [] });');
+    const { methods, unknown } = analyzeSource(
+      'linearGradient({ angle: 0, stops: [] });',
+    );
     expect(methods.size).toBe(0);
     expect(unknown.size).toBe(0);
   });
@@ -84,7 +91,9 @@ describe('analyzeSource', () => {
     `);
 
     expect(methods).toContain('node.create');
-    expect(unknown).toEqual(new Set(['createWeirdThing', 'createAnotherWeirdThing']));
+    expect(unknown).toEqual(
+      new Set(['createWeirdThing', 'createAnotherWeirdThing']),
+    );
   });
 
   it('does not classify ambient bare globals as plugin API calls or unknown capabilities', () => {
@@ -98,8 +107,12 @@ describe('analyzeSource', () => {
   });
 
   it('matches Penpot fonts.all only through its qualified facade path', () => {
-    expect(analyzeSource(`penpot.fonts.all();`).methods).toContain('runtime.fonts');
-    expect(analyzeSource(`Promise.all([]);`).methods).not.toContain('runtime.fonts');
+    expect(analyzeSource(`penpot.fonts.all();`).methods).toContain(
+      'runtime.fonts',
+    );
+    expect(analyzeSource(`Promise.all([]);`).methods).not.toContain(
+      'runtime.fonts',
+    );
   });
 
   it('counts a mapped property write but not a same-named property read', () => {
@@ -126,12 +139,14 @@ describe('analyzeSource', () => {
       void shape.constraintsVertical;
     `);
 
-    expect(writes.methods).toEqual(new Set([
-      'node.visible',
-      'node.locked',
-      'node.cornerRadius',
-      'node.constraints',
-    ]));
+    expect(writes.methods).toEqual(
+      new Set([
+        'node.visible',
+        'node.locked',
+        'node.cornerRadius',
+        'node.constraints',
+      ]),
+    );
     expect(reads.methods).not.toContain('node.visible');
     expect(reads.methods).not.toContain('node.locked');
     expect(reads.methods).not.toContain('node.cornerRadius');
@@ -149,27 +164,41 @@ describe('analyzeSource', () => {
       createVariable(set, 'space.base', value);
     `);
 
-    expect(methods).toEqual(new Set([
-      'pluginData.set',
-      'node.group',
-      'node.ungroup',
-      'node.booleanOp',
-      'variables.createSet',
-      'variables.set',
-    ]));
+    expect(methods).toEqual(
+      new Set([
+        'pluginData.set',
+        'node.group',
+        'node.ungroup',
+        'node.booleanOp',
+        'variables.createSet',
+        'variables.set',
+      ]),
+    );
   });
 
   it('selects exactly one export capability from statically known host format options', () => {
-    expect(analyzeSource(`node.exportAsync({ format: 'PNG' });`).methods).toEqual(new Set(['node.export.png']));
-    expect(analyzeSource(`node.exportAsync({ format: 'PDF' });`).methods).toEqual(new Set(['node.export.pdf']));
-    expect(analyzeSource(`shape.export({ type: 'jpeg' });`).methods).toEqual(new Set(['node.export.jpg']));
-    expect(analyzeSource(`shape.export({ type: 'svg' });`).methods).toEqual(new Set(['node.export.svg']));
-    expect(analyzeSource(`node.exportAsync();`).methods).toEqual(new Set(['node.export.png']));
+    expect(
+      analyzeSource(`node.exportAsync({ format: 'PNG' });`).methods,
+    ).toEqual(new Set(['node.export.png']));
+    expect(
+      analyzeSource(`node.exportAsync({ format: 'PDF' });`).methods,
+    ).toEqual(new Set(['node.export.pdf']));
+    expect(analyzeSource(`shape.export({ type: 'jpeg' });`).methods).toEqual(
+      new Set(['node.export.jpg']),
+    );
+    expect(analyzeSource(`shape.export({ type: 'svg' });`).methods).toEqual(
+      new Set(['node.export.svg']),
+    );
+    expect(analyzeSource(`node.exportAsync();`).methods).toEqual(
+      new Set(['node.export.png']),
+    );
   });
 
   it('conservatively reports every export format when the format cannot be resolved statically', () => {
     const dynamic = analyzeSource(`node.exportAsync(settings);`).methods;
-    const unknownLiteral = analyzeSource(`node.exportAsync({ format: 'WEBP' });`).methods;
+    const unknownLiteral = analyzeSource(
+      `node.exportAsync({ format: 'WEBP' });`,
+    ).methods;
     const conservative = new Set([
       'node.export.png',
       'node.export.jpg',

@@ -143,7 +143,13 @@ describe('composite style slots on section headers', () => {
         await screen.findByRole('button', { name: 'alpha.soft' }),
       );
       await waitFor(() =>
-        expect((node(doc).components.effects?.effects[0] as BuiltinEffect | undefined)?.color?.a).toBe(0.2),
+        expect(
+          (
+            node(doc).components.effects?.effects[0] as
+              | BuiltinEffect
+              | undefined
+          )?.color?.a,
+        ).toBe(0.2),
       );
       const source = () =>
         Object.values(node(doc).components.valueSources!.sources).find(
@@ -164,7 +170,13 @@ describe('composite style slots on section headers', () => {
         propagateValueSources(doc, mutation, new Set(['alpha.soft']));
       });
       await waitFor(() =>
-        expect((node(doc).components.effects?.effects[0] as BuiltinEffect | undefined)?.color?.a).toBe(0.4),
+        expect(
+          (
+            node(doc).components.effects?.effects[0] as
+              | BuiltinEffect
+              | undefined
+          )?.color?.a,
+        ).toBe(0.4),
       );
       expect(source()?.source).toBe(expectedSource);
       await runWorkspaceAction(doc, 'Change color source', (mutation) => {
@@ -198,7 +210,13 @@ describe('composite style slots on section headers', () => {
         propagateValueSources(doc, mutation, new Set([path]));
       });
       await waitFor(() =>
-        expect((node(doc).components.effects?.effects[0] as BuiltinEffect | undefined)?.color).toMatchObject({
+        expect(
+          (
+            node(doc).components.effects?.effects[0] as
+              | BuiltinEffect
+              | undefined
+          )?.color,
+        ).toMatchObject({
           r: 0,
           g: 0,
           b: 1,
@@ -209,9 +227,13 @@ describe('composite style slots on section headers', () => {
       await user.clear(input);
       await user.keyboard('{Enter}');
       await waitFor(() =>
-        expect((node(doc).components.effects?.effects[0] as BuiltinEffect | undefined)?.color?.a).toBe(
-          128 / 255,
-        ),
+        expect(
+          (
+            node(doc).components.effects?.effects[0] as
+              | BuiltinEffect
+              | undefined
+          )?.color?.a,
+        ).toBe(128 / 255),
       );
       expect(source()).toMatchObject({ source: expectedSource });
       expect(source()).not.toHaveProperty('modifier');

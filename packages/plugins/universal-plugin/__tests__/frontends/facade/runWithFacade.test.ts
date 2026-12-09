@@ -1,7 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import { runWithFacade } from '../../../src/frontends/facade/runWithFacade';
 import { makeStrictProxy } from '../../../src/frontends/facade/unimplemented';
-import { nodeId, type NodeId, type NodeSnapshot, type Operation } from '../../../src/ir/operation';
+import {
+  nodeId,
+  type NodeId,
+  type NodeSnapshot,
+  type Operation,
+} from '../../../src/ir/operation';
 import { Unimplemented } from '../../../src/errors';
 
 /** A minimal `MinimalBackend` fake: empty selection/hydration, records commits. */
@@ -9,7 +14,9 @@ function minimalBackend() {
   const committed: { label: string; ops: Operation[] }[] = [];
   let n = 0;
   const backend = {
-    hydrate: async (_ids: readonly NodeId[]): Promise<ReadonlyMap<NodeId, NodeSnapshot>> => new Map(),
+    hydrate: async (
+      _ids: readonly NodeId[],
+    ): Promise<ReadonlyMap<NodeId, NodeSnapshot>> => new Map(),
     selection: async (): Promise<readonly NodeId[]> => [],
     commit: async (label: string, ops: Operation[]) => {
       committed.push({ label, ops });
@@ -35,7 +42,9 @@ describe('runWithFacade', () => {
 
     expect(committed).toHaveLength(1);
     expect(committed[0]!.label).toBe('p');
-    expect(committed[0]!.ops).toContainEqual(expect.objectContaining({ kind: 'create', nodeKind: 'rect' }));
+    expect(committed[0]!.ops).toContainEqual(
+      expect.objectContaining({ kind: 'create', nodeKind: 'rect' }),
+    );
   });
 
   it('rejects an async pluginFn (facade run must be strictly synchronous)', async () => {
@@ -69,7 +78,6 @@ describe('runWithFacade', () => {
 });
 
 describe('makeStrictProxy', () => {
-
   it('throws Unimplemented on an unknown STRING prop (get and set)', () => {
     const p = makeStrictProxy({ a: 1 }, 'figma', 'x');
     expect(() => (p as unknown as { b: unknown }).b).toThrow(Unimplemented);
@@ -94,7 +102,9 @@ describe('makeStrictProxy', () => {
     const p = makeStrictProxy({ a: 1 }, 'figma', 'x');
     expect(() => (p as unknown as { then?: unknown }).then).not.toThrow();
     expect((p as unknown as { then?: unknown }).then).toBeUndefined();
-    expect(() => (p as unknown as Record<symbol, unknown>)[Symbol.toPrimitive]).not.toThrow();
+    expect(
+      () => (p as unknown as Record<symbol, unknown>)[Symbol.toPrimitive],
+    ).not.toThrow();
     // an object with a strict proxy is still awaitable-safe (Promise.resolve inspects `then`)
     return expect(Promise.resolve(p)).resolves.toBeDefined();
   });

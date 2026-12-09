@@ -120,9 +120,7 @@ it('Free local document shows the agent panel with only device models', async ()
   owned.push(services);
   renderPanel(free, localRef, services);
   const list = await screen.findByRole('list', { name: 'Models' });
-  await waitFor(() =>
-    expect(list.querySelectorAll('li')).toHaveLength(1),
-  );
+  await waitFor(() => expect(list.querySelectorAll('li')).toHaveLength(1));
   expect(screen.getByText('Claude Code')).toBeTruthy();
   expect(fake.host.fetch).toHaveBeenCalled();
   expect(network).not.toHaveBeenCalled();
@@ -131,23 +129,21 @@ it('Free local document shows the agent panel with only device models', async ()
 it('Pro Hosted model picker combines Crystal and the native CLI catalog', async () => {
   const fake = fakeLocalAgentHost('hosted-doc');
   withLocalAgent(fake.host);
-  const network = vi
-    .spyOn(globalThis, 'fetch')
-    .mockResolvedValue(
-      Response.json({
-        json: {
-          models: [
-            {
-              id: 'crystal:vertex:model',
-              displayName: 'Crystal',
-              executionLocation: 'crystal',
-              availability: 'available',
-              vision: false,
-            },
-          ],
-        },
-      }),
-    );
+  const network = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+    Response.json({
+      json: {
+        models: [
+          {
+            id: 'crystal:vertex:model',
+            displayName: 'Crystal',
+            executionLocation: 'crystal',
+            availability: 'available',
+            vision: false,
+          },
+        ],
+      },
+    }),
+  );
   const services = createProductServices({
     context: pro,
     session: signedInProductAuth().session,
@@ -155,10 +151,9 @@ it('Pro Hosted model picker combines Crystal and the native CLI catalog', async 
   owned.push(services);
   renderPanel(pro, hostedRef, services);
   await screen.findByText('Claude Code');
-  expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
-    'Crystal',
-    'Claude Code',
-  ]);
+  expect(
+    screen.getAllByRole('listitem').map((item) => item.textContent),
+  ).toEqual(['Crystal', 'Claude Code']);
   expect(network).toHaveBeenCalledTimes(1);
   expect(fake.order).toContain('rpc:listModels');
 });
@@ -168,9 +163,9 @@ it('a local document without the on-device agent offers no AI', async () => {
   const services = createProductServices({ context: free });
   owned.push(services);
   renderPanel(free, localRef, services);
-  expect(
-    screen.getByRole('status').textContent,
-  ).toBe('AI is not available here');
+  expect(screen.getByRole('status').textContent).toBe(
+    'AI is not available here',
+  );
 });
 
 it('Pro lists only device models for a local document even before it is current', async () => {

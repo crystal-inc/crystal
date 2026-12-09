@@ -10,8 +10,12 @@ describe('parseDeclarations', () => {
   it('parses ordinary pairs, trims whitespace and ignores malformed declarations', () => {
     const expected = { fill: 'red', stroke: 'blue' };
     expect(parseDeclarations('fill:red;stroke:blue')).toEqual(expected);
-    expect(parseDeclarations('  fill : red ;  stroke : blue ; ')).toEqual(expected);
-    expect(parseDeclarations('fill:red; broken; stroke:blue')).toEqual(expected);
+    expect(parseDeclarations('  fill : red ;  stroke : blue ; ')).toEqual(
+      expected,
+    );
+    expect(parseDeclarations('fill:red; broken; stroke:blue')).toEqual(
+      expected,
+    );
   });
 
   it('keeps url(#id) values intact even though they contain colons in spec edge cases', () => {
@@ -32,6 +36,8 @@ describe('parseDeclarations', () => {
     // whole function as one value. It normalises inter-token whitespace
     // (`rgba(0, 0, 0, 0.5)` → `rgba(0,0,0,0.5)`), which stays a valid CSS
     // colour the downstream resolver accepts.
-    expect(parseDeclarations('color: rgba(0, 0, 0, 0.5)')).toEqual({ color: 'rgba(0,0,0,0.5)' });
+    expect(parseDeclarations('color: rgba(0, 0, 0, 0.5)')).toEqual({
+      color: 'rgba(0,0,0,0.5)',
+    });
   });
 });

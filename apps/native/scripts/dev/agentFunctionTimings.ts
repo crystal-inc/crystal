@@ -45,8 +45,9 @@ export function agentFunctionTimings(root: string): Plugin {
                   : '<callback>';
               const { line, column } = node.loc.start;
               const label = file + ':' + line + ':' + (column + 1) + ' ' + name;
-              const body = t.isBlockStatement(node.body) ? node.body :
-                t.blockStatement([t.returnStatement(node.body)]);
+              const body = t.isBlockStatement(node.body)
+                ? node.body
+                : t.blockStatement([t.returnStatement(node.body)]);
               node.body = body;
               const close = path.scope.generateUidIdentifier('finishTiming');
               const begin = t.optionalCallExpression(

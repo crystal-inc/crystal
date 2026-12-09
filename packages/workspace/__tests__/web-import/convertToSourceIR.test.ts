@@ -26,7 +26,11 @@ describe('convertWebLayersToSourceIR', () => {
     if (root.kind !== 'frame') throw new Error('Expected the authored frame');
     const original = root.children.find((node) => node.kind === 'image');
     if (!original) throw new Error('Expected the authored image');
-    root.children.push({ ...original, name: 'Repeated photo', assetId: 'copy' });
+    root.children.push({
+      ...original,
+      name: 'Repeated photo',
+      assetId: 'copy',
+    });
     source.assets.push({ id: 'copy', dataUrl: SAMPLE_ASSET_DATA_URL });
     const ir = await convertWebLayersToSourceIR(source);
     expect(ir.pages).toHaveLength(1);
@@ -39,7 +43,10 @@ describe('convertWebLayersToSourceIR', () => {
     const expectedHash =
       'a7c3b756173296d4b5f895b8d4e559640db80a573b3c639b788537b7c627971e';
     const images = importedPage.nodes.filter((node) => node.type === 'image');
-    expect(images.map((node) => node.name)).toEqual(['Hero photo', 'Repeated photo']);
+    expect(images.map((node) => node.name)).toEqual([
+      'Hero photo',
+      'Repeated photo',
+    ]);
     expect(ir.assets.size).toBe(1);
     expect(ir.assets.get(expectedHash)).toEqual(bytes);
     expect(importedPage.imageNodeAssets.size).toBe(2);
@@ -62,19 +69,24 @@ describe('convertWebLayersToSourceIR', () => {
       });
       expect(doc.getImage(expectedHash)).toEqual(bytes);
       expect(
-        images.map((image) => page.sceneGraph.getNode(image.id)?.components.image?.src),
+        images.map(
+          (image) => page.sceneGraph.getNode(image.id)?.components.image?.src,
+        ),
       ).toEqual([expectedHash, expectedHash]);
     } finally {
       stage.mockRestore();
       await doc.destroy();
     }
   });
-
 });
 
 it('reports each broken image on its own node and still stages a later valid image', async () => {
   const cases = [
-    { name: 'Broken photo', assetId: 'bad', reason: /could not be decoded.*base64/i },
+    {
+      name: 'Broken photo',
+      assetId: 'bad',
+      reason: /could not be decoded.*base64/i,
+    },
     { name: 'No comma', assetId: 'nc', reason: /could not be decoded/i },
     {
       name: 'Blob image',
@@ -82,9 +94,16 @@ it('reports each broken image on its own node and still stages a later valid ima
       reason:
         'Image source could not be staged for "Blob image" — unsupported "blob:" URL (expected a data: URL); blob URLs do not survive capture',
     },
-    { name: 'Missing photo', assetId: 'missing', reason: /Image asset missing for "Missing photo"/ },
+    {
+      name: 'Missing photo',
+      assetId: 'missing',
+      reason: /Image asset missing for "Missing photo"/,
+    },
   ];
-  const image = (name: string, assetId: string): WebImportLayerTree['root'] => ({
+  const image = (
+    name: string,
+    assetId: string,
+  ): WebImportLayerTree['root'] => ({
     kind: 'image',
     name,
     rect: { x: 0, y: 0, width: 50, height: 50 },
@@ -123,7 +142,8 @@ it('reports each broken image on its own node and still stages a later valid ima
       expect.objectContaining({
         nodeId: node.id,
         feature: 'asset',
-        reason: typeof reason === 'string' ? reason : expect.stringMatching(reason),
+        reason:
+          typeof reason === 'string' ? reason : expect.stringMatching(reason),
       }),
     );
   }

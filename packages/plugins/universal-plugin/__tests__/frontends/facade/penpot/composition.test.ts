@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import type { Gradient } from '@penpot/plugin-types';
-import { runPenpotPlugin, type PenpotLike } from '../../../../src/frontends/facade/penpot/penpotFacade';
+import {
+  runPenpotPlugin,
+  type PenpotLike,
+} from '../../../../src/frontends/facade/penpot/penpotFacade';
 import { createPenpotBackend } from '../../../../src/backends/penpot';
 import { createCrystalBackend } from '../../../../src/backends/crystal';
 import { createFigmaBackend } from '../../../../src/backends/figma';
@@ -90,13 +93,19 @@ describe('composition — one penpot plugin runs unchanged on figma + crystal + 
     expect(comps.transform!.x).toBe(20);
     expect(comps.transform!.width).toBe(300);
     // penpot { fillColor: '#0000ff' } → neutral solid → crystal paint (RGBA, 0..1 channels).
-    expect(comps.fills![0]!.paint).toEqual({ type: 'solid', color: { r: 0, g: 0, b: 1, a: 1 } });
+    expect(comps.fills![0]!.paint).toEqual({
+      type: 'solid',
+      color: { r: 0, g: 0, b: 1, a: 1 },
+    });
   });
 
   it('a Penpot plugin, unchanged, produced a shape on penpot (fill round-trips penpot→neutral→penpot)', async () => {
     const { penpot, page } = createFakePenpot();
 
-    const type = await runPenpotPlugin(createPenpotBackend(penpot), penpotPlugin);
+    const type = await runPenpotPlugin(
+      createPenpotBackend(penpot),
+      penpotPlugin,
+    );
     expect(type).toBe('rectangle');
 
     // The blue solid went penpot fill → neutral (inbound) → penpot fill (outbound)
@@ -120,6 +129,8 @@ describe('composition — one penpot plugin runs unchanged on figma + crystal + 
     // `Unavailable` at the façade boundary — a real conversion where the host can,
     // an explicit degrade where it can't, never a silently-wrong render.
     const { figma } = createFakeFigma();
-    await expect(runPenpotPlugin(createFigmaBackend(figma), penpotPlugin2)).rejects.toThrow(Unavailable);
+    await expect(
+      runPenpotPlugin(createFigmaBackend(figma), penpotPlugin2),
+    ).rejects.toThrow(Unavailable);
   });
 });

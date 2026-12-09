@@ -1,4 +1,8 @@
-import { getNodeRotatedVisualBounds, unionBounds, type Bounds } from '../geometry';
+import {
+  getNodeRotatedVisualBounds,
+  unionBounds,
+  type Bounds,
+} from '../geometry';
 import { isInertContainer } from '../nodes';
 import type { SceneGraphLike } from './SceneGraphLike';
 import { visibleVisualBoxes } from './visibleVisualBoxes';
@@ -44,7 +48,9 @@ interface Unit {
  * whose bounds start highest, then leftmost, then the one whose first root
  * comes first in page order.
  */
-export function getPrimaryContent(graph: SceneGraphLike): PrimaryContent | null {
+export function getPrimaryContent(
+  graph: SceneGraphLike,
+): PrimaryContent | null {
   const units = collectUnits(graph);
   if (units.length === 0) return null;
 
@@ -62,7 +68,8 @@ export function getPrimaryContent(graph: SceneGraphLike): PrimaryContent | null 
   const join = (a: number, b: number): void => {
     const rootA = find(a);
     const rootB = find(b);
-    if (rootA !== rootB) parent[Math.max(rootA, rootB)] = Math.min(rootA, rootB);
+    if (rootA !== rootB)
+      parent[Math.max(rootA, rootB)] = Math.min(rootA, rootB);
   };
 
   // A pair joins when the gap is within EITHER unit's reach, so it is enough
@@ -71,7 +78,10 @@ export function getPrimaryContent(graph: SceneGraphLike): PrimaryContent | null 
   const byLeft = units.map((_, index) => index);
   byLeft.sort((a, b) => units[a]!.bounds.x - units[b]!.bounds.x);
   const lefts = byLeft.map((index) => units[index]!.bounds.x);
-  const widest = units.reduce((max, unit) => Math.max(max, unit.bounds.width), 0);
+  const widest = units.reduce(
+    (max, unit) => Math.max(max, unit.bounds.width),
+    0,
+  );
   for (let i = 0; i < units.length; i++) {
     const unit = units[i]!;
     const minX = unit.bounds.x - unit.reach;
@@ -79,7 +89,8 @@ export function getPrimaryContent(graph: SceneGraphLike): PrimaryContent | null 
     for (let k = lowerBound(lefts, minX - widest); k < byLeft.length; k++) {
       if (lefts[k]! > maxX) break;
       const j = byLeft[k]!;
-      if (j !== i && axisGap(unit.bounds, units[j]!.bounds) <= unit.reach) join(i, j);
+      if (j !== i && axisGap(unit.bounds, units[j]!.bounds) <= unit.reach)
+        join(i, j);
     }
   }
 
@@ -97,7 +108,10 @@ export function getPrimaryContent(graph: SceneGraphLike): PrimaryContent | null 
       members,
       area: members.reduce((sum, unit) => sum + unit.area, 0),
       bounds: unionBounds(members.map((unit) => unit.bounds))!,
-      firstOrder: members.reduce((min, unit) => Math.min(min, unit.order), Infinity),
+      firstOrder: members.reduce(
+        (min, unit) => Math.min(min, unit.order),
+        Infinity,
+      ),
     };
     if (!best || outranks(cluster, best)) best = cluster;
   }
@@ -149,7 +163,10 @@ function collectUnits(graph: SceneGraphLike): Unit[] {
  * root is its own box, so an unclipped frame with one far child does not grow
  * into a huge unit that swallows the outliers this exists to exclude.
  */
-function rootPaintedBounds(graph: SceneGraphLike, rootId: string): Bounds | null {
+function rootPaintedBounds(
+  graph: SceneGraphLike,
+  rootId: string,
+): Bounds | null {
   const node = graph.getNode(rootId);
   if (!node || !node.components.appearance.visible) return null;
   if (isInertContainer(node)) {

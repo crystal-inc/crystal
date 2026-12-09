@@ -21,7 +21,10 @@ export function _setLayoutGrids(input: SetLayoutGridsInput): OperationResult {
   const graph = requireGraph();
   const node = graph.getNode(input.nodeId);
   if (!node) {
-    return { ok: false, error: { code: 'no-node', message: `Node ${input.nodeId} not found` } };
+    return {
+      ok: false,
+      error: { code: 'no-node', message: `Node ${input.nodeId} not found` },
+    };
   }
   graph.updateComponent(input.nodeId, 'layoutGrids', { grids: input.grids });
   return { ok: true };
@@ -33,10 +36,17 @@ export function _setLayoutGrids(input: SetLayoutGridsInput): OperationResult {
  * union member); follows the `setConstraints`/`updateComponent`-family pattern.
  * Wrapped in one labeled workspace action so an add/remove/edit is a single undo entry.
  */
-export async function setLayoutGrids(input: SetLayoutGridsInput): Promise<OperationResult> {
+export async function setLayoutGrids(
+  input: SetLayoutGridsInput,
+): Promise<OperationResult> {
   const doc = getCurrentDoc();
   if (!doc) {
-    return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
+    return {
+      ok: false,
+      error: { code: 'no-doc', message: 'No active workspace document' },
+    };
   }
-  return runWorkspaceAction(doc, 'Set layout grids', () => _setLayoutGrids(input));
+  return runWorkspaceAction(doc, 'Set layout grids', () =>
+    _setLayoutGrids(input),
+  );
 }

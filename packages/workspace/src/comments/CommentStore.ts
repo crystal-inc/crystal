@@ -274,7 +274,10 @@ function validBody(body: string): string {
 function validAnchor(anchor: CommentAnchor): CommentAnchor {
   const read = readAnchor(anchor);
   if (!read)
-    throw new CommentValidationError('anchor', 'The comment anchor is invalid.');
+    throw new CommentValidationError(
+      'anchor',
+      'The comment anchor is invalid.',
+    );
   return read;
 }
 
@@ -302,7 +305,10 @@ function messageMap(
 function authorValue(author: CommentAuthor): CommentAuthor {
   const read = readAuthor(author);
   if (!read)
-    throw new CommentValidationError('missing', 'The comment author is invalid.');
+    throw new CommentValidationError(
+      'missing',
+      'The comment author is invalid.',
+    );
   return read;
 }
 

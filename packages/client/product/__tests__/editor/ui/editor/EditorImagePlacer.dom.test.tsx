@@ -16,7 +16,10 @@ import {
 } from '@/features/editor/core/stores/tools';
 import { insertNodeAtPoint } from '@/features/editor/core/operations/insertNodeAtPoint';
 import { encodeImageDataUrl } from '@repo/shared';
-import { convertImage, type ConvertedImage } from '@/shared/images/convertImage';
+import {
+  convertImage,
+  type ConvertedImage,
+} from '@/shared/images/convertImage';
 import { parseSvg } from '@repo/engine/svg-import';
 import { createTestNode } from '@repo/engine/testing';
 import { InteractionLayer } from '@repo/renderer';
@@ -52,7 +55,11 @@ const mockedInsertNodeAtPoint = vi.mocked(insertNodeAtPoint);
 const mockedConvertImage = vi.mocked(convertImage);
 
 /** What converting a picked image answers: its bytes and size. */
-function converted(seed: number, width: number, height: number): ConvertedImage {
+function converted(
+  seed: number,
+  width: number,
+  height: number,
+): ConvertedImage {
   return {
     bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47, seed]),
     mimeType: 'image/png',

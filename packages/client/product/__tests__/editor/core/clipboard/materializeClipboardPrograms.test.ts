@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import type { ProgramDefinition } from '@repo/paint';
-import { createInstanceNode, createNode, type BaseNode } from '@repo/engine/nodes';
+import {
+  createInstanceNode,
+  createNode,
+  type BaseNode,
+} from '@repo/engine/nodes';
 import { deepCloneSubtree } from '@repo/engine/scene';
 import { NATIVE_SCENE_RESOURCE_LIMITS } from '@repo/engine/serialization';
 import { wrapVariantInComponentSet } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
@@ -101,37 +105,61 @@ const effectIds = (nodes: readonly BaseNode[]) =>
 
 /** A peer's definition this client cannot read; return a raw reader to prove preservation. */
 function seedUnreadableProgram(doc: WorkspaceDoc, id: string): () => unknown {
-  const stored = { name: 'Future', role: 'future-role', source: 'future source', inputs: [], futureKey: { kept: true } };
+  const stored = {
+    name: 'Future',
+    role: 'future-role',
+    source: 'future source',
+    inputs: [],
+    futureKey: { kept: true },
+  };
   const compact = doc.compactDocument;
-  if (compact) compact.transact('peer', () => compact.create('program', id, stored));
-  else doc.ydoc.transact(() => {
-    const record = new Y.Map<unknown>();
-    for (const [key, value] of Object.entries(stored)) record.set(key, value);
-    doc.ydoc.getMap<Y.Map<unknown>>('programs').set(id, record);
-  }, 'peer');
+  if (compact)
+    compact.transact('peer', () => compact.create('program', id, stored));
+  else
+    doc.ydoc.transact(() => {
+      const record = new Y.Map<unknown>();
+      for (const [key, value] of Object.entries(stored)) record.set(key, value);
+      doc.ydoc.getMap<Y.Map<unknown>>('programs').set(id, record);
+    }, 'peer');
   return () => {
-    if (!compact) return doc.ydoc.getMap<Y.Map<unknown>>('programs').get(id)?.toJSON();
+    if (!compact)
+      return doc.ydoc.getMap<Y.Map<unknown>>('programs').get(id)?.toJSON();
     const props: Record<string, unknown> = {};
-    compact.forEachProp('program', id, (key, value) => { props[key] = value; });
+    compact.forEachProp('program', id, (key, value) => {
+      props[key] = value;
+    });
     return props;
   };
 }
 
 describe('materializeClipboardPrograms', () => {
-  it.each(['yjs', 'compact'] as const)('preserves an unreadable stored program when pasting a matching id (%s)', async (backend) => {
-    const target = await WorkspaceTesting.open({ workspaceId: `programs-unreadable-collision-${backend}`, backend });
-    documents.push(target);
-    const readStored = seedUnreadableProgram(target, 'p1');
-    const before = readStored();
-    const result = materializeClipboardPrograms([programNode('p1')], [fillProgram('p1')], target.programs);
-    expect(result.upserts).toHaveLength(1);
-    const minted = result.upserts[0]!;
-    expect(minted.id).not.toBe('p1');
-    expect(fillIds(result.nodes)).toEqual([minted.id]);
-    await target.atomic('Paste', () => { for (const definition of result.upserts) target.programs.upsert(definition); });
-    expect(readStored()).toEqual(before);
-    expect(target.programs.get(minted.id)).toEqual(minted);
-  });
+  it.each(['yjs', 'compact'] as const)(
+    'preserves an unreadable stored program when pasting a matching id (%s)',
+    async (backend) => {
+      const target = await WorkspaceTesting.open({
+        workspaceId: `programs-unreadable-collision-${backend}`,
+        backend,
+      });
+      documents.push(target);
+      const readStored = seedUnreadableProgram(target, 'p1');
+      const before = readStored();
+      const result = materializeClipboardPrograms(
+        [programNode('p1')],
+        [fillProgram('p1')],
+        target.programs,
+      );
+      expect(result.upserts).toHaveLength(1);
+      const minted = result.upserts[0]!;
+      expect(minted.id).not.toBe('p1');
+      expect(fillIds(result.nodes)).toEqual([minted.id]);
+      await target.atomic('Paste', () => {
+        for (const definition of result.upserts)
+          target.programs.upsert(definition);
+      });
+      expect(readStored()).toEqual(before);
+      expect(target.programs.get(minted.id)).toEqual(minted);
+    },
+  );
 
   it('gives a pasted program whose id the target holds with a DIFFERENT source a new id, and points the copy at it', async () => {
     const target = await workspace('programs-collision-target');
@@ -322,7 +350,11 @@ describe('programs travel with copied layers', () => {
       (_, index) => `unused-${index}`,
     );
     const inactive = createNode('frame', {
-      fills: { fills: inactiveIds.map((id) => programNode(id).components.fills!.fills[0]!) },
+      fills: {
+        fills: inactiveIds.map(
+          (id) => programNode(id).components.fills!.fills[0]!,
+        ),
+      },
     });
     const set = wrapVariantInComponentSet(inactive);
     const active = createNode('frame', {
@@ -336,7 +368,8 @@ describe('programs travel with copied layers', () => {
     });
     const graph = source.page.sceneGraph;
     await source.doc.atomic('Seed both variants', () => {
-      for (const id of [...inactiveIds, 'visible-program']) source.doc.programs.upsert(fillProgram(id));
+      for (const id of [...inactiveIds, 'visible-program'])
+        source.doc.programs.upsert(fillProgram(id));
       graph.addNode(set);
       graph.addNode(inactive, set.id);
       graph.addNode(active, set.id);
@@ -352,7 +385,9 @@ describe('programs travel with copied layers', () => {
     await source.doc.destroy();
     const target = await workspace('variant-program-target');
     await paste(target, snapshot);
-    expect(target.doc.programs.get('visible-program')).toEqual(fillProgram('visible-program'));
+    expect(target.doc.programs.get('visible-program')).toEqual(
+      fillProgram('visible-program'),
+    );
     expect(target.doc.programs.has(inactiveIds[0]!)).toBe(false);
   });
 

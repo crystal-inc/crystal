@@ -23,9 +23,12 @@ const MAX_SETUP_CLIENTS: usize = 128;
 /// A client id as the catalogue spells them: lowercase words joined by hyphens.
 fn setup_client_id(client: &str) -> bool {
     (1..=32).contains(&client.len())
-        && client
-            .split('-')
-            .all(|word| !word.is_empty() && word.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit()))
+        && client.split('-').all(|word| {
+            !word.is_empty()
+                && word
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+        })
 }
 
 /// What the user chose for this device's MCP setup. Any choice ends the setup here.
@@ -189,7 +192,9 @@ enum ControlReply {
 fn inspection_reply(reply: ControlReply, id: &str) -> Result<ClientInspection, &'static str> {
     match reply {
         ControlReply::Inspection(reply) if reply.id == id => Ok(reply.result),
-        ControlReply::Error(reply) if reply.id == id && reply.error == "MCP_CLIENT_SETUP_FAILED" => {
+        ControlReply::Error(reply)
+            if reply.id == id && reply.error == "MCP_CLIENT_SETUP_FAILED" =>
+        {
             Err("MCP_CLIENT_SETUP_FAILED")
         }
         _ => Err("MCP_PROCESS_OUTPUT_INVALID"),
@@ -201,7 +206,9 @@ fn configuration_reply(
 ) -> Result<ClientConfigurationResult, &'static str> {
     match reply {
         ControlReply::Configuration(reply) if reply.id == id => Ok(reply.result),
-        ControlReply::Error(reply) if reply.id == id && reply.error == "MCP_CLIENT_SETUP_FAILED" => {
+        ControlReply::Error(reply)
+            if reply.id == id && reply.error == "MCP_CLIENT_SETUP_FAILED" =>
+        {
             Err("MCP_CLIENT_SETUP_FAILED")
         }
         _ => Err("MCP_PROCESS_OUTPUT_INVALID"),
@@ -550,7 +557,9 @@ impl LocalMcpState {
                 if cfg!(feature = "e2e-runtime") {
                     return Err("MCP_CLIENT_SETUP_UNAVAILABLE".into());
                 }
-                ClientConfigurationResult { clients: Vec::new() }
+                ClientConfigurationResult {
+                    clients: Vec::new(),
+                }
             }
         };
         // Recorded once the clients were written, also when some could not be: the setup is done
@@ -569,7 +578,8 @@ impl LocalMcpState {
     pub async fn shutdown_async(&self) -> Result<(), String> {
         let running = self.running.clone();
         tauri::async_runtime::spawn_blocking(move || shutdown_running(&running))
-            .await.map_err(|_| "MCP_PROCESS_STOP_FAILED".to_owned())
+            .await
+            .map_err(|_| "MCP_PROCESS_STOP_FAILED".to_owned())
     }
 }
 
@@ -621,7 +631,10 @@ pub async fn local_mcp_inspect_clients(
     state: State<'_, LocalMcpState>,
 ) -> Result<ClientInspection, String> {
     state
-        .setup_exchange(serde_json::json!({"action": "inspect-clients"}), inspection_reply)
+        .setup_exchange(
+            serde_json::json!({"action": "inspect-clients"}),
+            inspection_reply,
+        )
         .await
 }
 
@@ -649,8 +662,10 @@ mod tests {
         use std::time::Duration;
         let directory = tempfile::tempdir().unwrap();
         let state = super::LocalMcpState::new(
-            directory.path().join("runtime"), directory.path().join("data"),
-            crate::build_identity::CANONICAL_APP_BUNDLE_ID.into(), None,
+            directory.path().join("runtime"),
+            directory.path().join("data"),
+            crate::build_identity::CANONICAL_APP_BUNDLE_ID.into(),
+            None,
             crate::local_ai::node_runtime::NodeRuntime::installed_at(directory.path().join("node")),
         );
         let running = state.running.clone();
@@ -663,16 +678,26 @@ mod tests {
             wait.recv_timeout(Duration::from_secs(2)).is_ok()
         });
         ready.recv_timeout(Duration::from_secs(5)).unwrap();
-        let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
         let (stopped, caller_released_control) = runtime.block_on(async {
             futures_util::future::join(state.shutdown_async(), async {
                 tokio::time::sleep(Duration::from_millis(10)).await;
                 release.send(()).is_ok()
-            }).await
+            })
+            .await
         });
         stopped.unwrap();
-        assert!(control.join().unwrap(), "control timed out before the async caller could release it");
-        assert!(caller_released_control, "MCP shutdown blocked its async caller on the control owner");
+        assert!(
+            control.join().unwrap(),
+            "control timed out before the async caller could release it"
+        );
+        assert!(
+            caller_released_control,
+            "MCP shutdown blocked its async caller on the control owner"
+        );
     }
 
     #[test]
@@ -706,12 +731,15 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let data = directory.path().join("mcp");
         assert_eq!(read_choice(&data), None, "a new device has not chosen yet");
-        let automatic = SetupChoice::Automatic { clients: vec!["codex".into(), "cursor".into()] };
+        let automatic = SetupChoice::Automatic {
+            clients: vec!["codex".into(), "cursor".into()],
+        };
         write_choice(&data, &automatic).unwrap();
         assert_eq!(read_choice(&data), Some(automatic.clone()));
         write_choice(&data, &SetupChoice::Later {}).unwrap();
         assert_eq!(read_choice(&data), Some(SetupChoice::Later {}));
-        let manual: SetupChoice = serde_json::from_value(serde_json::json!({"mode": "manual"})).unwrap();
+        let manual: SetupChoice =
+            serde_json::from_value(serde_json::json!({"mode": "manual"})).unwrap();
         assert_eq!(manual, SetupChoice::Manual {});
         for invalid in [
             serde_json::json!({"mode": "automatic", "clients": ["codex", "codex"]}),
@@ -722,17 +750,30 @@ mod tests {
             let parsed: SetupChoice = serde_json::from_value(invalid).unwrap();
             assert!(parsed.validate().is_err());
         }
-        assert!(serde_json::from_value::<SetupChoice>(serde_json::json!({"mode": "manual", "clients": []})).is_err());
+        assert!(serde_json::from_value::<SetupChoice>(
+            serde_json::json!({"mode": "manual", "clients": []})
+        )
+        .is_err());
         // A damaged record asks again instead of guessing.
         std::fs::write(data.join(super::SETUP_FILE), b"{not json").unwrap();
         assert_eq!(read_choice(&data), None);
-        std::fs::write(data.join(super::SETUP_FILE), br#"{"mode":"automatic","clients":["../codex"]}"#).unwrap();
+        std::fs::write(
+            data.join(super::SETUP_FILE),
+            br#"{"mode":"automatic","clients":["../codex"]}"#,
+        )
+        .unwrap();
         assert_eq!(read_choice(&data), None);
         // A client a newer build knows is kept; the relay writes only to the clients it knows.
-        std::fs::write(data.join(super::SETUP_FILE), br#"{"mode":"automatic","clients":["some-new-agent"]}"#).unwrap();
+        std::fs::write(
+            data.join(super::SETUP_FILE),
+            br#"{"mode":"automatic","clients":["some-new-agent"]}"#,
+        )
+        .unwrap();
         assert_eq!(
             read_choice(&data),
-            Some(SetupChoice::Automatic { clients: vec!["some-new-agent".to_string()] })
+            Some(SetupChoice::Automatic {
+                clients: vec!["some-new-agent".to_string()]
+            })
         );
     }
 
@@ -740,8 +781,14 @@ mod tests {
     fn each_installation_keeps_its_own_relay_address() {
         let canonical = crate::build_identity::CANONICAL_APP_BUNDLE_ID;
         assert_eq!(super::relay_default_port(canonical), Some(23589));
-        assert_eq!(super::relay_default_port(&format!("{canonical}.dev.s0")), Some(23590));
-        assert_eq!(super::relay_default_port(&format!("{canonical}.dev.s12")), Some(23602));
+        assert_eq!(
+            super::relay_default_port(&format!("{canonical}.dev.s0")),
+            Some(23590)
+        );
+        assert_eq!(
+            super::relay_default_port(&format!("{canonical}.dev.s12")),
+            Some(23602)
+        );
         for other in [
             format!("{canonical}.dev.wabc123"),
             format!("{canonical}.dev.s"),
@@ -762,14 +809,26 @@ mod tests {
         let configured = || -> super::ControlReply {
             serde_json::from_value(serde_json::json!({"id": "request", "result": {
                 "clients": [{"client": "codex", "status": "configured"}],
-            }})).unwrap()
+            }}))
+            .unwrap()
         };
         assert!(super::inspection_reply(configured(), "request").is_err());
         assert!(super::configuration_reply(configured(), "request").is_ok());
-        let failed: super::ControlReply = serde_json::from_value(serde_json::json!({"id": "request", "error": "MCP_CLIENT_SETUP_FAILED"})).unwrap();
-        assert_eq!(super::configuration_reply(failed, "request").err(), Some("MCP_CLIENT_SETUP_FAILED"));
-        let other: super::ControlReply = serde_json::from_value(serde_json::json!({"id": "other", "result": {"clients": []}})).unwrap();
-        assert_eq!(super::configuration_reply(other, "request").err(), Some("MCP_PROCESS_OUTPUT_INVALID"));
+        let failed: super::ControlReply = serde_json::from_value(
+            serde_json::json!({"id": "request", "error": "MCP_CLIENT_SETUP_FAILED"}),
+        )
+        .unwrap();
+        assert_eq!(
+            super::configuration_reply(failed, "request").err(),
+            Some("MCP_CLIENT_SETUP_FAILED")
+        );
+        let other: super::ControlReply =
+            serde_json::from_value(serde_json::json!({"id": "other", "result": {"clients": []}}))
+                .unwrap();
+        assert_eq!(
+            super::configuration_reply(other, "request").err(),
+            Some("MCP_PROCESS_OUTPUT_INVALID")
+        );
     }
 
     #[test]

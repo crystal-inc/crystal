@@ -44,7 +44,6 @@ function shape(sections: ReturnType<typeof buildTokenTableSections>) {
 }
 
 describe('buildTokenTableSections', () => {
-
   it('builds ordered sections, heading rows, and keyboard keys from the same table', () => {
     const sections = buildTokenTableSections(
       [

@@ -40,12 +40,19 @@ export interface FigmaStroke {
 }
 
 /** True when all four sides carry the same width (an effectively-uniform per-side weight). */
-function sidesAllEqual(w: { top: number; right: number; bottom: number; left: number }): boolean {
+function sidesAllEqual(w: {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}): boolean {
   return w.top === w.right && w.right === w.bottom && w.bottom === w.left;
 }
 
 /** Neutral align → figma `strokeAlign`. Total 1:1 (uppercased). */
-function neutralAlignToFigma(align: NonNullable<Stroke['align']>): FigmaStrokeAlign {
+function neutralAlignToFigma(
+  align: NonNullable<Stroke['align']>,
+): FigmaStrokeAlign {
   switch (align) {
     case 'inside':
       return 'INSIDE';
@@ -57,7 +64,9 @@ function neutralAlignToFigma(align: NonNullable<Stroke['align']>): FigmaStrokeAl
 }
 
 /** Figma `strokeAlign` → neutral align. Total 1:1 (lowercased). */
-function figmaAlignToNeutral(align: FigmaStrokeAlign): NonNullable<Stroke['align']> {
+function figmaAlignToNeutral(
+  align: FigmaStrokeAlign,
+): NonNullable<Stroke['align']> {
   switch (align) {
     case 'INSIDE':
       return 'inside';
@@ -87,8 +96,16 @@ export function convertStrokeToFigma(s: Stroke): FigmaStroke {
     );
   }
   const { color, opacity } = hexToFigmaRGB(s.color);
-  const paint: Paint = { type: 'SOLID', color, opacity: opacity * (s.opacity ?? 1) };
-  const out: FigmaStroke = { paint, weight: s.width, align: neutralAlignToFigma(s.align ?? 'center') };
+  const paint: Paint = {
+    type: 'SOLID',
+    color,
+    opacity: opacity * (s.opacity ?? 1),
+  };
+  const out: FigmaStroke = {
+    paint,
+    weight: s.width,
+    align: neutralAlignToFigma(s.align ?? 'center'),
+  };
   if (s.dashPattern !== undefined && s.dashPattern.length > 0) {
     out.dashPattern = [...s.dashPattern];
     if (s.dashCap !== undefined) out.cap = neutralCapToFigma(s.dashCap);
@@ -119,13 +136,18 @@ export function convertStrokeToNeutral(fs: FigmaStroke): Stroke {
   // Individual weights read back as per-side ONLY when they genuinely differ;
   // an all-equal set collapses to the scalar `width` (mirrors collapseStrokeWeight),
   // so a uniform stroke round-trips byte-stable without a spurious per-side field.
-  const perSide = fs.perSideWeight !== undefined && !sidesAllEqual(fs.perSideWeight) ? fs.perSideWeight : undefined;
+  const perSide =
+    fs.perSideWeight !== undefined && !sidesAllEqual(fs.perSideWeight)
+      ? fs.perSideWeight
+      : undefined;
   return stroke({
     color: figmaRGBToHex(fs.paint.color, fs.paint.opacity ?? 1),
     width: fs.weight,
     align: figmaAlignToNeutral(fs.align),
     ...(dashed ? { dashPattern: [...fs.dashPattern!] } : {}),
-    ...(dashed && fs.cap !== undefined ? { dashCap: figmaCapToNeutral(fs.cap) } : {}),
+    ...(dashed && fs.cap !== undefined
+      ? { dashCap: figmaCapToNeutral(fs.cap) }
+      : {}),
     ...(perSide !== undefined ? { perSideWidth: { ...perSide } } : {}),
   });
 }

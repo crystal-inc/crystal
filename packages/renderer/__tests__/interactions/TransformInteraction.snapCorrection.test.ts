@@ -212,7 +212,11 @@ describe('TransformInteraction resize snapping — the correction lands in the r
         .map((g) => g.value);
     try {
       expect(
-        interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT),
+        interaction.onPointerDown(
+          ptr('pointerdown', grab.x, grab.y),
+          grab,
+          RECT,
+        ),
       ).toBe(true);
       move();
       expect(guideValues()).toContain(433);
@@ -237,7 +241,10 @@ describe('TransformInteraction resize snapping — the correction lands in the r
   it('snaps inside an offset frame and clears the guide only while Control bypasses snapping', async () => {
     const graph = offsetFrameScene();
     const selectedIds = new Set(['a']);
-    const { ctx, commits, setGuides, clearGuides } = makeCtx(graph, selectedIds);
+    const { ctx, commits, setGuides, clearGuides } = makeCtx(
+      graph,
+      selectedIds,
+    );
     const grab = handlePoint(graph, ctx, selectedIds, 'e');
     const target = { x: grab.x + 20, y: grab.y };
     const interaction = new TransformInteraction(ctx);
@@ -245,7 +252,9 @@ describe('TransformInteraction resize snapping — the correction lands in the r
       interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT),
     ).toBe(true);
     const move = (
-      modifiers: Partial<Pick<PointerEvent, 'ctrlKey' | 'metaKey' | 'shiftKey'>> = {},
+      modifiers: Partial<
+        Pick<PointerEvent, 'ctrlKey' | 'metaKey' | 'shiftKey'>
+      > = {},
     ) =>
       interaction.onPointerMove(
         { ...ptr('pointermove', target.x, target.y), ...modifiers },

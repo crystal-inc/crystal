@@ -1,25 +1,25 @@
-import type { BaseNode } from "@repo/engine/nodes";
-import { describe, expect, it, vi } from "vitest";
+import type { BaseNode } from '@repo/engine/nodes';
+import { describe, expect, it, vi } from 'vitest';
 import type {
   GeometryProjectionEnvironment,
   GeometryStage,
   TextMeasureContext,
-} from "../../../src/geometry-projection";
-import { layoutTextDoc } from "../../../src/shapes/text/layout";
-import type { UnwrappedRun } from "../../../src/shapes/text/wrap";
-import { makeFragmentFromPlainText, makeFragmentFromSpec } from "./_fixtures";
+} from '../../../src/geometry-projection';
+import { layoutTextDoc } from '../../../src/shapes/text/layout';
+import type { UnwrappedRun } from '../../../src/shapes/text/wrap';
+import { makeFragmentFromPlainText, makeFragmentFromSpec } from './_fixtures';
 
 function environment(calls: string[]): GeometryProjectionEnvironment {
   return Object.freeze({
     createMeasureContext: (): TextMeasureContext => {
-      calls.push("measure");
+      calls.push('measure');
       return {
-        font: "",
+        font: '',
         measureText: (text) => ({ width: text.length * 10 }),
       };
     },
     resolveFontCoverageFallback: (runs: readonly UnwrappedRun[]) => {
-      calls.push("coverage");
+      calls.push('coverage');
       return [...runs];
     },
     segmentGraphemes: (text: string) => {
@@ -34,28 +34,28 @@ function environment(calls: string[]): GeometryProjectionEnvironment {
   });
 }
 
-describe("layoutTextDoc explicit environment", () => {
-  it("threads its fresh metrics and segmentation through wrapping and ending truncation", () => {
+describe('layoutTextDoc explicit environment', () => {
+  it('threads its fresh metrics and segmentation through wrapping and ending truncation', () => {
     const calls: string[] = [];
     const fragment = makeFragmentFromSpec([
       {
-        type: "paragraph",
-        runs: [{ text: "ABCDE" }],
+        type: 'paragraph',
+        runs: [{ text: 'ABCDE' }],
       },
     ]);
     const createElement = vi.fn(() => {
-      throw new Error("ambient canvas reached");
+      throw new Error('ambient canvas reached');
     });
-    vi.stubGlobal("document", { createElement });
+    vi.stubGlobal('document', { createElement });
 
     const result = layoutTextDoc(
       fragment,
       {
         boxWidth: 25,
         boxHeight: 20,
-        autoResize: "fixed",
-        verticalAlign: "top",
-        textTruncation: "ending",
+        autoResize: 'fixed',
+        verticalAlign: 'top',
+        textTruncation: 'ending',
         maxLines: 1,
       },
       environment(calls),
@@ -63,33 +63,35 @@ describe("layoutTextDoc explicit environment", () => {
 
     expect(result.truncated).toBe(true);
     expect(result.lines).toHaveLength(1);
-    expect(result.lines[0]?.runs.at(-1)?.text.endsWith("…")).toBe(true);
-    expect(calls.filter((call) => call === "measure").length).toBeGreaterThan(2);
-    expect(calls).toContain("coverage");
-    expect(calls.some((call) => call.startsWith("segment:"))).toBe(true);
+    expect(result.lines[0]?.runs.at(-1)?.text.endsWith('…')).toBe(true);
+    expect(calls.filter((call) => call === 'measure').length).toBeGreaterThan(
+      2,
+    );
+    expect(calls).toContain('coverage');
+    expect(calls.some((call) => call.startsWith('segment:'))).toBe(true);
     expect(createElement).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
   });
 
-  it("derives the first-line baseline from measured mixed-run font metrics", () => {
+  it('derives the first-line baseline from measured mixed-run font metrics', () => {
     const explicit = environment([]);
     const result = layoutTextDoc(
       makeFragmentFromSpec([
         {
-          type: "paragraph",
+          type: 'paragraph',
           runs: [
             {
-              text: "small",
+              text: 'small',
               marks: {
                 fontSize: 10,
-                lineHeight: { unit: "px", value: 20 },
+                lineHeight: { unit: 'px', value: 20 },
               },
             },
             {
-              text: "large",
+              text: 'large',
               marks: {
                 fontSize: 20,
-                lineHeight: { unit: "px", value: 40 },
+                lineHeight: { unit: 'px', value: 40 },
               },
             },
           ],
@@ -98,15 +100,15 @@ describe("layoutTextDoc explicit environment", () => {
       {
         boxWidth: 1_000,
         boxHeight: 100,
-        autoResize: "fixed",
-        verticalAlign: "top",
-        textTruncation: "none",
+        autoResize: 'fixed',
+        verticalAlign: 'top',
+        textTruncation: 'none',
         maxLines: null,
       },
       {
         ...explicit,
         createMeasureContext: () => ({
-          font: "",
+          font: '',
           measureText(text) {
             const size = Number(/(\d+)px/u.exec(this.font)?.[1] ?? 16);
             return {
@@ -123,30 +125,30 @@ describe("layoutTextDoc explicit environment", () => {
     expect(result.lines[0]?.baseline).toBe(25);
   });
 
-  it("measures vertical metrics once per distinct font across wrapped lines", () => {
+  it('measures vertical metrics once per distinct font across wrapped lines', () => {
     let verticalMetricReads = 0;
     const explicit = environment([]);
     const result = layoutTextDoc(
       makeFragmentFromSpec([
         {
-          type: "paragraph",
-          runs: [{ text: "A".repeat(80) }],
+          type: 'paragraph',
+          runs: [{ text: 'A'.repeat(80) }],
         },
       ]),
       {
         boxWidth: 25,
         boxHeight: 1_000,
-        autoResize: "auto-height",
-        verticalAlign: "top",
-        textTruncation: "none",
+        autoResize: 'auto-height',
+        verticalAlign: 'top',
+        textTruncation: 'none',
         maxLines: null,
       },
       {
         ...explicit,
         createMeasureContext: () => ({
-          font: "",
+          font: '',
           measureText(text) {
-            if (text === "Hg") verticalMetricReads += 1;
+            if (text === 'Hg') verticalMetricReads += 1;
             return {
               width: text.length * 10,
               fontBoundingBoxAscent: 12,
@@ -162,30 +164,33 @@ describe("layoutTextDoc explicit environment", () => {
   });
 
   it.each([
-    ["empty", ""],
-    ["whitespace", "   \t"],
-    ["newline", "first\nsecond"],
-    ["unbreakable", "x".repeat(80)],
-    ["rtl", "שלום مرحبا"],
-    ["combining", "Cafe\u0301"],
-    ["emoji ZWJ", "👨‍👩‍👧"],
-  ])("measures the %s corpus without losing bounded geometry", (_name, text) => {
-    const result = layoutTextDoc(
-      makeFragmentFromPlainText(text),
-      {
-        boxWidth: 25,
-        boxHeight: 1_000,
-        autoResize: "auto-height",
-        verticalAlign: "top",
-        textTruncation: "none",
-        maxLines: null,
-      },
-      environment([]),
-    );
+    ['empty', ''],
+    ['whitespace', '   \t'],
+    ['newline', 'first\nsecond'],
+    ['unbreakable', 'x'.repeat(80)],
+    ['rtl', 'שלום مرحبا'],
+    ['combining', 'Cafe\u0301'],
+    ['emoji ZWJ', '👨‍👩‍👧'],
+  ])(
+    'measures the %s corpus without losing bounded geometry',
+    (_name, text) => {
+      const result = layoutTextDoc(
+        makeFragmentFromPlainText(text),
+        {
+          boxWidth: 25,
+          boxHeight: 1_000,
+          autoResize: 'auto-height',
+          verticalAlign: 'top',
+          textTruncation: 'none',
+          maxLines: null,
+        },
+        environment([]),
+      );
 
-    expect(result.lines.length).toBeGreaterThan(0);
-    expect(Number.isFinite(result.inlineSize)).toBe(true);
-    expect(Number.isFinite(result.blockSize)).toBe(true);
-    expect(result.blockSize).toBeGreaterThan(0);
-  });
+      expect(result.lines.length).toBeGreaterThan(0);
+      expect(Number.isFinite(result.inlineSize)).toBe(true);
+      expect(Number.isFinite(result.blockSize)).toBe(true);
+      expect(result.blockSize).toBeGreaterThan(0);
+    },
+  );
 });

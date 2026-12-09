@@ -35,6 +35,7 @@ import type { Scope } from './types';
 export function snapAnchorDelta(anchor: Scope, rawDeltaDeg: number): number {
   const target = anchor.orientation + rawDeltaDeg;
   const snapped =
-    Math.round(target / SELECTION_ROTATION_SNAP_DEGREES) * SELECTION_ROTATION_SNAP_DEGREES;
+    Math.round(target / SELECTION_ROTATION_SNAP_DEGREES) *
+    SELECTION_ROTATION_SNAP_DEGREES;
   return snapped - anchor.orientation;
 }

@@ -20,7 +20,11 @@ export const NO_WRAP_OPTS: LayoutOptions = {
 /** Helper to build a one-paragraph fragment with arbitrary attrs + text. */
 export function makeFragmentFromPlainText(
   text: string,
-  paragraphAttrs?: Partial<{ textAlign: string; paragraphSpacing: number; paragraphIndent: number }>,
+  paragraphAttrs?: Partial<{
+    textAlign: string;
+    paragraphSpacing: number;
+    paragraphIndent: number;
+  }>,
 ): Y.XmlFragment {
   const ydoc = new Y.Doc();
   const fragment = ydoc.get('t', Y.XmlFragment);
@@ -28,7 +32,10 @@ export function makeFragmentFromPlainText(
   // text children. Mirrors the empty-doc state the editor produces.
   const paragraphContent = text.length === 0 ? [] : [textSchema.text(text)];
   const docNode = textSchema.nodes.doc!.create(null, [
-    textSchema.nodes.paragraph!.create(paragraphAttrs ?? null, paragraphContent),
+    textSchema.nodes.paragraph!.create(
+      paragraphAttrs ?? null,
+      paragraphContent,
+    ),
   ]);
   prosemirrorJSONToYXmlFragment(textSchema, docNode.toJSON(), fragment);
   return fragment;
@@ -84,10 +91,15 @@ export interface ParagraphSpec {
 export interface ListSpec {
   type: 'bullet_list' | 'ordered_list';
   attrs?: Record<string, unknown>;
-  items: Array<{ attrs?: Record<string, unknown>; paragraphs: ParagraphSpec[] }>;
+  items: Array<{
+    attrs?: Record<string, unknown>;
+    paragraphs: ParagraphSpec[];
+  }>;
 }
 
-export function makeFragmentFromSpec(blocks: Array<ParagraphSpec | ListSpec>): Y.XmlFragment {
+export function makeFragmentFromSpec(
+  blocks: Array<ParagraphSpec | ListSpec>,
+): Y.XmlFragment {
   const ydoc = new Y.Doc();
   const fragment = ydoc.get('t', Y.XmlFragment);
   const docContent = blocks.map(buildBlock);
@@ -102,9 +114,15 @@ function buildBlock(spec: ParagraphSpec | ListSpec): PMNode {
   if (spec.type === 'paragraph') {
     return buildParagraph(spec);
   }
-  const listType = spec.type === 'bullet_list' ? textSchema.nodes.bullet_list! : textSchema.nodes.ordered_list!;
+  const listType =
+    spec.type === 'bullet_list'
+      ? textSchema.nodes.bullet_list!
+      : textSchema.nodes.ordered_list!;
   const items = spec.items.map((item) =>
-    textSchema.nodes.list_item!.create(item.attrs ?? null, item.paragraphs.map(buildParagraph)),
+    textSchema.nodes.list_item!.create(
+      item.attrs ?? null,
+      item.paragraphs.map(buildParagraph),
+    ),
   );
   return listType.create(spec.attrs ?? null, items);
 }

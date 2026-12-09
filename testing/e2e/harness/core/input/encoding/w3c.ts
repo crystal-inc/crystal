@@ -5,28 +5,28 @@ import {
   type InputProgram,
   type PointerButton,
   type TypedCharacterInputAction,
-} from "../program.ts";
+} from '../program.ts';
 
 export interface W3cPauseAction {
-  readonly type: "pause";
+  readonly type: 'pause';
   readonly duration: number;
 }
 
 export interface W3cKeyDownAction {
-  readonly type: "keyDown";
+  readonly type: 'keyDown';
   readonly value: string;
 }
 
 export interface W3cKeyUpAction {
-  readonly type: "keyUp";
+  readonly type: 'keyUp';
   readonly value: string;
 }
 
 export type W3cKeyAction = W3cKeyDownAction | W3cKeyUpAction;
 
 export interface W3cPointerMoveAction {
-  readonly type: "pointerMove";
-  readonly origin: "viewport";
+  readonly type: 'pointerMove';
+  readonly origin: 'viewport';
   readonly x: number;
   readonly y: number;
   readonly duration: number;
@@ -35,13 +35,13 @@ export interface W3cPointerMoveAction {
 export type W3cPointerButton = 0 | 1 | 2;
 
 export interface W3cPointerButtonAction {
-  readonly type: "pointerDown" | "pointerUp";
+  readonly type: 'pointerDown' | 'pointerUp';
   readonly button: W3cPointerButton;
 }
 
 export interface W3cWheelScrollAction {
-  readonly type: "scroll";
-  readonly origin: "viewport";
+  readonly type: 'scroll';
+  readonly origin: 'viewport';
   readonly x: number;
   readonly y: number;
   readonly deltaX: number;
@@ -50,15 +50,15 @@ export interface W3cWheelScrollAction {
 }
 
 export interface W3cKeyInputSource {
-  readonly type: "key";
-  readonly id: "crystal-keyboard";
+  readonly type: 'key';
+  readonly id: 'crystal-keyboard';
   readonly actions: readonly (W3cKeyAction | W3cPauseAction)[];
 }
 
 export interface W3cPointerInputSource {
-  readonly type: "pointer";
-  readonly id: "crystal-mouse";
-  readonly parameters: Readonly<{ pointerType: "mouse" }>;
+  readonly type: 'pointer';
+  readonly id: 'crystal-mouse';
+  readonly parameters: Readonly<{ pointerType: 'mouse' }>;
   readonly actions: readonly (
     | W3cPointerMoveAction
     | W3cPointerButtonAction
@@ -67,8 +67,8 @@ export interface W3cPointerInputSource {
 }
 
 export interface W3cWheelInputSource {
-  readonly type: "wheel";
-  readonly id: "crystal-wheel";
+  readonly type: 'wheel';
+  readonly id: 'crystal-wheel';
   readonly actions: readonly (W3cWheelScrollAction | W3cPauseAction)[];
 }
 
@@ -78,21 +78,21 @@ export type W3cInputSource =
   | W3cWheelInputSource;
 
 const W3C_NAMED_KEYS = new Map<string, string>([
-  ["Alt", "\uE00A"],
-  ["Control", "\uE009"],
-  ["Meta", "\uE03D"],
-  ["Shift", "\uE008"],
-  ["Space", "\uE00D"],
-  ["Enter", "\uE007"],
-  ["Tab", "\uE004"],
-  ["Escape", "\uE00C"],
-  ["Backspace", "\uE003"],
-  ["Delete", "\uE017"],
-  ["ArrowLeft", "\uE012"],
-  ["ArrowRight", "\uE014"],
-  ["ArrowUp", "\uE013"],
-  ["ArrowDown", "\uE015"],
-  ["F2", "\uE032"],
+  ['Alt', '\uE00A'],
+  ['Control', '\uE009'],
+  ['Meta', '\uE03D'],
+  ['Shift', '\uE008'],
+  ['Space', '\uE00D'],
+  ['Enter', '\uE007'],
+  ['Tab', '\uE004'],
+  ['Escape', '\uE00C'],
+  ['Backspace', '\uE003'],
+  ['Delete', '\uE017'],
+  ['ArrowLeft', '\uE012'],
+  ['ArrowRight', '\uE014'],
+  ['ArrowUp', '\uE013'],
+  ['ArrowDown', '\uE015'],
+  ['F2', '\uE032'],
 ]);
 
 function encodePhysicalKey(key: string): string {
@@ -111,24 +111,24 @@ function encodeTypedCharacter(action: TypedCharacterInputAction): string {
     (codePoint >= 0xd800 && codePoint <= 0xdfff)
   ) {
     throw new Error(
-      "Typed character must contain exactly one Unicode code point",
+      'Typed character must contain exactly one Unicode code point',
     );
   }
   if (codePoint >= 0xe000 && codePoint <= 0xe05d) {
     throw new Error(
-      "Reserved WebDriver private-use key cannot be a typed character",
+      'Reserved WebDriver private-use key cannot be a typed character',
     );
   }
   return action.character;
 }
 
 function encodeKeyAction(
-  action: Extract<InputAction, Readonly<{ device: "key" }>>,
+  action: Extract<InputAction, Readonly<{ device: 'key' }>>,
 ): W3cKeyAction {
   return {
     type: action.type,
     value:
-      action.kind === "physicalKey"
+      action.kind === 'physicalKey'
         ? encodePhysicalKey(action.key)
         : encodeTypedCharacter(action),
   };
@@ -136,24 +136,24 @@ function encodeKeyAction(
 
 function encodePointerButton(button: PointerButton): W3cPointerButton {
   switch (button) {
-    case "left":
+    case 'left':
       return 0;
-    case "middle":
+    case 'middle':
       return 1;
-    case "right":
+    case 'right':
       return 2;
   }
 }
 
 function pause(duration: number): W3cPauseAction {
-  return { type: "pause", duration };
+  return { type: 'pause', duration };
 }
 
 function hasDurationBearingAction(actions: readonly InputAction[]): boolean {
   return actions.some(
     (action) =>
-      action.device === "wheel" ||
-      (action.device === "pointer" && action.type === "pointerMove"),
+      action.device === 'wheel' ||
+      (action.device === 'pointer' && action.type === 'pointerMove'),
   );
 }
 
@@ -161,13 +161,13 @@ function encodeValidatedW3cInputProgram(
   validated: InputProgram,
 ): readonly W3cInputSource[] {
   const hasKey = validated.ticks.some((tick) =>
-    tick.actions.some((action) => action.device === "key"),
+    tick.actions.some((action) => action.device === 'key'),
   );
   const hasPointer = validated.ticks.some((tick) =>
-    tick.actions.some((action) => action.device === "pointer"),
+    tick.actions.some((action) => action.device === 'pointer'),
   );
   const hasWheel = validated.ticks.some((tick) =>
-    tick.actions.some((action) => action.device === "wheel"),
+    tick.actions.some((action) => action.device === 'wheel'),
   );
 
   const keyActions: Array<W3cKeyAction | W3cPauseAction> = [];
@@ -178,18 +178,18 @@ function encodeValidatedW3cInputProgram(
 
   for (const tick of validated.ticks) {
     const keyAction = tick.actions.find(
-      (action): action is Extract<InputAction, Readonly<{ device: "key" }>> =>
-        action.device === "key",
+      (action): action is Extract<InputAction, Readonly<{ device: 'key' }>> =>
+        action.device === 'key',
     );
     const pointerAction = tick.actions.find(
       (
         action,
-      ): action is Extract<InputAction, Readonly<{ device: "pointer" }>> =>
-        action.device === "pointer",
+      ): action is Extract<InputAction, Readonly<{ device: 'pointer' }>> =>
+        action.device === 'pointer',
     );
     const wheelAction = tick.actions.find(
-      (action): action is Extract<InputAction, Readonly<{ device: "wheel" }>> =>
-        action.device === "wheel",
+      (action): action is Extract<InputAction, Readonly<{ device: 'wheel' }>> =>
+        action.device === 'wheel',
     );
     const waitDuration = tick.actions.length === 0 ? tick.durationMs : 0;
 
@@ -202,10 +202,10 @@ function encodeValidatedW3cInputProgram(
     }
 
     if (hasPointer) {
-      if (pointerAction?.type === "pointerMove") {
+      if (pointerAction?.type === 'pointerMove') {
         pointerActions.push({
-          type: "pointerMove",
-          origin: "viewport",
+          type: 'pointerMove',
+          origin: 'viewport',
           x: pointerAction.x,
           y: pointerAction.y,
           duration: tick.durationMs,
@@ -225,8 +225,8 @@ function encodeValidatedW3cInputProgram(
         wheelActions.push(pause(waitDuration));
       } else {
         wheelActions.push({
-          type: "scroll",
-          origin: "viewport",
+          type: 'scroll',
+          origin: 'viewport',
           x: wheelAction.x,
           y: wheelAction.y,
           deltaX: wheelAction.deltaX,
@@ -250,23 +250,23 @@ function encodeValidatedW3cInputProgram(
   const sources: W3cInputSource[] = [];
   if (hasKey) {
     sources.push({
-      type: "key",
-      id: "crystal-keyboard",
+      type: 'key',
+      id: 'crystal-keyboard',
       actions: keyActions,
     });
   }
   if (hasPointer) {
     sources.push({
-      type: "pointer",
-      id: "crystal-mouse",
-      parameters: { pointerType: "mouse" },
+      type: 'pointer',
+      id: 'crystal-mouse',
+      parameters: { pointerType: 'mouse' },
       actions: pointerActions,
     });
   }
   if (hasWheel) {
     sources.push({
-      type: "wheel",
-      id: "crystal-wheel",
+      type: 'wheel',
+      id: 'crystal-wheel',
       actions: wheelActions,
     });
   }

@@ -56,13 +56,14 @@ export function walk(node: INode, ctx: WalkContext): BaseNode[] {
 function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
   const elTransform = node.attributes.transform ?? '';
   const transform = composeTransform(ctx.transform, elTransform);
-  const matched = ctx.stylesheet.length === 0
-    ? {}
-    : matchDeclarations(ctx.stylesheet, {
-        name: node.name,
-        id: node.attributes.id,
-        classes: classesOf(node.attributes.class),
-      });
+  const matched =
+    ctx.stylesheet.length === 0
+      ? {}
+      : matchDeclarations(ctx.stylesheet, {
+          name: node.name,
+          id: node.attributes.id,
+          classes: classesOf(node.attributes.class),
+        });
   const style = resolveStyle(node.attributes, ctx.inheritedStyle, matched);
 
   switch (node.name) {
@@ -84,7 +85,11 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
       return [pathNodeFromD(d, transform, style, ctx.defs, effects, node, ctx)];
     }
     case 'g': {
-      const groupChildren = walk(node, { ...ctx, transform, inheritedStyle: toInheritedStyle(style) });
+      const groupChildren = walk(node, {
+        ...ctx,
+        transform,
+        inheritedStyle: toInheritedStyle(style),
+      });
       // SVG <g> is a pure grouping primitive — a transform + children container
       // with no box of its own (no fill, no stroke, no clip). The engine's
       // 'group' node is the faithful mapping: its defaults definition seeds
@@ -104,7 +109,8 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
       return [group];
     }
     case 'use': {
-      const hrefRaw = node.attributes.href ?? node.attributes['xlink:href'] ?? '';
+      const hrefRaw =
+        node.attributes.href ?? node.attributes['xlink:href'] ?? '';
       const id = hrefRaw.replace(/^#/, '');
       if (ctx.resolvingRefs.has(id)) {
         ctx.report.add('use-broken-ref', id);
@@ -116,14 +122,19 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
         return null;
       }
       // Use's x/y are equivalent to an additional translate after the existing transform.
-      const useXY = node.attributes.x !== undefined || node.attributes.y !== undefined
-        ? `translate(${node.attributes.x ?? 0} ${node.attributes.y ?? 0})`
-        : '';
+      const useXY =
+        node.attributes.x !== undefined || node.attributes.y !== undefined
+          ? `translate(${node.attributes.x ?? 0} ${node.attributes.y ?? 0})`
+          : '';
       const useTransform = composeTransform(transform, useXY);
       const newResolving = new Set(ctx.resolvingRefs);
       newResolving.add(id);
       // Re-walk the target with the use's combined transform.
-      const inlined = walkOne(target, { ...ctx, transform: useTransform, resolvingRefs: newResolving });
+      const inlined = walkOne(target, {
+        ...ctx,
+        transform: useTransform,
+        resolvingRefs: newResolving,
+      });
       return inlined;
     }
     case 'image': {
@@ -153,7 +164,13 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
       // SVG `<text>` → a native (ProseMirror / Y.XmlFragment) engine text node.
       // `style` already carries the resolved font/fill/anchor for this element;
       // the converter handles per-<tspan> run overrides + baseline placement.
-      const textNode = convertTextElement(node, transform, style, ctx.report, ctx.defs);
+      const textNode = convertTextElement(
+        node,
+        transform,
+        style,
+        ctx.report,
+        ctx.defs,
+      );
       return textNode ? [textNode] : null;
     }
     default:
@@ -172,7 +189,10 @@ function resolveElementFilter(node: INode, ctx: WalkContext): Effect[] {
   return parseFilter(def, ctx.report);
 }
 
-function bboxOfSubPaths(subPaths: SubPath[]): { width: number; height: number } {
+function bboxOfSubPaths(subPaths: SubPath[]): {
+  width: number;
+  height: number;
+} {
   const { minX, minY, maxX, maxY } = computeSubPathsBounds(subPaths);
   // Empty subpath list — degenerate but valid (e.g. <path d=""/>).
   if (!Number.isFinite(minX)) return { width: 0, height: 0 };
@@ -198,8 +218,16 @@ function resolveFills(
   defs: Map<string, INode>,
   elementBox: { width: number; height: number },
 ): Fill[] {
-  const paint = resolvePaintValue(style.fill, style.fillOpacity * style.opacity, style.currentColor, defs, elementBox);
-  return paint ? [{ paint, opacity: 1, visible: true, blendMode: 'normal' }] : [];
+  const paint = resolvePaintValue(
+    style.fill,
+    style.fillOpacity * style.opacity,
+    style.currentColor,
+    defs,
+    elementBox,
+  );
+  return paint
+    ? [{ paint, opacity: 1, visible: true, blendMode: 'normal' }]
+    : [];
 }
 
 /** Resolve `style.stroke` → engine `Stroke[]` (empty when `none` / unresolved url). */
@@ -208,13 +236,36 @@ function resolveStrokes(
   defs: Map<string, INode>,
   elementBox: { width: number; height: number },
 ): Stroke[] {
-  const paint = resolvePaintValue(style.stroke, style.strokeOpacity * style.opacity, style.currentColor, defs, elementBox);
+  const paint = resolvePaintValue(
+    style.stroke,
+    style.strokeOpacity * style.opacity,
+    style.currentColor,
+    defs,
+    elementBox,
+  );
   return paint
-    ? [{ paint, weight: uniformValue(style.strokeWidth), opacity: 1, position: 'center', visible: true, blendMode: 'normal' }]
+    ? [
+        {
+          paint,
+          weight: uniformValue(style.strokeWidth),
+          opacity: 1,
+          position: 'center',
+          visible: true,
+          blendMode: 'normal',
+        },
+      ]
     : [];
 }
 
-function pathNodeFromD(d: string, transformStr: string, style: ResolvedStyle, defs: Map<string, INode>, effects: Effect[], node: INode, ctx: WalkContext): BaseNode {
+function pathNodeFromD(
+  d: string,
+  transformStr: string,
+  style: ResolvedStyle,
+  defs: Map<string, INode>,
+  effects: Effect[],
+  node: INode,
+  ctx: WalkContext,
+): BaseNode {
   // Phases (top-down):
   //   1. parse `d` → PathComponent with absolute, cubic-only segments
   //   2. bake clipPath into geometry (destructive, lossy for open subpaths)

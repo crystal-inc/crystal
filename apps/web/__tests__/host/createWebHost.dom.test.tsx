@@ -59,7 +59,8 @@ describe('createWebHost', () => {
     expect(host.renderer.kind).toBe('wasm');
     const canvas = document.createElement('canvas');
     const callbacks = { onContextLost: vi.fn() };
-    if (host.renderer.kind === 'wasm') void host.renderer.load(canvas, callbacks);
+    if (host.renderer.kind === 'wasm')
+      void host.renderer.load(canvas, callbacks);
     // The editor's canvas hands its image preparation to the browser worker.
     expect(concreteLoadRenderCore).toHaveBeenCalledWith(canvas, callbacks, {
       imagePreparationWorker: createImagePreparationWorker,

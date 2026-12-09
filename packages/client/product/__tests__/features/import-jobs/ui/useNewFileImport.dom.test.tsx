@@ -20,13 +20,10 @@ vi.mock('@/features/product-analytics/core/productAnalytics', () => ({
 vi.mock('@/navigation/RouterProvider', () => ({
   useNavigation: () => ({ captureNavigation: () => () => {} }),
 }));
-vi.mock(
-  '@/features/workspace-runtime/WorkspaceRuntimeProvider',
-  async () => {
-    const { fakeDocuments } = await import('../_fakeDocuments');
-    return { useOptionalWorkspaceDocumentService: () => fakeDocuments };
-  },
-);
+vi.mock('@/features/workspace-runtime/WorkspaceRuntimeProvider', async () => {
+  const { fakeDocuments } = await import('../_fakeDocuments');
+  return { useOptionalWorkspaceDocumentService: () => fakeDocuments };
+});
 vi.mock('@/features/workspace-catalog', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/features/workspace-catalog')>()),
   useWorkspaceCatalog: () => ({
@@ -68,7 +65,9 @@ function gatedImporter() {
   return { importer, release, waiting, disposed };
 }
 
-function renderImporter(importer: ReturnType<typeof gatedImporter>['importer']) {
+function renderImporter(
+  importer: ReturnType<typeof gatedImporter>['importer'],
+) {
   const onImported = vi.fn();
   const client = new QueryClient();
   const hook = renderHook(
@@ -116,9 +115,7 @@ it.each([
     // The earlier file is listed and keeps importing; only its warm doc goes.
     expect(disposed).toEqual(['a.fig']);
     // Each file's job reports its own outcome once its content lands.
-    expect(
-      mocks.tracked.filter((data) => data.type === 'output'),
-    ).toEqual([]);
+    expect(mocks.tracked.filter((data) => data.type === 'output')).toEqual([]);
   },
 );
 

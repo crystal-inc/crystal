@@ -255,8 +255,10 @@ function installMixedNames(): void {
           // A wrapping label answers with its text element; an `aria-label`led
           // button answers with itself; a plain `for`/`id` input likewise.
           if (label === 'Value') return [element('span::Value', 'span', '')];
-          if (label === 'Close') return [element('button::Close', 'button', '')];
-          if (label === 'Name') return [element('input::Name', 'input', 'brand')];
+          if (label === 'Close')
+            return [element('button::Close', 'button', '')];
+          if (label === 'Name')
+            return [element('input::Name', 'input', 'brand')];
           if (label === 'Twin') {
             return [element('input::Twin#0', 'input', 'a')];
           }
@@ -347,7 +349,5 @@ test('a native profile asks one query and still keeps only form controls', async
   );
 
   assert.equal(controls.length, 1);
-  assert.deepEqual(selectors, [
-    "-ios predicate string:title == 'Value'",
-  ]);
+  assert.deepEqual(selectors, ["-ios predicate string:title == 'Value'"]);
 });

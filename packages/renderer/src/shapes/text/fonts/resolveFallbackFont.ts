@@ -20,6 +20,10 @@ export function resolveFallbackFont(
 ): { family: string; weight: number; italic: boolean } | null {
   const fallback = getTextFallbackRegistered(primaryWeight, primaryItalic);
   return fallback
-    ? { family: fallback.family, weight: fallback.weight, italic: fallback.italic }
+    ? {
+        family: fallback.family,
+        weight: fallback.weight,
+        italic: fallback.italic,
+      }
     : null;
 }

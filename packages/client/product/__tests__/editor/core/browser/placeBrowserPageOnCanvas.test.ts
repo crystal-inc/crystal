@@ -10,9 +10,13 @@ afterEach(async () => {
 
 describe('placeBrowserPageOnCanvas', () => {
   it('refuses a page that is not one of the user pages before capturing anything', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: crypto.randomUUID() });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: crypto.randomUUID(),
+    });
     docs.push(doc);
-    const libraryId = await doc.atomic('library', () => doc.ensureLibraryPage());
+    const libraryId = await doc.atomic('library', () =>
+      doc.ensureLibraryPage(),
+    );
     const capturePage = vi.fn();
     const place = (pageId: string) =>
       placeBrowserPageOnCanvas(

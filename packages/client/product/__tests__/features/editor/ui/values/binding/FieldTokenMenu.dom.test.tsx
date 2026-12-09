@@ -17,15 +17,21 @@ describe('<FieldTokenMenu>', () => {
     const field = screen.getByLabelText('Width');
 
     await user.pointer({ keys: '[MouseRight]', target: field });
-    await user.click(await screen.findByRole('menuitem', { name: 'Bind token…' }));
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Bind token…' }),
+    );
     expect(onBind).toHaveBeenCalledOnce();
 
     await user.pointer({ keys: '[MouseRight]', target: field });
-    await user.click(await screen.findByRole('menuitem', { name: 'Create token from value' }));
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Create token from value' }),
+    );
     expect(onCreate).toHaveBeenCalledOnce();
 
     await user.pointer({ keys: '[MouseRight]', target: field });
-    await user.click(await screen.findByRole('menuitem', { name: 'Copy value' }));
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Copy value' }),
+    );
     await expect(navigator.clipboard.readText()).resolves.toBe('257');
   });
 
@@ -35,9 +41,18 @@ describe('<FieldTokenMenu>', () => {
         <input aria-label='Width' />
       </FieldTokenMenu>,
     );
-    await user.pointer({ keys: '[MouseRight]', target: screen.getByLabelText('Width') });
-    for (const name of ['Bind token…', 'Create token from value', 'Copy value']) {
-      const item = (await screen.findByRole('menuitem', { name })) as HTMLButtonElement;
+    await user.pointer({
+      keys: '[MouseRight]',
+      target: screen.getByLabelText('Width'),
+    });
+    for (const name of [
+      'Bind token…',
+      'Create token from value',
+      'Copy value',
+    ]) {
+      const item = (await screen.findByRole('menuitem', {
+        name,
+      })) as HTMLButtonElement;
       expect(item.disabled).toBe(true);
     }
   });

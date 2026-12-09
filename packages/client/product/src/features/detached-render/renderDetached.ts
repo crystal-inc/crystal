@@ -66,7 +66,10 @@ export async function renderDetached<J extends DetachedRenderJob>(
       .catch((error: unknown) => {
         signal.throwIfAborted();
         if (error instanceof LocalAgentEditorRequestError) throw error;
-        console.warn('[detached-render] off-thread render failed; rendering here', error);
+        console.warn(
+          '[detached-render] off-thread render failed; rendering here',
+          error,
+        );
         return null;
       });
     signal.throwIfAborted();
@@ -81,11 +84,15 @@ export async function renderDetached<J extends DetachedRenderJob>(
     throw new LocalAgentEditorRequestError('unavailable', 'canvas not ready');
   return runDetachedRenderJob(job, {
     ...deps,
-    loadFonts: (usages) => collectUsedSceneFonts(usages, deps.fonts, deps.signal),
+    loadFonts: (usages) =>
+      collectUsedSceneFonts(usages, deps.fonts, deps.signal),
   });
 }
 
-const rasterizers = new WeakMap<SceneRasterizerHostFactoryV1, SceneRasterizerV1>();
+const rasterizers = new WeakMap<
+  SceneRasterizerHostFactoryV1,
+  SceneRasterizerV1
+>();
 
 /**
  * How this editor renders away from the canvas: the host's worker, if it has one, and a

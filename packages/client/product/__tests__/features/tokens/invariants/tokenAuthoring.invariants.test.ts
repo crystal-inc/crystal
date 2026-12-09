@@ -17,9 +17,7 @@ import {
   tokenTypeSummary,
 } from '@/features/tokens/shared/domain/tokenAuthoring';
 import { REGISTRY_TOKEN_TYPES } from './_tokenTypeArbitraries';
-import {
-  registryCompositeFieldArb,
-} from './_tokenAuthoringArbitraries';
+import { registryCompositeFieldArb } from './_tokenAuthoringArbitraries';
 
 const tokenTypeArb = () => fc.constantFrom(...REGISTRY_TOKEN_TYPES);
 
@@ -83,7 +81,6 @@ describe('defaultCompositeFieldSource', () => {
 });
 
 describe('compositeFieldLabel', () => {
-
   /**
    * The load-bearing one for the surfaces: a designer looking for the
    * `paragraphIndent` field has to be able to find it by that name. A label

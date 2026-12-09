@@ -103,7 +103,11 @@ it('looks a hosted file up only on an event about it, through its own link', asy
   expect(fake.catalog.subscribe).not.toHaveBeenCalled();
 
   trashed = true;
-  emit({ seq: 2, kind: 'changed', resource: { kind: 'workspace', id: 'file' } });
+  emit({
+    seq: 2,
+    kind: 'changed',
+    resource: { kind: 'workspace', id: 'file' },
+  });
   await vi.waitFor(() => expect(removed).toHaveBeenCalledOnce());
   expect(requests).toHaveLength(1);
   expect(requests[0]!.headers.get('x-crystal-resource-link')).toBe(

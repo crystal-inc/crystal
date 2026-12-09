@@ -276,7 +276,9 @@ function fromCrystalNodeComponents(
   if (!components) return undefined;
   const result = { ...components } as Record<string, unknown>;
   if (Array.isArray(result.fills)) {
-    result.fills = { fills: (result.fills as CrystalFill[]).map(fromCrystalFill) };
+    result.fills = {
+      fills: (result.fills as CrystalFill[]).map(fromCrystalFill),
+    };
   }
   if (Array.isArray(result.strokes)) {
     result.strokes = {
@@ -287,7 +289,9 @@ function fromCrystalNodeComponents(
     result.effects = { effects: result.effects };
   if (result.cornerRadius) {
     result.cornerRadius = {
-      cornerRadius: fromCrystalCorner(result.cornerRadius as CrystalCornerRadius),
+      cornerRadius: fromCrystalCorner(
+        result.cornerRadius as CrystalCornerRadius,
+      ),
     };
   }
   return result as Partial<NodeComponents>;
@@ -580,9 +584,9 @@ function createCrystalSurface(
         },
       });
       return result.ok
-        // `variableId` is the SDK's response field, not ours — the
-        // `createVariable` contract is the universal plugin API's.
-        ? { ok: true, data: { variableId: String(tokenId) } }
+        ? // `variableId` is the SDK's response field, not ours — the
+          // `createVariable` contract is the universal plugin API's.
+          { ok: true, data: { variableId: String(tokenId) } }
         : { ok: false, error: result.error };
     },
     insertNode: (input) => {
@@ -596,7 +600,9 @@ function createCrystalSurface(
           ? ({
               ...input,
               patch: {
-                cornerRadius: fromCrystalCorner(input.patch as CrystalCornerRadius),
+                cornerRadius: fromCrystalCorner(
+                  input.patch as CrystalCornerRadius,
+                ),
               },
             } as UpdateComponentInput)
           : (input as UpdateComponentInput),
@@ -702,9 +708,7 @@ function createCrystalSurface(
       const tree = treeFromSnapshot(snapshot, current);
       const selection = ids.map(String);
       if (current) lastSelection.current = selection;
-      return selection.flatMap((id) =>
-        tree.has(id) ? [tree.get(id)!] : [],
-      );
+      return selection.flatMap((id) => (tree.has(id) ? [tree.get(id)!] : []));
     },
     // crystal pages have MANY root nodes, not one root node — there is no single
     // page-root shape to return (figma's page isn't a scene node either).
@@ -720,7 +724,9 @@ function createCrystalSurface(
       surface.reads.getSelection(),
     ]);
     const tree = treeFromSnapshot(snapshot, cacheScope.isCurrent(generation));
-    const all = [...tree.values()].map((node) => crystalRichNodeToNeutral(node));
+    const all = [...tree.values()].map((node) =>
+      crystalRichNodeToNeutral(node),
+    );
     const byId = new Map(all.map((node) => [String(node.id), node]));
     const selectionIds = selected.map((id) => nodeId(String(id)));
     const selection = selectionIds.flatMap((id) => {

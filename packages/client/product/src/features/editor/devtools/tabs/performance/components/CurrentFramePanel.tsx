@@ -37,53 +37,54 @@ export function CurrentFramePanel({
   const idleGap = summary !== null && summary.dtMs > 100;
   const idleTicks = ticks - renderedTicks;
   return (
-    <section className="mb-3" aria-label="Current frame">
-      <div className="flex items-baseline justify-between">
-        <span className="font-semibold">current frame</span>
-        <span className="text-foreground-muted">
-          render p50 {p50.toFixed(1)} · p95 {p95.toFixed(1)} · max {max.toFixed(1)} ms
+    <section className='mb-3' aria-label='Current frame'>
+      <div className='flex items-baseline justify-between'>
+        <span className='font-semibold'>current frame</span>
+        <span className='text-foreground-muted'>
+          render p50 {p50.toFixed(1)} · p95 {p95.toFixed(1)} · max{' '}
+          {max.toFixed(1)} ms
         </span>
       </div>
-      <div className="mt-1 flex items-baseline gap-4">
+      <div className='mt-1 flex items-baseline gap-4'>
         {/* HERO — the real render work this frame. THE jank signal; red over budget. */}
-        <Tooltip description="render() main-thread work this frame (sum of every pass) — THE value to watch; red when over the frame budget">
+        <Tooltip description='render() main-thread work this frame (sum of every pass) — THE value to watch; red when over the frame budget'>
           <span
             className={`text-display font-bold tabular-nums ${overBudget ? 'text-red-400' : ''}`}
           >
             {renderMs !== null ? renderMs.toFixed(1) : unmeasured ? 'n/a' : '—'}
-            <span className="ml-0.5 text-title font-normal text-foreground-muted">
+            <span className='ml-0.5 text-title font-normal text-foreground-muted'>
               {unmeasured ? 'render — not measured on this host' : 'ms render'}
             </span>
           </span>
         </Tooltip>
         {/* Muted cadence. Large = idle gap (the loop slept) — informational, not jank. */}
-        <Tooltip description="wall-clock since the last frame. Render-on-demand sleeps when idle, so a large value is just an idle gap — NOT jank.">
-          <span
-            className="text-section-label tabular-nums text-foreground-muted"
-          >
+        <Tooltip description='wall-clock since the last frame. Render-on-demand sleeps when idle, so a large value is just an idle gap — NOT jank.'>
+          <span className='text-section-label tabular-nums text-foreground-muted'>
             {summary ? summary.dtMs.toFixed(0) : '—'}
-            <span className="ml-0.5">ms since{idleGap ? ' · idle' : ''}</span>
+            <span className='ml-0.5'>ms since{idleGap ? ' · idle' : ''}</span>
           </span>
         </Tooltip>
-        <Tooltip description="render() wall-to-wall timer — counts the idle gap before a wake frame; not jank">
-          <span
-            className="text-section-label tabular-nums text-foreground-muted"
-          >
-            {summary?.totalFrameMs != null ? summary.totalFrameMs.toFixed(0) : '—'}
-            <span className="ml-0.5">ms wall</span>
+        <Tooltip description='render() wall-to-wall timer — counts the idle gap before a wake frame; not jank'>
+          <span className='text-section-label tabular-nums text-foreground-muted'>
+            {summary?.totalFrameMs != null
+              ? summary.totalFrameMs.toFixed(0)
+              : '—'}
+            <span className='ml-0.5'>ms wall</span>
           </span>
         </Tooltip>
       </div>
-      <div className="text-foreground-muted">
+      <div className='text-foreground-muted'>
         dominant:{' '}
-        <span className="text-foreground">
-          {summary ? `${summary.dominant.label} ${summary.dominant.ms.toFixed(1)}ms` : '—'}
+        <span className='text-foreground'>
+          {summary
+            ? `${summary.dominant.label} ${summary.dominant.ms.toFixed(1)}ms`
+            : '—'}
         </span>
       </div>
       {/* Ticks the loop woke for against ticks that produced a frame. A wide gap
           is a canvas that is awake and drawing nothing — a state the profiler
           could not show at all while it sampled only rendered frames. */}
-      <div className="text-foreground-muted">
+      <div className='text-foreground-muted'>
         ticks:{' '}
         <span className={idleTicks > 0 ? 'text-amber-400' : 'text-foreground'}>
           {renderedTicks}/{ticks} rendered

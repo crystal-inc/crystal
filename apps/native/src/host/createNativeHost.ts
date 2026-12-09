@@ -398,17 +398,26 @@ export function createNativeHost(
       : {}),
     ...(options.enableLocalAi
       ? {
-          async renderDetached(...args: Parameters<NonNullable<ClientHost['renderDetached']>>) {
-            const { nativeDetachedRender } = await import('./detached-render-worker/nativeDetachedRender');
+          async renderDetached(
+            ...args: Parameters<NonNullable<ClientHost['renderDetached']>>
+          ) {
+            const { nativeDetachedRender } =
+              await import('./detached-render-worker/nativeDetachedRender');
             return nativeDetachedRender.run(...args);
           },
           retainDetachedRender() {
             let release: (() => void) | undefined;
             let released = false;
-            import('./detached-render-worker/nativeDetachedRender').then(({ nativeDetachedRender }) => {
-              if (!released) release = nativeDetachedRender.retain();
-            }, () => {});
-            return () => { released = true; release?.(); };
+            import('./detached-render-worker/nativeDetachedRender').then(
+              ({ nativeDetachedRender }) => {
+                if (!released) release = nativeDetachedRender.retain();
+              },
+              () => {},
+            );
+            return () => {
+              released = true;
+              release?.();
+            };
           },
           async measureAgentGeometry(
             ...args: Parameters<NonNullable<ClientHost['measureAgentGeometry']>>

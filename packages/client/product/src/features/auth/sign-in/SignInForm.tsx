@@ -22,7 +22,10 @@ export interface SignInFormProps {
  * A successful sign-in needs no step of its own here — the session it opened is what switches
  * the product in.
  */
-export function SignInForm({ onSignIn, onResendVerification }: SignInFormProps) {
+export function SignInForm({
+  onSignIn,
+  onResendVerification,
+}: SignInFormProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   // The address the LAST attempt used, not whatever is typed now: a resend must go to the account

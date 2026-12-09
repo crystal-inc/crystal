@@ -20,7 +20,10 @@ import { moveNodePreservingWorldPosition } from './moveNode';
  * undo step (e.g., the canvas context menu) must wrap this call in
  * `doc.atomic(...)` themselves.
  */
-export function unwrapContainer(graph: SceneGraphLike, containerId: string): string[] | null {
+export function unwrapContainer(
+  graph: SceneGraphLike,
+  containerId: string,
+): string[] | null {
   const container = graph.getNode(containerId);
   if (!container) return null;
 

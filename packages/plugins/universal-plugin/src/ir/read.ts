@@ -44,7 +44,11 @@ export interface RenderedBounds {
  * import kind) are intentionally absent — a façade reaching a snapshot carrying one
  * would surface it verbatim, but neither is authorable through the get/set surface.
  */
-export type ComponentPropertyType = 'variant' | 'boolean' | 'text' | 'instanceSwap';
+export type ComponentPropertyType =
+  | 'variant'
+  | 'boolean'
+  | 'text'
+  | 'instanceSwap';
 
 /**
  * One resolved component-property value on an instance — mirrors a Figma

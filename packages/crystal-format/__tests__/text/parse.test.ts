@@ -28,10 +28,15 @@ const FULL = `<Crystal version="1" baseFontSize={16}>
 `;
 
 it('validates text attributes without preparing an editable body for each text node', () => {
-  const xml = Array.from({ length: 64 }, (_, i) =>
-    `<Text id="text-${i}" autoResize="fixed">Hello <b>world</b></Text>`,
+  const xml = Array.from(
+    { length: 64 },
+    (_, i) =>
+      `<Text id="text-${i}" autoResize="fixed">Hello <b>world</b></Text>`,
   ).join('\n');
-  const options = { mode: 'lenient', fragment: { pageId: 'page', parentId: null } } as const;
+  const options = {
+    mode: 'lenient',
+    fragment: { pageId: 'page', parentId: null },
+  } as const;
   // A catalogue entry for initial Text defaults may be initialized once.
   parse('<Text id="warmup" />', options);
   const get = vi.spyOn(Y.Doc.prototype, 'get');
@@ -39,7 +44,9 @@ it('validates text attributes without preparing an editable body for each text n
     const result = parse(xml, options);
     expect(result.diagnostics).toEqual([]);
     expect(result.doc.nodes.size).toBe(64);
-    expect(get.mock.calls.filter(([key]) => key === 'text-doc')).toHaveLength(0);
+    expect(get.mock.calls.filter(([key]) => key === 'text-doc')).toHaveLength(
+      0,
+    );
   } finally {
     get.mockRestore();
   }
@@ -57,7 +64,12 @@ it('orders nested JSON keys once and preserves the rounding of bare and braced n
       x: 427413302102.6265,
       props: { alpha: [427413302102.6266, 1.2346], middle: 3, omega: 2 },
     });
-    expect(sort.mock.contexts.filter(keys => Array.isArray(keys) && keys.length === 3 && keys.includes('omega'))).toHaveLength(1);
+    expect(
+      sort.mock.contexts.filter(
+        (keys) =>
+          Array.isArray(keys) && keys.length === 3 && keys.includes('omega'),
+      ),
+    ).toHaveLength(1);
   } finally {
     sort.mockRestore();
   }
@@ -68,22 +80,39 @@ describe('parse (strict)', () => {
     { contour: { vertices: [{ x: 10 }] }, field: 'vertices[0].y' },
     { contour: { closed: null, vertices: [] }, field: 'subPaths[0].closed' },
     { contour: { vertices: null }, field: 'subPaths[0].vertices' },
-    { contour: { vertices: [{ x: 0, y: 0, handleIn: 0 }] }, field: 'vertices[0].handleIn' },
-    { contour: { vertices: [{ x: 0, y: 0, handleOut: { x: 0 } }] }, field: 'vertices[0].handleOut.y' },
-    { contour: { vertices: [{ x: 0, y: 0, vertexType: null }] }, field: 'vertices[0].vertexType' },
-    { contour: { vertices: [{ x: 0, y: 0, vertexType: 'smooth' }] }, field: 'vertices[0].vertexType' },
-  ])('reports invalid path data at $field before writing it', ({ contour, field }) => {
-    const { ok, diagnostics } = parse(
-      `<Path id="p" subPaths={${JSON.stringify([contour])}} />`,
-      { mode: 'strict', fragment: { pageId: 'page', parentId: null } },
-    );
-    expect(ok).toBe(false);
-    expect(diagnostics).toContainEqual(expect.objectContaining({
-      code: 'invalid-attr',
-      attr: 'subPaths',
-      message: expect.stringContaining(field),
-    }));
-  });
+    {
+      contour: { vertices: [{ x: 0, y: 0, handleIn: 0 }] },
+      field: 'vertices[0].handleIn',
+    },
+    {
+      contour: { vertices: [{ x: 0, y: 0, handleOut: { x: 0 } }] },
+      field: 'vertices[0].handleOut.y',
+    },
+    {
+      contour: { vertices: [{ x: 0, y: 0, vertexType: null }] },
+      field: 'vertices[0].vertexType',
+    },
+    {
+      contour: { vertices: [{ x: 0, y: 0, vertexType: 'smooth' }] },
+      field: 'vertices[0].vertexType',
+    },
+  ])(
+    'reports invalid path data at $field before writing it',
+    ({ contour, field }) => {
+      const { ok, diagnostics } = parse(
+        `<Path id="p" subPaths={${JSON.stringify([contour])}} />`,
+        { mode: 'strict', fragment: { pageId: 'page', parentId: null } },
+      );
+      expect(ok).toBe(false);
+      expect(diagnostics).toContainEqual(
+        expect.objectContaining({
+          code: 'invalid-attr',
+          attr: 'subPaths',
+          message: expect.stringContaining(field),
+        }),
+      );
+    },
+  );
 
   it('parses a full document into pages, tokens, themes and ordered nodes', () => {
     const { doc, diagnostics, ok } = parse(FULL, { mode: 'strict' });
@@ -237,7 +266,9 @@ describe('parse (lenient)', () => {
       { mode: 'lenient', fragment: { pageId: 'p', parentId: null } },
     );
     expect(doc.nodes.get('a')?.attrs).not.toHaveProperty('fill');
-    expect(diagnostics.map((d) => [d.code, d.attr])).toEqual([['invalid-attr', 'fill']]);
+    expect(diagnostics.map((d) => [d.code, d.attr])).toEqual([
+      ['invalid-attr', 'fill'],
+    ]);
   });
 
   it('generates missing ids, renames duplicates and drops invalid attributes', () => {
@@ -351,23 +382,28 @@ describe('lenient repair re-validates after dropping', () => {
 
   it('drops a bad companion or companions orphaned by an invalid primary', () => {
     const { doc, diagnostics } = parse(
-      wrap([
-        '    <Frame id="f" x={0} y={0} w={100} h={100} layout="column" gap="big">',
-        '      <Rect id="c" x={0} y={0} w={10} h={10} />',
-        '    </Frame>',
-        '    <Frame id="orphaned" x={0} y={0} w={100} h={100} layout="diagonal" gap={4} padding={8} />',
-      ].join('\n')),
+      wrap(
+        [
+          '    <Frame id="f" x={0} y={0} w={100} h={100} layout="column" gap="big">',
+          '      <Rect id="c" x={0} y={0} w={10} h={10} />',
+          '    </Frame>',
+          '    <Frame id="orphaned" x={0} y={0} w={100} h={100} layout="diagonal" gap={4} padding={8} />',
+        ].join('\n'),
+      ),
       { mode: 'lenient' },
     );
-    expect(diagnostics.filter((d) => d.nodeId === 'f').map((d) => [d.code, d.attr])).toEqual([
-      ['invalid-attr', 'gap'],
-    ]);
+    expect(
+      diagnostics.filter((d) => d.nodeId === 'f').map((d) => [d.code, d.attr]),
+    ).toEqual([['invalid-attr', 'gap']]);
     expect(doc.nodes.get('f')?.attrs).toMatchObject({ layout: 'column' });
     expect(doc.nodes.get('f')?.attrs).not.toHaveProperty('gap');
     expect(childrenOf(doc, 'node:f')).toEqual(['c']);
-    expect(diagnostics.filter((d) => d.nodeId === 'orphaned').map((d) => d.attr).sort()).toEqual([
-      'gap', 'layout', 'padding',
-    ]);
+    expect(
+      diagnostics
+        .filter((d) => d.nodeId === 'orphaned')
+        .map((d) => d.attr)
+        .sort(),
+    ).toEqual(['gap', 'layout', 'padding']);
     expect(diagnostics).toHaveLength(4);
     const attrs = doc.nodes.get('orphaned')!.attrs;
     expect(attrs).not.toHaveProperty('layout');
@@ -382,28 +418,40 @@ describe('lenient repair re-validates after dropping', () => {
 
   it('reports the location and cause of lost behavior entries on both surviving nodes', () => {
     const good = { id: 'ok', kind: 'hover', title: 'Lift', enabled: true };
-    const source = wrap([
-      behaviorNode('r', [
-        good,
-        { id: 'boom', kind: 'explode', title: '', enabled: true },
-        { id: 'huge', kind: 'load', title: '', enabled: true, js: big },
-      ]),
-      behaviorNode('all-bad', [
-        { id: 'a', kind: 'hover', title: 'x', enabled: true, trigger: 'hover' },
-        { id: 'b', kind: 'hover', title: 'y' },
-      ]),
-    ].join('\n'));
+    const source = wrap(
+      [
+        behaviorNode('r', [
+          good,
+          { id: 'boom', kind: 'explode', title: '', enabled: true },
+          { id: 'huge', kind: 'load', title: '', enabled: true, js: big },
+        ]),
+        behaviorNode('all-bad', [
+          {
+            id: 'a',
+            kind: 'hover',
+            title: 'x',
+            enabled: true,
+            trigger: 'hover',
+          },
+          { id: 'b', kind: 'hover', title: 'y' },
+        ]),
+      ].join('\n'),
+    );
     const { doc, diagnostics } = parse(source, { mode: 'lenient' });
     expect(doc.nodes.get('r')?.attrs.behavior).toEqual([good]);
     expect(doc.nodes.has('all-bad')).toBe(true);
     expect(doc.nodes.get('all-bad')!.attrs).not.toHaveProperty('behavior');
-    expect(diagnostics.map((d) => [d.code, d.nodeId, d.attr, d.detail])).toEqual([
+    expect(
+      diagnostics.map((d) => [d.code, d.nodeId, d.attr, d.detail]),
+    ).toEqual([
       ['invalid-attr', 'r', 'behavior', 'entry 1 "boom"'],
       ['invalid-attr', 'r', 'behavior', 'entry 2 "huge"'],
       ['invalid-attr', 'all-bad', 'behavior', 'entry 0 "a"'],
       ['invalid-attr', 'all-bad', 'behavior', 'entry 1 "b"'],
     ]);
-    expect(diagnostics.slice(2).map((d) => [d.message, d.loss, d.partId])).toEqual([
+    expect(
+      diagnostics.slice(2).map((d) => [d.message, d.loss, d.partId]),
+    ).toEqual([
       [expect.stringContaining('unknown key "trigger"'), 'part', 'a'],
       [expect.stringContaining('enabled must be true or false'), 'part', 'b'],
     ]);
@@ -498,10 +546,11 @@ describe('lenient repair re-validates after dropping', () => {
       ...described,
       nodeRefs: { owner: 'scene', control0: 'next', variant0: 'initial' },
     };
-    const source = wrap([
-      behaviorNode('r', [described]),
-      behaviorNode('refs', [withRefs]),
-    ].join('\n'));
+    const source = wrap(
+      [behaviorNode('r', [described]), behaviorNode('refs', [withRefs])].join(
+        '\n',
+      ),
+    );
     const { doc, diagnostics } = parse(source, { mode: 'strict' });
     expect(diagnostics).toEqual([]);
     expect(doc.nodes.get('r')!.attrs.behavior).toEqual([described]);

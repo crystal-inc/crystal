@@ -50,7 +50,9 @@ export function serializeBaseline(record: BaselineRecord): string {
 export function parseBaseline(text: string): BaselineRecord {
   const raw: unknown = JSON.parse(text);
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-    throw new Error(`expected a baseline record object, got ${JSON.stringify(raw)}`);
+    throw new Error(
+      `expected a baseline record object, got ${JSON.stringify(raw)}`,
+    );
   }
   const record = raw as Record<string, unknown>;
   if (typeof record.sha !== 'string') {

@@ -20,7 +20,10 @@ const entries = new WeakMap<WorkspaceDoc, Entry>();
  */
 const detachedSnapshots = new WeakMap<WorkspaceDoc, CrystalDocument>();
 
-export function acquireProjection(doc: WorkspaceDoc): { projection: CrystalProjection; release(): void } {
+export function acquireProjection(doc: WorkspaceDoc): {
+  projection: CrystalProjection;
+  release(): void;
+} {
   let entry = entries.get(doc);
   if (!entry) {
     entry = { projection: CrystalProjection.attach(doc), refs: 0 };

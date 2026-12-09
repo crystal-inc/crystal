@@ -33,7 +33,10 @@
  */
 import { graphemeBoundaries } from '../graphemeBoundaries';
 import { checkCodepointsCovered } from '../harfbuzzjs/coverageCheck';
-import { getRegistered, getRegisteredAllSubsets } from '../harfbuzzjs/fontRegistry';
+import {
+  getRegistered,
+  getRegisteredAllSubsets,
+} from '../harfbuzzjs/fontRegistry';
 import { resolveFallbackFont } from '../fonts/resolveFallbackFont';
 import type { UnwrappedRun } from '../wrap';
 import type { GeometryProjectionEnvironment } from '../../../geometry-projection/environment';
@@ -85,13 +88,14 @@ export function splitRunsByCoverage(
     // combine correctly with a base glyph from a different font).
     interface ClusterCps {
       startBoundaryIdx: number; // index into boundaries[]
-      codepoints: number[];     // every codepoint in this cluster
-      firstCp: number;          // for fallback resolution (CJK chain etc.)
+      codepoints: number[]; // every codepoint in this cluster
+      firstCp: number; // for fallback resolution (CJK chain etc.)
     }
     const clusters: ClusterCps[] = [];
     for (let i = 0; i < boundaries.length; i++) {
       const startCU = boundaries[i]!;
-      const endCU = i + 1 < boundaries.length ? boundaries[i + 1]! : run.text.length;
+      const endCU =
+        i + 1 < boundaries.length ? boundaries[i + 1]! : run.text.length;
       const cps: number[] = [];
       for (let cu = startCU; cu < endCU; ) {
         const cp = run.text.codePointAt(cu);
@@ -117,7 +121,11 @@ export function splitRunsByCoverage(
     // and trigger spurious cross-family fallback to Inter even though the
     // family actually covers them. A codepoint is covered iff ANY subset's
     // typeface has a real glyph for it.
-    const allFaces = getRegisteredAllSubsets(run.fontFamily, run.fontWeight, italicBool);
+    const allFaces = getRegisteredAllSubsets(
+      run.fontFamily,
+      run.fontWeight,
+      italicBool,
+    );
     const facesToCheck = allFaces.length > 0 ? allFaces : [primary];
 
     const flatCps: number[] = [];
@@ -182,7 +190,11 @@ export function splitRunsByCoverage(
       const covered = clusterCovered[i]!;
       let fallback: Group['fallback'] = null;
       if (!covered) {
-        fallback = resolveFallbackFont(clusters[i]!.firstCp, run.fontWeight, italicBool);
+        fallback = resolveFallbackFont(
+          clusters[i]!.firstCp,
+          run.fontWeight,
+          italicBool,
+        );
       }
       // Compare fallback to currentFallback by structural equality. Same
       // family + weight + italic means same group; different (or one null
@@ -195,7 +207,11 @@ export function splitRunsByCoverage(
           fallback.weight === currentFallback.weight &&
           fallback.italic === currentFallback.italic);
       if (!sameAsCurrent && i > 0) {
-        groups.push({ startBoundaryIdx: groupStart, endBoundaryIdx: i, fallback: currentFallback });
+        groups.push({
+          startBoundaryIdx: groupStart,
+          endBoundaryIdx: i,
+          fallback: currentFallback,
+        });
         groupStart = i;
       }
       if (i === 0 || !sameAsCurrent) currentFallback = fallback;

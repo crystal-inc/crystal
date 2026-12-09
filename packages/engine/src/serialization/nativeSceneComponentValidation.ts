@@ -691,7 +691,11 @@ function validateEffect(value: unknown, label: string): void {
       new Set(['referenceId', 'type', 'programId', 'inputs', 'visible']),
       label,
     );
-    assertRequiredKeys(value, ['type', 'programId', 'inputs', 'visible'], label);
+    assertRequiredKeys(
+      value,
+      ['type', 'programId', 'inputs', 'visible'],
+      label,
+    );
     assertProgramUsage(value, 'effect', label);
     if (value.referenceId !== undefined)
       assertNonEmptyString(value.referenceId, `${label}.referenceId`);

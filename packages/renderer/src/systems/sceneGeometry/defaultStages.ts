@@ -96,7 +96,9 @@ function setDesiredTransform(
  * node under it, instead of once per node. A missing node, a cycle or a chain
  * that never reaches a root is not visible.
  */
-function createVisibilityReader(read: GeometryReadView): (id: string) => boolean {
+function createVisibilityReader(
+  read: GeometryReadView,
+): (id: string) => boolean {
   const known = new Map<string, boolean>();
   return (id) => {
     const path: string[] = [];
@@ -118,7 +120,11 @@ function createVisibilityReader(read: GeometryReadView): (id: string) => boolean
         break;
       }
       const current = read.getNode(currentId);
-      if (!current || !current.components.appearance.visible || onPath.has(currentId)) {
+      if (
+        !current ||
+        !current.components.appearance.visible ||
+        onPath.has(currentId)
+      ) {
         result = false;
         break;
       }

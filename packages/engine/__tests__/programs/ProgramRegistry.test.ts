@@ -209,8 +209,15 @@ describe('concurrent upserts on the yjs registry', () => {
   // A changes source + inputs, B (concurrently) changes only source. Whichever
   // peer Yjs lets win, both must end on exactly one author's whole definition —
   // never B's source with A's inputs.
-  const a: ProgramDefinition = { ...fill, source: 'half4 main(float2 p) { return half4(0.2); }', inputs: [] };
-  const b: ProgramDefinition = { ...fill, source: 'half4 main(float2 p) { return half4(0.7); }' };
+  const a: ProgramDefinition = {
+    ...fill,
+    source: 'half4 main(float2 p) { return half4(0.2); }',
+    inputs: [],
+  };
+  const b: ProgramDefinition = {
+    ...fill,
+    source: 'half4 main(float2 p) { return half4(0.7); }',
+  };
 
   it.each([
     [1, 2],
@@ -220,8 +227,16 @@ describe('concurrent upserts on the yjs registry', () => {
     const docB = new Y.Doc();
     docA.clientID = idA;
     docB.clientID = idB;
-    const regA = new YjsProgramRegistry(docA, docA.getMap('programs'), 'origin');
-    const regB = new YjsProgramRegistry(docB, docB.getMap('programs'), 'origin');
+    const regA = new YjsProgramRegistry(
+      docA,
+      docA.getMap('programs'),
+      'origin',
+    );
+    const regB = new YjsProgramRegistry(
+      docB,
+      docB.getMap('programs'),
+      'origin',
+    );
     regA.upsert(fill);
     Y.applyUpdate(docB, Y.encodeStateAsUpdate(docA));
     regA.upsert(a);
@@ -253,7 +268,9 @@ describe('compact registry version', () => {
         expect(registry.version).toBeGreaterThan(previous);
       });
       const settled = registry.version;
-      compact.transact('other', () => compact.create('page', 'page-1', { name: 'Page' }));
+      compact.transact('other', () =>
+        compact.create('page', 'page-1', { name: 'Page' }),
+      );
       expect(registry.version).toBe(settled);
     } finally {
       registry.destroy();

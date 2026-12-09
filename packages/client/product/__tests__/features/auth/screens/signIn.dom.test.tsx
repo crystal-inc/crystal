@@ -23,7 +23,9 @@ describe('SignInScreen', () => {
     server.addAccount('ada@crystal.test', 'correct horse battery');
     const { user, session } = renderAuthScreen(<SignInScreen />, server);
 
-    await waitFor(() => expect(server.received).toContain('GET /auth/providers'));
+    await waitFor(() =>
+      expect(server.received).toContain('GET /auth/providers'),
+    );
     expect(screen.queryByRole('link', { name: /google/i })).toBeNull();
     expect(screen.queryByRole('button', { name: /google/i })).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
@@ -66,7 +68,9 @@ describe('SignInScreen', () => {
   it('starts a published provider on the API and returns to the app', async () => {
     renderAuthScreen(
       <SignInScreen />,
-      createFakeAuthServer({ providers: [{ ...GOOGLE, startUrl: '/auth/oidc/google/start' }] }),
+      createFakeAuthServer({
+        providers: [{ ...GOOGLE, startUrl: '/auth/oidc/google/start' }],
+      }),
     );
 
     const link = await screen.findByRole('link', {
@@ -75,15 +79,23 @@ describe('SignInScreen', () => {
     const destination = new URL(link.getAttribute('href') ?? '');
     expect(destination.origin).toBe(new URL(env.VITE_API_URL).origin);
     expect(destination.pathname).toBe('/auth/oidc/google/start');
-    expect(destination.searchParams.get('returnTo')).toBe(window.location.origin);
+    expect(destination.searchParams.get('returnTo')).toBe(
+      window.location.origin,
+    );
   });
 
   describe('where the host runs the provider in the system browser', () => {
     function packagedApp() {
-      const server = createFakeAuthServer({ origin: 'native', providers: [GOOGLE] });
+      const server = createFakeAuthServer({
+        origin: 'native',
+        providers: [GOOGLE],
+      });
       server.addAccount('ada@crystal.test', 'correct horse battery');
       const keychain = createMemorySessionCarrier();
-      return { keychain, ...renderAuthScreen(<SignInScreen />, server, keychain.carrier) };
+      return {
+        keychain,
+        ...renderAuthScreen(<SignInScreen />, server, keychain.carrier),
+      };
     }
 
     it('signs in with the provider and keeps the session in the host', async () => {
@@ -92,17 +104,25 @@ describe('SignInScreen', () => {
         code: server.completeProviderSignIn(startUrl, 'ada@crystal.test'),
       }));
 
-      await user.click(await screen.findByRole('button', { name: 'Continue with Google' }));
+      await user.click(
+        await screen.findByRole('button', { name: 'Continue with Google' }),
+      );
 
-      await waitFor(() => expect(session.getSnapshot().status).toBe('authenticated'));
-      expect(screen.queryByRole('link', { name: 'Continue with Google' })).toBeNull();
+      await waitFor(() =>
+        expect(session.getSnapshot().status).toBe('authenticated'),
+      );
+      expect(
+        screen.queryByRole('link', { name: 'Continue with Google' }),
+      ).toBeNull();
       expect(keychain.stored()).not.toBeNull();
     });
 
     it('says so when the browser never brings the sign-in back', async () => {
       const { user, session } = packagedApp();
 
-      await user.click(await screen.findByRole('button', { name: 'Continue with Google' }));
+      await user.click(
+        await screen.findByRole('button', { name: 'Continue with Google' }),
+      );
 
       expect((await screen.findByRole('alert')).textContent).toBe(
         'Sign-in was not finished in the browser. Try again.',

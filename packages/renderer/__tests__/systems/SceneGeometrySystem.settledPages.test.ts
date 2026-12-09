@@ -22,7 +22,10 @@ import {
 
 function interBytes(): ArrayBuffer {
   const data = readFileSync(
-    join(__dirname, '../../../client/product/src/assets/fonts/InterVariable.ttf'),
+    join(
+      __dirname,
+      '../../../client/product/src/assets/fonts/InterVariable.ttf',
+    ),
   );
   return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
 }
@@ -142,7 +145,8 @@ describe('SceneGeometrySystem settled pages', () => {
   });
 
   it('reprojects after a hidden page edit and independently after an index notification', () => {
-    const { owner, pages, projections, show, boxes, changeComponents } = setup();
+    const { owner, pages, projections, show, boxes, changeComponents } =
+      setup();
     try {
       show('a');
       show('b');

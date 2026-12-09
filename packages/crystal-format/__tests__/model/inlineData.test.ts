@@ -7,14 +7,22 @@ import {
   isInlineDataHandle,
   resolveInlineData,
 } from '../../src/model/inlineData';
-import type { CrystalAttrs, CrystalDocument, CrystalNode } from '../../src/model/types';
+import type {
+  CrystalAttrs,
+  CrystalDocument,
+  CrystalNode,
+} from '../../src/model/types';
 import { parse } from '../../src/text/parse';
 import { print } from '../../src/text/print';
 
 const PNG = `data:image/png;base64,${'iVBORw0KGgo'.repeat(400)}AA==`;
 const TINY = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
 
-const image = (id: string, attrs: CrystalAttrs, parentId: string | null = null): CrystalNode => ({
+const image = (
+  id: string,
+  attrs: CrystalAttrs,
+  parentId: string | null = null,
+): CrystalNode => ({
   id,
   type: 'image',
   pageId: 'p1',
@@ -24,7 +32,10 @@ const image = (id: string, attrs: CrystalAttrs, parentId: string | null = null):
 });
 
 function docWith(...nodes: CrystalNode[]): CrystalDocument {
-  let doc: CrystalDocument = { ...emptyDocument(), pages: [{ id: 'p1', name: 'Home' }] };
+  let doc: CrystalDocument = {
+    ...emptyDocument(),
+    pages: [{ id: 'p1', name: 'Home' }],
+  };
   for (const node of nodes) doc = withNode(doc, node);
   return doc;
 }
@@ -36,10 +47,14 @@ describe('inline data handles', () => {
     expect(isInlineDataHandle(handle)).toBe(true);
     expect(handle).toMatch(/^asset:image\/png;sha256=[0-9a-f]{24};bytes=\d+$/);
     const payload = PNG.slice(PNG.indexOf(',') + 1);
-    expect(handle.endsWith(`;bytes=${(payload.length * 3) / 4 - 2}`)).toBe(true);
+    expect(handle.endsWith(`;bytes=${(payload.length * 3) / 4 - 2}`)).toBe(
+      true,
+    );
     // A different node object carrying the same value gets the same handle.
     expect(elideInlineData(image('b', { src: PNG })).attrs.src).toBe(handle);
-    expect(elideInlineData(image('c', { src: `${PNG}x` })).attrs.src).not.toBe(handle);
+    expect(elideInlineData(image('c', { src: `${PNG}x` })).attrs.src).not.toBe(
+      handle,
+    );
   });
 
   it('keeps a small data URL verbatim and returns the very node when nothing is elided', () => {
@@ -51,7 +66,10 @@ describe('inline data handles', () => {
   });
 
   it('elides data URLs nested inside JSON-valued attributes and memoizes per node', () => {
-    const node = image('a', { src: PNG, fill: [{ type: 'solid', color: '#000', meta: { url: PNG } }] });
+    const node = image('a', {
+      src: PNG,
+      fill: [{ type: 'solid', color: '#000', meta: { url: PNG } }],
+    });
     const elided = elideInlineData(node);
     expect(elideInlineData(node)).toBe(elided);
     expect(JSON.stringify(elided.attrs)).not.toContain('data:');
@@ -63,7 +81,10 @@ describe('inline data handles', () => {
     const text = print(elideDocumentInlineData(doc));
     expect(text).not.toContain('data:');
     const handle = elideInlineData(doc.nodes.get('a')!).attrs.src as string;
-    const written = parse(`${text.replace('</Page>', `  <Image id="copy" x={0} y={0} w={1} h={1} src="${handle}" />\n  </Page>`)}`, { mode: 'strict' });
+    const written = parse(
+      `${text.replace('</Page>', `  <Image id="copy" x={0} y={0} w={1} h={1} src="${handle}" />\n  </Page>`)}`,
+      { mode: 'strict' },
+    );
     expect(written.ok).toBe(true);
     const resolved = resolveInlineData(written.doc, [doc]);
     expect(resolved.unresolved).toEqual([]);
@@ -71,7 +92,9 @@ describe('inline data handles', () => {
     expect(resolved.doc.nodes.get('copy')!.attrs.src).toBe(PNG);
 
     const unknown = 'asset:image/png;sha256=000000000000000000000000;bytes=5';
-    const missing = resolveInlineData(docWith(image('x', { src: unknown })), [doc]);
+    const missing = resolveInlineData(docWith(image('x', { src: unknown })), [
+      doc,
+    ]);
     expect(missing.unresolved).toEqual([unknown]);
     expect(missing.doc.nodes.get('x')!.attrs.src).toBe(unknown);
   });

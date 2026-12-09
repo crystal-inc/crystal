@@ -40,7 +40,10 @@ function emitImageBody(node: BaseNode, ctx: SerializeContext): string {
   const t = node.components.transform;
   const img = node.components.image;
   const resolved = ctx.image?.(img.src);
-  if (resolved === null && (isStoredImageKey(img.src) || isLegacyImageHash(img.src))) {
+  if (
+    resolved === null &&
+    (isStoredImageKey(img.src) || isLegacyImageHash(img.src))
+  ) {
     ctx.addDegradation('image-asset-missing', 'Image asset is unavailable');
     return '';
   }
@@ -162,7 +165,10 @@ function rectGeometry(
   // short edge cuts into an ellipse stretched along the long one. Writing the
   // reduced corner leaves that clamp nothing to do, so the export agrees with
   // the canvas and with the border drawn around it.
-  const drawn = drawnCornerRadii({ width: t.width, height: t.height }, requested);
+  const drawn = drawnCornerRadii(
+    { width: t.width, height: t.height },
+    requested,
+  );
   const uniform =
     drawn.topLeft === drawn.topRight &&
     drawn.topRight === drawn.bottomRight &&
@@ -170,7 +176,9 @@ function rectGeometry(
 
   if (uniform) {
     const rr =
-      drawn.topLeft > 0 ? ` rx="${fmt(drawn.topLeft, p)}" ry="${fmt(drawn.topLeft, p)}"` : '';
+      drawn.topLeft > 0
+        ? ` rx="${fmt(drawn.topLeft, p)}" ry="${fmt(drawn.topLeft, p)}"`
+        : '';
     return { tag: 'rect', attrs: `${box}${rr}` };
   }
   return {

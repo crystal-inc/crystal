@@ -74,7 +74,10 @@ import {
   deleteSetCovers,
   type CatchUpBasis,
 } from './documentSync/updateCoverage';
-import { canonicalWorkspaceOrigin, isCanonicalWorkspaceOrigin } from './documentSync/canonicalWorkspaceOrigin';
+import {
+  canonicalWorkspaceOrigin,
+  isCanonicalWorkspaceOrigin,
+} from './documentSync/canonicalWorkspaceOrigin';
 import { MAX_DOCUMENT_BYTES_CEILING } from './documentSync/documentByteCeiling';
 import type {
   AppliedWorkspaceAuthorityV1,
@@ -1225,7 +1228,11 @@ export function createWorkspaceRealtimeClient(
       return partedApply.done;
     }
     const apply = () => {
-      Y.applyUpdate(options.document.ydoc, update, canonicalWorkspaceOrigin(commit.author));
+      Y.applyUpdate(
+        options.document.ydoc,
+        update,
+        canonicalWorkspaceOrigin(commit.author),
+      );
       applied();
     };
     if (live) observeWorkspaceCanonicalApply(options.document, commit, apply);
@@ -1367,7 +1374,8 @@ export function createWorkspaceRealtimeClient(
       }
       publishApplied(row.generation, row.serverSeq, row.stateHash);
     };
-    const live = liveAfterSequence !== null && row.serverSeq > liveAfterSequence;
+    const live =
+      liveAfterSequence !== null && row.serverSeq > liveAfterSequence;
     return applyVerifiedCanonicalUpdate(row.update, commit, live, applied);
   };
 
@@ -1751,7 +1759,11 @@ export function createWorkspaceRealtimeClient(
             return; // Keep the durable receipt for the next connection.
           }
         }
-        if (!disposed && handshakeAccepted && isLive(options.head.store.getSnapshot().connectivity)) {
+        if (
+          !disposed &&
+          handshakeAccepted &&
+          isLive(options.head.store.getSnapshot().connectivity)
+        ) {
           handleAcceptedUpdate(
             { kind: 'updateAccepted', documentId, ...receipt },
             true,
@@ -1810,7 +1822,11 @@ export function createWorkspaceRealtimeClient(
         snapshot,
         stateVector,
       );
-      Y.applyUpdate(options.document.ydoc, snapshot, canonicalWorkspaceOrigin());
+      Y.applyUpdate(
+        options.document.ydoc,
+        snapshot,
+        canonicalWorkspaceOrigin(),
+      );
       queueCachedStateMissingFromServer(
         stateVector,
         frame.generation,
@@ -2864,7 +2880,10 @@ export function createWorkspaceRealtimeClient(
             applying.hurry();
             await applying.done.catch((error: unknown) => {
               // Closing reports the write it could not finish, and still closes.
-              console.error('[realtime] a received write failed while closing', error);
+              console.error(
+                '[realtime] a received write failed while closing',
+                error,
+              );
             });
           }
         } finally {

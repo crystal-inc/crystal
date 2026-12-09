@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { createNode, readPlainText } from '@repo/engine/nodes';
-import { DEFAULT_FLEX_ITEM_LAYOUT, DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
+import {
+  DEFAULT_FLEX_ITEM_LAYOUT,
+  DEFAULT_FLEX_LAYOUT,
+} from '@repo/engine/layout';
 import { createDefaultStroke, solidFill } from '@repo/paint';
 import { perCornerValue, uniformValue } from '@repo/shared';
 import {
@@ -500,61 +503,157 @@ describe('componentsFromAttrs', () => {
   it('parses and prints a program fill', () => {
     const fill = [
       {
-        paint: { type: 'program', programId: 'p1', inputs: { speed: 1.23456, on: true, pt: [0.5, 0.25] } },
+        paint: {
+          type: 'program',
+          programId: 'p1',
+          inputs: { speed: 1.23456, on: true, pt: [0.5, 0.25] },
+        },
         opacity: 1,
         visible: true,
       },
     ];
-    const parsed = componentsFromAttrs('rect', { name: 'R', x: 0, y: 0, w: 10, h: 10, fill }, null);
+    const parsed = componentsFromAttrs(
+      'rect',
+      { name: 'R', x: 0, y: 0, w: 10, h: 10, fill },
+      null,
+    );
     expect(parsed.diagnostics).toEqual([]);
     expect(parsed.components.fills?.fills[0]?.paint).toEqual(fill[0]!.paint);
     const printed = attrsFromComponents('rect', 'R', parsed.components).fill;
     expect(Array.isArray(printed)).toBe(true);
     expect(printed).toEqual([
-      { ...fill[0], paint: { ...fill[0]!.paint, inputs: { speed: 1.2346, on: true, pt: [0.5, 0.25] } } },
+      {
+        ...fill[0],
+        paint: {
+          ...fill[0]!.paint,
+          inputs: { speed: 1.2346, on: true, pt: [0.5, 0.25] },
+        },
+      },
     ]);
   });
 
   it('strict parse rejects a program fill without programId', () => {
     const bad = componentsFromAttrs(
       'rect',
-      { name: 'R', x: 0, y: 0, w: 10, h: 10, fill: [{ paint: { type: 'program', inputs: {} }, opacity: 1, visible: true }] },
+      {
+        name: 'R',
+        x: 0,
+        y: 0,
+        w: 10,
+        h: 10,
+        fill: [
+          { paint: { type: 'program', inputs: {} }, opacity: 1, visible: true },
+        ],
+      },
       null,
     );
-    expect(bad.diagnostics.map((d) => [d.code, d.attr])).toEqual([['invalid-attr', 'fill']]);
+    expect(bad.diagnostics.map((d) => [d.code, d.attr])).toEqual([
+      ['invalid-attr', 'fill'],
+    ]);
   });
 
   it('rejects a program fill with a bad input value or an extra key', () => {
     const attempt = (paint: unknown) =>
-      componentsFromAttrs('rect', { name: 'R', x: 0, y: 0, w: 10, h: 10, fill: [{ paint, opacity: 1, visible: true }] as never }, null).diagnostics.length;
-    expect(attempt({ type: 'program', programId: 'p', inputs: { a: 'x' } })).toBe(1);
-    expect(attempt({ type: 'program', programId: 'p', inputs: { a: [1] } })).toBe(1);
-    expect(attempt({ type: 'program', programId: 'p', inputs: { a: [1, 2, 3, 4, 5] } })).toBe(1);
-    expect(attempt({ type: 'program', programId: 'p', inputs: {}, extra: 1 })).toBe(1);
-    expect(attempt({ type: 'program', programId: 'p', inputs: { a: [1, 2], b: 3, c: false } })).toBe(0);
+      componentsFromAttrs(
+        'rect',
+        {
+          name: 'R',
+          x: 0,
+          y: 0,
+          w: 10,
+          h: 10,
+          fill: [{ paint, opacity: 1, visible: true }] as never,
+        },
+        null,
+      ).diagnostics.length;
+    expect(
+      attempt({ type: 'program', programId: 'p', inputs: { a: 'x' } }),
+    ).toBe(1);
+    expect(
+      attempt({ type: 'program', programId: 'p', inputs: { a: [1] } }),
+    ).toBe(1);
+    expect(
+      attempt({
+        type: 'program',
+        programId: 'p',
+        inputs: { a: [1, 2, 3, 4, 5] },
+      }),
+    ).toBe(1);
+    expect(
+      attempt({ type: 'program', programId: 'p', inputs: {}, extra: 1 }),
+    ).toBe(1);
+    expect(
+      attempt({
+        type: 'program',
+        programId: 'p',
+        inputs: { a: [1, 2], b: 3, c: false },
+      }),
+    ).toBe(0);
   });
 
   it('refuses a program usage whose input name no definition could declare', () => {
-    const fill = [{ paint: { type: 'program', programId: 'p', inputs: { 'my speed': 1 } }, opacity: 1, visible: true }];
-    const filled = componentsFromAttrs('rect', { name: 'R', x: 0, y: 0, w: 10, h: 10, fill } as never, null);
-    expect(filled.diagnostics.map((d) => [d.code, d.attr])).toEqual([['invalid-attr', 'fill']]);
+    const fill = [
+      {
+        paint: { type: 'program', programId: 'p', inputs: { 'my speed': 1 } },
+        opacity: 1,
+        visible: true,
+      },
+    ];
+    const filled = componentsFromAttrs(
+      'rect',
+      { name: 'R', x: 0, y: 0, w: 10, h: 10, fill } as never,
+      null,
+    );
+    expect(filled.diagnostics.map((d) => [d.code, d.attr])).toEqual([
+      ['invalid-attr', 'fill'],
+    ]);
     expect(filled.diagnostics[0]!.message).toMatch(/my speed/);
-    const effects = [{ type: 'program', programId: 'p', inputs: { 'my speed': 1 }, visible: true }];
-    const fx = componentsFromAttrs('rect', { name: 'R', x: 0, y: 0, w: 10, h: 10, effects } as never, null);
-    expect(fx.diagnostics.map((d) => [d.code, d.attr])).toEqual([['invalid-attr', 'effects']]);
+    const effects = [
+      {
+        type: 'program',
+        programId: 'p',
+        inputs: { 'my speed': 1 },
+        visible: true,
+      },
+    ];
+    const fx = componentsFromAttrs(
+      'rect',
+      { name: 'R', x: 0, y: 0, w: 10, h: 10, effects } as never,
+      null,
+    );
+    expect(fx.diagnostics.map((d) => [d.code, d.attr])).toEqual([
+      ['invalid-attr', 'effects'],
+    ]);
   });
 
   it('parses and prints a program effect (no radius)', () => {
-    const effects = [{ type: 'program', programId: 'p1', inputs: { k: 2 }, visible: true }];
-    const parsed = componentsFromAttrs('rect', { name: 'R', x: 0, y: 0, w: 10, h: 10, effects }, null);
-    expect(parsed.diagnostics).toEqual([]);
-    expect(attrsFromComponents('rect', 'R', parsed.components).effects).toEqual(effects);
-    const bad = componentsFromAttrs(
+    const effects = [
+      { type: 'program', programId: 'p1', inputs: { k: 2 }, visible: true },
+    ];
+    const parsed = componentsFromAttrs(
       'rect',
-      { name: 'R', x: 0, y: 0, w: 10, h: 10, effects: [{ type: 'program', inputs: {}, visible: true }] },
+      { name: 'R', x: 0, y: 0, w: 10, h: 10, effects },
       null,
     );
-    expect(bad.diagnostics.map((d) => [d.code, d.attr])).toEqual([['invalid-attr', 'effects']]);
+    expect(parsed.diagnostics).toEqual([]);
+    expect(attrsFromComponents('rect', 'R', parsed.components).effects).toEqual(
+      effects,
+    );
+    const bad = componentsFromAttrs(
+      'rect',
+      {
+        name: 'R',
+        x: 0,
+        y: 0,
+        w: 10,
+        h: 10,
+        effects: [{ type: 'program', inputs: {}, visible: true }],
+      },
+      null,
+    );
+    expect(bad.diagnostics.map((d) => [d.code, d.attr])).toEqual([
+      ['invalid-attr', 'effects'],
+    ]);
   });
 
   it('hydrates a text node document from the text argument', () => {

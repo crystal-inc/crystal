@@ -53,7 +53,9 @@ describe('commonOrMixed', () => {
   it('uses provided equality predicate', () => {
     const eq = (a: { x: number }, b: { x: number }) => a.x === b.x;
     const values: Record<string, { x: number }> = { a: { x: 1 }, b: { x: 1 } };
-    expect(commonOrMixed(['a', 'b'], (id: string) => values[id]!, eq)).toEqual({ x: 1 });
+    expect(commonOrMixed(['a', 'b'], (id: string) => values[id]!, eq)).toEqual({
+      x: 1,
+    });
   });
 
   it('handles single-id selection without invoking eq', () => {

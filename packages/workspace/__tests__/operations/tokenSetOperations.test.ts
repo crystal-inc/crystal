@@ -129,8 +129,12 @@ describe('duplicateTokenSet', () => {
    * the Store's own answer, not claim the source is missing.
    */
   it('refuses to copy a Set two peers merged onto one path', async () => {
-    const local = await WorkspaceTesting.open({ workspaceId: 'duplicate-set-conflict-a' });
-    const peer = await WorkspaceTesting.open({ workspaceId: 'duplicate-set-conflict-b' });
+    const local = await WorkspaceTesting.open({
+      workspaceId: 'duplicate-set-conflict-a',
+    });
+    const peer = await WorkspaceTesting.open({
+      workspaceId: 'duplicate-set-conflict-b',
+    });
     try {
       local.tokenStore.addSet({ id: 'core', name: 'core', tokens: {} });
       Y.applyUpdate(peer.ydoc, Y.encodeStateAsUpdate(local.ydoc));
@@ -198,7 +202,8 @@ describe('duplicateTokenSet', () => {
         (mutation) => duplicateTokenSet(doc, mutation, 'core'),
       );
       if (!outcome.ok) throw outcome.error.cause;
-      if (!outcome.value.ok) throw new Error(`refused: ${outcome.value.reason}`);
+      if (!outcome.value.ok)
+        throw new Error(`refused: ${outcome.value.reason}`);
 
       expect(doc.tokenThemeStore.getActiveTokenThemes()).toEqual(
         new Map([['scheme', 'dark']]),

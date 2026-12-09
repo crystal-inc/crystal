@@ -10,7 +10,11 @@ export interface MethodSupport {
   method: string;
   support: Support | 'conditional' | 'missing';
 }
-export interface HostReport { host: HostId; entries: MethodSupport[]; unavailable: string[] }
+export interface HostReport {
+  host: HostId;
+  entries: MethodSupport[];
+  unavailable: string[];
+}
 
 const KNOWN = new Set(CAPABILITIES.map((c) => c.method));
 
@@ -25,7 +29,9 @@ export function buildReports(usedMethods: ReadonlySet<string>): HostReport[] {
           ? 'conditional'
           : (supportFor(method, host) as Support),
     }));
-    const unavailable = entries.filter((e) => e.support === 'unavailable').map((e) => e.method);
+    const unavailable = entries
+      .filter((e) => e.support === 'unavailable')
+      .map((e) => e.method);
     return { host, entries, unavailable };
   });
 }
@@ -53,9 +59,12 @@ export function formatReports(reports: readonly HostReport[]): string {
       a[e.support] = (a[e.support] ?? 0) + 1;
       return a;
     }, {});
-    lines.push(`${r.host}: ${r.entries.length} calls  ${JSON.stringify(counts)}`);
+    lines.push(
+      `${r.host}: ${r.entries.length} calls  ${JSON.stringify(counts)}`,
+    );
     for (const e of r.entries) {
-      if (e.support !== 'map') lines.push(`    • ${e.method} → ${LABEL[e.support]}`);
+      if (e.support !== 'map')
+        lines.push(`    • ${e.method} → ${LABEL[e.support]}`);
     }
   }
   return lines.join('\n');

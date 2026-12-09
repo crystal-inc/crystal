@@ -387,9 +387,11 @@ mod tests {
                 outcome: Mutex::new(Some(Ok(process))),
                 ..Default::default()
             };
-            assert!(PluginSandboxLauncher::new(adapter, FixedSecret([9; 32]))
-                .launch(request())
-                .is_err());
+            assert!(
+                PluginSandboxLauncher::new(adapter, FixedSecret([9; 32]))
+                    .launch(request())
+                    .is_err()
+            );
             assert!(*killed.lock().unwrap());
         }
     }

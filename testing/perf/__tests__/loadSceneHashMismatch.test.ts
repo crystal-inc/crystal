@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { WorkspaceDoc } from '@repo/workspace';
 import { loadScene } from '../src/scene/loadScene';
-import { SCENE_MANIFEST, type SceneManifestEntry } from '../src/scene/sceneManifest';
+import {
+  SCENE_MANIFEST,
+  type SceneManifestEntry,
+} from '../src/scene/sceneManifest';
 
 /**
  * The hash-mismatch guard is the only thing standing between an unverified scene and a

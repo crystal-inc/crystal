@@ -120,5 +120,7 @@ export function transformBoxesCoincide(
     { x: parent.width, y: parent.height },
     { x: 0, y: parent.height },
   ];
-  return corners.every((corner, index) => isSamePoint(corner, expected[index]!));
+  return corners.every((corner, index) =>
+    isSamePoint(corner, expected[index]!),
+  );
 }

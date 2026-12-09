@@ -264,7 +264,9 @@ describe('canonical selection spatial fold at actual product provider', () => {
     f.dirty();
     f.live.presence = null;
     const after = f.oracle();
-    expect(after.selection.find((record) => record.isPrimary)!.bbox.w).toBeGreaterThan(
+    expect(
+      after.selection.find((record) => record.isPrimary)!.bbox.w,
+    ).toBeGreaterThan(
       before.selection.find((record) => record.isPrimary)!.bbox.w,
     );
     const updatedMatrix = vi.spyOn(geometry, 'transformAffine');

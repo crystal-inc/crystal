@@ -751,10 +751,18 @@ describe('scenarioCatalog', () => {
       flipFixtures.map((fixture) => {
         const world = worldRect(fixture);
         const parentX = world.x - fixture.transform.x;
-        return [fixture.name, {
-          x: 2 * worldUnion.x + worldUnion.width - world.x - world.width - parentX,
-          y: fixture.transform.y,
-        }];
+        return [
+          fixture.name,
+          {
+            x:
+              2 * worldUnion.x +
+              worldUnion.width -
+              world.x -
+              world.width -
+              parentX,
+            y: fixture.transform.y,
+          },
+        ];
       }),
     );
     expect(expectedHorizontalFlip).toEqual(FLIP_HORIZONTAL);

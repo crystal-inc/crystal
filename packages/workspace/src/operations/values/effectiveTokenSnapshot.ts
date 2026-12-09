@@ -35,7 +35,10 @@ export function getNodeAwareResolutionSnapshot(
 }
 
 /** Reuse each effective theme's Token context during one synchronous read of a workspace. */
-export function createNodeAwareResolutionReader(doc: ValueSourceWorkspace, previewSelection: TokenPreviewSelection) {
+export function createNodeAwareResolutionReader(
+  doc: ValueSourceWorkspace,
+  previewSelection: TokenPreviewSelection,
+) {
   const snapshots = new Map<string, TokenResolutionSnapshot>();
   return (pageId: string, graph: SceneGraphLike, sceneTarget: SceneTarget) => {
     const overrides = collectSceneTargetTokenThemeOverrides(
@@ -94,7 +97,10 @@ export function collectSceneTargetTokenThemeOverrides(
       if (!node.components.instance) {
         physical.add(node.id);
         collect(node);
-        current = node.parentId === null ? null : { kind: 'node', nodeId: node.parentId };
+        current =
+          node.parentId === null
+            ? null
+            : { kind: 'node', nodeId: node.parentId };
         continue;
       }
     }

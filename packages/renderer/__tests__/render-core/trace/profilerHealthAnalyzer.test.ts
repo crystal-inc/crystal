@@ -364,22 +364,24 @@ describe('analyzeProfilerHealth', () => {
   });
 
   it('uses only supported and enabled declarations for the incident’s own session', () => {
-    const capabilities = (sessionId: string) => v2(4, 1, {
-      kind: 'trace-capabilities',
-      sessionId,
-      subject: 'session',
-      siteId: 10,
-      sequenceBase: 1,
-      ...completeCompatibilityInventories,
-      probes: heartbeatProbeInventory,
-    });
-    const start = (sessionId: string, incidentId: number) => v2(3, 1, {
-      kind: 'incident-start',
-      sessionId,
-      incidentId,
-      reason: 'heartbeat-missing',
-      siteId: 8,
-    });
+    const capabilities = (sessionId: string) =>
+      v2(4, 1, {
+        kind: 'trace-capabilities',
+        sessionId,
+        subject: 'session',
+        siteId: 10,
+        sequenceBase: 1,
+        ...completeCompatibilityInventories,
+        probes: heartbeatProbeInventory,
+      });
+    const start = (sessionId: string, incidentId: number) =>
+      v2(3, 1, {
+        kind: 'incident-start',
+        sessionId,
+        incidentId,
+        reason: 'heartbeat-missing',
+        siteId: 8,
+      });
     const result = findings([
       capabilities('fully-qualified'),
       { ...qualificationStart(), sessionId: 'fully-qualified' },
@@ -408,20 +410,43 @@ describe('analyzeProfilerHealth', () => {
       },
       start('queue-disabled', 17),
     ]);
-    const heartbeats = result.filter(({ id }) => id === 'profiler.heartbeat-missing');
-    expect(heartbeats.map(({ incidentId }) => incidentId)).toEqual([14, 15, 16, 17]);
+    const heartbeats = result.filter(
+      ({ id }) => id === 'profiler.heartbeat-missing',
+    );
+    expect(heartbeats.map(({ incidentId }) => incidentId)).toEqual([
+      14, 15, 16, 17,
+    ]);
     const evidence = (incidentId: number) =>
       heartbeats.find((finding) => finding.incidentId === incidentId)!;
-    const allProbes = ['queue-probe', 'transport-probe', 'render-probe', 'present-probe'];
-    const withoutFrameOrHealth = ['native-render-pre-window', 'watchdog-profiler-health'];
+    const allProbes = [
+      'queue-probe',
+      'transport-probe',
+      'render-probe',
+      'present-probe',
+    ];
+    const withoutFrameOrHealth = [
+      'native-render-pre-window',
+      'watchdog-profiler-health',
+    ];
 
     expect(evidence(14).missingEvidence).toEqual(withoutFrameOrHealth);
-    expect(evidence(15).missingEvidence).toEqual([...withoutFrameOrHealth, ...allProbes]);
-    expect(evidence(16).missingEvidence).toEqual(['watchdog-profiler-health', ...allProbes]);
-    expect(evidence(17).missingEvidence).toEqual([...withoutFrameOrHealth, 'queue-probe']);
+    expect(evidence(15).missingEvidence).toEqual([
+      ...withoutFrameOrHealth,
+      ...allProbes,
+    ]);
+    expect(evidence(16).missingEvidence).toEqual([
+      'watchdog-profiler-health',
+      ...allProbes,
+    ]);
+    expect(evidence(17).missingEvidence).toEqual([
+      ...withoutFrameOrHealth,
+      'queue-probe',
+    ]);
     const { description, nextAction } = evidence(15);
     expect(description).toContain('event-loop-heartbeat-missed');
-    expect(`${description} ${nextAction}`.toLowerCase()).not.toContain('freeze');
+    expect(`${description} ${nextAction}`.toLowerCase()).not.toContain(
+      'freeze',
+    );
   });
 
   it('requires a positive matching incident identity for watchdog health corroboration', () => {

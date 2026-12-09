@@ -19,28 +19,30 @@ Stack: **`fast-check` + `vitest`**, using raw `fc.assert(fc.property(...))`. See
 Create appropriate fast-check arbitraries for each input parameter.
 
 **Principles**:
+
 - Build constraints INTO the arbitrary, not via `.filter(...)` (high rejection rate is slow and shrinks poorly)
 - Use realistic size limits (`maxLength`, `max`) to prevent slow tests
 - Match real-world constraints — don't generate inputs the function will never see
 
 ### 3. Identify Applicable Properties
 
-| Property | When to Use | Test Pattern |
-|----------|-------------|--------------|
-| Roundtrip | encode/decode pairs | `expect(decode(encode(x))).toEqual(x)` |
-| Idempotence | normalization, sorting | `expect(f(f(x))).toEqual(f(x))` |
-| Invariant | any transformation | `assertInvariants(f(x))` |
-| No exception | all functions (weak) | `expect(() => f(x)).not.toThrow()` |
-| Type preservation | typed functions | use TS — if it typechecks, the type is preserved |
-| Length preservation | collections | `expect(f(xs).length).toBe(xs.length)` |
-| Element preservation | sorting, shuffling | `expect(new Set(f(xs))).toEqual(new Set(xs))` |
-| Ordering | sorting | `for (i) expect(f(xs)[i] <= f(xs)[i+1])` |
-| Oracle | when reference exists | `expect(f(x)).toEqual(referenceImpl(x))` |
-| Commutativity | binary ops | `expect(f(a, b)).toEqual(f(b, a))` |
+| Property             | When to Use            | Test Pattern                                     |
+| -------------------- | ---------------------- | ------------------------------------------------ |
+| Roundtrip            | encode/decode pairs    | `expect(decode(encode(x))).toEqual(x)`           |
+| Idempotence          | normalization, sorting | `expect(f(f(x))).toEqual(f(x))`                  |
+| Invariant            | any transformation     | `assertInvariants(f(x))`                         |
+| No exception         | all functions (weak)   | `expect(() => f(x)).not.toThrow()`               |
+| Type preservation    | typed functions        | use TS — if it typechecks, the type is preserved |
+| Length preservation  | collections            | `expect(f(xs).length).toBe(xs.length)`           |
+| Element preservation | sorting, shuffling     | `expect(new Set(f(xs))).toEqual(new Set(xs))`    |
+| Ordering             | sorting                | `for (i) expect(f(xs)[i] <= f(xs)[i+1])`         |
+| Oracle               | when reference exists  | `expect(f(x)).toEqual(referenceImpl(x))`         |
+| Commutativity        | binary ops             | `expect(f(a, b)).toEqual(f(b, a))`               |
 
 ### 4. Generate Test Code
 
 Create test functions with:
+
 - Descriptive titles — the title IS the property ("I-H4: frame.childrenIds mirrors getChildIds(frame.id)")
 - Appropriate `numRuns` for the context
 - Explicit example tests alongside the property for critical edge cases
@@ -48,6 +50,7 @@ Create test functions with:
 ### 5. Include Edge Cases
 
 fast-check biases toward small values automatically, but always add explicit examples as normal `it(...)` tests:
+
 ```ts
 it('edge: empty array', () => expect(sort([])).toEqual([]));
 it('edge: single element', () => expect(sort([1])).toEqual([1]));
@@ -78,7 +81,10 @@ fc.assert(fc.property(fc.commands([arbCommand], { maxCommands: 50 }), ...), {
 ```ts
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { serializeTokenStore, deserializeTokenStore } from '@repo/engine/tokens';
+import {
+  serializeTokenStore,
+  deserializeTokenStore,
+} from '@repo/engine/tokens';
 
 it('roundtrip: deserialize(serialize(store)) === store', () => {
   fc.assert(
@@ -96,12 +102,15 @@ it('roundtrip: deserialize(serialize(store)) === store', () => {
 ```ts
 it('reorderChildren with same order is a no-op', () => {
   fc.assert(
-    fc.property(arbFrameWithNKids({ min: 2, max: 8 }), ({ graph, parentId }) => {
-      const order = graph.getChildIds(parentId);
-      graph.reorderChildren(parentId, [...order]);
-      graph.reorderChildren(parentId, [...order]);
-      expect(graph.getChildIds(parentId)).toEqual(order);
-    }),
+    fc.property(
+      arbFrameWithNKids({ min: 2, max: 8 }),
+      ({ graph, parentId }) => {
+        const order = graph.getChildIds(parentId);
+        graph.reorderChildren(parentId, [...order]);
+        graph.reorderChildren(parentId, [...order]);
+        expect(graph.getChildIds(parentId)).toEqual(order);
+      },
+    ),
   );
 });
 ```
@@ -166,7 +175,12 @@ export const arbRect = fc
       parentId: null,
       components: {
         transform: { x, y, width, height, rotation: 0 },
-        appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+        appearance: {
+          opacity: 1,
+          visible: true,
+          locked: false,
+          blendMode: 'normal',
+        },
       },
     }),
   );

@@ -14,7 +14,10 @@
  */
 import * as Y from 'yjs';
 import type { JsonValue } from '@repo/document-ops';
-import { readPlacement, SYS_PLACEMENT as COMPACT_PLACEMENT } from '@repo/document-ops';
+import {
+  readPlacement,
+  SYS_PLACEMENT as COMPACT_PLACEMENT,
+} from '@repo/document-ops';
 import {
   SYS_ID,
   SYS_INDEX,
@@ -23,7 +26,10 @@ import {
   TEXT_BODY,
   TEXT_DOC,
 } from '../scene/keys';
-import { externalTextBody, type ExternalTextBody } from '../scene/textBodyStore';
+import {
+  externalTextBody,
+  type ExternalTextBody,
+} from '../scene/textBodyStore';
 import type { CompactDocument } from './CompactDocument';
 import { jsonEqual } from '../utils/equality';
 import { PropertyCursor } from './CompactDocument';
@@ -57,7 +63,10 @@ interface NestedMembers {
 /** `member:` prefixes by the first character code of the member name, so a
  * plain key (the large majority) is told apart with one lookup instead of a
  * slice and two set probes. */
-const MEMBER_PREFIXES: ReadonlyMap<number, readonly (readonly [string, string, boolean])[]> = (() => {
+const MEMBER_PREFIXES: ReadonlyMap<
+  number,
+  readonly (readonly [string, string, boolean])[]
+> = (() => {
   const byChar = new Map<number, [string, string, boolean][]>();
   const add = (member: string, collection: boolean) => {
     const code = member.charCodeAt(0);
@@ -74,8 +83,16 @@ const MEMBER_PREFIXES: ReadonlyMap<number, readonly (readonly [string, string, b
 const decodeMemberKey = (encoded: string): string =>
   encoded.indexOf('%') === -1 ? encoded : decodeURIComponent(encoded);
 
-function groupMembers(doc: CompactDocument | PropertyCursor, id: string): NestedMembers {
-  const nested: NestedMembers = { present: new Set(), rows: new Map(), entries: new Map(), plain: [] };
+function groupMembers(
+  doc: CompactDocument | PropertyCursor,
+  id: string,
+): NestedMembers {
+  const nested: NestedMembers = {
+    present: new Set(),
+    rows: new Map(),
+    entries: new Map(),
+    plain: [],
+  };
   const visit = (key: string, value: JsonValue): void => {
     const candidates = MEMBER_PREFIXES.get(key.charCodeAt(0));
     if (candidates !== undefined) {
@@ -89,7 +106,10 @@ function groupMembers(doc: CompactDocument | PropertyCursor, id: string): Nested
         if (collection && key.startsWith('item:', restAt)) {
           let rows = nested.rows.get(member);
           if (!rows) nested.rows.set(member, (rows = []));
-          rows.push([decodeMemberKey(key.slice(restAt + 5)), value as Record<string, JsonValue>]);
+          rows.push([
+            decodeMemberKey(key.slice(restAt + 5)),
+            value as Record<string, JsonValue>,
+          ]);
           return;
         }
         if (!collection && key.startsWith('entry:', restAt)) {
@@ -108,7 +128,9 @@ function groupMembers(doc: CompactDocument | PropertyCursor, id: string): Nested
   return nested;
 }
 
-function sortRows(rows: [string, Record<string, JsonValue>][]): [string, Record<string, JsonValue>][] {
+function sortRows(
+  rows: [string, Record<string, JsonValue>][],
+): [string, Record<string, JsonValue>][] {
   return [...rows].sort(([aId, a], [bId, b]) => {
     const ai = String(a[SYS_INDEX] ?? '');
     const bi = String(b[SYS_INDEX] ?? '');
@@ -122,10 +144,15 @@ export function enginePlacement(
   id: string,
   cursor?: PropertyCursor,
 ): { parentId: string | null; index: string } | undefined {
-  const placement = readPlacement(cursor ? cursor.get(COMPACT_PLACEMENT) : doc.get('node', id, COMPACT_PLACEMENT));
+  const placement = readPlacement(
+    cursor
+      ? cursor.get(COMPACT_PLACEMENT)
+      : doc.get('node', id, COMPACT_PLACEMENT),
+  );
   if (!placement) return undefined;
   const parentId =
-    placement.parentId === null || (placement.parentKind !== undefined && placement.parentKind !== 'node')
+    placement.parentId === null ||
+    (placement.parentKind !== undefined && placement.parentKind !== 'node')
       ? null
       : placement.parentId;
   return { parentId, index: placement.index };
@@ -158,8 +185,10 @@ export class CompactNodeReadView {
 
   get(key: string): unknown {
     if (key === SYS_ID) return this.id;
-    if (key === SYS_PLACEMENT) return enginePlacement(this.store, this.id, this.cursor!);
-    if (key === SYS_PARENT_ID || key === SYS_INDEX || key === TEXT_DOC) return undefined;
+    if (key === SYS_PLACEMENT)
+      return enginePlacement(this.store, this.id, this.cursor!);
+    if (key === SYS_PARENT_ID || key === SYS_INDEX || key === TEXT_DOC)
+      return undefined;
     if (key === TEXT_BODY) return this.textBody();
     if (isMember(key)) return this.member(key);
     return this.cursor!.get(key);
@@ -216,8 +245,10 @@ export class CompactNodeReadView {
   private keyList(): string[] {
     const nested = this.members();
     const keys = [SYS_ID];
-    if (this.cursor!.get(COMPACT_PLACEMENT) !== undefined) keys.push(SYS_PLACEMENT);
-    for (const key of nested.plain) if (key !== COMPACT_PLACEMENT) keys.push(key);
+    if (this.cursor!.get(COMPACT_PLACEMENT) !== undefined)
+      keys.push(SYS_PLACEMENT);
+    for (const key of nested.plain)
+      if (key !== COMPACT_PLACEMENT) keys.push(key);
     for (const member of nested.present) keys.push(member);
     return keys;
   }
@@ -293,7 +324,8 @@ export class CompactNodeWriteView {
   private readonly scratch: CompactScratch;
   private readonly scalars = new Map<string, JsonValue | DeletedValue>();
   private readonly members = new Map<string, MemberState>();
-  private slotHandle: { readonly map: Y.Map<unknown>; release(): void } | null = null;
+  private slotHandle: { readonly map: Y.Map<unknown>; release(): void } | null =
+    null;
   private carrier: Y.Array<Uint8Array> | null = null;
 
   constructor(doc: CompactDocument, id: string, scratch: CompactScratch) {
@@ -318,7 +350,8 @@ export class CompactNodeWriteView {
   get(key: string): unknown {
     if (key === SYS_ID) return this.id;
     if (key === SYS_PLACEMENT) return enginePlacement(this.store, this.id);
-    if (key === SYS_PARENT_ID || key === SYS_INDEX || key === TEXT_DOC) return undefined;
+    if (key === SYS_PARENT_ID || key === SYS_INDEX || key === TEXT_DOC)
+      return undefined;
     if (key === TEXT_BODY) {
       const state = this.members.get(key);
       if (state) return state.mode === 'deleted' ? undefined : state.type;
@@ -340,7 +373,9 @@ export class CompactNodeWriteView {
   set(key: string, value: unknown): unknown {
     if (key === SYS_ID || key === TEXT_DOC) return value;
     if (key === SYS_PLACEMENT || key === SYS_PARENT_ID || key === SYS_INDEX)
-      throw new Error('CompactNodeWriteView: placement is written by the graph');
+      throw new Error(
+        'CompactNodeWriteView: placement is written by the graph',
+      );
     if (key === TEXT_BODY || isMember(key)) {
       if (!(value instanceof Y.AbstractType))
         throw new Error(`CompactNodeWriteView: ${key} must be a Y type`);
@@ -364,7 +399,8 @@ export class CompactNodeWriteView {
         key === TEXT_BODY
           ? this.store.get('node', this.id, TEXT_BODY) === true
           : this.store.has('node', this.id, presentKey(key));
-      if (present || state) this.members.set(key, { type: null, mode: 'deleted' });
+      if (present || state)
+        this.members.set(key, { type: null, mode: 'deleted' });
       if (key === TEXT_BODY) this.carrier = null;
       return;
     }
@@ -384,7 +420,8 @@ export class CompactNodeWriteView {
       integrated.push(
         sortRows(nested.rows.get(key) ?? []).map(([rowId, fields]) => {
           const row = new Y.Map<unknown>();
-          for (const [field, value] of Object.entries(fields)) row.set(field, value);
+          for (const [field, value] of Object.entries(fields))
+            row.set(field, value);
           row.set(ROW_ID, rowId);
           return row;
         }),
@@ -395,7 +432,8 @@ export class CompactNodeWriteView {
     const map = new Y.Map<unknown>();
     slot.set(key, map);
     const integrated = slot.get(key) as Y.Map<unknown>;
-    for (const [entry, value] of nested.entries.get(key) ?? []) integrated.set(entry, value);
+    for (const [entry, value] of nested.entries.get(key) ?? [])
+      integrated.set(entry, value);
     this.members.set(key, { type: integrated, mode: 'existing' });
     return integrated;
   }
@@ -426,8 +464,10 @@ export class CompactNodeWriteView {
       else if (this.scalars.get(key) !== DELETED_VALUE) keys.add(key);
     }
     for (const member of nested.present) keys.add(member);
-    if (this.store.get('node', this.id, TEXT_BODY) === true) keys.add(TEXT_BODY);
-    for (const [key, value] of this.scalars) if (value !== DELETED_VALUE) keys.add(key);
+    if (this.store.get('node', this.id, TEXT_BODY) === true)
+      keys.add(TEXT_BODY);
+    for (const [key, value] of this.scalars)
+      if (value !== DELETED_VALUE) keys.add(key);
     for (const [key, state] of this.members) {
       if (state.mode === 'deleted') keys.delete(key);
       else keys.add(key);
@@ -438,7 +478,8 @@ export class CompactNodeWriteView {
   /** The property writes this view recorded, in order. */
   finish(): CompactNodeWrites {
     const sets: [string, JsonValue | undefined][] = [];
-    for (const [key, value] of this.scalars) sets.push([key, value === DELETED_VALUE ? undefined : value]);
+    for (const [key, value] of this.scalars)
+      sets.push([key, value === DELETED_VALUE ? undefined : value]);
     let textBody: Uint8Array[] | null = null;
     if (this.members.size > 0) {
       const nested = groupMembers(this.store, this.id);
@@ -448,7 +489,8 @@ export class CompactNodeWriteView {
           else if (this.carrier) textBody = this.carrier.toArray();
           continue;
         }
-        if (COMPACT_COLLECTIONS.has(member)) this.finishCollection(member, state, nested, sets);
+        if (COMPACT_COLLECTIONS.has(member))
+          this.finishCollection(member, state, nested, sets);
         else this.finishMap(member, state, nested, sets);
       }
     }
@@ -465,8 +507,10 @@ export class CompactNodeWriteView {
   ): void {
     const existing = new Map(nested.rows.get(member) ?? []);
     if (state.mode === 'deleted') {
-      if (nested.present.has(member)) sets.push([presentKey(member), undefined]);
-      for (const rowId of existing.keys()) sets.push([itemKey(member, rowId), undefined]);
+      if (nested.present.has(member))
+        sets.push([presentKey(member), undefined]);
+      for (const rowId of existing.keys())
+        sets.push([itemKey(member, rowId), undefined]);
       return;
     }
     const rows = new Map<string, Record<string, JsonValue>>();
@@ -475,15 +519,23 @@ export class CompactNodeWriteView {
       let rowId: string | undefined;
       for (const [field, value] of row) {
         if (field === ROW_ID) rowId = value as string;
-        else fields[field] = (value instanceof Y.AbstractType ? value.toJSON() : value) as JsonValue;
+        else
+          fields[field] = (
+            value instanceof Y.AbstractType ? value.toJSON() : value
+          ) as JsonValue;
       }
       if (rowId !== undefined) rows.set(rowId, fields);
     }
     if (state.mode === 'replaced') sets.push([presentKey(member), true]);
-    for (const rowId of existing.keys()) if (!rows.has(rowId)) sets.push([itemKey(member, rowId), undefined]);
+    for (const rowId of existing.keys())
+      if (!rows.has(rowId)) sets.push([itemKey(member, rowId), undefined]);
     for (const [rowId, fields] of rows) {
       const before = existing.get(rowId);
-      if (state.mode === 'replaced' || before === undefined || !jsonEqual(before, fields))
+      if (
+        state.mode === 'replaced' ||
+        before === undefined ||
+        !jsonEqual(before, fields)
+      )
         sets.push([itemKey(member, rowId), fields]);
     }
   }
@@ -496,20 +548,29 @@ export class CompactNodeWriteView {
   ): void {
     const existing = new Map(nested.entries.get(member) ?? []);
     if (state.mode === 'deleted') {
-      if (nested.present.has(member)) sets.push([presentKey(member), undefined]);
-      for (const key of existing.keys()) sets.push([entryKey(member, key), undefined]);
+      if (nested.present.has(member))
+        sets.push([presentKey(member), undefined]);
+      for (const key of existing.keys())
+        sets.push([entryKey(member, key), undefined]);
       return;
     }
     const entries = new Map<string, JsonValue>();
     for (const [key, value] of state.type as Y.Map<unknown>)
-      entries.set(key, (value instanceof Y.AbstractType ? value.toJSON() : value) as JsonValue);
+      entries.set(
+        key,
+        (value instanceof Y.AbstractType ? value.toJSON() : value) as JsonValue,
+      );
     if (state.mode === 'replaced') sets.push([presentKey(member), true]);
-    for (const key of existing.keys()) if (!entries.has(key)) sets.push([entryKey(member, key), undefined]);
+    for (const key of existing.keys())
+      if (!entries.has(key)) sets.push([entryKey(member, key), undefined]);
     for (const [key, value] of entries) {
       const before = existing.get(key);
-      if (state.mode === 'replaced' || before === undefined || !jsonEqual(before, value))
+      if (
+        state.mode === 'replaced' ||
+        before === undefined ||
+        !jsonEqual(before, value)
+      )
         sets.push([entryKey(member, key), value]);
     }
   }
 }
-

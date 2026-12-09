@@ -48,7 +48,10 @@ export function fixturePoint(local: ScalarPoint): ScalarPoint {
   };
 }
 
-export function scaleAbout(point: ScalarPoint, fixed: ScalarPoint): ScalarPoint {
+export function scaleAbout(
+  point: ScalarPoint,
+  fixed: ScalarPoint,
+): ScalarPoint {
   const { factor } = ROTATED_GROUP_SCALE_FIXTURE;
   return {
     x: fixed.x + factor * (point.x - fixed.x),

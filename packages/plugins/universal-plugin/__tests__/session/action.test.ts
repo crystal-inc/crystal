@@ -1,6 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { runAction, createSessionActionRunner, NoActiveActionError } from '../../src/frontends/session/action';
-import { figmaFacade, type FigmaLike } from '../../src/frontends/facade/figma/figmaFacade';
+import {
+  runAction,
+  createSessionActionRunner,
+  NoActiveActionError,
+} from '../../src/frontends/session/action';
+import {
+  figmaFacade,
+  type FigmaLike,
+} from '../../src/frontends/facade/figma/figmaFacade';
 import { makeFakeSessionBackend } from './_fakeSessionBackend';
 
 describe('runAction — the per-action commit boundary', () => {
@@ -16,7 +23,9 @@ describe('runAction — the per-action commit boundary', () => {
     expect(committed).toHaveLength(1);
     expect(committed[0]!.label).toBe('plugin: action');
     const creates = committed[0]!.ops.filter((o) => o.kind === 'create');
-    expect(creates.map((o) => (o.kind === 'create' ? o.nodeKind : null))).toEqual(['rect', 'ellipse']);
+    expect(
+      creates.map((o) => (o.kind === 'create' ? o.nodeKind : null)),
+    ).toEqual(['rect', 'ellipse']);
   });
 
   it('a SECOND action produces a SECOND, separate commit', async () => {
@@ -48,7 +57,12 @@ describe('runAction — the per-action commit boundary', () => {
 
   it('returns the handler result', async () => {
     const { backend } = makeFakeSessionBackend();
-    const ref = await runAction(backend, 'p', figmaFacade, (figma) => figma.createRectangle().id);
+    const ref = await runAction(
+      backend,
+      'p',
+      figmaFacade,
+      (figma) => figma.createRectangle().id,
+    );
     expect(String(ref)).toBe('t1');
   });
 });
@@ -57,9 +71,17 @@ describe('createSessionActionRunner — delegation + boundaries', () => {
   it('aborting cancels the running action and every queued action without a later commit', async () => {
     const { backend, committed } = makeFakeSessionBackend();
     const ac = new AbortController();
-    const runner = createSessionActionRunner<FigmaLike>(backend, figmaFacade, undefined, undefined, ac.signal);
+    const runner = createSessionActionRunner<FigmaLike>(
+      backend,
+      figmaFacade,
+      undefined,
+      undefined,
+      ac.signal,
+    );
     let release!: () => void;
-    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     let queuedRan = false;
 
     const running = runner.run('plugin: running', async () => {
@@ -85,11 +107,19 @@ describe('createSessionActionRunner — delegation + boundaries', () => {
     const { backend, committed } = makeFakeSessionBackend();
     const ac = new AbortController();
     let commitStarted!: () => void;
-    const started = new Promise<void>((resolve) => { commitStarted = resolve; });
+    const started = new Promise<void>((resolve) => {
+      commitStarted = resolve;
+    });
     let release!: () => void;
-    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     Object.assign(backend, {
-      commitAction: async (label: string, ops: Parameters<typeof backend.commit>[1], signal: AbortSignal) => {
+      commitAction: async (
+        label: string,
+        ops: Parameters<typeof backend.commit>[1],
+        signal: AbortSignal,
+      ) => {
         commitStarted();
         await gate;
         signal.throwIfAborted();
@@ -97,7 +127,13 @@ describe('createSessionActionRunner — delegation + boundaries', () => {
         return [];
       },
     });
-    const runner = createSessionActionRunner<FigmaLike>(backend, figmaFacade, undefined, undefined, ac.signal);
+    const runner = createSessionActionRunner<FigmaLike>(
+      backend,
+      figmaFacade,
+      undefined,
+      undefined,
+      ac.signal,
+    );
 
     const action = runner.run('plugin: committing', () => {
       runner.current().createRectangle();
@@ -122,9 +158,20 @@ describe('createSessionActionRunner — delegation + boundaries', () => {
       runner.current().createEllipse();
     });
 
-    expect(committed.map((c) => c.label)).toEqual(['plugin: run', 'plugin: event']);
-    expect(committed[0]!.ops.some((o) => o.kind === 'create' && o.nodeKind === 'rect')).toBe(true);
-    expect(committed[1]!.ops.some((o) => o.kind === 'create' && o.nodeKind === 'ellipse')).toBe(true);
+    expect(committed.map((c) => c.label)).toEqual([
+      'plugin: run',
+      'plugin: event',
+    ]);
+    expect(
+      committed[0]!.ops.some(
+        (o) => o.kind === 'create' && o.nodeKind === 'rect',
+      ),
+    ).toBe(true);
+    expect(
+      committed[1]!.ops.some(
+        (o) => o.kind === 'create' && o.nodeKind === 'ellipse',
+      ),
+    ).toBe(true);
   });
 
   it('current() throws NoActiveActionError outside any action boundary', () => {
@@ -144,8 +191,16 @@ describe('createSessionActionRunner — delegation + boundaries', () => {
     });
 
     expect(committed).toHaveLength(2);
-    expect(committed[0]!.ops.some((o) => o.kind === 'create' && o.nodeKind === 'rect')).toBe(true);
-    expect(committed[1]!.ops.some((o) => o.kind === 'create' && o.nodeKind === 'ellipse')).toBe(true);
+    expect(
+      committed[0]!.ops.some(
+        (o) => o.kind === 'create' && o.nodeKind === 'rect',
+      ),
+    ).toBe(true);
+    expect(
+      committed[1]!.ops.some(
+        (o) => o.kind === 'create' && o.nodeKind === 'ellipse',
+      ),
+    ).toBe(true);
   });
 
   it('commitBoundary() preserves existing node handles and staged read state', async () => {
@@ -161,14 +216,21 @@ describe('createSessionActionRunner — delegation + boundaries', () => {
     });
 
     expect(committed).toHaveLength(2);
-    expect(committed[1]!.ops).toContainEqual({ kind: 'set-scalar', ref: expect.any(String), prop: 'x', value: 15 });
+    expect(committed[1]!.ops).toContainEqual({
+      kind: 'set-scalar',
+      ref: expect.any(String),
+      prop: 'x',
+      value: 15,
+    });
   });
 
   it('serializes overlapping async actions so each owns the active recorder', async () => {
     const { backend, committed } = makeFakeSessionBackend();
     const runner = createSessionActionRunner<FigmaLike>(backend, figmaFacade);
     let release!: () => void;
-    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     let secondStarted = false;
 
     const first = runner.run('plugin: first', async () => {
@@ -186,14 +248,26 @@ describe('createSessionActionRunner — delegation + boundaries', () => {
     expect(secondStarted).toBe(false);
     release();
     await Promise.all([first, second]);
-    expect(committed.map((c) => c.label)).toEqual(['plugin: first', 'plugin: second']);
-    expect(committed[0]!.ops.filter((o) => o.kind === 'create').map((o) => o.nodeKind)).toEqual(['rect', 'ellipse']);
+    expect(committed.map((c) => c.label)).toEqual([
+      'plugin: first',
+      'plugin: second',
+    ]);
+    expect(
+      committed[0]!.ops
+        .filter((o) => o.kind === 'create')
+        .map((o) => o.nodeKind),
+    ).toEqual(['rect', 'ellipse']);
   });
 
   it('dispatch reports detached handler rejections instead of leaking an unhandled promise', async () => {
     const { backend } = makeFakeSessionBackend();
     const errors: unknown[] = [];
-    const runner = createSessionActionRunner<FigmaLike>(backend, figmaFacade, undefined, (error) => errors.push(error));
+    const runner = createSessionActionRunner<FigmaLike>(
+      backend,
+      figmaFacade,
+      undefined,
+      (error) => errors.push(error),
+    );
 
     runner.dispatch('plugin: event', () => {
       throw new Error('event failed');
@@ -201,6 +275,8 @@ describe('createSessionActionRunner — delegation + boundaries', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(errors).toHaveLength(1);
-    expect(errors[0]).toEqual(expect.objectContaining({ message: 'event failed' }));
+    expect(errors[0]).toEqual(
+      expect.objectContaining({ message: 'event failed' }),
+    );
   });
 });

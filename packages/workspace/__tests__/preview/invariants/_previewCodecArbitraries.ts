@@ -31,16 +31,18 @@ export const manifestArbitrary: fc.Arbitrary<WorkspacePreviewManifest> = fc
     lastFailureAt: nullableTimestamp,
   })
   .chain((manifest) =>
-    fc.option(
-      fc.record({
-        id: nonEmptyText,
-        workspaceId: fc.constant(manifest.workspaceId),
-        sourceRevision: nonEmptyText,
-        firstPageId: nullableText,
-        expiresAt: timestamp,
-      }),
-      { nil: null },
-    ).map((lease) => ({ ...manifest, lease })),
+    fc
+      .option(
+        fc.record({
+          id: nonEmptyText,
+          workspaceId: fc.constant(manifest.workspaceId),
+          sourceRevision: nonEmptyText,
+          firstPageId: nullableText,
+          expiresAt: timestamp,
+        }),
+        { nil: null },
+      )
+      .map((lease) => ({ ...manifest, lease })),
   );
 
 export const canonicalManifest = (

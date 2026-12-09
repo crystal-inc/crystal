@@ -43,13 +43,19 @@ function validIR(
 
 describe('finalizeSourceImport', () => {
   it('stages one shared image asset and undoes both referencing nodes together', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'finalize-shared-asset' });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'finalize-shared-asset',
+    });
     const page = doc.getPages()[0]!;
     const stage = vi.spyOn(doc, 'stageBinaryResourcesForAtomic');
     try {
-      const result = await finalizeSourceImport(doc, validIR(['img-1', 'img-2']), {
-        label: 'Import',
-      });
+      const result = await finalizeSourceImport(
+        doc,
+        validIR(['img-1', 'img-2']),
+        {
+          label: 'Import',
+        },
+      );
 
       expect(stage).toHaveBeenCalledExactlyOnceWith({
         fonts: [],

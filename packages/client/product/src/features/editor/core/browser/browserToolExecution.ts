@@ -55,7 +55,10 @@ export function createBrowserToolExecution(deps: {
       state: Pick<BrowserState, 'url' | 'title' | 'selection'>;
       capturer: BrowserTabCapturer | null;
       /** `selection` places `state.selection`; `selector` its first match; else the page. */
-      element: { kind: 'selection' } | { kind: 'selector'; selector: string } | null;
+      element:
+        | { kind: 'selection' }
+        | { kind: 'selector'; selector: string }
+        | null;
       /** The canvas page to place it on; the page the user is on when absent. */
       pageId?: string;
     },

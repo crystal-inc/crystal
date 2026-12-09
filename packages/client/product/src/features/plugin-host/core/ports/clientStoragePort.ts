@@ -24,20 +24,27 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true });
 
 /** Canonical IndexedDB database name for a plugin's private KV store. */
-export function pluginStorageDbName(namespace: string): string { return namespace; }
+export function pluginStorageDbName(namespace: string): string {
+  return namespace;
+}
 
 function openDb(namespace: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(pluginStorageDbName(namespace), 1);
     req.onupgradeneeded = () => {
-      if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE);
+      if (!req.result.objectStoreNames.contains(STORE))
+        req.result.createObjectStore(STORE);
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
 }
 
-function runRequest<T>(namespace: string, mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+function runRequest<T>(
+  namespace: string,
+  mode: IDBTransactionMode,
+  fn: (store: IDBObjectStore) => IDBRequest<T>,
+): Promise<T> {
   return openDb(namespace).then(
     (db) =>
       new Promise<T>((resolve, reject) => {
@@ -57,15 +64,21 @@ function runRequest<T>(namespace: string, mode: IDBTransactionMode, fn: (store: 
 
 class IndexedDbPluginStorageBackend implements PluginStorageBackend {
   read(namespace: string, key: string): Promise<Uint8Array | undefined> {
-    return runRequest<Uint8Array | undefined>(namespace, 'readonly', (store) => store.get(key));
+    return runRequest<Uint8Array | undefined>(namespace, 'readonly', (store) =>
+      store.get(key),
+    );
   }
 
   keys(namespace: string): Promise<readonly string[]> {
-    return runRequest<IDBValidKey[]>(namespace, 'readonly', (store) => store.getAllKeys())
-      .then((keys) => keys.map(String));
+    return runRequest<IDBValidKey[]>(namespace, 'readonly', (store) =>
+      store.getAllKeys(),
+    ).then((keys) => keys.map(String));
   }
 
-  async mutate(namespace: string, mutation: PluginStorageMutation): Promise<'committed' | 'quota-exceeded'> {
+  async mutate(
+    namespace: string,
+    mutation: PluginStorageMutation,
+  ): Promise<'committed' | 'quota-exceeded'> {
     const db = await openDb(namespace);
     return new Promise((resolve, reject) => {
       const tx = db.transaction(STORE, 'readwrite');
@@ -78,15 +91,22 @@ class IndexedDbPluginStorageBackend implements PluginStorageBackend {
         const entries = new Map<string, Uint8Array>();
         const keys = keysRequest.result;
         for (let index = 0; index < keys.length; index += 1) {
-          entries.set(String(keys[index]), valuesRequest.result[index] as Uint8Array);
+          entries.set(
+            String(keys[index]),
+            valuesRequest.result[index] as Uint8Array,
+          );
         }
         if (mutation.value === undefined) entries.delete(mutation.key);
         else entries.set(mutation.key, mutation.value);
         const totalBytes = [...entries].reduce(
-          (total, [key, value]) => total + encoder.encode(key).byteLength + value.byteLength,
+          (total, [key, value]) =>
+            total + encoder.encode(key).byteLength + value.byteLength,
           0,
         );
-        if (entries.size > mutation.maxEntries || totalBytes > mutation.maxTotalBytes) {
+        if (
+          entries.size > mutation.maxEntries ||
+          totalBytes > mutation.maxTotalBytes
+        ) {
           outcome = 'quota-exceeded';
           tx.abort();
           return;
@@ -117,14 +137,21 @@ class IndexedDbPluginStorageBackend implements PluginStorageBackend {
 
 const storage = new PluginStorage(new IndexedDbPluginStorageBackend());
 
-function requireSuccess<T>(result: Awaited<ReturnType<PluginStorageSession['get']>> | { readonly ok: true; readonly value?: T } | { readonly ok: false; readonly error: { readonly kind: string } }): T | undefined {
-  if (!result.ok) throw new Error(`Plugin storage failed: ${result.error.kind}`);
+function requireSuccess<T>(
+  result:
+    | Awaited<ReturnType<PluginStorageSession['get']>>
+    | { readonly ok: true; readonly value?: T }
+    | { readonly ok: false; readonly error: { readonly kind: string } },
+): T | undefined {
+  if (!result.ok)
+    throw new Error(`Plugin storage failed: ${result.error.kind}`);
   return result.value as T | undefined;
 }
 
 function encodeValue(value: unknown): Uint8Array {
   const json = JSON.stringify(value);
-  if (json === undefined) throw new TypeError('Plugin storage accepts JSON values only');
+  if (json === undefined)
+    throw new TypeError('Plugin storage accepts JSON values only');
   return encoder.encode(json);
 }
 
@@ -134,11 +161,18 @@ export function createClientStoragePort(pluginId: string): KVPort {
   return {
     get: async (key) => {
       const value = requireSuccess<Uint8Array>(await session.get(key));
-      return value === undefined ? undefined : JSON.parse(decoder.decode(value));
+      return value === undefined
+        ? undefined
+        : JSON.parse(decoder.decode(value));
     },
-    set: async (key, value) => { requireSuccess(await session.set(key, encodeValue(value))); },
-    keys: async () => requireSuccess<readonly string[]>(await session.keys())?.slice() ?? [],
-    delete: async (key) => { requireSuccess(await session.delete(key)); },
+    set: async (key, value) => {
+      requireSuccess(await session.set(key, encodeValue(value)));
+    },
+    keys: async () =>
+      requireSuccess<readonly string[]>(await session.keys())?.slice() ?? [],
+    delete: async (key) => {
+      requireSuccess(await session.delete(key));
+    },
   };
 }
 

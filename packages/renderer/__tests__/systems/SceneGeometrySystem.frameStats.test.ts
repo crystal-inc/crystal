@@ -108,7 +108,6 @@ describe('SceneGeometrySystem per-frame counters', () => {
 
     expect(system.takeFrameStats().nonConvergence).toBe(0);
   });
-
 });
 
 describe('geometry fixpoint stage timing', () => {

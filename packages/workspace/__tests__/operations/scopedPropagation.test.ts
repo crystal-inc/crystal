@@ -5,7 +5,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
 import { componentLayerId, resolveSceneTarget } from '@repo/engine/scene';
-import { parseTokenId, type SerializedTokenStoreV1, type TokenSet } from '@repo/engine/tokens';
+import {
+  parseTokenId,
+  type SerializedTokenStoreV1,
+  type TokenSet,
+} from '@repo/engine/tokens';
 import { WorkspaceTesting } from '../../src/testing';
 import { WorkspaceActionRunner } from '../../src/mutations/WorkspaceActionRunner';
 import type { WorkspaceMutationContext } from '../../src/mutations';
@@ -16,7 +20,10 @@ import {
 } from '../../src/operations/values/propagateValueSources';
 import { setPropertySource } from '../../src/operations/values/setPropertySource';
 import { importTokenStore } from '../../src/operations/tokens';
-import { selectTokenTheme, setNodeTokenThemeOverride } from '../../src/operations/tokenThemes';
+import {
+  selectTokenTheme,
+  setNodeTokenThemeOverride,
+} from '../../src/operations/tokenThemes';
 
 type Doc = Awaited<ReturnType<typeof WorkspaceTesting.open>>;
 
@@ -46,7 +53,10 @@ function numberSet(id: string, count: number, offset: number): TokenSet {
   } as TokenSet;
 }
 
-async function run<T>(doc: Doc, fn: (mutation: WorkspaceMutationContext) => T): Promise<T> {
+async function run<T>(
+  doc: Doc,
+  fn: (mutation: WorkspaceMutationContext) => T,
+): Promise<T> {
   const result = await new WorkspaceActionRunner(doc).run('Act', fn);
   if (!result.ok) throw result.error.cause;
   return result.value;
@@ -63,7 +73,9 @@ async function boundDoc(workspaceId: string, withExtra = true): Promise<Doc> {
       const node = createTestNode('rect', {
         valueSources: {
           sources: {
-            'transform:width': { source: index < EXTRA ? '{extra.0}' : `{space.${index % 20}}` },
+            'transform:width': {
+              source: index < EXTRA ? '{extra.0}' : `{space.${index % 20}}`,
+            },
           },
         },
       });
@@ -142,23 +154,38 @@ describe('scoped Token propagation', () => {
       const doc = await boundDoc(workspaceId);
       doc.tokenThemeStore.createGroup({ id: 'scheme', name: 'Scheme' });
       doc.tokenThemeStore.createTokenTheme({
-        id: 'light', name: 'Light', groupId: 'scheme',
-        sets: [{ setId: 'space', status: 'enabled' }, { setId: 'extra', status: 'enabled' }],
+        id: 'light',
+        name: 'Light',
+        groupId: 'scheme',
+        sets: [
+          { setId: 'space', status: 'enabled' },
+          { setId: 'extra', status: 'enabled' },
+        ],
       });
       doc.tokenThemeStore.selectTokenTheme('scheme', 'light');
       // n0 names a Theme its Group does not hold yet.
       await run(doc, (mutation) => {
-        mutation.scene(doc.getPages()[0]!.id).updateComponent('n0', 'themeOverrides', { overrides: { scheme: 'blue' } });
+        mutation
+          .scene(doc.getPages()[0]!.id)
+          .updateComponent('n0', 'themeOverrides', {
+            overrides: { scheme: 'blue' },
+          });
         propagateAllValueSources(doc, mutation);
       });
       return doc;
     };
     const blueJoins = (mutation: WorkspaceMutationContext) => {
       const store = mutation.tokens();
-      store.addTokenTheme({ id: 'blue', name: 'Blue', groupId: 'scheme', sets: [{ setId: 'space', status: 'enabled' }] });
+      store.addTokenTheme({
+        id: 'blue',
+        name: 'Blue',
+        groupId: 'scheme',
+        sets: [{ setId: 'space', status: 'enabled' }],
+      });
       store.updateTokenThemeGroup('scheme', { themeIds: ['light', 'blue'] });
     };
-    const width = (doc: Doc) => doc.getPages()[0]!.sceneGraph.getNode('n0')?.components.transform.width;
+    const width = (doc: Doc) =>
+      doc.getPages()[0]!.sceneGraph.getNode('n0')?.components.transform.width;
     const scoped = await build('scoped-theme-validity');
     const full = await build('scoped-theme-validity-full');
     try {
@@ -204,17 +231,25 @@ describe('scoped Token propagation', () => {
         tokenSetOrder: ['extra'],
         tokenSetStatuses: { extra: 'enabled' },
       };
-      const result = await importTokenStore(doc, { format: 'native', mode: 'append', input });
+      const result = await importTokenStore(doc, {
+        format: 'native',
+        mode: 'append',
+        input,
+      });
       if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
       expect(result.propertySourceResults).toHaveLength(EXTRA);
-      expect(doc.getPages()[0]!.sceneGraph.getNode('n0')?.components.transform.width).toBe(7);
+      expect(
+        doc.getPages()[0]!.sceneGraph.getNode('n0')?.components.transform.width,
+      ).toBe(7);
     } finally {
       await doc.destroy();
     }
   });
 
   it('a component layer override re-resolves the instance layers that inherit it, and nothing else', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'scoped-variant-override' });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'scoped-variant-override',
+    });
     try {
       const page = doc.getPages()[0]!;
       const graph = page.sceneGraph;
@@ -223,7 +258,9 @@ describe('scoped Token propagation', () => {
         componentSet: { defaultVariantId: 'variant', variantAxes: [] },
       });
       set.id = 'set';
-      const variant = createTestNode('frame', { componentVariant: { coordinates: {} } });
+      const variant = createTestNode('frame', {
+        componentVariant: { coordinates: {} },
+      });
       variant.id = 'variant';
       const child = createTestNode('rect', { componentLayer: { id: layerId } });
       child.id = 'component-child';
@@ -241,7 +278,10 @@ describe('scoped Token propagation', () => {
         graph.addNode(instance);
         graph.addNode(unrelated);
       });
-      for (const [setId, source] of [['light-set', '0.2'], ['dark-set', '0.6']] as const) {
+      for (const [setId, source] of [
+        ['light-set', '0.2'],
+        ['dark-set', '0.6'],
+      ] as const) {
         doc.tokenStore.addSet({ id: setId, name: setId, tokens: {} });
         const tokenId = parseTokenId(`${setId}-size`);
         doc.tokenStore.setToken(setId, tokenId, {
@@ -273,7 +313,11 @@ describe('scoped Token propagation', () => {
       await run(doc, (mutation) => {
         setPropertySource(doc, mutation, {
           pageId: page.id,
-          sceneTarget: { kind: 'instance-layer', instanceId: instance.id, layerPath: [layerId] },
+          sceneTarget: {
+            kind: 'instance-layer',
+            instanceId: instance.id,
+            layerPath: [layerId],
+          },
           bindingTarget: opacity,
           authoredSource: '{size}',
         });
@@ -289,12 +333,19 @@ describe('scoped Token propagation', () => {
         setNodeTokenThemeOverride(
           doc,
           mutation,
-          { pageId: page.id, sceneTarget: { kind: 'node', nodeId: child.id }, groupId: 'scheme', themeId: 'dark' },
+          {
+            pageId: page.id,
+            sceneTarget: { kind: 'node', nodeId: child.id },
+            groupId: 'scheme',
+            themeId: 'dark',
+          },
           {
             onConsumersResolved: (_pageId, _graph, consumers) => {
               resolved.push(
                 ...consumers.map(({ sceneTarget }) =>
-                  sceneTarget.kind === 'node' ? sceneTarget.nodeId : sceneTarget.instanceId,
+                  sceneTarget.kind === 'node'
+                    ? sceneTarget.nodeId
+                    : sceneTarget.instanceId,
                 ),
               );
             },
@@ -307,11 +358,17 @@ describe('scoped Token propagation', () => {
           pageId: page.id,
           graph,
           components: doc.componentIndex,
-          target: { kind: 'instance-layer', instanceId: instance.id, layerPath: [layerId] },
+          target: {
+            kind: 'instance-layer',
+            instanceId: instance.id,
+            layerPath: [layerId],
+          },
         })?.node.components.appearance.opacity;
       expect(layerOpacity()).toBe(0.6);
       expect(resolved).toEqual([instance.id]);
-      expect(graph.getNode(unrelated.id)?.components.appearance.opacity).toBe(0.2);
+      expect(graph.getNode(unrelated.id)?.components.appearance.opacity).toBe(
+        0.2,
+      );
     } finally {
       await doc.destroy();
     }
@@ -320,7 +377,9 @@ describe('scoped Token propagation', () => {
 
 describe('propagation writes only values that changed', () => {
   it('a Theme switch writes only the consumers whose resolved value moved', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'propagation-equal-values' });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'propagation-equal-values',
+    });
     try {
       const page = doc.getPages()[0]!;
       const graph = page.sceneGraph;
@@ -329,15 +388,19 @@ describe('propagation writes only values that changed', () => {
         componentSet: { defaultVariantId: 'variant', variantAxes: [] },
       });
       set.id = 'set';
-      const variant = createTestNode('frame', { componentVariant: { coordinates: {} } });
+      const variant = createTestNode('frame', {
+        componentVariant: { coordinates: {} },
+      });
       variant.id = 'variant';
       const layer = createTestNode('rect', { componentLayer: { id: layerId } });
       layer.id = 'layer';
-      const nodes = ['same-0', 'same-1', 'same-2', 'same-3', 'moved'].map((id) => {
-        const node = createTestNode('rect');
-        node.id = id;
-        return node;
-      });
+      const nodes = ['same-0', 'same-1', 'same-2', 'same-3', 'moved'].map(
+        (id) => {
+          const node = createTestNode('rect');
+          node.id = id;
+          return node;
+        },
+      );
       const instances = ['instance-same', 'instance-moved'].map((id) => {
         const node = createTestNode('frame', {
           instance: { componentSetId: set.id, variantId: variant.id },
@@ -399,16 +462,26 @@ describe('propagation writes only values that changed', () => {
         for (const instance of instances)
           setPropertySource(doc, mutation, {
             pageId: page.id,
-            sceneTarget: { kind: 'instance-layer', instanceId: instance.id, layerPath: [layerId] },
+            sceneTarget: {
+              kind: 'instance-layer',
+              instanceId: instance.id,
+              layerPath: [layerId],
+            },
             bindingTarget: opacity,
-            authoredSource: instance.id === 'instance-moved' ? '{moved}' : '{same}',
+            authoredSource:
+              instance.id === 'instance-moved' ? '{moved}' : '{same}',
           });
       });
 
       const changes = graph.createChangeReader();
       try {
-        await run(doc, (mutation) => selectTokenTheme(doc, mutation, 'scheme', 'dark'));
-        expect([...changes.read().keys()].sort()).toEqual(['instance-moved', 'moved']);
+        await run(doc, (mutation) =>
+          selectTokenTheme(doc, mutation, 'scheme', 'dark'),
+        );
+        expect([...changes.read().keys()].sort()).toEqual([
+          'instance-moved',
+          'moved',
+        ]);
       } finally {
         changes.dispose();
       }

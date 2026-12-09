@@ -16,12 +16,16 @@ const startedHere = new Set<string>();
  * available. A started hand-off opens the AI panel on its chat; while it runs
  * the button is disabled; a hand-off that cannot start says why.
  */
-export function useCommentHandOff(threadId: string): CommentHandOffControl | null {
+export function useCommentHandOff(
+  threadId: string,
+): CommentHandOffControl | null {
   const service = useOptionalAgentSessionService();
   const doc = useWorkspaceDoc();
   const documentSync = useDocumentSync();
   const workSpace = use(WorkSpaceContext);
-  const running = useCommentUiStore((state) => state.handOffs.includes(threadId));
+  const running = useCommentUiStore((state) =>
+    state.handOffs.includes(threadId),
+  );
   if (!service) return null;
   const canOpen = (sessionId: string) =>
     startedHere.has(sessionId) ||

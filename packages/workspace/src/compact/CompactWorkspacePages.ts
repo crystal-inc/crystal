@@ -57,10 +57,7 @@ import {
   PAGE_EMPTY_CANVAS_INTRO_PENDING,
   PAGE_ROLE,
 } from '../design-document/pageKeys';
-import {
-  parsePageRole,
-  type PageRole,
-} from '../design-document/pageRole';
+import { parsePageRole, type PageRole } from '../design-document/pageRole';
 import type { PageCanvasBackground } from '../design-document/pageCanvasBackground';
 
 const SYS_TOMBSTONE = 'sys:tombstone';

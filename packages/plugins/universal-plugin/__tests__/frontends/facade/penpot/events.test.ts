@@ -1,15 +1,26 @@
 import { describe, it, expect } from 'vitest';
-import { penpotFacade, type PenpotLike } from '../../../../src/frontends/facade/penpot/penpotFacade';
+import {
+  penpotFacade,
+  type PenpotLike,
+} from '../../../../src/frontends/facade/penpot/penpotFacade';
 import { createRecorder } from '../../../../src/frontends/universal/recorder';
 import { nodeId } from '../../../../src/ir/operation';
-import { createEventsHub, type EventsHub } from '../../../../src/frontends/runtime/events';
+import {
+  createEventsHub,
+  type EventsHub,
+} from '../../../../src/frontends/runtime/events';
 import { Unimplemented } from '../../../../src/errors';
 import { makeFakeEvents, tick } from '../../runtime/_fakeEvents';
 
 /** Build a session-flavoured penpot façade over a fresh recorder + the given events hub. */
 function penpotWithHub(hub: EventsHub): PenpotLike {
   const rec = createRecorder(new Map(), [], () => nodeId('t1'));
-  return penpotFacade({ tx: rec.tx, hydrated: new Map(), selectionIds: [], events: hub });
+  return penpotFacade({
+    tx: rec.tx,
+    hydrated: new Map(),
+    selectionIds: [],
+    events: hub,
+  });
 }
 
 describe('penpot.on / off', () => {
@@ -21,7 +32,11 @@ describe('penpot.on / off', () => {
     const seen: unknown[] = [];
     penpot.on('selectionchange', (ids) => seen.push(ids));
 
-    sel.push({ kind: 'selectionChanged', selectedIds: ['a', 'b'], hoveredId: 'a' });
+    sel.push({
+      kind: 'selectionChanged',
+      selectedIds: ['a', 'b'],
+      hoveredId: 'a',
+    });
     await tick();
 
     expect(seen).toEqual([['a', 'b']]);
@@ -80,7 +95,13 @@ describe('penpot.on / off', () => {
 
   it('on the one-shot path (no events hub) penpot.on access throws Unimplemented', () => {
     const rec = createRecorder(new Map(), [], () => nodeId('t1'));
-    const penpot = penpotFacade({ tx: rec.tx, hydrated: new Map(), selectionIds: [] });
-    expect(() => (penpot as unknown as { on: unknown }).on).toThrow(Unimplemented);
+    const penpot = penpotFacade({
+      tx: rec.tx,
+      hydrated: new Map(),
+      selectionIds: [],
+    });
+    expect(() => (penpot as unknown as { on: unknown }).on).toThrow(
+      Unimplemented,
+    );
   });
 });

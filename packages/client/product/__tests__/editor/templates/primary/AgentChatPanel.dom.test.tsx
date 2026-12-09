@@ -35,14 +35,17 @@ vi.mock('@/platform', () => ({
       : {},
   }),
 }));
-vi.mock('@/features/editor/core/code-projects/mutations/useWorkspaceProjects', () => ({
-  useWorkspaceProjects: () => ({
-    projects: [],
-    available: false,
-    pending: false,
-    error: null,
+vi.mock(
+  '@/features/editor/core/code-projects/mutations/useWorkspaceProjects',
+  () => ({
+    useWorkspaceProjects: () => ({
+      projects: [],
+      available: false,
+      pending: false,
+      error: null,
+    }),
   }),
-}));
+);
 vi.mock('@/features/agent/hooks/useAgentChat', () => ({
   useAgentChat: () => ({
     actions: { addPickedFiles: drag.addPickedFiles },
@@ -135,7 +138,7 @@ describe('AgentChatPanel native file drop', () => {
     );
     await waitFor(() => expect(drag.listener).not.toBeNull());
     const panel = screen.getByRole('region', { name: 'AI conversation' });
-    const hit = vi.fn((x: number) => x >= 700 ? panel : document.body);
+    const hit = vi.fn((x: number) => (x >= 700 ? panel : document.body));
     Object.defineProperty(document, 'elementFromPoint', {
       value: hit,
       configurable: true,
@@ -160,11 +163,13 @@ describe('AgentChatPanel native file drop', () => {
     );
     panel.setAttribute('inert', '');
     const pickFiles = vi.fn(async () => [picked]);
-    act(() => drag.listener?.({
-      type: 'drop',
-      position: { x: 840, y: 140 },
-      pickFiles,
-    }));
+    act(() =>
+      drag.listener?.({
+        type: 'drop',
+        position: { x: 840, y: 140 },
+        pickFiles,
+      }),
+    );
     expect(pickFiles).not.toHaveBeenCalled();
     expect(drag.addPickedFiles).toHaveBeenCalledTimes(1);
     panel.removeAttribute('inert');

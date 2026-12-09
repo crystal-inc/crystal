@@ -27,8 +27,7 @@ function sessionWithLandings() {
   } as unknown as CanvasSession;
   const progress = (stagedSetChanged: boolean) =>
     act(() => {
-      if (stagedSetChanged)
-        for (const listener of stagingListeners) listener();
+      if (stagedSetChanged) for (const listener of stagingListeners) listener();
       for (const listener of listeners)
         listener({
           id: 1,

@@ -524,7 +524,13 @@ describe('panning from the twin', () => {
     const seen: string[] = [];
     const target = document.createElement('div');
     document.body.append(target);
-    for (const type of ['pointerdown', 'pointermove', 'pointerup', 'mousedown', 'auxclick'])
+    for (const type of [
+      'pointerdown',
+      'pointermove',
+      'pointerup',
+      'mousedown',
+      'auxclick',
+    ])
       target.addEventListener(type, () => seen.push(type));
     const pointer = (type: string, init: PointerEventInit) =>
       new PointerEvent(type, {
@@ -533,19 +539,35 @@ describe('panning from the twin', () => {
         pointerId: 3,
         ...init,
       });
-    const down = pointer('pointerdown', { button: 1, screenX: 100, screenY: 50 });
+    const down = pointer('pointerdown', {
+      button: 1,
+      screenX: 100,
+      screenY: 50,
+    });
     target.dispatchEvent(down);
     expect(down.defaultPrevented).toBe(true);
     expect(document.documentElement.style.cursor).toBe('grabbing');
     target.dispatchEvent(
-      new MouseEvent('mousedown', { button: 1, bubbles: true, cancelable: true }),
+      new MouseEvent('mousedown', {
+        button: 1,
+        bubbles: true,
+        cancelable: true,
+      }),
     );
     target.dispatchEvent(pointer('pointermove', { screenX: 112, screenY: 45 }));
     target.dispatchEvent(pointer('pointermove', { screenX: 112, screenY: 45 }));
-    target.dispatchEvent(pointer('pointermove', { pointerId: 9, screenX: 500 }));
-    target.dispatchEvent(pointer('pointerup', { button: 1, screenX: 112, screenY: 45 }));
     target.dispatchEvent(
-      new MouseEvent('auxclick', { button: 1, bubbles: true, cancelable: true }),
+      pointer('pointermove', { pointerId: 9, screenX: 500 }),
+    );
+    target.dispatchEvent(
+      pointer('pointerup', { button: 1, screenX: 112, screenY: 45 }),
+    );
+    target.dispatchEvent(
+      new MouseEvent('auxclick', {
+        button: 1,
+        bubbles: true,
+        cancelable: true,
+      }),
     );
     target.dispatchEvent(pointer('pointermove', { screenX: 200, screenY: 45 }));
     expect(posted).toEqual([{ type: 'crystal:pan', dx: 12, dy: -5 }]);

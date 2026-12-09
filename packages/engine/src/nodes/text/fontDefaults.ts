@@ -45,7 +45,11 @@ export function resolveLeafFontTuple(
   let italic = inheritedItalic;
   for (const mark of marks ?? []) {
     const value = mark.attrs?.value;
-    if (mark.type === 'fontFamily' && typeof value === 'string' && value.length > 0) {
+    if (
+      mark.type === 'fontFamily' &&
+      typeof value === 'string' &&
+      value.length > 0
+    ) {
       family = value;
     } else if (mark.type === 'fontWeight' && typeof value === 'number') {
       weight = value;

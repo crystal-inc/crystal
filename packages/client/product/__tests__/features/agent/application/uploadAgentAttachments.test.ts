@@ -179,7 +179,12 @@ describe('uploadAgentAttachments', () => {
       sessionId: 's-1',
       attachments: [
         // Named and declared as a PNG, but a JPEG.
-        { id: 'a', name: 'shot.png', kind: 'image', file: picked('shot.png', jpeg, 'image/png') },
+        {
+          id: 'a',
+          name: 'shot.png',
+          kind: 'image',
+          file: picked('shot.png', jpeg, 'image/png'),
+        },
       ],
       gateway: g,
       baseUrl: 'https://api.crystal.design',
@@ -197,14 +202,22 @@ describe('uploadAgentAttachments', () => {
       uploadAgentAttachments({
         sessionId: 's-1',
         attachments: [
-          { id: 'a', name: 'IMG_0001.HEIC', kind: 'image', file: picked('IMG_0001.HEIC', HEIC_BYTES) },
+          {
+            id: 'a',
+            name: 'IMG_0001.HEIC',
+            kind: 'image',
+            file: picked('IMG_0001.HEIC', HEIC_BYTES),
+          },
         ],
         gateway: g,
         baseUrl: 'https://api.crystal.design',
         getAuthorization,
         upload: vi.fn(),
       }),
-    ).rejects.toMatchObject({ code: 'unsupported', attachmentName: 'IMG_0001.HEIC' });
+    ).rejects.toMatchObject({
+      code: 'unsupported',
+      attachmentName: 'IMG_0001.HEIC',
+    });
     expect(g.calls).toEqual([]);
   });
 

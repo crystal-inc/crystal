@@ -83,7 +83,9 @@ describe('WorkspaceDoc editing session (local, history-carried)', () => {
     const graph = doc.getPages()[0]!.sceneGraph;
     const target = createTestNode('rect');
     graph.addNode(target);
-    await doc.atomic('Enter editing', () => doc.setLocalEditingNodeId(target.id));
+    await doc.atomic('Enter editing', () =>
+      doc.setLocalEditingNodeId(target.id),
+    );
     const depth = doc.undo.undoStackLength;
 
     // Editing change first, document write second ("Exit editing" + cleanup).

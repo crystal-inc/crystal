@@ -6,9 +6,7 @@ import type { Stroke } from '../src/types';
 const solid = (): Stroke => createDefaultStroke();
 
 describe('stroke dash data model', () => {
-
   describe('equalStroke treats absent and empty patterns as solid', () => {
-
     it('treats omitted dash settings as their defaults', () => {
       const stroke = solid();
       expect(equalStroke(stroke, { ...stroke, dashPattern: [] })).toBe(true);

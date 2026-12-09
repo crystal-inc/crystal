@@ -5,7 +5,10 @@
 // from, so wawoff2 is bundled into it and harfbuzz-subset's wasm arrives as bytes in `init`.
 import { CaptureLimitError, createFontNormalizer } from '@repo/web-capture';
 import { createBrowserFontWasmLoaders } from '@repo/web-capture/fonts/browser';
-import type { FontWorkerReply, FontWorkerRequest } from './fontNormalizerClient';
+import type {
+  FontWorkerReply,
+  FontWorkerRequest,
+} from './fontNormalizerClient';
 
 let normalize: ReturnType<typeof createFontNormalizer> | null = null;
 
@@ -23,10 +26,18 @@ self.onmessage = async ({ data }: MessageEvent<FontWorkerRequest>) => {
     const font = await normalize(data.bytes, data.request);
     // A result may view a larger buffer (wasm output); send exactly its bytes.
     const bytes = font?.bytes.slice();
-    reply = { id: data.id, ok: true, font: font && bytes ? { ...font, bytes } : null };
+    reply = {
+      id: data.id,
+      ok: true,
+      font: font && bytes ? { ...font, bytes } : null,
+    };
     if (bytes) transfer = [bytes.buffer];
   } catch (error) {
-    reply = { id: data.id, ok: false, limit: error instanceof CaptureLimitError };
+    reply = {
+      id: data.id,
+      ok: false,
+      limit: error instanceof CaptureLimitError,
+    };
   }
   self.postMessage(reply, { transfer });
 };

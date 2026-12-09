@@ -5,10 +5,18 @@ import type { BaseNode } from '@repo/engine/nodes';
 
 function rect(id: string): BaseNode {
   return {
-    id, type: 'rect', name: 'R', parentId: null,
+    id,
+    type: 'rect',
+    name: 'R',
+    parentId: null,
     components: {
       transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      appearance: {
+        opacity: 1,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
     },
   };
 }
@@ -35,7 +43,9 @@ describe('AtomicContext', () => {
   });
 
   it('keeps outbound updates buffered until every local commit cleanup succeeds', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'ac-commit-cleanup-buffer' });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'ac-commit-cleanup-buffer',
+    });
     const page = doc.getPages()[0]!;
     const broadcaster = { send: vi.fn() };
     const beforeRollback = vi.fn();

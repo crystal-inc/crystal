@@ -47,13 +47,13 @@ the scene; over it, the outcome is `too-large`. The caller owns `scene.dispose()
 
 ```ts
 measureSceneGeometry({
-  graph,              // any SceneGraphLike; only read
-  nodeIds,            // nodes to project and measure, all present in graph
-  environment,        // createRendererGeometryEnvironment(faces)
-  textLayoutMetrics,  // render-core's canonical text metrics
+  graph, // any SceneGraphLike; only read
+  nodeIds, // nodes to project and measure, all present in graph
+  environment, // createRendererGeometryEnvironment(faces)
+  textLayoutMetrics, // render-core's canonical text metrics
   maxPasses,
   maxTextBytesPerPass,
-}) // → { boxes, textExtents, patches, diagnostics }
+}); // → { boxes, textExtents, patches, diagnostics }
 ```
 
 Runs the renderer's scene-geometry projection over `graph`, then measures every text node at

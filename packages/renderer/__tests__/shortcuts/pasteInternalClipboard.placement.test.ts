@@ -310,7 +310,14 @@ describe('pasteInternalClipboard placement', () => {
     captureInternalClipboard(graph, ['section', 'second']);
     const [first, second] = paste({ selectedIds: ['anchor'] });
     expect(graph.getNode('under')?.parentId).toBe(first);
-    expect(graph.getChildIds(null)).toEqual(['section', 'second', 'anchor', first, second, 'next']);
+    expect(graph.getChildIds(null)).toEqual([
+      'section',
+      'second',
+      'anchor',
+      first,
+      second,
+      'next',
+    ]);
   });
 
   it('falls back to the source’s parent when the selected layer’s parent rejects the paste', () => {

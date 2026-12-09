@@ -78,10 +78,12 @@ function setup(output = png(7, 5)) {
       events.push('toBlob');
       callback({
         size: output.byteLength,
-        arrayBuffer: vi.fn(async () => output.buffer.slice(
-          output.byteOffset,
-          output.byteOffset + output.byteLength,
-        )),
+        arrayBuffer: vi.fn(async () =>
+          output.buffer.slice(
+            output.byteOffset,
+            output.byteOffset + output.byteLength,
+          ),
+        ),
       } as unknown as Blob);
     }),
   };
@@ -91,16 +93,30 @@ function setup(output = png(7, 5)) {
       events.push('canvas');
       return canvas;
     }),
-    createBlob: vi.fn((parts) => ({
-      parts,
-      size: parts.reduce((total, part) =>
-        total + (part instanceof Uint8Array ? part.byteLength : 0), 0),
-    } as unknown as Blob)),
+    createBlob: vi.fn(
+      (parts) =>
+        ({
+          parts,
+          size: parts.reduce(
+            (total, part) =>
+              total + (part instanceof Uint8Array ? part.byteLength : 0),
+            0,
+          ),
+        }) as unknown as Blob,
+    ),
     createImageBitmap: vi.fn(async (blob: Blob) => {
       const id = ['back', 'front'][bitmapIndex] ?? `bitmap-${bitmapIndex}`;
-      const bytes = (blob as unknown as { parts: readonly BlobPart[] }).parts[0] as Uint8Array;
-      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-      const geometry = { width: view.getUint32(16, false), height: view.getUint32(20, false) };
+      const bytes = (blob as unknown as { parts: readonly BlobPart[] })
+        .parts[0] as Uint8Array;
+      const view = new DataView(
+        bytes.buffer,
+        bytes.byteOffset,
+        bytes.byteLength,
+      );
+      const geometry = {
+        width: view.getUint32(16, false),
+        height: view.getUint32(20, false),
+      };
       bitmapIndex += 1;
       const bitmap = {
         id,
@@ -126,8 +142,14 @@ describe('detached PNG composer', () => {
   it('keeps an already framed integer pixel extent at a fractional export scale', async () => {
     const fakes = setup(png(27, 20));
     const result = await fakes.composer.compose({
-      roots: [], viewport: viewport(undefined, { width: 27 / 0.7, height: 20 / 0.7, scale: 0.7 }),
-      deviceSize: { width: 27, height: 20 }, signal: new AbortController().signal,
+      roots: [],
+      viewport: viewport(undefined, {
+        width: 27 / 0.7,
+        height: 20 / 0.7,
+        scale: 0.7,
+      }),
+      deviceSize: { width: 27, height: 20 },
+      signal: new AbortController().signal,
     });
     expect(result).toMatchObject({ width: 27, height: 20 });
   });
@@ -136,21 +158,50 @@ describe('detached PNG composer', () => {
     const fakes = setup();
     await fakes.composer.compose({
       roots: [root('back', 0, 0, 3, 3), root('front', 1, 1, 2, 2)],
-      viewport: viewport(), signal: new AbortController().signal, overlap: 'source-order',
+      viewport: viewport(),
+      signal: new AbortController().signal,
+      overlap: 'source-order',
     });
-    expect(fakes.context.drawImage).toHaveBeenNthCalledWith(1, fakes.bitmaps[0], 0, 0);
-    expect(fakes.context.drawImage).toHaveBeenNthCalledWith(2, fakes.bitmaps[1], 1, 1);
+    expect(fakes.context.drawImage).toHaveBeenNthCalledWith(
+      1,
+      fakes.bitmaps[0],
+      0,
+      0,
+    );
+    expect(fakes.context.drawImage).toHaveBeenNthCalledWith(
+      2,
+      fakes.bitmaps[1],
+      1,
+      1,
+    );
   });
 
   it('encodes an OffscreenCanvas surface without requiring document or toBlob', async () => {
     const fakes = setup();
-    const convertToBlob = vi.fn(async () => new Promise<Blob>((resolve) => {
-      fakes.canvas.toBlob((blob) => resolve(blob!));
-    }));
-    const surface = { width: 0, height: 0, getContext: fakes.canvas.getContext, convertToBlob };
-    const composer = createDetachedPngComposer({ ...fakes.dependencies, createCanvas: () => surface });
-    const result = await composer.compose({ roots: [], viewport: viewport(), signal: new AbortController().signal });
-    expect(convertToBlob).toHaveBeenCalledExactlyOnceWith({ type: 'image/png' });
+    const convertToBlob = vi.fn(
+      async () =>
+        new Promise<Blob>((resolve) => {
+          fakes.canvas.toBlob((blob) => resolve(blob!));
+        }),
+    );
+    const surface = {
+      width: 0,
+      height: 0,
+      getContext: fakes.canvas.getContext,
+      convertToBlob,
+    };
+    const composer = createDetachedPngComposer({
+      ...fakes.dependencies,
+      createCanvas: () => surface,
+    });
+    const result = await composer.compose({
+      roots: [],
+      viewport: viewport(),
+      signal: new AbortController().signal,
+    });
+    expect(convertToBlob).toHaveBeenCalledExactlyOnceWith({
+      type: 'image/png',
+    });
     expect(result).toMatchObject({ width: 7, height: 5 });
     expect(result.pngBytes).toEqual(fakes.output);
     expect(surface).toMatchObject({ width: 0, height: 0 });
@@ -171,8 +222,18 @@ describe('detached PNG composer', () => {
     expect(fakes.context.drawImage.mock.calls).toHaveLength(2);
     expect(fakes.context.drawImage.mock.calls[0]).toHaveLength(3);
     expect(fakes.context.drawImage.mock.calls[1]).toHaveLength(3);
-    expect(fakes.context.drawImage).toHaveBeenNthCalledWith(1, fakes.bitmaps[0], -1, 3);
-    expect(fakes.context.drawImage).toHaveBeenNthCalledWith(2, fakes.bitmaps[1], 4, -2);
+    expect(fakes.context.drawImage).toHaveBeenNthCalledWith(
+      1,
+      fakes.bitmaps[0],
+      -1,
+      3,
+    );
+    expect(fakes.context.drawImage).toHaveBeenNthCalledWith(
+      2,
+      fakes.bitmaps[1],
+      4,
+      -2,
+    );
     expect(fakes.dependencies.createBlob).toHaveBeenNthCalledWith(
       1,
       [roots[0]!.pngBytes],
@@ -192,7 +253,12 @@ describe('detached PNG composer', () => {
       'close:front',
       'toBlob',
     ]);
-    expect(result).toEqual({ pngBytes: png(7, 5), width: 7, height: 5, diagnostics: [] });
+    expect(result).toEqual({
+      pngBytes: png(7, 5),
+      width: 7,
+      height: 5,
+      diagnostics: [],
+    });
     expect(result.pngBytes).not.toBe(fakes.output);
     expect(result.pngBytes.buffer).not.toBe(fakes.output.buffer);
     expect(Object.isFrozen(result)).toBe(true);
@@ -208,53 +274,72 @@ describe('detached PNG composer', () => {
     });
 
     expect(fakes.context.clearRect).not.toHaveBeenCalled();
-    expect(fakes.context.fillStyle).toBe('rgba(17, 34, 51, 0.26666666666666666)');
+    expect(fakes.context.fillStyle).toBe(
+      'rgba(17, 34, 51, 0.26666666666666666)',
+    );
     expect(fakes.context.fillRect).toHaveBeenCalledWith(0, 0, 7, 5);
   });
 
   it.each([
-    ['fractional-origin alias', [root('a', -1, 0, 3, 2), root('b', 1, 0, 2, 2)]],
+    [
+      'fractional-origin alias',
+      [root('a', -1, 0, 3, 2), root('b', 1, 0, 2, 2)],
+    ],
     ['rotated/effect padding', [root('a', 0, -2, 5, 6), root('b', 4, 3, 3, 2)]],
-    ['fractional edge-touch device alias', [root('a', 0, 0, 2, 2), root('b', 1, 0, 2, 2)]],
-  ] as const)('rejects %s overlap before compositor allocation', async (_name, roots) => {
-    const fakes = setup();
-    await expect(fakes.composer.compose({
-      roots,
-      viewport: viewport(),
-      signal: new AbortController().signal,
-    })).rejects.toThrow('overlap');
-    expect(fakes.dependencies.createCanvas).not.toHaveBeenCalled();
-    expect(fakes.dependencies.createImageBitmap).not.toHaveBeenCalled();
-  });
+    [
+      'fractional edge-touch device alias',
+      [root('a', 0, 0, 2, 2), root('b', 1, 0, 2, 2)],
+    ],
+  ] as const)(
+    'rejects %s overlap before compositor allocation',
+    async (_name, roots) => {
+      const fakes = setup();
+      await expect(
+        fakes.composer.compose({
+          roots,
+          viewport: viewport(),
+          signal: new AbortController().signal,
+        }),
+      ).rejects.toThrow('overlap');
+      expect(fakes.dependencies.createCanvas).not.toHaveBeenCalled();
+      expect(fakes.dependencies.createImageBitmap).not.toHaveBeenCalled();
+    },
+  );
 
   it('allows safe integer device edge-touch and negative device positions', async () => {
     const fakes = setup();
-    await expect(fakes.composer.compose({
-      roots: [root('a', -4, -3, 2, 2), root('b', -2, -3, 2, 2)],
-      viewport: viewport(),
-      signal: new AbortController().signal,
-    })).resolves.toMatchObject({ width: 7, height: 5 });
+    await expect(
+      fakes.composer.compose({
+        roots: [root('a', -4, -3, 2, 2), root('b', -2, -3, 2, 2)],
+        viewport: viewport(),
+        signal: new AbortController().signal,
+      }),
+    ).resolves.toMatchObject({ width: 7, height: 5 });
     expect(fakes.dependencies.createCanvas).toHaveBeenCalledOnce();
   });
 
   it('rejects unsafe or fractional device rectangles before allocation', async () => {
     const fakes = setup();
     const invalid = root('invalid', 0.25, 0, 2, 2);
-    await expect(fakes.composer.compose({
-      roots: [invalid],
-      viewport: viewport(),
-      signal: new AbortController().signal,
-    })).rejects.toThrow('device geometry');
+    await expect(
+      fakes.composer.compose({
+        roots: [invalid],
+        viewport: viewport(),
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toThrow('device geometry');
     expect(fakes.dependencies.createCanvas).not.toHaveBeenCalled();
   });
 
   it('rejects singleton device-edge safe-integer overflow before allocation', async () => {
     const fakes = setup();
-    await expect(fakes.composer.compose({
-      roots: [root('overflow', Number.MAX_SAFE_INTEGER, 0, 2, 2)],
-      viewport: viewport(),
-      signal: new AbortController().signal,
-    })).rejects.toThrow('safe integer');
+    await expect(
+      fakes.composer.compose({
+        roots: [root('overflow', Number.MAX_SAFE_INTEGER, 0, 2, 2)],
+        viewport: viewport(),
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toThrow('safe integer');
     expect(fakes.dependencies.createCanvas).not.toHaveBeenCalled();
   });
 
@@ -262,28 +347,34 @@ describe('detached PNG composer', () => {
     const fakes = setup();
     const abort = new AbortController();
     abort.abort();
-    await expect(fakes.composer.compose({
-      roots: [],
-      viewport: viewport(),
-      signal: abort.signal,
-    })).rejects.toHaveProperty('name', 'AbortError');
+    await expect(
+      fakes.composer.compose({
+        roots: [],
+        viewport: viewport(),
+        signal: abort.signal,
+      }),
+    ).rejects.toHaveProperty('name', 'AbortError');
     expect(fakes.dependencies.createCanvas).not.toHaveBeenCalled();
   });
 
   it('rejects a missing 2D context and resets the canvas', async () => {
     const fakes = setup();
     fakes.canvas.getContext.mockReturnValueOnce(null);
-    await expect(fakes.composer.compose({
-      roots: [],
-      viewport: viewport(),
-      signal: new AbortController().signal,
-    })).rejects.toThrow('unavailable');
+    await expect(
+      fakes.composer.compose({
+        roots: [],
+        viewport: viewport(),
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toThrow('unavailable');
     expect(fakes.canvas).toMatchObject({ width: 0, height: 0 });
   });
 
   it('rejects root bitmap natural-dimension mismatch and still closes it', async () => {
     const fakes = setup();
-    (fakes.dependencies.createImageBitmap as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+    (
+      fakes.dependencies.createImageBitmap as ReturnType<typeof vi.fn>
+    ).mockResolvedValueOnce({
       width: 3,
       height: 2,
       close: vi.fn(() => {
@@ -291,66 +382,109 @@ describe('detached PNG composer', () => {
         throw new Error('mismatch cleanup failed');
       }),
     });
-    await expect(fakes.composer.compose({
-      roots: [root('root', 0, 0, 2, 2)],
-      viewport: viewport(),
-      signal: new AbortController().signal,
-    })).rejects.toThrow('dimensions');
+    await expect(
+      fakes.composer.compose({
+        roots: [root('root', 0, 0, 2, 2)],
+        viewport: viewport(),
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toThrow('dimensions');
     expect(fakes.events).toContain('close:mismatch');
     expect(fakes.canvas).toMatchObject({ width: 0, height: 0 });
   });
 
   it.each([
-    ['decoder', (fakes: ReturnType<typeof setup>) => (fakes.dependencies.createImageBitmap as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('decode failed'))],
-    ['toBlob', (fakes: ReturnType<typeof setup>) => fakes.canvas.toBlob.mockImplementationOnce(() => { throw new Error('encode failed'); })],
-    ['null blob', (fakes: ReturnType<typeof setup>) => fakes.canvas.toBlob.mockImplementationOnce((callback) => callback(null))],
-    ['arrayBuffer', (fakes: ReturnType<typeof setup>) => fakes.canvas.toBlob.mockImplementationOnce((callback) => callback({ arrayBuffer: vi.fn(async () => { throw new Error('read failed'); }) } as unknown as Blob))],
-  ] as const)('propagates %s failure and resets the canvas', async (_name, arrange) => {
-    const fakes = setup();
-    arrange(fakes);
-    await expect(fakes.composer.compose({
-      roots: _name === 'decoder' ? [root('root', 0, 0, 2, 2)] : [],
-      viewport: viewport(),
-      signal: new AbortController().signal,
-    })).rejects.toThrow();
-    expect(fakes.canvas).toMatchObject({ width: 0, height: 0 });
-  });
+    [
+      'decoder',
+      (fakes: ReturnType<typeof setup>) =>
+        (
+          fakes.dependencies.createImageBitmap as ReturnType<typeof vi.fn>
+        ).mockRejectedValueOnce(new Error('decode failed')),
+    ],
+    [
+      'toBlob',
+      (fakes: ReturnType<typeof setup>) =>
+        fakes.canvas.toBlob.mockImplementationOnce(() => {
+          throw new Error('encode failed');
+        }),
+    ],
+    [
+      'null blob',
+      (fakes: ReturnType<typeof setup>) =>
+        fakes.canvas.toBlob.mockImplementationOnce((callback) =>
+          callback(null),
+        ),
+    ],
+    [
+      'arrayBuffer',
+      (fakes: ReturnType<typeof setup>) =>
+        fakes.canvas.toBlob.mockImplementationOnce((callback) =>
+          callback({
+            arrayBuffer: vi.fn(async () => {
+              throw new Error('read failed');
+            }),
+          } as unknown as Blob),
+        ),
+    ],
+  ] as const)(
+    'propagates %s failure and resets the canvas',
+    async (_name, arrange) => {
+      const fakes = setup();
+      arrange(fakes);
+      await expect(
+        fakes.composer.compose({
+          roots: _name === 'decoder' ? [root('root', 0, 0, 2, 2)] : [],
+          viewport: viewport(),
+          signal: new AbortController().signal,
+        }),
+      ).rejects.toThrow();
+      expect(fakes.canvas).toMatchObject({ width: 0, height: 0 });
+    },
+  );
 
   it.each([
     ['bad PNG signature', new Uint8Array(24), 'Invalid candidate image header'],
     ['wrong output dimensions', png(8, 5), 'dimensions'],
   ] as const)('rejects %s after encoding', async (_name, output, message) => {
     const fakes = setup(output);
-    await expect(fakes.composer.compose({
-      roots: [],
-      viewport: viewport(),
-      signal: new AbortController().signal,
-    })).rejects.toThrow(message);
+    await expect(
+      fakes.composer.compose({
+        roots: [],
+        viewport: viewport(),
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toThrow(message);
     expect(fakes.canvas).toMatchObject({ width: 0, height: 0 });
   });
 
   it('enforces the byte budget after reading the encoded bytes', async () => {
     const after = setup(png(7, 5, 1));
-    await expect(after.composer.compose({
-      roots: [],
-      viewport: viewport({ kind: 'transparent' }, { maxOutputBytes: 24 }),
-      signal: new AbortController().signal,
-    })).rejects.toThrow('byte budget');
+    await expect(
+      after.composer.compose({
+        roots: [],
+        viewport: viewport({ kind: 'transparent' }, { maxOutputBytes: 24 }),
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toThrow('byte budget');
     expect(after.canvas).toMatchObject({ width: 0, height: 0 });
   });
 
   it('rejects an oversized encoded blob before reading it', async () => {
     const fakes = setup();
     const arrayBuffer = vi.fn(async () => png(7, 5).buffer);
-    fakes.canvas.toBlob.mockImplementationOnce((callback) => callback({
-      size: 25,
-      arrayBuffer,
-    } as unknown as Blob));
-    await expect(fakes.composer.compose({
-      roots: [],
-      viewport: viewport({ kind: 'transparent' }, { maxOutputBytes: 24 }),
-      signal: new AbortController().signal,
-    })).rejects.toThrow('byte budget');
+    fakes.canvas.toBlob.mockImplementationOnce((callback) =>
+      callback({
+        size: 25,
+        arrayBuffer,
+      } as unknown as Blob),
+    );
+    await expect(
+      fakes.composer.compose({
+        roots: [],
+        viewport: viewport({ kind: 'transparent' }, { maxOutputBytes: 24 }),
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toThrow('byte budget');
     expect(arrayBuffer).not.toHaveBeenCalled();
     expect(fakes.canvas).toMatchObject({ width: 0, height: 0 });
   });
@@ -358,7 +492,9 @@ describe('detached PNG composer', () => {
   it('honors abort at bitmap decode and closes a late bitmap', async () => {
     const fakes = setup();
     const pending = deferred<DetachedPngBitmap>();
-    (fakes.dependencies.createImageBitmap as ReturnType<typeof vi.fn>).mockReturnValueOnce(pending.promise);
+    (
+      fakes.dependencies.createImageBitmap as ReturnType<typeof vi.fn>
+    ).mockReturnValueOnce(pending.promise);
     const abort = new AbortController();
     const result = fakes.composer.compose({
       roots: [root('root', 0, 0, 2, 2)],
@@ -379,8 +515,9 @@ describe('detached PNG composer', () => {
   it('closes a resolved bitmap when abort wins before its fulfillment microtask', async () => {
     const fakes = setup();
     const bitmap = { width: 2, height: 2, close: vi.fn() };
-    (fakes.dependencies.createImageBitmap as ReturnType<typeof vi.fn>)
-      .mockReturnValueOnce(Promise.resolve(bitmap));
+    (
+      fakes.dependencies.createImageBitmap as ReturnType<typeof vi.fn>
+    ).mockReturnValueOnce(Promise.resolve(bitmap));
     const abort = new AbortController();
     const result = fakes.composer.compose({
       roots: [root('root', 0, 0, 2, 2)],
@@ -398,7 +535,9 @@ describe('detached PNG composer', () => {
   it('honors abort while waiting for toBlob and suppresses its late callback', async () => {
     const fakes = setup();
     let callback!: (blob: Blob | null) => void;
-    fakes.canvas.toBlob.mockImplementationOnce((next) => { callback = next; });
+    fakes.canvas.toBlob.mockImplementationOnce((next) => {
+      callback = next;
+    });
     const abort = new AbortController();
     const result = fakes.composer.compose({
       roots: [],
@@ -418,9 +557,11 @@ describe('detached PNG composer', () => {
   it('honors abort while reading the blob and never publishes late bytes', async () => {
     const fakes = setup();
     const pending = deferred<ArrayBuffer>();
-    fakes.canvas.toBlob.mockImplementationOnce((callback) => callback({
-      arrayBuffer: vi.fn(() => pending.promise),
-    } as unknown as Blob));
+    fakes.canvas.toBlob.mockImplementationOnce((callback) =>
+      callback({
+        arrayBuffer: vi.fn(() => pending.promise),
+      } as unknown as Blob),
+    );
     const abort = new AbortController();
     const result = fakes.composer.compose({
       roots: [],
@@ -437,13 +578,23 @@ describe('detached PNG composer', () => {
 
   it('closes every decoded bitmap and resets the canvas even when cleanup throws', async () => {
     const fakes = setup();
-    const first = { width: 2, height: 2, close: vi.fn(() => { throw new Error('close failed'); }) };
-    (fakes.dependencies.createImageBitmap as ReturnType<typeof vi.fn>).mockResolvedValueOnce(first);
-    await expect(fakes.composer.compose({
-      roots: [root('root', 0, 0, 2, 2)],
-      viewport: viewport(),
-      signal: new AbortController().signal,
-    })).rejects.toThrow('close failed');
+    const first = {
+      width: 2,
+      height: 2,
+      close: vi.fn(() => {
+        throw new Error('close failed');
+      }),
+    };
+    (
+      fakes.dependencies.createImageBitmap as ReturnType<typeof vi.fn>
+    ).mockResolvedValueOnce(first);
+    await expect(
+      fakes.composer.compose({
+        roots: [root('root', 0, 0, 2, 2)],
+        viewport: viewport(),
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toThrow('close failed');
     expect(first.close).toHaveBeenCalledOnce();
     expect(fakes.canvas).toMatchObject({ width: 0, height: 0 });
   });
@@ -474,12 +625,16 @@ describe('detached PNG composer', () => {
         },
       },
     });
-    fakes.canvas.toBlob.mockImplementationOnce(() => { throw new Error('encode failed'); });
-    await expect(fakes.composer.compose({
-      roots: [],
-      viewport: viewport(),
-      signal: new AbortController().signal,
-    })).rejects.toThrow('encode failed');
+    fakes.canvas.toBlob.mockImplementationOnce(() => {
+      throw new Error('encode failed');
+    });
+    await expect(
+      fakes.composer.compose({
+        roots: [],
+        viewport: viewport(),
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toThrow('encode failed');
     expect(resets).toEqual(['width', 'height']);
     expect(height).toBe(0);
   });

@@ -20,7 +20,10 @@ const STYLESHEET = new URL('../../src/styles/index.css', import.meta.url);
 async function loadStylesheet(id: string, base: string) {
   const twRoot = path.dirname(require.resolve('tailwindcss/package.json'));
   const file = id.startsWith('tailwindcss')
-    ? path.join(twRoot, id === 'tailwindcss' ? 'index.css' : id.slice('tailwindcss/'.length))
+    ? path.join(
+        twRoot,
+        id === 'tailwindcss' ? 'index.css' : id.slice('tailwindcss/'.length),
+      )
     : path.resolve(base, id);
   return {
     path: file,

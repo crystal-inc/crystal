@@ -23,7 +23,10 @@ const ROUND_TRIP_REL_TOLERANCE = 1e-10;
 function memberScope(members: readonly TransformComponent[]): Scope {
   return {
     parentId: null,
-    members: members.map((transform, index) => ({ id: `member-${index}`, transform })),
+    members: members.map((transform, index) => ({
+      id: `member-${index}`,
+      transform,
+    })),
     carried: [],
     parentWorld: IDENTITY_AFFINE,
     bounds: { x: 0, y: 0, width: 0, height: 0 },
@@ -47,7 +50,11 @@ function expectDistance(actual: number, expected: number): void {
   expect(relativeError).toBeLessThanOrEqual(DISTANCE_REL_TOLERANCE);
 }
 
-function transformedMembers(scope: Scope, pivot: Point, deltaDeg: number): TransformComponent[] {
+function transformedMembers(
+  scope: Scope,
+  pivot: Point,
+  deltaDeg: number,
+): TransformComponent[] {
   const patches = applyScopeTransform(
     scope,
     rotateScope(scope, { pivot, deltaDeg }),
@@ -76,10 +83,9 @@ function expectPointRoundTrip(actual: Point, expected: Point): void {
 }
 
 describe('rigid scope rotation invariants', () => {
-  it.prop(
-    [asymmetricScopeMembers(), finitePivot(), nonZeroRotationDelta()],
-    { numRuns: 300 },
-  )(
+  it.prop([asymmetricScopeMembers(), finitePivot(), nonZeroRotationDelta()], {
+    numRuns: 300,
+  })(
     'arbitrary-pivot rotation preserves every pivot and pairwise centre distance',
     (members, pivot, deltaDeg) => {
       const scope = memberScope(members);
@@ -88,7 +94,10 @@ describe('rigid scope rotation invariants', () => {
       const afterCenters = rotated.map(center);
 
       for (const [index, before] of beforeCenters.entries()) {
-        expectDistance(distance(afterCenters[index]!, pivot), distance(before, pivot));
+        expectDistance(
+          distance(afterCenters[index]!, pivot),
+          distance(before, pivot),
+        );
         for (let other = index + 1; other < beforeCenters.length; other += 1) {
           expectDistance(
             distance(afterCenters[index]!, afterCenters[other]!),
@@ -99,10 +108,9 @@ describe('rigid scope rotation invariants', () => {
     },
   );
 
-  it.prop(
-    [asymmetricScopeMembers(), finitePivot(), nonZeroRotationDelta()],
-    { numRuns: 200 },
-  )(
+  it.prop([asymmetricScopeMembers(), finitePivot(), nonZeroRotationDelta()], {
+    numRuns: 200,
+  })(
     'theta then minus-theta about the exact stored pivot restores every visible corner',
     (members, pivot, deltaDeg) => {
       const storedPivot = Object.freeze({ ...pivot });

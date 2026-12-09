@@ -10,7 +10,10 @@ import { SECTION_HEADER_ACTION_CLASS } from '@repo/ui-kit/buttons/SectionAddButt
  */
 export function Trigger() {
   return (
-    <ContextMenu.ButtonTrigger label="Instance options" className={SECTION_HEADER_ACTION_CLASS}>
+    <ContextMenu.ButtonTrigger
+      label='Instance options'
+      className={SECTION_HEADER_ACTION_CLASS}
+    >
       <MoreHorizontal size={14} />
     </ContextMenu.ButtonTrigger>
   );

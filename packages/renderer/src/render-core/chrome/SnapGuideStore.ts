@@ -59,7 +59,8 @@ export class SnapGuideStore implements EngineSystem {
       graph === this.graph &&
       graph.getVersion() === this.graphVersion &&
       staging?.revision === this.stagingRevision
-    ) return;
+    )
+      return;
     if (
       graph !== this.graph ||
       [...this.targets].some(([id, prior]) => {

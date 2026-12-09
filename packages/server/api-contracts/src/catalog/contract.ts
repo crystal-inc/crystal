@@ -2,7 +2,10 @@ import { eventIterator, oc } from '@orpc/contract';
 import { z } from 'zod';
 import { resourceCatalogEventSchema } from '../notifications/types';
 import { transferImpactSchema } from '../sharing/types';
-import { catalogPagePreviewsContract, catalogPreviewsContract } from './preview';
+import {
+  catalogPagePreviewsContract,
+  catalogPreviewsContract,
+} from './preview';
 import {
   catalogScopeSchema,
   createLocationSchema,

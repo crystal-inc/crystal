@@ -1,9 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from 'vitest';
 
-import { surfaceViewportForReservedCanvas } from "@/features/e2e-fixtures/viewportCoordinates";
+import { surfaceViewportForReservedCanvas } from '@/features/e2e-fixtures/viewportCoordinates';
 
-describe("E2E reserved-canvas viewport coordinates", () => {
-  it("offsets logical pan into the full-window renderer surface", () => {
+describe('E2E reserved-canvas viewport coordinates', () => {
+  it('offsets logical pan into the full-window renderer surface', () => {
     expect(
       surfaceViewportForReservedCanvas(
         { x: 40, y: 20, scale: 0.5 },
@@ -12,7 +12,7 @@ describe("E2E reserved-canvas viewport coordinates", () => {
     ).toEqual({ x: 280, y: 62, scale: 0.5 });
   });
 
-  it("gives the same camera whether or not a space is docked beside the canvas", () => {
+  it('gives the same camera whether or not a space is docked beside the canvas', () => {
     // The reserved canvas is what the shell laid out, so it does not move when
     // a space opens into the row — which is the whole point: a scenario asked
     // for twice in one session has to be prepared the same way twice.

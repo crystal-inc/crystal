@@ -1,10 +1,10 @@
-import type { InputProgram } from "../program.ts";
-import type { AutomationProfile } from "../../runtime/automationProfile.ts";
-import { requireNativePointerCommand } from "../../../../services/nativeRuntime/pointerCommands.ts";
-import { currentWebTopLevelContext } from "./webContext.ts";
+import type { InputProgram } from '../program.ts';
+import type { AutomationProfile } from '../../runtime/automationProfile.ts';
+import { requireNativePointerCommand } from '../../../../services/nativeRuntime/pointerCommands.ts';
+import { currentWebTopLevelContext } from './webContext.ts';
 
 export interface InputProgramTransport {
-  readonly key: "web-bidi" | "macos-native-pointer" | "macos-w3c";
+  readonly key: 'web-bidi' | 'macos-native-pointer' | 'macos-w3c';
   readonly validate?: (program: InputProgram) => void;
   perform(
     program: InputProgram,
@@ -70,8 +70,8 @@ export class InputPerformAndReleaseError extends Error {
   readonly evidence: InputReleaseFailureEvidence;
 
   constructor(performFailure: unknown, releaseFailure: unknown) {
-    super("Input perform and release both failed", { cause: performFailure });
-    this.name = "InputPerformAndReleaseError";
+    super('Input perform and release both failed', { cause: performFailure });
+    this.name = 'InputPerformAndReleaseError';
     this.evidence = releaseFailureEvidence(performFailure, releaseFailure);
   }
 }
@@ -127,7 +127,7 @@ export function forwardInputReleaseFailureEvidence(
 
 function hasReferenceIdentity(value: unknown): boolean {
   return (
-    (typeof value === "object" && value !== null) || typeof value === "function"
+    (typeof value === 'object' && value !== null) || typeof value === 'function'
   );
 }
 
@@ -176,10 +176,10 @@ async function releaseWebInputActions(
   driver: WebdriverIO.Browser,
 ): Promise<void> {
   if (
-    typeof driver.browsingContextGetTree !== "function" ||
-    typeof driver.inputReleaseActions !== "function"
+    typeof driver.browsingContextGetTree !== 'function' ||
+    typeof driver.inputReleaseActions !== 'function'
   ) {
-    throw new Error("Web input driver cannot release BiDi actions");
+    throw new Error('Web input driver cannot release BiDi actions');
   }
   const context = await currentWebTopLevelContext(driver);
   await driver.inputReleaseActions({ context });
@@ -188,8 +188,8 @@ async function releaseWebInputActions(
 async function releaseW3cInputActions(
   driver: WebdriverIO.Browser,
 ): Promise<void> {
-  if (typeof driver.releaseActions !== "function") {
-    throw new Error("Input driver cannot release W3C actions");
+  if (typeof driver.releaseActions !== 'function') {
+    throw new Error('Input driver cannot release W3C actions');
   }
   await driver.releaseActions();
 }
@@ -197,7 +197,7 @@ async function releaseW3cInputActions(
 async function releaseNativePointer(
   driver: WebdriverIO.Browser,
 ): Promise<void> {
-  requireNativePointerCommand(driver, "crystalReleaseNativePointer");
+  requireNativePointerCommand(driver, 'crystalReleaseNativePointer');
   await driver.crystalReleaseNativePointer();
 }
 
@@ -217,17 +217,17 @@ async function releaseMac2InputActions(
 }
 
 const RELEASE_ALL_BY_PROFILE: Record<
-  AutomationProfile["id"],
+  AutomationProfile['id'],
   (
     driver: WebdriverIO.Browser,
     attempt?: InputReleaseFailureAttempt,
   ) => Promise<void>
 > = {
-  "web-chromium": releaseWebInputActions,
-  "macos-embedded": releaseNativePointer,
-  "macos-mac2": releaseMac2InputActions,
-  "ios-appium": releaseW3cInputActions,
-  "android-appium": releaseW3cInputActions,
+  'web-chromium': releaseWebInputActions,
+  'macos-embedded': releaseNativePointer,
+  'macos-mac2': releaseMac2InputActions,
+  'ios-appium': releaseW3cInputActions,
+  'android-appium': releaseW3cInputActions,
 };
 
 export async function releaseAllInputActions(

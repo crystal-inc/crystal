@@ -28,12 +28,16 @@ describe('LocalScene effective reads', () => {
     const { node, scene, background } = setup();
     scene.getEffectiveNode(node.id);
     background.replaceOverride(node.id, { transform: { width: 410 } });
-    expect(scene.getEffectiveNode(node.id)?.components.transform.width).toBe(410);
+    expect(scene.getEffectiveNode(node.id)?.components.transform.width).toBe(
+      410,
+    );
     const preview = scene.forOwner('preview');
     preview.batch(() => {
       preview.overrideNode(node.id, { transform: { height: 77 } });
       // The batch's notification is still pending; the read is not.
-      expect(scene.getEffectiveNode(node.id)?.components.transform).toMatchObject({
+      expect(
+        scene.getEffectiveNode(node.id)?.components.transform,
+      ).toMatchObject({
         width: 410,
         height: 77,
       });
@@ -41,10 +45,12 @@ describe('LocalScene effective reads', () => {
       expect(scene.getEffectiveNode(node.id)).toBeUndefined();
     });
     preview.clear();
-    expect(scene.getEffectiveNode(node.id)?.components.transform).toMatchObject({
-      width: 410,
-      height: node.components.transform.height,
-    });
+    expect(scene.getEffectiveNode(node.id)?.components.transform).toMatchObject(
+      {
+        width: 410,
+        height: node.components.transform.height,
+      },
+    );
   });
 
   it('reads parent changes from the overlay and the graph at once', () => {
@@ -65,10 +71,12 @@ describe('LocalScene effective reads', () => {
     const { graph, node, scene } = setup();
     scene.getEffectiveNode(node.id);
     graph.updateComponent(node.id, 'transform', { height: 123 });
-    expect(scene.getEffectiveNode(node.id)?.components.transform).toMatchObject({
-      width: 300,
-      height: 123,
-    });
+    expect(scene.getEffectiveNode(node.id)?.components.transform).toMatchObject(
+      {
+        width: 300,
+        height: 123,
+      },
+    );
     graph.removeNode(node.id);
     expect(scene.getEffectiveNode(node.id)).toBeUndefined();
   });

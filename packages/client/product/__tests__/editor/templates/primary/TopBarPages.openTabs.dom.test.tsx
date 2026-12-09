@@ -102,7 +102,9 @@ describe('tabs are the open views', () => {
     expect(screen.queryByRole('dialog', { name: 'Pages' })).toBeNull();
 
     const reopenedDialog = await openDocumentPages(user);
-    await user.click(within(reopenedDialog).getByRole('button', { name: 'About' }));
+    await user.click(
+      within(reopenedDialog).getByRole('button', { name: 'About' }),
+    );
     expect(tabNames()).toEqual(['Page 1', 'Home', 'About']);
     expect(
       within(strip()).getByRole('tab', { name: 'About', selected: true }),
@@ -148,7 +150,10 @@ describe('a library page saved as the active page', () => {
     await renderTopBar({
       setup: (doc) => {
         library = doc.ensureLibraryPage();
-        doc.reorderPages([library, ...doc.getUserPages().map((page) => page.id)]);
+        doc.reorderPages([
+          library,
+          ...doc.getUserPages().map((page) => page.id),
+        ]);
       },
     });
     await waitFor(() => expect(tabNames().length).toBeGreaterThan(0));

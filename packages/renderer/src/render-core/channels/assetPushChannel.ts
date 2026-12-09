@@ -107,10 +107,12 @@ export function createAssetPushChannel(
     if (prior && scope.isCurrent(prior.generation) && prior.bytes === bytes)
       return prior.work;
     const generation = scope.capture();
-    const task = Promise.resolve(pushAsset(src, bytes, generation)).finally(() => {
-      pending.delete(task);
-      if (pushing.get(src)?.work === task) pushing.delete(src);
-    });
+    const task = Promise.resolve(pushAsset(src, bytes, generation)).finally(
+      () => {
+        pending.delete(task);
+        if (pushing.get(src)?.work === task) pushing.delete(src);
+      },
+    );
     pushing.set(src, { bytes, generation, work: task });
     pending.add(task);
     void task.catch(() => undefined);

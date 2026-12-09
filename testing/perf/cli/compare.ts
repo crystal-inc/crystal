@@ -7,10 +7,19 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { CliArgsError } from '../src/cli/args';
-import { parseCompareArgs, USAGE, type CompareCliArgs } from '../src/cli/compareArgs';
+import {
+  parseCompareArgs,
+  USAGE,
+  type CompareCliArgs,
+} from '../src/cli/compareArgs';
 import type { PerfCliOutput } from '../src/cli/output';
 import type { TimingResult } from '../src/cli/runAll';
-import { baselinePath, findNearestBaseline, parseBaseline, type BaselineRecord } from '../src/ci/baselineStore';
+import {
+  baselinePath,
+  findNearestBaseline,
+  parseBaseline,
+  type BaselineRecord,
+} from '../src/ci/baselineStore';
 import { compare } from '../src/ci/compare';
 import { renderComment, type CommentBaseline } from '../src/ci/comment';
 import { SCRIPT_LABELS } from '../src/script/scriptLabels';
@@ -22,10 +31,18 @@ function readHeadOutput(path: string): PerfCliOutput {
   try {
     raw = JSON.parse(readFileSync(path, 'utf8'));
   } catch (err) {
-    throw new CliArgsError(`--head ${path}: ${err instanceof Error ? err.message : String(err)}`);
+    throw new CliArgsError(
+      `--head ${path}: ${err instanceof Error ? err.message : String(err)}`,
+    );
   }
-  if (typeof raw !== 'object' || raw === null || !Array.isArray((raw as { results?: unknown }).results)) {
-    throw new CliArgsError(`--head ${path}: expected { target, harnessVersion, results: [...] }, got ${JSON.stringify(raw)}`);
+  if (
+    typeof raw !== 'object' ||
+    raw === null ||
+    !Array.isArray((raw as { results?: unknown }).results)
+  ) {
+    throw new CliArgsError(
+      `--head ${path}: expected { target, harnessVersion, results: [...] }, got ${JSON.stringify(raw)}`,
+    );
   }
   return raw as PerfCliOutput;
 }
@@ -42,16 +59,26 @@ interface ResolvedBaseline {
 
 /** Nearest candidate with a file (existence check only, never a git call);
  *  `null` means none do — the ordinary "nothing recorded yet" state. */
-function resolveBaseline(baselinesDir: string | null, candidates: string[]): ResolvedBaseline | null {
+function resolveBaseline(
+  baselinesDir: string | null,
+  candidates: string[],
+): ResolvedBaseline | null {
   if (baselinesDir === null || candidates.length === 0) return null;
 
-  const found = findNearestBaseline(candidates, (sha) => existsSync(join(baselinesDir, baselinePath(sha))));
+  const found = findNearestBaseline(candidates, (sha) =>
+    existsSync(join(baselinesDir, baselinePath(sha))),
+  );
   if (found === null) return null;
 
   const filePath = join(baselinesDir, baselinePath(found.sha));
   try {
     const record = parseBaseline(readFileSync(filePath, 'utf8'));
-    return { sha: found.sha, distance: found.distance, record, unusableReason: null };
+    return {
+      sha: found.sha,
+      distance: found.distance,
+      record,
+      unusableReason: null,
+    };
   } catch (err) {
     return {
       sha: found.sha,
@@ -62,17 +89,28 @@ function resolveBaseline(baselinesDir: string | null, candidates: string[]): Res
   }
 }
 
-function renderTiming(timing: TimingResult[] | undefined): { label: string; totalMs: number }[] | null {
+function renderTiming(
+  timing: TimingResult[] | undefined,
+): { label: string; totalMs: number }[] | null {
   if (!timing || timing.length === 0) return null;
-  return timing.map((t) => ({ label: `${SCRIPT_LABELS[t.script] ?? t.script} · ${t.scene}`, totalMs: t.totalMs }));
+  return timing.map((t) => ({
+    label: `${SCRIPT_LABELS[t.script] ?? t.script} · ${t.scene}`,
+    totalMs: t.totalMs,
+  }));
 }
 
 /** Inserts a loud, distinct warning right under the heading `renderComment`
  *  always emits — a genuine fetch failure must never read like the ordinary
  *  "no baseline found" text right below it. */
-function withFetchErrorBanner(markdown: string, message: string | null): string {
+function withFetchErrorBanner(
+  markdown: string,
+  message: string | null,
+): string {
   if (message === null) return markdown;
-  return markdown.replace('## Performance\n\n', `## Performance\n\n> **Baseline fetch failed:** ${message}\n\n`);
+  return markdown.replace(
+    '## Performance\n\n',
+    `## Performance\n\n> **Baseline fetch failed:** ${message}\n\n`,
+  );
 }
 
 async function main(): Promise<void> {

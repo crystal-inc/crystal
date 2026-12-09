@@ -311,8 +311,7 @@ function concreteSession(
           })),
           diagnostics: [],
         })),
-      prepareGeometry:
-        overrides.prepareGeometry ?? (() => ({ ok: true })),
+      prepareGeometry: overrides.prepareGeometry ?? (() => ({ ok: true })),
       settleRender:
         overrides.settleRender ??
         (() => ({ status: 'full', frames: 1, elapsedMs: 0 })),
@@ -389,11 +388,13 @@ function stagedSession(
 
 function successDependencies() {
   const calls: string[] = [];
-  const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(() => ({
-    ok: true,
-    bytes: new Uint8Array([1, 2, 3]),
-    report: { outcomes: [] },
-  }));
+  const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(
+    () => ({
+      ok: true,
+      bytes: new Uint8Array([1, 2, 3]),
+      report: { outcomes: [] },
+    }),
+  );
   const dispose = vi.fn(() => undefined);
   const dependencies: TestDependencies = {
     createSession: () => ({
@@ -430,14 +431,16 @@ describe('createSceneRasterizer', () => {
   it('uses one concrete session from graph-free admission through frozen PNG publication and cleanup', async () => {
     const events: string[] = [];
     const createArguments: unknown[][] = [];
-    const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(() => {
-      events.push('export');
-      return {
-        ok: true,
-        bytes: new Uint8Array([1, 2, 3]),
-        report: { outcomes: [] },
-      };
-    });
+    const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(
+      () => {
+        events.push('export');
+        return {
+          ok: true,
+          bytes: new Uint8Array([1, 2, 3]),
+          report: { outcomes: [] },
+        };
+      },
+    );
     const registerResources = vi.fn(function (this: unknown) {
       expect(this).toBe(session.readiness);
       events.push('register');
@@ -479,14 +482,18 @@ describe('createSceneRasterizer', () => {
         composePng: (roots: readonly { readonly pngBytes: Uint8Array }[]) => {
           events.push('compose');
           return {
-            pngBytes: new Uint8Array(roots.flatMap(({ pngBytes }) => [...pngBytes])),
+            pngBytes: new Uint8Array(
+              roots.flatMap(({ pngBytes }) => [...pngBytes]),
+            ),
             width: 1,
             height: 1,
             diagnostics: [],
           };
         },
       },
-      dispose: vi.fn(() => { events.push('dispose'); }),
+      dispose: vi.fn(() => {
+        events.push('dispose');
+      }),
     };
     const hostFactory = {
       createSession: (...args: unknown[]) => {
@@ -591,10 +598,7 @@ describe('createSceneRasterizer', () => {
       expect(application.signal).toBe(lifecycleSignal);
       expect(application.remainingMs).toBe(89);
       appliedSnapshot = JSON.stringify(
-        encodeNativeSceneSnapshot(
-          appliedGraph!,
-          application.selection.rootIds,
-        ),
+        encodeNativeSceneSnapshot(appliedGraph!, application.selection.rootIds),
       );
       return {
         rootBounds: [{ rootId: 'root', bounds: { width: 10, height: 20 } }],
@@ -772,16 +776,18 @@ describe('createSceneRasterizer', () => {
       const mode = 'mode' in testCase ? testCase.mode : testCase.stage;
       const { operation, rootId } = testCase;
       let retainedGraph: SceneGraph | undefined;
-      const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(() => {
-        if (mode === 'export-root') {
-          retainedGraph!.updateComponent('root', 'transform', { x: 3 });
-        }
-        return {
-          ok: true,
-          bytes: new Uint8Array([1]),
-          report: { outcomes: [] },
-        };
-      });
+      const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(
+        () => {
+          if (mode === 'export-root') {
+            retainedGraph!.updateComponent('root', 'transform', { x: 3 });
+          }
+          return {
+            ok: true,
+            bytes: new Uint8Array([1]),
+            report: { outcomes: [] },
+          };
+        },
+      );
       const composePng = vi.fn(() => {
         if (mode === 'encode-png') {
           retainedGraph!.updateComponent('root', 'transform', { x: 4 });
@@ -815,7 +821,9 @@ describe('createSceneRasterizer', () => {
                 }
                 if (mode === 'apply-async') {
                   return Promise.resolve().then(() => {
-                    retainedGraph!.updateComponent('root', 'transform', { x: 2 });
+                    retainedGraph!.updateComponent('root', 'transform', {
+                      x: 2,
+                    });
                     return facts;
                   });
                 }
@@ -884,14 +892,18 @@ describe('createSceneRasterizer', () => {
             return Reflect.getOwnPropertyDescriptor(target, property);
           },
         });
-      const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(() => {
-        const fact = {
-          ok: true as const,
-          bytes: new Uint8Array([1]),
-          report: { outcomes: [] },
-        };
-        return stage === 'export-root' ? mutateDuringFactSnapshot(fact) : fact;
-      });
+      const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(
+        () => {
+          const fact = {
+            ok: true as const,
+            bytes: new Uint8Array([1]),
+            report: { outcomes: [] },
+          };
+          return stage === 'export-root'
+            ? mutateDuringFactSnapshot(fact)
+            : fact;
+        },
+      );
       const composePng = vi.fn(() => {
         const fact = {
           pngBytes: new Uint8Array([1]),
@@ -965,7 +977,8 @@ describe('createSceneRasterizer', () => {
     for (const stage of READINESS_STAGES) {
       for (const mode of ['throw', 'reject'] as const) {
         const events: string[] = [];
-        const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>();
+        const exportNode =
+          vi.fn<SceneRasterizerExportChannelV1['exportNode']>();
         const composePng =
           vi.fn<SceneRasterizerHostSessionV1['capture']['composePng']>();
         const dispose = vi.fn();
@@ -1030,7 +1043,8 @@ describe('createSceneRasterizer', () => {
               : {}),
           },
         );
-        const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>();
+        const exportNode =
+          vi.fn<SceneRasterizerExportChannelV1['exportNode']>();
         const composePng = vi.fn();
         const dispose = vi.fn();
         const rasterizer = createProductionSceneRasterizer({
@@ -1329,7 +1343,8 @@ describe('createSceneRasterizer', () => {
         const controller = new AbortController();
         const pending = deferred<unknown>();
         const events: string[] = [];
-        const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>();
+        const exportNode =
+          vi.fn<SceneRasterizerExportChannelV1['exportNode']>();
         const composePng =
           vi.fn<SceneRasterizerHostSessionV1['capture']['composePng']>();
         const dispose = vi.fn();
@@ -1526,11 +1541,13 @@ describe('createSceneRasterizer', () => {
   it('exports exact selected-root order with readiness bounds and one decreasing global deadline budget', async () => {
     const rootIds = ['root-a', 'root-b'];
     const input = requestForRoots(rootIds);
-    const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>((rootId) => ({
-      ok: true,
-      bytes: new Uint8Array(rootId === 'root-b' ? [2] : [1]),
-      report: { outcomes: [] },
-    }));
+    const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(
+      (rootId) => ({
+        ok: true,
+        bytes: new Uint8Array(rootId === 'root-b' ? [2] : [1]),
+        report: { outcomes: [] },
+      }),
+    );
     const composePng = vi.fn(
       (roots: readonly { rootId: string; pngBytes: Uint8Array }[]) => ({
         pngBytes: new Uint8Array(
@@ -1635,11 +1652,13 @@ describe('createSceneRasterizer', () => {
 
   it('enforces one cumulative root-byte budget before composition while retaining exact per-root limits', async () => {
     const input = requestForRoots(['root-a', 'root-b'], 5);
-    const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(() => ({
-      ok: true,
-      bytes: new Uint8Array([1, 2, 3]),
-      report: { outcomes: [] },
-    }));
+    const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(
+      () => ({
+        ok: true,
+        bytes: new Uint8Array([1, 2, 3]),
+        report: { outcomes: [] },
+      }),
+    );
     const composePng = vi.fn();
     const rasterizer = createSceneRasterizer({
       createSession: () => ({
@@ -1768,22 +1787,24 @@ describe('createSceneRasterizer', () => {
 
   it('bounds export-report outcomes cumulatively across selected roots', async () => {
     let exportCount = 0;
-    const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(() => {
-      exportCount += 1;
-      return {
-        ok: true,
-        bytes: new Uint8Array([exportCount]),
-        report: {
-          outcomes:
-            exportCount === 1
-              ? [
-                  { kind: 'vector' as const, nodeId: 'a' },
-                  { kind: 'vector' as const, nodeId: 'b' },
-                ]
-              : [{ kind: 'vector' as const, nodeId: 'a' }],
-        },
-      };
-    });
+    const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(
+      () => {
+        exportCount += 1;
+        return {
+          ok: true,
+          bytes: new Uint8Array([exportCount]),
+          report: {
+            outcomes:
+              exportCount === 1
+                ? [
+                    { kind: 'vector' as const, nodeId: 'a' },
+                    { kind: 'vector' as const, nodeId: 'b' },
+                  ]
+                : [{ kind: 'vector' as const, nodeId: 'a' }],
+          },
+        };
+      },
+    );
     const composePng = vi.fn(() => ({
       pngBytes: new Uint8Array([1]),
       width: 1,
@@ -2415,14 +2436,16 @@ describe('createSceneRasterizer', () => {
       const overrun = (stage: typeof overrunStage) => {
         if (overrunStage === stage) clock = 11;
       };
-      const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(() => {
-        overrun('export');
-        return {
-          ok: true,
-          bytes: new Uint8Array([1]),
-          report: { outcomes: [] },
-        };
-      });
+      const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(
+        () => {
+          overrun('export');
+          return {
+            ok: true,
+            bytes: new Uint8Array([1]),
+            report: { outcomes: [] },
+          };
+        },
+      );
       const composePng = vi.fn(() => {
         overrun('compose');
         return {
@@ -2704,17 +2727,19 @@ describe('createSceneRasterizer', () => {
       vi.setSystemTime(0);
       const controller = new AbortController();
       const hanging = new Promise<never>(() => undefined);
-      const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(() => {
-        if (stage === 'export') {
-          controller.abort();
-          return hanging;
-        }
-        return {
-          ok: true,
-          bytes: new Uint8Array([1]),
-          report: { outcomes: [] },
-        };
-      });
+      const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(
+        () => {
+          if (stage === 'export') {
+            controller.abort();
+            return hanging;
+          }
+          return {
+            ok: true,
+            bytes: new Uint8Array([1]),
+            report: { outcomes: [] },
+          };
+        },
+      );
       const composePng = vi.fn(() => {
         if (stage === 'compose') {
           controller.abort();
@@ -2845,14 +2870,16 @@ describe('createSceneRasterizer', () => {
         if (stage === candidate) clock = 6;
         throw new Error(`${candidate} threw`);
       };
-      const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(() => {
-        if (stage === 'export') return overrunThrow('export');
-        return {
-          ok: true,
-          bytes: new Uint8Array([1]),
-          report: { outcomes: [] },
-        };
-      });
+      const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(
+        () => {
+          if (stage === 'export') return overrunThrow('export');
+          return {
+            ok: true,
+            bytes: new Uint8Array([1]),
+            report: { outcomes: [] },
+          };
+        },
+      );
       const composePng = vi.fn(() => {
         if (stage === 'compose') return overrunThrow('compose');
         return {
@@ -3083,56 +3110,128 @@ describe('createSceneRasterizer', () => {
   });
 });
 
-
 it('renders an ordinary eight-section page whose total text exceeds the interactive 4KiB slice', async () => {
   const graph = createStandaloneSceneGraph();
-  const root = createNode('frame', { transform: { x: 0, y: 0, width: 1000, height: 2400 } });
+  const root = createNode('frame', {
+    transform: { x: 0, y: 0, width: 1000, height: 2400 },
+  });
   root.id = 'full-page';
   graph.addNode(root);
   for (let section = 0; section < 8; section += 1) {
-    const frame = createNode('frame', { transform: { x: 0, y: section * 300, width: 1000, height: 300 } });
+    const frame = createNode('frame', {
+      transform: { x: 0, y: section * 300, width: 1000, height: 300 },
+    });
     frame.id = `section-${section}`;
     graph.addNode(frame, root.id);
     for (let index = 0; index < 8; index += 1) {
-      const text = createNode('text', { transform: { x: 0, y: index * 30, width: 300, height: 20 } });
+      const text = createNode('text', {
+        transform: { x: 0, y: index * 30, width: 300, height: 20 },
+      });
       text.id = `copy-${section}-${index}`;
       text.components.text!.autoResize = 'auto-height';
-      text.components.text!.doc = buildTextDocFragment([{ runs: [{ text: 'Regular coached classes throughout the week', marks: [] }] }]);
+      text.components.text!.doc = buildTextDocFragment([
+        {
+          runs: [
+            { text: 'Regular coached classes throughout the week', marks: [] },
+          ],
+        },
+      ]);
       graph.addNode(text, frame.id);
     }
   }
   const snapshot = encodeNativeSceneSnapshot(graph, [root.id]);
   const original = JSON.stringify(snapshot);
   let candidate: SceneGraph | undefined;
-  const measure = vi.fn((request: { revision: number }) => ({ revision: request.revision, logicalSize: { width: 260, height: 24 }, firstLine: { blockSize: 24, baselineFromTop: 19 } }));
+  const measure = vi.fn((request: { revision: number }) => ({
+    revision: request.revision,
+    logicalSize: { width: 260, height: 24 },
+    firstLine: { blockSize: 24, baselineFromTop: 19 },
+  }));
   const base = concreteSession();
-  const rasterizer = createProductionSceneRasterizer({ createSession: () => concreteSession({
-    registerResources(input) { candidate = input.graph; return base.readiness.registerResources(input); },
-    prepareGeometry() {
-      return prepareCandidateRenderGeometryWithMetrics(candidate!, { internFont: () => 17, measureText: measure });
+  const rasterizer = createProductionSceneRasterizer({
+    createSession: () =>
+      concreteSession({
+        registerResources(input) {
+          candidate = input.graph;
+          return base.readiness.registerResources(input);
+        },
+        prepareGeometry() {
+          return prepareCandidateRenderGeometryWithMetrics(candidate!, {
+            internFont: () => 17,
+            measureText: measure,
+          });
+        },
+      }),
+  });
+  const result = await rasterizer.rasterize({
+    materialization: {
+      snapshot,
+      snapshotHash: hashNativeSceneSnapshot(snapshot),
+      resources: createNativeSceneResourceBundle({
+        schemaVersion: 2,
+        fonts: [
+          {
+            id: 'inter',
+            family: 'Inter',
+            weight: 400,
+            style: 'normal',
+            bytes: [1],
+          },
+        ],
+        images: [],
+        tokenSets: [],
+        themes: [],
+        themeGroups: [],
+        activeThemes: [],
+      }),
     },
-  }) });
-  const result = await rasterizer.rasterize({ materialization: { snapshot, snapshotHash: hashNativeSceneSnapshot(snapshot), resources: createNativeSceneResourceBundle({ schemaVersion: 2,
-    fonts: [{ id: 'inter', family: 'Inter', weight: 400, style: 'normal', bytes: [1] }], images: [], tokenSets: [], themes: [], themeGroups: [], activeThemes: [],
-  }) }, viewport: { width: 1000, height: 2400, scale: 0.5, contentsOnly: false, background: { kind: 'transparent' }, maxOutputBytes: 1000 } });
+    viewport: {
+      width: 1000,
+      height: 2400,
+      scale: 0.5,
+      contentsOnly: false,
+      background: { kind: 'transparent' },
+      maxOutputBytes: 1000,
+    },
+  });
   if (!result.ok) throw new Error(JSON.stringify(result.failures));
   expect(result.ok).toBe(true);
-  expect(new Set(measure.mock.calls.map(([request]) => (request as { nodeId?: string }).nodeId)).size).toBe(64);
+  expect(
+    new Set(
+      measure.mock.calls.map(
+        ([request]) => (request as { nodeId?: string }).nodeId,
+      ),
+    ).size,
+  ).toBe(64);
   expect(JSON.stringify(snapshot)).toBe(original);
 });
 
 it('fits the entire selection after canonical text geometry grows the page, including its footer', async () => {
   const graph = createStandaloneSceneGraph();
-  const root = createNode('frame', { transform: { x: -120, y: -40, width: 100, height: 30 } });
+  const root = createNode('frame', {
+    transform: { x: -120, y: -40, width: 100, height: 30 },
+  });
   root.id = 'page';
-  root.components.children!.flexLayout = { ...DEFAULT_FLEX_LAYOUT, direction: 'vertical', padding: { top: 0, left: 0, right: 0, bottom: 0 }, distribution: { mode: 'packed', gap: 0 }, sizing: { horizontal: 'fixed', vertical: 'hug' } };
+  root.components.children!.flexLayout = {
+    ...DEFAULT_FLEX_LAYOUT,
+    direction: 'vertical',
+    padding: { top: 0, left: 0, right: 0, bottom: 0 },
+    distribution: { mode: 'packed', gap: 0 },
+    sizing: { horizontal: 'fixed', vertical: 'hug' },
+  };
   graph.addNode(root);
-  const text = createNode('text', { transform: { x: 0, y: 0, width: 100, height: 10 } });
+  const text = createNode('text', {
+    transform: { x: 0, y: 0, width: 100, height: 10 },
+  });
   text.id = 'wrapped-heading';
   text.components.text!.autoResize = 'auto-height';
-  text.components.text!.doc = buildTextDocFragment([{ runs: [{ text: 'A heading that wraps', marks: [] }] }]);
+  text.components.text!.doc = buildTextDocFragment([
+    { runs: [{ text: 'A heading that wraps', marks: [] }] },
+  ]);
   graph.addNode(text, root.id);
-  const footer = createNode('frame', { transform: { x: 0, y: 10, width: 100, height: 20 } });
+  const footer = createNode('frame', {
+    transform: { x: 0, y: 10, width: 100, height: 20 },
+  });
   footer.id = 'footer-contact';
   graph.addNode(footer, root.id);
   const snapshot = encodeNativeSceneSnapshot(graph, [root.id]);
@@ -3140,25 +3239,94 @@ it('fits the entire selection after canonical text geometry grows the page, incl
   graph.destroy();
   let candidate: SceneGraph | undefined;
   const base = concreteSession();
-  const applySnapshot = vi.fn<SceneRasterizerHostReadinessV1['applySnapshot']>((input) => {
-    expect(candidate!.getNode('footer-contact')!.components.transform.y).toBe(60);
-    expect(input.viewport).toMatchObject({ width: 100, height: 80, scale: 0.5 });
-    expect(candidate!.getNode('page')!.components.transform).toMatchObject({ x: 0, y: 0 });
-    return { rootBounds: [{ rootId: 'page', bounds: { width: 100, height: 80 } }], diagnostics: [] };
+  const applySnapshot = vi.fn<SceneRasterizerHostReadinessV1['applySnapshot']>(
+    (input) => {
+      expect(candidate!.getNode('footer-contact')!.components.transform.y).toBe(
+        60,
+      );
+      expect(input.viewport).toMatchObject({
+        width: 100,
+        height: 80,
+        scale: 0.5,
+      });
+      expect(candidate!.getNode('page')!.components.transform).toMatchObject({
+        x: 0,
+        y: 0,
+      });
+      return {
+        rootBounds: [{ rootId: 'page', bounds: { width: 100, height: 80 } }],
+        diagnostics: [],
+      };
+    },
+  );
+  const composePng = vi.fn<
+    SceneRasterizerHostSessionV1['capture']['composePng']
+  >((_roots, viewport) => ({
+    pngBytes: new Uint8Array([1]),
+    width: Math.ceil(viewport.width * viewport.scale),
+    height: Math.ceil(viewport.height * viewport.scale),
+    diagnostics: [],
+  }));
+  const rasterizer = createProductionSceneRasterizer({
+    createSession: () =>
+      concreteSession(
+        {
+          registerResources(input) {
+            candidate = input.graph;
+            return base.readiness.registerResources(input);
+          },
+          prepareGeometry() {
+            return prepareCandidateRenderGeometryWithMetrics(candidate!, {
+              internFont: () => 17,
+              measureText: (request) => ({
+                revision: request.revision,
+                logicalSize: { width: 180, height: 60 },
+                firstLine: { blockSize: 20, baselineFromTop: 15 },
+              }),
+            });
+          },
+          applySnapshot,
+        },
+        { composePng },
+      ),
   });
-  const composePng = vi.fn<SceneRasterizerHostSessionV1['capture']['composePng']>((_roots, viewport) => ({ pngBytes: new Uint8Array([1]), width: Math.ceil(viewport.width * viewport.scale), height: Math.ceil(viewport.height * viewport.scale), diagnostics: [] }));
-  const rasterizer = createProductionSceneRasterizer({ createSession: () => concreteSession({
-    registerResources(input) { candidate = input.graph; return base.readiness.registerResources(input); },
-    prepareGeometry() { return prepareCandidateRenderGeometryWithMetrics(candidate!, { internFont: () => 17, measureText: (request) => ({ revision: request.revision, logicalSize: { width: 180, height: 60 }, firstLine: { blockSize: 20, baselineFromTop: 15 } }) }); },
-    applySnapshot,
-  }, { composePng }) });
   const result = await rasterizer.rasterize({
     ...request(),
-    materialization: { snapshot, snapshotHash: hashNativeSceneSnapshot(snapshot), resources: createNativeSceneResourceBundle({ schemaVersion: 2, fonts: [{ id: 'inter', family: 'Inter', weight: 400, style: 'normal', bytes: [1] }], images: [], tokenSets: [], themes: [], themeGroups: [], activeThemes: [] }) },
+    materialization: {
+      snapshot,
+      snapshotHash: hashNativeSceneSnapshot(snapshot),
+      resources: createNativeSceneResourceBundle({
+        schemaVersion: 2,
+        fonts: [
+          {
+            id: 'inter',
+            family: 'Inter',
+            weight: 400,
+            style: 'normal',
+            bytes: [1],
+          },
+        ],
+        images: [],
+        tokenSets: [],
+        themes: [],
+        themeGroups: [],
+        activeThemes: [],
+      }),
+    },
     selection: { rootIds: ['page'] },
     framing: { kind: 'fit-selection', maxEdgePx: 50, maxScale: 2 },
   });
-  expect(result).toMatchObject({ ok: true, artifact: { width: 50, height: 40, framing: { scale: 0.5, bounds: { x: -120, y: -40, width: 100, height: 80 } } } });
+  expect(result).toMatchObject({
+    ok: true,
+    artifact: {
+      width: 50,
+      height: 40,
+      framing: {
+        scale: 0.5,
+        bounds: { x: -120, y: -40, width: 100, height: 80 },
+      },
+    },
+  });
   expect(applySnapshot).toHaveBeenCalledOnce();
   expect(composePng).toHaveBeenCalledOnce();
   expect(JSON.stringify(snapshot)).toBe(before);
@@ -3168,18 +3336,40 @@ it('records bounded lifecycle phase durations without snapshot content or additi
   const store = shared.installDevTrace();
   try {
     const local = successDependencies();
-    const result = await createProductionSceneRasterizer(adaptDependencies(local.dependencies)).rasterize(request());
+    const result = await createProductionSceneRasterizer(
+      adaptDependencies(local.dependencies),
+    ).rasterize(request());
     expect(result.ok).toBe(true);
-    const phases = store.entries.filter((entry) => entry.event === 'design-agent.raster-phase');
-    expect(phases.map((entry) => entry.details.operation)).toEqual(['preflight', 'snapshot-decode', 'create-session', 'register-resources', 'prepare-geometry', 'apply-snapshot', 'settle-render', 'export-root', 'encode-png']);
+    const phases = store.entries.filter(
+      (entry) => entry.event === 'design-agent.raster-phase',
+    );
+    expect(phases.map((entry) => entry.details.operation)).toEqual([
+      'preflight',
+      'snapshot-decode',
+      'create-session',
+      'register-resources',
+      'prepare-geometry',
+      'apply-snapshot',
+      'settle-render',
+      'export-root',
+      'encode-png',
+    ]);
     for (const { details } of phases) {
-      expect(Object.keys(details).sort()).toEqual(['elapsedMs', 'operation', 'remainingMs', 'requestElapsedMs', 'requestId', 'status']);
+      expect(Object.keys(details).sort()).toEqual([
+        'elapsedMs',
+        'operation',
+        'remainingMs',
+        'requestElapsedMs',
+        'requestId',
+        'status',
+      ]);
       expect(details.elapsedMs).toBeGreaterThanOrEqual(0);
       expect(details.remainingMs).toBeGreaterThan(0);
     }
-  } finally { store.dispose(); }
+  } finally {
+    store.dispose();
+  }
 });
-
 
 it.each([true, false])(
   'prepares parent and sibling text under the candidate authority before exporting descendants (font available: %s)',
@@ -3326,27 +3516,43 @@ it.each([true, false])(
   },
 );
 
-
 it('captures a multi-root selection in one raster job when the host supports it', async () => {
   const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>();
-  const composePng = vi.fn<SceneRasterizerHostSessionV1['capture']['composePng']>();
-  const exportSelectionPng = vi.fn<NonNullable<SceneRasterizerHostSessionV1['capture']['exportSelectionPng']>>(() => ({
-    pngBytes: new Uint8Array([1]), width: 100, height: 100, diagnostics: [],
+  const composePng =
+    vi.fn<SceneRasterizerHostSessionV1['capture']['composePng']>();
+  const exportSelectionPng = vi.fn<
+    NonNullable<SceneRasterizerHostSessionV1['capture']['exportSelectionPng']>
+  >(() => ({
+    pngBytes: new Uint8Array([1]),
+    width: 100,
+    height: 100,
+    diagnostics: [],
   }));
   const base = concreteSession({}, { exportNode, composePng });
   const session = { ...base, capture: { ...base.capture, exportSelectionPng } };
-  const result = await createProductionSceneRasterizer({ createSession: () => session }).rasterize(requestForRoots(['first', 'second']));
-  expect(result).toMatchObject({ ok: true, artifact: { rootIds: ['second', 'first'], width: 100, height: 100 } });
+  const result = await createProductionSceneRasterizer({
+    createSession: () => session,
+  }).rasterize(requestForRoots(['first', 'second']));
+  expect(result).toMatchObject({
+    ok: true,
+    artifact: { rootIds: ['second', 'first'], width: 100, height: 100 },
+  });
   expect(exportSelectionPng).toHaveBeenCalledOnce();
-  expect(exportSelectionPng).toHaveBeenCalledWith(expect.objectContaining({ width: 100, height: 100 }), expect.any(AbortSignal), expect.any(Number));
+  expect(exportSelectionPng).toHaveBeenCalledWith(
+    expect.objectContaining({ width: 100, height: 100 }),
+    expect.any(AbortSignal),
+    expect.any(Number),
+  );
   expect(exportNode).not.toHaveBeenCalled();
   expect(composePng).not.toHaveBeenCalled();
 });
 
-
 it('retains region capture semantics for a selection containing a Slice', async () => {
   const graph = createStandaloneSceneGraph();
-  for (const [id, kind] of [['slice', 'slice'], ['frame', 'frame']] as const) {
+  for (const [id, kind] of [
+    ['slice', 'slice'],
+    ['frame', 'frame'],
+  ] as const) {
     const node = createNode(kind);
     node.id = id;
     graph.addNode(node);
@@ -3355,12 +3561,28 @@ it('retains region capture semantics for a selection containing a Slice', async 
   graph.destroy();
   const base = concreteSession();
   const exportNode = vi.fn(base.capture.exportChannel.exportNode);
-  const exportSelectionPng = vi.fn<NonNullable<SceneRasterizerHostSessionV1['capture']['exportSelectionPng']>>();
-  const session = { ...base, capture: { ...base.capture, exportChannel: { exportNode }, exportSelectionPng } };
+  const exportSelectionPng =
+    vi.fn<
+      NonNullable<SceneRasterizerHostSessionV1['capture']['exportSelectionPng']>
+    >();
+  const session = {
+    ...base,
+    capture: {
+      ...base.capture,
+      exportChannel: { exportNode },
+      exportSelectionPng,
+    },
+  };
   const original = request();
-  const result = await createProductionSceneRasterizer({ createSession: () => session }).rasterize({
+  const result = await createProductionSceneRasterizer({
+    createSession: () => session,
+  }).rasterize({
     ...original,
-    materialization: { ...original.materialization, snapshot, snapshotHash: hashNativeSceneSnapshot(snapshot) },
+    materialization: {
+      ...original.materialization,
+      snapshot,
+      snapshotHash: hashNativeSceneSnapshot(snapshot),
+    },
     selection: { rootIds: ['slice', 'frame'] },
   });
   expect(result.ok).toBe(true);
@@ -3401,7 +3623,12 @@ describe('request phase diagnostics', () => {
         expect.objectContaining({ kind: 'cancelled' }),
       );
     expect(events).toContainEqual(
-      expect.objectContaining({ stage: 'resources', state: 'cancelled', invocationMs: expect.any(Number), awaitedMs: expect.any(Number) }),
+      expect.objectContaining({
+        stage: 'resources',
+        state: 'cancelled',
+        invocationMs: expect.any(Number),
+        awaitedMs: expect.any(Number),
+      }),
     );
     expect(events.at(-1)).toMatchObject({
       stage: 'disposal',
@@ -3437,7 +3664,11 @@ describe('request phase diagnostics', () => {
     });
     expect(result.ok).toBe(false);
     expect(events).toContainEqual(
-      expect.objectContaining({ stage: 'resources', state: 'failed', invocationMs: expect.any(Number) }),
+      expect.objectContaining({
+        stage: 'resources',
+        state: 'failed',
+        invocationMs: expect.any(Number),
+      }),
     );
     expect(events.at(-1)).toMatchObject({
       stage: 'disposal',
@@ -3448,17 +3679,29 @@ describe('request phase diagnostics', () => {
   });
 });
 
-
 it('keeps a hanging cleanup visible until the existing lifecycle budget expires', async () => {
-  const events: import('../../src/render-core/SceneRasterizer').SceneRasterizerPhaseEventV1[] = [];
+  const events: import('../../src/render-core/SceneRasterizer').SceneRasterizerPhaseEventV1[] =
+    [];
   const dispose = vi.fn(() => new Promise<void>(() => undefined));
-  const rasterizer = createProductionSceneRasterizer({ createSession: () => concreteSession({}, { dispose }) });
-  const pending = rasterizer.rasterize({ ...request(), timeoutMs: 100, onPhase: (event: typeof events[number]) => events.push(event) });
-  await vi.waitFor(() => expect(dispose).toHaveBeenCalledOnce(), { interval: 1 });
+  const rasterizer = createProductionSceneRasterizer({
+    createSession: () => concreteSession({}, { dispose }),
+  });
+  const pending = rasterizer.rasterize({
+    ...request(),
+    timeoutMs: 100,
+    onPhase: (event: (typeof events)[number]) => events.push(event),
+  });
+  await vi.waitFor(() => expect(dispose).toHaveBeenCalledOnce(), {
+    interval: 1,
+  });
   expect(events.at(-1)).toMatchObject({ stage: 'disposal', state: 'started' });
   const result = await pending;
   expect(result.ok).toBe(false);
-  expect(events.at(-1)).toMatchObject({ stage: 'disposal', state: 'failed', budgetMs: 100 });
+  expect(events.at(-1)).toMatchObject({
+    stage: 'disposal',
+    state: 'failed',
+    budgetMs: 100,
+  });
 });
 
 describe('exportFile', () => {

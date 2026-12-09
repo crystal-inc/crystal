@@ -635,15 +635,15 @@ rather than silently treating a `null` value as a measured `0`.
 against `mixed-1506` and `mixed-4506` (a ~2.99x node-count separation —
 `4506 / 1506`, computed from `SCENE_MANIFEST`, not a round "3x"):
 
-| Metric                | Script    | Expected | Measured ratio    |
-| --------------------- | --------- | -------- | ----------------- |
-| `effectiveSceneGraph` | `marquee` | `O(1)`   | `12 / 12` = 1.000 |
-| `resolveSceneTarget`  | `resize`  | `O(1)`   | `5 / 5` = 1.000   |
-| `framesSignalled`     | `pan`     | `O(1)`   | `12 / 12` = 1.000 |
-| `deltaRecords`        | `variant-edit` | `O(1)` | `10 / 10` = 1.000 |
-| `framesSignalled`     | `variant-edit` | `O(1)` | `2 / 2` = 1.000 |
-| `deltaRecords`        | `flex-edit` | `O(1)` | `22 / 22` = 1.000 |
-| `deltaRecords`        | `depart-remove` | `O(n)` | `205 / 85` = 2.412 |
+| Metric                | Script          | Expected | Measured ratio     |
+| --------------------- | --------------- | -------- | ------------------ |
+| `effectiveSceneGraph` | `marquee`       | `O(1)`   | `12 / 12` = 1.000  |
+| `resolveSceneTarget`  | `resize`        | `O(1)`   | `5 / 5` = 1.000    |
+| `framesSignalled`     | `pan`           | `O(1)`   | `12 / 12` = 1.000  |
+| `deltaRecords`        | `variant-edit`  | `O(1)`   | `10 / 10` = 1.000  |
+| `framesSignalled`     | `variant-edit`  | `O(1)`   | `2 / 2` = 1.000    |
+| `deltaRecords`        | `flex-edit`     | `O(1)`   | `22 / 22` = 1.000  |
+| `deltaRecords`        | `depart-remove` | `O(n)`   | `205 / 85` = 2.412 |
 
 `depart-remove` is `O(n)` because the removed section itself grows with the
 scene; what the gate refuses is per-part cost growing too. Re-solving the Flex

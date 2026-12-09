@@ -4,7 +4,7 @@ description: 'Ownership, invalidation, bounds, and teardown for TypeScript in-me
 globs: '**/*.{ts,tsx}'
 applyTo: '**/*.{ts,tsx}'
 paths:
-  - "**/*.{ts,tsx}"
+  - '**/*.{ts,tsx}'
 ---
 
 # Cache lifecycle

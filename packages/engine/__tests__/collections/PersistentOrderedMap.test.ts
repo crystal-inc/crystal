@@ -46,7 +46,8 @@ describe('PersistentOrderedMap', () => {
 
   it('handles a 100k-entry selector update without enumerating the snapshot', () => {
     let map = emptyPersistentOrderedMap<number, number>();
-    for (let index = 0; index < 100_000; index += 1) map = map.withEntry(index, index);
+    for (let index = 0; index < 100_000; index += 1)
+      map = map.withEntry(index, index);
     const previous = map;
     const next = map.withEntry(50_000, -1);
 

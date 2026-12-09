@@ -910,10 +910,7 @@ export class CanvasTraceRecorder {
     return ref;
   }
 
-  #buildRecord(
-    input: PreparedTraceRecordInput,
-    ref: TraceRef,
-  ): TraceRecordV2 {
+  #buildRecord(input: PreparedTraceRecordInput, ref: TraceRef): TraceRecordV2 {
     const session = this.#sessionContext;
     if (session === null || this.#state === 'off') {
       throw new Error('trace recorder is not active');

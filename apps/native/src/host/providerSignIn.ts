@@ -27,7 +27,8 @@ export function callbackCode(link: string): string | null {
   } catch {
     return null;
   }
-  if (url.protocol !== CALLBACK_PROTOCOL || url.host !== CALLBACK_HOST) return null;
+  if (url.protocol !== CALLBACK_PROTOCOL || url.host !== CALLBACK_HOST)
+    return null;
   const code = url.searchParams.get('code');
   return code !== null && code.length > 0 && code.length <= MAX_CODE_LENGTH
     ? code
@@ -47,9 +48,11 @@ export function createProviderSignIn(ports: ProviderSignInPorts) {
     if (signal.aborted) return null;
 
     let settle!: (result: Readonly<{ code: string }> | null) => void;
-    const outcome = new Promise<Readonly<{ code: string }> | null>((resolve) => {
-      settle = resolve;
-    });
+    const outcome = new Promise<Readonly<{ code: string }> | null>(
+      (resolve) => {
+        settle = resolve;
+      },
+    );
     let settled = false;
     const finish = (result: Readonly<{ code: string }> | null) => {
       if (settled) return;

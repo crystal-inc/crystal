@@ -9,7 +9,8 @@ export function shallowEqual(a: unknown, b: unknown): boolean {
   const bk = Object.keys(b as object);
   if (ak.length !== bk.length) return false;
   for (const k of ak) {
-    if ((a as Record<string, unknown>)[k] !== (b as Record<string, unknown>)[k]) return false;
+    if ((a as Record<string, unknown>)[k] !== (b as Record<string, unknown>)[k])
+      return false;
   }
   return true;
 }
@@ -17,12 +18,19 @@ export function shallowEqual(a: unknown, b: unknown): boolean {
 /** Structural equality of JSON values (key order ignored). */
 export function jsonEqual(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
-  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (
+    typeof a !== 'object' ||
+    typeof b !== 'object' ||
+    a === null ||
+    b === null
+  )
+    return false;
   if (Array.isArray(a) !== Array.isArray(b)) return false;
   if (Array.isArray(a)) {
     const other = b as unknown[];
     if (a.length !== other.length) return false;
-    for (let index = 0; index < a.length; index += 1) if (!jsonEqual(a[index], other[index])) return false;
+    for (let index = 0; index < a.length; index += 1)
+      if (!jsonEqual(a[index], other[index])) return false;
     return true;
   }
   const aKeys = Object.keys(a);
@@ -30,7 +38,13 @@ export function jsonEqual(a: unknown, b: unknown): boolean {
   if (aKeys.length !== bKeys.length) return false;
   for (const key of aKeys) {
     if (!Object.prototype.hasOwnProperty.call(b, key)) return false;
-    if (!jsonEqual((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key])) return false;
+    if (
+      !jsonEqual(
+        (a as Record<string, unknown>)[key],
+        (b as Record<string, unknown>)[key],
+      )
+    )
+      return false;
   }
   return true;
 }

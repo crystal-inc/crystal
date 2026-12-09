@@ -19,7 +19,10 @@
  */
 
 import { resolveSceneTarget, type SceneGraphLike } from '@repo/engine/scene';
-import { EditIntentRejectedError, planEditIntents } from '@repo/engine/operations';
+import {
+  EditIntentRejectedError,
+  planEditIntents,
+} from '@repo/engine/operations';
 import type { ValueSource } from '@repo/engine/nodes';
 import {
   compositePropertySourceTargetForBinding,
@@ -47,7 +50,11 @@ import {
   type ConsumerAddress,
 } from '../../indexes/ValueSourceIndex';
 import type { WorkspaceMutationContext } from '../../mutations/WorkspaceMutationContext';
-import { writeInSlices, type SliceWriter, type WriteSlices } from '../writeInSlices';
+import {
+  writeInSlices,
+  type SliceWriter,
+  type WriteSlices,
+} from '../writeInSlices';
 import { setPropertySource } from './setPropertySource';
 import {
   getNodeAwareResolutionSnapshot,
@@ -104,7 +111,12 @@ export function propagateValueSources(
   changedPaths: Set<string>,
   options: ValueSourcePropagationOptions = {},
 ): readonly PropertySourceResult[] {
-  return propagateConsumerValueSources(doc, mutation, consumersForChangedPaths(doc, changedPaths, options), options);
+  return propagateConsumerValueSources(
+    doc,
+    mutation,
+    consumersForChangedPaths(doc, changedPaths, options),
+    options,
+  );
 }
 
 export function consumersForChangedPaths(
@@ -113,8 +125,13 @@ export function consumersForChangedPaths(
   options: ValueSourcePropagationOptions = {},
 ): ConsumerAddress[] {
   // Removed Tokens are absent from the dependency index; settle their direct consumers too.
-  const paths = new Set([...changedPaths, ...doc.tokenStore.getAffectedTokenPaths(changedPaths, options)]);
-  return Array.from(paths).flatMap((path) => [...doc.valueSourceIndex.getConsumersForToken(path)]);
+  const paths = new Set([
+    ...changedPaths,
+    ...doc.tokenStore.getAffectedTokenPaths(changedPaths, options),
+  ]);
+  return Array.from(paths).flatMap((path) => [
+    ...doc.valueSourceIndex.getConsumersForToken(path),
+  ]);
 }
 
 /**
@@ -129,7 +146,12 @@ export function propagateAllValueSources(
   mutation: WorkspaceMutationContext,
   options: ValueSourcePropagationOptions = {},
 ): readonly PropertySourceResult[] {
-  return propagateConsumerValueSources(doc, mutation, doc.valueSourceIndex.getAllConsumers(), options);
+  return propagateConsumerValueSources(
+    doc,
+    mutation,
+    doc.valueSourceIndex.getAllConsumers(),
+    options,
+  );
 }
 
 /**
@@ -147,7 +169,13 @@ export function propagateConsumerValueSources(
   options: ValueSourcePropagationOptions = {},
   declared: readonly ConsumerAddress[] = [],
 ): readonly PropertySourceResult[] {
-  const work = prepareConsumerPropagation(doc, mutation, consumers, options, declared);
+  const work = prepareConsumerPropagation(
+    doc,
+    mutation,
+    consumers,
+    options,
+    declared,
+  );
   work.writeSlice(() => true);
   return work.results;
 }
@@ -161,7 +189,13 @@ export async function propagateConsumerValueSourcesInSlices(
   options: ValueSourcePropagationOptions = {},
   declared: readonly ConsumerAddress[] = [],
 ): Promise<readonly PropertySourceResult[]> {
-  const work = prepareConsumerPropagation(doc, mutation, consumers, options, declared);
+  const work = prepareConsumerPropagation(
+    doc,
+    mutation,
+    consumers,
+    options,
+    declared,
+  );
   await writeInSlices(slices, work.writeSlice);
   return work.results;
 }
@@ -200,7 +234,13 @@ function prepareConsumerPropagation(
           while (!next.done) {
             const address = next.value;
             const resolved = resolveAndWriteConsumer(
-              doc, mutation, doc.tokenStore, graph, address, preparedComposites, options,
+              doc,
+              mutation,
+              doc.tokenStore,
+              graph,
+              address,
+              preparedComposites,
+              options,
               declaredKeys.has(consumerAddressKey(address)) ? refusals : null,
             );
             results.push(...resolved);
@@ -231,7 +271,8 @@ function prepareConsumerPropagation(
       }
       // Planning refuses before writing, so the refused bindings left nothing
       // behind; the caller's atomic rolls back what the others wrote.
-      if (current.done && refusals.length > 0) throw new DeclaredValueSourcesRejectedError(refusals);
+      if (current.done && refusals.length > 0)
+        throw new DeclaredValueSourcesRejectedError(refusals);
       return !current.done;
     },
   };
@@ -256,7 +297,12 @@ export function propagateChangedValueSources(
   before: ValueSourceResolutionSnapshot,
   options: ValueSourcePropagationOptions = {},
 ): readonly PropertySourceResult[] {
-  return propagateConsumerValueSources(doc, mutation, consumersForChangedContext(doc, before, options), options);
+  return propagateConsumerValueSources(
+    doc,
+    mutation,
+    consumersForChangedContext(doc, before, options),
+    options,
+  );
 }
 
 /**
@@ -275,8 +321,17 @@ export function consumersForChangedContext(
     doc.tokenStore.captureResolutionEnvironment(resolutionLens(options)),
   );
   if (change.kind === 'all') return [...doc.valueSourceIndex.getAllConsumers()];
-  const consumers = change.paths.size === 0 ? [] : consumersForChangedPaths(doc, new Set(change.paths), options);
-  if (change.themes) consumers.push(...consumersInTokenThemeScope(doc, nodesNamingTokenThemes(doc, change.themes)));
+  const consumers =
+    change.paths.size === 0
+      ? []
+      : consumersForChangedPaths(doc, new Set(change.paths), options);
+  if (change.themes)
+    consumers.push(
+      ...consumersInTokenThemeScope(
+        doc,
+        nodesNamingTokenThemes(doc, change.themes),
+      ),
+    );
   return consumers;
 }
 
@@ -292,8 +347,11 @@ function nodesNamingTokenThemes(
   const nodes = new Map<string, { pageId: string; nodeId: string }>();
   for (const { groupId, themeId } of themes) {
     for (const address of doc.componentRegistry.getThemeReferences(themeId)) {
-      const node = doc.getPage(address.pageId)?.sceneGraph.getNode(address.nodeId);
-      const own = node?.components.themeOverrides?.overrides[groupId] === themeId;
+      const node = doc
+        .getPage(address.pageId)
+        ?.sceneGraph.getNode(address.nodeId);
+      const own =
+        node?.components.themeOverrides?.overrides[groupId] === themeId;
       if (own || node?.components.instanceOverrides)
         nodes.set(`${address.pageId}\u0000${address.nodeId}`, address);
     }
@@ -319,7 +377,10 @@ export function consumersInTokenThemeScope(
   const sets = new Set<string>();
   const queue: { readonly pageId: string; readonly nodeId: string }[] = [];
   const key = (pageId: string, nodeId: string) => `${pageId}\u0000${nodeId}`;
-  const enqueue = (address: { readonly pageId: string; readonly nodeId: string }) => {
+  const enqueue = (address: {
+    readonly pageId: string;
+    readonly nodeId: string;
+  }) => {
     const id = key(address.pageId, address.nodeId);
     if (queued.has(id)) return;
     queued.add(id);
@@ -329,10 +390,12 @@ export function consumersInTokenThemeScope(
     const id = key(pageId, nodeId);
     if (sets.has(id)) return;
     sets.add(id);
-    for (const instance of doc.componentIndex.getInstances({ pageId, nodeId })) enqueue(instance);
+    for (const instance of doc.componentIndex.getInstances({ pageId, nodeId }))
+      enqueue(instance);
     for (const reference of doc.componentRegistry.getSwapReferences(nodeId)) {
       // A set's instanceSwap default reaches every instance of that set.
-      if (doc.componentRegistry.getComponentSet(reference)) visitSet(reference.pageId, reference.nodeId);
+      if (doc.componentRegistry.getComponentSet(reference))
+        visitSet(reference.pageId, reference.nodeId);
       else enqueue(reference);
     }
   };
@@ -344,12 +407,14 @@ export function consumersInTokenThemeScope(
     if (!graph || !root) continue;
     // Climb until an ancestor whose own chain an earlier node already climbed.
     climbed.add(key(pageId, nodeId));
-    let parent = root.parentId === null ? undefined : graph.getNode(root.parentId);
+    let parent =
+      root.parentId === null ? undefined : graph.getNode(root.parentId);
     while (parent) {
       if (parent.components.componentSet) visitSet(pageId, parent.id);
       if (climbed.has(key(pageId, parent.id))) break;
       climbed.add(key(pageId, parent.id));
-      parent = parent.parentId === null ? undefined : graph.getNode(parent.parentId);
+      parent =
+        parent.parentId === null ? undefined : graph.getNode(parent.parentId);
     }
     // Collect the subtree, skipping any part an earlier root already collected.
     const stack = [nodeId];
@@ -362,7 +427,8 @@ export function consumersInTokenThemeScope(
       if (node.components.componentSet) visitSet(pageId, id);
       consumers.push(...doc.valueSourceIndex.getConsumersForNode(pageId, id));
       const children = graph.getChildIds(id);
-      for (let child = children.length - 1; child >= 0; child--) stack.push(children[child]!);
+      for (let child = children.length - 1; child >= 0; child--)
+        stack.push(children[child]!);
     }
   }
   return consumers;
@@ -370,8 +436,12 @@ export function consumersInTokenThemeScope(
 
 function resolutionLens(options: ValueSourcePropagationOptions) {
   return {
-    ...(options.excludePreviewOwner === undefined ? {} : { excludePreviewOwner: options.excludePreviewOwner }),
-    ...(options.previewSelection === undefined ? {} : { previewSelection: options.previewSelection }),
+    ...(options.excludePreviewOwner === undefined
+      ? {}
+      : { excludePreviewOwner: options.excludePreviewOwner }),
+    ...(options.previewSelection === undefined
+      ? {}
+      : { previewSelection: options.previewSelection }),
   };
 }
 
@@ -382,7 +452,9 @@ function resolutionLens(options: ValueSourcePropagationOptions) {
  * live outside history and must be derived again from the exact consumer
  * index through the same canonical Property preparation pipeline.
  */
-export function reconcileAllPropertySourceDiagnostics(doc: ValueSourceWorkspace): void {
+export function reconcileAllPropertySourceDiagnostics(
+  doc: ValueSourceWorkspace,
+): void {
   const store = doc.tokenStore;
   for (const address of doc.valueSourceIndex.getAllConsumers()) {
     const page = doc.getPage(address.pageId);
@@ -444,7 +516,11 @@ export function reconcileAllPropertySourceDiagnostics(doc: ValueSourceWorkspace)
     }
     // A layer the restored state no longer draws cannot take the value.
     if (resolvedNode === undefined) {
-      doc.propertySourceDiagnostics.record(address, source, unwritableDiagnostic(address));
+      doc.propertySourceDiagnostics.record(
+        address,
+        source,
+        unwritableDiagnostic(address),
+      );
       continue;
     }
     // A clean binding stays clean. A diagnosed one is cleared only when its
@@ -453,13 +529,29 @@ export function reconcileAllPropertySourceDiagnostics(doc: ValueSourceWorkspace)
     // wrong now, never the cause the restored state no longer has.
     if (doc.propertySourceDiagnostics.get(address) === undefined) continue;
     const plan = planEditIntents(
-      { pageId: address.pageId, graph: page.sceneGraph, components: doc.componentIndex, reevaluation: true },
+      {
+        pageId: address.pageId,
+        graph: page.sceneGraph,
+        components: doc.componentIndex,
+        reevaluation: true,
+      },
       result.value.intents,
       resolvedNode,
     );
-    if (!plan.ok) doc.propertySourceDiagnostics.record(address, source, unwritableDiagnostic(address));
-    else if (plan.plans.length === 0) doc.propertySourceDiagnostics.resolve(address);
-    else doc.propertySourceDiagnostics.record(address, source, staleValueDiagnostic(address));
+    if (!plan.ok)
+      doc.propertySourceDiagnostics.record(
+        address,
+        source,
+        unwritableDiagnostic(address),
+      );
+    else if (plan.plans.length === 0)
+      doc.propertySourceDiagnostics.resolve(address);
+    else
+      doc.propertySourceDiagnostics.record(
+        address,
+        source,
+        staleValueDiagnostic(address),
+      );
   }
 }
 
@@ -515,7 +607,11 @@ function resolveAndWriteConsumer(
   const compositeTarget =
     propertyTarget?.kind === 'composite' ? propertyTarget : null;
   if (entry.subField !== undefined && compositeTarget !== null) {
-    const compositeKey = compositeSourceKey(address, entry.source, compositeTarget);
+    const compositeKey = compositeSourceKey(
+      address,
+      entry.source,
+      compositeTarget,
+    );
     if (!preparedComposites.has(compositeKey)) {
       preparedComposites.add(compositeKey);
       const result = settleUnlessUnwritable(doc, address, entry, refusals, () =>
@@ -593,7 +689,12 @@ function settleUnlessUnwritable(
   } catch (error) {
     if (!(error instanceof EditIntentRejectedError)) throw error;
     if (refusals !== null) refusals.push({ address, error });
-    else doc.propertySourceDiagnostics.record(address, source, unwritableDiagnostic(address));
+    else
+      doc.propertySourceDiagnostics.record(
+        address,
+        source,
+        unwritableDiagnostic(address),
+      );
     return null;
   }
 }
@@ -612,7 +713,8 @@ function staleValueDiagnostic(address: ConsumerAddress): PropertySourceError {
   return {
     code: 'stale-value',
     propertyTarget: propertyTargetForBindingTarget(address.bindingTarget),
-    message: 'This layer holds an older value than its source; it updates on the next change to the source.',
+    message:
+      'This layer holds an older value than its source; it updates on the next change to the source.',
   };
 }
 
@@ -636,7 +738,8 @@ function updateCompositeDiagnostics(
     ) {
       continue;
     }
-    if (result.ok || result.error.code === 'no-op') doc.propertySourceDiagnostics.resolve(address);
+    if (result.ok || result.error.code === 'no-op')
+      doc.propertySourceDiagnostics.resolve(address);
     else doc.propertySourceDiagnostics.record(address, candidate, result.error);
   }
 }

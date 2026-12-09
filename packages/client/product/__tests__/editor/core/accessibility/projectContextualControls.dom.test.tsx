@@ -124,7 +124,9 @@ describe('projectContextualControls', () => {
       'Arrow — start point',
       'Arrow — end point',
     ]);
-    expect(controls.filter((c) => c.kind === 'rotation-handle')).toHaveLength(2);
+    expect(controls.filter((c) => c.kind === 'rotation-handle')).toHaveLength(
+      2,
+    );
     expect(controls).toHaveLength(4);
   });
 
@@ -144,12 +146,13 @@ describe('projectContextualControls', () => {
 
     const controls = projectContextualControls(makeProvider(graph, [line.id]));
 
-    expect(controls.filter((c) => c.kind === 'rotation-handle')).toHaveLength(2);
+    expect(controls.filter((c) => c.kind === 'rotation-handle')).toHaveLength(
+      2,
+    );
     expect(controls).toHaveLength(4);
-    expect(controls.filter((c) => c.kind === 'segment-endpoint').map((c) => c.name)).toEqual([
-      'Flat line — start point',
-      'Flat line — end point',
-    ]);
+    expect(
+      controls.filter((c) => c.kind === 'segment-endpoint').map((c) => c.name),
+    ).toEqual(['Flat line — start point', 'Flat line — end point']);
   });
 
   it('projects one scope box of handles for a multi-selection, keeping per-node controls', () => {

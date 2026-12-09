@@ -118,9 +118,13 @@ describe('LocalScene — mechanic #2 (reparent)', () => {
 
   it('reparent claims a real id under a REAL committed parent (drag-into-frame preview)', () => {
     const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(frame);
-    const real = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const real = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(real); // rooted, sibling of the frame
     const local = new LocalScene(graph);
 
@@ -132,16 +136,24 @@ describe('LocalScene — mechanic #2 (reparent)', () => {
     // Committed graph is untouched.
     expect(graph.getNode(real.id)!.parentId).toBeNull();
     // Merged child view places the real under the real frame.
-    expect(local.getEffectiveChildEntries(frame.id).map((e) => e.id)).toContain(real.id);
+    expect(local.getEffectiveChildEntries(frame.id).map((e) => e.id)).toContain(
+      real.id,
+    );
     // And it no longer appears at the root.
-    expect(local.getEffectiveChildEntries(null).map((e) => e.id)).not.toContain(real.id);
+    expect(local.getEffectiveChildEntries(null).map((e) => e.id)).not.toContain(
+      real.id,
+    );
   });
 
   it('reparent to null claims a real id at the document ROOT (drag-out-of-frame preview)', () => {
     const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(frame);
-    const child = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const child = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(child, frame.id); // committed under the frame
     const local = new LocalScene(graph);
 
@@ -153,10 +165,13 @@ describe('LocalScene — mechanic #2 (reparent)', () => {
     // Committed graph untouched.
     expect(graph.getNode(child.id)!.parentId).toBe(frame.id);
     // Merged view: child now at root, gone from the frame.
-    expect(local.getEffectiveChildEntries(null).map((e) => e.id)).toContain(child.id);
-    expect(local.getEffectiveChildEntries(frame.id).map((e) => e.id)).not.toContain(child.id);
+    expect(local.getEffectiveChildEntries(null).map((e) => e.id)).toContain(
+      child.id,
+    );
+    expect(
+      local.getEffectiveChildEntries(frame.id).map((e) => e.id),
+    ).not.toContain(child.id);
   });
-
 });
 
 describe('LocalScene — per-owner overlay edits', () => {
@@ -173,7 +188,9 @@ describe('LocalScene — per-owner overlay edits', () => {
     owner.overrideNode(second.id, { appearance: { opacity: 0.5 } });
     expect([...local.overriddenIds()]).toEqual([first.id, second.id]);
     expect(local.getEffectiveNode(first.id)?.components.transform.x).toBe(100);
-    expect(local.getEffectiveNode(second.id)?.components.appearance.opacity).toBe(0.5);
+    expect(
+      local.getEffectiveNode(second.id)?.components.appearance.opacity,
+    ).toBe(0.5);
 
     owner.releaseOverride(first.id);
     expect(local.isOverridden(first.id)).toBe(false);
@@ -200,9 +217,9 @@ describe('LocalScene — per-owner overlay edits', () => {
     expect(local.isHidden(first.id)).toBe(true);
     expect(local.size().hidden).toBe(1);
     expect(local.getEffectiveNode(first.id)).toBeUndefined();
-    expect(local.getEffectiveChildEntries(parent.id).map((entry) => entry.id)).toEqual([
-      second.id,
-    ]);
+    expect(
+      local.getEffectiveChildEntries(parent.id).map((entry) => entry.id),
+    ).toEqual([second.id]);
     owner.setHidden(second.id, true);
     expect([...local.hiddenIds()]).toEqual([first.id, second.id]);
 
@@ -274,11 +291,15 @@ describe('LocalScene — queries (effective view)', () => {
     const local = new LocalScene(graph);
     const owner = local.forOwner('child-list-test');
     owner.overrideNode(first.id, { transform: { x: 70 } });
-    expect(local.getEffectiveChildIds(parent.id)).toBe(graph.getChildIds(parent.id));
+    expect(local.getEffectiveChildIds(parent.id)).toBe(
+      graph.getChildIds(parent.id),
+    );
     owner.setHidden(first.id, true);
     expect(local.getEffectiveChildIds(parent.id)).toEqual([second.id]);
     owner.clear();
-    expect(local.getEffectiveChildIds(parent.id)).toBe(graph.getChildIds(parent.id));
+    expect(local.getEffectiveChildIds(parent.id)).toBe(
+      graph.getChildIds(parent.id),
+    );
   });
 });
 
@@ -288,8 +309,12 @@ describe('LocalScene — lifecycle', () => {
     const local = new LocalScene(graph);
     const ownerA = local.forOwner('a');
     const ownerB = local.forOwner('b');
-    const ghostA = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
-    const ghostB = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const ghostA = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    const ghostB = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     ownerA.addGhost(ghostA, null);
     ownerB.addGhost(ghostB, null);
 
@@ -298,17 +323,26 @@ describe('LocalScene — lifecycle', () => {
     expect(local.isEmpty()).toBe(true);
     expect(local.getNode(ghostA.id)).toBeUndefined();
     expect(local.getNode(ghostB.id)).toBeUndefined();
-    expect(() => ownerA.addGhost(createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } }), null)).toThrow(
-      /released/i,
-    );
+    expect(() =>
+      ownerA.addGhost(
+        createNode('rect', {
+          transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+        }),
+        null,
+      ),
+    ).toThrow(/released/i);
   });
 
   it('clear() empties all 5 internal collections', () => {
     const graph = createStandaloneSceneGraph();
-    const real = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const real = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(real);
     const local = new LocalScene(graph);
-    const ghost = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const ghost = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     local.forOwner('test').addGhost(ghost, null);
     local.forOwner('test').reparent(real.id, ghost.id);
     local.forOwner('test').overrideNode(real.id, {
@@ -329,15 +363,21 @@ describe('LocalScene — lifecycle', () => {
 describe('LocalScene — orthogonality (cross-mechanic combinations)', () => {
   it('hidden trumps reparent — hidden id is invisible even if reparented', () => {
     const graph = createStandaloneSceneGraph();
-    const real = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const real = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(real);
     const local = new LocalScene(graph);
-    const ghost = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const ghost = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     local.forOwner('test').addGhost(ghost, null);
     local.forOwner('test').reparent(real.id, ghost.id);
     local.forOwner('test').setHidden(real.id, true);
     expect(local.getEffectiveNode(real.id)).toBeUndefined();
-    expect(local.getEffectiveChildEntries(ghost.id).map((e) => e.id)).toEqual([]);
+    expect(local.getEffectiveChildEntries(ghost.id).map((e) => e.id)).toEqual(
+      [],
+    );
   });
 
   it('override stacks on reparented real (both apply)', () => {
@@ -347,7 +387,9 @@ describe('LocalScene — orthogonality (cross-mechanic combinations)', () => {
     });
     graph.addNode(real);
     const local = new LocalScene(graph);
-    const ghost = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const ghost = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     local.forOwner('test').addGhost(ghost, null);
     local.forOwner('test').reparent(real.id, ghost.id);
     local.forOwner('test').overrideNode(real.id, {
@@ -360,44 +402,70 @@ describe('LocalScene — orthogonality (cross-mechanic combinations)', () => {
 
   it('releaseOverride removes only the matching owner layer and restores the previous same-node preview', () => {
     const graph = createStandaloneSceneGraph();
-    const real = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 }, appearance: { opacity: 1 } });
+    const real = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      appearance: { opacity: 1 },
+    });
     graph.addNode(real);
     const local = new LocalScene(graph);
     const firstOwner = Symbol('first-preview');
     const secondOwner = Symbol('second-preview');
 
-    local.forOwner(firstOwner).overrideNode(real.id, { appearance: { opacity: 0.3 } });
-    local.forOwner(secondOwner).overrideNode(real.id, { appearance: { opacity: 0.6 } });
-    expect(local.getEffectiveNode(real.id)!.components.appearance.opacity).toBe(0.6);
+    local
+      .forOwner(firstOwner)
+      .overrideNode(real.id, { appearance: { opacity: 0.3 } });
+    local
+      .forOwner(secondOwner)
+      .overrideNode(real.id, { appearance: { opacity: 0.6 } });
+    expect(local.getEffectiveNode(real.id)!.components.appearance.opacity).toBe(
+      0.6,
+    );
 
     local.forOwner(secondOwner).releaseOverride(real.id);
 
     expect(local.isOverridden(real.id)).toBe(true);
-    expect(local.getEffectiveNode(real.id)!.components.appearance.opacity).toBe(0.3);
+    expect(local.getEffectiveNode(real.id)!.components.appearance.opacity).toBe(
+      0.3,
+    );
   });
 
   it('one owner can release its layer without deleting another same-node preview', () => {
     const graph = createStandaloneSceneGraph();
-    const real = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 }, appearance: { opacity: 1 } });
+    const real = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      appearance: { opacity: 1 },
+    });
     graph.addNode(real);
     const local = new LocalScene(graph);
     const gestureOwner = Symbol('gesture');
 
-    local.forOwner(gestureOwner).overrideNode(real.id, { appearance: { opacity: 0.4 } });
-    local.forOwner('test').overrideNode(real.id, { cornerRadius: { cornerRadius: uniformValue(12) } });
+    local
+      .forOwner(gestureOwner)
+      .overrideNode(real.id, { appearance: { opacity: 0.4 } });
+    local.forOwner('test').overrideNode(real.id, {
+      cornerRadius: { cornerRadius: uniformValue(12) },
+    });
     local.forOwner('test').releaseOverride(real.id);
 
     expect(local.isOverridden(real.id)).toBe(true);
-    expect(local.getEffectiveNode(real.id)!.components.appearance.opacity).toBe(0.4);
-    expect(local.getEffectiveNode(real.id)!.components.cornerRadius?.cornerRadius).toEqual(uniformValue(0));
+    expect(local.getEffectiveNode(real.id)!.components.appearance.opacity).toBe(
+      0.4,
+    );
+    expect(
+      local.getEffectiveNode(real.id)!.components.cornerRadius?.cornerRadius,
+    ).toEqual(uniformValue(0));
   });
 
   it('removeNode on a real id releases all overlay state keyed on it', () => {
     const graph = createStandaloneSceneGraph();
-    const real = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const real = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(real);
     const local = new LocalScene(graph);
-    const ghost = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const ghost = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     local.forOwner('test').addGhost(ghost, null);
     local.forOwner('test').reparent(real.id, ghost.id);
     local.forOwner('test').overrideNode(real.id, {
@@ -428,16 +496,16 @@ describe('LocalScene — rebind (page switch)', () => {
     sceneB.addNode(newNode);
 
     const local = new LocalScene(sceneA);
-    expect(local.getEffectiveChildEntries(null).map((entry) => entry.id)).toEqual([
-      oldNode.id,
-    ]);
+    expect(
+      local.getEffectiveChildEntries(null).map((entry) => entry.id),
+    ).toEqual([oldNode.id]);
     const previousOwner = local.forOwner('previous-scene');
     const ghost = createTestNode('frame');
     previousOwner.addGhost(ghost, null);
     previousOwner.setHidden(oldNode.id, true);
-    expect(local.getEffectiveChildEntries(null).map((entry) => entry.id)).toEqual([
-      ghost.id,
-    ]);
+    expect(
+      local.getEffectiveChildEntries(null).map((entry) => entry.id),
+    ).toEqual([ghost.id]);
     const published = vi.fn(() =>
       local.getEffectiveChildEntries(null).map((entry) => entry.id),
     );
@@ -467,7 +535,6 @@ describe('LocalScene — rebind (page switch)', () => {
     local.rebind(sceneB);
     expect(fires).toHaveBeenCalledOnce();
   });
-
 });
 
 describe('LocalScene — subscription lifecycle during notification', () => {
@@ -513,7 +580,6 @@ describe('LocalScene — subscription lifecycle during notification', () => {
   );
 });
 
-
 it('distinguishes authored previews from settled derived layout when checking emptiness', () => {
   const graph = createStandaloneSceneGraph();
   const node = createNode('frame');
@@ -522,10 +588,14 @@ it('distinguishes authored previews from settled derived layout when checking em
   const layout = local.forOwner('layout', { role: 'derived-background' });
   const drag = local.forOwner('drag');
   try {
-    layout.overrideNode(node.id, { transform: { ...node.components.transform, width: 200 } });
+    layout.overrideNode(node.id, {
+      transform: { ...node.components.transform, width: 200 },
+    });
     expect(local.isEmpty()).toBe(false);
     expect(local.isEmpty(undefined, { normalOnly: true })).toBe(true);
-    drag.overrideNode(node.id, { transform: { ...node.components.transform, x: 20 } });
+    drag.overrideNode(node.id, {
+      transform: { ...node.components.transform, x: 20 },
+    });
     expect(local.isEmpty(undefined, { normalOnly: true })).toBe(false);
     expect(local.isEmpty('drag', { normalOnly: true })).toBe(true);
   } finally {
@@ -544,7 +614,10 @@ it('reads only the requested preview parent and preserves tied sibling order acr
   owner.addGhost(second, null);
   let unrelatedReads = 0;
   const unrelated = Object.defineProperty(createTestNode('rect'), 'parentId', {
-    get() { unrelatedReads++; return first.id; },
+    get() {
+      unrelatedReads++;
+      return first.id;
+    },
   });
   owner.addGhost(unrelated, first.id);
   const earlier = createTestNode('rect');
@@ -553,9 +626,9 @@ it('reads only the requested preview parent and preserves tied sibling order acr
   owner.addGhost(later, second.id);
   owner.reparent(earlier.id, second.id);
   unrelatedReads = 0;
-  expect(local.getEffectiveChildEntries(second.id).map(({ id }) => id)).toEqual([
-    earlier.id, later.id,
-  ]);
+  expect(local.getEffectiveChildEntries(second.id).map(({ id }) => id)).toEqual(
+    [earlier.id, later.id],
+  );
   expect(unrelatedReads).toBe(0);
 });
 

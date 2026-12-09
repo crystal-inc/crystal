@@ -32,7 +32,9 @@ function addressedValue(fills: readonly Fill[], target: FillTarget): unknown {
   if (!fill) return undefined;
   if (target.field === 'opacity') return fill.opacity;
   if (target.stopId === undefined) return fill.paint;
-  return fill.paint.type === 'solid' || fill.paint.type === 'image' || fill.paint.type === 'program'
+  return fill.paint.type === 'solid' ||
+    fill.paint.type === 'image' ||
+    fill.paint.type === 'program'
     ? undefined
     : fill.paint.stops.find((stop) => stop.id === target.stopId)?.color;
 }
@@ -499,7 +501,9 @@ export function readTextFillSource(
             return fill ? [fill] : [];
           })
           .map((fill) =>
-            fill.paint.type === 'solid' || fill.paint.type === 'image' || fill.paint.type === 'program'
+            fill.paint.type === 'solid' ||
+            fill.paint.type === 'image' ||
+            fill.paint.type === 'program'
               ? -1
               : fill.paint.stops.findIndex((stop) => stop.id === target.stopId),
           )
@@ -511,7 +515,9 @@ export function readTextFillSource(
     if (fill === undefined) return undefined;
     const stopId =
       target.stopId !== undefined &&
-      fill.paint.type !== 'solid' && fill.paint.type !== 'image' && fill.paint.type !== 'program'
+      fill.paint.type !== 'solid' &&
+      fill.paint.type !== 'image' &&
+      fill.paint.type !== 'program'
         ? (fill.paint.stops.find((stop) => stop.id === target.stopId)?.id ??
           fill.paint.stops[stopIndex]?.id)
         : target.stopId;
@@ -614,7 +620,7 @@ export function remapTextFillScopeSources(
           if (
             oldFill.paint.type === 'solid' ||
             oldFill.paint.type === 'image' ||
-              oldFill.paint.type === 'program' ||
+            oldFill.paint.type === 'program' ||
             nextFill.paint.type === 'solid' ||
             nextFill.paint.type === 'image' ||
             nextFill.paint.type === 'program'
@@ -704,7 +710,9 @@ export function textFillScopeSourceClears(
     const stopId =
       target.stopId === undefined
         ? undefined
-        : fill.paint.type === 'solid' || fill.paint.type === 'image' || fill.paint.type === 'program'
+        : fill.paint.type === 'solid' ||
+            fill.paint.type === 'image' ||
+            fill.paint.type === 'program'
           ? undefined
           : (fill.paint.stops.find((stop) => stop.id === target.stopId)?.id ??
             fill.paint.stops[stopIndex]?.id);

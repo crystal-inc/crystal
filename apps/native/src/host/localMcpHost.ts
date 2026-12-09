@@ -51,7 +51,9 @@ export function createNativeMcpClientSetup(
 ): McpClientSetupHost {
   return {
     async state() {
-      return mcpSetupStateSchema.parse(await invoke('local_mcp_setup_state', {}));
+      return mcpSetupStateSchema.parse(
+        await invoke('local_mcp_setup_state', {}),
+      );
     },
     async inspect() {
       await resolveRelayOrigin();

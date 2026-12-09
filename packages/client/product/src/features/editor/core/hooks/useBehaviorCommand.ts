@@ -14,7 +14,9 @@ export function useBehaviorCommand(
 ): {
   readonly failure: string | null;
   run(
-    operation: (context?: WorkspaceSceneContext) => Promise<OperationResult<unknown>>,
+    operation: (
+      context?: WorkspaceSceneContext,
+    ) => Promise<OperationResult<unknown>>,
   ): Promise<boolean>;
   dismiss(): void;
 } {

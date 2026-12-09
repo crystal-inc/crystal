@@ -9,7 +9,9 @@ function filterNode(svg: string) {
 
 describe('parseFilter', () => {
   it('feGaussianBlur → blur effect', () => {
-    const node = filterNode(`<svg><defs><filter id="f"><feGaussianBlur stdDeviation="3"/></filter></defs></svg>`);
+    const node = filterNode(
+      `<svg><defs><filter id="f"><feGaussianBlur stdDeviation="3"/></filter></defs></svg>`,
+    );
     const report = createSkipReport();
     const effects = parseFilter(node, report);
     expect(effects).toHaveLength(1);
@@ -18,7 +20,9 @@ describe('parseFilter', () => {
   });
 
   it('feDropShadow → dropShadow effect', () => {
-    const node = filterNode(`<svg><defs><filter id="f"><feDropShadow dx="2" dy="3" stdDeviation="4" flood-color="black"/></filter></defs></svg>`);
+    const node = filterNode(
+      `<svg><defs><filter id="f"><feDropShadow dx="2" dy="3" stdDeviation="4" flood-color="black"/></filter></defs></svg>`,
+    );
     const report = createSkipReport();
     const effects = parseFilter(node, report);
     expect(effects).toHaveLength(1);
@@ -28,7 +32,9 @@ describe('parseFilter', () => {
   });
 
   it('unknown filter primitive is reported and skipped', () => {
-    const node = filterNode(`<svg><defs><filter id="f"><feColorMatrix values="..."/></filter></defs></svg>`);
+    const node = filterNode(
+      `<svg><defs><filter id="f"><feColorMatrix values="..."/></filter></defs></svg>`,
+    );
     const report = createSkipReport();
     const effects = parseFilter(node, report);
     expect(effects).toHaveLength(0);

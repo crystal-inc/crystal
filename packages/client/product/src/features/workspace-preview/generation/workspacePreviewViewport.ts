@@ -1,5 +1,8 @@
 import { fitBoundsToViewport, type ViewportState } from '@repo/engine/geometry';
-import { getVisibleContentBounds, type SceneGraphLike } from '@repo/engine/scene';
+import {
+  getVisibleContentBounds,
+  type SceneGraphLike,
+} from '@repo/engine/scene';
 
 export interface WorkspacePreviewFraming {
   width: number;

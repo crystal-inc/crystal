@@ -123,9 +123,9 @@ describe('useStroke', () => {
     expect(own).toHaveLength(2);
     expect(own?.[0]?.weight.kind).toBe('per-side');
     expect(own?.[1]).toMatchObject(inherited[1]);
-    expect(graph.getNode(variant.id)?.components.strokes?.strokes).toMatchObject(
-      inherited,
-    );
+    expect(
+      graph.getNode(variant.id)?.components.strokes?.strokes,
+    ).toMatchObject(inherited);
   });
 
   it('addStroke fans out across multi-selection ids', async () => {
@@ -321,8 +321,6 @@ describe('useStroke — mixed (whole-section)', () => {
       page.sceneGraph.getNode('b')?.components.strokes?.strokes ?? [],
     ).toHaveLength(0);
   });
-
-
 });
 
 // ---------------------------------------------------------------------------
@@ -438,6 +436,4 @@ describe('useStroke — scrub (gesture preview batches on release)', () => {
     expect(widthOf(doc, 'a')).toBe(1);
     expect(widthOf(doc, 'b')).toBe(1);
   });
-
-
 });

@@ -46,13 +46,15 @@ function settleSetSourceScope(
     settleComponentSourceWrites(
       doc,
       mutation,
-      [{
-        pageId: page.id,
-        nodeId: setId,
-        component: 'componentPropertyDefs',
-        before,
-        after: graph.getNode(setId)?.components,
-      }],
+      [
+        {
+          pageId: page.id,
+          nodeId: setId,
+          component: 'componentPropertyDefs',
+          before,
+          after: graph.getNode(setId)?.components,
+        },
+      ],
       TOKEN_GEOMETRY_PROPAGATION,
     );
 }
@@ -199,9 +201,12 @@ export async function editComponentProperty(
     doc,
     'Edit component property',
     async (mutation) => {
-      const before = (context?.graph ?? requireGraph()).getNode(input.setId)?.components;
+      const before = (context?.graph ?? requireGraph()).getNode(
+        input.setId,
+      )?.components;
       const result = await _editComponentProperty(input, context);
-      if (result.ok) settleSetSourceScope(doc, mutation, input.setId, before, context);
+      if (result.ok)
+        settleSetSourceScope(doc, mutation, input.setId, before, context);
       return result;
     },
     context,
@@ -319,9 +324,12 @@ export async function deleteComponentProperty(
     doc,
     'Delete component property',
     async (mutation) => {
-      const before = (context?.graph ?? requireGraph()).getNode(input.setId)?.components;
+      const before = (context?.graph ?? requireGraph()).getNode(
+        input.setId,
+      )?.components;
       const result = await _deleteComponentProperty(input, context);
-      if (result.ok) settleSetSourceScope(doc, mutation, input.setId, before, context);
+      if (result.ok)
+        settleSetSourceScope(doc, mutation, input.setId, before, context);
       return result;
     },
     context,

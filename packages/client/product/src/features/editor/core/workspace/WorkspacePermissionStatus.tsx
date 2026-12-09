@@ -33,13 +33,12 @@ export function WorkspacePermissionStatus({
     (syncError !== null ||
       retrying ||
       (accessRevoked && status.status === 'unsynced'));
-  const permissionMessage =
-    accessRevoked
-      ? null
-      : permissionError ??
-        (snapshot.status === 'view' && !accessPending
-          ? 'View only. You can select, inspect and navigate this file.'
-          : null);
+  const permissionMessage = accessRevoked
+    ? null
+    : (permissionError ??
+      (snapshot.status === 'view' && !accessPending
+        ? 'View only. You can select, inspect and navigate this file.'
+        : null));
   if (!syncError && !showRetry && !permissionMessage) return null;
   const message = [syncError, permissionMessage]
     .filter((part): part is string => part !== null)

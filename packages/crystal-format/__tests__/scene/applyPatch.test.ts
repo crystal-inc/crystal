@@ -2,8 +2,17 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { diff } from '../../src/diff/diff';
-import { childrenOf, documentEquals, emptyDocument, withNode } from '../../src/model/document';
-import type { CrystalAttrValue, CrystalDocument, CrystalNode } from '../../src/model/types';
+import {
+  childrenOf,
+  documentEquals,
+  emptyDocument,
+  withNode,
+} from '../../src/model/document';
+import type {
+  CrystalAttrValue,
+  CrystalDocument,
+  CrystalNode,
+} from '../../src/model/types';
 import { applyPatch } from '../../src/scene/applyPatch';
 import { fromWorkspace } from '../../src/scene/fromWorkspace';
 import { parse } from '../../src/text/parse';
@@ -16,10 +25,17 @@ afterEach(async () => {
 describe('agent authority over the whole document', () => {
   it('lets an agent edit any existing subtree', async () => {
     const { page, model } = await open('ap-whole-1');
-    await applyPatch(doc, diff(model, withNode(model, node('theirs', page, null, 'frame'))), { label: 'user' });
+    await applyPatch(
+      doc,
+      diff(model, withNode(model, node('theirs', page, null, 'frame'))),
+      { label: 'user' },
+    );
     const base = fromWorkspace(doc);
     const target = withNode(base, node('child', page, 'theirs'));
-    const result = await applyPatch(doc, diff(base, target), { label: 'Agent', authority: { kind: 'agent' } });
+    const result = await applyPatch(doc, diff(base, target), {
+      label: 'Agent',
+      authority: { kind: 'agent' },
+    });
     expect(result.rejected).toEqual([]);
     expect(fromWorkspace(doc).nodes.get('child')?.parentId).toBe('theirs');
   });
@@ -28,17 +44,28 @@ describe('agent authority over the whole document', () => {
     const { page, model } = await open('ap-whole-2');
     const result = await applyPatch(
       doc,
-      [{ op: 'page', action: 'remove', id: page }, { op: 'add', node: node('kept', page, null), index: 0 }],
+      [
+        { op: 'page', action: 'remove', id: page },
+        { op: 'add', node: node('kept', page, null), index: 0 },
+      ],
       { label: 'Agent', authority: { kind: 'agent' } },
     );
-    expect(result.rejected.map((r) => [r.id, r.reason])).toEqual([[page, 'not-allowed']]);
+    expect(result.rejected.map((r) => [r.id, r.reason])).toEqual([
+      [page, 'not-allowed'],
+    ]);
     expect(result.applied).toBe(1);
     expect(doc.getPage(page)).toBeDefined();
     void model;
   });
 });
 
-const node = (id: string, pageId: string, parentId: string | null, type: CrystalNode['type'] = 'rect', extra: Record<string, unknown> = {}): CrystalNode => ({
+const node = (
+  id: string,
+  pageId: string,
+  parentId: string | null,
+  type: CrystalNode['type'] = 'rect',
+  extra: Record<string, unknown> = {},
+): CrystalNode => ({
   id,
   type,
   pageId,
@@ -47,7 +74,9 @@ const node = (id: string, pageId: string, parentId: string | null, type: Crystal
   text: null,
 });
 
-async function open(id: string): Promise<{ page: string; model: CrystalDocument }> {
+async function open(
+  id: string,
+): Promise<{ page: string; model: CrystalDocument }> {
   doc = await WorkspaceTesting.open({ workspaceId: id });
   const page = doc.getPages()[0]!.id;
   return { page, model: fromWorkspace(doc) };
@@ -62,19 +91,46 @@ describe('applyPatch', () => {
         { id: 'home', name: 'Home' },
         { id: 'two', name: 'Two' },
       ],
-      tokenSets: [{ id: 'core', name: 'Core', status: 'enabled', tokens: [{ path: 'color.brand', type: 'color', value: { type: 'color', source: '#5b6cff' } }] }],
+      tokenSets: [
+        {
+          id: 'core',
+          name: 'Core',
+          status: 'enabled',
+          tokens: [
+            {
+              path: 'color.brand',
+              type: 'color',
+              value: { type: 'color', source: '#5b6cff' },
+            },
+          ],
+        },
+      ],
     };
-    target = withNode(target, node('f1', 'home', null, 'frame', { fill: '#0b1020' }));
-    target = withNode(target, node('a', 'home', 'f1', 'rect', { fill: '#00ff00' }));
-    target = withNode(target, node('t', 'two', null, 'text', { fill: '#000000' }));
+    target = withNode(
+      target,
+      node('f1', 'home', null, 'frame', { fill: '#0b1020' }),
+    );
+    target = withNode(
+      target,
+      node('a', 'home', 'f1', 'rect', { fill: '#00ff00' }),
+    );
+    target = withNode(
+      target,
+      node('t', 'two', null, 'text', { fill: '#000000' }),
+    );
     target = {
       ...target,
       nodes: new Map(target.nodes).set('t', {
         ...target.nodes.get('t')!,
-        text: parse('<Text id="t" x={0} y={0} w={1} h={1}>Hi <b>there</b></Text>', { mode: 'lenient', fragment: { pageId: 'two', parentId: null } }).doc.nodes.get('t')!.text,
+        text: parse(
+          '<Text id="t" x={0} y={0} w={1} h={1}>Hi <b>there</b></Text>',
+          { mode: 'lenient', fragment: { pageId: 'two', parentId: null } },
+        ).doc.nodes.get('t')!.text,
       }),
     };
-    const result = await applyPatch(doc, diff(model, target), { label: 'Import' });
+    const result = await applyPatch(doc, diff(model, target), {
+      label: 'Import',
+    });
     expect(result.rejected).toEqual([]);
     expect(documentEquals(fromWorkspace(doc), target)).toBe(true);
     expect(doc.undo.peekUndoLabel()).toBe('Import');
@@ -98,7 +154,10 @@ describe('applyPatch', () => {
 
   it('clamps out-of-range indices and moves a subtree across pages', async () => {
     const { page, model } = await open('ap-4');
-    let target: CrystalDocument = { ...model, pages: [...model.pages, { id: 'two', name: 'Two' }] };
+    let target: CrystalDocument = {
+      ...model,
+      pages: [...model.pages, { id: 'two', name: 'Two' }],
+    };
     target = withNode(target, node('f', page, null, 'frame'));
     target = withNode(target, node('c', page, 'f'));
     await applyPatch(doc, diff(model, target), { label: 'seed' });
@@ -115,17 +174,27 @@ describe('applyPatch', () => {
     const after = fromWorkspace(doc);
     expect(childrenOf(after, `page:${page}`)).toEqual([]);
     expect(childrenOf(after, 'page:two')).toEqual(['f']);
-    expect(after.nodes.get('c')).toMatchObject({ pageId: 'two', parentId: 'f' });
+    expect(after.nodes.get('c')).toMatchObject({
+      pageId: 'two',
+      parentId: 'f',
+    });
     expect(base.nodes.get('c')?.attrs).toEqual(after.nodes.get('c')?.attrs);
   });
 
   it('writes only the components whose attributes changed', async () => {
     const { page, model } = await open('ap-5');
-    const seeded = withNode(model, node('r', page, null, 'rect', { fill: '#ff0000' }));
+    const seeded = withNode(
+      model,
+      node('r', page, null, 'rect', { fill: '#ff0000' }),
+    );
     await applyPatch(doc, diff(model, seeded), { label: 'seed' });
     const graph = doc.getPages()[0]!.sceneGraph;
     const before = graph.getNode('r')!;
-    await applyPatch(doc, [{ op: 'set', id: 'r', attrs: { x: 5 }, unset: [] }], { label: 'nudge' });
+    await applyPatch(
+      doc,
+      [{ op: 'set', id: 'r', attrs: { x: 5 }, unset: [] }],
+      { label: 'nudge' },
+    );
     const after = graph.getNode('r')!;
     expect(after.components.transform.x).toBe(5);
     expect(after.components.fills).toBe(before.components.fills); // untouched slot keeps its reference (structural sharing)
@@ -169,19 +238,42 @@ describe('applyPatch', () => {
 
   it('rejects a page removal by an agent, and reports an unknown page rename', async () => {
     const { page } = await open('ap-8');
-    const result = await applyPatch(doc, [{ op: 'page', action: 'remove', id: page }], { label: 'agent removes page', authority: { kind: 'agent' } });
-    expect(result.rejected.map((r) => [r.id, r.reason])).toEqual([[page, 'not-allowed']]);
+    const result = await applyPatch(
+      doc,
+      [{ op: 'page', action: 'remove', id: page }],
+      { label: 'agent removes page', authority: { kind: 'agent' } },
+    );
+    expect(result.rejected.map((r) => [r.id, r.reason])).toEqual([
+      [page, 'not-allowed'],
+    ]);
     expect(doc.getPage(page)).toBeDefined();
 
-    const result2 = await applyPatch(doc, [{ op: 'page', action: 'rename', id: 'nope', name: 'X' }], { label: 'rename missing' });
-    expect(result2.rejected.map((r) => [r.id, r.reason])).toEqual([['nope', 'missing-page']]);
+    const result2 = await applyPatch(
+      doc,
+      [{ op: 'page', action: 'rename', id: 'nope', name: 'X' }],
+      { label: 'rename missing' },
+    );
+    expect(result2.rejected.map((r) => [r.id, r.reason])).toEqual([
+      ['nope', 'missing-page'],
+    ]);
   });
 
   it('reports an engine error adding a token set whose name conflicts with an existing one', async () => {
     const { model } = await open('ap-9');
     void model;
     doc.tokenStore.addSet({ id: 'core', name: 'Core', tokens: {} });
-    const result = await applyPatch(doc, [{ op: 'tokenSet', action: 'add', set: { id: 'other', name: 'Core', status: 'enabled', tokens: [] }, index: 0 }], { label: 'dup name' });
+    const result = await applyPatch(
+      doc,
+      [
+        {
+          op: 'tokenSet',
+          action: 'add',
+          set: { id: 'other', name: 'Core', status: 'enabled', tokens: [] },
+          index: 0,
+        },
+      ],
+      { label: 'dup name' },
+    );
     expect(result.rejected).toHaveLength(1);
     expect(result.rejected[0]!.reason).toBe('engine-error');
   });
@@ -191,18 +283,29 @@ describe('applyPatch', () => {
     void model;
     doc.tokenStore.addSet({ id: 'a', name: 'A', tokens: {} });
     doc.tokenStore.addSet({ id: 'b', name: 'B', tokens: {} });
-    const result = await applyPatch(doc, [{ op: 'tokenSet', action: 'reorder', order: ['b', 'a'] }], { label: 'reorder' });
+    const result = await applyPatch(
+      doc,
+      [{ op: 'tokenSet', action: 'reorder', order: ['b', 'a'] }],
+      { label: 'reorder' },
+    );
     expect(result.rejected).toEqual([]);
     expect(doc.tokenStore.getSetOrder()).toEqual(['b', 'a']);
 
-    const bad = await applyPatch(doc, [{ op: 'tokenSet', action: 'reorder', order: ['b'] }], { label: 'bad reorder' });
+    const bad = await applyPatch(
+      doc,
+      [{ op: 'tokenSet', action: 'reorder', order: ['b'] }],
+      { label: 'bad reorder' },
+    );
     expect(bad.rejected).toHaveLength(1);
     expect(bad.rejected[0]!.reason).toBe('engine-error');
   });
 
   it('reports a failed cross-page transfer without changing either page', async () => {
     const { page, model } = await open('ap-11');
-    let target: CrystalDocument = { ...model, pages: [...model.pages, { id: 'two', name: 'Two' }] };
+    let target: CrystalDocument = {
+      ...model,
+      pages: [...model.pages, { id: 'two', name: 'Two' }],
+    };
     target = withNode(target, node('f', page, null, 'frame'));
     target = withNode(target, node('a', page, 'f'));
     target = withNode(target, node('b', page, 'f'));
@@ -210,12 +313,20 @@ describe('applyPatch', () => {
     const before = fromWorkspace(doc);
 
     const targetGraph = doc.getPage('two')!.sceneGraph;
-    const spy = vi.spyOn(targetGraph, 'transferSubtreeFrom').mockImplementation(() => {
-      throw new Error('boom');
-    });
+    const spy = vi
+      .spyOn(targetGraph, 'transferSubtreeFrom')
+      .mockImplementation(() => {
+        throw new Error('boom');
+      });
     try {
-      const result = await applyPatch(doc, [{ op: 'move', id: 'f', pageId: 'two', parentId: null, index: 0 }], { label: 'move' });
-      expect(result.rejected.map((r) => [r.id, r.reason])).toEqual([['f', 'engine-error']]);
+      const result = await applyPatch(
+        doc,
+        [{ op: 'move', id: 'f', pageId: 'two', parentId: null, index: 0 }],
+        { label: 'move' },
+      );
+      expect(result.rejected.map((r) => [r.id, r.reason])).toEqual([
+        ['f', 'engine-error'],
+      ]);
     } finally {
       spy.mockRestore();
     }
@@ -236,7 +347,9 @@ describe('applyPatch', () => {
       ],
       { label: 'mixed' },
     );
-    expect(result.rejected.map((r) => [r.id, r.reason])).toEqual([['user', 'invalid-attrs']]);
+    expect(result.rejected.map((r) => [r.id, r.reason])).toEqual([
+      ['user', 'invalid-attrs'],
+    ]);
     const after = fromWorkspace(doc);
     expect(childrenOf(after, 'node:user')).toEqual(['child']);
   });
@@ -247,8 +360,18 @@ describe('applyPatch', () => {
     await applyPatch(
       doc,
       [
-        { op: 'tokenSet', action: 'add', set: { id: 'a', name: 'A', status: 'enabled', tokens: [] }, index: 0 },
-        { op: 'tokenSet', action: 'add', set: { id: 'b', name: 'B', status: 'enabled', tokens: [] }, index: 1 },
+        {
+          op: 'tokenSet',
+          action: 'add',
+          set: { id: 'a', name: 'A', status: 'enabled', tokens: [] },
+          index: 0,
+        },
+        {
+          op: 'tokenSet',
+          action: 'add',
+          set: { id: 'b', name: 'B', status: 'enabled', tokens: [] },
+          index: 1,
+        },
       ],
       { label: 'seed' },
     );
@@ -278,30 +401,57 @@ describe('applyPatch', () => {
           id: 'g',
           name: 'G',
           activeThemeId: 'light',
-          themes: [{ id: 'light', name: 'Light', sets: { core: 'enabled', brand: 'disabled' } }],
+          themes: [
+            {
+              id: 'light',
+              name: 'Light',
+              sets: { core: 'enabled', brand: 'disabled' },
+            },
+          ],
         },
       ],
     };
     await applyPatch(doc, diff(model, seeded), { label: 'seed' });
     const base = fromWorkspace(doc);
-    const target: CrystalDocument = { ...base, tokenSets: base.tokenSets.map((s) => (s.id === 'core' ? { ...s, status: 'reference-only' } : s)) };
-    const result = await applyPatch(doc, diff(base, target), { label: 'status' });
+    const target: CrystalDocument = {
+      ...base,
+      tokenSets: base.tokenSets.map((s) =>
+        s.id === 'core' ? { ...s, status: 'reference-only' } : s,
+      ),
+    };
+    const result = await applyPatch(doc, diff(base, target), {
+      label: 'status',
+    });
     expect(result.rejected).toEqual([]);
     expect(documentEquals(fromWorkspace(doc), target)).toBe(true);
   });
 
   it('clamps a negative index to zero for add and for a cross-page move', async () => {
     const { page, model } = await open('ap-15');
-    let target: CrystalDocument = { ...model, pages: [...model.pages, { id: 'two', name: 'Two' }] };
+    let target: CrystalDocument = {
+      ...model,
+      pages: [...model.pages, { id: 'two', name: 'Two' }],
+    };
     target = withNode(target, node('x', page, null));
     target = withNode(target, node('y', 'two', null));
     await applyPatch(doc, diff(model, target), { label: 'seed' });
 
-    const addResult = await applyPatch(doc, [{ op: 'add', node: node('neg', page, null), index: -5 }], { label: 'neg-add' });
+    const addResult = await applyPatch(
+      doc,
+      [{ op: 'add', node: node('neg', page, null), index: -5 }],
+      { label: 'neg-add' },
+    );
     expect(addResult.rejected).toEqual([]);
-    expect(childrenOf(fromWorkspace(doc), `page:${page}`)).toEqual(['neg', 'x']);
+    expect(childrenOf(fromWorkspace(doc), `page:${page}`)).toEqual([
+      'neg',
+      'x',
+    ]);
 
-    const moveResult = await applyPatch(doc, [{ op: 'move', id: 'x', pageId: 'two', parentId: null, index: -9 }], { label: 'neg-move' });
+    const moveResult = await applyPatch(
+      doc,
+      [{ op: 'move', id: 'x', pageId: 'two', parentId: null, index: -9 }],
+      { label: 'neg-move' },
+    );
     expect(moveResult.rejected).toEqual([]);
     expect(childrenOf(fromWorkspace(doc), 'page:two')).toEqual(['x', 'y']);
   });
@@ -330,12 +480,26 @@ describe('applyPatch', () => {
     await applyPatch(
       doc,
       [
-        { op: 'tokenSet', action: 'add', set: { id: 'a', name: 'A', status: 'enabled', tokens: [] }, index: 0 },
-        { op: 'tokenSet', action: 'add', set: { id: 'c', name: 'C', status: 'enabled', tokens: [] }, index: 1 },
+        {
+          op: 'tokenSet',
+          action: 'add',
+          set: { id: 'a', name: 'A', status: 'enabled', tokens: [] },
+          index: 0,
+        },
+        {
+          op: 'tokenSet',
+          action: 'add',
+          set: { id: 'c', name: 'C', status: 'enabled', tokens: [] },
+          index: 1,
+        },
       ],
       { label: 'seed' },
     );
-    const result = await applyPatch(doc, [{ op: 'tokenSet', action: 'update', id: 'a', name: 'C' }], { label: 'bad rename' });
+    const result = await applyPatch(
+      doc,
+      [{ op: 'tokenSet', action: 'update', id: 'a', name: 'C' }],
+      { label: 'bad rename' },
+    );
     expect(result.rejected).toHaveLength(1);
     expect(result.rejected[0]!.reason).toBe('engine-error');
     expect(doc.tokenStore.getSet('a')?.name).toBe('A');
@@ -347,9 +511,29 @@ describe('applyPatch', () => {
     await applyPatch(
       doc,
       [
-        { op: 'tokenSet', action: 'add', set: { id: 'other', name: 'crystal-tmp-a', status: 'enabled', tokens: [] }, index: 0 },
-        { op: 'tokenSet', action: 'add', set: { id: 'a', name: 'A', status: 'enabled', tokens: [] }, index: 1 },
-        { op: 'tokenSet', action: 'add', set: { id: 'b', name: 'B', status: 'enabled', tokens: [] }, index: 2 },
+        {
+          op: 'tokenSet',
+          action: 'add',
+          set: {
+            id: 'other',
+            name: 'crystal-tmp-a',
+            status: 'enabled',
+            tokens: [],
+          },
+          index: 0,
+        },
+        {
+          op: 'tokenSet',
+          action: 'add',
+          set: { id: 'a', name: 'A', status: 'enabled', tokens: [] },
+          index: 1,
+        },
+        {
+          op: 'tokenSet',
+          action: 'add',
+          set: { id: 'b', name: 'B', status: 'enabled', tokens: [] },
+          index: 2,
+        },
       ],
       { label: 'seed' },
     );
@@ -390,7 +574,9 @@ describe('applyPatch', () => {
     } finally {
       spy.mockRestore();
     }
-    expect(result.rejected.map((r) => [r.id, r.reason])).toEqual([['c', 'engine-error']]);
+    expect(result.rejected.map((r) => [r.id, r.reason])).toEqual([
+      ['c', 'engine-error'],
+    ]);
     // the rest of the patch still applied — the throw did not abort the whole atomic
     expect(fromWorkspace(doc).nodes.get('ok')?.attrs.x).toBe(5);
   });
@@ -401,11 +587,22 @@ describe('applyPatch', () => {
       ...model,
       themeGroups: [
         { id: 'bad', name: 'Bad{Name}', activeThemeId: null, themes: [] },
-        { id: 'good', name: 'Good', activeThemeId: 'y', themes: [{ id: 'y', name: 'Y', sets: {} }] },
+        {
+          id: 'good',
+          name: 'Good',
+          activeThemeId: 'y',
+          themes: [{ id: 'y', name: 'Y', sets: {} }],
+        },
       ],
     };
-    const result = await applyPatch(doc, [{ op: 'themes', groups: target.themeGroups }], { label: 'themes' });
-    expect(result.rejected.map((r) => [r.id, r.reason])).toEqual([['bad', 'engine-error']]);
+    const result = await applyPatch(
+      doc,
+      [{ op: 'themes', groups: target.themeGroups }],
+      { label: 'themes' },
+    );
+    expect(result.rejected.map((r) => [r.id, r.reason])).toEqual([
+      ['bad', 'engine-error'],
+    ]);
     expect(result.applied).toBe(0);
     expect(doc.tokenStore.getTokenThemeGroup('good')).toBeDefined();
     expect(doc.tokenStore.getActiveTokenThemes().get('good')).toBe('y');
@@ -424,28 +621,51 @@ describe('applyPatch', () => {
           id: 'g',
           name: 'G',
           activeThemeId: 'light',
-          themes: [{ id: 'light', name: 'Light', sets: { core: 'enabled', brand: 'disabled' } }],
+          themes: [
+            {
+              id: 'light',
+              name: 'Light',
+              sets: { core: 'enabled', brand: 'disabled' },
+            },
+          ],
         },
       ],
     };
     await applyPatch(doc, diff(model, seeded), { label: 'seed' });
-    const spy = vi.spyOn(doc.tokenStore, 'setActiveTokenTheme').mockImplementation(() => {
-      throw new Error('boom');
-    });
+    const spy = vi
+      .spyOn(doc.tokenStore, 'setActiveTokenTheme')
+      .mockImplementation(() => {
+        throw new Error('boom');
+      });
     let result: Awaited<ReturnType<typeof applyPatch>>;
     try {
-      result = await applyPatch(doc, [{ op: 'tokenSet', action: 'update', id: 'core', status: 'reference-only' }], { label: 'status' });
+      result = await applyPatch(
+        doc,
+        [
+          {
+            op: 'tokenSet',
+            action: 'update',
+            id: 'core',
+            status: 'reference-only',
+          },
+        ],
+        { label: 'status' },
+      );
     } finally {
       spy.mockRestore();
     }
-    expect(result.rejected.map((r) => [r.id, r.reason])).toEqual([['g', 'engine-error']]);
+    expect(result.rejected.map((r) => [r.id, r.reason])).toEqual([
+      ['g', 'engine-error'],
+    ]);
   });
 
   it('applies a lenient parse whose node lost only a bad companion, with zero rejections', async () => {
     const { page, model } = await open('ap-lenient-companion');
     const text = `<Crystal version="1" baseFontSize={16}>\n  <Page id="${page}" name="Page 1">\n    <Frame id="f" x={0} y={0} w={100} h={100} layout="column" gap="big">\n      <Rect id="c" x={0} y={0} w={10} h={10} />\n    </Frame>\n  </Page>\n</Crystal>\n`;
     const parsed = parse(text, { mode: 'lenient' });
-    const result = await applyPatch(doc, diff(model, parsed.doc), { label: 'lenient' });
+    const result = await applyPatch(doc, diff(model, parsed.doc), {
+      label: 'lenient',
+    });
     expect(result.rejected).toEqual([]);
     expect(childrenOf(fromWorkspace(doc), 'node:f')).toEqual(['c']);
     expect(fromWorkspace(doc).nodes.get('f')?.attrs.layout).toBe('column');
@@ -453,22 +673,44 @@ describe('applyPatch', () => {
 
   it('rejects a set whose paint or blend mode is malformed', async () => {
     const { page, model } = await open('ap-bad-paint');
-    await applyPatch(doc, diff(model, withNode({ ...model }, node('r', page, null))), { label: 'seed' });
-    const result = await applyPatch(doc, [{ op: 'set', id: 'r', attrs: { fill: [{ foo: 1 }], blend: 'nope' }, unset: [] }], { label: 'bad' });
+    await applyPatch(
+      doc,
+      diff(model, withNode({ ...model }, node('r', page, null))),
+      { label: 'seed' },
+    );
+    const result = await applyPatch(
+      doc,
+      [
+        {
+          op: 'set',
+          id: 'r',
+          attrs: { fill: [{ foo: 1 }], blend: 'nope' },
+          unset: [],
+        },
+      ],
+      { label: 'bad' },
+    );
     expect(result.rejected.map((r) => r.reason)).toEqual(['invalid-attrs']);
-    expect(fromWorkspace(doc).nodes.get('r')?.attrs).not.toHaveProperty('blend');
+    expect(fromWorkspace(doc).nodes.get('r')?.attrs).not.toHaveProperty(
+      'blend',
+    );
   });
 
   it('moves only the one sibling a reorder displaces, out of 1000', async () => {
     const { page, model } = await open('ap-reorder-1000');
     let seeded: CrystalDocument = model;
-    for (let i = 0; i < 1000; i += 1) seeded = withNode(seeded, node(`n${i}`, page, null));
+    for (let i = 0; i < 1000; i += 1)
+      seeded = withNode(seeded, node(`n${i}`, page, null));
     await applyPatch(doc, diff(model, seeded), { label: 'seed' });
     const ids = childrenOf(fromWorkspace(doc), `page:${page}`);
     const order = [ids[999]!, ...ids.slice(0, 999)];
     const graph = doc.getPage(page)!.sceneGraph;
     const moveNode = vi.spyOn(graph, 'moveNode');
-    const result = await applyPatch(doc, [{ op: 'reorder', pageId: page, parentId: null, order }], { label: 'reorder' });
+    const result = await applyPatch(
+      doc,
+      [{ op: 'reorder', pageId: page, parentId: null, order }],
+      { label: 'reorder' },
+    );
     expect(result.rejected).toEqual([]);
     expect(moveNode).toHaveBeenCalledTimes(1);
     expect(childrenOf(fromWorkspace(doc), `page:${page}`)).toEqual(order);
@@ -480,15 +722,29 @@ describe('applyPatch', () => {
       doc,
       [
         { op: 'add', node: node('before', page, null), index: 0 },
-        { op: 'themes', groups: [{ id: 'mode', name: 'Mode', activeThemeId: 'nope', themes: [{ id: 'light', name: 'Light', sets: {} }] }] },
+        {
+          op: 'themes',
+          groups: [
+            {
+              id: 'mode',
+              name: 'Mode',
+              activeThemeId: 'nope',
+              themes: [{ id: 'light', name: 'Light', sets: {} }],
+            },
+          ],
+        },
         { op: 'add', node: node('after', page, null), index: 1 },
       ],
       { label: 'bad active' },
     );
-    expect(result.rejected.map((r) => [r.op.op, r.reason])).toEqual([['themes', 'engine-error']]);
+    expect(result.rejected.map((r) => [r.op.op, r.reason])).toEqual([
+      ['themes', 'engine-error'],
+    ]);
     const model = fromWorkspace(doc);
     expect(childrenOf(model, `page:${page}`)).toEqual(['before', 'after']);
-    expect(model.themeGroups).toMatchObject([{ id: 'mode', activeThemeId: null, themes: [{ id: 'light' }] }]);
+    expect(model.themeGroups).toMatchObject([
+      { id: 'mode', activeThemeId: null, themes: [{ id: 'light' }] },
+    ]);
   });
 
   it('turns an unexpected engine throw into that op engine-error and keeps going', async () => {
@@ -504,16 +760,29 @@ describe('applyPatch', () => {
       ],
       { label: 'guard' },
     );
-    expect(result.rejected).toMatchObject([{ reason: 'engine-error', message: 'boom' }]);
+    expect(result.rejected).toMatchObject([
+      { reason: 'engine-error', message: 'boom' },
+    ]);
     expect(fromWorkspace(doc).nodes.has('kept')).toBe(true);
   });
 
   it('rejects a set that would turn a frame with children into an Instance', async () => {
     const { page, model } = await open('ap-set-instance');
-    const target = withNode(withNode(model, node('f', page, null, 'frame')), node('c', page, 'f'));
-    expect((await applyPatch(doc, diff(model, target), { label: 'seed' })).rejected).toEqual([]);
-    const result = await applyPatch(doc, [{ op: 'set', id: 'f', attrs: { of: 'v1', ofSet: 's1' }, unset: [] }], { label: 'to instance' });
-    expect(result.rejected.map((r) => r.reason)).toEqual(['cannot-accept-child']);
+    const target = withNode(
+      withNode(model, node('f', page, null, 'frame')),
+      node('c', page, 'f'),
+    );
+    expect(
+      (await applyPatch(doc, diff(model, target), { label: 'seed' })).rejected,
+    ).toEqual([]);
+    const result = await applyPatch(
+      doc,
+      [{ op: 'set', id: 'f', attrs: { of: 'v1', ofSet: 's1' }, unset: [] }],
+      { label: 'to instance' },
+    );
+    expect(result.rejected.map((r) => r.reason)).toEqual([
+      'cannot-accept-child',
+    ]);
     const after = fromWorkspace(doc);
     expect(after.nodes.get('f')?.attrs).not.toHaveProperty('of');
     expect(childrenOf(after, 'node:f')).toEqual(['c']);
@@ -531,7 +800,12 @@ describe('applyPatch', () => {
       { label: 'pages' },
     );
     expect(result.rejected).toEqual([]);
-    expect(fromWorkspace(doc).pages.map((p) => p.id)).toEqual(['first', 'middle', page, 'last']);
+    expect(fromWorkspace(doc).pages.map((p) => p.id)).toEqual([
+      'first',
+      'middle',
+      page,
+      'last',
+    ]);
   });
 
   it('places an added token set at its index', async () => {
@@ -539,14 +813,39 @@ describe('applyPatch', () => {
     await applyPatch(
       doc,
       [
-        { op: 'tokenSet', action: 'add', set: { id: 'a', name: 'A', status: 'enabled', tokens: [] }, index: 0 },
-        { op: 'tokenSet', action: 'add', set: { id: 'b', name: 'B', status: 'enabled', tokens: [] }, index: 1 },
+        {
+          op: 'tokenSet',
+          action: 'add',
+          set: { id: 'a', name: 'A', status: 'enabled', tokens: [] },
+          index: 0,
+        },
+        {
+          op: 'tokenSet',
+          action: 'add',
+          set: { id: 'b', name: 'B', status: 'enabled', tokens: [] },
+          index: 1,
+        },
       ],
       { label: 'seed' },
     );
-    const result = await applyPatch(doc, [{ op: 'tokenSet', action: 'add', set: { id: 'first', name: 'First', status: 'enabled', tokens: [] }, index: 0 }], { label: 'add first' });
+    const result = await applyPatch(
+      doc,
+      [
+        {
+          op: 'tokenSet',
+          action: 'add',
+          set: { id: 'first', name: 'First', status: 'enabled', tokens: [] },
+          index: 0,
+        },
+      ],
+      { label: 'add first' },
+    );
     expect(result.rejected).toEqual([]);
-    expect(fromWorkspace(doc).tokenSets.map((s) => s.id)).toEqual(['first', 'a', 'b']);
+    expect(fromWorkspace(doc).tokenSets.map((s) => s.id)).toEqual([
+      'first',
+      'a',
+      'b',
+    ]);
   });
 
   it('reports a root an agent creates and permits edits inside it', async () => {
@@ -554,40 +853,101 @@ describe('applyPatch', () => {
     const result = await applyPatch(
       doc,
       [
-        { op: 'add', node: { id: 'hero', type: 'frame', pageId: page, parentId: null, attrs: { name: 'Hero', x: 0, y: 0, w: 100, h: 100 }, text: null }, index: 0 },
-        { op: 'add', node: { id: 'title', type: 'rect', pageId: page, parentId: 'hero', attrs: { name: 'T', x: 0, y: 0, w: 10, h: 10 }, text: null }, index: 0 },
+        {
+          op: 'add',
+          node: {
+            id: 'hero',
+            type: 'frame',
+            pageId: page,
+            parentId: null,
+            attrs: { name: 'Hero', x: 0, y: 0, w: 100, h: 100 },
+            text: null,
+          },
+          index: 0,
+        },
+        {
+          op: 'add',
+          node: {
+            id: 'title',
+            type: 'rect',
+            pageId: page,
+            parentId: 'hero',
+            attrs: { name: 'T', x: 0, y: 0, w: 10, h: 10 },
+            text: null,
+          },
+          index: 0,
+        },
         { op: 'set', id: 'title', attrs: { x: 5 }, unset: [] },
       ],
       { label: 'Agent', authority: { kind: 'agent' } },
     );
     expect(result.rejected).toEqual([]);
     expect(result.createdRootIds).toEqual(['hero']);
-    expect(doc.getPage(page)?.sceneGraph.getNode('title')?.components.transform.x).toBe(5);
+    expect(
+      doc.getPage(page)?.sceneGraph.getNode('title')?.components.transform.x,
+    ).toBe(5);
   });
 });
 
 describe('collection item identity through the text', () => {
   it('prints no id for an unbound item, prints a bound one, and keeps both ids across a text edit', async () => {
     const { page, model } = await open('ap-item-identity');
-    const fills = JSON.parse('[{"paint":{"type":"solid","color":{"r":1,"g":0,"b":0,"a":1}},"opacity":1,"visible":true},{"paint":{"type":"solid","color":{"r":0,"g":0,"b":1,"a":1}},"opacity":0.5,"visible":true}]');
-    await applyPatch(doc, diff(model, withNode(model, node('box', page, null, 'rect', { fill: fills }))), { label: 'seed' });
+    const fills = JSON.parse(
+      '[{"paint":{"type":"solid","color":{"r":1,"g":0,"b":0,"a":1}},"opacity":1,"visible":true},{"paint":{"type":"solid","color":{"r":0,"g":0,"b":1,"a":1}},"opacity":0.5,"visible":true}]',
+    );
+    await applyPatch(
+      doc,
+      diff(
+        model,
+        withNode(model, node('box', page, null, 'rect', { fill: fills })),
+      ),
+      { label: 'seed' },
+    );
     const graph = doc.getPage(page)!.sceneGraph;
-    const stored = graph.getNode('box')!.components.fills!.fills.map((f) => f.referenceId!);
+    const stored = graph
+      .getNode('box')!
+      .components.fills!.fills.map((f) => f.referenceId!);
     expect(stored.every((id) => typeof id === 'string')).toBe(true);
     // The text shows what it showed before ids were mandatory: no ids.
-    expect(JSON.stringify(fromWorkspace(doc).nodes.get('box')!.attrs.fill)).not.toContain('referenceId');
+    expect(
+      JSON.stringify(fromWorkspace(doc).nodes.get('box')!.attrs.fill),
+    ).not.toContain('referenceId');
 
     // Bind the second fill: its id is now printed.
     const bound = fromWorkspace(doc);
     const bind = { [`fill:${stored[1]}:paint`]: { source: '{brand}' } };
-    await applyPatch(doc, diff(bound, withNode(bound, { ...bound.nodes.get('box')!, attrs: { ...bound.nodes.get('box')!.attrs, bind } })), { label: 'bind' });
-    expect(JSON.stringify(fromWorkspace(doc).nodes.get('box')!.attrs.fill)).toContain(stored[1]);
+    await applyPatch(
+      doc,
+      diff(
+        bound,
+        withNode(bound, {
+          ...bound.nodes.get('box')!,
+          attrs: { ...bound.nodes.get('box')!.attrs, bind },
+        }),
+      ),
+      { label: 'bind' },
+    );
+    expect(
+      JSON.stringify(fromWorkspace(doc).nodes.get('box')!.attrs.fill),
+    ).toContain(stored[1]);
 
     // An agent edits the first fill's opacity through the text: both items keep their ids.
     const before = fromWorkspace(doc);
     const box = before.nodes.get('box')!;
-    const edited = (box.attrs.fill as Array<Record<string, unknown>>).map((f, i) => (i === 0 ? { ...f, opacity: 0.25 } : f));
-    const result = await applyPatch(doc, diff(before, withNode(before, { ...box, attrs: { ...box.attrs, fill: edited as unknown as CrystalAttrValue } })), { label: 'Agent', authority: { kind: 'agent' } });
+    const edited = (box.attrs.fill as Array<Record<string, unknown>>).map(
+      (f, i) => (i === 0 ? { ...f, opacity: 0.25 } : f),
+    );
+    const result = await applyPatch(
+      doc,
+      diff(
+        before,
+        withNode(before, {
+          ...box,
+          attrs: { ...box.attrs, fill: edited as unknown as CrystalAttrValue },
+        }),
+      ),
+      { label: 'Agent', authority: { kind: 'agent' } },
+    );
     expect(result.rejected).toEqual([]);
     const after = graph.getNode('box')!.components.fills!.fills;
     expect(after.map((f) => f.referenceId)).toEqual(stored);

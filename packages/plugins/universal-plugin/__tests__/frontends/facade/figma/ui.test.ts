@@ -11,7 +11,10 @@ import { makeFakeUi, makeUiRuntime, stubActionRunner } from '../_fakeUi';
  */
 function setup() {
   const fake = makeFakeUi();
-  const figma = figmaSessionFacade(makeUiRuntime(fake.ui, 'figma'), stubActionRunner());
+  const figma = figmaSessionFacade(
+    makeUiRuntime(fake.ui, 'figma'),
+    stubActionRunner(),
+  );
   return { fake, figma };
 }
 
@@ -21,15 +24,22 @@ describe('figma.showUI — inline html mount', () => {
     figma.showUI('<html>hi</html>', { width: 320, height: 200, title: 'X' });
     expect(fake.shown).toHaveLength(1);
     expect(fake.shown[0]!.source).toBe('<html>hi</html>');
-    expect(fake.shown[0]!.opts).toEqual({ kind: 'html', width: 320, height: 200, title: 'X' });
+    expect(fake.shown[0]!.opts).toEqual({
+      kind: 'html',
+      width: 320,
+      height: 200,
+      title: 'X',
+    });
 
     figma.showUI('<b>hi</b>');
-    expect(fake.shown[1]).toEqual({ source: '<b>hi</b>', opts: { kind: 'html' } });
+    expect(fake.shown[1]).toEqual({
+      source: '<b>hi</b>',
+      opts: { kind: 'html' },
+    });
   });
 });
 
 describe('figma.ui — { pluginMessage } envelope', () => {
-
   it('round-trips: main posts wrapped, the UI reply is unwrapped back to onmessage', () => {
     const { fake, figma } = setup();
     const seen: unknown[] = [];
@@ -42,7 +52,7 @@ describe('figma.ui — { pluginMessage } envelope', () => {
     expect(seen).toEqual([{ pong: true }]);
   });
 
-  it('delivers an { origin } props object as onmessage\'s second arg', () => {
+  it("delivers an { origin } props object as onmessage's second arg", () => {
     const { fake, figma } = setup();
     let props: unknown;
     figma.ui.onmessage = (_msg, p) => {

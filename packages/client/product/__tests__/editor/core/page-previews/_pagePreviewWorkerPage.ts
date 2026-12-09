@@ -90,7 +90,12 @@ Object.assign(globalThis, {
     if (await started) {
       const wasm = await loadPagePreviewWasm();
       worker.postMessage(
-        { type: 'init', wasm, bundledFonts: [], snapshot: doc.captureSnapshot() },
+        {
+          type: 'init',
+          wasm,
+          bundledFonts: [],
+          snapshot: doc.captureSnapshot(),
+        },
         { transfer: [wasm] },
       );
       worker.postMessage({ type: 'bake', pageIds, known: {} });

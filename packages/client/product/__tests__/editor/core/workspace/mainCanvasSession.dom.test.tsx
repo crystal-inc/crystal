@@ -3766,7 +3766,9 @@ it('retains several Side Page views through Main Page navigation, Space switchin
   await user.click(pageTab('Reference'));
   await canonicalMain(reference);
   expect(firstDetailRoot.isConnected).toBe(false);
-  expect(spaceTab(originalSpaceId)?.getAttribute('aria-selected')).toBe('false');
+  expect(spaceTab(originalSpaceId)?.getAttribute('aria-selected')).toBe(
+    'false',
+  );
   await user.click(pageTab(first.name));
   await canonicalMain(first);
   await user.click(spaceTab(originalSpaceId));
@@ -3778,7 +3780,9 @@ it('retains several Side Page views through Main Page navigation, Space switchin
   await user.click(screen.getByRole('button', { name: 'Add new space' }));
   const otherSpaceId = selectedSpaceId();
   expect(otherSpaceId).not.toBe(originalSpaceId);
-  expect(spaceTab(originalSpaceId)?.getAttribute('aria-selected')).toBe('false');
+  expect(spaceTab(originalSpaceId)?.getAttribute('aria-selected')).toBe(
+    'false',
+  );
   await waitFor(() =>
     expect(detailAfterMainNavigation.isConnected).toBe(false),
   );
@@ -3946,7 +3950,9 @@ it('retains the real ProductApp Side view across Main workspace navigation and d
     ),
   );
   const sideView = () =>
-    sidePane().querySelector('[data-canvas-view]')?.getAttribute('data-canvas-view');
+    sidePane()
+      .querySelector('[data-canvas-view]')
+      ?.getAttribute('data-canvas-view');
   const before = sideView();
   expect(before).toBe(sideTabId);
   await user.click(
@@ -4004,7 +4010,9 @@ it('retains the real ProductApp Side view across Main workspace navigation and d
     expect(page.sceneGraph.getNode(node.id)?.components.transform.width).toBe(
       123,
     );
-    await user.click(within(sidePane()).getByRole('button', { name: 'Close Reference' }));
+    await user.click(
+      within(sidePane()).getByRole('button', { name: 'Close Reference' }),
+    );
     await waitFor(() =>
       expect(document.querySelectorAll('canvas')).toHaveLength(1),
     );
@@ -4049,10 +4057,13 @@ it('restores independent camera and validated selection for two retained views o
   };
   await user.pointer({
     keys: '[MouseRight]',
-    target: within(screen.getByRole('tablist', { name: 'Open views' }))
-      .getByRole('tab', { name: 'Reference' }),
+    target: within(
+      screen.getByRole('tablist', { name: 'Open views' }),
+    ).getByRole('tab', { name: 'Reference' }),
   });
-  await user.click(await screen.findByRole('menuitem', { name: 'Open in split' }));
+  await user.click(
+    await screen.findByRole('menuitem', { name: 'Open in split' }),
+  );
   await waitFor(() =>
     expect(document.querySelectorAll('canvas')).toHaveLength(2),
   );
@@ -4064,7 +4075,9 @@ it('restores independent camera and validated selection for two retained views o
   const sideLayers = async () =>
     within(await screen.findByRole('tree', { name: 'Side layers' }));
   await user.click(
-    await (await sideLayers()).findByRole('treeitem', {
+    await (
+      await sideLayers()
+    ).findByRole('treeitem', {
       name: 'Reference shape',
     }),
   );
@@ -4080,7 +4093,10 @@ it('restores independent camera and validated selection for two retained views o
   await waitFor(() => expect(firstViewScale()).toBe(2));
   const firstCamera = nativeViewportCalls[1]!.at(-1)!;
   await user.click(pane(2).getByRole('button', { name: 'Add tab' }));
-  const upperTools = pane(2).getByRole('tab', { name: 'New tab', selected: true });
+  const upperTools = pane(2).getByRole('tab', {
+    name: 'New tab',
+    selected: true,
+  });
   await waitFor(() => expect(nativeWork[1]!.closed).toBe(true));
   await user.click(pane(3).getByRole('button', { name: 'Open page' }));
   await user.click(await pane(3).findByRole('button', { name: 'Reference' }));
@@ -4102,7 +4118,10 @@ it('restores independent camera and validated selection for two retained views o
     )?.getAttribute('aria-selected'),
   ).toBe('false');
   await user.click(pane(3).getByRole('button', { name: 'Add tab' }));
-  const lowerTools = pane(3).getByRole('tab', { name: 'New tab', selected: true });
+  const lowerTools = pane(3).getByRole('tab', {
+    name: 'New tab',
+    selected: true,
+  });
   await selectTab(2, firstView);
   await waitFor(() =>
     expect(nativeViewportCalls[3]?.at(-1)).toEqual(firstCamera),
@@ -4175,9 +4194,9 @@ it.each([false, true])(
     const focusSide = async () => {
       await user.click(currentTab());
       expect(currentTab().id).toBe(viewId);
-      expect(pane().getByRole('tabpanel')?.getAttribute('aria-labelledby')).toBe(
-        viewId,
-      );
+      expect(
+        pane().getByRole('tabpanel')?.getAttribute('aria-labelledby'),
+      ).toBe(viewId);
     };
     const selectRestoredShape = async () => {
       await focusSide();
@@ -4470,17 +4489,17 @@ type LegacySideLayout = {
 
 // The current strip no longer exposes the generic legacy layout commands.
 // Exercise the real owning context without inventing user-visible controls.
-function LegacySideLayoutOwner({ ownerRef }: { ownerRef: Ref<LegacySideLayout> }) {
+function LegacySideLayoutOwner({
+  ownerRef,
+}: {
+  ownerRef: Ref<LegacySideLayout>;
+}) {
   const editor = useEditorSpace();
   const { eligible } = useMainTokensEligibility();
-  useImperativeHandle(
-    ownerRef,
-    () => {
-      if (!editor) throw new Error('Expected the legacy Side layout owner');
-      return { editor, mainTokensEligible: eligible };
-    },
-    [editor, eligible],
-  );
+  useImperativeHandle(ownerRef, () => {
+    if (!editor) throw new Error('Expected the legacy Side layout owner');
+    return { editor, mainTokensEligible: eligible };
+  }, [editor, eligible]);
   return null;
 }
 
@@ -4761,7 +4780,11 @@ it('publishes final split bounds and DPR through rapid reversal, maximize, resto
 });
 
 /** Compose the real pinned module and panel under the same workspace owner. */
-function PinnedTokensSurfaces({ ownerRef }: { ownerRef: Ref<LegacySideLayout> }) {
+function PinnedTokensSurfaces({
+  ownerRef,
+}: {
+  ownerRef: Ref<LegacySideLayout>;
+}) {
   const doc = useWorkspaceDoc();
   const [open, setOpen] = useState(true);
   const workSpace = useWorkSpaceValue({
@@ -5212,7 +5235,9 @@ it.each(['maximized', 'hidden', 'closed'] as const)(
       </StrictMode>
     );
     const sidePane = () =>
-      sideLayout(ownerRef).editor.getPanes().find(({ id }) => id === 'side');
+      sideLayout(ownerRef)
+        .editor.getPanes()
+        .find(({ id }) => id === 'side');
     const mainCanvas = () =>
       document.querySelector('[data-canvas-view="main-canvas"]');
     window.history.replaceState(null, '', `/editor/${doc.id}`);
@@ -5267,7 +5292,10 @@ it.each(['maximized', 'hidden', 'closed'] as const)(
       expect(sidePane()?.activeViewId).toBe(viewId);
     } else if (organization === 'hidden') {
       await waitFor(() => {
-        expect(sidePane()).toMatchObject({ hidden: true, activeViewId: viewId });
+        expect(sidePane()).toMatchObject({
+          hidden: true,
+          activeViewId: viewId,
+        });
         expect(document.querySelectorAll('canvas')).toHaveLength(1);
         expect(
           screen.queryByRole('region', { name: 'Side canvas pane' }),
@@ -5275,7 +5303,10 @@ it.each(['maximized', 'hidden', 'closed'] as const)(
       });
       act(() => sideLayout(ownerRef).editor.show('side'));
       await waitFor(() => {
-        expect(sidePane()).toMatchObject({ hidden: false, activeViewId: viewId });
+        expect(sidePane()).toMatchObject({
+          hidden: false,
+          activeViewId: viewId,
+        });
         expect(document.querySelectorAll('canvas')).toHaveLength(2);
       });
     } else {
@@ -5710,99 +5741,96 @@ it.skipIf(!SPACES_ENABLED).each([
 
 // A layout stored while Spaces were on still names a side pane; with Spaces
 // off it must neither open that workspace nor stop Main.
-it(
-  'ignores a stored side pane while Spaces are off and keeps Main editable',
-  async () => {
-    spacesPolicy.enabled = false;
-    try {
-      const main = await WorkspaceTesting.open({
-        workspaceId: 'stored-side-main',
-      });
-      documents.push(main);
-      createEditorSpaceStorage('stored-side-reader').write({
-        version: 1,
-        panes: [
-          {
-            id: 'side',
-            activeViewId: 'saved-view',
-            hidden: false,
-            tabs: [
-              {
-                descriptor: {
-                  viewId: 'saved-view',
-                  paneId: 'side',
-                  resource: {
-                    kind: 'canvas',
-                    key: 'stored-side-other',
-                    workspaceId: 'stored-side-other',
-                  },
+it('ignores a stored side pane while Spaces are off and keeps Main editable', async () => {
+  spacesPolicy.enabled = false;
+  try {
+    const main = await WorkspaceTesting.open({
+      workspaceId: 'stored-side-main',
+    });
+    documents.push(main);
+    createEditorSpaceStorage('stored-side-reader').write({
+      version: 1,
+      panes: [
+        {
+          id: 'side',
+          activeViewId: 'saved-view',
+          hidden: false,
+          tabs: [
+            {
+              descriptor: {
+                viewId: 'saved-view',
+                paneId: 'side',
+                resource: {
+                  kind: 'canvas',
+                  key: 'stored-side-other',
+                  workspaceId: 'stored-side-other',
                 },
-                title: 'Stored side view',
-                viewState: null,
               },
-            ],
-          },
-        ],
-        layout: { shares: { main: 2 / 3, side: 1 / 3 }, maximizedPaneId: null },
-        mainViews: [],
-      });
-      const openDocument = vi.fn(async () => {
-        throw new Error('A side workspace must not be opened');
-      });
-      const createClient = vi.fn(() => ({
-        start: async () => {},
-        dispose: async () => {},
-        retryConnection: async () => {},
-      }));
-      const user = userEvent.setup();
-      render(
-        <RouterProvider>
-          <WorkspaceRealtimeScope
-            configuration={{
-              endpoint: 'wss://crystal.test/realtime/workspace',
-              webSocketProtocols: ['crystal-workspace-v2'],
-              openDocument,
-              createClient,
+              title: 'Stored side view',
+              viewState: null,
+            },
+          ],
+        },
+      ],
+      layout: { shares: { main: 2 / 3, side: 1 / 3 }, maximizedPaneId: null },
+      mainViews: [],
+    });
+    const openDocument = vi.fn(async () => {
+      throw new Error('A side workspace must not be opened');
+    });
+    const createClient = vi.fn(() => ({
+      start: async () => {},
+      dispose: async () => {},
+      retryConnection: async () => {},
+    }));
+    const user = userEvent.setup();
+    render(
+      <RouterProvider>
+        <WorkspaceRealtimeScope
+          configuration={{
+            endpoint: 'wss://crystal.test/realtime/workspace',
+            webSocketProtocols: ['crystal-workspace-v2'],
+            openDocument,
+            createClient,
+          }}
+        >
+          <EditorSpaceProvider
+            persistence={{
+              ownerId: 'stored-side-reader',
+              content: {
+                canvas: (tab) =>
+                  restoreWorkspaceCanvasContent(tab, (request) => (
+                    <WorkspaceCanvas request={request} />
+                  )),
+              },
             }}
           >
-            <EditorSpaceProvider
-              persistence={{
-                ownerId: 'stored-side-reader',
-                content: {
-                  canvas: (tab) =>
-                    restoreWorkspaceCanvasContent(tab, (request) => (
-                      <WorkspaceCanvas request={request} />
-                    )),
-                },
-              }}
-            >
-              <DocumentEditor doc={main} />
-            </EditorSpaceProvider>
-          </WorkspaceRealtimeScope>
-        </RouterProvider>,
-      );
-      await screen.findByText(`Ready ${main.id}`);
-      expect(document.querySelectorAll('canvas')).toHaveLength(1);
-      expect(
-        screen.queryByRole('region', { name: 'Side canvas pane' }),
-      ).toBeNull();
-      expect(screen.queryByText('Stored side view')).toBeNull();
-      await user.click(screen.getByRole('button', { name: 'Shapes' }));
-      await user.pointer({
-        keys: '[MouseLeft]',
-        target: document.querySelector('canvas')!,
-        coords: { clientX: 200, clientY: 180 },
-      });
-      await waitFor(() =>
-        expect(main.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(1),
-      );
-      expect(openDocument).not.toHaveBeenCalled();
-      expect(createClient).not.toHaveBeenCalled();
-    } finally {
-      spacesPolicy.enabled = true;
-    }
-  },
-);
+            <DocumentEditor doc={main} />
+          </EditorSpaceProvider>
+        </WorkspaceRealtimeScope>
+      </RouterProvider>,
+    );
+    await screen.findByText(`Ready ${main.id}`);
+    expect(document.querySelectorAll('canvas')).toHaveLength(1);
+    expect(
+      screen.queryByRole('region', { name: 'Side canvas pane' }),
+    ).toBeNull();
+    expect(screen.queryByText('Stored side view')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Shapes' }));
+    await user.pointer({
+      keys: '[MouseLeft]',
+      target: document.querySelector('canvas')!,
+      coords: { clientX: 200, clientY: 180 },
+    });
+    await waitFor(() =>
+      expect(main.getPages()[0]!.sceneGraph.getRootIds()).toHaveLength(1),
+    );
+    expect(openDocument).not.toHaveBeenCalled();
+    expect(createClient).not.toHaveBeenCalled();
+  } finally {
+    spacesPolicy.enabled = true;
+  }
+});
 
 it.each(['workspace', 'page'] as const)(
   'rejects a saved %s identity mismatch even when canonical Page and selection IDs collide',

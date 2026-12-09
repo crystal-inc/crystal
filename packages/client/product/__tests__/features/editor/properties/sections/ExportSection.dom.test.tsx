@@ -58,7 +58,9 @@ describe('ExportSection', () => {
     expect(
       screen.getByRole('combobox', { name: 'Export format' }).textContent,
     ).toContain('PNG');
-    expect((screen.getByLabelText('Scale') as HTMLInputElement).value).toBe('1');
+    expect((screen.getByLabelText('Scale') as HTMLInputElement).value).toBe(
+      '1',
+    );
     expect(readSettings()).toHaveLength(0);
 
     await user.click(screen.getByRole('combobox', { name: 'Export format' }));

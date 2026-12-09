@@ -223,9 +223,7 @@ describe('LocalScene background ownership', () => {
     scene
       .forOwner('geometry', { role: 'derived-background' })
       .overrideNode(node.id, { transform: { height: 444 } });
-    scene
-      .forOwner('drag')
-      .overrideNode(node.id, { transform: { width: 222 } });
+    scene.forOwner('drag').overrideNode(node.id, { transform: { width: 222 } });
     scene.forOwner('drag').reparent(other.id, node.id);
     // The settled node is the committed one with only derived geometry: a
     // gesture or remote preview is not where the document has settled.

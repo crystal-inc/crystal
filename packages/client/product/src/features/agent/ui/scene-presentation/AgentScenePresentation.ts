@@ -18,7 +18,9 @@ export interface AgentScenePresentationSource {
 }
 
 /** Owns the canonical-row → resolved-layout → paint lifecycle for artificial scene presentation. */
-export function createAgentScenePresentation(source: AgentScenePresentationSource) {
+export function createAgentScenePresentation(
+  source: AgentScenePresentationSource,
+) {
   const animation = createAgentSceneAnimation();
   let pending: {
     key: string;
@@ -47,11 +49,22 @@ export function createAgentScenePresentation(source: AgentScenePresentationSourc
     if (!pending?.ids) return;
     const { ids, read, serverSequence } = pending;
     const started = getDevTraceStore() ? performance.now() : undefined;
-    const batch = measureDevWork('agent.scene-reveal.resolve', () => read(ids), () => ({ targets: ids.length }));
-    if (batch.frames.length || batch.inserted.length || batch.cancelled?.length) nextSample = -Infinity;
-    measureDevWork('agent.scene-reveal.accept', () => animation.accept(batch, now), () => ({
-      frames: batch.frames.length, inserted: batch.inserted.length, cancelled: batch.cancelled?.length ?? 0,
-    }));
+    const batch = measureDevWork(
+      'agent.scene-reveal.resolve',
+      () => read(ids),
+      () => ({ targets: ids.length }),
+    );
+    if (batch.frames.length || batch.inserted.length || batch.cancelled?.length)
+      nextSample = -Infinity;
+    measureDevWork(
+      'agent.scene-reveal.accept',
+      () => animation.accept(batch, now),
+      () => ({
+        frames: batch.frames.length,
+        inserted: batch.inserted.length,
+        cancelled: batch.cancelled?.length ?? 0,
+      }),
+    );
     if (started !== undefined) {
       const durationMs = performance.now() - started;
       devTrace('design-agent.scene-resolve', () => ({
@@ -118,12 +131,18 @@ export function createAgentScenePresentation(source: AgentScenePresentationSourc
       if (!replay && now < nextSample) return nextSample;
       const started = getDevTraceStore() ? performance.now() : undefined;
       const timedGrowth = source.supportsFrameGrowth?.() === true;
-      const paint = measureDevWork('agent.scene-reveal.sample', () => animation.sample(now, timedGrowth));
-      if (paint.length || wasActive) measureDevWork(
-        'agent.scene-reveal.publish',
-        () => source.setReveals?.(paint),
-        () => ({ roots: paint.length, held: paint.filter((item) => item.opacity === 0).length }),
+      const paint = measureDevWork('agent.scene-reveal.sample', () =>
+        animation.sample(now, timedGrowth),
       );
+      if (paint.length || wasActive)
+        measureDevWork(
+          'agent.scene-reveal.publish',
+          () => source.setReveals?.(paint),
+          () => ({
+            roots: paint.length,
+            held: paint.filter((item) => item.opacity === 0).length,
+          }),
+        );
       if (started !== undefined && (wasActive || paint.length > 0)) {
         const durationMs = performance.now() - started;
         devTrace('design-agent.scene-reveal', () => ({
@@ -137,7 +156,9 @@ export function createAgentScenePresentation(source: AgentScenePresentationSourc
           pageId: source.getPageId(),
         }));
       wasActive = paint.length > 0;
-      nextSample = wasActive ? animation.nextSampleAt(now, timedGrowth) : Infinity;
+      nextSample = wasActive
+        ? animation.nextSampleAt(now, timedGrowth)
+        : Infinity;
       return nextSample;
     },
     fraction: animation.fraction,

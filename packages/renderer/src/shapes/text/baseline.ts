@@ -10,7 +10,9 @@ import type { LayoutResult } from './types';
  * Single source of truth for "where does this text's first baseline sit" —
  * consumed by auto-layout's `baseline` cross-align projection.
  */
-export function firstLineBaselineOffset(layout: LayoutResult): number | undefined {
+export function firstLineBaselineOffset(
+  layout: LayoutResult,
+): number | undefined {
   const first = layout.lines[0];
   if (!first) return undefined;
   return first.blockStart + first.baseline;

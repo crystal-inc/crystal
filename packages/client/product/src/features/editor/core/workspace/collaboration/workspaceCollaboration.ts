@@ -61,7 +61,6 @@ export interface CollaboratorIdentity {
 const gestureKey = (connection: string, view: string, gesture: string) =>
   `${connection}/${view}/${gesture}`;
 
-
 const NO_SHARED_SELECTION: string[] = [];
 export class WorkspaceViewPresence extends LocalPresenceProvider {
   private state: CollaborationView | null = null;
@@ -254,10 +253,7 @@ export class WorkspaceViewPresence extends LocalPresenceProvider {
       ...(pendingGestures.length ? { pendingGestures } : {}),
     };
     if (queued) return { view };
-    return this.wireSnapshot(
-      view,
-      this.reducedScenePreview.current !== null,
-    );
+    return this.wireSnapshot(view, this.reducedScenePreview.current !== null);
   }
   snapshotWithoutDragLiftCarriers(
     view: CollaborationView,

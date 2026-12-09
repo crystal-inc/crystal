@@ -377,10 +377,12 @@ describe('detached render-core host through Full readiness', () => {
     expect(session).not.toHaveProperty('buildId');
     expect(session).not.toHaveProperty('core');
     expect(session).not.toHaveProperty('canvas');
-    await expect(session.readiness.registerResources(REGISTER_INPUT)).resolves.toBe(
-      EMPTY_DECODED.acknowledgements,
+    await expect(
+      session.readiness.registerResources(REGISTER_INPUT),
+    ).resolves.toBe(EMPTY_DECODED.acknowledgements);
+    expect(fakes.decoder.decode).toHaveBeenCalledExactlyOnceWith(
+      REGISTER_INPUT,
     );
-    expect(fakes.decoder.decode).toHaveBeenCalledExactlyOnceWith(REGISTER_INPUT);
     expect(fakes.core.registerFont).not.toHaveBeenCalled();
     expect(fakes.core.registerAssetRgba).not.toHaveBeenCalled();
     expect(fakes.core.applyDeltas).not.toHaveBeenCalled();

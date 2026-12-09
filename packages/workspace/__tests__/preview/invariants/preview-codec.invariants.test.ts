@@ -12,9 +12,12 @@ import {
 } from './_previewCodecArbitraries';
 
 describe('WorkspacePreviewManifest codec', () => {
-  it.prop([manifestArbitrary])('accepts every canonical manifest unchanged', (manifest) => {
-    expect(decodeWorkspacePreviewManifest(manifest)).toEqual(manifest);
-  });
+  it.prop([manifestArbitrary])(
+    'accepts every canonical manifest unchanged',
+    (manifest) => {
+      expect(decodeWorkspacePreviewManifest(manifest)).toEqual(manifest);
+    },
+  );
 
   it.each([
     ['zero width', { width: 0 }],
@@ -24,7 +27,15 @@ describe('WorkspacePreviewManifest codec', () => {
     ['unknown status', { status: 'pending' }],
     [
       'malformed lease',
-      { lease: { id: '', workspaceId: 'workspace', sourceRevision: 'r', firstPageId: null, expiresAt: 1 } },
+      {
+        lease: {
+          id: '',
+          workspaceId: 'workspace',
+          sourceRevision: 'r',
+          firstPageId: null,
+          expiresAt: 1,
+        },
+      },
     ],
     ['an unknown field', { extra: 1 }],
   ])('rejects %s', (_label, mutation) => {
@@ -44,7 +55,9 @@ describe('parseWorkspacePreviewLease', () => {
   };
 
   it('accepts a lease on its own', () => {
-    expect(parseWorkspacePreviewLease(lease, workspaceId('workspace'))).toEqual(lease);
+    expect(parseWorkspacePreviewLease(lease, workspaceId('workspace'))).toEqual(
+      lease,
+    );
   });
 
   it.each([
@@ -57,8 +70,8 @@ describe('parseWorkspacePreviewLease', () => {
   });
 
   it('rejects an absent lease rather than returning null', () => {
-    expect(() => parseWorkspacePreviewLease(null, workspaceId('workspace'))).toThrow(
-      WorkspacePreviewCodecError,
-    );
+    expect(() =>
+      parseWorkspacePreviewLease(null, workspaceId('workspace')),
+    ).toThrow(WorkspacePreviewCodecError);
   });
 });

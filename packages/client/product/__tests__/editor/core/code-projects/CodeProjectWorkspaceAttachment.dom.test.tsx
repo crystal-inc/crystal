@@ -183,7 +183,5 @@ it('without Spaces, rejects a request cancelled while its opening was handed out
     controller.abort(new Error('cancelled'));
     return new Promise(() => undefined);
   });
-  await expect(f.open(project, controller.signal)).rejects.toThrow(
-    'cancelled',
-  );
+  await expect(f.open(project, controller.signal)).rejects.toThrow('cancelled');
 });

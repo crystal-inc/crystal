@@ -16,10 +16,12 @@ describe('isFragmentEmpty', () => {
   it('true for an empty paragraph', () => {
     const fragment = fragmentFromJSON({
       type: 'doc',
-      content: [{
-        type: 'paragraph',
-        attrs: { textAlign: 'left', paragraphSpacing: 0, paragraphIndent: 0 },
-      }],
+      content: [
+        {
+          type: 'paragraph',
+          attrs: { textAlign: 'left', paragraphSpacing: 0, paragraphIndent: 0 },
+        },
+      ],
     });
     expect(isFragmentEmpty(fragment)).toBe(true);
   });
@@ -27,11 +29,13 @@ describe('isFragmentEmpty', () => {
   it('true for whitespace-only text', () => {
     const fragment = fragmentFromJSON({
       type: 'doc',
-      content: [{
-        type: 'paragraph',
-        attrs: { textAlign: 'left', paragraphSpacing: 0, paragraphIndent: 0 },
-        content: [{ type: 'text', text: '   \t  \n  ' }],
-      }],
+      content: [
+        {
+          type: 'paragraph',
+          attrs: { textAlign: 'left', paragraphSpacing: 0, paragraphIndent: 0 },
+          content: [{ type: 'text', text: '   \t  \n  ' }],
+        },
+      ],
     });
     expect(isFragmentEmpty(fragment)).toBe(true);
   });
@@ -39,11 +43,13 @@ describe('isFragmentEmpty', () => {
   it('false for a paragraph containing real text', () => {
     const fragment = fragmentFromJSON({
       type: 'doc',
-      content: [{
-        type: 'paragraph',
-        attrs: { textAlign: 'left', paragraphSpacing: 0, paragraphIndent: 0 },
-        content: [{ type: 'text', text: 'Hello' }],
-      }],
+      content: [
+        {
+          type: 'paragraph',
+          attrs: { textAlign: 'left', paragraphSpacing: 0, paragraphIndent: 0 },
+          content: [{ type: 'text', text: 'Hello' }],
+        },
+      ],
     });
     expect(isFragmentEmpty(fragment)).toBe(false);
   });

@@ -195,12 +195,15 @@ describe('collectHoverChrome', () => {
     const nodes: Record<string, BaseNode> = { ordinary, component, child };
     const graph = makeGraph(nodes);
     const contourCache = new HoverContourCache();
-    const read = () => collectHoverChrome(inputs({
-      hoveredId: child.id,
-      graph,
-      contourCache,
-      worldTransformCache: new WorldTransformCache(),
-    }));
+    const read = () =>
+      collectHoverChrome(
+        inputs({
+          hoveredId: child.id,
+          graph,
+          contourCache,
+          worldTransformCache: new WorldTransformCache(),
+        }),
+      );
 
     const before = read();
     expect(before?.usesComponentAccent).toBe(false);
@@ -338,8 +341,9 @@ describe('collectHoverChrome', () => {
 
     // The hit test has no contour for text, so the outline is the box — and
     // nothing here had to name "text" to get that.
-    expect(nodeShapeDistance(node, nodeWorldAffine(graph, 'a'), { x: 6, y: 8 }))
-      .toBeNull();
+    expect(
+      nodeShapeDistance(node, nodeWorldAffine(graph, 'a'), { x: 6, y: 8 }),
+    ).toBeNull();
     expect(anchors(hover)).toEqual([
       { x: 5, y: 7 },
       { x: 85, y: 7 },

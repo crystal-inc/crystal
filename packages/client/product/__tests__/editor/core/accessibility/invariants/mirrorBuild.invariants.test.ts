@@ -4,7 +4,11 @@ import { afterEach, beforeEach, expect, vi } from 'vitest';
 import { fc, it } from '@fast-check/vitest';
 import { createNode, type NodeType } from '@repo/engine/nodes';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { nodeSceneTargets, type ComponentIndexReader, type SceneGraph } from '@repo/engine/scene';
+import {
+  nodeSceneTargets,
+  type ComponentIndexReader,
+  type SceneGraph,
+} from '@repo/engine/scene';
 import { solidFill } from '@repo/paint';
 import { CanvasAccessibilityController } from '@/features/editor/core/accessibility/CanvasAccessibilityController';
 import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
@@ -24,7 +28,9 @@ beforeEach(() => {
   clock = 0;
   // Every read advances the clock, so a build of more than a couple of nodes yields.
   vi.spyOn(performance, 'now').mockImplementation(() => (clock += 5));
-  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback));
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) =>
+    frames.push(callback),
+  );
   vi.stubGlobal('cancelAnimationFrame', () => {});
 });
 afterEach(() => {
@@ -47,23 +53,36 @@ let rebind: () => void = () => {};
 function mount(graph: SceneGraph, selected: readonly string[] = []) {
   const host = document.createElement('div');
   const selection = createSceneSelection(nodeSceneTargets(selected));
-  const controller = new CanvasAccessibilityController(host, {
-    getGraph: () => graph,
-    getActivePageId: () => 'page',
-    getComponentIndex: () => EMPTY_COMPONENT_INDEX,
-    getViewport: () => ({ x: 0, y: 0, scale: 1 }),
-    getSelection: () => ({ targets: selection.targets, hoveredTarget: null, dropTargetFrameId: null }),
-    getEditingState: () => ({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null }),
-    getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
-    getEditingPathId: () => null,
-    subscribe: () => () => {},
-  }, {
-    getLocalScene: () => null,
-    subscribeLocalScene: (changed) => {
-      rebind = changed;
-      return () => {};
+  const controller = new CanvasAccessibilityController(
+    host,
+    {
+      getGraph: () => graph,
+      getActivePageId: () => 'page',
+      getComponentIndex: () => EMPTY_COMPONENT_INDEX,
+      getViewport: () => ({ x: 0, y: 0, scale: 1 }),
+      getSelection: () => ({
+        targets: selection.targets,
+        hoveredTarget: null,
+        dropTargetFrameId: null,
+      }),
+      getEditingState: () => ({
+        nodeId: null,
+        cursorPos: 0,
+        selectionStart: null,
+        selectionEnd: null,
+      }),
+      getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
+      getEditingPathId: () => null,
+      subscribe: () => () => {},
     },
-  });
+    {
+      getLocalScene: () => null,
+      subscribeLocalScene: (changed) => {
+        rebind = changed;
+        return () => {};
+      },
+    },
+  );
   controller.start();
   return { host, controller };
 }
@@ -75,15 +94,24 @@ function snapshot(element: Element): unknown {
     .filter((attribute) => attribute.name !== 'style')
     .map((attribute) => `${attribute.name}=${attribute.value}`)
     .sort();
-  const style = [...html.style].map((name) => `${name}:${html.style.getPropertyValue(name)}`).sort();
+  const style = [...html.style]
+    .map((name) => `${name}:${html.style.getPropertyValue(name)}`)
+    .sort();
   return { attributes, style, children: [...element.children].map(snapshot) };
 }
-const scene = (host: HTMLElement) => snapshot(host.querySelector('[data-canvas-accessibility-scene]')!);
+const scene = (host: HTMLElement) =>
+  snapshot(host.querySelector('[data-canvas-accessibility-scene]')!);
 
 const node = (id: string, type: NodeType, visible: boolean) => ({
   ...createNode(type, {
     appearance: { visible },
-    transform: { x: id.length * 7, y: id.length * 3, width: 40, height: 30, rotation: 0 },
+    transform: {
+      x: id.length * 7,
+      y: id.length * 3,
+      width: 40,
+      height: 30,
+      rotation: 0,
+    },
   }),
   id,
   name: id,
@@ -91,10 +119,19 @@ const node = (id: string, type: NodeType, visible: boolean) => ({
 
 const operation = fc.oneof(
   fc.record({ kind: fc.constant('rename' as const), at: fc.nat() }),
-  fc.record({ kind: fc.constant('move' as const), at: fc.nat(), to: fc.nat(), index: fc.nat({ max: 4 }) }),
+  fc.record({
+    kind: fc.constant('move' as const),
+    at: fc.nat(),
+    to: fc.nat(),
+    index: fc.nat({ max: 4 }),
+  }),
   fc.record({ kind: fc.constant('reorder' as const), at: fc.nat() }),
   fc.record({ kind: fc.constant('toggle' as const), at: fc.nat() }),
-  fc.record({ kind: fc.constant('add' as const), to: fc.nat(), frame: fc.boolean() }),
+  fc.record({
+    kind: fc.constant('add' as const),
+    to: fc.nat(),
+    frame: fc.boolean(),
+  }),
   fc.record({ kind: fc.constant('remove' as const), at: fc.nat() }),
   fc.record({ kind: fc.constant('nudge' as const), at: fc.nat() }),
   fc.record({ kind: fc.constant('frame' as const) }),
@@ -108,7 +145,12 @@ function apply(graph: SceneGraph, op: Operation): void {
   const pick = (n: number) => ids[n % Math.max(1, ids.length)];
   const frames = ids.filter((id) => graph.getNode(id)?.type === 'frame');
   const isInside = (id: string, ancestor: string): boolean => {
-    for (let at: string | null = id; at; at = graph.getNode(at)?.parentId ?? null) if (at === ancestor) return true;
+    for (
+      let at: string | null = id;
+      at;
+      at = graph.getNode(at)?.parentId ?? null
+    )
+      if (at === ancestor) return true;
     return false;
   };
   const id = 'at' in op ? pick(op.at) : undefined;
@@ -117,28 +159,47 @@ function apply(graph: SceneGraph, op: Operation): void {
       if (id) graph.updateNode(id, { name: `${id}-renamed` });
       break;
     case 'nudge':
-      if (id) graph.updateComponent(id, 'transform', { x: (graph.getNode(id)!.components.transform.x + 11) % 97 });
+      if (id)
+        graph.updateComponent(id, 'transform', {
+          x: (graph.getNode(id)!.components.transform.x + 11) % 97,
+        });
       break;
     case 'toggle':
-      if (id) graph.updateComponent(id, 'appearance', { visible: !graph.getNode(id)!.components.appearance.visible });
+      if (id)
+        graph.updateComponent(id, 'appearance', {
+          visible: !graph.getNode(id)!.components.appearance.visible,
+        });
       break;
     case 'remove':
       if (id) graph.removeNode(id);
       break;
     case 'reorder': {
       const parent = id ? (graph.getNode(id)?.parentId ?? null) : null;
-      const siblings = [...(parent === null ? graph.getRootIds() : graph.getChildIds(parent))];
-      if (parent !== null && siblings.length > 1) graph.reorderChildren(parent, [...siblings.slice(1), siblings[0]!]);
+      const siblings = [
+        ...(parent === null ? graph.getRootIds() : graph.getChildIds(parent)),
+      ];
+      if (parent !== null && siblings.length > 1)
+        graph.reorderChildren(parent, [...siblings.slice(1), siblings[0]!]);
       break;
     }
     case 'move': {
-      const target = frames.length && op.to % (frames.length + 1) < frames.length ? frames[op.to % (frames.length + 1)]! : null;
-      if (id && (target === null || !isInside(target, id))) graph.moveNode(id, target, op.index);
+      const target =
+        frames.length && op.to % (frames.length + 1) < frames.length
+          ? frames[op.to % (frames.length + 1)]!
+          : null;
+      if (id && (target === null || !isInside(target, id)))
+        graph.moveNode(id, target, op.index);
       break;
     }
     case 'add': {
-      const parent = frames.length && op.to % (frames.length + 1) < frames.length ? frames[op.to % (frames.length + 1)]! : null;
-      graph.addNode(node(`new-${added++}`, op.frame ? 'frame' : 'rect', true), parent);
+      const parent =
+        frames.length && op.to % (frames.length + 1) < frames.length
+          ? frames[op.to % (frames.length + 1)]!
+          : null;
+      graph.addNode(
+        node(`new-${added++}`, op.frame ? 'frame' : 'rect', true),
+        parent,
+      );
       break;
     }
     case 'frame':
@@ -150,27 +211,57 @@ function apply(graph: SceneGraph, op: Operation): void {
   }
 }
 
-const initial = fc.array(fc.record({ parent: fc.nat(), frame: fc.boolean(), visible: fc.constantFrom(true, true, true, false) }), {
-  minLength: 1,
-  maxLength: 24,
-});
+const initial = fc.array(
+  fc.record({
+    parent: fc.nat(),
+    frame: fc.boolean(),
+    visible: fc.constantFrom(true, true, true, false),
+  }),
+  {
+    minLength: 1,
+    maxLength: 24,
+  },
+);
 
-it.prop([initial, fc.array(operation, { maxLength: 30 }), fc.option(fc.nat(), { nil: undefined })], { numRuns: 150 })(
+it.prop(
+  [
+    initial,
+    fc.array(operation, { maxLength: 30 }),
+    fc.option(fc.nat(), { nil: undefined }),
+  ],
+  { numRuns: 150 },
+)(
   'any edits during and after a chunked build settle to exactly what a fresh build shows',
   (specs, operations, selectedAt) => {
     const graph = createStandaloneSceneGraph();
     specs.forEach((spec, i) => {
-      const frames = [...graph.getAllNodes().values()].filter((n) => n.type === 'frame');
-      const parent = frames.length && spec.parent % (frames.length + 1) < frames.length ? frames[spec.parent % (frames.length + 1)]!.id : undefined;
-      graph.addNode(node(`n${i}`, spec.frame ? 'frame' : 'rect', spec.visible), parent);
+      const frames = [...graph.getAllNodes().values()].filter(
+        (n) => n.type === 'frame',
+      );
+      const parent =
+        frames.length && spec.parent % (frames.length + 1) < frames.length
+          ? frames[spec.parent % (frames.length + 1)]!.id
+          : undefined;
+      graph.addNode(
+        node(`n${i}`, spec.frame ? 'frame' : 'rect', spec.visible),
+        parent,
+      );
     });
-    const selected = selectedAt === undefined ? [] : [`n${selectedAt % specs.length}`];
+    const selected =
+      selectedAt === undefined ? [] : [`n${selectedAt % specs.length}`];
     const live = mount(graph, selected);
     for (const op of operations) apply(graph, op);
     flushAll();
-    const fresh = mount(graph, selected.filter((id) => graph.getNode(id)));
+    const fresh = mount(
+      graph,
+      selected.filter((id) => graph.getNode(id)),
+    );
     flushAll();
-    expect(live.host.querySelector('[data-canvas-accessibility-root]')!.hasAttribute('aria-busy')).toBe(false);
+    expect(
+      live.host
+        .querySelector('[data-canvas-accessibility-root]')!
+        .hasAttribute('aria-busy'),
+    ).toBe(false);
     expect(scene(live.host)).toEqual(scene(fresh.host));
     live.controller.destroy();
     fresh.controller.destroy();
@@ -180,13 +271,23 @@ it.prop([initial, fc.array(operation, { maxLength: 30 }), fc.option(fc.nat(), { 
 it('writes nothing to the scene for an edit the mirror does not describe', async () => {
   const graph = createStandaloneSceneGraph();
   graph.addNode(node('frame', 'frame', true));
-  for (let i = 0; i < 5; i++) graph.addNode(node(`child-${i}`, 'rect', true), 'frame');
+  for (let i = 0; i < 5; i++)
+    graph.addNode(node(`child-${i}`, 'rect', true), 'frame');
   const { host, controller } = mount(graph);
   flushAll();
   const sceneRoot = host.querySelector('[data-canvas-accessibility-scene]')!;
   const observer = new MutationObserver(() => {});
-  observer.observe(sceneRoot, { subtree: true, childList: true, attributes: true, characterData: true });
-  graph.insertCollectionItem('child-2', 'fills', solidFill({ r: 1, g: 0, b: 0, a: 1 }));
+  observer.observe(sceneRoot, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    characterData: true,
+  });
+  graph.insertCollectionItem(
+    'child-2',
+    'fills',
+    solidFill({ r: 1, g: 0, b: 0, a: 1 }),
+  );
   flushAll();
   await Promise.resolve();
   expect(observer.takeRecords()).toEqual([]);

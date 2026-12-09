@@ -484,5 +484,4 @@ describe('profiler trace v2 schema', () => {
       });
     });
   });
-
 });

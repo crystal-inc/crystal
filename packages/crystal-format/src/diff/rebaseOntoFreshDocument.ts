@@ -29,7 +29,9 @@ export function rebaseOntoFreshDocument(
   fresh: CrystalDocument,
 ): CrystalPatch {
   if (!holdsOnlyPages(fresh))
-    throw new Error('rebaseOntoFreshDocument: the document holds more than pages');
+    throw new Error(
+      'rebaseOntoFreshDocument: the document holds more than pages',
+    );
   const freshPages = new Map(fresh.pages.map((page) => [page.id, page]));
   const targetPages = new Set<string>();
   const ops: CrystalPatchOp[] = [];

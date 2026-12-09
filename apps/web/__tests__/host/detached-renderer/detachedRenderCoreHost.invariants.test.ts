@@ -4,7 +4,10 @@ import {
   type ExportResult,
 } from '@repo/engine/export';
 import type { SceneGraph } from '@repo/engine/scene';
-import { createStandaloneSceneGraph, createTestNode } from '@repo/engine/testing';
+import {
+  createStandaloneSceneGraph,
+  createTestNode,
+} from '@repo/engine/testing';
 import type {
   FrozenSceneResourceSourceV1,
   SceneRasterizerHostSessionV1,
@@ -179,7 +182,8 @@ function createHarness() {
     createLocalScene: () => ({}),
     createSerializer: (graph) => {
       const state = states.find((candidate) => candidate.graph === graph);
-      if (!state) throw new Error('Serializer received a foreign fixture graph.');
+      if (!state)
+        throw new Error('Serializer received a foreign fixture graph.');
       const serializer = {
         serializeBulk: vi.fn(() => new ArrayBuffer(0)),
         resolveFontId: vi.fn(() => 1),
@@ -200,7 +204,12 @@ function createHarness() {
         exportNode: vi.fn(
           (): ExportResult | Promise<ExportResult> =>
             state.nextExport ??
-            exportOk(new Uint8Array([state.index + 1]), EMPTY_REPORT, { deviceLeft: 0, deviceTop: 0, deviceWidth: 10, deviceHeight: 10 }),
+            exportOk(new Uint8Array([state.index + 1]), EMPTY_REPORT, {
+              deviceLeft: 0,
+              deviceTop: 0,
+              deviceWidth: 10,
+              deviceHeight: 10,
+            }),
         ),
       };
       state.typedExport = typedExport;

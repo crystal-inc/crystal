@@ -88,12 +88,18 @@ describe('SizeInputs — Hug for text', () => {
       expect(readResize()).toBe(initial);
       doc.undo.stopCapturing();
       const before = doc.undo.undoStackLength;
-      await user.click(screen.getByRole('combobox', { name: `${axis} sizing` }));
+      await user.click(
+        screen.getByRole('combobox', { name: `${axis} sizing` }),
+      );
       if (initial === 'fixed' && axis === 'Width') {
-        expect(screen.getAllByRole('option').map((item) => item.textContent?.trim())).toEqual(['Fixed', 'Hug']);
+        expect(
+          screen.getAllByRole('option').map((item) => item.textContent?.trim()),
+        ).toEqual(['Fixed', 'Hug']);
       }
       await user.click(screen.getByRole('option', { name: option }));
-      await waitFor(() => expect(readResize(), `${initial} + ${axis} ${option}`).toBe(expected));
+      await waitFor(() =>
+        expect(readResize(), `${initial} + ${axis} ${option}`).toBe(expected),
+      );
       expect(doc.undo.undoStackLength).toBe(before + 1);
       act(() => doc.undo.undo());
       await waitFor(() => expect(readResize()).toBe(initial));

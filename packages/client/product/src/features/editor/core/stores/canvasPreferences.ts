@@ -81,7 +81,10 @@ export const useCanvasPreferencesStore = create<CanvasPreferencesStore>(
 
 /** The legacy `editor:canvasAutocomplete` mode (`off | local | jev`), read once and removed. */
 function migrateLegacyAutocomplete(): CanvasAutocompleteSetting | null {
-  const legacy = editorStorage.get<unknown>(EDITOR_STORAGE_KEYS.canvasAutocomplete, null);
+  const legacy = editorStorage.get<unknown>(
+    EDITOR_STORAGE_KEYS.canvasAutocomplete,
+    null,
+  );
   if (legacy === null) return null;
   editorStorage.remove(EDITOR_STORAGE_KEYS.canvasAutocomplete);
   return legacy === 'jev' || legacy === 'local' ? 'on' : 'off';
@@ -92,7 +95,9 @@ export function readCanvasPreferences(): CanvasPreferences {
     EDITOR_STORAGE_KEYS.canvasPreferences,
     null,
   );
-  const base = isStoredPreferences(stored) ? stored : DEFAULT_CANVAS_PREFERENCES;
+  const base = isStoredPreferences(stored)
+    ? stored
+    : DEFAULT_CANVAS_PREFERENCES;
   const explicitPropagationChoice =
     stored !== null &&
     typeof stored === 'object' &&
@@ -121,7 +126,9 @@ export function readCanvasPreferences(): CanvasPreferences {
 
 function isStoredPreferences(
   value: unknown,
-): value is Partial<CanvasPreferences> & { readonly background: CanvasBackgroundPreferences } {
+): value is Partial<CanvasPreferences> & {
+  readonly background: CanvasBackgroundPreferences;
+} {
   if (value === null || typeof value !== 'object') return false;
   const background = (value as { readonly background?: unknown }).background;
   if (background === null || typeof background !== 'object') return false;

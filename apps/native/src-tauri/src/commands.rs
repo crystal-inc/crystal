@@ -485,7 +485,9 @@ pub async fn frame_commit(
     log_first_command("frame_commit");
     let bytes = raw_body(&request)?;
     let host = clone_output_host(state.inner(), &request)?;
-    let camera_generation = request.headers().get("x-crystal-camera-generation")
+    let camera_generation = request
+        .headers()
+        .get("x-crystal-camera-generation")
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.parse::<u32>().ok())
         .unwrap_or_default();
@@ -805,8 +807,7 @@ trait StoredExportTicket {
 
 impl StoredExportTicket for ExportTicket {
     fn await_outcome(self) -> Result<ExportOutcome, String> {
-        self.wait()
-            .map_err(|_| "host dead".to_string())
+        self.wait().map_err(|_| "host dead".to_string())
     }
 }
 
@@ -829,7 +830,6 @@ fn reclaim_stored_export<T>(tickets: &Mutex<std::collections::HashMap<u32, T>>, 
         .remove(&id)
         .is_some()
 }
-
 
 /// The command resolves its output owner; this helper only records that owner's receipt.
 fn remember_export_ticket(

@@ -13,7 +13,11 @@ export interface OnboardingReplay {
 }
 
 const ALWAYS_KEY = 'crystal:dev:onboarding-replay-always';
-const INACTIVE: OnboardingReplay = { active: false, generation: 0, always: false };
+const INACTIVE: OnboardingReplay = {
+  active: false,
+  generation: 0,
+  always: false,
+};
 
 function readAlways(): boolean {
   try {
@@ -28,7 +32,8 @@ let initialized = false;
 const listeners = new Set<() => void>();
 
 function ensureInitialized(): void {
-  if (initialized || !import.meta.env.DEV || typeof window === 'undefined') return;
+  if (initialized || !import.meta.env.DEV || typeof window === 'undefined')
+    return;
   initialized = true;
   const always = readAlways();
   state = { active: always, generation: always ? 1 : 0, always };

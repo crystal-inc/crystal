@@ -22,7 +22,15 @@ import type {
 import { createNode, ENDPOINT_STYLES } from '@repo/engine/nodes';
 import { SceneGraph } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import type { BlendMode, Effect, Fill, ImageScaleMode, Paint, RGBA, Stroke } from '@repo/paint';
+import type {
+  BlendMode,
+  Effect,
+  Fill,
+  ImageScaleMode,
+  Paint,
+  RGBA,
+  Stroke,
+} from '@repo/paint';
 
 /** A finite, f32-representable float so the round-trip is exact in both langs. */
 const finiteCoord = fc.float({
@@ -90,12 +98,22 @@ const blendModeArb: fc.Arbitrary<BlendMode> = fc.constantFrom(
   'luminosity',
 );
 
-const stopsArb = fc.array(fc.record({ id: fc.uuid(), position: unit01, color: rgbaArb }), { maxLength: 3 });
+const stopsArb = fc.array(
+  fc.record({ id: fc.uuid(), position: unit01, color: rgbaArb }),
+  { maxLength: 3 },
+);
 
 /** Optional 2×3 gradient transform — `undefined` (axis-aligned) or 6 finite
  *  floats — so the round-trip exercises BOTH the flag=0 and flag=1 wire paths. */
 const gradientTransformArb = fc.option(
-  fc.tuple(finiteCoord, finiteCoord, finiteCoord, finiteCoord, finiteCoord, finiteCoord),
+  fc.tuple(
+    finiteCoord,
+    finiteCoord,
+    finiteCoord,
+    finiteCoord,
+    finiteCoord,
+    finiteCoord,
+  ),
   { nil: undefined },
 );
 
@@ -132,7 +150,12 @@ const paintArb: fc.Arbitrary<Paint> = fc.oneof(
   fc.record({
     type: fc.constant('image' as const),
     imageHash: fc.constantFrom('paint://a.png', 'paint://b.png'),
-    scaleMode: fc.constantFrom('fill', 'fit', 'crop', 'tile') as fc.Arbitrary<ImageScaleMode>,
+    scaleMode: fc.constantFrom(
+      'fill',
+      'fit',
+      'crop',
+      'tile',
+    ) as fc.Arbitrary<ImageScaleMode>,
   }),
 );
 
@@ -153,13 +176,21 @@ const strokeArb: fc.Arbitrary<Stroke> = fc.record(
     // round-trip corpus exercises uniform weights.
     weight: dimension.map(uniformValue),
     opacity: unit01,
-    position: fc.constantFrom('center' as const, 'inside' as const, 'outside' as const),
+    position: fc.constantFrom(
+      'center' as const,
+      'inside' as const,
+      'outside' as const,
+    ),
     visible: fc.boolean(),
     blendMode: blendModeArb,
     // Dash: an arbitrary interval array (incl. empty + odd counts — the wire
     // roundtrip must preserve whatever is written), cap, and phase.
     dashPattern: fc.array(dimension, { maxLength: 4 }),
-    dashCap: fc.constantFrom('butt' as const, 'round' as const, 'square' as const),
+    dashCap: fc.constantFrom(
+      'butt' as const,
+      'round' as const,
+      'square' as const,
+    ),
     dashOffset: finiteCoord,
   },
   { requiredKeys: ['paint', 'weight', 'opacity', 'position', 'visible'] },
@@ -182,7 +213,9 @@ const effectArb: fc.Arbitrary<Effect> = fc.record(
   { requiredKeys: ['type', 'visible', 'radius'] },
 );
 
-const pointArb = fc.tuple(finiteCoord, finiteCoord) as fc.Arbitrary<[number, number]>;
+const pointArb = fc.tuple(finiteCoord, finiteCoord) as fc.Arbitrary<
+  [number, number]
+>;
 
 const endpointsArb: fc.Arbitrary<EndpointComponent> = fc.record({
   start: fc.constantFrom(...ENDPOINT_STYLES),
@@ -192,8 +225,12 @@ const endpointsArb: fc.Arbitrary<EndpointComponent> = fc.record({
 const vertexArb = fc.record({
   x: finiteCoord,
   y: finiteCoord,
-  handleIn: fc.option(fc.record({ x: finiteCoord, y: finiteCoord }), { nil: null }),
-  handleOut: fc.option(fc.record({ x: finiteCoord, y: finiteCoord }), { nil: null }),
+  handleIn: fc.option(fc.record({ x: finiteCoord, y: finiteCoord }), {
+    nil: null,
+  }),
+  handleOut: fc.option(fc.record({ x: finiteCoord, y: finiteCoord }), {
+    nil: null,
+  }),
   vertexType: fc.constantFrom(
     'straight' as const,
     'mirrored' as const,
@@ -205,7 +242,10 @@ const vertexArb = fc.record({
 const pathArb: fc.Arbitrary<PathComponent> = fc.record({
   fillRule: fc.constantFrom('nonzero' as const, 'evenodd' as const),
   subPaths: fc.array(
-    fc.record({ closed: fc.boolean(), vertices: fc.array(vertexArb, { maxLength: 3 }) }),
+    fc.record({
+      closed: fc.boolean(),
+      vertices: fc.array(vertexArb, { maxLength: 3 }),
+    }),
     { maxLength: 2 },
   ),
 });
@@ -344,9 +384,12 @@ function nodeSpecV2(depth: number): fc.Arbitrary<NodeSpecV2> {
 }
 
 /** A forest of v2 node specs (the top-level roots). */
-export const nodeForestV2Arb: fc.Arbitrary<NodeSpecV2[]> = fc.array(nodeSpecV2(2), {
-  maxLength: 3,
-});
+export const nodeForestV2Arb: fc.Arbitrary<NodeSpecV2[]> = fc.array(
+  nodeSpecV2(2),
+  {
+    maxLength: 3,
+  },
+);
 
 /** Materialize a `NodeSpecV2` into a `BaseNode` (no children — added separately). */
 function specToNodeV2(spec: NodeSpecV2): BaseNode {
@@ -360,7 +403,11 @@ function specToNodeV2(spec: NodeSpecV2): BaseNode {
       skew: spec.skew,
       flipHorizontal: spec.flipHorizontal,
     },
-    appearance: { visible: spec.visible, opacity: spec.opacity, blendMode: spec.blendMode },
+    appearance: {
+      visible: spec.visible,
+      opacity: spec.opacity,
+      blendMode: spec.blendMode,
+    },
   };
   if (spec.kind === 'text') {
     // Text rides on factory defaults (one empty paragraph) — exercises the
@@ -385,9 +432,10 @@ function specToNodeV2(spec: NodeSpecV2): BaseNode {
   }
   if (spec.cornerRadius !== null) {
     init.cornerRadius = {
-      cornerRadius: typeof spec.cornerRadius === 'number'
-        ? uniformValue(spec.cornerRadius)
-        : perCornerValue(cornersFromTuple(spec.cornerRadius)),
+      cornerRadius:
+        typeof spec.cornerRadius === 'number'
+          ? uniformValue(spec.cornerRadius)
+          : perCornerValue(cornersFromTuple(spec.cornerRadius)),
     };
   }
   if (spec.cornerSmoothing !== null) {
@@ -397,7 +445,9 @@ function specToNodeV2(spec: NodeSpecV2): BaseNode {
 }
 
 /** Build a populated SceneGraph from a forest of v2 specs (parents-first). */
-export function buildGraphFromForestV2(forest: readonly NodeSpecV2[]): SceneGraph {
+export function buildGraphFromForestV2(
+  forest: readonly NodeSpecV2[],
+): SceneGraph {
   const graph = createStandaloneSceneGraph();
   addForestV2(graph, forest, null);
   return graph;

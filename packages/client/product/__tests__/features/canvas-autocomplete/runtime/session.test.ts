@@ -207,7 +207,9 @@ describe('autocomplete session', () => {
   it('propagates a recent radius edit across equivalent peers beyond the model rewrite', async () => {
     const complete = vi.fn<AutocompleteTransport['complete']>(async (input) => {
       expect(input.shape).toBe('edit');
-      const region = input.region!.replace('<|cursor|>', '').replace('id="b"', 'id="b" radius={12}');
+      const region = input
+        .region!.replace('<|cursor|>', '')
+        .replace('id="b"', 'id="b" radius={12}');
       return {
         completions: [{ text: region, finishReason: 'stop', latencyMs: 1 }],
         timings: { totalMs: 1, providerMs: 1 },
@@ -222,7 +224,13 @@ describe('autocomplete session', () => {
       page.sceneGraph.addNode(
         {
           ...createNode('rect', {
-            transform: { x: (i + 2) * 120, y: 0, width: 100, height: 80, rotation: 0 },
+            transform: {
+              x: (i + 2) * 120,
+              y: 0,
+              width: 100,
+              height: 80,
+              rotation: 0,
+            },
             cornerRadius: { cornerRadius: uniformValue(0) },
           }),
           id,
@@ -237,11 +245,17 @@ describe('autocomplete session', () => {
     session.schedule({ kind: 'action' });
     await vi.runAllTimersAsync();
     expect(complete).toHaveBeenCalledTimes(1);
-    expect(session.getSnapshot().suggestion?.completion.changedIds).toEqual(['b', 'c', 'd', 'e']);
+    expect(session.getSnapshot().suggestion?.completion.changedIds).toEqual([
+      'b',
+      'c',
+      'd',
+      'e',
+    ]);
   });
 
   it('abstains from a cut-off node and previews complete cards before a token-limited tail', async () => {
-    const complete = vi.fn<AutocompleteTransport['complete']>()
+    const complete = vi
+      .fn<AutocompleteTransport['complete']>()
       .mockResolvedValueOnce(
         allSlots('      <Rect id="cut" name="Cut" x={240', 'length'),
       )
@@ -275,12 +289,15 @@ describe('autocomplete session', () => {
     await vi.runAllTimersAsync();
     expect(complete).toHaveBeenCalledTimes(2);
     expect(session.getSnapshot().status).toBe('ready');
-    expect(session.getSnapshot().suggestion?.completion.addedIds).toHaveLength(1);
+    expect(session.getSnapshot().suggestion?.completion.addedIds).toHaveLength(
+      1,
+    );
     expect(local.size().ghosts).toBe(1);
   });
 
   it('uses the safe gap only for abstaining replies, never for a provider failure', async () => {
-    const complete = vi.fn<AutocompleteTransport['complete']>()
+    const complete = vi
+      .fn<AutocompleteTransport['complete']>()
       .mockResolvedValueOnce(allSlots('', 'error'))
       .mockResolvedValueOnce(allSlots(''))
       .mockResolvedValueOnce(
@@ -342,7 +359,9 @@ describe('autocomplete session', () => {
         ...fixture,
         completions: fixture.completions.map((c) => ({
           ...c,
-          text: c.text + '      <Rect id="next" name="Next" x={360} y={0} w={100} h={80} />\n',
+          text:
+            c.text +
+            '      <Rect id="next" name="Next" x={360} y={0} w={100} h={80} />\n',
         })),
       })),
       report: vi.fn(async () => undefined),
@@ -351,9 +370,16 @@ describe('autocomplete session', () => {
     session.schedule({ kind: 'selection' });
     await vi.runAllTimersAsync();
     expect(session.getSnapshot().status).toBe('ready');
-    expect(session.getSnapshot().suggestion?.completion.addedIds).toHaveLength(1);
+    expect(session.getSnapshot().suggestion?.completion.addedIds).toHaveLength(
+      1,
+    );
     expect(session.getSnapshot().suggestion?.completion.patch).toEqual([
-      expect.objectContaining({ op: 'add', node: expect.objectContaining({ attrs: expect.objectContaining({ x: 240 }) }) }),
+      expect.objectContaining({
+        op: 'add',
+        node: expect.objectContaining({
+          attrs: expect.objectContaining({ x: 240 }),
+        }),
+      }),
     ]);
   });
 
@@ -431,7 +457,8 @@ describe('autocomplete session', () => {
   });
 
   it('keeps rejected completion diagnostics typed and free of provider content', async () => {
-    const complete = vi.fn<AutocompleteTransport['complete']>()
+    const complete = vi
+      .fn<AutocompleteTransport['complete']>()
       .mockRejectedValueOnce(new Error('PROVIDER_UNAVAILABLE'))
       .mockResolvedValueOnce(allSlots('      <Rect id="x" w={oops\n'))
       .mockResolvedValueOnce(
@@ -439,7 +466,9 @@ describe('autocomplete session', () => {
           '    <Rect id="bad" name="Bad width" x={240} y={0} w="wide" h={80} />\n',
         ),
       );
-    const report = vi.fn<AutocompleteTransport['report']>(async () => undefined);
+    const report = vi.fn<AutocompleteTransport['report']>(
+      async () => undefined,
+    );
     const { session, local } = await setup({ transport: { complete, report } });
     session.schedule({ kind: 'selection' });
     await vi.runAllTimersAsync();

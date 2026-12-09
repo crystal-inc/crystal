@@ -12,7 +12,11 @@
  *   plus a lifecycle `signal` that fires when the workspace exits.
  */
 import type { BaseNode, NodeId } from '@repo/engine/nodes';
-import type { Bounds, FitBoundsOptions, ViewportState } from '@repo/engine/geometry';
+import type {
+  Bounds,
+  FitBoundsOptions,
+  ViewportState,
+} from '@repo/engine/geometry';
 import type {
   Operation,
   OperationResult,
@@ -66,35 +70,89 @@ import type { UserId } from '@repo/workspace';
 import type { TokenId } from '@repo/engine/tokens';
 
 // ── Subscriptions ───────────────────────────────────────────────
-export interface SubscriptionOptions { signal?: AbortSignal }
+export interface SubscriptionOptions {
+  signal?: AbortSignal;
+}
 
 export interface NodeFilter {
   type?: BaseNode['type'] | BaseNode['type'][];
-  hasComponent?: keyof BaseNode['components'] | (keyof BaseNode['components'])[];
+  hasComponent?:
+    | keyof BaseNode['components']
+    | (keyof BaseNode['components'])[];
   custom?: (node: BaseNode) => boolean;
 }
 
 // ── Event shapes ────────────────────────────────────────────────
-export interface NodeAddedEvent { kind: 'nodeAdded'; nodeId: NodeId; node: BaseNode }
-export interface NodeChangedEvent { kind: 'nodeChanged'; nodeId: NodeId; changedKeys: readonly string[] }
-export interface NodeRemovedEvent { kind: 'nodeRemoved'; nodeId: NodeId }
-export interface SelectionChangedEvent { kind: 'selectionChanged'; selectedIds: readonly NodeId[]; hoveredId: NodeId | null }
-export interface ViewportChangedEvent { kind: 'viewportChanged'; viewport: { x: number; y: number; scale: number } }
-export interface ToolChangedEvent { kind: 'toolChanged'; tool: { activeTool: string; activeSubTool: string | null } }
-export interface PageChangedEvent { kind: 'pageChanged'; activePageId: string }
-export interface TokenChangedEvent { kind: 'tokenChanged'; setId: string; path: string; changeType: 'added' | 'changed' | 'removed' }
-export interface RemoteAwarenessEvent { kind: 'awareness'; userId: UserId; key: string; value: unknown }
+export interface NodeAddedEvent {
+  kind: 'nodeAdded';
+  nodeId: NodeId;
+  node: BaseNode;
+}
+export interface NodeChangedEvent {
+  kind: 'nodeChanged';
+  nodeId: NodeId;
+  changedKeys: readonly string[];
+}
+export interface NodeRemovedEvent {
+  kind: 'nodeRemoved';
+  nodeId: NodeId;
+}
+export interface SelectionChangedEvent {
+  kind: 'selectionChanged';
+  selectedIds: readonly NodeId[];
+  hoveredId: NodeId | null;
+}
+export interface ViewportChangedEvent {
+  kind: 'viewportChanged';
+  viewport: { x: number; y: number; scale: number };
+}
+export interface ToolChangedEvent {
+  kind: 'toolChanged';
+  tool: { activeTool: string; activeSubTool: string | null };
+}
+export interface PageChangedEvent {
+  kind: 'pageChanged';
+  activePageId: string;
+}
+export interface TokenChangedEvent {
+  kind: 'tokenChanged';
+  setId: string;
+  path: string;
+  changeType: 'added' | 'changed' | 'removed';
+}
+export interface RemoteAwarenessEvent {
+  kind: 'awareness';
+  userId: UserId;
+  key: string;
+  value: unknown;
+}
 
 export interface WorkspaceEvents {
-  nodeAdded(filter?: NodeFilter, opts?: SubscriptionOptions): AsyncIterable<NodeAddedEvent>;
-  nodeChanged(filter?: NodeFilter, opts?: SubscriptionOptions): AsyncIterable<NodeChangedEvent>;
-  nodeRemoved(filter?: NodeFilter, opts?: SubscriptionOptions): AsyncIterable<NodeRemovedEvent>;
-  selectionChanged(opts?: SubscriptionOptions): AsyncIterable<SelectionChangedEvent>;
-  viewportChanged(opts?: SubscriptionOptions): AsyncIterable<ViewportChangedEvent>;
+  nodeAdded(
+    filter?: NodeFilter,
+    opts?: SubscriptionOptions,
+  ): AsyncIterable<NodeAddedEvent>;
+  nodeChanged(
+    filter?: NodeFilter,
+    opts?: SubscriptionOptions,
+  ): AsyncIterable<NodeChangedEvent>;
+  nodeRemoved(
+    filter?: NodeFilter,
+    opts?: SubscriptionOptions,
+  ): AsyncIterable<NodeRemovedEvent>;
+  selectionChanged(
+    opts?: SubscriptionOptions,
+  ): AsyncIterable<SelectionChangedEvent>;
+  viewportChanged(
+    opts?: SubscriptionOptions,
+  ): AsyncIterable<ViewportChangedEvent>;
   toolChanged(opts?: SubscriptionOptions): AsyncIterable<ToolChangedEvent>;
   pageChanged(opts?: SubscriptionOptions): AsyncIterable<PageChangedEvent>;
   tokenChanged(opts?: SubscriptionOptions): AsyncIterable<TokenChangedEvent>;
-  awareness(keyPattern: string, opts?: SubscriptionOptions): AsyncIterable<RemoteAwarenessEvent>;
+  awareness(
+    keyPattern: string,
+    opts?: SubscriptionOptions,
+  ): AsyncIterable<RemoteAwarenessEvent>;
 }
 
 // ── Read shapes (current state snapshots) ───────────────────────
@@ -102,10 +160,28 @@ export interface SceneSnapshot {
   nodes: ReadonlyMap<NodeId, BaseNode>;
   rootIds: readonly NodeId[];
 }
-export interface TokenView { tokenId: TokenId; setId: string; path: string; name: string; type: string; value: unknown }
-export interface TokenThemeView { id: string; themeGroupId: string; name: string }
-export interface PageMeta { id: string; name: string }
-export interface WorkspaceMeta { workspaceId: string; workspaceName: string; baseFontSize: number }
+export interface TokenView {
+  tokenId: TokenId;
+  setId: string;
+  path: string;
+  name: string;
+  type: string;
+  value: unknown;
+}
+export interface TokenThemeView {
+  id: string;
+  themeGroupId: string;
+  name: string;
+}
+export interface PageMeta {
+  id: string;
+  name: string;
+}
+export interface WorkspaceMeta {
+  workspaceId: string;
+  workspaceName: string;
+  baseFontSize: number;
+}
 
 // NOTE: getActiveTool() returns an anonymous shape rather than a named
 // ToolState — tool is an editor UI concept, not a workspace concept. The product
@@ -136,7 +212,10 @@ export interface WorkspaceReads {
   getSelection(): Promise<NodeId[]>;
   getHovered(): Promise<NodeId | null>;
   getViewport(): Promise<ViewportState>;
-  getActiveTool(): Promise<{ activeTool: string; activeSubTool: string | null }>;
+  getActiveTool(): Promise<{
+    activeTool: string;
+    activeSubTool: string | null;
+  }>;
   getActivePage(): Promise<string>;
   getPages(): Promise<PageMeta[]>;
   getTheme(): Promise<'light' | 'dark'>;
@@ -155,55 +234,105 @@ export interface WorkspaceAwareness {
 // the `Operation` union and `*Input` shapes — see the import at the top.
 
 export interface WorkspaceActions {
-  insertNode(input: InsertNodeInput): Promise<OperationResult<{ nodeId: NodeId }>>;
-  insertNodeAtPoint(input: InsertNodeAtPointInput): Promise<OperationResult<{ nodeId: NodeId }>>;
-  createPresetFrame(input: CreatePresetFrameInput): Promise<OperationResult<{ frameId: NodeId }>>;
+  insertNode(
+    input: InsertNodeInput,
+  ): Promise<OperationResult<{ nodeId: NodeId }>>;
+  insertNodeAtPoint(
+    input: InsertNodeAtPointInput,
+  ): Promise<OperationResult<{ nodeId: NodeId }>>;
+  createPresetFrame(
+    input: CreatePresetFrameInput,
+  ): Promise<OperationResult<{ frameId: NodeId }>>;
   moveNode(input: MoveNodeInput): Promise<OperationResult>;
-  wrapInContainer(input: WrapInContainerInput): Promise<OperationResult<{ containerId: NodeId }>>;
-  applyAutoLayout(input: ApplyAutoLayoutInput): Promise<OperationResult<{ frameIds: NodeId[] }>>;
-  removeAutoLayout(input: RemoveAutoLayoutInput): Promise<OperationResult<{ frameIds: NodeId[] }>>;
-  toggleAutoLayout(input: ToggleAutoLayoutInput): Promise<OperationResult<{ frameIds: NodeId[] }>>;
+  wrapInContainer(
+    input: WrapInContainerInput,
+  ): Promise<OperationResult<{ containerId: NodeId }>>;
+  applyAutoLayout(
+    input: ApplyAutoLayoutInput,
+  ): Promise<OperationResult<{ frameIds: NodeId[] }>>;
+  removeAutoLayout(
+    input: RemoveAutoLayoutInput,
+  ): Promise<OperationResult<{ frameIds: NodeId[] }>>;
+  toggleAutoLayout(
+    input: ToggleAutoLayoutInput,
+  ): Promise<OperationResult<{ frameIds: NodeId[] }>>;
   setEscapeLock(input: NodeLockInput): Promise<OperationResult>;
   setEnterLock(input: NodeLockInput): Promise<OperationResult>;
   clearLocks(input: { nodeId: NodeId }): Promise<OperationResult>;
-  createComponent(input: CreateComponentInput): Promise<OperationResult<{ setId: NodeId; variantIds: NodeId[] }>>;
-  addVariant(input: { setId: NodeId }): Promise<OperationResult<{ variantId: NodeId }>>;
-  createInstance(input: CreateInstanceInput): Promise<OperationResult<{ instanceId: NodeId }>>;
+  createComponent(
+    input: CreateComponentInput,
+  ): Promise<OperationResult<{ setId: NodeId; variantIds: NodeId[] }>>;
+  addVariant(input: {
+    setId: NodeId;
+  }): Promise<OperationResult<{ variantId: NodeId }>>;
+  createInstance(
+    input: CreateInstanceInput,
+  ): Promise<OperationResult<{ instanceId: NodeId }>>;
   detachInstance(input: { instanceId: NodeId }): Promise<OperationResult>;
-  setInstanceProperty(input: SetInstancePropertyInput): Promise<OperationResult>;
-  addComponentProperty(input: AddComponentPropertyInput): Promise<OperationResult<{ defId: string }>>;
-  editComponentProperty(input: EditComponentPropertyInput): Promise<OperationResult>;
-  deleteComponentProperty(input: DeleteComponentPropertyInput): Promise<OperationResult>;
-  setComponentPropertyRef(input: SetComponentPropertyRefInput): Promise<OperationResult>;
+  setInstanceProperty(
+    input: SetInstancePropertyInput,
+  ): Promise<OperationResult>;
+  addComponentProperty(
+    input: AddComponentPropertyInput,
+  ): Promise<OperationResult<{ defId: string }>>;
+  editComponentProperty(
+    input: EditComponentPropertyInput,
+  ): Promise<OperationResult>;
+  deleteComponentProperty(
+    input: DeleteComponentPropertyInput,
+  ): Promise<OperationResult>;
+  setComponentPropertyRef(
+    input: SetComponentPropertyRefInput,
+  ): Promise<OperationResult>;
   applyToken(input: ApplyTokenInput): Promise<OperationResult>;
   clearTokenBinding(input: ClearBindingInput): Promise<OperationResult>;
-  unwrapContainer(input: UnwrapContainerInput): Promise<OperationResult<{ childIds: NodeId[] }>>;
+  unwrapContainer(
+    input: UnwrapContainerInput,
+  ): Promise<OperationResult<{ childIds: NodeId[] }>>;
   convertNodeType(input: ConvertNodeTypeInput): Promise<OperationResult>;
   removeNode(input: RemoveNodeInput): Promise<OperationResult>;
   reorderChildren(input: ReorderChildrenInput): Promise<OperationResult>;
   updateComponent(input: UpdateComponentInput): Promise<OperationResult>;
   updateNode(input: UpdateNodeInput): Promise<OperationResult>;
-  insertCollectionItem(input: InsertCollectionItemInput): Promise<OperationResult>;
-  updateCollectionItem(input: UpdateCollectionItemInput): Promise<OperationResult>;
-  removeCollectionItem(input: RemoveCollectionItemInput): Promise<OperationResult>;
-  replaceCollectionItems(input: ReplaceCollectionItemsInput): Promise<OperationResult>;
+  insertCollectionItem(
+    input: InsertCollectionItemInput,
+  ): Promise<OperationResult>;
+  updateCollectionItem(
+    input: UpdateCollectionItemInput,
+  ): Promise<OperationResult>;
+  removeCollectionItem(
+    input: RemoveCollectionItemInput,
+  ): Promise<OperationResult>;
+  replaceCollectionItems(
+    input: ReplaceCollectionItemsInput,
+  ): Promise<OperationResult>;
   setTextContent(input: SetTextContentInput): Promise<OperationResult>;
   moveSelection(input: MoveSelectionInput): Promise<OperationResult>;
   renameSelection(input: RenameSelectionInput): Promise<OperationResult>;
   alignSelection(input: AlignSelectionInput): Promise<OperationResult>;
-  distributeSelection(input: DistributeSelectionInput): Promise<OperationResult>;
-  duplicateNodes(input: DuplicateNodesInput): Promise<OperationResult<{ rootIds: string[] }>>;
+  distributeSelection(
+    input: DistributeSelectionInput,
+  ): Promise<OperationResult>;
+  duplicateNodes(
+    input: DuplicateNodesInput,
+  ): Promise<OperationResult<{ rootIds: string[] }>>;
   applyTextMark(input: ApplyTextMarkInput): Promise<OperationResult>;
   applyParagraphAttr(input: ApplyParagraphAttrInput): Promise<OperationResult>;
   applyListKind(input: ApplyListKindInput): Promise<OperationResult>;
-  wrapVariantInComponentSet(input: WrapVariantInComponentSetInput): Promise<OperationResult<{ setId: NodeId }>>;
+  wrapVariantInComponentSet(
+    input: WrapVariantInComponentSetInput,
+  ): Promise<OperationResult<{ setId: NodeId }>>;
   createTokenSet(input: CreateTokenSetInput): Promise<OperationResult>;
   setToken(input: SetTokenInput): Promise<OperationResult>;
   removeToken(input: RemoveTokenInput): Promise<OperationResult>;
   renameToken(input: RenameTokenInput): Promise<OperationResult>;
-  createTokenThemeGroup(input: CreateTokenThemeGroupInput): Promise<OperationResult>;
+  createTokenThemeGroup(
+    input: CreateTokenThemeGroupInput,
+  ): Promise<OperationResult>;
   addTokenTheme(input: AddTokenThemeInput): Promise<OperationResult>;
-  setActiveTokenTheme(input: SetActiveTokenThemeInput): Promise<OperationResult>;
+  setActiveTokenTheme(
+    input: SetActiveTokenThemeInput,
+  ): Promise<OperationResult>;
   dispatch(op: Operation): Promise<OperationResult>;
 }
 
@@ -230,7 +359,10 @@ export interface WorkspaceControls {
    * the flow. OPTIONAL — headless/test surfaces omit it. The plugin font port
    * uses this to prepare fonts before inspecting rendered text.
    */
-  awaitFontsReady?(options?: { timeoutMs?: number; signal?: AbortSignal }): Promise<void>;
+  awaitFontsReady?(options?: {
+    timeoutMs?: number;
+    signal?: AbortSignal;
+  }): Promise<void>;
 }
 
 // ── The full surface ─────────────────────────────────────────────
@@ -240,7 +372,10 @@ export interface WorkspaceSurface {
   awareness: WorkspaceAwareness;
   actions: WorkspaceActions;
   controls: WorkspaceControls;
-  transact<T>(label: string, fn: (actions: WorkspaceActions) => Promise<T>): Promise<T>;
+  transact<T>(
+    label: string,
+    fn: (actions: WorkspaceActions) => Promise<T>,
+  ): Promise<T>;
   /**
    * Run an async write that should NOT appear in the undo stack — the
    * untracked counterpart of `transact`. Used for transient scaffolding

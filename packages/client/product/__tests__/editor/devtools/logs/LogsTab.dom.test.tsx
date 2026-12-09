@@ -404,7 +404,9 @@ describe('LogsTab', () => {
     for (let cycle = 0; cycle < 2; cycle += 1) {
       fireEvent.click(screen.getByRole('button', { name: 'Start tracing' }));
       expect(getDevTraceStore()).not.toBeNull();
-      expect(screen.getByRole('group', { name: 'Trace channels' })).toBeTruthy();
+      expect(
+        screen.getByRole('group', { name: 'Trace channels' }),
+      ).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: 'Start' }));
       act(() => {
         devTrace('design-agent.look-phase', { elapsedMs: 10 });

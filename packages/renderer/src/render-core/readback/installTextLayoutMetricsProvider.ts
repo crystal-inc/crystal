@@ -37,10 +37,10 @@ export function installTextLayoutMetricsProvider(
   }
   const provider = createTextLayoutMetricsChannel(
     transport,
-    (family, weight, italic) =>
-      fonts.resolveFontId(family, weight, italic),
+    (family, weight, italic) => fonts.resolveFontId(family, weight, italic),
   );
-  if (fonts.readFontIds) core.bindTextLayoutMetricsProvider?.(provider, fonts.readFontIds);
+  if (fonts.readFontIds)
+    core.bindTextLayoutMetricsProvider?.(provider, fonts.readFontIds);
   if (publish) setActiveTextLayoutMetricsProvider(provider);
   return provider;
 }

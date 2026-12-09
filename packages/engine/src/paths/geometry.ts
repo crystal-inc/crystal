@@ -18,8 +18,13 @@ export interface PathBounds {
 }
 
 /** Compute bounding box of vertices including control handles */
-export function computeVertexBounds(vertices: readonly PathVertex[]): PathBounds {
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+export function computeVertexBounds(
+  vertices: readonly PathVertex[],
+): PathBounds {
+  let minX = Infinity,
+    minY = Infinity,
+    maxX = -Infinity,
+    maxY = -Infinity;
   for (const v of vertices) {
     minX = Math.min(minX, v.x);
     minY = Math.min(minY, v.y);
@@ -56,8 +61,13 @@ export function computeVertexBounds(vertices: readonly PathVertex[]): PathBounds
  * the handle-aware path collapses to vertex-only for them — same result,
  * no behavioural change for that caller.
  */
-export function computeSubPathsBounds(subPaths: readonly SubPath[]): PathBounds {
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+export function computeSubPathsBounds(
+  subPaths: readonly SubPath[],
+): PathBounds {
+  let minX = Infinity,
+    minY = Infinity,
+    maxX = -Infinity,
+    maxY = -Infinity;
   for (const sp of subPaths) {
     for (const v of sp.vertices) {
       minX = Math.min(minX, v.x);
@@ -82,7 +92,10 @@ export function computeSubPathsBounds(subPaths: readonly SubPath[]): PathBounds 
 }
 
 /** Create normalized copies of vertices offset by bounds origin. Handles stay relative. */
-export function normalizeVertices(vertices: readonly PathVertex[], bounds: PathBounds): PathVertex[] {
+export function normalizeVertices(
+  vertices: readonly PathVertex[],
+  bounds: PathBounds,
+): PathVertex[] {
   return vertices.map((v) => ({
     x: v.x - bounds.minX,
     y: v.y - bounds.minY,
@@ -93,7 +106,10 @@ export function normalizeVertices(vertices: readonly PathVertex[], bounds: PathB
 }
 
 /** Normalize subPaths in place by shifting all vertex positions by bounds origin */
-export function normalizeSubPaths(subPaths: SubPath[], bounds: PathBounds): void {
+export function normalizeSubPaths(
+  subPaths: SubPath[],
+  bounds: PathBounds,
+): void {
   for (const sp of subPaths) {
     for (const v of sp.vertices) {
       v.x -= bounds.minX;
@@ -107,12 +123,20 @@ export function nodeToSubPaths(node: BaseNode): SubPath[] {
   const t = node.components.transform;
   const rect = { x: 0, y: 0, width: t.width, height: t.height };
   switch (getGeometryConfig(node).primitive) {
-    case 'rect':     return [rectToSubPath(rect, rectCorners(node))];
-    case 'ellipse':  return [ellipseToSubPath(rect)];
-    case 'polyline': return hasComponent(node, 'points') ? [lineToSubPath(node.components.points.points)] : [];
-    case 'path':     return hasComponent(node, 'path') ? node.components.path.subPaths : [];
-    case 'radial':   return radialNodeToSubPaths(node, rect.width, rect.height);
-    case 'none':     return [];
+    case 'rect':
+      return [rectToSubPath(rect, rectCorners(node))];
+    case 'ellipse':
+      return [ellipseToSubPath(rect)];
+    case 'polyline':
+      return hasComponent(node, 'points')
+        ? [lineToSubPath(node.components.points.points)]
+        : [];
+    case 'path':
+      return hasComponent(node, 'path') ? node.components.path.subPaths : [];
+    case 'radial':
+      return radialNodeToSubPaths(node, rect.width, rect.height);
+    case 'none':
+      return [];
   }
 }
 
@@ -122,7 +146,11 @@ export function nodeToSubPaths(node: BaseNode): SubPath[] {
 function rectCorners(node: BaseNode): RectCorners {
   return {
     ...(hasComponent(node, 'cornerRadius')
-      ? { cornerRadii: expandCornerValue(node.components.cornerRadius.cornerRadius) }
+      ? {
+          cornerRadii: expandCornerValue(
+            node.components.cornerRadius.cornerRadius,
+          ),
+        }
       : {}),
     ...(hasComponent(node, 'cornerSmoothing')
       ? { cornerSmoothing: node.components.cornerSmoothing.cornerSmoothing }
@@ -133,9 +161,15 @@ function rectCorners(node: BaseNode): RectCorners {
 /** Derive a polygon / star contour from the node's `radialShape` params via the
  *  kernel. Per-corner radii are unsupported for radial geometry, so they fail
  *  explicitly by producing no contour. Returns `[]` when params are absent/invalid. */
-function radialNodeToSubPaths(node: BaseNode, width: number, height: number): SubPath[] {
+function radialNodeToSubPaths(
+  node: BaseNode,
+  width: number,
+  height: number,
+): SubPath[] {
   if (!hasComponent(node, 'radialShape')) return [];
-  const radius = hasComponent(node, 'cornerRadius') ? node.components.cornerRadius.cornerRadius : undefined;
+  const radius = hasComponent(node, 'cornerRadius')
+    ? node.components.cornerRadius.cornerRadius
+    : undefined;
   const cornerRadius = radius ? uniformValueOrNull(radius) : 0;
   if (cornerRadius === null) return [];
   const cornerSmoothing = hasComponent(node, 'cornerSmoothing')

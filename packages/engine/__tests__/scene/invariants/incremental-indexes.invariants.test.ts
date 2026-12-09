@@ -15,8 +15,11 @@ function recomputedChildren(
   graph: SceneGraph,
   nodes: ReadonlyMap<string, { readonly parentId: string | null }>,
 ): Map<string | null, string[]> {
-  const yNodes = (graph as unknown as { yNodes: import('yjs').Map<import('yjs').Map<unknown>> })
-    .yNodes;
+  const yNodes = (
+    graph as unknown as {
+      yNodes: import('yjs').Map<import('yjs').Map<unknown>>;
+    }
+  ).yNodes;
   const groups = new Map<string | null, { id: string; index: string }[]>([
     [null, []],
   ]);
@@ -39,13 +42,17 @@ function expectOrdersMatch(graph: SceneGraph): void {
     expect(graph.getChildIds(parent)).toEqual(ids);
 }
 
-it.prop([fc.array(fc.tuple(fc.boolean(), arbOpSequence(6)), { maxLength: 12 })], {
-  numRuns: 120,
-})(
+it.prop(
+  [fc.array(fc.tuple(fc.boolean(), arbOpSequence(6)), { maxLength: 12 })],
+  {
+    numRuns: 120,
+  },
+)(
   '[I-INC-1] child order, node snapshot and pending child order equal a full recomputation',
   (batches: [boolean, Op[]][]) => {
     const { graph } = freshGraph();
-    const shadow = (graph as unknown as { shadow: Map<string, unknown> }).shadow;
+    const shadow = (graph as unknown as { shadow: Map<string, unknown> })
+      .shadow;
     const published: [ReadonlyMap<string, unknown>, [string, unknown][]][] = [];
     for (const [inTransaction, ops] of batches) {
       if (inTransaction) {

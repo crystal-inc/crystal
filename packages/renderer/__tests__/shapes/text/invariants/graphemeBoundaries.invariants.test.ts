@@ -53,7 +53,10 @@ describe('graphemeBoundaries — invariants', () => {
     },
   );
 
-  it.prop([fc.string({ minLength: 0, maxLength: 30 }), fc.string({ minLength: 0, maxLength: 30 })])(
+  it.prop([
+    fc.string({ minLength: 0, maxLength: 30 }),
+    fc.string({ minLength: 0, maxLength: 30 }),
+  ])(
     'concatenation invariant — graphemes(a + b).length >= graphemes(a).length',
     (a, b) => {
       // Joining two strings can at worst CONNECT a boundary grapheme (e.g.

@@ -72,7 +72,10 @@ export type FrameCommitOutcome =
   | 'pending';
 
 /** Why the native loop rendered a presented frame (`null`: a read-back drain). */
-export type NativeFrameDemand = Exclude<PresentedVisualIdentity['demand'], undefined>;
+export type NativeFrameDemand = Exclude<
+  PresentedVisualIdentity['demand'],
+  undefined
+>;
 export type NativePresentedFrame = PresentedVisualIdentity;
 
 const FRAME_DEMANDS: readonly NativeFrameDemand[] = [
@@ -125,7 +128,8 @@ export function decodeFrameCommitReply(
   if (outcome === undefined) return null;
   const flags = view.getUint8(7);
   if ((flags & ~FRAME_REPLY_FLAG_PROGRAM_POINTER_LIVE) !== 0) return null;
-  const programPointerLive = (flags & FRAME_REPLY_FLAG_PROGRAM_POINTER_LIVE) !== 0;
+  const programPointerLive =
+    (flags & FRAME_REPLY_FLAG_PROGRAM_POINTER_LIVE) !== 0;
   const status = view.getInt32(8, true);
   if (
     version === 2 &&

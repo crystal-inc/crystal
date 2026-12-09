@@ -3,7 +3,9 @@ import type { CollectionKey } from '../../scene/SceneGraphLike';
 import type { BindingTarget } from './targets';
 
 /** The collection whose data a binding target controls, if any. */
-export function bindingTargetCollection(target: BindingTarget): CollectionKey | null {
+export function bindingTargetCollection(
+  target: BindingTarget,
+): CollectionKey | null {
   switch (target.kind) {
     case 'fill':
       return 'fills';
@@ -35,10 +37,26 @@ export function targetCollectionLocator(
   if (collection === null) return null;
 
   switch (target.kind) {
-    case 'fill':   return { collection, itemKey: target.fillKey,   itemIndex: target.itemIndex };
-    case 'stroke': return { collection, itemKey: target.strokeKey, itemIndex: target.itemIndex };
-    case 'effect': return { collection, itemKey: target.effectKey, itemIndex: target.itemIndex };
-    default:       return null;
+    case 'fill':
+      return {
+        collection,
+        itemKey: target.fillKey,
+        itemIndex: target.itemIndex,
+      };
+    case 'stroke':
+      return {
+        collection,
+        itemKey: target.strokeKey,
+        itemIndex: target.itemIndex,
+      };
+    case 'effect':
+      return {
+        collection,
+        itemKey: target.effectKey,
+        itemIndex: target.itemIndex,
+      };
+    default:
+      return null;
   }
 }
 
@@ -51,8 +69,11 @@ export function readCollection(
   collection: CollectionKey,
 ): ReadonlyArray<{ referenceId?: string }> | null {
   switch (collection) {
-    case 'fills':   return node.components.fills?.fills   ?? null;
-    case 'strokes': return node.components.strokes?.strokes ?? null;
-    case 'effects': return node.components.effects?.effects ?? null;
+    case 'fills':
+      return node.components.fills?.fills ?? null;
+    case 'strokes':
+      return node.components.strokes?.strokes ?? null;
+    case 'effects':
+      return node.components.effects?.effects ?? null;
   }
 }

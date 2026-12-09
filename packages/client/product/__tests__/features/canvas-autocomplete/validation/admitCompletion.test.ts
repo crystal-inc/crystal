@@ -33,8 +33,9 @@ describe('admitCompletion — interrupted insert', () => {
       },
       new Set(),
     );
-    expect(incomplete).toMatchObject({ kind: 'rejected', reason: 'unparseable' });
+    expect(incomplete).toMatchObject({
+      kind: 'rejected',
+      reason: 'unparseable',
+    });
   });
-
-
 });

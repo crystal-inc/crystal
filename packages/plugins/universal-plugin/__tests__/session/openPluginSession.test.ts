@@ -12,7 +12,16 @@ describe('openPluginSession — lifecycle', () => {
     ac.abort();
     let ran = false;
 
-    const session = await openPluginSession(backend, 'figma', { main() { ran = true; } }, { signal: ac.signal });
+    const session = await openPluginSession(
+      backend,
+      'figma',
+      {
+        main() {
+          ran = true;
+        },
+      },
+      { signal: ac.signal },
+    );
 
     expect(ran).toBe(false);
     expect(committed).toHaveLength(0);
@@ -23,17 +32,25 @@ describe('openPluginSession — lifecycle', () => {
     const { backend, events } = makeFakeSessionBackend();
     let closes = 0;
     backend.ui = {
-      show() {}, postMessage() {}, onMessage() {}, resize() {}, close() { closes++; },
+      show() {},
+      postMessage() {},
+      onMessage() {},
+      resize() {},
+      close() {
+        closes++;
+      },
     };
 
-    await expect(openPluginSession(backend, 'figma', {
-      main(api) {
-        const figma = api as FigmaSessionLike;
-        figma.on('selectionchange', () => {});
-        figma.showUI('<p>open</p>');
-        throw new Error('main failed');
-      },
-    })).rejects.toThrow('main failed');
+    await expect(
+      openPluginSession(backend, 'figma', {
+        main(api) {
+          const figma = api as FigmaSessionLike;
+          figma.on('selectionchange', () => {});
+          figma.showUI('<p>open</p>');
+          throw new Error('main failed');
+        },
+      }),
+    ).rejects.toThrow('main failed');
 
     expect(events.sel.ended).toBe(events.sel.started);
     expect(closes).toBe(1);
@@ -59,18 +76,30 @@ describe('openPluginSession — lifecycle', () => {
     // main() ran + committed exactly once.
     expect(committed).toHaveLength(1);
     expect(committed[0]!.label).toBe('plugin: run');
-    expect(committed[0]!.ops.some((o) => o.kind === 'create' && o.nodeKind === 'rect')).toBe(true);
+    expect(
+      committed[0]!.ops.some(
+        (o) => o.kind === 'create' && o.nodeKind === 'rect',
+      ),
+    ).toBe(true);
 
     // the events hub subscribed the selection stream lazily on figma.on(...).
     expect(events.sel.started).toBe(1);
 
     // a selection change fires the handler → a SECOND, separately-labeled commit.
-    events.sel.push({ kind: 'selectionChanged', selectedIds: ['a'], hoveredId: null });
+    events.sel.push({
+      kind: 'selectionChanged',
+      selectedIds: ['a'],
+      hoveredId: null,
+    });
     await settle(() => committed.length === 2);
 
     expect(committed).toHaveLength(2);
     expect(committed[1]!.label).toBe('plugin: selectionchange');
-    expect(committed[1]!.ops.some((o) => o.kind === 'create' && o.nodeKind === 'ellipse')).toBe(true);
+    expect(
+      committed[1]!.ops.some(
+        (o) => o.kind === 'create' && o.nodeKind === 'ellipse',
+      ),
+    ).toBe(true);
 
     session.close();
   });
@@ -97,7 +126,11 @@ describe('openPluginSession — lifecycle', () => {
 
     // a post-close push delivers nothing → no new commit.
     const before = committed.length;
-    events.sel.push({ kind: 'selectionChanged', selectedIds: ['x'], hoveredId: null });
+    events.sel.push({
+      kind: 'selectionChanged',
+      selectedIds: ['x'],
+      hoveredId: null,
+    });
     await settle(() => committed.length > before, 5);
     expect(committed.length).toBe(before);
   });
@@ -119,7 +152,9 @@ describe('openPluginSession — lifecycle', () => {
       postMessage() {},
       onMessage() {},
       resize() {},
-      close() { closes++; },
+      close() {
+        closes++;
+      },
     };
     const session = await openPluginSession(backend, 'figma', { main() {} });
 

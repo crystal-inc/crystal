@@ -49,8 +49,16 @@ export function setToken(
   assertOptionalMatchingIdentityString(token.setId, setId, 'token.setId');
   const validPath = invalidNameFailure(validateTokenPath(token.path));
   if (validPath) return validPath;
-  const prepared = preparePersistedTokenRecord({ ...token, id: tokenId }, setId);
-  const preflight = preflightPreparedTokenWrite(internals, setId, tokenId, prepared);
+  const prepared = preparePersistedTokenRecord(
+    { ...token, id: tokenId },
+    setId,
+  );
+  const preflight = preflightPreparedTokenWrite(
+    internals,
+    setId,
+    tokenId,
+    prepared,
+  );
   if (!preflight.ok) return preflight;
   // An existing token is patched in place, whichever layout holds it; a new
   // one is always created as a flat record.
@@ -76,7 +84,10 @@ export function preflightTokenWrite(
   assertOptionalMatchingIdentityString(token.setId, setId, 'token.setId');
   const validPath = invalidNameFailure(validateTokenPath(token.path));
   if (validPath) return validPath;
-  const prepared = preparePersistedTokenRecord({ ...token, id: tokenId }, setId);
+  const prepared = preparePersistedTokenRecord(
+    { ...token, id: tokenId },
+    setId,
+  );
   return preflightPreparedTokenWrite(internals, setId, tokenId, prepared);
 }
 
@@ -91,7 +102,10 @@ function preflightPreparedTokenWrite(
   | InvalidTokenNameFailure
   | {
       readonly ok: false;
-      readonly reason: 'TokenLocationConflict' | 'StaleSource' | 'DestinationMissing';
+      readonly reason:
+        | 'TokenLocationConflict'
+        | 'StaleSource'
+        | 'DestinationMissing';
     } {
   const validPath = invalidNameFailure(validateTokenPath(token.path));
   if (validPath) return validPath;
@@ -105,7 +119,8 @@ function preflightPreparedTokenWrite(
   ) {
     return freezeResult({ ok: false, reason: 'StaleSource' });
   }
-  if (!internals.ySets.has(setId)) return freezeResult({ ok: false, reason: 'DestinationMissing' });
+  if (!internals.ySets.has(setId))
+    return freezeResult({ ok: false, reason: 'DestinationMissing' });
   const path = getTokenAtPath(internals, setId, token.path);
   if (path.kind === 'TokenNameConflict') {
     if (located.kind !== 'Found' || !path.conflictingIds.includes(tokenId)) {
@@ -148,14 +163,19 @@ export function removeTokensBatch(
       return freezeResult({ ok: false, reason: 'DuplicateToken' });
     seen.add(input.tokenId);
     const located = getTokenLocation(internals, input.tokenId);
-    if (located.kind === 'Missing') return freezeResult({ ok: false, reason: 'Missing' });
+    if (located.kind === 'Missing')
+      return freezeResult({ ok: false, reason: 'Missing' });
     if (located.kind === 'TokenLocationConflict') {
       return freezeResult({ ok: false, reason: 'TokenLocationConflict' });
     }
     if (!sameLocation(located.location, input.expectedLocation)) {
       return freezeResult({ ok: false, reason: 'StaleSource' });
     }
-    const handle = getTokenRecord(internals, input.tokenId, located.location.setId);
+    const handle = getTokenRecord(
+      internals,
+      input.tokenId,
+      located.location.setId,
+    );
     if (!handle) return freezeResult({ ok: false, reason: 'StaleSource' });
     const tokens = handle.container;
     plan.push({

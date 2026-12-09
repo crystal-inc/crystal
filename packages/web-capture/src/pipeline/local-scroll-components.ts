@@ -1,5 +1,8 @@
 import type { WebImportLayerNode } from '@repo/api-contracts';
-import { CaptureControlChangedPageError, type CaptureHost } from '../capture-host';
+import {
+  CaptureControlChangedPageError,
+  type CaptureHost,
+} from '../capture-host';
 import { parseColor } from '../css-paints';
 
 type ScrollFacts = NonNullable<

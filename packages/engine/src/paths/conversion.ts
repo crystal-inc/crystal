@@ -46,11 +46,17 @@ export function rectToSubPath(rect: Rect, corners?: RectCorners): SubPath {
 
   const radii = corners?.cornerRadii;
   if (radii === undefined) {
-    return { vertices: points.map((p) => straightVertex(p.x, p.y)), closed: true };
+    return {
+      vertices: points.map((p) => straightVertex(p.x, p.y)),
+      closed: true,
+    };
   }
   const ring = CORNER_KEYS.map((corner) => radii[corner]);
   if (!ring.some((radius) => Number.isFinite(radius) && radius > 0)) {
-    return { vertices: points.map((p) => straightVertex(p.x, p.y)), closed: true };
+    return {
+      vertices: points.map((p) => straightVertex(p.x, p.y)),
+      closed: true,
+    };
   }
 
   return {
@@ -70,10 +76,34 @@ export function ellipseToSubPath(rect: Rect): SubPath {
 
   return {
     vertices: [
-      { x: cx, y: y, handleIn: { x: -kx, y: 0 }, handleOut: { x: kx, y: 0 }, vertexType: 'mirrored' },
-      { x: x + width, y: cy, handleIn: { x: 0, y: -ky }, handleOut: { x: 0, y: ky }, vertexType: 'mirrored' },
-      { x: cx, y: y + height, handleIn: { x: kx, y: 0 }, handleOut: { x: -kx, y: 0 }, vertexType: 'mirrored' },
-      { x: x, y: cy, handleIn: { x: 0, y: ky }, handleOut: { x: 0, y: -ky }, vertexType: 'mirrored' },
+      {
+        x: cx,
+        y: y,
+        handleIn: { x: -kx, y: 0 },
+        handleOut: { x: kx, y: 0 },
+        vertexType: 'mirrored',
+      },
+      {
+        x: x + width,
+        y: cy,
+        handleIn: { x: 0, y: -ky },
+        handleOut: { x: 0, y: ky },
+        vertexType: 'mirrored',
+      },
+      {
+        x: cx,
+        y: y + height,
+        handleIn: { x: kx, y: 0 },
+        handleOut: { x: -kx, y: 0 },
+        vertexType: 'mirrored',
+      },
+      {
+        x: x,
+        y: cy,
+        handleIn: { x: 0, y: ky },
+        handleOut: { x: 0, y: -ky },
+        vertexType: 'mirrored',
+      },
     ],
     closed: true,
   };
@@ -85,4 +115,3 @@ export function lineToSubPath(points: [number, number][]): SubPath {
     closed: false,
   };
 }
-

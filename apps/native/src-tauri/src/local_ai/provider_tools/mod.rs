@@ -13,6 +13,7 @@ use crate::local_ai::downloads::{admission, disk, locks, transfer, verified, Pro
 
 use catalog::Artifact;
 pub use catalog::Provider;
+use disk::{private_directory, require_space, Staging};
 pub use manager::{ProviderTools, Shortage};
 use std::{
     collections::HashMap,
@@ -23,7 +24,6 @@ use std::{
         Arc, Mutex,
     },
 };
-use disk::{private_directory, require_space, Staging};
 use tauri::{ipc::Channel, State};
 
 type Listener = Arc<dyn Fn(Progress) + Send + Sync>;
@@ -383,7 +383,10 @@ fn notify_auth_ready(app: &tauri::AppHandle) {
             if crate::startup::is_active(&app) {
                 let _ = app.emit("crystal://provider-tools-ready", ());
             } else {
-                let _ = app.state::<super::LocalAiProcessState>().shutdown_async().await;
+                let _ = app
+                    .state::<super::LocalAiProcessState>()
+                    .shutdown_async()
+                    .await;
             }
         }
     });

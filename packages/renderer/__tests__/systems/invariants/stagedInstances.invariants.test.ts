@@ -23,7 +23,10 @@ interface Spec {
 const spec: fc.Arbitrary<Spec> = fc.record({
   variants: fc.array(
     fc.array(
-      fc.tuple(fc.integer({ min: 1, max: 60 }), fc.integer({ min: 1, max: 40 })),
+      fc.tuple(
+        fc.integer({ min: 1, max: 60 }),
+        fc.integer({ min: 1, max: 40 }),
+      ),
       { minLength: 1, maxLength: 4 },
     ),
     { minLength: 1, maxLength: 3 },
@@ -40,7 +43,11 @@ const spec: fc.Arbitrary<Spec> = fc.record({
 
 function arrive(graph: SceneGraph, spec: Spec): Set<string> {
   const ids = new Set<string>();
-  const add = (node: ReturnType<typeof createNode>, id: string, parentId: string | null) => {
+  const add = (
+    node: ReturnType<typeof createNode>,
+    id: string,
+    parentId: string | null,
+  ) => {
     node.id = id;
     graph.addNode(node, parentId);
     ids.add(id);
@@ -64,7 +71,11 @@ function arrive(graph: SceneGraph, spec: Spec): Set<string> {
       null,
     );
     spec.variants.forEach((children, v) => {
-      add(column({ componentVariant: { coordinates: {} } }), `variant.${v}`, 'set');
+      add(
+        column({ componentVariant: { coordinates: {} } }),
+        `variant.${v}`,
+        'set',
+      );
       children.forEach(([width, height], i) =>
         add(
           createNode('rect', { transform: { x: 0, y: 0, width, height } }),
@@ -77,11 +88,20 @@ function arrive(graph: SceneGraph, spec: Spec): Set<string> {
     spec.instances.forEach((instance, s) => {
       add(column(), `section.${s}`, 'page');
       const node = createInstanceNode({
-        transform: { x: 0, y: 0, width: instance.width, height: 10, rotation: 0 },
+        transform: {
+          x: 0,
+          y: 0,
+          width: instance.width,
+          height: 10,
+          rotation: 0,
+        },
         componentSetId: 'set',
         variantId: `variant.${instance.variant % spec.variants.length}`,
       });
-      node.components.appearance = { ...node.components.appearance, visible: instance.visible };
+      node.components.appearance = {
+        ...node.components.appearance,
+        visible: instance.visible,
+      };
       add(node, `instance.${s}`, `section.${s}`);
     });
   });
@@ -101,20 +121,29 @@ function land(spec: Spec, deadline: () => number) {
 
 describe('staged landing holding instances', () => {
   it.prop(
-    [spec, fc.constantFrom<'past' | 'tight' | 'loose'>('past', 'tight', 'loose')],
+    [
+      spec,
+      fc.constantFrom<'past' | 'tight' | 'loose'>('past', 'tight', 'loose'),
+    ],
     { seed: 20261125, numRuns: 60 },
-  )('prepares the same whatever the step budget', (input, budget) => {
-    const whole = land(input, () => Number.POSITIVE_INFINITY);
-    const stepped = land(input, () =>
-      budget === 'past' ? 0 : performance.now() + (budget === 'tight' ? 0.05 : 3),
-    );
-    try {
-      expect(stepped.status).toBe(whole.status);
-      expect(canonical(stepped.f.graph)).toEqual(canonical(whole.f.graph));
-      expect(effective(stepped.f)).toEqual(effective(whole.f));
-    } finally {
-      whole.f.close();
-      stepped.f.close();
-    }
-  }, 60_000);
+  )(
+    'prepares the same whatever the step budget',
+    (input, budget) => {
+      const whole = land(input, () => Number.POSITIVE_INFINITY);
+      const stepped = land(input, () =>
+        budget === 'past'
+          ? 0
+          : performance.now() + (budget === 'tight' ? 0.05 : 3),
+      );
+      try {
+        expect(stepped.status).toBe(whole.status);
+        expect(canonical(stepped.f.graph)).toEqual(canonical(whole.f.graph));
+        expect(effective(stepped.f)).toEqual(effective(whole.f));
+      } finally {
+        whole.f.close();
+        stepped.f.close();
+      }
+    },
+    60_000,
+  );
 });

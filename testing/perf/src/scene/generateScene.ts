@@ -41,7 +41,9 @@ export async function generateScene(sceneId: string): Promise<GeneratedScene> {
   );
   const page = doc.getPages()[0]!;
   const selection = await withPinnedNonDeterminism(() =>
-    doc.atomic('Generate scene', () => spec.build(page.sceneGraph, doc.programs)),
+    doc.atomic('Generate scene', () =>
+      spec.build(page.sceneGraph, doc.programs),
+    ),
   );
 
   return {

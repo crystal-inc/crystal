@@ -53,15 +53,25 @@ function openDatabase(): Promise<IDBDatabase> {
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
-    request.onblocked = () => reject(new Error('plugin artifact database is blocked'));
+    request.onblocked = () =>
+      reject(new Error('plugin artifact database is blocked'));
   });
 }
 
-async function catalogError(transaction: IDBTransaction): Promise<PluginArtifactStoreError | undefined> {
-  const found = await requestResult(transaction.objectStore(PLUGIN_ARTIFACT_STORES.meta).get(CATALOG_VERSION_KEY));
+async function catalogError(
+  transaction: IDBTransaction,
+): Promise<PluginArtifactStoreError | undefined> {
+  const found = await requestResult(
+    transaction
+      .objectStore(PLUGIN_ARTIFACT_STORES.meta)
+      .get(CATALOG_VERSION_KEY),
+  );
   if (found === undefined) return { kind: 'CatalogVersionMissing' };
   if (found !== PLUGIN_CATALOG_VERSION) {
-    return { kind: 'UnsupportedCatalogVersion', found: typeof found === 'number' ? found : -1 };
+    return {
+      kind: 'UnsupportedCatalogVersion',
+      found: typeof found === 'number' ? found : -1,
+    };
   }
   return undefined;
 }
@@ -71,7 +81,10 @@ function storageFailure(operation: string): PluginArtifactStoreResult<never> {
 }
 
 function isUint8Array(value: unknown): value is Uint8Array {
-  return ArrayBuffer.isView(value) && Object.prototype.toString.call(value) === '[object Uint8Array]';
+  return (
+    ArrayBuffer.isView(value) &&
+    Object.prototype.toString.call(value) === '[object Uint8Array]'
+  );
 }
 
 function recordLooksValid(value: unknown): value is InstalledPluginArtifact {
@@ -96,11 +109,16 @@ async function verifyArtifact(
 ): Promise<PluginArtifactStoreResult<InstalledPluginArtifact>> {
   const corrupt = (): PluginArtifactStoreResult<InstalledPluginArtifact> => ({
     ok: false,
-    error: { kind: 'ArtifactCorrupt', pluginId: expectedPluginId, digest: expectedDigest },
+    error: {
+      kind: 'ArtifactCorrupt',
+      pluginId: expectedPluginId,
+      digest: expectedDigest,
+    },
   });
   if (!recordLooksValid(stored)) return corrupt();
   const packageBytes = stored.packageBytes.slice();
-  if (stored.pluginId !== expectedPluginId || stored.digest !== expectedDigest) return corrupt();
+  if (stored.pluginId !== expectedPluginId || stored.digest !== expectedDigest)
+    return corrupt();
   if ((await sha256Hex(packageBytes)) !== expectedDigest) return corrupt();
   const parsed = await parsePluginPackage(packageBytes);
   if (
@@ -126,10 +144,17 @@ async function verifyArtifact(
   };
 }
 
-function verifyGrants(stored: unknown, artifact: InstalledPluginArtifact): PluginArtifactStoreResult<PluginGrantState> {
+function verifyGrants(
+  stored: unknown,
+  artifact: InstalledPluginArtifact,
+): PluginArtifactStoreResult<PluginGrantState> {
   const corrupt = (): PluginArtifactStoreResult<PluginGrantState> => ({
     ok: false,
-    error: { kind: 'GrantStateCorrupt', pluginId: artifact.pluginId, digest: artifact.digest },
+    error: {
+      kind: 'GrantStateCorrupt',
+      pluginId: artifact.pluginId,
+      digest: artifact.digest,
+    },
   });
   if (typeof stored !== 'object' || stored === null) return corrupt();
   const candidate = stored as Partial<PluginGrantState>;
@@ -145,9 +170,12 @@ function verifyGrants(stored: unknown, artifact: InstalledPluginArtifact): Plugi
         !artifact.manifest.permissions.includes(permission),
     ) ||
     candidate.networkOrigins.some(
-      (origin) => typeof origin !== 'string' || !artifact.manifest.network?.allowedOrigins.includes(origin),
+      (origin) =>
+        typeof origin !== 'string' ||
+        !artifact.manifest.network?.allowedOrigins.includes(origin),
     ) ||
-    (candidate.networkOrigins.length > 0 && !candidate.permissions.includes('network')) ||
+    (candidate.networkOrigins.length > 0 &&
+      !candidate.permissions.includes('network')) ||
     new Set(candidate.permissions).size !== candidate.permissions.length ||
     new Set(candidate.networkOrigins).size !== candidate.networkOrigins.length
   ) {
@@ -165,7 +193,9 @@ function verifyGrants(stored: unknown, artifact: InstalledPluginArtifact): Plugi
 }
 
 export class IndexedDbPluginArtifactStore implements PluginArtifactStore {
-  async getActive(pluginId: string): Promise<PluginArtifactStoreResult<PluginInstallation | undefined>> {
+  async getActive(
+    pluginId: string,
+  ): Promise<PluginArtifactStoreResult<PluginInstallation | undefined>> {
     let db: IDBDatabase | undefined;
     try {
       db = await openDatabase();
@@ -202,7 +232,13 @@ export class IndexedDbPluginArtifactStore implements PluginArtifactStore {
       if (!artifact.ok) return artifact;
       const grants = verifyGrants(storedGrants, artifact.value);
       if (!grants.ok) return grants;
-      return { ok: true, value: Object.freeze({ artifact: artifact.value, grants: grants.value }) };
+      return {
+        ok: true,
+        value: Object.freeze({
+          artifact: artifact.value,
+          grants: grants.value,
+        }),
+      };
     } catch {
       return storageFailure('getActive');
     } finally {
@@ -210,7 +246,9 @@ export class IndexedDbPluginArtifactStore implements PluginArtifactStore {
     }
   }
 
-  async listActive(): Promise<PluginArtifactStoreResult<readonly PluginInstallation[]>> {
+  async listActive(): Promise<
+    PluginArtifactStoreResult<readonly PluginInstallation[]>
+  > {
     let db: IDBDatabase | undefined;
     try {
       db = await openDatabase();
@@ -229,23 +267,39 @@ export class IndexedDbPluginArtifactStore implements PluginArtifactStore {
         await done;
         return { ok: false, error: versionError };
       }
-      const activeStore = transaction.objectStore(PLUGIN_ARTIFACT_STORES.active);
-      const pluginIds = (await requestResult(activeStore.getAllKeys())).map(String);
-      const digests = (await requestResult<string[]>(activeStore.getAll())).map(String);
-      const artifactStore = transaction.objectStore(PLUGIN_ARTIFACT_STORES.artifacts);
+      const activeStore = transaction.objectStore(
+        PLUGIN_ARTIFACT_STORES.active,
+      );
+      const pluginIds = (await requestResult(activeStore.getAllKeys())).map(
+        String,
+      );
+      const digests = (await requestResult<string[]>(activeStore.getAll())).map(
+        String,
+      );
+      const artifactStore = transaction.objectStore(
+        PLUGIN_ARTIFACT_STORES.artifacts,
+      );
       const grantStore = transaction.objectStore(PLUGIN_ARTIFACT_STORES.grants);
       const records: unknown[] = [];
       const grantRecords: unknown[] = [];
-      for (const digest of digests) records.push(await requestResult(artifactStore.get(digest)));
-      for (const pluginId of pluginIds) grantRecords.push(await requestResult(grantStore.get(pluginId)));
+      for (const digest of digests)
+        records.push(await requestResult(artifactStore.get(digest)));
+      for (const pluginId of pluginIds)
+        grantRecords.push(await requestResult(grantStore.get(pluginId)));
       await done;
       const verified: PluginInstallation[] = [];
       for (let index = 0; index < pluginIds.length; index += 1) {
-        const artifact = await verifyArtifact(records[index], pluginIds[index]!, digests[index]!);
+        const artifact = await verifyArtifact(
+          records[index],
+          pluginIds[index]!,
+          digests[index]!,
+        );
         if (!artifact.ok) return artifact;
         const grants = verifyGrants(grantRecords[index], artifact.value);
         if (!grants.ok) return grants;
-        verified.push(Object.freeze({ artifact: artifact.value, grants: grants.value }));
+        verified.push(
+          Object.freeze({ artifact: artifact.value, grants: grants.value }),
+        );
       }
       return { ok: true, value: Object.freeze(verified) };
     } catch {
@@ -260,7 +314,11 @@ export class IndexedDbPluginArtifactStore implements PluginArtifactStore {
     grants: PluginGrantState,
     expectedActiveDigest: string | undefined,
   ): Promise<PluginArtifactStoreResult<void>> {
-    const verified = await verifyArtifact(artifact, artifact.pluginId, artifact.digest);
+    const verified = await verifyArtifact(
+      artifact,
+      artifact.pluginId,
+      artifact.digest,
+    );
     if (!verified.ok) return verified;
     const verifiedGrants = verifyGrants(grants, verified.value);
     if (!verifiedGrants.ok) return verifiedGrants;
@@ -283,18 +341,27 @@ export class IndexedDbPluginArtifactStore implements PluginArtifactStore {
         await done.catch(() => undefined);
         return { ok: false, error: versionError };
       }
-      const activeStore = transaction.objectStore(PLUGIN_ARTIFACT_STORES.active);
-      const currentDigest = await requestResult<string | undefined>(activeStore.get(artifact.pluginId));
+      const activeStore = transaction.objectStore(
+        PLUGIN_ARTIFACT_STORES.active,
+      );
+      const currentDigest = await requestResult<string | undefined>(
+        activeStore.get(artifact.pluginId),
+      );
       if (currentDigest !== expectedActiveDigest) {
         transaction.abort();
         await done.catch(() => undefined);
         return { ok: false, error: { kind: 'ConcurrentModification' } };
       }
-      const artifactStore = transaction.objectStore(PLUGIN_ARTIFACT_STORES.artifacts);
+      const artifactStore = transaction.objectStore(
+        PLUGIN_ARTIFACT_STORES.artifacts,
+      );
       artifactStore.put(verified.value, artifact.digest);
       activeStore.put(artifact.digest, artifact.pluginId);
-      transaction.objectStore(PLUGIN_ARTIFACT_STORES.grants).put(verifiedGrants.value, artifact.pluginId);
-      if (currentDigest !== undefined && currentDigest !== artifact.digest) artifactStore.delete(currentDigest);
+      transaction
+        .objectStore(PLUGIN_ARTIFACT_STORES.grants)
+        .put(verifiedGrants.value, artifact.pluginId);
+      if (currentDigest !== undefined && currentDigest !== artifact.digest)
+        artifactStore.delete(currentDigest);
       await done;
       return { ok: true, value: undefined };
     } catch {
@@ -304,10 +371,16 @@ export class IndexedDbPluginArtifactStore implements PluginArtifactStore {
     }
   }
 
-  async updateGrants(grants: PluginGrantState, expectedActiveDigest: string): Promise<PluginArtifactStoreResult<void>> {
+  async updateGrants(
+    grants: PluginGrantState,
+    expectedActiveDigest: string,
+  ): Promise<PluginArtifactStoreResult<void>> {
     const active = await this.getActive(grants.pluginId);
     if (!active.ok) return active;
-    if (!active.value || active.value.artifact.digest !== expectedActiveDigest) {
+    if (
+      !active.value ||
+      active.value.artifact.digest !== expectedActiveDigest
+    ) {
       return { ok: false, error: { kind: 'ConcurrentModification' } };
     }
     const verified = verifyGrants(grants, active.value.artifact);
@@ -316,7 +389,11 @@ export class IndexedDbPluginArtifactStore implements PluginArtifactStore {
     try {
       db = await openDatabase();
       const transaction = db.transaction(
-        [PLUGIN_ARTIFACT_STORES.meta, PLUGIN_ARTIFACT_STORES.active, PLUGIN_ARTIFACT_STORES.grants],
+        [
+          PLUGIN_ARTIFACT_STORES.meta,
+          PLUGIN_ARTIFACT_STORES.active,
+          PLUGIN_ARTIFACT_STORES.grants,
+        ],
         'readwrite',
       );
       const done = transactionDone(transaction);
@@ -327,14 +404,18 @@ export class IndexedDbPluginArtifactStore implements PluginArtifactStore {
         return { ok: false, error: versionError };
       }
       const currentDigest = await requestResult<string | undefined>(
-        transaction.objectStore(PLUGIN_ARTIFACT_STORES.active).get(grants.pluginId),
+        transaction
+          .objectStore(PLUGIN_ARTIFACT_STORES.active)
+          .get(grants.pluginId),
       );
       if (currentDigest !== expectedActiveDigest) {
         transaction.abort();
         await done.catch(() => undefined);
         return { ok: false, error: { kind: 'ConcurrentModification' } };
       }
-      transaction.objectStore(PLUGIN_ARTIFACT_STORES.grants).put(verified.value, grants.pluginId);
+      transaction
+        .objectStore(PLUGIN_ARTIFACT_STORES.grants)
+        .put(verified.value, grants.pluginId);
       await done;
       return { ok: true, value: undefined };
     } catch {
@@ -344,7 +425,10 @@ export class IndexedDbPluginArtifactStore implements PluginArtifactStore {
     }
   }
 
-  async remove(pluginId: string, expectedActiveDigest: string): Promise<PluginArtifactStoreResult<void>> {
+  async remove(
+    pluginId: string,
+    expectedActiveDigest: string,
+  ): Promise<PluginArtifactStoreResult<void>> {
     let db: IDBDatabase | undefined;
     try {
       db = await openDatabase();
@@ -364,15 +448,21 @@ export class IndexedDbPluginArtifactStore implements PluginArtifactStore {
         await done.catch(() => undefined);
         return { ok: false, error: versionError };
       }
-      const activeStore = transaction.objectStore(PLUGIN_ARTIFACT_STORES.active);
-      const currentDigest = await requestResult<string | undefined>(activeStore.get(pluginId));
+      const activeStore = transaction.objectStore(
+        PLUGIN_ARTIFACT_STORES.active,
+      );
+      const currentDigest = await requestResult<string | undefined>(
+        activeStore.get(pluginId),
+      );
       if (currentDigest !== expectedActiveDigest) {
         transaction.abort();
         await done.catch(() => undefined);
         return { ok: false, error: { kind: 'ConcurrentModification' } };
       }
       activeStore.delete(pluginId);
-      transaction.objectStore(PLUGIN_ARTIFACT_STORES.artifacts).delete(expectedActiveDigest);
+      transaction
+        .objectStore(PLUGIN_ARTIFACT_STORES.artifacts)
+        .delete(expectedActiveDigest);
       transaction.objectStore(PLUGIN_ARTIFACT_STORES.grants).delete(pluginId);
       await done;
       return { ok: true, value: undefined };

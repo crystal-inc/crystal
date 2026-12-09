@@ -2,7 +2,11 @@ import { unimplementedRuntimePorts } from '../../../src/frontends/session/stubs'
 import type { HostId } from '../../../src/host';
 import type { EventsHub } from '../../../src/frontends/runtime/events';
 import type { SessionActionRunner } from '../../../src/frontends/session/action';
-import type { PluginRuntime, PluginUI, PluginUIShowOptions } from '../../../src/frontends/session/types';
+import type {
+  PluginRuntime,
+  PluginUI,
+  PluginUIShowOptions,
+} from '../../../src/frontends/session/types';
 
 /**
  * A capturing {@link PluginUI} fake for the SDK `ui.*` façade tests (R4, layer D).
@@ -15,7 +19,11 @@ import type { PluginRuntime, PluginUI, PluginUIShowOptions } from '../../../src/
 export function makeFakeUi() {
   const posted: unknown[] = [];
   const shown: { source: string; opts: PluginUIShowOptions }[] = [];
-  const state = { resized: null as { width: number; height: number } | null, closed: 0, subscriptions: 0 };
+  const state = {
+    resized: null as { width: number; height: number } | null,
+    closed: 0,
+    subscriptions: 0,
+  };
   let inbound: ((payload: unknown) => void) | undefined;
 
   const ui: PluginUI = {
@@ -63,7 +71,12 @@ export function makeFakeUi() {
  */
 export function makeUiRuntime(ui: PluginUI, host: HostId): PluginRuntime {
   const events: EventsHub = { on() {}, off() {}, dispose() {} };
-  return { ...unimplementedRuntimePorts(host), ui, events, closeSession: () => {} };
+  return {
+    ...unimplementedRuntimePorts(host),
+    ui,
+    events,
+    closeSession: () => {},
+  };
 }
 
 /**
@@ -76,10 +89,13 @@ export function makeUiRuntime(ui: PluginUI, host: HostId): PluginRuntime {
  */
 export function stubActionRunner<F>(): SessionActionRunner<F> {
   const fail = (): never => {
-    throw new Error('stubActionRunner: scene ops are not exercised by ui façade tests');
+    throw new Error(
+      'stubActionRunner: scene ops are not exercised by ui façade tests',
+    );
   };
   return {
-    run: <R,>(_label: string, handler: () => R | Promise<R>) => Promise.resolve(handler()),
+    run: <R>(_label: string, handler: () => R | Promise<R>) =>
+      Promise.resolve(handler()),
     dispatch: (_label: string, handler: () => void | Promise<void>) => {
       void Promise.resolve(handler()).catch(() => {});
     },

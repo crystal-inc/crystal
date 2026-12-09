@@ -212,7 +212,10 @@ function run({ events: sequence, importEnd, opens }: Scenario): void {
     const active = activeEntries();
     for (let at = log.length - 1; at >= 0; at -= 1) {
       const other = log[at]!;
-      if (other.key === key && (other.entry === PERMANENT || active.has(other.entry)))
+      if (
+        other.key === key &&
+        (other.entry === PERMANENT || active.has(other.entry))
+      )
         return other;
     }
     return undefined;
@@ -261,7 +264,9 @@ function run({ events: sequence, importEnd, opens }: Scenario): void {
     log.some(
       (w, at) =>
         w.entry === entry &&
-        log.slice(at + 1).some((later) => later.key === w.key && later.entry === PERMANENT),
+        log
+          .slice(at + 1)
+          .some((later) => later.key === w.key && later.entry === PERMANENT),
     );
   const overwrittenByImport = (entry: number) =>
     [...log, ...equal].some((w) => w.entry === entry && importKeys.has(w.key));
@@ -280,7 +285,10 @@ function run({ events: sequence, importEnd, opens }: Scenario): void {
     const at = `${kind} of ${entry.label}`;
     check(at);
     // Side effects belong to exactly the entry being undone or redone.
-    expect(ran.every(label => label === entry.label), context()).toBe(true);
+    expect(
+      ran.every((label) => label === entry.label),
+      context(),
+    ).toBe(true);
     // A step that changes no document only runs local effects, or
     // undoes an entry that wrote a property back to where it started,
     // which history counts as a change of its own (see `keeps effects when
@@ -290,9 +298,11 @@ function run({ events: sequence, importEnd, opens }: Scenario): void {
     // it; from then on its redo and undo are its own no-op steps too.
     const key = keyOf(entry);
     // So is one a completed import (still counting) wrote over.
-    const importCounts =
-      manager.undoEntries().some((other) => other.label === 'Import');
-    if ((importHeld || importCounts) && overwrittenByImport(key)) consumed.add(key);
+    const importCounts = manager
+      .undoEntries()
+      .some((other) => other.label === 'Import');
+    if ((importHeld || importCounts) && overwrittenByImport(key))
+      consumed.add(key);
     // And one a writer outside history (a peer, a discarded import) wrote over.
     if (overwrittenPermanently(key)) consumed.add(key);
     // While the import is held, an undo or redo never reaches past
@@ -333,8 +343,7 @@ function run({ events: sequence, importEnd, opens }: Scenario): void {
       hold();
       for (const w of event.writes) importKeys.add(w.key);
       apply(importing, event.writes, () => IMPORT_PENDING);
-    }
-    else if (event.kind === 'remote')
+    } else if (event.kind === 'remote')
       apply(remote, event.writes, () => PERMANENT);
     else if (event.kind === 'edit') {
       manager.stopCapturing();
@@ -376,7 +385,8 @@ function run({ events: sequence, importEnd, opens }: Scenario): void {
       .undoEntries()
       .find((entry) => entry.label === 'Import');
     for (const w of [...log, ...equal])
-      if (w.entry === IMPORT_PENDING) w.entry = importEntry ? keyOf(importEntry) : PERMANENT;
+      if (w.entry === IMPORT_PENDING)
+        w.entry = importEntry ? keyOf(importEntry) : PERMANENT;
   } else {
     importWrite.held?.discard();
     for (const w of [...log, ...equal])

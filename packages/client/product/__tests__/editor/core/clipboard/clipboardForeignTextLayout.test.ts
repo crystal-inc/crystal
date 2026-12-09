@@ -446,7 +446,8 @@ it.each(['same file', 'different file'] as const)(
   async (scenario) => {
     const source = await documentState('overlap-source');
     const first = await documentState('overlap-first');
-    const second = scenario === 'same file' ? first : await documentState('overlap-second');
+    const second =
+      scenario === 'same file' ? first : await documentState('overlap-second');
     const { instances } = await labelledSet(source);
     const { snapshot } = copyRoots(source, [instances[0]!.id]);
     const small = contentMetrics(() => 1);

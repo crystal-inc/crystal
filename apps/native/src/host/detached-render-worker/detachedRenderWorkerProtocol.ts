@@ -1,14 +1,23 @@
 import type { LocalAgentEditorWorkObservation } from '@repo/api-contracts/local-ai/helper';
-import type { DetachedRenderEditorAccess, DetachedRenderJob, RenderDetachedOffThread } from '@repo/product/detached-render';
+import type {
+  DetachedRenderEditorAccess,
+  DetachedRenderJob,
+  RenderDetachedOffThread,
+} from '@repo/product/detached-render';
 import type { WorkspaceBackend } from '@repo/workspace';
 
 export type DetachedRenderOperation =
   | { kind: 'measurement-module' }
-  | { kind: 'fonts'; tuples: Parameters<DetachedRenderEditorAccess['residentFonts']>[0] }
+  | {
+      kind: 'fonts';
+      tuples: Parameters<DetachedRenderEditorAccess['residentFonts']>[0];
+    }
   | { kind: 'image'; key: string }
   | { kind: 'native'; command: string; args: unknown };
 
-export type DetachedRenderWorkerResult = Awaited<ReturnType<RenderDetachedOffThread>>;
+export type DetachedRenderWorkerResult = Awaited<
+  ReturnType<RenderDetachedOffThread>
+>;
 
 export interface DetachedRenderStart {
   job: DetachedRenderJob;
@@ -28,7 +37,10 @@ export const errorDetail = (error: unknown) =>
 
 /** A reply port belongs to one call and is closed on reply, failure or cancellation. */
 export function callRenderOwner<T>(
-  target: MessagePort, operation: DetachedRenderOperation, signal: AbortSignal, transfer: Transferable[] = [],
+  target: MessagePort,
+  operation: DetachedRenderOperation,
+  signal: AbortSignal,
+  transfer: Transferable[] = [],
 ): Promise<T> {
   signal.throwIfAborted();
   const channel = new MessageChannel();
@@ -37,16 +49,27 @@ export function callRenderOwner<T>(
       channel.port1.close();
       signal.removeEventListener('abort', abort);
     };
-    const abort = () => { close(); reject(signal.reason); };
+    const abort = () => {
+      close();
+      reject(signal.reason);
+    };
     signal.addEventListener('abort', abort, { once: true });
-    channel.port1.onmessage = ({ data }: MessageEvent<{ value: T } | { error: string }>) => {
+    channel.port1.onmessage = ({
+      data,
+    }: MessageEvent<{ value: T } | { error: string }>) => {
       close();
       if ('error' in data) reject(new Error(data.error));
       else resolve(data.value);
     };
-    channel.port1.onmessageerror = () => { close(); reject(new Error('Invalid detached render response')); };
+    channel.port1.onmessageerror = () => {
+      close();
+      reject(new Error('Invalid detached render response'));
+    };
     try {
-      target.postMessage({ type: 'call', operation } satisfies DetachedRenderMessage, [channel.port2, ...transfer]);
+      target.postMessage(
+        { type: 'call', operation } satisfies DetachedRenderMessage,
+        [channel.port2, ...transfer],
+      );
     } catch (error) {
       close();
       channel.port2.close();
@@ -56,7 +79,8 @@ export function callRenderOwner<T>(
 }
 
 export async function answerRenderCall(
-  port: MessagePort, run: () => Promise<unknown>,
+  port: MessagePort,
+  run: () => Promise<unknown>,
   transfers: (value: unknown) => Transferable[] = () => [],
 ) {
   try {

@@ -764,7 +764,10 @@ describe('TransformInteraction — Shift endpoint angles', () => {
       const initial = h.graph.getNode('linear')!.components;
       const transform = { ...initial.transform };
       const points = {
-        points: initial.points!.points.map(([x, y]): [number, number] => [x, y]),
+        points: initial.points!.points.map(([x, y]): [number, number] => [
+          x,
+          y,
+        ]),
       };
       const angles = [
         [12, 0],
@@ -789,7 +792,9 @@ describe('TransformInteraction — Shift endpoint angles', () => {
             expect(h.graph.getNode('linear')!.components.transform).toEqual(
               transform,
             );
-            expect(h.graph.getNode('linear')!.components.points).toEqual(points);
+            expect(h.graph.getNode('linear')!.components.points).toEqual(
+              points,
+            );
             interaction = beginEndpoint(h.ctx, h.moving);
           }
           const target = {
@@ -819,7 +824,9 @@ describe('TransformInteraction — Shift endpoint angles', () => {
           expect(fixed.x, label).toBeCloseTo(100, 8);
           expect(fixed.y, label).toBeCloseTo(100, 8);
           // Returning to the original segment is a no-op, with no undo entry.
-          expect(h.commits, label).toEqual(angle === 0 ? [] : ['Move endpoint']);
+          expect(h.commits, label).toEqual(
+            angle === 0 ? [] : ['Move endpoint'],
+          );
           expect(h.getPresence(), label).toBeNull();
           expect(h.keydowns.size, label).toBe(0);
           expect(h.keyups.size, label).toBe(0);

@@ -79,9 +79,9 @@ describe('resolveMainOpening', () => {
   });
 
   it('reads the legacy key, and nothing saved for another file', () => {
-    expect(
-      openingCamera(open({ key: 'ref', legacyKey: 'w' })),
-    ).toEqual(saved.pageCameras.p1);
+    expect(openingCamera(open({ key: 'ref', legacyKey: 'w' }))).toEqual(
+      saved.pageCameras.p1,
+    );
     expect(openingCamera(open({ workspaceId: 'x' }))).toBeUndefined();
   });
 });

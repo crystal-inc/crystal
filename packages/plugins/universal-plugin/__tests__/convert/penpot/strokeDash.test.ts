@@ -3,16 +3,28 @@ import { neutralDashToPenpotStyle } from '../../../src/convert/penpot/strokeDash
 
 describe('neutralDashToPenpotStyle (degrade to preset + report, never silent)', () => {
   it('empty / absent pattern → solid (exact)', () => {
-    expect(neutralDashToPenpotStyle(undefined, 2)).toEqual({ style: 'solid', exact: true });
-    expect(neutralDashToPenpotStyle([], 2)).toEqual({ style: 'solid', exact: true });
+    expect(neutralDashToPenpotStyle(undefined, 2)).toEqual({
+      style: 'solid',
+      exact: true,
+    });
+    expect(neutralDashToPenpotStyle([], 2)).toEqual({
+      style: 'solid',
+      exact: true,
+    });
   });
 
   it('canonical dashed [width*2, width] → dashed (exact)', () => {
-    expect(neutralDashToPenpotStyle([4, 2], 2)).toEqual({ style: 'dashed', exact: true });
+    expect(neutralDashToPenpotStyle([4, 2], 2)).toEqual({
+      style: 'dashed',
+      exact: true,
+    });
   });
 
   it('canonical dotted [0, width*2] → dotted (exact)', () => {
-    expect(neutralDashToPenpotStyle([0, 4], 2)).toEqual({ style: 'dotted', exact: true });
+    expect(neutralDashToPenpotStyle([0, 4], 2)).toEqual({
+      style: 'dotted',
+      exact: true,
+    });
   });
 
   it('an arbitrary interval array degrades to the nearest preset with exact:false (reported)', () => {

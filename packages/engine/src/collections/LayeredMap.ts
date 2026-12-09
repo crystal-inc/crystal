@@ -119,7 +119,9 @@ export class LayeredMap<K, V> implements ReadonlyMap<K, V> {
     callbackfn: (value: V, key: K, map: ReadonlyMap<K, V>) => void,
     thisArg?: unknown,
   ): void {
-    this.#native().forEach((value, key) => callbackfn.call(thisArg, value, key, this));
+    this.#native().forEach((value, key) =>
+      callbackfn.call(thisArg, value, key, this),
+    );
   }
 
   [Symbol.iterator](): MapIterator<[K, V]> {

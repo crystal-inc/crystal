@@ -28,7 +28,9 @@ describe('borderRadius token binding — uniform & per-corner', () => {
   let doc: WorkspaceDoc;
 
   beforeEach(async () => {
-    doc = await WorkspaceTesting.open({ workspaceId: `cr-${crypto.randomUUID()}` });
+    doc = await WorkspaceTesting.open({
+      workspaceId: `cr-${crypto.randomUUID()}`,
+    });
     setCurrentDoc(doc);
     const page = doc.getPages()[0]!;
     attachSceneGraph(page.sceneGraph);
@@ -37,16 +39,27 @@ describe('borderRadius token binding — uniform & per-corner', () => {
       id: 's',
       name: 'Radii',
       tokens: {
-        'radius.lg': { name: 'radius.lg', type: 'borderRadius', value: { type: 'borderRadius', source: '12' } },
+        'radius.lg': {
+          name: 'radius.lg',
+          type: 'borderRadius',
+          value: { type: 'borderRadius', source: '12' },
+        },
       },
     });
   });
 
   it('per-corner bind writes only the targeted corner slot', () => {
     const page = doc.getPages()[0]!;
-    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 , rotation: 0 } });
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+    });
     rect.components.cornerRadius = {
-      cornerRadius: perCornerValue({ topLeft: 0, topRight: 0, bottomRight: 0, bottomLeft: 0 }),
+      cornerRadius: perCornerValue({
+        topLeft: 0,
+        topRight: 0,
+        bottomRight: 0,
+        bottomLeft: 0,
+      }),
     };
     page.sceneGraph.addNode(rect);
 
@@ -59,9 +72,19 @@ describe('borderRadius token binding — uniform & per-corner', () => {
 
     const stored = page.sceneGraph.getNode(rect.id);
     expect(stored?.components.cornerRadius?.cornerRadius).toEqual(
-      perCornerValue({ topLeft: 12, topRight: 0, bottomRight: 0, bottomLeft: 0 }),
+      perCornerValue({
+        topLeft: 12,
+        topRight: 0,
+        bottomRight: 0,
+        bottomLeft: 0,
+      }),
     );
-    expect(asPureReference(stored?.components.valueSources?.sources['cornerRadius:topLeft']?.source ?? '')).toBe('radius.lg');
+    expect(
+      asPureReference(
+        stored?.components.valueSources?.sources['cornerRadius:topLeft']
+          ?.source ?? '',
+      ),
+    ).toBe('radius.lg');
   });
 
   it('persists a uniform corner radius binding and follows its token', async () => {

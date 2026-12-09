@@ -1,6 +1,9 @@
 import { expect, it } from 'vitest';
 import { LocalScene } from '@repo/engine/scene';
-import { createStandaloneSceneGraph, createTestNode } from '@repo/engine/testing';
+import {
+  createStandaloneSceneGraph,
+  createTestNode,
+} from '@repo/engine/testing';
 import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';
 import { DeferredSceneUnits } from '../../../src/render-core/delta/sceneStream';
 import { DecodedPoolV2, applyDeltaV2ToPool } from './_deltaDecodeV2';
@@ -27,7 +30,9 @@ it('streams one large page and takes a distant component set whole in the first 
   const graph = webPage();
   const nodesPerFrame = 500;
 
-  function stream(checkBulk: (bulk: ArrayBuffer, inPool: (id: string) => boolean) => void) {
+  function stream(
+    checkBulk: (bulk: ArrayBuffer, inPool: (id: string) => boolean) => void,
+  ) {
     const serializer = new DeltaSerializerV2(graph, new LocalScene(graph));
     try {
       serializer.setSceneStreamFocus(() => ['s0-3'], nodesPerFrame);
@@ -49,7 +54,9 @@ it('streams one large page and takes a distant component set whole in the first 
         applyDeltaV2ToPool(pool, delta);
         expect(++frames).toBeLessThan(20);
       }
-      expect(canonicalDump(pool, serializer, graph)).toEqual(fullBulkDump(graph));
+      expect(canonicalDump(pool, serializer, graph)).toEqual(
+        fullBulkDump(graph),
+      );
     } finally {
       serializer.dispose();
     }
@@ -103,7 +110,14 @@ it('takes an outer required set whole when a set nested in it is walked first', 
   const units = new DeferredSceneUnits();
   units.reset(['outer']);
   // The outer set is larger than one frame; the inner one comes first.
-  const taken = units.take(graph, ['inner', 'outer'], () => [], false, 200, true);
+  const taken = units.take(
+    graph,
+    ['inner', 'outer'],
+    () => [],
+    false,
+    200,
+    true,
+  );
   expect(taken).toEqual([{ id: 'outer', whole: true }]);
   expect(units.size).toBe(0);
 });

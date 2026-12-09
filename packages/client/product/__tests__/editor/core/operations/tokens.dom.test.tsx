@@ -175,7 +175,8 @@ describe('tokens canonical ops', () => {
     });
     expect(inserted.ok).toBe(true);
     const originalShadow = structuredClone(
-      page.sceneGraph.getNode(inserted.data!.nodeId)!.components.effects!.effects[0]!,
+      page.sceneGraph.getNode(inserted.data!.nodeId)!.components.effects!
+        .effects[0]!,
     );
 
     const result = await applyToken({

@@ -3,7 +3,11 @@ import {
   textFragmentToPmJson,
   type TextDocJson,
 } from '../../nodes/text/textDocFragment';
-import type { BaseNode, NodeComponents, TextComponent } from '../../nodes/types';
+import type {
+  BaseNode,
+  NodeComponents,
+  TextComponent,
+} from '../../nodes/types';
 import type { SourceImportIR, SourceImportPage } from './types';
 
 /**
@@ -12,13 +16,14 @@ import type { SourceImportIR, SourceImportPage } from './types';
  * cannot be cloned; it travels as its ProseMirror JSON. Everything else is
  * plain data, Maps and byte arrays.
  */
-export interface SourceImportIRTransfer
-  extends Omit<SourceImportIR, 'pages'> {
+export interface SourceImportIRTransfer extends Omit<SourceImportIR, 'pages'> {
   readonly pages: readonly SourceImportPageTransfer[];
 }
 
-export interface SourceImportPageTransfer
-  extends Omit<SourceImportPage, 'nodes'> {
+export interface SourceImportPageTransfer extends Omit<
+  SourceImportPage,
+  'nodes'
+> {
   readonly nodes: readonly SourceImportNodeTransfer[];
 }
 

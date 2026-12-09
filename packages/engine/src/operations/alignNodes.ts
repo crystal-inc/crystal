@@ -45,7 +45,8 @@ export function alignNodes(
     const node = graph.getNode(id);
     if (!node) continue;
     const worldBounds = getNodeWorldBounds(graph, id);
-    const nodeSize = axis === 'horizontal' ? worldBounds.width : worldBounds.height;
+    const nodeSize =
+      axis === 'horizontal' ? worldBounds.width : worldBounds.height;
     let target: number;
     switch (anchor) {
       case 'start':

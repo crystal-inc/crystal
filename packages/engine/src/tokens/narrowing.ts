@@ -39,15 +39,21 @@ export const DEFAULT_BASE_FONT_SIZE = 16;
  * has shipped a working configurable base. Penpot has the field and the UI, and
  * its resolver never reads it.)
  */
-export function narrowDimension(literal: ParsedLiteral, baseFontSize: number): number {
-  if (literal.type !== 'dimension') throw new Error(`narrowDimension: got ${literal.type}`);
-  if (literal.unit === 'rem' || literal.unit === 'em') return literal.value * baseFontSize;
+export function narrowDimension(
+  literal: ParsedLiteral,
+  baseFontSize: number,
+): number {
+  if (literal.type !== 'dimension')
+    throw new Error(`narrowDimension: got ${literal.type}`);
+  if (literal.unit === 'rem' || literal.unit === 'em')
+    return literal.value * baseFontSize;
   if (literal.unit === '%') return literal.value / 100;
   return literal.value;
 }
 
 export function narrowColor(literal: ParsedLiteral): RGBA {
-  if (literal.type !== 'color') throw new Error(`narrowColor: got ${literal.type}`);
+  if (literal.type !== 'color')
+    throw new Error(`narrowColor: got ${literal.type}`);
   return literal.rgba;
 }
 
@@ -59,12 +65,14 @@ export function narrowPaint(literal: ParsedLiteral): Paint {
 }
 
 export function narrowBoolean(literal: ParsedLiteral): boolean {
-  if (literal.type !== 'boolean') throw new Error(`narrowBoolean: got ${literal.type}`);
+  if (literal.type !== 'boolean')
+    throw new Error(`narrowBoolean: got ${literal.type}`);
   return literal.value;
 }
 
 export function narrowString(literal: ParsedLiteral): string {
-  if (literal.type !== 'string') throw new Error(`narrowString: got ${literal.type}`);
+  if (literal.type !== 'string')
+    throw new Error(`narrowString: got ${literal.type}`);
   return literal.value;
 }
 
@@ -74,8 +82,12 @@ export function narrowString(literal: ParsedLiteral): string {
  * argument is still required, so one narrowing call reads like the next and a
  * caller cannot decide per literal whether the document's setting matters).
  */
-export function narrowNumber(literal: ParsedLiteral, baseFontSize: number): number {
-  if (literal.type === 'dimension') return narrowDimension(literal, baseFontSize);
+export function narrowNumber(
+  literal: ParsedLiteral,
+  baseFontSize: number,
+): number {
+  if (literal.type === 'dimension')
+    return narrowDimension(literal, baseFontSize);
   if (literal.type === 'fontWeight') return literal.value;
   throw new Error(`narrowNumber: got ${literal.type}`);
 }

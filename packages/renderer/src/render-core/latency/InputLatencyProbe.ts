@@ -258,7 +258,10 @@ export class InputLatencyProbe {
     const reservation = this.reservations.get(token.inputSeq);
     if (reservation?.token !== token) return false;
     this.reservations.delete(token.inputSeq);
-    if (!this.enabled || (this.sampler === null && !this.supportsPresentedFrames)) {
+    if (
+      !this.enabled ||
+      (this.sampler === null && !this.supportsPresentedFrames)
+    ) {
       this.clearTimeoutFor(token.inputSeq);
       this.enqueue([terminalReservation('unsupported', reservation)]);
       return false;
@@ -346,7 +349,9 @@ export class InputLatencyProbe {
   ): readonly InputLatencySample[] {
     if (visualWork) return NO_LATENCY_SAMPLES;
     const mark = this.takeExact(identity);
-    return mark ? this.enqueue([terminal('unpainted', mark)]) : NO_LATENCY_SAMPLES;
+    return mark
+      ? this.enqueue([terminal('unpainted', mark)])
+      : NO_LATENCY_SAMPLES;
   }
 
   onUnsupported(identity: InputVisualIdentity): readonly InputLatencySample[] {
@@ -483,7 +488,9 @@ export class InputLatencyProbe {
     return samples;
   }
 
-  private enqueue(samples: InputLatencySample[]): readonly InputLatencySample[] {
+  private enqueue(
+    samples: InputLatencySample[],
+  ): readonly InputLatencySample[] {
     if (samples.length === 0) return NO_LATENCY_SAMPLES;
     this.resolved.push(...samples);
     this.onResolutionPending?.();
@@ -531,7 +538,8 @@ export class InputLatencyProbe {
     )[0];
     if (
       reservation !== undefined &&
-      (mark === undefined || reservation.token.inputSeq < mark.identity.inputSeq)
+      (mark === undefined ||
+        reservation.token.inputSeq < mark.identity.inputSeq)
     ) {
       this.reservations.delete(reservation.token.inputSeq);
       this.clearTimeoutFor(reservation.token.inputSeq);

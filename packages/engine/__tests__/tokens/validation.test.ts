@@ -65,7 +65,9 @@ describe('validateTokenValue', () => {
     expect(
       validateTokenValue('sizing', { type: 'sizing', source: '1.5rem' }),
     ).toEqual({ ok: true });
-    expect(validateTokenValue('sizing', { type: 'sizing', source: 24 })).toEqual({
+    expect(
+      validateTokenValue('sizing', { type: 'sizing', source: 24 }),
+    ).toEqual({
       ok: false,
       reason: 'Primitive token must have a source string',
     });

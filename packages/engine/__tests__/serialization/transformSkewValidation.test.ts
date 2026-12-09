@@ -62,15 +62,27 @@ describe('partial transform basis writes', () => {
   it.each([
     ['rotation', 41, { rotation: 41, skew: -13 }],
     ['skew', 22, { rotation: 17, skew: 22 }],
-  ] as const)('updates only %s and preserves its basis counterpart', (field, value, expected) => {
-    const graph = createStandaloneSceneGraph();
-    const node = createNode('rect', {
-      transform: { x: 1, y: 2, width: 30, height: 40, rotation: 17, skew: -13 },
-    });
-    graph.addNode(node);
+  ] as const)(
+    'updates only %s and preserves its basis counterpart',
+    (field, value, expected) => {
+      const graph = createStandaloneSceneGraph();
+      const node = createNode('rect', {
+        transform: {
+          x: 1,
+          y: 2,
+          width: 30,
+          height: 40,
+          rotation: 17,
+          skew: -13,
+        },
+      });
+      graph.addNode(node);
 
-    graph.updateComponent(node.id, 'transform', { [field]: value });
+      graph.updateComponent(node.id, 'transform', { [field]: value });
 
-    expect(graph.getNode(node.id)?.components.transform).toMatchObject(expected);
-  });
+      expect(graph.getNode(node.id)?.components.transform).toMatchObject(
+        expected,
+      );
+    },
+  );
 });

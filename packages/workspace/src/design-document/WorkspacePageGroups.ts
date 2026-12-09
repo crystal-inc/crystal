@@ -57,13 +57,21 @@ function indicesForAnchor(
 export interface PageGroupWriter {
   createGroup(
     id: string,
-    fields: { readonly name: string; readonly color: PageGroupColor; readonly index: string },
+    fields: {
+      readonly name: string;
+      readonly color: PageGroupColor;
+      readonly index: string;
+    },
   ): void;
   /** Set a field of a live group; a missing group is a no-op. */
   setGroupField(id: string, key: string, value: unknown): void;
   deleteGroup(id: string): void;
   /** Place a live page under `groupId` (`null`: the root) at `index`. */
-  setPageMembership(pageId: string, groupId: string | null, index: string): void;
+  setPageMembership(
+    pageId: string,
+    groupId: string | null,
+    index: string,
+  ): void;
   deletePage(pageId: string): void;
 }
 
@@ -100,7 +108,8 @@ export function yjsPageGroupStorage(
             yGroup.set(SYS_INDEX, fields.index);
             getYGroups().set(id, yGroup);
           },
-          setGroupField: (id, key, value) => getYGroups().get(id)?.set(key, value),
+          setGroupField: (id, key, value) =>
+            getYGroups().get(id)?.set(key, value),
           deleteGroup: (id) => getYGroups().delete(id),
           setPageMembership: (pageId, groupId, index) => {
             const yPage = getYPages().get(pageId);
@@ -157,7 +166,8 @@ export class WorkspacePageGroups {
   }
 
   getGroups(): readonly PageStripGroup[] {
-    return this.sortedGroupsCache.current ??= this.readGroups().sort(byIndexThenId);
+    return (this.sortedGroupsCache.current ??=
+      this.readGroups().sort(byIndexThenId));
   }
 
   /** Current records, including changes whose observers have yet to publish. */
@@ -257,7 +267,9 @@ export class WorkspacePageGroups {
   }
 
   setGroupColor(id: string, color: PageGroupColor): void {
-    this.storage.write((writer) => writer.setGroupField(id, GROUP_COLOR, color));
+    this.storage.write((writer) =>
+      writer.setGroupField(id, GROUP_COLOR, color),
+    );
   }
 
   movePagesToGroup(
@@ -281,7 +293,9 @@ export class WorkspacePageGroups {
         : groupMembers(pagesSnapshot, groups, groupId).filter(
             (page) => !moving.has(page.id),
           );
-    const livePageIds = pageIds.filter((pageId) => this.storage.hasPage(pageId));
+    const livePageIds = pageIds.filter((pageId) =>
+      this.storage.hasPage(pageId),
+    );
     const indices = indicesForAnchor(siblings, anchor, livePageIds.length);
     const sourceGroupIds = new Set(
       pagesSnapshot.flatMap((page) =>
@@ -293,7 +307,13 @@ export class WorkspacePageGroups {
       livePageIds.forEach((pageId, index) =>
         writer.setPageMembership(pageId, groupId, indices[index]!),
       );
-      this.deleteEmptyGroups(writer, sourceGroupIds, moving, pagesSnapshot, groupId);
+      this.deleteEmptyGroups(
+        writer,
+        sourceGroupIds,
+        moving,
+        pagesSnapshot,
+        groupId,
+      );
     });
   }
 

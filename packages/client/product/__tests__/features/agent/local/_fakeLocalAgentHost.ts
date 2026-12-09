@@ -47,7 +47,12 @@ export function fakeLocalAgentHost(documentId: string) {
       if (!principal)
         return Response.json(
           {
-            json: { defined: false, code: 'UNAVAILABLE', status: 503, message: 'unbound' },
+            json: {
+              defined: false,
+              code: 'UNAVAILABLE',
+              status: 503,
+              message: 'unbound',
+            },
           },
           { status: 503 },
         );
@@ -61,7 +66,9 @@ export function fakeLocalAgentHost(documentId: string) {
     syncDocument: vi.fn(async (): Promise<Uint8Array> => {
       order.push('sync');
       if (!opened)
-        throw Object.assign(new Error('LOCAL_AGENT_NOT_OPEN'), { code: 'NOT_OPEN' });
+        throw Object.assign(new Error('LOCAL_AGENT_NOT_OPEN'), {
+          code: 'NOT_OPEN',
+        });
       return new Uint8Array([0]);
     }),
     closeDocument: vi.fn(async () => {

@@ -30,7 +30,10 @@
  * their inline sources, including rich runs, into the same asset registry.
  */
 import type { SourceImportIR, SourceImportPage } from '@repo/engine/import';
-import { stageImageNodeAssets, stagePaintImageAssets } from '@repo/engine/import';
+import {
+  stageImageNodeAssets,
+  stagePaintImageAssets,
+} from '@repo/engine/import';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { FigmaTreeNode } from './buildTree';
 import type { FigmaBlob } from './parseFigFile';
@@ -96,7 +99,9 @@ export function convertFigmaTreeToSourceIR(
     const internal = canvasNode.node.internalOnly === true;
     // Figma's internal canvas: its components go to the library page; the rest is its own bookkeeping.
     const children = internal
-      ? canvasNode.children.filter((child) => LIBRARY_ROOT_TYPES.has(child.type))
+      ? canvasNode.children.filter((child) =>
+          LIBRARY_ROOT_TYPES.has(child.type),
+        )
       : canvasNode.children;
     if (internal && children.length < canvasNode.children.length)
       push('Import', INTERNAL_CANVAS_SKIPPED);
@@ -110,10 +115,19 @@ export function convertFigmaTreeToSourceIR(
     );
     // Parents-first is the IR invariant `validateSourceIR` enforces; the
     // converter emits children-first, so reorder before the nodes leave here.
-    const paintAssets = stagePaintImageAssets(orderParentsFirst(converted, rootIds));
+    const paintAssets = stagePaintImageAssets(
+      orderParentsFirst(converted, rootIds),
+    );
     const nodes = paintAssets.nodes;
     for (const [hash, bytes] of paintAssets.assets) assets.set(hash, bytes);
-    for (const failure of paintAssets.failures) push('Image', failure.kind === 'decode-failed' ? failure.reason : 'Image Fill source was not inline', failure.nodeId);
+    for (const failure of paintAssets.failures)
+      push(
+        'Image',
+        failure.kind === 'decode-failed'
+          ? failure.reason
+          : 'Image Fill source was not inline',
+        failure.nodeId,
+      );
 
     // Stage this canvas's image nodes (shared with web import). The `.fig`
     // importer reproduces its historical silent skip — a non-data or undecodable

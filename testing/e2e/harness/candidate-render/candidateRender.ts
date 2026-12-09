@@ -32,7 +32,9 @@ export function candidateRenderChunkName(runId: number, index: number): string {
 interface CandidateRenderElement {}
 
 export interface CandidateRenderTransportDependencies {
-  findByAccessibleName(name: string): Promise<readonly CandidateRenderElement[]>;
+  findByAccessibleName(
+    name: string,
+  ): Promise<readonly CandidateRenderElement[]>;
   clickControl(element: CandidateRenderElement): Promise<void>;
   readAccessibleValue(
     element: CandidateRenderElement,

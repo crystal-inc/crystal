@@ -20,17 +20,17 @@ export function CrystalMark({
 }: CrystalMarkProps): JSX.Element {
   return (
     <svg
-      aria-hidden="true"
+      aria-hidden='true'
       className={className}
-      data-brand-mark="crystal"
+      data-brand-mark='crystal'
       fill={solid ? 'currentColor' : 'none'}
-      focusable="false"
+      focusable='false'
       stroke={solid ? 'none' : 'currentColor'}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      strokeWidth="32"
+      strokeLinecap='round'
+      strokeLinejoin='round'
+      strokeWidth='32'
       viewBox={CRYSTAL_MARK_VIEW_BOX}
-      xmlns="http://www.w3.org/2000/svg"
+      xmlns='http://www.w3.org/2000/svg'
     >
       {CRYSTAL_MARK_PATHS.map((d) => (
         <path d={d} key={d.slice(0, 16)} />

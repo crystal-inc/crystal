@@ -15,9 +15,10 @@
 
 import { DIMENSION_SUBTYPES } from './helpers';
 
-const UMBRELLA_SUBTYPES: Readonly<Record<string, ReadonlySet<string>>> = Object.freeze({
-  number: new Set<string>([...DIMENSION_SUBTYPES, 'opacity']),
-});
+const UMBRELLA_SUBTYPES: Readonly<Record<string, ReadonlySet<string>>> =
+  Object.freeze({
+    number: new Set<string>([...DIMENSION_SUBTYPES, 'opacity']),
+  });
 
 /**
  * True when `umbrella` subsumes the more specific `specific`. A type never

@@ -4,7 +4,9 @@ import { normalizeTransformForWrite } from '../../src/nodes/normalizeTransformFo
 
 describe('roundTransform', () => {
   it('snaps position and size to whole pixels', () => {
-    expect(roundTransform({ x: 10.4, y: -3.5, width: 47.25, height: 9.75 })).toEqual({
+    expect(
+      roundTransform({ x: 10.4, y: -3.5, width: 47.25, height: 9.75 }),
+    ).toEqual({
       x: 10,
       y: -3,
       width: 47,
@@ -52,7 +54,10 @@ describe('roundTransform keeps a positive extent positive', () => {
   it('leaves a genuine zero at zero', () => {
     // The caller meant it, and a write that did not change an extent must not
     // silently inflate one that was already nought.
-    expect(roundTransform({ width: 0, height: 0 })).toEqual({ width: 0, height: 0 });
+    expect(roundTransform({ width: 0, height: 0 })).toEqual({
+      width: 0,
+      height: 0,
+    });
   });
 
   it('does not disturb an extent that already rounds to one or more', () => {

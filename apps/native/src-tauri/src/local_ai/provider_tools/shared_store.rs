@@ -33,7 +33,10 @@ pub async fn installation(data: PathBuf, artifact: Artifact) -> Result<Lock, Str
 }
 fn lease_name(data: &Path, artifact: &Artifact) -> String {
     let slot = storage::installation_directory(data, artifact);
-    format!("lease-{}", hex::encode(Sha256::digest(slot.as_os_str().as_encoded_bytes())))
+    format!(
+        "lease-{}",
+        hex::encode(Sha256::digest(slot.as_os_str().as_encoded_bytes()))
+    )
 }
 pub fn pin(data: &Path, artifact: &Artifact) -> Result<Lock, String> {
     lock(data, &lease_name(data, artifact), libc::LOCK_SH)?.ok_or("PROVIDER_STORAGE_FAILED".into())

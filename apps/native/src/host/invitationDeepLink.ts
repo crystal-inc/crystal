@@ -4,7 +4,14 @@
  * Anything else is refused rather than repaired.
  */
 function tokenOf(link: string, scheme: string, host: string): string | null {
-  if (!link.startsWith(`${scheme}://${host}#`) || [...link].some((character) => character.charCodeAt(0) <= 32 || character.charCodeAt(0) === 127)) return null;
+  if (
+    !link.startsWith(`${scheme}://${host}#`) ||
+    [...link].some(
+      (character) =>
+        character.charCodeAt(0) <= 32 || character.charCodeAt(0) === 127,
+    )
+  )
+    return null;
   let url: URL;
   try {
     // URLSearchParams silently repairs invalid percent escapes; refuse them instead.
@@ -14,10 +21,15 @@ function tokenOf(link: string, scheme: string, host: string): string | null {
     return null;
   }
   if (
-    url.protocol !== `${scheme}:` || url.hostname !== host ||
-    url.username !== '' || url.password !== '' || url.port !== '' ||
-    url.pathname !== '' || link.includes('?')
-  ) return null;
+    url.protocol !== `${scheme}:` ||
+    url.hostname !== host ||
+    url.username !== '' ||
+    url.password !== '' ||
+    url.port !== '' ||
+    url.pathname !== '' ||
+    link.includes('?')
+  )
+    return null;
   const fields = [...new URLSearchParams(url.hash.slice(1))];
   if (fields.length !== 1 || fields[0]?.[0] !== 'token') return null;
   const token = fields[0][1];
@@ -28,7 +40,9 @@ function tokenOf(link: string, scheme: string, host: string): string | null {
 /** Untrusted OS links may only open the existing authenticated invitation screen. */
 export function invitationTarget(link: string, scheme: string): string | null {
   const token = tokenOf(link, scheme, 'invitations');
-  return token === null ? null : `/invitations#${new URLSearchParams({ token })}`;
+  return token === null
+    ? null
+    : `/invitations#${new URLSearchParams({ token })}`;
 }
 
 /**
@@ -36,7 +50,10 @@ export function invitationTarget(link: string, scheme: string): string | null {
  * it opens the app's own screen for that link, where the password is chosen and, on confirm, the
  * session opened. The token is spent only by that screen's POST.
  */
-export function accountEmailLinkTarget(link: string, scheme: string): string | null {
+export function accountEmailLinkTarget(
+  link: string,
+  scheme: string,
+): string | null {
   for (const [host, path] of [
     ['confirm', '/auth/confirm'],
     ['reset', '/auth/reset'],
@@ -87,7 +104,10 @@ export function receiveNativeInvitations(ports: NativeInvitationPorts): {
         warmDelivered = true;
         ports.deliver(target);
       });
-      if (disposed) { unsubscribe(); return; }
+      if (disposed) {
+        unsubscribe();
+        return;
+      }
       stop = unsubscribe;
       const current = await ports.getCurrent();
       if (disposed || warmDelivered || current === null) return;

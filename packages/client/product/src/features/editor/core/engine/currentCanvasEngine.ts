@@ -24,8 +24,7 @@ export interface CanvasEngineResetPort {
   readonly containerLabels?: ContainerLabelSource;
   readonly eyedropper?: CanvasEyedropperPort;
   readonly dropFiles?: ClipboardHandler['dropFiles'];
-  readonly cancelPendingImagePastes?:
-    ClipboardHandler['cancelPendingImagePastes'];
+  readonly cancelPendingImagePastes?: ClipboardHandler['cancelPendingImagePastes'];
   readonly autoLayoutPreview?: AutoLayoutSizingPreviewPort;
   beginReset(): Promise<void>;
   endReset(): void;

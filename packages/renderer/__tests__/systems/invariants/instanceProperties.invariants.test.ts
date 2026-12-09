@@ -33,13 +33,18 @@ function build(graph: SceneGraph, shown: readonly boolean[]): void {
       transform: { x: 900, y: 0, width: 400, height: 400 },
       componentSet: { defaultVariantId: 'variant', variantAxes: [] },
       componentPropertyDefs: {
-        definitions: [{ id: 'show', name: 'Show', type: 'boolean', defaultValue: true }],
+        definitions: [
+          { id: 'show', name: 'Show', type: 'boolean', defaultValue: true },
+        ],
       },
     });
     set.id = 'set';
     graph.addNode(set, null);
     column('variant', 'set', { componentVariant: { coordinates: {} } });
-    for (const [id, height, conditional] of [['a', 20, false], ['b', 30, true]] as const) {
+    for (const [id, height, conditional] of [
+      ['a', 20, false],
+      ['b', 30, true],
+    ] as const) {
       const rect = createNode('rect', {
         transform: { x: 0, y: 0, width: 40, height },
         componentLayer: { id: componentLayerId(id) },
@@ -62,31 +67,48 @@ function build(graph: SceneGraph, shown: readonly boolean[]): void {
   });
 }
 
-it.prop([fc.array(fc.tuple(fc.boolean(), fc.boolean()), { minLength: 1, maxLength: 4 })], {
-  seed: 20261207,
-  numRuns: 40,
-})('resizes an instance whose property toggles a layer, as a whole projection does', (instances) => {
-  const edited = owner();
-  const reference = owner();
-  try {
-    build(edited.graph, instances.map(([before]) => before));
-    settle(edited, allDirty());
-    drain(edited.graph);
-    instances.forEach(([before, after], i) => {
-      if (before !== after)
-        edited.graph.updateComponent(`instance.${i}`, 'componentProperties', {
-          values: { show: after },
-        });
-    });
-    settle(edited, drain(edited.graph));
+it.prop(
+  [
+    fc.array(fc.tuple(fc.boolean(), fc.boolean()), {
+      minLength: 1,
+      maxLength: 4,
+    }),
+  ],
+  {
+    seed: 20261207,
+    numRuns: 40,
+  },
+)(
+  'resizes an instance whose property toggles a layer, as a whole projection does',
+  (instances) => {
+    const edited = owner();
+    const reference = owner();
+    try {
+      build(
+        edited.graph,
+        instances.map(([before]) => before),
+      );
+      settle(edited, allDirty());
+      drain(edited.graph);
+      instances.forEach(([before, after], i) => {
+        if (before !== after)
+          edited.graph.updateComponent(`instance.${i}`, 'componentProperties', {
+            values: { show: after },
+          });
+      });
+      settle(edited, drain(edited.graph));
 
-    build(reference.graph, instances.map(([, after]) => after));
-    settle(reference, allDirty());
+      build(
+        reference.graph,
+        instances.map(([, after]) => after),
+      );
+      settle(reference, allDirty());
 
-    expect(canonical(edited.graph)).toEqual(canonical(reference.graph));
-    expect(effective(edited)).toEqual(effective(reference));
-  } finally {
-    edited.close();
-    reference.close();
-  }
-});
+      expect(canonical(edited.graph)).toEqual(canonical(reference.graph));
+      expect(effective(edited)).toEqual(effective(reference));
+    } finally {
+      edited.close();
+      reference.close();
+    }
+  },
+);

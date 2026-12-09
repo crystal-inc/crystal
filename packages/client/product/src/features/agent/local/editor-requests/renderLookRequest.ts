@@ -82,7 +82,10 @@ const failure = (
  * one matching its text, exports the frames it already draws; any other scope renders in
  * isolation from the request-owned document. Runs in whichever realm `deps` is.
  */
-export async function renderLookRequest(request: RenderRequest, deps: DetachedRenderRealm): Promise<LocalAgentRenderResult> {
+export async function renderLookRequest(
+  request: RenderRequest,
+  deps: DetachedRenderRealm,
+): Promise<LocalAgentRenderResult> {
   const work = localAgentEditorWork(deps.observer, deps.signal);
   const traceId = devTraceId('look');
   const start = performance.now();
@@ -120,7 +123,13 @@ export async function renderLookRequest(request: RenderRequest, deps: DetachedRe
   // At the helper's revision the open canvas holds the request; no text is read.
   if (canCapture && request.revision !== undefined) {
     work.start('build', 'sync');
-    const source = revisionSceneSource(canvas, request.revision, request.rootIds, 'exact', DETACHED_RENDER_MAX_NODES);
+    const source = revisionSceneSource(
+      canvas,
+      request.revision,
+      request.rootIds,
+      'exact',
+      DETACHED_RENDER_MAX_NODES,
+    );
     const candidate = measureDevWork(
       'agent.look.prepare-live',
       () =>
@@ -129,25 +138,33 @@ export async function renderLookRequest(request: RenderRequest, deps: DetachedRe
           request,
           DETACHED_RENDER_MAX_NODES,
           source,
-          { get(id) {
-            const def = canvas.document.programs.get(id);
-            return def && canonicalProgramDefinition(def);
-          } },
+          {
+            get(id) {
+              const def = canvas.document.programs.get(id);
+              return def && canonicalProgramDefinition(def);
+            },
+          },
         ),
       () => ({ roots: request.rootIds.length }),
     );
     work.end(candidate ? 'completed' : 'failed');
-    const supplied = candidate && suppliedImages(request, new Set(sceneImageKeys(candidate.graph)));
+    const supplied =
+      candidate &&
+      suppliedImages(request, new Set(sceneImageKeys(candidate.graph)));
     if (candidate && supplied instanceof Map) {
       tracePhase('prepare-revision');
-      return captureLookScene(candidate, {
-        request,
-        deps,
-        liveSource: () => source,
-        suppliedImages: supplied,
-        work,
-        tracePhase,
-      }, canvas);
+      return captureLookScene(
+        candidate,
+        {
+          request,
+          deps,
+          liveSource: () => source,
+          suppliedImages: supplied,
+          work,
+          tracePhase,
+        },
+        canvas,
+      );
     }
     // The request's own text decides what an image it supplies may be.
     await candidate?.dispose();
@@ -169,9 +186,10 @@ export async function renderLookRequest(request: RenderRequest, deps: DetachedRe
   const canPrepareLive = canCapture && parsed.diagnostics.length === 0;
   work.start('build', canPrepareLive ? 'sync' : 'async');
   const scope = prepareRasterSceneScope(parsed.doc, request);
-  const sourceMatcher = canvas?.document.id === request.documentId
-    ? agentSceneSourceMatcher(canvas, scope)
-    : undefined;
+  const sourceMatcher =
+    canvas?.document.id === request.documentId
+      ? agentSceneSourceMatcher(canvas, scope)
+      : undefined;
   const context = {
     request,
     deps,
@@ -189,20 +207,24 @@ export async function renderLookRequest(request: RenderRequest, deps: DetachedRe
     work,
     tracePhase,
   };
-  const candidate = canPrepareLive && sourceMatcher
-    ? measureDevWork(
-        'agent.look.prepare-live',
-        () =>
-          prepareLiveLookScene(
-            canvas,
-            scope,
-            DETACHED_RENDER_MAX_NODES,
-            sourceMatcher,
-            { get: (id) => scope.document.programs?.get(id) },
-          ),
-        () => ({ nodes: parsed.doc.nodes.size, roots: request.rootIds.length }),
-      )
-    : undefined;
+  const candidate =
+    canPrepareLive && sourceMatcher
+      ? measureDevWork(
+          'agent.look.prepare-live',
+          () =>
+            prepareLiveLookScene(
+              canvas,
+              scope,
+              DETACHED_RENDER_MAX_NODES,
+              sourceMatcher,
+              { get: (id) => scope.document.programs?.get(id) },
+            ),
+          () => ({
+            nodes: parsed.doc.nodes.size,
+            roots: request.rootIds.length,
+          }),
+        )
+      : undefined;
   if (candidate) {
     work.end();
     return captureLookScene(candidate, context, canvas);
@@ -248,9 +270,14 @@ function suppliedImages(
   return supplied;
 }
 
-function sameMembers(left: readonly string[], right: readonly string[]): boolean {
+function sameMembers(
+  left: readonly string[],
+  right: readonly string[],
+): boolean {
   const members = new Set(left);
-  return members.size === new Set(right).size && right.every((id) => members.has(id));
+  return (
+    members.size === new Set(right).size && right.every((id) => members.has(id))
+  );
 }
 
 async function captureLookScene(
@@ -346,7 +373,10 @@ async function captureLookScene(
         fonts.missing.length === 0 &&
         fonts.faces.length <= NATIVE_SCENE_RESOURCE_LIMITS.maxFonts &&
         fontBytes <= CANDIDATE_RENDER_LIMITS.maxInputResourceBytes &&
-        fonts.faces.every((font) => font.bytes.byteLength <= NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes) &&
+        fonts.faces.every(
+          (font) =>
+            font.bytes.byteLength <= NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes,
+        ) &&
         (request.images ?? []).every((image) => isStoredImageKey(image.key))
           ? (scene.source ?? liveSource(selectedRoots))
           : undefined;
@@ -379,14 +409,20 @@ async function captureLookScene(
         } catch (error) {
           deps.signal?.throwIfAborted();
           const detail = error instanceof Error ? error.message : String(error);
-          return failure(namesLimit(detail) ? 'too-large' : 'render-failed', detail);
+          return failure(
+            namesLimit(detail) ? 'too-large' : 'render-failed',
+            detail,
+          );
         }
         const requestWithResources = {
           ...rasterRequest,
           materialization: materialized.materialization,
         };
         rendered = materialized.binarySource
-          ? await deps.rasterizer.rasterize(requestWithResources, materialized.binarySource)
+          ? await deps.rasterizer.rasterize(
+              requestWithResources,
+              materialized.binarySource,
+            )
           : await deps.rasterizer.rasterize(requestWithResources);
       }
     } catch (error) {
@@ -399,7 +435,8 @@ async function captureLookScene(
     tracePhase('rasterize');
     if (!rendered.ok) {
       const detail =
-        rendered.failures.map(describeRasterFailure).join('; ') || 'render failed';
+        rendered.failures.map(describeRasterFailure).join('; ') ||
+        'render failed';
       const timedOut =
         deps.signal?.aborted === true ||
         rendered.failures.some(isTimeoutFailure);

@@ -47,13 +47,21 @@ export const REMOTE_CLIENT = 202;
 export const PAGE_ID = 'page';
 
 /** Which peer made a node: only its maker edits it (no write conflicts). */
-export const ownerOf = (id: string): 'local' | 'remote' => (id.startsWith('r') ? 'remote' : 'local');
+export const ownerOf = (id: string): 'local' | 'remote' =>
+  id.startsWith('r') ? 'remote' : 'local';
 
 export type Ref = number;
 
 /** A write. Refs pick among the live nodes the peer may edit. */
 export type Edit =
-  | { kind: 'add'; id: string; type: 'rect' | 'frame' | 'text'; parent: Ref | null; index: number | null; fill: boolean }
+  | {
+      kind: 'add';
+      id: string;
+      type: 'rect' | 'frame' | 'text';
+      parent: Ref | null;
+      index: number | null;
+      fill: boolean;
+    }
   | { kind: 'remove'; target: Ref }
   | { kind: 'removeLeaf'; target: Ref }
   | { kind: 'move'; target: Ref; parent: Ref | null; index: number | null }
@@ -73,11 +81,20 @@ export type Edit =
   | { kind: 'clearFillBlend'; target: Ref }
   | { kind: 'valueSource'; target: Ref; path: string | null }
   | { kind: 'themeOverride'; target: Ref; mode: string | null }
-  | { kind: 'componentProperty'; target: Ref; defId: string; value: string | null }
+  | {
+      kind: 'componentProperty';
+      target: Ref;
+      defId: string;
+      value: string | null;
+    }
   | { kind: 'text'; target: Ref; text: string }
   | { kind: 'type'; target: Ref; chars: string; at: number }
   | { kind: 'bold'; target: Ref; bold: boolean }
-  | { kind: 'autoResize'; target: Ref; value: 'auto-both' | 'auto-height' | 'fixed' }
+  | {
+      kind: 'autoResize';
+      target: Ref;
+      value: 'auto-both' | 'auto-height' | 'fixed';
+    }
   | { kind: 'removeText'; target: Ref }
   | { kind: 'batch'; edits: readonly Edit[] };
 
@@ -131,7 +148,14 @@ const REMOTE_ORIGIN = Object.freeze({ kind: 'remote-test' });
 const SYNC_ORIGIN = Object.freeze({ kind: 'sync' });
 
 function emptyObservation(): Observation {
-  return { batches: [], facts: [], hooks: [], structure: [], rootChildren: [], nodeEvents: [] };
+  return {
+    batches: [],
+    facts: [],
+    hooks: [],
+    structure: [],
+    rootChildren: [],
+    nodeEvents: [],
+  };
 }
 
 export function clearObservation(observation: Observation): void {
@@ -145,44 +169,76 @@ const factKey = (fact: SceneChangeFact, coarseBodies: boolean): string =>
     // (a restore re-creates the carrier); the compact body document outlives
     // a restore and still knows what the edit did. Receivers compare body
     // edits at that precision: an edit, of some kind.
-    coarseBodies && fact.kind === 'textBody' && !fact.replaced ? { ...fact, content: true, formats: [] } : fact,
-    (key, value) => (key === 'formats' ? [...(value as string[])].sort() : value),
+    coarseBodies && fact.kind === 'textBody' && !fact.replaced
+      ? { ...fact, content: true, formats: [] }
+      : fact,
+    (key, value) =>
+      key === 'formats' ? [...(value as string[])].sort() : value,
   );
 
-function observe(graph: Peer['graph'], observation: Observation, coarseBodies = false): void {
+function observe(
+  graph: Peer['graph'],
+  observation: Observation,
+  coarseBodies = false,
+): void {
   graph.subscribeAll(
     (dirty, batch) => {
       observation.batches.push(
-        JSON.stringify({ dirty: [...dirty].sort(), transformOnly: batch.transformOnly, source: batch.source.kind }),
+        JSON.stringify({
+          dirty: [...dirty].sort(),
+          transformOnly: batch.transformOnly,
+          source: batch.source.kind,
+        }),
       );
       observation.facts.push(
-        JSON.stringify([...new Set(batch.facts.map((fact) => factKey(fact, coarseBodies)))].sort()),
+        JSON.stringify(
+          [
+            ...new Set(batch.facts.map((fact) => factKey(fact, coarseBodies))),
+          ].sort(),
+        ),
       );
     },
     { causal: true },
   );
   graph.subscribeStructure((change) =>
-    observation.structure.push(JSON.stringify({ added: [...change.added].sort(), removed: [...change.removed].sort() })),
+    observation.structure.push(
+      JSON.stringify({
+        added: [...change.added].sort(),
+        removed: [...change.removed].sort(),
+      }),
+    ),
   );
-  graph.subscribeChildren(null, (ids) => observation.rootChildren.push(ids.join(',')));
+  graph.subscribeChildren(null, (ids) =>
+    observation.rootChildren.push(ids.join(',')),
+  );
   graph.setHooks({
     onNodeAdded: (node) => observation.hooks.push(`added ${node.id}`),
     onNodeRemoved: (id) => observation.hooks.push(`removed ${id}`),
-    onComponentChanged: (id, key) => observation.hooks.push(`component ${id} ${key}`),
+    onComponentChanged: (id, key) =>
+      observation.hooks.push(`component ${id} ${key}`),
     onNodeMetadataChanged: (id) => observation.hooks.push(`metadata ${id}`),
-    onNodeReparented: (id, from, to) => observation.hooks.push(`reparented ${id} ${from} ${to}`),
+    onNodeReparented: (id, from, to) =>
+      observation.hooks.push(`reparented ${id} ${from} ${to}`),
   });
 }
 
 function makeHistory(target: HistoryTarget): HistoryManager {
-  return new HistoryManager({ mergeText: mergeYjsTextChanges, target, now: () => clock.now });
+  return new HistoryManager({
+    mergeText: mergeYjsTextChanges,
+    target,
+    now: () => clock.now,
+  });
 }
 
 export const clock = { now: 1_000_000 };
 
 // --- Yjs world ---------------------------------------------------------------
 
-function yjsPeer(clientID: number, origin: unknown, receiver = false): { doc: Y.Doc; peer: Peer } {
+function yjsPeer(
+  clientID: number,
+  origin: unknown,
+  receiver = false,
+): { doc: Y.Doc; peer: Peer } {
   const doc = new Y.Doc({ gc: false });
   doc.clientID = clientID;
   const nodes = doc.getMap<Y.Map<unknown>>('nodes');
@@ -203,7 +259,9 @@ export function createYjsWorld(): World {
   remote.doc.on('update', (update: Uint8Array, origin: unknown) => {
     if (origin !== SYNC_ORIGIN) toLocal.push(update);
   });
-  const roots = new Map([['nodes', local.doc.getMap('nodes') as unknown as Y.AbstractType<unknown>]]);
+  const roots = new Map([
+    ['nodes', local.doc.getMap('nodes') as unknown as Y.AbstractType<unknown>],
+  ]);
   const target = new YjsHistoryTarget(local.doc, roots as never);
   const history = makeHistory(target);
   const detach = attachYjsHistoryRecorder(local.doc, {
@@ -211,8 +269,10 @@ export function createYjsWorld(): World {
     accepts: () => true,
     onBatch: (batch, transaction) => {
       if (!transaction.local) history.recordForeign(batch);
-      else if (transaction.origin === history.origin) history.recordHistory(batch);
-      else if (transaction.origin === LOCAL_ORIGIN && batch.steps.length > 0) history.recordTracked(batch);
+      else if (transaction.origin === history.origin)
+        history.recordHistory(batch);
+      else if (transaction.origin === LOCAL_ORIGIN && batch.steps.length > 0)
+        history.recordTracked(batch);
     },
   });
   return {
@@ -223,11 +283,14 @@ export function createYjsWorld(): World {
     target,
     rejections: [],
     sync() {
-      for (const update of toLocal.splice(0)) Y.applyUpdate(local.doc, update, SYNC_ORIGIN);
-      for (const update of toRemote.splice(0)) Y.applyUpdate(remote.doc, update, SYNC_ORIGIN);
+      for (const update of toLocal.splice(0))
+        Y.applyUpdate(local.doc, update, SYNC_ORIGIN);
+      for (const update of toRemote.splice(0))
+        Y.applyUpdate(remote.doc, update, SYNC_ORIGIN);
     },
     deliverRemote() {
-      for (const update of toLocal.splice(0)) Y.applyUpdate(local.doc, update, SYNC_ORIGIN);
+      for (const update of toLocal.splice(0))
+        Y.applyUpdate(local.doc, update, SYNC_ORIGIN);
     },
     destroy() {
       detach();
@@ -268,20 +331,34 @@ export class TestServer {
       const result = applyOps(this.state, entry.batch, seq);
       if (result.status === 'rejected') {
         this.rejections.push(result.rejection);
-        this.clients.get(entry.client)?.reject(entry.batch.opId, result.rejection);
+        this.clients
+          .get(entry.client)
+          ?.reject(entry.batch.opId, result.rejection);
         continue;
       }
       this.seq = seq;
       for (const [name, doc] of this.clients) {
         if (name === entry.client) doc.acknowledge(entry.batch.opId, seq);
-        else doc.applyRemote({ seq, opId: entry.batch.opId, actorId: entry.client, ops: entry.batch.ops });
+        else
+          doc.applyRemote({
+            seq,
+            opId: entry.batch.opId,
+            actorId: entry.client,
+            ops: entry.batch.ops,
+          });
       }
     }
     this.queue.push(...remaining);
   }
 }
 
-function compactPeer(server: TestServer, name: string, clientID: number, origin: unknown, receiver = false) {
+function compactPeer(
+  server: TestServer,
+  name: string,
+  clientID: number,
+  origin: unknown,
+  receiver = false,
+) {
   const state = decodeSnapshot(encodeSnapshot(server.state, { clocks: true }));
   const doc = new CompactDocument(state, {
     clientID,
@@ -301,21 +378,42 @@ export function createCompactWorld(): World {
     {
       opId: 'seed',
       baseSeq: 0,
-      ops: [{ op: 'create', kind: 'page', id: PAGE_ID, props: { 'sys:name': 'Page', 'sys:placement': { parentId: null, index: 'a0' } } }],
+      ops: [
+        {
+          op: 'create',
+          kind: 'page',
+          id: PAGE_ID,
+          props: {
+            'sys:name': 'Page',
+            'sys:placement': { parentId: null, index: 'a0' },
+          },
+        },
+      ],
     },
     1,
   );
   if (seeded.status !== 'accepted') throw new Error('seed refused');
   server.seq = 1;
   const local = compactPeer(server, 'local', LOCAL_CLIENT, LOCAL_ORIGIN);
-  const remote = compactPeer(server, 'remote', REMOTE_CLIENT, REMOTE_ORIGIN, true);
+  const remote = compactPeer(
+    server,
+    'remote',
+    REMOTE_CLIENT,
+    REMOTE_ORIGIN,
+    true,
+  );
   const target = new CompactHistoryTarget(local.doc);
   const history = makeHistory(target);
   const detach = attachCompactHistoryRecorder(local.doc, {
     onBatch: (batch, change) => {
       if (!change.provenance.local) history.recordForeign(batch);
-      else if (change.provenance.origin === history.origin) history.recordHistory(batch);
-      else if (change.provenance.origin === LOCAL_ORIGIN && batch.steps.length > 0) history.recordTracked(batch);
+      else if (change.provenance.origin === history.origin)
+        history.recordHistory(batch);
+      else if (
+        change.provenance.origin === LOCAL_ORIGIN &&
+        batch.steps.length > 0
+      )
+        history.recordTracked(batch);
     },
   });
   return {
@@ -360,17 +458,31 @@ export function deterministic<T>(seed: number, fn: () => T): T {
 }
 
 function liveIds(graph: SceneGraphLike, owner: 'local' | 'remote'): string[] {
-  return [...graph.getAllNodes().keys()].filter((id) => ownerOf(id) === owner).sort();
+  return [...graph.getAllNodes().keys()]
+    .filter((id) => ownerOf(id) === owner)
+    .sort();
 }
 
 function pick(ids: readonly string[], ref: Ref): string | undefined {
   return ids.length === 0 ? undefined : ids[ref % ids.length];
 }
 
-const NODE_TYPES: Record<'rect' | 'frame' | 'text', NodeType> = { rect: 'rect', frame: 'frame', text: 'text' };
+const NODE_TYPES: Record<'rect' | 'frame' | 'text', NodeType> = {
+  rect: 'rect',
+  frame: 'frame',
+  text: 'text',
+};
 
-function makeNode(id: string, type: 'rect' | 'frame' | 'text', fill: boolean): BaseNode {
-  const node = createNode(NODE_TYPES[type], { transform: { x: 10, y: 20, width: 100, height: 50 } }, {});
+function makeNode(
+  id: string,
+  type: 'rect' | 'frame' | 'text',
+  fill: boolean,
+): BaseNode {
+  const node = createNode(
+    NODE_TYPES[type],
+    { transform: { x: 10, y: 20, width: 100, height: 50 } },
+    {},
+  );
   const withId = { ...node, id, name: id };
   if (!fill) {
     const { fills: _fills, ...components } = withId.components;
@@ -399,7 +511,11 @@ function insertChars(fragment: Y.XmlFragment, at: number, chars: string): void {
 }
 
 /** Is `candidate` the node or one of its descendants? */
-function inSubtree(graph: SceneGraphLike, root: string, candidate: string): boolean {
+function inSubtree(
+  graph: SceneGraphLike,
+  root: string,
+  candidate: string,
+): boolean {
   let current: string | null = candidate;
   while (current !== null) {
     if (current === root) return true;
@@ -409,7 +525,11 @@ function inSubtree(graph: SceneGraphLike, root: string, candidate: string): bool
 }
 
 /** Apply one edit on a peer's graph. Picks targets from the graph's state. */
-export function applyEdit(graph: SceneGraphLike, owner: 'local' | 'remote', edit: Edit): void {
+export function applyEdit(
+  graph: SceneGraphLike,
+  owner: 'local' | 'remote',
+  edit: Edit,
+): void {
   const own = liveIds(graph, owner);
   const target = (ref: Ref) => pick(own, ref);
   switch (edit.kind) {
@@ -418,7 +538,9 @@ export function applyEdit(graph: SceneGraphLike, owner: 'local' | 'remote', edit
         for (const inner of edit.edits) {
           applyEdit(graph, owner, inner);
           // Read-your-own-writes: every read inside the batch is compared.
-          midBatchReads.get(graph)?.push(JSON.parse(JSON.stringify(graphState(graph))) as never);
+          midBatchReads
+            .get(graph)
+            ?.push(JSON.parse(JSON.stringify(graphState(graph))) as never);
         }
       });
       return;
@@ -426,9 +548,15 @@ export function applyEdit(graph: SceneGraphLike, owner: 'local' | 'remote', edit
       const id = owner === 'remote' ? `r${edit.id}` : `l${edit.id}`;
       if (graph.getNode(id)) return;
       // A remote node lives under a remote node (it never deletes one).
-      const candidates = owner === 'remote' ? own : [...graph.getAllNodes().keys()].sort();
-      const parent = edit.parent === null ? null : (pick(candidates, edit.parent) ?? null);
-      graph.addNode(makeNode(id, edit.type, edit.fill), parent, edit.index ?? undefined);
+      const candidates =
+        owner === 'remote' ? own : [...graph.getAllNodes().keys()].sort();
+      const parent =
+        edit.parent === null ? null : (pick(candidates, edit.parent) ?? null);
+      graph.addNode(
+        makeNode(id, edit.type, edit.fill),
+        parent,
+        edit.index ?? undefined,
+      );
       return;
     }
     case 'remove': {
@@ -445,23 +573,32 @@ export function applyEdit(graph: SceneGraphLike, owner: 'local' | 'remote', edit
       const id = target(edit.target);
       if (!id) return;
       const all = [...graph.getAllNodes().keys()].sort();
-      const parent = edit.parent === null ? null : (pick(all, edit.parent) ?? null);
+      const parent =
+        edit.parent === null ? null : (pick(all, edit.parent) ?? null);
       if (parent !== null && inSubtree(graph, id, parent)) return;
       graph.moveNode(id, parent, edit.index ?? undefined);
       return;
     }
     case 'reorder': {
       const all = [...graph.getAllNodes().keys()].sort();
-      const parent = edit.parent === null ? null : (pick(all, edit.parent) ?? null);
+      const parent =
+        edit.parent === null ? null : (pick(all, edit.parent) ?? null);
       if (parent === null) return;
-      const children = graph.getChildIds(parent).filter((child) => ownerOf(child) === owner);
+      const children = graph
+        .getChildIds(parent)
+        .filter((child) => ownerOf(child) === owner);
       if (children.length < 2) return;
       graph.reorderChildren(parent, [...children].reverse());
       return;
     }
     case 'position': {
       const id = target(edit.target);
-      if (id) graph.updateComponent(id, 'transform', edit.y === null ? { x: edit.x } : { x: edit.x, y: edit.y });
+      if (id)
+        graph.updateComponent(
+          id,
+          'transform',
+          edit.y === null ? { x: edit.x } : { x: edit.x, y: edit.y },
+        );
       return;
     }
     case 'size': {
@@ -471,7 +608,8 @@ export function applyEdit(graph: SceneGraphLike, owner: 'local' | 'remote', edit
     }
     case 'rotate': {
       const id = target(edit.target);
-      if (id) graph.updateComponent(id, 'transform', { rotation: edit.rotation });
+      if (id)
+        graph.updateComponent(id, 'transform', { rotation: edit.rotation });
       return;
     }
     case 'opacity': {
@@ -491,7 +629,10 @@ export function applyEdit(graph: SceneGraphLike, owner: 'local' | 'remote', edit
     }
     case 'cornerRadius': {
       const id = target(edit.target);
-      if (id) graph.updateComponent(id, 'cornerRadius', { cornerRadius: uniformValue(edit.value) });
+      if (id)
+        graph.updateComponent(id, 'cornerRadius', {
+          cornerRadius: uniformValue(edit.value),
+        });
       return;
     }
     case 'removeCornerRadius': {
@@ -505,7 +646,14 @@ export function applyEdit(graph: SceneGraphLike, owner: 'local' | 'remote', edit
       graph.insertCollectionItem(
         id,
         'fills',
-        { paint: { type: 'solid', color: { r: edit.color / 10, g: 0, b: 0, a: 1 } }, opacity: 1, visible: true },
+        {
+          paint: {
+            type: 'solid',
+            color: { r: edit.color / 10, g: 0, b: 0, a: 1 },
+          },
+          opacity: 1,
+          visible: true,
+        },
         edit.index ?? undefined,
       );
       return;
@@ -513,7 +661,10 @@ export function applyEdit(graph: SceneGraphLike, owner: 'local' | 'remote', edit
     case 'updateFill': {
       const id = target(edit.target);
       const fill = id ? firstFillId(graph, id) : undefined;
-      if (id && fill) graph.updateCollectionItem(id, 'fills', fill, { opacity: edit.opacity });
+      if (id && fill)
+        graph.updateCollectionItem(id, 'fills', fill, {
+          opacity: edit.opacity,
+        });
       return;
     }
     case 'removeFill': {
@@ -526,7 +677,14 @@ export function applyEdit(graph: SceneGraphLike, owner: 'local' | 'remote', edit
       const id = target(edit.target);
       if (!id) return;
       graph.replaceCollectionItems(id, 'fills', [
-        { paint: { type: 'solid', color: { r: 0, g: edit.color / 10, b: 0, a: 1 } }, opacity: 0.5, visible: true },
+        {
+          paint: {
+            type: 'solid',
+            color: { r: 0, g: edit.color / 10, b: 0, a: 1 },
+          },
+          opacity: 0.5,
+          visible: true,
+        },
       ]);
       return;
     }
@@ -534,7 +692,9 @@ export function applyEdit(graph: SceneGraphLike, owner: 'local' | 'remote', edit
       const id = target(edit.target);
       const fill = id ? firstFillId(graph, id) : undefined;
       if (id && fill) {
-        graph.updateCollectionItem(id, 'fills', fill, { blendMode: 'multiply' });
+        graph.updateCollectionItem(id, 'fills', fill, {
+          blendMode: 'multiply',
+        });
         graph.clearCollectionItemField(id, 'fills', fill, 'blendMode');
       }
       return;
@@ -543,21 +703,31 @@ export function applyEdit(graph: SceneGraphLike, owner: 'local' | 'remote', edit
       const id = target(edit.target);
       if (!id) return;
       if (edit.path === null) graph.removeComponent(id, 'valueSources');
-      else graph.updateComponent(id, 'valueSources', { sources: { 'appearance:opacity': { source: `{${edit.path}}` } } });
+      else
+        graph.updateComponent(id, 'valueSources', {
+          sources: { 'appearance:opacity': { source: `{${edit.path}}` } },
+        });
       return;
     }
     case 'themeOverride': {
       const id = target(edit.target);
       if (!id) return;
       if (edit.mode === null) graph.removeComponent(id, 'themeOverrides');
-      else graph.updateComponent(id, 'themeOverrides', { overrides: { group: edit.mode } });
+      else
+        graph.updateComponent(id, 'themeOverrides', {
+          overrides: { group: edit.mode },
+        });
       return;
     }
     case 'componentProperty': {
       const id = target(edit.target);
       if (!id) return;
-      if (edit.value === null) graph.removeComponentPropertyValue(id, edit.defId);
-      else graph.updateComponent(id, 'componentProperties', { values: { [edit.defId]: edit.value } });
+      if (edit.value === null)
+        graph.removeComponentPropertyValue(id, edit.defId);
+      else
+        graph.updateComponent(id, 'componentProperties', {
+          values: { [edit.defId]: edit.value },
+        });
       return;
     }
     case 'text': {
@@ -567,22 +737,30 @@ export function applyEdit(graph: SceneGraphLike, owner: 'local' | 'remote', edit
     }
     case 'type': {
       const id = target(edit.target);
-      if (id) graph.editTextBody(id, (body) => insertChars(body.fragment, edit.at, edit.chars));
+      if (id)
+        graph.editTextBody(id, (body) =>
+          insertChars(body.fragment, edit.at, edit.chars),
+        );
       return;
     }
     case 'bold': {
       const id = target(edit.target);
-      if (id) graph.editTextBody(id, (body) => body.applyMark('fontWeight', edit.bold ? 700 : 400));
+      if (id)
+        graph.editTextBody(id, (body) =>
+          body.applyMark('fontWeight', edit.bold ? 700 : 400),
+        );
       return;
     }
     case 'autoResize': {
       const id = target(edit.target);
-      if (id && graph.getNode(id)?.components.text) graph.updateComponent(id, 'text', { autoResize: edit.value });
+      if (id && graph.getNode(id)?.components.text)
+        graph.updateComponent(id, 'text', { autoResize: edit.value });
       return;
     }
     case 'removeText': {
       const id = target(edit.target);
-      if (id && graph.getNode(id)?.components.text) graph.removeComponent(id, 'text');
+      if (id && graph.getNode(id)?.components.text)
+        graph.removeComponent(id, 'text');
       return;
     }
   }
@@ -593,7 +771,9 @@ export function runAction(world: World, action: Action): string | null {
     runActionUnguarded(world, action);
     return null;
   } catch (error) {
-    return error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+    return error instanceof Error
+      ? `${error.name}: ${error.message}`
+      : String(error);
   }
 }
 
@@ -628,7 +808,12 @@ export function normalizeNode(node: BaseNode | undefined): unknown {
   const { text, ...components } = node.components;
   return {
     ...node,
-    components: text ? { ...components, text: { ...text, doc: textFragmentToPmJson(text.doc) } } : components,
+    components: text
+      ? {
+          ...components,
+          text: { ...text, doc: textFragmentToPmJson(text.doc) },
+        }
+      : components,
   };
 }
 
@@ -651,7 +836,11 @@ export function graphState(graph: SceneGraphLike): unknown {
 
 export function journalState(graph: SceneGraphLike): unknown {
   return [...graph.getRecentNodeChanges()]
-    .map(([id, row]) => [id, row.touched ? [...row.touched].sort() : null, row.positionOnly ?? null])
+    .map(([id, row]) => [
+      id,
+      row.touched ? [...row.touched].sort() : null,
+      row.positionOnly ?? null,
+    ])
     .sort((a, b) => ((a[0] as string) < (b[0] as string) ? -1 : 1));
 }
 

@@ -28,7 +28,8 @@ describe('token identity', () => {
         generate: () => {
           const value = sequence[calls];
           calls += 1;
-          if (value === undefined) throw new Error('Generator called past deterministic sequence');
+          if (value === undefined)
+            throw new Error('Generator called past deterministic sequence');
           return value;
         },
         calls: () => calls,

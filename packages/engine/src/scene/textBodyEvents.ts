@@ -35,7 +35,8 @@ export function textBodyEventDelta(event: Y.YEvent<Y.AbstractType<unknown>>): {
   let inserted = 0;
   let deleted = 0;
   const formats = new Set<string>();
-  const delta = event instanceof Y.YTextEvent ? event.delta : event.changes.delta;
+  const delta =
+    event instanceof Y.YTextEvent ? event.delta : event.changes.delta;
   for (const part of delta) {
     if (part.insert !== undefined)
       inserted +=

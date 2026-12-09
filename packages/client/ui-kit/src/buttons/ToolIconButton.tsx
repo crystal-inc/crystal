@@ -1,8 +1,10 @@
 import { type ReactNode, type ButtonHTMLAttributes, type Ref } from 'react';
 import { cn } from '../utils/cn';
 
-export interface ToolIconButtonProps
-  extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> {
+export interface ToolIconButtonProps extends Omit<
+  ButtonHTMLAttributes<HTMLButtonElement>,
+  'children'
+> {
   /** Selected state — applies the accent and (for icon-only buttons) lifts the
    *  icon and reveals the indicator dot under it. */
   active?: boolean;

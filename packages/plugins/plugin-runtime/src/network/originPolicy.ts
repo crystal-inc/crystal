@@ -11,7 +11,9 @@ export type NetworkOriginPolicyResult<T> =
   | { readonly ok: false; readonly error: NetworkOriginPolicyError };
 
 // TODO: Add wildcard network grants after the grammar and public-suffix update policy are approved.
-export function parseExactNetworkOrigin(value: string):
+export function parseExactNetworkOrigin(
+  value: string,
+):
   | { readonly ok: true; readonly origin: string }
   | { readonly ok: false; readonly error: NetworkOriginPolicyError } {
   let url: URL;
@@ -20,11 +22,20 @@ export function parseExactNetworkOrigin(value: string):
   } catch {
     return { ok: false, error: { kind: 'InvalidUrl' } };
   }
-  if (url.protocol !== 'https:') return { ok: false, error: { kind: 'SchemeDenied' } };
-  if (url.username !== '' || url.password !== '') return { ok: false, error: { kind: 'CredentialsDenied' } };
-  if (url.hostname.includes('*')) return { ok: false, error: { kind: 'NonCanonicalOrigin' } };
-  if (isIpLiteral(url.hostname)) return { ok: false, error: { kind: 'IpLiteralDenied' } };
-  if (url.origin !== value || url.pathname !== '/' || url.search !== '' || url.hash !== '') {
+  if (url.protocol !== 'https:')
+    return { ok: false, error: { kind: 'SchemeDenied' } };
+  if (url.username !== '' || url.password !== '')
+    return { ok: false, error: { kind: 'CredentialsDenied' } };
+  if (url.hostname.includes('*'))
+    return { ok: false, error: { kind: 'NonCanonicalOrigin' } };
+  if (isIpLiteral(url.hostname))
+    return { ok: false, error: { kind: 'IpLiteralDenied' } };
+  if (
+    url.origin !== value ||
+    url.pathname !== '/' ||
+    url.search !== '' ||
+    url.hash !== ''
+  ) {
     return { ok: false, error: { kind: 'NonCanonicalOrigin' } };
   }
   return { ok: true, origin: url.origin };
@@ -40,11 +51,16 @@ export function authorizeNetworkUrl(
   } catch {
     return { ok: false, error: { kind: 'InvalidUrl' } };
   }
-  if (url.protocol !== 'https:') return { ok: false, error: { kind: 'SchemeDenied' } };
-  if (url.username !== '' || url.password !== '') return { ok: false, error: { kind: 'CredentialsDenied' } };
-  if (url.hostname.includes('*')) return { ok: false, error: { kind: 'NonCanonicalOrigin' } };
-  if (isIpLiteral(url.hostname)) return { ok: false, error: { kind: 'IpLiteralDenied' } };
-  if (!exactOrigins.includes(url.origin)) return { ok: false, error: { kind: 'OriginDenied' } };
+  if (url.protocol !== 'https:')
+    return { ok: false, error: { kind: 'SchemeDenied' } };
+  if (url.username !== '' || url.password !== '')
+    return { ok: false, error: { kind: 'CredentialsDenied' } };
+  if (url.hostname.includes('*'))
+    return { ok: false, error: { kind: 'NonCanonicalOrigin' } };
+  if (isIpLiteral(url.hostname))
+    return { ok: false, error: { kind: 'IpLiteralDenied' } };
+  if (!exactOrigins.includes(url.origin))
+    return { ok: false, error: { kind: 'OriginDenied' } };
   return { ok: true, value: url };
 }
 

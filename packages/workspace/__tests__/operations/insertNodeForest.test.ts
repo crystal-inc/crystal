@@ -11,7 +11,12 @@ function makeFrame(id: string, parentId: string | null = null): BaseNode {
     parentId,
     components: {
       transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      appearance: {
+        opacity: 1,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
       children: { clipContent: false },
     },
   };
@@ -25,7 +30,12 @@ function makeRect(id: string, parentId: string | null = null): BaseNode {
     parentId,
     components: {
       transform: { x: 10, y: 10, width: 100, height: 50, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      appearance: {
+        opacity: 1,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
     },
   };
 }
@@ -56,7 +66,11 @@ describe('insertNodeForest', () => {
   it('inserts the whole forest in a single batch (one version bump)', () => {
     const scene = createStandaloneSceneGraph();
     const before = scene.getVersion();
-    insertNodeForest(scene, [makeFrame('f1'), makeRect('r1', 'f1'), makeRect('r2', 'f1')]);
+    insertNodeForest(scene, [
+      makeFrame('f1'),
+      makeRect('r1', 'f1'),
+      makeRect('r2', 'f1'),
+    ]);
     expect(scene.getVersion()).toBe(before + 1);
   });
 });

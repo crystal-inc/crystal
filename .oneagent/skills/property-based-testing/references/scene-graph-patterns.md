@@ -45,8 +45,8 @@ it('applyOps(fresh, ops) preserves hierarchy invariants', () => {
 
 ```ts
 export interface Model {
-  readonly ids: Set<string>;          // every live id
-  readonly frames: Set<string>;        // ids with ChildrenComponent
+  readonly ids: Set<string>; // every live id
+  readonly frames: Set<string>; // ids with ChildrenComponent
   readonly parentOf: Map<string, string | null>;
 }
 ```
@@ -77,7 +77,7 @@ it('random Add/Remove/Move/Reorder preserves invariants', () => {
 });
 ```
 
-**Why wrap `run`**: the default `fc.modelRun` runs commands and checks `postCondition`, but we want invariants after *every* step, with the command sequence visible in the shrunk output. Wrapping preserves `toString()` so the counterexample reads like a user-visible script.
+**Why wrap `run`**: the default `fc.modelRun` runs commands and checks `postCondition`, but we want invariants after _every_ step, with the command sequence visible in the shrunk output. Wrapping preserves `toString()` so the counterexample reads like a user-visible script.
 
 ## 3. Observer-Pipeline Properties
 
@@ -201,7 +201,10 @@ it('state0 -> op -> undo -> state1 and state1 == state0', () => {
       graph.addNode(makeFrame('seed-f'));
       undo.clear();
 
-      if (!cmd.check(model)) { undo.destroy(); return; }
+      if (!cmd.check(model)) {
+        undo.destroy();
+        return;
+      }
       const before = snapshot(graph);
       cmd.run(model, graph);
       undo.stopCapturing();
@@ -221,12 +224,9 @@ it('state0 -> op -> undo -> state1 and state1 == state0', () => {
 When an invariant FAILS because of a real production bug and you can't fix the code in this pass:
 
 ```ts
-it.fails(
-  'I-Sel1: <name> (EXPECTED FAIL — <cause>)',
-  () => {
-    // body that SHOULD pass once the bug is fixed
-  },
-);
+it.fails('I-Sel1: <name> (EXPECTED FAIL — <cause>)', () => {
+  // body that SHOULD pass once the bug is fixed
+});
 ```
 
 **Semantics**: `it.fails(name, fn)` passes iff `fn` throws. So:
@@ -248,10 +248,10 @@ See [interpreting-failures.md](interpreting-failures.md) for the full workflow a
 
 Follow the existing structure — each package has its own invariants directory:
 
-| Package / App | Invariants dir | Shared arbitraries |
-|---------------|----------------|--------------------|
-| `@repo/workspace` | `packages/workspace/__tests__/invariants/` | `_arbitraries.ts`, `_invariantChecks.ts` |
-| `@repo/renderer` | `packages/renderer/__tests__/invariants/` | `_rendererArbitraries.ts`, `_rendererChecks.ts` |
-| `apps/web` | `apps/web/__tests__/invariants/` | `_appArbitraries.ts` |
+| Package / App     | Invariants dir                             | Shared arbitraries                              |
+| ----------------- | ------------------------------------------ | ----------------------------------------------- |
+| `@repo/workspace` | `packages/workspace/__tests__/invariants/` | `_arbitraries.ts`, `_invariantChecks.ts`        |
+| `@repo/renderer`  | `packages/renderer/__tests__/invariants/`  | `_rendererArbitraries.ts`, `_rendererChecks.ts` |
+| `apps/web`        | `apps/web/__tests__/invariants/`           | `_appArbitraries.ts`                            |
 
 Underscore-prefixed files are NOT auto-discovered by Vitest (the `__tests__/**/*.test.ts` glob skips them). Tests go in `*.test.ts`; reusable arbitraries and invariant helpers go in `_*.ts`.

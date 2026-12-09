@@ -79,9 +79,7 @@ export function InlineNotice({
       role={Root === 'button' ? undefined : role}
       aria-live={Root === 'button' ? undefined : live}
       aria-atomic={Root === 'button' || live === 'off' ? undefined : true}
-      {...(Root === 'button'
-        ? { type: 'button' as const, onClick }
-        : {})}
+      {...(Root === 'button' ? { type: 'button' as const, onClick } : {})}
       className={cn(
         'flex min-w-0',
         surface

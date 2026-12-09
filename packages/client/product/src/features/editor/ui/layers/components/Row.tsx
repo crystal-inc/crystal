@@ -132,7 +132,9 @@ const LayersRowContent = memo(function LayersRowContent({
   // would buy nothing and cost a subscriber per row per write — read them at
   // the moment they are used instead.
   const { select, toggleSelect, setHovered } = ports.selection.getState();
-  const importing = useImportPlaceholder(target.kind === 'node' ? target.nodeId : null);
+  const importing = useImportPlaceholder(
+    target.kind === 'node' ? target.nodeId : null,
+  );
   const nodeName = node.name;
   const isVisible = node.components.appearance.visible;
   const visibilityAction = isVisible ? 'Hide layer' : 'Show layer';

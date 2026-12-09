@@ -34,7 +34,10 @@ export function verticalAlignBlockOffset(options: {
 }
 
 /** Shift laid-out lines by {@link verticalAlignBlockOffset}. */
-export function applyVerticalAlign(lines: LayoutLine[], options: LayoutOptions): LayoutLine[] {
+export function applyVerticalAlign(
+  lines: LayoutLine[],
+  options: LayoutOptions,
+): LayoutLine[] {
   if (lines.length === 0) return lines;
 
   const offset = verticalAlignBlockOffset({
@@ -45,7 +48,10 @@ export function applyVerticalAlign(lines: LayoutLine[], options: LayoutOptions):
   });
 
   if (offset === 0) return lines;
-  return lines.map((line) => ({ ...line, blockStart: line.blockStart + offset }));
+  return lines.map((line) => ({
+    ...line,
+    blockStart: line.blockStart + offset,
+  }));
 }
 
 function computeContentHeight(lines: LayoutLine[]): number {

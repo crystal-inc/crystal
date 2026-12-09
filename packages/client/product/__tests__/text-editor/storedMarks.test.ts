@@ -3,7 +3,6 @@ import { DEFAULT_TEXT_PRESET } from '@repo/engine/nodes';
 import { buildTextStoredMarks } from '@/features/text-editor/storedMarks';
 
 describe('buildTextStoredMarks', () => {
-
   it('canonicalizes fontSize when constructing stored marks', () => {
     const valuesFor = (fontSize: number) =>
       new Map(

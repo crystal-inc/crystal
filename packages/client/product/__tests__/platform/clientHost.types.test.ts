@@ -55,7 +55,9 @@ describe('ClientHost render capability contracts', () => {
       | {
           readonly type: 'drop';
           readonly position: Readonly<{ x: number; y: number }>;
-          readonly pickFiles: () => Promise<readonly import('@/platform').PickedFile[]>;
+          readonly pickFiles: () => Promise<
+            readonly import('@/platform').PickedFile[]
+          >;
         }
       | { readonly type: 'leave' };
 

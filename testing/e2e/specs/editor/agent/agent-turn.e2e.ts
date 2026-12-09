@@ -52,7 +52,9 @@ async function completedRunTime(): Promise<string> {
         browser,
         'section[aria-label="AI conversation"] [role="timer"]',
       );
-      duration = timer ? (await timer.getText()).replace(/\s+/g, ' ').trim() : '';
+      duration = timer
+        ? (await timer.getText()).replace(/\s+/g, ' ').trim()
+        : '';
       return /^Worked for (?:\d+s|\d+m \d+s)$/.test(duration);
     },
     { description: 'the completed turn duration', timeout: TURN_TIMEOUT_MS },
@@ -94,10 +96,12 @@ describe('editor agent — persistent conversation', () => {
     });
     await waitUntil(
       async () =>
-        (await findAllElements<WebdriverIO.Element>(
-          browser,
-          'section[aria-label="AI conversation"] [aria-label^="Editing"]',
-        )).length > 0,
+        (
+          await findAllElements<WebdriverIO.Element>(
+            browser,
+            'section[aria-label="AI conversation"] [aria-label^="Editing"]',
+          )
+        ).length > 0,
       {
         description: 'an edit tool card',
         timeout: TURN_TIMEOUT_MS,

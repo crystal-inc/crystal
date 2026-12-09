@@ -406,7 +406,12 @@ function materializeCollectionItemField(
   if ('stopId' in property) {
     if (value.kind !== 'value') return node;
     const paint = item.paint as Paint;
-    if (paint.type === 'solid' || paint.type === 'image' || paint.type === 'program') return node;
+    if (
+      paint.type === 'solid' ||
+      paint.type === 'image' ||
+      paint.type === 'program'
+    )
+      return node;
     Reflect.set(item, 'paint', {
       ...paint,
       stops: paint.stops.map((stop) =>
@@ -727,7 +732,9 @@ function isSupported(
       const paint = item && 'paint' in item ? (item.paint as Paint) : undefined;
       return (
         paint !== undefined &&
-        paint.type !== 'solid' && paint.type !== 'image' && paint.type !== 'program' &&
+        paint.type !== 'solid' &&
+        paint.type !== 'image' &&
+        paint.type !== 'program' &&
         paint.stops.some((stop) => stop.id === property.stopId)
       );
     }
@@ -782,7 +789,11 @@ export function resolveTargetEditDecision(
   allowLocked = false,
 ): EditDecision {
   if (context.readOnly) return { enabled: false, reason: 'read-only' };
-  if (context.node.components.appearance.locked && !allowLocked && context.reevaluation !== true)
+  if (
+    context.node.components.appearance.locked &&
+    !allowLocked &&
+    context.reevaluation !== true
+  )
     return { enabled: false, reason: 'locked' };
   return { enabled: true };
 }

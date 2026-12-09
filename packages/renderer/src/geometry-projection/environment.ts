@@ -1,9 +1,7 @@
 import type { BaseNode } from '@repo/engine/nodes';
 import type { UnwrappedRun } from '../shapes/text/wrap';
 import type { GeometryStage } from '../systems/sceneGeometry/types';
-import type {
-  TextMeasurementAdmission,
-} from '../text-metrics/types';
+import type { TextMeasurementAdmission } from '../text-metrics/types';
 
 export interface GeometryInputDiagnostic {
   readonly code: string;
@@ -15,8 +13,8 @@ export class GeometryInvalidInputError extends Error {
   readonly diagnostics: readonly GeometryInputDiagnostic[];
 
   constructor(diagnostics: readonly GeometryInputDiagnostic[]) {
-    super("scene geometry input is invalid");
-    this.name = "GeometryInvalidInputError";
+    super('scene geometry input is invalid');
+    this.name = 'GeometryInvalidInputError';
     this.diagnostics = diagnostics;
   }
 }
@@ -27,7 +25,7 @@ export class GeometryMissingBoundsError extends Error {
 
   constructor(nodeId: string) {
     super(`scene geometry bounds are missing: ${nodeId}`);
-    this.name = "GeometryMissingBoundsError";
+    this.name = 'GeometryMissingBoundsError';
     this.nodeId = nodeId;
   }
 }
@@ -41,7 +39,7 @@ export class GeometryResourcePendingError extends Error {
     message = `geometry resource is pending: ${resourceKey}`,
   ) {
     super(message);
-    this.name = "GeometryResourcePendingError";
+    this.name = 'GeometryResourcePendingError';
     this.resourceKey = resourceKey;
   }
 }

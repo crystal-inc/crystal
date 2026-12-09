@@ -62,7 +62,10 @@ export const COMPACT_DOCUMENT_CLOSE = Object.freeze({
 
 /** Whether a v2/v3 socket was closed because its document is compact (a v4 client should switch). */
 export function isCompactDocumentClose(code: number, reason: string): boolean {
-  return code === COMPACT_DOCUMENT_CLOSE.code && reason === COMPACT_DOCUMENT_CLOSE_REASON;
+  return (
+    code === COMPACT_DOCUMENT_CLOSE.code &&
+    reason === COMPACT_DOCUMENT_CLOSE_REASON
+  );
 }
 
 const id = z.string().regex(/^[A-Za-z0-9_-][A-Za-z0-9._:-]{0,511}$/);
@@ -105,11 +108,17 @@ export const CompactClientDocumentFrameSchema = z.discriminatedUnion('kind', [
   CompactHelloFrameSchema,
   CompactBatchFrameSchema,
 ]);
-export type CompactClientDocumentFrame = z.infer<typeof CompactClientDocumentFrameSchema>;
+export type CompactClientDocumentFrame = z.infer<
+  typeof CompactClientDocumentFrameSchema
+>;
 
 /** One durable row as the room sees it: the batch plus who wrote it and the state hash after it. */
 export const CompactSequencedBatchSchema = z
-  .object({ batch: broadcastBatchSchema, stateHash: digest, author: RealtimeAuthorSchema })
+  .object({
+    batch: broadcastBatchSchema,
+    stateHash: digest,
+    author: RealtimeAuthorSchema,
+  })
   .strict();
 export type CompactSequencedBatch = Readonly<{
   batch: BroadcastBatch;
@@ -156,7 +165,9 @@ const compactServerFrameUnion = z.discriminatedUnion('kind', [
     .object({
       kind: z.literal('missingBatches'),
       ...helloHead,
-      batches: z.array(CompactSequencedBatchSchema).max(COMPACT_HELLO_MAX_BATCHES),
+      batches: z
+        .array(CompactSequencedBatchSchema)
+        .max(COMPACT_HELLO_MAX_BATCHES),
       complete: z.boolean(),
     })
     .strict(),
@@ -224,7 +235,13 @@ const compactServerFrameUnion = z.discriminatedUnion('kind', [
     })
     .strict(),
   /** The generation changed: everything the client holds is void. Load a snapshot. */
-  z.object({ kind: z.literal('snapshotRequired'), documentId: id, generation: seq }).strict(),
+  z
+    .object({
+      kind: z.literal('snapshotRequired'),
+      documentId: id,
+      generation: seq,
+    })
+    .strict(),
   z
     .object({
       kind: z.literal('permissionChanged'),
@@ -252,11 +269,16 @@ const compactServerFrameUnion = z.discriminatedUnion('kind', [
 ]);
 /** Every v4 document frame the server sends. */
 export const CompactServerFrameSchema = compactServerFrameUnion.refine(
-  (frame) => frame.kind !== 'batchRejected' || (frame.reason === 'invalid') === (frame.rejection !== undefined),
+  (frame) =>
+    frame.kind !== 'batchRejected' ||
+    (frame.reason === 'invalid') === (frame.rejection !== undefined),
   { message: 'rejection is present exactly for an invalid batch' },
 );
 export type CompactServerFrame = z.infer<typeof compactServerFrameUnion>;
-export type CompactBatchRejectedFrame = Extract<CompactServerFrame, { kind: 'batchRejected' }>;
+export type CompactBatchRejectedFrame = Extract<
+  CompactServerFrame,
+  { kind: 'batchRejected' }
+>;
 
 // ── Snapshot envelope ───────────────────────────────────────────────────────────────────────────
 
@@ -269,7 +291,10 @@ const ENVELOPE_MAGIC = [0x43, 0x44, 0x52, 0x31]; // "CDR1"
  * (possibly empty). Twin of the server runtime's `encodeCompactRuntimeSnapshot`; a server test
  * pins the two together.
  */
-export function encodeCompactSnapshotEnvelope(compact: Uint8Array, resources: Uint8Array): Uint8Array {
+export function encodeCompactSnapshotEnvelope(
+  compact: Uint8Array,
+  resources: Uint8Array,
+): Uint8Array {
   const out = new Uint8Array(8 + compact.byteLength + resources.byteLength);
   out.set(ENVELOPE_MAGIC, 0);
   new DataView(out.buffer).setUint32(4, compact.byteLength, true);
@@ -282,10 +307,21 @@ export function encodeCompactSnapshotEnvelope(compact: Uint8Array, resources: Ui
 export function decodeCompactSnapshotEnvelope(
   bytes: Uint8Array,
 ): { compact: Uint8Array; resources: Uint8Array } | null {
-  if (bytes.byteLength < 8 || !ENVELOPE_MAGIC.every((byte, i) => bytes[i] === byte)) return null;
-  const length = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(4, true);
+  if (
+    bytes.byteLength < 8 ||
+    !ENVELOPE_MAGIC.every((byte, i) => bytes[i] === byte)
+  )
+    return null;
+  const length = new DataView(
+    bytes.buffer,
+    bytes.byteOffset,
+    bytes.byteLength,
+  ).getUint32(4, true);
   if (8 + length > bytes.byteLength) return null;
-  return { compact: bytes.subarray(8, 8 + length), resources: bytes.subarray(8 + length) };
+  return {
+    compact: bytes.subarray(8, 8 + length),
+    resources: bytes.subarray(8 + length),
+  };
 }
 
 /** The largest batch a v4 socket frame carries (the server closes larger frames with 1013). */

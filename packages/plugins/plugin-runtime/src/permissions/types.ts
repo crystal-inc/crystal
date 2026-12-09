@@ -37,7 +37,10 @@ export interface PermissionDescriptor {
   readonly rpcMethods: readonly string[];
 }
 
-export type PermissionDenialReason = 'NotDeclared' | 'NotGranted' | 'OriginNotAllowed';
+export type PermissionDenialReason =
+  | 'NotDeclared'
+  | 'NotGranted'
+  | 'OriginNotAllowed';
 
 export type RpcAuthorizationResult =
   | { readonly ok: true; readonly permissions: readonly PermissionName[] }
@@ -45,7 +48,10 @@ export type RpcAuthorizationResult =
       readonly ok: false;
       readonly error:
         | { readonly kind: 'UnknownRpcMethod'; readonly method: string }
-        | { readonly kind: 'InvalidRpcAuthorizationContext'; readonly method: string }
+        | {
+            readonly kind: 'InvalidRpcAuthorizationContext';
+            readonly method: string;
+          }
         | {
             readonly kind: 'PermissionDenied';
             readonly permission: PermissionName;

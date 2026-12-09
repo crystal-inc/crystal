@@ -222,7 +222,13 @@ function repairInstanceSwapReferences(
         removedDefinitionIdsByOwner.set(key, new Set(removedDefinitionIds));
       }
       for (const definitionId of removedDefinitionIds) {
-        removeDefinitionRefsFromSubtree(graph, pageId, node.id, definitionId, noteSourceChange);
+        removeDefinitionRefsFromSubtree(
+          graph,
+          pageId,
+          node.id,
+          definitionId,
+          noteSourceChange,
+        );
       }
     }
   }
@@ -358,7 +364,10 @@ export interface RemoveNodesPreservingComponentInstancesResult {
    * binding, value or override. Whatever is drawn through them now comes
    * from another source.
    */
-  readonly sourceChangedNodes: readonly { readonly pageId: string; readonly nodeId: string }[];
+  readonly sourceChangedNodes: readonly {
+    readonly pageId: string;
+    readonly nodeId: string;
+  }[];
 }
 
 /**
@@ -410,7 +419,10 @@ export function removeNodesPreservingComponentInstances(
     }
   }
 
-  const sourceChanges = new Map<string, { readonly pageId: string; readonly nodeId: string }>();
+  const sourceChanges = new Map<
+    string,
+    { readonly pageId: string; readonly nodeId: string }
+  >();
   const noteSourceChange: NoteSourceChange = (pageId, nodeId) =>
     sourceChanges.set(`${pageId}\u0000${nodeId}`, { pageId, nodeId });
   withNumberedNodeNames((assignName) => {
@@ -459,7 +471,13 @@ export function removeNodesPreservingComponentInstances(
     }
   });
 
-  repairSurvivingDefaults(graph, input.pageId, removal, plan.componentSetIds, noteSourceChange);
+  repairSurvivingDefaults(
+    graph,
+    input.pageId,
+    removal,
+    plan.componentSetIds,
+    noteSourceChange,
+  );
   // Only removed component sources can invalidate instance-swap references.
   // The removal plan includes sources nested anywhere in the removed forest.
   if (plan.componentSetIds.size > 0) {
@@ -489,7 +507,8 @@ export function removeNodesPreservingComponentInstances(
   });
   return {
     sourceChangedNodes: [...sourceChanges.values()].filter(
-      ({ pageId, nodeId }) => input.scenes.scene(pageId).getNode(nodeId) !== undefined,
+      ({ pageId, nodeId }) =>
+        input.scenes.scene(pageId).getNode(nodeId) !== undefined,
     ),
   };
 }

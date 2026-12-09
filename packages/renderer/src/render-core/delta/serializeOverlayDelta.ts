@@ -148,7 +148,8 @@ function carriedOverlayPlan(
   const candidates: (readonly [string, OverlayEmitState])[] = [];
   for (const id of committedChanged) {
     const state = previous.get(id);
-    if (state !== undefined && !changedIds.has(id)) candidates.push([id, state]);
+    if (state !== undefined && !changedIds.has(id))
+      candidates.push([id, state]);
   }
   for (const entry of next) candidates.push(entry);
   const leavingSet = new Set(leaving);
@@ -160,8 +161,7 @@ function carriedOverlayPlan(
       leaving.length > 1
         ? [...previous.keys()].filter((id) => leavingSet.has(id))
         : leaving,
-    has: (id) =>
-      next.has(id) || (!changedIds.has(id) && previous.has(id)),
+    has: (id) => next.has(id) || (!changedIds.has(id) && previous.has(id)),
     commit: () => {
       for (const id of changedIds) previous.delete(id);
       for (const [id, state] of next) previous.set(id, state);

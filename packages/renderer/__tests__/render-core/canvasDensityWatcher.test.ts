@@ -16,7 +16,8 @@ class FakeResizeObserver {
   }
 
   fire(): void {
-    if (!this.disconnected) this.callback([], this as unknown as ResizeObserver);
+    if (!this.disconnected)
+      this.callback([], this as unknown as ResizeObserver);
   }
 }
 
@@ -49,7 +50,10 @@ describe('installCanvasDensityWatcher window resize', () => {
 
   it('coalesces window resize, gives the observer precedence and tears down pending work', () => {
     const apply = vi.fn();
-    const watcher = installCanvasDensityWatcher(document.createElement('div'), apply);
+    const watcher = installCanvasDensityWatcher(
+      document.createElement('div'),
+      apply,
+    );
 
     fakeWindow.dispatchEvent(new Event('resize'));
     fakeWindow.dispatchEvent(new Event('resize'));

@@ -26,11 +26,17 @@ export interface NodeTokenThemeOverrideInput {
   readonly themeId: TokenThemeId | null;
 }
 
-export type NodeTokenThemeOverrideFailure = TokenThemeStoreFailure | {
-  readonly ok: false;
-  readonly reason: 'MissingPage' | 'MissingNode' | 'Locked' | 'DanglingThemeOverride';
-  readonly ids?: readonly string[];
-};
+export type NodeTokenThemeOverrideFailure =
+  | TokenThemeStoreFailure
+  | {
+      readonly ok: false;
+      readonly reason:
+        | 'MissingPage'
+        | 'MissingNode'
+        | 'Locked'
+        | 'DanglingThemeOverride';
+      readonly ids?: readonly string[];
+    };
 
 export type NodeTokenThemeOverrideResult =
   | { readonly ok: true }
@@ -65,7 +71,10 @@ export function editTokenTheme(
   partial: Partial<Pick<TokenTheme, 'name' | 'sets'>>,
   options: ValueSourcePropagationOptions = {},
 ): TokenThemeMutationResult {
-  const before = partial.sets === undefined ? null : captureValueSourceResolutions(doc, options);
+  const before =
+    partial.sets === undefined
+      ? null
+      : captureValueSourceResolutions(doc, options);
   const result = mutation.themes().editTokenTheme(themeId, partial);
   if (result.ok && before) {
     propagateChangedValueSources(doc, mutation, before, options);
@@ -104,7 +113,8 @@ export function setNodeTokenThemeOverride(
   input: NodeTokenThemeOverrideInput,
   options: ValueSourcePropagationOptions = {},
 ): NodeTokenThemeOverrideResult {
-  if (!doc.getPage(input.pageId)) return nodeFailure('MissingPage', [input.pageId]);
+  if (!doc.getPage(input.pageId))
+    return nodeFailure('MissingPage', [input.pageId]);
   const graph = mutation.scene(input.pageId);
   const nodeId =
     input.sceneTarget.kind === 'node'
@@ -121,14 +131,21 @@ export function setNodeTokenThemeOverride(
     const tokenTheme = themes.getTokenTheme(input.themeId);
     if (!tokenTheme) return tokenThemeFailure('MissingTheme', [input.themeId]);
     if (tokenTheme.groupId !== input.groupId) {
-      return tokenThemeFailure('ThemeGroupMismatch', [input.groupId, input.themeId]);
+      return tokenThemeFailure('ThemeGroupMismatch', [
+        input.groupId,
+        input.themeId,
+      ]);
     }
   }
 
   const current = node.components.themeOverrides?.overrides ?? {};
   for (const [groupId, themeId] of Object.entries(current)) {
     const tokenTheme = themes.getTokenTheme(themeId);
-    if (!themes.getGroup(groupId) || !tokenTheme || tokenTheme.groupId !== groupId) {
+    if (
+      !themes.getGroup(groupId) ||
+      !tokenTheme ||
+      tokenTheme.groupId !== groupId
+    ) {
       return nodeFailure('DanglingThemeOverride', [groupId, themeId]);
     }
   }
@@ -189,7 +206,11 @@ export function deleteTokenThemeGroup(
   const before = captureValueSourceResolutions(doc, options);
   const result = mutation.themes().deleteGroup(groupId);
   if (result.ok) {
-    const scopes = removeNodeOverrides(doc, mutation, (candidate) => candidate === groupId);
+    const scopes = removeNodeOverrides(
+      doc,
+      mutation,
+      (candidate) => candidate === groupId,
+    );
     propagateThemeRemoval(doc, mutation, before, scopes, options);
   }
   return result;
@@ -206,7 +227,10 @@ function propagateThemeRemoval(
   propagateConsumerValueSources(
     doc,
     mutation,
-    [...consumersForChangedContext(doc, before, options), ...consumersInTokenThemeScope(doc, scopes)],
+    [
+      ...consumersForChangedContext(doc, before, options),
+      ...consumersInTokenThemeScope(doc, scopes),
+    ],
     options,
   );
 }
@@ -224,7 +248,9 @@ function removeNodeOverrides(
         const current = node.components.themeOverrides?.overrides;
         if (!current) continue;
         const next = Object.fromEntries(
-          Object.entries(current).filter(([groupId, themeId]) => !remove(groupId, themeId)),
+          Object.entries(current).filter(
+            ([groupId, themeId]) => !remove(groupId, themeId),
+          ),
         );
         if (Object.keys(next).length === Object.keys(current).length) continue;
         scopes.push({ pageId: page.id, nodeId: node.id });

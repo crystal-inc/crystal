@@ -1,14 +1,20 @@
 import { describe, it, expect } from 'vitest';
 import { runFigmaPluginRich } from '../../../../src/frontends/facade/figma/figmaFacade';
 import type { RichReadBackend } from '../../../../src/frontends/facade/runWithFacade';
-import { nodeId, type NodeId, type Operation } from '../../../../src/ir/operation';
+import {
+  nodeId,
+  type NodeId,
+  type Operation,
+} from '../../../../src/ir/operation';
 import type { Effect, RichNodeSnapshot } from '../../../../src/ir/read';
 import { solid } from '../../../../src/paint';
 import { stroke } from '../../../../src/stroke';
 import { Unimplemented, Unavailable } from '../../../../src/errors';
 
 /** Build a neutral rich snapshot with sensible defaults for the fields a test doesn't set. */
-function rich(partial: Omit<Partial<RichNodeSnapshot>, 'id'> & { id: string }): RichNodeSnapshot {
+function rich(
+  partial: Omit<Partial<RichNodeSnapshot>, 'id'> & { id: string },
+): RichNodeSnapshot {
   return {
     kind: 'rect',
     x: 0,
@@ -33,14 +39,23 @@ function rich(partial: Omit<Partial<RichNodeSnapshot>, 'id'> & { id: string }): 
 }
 
 /** A `RichReadBackend` fake seeded with a rich tree + selection + root. */
-function richBackend(opts: { nodes?: RichNodeSnapshot[]; selection?: string[]; root?: string } = {}) {
+function richBackend(
+  opts: {
+    nodes?: RichNodeSnapshot[];
+    selection?: string[];
+    root?: string;
+  } = {},
+) {
   const nodes = opts.nodes ?? [];
-  const byId = new Map<string, RichNodeSnapshot>(nodes.map((n) => [String(n.id), n]));
+  const byId = new Map<string, RichNodeSnapshot>(
+    nodes.map((n) => [String(n.id), n]),
+  );
   const committed: { label: string; ops: Operation[] }[] = [];
   let n = 0;
   const backend: RichReadBackend = {
     hydrate: async () => new Map(),
-    selection: async (): Promise<readonly NodeId[]> => (opts.selection ?? []).map(nodeId),
+    selection: async (): Promise<readonly NodeId[]> =>
+      (opts.selection ?? []).map(nodeId),
     commit: async (label, ops) => {
       committed.push({ label, ops });
       return [];
@@ -51,13 +66,22 @@ function richBackend(opts: { nodes?: RichNodeSnapshot[]; selection?: string[]; r
       const all = [...byId.values()];
       return filter ? all.filter(filter) : all;
     },
-    getSelectionRich: async () => (opts.selection ?? []).flatMap((id) => (byId.has(id) ? [byId.get(id)!] : [])),
+    getSelectionRich: async () =>
+      (opts.selection ?? []).flatMap((id) =>
+        byId.has(id) ? [byId.get(id)!] : [],
+      ),
     getPageRoot: async () => (opts.root ? (byId.get(opts.root) ?? null) : null),
   };
   return { backend, committed };
 }
 
-const shadow: Effect = { type: 'dropShadow', visible: true, color: '#00000080', offset: { x: 1, y: 1 }, radius: 4 };
+const shadow: Effect = {
+  type: 'dropShadow',
+  visible: true,
+  color: '#00000080',
+  offset: { x: 1, y: 1 },
+  radius: 4,
+};
 
 describe('figma façade — rich reads over a stubbed rich backend', () => {
   it('maps readable-only kinds honestly and rejects kinds with no faithful Figma type', async () => {
@@ -82,7 +106,10 @@ describe('figma façade — rich reads over a stubbed rich backend', () => {
       childrenIds: [nodeId('c')],
     });
     const child = rich({ id: 'c', name: 'Child', parentId: nodeId('p') });
-    const { backend } = richBackend({ nodes: [parent, child], selection: ['p'] });
+    const { backend } = richBackend({
+      nodes: [parent, child],
+      selection: ['p'],
+    });
 
     const read = await runFigmaPluginRich(backend, (figma) => {
       const node = figma.currentPage.selection[0]!;
@@ -95,13 +122,20 @@ describe('figma façade — rich reads over a stubbed rich backend', () => {
     });
 
     expect(read.fills).toEqual([solid('#ff0000')]);
-    expect(read.strokes).toEqual([stroke({ color: '#0000ff', width: 2, align: 'inside' })]);
+    expect(read.strokes).toEqual([
+      stroke({ color: '#0000ff', width: 2, align: 'inside' }),
+    ]);
     expect(read.effects).toEqual([shadow]);
     expect(read.childIds).toEqual(['c']);
   });
 
   it('getNodeById returns a rich node (real values); a missing id is null', async () => {
-    const box = rich({ id: 'b', name: 'Box', fills: [solid('#00ff00')], childrenIds: [] });
+    const box = rich({
+      id: 'b',
+      name: 'Box',
+      fills: [solid('#00ff00')],
+      childrenIds: [],
+    });
     const { backend } = richBackend({ nodes: [box] });
 
     const read = await runFigmaPluginRich(backend, (figma) => ({
@@ -165,8 +199,13 @@ describe('figma façade — rich reads over a stubbed rich backend', () => {
     const { backend } = richBackend({ nodes });
 
     const read = await runFigmaPluginRich(backend, (figma) => ({
-      all: figma.currentPage.findAll().map((n) => n.id).sort(),
-      ellipses: figma.currentPage.findAll((n) => n.type === 'ELLIPSE').map((n) => n.id),
+      all: figma.currentPage
+        .findAll()
+        .map((n) => n.id)
+        .sort(),
+      ellipses: figma.currentPage
+        .findAll((n) => n.type === 'ELLIPSE')
+        .map((n) => n.id),
       one: figma.currentPage.findOne((n) => n.name === 'F')?.id ?? null,
       none: figma.currentPage.findOne((n) => n.name === 'ZZZ'),
     }));
@@ -180,13 +219,22 @@ describe('figma façade — rich reads over a stubbed rich backend', () => {
   it('reads characters on a text node; a non-text node has no characters (Unimplemented)', async () => {
     const text = rich({ id: 't', kind: 'text', name: 'T', characters: 'hi' });
     const box = rich({ id: 'b', kind: 'rect', name: 'B' });
-    const { backend } = richBackend({ nodes: [text, box], selection: ['t', 'b'] });
+    const { backend } = richBackend({
+      nodes: [text, box],
+      selection: ['t', 'b'],
+    });
 
-    const chars = await runFigmaPluginRich(backend, (figma) => figma.currentPage.selection[0]!.characters);
+    const chars = await runFigmaPluginRich(
+      backend,
+      (figma) => figma.currentPage.selection[0]!.characters,
+    );
     expect(chars).toBe('hi');
 
     await expect(
-      runFigmaPluginRich(backend, (figma) => figma.currentPage.selection[1]!.characters),
+      runFigmaPluginRich(
+        backend,
+        (figma) => figma.currentPage.selection[1]!.characters,
+      ),
     ).rejects.toBeInstanceOf(Unimplemented);
   });
 
@@ -195,7 +243,12 @@ describe('figma façade — rich reads over a stubbed rich backend', () => {
     const { backend } = richBackend({ nodes: [box], selection: ['b'] });
 
     await expect(
-      runFigmaPluginRich(backend, (figma) => (figma.currentPage.selection[0]! as unknown as { reactions: unknown }).reactions),
+      runFigmaPluginRich(
+        backend,
+        (figma) =>
+          (figma.currentPage.selection[0]! as unknown as { reactions: unknown })
+            .reactions,
+      ),
     ).rejects.toBeInstanceOf(Unimplemented);
   });
 
@@ -203,9 +256,15 @@ describe('figma façade — rich reads over a stubbed rich backend', () => {
     const { backend } = richBackend();
     // Simulate the adapter's host→neutral read degrade surfacing through the harness.
     backend.findAll = async () => {
-      throw new Unavailable('stroke.toNeutral', 'crystal', 'gradient stroke has no neutral representation');
+      throw new Unavailable(
+        'stroke.toNeutral',
+        'crystal',
+        'gradient stroke has no neutral representation',
+      );
     };
 
-    await expect(runFigmaPluginRich(backend, () => undefined)).rejects.toBeInstanceOf(Unavailable);
+    await expect(
+      runFigmaPluginRich(backend, () => undefined),
+    ).rejects.toBeInstanceOf(Unavailable);
   });
 });

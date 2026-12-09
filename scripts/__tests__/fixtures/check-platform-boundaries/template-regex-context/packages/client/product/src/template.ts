@@ -1,3 +1,7 @@
-const host = `${(() => { return /}/.test("}"); })() && isTauri}`;
+const host = `${
+  (() => {
+    return /}/.test('}');
+  })() && isTauri
+}`;
 
 void host;

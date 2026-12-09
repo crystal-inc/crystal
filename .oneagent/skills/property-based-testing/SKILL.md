@@ -23,19 +23,20 @@ Use this skill proactively during development when you encounter patterns where 
 
 **Priority by pattern:**
 
-| Pattern | Property | Priority |
-|---------|----------|----------|
-| encode/decode pair (`serialize`/`deserialize`, snapshot/restore) | Roundtrip | HIGH |
-| Pure function (geometry, coordinate conversion) | Multiple | HIGH |
-| Stateful mutation sequence (`SceneGraph` ops, `TokenStore`) | Invariants after every step | HIGH |
-| Validator (`canAcceptChild`, `canBindToken`) | Monotone / composable | MEDIUM |
-| Sorting / reorder | Idempotence + membership preservation | MEDIUM |
-| Normalization (color spaces, path resolution) | Idempotence | MEDIUM |
-| Factory (`createNode`, `createInstance`) | Output invariants | LOW |
+| Pattern                                                          | Property                              | Priority |
+| ---------------------------------------------------------------- | ------------------------------------- | -------- |
+| encode/decode pair (`serialize`/`deserialize`, snapshot/restore) | Roundtrip                             | HIGH     |
+| Pure function (geometry, coordinate conversion)                  | Multiple                              | HIGH     |
+| Stateful mutation sequence (`SceneGraph` ops, `TokenStore`)      | Invariants after every step           | HIGH     |
+| Validator (`canAcceptChild`, `canBindToken`)                     | Monotone / composable                 | MEDIUM   |
+| Sorting / reorder                                                | Idempotence + membership preservation | MEDIUM   |
+| Normalization (color spaces, path resolution)                    | Idempotence                           | MEDIUM   |
+| Factory (`createNode`, `createInstance`)                         | Output invariants                     | LOW      |
 
 ## When NOT to Use
 
 Do NOT use this skill for:
+
 - Simple getters/setters without transformation logic
 - One-off scripts or throwaway code
 - Side-effectful code that cannot be isolated (rendering into a real GPU context, network calls)
@@ -44,18 +45,18 @@ Do NOT use this skill for:
 
 ## Property Catalog (Quick Reference)
 
-| Property | Formula | When to Use |
-|----------|---------|-------------|
-| **Roundtrip** | `decode(encode(x)) === x` | `graph.snapshot()`/`graph.restore()`, DTCG serialization, undo |
-| **Idempotence** | `f(f(x)) === f(x)` | Normalization, `reorderChildren` with same order, `normalize` |
-| **Invariant** | Property holds before/after | Any `SceneGraph` op sequence |
-| **Commutativity** | `f(a, b) === f(b, a)` | Binary/set operations |
-| **Associativity** | `f(f(a,b), c) === f(a, f(b,c))` | Combining transforms |
-| **Identity** | `f(x, identity) === x` | Operations with neutral element |
-| **Inverse** | `f(g(x)) === x` | `worldToScreen`/`screenToWorld`, `rgbaToHsva`/`hsvaToRgba` |
-| **Oracle** | `newImpl(x) === referenceImpl(x)` | Refactoring, optimizations |
-| **Easy to Verify** | `isSorted(sort(x))` | Complex algorithms |
-| **No Exception** | No throw on valid input | Baseline — weakest property |
+| Property           | Formula                           | When to Use                                                    |
+| ------------------ | --------------------------------- | -------------------------------------------------------------- |
+| **Roundtrip**      | `decode(encode(x)) === x`         | `graph.snapshot()`/`graph.restore()`, DTCG serialization, undo |
+| **Idempotence**    | `f(f(x)) === f(x)`                | Normalization, `reorderChildren` with same order, `normalize`  |
+| **Invariant**      | Property holds before/after       | Any `SceneGraph` op sequence                                   |
+| **Commutativity**  | `f(a, b) === f(b, a)`             | Binary/set operations                                          |
+| **Associativity**  | `f(f(a,b), c) === f(a, f(b,c))`   | Combining transforms                                           |
+| **Identity**       | `f(x, identity) === x`            | Operations with neutral element                                |
+| **Inverse**        | `f(g(x)) === x`                   | `worldToScreen`/`screenToWorld`, `rgbaToHsva`/`hsvaToRgba`     |
+| **Oracle**         | `newImpl(x) === referenceImpl(x)` | Refactoring, optimizations                                     |
+| **Easy to Verify** | `isSorted(sort(x))`               | Complex algorithms                                             |
+| **No Exception**   | No throw on valid input           | Baseline — weakest property                                    |
 
 **Strength hierarchy** (weakest to strongest):
 No Exception → Type Preservation → Invariant → Idempotence → Roundtrip

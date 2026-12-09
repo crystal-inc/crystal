@@ -33,12 +33,18 @@ describe('the picker highlight in WebKit', () => {
       await page.setContent(CARD_PAGE);
       await page.addScriptTag({ content: BUNDLE });
       await page.evaluate(() =>
-        (globalThis as unknown as { __crystalWebCapture: { setPicking(on: boolean): void } })
-          .__crystalWebCapture.setPicking(true),
+        (
+          globalThis as unknown as {
+            __crystalWebCapture: { setPicking(on: boolean): void };
+          }
+        ).__crystalWebCapture.setPicking(true),
       );
       await page.mouse.move(300, 250);
       await page.evaluate(
-        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+        () =>
+          new Promise((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(resolve)),
+          ),
       );
       const png = await page.screenshot({ type: 'png' });
       const [corner, centre] = await page.evaluate(
@@ -56,7 +62,9 @@ describe('the picker highlight in WebKit', () => {
           return [
             [104, 104],
             [300, 250],
-          ].map(([x, y]) => Array.from(context.getImageData(x!, y!, 1, 1).data));
+          ].map(([x, y]) =>
+            Array.from(context.getImageData(x!, y!, 1, 1).data),
+          );
         },
         { dataUrl: `data:image/png;base64,${png.toString('base64')}` },
       );

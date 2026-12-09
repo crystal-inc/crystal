@@ -4,42 +4,103 @@ import type { CrystalDocument, CrystalNode } from '../../src/model/types';
 import { parse } from '../../src/text/parse';
 import { readWindow } from '../../src/window/window';
 
-const node = (id: string, pageId: string, parentId: string | null, x: number, y: number, extra: Record<string, unknown> = {}): CrystalNode => ({
-  id, type: id.startsWith('f') || id.startsWith('set') || id.startsWith('v') ? 'frame' : 'rect', pageId, parentId, attrs: { name: id, x, y, w: 10, h: 10, ...extra }, text: null,
+const node = (
+  id: string,
+  pageId: string,
+  parentId: string | null,
+  x: number,
+  y: number,
+  extra: Record<string, unknown> = {},
+): CrystalNode => ({
+  id,
+  type:
+    id.startsWith('f') || id.startsWith('set') || id.startsWith('v')
+      ? 'frame'
+      : 'rect',
+  pageId,
+  parentId,
+  attrs: { name: id, x, y, w: 10, h: 10, ...extra },
+  text: null,
 });
 
 function build(): CrystalDocument {
-  let doc: CrystalDocument = { ...emptyDocument(), pages: [{ id: 'p1', name: 'Home' }, { id: 'lib', name: 'Library' }], tokenSets: [{ id: 'core', name: 'Core', status: 'enabled', tokens: [{ path: 'c', type: 'color', value: { type: 'color', source: '#000' } }] }] };
+  let doc: CrystalDocument = {
+    ...emptyDocument(),
+    pages: [
+      { id: 'p1', name: 'Home' },
+      { id: 'lib', name: 'Library' },
+    ],
+    tokenSets: [
+      {
+        id: 'core',
+        name: 'Core',
+        status: 'enabled',
+        tokens: [
+          {
+            path: 'c',
+            type: 'color',
+            value: { type: 'color', source: '#000' },
+          },
+        ],
+      },
+    ],
+  };
   doc = withNode(doc, node('f1', 'p1', null, 0, 0));
   doc = withNode(doc, node('near', 'p1', 'f1', 12, 0));
   doc = withNode(doc, node('mid', 'p1', 'f1', 100, 0));
   doc = withNode(doc, node('far', 'p1', 'f1', 1000, 0));
   doc = withNode(doc, node('focus', 'p1', 'f1', 0, 0));
-  doc = withNode(doc, node('inst', 'p1', 'focus', 0, 0, { of: 'v1', ofSet: 'set1' }));
+  doc = withNode(
+    doc,
+    node('inst', 'p1', 'focus', 0, 0, { of: 'v1', ofSet: 'set1' }),
+  );
   doc = withNode(doc, node('f2', 'p1', null, 5000, 5000));
   doc = withNode(doc, node('f2child', 'p1', 'f2', 0, 0));
-  doc = withNode(doc, node('set1', 'lib', null, 0, 0, { axes: [], defaultVariant: 'v1' }));
+  doc = withNode(
+    doc,
+    node('set1', 'lib', null, 0, 0, { axes: [], defaultVariant: 'v1' }),
+  );
   doc = withNode(doc, node('v1', 'lib', 'set1', 0, 0, { variant: {} }));
   doc = withNode(doc, node('other', 'lib', null, 0, 0));
   return doc;
 }
 
 describe('readWindow', () => {
-  it.each([50, 900])('stops reading an optional subtree once its expansion cannot fit %i characters', (maxChars) => {
-    let doc: CrystalDocument = { ...emptyDocument(), pages: [{ id: 'p', name: 'Page' }] };
-    doc = withNode(doc, node('focus', 'p', null, 0, 0, { name: 'x'.repeat(500) }));
-    doc = withNode(doc, node('frame', 'p', null, 100, 0));
-    doc = withNode(doc, node('large', 'p', 'frame', 0, 0, { name: 'y'.repeat(1000) }));
-    let bodyReads = 0;
-    doc = withNode(doc, {
-      ...node('hidden', 'p', 'frame', 0, 0), type: 'text',
-      get text() { bodyReads++; return null; },
-    });
-    const result = readWindow(doc, { pageId: 'p', focusIds: ['focus'], maxChars });
-    expect(result.includedIds).toEqual(new Set(['focus']));
-    expect(result.collapsedIds).toEqual(new Set(['frame']));
-    expect(bodyReads).toBe(0);
-  });
+  it.each([50, 900])(
+    'stops reading an optional subtree once its expansion cannot fit %i characters',
+    (maxChars) => {
+      let doc: CrystalDocument = {
+        ...emptyDocument(),
+        pages: [{ id: 'p', name: 'Page' }],
+      };
+      doc = withNode(
+        doc,
+        node('focus', 'p', null, 0, 0, { name: 'x'.repeat(500) }),
+      );
+      doc = withNode(doc, node('frame', 'p', null, 100, 0));
+      doc = withNode(
+        doc,
+        node('large', 'p', 'frame', 0, 0, { name: 'y'.repeat(1000) }),
+      );
+      let bodyReads = 0;
+      doc = withNode(doc, {
+        ...node('hidden', 'p', 'frame', 0, 0),
+        type: 'text',
+        get text() {
+          bodyReads++;
+          return null;
+        },
+      });
+      const result = readWindow(doc, {
+        pageId: 'p',
+        focusIds: ['focus'],
+        maxChars,
+      });
+      expect(result.includedIds).toEqual(new Set(['focus']));
+      expect(result.collapsedIds).toEqual(new Set(['frame']));
+      expect(bodyReads).toBe(0);
+    },
+  );
 
   it('prints the focus page first, expanding dependencies that fit its budget', () => {
     // Measured: with only focus + its ancestor 'f1' + the referenced set expanded (everything
@@ -52,8 +113,18 @@ describe('readWindow', () => {
     // marginal cost of 63 and needs 1030 to be admitted. 1000 sits in between: it clears the
     // baseline so 'near'/'mid'/'far' are admitted, but stays below 1030 so 'f2' — and therefore
     // 'f2child' — never appears.
-    const doc = { ...build(), pages: [{ id: 'lib', name: 'Library' }, { id: 'p1', name: 'Home' }] };
-    const { text, includedIds, collapsedIds } = readWindow(doc, { pageId: 'p1', focusIds: ['focus'], maxChars: 1000 });
+    const doc = {
+      ...build(),
+      pages: [
+        { id: 'lib', name: 'Library' },
+        { id: 'p1', name: 'Home' },
+      ],
+    };
+    const { text, includedIds, collapsedIds } = readWindow(doc, {
+      pageId: 'p1',
+      focusIds: ['focus'],
+      maxChars: 1000,
+    });
     const p1Index = text.indexOf('<Page id="p1"');
     const libIndex = text.indexOf('<Page id="lib"');
     expect(p1Index).toBeGreaterThanOrEqual(0);
@@ -78,21 +149,33 @@ describe('readWindow', () => {
     // sibling of the focus's ancestor 'f1', at distance ~7057) along with its child 'f2child',
     // so the fully-expanded text.length is 1030.
     const doc = build();
-    const wide = readWindow(doc, { pageId: 'p1', focusIds: ['focus'], maxChars: 100_000 });
+    const wide = readWindow(doc, {
+      pageId: 'p1',
+      focusIds: ['focus'],
+      maxChars: 100_000,
+    });
     expect(wide.includedIds.has('far')).toBe(true);
     // Measured: at a 700 char budget the mandatory part alone (focus + ancestors + the
     // referenced set) already renders to 967 chars — the baseline `used` total — so no
     // candidate is ever evaluated as affordable: not 'far', and not even a zero-cost leaf
     // like 'near' or 'mid' (their marginal cost is 0, but `used(967) + 0 <= 700` is still
     // false). Only the mandatory nodes are included.
-    const tight = readWindow(doc, { pageId: 'p1', focusIds: ['focus'], maxChars: 700 });
+    const tight = readWindow(doc, {
+      pageId: 'p1',
+      focusIds: ['focus'],
+      maxChars: 700,
+    });
     expect(tight.includedIds.has('focus')).toBe(true);
     expect(tight.includedIds.has('far')).toBe(false);
     expect(tight.text.length).toBeLessThanOrEqual(wide.text.length);
   });
 
   it('with no focus, prints the page as a map of collapsed roots', () => {
-    const { includedIds, collapsedIds } = readWindow(build(), { pageId: 'p1', focusIds: [], maxChars: 10_000 });
+    const { includedIds, collapsedIds } = readWindow(build(), {
+      pageId: 'p1',
+      focusIds: [],
+      maxChars: 10_000,
+    });
     expect(includedIds.size).toBe(0);
     expect(collapsedIds).toEqual(new Set(['f1', 'f2']));
   });
@@ -107,17 +190,44 @@ describe('readWindow', () => {
     // there is nothing to revert and nothing can be orphaned.
     let doc: CrystalDocument = {
       ...emptyDocument(),
-      pages: [{ id: 'home', name: 'Home' }, { id: 'components', name: 'Components' }],
+      pages: [
+        { id: 'home', name: 'Home' },
+        { id: 'components', name: 'Components' },
+      ],
     };
-    const frame = (id: string, pageId: string, parentId: string | null, x: number, y: number, extra: Record<string, unknown> = {}): CrystalNode => ({
-      id, type: 'frame', pageId, parentId, attrs: { name: id, x, y, w: 10, h: 10, ...extra }, text: null,
+    const frame = (
+      id: string,
+      pageId: string,
+      parentId: string | null,
+      x: number,
+      y: number,
+      extra: Record<string, unknown> = {},
+    ): CrystalNode => ({
+      id,
+      type: 'frame',
+      pageId,
+      parentId,
+      attrs: { name: id, x, y, w: 10, h: 10, ...extra },
+      text: null,
     });
     doc = withNode(doc, frame('root', 'home', null, 0, 0));
     doc = withNode(doc, node('focus', 'home', 'root', 0, 0));
     doc = withNode(doc, frame('big', 'home', 'root', 20, 0));
-    doc = withNode(doc, frame('inst2', 'home', 'big', 0, 0, { of: 'variantX', ofSet: 'bigSet' }));
-    doc = withNode(doc, frame('bigSet', 'components', null, 0, 0, { axes: [], defaultVariant: 'variantX' }));
-    doc = withNode(doc, frame('variantX', 'components', 'bigSet', 0, 0, { variant: {} }));
+    doc = withNode(
+      doc,
+      frame('inst2', 'home', 'big', 0, 0, { of: 'variantX', ofSet: 'bigSet' }),
+    );
+    doc = withNode(
+      doc,
+      frame('bigSet', 'components', null, 0, 0, {
+        axes: [],
+        defaultVariant: 'variantX',
+      }),
+    );
+    doc = withNode(
+      doc,
+      frame('variantX', 'components', 'bigSet', 0, 0, { variant: {} }),
+    );
     // "several descendants" under the set — several hundred chars once fully expanded.
     doc = withNode(doc, node('p1', 'components', 'variantX', 0, 0));
     doc = withNode(doc, node('p2', 'components', 'variantX', 10, 0));
@@ -131,7 +241,11 @@ describe('readWindow', () => {
     // allowance for bringing 'components' in for the first time. The true combined marginal
     // cost (~619) is evaluated as ONE number before anything is admitted, so at maxChars: 500
     // — the exact budget from the review's probe — 'big' is rejected in full.
-    const result = readWindow(doc, { pageId: 'home', focusIds: ['focus'], maxChars: 500 });
+    const result = readWindow(doc, {
+      pageId: 'home',
+      focusIds: ['focus'],
+      maxChars: 500,
+    });
 
     for (const id of result.includedIds) {
       expect(result.text).toContain(`id="${id}"`);
@@ -145,16 +259,31 @@ describe('readWindow', () => {
   });
 
   it('a zero-cost leaf is always included once the budget covers the baseline; a large near sibling that does not fit is skipped in favor of a small farther one', () => {
-    let doc: CrystalDocument = { ...emptyDocument(), pages: [{ id: 'p1', name: 'Home' }] };
-    const frame = (id: string, pageId: string, parentId: string | null, x: number, y: number): CrystalNode => ({
-      id, type: 'frame', pageId, parentId, attrs: { name: id, x, y, w: 10, h: 10 }, text: null,
+    let doc: CrystalDocument = {
+      ...emptyDocument(),
+      pages: [{ id: 'p1', name: 'Home' }],
+    };
+    const frame = (
+      id: string,
+      pageId: string,
+      parentId: string | null,
+      x: number,
+      y: number,
+    ): CrystalNode => ({
+      id,
+      type: 'frame',
+      pageId,
+      parentId,
+      attrs: { name: id, x, y, w: 10, h: 10 },
+      text: null,
     });
     doc = withNode(doc, frame('root', 'p1', null, 0, 0));
     doc = withNode(doc, node('focus', 'p1', 'root', 0, 0));
     doc = withNode(doc, node('leafA', 'p1', 'root', 12, 0)); // childless — zero marginal cost
     doc = withNode(doc, node('leafB', 'p1', 'root', 24, 0)); // childless — zero marginal cost
     doc = withNode(doc, frame('bigNear', 'p1', 'root', 40, 0)); // nearest candidate after the leaves, but large
-    for (const id of ['bn1', 'bn2', 'bn3', 'bn4', 'bn5']) doc = withNode(doc, node(id, 'p1', 'bigNear', 0, 0));
+    for (const id of ['bn1', 'bn2', 'bn3', 'bn4', 'bn5'])
+      doc = withNode(doc, node(id, 'p1', 'bigNear', 0, 0));
     doc = withNode(doc, frame('smallFar', 'p1', 'root', 5000, 0)); // farthest candidate, but small
     doc = withNode(doc, node('sf1', 'p1', 'smallFar', 0, 0));
 
@@ -164,7 +293,11 @@ describe('readWindow', () => {
     // since a childless node's marginal cost is 0. At exactly maxChars: 543, both leaves are
     // admitted (0 marginal cost never needs headroom) while 'bigNear' (marginal 310) and
     // 'smallFar' (marginal 58) are both still unaffordable.
-    const atBaseline = readWindow(doc, { pageId: 'p1', focusIds: ['focus'], maxChars: 543 });
+    const atBaseline = readWindow(doc, {
+      pageId: 'p1',
+      focusIds: ['focus'],
+      maxChars: 543,
+    });
     expect(atBaseline.includedIds.has('leafA')).toBe(true);
     expect(atBaseline.includedIds.has('leafB')).toBe(true);
     expect(atBaseline.includedIds.has('bigNear')).toBe(false);
@@ -174,7 +307,11 @@ describe('readWindow', () => {
     // tried first (nearest) and rejected (543 + 310 = 853 > 601), and the OLD `break`-on-first-
     // miss loop would have stopped right there. The fixed loop `continue`s past it and reaches
     // 'smallFar' next, admitting it because 543 + 58 = 601 fits.
-    const tighter = readWindow(doc, { pageId: 'p1', focusIds: ['focus'], maxChars: 601 });
+    const tighter = readWindow(doc, {
+      pageId: 'p1',
+      focusIds: ['focus'],
+      maxChars: 601,
+    });
     expect(tighter.includedIds.has('leafA')).toBe(true);
     expect(tighter.includedIds.has('leafB')).toBe(true);
     expect(tighter.includedIds.has('bigNear')).toBe(false);
@@ -182,20 +319,56 @@ describe('readWindow', () => {
   });
 
   describe('a component set nested inside a collapsed Section', () => {
-    const section = (id: string, pageId: string, parentId: string | null): CrystalNode => ({
-      id, type: 'section', pageId, parentId, attrs: { name: id, x: 0, y: 0, w: 500, h: 500 }, text: null,
+    const section = (
+      id: string,
+      pageId: string,
+      parentId: string | null,
+    ): CrystalNode => ({
+      id,
+      type: 'section',
+      pageId,
+      parentId,
+      attrs: { name: id, x: 0, y: 0, w: 500, h: 500 },
+      text: null,
     });
-    const frame = (id: string, pageId: string, parentId: string | null, extra: Record<string, unknown> = {}): CrystalNode => ({
-      id, type: 'frame', pageId, parentId, attrs: { name: id, x: 0, y: 0, w: 10, h: 10, ...extra }, text: null,
+    const frame = (
+      id: string,
+      pageId: string,
+      parentId: string | null,
+      extra: Record<string, unknown> = {},
+    ): CrystalNode => ({
+      id,
+      type: 'frame',
+      pageId,
+      parentId,
+      attrs: { name: id, x: 0, y: 0, w: 10, h: 10, ...extra },
+      text: null,
     });
     function nested(focusIsInstance: boolean): CrystalDocument {
-      let doc: CrystalDocument = { ...emptyDocument(), pages: [{ id: 'home', name: 'Home' }, { id: 'lib', name: 'Library' }] };
+      let doc: CrystalDocument = {
+        ...emptyDocument(),
+        pages: [
+          { id: 'home', name: 'Home' },
+          { id: 'lib', name: 'Library' },
+        ],
+      };
       doc = withNode(doc, frame('root', 'home', null));
-      doc = withNode(doc, focusIsInstance ? frame('focus', 'home', 'root', { of: 'btnV', ofSet: 'btnSet' }) : frame('focus', 'home', 'root'));
+      doc = withNode(
+        doc,
+        focusIsInstance
+          ? frame('focus', 'home', 'root', { of: 'btnV', ofSet: 'btnSet' })
+          : frame('focus', 'home', 'root'),
+      );
       doc = withNode(doc, frame('sib', 'home', 'root'));
-      doc = withNode(doc, frame('sibInst', 'home', 'sib', { of: 'btnV', ofSet: 'btnSet' }));
+      doc = withNode(
+        doc,
+        frame('sibInst', 'home', 'sib', { of: 'btnV', ofSet: 'btnSet' }),
+      );
       doc = withNode(doc, section('buttons', 'lib', null));
-      doc = withNode(doc, frame('btnSet', 'lib', 'buttons', { axes: [], defaultVariant: 'btnV' }));
+      doc = withNode(
+        doc,
+        frame('btnSet', 'lib', 'buttons', { axes: [], defaultVariant: 'btnV' }),
+      );
       doc = withNode(doc, frame('btnV', 'lib', 'btnSet', { variant: {} }));
       doc = withNode(doc, frame('unrelated', 'lib', 'buttons'));
       doc = withNode(doc, frame('unrelatedChild', 'lib', 'unrelated'));
@@ -203,8 +376,13 @@ describe('readWindow', () => {
     }
 
     it('prints the set (and the Section holding it) when the focus references it', () => {
-      const result = readWindow(nested(true), { pageId: 'home', focusIds: ['focus'], maxChars: 10 });
-      for (const id of result.includedIds) expect(result.text).toContain(`id="${id}"`);
+      const result = readWindow(nested(true), {
+        pageId: 'home',
+        focusIds: ['focus'],
+        maxChars: 10,
+      });
+      for (const id of result.includedIds)
+        expect(result.text).toContain(`id="${id}"`);
       expect(result.includedIds.has('btnSet')).toBe(true);
       expect(result.includedIds.has('buttons')).toBe(true);
       expect(result.text).toContain('<ComponentSet id="btnSet"');
@@ -215,57 +393,131 @@ describe('readWindow', () => {
 
     it('charges a candidate for the set AND its ancestors, admitting it only when that fits', () => {
       const doc = nested(false);
-      const wide = readWindow(doc, { pageId: 'home', focusIds: ['focus'], maxChars: 100_000 });
+      const wide = readWindow(doc, {
+        pageId: 'home',
+        focusIds: ['focus'],
+        maxChars: 100_000,
+      });
       expect(wide.includedIds.has('sib')).toBe(true);
       expect(wide.includedIds.has('btnSet')).toBe(true);
-      for (const id of wide.includedIds) expect(wide.text).toContain(`id="${id}"`);
+      for (const id of wide.includedIds)
+        expect(wide.text).toContain(`id="${id}"`);
       // The admission arithmetic is exact: the text it predicts is the text it prints.
       expect(wide.text.length).toBeLessThanOrEqual(100_000);
-      const exact = readWindow(doc, { pageId: 'home', focusIds: ['focus'], maxChars: wide.text.length });
+      const exact = readWindow(doc, {
+        pageId: 'home',
+        focusIds: ['focus'],
+        maxChars: wide.text.length,
+      });
       expect(exact.includedIds.has('btnSet')).toBe(true);
-      const short = readWindow(doc, { pageId: 'home', focusIds: ['focus'], maxChars: wide.text.length - 1 });
+      const short = readWindow(doc, {
+        pageId: 'home',
+        focusIds: ['focus'],
+        maxChars: wide.text.length - 1,
+      });
       expect(short.includedIds.has('sib')).toBe(false);
       expect(short.includedIds.has('btnSet')).toBe(false);
-      for (const id of short.includedIds) expect(short.text).toContain(`id="${id}"`);
+      for (const id of short.includedIds)
+        expect(short.text).toContain(`id="${id}"`);
     });
   });
 
   describe('programs used by collapsed lines', () => {
     const big = {
-      id: 'big', name: 'Big', role: 'fill' as const,
-      source: `half4 main(float2 p) { ${'p.x += 1.0; '.repeat(400)}return half4(1); }`, inputs: [],
+      id: 'big',
+      name: 'Big',
+      role: 'fill' as const,
+      source: `half4 main(float2 p) { ${'p.x += 1.0; '.repeat(400)}return half4(1); }`,
+      inputs: [],
     };
-    const programFill = [{ paint: { type: 'program', programId: 'big', inputs: {} }, opacity: 1, visible: true }];
-    const frame = (id: string, pageId: string, parentId: string | null, extra: Record<string, unknown> = {}): CrystalNode => ({
-      id, type: 'frame', pageId, parentId, attrs: { name: id, x: 0, y: 0, w: 10, h: 10, ...extra }, text: null,
+    const programFill = [
+      {
+        paint: { type: 'program', programId: 'big', inputs: {} },
+        opacity: 1,
+        visible: true,
+      },
+    ];
+    const frame = (
+      id: string,
+      pageId: string,
+      parentId: string | null,
+      extra: Record<string, unknown> = {},
+    ): CrystalNode => ({
+      id,
+      type: 'frame',
+      pageId,
+      parentId,
+      attrs: { name: id, x: 0, y: 0, w: 10, h: 10, ...extra },
+      text: null,
     });
     function doc(withDefinition: boolean): CrystalDocument {
-      let d: CrystalDocument = { ...emptyDocument(), pages: [{ id: 'home', name: 'Home' }, { id: 'lib', name: 'Library' }], programs: new Map(withDefinition ? [['big', big]] : []) };
+      let d: CrystalDocument = {
+        ...emptyDocument(),
+        pages: [
+          { id: 'home', name: 'Home' },
+          { id: 'lib', name: 'Library' },
+        ],
+        programs: new Map(withDefinition ? [['big', big]] : []),
+      };
       d = withNode(d, frame('root', 'home', null));
       d = withNode(d, frame('focus', 'home', 'root'));
       d = withNode(d, frame('sib', 'home', 'root'));
-      d = withNode(d, frame('sibInst', 'home', 'sib', { of: 'btnV', ofSet: 'btnSet' }));
-      d = withNode(d, { id: 'buttons', type: 'section', pageId: 'lib', parentId: null, attrs: { name: 'buttons', x: 0, y: 0, w: 500, h: 500 }, text: null });
-      d = withNode(d, frame('btnSet', 'lib', 'buttons', { axes: [], defaultVariant: 'btnV' }));
+      d = withNode(
+        d,
+        frame('sibInst', 'home', 'sib', { of: 'btnV', ofSet: 'btnSet' }),
+      );
+      d = withNode(d, {
+        id: 'buttons',
+        type: 'section',
+        pageId: 'lib',
+        parentId: null,
+        attrs: { name: 'buttons', x: 0, y: 0, w: 500, h: 500 },
+        text: null,
+      });
+      d = withNode(
+        d,
+        frame('btnSet', 'lib', 'buttons', { axes: [], defaultVariant: 'btnV' }),
+      );
       d = withNode(d, frame('btnV', 'lib', 'btnSet', { variant: {} }));
       // A collapsed line the set's ancestor expansion prints, using a large program.
-      d = withNode(d, frame('unrelated', 'lib', 'buttons', { fill: programFill }));
+      d = withNode(
+        d,
+        frame('unrelated', 'lib', 'buttons', { fill: programFill }),
+      );
       d = withNode(d, frame('unrelatedChild', 'lib', 'unrelated'));
       return d;
     }
 
     it('charges the programs of collapsed lines an admission prints', () => {
-      const withoutDefinition = readWindow(doc(false), { pageId: 'home', focusIds: ['focus'], maxChars: 100_000 });
+      const withoutDefinition = readWindow(doc(false), {
+        pageId: 'home',
+        focusIds: ['focus'],
+        maxChars: 100_000,
+      });
       expect(withoutDefinition.includedIds.has('sib')).toBe(true);
       const budget = withoutDefinition.text.length;
-      const result = readWindow(doc(true), { pageId: 'home', focusIds: ['focus'], maxChars: budget });
+      const result = readWindow(doc(true), {
+        pageId: 'home',
+        focusIds: ['focus'],
+        maxChars: budget,
+      });
       expect(result.text.length).toBeLessThanOrEqual(budget);
       expect(result.includedIds.has('sib')).toBe(false);
-      const wide = readWindow(doc(true), { pageId: 'home', focusIds: ['focus'], maxChars: 100_000 });
+      const wide = readWindow(doc(true), {
+        pageId: 'home',
+        focusIds: ['focus'],
+        maxChars: 100_000,
+      });
       expect(wide.includedIds.has('sib')).toBe(true);
       expect(wide.text).toContain('<Program id="big"');
       // Exact admission arithmetic: the predicted text is the printed text.
-      expect(readWindow(doc(true), { pageId: 'home', focusIds: ['focus'], maxChars: wide.text.length }).includedIds.has('sib')).toBe(true);
+      expect(
+        readWindow(doc(true), {
+          pageId: 'home',
+          focusIds: ['focus'],
+          maxChars: wide.text.length,
+        }).includedIds.has('sib'),
+      ).toBe(true);
     });
   });
 
@@ -277,14 +529,34 @@ describe('readWindow', () => {
       enabled: true,
       js: '(el)=>{el.animate([{opacity:0},{opacity:1}],300)}',
       description: 'Fades the card in',
-      params: [{ key: 'duration', label: 'Duration', type: 'number', value: 300, unit: 'ms' }],
+      params: [
+        {
+          key: 'duration',
+          label: 'Duration',
+          type: 'number',
+          value: 300,
+          unit: 'ms',
+        },
+      ],
     };
 
     it('summarizes behavior on collapsed nodes and never prints their code', () => {
       let doc = build();
-      doc = withNode(doc, node('f2', 'p1', null, 5000, 5000, { behavior: [code, { ...code, id: 'e2' }] }));
-      doc = withNode(doc, node('far', 'p1', 'f1', 1000, 0, { behavior: [code] }));
-      const { text, collapsedIds } = readWindow(doc, { pageId: 'p1', focusIds: ['focus'], maxChars: 1000 });
+      doc = withNode(
+        doc,
+        node('f2', 'p1', null, 5000, 5000, {
+          behavior: [code, { ...code, id: 'e2' }],
+        }),
+      );
+      doc = withNode(
+        doc,
+        node('far', 'p1', 'f1', 1000, 0, { behavior: [code] }),
+      );
+      const { text, collapsedIds } = readWindow(doc, {
+        pageId: 'p1',
+        focusIds: ['focus'],
+        maxChars: 1000,
+      });
       expect(collapsedIds.has('f2')).toBe(true);
       const f2Line = text.split('\n').find((l) => l.includes('id="f2"'))!;
       expect(f2Line).toContain('behaviors="2"');
@@ -298,12 +570,24 @@ describe('readWindow', () => {
     });
 
     it('prints the full behavior array on included nodes', () => {
-      const doc = withNode(build(), node('focus', 'p1', 'f1', 0, 0, { behavior: [code] }));
-      expect(readWindow(doc, { pageId: 'p1', focusIds: ['focus'], maxChars: 100_000 }).text).toContain('el.animate');
+      const doc = withNode(
+        build(),
+        node('focus', 'p1', 'f1', 0, 0, { behavior: [code] }),
+      );
+      expect(
+        readWindow(doc, {
+          pageId: 'p1',
+          focusIds: ['focus'],
+          maxChars: 100_000,
+        }).text,
+      ).toContain('el.animate');
     });
 
     it('accepts behaviors in lenient parse without a diagnostic', () => {
-      const { diagnostics } = parse('<Crystal version="1" baseFontSize={16}>\n  <Page id="p" name="P">\n    <Rect id="r" x={0} y={0} w={1} h={1} behaviors="3" />\n  </Page>\n</Crystal>\n', { mode: 'lenient' });
+      const { diagnostics } = parse(
+        '<Crystal version="1" baseFontSize={16}>\n  <Page id="p" name="P">\n    <Rect id="r" x={0} y={0} w={1} h={1} behaviors="3" />\n  </Page>\n</Crystal>\n',
+        { mode: 'lenient' },
+      );
       expect(diagnostics).toEqual([]);
     });
   });
@@ -313,18 +597,37 @@ describe('readWindow', () => {
     const PHOTO = `data:image/png;base64,${'A'.repeat(3_000_000)}`;
     const withPhoto = (): CrystalDocument => {
       let doc = build();
-      doc = withNode(doc, { ...node('photo', 'p1', 'focus', 0, 0), type: 'image', attrs: { name: 'photo', x: 0, y: 0, w: 10, h: 10, src: PHOTO } });
-      doc = withNode(doc, { ...node('nearPhoto', 'p1', 'f1', 20, 0), type: 'image', attrs: { name: 'nearPhoto', x: 20, y: 0, w: 10, h: 10, src: PHOTO } });
+      doc = withNode(doc, {
+        ...node('photo', 'p1', 'focus', 0, 0),
+        type: 'image',
+        attrs: { name: 'photo', x: 0, y: 0, w: 10, h: 10, src: PHOTO },
+      });
+      doc = withNode(doc, {
+        ...node('nearPhoto', 'p1', 'f1', 20, 0),
+        type: 'image',
+        attrs: { name: 'nearPhoto', x: 20, y: 0, w: 10, h: 10, src: PHOTO },
+      });
       return doc;
     };
 
     it('keeps the original data URL by default and budgets on the short handle when elided', () => {
       const doc = withPhoto();
-      const full = readWindow(doc, { pageId: 'p1', focusIds: ['focus'], maxChars: 100_000 });
+      const full = readWindow(doc, {
+        pageId: 'p1',
+        focusIds: ['focus'],
+        maxChars: 100_000,
+      });
       expect(full.text).toContain(PHOTO);
-      const result = readWindow(doc, { pageId: 'p1', focusIds: ['focus'], maxChars: 100_000, inlineData: 'elide' });
+      const result = readWindow(doc, {
+        pageId: 'p1',
+        focusIds: ['focus'],
+        maxChars: 100_000,
+        inlineData: 'elide',
+      });
       expect(result.text).not.toContain('data:');
-      expect(result.text).toMatch(/src="asset:image\/png;sha256=[0-9a-f]{24};bytes=2250000"/);
+      expect(result.text).toMatch(
+        /src="asset:image\/png;sha256=[0-9a-f]{24};bytes=2250000"/,
+      );
       expect(result.text.length).toBeLessThan(5_000);
       // The sibling photo is admitted because it is charged as its handle, not its bytes.
       expect(result.includedIds.has('nearPhoto')).toBe(true);

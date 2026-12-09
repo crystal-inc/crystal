@@ -15,7 +15,9 @@ afterEach(async () => {
 
 /** A selected frame with a descendant, and an unrelated node beside it. */
 async function selectedContainer() {
-  const doc = await WorkspaceTesting.open({ workspaceId: 'scene-dependency-tracker' });
+  const doc = await WorkspaceTesting.open({
+    workspaceId: 'scene-dependency-tracker',
+  });
   docs.push(doc);
   const graph = doc.getPages()[0]!.sceneGraph;
   graph.addNode({ ...createTestNode('frame'), id: 'selected' });

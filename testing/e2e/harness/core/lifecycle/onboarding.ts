@@ -41,7 +41,9 @@ export async function skipPendingAccountOnboarding(
         const control = controls[0];
         if (control)
           return observedValue<WebdriverIO.Element | null>(
-            (await readElementEnabled(target, profile, control)) ? control : null,
+            (await readElementEnabled(target, profile, control))
+              ? control
+              : null,
           );
         const launchers = await findAllByAccessibleName(
           target,

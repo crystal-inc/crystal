@@ -24,7 +24,9 @@ describe('rewriteExpression', () => {
       ['{a} + {a}', 'a', 'b', '{b} + {b}'],
     ] as const;
     for (const [expression, from, to, expected] of cases) {
-      expect(rewriteExpression(expression, from, to), expression).toBe(expected);
+      expect(rewriteExpression(expression, from, to), expression).toBe(
+        expected,
+      );
     }
   });
 });

@@ -97,7 +97,9 @@ export function finishNodeExport(
       EMPTY_REPORT,
     );
   }
-  return byteBudgetBlock(plan, bytes.length, maxBytes) ?? exportOk(bytes, report);
+  return (
+    byteBudgetBlock(plan, bytes.length, maxBytes) ?? exportOk(bytes, report)
+  );
 }
 
 /**

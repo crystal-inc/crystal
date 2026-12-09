@@ -14,11 +14,11 @@ When activated, this skill helps Claude:
 
 ## Stack
 
-| Layer | What we use |
-|-------|-------------|
-| PBT library | `fast-check` ^4.7 |
-| Test runner | `vitest` 3.x |
-| Sugar | **None** — raw `fc.assert(fc.property(...))`. See [references/libraries.md](references/libraries.md) for why we don't use `@fast-check/vitest`. |
+| Layer       | What we use                                                                                                                                     |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| PBT library | `fast-check` ^4.7                                                                                                                               |
+| Test runner | `vitest` 3.x                                                                                                                                    |
+| Sugar       | **None** — raw `fc.assert(fc.property(...))`. See [references/libraries.md](references/libraries.md) for why we don't use `@fast-check/vitest`. |
 
 ## File Structure
 
@@ -63,20 +63,20 @@ You can also invoke it explicitly by asking Claude to use property-based testing
 
 The skill points to concrete examples in the repo:
 
-| Pattern | File |
-|---------|------|
-| Hierarchy invariants + `assertHierarchyInvariants` | `packages/workspace/__tests__/invariants/_invariantChecks.ts` |
-| `fc.commands` stateful driver for `SceneGraph` | `packages/workspace/__tests__/invariants/_arbitraries.ts` |
-| Renderer projection invariants + fake host | `packages/renderer/__tests__/invariants/_rendererChecks.ts` |
-| Selection invariants with `it.fails(...)` | `apps/web/__tests__/invariants/selection.invariants.test.ts` |
-| Undo roundtrip property | `packages/workspace/__tests__/invariants/scene-graph.invariants.test.ts` |
+| Pattern                                            | File                                                                     |
+| -------------------------------------------------- | ------------------------------------------------------------------------ |
+| Hierarchy invariants + `assertHierarchyInvariants` | `packages/workspace/__tests__/invariants/_invariantChecks.ts`            |
+| `fc.commands` stateful driver for `SceneGraph`     | `packages/workspace/__tests__/invariants/_arbitraries.ts`                |
+| Renderer projection invariants + fake host         | `packages/renderer/__tests__/invariants/_rendererChecks.ts`              |
+| Selection invariants with `it.fails(...)`          | `apps/web/__tests__/invariants/selection.invariants.test.ts`             |
+| Undo roundtrip property                            | `packages/workspace/__tests__/invariants/scene-graph.invariants.test.ts` |
 
 ## Property Quick Reference
 
-| Property | Pattern | Use Case |
-|----------|---------|----------|
-| Roundtrip | `decode(encode(x)) === x` | Serialization, undo |
-| Idempotence | `f(f(x)) === f(x)` | Normalization, reorder-with-same-order |
-| Invariant | `property(f(x))` holds | `SceneGraph` ops, Token-store mutations |
-| Commutativity | `f(a,b) === f(b,a)` | Binary operations |
-| Oracle | `newImpl(x) === referenceImpl(x)` | Refactoring |
+| Property      | Pattern                           | Use Case                                |
+| ------------- | --------------------------------- | --------------------------------------- |
+| Roundtrip     | `decode(encode(x)) === x`         | Serialization, undo                     |
+| Idempotence   | `f(f(x)) === f(x)`                | Normalization, reorder-with-same-order  |
+| Invariant     | `property(f(x))` holds            | `SceneGraph` ops, Token-store mutations |
+| Commutativity | `f(a,b) === f(b,a)`               | Binary operations                       |
+| Oracle        | `newImpl(x) === referenceImpl(x)` | Refactoring                             |

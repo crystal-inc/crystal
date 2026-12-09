@@ -51,10 +51,20 @@ describe('Theme UX', () => {
       expect(doc.tokenStore.getTokenThemes().size).toBe(0);
       expect(doc.tokenStore.getSets().get('core')?.name).toBe('Core');
       const settings = screen.queryByRole('region', { name: 'Token themes' });
-      const addTheme = (settings ? within(settings) : screen).getByRole('button', { name: 'Add theme' });
+      const addTheme = (settings ? within(settings) : screen).getByRole(
+        'button',
+        { name: 'Add theme' },
+      );
       await user.click(addTheme);
-      await user.type(screen.getByRole('textbox', { name: 'New theme name' }), 'Draft');
-      await user.click(within(screen.getByRole('group', { name: 'Core membership' })).getByRole('button', { name: label }));
+      await user.type(
+        screen.getByRole('textbox', { name: 'New theme name' }),
+        'Draft',
+      );
+      await user.click(
+        within(
+          screen.getByRole('group', { name: 'Core membership' }),
+        ).getByRole('button', { name: label }),
+      );
       doc.undo.stopCapturing();
       const baseline = doc.undo.undoStackLength;
       await user.click(screen.getByRole('button', { name: 'Create theme' }));
@@ -118,19 +128,25 @@ describe('Theme UX', () => {
           { name: 'Search tokens' },
         ),
       ).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Close token search' })).toBeNull();
+      expect(
+        screen.queryByRole('button', { name: 'Close token search' }),
+      ).toBeNull();
       const field = screen.getByRole('searchbox', { name: 'Search tokens' });
       await user.click(field);
       expect(document.activeElement).toBe(field);
       await user.type(field, 'nonexistent');
       expect(screen.getByText('No tokens match “nonexistent”')).toBeTruthy();
       await user.click(screen.getByRole('button', { name: destination }));
-      expect(screen.getByRole('searchbox', { name: 'Search tokens' })).toBe(field);
+      expect(screen.getByRole('searchbox', { name: 'Search tokens' })).toBe(
+        field,
+      );
       expect(field.getAttribute('value')).toBe('nonexistent');
       expect(screen.getByText('No tokens match “nonexistent”')).toBeTruthy();
       await user.clear(field);
       expect(screen.queryByText('No tokens match “nonexistent”')).toBeNull();
-      expect(screen.getByRole('searchbox', { name: 'Search tokens' })).toBe(field);
+      expect(screen.getByRole('searchbox', { name: 'Search tokens' })).toBe(
+        field,
+      );
     }
   });
 

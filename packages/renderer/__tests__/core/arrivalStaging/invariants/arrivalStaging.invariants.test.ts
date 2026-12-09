@@ -18,7 +18,10 @@ import {
   type SceneGraph,
 } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
-import { SpatialIndex, getNodeRotatedVisualBounds } from '@repo/engine/geometry';
+import {
+  SpatialIndex,
+  getNodeRotatedVisualBounds,
+} from '@repo/engine/geometry';
 import { createTestComponentIndex } from '@repo/engine/testing';
 import type { SharedEngineContext } from '../../../../src/core/EnginePlugin';
 import { SpatialIndexSystem } from '../../../../src/systems/SpatialIndexSystem';
@@ -29,7 +32,10 @@ import {
   buildGraphFromForestV2,
   nodeForestV2Arb,
 } from '../../../render-core/delta/invariants/_arbitraries';
-import { canonicalDump, fullBulkDump } from '../../../render-core/delta/_poolDump';
+import {
+  canonicalDump,
+  fullBulkDump,
+} from '../../../render-core/delta/_poolDump';
 import { createStagingHarness, type StagingHarness } from '../_stagingHarness';
 
 type Edit =
@@ -152,7 +158,12 @@ function expectSpatialIndexOf(graph: SceneGraph, live: SpatialIndex): void {
     const box = getNodeRotatedVisualBounds(graph, id);
     const probes = [
       box,
-      { x: box.x + box.width / 2, y: box.y + box.height / 2, width: 0, height: 0 },
+      {
+        x: box.x + box.width / 2,
+        y: box.y + box.height / 2,
+        width: 0,
+        height: 0,
+      },
     ];
     for (const probe of probes)
       expect(new Set(live.search(probe))).toEqual(
@@ -213,7 +224,15 @@ describe('arrival staging', () => {
     { numRuns: 200 },
   )(
     'a landing converges on a one-shot insert, edits included',
-    (scene, arrival, parentPick, explicit, endAfter, sliceNodes, editsPerFrame) => {
+    (
+      scene,
+      arrival,
+      parentPick,
+      explicit,
+      endAfter,
+      sliceNodes,
+      editsPerFrame,
+    ) => {
       const graph = buildGraphFromForestV2(scene);
       const spatial = spatialConsumer(graph);
       const harness = createStagingHarness(graph, {

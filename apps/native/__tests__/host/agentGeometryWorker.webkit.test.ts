@@ -59,7 +59,10 @@ it('resolves WASM assets when the production geometry worker starts in WebKit', 
       };
       const boxes = [];
       // A domain error must leave the same warm worker answering the next request.
-      const rects = Array.from({ length: 2001 }, (_, i) => `<Rect id="r${i}" w={1} h={1}/>`).join('');
+      const rects = Array.from(
+        { length: 2001 },
+        (_, i) => `<Rect id="r${i}" w={1} h={1}/>`,
+      ).join('');
       const tooLarge = await measure(
         {
           op: 'geometry',

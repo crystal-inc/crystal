@@ -120,11 +120,7 @@ describe('authenticated product RPC link', () => {
       fetch,
     });
     await expect(
-      link.call(
-        ['agent', 'listSessions'],
-        { runId: 'run-1' },
-        { context: {} },
-      ),
+      link.call(['agent', 'listSessions'], { runId: 'run-1' }, { context: {} }),
     ).rejects.toThrow('retried');
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(bodies[0]).toBe(bodies[1]);
@@ -180,11 +176,7 @@ describe('authenticated product RPC link', () => {
       link.call(['agent', 'events'], { runId: 'run-1' }, { context: {} }),
     ).rejects.toBe(transportFailure);
     await expect(
-      link.call(
-        ['agent', 'listSessions'],
-        { runId: 'run-1' },
-        { context: {} },
-      ),
+      link.call(['agent', 'listSessions'], { runId: 'run-1' }, { context: {} }),
     ).rejects.toBe(transportFailure);
 
     expect(fetch).toHaveBeenCalledTimes(2);
@@ -266,7 +258,10 @@ describe('a bearer session behind the RPC link', () => {
       sessionCarrier: () => keychain.carrier,
     });
     await session.bootstrap();
-    const signedIn = await api.signIn({ email: 'ada@example.com', password: PASSWORD });
+    const signedIn = await api.signIn({
+      email: 'ada@example.com',
+      password: PASSWORD,
+    });
     if (!signedIn.ok) throw new Error(signedIn.code);
     await session.establish(signedIn.issued);
     server.expireAccessTokens();
@@ -281,9 +276,11 @@ describe('a bearer session behind the RPC link', () => {
           body: await request.text(),
         }),
     });
-    const call = () => link.call(['agent', 'listSessions'], {}, { context: {} });
+    const call = () =>
+      link.call(['agent', 'listSessions'], {}, { context: {} });
     const refreshes = () =>
-      server.received.filter((entry) => entry === 'POST /auth/native/refresh').length;
+      server.received.filter((entry) => entry === 'POST /auth/native/refresh')
+        .length;
     return {
       server,
       keychain,
@@ -327,11 +324,14 @@ describe('a bearer session behind the RPC link', () => {
     const signedIn = session.getSnapshot();
     expect(signedIn.status).toBe('authenticated');
     const kept = keychain.stored();
-    if (kept === null) throw new Error('The signed-in session has no refresh token');
+    if (kept === null)
+      throw new Error('The signed-in session has no refresh token');
     const received = server.received.length;
     takeRefreshOffline();
 
-    await expect(call()).rejects.toThrow('AUTH_REFRESH_TEMPORARILY_UNAVAILABLE');
+    await expect(call()).rejects.toThrow(
+      'AUTH_REFRESH_TEMPORARILY_UNAVAILABLE',
+    );
 
     expect(server.received.slice(received)).toEqual([
       'POST /rpc/agent/listSessions',

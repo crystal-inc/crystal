@@ -87,7 +87,9 @@ export async function expectRetainedGap(
   gap: number,
 ): Promise<void> {
   await setSpacing(harness, 'fixed', gap);
-  await (await harness.editor.property('Gap')).waitForValue(gapOptionLabel(gap));
+  await (
+    await harness.editor.property('Gap')
+  ).waitForValue(gapOptionLabel(gap));
   await setSpacing(harness, spacing);
 }
 
@@ -123,7 +125,9 @@ async function openOptionLabels(): Promise<readonly string[]> {
     browser,
     OPEN_OPTIONS,
   );
-  return Promise.all(options.map(async (option) => (await option.getText()).trim()));
+  return Promise.all(
+    options.map(async (option) => (await option.getText()).trim()),
+  );
 }
 
 /**
@@ -151,7 +155,9 @@ export async function waitForSizingChoices(
         ).length,
       ),
     (count) => count === (single ? 0 : 1),
-    { description: `${name} to ${single ? 'offer no chooser' : 'offer a chooser'}` },
+    {
+      description: `${name} to ${single ? 'offer no chooser' : 'offer a chooser'}`,
+    },
   );
   if (single) return;
   await (await harness.editor.property(name)).click();

@@ -8,17 +8,29 @@ import { openEditorDoc } from '../../_editorDoc';
 
 const ANA: CommentAuthor = { kind: 'person', accountId: 'ana', name: 'Ana' };
 
-function fakeService(models: AgentSessionModelOption[] = [
-  { id: 'm', displayName: 'm', executionLocation: 'crystal', availability: 'available', vision: false } as AgentSessionModelOption,
-]) {
-  let turns: { turnId: string; phase: string; failureCode: string | null }[] = [];
+function fakeService(
+  models: AgentSessionModelOption[] = [
+    {
+      id: 'm',
+      displayName: 'm',
+      executionLocation: 'crystal',
+      availability: 'available',
+      vision: false,
+    } as AgentSessionModelOption,
+  ],
+) {
+  let turns: { turnId: string; phase: string; failureCode: string | null }[] =
+    [];
   let connection = 'open';
   const listeners = new Set<() => void>();
   const sendMessage = vi.fn(async (_input: unknown) => ({ turnId: 't1' }));
   const service = {
     listModels: async () => ({ models, diagnostics: [] }),
     listSessions: async () => [],
-    captureLaunch: () => ({ createSession: async () => ({ sessionId: 's1' }), sendMessage }),
+    captureLaunch: () => ({
+      createSession: async () => ({ sessionId: 's1' }),
+      sendMessage,
+    }),
     timelines: {
       getSnapshot: () => ({ timeline: { turns }, connection }),
       subscribe: (_: string, listener: () => void) => {
@@ -53,7 +65,15 @@ afterEach(() => cleanup());
 
 function nodeThread() {
   return doc.comments.createThread({
-    anchor: { kind: 'node', pageId: 'p1', nodeId: 'n1', offsetX: 1, offsetY: 2, fallbackX: 3, fallbackY: 4 },
+    anchor: {
+      kind: 'node',
+      pageId: 'p1',
+      nodeId: 'n1',
+      offsetX: 1,
+      offsetY: 2,
+      fallbackX: 3,
+      fallbackY: 4,
+    },
     body: 'Make it blue',
     author: ANA,
   });
@@ -89,9 +109,14 @@ describe('handOffThread', () => {
     const threadId = nodeThread();
     doc.comments.reply(threadId, { body: 'and "bigger"', author: ANA });
     await started(fake, threadId);
-    const sent = fake.sendMessage.mock.calls[0]![0] as { text: string; editorContext: unknown };
+    const sent = fake.sendMessage.mock.calls[0]![0] as {
+      text: string;
+      editorContext: unknown;
+    };
     expect(sent.editorContext).toEqual({ pageId: 'p1', selectedIds: ['n1'] });
-    expect(sent.text.startsWith('Address this comment on the selected element.\n\n')).toBe(true);
+    expect(
+      sent.text.startsWith('Address this comment on the selected element.\n\n'),
+    ).toBe(true);
     expect(sent.text).toContain(
       JSON.stringify([
         { author: 'Ana', text: 'Make it blue' },
@@ -108,7 +133,9 @@ describe('handOffThread', () => {
       author: ANA,
     });
     await started(fake, threadId);
-    const sent = fake.sendMessage.mock.calls[0]![0] as { editorContext: unknown };
+    const sent = fake.sendMessage.mock.calls[0]![0] as {
+      editorContext: unknown;
+    };
     expect(sent.editorContext).toEqual({ pageId: 'p1', selectedIds: [] });
   });
 

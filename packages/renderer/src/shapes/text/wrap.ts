@@ -1,5 +1,10 @@
 import type { LayoutRun } from './types';
-import { applyTextCase, approximateGraphemeAdvances, getMeasureContext, measureRunWidth } from './measure';
+import {
+  applyTextCase,
+  approximateGraphemeAdvances,
+  getMeasureContext,
+  measureRunWidth,
+} from './measure';
 import { buildCanvasFontString } from './fontString';
 import { graphemeBoundaries } from './graphemeBoundaries';
 import type { GeometryProjectionEnvironment } from '../../geometry-projection/environment';
@@ -118,10 +123,14 @@ function buildRunSourceMap(
   const transformedToSource: number[] = [];
   for (let s = 0; s < sourceGraphemeStarts.length; s++) {
     const srcStart = sourceGraphemeStarts[s]!;
-    const srcEnd = s + 1 < sourceGraphemeStarts.length
-      ? sourceGraphemeStarts[s + 1]!
-      : sourceText.length;
-    const transformedGrapheme = applyTextCase(sourceText.slice(srcStart, srcEnd), textCase);
+    const srcEnd =
+      s + 1 < sourceGraphemeStarts.length
+        ? sourceGraphemeStarts[s + 1]!
+        : sourceText.length;
+    const transformedGrapheme = applyTextCase(
+      sourceText.slice(srcStart, srcEnd),
+      textCase,
+    );
     pieces.push(transformedGrapheme);
     for (let i = 0; i < transformedGrapheme.length; i++) {
       transformedToSource.push(srcStart);
@@ -159,7 +168,10 @@ function buildRunSourceMap(
     fallbackMap[i] = sourceGraphemeStarts[srcGraphemeIdx]!;
   }
   fallbackMap[wholeTransformed.length] = sourceText.length;
-  return { transformedText: wholeTransformed, transformedToSource: fallbackMap };
+  return {
+    transformedText: wholeTransformed,
+    transformedToSource: fallbackMap,
+  };
 }
 
 /**
@@ -218,11 +230,7 @@ export function wrapRunsIntoLines(
 
   for (let runIdx = 0; runIdx < runs.length; runIdx++) {
     const run = runs[runIdx]!;
-    const runSourceMap = buildRunSourceMap(
-      run.text,
-      run.textCase,
-      environment,
-    );
+    const runSourceMap = buildRunSourceMap(run.text, run.textCase, environment);
     sourceMaps[runIdx] = runSourceMap;
     const transformedText = runSourceMap.transformedText;
     const tokens = tokenize(transformedText);
@@ -237,7 +245,8 @@ export function wrapRunsIntoLines(
       // step with the final laid-out width (no-op when letterSpacing is 0 or at
       // a run boundary), so a line no longer accepts slightly too much text.
       const prevGlyph = lineGlyphs[lineGlyphs.length - 1];
-      const joiningLS = prevGlyph && prevGlyph.fromRun === runIdx ? run.letterSpacing : 0;
+      const joiningLS =
+        prevGlyph && prevGlyph.fromRun === runIdx ? run.letterSpacing : 0;
 
       if (lineWidth + joiningLS + tokenWidth <= availableWidth) {
         appendToken(
@@ -283,13 +292,7 @@ export function wrapRunsIntoLines(
         while (rest.length > 0) {
           const next = charBreak(ctx, rest, run, availableWidth, environment);
           if (next.fitted.length === 0) {
-            appendToken(
-              lineGlyphs,
-              rest[0]!,
-              runIdx,
-              restOffset,
-              environment,
-            );
+            appendToken(lineGlyphs, rest[0]!, runIdx, restOffset, environment);
             lineWidth += widthOf(rest[0]!, run);
             rest = rest.slice(1);
             restOffset += 1;
@@ -326,13 +329,7 @@ export function wrapRunsIntoLines(
         while (rest.length > 0) {
           const next = charBreak(ctx, rest, run, availableWidth, environment);
           if (next.fitted.length === 0) {
-            appendToken(
-              lineGlyphs,
-              rest[0]!,
-              runIdx,
-              restOffset,
-              environment,
-            );
+            appendToken(lineGlyphs, rest[0]!, runIdx, restOffset, environment);
             lineWidth += widthOf(rest[0]!, run);
             rest = rest.slice(1);
             restOffset += 1;
@@ -368,10 +365,7 @@ function appendToken(
   startCharIndex: number,
   environment?: GeometryProjectionEnvironment,
 ): void {
-  const boundaries = graphemeBoundaries(
-    text,
-    environment?.segmentGraphemes,
-  );
+  const boundaries = graphemeBoundaries(text, environment?.segmentGraphemes);
   for (let index = 0; index < boundaries.length; index += 1) {
     const start = boundaries[index]!;
     const end = boundaries[index + 1] ?? text.length;
@@ -410,20 +404,24 @@ function buildRunsFromGlyphs(
     setFont(ctx, source);
     // Per-grapheme cumulative advances (shared with truncate.ts's rebuildRun
     // via the single source in measure.ts — the two must agree glyph-for-glyph).
-    const { graphemeStarts, glyphAdvances, inlineSize: measuredWidth } =
-      approximateGraphemeAdvances(
-        ctx,
-        text,
-        source.letterSpacing,
-        environment?.segmentGraphemes,
-      );
+    const {
+      graphemeStarts,
+      glyphAdvances,
+      inlineSize: measuredWidth,
+    } = approximateGraphemeAdvances(
+      ctx,
+      text,
+      source.letterSpacing,
+      environment?.segmentGraphemes,
+    );
     // Derive the source slice corresponding to this transformed slice. The
     // transformed→source map gives us source code-unit offsets for the
     // transformed slice endpoints. For each grapheme of the LayoutRun's
     // (transformed) text, look up its source offset and store it relative to
     // the LayoutRun's `sourceText` start.
     const srcStart = sourceMap.transformedToSource[firstCharIndex] ?? 0;
-    const srcEnd = sourceMap.transformedToSource[lastCharEndIndex] ?? source.text.length;
+    const srcEnd =
+      sourceMap.transformedToSource[lastCharEndIndex] ?? source.text.length;
     const sourceText = source.text.slice(srcStart, srcEnd);
     const graphemeToSourceCodeUnit = computeGraphemeToSourceCodeUnit(
       graphemeStarts,
@@ -486,7 +484,8 @@ function computeGraphemeToSourceCodeUnit(
   const out: number[] = [];
   for (let g = 0; g < graphemeStarts.length; g++) {
     const transformedOffset = transformedSliceStart + graphemeStarts[g]!;
-    const sourceOffset = sourceMap.transformedToSource[transformedOffset] ?? sourceSliceStart;
+    const sourceOffset =
+      sourceMap.transformedToSource[transformedOffset] ?? sourceSliceStart;
     out.push(sourceOffset - sourceSliceStart);
   }
   return out;
@@ -494,7 +493,12 @@ function computeGraphemeToSourceCodeUnit(
 
 function setFont(
   ctx: { font: string },
-  run: { fontWeight: number; fontSize: number; fontFamily: string; fontStyle: UnwrappedRun['fontStyle'] },
+  run: {
+    fontWeight: number;
+    fontSize: number;
+    fontFamily: string;
+    fontStyle: UnwrappedRun['fontStyle'];
+  },
 ): void {
   ctx.font = buildCanvasFontString(run);
 }

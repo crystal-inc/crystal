@@ -78,9 +78,7 @@ function rowButtons(): HTMLElement[] {
     );
 }
 
-
 describe('FramePresetsPanel', () => {
-
   it('collapses the open group when its own header is clicked', async () => {
     const { user } = await renderPanel();
 

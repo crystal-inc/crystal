@@ -40,21 +40,28 @@ interface DetachedRendererProbeEvidence {
 }
 
 const fingerprintPath = fileURLToPath(
-  new URL('../../../packages/render-core/dist/.wasm-build-fingerprint', import.meta.url),
+  new URL(
+    '../../../packages/render-core/dist/.wasm-build-fingerprint',
+    import.meta.url,
+  ),
 );
 
-test('real detached WASM renders exact pixels without touching connected canvases', async ({ page }) => {
+test('real detached WASM renders exact pixels without touching connected canvases', async ({
+  page,
+}) => {
   const fingerprint = (await readFile(fingerprintPath, 'utf8')).trim();
   expect(fingerprint).toMatch(/^[a-f0-9]{64}$/);
 
   await page.goto('/');
-  const evidence = await page.evaluate(async (): Promise<DetachedRendererProbeEvidence> => {
-    const probeUrl = ['/e2e/fixtures', 'detachedRendererProbe.ts'].join('/');
-    const probe = await import(/* @vite-ignore */ probeUrl) as {
-      runDetachedRendererRealWasmProbe(): Promise<DetachedRendererProbeEvidence>;
-    };
-    return probe.runDetachedRendererRealWasmProbe();
-  });
+  const evidence = await page.evaluate(
+    async (): Promise<DetachedRendererProbeEvidence> => {
+      const probeUrl = ['/e2e/fixtures', 'detachedRendererProbe.ts'].join('/');
+      const probe = (await import(/* @vite-ignore */ probeUrl)) as {
+        runDetachedRendererRealWasmProbe(): Promise<DetachedRendererProbeEvidence>;
+      };
+      return probe.runDetachedRendererRealWasmProbe();
+    },
+  );
 
   expect(evidence.runs).toHaveLength(2);
   for (const run of evidence.runs) {
@@ -77,10 +84,14 @@ test('real detached WASM renders exact pixels without touching connected canvase
   expect(evidence.everyCreatedCanvasDisconnected).toBe(true);
   expect(evidence.connectedCanvasIdentityUnchanged).toBe(true);
   expect(evidence.connectedCanvasCountBefore).toBeGreaterThanOrEqual(1);
-  expect(evidence.connectedCanvasCountAfter).toBe(evidence.connectedCanvasCountBefore);
+  expect(evidence.connectedCanvasCountAfter).toBe(
+    evidence.connectedCanvasCountBefore,
+  );
   expect(evidence.connectedCanvasCountsDuring).toEqual(
     Array(4).fill(evidence.connectedCanvasCountBefore),
   );
-  expect(evidence.sentinel.dimensionsAfter).toEqual(evidence.sentinel.dimensionsBefore);
+  expect(evidence.sentinel.dimensionsAfter).toEqual(
+    evidence.sentinel.dimensionsBefore,
+  );
   expect(evidence.sentinel.pixelAfter).toEqual(evidence.sentinel.pixelBefore);
 });

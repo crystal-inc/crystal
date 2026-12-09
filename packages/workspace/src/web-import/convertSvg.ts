@@ -45,12 +45,17 @@ export function decodeSvgDataUrl(dataUrl: string): string | null {
  * what `attachTransientChildren` does against a live SceneGraph, but for the
  * pre-insert flat-array model the web-import converter builds.
  */
-function flattenInto(node: BaseNode, parentId: string | null, nodes: BaseNode[]): void {
+function flattenInto(
+  node: BaseNode,
+  parentId: string | null,
+  nodes: BaseNode[],
+): void {
   node.parentId = parentId;
   const children = (node as { _children?: BaseNode[] })._children;
   delete (node as { _children?: BaseNode[] })._children;
   nodes.push(node);
-  if (children) for (const child of children) flattenInto(child, node.id, nodes);
+  if (children)
+    for (const child of children) flattenInto(child, node.id, nodes);
 }
 
 /**
@@ -84,7 +89,11 @@ export async function appendSvgVectorNodes(
   // position. Width/height already match the rect via the size override above.
   // Keep parseSvg's default name for unnamed SVGs; override only on a real name.
   if (name) tree.name = name;
-  tree.components.transform = { ...tree.components.transform, x: rect.x, y: rect.y };
+  tree.components.transform = {
+    ...tree.components.transform,
+    x: rect.x,
+    y: rect.y,
+  };
   tree.components.appearance = { ...tree.components.appearance, opacity };
 
   decorateRoot?.(tree);

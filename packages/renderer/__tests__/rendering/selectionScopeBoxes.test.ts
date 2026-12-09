@@ -73,7 +73,9 @@ function addRect(graph: Graph, id: string, box: Box, parentId?: string): void {
           height: box.height,
           rotation: box.rotation ?? 0,
           ...(box.skew !== undefined && { skew: box.skew }),
-          ...(box.flipHorizontal !== undefined && { flipHorizontal: box.flipHorizontal }),
+          ...(box.flipHorizontal !== undefined && {
+            flipHorizontal: box.flipHorizontal,
+          }),
         },
       }),
       id,
@@ -83,12 +85,21 @@ function addRect(graph: Graph, id: string, box: Box, parentId?: string): void {
 }
 
 function addFrame(graph: Graph, id: string, box: Box, parentId?: string): void {
-  graph.addNode({
-    ...createNode('frame', {
-      transform: { x: box.x, y: box.y, width: box.width, height: box.height, rotation: 0 },
-    }),
-    id,
-  }, parentId);
+  graph.addNode(
+    {
+      ...createNode('frame', {
+        transform: {
+          x: box.x,
+          y: box.y,
+          width: box.width,
+          height: box.height,
+          rotation: 0,
+        },
+      }),
+      id,
+    },
+    parentId,
+  );
 }
 
 function boxes(graph: Graph, ids: string[]) {
@@ -449,8 +460,18 @@ describe('selectionScopeBoxes', () => {
   it('gives two members of one parent a single axis-aligned box', () => {
     const graph = createStandaloneSceneGraph();
     addFrame(graph, 'f', { x: 500, y: 300, width: 2000, height: 2000 });
-    addRect(graph, 'square', { x: 0, y: 0, width: 100, height: 100, rotation: 30 }, 'f');
-    addRect(graph, 'bar', { x: 100, y: 0, width: 20, height: 300, rotation: 30 }, 'f');
+    addRect(
+      graph,
+      'square',
+      { x: 0, y: 0, width: 100, height: 100, rotation: 30 },
+      'f',
+    );
+    addRect(
+      graph,
+      'bar',
+      { x: 100, y: 0, width: 20, height: 300, rotation: 30 },
+      'f',
+    );
 
     const result = boxes(graph, ['square', 'bar']);
     expect(result).toHaveLength(1);
@@ -459,8 +480,8 @@ describe('selectionScopeBoxes', () => {
     expect(box.rotation).toBe(0);
     expect(box.skew).toBe(0);
     // The union in the frame's space, lifted by the frame's world offset.
-    expect(box.x).toBeCloseTo(500 - 18.301270, 4);
-    expect(box.y).toBeCloseTo(300 - 18.301270, 4);
+    expect(box.x).toBeCloseTo(500 - 18.30127, 4);
+    expect(box.y).toBeCloseTo(300 - 18.30127, 4);
     expect(box.width).toBeCloseTo(211.961524, 4);
     expect(box.height).toBeCloseTo(303.205081, 4);
   });
@@ -487,10 +508,12 @@ describe('selectionScopeBoxes', () => {
       { x: placement.box.width, y: 0 },
       { x: placement.box.width, y: placement.box.height },
       { x: 0, y: placement.box.height },
-    ].map((corner) => mapAffinePoint(
-      entry.scope.parentWorld,
-      mapAffinePoint(placement.box.boxToParent, corner),
-    ));
+    ].map((corner) =>
+      mapAffinePoint(
+        entry.scope.parentWorld,
+        mapAffinePoint(placement.box.boxToParent, corner),
+      ),
+    );
 
     for (let i = 0; i < 4; i++) {
       expect(actual[i]!.x).toBeCloseTo(expected[i]!.x, 8);
@@ -540,29 +563,38 @@ describe('selectionScopeBoxes', () => {
     const reflectHorizontal = (
       placement: typeof exact,
       point: { readonly x: number; readonly y: number },
-    ) => mapAffinePoint(
-      concatAffine(
-        placement.box.boxToParent,
+    ) =>
+      mapAffinePoint(
         concatAffine(
+          placement.box.boxToParent,
           concatAffine(
-            translateAffine(placement.box.width / 2, placement.box.height / 2),
             concatAffine(
-              scaleAffine(-1, 1),
-              translateAffine(-placement.box.width / 2, -placement.box.height / 2),
+              translateAffine(
+                placement.box.width / 2,
+                placement.box.height / 2,
+              ),
+              concatAffine(
+                scaleAffine(-1, 1),
+                translateAffine(
+                  -placement.box.width / 2,
+                  -placement.box.height / 2,
+                ),
+              ),
             ),
+            invertAffine(placement.box.boxToParent),
           ),
-          invertAffine(placement.box.boxToParent),
         ),
-      ),
-      point,
-    );
+        point,
+      );
     const sample = mapAffinePoint(exact.box.boxToParent, { x: 13, y: 19 });
     const exactReflected = reflectHorizontal(exact, sample);
     const resizeReflected = reflectHorizontal(resize, sample);
-    expect(Math.hypot(
-      exactReflected.x - resizeReflected.x,
-      exactReflected.y - resizeReflected.y,
-    )).toBeCloseTo(12.503396111656695, 9);
+    expect(
+      Math.hypot(
+        exactReflected.x - resizeReflected.x,
+        exactReflected.y - resizeReflected.y,
+      ),
+    ).toBeCloseTo(12.503396111656695, 9);
   });
 
   it('rejects independently overflowing resize placement coordinates', () => {
@@ -645,7 +677,12 @@ describe('selectionScopeBoxes', () => {
     const graph = createStandaloneSceneGraph();
     addFrame(graph, 'outer', { x: 85, y: -40, width: 900, height: 700 });
     graph.updateComponent('outer', 'transform', { rotation: 17, skew: 31 });
-    addFrame(graph, 'parent', { x: 130, y: 95, width: 460, height: 360 }, 'outer');
+    addFrame(
+      graph,
+      'parent',
+      { x: 130, y: 95, width: 460, height: 360 },
+      'outer',
+    );
     graph.updateComponent('parent', 'transform', { rotation: -23, skew: -19 });
     addRect(
       graph,
@@ -763,8 +800,30 @@ describe('selectionScopeBoxes', () => {
               kind: 'resize' as const,
               nodeIds: ['a', 'b'],
               overrides: new Map([
-                ['a', { transform: { x: 100, y: 200, width: 40, height: 20, rotation: 0 } }],
-                ['b', { transform: { x: 260, y: 230, width: 60, height: 30, rotation: 0 } }],
+                [
+                  'a',
+                  {
+                    transform: {
+                      x: 100,
+                      y: 200,
+                      width: 40,
+                      height: 20,
+                      rotation: 0,
+                    },
+                  },
+                ],
+                [
+                  'b',
+                  {
+                    transform: {
+                      x: 260,
+                      y: 230,
+                      width: 60,
+                      height: 30,
+                      rotation: 0,
+                    },
+                  },
+                ],
               ]),
             }
           : null;
@@ -819,10 +878,22 @@ describe('selectionScopeBoxes', () => {
 
   it('overlapping scope boxes retain first-hit semantics', () => {
     const graph = createStandaloneSceneGraph();
-    addRect(graph, 'a', { x: 40, y: 60, width: 120, height: 70, rotation: 17, skew: 9 });
+    addRect(graph, 'a', {
+      x: 40,
+      y: 60,
+      width: 120,
+      height: 70,
+      rotation: 17,
+      skew: 9,
+    });
     const scopes = boxes(graph, ['a']);
-    const worldCentre = mapAffinePoint(transformAffine(scopes[0]!.box), { x: 60, y: 35 });
+    const worldCentre = mapAffinePoint(transformAffine(scopes[0]!.box), {
+      x: 60,
+      y: 35,
+    });
 
-    expect(hitTestSelectionScopeBoxes(worldCentre, [scopes[0]!, scopes[0]!])).toBe(0);
+    expect(
+      hitTestSelectionScopeBoxes(worldCentre, [scopes[0]!, scopes[0]!]),
+    ).toBe(0);
   });
 });

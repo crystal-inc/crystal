@@ -15,7 +15,10 @@ export function assertHierarchyInvariants(graph: SceneGraph): void {
 
   // I-I1 + I-I2: map keys match node ids, no duplicate ids.
   for (const [key, node] of all) {
-    expect(node.id, `I-I2: Map key '${key}' doesn't match node.id '${node.id}'`).toBe(key);
+    expect(
+      node.id,
+      `I-I2: Map key '${key}' doesn't match node.id '${node.id}'`,
+    ).toBe(key);
   }
 
   // I-C1: every node has transform + appearance.
@@ -63,7 +66,10 @@ export function assertHierarchyInvariants(graph: SceneGraph): void {
     const childIds = graph.getChildIds(p);
     for (const cid of childIds) {
       const child = all.get(cid);
-      expect(child, `I-H3: child '${cid}' under parent '${p}' not in getAllNodes`).toBeDefined();
+      expect(
+        child,
+        `I-H3: child '${cid}' under parent '${p}' not in getAllNodes`,
+      ).toBeDefined();
       expect(
         child!.parentId,
         `I-H3: child '${cid}' reports parentId '${child!.parentId}' but is indexed under '${p}'`,
@@ -127,6 +133,9 @@ export function assertIdUniqueness(graph: SceneGraph): void {
       `I-I1: duplicate node id '${node.id}' in getAllNodes()`,
     ).toBe(false);
     seenIds.add(node.id);
-    expect(node.id, `I-I2: Map key '${key}' doesn't match node.id '${node.id}'`).toBe(key);
+    expect(
+      node.id,
+      `I-I2: Map key '${key}' doesn't match node.id '${node.id}'`,
+    ).toBe(key);
   }
 }

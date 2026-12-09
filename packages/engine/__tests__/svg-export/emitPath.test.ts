@@ -1,17 +1,24 @@
 import { describe, it, expect } from 'vitest';
-import { subPathsToPathD, roundedRectPathD } from '../../src/svg-export/emitPath';
+import {
+  subPathsToPathD,
+  roundedRectPathD,
+} from '../../src/svg-export/emitPath';
 import { contourCornerRadii } from '../../src/geometry/cornerKernel';
 import { rectToSubPath, ellipseToSubPath } from '../../src/paths/conversion';
 import type { SubPath } from '../../src/nodes/types';
 
 describe('subPathsToPathD', () => {
   it('emits M/L/Z for a closed straight-edged rect subpath', () => {
-    const d = subPathsToPathD([rectToSubPath({ x: 0, y: 0, width: 100, height: 50 })]);
+    const d = subPathsToPathD([
+      rectToSubPath({ x: 0, y: 0, width: 100, height: 50 }),
+    ]);
     expect(d).toBe('M 0 0 L 100 0 L 100 50 L 0 50 Z');
   });
 
   it('emits a C segment when vertices carry bezier handles (ellipse)', () => {
-    const d = subPathsToPathD([ellipseToSubPath({ x: 0, y: 0, width: 40, height: 40 })]);
+    const d = subPathsToPathD([
+      ellipseToSubPath({ x: 0, y: 0, width: 40, height: 40 }),
+    ]);
     expect(d).toContain('C ');
     expect(d).toMatch(/Z$/);
   });
@@ -20,8 +27,20 @@ describe('subPathsToPathD', () => {
     const sub: SubPath = {
       closed: false,
       vertices: [
-        { x: 0, y: 0, handleIn: null, handleOut: { x: 10, y: 0 }, vertexType: 'asymmetric' },
-        { x: 100, y: 0, handleIn: { x: -10, y: 0 }, handleOut: null, vertexType: 'asymmetric' },
+        {
+          x: 0,
+          y: 0,
+          handleIn: null,
+          handleOut: { x: 10, y: 0 },
+          vertexType: 'asymmetric',
+        },
+        {
+          x: 100,
+          y: 0,
+          handleIn: { x: -10, y: 0 },
+          handleOut: null,
+          vertexType: 'asymmetric',
+        },
       ],
     };
     expect(subPathsToPathD([sub])).toBe('M 0 0 C 10 0 90 0 100 0');

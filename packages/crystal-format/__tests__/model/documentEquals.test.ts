@@ -1,10 +1,20 @@
 import { describe, expect, it, vi } from 'vitest';
-import { documentEquals, documentFingerprint, emptyDocument, withNode } from '../../src/model/document';
-import type { CrystalDocument, CrystalNode, CrystalTokenSet } from '../../src/model/types';
+import {
+  documentEquals,
+  documentFingerprint,
+  emptyDocument,
+  withNode,
+} from '../../src/model/document';
+import type {
+  CrystalDocument,
+  CrystalNode,
+  CrystalTokenSet,
+} from '../../src/model/types';
 
 const canonicalInputs = vi.hoisted(() => [] as unknown[]);
 vi.mock('../../src/model/canonical', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../src/model/canonical')>();
+  const actual =
+    await importOriginal<typeof import('../../src/model/canonical')>();
   return {
     ...actual,
     canonicalString: (value: unknown) => {
@@ -14,7 +24,10 @@ vi.mock('../../src/model/canonical', async (importOriginal) => {
   };
 });
 
-const rect = (id: string, attrs: Record<string, unknown> = {}): CrystalNode => ({
+const rect = (
+  id: string,
+  attrs: Record<string, unknown> = {},
+): CrystalNode => ({
   id,
   type: 'rect',
   pageId: 'p1',
@@ -24,16 +37,26 @@ const rect = (id: string, attrs: Record<string, unknown> = {}): CrystalNode => (
 });
 
 function tokens(): CrystalTokenSet[] {
-  return [{
-    id: 'set',
-    name: 'Set',
-    status: 'enabled',
-    tokens: Array.from({ length: 50 }, (_, i) => ({ path: `color.c${i}`, type: 'color', value: { source: '#ffffff' } })),
-  }] as unknown as CrystalTokenSet[];
+  return [
+    {
+      id: 'set',
+      name: 'Set',
+      status: 'enabled',
+      tokens: Array.from({ length: 50 }, (_, i) => ({
+        path: `color.c${i}`,
+        type: 'color',
+        value: { source: '#ffffff' },
+      })),
+    },
+  ] as unknown as CrystalTokenSet[];
 }
 
 function doc(nodeAttrs: Record<string, unknown>): CrystalDocument {
-  const base = { ...emptyDocument(), pages: [{ id: 'p1', name: 'Home' }], tokenSets: tokens() };
+  const base = {
+    ...emptyDocument(),
+    pages: [{ id: 'p1', name: 'Home' }],
+    tokenSets: tokens(),
+  };
   return withNode(withNode(base, rect('a', nodeAttrs)), rect('b'));
 }
 
@@ -45,22 +68,36 @@ describe('documentEquals', () => {
     let tokenReads = 0;
     const token = a.tokenSets[0]!.tokens[0]!;
     const value = token.value;
-    Object.defineProperty(token, 'value', { enumerable: true, get: () => {
-      tokenReads += 1;
-      return value;
-    } });
+    Object.defineProperty(token, 'value', {
+      enumerable: true,
+      get: () => {
+        tokenReads += 1;
+        return value;
+      },
+    });
     expect(documentEquals(a, b)).toBe(false);
     expect(tokenReads).toBe(0);
-    expect(canonicalInputs.some((input) => input === a.tokenSets || input === b.tokenSets)).toBe(false);
+    expect(
+      canonicalInputs.some(
+        (input) => input === a.tokenSets || input === b.tokenSets,
+      ),
+    ).toBe(false);
   });
 
   it('serializes a differing Token section once per section', () => {
     const a = doc({});
-    const b = { ...doc({}), tokenSets: a.tokenSets.map((set) => ({ ...set, extra: undefined })) };
+    const b = {
+      ...doc({}),
+      tokenSets: a.tokenSets.map((set) => ({ ...set, extra: undefined })),
+    };
     canonicalInputs.length = 0;
     expect(documentEquals(a, b)).toBe(true);
     expect(documentEquals(a, b)).toBe(true);
-    expect(canonicalInputs.filter((value) => value === a.tokenSets || value === b.tokenSets)).toHaveLength(2);
+    expect(
+      canonicalInputs.filter(
+        (value) => value === a.tokenSets || value === b.tokenSets,
+      ),
+    ).toHaveLength(2);
   });
 
   it('agrees with the canonical fingerprint', () => {
@@ -72,6 +109,8 @@ describe('documentEquals', () => {
       [doc({}), { ...doc({}), tokenSets: [] }],
     ];
     for (const [a, b] of cases)
-      expect(documentEquals(a, b)).toBe(documentFingerprint(a) === documentFingerprint(b));
+      expect(documentEquals(a, b)).toBe(
+        documentFingerprint(a) === documentFingerprint(b),
+      );
   });
 });

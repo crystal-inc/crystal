@@ -3,7 +3,10 @@ import {
   type BackgroundTaskRunner,
 } from '@/shared/background/runBackgroundTask';
 import { PenpotImportError } from '../PenpotImportError';
-import { assertPenpotInputSize, type ParsedPenpotFile } from '../parsePenpotFile';
+import {
+  assertPenpotInputSize,
+  type ParsedPenpotFile,
+} from '../parsePenpotFile';
 import { parsePenpotFileTask } from './parsePenpotFile';
 
 /**

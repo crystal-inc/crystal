@@ -8,7 +8,10 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Input } from '../../src/inputs/Input';
-import { SCRUB_STEPS_PER_PIXEL, useScrub } from '../../src/inputs/Input/hooks/useScrub';
+import {
+  SCRUB_STEPS_PER_PIXEL,
+  useScrub,
+} from '../../src/inputs/Input/hooks/useScrub';
 
 function Harness({ onCancel }: { onCancel: () => void }) {
   const scrub = useScrub({

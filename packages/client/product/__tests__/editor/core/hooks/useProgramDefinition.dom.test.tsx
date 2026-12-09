@@ -39,7 +39,7 @@ function Probe({
 it('re-renders only when its id changes', async () => {
   const seen: (ProgramDefinition | null)[] = [];
   const { doc } = await renderWithDoc(
-    <Probe id="grain" onRender={(d) => seen.push(d)} />,
+    <Probe id='grain' onRender={(d) => seen.push(d)} />,
     { setup: (d) => d.programs.upsert(grain) },
   );
   await screen.findByText('Grain');
@@ -54,9 +54,7 @@ it('re-renders only when its id changes', async () => {
 });
 
 it('shows a program as it arrives and clears it when the same program is removed', async () => {
-  const { doc } = await renderWithDoc(
-    <Probe id="grain" onRender={() => {}} />,
-  );
+  const { doc } = await renderWithDoc(<Probe id='grain' onRender={() => {}} />);
   await screen.findByText('none');
   await act(async () => {
     doc.programs.upsert(grain);
@@ -77,7 +75,7 @@ it('returns the definition once a doc awaiting authority hydrates', async () => 
   expect(doc.isAwaitingAuthority()).toBe(true);
   render(
     <WorkspaceDocProvider value={doc}>
-      <Probe id="grain" onRender={() => {}} />
+      <Probe id='grain' onRender={() => {}} />
     </WorkspaceDocProvider>,
   );
   await screen.findByText('none');

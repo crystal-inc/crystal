@@ -259,7 +259,8 @@ describe('webview visual region sessions', () => {
         const invokePage = captureSessionInvoke(page);
         const host = createWebViewCaptureHost(
           async (command, args) => {
-            if (command === 'capture_session_snapshot') throw new Error(message);
+            if (command === 'capture_session_snapshot')
+              throw new Error(message);
             return invokePage(command, args);
           },
           'regions',

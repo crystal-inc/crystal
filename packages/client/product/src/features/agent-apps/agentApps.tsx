@@ -57,7 +57,11 @@ export const CLIENTS: Readonly<Record<McpSetupClient, ClientPresentation>> = {
   bob: { name: 'IBM Bob', detail: 'Code editor', mark: Code },
   codebuddy: { name: 'CodeBuddy', detail: 'Terminal agent', mark: Command },
   codewhale: { name: 'Codewhale', detail: 'Terminal agent', mark: Command },
-  commandcode: { name: 'Command Code', detail: 'Terminal agent', mark: Command },
+  commandcode: {
+    name: 'Command Code',
+    detail: 'Terminal agent',
+    mark: Command,
+  },
   continue: { name: 'Continue', detail: 'Editor agent', mark: Component },
   cortex: { name: 'Cortex Code', detail: 'Snowflake agent', mark: Command },
   crush: { name: 'Crush', detail: 'Terminal agent', mark: Command },
@@ -131,7 +135,11 @@ export function agentAppsQuery(setup: McpClientSetupHost | null) {
   };
 }
 
-export function ClientMark({ client }: { readonly client: McpSetupClient | 'other' }) {
+export function ClientMark({
+  client,
+}: {
+  readonly client: McpSetupClient | 'other';
+}) {
   const { mark } = client === 'other' ? MANUAL.other : CLIENTS[client];
   if ('provider' in mark)
     return <AiProviderLogo provider={mark.provider} className='size-4' />;
@@ -160,7 +168,9 @@ export function ClientMark({ client }: { readonly client: McpSetupClient | 'othe
  * The apps that run on another app's settings, said in one short line: up to two by name, the
  * rest counted ("Also in Conductor, T3 Code and 3 more"). `full` names them all, for a tooltip.
  */
-export function alsoIn(via: readonly string[]): { short: string; full: string } | null {
+export function alsoIn(
+  via: readonly string[],
+): { short: string; full: string } | null {
   if (via.length === 0) return null;
   const list = (names: readonly string[]) =>
     names.length === 1

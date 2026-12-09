@@ -52,13 +52,16 @@ function ReadyDocx({
 
 export default function DocxDocument(props: DocumentRendererProps) {
   const bytes = usePreviewBytes(props.src);
-  const parsed = usePreviewDocument(props.src, bytes.snapshot, (buffer, signal) =>
-    parseDocxForViewer(buffer, {
-      ...docxImportOptions,
-      signal,
-      // The mounted editor owns font resources and releases them on close.
-      loadEmbeddedFonts: false,
-    }),
+  const parsed = usePreviewDocument(
+    props.src,
+    bytes.snapshot,
+    (buffer, signal) =>
+      parseDocxForViewer(buffer, {
+        ...docxImportOptions,
+        signal,
+        // The mounted editor owns font resources and releases them on close.
+        loadEmbeddedFonts: false,
+      }),
   );
   if (bytes.isError || parsed.isError)
     return <FailedPreview {...props} error={bytes.error ?? parsed.error} />;

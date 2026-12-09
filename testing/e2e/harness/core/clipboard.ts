@@ -1,16 +1,14 @@
-import {
-  waitForUniqueByAccessibleName,
-} from "./accessibility/element.ts";
-import { browser } from "@wdio/globals";
+import { waitForUniqueByAccessibleName } from './accessibility/element.ts';
+import { browser } from '@wdio/globals';
 
-import { requireNativeRuntimeCommand } from "../../services/nativeRuntime/runtimeCommands.ts";
-import type { Input } from "./input/input.ts";
-import { accessibilityAdapterKey } from "./runtime/adapters.ts";
-import type { AutomationProfile } from "./runtime/automationProfile.ts";
-import type { E2ETarget } from "./runtime/target.ts";
+import { requireNativeRuntimeCommand } from '../../services/nativeRuntime/runtimeCommands.ts';
+import type { Input } from './input/input.ts';
+import { accessibilityAdapterKey } from './runtime/adapters.ts';
+import type { AutomationProfile } from './runtime/automationProfile.ts';
+import type { E2ETarget } from './runtime/target.ts';
 
-const CLIPBOARD_PAYLOAD_NAME = "E2E external clipboard payload";
-const STAGE_CLIPBOARD_NAME = "Stage E2E external clipboard payload";
+const CLIPBOARD_PAYLOAD_NAME = 'E2E external clipboard payload';
+const STAGE_CLIPBOARD_NAME = 'Stage E2E external clipboard payload';
 
 export interface ExternalClipboardPayload {
   readonly plainText: string;
@@ -30,7 +28,7 @@ export function createClipboard(
   return {
     async stageExternal(payload): Promise<void> {
       const serialized = JSON.stringify(payload);
-      if (accessibilityAdapterKey(target, automationProfile) === "web-aria") {
+      if (accessibilityAdapterKey(target, automationProfile) === 'web-aria') {
         const control = await waitForUniqueByAccessibleName(
           target,
           automationProfile,
@@ -47,7 +45,7 @@ export function createClipboard(
       } else {
         requireNativeRuntimeCommand(
           browser,
-          "crystalActivateAccessibleControl",
+          'crystalActivateAccessibleControl',
         );
         await browser.crystalActivateAccessibleControl({
           controlName: STAGE_CLIPBOARD_NAME,
@@ -59,7 +57,7 @@ export function createClipboard(
       }
     },
     async paste(): Promise<void> {
-      await input.keyboard.press("Meta+v");
+      await input.keyboard.press('Meta+v');
     },
   };
 }

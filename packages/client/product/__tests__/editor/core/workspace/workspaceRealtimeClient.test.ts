@@ -2980,7 +2980,10 @@ describe('canonical head reconciliation', () => {
       expect(freezeRealtimeUpdate).not.toHaveBeenCalled();
       expect(socket.sent.slice(sentBefore)).toEqual([]);
       // An ordinary local edit is still queued.
-      doc.ydoc.transact(() => doc.ydoc.getMap('meta').set('local', 'edit'), doc);
+      doc.ydoc.transact(
+        () => doc.ydoc.getMap('meta').set('local', 'edit'),
+        doc,
+      );
       expect(freezeRealtimeUpdate).toHaveBeenCalledTimes(1);
       await client.dispose();
     },
@@ -4593,75 +4596,76 @@ describe("a writer's own staged row", () => {
   it.each(['before', 'after'] as const)(
     'acknowledges its own edit in order while an agent keeps streaming rows that land in parts (receipt %s the later frames)',
     async (receiptArrives) => {
-    const doc = await openDoc();
-    const fetcher = vi.fn();
-    const writer = await stagedWriter(doc, fetcher);
-    const server = new Y.Doc();
-    const agentRow = (key: string) =>
-      captureUpdate(server, () =>
-        server.getMap('meta').set(key, new Uint8Array(100_000).fill(7)),
-      );
-    const heads: number[] = [];
-    const stop = writer.head.store.subscribe(() => {
-      const sequence = writer.head.store.getSnapshot().serverSequence;
-      if (sequence !== null && sequence !== heads.at(-1)) heads.push(sequence);
-    });
-    let stateHash = digest('a');
-    const agentFrame = (serverSeq: number) => {
-      const bytes = agentRow(`agent-${serverSeq}`);
-      stateHash = nextStateHash(stateHash, bytes);
-      return {
-        kind: 'headAdvanced',
-        documentId,
-        generation: 3,
-        serverSeq,
-        stateHash,
-        updateId: `agent-${serverSeq}`,
-        update: toBase64(bytes),
-        author: { kind: 'agent', runId: 'run', onBehalfOf: 'someone-else' },
-      };
-    };
-    try {
-      writer.socket.message(agentFrame(6));
-      // The receipt for the row sequenced right after it arrives mid-integration.
-      await Promise.resolve();
-      expect(writer.head.store.getSnapshot().serverSequence).toBe(5);
-      const ownHash = nextStateHash(stateHash, writer.large);
-      stateHash = ownHash;
-      const receipt = () =>
-        writer.receipt({
+      const doc = await openDoc();
+      const fetcher = vi.fn();
+      const writer = await stagedWriter(doc, fetcher);
+      const server = new Y.Doc();
+      const agentRow = (key: string) =>
+        captureUpdate(server, () =>
+          server.getMap('meta').set(key, new Uint8Array(100_000).fill(7)),
+        );
+      const heads: number[] = [];
+      const stop = writer.head.store.subscribe(() => {
+        const sequence = writer.head.store.getSnapshot().serverSequence;
+        if (sequence !== null && sequence !== heads.at(-1))
+          heads.push(sequence);
+      });
+      let stateHash = digest('a');
+      const agentFrame = (serverSeq: number) => {
+        const bytes = agentRow(`agent-${serverSeq}`);
+        stateHash = nextStateHash(stateHash, bytes);
+        return {
+          kind: 'headAdvanced',
+          documentId,
           generation: 3,
-          updateId: 'update-local-1',
+          serverSeq,
+          stateHash,
+          updateId: `agent-${serverSeq}`,
+          update: toBase64(bytes),
+          author: { kind: 'agent', runId: 'run', onBehalfOf: 'someone-else' },
+        };
+      };
+      try {
+        writer.socket.message(agentFrame(6));
+        // The receipt for the row sequenced right after it arrives mid-integration.
+        await Promise.resolve();
+        expect(writer.head.store.getSnapshot().serverSequence).toBe(5);
+        const ownHash = nextStateHash(stateHash, writer.large);
+        stateHash = ownHash;
+        const receipt = () =>
+          writer.receipt({
+            generation: 3,
+            updateId: 'update-local-1',
+            serverSeq: 7,
+            stateHash: ownHash,
+          });
+        if (receiptArrives === 'before') receipt();
+        writer.socket.message({
+          kind: 'headAdvanced',
+          documentId,
+          generation: 3,
           serverSeq: 7,
           stateHash: ownHash,
         });
-      if (receiptArrives === 'before') receipt();
-      writer.socket.message({
-        kind: 'headAdvanced',
-        documentId,
-        generation: 3,
-        serverSeq: 7,
-        stateHash: ownHash,
-      });
-      // The agent keeps writing: every later row lands in parts, back to back.
-      for (let seq = 8; seq <= 14; seq += 1)
-        writer.socket.message(agentFrame(seq));
-      if (receiptArrives === 'after') receipt();
-      await vi.waitFor(() =>
-        expect(writer.head.store.getSnapshot().serverSequence).toBe(14),
-      );
-      // Strictly in sequence, the own row acknowledged from its receipt
-      // right after the one row sequenced before it, with nothing replayed.
-      expect(heads).toEqual([6, 7, 8, 9, 10, 11, 12, 13, 14]);
-      expect(fetcher).not.toHaveBeenCalled();
-      expect(doc.ydoc.getMap('meta').get('agent-14')).toBeInstanceOf(
-        Uint8Array,
-      );
-    } finally {
-      stop();
-      server.destroy();
-      await writer.client.dispose();
-    }
+        // The agent keeps writing: every later row lands in parts, back to back.
+        for (let seq = 8; seq <= 14; seq += 1)
+          writer.socket.message(agentFrame(seq));
+        if (receiptArrives === 'after') receipt();
+        await vi.waitFor(() =>
+          expect(writer.head.store.getSnapshot().serverSequence).toBe(14),
+        );
+        // Strictly in sequence, the own row acknowledged from its receipt
+        // right after the one row sequenced before it, with nothing replayed.
+        expect(heads).toEqual([6, 7, 8, 9, 10, 11, 12, 13, 14]);
+        expect(fetcher).not.toHaveBeenCalled();
+        expect(doc.ydoc.getMap('meta').get('agent-14')).toBeInstanceOf(
+          Uint8Array,
+        );
+      } finally {
+        stop();
+        server.destroy();
+        await writer.client.dispose();
+      }
     },
   );
 

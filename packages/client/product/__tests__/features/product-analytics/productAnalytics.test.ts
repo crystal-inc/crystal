@@ -17,7 +17,11 @@ it('attaches the consented desktop origin only to turns owned by the active acco
   try {
     await analytics.bindAccount('a');
     expect(await analytics.agentOrigin('a', 'local')).toBeUndefined();
-    const authority = { accountGeneration: 1, deviceGeneration: 1, deviceId: crypto.randomUUID() };
+    const authority = {
+      accountGeneration: 1,
+      deviceGeneration: 1,
+      deviceId: crypto.randomUUID(),
+    };
     await analytics.setConsent({
       ...authority,
       purposes: { product: true, replay: false, diagnostics: false },

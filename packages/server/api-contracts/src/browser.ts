@@ -49,7 +49,10 @@ const browserPlaceElement = z.union([
   }),
   z.strictObject({
     point: z
-      .strictObject({ x: z.number().finite().min(0), y: z.number().finite().min(0) })
+      .strictObject({
+        x: z.number().finite().min(0),
+        y: z.number().finite().min(0),
+      })
       .describe(
         'CSS px in the tab viewport, as in a screenshot of that tab; the element under it is placed. Only with viewId.',
       ),
@@ -70,20 +73,31 @@ const BrowserPlaceOnCanvasInputSchema = z
       ),
     element: browserPlaceElement
       .optional()
-      .describe('Place one element instead of the whole page (laid out at 1440x900).'),
+      .describe(
+        'Place one element instead of the whole page (laid out at 1440x900).',
+      ),
     pageId: z
       .string()
       .min(1)
       .max(512)
       .optional()
-      .describe('The canvas page to place it on. Defaults to the page the user is on.'),
+      .describe(
+        'The canvas page to place it on. Defaults to the page the user is on.',
+      ),
   })
-  .refine((input) => (input.viewId === undefined) !== (input.url === undefined), {
-    message: 'place_on_canvas needs exactly one of viewId or url',
-  })
-  .refine((input) => !(input.element && 'point' in input.element && input.url !== undefined), {
-    message: 'element.point needs viewId: a point is in a tab viewport',
-  });
+  .refine(
+    (input) => (input.viewId === undefined) !== (input.url === undefined),
+    {
+      message: 'place_on_canvas needs exactly one of viewId or url',
+    },
+  )
+  .refine(
+    (input) =>
+      !(input.element && 'point' in input.element && input.url !== undefined),
+    {
+      message: 'element.point needs viewId: a point is in a tab viewport',
+    },
+  );
 export const BrowserInputSchema = z.discriminatedUnion('action', [
   z.strictObject({
     action: z.literal('open'),

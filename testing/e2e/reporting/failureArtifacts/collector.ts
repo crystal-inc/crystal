@@ -6,39 +6,39 @@ import {
   realpath,
   stat,
   writeFile,
-} from "node:fs/promises";
-import { isAbsolute, relative, resolve, sep } from "node:path";
+} from 'node:fs/promises';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 
-import { browser } from "@wdio/globals";
+import { browser } from '@wdio/globals';
 
-import type { ExecutionContext } from "../../config/executionProfile.ts";
-import { readActionTrace } from "../../harness/core/input/actionTrace.ts";
+import type { ExecutionContext } from '../../config/executionProfile.ts';
+import { readActionTrace } from '../../harness/core/input/actionTrace.ts';
 import {
   evidenceAdapterKey,
   type EvidenceAdapterKey,
-} from "../../harness/core/runtime/adapters.ts";
+} from '../../harness/core/runtime/adapters.ts';
 import {
   buildFailureArtifactManifest,
   type FailureArtifactFile,
-} from "./manifest.ts";
+} from './manifest.ts';
 import {
   DiagnosticBudget,
   PAGE_SOURCE_MAX_BYTES,
   TEXT_LOG_MAX_BYTES,
-} from "./logs.ts";
-import type { E2ETarget } from "../../harness/core/runtime/target.ts";
-import type { AutomationProfile } from "../../harness/core/runtime/automationProfile.ts";
+} from './logs.ts';
+import type { E2ETarget } from '../../harness/core/runtime/target.ts';
+import type { AutomationProfile } from '../../harness/core/runtime/automationProfile.ts';
 import {
   DEFAULT_ARTIFACTS_ROOT,
   failureArtifactDirAtRoot,
   type FailureArtifactIdentity,
-} from "./identity.ts";
-import { redactCapabilities, redactUrlCredentials } from "./redaction.ts";
+} from './identity.ts';
+import { redactCapabilities, redactUrlCredentials } from './redaction.ts';
 import {
   artifactError,
   readArtifactErrors,
   readLifecycleReport,
-} from "./state.ts";
+} from './state.ts';
 
 const MIRROR_EXCERPT_LENGTH = 12_000;
 
@@ -92,31 +92,31 @@ const EVIDENCE_ADAPTER_METADATA: Record<
   EvidenceAdapterKey,
   EvidenceAdapterMetadata
 > = {
-  "web-webdriver": {
+  'web-webdriver': {
     rootMarkers: Object.freeze(['aria-label="Canvas"', "aria-label='Canvas'"]),
     readsWebDpr: true,
     screenRecordingCommands: false,
     capturesFailureVideo: false,
   },
-  "embedded-webdriver": {
+  'embedded-webdriver': {
     rootMarkers: ['aria-label="Canvas"', "aria-label='Canvas'"],
     readsWebDpr: true,
     screenRecordingCommands: false,
     capturesFailureVideo: false,
   },
-  "macos-appium": {
+  'macos-appium': {
     rootMarkers: NATIVE_ROOT_MARKERS,
     readsWebDpr: false,
     screenRecordingCommands: true,
     capturesFailureVideo: true,
   },
-  "ios-appium": {
+  'ios-appium': {
     rootMarkers: NATIVE_ROOT_MARKERS,
     readsWebDpr: false,
     screenRecordingCommands: false,
     capturesFailureVideo: false,
   },
-  "android-appium": {
+  'android-appium': {
     rootMarkers: NATIVE_ROOT_MARKERS,
     readsWebDpr: false,
     screenRecordingCommands: false,
@@ -183,7 +183,7 @@ function mirrorExcerpt(
   const { rootMarkers } =
     EVIDENCE_ADAPTER_METADATA[evidenceAdapterKey(target, automationProfile)];
   const marker =
-    [...rootMarkers, "Canvas renderer:"]
+    [...rootMarkers, 'Canvas renderer:']
       .map((candidate) => source.indexOf(candidate))
       .find((index) => index >= 0) ?? -1;
   const desiredStart = marker < 0 ? 0 : marker - MIRROR_EXCERPT_LENGTH / 2;
@@ -202,7 +202,7 @@ function mirrorExcerpt(
  */
 function observedRendererLabel(source: string): string {
   const match = /Canvas renderer:\s*([A-Za-z][A-Za-z0-9 ]*)/.exec(source);
-  return match?.[1]?.trim() ?? "unknown";
+  return match?.[1]?.trim() ?? 'unknown';
 }
 
 interface ReferencedArtifact {
@@ -226,10 +226,10 @@ async function collectVisualEvidence(
     artifactsRoot,
     execution.profile.key,
     execution.runId,
-    "visual",
+    'visual',
   );
   const referenced: ReferencedArtifact[] = [];
-  for (const bucket of ["actual", "diff"] as const) {
+  for (const bucket of ['actual', 'diff'] as const) {
     const bucketDir = resolve(visualRoot, bucket);
     let names: string[];
     try {
@@ -238,7 +238,7 @@ async function collectVisualEvidence(
       continue;
     }
     for (const name of names.sort()) {
-      if (!name.toLowerCase().endsWith(".png")) continue;
+      if (!name.toLowerCase().endsWith('.png')) continue;
       const absolutePath = resolve(bucketDir, name);
       try {
         const info = await stat(absolutePath);
@@ -260,13 +260,13 @@ function capabilityDpr(
   capabilities: WebdriverIO.Capabilities,
 ): number | undefined {
   for (const key of [
-    "devicePixelRatio",
-    "pixelRatio",
-    "appium:devicePixelRatio",
-    "appium:pixelRatio",
+    'devicePixelRatio',
+    'pixelRatio',
+    'appium:devicePixelRatio',
+    'appium:pixelRatio',
   ]) {
     const value = Reflect.get(capabilities, key);
-    if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+    if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
       return value;
     }
   }
@@ -283,7 +283,7 @@ async function assertWorkerLogPath(
   ]);
   const relativePath = relative(canonicalRoot, canonicalPath);
   if (
-    relativePath === ".." ||
+    relativePath === '..' ||
     relativePath.startsWith(`..${sep}`) ||
     isAbsolute(relativePath)
   ) {
@@ -366,7 +366,7 @@ export async function collectFailureArtifacts(
     filename: string,
     contents: string,
   ): Promise<void> => {
-    const content = Buffer.from(contents, "utf8");
+    const content = Buffer.from(contents, 'utf8');
     if (content.length > budget.remaining) {
       noteError(
         filename,
@@ -391,44 +391,44 @@ export async function collectFailureArtifacts(
   try {
     const screenshot = await driver.takeScreenshot();
     await writeBinary(
-      "screenshot",
-      "window.png",
-      Buffer.from(screenshot, "base64"),
+      'screenshot',
+      'window.png',
+      Buffer.from(screenshot, 'base64'),
       true,
     );
   } catch (error: unknown) {
-    noteError("window.png", error);
+    noteError('window.png', error);
   }
 
   let source: string;
   try {
     source = await driver.getPageSource();
   } catch (error: unknown) {
-    noteError("ax-source.xml-or-html", error);
+    noteError('ax-source.xml-or-html', error);
     source = `AX source unavailable: ${artifactError(error)}`;
   }
   await writeText(
-    "ax-source",
-    "ax-source.xml-or-html",
+    'ax-source',
+    'ax-source.xml-or-html',
     source,
     PAGE_SOURCE_MAX_BYTES,
   );
   await writeText(
-    "mirror-excerpt",
-    "mirror-excerpt.xml-or-html",
+    'mirror-excerpt',
+    'mirror-excerpt.xml-or-html',
     mirrorExcerpt(source, target, automationProfile),
     PAGE_SOURCE_MAX_BYTES,
   );
   await writeCompleteJson(
-    "input-actions",
-    "input-actions.json",
+    'input-actions',
+    'input-actions.json',
     `${JSON.stringify(trace, null, 2)}\n`,
   );
   const lifecycleReport = readLifecycleReport();
   if (lifecycleReport !== null) {
     await writeCompleteJson(
-      "fixture-lifecycle",
-      "fixture-lifecycle.json",
+      'fixture-lifecycle',
+      'fixture-lifecycle.json',
       `${JSON.stringify(lifecycleReport, null, 2)}\n`,
     );
   }
@@ -437,7 +437,7 @@ export async function collectFailureArtifacts(
   try {
     windowRect = await driver.getWindowRect();
   } catch (error: unknown) {
-    noteError("environment.json", error);
+    noteError('environment.json', error);
   }
 
   let dpr = capabilityDpr(driver.capabilities);
@@ -450,14 +450,14 @@ export async function collectFailureArtifacts(
     try {
       const reported = await driver.readWebDpr();
       if (
-        typeof reported === "number" &&
+        typeof reported === 'number' &&
         Number.isFinite(reported) &&
         reported > 0
       ) {
         dpr = reported;
       }
     } catch (error: unknown) {
-      noteError("environment.json", error);
+      noteError('environment.json', error);
     }
   }
 
@@ -475,7 +475,7 @@ export async function collectFailureArtifacts(
   // capability throws here and is caught by the top-level owner, never masking
   // the original product failure.
   const environmentJson = `${JSON.stringify(environment, null, 2)}\n`;
-  await writeCompleteJson("environment", "environment.json", environmentJson);
+  await writeCompleteJson('environment', 'environment.json', environmentJson);
 
   try {
     const targetArtifactRoot = resolve(
@@ -486,23 +486,23 @@ export async function collectFailureArtifacts(
     const configuredLogPath =
       options.webdriverLogPath ?? process.env.WDIO_LOG_PATH;
     if (configuredLogPath === undefined) {
-      throw new Error("WDIO_LOG_PATH is unavailable in this worker");
+      throw new Error('WDIO_LOG_PATH is unavailable in this worker');
     }
     const workerLogPath = await assertWorkerLogPath(
       configuredLogPath,
       targetArtifactRoot,
     );
     await writeText(
-      "webdriver-log",
-      "webdriver.log",
+      'webdriver-log',
+      'webdriver.log',
       await readFile(workerLogPath),
       TEXT_LOG_MAX_BYTES,
     );
   } catch (error: unknown) {
-    noteError("webdriver.log", error);
+    noteError('webdriver.log', error);
     await writeText(
-      "webdriver-log",
-      "webdriver.log",
+      'webdriver-log',
+      'webdriver.log',
       `WebDriver log unavailable: ${artifactError(error)}\n`,
       TEXT_LOG_MAX_BYTES,
     );
@@ -534,9 +534,9 @@ export async function collectFailureArtifacts(
   // Flush accumulated errors before the manifest so it references them too.
   if (errors.length > 0) {
     try {
-      const errorsBuffer = Buffer.from(`${errors.join("\n")}\n`, "utf8");
-      await writeFile(resolve(directory, "artifact-errors.txt"), errorsBuffer);
-      recordFile("artifact-errors", "artifact-errors.txt", errorsBuffer.length);
+      const errorsBuffer = Buffer.from(`${errors.join('\n')}\n`, 'utf8');
+      await writeFile(resolve(directory, 'artifact-errors.txt'), errorsBuffer);
+      recordFile('artifact-errors', 'artifact-errors.txt', errorsBuffer.length);
     } catch {
       // Artifact collection must never replace the original test failure.
     }
@@ -558,13 +558,13 @@ export async function collectFailureArtifacts(
       dpr: dpr ?? null,
     });
     await writeFile(
-      resolve(directory, "manifest.json"),
+      resolve(directory, 'manifest.json'),
       `${JSON.stringify(manifest, null, 2)}\n`,
     );
   } catch (error: unknown) {
     try {
       await appendFile(
-        resolve(directory, "artifact-errors.txt"),
+        resolve(directory, 'artifact-errors.txt'),
         `manifest.json: ${artifactError(error)}\n`,
       );
     } catch {
@@ -595,26 +595,26 @@ const collectWebSupplementalEvidence: SupplementalEvidenceCollector = async (
     try {
       const logs = await driver.getBrowserLogs();
       await writeText(
-        "browser-console",
-        "browser-console.log",
+        'browser-console',
+        'browser-console.log',
         evidenceText(logs),
         TEXT_LOG_MAX_BYTES,
       );
     } catch (error: unknown) {
-      noteError("browser-console.log", error);
+      noteError('browser-console.log', error);
     }
   }
   if (driver.getCurrentUrl !== undefined) {
     try {
       const url = await driver.getCurrentUrl();
       await writeText(
-        "current-url",
-        "current-url.txt",
+        'current-url',
+        'current-url.txt',
         `${redactUrlCredentials(url)}\n`,
         TEXT_LOG_MAX_BYTES,
       );
     } catch (error: unknown) {
-      noteError("current-url.txt", error);
+      noteError('current-url.txt', error);
     }
   }
 };
@@ -628,26 +628,26 @@ const collectMacOsSupplementalEvidence: SupplementalEvidenceCollector = async (
     try {
       const logs = await driver.getAppiumLogs();
       await writeText(
-        "appium-wda-log",
-        "appium-wda.log",
+        'appium-wda-log',
+        'appium-wda.log',
         evidenceText(logs),
         TEXT_LOG_MAX_BYTES,
       );
     } catch (error: unknown) {
-      noteError("appium-wda.log", error);
+      noteError('appium-wda.log', error);
     }
   }
   if (driver.getAppState !== undefined) {
     try {
       const state = await driver.getAppState();
       await writeText(
-        "app-state",
-        "app-state.txt",
+        'app-state',
+        'app-state.txt',
         `${evidenceText(state)}\n`,
         TEXT_LOG_MAX_BYTES,
       );
     } catch (error: unknown) {
-      noteError("app-state.txt", error);
+      noteError('app-state.txt', error);
     }
   }
 };
@@ -659,11 +659,11 @@ const SUPPLEMENTAL_EVIDENCE_COLLECTORS: Record<
   EvidenceAdapterKey,
   SupplementalEvidenceCollector
 > = {
-  "web-webdriver": collectWebSupplementalEvidence,
-  "embedded-webdriver": collectNoSupplementalEvidence,
-  "macos-appium": collectMacOsSupplementalEvidence,
-  "ios-appium": collectNoSupplementalEvidence,
-  "android-appium": collectNoSupplementalEvidence,
+  'web-webdriver': collectWebSupplementalEvidence,
+  'embedded-webdriver': collectNoSupplementalEvidence,
+  'macos-appium': collectMacOsSupplementalEvidence,
+  'ios-appium': collectNoSupplementalEvidence,
+  'android-appium': collectNoSupplementalEvidence,
 };
 
 async function collectTargetEvidence(
@@ -707,13 +707,13 @@ async function collectNativeVideo(
   try {
     const base64 = await driver.captureScreenRecording();
     await writeBinary(
-      "screen-recording",
-      "screen-recording.mp4",
-      Buffer.from(base64, "base64"),
+      'screen-recording',
+      'screen-recording.mp4',
+      Buffer.from(base64, 'base64'),
       false,
     );
   } catch (error: unknown) {
-    noteError("screen-recording.mp4", error);
+    noteError('screen-recording.mp4', error);
   }
 }
 
@@ -728,14 +728,14 @@ async function referenceVisualEvidence(
   for (const artifact of referenced) {
     const relativePath = relative(directory, artifact.absolutePath)
       .split(sep)
-      .join("/");
+      .join('/');
     recordFile(artifact.kind, relativePath, artifact.bytes);
     budget.reserve(artifact.bytes);
   }
 }
 
 function evidenceText(value: unknown): string {
-  if (typeof value === "string") return value;
+  if (typeof value === 'string') return value;
   try {
     return JSON.stringify(value, null, 2);
   } catch (error: unknown) {
@@ -759,7 +759,7 @@ export async function recordUnexpectedCollectionError(
     );
     await mkdir(directory, { recursive: true });
     await appendFile(
-      resolve(directory, "artifact-errors.txt"),
+      resolve(directory, 'artifact-errors.txt'),
       `artifact collection: ${artifactError(error)}\n`,
     );
   } catch {

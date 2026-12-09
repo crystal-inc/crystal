@@ -152,7 +152,10 @@ export function createInstanceSync(
 }
 
 /** The graph holding a component set: this one, else the page the index finds it on. */
-function resolveSourceGraph(graph: SceneGraph, componentSetId: string): SceneGraph {
+function resolveSourceGraph(
+  graph: SceneGraph,
+  componentSetId: string,
+): SceneGraph {
   if (graph.getNode(componentSetId)) return graph;
   const doc = getCurrentDoc();
   const pageId = findScenePage(doc, graph)?.id;
@@ -161,7 +164,9 @@ function resolveSourceGraph(graph: SceneGraph, componentSetId: string): SceneGra
     pageId,
     nodeId: componentSetId,
   });
-  return (resolved && doc.getPage(resolved.address.pageId)?.sceneGraph) ?? graph;
+  return (
+    (resolved && doc.getPage(resolved.address.pageId)?.sceneGraph) ?? graph
+  );
 }
 
 /**

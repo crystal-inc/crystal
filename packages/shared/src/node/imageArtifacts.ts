@@ -14,8 +14,14 @@ import { join, resolve } from 'node:path';
 
 type ImageMediaType = 'image/png' | 'image/jpeg' | 'image/webp';
 /** A file an artifact store keeps: an image, or an exported SVG or PDF. */
-export type ArtifactMediaType = ImageMediaType | 'image/svg+xml' | 'application/pdf';
-type ArtifactFile<T extends ArtifactMediaType> = { mediaType: T; base64: string };
+export type ArtifactMediaType =
+  | ImageMediaType
+  | 'image/svg+xml'
+  | 'application/pdf';
+type ArtifactFile<T extends ArtifactMediaType> = {
+  mediaType: T;
+  base64: string;
+};
 type Artifact<T extends ArtifactMediaType> = {
   path: string;
   mediaType: T;

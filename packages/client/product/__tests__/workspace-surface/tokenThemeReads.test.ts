@@ -57,8 +57,12 @@ describe('workspace surface — Token Theme reads', () => {
     // consistent.
     doc.tokenStore.removeTokenThemeGroup('g1');
 
-    const domainTokenThemeIds = [...doc.tokenThemeStore.getTokenThemes().keys()];
-    const surfaceTokenThemeIds = (await reads.getTokenThemes()).map((t) => t.id);
+    const domainTokenThemeIds = [
+      ...doc.tokenThemeStore.getTokenThemes().keys(),
+    ];
+    const surfaceTokenThemeIds = (await reads.getTokenThemes()).map(
+      (t) => t.id,
+    );
 
     expect(surfaceTokenThemeIds).toEqual(domainTokenThemeIds);
     // …and specifically: neither hands out a Group id that cannot be resolved.

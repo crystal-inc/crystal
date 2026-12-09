@@ -111,7 +111,8 @@ async function renameAll(
     return { ok: true };
   } catch (error) {
     const cause =
-      error instanceof AtomicError && error.cause instanceof EditIntentRejectedError
+      error instanceof AtomicError &&
+      error.cause instanceof EditIntentRejectedError
         ? error.cause
         : error;
     return failed(cause instanceof Error ? cause.message : String(cause));

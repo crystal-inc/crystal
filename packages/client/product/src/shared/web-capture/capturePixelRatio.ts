@@ -10,6 +10,9 @@ const MAX_CAPTURE_PIXEL_RATIO = 3;
  */
 export function capturePixelRatio(devicePixelRatio: number): number {
   return Number.isFinite(devicePixelRatio)
-    ? Math.max(1, Math.min(MAX_CAPTURE_PIXEL_RATIO, Math.ceil(devicePixelRatio)))
+    ? Math.max(
+        1,
+        Math.min(MAX_CAPTURE_PIXEL_RATIO, Math.ceil(devicePixelRatio)),
+      )
     : 1;
 }

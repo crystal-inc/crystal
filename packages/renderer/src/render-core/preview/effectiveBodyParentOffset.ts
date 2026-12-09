@@ -33,5 +33,9 @@ export function effectiveBodyParentOffset(
   }
   const { width, height } = parent.components.transform;
   const centre = mapAffinePoint(affine, { x: width / 2, y: height / 2 });
-  return { x: centre.x - width / 2, y: centre.y - height / 2, worldAffine: affine };
+  return {
+    x: centre.x - width / 2,
+    y: centre.y - height / 2,
+    worldAffine: affine,
+  };
 }

@@ -467,7 +467,9 @@ function buildLayeredEffects(graph: SceneGraph, count: number): void {
               solidFill({ r: 1, g: 0.18, b: 0.32, a: 0.35 }),
             ],
           },
-          effects: { effects: [{ type: 'blur', visible: true, radius: i % 2 ? 64 : 32 }] },
+          effects: {
+            effects: [{ type: 'blur', visible: true, radius: i % 2 ? 64 : 32 }],
+          },
         }),
         null,
       );

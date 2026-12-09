@@ -20,12 +20,12 @@ use std::time::Duration;
 use block2::RcBlock;
 
 use super::sys::{
-    dispatch_get_global_queue, xpc_connection_cancel, xpc_connection_create, xpc_connection_resume,
-    xpc_connection_send_message_with_reply, xpc_connection_set_event_handler,
-    xpc_connection_set_peer_code_signing_requirement, xpc_connection_t, xpc_dictionary_create,
-    xpc_dictionary_get_bool, xpc_dictionary_get_data, xpc_dictionary_set_data,
-    xpc_dictionary_set_int64, xpc_get_type, xpc_release, xpc_retain, xpc_type_error, xpc_object_t,
-    Xpc,
+    Xpc, dispatch_get_global_queue, xpc_connection_cancel, xpc_connection_create,
+    xpc_connection_resume, xpc_connection_send_message_with_reply,
+    xpc_connection_set_event_handler, xpc_connection_set_peer_code_signing_requirement,
+    xpc_connection_t, xpc_dictionary_create, xpc_dictionary_get_bool, xpc_dictionary_get_data,
+    xpc_dictionary_set_data, xpc_dictionary_set_int64, xpc_get_type, xpc_object_t, xpc_release,
+    xpc_retain, xpc_type_error,
 };
 use super::{
     KEY_ACCEPTED, KEY_ERROR, KEY_OP, KEY_REQUEST, KEY_RESPONSE, KEY_SECRET, OP_AUTHENTICATE,
@@ -90,14 +90,17 @@ impl XpcPluginClient {
     pub fn connect(config: &XpcHostConfig) -> Result<Self, ConnectError> {
         let name = CString::new(config.service_name.as_bytes())
             .map_err(|_| ConnectError::InvalidConfig("service name contains a NUL byte".into()))?;
-        let requirement = CString::new(config.code_signing_requirement.as_bytes()).map_err(|_| {
-            ConnectError::InvalidConfig("code-signing requirement contains a NUL byte".into())
-        })?;
+        let requirement =
+            CString::new(config.code_signing_requirement.as_bytes()).map_err(|_| {
+                ConnectError::InvalidConfig("code-signing requirement contains a NUL byte".into())
+            })?;
 
         // SAFETY: `name` outlives the call; a NULL target queue selects the default.
         let connection = unsafe { xpc_connection_create(name.as_ptr(), ptr::null_mut()) };
         let connection = NonNull::new(connection)
-            .ok_or_else(|| ConnectError::InvalidConfig("could not create the XPC connection".into()))?
+            .ok_or_else(|| {
+                ConnectError::InvalidConfig("could not create the XPC connection".into())
+            })?
             .as_ptr();
 
         // SAFETY: `requirement` outlives the call.

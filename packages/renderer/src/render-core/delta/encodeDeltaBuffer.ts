@@ -235,7 +235,9 @@ function appendReflowedRecords(
 
 /** Write the 12 B header at offset 0. Little-endian. */
 function writeHeaderV2(view: DataView, count: number, flags: number): void {
-  DELTA_MAGIC_BYTES.forEach((byte, i) => view.setUint8(HEADER_OFFSETS.magic + i, byte));
+  DELTA_MAGIC_BYTES.forEach((byte, i) =>
+    view.setUint8(HEADER_OFFSETS.magic + i, byte),
+  );
   view.setUint16(HEADER_OFFSETS.version, DELTA_V2_VERSION, true);
   view.setUint32(HEADER_OFFSETS.count, count, true);
   view.setUint16(HEADER_OFFSETS.flags, flags, true);

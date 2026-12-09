@@ -14,10 +14,16 @@ const arb = {
 
 it.prop(arb)('keeps ≥(1-ratio) of the element visible on each axis', (i) => {
   const { left, top } = clampOffscreen(i);
-  const visibleX = Math.min(left + i.width, i.viewportWidth) - Math.max(left, 0);
-  const visibleY = Math.min(top + i.height, i.viewportHeight) - Math.max(top, 0);
-  expect(visibleX).toBeGreaterThanOrEqual(Math.min(i.width, i.width * (1 - i.ratio)) - 0.5);
-  expect(visibleY).toBeGreaterThanOrEqual(Math.min(i.height, i.height * (1 - i.ratio)) - 0.5);
+  const visibleX =
+    Math.min(left + i.width, i.viewportWidth) - Math.max(left, 0);
+  const visibleY =
+    Math.min(top + i.height, i.viewportHeight) - Math.max(top, 0);
+  expect(visibleX).toBeGreaterThanOrEqual(
+    Math.min(i.width, i.width * (1 - i.ratio)) - 0.5,
+  );
+  expect(visibleY).toBeGreaterThanOrEqual(
+    Math.min(i.height, i.height * (1 - i.ratio)) - 0.5,
+  );
 });
 
 it.prop(arb)('is idempotent', (i) => {

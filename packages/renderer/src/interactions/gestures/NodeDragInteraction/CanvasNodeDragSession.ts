@@ -388,13 +388,17 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     this.context = context;
     this.terminalScope.own(
       context.localScene.subscribe(({ owner, affectedIds }) => {
-        if (owner === this.active?.owner || owner === this.duplicate?.owner) return;
+        if (owner === this.active?.owner || owner === this.duplicate?.owner)
+          return;
         const projection = this.departureProjection.current?.projection;
         if (
           owner !== this.autoFitOwner &&
           projection &&
           affectedIds.some((id) =>
-            projection.readsLayout(id, context.localScene.getEffectiveParentId(id)),
+            projection.readsLayout(
+              id,
+              context.localScene.getEffectiveParentId(id),
+            ),
           )
         ) {
           this.departureProjection.current = null;
@@ -412,24 +416,28 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
         }
       }),
     );
-    this.terminalScope.own(watchAutoLayoutInsertion(
-      context,
-      () => this.active?.flowTarget ?? null,
-      () => {
-        const active = this.active;
-        if (!this.ended && active?.lastSample && this.dropDecisionIsStale(active))
-          this.previewSample(active.lastSample);
-      },
-    ));
+    this.terminalScope.own(
+      watchAutoLayoutInsertion(
+        context,
+        () => this.active?.flowTarget ?? null,
+        () => {
+          const active = this.active;
+          if (
+            !this.ended &&
+            active?.lastSample &&
+            this.dropDecisionIsStale(active)
+          )
+            this.previewSample(active.lastSample);
+        },
+      ),
+    );
     this.authoredScene = createAuthoredLocalScenePublisher(
       context.presence,
       this.authoredScenePreviewId,
     );
     this.autoFitPreview = new DragAutoFitPreview(
       context,
-      this.authoredScene.wrap(
-        context.localScene.forOwner(this.autoFitOwner),
-      ),
+      this.authoredScene.wrap(context.localScene.forOwner(this.autoFitOwner)),
     );
     this.terminalScope.own(() => this.autoFitPreview.clear());
     this.dropHighlight = new DropHighlight(context);
@@ -603,7 +611,8 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       graph === this.beginGraph &&
       state.getActivePageId() === this.beginPageId &&
       (active.targetGraphVersion !== graph.getVersion() ||
-        active.targetOverlayRevision !== this.context.localScene.getRevision() ||
+        active.targetOverlayRevision !==
+          this.context.localScene.getRevision() ||
         active.targetStagingRevision !== this.context.staging?.revision)
     );
   }
@@ -1504,8 +1513,11 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     if (!projection?.affects(parentId)) return null;
     const prepared = this.departureInsertion.current;
     const stagingRevision = this.context.staging?.revision;
-    if (prepared?.projection === projection && prepared.parentId === parentId &&
-      prepared.stagingRevision === stagingRevision) {
+    if (
+      prepared?.projection === projection &&
+      prepared.parentId === parentId &&
+      prepared.stagingRevision === stagingRevision
+    ) {
       return prepared.choose;
     }
     const choose = prepareAutoLayoutInsertion(
@@ -1514,7 +1526,12 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       undefined,
       projection.graph,
     );
-    this.departureInsertion.current = { projection, parentId, stagingRevision, choose };
+    this.departureInsertion.current = {
+      projection,
+      parentId,
+      stagingRevision,
+      choose,
+    };
     return choose;
   }
 

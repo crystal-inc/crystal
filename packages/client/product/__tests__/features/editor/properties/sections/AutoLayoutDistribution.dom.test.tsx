@@ -333,7 +333,9 @@ describe('AutoLayout distribution control', () => {
     await user.keyboard('x');
     expect(readFlex()?.distribution).toEqual({ mode: 'packed', gap: 8 });
 
-    await user.click(screen.getByRole('button', { name: 'Top Left alignment' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Top Left alignment' }),
+    );
     doc.undo.stopCapturing();
     const baseline = doc.undo.undoStackLength;
 
@@ -351,7 +353,9 @@ describe('AutoLayout distribution control', () => {
       expect(readFlex()?.distribution).toEqual({ mode: 'packed', gap: 8 }),
     );
 
-    await user.click(screen.getByRole('button', { name: 'Top Left alignment' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Top Left alignment' }),
+    );
     await user.keyboard('{Meta>}x{/Meta}');
     await user.keyboard('{Control>}x{/Control}');
     expect(readFlex()?.distribution).toEqual({ mode: 'packed', gap: 8 });
@@ -391,7 +395,10 @@ describe('AutoLayout distribution control', () => {
     for (const [typed, expected] of cases) {
       doc.undo.stopCapturing();
       const baseline = doc.undo.undoStackLength;
-      expect(readFlex()?.distribution, typed).toEqual({ mode: 'packed', gap: 8 });
+      expect(readFlex()?.distribution, typed).toEqual({
+        mode: 'packed',
+        gap: 8,
+      });
       const input = screen.getByLabelText<HTMLInputElement>('Gap');
       await user.click(input);
       await waitFor(() => expect(document.activeElement, typed).toBe(input));
@@ -400,7 +407,10 @@ describe('AutoLayout distribution control', () => {
       await user.tab();
 
       await waitFor(() => {
-        expect(readFlex()?.distribution, typed).toEqual({ mode: 'packed', gap: expected });
+        expect(readFlex()?.distribution, typed).toEqual({
+          mode: 'packed',
+          gap: expected,
+        });
         expect(doc.undo.undoStackLength, typed).toBe(baseline + 1);
       });
       await doc.undo.undoAsync();

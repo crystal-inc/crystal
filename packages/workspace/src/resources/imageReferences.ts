@@ -84,7 +84,9 @@ export function workspaceImageReferences(
   const uses = new Map<string, ImageUse>();
   // Loading a Compact page registers its component definitions. A document
   // capture reads every page, so register them all before resolving instances.
-  const scenes = doc.getPages().map(({ id, sceneGraph }) => ({ id, sceneGraph }));
+  const scenes = doc
+    .getPages()
+    .map(({ id, sceneGraph }) => ({ id, sceneGraph }));
   for (const { id, sceneGraph } of scenes) {
     for (const node of sceneGraph.getAllNodes().values()) {
       const src = node.components.image?.src;
@@ -100,7 +102,13 @@ export function workspaceImageReferences(
           doc.componentIndex,
         )) {
           if (key.startsWith('data:')) continue;
-          record(uses, key, use === 'override-source' && imageBodyUse(key, 'src') === 'linked' ? 'linked' : use);
+          record(
+            uses,
+            key,
+            use === 'override-source' && imageBodyUse(key, 'src') === 'linked'
+              ? 'linked'
+              : use,
+          );
         }
       }
     }

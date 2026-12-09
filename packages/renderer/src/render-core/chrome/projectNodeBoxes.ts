@@ -58,7 +58,12 @@ function isReBaselineNode(graph: SceneGraphLike, id: string): boolean {
     // Gradient fills are re-baseline-class visuals. Solid and image fills are not:
     // an image fill flattens to the shared IMAGE_PAINT_PLACEHOLDER grey and
     // stays under strict parity (only gradients re-baseline).
-    if (fills.some((f) => f.visible && f.paint.type !== 'solid' && f.paint.type !== 'image')) {
+    if (
+      fills.some(
+        (f) =>
+          f.visible && f.paint.type !== 'solid' && f.paint.type !== 'image',
+      )
+    ) {
       return true;
     }
   }
@@ -88,7 +93,8 @@ export function projectNodeBoxes(
     const sh = wb.height * scale * dpr;
 
     // Cull boxes fully off-frame — they can't overlap any divergent window.
-    if (sx + sw < 0 || sy + sh < 0 || sx > deviceWidth || sy > deviceHeight) continue;
+    if (sx + sw < 0 || sy + sh < 0 || sx > deviceWidth || sy > deviceHeight)
+      continue;
 
     out.push({
       id: node.id,

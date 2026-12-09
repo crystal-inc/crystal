@@ -1,16 +1,16 @@
-import type { InputAdapterKey } from "../runtime/adapters.ts";
-import type { W3cInputSource } from "./encoding/w3c.ts";
-import type { Point } from "./geometry.ts";
-export type { Point } from "./geometry.ts";
+import type { InputAdapterKey } from '../runtime/adapters.ts';
+import type { W3cInputSource } from './encoding/w3c.ts';
+import type { Point } from './geometry.ts';
+export type { Point } from './geometry.ts';
 
 export type PhysicalGestureName =
-  | "movePointer"
-  | "click"
-  | "doubleClick"
-  | "rightClick"
-  | "longPress"
-  | "drag"
-  | "wheel";
+  | 'movePointer'
+  | 'click'
+  | 'doubleClick'
+  | 'rightClick'
+  | 'longPress'
+  | 'drag'
+  | 'wheel';
 
 export interface ActionFailure {
   readonly name: string;
@@ -19,23 +19,23 @@ export interface ActionFailure {
 
 export interface InputActionTraceEntry {
   readonly id: string;
-  readonly gesture: PhysicalGestureName | "sequence";
+  readonly gesture: PhysicalGestureName | 'sequence';
   readonly transport: InputAdapterKey;
   readonly sources: readonly W3cInputSource[];
   readonly geometry: readonly Point[];
   readonly durationMs: number;
   readonly heldKeys: readonly string[];
-  readonly outcome: "succeeded" | "failed";
+  readonly outcome: 'succeeded' | 'failed';
   readonly nativeDispatchLog?: readonly string[];
   readonly error?: ActionFailure;
   readonly cleanupError?: ActionFailure;
 }
 
 export interface PinchActionTraceEntry {
-  readonly kind: "pinch";
+  readonly kind: 'pinch';
   readonly center: Point;
   readonly scale: number;
-  readonly outcome: "succeeded" | "failed";
+  readonly outcome: 'succeeded' | 'failed';
   readonly error?: ActionFailure;
 }
 
@@ -45,7 +45,7 @@ const entries: ActionTraceEntry[] = [];
 
 /** Store a caller-independent, deeply immutable plain-data snapshot. */
 function deepFreeze<T>(value: T): T {
-  if (value !== null && typeof value === "object") {
+  if (value !== null && typeof value === 'object') {
     for (const child of Object.values(value)) deepFreeze(child);
     Object.freeze(value);
   }
@@ -62,28 +62,28 @@ export function actionFailure(error: unknown): ActionFailure {
 
   if (isError) {
     return Object.freeze({
-      name: safeErrorField(error as Error, "name", "Error"),
-      message: safeErrorField(error as Error, "message", "[unavailable]"),
+      name: safeErrorField(error as Error, 'name', 'Error'),
+      message: safeErrorField(error as Error, 'message', '[unavailable]'),
     });
   }
 
-  let message = "[unavailable]";
+  let message = '[unavailable]';
   try {
     message = String(error);
   } catch {
     // Retain the safe fallback.
   }
-  return Object.freeze({ name: "UnknownError", message });
+  return Object.freeze({ name: 'UnknownError', message });
 }
 
 function safeErrorField(
   error: Error,
-  field: "name" | "message",
+  field: 'name' | 'message',
   fallback: string,
 ): string {
   try {
     const value = error[field];
-    return typeof value === "string" ? value : fallback;
+    return typeof value === 'string' ? value : fallback;
   } catch {
     return fallback;
   }

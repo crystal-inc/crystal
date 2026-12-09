@@ -24,7 +24,10 @@ const op: fc.Arbitrary<Op> = fc.oneof(
     side,
     pick: fc.nat(20),
   }),
-  fc.record({ kind: fc.constantFrom('resolve' as const, 'reopen' as const), side }),
+  fc.record({
+    kind: fc.constantFrom('resolve' as const, 'reopen' as const),
+    side,
+  }),
   fc.record({ kind: fc.constant('sync' as const) }),
 );
 
@@ -45,8 +48,12 @@ it.prop([fc.array(op, { maxLength: 40 })], { numRuns: 60 })(
   'peers converge on one thread and keep every reply that was not deleted',
   async (ops) => {
     run++;
-    const a = await WorkspaceTesting.open({ workspaceId: `comments-inv-a-${run}` });
-    const b = await WorkspaceTesting.open({ workspaceId: `comments-inv-b-${run}` });
+    const a = await WorkspaceTesting.open({
+      workspaceId: `comments-inv-a-${run}`,
+    });
+    const b = await WorkspaceTesting.open({
+      workspaceId: `comments-inv-b-${run}`,
+    });
     opened.push(a, b);
     sync(a, b);
     const docs = [a, b] as const;
@@ -81,9 +88,7 @@ it.prop([fc.array(op, { maxLength: 40 })], { numRuns: 60 })(
         const pick = step.pick;
         const own = doc.comments
           .getThread(threadId)!
-          .messages.filter(
-            (m) => posted.get(m.id) === step.side && !m.deleted,
-          );
+          .messages.filter((m) => posted.get(m.id) === step.side && !m.deleted);
         const target = own[pick % Math.max(own.length, 1)];
         if (!target) continue;
         if (step.kind === 'edit')
@@ -101,8 +106,7 @@ it.prop([fc.array(op, { maxLength: 40 })], { numRuns: 60 })(
     const live = new Set(
       thread.messages.filter((m) => !m.deleted).map((m) => m.id),
     );
-    for (const id of posted.keys())
-      expect(live.has(id)).toBe(!deleted.has(id));
+    for (const id of posted.keys()) expect(live.has(id)).toBe(!deleted.has(id));
     const times = thread.messages.map((m) => m.createdAt);
     expect(times).toEqual([...times].sort((x, y) => x - y));
   },

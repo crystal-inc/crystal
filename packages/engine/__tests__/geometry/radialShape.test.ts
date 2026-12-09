@@ -57,7 +57,10 @@ describe('radialShapePoints — polygon goldens', () => {
 
 describe('radialShapePoints — star goldens', () => {
   it('5-point default star (ratio 0.382): 10 interleaved vertices', () => {
-    const pts = radialShapePoints({ pointCount: 5, innerRatio: DEFAULT_STAR_INNER_RATIO })!;
+    const pts = radialShapePoints({
+      pointCount: 5,
+      innerRatio: DEFAULT_STAR_INNER_RATIO,
+    })!;
     expect(pts.length).toBe(10);
     // outer_0 — top apex.
     expect(pts[0]!.x).toBeCloseTo(0.5, 6);
@@ -124,11 +127,17 @@ describe('buildRadialContour — scaled box space', () => {
     // Each of the 4 sharp corners becomes two tangent anchors ⇒ 8 vertices.
     expect(sub.vertices.length).toBe(8);
     // At least one anchor carries a curve handle.
-    expect(sub.vertices.some((v) => v.handleIn !== null || v.handleOut !== null)).toBe(true);
+    expect(
+      sub.vertices.some((v) => v.handleIn !== null || v.handleOut !== null),
+    ).toBe(true);
   });
 
   it('returns null for an out-of-range point count', () => {
-    expect(buildRadialContour({ pointCount: 2, width: 100, height: 100 })).toBeNull();
-    expect(buildRadialContour({ pointCount: 61, width: 100, height: 100 })).toBeNull();
+    expect(
+      buildRadialContour({ pointCount: 2, width: 100, height: 100 }),
+    ).toBeNull();
+    expect(
+      buildRadialContour({ pointCount: 61, width: 100, height: 100 }),
+    ).toBeNull();
   });
 });

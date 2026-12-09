@@ -1,21 +1,21 @@
-const REDACTED = "[REDACTED]";
+const REDACTED = '[REDACTED]';
 
 function isSensitiveCapabilityKey(key: string): boolean {
-  const normalized = key.toLowerCase().replace(/[^a-z]/g, "");
+  const normalized = key.toLowerCase().replace(/[^a-z]/g, '');
   return (
     [
-      "accesskey",
-      "apikey",
-      "privatekey",
-      "token",
-      "password",
-      "secret",
-      "username",
-      "credential",
-      "authorization",
+      'accesskey',
+      'apikey',
+      'privatekey',
+      'token',
+      'password',
+      'secret',
+      'username',
+      'credential',
+      'authorization',
     ].some((sensitive) => normalized.includes(sensitive)) ||
-    normalized === "key" ||
-    normalized === "user"
+    normalized === 'key' ||
+    normalized === 'user'
   );
 }
 
@@ -27,8 +27,8 @@ export function redactUrlCredentials(value: string): string {
   } catch {
     return value;
   }
-  if (url.username !== "") url.username = REDACTED;
-  if (url.password !== "") url.password = REDACTED;
+  if (url.username !== '') url.username = REDACTED;
+  if (url.password !== '') url.password = REDACTED;
   for (const key of [...url.searchParams.keys()]) {
     if (isSensitiveCapabilityKey(key)) url.searchParams.set(key, REDACTED);
   }
@@ -39,9 +39,9 @@ export function redactCapabilities(
   value: unknown,
   seen = new WeakSet<object>(),
 ): unknown {
-  if (typeof value === "string") return redactUrlCredentials(value);
-  if (value === null || typeof value !== "object") return value;
-  if (seen.has(value)) return "[Circular]";
+  if (typeof value === 'string') return redactUrlCredentials(value);
+  if (value === null || typeof value !== 'object') return value;
+  if (seen.has(value)) return '[Circular]';
   seen.add(value);
 
   if (Array.isArray(value)) {

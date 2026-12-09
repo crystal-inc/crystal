@@ -15,7 +15,7 @@ import {
   type InputTick,
   type PointerButton,
   type ViewportPoint,
-} from "./program.ts";
+} from './program.ts';
 import {
   APPROACH_DURATION_MS,
   DOUBLE_CLICK_PAUSE_MS,
@@ -23,13 +23,13 @@ import {
   WHEEL_SCROLL_DURATION_MS,
   dragDuration,
   dragThroughDurations,
-} from "./motionProfile.ts";
+} from './motionProfile.ts';
 import {
   assertViewportPoint,
   type Point,
   type Rect,
   type RelativePoint,
-} from "./geometry.ts";
+} from './geometry.ts';
 
 export interface ModifierOptions {
   readonly whileHolding?: readonly HeldKey[];
@@ -61,11 +61,11 @@ export interface WheelOptions extends ModifierOptions {
 }
 
 const HELD_KEYS: ReadonlySet<string> = new Set<HeldKey>([
-  "Shift",
-  "Alt",
-  "Meta",
-  "Control",
-  "Space",
+  'Shift',
+  'Alt',
+  'Meta',
+  'Control',
+  'Space',
 ]);
 
 export function normalizeHeldKeys(
@@ -91,7 +91,7 @@ function compileGesture(
   options: ModifierOptions,
 ): InputProgram {
   const modifiers = normalizeHeldKeys(options);
-  if (body.length === 0) throw new Error("Gesture requires an input action");
+  if (body.length === 0) throw new Error('Gesture requires an input action');
   const ticks: InputTick[] = modifiers.map((modifier) =>
     inputTick([keyDown(modifier)]),
   );
@@ -108,7 +108,7 @@ function compileHeldGesture(
   options: ModifierOptions,
 ): InputProgram {
   const modifiers = normalizeHeldKeys(options);
-  if (body.length === 0) throw new Error("Gesture requires an input action");
+  if (body.length === 0) throw new Error('Gesture requires an input action');
   const complete = compileGesture(id, [...body, ...release], options);
 
   // Validate the held prefix as part of a complete canonical gesture, then
@@ -128,7 +128,7 @@ export function movePointerGesture(
   point: ViewportPoint,
   options: ModifierOptions = {},
 ): InputProgram {
-  return compileGesture("move-pointer", [approach(point)], options);
+  return compileGesture('move-pointer', [approach(point)], options);
 }
 
 export function clickGesture(
@@ -136,11 +136,11 @@ export function clickGesture(
   options: ClickOptions = {},
 ): InputProgram {
   return compileGesture(
-    "click",
+    'click',
     [
       approach(point),
-      inputTick([pointerDown("left")]),
-      inputTick([pointerUp("left")]),
+      inputTick([pointerDown('left')]),
+      inputTick([pointerUp('left')]),
     ],
     options,
   );
@@ -151,14 +151,14 @@ export function doubleClickGesture(
   options: ClickOptions = {},
 ): InputProgram {
   return compileGesture(
-    "double-click",
+    'double-click',
     [
       approach(point),
-      inputTick([pointerDown("left")]),
-      inputTick([pointerUp("left")]),
+      inputTick([pointerDown('left')]),
+      inputTick([pointerUp('left')]),
       waitTick(DOUBLE_CLICK_PAUSE_MS),
-      inputTick([pointerDown("left")]),
-      inputTick([pointerUp("left")]),
+      inputTick([pointerDown('left')]),
+      inputTick([pointerUp('left')]),
     ],
     options,
   );
@@ -169,11 +169,11 @@ export function rightClickGesture(
   options: ClickOptions = {},
 ): InputProgram {
   return compileGesture(
-    "right-click",
+    'right-click',
     [
       approach(point),
-      inputTick([pointerDown("right")]),
-      inputTick([pointerUp("right")]),
+      inputTick([pointerDown('right')]),
+      inputTick([pointerUp('right')]),
     ],
     options,
   );
@@ -184,12 +184,12 @@ export function longPressGesture(
   options: ClickOptions = {},
 ): InputProgram {
   return compileGesture(
-    "long-press",
+    'long-press',
     [
       approach(point),
-      inputTick([pointerDown("left")]),
+      inputTick([pointerDown('left')]),
       waitTick(LONG_PRESS_HOLD_MS),
-      inputTick([pointerUp("left")]),
+      inputTick([pointerUp('left')]),
     ],
     options,
   );
@@ -200,9 +200,9 @@ export function dragGesture(
   end: ViewportPoint,
   options: GestureOptions = {},
 ): InputProgram {
-  const button = options.button ?? "left";
+  const button = options.button ?? 'left';
   return compileGesture(
-    "drag",
+    'drag',
     [
       approach(start),
       inputTick([pointerDown(button)]),
@@ -222,9 +222,9 @@ export function beginDragGesture(
   end: ViewportPoint,
   options: GestureOptions = {},
 ): InputProgram {
-  const button = options.button ?? "left";
+  const button = options.button ?? 'left';
   return compileHeldGesture(
-    "held-drag",
+    'held-drag',
     [
       approach(start),
       inputTick([pointerDown(button)]),
@@ -241,7 +241,7 @@ export function beginDragByGesture(
   options: GestureOptions = {},
 ): InputProgram {
   if (!Number.isFinite(delta.x) || !Number.isFinite(delta.y)) {
-    throw new Error("Pointer drag requires a finite delta");
+    throw new Error('Pointer drag requires a finite delta');
   }
   const end = viewportPoint(
     Math.round(start.x + delta.x),
@@ -257,7 +257,7 @@ export function dragByGesture(
   options: GestureOptions = {},
 ): InputProgram {
   if (!Number.isFinite(delta.x) || !Number.isFinite(delta.y)) {
-    throw new Error("Pointer drag requires a finite delta");
+    throw new Error('Pointer drag requires a finite delta');
   }
   const end = viewportPoint(
     Math.round(start.x + delta.x),
@@ -272,16 +272,16 @@ export function dragThroughGesture(
   options: GestureOptions = {},
 ): InputProgram {
   if (points.length < 2) {
-    throw new Error("Drag through requires at least two points");
+    throw new Error('Drag through requires at least two points');
   }
   const [start, ...destinations] = points;
   const durations = dragThroughDurations(points);
-  const button = options.button ?? "left";
+  const button = options.button ?? 'left';
   const moves = destinations.map((point, index) =>
     inputTick([pointerMove(point)], durations[index] as number),
   );
   return compileGesture(
-    "drag-through",
+    'drag-through',
     [
       approach(start as ViewportPoint),
       inputTick([pointerDown(button)]),
@@ -297,15 +297,15 @@ export function dragAndCancelGesture(
   end: ViewportPoint,
   options: GestureOptions = {},
 ): InputProgram {
-  const button = options.button ?? "left";
+  const button = options.button ?? 'left';
   return compileGesture(
-    "drag-and-cancel",
+    'drag-and-cancel',
     [
       approach(start),
       inputTick([pointerDown(button)]),
       inputTick([pointerMove(end)], dragDuration(start, end)),
-      inputTick([keyDown("Escape")]),
-      inputTick([keyUp("Escape")]),
+      inputTick([keyDown('Escape')]),
+      inputTick([keyUp('Escape')]),
       inputTick([pointerUp(button)]),
     ],
     options,
@@ -317,7 +317,7 @@ export function wheelGesture(
   options: WheelOptions,
 ): InputProgram {
   return compileGesture(
-    "wheel",
+    'wheel',
     [
       inputTick(
         [wheelScroll(point, options.deltaX ?? 0, options.deltaY ?? 0)],

@@ -393,7 +393,9 @@ describe('readCanonicalUpdates', () => {
       expect(rows).toHaveLength(2);
       expect(digest).toHaveBeenCalledTimes(2);
       expect(
-        vi.mocked(sha256).mock.calls.filter(([value]) => value instanceof Uint8Array),
+        vi
+          .mocked(sha256)
+          .mock.calls.filter(([value]) => value instanceof Uint8Array),
       ).toEqual([]);
     } finally {
       digest.mockRestore();
@@ -449,12 +451,18 @@ describe('readCanonicalUpdates', () => {
       );
     await expect(
       collect({
-        fetch: fetcher({ error: 'DOCUMENT_UPDATE_INTEGRITY' }, 500) as unknown as typeof fetch,
+        fetch: fetcher(
+          { error: 'DOCUMENT_UPDATE_INTEGRITY' },
+          500,
+        ) as unknown as typeof fetch,
         targetSeq: 6,
       }),
     ).rejects.toBeInstanceOf(CanonicalUpdateIntegrityError);
     const busy = await collect({
-      fetch: fetcher({ error: 'DOCUMENT_REPLAY_BUSY' }, 503) as unknown as typeof fetch,
+      fetch: fetcher(
+        { error: 'DOCUMENT_REPLAY_BUSY' },
+        503,
+      ) as unknown as typeof fetch,
       targetSeq: 6,
     }).catch((cause: unknown) => cause);
     expect(busy).toBeInstanceOf(CanonicalUpdateHttpError);

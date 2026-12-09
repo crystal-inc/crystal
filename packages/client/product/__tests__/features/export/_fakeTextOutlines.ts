@@ -16,7 +16,9 @@ export interface FakeTextLayout {
   readonly wordsPerLine: (boxWidth: number) => number;
 }
 
-export function fakeTextOutlineSource(layout: FakeTextLayout): TextLayoutSource {
+export function fakeTextOutlineSource(
+  layout: FakeTextLayout,
+): TextLayoutSource {
   return {
     getLayoutSnapshot: () => null,
     getTextOutlinesForOccurrence: ({ node }) => {

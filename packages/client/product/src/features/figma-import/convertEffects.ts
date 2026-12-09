@@ -11,12 +11,17 @@ const effectTypeMap: Record<string, EffectType> = {
   BACKGROUND_BLUR: 'backgroundBlur',
 };
 
-function convertColor(color: { r: number; g: number; b: number; a: number } | undefined): RGBA | undefined {
+function convertColor(
+  color: { r: number; g: number; b: number; a: number } | undefined,
+): RGBA | undefined {
   if (!color) return undefined;
   return { r: color.r, g: color.g, b: color.b, a: color.a };
 }
 
-export function convertEffects(effects: FigmaEffect[] | undefined, push?: PushWarning): BuiltinEffect[] {
+export function convertEffects(
+  effects: FigmaEffect[] | undefined,
+  push?: PushWarning,
+): BuiltinEffect[] {
   if (!effects) return [];
 
   const result: BuiltinEffect[] = [];
@@ -25,7 +30,10 @@ export function convertEffects(effects: FigmaEffect[] | undefined, push?: PushWa
     if (!type) {
       // Effect type outside the engine's 4 (drop/inner shadow, layer/background
       // blur) — e.g. a noise/texture effect, or a future type. Surface the drop.
-      push?.('Effect', `"${e.type ?? 'Unknown'}" effect isn't supported and was dropped`);
+      push?.(
+        'Effect',
+        `"${e.type ?? 'Unknown'}" effect isn't supported and was dropped`,
+      );
       continue;
     }
 

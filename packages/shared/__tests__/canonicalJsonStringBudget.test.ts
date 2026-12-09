@@ -20,9 +20,9 @@ describe('canonical JSON string budget', () => {
     expect(() =>
       canonicalJsonStringify({ name: 'x'.repeat(DEFAULT_MAX + 1) }),
     ).toThrow(/is too long/);
-    expect(
-      hashCanonicalJsonValue({ name: 'x'.repeat(DEFAULT_MAX) }),
-    ).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(hashCanonicalJsonValue({ name: 'x'.repeat(DEFAULT_MAX) })).toMatch(
+      /^sha256:[0-9a-f]{64}$/,
+    );
   });
 
   it('hashes a string the stated budget admits and refuses one past it', () => {

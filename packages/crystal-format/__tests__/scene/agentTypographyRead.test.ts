@@ -19,7 +19,11 @@ afterEach(async () => {
   await workspace?.destroy();
 });
 
-async function create(themed = false, content = 'Hello', backend?: 'yjs' | 'compact') {
+async function create(
+  themed = false,
+  content = 'Hello',
+  backend?: 'yjs' | 'compact',
+) {
   workspace = await WorkspaceTesting.open({
     workspaceId: `agent-typography-${sequence++}`,
     ...(backend ? { backend } : {}),
@@ -289,29 +293,40 @@ it('preserves range colour references and italic text alongside the shared typog
   );
 });
 
-it.each(['yjs', 'compact'] as const)('writes a short read back without changing a precise bound range paint on %s', async (backend) => {
-  await create(false, 'Hello <span fill="{forge.color.accent}">world</span>', backend);
-  const liveText = () => textFragmentToPmJson(workspace.getPage('p')!.sceneGraph.getNode('copy')!.components.text!.doc);
-  const liveBefore = liveText();
-  const before = fromWorkspace(workspace);
-  const text = readWindow(before, {
-    pageId: 'p',
-    focusIds: ['copy'],
-    maxChars: 2000,
-  }).text;
-  expect(text).toContain('typography="{forge.type.body}"');
-  const parsed = parse(text, { mode: 'strict', sourceDocuments: [before] });
-  expect(parsed.diagnostics).toEqual([]);
-  expect(diff(before, parsed.doc)).toEqual([]);
-  expect(
-    (
-      await applyPatch(workspace, diff(before, parsed.doc), {
-        label: 'Read precise paint back',
-      })
-    ).rejected,
-  ).toEqual([]);
-  expect(liveText()).toEqual(liveBefore);
-  expect(fromWorkspace(workspace).nodes.get('copy')).toEqual(
-    before.nodes.get('copy'),
-  );
-});
+it.each(['yjs', 'compact'] as const)(
+  'writes a short read back without changing a precise bound range paint on %s',
+  async (backend) => {
+    await create(
+      false,
+      'Hello <span fill="{forge.color.accent}">world</span>',
+      backend,
+    );
+    const liveText = () =>
+      textFragmentToPmJson(
+        workspace.getPage('p')!.sceneGraph.getNode('copy')!.components.text!
+          .doc,
+      );
+    const liveBefore = liveText();
+    const before = fromWorkspace(workspace);
+    const text = readWindow(before, {
+      pageId: 'p',
+      focusIds: ['copy'],
+      maxChars: 2000,
+    }).text;
+    expect(text).toContain('typography="{forge.type.body}"');
+    const parsed = parse(text, { mode: 'strict', sourceDocuments: [before] });
+    expect(parsed.diagnostics).toEqual([]);
+    expect(diff(before, parsed.doc)).toEqual([]);
+    expect(
+      (
+        await applyPatch(workspace, diff(before, parsed.doc), {
+          label: 'Read precise paint back',
+        })
+      ).rejected,
+    ).toEqual([]);
+    expect(liveText()).toEqual(liveBefore);
+    expect(fromWorkspace(workspace).nodes.get('copy')).toEqual(
+      before.nodes.get('copy'),
+    );
+  },
+);

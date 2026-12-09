@@ -1,16 +1,16 @@
-import { browser } from "@wdio/globals";
+import { browser } from '@wdio/globals';
 
 import {
   NATIVE_PAGE_RUNTIME_SCRIPT,
   parseNativePageRuntimeResult,
   type NativePageRuntimeOperation,
   type NativePageRuntimeResult,
-} from "../../../services/nativeRuntime/pageRuntime.ts";
-import { requireNativeRuntimeCommand } from "../../../services/nativeRuntime/runtimeCommands.ts";
-import type { NativeSessionStorageFaultRequest } from "../../../services/nativeRuntime/runtimeProtocol.ts";
-import { sessionAdapterKey } from "../runtime/adapters.ts";
-import type { AutomationProfile } from "../runtime/automationProfile.ts";
-import type { E2ETarget } from "../runtime/target.ts";
+} from '../../../services/nativeRuntime/pageRuntime.ts';
+import { requireNativeRuntimeCommand } from '../../../services/nativeRuntime/runtimeCommands.ts';
+import type { NativeSessionStorageFaultRequest } from '../../../services/nativeRuntime/runtimeProtocol.ts';
+import { sessionAdapterKey } from '../runtime/adapters.ts';
+import type { AutomationProfile } from '../runtime/automationProfile.ts';
+import type { E2ETarget } from '../runtime/target.ts';
 
 export interface SessionStorageHarness {
   get(key: string): Promise<string | null>;
@@ -24,7 +24,7 @@ export interface SessionStorageHarness {
 
 function requireKey(key: string): string {
   if (key.trim().length === 0) {
-    throw new Error("Session storage key must be a non-whitespace string");
+    throw new Error('Session storage key must be a non-whitespace string');
   }
   return key;
 }
@@ -44,24 +44,24 @@ export function createSessionStorage(
   automationProfile: Readonly<AutomationProfile>,
 ): SessionStorageHarness {
   const usesWebExecution =
-    sessionAdapterKey(target, automationProfile) === "web-navigation";
+    sessionAdapterKey(target, automationProfile) === 'web-navigation';
 
   return {
     async get(rawKey: string): Promise<string | null> {
       const key = requireKey(rawKey);
       if (usesWebExecution) {
         const result = await executeWebPageOperation(
-          "get-session-storage-item",
+          'get-session-storage-item',
           { key },
         );
-        if (result.kind !== "session-storage-value" || result.key !== key) {
+        if (result.kind !== 'session-storage-value' || result.key !== key) {
           throw new Error(
             `Session storage read lost key correlation for ${JSON.stringify(key)}`,
           );
         }
         return result.value;
       }
-      requireNativeRuntimeCommand(browser, "crystalGetSessionStorageItem");
+      requireNativeRuntimeCommand(browser, 'crystalGetSessionStorageItem');
       const result = await browser.crystalGetSessionStorageItem(key);
       if (result.key !== key) {
         throw new Error(
@@ -75,15 +75,15 @@ export function createSessionStorage(
       const key = requireKey(rawKey);
       if (usesWebExecution) {
         const result = await executeWebPageOperation(
-          "set-session-storage-item",
+          'set-session-storage-item',
           { key, value },
         );
-        if (result.kind !== "session-storage-mutated") {
-          throw new Error("Session storage write lost its mutation result");
+        if (result.kind !== 'session-storage-mutated') {
+          throw new Error('Session storage write lost its mutation result');
         }
         return;
       }
-      requireNativeRuntimeCommand(browser, "crystalSetSessionStorageItem");
+      requireNativeRuntimeCommand(browser, 'crystalSetSessionStorageItem');
       await browser.crystalSetSessionStorageItem(key, value);
     },
 
@@ -91,15 +91,15 @@ export function createSessionStorage(
       const key = requireKey(rawKey);
       if (usesWebExecution) {
         const result = await executeWebPageOperation(
-          "remove-session-storage-item",
+          'remove-session-storage-item',
           { key },
         );
-        if (result.kind !== "session-storage-mutated") {
-          throw new Error("Session storage remove lost its mutation result");
+        if (result.kind !== 'session-storage-mutated') {
+          throw new Error('Session storage remove lost its mutation result');
         }
         return;
       }
-      requireNativeRuntimeCommand(browser, "crystalRemoveSessionStorageItem");
+      requireNativeRuntimeCommand(browser, 'crystalRemoveSessionStorageItem');
       await browser.crystalRemoveSessionStorageItem(key);
     },
 
@@ -109,47 +109,47 @@ export function createSessionStorage(
     ): Promise<Result> {
       if (usesWebExecution) {
         const enabled = await executeWebPageOperation(
-          "enable-session-storage-faults",
+          'enable-session-storage-faults',
           faults,
         );
         if (
-          enabled.kind !== "session-storage-faults" ||
+          enabled.kind !== 'session-storage-faults' ||
           enabled.read !== faults.read ||
           enabled.write !== faults.write
         ) {
-          throw new Error("Session storage faults were not enabled exactly");
+          throw new Error('Session storage faults were not enabled exactly');
         }
         try {
           return await action();
         } finally {
           const restored = await executeWebPageOperation(
-            "restore-session-storage-faults",
+            'restore-session-storage-faults',
           );
           if (
-            restored.kind !== "session-storage-faults" ||
+            restored.kind !== 'session-storage-faults' ||
             restored.read ||
             restored.write
           ) {
-            throw new Error("Session storage faults were not restored");
+            throw new Error('Session storage faults were not restored');
           }
         }
       }
 
-      requireNativeRuntimeCommand(browser, "crystalEnableSessionStorageFaults");
+      requireNativeRuntimeCommand(browser, 'crystalEnableSessionStorageFaults');
       const enabled = await browser.crystalEnableSessionStorageFaults(faults);
       if (enabled.read !== faults.read || enabled.write !== faults.write) {
-        throw new Error("Session storage faults were not enabled exactly");
+        throw new Error('Session storage faults were not enabled exactly');
       }
       try {
         return await action();
       } finally {
         requireNativeRuntimeCommand(
           browser,
-          "crystalRestoreSessionStorageFaults",
+          'crystalRestoreSessionStorageFaults',
         );
         const restored = await browser.crystalRestoreSessionStorageFaults();
         if (restored.read || restored.write) {
-          throw new Error("Session storage faults were not restored");
+          throw new Error('Session storage faults were not restored');
         }
       }
     },

@@ -20,7 +20,14 @@ export interface ColorStop {
  * engine's non-render consumers read. Absent = axis-aligned (identity),
  * preserving every current gradient exactly.
  */
-export type GradientTransform = [number, number, number, number, number, number];
+export type GradientTransform = [
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+];
 
 export interface SolidPaint {
   type: 'solid';

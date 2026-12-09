@@ -57,7 +57,9 @@ afterEach(() => {
 
 describe('Layout section — min/max on an auto layout frame', () => {
   it('exposes one size-limit control as a plain frame becomes an auto-layout child and owner', async () => {
-    const { user, graph, readBounds } = await renderFrame({ autoLayout: false });
+    const { user, graph, readBounds } = await renderFrame({
+      autoLayout: false,
+    });
     expect(limitsToggle()).toBeNull();
 
     act(() => {
@@ -74,7 +76,9 @@ describe('Layout section — min/max on an auto layout frame', () => {
       screen.queryByRole('button', { name: 'Auto layout settings' }),
     ).toBeNull();
 
-    act(() => graph.updateComponent('a', 'children', { flexLayout: baseLayout }));
+    act(() =>
+      graph.updateComponent('a', 'children', { flexLayout: baseLayout }),
+    );
     expect(graph.getNode('a')?.components.children?.flexLayout).toEqual(
       baseLayout,
     );

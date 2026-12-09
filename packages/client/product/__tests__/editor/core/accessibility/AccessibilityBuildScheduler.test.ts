@@ -48,7 +48,6 @@ function chunkQueue() {
 }
 
 describe('AccessibilityBuildScheduler', () => {
-
   it('materializes every node parent-first in graph order and signals completion once', () => {
     const materialized: string[] = [];
     const queue = chunkQueue();

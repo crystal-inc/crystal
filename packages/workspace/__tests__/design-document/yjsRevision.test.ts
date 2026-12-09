@@ -133,7 +133,13 @@ it('re-encodes interior deletions correctly across window boundaries', () => {
     expect(revision.read()).toBe(canonical());
     // Either side of a window boundary, a range spanning several windows,
     // and one coalescing existing ranges.
-    for (const [from, to] of [[4094, 4095], [4097, 4098], [5000, 13_000], [16_385, 16_386], [1, 3]] as const) {
+    for (const [from, to] of [
+      [4094, 4095],
+      [4097, 4098],
+      [5000, 13_000],
+      [16_385, 16_386],
+      [1, 3],
+    ] as const) {
       remove(from, to);
       expect(revision.read()).toBe(canonical());
     }

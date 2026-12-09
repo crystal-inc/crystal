@@ -19,7 +19,9 @@ const SCRIPTS_DIR = resolve(import.meta.dirname, '../scripts');
 const GATES_PATH = resolve(import.meta.dirname, '../gates.json');
 
 function readScript(id: string): Script {
-  return JSON.parse(readFileSync(resolve(SCRIPTS_DIR, `${id}.json`), 'utf8')) as Script;
+  return JSON.parse(
+    readFileSync(resolve(SCRIPTS_DIR, `${id}.json`), 'utf8'),
+  ) as Script;
 }
 
 function point(scene: string, value: number): ScalingPoint {
@@ -74,7 +76,10 @@ describe('evaluateScalingSeries — the mechanism can PASS and can FAIL', () => 
   };
 
   it('passes when the measured value genuinely does not grow', () => {
-    const verdict = evaluateScalingSeries(flatGate, [point('mixed-1506', 12), point('mixed-4506', 12)]);
+    const verdict = evaluateScalingSeries(flatGate, [
+      point('mixed-1506', 12),
+      point('mixed-4506', 12),
+    ]);
     expect(verdict.pass).toBe(true);
     expect(verdict.checks).toHaveLength(1);
     expect(verdict.checks[0]!.valueRatio).toBeCloseTo(1, 5);
@@ -84,21 +89,31 @@ describe('evaluateScalingSeries — the mechanism can PASS and can FAIL', () => 
   it('FAILS when a value declared O(1) actually grows with scene size — proving the gate can catch a regression', () => {
     // Synthetic magnitude only, not a claim about product behaviour — a value that roughly
     // triples (sizeRatio ≈ 2.992) is nowhere near the O(1) band [1/1.3, 1.3] ≈ [0.77, 1.3].
-    const verdict = evaluateScalingSeries(flatGate, [point('mixed-1506', 2010), point('mixed-4506', 6010)]);
+    const verdict = evaluateScalingSeries(flatGate, [
+      point('mixed-1506', 2010),
+      point('mixed-4506', 6010),
+    ]);
     expect(verdict.pass).toBe(false);
     expect(verdict.checks[0]!.pass).toBe(false);
     expect(verdict.checks[0]!.valueRatio).toBeGreaterThan(flatGate.tolerance);
   });
 
   it('sits exactly on the upper edge of the band and passes (boundary is inclusive)', () => {
-    const sizeRatio = SCENE_MANIFEST['mixed-4506']!.nodeCount / SCENE_MANIFEST['mixed-1506']!.nodeCount;
+    const sizeRatio =
+      SCENE_MANIFEST['mixed-4506']!.nodeCount /
+      SCENE_MANIFEST['mixed-1506']!.nodeCount;
     const band = allowedBand('O(1)', sizeRatio, 1.3);
-    const verdict = evaluateScalingSeries(flatGate, [point('mixed-1506', 100), point('mixed-4506', 100 * band.max)]);
+    const verdict = evaluateScalingSeries(flatGate, [
+      point('mixed-1506', 100),
+      point('mixed-4506', 100 * band.max),
+    ]);
     expect(verdict.checks[0]!.pass).toBe(true);
   });
 
   it('one unit past the upper edge of the band fails', () => {
-    const sizeRatio = SCENE_MANIFEST['mixed-4506']!.nodeCount / SCENE_MANIFEST['mixed-1506']!.nodeCount;
+    const sizeRatio =
+      SCENE_MANIFEST['mixed-4506']!.nodeCount /
+      SCENE_MANIFEST['mixed-1506']!.nodeCount;
     const band = allowedBand('O(1)', sizeRatio, 1.3);
     const verdict = evaluateScalingSeries(flatGate, [
       point('mixed-1506', 100),
@@ -109,13 +124,23 @@ describe('evaluateScalingSeries — the mechanism can PASS and can FAIL', () => 
 
   it('a linear metric declared O(n) passes when it genuinely tracks node count', () => {
     // Same synthetic numbers as above, reused for the same reason.
-    const linearGate: ScalingGate = { ...flatGate, metric: 'resolveSceneTarget', expected: 'O(n)' };
-    const verdict = evaluateScalingSeries(linearGate, [point('mixed-1506', 2010), point('mixed-4506', 6010)]);
+    const linearGate: ScalingGate = {
+      ...flatGate,
+      metric: 'resolveSceneTarget',
+      expected: 'O(n)',
+    };
+    const verdict = evaluateScalingSeries(linearGate, [
+      point('mixed-1506', 2010),
+      point('mixed-4506', 6010),
+    ]);
     expect(verdict.pass).toBe(true); // 6010/2010 ≈ 2.99 ≈ the sizeRatio itself
   });
 
   it('checks EVERY adjacent pair across three scenes — a regression on only the second hop still fails the gate', () => {
-    const threeSceneGate: ScalingGate = { ...flatGate, scenes: ['mixed-1506', 'mixed-4506', 'mixed-15006'] };
+    const threeSceneGate: ScalingGate = {
+      ...flatGate,
+      scenes: ['mixed-1506', 'mixed-4506', 'mixed-15006'],
+    };
     const verdict = evaluateScalingSeries(threeSceneGate, [
       point('mixed-1506', 10),
       point('mixed-4506', 10), // flat: 1506 -> 4506 passes
@@ -128,13 +153,19 @@ describe('evaluateScalingSeries — the mechanism can PASS and can FAIL', () => 
   });
 
   it('a zero-to-zero baseline is flat and passes trivially', () => {
-    const verdict = evaluateScalingSeries(flatGate, [point('mixed-1506', 0), point('mixed-4506', 0)]);
+    const verdict = evaluateScalingSeries(flatGate, [
+      point('mixed-1506', 0),
+      point('mixed-4506', 0),
+    ]);
     expect(verdict.checks[0]!.valueRatio).toBe(1);
     expect(verdict.pass).toBe(true);
   });
 
   it('a zero baseline growing to anything nonzero is infinite relative growth and fails any finite class', () => {
-    const verdict = evaluateScalingSeries(flatGate, [point('mixed-1506', 0), point('mixed-4506', 1)]);
+    const verdict = evaluateScalingSeries(flatGate, [
+      point('mixed-1506', 0),
+      point('mixed-4506', 1),
+    ]);
     expect(verdict.checks[0]!.valueRatio).toBe(Number.POSITIVE_INFINITY);
     expect(verdict.pass).toBe(false);
   });
@@ -150,54 +181,73 @@ describe('a gate declaration fails loudly rather than silently skipping', () => 
   };
 
   it('throws for a metric outside the closed PerfMetric set', () => {
-    expect(() => evaluateScalingSeries({ ...base, metric: 'notAMetric' }, [])).toThrow(/not a known PerfMetric/);
+    expect(() =>
+      evaluateScalingSeries({ ...base, metric: 'notAMetric' }, []),
+    ).toThrow(/not a known PerfMetric/);
   });
 
-  for (const unavailable of ['geometryPatches', 'geometryPasses', 'dirtyNodes', 'dirtyTouches']) {
+  for (const unavailable of [
+    'geometryPatches',
+    'geometryPasses',
+    'dirtyNodes',
+    'dirtyTouches',
+  ]) {
     it(`throws when declared on the structurally-unavailable metric "${unavailable}"`, () => {
-      expect(() => evaluateScalingSeries({ ...base, metric: unavailable }, [])).toThrow(
-        /structurally unavailable/,
-      );
+      expect(() =>
+        evaluateScalingSeries({ ...base, metric: unavailable }, []),
+      ).toThrow(/structurally unavailable/);
     });
   }
 
   it('throws for an unknown complexity class', () => {
-    expect(() => evaluateScalingSeries({ ...base, expected: 'O(n!)' as never }, [])).toThrow(
-      /not a known ComplexityClass/,
-    );
+    expect(() =>
+      evaluateScalingSeries({ ...base, expected: 'O(n!)' as never }, []),
+    ).toThrow(/not a known ComplexityClass/);
   });
 
   it('throws for a tolerance that is not > 1', () => {
-    expect(() => evaluateScalingSeries({ ...base, tolerance: 1 }, [])).toThrow(/tolerance must be/);
-    expect(() => evaluateScalingSeries({ ...base, tolerance: 0.5 }, [])).toThrow(/tolerance must be/);
+    expect(() => evaluateScalingSeries({ ...base, tolerance: 1 }, [])).toThrow(
+      /tolerance must be/,
+    );
+    expect(() =>
+      evaluateScalingSeries({ ...base, tolerance: 0.5 }, []),
+    ).toThrow(/tolerance must be/);
   });
 
   it('throws for fewer than two scenes', () => {
-    expect(() => evaluateScalingSeries({ ...base, scenes: ['mixed-1506'] }, [])).toThrow(
-      /at least two scenes/,
-    );
+    expect(() =>
+      evaluateScalingSeries({ ...base, scenes: ['mixed-1506'] }, []),
+    ).toThrow(/at least two scenes/);
   });
 
   it('throws for an unknown scene id', () => {
-    expect(() => evaluateScalingSeries({ ...base, scenes: ['mixed-1506', 'mixed-999-nonexistent'] }, [])).toThrow(
-      /unknown scene/,
-    );
+    expect(() =>
+      evaluateScalingSeries(
+        { ...base, scenes: ['mixed-1506', 'mixed-999-nonexistent'] },
+        [],
+      ),
+    ).toThrow(/unknown scene/);
   });
 
   it('throws when the point series does not match the declared scenes', () => {
-    expect(() => evaluateScalingSeries(base, [point('mixed-1506', 1)])).toThrow(/expected 2 points/);
+    expect(() => evaluateScalingSeries(base, [point('mixed-1506', 1)])).toThrow(
+      /expected 2 points/,
+    );
   });
 
   it('throws when a point is out of order relative to gate.scenes', () => {
     expect(() =>
-      evaluateScalingSeries(base, [point('mixed-4506', 1), point('mixed-1506', 1)]),
+      evaluateScalingSeries(base, [
+        point('mixed-4506', 1),
+        point('mixed-1506', 1),
+      ]),
     ).toThrow(/point 0 is scene/);
   });
 
   it('runScalingGate throws for a script id with no committed file', async () => {
-    await expect(runScalingGate({ ...base, script: 'does-not-exist-as-a-script' })).rejects.toThrow(
-      /no script "does-not-exist-as-a-script\.json"/,
-    );
+    await expect(
+      runScalingGate({ ...base, script: 'does-not-exist-as-a-script' }),
+    ).rejects.toThrow(/no script "does-not-exist-as-a-script\.json"/);
   });
 });
 
@@ -229,10 +279,17 @@ describe('gates.json', () => {
       writeFileSync(
         path,
         JSON.stringify([
-          { metric: 'effectiveSceneGraph', script: 'marquee', scenes: ['mixed-1506', 'mixed-4506'], expected: 'O(1)' /* tolerance missing */ },
+          {
+            metric: 'effectiveSceneGraph',
+            script: 'marquee',
+            scenes: ['mixed-1506', 'mixed-4506'],
+            expected: 'O(1)' /* tolerance missing */,
+          },
         ]),
       );
-      expect(() => loadScalingGates(path)).toThrow(/"tolerance" must be a number/);
+      expect(() => loadScalingGates(path)).toThrow(
+        /"tolerance" must be a number/,
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -247,65 +304,78 @@ describe('real scenario execution', () => {
    * see the package README's "marquee/resolveSceneTarget confound" for why asserting
    * `resolveSceneTarget` is O(1) here would be invalid at these two scene sizes.
    */
-  it(
-    'marquee: effectiveSceneGraph is genuinely flat (the committed gate passes)',
-    async () => {
-      const script = readScript('marquee');
-      const effectivePoints: ScalingPoint[] = [];
-      for (const scene of ['mixed-1506', 'mixed-4506']) {
-        const results = await runScenario({ scene, script });
-        effectivePoints.push(point(scene, sumMetricAcrossPhases(results, 'effectiveSceneGraph')));
-      }
+  it('marquee: effectiveSceneGraph is genuinely flat (the committed gate passes)', async () => {
+    const script = readScript('marquee');
+    const effectivePoints: ScalingPoint[] = [];
+    for (const scene of ['mixed-1506', 'mixed-4506']) {
+      const results = await runScenario({ scene, script });
+      effectivePoints.push(
+        point(scene, sumMetricAcrossPhases(results, 'effectiveSceneGraph')),
+      );
+    }
 
-      const committedGate = loadScalingGates(GATES_PATH).find(
-        (g) => g.metric === 'effectiveSceneGraph' && g.script === 'marquee',
+    const committedGate = loadScalingGates(GATES_PATH).find(
+      (g) => g.metric === 'effectiveSceneGraph' && g.script === 'marquee',
+    );
+    if (!committedGate)
+      throw new Error(
+        'expected an effectiveSceneGraph/marquee gate in gates.json',
       );
-      if (!committedGate) throw new Error('expected an effectiveSceneGraph/marquee gate in gates.json');
-      const verdict = evaluateScalingSeries(committedGate, effectivePoints);
-      console.log(
-        `[scaling] effectiveSceneGraph/marquee: ${effectivePoints.map((p) => `${p.scene}=${p.value}`).join(', ')}, ratio=${verdict.checks[0]!.valueRatio.toFixed(3)}, pass=${verdict.pass}`,
-      );
-      expect(verdict.pass).toBe(true);
-    },
-    // marquee does more work per run than hover/pan (below), despite running the identical
-    // pair of scenes; needs its own larger override on top of the package-wide default.
-    60_000,
-  );
+    const verdict = evaluateScalingSeries(committedGate, effectivePoints);
+    console.log(
+      `[scaling] effectiveSceneGraph/marquee: ${effectivePoints.map((p) => `${p.scene}=${p.value}`).join(', ')}, ratio=${verdict.checks[0]!.valueRatio.toFixed(3)}, pass=${verdict.pass}`,
+    );
+    expect(verdict.pass).toBe(true);
+  }, 60_000); // pair of scenes; needs its own larger override on top of the package-wide default. // marquee does more work per run than hover/pan (below), despite running the identical
 
-  it(
-    'resize: resolveSceneTarget stays flat across scene sizes — the committed gate passes on real data',
-    async () => {
-      const script = readScript('resize');
-      const points: ScalingPoint[] = [];
-      for (const scene of ['mixed-1506', 'mixed-4506']) {
-        const results = await runScenario({ scene, script });
-        points.push(point(scene, sumMetricAcrossPhases(results, 'resolveSceneTarget')));
-      }
+  it('resize: resolveSceneTarget stays flat across scene sizes — the committed gate passes on real data', async () => {
+    const script = readScript('resize');
+    const points: ScalingPoint[] = [];
+    for (const scene of ['mixed-1506', 'mixed-4506']) {
+      const results = await runScenario({ scene, script });
+      points.push(
+        point(scene, sumMetricAcrossPhases(results, 'resolveSceneTarget')),
+      );
+    }
 
-      const gate = loadScalingGates(GATES_PATH).find(
-        (g) => g.metric === 'resolveSceneTarget' && g.script === 'resize',
+    const gate = loadScalingGates(GATES_PATH).find(
+      (g) => g.metric === 'resolveSceneTarget' && g.script === 'resize',
+    );
+    if (!gate)
+      throw new Error(
+        'expected a resolveSceneTarget/resize gate in gates.json',
       );
-      if (!gate) throw new Error('expected a resolveSceneTarget/resize gate in gates.json');
-      const verdict = evaluateScalingSeries(gate, points);
-      console.log(
-        `[scaling] resolveSceneTarget/resize: ${points.map((p) => `${p.scene}=${p.value}`).join(', ')}, ratio=${verdict.checks[0]!.valueRatio.toFixed(3)}, pass=${verdict.pass}`,
-      );
-      expect(verdict.pass).toBe(true);
-    },
-  );
+    const verdict = evaluateScalingSeries(gate, points);
+    console.log(
+      `[scaling] resolveSceneTarget/resize: ${points.map((p) => `${p.scene}=${p.value}`).join(', ')}, ratio=${verdict.checks[0]!.valueRatio.toFixed(3)}, pass=${verdict.pass}`,
+    );
+    expect(verdict.pass).toBe(true);
+  });
 
   it('variant-edit publishes changes and signals frames independently of scene size', async () => {
     const script = readScript('variant-edit');
-    const gates = loadScalingGates(GATES_PATH).filter((gate) => gate.script === script.id);
+    const gates = loadScalingGates(GATES_PATH).filter(
+      (gate) => gate.script === script.id,
+    );
     const metrics = ['deltaRecords', 'framesSignalled'] as const;
     expect(gates.map((gate) => gate.metric).sort()).toEqual([...metrics]);
-    const points = { deltaRecords: [] as ScalingPoint[], framesSignalled: [] as ScalingPoint[] };
+    const points = {
+      deltaRecords: [] as ScalingPoint[],
+      framesSignalled: [] as ScalingPoint[],
+    };
     for (const scene of gates[0]!.scenes) {
       const results = await runScenario({ scene, script });
       for (const metric of metrics) {
         for (const phase of ['cold', 'warm'])
-          expect(sumMetricAcrossPhases(results.filter((r) => r.phase === phase), metric)).toBeGreaterThan(0);
-        points[metric].push(point(scene, sumMetricAcrossPhases(results, metric)));
+          expect(
+            sumMetricAcrossPhases(
+              results.filter((r) => r.phase === phase),
+              metric,
+            ),
+          ).toBeGreaterThan(0);
+        points[metric].push(
+          point(scene, sumMetricAcrossPhases(results, metric)),
+        );
       }
     }
     for (const metric of metrics) {
@@ -316,16 +386,21 @@ describe('real scenario execution', () => {
 
   it('flex-edit sends only the islands around an edit in a page of Fill sections', async () => {
     const gate = loadScalingGates(GATES_PATH).find(
-      (candidate) => candidate.script === 'flex-edit' && candidate.metric === 'deltaRecords',
+      (candidate) =>
+        candidate.script === 'flex-edit' && candidate.metric === 'deltaRecords',
     );
-    if (!gate) throw new Error('expected a deltaRecords/flex-edit gate in gates.json');
+    if (!gate)
+      throw new Error('expected a deltaRecords/flex-edit gate in gates.json');
     const script = readScript('flex-edit');
     const points: ScalingPoint[] = [];
     for (const scene of gate.scenes) {
       const results = await runScenario({ scene, script });
       for (const phase of ['cold', 'warm'])
         expect(
-          sumMetricAcrossPhases(results.filter((r) => r.phase === phase), 'deltaRecords'),
+          sumMetricAcrossPhases(
+            results.filter((r) => r.phase === phase),
+            'deltaRecords',
+          ),
         ).toBeGreaterThan(0);
       points.push(point(scene, sumMetricAcrossPhases(results, 'deltaRecords')));
     }
@@ -337,9 +412,14 @@ describe('real scenario execution', () => {
 
   it('depart-remove costs each part only the nodes it removes', async () => {
     const gate = loadScalingGates(GATES_PATH).find(
-      (candidate) => candidate.script === 'depart-remove' && candidate.metric === 'deltaRecords',
+      (candidate) =>
+        candidate.script === 'depart-remove' &&
+        candidate.metric === 'deltaRecords',
     );
-    if (!gate) throw new Error('expected a deltaRecords/depart-remove gate in gates.json');
+    if (!gate)
+      throw new Error(
+        'expected a deltaRecords/depart-remove gate in gates.json',
+      );
     const script = readScript('depart-remove');
     const points: ScalingPoint[] = [];
     for (const scene of gate.scenes) {
@@ -354,18 +434,18 @@ describe('real scenario execution', () => {
 
   /** The one test exercising the FULL pipeline — `runScalingGate` itself, not
    *  `evaluateScalingSeries` fed pre-computed points like the other two. */
-  it(
-    'pan: framesSignalled stays flat across scene sizes via the full runScalingGate pipeline',
-    async () => {
-      const gates = loadScalingGates(GATES_PATH);
-      const gate = gates.find((g) => g.metric === 'framesSignalled' && g.script === 'pan');
-      if (!gate) throw new Error('expected a framesSignalled/pan gate in gates.json');
+  it('pan: framesSignalled stays flat across scene sizes via the full runScalingGate pipeline', async () => {
+    const gates = loadScalingGates(GATES_PATH);
+    const gate = gates.find(
+      (g) => g.metric === 'framesSignalled' && g.script === 'pan',
+    );
+    if (!gate)
+      throw new Error('expected a framesSignalled/pan gate in gates.json');
 
-      const verdict = await runScalingGate(gate);
-      console.log(
-        `[scaling] framesSignalled/pan: ${verdict.points.map((p) => `${p.scene}=${p.value}`).join(', ')}, ratio=${verdict.checks[0]!.valueRatio.toFixed(3)}, pass=${verdict.pass}`,
-      );
-      expect(verdict.pass).toBe(true);
-    },
-  );
+    const verdict = await runScalingGate(gate);
+    console.log(
+      `[scaling] framesSignalled/pan: ${verdict.points.map((p) => `${p.scene}=${p.value}`).join(', ')}, ratio=${verdict.checks[0]!.valueRatio.toFixed(3)}, pass=${verdict.pass}`,
+    );
+    expect(verdict.pass).toBe(true);
+  });
 });

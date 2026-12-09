@@ -25,7 +25,10 @@ export function orderedEffectiveChildEntries(
   const entries = localScene.getEffectiveChildEntries(parentId);
   if (parentId === null) return entries;
   const ids = entries.map((entry) => entry.id);
-  const order = autoLayoutPaintOrder(localScene.getEffectiveNode(parentId), ids);
+  const order = autoLayoutPaintOrder(
+    localScene.getEffectiveNode(parentId),
+    ids,
+  );
   // Structural order already IS paint order for every parent that does not
   // restack its children; only a restacking parent needs the re-lookup.
   if (order === ids) return entries;

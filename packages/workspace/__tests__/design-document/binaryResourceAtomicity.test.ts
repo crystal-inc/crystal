@@ -1,10 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
-import {
-  WorkspaceDoc,
-  atomicWithBinaryResources,
-} from '../../src';
+import { WorkspaceDoc, atomicWithBinaryResources } from '../../src';
 
 const appearance = {
   opacity: 1,

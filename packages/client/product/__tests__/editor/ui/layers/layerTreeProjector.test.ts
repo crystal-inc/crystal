@@ -3,9 +3,7 @@ import { createTestNode } from '@repo/engine/testing';
 import { componentLayerId, type SceneTargetKey } from '@repo/engine/scene';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
-import {
-  LayerTreeProjector,
-} from '@/features/editor/ui/layers/layerTreeProjection';
+import { LayerTreeProjector } from '@/features/editor/ui/layers/layerTreeProjection';
 import { buildLayerTreeProjection, rowShape } from './_layerRows';
 
 const docs: WorkspaceDoc[] = [];
@@ -24,10 +22,18 @@ async function boardsPage(withInstance: boolean) {
   const graph = page.sceneGraph;
   graph.batchUpdate(() => {
     for (let b = 0; b < BOARDS; b++) {
-      graph.addNode({ ...createTestNode('frame'), id: 'board-' + b, name: 'Board ' + b });
+      graph.addNode({
+        ...createTestNode('frame'),
+        id: 'board-' + b,
+        name: 'Board ' + b,
+      });
       for (let c = 0; c < CHILDREN; c++)
         graph.addNode(
-          { ...createTestNode('rect'), id: `b${b}-c${c}`, name: `Child ${b}.${c}` },
+          {
+            ...createTestNode('rect'),
+            id: `b${b}-c${c}`,
+            name: `Child ${b}.${c}`,
+          },
           'board-' + b,
         );
     }
@@ -67,7 +73,11 @@ async function boardsPage(withInstance: boolean) {
       );
     }
   });
-  const projector = new LayerTreeProjector(page.id, graph, doc.componentRegistry);
+  const projector = new LayerTreeProjector(
+    page.id,
+    graph,
+    doc.componentRegistry,
+  );
   const notify = vi.fn();
   const disconnect = projector.connect(doc.componentRegistry, notify);
   const project = () => projector.project(graph.getRootIds(), NONE);
@@ -109,7 +119,10 @@ describe('LayerTreeProjector', () => {
       expect(projector.getRevision()).toBe(revision);
 
       // Adding a child to one board re-projects that board's slice only.
-      graph.addNode({ ...createTestNode('rect'), id: 'added', name: 'Added' }, 'board-2');
+      graph.addNode(
+        { ...createTestNode('rect'), id: 'added', name: 'Added' },
+        'board-2',
+      );
       project();
       expect(projector.stats.rowsProjected).toBe(2);
       expect(projector.stats.instancesResolved).toBe(0);
@@ -132,10 +145,15 @@ describe('LayerTreeProjector', () => {
     const instance = graph.getNode('instance')!;
     graph.batchUpdate(() => {
       for (let i = 1; i <= 4096; i++)
-        graph.addNode({ ...instance, id: 'copy-' + i }, 'board-' + (i % BOARDS));
+        graph.addNode(
+          { ...instance, id: 'copy-' + i },
+          'board-' + (i % BOARDS),
+        );
     });
     const countInstancesWithName = (name: string) =>
-      project().filter((row) => row.target.kind === 'instance-layer' && row.node.name === name).length;
+      project().filter(
+        (row) => row.target.kind === 'instance-layer' && row.node.name === name,
+      ).length;
     expect(countInstancesWithName('Leaf')).toBe(4097);
     graph.updateNode('leaf', { name: 'New leaf' });
     expect(countInstancesWithName('New leaf')).toBe(4097);

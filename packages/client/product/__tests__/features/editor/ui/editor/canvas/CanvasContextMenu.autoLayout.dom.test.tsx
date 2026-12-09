@@ -86,17 +86,29 @@ describe('canvas auto-layout command', () => {
     const graph = doc.getPages()[0]!.sceneGraph;
 
     fireEvent.contextMenu(screen.getByText('canvas surface'));
-    expect(screen.getByRole('menu').hasAttribute('data-floating-container')).toBe(true);
+    expect(
+      screen.getByRole('menu').hasAttribute('data-floating-container'),
+    ).toBe(true);
     await user.click(screen.getByRole('menuitem', { name: 'Add auto layout' }));
-    await waitFor(() => expect(graph.getNode('shape')?.parentId).not.toBeNull());
+    await waitFor(() =>
+      expect(graph.getNode('shape')?.parentId).not.toBeNull(),
+    );
     const frameId = graph.getNode('shape')!.parentId!;
-    expect(graph.getNode(frameId)?.components.children?.flexLayout).toBeTruthy();
+    expect(
+      graph.getNode(frameId)?.components.children?.flexLayout,
+    ).toBeTruthy();
 
     fireEvent.contextMenu(screen.getByText('canvas surface'));
-    expect(screen.queryByRole('menuitem', { name: 'Add auto layout' })).toBeNull();
-    await user.click(screen.getByRole('menuitem', { name: 'Remove auto layout' }));
+    expect(
+      screen.queryByRole('menuitem', { name: 'Add auto layout' }),
+    ).toBeNull();
+    await user.click(
+      screen.getByRole('menuitem', { name: 'Remove auto layout' }),
+    );
     await waitFor(() =>
-      expect(graph.getNode(frameId)?.components.children?.flexLayout).toBeUndefined(),
+      expect(
+        graph.getNode(frameId)?.components.children?.flexLayout,
+      ).toBeUndefined(),
     );
   });
 });

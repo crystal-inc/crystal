@@ -633,9 +633,7 @@ function WorkspaceDashboard({
           actions={<DashboardBarActions route={route} />}
           current={!settings}
           bar={
-            settings ? (
-              <SettingsBar returnTo={settings.returnTo} />
-            ) : undefined
+            settings ? <SettingsBar returnTo={settings.returnTo} /> : undefined
           }
         >
           {settings ? (

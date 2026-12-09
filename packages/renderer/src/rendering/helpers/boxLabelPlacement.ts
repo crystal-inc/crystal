@@ -313,7 +313,10 @@ function measureBoxCorners(corners: readonly Point[]): BoxEdges | null {
  * unless a later one is clear of it by more than the tie tolerance, which is
  * what makes the stated tie-break reachable at a diagonal.
  */
-function selectVisualEdge(edges: BoxEdges, side: VisualSide): LabelEdgeIndex | null {
+function selectVisualEdge(
+  edges: BoxEdges,
+  side: VisualSide,
+): LabelEdgeIndex | null {
   const want = SIDE_DIRECTION[side];
   let best: LabelEdgeIndex | null = null;
   let bestScore = -Infinity;
@@ -357,7 +360,10 @@ function placeOnEdge(
       ? from
       : request.align === 'end'
         ? to
-        : { x: (edge.from.x + edge.to.x) / 2, y: (edge.from.y + edge.to.y) / 2 };
+        : {
+            x: (edge.from.x + edge.to.x) / 2,
+            y: (edge.from.y + edge.to.y) / 2,
+          };
 
   return {
     edgeIndex,
@@ -486,7 +492,11 @@ export function boxLabelBounds(
   const y0 = Math.min(near, far);
   const y1 = Math.max(near, far);
   const x0 =
-    align === 'start' ? 0 : align === 'center' ? -content.width / 2 : -content.width;
+    align === 'start'
+      ? 0
+      : align === 'center'
+        ? -content.width / 2
+        : -content.width;
   const x1 = x0 + content.width;
 
   const at = (x: number, y: number): Point => ({

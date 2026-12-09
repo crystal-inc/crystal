@@ -225,16 +225,17 @@ describe('decomposeAffine', () => {
   // depending on the flip — pinned here because the property below deliberately
   // stops short of the boundary.
   it('gives a half-turn one name whichever way it is built', () => {
-    expect(decomposeAffine(transformAffine(box({ rotation: 180 }))).rotation).toBe(
-      -180,
-    );
     expect(
-      decomposeAffine(transformAffine(box({ rotation: 180, flipHorizontal: true })))
-        .rotation,
+      decomposeAffine(transformAffine(box({ rotation: 180 }))).rotation,
     ).toBe(-180);
-    expect(decomposeAffine(transformAffine(box({ rotation: -180 }))).rotation).toBe(
-      -180,
-    );
+    expect(
+      decomposeAffine(
+        transformAffine(box({ rotation: 180, flipHorizontal: true })),
+      ).rotation,
+    ).toBe(-180);
+    expect(
+      decomposeAffine(transformAffine(box({ rotation: -180 }))).rotation,
+    ).toBe(-180);
   });
 
   // The inverse property over the whole model: every transform the component can

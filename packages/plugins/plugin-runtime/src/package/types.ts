@@ -47,14 +47,38 @@ export type PluginPackageLimitName =
 export type PluginPackageError =
   | { readonly kind: 'MalformedArchive'; readonly detail: string }
   | { readonly kind: 'UnsupportedArchive'; readonly feature: string }
-  | { readonly kind: 'LimitExceeded'; readonly limit: PluginPackageLimitName; readonly entry?: string }
-  | { readonly kind: 'InvalidPath'; readonly reason: string; readonly entry?: string }
-  | { readonly kind: 'DuplicateEntry'; readonly entry: string; readonly duplicateKind: 'raw' | 'normalized' }
-  | { readonly kind: 'MetadataMismatch'; readonly entry: string; readonly field: string }
-  | { readonly kind: 'InvalidEntryType'; readonly entry: string; readonly entryType: string }
+  | {
+      readonly kind: 'LimitExceeded';
+      readonly limit: PluginPackageLimitName;
+      readonly entry?: string;
+    }
+  | {
+      readonly kind: 'InvalidPath';
+      readonly reason: string;
+      readonly entry?: string;
+    }
+  | {
+      readonly kind: 'DuplicateEntry';
+      readonly entry: string;
+      readonly duplicateKind: 'raw' | 'normalized';
+    }
+  | {
+      readonly kind: 'MetadataMismatch';
+      readonly entry: string;
+      readonly field: string;
+    }
+  | {
+      readonly kind: 'InvalidEntryType';
+      readonly entry: string;
+      readonly entryType: string;
+    }
   | { readonly kind: 'ChecksumMismatch'; readonly entry: string }
   | { readonly kind: 'InvalidManifest'; readonly issues: readonly string[] }
-  | { readonly kind: 'MissingEntrypoint'; readonly role: 'main' | 'ui'; readonly path: string };
+  | {
+      readonly kind: 'MissingEntrypoint';
+      readonly role: 'main' | 'ui';
+      readonly path: string;
+    };
 
 export type PluginPackageResult =
   | { readonly ok: true; readonly artifact: ValidatedPluginArtifact }
@@ -72,14 +96,16 @@ export interface PluginPackageLimits {
   readonly maxCompressionRatio: number;
 }
 
-export const DEFAULT_PLUGIN_PACKAGE_LIMITS: PluginPackageLimits = Object.freeze({
-  maxArchiveBytes: 32 * 1024 * 1024,
-  maxEntries: 256,
-  maxEntryCompressedBytes: 8 * 1024 * 1024,
-  maxEntryUncompressedBytes: 16 * 1024 * 1024,
-  maxTotalUncompressedBytes: 64 * 1024 * 1024,
-  maxManifestBytes: 64 * 1024,
-  maxPathBytes: 512,
-  maxPathDepth: 16,
-  maxCompressionRatio: 200,
-});
+export const DEFAULT_PLUGIN_PACKAGE_LIMITS: PluginPackageLimits = Object.freeze(
+  {
+    maxArchiveBytes: 32 * 1024 * 1024,
+    maxEntries: 256,
+    maxEntryCompressedBytes: 8 * 1024 * 1024,
+    maxEntryUncompressedBytes: 16 * 1024 * 1024,
+    maxTotalUncompressedBytes: 64 * 1024 * 1024,
+    maxManifestBytes: 64 * 1024,
+    maxPathBytes: 512,
+    maxPathDepth: 16,
+    maxCompressionRatio: 200,
+  },
+);

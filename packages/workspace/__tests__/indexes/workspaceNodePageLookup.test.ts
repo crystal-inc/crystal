@@ -4,10 +4,15 @@ import { createCompactNodePageLookup, type WorkspaceDoc } from '../../src';
 import { WorkspaceTesting } from '../../src/testing';
 
 let doc: WorkspaceDoc;
-afterEach(async () => { await doc?.destroy(); });
+afterEach(async () => {
+  await doc?.destroy();
+});
 
 it('adapts the live compact owner throughout a subtree move and deletion without opening other pages', async () => {
-  doc = await WorkspaceTesting.open({ workspaceId: 'compact-ownership', backend: 'compact' });
+  doc = await WorkspaceTesting.open({
+    workspaceId: 'compact-ownership',
+    backend: 'compact',
+  });
   const first = doc.getPages()[0]!;
   const second = doc.getPage(doc.addPage('Second'))!;
   first.sceneGraph.addNode({ ...createTestNode('frame'), id: 'frame' }, null);

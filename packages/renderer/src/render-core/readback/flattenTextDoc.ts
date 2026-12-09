@@ -592,7 +592,13 @@ export function flattenTextNode(
 ): FlatTextDoc | undefined {
   const text = node.components.text;
   if (text === undefined) return undefined;
-  return flattenTextDoc(text, internFont, undefined, undefined, node.components.fills?.fills ?? []);
+  return flattenTextDoc(
+    text,
+    internFont,
+    undefined,
+    undefined,
+    node.components.fills?.fills ?? [],
+  );
 }
 
 /**

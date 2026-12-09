@@ -1,42 +1,42 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from 'vitest';
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.resetModules();
 });
 
-it("imports and projects with an explicit runtime without constructing the ambient Intl segmenter", async () => {
+it('imports and projects with an explicit runtime without constructing the ambient Intl segmenter', async () => {
   vi.resetModules();
   const forbiddenIntl = Object.create(globalThis.Intl) as typeof Intl;
-  Object.defineProperty(forbiddenIntl, "Segmenter", {
+  Object.defineProperty(forbiddenIntl, 'Segmenter', {
     configurable: true,
     value: class ForbiddenAmbientSegmenter {
       constructor() {
-        throw new Error("ambient Intl.Segmenter constructed");
+        throw new Error('ambient Intl.Segmenter constructed');
       }
     },
   });
-  vi.stubGlobal("Intl", forbiddenIntl);
+  vi.stubGlobal('Intl', forbiddenIntl);
 
-  const publicApiImport = import("../../src/geometry-projection");
+  const publicApiImport = import('../../src/geometry-projection');
   await expect(publicApiImport).resolves.toMatchObject({
     projectSceneGeometry: expect.any(Function),
   });
   const publicApi = await publicApiImport;
   const [{ createNode, textSchema }, { createStandaloneSceneGraph }, yPm] =
     await Promise.all([
-      import("@repo/engine/nodes"),
-      import("@repo/engine/testing"),
-      import("y-prosemirror"),
+      import('@repo/engine/nodes'),
+      import('@repo/engine/testing'),
+      import('y-prosemirror'),
     ]);
   const graph = createStandaloneSceneGraph();
-  const text = createNode("text", {
+  const text = createNode('text', {
     transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
   });
-  text.id = "explicit-text";
+  text.id = 'explicit-text';
   graph.addNode(text);
   const doc = textSchema.nodes.doc!.create(null, [
-    textSchema.nodes.paragraph!.create(null, [textSchema.text("AB")]),
+    textSchema.nodes.paragraph!.create(null, [textSchema.text('AB')]),
   ]);
   yPm.prosemirrorJSONToYXmlFragment(
     textSchema,
@@ -57,7 +57,7 @@ it("imports and projects with an explicit runtime without constructing the ambie
     },
     environment: {
       createMeasureContext: () => ({
-        font: "",
+        font: '',
         measureText: (value) => ({ width: value.length * 10 }),
       }),
       resolveFontCoverageFallback: (runs) => [...runs],

@@ -40,7 +40,10 @@ export function isCompactSnapshot(bytes: Uint8Array): boolean {
 }
 
 /** The CDS2 bytes of a state. Same state, same bytes. */
-export function encodeSnapshot(state: CompactDocumentState, options?: EncodeSnapshotOptions): Uint8Array {
+export function encodeSnapshot(
+  state: CompactDocumentState,
+  options?: EncodeSnapshotOptions,
+): Uint8Array {
   return encodeSnapshotV2(state, options);
 }
 

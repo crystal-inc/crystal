@@ -29,8 +29,9 @@ describe('workspace references', () => {
       { ...hosted, origin: { ...hosted.origin, sessionId: 'session-b' } },
       { ...hosted, origin: { ...hosted.origin, linkId: 'link-a' } },
     ];
-    expect(new Set(refs.map((ref) => workspaceRefKey(parseWorkspaceRef(ref)))).size)
-      .toBe(refs.length);
+    expect(
+      new Set(refs.map((ref) => workspaceRefKey(parseWorkspaceRef(ref)))).size,
+    ).toBe(refs.length);
   });
   it('does not let delimiter characters alias two identities', () => {
     const first: WorkspaceRef = {
@@ -52,32 +53,34 @@ describe('workspace references', () => {
     expect(workspaceRefKey(ref)).toBe(workspaceRefKey(hosted));
   });
 
-
   it('rejects each malformed or credential-bearing reference', () => {
     const invalid = [
-    null,
-    { ...local, workspaceId: '' },
-    { ...local, origin: { kind: 'local', libraryId: '', accountId: 'a' } },
-    { ...local, origin: { ...local.origin, sessionId: 'unexpected' } },
-    { ...hosted, origin: { ...hosted.origin, endpoint: 'file:///tmp/db' } },
-    {
-      ...hosted,
-      origin: {
-        ...hosted.origin,
-        endpoint: 'https://user:secret@example.com/',
+      null,
+      { ...local, workspaceId: '' },
+      { ...local, origin: { kind: 'local', libraryId: '', accountId: 'a' } },
+      { ...local, origin: { ...local.origin, sessionId: 'unexpected' } },
+      { ...hosted, origin: { ...hosted.origin, endpoint: 'file:///tmp/db' } },
+      {
+        ...hosted,
+        origin: {
+          ...hosted.origin,
+          endpoint: 'https://user:secret@example.com/',
+        },
       },
-    },
-    {
-      ...hosted,
-      origin: {
-        ...hosted.origin,
-        endpoint: 'https://example.com/?token=secret',
+      {
+        ...hosted,
+        origin: {
+          ...hosted.origin,
+          endpoint: 'https://example.com/?token=secret',
+        },
       },
-    },
-    { ...hosted, origin: { ...hosted.origin, sessionId: '' } },
+      { ...hosted, origin: { ...hosted.origin, sessionId: '' } },
     ];
     for (const [index, value] of invalid.entries()) {
-      expect(() => parseWorkspaceRef(value), 'invalid reference ' + index).toThrow();
+      expect(
+        () => parseWorkspaceRef(value),
+        'invalid reference ' + index,
+      ).toThrow();
     }
   });
 });

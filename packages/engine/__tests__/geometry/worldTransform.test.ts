@@ -134,7 +134,8 @@ describe('getWorldTransform — descendants orbit their ancestors', () => {
     graph.addNode(outer);
     graph.addNode(inner, outer.id);
     // Reach past the graph's own re-parenting guards to forge the cycle.
-    (graph.getNode(outer.id) as { parentId: string | null }).parentId = inner.id;
+    (graph.getNode(outer.id) as { parentId: string | null }).parentId =
+      inner.id;
 
     expect(() => getWorldTransform(graph, inner.id)).toThrow(/cycle/);
   });

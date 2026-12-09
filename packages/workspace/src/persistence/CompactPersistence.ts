@@ -228,7 +228,9 @@ export class CompactPersistence {
   private readonly db: IDBDatabase;
   private admissionSource: StoredAdmissionSource | null;
   private readonly name: string;
-  private browserOwner: ReturnType<typeof registerBrowserPersistenceOwner> | null;
+  private browserOwner: ReturnType<
+    typeof registerBrowserPersistenceOwner
+  > | null;
   private releaseDatabase: (() => void) | null;
   private doc: CompactDocument | null = null;
   private unsubscribe: (() => void) | null = null;
@@ -251,9 +253,7 @@ export class CompactPersistence {
     log: readonly { readonly seq: number }[],
     admissionSource: StoredAdmissionSource | null,
     name: string,
-    browserOwner: ReturnType<
-      typeof registerBrowserPersistenceOwner
-    > | null,
+    browserOwner: ReturnType<typeof registerBrowserPersistenceOwner> | null,
   ) {
     this.admissionSource = admissionSource;
     this.name = name;

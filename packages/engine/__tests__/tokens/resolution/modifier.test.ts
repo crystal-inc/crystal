@@ -7,8 +7,9 @@ import {
 import type { Token, TokenValue } from '../../../src/tokens/types';
 import { resolvedValue } from './_resultTestUtils';
 
-const resolveTokenValue = (...args: Parameters<typeof resolveTokenValueResult>) =>
-  resolvedValue(resolveTokenValueResult(...args));
+const resolveTokenValue = (
+  ...args: Parameters<typeof resolveTokenValueResult>
+) => resolvedValue(resolveTokenValueResult(...args));
 
 const RED: RGBA = { r: 1, g: 0, b: 0, a: 1 };
 const BLUE: RGBA = { r: 0, g: 0, b: 1, a: 1 };
@@ -136,7 +137,12 @@ describe('resolveTokenValue — color with modifier', () => {
         modifier: { type: 'mix', value: '0.5', space: 'srgb', color },
       };
 
-      expect(resolveTokenValue(token, 'color', ctx)).toEqual({ r: 1, g: 0.5, b: 0.5, a: 1 });
+      expect(resolveTokenValue(token, 'color', ctx)).toEqual({
+        r: 1,
+        g: 0.5,
+        b: 0.5,
+        a: 1,
+      });
     }
   });
 
@@ -162,7 +168,12 @@ describe('resolveTokenValue — color with modifier', () => {
     const token: TokenValue = {
       type: 'color',
       source: '#ff0000',
-      modifier: { type: 'mix', value: '0.5', space: 'srgb', color: '{missing}' },
+      modifier: {
+        type: 'mix',
+        value: '0.5',
+        space: 'srgb',
+        color: '{missing}',
+      },
     };
     expect(resolveTokenValue(token, 'color', new Map())).toBeUndefined();
   });
@@ -173,17 +184,19 @@ describe('resolveTokenValue — color with modifier', () => {
 // rule that already covers primitive resolve, composite parts, and expression refs.
 describe('modifier amount applies unit conversion (rem/em/% → number)', () => {
   it.each([
-    ['0.5',  0.5],
-    ['50%',  0.5],
+    ['0.5', 0.5],
+    ['50%', 0.5],
     ['100%', 1],
-    ['0%',   0],
+    ['0%', 0],
   ])('alpha source "%s" → final alpha %j', (source, expectedAlpha) => {
     const token: TokenValue = {
       type: 'color',
       source: '#ff0000',
       modifier: { type: 'alpha', value: source, space: 'srgb' },
     };
-    const result = resolveTokenValue(token, 'color', new Map()) as RGBA | undefined;
+    const result = resolveTokenValue(token, 'color', new Map()) as
+      | RGBA
+      | undefined;
     expect(result?.a).toBeCloseTo(expectedAlpha, 5);
   });
 
@@ -193,7 +206,9 @@ describe('modifier amount applies unit conversion (rem/em/% → number)', () => 
       source: '#000000',
       modifier: { type: 'lighten', value: '50%', space: 'srgb' },
     };
-    const result = resolveTokenValue(token, 'color', new Map()) as RGBA | undefined;
+    const result = resolveTokenValue(token, 'color', new Map()) as
+      | RGBA
+      | undefined;
     // With the bug (amount=50 instead of 0.5), the OKLCH lightness saturates
     // and produces pure white. With the fix, lightness = 0 + 0.5 = mid-gray.
     expect(result).toBeDefined();

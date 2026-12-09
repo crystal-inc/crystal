@@ -41,7 +41,10 @@ describe('ExportElementOutcome', () => {
   });
 
   it('an approximated outcome is a still-drawn lossy substitute carrying its reason', () => {
-    const a = approximatedOutcome('sq', degradation('squircle-approximated', 'smoothing as rounded'));
+    const a = approximatedOutcome(
+      'sq',
+      degradation('squircle-approximated', 'smoothing as rounded'),
+    );
     expect(a.kind).toBe('approximated');
     expect(a.nodeId).toBe('sq');
     expect(a.reason.code).toBe('squircle-approximated');
@@ -75,7 +78,9 @@ describe('EXPORT_DEGRADATION_CODES', () => {
       'unsupported-node',
     ];
     expect([...EXPORT_DEGRADATION_CODES].sort()).toEqual([...expected].sort());
-    expect(new Set(EXPORT_DEGRADATION_CODES).size).toBe(EXPORT_DEGRADATION_CODES.length);
+    expect(new Set(EXPORT_DEGRADATION_CODES).size).toBe(
+      EXPORT_DEGRADATION_CODES.length,
+    );
   });
 });
 
@@ -134,13 +139,18 @@ describe('EXPORT_FEATURE_MATRIX', () => {
   it('pdf flattens a diamond gradient and reports the diamond reason', () => {
     const cell = exportMatrixCell('pdf', 'diamond-gradient');
     expect(cell.kind === 'rasterized' || cell.kind === 'omitted').toBe(true);
-    if (cell.kind !== 'vector') expect(cell.reason).toBe('diamond-gradient-flattened');
+    if (cell.kind !== 'vector')
+      expect(cell.reason).toBe('diamond-gradient-flattened');
   });
 
   it('a raster export (png/jpg) renders every feature faithfully (vector, no degradation)', () => {
     for (const feature of EXPORT_FEATURES) {
-      expect(exportMatrixCell('png', feature)).toEqual({ kind: 'vector' } as ExportMatrixOutcome);
-      expect(exportMatrixCell('jpg', feature)).toEqual({ kind: 'vector' } as ExportMatrixOutcome);
+      expect(exportMatrixCell('png', feature)).toEqual({
+        kind: 'vector',
+      } as ExportMatrixOutcome);
+      expect(exportMatrixCell('jpg', feature)).toEqual({
+        kind: 'vector',
+      } as ExportMatrixOutcome);
     }
   });
 

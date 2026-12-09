@@ -100,7 +100,9 @@ describe('ThemeMembershipPane', () => {
       },
     );
 
-    await user.click(screen.getByRole('button', { name: 'Delete theme Light' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Delete theme Light' }),
+    );
     const dialog = await screen.findByRole('dialog', { name: 'Delete theme' });
     expect(within(dialog).getByText('Delete theme “Light”?')).toBeTruthy();
     expect(doc.tokenThemeStore.getTokenTheme('light')?.name).toBe('Light');
@@ -109,7 +111,9 @@ describe('ThemeMembershipPane', () => {
     await waitFor(() => {
       expect(doc.tokenThemeStore.getTokenTheme('light')).toBeUndefined();
       expect(screen.queryByRole('dialog', { name: 'Delete theme' })).toBeNull();
-      expect(screen.queryByRole('region', { name: 'Sets in Light' })).toBeNull();
+      expect(
+        screen.queryByRole('region', { name: 'Sets in Light' }),
+      ).toBeNull();
     });
     expect(doc.tokenThemeStore.getTokenTheme('warm')?.name).toBe('Warm');
 

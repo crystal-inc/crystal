@@ -31,17 +31,21 @@ export type ImportResult =
   | { readonly ok: true }
   | { readonly ok: false; readonly error: string };
 
-function diagnosticMessage(
-  diagnostic: { readonly path: readonly (string | number)[]; readonly message: string },
-): string {
-  const location = diagnostic.path.length > 0
-    ? ` at ${diagnostic.path.join('.')}`
-    : '';
+function diagnosticMessage(diagnostic: {
+  readonly path: readonly (string | number)[];
+  readonly message: string;
+}): string {
+  const location =
+    diagnostic.path.length > 0 ? ` at ${diagnostic.path.join('.')}` : '';
   return `${diagnostic.message}${location}`;
 }
 
 export type ReadTokenFileResult =
-  | { readonly ok: true; readonly fileName: string; readonly file: ImportableTokenFile }
+  | {
+      readonly ok: true;
+      readonly fileName: string;
+      readonly file: ImportableTokenFile;
+    }
   | { readonly ok: false; readonly error: string };
 
 /** Parse and classify a picked file. Nothing is written. */
@@ -92,7 +96,10 @@ export function previewTokenImport(
   const check = (result: typeof append): ImportModeCheck =>
     result.ok
       ? { ok: true }
-      : { ok: false, error: result.diagnostics.map(diagnosticMessage).join('\n') };
+      : {
+          ok: false,
+          error: result.diagnostics.map(diagnosticMessage).join('\n'),
+        };
   const notices = append.ok
     ? append.diagnostics
     : replace.ok
@@ -123,5 +130,8 @@ export async function commitTokenImport(
   );
   return imported.ok
     ? { ok: true }
-    : { ok: false, error: imported.diagnostics.map(diagnosticMessage).join('\n') };
+    : {
+        ok: false,
+        error: imported.diagnostics.map(diagnosticMessage).join('\n'),
+      };
 }

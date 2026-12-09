@@ -16,6 +16,9 @@ export function bindImageNodeAssets(
     const image = node.components.image;
     if (key === undefined || image === undefined || image.src === key)
       return node;
-    return { ...node, components: { ...node.components, image: { ...image, src: key } } };
+    return {
+      ...node,
+      components: { ...node.components, image: { ...image, src: key } },
+    };
   });
 }

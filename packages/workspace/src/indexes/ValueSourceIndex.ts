@@ -77,7 +77,11 @@ export class ValueSourceIndex {
   }
 
   /** Refresh one transaction-visible node before deferred graph lifecycle hooks run. */
-  refreshNode(pageId: string, nodeId: string, graph: SceneGraphLike | undefined): void {
+  refreshNode(
+    pageId: string,
+    nodeId: string,
+    graph: SceneGraphLike | undefined,
+  ): void {
     const node = graph?.getNode(nodeId);
     if (node) this.reconcileConsumersForNode(pageId, node);
     else this.untrackNode(pageId, nodeId);
@@ -96,8 +100,13 @@ export class ValueSourceIndex {
   }
 
   /** Sources owned by this scene node, including overrides on its virtual instance layers. */
-  getConsumersForNode(pageId: string, nodeId: string): readonly ConsumerAddress[] {
-    return [...(this.consumerKeysByNode.get(this.nodeKey(pageId, nodeId)) ?? [])]
+  getConsumersForNode(
+    pageId: string,
+    nodeId: string,
+  ): readonly ConsumerAddress[] {
+    return [
+      ...(this.consumerKeysByNode.get(this.nodeKey(pageId, nodeId)) ?? []),
+    ]
       .sort((left, right) => left.localeCompare(right))
       .flatMap((key) => {
         const consumer = this.consumersByKey.get(key);
@@ -187,8 +196,15 @@ export class ValueSourceIndex {
       return;
     const previousKeys = new Set(previous ?? []);
     const next = new Map<string, IndexedConsumer>();
-    for (const [key, { address, source }] of nodeValueSourceConsumers(pageId, node))
-      next.set(key, { address, source, paths: new Set(valueSourceReferences(source)) });
+    for (const [key, { address, source }] of nodeValueSourceConsumers(
+      pageId,
+      node,
+    ))
+      next.set(key, {
+        address,
+        source,
+        paths: new Set(valueSourceReferences(source)),
+      });
     for (const key of previousKeys) {
       if (!next.has(key)) this.untrackConsumer(key);
     }
@@ -244,9 +260,15 @@ export class ValueSourceIndex {
 export function nodeValueSourceConsumers(
   pageId: string,
   node: BaseNode,
-): Map<string, { readonly address: ConsumerAddress; readonly source: ValueSource }> {
+): Map<
+  string,
+  { readonly address: ConsumerAddress; readonly source: ValueSource }
+> {
   const nodeId = node.id;
-  const result = new Map<string, { readonly address: ConsumerAddress; readonly source: ValueSource }>();
+  const result = new Map<
+    string,
+    { readonly address: ConsumerAddress; readonly source: ValueSource }
+  >();
   for (const [bindingKey, source] of Object.entries(
     node.components.valueSources?.sources ?? {},
   )) {
@@ -281,7 +303,10 @@ export function nodeValueSourceConsumers(
             layerPath: override.layerPath,
           };
     const address: ConsumerAddress = { pageId, sceneTarget, bindingTarget };
-    result.set(consumerAddressKey(address), { address, source: override.value.valueSource });
+    result.set(consumerAddressKey(address), {
+      address,
+      source: override.value.valueSource,
+    });
   }
   return result;
 }

@@ -84,50 +84,61 @@ describe('canvas document activity ownership', () => {
     ['AGENT_ACCESS_DENIED', 403],
     ['UNAUTHORIZED', 401],
     ['FORBIDDEN', 403],
-  ] as const)('clears visible activity and releases the reader on a terminal %s response', async (code, status) => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'activity-registry' });
-    let remove!: () => void;
-    const removed = new Promise<void>((resolve) => (remove = resolve));
-    const timelines = createAgentTimelineRegistry({
-      graceMs: 0,
-      open: () => async () =>
-        (async function* (): AsyncIterable<AgentSessionStreamItem> {
-          yield {
-            seq: 1,
-            turnId: 't-active',
-            sessionPath: [],
-            createdAt: '2026-10-14T00:00:00Z',
-            payload: { kind: 'turn.started', ordinal: 1 },
-          };
-          yield { kind: 'caught-up', seq: 1 };
-          await removed;
-          throw new ORPCError(code, { status });
-        })(),
-    });
-    let notify!: (sessions: readonly AgentSessionSummary[]) => void;
-    const registry = createAgentCanvasActivityRegistry({
-      timelines,
-      observeSessions: (_id, report) => {
-        notify = report;
-        report([summary('active', 'running')]);
-        return () => {};
-      },
-    });
-    const lease = registry.acquire(doc);
-    try {
-      await vi.waitFor(() => expect(lease.store.getSnapshot().runs).toHaveLength(1));
-      notify([]);
-      remove();
-      await vi.waitFor(() => expect(lease.store.getSnapshot().runs).toHaveLength(0));
-      await vi.waitFor(() => expect(timelines.getSnapshot('active').connection).toBe('connecting'));
-    } finally {
-      remove();
-      lease.release();
-      registry.dispose();
-      timelines.dispose();
-      await doc.destroy();
-    }
-  });
+  ] as const)(
+    'clears visible activity and releases the reader on a terminal %s response',
+    async (code, status) => {
+      const doc = await WorkspaceTesting.open({
+        workspaceId: 'activity-registry',
+      });
+      let remove!: () => void;
+      const removed = new Promise<void>((resolve) => (remove = resolve));
+      const timelines = createAgentTimelineRegistry({
+        graceMs: 0,
+        open: () => async () =>
+          (async function* (): AsyncIterable<AgentSessionStreamItem> {
+            yield {
+              seq: 1,
+              turnId: 't-active',
+              sessionPath: [],
+              createdAt: '2026-10-14T00:00:00Z',
+              payload: { kind: 'turn.started', ordinal: 1 },
+            };
+            yield { kind: 'caught-up', seq: 1 };
+            await removed;
+            throw new ORPCError(code, { status });
+          })(),
+      });
+      let notify!: (sessions: readonly AgentSessionSummary[]) => void;
+      const registry = createAgentCanvasActivityRegistry({
+        timelines,
+        observeSessions: (_id, report) => {
+          notify = report;
+          report([summary('active', 'running')]);
+          return () => {};
+        },
+      });
+      const lease = registry.acquire(doc);
+      try {
+        await vi.waitFor(() =>
+          expect(lease.store.getSnapshot().runs).toHaveLength(1),
+        );
+        notify([]);
+        remove();
+        await vi.waitFor(() =>
+          expect(lease.store.getSnapshot().runs).toHaveLength(0),
+        );
+        await vi.waitFor(() =>
+          expect(timelines.getSnapshot('active').connection).toBe('connecting'),
+        );
+      } finally {
+        remove();
+        lease.release();
+        registry.dispose();
+        timelines.dispose();
+        await doc.destroy();
+      }
+    },
+  );
 
   it('ignores session discovery that completes after document release', async () => {
     const doc = await WorkspaceTesting.open({

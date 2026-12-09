@@ -1390,7 +1390,10 @@ describe('InteractionLayer', () => {
         handler.onPointerDown(sample('pointerdown', 10, 1), canvas);
         handler.onPointerMove(sample('pointermove', 40, 2), canvas);
         if (terminal === 'escape') {
-          handler.onEscape({ canvas, pointerEvent: sample('pointerup', 55, 3) });
+          handler.onEscape({
+            canvas,
+            pointerEvent: sample('pointerup', 55, 3),
+          });
         } else {
           handler.onPointerUp(sample(terminal, 55, 3), canvas);
         }

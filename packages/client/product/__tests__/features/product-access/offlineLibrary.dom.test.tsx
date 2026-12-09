@@ -173,7 +173,9 @@ it.each(['failed', 'unauthenticated'] as const)(
       await screen.findByText('Crystal could not restore your session.');
     } else {
       const login = await screen.findByRole('form', { name: 'Log in' });
-      expect(within(login).getByRole('button', { name: 'Log in' })).toBeTruthy();
+      expect(
+        within(login).getByRole('button', { name: 'Log in' }),
+      ).toBeTruthy();
     }
     expect(createServices).not.toHaveBeenCalled();
     expect(screen.queryByText('local-library')).toBeNull();

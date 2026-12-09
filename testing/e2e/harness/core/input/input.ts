@@ -1,14 +1,14 @@
-import { browser } from "@wdio/globals";
+import { browser } from '@wdio/globals';
 
-import { NATIVE_E2E_PROFILE } from "../../../config/nativeE2EArtifact.ts";
+import { NATIVE_E2E_PROFILE } from '../../../config/nativeE2EArtifact.ts';
 
-import { actionFailure, recordAction } from "./actionTrace.ts";
-import { inputAdapterKey, type InputAdapterKey } from "../runtime/adapters.ts";
+import { actionFailure, recordAction } from './actionTrace.ts';
+import { inputAdapterKey, type InputAdapterKey } from '../runtime/adapters.ts';
 import {
   createControlActivation,
   type ControlActivationOptions,
   type ControlElement,
-} from "./controlActivation.ts";
+} from './controlActivation.ts';
 import {
   beginDragByGesture,
   dragAndCancelGesture,
@@ -25,44 +25,44 @@ import {
   type ClickOptions,
   type GestureOptions,
   type WheelOptions,
-} from "./gesture.ts";
-import type { InputBinding } from "./binding.ts";
+} from './gesture.ts';
+import type { InputBinding } from './binding.ts';
 import {
   createInputComposer,
   type InputComposer,
   type InputProgramExecutor,
-} from "./composer.ts";
+} from './composer.ts';
 import {
   encodeW3cInputProgram,
   type W3cPointerInputSource,
-} from "./encoding/w3c.ts";
+} from './encoding/w3c.ts';
 import {
   requiredCapabilities,
   viewportPoint,
   type InputProgram,
-} from "./program.ts";
+} from './program.ts';
 import {
   beginInputProgram,
   createInputProgramTransport,
   performInputProgram,
-} from "./transport/transport.ts";
-import type { Keyboard } from "./keyboard.ts";
-import { createKeyboard } from "./keyboard.ts";
+} from './transport/transport.ts';
+import type { Keyboard } from './keyboard.ts';
+import { createKeyboard } from './keyboard.ts';
 import {
   CENTER,
   pointInBounds,
   type Point,
   type Rect,
   type RelativePoint,
-} from "./geometry.ts";
+} from './geometry.ts';
 import {
   CapabilityUnavailableError,
   supportsCapability,
   type E2ETarget,
-} from "../runtime/target.ts";
-import { createTouchInputBinding } from "./touch.ts";
-import type { AutomationProfile } from "../runtime/automationProfile.ts";
-import { releaseAllInputActions } from "./transport/lifecycle.ts";
+} from '../runtime/target.ts';
+import { createTouchInputBinding } from './touch.ts';
+import type { AutomationProfile } from '../runtime/automationProfile.ts';
+import { releaseAllInputActions } from './transport/lifecycle.ts';
 
 export {
   CENTER,
@@ -71,15 +71,15 @@ export {
   type Point,
   type Rect,
   type RelativePoint,
-} from "./geometry.ts";
-export { viewportPoint, type ViewportPoint } from "./program.ts";
+} from './geometry.ts';
+export { viewportPoint, type ViewportPoint } from './program.ts';
 export type {
   BoundsDragOptions,
   ClickOptions,
   GestureOptions,
   WheelOptions,
-} from "./gesture.ts";
-export type { InputComposer } from "./composer.ts";
+} from './gesture.ts';
+export type { InputComposer } from './composer.ts';
 
 export type DragDestination =
   | Readonly<{ to: RelativePoint; by?: never }>
@@ -98,7 +98,7 @@ export class InputUnavailableError extends Error {
       `Input sequence ${JSON.stringify(sequenceId)} is unavailable through adapter ${JSON.stringify(adapterKey)}`,
       cause === undefined ? undefined : { cause },
     );
-    this.name = "InputUnavailableError";
+    this.name = 'InputUnavailableError';
     this.adapterKey = adapterKey;
     this.sequenceId = sequenceId;
   }
@@ -109,9 +109,9 @@ function requireSinglePointerSource(
 ): W3cPointerInputSource {
   const sources = encodeW3cInputProgram(program);
   const [source] = sources;
-  if (sources.length !== 1 || source?.type !== "pointer") {
+  if (sources.length !== 1 || source?.type !== 'pointer') {
     throw new Error(
-      "Single-pointer input fallback requires exactly one pointer source",
+      'Single-pointer input fallback requires exactly one pointer source',
     );
   }
   return source;
@@ -131,14 +131,14 @@ async function performPinchWithTrace(
 ): Promise<void> {
   try {
     await perform();
-    recordAction({ kind: "pinch", center, scale, outcome: "succeeded" });
+    recordAction({ kind: 'pinch', center, scale, outcome: 'succeeded' });
   } catch (error: unknown) {
     try {
       recordAction({
-        kind: "pinch",
+        kind: 'pinch',
         center,
         scale,
-        outcome: "failed",
+        outcome: 'failed',
         error: actionFailure(error),
       });
     } catch {
@@ -226,20 +226,20 @@ type NamedExecutorFactory = (options: {
 }) => InputProgramExecutor;
 
 const NAMED_EXECUTOR_POLICIES = Object.freeze({
-  "web-bidi": ({ executeProgram }) => executeProgram,
-  "macos-native-pointer": ({ executeProgram }) => executeProgram,
-  "macos-w3c": ({ executeProgram }) => executeProgram,
-  "appium-touch":
+  'web-bidi': ({ executeProgram }) => executeProgram,
+  'macos-native-pointer': ({ executeProgram }) => executeProgram,
+  'macos-w3c': ({ executeProgram }) => executeProgram,
+  'appium-touch':
     ({ adapterKey, binding }) =>
     async (program) => {
       if (binding === undefined) {
-        throw new Error("appium-touch named input requires its input binding");
+        throw new Error('appium-touch named input requires its input binding');
       }
       try {
         await performSinglePointerProgram(binding, program);
       } catch (error: unknown) {
         const capabilities = requiredCapabilities(program);
-        if (capabilities.length !== 1 || capabilities[0] !== "pointer") {
+        if (capabilities.length !== 1 || capabilities[0] !== 'pointer') {
           throw new InputUnavailableError(adapterKey, program.id, error);
         }
         throw error;
@@ -249,7 +249,7 @@ const NAMED_EXECUTOR_POLICIES = Object.freeze({
 
 function destinationPoint(bounds: Rect, destination: DragDestination) {
   const start = pointInBounds(bounds);
-  if ("to" in destination) return pointInBounds(bounds, destination.to);
+  if ('to' in destination) return pointInBounds(bounds, destination.to);
   return viewportPoint(
     Math.round(start.x + destination.by.x),
     Math.round(start.y + destination.by.y),
@@ -263,10 +263,10 @@ export function createInput(
   const pointerAdapterKey = inputAdapterKey(
     target,
     automationProfile,
-    "pointer",
+    'pointer',
   );
   const touchBinding =
-    pointerAdapterKey === "appium-touch"
+    pointerAdapterKey === 'appium-touch'
       ? createTouchInputBinding(browser)
       : undefined;
 
@@ -293,10 +293,10 @@ export function createInput(
 
     const capabilities = requiredCapabilities(program);
     if (
-      automationProfile.id === "macos-mac2" &&
-      (capabilities.includes("pointer") || capabilities.includes("scrollWheel"))
+      automationProfile.id === 'macos-mac2' &&
+      (capabilities.includes('pointer') || capabilities.includes('scrollWheel'))
     ) {
-      await browser.execute("macos: activateApp", {
+      await browser.execute('macos: activateApp', {
         bundleId: NATIVE_E2E_PROFILE.identifier,
       });
     }
@@ -454,18 +454,18 @@ export function createInput(
       await executeNamed(wheelGesture(point, options));
     },
     async pinch(bounds: Rect, scale: number = 0.5): Promise<void> {
-      if (!supportsCapability(target, "multiTouch")) {
-        throw new CapabilityUnavailableError("multiTouch", target.id);
+      if (!supportsCapability(target, 'multiTouch')) {
+        throw new CapabilityUnavailableError('multiTouch', target.id);
       }
       const bindingKey = inputAdapterKey(
         target,
         automationProfile,
-        "multiTouch",
+        'multiTouch',
       );
       const binding =
         bindingKey === pointerAdapterKey && touchBinding !== undefined
           ? touchBinding
-          : bindingKey === "appium-touch"
+          : bindingKey === 'appium-touch'
             ? createTouchInputBinding(browser)
             : undefined;
       const performPinch = binding?.pinch;
@@ -474,7 +474,7 @@ export function createInput(
           `Input adapter ${JSON.stringify(bindingKey)} does not expose pinch`,
         );
       }
-      if (!(scale > 0)) throw new Error("Pinch scale must be positive");
+      if (!(scale > 0)) throw new Error('Pinch scale must be positive');
       const center = pointInBounds(bounds);
       await performPinchWithTrace(center, scale, () =>
         performPinch({ center, scale }),

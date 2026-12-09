@@ -70,7 +70,11 @@ describe('prepareInstalledPluginUi', () => {
 
     prepared.revoke();
     prepared.revoke();
-    expect(revoked).toEqual(['blob:installed-1', 'blob:installed-2', 'blob:installed-3']);
+    expect(revoked).toEqual([
+      'blob:installed-1',
+      'blob:installed-2',
+      'blob:installed-3',
+    ]);
   });
 
   it('rejects remote, navigable, base, and unsupported responsive asset sources', async () => {
@@ -80,7 +84,9 @@ describe('prepareInstalledPluginUi', () => {
       '<base href="https://exfil.example/">',
       '<img srcset="./logo.png 1x">',
     ]) {
-      await expect(prepareInstalledPluginUi(await artifact(html))).rejects.toMatchObject({
+      await expect(
+        prepareInstalledPluginUi(await artifact(html)),
+      ).rejects.toMatchObject({
         kind: 'UnsafePluginUi',
       });
     }
@@ -93,7 +99,9 @@ describe('prepareInstalledPluginUi', () => {
       '<embed src="./logo.png">',
       '<meta http-equiv="refresh" content="0;url=https://exfil.example">',
     ]) {
-      await expect(prepareInstalledPluginUi(await artifact(html))).rejects.toMatchObject({
+      await expect(
+        prepareInstalledPluginUi(await artifact(html)),
+      ).rejects.toMatchObject({
         kind: 'UnsafePluginUi',
       });
     }
@@ -105,7 +113,9 @@ describe('prepareInstalledPluginUi', () => {
       '<style>.secret { color: red; broken-token }</style>',
       '<style>@font-face { font-family: hidden; src: local("Arial") }</style>',
     ]) {
-      await expect(prepareInstalledPluginUi(await artifact(html))).rejects.toMatchObject({
+      await expect(
+        prepareInstalledPluginUi(await artifact(html)),
+      ).rejects.toMatchObject({
         kind: 'UnsafePluginUi',
       });
     }
@@ -114,10 +124,13 @@ describe('prepareInstalledPluginUi', () => {
   it('revokes partially created URLs when preparation fails', async () => {
     const revokeObjectUrl = vi.fn();
     await expect(
-      prepareInstalledPluginUi(await artifact('<img src="./logo.png"><img src="./missing.png">'), {
-        createObjectUrl: () => 'blob:created',
-        revokeObjectUrl,
-      }),
+      prepareInstalledPluginUi(
+        await artifact('<img src="./logo.png"><img src="./missing.png">'),
+        {
+          createObjectUrl: () => 'blob:created',
+          revokeObjectUrl,
+        },
+      ),
     ).rejects.toMatchObject({ kind: 'PluginUiAssetMissing' });
     expect(revokeObjectUrl).toHaveBeenCalledWith('blob:created');
   });

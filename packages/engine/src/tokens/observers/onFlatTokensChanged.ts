@@ -23,7 +23,8 @@ export function onFlatTokensChanged(
   const changedIds = new Set<TokenId>();
   for (const event of events) {
     if (event.target === internals.yTokens) {
-      for (const key of event.changes.keys.keys()) changedIds.add(key as TokenId);
+      for (const key of event.changes.keys.keys())
+        changedIds.add(key as TokenId);
     } else if (event.path.length > 0) {
       changedIds.add(String(event.path[0]) as TokenId);
     }
@@ -41,7 +42,9 @@ export function onFlatTokensChanged(
       batch.setToken(
         setId,
         tokenId,
-        next?.setId === setId ? next : legacyNestedToken(internals, batch, setId, tokenId),
+        next?.setId === setId
+          ? next
+          : legacyNestedToken(internals, batch, setId, tokenId),
       );
     }
   }

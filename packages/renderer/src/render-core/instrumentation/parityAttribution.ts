@@ -149,11 +149,18 @@ function overlaps(w: SsimWindow, b: ProjectedNodeBox): boolean {
  * an off-box divergent window this close to a re-baseline box is that box's edge,
  * not a stray-content bug. The band mirrors the interior-erode width.
  */
-function withinEdgeBand(w: SsimWindow, b: ProjectedNodeBox, band: number): boolean {
-  return overlaps(
-    w,
-    { ...b, x: b.x - band, y: b.y - band, width: b.width + 2 * band, height: b.height + 2 * band },
-  );
+function withinEdgeBand(
+  w: SsimWindow,
+  b: ProjectedNodeBox,
+  band: number,
+): boolean {
+  return overlaps(w, {
+    ...b,
+    x: b.x - band,
+    y: b.y - band,
+    width: b.width + 2 * band,
+    height: b.height + 2 * band,
+  });
 }
 
 /**
@@ -182,7 +189,9 @@ function windowInInterior(
   const iw = b.width - 2 * ex;
   const ih = b.height - 2 * ey;
   if (iw <= 0 || ih <= 0) return false;
-  return w.x >= ix && w.y >= iy && w.x + w.size <= ix + iw && w.y + w.size <= iy + ih;
+  return (
+    w.x >= ix && w.y >= iy && w.x + w.size <= ix + iw && w.y + w.size <= iy + ih
+  );
 }
 
 /**
@@ -200,7 +209,8 @@ export function attributeDivergence(
   const threshold = options.ssimThreshold ?? DEFAULT_SSIM_THRESHOLD;
   const erode = options.aaErodePx ?? DEFAULT_AA_ERODE_PX;
   const erodeFraction = options.erodeFraction ?? DEFAULT_ERODE_FRACTION;
-  const sliverArea = options.aaMaxSliverAreaPx2 ?? DEFAULT_AA_MAX_SLIVER_AREA_PX2;
+  const sliverArea =
+    options.aaMaxSliverAreaPx2 ?? DEFAULT_AA_MAX_SLIVER_AREA_PX2;
   const divergent = windows.filter((w) => w.ssim < threshold);
   if (divergent.length === 0) return [];
 
@@ -208,7 +218,8 @@ export function attributeDivergence(
   // (x / stride, y / stride); we infer the stride from the smallest gap.
   const size = divergent[0]!.size;
   const stride = inferStride(divergent, size);
-  const key = (w: SsimWindow): string => `${Math.round(w.x / stride)},${Math.round(w.y / stride)}`;
+  const key = (w: SsimWindow): string =>
+    `${Math.round(w.x / stride)},${Math.round(w.y / stride)}`;
   const byCell = new Map<string, SsimWindow>();
   for (const w of divergent) byCell.set(key(w), w);
 
@@ -334,7 +345,9 @@ function buildRegion(
   const reBaselineEdgeFringe =
     kinds.size === 0 &&
     reBaselineBoxes.length > 0 &&
-    cluster.every((w) => reBaselineBoxes.some((b) => withinEdgeBand(w, b, erode)));
+    cluster.every((w) =>
+      reBaselineBoxes.some((b) => withinEdgeBand(w, b, erode)),
+    );
 
   // AA-edge tolerance: a parity-class region is treated as antialiased-edge drift
   // (→ re-baseline) when:
@@ -349,7 +362,8 @@ function buildRegion(
   // background) stays parity, so a stray-content bug is never hidden.
   const subFloorSliver = area <= sliverArea;
   const perimeterOnly = parityBoxes.length > 0 && !interiorDivergence;
-  const aaEdge = !hasReBaseline && (subFloorSliver || perimeterOnly || reBaselineEdgeFringe);
+  const aaEdge =
+    !hasReBaseline && (subFloorSliver || perimeterOnly || reBaselineEdgeFringe);
 
   const reBaseline = hasReBaseline || aaEdge;
 
@@ -404,7 +418,9 @@ export function parityVerdict(
   const parityFailures = regions.filter(
     (r) => r.parityClass === 'parity' && r.areaPx2 > maxArea,
   );
-  const reBaselineRegions = regions.filter((r) => r.parityClass === 're-baseline');
+  const reBaselineRegions = regions.filter(
+    (r) => r.parityClass === 're-baseline',
+  );
 
   // The frame passes parity iff: no oversized parity-class region AND the global
   // MSSIM clears the gate when ONLY parity-class divergence is considered. We

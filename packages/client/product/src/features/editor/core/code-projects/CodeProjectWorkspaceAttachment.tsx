@@ -44,8 +44,7 @@ async function untilOpened(
       }, reject);
     },
   );
-  if (!outcome.ok)
-    throw new Error('The project preview could not be opened.');
+  if (!outcome.ok) throw new Error('The project preview could not be opened.');
 }
 
 function BoundAttachment({ document }: { document: WorkspaceDoc }) {

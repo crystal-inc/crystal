@@ -24,7 +24,10 @@ export interface TokenResolutionEnvironment {
   readonly baseFontSize: number;
   readonly setOrder: readonly string[];
   readonly manualStatuses: ReadonlyMap<string, TokenSetStatus>;
-  readonly tokensBySet: ReadonlyMap<string, ReadonlyMap<string, readonly MaterializedToken[]>>;
+  readonly tokensBySet: ReadonlyMap<
+    string,
+    ReadonlyMap<string, readonly MaterializedToken[]>
+  >;
   readonly themes: ReadonlyMap<string, TokenTheme>;
   readonly groups: ReadonlyMap<string, TokenThemeGroup>;
   readonly activeThemes: ReadonlyMap<string, string>;
@@ -55,7 +58,8 @@ export function diffTokenResolutionEnvironments(
 ): TokenResolutionEnvironmentChange {
   if (before.baseFontSize !== after.baseFontSize) return { kind: 'all' };
   // No active Token Theme falls back to manual statuses for every Set.
-  if ((before.activeThemes.size === 0) !== (after.activeThemes.size === 0)) return { kind: 'all' };
+  if ((before.activeThemes.size === 0) !== (after.activeThemes.size === 0))
+    return { kind: 'all' };
   // An invalid pair disables every Set in each context that uses it: all of
   // them when it is active, only the ones a node override names otherwise.
   const validBefore = validThemePairs(before);
@@ -75,12 +79,21 @@ export function diffTokenResolutionEnvironments(
   // Sets whose status can differ in some context.
   const touched = new Set<string>();
   for (const setId of new Set([...before.setOrder, ...after.setOrder])) {
-    if (before.manualStatuses.get(setId) !== after.manualStatuses.get(setId)) touched.add(setId);
+    if (before.manualStatuses.get(setId) !== after.manualStatuses.get(setId))
+      touched.add(setId);
   }
   // An inactive Token Theme's entries reach only the contexts naming it.
-  const active = new Set([...before.activeThemes.values(), ...after.activeThemes.values()]);
-  const named = new Set(themes.map(({ groupId, themeId }) => pairKey(groupId, themeId)));
-  for (const themeId of new Set([...before.themes.keys(), ...after.themes.keys()])) {
+  const active = new Set([
+    ...before.activeThemes.values(),
+    ...after.activeThemes.values(),
+  ]);
+  const named = new Set(
+    themes.map(({ groupId, themeId }) => pairKey(groupId, themeId)),
+  );
+  for (const themeId of new Set([
+    ...before.themes.keys(),
+    ...after.themes.keys(),
+  ])) {
     const beforeTheme = before.themes.get(themeId);
     const afterTheme = after.themes.get(themeId);
     if (active.has(themeId)) {
@@ -93,26 +106,35 @@ export function diffTokenResolutionEnvironments(
     // A Group may list a Theme another Group owns: an override names it through either.
     const groupIds = new Set([beforeTheme?.groupId, afterTheme?.groupId]);
     for (const environment of [before, after])
-      for (const [groupId, group] of environment.groups) if (group.themeIds.includes(themeId)) groupIds.add(groupId);
+      for (const [groupId, group] of environment.groups)
+        if (group.themeIds.includes(themeId)) groupIds.add(groupId);
     for (const groupId of groupIds) {
-      if (groupId === undefined || named.has(pairKey(groupId, themeId))) continue;
+      if (groupId === undefined || named.has(pairKey(groupId, themeId)))
+        continue;
       named.add(pairKey(groupId, themeId));
       themes.push({ groupId, themeId });
     }
   }
-  for (const groupId of new Set([...before.activeThemes.keys(), ...after.activeThemes.keys()])) {
+  for (const groupId of new Set([
+    ...before.activeThemes.keys(),
+    ...after.activeThemes.keys(),
+  ])) {
     const beforeThemeId = before.activeThemes.get(groupId);
     const afterThemeId = after.activeThemes.get(groupId);
     if (beforeThemeId === afterThemeId) continue;
     if (
-      (beforeThemeId !== undefined && !validBefore.has(pairKey(groupId, beforeThemeId))) ||
-      (afterThemeId !== undefined && !validAfter.has(pairKey(groupId, afterThemeId)))
+      (beforeThemeId !== undefined &&
+        !validBefore.has(pairKey(groupId, beforeThemeId))) ||
+      (afterThemeId !== undefined &&
+        !validAfter.has(pairKey(groupId, afterThemeId)))
     ) {
       return { kind: 'all' };
     }
     addDifferentEntries(
       touched,
-      beforeThemeId === undefined ? undefined : before.themes.get(beforeThemeId),
+      beforeThemeId === undefined
+        ? undefined
+        : before.themes.get(beforeThemeId),
       afterThemeId === undefined ? undefined : after.themes.get(afterThemeId),
     );
   }
@@ -121,7 +143,10 @@ export function diffTokenResolutionEnvironments(
   const beforeDefiners = definersByPath(before);
   const afterDefiners = definersByPath(after);
   const paths = new Set<string>();
-  for (const path of new Set([...beforeDefiners.keys(), ...afterDefiners.keys()])) {
+  for (const path of new Set([
+    ...beforeDefiners.keys(),
+    ...afterDefiners.keys(),
+  ])) {
     const definers = beforeDefiners.get(path) ?? [];
     const next = afterDefiners.get(path) ?? [];
     if (
@@ -130,16 +155,23 @@ export function diffTokenResolutionEnvironments(
       definers.some(
         (setId) =>
           touched.has(setId) ||
-          !sameTokens(before.tokensBySet.get(setId)?.get(path), after.tokensBySet.get(setId)?.get(path)),
+          !sameTokens(
+            before.tokensBySet.get(setId)?.get(path),
+            after.tokensBySet.get(setId)?.get(path),
+          ),
       )
     ) {
       paths.add(path);
     }
   }
-  return themes.length === 0 ? { kind: 'paths', paths } : { kind: 'paths', paths, themes };
+  return themes.length === 0
+    ? { kind: 'paths', paths }
+    : { kind: 'paths', paths, themes };
 }
 
-function definersByPath(environment: TokenResolutionEnvironment): Map<string, string[]> {
+function definersByPath(
+  environment: TokenResolutionEnvironment,
+): Map<string, string[]> {
   const definers = new Map<string, string[]>();
   for (const setId of environment.setOrder) {
     for (const path of environment.tokensBySet.get(setId)?.keys() ?? []) {
@@ -155,11 +187,14 @@ function pairKey(groupId: string, themeId: string): string {
   return `${groupId.length}:${groupId}${themeId}`;
 }
 
-function validThemePairs(environment: TokenResolutionEnvironment): Map<string, TokenThemePair> {
+function validThemePairs(
+  environment: TokenResolutionEnvironment,
+): Map<string, TokenThemePair> {
   const pairs = new Map<string, TokenThemePair>();
   for (const [groupId, group] of environment.groups) {
     for (const themeId of group.themeIds) {
-      if (environment.themes.has(themeId)) pairs.set(pairKey(groupId, themeId), { groupId, themeId });
+      if (environment.themes.has(themeId))
+        pairs.set(pairKey(groupId, themeId), { groupId, themeId });
     }
   }
   return pairs;
@@ -173,7 +208,9 @@ function themeEntries(theme: TokenTheme | undefined): Map<string, string> {
     if (statuses) statuses.push(status);
     else entries.set(setId, [status]);
   }
-  return new Map([...entries].map(([setId, statuses]) => [setId, statuses.sort().join()]));
+  return new Map(
+    [...entries].map(([setId, statuses]) => [setId, statuses.sort().join()]),
+  );
 }
 
 /** Sets whose status contribution differs between two Token Themes. */
@@ -185,8 +222,12 @@ function addDifferentEntries(
   if (before === after) return;
   const beforeEntries = themeEntries(before);
   const afterEntries = themeEntries(after);
-  for (const setId of new Set([...beforeEntries.keys(), ...afterEntries.keys()])) {
-    if (beforeEntries.get(setId) !== afterEntries.get(setId)) touched.add(setId);
+  for (const setId of new Set([
+    ...beforeEntries.keys(),
+    ...afterEntries.keys(),
+  ])) {
+    if (beforeEntries.get(setId) !== afterEntries.get(setId))
+      touched.add(setId);
   }
 }
 

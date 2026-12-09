@@ -1,9 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createInstanceNode } from '@repo/engine/nodes';
-import {
-  componentLayerId,
-  type SceneTarget,
-} from '@repo/engine/scene';
+import { componentLayerId, type SceneTarget } from '@repo/engine/scene';
 import { createTestNode } from '@repo/engine/testing';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import {

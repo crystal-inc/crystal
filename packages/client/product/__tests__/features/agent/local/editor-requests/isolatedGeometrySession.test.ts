@@ -37,7 +37,9 @@ async function exported(body: string, rootIds = ['root']) {
   );
   if (!built.ok) throw new Error('Invalid fixture scene');
   try {
-    return format.print(format.fromWorkspaceRenderScope(built.scene.workspace, input));
+    return format.print(
+      format.fromWorkspaceRenderScope(built.scene.workspace, input),
+    );
   } finally {
     await built.scene.dispose();
   }
@@ -409,17 +411,34 @@ it('re-measures retained text only when the measuring provider changes', async (
 });
 
 it.each([
-  { rootIds: [], before: '<Frame id="a"><Rect id="b"/></Frame>', after: '<Frame id="a"/><Rect id="b"/>' },
-  { rootIds: ['a', 'b'], before: '<Frame id="a"/><Frame id="b"/>', after: '<Frame id="b"/><Frame id="a"/>' },
-  { rootIds: ['a', 'b'], before: '<Frame id="root"><Rect id="a"/><Rect id="b"/></Frame>', after: '<Frame id="root"><Rect id="b"/><Rect id="a"/></Frame>' },
-])('measures current page membership and paint order after editing $before', async ({ rootIds, before, after }) => {
-  const session = createIsolatedGeometrySession();
-  try {
-    for (const body of [before, after]) {
-      const input = { ...request(await exported(body, rootIds)), rootIds };
-      expect(await session.measure(input, deps)).toEqual(await measureIsolatedGeometry(input, deps));
+  {
+    rootIds: [],
+    before: '<Frame id="a"><Rect id="b"/></Frame>',
+    after: '<Frame id="a"/><Rect id="b"/>',
+  },
+  {
+    rootIds: ['a', 'b'],
+    before: '<Frame id="a"/><Frame id="b"/>',
+    after: '<Frame id="b"/><Frame id="a"/>',
+  },
+  {
+    rootIds: ['a', 'b'],
+    before: '<Frame id="root"><Rect id="a"/><Rect id="b"/></Frame>',
+    after: '<Frame id="root"><Rect id="b"/><Rect id="a"/></Frame>',
+  },
+])(
+  'measures current page membership and paint order after editing $before',
+  async ({ rootIds, before, after }) => {
+    const session = createIsolatedGeometrySession();
+    try {
+      for (const body of [before, after]) {
+        const input = { ...request(await exported(body, rootIds)), rootIds };
+        expect(await session.measure(input, deps)).toEqual(
+          await measureIsolatedGeometry(input, deps),
+        );
+      }
+    } finally {
+      await session.dispose();
     }
-  } finally {
-    await session.dispose();
-  }
-});
+  },
+);

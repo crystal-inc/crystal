@@ -4,7 +4,9 @@ use std::path::Path;
 
 #[cfg(target_os = "macos")]
 pub fn can_open(path: &Path) -> bool {
-    if !path.is_file() { return false; }
+    if !path.is_file() {
+        return false;
+    }
     use objc2_app_kit::NSWorkspace;
     use objc2_foundation::{NSString, NSURL};
     let Some(path) = path.to_str() else {

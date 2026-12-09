@@ -14,7 +14,10 @@ import {
   type FakeBackgroundWorker,
 } from './_fakeBackgroundWorker';
 
-const sum = defineBackgroundTask<{ bytes: Uint8Array }, { total: number; echo: Uint8Array }>({
+const sum = defineBackgroundTask<
+  { bytes: Uint8Array },
+  { total: number; echo: Uint8Array }
+>({
   name: 'test/sum',
   run: ({ bytes }) => ({
     output: { total: bytes.reduce((a, b) => a + b, 0), echo: bytes },
@@ -63,7 +66,11 @@ describe('background task runner', () => {
   it('runs a task in the worker, moving buffers both ways', async () => {
     const { instance, workers } = runner();
     const bytes = new Uint8Array([1, 2, 3]);
-    const result = await instance.run(sum, { bytes }, { transfer: [bytes.buffer] });
+    const result = await instance.run(
+      sum,
+      { bytes },
+      { transfer: [bytes.buffer] },
+    );
     expect(result.total).toBe(6);
     expect([...result.echo]).toEqual([1, 2, 3]);
     // Moved to the worker, not copied.
@@ -86,7 +93,10 @@ describe('background task runner', () => {
     const { instance } = runner();
     const error = await instance.run(fail, null).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(BackgroundTaskError);
-    expect(error).toMatchObject({ message: 'out of range', causeName: 'RangeError' });
+    expect(error).toMatchObject({
+      message: 'out of range',
+      causeName: 'RangeError',
+    });
     const unknown = defineBackgroundTask<null, null>({
       name: 'test/unknown',
       run: () => ({ output: null }),
@@ -118,9 +128,9 @@ describe('background task runner', () => {
         throw new Error('no workers here');
       },
     });
-    await expect(instance.run(sum, { bytes: new Uint8Array() })).rejects.toThrow(
-      'no workers here',
-    );
+    await expect(
+      instance.run(sum, { bytes: new Uint8Array() }),
+    ).rejects.toThrow('no workers here');
   });
 
   it('a cancelled run rejects at once; the last one stops the worker', async () => {

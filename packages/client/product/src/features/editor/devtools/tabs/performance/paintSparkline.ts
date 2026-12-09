@@ -7,7 +7,11 @@
  * Paint the frame-time sparkline into the canvas: a bar per frame (red over the
  * budget, dim otherwise) + a budget reference line. Pure draw off the ms series.
  */
-export function paintSparkline(canvas: HTMLCanvasElement | null, frameMs: number[], budgetMs: number): void {
+export function paintSparkline(
+  canvas: HTMLCanvasElement | null,
+  frameMs: number[],
+  budgetMs: number,
+): void {
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
   if (!ctx) return;

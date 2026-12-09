@@ -9,10 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { flushSync } from 'react-dom';
-import {
-  Input,
-  useInputContext,
-} from '@repo/ui-kit/inputs/Input';
+import { Input, useInputContext } from '@repo/ui-kit/inputs/Input';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { resizeCursorValue } from '@repo/renderer/cursors';
 import {

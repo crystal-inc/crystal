@@ -15,7 +15,9 @@ describe('describeAccessibleNode', () => {
     });
     node.name = 'Movable rectangle';
 
-    expect(describeAccessibleNode(node, { selected: true, editing: false })).toMatchObject({
+    expect(
+      describeAccessibleNode(node, { selected: true, editing: false }),
+    ).toMatchObject({
       id: node.id,
       parentId: null,
       name: 'Movable rectangle',
@@ -30,7 +32,9 @@ describe('describeAccessibleNode', () => {
   });
 
   it('has a corpus row for every runtime node type', () => {
-    expect([...NODE_TYPES].sort()).toEqual(ACCESSIBILITY_NODE_CASES.map((c) => c.type).sort());
+    expect([...NODE_TYPES].sort()).toEqual(
+      ACCESSIBILITY_NODE_CASES.map((c) => c.type).sort(),
+    );
   });
 
   it.each(
@@ -79,7 +83,9 @@ describe('describeAccessibleNode', () => {
         disabled: false,
       });
       // The accessibility mirror uses this transform directly for the node box.
-      expect(parentedDescriptor.localTransform).toBe(parented.components.transform);
+      expect(parentedDescriptor.localTransform).toBe(
+        parented.components.transform,
+      );
       expect(parentedDescriptor.localTransform).toMatchObject({
         x: 12,
         y: 34,
@@ -103,14 +109,12 @@ describe('describeAccessibleNode', () => {
   it.each([
     {
       source: 'clipContent is true',
-      node: () =>
-        createTestNode('frame', { children: { clipContent: true } }),
+      node: () => createTestNode('frame', { children: { clipContent: true } }),
       expected: true,
     },
     {
       source: 'clipContent is false',
-      node: () =>
-        createTestNode('frame', { children: { clipContent: false } }),
+      node: () => createTestNode('frame', { children: { clipContent: false } }),
       expected: false,
     },
     {
@@ -123,7 +127,10 @@ describe('describeAccessibleNode', () => {
       node: () => createTestNode('rect'),
       expected: false,
     },
-  ])('projects clipsChildren as $expected when $source', ({ node, expected }) => {
-    expect(describeAccessibleNode(node(), IDLE).clipsChildren).toBe(expected);
-  });
+  ])(
+    'projects clipsChildren as $expected when $source',
+    ({ node, expected }) => {
+      expect(describeAccessibleNode(node(), IDLE).clipsChildren).toBe(expected);
+    },
+  );
 });

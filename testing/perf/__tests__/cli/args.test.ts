@@ -14,7 +14,16 @@ describe('parseArgs', () => {
   });
 
   it('accumulates repeated --script and --scene flags, in order', () => {
-    const args = parseArgs(['--script', 'marquee', '--scene', 'mixed-1506', '--script', 'hover', '--scene', 'mixed-4506']);
+    const args = parseArgs([
+      '--script',
+      'marquee',
+      '--scene',
+      'mixed-1506',
+      '--script',
+      'hover',
+      '--scene',
+      'mixed-4506',
+    ]);
     expect(args.scripts).toEqual(['marquee', 'hover']);
     expect(args.scenes).toEqual(['mixed-1506', 'mixed-4506']);
   });

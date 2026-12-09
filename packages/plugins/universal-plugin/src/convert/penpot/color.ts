@@ -11,7 +11,10 @@ const normalizeHex = (hex: string): string => {
 };
 
 /** One 0..1 channel → a 2-digit lowercase hex byte. */
-const hexByte = (c: number): string => Math.round(c * 255).toString(16).padStart(2, '0');
+const hexByte = (c: number): string =>
+  Math.round(c * 255)
+    .toString(16)
+    .padStart(2, '0');
 
 /**
  * Convert a CSS hex color to Penpot's fill convention: Penpot carries the color as
@@ -22,8 +25,12 @@ const hexByte = (c: number): string => Math.round(c * 255).toString(16).padStart
  * an 8-digit hex becomes `fillOpacity`; `#rgb`/`#rrggbb` map to `fillOpacity: 1`.
  * Throws the shared {@link InvalidPaintError} on any malformed input.
  */
-export function neutralHexToPenpot(hex: string): { fillColor: string; fillOpacity: number } {
-  if (!isValidHex(hex)) throw new InvalidPaintError(`invalid hex color: "${hex}"`);
+export function neutralHexToPenpot(hex: string): {
+  fillColor: string;
+  fillOpacity: number;
+} {
+  if (!isValidHex(hex))
+    throw new InvalidPaintError(`invalid hex color: "${hex}"`);
   const h = normalizeHex(hex);
   return {
     fillColor: h.slice(0, 7),
@@ -37,7 +44,10 @@ export function neutralHexToPenpot(hex: string): { fillColor: string; fillOpacit
  * fully opaque; appends the alpha pair (`#rrggbbaa`) only when `fillOpacity < 1`.
  * Lowercase, `#rgb` shorthand normalized to its 6-digit form.
  */
-export function penpotColorToNeutralHex(fillColor: string, fillOpacity = 1): string {
+export function penpotColorToNeutralHex(
+  fillColor: string,
+  fillOpacity = 1,
+): string {
   const rgb = normalizeHex(fillColor).slice(0, 7);
   return fillOpacity < 1 ? `${rgb}${hexByte(fillOpacity)}` : rgb;
 }

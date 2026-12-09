@@ -18,7 +18,10 @@ describe('ExportElementOutcome', () => {
 
   it('a vector outcome has no reason field', () => {
     type Vector = Extract<ExportElementOutcome, { kind: 'vector' }>;
-    expectTypeOf<Vector>().toEqualTypeOf<{ readonly kind: 'vector'; readonly nodeId: NodeId }>();
+    expectTypeOf<Vector>().toEqualTypeOf<{
+      readonly kind: 'vector';
+      readonly nodeId: NodeId;
+    }>();
   });
 
   it('an approximated outcome carries a degradation reason', () => {
@@ -30,11 +33,15 @@ describe('ExportElementOutcome', () => {
 
 describe('ExportError', () => {
   it('is a closed union including the two new first-class tags', () => {
-    expectTypeOf<ExportError['kind']>().toEqualTypeOf<'cancelled' | 'resource-limit' | 'failed'>();
+    expectTypeOf<ExportError['kind']>().toEqualTypeOf<
+      'cancelled' | 'resource-limit' | 'failed'
+    >();
   });
 
   it('resource-limit is tagged by the four ceilings', () => {
-    expectTypeOf<ResourceLimitKind>().toEqualTypeOf<'bytes' | 'pixels' | 'time' | 'scene'>();
+    expectTypeOf<ResourceLimitKind>().toEqualTypeOf<
+      'bytes' | 'pixels' | 'time' | 'scene'
+    >();
   });
 });
 
@@ -48,7 +55,9 @@ describe('ExportResult', () => {
 
 describe('ExportTargetFormat + ExportDegradationCode', () => {
   it('formats are the four closed targets', () => {
-    expectTypeOf<ExportTargetFormat>().toEqualTypeOf<'svg' | 'png' | 'jpg' | 'pdf'>();
+    expectTypeOf<ExportTargetFormat>().toEqualTypeOf<
+      'svg' | 'png' | 'jpg' | 'pdf'
+    >();
   });
 
   it('degradation codes are a closed string-literal union (never bare string)', () => {

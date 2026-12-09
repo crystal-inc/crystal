@@ -49,16 +49,30 @@ describe('capability descriptor SSOT', () => {
 
   it('routes image fills through whole-fill replacement with honest host support', () => {
     const imageFill = CAPABILITIES.find((c) => c.method === 'node.imageFill');
-    const imageAdjust = CAPABILITIES.find((c) => c.method === 'node.imageAdjust');
+    const imageAdjust = CAPABILITIES.find(
+      (c) => c.method === 'node.imageAdjust',
+    );
     expect(imageFill).toMatchObject({ route: 'operation', op: 'set-fills' });
-    expect(imageAdjust).toMatchObject({ route: 'operation', op: 'set-image-properties' });
-    expect(imageFill?.hosts).toEqual({ figma: 'map', crystal: 'map', penpot: 'unavailable' });
-    expect(imageAdjust?.hosts).toEqual({ figma: 'map', crystal: 'map', penpot: 'unavailable' });
+    expect(imageAdjust).toMatchObject({
+      route: 'operation',
+      op: 'set-image-properties',
+    });
+    expect(imageFill?.hosts).toEqual({
+      figma: 'map',
+      crystal: 'map',
+      penpot: 'unavailable',
+    });
+    expect(imageAdjust?.hosts).toEqual({
+      figma: 'map',
+      crystal: 'map',
+      penpot: 'unavailable',
+    });
   });
 
   it('node.constraints now maps on ALL hosts + carries a set-constraints op (crystal flip)', () => {
     // The neutral 5-value superset makes figma <-> penpot lossless through crystal.
-    for (const h of HOST_IDS) expect(supportFor('node.constraints', h)).toBe('map');
+    for (const h of HOST_IDS)
+      expect(supportFor('node.constraints', h)).toBe('map');
     const d = CAPABILITIES.find((c) => c.method === 'node.constraints');
     expect(d?.op).toBe('set-constraints');
     expect(d?.configField).toBe('constraints');
@@ -69,7 +83,8 @@ describe('capability descriptor SSOT', () => {
     // Event subscription — the neutral intersection (selectionchange + pagechange
     // + merged documentchange) maps on all three; the full host kind sets diverge
     // (penpot has no documentchange/themechange stream), so it's `extended`.
-    for (const h of HOST_IDS) expect(supportFor('runtime.events', h)).toBe('map');
+    for (const h of HOST_IDS)
+      expect(supportFor('runtime.events', h)).toBe('map');
     const d = CAPABILITIES.find((c) => c.method === 'runtime.events');
     expect(d?.tier).toBe('extended');
     expect(d?.op).toBeNull();
@@ -93,7 +108,8 @@ describe('capability descriptor SSOT', () => {
     expect(supportFor('runtime.notify', 'crystal')).toBe('map');
 
     // viewport: center/zoom/scrollAndZoomIntoView map on all three (→ focusBounds).
-    for (const h of HOST_IDS) expect(supportFor('runtime.viewport', h)).toBe('map');
+    for (const h of HOST_IDS)
+      expect(supportFor('runtime.viewport', h)).toBe('map');
 
     // image: figma createImage/getImageByHash map; penpot uploadMediaData is a
     // DIFFERENT shape (async, name+mimeType, ImageData.id) → degrade.
@@ -113,7 +129,13 @@ describe('capability descriptor SSOT', () => {
     expect(supportFor('runtime.fonts', 'crystal')).toBe('map');
 
     // all R5 rows are extended (plugin-facing shapes diverge), no write op.
-    for (const method of ['runtime.notify', 'runtime.viewport', 'runtime.image', 'runtime.clientStorage', 'runtime.fonts']) {
+    for (const method of [
+      'runtime.notify',
+      'runtime.viewport',
+      'runtime.image',
+      'runtime.clientStorage',
+      'runtime.fonts',
+    ]) {
       const d = CAPABILITIES.find((c) => c.method === method);
       expect(d?.tier).toBe('extended');
       expect(d?.op).toBeNull();
@@ -123,7 +145,8 @@ describe('capability descriptor SSOT', () => {
   it('node.export.* (D): every encoded format maps on all hosts — descriptor-honest', () => {
     // A row per format so the per-host cell reflects what the adapter ACTUALLY does.
     for (const fmt of ['png', 'jpg', 'svg', 'pdf'] as const) {
-      for (const h of HOST_IDS) expect(supportFor(`node.export.${fmt}`, h)).toBe('map');
+      for (const h of HOST_IDS)
+        expect(supportFor(`node.export.${fmt}`, h)).toBe('map');
     }
     // Export is a READ — extended tier, no write op, no create-config field.
     for (const fmt of ['png', 'jpg', 'svg', 'pdf'] as const) {
@@ -161,7 +184,9 @@ describe('capability descriptor SSOT', () => {
     // penpot's plugin surface has no typed component-property model → unavailable.
     expect(supportFor('node.componentProperties', 'figma')).toBe('map');
     expect(supportFor('node.componentProperties', 'crystal')).toBe('map');
-    expect(supportFor('node.componentProperties', 'penpot')).toBe('unavailable');
+    expect(supportFor('node.componentProperties', 'penpot')).toBe(
+      'unavailable',
+    );
     const d = CAPABILITIES.find((c) => c.method === 'node.componentProperties');
     expect(d?.tier).toBe('host-specific');
     expect(d?.op).toBe('set-component-property');
@@ -221,10 +246,15 @@ describe('capability descriptor SSOT', () => {
     const d = CAPABILITIES.find((c) => c.method === 'text.characters');
     expect(d?.op).toBeNull();
     expect(d?.configField).toBeNull();
-    for (const h of HOST_IDS) expect(supportFor('text.characters', h)).toBe('map');
+    for (const h of HOST_IDS)
+      expect(supportFor('text.characters', h)).toBe('map');
 
     const write = CAPABILITIES.find((c) => c.method === 'text.setCharacters');
-    expect(write).toMatchObject({ route: 'operation', op: 'set-text', configField: 'characters' });
+    expect(write).toMatchObject({
+      route: 'operation',
+      op: 'set-text',
+      configField: 'characters',
+    });
     expect(configFields().has('characters')).toBe(true);
     expect(descriptorForConfigField('characters')).toBe(write);
     expect(routeSetOp('characters', nodeId('n'), 'hi')).toEqual({
@@ -259,22 +289,58 @@ describe('compat facts (folded into the descriptor)', () => {
 
   it('rejects a Core entry that is not "map" on every host', () => {
     const bad: CapabilityDescriptor[] = [
-      { method: 'node.create', route: 'operation', tier: 'core', configField: null, op: 'create', syntax: { calls: ['createRectangle'] }, async: false, hosts: { figma: 'map', crystal: 'map', penpot: 'degrade' } },
+      {
+        method: 'node.create',
+        route: 'operation',
+        tier: 'core',
+        configField: null,
+        op: 'create',
+        syntax: { calls: ['createRectangle'] },
+        async: false,
+        hosts: { figma: 'map', crystal: 'map', penpot: 'degrade' },
+      },
     ];
     expect(() => assertRegistryTotal(bad)).toThrow();
   });
 
   it('rejects a duplicate method', () => {
     const bad: CapabilityDescriptor[] = [
-      { method: 'node.create', route: 'operation', tier: 'core', configField: null, op: 'create', syntax: { calls: ['createRectangle'] }, async: false, hosts: { figma: 'map', crystal: 'map', penpot: 'map' } },
-      { method: 'node.create', route: 'operation', tier: 'core', configField: null, op: 'create', syntax: { calls: ['createRectangle'] }, async: false, hosts: { figma: 'map', crystal: 'map', penpot: 'map' } },
+      {
+        method: 'node.create',
+        route: 'operation',
+        tier: 'core',
+        configField: null,
+        op: 'create',
+        syntax: { calls: ['createRectangle'] },
+        async: false,
+        hosts: { figma: 'map', crystal: 'map', penpot: 'map' },
+      },
+      {
+        method: 'node.create',
+        route: 'operation',
+        tier: 'core',
+        configField: null,
+        op: 'create',
+        syntax: { calls: ['createRectangle'] },
+        async: false,
+        hosts: { figma: 'map', crystal: 'map', penpot: 'map' },
+      },
     ];
     expect(() => assertRegistryTotal(bad)).toThrow();
   });
 
   it('rejects an entry missing a host key', () => {
     const bad = [
-      { method: 'node.create', route: 'operation', tier: 'core', configField: null, op: 'create', syntax: { calls: ['createRectangle'] }, async: false, hosts: { figma: 'map', crystal: 'map' } } as unknown as CapabilityDescriptor,
+      {
+        method: 'node.create',
+        route: 'operation',
+        tier: 'core',
+        configField: null,
+        op: 'create',
+        syntax: { calls: ['createRectangle'] },
+        async: false,
+        hosts: { figma: 'map', crystal: 'map' },
+      } as unknown as CapabilityDescriptor,
     ];
     expect(() => assertRegistryTotal(bad)).toThrow();
   });

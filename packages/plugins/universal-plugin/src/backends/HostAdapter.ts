@@ -1,6 +1,12 @@
 import type { HostId } from '../host';
 import type { Capabilities } from '../capabilities';
-import type { CornerRadius, NodeId, NodeKind, NodeSnapshot, Operation } from '../ir/operation';
+import type {
+  CornerRadius,
+  NodeId,
+  NodeKind,
+  NodeSnapshot,
+  Operation,
+} from '../ir/operation';
 import type { RichNodeSnapshot } from '../ir/read';
 import type { Paint } from '../paint';
 import type { Stroke } from '../stroke';
@@ -10,11 +16,19 @@ import type { LayoutGrid } from '../layoutGrid';
 import type { DegradeDetail } from '../degrade';
 import type { ImageNodePropertiesPatch } from '../image';
 import type { FlexChildLayoutConfig, FlexLayoutConfig } from '../flexLayout';
-import type { NeutralVariableValue, VariableRef, VariableSetRef } from '../variable';
+import type {
+  NeutralVariableValue,
+  VariableRef,
+  VariableSetRef,
+} from '../variable';
 
 export interface VariableHostAdapter<SetHandle, VariableHandle> {
   createSet(name: string): SetHandle;
-  createVariable(set: SetHandle, name: string, value: NeutralVariableValue): VariableHandle;
+  createVariable(
+    set: SetHandle,
+    name: string,
+    value: NeutralVariableValue,
+  ): VariableHandle;
   removeSet(set: SetHandle): void;
   assertSet(name: string): void;
   assertVariable(name: string, value: NeutralVariableValue): void;
@@ -22,12 +36,20 @@ export interface VariableHostAdapter<SetHandle, VariableHandle> {
 
 export interface PluginDataHostAdapter<Handle> {
   setPrivate(handle: Handle, key: string, value: string): void;
-  setShared(handle: Handle, namespace: string, key: string, value: string): void;
+  setShared(
+    handle: Handle,
+    namespace: string,
+    key: string,
+    value: string,
+  ): void;
   assertPrivate(key: string, value: string): void;
   assertShared(namespace: string, key: string, value: string): void;
   checkpoint?(
     handle: Handle,
-    op: Extract<Operation, { kind: 'set-private-plugin-data' | 'set-shared-plugin-data' }>,
+    op: Extract<
+      Operation,
+      { kind: 'set-private-plugin-data' | 'set-shared-plugin-data' }
+    >,
   ): unknown;
   restore?(handle: Handle, checkpoint: unknown): void | Promise<void>;
 }
@@ -55,7 +77,11 @@ export interface HostCommitContext<NodeHandle, SetHandle, VariableHandle> {
  * caught by pre-flight; a soft loss lands the write AND reports the nuance. A new
  * degrade producer is a converter returning a non-empty array — no engine change.
  */
-export interface HostAdapter<Handle, SetHandle = unknown, VariableHandle = unknown> {
+export interface HostAdapter<
+  Handle,
+  SetHandle = unknown,
+  VariableHandle = unknown,
+> {
   readonly host: HostId;
   readonly variables: VariableHostAdapter<SetHandle, VariableHandle>;
   readonly pluginData: PluginDataHostAdapter<Handle>;
@@ -64,9 +90,17 @@ export interface HostAdapter<Handle, SetHandle = unknown, VariableHandle = unkno
   /** Create AND parent the node into the host's page/root; return the live handle. */
   createNode(kind: NodeKind): Handle;
   placeNode(handle: Handle, parent: Handle | null, index?: number): void;
-  groupNodes(handles: readonly Handle[], parent: Handle | null, index?: number): Handle;
+  groupNodes(
+    handles: readonly Handle[],
+    parent: Handle | null,
+    index?: number,
+  ): Handle;
   ungroup(handle: Handle): void;
-  setScalar(handle: Handle, prop: string, value: number | string | boolean): DegradeDetail[];
+  setScalar(
+    handle: Handle,
+    prop: string,
+    value: number | string | boolean,
+  ): DegradeDetail[];
   setFills(handle: Handle, paints: Paint[]): DegradeDetail[];
   setStrokes(handle: Handle, strokes: Stroke[]): DegradeDetail[];
   /**
@@ -79,9 +113,16 @@ export interface HostAdapter<Handle, SetHandle = unknown, VariableHandle = unkno
    */
   setEffects(handle: Handle, effects: Effect[]): DegradeDetail[];
   setText(handle: Handle, characters: string): DegradeDetail[];
-  setImageProperties(handle: Handle, value: ImageNodePropertiesPatch): DegradeDetail[];
+  setImageProperties(
+    handle: Handle,
+    value: ImageNodePropertiesPatch,
+  ): DegradeDetail[];
   setFlexLayout(handle: Handle, value: FlexLayoutConfig): DegradeDetail[];
-  setFlexChild(handle: Handle, parent: Handle, value: FlexChildLayoutConfig): DegradeDetail[];
+  setFlexChild(
+    handle: Handle,
+    parent: Handle,
+    value: FlexChildLayoutConfig,
+  ): DegradeDetail[];
   setCorner(handle: Handle, value: CornerRadius): DegradeDetail[];
   /**
    * Set BOTH constraint axes on a handle (the neutral `{ horizontal, vertical }`).
@@ -105,7 +146,11 @@ export interface HostAdapter<Handle, SetHandle = unknown, VariableHandle = unkno
    * crystal → buffers a `componentProperties.values[defId]` write; penpot → throws
    * `Unavailable` (its plugin API has no per-instance typed/variant setter).
    */
-  setComponentProperty(handle: Handle, defId: string, value: string | boolean): DegradeDetail[];
+  setComponentProperty(
+    handle: Handle,
+    defId: string,
+    value: string | boolean,
+  ): DegradeDetail[];
   remove(handle: Handle): void;
 
   // --- pure validators (no handle; the engine's atomic pre-flight) ---
@@ -164,9 +209,13 @@ export interface HostAdapter<Handle, SetHandle = unknown, VariableHandle = unkno
    * apply and translate them to awaited host calls here, after the whole op
    * stream is applied. Immediate hosts (live-handle mutation) omit it.
    */
-  flush?(ctx: HostCommitContext<Handle, SetHandle, VariableHandle>): Promise<void>;
+  flush?(
+    ctx: HostCommitContext<Handle, SetHandle, VariableHandle>,
+  ): Promise<void>;
   /** Compensate any writes performed by a failed flush. Called best-effort. */
-  rollback?(ctx: HostCommitContext<Handle, SetHandle, VariableHandle>): Promise<void>;
+  rollback?(
+    ctx: HostCommitContext<Handle, SetHandle, VariableHandle>,
+  ): Promise<void>;
 
   // --- optional: RICH read port (R1) — only session / reading hosts implement it ---
   //
@@ -177,7 +226,9 @@ export interface HostAdapter<Handle, SetHandle = unknown, VariableHandle = unkno
   /** The rich snapshot of one existing node, or `null` when absent. */
   getNodeRich?(id: NodeId): Promise<RichNodeSnapshot | null>;
   /** Every node in the page tree, optionally narrowed by a neutral predicate. */
-  findAll?(filter?: (n: RichNodeSnapshot) => boolean): Promise<RichNodeSnapshot[]>;
+  findAll?(
+    filter?: (n: RichNodeSnapshot) => boolean,
+  ): Promise<RichNodeSnapshot[]>;
   /** The current selection, rich. */
   getSelectionRich?(): Promise<RichNodeSnapshot[]>;
   /** The page root, rich (or `null` for an empty page). */

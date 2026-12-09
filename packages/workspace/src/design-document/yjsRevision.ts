@@ -24,7 +24,11 @@ interface Identity {
   readonly clients: Map<number, ClientRanges>;
   sv: Map<number, number>;
   hash?: string;
-  unread?: { ranges: Map<number, Range[]>; size: number; sv: Map<number, number> };
+  unread?: {
+    ranges: Map<number, Range[]>;
+    size: number;
+    sv: Map<number, number>;
+  };
 }
 
 /**
@@ -60,7 +64,11 @@ export function createYjsRevision(doc: Y.Doc, scope: CacheScope) {
     delete identity.hash;
     // Capture only this transaction's deletions and clocks. Do not retain the
     // transaction, which also owns changed types and observer metadata.
-    const unread = (identity.unread ??= { ranges: new Map(), size: 0, sv: identity.sv });
+    const unread = (identity.unread ??= {
+      ranges: new Map(),
+      size: 0,
+      sv: identity.sv,
+    });
     unread.sv = tx.afterState;
     for (const [client, ranges] of tx.deleteSet.clients) {
       let target = unread.ranges.get(client);
@@ -75,7 +83,8 @@ export function createYjsRevision(doc: Y.Doc, scope: CacheScope) {
   doc.on('beforeObserverCalls', publish);
   return {
     read(): string {
-      if (opening || pending || !observing || scope.disposed) return digest(Y.snapshot(doc));
+      if (opening || pending || !observing || scope.disposed)
+        return digest(Y.snapshot(doc));
       const identity = (current.current ??= fromSnapshot(Y.snapshot(doc)));
       if (identity.unread) {
         advance(doc, identity, identity.unread);
@@ -110,7 +119,11 @@ function fromSnapshot(snapshot: Y.Snapshot): Identity {
   return { clients, sv: snapshot.sv };
 }
 
-function advance(doc: Y.Doc, identity: Identity, unread: NonNullable<Identity['unread']>): void {
+function advance(
+  doc: Y.Doc,
+  identity: Identity,
+  unread: NonNullable<Identity['unread']>,
+): void {
   const added = unread.ranges;
   for (const [client, end] of unread.sv) {
     const start = identity.sv.get(client) ?? 0;
@@ -125,12 +138,19 @@ function advance(doc: Y.Doc, identity: Identity, unread: NonNullable<Identity['u
       if (!item.deleted) continue;
       if (!ranges) added.set(client, (ranges = []));
       const clock = Math.max(start, item.id.clock);
-      ranges.push({ clock, len: Math.min(end, item.id.clock + item.length) - clock });
+      ranges.push({
+        clock,
+        len: Math.min(end, item.id.clock + item.length) - clock,
+      });
     }
   }
   for (const [client, ranges] of added) {
     let target = identity.clients.get(client);
-    if (!target) identity.clients.set(client, (target = { ranges: [], windows: new Map() }));
+    if (!target)
+      identity.clients.set(
+        client,
+        (target = { ranges: [], windows: new Map() }),
+      );
     merge(target, ranges);
   }
   identity.sv = unread.sv;
@@ -153,7 +173,8 @@ function merge(target: ClientRanges, additions: Range[]): void {
       push(
         null,
         merged,
-        j >= additions.length || (i < ranges.length && ranges[i]!.clock <= additions[j]!.clock)
+        j >= additions.length ||
+          (i < ranges.length && ranges[i]!.clock <= additions[j]!.clock)
           ? ranges[i++]!
           : additions[j++]!,
       );
@@ -162,7 +183,11 @@ function merge(target: ClientRanges, additions: Range[]): void {
   }
 }
 
-function push(target: ClientRanges | null, ranges: Range[], range: Range): void {
+function push(
+  target: ClientRanges | null,
+  ranges: Range[],
+  range: Range,
+): void {
   const last = ranges[ranges.length - 1];
   if (last && last.clock + last.len >= range.clock) {
     last.len = Math.max(last.len, range.clock + range.len - last.clock);
@@ -237,7 +262,10 @@ function encode(identity: Identity): Uint8Array {
   return bytes;
 }
 
-function encodeWindows({ ranges, windows }: ClientRanges, parts: Uint8Array[]): void {
+function encodeWindows(
+  { ranges, windows }: ClientRanges,
+  parts: Uint8Array[],
+): void {
   let start = 0;
   while (start < ranges.length) {
     const window = windowOf(ranges[start]!.clock);

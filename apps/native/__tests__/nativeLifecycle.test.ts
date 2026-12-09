@@ -153,7 +153,8 @@ describe('native lifecycle', () => {
       false,
     );
     // An empty helper folder, even after a build that bundled the helper.
-    const localAi = '/workspace/crystal/apps/native/src-tauri/resources/local-ai';
+    const localAi =
+      '/workspace/crystal/apps/native/src-tauri/resources/local-ai';
     expect(directories.indexOf(`remove ${localAi}`)).toBeGreaterThanOrEqual(0);
     expect(directories.indexOf(`remove ${localAi}`)).toBeLessThan(
       directories.indexOf(localAi),

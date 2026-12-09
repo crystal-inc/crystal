@@ -1,6 +1,10 @@
 import { createRecorder } from '../universal/recorder';
 import type { NodeId, NodeSnapshot, Operation } from '../../ir/operation';
-import { type DegradeSink, type DegradeWarning, emitDegrades } from '../../degrade';
+import {
+  type DegradeSink,
+  type DegradeWarning,
+  emitDegrades,
+} from '../../degrade';
 import {
   type FacadeContext,
   type RichReadBackend,
@@ -36,10 +40,14 @@ export interface ActionReads {
  * `toScalarSnapshot` the one-shot rich path (`runWithFacadeRich`) uses, so the
  * two never diverge.
  */
-export async function loadActionReads(backend: SnapshotRichReadBackend): Promise<ActionReads> {
+export async function loadActionReads(
+  backend: SnapshotRichReadBackend,
+): Promise<ActionReads> {
   const captured = await backend.readActionSnapshot?.();
-  const selectionIds = captured?.selectionIds ?? await backend.selection();
-  const rich = captured ? richViewFromSnapshot(captured) : await loadRichView(backend);
+  const selectionIds = captured?.selectionIds ?? (await backend.selection());
+  const rich = captured
+    ? richViewFromSnapshot(captured)
+    : await loadRichView(backend);
   const hydrated = new Map<NodeId, NodeSnapshot>();
   for (const n of rich.findAll()) hydrated.set(n.id, toScalarSnapshot(n));
   for (const n of rich.selection) hydrated.set(n.id, toScalarSnapshot(n)); // selection is the fresher read — it wins
@@ -70,7 +78,12 @@ export function openRecorder<F>(
     selectionIds: reads.selectionIds,
     rich: reads.rich,
   });
-  return { facade, drain: () => rec.drain(), take: () => rec.take(), revoke: () => rec.revoke() };
+  return {
+    facade,
+    drain: () => rec.drain(),
+    take: () => rec.take(),
+    revoke: () => rec.revoke(),
+  };
 }
 
 /**
@@ -120,7 +133,9 @@ export interface SessionActionRunner<F> {
 /** Thrown when a scene op is reached with no active action boundary (should not happen — `main()` and every handler run inside one). */
 export class NoActiveActionError extends Error {
   constructor() {
-    super('plugin session: no active action boundary — a scene op ran outside main() and outside any event/message handler');
+    super(
+      'plugin session: no active action boundary — a scene op ran outside main() and outside any event/message handler',
+    );
     this.name = 'NoActiveActionError';
   }
 }
@@ -137,7 +152,8 @@ export function createSessionActionRunner<F>(
   backend: SnapshotRichReadBackend,
   buildFacade: (ctx: FacadeContext) => F,
   onDegrade?: DegradeSink,
-  onError: (error: unknown) => void = (error) => console.error('[universal-plugin] detached action failed', error),
+  onError: (error: unknown) => void = (error) =>
+    console.error('[universal-plugin] detached action failed', error),
   signal?: AbortSignal,
 ): SessionActionRunner<F> {
   let current: OpenRecorder<F> | undefined;
@@ -148,15 +164,22 @@ export function createSessionActionRunner<F>(
   const throwIfAborted = (): void => signal?.throwIfAborted();
   signal?.addEventListener('abort', () => current?.revoke(), { once: true });
 
-  const commit = async (label: string, ops: Operation[]): Promise<DegradeWarning[]> => {
+  const commit = async (
+    label: string,
+    ops: Operation[],
+  ): Promise<DegradeWarning[]> => {
     throwIfAborted();
-    if (signal && backend.commitAction) return backend.commitAction(label, ops, signal);
+    if (signal && backend.commitAction)
+      return backend.commitAction(label, ops, signal);
     // Legacy backends cannot cancel an in-flight commit. Do not throw after this
     // await: doing so would falsely report cancellation after a landed mutation.
     return backend.commit(label, ops);
   };
 
-  async function runOwned<R>(label: string, handler: () => R | Promise<R>): Promise<R> {
+  async function runOwned<R>(
+    label: string,
+    handler: () => R | Promise<R>,
+  ): Promise<R> {
     throwIfAborted();
     const reads = await loadActionReads(backend);
     throwIfAborted();
@@ -196,7 +219,10 @@ export function createSessionActionRunner<F>(
     // async plugin handlers. Queue complete actions so only one recorder can own
     // the stable session global at a time, including across handler awaits.
     const result = actionChain.then(() => runOwned(label, handler));
-    actionChain = result.then(() => undefined, () => undefined);
+    actionChain = result.then(
+      () => undefined,
+      () => undefined,
+    );
     return result;
   }
 

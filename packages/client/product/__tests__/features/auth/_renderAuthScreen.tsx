@@ -20,7 +20,9 @@ function CurrentRoute() {
 }
 
 export function currentRoute(): unknown {
-  return JSON.parse(screen.getByLabelText('Current route').textContent ?? 'null');
+  return JSON.parse(
+    screen.getByLabelText('Current route').textContent ?? 'null',
+  );
 }
 
 /**

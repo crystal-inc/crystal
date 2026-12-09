@@ -57,7 +57,10 @@ export function CheckInboxScreen({
           : 'Open the link we emailed you to choose your password. To get a new one, enter your address.'
       }
     >
-      <AuthForm label='Send the confirmation link again' onSubmit={handleResend}>
+      <AuthForm
+        label='Send the confirmation link again'
+        onSubmit={handleResend}
+      >
         <AuthField
           label='Email'
           placeholder='Email'

@@ -2,7 +2,11 @@ import type { RGBA } from './rgba';
 import type { BlendMode } from './blend';
 import type { ProgramEffect } from './program';
 
-export type EffectType = 'dropShadow' | 'innerShadow' | 'blur' | 'backgroundBlur';
+export type EffectType =
+  | 'dropShadow'
+  | 'innerShadow'
+  | 'blur'
+  | 'backgroundBlur';
 
 /**
  * Every effect type, in the order they are offered to the user.
@@ -31,7 +35,9 @@ export const EFFECT_TYPES = [
  * the assignment below fails, which is the error that sends you to the list.
  */
 type MissingEffectType = Exclude<EffectType, (typeof EFFECT_TYPES)[number]>;
-const EXHAUSTIVE_EFFECT_TYPES: [MissingEffectType] extends [never] ? true : never = true;
+const EXHAUSTIVE_EFFECT_TYPES: [MissingEffectType] extends [never]
+  ? true
+  : never = true;
 void EXHAUSTIVE_EFFECT_TYPES;
 
 export interface BuiltinEffect {

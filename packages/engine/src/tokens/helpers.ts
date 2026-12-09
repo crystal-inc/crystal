@@ -7,7 +7,8 @@ import { COMPILED_TOKEN_REGISTRY } from './registry';
 /** Default TokenValue for each token type. */
 export function getDefaultTokenValue(type: TokenType): TokenValue {
   const value = COMPILED_TOKEN_REGISTRY.byType.get(type)?.defaultValue;
-  if (!value) throw new PersistedTokenDecodeError(`unknown token type: ${String(type)}`);
+  if (!value)
+    throw new PersistedTokenDecodeError(`unknown token type: ${String(type)}`);
   return structuredClone(value);
 }
 
@@ -36,11 +37,12 @@ export function isTokenType(value: unknown): value is TokenType {
 // --- Composite type detection ---
 
 /** Set of composite token types. */
-export const COMPOSITE_TOKEN_TYPES: ReadonlySet<TokenType> = new Set<CompositeTokenType>([
-  ...COMPILED_TOKEN_REGISTRY.definitions
-    .filter(({ value }) => value.kind === 'composite')
-    .map(({ type }) => type as CompositeTokenType),
-]);
+export const COMPOSITE_TOKEN_TYPES: ReadonlySet<TokenType> =
+  new Set<CompositeTokenType>([
+    ...COMPILED_TOKEN_REGISTRY.definitions
+      .filter(({ value }) => value.kind === 'composite')
+      .map(({ type }) => type as CompositeTokenType),
+  ]);
 
 /** Type guard for composite token types. */
 export function isCompositeType(type: TokenType): type is CompositeTokenType {
@@ -52,7 +54,11 @@ export function isCompositeType(type: TokenType): type is CompositeTokenType {
 /** All dimension-family subtypes (and the legacy umbrella) treated uniformly by numeric resolvers. */
 export const DIMENSION_SUBTYPES = [
   'dimension',
-  'sizing', 'spacing',
-  'borderRadius', 'strokeWidth',
-  'fontSize', 'lineHeight', 'letterSpacing',
+  'sizing',
+  'spacing',
+  'borderRadius',
+  'strokeWidth',
+  'fontSize',
+  'lineHeight',
+  'letterSpacing',
 ] as const;

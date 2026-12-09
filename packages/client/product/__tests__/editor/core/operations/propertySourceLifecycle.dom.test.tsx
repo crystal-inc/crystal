@@ -1184,7 +1184,8 @@ describe('Sizing Property-source public lifecycle', () => {
       total: 1,
       alreadyApplied: false,
     });
-    const effects = page.sceneGraph.getNode(card.id)!.components.effects!.effects;
+    const effects = page.sceneGraph.getNode(card.id)!.components.effects!
+      .effects;
     expect(effects).toHaveLength(2);
     expect(effects[0]).toEqual(originalShadow);
     expect(effects[1]).toMatchObject({
@@ -1202,7 +1203,9 @@ describe('Sizing Property-source public lifecycle', () => {
     ).toHaveLength(6);
 
     await doc.atomic('Remove bound shadow', () =>
-      page.sceneGraph.replaceCollectionItems(card.id, 'effects', [originalShadow]),
+      page.sceneGraph.replaceCollectionItems(card.id, 'effects', [
+        originalShadow,
+      ]),
     );
 
     const unbind = renderHook(() => useUnbindToken(), { wrapper });
@@ -1219,9 +1222,9 @@ describe('Sizing Property-source public lifecycle', () => {
       page.sceneGraph.getNode(card.id)!.components.valueSources,
     ).toBeUndefined();
 
-    expect(page.sceneGraph.getNode(card.id)!.components.effects!.effects).toEqual([
-      originalShadow,
-    ]);
+    expect(
+      page.sceneGraph.getNode(card.id)!.components.effects!.effects,
+    ).toEqual([originalShadow]);
 
     apply.unmount();
     detachGraph();

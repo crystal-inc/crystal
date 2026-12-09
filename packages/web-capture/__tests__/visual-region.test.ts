@@ -101,7 +101,8 @@ describe('visual region isolation', () => {
     });
     const after = await pixels(page, clip);
     for (let y = 0; y < 60; y++)
-      for (let x = 0; x < 100; x++) expect(after(x, y)).toEqual([255, 0, 0, 255]);
+      for (let x = 0; x < 100; x++)
+        expect(after(x, y)).toEqual([255, 0, 0, 255]);
   });
 
   it('restores every inline style it changed', async () => {
@@ -153,7 +154,9 @@ describe('visualRegionClip', () => {
   });
 
   it('cuts what lies before the document origin and returns it as padding', () => {
-    expect(visualRegionClip({ x: -5.5, y: -10, width: 30, height: 40 })).toEqual({
+    expect(
+      visualRegionClip({ x: -5.5, y: -10, width: 30, height: 40 }),
+    ).toEqual({
       clip: { x: 0, y: 0, width: 24.5, height: 30 },
       padLeft: 6,
       padTop: 10,
@@ -161,7 +164,9 @@ describe('visualRegionClip', () => {
   });
 
   it('answers null when nothing of the region is in the document', () => {
-    expect(visualRegionClip({ x: -30, y: 0, width: 30, height: 40 })).toBeNull();
+    expect(
+      visualRegionClip({ x: -30, y: 0, width: 30, height: 40 }),
+    ).toBeNull();
     expect(visualRegionClip({ x: 0, y: 0, width: 0, height: 40 })).toBeNull();
   });
 });

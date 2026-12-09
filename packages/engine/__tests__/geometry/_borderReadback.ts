@@ -43,10 +43,22 @@ export function cornerReaches(
   };
 
   // Clockwise from the top-left, matching the contour's own emission order.
-  const topLeft = read((first, second) => ({ rx: second.x - L, ry: first.y - T }));
-  const topRight = read((first, second) => ({ rx: R - first.x, ry: second.y - T }));
-  const bottomRight = read((first, second) => ({ rx: R - second.x, ry: B - first.y }));
-  const bottomLeft = read((first, second) => ({ rx: first.x - L, ry: B - second.y }));
+  const topLeft = read((first, second) => ({
+    rx: second.x - L,
+    ry: first.y - T,
+  }));
+  const topRight = read((first, second) => ({
+    rx: R - first.x,
+    ry: second.y - T,
+  }));
+  const bottomRight = read((first, second) => ({
+    rx: R - second.x,
+    ry: B - first.y,
+  }));
+  const bottomLeft = read((first, second) => ({
+    rx: first.x - L,
+    ry: B - second.y,
+  }));
   return { topLeft, topRight, bottomRight, bottomLeft };
 }
 
@@ -61,6 +73,7 @@ export function cornerReaches(
  */
 export function sameLength(actual: number, expected: number): boolean {
   return (
-    Math.abs(actual - expected) <= 1e-9 * Math.max(1, Math.abs(actual), Math.abs(expected))
+    Math.abs(actual - expected) <=
+    1e-9 * Math.max(1, Math.abs(actual), Math.abs(expected))
   );
 }

@@ -1,5 +1,8 @@
 import type { PresenceProvider } from './PresenceProvider';
-import { readKeyedPresenceSlot, CANVAS_BACKGROUND_GESTURE_SLOT } from './PresenceProvider';
+import {
+  readKeyedPresenceSlot,
+  CANVAS_BACKGROUND_GESTURE_SLOT,
+} from './PresenceProvider';
 import type { CanvasBackgroundState } from '../types';
 
 /**
@@ -18,7 +21,8 @@ export function readCanvasBackgroundGesture(
   const v = readKeyedPresenceSlot(presence, CANVAS_BACKGROUND_GESTURE_SLOT);
   if (v === null || typeof v !== 'object') return null;
   const bg = v as Partial<CanvasBackgroundState>;
-  return typeof bg.color === 'string' && (bg.pattern === 'dots' || bg.pattern === 'plain')
+  return typeof bg.color === 'string' &&
+    (bg.pattern === 'dots' || bg.pattern === 'plain')
     ? (v as CanvasBackgroundState)
     : null;
 }

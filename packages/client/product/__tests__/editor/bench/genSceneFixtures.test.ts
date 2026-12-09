@@ -29,7 +29,11 @@ import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
 import { DeltaSerializerV2 } from '@repo/renderer/render-core/delta/DeltaSerializerV2';
 
-import { buildBenchScene, BENCH_SCENES, type BenchSceneId } from '@/features/editor/bench/buildBenchScene';
+import {
+  buildBenchScene,
+  BENCH_SCENES,
+  type BenchSceneId,
+} from '@/features/editor/bench/buildBenchScene';
 
 const FIXTURES_DIR = resolve(
   dirname(fileURLToPath(import.meta.url)),
@@ -59,7 +63,10 @@ const FULL_DRIFT_CHECK: ReadonlySet<BenchSceneId> = new Set<BenchSceneId>([
 function serializeScene(id: BenchSceneId): Uint8Array {
   const graph = createStandaloneSceneGraph();
   buildBenchScene(graph, id);
-  const buf = new DeltaSerializerV2(graph, new LocalScene(graph)).serializeBulk();
+  const buf = new DeltaSerializerV2(
+    graph,
+    new LocalScene(graph),
+  ).serializeBulk();
   return new Uint8Array(buf);
 }
 
@@ -78,10 +85,16 @@ function reconcileScene(id: BenchSceneId): void {
   const committed = new Uint8Array(readFileSync(path));
   if (FULL_DRIFT_CHECK.has(id)) {
     const bytes = serializeScene(id);
-    expect(Buffer.from(committed).equals(Buffer.from(bytes)), `drift in scenes/${id}.delta.bin`).toBe(true);
+    expect(
+      Buffer.from(committed).equals(Buffer.from(bytes)),
+      `drift in scenes/${id}.delta.bin`,
+    ).toBe(true);
   } else {
     // Large stress fixture — presence + non-empty is the cheap guard.
-    expect(committed.length, `empty committed fixture scenes/${id}.delta.bin`).toBeGreaterThan(0);
+    expect(
+      committed.length,
+      `empty committed fixture scenes/${id}.delta.bin`,
+    ).toBeGreaterThan(0);
   }
 }
 

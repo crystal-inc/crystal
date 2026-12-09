@@ -56,9 +56,9 @@ describe('SignUpScreen', () => {
   it('opens with the name and address check-inbox hands back through "Change it"', () => {
     renderAuthScreen(<SignUpScreen name='Ada' email='ada@crystal.test' />);
 
-    expect(
-      (screen.getByLabelText('Full name') as HTMLInputElement).value,
-    ).toBe('Ada');
+    expect((screen.getByLabelText('Full name') as HTMLInputElement).value).toBe(
+      'Ada',
+    );
     expect((screen.getByLabelText('Email') as HTMLInputElement).value).toBe(
       'ada@crystal.test',
     );

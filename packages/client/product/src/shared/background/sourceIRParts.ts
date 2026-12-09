@@ -15,10 +15,7 @@ import {
   type SourceImportIRTransfer,
   type SourceImportNodeTransfer,
 } from '@repo/engine/import';
-import {
-  runStepsInSlices,
-  type WriteSlices,
-} from '@repo/workspace/operations';
+import { runStepsInSlices, type WriteSlices } from '@repo/workspace/operations';
 
 /** A run of a page's nodes, sent ahead of the rest of the IR. */
 export interface SourceIRNodesPart {

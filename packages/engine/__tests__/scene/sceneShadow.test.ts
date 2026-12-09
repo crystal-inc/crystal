@@ -88,7 +88,9 @@ describe('rebuildShadow', () => {
     });
 
     const node = rebuildShadow(nodes.get('n1')!)!;
-    expect(node.components.cornerRadius).toEqual({ cornerRadius: uniformValue(8) });
+    expect(node.components.cornerRadius).toEqual({
+      cornerRadius: uniformValue(8),
+    });
   });
 
   it('omits cornerRadius when absent', () => {
@@ -113,16 +115,26 @@ describe('rebuildShadow', () => {
     });
 
     const first = rebuildShadow(nodes.get('n1')!)!;
-    const second = rebuildShadow(nodes.get('n1')!, first, new Set(['transform']))!;
+    const second = rebuildShadow(
+      nodes.get('n1')!,
+      first,
+      new Set(['transform']),
+    )!;
 
     // Top-level object swapped
     expect(Object.is(first, second)).toBe(false);
     // transform was touched — new reference
-    expect(Object.is(first.components.transform, second.components.transform)).toBe(false);
+    expect(
+      Object.is(first.components.transform, second.components.transform),
+    ).toBe(false);
     // cornerRadius NOT touched — reused
-    expect(Object.is(first.components.cornerRadius, second.components.cornerRadius)).toBe(true);
+    expect(
+      Object.is(first.components.cornerRadius, second.components.cornerRadius),
+    ).toBe(true);
     // fills NOT touched — reused
-    expect(Object.is(first.components.fills, second.components.fills)).toBe(true);
+    expect(Object.is(first.components.fills, second.components.fills)).toBe(
+      true,
+    );
   });
 
   it('removes a component slot when touched and now absent', () => {

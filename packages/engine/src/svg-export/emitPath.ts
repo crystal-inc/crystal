@@ -13,7 +13,10 @@ import { fmt } from './format';
  * and `Z`. This is the ONE bezier→`d` writer — callers feed it `nodeToSubPaths`
  * output so rect/ellipse/line/path all serialize through the same path builder.
  */
-export function subPathsToPathD(subPaths: readonly SubPath[], precision = 3): string {
+export function subPathsToPathD(
+  subPaths: readonly SubPath[],
+  precision = 3,
+): string {
   const f = (n: number) => fmt(n, precision);
   const out: string[] = [];
 
@@ -42,7 +45,9 @@ export function subPathsToPathD(subPaths: readonly SubPath[], precision = 3): st
         const c1y = cur.y + (ho?.y ?? 0);
         const c2x = next.x + (hi?.x ?? 0);
         const c2y = next.y + (hi?.y ?? 0);
-        out.push(`C ${f(c1x)} ${f(c1y)} ${f(c2x)} ${f(c2y)} ${f(next.x)} ${f(next.y)}`);
+        out.push(
+          `C ${f(c1x)} ${f(c1y)} ${f(c2x)} ${f(c2y)} ${f(next.x)} ${f(next.y)}`,
+        );
       }
     }
 

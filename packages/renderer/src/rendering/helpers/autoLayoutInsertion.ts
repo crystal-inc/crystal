@@ -125,7 +125,8 @@ export function resolveAutoLayoutReorderSlot(
   for (
     let index = directionStep < 0 ? first - 1 : first;
     index >= 0 && index < steps.length;
-    index += directionStep) {
+    index += directionStep
+  ) {
     const step = steps[index]!;
     if (travel < passed + REORDER_TRAVEL_FRACTION * step) break;
     slot += directionStep;

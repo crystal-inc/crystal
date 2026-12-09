@@ -51,7 +51,12 @@ function wrapWords(text: string, width: number): string[] {
   return lines;
 }
 
-function renderOption(name: string, spec: CliOptionSpec, column: number, width: number): string {
+function renderOption(
+  name: string,
+  spec: CliOptionSpec,
+  column: number,
+  width: number,
+): string {
   const label = optionLabel(name, spec);
   const [firstLine = '', ...restLines] = wrapWords(optionText(spec), width);
   const head = `${INDENT}${label.padEnd(column - INDENT.length)}${firstLine}`;
@@ -61,12 +66,16 @@ function renderOption(name: string, spec: CliOptionSpec, column: number, width: 
 
 export function renderUsage(spec: CliUsageSpec): string {
   const entries = Object.entries(spec.options);
-  const maxLabelLength = Math.max(...entries.map(([name, opt]) => optionLabel(name, opt).length));
+  const maxLabelLength = Math.max(
+    ...entries.map(([name, opt]) => optionLabel(name, opt).length),
+  );
   const column = INDENT.length + maxLabelLength + COLUMN_GAP;
   const width = Math.max(TOTAL_WIDTH - column, 20);
 
   const optionsBlock = `Options:\n${entries.map(([name, opt]) => renderOption(name, opt, column, width)).join('\n')}`;
-  const examplesBlock = spec.examples ? `\n\nExamples:\n${spec.examples.map((e) => `  ${e}`).join('\n')}` : '';
+  const examplesBlock = spec.examples
+    ? `\n\nExamples:\n${spec.examples.map((e) => `  ${e}`).join('\n')}`
+    : '';
 
   return `Usage: ${spec.command}\n\n${spec.description}\n\n${optionsBlock}${examplesBlock}\n`;
 }

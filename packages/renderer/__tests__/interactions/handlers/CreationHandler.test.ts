@@ -642,9 +642,9 @@ describe('CreationHandler — authored viewport-box creation', () => {
 
     await h.handler.onPointerUp(up(60, 80), canvas);
     expect(h.getCreationProperties).toHaveBeenCalledExactlyOnceWith('rect');
-    expect([...h.graph.getAllNodes().values()].map((node) => node.type)).toEqual(
-      ['rect'],
-    );
+    expect(
+      [...h.graph.getAllNodes().values()].map((node) => node.type),
+    ).toEqual(['rect']);
   });
 
   it('keeps the first valid geometry canonical while the pointer is held', () => {
@@ -935,12 +935,7 @@ describe('CreationHandler — authored viewport-box creation', () => {
     expect(h.presence.getLocalPresence()).toBeNull();
   });
 
-  it.each([
-    'pointer release',
-    'Escape',
-    'pointer-cancel',
-    'destroy',
-  ] as const)(
+  it.each(['pointer release', 'Escape', 'pointer-cancel', 'destroy'] as const)(
     'settles final frame capture and reveals its fill on %s',
     async (terminal) => {
       h.graph.addNode({
@@ -1178,7 +1173,9 @@ describe('CreationHandler — authored viewport-box creation', () => {
       expect(readAutoLayoutInsertion(h.context)).toBeNull();
       await h.handler.onPointerUp(up(70, 70), canvas);
       expect(h.graph.getChildIds(parent.id)).toEqual([]);
-      const outside = [...h.graph.getAllNodes().keys()].filter((id) => id !== parent.id);
+      const outside = [...h.graph.getAllNodes().keys()].filter(
+        (id) => id !== parent.id,
+      );
       clearSettledCreation(h, ...outside);
       h.graph.removeNode(parent.id);
     }
@@ -1221,14 +1218,30 @@ describe('CreationHandler — authored viewport-box creation', () => {
     h.graph.addNode({
       ...createNode('frame', {
         transform: { x: 0, y: 0, width: 400, height: 200 },
-        children: { flexLayout: { ...DEFAULT_FLEX_LAYOUT, distribution: { mode: 'packed', gap: 10 }, sizing: { horizontal: 'fixed', vertical: 'fixed' } } },
+        children: {
+          flexLayout: {
+            ...DEFAULT_FLEX_LAYOUT,
+            distribution: { mode: 'packed', gap: 10 },
+            sizing: { horizontal: 'fixed', vertical: 'fixed' },
+          },
+        },
       }),
       id: 'target',
     });
     for (const [i, id] of ['first', 'middle', 'last'].entries())
-      h.graph.addNode({ ...createNode('rect', { transform: { x: i * 110, y: 0, width: 100, height: 100 } }), id }, 'target');
+      h.graph.addNode(
+        {
+          ...createNode('rect', {
+            transform: { x: i * 110, y: 0, width: 100, height: 100 },
+          }),
+          id,
+        },
+        'target',
+      );
     h.setTool('shapes', 'rect');
-    const staging = createStagingHarness(h.graph, { host: { getActivePageId: () => 'page-1' } });
+    const staging = createStagingHarness(h.graph, {
+      host: { getActivePageId: () => 'page-1' },
+    });
     h.context.staging = staging.staging;
     return staging;
   }
@@ -1238,36 +1251,63 @@ describe('CreationHandler — authored viewport-box creation', () => {
     try {
       h.handler.onPointerDown(down(150, 50), canvas);
       expect(readAutoLayoutInsertion(h.context)?.structuralIndex).toBe(1);
-      const departure = staging.staging.beginDeparture({ pageId: 'page-1', rootIds: ['middle'] });
+      const departure = staging.staging.beginDeparture({
+        pageId: 'page-1',
+        rootIds: ['middle'],
+      });
       expect(readAutoLayoutInsertion(h.context)?.structuralIndex).toBe(2);
       await h.handler.onPointerUp(up(150, 50), canvas);
-      expect(h.graph.getChildIds('target')).toEqual(['first', 'middle', expect.any(String), 'last']);
+      expect(h.graph.getChildIds('target')).toEqual([
+        'first',
+        'middle',
+        expect.any(String),
+        'last',
+      ]);
       departure.end();
       expect(readAutoLayoutInsertion(h.context)).toBeNull();
-    } finally { staging.dispose(); }
+    } finally {
+      staging.dispose();
+    }
   });
 
   it('inserts before the shown sibling after the departing node is removed', async () => {
     const staging = createStagedFlowRow();
     try {
       h.handler.onPointerDown(down(150, 50), canvas);
-      const departure = staging.staging.beginDeparture({ pageId: 'page-1', rootIds: ['middle'] });
+      const departure = staging.staging.beginDeparture({
+        pageId: 'page-1',
+        rootIds: ['middle'],
+      });
       expect(readAutoLayoutInsertion(h.context)?.structuralIndex).toBe(2);
       h.graph.removeNode('middle');
       departure.end();
       await h.handler.onPointerUp(up(150, 50), canvas);
-      expect(h.graph.getChildIds('target')).toEqual(['first', expect.any(String), 'last']);
-    } finally { staging.dispose(); }
+      expect(h.graph.getChildIds('target')).toEqual([
+        'first',
+        expect.any(String),
+        'last',
+      ]);
+    } finally {
+      staging.dispose();
+    }
   });
 
   it('keeps the last shown sibling boundary for a drawn creation admitted after release', async () => {
     const pending = deferred();
-    h = makeHarness({ commitImplementation: async (_label, apply, graph) => { await pending.promise; apply(graph); } });
+    h = makeHarness({
+      commitImplementation: async (_label, apply, graph) => {
+        await pending.promise;
+        apply(graph);
+      },
+    });
     const staging = createStagedFlowRow();
     try {
       h.handler.onPointerDown(down(150, 50), canvas);
       const drawing = h.handler.onPointerMove(move(180, 90), canvas);
-      const departure = staging.staging.beginDeparture({ pageId: 'page-1', rootIds: ['middle'] });
+      const departure = staging.staging.beginDeparture({
+        pageId: 'page-1',
+        rootIds: ['middle'],
+      });
       expect(readAutoLayoutInsertion(h.context)?.structuralIndex).toBe(2);
       const release = h.handler.onPointerUp(up(180, 90), canvas);
       expect(readAutoLayoutInsertion(h.context)).toBeNull();
@@ -1276,11 +1316,18 @@ describe('CreationHandler — authored viewport-box creation', () => {
       expect(readAutoLayoutInsertion(h.context)?.structuralIndex).toBe(0);
       pending.resolve();
       await Promise.all([drawing, release]);
-      expect(h.graph.getChildIds('target')).toEqual(['first', 'middle', expect.any(String), 'last']);
+      expect(h.graph.getChildIds('target')).toEqual([
+        'first',
+        'middle',
+        expect.any(String),
+        'last',
+      ]);
       expect(readAutoLayoutInsertion(h.context)?.structuralIndex).toBe(0);
       await h.handler.onCancel('context-changed', cancel(5, 50), canvas);
       departure.end();
-    } finally { staging.dispose(); }
+    } finally {
+      staging.dispose();
+    }
   });
 
   it('does not create into a parent that began departing while the creation was queued', async () => {
@@ -1300,12 +1347,24 @@ describe('CreationHandler — authored viewport-box creation', () => {
       const error = vi.spyOn(console, 'error');
       try {
         h.handler.onPointerDown(down(150, 50), canvas);
-        const drawing = drag ? h.handler.onPointerMove(move(180, 90), canvas) : undefined;
-        const release = h.handler.onPointerUp(up(drag ? 180 : 150, drag ? 90 : 50), canvas);
-        const departure = staging.staging.beginDeparture({ pageId: 'page-1', rootIds: ['target'] });
+        const drawing = drag
+          ? h.handler.onPointerMove(move(180, 90), canvas)
+          : undefined;
+        const release = h.handler.onPointerUp(
+          up(drag ? 180 : 150, drag ? 90 : 50),
+          canvas,
+        );
+        const departure = staging.staging.beginDeparture({
+          pageId: 'page-1',
+          rootIds: ['target'],
+        });
         pending.resolve();
         await Promise.all([drawing, release]);
-        expect(h.graph.getChildIds('target')).toEqual(['first', 'middle', 'last']);
+        expect(h.graph.getChildIds('target')).toEqual([
+          'first',
+          'middle',
+          'last',
+        ]);
         expect(error).not.toHaveBeenCalled();
         expect(h.setActiveTool).toHaveBeenCalledWith('move');
         expect(readAutoLayoutInsertion(h.context)).toBeNull();
@@ -1319,7 +1378,12 @@ describe('CreationHandler — authored viewport-box creation', () => {
 
   it('applies a queued click to the page captured by its command after navigation', async () => {
     const pending = deferred();
-    h = makeHarness({ commitImplementation: async (_label, apply, graph) => { await pending.promise; apply(graph); } });
+    h = makeHarness({
+      commitImplementation: async (_label, apply, graph) => {
+        await pending.promise;
+        apply(graph);
+      },
+    });
     const staging = createStagedFlowRow();
     try {
       h.handler.onPointerDown(down(150, 50), canvas);
@@ -1328,10 +1392,17 @@ describe('CreationHandler — authored viewport-box creation', () => {
       h.setGraph(other);
       pending.resolve();
       await release;
-      expect(h.graph.getChildIds('target')).toEqual(['first', expect.any(String), 'middle', 'last']);
+      expect(h.graph.getChildIds('target')).toEqual([
+        'first',
+        expect.any(String),
+        'middle',
+        'last',
+      ]);
       expect(other.getAllNodes().size).toBe(0);
       expect(h.select).not.toHaveBeenCalled();
-    } finally { staging.dispose(); }
+    } finally {
+      staging.dispose();
+    }
   });
 
   it('uses normal auto-layout insertion without fill suppression or sibling capture', async () => {
@@ -1468,17 +1539,16 @@ describe('CreationHandler — authored viewport-box creation', () => {
       parent.id,
     );
     h.graph.addNode(child('flow-a', 20), parent.id);
-    h.graph.addNode(
-      child('hidden-between', 70, { visible: false }),
-      parent.id,
-    );
+    h.graph.addNode(child('hidden-between', 70, { visible: false }), parent.id);
     h.graph.addNode(child('flow-b', 120), parent.id);
     h.graph.addNode(
       child('absolute-after', 260, { absolute: true }),
       parent.id,
     );
-    const initialBoxes = [h.graph.getNode(parent.id)!, ...h.graph.getChildren(parent.id)]
-      .map((node) => [node.id, { ...node.components.transform }] as const);
+    const initialBoxes = [
+      h.graph.getNode(parent.id)!,
+      ...h.graph.getChildren(parent.id),
+    ].map((node) => [node.id, { ...node.components.transform }] as const);
     h.setTool('frame');
     for (const { name, pointerX, expected } of [
       {
@@ -2042,7 +2112,9 @@ describe('CreationHandler — text tool', () => {
       width: 50,
       height: 70,
     });
-    expect(h.select).toHaveBeenLastCalledWith([nodeSceneTarget(authored[0]!.id)]);
+    expect(h.select).toHaveBeenLastCalledWith([
+      nodeSceneTarget(authored[0]!.id),
+    ]);
 
     h.handler.onPointerMove(move(110, 60), canvas);
     expect(h.graph.getAllNodes().size).toBe(1);
@@ -2555,7 +2627,10 @@ it('draws a triangle and a five-point star with their exact default radial prope
     expect(h.graph.getNode(node.id)?.type).toBe(type);
     await h.handler.onPointerUp(up(90, 70), canvas);
 
-    expect(h.commit).toHaveBeenCalledExactlyOnceWith(`Create ${type}`, expect.any(Function));
+    expect(h.commit).toHaveBeenCalledExactlyOnceWith(
+      `Create ${type}`,
+      expect.any(Function),
+    );
     const committed = h.graph.getNode(node.id);
     expect(h.graph.getAllNodes().size).toBe(1);
     expect(committed?.type).toBe(type);
@@ -3165,7 +3240,9 @@ it('reconciles live alignment guides for a rectangle and line on Shift transitio
         .some((g) => g.axis === 'y' && g.value === 100),
     ).toBe(true);
     await h.handler.onPointerUp(up(197, 98), canvas);
-    const created = [...h.graph.getAllNodes().keys()].filter((id) => id !== target.id);
+    const created = [...h.graph.getAllNodes().keys()].filter(
+      (id) => id !== target.id,
+    );
     expect(created).toHaveLength(1);
     clearSettledCreation(h, ...created);
   }

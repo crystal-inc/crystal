@@ -1,6 +1,6 @@
-import type { Point } from "./actionTrace.ts";
-import type { InputBinding, PinchGesture } from "./binding.ts";
-import type { W3cPointerInputSource } from "./encoding/w3c.ts";
+import type { Point } from './actionTrace.ts';
+import type { InputBinding, PinchGesture } from './binding.ts';
+import type { W3cPointerInputSource } from './encoding/w3c.ts';
 
 /**
  * Touch input binding (Appium XCUITest / UiAutomator2, W3C touch actions).
@@ -22,11 +22,11 @@ import type { W3cPointerInputSource } from "./encoding/w3c.ts";
  */
 
 /** W3C pointer type for a finger contact — a real touch, not a mouse. */
-const TOUCH_POINTER_TYPE = "touch" as const;
+const TOUCH_POINTER_TYPE = 'touch' as const;
 
 /** Distinct pointer ids for a synchronized two-finger gesture (pinch/rotate). */
-const PRIMARY_FINGER_ID = "crystal-touch";
-const SECONDARY_FINGER_ID = "crystal-touch-2";
+const PRIMARY_FINGER_ID = 'crystal-touch';
+const SECONDARY_FINGER_ID = 'crystal-touch-2';
 
 /**
  * Floor applied to every touch move duration. Mirrors the native (Mac2) binding:
@@ -50,13 +50,13 @@ function replayTouchPointer(
   driver: WebdriverIO.Browser,
   source: W3cPointerInputSource,
 ): Promise<void> {
-  const action = driver.action("pointer", {
+  const action = driver.action('pointer', {
     parameters: { pointerType: TOUCH_POINTER_TYPE },
   });
 
   for (const step of source.actions) {
     switch (step.type) {
-      case "pointerMove":
+      case 'pointerMove':
         action.move({
           origin: step.origin,
           x: step.x,
@@ -64,13 +64,13 @@ function replayTouchPointer(
           duration: Math.max(MIN_TOUCH_MOVE_DURATION_MS, step.duration),
         });
         break;
-      case "pointerDown":
+      case 'pointerDown':
         action.down({ button: step.button });
         break;
-      case "pointerUp":
+      case 'pointerUp':
         action.up({ button: step.button });
         break;
-      case "pause":
+      case 'pause':
         action.pause(step.duration);
         break;
     }
@@ -86,16 +86,16 @@ function fingerContact(
   end: Point,
 ) {
   return driver
-    .action("pointer", { id, parameters: { pointerType: TOUCH_POINTER_TYPE } })
+    .action('pointer', { id, parameters: { pointerType: TOUCH_POINTER_TYPE } })
     .move({
-      origin: "viewport",
+      origin: 'viewport',
       x: start.x,
       y: start.y,
       duration: MIN_TOUCH_MOVE_DURATION_MS,
     })
     .down({ button: 0 })
     .move({
-      origin: "viewport",
+      origin: 'viewport',
       x: end.x,
       y: end.y,
       duration: PINCH_TRAVEL_DURATION_MS,

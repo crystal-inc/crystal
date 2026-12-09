@@ -12,7 +12,13 @@ import {
 } from '@repo/renderer/render-core/instrumentation/flipGateMetrics';
 
 const emptyLatency = {
-  count: 0, p50: 0, p95: 0, p99: 0, min: 0, max: 0, mean: 0,
+  count: 0,
+  p50: 0,
+  p95: 0,
+  p99: 0,
+  min: 0,
+  max: 0,
+  mean: 0,
 };
 
 describe('latency report', () => {
@@ -20,14 +26,25 @@ describe('latency report', () => {
     expect(percentile([], 0.5)).toBe(0);
     expect(latencyStats([])).toEqual(emptyLatency);
     expect(latencyStats([42])).toEqual({
-      count: 1, p50: 42, p95: 42, p99: 42, min: 42, max: 42, mean: 42,
+      count: 1,
+      p50: 42,
+      p95: 42,
+      p99: 42,
+      min: 42,
+      max: 42,
+      mean: 42,
     });
   });
 
   it('interpolates unsorted samples and clamps the range', () => {
     expect(percentile([4, 1, 3, 2], 0.5)).toBe(2.5);
     const samples = [5, 1, 9, 3];
-    for (const [percent, value] of [[-1, 1], [0, 1], [1, 9], [2, 9]] as const) {
+    for (const [percent, value] of [
+      [-1, 1],
+      [0, 1],
+      [1, 9],
+      [2, 9],
+    ] as const) {
       expect(percentile(samples, percent), `percentile ${percent}`).toBe(value);
     }
     const ramp = Array.from({ length: 100 }, (_, i) => i + 1);
@@ -36,7 +53,13 @@ describe('latency report', () => {
 
   it('reports exact count, range, mean and percentiles', () => {
     const stats = latencyStats([40, 10, 30, 20]);
-    expect(stats).toMatchObject({ count: 4, min: 10, max: 40, mean: 25, p50: 25 });
+    expect(stats).toMatchObject({
+      count: 4,
+      min: 10,
+      max: 40,
+      mean: 25,
+      p50: 25,
+    });
     expect(stats.p95).toBeCloseTo(38.5, 8);
     expect(stats.p99).toBeCloseTo(39.7, 8);
   });
@@ -74,13 +97,20 @@ describe('pacing and blocking report', () => {
 
   it('keeps empty, all-Partial and no-Partial reports distinct', () => {
     expect(pacingStats([])).toMatchObject({
-      totalFrames: 0, partialRatio: 0, onTimeRatio: 1, maxPartialDeltaMs: 0,
+      totalFrames: 0,
+      partialRatio: 0,
+      onTimeRatio: 1,
+      maxPartialDeltaMs: 0,
     });
     expect(pacingStats([frame(100, 1), frame(100, 1)])).toMatchObject({
-      pacedFrames: 0, partialRatio: 1, onTimeRatio: 1, maxPartialDeltaMs: 100,
+      pacedFrames: 0,
+      partialRatio: 1,
+      onTimeRatio: 1,
+      maxPartialDeltaMs: 100,
     });
     expect(pacingStats([frame(10, 0), frame(8, null)])).toMatchObject({
-      partialRatio: 0, maxPartialDeltaMs: 0,
+      partialRatio: 0,
+      maxPartialDeltaMs: 0,
     });
   });
 
@@ -92,30 +122,53 @@ describe('pacing and blocking report', () => {
 
   it('reports the empty and populated long-animation-frame aggregates', () => {
     expect(loafStats([])).toEqual({
-      count: 0, maxDurationMs: 0, totalBlockingMs: 0,
+      count: 0,
+      maxDurationMs: 0,
+      totalBlockingMs: 0,
     });
-    expect(loafStats([
-      { durationMs: 80, blockingDurationMs: 30 },
-      { durationMs: 120, blockingDurationMs: 70 },
-    ])).toEqual({ count: 2, maxDurationMs: 120, totalBlockingMs: 100 });
+    expect(
+      loafStats([
+        { durationMs: 80, blockingDurationMs: 30 },
+        { durationMs: 120, blockingDurationMs: 70 },
+      ]),
+    ).toEqual({ count: 2, maxDurationMs: 120, totalBlockingMs: 100 });
   });
 });
 
-const path = (label: string, pass = true, glyphChecked = false): ImePathResult => ({
-  path: label, pass, committed: pass ? 'x' : 'y', expected: 'x', simulated: true, glyphChecked,
+const path = (
+  label: string,
+  pass = true,
+  glyphChecked = false,
+): ImePathResult => ({
+  path: label,
+  pass,
+  committed: pass ? 'x' : 'y',
+  expected: 'x',
+  simulated: true,
+  glyphChecked,
 });
 const passingPaths = [path('cjk'), path('emoji'), path('dead-key')];
 
 describe('IME report', () => {
   it('requires a nonempty all-passing pipeline and independently requires every glyph check', () => {
-    expect(imeAxis([])).toMatchObject({ pass: false, glyphCorrectnessAsserted: false });
+    expect(imeAxis([])).toMatchObject({
+      pass: false,
+      glyphCorrectnessAsserted: false,
+    });
     expect(imeAxis([path('cjk'), path('emoji', false)]).pass).toBe(false);
-    expect(imeAxis(passingPaths)).toMatchObject({ pass: true, glyphCorrectnessAsserted: false });
-    expect(imeAxis([path('cjk', true, true), path('emoji', true, true)])).toMatchObject({
-      pass: true, glyphCorrectnessAsserted: true,
+    expect(imeAxis(passingPaths)).toMatchObject({
+      pass: true,
+      glyphCorrectnessAsserted: false,
+    });
+    expect(
+      imeAxis([path('cjk', true, true), path('emoji', true, true)]),
+    ).toMatchObject({
+      pass: true,
+      glyphCorrectnessAsserted: true,
     });
     expect(imeAxis([path('cjk', true, true), path('emoji')])).toMatchObject({
-      pass: true, glyphCorrectnessAsserted: false,
+      pass: true,
+      glyphCorrectnessAsserted: false,
     });
   });
 });
@@ -136,16 +189,24 @@ describe('flip gate scorecard', () => {
     expect(card.pass).toBe(true);
     expect(card.caret).toMatchObject({ pass: true, gateMs: 20 });
     expect(card.pacing).toMatchObject({
-      pass: true, passRatioGate: 0.95, partialRatioCeiling: 0.5, partialMaxDeltaGateMs: 40,
+      pass: true,
+      passRatioGate: 0.95,
+      partialRatioCeiling: 0.5,
+      partialMaxDeltaGateMs: 40,
     });
     expect(card.ime.pass).toBe(true);
   });
 
   it('fails each independent caret condition while leaving pacing and IME passing', () => {
     const probes = [
-      ['slow tail', {
-        caretLatencies: Array.from({ length: 100 }, (_, i) => i < 90 ? 5 : 25),
-      }],
+      [
+        'slow tail',
+        {
+          caretLatencies: Array.from({ length: 100 }, (_, i) =>
+            i < 90 ? 5 : 25,
+          ),
+        },
+      ],
       ['exact gate', { caretLatencies: [20] }],
       ['incorrect first frame', { caretFirstFrameCorrect: false }],
       ['no samples', { caretLatencies: [] }],
@@ -171,7 +232,10 @@ describe('flip gate scorecard', () => {
     expect(overBudget.pacing.pass).toBe(false);
     expect(overBudget.pass).toBe(false);
 
-    const failedIme = assembleScorecard({ ...clean, imePaths: [path('cjk', false)] });
+    const failedIme = assembleScorecard({
+      ...clean,
+      imePaths: [path('cjk', false)],
+    });
     expect(failedIme.ime.pass).toBe(false);
     expect(failedIme.pass).toBe(false);
   });

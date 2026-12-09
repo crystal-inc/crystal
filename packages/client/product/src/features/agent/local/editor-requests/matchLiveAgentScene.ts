@@ -48,12 +48,19 @@ export function agentSceneSourceMatcher(
     matchedNodes = undefined;
     let roundedAttributes = false;
     const current = measureDevWork('agent.scene.read-canvas-scope', () =>
-      fromUnambiguousWorkspaceRenderScope(canvas.document, scope, () => {
-        roundedAttributes = true;
-      }, precision, requestedScope),
+      fromUnambiguousWorkspaceRenderScope(
+        canvas.document,
+        scope,
+        () => {
+          roundedAttributes = true;
+        },
+        precision,
+        requestedScope,
+      ),
     );
     if (
-      !current || roundedAttributes ||
+      !current ||
+      roundedAttributes ||
       !measureDevWork('agent.scene.compare-scope', () =>
         documentEquals(current, requestedScope),
       )
@@ -64,13 +71,19 @@ export function agentSceneSourceMatcher(
     const boundNodes: { pageId: string; node: BaseNode }[] = [];
     // Font registration and subset codepoint order follow a fresh materialization.
     for (const requested of nodesInDocumentOrder(requestedScope)) {
-      const node = canvas.document.getPage(requested.pageId)?.sceneGraph.getNode(requested.id);
+      const node = canvas.document
+        .getPage(requested.pageId)
+        ?.sceneGraph.getNode(requested.id);
       if (!node || !preservesRequestedTransform(node)) return undefined;
       nodes.set(node.id, node);
       if (isBound(node)) boundNodes.push({ pageId: requested.pageId, node });
     }
     if (nodes.size !== requestedScope.nodes.size) return undefined;
-    if (boundNodes.length && !areValueSourcesMaterialized(canvas.document, boundNodes)) return undefined;
+    if (
+      boundNodes.length &&
+      !areValueSourcesMaterialized(canvas.document, boundNodes)
+    )
+      return undefined;
     matchedNodes = nodes;
     return nodes;
   };
@@ -98,7 +111,9 @@ export function revisionSceneSource(
   let resolved:
     | { pageId: string; scope: LiveRevisionScope | undefined }
     | undefined;
-  const matches = () => !canvas.document.hasUnpublishedChanges && canvas.document.getRevision() === revision;
+  const matches = () =>
+    !canvas.document.hasUnpublishedChanges &&
+    canvas.document.getRevision() === revision;
   const scope = (): LiveRevisionScope | undefined => {
     if (!matches() || !canvas.binding.isCurrent()) return undefined;
     const attached = attachedCanvasScene(canvas);
@@ -109,7 +124,14 @@ export function revisionSceneSource(
       resolved = {
         pageId: page.id,
         scope: measureDevWork('agent.scene.read-revision-scope', () =>
-          revisionScope(canvas.document, page.id, graph, rootIds, precision, maxNodes),
+          revisionScope(
+            canvas.document,
+            page.id,
+            graph,
+            rootIds,
+            precision,
+            maxNodes,
+          ),
         ),
       };
     return resolved.scope;
@@ -154,9 +176,10 @@ function revisionScope(
   // Compact ids are document-wide. Legacy Yjs ids are page-local and the helper's
   // projection can represent a different copy, even at this exact replica revision.
   const hasOtherPages = doc.getPages().length > 1;
-  const pageOwners = !doc.compactDocument && hasOtherPages
-    ? doc.createNodePageLookup()
-    : undefined;
+  const pageOwners =
+    !doc.compactDocument && hasOtherPages
+      ? doc.createNodePageLookup()
+      : undefined;
   const isUnambiguous = (id: string) => {
     if (!pageOwners) return true;
     const owners = pageOwners(id);
@@ -186,15 +209,18 @@ function revisionScope(
       // A page is a forest. This node, its children and the pending siblings
       // belong to one previously unvisited root. Check their size before
       // projecting attributes or starting a legacy cross-page ownership lookup.
-      if (nodes.size + 1 + queue.length + children.length > maxNodes) return false;
+      if (nodes.size + 1 + queue.length + children.length > maxNodes)
+        return false;
       if (
         !isUnambiguous(id) ||
         !preservesRequestedTransform(node) ||
         !preservesPrintedNode(node, pageId, precision)
-      ) return false;
+      )
+        return false;
       nodes.set(id, node);
       if (isBound(node)) bound.push({ pageId, node });
-      for (let index = children.length - 1; index >= 0; index--) queue.push(children[index]!);
+      for (let index = children.length - 1; index >= 0; index--)
+        queue.push(children[index]!);
     }
     return true;
   };
@@ -208,7 +234,8 @@ function revisionScope(
       const target = graph.getNode(value);
       if (target) {
         if (!isUnambiguous(value)) return undefined;
-        const component = target.components.componentSet || target.components.componentVariant;
+        const component =
+          target.components.componentSet || target.components.componentVariant;
         if (component && !nodes.has(value)) {
           const root = pageRoot(value);
           if (root === undefined || !include(root)) return undefined;
@@ -218,7 +245,10 @@ function revisionScope(
   }
   if (bound.length) {
     const baseFontSize = doc.tokenStore.getBaseFontSize();
-    if (canonicalNumber(baseFontSize) !== baseFontSize || !areValueSourcesMaterialized(doc, bound))
+    if (
+      canonicalNumber(baseFontSize) !== baseFontSize ||
+      !areValueSourcesMaterialized(doc, bound)
+    )
       return undefined;
   }
   return { nodes, roots };
@@ -289,7 +319,11 @@ export function areIndependentFrameRoots(
 /** Match the requested frames and their layout dependencies against the canonical page. */
 export function matchLiveAgentScene(
   canvas: CanvasSession,
-  request: Readonly<{ pageId?: string; rootIds: readonly string[]; document?: CrystalDocument }>,
+  request: Readonly<{
+    pageId?: string;
+    rootIds: readonly string[];
+    document?: CrystalDocument;
+  }>,
   maxNodes: number,
   source: LiveSceneSource,
 ) {

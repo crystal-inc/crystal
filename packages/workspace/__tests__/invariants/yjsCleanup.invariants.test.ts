@@ -438,12 +438,14 @@ describe('Yjs transaction cleanup', () => {
                     const at = a % (model.text.length + 1);
                     const value = 'x'.repeat(1 + (b % 5));
                     text.insert(at, value);
-                    model.text = model.text.slice(0, at) + value + model.text.slice(at);
+                    model.text =
+                      model.text.slice(0, at) + value + model.text.slice(at);
                   } else if (kind === 1 && model.text.length) {
                     const at = a % model.text.length;
                     const count = Math.min(1 + (b % 9), model.text.length - at);
                     text.delete(at, count);
-                    model.text = model.text.slice(0, at) + model.text.slice(at + count);
+                    model.text =
+                      model.text.slice(0, at) + model.text.slice(at + count);
                   } else if (kind === 2) {
                     map.set(String(a % 6), b);
                     model.map.set(String(a % 6), b);

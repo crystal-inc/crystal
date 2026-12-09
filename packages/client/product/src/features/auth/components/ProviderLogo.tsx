@@ -7,7 +7,12 @@ import type { ReactElement } from 'react';
  */
 const PROVIDER_LOGOS: Readonly<Record<string, () => ReactElement>> = {
   apple: () => (
-    <svg viewBox='0 0 20 20' className='size-5' aria-hidden='true' focusable='false'>
+    <svg
+      viewBox='0 0 20 20'
+      className='size-5'
+      aria-hidden='true'
+      focusable='false'
+    >
       <path
         transform='translate(3 0)'
         fill='currentColor'
@@ -16,7 +21,12 @@ const PROVIDER_LOGOS: Readonly<Record<string, () => ReactElement>> = {
     </svg>
   ),
   github: () => (
-    <svg viewBox='0 0 20 20' className='size-5' aria-hidden='true' focusable='false'>
+    <svg
+      viewBox='0 0 20 20'
+      className='size-5'
+      aria-hidden='true'
+      focusable='false'
+    >
       <path
         fill='currentColor'
         d='M10 0C4.48 0 0 4.48 0 10C0 14.41 2.86 18.16 6.83 19.48C7.33 19.57 7.52 19.26 7.52 19C7.52 18.77 7.5 18.13 7.5 17.3C4.72 17.9 4.14 15.96 4.14 15.96C3.69 14.81 3.02 14.5 3.02 14.5C2.12 13.88 3.09 13.89 3.09 13.89C4.09 13.96 4.62 14.92 4.62 14.92C5.51 16.44 6.97 16 7.54 15.75C7.63 15.11 7.89 14.66 8.17 14.41C5.95 14.16 3.62 13.3 3.62 9.47C3.62 8.38 4 7.49 4.64 6.79C4.53 6.54 4.2 5.51 4.73 4.14C4.73 4.14 5.57 3.88 7.48 5.17C8.28 4.95 9.13 4.83 9.98 4.83C10.83 4.83 11.68 4.95 12.48 5.17C14.38 3.88 15.22 4.14 15.22 4.14C15.75 5.51 15.42 6.54 15.32 6.79C15.95 7.49 16.34 8.38 16.34 9.47C16.34 13.31 14 14.17 11.78 14.41C12.13 14.71 12.46 15.33 12.46 16.26C12.46 17.59 12.44 18.67 12.44 18.99C12.44 19.25 12.62 19.57 13.13 19.47C17.13 18.16 20 14.41 20 10C20 4.48 15.52 0 10 0Z'
@@ -24,7 +34,12 @@ const PROVIDER_LOGOS: Readonly<Record<string, () => ReactElement>> = {
     </svg>
   ),
   google: () => (
-    <svg viewBox='0 0 20 20' className='size-5' aria-hidden='true' focusable='false'>
+    <svg
+      viewBox='0 0 20 20'
+      className='size-5'
+      aria-hidden='true'
+      focusable='false'
+    >
       <path
         transform='translate(10 8)'
         fill='#4285f4'

@@ -156,7 +156,13 @@ describe('component-aware clone modes', () => {
 
     for (let index = 0; index < 2; index++) {
       const set = createNode('frame', {
-        transform: { x: index * 200, y: 0, width: 180, height: 100, rotation: 0 },
+        transform: {
+          x: index * 200,
+          y: 0,
+          width: 180,
+          height: 100,
+          rotation: 0,
+        },
         componentSet: { defaultVariantId: 'pending', variantAxes: [] },
       });
       graph.addNode(set, wrapper.id);

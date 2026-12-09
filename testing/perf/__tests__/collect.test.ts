@@ -27,7 +27,13 @@ describe('runScenario', () => {
         id: 'marquee',
         scene: 'mixed-1506',
         steps: [
-          { kind: 'pointer', phase: 'cold', from: [10, 10], to: [800, 600], steps: 50 },
+          {
+            kind: 'pointer',
+            phase: 'cold',
+            from: [10, 10],
+            to: [800, 600],
+            steps: 50,
+          },
           { kind: 'idle', phase: 'idle', frames: 10 },
         ],
       },
@@ -39,7 +45,9 @@ describe('runScenario', () => {
       expect(r.lowerIsBetter).toBe(true);
       expect(r.label).not.toBe(r.metric); // labels are plain language, not identifiers
     }
-    expect(results.some((r) => r.phase === 'idle' && r.metric === 'framesRendered')).toBe(true);
+    expect(
+      results.some((r) => r.phase === 'idle' && r.metric === 'framesRendered'),
+    ).toBe(true);
   });
 
   it('emits every closed-set metric for every phase that ran, with its documented label and unit', async () => {
@@ -52,12 +60,16 @@ describe('runScenario', () => {
       },
     });
 
-    const idleMetrics = results.filter((r) => r.phase === 'idle').map((r) => r.metric);
+    const idleMetrics = results
+      .filter((r) => r.phase === 'idle')
+      .map((r) => r.metric);
     expect(new Set(idleMetrics)).toEqual(new Set(PERF_METRICS));
     expect(idleMetrics).toHaveLength(PERF_METRICS.length);
 
     for (const r of results) {
-      expect(r.label).toBe(METRIC_LABELS[r.metric as keyof typeof METRIC_LABELS]);
+      expect(r.label).toBe(
+        METRIC_LABELS[r.metric as keyof typeof METRIC_LABELS],
+      );
       expect(r.scene).toBe('mixed-1506');
       expect(r.script).toBe('dense');
       // Measured and unavailable are mutually exclusive per `PerfResult`'s discriminated
@@ -84,14 +96,19 @@ describe('runScenario', () => {
     });
 
     const idle = results.filter((r) => r.phase === 'idle');
-    const unavailableMetrics = new Set(idle.filter((r) => r.unavailable).map((r) => r.metric));
+    const unavailableMetrics = new Set(
+      idle.filter((r) => r.unavailable).map((r) => r.metric),
+    );
 
     // The precise SET, not merely its size — a fifth metric going dark must fail here.
     expect(unavailableMetrics).toEqual(new Set(EXPECTED_UNAVAILABLE_METRICS));
 
     for (const metric of EXPECTED_UNAVAILABLE_METRICS) {
       const r = idle.find((result) => result.metric === metric)!;
-      if (!r.unavailable) throw new Error(`expected ${metric} to be unavailable, got a measured value`);
+      if (!r.unavailable)
+        throw new Error(
+          `expected ${metric} to be unavailable, got a measured value`,
+        );
       expect(r.value).toBeNull(); // never `0` — `0` would read as measured
       expect(typeof r.reason).toBe('string');
       expect(r.reason.length).toBeGreaterThan(0);
@@ -101,7 +118,10 @@ describe('runScenario', () => {
     for (const metric of PERF_METRICS) {
       if (EXPECTED_UNAVAILABLE_METRICS.includes(metric)) continue;
       const r = idle.find((result) => result.metric === metric)!;
-      if (r.unavailable) throw new Error(`expected ${metric} to be measured, got unavailable: ${r.reason}`);
+      if (r.unavailable)
+        throw new Error(
+          `expected ${metric} to be measured, got unavailable: ${r.reason}`,
+        );
       expect(r.value).not.toBeNull();
       expect(typeof r.value).toBe('number');
     }
@@ -114,8 +134,20 @@ describe('runScenario', () => {
         id: 'two-phase-drag',
         scene: 'mixed-1506',
         steps: [
-          { kind: 'pointer', phase: 'drag-a', from: [0, 0], to: [400, 300], steps: 20 },
-          { kind: 'pointer', phase: 'drag-b', from: [400, 300], to: [0, 0], steps: 20 },
+          {
+            kind: 'pointer',
+            phase: 'drag-a',
+            from: [0, 0],
+            to: [400, 300],
+            steps: 20,
+          },
+          {
+            kind: 'pointer',
+            phase: 'drag-b',
+            from: [400, 300],
+            to: [0, 0],
+            steps: 20,
+          },
         ],
       },
     });
@@ -123,7 +155,10 @@ describe('runScenario', () => {
     const byPhase = (phase: string, metric: string): number => {
       const r = results.find((r) => r.phase === phase && r.metric === metric)!;
       // Narrows `value` from `number | null` to `number` via the discriminant.
-      if (r.unavailable) throw new Error(`expected ${metric} to be measured, got unavailable: ${r.reason}`);
+      if (r.unavailable)
+        throw new Error(
+          `expected ${metric} to be measured, got unavailable: ${r.reason}`,
+        );
       return r.value;
     };
 
@@ -172,7 +207,9 @@ describe('drainToSleep', () => {
   it('fails loudly when the loop never sleeps within its cap', () => {
     let frames = 0;
     const loop = { pending: () => 1, flushFrames: () => (frames += 1) };
-    expect(() => drainToSleep(loop, 5)).toThrow(/did not settle within 5 frames/);
+    expect(() => drainToSleep(loop, 5)).toThrow(
+      /did not settle within 5 frames/,
+    );
     expect(frames).toBe(5);
   });
 

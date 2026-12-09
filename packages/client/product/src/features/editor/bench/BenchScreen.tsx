@@ -15,7 +15,11 @@ import { WorkspaceDoc } from '@repo/workspace';
 import { PrimaryLayout } from '@/features/editor/templates/primary';
 import { useViewportActions } from '@/features/editor/core/hooks/useViewport';
 import { FrameSampler, type BenchResult, type FrameSummary } from './metrics';
-import { BENCH_SCENES, buildBenchScene, type BenchSceneId } from './buildBenchScene';
+import {
+  BENCH_SCENES,
+  buildBenchScene,
+  type BenchSceneId,
+} from './buildBenchScene';
 import { panPosition, zoomScale, dispatchDragFrame } from './scenarios';
 
 const IDLE_MS = 5_000;
@@ -104,7 +108,9 @@ function RendererBenchScreen({ sceneId }: { sceneId: string }) {
 
   useMountEffect(() => {
     if (!isBenchSceneId(sceneId)) {
-      setError(`Unknown bench scene "${sceneId}". Known: ${Object.keys(BENCH_SCENES).join(', ')}`);
+      setError(
+        `Unknown bench scene "${sceneId}". Known: ${Object.keys(BENCH_SCENES).join(', ')}`,
+      );
       return;
     }
 
@@ -126,7 +132,9 @@ function RendererBenchScreen({ sceneId }: { sceneId: string }) {
 
       const sceneGraph = opened.getPages()[0]?.sceneGraph;
       if (sceneGraph && sceneGraph.getRootIds().length === 0) {
-        await opened.atomic('Bench scene', () => buildBenchScene(sceneGraph, sceneId));
+        await opened.atomic('Bench scene', () =>
+          buildBenchScene(sceneGraph, sceneId),
+        );
       }
 
       if (cancelled) return;
@@ -148,7 +156,12 @@ function RendererBenchScreen({ sceneId }: { sceneId: string }) {
   return (
     <>
       {ready && !error && <PrimaryLayout workspaceId={`bench-${sceneId}`} />}
-      <BenchHud sceneId={sceneId} ready={ready} error={error} openTimeMs={openTimeMs} />
+      <BenchHud
+        sceneId={sceneId}
+        ready={ready}
+        error={error}
+        openTimeMs={openTimeMs}
+      />
     </>
   );
 }
@@ -215,7 +228,9 @@ function BenchHud({
       };
 
       console.table(benchResult.scenarios);
-      (window as unknown as { __BENCH_RESULT__?: BenchResult }).__BENCH_RESULT__ = benchResult;
+      (
+        window as unknown as { __BENCH_RESULT__?: BenchResult }
+      ).__BENCH_RESULT__ = benchResult;
       setResult(benchResult);
     } finally {
       setRunning(false);
@@ -294,7 +309,7 @@ function BenchHud({
             bench: <b>{sceneId}</b> {ready ? '(ready)' : '(loading…)'}
           </div>
           <button
-            type="button"
+            type='button'
             onClick={() => void run()}
             disabled={!ready || running}
             style={{ marginBottom: 8 }}

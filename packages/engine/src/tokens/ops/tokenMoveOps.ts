@@ -55,31 +55,49 @@ export function moveToken(
   assertValidIdentityString(input.expectedSource.setId, 'sets.id');
   assertValidIdentityString(input.destination.setId, 'sets.id');
   const located = getTokenLocation(internals, input.tokenId);
-  if (located.kind === 'Missing') return freezeResult({ ok: false, reason: 'Missing' });
+  if (located.kind === 'Missing')
+    return freezeResult({ ok: false, reason: 'Missing' });
   if (located.kind === 'TokenLocationConflict') {
     return freezeResult({ ok: false, reason: 'TokenLocationConflict' });
   }
-  const validPath = invalidNameFailure(validateTokenPath(input.destination.path));
+  const validPath = invalidNameFailure(
+    validateTokenPath(input.destination.path),
+  );
   if (validPath) return validPath;
   if (!sameLocation(located.location, input.expectedSource)) {
     return freezeResult({ ok: false, reason: 'StaleSource' });
   }
-  const source = getTokenRecord(internals, input.tokenId, located.location.setId);
+  const source = getTokenRecord(
+    internals,
+    input.tokenId,
+    located.location.setId,
+  );
   if (!source) return freezeResult({ ok: false, reason: 'StaleSource' });
   if (!internals.ySets.has(input.destination.setId)) {
     return freezeResult({ ok: false, reason: 'DestinationMissing' });
   }
-  const destinationPath = getTokenAtPath(internals, input.destination.setId, input.destination.path);
+  const destinationPath = getTokenAtPath(
+    internals,
+    input.destination.setId,
+    input.destination.path,
+  );
   if (destinationPath.kind === 'TokenNameConflict') {
     return tokenNameConflictFailure(destinationPath.conflictingIds);
   }
-  if (destinationPath.kind === 'Found' && destinationPath.tokenId !== input.tokenId) {
+  if (
+    destinationPath.kind === 'Found' &&
+    destinationPath.tokenId !== input.tokenId
+  ) {
     return tokenNameConflictFailure([destinationPath.tokenId]);
   }
 
   if (source.layout === 'flat') {
     transact(internals.ydoc, internals.origin, () => {
-      patchFlatTokenLocation(source.record, input.destination.setId, input.destination.path);
+      patchFlatTokenLocation(
+        source.record,
+        input.destination.setId,
+        input.destination.path,
+      );
     });
     return freezeResult({ ok: true, location: { ...input.destination } });
   }
@@ -111,24 +129,39 @@ export function duplicateTokenAsNew(
   assertValidIdentityString(input.tokenId, 'token.id');
   assertValidIdentityString(input.destination.setId, 'sets.id');
   const located = getTokenLocation(internals, input.tokenId);
-  if (located.kind === 'Missing') return freezeResult({ ok: false, reason: 'Missing' });
+  if (located.kind === 'Missing')
+    return freezeResult({ ok: false, reason: 'Missing' });
   if (located.kind === 'TokenLocationConflict') {
     return freezeResult({ ok: false, reason: 'TokenLocationConflict' });
   }
-  const validPath = invalidNameFailure(validateTokenPath(input.destination.path));
+  const validPath = invalidNameFailure(
+    validateTokenPath(input.destination.path),
+  );
   if (validPath) return validPath;
-  const source = getTokenRecord(internals, input.tokenId, located.location.setId);
+  const source = getTokenRecord(
+    internals,
+    input.tokenId,
+    located.location.setId,
+  );
   if (!source || !internals.ySets.has(input.destination.setId)) {
     return freezeResult({ ok: false, reason: 'DestinationMissing' });
   }
-  const destinationPath = getTokenAtPath(internals, input.destination.setId, input.destination.path);
+  const destinationPath = getTokenAtPath(
+    internals,
+    input.destination.setId,
+    input.destination.path,
+  );
   if (destinationPath.kind === 'TokenNameConflict') {
     return tokenNameConflictFailure(destinationPath.conflictingIds);
   }
   if (destinationPath.kind === 'Found') {
     return tokenNameConflictFailure([destinationPath.tokenId]);
   }
-  const decoded = decodeTokenRecord(source, located.location.setId, input.tokenId);
+  const decoded = decodeTokenRecord(
+    source,
+    located.location.setId,
+    input.tokenId,
+  );
   const tokenId = allocateTokenIdentities(internals, 1)[0]!;
   const prepared = preparePersistedTokenRecord(
     {
@@ -140,7 +173,9 @@ export function duplicateTokenAsNew(
     input.destination.setId,
   );
   const replacement = buildFlatTokenYMap(prepared);
-  transact(internals.ydoc, internals.origin, () => internals.yTokens.set(tokenId, replacement));
+  transact(internals.ydoc, internals.origin, () =>
+    internals.yTokens.set(tokenId, replacement),
+  );
   return freezeResult({ ok: true, tokenId });
 }
 
@@ -175,22 +210,34 @@ export function duplicateTokensBatch(
     if (seenSources.has(input.tokenId))
       return freezeResult({ ok: false, reason: 'DuplicateToken' });
     seenSources.add(input.tokenId);
-    const validPath = invalidNameFailure(validateTokenPath(input.destination.path));
+    const validPath = invalidNameFailure(
+      validateTokenPath(input.destination.path),
+    );
     if (validPath) return validPath;
     const located = getTokenLocation(internals, input.tokenId);
-    if (located.kind === 'Missing') return freezeResult({ ok: false, reason: 'Missing' });
+    if (located.kind === 'Missing')
+      return freezeResult({ ok: false, reason: 'Missing' });
     if (located.kind === 'TokenLocationConflict') {
       return freezeResult({ ok: false, reason: 'TokenLocationConflict' });
     }
-    const source = getTokenRecord(internals, input.tokenId, located.location.setId);
+    const source = getTokenRecord(
+      internals,
+      input.tokenId,
+      located.location.setId,
+    );
     if (!source || !internals.ySets.has(input.destination.setId)) {
       return freezeResult({ ok: false, reason: 'DestinationMissing' });
     }
-    const occupied = getTokenAtPath(internals, input.destination.setId, input.destination.path);
+    const occupied = getTokenAtPath(
+      internals,
+      input.destination.setId,
+      input.destination.path,
+    );
     if (occupied.kind === 'TokenNameConflict') {
       return tokenNameConflictFailure(occupied.conflictingIds);
     }
-    if (occupied.kind === 'Found') return tokenNameConflictFailure([occupied.tokenId]);
+    if (occupied.kind === 'Found')
+      return tokenNameConflictFailure([occupied.tokenId]);
 
     const destinationKey = framedLocation(input.destination);
     const priorTokenId = plannedDestinations.get(destinationKey);
@@ -205,7 +252,10 @@ export function duplicateTokensBatch(
     });
   }
 
-  const allocatedIds = allocateTokenIdentities(internals, preparedInputs.length);
+  const allocatedIds = allocateTokenIdentities(
+    internals,
+    preparedInputs.length,
+  );
   for (let index = 0; index < preparedInputs.length; index += 1) {
     const preparedInput = preparedInputs[index]!;
     const { input, sourceSetId, source } = preparedInput;
@@ -230,7 +280,8 @@ export function duplicateTokensBatch(
   }
 
   transact(internals.ydoc, internals.origin, () => {
-    for (const item of plan) internals.yTokens.set(item.tokenId, item.replacement);
+    for (const item of plan)
+      internals.yTokens.set(item.tokenId, item.replacement);
   });
   return deepFreeze({
     ok: true,

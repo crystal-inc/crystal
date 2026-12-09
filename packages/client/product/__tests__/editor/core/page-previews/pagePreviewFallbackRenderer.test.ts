@@ -37,7 +37,8 @@ describe('createPagePreviewFallbackRenderer', () => {
     const read = vi.fn(async () => new Uint8Array([1]));
     const copy = await renderer.open(SNAPSHOT, read);
     expect(createEphemeralFromSnapshot).toHaveBeenCalledTimes(1);
-    const [, options] = createEphemeralFromSnapshot.mock.calls[0] as unknown as [
+    const [, options] = createEphemeralFromSnapshot.mock
+      .calls[0] as unknown as [
       unknown,
       { imageStore: { load(key: string): unknown; put(): void } },
     ];

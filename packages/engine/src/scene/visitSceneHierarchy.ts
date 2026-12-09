@@ -8,7 +8,8 @@ export function visitSceneHierarchy<T>(
   enter: (node: T, parent: T | undefined) => Iterable<T> | void,
   exit?: (node: T) => void,
 ): void {
-  const inOrder = (nodes: Iterable<T>): readonly T[] => Array.isArray(nodes) ? nodes : Array.from(nodes);
+  const inOrder = (nodes: Iterable<T>): readonly T[] =>
+    Array.isArray(nodes) ? nodes : Array.from(nodes);
   const levels: { nodes: readonly T[]; index: number; parent?: T }[] = [
     { nodes: inOrder(roots), index: 0 },
   ];
@@ -22,7 +23,8 @@ export function visitSceneHierarchy<T>(
     const node = level.nodes[level.index++]!;
     const next = enter(node, level.parent);
     const children = next && inOrder(next);
-    if (children?.length) levels.push({ nodes: children, index: 0, parent: node });
+    if (children?.length)
+      levels.push({ nodes: children, index: 0, parent: node });
     else exit?.(node);
   }
 }

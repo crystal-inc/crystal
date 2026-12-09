@@ -117,9 +117,14 @@ afterEach(cleanup);
 
 describe('TokenTable', () => {
   it('lists real resolved rows and returns focus after a value commit and a description cancel', async () => {
-    const { user, doc, rerender } = await renderWithDoc(<Harness query='space' />, { setup: seed });
+    const { user, doc, rerender } = await renderWithDoc(
+      <Harness query='space' />,
+      { setup: seed },
+    );
     expect(table().queryByRole('button', { name: 'Name of ink' })).toBeNull();
-    expect(table().getByRole('button', { name: 'Name of space.2' })).toBeTruthy();
+    expect(
+      table().getByRole('button', { name: 'Name of space.2' }),
+    ).toBeTruthy();
     rerender(<Harness />);
     const names = table()
       .getAllByRole('button', { name: /^Name of / })
@@ -255,8 +260,12 @@ describe('TokenTable', () => {
         value: { type: 'textCase', source: 'none' },
       });
     });
-    await user.click(table().getByRole('button', { name: 'Value of heading.case' }));
-    const trigger = screen.getByRole('combobox', { name: 'Value of heading.case' });
+    await user.click(
+      table().getByRole('button', { name: 'Value of heading.case' }),
+    );
+    const trigger = screen.getByRole('combobox', {
+      name: 'Value of heading.case',
+    });
     expect(document.activeElement).toBe(trigger);
     expect(screen.queryByRole('listbox')).toBeNull();
     await user.keyboard('{Tab}');
@@ -335,8 +344,12 @@ describe('TokenTable', () => {
       expect(screen.queryByRole('listbox')).toBeNull();
       expect(document.activeElement).toBe(trigger);
     });
-    expect(screen.getByRole('textbox', { name: 'New token name' })).toBeTruthy();
-    expect(screen.queryByRole('textbox', { name: 'New token value' })).toBeNull();
+    expect(
+      screen.getByRole('textbox', { name: 'New token name' }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole('textbox', { name: 'New token value' }),
+    ).toBeNull();
 
     await openListboxByKeyboard(user);
     await user.keyboard('{ArrowDown}');

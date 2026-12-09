@@ -22,7 +22,10 @@ import { fileURLToPath } from 'node:url';
 import { sha256 } from '@repo/shared';
 import { generateScene } from '../src/scene/generateScene';
 import { SCENE_CATALOG } from '../src/scene/sceneCatalog';
-import { SCENE_MANIFEST, type SceneManifestEntry } from '../src/scene/sceneManifest';
+import {
+  SCENE_MANIFEST,
+  type SceneManifestEntry,
+} from '../src/scene/sceneManifest';
 
 const MANIFEST_PATH = resolve(
   dirname(fileURLToPath(import.meta.url)),
@@ -79,7 +82,10 @@ async function main(): Promise<void> {
       console.log(
         `${spec.id}: ${generated.nodeCount} nodes, sha256 ${hash}${changed ? `  (was: ${before ? before.sha256 : '<none>'})` : '  (unchanged)'}`,
       );
-      nextEntries.set(spec.id, { nodeCount: generated.nodeCount, sha256: hash });
+      nextEntries.set(spec.id, {
+        nodeCount: generated.nodeCount,
+        sha256: hash,
+      });
     } finally {
       await generated.doc.destroy();
     }

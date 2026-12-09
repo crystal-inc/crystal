@@ -56,7 +56,10 @@ export function isInsideComponentByLookup(
   getParentId: ParentIdLookup = (id) => getNode(id)?.parentId,
 ): boolean {
   const parentId = getParentId(nodeId);
-  return parentId != null && isInComponentDefinitionByLookup(parentId, getNode, getParentId);
+  return (
+    parentId != null &&
+    isInComponentDefinitionByLookup(parentId, getNode, getParentId)
+  );
 }
 
 /** Includes the node itself. A caller scanning one unchanged graph may share ancestry results. */
@@ -80,7 +83,10 @@ export function isInComponentDefinitionByLookup(
     path.add(current);
     const node = getNode(current);
     if (!node) break;
-    if (hasComponent(node, 'componentSet') || hasComponent(node, 'componentVariant')) {
+    if (
+      hasComponent(node, 'componentSet') ||
+      hasComponent(node, 'componentVariant')
+    ) {
       inside = true;
       break;
     }

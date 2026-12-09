@@ -186,7 +186,10 @@ it.prop([resourceBytesArb, selectedRootOrderArb], { numRuns: 100 })(
 );
 
 it.prop(
-  [fc.constantFrom('scale', 'width', 'height', 'maxOutputBytes'), invalidScalarArb],
+  [
+    fc.constantFrom('scale', 'width', 'height', 'maxOutputBytes'),
+    invalidScalarArb,
+  ],
   { numRuns: 100 },
 )(
   'rejects generated hostile viewport scalar classes without coercion or mutation',
@@ -202,10 +205,7 @@ it.prop(
   },
 );
 
-it.prop(
-  [fc.integer({ min: 0, max: 40 }), fc.boolean()],
-  { numRuns: 100 },
-)(
+it.prop([fc.integer({ min: 0, max: 40 }), fc.boolean()], { numRuns: 100 })(
   'bounds hostile selection cardinalities before element traversal',
   (length, sparse) => {
     const request = createRasterizerRequest(['root-a']);

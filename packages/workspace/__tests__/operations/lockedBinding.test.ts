@@ -17,37 +17,73 @@ import {
 
 type Doc = Awaited<ReturnType<typeof WorkspaceTesting.open>>;
 
-async function run(doc: Doc, fn: (mutation: WorkspaceMutationContext) => unknown): Promise<void> {
+async function run(
+  doc: Doc,
+  fn: (mutation: WorkspaceMutationContext) => unknown,
+): Promise<void> {
   const result = await new WorkspaceActionRunner(doc).run('Act', fn);
   if (!result.ok) throw result.error.cause;
 }
 
 /** `locked` binds its width to `size`: 10 under Light, 30 under Dark. */
-async function build(workspaceId: string, backend: 'yjs' | 'compact'): Promise<Doc> {
-  const doc = backend === 'compact'
-    ? await WorkspaceTesting.openCompact({ workspaceId })
-    : await WorkspaceTesting.open({ workspaceId });
-  for (const [setId, source] of [['light-set', '10'], ['dark-set', '30']] as const) {
+async function build(
+  workspaceId: string,
+  backend: 'yjs' | 'compact',
+): Promise<Doc> {
+  const doc =
+    backend === 'compact'
+      ? await WorkspaceTesting.openCompact({ workspaceId })
+      : await WorkspaceTesting.open({ workspaceId });
+  for (const [setId, source] of [
+    ['light-set', '10'],
+    ['dark-set', '30'],
+  ] as const) {
     doc.tokenStore.addSet({ id: setId, name: setId, tokens: {} });
     const tokenId = parseTokenId(`${setId}-size`);
-    doc.tokenStore.setToken(setId, tokenId, { id: tokenId, setId, path: 'size', name: 'size', type: 'number', value: { type: 'number', source } });
+    doc.tokenStore.setToken(setId, tokenId, {
+      id: tokenId,
+      setId,
+      path: 'size',
+      name: 'size',
+      type: 'number',
+      value: { type: 'number', source },
+    });
   }
   doc.tokenThemeStore.createGroup({ id: 'scheme', name: 'Scheme' });
-  for (const [id, on, off] of [['light', 'light-set', 'dark-set'], ['dark', 'dark-set', 'light-set']] as const)
-    doc.tokenThemeStore.createTokenTheme({ id, name: id, groupId: 'scheme', sets: [{ setId: on, status: 'enabled' }, { setId: off, status: 'disabled' }] });
+  for (const [id, on, off] of [
+    ['light', 'light-set', 'dark-set'],
+    ['dark', 'dark-set', 'light-set'],
+  ] as const)
+    doc.tokenThemeStore.createTokenTheme({
+      id,
+      name: id,
+      groupId: 'scheme',
+      sets: [
+        { setId: on, status: 'enabled' },
+        { setId: off, status: 'disabled' },
+      ],
+    });
   doc.tokenThemeStore.selectTokenTheme('scheme', 'light');
   const graph = doc.getPages()[0]!.sceneGraph;
   await doc.atomic('Seed', () => {
-    graph.addNode(Object.assign(createTestNode('rect', {
-      appearance: { locked: true },
-      valueSources: { sources: { 'transform:width': { source: '{size}' } } },
-    }), { id: 'locked' }));
+    graph.addNode(
+      Object.assign(
+        createTestNode('rect', {
+          appearance: { locked: true },
+          valueSources: {
+            sources: { 'transform:width': { source: '{size}' } },
+          },
+        }),
+        { id: 'locked' },
+      ),
+    );
   });
   await run(doc, (mutation) => propagateAllValueSources(doc, mutation));
   return doc;
 }
 
-const width = (doc: Doc) => doc.getPages()[0]!.sceneGraph.getNode('locked')?.components.transform.width;
+const width = (doc: Doc) =>
+  doc.getPages()[0]!.sceneGraph.getNode('locked')?.components.transform.width;
 
 describe('a locked bound layer', () => {
   for (const backend of ['yjs', 'compact'] as const) {
@@ -59,7 +95,12 @@ describe('a locked bound layer', () => {
           const before = captureValueSourceResolutions(doc);
           const tokenId = parseTokenId('light-set-size');
           mutation.tokens().setToken('light-set', tokenId, {
-            id: tokenId, setId: 'light-set', path: 'size', name: 'size', type: 'number', value: { type: 'number', source: '20' },
+            id: tokenId,
+            setId: 'light-set',
+            path: 'size',
+            name: 'size',
+            type: 'number',
+            value: { type: 'number', source: '20' },
           });
           propagateChangedValueSources(doc, mutation, before);
         });
@@ -78,7 +119,10 @@ describe('a locked bound layer', () => {
         doc.undo.redo();
         expect(width(doc)).toBe(20);
         expect(doc.propertySourceDiagnostics.getAll()).toEqual([]);
-        expect(doc.getPages()[0]!.sceneGraph.getNode('locked')?.components.appearance.locked).toBe(true);
+        expect(
+          doc.getPages()[0]!.sceneGraph.getNode('locked')?.components.appearance
+            .locked,
+        ).toBe(true);
       } finally {
         await doc.destroy();
       }

@@ -61,9 +61,17 @@ type Op =
   | { readonly kind: 'clearCorner'; readonly id: string }
   | { readonly kind: 'emptyPartial'; readonly id: string }
   | { readonly kind: 'insertFill'; readonly id: string; readonly g: number }
-  | { readonly kind: 'updateFill'; readonly id: string; readonly opacity: number }
+  | {
+      readonly kind: 'updateFill';
+      readonly id: string;
+      readonly opacity: number;
+    }
   | { readonly kind: 'removeFill'; readonly id: string }
-  | { readonly kind: 'replaceFills'; readonly id: string; readonly count: number }
+  | {
+      readonly kind: 'replaceFills';
+      readonly id: string;
+      readonly count: number;
+    }
   | { readonly kind: 'clearFillField'; readonly id: string };
 
 const arbId = fc.constantFrom(...IDS);
@@ -83,9 +91,15 @@ const arbOp: fc.Arbitrary<Op> = fc.oneof(
     }),
     weight: 4,
   },
-  { arbitrary: fc.record({ kind: fc.constant('remove' as const), id: arbId }), weight: 1 },
   {
-    arbitrary: fc.record({ kind: fc.constant('removeOnly' as const), id: arbId }),
+    arbitrary: fc.record({ kind: fc.constant('remove' as const), id: arbId }),
+    weight: 1,
+  },
+  {
+    arbitrary: fc.record({
+      kind: fc.constant('removeOnly' as const),
+      id: arbId,
+    }),
     weight: 1,
   },
   {
@@ -155,11 +169,17 @@ const arbOp: fc.Arbitrary<Op> = fc.oneof(
     weight: 1,
   },
   {
-    arbitrary: fc.record({ kind: fc.constant('clearCorner' as const), id: arbId }),
+    arbitrary: fc.record({
+      kind: fc.constant('clearCorner' as const),
+      id: arbId,
+    }),
     weight: 1,
   },
   {
-    arbitrary: fc.record({ kind: fc.constant('emptyPartial' as const), id: arbId }),
+    arbitrary: fc.record({
+      kind: fc.constant('emptyPartial' as const),
+      id: arbId,
+    }),
     weight: 1,
   },
   {
@@ -178,7 +198,13 @@ const arbOp: fc.Arbitrary<Op> = fc.oneof(
     }),
     weight: 1,
   },
-  { arbitrary: fc.record({ kind: fc.constant('removeFill' as const), id: arbId }), weight: 1 },
+  {
+    arbitrary: fc.record({
+      kind: fc.constant('removeFill' as const),
+      id: arbId,
+    }),
+    weight: 1,
+  },
   {
     arbitrary: fc.record({
       kind: fc.constant('replaceFills' as const),
@@ -188,7 +214,10 @@ const arbOp: fc.Arbitrary<Op> = fc.oneof(
     weight: 1,
   },
   {
-    arbitrary: fc.record({ kind: fc.constant('clearFillField' as const), id: arbId }),
+    arbitrary: fc.record({
+      kind: fc.constant('clearFillField' as const),
+      id: arbId,
+    }),
     weight: 1,
   },
 );
@@ -305,7 +334,9 @@ function same(a: unknown, b: unknown): boolean {
   if (proto !== Object.prototype && proto !== Array.prototype) return false;
   if (Object.getPrototypeOf(b) !== proto) return false;
   const keys = (o: object) =>
-    Object.keys(o).filter((k) => (o as Record<string, unknown>)[k] !== undefined);
+    Object.keys(o).filter(
+      (k) => (o as Record<string, unknown>)[k] !== undefined,
+    );
   const ka = keys(a);
   const kb = keys(b);
   return (
@@ -339,7 +370,11 @@ function assertReadsMatchLegacy(graph: SceneGraph, label: string): void {
       });
   };
   for (const id of [...IDS, 'missing']) {
-    check(`getNode(${id})`, outcome(() => graph.getNode(id)), outcome(() => legacy.getNode(id)));
+    check(
+      `getNode(${id})`,
+      outcome(() => graph.getNode(id)),
+      outcome(() => legacy.getNode(id)),
+    );
     check(
       `getNodePlacement(${id})`,
       outcome(() => graph.getNodePlacement(id)),
@@ -386,11 +421,7 @@ const arbScenario = fc.record({
   pending: fc.array(arbOp, { minLength: 1, maxLength: 14 }),
 });
 
-type Opener = (
-  ydoc: Y.Doc,
-  graph: SceneGraph,
-  body: () => void,
-) => void;
+type Opener = (ydoc: Y.Doc, graph: SceneGraph, body: () => void) => void;
 
 const OPENERS: Record<string, Opener> = {
   // The engine's own transaction: reads answer from the overlay.

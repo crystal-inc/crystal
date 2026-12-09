@@ -44,9 +44,11 @@ function pixelAt(
 }
 
 async function inspectPng(bytes: Uint8Array) {
-  const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)], {
-    type: 'image/png',
-  }));
+  const bitmap = await createImageBitmap(
+    new Blob([new Uint8Array(bytes)], {
+      type: 'image/png',
+    }),
+  );
   try {
     const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
     const context = canvas.getContext('2d', {
@@ -71,7 +73,10 @@ function sameIdentities(
   left: readonly HTMLCanvasElement[],
   right: readonly HTMLCanvasElement[],
 ): boolean {
-  return left.length === right.length && left.every((canvas, index) => canvas === right[index]);
+  return (
+    left.length === right.length &&
+    left.every((canvas, index) => canvas === right[index])
+  );
 }
 
 export async function runDetachedRendererRealWasmProbe() {
@@ -80,11 +85,13 @@ export async function runDetachedRendererRealWasmProbe() {
   const red = createNode('rect', {
     transform: { x: 2, y: 2, width: 4, height: 4, rotation: 0 },
     fills: {
-      fills: [{
-        paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
-        opacity: 1,
-        visible: true,
-      }],
+      fills: [
+        {
+          paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
+          opacity: 1,
+          visible: true,
+        },
+      ],
     },
   });
   red.id = 'red-root';
@@ -102,13 +109,15 @@ export async function runDetachedRendererRealWasmProbe() {
   const resources = createNativeSceneResourceBundle({
     schemaVersion: 1,
     fonts: [],
-    images: [{
-      id: IMAGE_ID,
-      mimeType: 'image/png',
-      width: 2,
-      height: 2,
-      bytes: Array.from(greenPng),
-    }],
+    images: [
+      {
+        id: IMAGE_ID,
+        mimeType: 'image/png',
+        width: 2,
+        height: 2,
+        bytes: Array.from(greenPng),
+      },
+    ],
     tokenSets: [],
     themes: [],
     themeGroups: [],
@@ -136,7 +145,9 @@ export async function runDetachedRendererRealWasmProbe() {
   const sentinel = document.createElement('canvas');
   sentinel.width = 3;
   sentinel.height = 2;
-  const sentinelContext = sentinel.getContext('2d', { willReadFrequently: true });
+  const sentinelContext = sentinel.getContext('2d', {
+    willReadFrequently: true,
+  });
   if (!sentinelContext) throw new Error('Probe sentinel has no 2D context.');
   sentinelContext.fillStyle = '#123456';
   sentinelContext.fillRect(0, 0, sentinel.width, sentinel.height);
@@ -160,7 +171,9 @@ export async function runDetachedRendererRealWasmProbe() {
       const canvas = element as HTMLCanvasElement;
       created.push(canvas);
       disconnectedAtCreation.push(!canvas.isConnected);
-      connectedCanvasCountsDuring.push(document.querySelectorAll('canvas').length);
+      connectedCanvasCountsDuring.push(
+        document.querySelectorAll('canvas').length,
+      );
     }
     return element;
   } as typeof Document.prototype.createElement;
@@ -170,7 +183,9 @@ export async function runDetachedRendererRealWasmProbe() {
     const runOnce = async () => {
       const result = await rasterizer.rasterize(request);
       if (!result.ok) {
-        throw new Error(`Real detached rasterization failed: ${JSON.stringify(result.failures)}`);
+        throw new Error(
+          `Real detached rasterization failed: ${JSON.stringify(result.failures)}`,
+        );
       }
       return Object.freeze({
         ok: true,
@@ -191,12 +206,20 @@ export async function runDetachedRendererRealWasmProbe() {
     const connectedAfter = Array.from(document.querySelectorAll('canvas'));
     const evidence = Object.freeze({
       runs: Object.freeze([first, second]),
-      loaderCanvasesDistinct: Boolean(firstLoader && secondLoader && firstLoader !== secondLoader),
+      loaderCanvasesDistinct: Boolean(
+        firstLoader && secondLoader && firstLoader !== secondLoader,
+      ),
       createdCanvasCount: created.length,
       everyCreatedCanvasDisconnected:
-        disconnectedAtCreation.every(Boolean) && created.every((canvas) => !canvas.isConnected),
-      connectedCanvasIdentityUnchanged: sameIdentities(connectedBefore, connectedAfter),
-      connectedCanvasCountsDuring: Object.freeze([...connectedCanvasCountsDuring]),
+        disconnectedAtCreation.every(Boolean) &&
+        created.every((canvas) => !canvas.isConnected),
+      connectedCanvasIdentityUnchanged: sameIdentities(
+        connectedBefore,
+        connectedAfter,
+      ),
+      connectedCanvasCountsDuring: Object.freeze([
+        ...connectedCanvasCountsDuring,
+      ]),
       connectedCanvasCountBefore: connectedBefore.length,
       connectedCanvasCountAfter: connectedAfter.length,
       sentinel: Object.freeze({

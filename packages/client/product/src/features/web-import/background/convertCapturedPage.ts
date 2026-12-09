@@ -77,7 +77,8 @@ export const convertCapturedPageTask = defineBackgroundTask<
     else if (source.kind === 'capture') capture = source.capture;
     else {
       const tree = WebImportLayerTreeSchema.safeParse(source.layerTree);
-      if (!tree.success) return { output: { ok: false, problem: 'layer-tree' } };
+      if (!tree.success)
+        return { output: { ok: false, problem: 'layer-tree' } };
       capture = {
         layerTree: tree.data,
         warnings: source.warnings.map(deviceCaptureWarning),

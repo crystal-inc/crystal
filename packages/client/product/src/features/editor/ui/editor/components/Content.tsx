@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ReactNode } from 'react';
 
 /**
  * Flex-1 main content area holding the side panels and the shell chrome.
@@ -10,6 +10,6 @@ import type { ReactNode } from 'react'
  */
 export function EditorContent({ children }: { children: ReactNode }) {
   return (
-    <div className="flex min-h-0 flex-1 pointer-events-none">{children}</div>
-  )
+    <div className='flex min-h-0 flex-1 pointer-events-none'>{children}</div>
+  );
 }

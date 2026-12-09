@@ -155,8 +155,6 @@ describe('persistent view tabs', () => {
     expect(within(strip()).queryByRole('group')).toBeNull();
     expect(doc.getPages()).toHaveLength(1);
   });
-
-
 });
 
 describe('document page management', () => {
@@ -203,7 +201,9 @@ describe('document page management', () => {
       },
     });
     const dialog = await openDocumentPages(user);
-    const groupButton = within(dialog).getByRole('button', { name: 'Group selected' });
+    const groupButton = within(dialog).getByRole('button', {
+      name: 'Group selected',
+    });
     expect(groupButton.hasAttribute('disabled')).toBe(true);
     await user.click(
       within(dialog).getByRole('checkbox', { name: 'Select Two' }),

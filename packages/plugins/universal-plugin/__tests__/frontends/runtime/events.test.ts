@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { createEventsHub, type NeutralDocumentChange } from '../../../src/frontends/runtime/events';
+import {
+  createEventsHub,
+  type NeutralDocumentChange,
+} from '../../../src/frontends/runtime/events';
 import { makeFakeEvents, tick } from './_fakeEvents';
 
 describe('createEventsHub', () => {
@@ -7,10 +10,19 @@ describe('createEventsHub', () => {
     const { events, sel } = makeFakeEvents();
     const hub = createEventsHub(events, new AbortController().signal);
 
-    const seen: Array<{ selectedIds: readonly string[]; hoveredId: string | null }> = [];
-    hub.on('selectionchange', (p) => seen.push({ selectedIds: p.selectedIds, hoveredId: p.hoveredId }));
+    const seen: Array<{
+      selectedIds: readonly string[];
+      hoveredId: string | null;
+    }> = [];
+    hub.on('selectionchange', (p) =>
+      seen.push({ selectedIds: p.selectedIds, hoveredId: p.hoveredId }),
+    );
 
-    sel.push({ kind: 'selectionChanged', selectedIds: ['a', 'b'], hoveredId: 'a' });
+    sel.push({
+      kind: 'selectionChanged',
+      selectedIds: ['a', 'b'],
+      hoveredId: 'a',
+    });
     await tick();
 
     expect(seen).toEqual([{ selectedIds: ['a', 'b'], hoveredId: 'a' }]);
@@ -101,10 +113,16 @@ describe('createEventsHub', () => {
     const batches: NeutralDocumentChange[] = [];
     hub.on('documentchange', (p) => batches.push(p));
 
-    changed.push({ kind: 'nodeChanged', nodeId: 'n3', changedKeys: ['transform', 'fills'] });
+    changed.push({
+      kind: 'nodeChanged',
+      nodeId: 'n3',
+      changedKeys: ['transform', 'fills'],
+    });
     await tick();
 
     expect(batches).toHaveLength(1);
-    expect(batches[0]!.changes).toEqual([{ type: 'update', id: 'n3', properties: ['transform', 'fills'] }]);
+    expect(batches[0]!.changes).toEqual([
+      { type: 'update', id: 'n3', properties: ['transform', 'fills'] },
+    ]);
   });
 });

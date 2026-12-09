@@ -38,7 +38,8 @@ afterEach(async () => {
 describe('render-core WASM artifact fingerprint', () => {
   it('reuses unchanged WASM and rebuilds for source, identity binder, and toolchain changes', async () => {
     const root = await createFixture();
-    const stamp = () => readFile(join(root, 'dist/.wasm-build-fingerprint'), 'utf8');
+    const stamp = () =>
+      readFile(join(root, 'dist/.wasm-build-fingerprint'), 'utf8');
 
     await ensureWasm(root);
     const firstStamp = await stamp();

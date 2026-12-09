@@ -5,7 +5,13 @@ const toHsv = converter('hsv');
 const toRgb = converter('rgb');
 
 export function rgbaToHsva(rgba: RGBA): HSVA {
-  const hsv = toHsv({ mode: 'rgb', r: rgba.r, g: rgba.g, b: rgba.b, alpha: rgba.a });
+  const hsv = toHsv({
+    mode: 'rgb',
+    r: rgba.r,
+    g: rgba.g,
+    b: rgba.b,
+    alpha: rgba.a,
+  });
   return {
     h: hsv.h ?? 0,
     s: hsv.s ?? 0,
@@ -15,7 +21,13 @@ export function rgbaToHsva(rgba: RGBA): HSVA {
 }
 
 export function hsvaToRgba(hsva: HSVA): RGBA {
-  const rgb = toRgb({ mode: 'hsv', h: hsva.h, s: hsva.s, v: hsva.v, alpha: hsva.a });
+  const rgb = toRgb({
+    mode: 'hsv',
+    h: hsva.h,
+    s: hsva.s,
+    v: hsva.v,
+    alpha: hsva.a,
+  });
   return {
     r: rgb.r ?? 0,
     g: rgb.g ?? 0,

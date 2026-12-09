@@ -70,7 +70,12 @@ export type CornerIndex = 0 | 1 | 2 | 3;
  * Horizontal-flip permutation of the corner indices: visual TL↔TR and BL↔BR.
  * Self-inverse. `[TL→TR, TR→TL, BR→BL, BL→BR]`.
  */
-const FLIP_H_CORNER: readonly [CornerIndex, CornerIndex, CornerIndex, CornerIndex] = [1, 0, 3, 2];
+const FLIP_H_CORNER: readonly [
+  CornerIndex,
+  CornerIndex,
+  CornerIndex,
+  CornerIndex,
+] = [1, 0, 3, 2];
 
 /**
  * Map a VISUAL box-corner index (which corner of the on-screen box the user is
@@ -89,6 +94,9 @@ const FLIP_H_CORNER: readonly [CornerIndex, CornerIndex, CornerIndex, CornerInde
  * only the horizontal-flip bit permutes the radius order — this single boolean
  * covers both axes.
  */
-export function visualToStoredCorner(visual: CornerIndex, flipHorizontal: boolean): CornerIndex {
+export function visualToStoredCorner(
+  visual: CornerIndex,
+  flipHorizontal: boolean,
+): CornerIndex {
   return flipHorizontal ? FLIP_H_CORNER[visual] : visual;
 }

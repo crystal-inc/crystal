@@ -128,9 +128,14 @@ export async function prepareDesignScene(
     (total, face) => total + face.bytes.byteLength,
     0,
   );
-  work.end('completed', { itemCount: fonts.faces.length, byteCount: fontBytes });
+  work.end('completed', {
+    itemCount: fonts.faces.length,
+    byteCount: fontBytes,
+  });
   deps.trace('collect-fonts');
-  const unpaintedRoots = scene.roots.filter((id) => rootPaintsNothing(graph, id));
+  const unpaintedRoots = scene.roots.filter((id) =>
+    rootPaintsNothing(graph, id),
+  );
   const paintedRoots = scene.roots.filter((id) => !unpaintedRoots.includes(id));
   if (paintedRoots.length === 0)
     return {
@@ -158,7 +163,11 @@ export async function prepareDesignScene(
     ...new Set(
       selectedRoots.map((id) => {
         let root = id;
-        for (let parent = graph.getParent(root); parent; parent = graph.getParent(root))
+        for (
+          let parent = graph.getParent(root);
+          parent;
+          parent = graph.getParent(root)
+        )
           root = parent.id;
         return root;
       }),
@@ -226,7 +235,10 @@ export async function prepareDesignScene(
       if (deps.createRasterByteSource) {
         const resources = sceneResourceBundle([], [], scenePrograms.programs);
         const binarySource = await deps.createRasterByteSource(
-          fonts.faces.map((face) => ({ ...sceneFontMetadata(face), bytes: face.bytes })),
+          fonts.faces.map((face) => ({
+            ...sceneFontMetadata(face),
+            bytes: face.bytes,
+          })),
           images,
           deps.signal,
           resources,
@@ -280,6 +292,7 @@ function withComponentSources(
 function canonicalRoots(graph: SceneGraph, roots: readonly string[]): string[] {
   const selected = new Set(roots);
   return roots.filter(
-    (id) => !graph.getAncestors(id).some((ancestor) => selected.has(ancestor.id)),
+    (id) =>
+      !graph.getAncestors(id).some((ancestor) => selected.has(ancestor.id)),
   );
 }

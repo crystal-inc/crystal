@@ -36,7 +36,9 @@ export class SceneSchemaError extends Error {
   readonly issue: SceneSchemaIssue;
 
   constructor(issue: SceneSchemaIssue) {
-    super(`Invalid canonical scene ${issue.component} component: ${issue.kind}`);
+    super(
+      `Invalid canonical scene ${issue.component} component: ${issue.kind}`,
+    );
     this.name = 'SceneSchemaError';
     this.issue = Object.freeze(issue);
   }

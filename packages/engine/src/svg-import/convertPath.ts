@@ -1,5 +1,10 @@
 import svgpath from 'svgpath';
-import type { FillRule, PathComponent, PathVertex, SubPath } from '../nodes/types';
+import type {
+  FillRule,
+  PathComponent,
+  PathVertex,
+  SubPath,
+} from '../nodes/types';
 
 /**
  * Parse an SVG `d` string with an accumulated SVG transform string, and emit
@@ -13,7 +18,11 @@ import type { FillRule, PathComponent, PathVertex, SubPath } from '../nodes/type
  *
  * `Q` segments are converted to cubic for `PathComponent`'s cubic-only model.
  */
-export function convertPathD(d: string, transformStr: string, fillRule: FillRule = 'nonzero'): PathComponent {
+export function convertPathD(
+  d: string,
+  transformStr: string,
+  fillRule: FillRule = 'nonzero',
+): PathComponent {
   const pipeline = svgpath(d).transform(transformStr).abs().unarc().unshort();
 
   const subPaths: SubPath[] = [];
@@ -21,7 +30,11 @@ export function convertPathD(d: string, transformStr: string, fillRule: FillRule
   let lastX = 0;
   let lastY = 0;
 
-  function pushVertex(x: number, y: number, handleIn: { x: number; y: number } | null) {
+  function pushVertex(
+    x: number,
+    y: number,
+    handleIn: { x: number; y: number } | null,
+  ) {
     current!.push({
       x,
       y,
@@ -52,20 +65,40 @@ export function convertPathD(d: string, transformStr: string, fillRule: FillRule
       pushVertex(lastX, seg[1] as number, null);
     } else if (cmd === 'C') {
       if (!current) return;
-      const [, cp1x, cp1y, cp2x, cp2y, x, y] = seg as [string, number, number, number, number, number, number];
+      const [, cp1x, cp1y, cp2x, cp2y, x, y] = seg as [
+        string,
+        number,
+        number,
+        number,
+        number,
+        number,
+        number,
+      ];
       if (current.length > 0) {
-        current[current.length - 1]!.handleOut = { x: cp1x - lastX, y: cp1y - lastY };
+        current[current.length - 1]!.handleOut = {
+          x: cp1x - lastX,
+          y: cp1y - lastY,
+        };
       }
       pushVertex(x, y, { x: cp2x - x, y: cp2y - y });
     } else if (cmd === 'Q') {
       if (!current) return;
-      const [, qcx, qcy, x, y] = seg as [string, number, number, number, number];
+      const [, qcx, qcy, x, y] = seg as [
+        string,
+        number,
+        number,
+        number,
+        number,
+      ];
       const cp1x = lastX + (2 / 3) * (qcx - lastX);
       const cp1y = lastY + (2 / 3) * (qcy - lastY);
       const cp2x = x + (2 / 3) * (qcx - x);
       const cp2y = y + (2 / 3) * (qcy - y);
       if (current.length > 0) {
-        current[current.length - 1]!.handleOut = { x: cp1x - lastX, y: cp1y - lastY };
+        current[current.length - 1]!.handleOut = {
+          x: cp1x - lastX,
+          y: cp1y - lastY,
+        };
       }
       pushVertex(x, y, { x: cp2x - x, y: cp2y - y });
     } else if (cmd === 'Z' || cmd === 'z') {

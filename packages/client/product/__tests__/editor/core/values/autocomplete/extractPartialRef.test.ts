@@ -72,16 +72,25 @@ describe('extractPartialRef — `$` dollar syntax', () => {
   });
 
   it('"$base-1" treats hyphen as part of the path (REFERENCE_RE allows hyphens in segments)', () => {
-    expect(extractPartialRef('$base-1')).toEqual({ prefix: '$', partial: 'base-1' });
+    expect(extractPartialRef('$base-1')).toEqual({
+      prefix: '$',
+      partial: 'base-1',
+    });
   });
 });
 
 describe('extractPartialRef — later trigger wins', () => {
   it('uses the latest `$` when both syntaxes appear in mixed text', () => {
-    expect(extractPartialRef('{a.b} + $par')).toEqual({ prefix: '$', partial: 'par' });
+    expect(extractPartialRef('{a.b} + $par')).toEqual({
+      prefix: '$',
+      partial: 'par',
+    });
   });
 
   it('uses the latest `{` when it appears after a `$`', () => {
-    expect(extractPartialRef('$a.b + {par')).toEqual({ prefix: '{', partial: 'par' });
+    expect(extractPartialRef('$a.b + {par')).toEqual({
+      prefix: '{',
+      partial: 'par',
+    });
   });
 });

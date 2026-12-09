@@ -9,12 +9,19 @@ import { fromWorkspace } from '../../src/scene/fromWorkspace';
 
 let doc: WorkspaceDoc;
 let projection: CrystalProjection;
-afterEach(async () => { projection?.destroy(); await doc?.destroy(); });
+afterEach(async () => {
+  projection?.destroy();
+  await doc?.destroy();
+});
 
 function addRect(id: string, parentId: string | null, index?: number): void {
   const page = doc.getPages()[0]!;
-  const node = createNode(parentId === null && id.startsWith('f') ? 'frame' : 'rect', { transform: { x: 1, y: 1, width: 5, height: 5 } });
-  node.id = id; node.name = id;
+  const node = createNode(
+    parentId === null && id.startsWith('f') ? 'frame' : 'rect',
+    { transform: { x: 1, y: 1, width: 5, height: 5 } },
+  );
+  node.id = id;
+  node.name = id;
   page.sceneGraph.addNode(node, parentId, index);
 }
 
@@ -34,50 +41,76 @@ describe('CrystalProjection', () => {
     expect(CrystalProjection.revisionOf(second)).toBeUndefined();
   });
 
-  it.each(['yjs', 'compact'] as const)('withholds revision proof while %s observers are pending', async (backend) => {
-    doc = await WorkspaceTesting.open({ workspaceId: 'proj-publishing', backend });
-    projection = CrystalProjection.attach(doc);
-    const graph = doc.getPages()[0]!.sceneGraph;
-    const observed: (string | undefined)[] = [];
-    projection.subscribe((snapshot) => observed.push(CrystalProjection.revisionOf(snapshot)));
-    graph.batchUpdate(() => {
-      addRect('f1', null);
-      expect(CrystalProjection.revisionOf(projection.current())).toBeUndefined();
-    });
-    expect(observed).toContain(undefined);
-    expect(CrystalProjection.revisionOf(projection.current())).toBe(doc.getRevision());
-  });
+  it.each(['yjs', 'compact'] as const)(
+    'withholds revision proof while %s observers are pending',
+    async (backend) => {
+      doc = await WorkspaceTesting.open({
+        workspaceId: 'proj-publishing',
+        backend,
+      });
+      projection = CrystalProjection.attach(doc);
+      const graph = doc.getPages()[0]!.sceneGraph;
+      const observed: (string | undefined)[] = [];
+      projection.subscribe((snapshot) =>
+        observed.push(CrystalProjection.revisionOf(snapshot)),
+      );
+      graph.batchUpdate(() => {
+        addRect('f1', null);
+        expect(
+          CrystalProjection.revisionOf(projection.current()),
+        ).toBeUndefined();
+      });
+      expect(observed).toContain(undefined);
+      expect(CrystalProjection.revisionOf(projection.current())).toBe(
+        doc.getRevision(),
+      );
+    },
+  );
 
   it.each([
     { attachBefore: false, removeNewer: false },
     { attachBefore: false, removeNewer: true },
     { attachBefore: true, removeNewer: false },
     { attachBefore: true, removeNewer: true },
-  ])('only proves canonical snapshots after a legacy collision (attachBefore=$attachBefore, removeNewer=$removeNewer)', async ({ attachBefore, removeNewer }) => {
-    doc = await WorkspaceTesting.open({ workspaceId: 'legacy-duplicates', backend: 'yjs' });
-    const first = doc.getPages()[0]!;
-    const second = doc.getPage(doc.addPage('Second'))!;
-    addRect('frame', null);
-    addRect('dup', 'frame');
-    const duplicate = createNode('rect');
-    duplicate.id = 'dup';
-    if (attachBefore) projection = CrystalProjection.attach(doc);
-    second.sceneGraph.addNode(duplicate);
-    if (!attachBefore) projection = CrystalProjection.attach(doc);
-    expect(projection.current().nodes.get('dup')?.pageId).toBe(second.id);
-    expect(CrystalProjection.revisionOf(projection.current())).toBeUndefined();
-    doc.reorderPages([second.id, first.id]);
-    expect(CrystalProjection.revisionOf(projection.current())).toBeUndefined();
-    (removeNewer ? second : first).sceneGraph.removeNode('dup');
-    const snapshot = projection.current();
-    // Preserve the helper's legacy projection (including its absent record).
-    expect(snapshot.nodes.get('dup')?.pageId).toBe(removeNewer ? undefined : second.id);
-    // An observed add-then-remove refreshes the source parent during cleanup.
-    // Attaching between those operations leaves that parent's historical child list.
-    const converged = attachBefore && !removeNewer;
-    expect(documentEquals(snapshot, fromWorkspace(doc))).toBe(converged);
-    expect(CrystalProjection.revisionOf(snapshot)).toBe(converged ? doc.getRevision() : undefined);
-  });
+  ])(
+    'only proves canonical snapshots after a legacy collision (attachBefore=$attachBefore, removeNewer=$removeNewer)',
+    async ({ attachBefore, removeNewer }) => {
+      doc = await WorkspaceTesting.open({
+        workspaceId: 'legacy-duplicates',
+        backend: 'yjs',
+      });
+      const first = doc.getPages()[0]!;
+      const second = doc.getPage(doc.addPage('Second'))!;
+      addRect('frame', null);
+      addRect('dup', 'frame');
+      const duplicate = createNode('rect');
+      duplicate.id = 'dup';
+      if (attachBefore) projection = CrystalProjection.attach(doc);
+      second.sceneGraph.addNode(duplicate);
+      if (!attachBefore) projection = CrystalProjection.attach(doc);
+      expect(projection.current().nodes.get('dup')?.pageId).toBe(second.id);
+      expect(
+        CrystalProjection.revisionOf(projection.current()),
+      ).toBeUndefined();
+      doc.reorderPages([second.id, first.id]);
+      expect(
+        CrystalProjection.revisionOf(projection.current()),
+      ).toBeUndefined();
+      (removeNewer ? second : first).sceneGraph.removeNode('dup');
+      const snapshot = projection.current();
+      // Preserve the helper's legacy projection (including its absent record).
+      expect(snapshot.nodes.get('dup')?.pageId).toBe(
+        removeNewer ? undefined : second.id,
+      );
+      // An observed add-then-remove refreshes the source parent during cleanup.
+      // Attaching between those operations leaves that parent's historical child list.
+      const converged = attachBefore && !removeNewer;
+      expect(documentEquals(snapshot, fromWorkspace(doc))).toBe(converged);
+      expect(CrystalProjection.revisionOf(snapshot)).toBe(
+        converged ? doc.getRevision() : undefined,
+      );
+    },
+  );
 
   it('tracks node adds, updates, moves, reorders and removes', async () => {
     doc = await WorkspaceTesting.open({ workspaceId: 'proj-1' });
@@ -88,7 +121,11 @@ describe('CrystalProjection', () => {
     projection.subscribe((_doc, ids) => changes.push(ids));
 
     const beforeAdd = changes.length;
-    await doc.atomic('add', () => { addRect('f1', null); addRect('a', 'f1'); addRect('b', 'f1'); });
+    await doc.atomic('add', () => {
+      addRect('f1', null);
+      addRect('a', 'f1');
+      addRect('b', 'f1');
+    });
     expect(documentEquals(projection.current(), fromWorkspace(doc))).toBe(true);
     // `doc.atomic` does not open one Yjs transaction around its body — each
     // `SceneGraph.addNode` call below runs (and commits) its own `transact()`. Landing
@@ -96,10 +133,14 @@ describe('CrystalProjection', () => {
     // canvas intro" metadata reconcile, which is itself a page-list-only batch with no
     // node changes. So this step raises several change batches rather than one
     // combined one; union everything it raised instead of asserting on the last batch.
-    const addedIds = new Set(changes.slice(beforeAdd).flatMap((ids) => [...ids]));
+    const addedIds = new Set(
+      changes.slice(beforeAdd).flatMap((ids) => [...ids]),
+    );
     expect(addedIds).toEqual(new Set(['f1', 'a', 'b']));
 
-    await doc.atomic('update', () => graph.updateComponent('a', 'transform', { x: 42 }));
+    await doc.atomic('update', () =>
+      graph.updateComponent('a', 'transform', { x: 42 }),
+    );
     expect(projection.current().nodes.get('a')?.attrs.x).toBe(42);
     expect(changes.at(-1)).toEqual(new Set(['a']));
 
@@ -107,7 +148,10 @@ describe('CrystalProjection', () => {
     expect(childrenOf(projection.current(), 'node:f1')).toEqual(['b', 'a']);
 
     await doc.atomic('move out', () => graph.moveNode('a', null, 0));
-    expect(childrenOf(projection.current(), `page:${page.id}`)).toEqual(['a', 'f1']);
+    expect(childrenOf(projection.current(), `page:${page.id}`)).toEqual([
+      'a',
+      'f1',
+    ]);
     expect(documentEquals(projection.current(), fromWorkspace(doc))).toBe(true);
 
     await doc.atomic('remove', () => graph.removeNode('f1'));
@@ -122,31 +166,46 @@ describe('CrystalProjection', () => {
     expect(projection.current()).toBe(before);
     const revision = projection.revision;
 
-    await doc.atomic('page', () => { doc.addPage('Two', { id: 'two' }); });
+    await doc.atomic('page', () => {
+      doc.addPage('Two', { id: 'two' });
+    });
     expect(projection.current().pages.map((p) => p.id)).toContain('two');
     expect(projection.revision).toBeGreaterThan(revision);
 
-    await doc.atomic('tokens', () => { doc.tokenStore.addSet({ id: 'core', name: 'Core', tokens: {} }); });
+    await doc.atomic('tokens', () => {
+      doc.tokenStore.addSet({ id: 'core', name: 'Core', tokens: {} });
+    });
     expect(projection.current().tokenSets.map((s) => s.id)).toEqual(['core']);
     expect(documentEquals(projection.current(), fromWorkspace(doc))).toBe(true);
 
-    await doc.atomic('page rm', () => { doc.removePage('two'); });
+    await doc.atomic('page rm', () => {
+      doc.removePage('two');
+    });
     expect(projection.current().pages.map((p) => p.id)).not.toContain('two');
   });
 
   it('shares unchanged structure between snapshots and never changes a published one', async () => {
     doc = await WorkspaceTesting.open({ workspaceId: 'proj-share' });
-    await doc.atomic('add', () => { addRect('f1', null); addRect('a', 'f1'); addRect('f2', null); addRect('b', 'f2'); });
+    await doc.atomic('add', () => {
+      addRect('f1', null);
+      addRect('a', 'f1');
+      addRect('f2', null);
+      addRect('b', 'f2');
+    });
     projection = CrystalProjection.attach(doc);
     const graph = doc.getPages()[0]!.sceneGraph;
     const before = projection.current();
-    await doc.atomic('update', () => graph.updateComponent('a', 'transform', { x: 42 }));
+    await doc.atomic('update', () =>
+      graph.updateComponent('a', 'transform', { x: 42 }),
+    );
     const after = projection.current();
     expect(after.nodes.get('a')?.attrs.x).toBe(42);
     expect(before.nodes.get('a')?.attrs.x).toBe(1);
     // Only the edited node's record and its own sibling list are new.
     expect(after.nodes.get('b')).toBe(before.nodes.get('b'));
-    expect(after.childOrder.get('node:f2')).toBe(before.childOrder.get('node:f2'));
+    expect(after.childOrder.get('node:f2')).toBe(
+      before.childOrder.get('node:f2'),
+    );
     await doc.atomic('remove', () => graph.removeNode('f2'));
     expect(before.nodes.has('b')).toBe(true);
     expect(projection.current().nodes.has('b')).toBe(false);
@@ -173,21 +232,37 @@ describe('CrystalProjection', () => {
       const home = doc.getPages()[0]!;
       doc.addPage('Two', { id: 'two' });
       const graph = home.sceneGraph;
-      const f = createNode('frame', { transform: { x: 0, y: 0, width: 10, height: 10 } });
-      f.id = 'f'; f.name = 'f';
+      const f = createNode('frame', {
+        transform: { x: 0, y: 0, width: 10, height: 10 },
+      });
+      f.id = 'f';
+      f.name = 'f';
       graph.addNode(f, null);
-      const c = createNode('rect', { transform: { x: 1, y: 1, width: 5, height: 5 } });
-      c.id = 'c'; c.name = 'c';
+      const c = createNode('rect', {
+        transform: { x: 1, y: 1, width: 5, height: 5 },
+      });
+      c.id = 'c';
+      c.name = 'c';
       graph.addNode(c, 'f');
 
       projection = CrystalProjection.attach(doc);
-      expect(documentEquals(projection.current(), fromWorkspace(doc))).toBe(true);
+      expect(documentEquals(projection.current(), fromWorkspace(doc))).toBe(
+        true,
+      );
 
-      const result = await applyPatch(doc, [{ op: 'move', id: 'f', pageId: 'two', parentId: null, index: 0 }], { label: 'move' });
+      const result = await applyPatch(
+        doc,
+        [{ op: 'move', id: 'f', pageId: 'two', parentId: null, index: 0 }],
+        { label: 'move' },
+      );
       expect(result.rejected).toEqual([]);
-      expect(CrystalProjection.revisionOf(projection.current())).toBe(doc.getRevision());
+      expect(CrystalProjection.revisionOf(projection.current())).toBe(
+        doc.getRevision(),
+      );
 
-      expect(documentEquals(projection.current(), fromWorkspace(doc))).toBe(true);
+      expect(documentEquals(projection.current(), fromWorkspace(doc))).toBe(
+        true,
+      );
       expect(childrenOf(projection.current(), `page:${home.id}`)).toEqual([]);
       expect(childrenOf(projection.current(), 'page:two')).toEqual(['f']);
       expect(childrenOf(projection.current(), 'node:f')).toEqual(['c']);
@@ -200,27 +275,49 @@ describe('CrystalProjection', () => {
       const home = doc.getPages()[0]!;
       doc.addPage('Two', { id: 'two' });
       const graph = home.sceneGraph;
-      const g = createNode('frame', { transform: { x: 0, y: 0, width: 40, height: 40 } });
-      g.id = 'g'; g.name = 'g';
+      const g = createNode('frame', {
+        transform: { x: 0, y: 0, width: 40, height: 40 },
+      });
+      g.id = 'g';
+      g.name = 'g';
       graph.addNode(g, null);
-      const f = createNode('frame', { transform: { x: 0, y: 0, width: 10, height: 10 } });
-      f.id = 'f'; f.name = 'f';
+      const f = createNode('frame', {
+        transform: { x: 0, y: 0, width: 10, height: 10 },
+      });
+      f.id = 'f';
+      f.name = 'f';
       graph.addNode(f, 'g');
-      const c = createNode('rect', { transform: { x: 1, y: 1, width: 5, height: 5 } });
-      c.id = 'c'; c.name = 'c';
+      const c = createNode('rect', {
+        transform: { x: 1, y: 1, width: 5, height: 5 },
+      });
+      c.id = 'c';
+      c.name = 'c';
       graph.addNode(c, 'f');
-      const h = createNode('rect', { transform: { x: 20, y: 20, width: 5, height: 5 } });
-      h.id = 'h'; h.name = 'h';
+      const h = createNode('rect', {
+        transform: { x: 20, y: 20, width: 5, height: 5 },
+      });
+      h.id = 'h';
+      h.name = 'h';
       graph.addNode(h, 'g');
 
       projection = CrystalProjection.attach(doc);
-      expect(documentEquals(projection.current(), fromWorkspace(doc))).toBe(true);
+      expect(documentEquals(projection.current(), fromWorkspace(doc))).toBe(
+        true,
+      );
 
-      const result = await applyPatch(doc, [{ op: 'move', id: 'f', pageId: 'two', parentId: null, index: 0 }], { label: 'move' });
+      const result = await applyPatch(
+        doc,
+        [{ op: 'move', id: 'f', pageId: 'two', parentId: null, index: 0 }],
+        { label: 'move' },
+      );
       expect(result.rejected).toEqual([]);
-      expect(CrystalProjection.revisionOf(projection.current())).toBe(doc.getRevision());
+      expect(CrystalProjection.revisionOf(projection.current())).toBe(
+        doc.getRevision(),
+      );
 
-      expect(documentEquals(projection.current(), fromWorkspace(doc))).toBe(true);
+      expect(documentEquals(projection.current(), fromWorkspace(doc))).toBe(
+        true,
+      );
       // `g` kept its second child on the source page.
       expect(childrenOf(projection.current(), 'node:g')).toEqual(['h']);
       expect(childrenOf(projection.current(), 'page:two')).toEqual(['f']);
@@ -234,21 +331,35 @@ describe('CrystalProjection', () => {
       const two = doc.getPage('two')!;
       const sourceGraph = home.sceneGraph;
       const targetGraph = two.sceneGraph;
-      const g = createNode('frame', { transform: { x: 0, y: 0, width: 40, height: 40 } });
-      g.id = 'g'; g.name = 'g';
+      const g = createNode('frame', {
+        transform: { x: 0, y: 0, width: 40, height: 40 },
+      });
+      g.id = 'g';
+      g.name = 'g';
       sourceGraph.addNode(g, null);
-      const f = createNode('frame', { transform: { x: 0, y: 0, width: 10, height: 10 } });
-      f.id = 'f'; f.name = 'f';
+      const f = createNode('frame', {
+        transform: { x: 0, y: 0, width: 10, height: 10 },
+      });
+      f.id = 'f';
+      f.name = 'f';
       sourceGraph.addNode(f, 'g');
-      const c = createNode('rect', { transform: { x: 1, y: 1, width: 5, height: 5 } });
-      c.id = 'c'; c.name = 'c';
+      const c = createNode('rect', {
+        transform: { x: 1, y: 1, width: 5, height: 5 },
+      });
+      c.id = 'c';
+      c.name = 'c';
       sourceGraph.addNode(c, 'f');
-      const h = createNode('rect', { transform: { x: 20, y: 20, width: 5, height: 5 } });
-      h.id = 'h'; h.name = 'h';
+      const h = createNode('rect', {
+        transform: { x: 20, y: 20, width: 5, height: 5 },
+      });
+      h.id = 'h';
+      h.name = 'h';
       sourceGraph.addNode(h, 'g');
 
       projection = CrystalProjection.attach(doc);
-      expect(documentEquals(projection.current(), fromWorkspace(doc))).toBe(true);
+      expect(documentEquals(projection.current(), fromWorkspace(doc))).toBe(
+        true,
+      );
 
       // Manual cross-page move in the OPPOSITE order from `applyPatch.move`: remove from
       // the source graph first, then re-add the (cloned) subtree to the target graph.
@@ -260,7 +371,9 @@ describe('CrystalProjection', () => {
         targetGraph.addNode({ ...cNode, parentId: 'f' }, 'f');
       });
 
-      expect(documentEquals(projection.current(), fromWorkspace(doc))).toBe(true);
+      expect(documentEquals(projection.current(), fromWorkspace(doc))).toBe(
+        true,
+      );
       expect(childrenOf(projection.current(), 'node:g')).toEqual(['h']);
       expect(childrenOf(projection.current(), 'page:two')).toEqual(['f']);
       expect(childrenOf(projection.current(), 'node:f')).toEqual(['c']);

@@ -29,7 +29,6 @@ function context(...entries: readonly (readonly [string, Token])[]) {
 }
 
 describe('resolveColorForDisplay', () => {
-
   it('a reference resolves to the colour it points at', () => {
     const value: PrimitiveTokenValue<'color'> = {
       type: 'color',
@@ -145,7 +144,11 @@ describe('resolveColorForDisplay', () => {
       value,
       context([
         'spacing.base',
-        { name: 'base', type: 'spacing', value: { type: 'spacing', source: '16' } },
+        {
+          name: 'base',
+          type: 'spacing',
+          value: { type: 'spacing', source: '16' },
+        },
       ]),
     );
 
@@ -154,10 +157,7 @@ describe('resolveColorForDisplay', () => {
 
   it('a Token that is not a colour asks no colour question', () => {
     expect(
-      resolveColorForDisplay(
-        { type: 'spacing', source: '16' },
-        context(),
-      ),
+      resolveColorForDisplay({ type: 'spacing', source: '16' }, context()),
     ).toBeNull();
   });
 });

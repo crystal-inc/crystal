@@ -1,5 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
-import { parseStyleSheet, matchDeclarations, classesOf } from '../../src/svg-import/styleSheet';
+import {
+  parseStyleSheet,
+  matchDeclarations,
+  classesOf,
+} from '../../src/svg-import/styleSheet';
 
 describe('parseStyleSheet', () => {
   it('emits every supported top-level selector and omits comments and empty rules', () => {
@@ -53,7 +57,9 @@ describe('parseStyleSheet', () => {
     );
     const merged = matchDeclarations(rules, { name: 'path', classes: ['a'] });
     expect(merged.fill).toBe('red');
-    expect(rules.map((r) => r.declarations)).not.toContainEqual({ fill: 'blue' });
+    expect(rules.map((r) => r.declarations)).not.toContainEqual({
+      fill: 'blue',
+    });
   });
 
   it('skips bare @-rules (@import) without emitting a rule', () => {

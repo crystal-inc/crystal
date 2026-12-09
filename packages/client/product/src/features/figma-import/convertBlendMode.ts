@@ -32,12 +32,19 @@ const VALID_BLEND_MODES = new Set<BlendMode>([
   'linear-burn',
 ]);
 
-export function convertBlendMode(mode: string | undefined, push?: PushWarning): BlendMode {
+export function convertBlendMode(
+  mode: string | undefined,
+  push?: PushWarning,
+): BlendMode {
   if (!mode || mode === 'PASS_THROUGH' || mode === 'NORMAL') return 'normal';
   const candidate = mode.toLowerCase().replace(/_/g, '-');
-  if (VALID_BLEND_MODES.has(candidate as BlendMode)) return candidate as BlendMode;
+  if (VALID_BLEND_MODES.has(candidate as BlendMode))
+    return candidate as BlendMode;
   // No engine equivalent (a future Figma-only mode). Fell back to Normal —
   // surface it instead of dropping silently.
-  push?.('Blend mode', `Blend mode "${mode}" isn't supported and was set to Normal`);
+  push?.(
+    'Blend mode',
+    `Blend mode "${mode}" isn't supported and was set to Normal`,
+  );
   return 'normal';
 }

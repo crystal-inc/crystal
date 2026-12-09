@@ -1812,7 +1812,10 @@ export class WorkspaceDoc {
   }
 
   /** Refuses a page operation on the library page while a user page sits beside it. */
-  private assertNotLibraryPage(ids: readonly string[], operation: string): void {
+  private assertNotLibraryPage(
+    ids: readonly string[],
+    operation: string,
+  ): void {
     const user = this.getUserPages();
     for (const id of ids) {
       const page = this.getPage(id);
@@ -1983,9 +1986,12 @@ export class WorkspaceDoc {
     if (cached?.source === entries) return cached.entries;
     const userIds = new Set(this.getUserPages().map((page) => page.id));
     const userEntries = entries.flatMap((entry): PageStripEntry[] => {
-      if (entry.kind === 'page') return userIds.has(entry.page.id) ? [entry] : [];
+      if (entry.kind === 'page')
+        return userIds.has(entry.page.id) ? [entry] : [];
       const pages = entry.pages.filter((page) => userIds.has(page.id));
-      return pages.length === entry.pages.length ? [entry] : [{ ...entry, pages }];
+      return pages.length === entry.pages.length
+        ? [entry]
+        : [{ ...entry, pages }];
     });
     this.userStripCache.current = { source: entries, entries: userEntries };
     return userEntries;
@@ -2777,7 +2783,9 @@ export class WorkspaceDoc {
       onBatch: (batch, transaction) =>
         undo.recordHistoryBatch(batch, kindOf(transaction)),
       keepProperty: (transaction) =>
-        kindOf(transaction) === 'foreign' ? undo.history.foreignWriteFilter() : null,
+        kindOf(transaction) === 'foreign'
+          ? undo.history.foreignWriteFilter()
+          : null,
       // What undo may bring back stays collectable only once history lets go.
       retainDeletions: (transaction) => {
         const kind = kindOf(transaction);
@@ -3096,7 +3104,9 @@ export class WorkspaceDoc {
       onBatch: (batch, transaction) =>
         undo.recordHistoryBatch(batch, kindOf(transaction)),
       keepProperty: (transaction) =>
-        kindOf(transaction) === 'foreign' ? undo.history.foreignWriteFilter() : null,
+        kindOf(transaction) === 'foreign'
+          ? undo.history.foreignWriteFilter()
+          : null,
       retainDeletions: (transaction) => {
         const kind = kindOf(transaction);
         return kind === 'tracked' || kind === 'history' || kind === 'held';

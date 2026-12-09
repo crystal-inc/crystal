@@ -6,14 +6,35 @@ const PRODUCT = join(import.meta.dirname, '..');
 const REPO = join(PRODUCT, '../../..');
 
 /** Paths removed by the unified agent cutover and their forbidden import fragments. */
-const REMOVED: readonly Readonly<{ path: string; specifiers: readonly string[] }>[] = [
-  { path: 'src/features/design-agent', specifiers: ['features/design-agent', '@repo/product/design-agent'] },
+const REMOVED: readonly Readonly<{
+  path: string;
+  specifiers: readonly string[];
+}>[] = [
+  {
+    path: 'src/features/design-agent',
+    specifiers: ['features/design-agent', '@repo/product/design-agent'],
+  },
   { path: 'src/features/canvas-work', specifiers: ['features/canvas-work'] },
-  { path: 'src/features/editor/devtools/tabs/design-run', specifiers: ['tabs/design-run'] },
-  { path: '../../../testing/e2e/harness/design-agent', specifiers: ['harness/design-agent'] },
-  { path: '../../../testing/e2e/specs/editor/design-agent', specifiers: ['specs/editor/design-agent'] },
-  { path: 'src/features/conversations', specifiers: ['features/conversations'] },
-  { path: 'src/features/editor/ai-chat', specifiers: ['features/editor/ai-chat'] },
+  {
+    path: 'src/features/editor/devtools/tabs/design-run',
+    specifiers: ['tabs/design-run'],
+  },
+  {
+    path: '../../../testing/e2e/harness/design-agent',
+    specifiers: ['harness/design-agent'],
+  },
+  {
+    path: '../../../testing/e2e/specs/editor/design-agent',
+    specifiers: ['specs/editor/design-agent'],
+  },
+  {
+    path: 'src/features/conversations',
+    specifiers: ['features/conversations'],
+  },
+  {
+    path: 'src/features/editor/ai-chat',
+    specifiers: ['features/editor/ai-chat'],
+  },
 ];
 
 const ROOTS = [
@@ -53,7 +74,8 @@ describe('removed legacy surface (unified agent, phase 5)', () => {
         const source = readFileSync(file, 'utf8');
         for (const { specifiers } of REMOVED) {
           for (const specifier of specifiers) {
-            if (quoted(specifier).test(source)) offenders.push(`${relative(REPO, file)} → ${specifier}`);
+            if (quoted(specifier).test(source))
+              offenders.push(`${relative(REPO, file)} → ${specifier}`);
           }
         }
       }
@@ -64,7 +86,9 @@ describe('removed legacy surface (unified agent, phase 5)', () => {
   it('the editor core no longer knows design-agent commit receipts', () => {
     const core = join(PRODUCT, 'src/features/editor/core/workspace');
     const offenders = [...sourceFiles(core)].filter((file) =>
-      /DesignAgentCommitReceipt|lastDesignAgentReceipt/.test(readFileSync(file, 'utf8')),
+      /DesignAgentCommitReceipt|lastDesignAgentReceipt/.test(
+        readFileSync(file, 'utf8'),
+      ),
     );
     expect(offenders.map((file) => relative(PRODUCT, file))).toEqual([]);
   });
@@ -72,8 +96,18 @@ describe('removed legacy surface (unified agent, phase 5)', () => {
   it('@repo/workspace exports nothing only the removed design-run system used', () => {
     const workspaceSrc = join(REPO, 'packages/workspace/src');
     const candidateBarrel = join(workspaceSrc, 'operations/candidate/index.ts');
-    const barrels = readFileSync(join(workspaceSrc, 'index.ts'), 'utf8') + (existsSync(candidateBarrel) ? readFileSync(candidateBarrel, 'utf8') : '');
-    for (const name of ['commitDesignAgentTransaction', 'readDesignAgentCommitReceipt', 'parseDesignAgentCommitReceipt', 'applyLiveDesignCheckpoint', 'liveDesignNodeId']) {
+    const barrels =
+      readFileSync(join(workspaceSrc, 'index.ts'), 'utf8') +
+      (existsSync(candidateBarrel)
+        ? readFileSync(candidateBarrel, 'utf8')
+        : '');
+    for (const name of [
+      'commitDesignAgentTransaction',
+      'readDesignAgentCommitReceipt',
+      'parseDesignAgentCommitReceipt',
+      'applyLiveDesignCheckpoint',
+      'liveDesignNodeId',
+    ]) {
       expect(barrels, name).not.toMatch(new RegExp(`\\b${name}\\b`));
     }
   });

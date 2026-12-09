@@ -8,11 +8,7 @@
 
 import type * as Y from 'yjs';
 import { deepFreeze } from '@repo/shared';
-import type {
-  MaterializedToken,
-  MaterializedTokenSet,
-  TokenId,
-} from './types';
+import type { MaterializedToken, MaterializedTokenSet, TokenId } from './types';
 import { assertMatchingIdentityString, assertValidSetName } from './validation';
 import { SYS_ID, SYS_NAME } from './keys';
 import { decodePersistedTokenRecord } from './persistedToken';
@@ -83,7 +79,9 @@ export function ownershipSource(state: TokenSetState): SetOwnershipSource {
   return { name: state.name, tokens };
 }
 
-export function materializeTokenSet(state: TokenSetState): MaterializedTokenSet {
+export function materializeTokenSet(
+  state: TokenSetState,
+): MaterializedTokenSet {
   if (state.snapshot) return state.snapshot;
   state.snapshot = Object.freeze({
     id: state.id,

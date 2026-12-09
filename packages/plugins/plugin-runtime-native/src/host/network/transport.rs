@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, net::SocketAddr, time::Duration};
 
 use futures_util::StreamExt;
-use reqwest::{redirect::Policy, Client, Method};
+use reqwest::{Client, Method, redirect::Policy};
 use url::Url;
 
 use super::{NetworkError, NetworkResponse};

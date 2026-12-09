@@ -97,7 +97,10 @@ describe('useAuthActions', () => {
     server.addAccount('ada@example.com', PASSWORD);
     const { hook, queryClient } = await signedOutVisitor(server);
     await act(() =>
-      hook.result.current.actions.signIn({ email: 'ada@example.com', password: PASSWORD }),
+      hook.result.current.actions.signIn({
+        email: 'ada@example.com',
+        password: PASSWORD,
+      }),
     );
     queryClient.setQueryData(['profile', 'get'], { displayName: 'Ada' });
 
@@ -113,7 +116,10 @@ describe('useAuthActions', () => {
     server.addAccount('ada@example.com', PASSWORD);
     const { hook, queryClient } = await signedOutVisitor(server);
     await act(() =>
-      hook.result.current.actions.signIn({ email: 'ada@example.com', password: PASSWORD }),
+      hook.result.current.actions.signIn({
+        email: 'ada@example.com',
+        password: PASSWORD,
+      }),
     );
     queryClient.setQueryData(['profile', 'get'], { displayName: 'Ada' });
     server.goOffline();
@@ -138,7 +144,10 @@ describe('useAuthActions', () => {
     queryClient.setQueryData(['profile', 'get'], { displayName: 'Previous' });
 
     await act(() =>
-      hook.result.current.actions.signIn({ email: 'ada@example.com', password: PASSWORD }),
+      hook.result.current.actions.signIn({
+        email: 'ada@example.com',
+        password: PASSWORD,
+      }),
     );
 
     expect(queryClient.getQueryData(['profile', 'get'])).toBeUndefined();
@@ -267,7 +276,9 @@ describe('useAuthActions', () => {
     const server = createFakeAuthServer();
     server.addAccount('ada@example.com', PASSWORD);
     const { hook } = await signedOutVisitor(server);
-    await act(() => hook.result.current.actions.forgotPassword('ada@example.com'));
+    await act(() =>
+      hook.result.current.actions.forgotPassword('ada@example.com'),
+    );
 
     let result: unknown;
     await act(async () => {

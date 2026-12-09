@@ -19,11 +19,19 @@ import type { Capabilities } from '../../src/capabilities';
  */
 type Rec = Record<string, unknown>;
 
-function sampleAdapter(): { adapter: HostAdapter<Rec>; records: Rec[]; scalarWrites: Array<[string, unknown]> } {
+function sampleAdapter(): {
+  adapter: HostAdapter<Rec>;
+  records: Rec[];
+  scalarWrites: Array<[string, unknown]>;
+} {
   const records: Rec[] = [];
   const scalarWrites: Array<[string, unknown]> = [];
   let n = 0;
-  const capabilities: Capabilities = { host: 'crystal', has: () => false, fidelity: () => 'none' };
+  const capabilities: Capabilities = {
+    host: 'crystal',
+    has: () => false,
+    fidelity: () => 'none',
+  };
   const adapter: HostAdapter<Rec> = {
     host: 'crystal',
     pluginData: {
@@ -88,7 +96,8 @@ function sampleAdapter(): { adapter: HostAdapter<Rec>; records: Rec[]; scalarWri
       return [];
     },
     setComponentProperty: (h, defId, value) => {
-      const props = (h.componentProperties as Record<string, unknown> | undefined) ?? {};
+      const props =
+        (h.componentProperties as Record<string, unknown> | undefined) ?? {};
       props[defId] = value;
       h.componentProperties = props;
       return [];

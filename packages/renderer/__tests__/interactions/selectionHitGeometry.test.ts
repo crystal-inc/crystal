@@ -406,9 +406,9 @@ describe('selection edge resize', () => {
     });
     // On screen the bar is 100×2 px: its center must remain a move surface.
     expect(hitTestHandles(50, 1, geometry)).toBeNull();
-    expect(
-      geometry.handles.some(({ position }) => position === 'e'),
-    ).toBe(true);
+    expect(geometry.handles.some(({ position }) => position === 'e')).toBe(
+      true,
+    );
     expect(hitTestHandles(101, 1, geometry)).toEqual({
       type: 'handle',
       position: 'e',

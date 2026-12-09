@@ -179,7 +179,9 @@ async function main(): Promise<void> {
   );
 
   if (process.argv.includes('--bench-workspaces'))
-    prepareBenchWorkspaces((message) => console.warn(`[native:dev] ${message}`));
+    prepareBenchWorkspaces((message) =>
+      console.warn(`[native:dev] ${message}`),
+    );
 
   if (backend !== 'local') {
     // Neither mode starts a server: hosted talks to the hosted API, `none` to nobody.

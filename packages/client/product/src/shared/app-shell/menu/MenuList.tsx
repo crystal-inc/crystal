@@ -14,9 +14,6 @@ export function MenuList({
   ...props
 }: MenuListProps) {
   return (
-    <ol
-      {...props}
-      className={menuCollectionClassName(inset, className)}
-    />
+    <ol {...props} className={menuCollectionClassName(inset, className)} />
   );
 }

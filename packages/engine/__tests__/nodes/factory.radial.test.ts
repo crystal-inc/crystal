@@ -28,7 +28,9 @@ describe('polygon and star node definitions', () => {
       expect(hasComponent(node, 'effects')).toBe(true);
       expect(hasComponent(node, 'cornerRadius')).toBe(true);
       expect(hasComponent(node, 'cornerSmoothing')).toBe(true);
-      expect(node.components.cornerRadius?.cornerRadius).toEqual(uniformValue(0));
+      expect(node.components.cornerRadius?.cornerRadius).toEqual(
+        uniformValue(0),
+      );
       expect(hasComponent(node, 'children')).toBe(false);
       expect(hasComponent(node, 'path')).toBe(false);
       expect(hasComponent(node, 'text')).toBe(false);

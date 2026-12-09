@@ -556,114 +556,122 @@ describe('resolved instance tree', () => {
     });
   });
 
-  it.each([0, 64])('resolves occurrence children against a parent-owned Fill root size at depth %i', (depth) => {
-    const graph = createStandaloneSceneGraph();
-    const { set, variant } = setAndVariant(graph, 'fill-root', {
-      width: 40,
-      height: 20,
-    });
-    graph.updateComponent(variant.id, 'children', {
-      clipContent: false,
-      flexLayout: {
-        mode: 'flex',
-        direction: 'horizontal',
-        sizing: { horizontal: 'fixed', vertical: 'fixed' },
-        alignment: { horizontal: 'start', vertical: 'start' },
-        distribution: { mode: 'packed', gap: 0 },
-        wrap: false,
-        counterAxis: { mode: 'auto' },
-        stacking: 'last-on-top',
-        padding: { top: 0, right: 0, bottom: 0, left: 0 },
-        strokesIncludedInLayout: true,
-      },
-    });
-    const layerId = componentLayerId('fill-root-child');
-    const layer = addNode(
-      graph,
-      createTestNode('rect', {
-        transform: { width: 40, height: 20 },
-        componentLayer: { id: layerId },
-        layoutChild: {
-          sizing: { horizontal: 'fill', vertical: 'fixed' },
-          participation: 'flow',
-          bounds: { horizontal: {}, vertical: {} },
+  it.each([0, 64])(
+    'resolves occurrence children against a parent-owned Fill root size at depth %i',
+    (depth) => {
+      const graph = createStandaloneSceneGraph();
+      const { set, variant } = setAndVariant(graph, 'fill-root', {
+        width: 40,
+        height: 20,
+      });
+      graph.updateComponent(variant.id, 'children', {
+        clipContent: false,
+        flexLayout: {
+          mode: 'flex',
+          direction: 'horizontal',
+          sizing: { horizontal: 'fixed', vertical: 'fixed' },
+          alignment: { horizontal: 'start', vertical: 'start' },
+          distribution: { mode: 'packed', gap: 0 },
+          wrap: false,
+          counterAxis: { mode: 'auto' },
+          stacking: 'last-on-top',
+          padding: { top: 0, right: 0, bottom: 0, left: 0 },
+          strokesIncludedInLayout: true,
         },
-      }),
-      'fill-root-source-child',
-      variant.id,
-    );
-    let parentId = variant.id;
-    graph.batchUpdate(() => {
-      for (let i = 0; i < depth; i++) {
-        const id = `fill-level-${i}`;
-        parentId = addNode(graph, createTestNode('frame', {
+      });
+      const layerId = componentLayerId('fill-root-child');
+      const layer = addNode(
+        graph,
+        createTestNode('rect', {
           transform: { width: 40, height: 20 },
-          componentLayer: { id: componentLayerId(id) },
-          children: graph.getNode(variant.id)!.components.children,
-          layoutChild: layer.components.layoutChild,
-        }), id, parentId).id;
-      }
-      if (depth) graph.moveNode(layer.id, parentId);
-    });
-    const parent = addNode(
-      graph,
-      createTestNode('frame', {
-        transform: { width: 200, height: 20 },
-        children: {
-          clipContent: false,
-          flexLayout: {
-            mode: 'flex',
-            direction: 'horizontal',
-            sizing: { horizontal: 'fixed', vertical: 'fixed' },
-            alignment: { horizontal: 'start', vertical: 'start' },
-            distribution: { mode: 'packed', gap: 0 },
-            wrap: false,
-            counterAxis: { mode: 'auto' },
-            stacking: 'last-on-top',
-            padding: { top: 0, right: 0, bottom: 0, left: 0 },
-            strokesIncludedInLayout: true,
+          componentLayer: { id: layerId },
+          layoutChild: {
+            sizing: { horizontal: 'fill', vertical: 'fixed' },
+            participation: 'flow',
+            bounds: { horizontal: {}, vertical: {} },
           },
-        },
-      }),
-      'fill-root-parent',
-    );
-    const root = instance(graph, 'fill-root-instance', set, variant, 0, 0);
-    graph.updateComponent(root.id, 'transform', { width: 200, height: 20 });
-    graph.updateComponent(root.id, 'layoutChild', {
-      sizing: { horizontal: 'fill', vertical: 'fixed' },
-      participation: 'flow',
-      bounds: { horizontal: {}, vertical: {} },
-    });
-    graph.moveNode(root.id, parent.id);
-
-    const occurrence = resolveInstanceTreeResult({
-      pageId: PAGE_ID,
-      graph,
-      components: testComponentIndex(graph, {
-        sets: [set],
-        variants: [{ setId: set.id, node: variant }],
-        layers: [
-          {
-            setId: set.id,
-            variantId: variant.id,
-            path: [layerId],
-            node: layer,
+        }),
+        'fill-root-source-child',
+        variant.id,
+      );
+      let parentId = variant.id;
+      graph.batchUpdate(() => {
+        for (let i = 0; i < depth; i++) {
+          const id = `fill-level-${i}`;
+          parentId = addNode(
+            graph,
+            createTestNode('frame', {
+              transform: { width: 40, height: 20 },
+              componentLayer: { id: componentLayerId(id) },
+              children: graph.getNode(variant.id)!.components.children,
+              layoutChild: layer.components.layoutChild,
+            }),
+            id,
+            parentId,
+          ).id;
+        }
+        if (depth) graph.moveNode(layer.id, parentId);
+      });
+      const parent = addNode(
+        graph,
+        createTestNode('frame', {
+          transform: { width: 200, height: 20 },
+          children: {
+            clipContent: false,
+            flexLayout: {
+              mode: 'flex',
+              direction: 'horizontal',
+              sizing: { horizontal: 'fixed', vertical: 'fixed' },
+              alignment: { horizontal: 'start', vertical: 'start' },
+              distribution: { mode: 'packed', gap: 0 },
+              wrap: false,
+              counterAxis: { mode: 'auto' },
+              stacking: 'last-on-top',
+              padding: { top: 0, right: 0, bottom: 0, left: 0 },
+              strokesIncludedInLayout: true,
+            },
           },
-        ],
-      }),
-      instanceId: root.id,
-    });
+        }),
+        'fill-root-parent',
+      );
+      const root = instance(graph, 'fill-root-instance', set, variant, 0, 0);
+      graph.updateComponent(root.id, 'transform', { width: 200, height: 20 });
+      graph.updateComponent(root.id, 'layoutChild', {
+        sizing: { horizontal: 'fill', vertical: 'fixed' },
+        participation: 'flow',
+        bounds: { horizontal: {}, vertical: {} },
+      });
+      graph.moveNode(root.id, parent.id);
 
-    expect(occurrence.status).toBe('resolved');
-    expect(
-      occurrence.status === 'resolved' &&
-        occurrence.tree.root.node.components.transform.width,
-    ).toBe(200);
-    expect(
-      occurrence.status === 'resolved' &&
-        occurrence.tree.layers.at(-1)?.node.components.transform.width,
-    ).toBe(200);
-  });
+      const occurrence = resolveInstanceTreeResult({
+        pageId: PAGE_ID,
+        graph,
+        components: testComponentIndex(graph, {
+          sets: [set],
+          variants: [{ setId: set.id, node: variant }],
+          layers: [
+            {
+              setId: set.id,
+              variantId: variant.id,
+              path: [layerId],
+              node: layer,
+            },
+          ],
+        }),
+        instanceId: root.id,
+      });
+
+      expect(occurrence.status).toBe('resolved');
+      expect(
+        occurrence.status === 'resolved' &&
+          occurrence.tree.root.node.components.transform.width,
+      ).toBe(200);
+      expect(
+        occurrence.status === 'resolved' &&
+          occurrence.tree.layers.at(-1)?.node.components.transform.width,
+      ).toBe(200);
+    },
+  );
 
   it('fails closed instead of publishing partial geometry for malformed current layout', () => {
     const graph = createStandaloneSceneGraph();
@@ -795,7 +803,9 @@ describe('resolved instance tree', () => {
       instanceId: first.id,
       layerPath: [layerId],
     };
-    expect(firstTree?.layers.map(({ target }) => target)).toEqual([firstTarget]);
+    expect(firstTree?.layers.map(({ target }) => target)).toEqual([
+      firstTarget,
+    ]);
     const firstLayer = firstTree!.layers[0]!;
     expect([...graph.getAllNodes().keys()]).toEqual(beforeIds);
     expect(graph.getNode(sceneTargetKey(firstLayer.target))).toBeUndefined();
@@ -823,7 +833,9 @@ describe('resolved instance tree', () => {
       y: 95,
     });
 
-    expect(firstTree?.layers.map(({ target }) => target)).toEqual([firstTarget]);
+    expect(firstTree?.layers.map(({ target }) => target)).toEqual([
+      firstTarget,
+    ]);
     expect(secondLayer.target).toEqual({
       kind: 'instance-layer',
       instanceId: second.id,
@@ -1946,18 +1958,28 @@ describe('resolved instance tree', () => {
       layers: [],
     });
 
-    const result = resolveInstanceTreeResult({ pageId: PAGE_ID, graph, components, instanceId: root.id });
+    const result = resolveInstanceTreeResult({
+      pageId: PAGE_ID,
+      graph,
+      components,
+      instanceId: root.id,
+    });
     expect(result.status).toBe('resolved');
     if (result.status !== 'resolved') throw new Error('missing occurrence');
     const leaf = result.tree.layers.at(-1)!;
     expect(leaf.layerPath).toHaveLength(1_100);
     expect(leaf.layerPath.at(-1)).toBe('layer-1099');
     expect(leaf.clipChain.length).toBeGreaterThanOrEqual(1_099);
-    expect(leaf.target.kind === 'instance-layer' && leaf.target.layerPath).toBe(leaf.layerPath);
+    expect(leaf.target.kind === 'instance-layer' && leaf.target.layerPath).toBe(
+      leaf.layerPath,
+    );
     const parent = result.tree.layers.at(-2)!;
     expect(leaf.clipAncestor?.parent).toBe(parent.clipAncestor);
     expect(leaf.clipAncestor?.clip).toBe(leaf.clipChain.at(-1));
-    expect(leaf.parentTarget?.kind === 'instance-layer' && leaf.parentTarget.layerPath).toBe(parent.layerPath);
+    expect(
+      leaf.parentTarget?.kind === 'instance-layer' &&
+        leaf.parentTarget.layerPath,
+    ).toBe(parent.layerPath);
   });
 
   it('resolves a chain of 4096 nested component instances through the innermost layer', () => {
@@ -1972,8 +1994,17 @@ describe('resolved instance tree', () => {
     for (let i = 0; i < depth; i++) {
       const setId = `set-${i}`;
       const variantId = `variant-${i}`;
-      const set = { ...createTestNode('frame', { componentSet: { defaultVariantId: variantId, variantAxes: [] } }), id: setId };
-      const variant = { ...createTestNode('frame', { componentVariant: { coordinates: {} } }), id: variantId, parentId: setId };
+      const set = {
+        ...createTestNode('frame', {
+          componentSet: { defaultVariantId: variantId, variantAxes: [] },
+        }),
+        id: setId,
+      };
+      const variant = {
+        ...createTestNode('frame', { componentVariant: { coordinates: {} } }),
+        id: variantId,
+        parentId: setId,
+      };
       sets.push(set);
       variants.push({ setId, node: variant });
       nodes.set(setId, set);
@@ -1982,21 +2013,40 @@ describe('resolved instance tree', () => {
       const id = leaf ? 'leaf' : `instance-${i + 1}`;
       const child = createTestNode(leaf ? 'rect' : 'frame', {
         componentLayer: { id: componentLayerId(id) },
-        ...(leaf ? {} : { instance: { componentSetId: `set-${i + 1}`, variantId: `variant-${i + 1}` } }),
+        ...(leaf
+          ? {}
+          : {
+              instance: {
+                componentSetId: `set-${i + 1}`,
+                variantId: `variant-${i + 1}`,
+              },
+            }),
       });
       nodes.set(id, { ...child, id, parentId: variantId });
       childIds.set(setId, [variantId]);
       childIds.set(variantId, [id]);
     }
     const source: ComponentSourceScene = {
-      getNode: id => nodes.get(id),
-      getChildIds: id => childIds.get(id) ?? [],
-      getChildren: id => (childIds.get(id) ?? []).map(child => nodes.get(child)!),
-      getDescendants: () => { throw new Error('occurrence projection must visit direct children'); },
+      getNode: (id) => nodes.get(id),
+      getChildIds: (id) => childIds.get(id) ?? [],
+      getChildren: (id) =>
+        (childIds.get(id) ?? []).map((child) => nodes.get(child)!),
+      getDescendants: () => {
+        throw new Error('occurrence projection must visit direct children');
+      },
     };
     const root = instance(graph, 'root', sets[0]!, variants[0]!.node, 0, 0);
-    const components = testComponentIndex(source, { sets, variants, layers: [] });
-    const tree = resolveInstanceTree({ pageId: PAGE_ID, graph, components, instanceId: root.id });
+    const components = testComponentIndex(source, {
+      sets,
+      variants,
+      layers: [],
+    });
+    const tree = resolveInstanceTree({
+      pageId: PAGE_ID,
+      graph,
+      components,
+      instanceId: root.id,
+    });
     expect(tree?.layers).toHaveLength(depth);
     const leaf = tree!.layers.at(-1)!;
     expect(leaf.node.id).toBe('leaf');

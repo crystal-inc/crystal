@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
-import { canConvertNodeType, convertNodeType } from '../../src/operations/convertNodeType';
+import {
+  canConvertNodeType,
+  convertNodeType,
+} from '../../src/operations/convertNodeType';
 
 describe('convertNodeType', () => {
   it('converts frame → section at root and preserves components', () => {
     const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 10, y: 20, width: 100, height: 50, rotation: 0 } });
+    const frame = createNode('frame', {
+      transform: { x: 10, y: 20, width: 100, height: 50, rotation: 0 },
+    });
     graph.addNode(frame);
 
     const ok = convertNodeType(graph, frame.id, 'section');
@@ -20,7 +25,9 @@ describe('convertNodeType', () => {
 
   it('converts section → frame and preserves components', () => {
     const graph = createStandaloneSceneGraph();
-    const section = createNode('section', { transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 } });
+    const section = createNode('section', {
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+    });
     graph.addNode(section);
 
     const ok = convertNodeType(graph, section.id, 'frame');
@@ -34,8 +41,12 @@ describe('convertNodeType', () => {
 
   it('rejects frame → section when nested inside a non-section frame', () => {
     const graph = createStandaloneSceneGraph();
-    const outerFrame = createNode('frame', { transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 } });
-    const innerFrame = createNode('frame', { transform: { x: 10, y: 10, width: 100, height: 100, rotation: 0 } });
+    const outerFrame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 },
+    });
+    const innerFrame = createNode('frame', {
+      transform: { x: 10, y: 10, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(outerFrame);
     graph.addNode(innerFrame, outerFrame.id);
 
@@ -46,8 +57,12 @@ describe('convertNodeType', () => {
 
   it('allows frame → section when nested inside a section', () => {
     const graph = createStandaloneSceneGraph();
-    const outerSection = createNode('section', { transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 } });
-    const innerFrame = createNode('frame', { transform: { x: 10, y: 10, width: 100, height: 100, rotation: 0 } });
+    const outerSection = createNode('section', {
+      transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 },
+    });
+    const innerFrame = createNode('frame', {
+      transform: { x: 10, y: 10, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(outerSection);
     graph.addNode(innerFrame, outerSection.id);
 
@@ -57,7 +72,9 @@ describe('convertNodeType', () => {
 
   it('returns false when newType equals current type (no-op)', () => {
     const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(frame);
 
     expect(canConvertNodeType(graph, frame.id, 'frame')).toBe(false);

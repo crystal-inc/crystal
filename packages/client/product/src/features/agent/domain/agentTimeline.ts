@@ -187,10 +187,13 @@ function hasMessageBoundary(
 ): boolean {
   // Native deltas identify the reply they belong to, even if delivery happened
   // before its final delta. Only a new reply belongs below the user message.
-  return items.slice(index + 1).some(
-    (item) => item.kind === 'activity' ||
-      (item.kind === 'user-message' && text.messageId === undefined),
-  );
+  return items
+    .slice(index + 1)
+    .some(
+      (item) =>
+        item.kind === 'activity' ||
+        (item.kind === 'user-message' && text.messageId === undefined),
+    );
 }
 
 function userMessage(
@@ -201,7 +204,9 @@ function userMessage(
     messageId: payload.messageId,
     text: payload.text,
     attachmentIds: payload.attachmentIds,
-    ...(payload.fileMentions?.length ? { fileMentions: payload.fileMentions } : {}),
+    ...(payload.fileMentions?.length
+      ? { fileMentions: payload.fileMentions }
+      : {}),
     ...(payload.localFiles?.length ? { localFiles: payload.localFiles } : {}),
   };
 }
@@ -607,17 +612,26 @@ function applyToTurn(
   switch (payload.kind) {
     case 'message.received': {
       if (!payload.pending)
-        return { ...turn, items: applyItem(turn.items, payload, seq, artifactSeq) };
+        return {
+          ...turn,
+          items: applyItem(turn.items, payload, seq, artifactSeq),
+        };
       const pending = turn.pendingMessages ?? [];
       return pending.some((item) => item.messageId === payload.messageId) ||
-        turn.items.some((item) => item.kind === 'user-message' && item.messageId === payload.messageId)
+        turn.items.some(
+          (item) =>
+            item.kind === 'user-message' &&
+            item.messageId === payload.messageId,
+        )
         ? turn
         : { ...turn, pendingMessages: [...pending, userMessage(payload)] };
     }
     case 'message.delivered': {
       const pending = turn.pendingMessages;
       if (!pending) return turn;
-      const message = pending.find((item) => item.messageId === payload.messageId);
+      const message = pending.find(
+        (item) => item.messageId === payload.messageId,
+      );
       if (!message) return turn;
       return {
         ...turn,
@@ -652,20 +666,24 @@ function applyToTurn(
         startedAtMs: turn.startedAtMs ?? eventTimeMs(createdAt),
       };
     case 'turn.paused':
-      return isTerminalPhase(turn.phase) || turn.phase === 'paused' ? turn : {
-        ...turn,
-        phase: 'paused',
-        pausedAtMs: eventTimeMs(createdAt),
-        recovering: false,
-        items: settleItems(turn.items),
-      };
+      return isTerminalPhase(turn.phase) || turn.phase === 'paused'
+        ? turn
+        : {
+            ...turn,
+            phase: 'paused',
+            pausedAtMs: eventTimeMs(createdAt),
+            recovering: false,
+            items: settleItems(turn.items),
+          };
     case 'turn.resumed': {
       if (turn.phase !== 'paused') return turn;
       const resumedAtMs = eventTimeMs(createdAt);
-      const pauseDuration = turn.startedAtMs !== null &&
-        turn.pausedAtMs != null && resumedAtMs !== null
-        ? Math.max(0, resumedAtMs - turn.pausedAtMs)
-        : 0;
+      const pauseDuration =
+        turn.startedAtMs !== null &&
+        turn.pausedAtMs != null &&
+        resumedAtMs !== null
+          ? Math.max(0, resumedAtMs - turn.pausedAtMs)
+          : 0;
       return {
         ...turn,
         phase: 'running',
@@ -689,7 +707,9 @@ function applyToTurn(
         recovering: false,
         endedAtMs: eventTimeMs(createdAt),
         failureCode: payload.code,
-        ...(payload.failureMessage === undefined ? {} : { failureMessage: payload.failureMessage }),
+        ...(payload.failureMessage === undefined
+          ? {}
+          : { failureMessage: payload.failureMessage }),
         ...(payload.usageLimitResetsAt === undefined
           ? {}
           : { usageLimitResetsAt: payload.usageLimitResetsAt }),

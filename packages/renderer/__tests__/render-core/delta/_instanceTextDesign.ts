@@ -9,7 +9,10 @@ import {
   createTestNode,
 } from '@repo/engine/testing';
 import { componentLayerId } from '@repo/engine/scene';
-import { createInstanceNode, setPlainTextOnYFragment } from '@repo/engine/nodes';
+import {
+  createInstanceNode,
+  setPlainTextOnYFragment,
+} from '@repo/engine/nodes';
 import { setActiveTextLayoutMetricsProvider } from '../../../src/text-metrics';
 import type { TextLayoutMetricsRequest } from '../../../src/text-metrics/types';
 import {
@@ -107,7 +110,11 @@ export function cardDesign(
       transform: { x: 0, y: 0, width: 10, height: 10 },
       children: {
         clipContent: false,
-        flexLayout: { ...HUG_ROW, direction: 'vertical', padding: ZERO_PADDING },
+        flexLayout: {
+          ...HUG_ROW,
+          direction: 'vertical',
+          padding: ZERO_PADDING,
+        },
       },
     });
     column.id = 'column';
@@ -115,32 +122,40 @@ export function cardDesign(
     columnId = column.id;
   }
   const instanceIds: string[] = [];
-  const addInstances = () => graph.batchUpdate(() => {
-    for (let index = 0; index < count; index += 1) {
-      const instance = createInstanceNode({
-        transform: { x: 0, y: index * 40, width: 30, height: 20, rotation: 0 },
-        componentSetId: set.id,
-        variantId: variant.id,
-      });
-      instance.id = cardId(index);
-      instance.components.instanceOverrides = {
-        properties: [
-          {
-            layerPath: [labelLayer],
-            property: { kind: 'text-field', field: 'content' },
-            value: {
-              kind: 'value',
-              value:
-                options.overrideFor?.(index) ??
-                `Card ${index} — ${'override '.repeat(15)}`,
-            },
+  const addInstances = () =>
+    graph.batchUpdate(() => {
+      for (let index = 0; index < count; index += 1) {
+        const instance = createInstanceNode({
+          transform: {
+            x: 0,
+            y: index * 40,
+            width: 30,
+            height: 20,
+            rotation: 0,
           },
-        ],
-      };
-      graph.addNode(instance, columnId);
-    }
-  });
-  for (let index = 0; index < count; index += 1) instanceIds.push(cardId(index));
+          componentSetId: set.id,
+          variantId: variant.id,
+        });
+        instance.id = cardId(index);
+        instance.components.instanceOverrides = {
+          properties: [
+            {
+              layerPath: [labelLayer],
+              property: { kind: 'text-field', field: 'content' },
+              value: {
+                kind: 'value',
+                value:
+                  options.overrideFor?.(index) ??
+                  `Card ${index} — ${'override '.repeat(15)}`,
+              },
+            },
+          ],
+        };
+        graph.addNode(instance, columnId);
+      }
+    });
+  for (let index = 0; index < count; index += 1)
+    instanceIds.push(cardId(index));
   if (!options.deferInstances) addInstances();
   return { graph, instanceIds, columnId, addInstances };
 }

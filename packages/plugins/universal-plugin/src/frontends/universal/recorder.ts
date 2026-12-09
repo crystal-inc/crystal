@@ -47,7 +47,9 @@ export type { CornerRadius, NodeId, NodeKind, NodeSnapshot, Operation };
 
 export class HydrationError extends Error {
   constructor(id: NodeId) {
-    super(`Node "${String(id)}" was not hydrated into this edit; declare it in hydrate:[...] or use an async read`);
+    super(
+      `Node "${String(id)}" was not hydrated into this edit; declare it in hydrate:[...] or use an async read`,
+    );
     this.name = 'HydrationError';
   }
 }
@@ -103,11 +105,22 @@ interface StagedBase {
 
 /** Per-kind staged shape — only the fields that kind can carry. */
 interface StagedByKind {
-  rect: StagedBase & { fills: Paint[]; strokes: Stroke[]; effects: Effect[]; cornerRadius: CornerRadius;
+  rect: StagedBase & {
+    fills: Paint[];
+    strokes: Stroke[];
+    effects: Effect[];
+    cornerRadius: CornerRadius;
   };
-  ellipse: StagedBase & { fills: Paint[]; strokes: Stroke[]; effects: Effect[];
+  ellipse: StagedBase & {
+    fills: Paint[];
+    strokes: Stroke[];
+    effects: Effect[];
   };
-  frame: StagedBase & { fills: Paint[]; strokes: Stroke[]; effects: Effect[]; cornerRadius: CornerRadius;
+  frame: StagedBase & {
+    fills: Paint[];
+    strokes: Stroke[];
+    effects: Effect[];
+    cornerRadius: CornerRadius;
   };
   text: StagedBase & { fills: Paint[]; characters: string };
   line: StagedBase & { strokes: Stroke[]; effects: Effect[] };
@@ -122,9 +135,11 @@ export interface StagedAll extends StagedBase {
   characters?: string;
 }
 
-export interface StagedVariableSet { readonly ref: VariableSetRef;
+export interface StagedVariableSet {
+  readonly ref: VariableSetRef;
 }
-export interface StagedVariable { readonly ref: VariableRef;
+export interface StagedVariable {
+  readonly ref: VariableRef;
 }
 
 /**
@@ -133,7 +148,9 @@ export interface StagedVariable { readonly ref: VariableRef;
  * reads/writes are guarded by the descriptor's `configFields()` allowlist
  * regardless of the static type.
  */
-export type Staged<K extends NodeKind = NodeKind> = [NodeKind] extends [K] ? StagedAll : StagedByKind[K];
+export type Staged<K extends NodeKind = NodeKind> = [NodeKind] extends [K]
+  ? StagedAll
+  : StagedByKind[K];
 
 export interface Tx {
   createRectangle(cfg?: RectConfig): Staged<'rect'>;
@@ -144,13 +161,28 @@ export interface Tx {
   node(id: NodeId): Staged;
   readonly selection: readonly Staged[];
   placeNode(node: StagedAll, parent: StagedAll | null, index?: number): void;
-  group(nodes: readonly Pick<StagedAll, 'ref'>[], parent?: Pick<StagedAll, 'ref'> | null, index?: number): StagedAll;
+  group(
+    nodes: readonly Pick<StagedAll, 'ref'>[],
+    parent?: Pick<StagedAll, 'ref'> | null,
+    index?: number,
+  ): StagedAll;
   ungroup(group: Pick<StagedAll, 'ref'>): void;
-  setImageProperties(node: Pick<StagedAll, 'ref'>, value: ImageNodePropertiesPatch): void;
+  setImageProperties(
+    node: Pick<StagedAll, 'ref'>,
+    value: ImageNodePropertiesPatch,
+  ): void;
   setFlexLayout(node: Pick<StagedAll, 'ref'>, value: FlexLayoutConfig): void;
-  setFlexChild(node: Pick<StagedAll, 'ref'>, parent: Pick<StagedAll, 'ref'>, value: FlexChildLayoutConfig): void;
+  setFlexChild(
+    node: Pick<StagedAll, 'ref'>,
+    parent: Pick<StagedAll, 'ref'>,
+    value: FlexChildLayoutConfig,
+  ): void;
   createVariableSet(name: string): StagedVariableSet;
-  createVariable(set: StagedVariableSet, name: string, value: NeutralVariableValue): StagedVariable;
+  createVariable(
+    set: StagedVariableSet,
+    name: string,
+    value: NeutralVariableValue,
+  ): StagedVariable;
 }
 
 type Buffer = Record<string, unknown>;
@@ -201,7 +233,9 @@ export function createRecorder(
     };
   };
 
-  const stageHandle = <K extends NodeKind = NodeKind>(id: NodeId): Staged<K> => {
+  const stageHandle = <K extends NodeKind = NodeKind>(
+    id: NodeId,
+  ): Staged<K> => {
     if (!buffers.has(id)) buffers.set(id, baseOf(id)); // one buffer per id (identity-stable)
     const buf = buffers.get(id)!;
     const { proxy, revoke } = Proxy.revocable({} as Staged<K>, {
@@ -230,14 +264,21 @@ export function createRecorder(
           };
         }
         if (prop === 'componentPropertyWrites') {
-          return (): ReadonlyMap<string, string | boolean> => componentWrites.get(id) ?? new Map();
+          return (): ReadonlyMap<string, string | boolean> =>
+            componentWrites.get(id) ?? new Map();
         }
         if (prop === 'isStaged') {
-          return (field: string): boolean => written.get(id)?.has(field) ?? false;
+          return (field: string): boolean =>
+            written.get(id)?.has(field) ?? false;
         }
-        if (prop === 'remove') return (): void => { ops.push(removeNodeOp(id)); };
+        if (prop === 'remove')
+          return (): void => {
+            ops.push(removeNodeOp(id));
+          };
         if (prop === 'appendChild') {
-          return (child: Pick<StagedAll, 'ref'>): void => { ops.push(placeNodeOp(child.ref, id)); };
+          return (child: Pick<StagedAll, 'ref'>): void => {
+            ops.push(placeNodeOp(child.ref, id));
+          };
         }
         if (prop === 'insertChild') {
           return (index: number, child: Pick<StagedAll, 'ref'>): void => {
@@ -261,7 +302,10 @@ export function createRecorder(
     return proxy;
   };
 
-  const createNode = <K extends NodeKind>(kind: K, cfg: CreateConfigFor<K> | undefined): Staged<K> => {
+  const createNode = <K extends NodeKind>(
+    kind: K,
+    cfg: CreateConfigFor<K> | undefined,
+  ): Staged<K> => {
     const id = newId();
     const created = configToOps(kind, id, cfg ?? ({} as CreateConfigFor<K>));
     for (const op of created) ops.push(op);
@@ -270,7 +314,9 @@ export function createRecorder(
     buffers.set(id, {
       ...seedFromResolved(resolved),
       __kind: kind,
-      ...(kind === 'text' && resolved.characters === undefined ? { characters: '' } : {}),
+      ...(kind === 'text' && resolved.characters === undefined
+        ? { characters: '' }
+        : {}),
     });
     return stageHandle<K>(id);
   };
@@ -293,7 +339,14 @@ export function createRecorder(
     },
     group(nodes, parent = null, index) {
       const ref = newId();
-      ops.push(groupNodesOp(ref, nodes.map((node) => node.ref), parent?.ref ?? null, index));
+      ops.push(
+        groupNodesOp(
+          ref,
+          nodes.map((node) => node.ref),
+          parent?.ref ?? null,
+          index,
+        ),
+      );
       buffers.set(ref, {
         ...seedFromResolved({
           x: 0,
@@ -320,7 +373,12 @@ export function createRecorder(
       ops.push({ kind: 'set-flex-layout', ref: node.ref, value });
     },
     setFlexChild(node, parent, value) {
-      ops.push({ kind: 'set-flex-child', ref: node.ref, parent: parent.ref, value });
+      ops.push({
+        kind: 'set-flex-child',
+        ref: node.ref,
+        parent: parent.ref,
+        value,
+      });
     },
     createVariableSet(name) {
       const ref = variableSetRef(String(newId()));

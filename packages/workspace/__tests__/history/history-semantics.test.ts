@@ -162,7 +162,12 @@ describe('HistoryManager: intended differences from Y.UndoManager', () => {
       ];
       const steps: Action[] =
         undo === 'undo'
-          ? [{ kind: 'atomic', edits }, { kind: 'undo' }, { kind: 'push' }, { kind: 'pull' }]
+          ? [
+              { kind: 'atomic', edits },
+              { kind: 'undo' },
+              { kind: 'push' },
+              { kind: 'pull' },
+            ]
           : [{ kind: 'failing', edits }, { kind: 'push' }, { kind: 'pull' }];
       const { yjs, history } = await play(steps);
       try {

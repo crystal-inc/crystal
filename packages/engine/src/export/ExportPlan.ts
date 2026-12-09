@@ -47,7 +47,11 @@ export interface ExportPlan {
  * scale stay within the declared pixel ceiling? `true` when no ceiling is declared.
  * The device area is `(width · scale) · (height · scale)`.
  */
-export function withinPixelBudget(plan: ExportPlan, width: number, height: number): boolean {
+export function withinPixelBudget(
+  plan: ExportPlan,
+  width: number,
+  height: number,
+): boolean {
   const max = plan.limits?.maxPixels;
   if (max === undefined) return true;
   const devicePixels = width * plan.scale * (height * plan.scale);

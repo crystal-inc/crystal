@@ -64,14 +64,44 @@ it('accepts the visible views of a Space without requiring a focused pane', () =
 
 describe('agent event vocabulary', () => {
   it.each([
-    { kind: 'turn.retry', attempt: 1, phase: 'access', category: 'editor', code: 'provider-secret' },
-    { kind: 'turn.retry', attempt: 1, phase: 'access', category: 'editor', message: 'provider-secret' },
-    { kind: 'turn.retry', attempt: 1, phase: 'invented', category: 'unexpected' },
-    { kind: 'agent.interrupted', attempt: 1, source: 'worker-error', category: 'provider-secret' },
-    { kind: 'agent.interrupted', attempt: 1, source: 'worker-error', category: 'unexpected', stack: 'provider-secret' },
-  ])('refuses unbounded retry or cancellation diagnostics %#', payload => {
-    expect(AgentSessionEventPayloadSchema.safeParse(payload).success).toBe(false)
-  })
+    {
+      kind: 'turn.retry',
+      attempt: 1,
+      phase: 'access',
+      category: 'editor',
+      code: 'provider-secret',
+    },
+    {
+      kind: 'turn.retry',
+      attempt: 1,
+      phase: 'access',
+      category: 'editor',
+      message: 'provider-secret',
+    },
+    {
+      kind: 'turn.retry',
+      attempt: 1,
+      phase: 'invented',
+      category: 'unexpected',
+    },
+    {
+      kind: 'agent.interrupted',
+      attempt: 1,
+      source: 'worker-error',
+      category: 'provider-secret',
+    },
+    {
+      kind: 'agent.interrupted',
+      attempt: 1,
+      source: 'worker-error',
+      category: 'unexpected',
+      stack: 'provider-secret',
+    },
+  ])('refuses unbounded retry or cancellation diagnostics %#', (payload) => {
+    expect(AgentSessionEventPayloadSchema.safeParse(payload).success).toBe(
+      false,
+    );
+  });
 
   it.each(['agent.spawned', 'agent.completed'] as const)(
     'preserves every assigned frame in %s events',
@@ -105,11 +135,33 @@ describe('agent event vocabulary', () => {
   it.each([
     { kind: 'turn.queued', ordinal: 1, text: 'Make a hero', attachmentIds: [] },
     { kind: 'turn.started', ordinal: 1 },
-    { kind: 'turn.retry', attempt: 2, phase: 'access', category: 'editor', code: 'timeout' },
-    { kind: 'agent.interrupted', attempt: 1, source: 'worker-error', childTurnId: 'child-turn', category: 'lease-lost' },
-    { kind: 'agent.interrupted', attempt: 1, source: 'parent-abort', category: 'cancelled' },
+    {
+      kind: 'turn.retry',
+      attempt: 2,
+      phase: 'access',
+      category: 'editor',
+      code: 'timeout',
+    },
+    {
+      kind: 'agent.interrupted',
+      attempt: 1,
+      source: 'worker-error',
+      childTurnId: 'child-turn',
+      category: 'lease-lost',
+    },
+    {
+      kind: 'agent.interrupted',
+      attempt: 1,
+      source: 'parent-abort',
+      category: 'cancelled',
+    },
     { kind: 'turn.failed', code: 'model-rate-limited' },
-    { kind: 'turn.failed', code: 'model-usage-limit', failureMessage: 'Fable 5.1 requires usage credits.', usageLimitResetsAt: 1793902200 },
+    {
+      kind: 'turn.failed',
+      code: 'model-usage-limit',
+      failureMessage: 'Fable 5.1 requires usage credits.',
+      usageLimitResetsAt: 1793902200,
+    },
     { kind: 'turn.failed', code: 'interrupted' },
     { kind: 'turn.cancelled' },
     { kind: 'message.delta', step: 0, attempt: 1, delta: 'Hel' },
@@ -735,16 +787,33 @@ describe('agent procedures', () => {
 
   it('carries a full Unicode user message in send, queue and steering payloads', () => {
     const text = '💪'.repeat(1_048_576);
-    const send = { sessionId: 's1', editorContext: { pageId: 'p1', selectedIds: [] } };
+    const send = {
+      sessionId: 's1',
+      editorContext: { pageId: 'p1', selectedIds: [] },
+    };
     const queued = { kind: 'turn.queued', ordinal: 1, attachmentIds: [] };
-    const received = { kind: 'message.received', messageId: 't1', attachmentIds: [] };
+    const received = {
+      kind: 'message.received',
+      messageId: 't1',
+      attachmentIds: [],
+    };
 
-    expect(AgentSendMessageInputSchema.parse({ ...send, text }).text).toBe(text);
+    expect(AgentSendMessageInputSchema.parse({ ...send, text }).text).toBe(
+      text,
+    );
     for (const event of [queued, received]) {
-      expect(AgentSessionEventPayloadSchema.safeParse({ ...event, text }).success).toBe(true);
-      expect(AgentSessionEventPayloadSchema.safeParse({ ...event, text: text + 'x' }).success).toBe(false);
+      expect(
+        AgentSessionEventPayloadSchema.safeParse({ ...event, text }).success,
+      ).toBe(true);
+      expect(
+        AgentSessionEventPayloadSchema.safeParse({ ...event, text: text + 'x' })
+          .success,
+      ).toBe(false);
     }
-    expect(AgentSendMessageInputSchema.safeParse({ ...send, text: text + 'x' }).success).toBe(false);
+    expect(
+      AgentSendMessageInputSchema.safeParse({ ...send, text: text + 'x' })
+        .success,
+    ).toBe(false);
   });
 
   it('names a device model by offering and connection, a Crystal model by id', () => {

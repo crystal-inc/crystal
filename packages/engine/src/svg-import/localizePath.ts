@@ -3,7 +3,13 @@ import { computeSubPathsBounds } from '../paths/geometry';
 
 interface PathLocalization {
   pathComp: PathComponent;
-  transform: { x: number; y: number; width: number; height: number; rotation: number };
+  transform: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    rotation: number;
+  };
 }
 
 /**
@@ -27,18 +33,31 @@ export function localizePath(pathComp: PathComponent): PathLocalization {
 
   // Empty path — degenerate but valid (e.g. <path d=""/>).
   if (!Number.isFinite(minX)) {
-    return { pathComp, transform: { x: 0, y: 0, width: 0, height: 0, rotation: 0 } };
+    return {
+      pathComp,
+      transform: { x: 0, y: 0, width: 0, height: 0, rotation: 0 },
+    };
   }
 
   const localized: PathComponent = {
     subPaths: pathComp.subPaths.map((sp) => ({
       ...sp,
-      vertices: sp.vertices.map((v) => ({ ...v, x: v.x - minX, y: v.y - minY })),
+      vertices: sp.vertices.map((v) => ({
+        ...v,
+        x: v.x - minX,
+        y: v.y - minY,
+      })),
     })),
     fillRule: pathComp.fillRule,
   };
   return {
     pathComp: localized,
-    transform: { x: minX, y: minY, width: maxX - minX, height: maxY - minY, rotation: 0 },
+    transform: {
+      x: minX,
+      y: minY,
+      width: maxX - minX,
+      height: maxY - minY,
+      rotation: 0,
+    },
   };
 }

@@ -95,7 +95,10 @@ export function buildTextListDocFragment(
     const kind = meta.type;
     // Clamp: nesting may deepen by at most one beyond the current open depth,
     // so a skipped level can never orphan a list.
-    const level = Math.max(0, Math.min(Math.floor(meta.level) || 0, listStack.length));
+    const level = Math.max(
+      0,
+      Math.min(Math.floor(meta.level) || 0, listStack.length),
+    );
 
     // Close anything deeper than the target level.
     closeTo(level + 1);
@@ -109,7 +112,11 @@ export function buildTextListDocFragment(
     if (listStack.length === level) {
       const list: Block =
         kind === 'ordered'
-          ? { type: 'ordered_list', attrs: { order: meta.startOffset ?? 1 }, content: [] }
+          ? {
+              type: 'ordered_list',
+              attrs: { order: meta.startOffset ?? 1 },
+              content: [],
+            }
           : { type: 'bullet_list', attrs: { bulletStyle: 'dot' }, content: [] };
       const parentContent = level === 0 ? root : itemStack[level - 1]!.content!;
       parentContent.push(list);

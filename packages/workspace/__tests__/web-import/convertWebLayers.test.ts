@@ -1,7 +1,10 @@
 import { uniformValue, perCornerValue } from '@repo/shared';
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
-import type { WebImportLayerNode, WebImportLayerTree } from '@repo/api-contracts';
+import type {
+  WebImportLayerNode,
+  WebImportLayerTree,
+} from '@repo/api-contracts';
 import { textFragmentToPmJson, type BaseNode } from '@repo/engine/nodes';
 import { convertWebLayers } from '../../src/web-import/convertWebLayers';
 import {
@@ -93,10 +96,12 @@ describe('convertWebLayers', () => {
     const resolved = await convertWebLayers(sampleTree, {
       resolveFontFamily: () => 'Lora',
     });
-    const textWithResolvedFont = byName(resolved.nodes, 'Greeting').components.text;
+    const textWithResolvedFont = byName(resolved.nodes, 'Greeting').components
+      .text;
     expect(textWithResolvedFont).toBeDefined();
-    expect(JSON.stringify(textFragmentToPmJson(textWithResolvedFont!.doc)))
-      .toContain('"value":"Lora"');
+    expect(
+      JSON.stringify(textFragmentToPmJson(textWithResolvedFont!.doc)),
+    ).toContain('"value":"Lora"');
   });
 
   it('decodes an inline <svg> layer into an editable vector subtree at the captured rect', async () => {
@@ -136,46 +141,59 @@ describe('convertWebLayers', () => {
   it('decodes both SVG asset routes while an empty inline SVG remains a named placeholder', async () => {
     const base64 = Buffer.from(SAMPLE_SVG_MARKUP, 'utf8').toString('base64');
     const { nodes, rootIds, warnings } = await convertWebLayers(
-      fixtureTree([
-        {
-          kind: 'svg',
-          name: 'Empty',
-          rect: { x: 0, y: 0, width: 24, height: 24 },
-          opacity: 1,
-          fills: [],
-          cornerRadius: 0,
-          svg: '   ',
-        },
-        {
-          kind: 'image',
-          name: 'Icon',
-          rect: { x: 32, y: 0, width: 32, height: 32 },
-          opacity: 1,
-          fills: [],
-          cornerRadius: 0,
-          assetId: 'svg-asset',
-        },
-        {
-          kind: 'rect',
-          name: 'Bg',
-          rect: { x: 96, y: 0, width: 64, height: 64 },
-          opacity: 1,
-          fills: [{ type: 'image', assetId: 'svg-bg' }],
-          cornerRadius: 0,
-        },
-      ], [
-        { id: 'svg-asset', dataUrl: SAMPLE_SVG_DATA_URL },
-        { id: 'svg-bg', dataUrl: `data:image/svg+xml;base64,${base64}` },
-      ]),
+      fixtureTree(
+        [
+          {
+            kind: 'svg',
+            name: 'Empty',
+            rect: { x: 0, y: 0, width: 24, height: 24 },
+            opacity: 1,
+            fills: [],
+            cornerRadius: 0,
+            svg: '   ',
+          },
+          {
+            kind: 'image',
+            name: 'Icon',
+            rect: { x: 32, y: 0, width: 32, height: 32 },
+            opacity: 1,
+            fills: [],
+            cornerRadius: 0,
+            assetId: 'svg-asset',
+          },
+          {
+            kind: 'rect',
+            name: 'Bg',
+            rect: { x: 96, y: 0, width: 64, height: 64 },
+            opacity: 1,
+            fills: [{ type: 'image', assetId: 'svg-bg' }],
+            cornerRadius: 0,
+          },
+        ],
+        [
+          { id: 'svg-asset', dataUrl: SAMPLE_SVG_DATA_URL },
+          { id: 'svg-bg', dataUrl: `data:image/svg+xml;base64,${base64}` },
+        ],
+      ),
     );
-    expect(byName(nodes, 'Empty')).toMatchObject({ type: 'path', parentId: rootIds[0] });
-    expect(warnings.map(({ reason }) => reason)).toContain('SVG content empty for "Empty"');
+    expect(byName(nodes, 'Empty')).toMatchObject({
+      type: 'path',
+      parentId: rootIds[0],
+    });
+    expect(warnings.map(({ reason }) => reason)).toContain(
+      'SVG content empty for "Empty"',
+    );
     for (const name of ['Icon', 'Bg']) {
       const converted = byName(nodes, name);
-      expect(converted, name).toMatchObject({ type: 'frame', parentId: rootIds[0] });
+      expect(converted, name).toMatchObject({
+        type: 'frame',
+        parentId: rootIds[0],
+      });
       expect(converted.components.image, name).toBeUndefined();
-      expect(nodes.find(({ parentId }) => parentId === converted.id)?.type, name)
-        .toBe('path');
+      expect(
+        nodes.find(({ parentId }) => parentId === converted.id)?.type,
+        name,
+      ).toBe('path');
     }
   });
 
@@ -329,28 +347,45 @@ describe('convertWebLayers', () => {
       opacity: 1,
       cornerRadius: 0,
     };
-    const { nodes, rootIds, warnings } = await convertWebLayers(fixtureTree([
-      {
-        ...box, kind: 'image', name: 'Broken photo', fills: [], assetId: 'missing-asset',
-      },
-      {
-        ...box, kind: 'rect', name: 'Broken background',
-        fills: [{ type: 'image', assetId: 'missing-asset' }],
-      },
-      {
-        ...box, kind: 'rect', name: 'Background',
-        fills: [{ type: 'image', assetId: SAMPLE_ASSET_ID }],
-      },
-      {
-        ...box, kind: 'text', name: 'Hero heading',
-        rect: { x: 128, y: 0, width: 200, height: 40 },
-        fills: [{ type: 'image', assetId: SAMPLE_ASSET_ID }],
-        text: {
-          characters: 'Hello world', fontSize: 32, fontFamily: 'Inter',
-          color: { r: 0, g: 0, b: 0, a: 1 },
-        },
-      },
-    ], [{ id: SAMPLE_ASSET_ID, dataUrl: SAMPLE_ASSET_DATA_URL }]));
+    const { nodes, rootIds, warnings } = await convertWebLayers(
+      fixtureTree(
+        [
+          {
+            ...box,
+            kind: 'image',
+            name: 'Broken photo',
+            fills: [],
+            assetId: 'missing-asset',
+          },
+          {
+            ...box,
+            kind: 'rect',
+            name: 'Broken background',
+            fills: [{ type: 'image', assetId: 'missing-asset' }],
+          },
+          {
+            ...box,
+            kind: 'rect',
+            name: 'Background',
+            fills: [{ type: 'image', assetId: SAMPLE_ASSET_ID }],
+          },
+          {
+            ...box,
+            kind: 'text',
+            name: 'Hero heading',
+            rect: { x: 128, y: 0, width: 200, height: 40 },
+            fills: [{ type: 'image', assetId: SAMPLE_ASSET_ID }],
+            text: {
+              characters: 'Hello world',
+              fontSize: 32,
+              fontFamily: 'Inter',
+              color: { r: 0, g: 0, b: 0, a: 1 },
+            },
+          },
+        ],
+        [{ id: SAMPLE_ASSET_ID, dataUrl: SAMPLE_ASSET_DATA_URL }],
+      ),
+    );
     const brokenPhoto = byName(nodes, 'Broken photo');
     const brokenBackground = byName(nodes, 'Broken background');
     const goodBackground = byName(nodes, 'Background');
@@ -359,9 +394,13 @@ describe('convertWebLayers', () => {
     expect(brokenPhoto).toMatchObject({ type: 'image', parentId: rootIds[0] });
     expect(brokenPhoto.components.image?.src).toBeFalsy();
     expect(brokenBackground.components.image?.src).toBeFalsy();
-    expect(goodBackground).toMatchObject({ type: 'image', parentId: rootIds[0] });
+    expect(goodBackground).toMatchObject({
+      type: 'image',
+      parentId: rootIds[0],
+    });
     expect(goodBackground.components.image).toMatchObject({
-      src: SAMPLE_ASSET_DATA_URL, fit: 'cover',
+      src: SAMPLE_ASSET_DATA_URL,
+      fit: 'cover',
     });
     expect(title).toMatchObject({ type: 'text', parentId: rootIds[0] });
     expect(title.components.text).toBeDefined();
@@ -386,27 +425,36 @@ describe('convertWebLayers', () => {
       name: 'Bad',
       text: { fontSize: 12, fontFamily: 'Inter' },
     } as unknown as WebImportLayerNode;
-    const { nodes, rootIds, warnings } = await convertWebLayers(fixtureTree([
-      {
-        ...box,
-        kind: 'svg',
-        name: 'Broken logo',
-        svg: '<svg width="24" height="24" viewBox="0 0 24 24"><path d="M0 0 L2',
-      },
-      malformedText,
-      {
-        ...box,
-        kind: 'rect',
-        name: 'Good',
-        rect: { x: 0, y: 40, width: 50, height: 20 },
-      },
-    ]));
+    const { nodes, rootIds, warnings } = await convertWebLayers(
+      fixtureTree([
+        {
+          ...box,
+          kind: 'svg',
+          name: 'Broken logo',
+          svg: '<svg width="24" height="24" viewBox="0 0 24 24"><path d="M0 0 L2',
+        },
+        malformedText,
+        {
+          ...box,
+          kind: 'rect',
+          name: 'Good',
+          rect: { x: 0, y: 40, width: 50, height: 20 },
+        },
+      ]),
+    );
     expect(byName(nodes, 'Good').parentId).toBe(rootIds[0]);
     expect(nodes.find(({ name }) => name === 'Bad')).toBeUndefined();
-    expect(warnings.some(({ feature, reason }) =>
-      feature === 'asset' && /truncated/i.test(reason) && reason.includes('Broken logo'),
-    )).toBe(true);
-    expect(warnings.some(({ reason }) => reason.startsWith('Skipped "Bad"'))).toBe(true);
+    expect(
+      warnings.some(
+        ({ feature, reason }) =>
+          feature === 'asset' &&
+          /truncated/i.test(reason) &&
+          reason.includes('Broken logo'),
+      ),
+    ).toBe(true);
+    expect(
+      warnings.some(({ reason }) => reason.startsWith('Skipped "Bad"')),
+    ).toBe(true);
   });
 
   it('reports a truncated inline <svg> at the ROOT without crashing the import', async () => {
@@ -433,5 +481,4 @@ describe('convertWebLayers', () => {
       ),
     ).toBe(true);
   });
-
 });

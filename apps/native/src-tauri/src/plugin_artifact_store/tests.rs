@@ -279,7 +279,9 @@ fn arbitrary_update_restart_remove_and_failed_candidate_sequences_match_the_mode
                     ));
                 }
             }
-            let actual = store.read_active("dev.crystal.example").expect("read model");
+            let actual = store
+                .read_active("dev.crystal.example")
+                .expect("read model");
             assert_eq!(
                 actual.as_ref().map(|item| (
                     &item.artifact.version,

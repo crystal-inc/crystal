@@ -1,11 +1,24 @@
-import { type FacadeContext, type RichReadBackend, runWithFacade, runWithFacadeRich } from '../runWithFacade';
+import {
+  type FacadeContext,
+  type RichReadBackend,
+  runWithFacade,
+  runWithFacadeRich,
+} from '../runWithFacade';
 import { makeStrictProxy } from '../unimplemented';
 import { type FigmaNode, figmaNodeProxy } from './node';
-import { type NodeId, type ReadableNodeKind, nodeId } from '../../../ir/operation';
+import {
+  type NodeId,
+  type ReadableNodeKind,
+  nodeId,
+} from '../../../ir/operation';
 import type { RichNodeSnapshot } from '../../../ir/read';
 import type { StagedAll } from '../../universal/recorder';
 import { Unimplemented } from '../../../errors';
-import type { EventsHub, NeutralEventCallback, NeutralEventKind } from '../../runtime/events';
+import type {
+  EventsHub,
+  NeutralEventCallback,
+  NeutralEventKind,
+} from '../../runtime/events';
 import type { SessionActionRunner } from '../../session/action';
 import type {
   PluginRuntime,
@@ -65,7 +78,11 @@ export interface FigmaLike {
   /** An existing node by id — rich on a rich run (`null` when absent), a bounded recorder handle otherwise. */
   getNodeById(id: string): FigmaNode | null;
   readonly currentPage: FigmaPageLike;
-  group(nodes: readonly FigmaNode[], parent: FigmaNode | FigmaPageLike, index?: number): FigmaNode;
+  group(
+    nodes: readonly FigmaNode[],
+    parent: FigmaNode | FigmaPageLike,
+    index?: number,
+  ): FigmaNode;
   ungroup(node: FigmaNode): readonly FigmaNode[];
   /** Session run only — subscribe to a scene event. Throws `Unimplemented` on the one-shot path or for an unmapped type. */
   on(type: FigmaEventType, callback: FigmaEventCallback): void;
@@ -89,9 +106,13 @@ export interface FigmaLike {
  */
 function figmaEventBinding(
   hub: EventsHub,
-  invoke: (type: FigmaEventType, fire: () => void) => void = (_type, fire) => fire(),
+  invoke: (type: FigmaEventType, fire: () => void) => void = (_type, fire) =>
+    fire(),
 ): Pick<FigmaLike, 'on' | 'once' | 'off'> {
-  const registry = new Map<FigmaEventType, Map<FigmaEventCallback, NeutralEventCallback<NeutralEventKind>>>();
+  const registry = new Map<
+    FigmaEventType,
+    Map<FigmaEventCallback, NeutralEventCallback<NeutralEventKind>>
+  >();
 
   const neutralFor = (type: FigmaEventType): NeutralEventKind => {
     const neutral = FIGMA_EVENT_KIND[type];
@@ -102,7 +123,9 @@ function figmaEventBinding(
   const on = (type: FigmaEventType, callback: FigmaEventCallback): void => {
     const neutral = neutralFor(type);
     const adapted: NeutralEventCallback<NeutralEventKind> = (payload) =>
-      invoke(type, () => (neutral === 'documentchange' ? callback(payload) : callback()));
+      invoke(type, () =>
+        neutral === 'documentchange' ? callback(payload) : callback(),
+      );
     hub.on(neutral, adapted);
     let byCb = registry.get(type);
     if (!byCb) registry.set(type, (byCb = new Map()));
@@ -160,13 +183,20 @@ export function figmaFacade(ctx: FacadeContext): FigmaLike {
     return s ? makeRichNode(s) : null;
   };
   const makeRichNode = (snap: RichNodeSnapshot): FigmaNode =>
-    figmaNodeProxy(ctx.tx.node(snap.id), snap.kind, { rich: snap, resolve: resolveById }, ctx.export);
+    figmaNodeProxy(
+      ctx.tx.node(snap.id),
+      snap.kind,
+      { rich: snap, resolve: resolveById },
+      ctx.export,
+    );
 
   // `selection` branches on rich; `findAll` / `findOne` are attached only on a rich
   // run (absent otherwise → the strict proxy throws `Unimplemented`).
   const currentPage = {
     get selection(): readonly FigmaNode[] {
-      return rich ? rich.selection.map(makeRichNode) : ctx.selectionIds.map((id: NodeId) => mk(ctx.tx.node(id)));
+      return rich
+        ? rich.selection.map(makeRichNode)
+        : ctx.selectionIds.map((id: NodeId) => mk(ctx.tx.node(id)));
     },
   };
   if (rich) {
@@ -183,7 +213,11 @@ export function figmaFacade(ctx: FacadeContext): FigmaLike {
       enumerable: true,
     });
   }
-  const pageProxy = makeStrictProxy(currentPage, 'figma', 'figma.currentPage') as FigmaPageLike;
+  const pageProxy = makeStrictProxy(
+    currentPage,
+    'figma',
+    'figma.currentPage',
+  ) as FigmaPageLike;
 
   // rect/frame handles already carry the full StagedAll surface; ellipse/text/line
   // are kind-narrowed statically, but the recorder hands back ONE uniform runtime
@@ -194,7 +228,8 @@ export function figmaFacade(ctx: FacadeContext): FigmaLike {
     createFrame: () => mk(ctx.tx.createFrame(), 'frame'),
     createText: () => mk(ctx.tx.createText() as StagedAll, 'text'),
     createLine: () => mk(ctx.tx.createLine() as StagedAll, 'line'),
-    getNodeById: (id) => (rich ? resolveById(nodeId(id)) : mk(ctx.tx.node(nodeId(id)))),
+    getNodeById: (id) =>
+      rich ? resolveById(nodeId(id)) : mk(ctx.tx.node(nodeId(id))),
     currentPage: pageProxy,
     group: (nodes, parent, index) =>
       mk(
@@ -206,7 +241,11 @@ export function figmaFacade(ctx: FacadeContext): FigmaLike {
         'group',
       ),
     ungroup: (node) => {
-      const children = rich?.getNode(nodeId(node.id))?.childrenIds.map(resolveById).filter((child): child is FigmaNode => child !== null) ?? [];
+      const children =
+        rich
+          ?.getNode(nodeId(node.id))
+          ?.childrenIds.map(resolveById)
+          .filter((child): child is FigmaNode => child !== null) ?? [];
       ctx.tx.ungroup({ ref: nodeId(node.id) });
       return children;
     },
@@ -253,7 +292,10 @@ export interface FigmaOnMessageProperties {
 }
 
 /** A figma UI message listener — the inner (already-unwrapped) payload + its props. */
-export type FigmaMessageEventHandler = (pluginMessage: unknown, props: FigmaOnMessageProperties) => void;
+export type FigmaMessageEventHandler = (
+  pluginMessage: unknown,
+  props: FigmaOnMessageProperties,
+) => void;
 
 /** Options figma's `ui.postMessage` accepts (only `origin`; the neutral bridge ignores it). */
 export interface FigmaUIPostMessageOptions {
@@ -267,7 +309,10 @@ export interface FigmaUIPostMessageOptions {
  * speaks UNWRAPPED payloads; this façade owns figma's `{ pluginMessage }` envelope.
  */
 export interface FigmaUiLike {
-  postMessage(pluginMessage: unknown, options?: FigmaUIPostMessageOptions): void;
+  postMessage(
+    pluginMessage: unknown,
+    options?: FigmaUIPostMessageOptions,
+  ): void;
   onmessage: FigmaMessageEventHandler | undefined;
   on(type: 'message', callback: FigmaMessageEventHandler): void;
   once(type: 'message', callback: FigmaMessageEventHandler): void;
@@ -327,7 +372,9 @@ function figmaUiFacade(
     runtime.ui.onMessage((raw) => {
       invoke(() => {
         const pluginMessage = unwrapPluginMessage(raw);
-        const props: FigmaOnMessageProperties = { origin: FIGMA_UI_MESSAGE_ORIGIN };
+        const props: FigmaOnMessageProperties = {
+          origin: FIGMA_UI_MESSAGE_ORIGIN,
+        };
         onmessageHandler?.(pluginMessage, props);
         for (const l of [...listeners]) l(pluginMessage, props);
       });
@@ -335,12 +382,14 @@ function figmaUiFacade(
   };
 
   const on = (type: string, callback: FigmaMessageEventHandler): void => {
-    if (type !== 'message') throw new Unimplemented(`figma.ui.on:${type}`, 'figma');
+    if (type !== 'message')
+      throw new Unimplemented(`figma.ui.on:${type}`, 'figma');
     listeners.add(callback);
     ensureSubscribed();
   };
   const off = (type: string, callback: FigmaMessageEventHandler): void => {
-    if (type !== 'message') throw new Unimplemented(`figma.ui.off:${type}`, 'figma');
+    if (type !== 'message')
+      throw new Unimplemented(`figma.ui.off:${type}`, 'figma');
     listeners.delete(callback);
   };
   const once = (type: string, callback: FigmaMessageEventHandler): void => {
@@ -385,7 +434,11 @@ export interface FigmaSessionLike {
   createLine(): FigmaNode;
   getNodeById(id: string): FigmaNode | null;
   readonly currentPage: FigmaLike['currentPage'];
-  group(nodes: readonly FigmaNode[], parent: FigmaNode | FigmaPageLike, index?: number): FigmaNode;
+  group(
+    nodes: readonly FigmaNode[],
+    parent: FigmaNode | FigmaPageLike,
+    index?: number,
+  ): FigmaNode;
   ungroup(node: FigmaNode): readonly FigmaNode[];
   on(type: FigmaEventType, callback: FigmaEventCallback): void;
   once(type: FigmaEventType, callback: FigmaEventCallback): void;
@@ -449,10 +502,12 @@ export function figmaSessionFacade(
     get currentPage() {
       return actionRunner.current().currentPage;
     },
-    group: (nodes, parent, index) => actionRunner.current().group(nodes, parent, index),
+    group: (nodes, parent, index) =>
+      actionRunner.current().group(nodes, parent, index),
     ungroup: (node) => actionRunner.current().ungroup(node),
     ...events,
-    showUI: (source, opts) => runtime.ui.show(source, { kind: 'html', ...opts }),
+    showUI: (source, opts) =>
+      runtime.ui.show(source, { kind: 'html', ...opts }),
     ui,
     get clientStorage() {
       return runtime.storage;

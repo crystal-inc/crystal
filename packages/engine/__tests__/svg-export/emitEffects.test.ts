@@ -11,7 +11,9 @@ describe('emitEffectsFilter — program', () => {
       ctx,
     );
     expect(ref).toBeNull();
-    expect(ctx.degradations.map((d) => d.code)).toEqual(['program-unsupported']);
+    expect(ctx.degradations.map((d) => d.code)).toEqual([
+      'program-unsupported',
+    ]);
   });
 });
 

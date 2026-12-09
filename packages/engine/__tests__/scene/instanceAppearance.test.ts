@@ -33,9 +33,9 @@ describe('resolveInstanceCollectionItems', () => {
     const instance = { ...base, components };
     graph.addNode(instance);
 
-    expect(resolveInstanceCollectionItems(graph, instance, 'fills')).toMatchObject([
-      inheritedFill,
-    ]);
+    expect(
+      resolveInstanceCollectionItems(graph, instance, 'fills'),
+    ).toMatchObject([inheritedFill]);
   });
 
   it('treats an explicit empty instance collection as an override', () => {

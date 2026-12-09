@@ -56,7 +56,9 @@ function put(target: Tree, key: string, value: unknown): void {
 }
 
 function isLegacyLeaf(node: Tree): boolean {
-  return 'value' in node && typeof node.type === 'string' && !('$value' in node);
+  return (
+    'value' in node && typeof node.type === 'string' && !('$value' in node)
+  );
 }
 
 /** DTCG `$`-leaves stay; Tokens Studio `{ value, type, description }` leaves are rewritten. */
@@ -74,7 +76,9 @@ function toStandardTree(node: Tree): Tree {
       put(out, key, {
         $value: child.value,
         $type: child.type,
-        ...(typeof child.description === 'string' ? { $description: child.description } : {}),
+        ...(typeof child.description === 'string'
+          ? { $description: child.description }
+          : {}),
       });
     } else {
       put(out, key, toStandardTree(child));
@@ -94,7 +98,9 @@ function countLeaves(node: Tree): number {
 
 function setNameFromFile(fileName: string): string {
   const base = fileName.split(/[\\/]/).pop() ?? '';
-  const name = base.replace(/(\.tokens)?\.json$/i, '').replace(/\.tokens$/i, '');
+  const name = base
+    .replace(/(\.tokens)?\.json$/i, '')
+    .replace(/\.tokens$/i, '');
   return name === '' ? 'tokens' : name;
 }
 
@@ -105,7 +111,11 @@ interface StudioTheme {
 }
 
 function isStudioTheme(value: unknown): value is StudioTheme {
-  return isRecord(value) && typeof value.name === 'string' && isRecord(value.selectedTokenSets);
+  return (
+    isRecord(value) &&
+    typeof value.name === 'string' &&
+    isRecord(value.selectedTokenSets)
+  );
 }
 
 function standardEnvelope(
@@ -125,11 +135,17 @@ function standardEnvelope(
     tokenSetStatuses[id] = 'enabled';
   }
 
-  const themeGroups: Record<string, { id: string; name: string; themeIds: string[] }> = {};
+  const themeGroups: Record<
+    string,
+    { id: string; name: string; themeIds: string[] }
+  > = {};
   const groupIdByName = new Map<string, string>();
   const themeRecords: Tree = {};
   for (const theme of themes) {
-    const groupName = typeof theme.group === 'string' && theme.group !== '' ? theme.group : 'Themes';
+    const groupName =
+      typeof theme.group === 'string' && theme.group !== ''
+        ? theme.group
+        : 'Themes';
     let groupId = groupIdByName.get(groupName);
     if (groupId === undefined) {
       groupId = createId();
@@ -139,7 +155,9 @@ function standardEnvelope(
     const themeId = createId();
     themeGroups[groupId]!.themeIds.push(themeId);
     const statuses: Record<string, TokenSetStatus> = {};
-    for (const [setName, rawStatus] of Object.entries(theme.selectedTokenSets)) {
+    for (const [setName, rawStatus] of Object.entries(
+      theme.selectedTokenSets,
+    )) {
       const setId = idByName.get(setName);
       const status =
         typeof rawStatus === 'string' && Object.hasOwn(STUDIO_STATUS, rawStatus)
@@ -147,7 +165,12 @@ function standardEnvelope(
           : undefined;
       if (setId !== undefined && status !== undefined) statuses[setId] = status;
     }
-    themeRecords[themeId] = { id: themeId, name: theme.name, themeGroupId: groupId, tokenSetStatuses: statuses };
+    themeRecords[themeId] = {
+      id: themeId,
+      name: theme.name,
+      themeGroupId: groupId,
+      tokenSetStatuses: statuses,
+    };
   }
 
   return {
@@ -178,9 +201,13 @@ export function classifyTokenFile(
   if ('$metadata' in json || '$themes' in json) {
     const declared =
       isRecord(json.$metadata) && Array.isArray(json.$metadata.tokenSetOrder)
-        ? json.$metadata.tokenSetOrder.filter((name): name is string => typeof name === 'string')
+        ? json.$metadata.tokenSetOrder.filter(
+            (name): name is string => typeof name === 'string',
+          )
         : [];
-    const setNames = Object.keys(json).filter((key) => !key.startsWith('$') && isRecord(json[key]));
+    const setNames = Object.keys(json).filter(
+      (key) => !key.startsWith('$') && isRecord(json[key]),
+    );
     const ordered = [
       ...declared.filter((name) => setNames.includes(name)),
       ...setNames.filter((name) => !declared.includes(name)),
@@ -189,7 +216,9 @@ export function classifyTokenFile(
       .map((name) => ({ name, tree: toStandardTree(json[name] as Tree) }))
       .filter((set) => countLeaves(set.tree) > 0);
     if (sets.length === 0) return { ok: false, error: NOT_TOKENS };
-    const themes = Array.isArray(json.$themes) ? json.$themes.filter(isStudioTheme) : [];
+    const themes = Array.isArray(json.$themes)
+      ? json.$themes.filter(isStudioTheme)
+      : [];
     return {
       ok: true,
       kind: 'tokens-studio',
@@ -204,20 +233,31 @@ export function classifyTokenFile(
     ok: true,
     kind: 'dtcg',
     format: 'standard',
-    input: standardEnvelope([{ name: setNameFromFile(fileName), tree }], [], createId),
+    input: standardEnvelope(
+      [{ name: setNameFromFile(fileName), tree }],
+      [],
+      createId,
+    ),
   };
 }
 
 export function countTokenImport(file: ImportableTokenFile): TokenImportCounts {
   const input = isRecord(file.input) ? file.input : {};
-  const keysOf = (value: unknown) => (isRecord(value) ? Object.keys(value).length : 0);
+  const keysOf = (value: unknown) =>
+    isRecord(value) ? Object.keys(value).length : 0;
   if (file.format === 'native') {
-    return { tokens: keysOf(input.tokens), sets: keysOf(input.tokenSets), themeGroups: keysOf(input.themeGroups) };
+    return {
+      tokens: keysOf(input.tokens),
+      sets: keysOf(input.tokenSets),
+      themeGroups: keysOf(input.themeGroups),
+    };
   }
   const sets = isRecord(input.tokenSets) ? Object.values(input.tokenSets) : [];
   return {
     tokens: sets.reduce<number>(
-      (sum, set) => sum + (isRecord(set) && isRecord(set.tokens) ? countLeaves(set.tokens) : 0),
+      (sum, set) =>
+        sum +
+        (isRecord(set) && isRecord(set.tokens) ? countLeaves(set.tokens) : 0),
       0,
     ),
     sets: sets.length,

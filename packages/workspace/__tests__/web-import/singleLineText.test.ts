@@ -155,7 +155,9 @@ function tree(children: WebImportLayerNode[]): WebImportLayerTree {
 
 function textOf(nodes: readonly BaseNode[], parentName: string): BaseNode {
   const parent = nodes.find((node) => node.name === parentName)!;
-  return nodes.find((node) => node.parentId === parent.id && node.components.text)!;
+  return nodes.find(
+    (node) => node.parentId === parent.id && node.components.text,
+  )!;
 }
 
 it('chooses a content or fill width from the measured single-line and wrapped layouts', () => {
@@ -174,7 +176,11 @@ it('chooses a content or fill width from the measured single-line and wrapped la
       },
       'fill',
     ],
-    ['one-line paragraph that does not reach its column', constrained(), 'fill'],
+    [
+      'one-line paragraph that does not reach its column',
+      constrained(),
+      'fill',
+    ],
     ['wrapped paragraph', wrapped(), 'fill'],
     ['fragment spanning two lines', spanningFragment(), 'fill'],
   ] as const;
@@ -186,7 +192,13 @@ it('chooses a content or fill width from the measured single-line and wrapped la
 
 it('gives a one-line label a non-wrapping text mode through the whole conversion', async () => {
   const { nodes } = await convertWebLayers(
-    tree([overview(), centered(), constrained(), wrapped(), spanningFragment()]),
+    tree([
+      overview(),
+      centered(),
+      constrained(),
+      wrapped(),
+      spanningFragment(),
+    ]),
   );
   for (const name of ['tab', 'heading']) {
     const text = textOf(nodes, name);

@@ -33,11 +33,18 @@ export function installPreviewSync(
   });
 }
 
-function refreshDependencyEntries(internals: TokenStoreInternals, tokenId: TokenId): void {
+function refreshDependencyEntries(
+  internals: TokenStoreInternals,
+  tokenId: TokenId,
+): void {
   for (const location of internals.ownershipIndex.getLocations(tokenId)) {
-    const canonical = internals.setStates.get(location.setId)?.tokens.get(tokenId);
+    const canonical = internals.setStates
+      .get(location.setId)
+      ?.tokens.get(tokenId);
     if (canonical) {
-      internals.dependencyIndex.upsert(internals.previewStore.getEffective(canonical));
+      internals.dependencyIndex.upsert(
+        internals.previewStore.getEffective(canonical),
+      );
     }
   }
 }

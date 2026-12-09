@@ -6,7 +6,9 @@ describe('SCRIPT_LABELS', () => {
   it('has a non-empty, non-id plain-language entry for every committed script id', () => {
     for (const id of listScriptIds()) {
       const label = SCRIPT_LABELS[id];
-      expect(label, `missing SCRIPT_LABELS entry for "${id}"`).toBeTypeOf('string');
+      expect(label, `missing SCRIPT_LABELS entry for "${id}"`).toBeTypeOf(
+        'string',
+      );
       expect(label!.length).toBeGreaterThan(0);
       expect(label).not.toBe(id);
     }
@@ -15,9 +17,10 @@ describe('SCRIPT_LABELS', () => {
   it('carries no entry for an id that is not a committed script — the map cannot silently drift ahead of scripts/', () => {
     const ids = new Set(listScriptIds());
     for (const labelledId of Object.keys(SCRIPT_LABELS)) {
-      expect(ids.has(labelledId), `SCRIPT_LABELS has "${labelledId}", which is not a committed script id`).toBe(
-        true,
-      );
+      expect(
+        ids.has(labelledId),
+        `SCRIPT_LABELS has "${labelledId}", which is not a committed script id`,
+      ).toBe(true);
     }
   });
 

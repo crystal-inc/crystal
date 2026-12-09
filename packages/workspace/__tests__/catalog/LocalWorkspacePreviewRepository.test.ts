@@ -14,7 +14,6 @@ import { defineWorkspacePreviewRepositoryContract } from './_WorkspacePreviewRep
 
 const workspaceId = (value: string) => value as WorkspaceId;
 
-
 /**
  * Every workspace lives in a project, so a placement needs one. A case gets its
  * OWN project rather than the bootstrap-seeded one, whose listing already holds
@@ -103,9 +102,7 @@ describe('LocalWorkspacePreviewRepository', () => {
         leaseMs: 10,
       });
 
-      expect(lease?.id).toBe(
-        '00000000-0000-4000-8000-000000000001:collision',
-      );
+      expect(lease?.id).toBe('00000000-0000-4000-8000-000000000001:collision');
       expect(randomUUID).toHaveBeenCalledOnce();
     } finally {
       await catalog.destroy();
@@ -293,7 +290,8 @@ describe('LocalWorkspacePreviewRepository', () => {
         at: 2,
         leaseMs: 10,
       });
-      if (!replacementLease) throw new Error('Expected expired lease replacement');
+      if (!replacementLease)
+        throw new Error('Expected expired lease replacement');
       expect(replacementLease.id).not.toBe(initial.lease.id);
 
       const fresh = await replacementRepository.commitGeneration({
@@ -301,7 +299,8 @@ describe('LocalWorkspacePreviewRepository', () => {
         asset: { bytes: new Uint8Array([2]), mimeType: 'image/jpeg' },
         at: 3,
       });
-      if (!fresh?.reference) throw new Error('Expected winning preview reference');
+      if (!fresh?.reference)
+        throw new Error('Expected winning preview reference');
       await expect(
         initial.repository.commitGeneration({
           lease: initial.lease,
@@ -309,7 +308,9 @@ describe('LocalWorkspacePreviewRepository', () => {
           at: 3,
         }),
       ).resolves.toBeNull();
-      await expect(initial.repository.readAsset(fresh.reference)).resolves.toEqual({
+      await expect(
+        initial.repository.readAsset(fresh.reference),
+      ).resolves.toEqual({
         bytes: new Uint8Array([2]),
         mimeType: 'image/jpeg',
       });
@@ -318,5 +319,4 @@ describe('LocalWorkspacePreviewRepository', () => {
       await deleteDatabase(dbName);
     }
   });
-
 });

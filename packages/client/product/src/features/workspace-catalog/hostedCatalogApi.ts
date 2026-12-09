@@ -318,7 +318,10 @@ export async function openHostedWorkspaceCatalog(
       const pagePreviews = new HostedPagePreviewRepository(
         {
           list: async ({ workspaceId }) => {
-            const origin = links.capture({ kind: 'workspace', id: workspaceId });
+            const origin = links.capture({
+              kind: 'workspace',
+              id: workspaceId,
+            });
             const records: unknown = await createHostedCatalogApi(
               scope,
               origin,

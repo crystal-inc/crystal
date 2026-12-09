@@ -60,13 +60,15 @@ export function useCanvasFileDrop(
         }));
         if (!overCanvas) return;
         dropNativeFiles(
-          async () => (await event.pickFiles())
-            .filter(
-              (file) =>
-                file.kind !== 'directory' &&
-                (isImageMime(file.mediaType) || imageMimeFromFileName(file.name)),
-            )
-            .map((file) => () => file.toFile()),
+          async () =>
+            (await event.pickFiles())
+              .filter(
+                (file) =>
+                  file.kind !== 'directory' &&
+                  (isImageMime(file.mediaType) ||
+                    imageMimeFromFileName(file.name)),
+              )
+              .map((file) => () => file.toFile()),
           x,
           y,
         );

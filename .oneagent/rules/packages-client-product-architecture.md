@@ -238,6 +238,7 @@ canvas-autocomplete   — the canvas ghost: a .crystal window around the selecti
                         voted model completions previewed in LocalScene, Tab to
                         apply as one undo entry, Esc to dismiss (has its own README)
 e2e-fixtures          — deterministic scenarios the E2E suite prepares
+tour                  — the in-app product tour: coach marks over the UI, after onboarding
 ```
 
 **Browser capture** — select / insert / copy from the built-in browser
@@ -635,6 +636,29 @@ ticked, or why it can't be. **Add to N apps** adds Crystal to the ticked ones, a
 manually** shows the same instructions as the setup. The apps' names, marks, the manual
 instructions and the query for the apps found are shared by both (`features/agent-apps`).
 
+## The tour comes after the onboarding
+
+The tour points at the product's own UI, one coach mark at a time, once the onboarding is done
+(`features/tour`, mounted beside `AppUpdateNotice`). What it shows lives in the client
+(`definitions/`): the **intro**, release 1 of the `main` track, and **announcements**, releases
+2 and up. The server only keeps, per account and track, the newest release seen
+(`tour.get` / `tour.markSeen`, which never lowers it); Free reaches both like the onboarding.
+
+`selectTour` decides: an account with nothing seen meets the intro, and finishing it records the
+newest release, since the intro already shows everything; an account past it meets only the
+newest release it has not seen and can use. Steps (and whole releases) the account cannot use,
+by edition capability or this device's agent, are left out, and a tour left without a step
+never runs, so it is never recorded. Accounts that predate the tour were moved past its intro.
+
+A step points at a selector, so it can reuse what the UI already names (a role, an
+`aria-label`, an `id`), and shows only while that element is on screen and the user is not
+pressing a pointer, editing text or in a modal or menu (`OPEN_OVERLAY_SELECTOR`); an agent at
+work does not hold it. An action step has `useDone` instead of Next: it moves on once that is
+true, also when it already is as the step comes up. Only the coach mark's own buttons end a
+step; skipping counts as seen. Without the server's answer nothing runs, and a tour ended in
+this session stays ended even if recording it failed. The devtools Tour tab replays any release
+locally, without writing.
+
 ## The Performance project (local development)
 
 Every account on a local dev stack finds the bench stress scenes as ordinary
@@ -874,7 +898,7 @@ Large pure data transforms run off the editor's thread, so the canvas keeps
 its frames while they work. `shared/background` owns the mechanism:
 
 - A task is one module: `defineBackgroundTask({ name, run(input, { signal,
-  emit }) })`, listed in `backgroundTaskRegistry.ts`. Input and output are
+emit }) })`, listed in `backgroundTaskRegistry.ts`. Input and output are
   structured-clone data; buffers named in `transfer` move both ways. A task
   touches no document, scene, store or DOM: whatever cannot be cloned (a text
   body's `Y.XmlFragment`) is encoded by the task and decoded by its caller.

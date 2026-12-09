@@ -471,22 +471,27 @@ pub(crate) async fn detached_renderer_export_selection(
 }
 
 /// The detached wire has no degradation report: refuse incomplete pixels explicitly.
-fn frame_detached_raster_export(
-    exported: DetachedRasterExport,
-) -> Result<Response, String> {
-    let DetachedRasterExport { artifact, program_diagnostics } = exported;
+fn frame_detached_raster_export(exported: DetachedRasterExport) -> Result<Response, String> {
+    let DetachedRasterExport {
+        artifact,
+        program_diagnostics,
+    } = exported;
     if !artifact.effects_omitted.is_empty() {
         return Err("detached-renderer: program-effects-omitted".to_owned());
     }
     if !artifact.images_omitted.is_empty() {
         return Err("detached-renderer: images-omitted".to_owned());
     }
-    let geometry = artifact.node_geometry
+    let geometry = artifact
+        .node_geometry
         .ok_or_else(|| "detached-renderer: missing-export-geometry".to_owned())?;
     let mut framed = Vec::with_capacity(16 + artifact.bytes.len());
-    for value in geometry { framed.extend_from_slice(&value.to_le_bytes()); }
+    for value in geometry {
+        framed.extend_from_slice(&value.to_le_bytes());
+    }
     if !program_diagnostics.is_empty() {
-        let diagnostics = serde_json::to_vec(&program_diagnostics).map_err(|_| INVALID_PAYLOAD.to_owned())?;
+        let diagnostics =
+            serde_json::to_vec(&program_diagnostics).map_err(|_| INVALID_PAYLOAD.to_owned())?;
         framed.extend_from_slice(b"PDIA");
         framed.extend_from_slice(&(diagnostics.len() as u32).to_le_bytes());
         framed.extend_from_slice(&diagnostics);
@@ -507,35 +512,65 @@ mod tests {
         for with_warning in [false, true] {
             let response = frame_detached_raster_export(DetachedRasterExport {
                 artifact: render_core::render::engine::RasterExportArtifact {
-                    bytes: vec![137, 80, 78, 71], node_geometry: Some([-3, 7, 21, 9]), effects_omitted: Vec::new(), images_omitted: Vec::new(),
+                    bytes: vec![137, 80, 78, 71],
+                    node_geometry: Some([-3, 7, 21, 9]),
+                    effects_omitted: Vec::new(),
+                    images_omitted: Vec::new(),
                 },
-                program_diagnostics: if with_warning { vec![super::super::registry::ProgramRenderMessage {
-                    wire_id: 1, message: "content baked at a lower density".to_owned(),
-                }] } else { Vec::new() },
-            }).unwrap();
-            let tauri::ipc::InvokeResponseBody::Raw(bytes) = tauri::ipc::IpcResponse::body(response).unwrap() else { panic!("expected raw export response"); };
+                program_diagnostics: if with_warning {
+                    vec![super::super::registry::ProgramRenderMessage {
+                        wire_id: 1,
+                        message: "content baked at a lower density".to_owned(),
+                    }]
+                } else {
+                    Vec::new()
+                },
+            })
+            .unwrap();
+            let tauri::ipc::InvokeResponseBody::Raw(bytes) =
+                tauri::ipc::IpcResponse::body(response).unwrap()
+            else {
+                panic!("expected raw export response");
+            };
             let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
-            let key = if with_warning { "exportNodeWithDiagnosticsHex" } else { "exportNodeHex" };
+            let key = if with_warning {
+                "exportNodeWithDiagnosticsHex"
+            } else {
+                "exportNodeHex"
+            };
             assert_eq!(hex, fixture["json"]["responses"][key].as_str().unwrap());
         }
     }
 
     #[test]
     fn detached_raster_exports_refuse_pixels_with_omitted_program_effects() {
-        let result = frame_detached_raster_export(DetachedRasterExport { artifact: render_core::render::engine::RasterExportArtifact {
-            bytes: vec![3, 1, 4], node_geometry: Some([0, 0, 1, 1]), effects_omitted: vec![7], images_omitted: Vec::new(),
-        }, program_diagnostics: Vec::new() });
-        assert!(matches!(result, Err(detail) if detail == "detached-renderer: program-effects-omitted"));
+        let result = frame_detached_raster_export(DetachedRasterExport {
+            artifact: render_core::render::engine::RasterExportArtifact {
+                bytes: vec![3, 1, 4],
+                node_geometry: Some([0, 0, 1, 1]),
+                effects_omitted: vec![7],
+                images_omitted: Vec::new(),
+            },
+            program_diagnostics: Vec::new(),
+        });
+        assert!(
+            matches!(result, Err(detail) if detail == "detached-renderer: program-effects-omitted")
+        );
     }
 
     #[test]
     fn detached_raster_exports_refuse_pixels_with_omitted_images() {
-        let result = frame_detached_raster_export(DetachedRasterExport { artifact: render_core::render::engine::RasterExportArtifact {
-            bytes: vec![3, 1, 4], node_geometry: Some([0, 0, 1, 1]), effects_omitted: Vec::new(), images_omitted: vec![9],
-        }, program_diagnostics: Vec::new() });
+        let result = frame_detached_raster_export(DetachedRasterExport {
+            artifact: render_core::render::engine::RasterExportArtifact {
+                bytes: vec![3, 1, 4],
+                node_geometry: Some([0, 0, 1, 1]),
+                effects_omitted: Vec::new(),
+                images_omitted: vec![9],
+            },
+            program_diagnostics: Vec::new(),
+        });
         assert!(matches!(result, Err(detail) if detail == "detached-renderer: images-omitted"));
     }
-
 
     fn fixture_request(name: &str) -> serde_json::Value {
         serde_json::from_str::<serde_json::Value>(WIRE_FIXTURE).unwrap()["json"]["requests"][name]

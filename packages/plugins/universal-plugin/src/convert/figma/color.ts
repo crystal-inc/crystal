@@ -10,7 +10,8 @@ const normalizeHex = (hex: string): string => {
   return h;
 };
 
-const channel = (hex: string, start: number): number => parseInt(hex.slice(start, start + 2), 16) / 255;
+const channel = (hex: string, start: number): number =>
+  parseInt(hex.slice(start, start + 2), 16) / 255;
 
 /**
  * Convert a CSS hex color to Figma's paint convention: r/g/b (0..1) on `color`,
@@ -19,8 +20,12 @@ const channel = (hex: string, start: number): number => parseInt(hex.slice(start
  * Accepts `#rgb`, `#rrggbb`, and `#rrggbbaa` (case-insensitive). Throws the shared
  * {@link InvalidPaintError} on any malformed input.
  */
-export function hexToFigmaRGB(hex: string): { color: { r: number; g: number; b: number }; opacity: number } {
-  if (!isValidHex(hex)) throw new InvalidPaintError(`invalid hex color: "${hex}"`);
+export function hexToFigmaRGB(hex: string): {
+  color: { r: number; g: number; b: number };
+  opacity: number;
+} {
+  if (!isValidHex(hex))
+    throw new InvalidPaintError(`invalid hex color: "${hex}"`);
   const h = normalizeHex(hex);
   return {
     color: { r: channel(h, 1), g: channel(h, 3), b: channel(h, 5) },
@@ -29,7 +34,10 @@ export function hexToFigmaRGB(hex: string): { color: { r: number; g: number; b: 
 }
 
 /** One 0..1 channel → a 2-digit lowercase hex byte. */
-const hexByte = (c: number): string => Math.round(c * 255).toString(16).padStart(2, '0');
+const hexByte = (c: number): string =>
+  Math.round(c * 255)
+    .toString(16)
+    .padStart(2, '0');
 
 /**
  * Inverse of {@link hexToFigmaRGB}: Figma's r/g/b (0..1) + a separate `opacity`
@@ -37,7 +45,10 @@ const hexByte = (c: number): string => Math.round(c * 255).toString(16).padStart
  * alpha pair (`#rrggbbaa`) only when `opacity < 1`. Lowercase, always 2 digits per
  * channel.
  */
-export function figmaRGBToHex(color: { r: number; g: number; b: number }, opacity = 1): string {
+export function figmaRGBToHex(
+  color: { r: number; g: number; b: number },
+  opacity = 1,
+): string {
   const rgb = `#${hexByte(color.r)}${hexByte(color.g)}${hexByte(color.b)}`;
   return opacity < 1 ? `${rgb}${hexByte(opacity)}` : rgb;
 }

@@ -11,7 +11,8 @@ function source(items: number[], fail?: Error) {
       let index = 0;
       return {
         async next() {
-          if (index < items.length) return { done: false, value: items[index++]! };
+          if (index < items.length)
+            return { done: false, value: items[index++]! };
           if (fail) throw fail;
           return { done: true, value: undefined };
         },
@@ -77,7 +78,9 @@ describe('inspectStream', () => {
 
   it('closes the source when the reader leaves early', async () => {
     const { iterable, state } = source([1, 2, 3]);
-    const iterator = inspectStream(iterable, () => true)[Symbol.asyncIterator]();
+    const iterator = inspectStream(iterable, () => true)[
+      Symbol.asyncIterator
+    ]();
     await iterator.next();
     await iterator.return?.();
     await iterator.return?.();

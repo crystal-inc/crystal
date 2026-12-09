@@ -183,16 +183,20 @@ pub(crate) async fn plugin_sandbox_execute(
         granted_permissions,
         limits: input.limits,
     };
-    let mut handle = launcher.launch(request).map_err(|error| SandboxCommandError {
-        kind: error.kind().into(),
-        message: error.message().to_owned(),
-    })?;
-    handle.execute(&input.request).map_err(|error: ExecutionFailure| {
-        command_error(
-            SandboxLaunchErrorKind::IsolationFailed,
-            format!("authenticated guest execution failed: {error:?}"),
-        )
-    })
+    let mut handle = launcher
+        .launch(request)
+        .map_err(|error| SandboxCommandError {
+            kind: error.kind().into(),
+            message: error.message().to_owned(),
+        })?;
+    handle
+        .execute(&input.request)
+        .map_err(|error: ExecutionFailure| {
+            command_error(
+                SandboxLaunchErrorKind::IsolationFailed,
+                format!("authenticated guest execution failed: {error:?}"),
+            )
+        })
 }
 
 fn command_error(kind: SandboxLaunchErrorKind, message: impl Into<String>) -> SandboxCommandError {

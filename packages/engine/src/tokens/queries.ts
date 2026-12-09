@@ -20,7 +20,10 @@ import type {
 import { TokenDataValidationError } from './validation';
 import { allocateAvailableTokenIds } from './identity';
 import { SET_TOKENS, TOKEN_SET_ID } from './keys';
-import { decodeFlatPersistedTokenRecord, decodePersistedTokenRecord } from './persistedToken';
+import {
+  decodeFlatPersistedTokenRecord,
+  decodePersistedTokenRecord,
+} from './persistedToken';
 import { isTokenSetStatus } from './preparedEntities';
 import type * as Y from 'yjs';
 import type { TokenStoreInternals } from './tokenStoreInternals';
@@ -31,7 +34,8 @@ export function getTokenLocation(
   tokenId: TokenId,
 ): TokenLocationResult {
   const locations = internals.ownershipIndex.getLocations(tokenId);
-  if (locations.length === 0) return Object.freeze({ kind: 'Missing', tokenId });
+  if (locations.length === 0)
+    return Object.freeze({ kind: 'Missing', tokenId });
   if (locations.length === 1) {
     return Object.freeze({
       kind: 'Found',
@@ -48,12 +52,17 @@ export function getTokenLocation(
 
 export function getTokenLocationConflicts(
   internals: TokenStoreInternals,
-): readonly Extract<TokenLocationResult, { readonly kind: 'TokenLocationConflict' }>[] {
+): readonly Extract<
+  TokenLocationResult,
+  { readonly kind: 'TokenLocationConflict' }
+>[] {
   const conflicts: Extract<
     TokenLocationResult,
     { readonly kind: 'TokenLocationConflict' }
   >[] = [];
-  for (const tokenId of [...internals.ownershipIndex.tokenIds()].sort(compareCodeUnits)) {
+  for (const tokenId of [...internals.ownershipIndex.tokenIds()].sort(
+    compareCodeUnits,
+  )) {
     const result = getTokenLocation(internals, tokenId);
     if (result.kind === 'TokenLocationConflict') conflicts.push(result);
   }
@@ -66,7 +75,8 @@ export function getTokenAtPath(
   path: string,
 ): TokenPathResult {
   const tokenIds = internals.ownershipIndex.getPathOwners(setId, path);
-  if (tokenIds.length === 0) return Object.freeze({ kind: 'Missing', setId, path });
+  if (tokenIds.length === 0)
+    return Object.freeze({ kind: 'Missing', setId, path });
   if (tokenIds.length === 1) {
     const tokenId = tokenIds[0];
     if (tokenId) return Object.freeze({ kind: 'Found', setId, path, tokenId });
@@ -82,8 +92,13 @@ export function getTokenAtPath(
 export function getTokenNameConflicts(
   internals: TokenStoreInternals,
 ): readonly Extract<TokenPathResult, { readonly kind: 'TokenNameConflict' }>[] {
-  const conflicts: Extract<TokenPathResult, { readonly kind: 'TokenNameConflict' }>[] = [];
-  for (const setId of [...internals.ownershipIndex.getPathIndex().keys()].sort(compareCodeUnits)) {
+  const conflicts: Extract<
+    TokenPathResult,
+    { readonly kind: 'TokenNameConflict' }
+  >[] = [];
+  for (const setId of [...internals.ownershipIndex.getPathIndex().keys()].sort(
+    compareCodeUnits,
+  )) {
     const paths = internals.ownershipIndex.getPathIndex().get(setId);
     if (!paths) continue;
     for (const path of [...paths.keys()].sort(compareCodeUnits)) {
@@ -148,7 +163,9 @@ export function getTokenRecord(
     | Y.Map<Y.Map<unknown>>
     | undefined;
   const record = nested?.get(tokenId);
-  return record && nested ? { record, layout: 'nested', container: nested } : undefined;
+  return record && nested
+    ? { record, layout: 'nested', container: nested }
+    : undefined;
 }
 
 /** Decode a record found by `getTokenRecord` with its own layout's decoder. */
@@ -177,12 +194,16 @@ export function deleteFlatMembersOf(
   // the shadow has not observed records written earlier in it yet.
   const doomed: string[] = [];
   internals.yTokens.forEach((record, tokenId) => {
-    if (record.get(TOKEN_SET_ID) === setId && !keep?.has(tokenId)) doomed.push(tokenId);
+    if (record.get(TOKEN_SET_ID) === setId && !keep?.has(tokenId))
+      doomed.push(tokenId);
   });
   for (const tokenId of doomed) internals.yTokens.delete(tokenId);
 }
 
-export function getTokenSetStatus(internals: TokenStoreInternals, id: string): TokenSetStatus {
+export function getTokenSetStatus(
+  internals: TokenStoreInternals,
+  id: string,
+): TokenSetStatus {
   const themed = deriveActiveTokenThemeSetStatuses(
     internals.setStates.keys(),
     internals.getActiveTokenThemesShadow().entries(),
@@ -225,5 +246,7 @@ export function chooseTokenIdentity(
   tokenId: TokenId,
   policy: TokenIdentityPolicy,
 ): TokenId {
-  return policy === 'preserve' ? tokenId : allocateTokenIdentities(internals, 1)[0]!;
+  return policy === 'preserve'
+    ? tokenId
+    : allocateTokenIdentities(internals, 1)[0]!;
 }

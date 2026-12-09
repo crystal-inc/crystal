@@ -1,10 +1,16 @@
 import { describe, it, expect, vi } from 'vitest';
 import { buildStyledParagraphs } from '@/features/figma-import/convertTextRuns';
-import type { FigmaNodeChange, FigmaTextData } from '@/features/figma-import/parseFigFile';
+import type {
+  FigmaNodeChange,
+  FigmaTextData,
+} from '@/features/figma-import/parseFigFile';
 
 type RunMark = { type: string; attrs: { value: unknown; tokenRef: null } };
 
-function makeNode(textData: FigmaTextData, overrides: Partial<FigmaNodeChange> = {}): FigmaNodeChange {
+function makeNode(
+  textData: FigmaTextData,
+  overrides: Partial<FigmaNodeChange> = {},
+): FigmaNodeChange {
   return { type: 'TEXT', textData, ...overrides } as FigmaNodeChange;
 }
 
@@ -25,9 +31,13 @@ describe('buildStyledParagraphs — mixed per-run styles', () => {
     const [para] = buildStyledParagraphs(node);
     expect(para?.runs).toHaveLength(2);
     expect(para?.runs[0]?.text).toBe('Hello ');
-    expect(markValue(para!.runs[0]!.marks as RunMark[], 'fontWeight')).toBe(400);
+    expect(markValue(para!.runs[0]!.marks as RunMark[], 'fontWeight')).toBe(
+      400,
+    );
     expect(para?.runs[1]?.text).toBe('world');
-    expect(markValue(para!.runs[1]!.marks as RunMark[], 'fontWeight')).toBe(700);
+    expect(markValue(para!.runs[1]!.marks as RunMark[], 'fontWeight')).toBe(
+      700,
+    );
   });
 
   it('applies a mid-string fontSize override to exactly its run', () => {
@@ -53,14 +63,37 @@ describe('buildStyledParagraphs — mixed per-run styles', () => {
         // "red " → base, "blue" → styleID 5.
         characterStyleIDs: [0, 0, 0, 0, 5, 5, 5, 5],
         styleOverrideTable: [
-          { styleID: 5, fillPaints: [{ type: 'SOLID', color: { r: 0, g: 0, b: 1, a: 1 }, visible: true }] },
+          {
+            styleID: 5,
+            fillPaints: [
+              {
+                type: 'SOLID',
+                color: { r: 0, g: 0, b: 1, a: 1 },
+                visible: true,
+              },
+            ],
+          },
         ],
       },
-      { fillPaints: [{ type: 'SOLID', color: { r: 1, g: 0, b: 0, a: 1 }, visible: true }] },
+      {
+        fillPaints: [
+          { type: 'SOLID', color: { r: 1, g: 0, b: 0, a: 1 }, visible: true },
+        ],
+      },
     );
     const [para] = buildStyledParagraphs(node);
-    expect(markValue(para!.runs[0]!.marks as RunMark[], 'fills')).toBeUndefined();
-    expect(markValue(para!.runs[1]!.marks as RunMark[], 'fills')).toMatchObject([{ paint: { type: 'solid', color: { r: 0, g: 0, b: 1, a: 1 } }, opacity: 1, visible: true }]);
+    expect(
+      markValue(para!.runs[0]!.marks as RunMark[], 'fills'),
+    ).toBeUndefined();
+    expect(markValue(para!.runs[1]!.marks as RunMark[], 'fills')).toMatchObject(
+      [
+        {
+          paint: { type: 'solid', color: { r: 0, g: 0, b: 1, a: 1 } },
+          opacity: 1,
+          visible: true,
+        },
+      ],
+    );
   });
 
   it('applies a per-run letterSpacing / textDecoration override to just its run', () => {
@@ -68,14 +101,26 @@ describe('buildStyledParagraphs — mixed per-run styles', () => {
       characters: 'ab',
       characterStyleIDs: [0, 7],
       styleOverrideTable: [
-        { styleID: 7, letterSpacing: { value: 4, units: 'PIXELS' }, textDecoration: 'UNDERLINE' },
+        {
+          styleID: 7,
+          letterSpacing: { value: 4, units: 'PIXELS' },
+          textDecoration: 'UNDERLINE',
+        },
       ],
     });
     const [para] = buildStyledParagraphs(node);
-    expect(markValue(para!.runs[0]!.marks as RunMark[], 'letterSpacing')).toEqual({ unit: 'px', value: 0 });
-    expect(markValue(para!.runs[0]!.marks as RunMark[], 'textDecoration')).toBe('none');
-    expect(markValue(para!.runs[1]!.marks as RunMark[], 'letterSpacing')).toEqual({ unit: 'px', value: 4 });
-    expect(markValue(para!.runs[1]!.marks as RunMark[], 'textDecoration')).toBe('underline');
+    expect(
+      markValue(para!.runs[0]!.marks as RunMark[], 'letterSpacing'),
+    ).toEqual({ unit: 'px', value: 0 });
+    expect(markValue(para!.runs[0]!.marks as RunMark[], 'textDecoration')).toBe(
+      'none',
+    );
+    expect(
+      markValue(para!.runs[1]!.marks as RunMark[], 'letterSpacing'),
+    ).toEqual({ unit: 'px', value: 4 });
+    expect(markValue(para!.runs[1]!.marks as RunMark[], 'textDecoration')).toBe(
+      'underline',
+    );
   });
 
   it('groups runs WITHIN each paragraph while line breaks still split paragraphs', () => {
@@ -89,12 +134,20 @@ describe('buildStyledParagraphs — mixed per-run styles', () => {
     expect(paras).toHaveLength(2);
     // Paragraph 0: 'A'(400) + 'a'(700)
     expect(paras[0]?.runs.map((r) => r.text)).toEqual(['A', 'a']);
-    expect(markValue(paras[0]!.runs[0]!.marks as RunMark[], 'fontWeight')).toBe(400);
-    expect(markValue(paras[0]!.runs[1]!.marks as RunMark[], 'fontWeight')).toBe(700);
+    expect(markValue(paras[0]!.runs[0]!.marks as RunMark[], 'fontWeight')).toBe(
+      400,
+    );
+    expect(markValue(paras[0]!.runs[1]!.marks as RunMark[], 'fontWeight')).toBe(
+      700,
+    );
     // Paragraph 1: 'B'(700) + 'b'(400)
     expect(paras[1]?.runs.map((r) => r.text)).toEqual(['B', 'b']);
-    expect(markValue(paras[1]!.runs[0]!.marks as RunMark[], 'fontWeight')).toBe(700);
-    expect(markValue(paras[1]!.runs[1]!.marks as RunMark[], 'fontWeight')).toBe(400);
+    expect(markValue(paras[1]!.runs[0]!.marks as RunMark[], 'fontWeight')).toBe(
+      700,
+    );
+    expect(markValue(paras[1]!.runs[1]!.marks as RunMark[], 'fontWeight')).toBe(
+      400,
+    );
   });
 
   it('keeps a surrogate-pair emoji intact when both units share a styleID', () => {
@@ -120,7 +173,9 @@ describe('buildStyledParagraphs — fallback + never-silent', () => {
     expect(para?.runs).toHaveLength(1);
     expect(para?.runs[0]?.text).toBe('plain text');
     // Base marks carry the node's bold weight.
-    expect(markValue(para!.runs[0]!.marks as RunMark[], 'fontWeight')).toBe(700);
+    expect(markValue(para!.runs[0]!.marks as RunMark[], 'fontWeight')).toBe(
+      700,
+    );
   });
 
   it('falls back + warns when characterStyleIDs length mismatches characters', () => {
@@ -133,7 +188,10 @@ describe('buildStyledParagraphs — fallback + never-silent', () => {
     const [para] = buildStyledParagraphs(node, push);
     expect(para?.runs).toHaveLength(1);
     expect(para?.runs[0]?.text).toBe('abcd');
-    expect(push).toHaveBeenCalledWith('Mixed text', expect.stringContaining('length'));
+    expect(push).toHaveBeenCalledWith(
+      'Mixed text',
+      expect.stringContaining('length'),
+    );
   });
 
   it('warns once when a run carries font variations (variable-font axes) it cannot model', () => {
@@ -141,10 +199,15 @@ describe('buildStyledParagraphs — fallback + never-silent', () => {
     const node = makeNode({
       characters: 'ab',
       characterStyleIDs: [0, 1],
-      styleOverrideTable: [{ styleID: 1, fontVariations: [{ axis: 'wght', value: 650 }] }],
+      styleOverrideTable: [
+        { styleID: 1, fontVariations: [{ axis: 'wght', value: 650 }] },
+      ],
     });
     buildStyledParagraphs(node, push);
-    expect(push).toHaveBeenCalledWith('Mixed text', expect.stringContaining('font variations'));
+    expect(push).toHaveBeenCalledWith(
+      'Mixed text',
+      expect.stringContaining('font variations'),
+    );
   });
 
   it('warns when a run references a style id absent from the override table', () => {
@@ -155,7 +218,10 @@ describe('buildStyledParagraphs — fallback + never-silent', () => {
       styleOverrideTable: [{ styleID: 1, fontName: BOLD }],
     });
     buildStyledParagraphs(node, push);
-    expect(push).toHaveBeenCalledWith('Mixed text', expect.stringContaining('style id 7'));
+    expect(push).toHaveBeenCalledWith(
+      'Mixed text',
+      expect.stringContaining('style id 7'),
+    );
   });
 
   it('reports a substituted font once per family across runs', () => {
@@ -164,9 +230,24 @@ describe('buildStyledParagraphs — fallback + never-silent', () => {
       {
         characters: 'ab',
         characterStyleIDs: [1, 1],
-        styleOverrideTable: [{ styleID: 1, fontName: { family: 'Papyrus', style: 'Regular', postscript: 'Papyrus' } }],
+        styleOverrideTable: [
+          {
+            styleID: 1,
+            fontName: {
+              family: 'Papyrus',
+              style: 'Regular',
+              postscript: 'Papyrus',
+            },
+          },
+        ],
       },
-      { fontName: { family: 'Papyrus', style: 'Regular', postscript: 'Papyrus' } },
+      {
+        fontName: {
+          family: 'Papyrus',
+          style: 'Regular',
+          postscript: 'Papyrus',
+        },
+      },
     );
     buildStyledParagraphs(node, push);
     const fontWarnings = push.mock.calls.filter((c) => c[0] === 'Font');

@@ -19,9 +19,13 @@ export type PluginLifecycleResult =
       };
     };
 
-const states = (...values: PluginLifecycleState[]): ReadonlySet<PluginLifecycleState> => new Set(values);
+const states = (
+  ...values: PluginLifecycleState[]
+): ReadonlySet<PluginLifecycleState> => new Set(values);
 
-const transitions: Readonly<Record<PluginLifecycleState, ReadonlySet<PluginLifecycleState>>> = Object.freeze({
+const transitions: Readonly<
+  Record<PluginLifecycleState, ReadonlySet<PluginLifecycleState>>
+> = Object.freeze({
   uninstalled: states('validating'),
   validating: states('installed', 'failed'),
   installed: states('starting', 'validating', 'uninstalled'),
@@ -43,7 +47,11 @@ export class PluginLifecycle {
     if (!transitions[this.#state].has(next)) {
       return {
         ok: false,
-        error: Object.freeze({ kind: 'InvalidLifecycleTransition', from: this.#state, to: next }),
+        error: Object.freeze({
+          kind: 'InvalidLifecycleTransition',
+          from: this.#state,
+          to: next,
+        }),
       };
     }
     this.#state = next;

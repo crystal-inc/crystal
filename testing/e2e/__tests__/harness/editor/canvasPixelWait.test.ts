@@ -3,9 +3,7 @@ import test from 'node:test';
 
 import { _setGlobal } from '@wdio/globals';
 
-import {
-  MACOS_EMBEDDED_PROFILE,
-} from '../../../harness/core/runtime/automationProfile.ts';
+import { MACOS_EMBEDDED_PROFILE } from '../../../harness/core/runtime/automationProfile.ts';
 import { MACOS_TARGET } from '../../../harness/core/runtime/target.ts';
 import { createEditorCanvas } from '../../../harness/editor/canvas.ts';
 import type { CanvasPixel } from '../../../harness/editor/visual/canvasPixels.ts';
@@ -131,7 +129,10 @@ test('a genuinely wrong colour reads as a wrong colour, not as a bare timeout', 
       // …what it was waiting for…
       assert.match(error.message, /rgba\(255, 51, 255, 255\)/);
       // …and what it kept seeing instead.
-      assert.match(error.message, /last observed: \{"r":0,"g":200,"b":0,"a":255\}/);
+      assert.match(
+        error.message,
+        /last observed: \{"r":0,"g":200,"b":0,"a":255\}/,
+      );
       return true;
     },
   );
@@ -140,12 +141,15 @@ test('a genuinely wrong colour reads as a wrong colour, not as a bare timeout', 
 test('the default tolerance admits rounding and refuses a different colour', async () => {
   // Six per channel is the default; five is inside it, seven is not.
   installRenderer([{ r: 250, g: 56, b: 250, a: 255 }]);
-  assert.deepEqual(await nativeCanvas().waitForNodePixel('Rectangle', SETTLED), {
-    r: 250,
-    g: 56,
-    b: 250,
-    a: 255,
-  });
+  assert.deepEqual(
+    await nativeCanvas().waitForNodePixel('Rectangle', SETTLED),
+    {
+      r: 250,
+      g: 56,
+      b: 250,
+      a: 255,
+    },
+  );
 
   installRenderer([{ r: 248, g: 58, b: 248, a: 255 }]);
   await assert.rejects(

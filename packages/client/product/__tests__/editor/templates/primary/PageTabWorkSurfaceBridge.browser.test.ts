@@ -66,13 +66,9 @@ function mountTitlebar({ scrollable = false } = {}) {
   const bounds = candidate.getBoundingClientRect.bind(candidate);
   const measureCandidate = vi.spyOn(candidate, 'getBoundingClientRect');
   disconnects.push(
-    connectPageTabWorkSurfaceGeometry(
-      candidate,
-      frame,
-      (next) => {
-        geometry = next;
-      },
-    ),
+    connectPageTabWorkSurfaceGeometry(candidate, frame, (next) => {
+      geometry = next;
+    }),
   );
   return {
     workspace,
@@ -81,9 +77,7 @@ function mountTitlebar({ scrollable = false } = {}) {
     measureCandidate,
     geometry: () => geometry,
     bounds: () => ({
-      left:
-        bounds().left -
-        frame.getBoundingClientRect().left,
+      left: bounds().left - frame.getBoundingClientRect().left,
       width: bounds().width,
       frameWidth: frame.getBoundingClientRect().width,
     }),

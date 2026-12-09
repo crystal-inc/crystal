@@ -179,9 +179,9 @@ describe('Marquee selection identity and ancestor acceptance', () => {
 
     add(graph, 'outside', 500, 500);
     driver.refresh();
-    expect(driver.drag({ x: 505, y: 505, width: 10, height: 10 }, targets)).toEqual(
-      createSceneSelection([...targets, nodeSceneTarget('outside')]),
-    );
+    expect(
+      driver.drag({ x: 505, y: 505, width: 10, height: 10 }, targets),
+    ).toEqual(createSceneSelection([...targets, nodeSceneTarget('outside')]));
   });
 
   it('retains prior deep selection without opening that scope for Shift marquee', () => {
@@ -195,9 +195,7 @@ describe('Marquee selection identity and ancestor acceptance', () => {
       driver.drag({ x: 405, y: 5, width: 10, height: 10 }, [
         nodeSceneTarget('a'),
       ]),
-    ).toEqual(
-      createSceneSelection([nodeSceneTarget('a')]),
-    );
+    ).toEqual(createSceneSelection([nodeSceneTarget('a')]));
   });
 
   it('hits an overflowing child ordinarily and preserves its parent when Shift starts with that parent', () => {
@@ -207,7 +205,9 @@ describe('Marquee selection identity and ancestor acceptance', () => {
     const driver = setup(graph);
     const bounds = { x: 205, y: 5, width: 10, height: 10 };
     expect(driver.spatialIndex.search(bounds)).not.toContain('parent');
-    expect(driver.drag(bounds)).toEqual(createSceneSelection([nodeSceneTarget('child')]));
+    expect(driver.drag(bounds)).toEqual(
+      createSceneSelection([nodeSceneTarget('child')]),
+    );
     expect(driver.drag(bounds, [nodeSceneTarget('parent')])).toEqual(
       createSceneSelection([nodeSceneTarget('parent')]),
     );
@@ -257,7 +257,9 @@ describe('Marquee selection identity and ancestor acceptance', () => {
     add(graph, 'b', 200, 0);
     const driver = setup(graph);
     const reversed = [nodeSceneTarget('b'), nodeSceneTarget('a')];
-    expect([...driver.drag(empty, reversed).targets.values()]).toEqual(reversed);
+    expect([...driver.drag(empty, reversed).targets.values()]).toEqual(
+      reversed,
+    );
     expect(driver.state()).toBeNull();
 
     const forward = [nodeSceneTarget('a'), nodeSceneTarget('b')];

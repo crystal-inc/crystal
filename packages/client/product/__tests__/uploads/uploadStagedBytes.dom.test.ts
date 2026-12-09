@@ -10,7 +10,9 @@ import {
 // table pairs that main with this compiled browser module, including XHR.
 vi.mock('tus-js-client', async () => {
   const { createRequire } = await import('node:module');
-  return createRequire(import.meta.url)('tus-js-client/lib.es5/browser/index.js');
+  return createRequire(import.meta.url)(
+    'tus-js-client/lib.es5/browser/index.js',
+  );
 });
 
 const sockets: Array<ReturnType<typeof createServer>> = [];

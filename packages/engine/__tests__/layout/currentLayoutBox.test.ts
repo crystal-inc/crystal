@@ -48,7 +48,11 @@ describe('current layout box', () => {
     frame.components.children!.flexLayout!.strokesIncludedInLayout = false;
     frame.components.strokes = {
       strokes: [
-        { ...createDefaultStroke(), position: 'inside', weight: uniformValue(12) },
+        {
+          ...createDefaultStroke(),
+          position: 'inside',
+          weight: uniformValue(12),
+        },
       ],
     };
     expect(resolveCurrentLayoutBox(frame)).toMatchObject({

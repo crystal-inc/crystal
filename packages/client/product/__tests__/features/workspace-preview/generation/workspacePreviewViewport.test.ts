@@ -15,7 +15,6 @@ const centreOf = (
 });
 
 describe('workspacePreviewViewport', () => {
-
   it('centres the page content in the tile', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode(
@@ -41,7 +40,9 @@ describe('workspacePreviewViewport', () => {
       }),
     );
 
-    expect(workspacePreviewViewport(graph, framing).scale).toBe(framing.maxScale);
+    expect(workspacePreviewViewport(graph, framing).scale).toBe(
+      framing.maxScale,
+    );
   });
 
   it('shrinks without a floor so an oversized page still fits', () => {

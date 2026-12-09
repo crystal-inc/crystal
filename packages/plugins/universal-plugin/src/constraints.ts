@@ -16,4 +16,7 @@ export interface Constraints {
 }
 
 /** The neutral default when a node carries no explicit constraints. */
-export const DEFAULT_CONSTRAINTS: Constraints = { horizontal: 'min', vertical: 'min' };
+export const DEFAULT_CONSTRAINTS: Constraints = {
+  horizontal: 'min',
+  vertical: 'min',
+};

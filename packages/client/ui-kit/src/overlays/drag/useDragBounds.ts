@@ -24,7 +24,12 @@ export function useDragBounds({
   ratio = MAX_OFFSCREEN_RATIO,
   active,
 }: UseDragBoundsOptions): void {
-  const drag = useRef<{ px: number; py: number; startLeft: number; startTop: number } | null>(null);
+  const drag = useRef<{
+    px: number;
+    py: number;
+    startLeft: number;
+    startTop: number;
+  } | null>(null);
 
   useEffect(() => {
     const el = targetRef.current;
@@ -63,13 +68,21 @@ export function useDragBounds({
       if (!target.closest(handleSelector)) return;
       if (target.closest('button, input, select, textarea, a')) return;
       e.preventDefault();
-      drag.current = { px: e.clientX, py: e.clientY, startLeft: currentLeft(), startTop: currentTop() };
+      drag.current = {
+        px: e.clientX,
+        py: e.clientY,
+        startLeft: currentLeft(),
+        startTop: currentTop(),
+      };
       el.setPointerCapture(e.pointerId);
     };
 
     const onPointerMove = (e: PointerEvent) => {
       if (!drag.current) return;
-      apply(drag.current.startLeft + (e.clientX - drag.current.px), drag.current.startTop + (e.clientY - drag.current.py));
+      apply(
+        drag.current.startLeft + (e.clientX - drag.current.px),
+        drag.current.startTop + (e.clientY - drag.current.py),
+      );
     };
 
     const onPointerUp = () => {
@@ -89,7 +102,9 @@ export function useDragBounds({
     // viewport. Guarded for environments without ResizeObserver (jsdom, which
     // has no layout anyway).
     const resizeObserver =
-      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(reclamp) : null;
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(reclamp)
+        : null;
     resizeObserver?.observe(el);
 
     return () => {

@@ -16,8 +16,10 @@ function normalize(raw: string): ParseResult<string> {
   return { ok: false, error: `Invalid hex: ${raw}` };
 }
 
-interface HexInputProps
-  extends Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'type'> {
+interface HexInputProps extends Omit<
+  InputHTMLAttributes<HTMLInputElement>,
+  'value' | 'onChange' | 'type'
+> {
   value: string;
   onChange: (value: string) => void;
   className?: string;

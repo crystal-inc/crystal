@@ -40,7 +40,8 @@ export class InstanceTreeHierarchy {
       const sharedParent = this.shared?.get(parent);
       sharedParent?.children.push(layer);
       const segment = layer.sourceNode.components.componentLayer!.id;
-      const parentPrefix = sharedParent?.first.occurrenceKey ?? layer.occurrenceParentKey;
+      const parentPrefix =
+        sharedParent?.first.occurrenceKey ?? layer.occurrenceParentKey;
       const edge = this.edgeKey(parentPrefix, segment);
       const first = this.byEdge.get(edge);
       if (first) {
@@ -132,7 +133,9 @@ export class InstanceTreeHierarchy {
   }
 
   /** Direct children addressed by this logical target, across all its occurrences. */
-  logicalChildrenOf(layer: ResolvedSceneTarget): readonly ResolvedInstanceLayerTarget[] {
+  logicalChildrenOf(
+    layer: ResolvedSceneTarget,
+  ): readonly ResolvedInstanceLayerTarget[] {
     return this.shared?.get(layer)?.children ?? this.childrenOf(layer);
   }
 }

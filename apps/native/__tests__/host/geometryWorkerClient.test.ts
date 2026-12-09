@@ -219,7 +219,12 @@ it('holds the worker for a lease, prewarms its fonts and retires when the last l
 it('releases an unleased worker after its idle period', async () => {
   vi.useFakeTimers();
   const { measure, ports } = client(undefined, 1_000);
-  const pending = measure(request, provider, load, new AbortController().signal);
+  const pending = measure(
+    request,
+    provider,
+    load,
+    new AbortController().signal,
+  );
   ports[0]!.reply({ type: 'ready' });
   ports[0]!.reply({ type: 'result', id: 1, result, cursor: null });
   await pending;
@@ -247,7 +252,12 @@ it('gives up on a worker that never reports ready and starts a fresh one next ti
 
 it('reports a fatal worker error as the worker failing, so the caller can measure itself', async () => {
   const { measure, ports } = client();
-  const pending = measure(request, provider, load, new AbortController().signal);
+  const pending = measure(
+    request,
+    provider,
+    load,
+    new AbortController().signal,
+  );
   ports[0]!.reply({ type: 'ready' });
   await Promise.resolve();
   ports[0]!.reply({

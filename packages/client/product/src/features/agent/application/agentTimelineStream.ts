@@ -3,7 +3,10 @@ import type {
   AgentSessionStreamItem,
 } from '@repo/api-contracts';
 import { devTrace, getDevTraceStore } from '@repo/shared';
-import { AGENT_RECONNECT_DELAYS_MS, LOST_AGENT_RECONNECT_DELAY_MS } from '@/features/ai-agent/agentReconnectDelays';
+import {
+  AGENT_RECONNECT_DELAYS_MS,
+  LOST_AGENT_RECONNECT_DELAY_MS,
+} from '@/features/ai-agent/agentReconnectDelays';
 import { orpcErrorCode } from '@/shared/api/orpcError';
 import { consumeStream } from './eventStreamIteration';
 import { normalizeAgentTimelineEvent } from '../compatibility/index';
@@ -201,7 +204,11 @@ export function createAgentTimelineStream(input: {
   const track = (event: AgentTimelineEvent) => {
     const p = event.payload;
     const owner = `${event.turnId}:`;
-    if (p.kind === 'turn.started' || p.kind === 'turn.queued' || p.kind === 'turn.resumed')
+    if (
+      p.kind === 'turn.started' ||
+      p.kind === 'turn.queued' ||
+      p.kind === 'turn.resumed'
+    )
       current.set(owner + 'run', event);
     if (p.kind === 'agent.spawned')
       current.set(`${p.childTurnId}:spawn`, event);
@@ -438,7 +445,8 @@ export function createAgentTimelineStream(input: {
         ).values(),
       ].sort((a, b) => a.seq - b.seq))
         deliver(listener, { kind: 'event', event, delivery: 'history' });
-      if (snapshot.connection === 'closed') deliver(listener, { kind: 'closed' });
+      if (snapshot.connection === 'closed')
+        deliver(listener, { kind: 'closed' });
       else if (caughtUp) deliver(listener, { kind: 'ready' });
       return () => {
         observers.delete(listener);

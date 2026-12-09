@@ -22,7 +22,9 @@ const rect: fc.Arbitrary<Rect> = fc.record({
 function pageOf(rects: readonly Rect[]) {
   const graph = createStandaloneSceneGraph();
   const ids = rects.map((transform) => {
-    const node = createNode('rect', { transform: { ...transform, rotation: 0 } });
+    const node = createNode('rect', {
+      transform: { ...transform, rotation: 0 },
+    });
     graph.addNode(node);
     return node.id;
   });
@@ -43,7 +45,9 @@ it.prop([fc.array(rect, { minLength: 1, maxLength: 40 })])(
   (rects) => {
     const { graph } = pageOf(rects);
     const primary = getPrimaryContent(graph)!;
-    expect(contains(getVisibleContentBounds(graph)!, primary.bounds)).toBe(true);
+    expect(contains(getVisibleContentBounds(graph)!, primary.bounds)).toBe(
+      true,
+    );
   },
 );
 
@@ -51,7 +55,10 @@ it.prop([
   fc
     .array(rect, { minLength: 1, maxLength: 40 })
     .chain((rects) =>
-      fc.tuple(fc.constant(rects), fc.shuffledSubarray(rects, { minLength: rects.length })),
+      fc.tuple(
+        fc.constant(rects),
+        fc.shuffledSubarray(rects, { minLength: rects.length }),
+      ),
     ),
 ])('the result does not depend on insertion order', ([rects, shuffled]) => {
   const first = pageOf(rects);
@@ -59,7 +66,11 @@ it.prop([
   const a = getPrimaryContent(first.graph)!;
   const b = getPrimaryContent(second.graph)!;
   expect(b.bounds).toEqual(a.bounds);
-  const rectsOf = (ids: readonly string[], page: typeof first, source: readonly Rect[]) =>
+  const rectsOf = (
+    ids: readonly string[],
+    page: typeof first,
+    source: readonly Rect[],
+  ) =>
     ids
       .map((id) => source[page.ids.indexOf(id)]!)
       .map((r) => `${r.x},${r.y},${r.width},${r.height}`)

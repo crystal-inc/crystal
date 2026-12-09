@@ -44,12 +44,4 @@ export interface WorldTransform extends Point {
   scaleY: number;
 }
 
-export type HandlePosition =
-  | 'nw'
-  | 'n'
-  | 'ne'
-  | 'e'
-  | 'se'
-  | 's'
-  | 'sw'
-  | 'w';
+export type HandlePosition = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';

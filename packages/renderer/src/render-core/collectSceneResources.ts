@@ -98,7 +98,10 @@ export const NATIVE_SCENE_RESOURCE_COMPONENT_POLICY_V1 = Object.freeze({
   valueSources: 'token',
   themeOverrides: 'theme',
 } satisfies Readonly<
-  Record<keyof NativeSceneNodeComponentsSnapshot, SceneResourceTraversalPolicyV1>
+  Record<
+    keyof NativeSceneNodeComponentsSnapshot,
+    SceneResourceTraversalPolicyV1
+  >
 >);
 
 interface FontReferenceGroupV1 extends SceneFontKeyV1 {
@@ -124,20 +127,13 @@ type DiagnosticIdentityIndexV1 = Map<
   SceneResourceCollectionDiagnosticV1['resourceKind'],
   Map<string, Map<SceneResourceReferenceV1['kind'], Set<string>>>
 >;
-type TokenThemeOverrideIndexV1 = Map<
-  string,
-  Map<string, Set<string>>
->;
+type TokenThemeOverrideIndexV1 = Map<string, Map<string, Set<string>>>;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function getOrCreate<K, V>(
-  map: Map<K, V>,
-  key: K,
-  create: () => V,
-): V {
+function getOrCreate<K, V>(map: Map<K, V>, key: K, create: () => V): V {
   const existing = map.get(key);
   if (existing !== undefined) return existing;
   const created = create();
@@ -168,9 +164,7 @@ function scanTextFonts(
   if (value.type === 'text') {
     let family = DEFAULT_FONT_FAMILY;
     let weight = DEFAULT_FONT_WEIGHT;
-    let style: SceneFontKeyV1['style'] = DEFAULT_ITALIC
-      ? 'italic'
-      : 'normal';
+    let style: SceneFontKeyV1['style'] = DEFAULT_ITALIC ? 'italic' : 'normal';
     if (Array.isArray(value.marks)) {
       for (const mark of value.marks) {
         if (!isRecord(mark) || !isRecord(mark.attrs)) continue;
@@ -186,10 +180,7 @@ function scanTextFonts(
           typeof markValue === 'number'
         ) {
           weight = markValue;
-        } else if (
-          mark.type === 'fontStyle' &&
-          typeof markValue === 'string'
-        ) {
+        } else if (mark.type === 'fontStyle' && typeof markValue === 'string') {
           style = markValue === 'italic' ? 'italic' : 'normal';
         }
       }
@@ -202,18 +193,36 @@ function scanTextFonts(
   }
 }
 
-function scanTextImages(value: unknown, nodeId: string, references: ImageReferenceIndexV1): void {
+function scanTextImages(
+  value: unknown,
+  nodeId: string,
+  references: ImageReferenceIndexV1,
+): void {
   if (!isRecord(value)) return;
   if (Array.isArray(value.marks)) {
     for (const mark of value.marks) {
-      if (!isRecord(mark) || mark.type !== 'fills' || !isRecord(mark.attrs) || !Array.isArray(mark.attrs.value)) continue;
+      if (
+        !isRecord(mark) ||
+        mark.type !== 'fills' ||
+        !isRecord(mark.attrs) ||
+        !Array.isArray(mark.attrs.value)
+      )
+        continue;
       for (const fill of mark.attrs.value) {
-        if (!isRecord(fill) || !isRecord(fill.paint) || fill.paint.type !== 'image' || typeof fill.paint.imageHash !== 'string') continue;
+        if (
+          !isRecord(fill) ||
+          !isRecord(fill.paint) ||
+          fill.paint.type !== 'image' ||
+          typeof fill.paint.imageHash !== 'string'
+        )
+          continue;
         addResourceReference(references, fill.paint.imageHash, nodeId);
       }
     }
   }
-  if (Array.isArray(value.content)) for (const child of value.content) scanTextImages(child, nodeId, references);
+  if (Array.isArray(value.content))
+    for (const child of value.content)
+      scanTextImages(child, nodeId, references);
 }
 
 function scanTextTokenReferences(
@@ -269,7 +278,9 @@ function scanNodeTokenSources(
   references: TokenReferenceV1[],
   identities: TokenReferenceIdentityIndexV1,
 ): void {
-  for (const entry of Object.values(node.components.valueSources?.sources ?? {})) {
+  for (const entry of Object.values(
+    node.components.valueSources?.sources ?? {},
+  )) {
     const sources = [entry.source, entry.modifier?.value];
     if (entry.modifier?.type === 'mix') sources.push(entry.modifier.color);
     for (const source of sources) {
@@ -350,9 +361,7 @@ function fontReferenceGroups(
 
 type NativeFontResourceV1 = NativeSceneResourceBundleV2['fonts'][number];
 type NativeImageResourceV1 = NativeSceneResourceBundleV2['images'][number];
-type SelectedFontResourceV1 =
-  | NativeFontResourceV1
-  | FrozenSceneFontResourceV1;
+type SelectedFontResourceV1 = NativeFontResourceV1 | FrozenSceneFontResourceV1;
 type SelectedImageResourceV1 =
   | NativeImageResourceV1
   | FrozenSceneImageResourceV1;
@@ -413,8 +422,7 @@ function collectSceneResourcesWithOwnership(
   const imageReferences: ImageReferenceIndexV1 = new Map();
   const programReferences: ProgramReferenceIndexV1 = new Map();
   const tokenReferences: TokenReferenceV1[] = [];
-  const tokenReferenceIdentities: TokenReferenceIdentityIndexV1 =
-    new Map();
+  const tokenReferenceIdentities: TokenReferenceIdentityIndexV1 = new Map();
   const modeOverrideReferences: TokenThemeOverrideIndexV1 = new Map();
   for (const node of selectedNodes) {
     if (node.components.text) {
@@ -442,11 +450,7 @@ function collectSceneResourcesWithOwnership(
     for (const programId of referencedProgramIds([node])) {
       addResourceReference(programReferences, programId, node.id);
     }
-    scanNodeTokenSources(
-      node,
-      tokenReferences,
-      tokenReferenceIdentities,
-    );
+    scanNodeTokenSources(node, tokenReferences, tokenReferenceIdentities);
     for (const [themeGroupId, themeId] of Object.entries(
       node.components.themeOverrides?.overrides ?? {},
     )) {
@@ -459,7 +463,8 @@ function collectSceneResourcesWithOwnership(
     }
   }
   const source: SceneResourceLookupV1 =
-    binarySource ?? (ownership === 'owned'
+    binarySource ??
+    (ownership === 'owned'
       ? createOwnedSceneResourceLookup(bundle)
       : createFrozenSceneResourceSource(bundle));
   const fontResolutions = fontReferenceGroups(fontReferences).map((group) => ({
@@ -480,14 +485,27 @@ function collectSceneResourcesWithOwnership(
     ? [...listedFonts].sort((a, b) => compareCodeUnits(a.id, b.id))
     : listedFonts;
   for (const resource of inputFonts) {
-    if (fontReferences.get(resource.family)?.get(resource.weight)?.has(resource.style)) {
-      const key = JSON.stringify([resource.family, resource.weight, resource.style, resource.subsetTag ?? null]);
+    if (
+      fontReferences
+        .get(resource.family)
+        ?.get(resource.weight)
+        ?.has(resource.style)
+    ) {
+      const key = JSON.stringify([
+        resource.family,
+        resource.weight,
+        resource.style,
+        resource.subsetTag ?? null,
+      ]);
       const previous = physicalFonts.get(key);
-      if (!previous || compareCodeUnits(resource.id, previous.id) < 0) physicalFonts.set(key, resource);
+      if (!previous || compareCodeUnits(resource.id, previous.id) < 0)
+        physicalFonts.set(key, resource);
     }
-    if (resource.isFallback && !fontsById.has(resource.id)) fontsById.set(resource.id, resource);
+    if (resource.isFallback && !fontsById.has(resource.id))
+      fontsById.set(resource.id, resource);
   }
-  for (const resource of physicalFonts.values()) fontsById.set(resource.id, resource);
+  for (const resource of physicalFonts.values())
+    fontsById.set(resource.id, resource);
   const fonts = [...fontsById.values()];
   const imageResolutions = [...imageReferences.entries()]
     .sort(([left], [right]) => compareCodeUnits(left, right))
@@ -515,13 +533,10 @@ function collectSceneResourcesWithOwnership(
         group.style,
       ]);
       for (const nodeId of group.nodeIds) {
-        addDiagnostic(
-          diagnostics,
-          diagnosticIdentities,
-          'font',
-          resourceId,
-          { kind: 'node', id: nodeId },
-        );
+        addDiagnostic(diagnostics, diagnosticIdentities, 'font', resourceId, {
+          kind: 'node',
+          id: nodeId,
+        });
       }
     }
   }
@@ -559,9 +574,7 @@ function collectSceneResourcesWithOwnership(
   const tokenOwnerSetIdsByPath = new Map<string, Set<string>>();
   for (const set of bundle.tokenSets) {
     for (const path of Object.keys(set.tokens)) {
-      getOrCreate(tokenOwnerSetIdsByPath, path, () => new Set()).add(
-        set.id,
-      );
+      getOrCreate(tokenOwnerSetIdsByPath, path, () => new Set()).add(set.id);
     }
   }
   const tokenThemeIdsBySetId = new Map<string, Set<string>>();
@@ -628,13 +641,10 @@ function collectSceneResourcesWithOwnership(
           );
         }
         if (!modeExists || (collectionExists && !modeBelongsToCollection)) {
-          addDiagnostic(
-            diagnostics,
-            diagnosticIdentities,
-            'theme',
-            themeId,
-            { kind: 'node', id: nodeId },
-          );
+          addDiagnostic(diagnostics, diagnosticIdentities, 'theme', themeId, {
+            kind: 'node',
+            id: nodeId,
+          });
         }
       }
     }
@@ -694,14 +704,13 @@ function collectSceneResourcesWithOwnership(
       for (const { tokenSetId } of mode.tokenSetStatuses) {
         selectTokenSet(tokenSetId);
       }
-      for (const themeGroupId of
-        tokenThemeGroupIdsByThemeId.get(themeId) ?? []) {
+      for (const themeGroupId of tokenThemeGroupIdsByThemeId.get(themeId) ??
+        []) {
         selectTokenThemeGroup(themeGroupId);
       }
     }
     while (tokenThemeGroupIndex < pendingTokenThemeGroupIds.length) {
-      const themeGroupId =
-        pendingTokenThemeGroupIds[tokenThemeGroupIndex++]!;
+      const themeGroupId = pendingTokenThemeGroupIds[tokenThemeGroupIndex++]!;
       const collection = tokenThemeGroupById.get(themeGroupId);
       if (!collection) continue;
       for (const themeId of collection.themeIds) {
@@ -734,13 +743,10 @@ function collectSceneResourcesWithOwnership(
     for (const themeId of collection.themeIds) {
       if (!validTokenThemeIds.has(themeId)) {
         valid = false;
-        addDiagnostic(
-          diagnostics,
-          diagnosticIdentities,
-          'theme',
-          themeId,
-          { kind: 'theme-group', id: collection.id },
-        );
+        addDiagnostic(diagnostics, diagnosticIdentities, 'theme', themeId, {
+          kind: 'theme-group',
+          id: collection.id,
+        });
       }
     }
     if (valid) validTokenThemeGroupIds.add(collection.id);
@@ -749,9 +755,7 @@ function collectSceneResourcesWithOwnership(
   const tokenSets = bundle.tokenSets.filter(({ id }) =>
     selectedTokenSetIds.has(id),
   );
-  const themes = bundle.themes.filter(({ id }) =>
-    validTokenThemeIds.has(id),
-  );
+  const themes = bundle.themes.filter(({ id }) => validTokenThemeIds.has(id));
   const themeGroups = bundle.themeGroups.filter(({ id }) =>
     validTokenThemeGroupIds.has(id),
   );
@@ -773,13 +777,13 @@ function collectSceneResourcesWithOwnership(
       ? Object.freeze({
           schemaVersion: 2,
           fonts: Object.freeze(
-            [...(binarySource ? [] : fonts as NativeFontResourceV1[])].sort((left, right) =>
-              compareCodeUnits(left.id, right.id),
+            [...(binarySource ? [] : (fonts as NativeFontResourceV1[]))].sort(
+              (left, right) => compareCodeUnits(left.id, right.id),
             ),
           ),
           images: Object.freeze(
-            [...(binarySource ? [] : images as NativeImageResourceV1[])].sort((left, right) =>
-              compareCodeUnits(left.id, right.id),
+            [...(binarySource ? [] : (images as NativeImageResourceV1[]))].sort(
+              (left, right) => compareCodeUnits(left.id, right.id),
             ),
           ),
           tokenSets: Object.freeze(tokenSets),
@@ -788,7 +792,9 @@ function collectSceneResourcesWithOwnership(
           themes: Object.freeze(themes),
           themeGroups: Object.freeze(themeGroups),
           activeThemes: Object.freeze(activeThemes),
-          ...(programs.length === 0 ? {} : { programs: Object.freeze(programs) }),
+          ...(programs.length === 0
+            ? {}
+            : { programs: Object.freeze(programs) }),
         })
       : createNativeSceneResourceBundle({
           schemaVersion: 2,
@@ -801,9 +807,13 @@ function collectSceneResourcesWithOwnership(
               ? {}
               : { subsetTag: font.subsetTag }),
             ...(font.isFallback ? { isFallback: true } : {}),
-            bytes: font.bytes instanceof Uint8Array
-              ? createCanonicalByteArray(font.bytes, NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes)
-              : Array.from(font.bytes),
+            bytes:
+              font.bytes instanceof Uint8Array
+                ? createCanonicalByteArray(
+                    font.bytes,
+                    NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes,
+                  )
+                : Array.from(font.bytes),
             contentHash: font.contentHash,
           })),
           images: images.map((image) => ({
@@ -811,9 +821,13 @@ function collectSceneResourcesWithOwnership(
             mimeType: image.mimeType,
             width: imageWidth(image),
             height: imageHeight(image),
-            bytes: image.bytes instanceof Uint8Array
-              ? createCanonicalByteArray(image.bytes, NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes)
-              : Array.from(image.bytes),
+            bytes:
+              image.bytes instanceof Uint8Array
+                ? createCanonicalByteArray(
+                    image.bytes,
+                    NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes,
+                  )
+                : Array.from(image.bytes),
             contentHash: image.contentHash,
           })),
           tokenSets,
@@ -835,9 +849,7 @@ function collectSceneResourcesWithOwnership(
         family: font.family,
         weight: font.weight,
         style: font.style,
-        ...(font.subsetTag === undefined
-          ? {}
-          : { subsetTag: font.subsetTag }),
+        ...(font.subsetTag === undefined ? {} : { subsetTag: font.subsetTag }),
         ...(font.isFallback ? { isFallback: true } : {}),
       }),
     ),

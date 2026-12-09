@@ -4,7 +4,11 @@ import { createNode } from '../../src/nodes/factory';
 import { serializeNodeToSvg } from '../../src/svg-export/serialize';
 import type { Fill } from '@repo/paint';
 
-const redFill: Fill = { paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } }, opacity: 1, visible: true };
+const redFill: Fill = {
+  paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
+  opacity: 1,
+  visible: true,
+};
 
 describe('serializeNodeToSvg — radial primitive', () => {
   it('serializes a polygon to a <path d> derived from the radial contour', () => {

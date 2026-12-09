@@ -68,7 +68,6 @@ async function openSettings(
   await screen.findByRole('button', { name: 'Token sets' });
 }
 
-
 /**
  * The confirmation, once focus has moved into it — the point a person can
  * first answer it from the keyboard.
@@ -188,8 +187,12 @@ describe('Token Sets beside the canvas — deleting a Set', () => {
       target: screen.getByRole('button', { name: 'brand' }),
     });
     await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
-    const confirmation = await screen.findByRole('dialog', { name: 'Delete set' });
-    await user.click(within(confirmation).getByRole('button', { name: 'Delete' }));
+    const confirmation = await screen.findByRole('dialog', {
+      name: 'Delete set',
+    });
+    await user.click(
+      within(confirmation).getByRole('button', { name: 'Delete' }),
+    );
 
     await waitFor(() => expect(doc.tokenStore.getSet('brand')).toBeUndefined());
     expect(screen.getByRole('button', { name: 'Token sets' })).toBeTruthy();

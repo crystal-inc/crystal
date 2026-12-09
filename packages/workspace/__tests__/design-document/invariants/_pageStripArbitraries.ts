@@ -1,5 +1,8 @@
 import { fc } from '@fast-check/vitest';
-import type { PageStripGroup, PageStripPage } from '../../../src/design-document/pageStripOrder';
+import type {
+  PageStripGroup,
+  PageStripPage,
+} from '../../../src/design-document/pageStripOrder';
 
 const index = fc.stringMatching(/^[a-z]{1,4}$/);
 
@@ -11,7 +14,9 @@ export const groupArb = (id: string): fc.Arbitrary<PageStripGroup> =>
     index,
   });
 
-export const pagesArb = (groupIds: readonly string[]): fc.Arbitrary<PageStripPage[]> =>
+export const pagesArb = (
+  groupIds: readonly string[],
+): fc.Arbitrary<PageStripPage[]> =>
   fc.uniqueArray(
     fc.record({
       id: fc.string({ minLength: 1, maxLength: 6 }),

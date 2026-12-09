@@ -4,7 +4,11 @@ import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
 import { webkit, type Browser } from 'playwright';
-import { build, createServer as createViteServer, type ViteDevServer } from 'vite';
+import {
+  build,
+  createServer as createViteServer,
+  type ViteDevServer,
+} from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   createFontNormalizer,
@@ -23,7 +27,10 @@ import { createNodeFontWasmLoaders } from '@repo/web-capture/fonts/node';
 
 const APP = resolve(__dirname, '../..');
 const ENTRY = resolve(__dirname, '_fontWorkerPage.ts');
-const FONTS = resolve(APP, '../../packages/web-capture/__tests__/fixtures/fonts');
+const FONTS = resolve(
+  APP,
+  '../../packages/web-capture/__tests__/fixtures/fonts',
+);
 const BUDGET = 5_000_000;
 
 const CASES: { name: string; file: string; request: NormalizeFontRequest }[] = [
@@ -45,7 +52,8 @@ function listen(server: Server, host: string): Promise<string> {
   return new Promise((done) =>
     server.listen(0, host, () => {
       const address = server.address();
-      if (!address || typeof address === 'string') throw new Error('no address');
+      if (!address || typeof address === 'string')
+        throw new Error('no address');
       done(`http://${host}:${address.port}`);
     }),
   );
@@ -105,15 +113,24 @@ async function normalizeInWebKit(
   }
 }
 
-async function expectNodeBytes(actual: Wire, file: string, request: NormalizeFontRequest) {
-  const expected = await nodeNormalize(new Uint8Array(readFileSync(join(FONTS, file))), request);
+async function expectNodeBytes(
+  actual: Wire,
+  file: string,
+  request: NormalizeFontRequest,
+) {
+  const expected = await nodeNormalize(
+    new Uint8Array(readFileSync(join(FONTS, file))),
+    request,
+  );
   expect(actual).not.toHaveProperty('error');
   const font = 'font' in actual ? actual.font : null;
   expect(expected).not.toBeNull();
   expect(font).not.toBeNull();
   expect(font!.format).toBe(expected!.format);
   expect(font!.family).toBe(expected!.family);
-  expect(Buffer.from(font!.bytes, 'base64').equals(Buffer.from(expected!.bytes))).toBe(true);
+  expect(
+    Buffer.from(font!.bytes, 'base64').equals(Buffer.from(expected!.bytes)),
+  ).toBe(true);
 }
 
 let browser: Browser;
@@ -143,7 +160,9 @@ describe('the built app (an inlined Blob worker)', () => {
           .writeHead(200, {
             'access-control-allow-origin': '*',
             'content-type':
-              extname(path) === '.wasm' ? 'application/wasm' : 'text/javascript',
+              extname(path) === '.wasm'
+                ? 'application/wasm'
+                : 'text/javascript',
           })
           .end(body);
       } catch {
@@ -186,19 +205,22 @@ describe('the built app (an inlined Blob worker)', () => {
     const entry = await readFile(join(outDir, 'entry.js'), 'utf8');
     // The dev branch, which imports the worker module by URL, is not in the build.
     expect(entry).not.toContain('fontNormalizer.worker');
-    const scripts = (readdirSync(outDir, { recursive: true }) as string[]).filter(
-      (name) => name.endsWith('.js'),
-    );
+    const scripts = (
+      readdirSync(outDir, { recursive: true }) as string[]
+    ).filter((name) => name.endsWith('.js'));
     expect(scripts).toEqual(['entry.js']);
   });
 
-  it.each(CASES)('$name matches Node byte for byte', async ({ file, request }) => {
-    await expectNodeBytes(
-      await normalizeInWebKit(browser, pageOrigin, file, request),
-      file,
-      request,
-    );
-  });
+  it.each(CASES)(
+    '$name matches Node byte for byte',
+    async ({ file, request }) => {
+      await expectNodeBytes(
+        await normalizeInWebKit(browser, pageOrigin, file, request),
+        file,
+        request,
+      );
+    },
+  );
 });
 
 describe('the dev server (a Blob worker importing the served module)', () => {
@@ -243,11 +265,14 @@ describe('the dev server (a Blob worker importing the served module)', () => {
     await closeServer(page);
   });
 
-  it.each(CASES)('$name matches Node byte for byte', async ({ file, request }) => {
-    await expectNodeBytes(
-      await normalizeInWebKit(browser, pageOrigin, file, request),
-      file,
-      request,
-    );
-  });
+  it.each(CASES)(
+    '$name matches Node byte for byte',
+    async ({ file, request }) => {
+      await expectNodeBytes(
+        await normalizeInWebKit(browser, pageOrigin, file, request),
+        file,
+        request,
+      );
+    },
+  );
 });

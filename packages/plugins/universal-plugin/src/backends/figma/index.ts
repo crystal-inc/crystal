@@ -9,4 +9,5 @@ import { figmaAdapter } from './adapter';
  * external-ref pre-hydration, commit) lives in the shared engine; figma is now
  * exactly ONE adapter module (`./adapter`).
  */
-export const createFigmaBackend = (figma: PluginAPI): HostBackend => createBackend(figmaAdapter(figma));
+export const createFigmaBackend = (figma: PluginAPI): HostBackend =>
+  createBackend(figmaAdapter(figma));

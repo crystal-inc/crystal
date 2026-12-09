@@ -24,7 +24,9 @@ function outline(d: string, ...colors: string[]): TextOutlineRun {
   };
 }
 
-function textScene(strokes?: NonNullable<Parameters<typeof createNode>[1]>['strokes']) {
+function textScene(
+  strokes?: NonNullable<Parameters<typeof createNode>[1]>['strokes'],
+) {
   const graph = createStandaloneSceneGraph();
   const node = createNode('text', {
     transform: { x: 0, y: 0, width: 200, height: 60, rotation: 0 },

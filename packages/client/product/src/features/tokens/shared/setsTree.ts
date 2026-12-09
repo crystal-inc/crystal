@@ -37,7 +37,13 @@ export function buildSetsTree(
     const segments = set.name.split('/').filter((s) => s.length > 0);
     if (segments.length === 0) {
       // Defensive: treat empty-name set as root-level leaf with literal name.
-      out.push({ kind: 'leaf', setId: set.id, label: set.name, level: 0, parentPath: '' });
+      out.push({
+        kind: 'leaf',
+        setId: set.id,
+        label: set.name,
+        level: 0,
+        parentPath: '',
+      });
       continue;
     }
 

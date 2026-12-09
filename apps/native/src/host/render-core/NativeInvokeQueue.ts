@@ -210,7 +210,9 @@ export class NativeInvokeQueue {
   private readonly coalesceArgs: NativeInvokeArgCoalescer | undefined;
   private readonly groupFor: ((key: string) => string | null) | undefined;
 
-  private readonly mergeAdjacentKeys: ((queued: string, incoming: string) => string | null) | undefined;
+  private readonly mergeAdjacentKeys:
+    | ((queued: string, incoming: string) => string | null)
+    | undefined;
 
   declare private readonly diagnostics: NativeInvokeDiagnostics | undefined;
   declare private timingSequence: number;
@@ -255,12 +257,18 @@ export class NativeInvokeQueue {
       const group = this.groupFor?.(key) ?? null;
       for (let index = this.pending.length - 1; index >= 0; index--) {
         const queued = this.pending[index]!;
-        const mergedKey = queued.key === key ? key :
-          index === this.pending.length - 1 && queued.key !== null
-            ? this.mergeAdjacentKeys?.(queued.key, key)
-            : null;
+        const mergedKey =
+          queued.key === key
+            ? key
+            : index === this.pending.length - 1 && queued.key !== null
+              ? this.mergeAdjacentKeys?.(queued.key, key)
+              : null;
         if (mergedKey != null) {
-          const coalescedArgs = this.coalesceArgs?.(mergedKey, queued.args, args);
+          const coalescedArgs = this.coalesceArgs?.(
+            mergedKey,
+            queued.args,
+            args,
+          );
           queued.key = mergedKey;
           if (queued.causal !== undefined) {
             supersedeSurvivor(queued.causal);
@@ -373,9 +381,20 @@ export class NativeInvokeQueue {
     }
   }
 
-  private observeAdmission(command: string, replaced: boolean, hasCamera: boolean, replacedCamera: boolean): void {
+  private observeAdmission(
+    command: string,
+    replaced: boolean,
+    hasCamera: boolean,
+    replacedCamera: boolean,
+  ): void {
     try {
-      this.diagnostics?.onAdmission?.({ command, depth: this.pending.length + Number(this.running), replaced, hasCamera, replacedCamera });
+      this.diagnostics?.onAdmission?.({
+        command,
+        depth: this.pending.length + Number(this.running),
+        replaced,
+        hasCamera,
+        replacedCamera,
+      });
     } catch {
       // An observer cannot interrupt a queued command.
     }

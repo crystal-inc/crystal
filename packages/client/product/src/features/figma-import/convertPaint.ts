@@ -192,7 +192,32 @@ export function convertFills(
       if (src) {
         const fit = convertImageFit(p.imageScaleMode);
         const extras = convertImageCropTile(p, fit, push);
-        fills.push({ paint: { type: 'image', imageHash: src, scaleMode: fit === 'contain' ? 'fit' : fit === 'cover' ? 'fill' : fit, ...(extras.cropTransform ? { cropTransform: [...extras.cropTransform] as [number, number, number, number, number, number] } : {}), ...(extras.tileScale !== undefined ? { tileScale: extras.tileScale } : {}) }, opacity: p.opacity ?? 1, visible: p.visible !== false, blendMode: convertBlendMode(p.blendMode, push) });
+        fills.push({
+          paint: {
+            type: 'image',
+            imageHash: src,
+            scaleMode:
+              fit === 'contain' ? 'fit' : fit === 'cover' ? 'fill' : fit,
+            ...(extras.cropTransform
+              ? {
+                  cropTransform: [...extras.cropTransform] as [
+                    number,
+                    number,
+                    number,
+                    number,
+                    number,
+                    number,
+                  ],
+                }
+              : {}),
+            ...(extras.tileScale !== undefined
+              ? { tileScale: extras.tileScale }
+              : {}),
+          },
+          opacity: p.opacity ?? 1,
+          visible: p.visible !== false,
+          blendMode: convertBlendMode(p.blendMode, push),
+        });
       }
       continue;
     }

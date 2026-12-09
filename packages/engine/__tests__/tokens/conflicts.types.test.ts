@@ -93,12 +93,12 @@ expectTypeOf<Reason<Failure<TokenSetCreateResult>>>().toEqualTypeOf<
 expectTypeOf<Reason<Failure<TokenSetUpdateResult>>>().toEqualTypeOf<
   'TokenSetNameConflict' | 'InvalidName' | 'Missing'
 >();
-expectTypeOf<Reason<Failure<TokenThemeGroupRecordCreateResult>>>().toEqualTypeOf<
-  'ThemeGroupNameConflict' | 'InvalidName'
->();
-expectTypeOf<Reason<Failure<TokenThemeGroupRecordUpdateResult>>>().toEqualTypeOf<
-  'ThemeGroupNameConflict' | 'InvalidName' | 'Missing'
->();
+expectTypeOf<
+  Reason<Failure<TokenThemeGroupRecordCreateResult>>
+>().toEqualTypeOf<'ThemeGroupNameConflict' | 'InvalidName'>();
+expectTypeOf<
+  Reason<Failure<TokenThemeGroupRecordUpdateResult>>
+>().toEqualTypeOf<'ThemeGroupNameConflict' | 'InvalidName' | 'Missing'>();
 expectTypeOf<Reason<Failure<TokenThemeRecordCreateResult>>>().toEqualTypeOf<
   'ThemeNameConflict' | 'InvalidName'
 >();
@@ -113,7 +113,11 @@ expectTypeOf<Reason<Failure<TokenWriteResult>>>().toEqualTypeOf<
   | 'DestinationMissing'
 >();
 expectTypeOf<Reason<Failure<TokenRenameResult>>>().toEqualTypeOf<
-  'TokenNameConflict' | 'InvalidName' | 'Missing' | 'TokenLocationConflict' | 'StaleSource'
+  | 'TokenNameConflict'
+  | 'InvalidName'
+  | 'Missing'
+  | 'TokenLocationConflict'
+  | 'StaleSource'
 >();
 expectTypeOf<TokenRemoveResult['kind']>().toEqualTypeOf<
   'Found' | 'Missing' | 'TokenLocationConflict'
@@ -123,7 +127,11 @@ expectTypeOf<TokenConsumerApplyInvariantFailure['stage']>().toEqualTypeOf<
   'TokenWrite' | 'TokenRename' | 'NodeWrite'
 >();
 expectTypeOf<TokenDataValidationFailure['reason']>().toEqualTypeOf<
-  'EmptyIdentity' | 'MalformedUtf16' | 'IdentityMismatch' | 'InvalidRelation' | 'DuplicateReference'
+  | 'EmptyIdentity'
+  | 'MalformedUtf16'
+  | 'IdentityMismatch'
+  | 'InvalidRelation'
+  | 'DuplicateReference'
 >();
 expectTypeOf<TokenSetPreparationFailure['reason']>().toEqualTypeOf<
   'TokenPathMissing' | 'IdentityAlreadyLive' | 'PreparedImportTokenInvalid'

@@ -27,8 +27,10 @@ const TONE_STYLE: Record<FloatingTone, CSSProperties> = {
   },
 };
 
-interface FloatingContainerProps
-  extends Omit<ComponentPropsWithoutRef<'div'>, 'children'> {
+interface FloatingContainerProps extends Omit<
+  ComponentPropsWithoutRef<'div'>,
+  'children'
+> {
   children: ReactNode;
   elementRef?: Ref<HTMLElement>;
   tone?: FloatingTone;

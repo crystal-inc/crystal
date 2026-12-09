@@ -701,7 +701,8 @@ describe('SelectionHandler — guarded entry into a parent-covering child', () =
 
         clock.mockReturnValue(retryAt);
         await click(s, PRESS.label);
-        if (edits) expect(enterEditing).toHaveBeenCalledExactlyOnceWith('label');
+        if (edits)
+          expect(enterEditing).toHaveBeenCalledExactlyOnceWith('label');
         else expect(enterEditing).not.toHaveBeenCalled();
         expect(s.selectedIds).toEqual(new Set(['label']));
         expect(transformOf(s, 'loose')).toMatchObject({ x: 400, y: 0 });
@@ -1153,8 +1154,6 @@ describe('SelectionHandler — a guarded press that never completes as a click',
     await click(s, PRESS.full);
     expect(s.selectedIds).toEqual(new Set(['full']));
   });
-
-
 });
 
 describe('SelectionHandler — the deferred selection-box click obeys the guard', () => {
@@ -1177,7 +1176,6 @@ describe('SelectionHandler — the deferred selection-box click obeys the guard'
       fixture.graph.destroy();
     }
   });
-
 });
 
 describe('SelectionHandler — the guard reaches logical instance layers', () => {

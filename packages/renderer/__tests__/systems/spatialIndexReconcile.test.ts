@@ -109,11 +109,17 @@ describe('reconcileSpatialIndex', () => {
 
   it('removing a subtree journals and drops every removed descendant', () => {
     const g = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 } });
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 },
+    });
     g.addNode(frame);
-    const child = createNode('rect', { transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 } });
+    const child = createNode('rect', {
+      transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 },
+    });
     g.addNode(child, frame.id);
-    const grandchild = createNode('rect', { transform: { x: 5, y: 5, width: 20, height: 20, rotation: 0 } });
+    const grandchild = createNode('rect', {
+      transform: { x: 5, y: 5, width: 20, height: 20, rotation: 0 },
+    });
     g.addNode(grandchild, child.id);
 
     const index = new SpatialIndex();
@@ -137,9 +143,15 @@ describe('reconcileSpatialIndex', () => {
     const local = new Y.Doc();
     const remote = new Y.Doc();
     const g = new SceneGraph(local, local.getMap('nodes'), { kind: 'test' });
-    const peer = new SceneGraph(remote, remote.getMap('nodes'), { kind: 'peer' });
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 } });
-    const child = createNode('rect', { transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 } });
+    const peer = new SceneGraph(remote, remote.getMap('nodes'), {
+      kind: 'peer',
+    });
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 },
+    });
+    const child = createNode('rect', {
+      transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 },
+    });
     peer.addNode(frame);
     peer.addNode(child, frame.id);
     Y.applyUpdate(local, Y.encodeStateAsUpdate(remote));
@@ -158,27 +170,47 @@ describe('reconcileSpatialIndex', () => {
   });
 
   it('undoing an added subtree journals every node it takes away', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: crypto.randomUUID() });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: crypto.randomUUID(),
+    });
     try {
       const g = doc.getPages()[0]!.sceneGraph;
       const index = new SpatialIndex();
       reconcileSpatialIndex(g, index, new Set(['__all__']));
       g.getRecentNodeChanges();
       doc.undo.clear();
-      const frame = createNode('frame', { transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 } });
-      const child = createNode('rect', { transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 } });
+      const frame = createNode('frame', {
+        transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 },
+      });
+      const child = createNode('rect', {
+        transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 },
+      });
       await doc.atomic('Add', () => {
         g.addNode(frame);
         g.addNode(child, frame.id);
       });
       let changes = drainNodeChanges(g);
-      reconcileSpatialIndex(g, index, changes.nodes, undefined, undefined, changes.nodeTouches);
+      reconcileSpatialIndex(
+        g,
+        index,
+        changes.nodes,
+        undefined,
+        undefined,
+        changes.nodeTouches,
+      );
       expect(index.has(child.id)).toBe(true);
 
       await doc.undo.undoAsync();
       changes = drainNodeChanges(g);
       expect(changes.nodes).toEqual(new Set([frame.id, child.id]));
-      reconcileSpatialIndex(g, index, changes.nodes, undefined, undefined, changes.nodeTouches);
+      reconcileSpatialIndex(
+        g,
+        index,
+        changes.nodes,
+        undefined,
+        undefined,
+        changes.nodeTouches,
+      );
       expect(index.has(frame.id)).toBe(false);
       expect(index.has(child.id)).toBe(false);
     } finally {
@@ -188,10 +220,17 @@ describe('reconcileSpatialIndex', () => {
 
   it('cascades to descendants only for changes that can move them', () => {
     const g = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 } });
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 },
+    });
     g.addNode(frame);
     for (let i = 0; i < 20; i++)
-      g.addNode(createNode('rect', { transform: { x: i, y: i, width: 5, height: 5, rotation: 0 } }), frame.id);
+      g.addNode(
+        createNode('rect', {
+          transform: { x: i, y: i, width: 5, height: 5, rotation: 0 },
+        }),
+        frame.id,
+      );
     const index = new SpatialIndex();
     reconcileSpatialIndex(g, index, new Set(['__all__']));
     g.getRecentNodeChanges();
@@ -199,21 +238,39 @@ describe('reconcileSpatialIndex', () => {
 
     g.updateComponent(frame.id, 'appearance', { opacity: 0.5 });
     let changes = drainNodeChanges(g);
-    reconcileSpatialIndex(g, index, changes.nodes, bounds, undefined, changes.nodeTouches);
+    reconcileSpatialIndex(
+      g,
+      index,
+      changes.nodes,
+      bounds,
+      undefined,
+      changes.nodeTouches,
+    );
     expect(bounds).toHaveBeenCalledTimes(1);
 
     bounds.mockClear();
     g.updateComponent(frame.id, 'transform', { x: 50 });
     changes = drainNodeChanges(g);
-    reconcileSpatialIndex(g, index, changes.nodes, bounds, undefined, changes.nodeTouches);
+    reconcileSpatialIndex(
+      g,
+      index,
+      changes.nodes,
+      bounds,
+      undefined,
+      changes.nodeTouches,
+    );
     expect(bounds).toHaveBeenCalledTimes(21);
   });
 
   it('indexes derived geometry at its settled bounds, never at previews', () => {
     const g = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     g.addNode(frame);
-    const child = createNode('rect', { transform: { x: 10, y: 10, width: 20, height: 20, rotation: 0 } });
+    const child = createNode('rect', {
+      transform: { x: 10, y: 10, width: 20, height: 20, rotation: 0 },
+    });
     g.addNode(child, frame.id);
     const local = new LocalScene(g);
     local
@@ -222,11 +279,17 @@ describe('reconcileSpatialIndex', () => {
     local.forOwner('drag').overrideNode(child.id, { transform: { x: 5000 } });
 
     const index = new SpatialIndex();
-    reconcileSpatialIndex(settledSceneGraph(g, local), index, new Set(['__all__']));
+    reconcileSpatialIndex(
+      settledSceneGraph(g, local),
+      index,
+      new Set(['__all__']),
+    );
 
     // The frame is where derived geometry settled it, and its child moved with it.
     expect(index.search(pointRect(1350, 50))).toEqual([frame.id]);
-    expect(index.search(pointRect(1015, 15)).sort()).toEqual([frame.id, child.id].sort());
+    expect(index.search(pointRect(1015, 15)).sort()).toEqual(
+      [frame.id, child.id].sort(),
+    );
     // A gesture preview is not part of the index: drawn-scene search covers it.
     expect(index.search(pointRect(6015, 15))).toEqual([]);
     expect(settledSceneGraph(g, new LocalScene(g))).toBe(g);

@@ -330,7 +330,9 @@ impl BrowserDelegate {
 impl BrowserDelegate {
     fn cancel_capture(&self, reason: &str) {
         let capture = self.ivars().capture.borrow().clone();
-        if let Some(capture) = capture { capture.cancel(reason, true); }
+        if let Some(capture) = capture {
+            capture.cancel(reason, true);
+        }
     }
 }
 fn is_focused(view: &WKWebView) -> bool {
@@ -487,7 +489,9 @@ impl Drop for Guest {
     fn drop(&mut self) {
         let mtm = MainThreadMarker::new().expect("guest destruction must run on the main thread");
         let capture = self.delegate.ivars().capture.borrow_mut().take();
-        if let Some(capture) = capture { capture.close(); }
+        if let Some(capture) = capture {
+            capture.close();
+        }
         if let Some(monitor) = self.delegate.ivars().modifier_monitor.borrow_mut().take() {
             unsafe {
                 NSEvent::removeMonitor(&monitor);
@@ -628,9 +632,8 @@ pub(super) fn create_on_view(
     let view: Retained<BrowserView> = unsafe {
         msg_send![super(view), initWithFrame: CGRect::new(CGPoint::new(0.,0.), CGSize::new(1.,1.)), configuration: &*config]
     };
-    let container: Retained<BrowserContainer> = unsafe {
-        msg_send![mtm.alloc::<BrowserContainer>(), initWithFrame: view.frame()]
-    };
+    let container: Retained<BrowserContainer> =
+        unsafe { msg_send![mtm.alloc::<BrowserContainer>(), initWithFrame: view.frame()] };
     let container: Retained<NSView> = container.into_super();
     container.setHidden(true);
     container.addSubview(&view);
@@ -781,13 +784,19 @@ pub fn update_view_with_occlusions(
         );
         let parent = unsafe { main.superview() }.ok_or("Main webview has no parent")?;
         let frame = main.convertRect_toView(local, Some(&parent));
-        guest.has_pane_viewport.set(rect.width > 0. && rect.height > 0.);
+        guest
+            .has_pane_viewport
+            .set(rect.width > 0. && rect.height > 0.);
         let changed = guest.container.frame() != frame || guest.container.isHidden() == visible;
         guest.container.setFrame(frame);
-        if let Some(capture) = guest.delegate.ivars().capture.borrow().as_ref() { capture.update_shield(); }
+        if let Some(capture) = guest.delegate.ivars().capture.borrow().as_ref() {
+            capture.update_shield();
+        }
         round_bottom_corners(&guest.container, rect.bottom_corner_radius);
         let capture = guest.delegate.ivars().capture.borrow().clone();
-        if capture.is_none() { view.setFrame(guest.container.bounds()); }
+        if capture.is_none() {
+            view.setFrame(guest.container.bounds());
+        }
         if changed {
             if let Some(capture) = capture {
                 capture.cancel("screenshot-cancelled: browser pane changed", false);
@@ -941,16 +950,26 @@ pub fn navigate(id: &str, value: &str) -> Result<(), String> {
         Ok(())
     })
 }
-pub fn screenshot(id: &str, capture_id: String, options: super::BrowserScreenshotOptions, done: Box<dyn FnOnce(Result<String, String>) + Send>) -> Result<(), String> {
+pub fn screenshot(
+    id: &str,
+    capture_id: String,
+    options: super::BrowserScreenshotOptions,
+    done: Box<dyn FnOnce(Result<String, String>) + Send>,
+) -> Result<(), String> {
     SESSIONS.with(|sessions| {
         let sessions = sessions.borrow();
-        let guest = sessions.get(id).ok_or("unknown-view: browser tab was closed")?;
+        let guest = sessions
+            .get(id)
+            .ok_or("unknown-view: browser tab was closed")?;
         screenshot::start(guest, capture_id, options, done)
     })
 }
 pub fn cancel_screenshot(id: &str, capture_id: &str) {
     SESSIONS.with(|sessions| {
-        let capture = sessions.borrow().get(id).and_then(|guest| guest.delegate.ivars().capture.borrow().clone());
+        let capture = sessions
+            .borrow()
+            .get(id)
+            .and_then(|guest| guest.delegate.ivars().capture.borrow().clone());
         if let Some(capture) = capture.filter(|capture| capture.id == capture_id) {
             capture.cancel("screenshot-cancelled: browser capture ended", false);
         }
@@ -981,8 +1000,11 @@ pub fn action(id: &str, action: &str) -> Result<(), String> {
                 "stop" => guest.view.stopLoading(),
                 "focus" => {
                     if !guest.container.isHidden() {
-                        if let Some(capture) = guest.delegate.ivars().capture.borrow().as_ref() { capture.focus(); }
-                        else if let Some(window) = guest.view.window() { window.makeFirstResponder(Some(&guest.view)); }
+                        if let Some(capture) = guest.delegate.ivars().capture.borrow().as_ref() {
+                            capture.focus();
+                        } else if let Some(window) = guest.view.window() {
+                            window.makeFirstResponder(Some(&guest.view));
+                        }
                     }
                 }
                 _ => return Err("Unknown browser action".into()),
@@ -1048,16 +1070,17 @@ pub(super) fn element_at(
             };
             let _ = done.send(answer);
         });
-        let script = format!(
-            "JSON.stringify(globalThis.__crystalWebCapture?.elementAt({x}, {y}) ?? null)"
-        );
+        let script =
+            format!("JSON.stringify(globalThis.__crystalWebCapture?.elementAt({x}, {y}) ?? null)");
         unsafe {
-            guest.view.evaluateJavaScript_inFrame_inContentWorld_completionHandler(
-                &NSString::from_str(&script),
-                None,
-                &capture::world(mtm),
-                Some(&completed),
-            );
+            guest
+                .view
+                .evaluateJavaScript_inFrame_inContentWorld_completionHandler(
+                    &NSString::from_str(&script),
+                    None,
+                    &capture::world(mtm),
+                    Some(&completed),
+                );
         }
         Ok(())
     })

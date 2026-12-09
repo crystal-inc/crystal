@@ -7,7 +7,11 @@
  */
 
 import type { BaseNode, NodeId } from '@repo/engine/nodes';
-import type { LocalScene, SceneGraph, SceneGraphBatchInfo } from '@repo/engine/scene';
+import type {
+  LocalScene,
+  SceneGraph,
+  SceneGraphBatchInfo,
+} from '@repo/engine/scene';
 import type { PresenceProvider } from '@repo/renderer';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { getCurrentPresence } from './presenceProvider';
@@ -69,7 +73,10 @@ export interface EffectiveSceneNodeSource {
   getGraph():
     | (Pick<SceneGraph, 'getNode' | 'subscribeNodes'> & {
         subscribeAll(
-          listener: (dirtyIds: ReadonlySet<NodeId>, batch?: SceneGraphBatchInfo) => void,
+          listener: (
+            dirtyIds: ReadonlySet<NodeId>,
+            batch?: SceneGraphBatchInfo,
+          ) => void,
         ): () => void;
       })
     | null;
@@ -135,7 +142,9 @@ function observeEffectiveSceneFrom(
     const graph = source.getGraph();
     unsubscribeGraph = ids
       ? graph?.subscribeNodes(ids, () => listener(ids, 'canonical'))
-      : graph?.subscribeAll((dirtyIds, batch) => listener(dirtyIds, 'canonical', batch));
+      : graph?.subscribeAll((dirtyIds, batch) =>
+          listener(dirtyIds, 'canonical', batch),
+        );
   };
   const rebind = () => {
     bindScene();

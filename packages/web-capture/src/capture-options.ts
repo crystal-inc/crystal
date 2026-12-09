@@ -6,9 +6,7 @@ import type { CaptureLimits } from './capture-limits';
  * refused unless it is still an element of the tag the picker reported; or the first element a
  * CSS `selector` matches in `<body>`.
  */
-export type CaptureRoot =
-  | { path: string; tag?: string }
-  | { selector: string };
+export type CaptureRoot = { path: string; tag?: string } | { selector: string };
 
 export interface PreparePageCaptureOptions {
   /**

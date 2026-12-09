@@ -16,15 +16,13 @@ beforeEach(() => {
 describe('findFrameAtPoint', () => {
   it('finds the deepest frame at a point', () => {
     const g = createStandaloneSceneGraph();
-    const outer = createNode('frame', { transform: { x: 0,
-      y: 0,
-      width: 500,
-      height: 500, rotation: 0 } });
+    const outer = createNode('frame', {
+      transform: { x: 0, y: 0, width: 500, height: 500, rotation: 0 },
+    });
     g.addNode(outer);
-    const inner = createNode('frame', { transform: { x: 10,
-      y: 10,
-      width: 100,
-      height: 100, rotation: 0 } });
+    const inner = createNode('frame', {
+      transform: { x: 10, y: 10, width: 100, height: 100, rotation: 0 },
+    });
     g.addNode(inner, outer.id);
 
     expect(findFrameAtPoint(g, 50, 50)).toBe(inner.id);
@@ -34,10 +32,9 @@ describe('findFrameAtPoint', () => {
 
   it('returns null for non-frame nodes', () => {
     const g = createStandaloneSceneGraph();
-    const rect = createNode('rect', { transform: { x: 0,
-      y: 0,
-      width: 100,
-      height: 100, rotation: 0 } });
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     g.addNode(rect);
     expect(findFrameAtPoint(g, 50, 50)).toBeNull();
   });
@@ -46,10 +43,9 @@ describe('findFrameAtPoint', () => {
 describe('findDropTargetContainer', () => {
   it('finds a frame that overlaps the dragged bounds', () => {
     const g = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 0,
-      y: 0,
-      width: 200,
-      height: 200, rotation: 0 } });
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+    });
     g.addNode(frame);
 
     const draggedBounds = { x: 10, y: 10, width: 50, height: 50 };
@@ -60,10 +56,9 @@ describe('findDropTargetContainer', () => {
 
   it('excludes excluded ids', () => {
     const g = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 0,
-      y: 0,
-      width: 200,
-      height: 200, rotation: 0 } });
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+    });
     g.addNode(frame);
 
     const draggedBounds = { x: 10, y: 10, width: 50, height: 50 };
@@ -72,4 +67,3 @@ describe('findDropTargetContainer', () => {
     ).toBeNull();
   });
 });
-

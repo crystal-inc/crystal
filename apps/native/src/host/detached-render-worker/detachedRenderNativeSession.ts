@@ -1,5 +1,7 @@
 import {
-  DETACHED_RENDERER_COMMANDS as commands, buildSessionRequest, extractDetachedSessionId,
+  DETACHED_RENDERER_COMMANDS as commands,
+  buildSessionRequest,
+  extractDetachedSessionId,
 } from '../detached-renderer/detachedRendererWire';
 
 type Invoke = (command: string, args: unknown) => Promise<unknown>;
@@ -18,9 +20,11 @@ export function createDetachedRenderNativeSession(invoke: Invoke) {
   };
   return {
     async invoke(command: string, args: unknown) {
-      if (retired || !allowed.has(command)) throw new Error('Unavailable detached render command');
+      if (retired || !allowed.has(command))
+        throw new Error('Unavailable detached render command');
       if (command === commands.createSession) {
-        if (creating || session !== null) throw new Error('The render already owns a session');
+        if (creating || session !== null)
+          throw new Error('The render already owns a session');
         creating = true;
         try {
           const result = await invoke(command, {});
@@ -34,11 +38,19 @@ export function createDetachedRenderNativeSession(invoke: Invoke) {
           creating = false;
         }
       }
-      const id = args instanceof Uint8Array && args.byteLength >= 8
-        ? new DataView(args.buffer, args.byteOffset, args.byteLength).getBigUint64(0, true).toString()
-        : typeof args === 'object' && args !== null && 'sessionId' in args ? args.sessionId : undefined;
-      if (!session || id !== session) throw new Error('The render does not own this session');
-      return command === commands.destroySession ? destroy() : invoke(command, args);
+      const id =
+        args instanceof Uint8Array && args.byteLength >= 8
+          ? new DataView(args.buffer, args.byteOffset, args.byteLength)
+              .getBigUint64(0, true)
+              .toString()
+          : typeof args === 'object' && args !== null && 'sessionId' in args
+            ? args.sessionId
+            : undefined;
+      if (!session || id !== session)
+        throw new Error('The render does not own this session');
+      return command === commands.destroySession
+        ? destroy()
+        : invoke(command, args);
     },
     async dispose() {
       retired = true;

@@ -158,7 +158,9 @@ async function renderPanel(options: {
   const wrapper = ({ children }: { children: ReactNode }) => (
     <RouterProvider>
       <QueryClientProvider client={client}>
-        <AgentSessionProvider service={service}>{children}</AgentSessionProvider>
+        <AgentSessionProvider service={service}>
+          {children}
+        </AgentSessionProvider>
       </QueryClientProvider>
     </RouterProvider>
   );

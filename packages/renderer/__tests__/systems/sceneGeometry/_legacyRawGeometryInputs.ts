@@ -202,7 +202,14 @@ export function legacyGeometryEffects(
         // collections are their own fact kinds in the semantic vocabulary.
         if (
           !key.startsWith('sys:') &&
-          !['ext', 'text:doc', 'text:body', 'fills', 'strokes', 'effects'].includes(key)
+          ![
+            'ext',
+            'text:doc',
+            'text:body',
+            'fills',
+            'strokes',
+            'effects',
+          ].includes(key)
         )
           (replaced[fact.nodeId] ??= []).push(key.replace(':', '.'));
   }

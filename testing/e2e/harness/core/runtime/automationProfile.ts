@@ -1,20 +1,20 @@
-import type { E2ETarget } from "./target.ts";
+import type { E2ETarget } from './target.ts';
 
 export type AutomationProfileId =
-  | "web-chromium"
-  | "macos-embedded"
-  | "macos-mac2"
-  | "ios-appium"
-  | "android-appium";
+  | 'web-chromium'
+  | 'macos-embedded'
+  | 'macos-mac2'
+  | 'ios-appium'
+  | 'android-appium';
 
 export interface AutomationProfile {
   readonly id: AutomationProfileId;
-  readonly targetId: E2ETarget["id"];
+  readonly targetId: E2ETarget['id'];
 }
 
 function defineAutomationProfile<
   const Id extends AutomationProfileId,
-  const TargetId extends E2ETarget["id"],
+  const TargetId extends E2ETarget['id'],
 >(
   id: Id,
   targetId: TargetId,
@@ -26,32 +26,32 @@ function defineAutomationProfile<
 }
 
 export const WEB_CHROMIUM_PROFILE = defineAutomationProfile(
-  "web-chromium",
-  "web-chromium-wasm",
+  'web-chromium',
+  'web-chromium-wasm',
 );
 export const MACOS_EMBEDDED_PROFILE = defineAutomationProfile(
-  "macos-embedded",
-  "macos-metal",
+  'macos-embedded',
+  'macos-metal',
 );
 export const MACOS_MAC2_PROFILE = defineAutomationProfile(
-  "macos-mac2",
-  "macos-metal",
+  'macos-mac2',
+  'macos-metal',
 );
 export const IOS_APPIUM_PROFILE = defineAutomationProfile(
-  "ios-appium",
-  "ios-simulator",
+  'ios-appium',
+  'ios-simulator',
 );
 export const ANDROID_APPIUM_PROFILE = defineAutomationProfile(
-  "android-appium",
-  "android-emulator",
+  'android-appium',
+  'android-emulator',
 );
 
 export const TARGET_AUTOMATION_PROFILE_ORDER = {
-  "web-chromium-wasm": [WEB_CHROMIUM_PROFILE],
-  "macos-metal": [MACOS_EMBEDDED_PROFILE, MACOS_MAC2_PROFILE],
-  "ios-simulator": [IOS_APPIUM_PROFILE],
-  "android-emulator": [ANDROID_APPIUM_PROFILE],
-} as const satisfies Record<E2ETarget["id"], readonly AutomationProfile[]>;
+  'web-chromium-wasm': [WEB_CHROMIUM_PROFILE],
+  'macos-metal': [MACOS_EMBEDDED_PROFILE, MACOS_MAC2_PROFILE],
+  'ios-simulator': [IOS_APPIUM_PROFILE],
+  'android-emulator': [ANDROID_APPIUM_PROFILE],
+} as const satisfies Record<E2ETarget['id'], readonly AutomationProfile[]>;
 
 export const AUTOMATION_PROFILES = {
   [WEB_CHROMIUM_PROFILE.id]: WEB_CHROMIUM_PROFILE,
@@ -93,7 +93,7 @@ export function configureAutomationProfile(
 export function currentAutomationProfile(): Readonly<AutomationProfile> {
   if (activeAutomationProfile === undefined) {
     throw new Error(
-      "No active E2E automation profile. The target WDIO config must configure it before creating the harness.",
+      'No active E2E automation profile. The target WDIO config must configure it before creating the harness.',
     );
   }
   return activeAutomationProfile;

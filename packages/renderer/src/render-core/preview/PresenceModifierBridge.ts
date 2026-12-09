@@ -75,7 +75,11 @@ import {
   decodeHybridTransformOverride,
   type CommittedWorldTransform,
 } from '../../core/effectiveTransform';
-import { invertAffine, mapAffinePoint, type Affine2D } from '@repo/engine/geometry';
+import {
+  invertAffine,
+  mapAffinePoint,
+  type Affine2D,
+} from '@repo/engine/geometry';
 import { cornersToTuple, expandCornerValue } from '@repo/shared';
 import type { NodeIdResolver } from '../readback/ReadbackChannel';
 

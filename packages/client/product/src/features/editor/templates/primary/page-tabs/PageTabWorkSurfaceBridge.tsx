@@ -197,10 +197,13 @@ export function connectPageTabWorkSurfaceGeometry(
               if (
                 record.attributeName === 'style' &&
                 target.matches('.editor-tab-viewport')
-              ) return true;
+              )
+                return true;
               const content = target.closest('[data-page-tab-content]');
-              return content !== null &&
-                (target !== content || record.type !== 'attributes');
+              return (
+                content !== null &&
+                (target !== content || record.type !== 'attributes')
+              );
             })
           )
             return;

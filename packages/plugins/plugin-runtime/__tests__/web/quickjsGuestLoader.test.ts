@@ -4,7 +4,10 @@ import { describe, expect, it } from 'vitest';
 
 import { loadQuickJsGuest } from '../../src/web/generated/quickjsGuestLoader';
 
-const wasmUrl = new URL('../../src/web/generated/quickjsGuest.wasm', import.meta.url);
+const wasmUrl = new URL(
+  '../../src/web/generated/quickjsGuest.wasm',
+  import.meta.url,
+);
 
 describe('QuickJS-NG WASM guest', () => {
   it('runs the same closed module and RPC contract as the native guest', async () => {
@@ -21,7 +24,9 @@ describe('QuickJS-NG WASM guest', () => {
     expect(response).toEqual({
       status: 'completed',
       result: { value: 42, fetch: 'undefined', date: 'undefined' },
-      rpcCalls: [{ sequence: 0, method: 'document.read', payload: { id: 'n1' } }],
+      rpcCalls: [
+        { sequence: 0, method: 'document.read', payload: { id: 'n1' } },
+      ],
     });
   });
 
@@ -30,7 +35,9 @@ describe('QuickJS-NG WASM guest', () => {
     expect(
       guest.start({
         entryModule: 'main.js',
-        modules: { 'main.js': "import value from 'not-installed'; export default value;" },
+        modules: {
+          'main.js': "import value from 'not-installed'; export default value;",
+        },
       }),
     ).toMatchObject({ status: 'error', kind: 'ModuleDenied' });
   });
@@ -60,12 +67,15 @@ describe('QuickJS-NG WASM guest', () => {
       guest.start({
         entryModule: 'main.js',
         modules: {
-          'main.js': "import { rpc } from '@crystal/plugin'; export default await rpc('document.read', { id: 'n1' });",
+          'main.js':
+            "import { rpc } from '@crystal/plugin'; export default await rpc('document.read', { id: 'n1' });",
         },
       }),
     ).toMatchObject({
       status: 'waiting',
-      rpcCalls: [{ sequence: 0, method: 'document.read', payload: { id: 'n1' } }],
+      rpcCalls: [
+        { sequence: 0, method: 'document.read', payload: { id: 'n1' } },
+      ],
     });
     expect(guest.resolve(0, true, { name: 'Rectangle' })).toEqual({
       status: 'completed',

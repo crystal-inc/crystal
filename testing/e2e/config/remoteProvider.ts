@@ -25,26 +25,26 @@
  * ```
  */
 
-import type { Options } from "@wdio/types";
+import type { Options } from '@wdio/types';
 
 /** Env vars this module reads. Kept explicit so the contract is greppable. */
 const ENV = {
-  provider: "CRYSTAL_REMOTE_PROVIDER",
-  user: "CRYSTAL_REMOTE_USER",
-  key: "CRYSTAL_REMOTE_KEY",
-  host: "CRYSTAL_REMOTE_HOST",
-  port: "CRYSTAL_REMOTE_PORT",
-  protocol: "CRYSTAL_REMOTE_PROTOCOL",
-  path: "CRYSTAL_REMOTE_PATH",
-  tunnel: "CRYSTAL_REMOTE_TUNNEL",
-  build: "CRYSTAL_REMOTE_BUILD",
-  appReference: "CRYSTAL_REMOTE_APP_REFERENCE",
-  capabilities: "CRYSTAL_REMOTE_CAPABILITIES",
+  provider: 'CRYSTAL_REMOTE_PROVIDER',
+  user: 'CRYSTAL_REMOTE_USER',
+  key: 'CRYSTAL_REMOTE_KEY',
+  host: 'CRYSTAL_REMOTE_HOST',
+  port: 'CRYSTAL_REMOTE_PORT',
+  protocol: 'CRYSTAL_REMOTE_PROTOCOL',
+  path: 'CRYSTAL_REMOTE_PATH',
+  tunnel: 'CRYSTAL_REMOTE_TUNNEL',
+  build: 'CRYSTAL_REMOTE_BUILD',
+  appReference: 'CRYSTAL_REMOTE_APP_REFERENCE',
+  capabilities: 'CRYSTAL_REMOTE_CAPABILITIES',
 } as const;
 
-const DEFAULT_PROTOCOL = "https";
+const DEFAULT_PROTOCOL = 'https';
 const DEFAULT_PORT = 443;
-const DEFAULT_PATH = "/wd/hub";
+const DEFAULT_PATH = '/wd/hub';
 
 export type RemoteEnv = Readonly<Record<string, string | undefined>>;
 
@@ -72,7 +72,7 @@ export interface RemoteSession {
   readonly appReference: string | undefined;
 }
 
-type WdioServices = NonNullable<Options.Testrunner["services"]>;
+type WdioServices = NonNullable<Options.Testrunner['services']>;
 type PrepareHook = () => void | Promise<void>;
 
 export interface SessionCompositionInput {
@@ -87,7 +87,7 @@ export interface SessionCompositionInput {
 }
 
 export interface SessionComposition {
-  readonly execution: "local" | "remote";
+  readonly execution: 'local' | 'remote';
   readonly connection: Readonly<Partial<RemoteConnection>>;
   readonly capabilities: WebdriverIO.Capabilities[];
   readonly services: WdioServices;
@@ -103,14 +103,14 @@ function readRequired(env: RemoteEnv, name: string, provider: string): string {
   const value = readOptional(env, name);
   if (value === undefined) {
     throw new Error(
-      `${name} must be set for a remote run on ${JSON.stringify(provider)}; it is ${env[name] === undefined ? "missing" : "empty"}`,
+      `${name} must be set for a remote run on ${JSON.stringify(provider)}; it is ${env[name] === undefined ? 'missing' : 'empty'}`,
     );
   }
   return value;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /**
@@ -135,7 +135,7 @@ export function resolveRemoteSession(
 ): RemoteSession | null {
   if (!remoteRunRequested(env)) return null;
 
-  const provider = readRequired(env, ENV.provider, "unknown");
+  const provider = readRequired(env, ENV.provider, 'unknown');
   const user = readRequired(env, ENV.user, provider);
   const key = readRequired(env, ENV.key, provider);
   const hostname = readRequired(env, ENV.host, provider);
@@ -183,7 +183,7 @@ export function resolveRemoteSession(
   const tunnel = readOptional(env, ENV.tunnel);
   if (tunnel !== undefined) remoteOptions.tunnelIdentifier = tunnel;
   if (Object.keys(remoteOptions).length > 0) {
-    capabilities["crystal:remoteOptions"] = remoteOptions;
+    capabilities['crystal:remoteOptions'] = remoteOptions;
   }
 
   return {
@@ -217,7 +217,7 @@ export function composeSessionConfig(
 
   if (input.remote === null) {
     return {
-      execution: "local",
+      execution: 'local',
       connection: {},
       capabilities: [{ ...input.capabilities }],
       services: [...(input.localServices ?? [])],
@@ -243,7 +243,7 @@ export function composeSessionConfig(
   }
 
   return {
-    execution: "remote",
+    execution: 'remote',
     connection: input.remote.connection,
     capabilities: [capabilities],
     services: [],

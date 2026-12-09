@@ -1,32 +1,32 @@
-import { statSync } from "node:fs";
-import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { statSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export type HarnessCapability =
-  | "accessibility"
-  | "pointer"
-  | "touch"
-  | "keyboard"
-  | "multiTouch"
-  | "scrollWheel"
-  | "canvasPan"
-  | "fileImport"
-  | "visualComparison"
-  | "webPageExecution"
-  | "sessionLifecycle"
-  | "failureEvidence"
-  | "macosShell"
-  | "nativeWindow"
-  | "nativeMenu"
-  | "nativeClipboard"
-  | "nativeDialog"
-  | "deepLink"
-  | "permissionPrompt";
+  | 'accessibility'
+  | 'pointer'
+  | 'touch'
+  | 'keyboard'
+  | 'multiTouch'
+  | 'scrollWheel'
+  | 'canvasPan'
+  | 'fileImport'
+  | 'visualComparison'
+  | 'webPageExecution'
+  | 'sessionLifecycle'
+  | 'failureEvidence'
+  | 'macosShell'
+  | 'nativeWindow'
+  | 'nativeMenu'
+  | 'nativeClipboard'
+  | 'nativeDialog'
+  | 'deepLink'
+  | 'permissionPrompt';
 
 interface TargetDefinition {
   readonly id: string;
-  host: "web" | "native";
-  os: "web" | "macos" | "ios" | "android";
+  host: 'web' | 'native';
+  os: 'web' | 'macos' | 'ios' | 'android';
   /**
    * The product rendering backend. `wasm` = render-core over WebGL (web);
    * `metal` = render-core native over Metal (macOS AND iOS share this backend).
@@ -34,7 +34,7 @@ interface TargetDefinition {
    * — revise it the moment an Android product renderer ships (there is no
    * Android product host today; see `packagedAppPath`).
    */
-  renderer: "wasm" | "metal" | "skia-gl";
+  renderer: 'wasm' | 'metal' | 'skia-gl';
   readonly supports: readonly HarnessCapability[];
 }
 
@@ -53,78 +53,78 @@ function defineTarget<const Target extends TargetDefinition>(
 }
 
 export const WEB_TARGET = defineTarget({
-  id: "web-chromium-wasm",
-  host: "web",
-  os: "web",
-  renderer: "wasm",
+  id: 'web-chromium-wasm',
+  host: 'web',
+  os: 'web',
+  renderer: 'wasm',
   supports: [
-    "accessibility",
-    "pointer",
-    "keyboard",
-    "scrollWheel",
-    "canvasPan",
-    "fileImport",
-    "visualComparison",
-    "webPageExecution",
-    "sessionLifecycle",
-    "failureEvidence",
+    'accessibility',
+    'pointer',
+    'keyboard',
+    'scrollWheel',
+    'canvasPan',
+    'fileImport',
+    'visualComparison',
+    'webPageExecution',
+    'sessionLifecycle',
+    'failureEvidence',
   ],
 });
 
 export const MACOS_TARGET = defineTarget({
-  id: "macos-metal",
-  host: "native",
-  os: "macos",
-  renderer: "metal",
+  id: 'macos-metal',
+  host: 'native',
+  os: 'macos',
+  renderer: 'metal',
   supports: [
-    "accessibility",
-    "pointer",
-    "keyboard",
-    "scrollWheel",
-    "canvasPan",
-    "fileImport",
-    "visualComparison",
-    "sessionLifecycle",
-    "failureEvidence",
-    "macosShell",
-    "nativeWindow",
-    "nativeMenu",
-    "nativeClipboard",
-    "nativeDialog",
-    "deepLink",
-    "permissionPrompt",
+    'accessibility',
+    'pointer',
+    'keyboard',
+    'scrollWheel',
+    'canvasPan',
+    'fileImport',
+    'visualComparison',
+    'sessionLifecycle',
+    'failureEvidence',
+    'macosShell',
+    'nativeWindow',
+    'nativeMenu',
+    'nativeClipboard',
+    'nativeDialog',
+    'deepLink',
+    'permissionPrompt',
   ],
 });
 
 export const IOS_TARGET = defineTarget({
-  id: "ios-simulator",
-  host: "native",
-  os: "ios",
-  renderer: "metal",
+  id: 'ios-simulator',
+  host: 'native',
+  os: 'ios',
+  renderer: 'metal',
   supports: [
-    "accessibility",
-    "pointer",
-    "touch",
-    "multiTouch",
-    "canvasPan",
-    "sessionLifecycle",
-    "failureEvidence",
+    'accessibility',
+    'pointer',
+    'touch',
+    'multiTouch',
+    'canvasPan',
+    'sessionLifecycle',
+    'failureEvidence',
   ],
 });
 
 export const ANDROID_TARGET = defineTarget({
-  id: "android-emulator",
-  host: "native",
-  os: "android",
-  renderer: "skia-gl",
+  id: 'android-emulator',
+  host: 'native',
+  os: 'android',
+  renderer: 'skia-gl',
   supports: [
-    "accessibility",
-    "pointer",
-    "touch",
-    "multiTouch",
-    "canvasPan",
-    "sessionLifecycle",
-    "failureEvidence",
+    'accessibility',
+    'pointer',
+    'touch',
+    'multiTouch',
+    'canvasPan',
+    'sessionLifecycle',
+    'failureEvidence',
   ],
 });
 
@@ -157,7 +157,7 @@ export class CapabilityUnavailableError extends Error {
     super(
       `Capability ${JSON.stringify(capability)} is unavailable on target ${JSON.stringify(targetId)}`,
     );
-    this.name = "CapabilityUnavailableError";
+    this.name = 'CapabilityUnavailableError';
     this.capability = capability;
     this.targetId = targetId;
   }
@@ -170,15 +170,15 @@ export class CapabilityUnavailableError extends Error {
  * locator-strategy registry in `element.ts`, and this file's target set) are
  * checked against it at runtime, so a new os can't slip in half-wired.
  */
-const E2E_OS_PRESENCE: Record<E2ETarget["os"], true> = {
+const E2E_OS_PRESENCE: Record<E2ETarget['os'], true> = {
   web: true,
   macos: true,
   ios: true,
   android: true,
 };
 
-export const E2E_OS_VALUES: readonly E2ETarget["os"][] = Object.freeze(
-  Object.keys(E2E_OS_PRESENCE) as E2ETarget["os"][],
+export const E2E_OS_VALUES: readonly E2ETarget['os'][] = Object.freeze(
+  Object.keys(E2E_OS_PRESENCE) as E2ETarget['os'][],
 );
 
 const TARGETS_BY_ID: ReadonlyMap<string, Readonly<E2ETarget>> = new Map(
@@ -229,7 +229,7 @@ export function configureTarget(
 export function currentTarget(): Readonly<E2ETarget> {
   if (activeTarget === undefined) {
     throw new Error(
-      "No active E2E target: the target-specific WDIO config must call configureTarget()/setActiveTarget() before currentTarget() is used. currentTarget() is only valid inside a WDIO run.",
+      'No active E2E target: the target-specific WDIO config must call configureTarget()/setActiveTarget() before currentTarget() is used. currentTarget() is only valid inside a WDIO run.',
     );
   }
   return activeTarget;
@@ -242,11 +242,11 @@ export function currentTarget(): Readonly<E2ETarget> {
 // deterministic path under the monorepo build output. So it is DERIVED here from
 // the repo root + build mode, never passed in and never read from an env var.
 
-const E2E_ROOT = fileURLToPath(new URL("../../..", import.meta.url));
-const REPO_ROOT = resolve(E2E_ROOT, "..", "..");
+const E2E_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
+const REPO_ROOT = resolve(E2E_ROOT, '..', '..');
 
-const WEB_APP_BUILD_OUTPUT = "apps/web/dist";
-const WEB_APP_BUILD_SCRIPT = "pnpm e2e:build:web";
+const WEB_APP_BUILD_OUTPUT = 'apps/web/dist';
+const WEB_APP_BUILD_SCRIPT = 'pnpm e2e:build:web';
 
 export interface ArtifactStat {
   readonly isFile: () => boolean;
@@ -260,19 +260,19 @@ export interface ArtifactValidationOptions {
   readonly stat?: ArtifactStatProbe;
 }
 
-type ExpectedArtifactKind = "file" | "directory";
+type ExpectedArtifactKind = 'file' | 'directory';
 
 const DEFAULT_ARTIFACT_STAT: ArtifactStatProbe = (path) => statSync(path);
 
 function isMissingArtifactError(error: unknown): boolean {
-  if (!(error instanceof Error) || !("code" in error)) return false;
-  return error.code === "ENOENT" || error.code === "ENOTDIR";
+  if (!(error instanceof Error) || !('code' in error)) return false;
+  return error.code === 'ENOENT' || error.code === 'ENOTDIR';
 }
 
 function actualArtifactKind(stat: ArtifactStat): string {
-  if (stat.isFile()) return "regular file";
-  if (stat.isDirectory()) return "directory";
-  return "other filesystem entry";
+  if (stat.isFile()) return 'regular file';
+  if (stat.isDirectory()) return 'directory';
+  return 'other filesystem entry';
 }
 
 interface RequireArtifactKindOptions {
@@ -305,7 +305,7 @@ function requireArtifactKind({
   }
 
   const matchesExpectedKind =
-    expectedKind === "file"
+    expectedKind === 'file'
       ? artifactStat.isFile()
       : artifactStat.isDirectory();
   if (!matchesExpectedKind) {
@@ -323,7 +323,7 @@ export function webAppBuildOutputPath(): string {
 
 /** Resolve the canonical built web entry point without touching the filesystem. */
 export function webAppArtifactPath(): string {
-  return resolve(webAppBuildOutputPath(), "index.html");
+  return resolve(webAppBuildOutputPath(), 'index.html');
 }
 
 export type RequireWebAppArtifactOptions = ArtifactValidationOptions;
@@ -338,8 +338,8 @@ export function requireWebAppArtifact({
   const path = webAppArtifactPath();
   return requireArtifactKind({
     path,
-    expectedKind: "file",
-    expectedKindLabel: "regular file",
+    expectedKind: 'file',
+    expectedKindLabel: 'regular file',
     artifactLabel: `Built web app for target ${JSON.stringify(WEB_TARGET.id)}`,
     buildScript: WEB_APP_BUILD_SCRIPT,
     runTargetId: WEB_TARGET.id,
@@ -348,7 +348,7 @@ export function requireWebAppArtifact({
 }
 
 /** Which build the app-path resolves — the config passes this deliberately. */
-export type BuildMode = "debug" | "release";
+export type BuildMode = 'debug' | 'release';
 
 /**
  * Relative-to-repo-root build-output location of each packaged-native target's
@@ -370,16 +370,16 @@ export type BuildMode = "debug" | "release";
  * a path.
  */
 const PACKAGED_APP_BUILD_OUTPUT = {
-  "macos-metal": (mode: BuildMode) =>
+  'macos-metal': (mode: BuildMode) =>
     `apps/native/src-tauri/target/${mode}/bundle/macos/Crystal.app`,
   // UNVERIFIED — expected Xcode simulator product path for a Tauri iOS build.
-  "ios-simulator": (mode: BuildMode) =>
-    `apps/native/src-tauri/gen/apple/build/Build/Products/${mode === "debug" ? "Debug" : "Release"}-iphonesimulator/crystal.app`,
+  'ios-simulator': (mode: BuildMode) =>
+    `apps/native/src-tauri/gen/apple/build/Build/Products/${mode === 'debug' ? 'Debug' : 'Release'}-iphonesimulator/crystal.app`,
   // UNVERIFIED — expected Gradle APK output for a Tauri Android build.
-  "android-emulator": (mode: BuildMode) =>
+  'android-emulator': (mode: BuildMode) =>
     `apps/native/src-tauri/gen/android/app/build/outputs/apk/universal/${mode}/app-universal-${mode}.apk`,
 } as const satisfies Partial<
-  Record<E2ETarget["id"], (mode: BuildMode) => string>
+  Record<E2ETarget['id'], (mode: BuildMode) => string>
 >;
 
 export type PackagedNativeTargetId = keyof typeof PACKAGED_APP_BUILD_OUTPUT;
@@ -395,18 +395,18 @@ const PACKAGED_NATIVE_TARGET_IDS = Object.keys(
  * commands the live platform proof must add after verifying real outputs.
  */
 const PACKAGED_APP_BUILD_SCRIPT: Record<PackagedNativeTargetId, string> = {
-  "macos-metal": "pnpm e2e:build:macos",
-  "ios-simulator": "pnpm e2e:build:ios",
-  "android-emulator": "pnpm e2e:build:android",
+  'macos-metal': 'pnpm e2e:build:macos',
+  'ios-simulator': 'pnpm e2e:build:ios',
+  'android-emulator': 'pnpm e2e:build:android',
 };
 
 const PACKAGED_APP_ARTIFACT_KIND: Record<
   PackagedNativeTargetId,
   ExpectedArtifactKind
 > = {
-  "macos-metal": "directory",
-  "ios-simulator": "directory",
-  "android-emulator": "file",
+  'macos-metal': 'directory',
+  'ios-simulator': 'directory',
+  'android-emulator': 'file',
 };
 
 export function isPackagedNativeTarget(
@@ -431,7 +431,7 @@ export function packagedAppPath(
 ): string {
   if (!isPackagedNativeTarget(target)) {
     throw new Error(
-      `Target ${JSON.stringify(target.id)} has no packaged application bundle; only packaged-native targets (${PACKAGED_NATIVE_TARGET_IDS.join(", ")}) resolve one`,
+      `Target ${JSON.stringify(target.id)} has no packaged application bundle; only packaged-native targets (${PACKAGED_NATIVE_TARGET_IDS.join(', ')}) resolve one`,
     );
   }
   return resolve(REPO_ROOT, PACKAGED_APP_BUILD_OUTPUT[target.id](mode));
@@ -447,9 +447,9 @@ export function packagedMacosExecutablePath(
 ): string {
   return resolve(
     packagedAppPath(MACOS_TARGET, options),
-    "Contents",
-    "MacOS",
-    "Crystal",
+    'Contents',
+    'MacOS',
+    'Crystal',
   );
 }
 
@@ -477,7 +477,7 @@ export function requirePackagedApp(
     path,
     expectedKind,
     expectedKindLabel:
-      expectedKind === "file" ? "regular file" : "directory bundle",
+      expectedKind === 'file' ? 'regular file' : 'directory bundle',
     artifactLabel: `Packaged ${target.os} app for target ${JSON.stringify(target.id)}`,
     buildScript: PACKAGED_APP_BUILD_SCRIPT[target.id],
     runTargetId: target.id,

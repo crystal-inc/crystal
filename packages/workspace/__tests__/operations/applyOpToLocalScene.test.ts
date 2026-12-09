@@ -264,7 +264,12 @@ function expectRejectedPreview(
 ) {
   const localScene = new LocalScene(graph);
   expect(
-    () => applyOpToLocalScene(input as Operation, localScene.forOwner('test'), graph),
+    () =>
+      applyOpToLocalScene(
+        input as Operation,
+        localScene.forOwner('test'),
+        graph,
+      ),
     label,
   ).not.toThrow();
   expect(localScene.isEmpty(), label).toBe(true);
@@ -275,29 +280,49 @@ describe('applyOpToLocalScene', () => {
     const graph = createStandaloneSceneGraph();
     const cases = [
       ['missing geometry', () => ({ type: 'rect', components: {} })],
-      ['non-finite direct geometry', () => ({
-        type: 'rect',
-        components: { transform: { ...TEST_TRANSFORM, width: Infinity } },
-      })],
-      ['non-finite point geometry', () => ({
-        type: 'rect',
-        components: { transform: { width: 80, height: NaN, rotation: 0 } },
-      })],
-      ...throwingTransformCases.map(([label, makeTransform]) => [
-        label,
-        () => ({ type: 'rect', components: { transform: makeTransform() } }),
-      ] as const),
+      [
+        'non-finite direct geometry',
+        () => ({
+          type: 'rect',
+          components: { transform: { ...TEST_TRANSFORM, width: Infinity } },
+        }),
+      ],
+      [
+        'non-finite point geometry',
+        () => ({
+          type: 'rect',
+          components: { transform: { width: 80, height: NaN, rotation: 0 } },
+        }),
+      ],
+      ...throwingTransformCases.map(
+        ([label, makeTransform]) =>
+          [
+            label,
+            () => ({
+              type: 'rect',
+              components: { transform: makeTransform() },
+            }),
+          ] as const,
+      ),
       ...throwingNestedNodeCases,
     ] as const;
     for (const [label, makeNode] of cases) {
-      expectRejectedPreview(graph, {
-        kind: 'insertNode',
-        input: { parentId: null, node: makeNode() },
-      }, label + ' at root');
-      expectRejectedPreview(graph, {
-        kind: 'insertNodeAtPoint',
-        input: { worldX: 20, worldY: 30, node: makeNode() },
-      }, label + ' at a world point');
+      expectRejectedPreview(
+        graph,
+        {
+          kind: 'insertNode',
+          input: { parentId: null, node: makeNode() },
+        },
+        label + ' at root',
+      );
+      expectRejectedPreview(
+        graph,
+        {
+          kind: 'insertNodeAtPoint',
+          input: { worldX: 20, worldY: 30, node: makeNode() },
+        },
+        label + ' at a world point',
+      );
     }
     expect(graph.getRootIds()).toEqual([]);
   });
@@ -384,8 +409,6 @@ describe('applyOpToLocalScene', () => {
       expect(localScene.getNode(ghostId)!.parentId).toBe('missing');
     });
 
-
-
     it('previews a cloned Variant and a default Instance from the same ComponentSet', () => {
       const graph = createStandaloneSceneGraph();
       const variant = createNode('frame', {
@@ -400,7 +423,8 @@ describe('applyOpToLocalScene', () => {
       graph.moveNode(variant.id, set.id);
 
       const variantPreview = readPreview(graph, {
-        kind: 'addVariant', input: { setId: set.id },
+        kind: 'addVariant',
+        input: { setId: set.id },
       });
       expect(variantPreview.size().ghosts).toBeGreaterThanOrEqual(1);
       const [copiedId] = variantPreview.ghostIds();
@@ -417,10 +441,14 @@ describe('applyOpToLocalScene', () => {
       const instance = instancePreview.getNode(instanceId!)!;
       expect(instance.type).toBe('frame');
       expect(instance.components.instance).toMatchObject({
-        componentSetId: set.id, variantId: variant.id,
+        componentSetId: set.id,
+        variantId: variant.id,
       });
       expect(instance.components.transform).toMatchObject({
-        x: 100, y: 50, width: 240, height: 72,
+        x: 100,
+        y: 50,
+        width: 240,
+        height: 72,
       });
       expect(graph.getChildIds(set.id)).toEqual([variant.id]);
       expect(graph.getNode(copy.id)).toBeUndefined();
@@ -434,10 +462,12 @@ describe('applyOpToLocalScene', () => {
       });
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
       try {
-        expect(readPreview(graph, {
-          kind: 'createInstance',
-          input: { componentSetId: 'missing', position: { x: 0, y: 0 } },
-        }).size().ghosts).toBe(0);
+        expect(
+          readPreview(graph, {
+            kind: 'createInstance',
+            input: { componentSetId: 'missing', position: { x: 0, y: 0 } },
+          }).size().ghosts,
+        ).toBe(0);
         expect(warn).toHaveBeenLastCalledWith(
           '[applyOpToLocalScene] createInstance: componentSet not found',
           'missing',
@@ -445,10 +475,12 @@ describe('applyOpToLocalScene', () => {
         warn.mockClear();
 
         graph.addNode(incomplete);
-        expect(readPreview(graph, {
-          kind: 'createInstance',
-          input: { componentSetId: incomplete.id, position: { x: 0, y: 0 } },
-        }).size().ghosts).toBe(0);
+        expect(
+          readPreview(graph, {
+            kind: 'createInstance',
+            input: { componentSetId: incomplete.id, position: { x: 0, y: 0 } },
+          }).size().ghosts,
+        ).toBe(0);
         expect(warn).toHaveBeenLastCalledWith(
           '[applyOpToLocalScene] createInstance: variant not found',
           'missing-variant',
@@ -700,18 +732,21 @@ describe('applyOpToLocalScene', () => {
       graph.addNode(child, frame.id);
 
       const inside = readPreview(graph, {
-        kind: 'moveNode', input: { nodeId: root.id, newParentId: frame.id },
+        kind: 'moveNode',
+        input: { nodeId: root.id, newParentId: frame.id },
       });
       expect(inside.isReparented(root.id)).toBe(true);
       expect(inside.getEffectiveParentId(root.id)).toBe(frame.id);
       expect(graph.getNode(root.id)!.parentId).toBeNull();
 
       const outside = readPreview(graph, {
-        kind: 'moveNode', input: { nodeId: child.id, newParentId: null },
+        kind: 'moveNode',
+        input: { nodeId: child.id, newParentId: null },
       });
       expect(outside.getEffectiveParentId(child.id)).toBeNull();
-      expect(outside.getEffectiveChildEntries(null).map((entry) => entry.id))
-        .toContain(child.id);
+      expect(
+        outside.getEffectiveChildEntries(null).map((entry) => entry.id),
+      ).toContain(child.id);
       expect(graph.getNode(child.id)!.parentId).toBe(frame.id);
     });
   });
@@ -742,7 +777,6 @@ describe('applyOpToLocalScene', () => {
       // Real node is never mutated.
       expect(graph.getNode(rect.id)!.components.transform.x).toBe(10);
     });
-
   });
 
   describe('9b — collection-item ghosts (override)', () => {
@@ -755,20 +789,29 @@ describe('applyOpToLocalScene', () => {
     it('previews append, indexed insert, update, and removal against unchanged authored fills', () => {
       const graph = createStandaloneSceneGraph();
       const single = createNode('rect', { fills: { fills: [solidFill(1)] } });
-      const pair = createNode('rect', { fills: { fills: [solidFill(1), solidFill(0)] } });
+      const pair = createNode('rect', {
+        fills: { fills: [solidFill(1), solidFill(0)] },
+      });
       graph.addNode(single);
       graph.addNode(pair);
-      const itemId = graph.getNode(pair.id)!.components.fills!.fills[0]!.referenceId!;
+      const itemId = graph.getNode(pair.id)!.components.fills!.fills[0]!
+        .referenceId!;
       expect(itemId).toBeTruthy();
-      const base = (nodeId: string) => ({ nodeId, collection: 'fills' as const });
+      const base = (nodeId: string) => ({
+        nodeId,
+        collection: 'fills' as const,
+      });
       const fills = (nodeId: string, operation: Operation) =>
-        readPreview(graph, operation).getEffectiveNode(nodeId)!.components.fills!.fills;
+        readPreview(graph, operation).getEffectiveNode(nodeId)!.components
+          .fills!.fills;
 
       const appended = fills(single.id, {
-        kind: 'insertCollectionItem', input: { ...base(single.id), item: solidFill(0.5) },
+        kind: 'insertCollectionItem',
+        input: { ...base(single.id), item: solidFill(0.5) },
       });
       expect(appended.map(({ paint }) => paint)).toEqual([
-        solidFill(1).paint, solidFill(0.5).paint,
+        solidFill(1).paint,
+        solidFill(0.5).paint,
       ]);
 
       const indexed = fills(pair.id, {
@@ -776,31 +819,47 @@ describe('applyOpToLocalScene', () => {
         input: { ...base(pair.id), item: solidFill(0.25), index: 1 },
       });
       expect(indexed.map(({ paint }) => paint)).toEqual([
-        solidFill(1).paint, solidFill(0.25).paint, solidFill(0).paint,
+        solidFill(1).paint,
+        solidFill(0.25).paint,
+        solidFill(0).paint,
       ]);
 
       const updated = fills(pair.id, {
-        kind: 'updateCollectionItem', input: { ...base(pair.id), itemId, patch: { opacity: 0.2 } },
+        kind: 'updateCollectionItem',
+        input: { ...base(pair.id), itemId, patch: { opacity: 0.2 } },
       });
       expect(updated.map(({ opacity }) => opacity)).toEqual([0.2, 1]);
 
       const removed = fills(pair.id, {
-        kind: 'removeCollectionItem', input: { ...base(pair.id), itemId },
+        kind: 'removeCollectionItem',
+        input: { ...base(pair.id), itemId },
       });
       expect(removed.map(({ paint }) => paint)).toEqual([solidFill(0).paint]);
-      expect(graph.getNode(single.id)!.components.fills?.fills).toMatchObject([solidFill(1)]);
+      expect(graph.getNode(single.id)!.components.fills?.fills).toMatchObject([
+        solidFill(1),
+      ]);
       expect(graph.getNode(pair.id)!.components.fills?.fills).toMatchObject([
-        solidFill(1), solidFill(0),
+        solidFill(1),
+        solidFill(0),
       ]);
     });
 
     it('leaves a fresh overlay empty for a missing node or an empty reorder', () => {
       const graph = createStandaloneSceneGraph();
       const operations = [
-        { kind: 'updateComponent', input: { nodeId: 'missing', key: 'transform', patch: { x: 1 } } },
-        { kind: 'insertCollectionItem', input: { nodeId: 'missing', collection: 'fills', item: solidFill(1) } },
+        {
+          kind: 'updateComponent',
+          input: { nodeId: 'missing', key: 'transform', patch: { x: 1 } },
+        },
+        {
+          kind: 'insertCollectionItem',
+          input: { nodeId: 'missing', collection: 'fills', item: solidFill(1) },
+        },
         { kind: 'removeNode', input: { nodeIds: ['missing'] } },
-        { kind: 'reorderChildren', input: { parentId: null, orderedChildIds: [] } },
+        {
+          kind: 'reorderChildren',
+          input: { parentId: null, orderedChildIds: [] },
+        },
       ] satisfies Operation[];
       for (const op of operations) {
         expect(readPreview(graph, op).isEmpty(), op.kind).toBe(true);
@@ -836,7 +895,6 @@ describe('applyOpToLocalScene', () => {
       // Real graph untouched.
       expect(graph.getNode(a.id)).toBeTruthy();
     });
-
   });
 
   describe('9e — reorderChildren ghost (reorder)', () => {
@@ -869,7 +927,6 @@ describe('applyOpToLocalScene', () => {
       // Real graph order is untouched.
       expect(graph.getChildIds(parent.id)).toEqual([a.id, b.id, c.id]);
     });
-
   });
 
   it('previews default, customized, cleared, and toggled layout without editing authored layout', () => {
@@ -884,65 +941,120 @@ describe('applyOpToLocalScene', () => {
       scene.getEffectiveNode(id)!.components.children?.flexLayout ?? null;
 
     const applied = readPreview(graph, {
-      kind: 'applyAutoLayout', input: { nodeIds: [bare.id] },
+      kind: 'applyAutoLayout',
+      input: { nodeIds: [bare.id] },
     });
     expect(layout(applied, bare.id)?.mode).toBe(DEFAULT_FLEX_LAYOUT.mode);
 
     const customized = readPreview(graph, {
       kind: 'applyAutoLayout',
-      input: { nodeIds: [bare.id], config: { distribution: { mode: 'packed', gap: 24 } } },
+      input: {
+        nodeIds: [bare.id],
+        config: { distribution: { mode: 'packed', gap: 24 } },
+      },
     });
     expect(layout(customized, bare.id)?.distribution.gap).toBe(24);
 
     const removed = readPreview(graph, {
-      kind: 'removeAutoLayout', input: { nodeIds: [layouted.id] },
+      kind: 'removeAutoLayout',
+      input: { nodeIds: [layouted.id] },
     });
     expect(layout(removed, layouted.id)).toBeNull();
 
     const toggled = readPreview(graph, {
-      kind: 'toggleAutoLayout', input: { nodeIds: [bare.id] },
+      kind: 'toggleAutoLayout',
+      input: { nodeIds: [bare.id] },
     });
     applyOpToLocalScene(
       { kind: 'toggleAutoLayout', input: { nodeIds: [layouted.id] } },
-      toggled.forOwner('test'), graph,
+      toggled.forOwner('test'),
+      graph,
     );
     expect(layout(toggled, bare.id)?.mode).toBe(DEFAULT_FLEX_LAYOUT.mode);
     expect(layout(toggled, layouted.id)).toBeNull();
-    expect(graph.getNode(bare.id)!.components.children?.flexLayout ?? null).toBeNull();
-    expect(graph.getNode(layouted.id)!.components.children?.flexLayout)
-      .toMatchObject(DEFAULT_FLEX_LAYOUT);
+    expect(
+      graph.getNode(bare.id)!.components.children?.flexLayout ?? null,
+    ).toBeNull();
+    expect(
+      graph.getNode(layouted.id)!.components.children?.flexLayout,
+    ).toMatchObject(DEFAULT_FLEX_LAYOUT);
   });
 
   it('previews real content and formatting against the same unchanged text body', () => {
     const graph = createStandaloneSceneGraph();
     const rect = createNode('rect');
     const text = createNode('text');
-    text.components.text!.doc = buildTextDocFragment([{ runs: [{ text: 'Original', marks: [] }] }]);
+    text.components.text!.doc = buildTextDocFragment([
+      { runs: [{ text: 'Original', marks: [] }] },
+    ]);
     graph.addNode(text);
     graph.addNode(rect);
     const realDoc = graph.getNode(text.id)!.components.text!.doc;
     const before = textFragmentToPmJson(realDoc);
 
     const cases = [
-      [{ kind: 'setTextContent', input: { nodeId: text.id, text: 'Hello ghost' } },
-        { content: [{ content: [{ text: 'Hello ghost' }] }] }],
-      [{ kind: 'applyTextMark', input: { nodeIds: [text.id], markName: 'fontWeight', value: 700 } },
-        { content: [{ content: [{ marks: [expect.objectContaining({ type: 'fontWeight', attrs: expect.objectContaining({ value: 700 }) })] }] }] }],
-      [{ kind: 'applyParagraphAttr', input: { nodeIds: [text.id], attrName: 'textAlign', value: 'center' } },
-        { content: [{ attrs: { textAlign: 'center' } }] }],
-      [{ kind: 'applyListKind', input: { nodeIds: [text.id], kind: 'bullet' } },
-        { content: [{ type: 'bullet_list', content: [{ type: 'list_item' }] }] }],
+      [
+        {
+          kind: 'setTextContent',
+          input: { nodeId: text.id, text: 'Hello ghost' },
+        },
+        { content: [{ content: [{ text: 'Hello ghost' }] }] },
+      ],
+      [
+        {
+          kind: 'applyTextMark',
+          input: { nodeIds: [text.id], markName: 'fontWeight', value: 700 },
+        },
+        {
+          content: [
+            {
+              content: [
+                {
+                  marks: [
+                    expect.objectContaining({
+                      type: 'fontWeight',
+                      attrs: expect.objectContaining({ value: 700 }),
+                    }),
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      [
+        {
+          kind: 'applyParagraphAttr',
+          input: { nodeIds: [text.id], attrName: 'textAlign', value: 'center' },
+        },
+        { content: [{ attrs: { textAlign: 'center' } }] },
+      ],
+      [
+        {
+          kind: 'applyListKind',
+          input: { nodeIds: [text.id], kind: 'bullet' },
+        },
+        {
+          content: [{ type: 'bullet_list', content: [{ type: 'list_item' }] }],
+        },
+      ],
     ] satisfies [Operation, unknown][];
     for (const [op, expected] of cases) {
-      const output = readPreview(graph, op).getEffectiveNode(text.id)!.components.text!.doc;
+      const output = readPreview(graph, op).getEffectiveNode(text.id)!
+        .components.text!.doc;
       expect(output, op.kind).not.toBe(realDoc);
       expect(textFragmentToPmJson(output), op.kind).toMatchObject(expected);
-      expect(graph.getNode(text.id)!.components.text!.doc, op.kind).toBe(realDoc);
+      expect(graph.getNode(text.id)!.components.text!.doc, op.kind).toBe(
+        realDoc,
+      );
       expect(textFragmentToPmJson(realDoc), op.kind).toEqual(before);
     }
-    expect(readPreview(graph, {
-      kind: 'setTextContent', input: { nodeId: rect.id, text: 'nope' },
-    }).isEmpty()).toBe(true);
+    expect(
+      readPreview(graph, {
+        kind: 'setTextContent',
+        input: { nodeId: rect.id, text: 'nope' },
+      }).isEmpty(),
+    ).toBe(true);
   });
 
   describe('9h — remaining ops', () => {
@@ -1012,10 +1124,14 @@ describe('applyOpToLocalScene', () => {
         ['worldY', false],
       ] as const;
       for (const [field, value] of invalid) {
-        expectRejectedPreview(graph, {
-          kind: 'insertNodeAtPoint',
-          input: { ...origin, [field]: value },
-        }, `${field}: ${String(value)} (${typeof value})`);
+        expectRejectedPreview(
+          graph,
+          {
+            kind: 'insertNodeAtPoint',
+            input: { ...origin, [field]: value },
+          },
+          `${field}: ${String(value)} (${typeof value})`,
+        );
       }
       for (const trap of ['getOwnPropertyDescriptor', 'get'] as const) {
         const input = new Proxy(
@@ -1026,7 +1142,11 @@ describe('applyOpToLocalScene', () => {
             },
           },
         );
-        expectRejectedPreview(graph, { kind: 'insertNodeAtPoint', input }, trap);
+        expectRejectedPreview(
+          graph,
+          { kind: 'insertNodeAtPoint', input },
+          trap,
+        );
       }
     });
 
@@ -1175,7 +1295,9 @@ describe('applyOpToLocalScene', () => {
       expect(ghosts.every((g) => g.components.appearance.opacity === 0.5)).toBe(
         true,
       );
-      const copiedInner = ghosts.find((g) => g.components.componentSet && g.parentId !== null)!;
+      const copiedInner = ghosts.find(
+        (g) => g.components.componentSet && g.parentId !== null,
+      )!;
       const copiedNested = ghosts.find((g) => g.components.instance)!;
       expect(copiedInner.id).not.toBe(innerSet.id);
       expect(copiedNested.components.instance?.componentSetId).toBe(
@@ -1245,7 +1367,11 @@ describe('applyOpToLocalScene', () => {
 
       const aligned = readPreview(graph, {
         kind: 'alignSelection',
-        input: { nodeIds: [a.id, displaced.id], axis: 'horizontal', anchor: 'start' },
+        input: {
+          nodeIds: [a.id, displaced.id],
+          axis: 'horizontal',
+          anchor: 'start',
+        },
       });
       expect(x(aligned, a.id)).toBe(0);
       expect(x(aligned, displaced.id)).toBe(0);
@@ -1254,16 +1380,30 @@ describe('applyOpToLocalScene', () => {
         kind: 'distributeSelection',
         input: { nodeIds: [a.id, b.id, c.id], axis: 'horizontal' },
       });
-      expect([x(distributed, a.id), x(distributed, b.id), x(distributed, c.id)])
-        .toEqual([0, 200, 400]);
+      expect([
+        x(distributed, a.id),
+        x(distributed, b.id),
+        x(distributed, c.id),
+      ]).toEqual([0, 200, 400]);
 
       const moved = readPreview(graph, {
         kind: 'moveSelection',
-        input: { nodeIds: [a.id, b.id], anchorId: a.id, targetParentId: target.id, dropIndex: 0 },
+        input: {
+          nodeIds: [a.id, b.id],
+          anchorId: a.id,
+          targetParentId: target.id,
+          dropIndex: 0,
+        },
       });
       expect(moved.getEffectiveParentId(a.id)).toBe(target.id);
       expect(moved.getEffectiveParentId(b.id)).toBe(target.id);
-      expect(graph.getRootIds()).toEqual([a.id, b.id, c.id, displaced.id, target.id]);
+      expect(graph.getRootIds()).toEqual([
+        a.id,
+        b.id,
+        c.id,
+        displaced.id,
+        target.id,
+      ]);
       expect(graph.getNode(displaced.id)!.components.transform.x).toBe(200);
       expect(graph.getNode(b.id)!.components.transform.x).toBe(120);
     });

@@ -72,7 +72,11 @@ const HOSTS: readonly { host: string; build: () => HostFixture }[] = [
         nodeCount: () => g.nodes.length,
         landedFor: (mode) => mode,
         lastBlendMode: () =>
-          (last(g.nodes)?.components.appearance as { blendMode?: string } | undefined)?.blendMode,
+          (
+            last(g.nodes)?.components.appearance as
+              | { blendMode?: string }
+              | undefined
+          )?.blendMode,
       };
     },
   },
@@ -88,7 +92,9 @@ describe('Fix A3 — an out-of-16 blendMode value is NEVER written silently (thr
         { kind: 'set-scalar', ref, prop: 'blendMode', value: OUT_OF_16 },
       ];
 
-      await expect(fx.backend.commit('bad blend', ops)).rejects.toThrow(Unavailable);
+      await expect(fx.backend.commit('bad blend', ops)).rejects.toThrow(
+        Unavailable,
+      );
       // Atomic pre-flight rejected the WHOLE stream before the create mutated.
       expect(fx.nodeCount()).toBe(0);
     });
@@ -157,7 +163,7 @@ describe('Fix A3 — the bad value is caught in PRE-FLIGHT: a valid write in the
   });
 });
 
-describe("linear-burn — a real crystal/render-core mode OUTSIDE the neutral 16 → LOUD degrade (never silent)", () => {
+describe('linear-burn — a real crystal/render-core mode OUTSIDE the neutral 16 → LOUD degrade (never silent)', () => {
   // `linear-burn` (like its sibling `linear-dodge`) is a first-class crystal blend
   // that render-core paints via a custom SkSL blender, but it has no faithful
   // target in the SDK's neutral 16-CSS vocabulary. It must degrade to a typed
@@ -172,7 +178,9 @@ describe("linear-burn — a real crystal/render-core mode OUTSIDE the neutral 16
         { kind: 'set-scalar', ref, prop: 'blendMode', value: 'linear-burn' },
       ];
 
-      await expect(fx.backend.commit('linear-burn blend', ops)).rejects.toThrow(Unavailable);
+      await expect(fx.backend.commit('linear-burn blend', ops)).rejects.toThrow(
+        Unavailable,
+      );
       expect(fx.nodeCount()).toBe(0);
     });
   }

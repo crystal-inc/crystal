@@ -15,7 +15,13 @@ import {
   validateSetName,
   validateTokenPath,
 } from '../validation';
-import { TokenSetPreparationError, type TokenSetStatus, type Token, type TokenId, type TokenSet } from '../types';
+import {
+  TokenSetPreparationError,
+  type TokenSetStatus,
+  type Token,
+  type TokenId,
+  type TokenSet,
+} from '../types';
 import type {
   NameConflictFailure,
   TokenSetCreateResult,
@@ -27,7 +33,10 @@ import {
   invalidNameFailure,
   tokenNameConflictFailure,
 } from '../tokenStoreHelpers';
-import { indexAfter, sortedEntriesBySysIndex } from '../../crdt/FractionalIndex';
+import {
+  indexAfter,
+  sortedEntriesBySysIndex,
+} from '../../crdt/FractionalIndex';
 import {
   TOKEN_THEME_SET_STATUSES,
   SET_TOKENS,
@@ -49,7 +58,11 @@ import { isTokenSetStatus } from '../preparedEntities';
 import { transact } from '../../crdt/transact';
 import type { NameOwnershipIndex } from '../NameOwnershipIndex';
 import type { TokenStoreInternals } from '../tokenStoreInternals';
-import { deleteFlatMembersOf, getTokenSetStatus, getTokenLocation } from '../queries';
+import {
+  deleteFlatMembersOf,
+  getTokenSetStatus,
+  getTokenLocation,
+} from '../queries';
 
 export function lastSetIndex(ySets: Y.Map<Y.Map<unknown>>): string | null {
   const entries = sortedEntriesBySysIndex(ySets);
@@ -62,7 +75,9 @@ export function findSetNameConflict(
   name: string,
   exceptId: string,
 ): NameConflictFailure<'TokenSetNameConflict'> | undefined {
-  const conflictingIds = ownershipIndex.getSetNameOwners(name).filter((id) => id !== exceptId);
+  const conflictingIds = ownershipIndex
+    .getSetNameOwners(name)
+    .filter((id) => id !== exceptId);
   return conflictingIds.length > 0
     ? freezeResult({
         ok: false as const,
@@ -101,12 +116,19 @@ export function addSet(
       value: String(options.status),
     });
   }
-  if (internals.ySets.has(set.id)) return freezeResult({ ok: true, setId: set.id });
+  if (internals.ySets.has(set.id))
+    return freezeResult({ ok: true, setId: set.id });
   const validName = invalidNameFailure(validateSetName(set.name));
   if (validName) return validName;
-  const setConflict = findSetNameConflict(internals.ownershipIndex, set.name, set.id);
+  const setConflict = findSetNameConflict(
+    internals.ownershipIndex,
+    set.name,
+    set.id,
+  );
   if (setConflict) return setConflict;
-  const preparedTokens: Array<readonly [TokenId, PreparedPersistedTokenRecord]> = [];
+  const preparedTokens: Array<
+    readonly [TokenId, PreparedPersistedTokenRecord]
+  > = [];
   const idsByPath = new Map<string, TokenId[]>();
   for (const [tokenId, token] of Object.entries(set.tokens)) {
     assertValidIdentityString(tokenId, 'token.recordId');
@@ -161,7 +183,8 @@ export function addSet(
   transact(internals.ydoc, internals.origin, () => {
     deleteFlatMembersOf(internals, set.id);
     internals.ySets.set(set.id, yMap);
-    for (const [tokenId, yToken] of yTokens) internals.yTokens.set(tokenId, yToken);
+    for (const [tokenId, yToken] of yTokens)
+      internals.yTokens.set(tokenId, yToken);
     if (options.status !== undefined) {
       internals.ySetStatuses.set(set.id, options.status);
     }
@@ -181,7 +204,11 @@ export function updateSet(
     const validName = invalidNameFailure(validateSetName(partial.name));
     if (validName) return validName;
     if (partial.name !== current.name) {
-      const conflict = findSetNameConflict(internals.ownershipIndex, partial.name, id);
+      const conflict = findSetNameConflict(
+        internals.ownershipIndex,
+        partial.name,
+        id,
+      );
       if (conflict) return conflict;
     }
   }
@@ -225,15 +252,29 @@ export function reorderSets(
     seen.add(id);
   }
   if (duplicateIds.length > 0) {
-    return freezeResult({ ok: false, reason: 'DuplicateSet', setIds: duplicateIds });
+    return freezeResult({
+      ok: false,
+      reason: 'DuplicateSet',
+      setIds: duplicateIds,
+    });
   }
   const unknownIds = newOrder.filter((id) => !internals.setStates.has(id));
   if (unknownIds.length > 0) {
-    return freezeResult({ ok: false, reason: 'UnknownSet', setIds: unknownIds });
+    return freezeResult({
+      ok: false,
+      reason: 'UnknownSet',
+      setIds: unknownIds,
+    });
   }
-  const missingIds = [...internals.setStates.keys()].filter((id) => !seen.has(id));
+  const missingIds = [...internals.setStates.keys()].filter(
+    (id) => !seen.has(id),
+  );
   if (missingIds.length > 0) {
-    return freezeResult({ ok: false, reason: 'MissingSet', setIds: missingIds });
+    return freezeResult({
+      ok: false,
+      reason: 'MissingSet',
+      setIds: missingIds,
+    });
   }
   transact(internals.ydoc, internals.origin, () => {
     let prev: string | null = null;

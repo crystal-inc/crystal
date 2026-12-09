@@ -95,9 +95,11 @@ it('prepares fonts and images only for the selected frame and its layout depende
   const { rasterizer } = fakeRasterizer();
   const faces = vi.fn(noFonts.faces);
   const preparedFamilies: string[][] = [];
-  const ensureResident = vi.fn<typeof noFonts.ensureResident>(async (usages) => {
-    preparedFamilies.push(usages.map(font => font.family));
-  });
+  const ensureResident = vi.fn<typeof noFonts.ensureResident>(
+    async (usages) => {
+      preparedFamilies.push(usages.map((font) => font.family));
+    },
+  );
   const images = vi.fn(async (_key: string) => undefined);
   const result = await renderDetached(
     {
@@ -742,16 +744,31 @@ it('reports the final candidate layout and fitted pixels instead of measuring a 
 it('reports overlapping roots from settled geometry without another document action', async () => {
   const actions = vi.spyOn(WorkspaceActionRunner.prototype, 'run');
   try {
-    const result = await renderDetached(request(
-      `<Frame id="outer" x={30} y={40} w={100} h={100} layout="column" padding={0} gap={0}>
+    const result = await renderDetached(
+      request(
+        `<Frame id="outer" x={30} y={40} w={100} h={100} layout="column" padding={0} gap={0}>
         <Rect id="before" w={20} h={30} ${RED} />
         <Rect id="nested" x={0} y={0} w={20} h={20} ${RED} />
-      </Frame>`, ['outer', 'nested']),
-      { provider: fixedGlyphProvider, rasterizer: fakeRasterizer().rasterizer, images: async () => undefined, fonts: noFonts },
+      </Frame>`,
+        ['outer', 'nested'],
+      ),
+      {
+        provider: fixedGlyphProvider,
+        rasterizer: fakeRasterizer().rasterizer,
+        images: async () => undefined,
+        fonts: noFonts,
+      },
     );
     if (!result.ok) throw new Error(result.detail);
-    expect(result.roots.find(({ id }) => id === 'nested')?.bounds).toEqual({ x: 30, y: 70, width: 20, height: 20 });
-    expect(actions.mock.calls.map(([label]) => label)).not.toContain('Local look final geometry');
+    expect(result.roots.find(({ id }) => id === 'nested')?.bounds).toEqual({
+      x: 30,
+      y: 70,
+      width: 20,
+      height: 20,
+    });
+    expect(actions.mock.calls.map(([label]) => label)).not.toContain(
+      'Local look final geometry',
+    );
   } finally {
     actions.mockRestore();
   }
@@ -1156,37 +1173,57 @@ it('names each program past the program limit of a look as not drawn', async () 
   const sent = rasterize.mock.calls[0]![0] as SceneRasterizerRequestV1;
   expect(sent.materialization.resources.programs).toHaveLength(limit);
   expect(result.programsNotDrawn).toEqual(
-    ids
-      .slice(limit)
-      .map((programId) => ({
-        programId,
-        reason: 'too many programs in one look',
-      })),
+    ids.slice(limit).map((programId) => ({
+      programId,
+      reason: 'too many programs in one look',
+    })),
   );
   expect(LocalAgentRenderResultSchema.safeParse(result).success).toBe(true);
 });
 
 it.each([
-  ['fails', async () => { throw new Error('Worker boot failed'); }],
-  ['is unavailable', async () => ({
-    op: 'render' as const, ok: false as const, reason: 'renderer-unavailable' as const, detail: 'no worker',
-  })],
-])('renders on the canvas thread when the native worker %s, including callers without a signal', async (_case, answer) => {
-  const { rasterizer, rasterize } = fakeRasterizer();
-  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-  const offThread = vi.fn<RenderDetachedOffThread>(async (_request, _editor, signal) => {
-    expect(signal.aborted).toBe(false);
-    return answer();
-  });
-  try {
-    const result = await renderDetached(request(`<Frame id="r" w={2} h={2} ${RED}/>`, ['r']), {
-      provider: fixedGlyphProvider, rasterizer, images: async () => undefined, fonts: noFonts,
-      renderOffThread: offThread,
-    });
-    if (!result.ok) throw new Error(result.detail);
-    expect(offThread).toHaveBeenCalledOnce();
-    expect(rasterize).toHaveBeenCalledOnce();
-  } finally {
-    warn.mockRestore();
-  }
-});
+  [
+    'fails',
+    async () => {
+      throw new Error('Worker boot failed');
+    },
+  ],
+  [
+    'is unavailable',
+    async () => ({
+      op: 'render' as const,
+      ok: false as const,
+      reason: 'renderer-unavailable' as const,
+      detail: 'no worker',
+    }),
+  ],
+])(
+  'renders on the canvas thread when the native worker %s, including callers without a signal',
+  async (_case, answer) => {
+    const { rasterizer, rasterize } = fakeRasterizer();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const offThread = vi.fn<RenderDetachedOffThread>(
+      async (_request, _editor, signal) => {
+        expect(signal.aborted).toBe(false);
+        return answer();
+      },
+    );
+    try {
+      const result = await renderDetached(
+        request(`<Frame id="r" w={2} h={2} ${RED}/>`, ['r']),
+        {
+          provider: fixedGlyphProvider,
+          rasterizer,
+          images: async () => undefined,
+          fonts: noFonts,
+          renderOffThread: offThread,
+        },
+      );
+      if (!result.ok) throw new Error(result.detail);
+      expect(offThread).toHaveBeenCalledOnce();
+      expect(rasterize).toHaveBeenCalledOnce();
+    } finally {
+      warn.mockRestore();
+    }
+  },
+);

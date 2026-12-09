@@ -401,21 +401,50 @@ export const AgentSessionEventPayloadSchema = z
       })
       .strict(),
     /** Bounded operational metadata; provider messages and error text never enter this event. */
-    z.object({
-      kind: z.literal('turn.retry'),
-      attempt: z.number().int().min(1),
-      phase: z.enum(['starting', 'access', 'document', 'execution']),
-      category: z.enum(['model', 'editor', 'infrastructure', 'unexpected']),
-      code: z.enum(['timeout', 'busy', 'unavailable', 'too-large', 'failed', 'cancelled']).optional(),
-    }).strict(),
-    z.object({
-      kind: z.literal('agent.interrupted'),
-      source: z.enum(['parent-abort', 'worker-error']),
-      attempt: z.number().int().min(1),
-      childTurnId: AgentTurnIdSchema.optional(),
-      category: z.enum(['lease-lost', 'model', 'editor', 'infrastructure', 'cancelled', 'unexpected']),
-      code: z.enum(['timeout', 'busy', 'unavailable', 'too-large', 'failed', 'cancelled']).optional(),
-    }).strict(),
+    z
+      .object({
+        kind: z.literal('turn.retry'),
+        attempt: z.number().int().min(1),
+        phase: z.enum(['starting', 'access', 'document', 'execution']),
+        category: z.enum(['model', 'editor', 'infrastructure', 'unexpected']),
+        code: z
+          .enum([
+            'timeout',
+            'busy',
+            'unavailable',
+            'too-large',
+            'failed',
+            'cancelled',
+          ])
+          .optional(),
+      })
+      .strict(),
+    z
+      .object({
+        kind: z.literal('agent.interrupted'),
+        source: z.enum(['parent-abort', 'worker-error']),
+        attempt: z.number().int().min(1),
+        childTurnId: AgentTurnIdSchema.optional(),
+        category: z.enum([
+          'lease-lost',
+          'model',
+          'editor',
+          'infrastructure',
+          'cancelled',
+          'unexpected',
+        ]),
+        code: z
+          .enum([
+            'timeout',
+            'busy',
+            'unavailable',
+            'too-large',
+            'failed',
+            'cancelled',
+          ])
+          .optional(),
+      })
+      .strict(),
     z.object({ kind: z.literal('turn.paused') }).strict(),
     z.object({ kind: z.literal('turn.resumed') }).strict(),
     z.object({ kind: z.literal('turn.completed') }).strict(),
@@ -711,10 +740,15 @@ export const agentContract = {
   sendMessage: oc
     .input(AgentSendMessageInputSchema)
     .output(z.object({ turnId: AgentTurnIdSchema }).strict()),
-  pendingAnalytics: oc.input(z.object({}).strict()).output(z.object({
-    events: z.array(ProductAnalyticsEventSchema).max(20),
-  }).strict()),
-  acknowledgeAnalytics: oc.input(z.object({ eventIds: z.array(z.string().uuid()).max(20) }).strict())
+  pendingAnalytics: oc.input(z.object({}).strict()).output(
+    z
+      .object({
+        events: z.array(ProductAnalyticsEventSchema).max(20),
+      })
+      .strict(),
+  ),
+  acknowledgeAnalytics: oc
+    .input(z.object({ eventIds: z.array(z.string().uuid()).max(20) }).strict())
     .output(z.object({ acknowledged: z.literal(true) }).strict()),
   /** Every event after `sinceSeq`, then live ones until the caller aborts; resume with the last `seq` seen. */
   events: oc

@@ -11,11 +11,25 @@ export type ImageScaleMode = 'fill' | 'fit' | 'crop' | 'tile';
 /** How a dedicated image node fits its raster into its box. */
 export type ImageFit = 'fill' | 'contain' | 'cover' | 'crop' | 'tile';
 
-export const IMAGE_SCALE_MODES = ['fill', 'fit', 'crop', 'tile'] as const satisfies readonly ImageScaleMode[];
-export const IMAGE_FITS = ['fill', 'contain', 'cover', 'crop', 'tile'] as const satisfies readonly ImageFit[];
+export const IMAGE_SCALE_MODES = [
+  'fill',
+  'fit',
+  'crop',
+  'tile',
+] as const satisfies readonly ImageScaleMode[];
+export const IMAGE_FITS = [
+  'fill',
+  'contain',
+  'cover',
+  'crop',
+  'tile',
+] as const satisfies readonly ImageFit[];
 
 export function isImageScaleMode(value: unknown): value is ImageScaleMode {
-  return typeof value === 'string' && IMAGE_SCALE_MODES.includes(value as ImageScaleMode);
+  return (
+    typeof value === 'string' &&
+    IMAGE_SCALE_MODES.includes(value as ImageScaleMode)
+  );
 }
 
 export function isImageFit(value: unknown): value is ImageFit {
@@ -57,22 +71,34 @@ export const IMAGE_ADJUSTMENT_KEYS = [
 ] as const satisfies readonly (keyof ImageAdjustments)[];
 
 /** Closed runtime guard for the exact seven-field, normalized adjustment value. */
-export function isCanonicalImageAdjustments(value: unknown): value is ImageAdjustments {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+export function isCanonicalImageAdjustments(
+  value: unknown,
+): value is ImageAdjustments {
+  if (value === null || typeof value !== 'object' || Array.isArray(value))
+    return false;
   const record = value as Record<string, unknown>;
   const keys = Object.keys(record);
   return (
     keys.length === IMAGE_ADJUSTMENT_KEYS.length &&
-    keys.every((key) => IMAGE_ADJUSTMENT_KEYS.includes(key as keyof ImageAdjustments)) &&
+    keys.every((key) =>
+      IMAGE_ADJUSTMENT_KEYS.includes(key as keyof ImageAdjustments),
+    ) &&
     IMAGE_ADJUSTMENT_KEYS.every((key) => {
       const field = record[key];
-      return typeof field === 'number' && Number.isFinite(field) && field >= -1 && field <= 1;
+      return (
+        typeof field === 'number' &&
+        Number.isFinite(field) &&
+        field >= -1 &&
+        field <= 1
+      );
     })
   );
 }
 
 /** `true` when every adjustment is (near) zero — a no-op tone that need not cross. */
-export function adjustmentsAreNeutral(a: ImageAdjustments | undefined): boolean {
+export function adjustmentsAreNeutral(
+  a: ImageAdjustments | undefined,
+): boolean {
   if (a === undefined) return true;
   return IMAGE_ADJUSTMENT_KEYS.every((k) => Math.abs(a[k]) < 1e-6);
 }
@@ -81,9 +107,18 @@ export function adjustmentsAreNeutral(a: ImageAdjustments | undefined): boolean 
  * A 2×3 affine crop transform, row-major `[a, b, tx, c, d, ty]`, selecting the
  * source sub-region under `crop` scale mode (identity = the whole image).
  */
-export type ImageCropTransform = [number, number, number, number, number, number];
+export type ImageCropTransform = [
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+];
 
-export function isImageCropTransform(value: unknown): value is ImageCropTransform {
+export function isImageCropTransform(
+  value: unknown,
+): value is ImageCropTransform {
   return (
     Array.isArray(value) &&
     value.length === 6 &&
@@ -95,6 +130,11 @@ export const IDENTITY_CROP: ImageCropTransform = [1, 0, 0, 0, 1, 0];
 
 export function cropIsIdentity(t: ImageCropTransform): boolean {
   return (
-    t[0] === 1 && t[1] === 0 && t[2] === 0 && t[3] === 0 && t[4] === 1 && t[5] === 0
+    t[0] === 1 &&
+    t[1] === 0 &&
+    t[2] === 0 &&
+    t[3] === 0 &&
+    t[4] === 1 &&
+    t[5] === 0
   );
 }

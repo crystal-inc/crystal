@@ -185,14 +185,19 @@ describe('font normalizer (node)', () => {
 
   it('retries the wasm after a failed load instead of keeping the failure', async () => {
     const real = await readFile(
-      join(dirname(createRequire(import.meta.url).resolve('harfbuzzjs')), 'harfbuzz-subset.wasm'),
+      join(
+        dirname(createRequire(import.meta.url).resolve('harfbuzzjs')),
+        'harfbuzz-subset.wasm',
+      ),
     );
     const readSubsetWasm = vi
       .fn<() => Promise<Uint8Array>>()
       .mockRejectedValueOnce(new Error('EIO'))
       .mockResolvedValue(real);
     const flaky = createNodeFontWasmLoaders({ readSubsetWasm });
-    await expect(flaky.instanceAxes(ttf, { opsz: 32 }, BUDGET)).resolves.toBeNull();
+    await expect(
+      flaky.instanceAxes(ttf, { opsz: 32 }, BUDGET),
+    ).resolves.toBeNull();
     const retried = await flaky.instanceAxes(ttf, { opsz: 32 }, BUDGET);
     expect(retried?.byteLength).toBeGreaterThan(0);
     expect(readSubsetWasm).toHaveBeenCalledTimes(2);

@@ -1,14 +1,20 @@
 import { describe, it, expect } from 'vitest';
 import { runPenpotPluginRich } from '../../../../src/frontends/facade/penpot/penpotFacade';
 import type { RichReadBackend } from '../../../../src/frontends/facade/runWithFacade';
-import { nodeId, type NodeId, type Operation } from '../../../../src/ir/operation';
+import {
+  nodeId,
+  type NodeId,
+  type Operation,
+} from '../../../../src/ir/operation';
 import type { Effect, RichNodeSnapshot } from '../../../../src/ir/read';
 import { solid } from '../../../../src/paint';
 import { stroke } from '../../../../src/stroke';
 import { Unimplemented, Unavailable } from '../../../../src/errors';
 
 /** Build a neutral rich snapshot with sensible defaults for the fields a test doesn't set. */
-function rich(partial: Omit<Partial<RichNodeSnapshot>, 'id'> & { id: string }): RichNodeSnapshot {
+function rich(
+  partial: Omit<Partial<RichNodeSnapshot>, 'id'> & { id: string },
+): RichNodeSnapshot {
   return {
     kind: 'rect',
     x: 0,
@@ -33,14 +39,23 @@ function rich(partial: Omit<Partial<RichNodeSnapshot>, 'id'> & { id: string }): 
 }
 
 /** A `RichReadBackend` fake seeded with a rich tree + selection + root. */
-function richBackend(opts: { nodes?: RichNodeSnapshot[]; selection?: string[]; root?: string } = {}) {
+function richBackend(
+  opts: {
+    nodes?: RichNodeSnapshot[];
+    selection?: string[];
+    root?: string;
+  } = {},
+) {
   const nodes = opts.nodes ?? [];
-  const byId = new Map<string, RichNodeSnapshot>(nodes.map((n) => [String(n.id), n]));
+  const byId = new Map<string, RichNodeSnapshot>(
+    nodes.map((n) => [String(n.id), n]),
+  );
   const committed: { label: string; ops: Operation[] }[] = [];
   let n = 0;
   const backend: RichReadBackend = {
     hydrate: async () => new Map(),
-    selection: async (): Promise<readonly NodeId[]> => (opts.selection ?? []).map(nodeId),
+    selection: async (): Promise<readonly NodeId[]> =>
+      (opts.selection ?? []).map(nodeId),
     commit: async (label, ops) => {
       committed.push({ label, ops });
       return [];
@@ -51,13 +66,22 @@ function richBackend(opts: { nodes?: RichNodeSnapshot[]; selection?: string[]; r
       const all = [...byId.values()];
       return filter ? all.filter(filter) : all;
     },
-    getSelectionRich: async () => (opts.selection ?? []).flatMap((id) => (byId.has(id) ? [byId.get(id)!] : [])),
+    getSelectionRich: async () =>
+      (opts.selection ?? []).flatMap((id) =>
+        byId.has(id) ? [byId.get(id)!] : [],
+      ),
     getPageRoot: async () => (opts.root ? (byId.get(opts.root) ?? null) : null),
   };
   return { backend, committed };
 }
 
-const dropShadow: Effect = { type: 'dropShadow', visible: true, color: '#00000080', offset: { x: 1, y: 1 }, radius: 4 };
+const dropShadow: Effect = {
+  type: 'dropShadow',
+  visible: true,
+  color: '#00000080',
+  offset: { x: 1, y: 1 },
+  radius: 4,
+};
 const blur: Effect = { type: 'blur', visible: true, radius: 8 };
 
 describe('penpot façade — rich reads over a stubbed rich backend', () => {
@@ -68,7 +92,9 @@ describe('penpot façade — rich reads over a stubbed rich backend', () => {
 
     await runPenpotPluginRich(backend, (penpot) => {
       expect(penpot.currentPage.getShapeById('g')!.type).toBe('group');
-      expect(() => penpot.currentPage.getShapeById('l')!.type).toThrow(Unavailable);
+      expect(() => penpot.currentPage.getShapeById('l')!.type).toThrow(
+        Unavailable,
+      );
     });
   });
 
@@ -82,14 +108,23 @@ describe('penpot façade — rich reads over a stubbed rich backend', () => {
       childrenIds: [nodeId('c')],
     });
     const child = rich({ id: 'c', name: 'Child', parentId: nodeId('p') });
-    const { backend } = richBackend({ nodes: [parent, child], selection: ['p'] });
+    const { backend } = richBackend({
+      nodes: [parent, child],
+      selection: ['p'],
+    });
 
     const read = await runPenpotPluginRich(backend, (penpot) => {
       const node = penpot.selection[0]!;
-      return { strokes: node.strokes, shadows: node.shadows, childIds: node.children.map((c) => c.id) };
+      return {
+        strokes: node.strokes,
+        shadows: node.shadows,
+        childIds: node.children.map((c) => c.id),
+      };
     });
 
-    expect(read.strokes).toEqual([stroke({ color: '#0000ff', width: 2, align: 'inside' })]);
+    expect(read.strokes).toEqual([
+      stroke({ color: '#0000ff', width: 2, align: 'inside' }),
+    ]);
     expect(read.shadows).toEqual([dropShadow]); // blur excluded
     expect(read.childIds).toEqual(['c']);
   });
@@ -146,9 +181,17 @@ describe('penpot façade — rich reads over a stubbed rich backend', () => {
     const { backend } = richBackend({ nodes });
 
     const read = await runPenpotPluginRich(backend, (penpot) => ({
-      all: penpot.currentPage.findShapes().map((s) => s.id).sort(),
-      byName: penpot.currentPage.findShapes({ name: 'Hero' }).map((s) => s.id).sort(),
-      byType: penpot.currentPage.findShapes({ type: 'ellipse' }).map((s) => s.id),
+      all: penpot.currentPage
+        .findShapes()
+        .map((s) => s.id)
+        .sort(),
+      byName: penpot.currentPage
+        .findShapes({ name: 'Hero' })
+        .map((s) => s.id)
+        .sort(),
+      byType: penpot.currentPage
+        .findShapes({ type: 'ellipse' })
+        .map((s) => s.id),
     }));
 
     expect(read.all).toEqual(['e', 'f', 'r']);
@@ -161,7 +204,10 @@ describe('penpot façade — rich reads over a stubbed rich backend', () => {
     const { backend } = richBackend({ nodes: [box], selection: ['b'] });
 
     await expect(
-      runPenpotPluginRich(backend, (penpot) => (penpot.selection[0]! as unknown as { blur: unknown }).blur),
+      runPenpotPluginRich(
+        backend,
+        (penpot) => (penpot.selection[0]! as unknown as { blur: unknown }).blur,
+      ),
     ).rejects.toBeInstanceOf(Unimplemented);
   });
 });

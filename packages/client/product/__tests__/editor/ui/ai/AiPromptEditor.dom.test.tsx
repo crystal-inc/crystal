@@ -129,13 +129,18 @@ it('adds a video copied from Finder through the same attachment path as a picked
 it.each(['browser', 'native'] as const)(
   'shows pasted text as a regular TXT attachment in the %s composer',
   async (host) => {
-    const restore = host === 'native' ? stubClipboardFiles(async () => []) : undefined;
-    const attach = vi.fn((files: readonly PickedFile[]) => files.map(attachmentFromPickedFile));
+    const restore =
+      host === 'native' ? stubClipboardFiles(async () => []) : undefined;
+    const attach = vi.fn((files: readonly PickedFile[]) =>
+      files.map(attachmentFromPickedFile),
+    );
     const text = ' 💪'.repeat(5_000) + 'ą';
     const onSubmit = vi.fn();
     function Composer() {
       const [value, setValue] = useState('');
-      const [attachments, setAttachments] = useState<readonly AiAttachmentRef[]>([]);
+      const [attachments, setAttachments] = useState<
+        readonly AiAttachmentRef[]
+      >([]);
       return (
         <AiChatInput
           id='composer'
@@ -170,7 +175,9 @@ it.each(['browser', 'native'] as const)(
       });
       expect(contents).toBe(text);
       fireEvent.keyDown(input, { key: 'Enter' });
-      expect(onSubmit).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^\[\[attachment:/));
+      expect(onSubmit).toHaveBeenCalledExactlyOnceWith(
+        expect.stringMatching(/^\[\[attachment:/),
+      );
     } finally {
       restore?.();
     }
@@ -181,7 +188,14 @@ it('keeps a 10,000-code-point clipboard paste in the text field', async () => {
   const text = '💪'.repeat(10_000);
   const attach = vi.fn(() => []);
   const onValueChange = vi.fn();
-  render(<AiChatInput id='composer' value='' onValueChange={onValueChange} onAttachFiles={attach} />);
+  render(
+    <AiChatInput
+      id='composer'
+      value=''
+      onValueChange={onValueChange}
+      onAttachFiles={attach}
+    />,
+  );
   fireEvent.paste(screen.getByRole('textbox', { name: 'Ask AI' }), {
     clipboardData: {
       files: [],
@@ -217,10 +231,13 @@ it('stops typing at a million Unicode characters and still accepts file attachme
   fireEvent.paste(input, {
     clipboardData: {
       files: [],
-      getData: (type: string) => (type === 'text/plain' ? 'x'.repeat(10_001) : ''),
+      getData: (type: string) =>
+        type === 'text/plain' ? 'x'.repeat(10_001) : '',
     },
   });
-  expect(within(input).getByRole('button', { name: 'Preview photo.png' })).toBeTruthy();
+  expect(
+    within(input).getByRole('button', { name: 'Preview photo.png' }),
+  ).toBeTruthy();
 });
 
 it('applies the plain draft limit and accepts shrinking an oversized restored draft', () => {
@@ -303,7 +320,10 @@ it('keeps ordinary text pastes in order when the native clipboard reads finish o
 it('replaces the original selection and preserves text inserted at its edge during the native read', async () => {
   let finish!: (files: readonly PickedFile[]) => void;
   const restore = stubClipboardFiles(
-    () => new Promise((resolve) => { finish = resolve; }),
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
   );
   const onValueChange = vi.fn();
   const composer = (value: string) => (

@@ -1,4 +1,4 @@
-import type { SceneGraphLike } from "../scene/SceneGraphLike";
+import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import type { Point, WorldTransform } from './types';
 import {
   decomposeAffine,
@@ -139,9 +139,12 @@ export function localPositionUnderParent(
   if (!parentId) return { x: world.x, y: world.y };
 
   const { width, height } = node.components.transform;
-  const centre = mapAffinePoint(invertAffine(nodeWorldAffine(graph, parentId)), {
-    x: world.x + width / 2,
-    y: world.y + height / 2,
-  });
+  const centre = mapAffinePoint(
+    invertAffine(nodeWorldAffine(graph, parentId)),
+    {
+      x: world.x + width / 2,
+      y: world.y + height / 2,
+    },
+  );
   return { x: centre.x - width / 2, y: centre.y - height / 2 };
 }

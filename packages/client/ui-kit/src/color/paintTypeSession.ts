@@ -52,7 +52,9 @@ function toGradient(
   if (paint.type === type) return paint;
 
   const fromGradient =
-    paint.type !== 'solid' && paint.type !== 'image' && paint.type !== 'program';
+    paint.type !== 'solid' &&
+    paint.type !== 'image' &&
+    paint.type !== 'program';
   const stops = fromGradient
     ? paint.stops
     : [

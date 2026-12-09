@@ -15,7 +15,11 @@ import { SceneSchemaError } from './errors';
 export function decodeStrokeWeight(raw: unknown): StrokeWeight {
   const parsed = parseStrokeWeight(raw);
   if (parsed === null) {
-    throw new SceneSchemaError({ kind: 'InvalidStrokeWeight', component: 'strokes', value: raw });
+    throw new SceneSchemaError({
+      kind: 'InvalidStrokeWeight',
+      component: 'strokes',
+      value: raw,
+    });
   }
   return parsed;
 }

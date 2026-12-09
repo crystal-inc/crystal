@@ -1,9 +1,4 @@
-import {
-  act,
-  cleanup,
-  render,
-  screen,
-} from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -130,7 +125,9 @@ describe('EditorZoomControl', () => {
     const page = doc.getPages()[0]!;
     act(() => useActivePageStore.getState().setActivePageId(page.id));
     try {
-      await user.click(screen.getByRole('button', { name: /Open view options/ }));
+      await user.click(
+        screen.getByRole('button', { name: /Open view options/ }),
+      );
       expect(screen.getByRole('button', { name: 'Zoom in' })).toBeTruthy();
       await user.click(screen.getByRole('button', { name: /^Canvas color/ }));
       const hex = screen.getByRole('textbox', { name: 'Hex color' });

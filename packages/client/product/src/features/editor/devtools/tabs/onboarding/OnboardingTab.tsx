@@ -35,13 +35,17 @@ export function OnboardingTab() {
       </div>
       <div className='flex items-center justify-between gap-3'>
         <label htmlFor={id}>Always show on launch</label>
-        <Toggle id={id} checked={replay.always} onChange={setAlwaysReplayOnboarding} />
+        <Toggle
+          id={id}
+          checked={replay.always}
+          onChange={setAlwaysReplayOnboarding}
+        />
       </div>
       <p className='text-foreground-muted'>
-        A first user’s whole flow: the questions, then this device’s setup (Connect
-        agents, Connect MCP; macOS app only). Starts where a new account lands
-        after sign-up: the dashboard, then a new empty file in Drafts. Answers stay on
-        this device and are not saved.
+        A first user’s whole flow: the questions, then this device’s setup
+        (Connect agents, Connect MCP; macOS app only). Starts where a new
+        account lands after sign-up: the dashboard, then a new empty file in
+        Drafts. Answers stay on this device and are not saved.
       </p>
       <div className='flex items-center justify-between gap-3'>
         <span>Device setup</span>
@@ -55,9 +59,10 @@ export function OnboardingTab() {
         </button>
       </div>
       <p className='text-foreground-muted'>
-        The device’s setup on its own, as a signed-in user meets it on a new Mac: Connect
-        agents, then Connect MCP. A choice you make in it is recorded and acted
-        on (an automatic one edits the apps’ settings); leaving it records nothing.
+        The device’s setup on its own, as a signed-in user meets it on a new
+        Mac: Connect agents, then Connect MCP. A choice you make in it is
+        recorded and acted on (an automatic one edits the apps’ settings);
+        leaving it records nothing.
       </p>
     </div>
   );

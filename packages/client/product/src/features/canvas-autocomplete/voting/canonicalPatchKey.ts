@@ -12,13 +12,16 @@ import type { ValidCompletion } from '../types';
  * canonical helper, a string may be as long as anything the engine's serialized document could
  * carry (a long text run, a data-URL image `src`), not the 16 384 default of an ordinary field.
  */
-const BUDGET: CanonicalJsonStringBudget = { maxStringLength: NATIVE_SCENE_SERIALIZED_DOCUMENT_MAX_LENGTH };
+const BUDGET: CanonicalJsonStringBudget = {
+  maxStringLength: NATIVE_SCENE_SERIALIZED_DOCUMENT_MAX_LENGTH,
+};
 
 /**
  * Geometry agrees to the unit; a fraction (opacity, smoothing, a colour channel) to 0.01 —
  * rounding those to the unit would make two disagreeing replies vote together.
  */
-const roundNumber = (v: number): number => (Math.abs(v) >= 1 ? Math.round(v) : Math.round(v * 100) / 100);
+const roundNumber = (v: number): number =>
+  Math.abs(v) >= 1 ? Math.round(v) : Math.round(v * 100) / 100;
 
 /**
  * Structural identity of a completion's patch. Ids the model invented (`addedIds`) are renamed
@@ -37,11 +40,15 @@ export function canonicalPatchKey(completion: ValidCompletion): string {
     if (typeof v === 'number') return roundNumber(v);
     if (Array.isArray(v)) return v.map(value);
     if (v !== null && typeof v === 'object') {
-      return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, value(x)]));
+      return Object.fromEntries(
+        Object.entries(v).map(([k, x]) => [k, value(x)]),
+      );
     }
     return v;
   };
-  const attrs = (a: Readonly<Record<string, CrystalAttrValue>>): CanonicalJsonValue =>
+  const attrs = (
+    a: Readonly<Record<string, CrystalAttrValue>>,
+  ): CanonicalJsonValue =>
     Object.fromEntries(Object.entries(a).map(([k, v]) => [k, value(v)]));
   const ops = completion.patch.map((op: CrystalPatchOp): CanonicalJsonValue => {
     switch (op.op) {
@@ -56,13 +63,33 @@ export function canonicalPatchKey(completion: ValidCompletion): string {
           text: op.node.text as CanonicalJsonValue,
         };
       case 'set':
-        return { op: 'set', id: nameOf(op.id), attrs: attrs(op.attrs), unset: [...op.unset].sort() };
+        return {
+          op: 'set',
+          id: nameOf(op.id),
+          attrs: attrs(op.attrs),
+          unset: [...op.unset].sort(),
+        };
       case 'text':
-        return { op: 'text', id: nameOf(op.id), doc: op.doc as CanonicalJsonValue };
+        return {
+          op: 'text',
+          id: nameOf(op.id),
+          doc: op.doc as CanonicalJsonValue,
+        };
       case 'move':
-        return { op: 'move', id: nameOf(op.id), pageId: op.pageId, parent: nameOf(op.parentId), index: op.index };
+        return {
+          op: 'move',
+          id: nameOf(op.id),
+          pageId: op.pageId,
+          parent: nameOf(op.parentId),
+          index: op.index,
+        };
       case 'reorder':
-        return { op: 'reorder', pageId: op.pageId, parent: nameOf(op.parentId), order: op.order.map(nameOf) };
+        return {
+          op: 'reorder',
+          pageId: op.pageId,
+          parent: nameOf(op.parentId),
+          order: op.order.map(nameOf),
+        };
       default:
         return { op: op.op, raw: op as unknown as CanonicalJsonValue };
     }

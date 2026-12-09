@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { DevTraceChannel, DevTraceEntry, DevTraceListener, DevTraceStore } from '@repo/shared';
+import type {
+  DevTraceChannel,
+  DevTraceEntry,
+  DevTraceListener,
+  DevTraceStore,
+} from '@repo/shared';
 import {
   TRACE_COMPLETED_CAPACITY,
   TRACE_RECORDING_CAPACITY,
@@ -48,7 +53,11 @@ class FakeTraceSource implements DevTraceStore {
   }
 
   emit(channel: DevTraceChannel, event = `${channel}.event`): void {
-    this.emitWithDetails(channel, Object.freeze({ sequence: this.nextSequence + 1 }), event);
+    this.emitWithDetails(
+      channel,
+      Object.freeze({ sequence: this.nextSequence + 1 }),
+      event,
+    );
   }
 
   emitWithDetails(
@@ -68,7 +77,9 @@ class FakeTraceSource implements DevTraceStore {
   }
 }
 
-function makeRecorder(options: { recordingCapacity?: number; completedCapacity?: number } = {}) {
+function makeRecorder(
+  options: { recordingCapacity?: number; completedCapacity?: number } = {},
+) {
   const source = new FakeTraceSource();
   let now = 100;
   let nextId = 0;
@@ -178,7 +189,8 @@ describe('trace recorder', () => {
 
     expect(first).toMatchObject({ ok: true });
     expect(second).toMatchObject({ ok: true });
-    if (!first.ok || !second.ok) throw new Error('expected completed recordings');
+    if (!first.ok || !second.ok)
+      throw new Error('expected completed recordings');
     expect(first.recording.id).toMatch(UUID_V4_PATTERN);
     expect(second.recording.id).toMatch(UUID_V4_PATTERN);
     expect(first.recording.id).not.toBe(second.recording.id);
@@ -197,7 +209,8 @@ describe('trace recorder', () => {
 
     expect(first).toMatchObject({ ok: true });
     expect(second).toMatchObject({ ok: true });
-    if (!first.ok || !second.ok) throw new Error('expected completed recordings');
+    if (!first.ok || !second.ok)
+      throw new Error('expected completed recordings');
     expect(first.recording.id).toMatch(UUID_V4_PATTERN);
     expect(second.recording.id).toMatch(UUID_V4_PATTERN);
     expect(first.recording.id).not.toBe(second.recording.id);
@@ -239,7 +252,10 @@ describe('trace recorder', () => {
 
     expect(source.subscribeCalls).toBe(2);
     expect(source.unsubscribeCalls).toBe(1);
-    expect(result).toMatchObject({ ok: true, recording: { entries: [{ sequence: 1 }] } });
+    expect(result).toMatchObject({
+      ok: true,
+      recording: { entries: [{ sequence: 1 }] },
+    });
     currentDetach();
     expect(source.unsubscribeCalls).toBe(2);
   });
@@ -266,8 +282,12 @@ describe('trace recorder', () => {
     source.emit('workspace');
     const result = recorder.stop();
 
-    expect(result).toMatchObject({ ok: true, recording: { channels: ['pointer'], entries: [] } });
-    if (result.ok) expect(Object.isFrozen(result.recording.channels)).toBe(true);
+    expect(result).toMatchObject({
+      ok: true,
+      recording: { channels: ['pointer'], entries: [] },
+    });
+    if (result.ok)
+      expect(Object.isFrozen(result.recording.channels)).toBe(true);
   });
 
   it('records only future matching trace events', () => {
@@ -281,7 +301,9 @@ describe('trace recorder', () => {
 
     expect(result).toMatchObject({
       ok: true,
-      recording: { entries: [expect.objectContaining({ sequence: 3, channel: 'pointer' })] },
+      recording: {
+        entries: [expect.objectContaining({ sequence: 3, channel: 'pointer' })],
+      },
     });
   });
 
@@ -290,11 +312,17 @@ describe('trace recorder', () => {
     recorder.attach();
     recorder.start(['pointer']);
     source.emit('pointer');
-    expect(recorder.start(['workspace'])).toEqual({ ok: false, reason: 'already-recording' });
+    expect(recorder.start(['workspace'])).toEqual({
+      ok: false,
+      reason: 'already-recording',
+    });
     source.emit('pointer');
     const result = recorder.stop();
 
-    expect(result).toMatchObject({ ok: true, recording: { entries: [{ sequence: 1 }, { sequence: 2 }] } });
+    expect(result).toMatchObject({
+      ok: true,
+      recording: { entries: [{ sequence: 1 }, { sequence: 2 }] },
+    });
   });
 
   it('returns an explicit idle-stop failure without creating a recording', () => {
@@ -309,7 +337,10 @@ describe('trace recorder', () => {
     recorder.start(['pointer']);
     const result = recorder.stop();
 
-    expect(result).toMatchObject({ ok: true, recording: { entries: [], droppedEvents: 0 } });
+    expect(result).toMatchObject({
+      ok: true,
+      recording: { entries: [], droppedEvents: 0 },
+    });
     expect(recorder.getLifecycleSnapshot().recordings).toHaveLength(1);
   });
 
@@ -322,7 +353,12 @@ describe('trace recorder', () => {
     source.emit('workspace');
     const result = recorder.stop();
 
-    expect(result).toMatchObject({ ok: true, recording: { entries: [{ sequence: 1 }, { sequence: 2 }, { sequence: 3 }] } });
+    expect(result).toMatchObject({
+      ok: true,
+      recording: {
+        entries: [{ sequence: 1 }, { sequence: 2 }, { sequence: 3 }],
+      },
+    });
   });
 
   it('keeps the newest active events and reports active overflow drops', () => {
@@ -336,7 +372,10 @@ describe('trace recorder', () => {
 
     expect(result).toMatchObject({
       ok: true,
-      recording: { entries: [{ sequence: 2 }, { sequence: 3 }], droppedEvents: 1 },
+      recording: {
+        entries: [{ sequence: 2 }, { sequence: 3 }],
+        droppedEvents: 1,
+      },
     });
   });
 
@@ -349,7 +388,10 @@ describe('trace recorder', () => {
 
     expect(result).toMatchObject({
       ok: true,
-      recording: { entries: [{ sequence: 8 }, { sequence: 9 }, { sequence: 10 }], droppedEvents: 7 },
+      recording: {
+        entries: [{ sequence: 8 }, { sequence: 9 }, { sequence: 10 }],
+        droppedEvents: 7,
+      },
     });
   });
 
@@ -392,10 +434,11 @@ describe('trace recorder', () => {
     recorder.start(['pointer']);
     recorder.stop();
 
-    expect(recorder.getLifecycleSnapshot().recordings.map((recording) => recording.id)).toEqual([
-      'recording-2',
-      'recording-3',
-    ]);
+    expect(
+      recorder
+        .getLifecycleSnapshot()
+        .recordings.map((recording) => recording.id),
+    ).toEqual(['recording-2', 'recording-3']);
   });
 
   it('deletes and clears recordings without changing the background source', () => {
@@ -452,8 +495,14 @@ describe('trace recorder', () => {
       ok: true,
       recording: { entries: [{ details: { nested: { value: 'before' } } }] },
     });
-    expect(snapshot.entries[0]!.details).toMatchObject({ nested: { value: 'before' } });
-    expect(Object.isFrozen((snapshot.entries[0]!.details as { nested: object }).nested)).toBe(true);
+    expect(snapshot.entries[0]!.details).toMatchObject({
+      nested: { value: 'before' },
+    });
+    expect(
+      Object.isFrozen(
+        (snapshot.entries[0]!.details as { nested: object }).nested,
+      ),
+    ).toBe(true);
   });
 
   it('filters a fixed snapshot without reading events emitted afterwards', () => {
@@ -484,7 +533,10 @@ describe('trace recorder', () => {
     const result = recorder.stop();
 
     expect(recorder.getLifecycleSnapshot().recordings).toHaveLength(1);
-    expect(result).toMatchObject({ ok: true, recording: { entries: [{ sequence: 2 }] } });
+    expect(result).toMatchObject({
+      ok: true,
+      recording: { entries: [{ sequence: 2 }] },
+    });
   });
 
   it('does not notify state listeners for individual trace events', () => {

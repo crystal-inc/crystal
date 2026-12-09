@@ -25,9 +25,15 @@ describe('LocalScene ownership', () => {
 
   it('isolates every projection kind and lets an owner clear only itself', () => {
     const graph = createStandaloneSceneGraph();
-    const first = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
-    const second = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const first = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    const second = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(first);
     graph.addNode(second);
     graph.addNode(frame);
@@ -35,8 +41,12 @@ describe('LocalScene ownership', () => {
     const scene = new LocalScene(graph);
     const ownerA = scene.forOwner(Symbol('a'));
     const ownerB = scene.forOwner(Symbol('b'));
-    const ghostA = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
-    const ghostB = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const ghostA = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    const ghostB = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
 
     ownerA.batch(() => {
       ownerA.addGhost(ghostA, null, 'a');
@@ -50,14 +60,26 @@ describe('LocalScene ownership', () => {
       ownerB.reorder(second.id, 'z');
     });
 
-    expect(scene.getEffectiveNode(first.id)?.components.transform).toMatchObject({ x: 10, y: 20 });
-    expect(scene.getEffectiveNodeExcluding(first.id, ownerA.owner)?.components.transform.x).toBe(0);
-    expect(scene.getEffectiveNodeExcluding(first.id, ownerB.owner)?.components.transform.y).toBe(0);
+    expect(
+      scene.getEffectiveNode(first.id)?.components.transform,
+    ).toMatchObject({ x: 10, y: 20 });
+    expect(
+      scene.getEffectiveNodeExcluding(first.id, ownerA.owner)?.components
+        .transform.x,
+    ).toBe(0);
+    expect(
+      scene.getEffectiveNodeExcluding(first.id, ownerB.owner)?.components
+        .transform.y,
+    ).toBe(0);
     expect(scene.getEffectiveNode(frame.id)).toBeUndefined();
-    expect(scene.getEffectiveNodeExcluding(frame.id, ownerA.owner)).toBeDefined();
+    expect(
+      scene.getEffectiveNodeExcluding(frame.id, ownerA.owner),
+    ).toBeDefined();
 
     ownerA.clear();
-    expect(scene.getEffectiveNode(first.id)?.components.transform).toMatchObject({ x: 0, y: 20 });
+    expect(
+      scene.getEffectiveNode(first.id)?.components.transform,
+    ).toMatchObject({ x: 0, y: 20 });
     expect(scene.getEffectiveNode(ghostA.id)).toBeUndefined();
     expect(scene.getEffectiveNode(ghostB.id)).toBeDefined();
     expect(scene.getEffectiveParent(second.id)).toBeNull();
@@ -65,7 +87,9 @@ describe('LocalScene ownership', () => {
 
   it('emits one revisioned owner change for a batch and root release', () => {
     const graph = createStandaloneSceneGraph();
-    const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const node = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     graph.addNode(node);
     const scene = new LocalScene(graph);
     const ownerId = Symbol('projection');
@@ -101,7 +125,14 @@ describe('LocalScene ownership', () => {
     const owner = scene.forOwner(ownerId);
     scene.releaseOwner(ownerId);
 
-    expect(() => owner.addGhost(createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } }), null)).toThrowError(/released/i);
+    expect(() =>
+      owner.addGhost(
+        createNode('rect', {
+          transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+        }),
+        null,
+      ),
+    ).toThrowError(/released/i);
   });
 
   it('allows cleanup after an owned capability was already released', () => {
@@ -114,7 +145,9 @@ describe('LocalScene ownership', () => {
     expect(() => owner.clear()).not.toThrow();
 
     const replacement = scene.forOwner(ownerId);
-    const ghost = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const ghost = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     replacement.addGhost(ghost, null);
     owner.clear();
 
@@ -133,8 +166,14 @@ it('preserves owner precedence and excludes only the addressed owner', () => {
   second.overrideNode(node.id, { transform: { x: 20 } });
 
   expect(scene.getEffectiveNode(node.id)?.components.transform.x).toBe(20);
-  expect(scene.getEffectiveNodeExcluding(node.id, first.owner)?.components.transform.x).toBe(20);
-  expect(scene.getEffectiveNodeExcluding(node.id, second.owner)?.components.transform.x).toBe(10);
+  expect(
+    scene.getEffectiveNodeExcluding(node.id, first.owner)?.components.transform
+      .x,
+  ).toBe(20);
+  expect(
+    scene.getEffectiveNodeExcluding(node.id, second.owner)?.components.transform
+      .x,
+  ).toBe(10);
   second.clear();
   expect(scene.getEffectiveNode(node.id)?.components.transform.x).toBe(10);
 });

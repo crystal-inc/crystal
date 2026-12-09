@@ -35,7 +35,9 @@ describe('loadScene', () => {
       const targetGraph = target.getPages()[0]!.sceneGraph;
       expect(targetGraph.getRootIds()).toEqual(sourceGraph.getRootIds());
       for (const id of sourceGraph.getAllNodes().keys()) {
-        expect(targetGraph.getChildIds(id)).toEqual(sourceGraph.getChildIds(id));
+        expect(targetGraph.getChildIds(id)).toEqual(
+          sourceGraph.getChildIds(id),
+        );
       }
     } finally {
       await target.destroy();
@@ -50,7 +52,9 @@ describe('loadScene', () => {
    * leaked client id would change the varint width of a subsequent write and move `deltaBytes`.
    */
   it('preserves the harness clientId pin: a write after loading produces identical deltaBytes across two loads', async () => {
-    async function loadThenWriteDeltaBytes(workspaceId: string): Promise<number> {
+    async function loadThenWriteDeltaBytes(
+      workspaceId: string,
+    ): Promise<number> {
       const booted = await bootEditor({
         workspaceId,
         width: 1200,
@@ -66,7 +70,13 @@ describe('loadScene', () => {
         await booted.doc.atomic('add probe rect', () => {
           page.sceneGraph.addNode(
             createNode('rect', {
-              transform: { x: 9000, y: 9000, width: 40, height: 40, rotation: 0 },
+              transform: {
+                x: 9000,
+                y: 9000,
+                width: 40,
+                height: 40,
+                rotation: 0,
+              },
             }),
           );
         });

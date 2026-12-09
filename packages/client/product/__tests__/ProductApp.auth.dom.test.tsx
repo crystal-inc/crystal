@@ -40,9 +40,13 @@ vi.mock('@/features/editor/templates/primary', () => ({
 
 vi.mock('@repo/ui-kit/feedback/Toaster', () => ({ Toaster: () => null }));
 
-const profileRpc = vi.hoisted((): {
-  get?: ReturnType<typeof createFakeProfileServer>['client']['profile']['get'];
-} => ({}));
+const profileRpc = vi.hoisted(
+  (): {
+    get?: ReturnType<
+      typeof createFakeProfileServer
+    >['client']['profile']['get'];
+  } => ({}),
+);
 
 vi.mock('@/shared/api/orpc', async () => {
   const { createTanstackQueryUtils } = await import('@orpc/tanstack-query');
@@ -50,10 +54,13 @@ vi.mock('@/shared/api/orpc', async () => {
   const client = new Proxy(apiClient, {
     get(target, property) {
       const getProfile = profileRpc.get;
-      if (property !== 'profile' || !getProfile) return Reflect.get(target, property);
+      if (property !== 'profile' || !getProfile)
+        return Reflect.get(target, property);
       return new Proxy(target.profile, {
         get(profile, procedure) {
-          return procedure === 'get' ? getProfile : Reflect.get(profile, procedure);
+          return procedure === 'get'
+            ? getProfile
+            : Reflect.get(profile, procedure);
         },
       });
     },
@@ -139,7 +146,9 @@ describe('ProductApp behind the auth boundary', () => {
       answers: { ...EMPTY_ONBOARDING_ANSWERS },
     });
     const { user } = renderProduct('/', await signedInServer());
-    await screen.findByRole('heading', { name: 'What do you design most days?' });
+    await screen.findByRole('heading', {
+      name: 'What do you design most days?',
+    });
     expect(screen.queryByRole('region', { name: 'Recents' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Skip for now' }));
     await screen.findByRole('heading', { name: 'How did you find Crystal?' });

@@ -158,7 +158,8 @@ export function createExportMcpTool(deps: ExportMcpToolDeps): EditorMcpTool {
             type: 'resource',
             resource: {
               uri: `crystal-export://${encodeURIComponent(file.filename).slice(0, 200)}`,
-              mimeType: request.format === 'pdf' ? 'application/pdf' : 'image/svg+xml',
+              mimeType:
+                request.format === 'pdf' ? 'application/pdf' : 'image/svg+xml',
               blob: data,
             },
           });

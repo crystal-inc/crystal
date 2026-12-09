@@ -25,7 +25,9 @@ function rect(id: string): BaseNode {
 
 describe('Undo', () => {
   it('consumes an edit an agent write replaced as its own step', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'undo-agent-overwrite' });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'undo-agent-overwrite',
+    });
     const graph = doc.getPages()[0]!.sceneGraph;
     const opacity = () => graph.getNode('b')?.components.appearance.opacity;
     try {
@@ -33,37 +35,53 @@ describe('Undo', () => {
         graph.addNode(rect('a'));
         graph.addNode(rect('b'));
       });
-      await doc.atomic('Move', () => graph.updateComponent('a', 'transform', { x: 50 }));
-      await doc.atomic('Fade', () => graph.updateComponent('b', 'appearance', { opacity: 0.5 }));
+      await doc.atomic('Move', () =>
+        graph.updateComponent('a', 'transform', { x: 50 }),
+      );
+      await doc.atomic('Fade', () =>
+        graph.updateComponent('b', 'appearance', { opacity: 0.5 }),
+      );
       doc.ydoc.transact(
         () => graph.updateComponent('b', 'appearance', { opacity: 0.2 }),
         AGENT_WRITE_ORIGIN,
       );
 
       await doc.undo.undoAsync();
-      expect([opacity(), graph.getNode('a')?.components.transform.x]).toEqual([0.2, 50]);
+      expect([opacity(), graph.getNode('a')?.components.transform.x]).toEqual([
+        0.2, 50,
+      ]);
       await doc.undo.undoAsync();
       expect(graph.getNode('a')?.components.transform.x).toBe(0);
       await doc.undo.redoAsync();
       await doc.undo.redoAsync();
-      expect([opacity(), graph.getNode('a')?.components.transform.x]).toEqual([0.2, 50]);
+      expect([opacity(), graph.getNode('a')?.components.transform.x]).toEqual([
+        0.2, 50,
+      ]);
     } finally {
       await doc.destroy();
     }
   });
 
   it('skips an edit a local untracked write replaced, reaching the previous edit', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'undo-local-overwrite' });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'undo-local-overwrite',
+    });
     const graph = doc.getPages()[0]!.sceneGraph;
     try {
       await doc.atomic('Add', () => {
         graph.addNode(rect('a'));
         graph.addNode(rect('b'));
       });
-      await doc.atomic('Move', () => graph.updateComponent('a', 'transform', { x: 50 }));
-      await doc.atomic('Fade', () => graph.updateComponent('b', 'appearance', { opacity: 0.5 }));
+      await doc.atomic('Move', () =>
+        graph.updateComponent('a', 'transform', { x: 50 }),
+      );
+      await doc.atomic('Fade', () =>
+        graph.updateComponent('b', 'appearance', { opacity: 0.5 }),
+      );
       // Derived geometry republishes the field outside history, as on main.
-      doc.ephemeralLive(() => graph.updateComponent('b', 'appearance', { opacity: 0.2 }));
+      doc.ephemeralLive(() =>
+        graph.updateComponent('b', 'appearance', { opacity: 0.2 }),
+      );
 
       await doc.undo.undoAsync();
       expect(graph.getNode('b')?.components.appearance.opacity).toBe(0.2);
@@ -74,20 +92,30 @@ describe('Undo', () => {
   });
 
   it('skips an edit a local untracked write replaced after this client overwrote the agent', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'undo-agent-then-local' });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'undo-agent-then-local',
+    });
     const graph = doc.getPages()[0]!.sceneGraph;
     const transform = () => graph.getNode('a')?.components.transform;
     try {
       await doc.atomic('Add', () => graph.addNode(rect('a')));
-      await doc.atomic('Size', () => graph.updateComponent('a', 'transform', { width: 150 }));
-      await doc.atomic('Move', () => graph.updateComponent('a', 'transform', { x: 50 }));
+      await doc.atomic('Size', () =>
+        graph.updateComponent('a', 'transform', { width: 150 }),
+      );
+      await doc.atomic('Move', () =>
+        graph.updateComponent('a', 'transform', { x: 50 }),
+      );
       doc.ydoc.transact(
         () => graph.updateComponent('a', 'transform', { width: 200 }),
         AGENT_WRITE_ORIGIN,
       );
-      await doc.atomic('Resize', () => graph.updateComponent('a', 'transform', { width: 300 }));
+      await doc.atomic('Resize', () =>
+        graph.updateComponent('a', 'transform', { width: 300 }),
+      );
       // Derived geometry (Hug) writes the agent's old value back, untracked.
-      doc.ephemeralLive(() => graph.updateComponent('a', 'transform', { width: 200 }));
+      doc.ephemeralLive(() =>
+        graph.updateComponent('a', 'transform', { width: 200 }),
+      );
 
       await doc.undo.undoAsync();
       expect([transform()?.width, transform()?.x]).toEqual([200, 0]);
@@ -97,7 +125,9 @@ describe('Undo', () => {
   });
 
   it('decodes from a later peer write only the properties history follows', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'undo-peer-filter' });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'undo-peer-filter',
+    });
     const graph = doc.getPages()[0]!.sceneGraph;
     const typing = { key: 'y-sync$' };
     doc.undo.addTrackedOrigin(typing);
@@ -114,7 +144,10 @@ describe('Undo', () => {
         graph.updateComponent('a', 'transform', { x: 10 });
         clock += 2_000;
         await Promise.resolve();
-        doc.ydoc.transact(() => graph.updateComponent('a', 'transform', { x: 20 }), typing);
+        doc.ydoc.transact(
+          () => graph.updateComponent('a', 'transform', { x: 20 }),
+          typing,
+        );
         clock += 2_000;
         await Promise.resolve();
         graph.updateComponent('a', 'transform', { x: 30 });
@@ -123,7 +156,9 @@ describe('Undo', () => {
         { workspaceId: 'undo-peer-filter-peer' },
         Y.encodeStateAsUpdate(doc.ydoc),
       );
-      peer.getPages()[0]!.sceneGraph.updateComponent('b', 'appearance', { opacity: 0.2 });
+      peer
+        .getPages()[0]!
+        .sceneGraph.updateComponent('b', 'appearance', { opacity: 0.2 });
       const record = vi.spyOn(doc.undo, 'recordHistoryBatch');
       Y.applyUpdate(
         doc.ydoc,
@@ -342,7 +377,9 @@ describe('Undo', () => {
   });
 
   it('reports labels and depths, clears redo alone, and can clear both stacks', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'undo-inspect-and-clear' });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'undo-inspect-and-clear',
+    });
     const page = doc.getPages()[0]!;
     try {
       expect(doc.undo.undoStackLength).toBe(0);

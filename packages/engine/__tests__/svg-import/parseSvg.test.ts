@@ -42,7 +42,15 @@ describe('parseSvg', () => {
     // viewBox is 32×32, frame is 800×800 — every coord should be 25× larger.
     const svg = `<svg width="800" height="800" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg"><path d="M 0 0 L 32 32"/></svg>`;
     const { tree } = await parseSvg(svg);
-    const path = (tree as { _children?: { components: { path: { subPaths: { vertices: { x: number; y: number }[] }[] } } }[] })._children![0]!;
+    const path = (
+      tree as {
+        _children?: {
+          components: {
+            path: { subPaths: { vertices: { x: number; y: number }[] }[] };
+          };
+        }[];
+      }
+    )._children![0]!;
     const verts = path.components.path.subPaths[0]!.vertices;
     expect(verts[0]).toMatchObject({ x: 0, y: 0 });
     expect(verts[1]).toMatchObject({ x: 800, y: 800 });
@@ -53,7 +61,15 @@ describe('parseSvg', () => {
     // in viewBox space maps to the top-left of the frame.
     const svg = `<svg width="24" height="24" viewBox="0 -960 960 960"><path d="M 0 -960 L 960 0"/></svg>`;
     const { tree } = await parseSvg(svg);
-    const path = (tree as { _children?: { components: { path: { subPaths: { vertices: { x: number; y: number }[] }[] } } }[] })._children![0]!;
+    const path = (
+      tree as {
+        _children?: {
+          components: {
+            path: { subPaths: { vertices: { x: number; y: number }[] }[] };
+          };
+        }[];
+      }
+    )._children![0]!;
     const verts = path.components.path.subPaths[0]!.vertices;
     expect(verts[0]).toMatchObject({ x: 0, y: 0 });
     expect(verts[1]).toMatchObject({ x: 24, y: 24 });
@@ -96,7 +112,9 @@ describe('parseSvg', () => {
     // callers catch a predictable message instead of a leaked dependency crash.
     const truncated =
       "<svg xmlns='http://www.w3.org/2000/svg' width='1280' height='832'><path d='M0 0h10v10H0z'/><g filter='url(#a";
-    await expect(parseSvg(truncated)).rejects.toThrow('Could not parse SVG markup');
+    await expect(parseSvg(truncated)).rejects.toThrow(
+      'Could not parse SVG markup',
+    );
   });
 
   describe('<style> blocks', () => {
@@ -107,7 +125,17 @@ describe('parseSvg', () => {
           <path class="red" d="M 0 0 L 10 10"/>
         </svg>`;
       const { tree, skipReport } = await parseSvg(svg);
-      const path = (tree as { _children?: { components: { fills: { fills: { paint: { type: string; color: { r: number } } }[] } } }[] })._children![0]!;
+      const path = (
+        tree as {
+          _children?: {
+            components: {
+              fills: {
+                fills: { paint: { type: string; color: { r: number } } }[];
+              };
+            };
+          }[];
+        }
+      )._children![0]!;
       const fill = path.components.fills.fills[0]!;
       expect(fill.paint.type).toBe('solid');
       expect(fill.paint.color.r).toBeCloseTo(1, 5);
@@ -121,7 +149,17 @@ describe('parseSvg', () => {
           <path class="red" style="fill:#00ff00" d="M 0 0 L 10 10"/>
         </svg>`;
       const { tree } = await parseSvg(svg);
-      const path = (tree as { _children?: { components: { fills: { fills: { paint: { color: { r: number; g: number } } }[] } } }[] })._children![0]!;
+      const path = (
+        tree as {
+          _children?: {
+            components: {
+              fills: {
+                fills: { paint: { color: { r: number; g: number } } }[];
+              };
+            };
+          }[];
+        }
+      )._children![0]!;
       expect(path.components.fills.fills[0]!.paint.color.g).toBeCloseTo(1, 5);
       expect(path.components.fills.fills[0]!.paint.color.r).toBeCloseTo(0, 5);
     });
@@ -133,7 +171,9 @@ describe('parseSvg', () => {
           <path d="M 0 0 L 10 10"/>
         </svg>`;
       const { skipReport } = await parseSvg(svg);
-      const entry = skipReport.skipped.find((s) => s.kind === 'css-complex-selector');
+      const entry = skipReport.skipped.find(
+        (s) => s.kind === 'css-complex-selector',
+      );
       expect(entry).toBeDefined();
       expect(entry?.details).toContain('.a > .b');
     });
@@ -149,7 +189,20 @@ describe('parseSvg', () => {
           <path d="M 0 0 L 10 20"/>
         </svg>`;
       const { tree } = await parseSvg(svg);
-      const path = (tree as { _children?: { components: { transform: { x: number; y: number; width: number; height: number } } }[] })._children![0]!;
+      const path = (
+        tree as {
+          _children?: {
+            components: {
+              transform: {
+                x: number;
+                y: number;
+                width: number;
+                height: number;
+              };
+            };
+          }[];
+        }
+      )._children![0]!;
       expect(path.components.transform.x).toBeCloseTo(25, 5);
       expect(path.components.transform.y).toBeCloseTo(0, 5);
       expect(path.components.transform.width).toBeCloseTo(50, 5);
@@ -162,7 +215,20 @@ describe('parseSvg', () => {
           <path d="M 0 0 L 10 20"/>
         </svg>`;
       const { tree } = await parseSvg(svg);
-      const path = (tree as { _children?: { components: { transform: { x: number; y: number; width: number; height: number } } }[] })._children![0]!;
+      const path = (
+        tree as {
+          _children?: {
+            components: {
+              transform: {
+                x: number;
+                y: number;
+                width: number;
+                height: number;
+              };
+            };
+          }[];
+        }
+      )._children![0]!;
       // No letter-box slack — sx=10, sy=5 → path fills frame.
       expect(path.components.transform.x).toBeCloseTo(0, 5);
       expect(path.components.transform.y).toBeCloseTo(0, 5);
@@ -178,7 +244,20 @@ describe('parseSvg', () => {
           <path d="M 0 0 L 10 20"/>
         </svg>`;
       const { tree } = await parseSvg(svg);
-      const path = (tree as { _children?: { components: { transform: { x: number; y: number; width: number; height: number } } }[] })._children![0]!;
+      const path = (
+        tree as {
+          _children?: {
+            components: {
+              transform: {
+                x: number;
+                y: number;
+                width: number;
+                height: number;
+              };
+            };
+          }[];
+        }
+      )._children![0]!;
       expect(path.components.transform.x).toBeCloseTo(0, 5);
       expect(path.components.transform.y).toBeCloseTo(0, 5);
       expect(path.components.transform.width).toBeCloseTo(50, 5);
@@ -193,7 +272,13 @@ describe('parseSvg', () => {
           <path d="M 0 0 L 5 10"/>
         </svg>`;
       const { tree } = await parseSvg(svg);
-      const path = (tree as { _children?: { components: { transform: { x: number; width: number } } }[] })._children![0]!;
+      const path = (
+        tree as {
+          _children?: {
+            components: { transform: { x: number; width: number } };
+          }[];
+        }
+      )._children![0]!;
       expect(path.components.transform.x).toBeCloseTo(50, 5);
       expect(path.components.transform.width).toBeCloseTo(50, 5);
     });
@@ -204,11 +289,21 @@ describe('parseSvg', () => {
       // An importer placing the SVG at a captured 100×100 rect: the declared
       // 20×20 size is ignored and the 0..10 viewBox geometry scales to 0..100.
       const svg = `<svg width="20" height="20" viewBox="0 0 10 10" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg"><path d="M 0 0 L 10 10"/></svg>`;
-      const { tree } = await parseSvg(svg, { size: { width: 100, height: 100 } });
+      const { tree } = await parseSvg(svg, {
+        size: { width: 100, height: 100 },
+      });
 
       expect(tree.components.transform.width).toBe(100);
       expect(tree.components.transform.height).toBe(100);
-      const path = (tree as { _children?: { components: { path: { subPaths: { vertices: { x: number; y: number }[] }[] } } }[] })._children![0]!;
+      const path = (
+        tree as {
+          _children?: {
+            components: {
+              path: { subPaths: { vertices: { x: number; y: number }[] }[] };
+            };
+          }[];
+        }
+      )._children![0]!;
       const verts = path.components.path.subPaths[0]!.vertices;
       expect(verts[0]).toMatchObject({ x: 0, y: 0 });
       expect(verts[1]).toMatchObject({ x: 100, y: 100 });
@@ -222,7 +317,15 @@ describe('parseSvg', () => {
 
       expect(tree.components.transform.width).toBe(50);
       expect(tree.components.transform.height).toBe(50);
-      const path = (tree as { _children?: { components: { path: { subPaths: { vertices: { x: number; y: number }[] }[] } } }[] })._children![0]!;
+      const path = (
+        tree as {
+          _children?: {
+            components: {
+              path: { subPaths: { vertices: { x: number; y: number }[] }[] };
+            };
+          }[];
+        }
+      )._children![0]!;
       const verts = path.components.path.subPaths[0]!.vertices;
       expect(verts[1]).toMatchObject({ x: 50, y: 50 });
     });

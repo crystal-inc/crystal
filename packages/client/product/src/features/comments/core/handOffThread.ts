@@ -80,7 +80,11 @@ export async function handOffThread(
   } catch {
     // The thread went away, or this view lost edit rights, after the task
     // started: the task runs on and the chat still shows it.
-    return { kind: 'started', sessionId: started.sessionId, finished: Promise.resolve() };
+    return {
+      kind: 'started',
+      sessionId: started.sessionId,
+      finished: Promise.resolve(),
+    };
   }
   observeFeature('comments.agent');
   const finished = awaitAgentTask(service, started).then((end) => {

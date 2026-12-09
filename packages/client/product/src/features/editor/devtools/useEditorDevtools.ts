@@ -1,7 +1,13 @@
-import { useCallback, useRef, useState } from "react";
-import { useMountEffect } from "@repo/shared/react";
+import { useCallback, useRef, useState } from 'react';
+import { useMountEffect } from '@repo/shared/react';
 
-export type EditorDevtoolsTab = "performance" | "logs" | "autocomplete" | "animations" | "onboarding" | "tour";
+export type EditorDevtoolsTab =
+  | 'performance'
+  | 'logs'
+  | 'autocomplete'
+  | 'animations'
+  | 'onboarding'
+  | 'tour';
 
 export interface EditorDevtoolsState {
   open: boolean;
@@ -18,9 +24,9 @@ export function useEditorDevtools(
   onVisibleTabChange: VisibleTabChangeHandler,
 ): EditorDevtoolsState {
   const [open, setOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<EditorDevtoolsTab>("performance");
+  const [activeTab, setActiveTab] = useState<EditorDevtoolsTab>('performance');
   const openRef = useRef(false);
-  const activeTabRef = useRef<EditorDevtoolsTab>("performance");
+  const activeTabRef = useRef<EditorDevtoolsTab>('performance');
 
   const toggle = useCallback(() => {
     const next = !openRef.current;
@@ -54,15 +60,15 @@ export function useEditorDevtools(
       if (
         (event.metaKey || event.ctrlKey) &&
         event.shiftKey &&
-        event.key.toLowerCase() === "p"
+        event.key.toLowerCase() === 'p'
       ) {
         event.preventDefault();
         toggle();
       }
     };
 
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   });
 
   return { open, activeTab, toggle, close, selectTab, isVisible };

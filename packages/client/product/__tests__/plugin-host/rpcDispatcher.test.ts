@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { SessionBackend } from '@crystal/universal-plugin/session';
-import type { InstalledPluginArtifact, JsonValue } from '@crystal/plugin-runtime';
+import type {
+  InstalledPluginArtifact,
+  JsonValue,
+} from '@crystal/plugin-runtime';
 import { createPluginRpcDispatcher } from '@/features/plugin-host/core/rpcDispatcher';
 
 const artifact = { pluginId: 'plugin.rpc-test' } as InstalledPluginArtifact;
@@ -8,10 +11,15 @@ const artifact = { pluginId: 'plugin.rpc-test' } as InstalledPluginArtifact;
 describe('createPluginRpcDispatcher', () => {
   it('validates and commits document operations through the neutral backend', async () => {
     const commit = vi.fn(async () => []);
-    const dispatch = createPluginRpcDispatcher({ backend: { commit }, artifact });
+    const dispatch = createPluginRpcDispatcher({
+      backend: { commit },
+      artifact,
+    });
     const result = await dispatch('workspace.applyOperations', {
       label: 'Rename',
-      operations: [{ kind: 'set-scalar', ref: 'node_1', prop: 'name', value: 'Renamed' }],
+      operations: [
+        { kind: 'set-scalar', ref: 'node_1', prop: 'name', value: 'Renamed' },
+      ],
     });
 
     expect(result).toEqual({ warnings: [] });
@@ -22,7 +30,10 @@ describe('createPluginRpcDispatcher', () => {
 
   it('commits mixed operation families through one atomic backend call', async () => {
     const commit = vi.fn<SessionBackend['commit']>(async () => []);
-    const dispatch = createPluginRpcDispatcher({ backend: { commit }, artifact });
+    const dispatch = createPluginRpcDispatcher({
+      backend: { commit },
+      artifact,
+    });
 
     await dispatch('workspace.applyOperations', {
       label: 'Mixed route',
@@ -36,9 +47,14 @@ describe('createPluginRpcDispatcher', () => {
 
   it('rejects malformed params before reaching the neutral backend', async () => {
     const commit = vi.fn<SessionBackend['commit']>();
-    const dispatch = createPluginRpcDispatcher({ backend: { commit }, artifact });
+    const dispatch = createPluginRpcDispatcher({
+      backend: { commit },
+      artifact,
+    });
 
-    await expect(dispatch('workspace.applyOperations', { operations: [] })).rejects.toMatchObject({
+    await expect(
+      dispatch('workspace.applyOperations', { operations: [] }),
+    ).rejects.toMatchObject({
       kind: 'InvalidRequest',
     });
     expect(commit).not.toHaveBeenCalled();
@@ -68,13 +84,22 @@ describe('createPluginRpcDispatcher', () => {
           ],
         ]),
     );
-    const dispatch = createPluginRpcDispatcher({ backend: { commit, selection, hydrate }, artifact });
+    const dispatch = createPluginRpcDispatcher({
+      backend: { commit, selection, hydrate },
+      artifact,
+    });
 
-    await expect(dispatch('document.selection', null)).resolves.toEqual({ nodeIds: ['node_1'] });
-    await expect(dispatch('document.hydrate', { nodeIds: ['node_1'] })).resolves.toMatchObject({
+    await expect(dispatch('document.selection', null)).resolves.toEqual({
+      nodeIds: ['node_1'],
+    });
+    await expect(
+      dispatch('document.hydrate', { nodeIds: ['node_1'] }),
+    ).resolves.toMatchObject({
       nodes: [{ id: 'node_1', kind: 'rect' }],
     });
-    await expect(dispatch('document.hydrate', { nodeIds: ['node_1'], extra: true })).rejects.toMatchObject({
+    await expect(
+      dispatch('document.hydrate', { nodeIds: ['node_1'], extra: true }),
+    ).rejects.toMatchObject({
       kind: 'InvalidRequest',
     });
   });
@@ -109,9 +134,18 @@ describe('createPluginRpcDispatcher', () => {
     const secondRevoke = vi.fn();
     const prepareUi = vi
       .fn()
-      .mockResolvedValueOnce({ html: '<p>first installed UI</p>', revoke: firstRevoke })
-      .mockResolvedValueOnce({ html: '<p>second installed UI</p>', revoke: secondRevoke })
-      .mockResolvedValueOnce({ html: '<p>third installed UI</p>', revoke: secondRevoke });
+      .mockResolvedValueOnce({
+        html: '<p>first installed UI</p>',
+        revoke: firstRevoke,
+      })
+      .mockResolvedValueOnce({
+        html: '<p>second installed UI</p>',
+        revoke: secondRevoke,
+      })
+      .mockResolvedValueOnce({
+        html: '<p>third installed UI</p>',
+        revoke: secondRevoke,
+      });
     const dispatch = createPluginRpcDispatcher({
       backend: { commit: vi.fn(async () => []), ui: { show, close } as never },
       artifact,
@@ -119,7 +153,12 @@ describe('createPluginRpcDispatcher', () => {
       prepareUi,
     });
 
-    await dispatch('ui.open', { width: 420, height: 240, visible: true, title: 'Inspector' });
+    await dispatch('ui.open', {
+      width: 420,
+      height: 240,
+      visible: true,
+      title: 'Inspector',
+    });
     expect(prepareUi).toHaveBeenCalledWith(artifact);
     expect(show).toHaveBeenLastCalledWith('<p>first installed UI</p>', {
       kind: 'html',
@@ -156,7 +195,9 @@ describe('createPluginRpcDispatcher', () => {
     ];
 
     for (const params of malformed) {
-      await expect(dispatch('ui.open', params)).rejects.toMatchObject({ kind: 'InvalidRequest' });
+      await expect(dispatch('ui.open', params)).rejects.toMatchObject({
+        kind: 'InvalidRequest',
+      });
     }
   });
 
@@ -172,15 +213,26 @@ describe('createPluginRpcDispatcher', () => {
       artifact,
     });
 
-    await expect(dispatch('clientStorage.read', { key: 'settings' })).resolves.toEqual({
+    await expect(
+      dispatch('clientStorage.read', { key: 'settings' }),
+    ).resolves.toEqual({
       found: true,
       value: { count: 2 },
     });
-    await expect(dispatch('clientStorage.write', { key: 'settings', value: { count: 3 } })).resolves.toBeNull();
-    await expect(dispatch('clientStorage.list', null)).resolves.toEqual({ keys: ['settings'] });
-    await expect(dispatch('clientStorage.delete', { key: 'settings' })).resolves.toBeNull();
     await expect(
-      dispatch('clientStorage.read', { key: 'settings', pluginId: 'plugin.victim' }),
+      dispatch('clientStorage.write', { key: 'settings', value: { count: 3 } }),
+    ).resolves.toBeNull();
+    await expect(dispatch('clientStorage.list', null)).resolves.toEqual({
+      keys: ['settings'],
+    });
+    await expect(
+      dispatch('clientStorage.delete', { key: 'settings' }),
+    ).resolves.toBeNull();
+    await expect(
+      dispatch('clientStorage.read', {
+        key: 'settings',
+        pluginId: 'plugin.victim',
+      }),
     ).rejects.toMatchObject({ kind: 'InvalidRequest' });
     expect(storage.getAsync).toHaveBeenCalledWith('settings');
   });

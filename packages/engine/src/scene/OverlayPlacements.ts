@@ -35,7 +35,8 @@ export class OverlayPlacements<T> {
   }
 
   *roots(): IterableIterator<NodeId> {
-    for (const parent of this.externalParents) yield* this.children.get(parent)!;
+    for (const parent of this.externalParents)
+      yield* this.children.get(parent)!;
   }
 
   childrenOf(parent: NodeId | null): NodeId[] {
@@ -60,7 +61,8 @@ export class OverlayPlacements<T> {
       this.externalParents.delete(id);
     }
     getOrCreateSet(this.children, parent).add(id);
-    if (parent === null || !this.claims.has(parent)) this.externalParents.add(parent);
+    if (parent === null || !this.claims.has(parent))
+      this.externalParents.add(parent);
   }
 
   delete(id: NodeId): boolean {

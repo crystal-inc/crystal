@@ -37,9 +37,19 @@ import { coef, fmt } from './format';
  * decimal-place rounding would put half a pixel of corner displacement on a
  * 1000-unit box. `tx`/`ty` are lengths and keep the document's `precision`.
  */
-export function nodeTransformAttr(t: TransformComponent, precision = 3): string | null {
+export function nodeTransformAttr(
+  t: TransformComponent,
+  precision = 3,
+): string | null {
   const m = transformAffine(t);
-  if (m.a === 1 && m.b === 0 && m.c === 0 && m.d === 1 && m.tx === 0 && m.ty === 0) {
+  if (
+    m.a === 1 &&
+    m.b === 0 &&
+    m.c === 0 &&
+    m.d === 1 &&
+    m.tx === 0 &&
+    m.ty === 0
+  ) {
     return null;
   }
   return `matrix(${coef(m.a)} ${coef(m.b)} ${coef(m.c)} ${coef(m.d)} ${fmt(m.tx, precision)} ${fmt(m.ty, precision)})`;

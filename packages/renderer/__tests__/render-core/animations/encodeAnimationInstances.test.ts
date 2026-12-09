@@ -67,7 +67,13 @@ it('matches the Rust fixture for a followed node followed by a plain record', ()
     tints: [0x123456ff],
     followWireId: 42,
   };
-  const plain = { ...base, id: 'plain', instanceId: 10, elapsedMs: 0, tints: [] };
+  const plain = {
+    ...base,
+    id: 'plain',
+    instanceId: 10,
+    elapsedMs: 0,
+    tints: [],
+  };
   const fixture = readFileSync(
     '../render-core/tests/fixtures/animations/instance-follow.bin',
   );

@@ -79,7 +79,9 @@ function deleteContext(
       target: Parameters<SharedEngineContext['state']['deselect']>[0],
     ) => target.kind === 'node' && selectedIds.delete(target.nodeId),
     // Delete prunes the selection in ONE write.
-    select: (targets: Parameters<SharedEngineContext['state']['select']>[0]) => {
+    select: (
+      targets: Parameters<SharedEngineContext['state']['select']>[0],
+    ) => {
       selectionWrites.push(targets.length);
       selectedIds.clear();
       for (const target of targets)
@@ -366,12 +368,14 @@ describe('handleDelete', () => {
     { type: 'text', count: 3, depth: 2 },
   ] as const;
   const deletionScenarios = (['yjs', 'compact'] as const).flatMap((backend) =>
-    ([
-      { containerType: 'frame', direction: 'plain' },
-      { containerType: 'frame', direction: 'horizontal' },
-      { containerType: 'frame', direction: 'vertical' },
-      { containerType: 'group', direction: 'plain' },
-    ] as const).map((parent) => ({ backend, ...parent })),
+    (
+      [
+        { containerType: 'frame', direction: 'plain' },
+        { containerType: 'frame', direction: 'horizontal' },
+        { containerType: 'frame', direction: 'vertical' },
+        { containerType: 'group', direction: 'plain' },
+      ] as const
+    ).map((parent) => ({ backend, ...parent })),
   );
 
   it.each(deletionScenarios)(

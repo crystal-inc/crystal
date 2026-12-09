@@ -1,4 +1,8 @@
-import { parseLiteral, type ParsedLiteral, type TokenSourceGrammar } from './literalParsers';
+import {
+  parseLiteral,
+  type ParsedLiteral,
+  type TokenSourceGrammar,
+} from './literalParsers';
 import { HAS_BRACE_RE, HAS_OPERATOR_RE } from './refPatterns';
 import { asPureReference, containsReference } from './references';
 
@@ -23,7 +27,10 @@ export function parseSource(
   }
 
   if (containsReference(trimmed)) {
-    return { kind: 'invalid', error: `Source contains references without an expression operator: ${trimmed}` };
+    return {
+      kind: 'invalid',
+      error: `Source contains references without an expression operator: ${trimmed}`,
+    };
   }
 
   if (HAS_BRACE_RE.test(trimmed)) {
@@ -41,7 +48,8 @@ export function parseSource(
   // before the evaluator sees it. That pre-pass is also what keeps `%`
   // unambiguous: a percent glued to a number is consumed as a unit, a spaced
   // "10 % 3" has nothing glued to it and stays modulo.
-  if (HAS_OPERATOR_RE.test(trimmed)) return { kind: 'expression', expr: trimmed };
+  if (HAS_OPERATOR_RE.test(trimmed))
+    return { kind: 'expression', expr: trimmed };
 
   return { kind: 'invalid', error: `Cannot parse "${trimmed}" as ${type}` };
 }

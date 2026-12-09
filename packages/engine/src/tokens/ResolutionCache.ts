@@ -112,8 +112,10 @@ export class ResolutionCache {
   >();
   // Owned by this TokenStore. Canonical edits change the key; drafts do not.
   // Bound retained theme combinations even when callers supply arbitrary overrides.
-  private readonly canonicalSnapshots =
-    this.cacheScope.boundedMap<string, TokenResolutionSnapshot>(32);
+  private readonly canonicalSnapshots = this.cacheScope.boundedMap<
+    string,
+    TokenResolutionSnapshot
+  >(32);
 
   private readonly source: ResolutionSource;
   private readonly previewStore: TokenPreviewStore;
@@ -199,10 +201,13 @@ export class ResolutionCache {
     );
     if (options.previewSelection) {
       const storeVersion = this.source.getStoreVersion();
-      const key = options.previewSelection.kind === 'canonical' && !options.tokenThemeProjection
-        ? `${storeVersion}:${scope}:${effectiveModes}`
-        : undefined;
-      const cached = key === undefined ? undefined : this.canonicalSnapshots.get(key);
+      const key =
+        options.previewSelection.kind === 'canonical' &&
+        !options.tokenThemeProjection
+          ? `${storeVersion}:${scope}:${effectiveModes}`
+          : undefined;
+      const cached =
+        key === undefined ? undefined : this.canonicalSnapshots.get(key);
       if (cached) return cached;
       const values = this.getContextForEffectiveModes(
         effectiveModeMap,
@@ -357,15 +362,25 @@ export class ResolutionCache {
 
   /** Every ordered Set's Tokens by path, through the same preview lens as a snapshot. */
   effectiveTokensBySet(
-    options: Pick<TokenResolutionSnapshotOptions, 'excludePreviewOwner' | 'previewSelection'> = {},
+    options: Pick<
+      TokenResolutionSnapshotOptions,
+      'excludePreviewOwner' | 'previewSelection'
+    > = {},
   ): Map<string, ReadonlyMap<string, readonly MaterializedToken[]>> {
-    const sets = new Map<string, ReadonlyMap<string, readonly MaterializedToken[]>>();
+    const sets = new Map<
+      string,
+      ReadonlyMap<string, readonly MaterializedToken[]>
+    >();
     for (const setId of this.source.getSetOrder()) {
       const set = this.source.getSetState(setId);
       sets.set(
         setId,
         set
-          ? this.getEffectiveTokensByPath(set, options.excludePreviewOwner, options.previewSelection)
+          ? this.getEffectiveTokensByPath(
+              set,
+              options.excludePreviewOwner,
+              options.previewSelection,
+            )
           : new Map(),
       );
     }

@@ -1,4 +1,4 @@
-import { normalizeHeldKeys, type WheelOptions } from "./gesture.ts";
+import { normalizeHeldKeys, type WheelOptions } from './gesture.ts';
 import {
   createInputProgram,
   inputTick,
@@ -13,8 +13,8 @@ import {
   type InputTick,
   type PointerButton,
   type ViewportPoint,
-} from "./program.ts";
-import { WHEEL_SCROLL_DURATION_MS } from "./motionProfile.ts";
+} from './program.ts';
+import { WHEEL_SCROLL_DURATION_MS } from './motionProfile.ts';
 import {
   assertViewportPoint,
   pointInBounds,
@@ -22,7 +22,7 @@ import {
   type BoundsTarget,
   type Rect,
   type RelativePoint,
-} from "./geometry.ts";
+} from './geometry.ts';
 
 export interface InputComposer {
   movePointerTo(target: BoundsTarget, at?: RelativePoint): InputComposer;
@@ -40,15 +40,15 @@ export type InputProgramExecutor = (program: InputProgram) => Promise<void>;
 
 type InputIntent =
   | Readonly<{
-      type: "moveToTarget";
+      type: 'moveToTarget';
       target: BoundsTarget;
       at?: RelativePoint;
     }>
-  | Readonly<{ type: "moveToViewport"; point: ViewportPoint }>
-  | Readonly<{ type: "pointerDown" | "pointerUp"; button: PointerButton }>
-  | Readonly<{ type: "keyDown" | "keyUp"; key: string }>
-  | Readonly<{ type: "wheel"; options: WheelOptions }>
-  | Readonly<{ type: "pause"; durationMs: number }>;
+  | Readonly<{ type: 'moveToViewport'; point: ViewportPoint }>
+  | Readonly<{ type: 'pointerDown' | 'pointerUp'; button: PointerButton }>
+  | Readonly<{ type: 'keyDown' | 'keyUp'; key: string }>
+  | Readonly<{ type: 'wheel'; options: WheelOptions }>
+  | Readonly<{ type: 'pause'; durationMs: number }>;
 
 class ComposedInput implements InputComposer {
   readonly #intents: InputIntent[] = [];
@@ -57,14 +57,14 @@ class ComposedInput implements InputComposer {
   constructor(private readonly execute: InputProgramExecutor) {}
 
   #append(intent: InputIntent): this {
-    if (this.#performed) throw new Error("Input composer already performed");
+    if (this.#performed) throw new Error('Input composer already performed');
     this.#intents.push(intent);
     return this;
   }
 
   movePointerTo(target: BoundsTarget, at?: RelativePoint): this {
     return this.#append({
-      type: "moveToTarget",
+      type: 'moveToTarget',
       target,
       ...(at === undefined ? {} : { at: Object.freeze({ ...at }) }),
     });
@@ -73,25 +73,25 @@ class ComposedInput implements InputComposer {
   movePointerToViewport(point: ViewportPoint): this {
     assertViewportPoint(point);
     return this.#append({
-      type: "moveToViewport",
+      type: 'moveToViewport',
       point: Object.freeze({ ...point }),
     });
   }
 
-  pointerDown(button: PointerButton = "left"): this {
-    return this.#append({ type: "pointerDown", button });
+  pointerDown(button: PointerButton = 'left'): this {
+    return this.#append({ type: 'pointerDown', button });
   }
 
-  pointerUp(button: PointerButton = "left"): this {
-    return this.#append({ type: "pointerUp", button });
+  pointerUp(button: PointerButton = 'left'): this {
+    return this.#append({ type: 'pointerUp', button });
   }
 
   keyDown(key: string): this {
-    return this.#append({ type: "keyDown", key });
+    return this.#append({ type: 'keyDown', key });
   }
 
   keyUp(key: string): this {
-    return this.#append({ type: "keyUp", key });
+    return this.#append({ type: 'keyUp', key });
   }
 
   wheel(options: WheelOptions): this {
@@ -99,9 +99,9 @@ class ComposedInput implements InputComposer {
       options.durationMs !== undefined &&
       (!Number.isSafeInteger(options.durationMs) || options.durationMs <= 0)
     )
-      throw new Error("Wheel duration must be a positive safe integer");
+      throw new Error('Wheel duration must be a positive safe integer');
     return this.#append({
-      type: "wheel",
+      type: 'wheel',
       options: Object.freeze({
         ...(options.deltaX === undefined ? {} : { deltaX: options.deltaX }),
         ...(options.deltaY === undefined ? {} : { deltaY: options.deltaY }),
@@ -120,13 +120,13 @@ class ComposedInput implements InputComposer {
 
   pause(durationMs: number): this {
     if (!Number.isSafeInteger(durationMs) || durationMs <= 0) {
-      throw new Error("Input pause duration must be a positive safe integer");
+      throw new Error('Input pause duration must be a positive safe integer');
     }
-    return this.#append({ type: "pause", durationMs });
+    return this.#append({ type: 'pause', durationMs });
   }
 
   async perform(): Promise<void> {
-    if (this.#performed) throw new Error("Input composer already performed");
+    if (this.#performed) throw new Error('Input composer already performed');
     this.#performed = true;
 
     const resolvedBounds = new Map<BoundsTarget, Rect>();
@@ -143,7 +143,7 @@ class ComposedInput implements InputComposer {
     let currentTarget: BoundsTarget | undefined;
     for (const intent of this.#intents) {
       switch (intent.type) {
-        case "moveToTarget": {
+        case 'moveToTarget': {
           currentPoint = pointInBounds(
             await boundsFor(intent.target),
             intent.at,
@@ -152,31 +152,31 @@ class ComposedInput implements InputComposer {
           ticks.push(inputTick([pointerMove(currentPoint)]));
           break;
         }
-        case "moveToViewport":
+        case 'moveToViewport':
           currentPoint = intent.point;
           currentTarget = undefined;
           ticks.push(inputTick([pointerMove(intent.point)]));
           break;
-        case "pointerDown":
+        case 'pointerDown':
           ticks.push(inputTick([pointerDown(intent.button)]));
           break;
-        case "pointerUp":
+        case 'pointerUp':
           ticks.push(inputTick([pointerUp(intent.button)]));
           break;
-        case "keyDown":
+        case 'keyDown':
           ticks.push(inputTick([keyDown(intent.key)]));
           break;
-        case "keyUp":
+        case 'keyUp':
           ticks.push(inputTick([keyUp(intent.key)]));
           break;
-        case "pause":
+        case 'pause':
           ticks.push(waitTick(intent.durationMs));
           break;
-        case "wheel": {
+        case 'wheel': {
           if (intent.options.at !== undefined) {
             if (currentTarget === undefined) {
               throw new Error(
-                "Relative wheel origin requires a current bounds target",
+                'Relative wheel origin requires a current bounds target',
               );
             }
             currentPoint = pointInBounds(
@@ -185,7 +185,7 @@ class ComposedInput implements InputComposer {
             );
           }
           if (currentPoint === undefined) {
-            throw new Error("Wheel input requires a current pointer point");
+            throw new Error('Wheel input requires a current pointer point');
           }
           const modifiers = normalizeHeldKeys(intent.options);
           for (const modifier of modifiers) {
@@ -211,7 +211,7 @@ class ComposedInput implements InputComposer {
       }
     }
 
-    await this.execute(createInputProgram("composed-input", ticks));
+    await this.execute(createInputProgram('composed-input', ticks));
   }
 }
 

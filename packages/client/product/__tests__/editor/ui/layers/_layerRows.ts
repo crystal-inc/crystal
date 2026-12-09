@@ -13,7 +13,11 @@ export function buildLayerTreeProjection(input: {
   readonly rootIds: readonly string[];
   readonly collapsedKeys: ReadonlySet<SceneTargetKey>;
 }): LayerTreeItem[] {
-  const projector = new LayerTreeProjector(input.pageId, input.graph, input.components);
+  const projector = new LayerTreeProjector(
+    input.pageId,
+    input.graph,
+    input.components,
+  );
   try {
     return projector.project(input.rootIds, input.collapsedKeys);
   } finally {

@@ -10,7 +10,11 @@ import {
   type EffectiveTokensInput,
 } from '@/features/tokens/panel/domain/effectiveTokens';
 
-function token(setId: string, path: string, source = '#000000ff'): MaterializedToken {
+function token(
+  setId: string,
+  path: string,
+  source = '#000000ff',
+): MaterializedToken {
   return {
     id: `${setId}:${path}` as TokenId,
     setId,
@@ -21,7 +25,11 @@ function token(setId: string, path: string, source = '#000000ff'): MaterializedT
   };
 }
 
-function set(id: string, name: string, tokens: MaterializedToken[]): MaterializedTokenSet {
+function set(
+  id: string,
+  name: string,
+  tokens: MaterializedToken[],
+): MaterializedTokenSet {
   return { id, name, tokens: new Map(tokens.map((t) => [t.id, t])) };
 }
 
@@ -32,8 +40,13 @@ function set(id: string, name: string, tokens: MaterializedToken[]): Materialize
  * old (disabled): color.old
  */
 function input(filterSetId: string | null): EffectiveTokensInput {
-  const core = set('core', 'Core', [token('core', 'color.a'), token('core', 'color.shared')]);
-  const brand = set('brand', 'Brand', [token('brand', 'color.shared', '#ff0000ff')]);
+  const core = set('core', 'Core', [
+    token('core', 'color.a'),
+    token('core', 'color.shared'),
+  ]);
+  const brand = set('brand', 'Brand', [
+    token('brand', 'color.shared', '#ff0000ff'),
+  ]);
   const base = set('base', 'Base', [token('base', 'color.ref')]);
   const old = set('old', 'Old', [token('old', 'color.old')]);
   const statuses = new Map<string, TokenSetStatus>([
@@ -63,12 +76,16 @@ describe('deriveEffectiveTokens', () => {
       'core:color.a',
       'brand:color.shared',
     ]);
-    expect(entries.every((e) => e.applicable && e.inactiveReason === null)).toBe(true);
+    expect(
+      entries.every((e) => e.applicable && e.inactiveReason === null),
+    ).toBe(true);
   });
 
   it('shows a shadowed path once by default and marks it in the narrowed view', () => {
     expect(
-      deriveEffectiveTokens(input(null)).filter((e) => e.token.path === 'color.shared'),
+      deriveEffectiveTokens(input(null)).filter(
+        (e) => e.token.path === 'color.shared',
+      ),
     ).toHaveLength(1);
 
     const narrowed = deriveEffectiveTokens(input('core'));
@@ -76,7 +93,9 @@ describe('deriveEffectiveTokens', () => {
     expect(shared.setId).toBe('core');
     expect(shared.applicable).toBe(true);
     expect(shared.shadowedBy).toBe('Brand');
-    expect(narrowed.find((e) => e.token.path === 'color.a')!.shadowedBy).toBeNull();
+    expect(
+      narrowed.find((e) => e.token.path === 'color.a')!.shadowedBy,
+    ).toBeNull();
   });
 
   it('renders a reference-only Set inert with its reason', () => {
@@ -90,10 +109,15 @@ describe('deriveEffectiveTokens', () => {
 
   it('renders a disabled Set inert with its reason', () => {
     const [entry] = deriveEffectiveTokens(input('old'));
-    expect(entry).toMatchObject({ applicable: false, inactiveReason: 'set-disabled' });
+    expect(entry).toMatchObject({
+      applicable: false,
+      inactiveReason: 'set-disabled',
+    });
   });
 
   it('treats an unknown filter id as every Set', () => {
-    expect(deriveEffectiveTokens(input('gone'))).toEqual(deriveEffectiveTokens(input(null)));
+    expect(deriveEffectiveTokens(input('gone'))).toEqual(
+      deriveEffectiveTokens(input(null)),
+    );
   });
 });

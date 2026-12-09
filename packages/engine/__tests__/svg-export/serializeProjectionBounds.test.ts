@@ -32,15 +32,24 @@ describe('SVG subtree viewBox', () => {
       transform: { x: 0, y: 0, width: 0, height: 0, rotation: 0 },
     });
     graph.addNode(root);
-    for (const [x, y] of [[-10, 20], [30, -40]] as const) {
-      graph.addNode(createNode('group', {
-        transform: { x, y, width: 0, height: 0, rotation: 0 },
-      }), root.id);
+    for (const [x, y] of [
+      [-10, 20],
+      [30, -40],
+    ] as const) {
+      graph.addNode(
+        createNode('group', {
+          transform: { x, y, width: 0, height: 0, rotation: 0 },
+        }),
+        root.id,
+      );
     }
-    graph.addNode(createNode('group', {
-      transform: { x: 400, y: -500, width: 0, height: 0, rotation: 0 },
-      appearance: { visible: false },
-    }), root.id);
+    graph.addNode(
+      createNode('group', {
+        transform: { x: 400, y: -500, width: 0, height: 0, rotation: 0 },
+        appearance: { visible: false },
+      }),
+      root.id,
+    );
 
     const { svg } = serializeNodeToSvg(graph, root.id, { contentsOnly: false });
     expect(parseViewBox(svg)).toEqual({ x: -10, y: -40, w: 40, h: 60 });

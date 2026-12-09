@@ -1,7 +1,10 @@
 import type { BuiltinEffect } from '@repo/paint';
 import { describe, it, expect } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { buildBenchScene, BENCH_SCENES } from '@/features/editor/bench/buildBenchScene';
+import {
+  buildBenchScene,
+  BENCH_SCENES,
+} from '@/features/editor/bench/buildBenchScene';
 
 describe('buildBenchScene', () => {
   it('S1: creates exactly the specified number of top-level nodes by proportion', () => {
@@ -20,7 +23,13 @@ describe('buildBenchScene', () => {
     const graph = createStandaloneSceneGraph();
     buildBenchScene(graph, 'mixed-1k');
     const all = [...graph.getAllNodes().values()];
-    for (const type of ['ellipse', 'line', 'arrow', 'path', 'section'] as const) {
+    for (const type of [
+      'ellipse',
+      'line',
+      'arrow',
+      'path',
+      'section',
+    ] as const) {
       expect(all.filter((n) => n.type === type).length, type).toBe(1);
     }
     // The section holds exactly one child (the stick-out rect).
@@ -33,15 +42,28 @@ describe('buildBenchScene', () => {
     buildBenchScene(a, 'mixed-1k');
     buildBenchScene(b, 'mixed-1k');
     const dump = (g: ReturnType<typeof createStandaloneSceneGraph>) =>
-      [...g.getAllNodes().values()].map((n) => ({ t: n.components.transform, f: n.components.fills }));
+      [...g.getAllNodes().values()].map((n) => ({
+        t: n.components.transform,
+        f: n.components.fills,
+      }));
     expect(dump(a)).toEqual(dump(b));
   });
   it('knows all bench + corpus scenes', () => {
     expect(Object.keys(BENCH_SCENES)).toEqual([
-      'mixed-1k', 'mixed-10k', 'rects-50k', 'gradients-2k', 'flat-2k',
-      'text-5k', 'effects-2k', 'effects-layered-1k', 'effects-backdrop-500',
-      'instances-1k', 'flat-100k', 'real-file',
-      'heavy-mixed', 'parity-surface',
+      'mixed-1k',
+      'mixed-10k',
+      'rects-50k',
+      'gradients-2k',
+      'flat-2k',
+      'text-5k',
+      'effects-2k',
+      'effects-layered-1k',
+      'effects-backdrop-500',
+      'instances-1k',
+      'flat-100k',
+      'real-file',
+      'heavy-mixed',
+      'parity-surface',
     ]);
   });
   it('keeps the effect benchmarks on their intended renderer paths', () => {
@@ -49,17 +71,28 @@ describe('buildBenchScene', () => {
     buildBenchScene(layered, 'effects-layered-1k');
     const layeredNodes = [...layered.getAllNodes().values()];
     expect(layeredNodes).toHaveLength(1000);
-    expect(layeredNodes.every((n) => n.components.fills?.fills.length === 2)).toBe(true);
-    expect(new Set(layeredNodes.map((n) => (n.components.effects?.effects[0] as BuiltinEffect | undefined)?.radius))).toEqual(
-      new Set([32, 64]),
-    );
+    expect(
+      layeredNodes.every((n) => n.components.fills?.fills.length === 2),
+    ).toBe(true);
+    expect(
+      new Set(
+        layeredNodes.map(
+          (n) =>
+            (n.components.effects?.effects[0] as BuiltinEffect | undefined)
+              ?.radius,
+        ),
+      ),
+    ).toEqual(new Set([32, 64]));
 
     const backdrop = createStandaloneSceneGraph();
     buildBenchScene(backdrop, 'effects-backdrop-500');
     const backdropNodes = [...backdrop.getAllNodes().values()];
     expect(backdropNodes).toHaveLength(1500);
-    expect(backdropNodes.filter((n) => n.components.effects?.effects[0]?.type === 'backgroundBlur'))
-      .toHaveLength(500);
+    expect(
+      backdropNodes.filter(
+        (n) => n.components.effects?.effects[0]?.type === 'backgroundBlur',
+      ),
+    ).toHaveLength(500);
   });
   it('S6 flat-100k: 100k flat root rects, no nesting', () => {
     const graph = createStandaloneSceneGraph();
@@ -88,7 +121,10 @@ describe('buildBenchScene', () => {
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
     buildBenchScene(b, 'real-file');
     const dump = (g: ReturnType<typeof createStandaloneSceneGraph>) =>
-      [...g.getAllNodes().values()].map((n) => ({ t: n.components.transform, f: n.components.fills }));
+      [...g.getAllNodes().values()].map((n) => ({
+        t: n.components.transform,
+        f: n.components.fills,
+      }));
     expect(dump(a)).toEqual(dump(b));
   }, 120_000);
 
@@ -110,19 +146,29 @@ describe('buildBenchScene', () => {
 
       const strokePositions = new Set<string>();
       for (const n of all) {
-        for (const s of n.components.strokes?.strokes ?? []) strokePositions.add(s.position);
+        for (const s of n.components.strokes?.strokes ?? [])
+          strokePositions.add(s.position);
       }
       expect(strokePositions.has('inside')).toBe(true);
       expect(strokePositions.has('outside')).toBe(true);
 
       // cornerSmoothing squircle.
-      expect(all.some((n) => (n.components.cornerSmoothing?.cornerSmoothing ?? 0) > 0)).toBe(true);
+      expect(
+        all.some(
+          (n) => (n.components.cornerSmoothing?.cornerSmoothing ?? 0) > 0,
+        ),
+      ).toBe(true);
 
       // A multi-fill node (≥ 2 fills).
-      expect(all.some((n) => (n.components.fills?.fills.length ?? 0) >= 2)).toBe(true);
+      expect(
+        all.some((n) => (n.components.fills?.fills.length ?? 0) >= 2),
+      ).toBe(true);
 
       // A clipped frame with an overflowing child.
-      const clipped = all.find((n) => n.type === 'frame' && n.components.children?.clipContent === true);
+      const clipped = all.find(
+        (n) =>
+          n.type === 'frame' && n.components.children?.clipContent === true,
+      );
       expect(clipped).toBeDefined();
       expect(graph.getChildIds(clipped!.id).length).toBe(1);
 
@@ -136,7 +182,10 @@ describe('buildBenchScene', () => {
       buildBenchScene(a, 'parity-surface');
       buildBenchScene(b, 'parity-surface');
       const dump = (g: ReturnType<typeof createStandaloneSceneGraph>) =>
-        [...g.getAllNodes().values()].map((n) => ({ t: n.components.transform, f: n.components.fills }));
+        [...g.getAllNodes().values()].map((n) => ({
+          t: n.components.transform,
+          f: n.components.fills,
+        }));
       expect(dump(a)).toEqual(dump(b));
     });
   });

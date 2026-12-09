@@ -1,10 +1,18 @@
 import { visitSceneHierarchy } from '@repo/engine/scene';
-import { createAgentReferenceView, type AgentReferenceView } from '../text/agentReferenceView';
+import {
+  createAgentReferenceView,
+  type AgentReferenceView,
+} from '../text/agentReferenceView';
 import { childrenOf, documentPrograms, parentKey } from '../model/document';
 import { elideDocumentInlineData } from '../model/inlineData';
 import { nodeProgramIds } from '../model/programs';
 import type { CrystalDocument, CrystalNode, CrystalPage } from '../model/types';
-import { pageWrapper, print, printedSubtreeLength, printSubtree } from '../text/print';
+import {
+  pageWrapper,
+  print,
+  printedSubtreeLength,
+  printSubtree,
+} from '../text/print';
 import { printProgram } from '../text/programsSection';
 
 export interface WindowOptions {
@@ -33,9 +41,19 @@ export interface WindowResult {
   readonly collapsedIds: ReadonlySet<string>;
 }
 
-function box(node: CrystalNode): { x: number; y: number; w: number; h: number } {
+function box(node: CrystalNode): {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+} {
   const n = (v: unknown): number => (typeof v === 'number' ? v : 0);
-  return { x: n(node.attrs.x), y: n(node.attrs.y), w: n(node.attrs.w), h: n(node.attrs.h) };
+  return {
+    x: n(node.attrs.x),
+    y: n(node.attrs.y),
+    w: n(node.attrs.w),
+    h: n(node.attrs.h),
+  };
 }
 
 /** Axis-aligned gap between two sibling boxes; 0 when they overlap. */
@@ -47,14 +65,19 @@ function gap(a: CrystalNode, b: CrystalNode): number {
   return Math.hypot(dx, dy);
 }
 
-function subtreeIds(doc: CrystalDocument, id: string, maxDepth = Infinity): string[] {
+function subtreeIds(
+  doc: CrystalDocument,
+  id: string,
+  maxDepth = Infinity,
+): string[] {
   const out: string[] = [];
   const stack: Array<readonly [string, number]> = [[id, 1]];
   while (stack.length) {
     const [current, depth] = stack.pop()!;
     out.push(current);
     if (depth >= maxDepth) continue;
-    for (const child of childrenOf(doc, `node:${current}`)) stack.push([child, depth + 1]);
+    for (const child of childrenOf(doc, `node:${current}`))
+      stack.push([child, depth + 1]);
   }
   return out;
 }
@@ -103,10 +126,14 @@ function ancestorIds(doc: CrystalDocument, id: string): string[] {
  * Every node that prints a line of its own: the roots of each printed page, and the
  * children of every expanded node — the expanded ones in full, the rest collapsed.
  */
-function printedNodeIds(doc: CrystalDocument, pageIds: readonly string[], expanded: ReadonlySet<string>): Set<string> {
+function printedNodeIds(
+  doc: CrystalDocument,
+  pageIds: readonly string[],
+  expanded: ReadonlySet<string>,
+): Set<string> {
   const printed = new Set<string>();
   for (const pageId of pageIds) {
-    visitSceneHierarchy(childrenOf(doc, parentKey(pageId, null)), id => {
+    visitSceneHierarchy(childrenOf(doc, parentKey(pageId, null)), (id) => {
       printed.add(id);
       if (expanded.has(id)) return childrenOf(doc, `node:${id}`);
     });
@@ -114,17 +141,32 @@ function printedNodeIds(doc: CrystalDocument, pageIds: readonly string[], expand
   return printed;
 }
 
-export function readWindow(source: CrystalDocument, options: WindowOptions): WindowResult {
+export function readWindow(
+  source: CrystalDocument,
+  options: WindowOptions,
+): WindowResult {
   const references = createAgentReferenceView(source);
-  try { return readWindowWithReferences(source, options, references); }
-  finally { references.dispose(); }
+  try {
+    return readWindowWithReferences(source, options, references);
+  } finally {
+    references.dispose();
+  }
 }
 
-function readWindowWithReferences(source: CrystalDocument, options: WindowOptions, references: AgentReferenceView): WindowResult {
+function readWindowWithReferences(
+  source: CrystalDocument,
+  options: WindowOptions,
+  references: AgentReferenceView,
+): WindowResult {
   // Elided before anything is measured, so every marginal cost is a cost of the printed text.
-  const doc = options.inlineData === 'elide' ? elideDocumentInlineData(source) : source;
+  const doc =
+    options.inlineData === 'elide' ? elideDocumentInlineData(source) : source;
   const expanded = new Set<string>();
-  const focus = options.focusIds.map((id) => doc.nodes.get(id)).filter((n): n is CrystalNode => n !== undefined && n.pageId === options.pageId);
+  const focus = options.focusIds
+    .map((id) => doc.nodes.get(id))
+    .filter(
+      (n): n is CrystalNode => n !== undefined && n.pageId === options.pageId,
+    );
 
   // `expanded` is always closed under ancestors — a node is printed only if every ancestor is
   // expanded, so an expansion that skipped one would count a node as included that the text
@@ -132,7 +174,8 @@ function readWindowWithReferences(source: CrystalDocument, options: WindowOption
 
   // 1. focus subtrees + ancestors
   for (const node of focus) {
-    for (const id of subtreeIds(doc, node.id, options.focusDepth)) expanded.add(id);
+    for (const id of subtreeIds(doc, node.id, options.focusDepth))
+      expanded.add(id);
     for (const id of ancestorIds(doc, node.id)) expanded.add(id);
   }
 
@@ -151,8 +194,10 @@ function readWindowWithReferences(source: CrystalDocument, options: WindowOption
    * all-or-nothing) plus every ancestor not yet expanded — a set inside a collapsed Section
    * is printed only once that Section is expanded too. */
   const setExpansion = (setId: string, into: Set<string>): void => {
-    for (const member of subtreeIds(doc, setId)) if (!expanded.has(member)) into.add(member);
-    for (const ancestor of ancestorIds(doc, setId)) if (!expanded.has(ancestor)) into.add(ancestor);
+    for (const member of subtreeIds(doc, setId))
+      if (!expanded.has(member)) into.add(member);
+    for (const ancestor of ancestorIds(doc, setId))
+      if (!expanded.has(ancestor)) into.add(ancestor);
   };
 
   /** Commits an expansion and registers the pages its nodes sit on. Only called once a
@@ -170,7 +215,8 @@ function readWindowWithReferences(source: CrystalDocument, options: WindowOption
   const mandatorySets = new Set<string>();
   for (const id of [...expanded]) {
     const setId = ofSetOf(doc, id);
-    if (setId !== null && doc.nodes.has(setId) && !expanded.has(setId)) setExpansion(setId, mandatorySets);
+    if (setId !== null && doc.nodes.has(setId) && !expanded.has(setId))
+      setExpansion(setId, mandatorySets);
   }
   commit(mandatorySets);
 
@@ -180,12 +226,19 @@ function readWindowWithReferences(source: CrystalDocument, options: WindowOption
   for (const node of focus) {
     let current: CrystalNode | undefined = node;
     while (current) {
-      for (const siblingId of childrenOf(doc, parentKey(current.pageId, current.parentId))) {
+      for (const siblingId of childrenOf(
+        doc,
+        parentKey(current.pageId, current.parentId),
+      )) {
         if (expanded.has(siblingId) || seen.has(siblingId)) continue;
         seen.add(siblingId);
-        candidates.push({ id: siblingId, distance: gap(current, doc.nodes.get(siblingId)!) });
+        candidates.push({
+          id: siblingId,
+          distance: gap(current, doc.nodes.get(siblingId)!),
+        });
       }
-      current = current.parentId === null ? undefined : doc.nodes.get(current.parentId);
+      current =
+        current.parentId === null ? undefined : doc.nodes.get(current.parentId);
     }
   }
   candidates.sort((a, b) => a.distance - b.distance);
@@ -200,18 +253,27 @@ function readWindowWithReferences(source: CrystalDocument, options: WindowOption
    * that page costs its `<Page>` wrapper — the page's other, still-collapsed roots are the
    * one thing not charged (see the README).
    */
-  const marginalCost = (added: ReadonlySet<string>, remaining: number): number => {
-    const after = (node: CrystalNode): boolean => !expanded.has(node.id) && !added.has(node.id);
+  const marginalCost = (
+    added: ReadonlySet<string>,
+    remaining: number,
+  ): number => {
+    const after = (node: CrystalNode): boolean =>
+      !expanded.has(node.id) && !added.has(node.id);
     let cost = 0;
     const tops: { id: string; indent: string }[] = [];
     const newPages = new Set<string>();
     for (const id of added) {
       const node = doc.nodes.get(id);
-      if (!node || (node.parentId !== null && added.has(node.parentId))) continue;
+      if (!node || (node.parentId !== null && added.has(node.parentId)))
+        continue;
       const indent = indentFor(doc, node);
       tops.push({ id, indent });
       if (pageSeen.has(node.pageId))
-        cost -= printSubtree(doc, id, indent, { collapse, inlineReferences: true, agentReferences: references }).length;
+        cost -= printSubtree(doc, id, indent, {
+          collapse,
+          inlineReferences: true,
+          agentReferences: references,
+        }).length;
       if (!pageSeen.has(node.pageId) && !newPages.has(node.pageId)) {
         newPages.add(node.pageId);
         const page = doc.pages.find((p) => p.id === node.pageId);
@@ -222,7 +284,17 @@ function readWindowWithReferences(source: CrystalDocument, options: WindowOption
     // so an expansion that already exceeds the budget needs no further printing.
     for (const { id, indent } of tops) {
       if (cost > remaining) break;
-      cost += printedSubtreeLength(doc, id, indent, { collapse: after, inlineReferences: true, agentReferences: references }, remaining - cost);
+      cost += printedSubtreeLength(
+        doc,
+        id,
+        indent,
+        {
+          collapse: after,
+          inlineReferences: true,
+          agentReferences: references,
+        },
+        remaining - cost,
+      );
     }
     return cost;
   };
@@ -236,15 +308,20 @@ function readWindowWithReferences(source: CrystalDocument, options: WindowOption
       const node = doc.nodes.get(id);
       if (node) nodeProgramIds(node, used);
     }
-    for (const id of [...used]) if (printedPrograms.has(id) || !documentPrograms(doc).has(id)) used.delete(id);
+    for (const id of [...used])
+      if (printedPrograms.has(id) || !documentPrograms(doc).has(id))
+        used.delete(id);
     return used;
   };
-  for (const id of usedPrograms(printedNodeIds(doc, pages, expanded))) printedPrograms.add(id);
+  for (const id of usedPrograms(printedNodeIds(doc, pages, expanded)))
+    printedPrograms.add(id);
   // `<Programs>` and `</Programs>` themselves, once any program is printed.
   const PROGRAMS_WRAPPER = '  <Programs>\n'.length + '  </Programs>\n'.length;
   const programCost = (ids: ReadonlySet<string>): number => {
-    let cost = ids.size > 0 && printedPrograms.size === 0 ? PROGRAMS_WRAPPER : 0;
-    for (const id of ids) cost += printProgram(documentPrograms(doc).get(id)!, '    ').length;
+    let cost =
+      ids.size > 0 && printedPrograms.size === 0 ? PROGRAMS_WRAPPER : 0;
+    for (const id of ids)
+      cost += printProgram(documentPrograms(doc).get(id)!, '    ').length;
     return cost;
   };
 
@@ -252,7 +329,14 @@ function readWindowWithReferences(source: CrystalDocument, options: WindowOption
   // later admission decision is pure arithmetic against locally computed marginal costs,
   // never another full-document render.
   const render = (programIds: readonly string[]) =>
-    print(doc, { inlineReferences: true, agentReferences: references, pageIds: pages, collapse, omitTokens: options.omitTokens, programIds });
+    print(doc, {
+      inlineReferences: true,
+      agentReferences: references,
+      pageIds: pages,
+      collapse,
+      omitTokens: options.omitTokens,
+      programIds,
+    });
   let text: string | undefined = render([...printedPrograms]);
   let used = text.length;
 
@@ -263,10 +347,17 @@ function readWindowWithReferences(source: CrystalDocument, options: WindowOption
     if (!doc.nodes.has(candidate.id) || expanded.has(candidate.id)) continue;
     const added = new Set<string>();
     const members = subtreeIds(doc, candidate.id);
-    for (const memberId of members) if (!expanded.has(memberId)) added.add(memberId);
+    for (const memberId of members)
+      if (!expanded.has(memberId)) added.add(memberId);
     for (const memberId of members) {
       const setId = ofSetOf(doc, memberId);
-      if (setId !== null && doc.nodes.has(setId) && !expanded.has(setId) && !added.has(setId)) setExpansion(setId, added);
+      if (
+        setId !== null &&
+        doc.nodes.has(setId) &&
+        !expanded.has(setId) &&
+        !added.has(setId)
+      )
+        setExpansion(setId, added);
     }
     const remaining = options.maxChars - used;
     const nodeCost = marginalCost(added, remaining);
@@ -274,7 +365,9 @@ function readWindowWithReferences(source: CrystalDocument, options: WindowOption
     // Every line the admission newly prints: the added nodes, and each one's children —
     // the collapsed siblings an expanded set ancestor shows included.
     const newlyPrinted = new Set(added);
-    for (const id of added) for (const child of childrenOf(doc, `node:${id}`)) newlyPrinted.add(child);
+    for (const id of added)
+      for (const child of childrenOf(doc, `node:${id}`))
+        newlyPrinted.add(child);
     const newPrograms = usedPrograms(newlyPrinted);
     const marginal = nodeCost + programCost(newPrograms);
     if (used + marginal > options.maxChars) continue;
@@ -288,6 +381,6 @@ function readWindowWithReferences(source: CrystalDocument, options: WindowOption
   // collapsed roots (uncharged, like those roots themselves — see the README).
   const printed = printedNodeIds(doc, pages, expanded);
   text ??= render([...printedPrograms, ...usedPrograms(printed)]);
-  const collapsedIds = new Set([...printed].filter(id => !expanded.has(id)));
+  const collapsedIds = new Set([...printed].filter((id) => !expanded.has(id)));
   return { text, includedIds: expanded, collapsedIds };
 }

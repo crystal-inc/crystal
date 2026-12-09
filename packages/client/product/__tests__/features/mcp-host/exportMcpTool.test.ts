@@ -63,7 +63,10 @@ describe('export MCP tool', () => {
       save,
     });
 
-    const pdf = await tool.execute({ nodeIds: ['card'], format: 'pdf' }, callContext());
+    const pdf = await tool.execute(
+      { nodeIds: ['card'], format: 'pdf' },
+      callContext(),
+    );
 
     expect(pdf.content).toContainEqual({
       type: 'resource',
@@ -93,7 +96,10 @@ describe('export MCP tool', () => {
     });
 
     await expect(
-      tool.execute({ nodeIds: ['card', 'second', 'third'], format: 'pdf' }, callContext()),
+      tool.execute(
+        { nodeIds: ['card', 'second', 'third'], format: 'pdf' },
+        callContext(),
+      ),
     ).rejects.toThrow(/^too-large:/);
   });
 
@@ -116,8 +122,18 @@ describe('export MCP tool', () => {
     const libraryId = await fixture.doc.atomic('library', () =>
       fixture.doc.ensureLibraryPage(),
     );
-    addRect(fixture.doc.getPage(otherId)!, 'elsewhere', { x: 0, y: 0, width: 10, height: 10 });
-    addRect(fixture.doc.getPage(libraryId)!, 'component', { x: 0, y: 0, width: 10, height: 10 });
+    addRect(fixture.doc.getPage(otherId)!, 'elsewhere', {
+      x: 0,
+      y: 0,
+      width: 10,
+      height: 10,
+    });
+    addRect(fixture.doc.getPage(libraryId)!, 'component', {
+      x: 0,
+      y: 0,
+      width: 10,
+      height: 10,
+    });
     const ports = fixture.session.binding.state;
     const camera = { ...ports.viewport.getState() };
     const produce = vi.fn(producing(16));
@@ -139,8 +155,16 @@ describe('export MCP tool', () => {
     }));
     expect(targets).toEqual([
       { nodeId: 'card', canvas: fixture.session, graph: undefined },
-      { nodeId: 'elsewhere', canvas: undefined, graph: fixture.doc.getPage(otherId)!.sceneGraph },
-      { nodeId: 'component', canvas: undefined, graph: fixture.doc.getPage(libraryId)!.sceneGraph },
+      {
+        nodeId: 'elsewhere',
+        canvas: undefined,
+        graph: fixture.doc.getPage(otherId)!.sceneGraph,
+      },
+      {
+        nodeId: 'component',
+        canvas: undefined,
+        graph: fixture.doc.getPage(libraryId)!.sceneGraph,
+      },
     ]);
     expect(ports.page.getState().activePageId).toBe(fixture.page.id);
     expect(ports.viewport.getState()).toMatchObject({

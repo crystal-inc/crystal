@@ -8,7 +8,6 @@ import {
 const LAYOUT = { shares: { main: 0.6, side: 0.4 }, maximizedPaneId: null };
 
 describe('splitPaneGeometry', () => {
-
   it('mirrors a split with Main on the right, each pane keeping its share', () => {
     const geometry = splitPaneGeometry(1018, 700, LAYOUT, 6, 'right');
 
@@ -45,7 +44,6 @@ describe('splitPaneGeometry', () => {
 });
 
 describe('workSurfacePanes', () => {
-
   it('is the split geometry while both panes are on screen', () => {
     const split = splitPaneGeometry(1018, 700, LAYOUT, 6);
     expect(workSurfacePanes(1018, 700, LAYOUT, 'split', 6)).toEqual({

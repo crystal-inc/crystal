@@ -21,9 +21,7 @@ export function useOpenBrowserPreviewSpace() {
   ) => {
     const source = canvas?.document ?? workspace;
     if (!editor || !source || (canvas && !canvas.binding.isCurrent())) return;
-    const page =
-      canvas?.binding.getPage() ??
-      findScenePage(source, graph);
+    const page = canvas?.binding.getPage() ?? findScenePage(source, graph);
     const key =
       page &&
       JSON.stringify([

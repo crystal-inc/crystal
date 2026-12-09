@@ -45,7 +45,9 @@ export interface BuildSelectionRectsOptions {
  * Empty paragraphs that the selection crosses receive a thin marker rect
  * (`isEmptyMarker: true`) so the highlight remains visible.
  */
-export function buildSelectionRects(opts: BuildSelectionRectsOptions): SelectionRect[] {
+export function buildSelectionRects(
+  opts: BuildSelectionRectsOptions,
+): SelectionRect[] {
   const { from, to, layout, containerInlineSize, flowExtension = true } = opts;
   if (from === to) return [];
 

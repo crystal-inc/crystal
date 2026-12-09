@@ -4,7 +4,11 @@ import { convertTransform } from '@/features/figma-import/convertTransform';
 describe('convertTransform', () => {
   it('returns all zeros when both inputs are undefined', () => {
     expect(convertTransform(undefined, undefined)).toEqual({
-      x: 0, y: 0, width: 0, height: 0, rotation: 0,
+      x: 0,
+      y: 0,
+      width: 0,
+      height: 0,
+      rotation: 0,
     });
   });
 
@@ -14,7 +18,11 @@ describe('convertTransform', () => {
 
     const result = convertTransform(matrix, size);
     expect(result).toEqual({
-      x: 100, y: 200, width: 300, height: 150, rotation: 0,
+      x: 100,
+      y: 200,
+      width: 300,
+      height: 150,
+      rotation: 0,
     });
     expect(result.flipHorizontal).toBeFalsy();
   });
@@ -68,7 +76,11 @@ describe('convertTransform', () => {
 
   it('handles missing matrix with size only', () => {
     expect(convertTransform(undefined, { x: 100, y: 50 })).toEqual({
-      x: 0, y: 0, width: 100, height: 50, rotation: 0,
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 50,
+      rotation: 0,
     });
   });
 
@@ -76,7 +88,11 @@ describe('convertTransform', () => {
     const matrix = { m00: 1, m01: 0, m02: 42, m10: 0, m11: 1, m12: 84 };
 
     expect(convertTransform(matrix, undefined)).toEqual({
-      x: 42, y: 84, width: 0, height: 0, rotation: 0,
+      x: 42,
+      y: 84,
+      width: 0,
+      height: 0,
+      rotation: 0,
     });
   });
 

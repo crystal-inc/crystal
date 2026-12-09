@@ -23,7 +23,11 @@
 import type * as Y from 'yjs';
 import { canonicalJsonStringify } from '@repo/shared';
 import { validateBehaviorEntry, type BehaviorEntry } from '../nodes/behavior';
-import { compareIndices, indexBetween, indicesBetween } from '../crdt/FractionalIndex';
+import {
+  compareIndices,
+  indexBetween,
+  indicesBetween,
+} from '../crdt/FractionalIndex';
 import { deletePrefixed } from './keyedRows';
 import {
   BEHAVIOR_ORDER_PREFIX,
@@ -36,7 +40,8 @@ import {
 type BehaviorRow = Omit<BehaviorEntry, 'id'>;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  if (typeof value !== 'object' || value === null || Array.isArray(value))
+    return false;
   const proto: unknown = Object.getPrototypeOf(value);
   return proto === Object.prototype || proto === null;
 }
@@ -65,10 +70,14 @@ function prepareEntries(entries: readonly BehaviorEntry[]): PreparedEntry[] {
   return entries.map((candidate) => {
     const entry = validateBehaviorEntry(candidate);
     if (entry === null) {
-      const id = isPlainObject(candidate) && typeof candidate.id === 'string' ? candidate.id : '?';
+      const id =
+        isPlainObject(candidate) && typeof candidate.id === 'string'
+          ? candidate.id
+          : '?';
       throw new Error(`behavior: invalid entry "${id}"`);
     }
-    if (seen.has(entry.id)) throw new Error(`behavior: duplicate entry id "${entry.id}"`);
+    if (seen.has(entry.id))
+      throw new Error(`behavior: duplicate entry id "${entry.id}"`);
     seen.add(entry.id);
     let rowKey: string;
     let orderKey: string;
@@ -95,7 +104,11 @@ function usableOrder(value: unknown): string | undefined {
 }
 
 /** The id a key stores under `prefix`, or null when the key is not canonically encoded. */
-function canonicalId(key: string, prefix: string, keyOf: (id: string) => string): string | null {
+function canonicalId(
+  key: string,
+  prefix: string,
+  keyOf: (id: string) => string,
+): string | null {
   const id = decodeId(key.slice(prefix.length));
   if (id === null) return null;
   try {
@@ -120,12 +133,17 @@ function sameRow(stored: unknown, next: BehaviorRow): boolean {
 }
 
 /** Keys under the behavior prefixes that must go: undesired ids and non-canonical strays. */
-function staleKeys(yNode: Y.Map<unknown>, desiredIds: ReadonlySet<string>): string[] {
+function staleKeys(
+  yNode: Y.Map<unknown>,
+  desiredIds: ReadonlySet<string>,
+): string[] {
   const stale: string[] = [];
   for (const key of yNode.keys()) {
     let id: string | null;
-    if (key.startsWith(BEHAVIOR_ROW_PREFIX)) id = canonicalId(key, BEHAVIOR_ROW_PREFIX, behaviorRowKey);
-    else if (key.startsWith(BEHAVIOR_ORDER_PREFIX)) id = canonicalId(key, BEHAVIOR_ORDER_PREFIX, behaviorOrderKey);
+    if (key.startsWith(BEHAVIOR_ROW_PREFIX))
+      id = canonicalId(key, BEHAVIOR_ROW_PREFIX, behaviorRowKey);
+    else if (key.startsWith(BEHAVIOR_ORDER_PREFIX))
+      id = canonicalId(key, BEHAVIOR_ORDER_PREFIX, behaviorOrderKey);
     else continue;
     if (id === null || !desiredIds.has(id)) stale.push(key);
   }
@@ -164,9 +182,14 @@ export function writeBehaviorRows(
   }
 
   // Plan everything that can throw before the first write.
-  const current = prepared.map(({ orderKey }) => usableOrder(yNode.get(orderKey)));
+  const current = prepared.map(({ orderKey }) =>
+    usableOrder(yNode.get(orderKey)),
+  );
   const nextOrders = planOrders(current);
-  const stale = staleKeys(yNode, new Set(prepared.map(({ entry }) => entry.id)));
+  const stale = staleKeys(
+    yNode,
+    new Set(prepared.map(({ entry }) => entry.id)),
+  );
 
   for (const key of stale) yNode.delete(key);
   for (const { entry, rowKey } of prepared) {
@@ -184,7 +207,9 @@ export function writeBehaviorRows(
  * increasing run keep their key (`undefined` in the result); every other
  * position gets a key between its neighbours.
  */
-function planOrders(current: readonly (string | undefined)[]): Array<string | undefined> {
+function planOrders(
+  current: readonly (string | undefined)[],
+): Array<string | undefined> {
   const keep = longestIncreasingRun(current);
   const out: Array<string | undefined> = [];
   let prev: string | null = null;
@@ -209,7 +234,9 @@ function planOrders(current: readonly (string | undefined)[]): Array<string | un
 }
 
 /** Positions of a longest strictly increasing subsequence; missing keys never join it. */
-function longestIncreasingRun(keys: readonly (string | undefined)[]): Set<number> {
+function longestIncreasingRun(
+  keys: readonly (string | undefined)[],
+): Set<number> {
   const length: number[] = [];
   const parent: number[] = [];
   let best = -1;

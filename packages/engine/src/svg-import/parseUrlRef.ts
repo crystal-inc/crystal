@@ -23,8 +23,10 @@ export function parseUrlRef(value: string | undefined): string | null {
   // (malformed input), tolerate it and slice to end of string.
   const close = v.indexOf(')', 4);
   const body = close >= 0 ? v.slice(4, close) : v.slice(4);
-  return body
-    .replace(/^['"]|['"]$/g, '')
-    .replace(/^#/, '')
-    .trim() || null;
+  return (
+    body
+      .replace(/^['"]|['"]$/g, '')
+      .replace(/^#/, '')
+      .trim() || null
+  );
 }

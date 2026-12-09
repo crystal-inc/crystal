@@ -26,7 +26,9 @@ describe('membershipOf', () => {
 
 describe('withMembership', () => {
   it('writes one Set and restates every other in cascade order', () => {
-    expect(withMembership(light, ['core', 'brand', 'new'], 'new', 'enabled')).toEqual([
+    expect(
+      withMembership(light, ['core', 'brand', 'new'], 'new', 'enabled'),
+    ).toEqual([
       { setId: 'core', status: 'reference-only' },
       { setId: 'brand', status: 'enabled' },
       { setId: 'new', status: 'enabled' },
@@ -34,7 +36,12 @@ describe('withMembership', () => {
   });
 
   it('drops Sets that no longer exist', () => {
-    const written = withMembership(light, ['core', 'brand'], 'core', 'disabled');
+    const written = withMembership(
+      light,
+      ['core', 'brand'],
+      'core',
+      'disabled',
+    );
     expect(written.map((config) => config.setId)).toEqual(['core', 'brand']);
   });
 });
@@ -45,9 +52,13 @@ describe('themeEntityNameError', () => {
   });
   it('rejects what the engine rejects', () => {
     expect(themeEntityNameError('   ', [])).toBe('Name cannot be empty');
-    expect(themeEntityNameError('a/b', [])).toBe('Name cannot contain { } / or \\');
+    expect(themeEntityNameError('a/b', [])).toBe(
+      'Name cannot contain { } / or \\',
+    );
   });
   it('rejects a sibling’s name, after trimming', () => {
-    expect(themeEntityNameError(' Mode ', ['Mode'])).toBe('“Mode” already exists');
+    expect(themeEntityNameError(' Mode ', ['Mode'])).toBe(
+      '“Mode” already exists',
+    );
   });
 });

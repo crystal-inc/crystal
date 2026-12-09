@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { createTestNode,
-  createStandaloneSceneGraph } from '@repo/engine/testing';
+import {
+  createTestNode,
+  createStandaloneSceneGraph,
+} from '@repo/engine/testing';
 import {
   currentScopeChildren,
   nextSibling,
@@ -23,10 +25,18 @@ describe('selectionNavigation', () => {
     for (const [selection, expected] of [
       [[], ['f1', 'root-r']],
       [['a'], ['a', 'b', 'c']],
-      [['a', 'b'], ['a', 'b', 'c']],
-      [['a', 'root-r'], ['f1', 'root-r']],
+      [
+        ['a', 'b'],
+        ['a', 'b', 'c'],
+      ],
+      [
+        ['a', 'root-r'],
+        ['f1', 'root-r'],
+      ],
     ] as const) {
-      expect([...currentScopeChildren(graph, new Set<string>(selection))]).toEqual(expected);
+      expect([
+        ...currentScopeChildren(graph, new Set<string>(selection)),
+      ]).toEqual(expected);
     }
 
     graph.updateComponent('b', 'appearance', { visible: false });

@@ -43,7 +43,9 @@ describe('committing an edit inside a layout that never settles', () => {
 
   it('lands through the geometry system a view commits with', () => {
     const { graph, ids, itemId, before } = editStroke();
-    expect(() => new SceneGeometrySystem().materialize(graph, [itemId])).not.toThrow();
+    expect(() =>
+      new SceneGeometrySystem().materialize(graph, [itemId]),
+    ).not.toThrow();
     for (const id of ids)
       expect(graph.getNode(id)!.components.transform).toEqual(before.get(id));
   });

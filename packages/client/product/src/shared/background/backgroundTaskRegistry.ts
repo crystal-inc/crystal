@@ -6,7 +6,11 @@ import { convertCapturedPageTask } from '@/features/web-import/background/conver
 import type { BackgroundTask } from './backgroundTask';
 
 /** Every task the background worker can run. Add a task here once it exists. */
-export const BACKGROUND_TASKS: readonly BackgroundTask<never, unknown, unknown>[] = [
+export const BACKGROUND_TASKS: readonly BackgroundTask<
+  never,
+  unknown,
+  unknown
+>[] = [
   convertCapturedPageTask,
   convertFigFileTask,
   convertImageTask,

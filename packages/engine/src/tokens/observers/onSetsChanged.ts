@@ -13,7 +13,11 @@ import type * as Y from 'yjs';
 import type { MaterializedToken, TokenId } from '../types';
 import { SET_TOKENS, SYS_INDEX, SYS_NAME } from '../keys';
 import { assertValidSetName } from '../validation';
-import { decodeNestedToken, ownershipSource, rebuildSetState } from '../tokenSetState';
+import {
+  decodeNestedToken,
+  ownershipSource,
+  rebuildSetState,
+} from '../tokenSetState';
 import type { TokenStoreInternals } from '../tokenStoreInternals';
 import { TokenShadowBatch } from './tokenShadowBatch';
 
@@ -25,7 +29,11 @@ export function onSetsChanged(
   const replaceSetState = (setId: string, ySet: Y.Map<unknown>): void => {
     const previous = internals.setStates.get(setId);
     if (previous) batch.ownershipChanges.push({ kind: 'remove', setId });
-    const next = rebuildSetState(ySet, setId, internals.flatTokens.membersOf(setId));
+    const next = rebuildSetState(
+      ySet,
+      setId,
+      internals.flatTokens.membersOf(setId),
+    );
     batch.shadowTokensDecoded += next.tokens.size;
     internals.setStates.set(setId, next);
     batch.changedSetSnapshots.add(setId);
@@ -81,7 +89,8 @@ export function onSetsChanged(
         }
         const ySet = internals.ySets.get(key);
         if (!ySet) {
-          if (previous) batch.ownershipChanges.push({ kind: 'remove', setId: key });
+          if (previous)
+            batch.ownershipChanges.push({ kind: 'remove', setId: key });
           continue;
         }
         replaceSetState(key, ySet);
@@ -125,14 +134,22 @@ export function onSetsChanged(
     if (event.path.length === 2) {
       for (const rawTokenId of event.changes.keys.keys()) {
         const tokenId = rawTokenId as TokenId;
-        batch.setToken(setId, tokenId, resolveAfterNestedChange(setId, tokenId, yTokens));
+        batch.setToken(
+          setId,
+          tokenId,
+          resolveAfterNestedChange(setId, tokenId, yTokens),
+        );
       }
       continue;
     }
 
     const tokenId = String(event.path[2]) as TokenId;
     if (!yTokens.has(tokenId)) continue;
-    batch.setToken(setId, tokenId, resolveAfterNestedChange(setId, tokenId, yTokens));
+    batch.setToken(
+      setId,
+      tokenId,
+      resolveAfterNestedChange(setId, tokenId, yTokens),
+    );
   }
 
   batch.finish(events.map((event) => event.transaction.origin));

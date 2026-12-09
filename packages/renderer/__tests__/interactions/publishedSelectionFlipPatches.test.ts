@@ -22,12 +22,15 @@ function addRect(
   },
   parentId?: string,
 ): void {
-  graph.addNode({
-    ...createNode('rect', {
-      transform: { ...transform, rotation: transform.rotation ?? 0 },
-    }),
-    id,
-  }, parentId);
+  graph.addNode(
+    {
+      ...createNode('rect', {
+        transform: { ...transform, rotation: transform.rotation ?? 0 },
+      }),
+      id,
+    },
+    parentId,
+  );
 }
 
 function centre(graph: Graph, id: string): Point {

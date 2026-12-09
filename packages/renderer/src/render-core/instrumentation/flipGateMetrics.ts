@@ -279,7 +279,11 @@ export function loafStats(entries: readonly LoafEntry[]): LoafStats {
     if (e.durationMs > maxDuration) maxDuration = e.durationMs;
     totalBlocking += e.blockingDurationMs;
   }
-  return { count: entries.length, maxDurationMs: maxDuration, totalBlockingMs: totalBlocking };
+  return {
+    count: entries.length,
+    maxDurationMs: maxDuration,
+    totalBlockingMs: totalBlocking,
+  };
 }
 
 /** Per-IME-path functional verdict (axis 3). */
@@ -346,7 +350,8 @@ export interface ImeAxisResult {
 export function imeAxis(paths: readonly ImePathResult[]): ImeAxisResult {
   return {
     pass: paths.length > 0 && paths.every((p) => p.pass),
-    glyphCorrectnessAsserted: paths.length > 0 && paths.every((p) => p.glyphChecked),
+    glyphCorrectnessAsserted:
+      paths.length > 0 && paths.every((p) => p.glyphChecked),
     paths: [...paths],
   };
 }

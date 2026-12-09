@@ -6,7 +6,10 @@ import { areValueSourcesMaterialized } from '../../src/operations/values/areValu
 import { WorkspaceTesting } from '../../src/testing';
 
 it('declines an instance proof while a remote binding is visible before its index update', async () => {
-  const doc = await WorkspaceTesting.open({ workspaceId: 'instance-proof', backend: 'yjs' });
+  const doc = await WorkspaceTesting.open({
+    workspaceId: 'instance-proof',
+    backend: 'yjs',
+  });
   const page = doc.getPages()[0]!;
   const graph = page.sceneGraph;
   const variant = createNode('frame');
@@ -14,28 +17,45 @@ it('declines an instance proof while a remote binding is visible before its inde
     componentSet: { defaultVariantId: variant.id, variantAxes: [] },
   });
   const instance = createInstanceNode({
-    componentSetId: master.id, variantId: variant.id, transform: variant.components.transform,
+    componentSetId: master.id,
+    variantId: variant.id,
+    transform: variant.components.transform,
   });
   await doc.atomic('Seed component', () => {
     graph.addNode(master);
     graph.addNode(variant, master.id);
     graph.addNode(instance);
   });
-  const remote = await WorkspaceDoc.createEphemeralFromSnapshot(doc.captureSnapshot());
+  const remote = await WorkspaceDoc.createEphemeralFromSnapshot(
+    doc.captureSnapshot(),
+  );
   const certify = () =>
-    areValueSourcesMaterialized(doc, [{ pageId: page.id, node: graph.getNode(instance.id)! }]);
+    areValueSourcesMaterialized(doc, [
+      { pageId: page.id, node: graph.getNode(instance.id)! },
+    ]);
   try {
     expect(certify()).toBe(true);
     const sources = { 'transform:width': { source: '300px' } };
-    remote.getPage(page.id)!.sceneGraph.updateComponent(instance.id, 'valueSources', { sources });
-    const update = Y.encodeStateAsUpdate(remote.ydoc, Y.encodeStateVector(doc.ydoc));
+    remote
+      .getPage(page.id)!
+      .sceneGraph.updateComponent(instance.id, 'valueSources', { sources });
+    const update = Y.encodeStateAsUpdate(
+      remote.ydoc,
+      Y.encodeStateVector(doc.ydoc),
+    );
     doc.ydoc.transact(() => {
       Y.applyUpdate(doc.ydoc, update);
-      expect(graph.getNode(instance.id)?.components.valueSources?.sources).toEqual(sources);
-      expect(doc.valueSourceIndex.getConsumersForNode(page.id, instance.id)).toHaveLength(0);
+      expect(
+        graph.getNode(instance.id)?.components.valueSources?.sources,
+      ).toEqual(sources);
+      expect(
+        doc.valueSourceIndex.getConsumersForNode(page.id, instance.id),
+      ).toHaveLength(0);
       expect(certify()).toBe(false);
     });
-    expect(doc.valueSourceIndex.getConsumersForNode(page.id, instance.id)).toHaveLength(1);
+    expect(
+      doc.valueSourceIndex.getConsumersForNode(page.id, instance.id),
+    ).toHaveLength(1);
     expect(certify()).toBe(false);
   } finally {
     await remote.destroy();
@@ -44,13 +64,17 @@ it('declines an instance proof while a remote binding is visible before its inde
 });
 
 it('uses a Compact binding proof only after the change has reached observers', async () => {
-  const doc = await WorkspaceTesting.openCompact({ workspaceId: 'compact-proof' });
+  const doc = await WorkspaceTesting.openCompact({
+    workspaceId: 'compact-proof',
+  });
   const page = doc.getPages()[0]!;
   const node = createNode('rect', {
     valueSources: { sources: { 'transform:width': { source: '100px' } } },
   });
   const certify = () =>
-    areValueSourcesMaterialized(doc, [{ pageId: page.id, node: page.sceneGraph.getNode(node.id)! }]);
+    areValueSourcesMaterialized(doc, [
+      { pageId: page.id, node: page.sceneGraph.getNode(node.id)! },
+    ]);
   const compact = doc.compactDocument!;
   try {
     await doc.atomic('Seed binding', () => page.sceneGraph.addNode(node));

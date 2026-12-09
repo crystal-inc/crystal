@@ -19,7 +19,11 @@ function errorMessage(error: unknown): string {
     AUTH_EMAIL_DELIVERY_FAILED:
       'Could not send the confirmation. Please wait a minute and try again.',
   };
-  return messageForCode(messages, error instanceof Error ? error.message : undefined, 'Could not request the email change. Please try again.');
+  return messageForCode(
+    messages,
+    error instanceof Error ? error.message : undefined,
+    'Could not request the email change. Please try again.',
+  );
 }
 export function ChangeEmailDialog({
   currentEmail,

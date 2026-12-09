@@ -1,10 +1,7 @@
-import { it, fc } from '@fast-check/vitest'
-import { expect } from 'vitest'
-import {
-  parseBackground,
-  splitCssList,
-} from '../../src/css-paints'
-import { WebImportLayerTreeSchema } from '@repo/api-contracts'
+import { it, fc } from '@fast-check/vitest';
+import { expect } from 'vitest';
+import { parseBackground, splitCssList } from '../../src/css-paints';
+import { WebImportLayerTreeSchema } from '@repo/api-contracts';
 
 it.prop([
   fc.integer({ min: -1080, max: 1080 }),
@@ -17,11 +14,11 @@ it.prop([
 ])(
   'gradient fixup produces finite geometry and ordered stops accepted by the import contract',
   (angle, width, height, positions) => {
-    const css = `linear-gradient(${angle}deg, ${positions.map((p, i) => `${i % 2 ? 'blue' : 'red'} ${p}%`).join(', ')})`
-    const fill = parseBackground(css, 'auto', width, height).fills[0]
-    expect(fill?.type).toBe('linear-gradient')
-    if (fill?.type !== 'linear-gradient') throw new Error('missing gradient')
-    expect(fill.transform!.every(Number.isFinite)).toBe(true)
+    const css = `linear-gradient(${angle}deg, ${positions.map((p, i) => `${i % 2 ? 'blue' : 'red'} ${p}%`).join(', ')})`;
+    const fill = parseBackground(css, 'auto', width, height).fills[0];
+    expect(fill?.type).toBe('linear-gradient');
+    if (fill?.type !== 'linear-gradient') throw new Error('missing gradient');
+    expect(fill.transform!.every(Number.isFinite)).toBe(true);
     expect(
       fill.stops.every(
         (s, i) =>
@@ -29,7 +26,7 @@ it.prop([
           s.position <= 1 &&
           (i === 0 || s.position >= fill.stops[i - 1]!.position),
       ),
-    ).toBe(true)
+    ).toBe(true);
     expect(() =>
       WebImportLayerTreeSchema.parse({
         root: {
@@ -39,18 +36,18 @@ it.prop([
           fills: [fill],
         },
       }),
-    ).not.toThrow()
+    ).not.toThrow();
   },
-)
+);
 
 it.prop([
   fc.array(fc.constantFrom(',', '(', ')', '#a', '<svg>', 'x'), {
     maxLength: 50,
   }),
 ])('quoted URL punctuation never splits background layers', (parts) => {
-  const url = `url("data:image/svg+xml,${parts.join('')}")`
+  const url = `url("data:image/svg+xml,${parts.join('')}")`;
   expect(splitCssList(`${url}, linear-gradient(red, blue)`)).toEqual([
     url,
     'linear-gradient(red, blue)',
-  ])
-})
+  ]);
+});

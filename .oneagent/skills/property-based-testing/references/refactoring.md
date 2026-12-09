@@ -4,20 +4,20 @@ Identify code that could be refactored to enable or improve property-based testi
 
 ## Quick Reference
 
-| Pattern | Problem | Solution | Properties Enabled |
-|---------|---------|----------|-------------------|
-| I/O mixed with logic | Can't test without mocks / a real renderer / real Yjs | Extract pure core | Multiple |
-| Encode without decode | No roundtrip possible | Add inverse operation | Roundtrip |
-| Hardcoded config | Can't test edge cases | Inject dependencies | Full coverage |
-| In-place mutation returning `void` | Hard to verify before/after | Keep mutation, also expose a pure reducer | Comparison properties |
-| String building | Can't verify structure | Structured + render | Roundtrip |
-| Implicit invariants | Can't test constraints | Make explicit via validator | Invariant |
+| Pattern                            | Problem                                               | Solution                                  | Properties Enabled    |
+| ---------------------------------- | ----------------------------------------------------- | ----------------------------------------- | --------------------- |
+| I/O mixed with logic               | Can't test without mocks / a real renderer / real Yjs | Extract pure core                         | Multiple              |
+| Encode without decode              | No roundtrip possible                                 | Add inverse operation                     | Roundtrip             |
+| Hardcoded config                   | Can't test edge cases                                 | Inject dependencies                       | Full coverage         |
+| In-place mutation returning `void` | Hard to verify before/after                           | Keep mutation, also expose a pure reducer | Comparison properties |
+| String building                    | Can't verify structure                                | Structured + render                       | Roundtrip             |
+| Implicit invariants                | Can't test constraints                                | Make explicit via validator               | Invariant             |
 
 ## The monorepo pattern: pure core / stateful shell
 
 This is already the dominant pattern in the repo — `@repo/engine` is pure TS (no Yjs, renderer, or stores); `@repo/workspace` wraps it with Yjs persistence; `@repo/renderer` projects the same engine types into render-core; `apps/web` wires everything through Zustand. **Property tests almost always target the pure-core layer, or stub the shell.**
 
-When a new module is hard to test, ask: *which layer does this belong in?* If the answer is "pure" but the file currently imports a renderer host, `Y.Doc`, or a store — extract the pure core.
+When a new module is hard to test, ask: _which layer does this belong in?_ If the answer is "pure" but the file currently imports a renderer host, `Y.Doc`, or a store — extract the pure core.
 
 ## Refactoring Patterns
 
@@ -69,7 +69,9 @@ export function serializeTokenStore(store: TokenStore): SerializedTokenStoreV1 {
 export function serializeTokenStore(store: TokenStore): SerializedTokenStoreV1 {
   // ...
 }
-export function deserializeTokenStore(data: SerializedTokenStoreV1): TokenStore {
+export function deserializeTokenStore(
+  data: SerializedTokenStoreV1,
+): TokenStore {
   // ...
 }
 ```
@@ -89,7 +91,10 @@ function renderDotGrid(ctx: CanvasRenderingContext2D): void {
 }
 
 // AFTER — the color is just a parameter
-export function renderDotGrid(ctx: CanvasRenderingContext2D, color: RGBA): void {
+export function renderDotGrid(
+  ctx: CanvasRenderingContext2D,
+  color: RGBA,
+): void {
   // ...
 }
 // Zustand wiring happens at the call site, not inside the pure-ish render fn.
@@ -133,8 +138,10 @@ function pathFor(...parts: string[]): string {
 
 // AFTER — structured + render/parse pair
 export type TokenPath = readonly string[];
-export const renderPath = (p: TokenPath): string => p.filter((s) => s.length > 0).join('.');
-export const parsePath = (s: string): TokenPath => s.split('.').filter((s) => s.length > 0);
+export const renderPath = (p: TokenPath): string =>
+  p.filter((s) => s.length > 0).join('.');
+export const parsePath = (s: string): TokenPath =>
+  s.split('.').filter((s) => s.length > 0);
 // Now roundtrip testable: parsePath(renderPath(p)) === p (for normalized p)
 ```
 
@@ -178,12 +185,12 @@ export function allocateBuffer(size: number): Uint8Array {
 
 For each refactoring opportunity:
 
-| Factor | Questions |
-|--------|-----------|
-| Properties enabled | What tests become possible? Roundtrip > Idempotence > No crash |
-| Effort | Low/Medium/High — how much code change? |
-| Risk | Breaking public API? Touching a store? |
-| Layer fit | Does the change move logic into the correct layer (engine / workspace / renderer / web)? |
+| Factor             | Questions                                                                                |
+| ------------------ | ---------------------------------------------------------------------------------------- |
+| Properties enabled | What tests become possible? Roundtrip > Idempotence > No crash                           |
+| Effort             | Low/Medium/High — how much code change?                                                  |
+| Risk               | Breaking public API? Touching a store?                                                   |
+| Layer fit          | Does the change move logic into the correct layer (engine / workspace / renderer / web)? |
 
 ## Prioritization
 

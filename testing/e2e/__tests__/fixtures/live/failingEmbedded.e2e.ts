@@ -1,11 +1,11 @@
-import assert from "node:assert/strict";
+import assert from 'node:assert/strict';
 
-import { writeEmbeddedSessionMarker } from "./sessionMarker.ts";
+import { writeEmbeddedSessionMarker } from './sessionMarker.ts';
 
-describe("controlled Embedded orchestration failure", () => {
-  it("starts a real application session before failing intentionally", () => {
-    assert.ok(browser.sessionId, "Embedded session did not start");
+describe('controlled Embedded orchestration failure', () => {
+  it('starts a real application session before failing intentionally', () => {
+    assert.ok(browser.sessionId, 'Embedded session did not start');
     writeEmbeddedSessionMarker();
-    assert.fail("controlled Embedded fixture failure");
+    assert.fail('controlled Embedded fixture failure');
   });
 });

@@ -1,4 +1,7 @@
-import type { FigmaMatrix as Matrix, FigmaVector as Vector } from './parseFigFile';
+import type {
+  FigmaMatrix as Matrix,
+  FigmaVector as Vector,
+} from './parseFigFile';
 
 export interface TransformResult {
   x: number;
@@ -86,11 +89,20 @@ export function convertTransform(
   let x = matrix?.m02 ?? 0;
   let y = matrix?.m12 ?? 0;
   if (matrix) {
-    const cx = matrix.m00 * (width / 2) + matrix.m01 * (height / 2) + matrix.m02;
-    const cy = matrix.m10 * (width / 2) + matrix.m11 * (height / 2) + matrix.m12;
+    const cx =
+      matrix.m00 * (width / 2) + matrix.m01 * (height / 2) + matrix.m02;
+    const cy =
+      matrix.m10 * (width / 2) + matrix.m11 * (height / 2) + matrix.m12;
     x = cx - width / 2;
     y = cy - height / 2;
   }
 
-  return { x, y, width, height, rotation, ...(mirrored ? { flipHorizontal: true } : {}) };
+  return {
+    x,
+    y,
+    width,
+    height,
+    rotation,
+    ...(mirrored ? { flipHorizontal: true } : {}),
+  };
 }

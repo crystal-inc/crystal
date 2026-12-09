@@ -51,33 +51,61 @@ describe('resizeCursorAngleRad', () => {
 
     for (const rotation of [17, 30, 45, 63, 90, 128, 174, -22, -75]) {
       const c = cornersOf(rotation);
-      for (const handle of ['n', 'e', 's', 'w', 'nw', 'ne', 'se', 'sw'] as const) {
+      for (const handle of [
+        'n',
+        'e',
+        's',
+        'w',
+        'nw',
+        'ne',
+        'se',
+        'sw',
+      ] as const) {
         const expected =
           resizeCursorAngleRad(handle, upright) + (rotation * Math.PI) / 180;
-        expect(axisGapDeg(resizeCursorAngleRad(handle, c), expected)).toBeCloseTo(0, 4);
+        expect(
+          axisGapDeg(resizeCursorAngleRad(handle, c), expected),
+        ).toBeCloseTo(0, 4);
       }
     }
 
     const c = cornersOf(37);
-    expect(resizeCursorAngleRad('n', c)).toBeCloseTo(resizeCursorAngleRad('s', c), 12);
-    expect(resizeCursorAngleRad('e', c)).toBeCloseTo(resizeCursorAngleRad('w', c), 12);
-    expect(resizeCursorAngleRad('nw', c)).toBeCloseTo(resizeCursorAngleRad('se', c), 12);
-    expect(resizeCursorAngleRad('ne', c)).toBeCloseTo(resizeCursorAngleRad('sw', c), 12);
+    expect(resizeCursorAngleRad('n', c)).toBeCloseTo(
+      resizeCursorAngleRad('s', c),
+      12,
+    );
+    expect(resizeCursorAngleRad('e', c)).toBeCloseTo(
+      resizeCursorAngleRad('w', c),
+      12,
+    );
+    expect(resizeCursorAngleRad('nw', c)).toBeCloseTo(
+      resizeCursorAngleRad('se', c),
+      12,
+    );
+    expect(resizeCursorAngleRad('ne', c)).toBeCloseTo(
+      resizeCursorAngleRad('sw', c),
+      12,
+    );
   });
 
   it('puts the corners at 45°, not on the box’s own diagonal', () => {
     // A deliberate choice, and the one place this differs from "point along the
     // direction the corner travels". The diagonal of a 200 × 100 box is 26.6°;
     // following it would make a wide frame's corner cursor nearly horizontal.
-    const wide = rotatedScreenCorners({ x: 0, y: 0, w: 200, h: 100, rotation: 0, skew: 0 });
+    const wide = rotatedScreenCorners({
+      x: 0,
+      y: 0,
+      w: 200,
+      h: 100,
+      rotation: 0,
+      skew: 0,
+    });
     expect(axisDeg(resizeCursorAngleRad('se', wide))).toBeCloseTo(45, 6);
     expect(axisDeg(resizeCursorAngleRad('ne', wide))).toBeCloseTo(135, 6);
   });
-
 });
 
 describe('resizeCursorKeyword', () => {
-
   it('rounds to the nearest octant, so it is never worse than 22.5° off', () => {
     // Just inside the ew/nwse boundary on either side.
     expect(resizeCursorKeyword((22 * Math.PI) / 180)).toBe('ew-resize');
@@ -86,12 +114,20 @@ describe('resizeCursorKeyword', () => {
 });
 
 describe('resizeCursorFor', () => {
-
   it('degenerates to a usable cursor rather than a broken one', () => {
     // A collapsed box gives every axis a zero-length span, so `atan2(0, 0)` — the
     // arrow has nowhere to point, and must still be a cursor.
-    const collapsed = rotatedScreenCorners({ x: 10, y: 10, w: 0, h: 0, rotation: 0, skew: 0 });
-    expect(resizeCursorFor('se', collapsed)).toMatch(/^image-set\(url\("data:image\/svg\+xml,/);
+    const collapsed = rotatedScreenCorners({
+      x: 10,
+      y: 10,
+      w: 0,
+      h: 0,
+      rotation: 0,
+      skew: 0,
+    });
+    expect(resizeCursorFor('se', collapsed)).toMatch(
+      /^image-set\(url\("data:image\/svg\+xml,/,
+    );
   });
 });
 
@@ -113,7 +149,16 @@ describe('resizeCursorForWorldBox', () => {
     // Measuring off the drawn parallelogram put the arrow 30° out.
     // Every handle, not just the one that made the bug visible: the resize frame
     // drops the shear, so a sheared element's cursors are its unsheared ones.
-    for (const handle of ['n', 'e', 's', 'w', 'nw', 'ne', 'se', 'sw'] as const) {
+    for (const handle of [
+      'n',
+      'e',
+      's',
+      'w',
+      'nw',
+      'ne',
+      'se',
+      'sw',
+    ] as const) {
       expect(resizeCursorForWorldBox(handle, worldBox(0, 30), VIEWPORT)).toBe(
         resizeCursorForWorldBox(handle, worldBox(0, 0), VIEWPORT),
       );
@@ -134,6 +179,12 @@ describe('resizeCursorForWorldBox', () => {
     // The viewport is a uniform scale plus a translation, so it moves the box
     // without turning it; the cursor must not change with either.
     const base = resizeCursorForWorldBox('ne', worldBox(23, 0), VIEWPORT);
-    expect(resizeCursorForWorldBox('ne', worldBox(23, 0), { x: -400, y: 900, scale: 7 })).toBe(base);
+    expect(
+      resizeCursorForWorldBox('ne', worldBox(23, 0), {
+        x: -400,
+        y: 900,
+        scale: 7,
+      }),
+    ).toBe(base);
   });
 });

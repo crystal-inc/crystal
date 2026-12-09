@@ -639,7 +639,10 @@ function buildText(): Fixture {
           text: 'Bold ',
           marks: [
             { type: 'fontWeight', attrs: { value: 700 } },
-            { type: 'fills', attrs: { value: [solidFill({ r: 1, g: 0, b: 0, a: 1 })] } },
+            {
+              type: 'fills',
+              attrs: { value: [solidFill({ r: 1, g: 0, b: 0, a: 1 })] },
+            },
           ],
         },
         {
@@ -661,7 +664,12 @@ function buildText(): Fixture {
       runs: [
         {
           text: 'green',
-          marks: [{ type: 'fills', attrs: { value: [solidFill({ r: 0, g: 1, b: 0, a: 1 })] } }],
+          marks: [
+            {
+              type: 'fills',
+              attrs: { value: [solidFill({ r: 0, g: 1, b: 0, a: 1 })] },
+            },
+          ],
         },
       ],
     },
@@ -922,7 +930,14 @@ function buildPrograms(): Fixture {
     role: 'fill',
     source: 'half4 main(float2 p) { return half4(1); }',
     inputs: [
-      { name: 'speed', label: 'Speed', type: 'number', min: 0, max: 10, default: 1 },
+      {
+        name: 'speed',
+        label: 'Speed',
+        type: 'number',
+        min: 0,
+        max: 10,
+        default: 1,
+      },
       { name: 'tint', label: 'Tint', type: 'color', default: [1, 0, 0, 1] },
       { name: 'origin', label: 'Origin', type: 'point', default: [0.5, 0.25] },
       { name: 'on', label: 'On', type: 'toggle', default: true },
@@ -932,9 +947,17 @@ function buildPrograms(): Fixture {
     id: 'glow',
     name: 'Glow',
     role: 'effect',
-    source: 'uniform shader content; half4 main(float2 p) { return content.eval(p); }',
+    source:
+      'uniform shader content; half4 main(float2 p) { return content.eval(p); }',
     inputs: [
-      { name: 'amount', label: 'Amount', type: 'number', min: 0, max: 1, default: 0.5 },
+      {
+        name: 'amount',
+        label: 'Amount',
+        type: 'number',
+        min: 0,
+        max: 1,
+        default: 0.5,
+      },
     ],
     bleed: 8,
   };
@@ -969,7 +992,12 @@ function buildPrograms(): Fixture {
     effects: {
       effects: [
         { type: 'blur', visible: true, radius: 2 },
-        { type: 'program', programId: 'glow', inputs: { amount: 0.25 }, visible: true },
+        {
+          type: 'program',
+          programId: 'glow',
+          inputs: { amount: 0.25 },
+          visible: true,
+        },
         {
           type: 'dropShadow',
           visible: true,

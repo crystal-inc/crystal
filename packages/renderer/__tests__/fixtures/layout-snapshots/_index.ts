@@ -16,7 +16,10 @@
 import * as Y from 'yjs';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import { textSchema } from '@repo/engine/nodes';
-import type { LayoutOptions, LayoutResult } from '../../../src/shapes/text/types';
+import type {
+  LayoutOptions,
+  LayoutResult,
+} from '../../../src/shapes/text/types';
 
 /**
  * Build a `Y.XmlFragment` from a PM-shaped JSON tree. Goes through

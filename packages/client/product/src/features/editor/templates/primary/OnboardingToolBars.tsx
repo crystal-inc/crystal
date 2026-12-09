@@ -16,7 +16,11 @@ export function OnboardingToolBars({
   const onQuestion = isQuestionStep(session.current);
   return (
     <Toolbar.Provider orientation='horizontal'>
-      <div role='toolbar' aria-label='Editor tools' className='relative z-50 flex items-center'>
+      <div
+        role='toolbar'
+        aria-label='Editor tools'
+        className='relative z-50 flex items-center'
+      >
         <Toolbar.Bar className='gap-1'>
           <MoveToolMenu />
           <Toolbar.Separator />

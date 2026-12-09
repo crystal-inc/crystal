@@ -7,7 +7,11 @@ import {
   type NodeComponents,
   type OptionalComponentKey,
 } from '@repo/engine/nodes';
-import type { CollectionItem, CollectionKey, SceneGraphLike } from '@repo/engine/scene';
+import type {
+  CollectionItem,
+  CollectionKey,
+  SceneGraphLike,
+} from '@repo/engine/scene';
 import { placeRightOfContent } from '@repo/engine/geometry';
 import type { TokenId, TokenSetStatus } from '@repo/engine/tokens';
 import { validateProgramDefinition } from '@repo/paint';
@@ -26,25 +30,46 @@ import {
   type ValueSourceInvalidation,
   type ValueSourceResolutionSnapshot,
 } from '@repo/workspace';
-import { writeInSlices, type SliceWriter, type WriteSlices } from '@repo/workspace/operations';
-import { opNodeId, type CrystalPatch, type CrystalPatchOp } from '../diff/patch';
-import { writeScopeAllows, type TokenSetWriteGrant, type TokenWriteScope } from '../diff/writeScope';
+import {
+  writeInSlices,
+  type SliceWriter,
+  type WriteSlices,
+} from '@repo/workspace/operations';
+import {
+  opNodeId,
+  type CrystalPatch,
+  type CrystalPatchOp,
+} from '../diff/patch';
+import {
+  writeScopeAllows,
+  type TokenSetWriteGrant,
+  type TokenWriteScope,
+} from '../diff/writeScope';
 import { reorderedSiblings, unmovedIds } from '../diff/reorder';
-import { ATTR_SPECS, attrsFromComponents, componentsFromAttrs } from '../model/attrs';
+import {
+  ATTR_SPECS,
+  attrsFromComponents,
+  componentsFromAttrs,
+} from '../model/attrs';
 import { canonicalString, sameCanonical as same } from '../model/canonical';
 import type { CrystalAttrs, CrystalThemeGroup } from '../model/types';
-import { baseNodeFromCrystalNode, crystalNodeFromBaseNode } from './nodeConversion';
+import {
+  baseNodeFromCrystalNode,
+  crystalNodeFromBaseNode,
+} from './nodeConversion';
 
 /**
  * An agent may never remove a page. Frame or Token Set assignments restrict
  * writes to those grants; omitting both leaves the agent unrestricted.
  */
-export type ApplyAuthority = { readonly kind: 'user' } | {
-  readonly kind: 'agent';
-  readonly scopeRootId?: string;
-  readonly scopeRootIds?: readonly string[];
-  readonly scopeTokenSets?: readonly TokenSetWriteGrant[];
-};
+export type ApplyAuthority =
+  | { readonly kind: 'user' }
+  | {
+      readonly kind: 'agent';
+      readonly scopeRootId?: string;
+      readonly scopeRootIds?: readonly string[];
+      readonly scopeTokenSets?: readonly TokenSetWriteGrant[];
+    };
 
 export interface ApplyRejection {
   readonly op: CrystalPatchOp;
@@ -79,13 +104,26 @@ export interface ApplyOptions {
   readonly slices?: WriteSlices;
 }
 
-const COLLECTION_KEYS = new Set<keyof NodeComponents>(['fills', 'strokes', 'effects']);
+const COLLECTION_KEYS = new Set<keyof NodeComponents>([
+  'fills',
+  'strokes',
+  'effects',
+]);
 /** Components that change `canAcceptChild`'s answer for a node as a parent or as a child. */
-const PLACEMENT_COMPONENTS = new Set<keyof NodeComponents>(['instance', 'componentSet', 'componentVariant']);
+const PLACEMENT_COMPONENTS = new Set<keyof NodeComponents>([
+  'instance',
+  'componentSet',
+  'componentVariant',
+]);
 
 /** Reads `components[key][key]` — every collection component nests its array under its own key. */
-function collectionItemsOf<K extends CollectionKey>(components: NodeComponents, key: K): readonly CollectionItem<K>[] {
-  const container = components[key] as { readonly [P in K]?: readonly CollectionItem<K>[] } | undefined;
+function collectionItemsOf<K extends CollectionKey>(
+  components: NodeComponents,
+  key: K,
+): readonly CollectionItem<K>[] {
+  const container = components[key] as
+    | { readonly [P in K]?: readonly CollectionItem<K>[] }
+    | undefined;
   return container?.[key] ?? [];
 }
 
@@ -101,10 +139,19 @@ function withCarriedItemIds<K extends CollectionKey>(
   stored: readonly CollectionItem<K>[],
   incoming: readonly CollectionItem<K>[],
 ): readonly CollectionItem<K>[] {
-  const used = new Set(incoming.flatMap((item) => (item.referenceId === undefined ? [] : [item.referenceId])));
+  const used = new Set(
+    incoming.flatMap((item) =>
+      item.referenceId === undefined ? [] : [item.referenceId],
+    ),
+  );
   return incoming.map((item, index) => {
     const carried = stored[index]?.referenceId;
-    if (item.referenceId !== undefined || carried === undefined || used.has(carried)) return item;
+    if (
+      item.referenceId !== undefined ||
+      carried === undefined ||
+      used.has(carried)
+    )
+      return item;
     used.add(carried);
     return { ...item, referenceId: carried };
   });
@@ -117,7 +164,11 @@ function opSubjectId(op: CrystalPatchOp): string | undefined {
     case 'page':
       return op.id;
     case 'tokenSet':
-      return op.action === 'add' ? op.set.id : op.action === 'reorder' ? undefined : op.id;
+      return op.action === 'add'
+        ? op.set.id
+        : op.action === 'reorder'
+          ? undefined
+          : op.id;
     case 'token':
       return op.setId;
     case 'reorder':
@@ -155,7 +206,10 @@ class Writer {
    * ever being copied), so two update ops on the same set id in one patch —
    * unusual, but not excluded by the type — cannot be confused with each other.
    */
-  readonly renamePreps = new Map<CrystalPatchOp, { readonly originalName: string; readonly tempRenameFailed: boolean }>();
+  readonly renamePreps = new Map<
+    CrystalPatchOp,
+    { readonly originalName: string; readonly tempRenameFailed: boolean }
+  >();
   applied = 0;
   readonly changedTokenPaths = new Set<string>();
   readonly writtenNodes = new Set<string>();
@@ -165,7 +219,10 @@ class Writer {
    * binding is new) or one whose sources it set, with the sources it had
    * before the patch by page-independent slot.
    */
-  readonly declaringNodes = new Map<string, ReadonlyMap<string, string> | null>();
+  readonly declaringNodes = new Map<
+    string,
+    ReadonlyMap<string, string> | null
+  >();
   /** The ops that wrote each declaring node's bindings, in patch order. */
   readonly declaringOps = new Map<string, CrystalPatchOp[]>();
   /** The binding slots each operation introduced or changed. */
@@ -185,11 +242,22 @@ class Writer {
     this.workspace = workspace;
     this.authority = authority;
     this.nodePages = workspace.createNodePageLookup();
-    this.setsBefore = new Set(workspace.componentRegistry.getAllComponentSets().map(({ address }) => address.nodeId));
+    this.setsBefore = new Set(
+      workspace.componentRegistry
+        .getAllComponentSets()
+        .map(({ address }) => address.nodeId),
+    );
   }
 
-  reject(op: CrystalPatchOp, reason: ApplyRejection['reason'], message: string, id?: string): void {
-    this.rejected.push(id === undefined ? { op, reason, message } : { op, id, reason, message });
+  reject(
+    op: CrystalPatchOp,
+    reason: ApplyRejection['reason'],
+    message: string,
+    id?: string,
+  ): void {
+    this.rejected.push(
+      id === undefined ? { op, reason, message } : { op, id, reason, message },
+    );
   }
 
   /** A page a patch names, through the alias an added library page took. */
@@ -202,7 +270,9 @@ class Writer {
   }
 
   /** The first page (in page order) whose graph holds `id`, as this transaction sees it. */
-  locate(id: string): { pageId: string; graph: SceneGraphLike; node: BaseNode } | undefined {
+  locate(
+    id: string,
+  ): { pageId: string; graph: SceneGraphLike; node: BaseNode } | undefined {
     for (const pageId of this.nodePages(id)) {
       const graph = this.graphOf(pageId);
       const found = graph?.getNode(id);
@@ -211,11 +281,16 @@ class Writer {
     return undefined;
   }
 
-  readonly parentOf = (id: string): string | null | undefined => this.locate(id)?.node.parentId;
+  readonly parentOf = (id: string): string | null | undefined =>
+    this.locate(id)?.node.parentId;
 
   private scopeRoot(): string | readonly string[] | null {
     if (this.authority.kind !== 'agent') return null;
-    return this.authority.scopeRootIds ?? this.authority.scopeRootId ?? (this.authority.scopeTokenSets === undefined ? null : []);
+    return (
+      this.authority.scopeRootIds ??
+      this.authority.scopeRootId ??
+      (this.authority.scopeTokenSets === undefined ? null : [])
+    );
   }
 
   private tokenWriteScope(): TokenWriteScope | undefined {
@@ -225,10 +300,11 @@ class Writer {
     return {
       // Without grants every Token Set still takes additions; the scope also answers for programs.
       grants: this.authority.scopeTokenSets ?? [],
-      hasProgram: id => programs.has(id),
-      hasSet: id => store.getSet(id) !== undefined,
+      hasProgram: (id) => programs.has(id),
+      hasSet: (id) => store.getSet(id) !== undefined,
       // Ambiguous paths are existing content too; an additive grant must never overwrite them.
-      hasToken: (setId, path) => store.getTokenAtPath(setId, path).kind !== 'Missing',
+      hasToken: (setId, path) =>
+        store.getTokenAtPath(setId, path).kind !== 'Missing',
     };
   }
 
@@ -242,7 +318,12 @@ class Writer {
     try {
       this.dispatch(op);
     } catch (error) {
-      this.reject(op, 'engine-error', error instanceof Error ? error.message : String(error), opNodeId(op) ?? undefined);
+      this.reject(
+        op,
+        'engine-error',
+        error instanceof Error ? error.message : String(error),
+        opNodeId(op) ?? undefined,
+      );
     }
   }
 
@@ -268,9 +349,22 @@ class Writer {
 
   dispatch(op: CrystalPatchOp): void {
     const scopeRoot = this.scopeRoot();
-    if (scopeRoot !== null && !writeScopeAllows(op, scopeRoot, this.parentOf, this.tokenWriteScope())) {
-      const target = typeof scopeRoot === 'string' ? `frame "${scopeRoot}"` : scopeRoot.length > 0 ? `frames ${scopeRoot.map(id => `"${id}"`).join(', ')}` : 'assigned frames';
-      return this.reject(op, 'outside-scope', `outside the ${target} and Token Set grants this agent may write in`, opSubjectId(op));
+    if (
+      scopeRoot !== null &&
+      !writeScopeAllows(op, scopeRoot, this.parentOf, this.tokenWriteScope())
+    ) {
+      const target =
+        typeof scopeRoot === 'string'
+          ? `frame "${scopeRoot}"`
+          : scopeRoot.length > 0
+            ? `frames ${scopeRoot.map((id) => `"${id}"`).join(', ')}`
+            : 'assigned frames';
+      return this.reject(
+        op,
+        'outside-scope',
+        `outside the ${target} and Token Set grants this agent may write in`,
+        opSubjectId(op),
+      );
     }
     switch (op.op) {
       case 'baseFontSize':
@@ -316,31 +410,74 @@ class Writer {
       return;
     }
     if (op.definition.id !== op.id) {
-      return this.reject(op, 'invalid-attrs', `program "${op.id}": the definition's id is "${op.definition.id}"`, op.id);
+      return this.reject(
+        op,
+        'invalid-attrs',
+        `program "${op.id}": the definition's id is "${op.definition.id}"`,
+        op.id,
+      );
     }
     const valid = validateProgramDefinition(op.definition);
-    if (!valid.ok) return this.reject(op, 'invalid-attrs', `program "${op.id}": ${valid.errors.join('; ')}`, op.id);
+    if (!valid.ok)
+      return this.reject(
+        op,
+        'invalid-attrs',
+        `program "${op.id}": ${valid.errors.join('; ')}`,
+        op.id,
+      );
     registry.upsert(op.definition);
     this.applied += 1;
   }
 
   add(op: Extract<CrystalPatchOp, { op: 'add' }>): void {
     const { node } = op;
-    const rejectAdd = (reason: ApplyRejection['reason'], message: string): void => {
+    const rejectAdd = (
+      reason: ApplyRejection['reason'],
+      message: string,
+    ): void => {
       this.notCreated.add(node.id);
       this.reject(op, reason, message, node.id);
     };
     const graph = this.graphOf(node.pageId);
-    if (!graph) return rejectAdd('missing-page', `page "${node.pageId}" does not exist`);
+    if (!graph)
+      return rejectAdd('missing-page', `page "${node.pageId}" does not exist`);
     // An id already live in SOME graph is a genuine collision — the node it names exists,
     // so it is NOT "not created" and stays a valid parent for anything that references it.
-    if (this.nodePages(node.id).length > 0) return this.reject(op, 'id-collision', `node "${node.id}" already exists`, node.id);
+    if (this.nodePages(node.id).length > 0)
+      return this.reject(
+        op,
+        'id-collision',
+        `node "${node.id}" already exists`,
+        node.id,
+      );
     const parent = node.parentId === null ? null : graph.getNode(node.parentId);
-    if (node.parentId !== null && (!parent || this.notCreated.has(node.parentId))) return rejectAdd('missing-parent', `parent "${node.parentId}" is missing`);
+    if (
+      node.parentId !== null &&
+      (!parent || this.notCreated.has(node.parentId))
+    )
+      return rejectAdd(
+        'missing-parent',
+        `parent "${node.parentId}" is missing`,
+      );
     const built = baseNodeFromCrystalNode(node);
-    if (built.diagnostics.length) return rejectAdd('invalid-attrs', built.diagnostics.map((d) => d.message).join('; '));
-    if (parent && !canAcceptChildInGraph(graph, parent, built.node)) return rejectAdd('cannot-accept-child', `<${parent.type}> "${parent.id}" cannot contain <${node.type}> "${node.id}"`);
-    if (node.parentId === null && this.refusesLibraryRoot(node.pageId, built.node)) return rejectAdd('not-allowed', 'only component sets belong directly under <Components>');
+    if (built.diagnostics.length)
+      return rejectAdd(
+        'invalid-attrs',
+        built.diagnostics.map((d) => d.message).join('; '),
+      );
+    if (parent && !canAcceptChildInGraph(graph, parent, built.node))
+      return rejectAdd(
+        'cannot-accept-child',
+        `<${parent.type}> "${parent.id}" cannot contain <${node.type}> "${node.id}"`,
+      );
+    if (
+      node.parentId === null &&
+      this.refusesLibraryRoot(node.pageId, built.node)
+    )
+      return rejectAdd(
+        'not-allowed',
+        'only component sets belong directly under <Components>',
+      );
     try {
       graph.addNode(built.node, node.parentId, Math.max(0, op.index));
     } catch (error) {
@@ -349,12 +486,22 @@ class Writer {
     this.writtenNodes.add(node.id);
     this.declaringNodes.set(node.id, null);
     this.declaringOps.set(node.id, [op]);
-    if (built.node.components.valueSources || built.node.components.instanceOverrides) {
-      this.declaringSlots.set(op, new Set(slotSources(node.pageId, built.node).keys()));
+    if (
+      built.node.components.valueSources ||
+      built.node.components.instanceOverrides
+    ) {
+      this.declaringSlots.set(
+        op,
+        new Set(slotSources(node.pageId, built.node).keys()),
+      );
     }
     if (node.parentId === null) {
       this.createdRoots.push(node.id);
-      if (this.authority.kind === 'agent' && node.attrs.x === undefined && node.attrs.y === undefined) {
+      if (
+        this.authority.kind === 'agent' &&
+        node.attrs.x === undefined &&
+        node.attrs.y === undefined
+      ) {
         this.unpositionedRoots.add(node.id);
       }
     }
@@ -377,21 +524,39 @@ class Writer {
       if (!found || found.node.parentId !== null) continue;
       const { graph, node } = found;
       const { width, height } = node.components.transform;
-      const content = graph.getRootIds().filter((rootId) => rootId !== id && !pending.has(rootId));
-      graph.updateComponent(id, 'transform', placeRightOfContent(graph, { width, height }, content));
+      const content = graph
+        .getRootIds()
+        .filter((rootId) => rootId !== id && !pending.has(rootId));
+      graph.updateComponent(
+        id,
+        'transform',
+        placeRightOfContent(graph, { width, height }, content),
+      );
     }
   }
 
   remove(op: Extract<CrystalPatchOp, { op: 'remove' }>): void {
     const found = this.locate(op.id);
-    if (!found) return this.reject(op, 'missing-node', `node "${op.id}" does not exist`, op.id);
+    if (!found)
+      return this.reject(
+        op,
+        'missing-node',
+        `node "${op.id}" does not exist`,
+        op.id,
+      );
     found.graph.removeNode(op.id);
     this.applied += 1;
   }
 
   set(op: Extract<CrystalPatchOp, { op: 'set' }>): void {
     const found = this.locate(op.id);
-    if (!found) return this.reject(op, 'missing-node', `node "${op.id}" does not exist`, op.id);
+    if (!found)
+      return this.reject(
+        op,
+        'missing-node',
+        `node "${op.id}" does not exist`,
+        op.id,
+      );
     const { graph, node } = found;
     if (['x', 'y'].some((key) => key in op.attrs || op.unset.includes(key)))
       this.unpositionedRoots.delete(op.id);
@@ -399,37 +564,83 @@ class Writer {
     const merged: Record<string, unknown> = { ...before.attrs, ...op.attrs };
     for (const key of op.unset) delete merged[key];
     const built = componentsFromAttrs(node.type, merged as CrystalAttrs, null);
-    if (built.diagnostics.length) return this.reject(op, 'invalid-attrs', built.diagnostics.map((d) => d.message).join('; '), op.id);
+    if (built.diagnostics.length)
+      return this.reject(
+        op,
+        'invalid-attrs',
+        built.diagnostics.map((d) => d.message).join('; '),
+        op.id,
+      );
     const after = attrsFromComponents(node.type, built.name, built.components);
     const dirty = new Set<keyof NodeComponents>();
     for (const spec of ATTR_SPECS) {
       const a = before.attrs[spec.attr];
       const b = after[spec.attr];
-      if ((a === undefined) !== (b === undefined) || (a !== undefined && !same(a, b))) dirty.add(spec.component);
+      if (
+        (a === undefined) !== (b === undefined) ||
+        (a !== undefined && !same(a, b))
+      )
+        dirty.add(spec.component);
     }
     // A component-system marker decides where the node may sit and what it may hold, so
     // changing one re-runs placement against the parent and every existing child.
     if ([...dirty].some((key) => PLACEMENT_COMPONENTS.has(key))) {
-      const candidate: BaseNode = { ...node, name: built.name, components: built.components };
+      const candidate: BaseNode = {
+        ...node,
+        name: built.name,
+        components: built.components,
+      };
       const parent = graph.getParent(op.id);
       if (parent && !canAcceptChildInGraph(graph, parent, candidate)) {
-        return this.reject(op, 'cannot-accept-child', `<${parent.type}> "${parent.id}" cannot contain "${op.id}" after this change`, op.id);
+        return this.reject(
+          op,
+          'cannot-accept-child',
+          `<${parent.type}> "${parent.id}" cannot contain "${op.id}" after this change`,
+          op.id,
+        );
       }
-      const child = graph.getChildren(op.id).find((c) => !canAcceptChildInGraph(graph, candidate, c));
-      if (child) return this.reject(op, 'cannot-accept-child', `"${op.id}" cannot contain its child "${child.id}" after this change`, op.id);
-      if (node.parentId === null && this.refusesLibraryRoot(found.pageId, candidate)) {
-        return this.reject(op, 'not-allowed', 'only component sets belong directly under <Components>', op.id);
+      const child = graph
+        .getChildren(op.id)
+        .find((c) => !canAcceptChildInGraph(graph, candidate, c));
+      if (child)
+        return this.reject(
+          op,
+          'cannot-accept-child',
+          `"${op.id}" cannot contain its child "${child.id}" after this change`,
+          op.id,
+        );
+      if (
+        node.parentId === null &&
+        this.refusesLibraryRoot(found.pageId, candidate)
+      ) {
+        return this.reject(
+          op,
+          'not-allowed',
+          'only component sets belong directly under <Components>',
+          op.id,
+        );
       }
     }
     if (built.name !== node.name) graph.updateNode(op.id, { name: built.name });
     if (dirty.has('valueSources') || dirty.has('instanceOverrides')) {
-      if (!this.declaringNodes.has(op.id)) this.declaringNodes.set(op.id, slotSources(found.pageId, node));
+      if (!this.declaringNodes.has(op.id))
+        this.declaringNodes.set(op.id, slotSources(found.pageId, node));
       const ops = this.declaringOps.get(op.id);
       if (ops) ops.push(op);
       else this.declaringOps.set(op.id, [op]);
       const was = slotSources(found.pageId, node);
-      const now = slotSources(found.pageId, { ...node, components: built.components });
-      this.declaringSlots.set(op, new Set([...was.keys(), ...now.keys()].filter((key) => was.get(key) !== now.get(key))));
+      const now = slotSources(found.pageId, {
+        ...node,
+        components: built.components,
+      });
+      this.declaringSlots.set(
+        op,
+        new Set(
+          [...was.keys(), ...now.keys()].filter(
+            (key) => was.get(key) !== now.get(key),
+          ),
+        ),
+      );
     }
     for (const key of dirty) {
       const next = built.components[key];
@@ -438,10 +649,15 @@ class Writer {
         graph.replaceCollectionItems(
           op.id,
           collectionKey,
-          withCarriedItemIds(collectionItemsOf(node.components, collectionKey), collectionItemsOf(built.components, collectionKey)),
+          withCarriedItemIds(
+            collectionItemsOf(node.components, collectionKey),
+            collectionItemsOf(built.components, collectionKey),
+          ),
         );
       } else if (key === 'text') {
-        const { doc: _doc, ...container } = next as NonNullable<NodeComponents['text']>;
+        const { doc: _doc, ...container } = next as NonNullable<
+          NodeComponents['text']
+        >;
         graph.updateComponent(op.id, 'text', container);
       } else if (next === undefined) {
         graph.removeComponent(op.id, key as OptionalComponentKey);
@@ -455,9 +671,19 @@ class Writer {
     let sets: ReturnType<typeof componentSetLookup> | undefined;
     if (
       dirty.has('themeOverrides') ||
-      [...dirty].some((component) => writesComponentSource(this.workspace, {
-        pageId: found.pageId, nodeId: op.id, component, before: node.components, after: built.components,
-      }, sets ??= componentSetLookup(this.workspace, this.setsBefore)))
+      [...dirty].some((component) =>
+        writesComponentSource(
+          this.workspace,
+          {
+            pageId: found.pageId,
+            nodeId: op.id,
+            component,
+            before: node.components,
+            after: built.components,
+          },
+          (sets ??= componentSetLookup(this.workspace, this.setsBefore)),
+        ),
+      )
     )
       this.tokenScopeRoots.add(op.id);
     this.applied += 1;
@@ -465,29 +691,86 @@ class Writer {
 
   text(op: Extract<CrystalPatchOp, { op: 'text' }>): void {
     const found = this.locate(op.id);
-    if (!found) return this.reject(op, 'missing-node', `node "${op.id}" does not exist`, op.id);
-    if (found.node.type !== 'text') return this.reject(op, 'invalid-attrs', `"${op.id}" is not a Text node`, op.id);
-    found.graph.updateComponent(op.id, 'text', { doc: createStandaloneTextFragment(op.doc) });
+    if (!found)
+      return this.reject(
+        op,
+        'missing-node',
+        `node "${op.id}" does not exist`,
+        op.id,
+      );
+    if (found.node.type !== 'text')
+      return this.reject(
+        op,
+        'invalid-attrs',
+        `"${op.id}" is not a Text node`,
+        op.id,
+      );
+    found.graph.updateComponent(op.id, 'text', {
+      doc: createStandaloneTextFragment(op.doc),
+    });
     this.writtenNodes.add(op.id);
     this.applied += 1;
   }
 
   move(op: Extract<CrystalPatchOp, { op: 'move' }>): void {
     const found = this.locate(op.id);
-    if (!found) return this.reject(op, 'missing-node', `node "${op.id}" does not exist`, op.id);
+    if (!found)
+      return this.reject(
+        op,
+        'missing-node',
+        `node "${op.id}" does not exist`,
+        op.id,
+      );
     const target = this.graphOf(op.pageId);
-    if (!target) return this.reject(op, 'missing-page', `page "${op.pageId}" does not exist`, op.id);
+    if (!target)
+      return this.reject(
+        op,
+        'missing-page',
+        `page "${op.pageId}" does not exist`,
+        op.id,
+      );
     const parent = op.parentId === null ? null : target.getNode(op.parentId);
-    if (op.parentId !== null && !parent) return this.reject(op, 'missing-parent', `parent "${op.parentId}" is missing`, op.id);
-    if (parent && (parent.id === op.id || target.getAncestors(parent.id).some((a) => a.id === op.id))) {
-      return this.reject(op, 'missing-parent', `cannot move "${op.id}" into its own subtree`, op.id);
+    if (op.parentId !== null && !parent)
+      return this.reject(
+        op,
+        'missing-parent',
+        `parent "${op.parentId}" is missing`,
+        op.id,
+      );
+    if (
+      parent &&
+      (parent.id === op.id ||
+        target.getAncestors(parent.id).some((a) => a.id === op.id))
+    ) {
+      return this.reject(
+        op,
+        'missing-parent',
+        `cannot move "${op.id}" into its own subtree`,
+        op.id,
+      );
     }
-    if (parent && !canAcceptChildInGraph(target, parent, found.node)) return this.reject(op, 'cannot-accept-child', `<${parent.type}> "${parent.id}" cannot contain "${op.id}"`, op.id);
-    if (op.parentId === null && this.refusesLibraryRoot(op.pageId, found.node)) return this.reject(op, 'not-allowed', 'only component sets belong directly under <Components>', op.id);
+    if (parent && !canAcceptChildInGraph(target, parent, found.node))
+      return this.reject(
+        op,
+        'cannot-accept-child',
+        `<${parent.type}> "${parent.id}" cannot contain "${op.id}"`,
+        op.id,
+      );
+    if (op.parentId === null && this.refusesLibraryRoot(op.pageId, found.node))
+      return this.reject(
+        op,
+        'not-allowed',
+        'only component sets belong directly under <Components>',
+        op.id,
+      );
     const index = Math.max(0, op.index);
     if (target === found.graph) {
       try {
-        found.graph.moveNode(op.id, op.parentId, Math.min(index, found.graph.getChildIds(op.parentId).length));
+        found.graph.moveNode(
+          op.id,
+          op.parentId,
+          Math.min(index, found.graph.getChildIds(op.parentId).length),
+        );
       } catch (error) {
         return this.reject(op, 'engine-error', String(error), op.id);
       }
@@ -499,14 +782,26 @@ class Writer {
       }
     }
     if (op.parentId === null) this.createdRoots.push(op.id);
-    if (op.pageId !== found.pageId || op.parentId !== found.node.parentId) this.tokenScopeRoots.add(op.id);
+    if (op.pageId !== found.pageId || op.parentId !== found.node.parentId)
+      this.tokenScopeRoots.add(op.id);
     this.applied += 1;
   }
 
   reorder(op: Extract<CrystalPatchOp, { op: 'reorder' }>): void {
     const graph = this.graphOf(op.pageId);
-    if (!graph) return this.reject(op, 'missing-page', `page "${op.pageId}" does not exist`);
-    if (op.parentId !== null && !graph.getNode(op.parentId)) return this.reject(op, 'missing-parent', `parent "${op.parentId}" is missing`, op.parentId);
+    if (!graph)
+      return this.reject(
+        op,
+        'missing-page',
+        `page "${op.pageId}" does not exist`,
+      );
+    if (op.parentId !== null && !graph.getNode(op.parentId))
+      return this.reject(
+        op,
+        'missing-parent',
+        `parent "${op.parentId}" is missing`,
+        op.parentId,
+      );
     const current = graph.getChildIds(op.parentId);
     // Move only the ids outside the longest run that is already in order, each to just after
     // its target predecessor — the fewest writes any reorder can make (moving one of 1000
@@ -536,26 +831,67 @@ class Writer {
 
   page(op: Extract<CrystalPatchOp, { op: 'page' }>): void {
     if (op.action === 'add') {
-      if (this.workspace.getPage(op.id)) return this.reject(op, 'id-collision', `page "${op.id}" already exists`, op.id);
-      if (op.role && this.authority.kind === 'agent') return this.reject(op, 'not-allowed', 'this page cannot be added', op.id);
+      if (this.workspace.getPage(op.id))
+        return this.reject(
+          op,
+          'id-collision',
+          `page "${op.id}" already exists`,
+          op.id,
+        );
+      if (op.role && this.authority.kind === 'agent')
+        return this.reject(
+          op,
+          'not-allowed',
+          'this page cannot be added',
+          op.id,
+        );
       // A document keeps one library page: an added one's content goes to it.
-      const library = op.role === 'library' ? this.workspace.getPages().find((page) => page.role === 'library') : undefined;
+      const library =
+        op.role === 'library'
+          ? this.workspace.getPages().find((page) => page.role === 'library')
+          : undefined;
       if (library) {
         this.pageAliases.set(op.id, library.id);
         this.applied += 1;
         return;
       }
       const others = this.workspace.getPages().map((page) => page.id);
-      this.workspace.addPage(op.name, { id: op.id, ...(op.role ? { role: op.role } : {}) });
+      this.workspace.addPage(op.name, {
+        id: op.id,
+        ...(op.role ? { role: op.role } : {}),
+      });
       // `addPage` always appends; an earlier index is a reorder of the visible page list.
       const at = Math.max(0, Math.min(op.index, others.length));
-      if (at < others.length) this.workspace.reorderPages([...others.slice(0, at), op.id, ...others.slice(at)]);
+      if (at < others.length)
+        this.workspace.reorderPages([
+          ...others.slice(0, at),
+          op.id,
+          ...others.slice(at),
+        ]);
     } else if (op.action === 'rename') {
-      if (!this.workspace.getPage(op.id)) return this.reject(op, 'missing-page', `page "${op.id}" does not exist`, op.id);
+      if (!this.workspace.getPage(op.id))
+        return this.reject(
+          op,
+          'missing-page',
+          `page "${op.id}" does not exist`,
+          op.id,
+        );
       this.workspace.renamePage(op.id, op.name);
     } else {
-      if (this.authority.kind === 'agent') return this.reject(op, 'not-allowed', 'an agent may not remove a page', op.id);
-      if (!this.workspace.getPage(op.id)) return this.reject(op, 'missing-page', `page "${op.id}" does not exist`, op.id);
+      if (this.authority.kind === 'agent')
+        return this.reject(
+          op,
+          'not-allowed',
+          'an agent may not remove a page',
+          op.id,
+        );
+      if (!this.workspace.getPage(op.id))
+        return this.reject(
+          op,
+          'missing-page',
+          `page "${op.id}" does not exist`,
+          op.id,
+        );
       this.workspace.removePage(op.id);
     }
     this.applied += 1;
@@ -572,7 +908,8 @@ class Writer {
     const store = this.workspace.tokenStore;
     const taken = new Set([...store.getSets().values()].map((s) => s.name));
     let candidate = `crystal-tmp-${id}`;
-    for (let n = 1; taken.has(candidate); n += 1) candidate = `crystal-tmp-${id}-${n}`;
+    for (let n = 1; taken.has(candidate); n += 1)
+      candidate = `crystal-tmp-${id}-${n}`;
     return candidate;
   }
 
@@ -596,11 +933,21 @@ class Writer {
     if (this.scopeRoot() !== null) return;
     const store = this.workspace.tokenStore;
     for (const op of patch) {
-      if (op.op !== 'tokenSet' || op.action !== 'update' || op.name === undefined) continue;
+      if (
+        op.op !== 'tokenSet' ||
+        op.action !== 'update' ||
+        op.name === undefined
+      )
+        continue;
       const set = store.getSet(op.id);
       if (!set) continue;
-      const result = store.updateSet(op.id, { name: this.uniqueTempName(op.id) });
-      this.renamePreps.set(op, { originalName: set.name, tempRenameFailed: !result.ok });
+      const result = store.updateSet(op.id, {
+        name: this.uniqueTempName(op.id),
+      });
+      this.renamePreps.set(op, {
+        originalName: set.name,
+        tempRenameFailed: !result.ok,
+      });
     }
   }
 
@@ -613,20 +960,38 @@ class Writer {
    * captured — the document must never keep a `crystal-tmp-…` name — and a
    * SECOND `engine-error` names the set if that restore also fails.
    */
-  applyTokenSetRename(op: Extract<CrystalPatchOp, { op: 'tokenSet'; action: 'update' }>, name: string): boolean {
+  applyTokenSetRename(
+    op: Extract<CrystalPatchOp, { op: 'tokenSet'; action: 'update' }>,
+    name: string,
+  ): boolean {
     const store = this.workspace.tokenStore;
     const prep = this.renamePreps.get(op);
     if (prep?.tempRenameFailed) {
-      this.reject(op, 'engine-error', `token set "${op.id}": could not park it on a temporary name before renaming`, op.id);
+      this.reject(
+        op,
+        'engine-error',
+        `token set "${op.id}": could not park it on a temporary name before renaming`,
+        op.id,
+      );
       return false;
     }
     const result = store.updateSet(op.id, { name });
     if (result.ok) return true;
-    this.reject(op, 'engine-error', `token set "${op.id}": ${JSON.stringify(result)}`, op.id);
+    this.reject(
+      op,
+      'engine-error',
+      `token set "${op.id}": ${JSON.stringify(result)}`,
+      op.id,
+    );
     if (prep) {
       const restore = store.updateSet(op.id, { name: prep.originalName });
       if (!restore.ok) {
-        this.reject(op, 'engine-error', `token set "${op.id}": restoring "${prep.originalName}" after a failed rename also failed: ${JSON.stringify(restore)}`, op.id);
+        this.reject(
+          op,
+          'engine-error',
+          `token set "${op.id}": restoring "${prep.originalName}" after a failed rename also failed: ${JSON.stringify(restore)}`,
+          op.id,
+        );
       }
     }
     return false;
@@ -651,10 +1016,18 @@ class Writer {
    * own try/catch; a failure there is reported rather than left to escape
    * the atomic. Returns `false` (having rejected `op`) if any restore fails.
    */
-  setManualTokenSetStatus(op: CrystalPatchOp, id: string, status: TokenSetStatus): boolean {
+  setManualTokenSetStatus(
+    op: CrystalPatchOp,
+    id: string,
+    status: TokenSetStatus,
+  ): boolean {
     const store = this.workspace.tokenStore;
     const activeThemes = store.getActiveTokenThemes();
-    const manualStatuses = new Map(store.getSetOrder().map((setId) => [setId, store.getManualTokenSetStatus(setId)] as const));
+    const manualStatuses = new Map(
+      store
+        .getSetOrder()
+        .map((setId) => [setId, store.getManualTokenSetStatus(setId)] as const),
+    );
     store.setTokenSetStatus(id, status);
     for (const [setId, manual] of manualStatuses) {
       if (setId !== id) store.setTokenSetStatus(setId, manual);
@@ -664,7 +1037,12 @@ class Writer {
       try {
         store.setActiveTokenTheme(groupId, themeId);
       } catch (error) {
-        this.reject(op, 'engine-error', `restoring active theme "${themeId}" for group "${groupId}" after a status update: ${String(error)}`, groupId);
+        this.reject(
+          op,
+          'engine-error',
+          `restoring active theme "${themeId}" for group "${groupId}" after a status update: ${String(error)}`,
+          groupId,
+        );
         ok = false;
       }
     }
@@ -676,23 +1054,53 @@ class Writer {
     const store = this.workspace.tokenStore;
     if (op.action === 'add') {
       const others = store.getSetOrder().filter((id) => id !== op.set.id);
-      const result = store.addSet({ id: op.set.id, name: op.set.name, tokens: {} }, { status: op.set.status });
-      if (!result.ok) return this.reject(op, 'engine-error', `token set "${op.set.id}": ${JSON.stringify(result)}`, op.set.id);
+      const result = store.addSet(
+        { id: op.set.id, name: op.set.name, tokens: {} },
+        { status: op.set.status },
+      );
+      if (!result.ok)
+        return this.reject(
+          op,
+          'engine-error',
+          `token set "${op.set.id}": ${JSON.stringify(result)}`,
+          op.set.id,
+        );
       // `addSet` always appends; an earlier index is a reorder of the set list.
       const at = Math.max(0, Math.min(op.index, others.length));
       if (at < others.length) {
-        const reordered = store.reorderSets([...others.slice(0, at), op.set.id, ...others.slice(at)]);
-        if (!reordered.ok) this.reject(op, 'engine-error', `token set "${op.set.id}" placed at the end: ${JSON.stringify(reordered)}`, op.set.id);
+        const reordered = store.reorderSets([
+          ...others.slice(0, at),
+          op.set.id,
+          ...others.slice(at),
+        ]);
+        if (!reordered.ok)
+          this.reject(
+            op,
+            'engine-error',
+            `token set "${op.set.id}" placed at the end: ${JSON.stringify(reordered)}`,
+            op.set.id,
+          );
       }
-      for (const token of op.set.tokens) this.token({ op: 'token', action: 'set', setId: op.set.id, token });
+      for (const token of op.set.tokens)
+        this.token({ op: 'token', action: 'set', setId: op.set.id, token });
     } else if (op.action === 'remove') {
       store.removeSet(op.id);
     } else if (op.action === 'update') {
-      if (op.name !== undefined && !this.applyTokenSetRename(op, op.name)) return;
-      if (op.status !== undefined && !this.setManualTokenSetStatus(op, op.id, op.status)) return;
+      if (op.name !== undefined && !this.applyTokenSetRename(op, op.name))
+        return;
+      if (
+        op.status !== undefined &&
+        !this.setManualTokenSetStatus(op, op.id, op.status)
+      )
+        return;
     } else {
       const result = store.reorderSets(op.order);
-      if (!result.ok) return this.reject(op, 'engine-error', `token set reorder: ${JSON.stringify(result)}`);
+      if (!result.ok)
+        return this.reject(
+          op,
+          'engine-error',
+          `token set reorder: ${JSON.stringify(result)}`,
+        );
     }
     this.applied += 1;
   }
@@ -701,7 +1109,13 @@ class Writer {
     const store = this.workspace.tokenStore;
     const path = op.action === 'set' ? op.token.path : op.path;
     const located = store.getTokenAtPath(op.setId, path);
-    if (located.kind === 'TokenNameConflict') return this.reject(op, 'engine-error', `token "${path}" is ambiguous in set "${op.setId}"`, `${op.setId}/${path}`);
+    if (located.kind === 'TokenNameConflict')
+      return this.reject(
+        op,
+        'engine-error',
+        `token "${path}" is ambiguous in set "${op.setId}"`,
+        `${op.setId}/${path}`,
+      );
     if (op.action === 'remove') {
       if (located.kind === 'Found') {
         store.removeToken(located.tokenId);
@@ -710,16 +1124,27 @@ class Writer {
       this.applied += 1;
       return;
     }
-    const tokenId: TokenId = located.kind === 'Found' ? located.tokenId : store.allocateTokenIdentities(1)[0]!;
+    const tokenId: TokenId =
+      located.kind === 'Found'
+        ? located.tokenId
+        : store.allocateTokenIdentities(1)[0]!;
     const name = path.slice(path.lastIndexOf('.') + 1);
     const result = store.setToken(op.setId, tokenId, {
       path,
       name,
       type: op.token.type,
       value: op.token.value,
-      ...(op.token.description === undefined ? {} : { description: op.token.description }),
+      ...(op.token.description === undefined
+        ? {}
+        : { description: op.token.description }),
     });
-    if (!result.ok) return this.reject(op, 'engine-error', `token "${path}": ${JSON.stringify(result)}`, `${op.setId}/${path}`);
+    if (!result.ok)
+      return this.reject(
+        op,
+        'engine-error',
+        `token "${path}": ${JSON.stringify(result)}`,
+        `${op.setId}/${path}`,
+      );
     this.changedTokenPaths.add(path);
     this.applied += 1;
   }
@@ -740,7 +1165,9 @@ class Writer {
   themes(op: Extract<CrystalPatchOp, { op: 'themes' }>): void {
     this.tokenContextChanged = true;
     const store = this.workspace.tokenStore;
-    const wanted = new Map<string, CrystalThemeGroup>(op.groups.map((g) => [g.id, g]));
+    const wanted = new Map<string, CrystalThemeGroup>(
+      op.groups.map((g) => [g.id, g]),
+    );
     for (const [id, group] of store.getTokenThemeGroups()) {
       if (wanted.has(id)) continue;
       for (const themeId of group.themeIds) store.removeTokenTheme(themeId);
@@ -751,30 +1178,64 @@ class Writer {
       const themeIds = group.themes.map((t) => t.id);
       const groupResult = store.getTokenThemeGroup(group.id)
         ? store.updateTokenThemeGroup(group.id, { name: group.name, themeIds })
-        : store.addTokenThemeGroup({ id: group.id, name: group.name, themeIds });
+        : store.addTokenThemeGroup({
+            id: group.id,
+            name: group.name,
+            themeIds,
+          });
       if (!groupResult.ok) {
-        this.reject(op, 'engine-error', `theme group "${group.id}": ${JSON.stringify(groupResult)}`, group.id);
+        this.reject(
+          op,
+          'engine-error',
+          `theme group "${group.id}": ${JSON.stringify(groupResult)}`,
+          group.id,
+        );
         ok = false;
         continue;
       }
       const failedThemeIds = new Set<string>();
       for (const theme of group.themes) {
-        const sets = Object.entries(theme.sets).map(([setId, status]) => ({ setId, status }));
+        const sets = Object.entries(theme.sets).map(([setId, status]) => ({
+          setId,
+          status,
+        }));
         const themeResult = store.getTokenTheme(theme.id)
-          ? store.updateTokenTheme(theme.id, { name: theme.name, groupId: group.id, sets })
-          : store.addTokenTheme({ id: theme.id, name: theme.name, groupId: group.id, sets });
+          ? store.updateTokenTheme(theme.id, {
+              name: theme.name,
+              groupId: group.id,
+              sets,
+            })
+          : store.addTokenTheme({
+              id: theme.id,
+              name: theme.name,
+              groupId: group.id,
+              sets,
+            });
         if (!themeResult.ok) {
-          this.reject(op, 'engine-error', `theme "${theme.id}": ${JSON.stringify(themeResult)}`, theme.id);
+          this.reject(
+            op,
+            'engine-error',
+            `theme "${theme.id}": ${JSON.stringify(themeResult)}`,
+            theme.id,
+          );
           ok = false;
           failedThemeIds.add(theme.id);
         }
       }
       if (group.activeThemeId === null) store.clearActiveTokenTheme(group.id);
-      else if (!group.themes.some((theme) => theme.id === group.activeThemeId)) {
+      else if (
+        !group.themes.some((theme) => theme.id === group.activeThemeId)
+      ) {
         // `setActiveTokenTheme` THROWS for a theme outside the group; validate first.
-        this.reject(op, 'engine-error', `theme group "${group.id}": active theme "${group.activeThemeId}" is not one of its themes`, group.id);
+        this.reject(
+          op,
+          'engine-error',
+          `theme group "${group.id}": active theme "${group.activeThemeId}" is not one of its themes`,
+          group.id,
+        );
         ok = false;
-      } else if (!failedThemeIds.has(group.activeThemeId)) store.setActiveTokenTheme(group.id, group.activeThemeId);
+      } else if (!failedThemeIds.has(group.activeThemeId))
+        store.setActiveTokenTheme(group.id, group.activeThemeId);
     }
     if (ok) this.applied += 1;
   }
@@ -800,7 +1261,11 @@ function patchSliceWriter(writer: Writer, patch: CrystalPatch): SliceWriter {
         do {
           writer.dispatchGuarded(patch[next++]!);
           go = more();
-        } while (go && next < patch.length && writer.batchGraphOf(patch[next]!) === graph);
+        } while (
+          go &&
+          next < patch.length &&
+          writer.batchGraphOf(patch[next]!) === graph
+        );
       });
       if (!go) break;
     }
@@ -816,16 +1281,22 @@ function patchSliceWriter(writer: Writer, patch: CrystalPatch): SliceWriter {
  * again. Each repeat leaves out at least one more op, so there are at most
  * `patch.length + 1` attempts, and a patch nothing refuses is written once.
  */
-export async function applyPatch(workspace: WritableCrystalWorkspace, patch: CrystalPatch, options: ApplyOptions): Promise<ApplyResult> {
+export async function applyPatch(
+  workspace: WritableCrystalWorkspace,
+  patch: CrystalPatch,
+  options: ApplyOptions,
+): Promise<ApplyResult> {
   const refused = new Map<CrystalPatchOp, ApplyRejection>();
   for (;;) {
-    const ops = refused.size === 0 ? patch : patch.filter((op) => !refused.has(op));
+    const ops =
+      refused.size === 0 ? patch : patch.filter((op) => !refused.has(op));
     const attempt = await applyPatchAttempt(workspace, ops, options);
     if (attempt.kind === 'applied') {
       if (refused.size === 0) return attempt.result;
       const order = new Map(patch.map((op, index) => [op, index]));
-      const rejected = [...refused.values(), ...attempt.result.rejected]
-        .sort((left, right) => order.get(left.op)! - order.get(right.op)!);
+      const rejected = [...refused.values(), ...attempt.result.rejected].sort(
+        (left, right) => order.get(left.op)! - order.get(right.op)!,
+      );
       return { ...attempt.result, rejected };
     }
     let excluded = false;
@@ -844,7 +1315,10 @@ export async function applyPatch(workspace: WritableCrystalWorkspace, patch: Cry
       }
       for (const op of writer ? [writer] : ops) {
         if (refused.has(op)) continue;
-        refused.set(op, refusedBindingRejection(op, nodeId, address, error.decision.reason));
+        refused.set(
+          op,
+          refusedBindingRejection(op, nodeId, address, error.decision.reason),
+        );
         excluded = true;
       }
     }
@@ -860,13 +1334,14 @@ function refusedBindingRejection(
   reason: DeclaredValueSourcesRejectedError['decision']['reason'],
 ): ApplyRejection {
   const binding = JSON.stringify(address.bindingTarget);
-  const why = reason === 'unsupported'
-    ? 'the target is unsupported. Check the target and collection referenceId'
-    : reason === 'locked'
-      ? 'the layer is locked'
-      : reason === 'restricted-by-instance'
-        ? 'its instance does not let this property be overridden'
-        : 'the layer cannot be edited';
+  const why =
+    reason === 'unsupported'
+      ? 'the target is unsupported. Check the target and collection referenceId'
+      : reason === 'locked'
+        ? 'the layer is locked'
+        : reason === 'restricted-by-instance'
+          ? 'its instance does not let this property be overridden'
+          : 'the layer cannot be edited';
   const id = opSubjectId(op);
   return {
     op,
@@ -886,7 +1361,11 @@ type PatchAttempt =
       readonly declaringSlots: ReadonlyMap<CrystalPatchOp, ReadonlySet<string>>;
     };
 
-async function applyPatchAttempt(workspace: WritableCrystalWorkspace, patch: CrystalPatch, options: ApplyOptions): Promise<PatchAttempt> {
+async function applyPatchAttempt(
+  workspace: WritableCrystalWorkspace,
+  patch: CrystalPatch,
+  options: ApplyOptions,
+): Promise<PatchAttempt> {
   const writer = new Writer(workspace, options.authority ?? { kind: 'user' });
   const sourceNodes: { pageId: string; nodeId: string }[] = [];
   const refreshSourceIndex = () => {
@@ -898,7 +1377,12 @@ async function applyPatchAttempt(workspace: WritableCrystalWorkspace, patch: Cry
   try {
     let before: ValueSourceResolutionSnapshot | null = null;
     const begin = () => {
-      before = patch.some((op) => op.op === 'tokenSet' || op.op === 'themes' || op.op === 'baseFontSize')
+      before = patch.some(
+        (op) =>
+          op.op === 'tokenSet' ||
+          op.op === 'themes' ||
+          op.op === 'baseFontSize',
+      )
         ? captureValueSourceResolutions(workspace)
         : null;
       writer.prepareTokenSetRenames(patch);
@@ -912,7 +1396,8 @@ async function applyPatchAttempt(workspace: WritableCrystalWorkspace, patch: Cry
         if (!found) continue;
         scopeRoots.push({ pageId: found.pageId, nodeId: rootId });
         writer.writtenNodes.add(rootId);
-        for (const node of found.graph.getDescendants(rootId)) writer.writtenNodes.add(node.id);
+        for (const node of found.graph.getDescendants(rootId))
+          writer.writtenNodes.add(node.id);
       }
       // Compact graph hooks arrive after commit. Resolve against the sources authored
       // in this transaction, never the previous index entries (or an empty new-node index).
@@ -925,7 +1410,8 @@ async function applyPatchAttempt(workspace: WritableCrystalWorkspace, patch: Cry
       // Instances of a moved or re-themed subtree's component set inherit its scope too.
       const consumers = [
         ...sourceNodes.flatMap(({ pageId, nodeId }) =>
-          workspace.valueSourceIndex.getConsumersForNode(pageId, nodeId)),
+          workspace.valueSourceIndex.getConsumersForNode(pageId, nodeId),
+        ),
         ...consumersInTokenThemeScope(workspace, scopeRoots),
       ];
       // A binding the patch wrote that its layer cannot take refuses the patch;
@@ -934,17 +1420,35 @@ async function applyPatchAttempt(workspace: WritableCrystalWorkspace, patch: Cry
       for (const [nodeId, previous] of writer.declaringNodes) {
         const found = writer.locate(nodeId);
         if (!found) continue;
-        for (const address of workspace.valueSourceIndex.getConsumersForNode(found.pageId, nodeId)) {
+        for (const address of workspace.valueSourceIndex.getConsumersForNode(
+          found.pageId,
+          nodeId,
+        )) {
           const source = workspace.valueSourceIndex.getSource(address);
-          if (previous === null || previous.get(slotKey(address)) !== canonicalString(source)) declared.push(address);
+          if (
+            previous === null ||
+            previous.get(slotKey(address)) !== canonicalString(source)
+          )
+            declared.push(address);
         }
       }
-      if ((writer.tokenContextChanged || writer.tokenEnvironmentChanged) && before !== null)
+      if (
+        (writer.tokenContextChanged || writer.tokenEnvironmentChanged) &&
+        before !== null
+      )
         return { kind: 'context', before, consumers, declared };
-      if (writer.tokenEnvironmentChanged) return { kind: 'environment', declared };
+      if (writer.tokenEnvironmentChanged)
+        return { kind: 'environment', declared };
       if (writer.changedTokenPaths.size)
-        return { kind: 'paths', paths: writer.changedTokenPaths, consumers, declared };
-      return consumers.length ? { kind: 'consumers', consumers, declared } : null;
+        return {
+          kind: 'paths',
+          paths: writer.changedTokenPaths,
+          consumers,
+          declared,
+        };
+      return consumers.length
+        ? { kind: 'consumers', consumers, declared }
+        : null;
     };
     const writeSlice = patchSliceWriter(writer, patch);
     const { slices } = options;
@@ -958,7 +1462,12 @@ async function applyPatchAttempt(workspace: WritableCrystalWorkspace, patch: Cry
             // Resolving what the patch wrote takes a turn of its own.
             await slices.yield();
             const invalidation = finish();
-            if (invalidation) await reconcileValueSourcesInSlices(workspace, invalidation, slices);
+            if (invalidation)
+              await reconcileValueSourcesInSlices(
+                workspace,
+                invalidation,
+                slices,
+              );
           }
         : () => {
             begin();
@@ -972,16 +1481,31 @@ async function applyPatchAttempt(workspace: WritableCrystalWorkspace, patch: Cry
     // A refused declared binding is repairable input only after the whole write
     // is known to be rolled back. Storage/rollback failures remain exceptions.
     if (
-      !(error instanceof AtomicError) || !error.rolledBack ||
+      !(error instanceof AtomicError) ||
+      !error.rolledBack ||
       !(error.cause instanceof DeclaredValueSourcesRejectedError)
-    ) throw error;
-    return { kind: 'refused', error: error.cause, atomicError: error, declaringOps: writer.declaringOps, declaringSlots: writer.declaringSlots };
+    )
+      throw error;
+    return {
+      kind: 'refused',
+      error: error.cause,
+      atomicError: error,
+      declaringOps: writer.declaringOps,
+      declaringSlots: writer.declaringSlots,
+    };
   } finally {
     // A failed atomic may roll its nodes back. The index must follow that actual
     // state too; this bounded refresh performs no document writes or notifications.
     refreshSourceIndex();
   }
-  return { kind: 'applied', result: { applied: writer.applied, rejected: writer.rejected, createdRootIds: writer.createdRoots } };
+  return {
+    kind: 'applied',
+    result: {
+      applied: writer.applied,
+      rejected: writer.rejected,
+      createdRootIds: writer.createdRoots,
+    },
+  };
 }
 
 /** A binding slot independent of the page its node sits on. */
@@ -990,9 +1514,15 @@ function slotKey(address: ConsumerAddress): string {
 }
 
 /** A node's binding sources by page-independent slot. */
-function slotSources(pageId: string, node: BaseNode): ReadonlyMap<string, string> {
+function slotSources(
+  pageId: string,
+  node: BaseNode,
+): ReadonlyMap<string, string> {
   const sources = new Map<string, string>();
-  for (const { address, source } of nodeValueSourceConsumers(pageId, node).values())
+  for (const { address, source } of nodeValueSourceConsumers(
+    pageId,
+    node,
+  ).values())
     sources.set(slotKey(address), canonicalString(source));
   return sources;
 }

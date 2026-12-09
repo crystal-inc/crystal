@@ -68,7 +68,9 @@ function documentOf(
   }
   const participating = new Map<string, MaterializedTokenSet>();
   for (const [id] of entries) {
-    const won = [...winnerOf].filter(([, owner]) => owner === id).map(([p]) => p);
+    const won = [...winnerOf]
+      .filter(([, owner]) => owner === id)
+      .map(([p]) => p);
     if (won.length > 0) participating.set(id, tokenSet(id, won));
   }
   return { sets, statuses, participating, usage: usageIndex };

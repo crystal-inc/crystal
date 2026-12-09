@@ -40,7 +40,8 @@ export function fakeStream<T>() {
           done = true;
           ended++;
           pushers.delete(push);
-          while (waiters.length) waiters.shift()!({ value: undefined as never, done: true });
+          while (waiters.length)
+            waiters.shift()!({ value: undefined as never, done: true });
         };
         pushers.add(push);
         if (signal) {
@@ -51,7 +52,9 @@ export function fakeStream<T>() {
           async next(): Promise<IteratorResult<T>> {
             if (queue.length) return { value: queue.shift()!, done: false };
             if (done) return { value: undefined as never, done: true };
-            return new Promise<IteratorResult<T>>((resolve) => waiters.push(resolve));
+            return new Promise<IteratorResult<T>>((resolve) =>
+              waiters.push(resolve),
+            );
           },
           async return(): Promise<IteratorResult<T>> {
             finish();

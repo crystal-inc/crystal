@@ -142,10 +142,7 @@ test('a moved relay stays at its saved address while it serves there, else goes 
     });
     assert.equal(restarted.origin, home.origin);
     assert.equal(restarted.owned, true);
-    assert.equal(
-      JSON.parse(await readFile(path, 'utf8')).origin,
-      home.origin,
-    );
+    assert.equal(JSON.parse(await readFile(path, 'utf8')).origin, home.origin);
   } finally {
     await original?.close();
     await restarted?.close();

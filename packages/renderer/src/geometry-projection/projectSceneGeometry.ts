@@ -755,12 +755,14 @@ function projectSceneGeometryUncached(
             options.maxTextMeasurementBytesPerPass,
         }),
   });
-  const projected = measureDevWork('geometry.explicit.solve', () => projection.project(read, {
-    ...(options.invalidations === undefined
-      ? {}
-      : { invalidations: options.invalidations }),
-    ...(options.maxTasks === undefined ? {} : { maxTasks: options.maxTasks }),
-  }));
+  const projected = measureDevWork('geometry.explicit.solve', () =>
+    projection.project(read, {
+      ...(options.invalidations === undefined
+        ? {}
+        : { invalidations: options.invalidations }),
+      ...(options.maxTasks === undefined ? {} : { maxTasks: options.maxTasks }),
+    }),
+  );
   if (invalidStagePatchDetected) {
     return {
       ...resultIdentity(options),

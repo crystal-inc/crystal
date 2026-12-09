@@ -1,9 +1,6 @@
 import type { CSSProperties } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
-import {
-  useAppThemeStore,
-  type ThemePreference,
-} from '@/shared/stores/theme';
+import { useAppThemeStore, type ThemePreference } from '@/shared/stores/theme';
 
 const OPTIONS: readonly {
   readonly value: ThemePreference;

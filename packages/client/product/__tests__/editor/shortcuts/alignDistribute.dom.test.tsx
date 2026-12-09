@@ -34,9 +34,33 @@ afterEach(() => {
 describe('keyboard shortcuts: align/distribute', () => {
   it('uses the exact bounding-box start, end and vertical start for independent selections', async () => {
     const cases = [
-      { key: 'a', nodes: [[10, 0, 10], [100, 0, 10]], axis: 'x', expected: [10, 10] },
-      { key: 'd', nodes: [[0, 0, 10], [50, 0, 20]], axis: 'x', expected: [60, 50] },
-      { key: 'w', nodes: [[0, 10, 10], [0, 100, 10]], axis: 'y', expected: [10, 10] },
+      {
+        key: 'a',
+        nodes: [
+          [10, 0, 10],
+          [100, 0, 10],
+        ],
+        axis: 'x',
+        expected: [10, 10],
+      },
+      {
+        key: 'd',
+        nodes: [
+          [0, 0, 10],
+          [50, 0, 20],
+        ],
+        axis: 'x',
+        expected: [60, 50],
+      },
+      {
+        key: 'w',
+        nodes: [
+          [0, 10, 10],
+          [0, 100, 10],
+        ],
+        axis: 'y',
+        expected: [10, 10],
+      },
     ] as const;
     const { doc, user } = await renderWithDoc(<ShortcutHost />, {
       setup(workspace) {
@@ -45,7 +69,9 @@ describe('keyboard shortcuts: align/distribute', () => {
         for (const { key, nodes } of cases) {
           nodes.forEach(([x, y, width], index) => {
             graph.addNode({
-              ...createNode('rect', { transform: { x, y, width, height: 10, rotation: 0 } }),
+              ...createNode('rect', {
+                transform: { x, y, width, height: 10, rotation: 0 },
+              }),
               id: `${key}${index}`,
             });
           });
@@ -58,7 +84,10 @@ describe('keyboard shortcuts: align/distribute', () => {
       act(() => useSelectionStore.setState(selectionState(ids)));
       await user.keyboard(`{Alt>}${key}{/Alt}`);
       await awaitWorkspaceActionsIdle(doc);
-      expect(ids.map((id) => graph.getNode(id)!.components.transform[axis]), key).toEqual(expected);
+      expect(
+        ids.map((id) => graph.getNode(id)!.components.transform[axis]),
+        key,
+      ).toEqual(expected);
       if (key === 'a') expect(doc.undo.canUndo()).toBe(true);
     }
   });
@@ -68,9 +97,15 @@ describe('keyboard shortcuts: align/distribute', () => {
       setup(workspace) {
         const graph = workspace.getPages()[0]!.sceneGraph;
         attachSceneGraph(graph);
-        for (const [id, x] of [['a', 5], ['b', 50], ['c', 115]] as const) {
+        for (const [id, x] of [
+          ['a', 5],
+          ['b', 50],
+          ['c', 115],
+        ] as const) {
           graph.addNode({
-            ...createNode('rect', { transform: { x, y: 0, width: 10, height: 10, rotation: 0 } }),
+            ...createNode('rect', {
+              transform: { x, y: 0, width: 10, height: 10, rotation: 0 },
+            }),
             id,
           });
         }
@@ -95,9 +130,14 @@ describe('keyboard shortcuts: align/distribute', () => {
       setup(workspace) {
         const graph = workspace.getPages()[0]!.sceneGraph;
         attachSceneGraph(graph);
-        for (const [id, x] of [['a', 5], ['b', 50]] as const) {
+        for (const [id, x] of [
+          ['a', 5],
+          ['b', 50],
+        ] as const) {
           graph.addNode({
-            ...createNode('rect', { transform: { x, y: 0, width: 10, height: 10, rotation: 0 } }),
+            ...createNode('rect', {
+              transform: { x, y: 0, width: 10, height: 10, rotation: 0 },
+            }),
             id,
           });
         }

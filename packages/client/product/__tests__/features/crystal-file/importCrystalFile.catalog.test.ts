@@ -590,7 +590,7 @@ describe('importCrystalFile', () => {
     result.dispose();
   });
 
-  it('a retry alongside the user\'s pages drops the file\'s untouched default page', async () => {
+  it("a retry alongside the user's pages drops the file's untouched default page", async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     let opens = 0;
     const documents = {

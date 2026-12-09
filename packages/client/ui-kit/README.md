@@ -71,21 +71,21 @@ src/
 No top-level barrel. Each component is exported under its own path:
 
 ```ts
-import { cn } from "@repo/ui-kit/utils/cn";
-import { AspectPreview } from "@repo/ui-kit/graphics/AspectPreview";
-import { IconButton } from "@repo/ui-kit/buttons/IconButton";
-import { Panel } from "@repo/ui-kit/containers/Panel";
-import { Input } from "@repo/ui-kit/inputs/Input";
-import { Row } from "@repo/ui-kit/layout/Row";
-import { Section } from "@repo/ui-kit/layout/Section";
+import { cn } from '@repo/ui-kit/utils/cn';
+import { AspectPreview } from '@repo/ui-kit/graphics/AspectPreview';
+import { IconButton } from '@repo/ui-kit/buttons/IconButton';
+import { Panel } from '@repo/ui-kit/containers/Panel';
+import { Input } from '@repo/ui-kit/inputs/Input';
+import { Row } from '@repo/ui-kit/layout/Row';
+import { Section } from '@repo/ui-kit/layout/Section';
 import {
   ColorPickerPopover,
   ColorSwatch,
   GradientPanel,
-} from "@repo/ui-kit/color";
-import { DragProvider, useDraggable } from "@repo/ui-kit/list/drag";
-import { notify } from "@repo/ui-kit/feedback/notify";
-import { InlineNotice } from "@repo/ui-kit/feedback/InlineNotice";
+} from '@repo/ui-kit/color';
+import { DragProvider, useDraggable } from '@repo/ui-kit/list/drag';
+import { notify } from '@repo/ui-kit/feedback/notify';
+import { InlineNotice } from '@repo/ui-kit/feedback/InlineNotice';
 ```
 
 Benefits: explicit imports mirror the directory structure, tree-shaking works per component, and renaming a file surfaces as a broken import (not a silent barrel change).

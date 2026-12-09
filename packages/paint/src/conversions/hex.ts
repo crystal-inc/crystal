@@ -4,7 +4,12 @@ import type { RGBA } from '../types/rgba';
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 
 export function rgbaToHex(rgba: RGBA): string {
-  return formatHex({ mode: 'rgb', r: clamp01(rgba.r), g: clamp01(rgba.g), b: clamp01(rgba.b) });
+  return formatHex({
+    mode: 'rgb',
+    r: clamp01(rgba.r),
+    g: clamp01(rgba.g),
+    b: clamp01(rgba.b),
+  });
 }
 
 export function rgbaToHex8(rgba: RGBA): string {

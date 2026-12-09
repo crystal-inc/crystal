@@ -1,10 +1,10 @@
 ---
-name: "Import & re-export hygiene"
-description: "Import ownership, value/type imports, and module boundaries"
-globs: "**/*.{ts,tsx}"
-applyTo: "**/*.{ts,tsx}"
+name: 'Import & re-export hygiene'
+description: 'Import ownership, value/type imports, and module boundaries'
+globs: '**/*.{ts,tsx}'
+applyTo: '**/*.{ts,tsx}'
 paths:
-  - "**/*.{ts,tsx}"
+  - '**/*.{ts,tsx}'
 ---
 
 # Import & re-export hygiene

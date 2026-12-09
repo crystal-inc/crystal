@@ -15,9 +15,14 @@ function Harness({
   onCommit?: () => void;
   onCancel?: () => void;
 }) {
-  const pointer = usePointerOwnership({ onStart, onUpdate, onCommit, onCancel });
+  const pointer = usePointerOwnership({
+    onStart,
+    onUpdate,
+    onCommit,
+    onCancel,
+  });
   return (
-    <button aria-label="surface" {...pointer}>
+    <button aria-label='surface' {...pointer}>
       surface
     </button>
   );
@@ -60,19 +65,22 @@ describe('usePointerOwnership', () => {
     expect(onCommit).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['pointercancel', 'lostpointercapture'])('%s cancels instead of committing', (type) => {
-    const onCommit = vi.fn();
-    const onCancel = vi.fn();
-    render(<Harness onCommit={onCommit} onCancel={onCancel} />);
-    const surface = screen.getByLabelText('surface');
-    installCapture(surface);
+  it.each(['pointercancel', 'lostpointercapture'])(
+    '%s cancels instead of committing',
+    (type) => {
+      const onCommit = vi.fn();
+      const onCancel = vi.fn();
+      render(<Harness onCommit={onCommit} onCancel={onCancel} />);
+      const surface = screen.getByLabelText('surface');
+      installCapture(surface);
 
-    fireEvent(surface, pointer('pointerdown', 4));
-    fireEvent(surface, pointer(type, 4));
+      fireEvent(surface, pointer('pointerdown', 4));
+      fireEvent(surface, pointer(type, 4));
 
-    expect(onCancel).toHaveBeenCalledTimes(1);
-    expect(onCommit).not.toHaveBeenCalled();
-  });
+      expect(onCancel).toHaveBeenCalledTimes(1);
+      expect(onCommit).not.toHaveBeenCalled();
+    },
+  );
 
   it('Escape and unmount each cancel an active ownership exactly once', () => {
     const onCancel = vi.fn();

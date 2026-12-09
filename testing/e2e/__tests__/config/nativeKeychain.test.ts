@@ -26,7 +26,10 @@ test('the account name is the one the credentials plugin writes', () => {
 
 test("forgetting deletes exactly the app identifier's refresh-token entry", async () => {
   const security = fakeSecurity(0);
-  assert.equal(await forgetNativeRefreshToken(SERVICE, security.run), 'removed');
+  assert.equal(
+    await forgetNativeRefreshToken(SERVICE, security.run),
+    'removed',
+  );
   assert.deepEqual(security.calls, [
     ['delete-generic-password', '-s', SERVICE, '-a', 'refresh-token'],
   ]);
@@ -50,8 +53,14 @@ test('any other security failure is reported, never taken for a clean Keychain',
 });
 
 test('an entry exists exactly when security finds it', async () => {
-  assert.equal(await nativeRefreshTokenExists(SERVICE, fakeSecurity(0).run), true);
-  assert.equal(await nativeRefreshTokenExists(SERVICE, fakeSecurity(44).run), false);
+  assert.equal(
+    await nativeRefreshTokenExists(SERVICE, fakeSecurity(0).run),
+    true,
+  );
+  assert.equal(
+    await nativeRefreshTokenExists(SERVICE, fakeSecurity(44).run),
+    false,
+  );
   const lookup = fakeSecurity(0);
   await nativeRefreshTokenExists(SERVICE, lookup.run);
   // Attributes only: without -w the secret itself is never read.

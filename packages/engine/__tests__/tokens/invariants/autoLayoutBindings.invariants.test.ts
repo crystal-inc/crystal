@@ -30,11 +30,12 @@ describe('Auto Layout binding invariants', () => {
     '[AL-PROBE-081] every current bindable layout address round-trips without losing identity',
     (target) => {
       expect(parseBindingTargetKey(bindingTargetKey(target))).toEqual(target);
-      const tokenValue = target.kind === 'appearance-visibility'
-        ? { type: 'boolean' as const, source: 'true' }
-        : target.kind === 'layout'
-          ? { type: 'spacing' as const, source: '12' }
-          : { type: 'sizing' as const, source: '12' };
+      const tokenValue =
+        target.kind === 'appearance-visibility'
+          ? { type: 'boolean' as const, source: 'true' }
+          : target.kind === 'layout'
+            ? { type: 'spacing' as const, source: '12' }
+            : { type: 'sizing' as const, source: '12' };
       const input = {
         sceneTarget: { kind: 'node' as const, nodeId: 'frame' },
         bindingTarget: target,

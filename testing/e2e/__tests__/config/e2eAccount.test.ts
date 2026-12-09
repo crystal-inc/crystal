@@ -18,14 +18,8 @@ const AGENT_SPEC = e2eSpec('specs/editor/agent/agent-turn.e2e.ts');
 test('only specs on the static E2E server need the E2E account', () => {
   assert.equal(specEntriesNeedE2EAccount([[EDITOR_SPEC]]), true);
   assert.equal(specEntriesNeedE2EAccount([[AUTH_SPEC]]), true);
-  assert.equal(
-    specEntriesNeedE2EAccount([AGENT_SPEC]),
-    true,
-  );
-  assert.equal(
-    specEntriesNeedE2EAccount([[EDITOR_SPEC], AGENT_SPEC]),
-    true,
-  );
+  assert.equal(specEntriesNeedE2EAccount([AGENT_SPEC]), true);
+  assert.equal(specEntriesNeedE2EAccount([[EDITOR_SPEC], AGENT_SPEC]), true);
   assert.equal(specEntriesNeedE2EAccount([]), false);
 });
 
@@ -160,7 +154,8 @@ test('a remote session refuses to pretend the local stack is reachable', async (
 
 test('a worker without a handed-on account names what is missing', () => {
   assert.throws(
-    () => readE2EAccount({ [E2E_ACCOUNT_ENV.apiOrigin]: 'http://localhost:3021' }),
+    () =>
+      readE2EAccount({ [E2E_ACCOUNT_ENV.apiOrigin]: 'http://localhost:3021' }),
     /CRYSTAL_E2E_ACCOUNT_EMAIL.*CRYSTAL_E2E_ACCOUNT_PASSWORD.*CRYSTAL_E2E_MAILPIT_ORIGIN/,
   );
 });

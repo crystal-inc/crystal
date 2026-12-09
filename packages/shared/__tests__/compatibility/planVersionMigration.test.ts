@@ -53,17 +53,14 @@ describe('version migration planning', () => {
     },
   );
 
-  it.each([0, 6, 1.5])(
-    'refuses unsupported version %s',
-    (version) => {
-      expect(() => planVersionMigration(version, registry)).toThrow(
-        VersionMigrationError,
-      );
-      expect(() => planVersionMigration(version, registry)).toThrow(
-        expect.objectContaining({ code: 'UNSUPPORTED_VERSION' }),
-      );
-    },
-  );
+  it.each([0, 6, 1.5])('refuses unsupported version %s', (version) => {
+    expect(() => planVersionMigration(version, registry)).toThrow(
+      VersionMigrationError,
+    );
+    expect(() => planVersionMigration(version, registry)).toThrow(
+      expect.objectContaining({ code: 'UNSUPPORTED_VERSION' }),
+    );
+  });
 
   it('refuses an incomplete path before an owner can execute its first step', () => {
     expect(() =>

@@ -22,24 +22,26 @@ function job(body: string, rootId: string) {
 
 /** The realm's rasterizer double: admits the request as the renderer would, answers a file. */
 function realm() {
-  const exportFile = vi.fn<SceneRasterizerV1['exportFile']>(async (request, output) => {
-    const admitted = preflightSceneRasterizerRequest(request);
-    if (!admitted.ok) return { ok: false, failures: [admitted.error] };
-    return {
-      ok: true,
-      file: {
-        sourceSnapshotHash: admitted.value.snapshotHash,
-        rootId: admitted.value.selection.rootIds[0]!,
-        format: output.format,
-        bytes: new Uint8Array([37, 80, 68, 70]),
-        sha256: 'sha256:0',
-        report: { outcomes: [] },
-        renderer: {} as never,
-        diagnostics: [],
-        degradations: [],
-      },
-    };
-  });
+  const exportFile = vi.fn<SceneRasterizerV1['exportFile']>(
+    async (request, output) => {
+      const admitted = preflightSceneRasterizerRequest(request);
+      if (!admitted.ok) return { ok: false, failures: [admitted.error] };
+      return {
+        ok: true,
+        file: {
+          sourceSnapshotHash: admitted.value.snapshotHash,
+          rootId: admitted.value.selection.rootIds[0]!,
+          format: output.format,
+          bytes: new Uint8Array([37, 80, 68, 70]),
+          sha256: 'sha256:0',
+          report: { outcomes: [] },
+          renderer: {} as never,
+          diagnostics: [],
+          degradations: [],
+        },
+      };
+    },
+  );
   return {
     exportFile,
     realm: {
@@ -74,9 +76,11 @@ describe('exportDesign', () => {
     expect(admitted.value.selection.rootIds).toEqual(['b']);
     // The page's layout comes along, so `b` lands where its row places it.
     expect(admitted.value.snapshot.rootIds).toEqual(['row']);
-    expect(admitted.value.viewport).toMatchObject({ scale: 2, contentsOnly: true });
+    expect(admitted.value.viewport).toMatchObject({
+      scale: 2,
+      contentsOnly: true,
+    });
     expect(admitted.value.framing).toBeUndefined();
     expect(output).toEqual({ format: 'pdf' });
   });
-
 });

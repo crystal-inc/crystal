@@ -2,7 +2,9 @@ import type { WorkspaceAwareness } from '@repo/workspace/surface';
 import type { UserId } from '@repo/workspace';
 import type { PresenceProvider } from '@repo/renderer';
 
-export function createWorkspaceAwareness(presence: PresenceProvider): WorkspaceAwareness {
+export function createWorkspaceAwareness(
+  presence: PresenceProvider,
+): WorkspaceAwareness {
   return {
     set<T>(key: string, value: T | null): void {
       presence.setSharedKey(key, value);

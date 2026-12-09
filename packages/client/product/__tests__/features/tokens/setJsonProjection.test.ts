@@ -63,10 +63,14 @@ describe('projectTokenSetToDtcgJson', () => {
   });
 
   it('keys the tree by Token path, not by Token id', () => {
-    const projection = projectTokenSetToDtcgJson(set(colorToken('spacing.small')));
+    const projection = projectTokenSetToDtcgJson(
+      set(colorToken('spacing.small')),
+    );
 
     expect(
-      Object.keys(JSON.parse(projection.kind === 'json' ? projection.text : '')),
+      Object.keys(
+        JSON.parse(projection.kind === 'json' ? projection.text : ''),
+      ),
     ).toEqual(['spacing']);
   });
 

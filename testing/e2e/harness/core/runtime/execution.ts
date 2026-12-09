@@ -1,4 +1,4 @@
-import type { ExecutionContext } from "../../../config/executionProfile.ts";
+import type { ExecutionContext } from '../../../config/executionProfile.ts';
 
 let activeExecution: ExecutionContext | undefined;
 
@@ -12,7 +12,7 @@ export function configureExecution(
 export function currentExecution(): ExecutionContext {
   if (activeExecution === undefined) {
     throw new Error(
-      "No active E2E execution context. The target WDIO config must configure it before creating the harness.",
+      'No active E2E execution context. The target WDIO config must configure it before creating the harness.',
     );
   }
   return activeExecution;

@@ -2,8 +2,10 @@ import type { ComponentPropsWithoutRef } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { PanelRegion } from './Region';
 
-interface PanelDockedProps
-  extends Omit<ComponentPropsWithoutRef<'aside'>, 'children'> {
+interface PanelDockedProps extends Omit<
+  ComponentPropsWithoutRef<'aside'>,
+  'children'
+> {
   children: React.ReactNode;
   as?: 'aside' | 'div';
 }

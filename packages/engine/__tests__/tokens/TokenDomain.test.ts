@@ -196,10 +196,14 @@ describe('TokenDomain', () => {
     });
     expect(TOKEN_DOMAIN.prepare(draft, {})).toMatchObject({ ok: true });
     expect(TOKEN_DOMAIN.forProperty('text.lineHeight')?.types).toEqual([
-      'number', 'dimension', 'lineHeight',
+      'number',
+      'dimension',
+      'lineHeight',
     ]);
     expect(TOKEN_DOMAIN.forProperty('geometry.height')?.types).toEqual([
-      'number', 'dimension', 'sizing',
+      'number',
+      'dimension',
+      'sizing',
     ]);
   });
 

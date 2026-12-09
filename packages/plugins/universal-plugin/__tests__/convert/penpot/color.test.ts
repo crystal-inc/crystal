@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { neutralHexToPenpot, penpotColorToNeutralHex } from '../../../src/convert/penpot/color';
+import {
+  neutralHexToPenpot,
+  penpotColorToNeutralHex,
+} from '../../../src/convert/penpot/color';
 import { InvalidPaintError } from '../../../src/paint';
 
 describe('neutralHexToPenpot', () => {
@@ -7,8 +10,14 @@ describe('neutralHexToPenpot', () => {
     const red = { fillColor: '#ff0000', fillOpacity: 1 };
     expect(neutralHexToPenpot('#ff0000')).toEqual(red);
     expect(neutralHexToPenpot('#f00')).toEqual(red);
-    expect(neutralHexToPenpot('#00FF00')).toEqual({ fillColor: '#00ff00', fillOpacity: 1 });
-    expect(neutralHexToPenpot('#0000ffff')).toEqual({ fillColor: '#0000ff', fillOpacity: 1 });
+    expect(neutralHexToPenpot('#00FF00')).toEqual({
+      fillColor: '#00ff00',
+      fillOpacity: 1,
+    });
+    expect(neutralHexToPenpot('#0000ffff')).toEqual({
+      fillColor: '#0000ff',
+      fillOpacity: 1,
+    });
   });
 
   it('reads the alpha pair from an 8-digit hex as fillOpacity', () => {
@@ -19,7 +28,9 @@ describe('neutralHexToPenpot', () => {
 
   it('rejects invalid hex colors', () => {
     for (const bad of ['red', '#12', '#1234567', '']) {
-      expect(() => neutralHexToPenpot(bad), JSON.stringify(bad)).toThrow(InvalidPaintError);
+      expect(() => neutralHexToPenpot(bad), JSON.stringify(bad)).toThrow(
+        InvalidPaintError,
+      );
     }
   });
 });

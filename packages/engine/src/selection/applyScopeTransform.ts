@@ -100,7 +100,10 @@ export function applyScopeTransform(
     if (containers.has(member.id)) {
       frames.set(member.id, {
         toScope: concatAffine(frame.toScope, local),
-        fromScope: concatAffine(invertAffine(transformAffine(box)), frame.fromScope),
+        fromScope: concatAffine(
+          invertAffine(transformAffine(box)),
+          frame.fromScope,
+        ),
       });
     }
   };

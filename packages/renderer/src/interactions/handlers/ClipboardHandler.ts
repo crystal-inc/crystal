@@ -375,7 +375,9 @@ export class ClipboardHandler extends BaseInputHandler {
 
   /** Commit files from either the canvas's DOM drop or a platform file drop. */
   async dropFiles(
-    files: readonly (() => Promise<File>)[] | (() => Promise<readonly (() => Promise<File>)[]>),
+    files:
+      | readonly (() => Promise<File>)[]
+      | (() => Promise<readonly (() => Promise<File>)[]>),
     point: Readonly<{ clientX: number; clientY: number }>,
   ): Promise<void> {
     const context = this.context;
@@ -400,7 +402,9 @@ export class ClipboardHandler extends BaseInputHandler {
         const placements: ExternalPlacement[] = [];
         let label = 'Add images';
         let failure: { error: unknown } | null = null;
-        for (const read of typeof files === 'function' ? await files() : files) {
+        for (const read of typeof files === 'function'
+          ? await files()
+          : files) {
           if (!context.interactionTasks.isCurrent(generation)) return;
           try {
             const payload = detectDrop(await read());

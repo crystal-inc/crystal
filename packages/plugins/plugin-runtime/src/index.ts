@@ -60,9 +60,16 @@ export {
   validatePrivatePluginDataEntry,
   validateSharedPluginDataEntry,
 } from './pluginData/contract';
-export type { PluginDataContractError, PluginDataContractResult } from './pluginData/contract';
+export type {
+  PluginDataContractError,
+  PluginDataContractResult,
+} from './pluginData/contract';
 export { decodeRpcEnvelope, encodeRpcEnvelope } from './rpc/codec';
-export type { RpcCodecError, RpcDecodeResult, RpcEncodeResult } from './rpc/codec';
+export type {
+  RpcCodecError,
+  RpcDecodeResult,
+  RpcEncodeResult,
+} from './rpc/codec';
 export {
   MAX_OPAQUE_HANDLE_BYTES,
   MAX_RPC_ID_BYTES,
@@ -86,10 +93,23 @@ export type {
   RpcTerminalEnvelope,
 } from './rpc/envelope';
 export { MAX_REQUESTS_PER_SESSION, RequestLedger } from './rpc/RequestLedger';
-export type { RequestBeginResult, RequestLedgerError, RequestTerminalResult } from './rpc/RequestLedger';
-export type { PluginVm, PluginVmExit, PluginVmSession, PluginVmStart, PluginVmStopReason } from './vm/PluginVm';
+export type {
+  RequestBeginResult,
+  RequestLedgerError,
+  RequestTerminalResult,
+} from './rpc/RequestLedger';
+export type {
+  PluginVm,
+  PluginVmExit,
+  PluginVmSession,
+  PluginVmStart,
+  PluginVmStopReason,
+} from './vm/PluginVm';
 export { QuickJsWorkerVm } from './web/QuickJsWorkerVm';
-export { DEFAULT_PLUGIN_STORAGE_POLICY, PluginStorage } from './storage/PluginStorage';
+export {
+  DEFAULT_PLUGIN_STORAGE_POLICY,
+  PluginStorage,
+} from './storage/PluginStorage';
 export type {
   PluginStorageBackend,
   PluginStorageError,
@@ -98,5 +118,11 @@ export type {
   PluginStorageResult,
   PluginStorageSession,
 } from './storage/PluginStorage';
-export { authorizeNetworkUrl, parseExactNetworkOrigin } from './network/originPolicy';
-export type { NetworkOriginPolicyError, NetworkOriginPolicyResult } from './network/originPolicy';
+export {
+  authorizeNetworkUrl,
+  parseExactNetworkOrigin,
+} from './network/originPolicy';
+export type {
+  NetworkOriginPolicyError,
+  NetworkOriginPolicyResult,
+} from './network/originPolicy';

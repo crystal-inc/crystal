@@ -22,9 +22,15 @@ describe('effectiveSceneGraph enumeration', () => {
   it('uses the visible shared layer and its projected geometry when the preferred source is hidden', () => {
     const graph = createStandaloneSceneGraph();
     const components = new ComponentRegistry();
-    const variant = createTestNode('frame', { componentVariant: { coordinates: {} } });
-    const set = createTestNode('frame', { componentSet: { defaultVariantId: variant.id, variantAxes: [] } });
-    const instance = createTestNode('frame', { instance: { componentSetId: set.id, variantId: variant.id } });
+    const variant = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+    });
+    const set = createTestNode('frame', {
+      componentSet: { defaultVariantId: variant.id, variantAxes: [] },
+    });
+    const instance = createTestNode('frame', {
+      instance: { componentSetId: set.id, variantId: variant.id },
+    });
     const id = componentLayerId('shared');
     const visible = createTestNode('rect', { componentLayer: { id } });
     const hidden = createTestNode('rect', { componentLayer: { id } });
@@ -40,8 +46,16 @@ describe('effectiveSceneGraph enumeration', () => {
     owner.setHidden(hidden.id, true);
     owner.overrideNode(visible.id, { transform: { x: 37 } });
     const view = effectiveSceneGraph(graph, local);
-    const read = { pageId, graph: view, components: projectedComponentIndex(pageId, view, components) };
-    const target = resolveInstanceLayer({ ...read, instanceId: instance.id, layerPath: [id] });
+    const read = {
+      pageId,
+      graph: view,
+      components: projectedComponentIndex(pageId, view, components),
+    };
+    const target = resolveInstanceLayer({
+      ...read,
+      instanceId: instance.id,
+      layerPath: [id],
+    });
     expect(target?.sourceNode.id).toBe(visible.id);
     expect(target?.worldAffine.tx).toBe(37);
     graph.destroy();

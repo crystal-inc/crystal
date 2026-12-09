@@ -2,7 +2,10 @@ import {
   createStandaloneSceneGraph,
   createTestNode as createNode,
 } from '@repo/engine/testing';
-import { DEFAULT_FLEX_ITEM_LAYOUT, DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
+import {
+  DEFAULT_FLEX_ITEM_LAYOUT,
+  DEFAULT_FLEX_LAYOUT,
+} from '@repo/engine/layout';
 import { describe, expect, it, vi } from 'vitest';
 import fc from 'fast-check';
 import type { NodeComponents } from '@repo/engine/nodes';
@@ -42,7 +45,13 @@ describe('geometry quantity dependency graph', () => {
       expect(
         planGeometryWorklist(
           snapshot,
-          [{ nodeId: child.id, quantity: 'intrinsic-inline', reason: 'node-change' }],
+          [
+            {
+              nodeId: child.id,
+              quantity: 'intrinsic-inline',
+              reason: 'node-change',
+            },
+          ],
           compareCodeUnits,
         ).length,
       ).toBeGreaterThan(1);
@@ -55,7 +64,9 @@ describe('geometry quantity dependency graph', () => {
       expect(get).not.toHaveBeenCalled();
 
       graph.removeNode(child.id);
-      expect(snapshot.edges.some((edge) => edge.to.nodeId === child.id)).toBe(true);
+      expect(snapshot.edges.some((edge) => edge.to.nodeId === child.id)).toBe(
+        true,
+      );
       expect(snapshot.outgoing.size).toBeGreaterThan(0);
       expect(sort).toHaveBeenCalledOnce();
     } finally {
@@ -68,7 +79,15 @@ describe('geometry quantity dependency graph', () => {
   it('retrieves outgoing edges for node ids containing the task-key separator', () => {
     const edges = new PackedDependencyEdges();
     const id = 'parent\0frame';
-    edges.append((add) => add(id, 'final-transform', 'child', 'allocated-block', 'container-allocation'));
+    edges.append((add) =>
+      add(
+        id,
+        'final-transform',
+        'child',
+        'allocated-block',
+        'container-allocation',
+      ),
+    );
     expect(edges.get(id + '\0final-transform')?.[0]?.to.nodeId).toBe('child');
   });
 
@@ -108,20 +127,38 @@ describe('geometry quantity dependency graph', () => {
       flexLayout: { ...DEFAULT_FLEX_LAYOUT, ...patch },
     });
     expect(
-      preserves('f', 'children', flex({ distribution: { mode: 'packed', gap: 32 } })),
+      preserves(
+        'f',
+        'children',
+        flex({ distribution: { mode: 'packed', gap: 32 } }),
+      ),
     ).toBe(true);
     expect(
-      preserves('f', 'children', flex({ padding: { top: 1, right: 2, bottom: 3, left: 4 } })),
+      preserves(
+        'f',
+        'children',
+        flex({ padding: { top: 1, right: 2, bottom: 3, left: 4 } }),
+      ),
     ).toBe(true);
     expect(
-      preserves('c', 'layoutChild', { sizing: { horizontal: 'fill', vertical: 'fixed' } }),
+      preserves('c', 'layoutChild', {
+        sizing: { horizontal: 'fill', vertical: 'fixed' },
+      }),
     ).toBe(true);
-    expect(preserves('f', 'children', flex({ direction: 'vertical' }))).toBe(false);
+    expect(preserves('f', 'children', flex({ direction: 'vertical' }))).toBe(
+      false,
+    );
     expect(
-      preserves('f', 'children', flex({ sizing: { horizontal: 'fixed', vertical: 'hug' } })),
+      preserves(
+        'f',
+        'children',
+        flex({ sizing: { horizontal: 'fixed', vertical: 'hug' } }),
+      ),
     ).toBe(false);
     expect(preserves('f', 'children', { flexLayout: undefined })).toBe(false);
-    expect(preserves('c', 'layoutChild', { participation: 'absolute' })).toBe(false);
+    expect(preserves('c', 'layoutChild', { participation: 'absolute' })).toBe(
+      false,
+    );
   });
 
   it('replans siblings only for a container that reads its children', () => {
@@ -138,7 +175,9 @@ describe('geometry quantity dependency graph', () => {
     };
     const containers = {
       fixed: {},
-      flex: { children: { clipContent: false, flexLayout: DEFAULT_FLEX_LAYOUT } },
+      flex: {
+        children: { clipContent: false, flexLayout: DEFAULT_FLEX_LAYOUT },
+      },
     } as const;
     for (const [name, init] of Object.entries(containers)) {
       add(name, 'frame', undefined, init);
@@ -150,7 +189,10 @@ describe('geometry quantity dependency graph', () => {
     add('group', 'group');
     add('group-a', 'rect', 'group');
     add('group-b', 'rect', 'group');
-    const index = buildGeometryDependencyGraph(graphGeometryRead(graph), compareCodeUnits);
+    const index = buildGeometryDependencyGraph(
+      graphGeometryRead(graph),
+      compareCodeUnits,
+    );
     const touched = (nodeId: string) =>
       new Set(
         planGeometryWorklist(
@@ -180,7 +222,9 @@ describe('geometry quantity dependency graph', () => {
       node.id = id;
       graph.addNode(node, parentId);
     };
-    const flex = { children: { clipContent: false, flexLayout: DEFAULT_FLEX_LAYOUT } };
+    const flex = {
+      children: { clipContent: false, flexLayout: DEFAULT_FLEX_LAYOUT },
+    };
     add('a', 'frame', undefined, flex);
     add('a1', 'rect', 'a');
     add('a2', 'text', 'a');
@@ -191,14 +235,20 @@ describe('geometry quantity dependency graph', () => {
     const read = graphGeometryRead(graph);
     const forests = [
       ['built', GeometryDependencyForest.build(read)],
-      ['adopted', GeometryDependencyForest.adopt(
-        buildGeometryDependencyGraph(read, compareCodeUnits),
-      )!],
+      [
+        'adopted',
+        GeometryDependencyForest.adopt(
+          buildGeometryDependencyGraph(read, compareCodeUnits),
+        )!,
+      ],
     ] as const;
     for (const [kind, forest] of forests)
       expect(forest.rootOf('b11'), kind).toBe('b');
 
-    const apply = (forest: GeometryDependencyForest, changed: readonly string[]) => {
+    const apply = (
+      forest: GeometryDependencyForest,
+      changed: readonly string[],
+    ) => {
       const roots = new Set<string>();
       for (const id of changed) {
         const before = forest.rootOf(id);
@@ -210,21 +260,36 @@ describe('geometry quantity dependency graph', () => {
     };
     const shape = (index: GeometryDependencyForest['index']) => ({
       outgoing: [...index.outgoing]
-        .map(([key, edges]) => [key, edges.map((e) => JSON.stringify(e)).sort()])
+        .map(([key, edges]) => [
+          key,
+          edges.map((e) => JSON.stringify(e)).sort(),
+        ])
         .sort(([x], [y]) => compareCodeUnits(x as string, y as string)),
-      depth: [...index.depthByNodeId].sort(([x], [y]) => compareCodeUnits(x, y)),
+      depth: [...index.depthByNodeId].sort(([x], [y]) =>
+        compareCodeUnits(x, y),
+      ),
     });
-    const orderWithin = (index: GeometryDependencyForest['index'], ids: string[]) =>
+    const orderWithin = (
+      index: GeometryDependencyForest['index'],
+      ids: string[],
+    ) =>
       [...ids].sort(
         (x, y) =>
-          index.documentOrderByNodeId.get(x)! - index.documentOrderByNodeId.get(y)!,
+          index.documentOrderByNodeId.get(x)! -
+          index.documentOrderByNodeId.get(y)!,
       );
     const steps: [() => void, string[]][] = [
       [() => graph.moveNode('a2', 'b1'), ['a2']],
       [() => graph.removeNode('c'), ['c']],
       [() => add('d', 'frame', undefined, flex), ['d']],
       [() => graph.moveNode('a1', 'd'), ['a1']],
-      [() => graph.updateComponent('b', 'children', { flexLayout: DEFAULT_FLEX_LAYOUT }), ['b']],
+      [
+        () =>
+          graph.updateComponent('b', 'children', {
+            flexLayout: DEFAULT_FLEX_LAYOUT,
+          }),
+        ['b'],
+      ],
     ];
     try {
       for (const [edit, changed] of steps) {
@@ -235,7 +300,8 @@ describe('geometry quantity dependency graph', () => {
           expect.soft(shape(forest.index), kind).toEqual(shape(fresh));
           for (const root of graph.getRootIds()) {
             const ids = [root, ...graph.getDescendants(root).map((n) => n.id)];
-            expect.soft(orderWithin(forest.index, ids), `${kind} ${root}`)
+            expect
+              .soft(orderWithin(forest.index, ids), `${kind} ${root}`)
               .toEqual(orderWithin(fresh, ids));
           }
         }
@@ -288,14 +354,15 @@ describe('geometry quantity dependency graph', () => {
       expected.set(key, [...(expected.get(key) ?? []), JSON.stringify(edge)]);
     }
     const stored = [...full.outgoing].map(
-      ([key, edges]) => [key, edges.map((edge) => JSON.stringify(edge))] as const,
+      ([key, edges]) =>
+        [key, edges.map((edge) => JSON.stringify(edge))] as const,
     );
     expect(new Map(stored)).toEqual(expected);
     expect(full.outgoing.size).toBe(expected.size);
     for (const [key, edges] of expected)
-      expect(full.outgoing.get(key)?.map((edge) => JSON.stringify(edge))).toEqual(
-        edges,
-      );
+      expect(
+        full.outgoing.get(key)?.map((edge) => JSON.stringify(edge)),
+      ).toEqual(edges);
     expect(full.outgoing.get('c1\u0000baseline')).toBeUndefined();
     expect(full.outgoing.get('absent\u0000final-transform')).toBeUndefined();
 
@@ -334,7 +401,9 @@ describe('geometry quantity dependency graph', () => {
         },
       },
     });
-    add('row', 'frame', 'root', { children: { flexLayout: DEFAULT_FLEX_LAYOUT } });
+    add('row', 'frame', 'root', {
+      children: { flexLayout: DEFAULT_FLEX_LAYOUT },
+    });
     add('label', 'text', 'row');
     add('icon', 'rect', 'row');
     add('pinned', 'rect', 'root', {
@@ -349,9 +418,14 @@ describe('geometry quantity dependency graph', () => {
     expect(index.documentOrderByNodeId).toEqual(full.documentOrderByNodeId);
     const sortedOutgoing = (outgoing: typeof index.outgoing) =>
       [...outgoing]
-        .map(([key, edges]) => [key, edges.map((edge) => JSON.stringify(edge)).sort()])
+        .map(([key, edges]) => [
+          key,
+          edges.map((edge) => JSON.stringify(edge)).sort(),
+        ])
         .sort(([a], [b]) => compareCodeUnits(a as string, b as string));
-    expect(sortedOutgoing(index.outgoing)).toEqual(sortedOutgoing(full.outgoing));
+    expect(sortedOutgoing(index.outgoing)).toEqual(
+      sortedOutgoing(full.outgoing),
+    );
     // Construction adds each edge once; nothing downstream deduplicates.
     expect(new Set(full.edges.map((edge) => JSON.stringify(edge))).size).toBe(
       full.edges.length,

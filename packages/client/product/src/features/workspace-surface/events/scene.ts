@@ -19,8 +19,13 @@ function matchesFilter(node: BaseNode, filter?: NodeFilter): boolean {
   }
 
   if (filter.hasComponent) {
-    const keys = Array.isArray(filter.hasComponent) ? filter.hasComponent : [filter.hasComponent];
-    if (!keys.every((k) => hasComponent(node, k as keyof typeof node.components))) return false;
+    const keys = Array.isArray(filter.hasComponent)
+      ? filter.hasComponent
+      : [filter.hasComponent];
+    if (
+      !keys.every((k) => hasComponent(node, k as keyof typeof node.components))
+    )
+      return false;
   }
 
   if (filter.custom) {
@@ -32,7 +37,10 @@ function matchesFilter(node: BaseNode, filter?: NodeFilter): boolean {
 
 export function createSceneEvents(doc: WorkspaceDoc) {
   return {
-    nodeAdded(filter?: NodeFilter, opts: SubscriptionOptions = {}): AsyncIterable<NodeAddedEvent> {
+    nodeAdded(
+      filter?: NodeFilter,
+      opts: SubscriptionOptions = {},
+    ): AsyncIterable<NodeAddedEvent> {
       return makeStream<NodeAddedEvent>(opts.signal, (push) => {
         const page = doc.getUserPages()[0]!;
         // Snapshot existing ids — anything not in here is "new". subscribeAll
@@ -62,7 +70,10 @@ export function createSceneEvents(doc: WorkspaceDoc) {
       });
     },
 
-    nodeChanged(filter?: NodeFilter, opts: SubscriptionOptions = {}): AsyncIterable<NodeChangedEvent> {
+    nodeChanged(
+      filter?: NodeFilter,
+      opts: SubscriptionOptions = {},
+    ): AsyncIterable<NodeChangedEvent> {
       return makeStream<NodeChangedEvent>(opts.signal, (push) => {
         const page = doc.getUserPages()[0]!;
         // subscribeAll receives ReadonlySet<string> of dirty node ids
@@ -77,7 +88,10 @@ export function createSceneEvents(doc: WorkspaceDoc) {
       });
     },
 
-    nodeRemoved(_filter?: NodeFilter, opts: SubscriptionOptions = {}): AsyncIterable<NodeRemovedEvent> {
+    nodeRemoved(
+      _filter?: NodeFilter,
+      opts: SubscriptionOptions = {},
+    ): AsyncIterable<NodeRemovedEvent> {
       return makeStream<NodeRemovedEvent>(opts.signal, (push) => {
         const page = doc.getUserPages()[0]!;
         return page.sceneGraph.subscribeStructure((event) => {
@@ -89,4 +103,3 @@ export function createSceneEvents(doc: WorkspaceDoc) {
     },
   };
 }
-

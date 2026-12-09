@@ -113,7 +113,9 @@ export async function acquireLocalRelay(
     // A stdio client (Claude) started the relay while Crystal was closed and had to move it:
     // agent apps connected by address follow now, not only at Crystal's next start.
     if (moved && relay)
-      await followMovedRelay(connectionPath, relay.origin).catch(() => undefined);
+      await followMovedRelay(connectionPath, relay.origin).catch(
+        () => undefined,
+      );
   }
 }
 

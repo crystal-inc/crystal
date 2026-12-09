@@ -3,10 +3,17 @@ import type { HostConverter } from '../HostConverter';
 import { imageFill, linearGradient, solid } from '../../paint';
 import { Unavailable } from '../../errors';
 import { convertPaintToFigma } from './paint';
-import { convertStrokeToFigma, convertStrokeToNeutral, type FigmaStroke } from './stroke';
+import {
+  convertStrokeToFigma,
+  convertStrokeToNeutral,
+  type FigmaStroke,
+} from './stroke';
 import { convertEffectToFigma, convertEffectToNeutral } from './effect';
 import { figmaRGBToHex } from './color';
-import { gradientTransformToAngle, figmaTransformToFlat } from './gradientTransform';
+import {
+  gradientTransformToAngle,
+  figmaTransformToFlat,
+} from './gradientTransform';
 import {
   figmaFiltersToNeutral,
   figmaScaleModeToNeutral,
@@ -14,10 +21,21 @@ import {
 } from './image';
 import { adjustmentsAreNeutral } from '../../image';
 
-export { figmaConstraintToNeutral, neutralConstraintToFigma } from './constraints';
-export { neutralLayoutGridsToFigma, figmaLayoutGridsToNeutral } from './layoutGrid';
+export {
+  figmaConstraintToNeutral,
+  neutralConstraintToFigma,
+} from './constraints';
+export {
+  neutralLayoutGridsToFigma,
+  figmaLayoutGridsToNeutral,
+} from './layoutGrid';
 export { neutralBlendModeToFigma } from './blendMode';
-export { convertStrokeToFigma, convertStrokeToNeutral, type FigmaStroke, type FigmaStrokeAlign } from './stroke';
+export {
+  convertStrokeToFigma,
+  convertStrokeToNeutral,
+  type FigmaStroke,
+  type FigmaStrokeAlign,
+} from './stroke';
 export { convertEffectToFigma, convertEffectToNeutral } from './effect';
 
 /**
@@ -55,30 +73,50 @@ export const figmaConverter: HostConverter<Paint, FigmaStroke, Effect> = {
           angle: gradientTransformToAngle(hostPaint.gradientTransform),
           transform: figmaTransformToFlat(hostPaint.gradientTransform),
           stops: hostPaint.gradientStops.map((s) => ({
-            color: figmaRGBToHex({ r: s.color.r, g: s.color.g, b: s.color.b }, s.color.a),
+            color: figmaRGBToHex(
+              { r: s.color.r, g: s.color.g, b: s.color.b },
+              s.color.a,
+            ),
             position: s.position,
           })),
         });
       case 'IMAGE': {
         if (hostPaint.imageHash === null) {
-          throw new Unavailable('paint.toNeutral', 'figma', 'image paint has no image hash');
+          throw new Unavailable(
+            'paint.toNeutral',
+            'figma',
+            'image paint has no image hash',
+          );
         }
         const adjustments = figmaFiltersToNeutral(hostPaint.filters);
         return imageFill({
           imageHash: hostPaint.imageHash,
           scaleMode: figmaScaleModeToNeutral(hostPaint.scaleMode),
-          ...(hostPaint.opacity === undefined || hostPaint.opacity === 1 ? {} : { opacity: hostPaint.opacity }),
+          ...(hostPaint.opacity === undefined || hostPaint.opacity === 1
+            ? {}
+            : { opacity: hostPaint.opacity }),
           ...(adjustmentsAreNeutral(adjustments) ? {} : { adjustments }),
-          ...(hostPaint.imageTransform ? { cropTransform: figmaTransformToCrop(hostPaint.imageTransform) } : {}),
-          ...(hostPaint.scalingFactor === undefined ? {} : { tileScale: hostPaint.scalingFactor }),
+          ...(hostPaint.imageTransform
+            ? { cropTransform: figmaTransformToCrop(hostPaint.imageTransform) }
+            : {}),
+          ...(hostPaint.scalingFactor === undefined
+            ? {}
+            : { tileScale: hostPaint.scalingFactor }),
         });
       }
       default:
-        throw new Unavailable('paint.toNeutral', 'figma', `cannot read figma paint type: ${hostPaint.type}`);
+        throw new Unavailable(
+          'paint.toNeutral',
+          'figma',
+          `cannot read figma paint type: ${hostPaint.type}`,
+        );
     }
   },
   strokeToHost: (s) => ({ value: convertStrokeToFigma(s), degrades: [] }),
   strokeToNeutral: convertStrokeToNeutral,
-  effectToHost: (effect) => ({ value: convertEffectToFigma(effect), degrades: [] }),
+  effectToHost: (effect) => ({
+    value: convertEffectToFigma(effect),
+    degrades: [],
+  }),
   effectToNeutral: convertEffectToNeutral,
 };

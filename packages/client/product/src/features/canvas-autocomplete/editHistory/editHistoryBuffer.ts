@@ -94,7 +94,12 @@ export function createEditHistoryBuffer(deps: Deps): EditHistoryBuffer {
         attrs.add(attr);
         markAuthored(b.pageId, op.id, attr);
         if (op.op === 'set')
-          changes.push({ nodeId: op.id, attr, before: a.attrs[attr], after: b.attrs[attr] });
+          changes.push({
+            nodeId: op.id,
+            attr,
+            before: a.attrs[attr],
+            after: b.attrs[attr],
+          });
       }
       const change = attrUnidiff(beforeText, afterText, a, b);
       if (change) lines.push(change);

@@ -51,8 +51,7 @@ export interface PagePreviewFallbackRenderer {
   destroy(): Promise<void>;
 }
 
-export interface PagePreviewFallbackRendererDependencies
-  extends PreviewHostLeaseDependencies {
+export interface PagePreviewFallbackRendererDependencies extends PreviewHostLeaseDependencies {
   createEphemeralFromSnapshot(
     snapshot: WorkspaceDocumentSnapshot,
     options?: Pick<WorkspaceDocOptions, 'imageStore'>,

@@ -46,7 +46,10 @@ function warningsFor(nodes: FigmaTreeNode[], blobs = [], zip = new Map()) {
 describe('never-silent gap — unknown arrowhead variant (resolved: degrades + warns)', () => {
   it('degrades the unknown endpoint to a generic arrow (marker kept, not silently dropped)', () => {
     expect(
-      convertEndpoints({ startArrowhead: 'ARROW_LINES', endArrowhead: 'SOMETHING_NEW' } as never),
+      convertEndpoints({
+        startArrowhead: 'ARROW_LINES',
+        endArrowhead: 'SOMETHING_NEW',
+      } as never),
     ).toEqual({ start: 'arrow', end: 'arrow' });
   });
 
@@ -59,7 +62,9 @@ describe('never-silent gap — unknown arrowhead variant (resolved: degrades + w
       } as never),
     ]);
     expect(
-      warnings.some((w) => w.feature === 'Arrowhead' && /SOMETHING_NEW/.test(w.reason)),
+      warnings.some(
+        (w) => w.feature === 'Arrowhead' && /SOMETHING_NEW/.test(w.reason),
+      ),
     ).toBe(true);
   });
 });
@@ -71,19 +76,23 @@ describe('never-silent gap — unknown arrowhead variant (resolved: degrades + w
 // surfaces a warning.
 describe('never-silent gap — parametric shape with no decodable geometry', () => {
   it('preserves the lossy empty-path fallback', () => {
-    const { nodes: out } = convertFigmaTree([tn('STAR', 'Star 1', {})], [], new Map(), new Map());
+    const { nodes: out } = convertFigmaTree(
+      [tn('STAR', 'Star 1', {})],
+      [],
+      new Map(),
+      new Map(),
+    );
     const star = out.find((n) => n.name === 'Star 1');
     expect(star?.type).toBe('path');
     expect(star?.components.path?.subPaths).toHaveLength(0); // nothing renders
   });
 
-  it(
-    'warns when a STAR flattens to an empty (invisible) path',
-    () => {
-      const warnings = warningsFor([tn('STAR', 'Star 1', {})]);
-      expect(warnings.some((w) => /geometr|shape|vector|path|empty/i.test(w.reason))).toBe(true);
-    },
-  );
+  it('warns when a STAR flattens to an empty (invisible) path', () => {
+    const warnings = warningsFor([tn('STAR', 'Star 1', {})]);
+    expect(
+      warnings.some((w) => /geometr|shape|vector|path|empty/i.test(w.reason)),
+    ).toBe(true);
+  });
 });
 
 // ── RESOLVED #3: image node whose bytes are missing from the file ───────────
@@ -95,7 +104,13 @@ describe('never-silent gap — parametric shape with no decodable geometry', () 
 describe('never-silent gap — image node with missing bytes', () => {
   it('preserves the empty-src fallback when image bytes are unavailable', () => {
     const { nodes } = convertFigmaTree(
-      [tn('RECTANGLE', 'Broken', { fillPaints: [{ type: 'IMAGE', image: { hash: new Uint8Array([9]) } }] as never })],
+      [
+        tn('RECTANGLE', 'Broken', {
+          fillPaints: [
+            { type: 'IMAGE', image: { hash: new Uint8Array([9]) } },
+          ] as never,
+        }),
+      ],
       [],
       new Map(),
       new Map(),
@@ -105,20 +120,23 @@ describe('never-silent gap — image node with missing bytes', () => {
     expect(img?.components.image?.src).toBe(''); // no bytes → empty box
   });
 
-  it(
-    // RESOLVED (fig-import,resolveImageSrc): a warning is surfaced when an IMAGE
-    // paint's bytes aren't in the zip/blob payload (mirrors web-import's "Image
-    // asset missing"). The node still imports as an empty image box (above).
-    'warns when an image node references bytes absent from the file (was silent)',
-    () => {
-      const warnings = warningsFor([
-        tn('RECTANGLE', 'Broken', {
-          fillPaints: [{ type: 'IMAGE', image: { hash: new Uint8Array([9]) } }] as never,
-        }),
-      ]);
-      expect(warnings.some((w) => /image|asset|missing/i.test(`${w.feature} ${w.reason}`))).toBe(true);
-    },
-  );
+  it(// RESOLVED (fig-import,resolveImageSrc): a warning is surfaced when an IMAGE
+  // paint's bytes aren't in the zip/blob payload (mirrors web-import's "Image
+  // asset missing"). The node still imports as an empty image box (above).
+  'warns when an image node references bytes absent from the file (was silent)', () => {
+    const warnings = warningsFor([
+      tn('RECTANGLE', 'Broken', {
+        fillPaints: [
+          { type: 'IMAGE', image: { hash: new Uint8Array([9]) } },
+        ] as never,
+      }),
+    ]);
+    expect(
+      warnings.some((w) =>
+        /image|asset|missing/i.test(`${w.feature} ${w.reason}`),
+      ),
+    ).toBe(true);
+  });
 });
 
 // ── RESOLVED #4: frame/section with an image background fill + children ───────
@@ -132,7 +150,11 @@ describe('never-silent gap — frame with an image background fill', () => {
         tn(
           'FRAME',
           'Hero',
-          { fillPaints: [{ type: 'IMAGE', image: { hash: new Uint8Array([9]) } }] as never },
+          {
+            fillPaints: [
+              { type: 'IMAGE', image: { hash: new Uint8Array([9]) } },
+            ] as never,
+          },
           [tn('TEXT', 'Cap', { textData: { characters: 'x' } })],
         ),
       ],
@@ -147,20 +169,25 @@ describe('never-silent gap — frame with an image background fill', () => {
     expect(nodes.find((n) => n.name === 'Cap')).toBeDefined();
   });
 
-  it(
-    'warns when a frame drops its image background fill',
-    () => {
-      const warnings = warningsFor([
-        tn(
-          'FRAME',
-          'Hero',
-          { fillPaints: [{ type: 'IMAGE', image: { hash: new Uint8Array([9]) } }] as never },
-          [tn('TEXT', 'Cap', { textData: { characters: 'x' } })],
-        ),
-      ]);
-      expect(warnings.some((w) => /background|image/i.test(`${w.feature} ${w.reason}`))).toBe(true);
-    },
-  );
+  it('warns when a frame drops its image background fill', () => {
+    const warnings = warningsFor([
+      tn(
+        'FRAME',
+        'Hero',
+        {
+          fillPaints: [
+            { type: 'IMAGE', image: { hash: new Uint8Array([9]) } },
+          ] as never,
+        },
+        [tn('TEXT', 'Cap', { textData: { characters: 'x' } })],
+      ),
+    ]);
+    expect(
+      warnings.some((w) =>
+        /background|image/i.test(`${w.feature} ${w.reason}`),
+      ),
+    ).toBe(true);
+  });
 });
 
 // ── PASSING coverage — image crop/tile never-silent paths (were untested) ─────
@@ -170,20 +197,30 @@ describe('never-silent gap — frame with an image background fill', () => {
 describe('convertImageCropTile — never-silent crop/tile fallbacks', () => {
   it('warns when a CROP image has no crop transform (sub-rect dropped)', () => {
     const push = vi.fn();
-    expect(convertImageCropTile({ type: 'IMAGE' } as never, 'crop', push)).toEqual({});
+    expect(
+      convertImageCropTile({ type: 'IMAGE' } as never, 'crop', push),
+    ).toEqual({});
     expect(push).toHaveBeenCalledWith('Image', expect.stringContaining('crop'));
   });
 
   it('warns when a TILE image has a non-positive tile scale (tiling dropped)', () => {
     const push = vi.fn();
-    expect(convertImageCropTile({ type: 'IMAGE', scale: 0 } as never, 'tile', push)).toEqual({});
-    expect(push).toHaveBeenCalledWith('Image', expect.stringContaining('tiling'));
+    expect(
+      convertImageCropTile({ type: 'IMAGE', scale: 0 } as never, 'tile', push),
+    ).toEqual({});
+    expect(push).toHaveBeenCalledWith(
+      'Image',
+      expect.stringContaining('tiling'),
+    );
   });
 
   it('does NOT warn on a clean crop (transform present)', () => {
     const push = vi.fn();
     convertImageCropTile(
-      { type: 'IMAGE', transform: { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 0 } } as never,
+      {
+        type: 'IMAGE',
+        transform: { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 0 },
+      } as never,
       'crop',
       push,
     );

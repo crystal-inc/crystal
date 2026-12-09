@@ -36,7 +36,9 @@ it('computes a certified immutable binary entry digest once across bundle constr
   const first = createNativeSceneResourceBundle(input);
   const second = createNativeSceneResourceBundle(input);
   const decoded = decodeNativeSceneResourceBundle({ ...second });
-  const inspectedBytes = [...checked.mock.calls, ...enumerated.mock.calls].some(([value]) => value === bytes);
+  const inspectedBytes = [...checked.mock.calls, ...enumerated.mock.calls].some(
+    ([value]) => value === bytes,
+  );
   checked.mockRestore();
   enumerated.mockRestore();
   expect(inspectedBytes).toBe(false);

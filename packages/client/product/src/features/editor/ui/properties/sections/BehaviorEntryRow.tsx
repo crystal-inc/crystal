@@ -223,7 +223,9 @@ export function BehaviorEntryRow({
               onApply={onRewrite}
             />
             {rewrite.status?.kind === 'failed' && (
-              <InlineNotice severity='error'>{rewrite.status.message}</InlineNotice>
+              <InlineNotice severity='error'>
+                {rewrite.status.message}
+              </InlineNotice>
             )}
 
             {entry.params?.map((param) => (
@@ -242,7 +244,8 @@ export function BehaviorEntryRow({
                   value={frameId ?? ''}
                   placeholder='Choose a frame'
                   onChange={(id) => {
-                    if (id && id !== frameId) onUpdate({ navigate: { frameId: id } });
+                    if (id && id !== frameId)
+                      onUpdate({ navigate: { frameId: id } });
                   }}
                   options={frameOptions}
                   className='min-w-0 flex-1'
@@ -374,9 +377,13 @@ function BehaviorCodeField({
           }
           onBlur={(event) => {
             const next = event.currentTarget.value;
-            if (next !== stored && isBehaviorCodeWithinCap(next)) onCommit(next);
+            if (next !== stored && isBehaviorCodeWithinCap(next))
+              onCommit(next);
           }}
-          className={cn(CODE_CLASS, !withinCap && 'ring-1 ring-[var(--danger)]')}
+          className={cn(
+            CODE_CLASS,
+            !withinCap && 'ring-1 ring-[var(--danger)]',
+          )}
           style={{ background: 'var(--panel-input-bg)' }}
         />
         <span

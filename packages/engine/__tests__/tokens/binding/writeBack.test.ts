@@ -17,7 +17,13 @@ import {
 import { createNode } from '../../../src/nodes/factory';
 
 import { DEFAULT_FLEX_LAYOUT } from '../../../src/layout/defaults';
-import { type BuiltinEffect, type Fill, type Stroke, type Effect, type RGBA } from '@repo/paint';
+import {
+  type BuiltinEffect,
+  type Fill,
+  type Stroke,
+  type Effect,
+  type RGBA,
+} from '@repo/paint';
 import type { ParsedLiteral } from '../../../src/tokens/source/literalParsers';
 import { textSchema } from '../../../src/nodes/text/schema';
 import { parseTokenId } from '../../../src/tokens/identity';

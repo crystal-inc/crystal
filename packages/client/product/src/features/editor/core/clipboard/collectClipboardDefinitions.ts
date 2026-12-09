@@ -74,7 +74,8 @@ export function collectClipboardDefinitions(
     for (const owner of (nodePages ??= doc.createNodePageLookup())(id)) {
       const isSet = compact
         ? compact.isLive('node', id) &&
-          compact.get('node', id, COMPONENT_SET_DEFAULT_VARIANT_ID) !== undefined
+          compact.get('node', id, COMPONENT_SET_DEFAULT_VARIANT_ID) !==
+            undefined
         : doc.componentRegistry.getComponentSetIds(owner).has(id);
       if (!isSet) continue;
       // A cold compact page builds its graph so its set can be resolved.

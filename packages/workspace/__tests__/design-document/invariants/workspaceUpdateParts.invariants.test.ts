@@ -33,9 +33,20 @@ type Op =
 
 const ids = [...EXISTING, ...NEW];
 const op: fc.Arbitrary<Op> = fc.oneof(
-  fc.record({ kind: fc.constantFrom('name', 'x', 'fills', 'strokes', 'insertFill'), node: fc.nat(ids.length - 1), value: fc.nat(9) }) as fc.Arbitrary<Op>,
-  fc.record({ kind: fc.constantFrom('removeFill', 'remove'), node: fc.nat(ids.length - 1) }) as fc.Arbitrary<Op>,
-  fc.record({ kind: fc.constantFrom('add', 'move'), node: fc.nat(ids.length - 1), parent: fc.nat(ids.length) }) as fc.Arbitrary<Op>,
+  fc.record({
+    kind: fc.constantFrom('name', 'x', 'fills', 'strokes', 'insertFill'),
+    node: fc.nat(ids.length - 1),
+    value: fc.nat(9),
+  }) as fc.Arbitrary<Op>,
+  fc.record({
+    kind: fc.constantFrom('removeFill', 'remove'),
+    node: fc.nat(ids.length - 1),
+  }) as fc.Arbitrary<Op>,
+  fc.record({
+    kind: fc.constantFrom('add', 'move'),
+    node: fc.nat(ids.length - 1),
+    parent: fc.nat(ids.length),
+  }) as fc.Arbitrary<Op>,
 );
 
 function run(graph: SceneGraph, step: Op): void {
@@ -64,7 +75,8 @@ function run(graph: SceneGraph, step: Op): void {
     case 'fills':
       // Replace every row: the old rows are deleted, new ones inserted.
       for (const row of node.components.fills?.fills ?? [])
-        if (row.referenceId) graph.removeCollectionItem(id, 'fills', row.referenceId);
+        if (row.referenceId)
+          graph.removeCollectionItem(id, 'fills', row.referenceId);
       graph.insertCollectionItem(id, 'fills', fill(step.value / 10));
       graph.insertCollectionItem(id, 'fills', fill(1));
       return;
@@ -92,7 +104,11 @@ function run(graph: SceneGraph, step: Op): void {
       const parent = ids[step.parent];
       if (parent === id) return;
       const target = parent && graph.getNode(parent) ? parent : null;
-      if (target && graph.getAncestors(target).some((ancestor) => ancestor.id === id)) return;
+      if (
+        target &&
+        graph.getAncestors(target).some((ancestor) => ancestor.id === id)
+      )
+        return;
       graph.moveNode(id, target);
     }
   }
@@ -103,7 +119,10 @@ function contents(graph: SceneGraph): Map<string, string> {
   const out = new Map<string, string>();
   for (const id of ids) {
     const node = graph.getNode(id);
-    out.set(id, node ? JSON.stringify([node.type, node.name, node.components]) : 'absent');
+    out.set(
+      id,
+      node ? JSON.stringify([node.type, node.name, node.components]) : 'absent',
+    );
   }
   return out;
 }
@@ -111,14 +130,19 @@ function contents(graph: SceneGraph): Map<string, string> {
 describe('workspace update parts', () => {
   it.prop(
     [
-      fc.array(fc.array(op, { minLength: 1, maxLength: 12 }), { minLength: 1, maxLength: 3 }),
+      fc.array(fc.array(op, { minLength: 1, maxLength: 12 }), {
+        minLength: 1,
+        maxLength: 3,
+      }),
       fc.integer({ min: 1, max: 40 }),
     ],
     { numRuns: 60 },
   )(
     'never shows a node neither as it was nor as the update makes it, and ends where a whole apply ends',
     async (transactions, minStructs) => {
-      const base = await WorkspaceTesting.open({ workspaceId: 'parts-invariant-base' });
+      const base = await WorkspaceTesting.open({
+        workspaceId: 'parts-invariant-base',
+      });
       const graph = base.getPages()[0]!.sceneGraph;
       graph.batchUpdate(() => {
         for (const [index, id] of EXISTING.entries()) {
@@ -128,12 +152,21 @@ describe('workspace update parts', () => {
             strokes: { strokes: [stroke(index / 10)] },
           });
           node.id = id;
-          graph.addNode(node, index > 0 && index % 2 === 0 ? EXISTING[index - 1] : null);
+          graph.addNode(
+            node,
+            index > 0 && index % 2 === 0 ? EXISTING[index - 1] : null,
+          );
         }
       });
       const seed = Y.encodeStateAsUpdate(base.ydoc);
-      const writer = await WorkspaceTesting.openFromUpdate({ workspaceId: 'parts-invariant-writer' }, seed);
-      const whole = await WorkspaceTesting.openFromUpdate({ workspaceId: 'parts-invariant-whole' }, seed);
+      const writer = await WorkspaceTesting.openFromUpdate(
+        { workspaceId: 'parts-invariant-writer' },
+        seed,
+      );
+      const whole = await WorkspaceTesting.openFromUpdate(
+        { workspaceId: 'parts-invariant-whole' },
+        seed,
+      );
       try {
         const before = Y.encodeStateVector(writer.ydoc);
         const writerGraph = writer.getPages()[0]!.sceneGraph;
@@ -148,7 +181,11 @@ describe('workspace update parts', () => {
         const start = contents(graph);
         const end = contents(wholeGraph);
         const parts = createWorkspaceUpdateParts(base.ydoc, update);
-        for (let part = parts.next(minStructs); part; part = parts.next(minStructs)) {
+        for (
+          let part = parts.next(minStructs);
+          part;
+          part = parts.next(minStructs)
+        ) {
           if (!part.apply) continue;
           part.apply();
           for (const [id, now] of contents(graph))
@@ -156,9 +193,13 @@ describe('workspace update parts', () => {
         }
         expect(contents(graph)).toEqual(end);
         const parents = (scene: SceneGraph) =>
-          [...scene.getAllNodes()].map(([id, node]) => `${id}<${node.parentId}`).sort();
+          [...scene.getAllNodes()]
+            .map(([id, node]) => `${id}<${node.parentId}`)
+            .sort();
         expect(parents(graph)).toEqual(parents(wholeGraph));
-        expect(Y.encodeStateAsUpdate(base.ydoc)).toEqual(Y.encodeStateAsUpdate(whole.ydoc));
+        expect(Y.encodeStateAsUpdate(base.ydoc)).toEqual(
+          Y.encodeStateAsUpdate(whole.ydoc),
+        );
       } finally {
         for (const doc of [base, writer, whole]) await doc.destroy();
       }
@@ -174,7 +215,9 @@ describe('workspace update parts', () => {
       fc.array(
         fc.oneof(
           op.map((step) => ({ kind: 'op' as const, step })),
-          fc.nat(BULK.length - 1).map((index) => ({ kind: 'removeBulk' as const, index })),
+          fc
+            .nat(BULK.length - 1)
+            .map((index) => ({ kind: 'removeBulk' as const, index })),
           fc.nat(1000).map((at) => ({ kind: 'split' as const, at })),
         ),
         { minLength: 1, maxLength: 40 },
@@ -185,17 +228,24 @@ describe('workspace update parts', () => {
   )(
     'converges with a whole apply whatever local transactions run between parts',
     async (remoteSteps, removeEvery, localSteps, minStructs) => {
-      const base = await WorkspaceTesting.open({ workspaceId: 'parts-interleaved-base' });
+      const base = await WorkspaceTesting.open({
+        workspaceId: 'parts-interleaved-base',
+      });
       const graph = base.getPages()[0]!.sceneGraph;
       // Runs of values written before the frames: removing one from the
       // middle of a run splits a struct ahead of every frame's structs.
       const host = createNode('frame', {});
       host.id = 'host';
       graph.addNode(host);
-      const page = base.ydoc.getMap<Y.Map<unknown>>('pages').get(base.getPages()[0]!.id)!;
+      const page = base.ydoc
+        .getMap<Y.Map<unknown>>('pages')
+        .get(base.getPages()[0]!.id)!;
       const runs = new Y.Array<number>();
-      (page.get('nodes') as Y.Map<Y.Map<unknown>>).get('host')!.set('test:runs', runs);
-      for (let index = 0; index < 64; index += 1) runs.push([1, 2, 3, 4, 5, 6, 7, 8]);
+      (page.get('nodes') as Y.Map<Y.Map<unknown>>)
+        .get('host')!
+        .set('test:runs', runs);
+      for (let index = 0; index < 64; index += 1)
+        runs.push([1, 2, 3, 4, 5, 6, 7, 8]);
       graph.batchUpdate(() => {
         for (const [index, id] of [...EXISTING, ...BULK].entries()) {
           const node = createNode('frame', {
@@ -203,19 +253,31 @@ describe('workspace update parts', () => {
             fills: { fills: [fill((index % 10) / 10)] },
           });
           node.id = id;
-          graph.addNode(node, index > 0 && index % 3 === 0 ? (EXISTING[index - 1] ?? BULK[0]!) : null);
+          graph.addNode(
+            node,
+            index > 0 && index % 3 === 0
+              ? (EXISTING[index - 1] ?? BULK[0]!)
+              : null,
+          );
         }
       });
       const seed = Y.encodeStateAsUpdate(base.ydoc);
-      const writer = await WorkspaceTesting.openFromUpdate({ workspaceId: 'parts-interleaved-writer' }, seed);
-      const whole = await WorkspaceTesting.openFromUpdate({ workspaceId: 'parts-interleaved-whole' }, seed);
+      const writer = await WorkspaceTesting.openFromUpdate(
+        { workspaceId: 'parts-interleaved-writer' },
+        seed,
+      );
+      const whole = await WorkspaceTesting.openFromUpdate(
+        { workspaceId: 'parts-interleaved-whole' },
+        seed,
+      );
       try {
         const before = Y.encodeStateVector(writer.ydoc);
         const writerGraph = writer.getPages()[0]!.sceneGraph;
         writer.ydoc.transact(() => {
           for (const step of remoteSteps) run(writerGraph, step);
           for (const [index, id] of BULK.entries())
-            if (index % removeEvery === 0 && writerGraph.getNode(id)) writerGraph.removeNode(id);
+            if (index % removeEvery === 0 && writerGraph.getNode(id))
+              writerGraph.removeNode(id);
         });
         const update = Y.encodeStateAsUpdate(writer.ydoc, before);
 
@@ -232,10 +294,15 @@ describe('workspace update parts', () => {
             // Several splits at once: positions shift by more than one.
             for (let split = 0; split < 3 && runs.length > 1; split += 1)
               runs.delete((local.at + split * 7) % runs.length, 1);
-          } else if (graph.getNode(BULK[local.index]!)) graph.removeNode(BULK[local.index]!);
+          } else if (graph.getNode(BULK[local.index]!))
+            graph.removeNode(BULK[local.index]!);
         };
         const parts = createWorkspaceUpdateParts(base.ydoc, update);
-        for (let part = parts.next(minStructs); part; part = parts.next(minStructs)) {
+        for (
+          let part = parts.next(minStructs);
+          part;
+          part = parts.next(minStructs)
+        ) {
           interleave();
           part.apply?.(remote);
         }
@@ -246,10 +313,14 @@ describe('workspace update parts', () => {
         expect(contents(graph)).toEqual(contents(wholeGraph));
         const nodes = (scene: SceneGraph) =>
           [...scene.getAllNodes()]
-            .map(([id, node]) => JSON.stringify([id, node.parentId, node.name, node.components]))
+            .map(([id, node]) =>
+              JSON.stringify([id, node.parentId, node.name, node.components]),
+            )
             .sort();
         expect(nodes(graph)).toEqual(nodes(wholeGraph));
-        expect(Y.equalSnapshots(Y.snapshot(base.ydoc), Y.snapshot(whole.ydoc))).toBe(true);
+        expect(
+          Y.equalSnapshots(Y.snapshot(base.ydoc), Y.snapshot(whole.ydoc)),
+        ).toBe(true);
       } finally {
         for (const doc of [base, writer, whole]) await doc.destroy();
       }

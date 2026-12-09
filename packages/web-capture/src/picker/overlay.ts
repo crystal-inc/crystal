@@ -41,7 +41,10 @@ type Kind = 'hover' | 'selected';
  * the band by tint strength alone. Hover is the lighter wash with a thinner edge; the
  * selection is stronger, with a solid accent edge.
  */
-const PAINT: Record<Kind, { content: string; band: string; edge: string; halo: string }> = {
+const PAINT: Record<
+  Kind,
+  { content: string; band: string; edge: string; halo: string }
+> = {
   hover: {
     content: `rgba(${ACCENT},.2)`,
     band: `rgba(${ACCENT},.1)`,
@@ -66,7 +69,9 @@ const PAINT: Record<Kind, { content: string; band: string; edge: string; halo: s
  *
  * Hover redraws at most once per animation frame; a selection change draws at once.
  */
-export function createOverlay(onAction: (action: OverlayAction) => void): Overlay {
+export function createOverlay(
+  onAction: (action: OverlayAction) => void,
+): Overlay {
   const host = document.createElement('div');
   host.setAttribute(CAPTURE_IGNORE_ATTRIBUTE, '');
   // `all: initial` keeps the page's inherited text styles out of the shadow tree.
@@ -88,10 +93,13 @@ export function createOverlay(onAction: (action: OverlayAction) => void): Overla
   spinner.style.cssText =
     'display:none;box-sizing:border-box;width:12px;height:12px;margin:0 6px;border-radius:50%;border:1.5px solid rgba(255,255,255,.3);border-top-color:#fff';
   // Web Animations rather than a stylesheet: a page's CSP cannot block it.
-  spinner.animate?.([{ transform: 'rotate(0turn)' }, { transform: 'rotate(1turn)' }], {
-    duration: 700,
-    iterations: Infinity,
-  });
+  spinner.animate?.(
+    [{ transform: 'rotate(0turn)' }, { transform: 'rotate(1turn)' }],
+    {
+      duration: 700,
+      iterations: Infinity,
+    },
+  );
   const actions = [
     button('Insert', 'insert'),
     button('Copy', 'copy'),
@@ -99,7 +107,15 @@ export function createOverlay(onAction: (action: OverlayAction) => void): Overla
   ];
   pill.append(spinner, ...actions);
   // Stop a press at the pill: the page's bubbling listeners never see it.
-  for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'dblclick', 'auxclick'])
+  for (const type of [
+    'pointerdown',
+    'mousedown',
+    'pointerup',
+    'mouseup',
+    'click',
+    'dblclick',
+    'auxclick',
+  ])
     pill.addEventListener(type, (event) => event.stopPropagation());
 
   root.append(boxes.hover.root, boxes.selected.root, label, pill);
@@ -109,7 +125,8 @@ export function createOverlay(onAction: (action: OverlayAction) => void): Overla
    * The focus's hint, kept while neither the element nor its width against the viewport has
    * changed: "whole section" and "icon" depend on both, so a resize recomputes it.
    */
-  let hinted: { el: Element; vw: number; width: number; hint: string } | null = null;
+  let hinted: { el: Element; vw: number; width: number; hint: string } | null =
+    null;
   let frame = 0;
   /** The label names whichever target changed last: the hover, or a keyboard ↑/↓ walk. */
   let labelFor: Kind = 'hover';
@@ -119,7 +136,9 @@ export function createOverlay(onAction: (action: OverlayAction) => void): Overla
     // Read everything first, then write: one style/layout pass per frame.
     const geometry = {
       hover:
-        tracked.hover && tracked.hover !== tracked.selected ? measure(tracked.hover) : null,
+        tracked.hover && tracked.hover !== tracked.selected
+          ? measure(tracked.hover)
+          : null,
       selected: tracked.selected ? measure(tracked.selected) : null,
     };
     const vw = document.documentElement.clientWidth || innerWidth;
@@ -127,17 +146,32 @@ export function createOverlay(onAction: (action: OverlayAction) => void): Overla
     const onScreen = (r: DOMRect) =>
       r.bottom > 0 && r.right > 0 && r.top < vh && r.left < vw;
     const focus =
-      labelFor === 'selected' ? (tracked.selected ?? tracked.hover) : (tracked.hover ?? tracked.selected);
+      labelFor === 'selected'
+        ? (tracked.selected ?? tracked.hover)
+        : (tracked.hover ?? tracked.selected);
     const focusRect =
-      (focus === tracked.selected ? geometry.selected?.rect : geometry.hover?.rect) ?? null;
+      (focus === tracked.selected
+        ? geometry.selected?.rect
+        : geometry.hover?.rect) ?? null;
     let focusText = '';
     if (focus && focusRect && onScreen(focusRect)) {
       const width = Math.round(focusRect.width);
       if (hinted?.el !== focus || hinted.vw !== vw || hinted.width !== width)
-        hinted = { el: focus, vw, width, hint: elementHint(focus, vw, focusRect.width) };
-      focusText = targetLabel(focus, hinted.hint, focusRect.width, focusRect.height);
+        hinted = {
+          el: focus,
+          vw,
+          width,
+          hint: elementHint(focus, vw, focusRect.width),
+        };
+      focusText = targetLabel(
+        focus,
+        hinted.hint,
+        focusRect.width,
+        focusRect.height,
+      );
     }
-    for (const kind of ['hover', 'selected'] as const) boxes[kind].draw(geometry[kind]);
+    for (const kind of ['hover', 'selected'] as const)
+      boxes[kind].draw(geometry[kind]);
     if (focus && focusRect && focusText) {
       const r = focusRect;
       label.textContent = focusText;
@@ -220,7 +254,11 @@ export function createOverlay(onAction: (action: OverlayAction) => void): Overla
     },
   };
 
-  function button(text: string, action: OverlayAction, name?: string): HTMLButtonElement {
+  function button(
+    text: string,
+    action: OverlayAction,
+    name?: string,
+  ): HTMLButtonElement {
     const el = document.createElement('button');
     el.type = 'button';
     el.textContent = text;
@@ -239,7 +277,8 @@ export function createOverlay(onAction: (action: OverlayAction) => void): Overla
     });
     el.addEventListener('click', (event) => {
       event.preventDefault();
-      if (!event.isTrusted || el.disabled || (busy && action !== 'clear')) return;
+      if (!event.isTrusted || el.disabled || (busy && action !== 'clear'))
+        return;
       onAction(action);
     });
     return el;
@@ -293,7 +332,12 @@ function measure(el: Element): Geometry | null {
   const clips = clippingAncestors(el, cs);
   return {
     rect,
-    inset: { top: side('Top'), right: side('Right'), bottom: side('Bottom'), left: side('Left') },
+    inset: {
+      top: side('Top'),
+      right: side('Right'),
+      bottom: side('Bottom'),
+      left: side('Left'),
+    },
     radii,
     clipPath: replayableClipPath(cs),
     clips,
@@ -303,10 +347,18 @@ function measure(el: Element): Geometry | null {
 
 function cornerRadii(cs: CSSStyleDeclaration, box: Box): Radii {
   const corner = (c: string): Corner => {
-    const [h = '0', v = h] = cs.getPropertyValue(`border-${c}-radius`).trim().split(/\s+/);
+    const [h = '0', v = h] = cs
+      .getPropertyValue(`border-${c}-radius`)
+      .trim()
+      .split(/\s+/);
     return [length(h, box.width), length(v, box.height)];
   };
-  return [corner('top-left'), corner('top-right'), corner('bottom-right'), corner('bottom-left')];
+  return [
+    corner('top-left'),
+    corner('top-right'),
+    corner('bottom-right'),
+    corner('bottom-left'),
+  ];
 }
 
 /** A `clip-path` a same-size box can replay; a `url(#…)` names an SVG the shadow tree cannot reach. */
@@ -315,7 +367,8 @@ function replayableClipPath(cs: CSSStyleDeclaration): string {
   return clip && clip !== 'none' && !clip.includes('url(') ? clip : '';
 }
 
-const isSet = (value: string) => !!value && value !== 'none' && value !== 'auto';
+const isSet = (value: string) =>
+  !!value && value !== 'none' && value !== 'auto';
 
 /**
  * The ancestors whose `overflow` or `clip-path` cut `el`'s paint, outermost first. Only the
@@ -338,19 +391,33 @@ function clippingAncestors(el: Element, own: CSSStyleDeclaration): Clip[] {
       /transform|perspective|filter/.test(cs.willChange);
     const nodePosition = cs.position || 'static';
     if (position === 'fixed' && !holdsFixed) continue;
-    if (position === 'absolute' && nodePosition === 'static' && !holdsFixed) continue;
+    if (position === 'absolute' && nodePosition === 'static' && !holdsFixed)
+      continue;
     position = nodePosition;
     const box = node.getBoundingClientRect();
     const clipPath = replayableClipPath(cs);
     if (clipPath)
-      clips.push({ box: { x: box.x, y: box.y, width: box.width, height: box.height }, radii: null, clipPath });
+      clips.push({
+        box: { x: box.x, y: box.y, width: box.width, height: box.height },
+        radii: null,
+        clipPath,
+      });
     // The body's overflow belongs to the viewport while the root's is visible.
-    if (node === document.body && overflowOf(getComputedStyle(html)).every((axis) => !axis)) continue;
+    if (
+      node === document.body &&
+      overflowOf(getComputedStyle(html)).every((axis) => !axis)
+    )
+      continue;
     const [clipX, clipY] = overflowOf(cs);
     const paintContained = /paint|strict|content/.test(cs.contain);
     if (!clipX && !clipY && !paintContained) continue;
     const border = (s: string) => px(cs.getPropertyValue(`border-${s}-width`));
-    const [top, right, bottom, left] = [border('top'), border('right'), border('bottom'), border('left')];
+    const [top, right, bottom, left] = [
+      border('top'),
+      border('right'),
+      border('bottom'),
+      border('left'),
+    ];
     const both = (clipX && clipY) || paintContained;
     // An axis left visible does not cut: the clip reaches far past the viewport along it.
     const far = 1e5;
@@ -368,14 +435,19 @@ function clippingAncestors(el: Element, own: CSSStyleDeclaration): Clip[] {
       [bl[0] - left, bl[1] - bottom],
     ];
     const rounded = inner.some(([x, y]) => x > 0 && y > 0);
-    clips.push({ box: padding, radii: both && rounded ? inner : null, clipPath: '' });
+    clips.push({
+      box: padding,
+      radii: both && rounded ? inner : null,
+      clipPath: '',
+    });
   }
   return clips.reverse();
 }
 
 /** `[clipsX, clipsY]`: an axis whose overflow is anything but visible cuts the content. */
 function overflowOf(cs: CSSStyleDeclaration): [boolean, boolean] {
-  const axis = (value: string) => (value || cs.overflow || 'visible') !== 'visible';
+  const axis = (value: string) =>
+    (value || cs.overflow || 'visible') !== 'visible';
   return [axis(cs.overflowX), axis(cs.overflowY)];
 }
 
@@ -395,8 +467,17 @@ function parentOf(node: Element): Element | null {
  * shares with the element keeps the element's rounding, one it shares with a rounded clip takes
  * that clip's (the rounder wins). Null when nothing of the box is left.
  */
-function paintedOutline(rect: Box, radii: Radii, clips: readonly Clip[]): Geometry['painted'] {
-  let [x0, y0, x1, y1] = [rect.x, rect.y, rect.x + rect.width, rect.y + rect.height];
+function paintedOutline(
+  rect: Box,
+  radii: Radii,
+  clips: readonly Clip[],
+): Geometry['painted'] {
+  let [x0, y0, x1, y1] = [
+    rect.x,
+    rect.y,
+    rect.x + rect.width,
+    rect.y + rect.height,
+  ];
   for (const { box } of clips) {
     x0 = Math.max(x0, box.x);
     y0 = Math.max(y0, box.y);
@@ -412,14 +493,21 @@ function paintedOutline(rect: Box, radii: Radii, clips: readonly Clip[]): Geomet
     [b.x, b.y + b.height],
   ];
   const cut = cornersOf({ x: x0, y: y0, width: x1 - x0, height: y1 - y0 });
-  const shaped = [{ corners: cornersOf(rect), radii }, ...clips.flatMap((clip) =>
-    clip.radii ? [{ corners: cornersOf(clip.box), radii: clip.radii }] : [])];
+  const shaped = [
+    { corners: cornersOf(rect), radii },
+    ...clips.flatMap((clip) =>
+      clip.radii ? [{ corners: cornersOf(clip.box), radii: clip.radii }] : [],
+    ),
+  ];
   const outline = cut.map(([cx, cy], index): Corner => {
     let rounding: Corner = [0, 0];
     for (const { corners, radii: r } of shaped) {
       const [sx, sy] = corners[index]!;
       if (near(cx, sx) && near(cy, sy))
-        rounding = [Math.max(rounding[0], r[index]![0]), Math.max(rounding[1], r[index]![1])];
+        rounding = [
+          Math.max(rounding[0], r[index]![0]),
+          Math.max(rounding[1], r[index]![1]),
+        ];
     }
     return rounding;
   });
@@ -444,7 +532,8 @@ function highlight(kind: Kind) {
   root.style.cssText = 'position:absolute;left:0;top:0;display:none';
   const fill = document.createElement('div');
   fill.dataset.part = 'box';
-  fill.style.cssText = 'position:absolute;box-sizing:border-box;overflow:hidden';
+  fill.style.cssText =
+    'position:absolute;box-sizing:border-box;overflow:hidden';
   const band = document.createElement('div');
   band.dataset.part = 'padding';
   band.style.cssText = `position:absolute;inset:0;background-color:${paint.band}`;

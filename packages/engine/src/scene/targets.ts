@@ -46,11 +46,15 @@ export class InstanceLayerKeyPath {
   }
 
   static root(instanceId: NodeId): InstanceLayerKeyPath {
-    return new InstanceLayerKeyPath(JSON.stringify(['instance-layer', instanceId]).slice(0, -1));
+    return new InstanceLayerKeyPath(
+      JSON.stringify(['instance-layer', instanceId]).slice(0, -1),
+    );
   }
 
   child(layerId: ComponentLayerId): InstanceLayerKeyPath {
-    return new InstanceLayerKeyPath(this.prefix + ',' + JSON.stringify(layerId));
+    return new InstanceLayerKeyPath(
+      this.prefix + ',' + JSON.stringify(layerId),
+    );
   }
 
   get key(): SceneTargetKey {

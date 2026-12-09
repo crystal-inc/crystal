@@ -59,10 +59,14 @@ export function stepAgentPromptHistory(input: {
   const active =
     position && position.recalled === currentPrompt
       ? (() => {
-          const byKey = entries.findIndex((entry) => entry.key === position.key);
+          const byKey = entries.findIndex(
+            (entry) => entry.key === position.key,
+          );
           return byKey >= 0
             ? byKey
-            : entries.findLastIndex((entry) => entry.prompt === position.recalled);
+            : entries.findLastIndex(
+                (entry) => entry.prompt === position.recalled,
+              );
         })()
       : -1;
   const recall = (entry: AgentPromptHistoryEntry) => ({

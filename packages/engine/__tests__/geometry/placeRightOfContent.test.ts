@@ -56,8 +56,9 @@ describe('placeRightOfContent', () => {
       x: 100 + PLACE_RIGHT_GAP,
       y: 0,
     });
-    expect(
-      placeRightOfContent(g, { width: 40, height: 20 }, []),
-    ).toEqual({ x: -20, y: -10 });
+    expect(placeRightOfContent(g, { width: 40, height: 20 }, [])).toEqual({
+      x: -20,
+      y: -10,
+    });
   });
 });

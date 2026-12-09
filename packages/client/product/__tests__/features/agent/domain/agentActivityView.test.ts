@@ -409,14 +409,21 @@ describe('agent activity view', () => {
       event(5, { kind: 'turn.cancelled' }),
     ]);
     expect(stopped.finalMessage).toBeNull();
-    expect(workItems(stopped)).toMatchObject([{ kind: 'tool', status: 'completed' }]);
+    expect(workItems(stopped)).toMatchObject([
+      { kind: 'tool', status: 'completed' },
+    ]);
   });
 
   it('does not present a response from before steering as a reply to the follow-up', () => {
     const stopped = view([
       started,
       event(2, { kind: 'message.completed', step: 0, text: 'First response' }),
-      event(3, { kind: 'message.received', messageId: 'follow-up', text: 'Use green', attachmentIds: [] }),
+      event(3, {
+        kind: 'message.received',
+        messageId: 'follow-up',
+        text: 'Use green',
+        attachmentIds: [],
+      }),
       event(4, { kind: 'turn.cancelled' }),
     ]);
     expect(stopped.finalMessage).toBeNull();
@@ -850,17 +857,27 @@ describe('activity phase continuity', () => {
   );
 
   it('prefers the running priority tool, then clears the phase when it fails', () => {
-    const events = [started, editing, { ...reading, seq: 3 }, { ...read, seq: 4 }];
-    expect(view(events).current).toEqual({ key: 'tool:edit', label: 'Editing' });
-    expect(view([
-      ...events,
-      event(5, {
-        kind: 'tool.failed',
-        toolCallId: 'edit',
-        name: 'edit',
-        code: 'unavailable',
-      }),
-    ]).current?.label).toBe('Thinking…');
+    const events = [
+      started,
+      editing,
+      { ...reading, seq: 3 },
+      { ...read, seq: 4 },
+    ];
+    expect(view(events).current).toEqual({
+      key: 'tool:edit',
+      label: 'Editing',
+    });
+    expect(
+      view([
+        ...events,
+        event(5, {
+          kind: 'tool.failed',
+          toolCallId: 'edit',
+          name: 'edit',
+          code: 'unavailable',
+        }),
+      ]).current?.label,
+    ).toBe('Thinking…');
   });
 
   it('retains a child read phase until the child ends, then clears it', () => {

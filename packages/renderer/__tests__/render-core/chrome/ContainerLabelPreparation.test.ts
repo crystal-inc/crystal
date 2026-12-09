@@ -669,7 +669,9 @@ describe('labels over instances', () => {
     };
     f.live.components = {
       ...createTestComponentIndex(f.graph, 'page'),
-      subscribeComponentIndex: (listener: (change: ComponentIndexChange) => void) => {
+      subscribeComponentIndex: (
+        listener: (change: ComponentIndexChange) => void,
+      ) => {
         listeners.add(listener);
         return () => listeners.delete(listener);
       },

@@ -67,7 +67,9 @@ impl FilePreviewState {
         registry.principal.as_ref().map(|_| registry.epoch)
     }
     pub fn grant(&self, epoch: u64, path: PathBuf, media_type: String) -> Option<String> {
-        if media_type == "inode/directory" { return None; }
+        if media_type == "inode/directory" {
+            return None;
+        }
         let mut registry = self.registry.lock().ok()?;
         if registry.epoch != epoch || registry.principal.is_none() {
             return None;
@@ -412,7 +414,13 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let state = FilePreviewState::default();
         state.bind(Some("alice"));
-        assert!(state.grant(state.epoch().unwrap(), directory.path().canonicalize().unwrap(), "inode/directory".into()).is_none());
+        assert!(state
+            .grant(
+                state.epoch().unwrap(),
+                directory.path().canonicalize().unwrap(),
+                "inode/directory".into()
+            )
+            .is_none());
     }
 
     #[test]

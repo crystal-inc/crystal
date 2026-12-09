@@ -140,8 +140,6 @@ describe('runVideoExport', () => {
     expect(encoder.finished).toBe(1);
   });
 
-
-
   it('returns the named MP4 with exact scale, dimensions, and encoder limits', async () => {
     const { channel, calls } = fakeChannel(2, 2, 24);
     const encoder = fakeEncoder();
@@ -276,16 +274,19 @@ describe('runVideoExport', () => {
     };
     const encoder = fakeEncoder();
     const progress: Array<[number, number]> = [];
-    const result = await runVideoExport(input({
-      durationS: 0.5,
-      fps: 24,
-      onProgress: (done, total) => progress.push([done, total]),
-    }), {
-      background: BACKGROUND,
-      graph: sceneWith(2, 2),
-      channel,
-      createEncoder: encoder.createEncoder,
-    });
+    const result = await runVideoExport(
+      input({
+        durationS: 0.5,
+        fps: 24,
+        onProgress: (done, total) => progress.push([done, total]),
+      }),
+      {
+        background: BACKGROUND,
+        graph: sceneWith(2, 2),
+        channel,
+        createEncoder: encoder.createEncoder,
+      },
+    );
     expect(result.ok).toBe(true);
     expect(channel.exportNode).toHaveBeenCalledTimes(12);
     expect(encoder.frames).toHaveLength(12);
@@ -662,7 +663,11 @@ describe('runVideoExport', () => {
       createEncoder,
     });
     expect(result.ok).toBe(true);
-    expect(createEncoder).toHaveBeenCalledExactlyOnceWith({ width: 2160, height: 3840, fps: 24 });
+    expect(createEncoder).toHaveBeenCalledExactlyOnceWith({
+      width: 2160,
+      height: 3840,
+      fps: 24,
+    });
     expect(channel.exportNode).toHaveBeenCalledTimes(12);
     expect(addFrame).toHaveBeenCalledTimes(12);
     expect(finish).toHaveBeenCalledTimes(1);
@@ -694,7 +699,6 @@ describe('runVideoExport', () => {
       message: "Video export isn't supported here.",
     });
   });
-
 
   it('refuses every invalid duration, frame rate or scale before rendering or creating an encoder', async () => {
     const { channel, exportNode } = fakeChannel(2, 2, 24);

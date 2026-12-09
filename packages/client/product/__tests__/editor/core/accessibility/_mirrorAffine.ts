@@ -53,7 +53,14 @@ export const MIRROR_AFFINE_CASES: readonly MirrorAffineCase[] = [
   },
   {
     name: 'skew explicitly zero',
-    transform: { x: 200, y: 200, width: 100, height: 80, rotation: 15, skew: 0 },
+    transform: {
+      x: 200,
+      y: 200,
+      width: 100,
+      height: 80,
+      rotation: 15,
+      skew: 0,
+    },
   },
   {
     name: 'skew alone',
@@ -65,27 +72,71 @@ export const MIRROR_AFFINE_CASES: readonly MirrorAffineCase[] = [
   },
   {
     name: 'rotation and skew',
-    transform: { x: 150, y: 150, width: 100, height: 100, rotation: 45, skew: 30 },
+    transform: {
+      x: 150,
+      y: 150,
+      width: 100,
+      height: 100,
+      rotation: 45,
+      skew: 30,
+    },
   },
   {
     name: 'rotation past a half turn with negative skew',
-    transform: { x: 7, y: -9, width: 90, height: 110, rotation: 200, skew: -12.5 },
+    transform: {
+      x: 7,
+      y: -9,
+      width: 90,
+      height: 110,
+      rotation: 200,
+      skew: -12.5,
+    },
   },
   {
     name: 'flip without skew',
-    transform: { x: 5, y: 5, width: 50, height: 50, rotation: 45, flipHorizontal: true },
+    transform: {
+      x: 5,
+      y: 5,
+      width: 50,
+      height: 50,
+      rotation: 45,
+      flipHorizontal: true,
+    },
   },
   {
     name: 'flip with skew',
-    transform: { x: 0, y: 0, width: 64, height: 48, rotation: 15, skew: 30, flipHorizontal: true },
+    transform: {
+      x: 0,
+      y: 0,
+      width: 64,
+      height: 48,
+      rotation: 15,
+      skew: 30,
+      flipHorizontal: true,
+    },
   },
   {
     name: 'flip with negative skew past a half turn',
-    transform: { x: 80, y: 20, width: 120, height: 60, rotation: 200, skew: -60, flipHorizontal: true },
+    transform: {
+      x: 80,
+      y: 20,
+      width: 120,
+      height: 60,
+      rotation: 200,
+      skew: -60,
+      flipHorizontal: true,
+    },
   },
   {
     name: 'shear near the persistable bound',
-    transform: { x: 30, y: 30, width: 100, height: 100, rotation: 10, skew: 89 },
+    transform: {
+      x: 30,
+      y: 30,
+      width: 100,
+      height: 100,
+      rotation: 10,
+      skew: 89,
+    },
   },
 ];
 
@@ -174,9 +225,23 @@ function functionMatrix(name: string, args: readonly number[]): Affine2D {
       return { a: cos, b: sin, c: -sin, d: cos, tx: 0, ty: 0 };
     }
     case 'skewX':
-      return { a: 1, b: 0, c: Math.tan(args[0]! * DEG_TO_RAD), d: 1, tx: 0, ty: 0 };
+      return {
+        a: 1,
+        b: 0,
+        c: Math.tan(args[0]! * DEG_TO_RAD),
+        d: 1,
+        tx: 0,
+        ty: 0,
+      };
     case 'skewY':
-      return { a: 1, b: Math.tan(args[0]! * DEG_TO_RAD), c: 0, d: 1, tx: 0, ty: 0 };
+      return {
+        a: 1,
+        b: Math.tan(args[0]! * DEG_TO_RAD),
+        c: 0,
+        d: 1,
+        tx: 0,
+        ty: 0,
+      };
     case 'scale':
       return { a: args[0]!, b: 0, c: 0, d: args[1] ?? args[0]!, tx: 0, ty: 0 };
     case 'scaleX':
@@ -184,7 +249,14 @@ function functionMatrix(name: string, args: readonly number[]): Affine2D {
     case 'scaleY':
       return { a: 1, b: 0, c: 0, d: args[0]!, tx: 0, ty: 0 };
     case 'matrix':
-      return { a: args[0]!, b: args[1]!, c: args[2]!, d: args[3]!, tx: args[4]!, ty: args[5]! };
+      return {
+        a: args[0]!,
+        b: args[1]!,
+        c: args[2]!,
+        d: args[3]!,
+        tx: args[4]!,
+        ty: args[5]!,
+      };
     default:
       throw new Error(`Unsupported CSS transform function: ${name}`);
   }
@@ -202,13 +274,17 @@ function functionMatrix(name: string, args: readonly number[]): Affine2D {
  */
 export function evaluateCssTransform(value: string): Affine2D {
   const functions = [...value.matchAll(/([a-zA-Z]+)\(([^)]*)\)/g)];
-  expect(functions.length, `CSS transform declares at least one function: ${value}`).toBeGreaterThan(0);
+  expect(
+    functions.length,
+    `CSS transform declares at least one function: ${value}`,
+  ).toBeGreaterThan(0);
 
   let matrix: Affine2D = { a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 };
   for (const [, name, rawArgs] of functions) {
     const args = rawArgs!.split(',').map((arg) => {
       const parsed = Number.parseFloat(arg);
-      if (!Number.isFinite(parsed)) throw new Error(`Unparseable CSS argument: ${JSON.stringify(arg)}`);
+      if (!Number.isFinite(parsed))
+        throw new Error(`Unparseable CSS argument: ${JSON.stringify(arg)}`);
       return parsed;
     });
     matrix = concat(matrix, functionMatrix(name!, args));

@@ -17,7 +17,11 @@ import { carrySubtrees } from '../../src/selection/carrySubtrees';
 import { resolveScopes } from '../../src/selection/resolveScopes';
 import { createNode } from '../../src/nodes/factory';
 import { createStandaloneSceneGraph } from '../../src/testing';
-import { getNodeWorldCorners, IDENTITY_AFFINE, type Affine2D } from '../../src/geometry';
+import {
+  getNodeWorldCorners,
+  IDENTITY_AFFINE,
+  type Affine2D,
+} from '../../src/geometry';
 import type { Scope, ScopePlacement } from '../../src/selection/types';
 import type { TransformComponent } from '../../src/nodes/types';
 
@@ -95,7 +99,17 @@ const CONTAINER: MemberSpec = {
 const SCOPE_C = scopeWith(
   'fc',
   [CONTAINER],
-  [{ id: 'cc', x: 12, y: 9, width: 20, height: 10, rotation: 0, containerId: 'c' }],
+  [
+    {
+      id: 'cc',
+      x: 12,
+      y: 9,
+      width: 20,
+      height: 10,
+      rotation: 0,
+      containerId: 'c',
+    },
+  ],
 );
 
 const PLACEMENTS: readonly ScopePlacement[] = [
@@ -200,9 +214,10 @@ describe('applySelectionTransform', () => {
     );
     const placements = scopes.map((scope) => ({
       scope,
-      matrix: scope.parentId === null
-        ? { a: 2, b: 0, c: 0, d: 2, tx: -150, ty: -90 }
-        : { a: 3, b: 0, c: 0, d: 3, tx: -60, ty: -70 },
+      matrix:
+        scope.parentId === null
+          ? { a: 2, b: 0, c: 0, d: 2, tx: -150, ty: -90 }
+          : { a: 3, b: 0, c: 0, d: 3, tx: -60, ty: -70 },
     }));
 
     const emittedIds = placements.flatMap(({ scope, matrix }) => [
@@ -219,7 +234,11 @@ describe('applySelectionTransform', () => {
     ).toEqual({ ancestor: 1, child: 1, grandchild: 1 });
 
     const patches = applySelectionTransform(placements);
-    expect([...patches.keys()].sort()).toEqual(['ancestor', 'child', 'grandchild']);
+    expect([...patches.keys()].sort()).toEqual([
+      'ancestor',
+      'child',
+      'grandchild',
+    ]);
     for (const [id, patch] of patches) {
       graph.updateComponent(id, 'transform', patch);
     }

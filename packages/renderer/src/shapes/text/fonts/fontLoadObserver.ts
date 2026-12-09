@@ -136,7 +136,8 @@ export function attachFontLoadObserver(
       if (getRegistered(font.family, font.weight, font.italic)) {
         attempted.delete(key);
         pendingCodepoints.delete(key);
-        if (pending) for (const codepoint of font.codepoints) pending.add(codepoint);
+        if (pending)
+          for (const codepoint of font.codepoints) pending.add(codepoint);
         ensureSubsets(font, pending);
         continue;
       }

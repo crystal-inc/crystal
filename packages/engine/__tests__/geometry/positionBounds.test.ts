@@ -21,23 +21,22 @@ describe('position bounds', () => {
       start: { x: 80.5, y: 70.25 },
       end: { x: 20.75, y: 10.5 },
     },
-  ])('uses transformed endpoints for a $type in parent space', ({
-    type,
-    start,
-    end,
-  }) => {
-    const geometry = canonicalLinearSegment(start, end);
-    const node = createNode(type, {
-      transform: geometry.transform,
-      points: { points: geometry.points },
-    });
+  ])(
+    'uses transformed endpoints for a $type in parent space',
+    ({ type, start, end }) => {
+      const geometry = canonicalLinearSegment(start, end);
+      const node = createNode(type, {
+        transform: geometry.transform,
+        points: { points: geometry.points },
+      });
 
-    const bounds = getNodePositionBoundsInParent(node);
-    expect(bounds.x).toBeCloseTo(Math.min(start.x, end.x), 12);
-    expect(bounds.y).toBeCloseTo(Math.min(start.y, end.y), 12);
-    expect(bounds.width).toBeCloseTo(Math.abs(end.x - start.x), 12);
-    expect(bounds.height).toBeCloseTo(Math.abs(end.y - start.y), 12);
-  });
+      const bounds = getNodePositionBoundsInParent(node);
+      expect(bounds.x).toBeCloseTo(Math.min(start.x, end.x), 12);
+      expect(bounds.y).toBeCloseTo(Math.min(start.y, end.y), 12);
+      expect(bounds.width).toBeCloseTo(Math.abs(end.x - start.x), 12);
+      expect(bounds.height).toBeCloseTo(Math.abs(end.y - start.y), 12);
+    },
+  );
 
   it('reads endpoint geometry, not the nominal box, through a rotated parent', () => {
     const graph = createStandaloneSceneGraph();

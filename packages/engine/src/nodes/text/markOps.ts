@@ -60,7 +60,10 @@ export function findParagraphRangeAt(
   return null;
 }
 
-export function findActiveMark(state: EditorState, type: MarkType): Mark | null {
+export function findActiveMark(
+  state: EditorState,
+  type: MarkType,
+): Mark | null {
   const { empty, from, to, $from } = state.selection;
   if (empty) {
     const current = state.storedMarks ?? $from.marks();
@@ -194,13 +197,19 @@ export function applyListKindToYFragment(
       Math.max(0, Math.min(range.to, initialDoc.content.size)),
     ),
   );
-  let state = EditorState.create({ schema: textSchema, doc: initialDoc, selection: selectionAnchor });
+  let state = EditorState.create({
+    schema: textSchema,
+    doc: initialDoc,
+    selection: selectionAnchor,
+  });
 
   /** Run a PM command on the current state, swap state with the result if
    *  the command produced a transaction. */
   const run = (cmd: ReturnType<typeof wrapInList>): boolean => {
     let nextTr: ReturnType<typeof state.tr.setNodeMarkup> | null = null;
-    cmd(state, (tr) => { nextTr = tr; });
+    cmd(state, (tr) => {
+      nextTr = tr;
+    });
     if (!nextTr) return false;
     state = state.apply(nextTr);
     return true;
@@ -211,7 +220,9 @@ export function applyListKindToYFragment(
   // so loop until it can't lift any further (each pass removes one
   // level of list nesting).
   const lift = liftListItem(textSchema.nodes.list_item!);
-  while (run(lift)) { /* keep peeling */ }
+  while (run(lift)) {
+    /* keep peeling */
+  }
 
   if (kind === 'bullet') {
     run(wrapInList(textSchema.nodes.bullet_list!));

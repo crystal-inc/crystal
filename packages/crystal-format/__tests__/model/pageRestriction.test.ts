@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { documentEquals, pagesRendering, parse, print, restrictToPages } from '../../src';
+import {
+  documentEquals,
+  pagesRendering,
+  parse,
+  print,
+  restrictToPages,
+} from '../../src';
 
 const source = `<Crystal version="1" baseFontSize={16}>
 <Page id="a" name="A">
@@ -23,7 +29,9 @@ describe('page restriction', () => {
     const pages = pagesRendering(doc, ['a']);
     expect(pages).toEqual(['a', 'c']);
     expect(pagesRendering(doc, ['b'])).toEqual(['b']);
-    const printed = parse(print(doc, { pageIds: pages }), { mode: 'lenient' }).doc;
+    const printed = parse(print(doc, { pageIds: pages }), {
+      mode: 'lenient',
+    }).doc;
     expect(documentEquals(printed, restrictToPages(doc, pages))).toBe(true);
     expect(documentEquals(printed, doc)).toBe(false);
   });

@@ -35,11 +35,14 @@ describe('token source references', () => {
   it.each([
     ['$a + 1', 'a'],
     ['rgba({color}, 0.5)', 'color'],
-  ])('distinguishes a one-reference expression from a pure reference in %j', (source, path) => {
-    expect(findReferences(source)).toEqual([path]);
-    expect(containsReference(source)).toBe(true);
-    expect(asPureReference(source)).toBeNull();
-  });
+  ])(
+    'distinguishes a one-reference expression from a pure reference in %j',
+    (source, path) => {
+      expect(findReferences(source)).toEqual([path]);
+      expect(containsReference(source)).toBe(true);
+      expect(asPureReference(source)).toBeNull();
+    },
+  );
 
   it.each(['', '  ', 'plain text', 'rgba(255, 0, 0, 0.5)'])(
     'leaves reference-free source %j literal',
@@ -56,16 +59,21 @@ describe('token source references', () => {
     expect(replaceReference(source, 'palette.blue', 'brand.blue_2')).toBe(
       'mix({brand.blue_2}, $brand.blue_2, 0.5) + {brand.blue_2} + $palette.blue-color + {theme.palette.blue}',
     );
-    expect(replaceReference(source, 'missing.path', 'brand.blue_2')).toBe(source);
+    expect(replaceReference(source, 'missing.path', 'brand.blue_2')).toBe(
+      source,
+    );
     expect(replaceReference('$a_b-c', 'a_b-c', 'x_y-z')).toBe('$x_y-z');
   });
 
   it('substitutes both wrappers with their own result and passes bare paths in order', () => {
     const paths: string[] = [];
-    const result = substituteReferences('rgba({ palette.blue }, 0.5) + $a-b.c_d + {palette.blue}', (path) => {
-      paths.push(path);
-      return path.toUpperCase();
-    });
+    const result = substituteReferences(
+      'rgba({ palette.blue }, 0.5) + $a-b.c_d + {palette.blue}',
+      (path) => {
+        paths.push(path);
+        return path.toUpperCase();
+      },
+    );
     expect(result).toBe('rgba(PALETTE.BLUE, 0.5) + A-B.C_D + PALETTE.BLUE');
     expect(paths).toEqual(['palette.blue', 'a-b.c_d', 'palette.blue']);
   });

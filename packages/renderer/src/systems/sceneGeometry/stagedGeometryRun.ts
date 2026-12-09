@@ -245,7 +245,11 @@ export class StagedGeometryRun {
   /** Members that hold text: a measurement may have no answer yet. */
   private readonly holdsText: boolean;
 
-  constructor(host: StagedRunHost, order: readonly string[], roots: readonly string[]) {
+  constructor(
+    host: StagedRunHost,
+    order: readonly string[],
+    roots: readonly string[],
+  ) {
     this.host = host;
     this.order = order;
     this.roots = roots;

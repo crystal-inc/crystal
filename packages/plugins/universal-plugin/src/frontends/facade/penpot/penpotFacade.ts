@@ -1,13 +1,32 @@
-import { type FacadeContext, type RichReadBackend, runWithFacade, runWithFacadeRich } from '../runWithFacade';
+import {
+  type FacadeContext,
+  type RichReadBackend,
+  runWithFacade,
+  runWithFacadeRich,
+} from '../runWithFacade';
 import { makeStrictProxy } from '../unimplemented';
 import { type PenpotShape, penpotShapeProxy } from './node';
-import { type NodeId, type NodeKind, type ReadableNodeKind, nodeId } from '../../../ir/operation';
+import {
+  type NodeId,
+  type NodeKind,
+  type ReadableNodeKind,
+  nodeId,
+} from '../../../ir/operation';
 import type { RichNodeSnapshot } from '../../../ir/read';
 import type { StagedAll } from '../../universal/recorder';
 import { Unimplemented } from '../../../errors';
-import type { EventsHub, NeutralEventCallback, NeutralEventKind } from '../../runtime/events';
+import type {
+  EventsHub,
+  NeutralEventCallback,
+  NeutralEventKind,
+} from '../../runtime/events';
 import type { SessionActionRunner } from '../../session/action';
-import type { NotifyHandle, PluginFontName, PluginRuntime, PluginViewport } from '../../session/types';
+import type {
+  NotifyHandle,
+  PluginFontName,
+  PluginRuntime,
+  PluginViewport,
+} from '../../session/types';
 
 /** The penpot event types `penpot.on` accepts (the full host set — unmapped ones throw at call time). */
 export type PenpotEventType =
@@ -84,7 +103,8 @@ export interface PenpotLike {
  */
 function penpotEventBinding(
   hub: EventsHub,
-  invoke: (type: PenpotEventType, fire: () => void) => void = (_type, fire) => fire(),
+  invoke: (type: PenpotEventType, fire: () => void) => void = (_type, fire) =>
+    fire(),
 ): Pick<PenpotLike, 'on' | 'off'> {
   const unsubs = new Map<symbol, () => void>();
 
@@ -144,22 +164,35 @@ export function penpotFacade(ctx: FacadeContext): PenpotLike {
     return s ? makeRichShape(s) : null;
   };
   const makeRichShape = (snap: RichNodeSnapshot): PenpotShape =>
-    penpotShapeProxy(ctx.tx.node(snap.id), snap.kind, { rich: snap, resolve: resolveById }, ctx.export);
+    penpotShapeProxy(
+      ctx.tx.node(snap.id),
+      snap.kind,
+      { rich: snap, resolve: resolveById },
+      ctx.export,
+    );
 
-  const matchesCriteria = (snap: RichNodeSnapshot, c: FindShapesCriteria): boolean => {
+  const matchesCriteria = (
+    snap: RichNodeSnapshot,
+    c: FindShapesCriteria,
+  ): boolean => {
     if (c.name !== undefined && snap.name !== c.name) return false;
-    if (c.nameLike !== undefined && !snap.name.includes(c.nameLike)) return false;
-    if (c.type !== undefined && PENPOT_FIND_TYPE[c.type] !== snap.kind) return false;
+    if (c.nameLike !== undefined && !snap.name.includes(c.nameLike))
+      return false;
+    if (c.type !== undefined && PENPOT_FIND_TYPE[c.type] !== snap.kind)
+      return false;
     return true;
   };
 
   const currentPage = makeStrictProxy(
     {
-      getShapeById: (id: string): PenpotShape | null => (rich ? resolveById(nodeId(id)) : null),
+      getShapeById: (id: string): PenpotShape | null =>
+        rich ? resolveById(nodeId(id)) : null,
       findShapes: (criteria?: FindShapesCriteria): PenpotShape[] => {
         if (!rich) return [];
         const all = rich.findAll();
-        return (criteria ? all.filter((s) => matchesCriteria(s, criteria)) : all).map(makeRichShape);
+        return (
+          criteria ? all.filter((s) => matchesCriteria(s, criteria)) : all
+        ).map(makeRichShape);
       },
     },
     'penpot',
@@ -171,16 +204,26 @@ export function penpotFacade(ctx: FacadeContext): PenpotLike {
     createRectangle: () => mk(ctx.tx.createRectangle(), 'rect'),
     createEllipse: () => mk(ctx.tx.createEllipse() as StagedAll, 'ellipse'),
     createBoard: () => mk(ctx.tx.createFrame(), 'frame'),
-    createText: (characters: string) => mk(ctx.tx.createText({ characters }) as StagedAll, 'text'),
+    createText: (characters: string) =>
+      mk(ctx.tx.createText({ characters }) as StagedAll, 'text'),
     group: (shapes: readonly PenpotShape[]) =>
-      mk(ctx.tx.group(shapes.map((shape) => ({ ref: nodeId(shape.id) }))), 'group'),
+      mk(
+        ctx.tx.group(shapes.map((shape) => ({ ref: nodeId(shape.id) }))),
+        'group',
+      ),
     ungroup: (group: PenpotShape) => {
-      const children = rich?.getNode(nodeId(group.id))?.childrenIds.map(resolveById).filter((child): child is PenpotShape => child !== null) ?? [];
+      const children =
+        rich
+          ?.getNode(nodeId(group.id))
+          ?.childrenIds.map(resolveById)
+          .filter((child): child is PenpotShape => child !== null) ?? [];
       ctx.tx.ungroup({ ref: nodeId(group.id) });
       return children;
     },
     get selection(): readonly PenpotShape[] {
-      return rich ? rich.selection.map(makeRichShape) : ctx.selectionIds.map((id: NodeId) => mk(ctx.tx.node(id)));
+      return rich
+        ? rich.selection.map(makeRichShape)
+        : ctx.selectionIds.map((id: NodeId) => mk(ctx.tx.node(id)));
     },
   };
 
@@ -193,7 +236,10 @@ export function penpotFacade(ctx: FacadeContext): PenpotLike {
       },
       enumerable: true,
     });
-    Object.defineProperty(impl, 'currentPage', { get: () => currentPage, enumerable: true });
+    Object.defineProperty(impl, 'currentPage', {
+      get: () => currentPage,
+      enumerable: true,
+    });
   }
 
   // `on` / `off` are attached only on a session run (`ctx.events` present).
@@ -235,7 +281,11 @@ export function runPenpotPluginRich<R>(
  * `penpot.ui.close` falls through the strict proxy and throws `Unimplemented`.
  */
 export interface PenpotSessionUI {
-  open(name: string, url: string, opts?: { width?: number; height?: number }): void;
+  open(
+    name: string,
+    url: string,
+    opts?: { width?: number; height?: number },
+  ): void;
   resize(width: number, height: number): void;
   sendMessage(message: unknown): void;
   onMessage(callback: (message: unknown) => void): void;
@@ -305,7 +355,11 @@ export interface PenpotSessionLike {
   readonly ui: PenpotSessionUI;
   readonly viewport: PluginViewport;
   notify(message: string, opts?: PenpotNotifyOptions): NotifyHandle;
-  uploadMediaData(name: string, data: Uint8Array, mimeType: string): Promise<PenpotUploadedMedia>;
+  uploadMediaData(
+    name: string,
+    data: Uint8Array,
+    mimeType: string,
+  ): Promise<PenpotUploadedMedia>;
   readonly fonts: PenpotSessionFonts;
   closePlugin(): void;
 }
@@ -343,7 +397,8 @@ export function penpotSessionFacade(
   // members (`penpot.ui.close` throws — penpot closes via `closePlugin`).
   const ui = makeStrictProxy<PenpotSessionUI>(
     {
-      open: (name, url, opts) => runtime.ui.show(url, { kind: 'url', title: name, ...opts }),
+      open: (name, url, opts) =>
+        runtime.ui.show(url, { kind: 'url', title: name, ...opts }),
       resize: (width, height) => runtime.ui.resize(width, height),
       sendMessage: (message) => runtime.ui.postMessage(message),
       // Each inbound UI message runs as its OWN labeled action, so a scene write in
@@ -386,11 +441,21 @@ export function penpotSessionFacade(
       return runtime.viewport;
     },
     // DEGRADE: buttonless toast — the non-button opts subset only reaches the port.
-    notify: (message: string, opts?: PenpotNotifyOptions): NotifyHandle => runtime.notify.show(message, opts),
+    notify: (message: string, opts?: PenpotNotifyOptions): NotifyHandle =>
+      runtime.notify.show(message, opts),
     // DEGRADE: crystal image registry; width/height/keepAspectRatio dropped, hash → id.
-    uploadMediaData: async (name: string, data: Uint8Array, mimeType: string): Promise<PenpotUploadedMedia> => {
+    uploadMediaData: async (
+      name: string,
+      data: Uint8Array,
+      mimeType: string,
+    ): Promise<PenpotUploadedMedia> => {
       const handle = await runtime.image.create(data);
-      return { id: handle.hash, name, mtype: mimeType, data: () => handle.getBytesAsync() };
+      return {
+        id: handle.hash,
+        name,
+        mtype: mimeType,
+        data: () => handle.getBytesAsync(),
+      };
     },
     fonts,
     closePlugin: () => runtime.closeSession(),

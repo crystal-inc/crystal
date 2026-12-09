@@ -1,6 +1,9 @@
 import type { Page } from 'playwright';
 import { afterAll, describe, expect, it } from 'vitest';
-import type { WebImportLayerNode, WebImportLayerTree } from '@repo/api-contracts';
+import type {
+  WebImportLayerNode,
+  WebImportLayerTree,
+} from '@repo/api-contracts';
 import {
   capturePage,
   isolateVisualRegion,
@@ -43,12 +46,22 @@ afterAll(async () => {
 /** The server's region grab: isolate, screenshot the document rect, restore. */
 function screenshotHost(page: Page): CaptureHost {
   const host: CaptureHost = playwrightTestHost(page, undefined, {
-    async captureVisualRegion({ stateKey, index, documentRect, backgroundOnly }) {
+    async captureVisualRegion({
+      stateKey,
+      index,
+      documentRect,
+      backgroundOnly,
+    }) {
       const framed = visualRegionClip(documentRect);
       if (!framed) return null;
       const savedKey = `${stateKey}_styles`;
       try {
-        await host.evaluate(isolateVisualRegion, { stateKey, savedKey, index, backgroundOnly });
+        await host.evaluate(isolateVisualRegion, {
+          stateKey,
+          savedKey,
+          index,
+          backgroundOnly,
+        });
         const png = await page.screenshot({
           type: 'png',
           clip: framed.clip,
@@ -97,7 +110,9 @@ function pixelsAt(page: Page, dataUrl: string, points: [number, number][]) {
       canvas.height = image.naturalHeight;
       const context = canvas.getContext('2d')!;
       context.drawImage(image, 0, 0);
-      return points.map(([x, y]) => Array.from(context.getImageData(x, y, 1, 1).data));
+      return points.map(([x, y]) =>
+        Array.from(context.getImageData(x, y, 1, 1).data),
+      );
     },
     { dataUrl, points },
   );
@@ -108,10 +123,15 @@ describe.each([
   ['webkit', newWebKitPage],
 ] as const)('a paused transform animation (%s)', (_engine, openPage) => {
   it('measures and grabs the raster at the same pose', async () => {
-    const page = await openPage({ width: VIEWPORT.width, height: VIEWPORT.height });
+    const page = await openPage({
+      width: VIEWPORT.width,
+      height: VIEWPORT.height,
+    });
     try {
       await page.setContent(DRIFT_PAGE);
-      const { layerTree } = await capturePage(screenshotHost(page), { viewport: VIEWPORT });
+      const { layerTree } = await capturePage(screenshotHost(page), {
+        viewport: VIEWPORT,
+      });
       const raster = findPlaced(layerTree, (node) => node.kind === 'image');
       expect(raster).toBeDefined();
       const { node, x, y } = raster!;
@@ -171,7 +191,8 @@ function findText(tree: WebImportLayerTree, characters: string) {
     tree,
     (node) =>
       (node.kind === 'text' && node.text.characters.includes(characters)) ||
-      (node.kind === 'frame' && !!node.textFlow?.characters.includes(characters)),
+      (node.kind === 'frame' &&
+        !!node.textFlow?.characters.includes(characters)),
   );
 }
 
@@ -180,12 +201,20 @@ describe.each([
   ['webkit', newWebKitPage],
 ] as const)('a finished entrance animation (%s)', (_engine, openPage) => {
   it('keeps the element at its final opacity with its transform settled', async () => {
-    const page = await openPage({ width: VIEWPORT.width, height: VIEWPORT.height });
+    const page = await openPage({
+      width: VIEWPORT.width,
+      height: VIEWPORT.height,
+    });
     try {
       await page.setContent(ENTRANCE_PAGE);
-      const { layerTree } = await capturePage(screenshotHost(page), { viewport: VIEWPORT });
+      const { layerTree } = await capturePage(screenshotHost(page), {
+        viewport: VIEWPORT,
+      });
       const heading = findText(layerTree, 'Explore');
-      expect(heading, 'the heading is captured, not skipped as invisible').toBeDefined();
+      expect(
+        heading,
+        'the heading is captured, not skipped as invisible',
+      ).toBeDefined();
       expect(heading!.y).toBeCloseTo(100, 0);
       const after = await page.evaluate(() => {
         const el = document.getElementById('heading')!;
@@ -233,7 +262,10 @@ describe.each([
   ['webkit', newWebKitPage],
 ] as const)('retiring a transform animation (%s)', (_engine, openPage) => {
   it('keeps a vendor-prefixed property it drove and the rank of an inline !important', async () => {
-    const page = await openPage({ width: VIEWPORT.width, height: VIEWPORT.height });
+    const page = await openPage({
+      width: VIEWPORT.width,
+      height: VIEWPORT.height,
+    });
     try {
       await page.setContent(PREFIXED_PAGE);
       await capturePage(screenshotHost(page), { viewport: VIEWPORT });
@@ -241,7 +273,9 @@ describe.each([
         const label = document.getElementById('label')!;
         const pinned = document.getElementById('pinned')!;
         return {
-          fill: getComputedStyle(label).getPropertyValue('-webkit-text-fill-color'),
+          fill: getComputedStyle(label).getPropertyValue(
+            '-webkit-text-fill-color',
+          ),
           animations: document.getAnimations().length,
           transform: getComputedStyle(pinned).transform,
           priority: pinned.style.getPropertyPriority('transform'),

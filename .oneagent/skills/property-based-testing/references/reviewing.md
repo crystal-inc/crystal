@@ -4,16 +4,16 @@ Evaluate quality of existing property-based tests (fast-check + vitest) and sugg
 
 ## Quick Reference
 
-| Issue | Severity | Detection | Fix |
-|-------|----------|-----------|-----|
-| Tautological | CRITICAL | Assertion compares the same expression | Rewrite with actual property |
-| Vacuous | CRITICAL | Contradictory `.filter(...)` calls | Remove or redesign arbitrary |
-| Weak (no assertion) | HIGH | Test body has no `expect(...)` | Add meaningful assertion |
-| Reimplementation | HIGH | Assertion mirrors function logic | Use algebraic property instead |
-| Over-filtered | MEDIUM | Many `.filter(...)` calls on arbitraries | Constrain in-arbitrary (`{ min, max }`) |
-| Missing edge cases | MEDIUM | No explicit `it('edge: ...', ...)` | Add explicit example tests |
-| Poor `numRuns` | LOW | Default 100 for heavy stateful tests | Lower for `fc.commands`, raise for CI |
-| No seed in regressions | LOW | Past failure not captured as repro | Copy `{ seed, path }` into a named `it(...)` |
+| Issue                  | Severity | Detection                                | Fix                                          |
+| ---------------------- | -------- | ---------------------------------------- | -------------------------------------------- |
+| Tautological           | CRITICAL | Assertion compares the same expression   | Rewrite with actual property                 |
+| Vacuous                | CRITICAL | Contradictory `.filter(...)` calls       | Remove or redesign arbitrary                 |
+| Weak (no assertion)    | HIGH     | Test body has no `expect(...)`           | Add meaningful assertion                     |
+| Reimplementation       | HIGH     | Assertion mirrors function logic         | Use algebraic property instead               |
+| Over-filtered          | MEDIUM   | Many `.filter(...)` calls on arbitraries | Constrain in-arbitrary (`{ min, max }`)      |
+| Missing edge cases     | MEDIUM   | No explicit `it('edge: ...', ...)`       | Add explicit example tests                   |
+| Poor `numRuns`         | LOW      | Default 100 for heavy stateful tests     | Lower for `fc.commands`, raise for CI        |
+| No seed in regressions | LOW      | Past failure not captured as repro       | Copy `{ seed, path }` into a named `it(...)` |
 
 ## Quality Issues
 
@@ -99,10 +99,13 @@ Instead test algebraic properties:
 
 ```ts
 // GOOD
-fc.assert(fc.property(fc.integer(), (a) => expect(add(a, 0)).toBe(a)));            // identity
-fc.assert(fc.property(fc.integer(), fc.integer(), (a, b) => {                       // commutativity
-  expect(add(a, b)).toBe(add(b, a));
-}));
+fc.assert(fc.property(fc.integer(), (a) => expect(add(a, 0)).toBe(a))); // identity
+fc.assert(
+  fc.property(fc.integer(), fc.integer(), (a, b) => {
+    // commutativity
+    expect(add(a, b)).toBe(add(b, a));
+  }),
+);
 ```
 
 ### Issue: Over-Filtered Arbitraries (MEDIUM)
@@ -133,13 +136,16 @@ it('edge: deep nested frame chain', () => { /* ... */ });
 
 ```ts
 // TOO MANY for a stateful test — takes minutes
-fc.assert(fc.property(fc.commands([arbCmd], { maxCommands: 50 }), run), { numRuns: 200 });
+fc.assert(fc.property(fc.commands([arbCmd], { maxCommands: 50 }), run), {
+  numRuns: 200,
+});
 
 // TOO FEW — misses bugs
 fc.assert(fc.property(fc.integer(), pred), { numRuns: 5 });
 ```
 
 Guideline:
+
 - Default (100) — simple properties
 - 50 — `fc.commands` stateful tests (each run executes up to `maxCommands` ops)
 - 200–500 — CI / critical invariants
@@ -180,12 +186,12 @@ Compare against the property catalog in [SKILL.md](../SKILL.md) — are stronger
 
 ## Test Health Score
 
-| Category | Score | What to Check |
-|----------|-------|---------------|
-| Property Strength | X/5 | Roundtrip > Idempotence > Invariant > Type > No crash |
-| Input Coverage | X/5 | Edge cases via explicit `it(...)`, arbitrary breadth |
-| Assertions | X/5 | Meaningful, not tautological, uses the result |
-| Runs / shrinking | X/5 | `numRuns` fits the test's cost; counterexamples shrink |
+| Category          | Score | What to Check                                          |
+| ----------------- | ----- | ------------------------------------------------------ |
+| Property Strength | X/5   | Roundtrip > Idempotence > Invariant > Type > No crash  |
+| Input Coverage    | X/5   | Edge cases via explicit `it(...)`, arbitrary breadth   |
+| Assertions        | X/5   | Meaningful, not tautological, uses the result          |
+| Runs / shrinking  | X/5   | `numRuns` fits the test's cost; counterexamples shrink |
 
 ## Mutation Verification
 
@@ -213,6 +219,7 @@ If a mutation doesn't fail any test, the property suite has a blind spot.
 ## Quality Checklist
 
 For each test, verify:
+
 - [ ] Not tautological (assertion doesn't compare same expression)
 - [ ] Strong assertion (not just "no crash" or type checks TS already enforces)
 - [ ] Not vacuous (arbitrary not over-filtered; `numRuns` actually runs)

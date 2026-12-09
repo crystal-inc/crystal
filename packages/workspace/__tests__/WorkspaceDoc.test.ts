@@ -336,8 +336,10 @@ describe('WorkspaceDoc', () => {
     await doc.destroy();
   });
 
-  it('leaves a received first node\'s intro removal to its writer', async () => {
-    const writer = await WorkspaceTesting.open({ workspaceId: 'empty-intro-writer' });
+  it("leaves a received first node's intro removal to its writer", async () => {
+    const writer = await WorkspaceTesting.open({
+      workspaceId: 'empty-intro-writer',
+    });
     const reader = await WorkspaceTesting.openFromUpdate(
       { workspaceId: 'empty-intro-reader' },
       Y.encodeStateAsUpdate(writer.ydoc),

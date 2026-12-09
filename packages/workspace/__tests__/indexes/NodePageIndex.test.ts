@@ -12,8 +12,13 @@ afterEach(async () => {
 async function open(backend: 'yjs' | 'compact' = 'yjs'): Promise<WorkspaceDoc> {
   const doc =
     backend === 'compact'
-      ? await WorkspaceTesting.openCompact({ workspaceId: `node-pages-${docs.length}` })
-      : await WorkspaceTesting.open({ workspaceId: `node-pages-${docs.length}`, backend });
+      ? await WorkspaceTesting.openCompact({
+          workspaceId: `node-pages-${docs.length}`,
+        })
+      : await WorkspaceTesting.open({
+          workspaceId: `node-pages-${docs.length}`,
+          backend,
+        });
   docs.push(doc);
   return doc;
 }
@@ -24,8 +29,15 @@ function rect(id: string) {
   return node;
 }
 
-async function add(doc: WorkspaceDoc, pageId: string, id: string, parentId?: string) {
-  await doc.atomic('add', () => doc.getPage(pageId)!.sceneGraph.addNode(rect(id), parentId));
+async function add(
+  doc: WorkspaceDoc,
+  pageId: string,
+  id: string,
+  parentId?: string,
+) {
+  await doc.atomic('add', () =>
+    doc.getPage(pageId)!.sceneGraph.addNode(rect(id), parentId),
+  );
 }
 
 describe('NodePageIndex', () => {
@@ -33,17 +45,23 @@ describe('NodePageIndex', () => {
     const doc = await open();
     const pageIds = [doc.getPages()[0]!.id];
     for (let i = 1; i < 100; i++) pageIds.push(doc.addPage(`P${i}`));
-    for (const [i, pageId] of pageIds.entries()) await add(doc, pageId, `n${i}`);
+    for (const [i, pageId] of pageIds.entries())
+      await add(doc, pageId, `n${i}`);
     const scans = doc
       .getPages()
       .map((page) => vi.spyOn(page.sceneGraph, 'getAllNodes'));
     const lookup = doc.createNodePageLookup();
-    for (const [i, pageId] of pageIds.entries()) expect(lookup(`n${i}`)).toEqual([pageId]);
+    for (const [i, pageId] of pageIds.entries())
+      expect(lookup(`n${i}`)).toEqual([pageId]);
     expect(lookup('absent')).toEqual([]);
-    expect(scans.reduce((sum, scan) => sum + scan.mock.calls.length, 0)).toBe(100);
+    expect(scans.reduce((sum, scan) => sum + scan.mock.calls.length, 0)).toBe(
+      100,
+    );
     await add(doc, pageIds[3]!, 'late');
     expect(doc.createNodePageLookup()('late')).toEqual([pageIds[3]]);
-    expect(scans.reduce((sum, scan) => sum + scan.mock.calls.length, 0)).toBe(100);
+    expect(scans.reduce((sum, scan) => sum + scan.mock.calls.length, 0)).toBe(
+      100,
+    );
   });
 
   it('follows removal, cross-page moves, undo and redo', async () => {
@@ -55,7 +73,14 @@ describe('NodePageIndex', () => {
     const lookup = doc.createNodePageLookup();
     expect(lookup('child')).toEqual([a]);
     await doc.atomic('move', () =>
-      doc.getPage(b)!.sceneGraph.transferSubtreeFrom(doc.getPage(a)!.sceneGraph, 'parent', null, 0),
+      doc
+        .getPage(b)!
+        .sceneGraph.transferSubtreeFrom(
+          doc.getPage(a)!.sceneGraph,
+          'parent',
+          null,
+          0,
+        ),
     );
     expect(lookup('parent')).toEqual([b]);
     expect(lookup('child')).toEqual([b]);
@@ -63,7 +88,9 @@ describe('NodePageIndex', () => {
     expect(lookup('child')).toEqual([a]);
     doc.undo.redo();
     expect(lookup('child')).toEqual([b]);
-    await doc.atomic('remove', () => doc.getPage(b)!.sceneGraph.removeNode('parent'));
+    await doc.atomic('remove', () =>
+      doc.getPage(b)!.sceneGraph.removeNode('parent'),
+    );
     expect(lookup('parent')).toEqual([]);
     expect(lookup('child')).toEqual([]);
   });
@@ -107,7 +134,9 @@ describe('NodePageIndex', () => {
     expect(lookup('dup')).toEqual([a, b]);
     doc.reorderPages([b, a]);
     expect(lookup('dup')).toEqual([b, a]);
-    await doc.atomic('remove', () => doc.getPage(b)!.sceneGraph.removeNode('dup'));
+    await doc.atomic('remove', () =>
+      doc.getPage(b)!.sceneGraph.removeNode('dup'),
+    );
     expect(lookup('dup')).toEqual([a]);
   });
 
@@ -151,14 +180,21 @@ describe('NodePageIndex', () => {
   it('follows received updates', async () => {
     const local = await open();
     const seed = Y.encodeStateAsUpdate(local.ydoc);
-    const remote = await WorkspaceTesting.openFromUpdate({ workspaceId: 'node-pages-remote' }, seed);
+    const remote = await WorkspaceTesting.openFromUpdate(
+      { workspaceId: 'node-pages-remote' },
+      seed,
+    );
     docs.push(remote);
     const lookup = local.createNodePageLookup();
     expect(lookup('r')).toEqual([]);
     const pageId = remote.getPages()[0]!.id;
     const vector = Y.encodeStateVector(remote.ydoc);
     await add(remote, pageId, 'r');
-    Y.applyUpdate(local.ydoc, Y.encodeStateAsUpdate(remote.ydoc, vector), Symbol('remote'));
+    Y.applyUpdate(
+      local.ydoc,
+      Y.encodeStateAsUpdate(remote.ydoc, vector),
+      Symbol('remote'),
+    );
     expect(lookup('r')).toEqual([pageId]);
   });
 
@@ -171,9 +207,20 @@ describe('NodePageIndex', () => {
       await add(doc, b, 'y', undefined);
       await add(doc, b, 'z', 'y');
       const lookup = doc.createNodePageLookup();
-      expect([lookup('x'), lookup('z'), lookup('absent')], backend).toEqual([[a], [b], []]);
+      expect([lookup('x'), lookup('z'), lookup('absent')], backend).toEqual([
+        [a],
+        [b],
+        [],
+      ]);
       await doc.atomic('move', () =>
-        doc.getPage(a)!.sceneGraph.transferSubtreeFrom(doc.getPage(b)!.sceneGraph, 'y', null, 0),
+        doc
+          .getPage(a)!
+          .sceneGraph.transferSubtreeFrom(
+            doc.getPage(b)!.sceneGraph,
+            'y',
+            null,
+            0,
+          ),
       );
       expect(lookup('z'), backend).toEqual([a]);
       await doc.atomic('remove subtree', () => {

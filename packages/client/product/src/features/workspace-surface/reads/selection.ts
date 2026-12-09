@@ -5,9 +5,7 @@ import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSel
 export function createSelectionReads() {
   return {
     async getSelection(): Promise<NodeId[]> {
-      return [
-        ...sceneSelectionNodeIds(useSelectionStore.getState().selection),
-      ];
+      return [...sceneSelectionNodeIds(useSelectionStore.getState().selection)];
     },
 
     async getHovered(): Promise<NodeId | null> {

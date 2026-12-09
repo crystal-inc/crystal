@@ -2,12 +2,19 @@ import type { INode } from 'svgson';
 import type { Fill } from '@repo/paint';
 import { createNode } from '../nodes/factory';
 import type { BaseNode, TextComponent } from '../nodes/types';
-import { buildTextDocFragment, type TextDocRun } from '../nodes/text/buildTextDocFragment';
+import {
+  buildTextDocFragment,
+  type TextDocRun,
+} from '../nodes/text/buildTextDocFragment';
 import {
   DEFAULT_TEXT_FONT_SIZE,
   canonicalizeTextFontSize,
 } from '../nodes/text/textCreationProperties';
-import { resolveStyle, toInheritedStyle, type ResolvedStyle } from './styleResolver';
+import {
+  resolveStyle,
+  toInheritedStyle,
+  type ResolvedStyle,
+} from './styleResolver';
 import { resolvePaintValue } from './convertPaint';
 import { convertPathD } from './convertPath';
 import type { SkipReportBuilder } from './skipReport';
@@ -32,7 +39,10 @@ export const SVG_TEXT_LINE_HEIGHT_RATIO = 1.2;
  */
 export const SVG_TEXT_AVG_ADVANCE_RATIO = 0.55;
 
-const ANCHOR_TO_ALIGN: Record<ResolvedStyle['textAnchor'], 'left' | 'center' | 'right'> = {
+const ANCHOR_TO_ALIGN: Record<
+  ResolvedStyle['textAnchor'],
+  'left' | 'center' | 'right'
+> = {
   start: 'left',
   middle: 'center',
   end: 'right',
@@ -88,8 +98,10 @@ export function convertTextElement(
 ): BaseNode | null {
   // Report unrepresentable text features up front (never silent). The text
   // itself still imports — only the named constraint is dropped.
-  if (node.attributes.textLength !== undefined) report.add('text-feature', 'textLength');
-  if (node.attributes.rotate !== undefined) report.add('text-feature', 'rotate');
+  if (node.attributes.textLength !== undefined)
+    report.add('text-feature', 'textLength');
+  if (node.attributes.rotate !== undefined)
+    report.add('text-feature', 'rotate');
 
   const { sx, sy } = transformScale(transformStr);
 
@@ -98,9 +110,15 @@ export function convertTextElement(
   if (runs.length === 0) return null;
 
   const align = ANCHOR_TO_ALIGN[textStyle.textAnchor];
-  const docRuns: TextDocRun[] = runs.map((r) => ({ text: r.text, marks: r.marks }));
+  const docRuns: TextDocRun[] = runs.map((r) => ({
+    text: r.text,
+    marks: r.marks,
+  }));
   const fragment = buildTextDocFragment([
-    { attrs: { textAlign: align, paragraphSpacing: 0, paragraphIndent: 0 }, runs: docRuns },
+    {
+      attrs: { textAlign: align, paragraphSpacing: 0, paragraphIndent: 0 },
+      runs: docRuns,
+    },
   ]);
 
   // Placement — compute the box in LOCAL (pre-transform) coords, then map the
@@ -109,8 +127,12 @@ export function convertTextElement(
   const anchorY = numAttr(node.attributes.y, 0);
   const fontSize = textStyle.fontSize;
   const totalChars = runs.reduce((acc, r) => acc + r.text.length, 0);
-  const estWidth = Math.max(totalChars * fontSize * SVG_TEXT_AVG_ADVANCE_RATIO, fontSize);
-  const localLeft = anchorX - estWidth * ANCHOR_TO_FRACTION[textStyle.textAnchor];
+  const estWidth = Math.max(
+    totalChars * fontSize * SVG_TEXT_AVG_ADVANCE_RATIO,
+    fontSize,
+  );
+  const localLeft =
+    anchorX - estWidth * ANCHOR_TO_FRACTION[textStyle.textAnchor];
   const localTop = anchorY - fontSize * SVG_TEXT_ASCENT_RATIO;
   const topLeft = applyTransformToPoint(localLeft, localTop, transformStr);
 
@@ -155,13 +177,19 @@ function collectRuns(
   for (const child of el.children ?? []) {
     if (child.type === 'text' || child.type === 'cdata') {
       const text = normalizeWhitespace(child.value);
-      if (text.length > 0) out.push({ text, marks: marksFor(style, defs, fontScale) });
+      if (text.length > 0)
+        out.push({ text, marks: marksFor(style, defs, fontScale) });
       continue;
     }
     if (child.name === 'tspan') {
-      if (child.attributes.textLength !== undefined) report.add('text-feature', 'textLength');
-      if (child.attributes.rotate !== undefined) report.add('text-feature', 'rotate');
-      const tspanStyle = resolveStyle(child.attributes, toInheritedStyle(style));
+      if (child.attributes.textLength !== undefined)
+        report.add('text-feature', 'textLength');
+      if (child.attributes.rotate !== undefined)
+        report.add('text-feature', 'rotate');
+      const tspanStyle = resolveStyle(
+        child.attributes,
+        toInheritedStyle(style),
+      );
       collectRuns(child, tspanStyle, defs, report, fontScale, out);
       continue;
     }
@@ -183,22 +211,28 @@ function marksFor(
   const fontSize =
     canonicalizeTextFontSize(style.fontSize * fontScale) ??
     DEFAULT_TEXT_FONT_SIZE;
-  const marks: Array<{ type: string; attrs: { value: unknown; tokenRef: null } }> = [
-    mark('fontSize', fontSize),
-    mark('fontFamily', style.fontFamily),
-  ];
+  const marks: Array<{
+    type: string;
+    attrs: { value: unknown; tokenRef: null };
+  }> = [mark('fontSize', fontSize), mark('fontFamily', style.fontFamily)];
   marks.push(mark('fills', resolveTextFills(style, defs)));
   if (style.fontWeight >= 700) marks.push(mark('fontWeight', 700));
   if (style.fontStyle === 'italic') marks.push(mark('fontStyle', 'italic'));
   return marks;
 }
 
-function mark(type: string, value: unknown): { type: string; attrs: { value: unknown; tokenRef: null } } {
+function mark(
+  type: string,
+  value: unknown,
+): { type: string; attrs: { value: unknown; tokenRef: null } } {
   return { type, attrs: { value, tokenRef: null } };
 }
 
 /** The same resolved SVG paint path used for shapes, including alpha and gradients. */
-function resolveTextFills(style: ResolvedStyle, defs: Map<string, INode>): Fill[] {
+function resolveTextFills(
+  style: ResolvedStyle,
+  defs: Map<string, INode>,
+): Fill[] {
   const paint = resolvePaintValue(
     style.fill,
     style.fillOpacity * style.opacity,
@@ -211,7 +245,10 @@ function resolveTextFills(style: ResolvedStyle, defs: Map<string, INode>): Fill[
 
 /** Collapse XML whitespace (newlines/tabs → space, runs → one) and trim ends. */
 function normalizeWhitespace(raw: string): string {
-  return raw.replace(/[\t\n\r]+/g, ' ').replace(/ {2,}/g, ' ').trim();
+  return raw
+    .replace(/[\t\n\r]+/g, ' ')
+    .replace(/ {2,}/g, ' ')
+    .trim();
 }
 
 function numAttr(raw: string | undefined, fallback: number): number {
@@ -225,9 +262,14 @@ function numAttr(raw: string | undefined, fallback: number): number {
  * same svgpath pipeline paths use (no hand-rolled matrix math). An empty
  * transform is identity.
  */
-function applyTransformToPoint(x: number, y: number, transformStr: string): { x: number; y: number } {
+function applyTransformToPoint(
+  x: number,
+  y: number,
+  transformStr: string,
+): { x: number; y: number } {
   if (!transformStr) return { x, y };
-  const vertex = convertPathD(`M ${x} ${y}`, transformStr).subPaths[0]?.vertices[0];
+  const vertex = convertPathD(`M ${x} ${y}`, transformStr).subPaths[0]
+    ?.vertices[0];
   return vertex ? { x: vertex.x, y: vertex.y } : { x, y };
 }
 

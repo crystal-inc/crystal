@@ -12,7 +12,11 @@ import { isRGBA } from '@repo/paint';
 import { deepFreeze } from '@repo/shared';
 import { resolveCompositeTokenValue } from './composite';
 import { applyColorModifier } from './modifier';
-import { asTokenResolutionContext, makeEvalContext, resolutionBaseFontSize } from './context';
+import {
+  asTokenResolutionContext,
+  makeEvalContext,
+  resolutionBaseFontSize,
+} from './context';
 import { narrowDimension } from '../narrowing';
 import { asPureReference } from '../source/references';
 import {
@@ -241,8 +245,7 @@ export function resolveTokenValue(
   visited?: Set<string>,
   memo?: TokenResolutionMemo,
 ): ResolutionResult<ResolvedValue> {
-  return resolveTokenValueInternal(value, type, context, visited, memo)
-    .result;
+  return resolveTokenValueInternal(value, type, context, visited, memo).result;
 }
 
 /**

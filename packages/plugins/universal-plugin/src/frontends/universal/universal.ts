@@ -30,8 +30,12 @@ export interface CreateUniversalOptions {
   onDegrade?: DegradeSink;
 }
 
-export function createUniversal(backend: HostBackend, opts: CreateUniversalOptions = {}): Universal {
-  const edit: Universal['edit'] = (label, optsOrFn, fn) => runEdit(backend, label, optsOrFn, fn, opts.onDegrade);
+export function createUniversal(
+  backend: HostBackend,
+  opts: CreateUniversalOptions = {},
+): Universal {
+  const edit: Universal['edit'] = (label, optsOrFn, fn) =>
+    runEdit(backend, label, optsOrFn, fn, opts.onDegrade);
   const shortcuts = createShortcuts((label, closure) => edit(label, closure));
   return {
     host: backend.capabilities.host,

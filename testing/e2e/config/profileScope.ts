@@ -1,6 +1,6 @@
-export type ProfileScope = "owned" | "eligible";
+export type ProfileScope = 'owned' | 'eligible';
 
-const PROFILE_SCOPE_FLAG = "--crystal-profile-scope";
+const PROFILE_SCOPE_FLAG = '--crystal-profile-scope';
 
 export function parseProfileScope(argv: readonly string[]): ProfileScope {
   const flagIndexes: number[] = [];
@@ -25,16 +25,16 @@ export function parseProfileScope(argv: readonly string[]): ProfileScope {
 
   const flagIndex = flagIndexes[0];
   if (flagIndex === undefined) {
-    return "eligible";
+    return 'eligible';
   }
 
   const value = argv[flagIndex + 1];
-  if (value === undefined || value.startsWith("-")) {
+  if (value === undefined || value.startsWith('-')) {
     throw new Error(
       `${PROFILE_SCOPE_FLAG} requires exactly one value: "owned" or "eligible"`,
     );
   }
-  if (value !== "owned" && value !== "eligible") {
+  if (value !== 'owned' && value !== 'eligible') {
     throw new Error(
       `Unknown ${PROFILE_SCOPE_FLAG} value ${JSON.stringify(value)}. Expected "owned" or "eligible"`,
     );

@@ -7,10 +7,15 @@
 
 import type { SceneGraphLike } from '@repo/engine/scene';
 
-function filterVisible(graph: SceneGraphLike, ids: readonly string[]): readonly string[] {
+function filterVisible(
+  graph: SceneGraphLike,
+  ids: readonly string[],
+): readonly string[] {
   return ids.filter((id) => {
     const n = graph.getNode(id);
-    return !!n && n.components.appearance.visible && !n.components.appearance.locked;
+    return (
+      !!n && n.components.appearance.visible && !n.components.appearance.locked
+    );
   });
 }
 
@@ -38,7 +43,10 @@ export function currentScopeChildren(
 }
 
 /** Next sibling of `id` (wraps around). Empty when the node has no siblings. */
-export function nextSibling(graph: SceneGraphLike, id: string): readonly string[] {
+export function nextSibling(
+  graph: SceneGraphLike,
+  id: string,
+): readonly string[] {
   const n = graph.getNode(id);
   if (!n) return [];
   const siblings = graph.getChildIds(n.parentId);
@@ -48,7 +56,10 @@ export function nextSibling(graph: SceneGraphLike, id: string): readonly string[
 }
 
 /** Previous sibling of `id` (wraps around). Empty when the node has no siblings. */
-export function prevSibling(graph: SceneGraphLike, id: string): readonly string[] {
+export function prevSibling(
+  graph: SceneGraphLike,
+  id: string,
+): readonly string[] {
   const n = graph.getNode(id);
   if (!n) return [];
   const siblings = graph.getChildIds(n.parentId);

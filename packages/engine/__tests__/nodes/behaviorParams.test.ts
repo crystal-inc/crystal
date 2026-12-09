@@ -13,7 +13,10 @@ import {
   type BehaviorEntry,
   type BehaviorParam,
 } from '../../src/nodes';
-import { readBehaviorRows, writeBehaviorRows } from '../../src/scene/behaviorRows';
+import {
+  readBehaviorRows,
+  writeBehaviorRows,
+} from '../../src/scene/behaviorRows';
 import { createTestNode } from '../../src/testing';
 
 const lift = {
@@ -26,7 +29,12 @@ const lift = {
   max: 16,
   step: 1,
 } as const;
-const tint = { key: 'tint', label: 'Tint', type: 'color', value: '#FF8800' } as const;
+const tint = {
+  key: 'tint',
+  label: 'Tint',
+  type: 'color',
+  value: '#FF8800',
+} as const;
 const easing = {
   key: 'easing',
   label: 'Easing',
@@ -34,7 +42,12 @@ const easing = {
   value: 'cubic-bezier(0.2, 0, 0, 1)',
   options: ['ease-out', 'cubic-bezier(0.2, 0, 0, 1)'],
 } as const;
-const glow = { key: 'glow', label: 'Glow', type: 'toggle', value: true } as const;
+const glow = {
+  key: 'glow',
+  label: 'Glow',
+  type: 'toggle',
+  value: true,
+} as const;
 
 const base = { id: 'e1', kind: 'hover', title: 'Lift', enabled: true } as const;
 
@@ -52,7 +65,9 @@ describe('behavior description and params', () => {
   });
 
   it('trims the description and drops a blank or overlong one, keeping the entry', () => {
-    expect(validateBehaviorEntry({ ...base, description: '  Lifts  ' })?.description).toBe('Lifts');
+    expect(
+      validateBehaviorEntry({ ...base, description: '  Lifts  ' })?.description,
+    ).toBe('Lifts');
     const blank = repairBehaviorEntry({ ...base, description: '   ' });
     expect(blank?.entry).toEqual(base);
     expect(blank?.repairs).toHaveLength(1);
@@ -82,18 +97,27 @@ describe('behavior description and params', () => {
       ],
     });
     expect(repaired?.entry.params).toEqual([lift]);
-    expect(repaired?.repairs.map((r) => r.index)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(repaired?.repairs.map((r) => r.index)).toEqual([
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
+    ]);
     expect(repaired?.repairs.every((r) => r.field === 'params')).toBe(true);
   });
 
   it('clamps a number into its range and reports the clamp', () => {
-    const repaired = repairBehaviorEntry({ ...base, params: [{ ...lift, value: 40 }] });
+    const repaired = repairBehaviorEntry({
+      ...base,
+      params: [{ ...lift, value: 40 }],
+    });
     expect(repaired?.entry.params).toEqual([{ ...lift, value: 16 }]);
     expect(repaired?.repairs).toEqual([
       expect.objectContaining({ field: 'params', index: 0, key: 'lift' }),
     ]);
     const below = validateBehaviorParam({ ...lift, value: -3 });
-    expect(below).toEqual({ ok: true, param: { ...lift, value: 0 }, clamped: true });
+    expect(below).toEqual({
+      ok: true,
+      param: { ...lift, value: 0 },
+      clamped: true,
+    });
   });
 
   it('keeps keys unique (first wins) and caps the count', () => {
@@ -101,7 +125,10 @@ describe('behavior description and params', () => {
       ...glow,
       key: `p${i}`,
     }));
-    const repaired = repairBehaviorEntry({ ...base, params: [glow, { ...glow, value: false }, ...many] });
+    const repaired = repairBehaviorEntry({
+      ...base,
+      params: [glow, { ...glow, value: false }, ...many],
+    });
     const params = repaired!.entry.params!;
     expect(params).toHaveLength(MAX_BEHAVIOR_PARAMS);
     expect(params[0]).toEqual(glow);
@@ -115,7 +142,13 @@ describe('behavior description and params', () => {
   });
 
   it('formats CSS values and typed script values per type', () => {
-    const params: BehaviorParam[] = [lift, tint, easing, glow, { ...glow, key: 'off', value: false }];
+    const params: BehaviorParam[] = [
+      lift,
+      tint,
+      easing,
+      glow,
+      { ...glow, key: 'off', value: false },
+    ];
     expect(params.map(behaviorParamCssValue)).toEqual([
       '2px',
       '#FF8800',
@@ -133,15 +166,22 @@ describe('behavior description and params', () => {
   });
 
   it('createBehaviorEntry and cloneNode copy params deeply', () => {
-    const entry = createBehaviorEntry({ kind: 'hover', description: 'D', params: [easing] });
+    const entry = createBehaviorEntry({
+      kind: 'hover',
+      description: 'D',
+      params: [easing],
+    });
     expect(entry.description).toBe('D');
     expect(entry.params).toEqual([easing]);
     const node = createTestNode('frame', { behavior: { entries: [entry] } });
-    const copy = cloneNode(node, 'independent').components.behavior!.entries[0]!;
+    const copy = cloneNode(node, 'independent').components.behavior!
+      .entries[0]!;
     expect(copy.params).toEqual([easing]);
     expect(copy.params).not.toBe(entry.params);
     const option = copy.params![0] as typeof easing;
-    expect(option.options).not.toBe((entry.params![0] as typeof easing).options);
+    expect(option.options).not.toBe(
+      (entry.params![0] as typeof easing).options,
+    );
   });
 
   it('round-trips an entry with params through the Yjs keyed rows', () => {
@@ -161,8 +201,14 @@ describe('behavior description and params', () => {
     expect(readBehaviorRows(remote)).toEqual([entry]);
 
     // A param edit rewrites only that entry's row.
-    const edited = { ...entry, params: [{ ...lift, value: 6 }, tint, easing, glow] };
+    const edited = {
+      ...entry,
+      params: [{ ...lift, value: 6 }, tint, easing, glow],
+    };
     writeBehaviorRows(yNode, [edited]);
-    expect(readBehaviorRows(yNode)[0]!.params![0]).toEqual({ ...lift, value: 6 });
+    expect(readBehaviorRows(yNode)[0]!.params![0]).toEqual({
+      ...lift,
+      value: 6,
+    });
   });
 });

@@ -57,10 +57,14 @@ function recoverPenpotPoints(t: GradientTransform): PenpotGradientPoints {
  * diverges, penpot-unrepresentable structure was dropped, so `exact` is `false`
  * (never a silent reshape); a collapsed gradient reports `exact: false` the same way.
  */
-export function gradientTransformToPenpotPoints(t: GradientTransform): PenpotGradientPointsResult {
+export function gradientTransformToPenpotPoints(
+  t: GradientTransform,
+): PenpotGradientPointsResult {
   const points = recoverPenpotPoints(t);
   const back = penpotPointsToGradientTransform(points);
-  const exact = t.every((v, i) => Math.abs(v - back[i]!) <= GRADIENT_ROUND_TRIP_EPS);
+  const exact = t.every(
+    (v, i) => Math.abs(v - back[i]!) <= GRADIENT_ROUND_TRIP_EPS,
+  );
   return { points, exact };
 }
 
@@ -69,7 +73,9 @@ export function gradientTransformToPenpotPoints(t: GradientTransform): PenpotGra
  * transform whose `u` axis runs `0 → 1` along `start → end`, with `v`
  * perpendicular. Penpot has no shear, so this is always orthogonal.
  */
-export function penpotPointsToGradientTransform(p: PenpotGradientPoints): GradientTransform {
+export function penpotPointsToGradientTransform(
+  p: PenpotGradientPoints,
+): GradientTransform {
   const dx = p.endX - p.startX;
   const dy = p.endY - p.startY;
   const l2 = dx * dx + dy * dy || 1;

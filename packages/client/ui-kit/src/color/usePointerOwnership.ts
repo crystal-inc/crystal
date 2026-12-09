@@ -36,42 +36,58 @@ export function usePointerOwnership(options: PointerOwnershipOptions) {
     else optionsRef.current.onCancel?.();
   }, []);
 
-  const onPointerDown = useCallback((event: React.PointerEvent<HTMLElement>) => {
-    if (pointerId.current !== null) return;
-    event.preventDefault();
-    event.stopPropagation();
-    event.currentTarget.focus({ preventScroll: true });
-    pointerId.current = event.pointerId;
-    captureTarget.current = event.currentTarget;
-    if (typeof event.currentTarget.setPointerCapture === 'function') {
-      event.currentTarget.setPointerCapture(event.pointerId);
-    }
-    optionsRef.current.onStart?.();
-    if (optionsRef.current.updateOnStart !== false) optionsRef.current.onUpdate?.(event);
-  }, []);
+  const onPointerDown = useCallback(
+    (event: React.PointerEvent<HTMLElement>) => {
+      if (pointerId.current !== null) return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.currentTarget.focus({ preventScroll: true });
+      pointerId.current = event.pointerId;
+      captureTarget.current = event.currentTarget;
+      if (typeof event.currentTarget.setPointerCapture === 'function') {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }
+      optionsRef.current.onStart?.();
+      if (optionsRef.current.updateOnStart !== false)
+        optionsRef.current.onUpdate?.(event);
+    },
+    [],
+  );
 
-  const onPointerMove = useCallback((event: React.PointerEvent<HTMLElement>) => {
-    if (event.pointerId !== pointerId.current) return;
-    optionsRef.current.onUpdate?.(event);
-  }, []);
+  const onPointerMove = useCallback(
+    (event: React.PointerEvent<HTMLElement>) => {
+      if (event.pointerId !== pointerId.current) return;
+      optionsRef.current.onUpdate?.(event);
+    },
+    [],
+  );
 
-  const onPointerUp = useCallback((event: React.PointerEvent<HTMLElement>) => {
-    if (event.pointerId !== pointerId.current) return;
-    release(true);
-  }, [release]);
+  const onPointerUp = useCallback(
+    (event: React.PointerEvent<HTMLElement>) => {
+      if (event.pointerId !== pointerId.current) return;
+      release(true);
+    },
+    [release],
+  );
 
-  const onPointerCancel = useCallback((event: React.PointerEvent<HTMLElement>) => {
-    if (event.pointerId !== pointerId.current) return;
-    release(false);
-  }, [release]);
+  const onPointerCancel = useCallback(
+    (event: React.PointerEvent<HTMLElement>) => {
+      if (event.pointerId !== pointerId.current) return;
+      release(false);
+    },
+    [release],
+  );
 
   const cancel = useCallback(() => release(false), [release]);
-  const onKeyDown = useCallback((event: KeyboardEvent) => {
-    if (event.key !== 'Escape' || pointerId.current === null) return;
-    event.preventDefault();
-    event.stopPropagation();
-    cancel();
-  }, [cancel]);
+  const onKeyDown = useCallback(
+    (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || pointerId.current === null) return;
+      event.preventDefault();
+      event.stopPropagation();
+      cancel();
+    },
+    [cancel],
+  );
 
   useWindowEvent('keydown', onKeyDown);
   useMountEffect(() => cancel);

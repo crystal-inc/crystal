@@ -385,7 +385,9 @@ export interface PerformanceDiagnosticsHost {
   /** Milliseconds on the clock used by the native drawable's display timestamp. */
   sampleDisplayClock?(): Promise<number>;
   /** Main canvas only. Delivers counts even while the active request is stalled. */
-  subscribeNativeQueueAdmission?(listener: (sample: NativeQueueAdmission) => void): () => void;
+  subscribeNativeQueueAdmission?(
+    listener: (sample: NativeQueueAdmission) => void,
+  ): () => void;
   subscribeNativeInvokeTiming(
     listener: (sample: NativeInvokeTimingSample) => void,
   ): () => void;

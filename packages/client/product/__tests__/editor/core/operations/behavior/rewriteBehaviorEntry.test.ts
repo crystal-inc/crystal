@@ -1,14 +1,33 @@
 import { describe, expect, it } from 'vitest';
-import type { AgentSessionModelOption, AgentSessionSummary } from '@repo/api-contracts';
+import type {
+  AgentSessionModelOption,
+  AgentSessionSummary,
+} from '@repo/api-contracts';
 import {
   behaviorRewriteMessage,
   chooseBehaviorRewriteModel,
 } from '@/features/editor/core/operations/behavior/rewriteBehaviorEntry';
 
-const model = (id: string, availability: AgentSessionModelOption['availability'] = 'available') =>
-  ({ id, displayName: id, executionLocation: 'crystal', availability, vision: false }) as AgentSessionModelOption;
+const model = (
+  id: string,
+  availability: AgentSessionModelOption['availability'] = 'available',
+) =>
+  ({
+    id,
+    displayName: id,
+    executionLocation: 'crystal',
+    availability,
+    vision: false,
+  }) as AgentSessionModelOption;
 const session = (modelId: string) =>
-  ({ sessionId: 's', documentId: 'd', model: { id: modelId, executionLocation: 'crystal' }, title: null, lastTurn: null, createdAt: '' }) as AgentSessionSummary;
+  ({
+    sessionId: 's',
+    documentId: 'd',
+    model: { id: modelId, executionLocation: 'crystal' },
+    title: null,
+    lastTurn: null,
+    createdAt: '',
+  }) as AgentSessionSummary;
 
 describe('behavior rewrite', () => {
   it('names the node and entry and carries the description as quoted data', () => {
@@ -30,8 +49,12 @@ describe('behavior rewrite', () => {
       listModels: async () => ({ models, diagnostics: [] }),
       listSessions: async () => sessions,
     });
-    expect((await chooseBehaviorRewriteModel(service([session('b')]), 'd'))?.id).toBe('b');
-    expect((await chooseBehaviorRewriteModel(service([session('gone')]), 'd'))?.id).toBe('a');
+    expect(
+      (await chooseBehaviorRewriteModel(service([session('b')]), 'd'))?.id,
+    ).toBe('b');
+    expect(
+      (await chooseBehaviorRewriteModel(service([session('gone')]), 'd'))?.id,
+    ).toBe('a');
     expect((await chooseBehaviorRewriteModel(service([]), 'd'))?.id).toBe('a');
   });
 

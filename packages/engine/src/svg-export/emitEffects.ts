@@ -1,4 +1,9 @@
-import { isProgramEffect, rgbaToHex, type BuiltinEffect, type Effect } from '@repo/paint';
+import {
+  isProgramEffect,
+  rgbaToHex,
+  type BuiltinEffect,
+  type Effect,
+} from '@repo/paint';
 import { assertNever } from '../utils/assert';
 import { fmt } from './format';
 import type { SerializeContext } from './context';
@@ -55,7 +60,10 @@ export function emitEffectsFilter(
   for (const e of effects) {
     if (!e.visible) continue;
     if (isProgramEffect(e)) {
-      ctx.addDegradation('program-unsupported', 'program effect has no SVG equivalent');
+      ctx.addDegradation(
+        'program-unsupported',
+        'program effect has no SVG equivalent',
+      );
       continue;
     }
     // The never-silent tightening is scoped to document-region export.

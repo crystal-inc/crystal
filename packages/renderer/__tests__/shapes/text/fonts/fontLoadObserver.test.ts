@@ -141,7 +141,8 @@ function makeScene() {
   };
 }
 
-const yieldToFontProbe = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+const yieldToFontProbe = () =>
+  new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 function makeLoader(ensureFontLoaded = vi.fn().mockResolvedValue(undefined)) {
   return {
@@ -160,7 +161,9 @@ describe('attachFontLoadObserver', () => {
     const snapshot = vi.spyOn(scene, 'getAllNodes');
     const loader = makeLoader();
     const detach = attachFontLoadObserver({
-      scene: scene as unknown as Parameters<typeof attachFontLoadObserver>[0]['scene'],
+      scene: scene as unknown as Parameters<
+        typeof attachFontLoadObserver
+      >[0]['scene'],
       loader,
       initialUsages: [],
     });
@@ -169,7 +172,11 @@ describe('attachFontLoadObserver', () => {
       scene.fire(['pasted', 'deleted']);
       expect(loader.ensureFontLoaded).not.toHaveBeenCalled();
       await yieldToFontProbe();
-      expect(loader.ensureFontLoaded).toHaveBeenCalledWith('Test face', 400, false);
+      expect(loader.ensureFontLoaded).toHaveBeenCalledWith(
+        'Test face',
+        400,
+        false,
+      );
       expect(snapshot).not.toHaveBeenCalled();
     } finally {
       detach();
@@ -298,10 +305,14 @@ describe('attachFontLoadObserver', () => {
   it('keeps the glyph requests of different edited text nodes while their font is loading', async () => {
     const scene = makeScene();
     let finishLoad!: () => void;
-    const load = new Promise<void>((resolve) => { finishLoad = resolve; });
+    const load = new Promise<void>((resolve) => {
+      finishLoad = resolve;
+    });
     const loader = makeLoader(vi.fn(() => load));
     const detach = attachFontLoadObserver({
-      scene: scene as unknown as Parameters<typeof attachFontLoadObserver>[0]['scene'],
+      scene: scene as unknown as Parameters<
+        typeof attachFontLoadObserver
+      >[0]['scene'],
       loader,
     });
     try {
@@ -315,10 +326,16 @@ describe('attachFontLoadObserver', () => {
       finishLoad();
       await load;
       expect(loader.ensureSubsetForCodepoint).toHaveBeenCalledWith(
-        'Test face', 400, false, 0x0627,
+        'Test face',
+        400,
+        false,
+        0x0627,
       );
       expect(loader.ensureSubsetForCodepoint).toHaveBeenCalledWith(
-        'Test face', 400, false, 0x044f,
+        'Test face',
+        400,
+        false,
+        0x044f,
       );
     } finally {
       detach();
@@ -376,7 +393,9 @@ describe('attachFontLoadObserver', () => {
     scene.addNode(makeTextNode('a', 'Pacifico', 400, false));
     scene.addNode(makeTextNode('b', 'Lobster', 400, false));
     scene.fire(['a', 'b']);
-    await vi.waitFor(() => expect(loader.ensureFontLoaded).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() =>
+      expect(loader.ensureFontLoaded).toHaveBeenCalledTimes(2),
+    );
     expect(loader.ensureFontLoaded).toHaveBeenCalledWith(
       'Pacifico',
       400,

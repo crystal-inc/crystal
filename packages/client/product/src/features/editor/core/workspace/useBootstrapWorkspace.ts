@@ -441,7 +441,9 @@ declare global {
 function installDevSeed(doc: WorkspaceDoc): () => void {
   const seed = (n: number) => {
     const activePageId = useActivePageStore.getState().activePageId;
-    const page = activePageId ? doc.getPage(activePageId) : doc.getUserPages()[0];
+    const page = activePageId
+      ? doc.getPage(activePageId)
+      : doc.getUserPages()[0];
     if (!page) {
       console.warn('[devSeed] no active page to seed into');
       return;
@@ -502,7 +504,9 @@ function installDevTokenLibrary(doc: WorkspaceDoc): () => void {
   ) => {
     const withScene = options.scene ?? true;
     const activePageId = useActivePageStore.getState().activePageId;
-    const page = activePageId ? doc.getPage(activePageId) : doc.getUserPages()[0];
+    const page = activePageId
+      ? doc.getPage(activePageId)
+      : doc.getUserPages()[0];
     if (withScene && !page) {
       console.warn('[devTokens] no active page to seed a scene into');
     }

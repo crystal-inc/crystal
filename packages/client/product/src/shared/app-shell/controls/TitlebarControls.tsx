@@ -1,9 +1,5 @@
 import type { ComponentPropsWithoutRef } from 'react';
-import {
-  ArrowRight,
-  PanelLeftClose,
-  PanelLeftOpen,
-} from '@repo/ui-kit/icons';
+import { ArrowRight, PanelLeftClose, PanelLeftOpen } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { useAppShellContext } from '../context/AppShellContext';
 import {
@@ -14,8 +10,10 @@ import {
 import { TitlebarButton } from './TitlebarButton';
 import { BackButton } from './BackButton';
 
-interface TitlebarControlsProps
-  extends Omit<ComponentPropsWithoutRef<'div'>, 'children'> {
+interface TitlebarControlsProps extends Omit<
+  ComponentPropsWithoutRef<'div'>,
+  'children'
+> {
   /**
    * Whether the row carries the left-panel toggle. A shell with no left panel
    * still wants history, so the two are separable — the toggle is dropped

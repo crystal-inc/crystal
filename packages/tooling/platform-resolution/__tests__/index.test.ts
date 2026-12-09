@@ -12,7 +12,10 @@ describe('moduleSuffixes', () => {
 
   it('expands suffixes across source extensions in precedence order', () => {
     expect(viteExtensions({ host: 'tauri' }).slice(0, 4)).toEqual([
-      '.tauri.tsx', '.tauri.ts', '.tauri.jsx', '.tauri.js',
+      '.tauri.tsx',
+      '.tauri.ts',
+      '.tauri.jsx',
+      '.tauri.js',
     ]);
   });
 });

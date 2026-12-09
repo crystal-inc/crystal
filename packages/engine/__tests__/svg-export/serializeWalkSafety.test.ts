@@ -177,7 +177,11 @@ describe('serializeNodeToSvg — bounded scene walk', () => {
       id: 'wide-roots-slice',
     };
     graph.addNode(slice);
-    const wideRoots = idsThatRejectBulkAdaptation([slice.id], 100_001, 'flatMap');
+    const wideRoots = idsThatRejectBulkAdaptation(
+      [slice.id],
+      100_001,
+      'flatMap',
+    );
     const malformed = graphWithChildEdges(graph, wideRoots, new Map());
 
     expect(serializeNodeToSvg(malformed, slice.id)).toMatchObject({
@@ -229,7 +233,9 @@ describe('serializeNodeToSvg — bounded scene walk', () => {
       return [child.id];
     });
     try {
-      const result = serializeNodeToSvg(graph, root.id, { contentsOnly: false });
+      const result = serializeNodeToSvg(graph, root.id, {
+        contentsOnly: false,
+      });
       expect(result.ok).toBe(true);
       expect(result.svg).toContain('viewBox="0 0 170 100"');
       expect(reads).toBe(1);

@@ -1,4 +1,9 @@
-import { type CornerRadius, type NodeId, type NodeKind, type Operation } from '../../../ir/operation';
+import {
+  type CornerRadius,
+  type NodeId,
+  type NodeKind,
+  type Operation,
+} from '../../../ir/operation';
 import type { Paint } from '../../../paint';
 import type { Stroke } from '../../../stroke';
 import type { Effect } from '../../../effect';
@@ -65,7 +70,8 @@ export function resolveCreateConfig<K extends NodeKind>(
   cfg: CreateConfigFor<K>,
 ): Record<string, unknown> {
   const resolved: Record<string, unknown> = {};
-  for (const [field, value] of Object.entries(DEFAULTS[kind])) resolved[field] = value;
+  for (const [field, value] of Object.entries(DEFAULTS[kind]))
+    resolved[field] = value;
   for (const [field, value] of Object.entries(cfg as Record<string, unknown>)) {
     if (value !== undefined) resolved[field] = value;
   }
@@ -89,7 +95,10 @@ export function configToOps<K extends NodeKind>(
   for (const [field, value] of Object.entries(cfg as Record<string, unknown>)) {
     if (value === undefined) continue;
     if (!valid.has(field)) {
-      throw new InvalidConfigFieldError(field, `not a create-config field for kind "${kind}"`);
+      throw new InvalidConfigFieldError(
+        field,
+        `not a create-config field for kind "${kind}"`,
+      );
     }
   }
   return [{ kind: 'create', ref, nodeKind: kind, config }];

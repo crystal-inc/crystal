@@ -2,7 +2,11 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
 import { parseTokenId, type TokenType } from '@repo/engine/tokens';
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import { WorkspaceActionRunner, setPropertySource, type WorkspaceDoc } from '@repo/workspace';
+import {
+  WorkspaceActionRunner,
+  setPropertySource,
+  type WorkspaceDoc,
+} from '@repo/workspace';
 import { applyPatch } from '../../src/scene/applyPatch';
 import { fromWorkspace } from '../../src/scene/fromWorkspace';
 
@@ -21,7 +25,14 @@ async function seed(): Promise<{ pageId: string }> {
   const token = (setId: string, source: string) => {
     const id = parseTokenId(`${setId}-box`);
     const type: TokenType = 'sizing';
-    doc.tokenStore.setToken(setId, id, { id, setId, path: 'size.box', name: 'size.box', type, value: { type, source } as never });
+    doc.tokenStore.setToken(setId, id, {
+      id,
+      setId,
+      path: 'size.box',
+      name: 'size.box',
+      type,
+      value: { type, source } as never,
+    });
   };
   doc.tokenStore.addSet({ id: 'light-set', name: 'Light', tokens: {} });
   doc.tokenStore.addSet({ id: 'dark-set', name: 'Dark', tokens: {} });
@@ -53,16 +64,28 @@ async function seed(): Promise<{ pageId: string }> {
   return { pageId: page.id };
 }
 
-const width = (pageId: string) => doc.getPage(pageId)!.sceneGraph.getNode('box')!.components.transform.width;
+const width = (pageId: string) =>
+  doc.getPage(pageId)!.sceneGraph.getNode('box')!.components.transform.width;
 
 it("re-resolves a node's bound properties when a patch sets its Theme override, in one undo step", async () => {
   const { pageId } = await seed();
   expect(width(pageId)).toBe(40);
   const before = doc.undo.undoStackLength;
-  const result = await applyPatch(doc, [{ op: 'set', id: 'box', attrs: { themes: { scheme: 'dark' } }, unset: [] }], {
-    label: 'Agent',
-    authority: { kind: 'agent' },
-  });
+  const result = await applyPatch(
+    doc,
+    [
+      {
+        op: 'set',
+        id: 'box',
+        attrs: { themes: { scheme: 'dark' } },
+        unset: [],
+      },
+    ],
+    {
+      label: 'Agent',
+      authority: { kind: 'agent' },
+    },
+  );
   expect(result.rejected).toEqual([]);
   expect(width(pageId)).toBe(120);
   expect(doc.undo.undoStackLength).toBe(before + 1);
@@ -72,10 +95,19 @@ it("re-resolves a node's bound properties when a patch sets its Theme override, 
 
 it('re-resolves bound properties when a patch changes the Token they read', async () => {
   const { pageId } = await seed();
-  const token = fromWorkspace(doc).tokenSets.find((set) => set.id === 'light-set')!.tokens[0]!;
+  const token = fromWorkspace(doc).tokenSets.find(
+    (set) => set.id === 'light-set',
+  )!.tokens[0]!;
   const result = await applyPatch(
     doc,
-    [{ op: 'token', action: 'set', setId: 'light-set', token: { ...token, value: { ...token.value, source: '64' } as never } }],
+    [
+      {
+        op: 'token',
+        action: 'set',
+        setId: 'light-set',
+        token: { ...token, value: { ...token.value, source: '64' } as never },
+      },
+    ],
     { label: 'Agent', authority: { kind: 'agent' } },
   );
   expect(result.rejected).toEqual([]);
@@ -86,14 +118,32 @@ it('resolves a newly added consumer once when its Token changes in the same patc
   const { pageId } = await seed();
   const source = fromWorkspace(doc);
   const box = source.nodes.get('box')!;
-  const token = source.tokenSets.find((set) => set.id === 'light-set')!.tokens[0]!;
+  const token = source.tokenSets.find((set) => set.id === 'light-set')!
+    .tokens[0]!;
   const resolved = vi.spyOn(doc.propertySourceDiagnostics, 'resolve');
-  const result = await applyPatch(doc, [
-    { op: 'token', action: 'set', setId: 'light-set', token: { ...token, value: { type: 'sizing', source: '64' } } },
-    { op: 'add', node: { ...box, id: 'new-box' }, index: 1 },
-  ], { label: 'Agent' });
+  const result = await applyPatch(
+    doc,
+    [
+      {
+        op: 'token',
+        action: 'set',
+        setId: 'light-set',
+        token: { ...token, value: { type: 'sizing', source: '64' } },
+      },
+      { op: 'add', node: { ...box, id: 'new-box' }, index: 1 },
+    ],
+    { label: 'Agent' },
+  );
   expect(result.rejected).toEqual([]);
-  expect(doc.getPage(pageId)!.sceneGraph.getNode('new-box')!.components.transform.width).toBe(64);
-  expect(resolved.mock.calls.filter(([address]) =>
-    address.sceneTarget.kind === 'node' && address.sceneTarget.nodeId === 'new-box')).toHaveLength(1);
+  expect(
+    doc.getPage(pageId)!.sceneGraph.getNode('new-box')!.components.transform
+      .width,
+  ).toBe(64);
+  expect(
+    resolved.mock.calls.filter(
+      ([address]) =>
+        address.sceneTarget.kind === 'node' &&
+        address.sceneTarget.nodeId === 'new-box',
+    ),
+  ).toHaveLength(1);
 });

@@ -9,10 +9,7 @@ import { FileViewer } from '@/shared/file-preview/FileViewer';
 import { attachFilePreviewCachePolicy } from '@/shared/file-preview/queries/filePreviewCache';
 import embeddedFontUrl from '@/assets/fonts/InterVariable.ttf?url';
 import { docxWithEmbeddedFont } from './_docxCacheFixtures';
-import {
-  documentFixture,
-  paginatedDocxFixture,
-} from './documentFixtures';
+import { documentFixture, paginatedDocxFixture } from './documentFixtures';
 import { compile } from 'tailwindcss';
 import appCss from '@/styles/index.css?raw';
 import tailwindCss from 'tailwindcss/index.css?raw';
@@ -27,13 +24,7 @@ declare module '@vitest/browser/context' {
   }
 }
 
-for (const kind of [
-  'docx',
-  'xlsx',
-  'pptx',
-  'text',
-  'markdown',
-] as const) {
+for (const kind of ['docx', 'xlsx', 'pptx', 'text', 'markdown'] as const) {
   it(`renders a real local ${kind} without edit controls or an Office service`, async () => {
     await page.viewport(1000, 850);
     const webdriver =
@@ -283,9 +274,7 @@ for (const kind of [
           .poll(() => {
             const viewportBounds = documentViewport.getBoundingClientRect();
             return [
-              ...documentViewport.querySelectorAll(
-                '[data-docx-page-wrapper]',
-              ),
+              ...documentViewport.querySelectorAll('[data-docx-page-wrapper]'),
             ].some((element) => {
               const bounds = element.getBoundingClientRect();
               return (

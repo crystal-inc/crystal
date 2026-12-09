@@ -2,7 +2,10 @@ import { describe, expect, it, afterEach, vi } from 'vitest';
 import React, { useState } from 'react';
 import { render, screen, cleanup } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useDraftEditor, type ParseResult } from '../../src/hooks/useDraftEditor';
+import {
+  useDraftEditor,
+  type ParseResult,
+} from '../../src/hooks/useDraftEditor';
 
 interface FixtureProps {
   value: number;
@@ -16,7 +19,8 @@ function NumberInput({ value, onCommit }: FixtureProps) {
     format: (n) => String(n),
     parse: (s): ParseResult<number> => {
       const n = Number(s);
-      if (!Number.isFinite(n)) return { ok: false, error: `Not a number: ${s}` };
+      if (!Number.isFinite(n))
+        return { ok: false, error: `Not a number: ${s}` };
       if (n < 0) return { ok: false, error: 'Must be non-negative' };
       return { ok: true, value: n };
     },
@@ -25,7 +29,7 @@ function NumberInput({ value, onCommit }: FixtureProps) {
 
   return (
     <input
-      aria-label="number"
+      aria-label='number'
       title={error ?? 'enter a non-negative integer'}
       aria-invalid={error !== null || undefined}
       {...bindings}

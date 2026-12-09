@@ -46,7 +46,9 @@ function nativeStore(
 
 describe('Token store workspace import', () => {
   it('rejects a late malformed Theme before opening an undoable write', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'token-import-malformed' });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'token-import-malformed',
+    });
     try {
       const beforeBytes = doc.captureSnapshot().update;
       const beforeUndo = doc.undo.undoStackLength;
@@ -130,7 +132,9 @@ describe('Token store workspace import', () => {
   });
 
   it('commits replace plus derived propagation as one undoable action', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'token-import-atomic' });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'token-import-atomic',
+    });
     try {
       doc.tokenStore.addSet({ id: 'old', name: 'Old', tokens: {} });
       const before = serializeTokenStore(doc.tokenStore);
@@ -153,9 +157,15 @@ describe('Token store workspace import', () => {
   });
 
   it('rejects an append collision with byte-identical state and zero undo entries', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'token-import-append-collision' });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'token-import-append-collision',
+    });
     try {
-      doc.tokenStore.addSet({ id: 'brand', name: 'Existing Brand', tokens: {} });
+      doc.tokenStore.addSet({
+        id: 'brand',
+        name: 'Existing Brand',
+        tokens: {},
+      });
       const beforeBytes = doc.captureSnapshot().update;
       const beforeUndo = doc.undo.undoStackLength;
 

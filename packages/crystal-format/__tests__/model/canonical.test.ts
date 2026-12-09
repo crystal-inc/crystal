@@ -3,7 +3,11 @@ import { createNode, setPlainTextOnYFragment } from '@repo/engine/nodes';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { diff } from '../../src/diff/diff';
-import { canonicalString, sameCanonical, sameDocumentJson } from '../../src/model/canonical';
+import {
+  canonicalString,
+  sameCanonical,
+  sameDocumentJson,
+} from '../../src/model/canonical';
 import { documentEquals } from '../../src/model/document';
 import { fromWorkspace } from '../../src/scene/fromWorkspace';
 import { parse } from '../../src/text/parse';
@@ -19,28 +23,45 @@ afterEach(async () => {
   doc = undefined;
 });
 
-async function seed(workspaceId: string, runText: string): Promise<WorkspaceDoc> {
+async function seed(
+  workspaceId: string,
+  runText: string,
+): Promise<WorkspaceDoc> {
   const workspace = await WorkspaceTesting.open({ workspaceId });
   const graph = workspace.getPages()[0]!.sceneGraph;
   await workspace.atomic('seed', () => {
-    const image = createNode('image', { transform: { x: 0, y: 0, width: 64, height: 64 }, image: { src: DATA_URL, fit: 'fill' } });
+    const image = createNode('image', {
+      transform: { x: 0, y: 0, width: 64, height: 64 },
+      image: { src: DATA_URL, fit: 'fill' },
+    });
     image.id = 'img';
     graph.addNode(image, null);
-    const text = createNode('text', { transform: { x: 0, y: 80, width: 400, height: 40 } });
+    const text = createNode('text', {
+      transform: { x: 0, y: 80, width: 400, height: 40 },
+    });
     text.id = 'long';
     graph.addNode(text, null);
-    setPlainTextOnYFragment(graph.getNode('long')!.components.text!.doc, runText);
+    setPlainTextOnYFragment(
+      graph.getNode('long')!.components.text!.doc,
+      runText,
+    );
   });
   return workspace;
 }
 
 it('compares projected records with the same semantics as their canonical fingerprints', () => {
   for (const [left, right] of [
-    [{ b: 2, a: 1 }, { a: 1, b: 2 }],
+    [
+      { b: 2, a: 1 },
+      { a: 1, b: 2 },
+    ],
     [{ optional: undefined }, {}],
     [[undefined], [null]],
     [[-0], [0]],
-    [[1, 2], [2, 1]],
+    [
+      [1, 2],
+      [2, 1],
+    ],
     [false, 0],
     [undefined, null],
   ]) {
@@ -58,7 +79,9 @@ describe('canonical helper', () => {
   });
 
   it('round-trips an oversized image and text and detects a one-character edit', async () => {
-    expect(canonicalString({ src: DATA_URL, text: LONG_RUN })).toBe(JSON.stringify({ src: DATA_URL, text: LONG_RUN }));
+    expect(canonicalString({ src: DATA_URL, text: LONG_RUN })).toBe(
+      JSON.stringify({ src: DATA_URL, text: LONG_RUN }),
+    );
     doc = await seed('canonical-roundtrip', LONG_RUN);
     const a = fromWorkspace(doc);
     expect(a.nodes.get('img')?.attrs.src).toBe(DATA_URL);
@@ -69,12 +92,17 @@ describe('canonical helper', () => {
 
     const again = fromWorkspace(doc);
     const long = a.nodes.get('long')!;
-    const changed = parse(printed.replace(LONG_RUN, `${LONG_RUN.slice(0, -1)}!`), { mode: 'strict' });
+    const changed = parse(
+      printed.replace(LONG_RUN, `${LONG_RUN.slice(0, -1)}!`),
+      { mode: 'strict' },
+    );
     expect(changed.diagnostics).toEqual([]);
     const edited = changed.doc;
     expect(documentEquals(a, again)).toBe(true);
     expect(documentEquals(a, edited)).toBe(false);
     expect(diff(a, again)).toEqual([]);
-    expect(diff(a, edited)).toEqual([{ op: 'text', id: long.id, doc: edited.nodes.get('long')!.text }]);
+    expect(diff(a, edited)).toEqual([
+      { op: 'text', id: long.id, doc: edited.nodes.get('long')!.text },
+    ]);
   });
 });

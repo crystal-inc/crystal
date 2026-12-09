@@ -39,8 +39,14 @@ const last = <T>(arr: readonly T[]): T | undefined => arr[arr.length - 1];
 /** A recorded crystal node's buffered component bag, typed for readback (fake stores `Record<string, unknown>`). */
 const crystalComps = (
   node: RecordedNode | undefined,
-): { appearance?: Record<string, unknown>; children?: Record<string, unknown> } =>
-  (node?.components ?? {}) as { appearance?: Record<string, unknown>; children?: Record<string, unknown> };
+): {
+  appearance?: Record<string, unknown>;
+  children?: Record<string, unknown>;
+} =>
+  (node?.components ?? {}) as {
+    appearance?: Record<string, unknown>;
+    children?: Record<string, unknown>;
+  };
 
 interface HostProbe {
   host: string;
@@ -85,8 +91,14 @@ const PROBES: readonly HostProbe[] = [
       const g = createFakeCrystal();
       return {
         backend: createCrystalBackend(g.surface),
-        lastBlendMode: () => crystalComps(last(g.nodes)).appearance?.blendMode as string | undefined,
-        lastClipContent: () => crystalComps(last(g.nodes)).children?.clipContent as boolean | undefined,
+        lastBlendMode: () =>
+          crystalComps(last(g.nodes)).appearance?.blendMode as
+            | string
+            | undefined,
+        lastClipContent: () =>
+          crystalComps(last(g.nodes)).children?.clipContent as
+            | boolean
+            | undefined,
       };
     },
   },
@@ -98,9 +110,13 @@ describe('HONEST capability — node.blendMode: advertised core/map AND the real
       const probe = build();
       // What the descriptor advertises (core → map → available + native):
       expect(probe.backend.capabilities.has(cap('node.blendMode'))).toBe(true);
-      expect(probe.backend.capabilities.fidelity(cap('node.blendMode'))).toBe('native');
+      expect(probe.backend.capabilities.fidelity(cap('node.blendMode'))).toBe(
+        'native',
+      );
       // What the REAL adapter now does — the advertised write SUCCEEDS + lands:
-      await createUniversal(probe.backend).createRectangle({ blendMode: 'multiply' });
+      await createUniversal(probe.backend).createRectangle({
+        blendMode: 'multiply',
+      });
       expect(probe.lastBlendMode()).toBe(expectedBlend);
     });
   }
@@ -110,8 +126,12 @@ describe('HONEST capability — node.clipContent: advertised core/map AND the re
   for (const { host, build } of PROBES) {
     it(`[${host}] has('node.clipContent')===true + native, and createFrame({clipContent}) lands the value`, async () => {
       const probe = build();
-      expect(probe.backend.capabilities.has(cap('node.clipContent'))).toBe(true);
-      expect(probe.backend.capabilities.fidelity(cap('node.clipContent'))).toBe('native');
+      expect(probe.backend.capabilities.has(cap('node.clipContent'))).toBe(
+        true,
+      );
+      expect(probe.backend.capabilities.fidelity(cap('node.clipContent'))).toBe(
+        'native',
+      );
       await createUniversal(probe.backend).createFrame({ clipContent: true });
       expect(probe.lastClipContent()).toBe(true);
     });
@@ -126,7 +146,9 @@ describe('HONEST capability — node.clipContent: advertised core/map AND the re
         { kind: 'create', ref, nodeKind: 'rect', config: {} },
         { kind: 'set-scalar', ref, prop: 'clipContent', value: true },
       ];
-      await expect(backend.commit('clip a rect', ops)).rejects.toThrow(Unavailable);
+      await expect(backend.commit('clip a rect', ops)).rejects.toThrow(
+        Unavailable,
+      );
     },
   );
 });
@@ -143,9 +165,13 @@ describe('HONEST capability — node.solidStroke: advertised map AND the real wr
     const f = createFakeFigma();
     const backend = createFigmaBackend(f.figma);
     expect(backend.capabilities.has(cap('node.solidStroke'))).toBe(true);
-    expect(backend.capabilities.fidelity(cap('node.solidStroke'))).toBe('native');
+    expect(backend.capabilities.fidelity(cap('node.solidStroke'))).toBe(
+      'native',
+    );
 
-    await createUniversal(backend).createRectangle({ strokes: [stroke({ color: '#123456', width: 3 })] });
+    await createUniversal(backend).createRectangle({
+      strokes: [stroke({ color: '#123456', width: 3 })],
+    });
     const node = last(f.page.children)!;
     expect(node.strokes.length).toBe(1);
     expect(node.strokes[0]!.type).toBe('SOLID');
@@ -156,9 +182,13 @@ describe('HONEST capability — node.solidStroke: advertised map AND the real wr
     const p = createFakePenpot();
     const backend = createPenpotBackend(p.penpot);
     expect(backend.capabilities.has(cap('node.solidStroke'))).toBe(true);
-    expect(backend.capabilities.fidelity(cap('node.solidStroke'))).toBe('native');
+    expect(backend.capabilities.fidelity(cap('node.solidStroke'))).toBe(
+      'native',
+    );
 
-    await createUniversal(backend).createRectangle({ strokes: [stroke({ color: '#123456', width: 3 })] });
+    await createUniversal(backend).createRectangle({
+      strokes: [stroke({ color: '#123456', width: 3 })],
+    });
     const shape = last(p.page.children)!;
     expect(shape.strokes.length).toBe(1);
     expect(shape.strokes[0]!.strokeColor).toBe('#123456');
@@ -175,13 +205,22 @@ describe('HONEST capability — node.solidStroke: advertised map AND the real wr
  * host — never an over-reported map.
  */
 describe('HONEST capability — node.dropShadow: advertised map AND the real effect write lands on every host', () => {
-  const dropShadow = () => effect({ type: 'dropShadow', visible: true, radius: 8, color: '#00000040', offset: { x: 2, y: 4 } });
+  const dropShadow = () =>
+    effect({
+      type: 'dropShadow',
+      visible: true,
+      radius: 8,
+      color: '#00000040',
+      offset: { x: 2, y: 4 },
+    });
 
   it('[figma] has(node.dropShadow) native + createRectangle({effects}) lands node.effects', async () => {
     const f = createFakeFigma();
     const backend = createFigmaBackend(f.figma);
     expect(backend.capabilities.has(cap('node.dropShadow'))).toBe(true);
-    expect(backend.capabilities.fidelity(cap('node.dropShadow'))).toBe('native');
+    expect(backend.capabilities.fidelity(cap('node.dropShadow'))).toBe(
+      'native',
+    );
 
     await createUniversal(backend).createRectangle({ effects: [dropShadow()] });
     const node = last(f.page.children)!;
@@ -193,7 +232,9 @@ describe('HONEST capability — node.dropShadow: advertised map AND the real eff
     const p = createFakePenpot();
     const backend = createPenpotBackend(p.penpot);
     expect(backend.capabilities.has(cap('node.dropShadow'))).toBe(true);
-    expect(backend.capabilities.fidelity(cap('node.dropShadow'))).toBe('native');
+    expect(backend.capabilities.fidelity(cap('node.dropShadow'))).toBe(
+      'native',
+    );
 
     await createUniversal(backend).createRectangle({ effects: [dropShadow()] });
     const shape = last(p.page.children)!;
@@ -205,10 +246,14 @@ describe('HONEST capability — node.dropShadow: advertised map AND the real eff
     const g = createFakeCrystal();
     const backend = createCrystalBackend(g.surface);
     expect(backend.capabilities.has(cap('node.dropShadow'))).toBe(true);
-    expect(backend.capabilities.fidelity(cap('node.dropShadow'))).toBe('native');
+    expect(backend.capabilities.fidelity(cap('node.dropShadow'))).toBe(
+      'native',
+    );
 
     await createUniversal(backend).createRectangle({ effects: [dropShadow()] });
-    const effects = (last(g.nodes)?.components ?? {}).effects as CrystalEffect[] | undefined;
+    const effects = (last(g.nodes)?.components ?? {}).effects as
+      | CrystalEffect[]
+      | undefined;
     expect(effects?.length).toBe(1);
     expect(effects?.[0]?.type).toBe('dropShadow');
   });
@@ -241,7 +286,9 @@ describe('penpot real-adapter atomicity — a handle-dependent throw after a cre
       { kind: 'create', ref, nodeKind: 'rect', config: {} },
       { kind: 'set-layout-grids', ref, value: [grid] },
     ];
-    await expect(backend.commit('grids on a rect', ops)).rejects.toThrow(Unavailable);
+    await expect(backend.commit('grids on a rect', ops)).rejects.toThrow(
+      Unavailable,
+    );
     // If rollback were absent, the rect would remain — a partial-commit orphan.
     expect(page.children.length).toBe(0);
   });
@@ -262,7 +309,9 @@ describe('penpot gradient shear loss surfaces a DegradeWarning through onDegrade
   it('a sheared linear-gradient fill fires onDegrade with a gradientShear warning; still renders', async () => {
     const { penpot, page } = createFakePenpot();
     const warnings: DegradeWarning[] = [];
-    const universal = createUniversal(createPenpotBackend(penpot), { onDegrade: (w) => warnings.push(w) });
+    const universal = createUniversal(createPenpotBackend(penpot), {
+      onDegrade: (w) => warnings.push(w),
+    });
 
     const sheared = linearGradient({
       angle: 0,
@@ -277,7 +326,11 @@ describe('penpot gradient shear loss surfaces a DegradeWarning through onDegrade
 
     // The loss is REPORTED through the runtime channel...
     expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toMatchObject({ field: 'gradientShear', host: 'penpot', ref });
+    expect(warnings[0]).toMatchObject({
+      field: 'gradientShear',
+      host: 'penpot',
+      ref,
+    });
     // ...but non-fatal: the fill still renders (axis-aligned).
     expect(page.children[0]!.fills[0]!.fillColorGradient!.type).toBe('linear');
   });
@@ -285,7 +338,9 @@ describe('penpot gradient shear loss surfaces a DegradeWarning through onDegrade
   it('a faithful (shear-free) gradient fires NO onDegrade — no false positive', async () => {
     const { penpot } = createFakePenpot();
     const warnings: DegradeWarning[] = [];
-    const universal = createUniversal(createPenpotBackend(penpot), { onDegrade: (w) => warnings.push(w) });
+    const universal = createUniversal(createPenpotBackend(penpot), {
+      onDegrade: (w) => warnings.push(w),
+    });
 
     // An angle-only linear gradient carries no transform → no shear → no loss.
     await universal.createRectangle({

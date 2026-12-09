@@ -17,7 +17,9 @@ const LocalAiCapabilitiesSchema = z.object({
   backgroundPreview: z.literal(LOCAL_AI_BACKGROUND_PREVIEW).optional(),
   longNativeInput: z.literal(LOCAL_AI_LONG_NATIVE_INPUT).optional(),
 });
-export type LocalAiCapabilities = Readonly<z.infer<typeof LocalAiCapabilitiesSchema>>;
+export type LocalAiCapabilities = Readonly<
+  z.infer<typeof LocalAiCapabilitiesSchema>
+>;
 
 /** The released client signs these opaque bytes without reading the capability fields. */
 export function readLocalAiCapabilities(bytes: string): LocalAiCapabilities {
@@ -25,10 +27,12 @@ export function readLocalAiCapabilities(bytes: string): LocalAiCapabilities {
     const advertised: unknown = JSON.parse(atob(bytes));
     if (!advertised || typeof advertised !== 'object') return {};
     return {
-      ...('backgroundPreview' in advertised && advertised.backgroundPreview === LOCAL_AI_BACKGROUND_PREVIEW
+      ...('backgroundPreview' in advertised &&
+      advertised.backgroundPreview === LOCAL_AI_BACKGROUND_PREVIEW
         ? { backgroundPreview: LOCAL_AI_BACKGROUND_PREVIEW }
         : {}),
-      ...('longNativeInput' in advertised && advertised.longNativeInput === LOCAL_AI_LONG_NATIVE_INPUT
+      ...('longNativeInput' in advertised &&
+      advertised.longNativeInput === LOCAL_AI_LONG_NATIVE_INPUT
         ? { longNativeInput: LOCAL_AI_LONG_NATIVE_INPUT }
         : {}),
     };
@@ -38,7 +42,10 @@ export function readLocalAiCapabilities(bytes: string): LocalAiCapabilities {
 }
 
 export function advertisesLocalAiBackgroundPreview(bytes: string): boolean {
-  return readLocalAiCapabilities(bytes).backgroundPreview === LOCAL_AI_BACKGROUND_PREVIEW;
+  return (
+    readLocalAiCapabilities(bytes).backgroundPreview ===
+    LOCAL_AI_BACKGROUND_PREVIEW
+  );
 }
 
 export const LocalAiConnectInputSchema = z

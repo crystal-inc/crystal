@@ -55,15 +55,21 @@ interface StackItemEvent {
   stackItem: { meta: Map<unknown, unknown> };
 }
 
-const yUndoBridgeKey = new PluginKey<RelativeSelection | null>('crystal/yUndoBridge');
+const yUndoBridgeKey = new PluginKey<RelativeSelection | null>(
+  'crystal/yUndoBridge',
+);
 
 /** Pull the live ySyncPlugin binding for a given PM state. */
 function readBinding(state: EditorState): MinimalBinding | null {
-  const ystate = ySyncPluginKey.getState(state) as { binding?: MinimalBinding } | undefined;
+  const ystate = ySyncPluginKey.getState(state) as
+    | { binding?: MinimalBinding }
+    | undefined;
   return ystate?.binding ?? null;
 }
 
-export function yUndoBridge(history: UndoEventSource): Plugin<RelativeSelection | null> {
+export function yUndoBridge(
+  history: UndoEventSource,
+): Plugin<RelativeSelection | null> {
   return new Plugin<RelativeSelection | null>({
     key: yUndoBridgeKey,
     state: {
@@ -97,7 +103,9 @@ export function yUndoBridge(history: UndoEventSource): Plugin<RelativeSelection 
       const onPopped = ({ stackItem }: StackItemEvent): void => {
         const binding = readBinding(view.state);
         if (!binding) return;
-        const stamped = stackItem.meta.get(binding) as RelativeSelection | undefined;
+        const stamped = stackItem.meta.get(binding) as
+          | RelativeSelection
+          | undefined;
         if (stamped) binding.beforeTransactionSelection = stamped;
       };
 

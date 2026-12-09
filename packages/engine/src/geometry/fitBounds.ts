@@ -21,7 +21,10 @@ export function fitBoundsToViewport(
   const h = bounds.height > EPSILON ? bounds.height : EPSILON;
   const scaleX = (screen.width * fillRatio) / w;
   const scaleY = (screen.height * fillRatio) / h;
-  const scale = Math.max(minScale, Math.min(maxScale, Math.min(scaleX, scaleY)));
+  const scale = Math.max(
+    minScale,
+    Math.min(maxScale, Math.min(scaleX, scaleY)),
+  );
   const worldCx = bounds.x + bounds.width / 2;
   const worldCy = bounds.y + bounds.height / 2;
   return {

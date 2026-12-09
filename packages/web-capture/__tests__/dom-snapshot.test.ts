@@ -29,21 +29,28 @@ describe('captureDomSnapshot', () => {
     const page = await openPage(HTML);
     const snap = await evaluateClosure(page, captureDomSnapshot, base);
     expect(snap.width).toBe(800);
-    expect(snap.layers.some((l) => l.text?.characters === 'overlay')).toBe(false);
+    expect(snap.layers.some((l) => l.text?.characters === 'overlay')).toBe(
+      false,
+    );
   });
 
   it('captures a sub-element relative to its own box', async () => {
     const page = await openPage(HTML);
     await page.evaluate(() => {
-      (globalThis as Record<string, unknown>).__root = document.getElementById('card');
+      (globalThis as Record<string, unknown>).__root =
+        document.getElementById('card');
     });
-    const snap = await evaluateClosure(page, captureDomSnapshot, { ...base, rootKey: '__root' });
+    const snap = await evaluateClosure(page, captureDomSnapshot, {
+      ...base,
+      rootKey: '__root',
+    });
     expect(snap.width).toBe(200);
     expect(snap.height).toBe(120);
     const root = snap.layers.find((l) => l.parent === -1)!;
     expect(root.rect).toMatchObject({ x: 0, y: 0, width: 200, height: 120 });
     const button = snap.layers.find(
-      (l) => l.name.toLowerCase().includes('button') || l.text?.characters === 'Go',
+      (l) =>
+        l.name.toLowerCase().includes('button') || l.text?.characters === 'Go',
     );
     expect(button!.rect.x).toBeGreaterThanOrEqual(10);
     expect(button!.rect.y).toBeLessThan(120);
@@ -88,7 +95,9 @@ describe.each(ENGINES)('captureDomSnapshot (%s)', (_engine, open) => {
     // A pill and Tailwind's `rounded-full` (33554400 in Chromium, f32 max in WebKit) both
     // paint as a capsule of half the short side.
     expect(layerNamed(snap.layers, 'pill')!.radius).toEqual([22, 22, 22, 22]);
-    expect(layerNamed(snap.layers, 'infinite')!.radius).toEqual([22, 22, 22, 22]);
+    expect(layerNamed(snap.layers, 'infinite')!.radius).toEqual([
+      22, 22, 22, 22,
+    ]);
     // CSS scales every radius by one factor until no side is overfull: 50 / (80 + 0) here.
     expect(layerNamed(snap.layers, 'tall')!.radius).toEqual([50, 50, 0, 0]);
     // Radii that already fit stay exactly as authored.
@@ -118,7 +127,9 @@ describe.each(ENGINES)('captureDomSnapshot (%s)', (_engine, open) => {
     const texts = snap.layers.flatMap((layer) => layer.text?.characters ?? []);
 
     expect(texts).toContain('Contact us');
-    expect(texts.some((text) => text.includes('hello@crystal.design'))).toBe(false);
+    expect(texts.some((text) => text.includes('hello@crystal.design'))).toBe(
+      false,
+    );
     expect(layerNamed(snap.layers, 'card')).toBeUndefined();
     expect(texts).toContain('Visible answer');
 

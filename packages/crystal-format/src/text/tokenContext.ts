@@ -17,12 +17,17 @@ export function createTextTokenContext(
   inheritTokens = false,
 ): {
   forNode(node: CrystalNode): PropertySourceTokenSnapshot;
-  resolutionForNode(node: CrystalNode): { snapshot: TokenResolutionSnapshot; themeIds: string[] };
+  resolutionForNode(node: CrystalNode): {
+    snapshot: TokenResolutionSnapshot;
+    themeIds: string[];
+  };
   dispose(): void;
 } {
   const definitions = inheritTokens ? (sources[0] ?? doc) : doc;
   const sets = new Map(definitions.tokenSets.map((set) => [set.id, set]));
-  const groups = new Map(definitions.themeGroups.map((group) => [group.id, group]));
+  const groups = new Map(
+    definitions.themeGroups.map((group) => [group.id, group]),
+  );
   const sourceNodes = new Map<string, CrystalNode>();
   for (const source of [...sources].reverse())
     for (const [id, node] of source.nodes) sourceNodes.set(id, node);
@@ -105,30 +110,43 @@ export function createTextTokenContext(
     while (current && !seen.has(current.id)) {
       seen.add(current.id);
       const overrides = current.attrs.themes;
-      if (overrides !== null && typeof overrides === 'object' && !Array.isArray(overrides)) {
+      if (
+        overrides !== null &&
+        typeof overrides === 'object' &&
+        !Array.isArray(overrides)
+      ) {
         for (const [group, theme] of Object.entries(overrides)) {
           if (!Object.hasOwn(themes, group) && typeof theme === 'string')
             themes[group] = theme;
         }
       }
       const parentId: string | null = current.parentId;
-      current = parentId === null ? undefined : doc.nodes.get(parentId) ?? sourceNodes.get(parentId);
+      current =
+        parentId === null
+          ? undefined
+          : (doc.nodes.get(parentId) ?? sourceNodes.get(parentId));
     }
     return themes;
   }
   return {
     resolutionForNode(node) {
       const overrides = themeOverrides(node);
-      const snapshot = store.getResolutionSnapshot({ themeOverrides: overrides });
-      const themeIds = [...groups.values()].flatMap(group => {
+      const snapshot = store.getResolutionSnapshot({
+        themeOverrides: overrides,
+      });
+      const themeIds = [...groups.values()].flatMap((group) => {
         const override = overrides[group.id];
         const selected = override ?? group.activeThemeId;
-        return selected && group.themes.some(theme => theme.id === selected) ? [selected] : [];
+        return selected && group.themes.some((theme) => theme.id === selected)
+          ? [selected]
+          : [];
       });
       return { snapshot, themeIds };
     },
     forNode(node) {
-      return toPropertySourceTokenSnapshot(store.getResolutionSnapshot({ themeOverrides: themeOverrides(node) }));
+      return toPropertySourceTokenSnapshot(
+        store.getResolutionSnapshot({ themeOverrides: themeOverrides(node) }),
+      );
     },
     dispose() {
       store.destroy();

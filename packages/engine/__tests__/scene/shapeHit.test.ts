@@ -64,7 +64,14 @@ describe('nodeShapeDistance — the shape, not the box around it', () => {
 
   it('follows a translated and skewed frame rather than an axis-aligned box', () => {
     const node = createNode('ellipse', {
-      transform: { x: 200, y: 100, width: 80, height: 40, rotation: 30, skew: 12 },
+      transform: {
+        x: 200,
+        y: 100,
+        width: 80,
+        height: 40,
+        rotation: 30,
+        skew: 12,
+      },
     });
     // The ellipse's own centre, wherever the frame has carried it.
     const centre = { x: 200 + 40, y: 100 + 20 };
@@ -72,7 +79,12 @@ describe('nodeShapeDistance — the shape, not the box around it', () => {
     // The four corners of the node's own box are outside an inscribed ellipse,
     // and stay outside once the box is turned and sheared.
     const affine = nodeLocalAffine(node);
-    for (const [lx, ly] of [[0, 0], [80, 0], [80, 40], [0, 40]] as const) {
+    for (const [lx, ly] of [
+      [0, 0],
+      [80, 0],
+      [80, 40],
+      [0, 40],
+    ] as const) {
       const world = {
         x: affine.a * lx + affine.c * ly + affine.tx,
         y: affine.b * lx + affine.d * ly + affine.ty,
@@ -270,8 +282,13 @@ describe('nodeShapeDistance — a reach the caller forgives', () => {
   it('reports Infinity rather than a number past the reach it was asked about', () => {
     const rect = createNode('rect', { transform: SQUARE });
     const affine = nodeLocalAffine(rect);
-    expect(nodeShapeDistance(rect, affine, { x: 108, y: 50 }, 10)).toBeCloseTo(8, 6);
-    expect(nodeShapeDistance(rect, affine, { x: 108, y: 50 }, 5)).toBe(Infinity);
+    expect(nodeShapeDistance(rect, affine, { x: 108, y: 50 }, 10)).toBeCloseTo(
+      8,
+      6,
+    );
+    expect(nodeShapeDistance(rect, affine, { x: 108, y: 50 }, 5)).toBe(
+      Infinity,
+    );
   });
 });
 
@@ -287,9 +304,7 @@ describe('nodeHitContour — the one gate both the click and the outline read', 
     const rect = createNode('rect', { transform: SQUARE });
     const contour = nodeHitContour(rect)!;
     expect(contour.subPaths).toHaveLength(1);
-    expect(
-      contour.subPaths[0]!.vertices.map((v) => [v.x, v.y]),
-    ).toEqual([
+    expect(contour.subPaths[0]!.vertices.map((v) => [v.x, v.y])).toEqual([
       [0, 0],
       [100, 0],
       [100, 100],
@@ -324,9 +339,27 @@ describe('nodeHitContour — the one gate both the click and the outline read', 
           {
             closed: true,
             vertices: [
-              { x: 0, y: 0, handleIn: null, handleOut: null, vertexType: 'straight' },
-              { x: Number.NaN, y: 10, handleIn: null, handleOut: null, vertexType: 'straight' },
-              { x: 10, y: 10, handleIn: null, handleOut: null, vertexType: 'straight' },
+              {
+                x: 0,
+                y: 0,
+                handleIn: null,
+                handleOut: null,
+                vertexType: 'straight',
+              },
+              {
+                x: Number.NaN,
+                y: 10,
+                handleIn: null,
+                handleOut: null,
+                vertexType: 'straight',
+              },
+              {
+                x: 10,
+                y: 10,
+                handleIn: null,
+                handleOut: null,
+                vertexType: 'straight',
+              },
             ],
           },
         ],
@@ -430,7 +463,10 @@ describe('nodeShapeDistance — a rounded rectangle is round', () => {
     const rect = createNode('rect', { transform: SQUARE });
     const rounded: BaseNode = {
       ...rect,
-      components: { ...rect.components, cornerRadius: { cornerRadius: uniformValue(40) } },
+      components: {
+        ...rect.components,
+        cornerRadius: { cornerRadius: uniformValue(40) },
+      },
     };
     expect(hitAt(rounded, 2, 2)?.hit).toBe(false);
     expect(hitAt(rounded, 12, 12)?.hit).toBe(true);

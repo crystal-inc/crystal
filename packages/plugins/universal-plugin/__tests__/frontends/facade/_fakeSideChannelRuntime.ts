@@ -14,7 +14,10 @@ import {
   makeFakeExportPort,
 } from '../runtime/_fakeSideChannels';
 import type { EventsHub } from '../../../src/frontends/runtime/events';
-import type { PluginRuntime, PluginUI } from '../../../src/frontends/session/types';
+import type {
+  PluginRuntime,
+  PluginUI,
+} from '../../../src/frontends/session/types';
 
 /**
  * A {@link PluginRuntime} whose R5 side-channel slots are REAL capabilities

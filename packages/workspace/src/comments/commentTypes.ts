@@ -24,10 +24,18 @@ export type CommentAnchor =
     };
 
 export type CommentAuthor =
-  | { readonly kind: 'person'; readonly accountId: string; readonly name: string }
+  | {
+      readonly kind: 'person';
+      readonly accountId: string;
+      readonly name: string;
+    }
   | { readonly kind: 'agent' };
 
-export type CommentHandoffStatus = 'running' | 'completed' | 'failed' | 'cancelled';
+export type CommentHandoffStatus =
+  | 'running'
+  | 'completed'
+  | 'failed'
+  | 'cancelled';
 
 /** A thread handed to the agent: the turn working on it and how it went. */
 export interface CommentHandoff {

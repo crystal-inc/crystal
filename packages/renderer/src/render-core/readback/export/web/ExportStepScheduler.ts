@@ -21,7 +21,8 @@ function browserPlatform(): ExportStepSchedulerPlatform {
   const cancelFrame = globalThis.cancelAnimationFrame;
   return {
     isHidden: () => doc?.hidden ?? true,
-    requestFrame: (callback) => requestFrame?.(callback) ?? setTimeout(callback, 0),
+    requestFrame: (callback) =>
+      requestFrame?.(callback) ?? setTimeout(callback, 0),
     cancelFrame: (id) => {
       if (cancelFrame && typeof id === 'number') cancelFrame(id);
       else clearTimeout(id);
@@ -43,7 +44,9 @@ export class ExportStepScheduler {
 
   constructor(platform: ExportStepSchedulerPlatform = browserPlatform()) {
     this.platform = platform;
-    this.unsubscribe = platform.subscribeVisibilityChange(this.onVisibilityChange);
+    this.unsubscribe = platform.subscribeVisibilityChange(
+      this.onVisibilityChange,
+    );
   }
 
   schedule(run: () => void): void {
@@ -64,9 +67,10 @@ export class ExportStepScheduler {
       this.pending = null;
       if (!this.disposed) run();
     };
-    const id = kind === 'task'
-      ? this.platform.setTask(callback)
-      : this.platform.requestFrame(callback);
+    const id =
+      kind === 'task'
+        ? this.platform.setTask(callback)
+        : this.platform.requestFrame(callback);
     return { kind, id, run };
   }
 

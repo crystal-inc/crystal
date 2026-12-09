@@ -28,9 +28,9 @@ import { useEditingStore } from '@/features/editor/core/stores/editing';
 function makeEmptyFragment(): { fragment: Y.XmlFragment; tempDoc: Y.Doc } {
   const tempDoc = new Y.Doc();
   const fragment = tempDoc.get('src', Y.XmlFragment);
-  const pmJson = textSchema.nodes.doc!.create(null, [
-    textSchema.nodes.paragraph!.create(null),
-  ]).toJSON();
+  const pmJson = textSchema.nodes
+    .doc!.create(null, [textSchema.nodes.paragraph!.create(null)])
+    .toJSON();
   prosemirrorJSONToYXmlFragment(textSchema, pmJson, fragment);
   return { fragment, tempDoc };
 }
@@ -39,9 +39,11 @@ function makeEmptyFragment(): { fragment: Y.XmlFragment; tempDoc: Y.Doc } {
 function makeNonEmptyFragment(): { fragment: Y.XmlFragment; tempDoc: Y.Doc } {
   const tempDoc = new Y.Doc();
   const fragment = tempDoc.get('src', Y.XmlFragment);
-  const pmJson = textSchema.nodes.doc!.create(null, [
-    textSchema.nodes.paragraph!.create(null, textSchema.text('Hello')),
-  ]).toJSON();
+  const pmJson = textSchema.nodes
+    .doc!.create(null, [
+      textSchema.nodes.paragraph!.create(null, textSchema.text('Hello')),
+    ])
+    .toJSON();
   prosemirrorJSONToYXmlFragment(textSchema, pmJson, fragment);
   return { fragment, tempDoc };
 }
@@ -76,9 +78,7 @@ describe('text creation properties handoff', () => {
   };
 
   it('keys a creation snapshot to the new node and consumes it exactly once', () => {
-    useEditingStore
-      .getState()
-      .enterEditing('new-text', creationProperties);
+    useEditingStore.getState().enterEditing('new-text', creationProperties);
 
     expect(
       useEditingStore.getState().consumeTextCreationProperties('other-text'),
@@ -92,9 +92,7 @@ describe('text creation properties handoff', () => {
   });
 
   it('entering existing text clears a stale creation handoff', () => {
-    useEditingStore
-      .getState()
-      .enterEditing('new-text', creationProperties);
+    useEditingStore.getState().enterEditing('new-text', creationProperties);
     useEditingStore.getState().enterEditing('existing-text');
 
     expect(
@@ -112,7 +110,9 @@ describe('text creation properties handoff', () => {
 
 describe('exitEditing — empty-delete contract', () => {
   it('exitEditing deletes an empty text node', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: `test-${crypto.randomUUID()}` });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `test-${crypto.randomUUID()}`,
+    });
     setCurrentDoc(doc);
     const page = doc.getPages()[0]!;
     useSceneStore.setState({ graph: page.sceneGraph } as never);
@@ -126,7 +126,12 @@ describe('exitEditing — empty-delete contract', () => {
       parentId: null,
       components: {
         transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-        appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+        appearance: {
+          opacity: 1,
+          visible: true,
+          locked: false,
+          blendMode: 'normal',
+        },
         text: {
           autoResize: 'auto-both',
           verticalAlign: 'top',
@@ -152,7 +157,9 @@ describe('exitEditing — empty-delete contract', () => {
   });
 
   it('exitEditing does NOT delete a non-empty text node', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: `test-${crypto.randomUUID()}` });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `test-${crypto.randomUUID()}`,
+    });
     setCurrentDoc(doc);
     const page = doc.getPages()[0]!;
     useSceneStore.setState({ graph: page.sceneGraph } as never);
@@ -166,7 +173,12 @@ describe('exitEditing — empty-delete contract', () => {
       parentId: null,
       components: {
         transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-        appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+        appearance: {
+          opacity: 1,
+          visible: true,
+          locked: false,
+          blendMode: 'normal',
+        },
         text: {
           autoResize: 'auto-both',
           verticalAlign: 'top',
@@ -192,7 +204,9 @@ describe('exitEditing — empty-delete contract', () => {
   });
 
   it('simulated strict-mode mount/unmount cycle does NOT delete an empty text node', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: `test-${crypto.randomUUID()}` });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `test-${crypto.randomUUID()}`,
+    });
     setCurrentDoc(doc);
     const page = doc.getPages()[0]!;
     useSceneStore.setState({ graph: page.sceneGraph } as never);
@@ -206,7 +220,12 @@ describe('exitEditing — empty-delete contract', () => {
       parentId: null,
       components: {
         transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-        appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+        appearance: {
+          opacity: 1,
+          visible: true,
+          locked: false,
+          blendMode: 'normal',
+        },
         text: {
           autoResize: 'auto-both',
           verticalAlign: 'top',
@@ -246,7 +265,9 @@ describe('exitEditing — empty-delete contract', () => {
     // microtask reads the scene store at execution time, it sees the NEW
     // page's graph and the empty text node on the OLD page survives.
     // The fix captures the graph + doc at `enterEditing` time.
-    const doc = await WorkspaceTesting.open({ workspaceId: `test-${crypto.randomUUID()}` });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `test-${crypto.randomUUID()}`,
+    });
     setCurrentDoc(doc);
     const pageA = doc.getPages()[0]!;
     const pageBId = doc.addPage('Page B');
@@ -263,7 +284,12 @@ describe('exitEditing — empty-delete contract', () => {
       parentId: null,
       components: {
         transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-        appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+        appearance: {
+          opacity: 1,
+          visible: true,
+          locked: false,
+          blendMode: 'normal',
+        },
         text: {
           autoResize: 'auto-both',
           verticalAlign: 'top',
@@ -309,7 +335,9 @@ describe('exitEditing — empty-delete contract', () => {
 
 describe('editing-mode undo integration', () => {
   it('cmd+z after enterEditing exits editing mode', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: `test-${crypto.randomUUID()}` });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `test-${crypto.randomUUID()}`,
+    });
     setCurrentDoc(doc);
     const page = doc.getPages()[0]!;
     useSceneStore.setState({ graph: page.sceneGraph } as never);
@@ -323,7 +351,12 @@ describe('editing-mode undo integration', () => {
       parentId: null,
       components: {
         transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-        appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+        appearance: {
+          opacity: 1,
+          visible: true,
+          locked: false,
+          blendMode: 'normal',
+        },
         text: {
           autoResize: 'auto-both',
           verticalAlign: 'top',
@@ -348,7 +381,9 @@ describe('editing-mode undo integration', () => {
   });
 
   it('undo of empty-text delete → exit again deletes again (pendingCleanup refreshed via bridge)', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: `test-${crypto.randomUUID()}` });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `test-${crypto.randomUUID()}`,
+    });
     setCurrentDoc(doc);
     const page = doc.getPages()[0]!;
     useSceneStore.setState({ graph: page.sceneGraph } as never);
@@ -362,7 +397,12 @@ describe('editing-mode undo integration', () => {
       parentId: null,
       components: {
         transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-        appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+        appearance: {
+          opacity: 1,
+          visible: true,
+          locked: false,
+          blendMode: 'normal',
+        },
         text: {
           autoResize: 'auto-both',
           verticalAlign: 'top',
@@ -396,7 +436,9 @@ describe('editing-mode undo integration', () => {
   });
 
   it('cmd+z after empty-text delete restores node AND re-enters editing', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: `test-${crypto.randomUUID()}` });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `test-${crypto.randomUUID()}`,
+    });
     setCurrentDoc(doc);
     const page = doc.getPages()[0]!;
     useSceneStore.setState({ graph: page.sceneGraph } as never);
@@ -410,7 +452,12 @@ describe('editing-mode undo integration', () => {
       parentId: null,
       components: {
         transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-        appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+        appearance: {
+          opacity: 1,
+          visible: true,
+          locked: false,
+          blendMode: 'normal',
+        },
         text: {
           autoResize: 'auto-both',
           verticalAlign: 'top',
@@ -443,7 +490,9 @@ describe('editing-mode undo integration', () => {
   });
 
   it('enter / exit editing ride undo and redo without writing into the Y.Doc', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: `test-${crypto.randomUUID()}` });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `test-${crypto.randomUUID()}`,
+    });
     setCurrentDoc(doc);
     const page = doc.getPages()[0]!;
     useSceneStore.setState({ graph: page.sceneGraph } as never);
@@ -457,7 +506,12 @@ describe('editing-mode undo integration', () => {
       parentId: null,
       components: {
         transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-        appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+        appearance: {
+          opacity: 1,
+          visible: true,
+          locked: false,
+          blendMode: 'normal',
+        },
         text: {
           autoResize: 'auto-both',
           verticalAlign: 'top',

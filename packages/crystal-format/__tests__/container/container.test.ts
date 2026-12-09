@@ -107,7 +107,9 @@ describe('container', () => {
         ...entries,
         'manifest.json': strToU8(JSON.stringify(manifest)),
       });
-      expect(unpack(invalid), `${key}=${JSON.stringify(value)}`).toMatchObject({ ok: false });
+      expect(unpack(invalid), `${key}=${JSON.stringify(value)}`).toMatchObject({
+        ok: false,
+      });
     }
   });
 
@@ -193,7 +195,33 @@ describe('container', () => {
       image.name = 'I';
       doc.getPages()[0]!.sceneGraph.addNode(image, null);
       const text = createNode('text');
-      text.components.text!.doc = buildTextDocFragment([{ runs: [{ text: 'Image', marks: [{ type: 'fills', attrs: { value: [{ paint: { type: 'image', imageHash: 'text-used', scaleMode: 'fill' }, opacity: 1, visible: true }] } }] }] }]);
+      text.components.text!.doc = buildTextDocFragment([
+        {
+          runs: [
+            {
+              text: 'Image',
+              marks: [
+                {
+                  type: 'fills',
+                  attrs: {
+                    value: [
+                      {
+                        paint: {
+                          type: 'image',
+                          imageHash: 'text-used',
+                          scaleMode: 'fill',
+                        },
+                        opacity: 1,
+                        visible: true,
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      ]);
       doc.getPages()[0]!.sceneGraph.addNode(text, null);
     });
     const assets = await collectAssets(doc, fromWorkspace(doc));

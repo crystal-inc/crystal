@@ -23,7 +23,9 @@ export interface CompareOutcome {
 /** Exported so `compare.test.ts`'s real-ref success-path test can use the SAME resolution
  *  `compareAgainstRef` uses. */
 export function repoRoot(): string {
-  return execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
+  return execFileSync('git', ['rev-parse', '--show-toplevel'], {
+    encoding: 'utf8',
+  }).trim();
 }
 
 function resolveCommit(ref: string, cwd: string): string {
@@ -34,7 +36,9 @@ function resolveCommit(ref: string, cwd: string): string {
       stdio: ['ignore', 'pipe', 'pipe'],
     }).trim();
   } catch {
-    throw new Error(`--compare: "${ref}" does not resolve to a commit in this repository`);
+    throw new Error(
+      `--compare: "${ref}" does not resolve to a commit in this repository`,
+    );
   }
 }
 
@@ -83,12 +87,18 @@ export async function runAtCommit(
       );
     }
 
-    log(`[compare] pnpm install --frozen-lockfile at ${commit.slice(0, 12)} (this can take a while on a cold store)…`);
-    execFileSync('pnpm', ['install', '--frozen-lockfile', '--filter', '@repo/perf...'], {
-      cwd: worktreeDir,
-      stdio: 'pipe',
-      timeout: INSTALL_TIMEOUT_MS,
-    });
+    log(
+      `[compare] pnpm install --frozen-lockfile at ${commit.slice(0, 12)} (this can take a while on a cold store)…`,
+    );
+    execFileSync(
+      'pnpm',
+      ['install', '--frozen-lockfile', '--filter', '@repo/perf...'],
+      {
+        cwd: worktreeDir,
+        stdio: 'pipe',
+        timeout: INSTALL_TIMEOUT_MS,
+      },
+    );
 
     const resultPath = join(worktreeDir, 'compare-result.json');
     const args = buildPassthroughArgs(opts, resultPath);
@@ -103,7 +113,10 @@ export async function runAtCommit(
   } finally {
     log(`[compare] removing the temporary worktree…`);
     try {
-      execFileSync('git', ['worktree', 'remove', '--force', worktreeDir], { cwd: root, stdio: 'pipe' });
+      execFileSync('git', ['worktree', 'remove', '--force', worktreeDir], {
+        cwd: root,
+        stdio: 'pipe',
+      });
     } catch {
       // Best-effort fallback: registration may never have completed, or `remove` itself
       // failed — either way, delete the temp directory directly.
@@ -123,11 +136,18 @@ export async function compareAgainstRef(
   log: (msg: string) => void = () => {},
 ): Promise<CompareOutcome> {
   const root = repoRoot();
-  const headCommit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
+  const headCommit = execFileSync('git', ['rev-parse', 'HEAD'], {
+    cwd: root,
+    encoding: 'utf8',
+  }).trim();
   const baseCommit = resolveCommit(ref, root);
 
   log('[compare] running the CURRENT tree…');
-  const afterRun = await runAll({ ...opts, onProgress: (t, i, n) => log(`[compare] (${i}/${n}) ${t.script} @ ${t.scene}…`) });
+  const afterRun = await runAll({
+    ...opts,
+    onProgress: (t, i, n) =>
+      log(`[compare] (${i}/${n}) ${t.script} @ ${t.scene}…`),
+  });
   const after = buildOutput(PERF_HARNESS_VERSION, afterRun);
 
   const before = await runAtCommit(baseCommit, root, opts, log);
@@ -136,7 +156,7 @@ export async function compareAgainstRef(
     (opts.sceneIds?.length ?? 0) > 0
       ? 'Every selected script ran against every --scene given, on both sides.'
       : 'No --scene given: each side ran every selected script against ITS OWN declared scene. ' +
-        'If a script\'s default scene differs between the two refs, its rows appear as ' +
+        "If a script's default scene differs between the two refs, its rows appear as " +
         'before-only/after-only rather than a diff — pass --scene explicitly to force a pairing.';
 
   return {

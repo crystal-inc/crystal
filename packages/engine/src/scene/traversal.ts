@@ -104,9 +104,11 @@ export function hitTest(
 
   // Probe children in reverse paint order, then their parent. Keeping the
   // sibling cursor allows a topmost hit to finish without enumerating its peers.
-  const stack: { ids: readonly string[]; next: number; parentHit: string | null }[] = [
-    { ids: rootIds, next: rootIds.length, parentHit: null },
-  ];
+  const stack: {
+    ids: readonly string[];
+    next: number;
+    parentHit: string | null;
+  }[] = [{ ids: rootIds, next: rootIds.length, parentHit: null }];
   while (stack.length) {
     const frame = stack[stack.length - 1]!;
     let hitId: string | null;
@@ -118,10 +120,15 @@ export function hitTest(
       if (candidateBranches && !candidateBranches.has(id)) continue;
       const node = graph.getNode(id);
       if (!node?.components.appearance.visible) continue;
-      hitId = !isInertContainer(node) && (!candidateIds || candidateIds.has(id)) ? id : null;
-      if (hasComponent(node, 'children') && (
-        !node.components.children.clipContent || nodeClipContainsPoint(node, nodeWorldAffine(graph, id), worldPoint)
-      )) {
+      hitId =
+        !isInertContainer(node) && (!candidateIds || candidateIds.has(id))
+          ? id
+          : null;
+      if (
+        hasComponent(node, 'children') &&
+        (!node.components.children.clipContent ||
+          nodeClipContainsPoint(node, nodeWorldAffine(graph, id), worldPoint))
+      ) {
         const ids = autoLayoutPaintOrder(node, graph.getChildIds(id));
         if (ids.length) {
           stack.push({ ids, next: ids.length, parentHit: hitId });
@@ -129,7 +136,18 @@ export function hitTest(
         }
       }
     }
-    if (hitId !== null && nodeHitDistance(graph, hitId, worldPoint, sliceOutlineTolerance, fullHitIds, grabTolerance, effectiveBox) <= grabTolerance) {
+    if (
+      hitId !== null &&
+      nodeHitDistance(
+        graph,
+        hitId,
+        worldPoint,
+        sliceOutlineTolerance,
+        fullHitIds,
+        grabTolerance,
+        effectiveBox,
+      ) <= grabTolerance
+    ) {
       return hitId;
     }
   }

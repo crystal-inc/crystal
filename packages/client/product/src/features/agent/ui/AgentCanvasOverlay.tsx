@@ -70,7 +70,8 @@ export function AgentCanvasOverlay() {
             .graph?.getAncestors(id)
             .map((node) => node.id) ?? [],
         setReveals: (reveals) => session.getEngine()?.sceneReveal?.set(reveals),
-        supportsFrameGrowth: () => session.getEngine()?.sceneReveal?.supportsFrameGrowth === true,
+        supportsFrameGrowth: () =>
+          session.getEngine()?.sceneReveal?.supportsFrameGrowth === true,
         getPageId: () => attachedCanvasScene(session)?.page.id ?? '',
         getFrameIds: (ids) => readAgentCanvasFrameIds(session, ids),
         getRootIds: () => readAgentCanvasRootIds(session),

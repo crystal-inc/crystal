@@ -201,15 +201,18 @@ it('cold lookup failure keeps warm delivery available without exposing the plugi
 
 describe('mailed account links handed to the app', () => {
   it('opens the confirm and reset screens with their token', () => {
-    expect(nativeLinkTarget('crystal-auth://confirm#token=abc', 'crystal-auth')).toBe(
-      '/auth/confirm?token=abc',
-    );
-    expect(nativeLinkTarget('crystal-auth-dev-s1://reset#token=a%20b', 'crystal-auth-dev-s1')).toBe(
-      '/auth/reset?token=a+b',
-    );
-    expect(nativeLinkTarget('crystal-auth://invitations#token=x', 'crystal-auth')).toBe(
-      '/invitations#token=x',
-    );
+    expect(
+      nativeLinkTarget('crystal-auth://confirm#token=abc', 'crystal-auth'),
+    ).toBe('/auth/confirm?token=abc');
+    expect(
+      nativeLinkTarget(
+        'crystal-auth-dev-s1://reset#token=a%20b',
+        'crystal-auth-dev-s1',
+      ),
+    ).toBe('/auth/reset?token=a+b');
+    expect(
+      nativeLinkTarget('crystal-auth://invitations#token=x', 'crystal-auth'),
+    ).toBe('/invitations#token=x');
   });
 
   it.each([

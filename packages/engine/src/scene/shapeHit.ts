@@ -8,7 +8,11 @@
  * there would turn a one-way dependency into a cycle for the sake of adjacency.
  */
 
-import { type Affine2D, invertAffine, mapAffinePoint } from '../geometry/affine';
+import {
+  type Affine2D,
+  invertAffine,
+  mapAffinePoint,
+} from '../geometry/affine';
 import {
   getNodeStrokeOutset,
   getNodeStrokeOutsetPerSide,

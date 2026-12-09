@@ -109,7 +109,7 @@ it('reads a link-only hosted preview asset using the exact manifest request orig
   await opened.catalog.destroy();
 });
 
-it('reads hosted page previews through the file\'s link origin and reports their changes', async () => {
+it("reads hosted page previews through the file's link origin and reports their changes", async () => {
   const { openHostedWorkspaceCatalog } =
     await import('@/features/workspace-catalog/hostedCatalogApi');
   const calls: Request[] = [];
@@ -136,7 +136,8 @@ it('reads hosted page previews through the file\'s link origin and reports their
               );
               request.signal.addEventListener(
                 'abort',
-                () => controller.error(new DOMException('Aborted', 'AbortError')),
+                () =>
+                  controller.error(new DOMException('Aborted', 'AbortError')),
                 { once: true },
               );
             },
@@ -168,7 +169,9 @@ it('reads hosted page previews through the file\'s link origin and reports their
   });
   try {
     const changed: string[] = [];
-    const stop = opened.catalog.pagePreviews.subscribe((id) => changed.push(id));
+    const stop = opened.catalog.pagePreviews.subscribe((id) =>
+      changed.push(id),
+    );
     await vi.waitFor(() => expect(changed).toContain('file'));
     stop();
     opened.runtime.links.remember(
@@ -179,7 +182,9 @@ it('reads hosted page previews through the file\'s link origin and reports their
     );
     expect(record).toMatchObject({ pageId: 'page', fingerprint: 'pf1:abc' });
     expect(record!.reference).toMatch(/^hosted-preview:/);
-    expect(await opened.catalog.pagePreviews.readAsset(record!.reference)).toEqual({
+    expect(
+      await opened.catalog.pagePreviews.readAsset(record!.reference),
+    ).toEqual({
       bytes: new Uint8Array([255, 216, 255, 217]),
       mimeType: 'image/jpeg',
     });
@@ -370,41 +375,71 @@ it('shares the actor catalog feed with editor access while retaining the editor 
 });
 
 it('keeps agent commands on the shipped route and external ownership on its own route', async () => {
-  const { createEditorResourceOrigin } = await import('@/features/editor/core/workspace/createEditorResourceOrigin');
+  const { createEditorResourceOrigin } =
+    await import('@/features/editor/core/workspace/createEditorResourceOrigin');
   const requests: Request[] = [];
   vi.stubGlobal('fetch', async (request: Request) => {
     requests.push(request);
     return Response.json({ json: { action: 'find-write', receipt: null } });
   });
-  const origin = createEditorResourceOrigin(signedInProductAuth().session, 'file');
-  const command = { action: 'find-write' as const, documentId: 'file', commandId: 'command' };
+  const origin = createEditorResourceOrigin(
+    signedInProductAuth().session,
+    'file',
+  );
+  const command = {
+    action: 'find-write' as const,
+    documentId: 'file',
+    commandId: 'command',
+  };
   const signal = new AbortController().signal;
   try {
     await origin.executeAgentDocument({ ...command, turnId: 'turn' }, signal);
-    await origin.executeAgentDocument({ ...command, externalOwner: { source: 'mcp', externalOwnerId: 'connection' } }, signal);
-    expect(requests.map(request => new URL(request.url).pathname)).toEqual([
-      '/rpc/agentDocument/execute', '/rpc/externalDocument/execute',
+    await origin.executeAgentDocument(
+      {
+        ...command,
+        externalOwner: { source: 'mcp', externalOwnerId: 'connection' },
+      },
+      signal,
+    );
+    expect(requests.map((request) => new URL(request.url).pathname)).toEqual([
+      '/rpc/agentDocument/execute',
+      '/rpc/externalDocument/execute',
     ]);
-    expect(requests.map(request => request.headers.get('x-crystal-csrf'))).toEqual(['test-csrf-proof', 'test-csrf-proof']);
+    expect(
+      requests.map((request) => request.headers.get('x-crystal-csrf')),
+    ).toEqual(['test-csrf-proof', 'test-csrf-proof']);
   } finally {
     origin.releaseOrigin();
   }
 });
 
 it('refuses a missing external endpoint without falling back to an agent mutation', async () => {
-  const { createEditorResourceOrigin } = await import('@/features/editor/core/workspace/createEditorResourceOrigin');
+  const { createEditorResourceOrigin } =
+    await import('@/features/editor/core/workspace/createEditorResourceOrigin');
   const requests: Request[] = [];
   vi.stubGlobal('fetch', async (request: Request) => {
     requests.push(request);
     return new Response(null, { status: 404 });
   });
-  const origin = createEditorResourceOrigin(signedInProductAuth().session, 'file');
+  const origin = createEditorResourceOrigin(
+    signedInProductAuth().session,
+    'file',
+  );
   try {
-    await expect(origin.executeAgentDocument({
-      action: 'find-write', documentId: 'file', commandId: 'command',
-      externalOwner: { source: 'mcp', externalOwnerId: 'connection' },
-    }, new AbortController().signal)).rejects.toMatchObject({ code: 'document-access-denied' });
-    expect(requests.map(request => new URL(request.url).pathname)).toEqual(['/rpc/externalDocument/execute']);
+    await expect(
+      origin.executeAgentDocument(
+        {
+          action: 'find-write',
+          documentId: 'file',
+          commandId: 'command',
+          externalOwner: { source: 'mcp', externalOwnerId: 'connection' },
+        },
+        new AbortController().signal,
+      ),
+    ).rejects.toMatchObject({ code: 'document-access-denied' });
+    expect(requests.map((request) => new URL(request.url).pathname)).toEqual([
+      '/rpc/externalDocument/execute',
+    ]);
   } finally {
     origin.releaseOrigin();
   }

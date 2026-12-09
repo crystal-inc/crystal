@@ -24,11 +24,17 @@ import type { VariableRef, VariableSetRef } from '../variable';
  *   6. on failure: remove new nodes, invoke deferred compensation, and restore
  *      immediate-host checkpoints without masking the original error.
  */
-export function createBackend<H, S, V>(adapter: HostAdapter<H, S, V>): HostBackend {
+export function createBackend<H, S, V>(
+  adapter: HostAdapter<H, S, V>,
+): HostBackend {
   const resolve = (ctx: Map<NodeId, H>, ref: NodeId): H => {
     const handle = ctx.get(ref);
     if (handle === undefined) {
-      throw new Unavailable('node.resolve', adapter.host, `node "${String(ref)}" is not in this commit's context`);
+      throw new Unavailable(
+        'node.resolve',
+        adapter.host,
+        `node "${String(ref)}" is not in this commit's context`,
+      );
     }
     return handle;
   };
@@ -84,12 +90,23 @@ export function createBackend<H, S, V>(adapter: HostAdapter<H, S, V>): HostBacke
         const warnings: DegradeWarning[] = [];
         for (const [field, value] of Object.entries(op.config)) {
           if (value === undefined) continue;
-          warnings.push(...applyOne(ctx, variableSets, variables, routeSetOp(field, op.ref, value)));
+          warnings.push(
+            ...applyOne(
+              ctx,
+              variableSets,
+              variables,
+              routeSetOp(field, op.ref, value),
+            ),
+          );
         }
         return warnings;
       }
       case 'place-node':
-        adapter.placeNode(resolve(ctx, op.ref), op.parent === null ? null : resolve(ctx, op.parent), op.index);
+        adapter.placeNode(
+          resolve(ctx, op.ref),
+          op.parent === null ? null : resolve(ctx, op.parent),
+          op.index,
+        );
         return [];
       case 'group': {
         const handle = adapter.groupNodes(
@@ -104,52 +121,109 @@ export function createBackend<H, S, V>(adapter: HostAdapter<H, S, V>): HostBacke
         adapter.ungroup(resolve(ctx, op.ref));
         return [];
       case 'set-scalar':
-        return enrich(adapter.setScalar(resolve(ctx, op.ref), op.prop, op.value), op.ref);
+        return enrich(
+          adapter.setScalar(resolve(ctx, op.ref), op.prop, op.value),
+          op.ref,
+        );
       case 'set-fills':
         return enrich(adapter.setFills(resolve(ctx, op.ref), op.value), op.ref);
       case 'set-strokes':
-        return enrich(adapter.setStrokes(resolve(ctx, op.ref), op.value), op.ref);
+        return enrich(
+          adapter.setStrokes(resolve(ctx, op.ref), op.value),
+          op.ref,
+        );
       case 'set-effects':
-        return enrich(adapter.setEffects(resolve(ctx, op.ref), op.value), op.ref);
+        return enrich(
+          adapter.setEffects(resolve(ctx, op.ref), op.value),
+          op.ref,
+        );
       case 'set-text':
-        return enrich(adapter.setText(resolve(ctx, op.ref), op.characters), op.ref);
+        return enrich(
+          adapter.setText(resolve(ctx, op.ref), op.characters),
+          op.ref,
+        );
       case 'set-image-properties':
-        return enrich(adapter.setImageProperties(resolve(ctx, op.ref), op.value), op.ref);
+        return enrich(
+          adapter.setImageProperties(resolve(ctx, op.ref), op.value),
+          op.ref,
+        );
       case 'set-flex-layout':
-        return enrich(adapter.setFlexLayout(resolve(ctx, op.ref), op.value), op.ref);
+        return enrich(
+          adapter.setFlexLayout(resolve(ctx, op.ref), op.value),
+          op.ref,
+        );
       case 'set-flex-child':
-        return enrich(adapter.setFlexChild(resolve(ctx, op.ref), resolve(ctx, op.parent), op.value), op.ref);
+        return enrich(
+          adapter.setFlexChild(
+            resolve(ctx, op.ref),
+            resolve(ctx, op.parent),
+            op.value,
+          ),
+          op.ref,
+        );
       case 'create-variable-set':
         variableSets.set(op.ref, adapter.variables.createSet(op.name));
         return [];
       case 'create-variable': {
         const set = variableSets.get(op.set);
         if (set === undefined) {
-          throw new Unavailable('variables.set', adapter.host, `variable set "${String(op.set)}" is not in this commit's context`);
+          throw new Unavailable(
+            'variables.set',
+            adapter.host,
+            `variable set "${String(op.set)}" is not in this commit's context`,
+          );
         }
-        variables.set(op.ref, adapter.variables.createVariable(set, op.name, op.value));
+        variables.set(
+          op.ref,
+          adapter.variables.createVariable(set, op.name, op.value),
+        );
         return [];
       }
       case 'set-private-plugin-data':
         adapter.pluginData.setPrivate(resolve(ctx, op.ref), op.key, op.value);
         return [];
       case 'set-shared-plugin-data':
-        adapter.pluginData.setShared(resolve(ctx, op.ref), op.namespace, op.key, op.value);
+        adapter.pluginData.setShared(
+          resolve(ctx, op.ref),
+          op.namespace,
+          op.key,
+          op.value,
+        );
         return [];
       case 'set-corner':
-        return enrich(adapter.setCorner(resolve(ctx, op.ref), op.value), op.ref);
+        return enrich(
+          adapter.setCorner(resolve(ctx, op.ref), op.value),
+          op.ref,
+        );
       case 'set-constraints':
-        return enrich(adapter.setConstraints(resolve(ctx, op.ref), op.value), op.ref);
+        return enrich(
+          adapter.setConstraints(resolve(ctx, op.ref), op.value),
+          op.ref,
+        );
       case 'set-layout-grids':
-        return enrich(adapter.setLayoutGrids(resolve(ctx, op.ref), op.value), op.ref);
+        return enrich(
+          adapter.setLayoutGrids(resolve(ctx, op.ref), op.value),
+          op.ref,
+        );
       case 'set-component-property':
-        return enrich(adapter.setComponentProperty(resolve(ctx, op.ref), op.defId, op.value), op.ref);
+        return enrich(
+          adapter.setComponentProperty(
+            resolve(ctx, op.ref),
+            op.defId,
+            op.value,
+          ),
+          op.ref,
+        );
       case 'remove':
         adapter.remove(resolve(ctx, op.ref));
         return [];
       default: {
         const _never: never = op;
-        throw new Unavailable('node.apply', adapter.host, `unhandled operation: ${JSON.stringify(_never)}`);
+        throw new Unavailable(
+          'node.apply',
+          adapter.host,
+          `unhandled operation: ${JSON.stringify(_never)}`,
+        );
       }
     }
   };
@@ -231,7 +305,11 @@ export function createBackend<H, S, V>(adapter: HostAdapter<H, S, V>): HostBacke
         return;
       default: {
         const _never: never = op;
-        throw new Unavailable('node.validate', adapter.host, `unhandled operation: ${JSON.stringify(_never)}`);
+        throw new Unavailable(
+          'node.validate',
+          adapter.host,
+          `unhandled operation: ${JSON.stringify(_never)}`,
+        );
       }
     }
   };
@@ -240,10 +318,24 @@ export function createBackend<H, S, V>(adapter: HostAdapter<H, S, V>): HostBacke
   // adapter implements it (crystal). A one-shot recorder adapter (figma/penpot)
   // omits these, so the spread contributes nothing and the backend stays narrow.
   const richReadPort = {
-    ...(adapter.getNodeRich ? { getNodeRich: (id: NodeId) => adapter.getNodeRich!(id) } : {}),
-    ...(adapter.findAll ? { findAll: (filter?: Parameters<NonNullable<HostAdapter<H, S, V>['findAll']>>[0]) => adapter.findAll!(filter) } : {}),
-    ...(adapter.getSelectionRich ? { getSelectionRich: () => adapter.getSelectionRich!() } : {}),
-    ...(adapter.getPageRoot ? { getPageRoot: () => adapter.getPageRoot!() } : {}),
+    ...(adapter.getNodeRich
+      ? { getNodeRich: (id: NodeId) => adapter.getNodeRich!(id) }
+      : {}),
+    ...(adapter.findAll
+      ? {
+          findAll: (
+            filter?: Parameters<
+              NonNullable<HostAdapter<H, S, V>['findAll']>
+            >[0],
+          ) => adapter.findAll!(filter),
+        }
+      : {}),
+    ...(adapter.getSelectionRich
+      ? { getSelectionRich: () => adapter.getSelectionRich!() }
+      : {}),
+    ...(adapter.getPageRoot
+      ? { getPageRoot: () => adapter.getPageRoot!() }
+      : {}),
   };
 
   return {
@@ -279,7 +371,13 @@ export function createBackend<H, S, V>(adapter: HostAdapter<H, S, V>): HostBacke
         if (ref !== null && !materialized.has(ref)) external.add(ref);
       };
       for (const op of ops) {
-        if (op.kind !== 'create' && op.kind !== 'group' && op.kind !== 'create-variable-set' && op.kind !== 'create-variable') includeExternal(op.ref);
+        if (
+          op.kind !== 'create' &&
+          op.kind !== 'group' &&
+          op.kind !== 'create-variable-set' &&
+          op.kind !== 'create-variable'
+        )
+          includeExternal(op.ref);
         if (op.kind === 'place-node') includeExternal(op.parent);
         if (op.kind === 'set-flex-child') includeExternal(op.parent);
         if (op.kind === 'group') {
@@ -292,7 +390,11 @@ export function createBackend<H, S, V>(adapter: HostAdapter<H, S, V>): HostBacke
         if (handle === null) {
           // Resolve the complete target set before the first mutation. Missing
           // external refs are handle-dependent, but discovery itself is read-only.
-          throw new Unavailable('node.resolve', adapter.host, `node "${String(id)}" does not exist`);
+          throw new Unavailable(
+            'node.resolve',
+            adapter.host,
+            `node "${String(id)}" does not exist`,
+          );
         }
         ctx.set(id, handle);
       }
@@ -301,20 +403,30 @@ export function createBackend<H, S, V>(adapter: HostAdapter<H, S, V>): HostBacke
       // preserving immediate-host atomicity without mutating then compensating.
       if (adapter.assertTarget) {
         for (const op of ops) {
-          if (op.kind === 'create-variable-set' || op.kind === 'create-variable') continue;
+          if (
+            op.kind === 'create-variable-set' ||
+            op.kind === 'create-variable'
+          )
+            continue;
           if (!external.has(op.ref)) continue;
           adapter.assertTarget(resolve(ctx, op.ref), op);
         }
       }
       const checkpoints = new Map<NodeId, unknown>();
       if (adapter.checkpoint && adapter.restore) {
-        for (const id of external) checkpoints.set(id, adapter.checkpoint(resolve(ctx, id)));
+        for (const id of external)
+          checkpoints.set(id, adapter.checkpoint(resolve(ctx, id)));
       }
 
-      const pluginDataCheckpoints: Array<{ handle: H; checkpoint: unknown }> = [];
+      const pluginDataCheckpoints: Array<{ handle: H; checkpoint: unknown }> =
+        [];
       if (adapter.pluginData.checkpoint && adapter.pluginData.restore) {
         for (const op of ops) {
-          if ((op.kind !== 'set-private-plugin-data' && op.kind !== 'set-shared-plugin-data') || !external.has(op.ref))
+          if (
+            (op.kind !== 'set-private-plugin-data' &&
+              op.kind !== 'set-shared-plugin-data') ||
+            !external.has(op.ref)
+          )
             continue;
           const handle = resolve(ctx, op.ref);
           pluginDataCheckpoints.push({
@@ -328,13 +440,19 @@ export function createBackend<H, S, V>(adapter: HostAdapter<H, S, V>): HostBacke
       // if the commit LANDS (below) — a rollback-throw discards them, since the
       // writes they described were reverted.
       const warnings: DegradeWarning[] = [];
-      const commitContext: HostCommitContext<H, S, V> = { nodes: ctx, variableSets, variables };
+      const commitContext: HostCommitContext<H, S, V> = {
+        nodes: ctx,
+        variableSets,
+        variables,
+      };
       try {
         for (const op of ops) {
-          if (op.kind !== 'remove' && op.kind !== 'ungroup') warnings.push(...applyOne(ctx, variableSets, variables, op));
+          if (op.kind !== 'remove' && op.kind !== 'ungroup')
+            warnings.push(...applyOne(ctx, variableSets, variables, op));
         }
         for (const op of ops) {
-          if (op.kind === 'remove' || op.kind === 'ungroup') warnings.push(...applyOne(ctx, variableSets, variables, op));
+          if (op.kind === 'remove' || op.kind === 'ungroup')
+            warnings.push(...applyOne(ctx, variableSets, variables, op));
         }
         // Deferred adapters buffer during apply. Keep flush inside the same error
         // boundary so their rollback hook can compensate a partially failed drain.
@@ -389,7 +507,10 @@ export function createBackend<H, S, V>(adapter: HostAdapter<H, S, V>): HostBacke
           }
         }
         if (adapter.pluginData.restore) {
-          for (const { handle, checkpoint } of pluginDataCheckpoints.reverse()) {
+          for (const {
+            handle,
+            checkpoint,
+          } of pluginDataCheckpoints.reverse()) {
             try {
               await adapter.pluginData.restore(handle, checkpoint);
             } catch {

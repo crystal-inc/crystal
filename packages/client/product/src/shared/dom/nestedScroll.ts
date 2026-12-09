@@ -11,7 +11,8 @@ export function nestedScrollContainer(
 ): HTMLElement | null {
   let element = target instanceof Element ? target : null;
   while (element && element !== boundary) {
-    if (element instanceof HTMLElement && scrolls(element, axis)) return element;
+    if (element instanceof HTMLElement && scrolls(element, axis))
+      return element;
     element = element.parentElement;
   }
   return null;

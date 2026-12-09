@@ -676,11 +676,7 @@ function parseComponentProps(
 
 function parsePoints(c: Cursor): DecodedPointsV2 {
   const count = c.u16();
-  const start = assertKnown(
-    c.u8(),
-    KNOWN_ARROWHEAD_BYTES,
-    'arrowhead',
-  );
+  const start = assertKnown(c.u8(), KNOWN_ARROWHEAD_BYTES, 'arrowhead');
   const end = assertKnown(c.u8(), KNOWN_ARROWHEAD_BYTES, 'arrowhead');
   const points: [number, number][] = [];
   for (let i = 0; i < count; i++) {
@@ -863,7 +859,8 @@ function parseText(
       off += TEXT_SPAN_RECORD_SIZE;
       const fillCursor = new Cursor(view, off, off + fillsByteLength);
       const fills = parseFills(fillCursor);
-      if (fillCursor.pos !== off + fillsByteLength) throw new Error('text Fill length mismatch');
+      if (fillCursor.pos !== off + fillsByteLength)
+        throw new Error('text Fill length mismatch');
       off += fillsByteLength;
 
       spanByteLens.push(byteLen);

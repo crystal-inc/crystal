@@ -52,4 +52,8 @@ export {
   settleComponentSourceWrites,
   type ComponentSourceWrite,
 } from './componentSourceScope';
-export { reconcileValueSources, reconcileValueSourcesInSlices, type ValueSourceInvalidation } from './reconcileValueSources';
+export {
+  reconcileValueSources,
+  reconcileValueSourcesInSlices,
+  type ValueSourceInvalidation,
+} from './reconcileValueSources';

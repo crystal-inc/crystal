@@ -56,7 +56,9 @@ function phaseRank(phase: string): number {
  *  required: a brand-new or newly-unmeasured metric has nothing to have
  *  gone UP from. */
 function phaseWentUp(delta: Delta): boolean {
-  return delta.before !== null && delta.after !== null && delta.after > delta.before;
+  return (
+    delta.before !== null && delta.after !== null && delta.after > delta.before
+  );
 }
 
 /** One (target, scene, script, metric) row — the phases that make up a
@@ -77,10 +79,19 @@ interface DeltaGroup {
 function groupDeltas(deltas: readonly Delta[]): DeltaGroup[] {
   const groups = new Map<string, DeltaGroup>();
   for (const delta of deltas) {
-    const key = [delta.target, delta.scene, delta.script, delta.metric].join(' · ');
+    const key = [delta.target, delta.scene, delta.script, delta.metric].join(
+      ' · ',
+    );
     let group = groups.get(key);
     if (!group) {
-      group = { key, script: delta.script, scene: delta.scene, label: delta.label, phases: [], regressed: false };
+      group = {
+        key,
+        script: delta.script,
+        scene: delta.scene,
+        label: delta.label,
+        phases: [],
+        regressed: false,
+      };
       groups.set(key, group);
     }
     group.phases.push(delta);
@@ -95,7 +106,9 @@ function groupDeltas(deltas: readonly Delta[]): DeltaGroup[] {
 /** Which scripts this comment names more than once, under different scenes
  *  — `--scene` can cross one script over several scenes, and only THEN does
  *  the scene belong in the row; naming it every time would be noise. */
-function scriptsWithMultipleScenes(groups: readonly DeltaGroup[]): ReadonlySet<string> {
+function scriptsWithMultipleScenes(
+  groups: readonly DeltaGroup[],
+): ReadonlySet<string> {
   const scenesByScript = new Map<string, Set<string>>();
   for (const group of groups) {
     let scenes = scenesByScript.get(group.script);
@@ -112,20 +125,26 @@ function scriptsWithMultipleScenes(groups: readonly DeltaGroup[]): ReadonlySet<s
   return ambiguous;
 }
 
-function actionLabel(group: DeltaGroup, disambiguateScene: ReadonlySet<string>): string {
+function actionLabel(
+  group: DeltaGroup,
+  disambiguateScene: ReadonlySet<string>,
+): string {
   const action = SCRIPT_LABELS[group.script] ?? group.script;
-  return disambiguateScene.has(group.script) ? `${action} (${group.scene})` : action;
+  return disambiguateScene.has(group.script)
+    ? `${action} (${group.scene})`
+    : action;
 }
 
 /** Three significant digits at or above 10,000; the exact integer below it
  *  — that boundary is where an exact value stops being readable inline and
  *  starts being the only thing that matters (see the module doc). */
-const COMPACT_UNITS: readonly (readonly [threshold: number, suffix: string])[] = [
-  [1e12, 'T'],
-  [1e9, 'B'],
-  [1e6, 'M'],
-  [1e3, 'K'],
-];
+const COMPACT_UNITS: readonly (readonly [threshold: number, suffix: string])[] =
+  [
+    [1e12, 'T'],
+    [1e9, 'B'],
+    [1e6, 'M'],
+    [1e3, 'K'],
+  ];
 
 function formatCompact(value: number): string {
   const sign = value < 0 ? '-' : '';
@@ -154,14 +173,21 @@ function formatPhaseChange(delta: Delta): string {
   return `${arrow} ${sign}${pct.toFixed(1)}%`;
 }
 
-function renderGroupTable(groups: readonly DeltaGroup[], disambiguateScene: ReadonlySet<string>): string {
+function renderGroupTable(
+  groups: readonly DeltaGroup[],
+  disambiguateScene: ReadonlySet<string>,
+): string {
   const rows = groups.map((group) => {
     const action = actionLabel(group, disambiguateScene);
     // `<br>`, not a newline: a real line break inside a cell ends the table.
-    const change = group.phases.map((delta) => `${delta.phase} ${formatPhaseChange(delta)}`).join('<br>');
+    const change = group.phases
+      .map((delta) => `${delta.phase} ${formatPhaseChange(delta)}`)
+      .join('<br>');
     return `| ${action} | ${group.label} | ${change} |`;
   });
-  return ['| Action | What | Change |', '| --- | --- | --- |', ...rows].join('\n');
+  return ['| Action | What | Change |', '| --- | --- | --- |', ...rows].join(
+    '\n',
+  );
 }
 
 /** Everything that is not a regression: the collapsed half of the comment.
@@ -174,20 +200,30 @@ function renderElseSection(
   unchanged: number,
   notMeasured: number,
 ): string | null {
-  if (otherGroups.length === 0 && unchanged === 0 && notMeasured === 0) return null;
+  if (otherGroups.length === 0 && unchanged === 0 && notMeasured === 0)
+    return null;
 
   const summaryParts: string[] = [];
   if (otherGroups.length > 0) {
-    summaryParts.push(`${otherGroups.length} other change${otherGroups.length === 1 ? '' : 's'}`);
+    summaryParts.push(
+      `${otherGroups.length} other change${otherGroups.length === 1 ? '' : 's'}`,
+    );
   }
   if (unchanged > 0) summaryParts.push(`${unchanged} unchanged`);
   if (notMeasured > 0) summaryParts.push(`${notMeasured} not measured`);
 
   const content: string[] = [];
-  if (otherGroups.length > 0) content.push(renderGroupTable(otherGroups, disambiguateScene));
+  if (otherGroups.length > 0)
+    content.push(renderGroupTable(otherGroups, disambiguateScene));
   const counts: string[] = [];
-  if (unchanged > 0) counts.push(`${unchanged} measurement${unchanged === 1 ? '' : 's'} unchanged.`);
-  if (notMeasured > 0) counts.push(`${notMeasured} metric${notMeasured === 1 ? ' is' : 's are'} not measured by this harness.`);
+  if (unchanged > 0)
+    counts.push(
+      `${unchanged} measurement${unchanged === 1 ? '' : 's'} unchanged.`,
+    );
+  if (notMeasured > 0)
+    counts.push(
+      `${notMeasured} metric${notMeasured === 1 ? ' is' : 's are'} not measured by this harness.`,
+    );
   if (counts.length > 0) {
     if (content.length > 0) content.push('');
     content.push(...counts);
@@ -224,8 +260,13 @@ interface EmbeddedPayload {
 }
 
 function encodeResults(results: PerfResult[]): string {
-  const payload: EmbeddedPayload = { harnessVersion: PERF_HARNESS_VERSION, results };
-  return gzipSync(Buffer.from(JSON.stringify(payload), 'utf8')).toString('base64');
+  const payload: EmbeddedPayload = {
+    harnessVersion: PERF_HARNESS_VERSION,
+    results,
+  };
+  return gzipSync(Buffer.from(JSON.stringify(payload), 'utf8')).toString(
+    'base64',
+  );
 }
 
 /** Every field the comparator reads, plus a coherent measured/unavailable discriminant. */
@@ -245,7 +286,8 @@ function isValidPerfResult(value: unknown): value is PerfResult {
     return false;
   }
   if (r.unavailable === false) return typeof r.value === 'number';
-  if (r.unavailable === true) return r.value === null && typeof r.reason === 'string';
+  if (r.unavailable === true)
+    return r.value === null && typeof r.reason === 'string';
   return false;
 }
 
@@ -257,14 +299,20 @@ function isValidPerfResult(value: unknown): value is PerfResult {
 function decodeResults(encoded: string): PerfResult[] | null {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(gunzipSync(Buffer.from(encoded, 'base64')).toString('utf8'));
+    parsed = JSON.parse(
+      gunzipSync(Buffer.from(encoded, 'base64')).toString('utf8'),
+    );
   } catch {
     return null;
   }
   if (typeof parsed !== 'object' || parsed === null) return null;
   const payload = parsed as Record<string, unknown>;
   if (payload.harnessVersion !== PERF_HARNESS_VERSION) return null;
-  if (!Array.isArray(payload.results) || !payload.results.every(isValidPerfResult)) return null;
+  if (
+    !Array.isArray(payload.results) ||
+    !payload.results.every(isValidPerfResult)
+  )
+    return null;
   return payload.results;
 }
 
@@ -287,14 +335,23 @@ function renderBaseline(baseline: CommentBaseline): string {
 
 function renderBody(opts: RenderCommentOptions): string {
   const { comparison, baseline, timing } = opts;
-  const sections: string[] = [COMMENT_MARKER, '', '## Performance', '', renderBaseline(baseline)];
+  const sections: string[] = [
+    COMMENT_MARKER,
+    '',
+    '## Performance',
+    '',
+    renderBaseline(baseline),
+  ];
 
   // With no baseline every measured metric is a "new" row — 385 of them, 91% of
   // GitHub's comment limit, and nothing to read. The embed still carries them all,
   // so the re-diff after the first baseline lands loses nothing.
   if (baseline.kind === 'none') {
     const n = comparison.deltas.length;
-    sections.push('', `${n} measurement${n === 1 ? '' : 's'} recorded; nothing to compare against yet.`);
+    sections.push(
+      '',
+      `${n} measurement${n === 1 ? '' : 's'} recorded; nothing to compare against yet.`,
+    );
   } else {
     const groups = groupDeltas(comparison.deltas);
     const regressedGroups = groups.filter((g) => g.regressed);
@@ -313,11 +370,17 @@ function renderBody(opts: RenderCommentOptions): string {
       );
     }
 
-    const elseSection = renderElseSection(otherGroups, disambiguateScene, comparison.unchanged, comparison.notMeasured);
+    const elseSection = renderElseSection(
+      otherGroups,
+      disambiguateScene,
+      comparison.unchanged,
+      comparison.notMeasured,
+    );
     if (elseSection !== null) sections.push('', elseSection);
   }
 
-  if (timing !== null && timing.length > 0) sections.push('', renderTiming(timing));
+  if (timing !== null && timing.length > 0)
+    sections.push('', renderTiming(timing));
 
   return sections.join('\n');
 }
@@ -334,7 +397,9 @@ export function renderComment(opts: RenderCommentOptions): string {
   return `${body}\n\n_Embedded results omitted — the full comment would exceed GitHub's comment size limit._\n`;
 }
 
-export function extractEmbeddedResults(commentBody: string): PerfResult[] | null {
+export function extractEmbeddedResults(
+  commentBody: string,
+): PerfResult[] | null {
   const match = RESULTS_LINE_PATTERN.exec(commentBody);
   return match ? decodeResults(match[1]!) : null;
 }

@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { simplifyPath, fitCurve, smoothingToTolerance } from '../../src/paths/smoothing';
+import {
+  simplifyPath,
+  fitCurve,
+  smoothingToTolerance,
+} from '../../src/paths/smoothing';
 
 describe('simplifyPath (Ramer-Douglas-Peucker)', () => {
   it('returns endpoints for a straight line', () => {

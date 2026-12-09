@@ -31,7 +31,9 @@ import { TokenStore } from './tokens/TokenStore';
 /** A decodable, opaque red 1×1 RGBA image for resource round trips. */
 export function redPixelPng() {
   return Uint8Array.from(
-    atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=='),
+    atob(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==',
+    ),
     (char) => char.charCodeAt(0),
   );
 }

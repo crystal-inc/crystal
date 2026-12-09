@@ -155,8 +155,12 @@ export class WorkspacePage {
   /** The page's graph; a lazily loaded page builds it on first access. */
   get sceneGraph(): SceneGraph {
     if (this.graph) return this.graph;
-    if (this.destroyed) throw new Error(`WorkspacePage ${this.id} is destroyed`);
-    const source = this.graphSource as Exclude<WorkspacePageGraphSource, SceneGraph>;
+    if (this.destroyed)
+      throw new Error(`WorkspacePage ${this.id} is destroyed`);
+    const source = this.graphSource as Exclude<
+      WorkspacePageGraphSource,
+      SceneGraph
+    >;
     this.attachGraph(source.load());
     source.onLoaded?.(this);
     return this.graph!;

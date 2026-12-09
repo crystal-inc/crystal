@@ -22,10 +22,7 @@ export function followPageCameras(
   saved: Readonly<Record<string, ViewportState>> = {},
 ) {
   const cameras = new Map(
-    Object.entries(saved).map(([pageId, camera]) => [
-      pageId,
-      cameraOf(camera),
-    ]),
+    Object.entries(saved).map(([pageId, camera]) => [pageId, cameraOf(camera)]),
   );
   let releaseFrame = () => {};
   /** Show `pageId` through its remembered camera, or its opening view. */
@@ -45,10 +42,7 @@ export function followPageCameras(
     // Before the canvas is measured no camera has been shown to keep.
     const visible = getCanvasVisibleRect(ports.viewportSize);
     if (previous.activePageId && visible.width > 0 && visible.height > 0)
-      cameras.set(
-        previous.activePageId,
-        cameraOf(ports.viewport.getState()),
-      );
+      cameras.set(previous.activePageId, cameraOf(ports.viewport.getState()));
     if (next.activePageId) show(next.activePageId);
   });
   return {

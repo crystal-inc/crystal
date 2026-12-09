@@ -12,7 +12,11 @@ import {
   measurableFaces,
 } from '@/features/detached-render/scene/editorFonts';
 import { renderDetached } from '@/features/detached-render/renderDetached';
-import { crystalPage, fakeRasterizer, fixedGlyphProvider } from '../../agent/local/editor-requests/_fixtures';
+import {
+  crystalPage,
+  fakeRasterizer,
+  fixedGlyphProvider,
+} from '../../agent/local/editor-requests/_fixtures';
 
 afterEach(() => {
   clearFontRegistry();

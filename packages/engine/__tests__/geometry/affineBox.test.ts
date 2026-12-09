@@ -16,10 +16,7 @@ import {
   type Affine2D,
 } from '../../src/geometry';
 import type { TransformComponent } from '../../src/nodes/types';
-import {
-  expectPointsClose,
-  localCorners,
-} from './invariants/_affineBoxChecks';
+import { expectPointsClose, localCorners } from './invariants/_affineBoxChecks';
 
 function arbFiniteAffineBox(): fc.Arbitrary<AffineBox> {
   return fc.record({
@@ -33,36 +30,34 @@ function arbFiniteAffineBox(): fc.Arbitrary<AffineBox> {
 }
 
 describe('affineBox', () => {
-  it.each([
-    'x',
-    'y',
-    'width',
-    'height',
-    'rotation',
-    'skew',
-  ] as const)('rejects a box whose %s cell is non-finite', (field) => {
-    const box: AffineBox = {
-      x: 10,
-      y: 20,
-      width: 30,
-      height: 40,
-      rotation: 17,
-      skew: -11,
-      [field]: Number.POSITIVE_INFINITY,
-    };
+  it.each(['x', 'y', 'width', 'height', 'rotation', 'skew'] as const)(
+    'rejects a box whose %s cell is non-finite',
+    (field) => {
+      const box: AffineBox = {
+        x: 10,
+        y: 20,
+        width: 30,
+        height: 40,
+        rotation: 17,
+        skew: -11,
+        [field]: Number.POSITIVE_INFINITY,
+      };
 
-    expect(isFiniteAffineBox(box)).toBe(false);
-  });
+      expect(isFiniteAffineBox(box)).toBe(false);
+    },
+  );
 
   it('accepts finite zero-size and mirrored-dimension boxes', () => {
-    expect(isFiniteAffineBox({
-      x: 10,
-      y: 20,
-      width: 0,
-      height: -40,
-      rotation: 17,
-      skew: -11,
-    })).toBe(true);
+    expect(
+      isFiniteAffineBox({
+        x: 10,
+        y: 20,
+        width: 0,
+        height: -40,
+        rotation: 17,
+        skew: -11,
+      }),
+    ).toBe(true);
   });
 
   it('places the centre and ordered corners of a rotated, sheared box', () => {
@@ -175,12 +170,17 @@ describe('affineBox', () => {
       skew: -12,
     };
 
-    const result = transformComponentFromAffine(source, transformAffine(source));
+    const result = transformComponentFromAffine(
+      source,
+      transformAffine(source),
+    );
 
     expect(result).not.toBeNull();
     expect(result!.width).toBe(0);
     expectPointsClose(
-      localCorners(source).map((point) => mapAffinePoint(transformAffine(source), point)),
+      localCorners(source).map((point) =>
+        mapAffinePoint(transformAffine(source), point),
+      ),
       localCorners(result!).map((point) =>
         mapAffinePoint(transformAffine(result!), point),
       ),
@@ -197,14 +197,16 @@ describe('affineBox', () => {
       rotation: 0,
     };
 
-    expect(transformComponentFromAffine(source, {
-      a: Number.POSITIVE_INFINITY,
-      b: 0,
-      c: 0,
-      d: 1,
-      tx: 0,
-      ty: 0,
-    })).toBeNull();
+    expect(
+      transformComponentFromAffine(source, {
+        a: Number.POSITIVE_INFINITY,
+        b: 0,
+        c: 0,
+        d: 1,
+        tx: 0,
+        ty: 0,
+      }),
+    ).toBeNull();
 
     const overflowingDecomposition: Affine2D = {
       a: Number.MAX_VALUE,
@@ -215,16 +217,25 @@ describe('affineBox', () => {
       ty: 0,
     };
     expect(isFiniteAffine(overflowingDecomposition)).toBe(true);
-    expect(Number.isFinite(decomposeAffine(overflowingDecomposition).scaleX)).toBe(false);
-    expect(transformComponentFromAffine(source, overflowingDecomposition)).toBeNull();
+    expect(
+      Number.isFinite(decomposeAffine(overflowingDecomposition).scaleX),
+    ).toBe(false);
+    expect(
+      transformComponentFromAffine(source, overflowingDecomposition),
+    ).toBeNull();
 
-    expect(transformComponentFromAffine({ ...source, width: Number.MAX_VALUE }, {
-      a: 2,
-      b: 0,
-      c: 0,
-      d: 1,
-      tx: 0,
-      ty: 0,
-    })).toBeNull();
+    expect(
+      transformComponentFromAffine(
+        { ...source, width: Number.MAX_VALUE },
+        {
+          a: 2,
+          b: 0,
+          c: 0,
+          d: 1,
+          tx: 0,
+          ty: 0,
+        },
+      ),
+    ).toBeNull();
   });
 });

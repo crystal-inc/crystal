@@ -155,7 +155,9 @@ it('keeps native Tab focus on property controls but traverses canvas siblings', 
     expect(document.activeElement).toBe(button);
     await user.tab({ shift });
     expect([...selectedNodeIds()]).toEqual(['a']);
-    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: label }));
+    expect(document.activeElement).toBe(
+      screen.getByRole('textbox', { name: label }),
+    );
   }
   for (const control of [
     screen.getByRole('link', { name: 'Field help' }),

@@ -454,7 +454,10 @@ it('preserves the world pointer delta through ordinary, rotated and mirrored par
   };
   graph.addNode(child, 'frame');
   const calls: { tx: number; ty: number }[] = [];
-  const resolvers = createPresenceModifierResolvers(graph, new LocalScene(graph));
+  const resolvers = createPresenceModifierResolvers(
+    graph,
+    new LocalScene(graph),
+  );
   const bridge = createPresenceModifierBridge(
     {
       setModifier: (_id, tx, ty) => calls.push({ tx, ty }),
@@ -486,13 +489,16 @@ it('preserves the world pointer delta through ordinary, rotated and mirrored par
         kind: 'drag',
         nodeIds: ['child'],
         overrides: new Map([
-          ['child', {
-            transform: {
-              ...child.components.transform,
-              x: start.x + delta.x,
-              y: start.y + delta.y,
+          [
+            'child',
+            {
+              transform: {
+                ...child.components.transform,
+                x: start.x + delta.x,
+                y: start.y + delta.y,
+              },
             },
-          }],
+          ],
         ]),
       });
 
@@ -500,7 +506,10 @@ it('preserves the world pointer delta through ordinary, rotated and mirrored par
       const { tx, ty } = calls[0]!;
       const parentWorld = nodeWorldAffine(graph, 'frame');
       const before = mapAffinePoint(parentWorld, centre);
-      const after = mapAffinePoint(parentWorld, { x: centre.x + tx, y: centre.y + ty });
+      const after = mapAffinePoint(parentWorld, {
+        x: centre.x + tx,
+        y: centre.y + ty,
+      });
       expect(after.x - before.x, label).toBeCloseTo(delta.x, 6);
       expect(after.y - before.y, label).toBeCloseTo(delta.y, 6);
       bridge.apply(null);

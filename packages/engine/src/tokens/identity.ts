@@ -53,7 +53,11 @@ export function allocateAvailableTokenIds(
   const allocated: TokenId[] = [];
   for (let index = 0; index < count; index += 1) {
     let candidate: TokenId | undefined;
-    for (let attempt = 0; attempt < TOKEN_ID_ALLOCATION_ATTEMPTS; attempt += 1) {
+    for (
+      let attempt = 0;
+      attempt < TOKEN_ID_ALLOCATION_ATTEMPTS;
+      attempt += 1
+    ) {
       try {
         const next = parseTokenId(generator());
         assertWellFormedUtf16(next, 'tokenId');
@@ -63,7 +67,8 @@ export function allocateAvailableTokenIds(
       }
       if (candidate) break;
     }
-    if (!candidate) throw new TokenIdentityAllocationError(TOKEN_ID_ALLOCATION_ATTEMPTS);
+    if (!candidate)
+      throw new TokenIdentityAllocationError(TOKEN_ID_ALLOCATION_ATTEMPTS);
     planned.add(candidate);
     allocated.push(candidate);
   }

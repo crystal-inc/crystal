@@ -118,7 +118,9 @@ describe('Auto layout settings', () => {
     );
     expect(doc.undo.undoStackLength).toBe(beforeStroke + 1);
     act(() => doc.undo.undo());
-    await waitFor(() => expect(readLayout()?.strokesIncludedInLayout).toBe(true));
+    await waitFor(() =>
+      expect(readLayout()?.strokesIncludedInLayout).toBe(true),
+    );
   });
 
   it('is absent for a frame without auto layout', async () => {

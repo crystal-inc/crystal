@@ -74,7 +74,9 @@ export const ROTATE_TWO_SCOPES = {
     ],
   },
   scopeB: {
-    members: [{ id: 'd', x: 150, y: 150, width: 100, height: 100, rotation: 0 }],
+    members: [
+      { id: 'd', x: 150, y: 150, width: 100, height: 100, rotation: 0 },
+    ],
     pivot: { x: 200, y: 200 },
     /** A lone element rotates around its own centre — the centre does not move. */
     expectedCenters: [{ id: 'd', x: 200, y: 200 }],

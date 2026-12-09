@@ -117,7 +117,8 @@ const EDITABLE_CONTENT_SELECTOR =
 
 /** Where a key event landed: the innermost node on its path. */
 function keyTarget(event: Event): Partial<HTMLElement> | null {
-  return (event.composedPath()[0] ?? event.target) as Partial<HTMLElement> | null;
+  return (event.composedPath()[0] ??
+    event.target) as Partial<HTMLElement> | null;
 }
 
 function isEditableTarget(event: Event): boolean {
@@ -125,9 +126,7 @@ function isEditableTarget(event: Event): boolean {
   if (typeof target?.closest !== 'function') return false;
   const field = target.closest(FIELD_SELECTOR) as HTMLInputElement | null;
   if (field !== null)
-    return (
-      field.tagName !== 'INPUT' || TEXT_ENTRY_INPUT_TYPES.has(field.type)
-    );
+    return field.tagName !== 'INPUT' || TEXT_ENTRY_INPUT_TYPES.has(field.type);
   return (
     target.isContentEditable === true ||
     target.closest(EDITABLE_CONTENT_SELECTOR) !== null

@@ -30,15 +30,18 @@ import { bindWorkspaceDocumentRef } from '@/features/workspace-runtime/workspace
 
 it('keeps one agent cancellation identity across document and catalog requests, then aborts it on retirement', async () => {
   const auth = signedInProductAuth();
-  bindWorkspaceDocumentRef(await WorkspaceTesting.open({ workspaceId: 'doc-1' }), {
-    workspaceId: 'doc-1',
-    origin: {
-      kind: 'hosted',
-      endpoint: 'https://api.crystal.design',
-      accountId: 'test-user',
-      sessionId: 'test-session',
+  bindWorkspaceDocumentRef(
+    await WorkspaceTesting.open({ workspaceId: 'doc-1' }),
+    {
+      workspaceId: 'doc-1',
+      origin: {
+        kind: 'hosted',
+        endpoint: 'https://api.crystal.design',
+        accountId: 'test-user',
+        sessionId: 'test-session',
+      },
     },
-  });
+  );
   const services = createProductServices({
     context: {
       kind: 'online',

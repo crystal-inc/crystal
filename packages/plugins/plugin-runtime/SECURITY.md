@@ -43,21 +43,21 @@ it would create an independently patched security boundary.
 
 ## Threat and verification table
 
-| Threat | Required mitigation | Owning module | Enforceable evidence |
-| --- | --- | --- | --- |
-| ZIP bomb, traversal, duplicate names, malformed manifest | Bounded streaming parser, canonical names, exact manifest schema, content digest | `package/archive.ts` and `install/installPlugin.ts` | Archive adversarial/property tests |
-| Artifact swapping after install | Content-addressed bytes and digest verification at every read/launch | Web and native artifact stores | Restart, corruption, symlink, and swap tests |
-| Guest escape or native memory corruption | QuickJS authority boundary plus a separately sandboxed helper; no untrusted bytecode | `plugin-runtime-native` and native OS adapters | Engine conformance, OS denial probes, dependency audit |
-| Infinite loop, regex/builtin stall, microtask storm | Interrupt deadline, pending-job budget, explicit cancellation, helper kill escalation | `limits.rs`, request ledger, Worker VM | CPU/deadline/cancel/kill-race stress tests |
-| Heap, stack, result, or message exhaustion | Engine heap/stack limits and bounded source/result/RPC frames | `limits.rs` and RPC codecs | Allocation, recursion, cyclic/oversized-frame tests |
-| RPC confusion, replay, duplicate terminal result | Versioned envelopes, session/request binding, total validation, one request ledger | Runtime RPC and host dispatcher | Forgery, replay, unknown operation, exactly-one-terminal tests |
-| Handle forgery or use after close | Host-issued opaque handles bound to plugin/session and lifecycle | Runtime handle registry | Cross-plugin, stale-session, and use-after-close tests |
-| UI same-origin access, navigation, or covert network | Opaque iframe, strict CSP, installed-byte assets, nonce plus dedicated MessagePort | `PluginIframe` and UI bridge | Browser origin, CSP, navigation, egress, and handshake tests |
-| Private storage impersonation | Host-derived namespace, quota, lifecycle-bound storage service | `storage/PluginStorage.ts` | Cross-plugin and guest-supplied-ID denial tests |
-| SSRF, DNS rebinding, redirect escape | Exact HTTPS origins, address classification, pinned resolver result, per-hop reauthorization | Network policy and native/server transports | Shared origin/address/redirect corpus in TS and Rust |
-| Credential, cookie, proxy, or header leakage | Request-scoped transport without ambient proxy/cookie jar; header allowlist | Native/server network transports | Proxy/cookie/credential/header stripping tests |
-| Permission escalation or stale grant | Total permission registry and grants bound to installed artifact digest | Permission registry and broker token verifier | Unknown grant, digest mismatch, expiry, revocation tests |
-| Helper substitution or IPC interception | Bundled binary digest/signature verification and random authenticated handshake | Native sandbox launcher | Packaged-path, signature, wrong-secret, and premature-exit tests |
+| Threat                                                   | Required mitigation                                                                          | Owning module                                       | Enforceable evidence                                             |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------- | ---------------------------------------------------------------- |
+| ZIP bomb, traversal, duplicate names, malformed manifest | Bounded streaming parser, canonical names, exact manifest schema, content digest             | `package/archive.ts` and `install/installPlugin.ts` | Archive adversarial/property tests                               |
+| Artifact swapping after install                          | Content-addressed bytes and digest verification at every read/launch                         | Web and native artifact stores                      | Restart, corruption, symlink, and swap tests                     |
+| Guest escape or native memory corruption                 | QuickJS authority boundary plus a separately sandboxed helper; no untrusted bytecode         | `plugin-runtime-native` and native OS adapters      | Engine conformance, OS denial probes, dependency audit           |
+| Infinite loop, regex/builtin stall, microtask storm      | Interrupt deadline, pending-job budget, explicit cancellation, helper kill escalation        | `limits.rs`, request ledger, Worker VM              | CPU/deadline/cancel/kill-race stress tests                       |
+| Heap, stack, result, or message exhaustion               | Engine heap/stack limits and bounded source/result/RPC frames                                | `limits.rs` and RPC codecs                          | Allocation, recursion, cyclic/oversized-frame tests              |
+| RPC confusion, replay, duplicate terminal result         | Versioned envelopes, session/request binding, total validation, one request ledger           | Runtime RPC and host dispatcher                     | Forgery, replay, unknown operation, exactly-one-terminal tests   |
+| Handle forgery or use after close                        | Host-issued opaque handles bound to plugin/session and lifecycle                             | Runtime handle registry                             | Cross-plugin, stale-session, and use-after-close tests           |
+| UI same-origin access, navigation, or covert network     | Opaque iframe, strict CSP, installed-byte assets, nonce plus dedicated MessagePort           | `PluginIframe` and UI bridge                        | Browser origin, CSP, navigation, egress, and handshake tests     |
+| Private storage impersonation                            | Host-derived namespace, quota, lifecycle-bound storage service                               | `storage/PluginStorage.ts`                          | Cross-plugin and guest-supplied-ID denial tests                  |
+| SSRF, DNS rebinding, redirect escape                     | Exact HTTPS origins, address classification, pinned resolver result, per-hop reauthorization | Network policy and native/server transports         | Shared origin/address/redirect corpus in TS and Rust             |
+| Credential, cookie, proxy, or header leakage             | Request-scoped transport without ambient proxy/cookie jar; header allowlist                  | Native/server network transports                    | Proxy/cookie/credential/header stripping tests                   |
+| Permission escalation or stale grant                     | Total permission registry and grants bound to installed artifact digest                      | Permission registry and broker token verifier       | Unknown grant, digest mismatch, expiry, revocation tests         |
+| Helper substitution or IPC interception                  | Bundled binary digest/signature verification and random authenticated handshake              | Native sandbox launcher                             | Packaged-path, signature, wrong-secret, and premature-exit tests |
 
 ## Platform isolation contract
 

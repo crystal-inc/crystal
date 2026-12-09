@@ -1,7 +1,10 @@
 type AbortSignalAbortedGetter = (this: unknown) => boolean;
 
 function captureAbortSignalAbortedGetter(): AbortSignalAbortedGetter {
-  const getter = Object.getOwnPropertyDescriptor(AbortSignal.prototype, 'aborted')?.get;
+  const getter = Object.getOwnPropertyDescriptor(
+    AbortSignal.prototype,
+    'aborted',
+  )?.get;
   if (!getter) {
     throw new Error('AbortSignal.prototype.aborted getter is unavailable');
   }
@@ -10,7 +13,8 @@ function captureAbortSignalAbortedGetter(): AbortSignalAbortedGetter {
 
 const abortSignalAbortedGetter = captureAbortSignalAbortedGetter();
 const eventTargetAddEventListener = EventTarget.prototype.addEventListener;
-const eventTargetRemoveEventListener = EventTarget.prototype.removeEventListener;
+const eventTargetRemoveEventListener =
+  EventTarget.prototype.removeEventListener;
 
 type ProxyDetector = (value: unknown) => boolean;
 
@@ -46,10 +50,16 @@ export function isAbortSignalAborted(signal: AbortSignal): boolean {
   return abortSignalAbortedGetter.call(signal);
 }
 
-export function addAbortSignalListener(signal: AbortSignal, listener: EventListener): void {
+export function addAbortSignalListener(
+  signal: AbortSignal,
+  listener: EventListener,
+): void {
   eventTargetAddEventListener.call(signal, 'abort', listener, { once: true });
 }
 
-export function removeAbortSignalListener(signal: AbortSignal, listener: EventListener): void {
+export function removeAbortSignalListener(
+  signal: AbortSignal,
+  listener: EventListener,
+): void {
   eventTargetRemoveEventListener.call(signal, 'abort', listener);
 }

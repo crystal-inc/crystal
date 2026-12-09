@@ -15,7 +15,11 @@ import type { NativePresentMetrics } from '@repo/renderer';
  * biggest cost unnamed. `nextDrawable` blocking is display pacing, not slowness,
  * and the two have completely different fixes.
  */
-export function NativePresentPanel({ present }: { present: NativePresentMetrics }) {
+export function NativePresentPanel({
+  present,
+}: {
+  present: NativePresentMetrics;
+}) {
   const {
     presentToPresentMs,
     betweenFramesMs,
@@ -36,27 +40,29 @@ export function NativePresentPanel({ present }: { present: NativePresentMetrics 
     { label: 'present', ms: presentMs },
   ];
   return (
-    <div className="text-caption">
-      <div className="flex items-baseline gap-3">
-        <span className="text-section-label font-bold tabular-nums">
+    <div className='text-caption'>
+      <div className='flex items-baseline gap-3'>
+        <span className='text-section-label font-bold tabular-nums'>
           {presentToPresentMs > 0 ? presentToPresentMs.toFixed(1) : '—'}
-          <span className="ml-0.5 font-normal text-foreground-muted">ms present-to-present</span>
+          <span className='ml-0.5 font-normal text-foreground-muted'>
+            ms present-to-present
+          </span>
         </span>
-        <span className="tabular-nums text-foreground-muted">
+        <span className='tabular-nums text-foreground-muted'>
           {fps > 0 ? `${fps.toFixed(0)} fps` : 'first frame'}
         </span>
       </div>
-      <ul className="mt-1 space-y-0.5">
+      <ul className='mt-1 space-y-0.5'>
         {rows.map((row) => (
-          <li key={row.label} className="grid grid-cols-[8rem_1fr] gap-x-2">
-            <span className="text-foreground-muted">{row.label}</span>
-            <span className="text-right tabular-nums text-foreground-muted">
+          <li key={row.label} className='grid grid-cols-[8rem_1fr] gap-x-2'>
+            <span className='text-foreground-muted'>{row.label}</span>
+            <span className='text-right tabular-nums text-foreground-muted'>
               {row.ms.toFixed(2)}ms
             </span>
           </li>
         ))}
       </ul>
-      <div className="mt-1 text-foreground-muted">
+      <div className='mt-1 text-foreground-muted'>
         {pacedByDisplay
           ? 'most of the frame is waiting for a drawable — paced by the display, not slow'
           : `${presentedFrames} frames presented`}

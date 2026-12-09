@@ -23,27 +23,43 @@ export function TileHealth({
   stretchPeak: number;
 }) {
   const hitPct = Math.round(hitRate * 100);
-  const hitColor = hitPct < 85 ? 'text-red-400' : hitPct < 95 ? 'text-amber-400' : 'text-emerald-400';
+  const hitColor =
+    hitPct < 85
+      ? 'text-red-400'
+      : hitPct < 95
+        ? 'text-amber-400'
+        : 'text-emerald-400';
   // Blur signal: 1.0 = baked at the live scale (sharp); >1 = upscaled stale tiles.
   const stretchColor =
-    stretchNow > 1.5 ? 'text-red-400' : stretchNow > 1.08 ? 'text-amber-400' : 'text-emerald-400';
+    stretchNow > 1.5
+      ? 'text-red-400'
+      : stretchNow > 1.08
+        ? 'text-amber-400'
+        : 'text-emerald-400';
   return (
-    <div className="grid grid-cols-[1fr_1fr] gap-x-3 gap-y-0.5 text-caption">
-      <LaneRow label="blank" warn={blankNow > 0}>
+    <div className='grid grid-cols-[1fr_1fr] gap-x-3 gap-y-0.5 text-caption'>
+      <LaneRow label='blank' warn={blankNow > 0}>
         <Metric value={`${blankNow}`} strong />
-        <Metric name="peak" value={`${blankPeak}`} />
+        <Metric name='peak' value={`${blankPeak}`} />
       </LaneRow>
-      <div className={`grid grid-cols-[3.25rem_1fr] items-baseline gap-x-2 ${hitColor}`}>
-        <span className="whitespace-nowrap">cache hit</span>
-        <span className="flex justify-end tabular-nums">{hitPct}%</span>
+      <div
+        className={`grid grid-cols-[3.25rem_1fr] items-baseline gap-x-2 ${hitColor}`}
+      >
+        <span className='whitespace-nowrap'>cache hit</span>
+        <span className='flex justify-end tabular-nums'>{hitPct}%</span>
       </div>
-      <div className={`grid grid-cols-[3.25rem_1fr] items-baseline gap-x-2 ${stretchColor}`}>
-        <span className="whitespace-nowrap">sharpness</span>
-        <span className="flex justify-end tabular-nums">
-          {stretchNow.toFixed(2)}× <span className="text-foreground-muted">pk {stretchPeak.toFixed(2)}×</span>
+      <div
+        className={`grid grid-cols-[3.25rem_1fr] items-baseline gap-x-2 ${stretchColor}`}
+      >
+        <span className='whitespace-nowrap'>sharpness</span>
+        <span className='flex justify-end tabular-nums'>
+          {stretchNow.toFixed(2)}×{' '}
+          <span className='text-foreground-muted'>
+            pk {stretchPeak.toFixed(2)}×
+          </span>
         </span>
       </div>
-      <div className="col-span-2 text-foreground-muted">
+      <div className='col-span-2 text-foreground-muted'>
         {blankNow > 0
           ? `⚠ ${blankNow} visible tile(s) painting blank THIS frame`
           : stretchNow > 1.08

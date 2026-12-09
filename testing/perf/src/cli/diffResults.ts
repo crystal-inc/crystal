@@ -44,7 +44,10 @@ export function rowKey(r: PerfResult): string {
  * `Map`/`Set` preserve insertion order and the inputs are already ordered by phase × metric,
  * the common paired case needs no extra sort.
  */
-export function diffResults(before: PerfResult[], after: PerfResult[]): ComparisonRow[] {
+export function diffResults(
+  before: PerfResult[],
+  after: PerfResult[],
+): ComparisonRow[] {
   const beforeByKey = new Map(before.map((r) => [rowKey(r), r]));
   const afterByKey = new Map(after.map((r) => [rowKey(r), r]));
 
@@ -58,12 +61,19 @@ export function diffResults(before: PerfResult[], after: PerfResult[]): Comparis
     const b = beforeByKey.get(key);
     const a = afterByKey.get(key);
     const sample = a ?? b!;
-    const presence: ComparisonRow['presence'] = b && a ? 'both' : b ? 'before-only' : 'after-only';
+    const presence: ComparisonRow['presence'] =
+      b && a ? 'both' : b ? 'before-only' : 'after-only';
 
     const beforeValue = b && !b.unavailable ? b.value : null;
     const afterValue = a && !a.unavailable ? a.value : null;
-    const delta = beforeValue !== null && afterValue !== null ? afterValue - beforeValue : null;
-    const percent = delta !== null && beforeValue !== null && beforeValue !== 0 ? (delta / beforeValue) * 100 : null;
+    const delta =
+      beforeValue !== null && afterValue !== null
+        ? afterValue - beforeValue
+        : null;
+    const percent =
+      delta !== null && beforeValue !== null && beforeValue !== 0
+        ? (delta / beforeValue) * 100
+        : null;
 
     rows.push({
       target: sample.target,

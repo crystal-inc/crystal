@@ -38,6 +38,8 @@ describe('text layout format table', () => {
 
   it('lists only keys the layout input actually reads', () => {
     const read = keysReadByFlattenTextDoc();
-    expect([...TEXT_LAYOUT_FORMAT_KEYS].filter((key) => !read.has(key))).toEqual([]);
+    expect(
+      [...TEXT_LAYOUT_FORMAT_KEYS].filter((key) => !read.has(key)),
+    ).toEqual([]);
   });
 });

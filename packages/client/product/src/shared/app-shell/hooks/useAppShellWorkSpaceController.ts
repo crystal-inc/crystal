@@ -1,7 +1,4 @@
-import {
-  usePanelController,
-  type PanelPersistence,
-} from '@/shared/panel';
+import { usePanelController, type PanelPersistence } from '@/shared/panel';
 import {
   WORK_SPACE_DEFAULT_WIDTH,
   WORK_SPACE_MAX_WIDTH,

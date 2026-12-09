@@ -66,10 +66,14 @@ export class ListReorderController {
     if (!this.sourceId) return null;
 
     const el = document.elementFromPoint(clientX, clientY);
-    const rowEl = el?.closest(`[${this.options.rowAttribute}]`) as HTMLElement | null;
+    const rowEl = el?.closest(
+      `[${this.options.rowAttribute}]`,
+    ) as HTMLElement | null;
     if (!rowEl) return null;
 
-    const targetId = (rowEl.dataset as Record<string, string | undefined>)[this.datasetKey];
+    const targetId = (rowEl.dataset as Record<string, string | undefined>)[
+      this.datasetKey
+    ];
     if (!targetId) return null;
     if (targetId === this.sourceId) return null;
 

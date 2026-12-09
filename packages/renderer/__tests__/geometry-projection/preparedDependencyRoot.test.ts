@@ -124,39 +124,56 @@ describe('a page root indexed ahead', () => {
       [
         'a child arrives',
         (graph: SceneGraph) => {
-          const node = createNode('rect', { layoutChild: DEFAULT_FLEX_ITEM_LAYOUT });
+          const node = createNode('rect', {
+            layoutChild: DEFAULT_FLEX_ITEM_LAYOUT,
+          });
           node.id = 'new';
           graph.addNode(node, 'b-c1');
           return ['new'];
         },
       ],
-      ['siblings reorder', (graph: SceneGraph) => {
-        graph.moveNode('b-c1-r2', 'b-c1', 0);
-        return ['b-c1-r2'];
-      }],
-      ['a child moves', (graph: SceneGraph) => {
-        graph.moveNode('b-c1-r2', 'b-c2');
-        return ['b-c1-r2'];
-      }],
-      ['a container changes direction', (graph: SceneGraph) => {
-        // An odd column runs horizontally.
-        graph.updateComponent('b-c1', 'children', {
-          clipContent: false,
-          flexLayout: { ...DEFAULT_FLEX_LAYOUT, direction: 'vertical' },
-        });
-        return ['b-c1'];
-      }],
-      ['a child leaves the flow', (graph: SceneGraph) => {
-        graph.updateComponent('b-c1-r0', 'layoutChild', {
-          ...DEFAULT_FLEX_ITEM_LAYOUT,
-          participation: 'absolute',
-        });
-        return ['b-c1-r0'];
-      }],
-      ['a child leaves', (graph: SceneGraph) => {
-        graph.removeNode('b-c1-r5');
-        return ['b-c1-r5'];
-      }],
+      [
+        'siblings reorder',
+        (graph: SceneGraph) => {
+          graph.moveNode('b-c1-r2', 'b-c1', 0);
+          return ['b-c1-r2'];
+        },
+      ],
+      [
+        'a child moves',
+        (graph: SceneGraph) => {
+          graph.moveNode('b-c1-r2', 'b-c2');
+          return ['b-c1-r2'];
+        },
+      ],
+      [
+        'a container changes direction',
+        (graph: SceneGraph) => {
+          // An odd column runs horizontally.
+          graph.updateComponent('b-c1', 'children', {
+            clipContent: false,
+            flexLayout: { ...DEFAULT_FLEX_LAYOUT, direction: 'vertical' },
+          });
+          return ['b-c1'];
+        },
+      ],
+      [
+        'a child leaves the flow',
+        (graph: SceneGraph) => {
+          graph.updateComponent('b-c1-r0', 'layoutChild', {
+            ...DEFAULT_FLEX_ITEM_LAYOUT,
+            participation: 'absolute',
+          });
+          return ['b-c1-r0'];
+        },
+      ],
+      [
+        'a child leaves',
+        (graph: SceneGraph) => {
+          graph.removeNode('b-c1-r5');
+          return ['b-c1-r5'];
+        },
+      ],
     ] as const;
     const graph = createStandaloneSceneGraph();
     try {

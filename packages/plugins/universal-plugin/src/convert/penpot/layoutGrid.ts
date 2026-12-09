@@ -1,5 +1,8 @@
 import type { Guide, GuideColumnParams } from '@penpot/plugin-types';
-import type { LayoutGrid as NeutralLayoutGrid, LayoutGridAlignment } from '../../layoutGrid';
+import type {
+  LayoutGrid as NeutralLayoutGrid,
+  LayoutGridAlignment,
+} from '../../layoutGrid';
 import { Unavailable } from '../../errors';
 import { neutralHexToPenpot, penpotColorToNeutralHex } from './color';
 
@@ -16,7 +19,10 @@ import { neutralHexToPenpot, penpotColorToNeutralHex } from './color';
  * `color` + `size` (the cell edge).
  */
 
-const NEUTRAL_TO_PENPOT_ALIGN: Record<LayoutGridAlignment, NonNullable<GuideColumnParams['type']>> = {
+const NEUTRAL_TO_PENPOT_ALIGN: Record<
+  LayoutGridAlignment,
+  NonNullable<GuideColumnParams['type']>
+> = {
   min: 'left',
   max: 'right',
   center: 'center',
@@ -31,7 +37,10 @@ const PENPOT_TO_NEUTRAL_ALIGN: Record<string, LayoutGridAlignment> = {
 };
 
 /** neutral hex → the penpot guide color `{ color, opacity }`. */
-function hexToPenpotGuideColor(hex: string): { color: string; opacity: number } {
+function hexToPenpotGuideColor(hex: string): {
+  color: string;
+  opacity: number;
+} {
   const { fillColor, fillOpacity } = neutralHexToPenpot(hex);
   return { color: fillColor, opacity: fillOpacity };
 }
@@ -39,7 +48,11 @@ function hexToPenpotGuideColor(hex: string): { color: string; opacity: number } 
 function neutralLayoutGridToPenpot(g: NeutralLayoutGrid): Guide {
   const color = hexToPenpotGuideColor(g.color);
   if (g.pattern === 'grid') {
-    return { type: 'square', display: g.visible, params: { color, size: g.size } };
+    return {
+      type: 'square',
+      display: g.visible,
+      params: { color, size: g.size },
+    };
   }
   const params: GuideColumnParams = {
     color,
@@ -69,7 +82,11 @@ function penpotGuideToNeutral(guide: Guide): NeutralLayoutGrid {
     };
   }
   if (guide.type !== 'column' && guide.type !== 'row') {
-    throw new Unavailable('node.layoutGrids', 'penpot', `unknown penpot guide type: ${JSON.stringify((guide as { type: string }).type)}`);
+    throw new Unavailable(
+      'node.layoutGrids',
+      'penpot',
+      `unknown penpot guide type: ${JSON.stringify((guide as { type: string }).type)}`,
+    );
   }
   const p = guide.params;
   const c = p.color;
@@ -83,14 +100,20 @@ function penpotGuideToNeutral(guide: Guide): NeutralLayoutGrid {
     margin: p.margin ?? 0,
     // Penpot's alignment is optional (undefined ⇒ its default, `stretch`); an
     // unrecognised enum also falls back to the neutral default rather than `undefined`.
-    alignment: p.type ? (PENPOT_TO_NEUTRAL_ALIGN[p.type] ?? 'stretch') : 'stretch',
+    alignment: p.type
+      ? (PENPOT_TO_NEUTRAL_ALIGN[p.type] ?? 'stretch')
+      : 'stretch',
   };
 }
 
-export function neutralLayoutGridsToPenpotGuides(grids: readonly NeutralLayoutGrid[]): Guide[] {
+export function neutralLayoutGridsToPenpotGuides(
+  grids: readonly NeutralLayoutGrid[],
+): Guide[] {
   return grids.map(neutralLayoutGridToPenpot);
 }
 
-export function penpotGuidesToNeutralLayoutGrids(guides: readonly Guide[]): NeutralLayoutGrid[] {
+export function penpotGuidesToNeutralLayoutGrids(
+  guides: readonly Guide[],
+): NeutralLayoutGrid[] {
   return guides.map(penpotGuideToNeutral);
 }

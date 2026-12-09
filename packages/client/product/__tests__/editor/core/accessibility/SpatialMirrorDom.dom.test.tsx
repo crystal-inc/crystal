@@ -62,7 +62,9 @@ describe('SpatialMirrorDom', () => {
     const scene = element(root, '[data-canvas-accessibility-scene]');
     const parentElement = mirror.getElement(parent.id)!;
     const childElement = mirror.getElement(child.id)!;
-    const childGroup = parentElement.querySelector<HTMLElement>(':scope > [role="group"]');
+    const childGroup = parentElement.querySelector<HTMLElement>(
+      ':scope > [role="group"]',
+    );
 
     expect(root.getAttribute('role')).toBe('main');
     expect(root.getAttribute('aria-label')).toBe('Canvas');
@@ -192,7 +194,14 @@ describe('SpatialMirrorDom', () => {
 
     mirror.upsert({
       ...rectangle,
-      localTransform: { x: 0, y: 0, width: 100, height: 40, rotation: 90, flipHorizontal: true },
+      localTransform: {
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 40,
+        rotation: 90,
+        flipHorizontal: true,
+      },
     });
 
     const node = element(host, '[data-node-id="rect-1"]');
@@ -240,7 +249,11 @@ describe('SpatialMirrorDom', () => {
     // worth asserting is where the box ends up.
     expectAffineEqual(
       evaluateCssTransform(updated!.style.transform),
-      transformAffine({ ...rectangle.localTransform, x: 320, flipHorizontal: true }),
+      transformAffine({
+        ...rectangle.localTransform,
+        x: 320,
+        flipHorizontal: true,
+      }),
       MATRIX_TOLERANCE,
       'updated transform',
     );
@@ -281,7 +294,9 @@ describe('SpatialMirrorDom', () => {
 
     mirror.upsert({ ...child, parentId: nextParent.id });
     expect(mirror.getElement(child.id)).toBe(childElement);
-    expect(childElement?.parentElement?.parentElement).toBe(mirror.getElement(nextParent.id));
+    expect(childElement?.parentElement?.parentElement).toBe(
+      mirror.getElement(nextParent.id),
+    );
     expect(host.querySelectorAll('[data-node-id]')).toHaveLength(3);
   });
 
@@ -301,16 +316,22 @@ describe('SpatialMirrorDom', () => {
     mirror.upsert(first);
     mirror.upsert(last);
     mirror.upsert(middle);
-    const handles = [first.id, middle.id, last.id].map((id) => mirror.getElement(id));
+    const handles = [first.id, middle.id, last.id].map((id) =>
+      mirror.getElement(id),
+    );
     mirror.placeAfter(middle.id, first.id);
 
-    const childGroup = mirror.getElement(parent.id)!.querySelector<HTMLElement>(':scope > [role="group"]')!;
-    expect([...childGroup.children].map((child) => (child as HTMLElement).dataset.nodeId)).toEqual([
-      'first',
-      'middle',
-      'last',
-    ]);
-    expect([first.id, middle.id, last.id].map((id) => mirror.getElement(id))).toEqual(handles);
+    const childGroup = mirror
+      .getElement(parent.id)!
+      .querySelector<HTMLElement>(':scope > [role="group"]')!;
+    expect(
+      [...childGroup.children].map(
+        (child) => (child as HTMLElement).dataset.nodeId,
+      ),
+    ).toEqual(['first', 'middle', 'last']);
+    expect(
+      [first.id, middle.id, last.id].map((id) => mirror.getElement(id)),
+    ).toEqual(handles);
   });
 
   it('forgets order on detach, including the surviving parent, while sibling groups stay ordered', () => {
@@ -340,7 +361,9 @@ describe('SpatialMirrorDom', () => {
     mirror.orderChildren('frame', children);
     expect(place).toHaveBeenLastCalledWith('child', null);
     mirror.orderChildren(null, roots);
-    expect(mirror.getElement('frame')?.nextElementSibling).toBe(mirror.getElement('other'));
+    expect(mirror.getElement('frame')?.nextElementSibling).toBe(
+      mirror.getElement('other'),
+    );
   });
 
   it('omits hidden nodes and removes an existing hidden branch from the handle map', () => {
@@ -378,7 +401,9 @@ describe('SpatialMirrorDom', () => {
     mirror.upsert(child);
     mirror.upsert(grandchild);
     mirror.upsert(sibling);
-    mirror.getElement(parent.id)?.setAttribute('data-node-id', 'diagnostic-only');
+    mirror
+      .getElement(parent.id)
+      ?.setAttribute('data-node-id', 'diagnostic-only');
 
     mirror.remove(parent.id);
 
@@ -448,8 +473,12 @@ describe('SpatialMirrorDom', () => {
     mirror.clear();
 
     expect(host.childElementCount).toBe(1);
-    expect(host.querySelector('[data-canvas-accessibility-root]')).not.toBeNull();
-    expect(element(host, '[data-canvas-accessibility-scene]').childElementCount).toBe(0);
+    expect(
+      host.querySelector('[data-canvas-accessibility-root]'),
+    ).not.toBeNull();
+    expect(
+      element(host, '[data-canvas-accessibility-scene]').childElementCount,
+    ).toBe(0);
     expect(mirror.getElement(rectangle.id)).toBeUndefined();
 
     mirror.upsert(rectangle);

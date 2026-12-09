@@ -33,7 +33,9 @@ export function extractDeclarations(node: CssNode): Record<string, string> {
  * whitespace (`rgba(0, 0, 0, .5)` → `rgba(0,0,0,.5)`); the value stays a
  * valid CSS string the resolver's colour/number parsers accept.
  */
-export function parseDeclarations(raw: string | undefined): Record<string, string> {
+export function parseDeclarations(
+  raw: string | undefined,
+): Record<string, string> {
   if (!raw) return {};
   try {
     return extractDeclarations(parse(raw, { context: 'declarationList' }));

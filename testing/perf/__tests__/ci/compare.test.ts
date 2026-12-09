@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import { compare, deltaKey } from '../../src/ci/compare';
 import type { ComparisonRow } from '../../src/cli/diffResults';
-import type { MeasuredPerfResult, UnavailablePerfResult } from '../../src/metrics/result';
+import type {
+  MeasuredPerfResult,
+  UnavailablePerfResult,
+} from '../../src/metrics/result';
 
 const rec = (over: Partial<MeasuredPerfResult> = {}): MeasuredPerfResult => ({
   target: 'node-headless',
@@ -18,7 +21,9 @@ const rec = (over: Partial<MeasuredPerfResult> = {}): MeasuredPerfResult => ({
   ...over,
 });
 
-const unavailableRec = (over: Partial<UnavailablePerfResult> = {}): UnavailablePerfResult => ({
+const unavailableRec = (
+  over: Partial<UnavailablePerfResult> = {},
+): UnavailablePerfResult => ({
   target: 'node-headless',
   scene: 'mixed-1506',
   script: 'marquee',
@@ -72,7 +77,9 @@ describe('compare', () => {
       delta: 10,
       percent: 10,
     };
-    expect(deltaKey(row)).toBe('node-headless · mixed-1506 · marquee · cold · deltaBytes');
+    expect(deltaKey(row)).toBe(
+      'node-headless · mixed-1506 · marquee · cold · deltaBytes',
+    );
   });
 
   it('reports a new metric rather than dropping it', () => {
@@ -111,14 +118,20 @@ describe('compare', () => {
   });
 
   it('still lists a metric unavailable on exactly one side — that is real information', () => {
-    const out = compare([unavailableRec()], [rec({ metric: 'dirtyNodes', value: 12 })]);
+    const out = compare(
+      [unavailableRec()],
+      [rec({ metric: 'dirtyNodes', value: 12 })],
+    );
     expect(out.deltas).toHaveLength(1);
     expect(out.deltas[0]).toMatchObject({ before: null, after: 12 });
     expect(out.notMeasured).toBe(0);
   });
 
   it('keeps unchanged and notMeasured as distinct counts — neither absorbs the other', () => {
-    const out = compare([rec({ value: 5 }), unavailableRec()], [rec({ value: 5 }), unavailableRec()]);
+    const out = compare(
+      [rec({ value: 5 }), unavailableRec()],
+      [rec({ value: 5 }), unavailableRec()],
+    );
     expect(out.deltas).toHaveLength(0);
     expect(out.unchanged).toBe(1);
     expect(out.notMeasured).toBe(1);
@@ -130,7 +143,11 @@ describe('compare', () => {
       [unavailableRec({ metric: 'dirtyNodes' })],
     );
     expect(out.deltas).toHaveLength(1);
-    expect(out.deltas[0]).toMatchObject({ before: 7, after: null, ratio: null });
+    expect(out.deltas[0]).toMatchObject({
+      before: 7,
+      after: null,
+      ratio: null,
+    });
     expect(out.unchanged).toBe(0);
   });
 });

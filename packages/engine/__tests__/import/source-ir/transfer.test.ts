@@ -28,7 +28,9 @@ function textNode(id: string, parentId: string, words: string): BaseNode {
             runs: [
               {
                 text: words,
-                marks: [{ type: 'fontSize', attrs: { value: 18, tokenRef: null } }],
+                marks: [
+                  { type: 'fontSize', attrs: { value: 18, tokenRef: null } },
+                ],
               },
             ],
           },
@@ -65,7 +67,9 @@ function sampleIR(): SourceImportIR {
 
 const textJson = (ir: SourceImportIR) =>
   ir.pages[0]!.nodes.map((node) =>
-    node.components.text ? textFragmentToPmJson(node.components.text.doc) : null,
+    node.components.text
+      ? textFragmentToPmJson(node.components.text.doc)
+      : null,
   );
 
 describe('source IR transfer', () => {

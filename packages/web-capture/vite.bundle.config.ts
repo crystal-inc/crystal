@@ -10,7 +10,9 @@ export default defineConfig({
       name: 'CrystalWebCapture',
       fileName: () => 'webCapture.js',
     },
-    outDir: fileURLToPath(new URL('../../apps/native/src-tauri/src/browser', import.meta.url)),
+    outDir: fileURLToPath(
+      new URL('../../apps/native/src-tauri/src/browser', import.meta.url),
+    ),
     emptyOutDir: false,
     minify: true,
     target: 'safari15',

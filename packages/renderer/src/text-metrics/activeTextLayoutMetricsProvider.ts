@@ -17,7 +17,7 @@
  * and a wrong box that looks plausible is worse than a box that has not moved
  * yet, because Scene Geometry can skip a commit but cannot un-commit a lie.
  */
-import type { TextLayoutMetricsProvider } from "./types";
+import type { TextLayoutMetricsProvider } from './types';
 
 let activeProvider: TextLayoutMetricsProvider | null = null;
 

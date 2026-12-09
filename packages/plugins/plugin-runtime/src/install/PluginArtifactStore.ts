@@ -38,8 +38,16 @@ export type PluginArtifactStoreError =
   | { readonly kind: 'CatalogVersionMissing' }
   | { readonly kind: 'UnsupportedCatalogVersion'; readonly found: number }
   | { readonly kind: 'ConcurrentModification' }
-  | { readonly kind: 'ArtifactCorrupt'; readonly pluginId: string; readonly digest: string }
-  | { readonly kind: 'GrantStateCorrupt'; readonly pluginId: string; readonly digest: string }
+  | {
+      readonly kind: 'ArtifactCorrupt';
+      readonly pluginId: string;
+      readonly digest: string;
+    }
+  | {
+      readonly kind: 'GrantStateCorrupt';
+      readonly pluginId: string;
+      readonly digest: string;
+    }
   | { readonly kind: 'StorageFailure'; readonly operation: string };
 
 export type PluginArtifactStoreResult<T> =
@@ -47,13 +55,23 @@ export type PluginArtifactStoreResult<T> =
   | { readonly ok: false; readonly error: PluginArtifactStoreError };
 
 export interface PluginArtifactStore {
-  getActive(pluginId: string): Promise<PluginArtifactStoreResult<PluginInstallation | undefined>>;
-  listActive(): Promise<PluginArtifactStoreResult<readonly PluginInstallation[]>>;
+  getActive(
+    pluginId: string,
+  ): Promise<PluginArtifactStoreResult<PluginInstallation | undefined>>;
+  listActive(): Promise<
+    PluginArtifactStoreResult<readonly PluginInstallation[]>
+  >;
   activate(
     artifact: InstalledPluginArtifact,
     grants: PluginGrantState,
     expectedActiveDigest: string | undefined,
   ): Promise<PluginArtifactStoreResult<void>>;
-  updateGrants(grants: PluginGrantState, expectedActiveDigest: string): Promise<PluginArtifactStoreResult<void>>;
-  remove(pluginId: string, expectedActiveDigest: string): Promise<PluginArtifactStoreResult<void>>;
+  updateGrants(
+    grants: PluginGrantState,
+    expectedActiveDigest: string,
+  ): Promise<PluginArtifactStoreResult<void>>;
+  remove(
+    pluginId: string,
+    expectedActiveDigest: string,
+  ): Promise<PluginArtifactStoreResult<void>>;
 }

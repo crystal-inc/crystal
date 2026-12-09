@@ -87,7 +87,10 @@ it('blocks all shared spacing paths independently and recovers when the child di
       'appearance',
       state === 'locked' ? { locked: true } : { visible: false },
     );
-    expect(resolveAutoLayoutCanvasState(ctx, point), `${level} ${state}`).toBeNull();
+    expect(
+      resolveAutoLayoutCanvasState(ctx, point),
+      `${level} ${state}`,
+    ).toBeNull();
     expect(preview.resolve()).toEqual([]);
     const spacing = new AutoLayoutSpacingInteraction(ctx, vi.fn());
     expect(

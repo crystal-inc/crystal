@@ -41,5 +41,4 @@ describe('transact', () => {
     expect(ydoc.getMap('m').get('a')).toBe(1);
     expect(ydoc.getMap('m').get('b')).toBe(2);
   });
-
 });

@@ -126,9 +126,10 @@ export interface NativeSceneActiveTokenThemeResourceV2 {
  * A program definition (SkSL source + input specs) a fill or effect refers to by
  * id. Plain JSON, so unlike fonts and images it carries no byte payload.
  */
-export type NativeSceneProgramResourceV1 = NativeSceneReadonly<ProgramDefinition> & {
-  readonly contentHash: string;
-};
+export type NativeSceneProgramResourceV1 =
+  NativeSceneReadonly<ProgramDefinition> & {
+    readonly contentHash: string;
+  };
 
 export interface NativeSceneResourceBundleV2 {
   readonly schemaVersion: 2;
@@ -211,7 +212,13 @@ const MODE_PAYLOAD_KEYS = new Set([
 ]);
 const COLLECTION_PAYLOAD_KEYS = new Set(['id', 'name', 'themeIds']);
 const ACTIVE_PAYLOAD_KEYS = new Set(['themeGroupId', 'themeId']);
-const PROGRAM_PAYLOAD_KEYS = new Set(['id', 'name', 'role', 'source', 'inputs']);
+const PROGRAM_PAYLOAD_KEYS = new Set([
+  'id',
+  'name',
+  'role',
+  'source',
+  'inputs',
+]);
 const PROGRAM_OPTIONAL_KEYS = ['pass', 'bleed'] as const;
 
 function object(
@@ -481,7 +488,9 @@ function validateResourceEntryShape(
     case 'program': {
       const result = validateProgramDefinition(payloadWithoutHash(entry));
       if (!result.ok)
-        throw new Error(`${label} is not a valid program: ${result.errors.join('; ')}`);
+        throw new Error(
+          `${label} is not a valid program: ${result.errors.join('; ')}`,
+        );
       break;
     }
   }
@@ -504,9 +513,17 @@ export async function prepareNativeSceneBinaryResourceHash(
     | Omit<NativeSceneFontResourceV1, 'contentHash'>
     | Omit<NativeSceneImageResourceV1, 'contentHash'>,
 ): Promise<void> {
-  const payload = normalizedResourcePayload(kind, entry as Record<string, unknown>);
+  const payload = normalizedResourcePayload(
+    kind,
+    entry as Record<string, unknown>,
+  );
   const { bytes, ...metadataPayload } = payload;
-  if (!Array.isArray(bytes) || !isCanonicalByteArray(bytes) || !globalThis.crypto?.subtle) return;
+  if (
+    !Array.isArray(bytes) ||
+    !isCanonicalByteArray(bytes) ||
+    !globalThis.crypto?.subtle
+  )
+    return;
   const metadata = canonicalJsonStringify({ kind, payload: metadataPayload });
   if (binaryEntryHashes.get(bytes)?.metadata === metadata) return;
   const text = canonicalJsonStringify({ kind, payload });

@@ -33,8 +33,16 @@ import {
 
 const EPS = 1e-9;
 
-const arbCount = fc.integer({ min: RADIAL_MIN_POINT_COUNT, max: RADIAL_MAX_POINT_COUNT });
-const arbRatio = fc.double({ min: 0, max: 1, noNaN: true, noDefaultInfinity: true });
+const arbCount = fc.integer({
+  min: RADIAL_MIN_POINT_COUNT,
+  max: RADIAL_MAX_POINT_COUNT,
+});
+const arbRatio = fc.double({
+  min: 0,
+  max: 1,
+  noNaN: true,
+  noDefaultInfinity: true,
+});
 
 // -- geometry helpers (test-local, pure) -----------------------------------
 
@@ -58,7 +66,12 @@ function orient(a: Point, b: Point, c: Point): number {
  * and collinear touching (which coincident vertices — e.g. a ratio-0 star whose
  * inner points collapse to the centre — legitimately produce) do NOT count.
  */
-function properlyIntersect(p1: Point, p2: Point, p3: Point, p4: Point): boolean {
+function properlyIntersect(
+  p1: Point,
+  p2: Point,
+  p3: Point,
+  p4: Point,
+): boolean {
   const d1 = orient(p3, p4, p1);
   const d2 = orient(p3, p4, p2);
   const d3 = orient(p1, p2, p3);
@@ -164,14 +177,19 @@ describe('radialShapePoints invariants', () => {
     },
   );
 
-  it.prop([arbCount])('polygon (no ratio) has exactly pointCount vertices', (pointCount) => {
-    expect(radialShapePoints({ pointCount })!.length).toBe(pointCount);
-  });
+  it.prop([arbCount])(
+    'polygon (no ratio) has exactly pointCount vertices',
+    (pointCount) => {
+      expect(radialShapePoints({ pointCount })!.length).toBe(pointCount);
+    },
+  );
 
   it.prop([arbCount, arbRatio])(
     'star (with ratio) has exactly 2×pointCount vertices',
     (pointCount, innerRatio) => {
-      expect(radialShapePoints({ pointCount, innerRatio })!.length).toBe(2 * pointCount);
+      expect(radialShapePoints({ pointCount, innerRatio })!.length).toBe(
+        2 * pointCount,
+      );
     },
   );
 });
@@ -180,38 +198,49 @@ describe('radialShapePoints invariants', () => {
 
 describe('radialShapePoints range validation', () => {
   it.prop([
-    fc.integer({ min: -20, max: 200 }).filter(
-      (n) => n < RADIAL_MIN_POINT_COUNT || n > RADIAL_MAX_POINT_COUNT,
-    ),
+    fc
+      .integer({ min: -20, max: 200 })
+      .filter((n) => n < RADIAL_MIN_POINT_COUNT || n > RADIAL_MAX_POINT_COUNT),
   ])('I-R6: point count outside [3, 60] ⇒ null', (pointCount) => {
     expect(radialShapePoints({ pointCount })).toBeNull();
   });
 
-  it.prop([fc.double({ min: -1e6, max: 1e6, noNaN: true }).filter((n) => !Number.isInteger(n))])(
-    'I-R6: non-integer point count ⇒ null',
-    (pointCount) => {
-      expect(radialShapePoints({ pointCount })).toBeNull();
-    },
-  );
+  it.prop([
+    fc
+      .double({ min: -1e6, max: 1e6, noNaN: true })
+      .filter((n) => !Number.isInteger(n)),
+  ])('I-R6: non-integer point count ⇒ null', (pointCount) => {
+    expect(radialShapePoints({ pointCount })).toBeNull();
+  });
 
   it.prop([
     arbCount,
-    fc.double({ min: -100, max: 100, noNaN: true }).filter((r) => r < 0 || r > 1),
+    fc
+      .double({ min: -100, max: 100, noNaN: true })
+      .filter((r) => r < 0 || r > 1),
   ])('I-R7: inner ratio outside [0, 1] ⇒ null', (pointCount, innerRatio) => {
     expect(radialShapePoints({ pointCount, innerRatio })).toBeNull();
   });
 
-  it.prop([arbCount])('I-R7: inner ratio of exactly 0 is a valid star', (pointCount) => {
-    const pts = radialShapePoints({ pointCount, innerRatio: 0 });
-    expect(pts).not.toBeNull();
-    expect(pts!.length).toBe(2 * pointCount);
-    expect(allFinite(pts!)).toBe(true);
-  });
+  it.prop([arbCount])(
+    'I-R7: inner ratio of exactly 0 is a valid star',
+    (pointCount) => {
+      const pts = radialShapePoints({ pointCount, innerRatio: 0 });
+      expect(pts).not.toBeNull();
+      expect(pts!.length).toBe(2 * pointCount);
+      expect(allFinite(pts!)).toBe(true);
+    },
+  );
 });
 
 // -- I-R8 / I-R9 : corner radius clamping + smoothing on the built contour ---
 
-const arbWH = fc.double({ min: 1, max: 4000, noNaN: true, noDefaultInfinity: true });
+const arbWH = fc.double({
+  min: 1,
+  max: 4000,
+  noNaN: true,
+  noDefaultInfinity: true,
+});
 const arbSignedDimension = fc.oneof(
   fc.constant(0),
   fc.double({ min: -4000, max: 4000, noNaN: true, noDefaultInfinity: true }),
@@ -236,7 +265,9 @@ describe('buildRadialContour corner radius + smoothing invariants', () => {
       })!;
       expect(sub.closed).toBe(true);
       expect(handlesFinite(sub.vertices)).toBe(true);
-      expect(hasProperSelfIntersection(verticesToPoints(sub.vertices))).toBe(false);
+      expect(hasProperSelfIntersection(verticesToPoints(sub.vertices))).toBe(
+        false,
+      );
     },
   );
 
@@ -265,7 +296,13 @@ describe('buildRadialContour corner radius + smoothing invariants', () => {
   it.prop([arbCount, fc.option(arbRatio, { nil: undefined }), arbWH, arbWH])(
     'zero corner radius yields the scaled sharp contour (straight vertices)',
     (pointCount, innerRatio, width, height) => {
-      const sub = buildRadialContour({ pointCount, innerRatio, width, height, cornerRadius: 0 })!;
+      const sub = buildRadialContour({
+        pointCount,
+        innerRatio,
+        width,
+        height,
+        cornerRadius: 0,
+      })!;
       const sharp = radialShapePoints({ pointCount, innerRatio })!;
       expect(sub.vertices.length).toBe(sharp.length);
       sub.vertices.forEach((v, i) => {
@@ -337,9 +374,10 @@ describe('buildRadialContour corner radius + smoothing invariants', () => {
     expect(onset.handleOut).not.toBeNull();
     const edgeX = 50 - onset.x;
     const edgeY = 0 - onset.y;
-    expect(
-      edgeX * onset.handleOut!.y - edgeY * onset.handleOut!.x,
-    ).toBeCloseTo(0, 9);
+    expect(edgeX * onset.handleOut!.y - edgeY * onset.handleOut!.x).toBeCloseTo(
+      0,
+      9,
+    );
   });
 
   it('I-R10: non-finite dimensions fail closed', () => {

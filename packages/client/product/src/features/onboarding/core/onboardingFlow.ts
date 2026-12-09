@@ -1,4 +1,7 @@
-import { getOnboardingSteps, type OnboardingAnswers } from '@repo/api-contracts';
+import {
+  getOnboardingSteps,
+  type OnboardingAnswers,
+} from '@repo/api-contracts';
 import type { PendingOnboarding } from './onboardingDraftStore';
 import {
   onboardingAnswerOf,
@@ -57,10 +60,12 @@ export function resumablePending(state: PendingOnboarding): PendingOnboarding {
     connect: false,
     device: 'done',
   }) as readonly OnboardingQuestionStep[];
-  if ((questions as readonly string[]).includes(state.currentStep)) return state;
+  if ((questions as readonly string[]).includes(state.currentStep))
+    return state;
   const next =
-    questions.find((step) => onboardingAnswerOf(step, state.answers) === null) ??
-    questions[questions.length - 1]!;
+    questions.find(
+      (step) => onboardingAnswerOf(step, state.answers) === null,
+    ) ?? questions[questions.length - 1]!;
   return { ...state, currentStep: next };
 }
 
@@ -71,7 +76,11 @@ export function withAnswer(
 ): OnboardingAnswers {
   const field = onboardingQuestions[step].valueField;
   const otherField = field === 'role' ? 'roleOther' : 'discoverySourceOther';
-  return { ...answers, [field]: value, [otherField]: null } as OnboardingAnswers;
+  return {
+    ...answers,
+    [field]: value,
+    [otherField]: null,
+  } as OnboardingAnswers;
 }
 
 /** A step's name where steps are listed: the Tasks card and the editor's tabs. */

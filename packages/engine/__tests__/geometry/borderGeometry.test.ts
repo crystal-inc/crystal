@@ -43,7 +43,9 @@ describe('roundedRectContour', () => {
     });
 
     expect(sub.closed).toBe(true);
-    expect(sub.vertices).toEqual(rectToSubPath({ x: 0, y: 0, width: 100, height: 60 }).vertices);
+    expect(sub.vertices).toEqual(
+      rectToSubPath({ x: 0, y: 0, width: 100, height: 60 }).vertices,
+    );
   });
 
   it('uniform circular radius, zero insets ⇒ 8 vertices with r-offset tangents + r*KAPPA handles', () => {
@@ -64,14 +66,18 @@ describe('roundedRectContour', () => {
     expect(leftTangent.vertexType).toBe('asymmetric');
     expect(leftTangent.handleIn).toBeNull(); // straight segment from bottom-left
     expect(leftTangent.handleOut).not.toBeNull();
-    expect(Math.hypot(leftTangent.handleOut!.x, leftTangent.handleOut!.y)).toBeCloseTo(r * KAPPA);
+    expect(
+      Math.hypot(leftTangent.handleOut!.x, leftTangent.handleOut!.y),
+    ).toBeCloseTo(r * KAPPA);
 
     const topTangent = sub.vertices[1]!;
     expect(topTangent.x).toBeCloseTo(r); // distance r along the top edge
     expect(topTangent.y).toBeCloseTo(0);
     expect(topTangent.handleOut).toBeNull(); // straight segment to top-right
     expect(topTangent.handleIn).not.toBeNull();
-    expect(Math.hypot(topTangent.handleIn!.x, topTangent.handleIn!.y)).toBeCloseTo(r * KAPPA);
+    expect(
+      Math.hypot(topTangent.handleIn!.x, topTangent.handleIn!.y),
+    ).toBeCloseTo(r * KAPPA);
   });
 
   it('positive uniform inset shrinks the working rect to [i, w-i]×[i, h-i]', () => {
@@ -368,7 +374,10 @@ describe('roundedRectContour edge budget', () => {
         topLeft: { rx: Number.NaN, ry: -5 },
         topRight: corner(10),
         bottomRight: corner(10),
-        bottomLeft: { rx: Number.POSITIVE_INFINITY, ry: Number.POSITIVE_INFINITY },
+        bottomLeft: {
+          rx: Number.POSITIVE_INFINITY,
+          ry: Number.POSITIVE_INFINITY,
+        },
       },
       insets: zeroInsets,
     });
@@ -381,7 +390,9 @@ describe('roundedRectContour edge budget', () => {
     expect(sub.vertices[0]!.x).toBe(0);
     expect(sub.vertices[0]!.y).toBe(0);
     // …and the neighbours it asks nothing of are unharmed.
-    expect(sub.vertices.every((v) => Number.isFinite(v.x) && Number.isFinite(v.y))).toBe(true);
+    expect(
+      sub.vertices.every((v) => Number.isFinite(v.x) && Number.isFinite(v.y)),
+    ).toBe(true);
   });
 });
 
@@ -443,7 +454,12 @@ describe('borderRegion', () => {
 
   it('inside ⇒ outer at the box edge, inner in by w', () => {
     const box = { width: 100, height: 60 };
-    const [outer, inner] = borderRegion(box, scalarRadii(0), uniformValue(10), 'inside');
+    const [outer, inner] = borderRegion(
+      box,
+      scalarRadii(0),
+      uniformValue(10),
+      'inside',
+    );
 
     const ob = boundsOf(outer!);
     expect(ob.minX).toBeCloseTo(0);
@@ -460,7 +476,12 @@ describe('borderRegion', () => {
 
   it('outside ⇒ outer out by w, inner at the box edge', () => {
     const box = { width: 100, height: 60 };
-    const [outer, inner] = borderRegion(box, scalarRadii(0), uniformValue(10), 'outside');
+    const [outer, inner] = borderRegion(
+      box,
+      scalarRadii(0),
+      uniformValue(10),
+      'outside',
+    );
 
     const ob = boundsOf(outer!);
     expect(ob.minX).toBeCloseTo(-10);
@@ -480,9 +501,16 @@ describe('borderRegion', () => {
     // contour of a sharp rect + outside stroke is a plain expanded rect (4
     // straight vertices), not an 8-vertex rounded rect.
     const box = { width: 100, height: 60 };
-    const [outer] = borderRegion(box, scalarRadii(0), uniformValue(8), 'outside');
+    const [outer] = borderRegion(
+      box,
+      scalarRadii(0),
+      uniformValue(8),
+      'outside',
+    );
     expect(outer!.vertices).toHaveLength(4);
-    expect(outer!.vertices.every((v) => v.vertexType === 'straight')).toBe(true);
+    expect(outer!.vertices.every((v) => v.vertexType === 'straight')).toBe(
+      true,
+    );
     expect(outer!.vertices.map((v) => [v.x, v.y])).toEqual([
       [-8, -8],
       [108, -8],
@@ -599,8 +627,15 @@ describe('borderRegion', () => {
     const radii = { topLeft: 200, topRight: 0, bottomRight: 0, bottomLeft: 0 };
 
     // outside: the whole width grows the outer ring; the inner sits on the box.
-    const [outsideOuter, outsideInner] = borderRegion(box, radii, weight, 'outside');
-    expect(cornerReaches(outsideOuter!, -8, -10, 300 + 4, 100 + 6).topLeft).toEqual({
+    const [outsideOuter, outsideInner] = borderRegion(
+      box,
+      radii,
+      weight,
+      'outside',
+    );
+    expect(
+      cornerReaches(outsideOuter!, -8, -10, 300 + 4, 100 + 6).topLeft,
+    ).toEqual({
       rx: drawn! + 8, // left width
       ry: drawn! + 10, // top width
     });
@@ -611,7 +646,12 @@ describe('borderRegion', () => {
 
     // centre: half out, half in — an elliptical corner on both rings, because
     // the per-side widths differ between the two axes.
-    const [centreOuter, centreInner] = borderRegion(box, radii, weight, 'center');
+    const [centreOuter, centreInner] = borderRegion(
+      box,
+      radii,
+      weight,
+      'center',
+    );
     expect(cornerReaches(centreOuter!, -4, -5, 302, 103).topLeft).toEqual({
       rx: drawn! + 4,
       ry: drawn! + 5,
@@ -640,12 +680,16 @@ describe('borderRegion', () => {
     );
 
     expect(outer!.vertices).toHaveLength(4);
-    expect(outer!.vertices.every((v) => v.vertexType === 'straight')).toBe(true);
+    expect(outer!.vertices.every((v) => v.vertexType === 'straight')).toBe(
+      true,
+    );
   });
 
   it('all sides zero ⇒ [] (the stroke paints nothing)', () => {
     const box = { width: 100, height: 60 };
-    expect(borderRegion(box, scalarRadii(4), uniformValue(0), 'center')).toEqual([]);
+    expect(
+      borderRegion(box, scalarRadii(4), uniformValue(0), 'center'),
+    ).toEqual([]);
     expect(
       borderRegion(
         box,

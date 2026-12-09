@@ -6,7 +6,11 @@ import type { SceneGraph } from '@repo/engine/scene';
 import { page } from '@vitest/browser/context';
 import { afterEach, describe, expect, it } from 'vitest';
 import { SpatialMirrorDom } from '@/features/editor/core/accessibility/SpatialMirrorDom';
-import { buildHiddenNodeFixture, SPATIAL_ACCESSIBILITY_CASES, type SpatialTarget } from './_accessibilityCorpus';
+import {
+  buildHiddenNodeFixture,
+  SPATIAL_ACCESSIBILITY_CASES,
+  type SpatialTarget,
+} from './_accessibilityCorpus';
 
 /**
  * Real-browser SPATIAL corpus — drives every {@link SPATIAL_ACCESSIBILITY_CASES}
@@ -90,13 +94,17 @@ function nodeWorldAabb(graph: SceneGraph, id: string): Bounds {
 /** Assert `actual` is within `BOUNDS_TOLERANCE_PX` of `expected` (and finite). */
 function expectClose(actual: number, expected: number, label: string): void {
   expect(Number.isFinite(actual), `${label} is finite`).toBe(true);
-  expect(Math.abs(actual - expected), `${label}: expected ~${expected}, got ${actual}`).toBeLessThanOrEqual(
-    BOUNDS_TOLERANCE_PX,
-  );
+  expect(
+    Math.abs(actual - expected),
+    `${label}: expected ~${expected}, got ${actual}`,
+  ).toBeLessThanOrEqual(BOUNDS_TOLERANCE_PX);
 }
 
 /** DFS pre-order (parent before children) upsert of every node's descriptor. */
-function upsertSceneParentFirst(target: SpatialMirrorDom, graph: SceneGraph): void {
+function upsertSceneParentFirst(
+  target: SpatialMirrorDom,
+  graph: SceneGraph,
+): void {
   const runtime = { selected: false, editing: false };
   const walk = (parentId: string | null): void => {
     for (const id of graph.getChildIds(parentId)) {
@@ -126,7 +134,9 @@ function assertTarget(
   const owned = activeMirror.getElement(target.id);
   expect(owned, `mirror owns an element for ${target.name}`).toBeDefined();
   expect(resolved).toBe(owned);
-  expect(resolved.getAttribute('aria-roledescription')).toBe(target.role === 'img' ? 'image' : 'group');
+  expect(resolved.getAttribute('aria-roledescription')).toBe(
+    target.role === 'img' ? 'image' : 'group',
+  );
 
   // (2) Real layout equals the world AABB projected through the viewport.
   const aabb = nodeWorldAabb(graph, target.id);
@@ -194,6 +204,8 @@ describe('canvas accessibility spatial corpus', () => {
 
     // ...while the hidden node is genuinely ABSENT from the accessibility tree —
     // no element carries its name, not merely a styled-away one.
-    expect(page.getByRole('treeitem', { name: fixture.hiddenName }).elements()).toHaveLength(0);
+    expect(
+      page.getByRole('treeitem', { name: fixture.hiddenName }).elements(),
+    ).toHaveLength(0);
   });
 });

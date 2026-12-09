@@ -12,8 +12,18 @@ test('buildCases yields one insert and one edit case per scene with a token esti
 
 test('summarize computes percentiles and rejection histogram', () => {
   const summary = summarize([
-    { totalMs: 100, providerMs: 80, verdicts: ['patch', 'patch', 'unparseable'], winner: 2 },
-    { totalMs: 300, providerMs: 250, verdicts: ['unparseable', 'unparseable', 'unparseable'], winner: 'none-valid' },
+    {
+      totalMs: 100,
+      providerMs: 80,
+      verdicts: ['patch', 'patch', 'unparseable'],
+      winner: 2,
+    },
+    {
+      totalMs: 300,
+      providerMs: 250,
+      verdicts: ['unparseable', 'unparseable', 'unparseable'],
+      winner: 'none-valid',
+    },
   ]);
   assert.equal(summary.p50TotalMs, 200);
   assert.equal(summary.unparseableRate, 4 / 6);
@@ -23,8 +33,18 @@ test('summarize computes percentiles and rejection histogram', () => {
 
 test('summarize counts provider-error slots apart from the unparseable rate', () => {
   const summary = summarize([
-    { totalMs: 100, providerMs: 80, verdicts: ['patch', 'unparseable', 'provider-error'], winner: 'none-valid' },
-    { totalMs: 100, providerMs: 80, verdicts: ['provider-error', 'provider-error', 'provider-error'], winner: 'none-valid' },
+    {
+      totalMs: 100,
+      providerMs: 80,
+      verdicts: ['patch', 'unparseable', 'provider-error'],
+      winner: 'none-valid',
+    },
+    {
+      totalMs: 100,
+      providerMs: 80,
+      verdicts: ['provider-error', 'provider-error', 'provider-error'],
+      winner: 'none-valid',
+    },
   ]);
   // Two slots were answered and one of them did not parse; the four provider failures are not the model's.
   assert.equal(summary.unparseableRate, 1 / 2);

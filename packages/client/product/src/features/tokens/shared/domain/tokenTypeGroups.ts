@@ -14,8 +14,9 @@ export interface TokenTypeCatalogEntry {
  * a type with nothing authored still gets a row (and therefore a create
  * action) and a new user can discover every available Token type.
  */
-export interface TokenTypeGroup<Entry extends TypedToken = TypedToken>
-  extends TokenTypeCatalogEntry {
+export interface TokenTypeGroup<
+  Entry extends TypedToken = TypedToken,
+> extends TokenTypeCatalogEntry {
   readonly tokens: readonly Entry[];
 }
 

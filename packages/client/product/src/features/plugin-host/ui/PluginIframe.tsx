@@ -20,28 +20,43 @@
 import { useCallback, useMemo } from 'react';
 import { getPluginBridge } from '../core/bridge';
 import { usePluginHost } from '../core/hooks/usePluginHost';
-import { PLUGIN_UI_IFRAME_SANDBOX, createPluginUiDocument } from './pluginUiDocument';
+import {
+  PLUGIN_UI_IFRAME_SANDBOX,
+  createPluginUiDocument,
+} from './pluginUiDocument';
 
 export function PluginIframe() {
   const { ui } = usePluginHost();
   const source = ui?.source;
   const document = useMemo(
-    () => source === undefined || ui === null ? '' : createPluginUiDocument(source, ui.sessionNonce),
+    () =>
+      source === undefined || ui === null
+        ? ''
+        : createPluginUiDocument(source, ui.sessionNonce),
     [source, ui],
   );
 
   // Ref callback: register the frame window on mount, clear it on unmount (React 19
   // ref-cleanup). `load` re-registers below in case the browser swaps the window on
   // navigation (a sandboxed frame's `contentWindow` can change across a load).
-  const registerFrame = useCallback((el: HTMLIFrameElement | null) => {
-    if (!el) return;
-    getPluginBridge().registerIframe(el.contentWindow, ui?.sessionNonce);
-    return () => getPluginBridge().registerIframe(null);
-  }, [ui?.sessionNonce]);
+  const registerFrame = useCallback(
+    (el: HTMLIFrameElement | null) => {
+      if (!el) return;
+      getPluginBridge().registerIframe(el.contentWindow, ui?.sessionNonce);
+      return () => getPluginBridge().registerIframe(null);
+    },
+    [ui?.sessionNonce],
+  );
 
-  const onLoad = useCallback((event: React.SyntheticEvent<HTMLIFrameElement>) => {
-    getPluginBridge().registerIframe(event.currentTarget.contentWindow, ui?.sessionNonce);
-  }, [ui?.sessionNonce]);
+  const onLoad = useCallback(
+    (event: React.SyntheticEvent<HTMLIFrameElement>) => {
+      getPluginBridge().registerIframe(
+        event.currentTarget.contentWindow,
+        ui?.sessionNonce,
+      );
+    },
+    [ui?.sessionNonce],
+  );
 
   if (!ui) return null;
 
@@ -59,5 +74,7 @@ export function PluginIframe() {
     } as const,
   };
 
-  return <iframe {...common} sandbox={PLUGIN_UI_IFRAME_SANDBOX} srcDoc={document} />;
+  return (
+    <iframe {...common} sandbox={PLUGIN_UI_IFRAME_SANDBOX} srcDoc={document} />
+  );
 }

@@ -8,7 +8,15 @@ it('the committed native bundle matches the sources', () => {
   const out = mkdtempSync(join(tmpdir(), 'web-capture-'));
   execFileSync(
     'pnpm',
-    ['exec', 'vite', 'build', '--config', 'vite.bundle.config.ts', '--outDir', out],
+    [
+      'exec',
+      'vite',
+      'build',
+      '--config',
+      'vite.bundle.config.ts',
+      '--outDir',
+      out,
+    ],
     { cwd: join(__dirname, '..'), stdio: 'pipe' },
   );
   const fresh = readFileSync(join(out, 'webCapture.js'), 'utf8');

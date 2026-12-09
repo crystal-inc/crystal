@@ -61,11 +61,15 @@ export function DraggableRow({
     <div
       ref={ref}
       {...{ [dataAttribute]: id }}
-      className={cn('relative', (isDragging || isGroupMember) && 'opacity-40', className)}
+      className={cn(
+        'relative',
+        (isDragging || isGroupMember) && 'opacity-40',
+        className,
+      )}
     >
-      {insertLineBefore && <DropLine position="top" indent={indent} />}
+      {insertLineBefore && <DropLine position='top' indent={indent} />}
       {children}
-      {insertLineAfter && <DropLine position="bottom" indent={indent} />}
+      {insertLineAfter && <DropLine position='bottom' indent={indent} />}
     </div>
   );
 }
@@ -94,8 +98,8 @@ function DropLine({ position, indent }: DropLineProps) {
       )}
       style={indented ? { marginLeft: indent, marginRight: 8 } : undefined}
     >
-      <div className="absolute inset-0 bg-foreground rounded-full" />
-      <div className="absolute -left-1 -top-[3px] w-2 h-2 rounded-full border-2 border-foreground bg-transparent" />
+      <div className='absolute inset-0 bg-foreground rounded-full' />
+      <div className='absolute -left-1 -top-[3px] w-2 h-2 rounded-full border-2 border-foreground bg-transparent' />
     </div>
   );
 }

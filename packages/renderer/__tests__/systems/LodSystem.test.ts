@@ -55,7 +55,8 @@ describe('LodSystem', () => {
   });
 
   it('only reads viewport dirtiness and publishes changes without invalidating the scene', () => {
-    const { context, getViewport, markAll, viewport, lodFlags } = makeContext(1);
+    const { context, getViewport, markAll, viewport, lodFlags } =
+      makeContext(1);
     const system = new LodSystem();
     system.init(context);
     expect(lodFlags).toEqual(FULL_DETAIL);

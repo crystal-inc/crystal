@@ -344,7 +344,9 @@ describe('validateSourceIR — resource limits', () => {
     );
     if (!overLimit.ok) {
       expect(
-        overLimit.problems.filter((problem) => problem.kind === 'resource-limit'),
+        overLimit.problems.filter(
+          (problem) => problem.kind === 'resource-limit',
+        ),
       ).toEqual([
         {
           kind: 'resource-limit',

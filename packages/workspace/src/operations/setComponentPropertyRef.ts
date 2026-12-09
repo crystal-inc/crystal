@@ -1,4 +1,7 @@
-import { hasComponent, type ComponentPropertyRefsComponent } from '@repo/engine/nodes';
+import {
+  hasComponent,
+  type ComponentPropertyRefsComponent,
+} from '@repo/engine/nodes';
 import type { ValueSourceWorkspace } from '../design-document/WorkspaceSceneView';
 import type { WorkspaceMutationContext } from '../mutations';
 import type { SetComponentPropertyRefInput } from './types';
@@ -27,7 +30,9 @@ export function setComponentPropertyRef(
   const node = graph.getNode(input.nodeId);
   if (!node) return false;
   if (input.defId !== null) {
-    graph.updateComponent(input.nodeId, 'componentPropertyRefs', { [input.field]: input.defId });
+    graph.updateComponent(input.nodeId, 'componentPropertyRefs', {
+      [input.field]: input.defId,
+    });
   } else {
     if (!hasComponent(node, 'componentPropertyRefs')) return true;
     const refs = node.components.componentPropertyRefs;
@@ -37,14 +42,22 @@ export function setComponentPropertyRef(
       if (value !== undefined && field !== input.field) kept[field] = value;
     }
     graph.removeComponent(input.nodeId, 'componentPropertyRefs');
-    if (Object.keys(kept).length > 0) graph.updateComponent(input.nodeId, 'componentPropertyRefs', kept);
+    if (Object.keys(kept).length > 0)
+      graph.updateComponent(input.nodeId, 'componentPropertyRefs', kept);
   }
-  settleComponentSourceWrites(doc, mutation, [{
-    pageId: input.pageId,
-    nodeId: input.nodeId,
-    component: 'componentPropertyRefs',
-    before: node.components,
-    after: graph.getNode(input.nodeId)?.components,
-  }], options);
+  settleComponentSourceWrites(
+    doc,
+    mutation,
+    [
+      {
+        pageId: input.pageId,
+        nodeId: input.nodeId,
+        component: 'componentPropertyRefs',
+        before: node.components,
+        after: graph.getNode(input.nodeId)?.components,
+      },
+    ],
+    options,
+  );
   return true;
 }

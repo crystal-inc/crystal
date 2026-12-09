@@ -5,7 +5,10 @@ import {
   isInputDismissalClickBlocked,
   type CanvasClickAction,
 } from '@repo/shared';
-import { reserveGestureInput, type GestureInputReservation } from './helpers/gestureInputLatency';
+import {
+  reserveGestureInput,
+  type GestureInputReservation,
+} from './helpers/gestureInputLatency';
 import { exceedsDragThreshold } from './helpers/DragTracker';
 import type { EnginePlugin, SharedEngineContext } from '../core/EnginePlugin';
 import { EngineLayer } from '../core/EngineLayer';
@@ -593,7 +596,12 @@ export class InteractionLayer extends EngineLayer {
     event: PointerEvent,
     canvas: HTMLCanvasElement,
   ): GestureInputReservation | null {
-    const reservation = reserveGestureInput(this.context!, canvas, gesture, event);
+    const reservation = reserveGestureInput(
+      this.context!,
+      canvas,
+      gesture,
+      event,
+    );
     if (reservation) this.pendingLatencyReservations.add(reservation);
     return reservation;
   }

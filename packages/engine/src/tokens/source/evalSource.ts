@@ -153,7 +153,10 @@ function evalSourceInner(
             if (sub.kind !== 'Resolved') return sub;
             if (sub.value.type !== 'dimension')
               throw new Error(`expected number, got ${sub.value.type}`);
-            if (sub.value.unit !== null && !termUnits.includes(sub.value.unit)) {
+            if (
+              sub.value.unit !== null &&
+              !termUnits.includes(sub.value.unit)
+            ) {
               termUnits.push(sub.value.unit);
             }
             // Apply unit (rem/em → ×base, % → ÷100) before substituting into

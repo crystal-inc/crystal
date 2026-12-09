@@ -4,8 +4,19 @@ import type { PathVertex } from '@repo/engine/nodes';
 import { collectPenCreationChrome } from '../../../src/render-core/chrome/collectPenCreationChrome';
 import type { PenPreviewState } from '../../../src/render-core/chrome/penChromeTypes';
 
-function vertex(x: number, y: number, over: Partial<PathVertex> = {}): PathVertex {
-  return { x, y, handleIn: null, handleOut: null, vertexType: 'straight', ...over };
+function vertex(
+  x: number,
+  y: number,
+  over: Partial<PathVertex> = {},
+): PathVertex {
+  return {
+    x,
+    y,
+    handleIn: null,
+    handleOut: null,
+    vertexType: 'straight',
+    ...over,
+  };
 }
 
 const vp: ViewportState = { x: 0, y: 0, scale: 1 };

@@ -31,7 +31,11 @@ export function projectedSceneGraph(
   reads: Partial<
     Pick<
       SceneGraphLike,
-      'getChildIds' | 'getChildEntries' | 'getRootIds' | 'getAllNodes' | 'getNodeCount'
+      | 'getChildIds'
+      | 'getChildEntries'
+      | 'getRootIds'
+      | 'getAllNodes'
+      | 'getNodeCount'
     >
   > = {},
 ): SceneGraphLike {

@@ -57,7 +57,7 @@ src/
 type Paint = SolidPaint | GradientPaint | ImagePaint;
 
 interface SolidPaint {
-  type: "solid";
+  type: 'solid';
   color: RGBA;
 }
 
@@ -68,28 +68,28 @@ type GradientPaint =
   | DiamondGradientPaint;
 
 interface LinearGradientPaint {
-  type: "linear-gradient";
+  type: 'linear-gradient';
   stops: ColorStop[];
   angle: number; // degrees
   transform?: GradientTransform;
 }
 
 interface RadialGradientPaint {
-  type: "radial-gradient";
+  type: 'radial-gradient';
   stops: ColorStop[];
   center: Point;
   radius: { x: number; y: number };
 }
 
 interface AngularGradientPaint {
-  type: "angular-gradient";
+  type: 'angular-gradient';
   stops: ColorStop[];
   center: Point;
   angle: number;
 }
 
 interface DiamondGradientPaint {
-  type: "diamond-gradient";
+  type: 'diamond-gradient';
   stops: ColorStop[];
   center: Point;
   radius: { x: number; y: number };
@@ -102,10 +102,10 @@ interface ColorStop {
 
 // Image fill — only a content-hash HANDLE lives on the paint; the bytes resolve
 // against the document's image registry (`WorkspaceDoc.getImage`).
-type ImageScaleMode = "fill" | "fit" | "crop" | "tile";
+type ImageScaleMode = 'fill' | 'fit' | 'crop' | 'tile';
 
 interface ImagePaint {
-  type: "image";
+  type: 'image';
   imageHash: string; // resolves bytes against the doc image registry
   scaleMode: ImageScaleMode; // how the texture fits the node's box
   adjustments?: ImageAdjustments;
@@ -131,7 +131,7 @@ interface Stroke {
   paint: Paint;
   weight: StrokeWeight; // SideValue<number>
   opacity: number;
-  position: "inside" | "outside" | "center";
+  position: 'inside' | 'outside' | 'center';
   visible: boolean;
   blendMode?: BlendMode;
   referenceId?: string;
@@ -148,22 +148,22 @@ interface Effect {
 }
 
 type BlendMode =
-  | "normal"
-  | "multiply"
-  | "screen"
-  | "overlay"
-  | "darken"
-  | "lighten"
-  | "color-dodge"
-  | "color-burn"
-  | "hard-light"
-  | "soft-light"
-  | "difference"
-  | "exclusion"
-  | "hue"
-  | "saturation"
-  | "color"
-  | "luminosity";
+  | 'normal'
+  | 'multiply'
+  | 'screen'
+  | 'overlay'
+  | 'darken'
+  | 'lighten'
+  | 'color-dodge'
+  | 'color-burn'
+  | 'hard-light'
+  | 'soft-light'
+  | 'difference'
+  | 'exclusion'
+  | 'hue'
+  | 'saturation'
+  | 'color'
+  | 'luminosity';
 ```
 
 `StrokeWeight` is the paint-domain alias for `SideValue<number>`. Generic
@@ -181,31 +181,31 @@ import {
   type SolidPaint,
   BLACK,
   WHITE,
-} from "@repo/paint";
+} from '@repo/paint';
 import {
   type Fill,
   type Stroke,
   type Effect,
   type EffectType,
   type BlendMode,
-} from "@repo/paint";
-import { rgbaToHex, hexToRgba, cssToRgb24, cssToRgba32 } from "@repo/paint";
-import { rgbaToOklch, oklchToRgba } from "@repo/paint";
-import { sampleGradient } from "@repo/paint";
-import { createDefaultFill, createDefaultStroke } from "@repo/paint";
-import { uniformValue, perSideValue } from "@repo/shared";
+} from '@repo/paint';
+import { rgbaToHex, hexToRgba, cssToRgb24, cssToRgba32 } from '@repo/paint';
+import { rgbaToOklch, oklchToRgba } from '@repo/paint';
+import { sampleGradient } from '@repo/paint';
+import { createDefaultFill, createDefaultStroke } from '@repo/paint';
+import { uniformValue, perSideValue } from '@repo/shared';
 ```
 
 No subpath exports — everything comes from the top-level barrel.
 
 ## Who imports this
 
-| Package          | What it uses                                                                                                            |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `@repo/engine`   | `Fill`, `Stroke`, `Effect` types on node components; `createDefaultFill`/`createDefaultStroke` for factory defaults     |
-| `@repo/renderer` | `cssToRgb24` for packed renderer colors; gradient types for fill/stroke rendering; `RGBA` + `BLACK`/`WHITE` for effects |
-| `@repo/client-ui-kit` | `Paint`, `RGBA`, `HSVA` for color picker components; `rgbaToHex`, `hexToRgba` for input fields                   |
-| `@repo/product`  | `Paint`, `RGBA` for property hooks; `BlendMode` for dropdowns                                                          |
+| Package               | What it uses                                                                                                            |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `@repo/engine`        | `Fill`, `Stroke`, `Effect` types on node components; `createDefaultFill`/`createDefaultStroke` for factory defaults     |
+| `@repo/renderer`      | `cssToRgb24` for packed renderer colors; gradient types for fill/stroke rendering; `RGBA` + `BLACK`/`WHITE` for effects |
+| `@repo/client-ui-kit` | `Paint`, `RGBA`, `HSVA` for color picker components; `rgbaToHex`, `hexToRgba` for input fields                          |
+| `@repo/product`       | `Paint`, `RGBA` for property hooks; `BlendMode` for dropdowns                                                           |
 
 ## Conventions
 

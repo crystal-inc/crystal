@@ -75,16 +75,30 @@ const createOpSchema = z
   .strict();
 
 const setValueOpSchema = z
-  .object({ op: z.literal('set'), kind: documentEntityKindSchema, id, key, value: documentOpJsonValueSchema })
+  .object({
+    op: z.literal('set'),
+    kind: documentEntityKindSchema,
+    id,
+    key,
+    value: documentOpJsonValueSchema,
+  })
   .strict()
   // `z.custom` admits `undefined`; a value-less set is the ABSENT form below.
   .refine((op) => op.value !== undefined, { message: 'value is required' });
 
 const setAbsentOpSchema = z
-  .object({ op: z.literal('set'), kind: documentEntityKindSchema, id, key, absent: z.literal(true) })
+  .object({
+    op: z.literal('set'),
+    kind: documentEntityKindSchema,
+    id,
+    key,
+    absent: z.literal(true),
+  })
   .strict();
 
-const tombstoneOpSchema = z.object({ op: z.literal('tombstone'), kind: documentEntityKindSchema, id }).strict();
+const tombstoneOpSchema = z
+  .object({ op: z.literal('tombstone'), kind: documentEntityKindSchema, id })
+  .strict();
 
 const textOpSchema = z
   .object({
@@ -110,7 +124,10 @@ export const clientBatchSchema: z.ZodType<ClientBatch> = z
   .object({
     opId: id,
     baseSeq: seq,
-    ops: z.array(documentOpSchema).min(1).max(DOCUMENT_OPS_LIMITS.maxOpsPerBatch),
+    ops: z
+      .array(documentOpSchema)
+      .min(1)
+      .max(DOCUMENT_OPS_LIMITS.maxOpsPerBatch),
   })
   .strict();
 
@@ -125,16 +142,28 @@ export const documentOpRejectionSchema: z.ZodType<Rejection> = z
   })
   .strict();
 
-export const batchResultSchema: z.ZodType<BatchResult> = z.discriminatedUnion('status', [
-  z.object({ status: z.literal('accepted'), opId: id, seq }).strict(),
-  z.object({ status: z.literal('rejected'), opId: id, rejection: documentOpRejectionSchema }).strict(),
-]);
+export const batchResultSchema: z.ZodType<BatchResult> = z.discriminatedUnion(
+  'status',
+  [
+    z.object({ status: z.literal('accepted'), opId: id, seq }).strict(),
+    z
+      .object({
+        status: z.literal('rejected'),
+        opId: id,
+        rejection: documentOpRejectionSchema,
+      })
+      .strict(),
+  ],
+);
 
 export const broadcastBatchSchema: z.ZodType<BroadcastBatch> = z
   .object({
     seq,
     opId: id,
     actorId: id,
-    ops: z.array(documentOpSchema).min(1).max(DOCUMENT_OPS_LIMITS.maxOpsPerBatch),
+    ops: z
+      .array(documentOpSchema)
+      .min(1)
+      .max(DOCUMENT_OPS_LIMITS.maxOpsPerBatch),
   })
   .strict();

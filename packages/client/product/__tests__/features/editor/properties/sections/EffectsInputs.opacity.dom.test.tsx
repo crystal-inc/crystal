@@ -141,7 +141,9 @@ describe('shadow opacity in Properties', () => {
           component={EffectsInputs}
         />,
       );
-      await user.click(screen.getByRole('button', { name: 'Effect 1 details' }));
+      await user.click(
+        screen.getByRole('button', { name: 'Effect 1 details' }),
+      );
       const input = screen.getByRole('textbox', { name: 'Effect 1 opacity' });
       expect(input.getAttribute('aria-invalid')).not.toBe('true');
       await user.clear(input);

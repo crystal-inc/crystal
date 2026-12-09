@@ -22,10 +22,7 @@ import {
   readHierarchyIndex,
   readHierarchyParent,
 } from '../../../src/scene/hierarchyPlacement';
-import {
-  rebuildNodePlacement,
-  rebuildShadow,
-} from '../../../src/scene/shadow';
+import { rebuildNodePlacement, rebuildShadow } from '../../../src/scene/shadow';
 import {
   COMPONENT_PROPERTIES,
   EFFECTS,

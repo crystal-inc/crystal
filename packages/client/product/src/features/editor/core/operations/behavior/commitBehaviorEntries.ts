@@ -24,7 +24,11 @@ export type BehaviorEditFailureCode =
 
 export interface BehaviorEditFailure {
   readonly ok: false;
-  readonly error: { code: BehaviorEditFailureCode; message: string; cause?: unknown };
+  readonly error: {
+    code: BehaviorEditFailureCode;
+    message: string;
+    cause?: unknown;
+  };
 }
 
 export function behaviorEditFailure(
@@ -40,7 +44,11 @@ export function behaviorEditFailure(
 
 /** The next list for one node, plus the value the operation reports back. */
 export type BehaviorEditPlan<T> =
-  | { readonly ok: true; readonly entries: readonly BehaviorEntry[]; readonly data: T }
+  | {
+      readonly ok: true;
+      readonly entries: readonly BehaviorEntry[];
+      readonly data: T;
+    }
   | BehaviorEditFailure;
 
 /**
@@ -52,7 +60,11 @@ export type BehaviorEditPlan<T> =
 export async function commitBehaviorEntries<T>(
   nodeId: string,
   context: WorkspaceSceneContext | undefined,
-  next: (entries: readonly BehaviorEntry[], node: BaseNode, graph: SceneGraphLike) => BehaviorEditPlan<T>,
+  next: (
+    entries: readonly BehaviorEntry[],
+    node: BaseNode,
+    graph: SceneGraphLike,
+  ) => BehaviorEditPlan<T>,
 ): Promise<OperationResult<T>> {
   try {
     const graph: SceneGraphLike = context?.graph ?? requireGraph();
@@ -68,9 +80,11 @@ export async function commitBehaviorEntries<T>(
     await commitEditIntents(
       EDIT_BEHAVIOR_LABEL,
       [
-        createSetPropertyIntent(nodeSceneTarget(nodeId), PROPERTY_TARGET.behavior, [
-          ...planned.entries,
-        ]),
+        createSetPropertyIntent(
+          nodeSceneTarget(nodeId),
+          PROPERTY_TARGET.behavior,
+          [...planned.entries],
+        ),
       ],
       graph,
       context?.doc,

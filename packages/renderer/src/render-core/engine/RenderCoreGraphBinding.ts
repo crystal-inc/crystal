@@ -27,7 +27,11 @@ import { WireFontIds } from '../delta/wireFontIds';
 import { WireProgramIds } from '../delta/wireProgramIds';
 import { applyDeltaWithRecovery } from '../delta/deltaApplyRecovery';
 import { DELTA_APPLY_OK } from '../delta/deltaApplyStatus';
-import { DELTA_V2_VERSION, HEADER_OFFSETS, HEADER_SIZE } from '../generated/deltaLayoutV2';
+import {
+  DELTA_V2_VERSION,
+  HEADER_OFFSETS,
+  HEADER_SIZE,
+} from '../generated/deltaLayoutV2';
 import { createPresenceModifierBridge } from '../preview/PresenceModifierBridge';
 import { createPresenceModifierResolvers } from '../preview/presenceModifierResolvers';
 import {
@@ -132,11 +136,16 @@ export class RenderCoreGraphBinding {
           previous.nodeId === next.nodeId &&
           previous.clip === next.clip &&
           previous.opacity === next.opacity &&
-          previous.heightTransition?.generation === next.heightTransition?.generation &&
-          previous.heightTransition?.previousGeneration === next.heightTransition?.previousGeneration &&
-          previous.heightTransition?.fromHeight === next.heightTransition?.fromHeight &&
-          previous.heightTransition?.toHeight === next.heightTransition?.toHeight &&
-          previous.heightTransition?.durationMs === next.heightTransition?.durationMs
+          previous.heightTransition?.generation ===
+            next.heightTransition?.generation &&
+          previous.heightTransition?.previousGeneration ===
+            next.heightTransition?.previousGeneration &&
+          previous.heightTransition?.fromHeight ===
+            next.heightTransition?.fromHeight &&
+          previous.heightTransition?.toHeight ===
+            next.heightTransition?.toHeight &&
+          previous.heightTransition?.durationMs ===
+            next.heightTransition?.durationMs
         );
       })
     )
@@ -147,13 +156,20 @@ export class RenderCoreGraphBinding {
       if (!track) return { ...reveal };
       if (!this.sceneReveal.supportsFrameGrowth)
         throw new Error('Renderer does not support frame growth');
-      const previous = this.reveals.find((item) => item.nodeId === reveal.nodeId);
-      const sameTrack = previous?.heightTransition?.generation === track.generation;
+      const previous = this.reveals.find(
+        (item) => item.nodeId === reveal.nodeId,
+      );
+      const sameTrack =
+        previous?.heightTransition?.generation === track.generation;
       return {
         ...reveal,
         heightTransition: { ...track },
-        growthStartedAt: sameTrack ? previous.growthStartedAt : now - track.elapsedMs,
-        growthElapsedAtSend: sameTrack ? previous.growthElapsedAtSend : undefined,
+        growthStartedAt: sameTrack
+          ? previous.growthStartedAt
+          : now - track.elapsedMs,
+        growthElapsedAtSend: sameTrack
+          ? previous.growthElapsedAtSend
+          : undefined,
       };
     });
     this.requestComposition();
@@ -342,8 +358,7 @@ export class RenderCoreGraphBinding {
         !this.serializer.hasDeferredScene(),
       getEditingNodeId: () =>
         this.context?.state.getEditingState().nodeId ?? null,
-      isGestureActive: () =>
-        this.context?.presence.getLocalPresence() != null,
+      isGestureActive: () => this.context?.presence.getLocalPresence() != null,
       isGeometrySettled: (ids) => this.host.isGeometrySettled?.(ids) ?? true,
       getGeometry: () => this.host.stagedGeometry?.() ?? null,
       getComponentConsumers: (setIds) => {
@@ -522,7 +537,10 @@ export class RenderCoreGraphBinding {
     // binding's font ids, so the measurements cached against it survive a page
     // switch; cleared in `destroy` beside the read-back source.
     const metricsCore = this.host.getCore();
-    if (this.textLayoutMetrics === null || metricsCore !== this.textLayoutMetricsCore) {
+    if (
+      this.textLayoutMetrics === null ||
+      metricsCore !== this.textLayoutMetricsCore
+    ) {
       this.textLayoutMetricsCore = metricsCore;
       this.textLayoutMetrics = installTextLayoutMetricsProvider(
         metricsCore,
@@ -684,14 +702,26 @@ export class RenderCoreGraphBinding {
             const id = this.serializer?.internedId(reveal.nodeId);
             if (id === undefined) return [];
             const base = { id, clip: reveal.clip, opacity: reveal.opacity };
-            if (!reveal.heightTransition || reveal.growthStartedAt === undefined) return [base];
+            if (
+              !reveal.heightTransition ||
+              reveal.growthStartedAt === undefined
+            )
+              return [base];
             // Freeze admission elapsed for this binding; unrelated camera updates
             // must not change the chrome wire while the native clock advances.
-            reveal.growthElapsedAtSend ??= Math.max(0, performance.now() - reveal.growthStartedAt);
-            return [{
-              ...base,
-              heightTransition: { ...reveal.heightTransition, elapsedMs: reveal.growthElapsedAtSend },
-            }];
+            reveal.growthElapsedAtSend ??= Math.max(
+              0,
+              performance.now() - reveal.growthStartedAt,
+            );
+            return [
+              {
+                ...base,
+                heightTransition: {
+                  ...reveal.heightTransition,
+                  elapsedMs: reveal.growthElapsedAtSend,
+                },
+              },
+            ];
           });
           encoded = sceneReveals.length;
           const instances = this.canvasAnimations.snapshot();
@@ -709,7 +739,9 @@ export class RenderCoreGraphBinding {
                 return {
                   ...item,
                   ...(item.growthNodeId && {
-                    growthWireId: this.serializer?.internedId(item.growthNodeId),
+                    growthWireId: this.serializer?.internedId(
+                      item.growthNodeId,
+                    ),
                   }),
                   // A node the mirror never saw draws at the sent quad.
                   ...(followWireId !== undefined && { followWireId }),
@@ -776,9 +808,7 @@ export class RenderCoreGraphBinding {
   }
 
   /** The export's wire id; none while a landing keeps the node off the canvas. */
-  resolvedExportNode(
-    id: string,
-  ):
+  resolvedExportNode(id: string):
     | {
         id: number;
         generation: object;
