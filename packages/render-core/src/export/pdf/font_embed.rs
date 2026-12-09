@@ -14,16 +14,14 @@
 //! instances the correct weight — a bold run embeds bold outlines, not the
 //! default-master regular.
 //!
-//! HONEST failures (never a silent outline substitution while claiming an
-//! embedded font):
+//! Every face is embedded whatever its OS/2 `fsType` says: honouring a font's
+//! license, embedding restrictions included, is up to the user who exports with
+//! it, as in other design tools.
 //!
-//! * a face whose OS/2 `fsType` sets the restricted-license bit → embedding is
-//!   prohibited by the vendor → a typed hard error.
-//! * a face whose sfnt tables can't be read / krilla can't parse → a typed hard
-//!   error.
-//!
-//! The emitter maps either to a `PdfExportError` and aborts the export, rather
-//! than falling back to outlines behind the user's back.
+//! HONEST failure (never a silent outline substitution while claiming an
+//! embedded font): a face whose sfnt tables can't be read or krilla can't parse
+//! is a typed hard error, which the emitter maps to a `PdfExportError` that
+//! aborts the export rather than falling back to outlines behind the user's back.
 
 use std::collections::HashMap;
 
@@ -40,9 +38,6 @@ pub enum FontEmbedError {
     /// The typeface's raw sfnt bytes could not be reconstructed (no readable
     /// tables — e.g. a synthetic / system face with no outline program).
     BytesUnavailable,
-    /// The font's OS/2 `fsType` sets the restricted-license bit — the vendor
-    /// prohibits embedding. We never embed against that permission bit.
-    EmbeddingProhibited,
     /// krilla could not parse the reconstructed sfnt into an embeddable font.
     FontParseFailed,
 }
@@ -53,7 +48,6 @@ impl FontEmbedError {
     pub fn reason(self) -> &'static str {
         match self {
             FontEmbedError::BytesUnavailable => "font-bytes-unavailable",
-            FontEmbedError::EmbeddingProhibited => "font-embedding-prohibited",
             FontEmbedError::FontParseFailed => "font-parse-failed",
         }
     }
@@ -94,13 +88,10 @@ impl PdfFontEmbedder for SkiaTypefaceEmbedder {
     }
 }
 
-/// Build an embeddable krilla `Font` from a Skia typeface: check the embedding
-/// permission bit, reassemble the sfnt, then instance it at the run's variation
-/// position. Every failure is a typed `FontEmbedError`.
+/// Build an embeddable krilla `Font` from a Skia typeface: reassemble the sfnt,
+/// then instance it at the run's variation position. Every failure is a typed
+/// `FontEmbedError`.
 fn build_krilla_font(tf: &Typeface) -> Result<KFont, FontEmbedError> {
-    if typeface_embedding_prohibited(tf) {
-        return Err(FontEmbedError::EmbeddingProhibited);
-    }
     let sfnt = reconstruct_sfnt(tf).ok_or(FontEmbedError::BytesUnavailable)?;
     let coords = variation_coords(tf);
     let data = Data::from(sfnt);
@@ -117,34 +108,6 @@ fn variation_coords(tf: &Typeface) -> Vec<(Tag, f32)> {
         .into_iter()
         .map(|c| (Tag::new(&(*c.axis).to_be_bytes()), c.value))
         .collect()
-}
-
-/// Whether `tf`'s OS/2 `fsType` prohibits embedding. A face with no OS/2 table is
-/// treated as installable (the permissive default, per the OpenType spec).
-fn typeface_embedding_prohibited(tf: &Typeface) -> bool {
-    let os2 = u32::from_be_bytes(*b"OS/2");
-    match tf.copy_table_data(os2) {
-        Some(data) => fs_type_prohibits_embedding(fs_type_of(data.as_bytes())),
-        None => false,
-    }
-}
-
-/// The OS/2 `fsType` field (u16 at byte offset 8, big-endian) of an OS/2 table.
-/// `0` (installable / permissive) when the table is too short to carry it.
-fn fs_type_of(os2: &[u8]) -> u16 {
-    if os2.len() < 10 {
-        return 0;
-    }
-    u16::from_be_bytes([os2[8], os2[9]])
-}
-
-/// Whether an OS/2 `fsType` value prohibits embedding. Only bit 1 (0x0002,
-/// "Restricted License embedding") is a hard no — Preview&Print (0x0004) and
-/// Editable (0x0008) both PERMIT PDF subset embedding, and installable (0x0000)
-/// is unrestricted. Pure so the permission logic is unit-testable without a real
-/// restricted font.
-pub fn fs_type_prohibits_embedding(fs_type: u16) -> bool {
-    fs_type & 0x0002 != 0
 }
 
 /// Reassemble a valid sfnt (`Vec<u8>`) from every table of `tf`. Writes the offset
@@ -275,41 +238,28 @@ mod tests {
         );
     }
 
-    /// The fsType permission logic: only the restricted-license bit (0x0002)
-    /// prohibits embedding; installable / preview-print / editable all permit it.
+    /// A face whose OS/2 `fsType` is "Restricted License embedding" (0x0002)
+    /// still embeds: the export does not refuse it.
     #[test]
-    fn fs_type_permission_bits() {
-        assert!(!fs_type_prohibits_embedding(0x0000), "installable embeds");
-        assert!(
-            fs_type_prohibits_embedding(0x0002),
-            "restricted is prohibited"
-        );
-        assert!(!fs_type_prohibits_embedding(0x0004), "preview&print embeds");
-        assert!(!fs_type_prohibits_embedding(0x0008), "editable embeds");
-        // Restricted bit set alongside noise still prohibits.
-        assert!(fs_type_prohibits_embedding(0x0002 | 0x0100));
+    fn restricted_license_face_still_embeds() {
+        let mut bytes = crate::text::fonts::BUNDLED_INTER.to_vec();
+        let os2 = table_offset(&bytes, b"OS/2").expect("Inter has an OS/2 table");
+        bytes[os2 + 8..os2 + 10].copy_from_slice(&0x0002u16.to_be_bytes());
+        let tf = skia_safe::FontMgr::new()
+            .new_from_data(&bytes, None)
+            .expect("restricted Inter decodes");
+
+        assert!(SkiaTypefaceEmbedder::new().embed(&tf).is_ok());
     }
 
-    /// Bundled Inter (OFL, installable) is NOT flagged as prohibited.
-    #[test]
-    fn inter_is_not_embedding_prohibited() {
-        let store = FontStore::with_bundled();
-        let tf = store.inter_typeface().expect("bundled Inter typeface");
-        assert!(!typeface_embedding_prohibited(tf));
-    }
-
-    /// `fs_type_of` reads the u16 at offset 8, and short tables default to
-    /// permissive `0`.
-    #[test]
-    fn fs_type_of_reads_offset_8() {
-        let mut os2 = vec![0u8; 20];
-        os2[8] = 0x00;
-        os2[9] = 0x02; // restricted
-        assert_eq!(fs_type_of(&os2), 0x0002);
-        assert_eq!(
-            fs_type_of(&[0u8; 4]),
-            0,
-            "too-short table → permissive default"
-        );
+    /// The byte offset of `tag`'s table in an sfnt.
+    fn table_offset(sfnt: &[u8], tag: &[u8; 4]) -> Option<usize> {
+        let tables = u16::from_be_bytes([sfnt[4], sfnt[5]]) as usize;
+        (0..tables).find_map(|i| {
+            let record = 12 + i * 16;
+            (&sfnt[record..record + 4] == tag).then(|| {
+                u32::from_be_bytes(sfnt[record + 8..record + 12].try_into().unwrap()) as usize
+            })
+        })
     }
 }

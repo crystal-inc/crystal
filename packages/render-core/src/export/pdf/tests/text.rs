@@ -297,34 +297,6 @@ fn missing_font_bytes_is_a_typed_hard_error_not_a_silent_outline() {
 }
 
 #[test]
-fn prohibited_embedding_is_a_typed_hard_error() {
-    let mut pool = ShapesPool::new();
-    let (shape, mut layouts) = text_shape_with_layout(1, "Hello", 200.0, 40.0);
-    pool.upsert(shape);
-    let m = Modifiers::new();
-    let (w, h, base) = page_and_base(&pool, 1);
-
-    let mut embedder = FailingEmbedder(FontEmbedError::EmbeddingProhibited);
-    let result = emit_pdf(
-        &pool,
-        &m,
-        1,
-        w,
-        h,
-        &base,
-        &NoImages,
-        &NoEffects,
-        &mut layouts,
-        &mut embedder,
-    );
-    assert_eq!(
-        result,
-        Err(PdfExportError::Unsupported("font-embedding-prohibited")),
-        "a fsType-restricted face aborts the export honestly"
-    );
-}
-
-#[test]
 fn text_fill_policy_rasterizes_composed_layers_and_keeps_solid_text_vector() {
     use crate::export::pdf::{effect_disposition, EffectDisposition};
     use crate::scene::paint_data::{BlendMode, Fill, Paint};
