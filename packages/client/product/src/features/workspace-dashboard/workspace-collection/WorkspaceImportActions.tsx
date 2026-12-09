@@ -11,6 +11,8 @@ interface WorkspaceImportActionsProps {
   disabled?: boolean;
   crystalImport: NewFileImporter;
   onImported(workspaceId: string): void;
+  /** False where web import has an entry of its own, leaving only the file formats. */
+  web?: boolean;
 }
 
 /** Every file format a new workspace can be imported from, into one location. */
@@ -20,6 +22,7 @@ export function WorkspaceImportActions({
   disabled = false,
   crystalImport,
   onImported,
+  web = true,
 }: WorkspaceImportActionsProps) {
   return (
     <>
@@ -30,14 +33,16 @@ export function WorkspaceImportActions({
         disabled={disabled}
       />
       <ImportCrystalButton importer={crystalImport} disabled={disabled} />
-      <ImportFromWebButton
-        onImported={onImported}
-        location={location}
-        origin={origin}
-        disabled={disabled}
-      >
-        Import from web
-      </ImportFromWebButton>
+      {web ? (
+        <ImportFromWebButton
+          onImported={onImported}
+          location={location}
+          origin={origin}
+          disabled={disabled}
+        >
+          Import from web
+        </ImportFromWebButton>
+      ) : null}
     </>
   );
 }

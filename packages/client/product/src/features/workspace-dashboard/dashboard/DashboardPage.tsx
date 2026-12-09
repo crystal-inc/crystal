@@ -5,17 +5,16 @@ import { RecentSection } from './components/RecentSection';
 
 /**
  * The dashboard's home view, one centred column: a prompt that starts a new file with the agent,
- * then one row of what the person was just working on (paged by its arrows) and the ways to start
- * something new. Every band
- * shares the column's edges, so the page reads on one axis. Projects live in the sidebar, which
- * is on every dashboard screen.
+ * then the ways to start something new and one row of what the person was just working on (paged
+ * by its arrows). Every band shares the column's edges and one gap, so the page reads on one axis.
+ * Projects live in the sidebar, which is on every dashboard screen.
  */
 export function DashboardPage() {
   return (
     <DashboardFrame>
       <DashboardPrompt />
-      <RecentSection />
       <QuickActions />
+      <RecentSection />
     </DashboardFrame>
   );
 }
