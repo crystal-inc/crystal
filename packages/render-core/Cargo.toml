@@ -32,7 +32,7 @@ krilla = { path = "vendor/krilla" }
 
 [build-dependencies]
 hex = "0.4.3"
-sha2 = "=0.10.9"
+sha2 = "=0.11.3"
 
 [features]
 default = []
@@ -107,7 +107,7 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = ["objc
 # path against an independent implementation. Never a runtime dependency.
 [dev-dependencies]
 hex = "0.4.3"
-sha2 = "=0.10.9"
+sha2 = "=0.11.3"
 figma_squircle = "0.1.0"
 # TEST-ONLY: property-based / fuzz-style testing (mirrors fast-check on the TS
 # side — see .oneagent/rules/testing-conventions.md at the repo root). Backs
