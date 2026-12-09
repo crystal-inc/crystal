@@ -42,7 +42,11 @@ updates:
         patterns: ["@stryker-mutator/*"]
       testcontainers:
         patterns: ["@testcontainers/*"]
+      # The catch-all group names "*" so the groups above win: Dependabot gives a
+      # package to its most specific matching group, and a group without
+      # patterns would outrank "@tauri-apps/*".
       npm-minor-and-patch:
+        patterns: ["*"]
         update-types: [minor, patch]
     ignore:
       - dependency-name: "react"
@@ -110,6 +114,7 @@ updates:
       tauri:
         patterns: ["tauri*"]
       cargo-minor-and-patch:
+        patterns: ["*"]
         update-types: [minor, patch]
 
   - package-ecosystem: github-actions
