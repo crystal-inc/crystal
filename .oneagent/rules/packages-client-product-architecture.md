@@ -265,12 +265,12 @@ on `pageId`, any page the user works on, or else the page the user is on, as
 Insert lands it (`core/operations/placeCapturedLayers`) but without touching
 anyone's view: no camera move, no selection, and a page the canvas does not
 show receives the content hidden until it is shown. Only the user's own Insert
-(`insertCapturedLayers`) selects what landed, and it frames it only when the
-page held nothing else (`operations/viewport/revealIntoEmptyPage`), as opening that page would
-frame it (`revealOpeningView`); on a page
-with content the camera stays where the user left it. An agent's live write
-that puts the first content on the empty page the canvas shows is framed by
-the same rule (`core/workspace/revealAgentFirstContent`), once. It
+(`insertCapturedLayers`) selects what landed. One rule decides when an
+arrival moves the camera (`operations/viewport/revealFirstContent`): content
+that lands on a page the canvas shows, empty as the write began, is framed as
+opening that page would frame it (`revealOpeningView`); on a page with content
+the camera stays where the user left it. Insert applies it to its own write,
+and `core/workspace/revealAgentFirstContent` to an agent's live writes. It
 answers only the canvas `pageId` and the placed `rootIds`, so the agent never
 reads a page to rebuild it.
 

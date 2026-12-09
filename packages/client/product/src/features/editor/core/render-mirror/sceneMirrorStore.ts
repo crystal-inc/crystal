@@ -146,13 +146,7 @@ export function openSceneMirrorStore(input: {
         'readwrite',
         (mirrors, index) => {
           const id = key(mirror.workspaceId);
-          // Release 1.0.0 showed a row through `recording.viewport` and skips
-          // one whose camera is `null`; left out, it would show the row
-          // through no camera at all.
-          mirrors.put(
-            { ...mirror, recording: { ...mirror.recording, viewport: null } },
-            id,
-          );
+          mirrors.put(mirror, id);
           index.put(
             { key: id, accountId: input.accountId, savedAt: mirror.savedAt },
             id,

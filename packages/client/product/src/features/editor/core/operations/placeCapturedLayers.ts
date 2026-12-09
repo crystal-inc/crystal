@@ -24,10 +24,11 @@ export interface CapturedLayersDestination {
 export interface PlaceCapturedLayersOptions {
   readonly signal?: AbortSignal;
   /**
-   * Told the frames holding the place (the page's first) once they exist, before the content
-   * is written. A throw gives the place up, like any failure before filling it.
+   * Called as the place is about to be held; what it returns is called once the frames holding
+   * it exist, before the content is written. A throw gives the place up, like any failure
+   * before filling it.
    */
-  readonly onHeld?: (placeholderIds: readonly string[]) => void;
+  readonly onHold?: () => () => void;
 }
 
 /**
@@ -43,7 +44,7 @@ export async function placeCapturedLayers(
   ir: SourceImportIR,
   options: PlaceCapturedLayersOptions = {},
 ): Promise<readonly string[]> {
-  const { signal, onHeld } = options;
+  const { signal, onHold } = options;
   signal?.throwIfAborted();
   const validation = await runStepsInSlices(
     validateSourceIRSteps(ir),
@@ -59,6 +60,7 @@ export async function placeCapturedLayers(
   if (!graph) throw new Error(`Page ${pageId} does not exist`);
   const root = page.nodes.find((node) => node.id === page.rootIds[0]);
   const size = root?.components.transform ?? { width: 100, height: 100 };
+  const onHeld = onHold?.();
   const held = await holdImportPlace({
     doc,
     pageId,
@@ -76,7 +78,7 @@ export async function placeCapturedLayers(
   if (signal?.aborted) giveUp();
   let shown: Awaited<ReturnType<typeof held.fill>>;
   try {
-    onHeld?.(held.placeholderIds());
+    onHeld?.();
     shown = await held.fill(ir);
   } catch (error) {
     // A throw before filling would otherwise leave the held frame behind.
