@@ -27,10 +27,7 @@ fn settings_path(app: &AppHandle) -> Option<PathBuf> {
     {
         use sha2::{Digest, Sha256};
         let runtime = app.state::<tauri_plugin_crystal_e2e_runtime::RuntimeState>();
-        let namespace = format!(
-            "{:x}",
-            Sha256::digest(runtime.local_library_namespace().as_bytes())
-        );
+        let namespace = hex::encode(Sha256::digest(runtime.local_library_namespace().as_bytes()));
         Some(
             root.join("e2e-window-state")
                 .join(namespace)

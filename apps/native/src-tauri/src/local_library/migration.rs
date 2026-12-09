@@ -85,7 +85,7 @@ pub(super) fn complete(
     for document in receipt.documents {
         let payload = serde_json::to_vec(&[source, &document.stream_id, &document.revision])
             .map_err(|_| LocalLibraryError::InvalidUpdate)?;
-        let operation = format!("migration-{:x}", Sha256::digest(payload));
+        let operation = format!("migration-{}", hex::encode(Sha256::digest(payload)));
         let proof = lease
             .writer
             .resolve_receipt(&lease.identity, &operation)?

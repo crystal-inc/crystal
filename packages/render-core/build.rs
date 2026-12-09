@@ -112,7 +112,7 @@ pub fn hash_manifest(entries: &[ManifestEntry], environment: &[(&str, &str)]) ->
     for entry in entries {
         hash_part(&mut hasher, &entry.label, &entry.bytes);
     }
-    format!("{:x}", hasher.finalize())
+    hex::encode(hasher.finalize())
 }
 
 fn hash_part(hasher: &mut Sha256, label: &str, bytes: &[u8]) {
