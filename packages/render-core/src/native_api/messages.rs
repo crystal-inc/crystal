@@ -38,6 +38,9 @@
 //!     `TypefaceFontProvider` in v1; a re-register replaces). It mutates no
 //!     `RenderState`, so there's nothing to marshal onto the render thread —
 //!     unlike `unregister_asset`, which DOES evict and so carries `UnregisterAsset`.
+//!   * `raster_prep_*` — image preparation handed to a web worker
+//!     (`raster_prep::remote`). The native preparation pool runs on threads
+//!     inside the render core, so the host has no job, answer or source to ferry.
 //!
 //! And the VARIANTS with no export twin (besides the lifecycle-only `Shutdown`
 //! and `AnimationDisplayAvailable`, which wakes the native render thread).
@@ -52,8 +55,11 @@
 //!     surface must ASK the loop to drain and await the reply. The wasm host
 //!     drains by calling `render` until it reports Full — no marshalling, no
 //!     reply to wait for.
+//!   * `SetMemoryPressure` — the macOS memory-pressure source. A browser
+//!     reports no system memory pressure to a page, so the wasm host has none
+//!     to pass on.
 //!
-//! `tests/native_api_parity.rs` exempts both explicitly.
+//! `tests/native_api_parity.rs` exempts these explicitly.
 //! Feature-gated `SetMemoryExperimentBudget` and `ReadMemoryExperimentEvidence`
 //! are native experiment seams, not shipping wasm exports; that guard exempts
 //! them explicitly as well. They never coalesce across content or resources.

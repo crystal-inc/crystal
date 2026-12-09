@@ -190,7 +190,7 @@ fn normalize_rust_type(tokens: &[String]) -> String {
     let compact = tokens.join("");
     match compact.as_str() {
         "u8" | "u32" | "i32" | "usize" | "f32" | "f64" | "*constu8" | "*consti32" | "*constu32"
-        | "*constf64" => "number".to_string(),
+        | "*constf64" | "*mutu8" => "number".to_string(),
         other => panic!("unsupported scalar Rust ABI type `{other}`"),
     }
 }

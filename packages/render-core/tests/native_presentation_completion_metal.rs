@@ -147,6 +147,11 @@ fn text_preparation_must_finish_before_a_generation_can_be_presented() {
     panic!("budgeted text preparation must converge to a presented generation");
 }
 
+/// Images sit in rows of 20, 96 world px apart: all on screen at scale 0.25.
+fn grid_cell(index: u32) -> (u32, u32) {
+    (index % 20, index / 20)
+}
+
 fn image_scene(count: u32) -> Vec<u8> {
     use render_core::delta::generated_layout_v2::*;
     let mut out = DELTA_MAGIC_BYTES.to_vec();
@@ -159,9 +164,10 @@ fn image_scene(count: u32) -> Vec<u8> {
         core[OFFSET_KIND] = KIND_IMAGE;
         core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
         core[OFFSET_BLENDMODE] = BLEND_NORMAL;
+        let (column, row) = grid_cell(id - 1);
         for (at, value) in [
-            (OFFSET_X, 16.0 + (id - 1) as f32 * 96.0),
-            (OFFSET_Y, 20.0),
+            (OFFSET_X, 16.0 + column as f32 * 96.0),
+            (OFFSET_Y, 20.0 + row as f32 * 96.0),
             (OFFSET_W, 64.0),
             (OFFSET_H, 64.0),
             (OFFSET_OPACITY, 1.0),
@@ -185,7 +191,8 @@ fn budgeted_image_uploads_must_replace_placeholders_before_presentation_proof() 
         eprintln!("no Metal device; skipping native images/presentation test");
         return;
     };
-    const IMAGES: u32 = 10; // exceeds the shared three-upload frame allowance
+    // More than three frames' worth of the per-frame upload count.
+    const IMAGES: u32 = 3 * render_core::render::engine::MAX_IMAGE_UPLOADS_PER_FRAME + 1;
     for id in 1..=IMAGES {
         host.register_asset_rgba(id, vec![208, 48, 16, 255], 1, 1)
             .unwrap();
@@ -210,8 +217,9 @@ fn budgeted_image_uploads_must_replace_placeholders_before_presentation_proof() 
             );
             assert_eq!(uploads, IMAGES);
             for index in 0..IMAGES {
+                let (column, row) = grid_cell(index);
                 assert_eq!(
-                    host.sample_pixels(12 + index as i32 * 24, 13, 1, 1)
+                    host.sample_pixels(12 + column as i32 * 24, 13 + row as i32 * 24, 1, 1)
                         .unwrap(),
                     [208, 48, 16, 255],
                     "Full must contain each image, not its placeholder"

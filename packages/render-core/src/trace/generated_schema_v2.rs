@@ -89,17 +89,7 @@ pub const TRACE_PRIORITY_CORRECTNESS: u16 = 2;
 pub const TRACE_PRIORITY_HEALTH: u16 = 3;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TraceSiteV2 {
-    pub id: u16,
-    pub key: &'static str,
-    pub path: &'static str,
-    pub symbol: &'static str,
-    pub subsystem: &'static str,
-    pub action: u16,
-    pub semantic_description: &'static str,
-    pub allowed_reasons: &'static [u16],
-    pub allowed_subjects: &'static [u16],
-}
+pub struct TraceSiteV2 { pub id: u16, pub key: &'static str, pub path: &'static str, pub symbol: &'static str, pub subsystem: &'static str, pub action: u16, pub semantic_description: &'static str, pub allowed_reasons: &'static [u16], pub allowed_subjects: &'static [u16] }
 pub const TRACE_SITE_CATALOG: &[TraceSiteV2] = &[
     TraceSiteV2 { id: 1, key: "ts.profile.session-start", path: "packages/client/product/src/features/editor/devtools/tabs/performance/ContinuousProfileRecorder.ts", symbol: "ContinuousProfileRecorder.start", subsystem: "profiler", action: 1, semantic_description: "Starts a development profiling session.", allowed_reasons: &[1], allowed_subjects: &[1] },
     TraceSiteV2 { id: 2, key: "ts.profile.heartbeat", path: "packages/client/product/src/features/editor/devtools/tabs/performance/ContinuousProfileRecorder.ts", symbol: "ContinuousProfileRecorder.heartbeat", subsystem: "profiler", action: 11, semantic_description: "Records the profiler heartbeat and missing-heartbeat evidence.", allowed_reasons: &[1, 4], allowed_subjects: &[1, 19] },
@@ -123,494 +113,55 @@ pub const TRACE_SITE_CATALOG: &[TraceSiteV2] = &[
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TraceRefV2 {
-    pub producer_id: u16,
-    pub producer_seq: u64,
-}
+pub struct TraceRefV2 { pub producer_id: u16, pub producer_seq: u64 }
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CompactFrameContextV2 {
-    pub commit_ref: TraceRefV2,
-    pub cause_ref: Option<TraceRefV2>,
-    pub scene_revision: Option<u64>,
-    pub viewport_revision: Option<u64>,
-    pub input_seq: Option<u64>,
-    pub gesture_seq: Option<u64>,
-    pub scenario_step_seq: Option<u64>,
-}
-pub const TRACE_RECORD_KINDS: &[&str] = &[
-    "trace-capabilities",
-    "trace-context",
-    "scenario-marker",
-    "gesture-marker",
-    "frame-summary",
-    "canvas-event",
-    "incident-start",
-    "incident-stop",
-    "profiler-health",
-    "records-dropped",
-    "session-stop",
-];
-pub const TRACE_ACTIONS: &[&str] = &[
-    "signal",
-    "invalidate",
-    "schedule",
-    "lookup",
-    "allocate",
-    "process",
-    "reuse",
-    "drop",
-    "submit",
-    "present",
-    "verify",
-];
-pub const TRACE_SUBJECTS: &[&str] = &[
-    "session",
-    "input",
-    "gesture",
-    "scene",
-    "viewport",
-    "commit",
-    "queue",
-    "frame",
-    "tile",
-    "node",
-    "text",
-    "chrome",
-    "geometry",
-    "interaction",
-    "memory",
-    "transport",
-    "gpu",
-    "present",
-    "profiler",
-];
-pub const TRACE_REASONS: &[&str] = &[
-    "manual",
-    "deadline-miss",
-    "queue-coalesced",
-    "heartbeat-missing",
-    "broken-causal-lineage",
-    "records-dropped",
-    "sink-degraded",
-    "unsupported-capability",
-];
-pub const TRACE_PROBE_IDS: &[u16] = &[
-    TRACE_PROBE_TS_ROUTING,
-    TRACE_PROBE_NATIVE_CPU,
-    TRACE_PROBE_GPU_TIMESTAMPS,
-    TRACE_PROBE_QUEUE,
-    TRACE_PROBE_PRESENT,
-    TRACE_PROBE_PIXEL_VERIFICATION,
-    TRACE_PROBE_INPUT_TO_PRESENT,
-];
-pub const TRACE_CLOCK_IDS: &[u16] = &[
-    TRACE_CLOCK_PERFORMANCE_NOW,
-    TRACE_CLOCK_RUST_INSTANT,
-    TRACE_CLOCK_METAL_GPU,
-    TRACE_CLOCK_DISPLAY_PRESENT,
-];
+pub struct CompactFrameContextV2 { pub commit_ref: TraceRefV2, pub cause_ref: Option<TraceRefV2>, pub scene_revision: Option<u64>, pub viewport_revision: Option<u64>, pub input_seq: Option<u64>, pub gesture_seq: Option<u64>, pub scenario_step_seq: Option<u64> }
+pub const TRACE_RECORD_KINDS: &[&str] = &["trace-capabilities", "trace-context", "scenario-marker", "gesture-marker", "frame-summary", "canvas-event", "incident-start", "incident-stop", "profiler-health", "records-dropped", "session-stop"];
+pub const TRACE_ACTIONS: &[&str] = &["signal", "invalidate", "schedule", "lookup", "allocate", "process", "reuse", "drop", "submit", "present", "verify"];
+pub const TRACE_SUBJECTS: &[&str] = &["session", "input", "gesture", "scene", "viewport", "commit", "queue", "frame", "tile", "node", "text", "chrome", "geometry", "interaction", "memory", "transport", "gpu", "present", "profiler"];
+pub const TRACE_REASONS: &[&str] = &["manual", "deadline-miss", "queue-coalesced", "heartbeat-missing", "broken-causal-lineage", "records-dropped", "sink-degraded", "unsupported-capability"];
+pub const TRACE_PROBE_IDS: &[u16] = &[TRACE_PROBE_TS_ROUTING, TRACE_PROBE_NATIVE_CPU, TRACE_PROBE_GPU_TIMESTAMPS, TRACE_PROBE_QUEUE, TRACE_PROBE_PRESENT, TRACE_PROBE_PIXEL_VERIFICATION, TRACE_PROBE_INPUT_TO_PRESENT];
+pub const TRACE_CLOCK_IDS: &[u16] = &[TRACE_CLOCK_PERFORMANCE_NOW, TRACE_CLOCK_RUST_INSTANT, TRACE_CLOCK_METAL_GPU, TRACE_CLOCK_DISPLAY_PRESENT];
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CompactFrameContextError {
-    UnknownFlags,
-    InvalidProducerId,
-    InvalidProducerSequence,
-    UnsafeJsonInteger,
-    Truncated,
-    TrailingBytes,
-}
+pub enum CompactFrameContextError { UnknownFlags, InvalidProducerId, InvalidProducerSequence, UnsafeJsonInteger, Truncated, TrailingBytes }
 const COMPACT_FRAME_FLAGS_MASK: u8 = 0x3f;
-fn valid_trace_producer(id: u16) -> bool {
-    matches!(
-        id,
-        TRACE_PRODUCER_TS
-            | TRACE_PRODUCER_NATIVE_RENDER
-            | TRACE_PRODUCER_NATIVE_WATCHDOG
-            | TRACE_PRODUCER_SESSION_WRITER
-            | TRACE_PRODUCER_WASM_RENDER
-    )
-}
-fn compact_take<'a>(
-    bytes: &'a [u8],
-    offset: &mut usize,
-    size: usize,
-) -> Result<&'a [u8], CompactFrameContextError> {
-    let end = offset
-        .checked_add(size)
-        .ok_or(CompactFrameContextError::Truncated)?;
-    let value = bytes
-        .get(*offset..end)
-        .ok_or(CompactFrameContextError::Truncated)?;
-    *offset = end;
-    Ok(value)
-}
-fn compact_read_u16(bytes: &[u8], offset: &mut usize) -> Result<u16, CompactFrameContextError> {
-    let value = compact_take(bytes, offset, 2)?;
-    Ok(u16::from_le_bytes([value[0], value[1]]))
-}
-fn compact_read_u64(bytes: &[u8], offset: &mut usize) -> Result<u64, CompactFrameContextError> {
-    let value = compact_take(bytes, offset, 8)?;
-    let number = u64::from_le_bytes(value.try_into().unwrap());
-    if number > TRACE_V2_MAX_JSON_SAFE_INTEGER {
-        return Err(CompactFrameContextError::UnsafeJsonInteger);
-    }
-    Ok(number)
-}
-fn compact_read_ref(
-    bytes: &[u8],
-    offset: &mut usize,
-) -> Result<TraceRefV2, CompactFrameContextError> {
-    let producer_id = compact_read_u16(bytes, offset)?;
-    if !valid_trace_producer(producer_id) {
-        return Err(CompactFrameContextError::InvalidProducerId);
-    }
-    let producer_seq = compact_read_u64(bytes, offset)?;
-    if producer_seq == 0 {
-        return Err(CompactFrameContextError::InvalidProducerSequence);
-    }
-    Ok(TraceRefV2 {
-        producer_id,
-        producer_seq,
-    })
-}
-pub fn decode_compact_frame_context_v2(
-    bytes: &[u8],
-) -> Result<CompactFrameContextV2, CompactFrameContextError> {
-    let mut offset = 0;
-    let flags = *compact_take(bytes, &mut offset, 1)?.first().unwrap();
-    if flags & !COMPACT_FRAME_FLAGS_MASK != 0 {
-        return Err(CompactFrameContextError::UnknownFlags);
-    }
-    let commit_ref = compact_read_ref(bytes, &mut offset)?;
-    let cause_ref = if flags & FLAG_CAUSE == 0 {
-        None
-    } else {
-        Some(compact_read_ref(bytes, &mut offset)?)
-    };
-    let mut optional = |flag| {
-        if flags & flag == 0 {
-            Ok(None)
-        } else {
-            compact_read_u64(bytes, &mut offset).map(Some)
-        }
-    };
-    let scene_revision = optional(FLAG_SCENE)?;
-    let viewport_revision = optional(FLAG_VIEWPORT)?;
-    let input_seq = optional(FLAG_INPUT)?;
-    let gesture_seq = optional(FLAG_GESTURE)?;
-    let scenario_step_seq = optional(FLAG_SCENARIO)?;
-    if offset != bytes.len() {
-        return Err(CompactFrameContextError::TrailingBytes);
-    }
-    Ok(CompactFrameContextV2 {
-        commit_ref,
-        cause_ref,
-        scene_revision,
-        viewport_revision,
-        input_seq,
-        gesture_seq,
-        scenario_step_seq,
-    })
-}
-fn compact_push_ref(out: &mut Vec<u8>, value: &TraceRefV2) -> Result<(), CompactFrameContextError> {
-    if !valid_trace_producer(value.producer_id) {
-        return Err(CompactFrameContextError::InvalidProducerId);
-    }
-    if value.producer_seq == 0 {
-        return Err(CompactFrameContextError::InvalidProducerSequence);
-    }
-    if value.producer_seq > TRACE_V2_MAX_JSON_SAFE_INTEGER {
-        return Err(CompactFrameContextError::UnsafeJsonInteger);
-    }
-    push_u16(out, value.producer_id);
-    push_u64(out, value.producer_seq);
-    Ok(())
-}
-pub fn encode_compact_frame_context_v2(
-    context: &CompactFrameContextV2,
-) -> Result<Vec<u8>, CompactFrameContextError> {
-    let mut flags = 0;
-    if context.cause_ref.is_some() {
-        flags |= FLAG_CAUSE;
-    }
-    if context.scene_revision.is_some() {
-        flags |= FLAG_SCENE;
-    }
-    if context.viewport_revision.is_some() {
-        flags |= FLAG_VIEWPORT;
-    }
-    if context.input_seq.is_some() {
-        flags |= FLAG_INPUT;
-    }
-    if context.gesture_seq.is_some() {
-        flags |= FLAG_GESTURE;
-    }
-    if context.scenario_step_seq.is_some() {
-        flags |= FLAG_SCENARIO;
-    }
-    let mut out = Vec::with_capacity(61);
-    out.push(flags);
-    compact_push_ref(&mut out, &context.commit_ref)?;
-    if let Some(cause) = &context.cause_ref {
-        compact_push_ref(&mut out, cause)?;
-    }
-    for value in [
-        context.scene_revision,
-        context.viewport_revision,
-        context.input_seq,
-        context.gesture_seq,
-        context.scenario_step_seq,
-    ]
-    .into_iter()
-    .flatten()
-    {
-        if value > TRACE_V2_MAX_JSON_SAFE_INTEGER {
-            return Err(CompactFrameContextError::UnsafeJsonInteger);
-        }
-        push_u64(&mut out, value);
-    }
-    Ok(out)
-}
+fn valid_trace_producer(id: u16) -> bool { matches!(id, TRACE_PRODUCER_TS | TRACE_PRODUCER_NATIVE_RENDER | TRACE_PRODUCER_NATIVE_WATCHDOG | TRACE_PRODUCER_SESSION_WRITER | TRACE_PRODUCER_WASM_RENDER) }
+fn compact_take<'a>(bytes: &'a [u8], offset: &mut usize, size: usize) -> Result<&'a [u8], CompactFrameContextError> { let end = offset.checked_add(size).ok_or(CompactFrameContextError::Truncated)?; let value = bytes.get(*offset..end).ok_or(CompactFrameContextError::Truncated)?; *offset = end; Ok(value) }
+fn compact_read_u16(bytes: &[u8], offset: &mut usize) -> Result<u16, CompactFrameContextError> { let value = compact_take(bytes, offset, 2)?; Ok(u16::from_le_bytes([value[0], value[1]])) }
+fn compact_read_u64(bytes: &[u8], offset: &mut usize) -> Result<u64, CompactFrameContextError> { let value = compact_take(bytes, offset, 8)?; let number = u64::from_le_bytes(value.try_into().unwrap()); if number > TRACE_V2_MAX_JSON_SAFE_INTEGER { return Err(CompactFrameContextError::UnsafeJsonInteger); } Ok(number) }
+fn compact_read_ref(bytes: &[u8], offset: &mut usize) -> Result<TraceRefV2, CompactFrameContextError> { let producer_id = compact_read_u16(bytes, offset)?; if !valid_trace_producer(producer_id) { return Err(CompactFrameContextError::InvalidProducerId); } let producer_seq = compact_read_u64(bytes, offset)?; if producer_seq == 0 { return Err(CompactFrameContextError::InvalidProducerSequence); } Ok(TraceRefV2 { producer_id, producer_seq }) }
+pub fn decode_compact_frame_context_v2(bytes: &[u8]) -> Result<CompactFrameContextV2, CompactFrameContextError> { let mut offset = 0; let flags = *compact_take(bytes, &mut offset, 1)?.first().unwrap(); if flags & !COMPACT_FRAME_FLAGS_MASK != 0 { return Err(CompactFrameContextError::UnknownFlags); } let commit_ref = compact_read_ref(bytes, &mut offset)?; let cause_ref = if flags & FLAG_CAUSE == 0 { None } else { Some(compact_read_ref(bytes, &mut offset)?) }; let mut optional = |flag| if flags & flag == 0 { Ok(None) } else { compact_read_u64(bytes, &mut offset).map(Some) }; let scene_revision = optional(FLAG_SCENE)?; let viewport_revision = optional(FLAG_VIEWPORT)?; let input_seq = optional(FLAG_INPUT)?; let gesture_seq = optional(FLAG_GESTURE)?; let scenario_step_seq = optional(FLAG_SCENARIO)?; if offset != bytes.len() { return Err(CompactFrameContextError::TrailingBytes); } Ok(CompactFrameContextV2 { commit_ref, cause_ref, scene_revision, viewport_revision, input_seq, gesture_seq, scenario_step_seq }) }
+fn compact_push_ref(out: &mut Vec<u8>, value: &TraceRefV2) -> Result<(), CompactFrameContextError> { if !valid_trace_producer(value.producer_id) { return Err(CompactFrameContextError::InvalidProducerId); }
+if value.producer_seq == 0 { return Err(CompactFrameContextError::InvalidProducerSequence); }
+if value.producer_seq > TRACE_V2_MAX_JSON_SAFE_INTEGER { return Err(CompactFrameContextError::UnsafeJsonInteger); } push_u16(out, value.producer_id); push_u64(out, value.producer_seq); Ok(()) }
+pub fn encode_compact_frame_context_v2(context: &CompactFrameContextV2) -> Result<Vec<u8>, CompactFrameContextError> { let mut flags = 0; if context.cause_ref.is_some() { flags |= FLAG_CAUSE; }
+if context.scene_revision.is_some() { flags |= FLAG_SCENE; }
+if context.viewport_revision.is_some() { flags |= FLAG_VIEWPORT; }
+if context.input_seq.is_some() { flags |= FLAG_INPUT; }
+if context.gesture_seq.is_some() { flags |= FLAG_GESTURE; }
+if context.scenario_step_seq.is_some() { flags |= FLAG_SCENARIO; } let mut out = Vec::with_capacity(61); out.push(flags); compact_push_ref(&mut out, &context.commit_ref)?; if let Some(cause) = &context.cause_ref { compact_push_ref(&mut out, cause)?; } for value in [context.scene_revision, context.viewport_revision, context.input_seq, context.gesture_seq, context.scenario_step_seq].into_iter().flatten() { if value > TRACE_V2_MAX_JSON_SAFE_INTEGER { return Err(CompactFrameContextError::UnsafeJsonInteger); } push_u64(&mut out, value); } Ok(out) }
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TraceFixtureRecordV2 {
-    pub producer_id: u16,
-    pub producer_seq: u64,
-    pub record_kind_id: u16,
-    pub action_id: u16,
-    pub subject_id: u16,
-    pub reason_id: u16,
-    pub site_id: u16,
-    pub cause_refs: Vec<TraceRefV2>,
-    pub context: CompactFrameContextV2,
-}
+pub struct TraceFixtureRecordV2 { pub producer_id: u16, pub producer_seq: u64, pub record_kind_id: u16, pub action_id: u16, pub subject_id: u16, pub reason_id: u16, pub site_id: u16, pub cause_refs: Vec<TraceRefV2>, pub context: CompactFrameContextV2 }
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum TraceFixtureError {
-    InvalidMagic,
-    UnknownMajorVersion,
-    Truncated,
-    TooManyCauseRefs,
-    UnsafeJsonInteger,
-    InconsistentCausePresence,
-    TrailingBytes,
-}
-const FLAG_CAUSE: u8 = 1;
-const FLAG_SCENE: u8 = 2;
-const FLAG_VIEWPORT: u8 = 4;
-const FLAG_INPUT: u8 = 8;
-const FLAG_GESTURE: u8 = 16;
-const FLAG_SCENARIO: u8 = 32;
-fn take<'a>(
-    bytes: &'a [u8],
-    offset: &mut usize,
-    size: usize,
-) -> Result<&'a [u8], TraceFixtureError> {
-    let end = offset
-        .checked_add(size)
-        .ok_or(TraceFixtureError::Truncated)?;
-    let value = bytes
-        .get(*offset..end)
-        .ok_or(TraceFixtureError::Truncated)?;
-    *offset = end;
-    Ok(value)
-}
-fn read_u16(bytes: &[u8], offset: &mut usize) -> Result<u16, TraceFixtureError> {
-    let value = take(bytes, offset, 2)?;
-    Ok(u16::from_le_bytes([value[0], value[1]]))
-}
-fn read_u32(bytes: &[u8], offset: &mut usize) -> Result<u32, TraceFixtureError> {
-    let value = take(bytes, offset, 4)?;
-    Ok(u32::from_le_bytes([value[0], value[1], value[2], value[3]]))
-}
-fn read_u64(bytes: &[u8], offset: &mut usize) -> Result<u64, TraceFixtureError> {
-    let value = take(bytes, offset, 8)?;
-    let number = u64::from_le_bytes([
-        value[0], value[1], value[2], value[3], value[4], value[5], value[6], value[7],
-    ]);
-    if number > TRACE_V2_MAX_JSON_SAFE_INTEGER {
-        return Err(TraceFixtureError::UnsafeJsonInteger);
-    }
-    Ok(number)
-}
+pub enum TraceFixtureError { InvalidMagic, UnknownMajorVersion, Truncated, TooManyCauseRefs, UnsafeJsonInteger, InconsistentCausePresence, TrailingBytes }
+const FLAG_CAUSE: u8 = 1; const FLAG_SCENE: u8 = 2; const FLAG_VIEWPORT: u8 = 4; const FLAG_INPUT: u8 = 8; const FLAG_GESTURE: u8 = 16; const FLAG_SCENARIO: u8 = 32;
+fn take<'a>(bytes: &'a [u8], offset: &mut usize, size: usize) -> Result<&'a [u8], TraceFixtureError> { let end = offset.checked_add(size).ok_or(TraceFixtureError::Truncated)?; let value = bytes.get(*offset..end).ok_or(TraceFixtureError::Truncated)?; *offset = end; Ok(value) }
+fn read_u16(bytes: &[u8], offset: &mut usize) -> Result<u16, TraceFixtureError> { let value = take(bytes, offset, 2)?; Ok(u16::from_le_bytes([value[0], value[1]])) }
+fn read_u32(bytes: &[u8], offset: &mut usize) -> Result<u32, TraceFixtureError> { let value = take(bytes, offset, 4)?; Ok(u32::from_le_bytes([value[0], value[1], value[2], value[3]])) }
+fn read_u64(bytes: &[u8], offset: &mut usize) -> Result<u64, TraceFixtureError> { let value = take(bytes, offset, 8)?; let number = u64::from_le_bytes([value[0], value[1], value[2], value[3], value[4], value[5], value[6], value[7]]); if number > TRACE_V2_MAX_JSON_SAFE_INTEGER { return Err(TraceFixtureError::UnsafeJsonInteger); } Ok(number) }
 pub fn decode_trace_fixture(bytes: &[u8]) -> Result<Vec<TraceFixtureRecordV2>, TraceFixtureError> {
-    let mut offset = 0;
-    if read_u32(bytes, &mut offset)? != TRACE_V2_MAGIC {
-        return Err(TraceFixtureError::InvalidMagic);
-    }
-    if read_u16(bytes, &mut offset)? != TRACE_V2_BINARY_VERSION {
-        return Err(TraceFixtureError::UnknownMajorVersion);
-    }
-    let count = read_u16(bytes, &mut offset)?;
-    let mut records = Vec::with_capacity(count as usize);
-    for _ in 0..count {
-        let producer_id = read_u16(bytes, &mut offset)?;
-        let producer_seq = read_u64(bytes, &mut offset)?;
-        let record_kind_id = read_u16(bytes, &mut offset)?;
-        let action_id = read_u16(bytes, &mut offset)?;
-        let subject_id = read_u16(bytes, &mut offset)?;
-        let reason_id = read_u16(bytes, &mut offset)?;
-        let site_id = read_u16(bytes, &mut offset)?;
-        let cause_count = take(bytes, &mut offset, 1)?[0] as usize;
-        let flags = take(bytes, &mut offset, 1)?[0];
-        if cause_count > TRACE_V2_MAX_CAUSE_REFS {
-            return Err(TraceFixtureError::TooManyCauseRefs);
-        }
-        let mut cause_refs = Vec::with_capacity(cause_count);
-        for _ in 0..cause_count {
-            cause_refs.push(TraceRefV2 {
-                producer_id: read_u16(bytes, &mut offset)?,
-                producer_seq: read_u64(bytes, &mut offset)?,
-            });
-        }
-        let mut optional = |flag: u8| {
-            if flags & flag == 0 {
-                Ok(None)
-            } else {
-                read_u64(bytes, &mut offset).map(Some)
-            }
-        };
-        let scene_revision = optional(FLAG_SCENE)?;
-        let viewport_revision = optional(FLAG_VIEWPORT)?;
-        let input_seq = optional(FLAG_INPUT)?;
-        let gesture_seq = optional(FLAG_GESTURE)?;
-        let scenario_step_seq = optional(FLAG_SCENARIO)?;
-        if (flags & FLAG_CAUSE == 0) != cause_refs.is_empty() {
-            return Err(TraceFixtureError::InconsistentCausePresence);
-        }
-        let commit_ref = TraceRefV2 {
-            producer_id,
-            producer_seq,
-        };
-        records.push(TraceFixtureRecordV2 {
-            producer_id,
-            producer_seq,
-            record_kind_id,
-            action_id,
-            subject_id,
-            reason_id,
-            site_id,
-            context: CompactFrameContextV2 {
-                commit_ref,
-                cause_ref: cause_refs.first().cloned(),
-                scene_revision,
-                viewport_revision,
-                input_seq,
-                gesture_seq,
-                scenario_step_seq,
-            },
-            cause_refs,
-        });
-    }
-    if offset != bytes.len() {
-        return Err(TraceFixtureError::TrailingBytes);
-    }
-    Ok(records)
+  let mut offset = 0; if read_u32(bytes, &mut offset)? != TRACE_V2_MAGIC { return Err(TraceFixtureError::InvalidMagic); }
+if read_u16(bytes, &mut offset)? != TRACE_V2_BINARY_VERSION { return Err(TraceFixtureError::UnknownMajorVersion); } let count = read_u16(bytes, &mut offset)?; let mut records = Vec::with_capacity(count as usize);
+  for _ in 0..count { let producer_id = read_u16(bytes, &mut offset)?; let producer_seq = read_u64(bytes, &mut offset)?; let record_kind_id = read_u16(bytes, &mut offset)?; let action_id = read_u16(bytes, &mut offset)?; let subject_id = read_u16(bytes, &mut offset)?; let reason_id = read_u16(bytes, &mut offset)?; let site_id = read_u16(bytes, &mut offset)?; let cause_count = take(bytes, &mut offset, 1)?[0] as usize; let flags = take(bytes, &mut offset, 1)?[0]; if cause_count > TRACE_V2_MAX_CAUSE_REFS { return Err(TraceFixtureError::TooManyCauseRefs); } let mut cause_refs = Vec::with_capacity(cause_count); for _ in 0..cause_count { cause_refs.push(TraceRefV2 { producer_id: read_u16(bytes, &mut offset)?, producer_seq: read_u64(bytes, &mut offset)? }); } let mut optional = |flag: u8| if flags & flag == 0 { Ok(None) } else { read_u64(bytes, &mut offset).map(Some) }; let scene_revision = optional(FLAG_SCENE)?; let viewport_revision = optional(FLAG_VIEWPORT)?; let input_seq = optional(FLAG_INPUT)?; let gesture_seq = optional(FLAG_GESTURE)?; let scenario_step_seq = optional(FLAG_SCENARIO)?; if (flags & FLAG_CAUSE == 0) != cause_refs.is_empty() { return Err(TraceFixtureError::InconsistentCausePresence); } let commit_ref = TraceRefV2 { producer_id, producer_seq }; records.push(TraceFixtureRecordV2 { producer_id, producer_seq, record_kind_id, action_id, subject_id, reason_id, site_id, context: CompactFrameContextV2 { commit_ref, cause_ref: cause_refs.first().cloned(), scene_revision, viewport_revision, input_seq, gesture_seq, scenario_step_seq }, cause_refs }); }
+  if offset != bytes.len() { return Err(TraceFixtureError::TrailingBytes); } Ok(records)
 }
-fn push_u16(out: &mut Vec<u8>, value: u16) {
-    out.extend_from_slice(&value.to_le_bytes());
-}
-fn push_u32(out: &mut Vec<u8>, value: u32) {
-    out.extend_from_slice(&value.to_le_bytes());
-}
-fn push_u64(out: &mut Vec<u8>, value: u64) {
-    out.extend_from_slice(&value.to_le_bytes());
-}
-pub fn encode_trace_fixture(
-    records: &[TraceFixtureRecordV2],
-) -> Result<Vec<u8>, TraceFixtureError> {
-    let mut out = Vec::new();
-    push_u32(&mut out, TRACE_V2_MAGIC);
-    push_u16(&mut out, TRACE_V2_BINARY_VERSION);
-    push_u16(
-        &mut out,
-        records
-            .len()
-            .try_into()
-            .map_err(|_| TraceFixtureError::Truncated)?,
-    );
-    for record in records {
-        if record.producer_seq > TRACE_V2_MAX_JSON_SAFE_INTEGER {
-            return Err(TraceFixtureError::UnsafeJsonInteger);
-        }
-        if record.cause_refs.len() > TRACE_V2_MAX_CAUSE_REFS {
-            return Err(TraceFixtureError::TooManyCauseRefs);
-        }
-        let context = &record.context;
-        let mut flags = 0;
-        if !record.cause_refs.is_empty() {
-            flags |= FLAG_CAUSE;
-        }
-        if context.scene_revision.is_some() {
-            flags |= FLAG_SCENE;
-        }
-        if context.viewport_revision.is_some() {
-            flags |= FLAG_VIEWPORT;
-        }
-        if context.input_seq.is_some() {
-            flags |= FLAG_INPUT;
-        }
-        if context.gesture_seq.is_some() {
-            flags |= FLAG_GESTURE;
-        }
-        if context.scenario_step_seq.is_some() {
-            flags |= FLAG_SCENARIO;
-        }
-        push_u16(&mut out, record.producer_id);
-        push_u64(&mut out, record.producer_seq);
-        push_u16(&mut out, record.record_kind_id);
-        push_u16(&mut out, record.action_id);
-        push_u16(&mut out, record.subject_id);
-        push_u16(&mut out, record.reason_id);
-        push_u16(&mut out, record.site_id);
-        out.push(record.cause_refs.len() as u8);
-        out.push(flags);
-        for cause in &record.cause_refs {
-            if cause.producer_seq > TRACE_V2_MAX_JSON_SAFE_INTEGER {
-                return Err(TraceFixtureError::UnsafeJsonInteger);
-            }
-            push_u16(&mut out, cause.producer_id);
-            push_u64(&mut out, cause.producer_seq);
-        }
-        for value in [
-            context.scene_revision,
-            context.viewport_revision,
-            context.input_seq,
-            context.gesture_seq,
-            context.scenario_step_seq,
-        ]
-        .into_iter()
-        .flatten()
-        {
-            if value > TRACE_V2_MAX_JSON_SAFE_INTEGER {
-                return Err(TraceFixtureError::UnsafeJsonInteger);
-            }
-            push_u64(&mut out, value);
-        }
-    }
-    Ok(out)
-}
+fn push_u16(out: &mut Vec<u8>, value: u16) { out.extend_from_slice(&value.to_le_bytes()); } fn push_u32(out: &mut Vec<u8>, value: u32) { out.extend_from_slice(&value.to_le_bytes()); } fn push_u64(out: &mut Vec<u8>, value: u64) { out.extend_from_slice(&value.to_le_bytes()); }
+pub fn encode_trace_fixture(records: &[TraceFixtureRecordV2]) -> Result<Vec<u8>, TraceFixtureError> { let mut out = Vec::new(); push_u32(&mut out, TRACE_V2_MAGIC); push_u16(&mut out, TRACE_V2_BINARY_VERSION); push_u16(&mut out, records.len().try_into().map_err(|_| TraceFixtureError::Truncated)?); for record in records { if record.producer_seq > TRACE_V2_MAX_JSON_SAFE_INTEGER { return Err(TraceFixtureError::UnsafeJsonInteger); }
+if record.cause_refs.len() > TRACE_V2_MAX_CAUSE_REFS { return Err(TraceFixtureError::TooManyCauseRefs); } let context = &record.context; let mut flags = 0; if !record.cause_refs.is_empty() { flags |= FLAG_CAUSE; }
+if context.scene_revision.is_some() { flags |= FLAG_SCENE; }
+if context.viewport_revision.is_some() { flags |= FLAG_VIEWPORT; }
+if context.input_seq.is_some() { flags |= FLAG_INPUT; }
+if context.gesture_seq.is_some() { flags |= FLAG_GESTURE; }
+if context.scenario_step_seq.is_some() { flags |= FLAG_SCENARIO; } push_u16(&mut out, record.producer_id); push_u64(&mut out, record.producer_seq); push_u16(&mut out, record.record_kind_id); push_u16(&mut out, record.action_id); push_u16(&mut out, record.subject_id); push_u16(&mut out, record.reason_id); push_u16(&mut out, record.site_id); out.push(record.cause_refs.len() as u8); out.push(flags); for cause in &record.cause_refs { if cause.producer_seq > TRACE_V2_MAX_JSON_SAFE_INTEGER { return Err(TraceFixtureError::UnsafeJsonInteger); } push_u16(&mut out, cause.producer_id); push_u64(&mut out, cause.producer_seq); } for value in [context.scene_revision, context.viewport_revision, context.input_seq, context.gesture_seq, context.scenario_step_seq].into_iter().flatten() { if value > TRACE_V2_MAX_JSON_SAFE_INTEGER { return Err(TraceFixtureError::UnsafeJsonInteger); } push_u64(&mut out, value); } } Ok(out) }
 
-pub const TRACE_V2_ROUND_TRIP_FIXTURE: &[u8] = &[
-    67, 84, 82, 67, 2, 0, 19, 0, 1, 0, 101, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1,
-    63, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 233, 3, 0, 0, 0, 0, 0, 0, 209, 7, 0, 0, 0, 0, 0, 0, 185, 11,
-    0, 0, 0, 0, 0, 0, 161, 15, 0, 0, 0, 0, 0, 0, 137, 19, 0, 0, 0, 0, 0, 0, 2, 0, 102, 0, 0, 0, 0,
-    0, 0, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0, 0, 0, 3, 0, 103, 0, 0, 0, 0, 0, 0, 0, 3, 0, 3, 0, 3, 0,
-    3, 0, 3, 0, 1, 1, 1, 0, 3, 0, 0, 0, 0, 0, 0, 0, 4, 0, 104, 0, 0, 0, 0, 0, 0, 0, 4, 0, 4, 0, 4,
-    0, 4, 0, 4, 0, 0, 2, 236, 3, 0, 0, 0, 0, 0, 0, 5, 0, 105, 0, 0, 0, 0, 0, 0, 0, 5, 0, 5, 0, 5,
-    0, 5, 0, 5, 0, 1, 5, 1, 0, 5, 0, 0, 0, 0, 0, 0, 0, 213, 7, 0, 0, 0, 0, 0, 0, 1, 0, 106, 0, 0,
-    0, 0, 0, 0, 0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 0, 0, 8, 190, 11, 0, 0, 0, 0, 0, 0, 2, 0, 107, 0, 0,
-    0, 0, 0, 0, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 1, 19, 1, 0, 7, 0, 0, 0, 0, 0, 0, 0, 239, 3, 0, 0,
-    0, 0, 0, 0, 167, 15, 0, 0, 0, 0, 0, 0, 3, 0, 108, 0, 0, 0, 0, 0, 0, 0, 8, 0, 8, 0, 8, 0, 8, 0,
-    8, 0, 0, 32, 144, 19, 0, 0, 0, 0, 0, 0, 4, 0, 109, 0, 0, 0, 0, 0, 0, 0, 9, 0, 9, 0, 9, 0, 1, 0,
-    9, 0, 1, 5, 1, 0, 9, 0, 0, 0, 0, 0, 0, 0, 217, 7, 0, 0, 0, 0, 0, 0, 5, 0, 110, 0, 0, 0, 0, 0,
-    0, 0, 10, 0, 10, 0, 10, 0, 2, 0, 10, 0, 0, 2, 242, 3, 0, 0, 0, 0, 0, 0, 1, 0, 111, 0, 0, 0, 0,
-    0, 0, 0, 11, 0, 11, 0, 11, 0, 3, 0, 11, 0, 1, 9, 1, 0, 11, 0, 0, 0, 0, 0, 0, 0, 195, 11, 0, 0,
-    0, 0, 0, 0, 2, 0, 112, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 12, 0, 4, 0, 12, 0, 0, 0, 3, 0, 113, 0,
-    0, 0, 0, 0, 0, 0, 2, 0, 2, 0, 13, 0, 5, 0, 13, 0, 1, 23, 1, 0, 13, 0, 0, 0, 0, 0, 0, 0, 245, 3,
-    0, 0, 0, 0, 0, 0, 221, 7, 0, 0, 0, 0, 0, 0, 173, 15, 0, 0, 0, 0, 0, 0, 4, 0, 114, 0, 0, 0, 0,
-    0, 0, 0, 3, 0, 3, 0, 14, 0, 6, 0, 14, 0, 0, 0, 5, 0, 115, 0, 0, 0, 0, 0, 0, 0, 4, 0, 4, 0, 15,
-    0, 7, 0, 15, 0, 1, 33, 1, 0, 15, 0, 0, 0, 0, 0, 0, 0, 151, 19, 0, 0, 0, 0, 0, 0, 1, 0, 116, 0,
-    0, 0, 0, 0, 0, 0, 5, 0, 5, 0, 16, 0, 8, 0, 16, 0, 0, 10, 248, 3, 0, 0, 0, 0, 0, 0, 200, 11, 0,
-    0, 0, 0, 0, 0, 2, 0, 117, 0, 0, 0, 0, 0, 0, 0, 6, 0, 6, 0, 17, 0, 1, 0, 17, 0, 1, 5, 1, 0, 17,
-    0, 0, 0, 0, 0, 0, 0, 225, 7, 0, 0, 0, 0, 0, 0, 3, 0, 118, 0, 0, 0, 0, 0, 0, 0, 7, 0, 7, 0, 18,
-    0, 2, 0, 18, 0, 0, 0, 4, 0, 119, 0, 0, 0, 0, 0, 0, 0, 8, 0, 8, 0, 19, 0, 3, 0, 19, 0, 1, 19, 1,
-    0, 19, 0, 0, 0, 0, 0, 0, 0, 251, 3, 0, 0, 0, 0, 0, 0, 179, 15, 0, 0, 0, 0, 0, 0,
-];
+pub const TRACE_V2_ROUND_TRIP_FIXTURE: &[u8] = &[67, 84, 82, 67, 2, 0, 19, 0, 1, 0, 101, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 63, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 233, 3, 0, 0, 0, 0, 0, 0, 209, 7, 0, 0, 0, 0, 0, 0, 185, 11, 0, 0, 0, 0, 0, 0, 161, 15, 0, 0, 0, 0, 0, 0, 137, 19, 0, 0, 0, 0, 0, 0, 2, 0, 102, 0, 0, 0, 0, 0, 0, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0, 0, 0, 3, 0, 103, 0, 0, 0, 0, 0, 0, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3, 0, 1, 1, 1, 0, 3, 0, 0, 0, 0, 0, 0, 0, 4, 0, 104, 0, 0, 0, 0, 0, 0, 0, 4, 0, 4, 0, 4, 0, 4, 0, 4, 0, 0, 2, 236, 3, 0, 0, 0, 0, 0, 0, 5, 0, 105, 0, 0, 0, 0, 0, 0, 0, 5, 0, 5, 0, 5, 0, 5, 0, 5, 0, 1, 5, 1, 0, 5, 0, 0, 0, 0, 0, 0, 0, 213, 7, 0, 0, 0, 0, 0, 0, 1, 0, 106, 0, 0, 0, 0, 0, 0, 0, 6, 0, 6, 0, 6, 0, 6, 0, 6, 0, 0, 8, 190, 11, 0, 0, 0, 0, 0, 0, 2, 0, 107, 0, 0, 0, 0, 0, 0, 0, 7, 0, 7, 0, 7, 0, 7, 0, 7, 0, 1, 19, 1, 0, 7, 0, 0, 0, 0, 0, 0, 0, 239, 3, 0, 0, 0, 0, 0, 0, 167, 15, 0, 0, 0, 0, 0, 0, 3, 0, 108, 0, 0, 0, 0, 0, 0, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 0, 32, 144, 19, 0, 0, 0, 0, 0, 0, 4, 0, 109, 0, 0, 0, 0, 0, 0, 0, 9, 0, 9, 0, 9, 0, 1, 0, 9, 0, 1, 5, 1, 0, 9, 0, 0, 0, 0, 0, 0, 0, 217, 7, 0, 0, 0, 0, 0, 0, 5, 0, 110, 0, 0, 0, 0, 0, 0, 0, 10, 0, 10, 0, 10, 0, 2, 0, 10, 0, 0, 2, 242, 3, 0, 0, 0, 0, 0, 0, 1, 0, 111, 0, 0, 0, 0, 0, 0, 0, 11, 0, 11, 0, 11, 0, 3, 0, 11, 0, 1, 9, 1, 0, 11, 0, 0, 0, 0, 0, 0, 0, 195, 11, 0, 0, 0, 0, 0, 0, 2, 0, 112, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 12, 0, 4, 0, 12, 0, 0, 0, 3, 0, 113, 0, 0, 0, 0, 0, 0, 0, 2, 0, 2, 0, 13, 0, 5, 0, 13, 0, 1, 23, 1, 0, 13, 0, 0, 0, 0, 0, 0, 0, 245, 3, 0, 0, 0, 0, 0, 0, 221, 7, 0, 0, 0, 0, 0, 0, 173, 15, 0, 0, 0, 0, 0, 0, 4, 0, 114, 0, 0, 0, 0, 0, 0, 0, 3, 0, 3, 0, 14, 0, 6, 0, 14, 0, 0, 0, 5, 0, 115, 0, 0, 0, 0, 0, 0, 0, 4, 0, 4, 0, 15, 0, 7, 0, 15, 0, 1, 33, 1, 0, 15, 0, 0, 0, 0, 0, 0, 0, 151, 19, 0, 0, 0, 0, 0, 0, 1, 0, 116, 0, 0, 0, 0, 0, 0, 0, 5, 0, 5, 0, 16, 0, 8, 0, 16, 0, 0, 10, 248, 3, 0, 0, 0, 0, 0, 0, 200, 11, 0, 0, 0, 0, 0, 0, 2, 0, 117, 0, 0, 0, 0, 0, 0, 0, 6, 0, 6, 0, 17, 0, 1, 0, 17, 0, 1, 5, 1, 0, 17, 0, 0, 0, 0, 0, 0, 0, 225, 7, 0, 0, 0, 0, 0, 0, 3, 0, 118, 0, 0, 0, 0, 0, 0, 0, 7, 0, 7, 0, 18, 0, 2, 0, 18, 0, 0, 0, 4, 0, 119, 0, 0, 0, 0, 0, 0, 0, 8, 0, 8, 0, 19, 0, 3, 0, 19, 0, 1, 19, 1, 0, 19, 0, 0, 0, 0, 0, 0, 0, 251, 3, 0, 0, 0, 0, 0, 0, 179, 15, 0, 0, 0, 0, 0, 0];
