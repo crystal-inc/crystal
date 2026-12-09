@@ -589,6 +589,8 @@ export async function runNativeLifecycle(
     console.warn(
       '[native:dev] No crystal-server checkout: building without Local AI (no on-device agent or MCP).',
     );
+    // Replace, not reuse: a helper left by an earlier build with the checkout would be bundled.
+    remove(join(tauriRoot, 'resources', 'local-ai'));
     makeDirectory(join(tauriRoot, 'resources', 'local-ai'));
   } else await prepareLocalAi();
   await prepareThirdPartyLicenses();

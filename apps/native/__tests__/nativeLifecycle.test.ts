@@ -134,7 +134,7 @@ describe('native lifecycle', () => {
       tmpDirectory: '/tmp',
       uniqueId: () => 'test-dev-account-install',
       exists: () => false,
-      remove: () => {},
+      remove: (path) => directories.push(`remove ${path}`),
       makeDirectory: (path) => directories.push(path),
       writeFile: () => {},
       copy: () => {},
@@ -152,8 +152,11 @@ describe('native lifecycle', () => {
     expect(steps.some((step) => step.args.includes('build:local-ai'))).toBe(
       false,
     );
-    expect(directories).toContain(
-      '/workspace/crystal/apps/native/src-tauri/resources/local-ai',
+    // An empty helper folder, even after a build that bundled the helper.
+    const localAi = '/workspace/crystal/apps/native/src-tauri/resources/local-ai';
+    expect(directories.indexOf(`remove ${localAi}`)).toBeGreaterThanOrEqual(0);
+    expect(directories.indexOf(`remove ${localAi}`)).toBeLessThan(
+      directories.indexOf(localAi),
     );
     const signApp = steps.find(
       (step) =>
