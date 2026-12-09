@@ -27,7 +27,7 @@ skia-safe = { version = "0.97", features = ["textlayout", "svg", "webp"] }
 krilla = { version = "=0.8.2", default-features = false, features = ["raster-images"] }
 # Header-only dimensions probe used to reject oversized encoded PDF assets
 # before Skia performs a full pixel decode.
-imagesize = "0.14.0"
+imagesize = "0.15.0"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 skia-safe = { version = "0.97", features = ["gl"] }
