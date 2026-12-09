@@ -97,11 +97,11 @@ export function useAuthoredEditProjection(
       scope.own(() => world.dispose());
       return { scope, world };
     };
-    let owned = create();
+    const holder = { owned: create() };
     return {
       subscribe: (notify: () => void) => {
-        if (owned.scope.disposed) owned = create();
-        const lease = owned;
+        if (holder.owned.scope.disposed) holder.owned = create();
+        const lease = holder.owned;
         let released = false;
         let unsubscribe: () => void;
         try {
@@ -125,13 +125,13 @@ export function useAuthoredEditProjection(
       },
       project: (presence: ReturnType<typeof getSnapshot>) => {
         if (!graph || !presence) {
-          owned.world.clear();
+          holder.owned.world.clear();
           return canonicalTargets;
         }
         // React may read during StrictMode cleanup or before subscribing.
-        const world = owned.scope.disposed
+        const world = holder.owned.scope.disposed
           ? new WorldTransformCache()
-          : owned.world;
+          : holder.owned.world;
         try {
           const frame = createEffectiveTransformFrame(presence);
           return canonicalTargets.map((resolved) => {
@@ -190,7 +190,7 @@ export function useAuthoredEditProjection(
             };
           });
         } finally {
-          if (owned.scope.disposed) world.dispose();
+          if (holder.owned.scope.disposed) world.dispose();
         }
       },
     };

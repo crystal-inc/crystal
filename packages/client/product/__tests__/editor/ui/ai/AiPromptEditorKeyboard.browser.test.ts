@@ -410,7 +410,7 @@ it('restores the canvas selection on opening without duplicating the draft or th
   }) {
     const editor = useRef<AiPromptEditorHandle>(null);
     useCanvasChatReferences(editor);
-    // eslint-disable-next-line react-hooks/refs -- Passes the ref as a prop without reading its current value.
+
     return createElement(AiChatInput, {
       id: 'reopened-chat',
       surface: 'work-surface',

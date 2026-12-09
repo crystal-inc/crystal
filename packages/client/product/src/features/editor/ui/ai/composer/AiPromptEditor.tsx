@@ -31,10 +31,7 @@ import {
   splitAgentDraft,
   type CanvasReferenceDraftState,
 } from '@/features/agent/domain/agentDraft';
-import {
-  canvasReference,
-  type CanvasReference,
-} from '@repo/api-contracts';
+import { canvasReference, type CanvasReference } from '@repo/api-contracts';
 import { AiInlineCanvasReference } from '../inline/AiInlineCanvasReference';
 import { useAgentDocumentKey } from '@/features/agent/hooks/useAgentDocumentKey';
 import { useOptionalWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
@@ -310,7 +307,23 @@ export function AiPromptEditor(props: Props) {
     }[]
   >([]);
   const pendingAttachments = useRef<readonly AiAttachmentRef[]>([]);
-  const nativePasteTargets = useRef(new Set<{ selection: SelectionBookmark }>());
+  // What render numbers inserted files by until the parent's attachments
+  // include them; the ref above serves handlers within the same task.
+  const [shownPending, setShownPending] = useState<readonly AiAttachmentRef[]>(
+    [],
+  );
+  const [shownFor, setShownFor] = useState(props.attachments);
+  if (shownFor !== props.attachments) {
+    setShownFor(props.attachments);
+    setShownPending((files) =>
+      files.filter(
+        (file) => !props.attachments.some((current) => current.id === file.id),
+      ),
+    );
+  }
+  const nativePasteTargets = useRef(
+    new Set<{ selection: SelectionBookmark }>(),
+  );
   // Whether this draft's selection is one the user placed (it survives blur).
   const caretPlaced = useRef(false);
   const allAttachments = (current = latest.current.attachments) => {
@@ -328,6 +341,7 @@ export function AiPromptEditor(props: Props) {
     const view = editor.current;
     if (!view || latest.current.disabled || files.length === 0) return;
     pendingAttachments.current = files;
+    setShownPending(files);
     let transaction = view.state.tr;
     // Files land at the caret the user left, wherever a drag was released,
     // after any selected text rather than over it. A draft the user never
@@ -698,7 +712,9 @@ export function AiPromptEditor(props: Props) {
           const text = event.clipboardData?.getData('text/plain');
           if (!fileHost?.readClipboardFiles) {
             // Handle large plain-text pastes before ProseMirror parses them.
-            const pastedFile = browserFiles.length ? null : pickedPastedTextFile(text);
+            const pastedFile = browserFiles.length
+              ? null
+              : pickedPastedTextFile(text);
             if (!pastedFile) return false;
             event.preventDefault();
             insertAttachments(onAttachFiles([pastedFile]));
@@ -830,7 +846,12 @@ export function AiPromptEditor(props: Props) {
   useLayoutEffect(() => {
     editor.current?.setProps({ editable: () => !props.disabled });
   }, [props.disabled, props.placeholder, props.descriptionId]);
-  const attachments = allAttachments(props.attachments);
+  const attachments = [
+    ...props.attachments,
+    ...shownPending.filter(
+      (file) => !props.attachments.some((current) => current.id === file.id),
+    ),
+  ];
   return (
     <>
       <div

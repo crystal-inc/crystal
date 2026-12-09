@@ -62,8 +62,7 @@ export function useLiveSceneTargets(targets: readonly ResolvedSceneTarget[]) {
   // replacement retires previously captured actions, including A→B→A, unmount
   // and StrictMode cleanup. No listener runs for ordinary scene revisions.
   const authority = useMemo(() => {
-    let generation = 0,
-      mounted = false;
+    const life = { generation: 0, mounted: false };
     const isCurrent = () =>
       graph !== null &&
       pageId !== undefined &&
@@ -77,13 +76,15 @@ export function useLiveSceneTargets(targets: readonly ResolvedSceneTarget[]) {
       getLocalScene() === localScene &&
       (!localScene || (graph !== null && localScene.isBasedOn(graph)));
     return {
-      read: () => addressKey + ':' + generation,
+      read: () => addressKey + ':' + life.generation,
       allows: (lease: string) =>
-        mounted && lease === addressKey + ':' + generation && isCurrent(),
+        life.mounted &&
+        lease === addressKey + ':' + life.generation &&
+        isCurrent(),
       subscribe: (notify: () => void) => {
-        mounted = true;
+        life.mounted = true;
         const retire = () => {
-          generation++;
+          life.generation++;
           notify();
         };
         const unsubscribeRebind = localScene?.subscribe((change) => {
@@ -101,8 +102,8 @@ export function useLiveSceneTargets(targets: readonly ResolvedSceneTarget[]) {
           }),
         ];
         return () => {
-          mounted = false;
-          generation++;
+          life.mounted = false;
+          life.generation++;
           for (const remove of removers) remove();
         };
       },

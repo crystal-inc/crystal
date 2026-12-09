@@ -40,9 +40,7 @@ import type {
 export interface DeviceSetupSession {
   readonly setup: McpClientSetupHost;
   /** Record the device's choice; an automatic one answers what each chosen app did. */
-  record(
-    choice: McpSetupChoice,
-  ): Promise<readonly McpClientConfiguration[]>;
+  record(choice: McpSetupChoice): Promise<readonly McpClientConfiguration[]>;
   /** A choice was recorded during this flow. */
   readonly recorded: boolean;
 }
@@ -230,9 +228,14 @@ function useSessionValue(
       : null;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const lock = useRef(false);
-  // Read by a finish that runs from the same render as the recording (the step's last button).
-  const recordedNow = useRef(false);
+  // `lock` guards one finish at a time; `recordedNow` is read by a finish that runs from the same
+  // render as the recording (the step's last button). Both belong to one server state.
+  const flags = useRef({ key: incomingKey, lock: false, recordedNow: false });
+  const sessionFlags = () => {
+    if (flags.current.key !== incomingKey)
+      flags.current = { key: incomingKey, lock: false, recordedNow: false };
+    return flags.current;
+  };
   let live = session;
   if (session.key !== incomingKey) {
     // A different server state (another account, a completion), or the device's setup arriving
@@ -241,13 +244,10 @@ function useSessionValue(
     setSession(live);
     setSaving(false);
     setError(null);
-    lock.current = false;
-    recordedNow.current = false;
   }
   const state = live.pending;
   if (!state) return null;
-  const { reached } = live;
-  const recorded = live.recorded || recordedNow.current;
+  const { reached, recorded } = live;
   // A step can leave the flow under the reader (the device's setup ended elsewhere): stay on its
   // last step rather than on one that is no longer there.
   const current = steps.includes(live.current)
@@ -269,17 +269,18 @@ function useSessionValue(
     if (
       devicePending &&
       !device.replay &&
-      !recordedNow.current &&
+      !sessionFlags().recordedNow &&
       !live.recorded
     )
       await device.setup!.apply({ mode: 'later' });
   };
   const releaseDevice = () => {
-    if (devicePending || recordedNow.current || live.recorded) device.settled();
+    if (devicePending || sessionFlags().recordedNow || live.recorded)
+      device.settled();
   };
   const finishWith = async (snapshot: PendingOnboarding) => {
-    if (lock.current) return;
-    lock.current = true;
+    if (sessionFlags().lock) return;
+    sessionFlags().lock = true;
     setSaving(true);
     setError(null);
     if (!questions) {
@@ -288,7 +289,7 @@ function useSessionValue(
         releaseDevice();
       } catch {
         setError('Could not save your setup. Please try again.');
-        lock.current = false;
+        sessionFlags().lock = false;
         setSaving(false);
       }
       return;
@@ -326,7 +327,7 @@ function useSessionValue(
         });
       track({ type: 'onboarding.step', step: 'complete', status: 'failed' });
       setError('Could not save your answers. Please try again.');
-      lock.current = false;
+      sessionFlags().lock = false;
       setSaving(false);
     }
   };
@@ -365,7 +366,7 @@ function useSessionValue(
           recorded,
           async record(choice) {
             const results = await device.setup!.apply(choice);
-            recordedNow.current = true;
+            sessionFlags().recordedNow = true;
             update({ recorded: true });
             return results;
           },
@@ -419,7 +420,10 @@ function useSessionValue(
         void finishWith(state);
         return;
       }
-      persist(state, { current: steps[index]!, reached: Math.max(reached, index) });
+      persist(state, {
+        current: steps[index]!,
+        reached: Math.max(reached, index),
+      });
     },
     finish() {
       if (!saving) void finishWith(state);

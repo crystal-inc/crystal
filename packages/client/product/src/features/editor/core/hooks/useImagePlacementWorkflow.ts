@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { MIN_DRAG_SCREEN_PX } from '@repo/renderer/config';
 import type { BaseNode } from '@repo/engine/nodes';
 import { parseSvg } from '@repo/engine/svg-import';
@@ -45,7 +45,9 @@ export function useImagePlacementWorkflow() {
   const [placementClick] = useState(() =>
     createInputDismissalClickGuard('create-element', MIN_DRAG_SCREEN_PX),
   );
-  pendingDropRef.current = pendingDrop;
+  useLayoutEffect(() => {
+    pendingDropRef.current = pendingDrop;
+  });
 
   const prepareFile = useCallback(
     async (file: File, isCurrent: () => boolean) => {
@@ -202,7 +204,9 @@ export function useImagePlacementWorkflow() {
           isLocalEscapeOwner(e.target)
         )
           return;
-        const focusedCanvas = mainCanvasSession.read()?.space.getFocusedCanvasSession();
+        const focusedCanvas = mainCanvasSession
+          .read()
+          ?.space.getFocusedCanvasSession();
         const ownsPlacement = focusedCanvas
           ? focusedCanvas === session
           : session?.main !== false;

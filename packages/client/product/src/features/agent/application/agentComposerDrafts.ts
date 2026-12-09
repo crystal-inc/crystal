@@ -31,7 +31,9 @@ function createComposerDraft(initialText: string, storageKey?: string) {
     text: saved?.text ?? initialText,
     attachments: [],
   }));
-  const canvasReferenceState: CanvasReferenceDraftState = { submittedIds: null };
+  const canvasReferenceState: CanvasReferenceDraftState = {
+    submittedIds: null,
+  };
   const previews = new Map<string, string>();
   const pendingPreviews = new Map<string, Promise<void>>();
   let retired = false;
@@ -48,13 +50,16 @@ function createComposerDraft(initialText: string, storageKey?: string) {
     store.setState({ attachments });
   };
   const scheduleExpiry = (expiresAt: number) => {
-    expiry = setTimeout(() => {
-      for (const id of previews.keys()) releasePreview(id);
-      canvasReferenceState.submittedIds = null;
-      canvasReferenceState.provisional = null;
-      store.setState({ text: '', attachments: [] });
-      if (storageKey) readSavedAgentDraft(storageKey);
-    }, Math.max(0, expiresAt - Date.now()));
+    expiry = setTimeout(
+      () => {
+        for (const id of previews.keys()) releasePreview(id);
+        canvasReferenceState.submittedIds = null;
+        canvasReferenceState.provisional = null;
+        store.setState({ text: '', attachments: [] });
+        if (storageKey) readSavedAgentDraft(storageKey);
+      },
+      Math.max(0, expiresAt - Date.now()),
+    );
   };
   if (saved) scheduleExpiry(saved.expiresAt);
 
@@ -80,6 +85,11 @@ function createComposerDraft(initialText: string, storageKey?: string) {
       if (text !== current) store.setState({ text });
     },
     setAttachments,
+    /** Hands the canvas references this draft submitted to the session it opened. */
+    moveSubmittedReferencesTo(target: CanvasReferenceDraftState) {
+      target.submittedIds = canvasReferenceState.submittedIds;
+      canvasReferenceState.submittedIds = null;
+    },
     restoreFailedPrompt(text: string) {
       const current = store.getState().text;
       const prefix = text + '\n';
@@ -131,7 +141,10 @@ function createComposerDraft(initialText: string, storageKey?: string) {
           settled = true;
           const current = store.getState();
           if (current.text === '' && current.attachments.length === 0) {
-            store.setState({ text: before.text, attachments: before.attachments });
+            store.setState({
+              text: before.text,
+              attachments: before.attachments,
+            });
             return;
           }
           this.restoreFailedPrompt(before.text);

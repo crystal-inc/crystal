@@ -42,6 +42,10 @@ function renderComponent<Component extends ChatComponentArtifact['component']>(
   return COMPONENT_RENDERERS[component](props);
 }
 
+function ComponentView(props: ComponentProps & ComponentExecution) {
+  return renderComponent(props.artifact.component, props);
+}
+
 /** Application-owned views render data; actions run only from user interaction. */
 export function AgentChatComponent(props: ComponentProps) {
   const { artifact } = props;
@@ -85,7 +89,7 @@ function AgentChatComponentFrame(props: ComponentProps) {
       className='ai-chat-component flex w-full flex-col gap-2 rounded-[10px] border border-border bg-app-surface p-3.5 text-label leading-5'
       aria-busy={pending}
     >
-      {renderComponent(props.artifact.component, { ...props, pending, run })}
+      <ComponentView {...props} pending={pending} run={run} />
       {typeof state === 'object' ? (
         <p role='alert' className='text-app-label-muted'>
           <TextWithLinks text={state.error} external />
