@@ -21,16 +21,13 @@ export interface StoredSceneMirror {
   readonly firstPage?: boolean;
   readonly savedAt: number;
   /**
-   * The scene as the canvas drew it. Its own camera is the one it was
-   * recorded through; opening shows it through Main's saved camera instead.
-   * The recording still carries that camera because release 1.0.0 reads it
-   * from rows a later build wrote on the same device.
+   * The scene as the canvas drew it, with no camera: opening shows it through
+   * the camera Main opens that page with.
    */
   readonly recording: SceneMirrorRecording;
   /**
-   * Where, in the window, the canvas the recording's camera looked through
-   * sat (CSS px). The camera means that box: shown anywhere else, the picture
-   * would be offset from the file it stands for.
+   * Where, in the window, the canvas sat (CSS px). A camera means that box:
+   * shown anywhere else, the picture would be offset from the file it stands for.
    */
   readonly frame?: SceneMirrorFrame;
 }
@@ -149,7 +146,13 @@ export function openSceneMirrorStore(input: {
         'readwrite',
         (mirrors, index) => {
           const id = key(mirror.workspaceId);
-          mirrors.put(mirror, id);
+          // Release 1.0.0 showed a row through `recording.viewport` and skips
+          // one whose camera is `null`; left out, it would show the row
+          // through no camera at all.
+          mirrors.put(
+            { ...mirror, recording: { ...mirror.recording, viewport: null } },
+            id,
+          );
           index.put(
             { key: id, accountId: input.accountId, savedAt: mirror.savedAt },
             id,

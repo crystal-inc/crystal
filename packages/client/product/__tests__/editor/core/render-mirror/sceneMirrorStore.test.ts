@@ -10,7 +10,6 @@ const recording = (byte: number): SceneMirrorRecording => ({
   fonts: [],
   assets: [],
   background: null,
-  viewport: { x: 0, y: 0, scale: 1 },
   byteLength: 1,
 });
 const frame = { x: 0, y: 0, width: 800, height: 600 };
@@ -64,6 +63,15 @@ describe('openSceneMirrorStore', () => {
     expect(await theirs.read('w')).toBeNull();
     mine.close();
     theirs.close();
+  });
+
+  it('keeps a row release 1.0.0 skips rather than shows through no camera', async () => {
+    const indexedDB = new IDBFactory();
+    const store = openSceneMirrorStore({ accountId: 'a', indexedDB });
+    await store.write({ workspaceId: 'w', pageId: 'p', savedAt: 1, recording: recording(7), frame });
+    const row = (await store.read('w'))?.recording as unknown as Record<string, unknown>;
+    expect(row.viewport).toBeNull();
+    store.close();
   });
 
   it('keeps only the most recent pictures of an account', async () => {

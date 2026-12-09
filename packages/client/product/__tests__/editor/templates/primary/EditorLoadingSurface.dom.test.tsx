@@ -43,7 +43,6 @@ const recording = {
   assets: [],
   background: null,
   // The camera the picture was recorded through: not where Main opens now.
-  viewport: { x: 0, y: 0, scale: 1 },
   byteLength: 1,
 };
 const savedView = (pageId: string) => ({

@@ -3,7 +3,10 @@ import {
   resolveMainOpening,
   type MainOpening,
 } from '@/features/editor/core/workspace/mainOpening';
-import type { EditorTabsSnapshot } from '@/features/editor/core/editor-tabs/editorTabs';
+import type {
+  EditorTabsSnapshot,
+  EditorViewResource,
+} from '@/features/editor/core/editor-tabs/editorTabs';
 
 // Main last showed p2; p1 is the file's first page.
 const saved = {
@@ -19,7 +22,7 @@ const tabs = (resource: Resource): EditorTabsSnapshot => ({
   activeTabId: 't',
   contextWorkspaceId: 'w',
 });
-const page = (pageId: string): Resource => ({
+const page = (pageId: string): EditorViewResource => ({
   kind: 'canvas',
   workspaceId: 'w',
   pageId,

@@ -18,14 +18,15 @@ import { HEADER_FLAGS, HEADER_OFFSETS, HEADER_SIZE } from '../generated/deltaLay
 import { renderCoreCamera } from '../engine/RenderCoreViewportPublisher';
 
 /**
- * The `viewport` a recording holds for an editor camera (`ViewportState`):
- * what the canvas showing that camera hands its host.
+ * The host camera for an editor camera (`ViewportState`): what the canvas
+ * showing that camera hands its host, and what a replayed mirror is shown
+ * through.
  */
 export function sceneMirrorViewport(camera: {
   readonly x: number;
   readonly y: number;
   readonly scale: number;
-}): NonNullable<SceneMirrorRecording['viewport']> {
+}): { readonly x: number; readonly y: number; readonly scale: number } {
   return renderCoreCamera(camera.x, camera.y, camera.scale);
 }
 
@@ -64,12 +65,6 @@ export interface SceneMirrorRecording {
   readonly assets: readonly SceneMirrorAsset[];
   /** `setBackground` arguments, when the host was given a background. */
   readonly background: readonly [number, number, number] | null;
-  /** The camera the scene was last shown through (world offset and scale). */
-  readonly viewport: {
-    readonly x: number;
-    readonly y: number;
-    readonly scale: number;
-  } | null;
   /** Bytes held by the recording. */
   readonly byteLength: number;
 }
@@ -113,7 +108,6 @@ export function recordSceneMirror<Host extends RenderCoreHost>(
   const fonts = new Map<string, SceneMirrorFont>();
   const assets = new Map<number, SceneMirrorAsset>();
   let background: [number, number, number] | null = null;
-  let viewport: { x: number; y: number; scale: number } | null = null;
   const listeners = new Set<() => void>();
   const changed = () => {
     for (const listener of [...listeners]) listener();
@@ -180,10 +174,6 @@ export function recordSceneMirror<Host extends RenderCoreHost>(
       host.setBackground(bgColor, dotColor, pattern);
       background = [bgColor, dotColor, pattern];
     },
-    setViewport(x, y, scale, w, h, dpr) {
-      host.setViewport(x, y, scale, w, h, dpr);
-      viewport = { x, y, scale };
-    },
   };
   if (host.registerAssetRgba) {
     const registerRgba = host.registerAssetRgba.bind(host);
@@ -221,7 +211,6 @@ export function recordSceneMirror<Host extends RenderCoreHost>(
         fonts: [...fonts.values()],
         assets: [...assets.values()],
         background,
-        viewport,
         byteLength: total,
       };
     },
