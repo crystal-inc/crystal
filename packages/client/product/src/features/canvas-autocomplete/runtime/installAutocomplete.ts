@@ -12,6 +12,7 @@ import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 import { observeWorkspaceActions } from '@/features/editor/core/workspace/workspaceActionEvents';
+import { OPEN_OVERLAY_SELECTOR } from '@/shared/overlays/openOverlay';
 import { isKey } from '@/shared/utils/keyboard';
 import { isInputOwnedEvent } from '@repo/shared';
 import { createDismissals } from '../accept/dismissals';
@@ -168,7 +169,7 @@ export function installCanvasAutocomplete(doc: WorkspaceDoc): { session: Autocom
       event.altKey ||
       active?.closest('button, a, [role="button"], [role="dialog"], [role="menu"]') ||
       // Nonmodal panels (devtools, plugins) may stay open while the canvas owns focus.
-      document.querySelector('[role="dialog"][aria-modal="true"], [role="menu"], [role="listbox"]')
+      document.querySelector(OPEN_OVERLAY_SELECTOR)
     )
       return;
     const state = session.getSnapshot();
