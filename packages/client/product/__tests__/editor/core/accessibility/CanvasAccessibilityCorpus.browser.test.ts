@@ -3,7 +3,7 @@ import { mapAffinePoint, nodeWorldAffine } from '@repo/engine/geometry';
 import type { Bounds, ViewportState } from '@repo/engine/geometry';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import type { SceneGraph } from '@repo/engine/scene';
-import { page } from '@vitest/browser/context';
+import { page } from 'vitest/browser';
 import { afterEach, describe, expect, it } from 'vitest';
 import { SpatialMirrorDom } from '@/features/editor/core/accessibility/SpatialMirrorDom';
 import {

@@ -235,9 +235,14 @@ test('base WDIO config pins serial execution, artifacts, and renderer baselines'
   assert.equal(config.maxInstances, 1);
   assert.deepEqual(config.specs, expectedSpecs);
   assert.equal(config.waitforTimeout, 10_000);
+  // `$` keeps answering the first match under WebdriverIO 10.
+  assert.equal(config.strictSelectors, false);
   // Web inherits a per-test timeout floor above every harness wait
   // (READINESS_TIMEOUT_MS = 30s); native configs replace it with a higher one.
-  assert.deepEqual(config.mochaOpts, { timeout: E2E_TEST_TIMEOUT_MS });
+  assert.deepEqual(config.mochaOpts, {
+    timeout: E2E_TEST_TIMEOUT_MS,
+    failHookAffectedTests: false,
+  });
   assert.equal(
     config.outputDir,
     resolve(e2eRoot, 'artifacts', execution.profile.key, execution.runId),
@@ -623,7 +628,10 @@ test('macOS WDIO config binds Appium Mac2 to the signed worktree E2E artifact', 
   const { config, execution } =
     await import('../../../../config/targets/macos.ts');
 
-  assert.deepEqual(config.mochaOpts, { timeout: E2E_TEST_TIMEOUT_MS });
+  assert.deepEqual(config.mochaOpts, {
+    timeout: E2E_TEST_TIMEOUT_MS,
+    failHookAffectedTests: false,
+  });
   assert.deepEqual(config.services, [
     [FontFixtureService, {}],
     [

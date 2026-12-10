@@ -120,12 +120,16 @@ it('retirement drains a native catalog even when no document editor was opened',
   });
   const catalog = await services.workspaceCatalog.createWorkspaceCatalog();
   let release!: () => void;
-  vi.spyOn(lib.journal, 'flush').mockImplementationOnce(
-    () =>
-      new Promise<void>((resolve) => {
-        release = resolve;
-      }),
-  );
+  // The fixture's `flush` is already a mock, and opening the catalog called
+  // it: wait only for the flush retirement starts.
+  vi.mocked(lib.journal.flush)
+    .mockClear()
+    .mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
   const retiring = services.dispose!();
   try {
     await vi.waitFor(() => expect(lib.journal.flush).toHaveBeenCalled());

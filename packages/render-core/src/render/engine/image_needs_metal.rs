@@ -240,7 +240,7 @@ fn pressure(state: &mut RenderState) -> Surface {
     let mut pressure =
         alloc_render_target(&mut state.ctx, 3072, 3072).expect("actual pressure surface");
     pressure.canvas().clear(Color::RED);
-    state.ctx.flush_submit_and_sync_cpu();
+    state.ctx.flush_submit_and_sync_cpu().expect("Skia flush");
     assert!(state.ctx.resource_cache_usage().resource_bytes >= 3072 * 3072 * 4);
     // This deliberate pinned allocation exceeds the32MiB cap. No cap-compliance
     // or cheap-eviction assertion is made: actual synchronized pressure remains.

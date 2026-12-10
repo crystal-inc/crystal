@@ -3084,8 +3084,13 @@ describe('createSceneRasterizer', () => {
 
   it('removes the caller abort listener after a completed lifecycle', async () => {
     vi.resetModules();
-    const add = vi.spyOn(EventTarget.prototype, 'addEventListener');
-    const remove = vi.spyOn(EventTarget.prototype, 'removeEventListener');
+    // The abort boundary listens through the signal implementation's own
+    // EventTarget, which in Vitest's jsdom is Node's, not the DOM global.
+    const signalEventTarget = Object.getPrototypeOf(
+      AbortSignal.prototype,
+    ) as EventTarget;
+    const add = vi.spyOn(signalEventTarget, 'addEventListener');
+    const remove = vi.spyOn(signalEventTarget, 'removeEventListener');
     try {
       const freshModule =
         await import('../../src/render-core/createSceneRasterizer');

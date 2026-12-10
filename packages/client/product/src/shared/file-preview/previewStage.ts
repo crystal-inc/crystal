@@ -2,7 +2,10 @@ import { bindPreviewViewportInput } from './previewViewportInput';
 
 type Point = Readonly<{ x: number; y: number }>;
 
-export type PreviewFlow = 'pages' | 'viewport' | 'scroll-viewport';
+export type PreviewFlow = 'pages' | 'viewport';
+
+/** How far a preview zooms out of and into its fitted size. */
+export const PREVIEW_ZOOM_RANGE = { min: 0.25, max: 4 } as const;
 
 /** Scale a fixed layout, never the renderer's font size, pagination or native zoom. */
 export function createPreviewStage(
@@ -11,7 +14,6 @@ export function createPreviewStage(
   content: HTMLElement,
   flow: PreviewFlow,
   onFitChange: (fitted: boolean) => void,
-  scrollport?: () => HTMLElement | null,
 ) {
   let scale = 1;
   let width = 0;
@@ -21,38 +23,23 @@ export function createPreviewStage(
   let boxHeight = -1;
   let frame = 0;
   let pendingScroll: Point | null = null;
-  let pendingInnerScroll: number | null = null;
-  const contentHeight = (value: number) =>
-    flow === 'pages'
-      ? Math.max(height, content.offsetHeight)
-      : flow === 'scroll-viewport'
-        ? viewport.clientHeight / value
-        : height;
+  const contentHeight = () =>
+    flow === 'pages' ? Math.max(height, content.offsetHeight) : height;
   const center = (value: number) =>
     Math.max(0, (viewport.clientWidth - width * value) / 2);
   const centerY = (value: number) =>
-    Math.max(0, (viewport.clientHeight - contentHeight(value) * value) / 2);
+    Math.max(0, (viewport.clientHeight - contentHeight() * value) / 2);
   const paint = () => {
     frame = 0;
     const visualScale = fitScale * scale;
     // A traditional horizontal scrollbar reduces the height available below.
     extent.style.width = `${Math.max(viewport.clientWidth, width * visualScale)}px`;
-    if (flow === 'scroll-viewport') {
-      // Expand the scrollport, not its pages: zoom reveals more of the document.
-      content.style.height = `${contentHeight(visualScale)}px`;
-      content.style.minHeight = '0';
-    }
-    extent.style.height = `${Math.max(viewport.clientHeight, contentHeight(visualScale) * visualScale)}px`;
+    extent.style.height = `${Math.max(viewport.clientHeight, contentHeight() * visualScale)}px`;
     content.style.transform = `translate(${center(visualScale)}px, ${centerY(visualScale)}px) scale(${visualScale})`;
     if (pendingScroll) {
       viewport.scrollLeft = pendingScroll.x;
       viewport.scrollTop = pendingScroll.y;
       pendingScroll = null;
-    }
-    if (pendingInnerScroll !== null) {
-      const inner = scrollport?.();
-      if (inner) inner.scrollTop = pendingInnerScroll;
-      pendingInnerScroll = null;
     }
   };
   const schedule = () => {
@@ -79,7 +66,10 @@ export function createPreviewStage(
     schedule();
   };
   const setScale = (next: number, anchor: Point = { x: 0, y: 0 }) => {
-    next = Math.max(0.25, Math.min(4, next));
+    next = Math.max(
+      PREVIEW_ZOOM_RANGE.min,
+      Math.min(PREVIEW_ZOOM_RANGE.max, next),
+    );
     if (next === scale) return;
     const x = anchor.x + viewport.clientWidth / 2;
     const y = anchor.y + viewport.clientHeight / 2;
@@ -89,15 +79,6 @@ export function createPreviewStage(
       x: viewport.scrollLeft,
       y: viewport.scrollTop,
     };
-    if (flow === 'scroll-viewport') {
-      const inner = scrollport?.();
-      if (inner) {
-        pendingInnerScroll =
-          (pendingInnerScroll ?? inner.scrollTop) +
-          y / oldVisualScale -
-          y / nextVisualScale;
-      }
-    }
     pendingScroll = {
       x: Math.max(
         0,
@@ -114,8 +95,7 @@ export function createPreviewStage(
         Math.min(
           Math.max(
             0,
-            contentHeight(nextVisualScale) * nextVisualScale -
-              viewport.clientHeight,
+            contentHeight() * nextVisualScale - viewport.clientHeight,
           ),
           ((scroll.y + y - centerY(oldVisualScale)) * nextVisualScale) /
             oldVisualScale +

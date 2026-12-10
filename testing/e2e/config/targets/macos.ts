@@ -17,7 +17,7 @@ import {
 import {
   artifactPath,
   createWdioConfig,
-  E2E_TEST_TIMEOUT_MS,
+  E2E_MOCHA_OPTS,
 } from '../createWdioConfig.ts';
 import {
   createExecutionContext,
@@ -158,7 +158,7 @@ export const config: WebdriverIO.Config = {
   async after(): Promise<void> {
     await nativeSession.signOut();
   },
-  mochaOpts: { timeout: E2E_TEST_TIMEOUT_MS },
+  mochaOpts: E2E_MOCHA_OPTS,
   services: [
     ...teamsBrowserServices(baseConfig.specs ?? []),
     ...(baseConfig.services ?? []),

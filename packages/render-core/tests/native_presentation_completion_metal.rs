@@ -30,7 +30,7 @@ impl ObservedTarget {
         ctx: &mut DirectContext,
         completion: Option<PresentedFrameCallback>,
     ) -> FramePresentOutcome {
-        ctx.flush_and_submit();
+        ctx.flush_and_submit().expect("Skia flush");
         let metrics = render_core::metrics::frame_metrics();
         self.0
             .send(SubmittedFrame {

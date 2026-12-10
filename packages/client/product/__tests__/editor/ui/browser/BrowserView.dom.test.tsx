@@ -89,7 +89,10 @@ const pageCaptureArgs = (target: 'page' | 'selection') => [
 ];
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  // Every mock starts from its own implementation: `restoreAllMocks` restores
+  // only spies, so a test's `capture`, `copy` or host answers would otherwise
+  // reach the next test.
+  vi.resetAllMocks();
   begin.mockResolvedValue(undefined);
   insert.mockResolvedValue(['root']);
   Object.assign(getClientHost(), { browser: browserHost });
@@ -366,9 +369,10 @@ it('tracks and clears a moving panel cutout without resizing the Browser', async
   const overlay = document.createElement('div');
   overlay.setAttribute('data-browser-animated-overlay', '');
   overlay.style.pointerEvents = 'none';
-  const bounds = vi
-    .spyOn(overlay, 'getBoundingClientRect')
-    .mockReturnValue(new DOMRect(10, 20, 420, 500));
+  // The overlay's own method: spying would reuse the prototype mock that sizes
+  // every other element.
+  const bounds = vi.fn(() => new DOMRect(10, 20, 420, 500));
+  overlay.getBoundingClientRect = bounds;
   const expectCutout = (width: number) =>
     expect(session.updateView).toHaveBeenLastCalledWith(
       expect.objectContaining({ width: PANE.width, height: PANE.height }),

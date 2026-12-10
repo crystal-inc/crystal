@@ -339,7 +339,7 @@ impl GaussianExecutor {
             canvas.draw_picture(picture, None, None);
             canvas.restore();
         }
-        ctx.flush_and_submit();
+        let _ = ctx.flush_and_submit();
         command.commit();
         let mut textures = stages;
         textures.push(source.0);
@@ -556,7 +556,7 @@ struct Retirement<'a> {
 
 impl Drop for Retirement<'_> {
     fn drop(&mut self) {
-        self.ctx.flush_and_submit();
+        let _ = self.ctx.flush_and_submit();
         let marker = self.marker.take().unwrap();
         marker.commit();
         self.retired.push_back(Retired {

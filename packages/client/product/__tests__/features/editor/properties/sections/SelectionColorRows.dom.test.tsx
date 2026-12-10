@@ -32,8 +32,8 @@ it('keeps only a viewport of color controls mounted and preserves an open picker
       ref={(node) => {
         if (node)
           Object.defineProperties(node, {
-            offsetWidth: { value: 240 },
-            offsetHeight: { value: 320 },
+            clientWidth: { value: 240 },
+            clientHeight: { value: 320 },
           });
       }}
     >

@@ -13,7 +13,7 @@ import {
   configureAutomationProfile,
   MACOS_EMBEDDED_PROFILE,
 } from '../../harness/core/runtime/automationProfile.ts';
-import { createWdioConfig, E2E_TEST_TIMEOUT_MS } from '../createWdioConfig.ts';
+import { createWdioConfig, E2E_MOCHA_OPTS } from '../createWdioConfig.ts';
 import {
   createExecutionContext,
   createTargetExecutionProfile,
@@ -83,7 +83,7 @@ export const config: WebdriverIO.Config = {
   // reported `it`. Native WebKit commands are slower than Chromium, so keep the
   // test-level ceiling above that matrix while individual harness waits retain
   // the shared 10s failure budget.
-  mochaOpts: { timeout: E2E_TEST_TIMEOUT_MS, retries: 0 },
+  mochaOpts: { ...E2E_MOCHA_OPTS, retries: 0 },
   services: [
     ...teamsBrowserServices(baseConfig.specs ?? []),
     [

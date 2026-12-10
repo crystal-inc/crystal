@@ -321,7 +321,7 @@ impl RenderState {
         }
         // No CPU wait. On desktop, publication of a later ready frame is ordered
         // after this write by the scene command queue. Skia samples on that same queue.
-        self.ctx.flush_and_submit_surface(&mut surface, None);
+        let _ = self.ctx.flush_and_submit_surface(&mut surface, None);
         self.zoom_overview_leases
             .0
             .push((Arc::downgrade(&metal), allocated));
@@ -573,6 +573,34 @@ mod tests {
             assert!(state.zoom_preview.tiles.is_empty());
             assert_eq!(state.textures.budget_bytes(), full);
         }
+    }
+
+    #[test]
+    fn an_image_resampled_after_a_zoom_keeps_the_preview_and_new_pixels_drop_it() {
+        use super::super::resource_needs::{invalidate_resource_users, ResourceChange};
+        let vp = Viewport {
+            surface_w: 32.,
+            surface_h: 32.,
+            ..Viewport::default()
+        };
+        let (ctx, screen) = crate::platform::metal::offscreen_pair(32, 32).unwrap();
+        let mut state = RenderState::new(ctx, screen, vp);
+        state.zoom_settled = true;
+        let area = single((0, 0));
+        install_tile(&mut state, (0, 0), 1., Some(Color::RED));
+        prepare(&mut state, true, area, area);
+        retire_tile(&mut state, (0, 0), 1.);
+        assert_eq!(state.zoom_preview.tiles.len(), 1);
+
+        invalidate_resource_users(&mut state, 7, ResourceChange::Resolution);
+        assert_eq!(
+            state.zoom_preview.tiles.len(),
+            1,
+            "the same picture at another resolution keeps the zoom-out backdrop"
+        );
+
+        invalidate_resource_users(&mut state, 7, ResourceChange::Content);
+        assert!(state.zoom_preview.tiles.is_empty());
     }
 
     #[test]

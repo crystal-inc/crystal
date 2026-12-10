@@ -51,22 +51,23 @@ describe('harfbuzzjs Font registry', () => {
   beforeEach(() => {
     vi.resetModules();
 
-    fontFaceCtor = vi.fn(
-      (
-        family: string,
-        source: ArrayBuffer,
-        descriptors?: {
-          weight?: string;
-          style?: string;
-          unicodeRange?: string;
-        },
-      ): FakeFontFace => ({
+    // A `function`, not an arrow: the registry calls it with `new`.
+    fontFaceCtor = vi.fn(function (
+      family: string,
+      source: ArrayBuffer,
+      descriptors?: {
+        weight?: string;
+        style?: string;
+        unicodeRange?: string;
+      },
+    ): FakeFontFace {
+      return {
         family,
         source,
         descriptors,
         load: vi.fn().mockResolvedValue({ family }),
-      }),
-    );
+      };
+    });
     documentFontsAdd = vi.fn();
     documentFontsDelete = vi.fn();
 
@@ -138,16 +139,19 @@ describe('harfbuzzjs Font registry', () => {
     const barrier = new Promise<void>((resolve) => {
       release = resolve;
     });
-    fontFaceCtor.mockImplementationOnce(
-      (name: string, source: ArrayBuffer) => ({
+    fontFaceCtor.mockImplementationOnce(function (
+      name: string,
+      source: ArrayBuffer,
+    ) {
+      return {
         family: name,
         source,
         load: async () => {
           entered();
           await barrier;
         },
-      }),
-    );
+      };
+    });
     const candidate = registerFont(family, other, {
       preserveLiveConsumers: true,
     });
@@ -187,16 +191,19 @@ describe('harfbuzzjs Font registry', () => {
     const barrier = new Promise<void>((resolve) => {
       release = resolve;
     });
-    fontFaceCtor.mockImplementationOnce(
-      (name: string, source: ArrayBuffer) => ({
+    fontFaceCtor.mockImplementationOnce(function (
+      name: string,
+      source: ArrayBuffer,
+    ) {
+      return {
         family: name,
         source,
         load: async () => {
           entered();
           await barrier;
         },
-      }),
-    );
+      };
+    });
     const candidate = registerFont(family, other, {
       preserveLiveConsumers: true,
     });
@@ -222,15 +229,18 @@ describe('harfbuzzjs Font registry', () => {
       const before = getRegistered(family)!;
       const other = loadInterBoldTtf();
       if (stage === 'load') {
-        fontFaceCtor.mockImplementationOnce(
-          (name: string, source: ArrayBuffer) => ({
+        fontFaceCtor.mockImplementationOnce(function (
+          name: string,
+          source: ArrayBuffer,
+        ) {
+          return {
             family: name,
             source,
             load: async () => {
               throw new Error('load failed');
             },
-          }),
-        );
+          };
+        });
       } else
         documentFontsAdd.mockImplementationOnce(() => {
           throw new Error('publish failed');
@@ -288,16 +298,19 @@ describe('harfbuzzjs Font registry', () => {
     const barrier = new Promise<void>((resolve) => {
       release = resolve;
     });
-    fontFaceCtor.mockImplementationOnce(
-      (name: string, source: ArrayBuffer) => ({
+    fontFaceCtor.mockImplementationOnce(function (
+      name: string,
+      source: ArrayBuffer,
+    ) {
+      return {
         family: name,
         source,
         load: async () => {
           entered();
           await barrier;
         },
-      }),
-    );
+      };
+    });
     const registered = vi.fn();
     const dispose = onFontRegistered(registered);
     const candidate = registerFont(family, other, {
@@ -416,16 +429,19 @@ describe('harfbuzzjs Font registry', () => {
     const barrier = new Promise<void>((resolve) => {
       release = resolve;
     });
-    fontFaceCtor.mockImplementationOnce(
-      (name: string, source: ArrayBuffer) => ({
+    fontFaceCtor.mockImplementationOnce(function (
+      name: string,
+      source: ArrayBuffer,
+    ) {
+      return {
         family: name,
         source,
         load: async () => {
           entered();
           await barrier;
         },
-      }),
-    );
+      };
+    });
     const first = registerFont(family, original);
     await started;
     await registerFont(family, other);
@@ -700,21 +716,19 @@ describe('harfbuzzjs Font registry', () => {
       finishOldLoad = resolve;
     });
     let oldFace: FakeFontFace | undefined;
-    fontFaceCtor.mockImplementationOnce(
-      (
-        family: string,
-        source: ArrayBuffer,
-        descriptors?: FakeFontFace['descriptors'],
-      ): FakeFontFace => {
-        oldFace = {
-          family,
-          source,
-          descriptors,
-          load: vi.fn(() => oldLoad),
-        };
-        return oldFace;
-      },
-    );
+    fontFaceCtor.mockImplementationOnce(function (
+      family: string,
+      source: ArrayBuffer,
+      descriptors?: FakeFontFace['descriptors'],
+    ): FakeFontFace {
+      oldFace = {
+        family,
+        source,
+        descriptors,
+        load: vi.fn(() => oldLoad),
+      };
+      return oldFace;
+    });
 
     const { registerFont, clearFontRegistry, getRegistered } =
       await importRegistry();

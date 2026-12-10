@@ -7,21 +7,23 @@ packages:
   - "packages/plugins/*"
   - "packages/tooling/*"
 
-# Strict mode — every dep declared in a catalog MUST be referenced via
-# `catalog:` (or `catalog:<name>`) from any workspace that depends on it.
-# Inline version literals for cataloged packages will fail install.
+# Strict mode — `pnpm add` of a cataloged dependency writes `catalog:`, and
+# fails for a version outside the catalog's range. Reference cataloged deps
+# via `catalog:` (or `catalog:<name>`); a literal of the same range still
+# installs (the private server package keeps its own literals).
 catalogMode: strict
 
 # Default catalog — shared deps that are NOT a strategic version island.
 # Bumping these doesn't ripple through the rest of the toolchain.
 catalog:
-  iconoir-react: ^7.12.1
-  axios: ^1.16.1
+  iconoir-react: ^7.12.2
+  axios: ^1.22.0
   nanoid: ^5.1.7
-  tsx: ^4.22.4
+  tsx: ^4.23.15
   zod: ^3.23.0
   yjs: ^13.6.30
   "@t3-oss/env-core": ^0.13.0
+  "@types/node": ^26.6.11
 
 # Named catalogs — strategic version islands. Each group bumps as a unit
 # (e.g. moving to React 20 = renaming `react-19` and updating every
@@ -29,57 +31,55 @@ catalog:
 catalogs:
   react-19:
     # React Email renders on the server: React and React DOM must match exactly.
-    react: 19.2.4
-    react-dom: 19.2.4
-    "@types/react": ^19.2.14
-    "@types/react-dom": ^19.2.3
+    react: 19.3.1
+    react-dom: 19.3.1
+    "@types/react": ^19.3.3
+    "@types/react-dom": ^19.3.0
     "babel-plugin-react-compiler": ^1.0.0
     # @tanstack/react-query peer-deps on React; lives in this catalog so a
     # future React-version bump moves the query client in lockstep with the
     # framework (avoids the "RQ vN works only with React vM" gotcha).
-    "@tanstack/react-query": ^5.100.14
-    "@tanstack/react-virtual": ^3.14.13
+    "@tanstack/react-query": ^5.108.4
+    "@tanstack/react-virtual": ^3.14.32
 
   landing-react-19:
-    react: 19.2.6
-    react-dom: 19.2.6
-    react-server-dom-webpack: 19.2.6
+    react: 19.3.1
+    react-dom: 19.3.1
+    react-server-dom-webpack: 19.3.1
 
   typescript-5:
     typescript: ^5.9.3
 
   eslint-9:
     eslint: ^9.39.4
-    "@eslint/js": ^9.39.4
-    "typescript-eslint": ^8.56.1
+    "@eslint/js": ^9.39.5
+    "typescript-eslint": ^8.74.0
     "eslint-plugin-react": ^7.37.5
     "eslint-plugin-react-hooks": ^7.1.1
-    "eslint-plugin-react-refresh": ^0.5.2
-
-  vite-7:
-    vite: ^7.2.6
-    "@vitejs/plugin-react": ^5.1.1
+    "eslint-plugin-react-refresh": ^0.5.8
 
   vite-8:
-    vite: ^8.0.0
-    "@vitejs/plugin-react": ^6.0.0
+    vite: ^8.4.1
+    "@vitejs/plugin-react": ^6.3.1
 
   testing:
-    vitest: ^3.2.1
+    vitest: 5.1.2
     jsdom: ^29.0.1
     "@types/jsdom": ^30.0.0
-    fast-check: ^4.7.0
-    "@fast-check/vitest": ^0.3.0
-    "@testing-library/react": ^16.1.0
-    "@testing-library/dom": ^10.4.0
-    "@testing-library/user-event": ^14.6.1
-    "@vitest/coverage-v8": 3.2.4
+    fast-check: ^4.11.0
+    "@fast-check/vitest": ^0.6.1
+    "@testing-library/react": ^16.3.3
+    "@testing-library/dom": ^10.4.2
+    "@testing-library/user-event": ^14.6.14
+    # vitest, its coverage and its browser provider are pinned to one exact version.
+    "@vitest/coverage-v8": 5.1.2
+    "@vitest/browser-playwright": 5.1.2
     "@stryker-mutator/core": ^10.1.1
     "@stryker-mutator/vitest-runner": ^10.1.1
 
   tailwind-4:
     tailwindcss: ^4.2.1
-    "@tailwindcss/vite": ^4.2.1
+    "@tailwindcss/vite": ^4.3.5
 
   prosemirror:
     prosemirror-model: ^1.25.13
@@ -94,12 +94,12 @@ catalogs:
   # oRPC — server contract/runtime + (Plan 2) the web's typed client. Version island:
   # all @orpc/* bump together so contract, server, openapi, zod-converter, and client stay in sync.
   orpc:
-    "@orpc/contract": ^1.14.4
-    "@orpc/server": ^1.14.4
-    "@orpc/openapi": ^1.14.4
-    "@orpc/zod": ^1.14.4
-    "@orpc/client": ^1.14.4
-    "@orpc/tanstack-query": ^1.14.4
+    "@orpc/contract": ^1.17.3
+    "@orpc/server": ^1.17.3
+    "@orpc/openapi": ^1.17.3
+    "@orpc/zod": ^1.17.3
+    "@orpc/client": ^1.17.3
+    "@orpc/tanstack-query": ^1.17.3
 
 # Install settings. pnpm reads them only from this file (not package.json or .npmrc).
 
@@ -131,41 +131,6 @@ overrides:
   "@types/react-dom": "catalog:react-19"
   "@wdio/tauri-service>@wdio/native-utils": "2.5.0"
   "esbuild": "0.27.4"
-  "streamdown@2.7.1>clsx": "npm:cn@0.5.0"
-  "streamdown@2.7.1>tailwind-merge": "npm:cn@0.5.0"
-  "@embedpdf/core@2.15.0>preact": "-"
-  "@embedpdf/core@2.15.0>svelte": "-"
-  "@embedpdf/core@2.15.0>vue": "-"
-  "@embedpdf/engines@2.15.0>preact": "-"
-  "@embedpdf/engines@2.15.0>svelte": "-"
-  "@embedpdf/engines@2.15.0>vue": "-"
-  "@embedpdf/plugin-document-manager@2.15.0>preact": "-"
-  "@embedpdf/plugin-document-manager@2.15.0>svelte": "-"
-  "@embedpdf/plugin-document-manager@2.15.0>vue": "-"
-  "@embedpdf/plugin-interaction-manager@2.15.0>preact": "-"
-  "@embedpdf/plugin-interaction-manager@2.15.0>svelte": "-"
-  "@embedpdf/plugin-interaction-manager@2.15.0>vue": "-"
-  "@embedpdf/plugin-render@2.15.0>preact": "-"
-  "@embedpdf/plugin-render@2.15.0>svelte": "-"
-  "@embedpdf/plugin-render@2.15.0>vue": "-"
-  "@embedpdf/plugin-scroll@2.15.0>preact": "-"
-  "@embedpdf/plugin-scroll@2.15.0>svelte": "-"
-  "@embedpdf/plugin-scroll@2.15.0>vue": "-"
-  "@embedpdf/plugin-selection@2.15.0>preact": "-"
-  "@embedpdf/plugin-selection@2.15.0>svelte": "-"
-  "@embedpdf/plugin-selection@2.15.0>vue": "-"
-  "@embedpdf/plugin-tiling@2.15.0>preact": "-"
-  "@embedpdf/plugin-tiling@2.15.0>svelte": "-"
-  "@embedpdf/plugin-tiling@2.15.0>vue": "-"
-  "@embedpdf/plugin-viewport@2.15.0>preact": "-"
-  "@embedpdf/plugin-viewport@2.15.0>svelte": "-"
-  "@embedpdf/plugin-viewport@2.15.0>vue": "-"
-  "@embedpdf/plugin-zoom@2.15.0>preact": "-"
-  "@embedpdf/plugin-zoom@2.15.0>svelte": "-"
-  "@embedpdf/plugin-zoom@2.15.0>vue": "-"
-  "@embedpdf/utils@2.15.0>preact": "-"
-  "@embedpdf/utils@2.15.0>svelte": "-"
-  "@embedpdf/utils@2.15.0>vue": "-"
 
 patchedDependencies:
   "yjs@13.6.30": "patches/yjs@13.6.30.patch"

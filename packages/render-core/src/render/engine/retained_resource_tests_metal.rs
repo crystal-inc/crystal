@@ -71,7 +71,7 @@ fn paint(state: &mut RenderState) -> Vec<u8> {
         // Image preparation runs off the render thread; let the next frame find it.
         crate::testing::await_image_preparation(state);
     }
-    state.ctx.flush_submit_and_sync_cpu();
+    state.ctx.flush_submit_and_sync_cpu().expect("Skia flush");
     assert!(
         state
             .direct_paint_plan
@@ -107,7 +107,7 @@ fn oracle(state: &mut RenderState) -> Vec<u8> {
         &plan,
         None,
     );
-    state.ctx.flush_submit_and_sync_cpu();
+    state.ctx.flush_submit_and_sync_cpu().expect("Skia flush");
     let info = skia_safe::ImageInfo::new(
         (192, 192),
         skia_safe::ColorType::RGBA8888,

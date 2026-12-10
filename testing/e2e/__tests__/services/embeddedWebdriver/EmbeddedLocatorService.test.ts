@@ -28,7 +28,7 @@ function createDriver() {
   );
   const wrapped: string[] = [];
   const browser: Pick<WebdriverIO.Browser, 'overwriteCommand'> = {
-    overwriteCommand(name, replacement) {
+    overwriteCommand(name: string, replacement: (...args: never[]) => unknown) {
       wrapped.push(name);
       commands.set(
         name,

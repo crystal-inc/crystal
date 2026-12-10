@@ -150,6 +150,14 @@ function planSuitesForProfile(
  */
 export const E2E_TEST_TIMEOUT_MS = 240_000;
 
+/** Mocha options every target runs with. */
+export const E2E_MOCHA_OPTS = {
+  timeout: E2E_TEST_TIMEOUT_MS,
+  // Report tests a failing `before`/`beforeEach` hook skipped as skipped, as
+  // before WebdriverIO 10; the hook failure itself still fails the run.
+  failHookAffectedTests: false,
+} as const;
+
 export function createWdioConfig(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
@@ -261,7 +269,10 @@ export function createWdioConfig(
     // launching a profile instead of widening the run back to a broad glob.
     suites: targetSuites,
     waitforTimeout: 10_000,
-    mochaOpts: { timeout: E2E_TEST_TIMEOUT_MS },
+    // WebdriverIO 10 throws when `$` matches more than one element; the harness
+    // keeps the first-match lookup it was written against.
+    strictSelectors: false,
+    mochaOpts: E2E_MOCHA_OPTS,
     reporters: [['spec', { realtimeReporting: true }]],
     outputDir: executionArtifactRoot(e2eRoot, execution),
     services: [

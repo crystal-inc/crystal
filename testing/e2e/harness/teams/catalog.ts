@@ -12,7 +12,11 @@ import { createHarness } from '../index.ts';
 import { clearFocusedField } from '../core/input/clearFocusedField.ts';
 import { inputAdapterKey } from '../core/runtime/adapters.ts';
 import { observedValue, retryableObservation } from '../core/wait.ts';
-import { createFileTransport, inputDocumentPath } from '../core/files.ts';
+import {
+  createFileTransport,
+  inputDocumentPath,
+  uploadFileToBrowser,
+} from '../core/files.ts';
 import {
   domElementBounds,
   isRetryableElementLookupError,
@@ -272,7 +276,8 @@ export function teamsUi(driver: TeamsBrowser = browser) {
             harness.automationProfile,
           ).importDocument('round-trip.crystal');
         } else {
-          const uploaded = await driver.uploadFile(
+          const uploaded = await uploadFileToBrowser(
+            driver,
             inputDocumentPath('round-trip.crystal'),
           );
           await driver.$('input[type="file"]').addValue(uploaded);
@@ -350,6 +355,8 @@ export async function openTeamsBrowser(): Promise<TeamsBrowser> {
       return request;
     },
     logLevel: 'error',
+    // Matches the runner config: `$` answers the first match.
+    strictSelectors: false,
     baseUrl: resolveWebE2EServer().baseUrl,
     capabilities: {
       browserName: 'chrome',
@@ -1028,7 +1035,7 @@ export async function installTeamsAuthorityPlugin(): Promise<void> {
     .waitForDisplayed({ timeout: TEAMS_TIMEOUT });
   const pick = async () => {
     if (h.automationProfile.id === 'web-chromium') {
-      const uploaded = await ui.driver.uploadFile(path);
+      const uploaded = await uploadFileToBrowser(ui.driver, path);
       await ui.driver.$('input[type="file"]').addValue(uploaded);
     } else if (h.automationProfile.id === 'macos-mac2')
       await createMacOsShell(
@@ -1119,7 +1126,7 @@ export async function freezeTeamsDocumentTransport(
   if (teamsTransportOwners.has(driver))
     throw new Error('A document fault already owns this actor');
   // HttpOnly credentials are read by the existing browser automation transport, never page code or logs.
-  const cookies = await driver.getCookies(['crystal_access_token']);
+  const cookies = await driver.getCookies({ name: 'crystal_access_token' });
   if (cookies.length !== 1)
     throw new Error(
       'Document fault requires exactly one actual cookie credential',

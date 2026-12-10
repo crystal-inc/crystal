@@ -86,8 +86,16 @@ impl super::RenderState {
 
     /// Retained command owners must release stale resources together.
     pub(super) fn invalidate_paint_commands(&mut self) {
+        self.invalidate_zoom_preview();
+        self.release_paint_commands();
+    }
+
+    /// Recorded paint holds the textures it drew. A texture replaced by the
+    /// same picture at another resolution keeps the zoom preview: its pixels
+    /// are its own and still show that picture.
+    pub(super) fn release_paint_commands(&mut self) {
         self.discard_direct_paint();
-        self.invalidate_recorded_scene();
+        self.invalidate_scene_recording();
     }
 
     pub(super) fn invalidate_recorded_scene(&mut self) {

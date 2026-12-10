@@ -181,12 +181,10 @@ describe('FontLoader', () => {
       touchFont: touchFontMock,
     }));
 
-    fontFaceCtor = vi.fn(
-      (family: string): FakeFontFace => ({
-        family,
-        load: vi.fn().mockResolvedValue({ family }),
-      }),
-    );
+    // A `function`, not an arrow: the loader calls it with `new`.
+    fontFaceCtor = vi.fn(function (family: string): FakeFontFace {
+      return { family, load: vi.fn().mockResolvedValue({ family }) };
+    });
     documentFontsAdd = vi.fn();
     documentFontsDelete = vi.fn();
 

@@ -25,10 +25,11 @@
   "devDependencies": {
     "@fast-check/vitest": "catalog:testing",
     "@repo/eslint-config": "workspace:*",
-    "@repo/vitest-config": "workspace:*",
-    "eslint": "catalog:eslint-9",
     "@repo/typescript-config": "workspace:*",
-    "fake-indexeddb": "^6.0.0",
+    "@repo/vitest-config": "workspace:*",
+    "@types/node": "catalog:",
+    "eslint": "catalog:eslint-9",
+    "fake-indexeddb": "^6.2.8",
     "fast-check": "catalog:testing",
     "typescript": "catalog:typescript-5",
     "vitest": "catalog:testing"

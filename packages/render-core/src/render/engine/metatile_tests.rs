@@ -814,7 +814,7 @@ fn encode_chunked_metatile(
             u32::MAX,
             start == 0,
         );
-        ctx.flush_and_submit();
+        ctx.flush_and_submit().expect("Skia flush");
         timer.close_frame(queue);
         gpu_chunks.push(await_gpu_sample(timer));
     }
@@ -831,7 +831,7 @@ fn encode_chunked_metatile(
             copy_bleed_cell(&image, src, &mut outputs[(row * GROUP_W + col) as usize]);
         }
     }
-    ctx.flush_and_submit();
+    ctx.flush_and_submit().expect("Skia flush");
     force_completion(outputs.last_mut().expect("tile output"));
     gpu_chunks
 }
@@ -849,7 +849,7 @@ fn paint_baseline(
     reset_frame_metrics();
     let start = Instant::now();
     encode_baseline(scratch, outputs, pool, relevant, viewport, modifiers);
-    ctx.flush_and_submit();
+    ctx.flush_and_submit().expect("Skia flush");
     force_completion(outputs.last_mut().expect("tile output"));
     Sample {
         elapsed: start.elapsed(),
@@ -870,7 +870,7 @@ fn paint_metatile(
     reset_frame_metrics();
     let start = Instant::now();
     encode_metatile(scratch, outputs, pool, relevant, viewport, modifiers);
-    ctx.flush_and_submit();
+    ctx.flush_and_submit().expect("Skia flush");
     force_completion(outputs.last_mut().expect("tile output"));
     Sample {
         elapsed: start.elapsed(),
@@ -930,7 +930,7 @@ fn gpu_baseline_sample(
 ) -> Duration {
     timer.open_frame(queue);
     encode_baseline(scratch, outputs, pool, relevant, viewport, modifiers);
-    ctx.flush_and_submit();
+    ctx.flush_and_submit().expect("Skia flush");
     timer.close_frame(queue);
     await_gpu_sample(timer)
 }
@@ -949,7 +949,7 @@ fn gpu_metatile_sample(
 ) -> Duration {
     timer.open_frame(queue);
     encode_metatile(scratch, outputs, pool, relevant, viewport, modifiers);
-    ctx.flush_and_submit();
+    ctx.flush_and_submit().expect("Skia flush");
     timer.close_frame(queue);
     await_gpu_sample(timer)
 }
@@ -972,7 +972,7 @@ fn effect_cost_sample(
     encode_effect_cost_mode(mode, scratch, outputs, pool, relevant, viewport, modifiers);
     let encode = encode_start.elapsed();
     let flush_start = Instant::now();
-    ctx.flush_and_submit();
+    ctx.flush_and_submit().expect("Skia flush");
     let flush = flush_start.elapsed();
     timer.close_frame(queue);
     EffectCostSample {
@@ -1469,7 +1469,7 @@ fn reports_chunked_gpu_time_for_dense_effect_roots() {
         &viewport,
         &modifiers,
     );
-    ctx.flush_and_submit();
+    ctx.flush_and_submit().expect("Skia flush");
     force_completion(monolithic_outputs.last_mut().expect("tile output"));
     let monolithic_pixels: Vec<_> = monolithic_outputs.iter_mut().map(read_tile).collect();
 
@@ -1634,7 +1634,7 @@ fn assert_passthrough_frame_slices_match_recursive_paint(filled: bool) {
             );
         },
     );
-    ctx.flush_and_submit();
+    ctx.flush_and_submit().expect("Skia flush");
     force_completion(baseline_outputs.last_mut().expect("baseline tile"));
 
     let mut chunked_scratch = make_surface(&mut ctx, side, side);
@@ -1685,7 +1685,7 @@ fn assert_passthrough_frame_slices_match_recursive_paint(filled: bool) {
             );
             assert!(consumed > next);
             next = consumed;
-            ctx.flush_and_submit();
+            ctx.flush_and_submit().expect("Skia flush");
         }
         copy_region_with_bleed(
             &mut chunked_scratch,
@@ -2358,7 +2358,7 @@ fn geometric_leaf_blur_keeps_its_authored_radius_across_zoom_and_dpr() {
                         None,
                     );
                 });
-                ctx.flush_and_submit();
+                ctx.flush_and_submit().expect("Skia flush");
                 let max_error = read_tile(&mut tiled)
                     .into_iter()
                     .zip(read_tile(&mut reference))
@@ -2454,7 +2454,7 @@ fn large_solid_leaf_blur_keeps_center_coverage_across_zoom() {
                     false,
                     None,
                 );
-                ctx.flush_and_submit();
+                ctx.flush_and_submit().expect("Skia flush");
                 let pixels = read_tile(&mut tile);
                 coverages.push(pixels[(256 * 512 + 256) * 4 + 3]);
             }
@@ -2520,7 +2520,7 @@ fn large_solid_leaf_blur_has_no_tile_seam() {
             false,
             None,
         );
-        ctx.flush_and_submit();
+        ctx.flush_and_submit().expect("Skia flush");
         let pixels = read_tile(&mut tile);
         let x = if col == 0 { 511 } else { 0 };
         edges.push(pixels[(256 * 512 + x) * 4 + 3]);
@@ -2542,7 +2542,7 @@ fn large_solid_leaf_blur_has_no_tile_seam() {
         scale,
     )
     .unwrap();
-    ctx.flush_and_submit();
+    ctx.flush_and_submit().expect("Skia flush");
     let mut expected = vec![0; 1024 * 512 * 4];
     let info = ImageInfo::new((1024, 512), ColorType::RGBA8888, AlphaType::Premul, None);
     assert!(reference.read_pixels(&info, &mut expected, 1024 * 4, (0, 0)));
@@ -2650,7 +2650,7 @@ fn background_blur_tile_matches_uncapped_export_across_zoom() {
                     None,
                 );
             });
-            ctx.flush_and_submit();
+            ctx.flush_and_submit().expect("Skia flush");
             let a = read_tile(&mut tiled);
             let mut b = vec![0; 512 * 512 * 4];
             let info = ImageInfo::new((512, 512), ColorType::RGBA8888, AlphaType::Premul, None);
@@ -2780,7 +2780,7 @@ fn nested_background_blur_tile_matches_ordered_export() {
             None,
         );
     });
-    ctx.flush_and_submit();
+    ctx.flush_and_submit().expect("Skia flush");
     let actual = read_tile(&mut tiled);
     let info = ImageInfo::new((512, 512), ColorType::RGBA8888, AlphaType::Premul, None);
     let mut expected = vec![0; 512 * 512 * 4];
@@ -2869,7 +2869,7 @@ fn stacked_layer_blurs_match_uncapped_export_across_zoom() {
                 None,
             );
         });
-        ctx.flush_and_submit();
+        ctx.flush_and_submit().expect("Skia flush");
         let mut reference_pixels = vec![0; 512 * 512 * 4];
         let info = ImageInfo::new((512, 512), ColorType::RGBA8888, AlphaType::Premul, None);
         assert!(reference.read_pixels(&info, &mut reference_pixels, 512 * 4, (512, 512)));
@@ -3038,7 +3038,7 @@ fn reports_geometric_blur_scratch_removal_cost() {
                         Some(&relevant),
                     );
                 }
-                ctx.flush_and_submit();
+                ctx.flush_and_submit().expect("Skia flush");
                 force_completion(if variant == 0 { &mut old } else { &mut direct });
                 if round >= 3 {
                     samples[variant].push(start.elapsed());
@@ -3131,7 +3131,7 @@ fn writes_geometric_blur_zoom_comparison() {
                 false,
                 None,
             );
-            ctx.flush_and_submit();
+            ctx.flush_and_submit().expect("Skia flush");
             let png = target
                 .image_snapshot()
                 .encode(Some(&mut ctx), skia_safe::EncodedImageFormat::PNG, None)

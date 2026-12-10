@@ -1,4 +1,5 @@
 use super::raster::{ensure_asset_uploaded, UploadOutcome};
+use super::resource_needs::ResourceChange;
 use super::resources::pinned_assets::AssetRegistration;
 use super::{image_upload_fits, RenderState};
 use crate::render::images::{fit_device_footprint, AssetFootprint};
@@ -341,7 +342,7 @@ pub(super) fn decode_referenced_assets(
     // Every actual upload changes the representation sampled by cached users,
     // including a resident texture replaced at a new size or mip mode. Invalidate
     // through the shared resource-user owner before this frame takes dirty tiles.
-    let mut newly_uploaded: Vec<u32> = Vec::new();
+    let mut newly_uploaded: Vec<(u32, ResourceChange)> = Vec::new();
     // LEVER 3 budget: how many (re)uploads this pre-paint pass may still do. The
     // post-paint upgrade shares the SAME frame budget (read live via the metric),
     // so a frame with N first-decodes + M re-uploads never exceeds the cap total.
@@ -421,6 +422,7 @@ pub(super) fn decode_referenced_assets(
                     upload_started.set(Some(now));
                     upload_allowance(now, admission, bytes)
                 };
+                let change = upload_change(entry);
                 match ensure_asset_uploaded(entry, ctx, raster_prep, asset_id, footprint, budget) {
                     UploadOutcome::Uploaded => {
                         if let Some(start) = upload_started.get() {
@@ -428,7 +430,7 @@ pub(super) fn decode_referenced_assets(
                                 .upload
                                 .observe(clock.now_ms() - start, uploaded_bytes(entry));
                         }
-                        newly_uploaded.push(asset_id)
+                        newly_uploaded.push((asset_id, change))
                     }
                     // A resident old texture supplies coverage, but its required
                     // replacement must still keep the render loop awake.
@@ -453,6 +455,7 @@ pub(super) fn decode_referenced_assets(
                     upload_started.set(Some(now));
                     upload_allowance(now, admission, bytes)
                 };
+                let change = upload_change(entry);
                 match ensure_asset_uploaded(entry, ctx, raster_prep, asset_id, footprint, budget) {
                     UploadOutcome::Uploaded => {
                         if let Some(start) = upload_started.get() {
@@ -460,7 +463,7 @@ pub(super) fn decode_referenced_assets(
                                 .upload
                                 .observe(clock.now_ms() - start, uploaded_bytes(entry));
                         }
-                        newly_uploaded.push(asset_id);
+                        newly_uploaded.push((asset_id, change));
                         continue;
                     }
                     UploadOutcome::Skipped => continue,
@@ -480,10 +483,21 @@ pub(super) fn decode_referenced_assets(
         }
     }
 
-    for asset_id in newly_uploaded {
-        super::resource_needs::invalidate_resource_users(state, asset_id);
+    for (asset_id, change) in newly_uploaded {
+        super::resource_needs::invalidate_resource_users(state, asset_id, change);
     }
     deferred
+}
+
+/// What an upload into `entry` changes for its users: a resident texture is
+/// replaced by the same picture at another size, anything else replaces the
+/// placeholder.
+fn upload_change(entry: &AssetEntry) -> ResourceChange {
+    if entry.gpu_texture.is_some() {
+        ResourceChange::Resolution
+    } else {
+        ResourceChange::Content
+    }
 }
 
 /// What the resident texture of `entry` copied to the GPU.
@@ -577,6 +591,7 @@ pub(super) fn upgrade_deferred_assets(
         // exhausted, the upload is deferred (placeholder persists, retried next
         // frame), spreading a big first-paint batch across frames.
         let remaining = |bytes| u32::from(image_upload_fits(bytes));
+        let change = upload_change(entry);
         match ensure_asset_uploaded(
             entry,
             &mut state.ctx,
@@ -586,7 +601,7 @@ pub(super) fn upgrade_deferred_assets(
             remaining,
         ) {
             UploadOutcome::Uploaded => {
-                super::resource_needs::invalidate_resource_users(state, d.asset_id);
+                super::resource_needs::invalidate_resource_users(state, d.asset_id, change);
                 if d.animation_only {
                     state.resource_needs.animation_uploads_pending = true;
                 } else {
@@ -650,7 +665,11 @@ impl RenderState {
     /// decoded `cpu_source` is RETAINED so the re-upload skips the decode.
     pub fn register_asset(&mut self, id: u32, bytes: Vec<u8>) {
         let registration = Arc::new(AssetRegistration::encoded(bytes));
-        super::resource_needs::invalidate_resource_users(self, id);
+        super::resource_needs::invalidate_resource_users(
+            self,
+            id,
+            super::resource_needs::ResourceChange::Content,
+        );
         self.raster_prep.forget(id);
         self.assets.register(id, registration, None);
     }
@@ -671,7 +690,11 @@ impl RenderState {
     pub fn register_asset_rgba(&mut self, id: u32, rgba: Vec<u8>, w: u32, h: u32) {
         let cpu_source = raster_from_rgba(&rgba, w, h);
         let registration = Arc::new(AssetRegistration::rgba(rgba, w, h));
-        super::resource_needs::invalidate_resource_users(self, id);
+        super::resource_needs::invalidate_resource_users(
+            self,
+            id,
+            super::resource_needs::ResourceChange::Content,
+        );
         self.raster_prep.forget(id);
         self.assets.register(id, registration, cpu_source);
     }
@@ -685,7 +708,11 @@ impl RenderState {
     /// node still referencing the id paints the gray placeholder on the next frame.
     /// No-op for an unknown id.
     pub fn unregister_asset(&mut self, id: u32) {
-        super::resource_needs::invalidate_resource_users(self, id);
+        super::resource_needs::invalidate_resource_users(
+            self,
+            id,
+            super::resource_needs::ResourceChange::Content,
+        );
         self.raster_prep.forget(id);
         self.assets.remove(id);
     }

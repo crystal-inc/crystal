@@ -4,6 +4,7 @@ import {
   documentPreviewPrebundle,
 } from './scripts/document-preview-assets.ts';
 import { defineConfig } from 'vitest/config';
+import { playwright } from '@vitest/browser-playwright';
 import { excludeVendor, testTimeouts } from '@repo/vitest-config';
 import { resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
@@ -14,27 +15,31 @@ const include = ['__tests__/**/*.test.{ts,tsx}'];
 const typesInclude = ['__tests__/**/*.types.test.ts'];
 const includeProfilerBenchmarks =
   typeof (globalThis as { gc?: unknown }).gc === 'function';
-const aliasResolve = {
-  dedupe: ['react', 'react-dom'],
-  alias: {
-    '@': resolve(__dirname, 'src'),
-    '@test': resolve(__dirname, '__tests__'),
-    '@engine-test': resolve(__dirname, '../../engine/__tests__'),
-  },
-};
 
+// Every project below inherits this root config: the aliases, the React
+// plugin and the timeouts. A project's own arrays (plugins, setupFiles,
+// exclude) are appended to the inherited ones, so it lists only its additions.
 export default defineConfig({
-  resolve: aliasResolve,
+  resolve: {
+    dedupe: ['react', 'react-dom'],
+    alias: {
+      '@': resolve(__dirname, 'src'),
+      '@test': resolve(__dirname, '__tests__'),
+      '@engine-test': resolve(__dirname, '../../engine/__tests__'),
+    },
+  },
   plugins: [react()],
   test: {
+    // The same budget for every project. DOM tests render React and drive
+    // user-event, so they are the slower ones, and a busy machine running the
+    // whole package at once can cross vitest's 5s default without anything
+    // actually being wrong.
+    ...testTimeouts,
     projects: [
       {
-        resolve: aliasResolve,
-        plugins: [react()],
         test: {
           name: 'unit',
           environment: 'node',
-          ...testTimeouts,
           include,
           exclude: [
             ...excludeVendor,
@@ -57,12 +62,9 @@ export default defineConfig({
       ...(includeProfilerBenchmarks
         ? [
             {
-              resolve: aliasResolve,
-              plugins: [react()],
               test: {
                 name: 'profiler-bench',
                 environment: 'node',
-                ...testTimeouts,
                 include: ['__tests__/**/*.bench.test.ts'],
                 exclude: excludeVendor,
               },
@@ -70,17 +72,9 @@ export default defineConfig({
           ]
         : []),
       {
-        resolve: aliasResolve,
-        plugins: [react()],
         test: {
           name: 'dom',
           environment: 'jsdom',
-          // The same budget the unit project takes. These render React and
-          // drive user-event, so they are the slower of the two, yet they were
-          // the only ones left on vitest's 5s default — which a busy machine
-          // running the whole project at once can cross without anything
-          // actually being wrong.
-          ...testTimeouts,
           // `.tsx` for component tests, `.ts` for a test that needs browser
           // globals without rendering anything — the suffix says which
           // ENVIRONMENT a file needs, and the extension says whether it has JSX.
@@ -104,17 +98,15 @@ export default defineConfig({
         },
       },
       {
-        resolve: aliasResolve,
-        plugins: [react(), documentPreviewAssets()],
+        plugins: [documentPreviewAssets()],
         worker: { format: 'es' },
         test: {
           name: 'accessibility-browser',
-          ...testTimeouts,
           include: ['__tests__/**/*.browser.test.ts'],
           exclude: excludeVendor,
           browser: {
             enabled: true,
-            provider: 'playwright',
+            provider: playwright(),
             commands: { ...previewNetworkCommands, ...chatSelectionCommands },
             headless: true,
             instances: [{ browser: 'chromium' }],

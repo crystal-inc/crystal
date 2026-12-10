@@ -17,7 +17,7 @@ path = "src/main.rs"
 [dependencies]
 # A document's raster images are PNG, JPEG, GIF or WebP (`webp`); `svg` comes
 # with every published WebP-enabled prebuilt. Only the browser draws through GL.
-skia-safe = { version = "0.97", features = ["textlayout", "svg", "webp"] }
+skia-safe = { version = "0.158", features = ["textlayout", "svg", "webp"] }
 # krilla PDF emitter (Task 5.3 — src/export/pdf). Pure-Rust (tiny-skia-path /
 # subsetter / skrifa — NO Skia/C conflict). Pinned; default-features off so we
 # drop `simple-text` (rustybuzz) and keep only raster-images (the emitter draws
@@ -32,11 +32,13 @@ imagesize = "0.15.0"
 # Skia's GPU backend per target: the browser draws through GL; macOS through
 # Metal, also for a build without this crate's `metal` feature (`cargo check`,
 # `clippy`), since the published Skia binaries with WebP carry no GL there.
+# Both draw through Skia's Ganesh backend (`gpu::DirectContext`): `gl` implies
+# it, `metal` does not since skia-safe 0.153 (Ganesh and Graphite split).
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-skia-safe = { version = "0.97", features = ["gl"] }
+skia-safe = { version = "0.158", features = ["gl"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-skia-safe = { version = "0.97", features = ["metal"] }
+skia-safe = { version = "0.158", features = ["ganesh", "metal"] }
 
 [patch.crates-io]
 krilla = { path = "vendor/krilla" }
@@ -52,12 +54,11 @@ test-seams = []
 input-presentation-probe = []
 # Compiler-only verification: published rust-skia guard prevents source-build fallback.
 compile-only = ["skia-safe/no-compile"]
-# The published rust-skia prebuilt binaries for aarch64-apple-darwin always
-# bundle `textlayout` alongside `metal` (the `…-metal-pdf` set without textlayout
-# is NOT published, so requesting metal alone 404s and falls back to a from-source
-# build needing ninja/gn). Pulling in textlayout makes the build script request a
-# published artifact (`…-gl-…-metal-pdf-textlayout`) → clean prebuilt download.
-metal = ["skia-safe/metal", "skia-safe/textlayout", "dep:objc2", "dep:objc2-foundation", "dep:objc2-core-foundation", "dep:objc2-metal", "dep:objc2-quartz-core", "dep:block2"]
+# The build script downloads the prebuilt Skia binary named by the enabled
+# feature set (e.g. `aarch64-apple-darwin-ganesh-…-metal-…-textlayout-…`); one
+# that is not published falls back to a from-source build needing ninja/gn.
+# `ganesh` is the Skia backend the renderer draws through.
+metal = ["skia-safe/ganesh", "skia-safe/metal", "dep:objc2", "dep:objc2-foundation", "dep:objc2-core-foundation", "dep:objc2-metal", "dep:objc2-quartz-core", "dep:block2"]
 
 [[example]]
 name = "metal_window"
@@ -107,7 +108,7 @@ objc2-quartz-core = { version = "0.3.2", default-features = false, optional = tr
 # creation moved to src/platform/metal.rs (real deps above); these stay
 # example-local dev-dependencies.
 # Versions/features mirror the upstream skia-safe metal-window example's
-# dev-dependencies (skia-safe-0.97.2/Cargo.toml).
+# dev-dependencies (skia-safe-0.158.0/Cargo.toml).
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 winit = "0.30.2"
 raw-window-handle = "0.6.0"
@@ -139,4 +140,4 @@ serde_json = "1"
 # shipping wasm/native `render-core` binary (dev-deps compile only for tests/benches/
 # examples), so the emscripten build is unaffected — verified with
 # `cargo check --release --target wasm32-unknown-emscripten`.
-hayro = "=0.7.1"
+hayro = "=0.10.0"

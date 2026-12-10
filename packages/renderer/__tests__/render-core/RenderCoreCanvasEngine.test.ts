@@ -353,6 +353,9 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  // Restore every spy, even after a failure: a spy left on a prototype such as
+  // `DirtyTracker` would be reused, history and all, by the next test's spy.
+  vi.restoreAllMocks();
 });
 
 function seedGraph(): SceneGraph {

@@ -39,14 +39,13 @@ if ! command -v emcc >/dev/null 2>&1; then
   exit 1
 fi
 # Requires an active emsdk (source emsdk_env.sh) — see docs/renderer-v2-toolchain.md.
-# ERROR_ON_UNDEFINED_SYMBOLS=0 — required rust-skia workaround (their README + CI); without it the link fails.
 # GL in EXPORTED_RUNTIME_METHODS — the WebGL context is created and registered by JS (GL.registerContext), not Rust.
 # HEAPU8 + _malloc/_free — used for delta-buffer passing.
 # Deliberately WITHOUT -sUSE_WEBGL2 (deprecated alias of MAX_WEBGL_VERSION) and WITHOUT -sOFFSCREEN_FRAMEBUFFER.
 #
 # EXCEPTION-HANDLING MODE. Skia's image codec (`Image::from_encoded` → libpng)
-# uses C++ exceptions plus C setjmp/longjmp. The skia-safe 0.97.2 PREBUILT
-# emscripten binaries are compiled with EMSCRIPTEN-STYLE
+# uses C++ exceptions plus C setjmp/longjmp. The skia-safe PREBUILT emscripten
+# binaries are compiled with EMSCRIPTEN-STYLE
 # EH/longjmp (they emit `invoke_` thunks), while rustc 1.96 compiles the `wasm32-unknown-emscripten`
 # target's prebuilt `libstd` with NATIVE wasm-EH (`-fwasm-exceptions`). Linking code that uses BOTH (the
 # codec's EH AND Rust std's `__cpp_exception`) is impossible while the two halves are in different EH
@@ -58,7 +57,7 @@ fi
 # needs the `rust-src` rustup component (`rustup component add rust-src`) and uses `RUSTC_BOOTSTRAP=1`
 # to unlock the `-Z` flags on the stable toolchain. (Alternatives — building Skia from source with
 # wasm-EH, or waiting for a wasm-EH skia-safe prebuilt — are heavier; this keeps the pinned prebuilt.)
-export EMCC_CFLAGS="-sERROR_ON_UNDEFINED_SYMBOLS=0 -sDISABLE_EXCEPTION_CATCHING=0 -sSUPPORT_LONGJMP=emscripten \
+export EMCC_CFLAGS="-sDISABLE_EXCEPTION_CATCHING=0 -sSUPPORT_LONGJMP=emscripten \
  -sMODULARIZE=1 -sEXPORT_ES6=1 -sENVIRONMENT=web -sALLOW_MEMORY_GROWTH=1 \
  -sMAX_WEBGL_VERSION=2 -sMIN_WEBGL_VERSION=2 \
  -sEXPORTED_FUNCTIONS=_main,_renderer_build_id,_renderer_build_id_len,_init_gl,_reinit_gl,_apply_deltas,_set_viewport,_resize_surface,_claim_resource_budget,_read_resource_budget,_set_resource_budget,_discard_derived_resources,_set_fast_mode,_clear_fast_mode,_set_debug_tiles,_set_programs_paused,_set_phantom_check,_render,_needs_animation_frame,_set_modifier,_set_modifier_group,_update_modifier_group,_set_modifier_box,_set_modifier_corner,_clean_modifiers,_set_program_pointer,_program_pointer_maybe_live,_saved_layer_count,_read_frame_metrics,_register_animation_clip,_supports_animation_instance_transitions,_supports_frame_growth,_supports_animation_follow,_register_asset,_register_program,_unregister_program,_take_program_diagnostics,_program_diagnostics_len,_register_asset_rgba,_unregister_asset,_raster_prep_enable_remote,_raster_prep_job_words,_raster_prep_take_jobs,_raster_prep_jobs_len,_raster_prep_take_retired,_raster_prep_retired_len,_raster_prep_complete,_raster_prep_answer_buffer,_raster_prep_result_release,_raster_prep_service_has,_raster_prep_service_put,_raster_prep_service_forget,_raster_prep_service_run,_raster_prep_result_len,_set_chrome,_set_background,_register_font,_unregister_font,_caret_rect_for,_selection_rects_for,_selection_rects_len,_pm_pos_at_point,_text_layout_snapshot,_text_layout_snapshot_len,_text_layout_metrics,_text_layout_metrics_len,_text_layout_payload_snapshot,_text_layout_payload_snapshot_len,_text_layout_payload_outlines,_text_layout_payload_outlines_len,_measure_register_font,_measure_text_layout_metrics,_measure_text_layout_metrics_len,_measure_text_layout_snapshot,_measure_text_layout_snapshot_len,_measure_text_layout_outlines,_measure_text_layout_outlines_len,_measure_label,_sample_pixels,_sample_pixels_len,_node_export_geometry,_export_node,_export_node_at,_export_selection,_export_region,_export_region_png,_export_step,_export_status,_export_cancel,_export_take,_export_take_len,_export_take_geometry,_export_node_pdf,_export_node_pdf_begin,_export_node_pdf_job_status,_export_node_pdf_take,_export_node_pdf_cancel,_export_node_pdf_status,_export_node_pdf_len,_export_node_pdf_report,_export_node_pdf_report_len,_malloc,_free \
@@ -92,31 +91,11 @@ if [ "$prebuilt_only" = true ]; then
   cargo_build_args+=(--features compile-only --locked --offline --jobs 1)
 fi
 
-# Work around a rust-skia 0.97.2 emscripten packaging bug: the prebuilt wasm
-# binaries ship `lib*.a`, but the build script (updated for Skia milestone 148+)
-# expects `lib*.wasm.a` and panics copying the missing source. We let the first
-# build download + unpack the archive, then create the missing `*.wasm.a` aliases
-# and build again — the second pass reuses the unpacked archive (no re-download),
-# and the build script's `*.wasm.a` -> `*.a` copy becomes a no-op.
-ensure_wasm_archives() {
-  local a wa
-  for a in "$cargo_output_root"/$TARGET/release/build/skia-bindings-*/out/skia/lib*.a; do
-    [ -f "$a" ] || continue
-    case "$a" in *.wasm.a) continue ;; esac
-    wa="${a%.a}.wasm.a"
-    [ -f "$wa" ] || cp "$a" "$wa"
-  done
-}
-
 # Bind the artifact stamp to the exact inputs supplied to this compilation.
 fingerprint=$(bash scripts/wasm-input-fingerprint.sh)
 export RENDER_CORE_BUILD_ID="$fingerprint"
 
-if ! cargo "${cargo_build_args[@]}"; then
-  echo "[build-wasm] first pass failed; applying skia-bindings *.wasm.a workaround and retrying" >&2
-  ensure_wasm_archives
-  cargo "${cargo_build_args[@]}"
-fi
+cargo "${cargo_build_args[@]}"
 
 OUT="$cargo_output_root/$TARGET/release"
 mkdir -p dist

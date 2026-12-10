@@ -7,30 +7,42 @@ export const documentPreviewDependencies = [
   '@extend-ai/react-docx',
   '@extend-ai/react-xlsx',
   '@extend-ai/react-pptx',
-  '@embedpdf/pdfium',
+  // The PDF engine finds its worker and WASM beside import.meta.url.
+  '@embedpdf/engine',
+  '@embedpdf/engine-runtime-wasm32',
 ];
 
 export const documentPreviewPrebundle = [
-  '@embedpdf/models',
+  // What the unbundled PDF engine imports, found before a preview opens.
+  '@embedpdf/engine > @embedpdf/engine-core/public',
+  '@embedpdf/engine > @embedpdf/engine-core/runtime',
+  '@embedpdf/engine > @embedpdf/core-fonts',
+  '@embedpdf/engine > @embedpdf/default-fallback-fonts/library',
   '@extend-ai/react-docx > utif',
   '@extend-ai/react-docx > react-dom/server',
   '@extend-ai/react-pptx > regl',
 ];
 
 /**
- * Ship PDFium's licence beside its WASM; Vite bundles each engine's WASM and
- * worker assets. PDF fallback fonts are not shipped: `PdfEngine` fetches them
- * from the CDN when a previewed document needs them.
+ * Ship the PDF engine's licence and notice beside its WASM; Vite bundles the
+ * engine's WASM and worker assets. CJK and Latin fallback fonts are not
+ * shipped: `PdfFallbackFontLoader` fetches them from the CDN when a shown page
+ * needs them.
  */
 export function documentPreviewAssets(): Plugin {
   const root = resolve(import.meta.dirname, '..');
   const productRequire = createRequire(resolve(root, 'package.json'));
   const prefix = '/preview-assets/';
   const assets = () => {
-    const pdfium = dirname(productRequire.resolve('@embedpdf/pdfium'));
+    const engineRequire = createRequire(
+      productRequire.resolve('@embedpdf/engine'),
+    );
+    const runtime = dirname(
+      engineRequire.resolve('@embedpdf/engine-runtime-wasm32/wasm-url'),
+    );
     return new Map<string, string>(
-      ['LICENSE', 'LICENSE.pdfium'].map(
-        (name) => [`pdfium/${name}`, resolve(pdfium, '../', name)] as const,
+      ['LICENSE', 'NOTICE.md'].map(
+        (name) => [`embedpdf/${name}`, resolve(runtime, name)] as const,
       ),
     );
   };

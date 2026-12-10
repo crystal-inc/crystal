@@ -1062,11 +1062,17 @@ mod tests {
             Rect::from_xywh(0., 0., 24., 16.),
             Paint::default().set_color(Color::GREEN),
         );
-        metal.skia.flush_and_submit_surface(&mut original, None);
+        metal
+            .skia
+            .flush_and_submit_surface(&mut original, None)
+            .expect("Skia flush");
         let (mut current, _, narrow) =
             make_overview(&metal.device, &mut metal.skia, close, (64, 32)).unwrap();
         current.canvas().clear(Color::BLUE);
-        metal.skia.flush_and_submit_surface(&mut current, None);
+        metal
+            .skia
+            .flush_and_submit_surface(&mut current, None)
+            .expect("Skia flush");
         let (mut output, _, destination) =
             make_overview(&metal.device, &mut metal.skia, wide, (64, 32)).unwrap();
         let pipeline = projection_pipeline(&metal.device).unwrap();

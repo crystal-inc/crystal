@@ -28,7 +28,7 @@ fn reused_target_reserves_lazy_stencil_before_opacity_change() {
         VramBudget::desktop(),
         std::slice::from_ref(&batch),
     );
-    ctx.flush_submit_and_sync_cpu();
+    ctx.flush_submit_and_sync_cpu().expect("Skia flush");
     let target = coverage.surface.as_ref().expect("initial mask allocated");
     let pixels = target.width() as usize * target.height() as usize;
     let pinned = ctx.resource_cache_usage().resource_bytes - ctx.resource_cache_purgeable_bytes();
@@ -54,7 +54,7 @@ fn reused_target_reserves_lazy_stencil_before_opacity_change() {
         !coverage.has_surface(),
         "reuse omitted the lazy attachment reservation"
     );
-    ctx.flush_submit_and_sync_cpu();
+    ctx.flush_submit_and_sync_cpu().expect("Skia flush");
     let pixel_info = ImageInfo::new((1, 1), ColorType::RGBA8888, AlphaType::Premul, None);
     let mut pixel = [0; 4];
     assert!(output.read_pixels(&pixel_info, &mut pixel, 4, (70, 20)));

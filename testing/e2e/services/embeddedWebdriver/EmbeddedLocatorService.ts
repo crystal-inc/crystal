@@ -9,7 +9,7 @@ export class EmbeddedLocatorService implements Services.ServiceInstance {
   before(
     _capabilities:
       | Capabilities.RequestedStandaloneCapabilities
-      | Capabilities.RequestedMultiremoteCapabilities,
+      | Capabilities.RequestedMultiRemoteCapabilities,
     _specs: string[],
     browser: Pick<WebdriverIO.Browser, 'overwriteCommand'>,
   ): void {

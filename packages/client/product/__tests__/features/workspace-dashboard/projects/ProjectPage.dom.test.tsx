@@ -212,7 +212,6 @@ async function uploadFig(name = 'Launch.fig') {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
   onlineManager.setOnline(true);
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
@@ -225,6 +224,9 @@ afterEach(() => {
     value: true,
   });
   window.history.replaceState(null, '', '/');
+  // Drop implementations a test queued but did not use (`restoreAllMocks`
+  // restores only spies), so they cannot answer the next test's import.
+  vi.resetAllMocks();
   vi.restoreAllMocks();
 });
 
@@ -535,8 +537,10 @@ describe('Project page', () => {
         },
         new Error('navigation refused'),
       );
-      mocks.importFigFile.mockRejectedValueOnce(committed);
-      mocks.importCrystalFile.mockRejectedValueOnce(committed);
+      (importer === 'Import .fig'
+        ? mocks.importFigFile
+        : mocks.importCrystalFile
+      ).mockRejectedValueOnce(committed);
       renderProject(fake.catalog);
       const name = importer === 'Import .fig' ? 'Late.fig' : 'Late.crystal';
       const file = new File([], name);

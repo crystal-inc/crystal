@@ -9,7 +9,7 @@
 // WHY DRAW-BASED, NOT A PRECOMPILE API. Skia's `precompileShader` /
 // `GrContextOptions::PersistentCache` path needs a PRE-CAPTURED (key, data) blob
 // from a previous run — there is no "compile this draw's program ahead of time"
-// call exposed for Ganesh/WebGL in skia-safe 0.97 without that captured cache.
+// call exposed for Ganesh/WebGL in skia-safe without that captured cache.
 // So we use the portable draw-based warm-up: issue one draw of each shape family
 // into a throwaway scratch surface and `flush_and_submit()` (Ganesh compiles
 // lazily at flush), forcing the programs to compile now.
@@ -33,17 +33,13 @@
 // whole pass is wrapped so that even an absent scratch surface (a GPU that can't
 // allocate the offscreen target) just means "no warm-up this run", not a panic.
 
-// `gradient_shader::{linear,radial}` — the STABLE helpers the upstream example +
-// `testing::draw_reference_frame` use; the non-deprecated `gradient` module is
-// the same machinery. Warm-up only needs ANY linear/radial program compiled.
-#![allow(deprecated)]
-
 use skia_safe::{
-    gpu, gradient_shader, image_filters, surfaces, Color, Color4f, Font, Paint, PaintStyle, Path,
-    Point, Rect, TileMode,
+    gpu, gradient, image_filters, surfaces, Color, Color4f, Font, Matrix, Paint, PaintStyle, Path,
+    Point, Rect,
 };
 
 use crate::render::engine::alloc_render_target;
+use crate::render::paints::clamped_straight_gradient;
 use crate::text::fonts::FontStore;
 
 /// The scratch surface edge in device px. Tiny — the warm draws only need to
@@ -81,7 +77,7 @@ pub fn warm_up_shaders(ctx: &mut gpu::DirectContext, fonts: &FontStore) -> u32 {
 
     // Ganesh compiles its programs lazily at flush — this is what forces the
     // warm draws' shaders to actually compile NOW (the whole point of the pass).
-    ctx.flush_and_submit();
+    let _ = ctx.flush_and_submit();
 
     // `scratch` drops here → the throwaway target is released; the real screen
     // surface was never touched.
@@ -106,13 +102,16 @@ pub fn warm_families(canvas: &skia_safe::Canvas, fonts: &FontStore) -> u32 {
     }
 
     // 2. Linear-gradient rect — the linear gradient shader.
-    if let Some(shader) = gradient_shader::linear(
+    if let Some(shader) = gradient::shaders::linear_gradient(
         (Point::new(2.0, 2.0), Point::new(26.0, 26.0)),
-        &[Color::from_rgb(40, 60, 120), Color::from_rgb(180, 60, 90)][..],
-        None,
-        TileMode::Clamp,
-        None,
-        None,
+        &clamped_straight_gradient(
+            &[
+                Color4f::from(Color::from_rgb(40, 60, 120)),
+                Color4f::from(Color::from_rgb(180, 60, 90)),
+            ],
+            &[0.0, 1.0],
+        ),
+        None::<&Matrix>,
     ) {
         let mut paint = Paint::default();
         paint.set_anti_alias(true);
@@ -122,14 +121,16 @@ pub fn warm_families(canvas: &skia_safe::Canvas, fonts: &FontStore) -> u32 {
     }
 
     // 3. Radial-gradient rect — the radial gradient shader (distinct program).
-    if let Some(shader) = gradient_shader::radial(
-        Point::new(14.0, 14.0),
-        12.0,
-        &[Color::from_rgb(240, 240, 60), Color::from_rgb(40, 120, 200)][..],
-        None,
-        TileMode::Clamp,
-        None,
-        None,
+    if let Some(shader) = gradient::shaders::radial_gradient(
+        (Point::new(14.0, 14.0), 12.0),
+        &clamped_straight_gradient(
+            &[
+                Color4f::from(Color::from_rgb(240, 240, 60)),
+                Color4f::from(Color::from_rgb(40, 120, 200)),
+            ],
+            &[0.0, 1.0],
+        ),
+        None::<&Matrix>,
     ) {
         let mut paint = Paint::default();
         paint.set_anti_alias(true);

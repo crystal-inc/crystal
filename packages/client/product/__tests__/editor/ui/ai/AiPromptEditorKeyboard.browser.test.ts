@@ -2,7 +2,7 @@ import { canvasReference, splitCanvasReferences } from '@repo/api-contracts';
 import { createElement, createRef, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import { page, userEvent } from '@vitest/browser/context';
+import { page, userEvent } from 'vitest/browser';
 import { expect, it, vi } from 'vitest';
 import {
   InteractionTaskScope,

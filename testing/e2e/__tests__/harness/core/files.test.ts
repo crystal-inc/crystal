@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 import { _setGlobal } from '@wdio/globals';
+import { unzipSync } from 'fflate';
 
 import {
   createFileTransport,
@@ -23,9 +24,15 @@ test('web file import uses the registered upload adapter', async () => {
   _setGlobal(
     'browser',
     {
-      async uploadFile(path: string) {
-        assert.match(path, /clean-import\.fig$/);
-        return 'remote://clean-import.fig';
+      // The upload sends a zip holding the one file, as WebDriver expects.
+      async file(archive: string) {
+        const entries = unzipSync(Buffer.from(archive, 'base64'));
+        assert.deepEqual(Object.keys(entries), ['round-trip.crystal']);
+        assert.deepEqual(
+          Buffer.from(entries['round-trip.crystal']!),
+          await readFile(inputDocumentPath('round-trip.crystal')),
+        );
+        return 'remote://round-trip.crystal';
       },
       async $() {
         return {
@@ -39,9 +46,9 @@ test('web file import uses the registered upload adapter', async () => {
   );
 
   await createFileTransport(WEB_TARGET, WEB_CHROMIUM_PROFILE).importDocument(
-    'clean-import.fig',
+    'round-trip.crystal',
   );
-  assert.deepEqual(values, ['remote://clean-import.fig']);
+  assert.deepEqual(values, ['remote://round-trip.crystal']);
 });
 
 test('a target without file-import capability fails before choosing an OS fallback', async () => {

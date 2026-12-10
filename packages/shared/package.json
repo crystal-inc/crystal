@@ -32,6 +32,7 @@
     "@repo/vitest-config": "workspace:*",
     "@testing-library/dom": "catalog:testing",
     "@testing-library/react": "catalog:testing",
+    "@types/node": "catalog:",
     "@types/react": "catalog:react-19",
     "eslint": "catalog:eslint-9",
     "fast-check": "catalog:testing",

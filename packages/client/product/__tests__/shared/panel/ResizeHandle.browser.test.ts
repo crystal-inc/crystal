@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
-import { page } from '@vitest/browser/context';
+import { page } from 'vitest/browser';
 import { Panel, type PanelContextValue } from '@/shared/panel';
 import { PanelContext } from '@/shared/panel/context/PanelContext';
 

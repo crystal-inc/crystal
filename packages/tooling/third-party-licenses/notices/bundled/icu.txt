@@ -1,5 +1,5 @@
 Name: ICU
-Version: bundled in the Skia binaries of skia-bindings 0.97.2
+Version: bundled in the Skia binaries of skia-bindings 0.158.0
 License: Unicode-3.0
 Source: https://github.com/unicode-org/icu
 

@@ -16,7 +16,7 @@ pub struct MemoryExperimentEvidence {
     pub configured_cache_limit_bytes: usize,
     pub configured_tile_pool_bytes: usize,
     /// Budgeted-cache bytes and raw purgeable bytes have different scopes in
-    /// pinned Skia m148. Do not subtract them to claim exact pinned residency.
+    /// Skia. Do not subtract them to claim exact pinned residency.
     pub context: crate::metrics::VramReport,
     /// External executor allocations, excluded from Skia's budgeted cache.
     pub external_effect_bytes: usize,
