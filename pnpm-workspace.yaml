@@ -43,8 +43,8 @@ catalogs:
     "@tanstack/react-virtual": ^3.14.32
 
   landing-react-19:
-    react: 19.2.6
-    react-dom: 19.2.6
+    react: 19.3.1
+    react-dom: 19.3.1
     react-server-dom-webpack: 19.3.1
 
   typescript-5:
@@ -135,8 +135,6 @@ overrides:
   "@types/react-dom": "catalog:react-19"
   "@wdio/tauri-service>@wdio/native-utils": "2.5.0"
   "esbuild": "0.27.4"
-  "streamdown@2.7.1>clsx": "npm:cn@0.5.0"
-  "streamdown@2.7.1>tailwind-merge": "npm:cn@0.5.0"
 
 patchedDependencies:
   "yjs@13.6.30": "patches/yjs@13.6.30.patch"
