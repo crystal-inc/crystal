@@ -322,30 +322,26 @@ const behaviorParamArb = (key: string): fc.Arbitrary<BehaviorParam> =>
         },
         { requiredKeys: ['label', 'bounds', 'bounded'] },
       )
-      .map(
-        ({ label, bounds, unit, bounded, step }): BehaviorParam => ({
-          key,
-          label,
-          type: 'number',
-          value: bounds[1]!,
-          ...(unit === undefined ? {} : { unit: unit as BehaviorParamUnit }),
-          ...(bounded ? { min: bounds[0]!, max: bounds[2]! } : {}),
-          ...(step === undefined ? {} : { step }),
-        }),
-      ),
+      .map(({ label, bounds, unit, bounded, step }): BehaviorParam => ({
+        key,
+        label,
+        type: 'number',
+        value: bounds[1]!,
+        ...(unit === undefined ? {} : { unit: unit as BehaviorParamUnit }),
+        ...(bounded ? { min: bounds[0]!, max: bounds[2]! } : {}),
+        ...(step === undefined ? {} : { step }),
+      })),
     fc
       .record({
         label: paramLabelArb,
         value: fc.constantFrom('#FF8800', '#00000080', '#abcdef'),
       })
-      .map(
-        ({ label, value }): BehaviorParam => ({
-          key,
-          label,
-          type: 'color',
-          value,
-        }),
-      ),
+      .map(({ label, value }): BehaviorParam => ({
+        key,
+        label,
+        type: 'color',
+        value,
+      })),
     fc
       .record({
         label: paramLabelArb,
@@ -355,24 +351,22 @@ const behaviorParamArb = (key: string): fc.Arbitrary<BehaviorParam> =>
         }),
       })
       .chain(({ label, options }) =>
-        fc.constantFrom(...options).map(
-          (value): BehaviorParam => ({
-            key,
-            label,
-            type: 'select',
-            value,
-            options,
-          }),
-        ),
+        fc.constantFrom(...options).map((value): BehaviorParam => ({
+          key,
+          label,
+          type: 'select',
+          value,
+          options,
+        })),
       ),
-    fc.record({ label: paramLabelArb, value: fc.boolean() }).map(
-      ({ label, value }): BehaviorParam => ({
+    fc
+      .record({ label: paramLabelArb, value: fc.boolean() })
+      .map(({ label, value }): BehaviorParam => ({
         key,
         label,
         type: 'toggle',
         value,
-      }),
-    ),
+      })),
   );
 const behaviorParamsArb: fc.Arbitrary<readonly BehaviorParam[]> = fc
   .uniqueArray(paramKeyArb, { maxLength: 3 })

@@ -16,8 +16,7 @@ import {
  * HTML error page).
  */
 export type PasswordAuthResult =
-  | Readonly<{ ok: true }>
-  | Readonly<{ ok: false; code: string }>;
+  Readonly<{ ok: true }> | Readonly<{ ok: false; code: string }>;
 
 /**
  * A sign-in or confirmation that the server answered with a session. `issued` is that answer's
@@ -61,8 +60,7 @@ export interface PasswordAuthApi {
    * code that comes back, bound by PKCE to a verifier held only for this attempt.
    */
   providerSignIn():
-    | ((startUrl: string) => Promise<SessionIssuingResult>)
-    | null;
+    ((startUrl: string) => Promise<SessionIssuingResult>) | null;
 }
 
 /**

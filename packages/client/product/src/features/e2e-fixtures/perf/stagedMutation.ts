@@ -203,8 +203,7 @@ export async function armStagedMutation(
   let run: ReturnType<typeof startPerfAgentRun> | undefined;
   let stopFunctions: ReturnType<typeof recordAgentFunctions> | undefined;
   let functionTimings:
-    | ReturnType<ReturnType<typeof recordAgentFunctions>>
-    | undefined;
+    ReturnType<ReturnType<typeof recordAgentFunctions>> | undefined;
   let firstInputAt: number | undefined;
   let firstPresentedAt: number | undefined;
   let turnStartedAt: number | undefined;

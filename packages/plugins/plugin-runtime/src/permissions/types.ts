@@ -38,9 +38,7 @@ export interface PermissionDescriptor {
 }
 
 export type PermissionDenialReason =
-  | 'NotDeclared'
-  | 'NotGranted'
-  | 'OriginNotAllowed';
+  'NotDeclared' | 'NotGranted' | 'OriginNotAllowed';
 
 export type RpcAuthorizationResult =
   | { readonly ok: true; readonly permissions: readonly PermissionName[] }

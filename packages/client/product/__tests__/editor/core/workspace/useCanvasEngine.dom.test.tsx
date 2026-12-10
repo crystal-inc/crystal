@@ -352,8 +352,7 @@ describe('useCanvasEngine — one render-core backend', () => {
     await waitFor(() => expect(readEditorExportChannel()).toBe(beforeRestore));
 
     const callbacks = loadRenderCore.mock.calls[0]?.[1] as
-      | { onContextRestored?: (ok: boolean) => void }
-      | undefined;
+      { onContextRestored?: (ok: boolean) => void } | undefined;
     callbacks?.onContextRestored?.(true);
 
     expect(forkEngine.reapplyAfterRestore).toHaveBeenCalledOnce();

@@ -4,11 +4,7 @@ type ProviderWindow = Pick<Window, 'closed' | 'close'> & {
   readonly location: Pick<Location, 'origin' | 'pathname'>;
 };
 export type BrowserProviderResult =
-  | 'returned'
-  | 'blocked'
-  | 'closed'
-  | 'canceled'
-  | 'timeout';
+  'returned' | 'blocked' | 'closed' | 'canceled' | 'timeout';
 /** The opener owns the attempt. No resource credential leaves its existing router state. */
 export function openBrowserProviderSignIn({
   startUrl,

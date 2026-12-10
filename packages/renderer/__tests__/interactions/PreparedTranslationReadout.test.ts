@@ -16,9 +16,8 @@ it.each([1, 10_000])(
           id: `r${i}`,
         });
     });
-    const nodes = Array.from(
-      { length: count },
-      (_, i) => graph.getNode(`r${i}`)!,
+    const nodes = Array.from({ length: count }, (_, i) =>
+      graph.getNode(`r${i}`)!,
     );
     const { prepared, start } = plan(graph, nodes);
     try {

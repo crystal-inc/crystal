@@ -155,8 +155,7 @@ interface AuthoredCreationLifecycle {
   readonly containedSiblingCaptureActivation: ContainedSiblingCaptureActivation | null;
   /** Persists the settled node's creation defaults, as a transform commit does. */
   readonly creationPropertyCapture:
-    | ((targets: readonly SceneTarget[]) => void)
-    | null;
+    ((targets: readonly SceneTarget[]) => void) | null;
   latestPatch: AuthoredGeometryPatch;
 }
 

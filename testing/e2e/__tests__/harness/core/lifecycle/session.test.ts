@@ -63,11 +63,7 @@ const STORAGE_RESET_STATUS = {
  * `reset` performs so the whole visible-launcher path is observable per target.
  */
 type ReloadPhase =
-  | 'before'
-  | 'scheduled'
-  | 'new-boot'
-  | 'engine-published'
-  | 'ready';
+  'before' | 'scheduled' | 'new-boot' | 'engine-published' | 'ready';
 
 function installSessionBrowser(
   currentUrl = 'http://localhost:5173/',

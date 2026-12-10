@@ -15,9 +15,7 @@ import { join, resolve } from 'node:path';
 type ImageMediaType = 'image/png' | 'image/jpeg' | 'image/webp';
 /** A file an artifact store keeps: an image, or an exported SVG or PDF. */
 export type ArtifactMediaType =
-  | ImageMediaType
-  | 'image/svg+xml'
-  | 'application/pdf';
+  ImageMediaType | 'image/svg+xml' | 'application/pdf';
 type ArtifactFile<T extends ArtifactMediaType> = {
   mediaType: T;
   base64: string;
@@ -172,13 +170,11 @@ export function createFileArtifacts(directory: string) {
         try {
           await link(temporaryPath, path);
         } catch (error) {
-          if (
-            !(
-              error instanceof Error &&
-              'code' in error &&
-              error.code === 'EEXIST'
-            )
-          )
+          if (!(
+            error instanceof Error &&
+            'code' in error &&
+            error.code === 'EEXIST'
+          ))
             throw error;
         }
         const published = await open(

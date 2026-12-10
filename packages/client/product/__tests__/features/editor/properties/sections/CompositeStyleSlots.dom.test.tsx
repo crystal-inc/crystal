@@ -146,8 +146,7 @@ describe('composite style slots on section headers', () => {
         expect(
           (
             node(doc).components.effects?.effects[0] as
-              | BuiltinEffect
-              | undefined
+              BuiltinEffect | undefined
           )?.color?.a,
         ).toBe(0.2),
       );
@@ -173,8 +172,7 @@ describe('composite style slots on section headers', () => {
         expect(
           (
             node(doc).components.effects?.effects[0] as
-              | BuiltinEffect
-              | undefined
+              BuiltinEffect | undefined
           )?.color?.a,
         ).toBe(0.4),
       );
@@ -213,8 +211,7 @@ describe('composite style slots on section headers', () => {
         expect(
           (
             node(doc).components.effects?.effects[0] as
-              | BuiltinEffect
-              | undefined
+              BuiltinEffect | undefined
           )?.color,
         ).toMatchObject({
           r: 0,
@@ -230,8 +227,7 @@ describe('composite style slots on section headers', () => {
         expect(
           (
             node(doc).components.effects?.effects[0] as
-              | BuiltinEffect
-              | undefined
+              BuiltinEffect | undefined
           )?.color?.a,
         ).toBe(128 / 255),
       );

@@ -68,15 +68,13 @@ it('keeps paste references at the caret, supports undo, and floats previews with
       },
       onDraftAttachmentsChange: setAttachments,
       onAttachFiles: (files) => {
-        const selected = files.map(
-          (file, index): AiAttachmentRef => ({
-            id: `paste-${index}`,
-            kind: 'image',
-            name: file.name,
-            previewUrl,
-            file,
-          }),
-        );
+        const selected = files.map((file, index): AiAttachmentRef => ({
+          id: `paste-${index}`,
+          kind: 'image',
+          name: file.name,
+          previewUrl,
+          file,
+        }));
         setAttachments((current) => [...current, ...selected]);
         return selected;
       },

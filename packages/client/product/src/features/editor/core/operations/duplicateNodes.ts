@@ -160,8 +160,7 @@ async function runDuplicate(
   input: DuplicateNodesInput,
   context: WorkspaceSceneContext | undefined,
   selectCopies:
-    | ((targets: ReturnType<typeof nodeSceneTargets>) => void)
-    | undefined,
+    ((targets: ReturnType<typeof nodeSceneTargets>) => void) | undefined,
   slices: WriteSlices = MAIN_THREAD_WRITE_SLICES,
 ): Promise<OperationResult<DuplicateNodesData>> {
   try {

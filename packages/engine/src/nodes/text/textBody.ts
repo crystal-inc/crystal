@@ -185,7 +185,7 @@ function hasUnpublishedBodyWrite(
     return known.dirty;
   let dirty = false;
   for (const type of tx.changed.keys()) {
-    for (let at = type as unknown as Y.AbstractType<unknown> | null; at; ) {
+    for (let at = type as unknown as Y.AbstractType<unknown> | null; at;) {
       if (at === (fragment as Y.AbstractType<unknown>)) dirty = true;
       const parent: unknown = at._item?.parent;
       at = dirty ? null : ((parent as Y.AbstractType<unknown> | null) ?? null);

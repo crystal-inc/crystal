@@ -1052,8 +1052,8 @@ export function computeWakeRows(frames: readonly ProfilerFrame[]): WakeRow[] {
       rows.set(source, row);
     }
   }
-  return WAKE_SOURCES.filter((source) => rows.has(source)).map(
-    (source) => rows.get(source)!,
+  return WAKE_SOURCES.filter((source) => rows.has(source)).map((source) =>
+    rows.get(source)!,
   );
 }
 

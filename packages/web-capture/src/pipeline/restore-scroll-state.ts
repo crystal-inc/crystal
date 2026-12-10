@@ -16,8 +16,7 @@ export function restoreCaptureScrollState({
     | undefined;
   const policyKey = `${stateKey}_policy`;
   const policy = state[policyKey] as
-    | { sheet: CSSStyleSheet; roots: Set<Document | ShadowRoot> }
-    | undefined;
+    { sheet: CSSStyleSheet; roots: Set<Document | ShadowRoot> } | undefined;
   const failures: unknown[] = [];
   for (const entry of entries ?? []) {
     if (entry.document) continue;
@@ -49,8 +48,7 @@ export function restoreCaptureScrollState({
   delete state[policyKey];
   delete state[`${stateKey}_identity`];
   for (const root of (state[`${stateKey}_componentRoots`] as
-    | string[]
-    | undefined) ?? [])
+    string[] | undefined) ?? [])
     delete state[root];
   delete state[`${stateKey}_componentRoots`];
   try {

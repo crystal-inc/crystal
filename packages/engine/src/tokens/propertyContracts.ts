@@ -73,8 +73,7 @@ export type CompositePropertySourceTarget =
     };
 
 export type PropertySourceTarget =
-  | BindingTarget
-  | CompositePropertySourceTarget;
+  BindingTarget | CompositePropertySourceTarget;
 
 export interface TokenPropertyContractDefinition {
   readonly resolvedKind: TokenResolvedKind;

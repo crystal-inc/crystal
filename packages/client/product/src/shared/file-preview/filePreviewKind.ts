@@ -1,14 +1,7 @@
 import textExtensions from 'text-extensions';
 
 export type FilePreviewKind =
-  | 'image'
-  | 'video'
-  | 'text'
-  | 'markdown'
-  | 'pdf'
-  | 'docx'
-  | 'xlsx'
-  | 'pptx';
+  'image' | 'video' | 'text' | 'markdown' | 'pdf' | 'docx' | 'xlsx' | 'pptx';
 export const MAX_FILE_PREVIEW_BYTES = 16 * 1024 * 1024;
 const TEXT_EXTENSIONS = new Set([
   ...textExtensions,

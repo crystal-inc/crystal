@@ -1288,8 +1288,8 @@ describe('applyOpToLocalScene', () => {
         graph,
       );
 
-      const ghosts = [...localScene.ghostIds()].map(
-        (id) => localScene.getNode(id)!,
+      const ghosts = [...localScene.ghostIds()].map((id) =>
+        localScene.getNode(id)!,
       );
       expect(ghosts).toHaveLength(5);
       expect(ghosts.every((g) => g.components.appearance.opacity === 0.5)).toBe(
@@ -1320,8 +1320,8 @@ describe('applyOpToLocalScene', () => {
         graph,
       );
 
-      const ghosts = [...localScene.ghostIds()].map(
-        (id) => localScene.getNode(id)!,
+      const ghosts = [...localScene.ghostIds()].map((id) =>
+        localScene.getNode(id)!,
       );
       const copiedSet = ghosts.find((g) => g.components.componentSet)!;
       const copiedInstance = ghosts.find((g) => g.components.instance)!;

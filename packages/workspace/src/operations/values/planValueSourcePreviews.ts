@@ -233,8 +233,7 @@ function createValueSourcePreviewGraph(
   ): readonly CollectionItem<K>[] =>
     (
       read(id)?.components[key] as
-        | Record<K, readonly CollectionItem<K>[]>
-        | undefined
+        Record<K, readonly CollectionItem<K>[]> | undefined
     )?.[key] ?? [];
   const replace = <K extends CollectionKey>(
     id: string,

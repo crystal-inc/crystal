@@ -77,8 +77,7 @@ export class DirtyTracker {
   // The provider publishes an immutable target map. Keep its canonical identity
   // so pointer/presence-only wakes do not re-enumerate the entire selection.
   private lastSelectedTargets:
-    | ReturnType<CanvasStateProvider['getSelection']>['targets']
-    | null = null;
+    ReturnType<CanvasStateProvider['getSelection']>['targets'] | null = null;
   private lastSelectedTargetKeys: Set<SceneTargetKey> = new Set();
   private lastHoveredTargetKey: SceneTargetKey | null = null;
   private lastDropTargetId: string | null = null;

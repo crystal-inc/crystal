@@ -74,13 +74,11 @@ function installScenarioBrowser(
   let resetSessionStorage: 'clear' | 'preserve' = 'clear';
   let pendingSessionStorage: 'clear' | 'preserve' = 'clear';
   let resetScenario:
-    | 'empty'
-    | 'text-properties'
-    | 'component-instance-property-overrides' = 'empty';
+    'empty' | 'text-properties' | 'component-instance-property-overrides' =
+    'empty';
   let pendingScenario:
-    | 'empty'
-    | 'text-properties'
-    | 'component-instance-property-overrides' = 'empty';
+    'empty' | 'text-properties' | 'component-instance-property-overrides' =
+    'empty';
   let pendingViewport = resetViewport;
   let remainingCheapResetFailures = options.cheapResetFails === true ? 1 : 0;
   let pointerX = -1;

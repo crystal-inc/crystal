@@ -23,8 +23,7 @@ export interface SliceRegionExportTarget {
 }
 
 export type ResolvedExportTarget =
-  | NodeSubtreeExportTarget
-  | SliceRegionExportTarget;
+  NodeSubtreeExportTarget | SliceRegionExportTarget;
 
 export interface ResolvedExportChannelTarget {
   readonly target: ResolvedExportTarget;

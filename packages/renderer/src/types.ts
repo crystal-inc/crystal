@@ -47,9 +47,9 @@ export interface ProgramDefinitionSource {
 }
 
 type StickyCreationPropertySources = {
-  [Type in NodeType as CreationPropertiesFor<Type> extends null
-    ? never
-    : Type]: () => CreationPropertiesFor<Type>;
+  [
+    Type in NodeType as CreationPropertiesFor<Type> extends null ? never : Type
+  ]: () => CreationPropertiesFor<Type>;
 };
 
 /**
@@ -61,19 +61,13 @@ export function createCreationPropertiesResolver(
 ): <Type extends NodeType>(type: Type) => CreationPropertiesFor<Type> {
   return <Type extends NodeType>(type: Type) => {
     const source = sources[type as keyof StickyCreationPropertySources] as
-      | (() => CreationPropertiesFor<Type>)
-      | undefined;
+      (() => CreationPropertiesFor<Type>) | undefined;
     return source?.() ?? resolveCreationPropertiesForType(type, undefined);
   };
 }
 
 export type InteractionMode =
-  | 'select'
-  | 'draw'
-  | 'pan'
-  | 'hand'
-  | 'eyedropper'
-  | 'pathEdit';
+  'select' | 'draw' | 'pan' | 'hand' | 'eyedropper' | 'pathEdit';
 
 export interface EditingState {
   nodeId: string | null;
@@ -130,8 +124,7 @@ export interface CanvasStateProvider {
    * without any: every program usage then draws nothing.
    */
   getProgramDefinitions?():
-    | (ProgramDefinitionLookup & ProgramDefinitionSource)
-    | null;
+    (ProgramDefinitionLookup & ProgramDefinitionSource) | null;
 
   // Other reads
   getViewport(): ViewportState;
@@ -147,8 +140,7 @@ export interface CanvasStateProvider {
   followCreationProperties?(): void;
   /** Optional host capability for persisting post-transform creation defaults. */
   createCreationPropertyCapture?():
-    | ((targets: readonly SceneTarget[]) => void)
-    | null;
+    ((targets: readonly SceneTarget[]) => void) | null;
   getTheme(): {
     theme: 'light' | 'dark';
     /** Dot-grid color, 0xRRGGBB (the background pass is opaque). */

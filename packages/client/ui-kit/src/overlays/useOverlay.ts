@@ -22,10 +22,7 @@ export interface OverlayVirtualAnchor {
 
 /** An overlay anchor: a live element, a static rect, a raw point, or a virtual reference. */
 export type OverlayAnchor =
-  | HTMLElement
-  | DOMRect
-  | { x: number; y: number }
-  | OverlayVirtualAnchor;
+  HTMLElement | DOMRect | { x: number; y: number } | OverlayVirtualAnchor;
 
 type Interactions = ReturnType<typeof useInteractions>;
 

@@ -10,17 +10,9 @@ import { Unavailable } from '../../errors';
  * a total 1:1 rename per axis. Unknown enum → `Unavailable`, never silent.
  */
 export type PenpotConstraintHorizontal =
-  | 'left'
-  | 'right'
-  | 'leftright'
-  | 'center'
-  | 'scale';
+  'left' | 'right' | 'leftright' | 'center' | 'scale';
 export type PenpotConstraintVertical =
-  | 'top'
-  | 'bottom'
-  | 'topbottom'
-  | 'center'
-  | 'scale';
+  'top' | 'bottom' | 'topbottom' | 'center' | 'scale';
 
 const H_TO_NEUTRAL: Record<PenpotConstraintHorizontal, ConstraintValue> = {
   left: 'min',

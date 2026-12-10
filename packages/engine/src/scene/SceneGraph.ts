@@ -643,8 +643,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
    * Inside a transaction it includes earlier writes in the same batch.
    */
   captureSettledChildOrder():
-    | ReadonlyMap<string | null, readonly string[]>
-    | undefined {
+    ReadonlyMap<string | null, readonly string[]> | undefined {
     return this.readState() === null
       ? this.nodeIndex.captureChildOrder()
       : undefined;
@@ -1494,8 +1493,7 @@ export class SceneGraph implements SceneGraphCausalSubscription {
     transact(this.ydoc, this.origin, () => {
       const yNode = this.yNodes.get(id);
       const values = yNode?.get(COMPONENT_PROPERTIES) as
-        | Y.Map<string | boolean>
-        | undefined;
+        Y.Map<string | boolean> | undefined;
       if (!values?.has(defId)) return;
       values.delete(defId);
       this.recordWrites().recordComponent(id, 'componentProperties');

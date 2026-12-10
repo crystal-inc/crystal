@@ -122,8 +122,7 @@ function collectionItemsOf<K extends CollectionKey>(
   key: K,
 ): readonly CollectionItem<K>[] {
   const container = components[key] as
-    | { readonly [P in K]?: readonly CollectionItem<K>[] }
-    | undefined;
+    { readonly [P in K]?: readonly CollectionItem<K>[] } | undefined;
   return container?.[key] ?? [];
 }
 

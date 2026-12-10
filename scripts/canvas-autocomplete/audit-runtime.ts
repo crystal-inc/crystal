@@ -255,8 +255,7 @@ async function intentFocus(): Promise<Observation[]> {
   const local = new LocalScene(page.sceneGraph);
   const preview = createPatchPreview(() => local);
   let deliver:
-    | ((request: CanvasAutocompleteCompleteRequest) => void)
-    | undefined;
+    ((request: CanvasAutocompleteCompleteRequest) => void) | undefined;
   const session = createAutocompleteSession({
     doc,
     projection: projection.projection,

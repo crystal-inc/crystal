@@ -13,13 +13,11 @@ export function textFills(css: string, opacity = 1): Fill[] {
 
 export function textFillColor(
   marks:
-    | readonly { type: string; attrs?: Record<string, unknown> }[]
-    | undefined,
+    readonly { type: string; attrs?: Record<string, unknown> }[] | undefined,
 ): string | undefined {
   const fill = (
     marks?.find((mark) => mark.type === 'fills')?.attrs?.value as
-      | Fill[]
-      | undefined
+      Fill[] | undefined
   )?.[0];
   return fill?.paint.type === 'solid'
     ? rgbaToHex8(fill.paint.color)
@@ -28,12 +26,10 @@ export function textFillColor(
 
 export function textFillOpacity(
   marks:
-    | readonly { type: string; attrs?: Record<string, unknown> }[]
-    | undefined,
+    readonly { type: string; attrs?: Record<string, unknown> }[] | undefined,
 ): number | undefined {
   return (
     marks?.find((mark) => mark.type === 'fills')?.attrs?.value as
-      | Fill[]
-      | undefined
+      Fill[] | undefined
   )?.[0]?.opacity;
 }

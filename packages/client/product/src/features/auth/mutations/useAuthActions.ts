@@ -9,8 +9,7 @@ import { mapAuthError, type AuthErrorView } from '../core/authErrors';
 import { useAuthServices } from '../core/authServices';
 
 export type AuthActionResult =
-  | Readonly<{ ok: true }>
-  | Readonly<{ ok: false; error: AuthErrorView }>;
+  Readonly<{ ok: true }> | Readonly<{ ok: false; error: AuthErrorView }>;
 
 const OK: AuthActionResult = Object.freeze({ ok: true });
 

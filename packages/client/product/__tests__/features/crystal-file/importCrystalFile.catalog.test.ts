@@ -283,8 +283,7 @@ it('hosted import freezes its parent before file hydration and materializes only
   );
   release();
   let imported:
-    | Awaited<ReturnType<typeof createWorkspaceFromCrystalFile>>
-    | undefined;
+    Awaited<ReturnType<typeof createWorkspaceFromCrystalFile>> | undefined;
   let doc: WorkspaceDoc | undefined;
   const childOrigin = {
     ...origin,

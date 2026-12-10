@@ -127,8 +127,7 @@ it('collects new sanitized errors while offline without fresh admission and deli
   };
   const first = await createBrowserObservability(config);
   let second:
-    | Awaited<ReturnType<typeof createBrowserObservability>>
-    | undefined;
+    Awaited<ReturnType<typeof createBrowserObservability>> | undefined;
   try {
     first.setDiagnosticCollectionIdentity(receipt);
     first.pausePrivacy();

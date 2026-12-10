@@ -180,8 +180,7 @@ export type CreationPropertyViewportBoxClickSize<Type extends NodeType> =
     : never;
 
 export type ViewportBoxClickSize<Type extends NodeType = NodeType> =
-  | ResponsiveViewportBoxClickSize
-  | CreationPropertyViewportBoxClickSize<Type>;
+  ResponsiveViewportBoxClickSize | CreationPropertyViewportBoxClickSize<Type>;
 
 export type DirectCreationInteraction<Type extends NodeType = NodeType> =
   | {

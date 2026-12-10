@@ -18,8 +18,7 @@ export function inertJson(json: string): string {
 }
 
 export type ReadValueResult =
-  | { value: CrystalAttrValue; end: number }
-  | { error: string; end: number };
+  { value: CrystalAttrValue; end: number } | { error: string; end: number };
 
 /** Reads one attribute value at `pos`: `"json string"`, `{json}` or, leniently, a bare literal. */
 export function readAttrValue(

@@ -9,8 +9,7 @@ export const DraftValidationContext = createContext<ReportDraftError | null>(
 );
 
 export function useDraftFieldValidation():
-  | ((error: string | null) => void)
-  | undefined {
+  ((error: string | null) => void) | undefined {
   const report = use(DraftValidationContext);
   const fieldId = useId();
   useMountEffect(() => () => report?.(fieldId, null));

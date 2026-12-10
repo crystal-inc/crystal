@@ -99,8 +99,7 @@ export function startHostSession(options: {
       throw new Error('Crystal MCP relay origin mismatch.');
     options.onStatus?.('authorize');
     let authority:
-      | { grant: string }
-      | { authorization: LocalMcpHostAuthorization };
+      { grant: string } | { authorization: LocalMcpHostAuthorization };
     if (options.authorization.kind === 'local') {
       if (!active()) throw new Error('Crystal MCP account changed.');
       const current = options.session.getSnapshot();

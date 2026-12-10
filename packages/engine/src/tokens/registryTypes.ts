@@ -34,9 +34,7 @@ export type TokenPropertyTarget = keyof typeof TOKEN_PROPERTY_CONTRACTS;
 export type { TokenResolvedKind };
 
 export type TokenAuthoringFunction =
-  | 'reference'
-  | 'arithmetic'
-  | 'color-modifier';
+  'reference' | 'arithmetic' | 'color-modifier';
 export type TokenAuthoringUnit = 'unitless' | 'px' | 'rem' | 'em' | '%';
 
 export type TokenAuthoringSchema =
@@ -102,8 +100,7 @@ export interface TokenCompositeValueSchema {
 }
 
 export type TokenValueSchema =
-  | TokenAtomicValueSchema
-  | TokenCompositeValueSchema;
+  TokenAtomicValueSchema | TokenCompositeValueSchema;
 
 export interface TokenStandardMapping {
   readonly dtcgType: string;

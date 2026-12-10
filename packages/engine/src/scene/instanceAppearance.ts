@@ -72,8 +72,7 @@ function resolveInstanceCollection<K extends CollectionKey>(
   const instance = node.components.instance;
   if (instance === undefined) return undefined;
   return graph.getNode(instance.variantId)?.components[key] as
-    | NonNullable<NodeComponents[K]>
-    | undefined;
+    NonNullable<NodeComponents[K]> | undefined;
 }
 
 /**

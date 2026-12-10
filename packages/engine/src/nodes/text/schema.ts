@@ -117,8 +117,7 @@ export type LineHeightValue =
  *  - `{ unit: 'percent', value }` — percentage of the run's fontSize.
  */
 export type LetterSpacingValue =
-  | { unit: 'px'; value: number }
-  | { unit: 'percent'; value: number };
+  { unit: 'px'; value: number } | { unit: 'percent'; value: number };
 
 const markAttrs = (defaultValue: unknown) => ({
   value: { default: defaultValue },

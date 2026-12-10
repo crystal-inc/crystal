@@ -8,13 +8,7 @@ import {
 
 export type { Tx };
 export type EditReturn =
-  | void
-  | NodeId
-  | readonly NodeId[]
-  | number
-  | string
-  | boolean
-  | null;
+  void | NodeId | readonly NodeId[] | number | string | boolean | null;
 export interface EditOpts {
   hydrate?: readonly NodeId[];
 }

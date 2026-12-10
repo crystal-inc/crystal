@@ -38,10 +38,7 @@ import { useActiveTool } from './useTool';
  * whether the Frame tool is the one in hand.
  */
 export type InspectorContent =
-  | 'path'
-  | 'frame-presets'
-  | 'selection'
-  | 'default';
+  'path' | 'frame-presets' | 'selection' | 'default';
 
 export function useInspectorContent(): InspectorContent {
   const canvas = useSharedInspectorSession();

@@ -395,8 +395,7 @@ function resolveCollectionItemId(
   if (graph.getCollectionItem(nodeId, collection, itemId)) return itemId;
   const node = graph.getNode(nodeId);
   const component = node?.components[collection] as
-    | Record<string, readonly { readonly referenceId?: string }[]>
-    | undefined;
+    Record<string, readonly { readonly referenceId?: string }[]> | undefined;
   const items = component?.[collection] ?? [];
   const index = collectionItemIndexByIdentity(items, itemId, itemIndex);
   if (index < 0 || items[index]!.referenceId !== undefined) return undefined;

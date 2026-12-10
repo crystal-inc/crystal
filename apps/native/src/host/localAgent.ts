@@ -694,8 +694,7 @@ export function createNativeLocalAgentHost(
     answer = 'ok',
   ): Promise<Payload> {
     const reply = (await invoke('local_agent_document', { frame })) as
-      | Payload
-      | undefined;
+      Payload | undefined;
     if (reply?.kind === answer) return reply;
     throw agentError(
       reply?.kind === 'error' && typeof reply.code === 'string'

@@ -12,8 +12,7 @@ export type AutocompleteShape = 'insert' | 'edit';
  * output, so it is kept apart from `unparseable` and reported as a bare `rejected`.
  */
 export type RejectionReason =
-  | CanvasAutocompleteRejectionReason
-  | 'provider-error';
+  CanvasAutocompleteRejectionReason | 'provider-error';
 
 export interface ValidCompletion {
   readonly kind: 'patch';

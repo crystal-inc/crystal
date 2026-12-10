@@ -6,8 +6,7 @@ import { MAIN_THREAD_WRITE_SLICES } from '@/shared/mainThreadWriteSlices';
 const INSPECTOR_SLICE_MS = 2;
 
 type Snapshot<T> = { readonly request: unknown } & (
-  | { readonly value: T }
-  | { readonly error: unknown }
+  { readonly value: T } | { readonly error: unknown }
 );
 
 interface Walk<T> {

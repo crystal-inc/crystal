@@ -74,8 +74,7 @@ const HOSTS: readonly { host: string; build: () => HostFixture }[] = [
         lastBlendMode: () =>
           (
             last(g.nodes)?.components.appearance as
-              | { blendMode?: string }
-              | undefined
+              { blendMode?: string } | undefined
           )?.blendMode,
       };
     },

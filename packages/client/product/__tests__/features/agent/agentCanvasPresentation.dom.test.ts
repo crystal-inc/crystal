@@ -44,9 +44,10 @@ const box = (width: number): CanvasQuad => [
 const worldPoints = (value: CanvasAnimationInstance | null | undefined) =>
   value?.placement.kind === 'world'
     ? value.placement.quad
-        .reduce<
-          string[]
-        >((all, n, i, q) => (i % 2 ? all : [...all, `${n},${q[i + 1]}`]), [])
+        .reduce<string[]>(
+          (all, n, i, q) => (i % 2 ? all : [...all, `${n},${q[i + 1]}`]),
+          [],
+        )
         .join(' ')
     : undefined;
 const cleanups: (() => void)[] = [];

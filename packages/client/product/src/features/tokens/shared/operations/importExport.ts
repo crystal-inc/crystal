@@ -28,8 +28,7 @@ export async function exportTokens(doc: WorkspaceDoc): Promise<void> {
 }
 
 export type ImportResult =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly error: string };
+  { readonly ok: true } | { readonly ok: false; readonly error: string };
 
 function diagnosticMessage(diagnostic: {
   readonly path: readonly (string | number)[];
@@ -66,8 +65,7 @@ export async function readTokenFile(file: File): Promise<ReadTokenFileResult> {
 }
 
 export type ImportModeCheck =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly error: string };
+  { readonly ok: true } | { readonly ok: false; readonly error: string };
 
 export interface TokenImportPreview {
   readonly counts: TokenImportCounts;

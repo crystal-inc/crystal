@@ -43,11 +43,9 @@ vi.mock('@/shared/api/client', () => ({
 }));
 const host = vi.hoisted(() => ({
   localAi: undefined as
-    | Pick<LocalAiHost, 'prepareProvider' | 'connectProvider'>
-    | undefined,
+    Pick<LocalAiHost, 'prepareProvider' | 'connectProvider'> | undefined,
   mcp: undefined as
-    | { relayOrigin: string; clientSetup: McpClientSetupHost }
-    | undefined,
+    { relayOrigin: string; clientSetup: McpClientSetupHost } | undefined,
 }));
 vi.mock('@/platform/clientHostRegistry', () => ({ getClientHost: () => host }));
 

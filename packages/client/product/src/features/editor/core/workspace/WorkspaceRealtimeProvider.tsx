@@ -91,8 +91,7 @@ export type WorkspaceRealtimeProviderClientFactory = (
 ) => WorkspaceRealtimeClient;
 
 export type WorkspaceAccessReadResult =
-  | WorkspaceAccess
-  | Readonly<{ kind: 'legacy-realtime' }>;
+  WorkspaceAccess | Readonly<{ kind: 'legacy-realtime' }>;
 
 export interface WorkspaceRealtimeProviderProps {
   /** Logical file identity for opening state, derived pictures and protocol hints. */
@@ -467,12 +466,10 @@ export async function openHostedWorkspaceResource(
   /** Late-bound: the compact session may answer before the handlers below exist. */
   const sessionHandlers: {
     onRoomAccess:
-      | ((access: 'owner' | 'editor' | 'commenter' | 'viewer') => void)
-      | null;
+      ((access: 'owner' | 'editor' | 'commenter' | 'viewer') => void) | null;
     refreshAccess: ((reason?: 'reconnect') => Promise<void>) | null;
     reopen:
-      | ((format: WorkspaceBackend, load?: CompactSnapshotLoad) => void)
-      | null;
+      ((format: WorkspaceBackend, load?: CompactSnapshotLoad) => void) | null;
   } = { onRoomAccess: null, refreshAccess: null, reopen: null };
   let earlyRoomAccess: 'owner' | 'editor' | 'commenter' | 'viewer' | undefined;
   let compactSession: CompactDocumentSession | null = null;

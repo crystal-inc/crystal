@@ -60,8 +60,7 @@ function legacyNestedToken(
   tokenId: TokenId,
 ): MaterializedToken | undefined {
   const yTokens = internals.ySets.get(setId)?.get(SET_TOKENS) as
-    | Y.Map<Y.Map<unknown>>
-    | undefined;
+    Y.Map<Y.Map<unknown>> | undefined;
   const yToken = yTokens?.get(tokenId);
   if (!yToken) return undefined;
   batch.shadowTokensDecoded += 1;

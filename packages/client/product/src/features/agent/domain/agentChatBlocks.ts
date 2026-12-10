@@ -17,10 +17,7 @@ export type AgentChatActivityBlock = Readonly<{
   items: readonly ActivityItem[];
 }>;
 export type AgentChatBlock =
-  | Message
-  | Tool
-  | StandaloneItem
-  | AgentChatActivityBlock;
+  Message | Tool | StandaloneItem | AgentChatActivityBlock;
 
 /** Adding a standalone item kind makes it a chronology boundary everywhere. */
 export const STANDALONE_AGENT_ITEM_KINDS: readonly AgentChatItemView['kind'][] =
@@ -41,8 +38,7 @@ export function buildAgentChatBlocks(
 ): readonly AgentChatBlock[] {
   const blocks: AgentChatBlock[] = [];
   let group:
-    | { kind: 'activity-group'; key: string; items: ActivityItem[] }
-    | undefined;
+    { kind: 'activity-group'; key: string; items: ActivityItem[] } | undefined;
   for (const item of items) {
     if (isStandaloneAgentChatItem(item)) {
       blocks.push(item);

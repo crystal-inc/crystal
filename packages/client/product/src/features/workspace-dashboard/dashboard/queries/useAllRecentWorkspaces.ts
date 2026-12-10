@@ -15,13 +15,11 @@ export function useAllRecentWorkspaces() {
   const teams = useTeams();
   const queries: WorkspaceQuery[] = [
     { kind: 'recent', teamId: null, userId: identity.userId },
-    ...(teams.data ?? []).map(
-      (team): WorkspaceQuery => ({
-        kind: 'recent',
-        teamId: team.id,
-        userId: identity.userId,
-      }),
-    ),
+    ...(teams.data ?? []).map((team): WorkspaceQuery => ({
+      kind: 'recent',
+      teamId: team.id,
+      userId: identity.userId,
+    })),
     { kind: 'shared-with-me', userId: identity.userId },
   ];
   const recent = useWorkspaceCollections(queries, openedMostRecentFirst);

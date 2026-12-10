@@ -1434,13 +1434,11 @@ export function validateComponents(
     throw new Error(`${label}.appearance is invalid`);
   }
   const componentSet = value.componentSet as
-    | Record<string, unknown>
-    | undefined;
+    Record<string, unknown> | undefined;
   const instance = value.instance as Record<string, unknown> | undefined;
   const image = value.image as Record<string, unknown> | undefined;
   const propertyDefs = value.componentPropertyDefs as
-    | Record<string, unknown>
-    | undefined;
+    Record<string, unknown> | undefined;
   if (componentSet !== undefined)
     assertNonEmptyString(
       componentSet.defaultVariantId,

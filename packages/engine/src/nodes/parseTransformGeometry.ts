@@ -17,8 +17,7 @@ export interface FinitePoint {
 }
 
 export type TransformGeometryResult<T> =
-  | { ok: true; value: T }
-  | { ok: false; error: InvalidNodeGeometryError };
+  { ok: true; value: T } | { ok: false; error: InvalidNodeGeometryError };
 
 type NodeFromInput<TInput> = TInput extends { node: infer TNode }
   ? TNode

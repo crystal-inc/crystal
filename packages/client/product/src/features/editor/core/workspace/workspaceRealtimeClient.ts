@@ -316,8 +316,7 @@ export interface WorkspaceRealtimeClient {
 }
 
 export type WorkspaceAccessRefreshReason =
-  | 'reconnect'
-  | Readonly<{ kind: 'room-permission'; access: RoomAccess }>;
+  'reconnect' | Readonly<{ kind: 'room-permission'; access: RoomAccess }>;
 
 export interface WorkspaceRealtimeClientOptions {
   readonly document: WorkspaceDoc;

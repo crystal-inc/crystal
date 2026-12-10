@@ -253,14 +253,12 @@ export function preparePropertySource(
           fills,
           normalizedTarget,
           reference,
-        ).map(
-          ({ binding, source }): SetBindingSourceIntent => ({
-            kind: 'set-binding-source',
-            target: input.sceneTarget,
-            binding,
-            source,
-          }),
-        ),
+        ).map(({ binding, source }): SetBindingSourceIntent => ({
+          kind: 'set-binding-source',
+          target: input.sceneTarget,
+          binding,
+          source,
+        })),
       ],
     },
   };

@@ -1,11 +1,7 @@
 import type { AutoLayoutCanvasHit } from '../../render-core/chrome/autoLayoutCanvasState';
 
 export type AutoLayoutCompetitor =
-  | 'spacing'
-  | 'corner'
-  | 'transform'
-  | 'label'
-  | 'body';
+  'spacing' | 'corner' | 'transform' | 'label' | 'body';
 interface Candidate {
   readonly kind: AutoLayoutCompetitor;
   readonly distancePx: number;

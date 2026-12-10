@@ -433,8 +433,7 @@ function forEachStructIn(
 ): boolean {
   for (const [client, ranges] of ds.clients as Map<number, DeleteRange[]>) {
     const structs = store.clients.get(client) as
-      | Array<Y.Item | Y.GC>
-      | undefined;
+      Array<Y.Item | Y.GC> | undefined;
     if (!structs || structs.length === 0) continue;
     const last = structs[structs.length - 1]!;
     const limit = last.id.clock + last.length;

@@ -71,8 +71,8 @@ describe.each(engines)('imported responsive flow (%s)', (_engine, open) => {
               layout: 'responsive',
             });
       if (!result.ok) throw new Error(result.error.kind);
-      const nodes = ['h1 text', 'p text', 'nav'].map(
-        (name) => imported.nodes.find((node) => node.name === name)!,
+      const nodes = ['h1 text', 'p text', 'nav'].map((name) =>
+        imported.nodes.find((node) => node.name === name)!,
       );
       await page.goto('about:blank');
       await page.setContent(result.html);

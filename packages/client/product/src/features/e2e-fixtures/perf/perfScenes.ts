@@ -39,10 +39,7 @@ import { populateModernBench } from '@/features/editor/bench/modern/populateMode
  */
 type EffectSceneId = keyof typeof EFFECT_SCENE_BOARDS;
 export type PerfSceneId =
-  | ModernBenchSceneId
-  | EffectSceneId
-  | 'mixed-10k'
-  | 'mixed-100k';
+  ModernBenchSceneId | EffectSceneId | 'mixed-10k' | 'mixed-100k';
 
 function isEffectScene(id: string): id is EffectSceneId {
   return Object.hasOwn(EFFECT_SCENE_BOARDS, id);

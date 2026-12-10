@@ -201,8 +201,7 @@ class FingerprintRun {
   /** Per program id, read once per run (a call-local memo; nothing outlives the run). */
   private readonly programDigests = new Map<string, string | null>();
   private fonts:
-    | readonly { readonly key: string; readonly digest: string }[]
-    | undefined;
+    readonly { readonly key: string; readonly digest: string }[] | undefined;
   private pageOrder: readonly string[] | undefined;
 
   private readonly workspace: PageFingerprintWorkspace;

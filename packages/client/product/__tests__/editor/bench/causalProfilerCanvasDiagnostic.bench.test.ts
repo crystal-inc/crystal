@@ -125,8 +125,7 @@ describe('causal profiler canvas diagnostic', () => {
       const collectGarbage = requireFullGc(Reflect.get(globalThis, 'gc'));
       const sceneBuildCounts = new Map<BenchSceneId, number>();
       let observationGraph:
-        | ReturnType<typeof createStandaloneSceneGraph>
-        | undefined;
+        ReturnType<typeof createStandaloneSceneGraph> | undefined;
       const beforeObservation = (): void => {
         collectGarbage();
         if (observationGraph !== undefined) {

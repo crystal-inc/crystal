@@ -163,11 +163,7 @@ function initialSharingSnapshot(): ResourceSharingSnapshot {
 
 function fixture(
   surface:
-    | 'share'
-    | 'request'
-    | 'denied-editor'
-    | 'project'
-    | 'invitation' = 'share',
+    'share' | 'request' | 'denied-editor' | 'project' | 'invitation' = 'share',
   shareSurface?: ReactNode,
 ) {
   const fake = createFakeWorkspaceCatalog();

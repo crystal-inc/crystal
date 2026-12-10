@@ -261,8 +261,7 @@ export function authorizeRpcRequest(
 }
 
 export function validatePermissionRegistry():
-  | { readonly ok: true }
-  | { readonly ok: false; readonly error: string } {
+  { readonly ok: true } | { readonly ok: false; readonly error: string } {
   const names = Object.keys(PERMISSION_REGISTRY);
   if (
     names.length !== PERMISSION_NAMES.length ||

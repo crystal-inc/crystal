@@ -58,9 +58,8 @@ it.each([1, 2, 400])(
       })),
     });
     const { graph, local } = mounted;
-    const nodes = Array.from(
-      { length: count },
-      (_, i) => graph.getNode(`r${i}`)!,
+    const nodes = Array.from({ length: count }, (_, i) =>
+      graph.getNode(`r${i}`)!,
     );
     const { start, prepared, session } = prepareEditorDrag(
       mounted,

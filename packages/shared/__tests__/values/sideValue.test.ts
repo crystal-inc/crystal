@@ -101,8 +101,8 @@ describe('side values', () => {
       fc.property(
         fc.oneof(
           fc.integer().map((value): SideValue<number> => uniformValue(value)),
-          arbitrarySides.map(
-            (values): SideValue<number> => perSideValue(values),
+          arbitrarySides.map((values): SideValue<number> =>
+            perSideValue(values),
           ),
         ),
         (value) => {
@@ -122,8 +122,8 @@ describe('side values', () => {
       fc.property(
         fc.oneof(
           fc.integer().map((value): SideValue<number> => uniformValue(value)),
-          arbitrarySides.map(
-            (values): SideValue<number> => perSideValue(values),
+          arbitrarySides.map((values): SideValue<number> =>
+            perSideValue(values),
           ),
         ),
         (value) => {

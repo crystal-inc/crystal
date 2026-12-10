@@ -45,10 +45,7 @@ export interface RenderedBounds {
  * would surface it verbatim, but neither is authorable through the get/set surface.
  */
 export type ComponentPropertyType =
-  | 'variant'
-  | 'boolean'
-  | 'text'
-  | 'instanceSwap';
+  'variant' | 'boolean' | 'text' | 'instanceSwap';
 
 /**
  * One resolved component-property value on an instance — mirrors a Figma

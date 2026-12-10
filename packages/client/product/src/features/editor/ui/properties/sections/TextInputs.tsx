@@ -655,10 +655,7 @@ export function TextInputs({
                         target,
                         PROPERTY_TARGET.text.autoResize,
                         value as
-                          | 'fixed'
-                          | 'auto-height'
-                          | 'auto-width'
-                          | 'auto-both',
+                          'fixed' | 'auto-height' | 'auto-width' | 'auto-both',
                       ),
                     );
                   }}

@@ -32,7 +32,7 @@ function deferred() {
 function ops(buffer: ArrayBuffer): number[] {
   const view = new DataView(buffer),
     result: number[] = [];
-  for (let cursor = HEADER_SIZE; cursor < buffer.byteLength; ) {
+  for (let cursor = HEADER_SIZE; cursor < buffer.byteLength;) {
     result.push(view.getUint8(cursor));
     cursor += RECORD_TAG_V2_SIZE + view.getUint32(cursor + 4, true);
   }

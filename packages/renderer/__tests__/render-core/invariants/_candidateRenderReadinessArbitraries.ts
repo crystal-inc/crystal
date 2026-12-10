@@ -72,11 +72,7 @@ export function readyAcknowledgement(
 }
 
 type AcknowledgementMode =
-  | 'ready'
-  | 'unsupported'
-  | 'identity-mismatch'
-  | 'duplicate'
-  | 'missing';
+  'ready' | 'unsupported' | 'identity-mismatch' | 'duplicate' | 'missing';
 
 function acknowledgementsFor(
   resource: CandidateRenderRequiredResourceV1,

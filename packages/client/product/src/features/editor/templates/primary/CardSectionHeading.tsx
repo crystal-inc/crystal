@@ -33,8 +33,7 @@ export function CardSectionHeading({
   compact?: boolean;
   children: ReactNode;
 } & (
-  | { open: boolean; onToggle(): void }
-  | { open?: never; onToggle?: never }
+  { open: boolean; onToggle(): void } | { open?: never; onToggle?: never }
 )) {
   return (
     <div

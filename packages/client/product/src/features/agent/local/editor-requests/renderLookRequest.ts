@@ -337,8 +337,7 @@ async function captureLookScene(
       nodeIds.map((id) => [id, graph.getNode(id)!.components.transform]),
     );
     let rendered:
-      | SceneRasterizerResultV1
-      | { ok: true; artifact: LocalLookCapture };
+      SceneRasterizerResultV1 | { ok: true; artifact: LocalLookCapture };
     try {
       const rasterRequest: Omit<SceneRasterizerRequestV1, 'materialization'> = {
         ...(deps.observer ? { onPhase: deps.observer } : {}),

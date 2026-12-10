@@ -33,9 +33,7 @@ export type AgentAttachmentGateway = Readonly<{
 }>;
 
 export type AttachmentUploadFailure =
-  | 'unreadable'
-  | 'too-large'
-  | 'unsupported';
+  'unreadable' | 'too-large' | 'unsupported';
 const FAILURE_MESSAGES: Readonly<Record<AttachmentUploadFailure, string>> = {
   unreadable: 'ATTACHMENT_UPLOAD_UNREADABLE',
   'too-large': 'ATTACHMENT_UPLOAD_TOO_LARGE',

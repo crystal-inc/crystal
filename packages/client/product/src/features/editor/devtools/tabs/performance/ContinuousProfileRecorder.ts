@@ -19,11 +19,7 @@ type ProfileTraceHeartbeat = Parameters<
 >[1];
 
 export type ProfileRecorderStatus =
-  | 'idle'
-  | 'starting'
-  | 'recording'
-  | 'stopping'
-  | 'failed';
+  'idle' | 'starting' | 'recording' | 'stopping' | 'failed';
 
 export interface ProfileRecorderSnapshot {
   available: boolean;

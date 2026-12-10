@@ -100,8 +100,7 @@ export function readInstanceOverrideProperties(
   yNode: Y.Map<unknown>,
 ): Overrides | undefined {
   const legacy = yNode.get(INSTANCE_OVERRIDES_PROPERTIES) as
-    | Overrides
-    | undefined;
+    Overrides | undefined;
   // Every write of an entry also sets the marker in the same transaction (a
   // concurrent removal cannot delete a marker it never saw), so a node
   // without the marker has no entries and its keys need not be scanned.

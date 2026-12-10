@@ -13,8 +13,7 @@ import interVariableUrl from '@/assets/fonts/InterVariable.ttf?url';
 import interVariableItalicUrl from '@/assets/fonts/InterVariable-Italic.ttf?url';
 
 export type CandidateRenderE2EScenario =
-  | 'capability-corpus'
-  | 'missing-font-readiness';
+  'capability-corpus' | 'missing-font-readiness';
 
 export const CANDIDATE_RENDER_CAPABILITY_ROOT_ID =
   'frontier-render-capability-root';

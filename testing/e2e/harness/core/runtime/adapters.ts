@@ -70,22 +70,14 @@ export const INPUT_PROGRAM_ADAPTER_CAPABILITIES = {
 } satisfies Record<InputCapability, InputAdapterCapability>;
 
 export type AccessibilityAdapterKey =
-  | 'web-aria'
-  | 'macos-xctest'
-  | 'ios-xctest'
-  | 'android-uiautomator';
+  'web-aria' | 'macos-xctest' | 'ios-xctest' | 'android-uiautomator';
 export type InputAdapterKey =
-  | 'web-bidi'
-  | 'macos-native-pointer'
-  | 'macos-w3c'
-  | 'appium-touch';
+  'web-bidi' | 'macos-native-pointer' | 'macos-w3c' | 'appium-touch';
 export type FileAdapterKey = 'web-upload' | 'macos-open-panel';
 export type VisualAdapterKey = 'web-wdio-visual' | 'macos-png';
 export type NativeAdapterKey = 'macos-xctest-shell';
 export type SessionAdapterKey =
-  | 'web-navigation'
-  | 'embedded-reset'
-  | 'appium-relaunch';
+  'web-navigation' | 'embedded-reset' | 'appium-relaunch';
 export type EvidenceAdapterKey =
   | 'web-webdriver'
   | 'embedded-webdriver'

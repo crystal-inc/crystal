@@ -31,16 +31,12 @@ export type NodeTokenThemeOverrideFailure =
   | {
       readonly ok: false;
       readonly reason:
-        | 'MissingPage'
-        | 'MissingNode'
-        | 'Locked'
-        | 'DanglingThemeOverride';
+        'MissingPage' | 'MissingNode' | 'Locked' | 'DanglingThemeOverride';
       readonly ids?: readonly string[];
     };
 
 export type NodeTokenThemeOverrideResult =
-  | { readonly ok: true }
-  | NodeTokenThemeOverrideFailure;
+  { readonly ok: true } | NodeTokenThemeOverrideFailure;
 
 export function createTokenThemeGroup(
   mutation: WorkspaceMutationContext,

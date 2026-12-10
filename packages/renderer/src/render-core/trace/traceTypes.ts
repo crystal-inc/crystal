@@ -183,9 +183,7 @@ export interface TraceSessionStopV2 extends TraceRecordEnvelopeV2 {
 }
 
 export type TraceRecordV2 =
-  | TraceCapabilitiesRecordV2
-  | TraceCausalRecordV2
-  | TraceSessionStopV2;
+  TraceCapabilitiesRecordV2 | TraceCausalRecordV2 | TraceSessionStopV2;
 
 interface MutableLossLedgerEntry {
   occurred: number;

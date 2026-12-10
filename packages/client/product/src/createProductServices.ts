@@ -152,8 +152,7 @@ export function createProductServices(options: {
     return clientHost.localAi;
   };
   const localDevice = ():
-    | Pick<LocalAiHost, 'deviceId' | 'localFile'>
-    | undefined => {
+    Pick<LocalAiHost, 'deviceId' | 'localFile'> | undefined => {
     const host = installedLocalHost();
     if (!host) return undefined;
     return {
@@ -642,8 +641,7 @@ export function createProductServices(options: {
     beforeSend: assertFull,
   });
   let agentOrigin:
-    | { scope: HostedCatalogScope; signal: AbortSignal }
-    | undefined;
+    { scope: HostedCatalogScope; signal: AbortSignal } | undefined;
   const captureAgentRequest = (documentId?: string, libraryId?: string) => {
     assertFull();
     if (documentId) {

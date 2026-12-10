@@ -30,17 +30,9 @@ export type AgentTimelineEvent = Omit<PersistedAgentSessionEvent, 'payload'> & {
 
 /** A pure projection of the ordered session log. `lastSeq` makes replay after reconnect idempotent. */
 export type AgentTurnPhase =
-  | 'queued'
-  | 'running'
-  | 'paused'
-  | 'completed'
-  | 'failed'
-  | 'cancelled';
+  'queued' | 'running' | 'paused' | 'completed' | 'failed' | 'cancelled';
 export type AgentSubagentStatus =
-  | 'running'
-  | 'completed'
-  | 'failed'
-  | 'cancelled';
+  'running' | 'completed' | 'failed' | 'cancelled';
 
 export interface AgentTextItem {
   readonly kind: 'text';

@@ -68,9 +68,10 @@ const scenarios = (values: fc.Arbitrary<number>): fc.Arbitrary<Scenario> => {
       { weight: 1, arbitrary: fc.constant<Event>({ kind: 'open' }) },
       {
         weight: 3,
-        arbitrary: writes.map(
-          (w): Event => ({ kind: 'scopeWrite', writes: w }),
-        ),
+        arbitrary: writes.map((w): Event => ({
+          kind: 'scopeWrite',
+          writes: w,
+        })),
       },
       {
         weight: 1,

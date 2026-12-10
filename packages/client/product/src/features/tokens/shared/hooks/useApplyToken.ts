@@ -80,8 +80,7 @@ export function useApplyToken() {
       const applicable: Array<{
         resolved: ResolvedSceneTarget;
         targetOverride:
-          | ReturnType<NonNullable<typeof explicitTarget>>
-          | undefined;
+          ReturnType<NonNullable<typeof explicitTarget>> | undefined;
         targets: readonly BindingTarget[] | undefined;
         propertyTargets: readonly PropertySourceTarget[] | undefined;
       }> = [];

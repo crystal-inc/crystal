@@ -17,11 +17,7 @@ import { loadScriptFile } from '../script/scriptCatalog';
  * between two runs is exact, not an estimate.
  */
 export type ComplexityClass =
-  | 'O(1)'
-  | 'O(log n)'
-  | 'O(n)'
-  | 'O(n log n)'
-  | 'O(n^2)';
+  'O(1)' | 'O(log n)' | 'O(n)' | 'O(n log n)' | 'O(n^2)';
 
 /**
  * A DECLARED scaling gate for one metric under one script, checked across scene sizes.

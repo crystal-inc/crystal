@@ -103,9 +103,7 @@ function preflightPreparedTokenWrite(
   | {
       readonly ok: false;
       readonly reason:
-        | 'TokenLocationConflict'
-        | 'StaleSource'
-        | 'DestinationMissing';
+        'TokenLocationConflict' | 'StaleSource' | 'DestinationMissing';
     } {
   const validPath = invalidNameFailure(validateTokenPath(token.path));
   if (validPath) return validPath;

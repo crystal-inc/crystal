@@ -242,17 +242,11 @@ export interface FigmaLayoutGrid {
  *  axes are represented separately by explicit set axes and variant coordinates).
  *  `COLOR` has no crystal equivalent. */
 export type FigmaComponentPropType =
-  | 'BOOL'
-  | 'TEXT'
-  | 'COLOR'
-  | 'INSTANCE_SWAP';
+  'BOOL' | 'TEXT' | 'COLOR' | 'INSTANCE_SWAP';
 
 /** Which node field a child binds to its property. */
 export type FigmaComponentPropNodeField =
-  | 'VISIBLE'
-  | 'TEXT_DATA'
-  | 'OVERRIDDEN_SYMBOL_ID'
-  | 'INHERIT_FILL_STYLE_ID';
+  'VISIBLE' | 'TEXT_DATA' | 'OVERRIDDEN_SYMBOL_ID' | 'INHERIT_FILL_STYLE_ID';
 
 /** A property value — exactly one of the three fields is populated per the kiwi
  *  union (bool → BOOL, text → TEXT, guid → INSTANCE_SWAP / COLOR-style). */

@@ -1202,11 +1202,9 @@ describe('TokenStore immutable ownership views', () => {
     });
 
     const locationIndex = (store as any).getTokenLocationIndex?.() as
-      | Map<TokenId, unknown>
-      | undefined;
+      Map<TokenId, unknown> | undefined;
     const pathIndex = (store as any).getTokenPathIndex?.() as
-      | Map<string, Map<string, unknown>>
-      | undefined;
+      Map<string, Map<string, unknown>> | undefined;
     expect(locationIndex).toBeDefined();
     expect(pathIndex).toBeDefined();
     expect(() => locationIndex!.clear()).toThrow();

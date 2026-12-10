@@ -26,8 +26,7 @@ export function persistSceneMirror(input: {
    * only one opening can show.
    */
   readonly openingPage: () =>
-    | { readonly id: string; readonly first: boolean }
-    | undefined;
+    { readonly id: string; readonly first: boolean } | undefined;
   /** The canvas's box in the window; `null` while it is not laid out. */
   readonly frame: () => SceneMirrorFrame | null;
   readonly isSettled: () => boolean;

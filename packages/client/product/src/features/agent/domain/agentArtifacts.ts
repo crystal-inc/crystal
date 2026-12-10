@@ -11,8 +11,7 @@ export type CurrentChatComponentArtifact = Extract<
 > &
   AgentChatComponent;
 export type CurrentAgentArtifact =
-  | Exclude<AgentArtifact, { kind: 'ui' }>
-  | CurrentChatComponentArtifact;
+  Exclude<AgentArtifact, { kind: 'ui' }> | CurrentChatComponentArtifact;
 
 export interface AgentArtifactEntry {
   readonly seq: number;

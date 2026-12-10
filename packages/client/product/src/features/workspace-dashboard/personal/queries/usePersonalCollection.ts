@@ -6,10 +6,7 @@ import { useSharingScopeActive } from '@/features/sharing/queries/useResourceSha
 import { type ProjectRecord, type TrashEntry } from '@repo/api-contracts';
 
 export type PersonalCollection =
-  | 'drafts'
-  | 'shared-with-me'
-  | 'favorites'
-  | 'resource-trash';
+  'drafts' | 'shared-with-me' | 'favorites' | 'resource-trash';
 export function usePersonalCollection(kind: PersonalCollection) {
   const { catalog, identity, hosted, queryOptions } = useWorkspaceCatalog();
   const active = useSharingScopeActive(hosted);

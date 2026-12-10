@@ -7,11 +7,7 @@ import {
 import { cn } from '../utils/cn';
 
 type ButtonVariant =
-  | 'default'
-  | 'primary'
-  | 'destructive'
-  | 'ghost'
-  | 'menuGhost';
+  'default' | 'primary' | 'destructive' | 'ghost' | 'menuGhost';
 
 interface ButtonProps extends Omit<
   ButtonHTMLAttributes<HTMLButtonElement>,

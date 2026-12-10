@@ -403,14 +403,12 @@ export class YjsOracleUndo extends Undo {
 
   override peekUndoLabel(): string | undefined {
     return this.manager.undoStack.at(-1)?.meta.get('label') as
-      | string
-      | undefined;
+      string | undefined;
   }
 
   override peekRedoLabel(): string | undefined {
     return this.manager.redoStack.at(-1)?.meta.get('label') as
-      | string
-      | undefined;
+      string | undefined;
   }
 
   override on(event: UndoEventType, handler: UndoEventHandler): () => void {

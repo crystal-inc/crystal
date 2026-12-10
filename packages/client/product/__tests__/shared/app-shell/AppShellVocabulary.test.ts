@@ -12,9 +12,7 @@ const EDITOR_NAMESPACE_SOURCE = join(
 );
 const BAR_HEIGHT_SYMBOL = 'APP_SHELL_BAR_HEIGHT';
 type BarHeightProperty =
-  | 'height'
-  | 'gridTemplateRows'
-  | '--app-shell-bar-height';
+  'height' | 'gridTemplateRows' | '--app-shell-bar-height';
 interface BarHeightConsumer {
   readonly name: string;
   readonly sourcePath: string;

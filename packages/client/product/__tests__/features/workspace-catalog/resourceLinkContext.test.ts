@@ -341,8 +341,7 @@ it('shares the actor catalog feed with editor access while retaining the editor 
     return new Response(null, { status: 404 });
   });
   let opened:
-    | Awaited<ReturnType<typeof openHostedWorkspaceCatalog>>
-    | undefined;
+    Awaited<ReturnType<typeof openHostedWorkspaceCatalog>> | undefined;
   let editor: ReturnType<typeof createEditorResourceOrigin> | undefined;
   let stop = () => {};
   try {
