@@ -17,6 +17,7 @@ import {
 import { useAccountOnboarding } from './queries/useAccountOnboarding';
 import { useDeviceSetup } from './device/useDeviceSetup';
 import { requestStarterCanvas } from '@/features/tour/starter/starterCanvasRequest';
+import { PrepareStarterCanvas } from '@/features/tour/starter/StarterCanvas';
 
 /**
  * Loads the account's onboarding once, then lets the product open. A pending onboarding is not a
@@ -88,6 +89,7 @@ export function OnboardingBoundary({
       }}
       draftStore={replaying ? undefined : onboarding.draftStore}
     >
+      {serverPending || replaying ? <PrepareStarterCanvas /> : null}
       {children}
     </OnboardingSessionProvider>
   );

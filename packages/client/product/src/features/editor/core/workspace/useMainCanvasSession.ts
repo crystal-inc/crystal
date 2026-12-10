@@ -17,7 +17,6 @@ import { useEditorSpace } from './EditorSpaceContext';
 import { followPageCameras } from './mainPageCameras';
 import { getCanvasVisibleRect } from '../stores/canvasViewportSize';
 import { revealAgentFirstContent } from './revealAgentFirstContent';
-import { useOptionalNavigation } from '@/navigation/RouterProvider';
 
 /** The ready main editor owns one content registration, without dormant split resources. */
 export function useMainCanvasSession() {
@@ -26,9 +25,6 @@ export function useMainCanvasSession() {
   const surface = useWorkspaceSurface();
   const editor = useEditorSpace();
   const tabOwner = useOptionalEditorTabsOwner();
-  const route = useOptionalNavigation()?.route;
-  const focus =
-    route?.screen === 'editor' && route.focusNodeId ? [route.focusNodeId] : [];
   const [ownedSpace] = useState(createEditorSpace);
   const space = editor?.space ?? ownedSpace;
   const [session] = useState(() =>
@@ -63,7 +59,7 @@ export function useMainCanvasSession() {
     // Settle the opening page before pages follow their own cameras, so
     // opening it does not record the camera these ports held into another page.
     if (opening.pageId) ports.page.getState().setActivePageId(opening.pageId);
-    const cameras = followPageCameras(doc, ports, opening.cameras, focus);
+    const cameras = followPageCameras(doc, ports, opening.cameras);
     // The page's own camera; compatibility Main ports may still hold another
     // document's.
     const pageId = ports.page.getState().activePageId;

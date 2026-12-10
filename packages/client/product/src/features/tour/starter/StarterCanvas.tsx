@@ -1,13 +1,12 @@
 import { useMountEffect } from '@repo/shared/react';
 import { useCrystalImport } from '@/features/crystal-file';
-import { useCatalogNavigation } from '@/features/workspace-catalog';
 import { useImportDestination } from '@/features/workspace-dashboard/dashboard/components/BarImportMenu';
 import {
   claimStarterCanvas,
   settleStarterCanvas,
   useStarterCanvasRequest,
 } from './starterCanvasRequest';
-import { WELCOME_COVER_ID } from './welcomeCover';
+import { prepareWelcomeCanvas } from './prepareWelcomeCanvas';
 
 /**
  * Opens the welcome canvas for an account that has just finished its onboarding: a new file in
@@ -18,12 +17,18 @@ export function StarterCanvas() {
   return userId ? <OpenStarterCanvas userId={userId} /> : null;
 }
 
+/** Starts building the welcome canvas while an onboarding is open (`prepareWelcomeCanvas`). */
+export function PrepareStarterCanvas() {
+  useMountEffect(() => {
+    prepareWelcomeCanvas().catch((error: unknown) => {
+      console.error('Welcome canvas failed to load:', error);
+    });
+  });
+  return null;
+}
+
 function OpenStarterCanvas({ userId }: { userId: string }) {
-  const { target } = useImportDestination();
-  const { navigate } = useCatalogNavigation();
-  // Opens framed on the Cover, the rest of the brand one zoom-out away.
-  const openEditor = (workspaceId: string) =>
-    navigate({ screen: 'editor', workspaceId, focusNodeId: WELCOME_COVER_ID });
+  const { target, openEditor } = useImportDestination();
   const importer = useCrystalImport(
     target.location,
     openEditor,
@@ -33,9 +38,7 @@ function OpenStarterCanvas({ userId }: { userId: string }) {
   const open = async () => {
     if (!claimStarterCanvas(userId)) return;
     try {
-      // Loaded only here: no other account ever needs the canvas's source.
-      const { welcomeCanvasFile } = await import('./welcomeCanvas');
-      await importer.importFile(welcomeCanvasFile());
+      await importer.importFile(await prepareWelcomeCanvas());
     } finally {
       settleStarterCanvas();
     }

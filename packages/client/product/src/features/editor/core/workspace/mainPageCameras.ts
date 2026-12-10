@@ -13,14 +13,12 @@ const cameraOf = ({ x, y, scale }: ViewportState): ViewportState => ({
 /**
  * Main's camera per page. Leaving a page keeps where it was; showing a page
  * goes back there, or opens framed on its content (`showPageCamera`). One rule
- * for every way a page is shown: its tab, the pages list, a navigation to a node on it. `focus` names nodes
- * an opening view frames on the page holding them.
+ * for every way a page is shown: its tab, the pages list, a navigation to a node on it.
  */
 export function followPageCameras(
   document: Pick<WorkspaceDoc, 'getPage' | 'getUserPages'>,
   ports: Pick<CanvasViewStatePorts, 'page' | 'viewport' | 'viewportSize'>,
   saved: Readonly<Record<string, ViewportState>> = {},
-  focus?: readonly string[],
 ) {
   const cameras = new Map(
     Object.entries(saved).map(([pageId, camera]) => [pageId, cameraOf(camera)]),
@@ -34,7 +32,6 @@ export function followPageCameras(
       ports,
       cameras.get(pageId),
       () => page?.sceneGraph ?? null,
-      focus,
     );
   };
   const releasePage = ports.page.subscribe((next, previous) => {

@@ -65,3 +65,13 @@ describe('starter canvas request', () => {
     expect(claimStarterCanvas('user-a')).toBe(false);
   });
 });
+
+describe('prepareWelcomeCanvas', () => {
+  it('builds the file once and hands every caller the same one', async () => {
+    const { prepareWelcomeCanvas } =
+      await import('@/features/tour/starter/prepareWelcomeCanvas');
+    const first = prepareWelcomeCanvas();
+    expect(prepareWelcomeCanvas()).toBe(first);
+    expect((await first).name).toBe('Welcome to Crystal.crystal');
+  });
+});
