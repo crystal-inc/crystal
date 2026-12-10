@@ -39,7 +39,7 @@ catalogs:
     # @tanstack/react-query peer-deps on React; lives in this catalog so a
     # future React-version bump moves the query client in lockstep with the
     # framework (avoids the "RQ vN works only with React vM" gotcha).
-    "@tanstack/react-query": ^5.100.14
+    "@tanstack/react-query": ^5.108.4
     "@tanstack/react-virtual": ^3.14.13
 
   landing-react-19:
