@@ -527,8 +527,7 @@ fn same_scene_emits_deterministic_bytes() {
 fn round_endpoint_survives_vector_pdf_without_changing_the_flat_end() {
     use crate::scene::paint_data::{EndpointKind, PointsData, Stroke};
     use hayro::hayro_interpret::hayro_syntax::Pdf;
-    use hayro::hayro_interpret::InterpreterSettings;
-    use hayro::{render, RenderCache, RenderSettings};
+    use hayro::vello_cpu::color::palette::css::TRANSPARENT;
     use std::sync::Arc;
 
     let mut pool = ShapesPool::new();
@@ -559,12 +558,7 @@ fn round_endpoint_survives_vector_pdf_without_changing_the_flat_end() {
         "rounded solid stroke remains vector"
     );
     let pdf = Pdf::new(Arc::new(bytes)).expect("parse PDF");
-    let image = render(
-        &pdf.pages()[0],
-        &RenderCache::new(),
-        &InterpreterSettings::default(),
-        &RenderSettings::default(),
-    );
+    let image = super::pdf_oracle::rasterize_page(&pdf.pages()[0], 1.0, TRANSPARENT);
     let alpha =
         |x: usize, y: usize| image.data_as_u8_slice()[(y * image.width() as usize + x) * 4 + 3];
     assert!(
