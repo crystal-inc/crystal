@@ -940,13 +940,31 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
     }
 }
 
+/// What the users of a resource see change.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum ResourceChange {
+    /// Different pixels: a registration, a removal, or an image replacing its
+    /// placeholder.
+    Content,
+    /// The same picture at another resolution: a settled zoom's resample or a
+    /// detail.
+    Resolution,
+}
+
 /// Resource readiness/replacement invalidates every previously observed user,
 /// including cached users outside the current region. Existing variant ownership
 /// propagation remains the authority for nested/shared snapshot invalidation.
-pub(super) fn invalidate_resource_users(state: &mut RenderState, asset: u32) {
+pub(super) fn invalidate_resource_users(
+    state: &mut RenderState,
+    asset: u32,
+    change: ResourceChange,
+) {
     // Local and handoff commands may retain a placeholder or a replaced texture.
     // Registration AND actual upload/readiness transitions enter this owner.
-    state.invalidate_paint_commands();
+    match change {
+        ResourceChange::Content => state.invalidate_paint_commands(),
+        ResourceChange::Resolution => state.release_paint_commands(),
+    }
     release_text_image_paints(state, asset);
 
     let mut roots: HashSet<_> = state.pool.authored_image_users(asset).collect();
@@ -957,7 +975,7 @@ pub(super) fn invalidate_resource_users(state: &mut RenderState, asset: u32) {
             .iter()
             .filter_map(|(id, assets)| assets.contains(&asset).then_some(*id)),
     );
-    invalidate_resource_roots(state, roots.into_iter().collect());
+    repaint_resource_roots(state, roots.into_iter().collect());
 }
 
 /// Paint variants own image handles, so release them before replacing or
@@ -980,6 +998,13 @@ pub(super) fn invalidate_resource_roots(state: &mut RenderState, roots: Vec<u32>
         return;
     }
     state.invalidate_paint_commands();
+    repaint_resource_roots(state, roots);
+}
+
+fn repaint_resource_roots(state: &mut RenderState, roots: Vec<u32>) {
+    if roots.is_empty() {
+        return;
+    }
     let mut variants = HashSet::new();
     for &id in &roots {
         if let Some(variant) = state.pool.get(id).and_then(|s| s.instance_variant) {
