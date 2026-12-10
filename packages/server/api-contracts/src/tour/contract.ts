@@ -9,7 +9,7 @@ const TourReleaseSchema = z.number().int().positive();
 
 /** The newest release seen per track; a missing track is none seen. */
 export const TourProgressSchema = z
-  .object({ seen: z.record(TourTrackSchema, TourReleaseSchema) })
+  .object({ seen: z.partialRecord(TourTrackSchema, TourReleaseSchema) })
   .strict();
 export type TourProgress = z.infer<typeof TourProgressSchema>;
 
