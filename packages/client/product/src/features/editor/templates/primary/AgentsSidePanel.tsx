@@ -146,6 +146,7 @@ function AgentsListContent() {
         <button
           type='button'
           disabled={!canCreateChat}
+          data-tour-anchor='new-chat'
           onClick={() => newChat()}
           className='flex h-8 w-full shrink-0 items-center gap-2 rounded-[8px] px-2 text-left text-[13px] leading-5 text-[var(--dashboard-text)] transition-colors hover:bg-[var(--dashboard-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 disabled:pointer-events-none disabled:opacity-40'
         >

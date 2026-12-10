@@ -609,6 +609,7 @@ function PrimaryEditorBody({
                                 <button
                                   ref={chatTrigger}
                                   type='button'
+                                  data-tour-anchor='agents'
                                   aria-pressed={workSpace.agentsOpen}
                                   // Quiet like an inactive page tab: the
                                   // muted label and the tabs' icon ink, full
