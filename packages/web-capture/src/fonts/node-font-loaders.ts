@@ -87,7 +87,9 @@ function runInstanceWorker(
           message.bytes,
         ),
     );
-    worker.once('error', (error) => finish(error));
+    worker.once('error', (error) =>
+      finish(error instanceof Error ? error : new Error(String(error))),
+    );
     worker.once('exit', () =>
       finish(new Error('Font instance worker exited before completion')),
     );

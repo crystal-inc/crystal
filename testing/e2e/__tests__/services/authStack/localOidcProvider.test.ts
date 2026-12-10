@@ -3,7 +3,7 @@ import {
   createHash,
   createPublicKey,
   verify,
-  type JsonWebKey,
+  type webcrypto,
 } from 'node:crypto';
 import test from 'node:test';
 import { startLocalOidcProvider } from '../../../services/authStack/localOidcProvider.ts';
@@ -81,7 +81,7 @@ test('local provider binds its one-use authorization code to exact callback, cli
     assert.equal(claims.email_verified, true);
     assert.equal(claims.nonce, 'nonce-value');
     const jwks = (await (await fetch(`${fixture.issuer}/jwks`)).json()) as {
-      keys: JsonWebKey[];
+      keys: webcrypto.JsonWebKey[];
     };
     assert.ok(
       verify(
