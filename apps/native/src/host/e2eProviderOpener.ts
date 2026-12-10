@@ -102,8 +102,11 @@ export function createE2EProviderOpener(input: {
         url.password ||
         url.hash ||
         [...url.searchParams.keys()].sort().join(',') !==
-          'client,code_challenge' ||
+          'client,code_challenge,scheme' ||
         url.searchParams.get('client') !== 'native' ||
+        !/^crystal-auth(-dev-[a-z0-9]{1,32})?$/.test(
+          url.searchParams.get('scheme') ?? '',
+        ) ||
         !/^[A-Za-z0-9_-]{43}$/.test(
           url.searchParams.get('code_challenge') ?? '',
         )

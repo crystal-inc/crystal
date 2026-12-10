@@ -486,6 +486,9 @@ export async function runNativeLifecycle(
     const e2eConfig = {
       ...e2eOverlay,
       ...artifact.profile.configOverlay,
+      plugins: {
+        'deep-link': { desktop: { schemes: [artifact.profile.authScheme] } },
+      },
     };
 
     const signing = credentialSigning(artifact.profile.identifier);
@@ -501,6 +504,7 @@ export async function runNativeLifecycle(
       command: 'pnpm',
       args: ['build:e2e'],
       cwd: nativeRoot,
+      env: { VITE_NATIVE_AUTH_SCHEME: artifact.profile.authScheme },
     });
     remove(artifact.sourceBundlePath);
     await deps.run({
@@ -538,7 +542,7 @@ export async function runNativeLifecycle(
     stack,
     requireCanonicalIdentifier(tauriConfig.identifier),
   );
-  const authScheme = nativeDevAuthScheme(stack, deps.env ?? process.env);
+  const authScheme = nativeDevAuthScheme(stack);
   const windowTitle = `${profile.appName} · ${(deps.worktreeLabel ?? (() => gitWorktreeLabel(repoRoot)))()}`;
   const windows = tauriConfig.app?.windows?.map((window) =>
     window.label === 'main' ? { ...window, title: windowTitle } : window,
