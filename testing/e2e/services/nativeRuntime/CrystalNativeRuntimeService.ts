@@ -759,7 +759,7 @@ export class CrystalNativeRuntimeService implements Services.ServiceInstance {
   async before(
     _capabilities:
       | Capabilities.RequestedStandaloneCapabilities
-      | Capabilities.RequestedMultiremoteCapabilities,
+      | Capabilities.RequestedMultiRemoteCapabilities,
     _specs: string[],
     browser: NativeRuntimeServiceBrowser,
   ): Promise<void> {

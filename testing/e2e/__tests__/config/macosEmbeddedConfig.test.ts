@@ -113,6 +113,7 @@ test('macOS embedded execution uses one retry-free session', () => {
   assert.equal(config.waitforTimeout, 10_000);
   assert.deepEqual(config.mochaOpts, {
     timeout: E2E_TEST_TIMEOUT_MS,
+    failHookAffectedTests: false,
     retries: 0,
   });
   assert.equal(config.specFileRetries, 0);

@@ -1,8 +1,9 @@
-import { readdir } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { readdir, readFile } from 'node:fs/promises';
+import { basename, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { browser } from '@wdio/globals';
+import { zipSync } from 'fflate';
 
 import { fileAdapterKey, type FileAdapterKey } from './runtime/adapters.ts';
 import { createMacOsShell } from '../native/macosShell.ts';
@@ -81,9 +82,24 @@ type FileImportAdapter = (
   absolutePath: string,
 ) => Promise<void>;
 
+/**
+ * Copy a local file to the machine that runs the browser and answer its path
+ * there, local or on a device farm. It sends the one-file zip that the Selenium
+ * `file` command expects, as WebdriverIO 9's removed `uploadFile` did.
+ */
+export async function uploadFileToBrowser(
+  driver: Pick<WebdriverIO.Browser, 'file'>,
+  localPath: string,
+): Promise<string> {
+  const archive = zipSync({
+    [basename(localPath)]: new Uint8Array(await readFile(localPath)),
+  });
+  return driver.file(Buffer.from(archive).toString('base64'));
+}
+
 const FILE_IMPORT_ADAPTERS: Record<FileAdapterKey, FileImportAdapter> = {
   'web-upload': async (_target, _automationProfile, absolutePath) => {
-    const remotePath = await browser.uploadFile(absolutePath);
+    const remotePath = await uploadFileToBrowser(browser, absolutePath);
     const input = await browser.$(WEB_FILE_INPUT_SELECTOR);
     // `addValue` (Element Send Keys), never `setValue`: the product's input is
     // `hidden` and freshly created per pick, so it has nothing to clear, and

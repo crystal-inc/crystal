@@ -24,12 +24,11 @@ type NativeWindow = Window & {
 
 /** Capture actual native RGBA pixels, not the transparent WebView screenshot. */
 export async function readNativeCanvasPng(outputId?: string): Promise<Buffer> {
-  const result = await browser.executeAsync(
-    (
+  const result = await browser.execute(
+    async (
       outputId: string | undefined,
-      done: (value?: { error?: string; png?: string }) => void,
-    ) => {
-      void (async () => {
+    ): Promise<{ error?: string; png?: string }> => {
+      try {
         const invoke = (window as NativeWindow).__TAURI__?.core?.invoke;
         if (invoke === undefined)
           throw new Error('Native renderer IPC is unavailable');
@@ -75,19 +74,19 @@ export async function readNativeCanvasPng(outputId?: string): Promise<Buffer> {
         if (context === null)
           throw new Error('PNG encoding context unavailable');
         context.putImageData(new ImageData(rgba, width, height), 0, 0);
-        done({
+        return {
           png: image
             .toDataURL('image/png')
             .slice('data:image/png;base64,'.length),
-        });
-      })().catch((error: unknown) =>
-        done({
+        };
+      } catch (error: unknown) {
+        return {
           error:
             error instanceof Error
               ? error.message
               : 'Native canvas capture failed',
-        }),
-      );
+        };
+      }
     },
     outputId,
   );
@@ -99,25 +98,21 @@ export async function readNativeCanvasPng(outputId?: string): Promise<Buffer> {
 export async function readNativePresentation(
   outputId?: string,
 ): Promise<NativePresentationState> {
-  const result = await browser.executeAsync(
-    (
+  const result = await browser.execute(
+    async (
       outputId: string | undefined,
-      done: (value?: NativePresentationState | { error: string }) => void,
-    ) => {
+    ): Promise<NativePresentationState | { error: string }> => {
       const invoke = (window as NativeWindow).__TAURI__?.core?.invoke;
       if (invoke === undefined) {
-        done({ error: 'The native renderer IPC is unavailable.' });
-        return;
+        return { error: 'The native renderer IPC is unavailable.' };
       }
-      void invoke<NativePresentationState>(
+      return invoke<NativePresentationState>(
         'read_presentation_state',
         undefined,
         outputId ? { headers: { 'x-crystal-output': outputId } } : undefined,
-      ).then(done, () =>
-        done({
-          error: 'The native renderer presentation could not be read.',
-        }),
-      );
+      ).catch(() => ({
+        error: 'The native renderer presentation could not be read.',
+      }));
     },
     outputId,
   );
@@ -172,21 +167,17 @@ export interface NativeOutputGeometry {
 export async function readNativeOutputGeometry(
   outputId = 'main-canvas',
 ): Promise<NativeOutputGeometry> {
-  const result = await browser.executeAsync(
-    (
-      id: string,
-      done: (value?: NativeOutputGeometry | { error: string }) => void,
-    ) => {
+  const result = await browser.execute(
+    async (id: string): Promise<NativeOutputGeometry | { error: string }> => {
       const invoke = (window as NativeWindow).__TAURI__?.core?.invoke;
       if (!invoke) {
-        done({ error: 'Native renderer IPC is unavailable' });
-        return;
+        return { error: 'Native renderer IPC is unavailable' };
       }
-      void invoke<NativeOutputGeometry>(
+      return invoke<NativeOutputGeometry>(
         'read_canvas_output_geometry',
         undefined,
         { headers: { 'x-crystal-output': id } },
-      ).then(done, (error) => done({ error: String(error) }));
+      ).catch((error: unknown) => ({ error: String(error) }));
     },
     outputId,
   );
@@ -197,14 +188,13 @@ export async function readNativeOutputGeometry(
 
 /** Actual own NSWindow compositor pixels including Metal layers and web chrome. */
 export async function readNativeWindowPng(): Promise<Buffer> {
-  const result = await browser.executeAsync(
-    (done: (value?: { png?: string; error?: string }) => void) => {
+  const result = await browser.execute(
+    async (): Promise<{ png?: string; error?: string }> => {
       const invoke = (window as NativeWindow).__TAURI__?.core?.invoke;
       if (!invoke) {
-        done({ error: 'Native compositor capture unavailable' });
-        return;
+        return { error: 'Native compositor capture unavailable' };
       }
-      void invoke<ArrayBuffer | number[]>('capture_canvas_window').then(
+      return invoke<ArrayBuffer | number[]>('capture_canvas_window').then(
         (raw) => {
           const bytes = new Uint8Array(raw);
           let binary = '';
@@ -212,9 +202,9 @@ export async function readNativeWindowPng(): Promise<Buffer> {
             binary += String.fromCharCode(
               ...Array.from(bytes.subarray(offset, offset + 32768)),
             );
-          done({ png: btoa(binary) });
+          return { png: btoa(binary) };
         },
-        (error) => done({ error: String(error) }),
+        (error: unknown) => ({ error: String(error) }),
       );
     },
   );
@@ -226,23 +216,21 @@ export async function readNativeWindowPng(): Promise<Buffer> {
 
 /** Existing LastFrame counters, explicitly addressed. This also arms native GPU timing. */
 export async function readNativeFrameMetrics(outputId?: string) {
-  const result = await browser.executeAsync(
-    (
+  const result = await browser.execute(
+    async (
       id: string | undefined,
-      done: (value?: { error?: string; bytes?: number[] }) => void,
-    ) => {
+    ): Promise<{ error?: string; bytes?: number[] }> => {
       const invoke = (window as NativeWindow).__TAURI__?.core?.invoke;
       if (!invoke) {
-        done({ error: 'Native renderer IPC unavailable' });
-        return;
+        return { error: 'Native renderer IPC unavailable' };
       }
-      void invoke<ArrayBuffer | number[]>(
+      return invoke<ArrayBuffer | number[]>(
         'read_frame_metrics',
         {},
         id ? { headers: { 'x-crystal-output': id } } : undefined,
       ).then(
-        (raw) => done({ bytes: Array.from(new Uint8Array(raw)) }),
-        (error) => done({ error: String(error) }),
+        (raw) => ({ bytes: Array.from(new Uint8Array(raw)) }),
+        (error: unknown) => ({ error: String(error) }),
       );
     },
     outputId,
