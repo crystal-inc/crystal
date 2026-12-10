@@ -2,7 +2,7 @@ import type { ViewportState } from '@repo/engine/geometry';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { CanvasViewStatePorts } from '../engine/canvasStateBinding';
 import { getCanvasVisibleRect } from '../stores/canvasViewportSize';
-import { frameOpeningView } from '../operations/viewport/frameOpeningView';
+import { showPageCamera } from '../operations/viewport/frameOpeningView';
 
 const cameraOf = ({ x, y, scale }: ViewportState): ViewportState => ({
   x,
@@ -12,9 +12,8 @@ const cameraOf = ({ x, y, scale }: ViewportState): ViewportState => ({
 
 /**
  * Main's camera per page. Leaving a page keeps where it was; showing a page
- * goes back there, or, on a page this device has never shown, opens framed on
- * its content (`frameOpeningView`). One rule for every way a page is shown:
- * its tab, the pages list, a navigation to a node on it. `focus` names nodes
+ * goes back there, or opens framed on its content (`showPageCamera`). One rule
+ * for every way a page is shown: its tab, the pages list, a navigation to a node on it. `focus` names nodes
  * an opening view frames on the page holding them.
  */
 export function followPageCameras(
@@ -30,15 +29,10 @@ export function followPageCameras(
   /** Show `pageId` through its remembered camera, or its opening view. */
   const show = (pageId: string) => {
     releaseFrame();
-    releaseFrame = () => {};
-    const camera = cameras.get(pageId);
-    if (camera) {
-      ports.viewport.getState().setViewport(camera);
-      return;
-    }
     const page = document.getPage(pageId);
-    releaseFrame = frameOpeningView(
+    releaseFrame = showPageCamera(
       ports,
+      cameras.get(pageId),
       () => page?.sceneGraph ?? null,
       focus,
     );
