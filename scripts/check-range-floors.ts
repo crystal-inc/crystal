@@ -38,6 +38,15 @@ const DEPENDENCY_SECTIONS = new Set([
 const SIMPLE_RANGE = /^(\^|~|>=)?(\d+)(?:\.(\d+))?(?:\.(\d+))?$/;
 const LOCKED_VERSION = /^(\d+)\.(\d+)\.(\d+)/;
 
+// Floors that may stay below the locked version, as `<location> <name>`.
+const ALLOWED_LOW_FLOORS = new Set([
+  // crystal-server's own lockfile locks 1.60.0, matching @repo/web-capture's
+  // exact pin at the crystal commit the server pins; this workspace locks
+  // 1.65.2. Removed by the crystal-server change that moves its crystal pointer
+  // and raises the floor to ^1.65.2.
+  'apps/server dependencies playwright',
+]);
+
 function unquote(key: string): string {
   return key.replace(/^'(.*)'$/, '$1').replace(/^"(.*)"$/, '$1');
 }
@@ -109,6 +118,7 @@ function compare(left: Version, right: Version): number {
 /** The ranges whose floor is below the version locked for them. */
 export function findLowFloors(ranges: readonly LockedRange[]): LockedRange[] {
   return ranges.filter((range) => {
+    if (ALLOWED_LOW_FLOORS.has(`${range.location} ${range.name}`)) return false;
     const floor = SIMPLE_RANGE.exec(range.specifier);
     const locked = LOCKED_VERSION.exec(range.version);
     if (!floor || !locked) return false;
