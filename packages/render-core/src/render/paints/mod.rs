@@ -37,6 +37,7 @@ mod tests;
 
 pub use blend::{apply_user_blend, skia_blend};
 pub(crate) use color::{rgba_color, unpack_color4f};
+pub(crate) use gradient::clamped_straight_gradient;
 
 use shaders::{angular_shader, diamond_shader, linear_shader, radial_shader};
 

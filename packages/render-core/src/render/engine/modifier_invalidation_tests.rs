@@ -755,7 +755,7 @@ fn drag_frame(state: &mut RenderState) -> FrameType {
     // advances the scene clock and consumes a deterministic work budget.
     let clock = FakeClock::starting_at(state.frame_counter as f64 * 16., 0.01);
     let outcome = state.render(16., &clock);
-    state.ctx.flush_submit_and_sync_cpu();
+    state.ctx.flush_submit_and_sync_cpu().expect("Skia flush");
     outcome
 }
 

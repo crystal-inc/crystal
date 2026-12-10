@@ -1,5 +1,5 @@
 Name: Skia
-Version: bundled in the Skia binaries of skia-bindings 0.97.2
+Version: bundled in the Skia binaries of skia-bindings 0.158.0
 License: BSD-3-Clause
 Source: https://skia.org
 

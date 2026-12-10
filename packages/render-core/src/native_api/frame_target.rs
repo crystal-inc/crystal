@@ -180,7 +180,7 @@ impl FrameTarget for OffscreenTarget {
     }
 
     fn end_frame(&mut self, ctx: &mut DirectContext) -> FramePresentOutcome {
-        ctx.flush_and_submit();
+        let _ = ctx.flush_and_submit();
         FramePresentOutcome::Presented
     }
 }
