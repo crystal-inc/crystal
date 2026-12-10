@@ -23,7 +23,7 @@ catalog:
   zod: ^3.23.0
   yjs: ^13.6.30
   "@t3-oss/env-core": ^0.13.0
-  "@types/node": ^24.12.0
+  "@types/node": ^26.6.11
 
 # Named catalogs — strategic version islands. Each group bumps as a unit
 # (e.g. moving to React 20 = renaming `react-19` and updating every
