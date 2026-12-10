@@ -45,7 +45,7 @@ assert.equal(
 );
 assert.equal(packageJson.devDependencies['@cloudflare/vite-plugin'], '1.72.0');
 assert.equal(packageJson.devDependencies['@vitejs/plugin-rsc'], '0.5.41');
-assert.equal(packageJson.devDependencies.wrangler, '4.170.0');
+assert.equal(packageJson.devDependencies.wrangler, '4.171.0');
 
 assert.equal(wrangler.name, 'crystal-landing');
 assert.equal(wrangler.main, 'vinext/server/fetch-handler');
