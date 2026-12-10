@@ -160,6 +160,72 @@ impl AsyncFolderPickerDialogImpl for FileDialog {
 }
 
 //
+// File or Folder Picker
+//
+
+use crate::backend::FileOrFolderPickerDialogImpl;
+impl FileOrFolderPickerDialogImpl for FileDialog {
+    fn pick_file_or_folder(self) -> Option<PathBuf> {
+        run_dialog(
+            move |mtm| Panel::build_pick_file_or_folder(&self, mtm),
+            Panel::get_result,
+        )
+    }
+
+    fn pick_files_or_folders(self) -> Option<Vec<PathBuf>> {
+        run_dialog(
+            move |mtm| Panel::build_pick_files_or_folders(&self, mtm),
+            Panel::get_results,
+        )
+    }
+}
+
+use crate::backend::AsyncFileOrFolderPickerDialogImpl;
+impl AsyncFileOrFolderPickerDialogImpl for FileDialog {
+    fn pick_file_or_folder_async(self) -> DialogFutureType<Option<FileHandle>> {
+        let win = self.parent.as_ref().map(window_from_raw_window_handle);
+
+        let future = ModalFuture::new(
+            win,
+            move |mtm| Panel::build_pick_file_or_folder(&self, mtm),
+            |panel, res_id| {
+                if res_id == NSModalResponseOK {
+                    Some(panel.get_result().into())
+                } else {
+                    None
+                }
+            },
+        );
+
+        Box::pin(future)
+    }
+
+    fn pick_files_or_folders_async(self) -> DialogFutureType<Option<Vec<FileHandle>>> {
+        let win = self.parent.as_ref().map(window_from_raw_window_handle);
+
+        let future = ModalFuture::new(
+            win,
+            move |mtm| Panel::build_pick_files_or_folders(&self, mtm),
+            |panel, res_id| {
+                if res_id == NSModalResponseOK {
+                    Some(
+                        panel
+                            .get_results()
+                            .into_iter()
+                            .map(FileHandle::wrap)
+                            .collect(),
+                    )
+                } else {
+                    None
+                }
+            },
+        );
+
+        Box::pin(future)
+    }
+}
+
+//
 // File Save
 //
 

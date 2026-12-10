@@ -27,13 +27,13 @@ describe('test-only embedded WebDriver', () => {
 
     expect(cargo).not.toMatch(/^e2e-webdriver\s*=/m);
     expect(cargo).toMatch(
-      /tauri-plugin-wdio\s*=\s*\{[^}]*version\s*=\s*"1"[^}]*optional\s*=\s*true[^}]*\}/,
+      /tauri-plugin-wdio\s*=\s*\{[^}]*version\s*=\s*"=2\.0\.0-next\.1"[^}]*optional\s*=\s*true[^}]*\}/,
     );
     expect(cargo).toMatch(
       /e2e-runtime\s*=\s*\[\s*"render-core\/input-presentation-probe",\s*"objc2-quartz-core\/CABase",\s*"dep:objc2-screen-capture-kit",\s*"dep:tauri-plugin-wdio",\s*"dep:tauri-plugin-wdio-webdriver",\s*"dep:tauri-plugin-crystal-e2e-runtime",?\s*\]/,
     );
     expect(cargo).toMatch(
-      /tauri-plugin-wdio-webdriver\s*=\s*\{[^}]*version\s*=\s*"1"[^}]*optional\s*=\s*true[^}]*\}/,
+      /tauri-plugin-wdio-webdriver\s*=\s*\{[^}]*version\s*=\s*"=2\.0\.0-next\.1"[^}]*optional\s*=\s*true[^}]*\}/,
     );
     expect(cargo).toMatch(
       /tauri-plugin-crystal-e2e-runtime\s*=\s*\{[^}]*path\s*=\s*"plugins\/tauri-plugin-crystal-e2e-runtime"[^}]*optional\s*=\s*true[^}]*\}/,
@@ -52,7 +52,7 @@ describe('test-only embedded WebDriver', () => {
       /#\[cfg\(feature = "e2e-runtime"\)\]\s*pub mod own_window_capture;/,
     );
     const tauriDependency = cargo.match(/^tauri\s*=\s*\{[^}]*\}$/m)?.[0];
-    expect(tauriDependency).toContain('version = "~2.11.5"');
+    expect(tauriDependency).toContain('version = "~2.13.0"');
     const tauriFeatures = tauriDependency?.match(
       /features\s*=\s*(\[[^\]]*\])/,
     )?.[1];
@@ -80,7 +80,7 @@ describe('test-only embedded WebDriver', () => {
     }
     expect(packageJson).toMatchObject({
       devDependencies: {
-        '@wdio/tauri-plugin': '1.2.0',
+        '@wdio/tauri-plugin': '2.0.0-next.1',
       },
     });
     expect(main).toMatch(

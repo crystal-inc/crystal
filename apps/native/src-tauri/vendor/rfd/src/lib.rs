@@ -3,7 +3,7 @@
 //!
 //!   * Windows
 //!   * macOS
-//!   * Linux & BSDs (GTK3 or XDG Desktop Portal)
+//!   * Linux & BSDs (GTK or XDG Desktop Portal)
 //!   * WASM32 (async only)
 //!
 //! # Examples
@@ -37,28 +37,29 @@
 //!
 //! # Linux & BSD backends
 //!
-//! On Linux & BSDs, two backends are available, one using the [GTK3 Rust bindings](https://gtk-rs.org/)
+//! On Linux & BSDs, two backends are available, one using the [GTK Rust bindings](https://gtk-rs.org/)
 //! and the other using the [XDG Desktop Portal](https://github.com/flatpak/xdg-desktop-portal)
-//! D-Bus API through [ashpd](https://github.com/bilelmoussaoui/ashpd),
-//! [zbus](https://gitlab.freedesktop.org/dbus/zbus/) and [zenity](https://gitlab.gnome.org/GNOME/zenity).
+//! D-Bus API through `libdbus` or [zenity](https://gitlab.gnome.org/GNOME/zenity).
 //!
 //! ## GTK backend
-//! The GTK backend is used when the `xdg-portal` feature is disabled with the [`default-features = false`](https://doc.rust-lang.org/cargo/reference/features.html#dependency-features), and `gtk3` is enabled instead. The GTK3
+//! The GTK backend is used when the `xdg-portal` feature is disabled with the [`default-features = false`](https://doc.rust-lang.org/cargo/reference/features.html#dependency-features), and `gtk3` or `gtk4` is enabled instead. The GTK
 //! backend requires the C library and development headers to be installed to build RFD. The package
 //! names on various distributions are:
 //!
-//! | Distribution    | Installation Command |
-//! | --------------- | ------------ |
-//! | Fedora          | dnf install gtk3-devel   |
-//! | Arch            | pacman -S gtk3         |
-//! | Debian & Ubuntu | apt install libgtk-3-dev |
+//! | Distribution    | GTK3                     | GTK4                     |
+//! | --------------- | ------------------------ | ------------------------ |
+//! | Fedora          | dnf install gtk3-devel   | dnf install gtk4-devel   |
+//! | Arch            | pacman -S gtk3           | pacman -S gtk4           |
+//! | Debian & Ubuntu | apt install libgtk-3-dev | apt install libgtk-4-dev |
 //!
 //! ## XDG Desktop Portal backend
-//! The XDG Desktop Portal backend is used with the `xdg-portal` Cargo feature which is enabled by default. Either the `tokio` or `async-std` feature must be enabled. This backend will use either the GTK or KDE file dialog depending on the desktop environment
+//! The XDG Desktop Portal backend is used with the `xdg-portal` Cargo feature which is enabled by default. This backend will use either the GTK or KDE file dialog depending on the desktop environment
 //! in use at runtime.
 //!
-//! It does not have any non-Rust
-//! build dependencies, however it requires the user to have either the
+//! It requires the user to have `libdbus` system library (should be available on any systemd
+//! distro), if the library is not found `zenity` will be used instead.
+//!
+//! It requires the user to also have either the
 //! [GTK](https://github.com/flatpak/xdg-desktop-portal-gtk),
 //! [GNOME](https://gitlab.gnome.org/GNOME/xdg-desktop-portal-gnome), or
 //! [KDE](https://invent.kde.org/plasma/xdg-desktop-portal-kde/) XDG Desktop Portal backend installed
@@ -70,7 +71,7 @@
 //! they can all be installed simultaneously).
 //!
 //! [Zenity](https://gitlab.gnome.org/GNOME/zenity) is also required to display message dialogs,
-//! and is used for file dialogs if [ashpd] cannot.
+//! and is used for file dialogs if xdg portal fails.
 //!
 //! If you are packaging an application that uses RFD, ensure that both a supported portal backend and
 //! Zenity are installed with the package.
@@ -97,7 +98,8 @@
 //! Here is an [example](https://github.com/PolyMeilex/rfd/tree/master/examples/message-custom-buttons) using [embed-resource](https://docs.rs/embed-resource/latest/embed_resource/).
 //!
 //! # Cargo features
-//!  * `gtk3`: Uses GTK for dialogs on Linux & BSDs; has no effect on Windows and macOS
+//!  * `gtk3`: Uses GTK3 for dialogs on Linux & BSDs; has no effect on Windows and macOS
+//!  * `gtk4`: Uses GTK4 for dialogs on Linux & BSDs; has no effect on Windows and macOS
 //!  * `xdg-portal`: Uses XDG Desktop Portal instead of GTK on Linux & BSDs
 //!  * `common-controls-v6`: Use `TaskDialogIndirect` API from ComCtl32.dll v6 for showing message dialog. This is necessary if you need to customize dialog button texts.
 //!
@@ -133,10 +135,9 @@ mod file_handle;
 pub use file_handle::FileHandle;
 
 mod file_dialog;
-#[cfg(target_os = "macos")]
 mod oneshot;
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(target_family = "wasm"))]
 pub use file_dialog::FileDialog;
 
 pub use file_dialog::AsyncFileDialog;
