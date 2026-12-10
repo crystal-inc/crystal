@@ -72,7 +72,7 @@
     "@stryker-mutator/core": "catalog:testing",
     "@stryker-mutator/vitest-runner": "catalog:testing",
     "@vitest/coverage-v8": "catalog:testing",
-    "prettier": "^3.10.2",
+    "prettier": "^3.7.4",
     "tsx": "catalog:",
     "turbo": "^2.11.13",
     "typescript-task6": "npm:typescript@5.9.2"
