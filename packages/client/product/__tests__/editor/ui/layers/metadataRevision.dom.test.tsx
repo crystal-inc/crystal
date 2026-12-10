@@ -74,7 +74,7 @@ async function mountTree(setup: (doc: WorkspaceDoc) => void) {
 
 describe('Layers canonical metadata revision', () => {
   it('does no projection work when a real selected ordinary batch only moves', async () => {
-    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(
       function (this: HTMLElement) {
         return this.getAttribute('role') === 'tree' ? 480 : 50_000;
       },
@@ -205,7 +205,7 @@ describe('Layers canonical metadata revision', () => {
   });
 
   it('updates a layer name without remeasuring off-screen fixed-height rows', async () => {
-    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(
       function (this: HTMLElement) {
         return this.getAttribute('role') === 'tree' ? 120 : 50_000;
       },

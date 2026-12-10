@@ -35,17 +35,17 @@ assert.equal(
   packageJson.scripts['verify:cloudflare:built'],
   'node scripts/verify-cloudflare-config.js --built',
 );
-assert.equal(packageJson.dependencies.vinext, '1.0.0-beta.9');
-assert.equal(packageJson.dependencies['@vinext/cloudflare'], '1.0.0-beta.7');
+assert.equal(packageJson.dependencies.vinext, '1.4.7');
+assert.equal(packageJson.dependencies['@vinext/cloudflare'], '1.5.0');
 assert.equal(packageJson.dependencies.react, 'catalog:landing-react-19');
 assert.equal(packageJson.dependencies['react-dom'], 'catalog:landing-react-19');
 assert.equal(
   packageJson.dependencies['react-server-dom-webpack'],
   'catalog:landing-react-19',
 );
-assert.equal(packageJson.devDependencies['@cloudflare/vite-plugin'], '1.54.3');
-assert.equal(packageJson.devDependencies['@vitejs/plugin-rsc'], '0.5.34');
-assert.equal(packageJson.devDependencies.wrangler, '4.128.0');
+assert.equal(packageJson.devDependencies['@cloudflare/vite-plugin'], '1.72.0');
+assert.equal(packageJson.devDependencies['@vitejs/plugin-rsc'], '0.5.41');
+assert.equal(packageJson.devDependencies.wrangler, '4.170.0');
 
 assert.equal(wrangler.name, 'crystal-landing');
 assert.equal(wrangler.main, 'vinext/server/fetch-handler');

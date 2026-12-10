@@ -26,12 +26,12 @@
   },
   "dependencies": {
     "@crystal/plugin-runtime": "workspace:*",
-    "esbuild": "0.27.4",
+    "esbuild": "0.28.2",
     "ts-morph": "^24.0.0"
   },
   "devDependencies": {
-    "@figma/plugin-typings": "^1.138.0",
-    "@penpot/plugin-types": "^1.4.2",
+    "@figma/plugin-typings": "^1.143.0",
+    "@penpot/plugin-types": "^1.7.0",
     "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
     "@repo/vitest-config": "workspace:*",
