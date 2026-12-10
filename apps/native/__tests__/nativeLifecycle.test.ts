@@ -57,7 +57,7 @@ describe('native lifecycle', () => {
     );
   });
 
-  it('registers the hosted server callback on a separate dev app with local AI and MCP bundled, without a Node runtime', async () => {
+  it('registers its own slot scheme against the hosted server, with local AI and MCP bundled, without a Node runtime', async () => {
     const steps: NativeProcessStep[] = [];
     const files: string[] = [];
     await runNativeLifecycle('dev', {
@@ -95,7 +95,11 @@ describe('native lifecycle', () => {
     const overlay = JSON.parse(build!.args.at(-1)!);
     expect(overlay).toMatchObject({
       identifier: 'com.crystal.design.dev.s0',
-      plugins: { 'deep-link': { desktop: { schemes: ['crystal-auth'] } } },
+      // hosted.env names the release scheme; the dev app still registers its own, so a callback
+      // never reaches another installed Crystal.
+      plugins: {
+        'deep-link': { desktop: { schemes: ['crystal-auth-dev-s0'] } },
+      },
     });
     expect(overlay.bundle.resources).toBeUndefined();
     expect(
@@ -114,7 +118,7 @@ describe('native lifecycle', () => {
       files.some(
         (file) =>
           file.includes('/Info.plist:') &&
-          file.includes('<string>crystal-auth</string>'),
+          file.includes('<string>crystal-auth-dev-s0</string>'),
       ),
     ).toBe(true);
   });
@@ -744,6 +748,7 @@ describe('native lifecycle', () => {
         command: 'pnpm',
         args: ['build:e2e'],
         cwd: '/workspace/crystal/apps/native',
+        env: { VITE_NATIVE_AUTH_SCHEME: 'crystal-auth-dev-898c3b4ab794' },
       },
       {
         command: 'cargo',
@@ -755,7 +760,7 @@ describe('native lifecycle', () => {
           '--features',
           'e2e-runtime',
           '--config',
-          '{"app":{"withGlobalTauri":true},"identifier":"com.crystal.design.dev.w898c3b4ab794"}',
+          '{"app":{"withGlobalTauri":true},"identifier":"com.crystal.design.dev.w898c3b4ab794","plugins":{"deep-link":{"desktop":{"schemes":["crystal-auth-dev-898c3b4ab794"]}}}}',
         ],
         cwd: '/workspace/crystal/apps/native/src-tauri',
       },

@@ -6,9 +6,15 @@
  * Any application can register a URL scheme, so a deep link is untrusted input. It is only ever
  * a one-time code, useless without the PKCE verifier the product holds — but the host still
  * accepts exactly one shape, and only while an attempt is waiting for it.
+ *
+ * Every build registers its own scheme (`crystal-auth` for the release, `crystal-auth-dev-<id>`
+ * for a development or E2E build) and names it in the start URL (`scheme`), so the server returns
+ * the code to this app rather than to whichever installed Crystal macOS picks for the scheme.
  */
 
-const CALLBACK_PROTOCOL = `${import.meta.env.VITE_NATIVE_AUTH_SCHEME || 'crystal-auth'}:`;
+const CALLBACK_SCHEME =
+  import.meta.env.VITE_NATIVE_AUTH_SCHEME || 'crystal-auth';
+const CALLBACK_PROTOCOL = `${CALLBACK_SCHEME}:`;
 const CALLBACK_HOST = 'callback';
 const MAX_CODE_LENGTH = 512;
 
@@ -33,6 +39,13 @@ export function callbackCode(link: string): string | null {
   return code !== null && code.length > 0 && code.length <= MAX_CODE_LENGTH
     ? code
     : null;
+}
+
+/** The start URL naming this build's scheme, for the server's callback. */
+function withCallbackScheme(startUrl: string): string {
+  const url = new URL(startUrl);
+  url.searchParams.set('scheme', CALLBACK_SCHEME);
+  return url.toString();
 }
 
 export function createProviderSignIn(ports: ProviderSignInPorts) {
@@ -75,7 +88,7 @@ export function createProviderSignIn(ports: ProviderSignInPorts) {
       }
     });
     try {
-      if (!settled) await ports.openUrl(startUrl);
+      if (!settled) await ports.openUrl(withCallbackScheme(startUrl));
       return await outcome;
     } catch {
       return null;

@@ -6,7 +6,7 @@ The independent Tauri composition root for Crystal on macOS and iOS. It installs
 
 `src/host/createNativeHost.ts` owns Tauri navigation/history, native file saves, native renderer transport, and viewport policy. All `@tauri-apps/*` JavaScript dependencies and imports belong to this application, never to the shared product or web app.
 
-The packaged app (document served from `tauri://`) carries the session as a bearer token: the refresh token lives in the Keychain (`tauri-plugin-crystal-credentials`), and provider sign-in runs in the system browser (`tauri-plugin-opener`) and returns through a deep link (`tauri-plugin-deep-link`). The release scheme is `crystal-auth://`; `native:dev` uses a separate `crystal-auth-dev-s<slot>://` scheme for each dev-stack slot. A bare Vite preview (`pnpm --filter native dev:macos`, `http://localhost:5172` on slot 0) uses browser cookies and talks to its own origin, which proxies `/auth`, `/rpc` and `/realtime` to the slot's API. The same scheme opens the mailed account links an account created in the app receives: `<scheme>://confirm#token=…` and `<scheme>://reset#token=…` open the app's own screens, where the password is chosen (and, on confirm, the session opened) in the app; `src/host/invitationDeepLink.ts` admits only these shapes and `invitations#token=…`. The server's link page hands the token over only for links it mailed to the app (`client=native`), and keeps setting the password in the browser one click away. The E2E config replaces the app's capability list, so a permission a new plugin needs is granted in both `capabilities/default.json` and `tauri.e2e.conf.json`.
+The packaged app (document served from `tauri://`) carries the session as a bearer token: the refresh token lives in the Keychain (`tauri-plugin-crystal-credentials`), and provider sign-in runs in the system browser (`tauri-plugin-opener`) and returns through a deep link (`tauri-plugin-deep-link`). The release scheme is `crystal-auth://`; every dev app uses a separate `crystal-auth-dev-s<slot>://` scheme for its slot and every E2E build `crystal-auth-dev-<digest>://`. The app names its scheme in the provider start URL (`scheme`), and the server returns the code there, so a sign-in always lands in the app holding its PKCE verifier. A bare Vite preview (`pnpm --filter native dev:macos`, `http://localhost:5172` on slot 0) uses browser cookies and talks to its own origin, which proxies `/auth`, `/rpc` and `/realtime` to the slot's API. The same scheme opens the mailed account links an account created in the app receives: `<scheme>://confirm#token=…` and `<scheme>://reset#token=…` open the app's own screens, where the password is chosen (and, on confirm, the session opened) in the app; `src/host/invitationDeepLink.ts` admits only these shapes and `invitations#token=…`. The server's link page hands the token over only for links it mailed to the app (`client=native`), and keeps setting the password in the browser one click away. The E2E config replaces the app's capability list, so a permission a new plugin needs is granted in both `capabilities/default.json` and `tauri.e2e.conf.json`.
 
 `src-tauri/` is the native Rust application. It owns Tauri commands, native renderer integration, plugin services, and Apple-specific integration. It is built and run by the Tauri CLI; it is not a shared package.
 
@@ -133,10 +133,11 @@ the same hosted API, using `apps/native/hosted.env`. It starts Vite and the nati
 app without starting the local API or Docker services. Local AI and MCP remain
 on the user's Mac: the same bundled helper, installed Node runtime and loopback MCP
 server are built and started as in ordinary native development, so the private
-`crystal-server` submodule must be checked out to build the helper. The hosted
-server returns provider sign-in to `crystal-auth://callback`, so this dev mode registers that
-scheme too. If a release Crystal app is installed, macOS may route that callback
-to the other app; close the release app while testing provider sign-in.
+`crystal-server` submodule must be checked out to build the helper. Like every
+dev app it registers its slot's own `crystal-auth-dev-s<slot>://` scheme and names
+it when it starts provider sign-in; the server returns the code to that scheme, so
+the callback never reaches a release Crystal app installed on the same Mac.
+Mailed account links still use the release scheme.
 
 `pnpm native:dev:local` runs one local **dev stack**: the API, the native Vite server
 and a development app. Stacks are numbered by slot, and slot `n` uses API port
