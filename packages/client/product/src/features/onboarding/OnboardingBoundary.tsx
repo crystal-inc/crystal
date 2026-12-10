@@ -16,6 +16,7 @@ import {
 } from './dev/onboardingReplay';
 import { useAccountOnboarding } from './queries/useAccountOnboarding';
 import { useDeviceSetup } from './device/useDeviceSetup';
+import { requestStarterCanvas } from '@/features/tour/starter/starterCanvasRequest';
 
 /**
  * Loads the account's onboarding once, then lets the product open. A pending onboarding is not a
@@ -77,7 +78,14 @@ export function OnboardingBoundary({
         localAi?.connectProvider && localAi.prepareProvider,
       )}
       device={device}
-      onComplete={replaying ? finishReplay : onboarding.complete}
+      onComplete={async (command) => {
+        const state = await (replaying ? finishReplay : onboarding.complete)(
+          command,
+        );
+        // A finished questionnaire opens the welcome canvas; a device's setup alone does not.
+        if (state.status === 'completed') requestStarterCanvas(userId);
+        return state;
+      }}
       draftStore={replaying ? undefined : onboarding.draftStore}
     >
       {children}

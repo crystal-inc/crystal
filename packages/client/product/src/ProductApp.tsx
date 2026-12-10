@@ -151,6 +151,7 @@ import { SettingsBar, SettingsPage } from '@/features/settings/SettingsPage';
 import { useSettingsShortcut } from '@/features/settings/useSettingsShortcut';
 import { AuthenticatedOnboardingBoundary } from '@/features/onboarding/AuthenticatedOnboardingBoundary';
 import { AuthenticatedTour } from '@/features/tour/AuthenticatedTour';
+import { StarterCanvas } from '@/features/tour/starter/StarterCanvas';
 import { useOnboardingSession } from '@/features/onboarding/core/OnboardingSession';
 import { OnboardingSurface } from '@/features/editor/templates/primary/OnboardingSurface';
 import { AppUpdateNotice } from '@/features/app-updates/AppUpdateNotice';
@@ -231,6 +232,7 @@ function AppRoutes({
       {/* Past sign-in and onboarding only: neither screen shows them. */}
       <AppUpdateNotice />
       <AuthenticatedTour />
+      <StarterCanvas />
       <ProductScreen
         screens={screens}
         documents={documents}
