@@ -100,7 +100,7 @@
     "@testing-library/dom": "catalog:testing",
     "@testing-library/react": "catalog:testing",
     "@testing-library/user-event": "catalog:testing",
-    "@types/css-tree": "2.3.11",
+    "@types/css-tree": "3.2.0",
     "@types/jsdom": "catalog:testing",
     "@types/node": "catalog:",
     "@types/pako": "^2.0.4",
