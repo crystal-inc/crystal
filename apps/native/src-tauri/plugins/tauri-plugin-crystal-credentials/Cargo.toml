@@ -9,7 +9,7 @@ links = "tauri-plugin-crystal-credentials"
 [dependencies]
 serde_json = "1.0"
 serde = { version = "1.0", features = ["derive"] }
-tauri = { version = "~2.11.5", features = ["dynamic-acl"] }
+tauri = { version = "~2.13.0", features = ["dynamic-acl"] }
 # Only the protected backend is linked; legacy file-based Keychain is never queried.
 keyring = { package = "keyring-core", version = "1.0.1" }
 apple-native-keyring-store = { version = "1.0.2", features = ["protected"] }

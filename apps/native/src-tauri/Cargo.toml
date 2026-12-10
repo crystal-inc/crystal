@@ -49,7 +49,7 @@ e2e-runtime = [
 serde_json = "1.0"
 hex = "0.4.3"
 sha2 = "0.11.3"
-tauri-build = { version = "2", features = [] }
+tauri-build = { version = "2.8.0", features = [] }
 
 [dependencies]
 atomic-write-file = "0.3.0"
@@ -59,22 +59,22 @@ serde = { version = "1.0", features = ["derive"] }
 sha2 = "0.11.3"
 url = "2.5.8"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
-tauri = { version = "~2.11.5", features = ["dynamic-acl", "macos-private-api", "protocol-asset"] }
+tauri = { version = "~2.13.0", features = ["dynamic-acl", "macos-private-api", "protocol-asset"] }
 # The session refresh token lives in the Keychain, never in webview storage.
 tauri-plugin-crystal-credentials = { path = "plugins/tauri-plugin-crystal-credentials" }
 tauri-plugin-crystal-dev-profile = { path = "plugins/tauri-plugin-crystal-dev-profile" }
-tauri-plugin-wdio = { version = "1", optional = true }
-tauri-plugin-wdio-webdriver = { version = "1", optional = true }
+tauri-plugin-wdio = { version = "=2.0.0-next.1", optional = true }
+tauri-plugin-wdio-webdriver = { version = "=2.0.0-next.1", optional = true }
 tauri-plugin-crystal-e2e-runtime = { path = "plugins/tauri-plugin-crystal-e2e-runtime", optional = true }
 # Native file export: the save dialog picks a path (auto-granting it to the fs
 # scope) and plugin-fs writes the encoded PNG/JPG/SVG/JSON bytes there — the
 # WKWebView `<a download>` is a no-op, so the native ClientHost routes saves here.
-tauri-plugin-dialog = "2"
-tauri-plugin-fs = "2"
+tauri-plugin-dialog = "2.9.0"
+tauri-plugin-fs = "2.8.0"
 # Provider sign-in runs in the system browser (opener) and returns to the app
 # through the `crystal-auth://` scheme (deep-link) with a one-time code.
-tauri-plugin-deep-link = "2.4.10"
-tauri-plugin-opener = "2.5.5"
+tauri-plugin-deep-link = "2.6.3"
+tauri-plugin-opener = "2.7.3"
 raw-window-handle = "0.6"
 
 # render-core consumed as a path dependency (crate name `render-core`), with the
@@ -111,7 +111,7 @@ objc2-screen-capture-kit = { version = "0.3.2", optional = true, default-feature
 # and the plugin network broker (`native-host`). The app consumes the reusable host
 # runtime; it is NOT re-implemented here.
 crystal-plugin-runtime-native = { path = "../../../packages/plugins/plugin-runtime-native", features = ["macos-host", "native-host"] }
-tauri-plugin-updater = { version = "~2.12.0", default-features = false, features = ["rustls-tls", "system-proxy"] }
+tauri-plugin-updater = { version = "~2.14.1", default-features = false, features = ["rustls-tls", "system-proxy"] }
 flate2 = "1"
 tar = "0.4"
 plist = "1.10"
@@ -148,8 +148,8 @@ krilla = { path = "../../../packages/render-core/vendor/krilla" }
 # Report nil panels and AppKit startup exceptions as cancelled for every
 # native file/folder/save dialog instead of aborting the app.
 rfd = { path = "vendor/rfd" }
-# Keep the macOS upload panel alive when AppKit returns nil from +[NSOpenPanel openPanel].
-# Based on https://github.com/tauri-apps/wry/pull/1716 until the fix ships upstream.
+# Answer the macOS upload panel as cancelled when AppKit throws while starting it,
+# instead of aborting the app. Upstream already handles a nil +[NSOpenPanel openPanel].
 wry = { path = "vendor/wry" }
 
 # Preserve line tables for symbolication of production native crashes.

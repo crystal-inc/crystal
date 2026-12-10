@@ -9,7 +9,7 @@ links = "tauri-plugin-crystal-e2e-runtime"
 [dependencies]
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-tauri = { version = "~2.11.5", features = ["macos-private-api"] }
+tauri = { version = "~2.13.0", features = ["macos-private-api"] }
 tokio = { version = "1", features = ["time"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
