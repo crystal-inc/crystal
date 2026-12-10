@@ -6,7 +6,7 @@ import {
 } from '../../src/host/e2eProviderOpener';
 import { createProviderSignIn } from '../../src/host/providerSignIn';
 const origin = 'http://localhost:3021';
-const start = `${origin}/auth/oidc/local/start?client=native&code_challenge=${'a'.repeat(43)}`;
+const start = `${origin}/auth/oidc/local/start?client=native&code_challenge=${'a'.repeat(43)}&scheme=crystal-auth`;
 const activation = {
   runId: 'local-run-123',
   nonce: '1234567890abcdef-1234567890abcdef',
@@ -96,6 +96,8 @@ describe('isolated E2E native provider opener', () => {
     `${start}&returnTo=/editor/private`,
     start.replace('client=native', 'client=web'),
     start.replace('a'.repeat(43), 'bad'),
+    start.replace('&scheme=crystal-auth', ''),
+    start.replace('scheme=crystal-auth', 'scheme=other-app'),
   ])('refuses invalid start URLs without any external launch', async (url) => {
     const f = fixture();
     f.activate();

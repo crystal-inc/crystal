@@ -58,7 +58,8 @@ describe('provider sign-in through the system browser', () => {
 
     os.deliver('crystal-auth://callback?code=real');
     await expect(pending).resolves.toEqual({ code: 'real' });
-    expect(os.opened).toEqual([START_URL]);
+    // The start names this build's scheme, so the server returns the code to this app.
+    expect(os.opened).toEqual([`${START_URL}&scheme=crystal-auth`]);
     expect(os.listening()).toBe(0);
   });
 

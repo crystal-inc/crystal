@@ -1365,7 +1365,7 @@ export async function captureTeamsNativeProviderCallback(
       const target = new URL(href),
         code = target.searchParams.get('code');
       if (
-        target.protocol !== 'crystal-auth:' ||
+        !/^crystal-auth-dev-[a-z0-9]{1,32}:$/.test(target.protocol) ||
         target.host !== 'callback' ||
         target.username ||
         target.password ||
