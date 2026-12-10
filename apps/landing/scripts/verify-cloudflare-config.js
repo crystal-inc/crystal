@@ -3,8 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const appRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const read = (relativePath) => fs.readFileSync(path.join(appRoot, relativePath), 'utf8');
+const appRoot = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '..',
+);
+const read = (relativePath) =>
+  fs.readFileSync(path.join(appRoot, relativePath), 'utf8');
 
 const packageJson = JSON.parse(read('package.json'));
 const wranglerSource = read('wrangler.jsonc');
@@ -15,7 +19,10 @@ assert.equal(packageJson.type, 'module');
 assert.equal(packageJson.engines.node, '>=22.0.0');
 assert.equal(packageJson.scripts.dev, 'vinext dev --port 3001');
 assert.equal(packageJson.scripts.build, 'vinext build');
-assert.equal(packageJson.scripts['check-types'], 'next typegen && tsc --noEmit');
+assert.equal(
+  packageJson.scripts['check-types'],
+  'next typegen && tsc --noEmit',
+);
 assert.equal(
   packageJson.scripts.start,
   'wrangler dev --config dist/server/wrangler.json',
@@ -43,9 +50,20 @@ assert.equal(
   packageJson.dependencies['react-server-dom-webpack'],
   'catalog:landing-react-19',
 );
-assert.equal(packageJson.devDependencies['@cloudflare/vite-plugin'], '1.72.0');
-assert.equal(packageJson.devDependencies['@vitejs/plugin-rsc'], '0.5.41');
-assert.equal(packageJson.devDependencies.wrangler, '4.171.0');
+// The deploy toolchain is pinned to exact versions so a deploy never picks up an
+// untested release. Which version is Dependabot's to bump (its cloudflare group).
+const exactVersion = /^\d+\.\d+\.\d+$/;
+for (const name of [
+  '@cloudflare/vite-plugin',
+  '@vitejs/plugin-rsc',
+  'wrangler',
+]) {
+  assert.match(
+    packageJson.devDependencies[name] ?? '',
+    exactVersion,
+    `${name} must be pinned to an exact version`,
+  );
+}
 
 assert.equal(wrangler.name, 'crystal-landing');
 assert.equal(wrangler.main, 'vinext/server/fetch-handler');
@@ -80,7 +98,9 @@ assert.match(
 );
 assert.equal(Object.hasOwn(wrangler, 'secrets'), false);
 assert.deepEqual(wrangler.observability, { enabled: true });
-assert.deepEqual(wrangler.vars, { API_PUBLIC_ORIGIN: 'https://api.crystal.design' });
+assert.deepEqual(wrangler.vars, {
+  API_PUBLIC_ORIGIN: 'https://api.crystal.design',
+});
 assert.equal(Object.hasOwn(wrangler, 'kv_namespaces'), false);
 assert.equal(Object.hasOwn(wrangler, 'cache'), false);
 assert.equal(Object.hasOwn(wrangler, 'images'), false);

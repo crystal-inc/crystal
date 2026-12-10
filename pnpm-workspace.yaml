@@ -22,7 +22,7 @@ catalog:
   tsx: ^4.23.15
   zod: ^4.6.7
   yjs: ^13.6.30
-  "@t3-oss/env-core": ^0.13.0
+  "@t3-oss/env-core": ^0.13.11
   "@types/node": ^26.6.11
 
 # Named catalogs — strategic version islands. Each group bumps as a unit
@@ -78,7 +78,7 @@ catalogs:
     "@stryker-mutator/vitest-runner": ^10.1.1
 
   tailwind-4:
-    tailwindcss: ^4.2.1
+    tailwindcss: ^4.3.3
     "@tailwindcss/vite": ^4.3.5
 
   prosemirror:

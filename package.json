@@ -5,7 +5,7 @@
   "scripts": {
     "build": "turbo run build",
     "dev": "turbo run dev",
-    "lint": "turbo run lint && pnpm lint:platform-boundaries",
+    "lint": "turbo run lint && pnpm lint:platform-boundaries && pnpm lint:range-floors",
     "test": "turbo run test",
     "format": "prettier --write \"**/*.{ts,tsx,md}\"",
     "check-types": "turbo run check-types",
@@ -53,6 +53,7 @@
     "perf:measure-drag-commit": "CRYSTAL_MEASURE_DRAG_PIPELINE=1 pnpm --filter=@repo/workspace exec vitest run __tests__/bench/multiDragCommit.measure.test.ts --reporter=verbose --no-color",
     "perf:measure-drag-native": "cargo test --release --manifest-path packages/render-core/Cargo.toml --features metal --test multi_drag_pipeline_measure_metal -- --ignored --nocapture",
     "lint:platform-boundaries": "tsx scripts/check-platform-boundaries.ts",
+    "lint:range-floors": "tsx scripts/check-range-floors.ts",
     "gen:delta": "tsx scripts/generate-delta-layout.ts",
     "gen:profiler-trace": "tsx scripts/generate-profiler-trace.ts --write",
     "profiler:qualify": "tsx scripts/qualify-profile.ts",
