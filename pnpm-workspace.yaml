@@ -16,10 +16,10 @@ catalogMode: strict
 # Default catalog — shared deps that are NOT a strategic version island.
 # Bumping these doesn't ripple through the rest of the toolchain.
 catalog:
-  iconoir-react: ^7.12.1
-  axios: ^1.16.1
+  iconoir-react: ^7.12.2
+  axios: ^1.22.0
   nanoid: ^5.1.7
-  tsx: ^4.22.4
+  tsx: ^4.23.15
   zod: ^3.23.0
   yjs: ^13.6.30
   "@t3-oss/env-core": ^0.13.0
@@ -31,36 +31,36 @@ catalog:
 catalogs:
   react-19:
     # React Email renders on the server: React and React DOM must match exactly.
-    react: 19.2.4
-    react-dom: 19.2.4
-    "@types/react": ^19.2.14
-    "@types/react-dom": ^19.2.3
+    react: 19.3.1
+    react-dom: 19.3.1
+    "@types/react": ^19.3.3
+    "@types/react-dom": ^19.3.0
     "babel-plugin-react-compiler": ^1.0.0
     # @tanstack/react-query peer-deps on React; lives in this catalog so a
     # future React-version bump moves the query client in lockstep with the
     # framework (avoids the "RQ vN works only with React vM" gotcha).
     "@tanstack/react-query": ^5.108.4
-    "@tanstack/react-virtual": ^3.14.13
+    "@tanstack/react-virtual": ^3.14.32
 
   landing-react-19:
     react: 19.2.6
     react-dom: 19.2.6
-    react-server-dom-webpack: 19.2.6
+    react-server-dom-webpack: 19.3.1
 
   typescript-5:
     typescript: ^5.9.3
 
   eslint-9:
     eslint: ^9.39.4
-    "@eslint/js": ^9.39.4
-    "typescript-eslint": ^8.56.1
+    "@eslint/js": ^9.39.5
+    "typescript-eslint": ^8.74.0
     "eslint-plugin-react": ^7.37.5
     "eslint-plugin-react-hooks": ^7.1.1
-    "eslint-plugin-react-refresh": ^0.5.2
+    "eslint-plugin-react-refresh": ^0.5.8
 
   vite-7:
-    vite: ^7.2.6
-    "@vitejs/plugin-react": ^5.1.1
+    vite: ^8.4.1
+    "@vitejs/plugin-react": ^6.3.1
 
   vite-8:
     vite: ^8.0.0
@@ -72,9 +72,9 @@ catalogs:
     "@types/jsdom": ^30.0.0
     fast-check: ^4.11.0
     "@fast-check/vitest": ^0.6.1
-    "@testing-library/react": ^16.1.0
-    "@testing-library/dom": ^10.4.0
-    "@testing-library/user-event": ^14.6.1
+    "@testing-library/react": ^16.3.3
+    "@testing-library/dom": ^10.4.2
+    "@testing-library/user-event": ^14.6.14
     # vitest, its coverage and its browser provider are pinned to one exact version.
     "@vitest/coverage-v8": 5.1.2
     "@vitest/browser-playwright": 5.1.2
@@ -83,7 +83,7 @@ catalogs:
 
   tailwind-4:
     tailwindcss: ^4.2.1
-    "@tailwindcss/vite": ^4.2.1
+    "@tailwindcss/vite": ^4.3.5
 
   prosemirror:
     prosemirror-model: ^1.25.13

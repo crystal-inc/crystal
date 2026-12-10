@@ -18,8 +18,8 @@
     "run:macos:mac2": "wdio run config/targets/macos.ts"
   },
   "devDependencies": {
-    "@aws-sdk/client-s3": "3.1121.0",
-    "@clack/core": "1.4.3",
+    "@aws-sdk/client-s3": "3.1184.0",
+    "@clack/core": "1.6.0",
     "@orpc/client": "catalog:orpc",
     "@orpc/contract": "catalog:orpc",
     "@repo/api-contracts": "workspace:*",
@@ -44,7 +44,7 @@
     "fast-png": "8.0.0",
     "fflate": "0.8.3",
     "pixelmatch": "8.0.0",
-    "testcontainers": "12.1.0",
+    "testcontainers": "12.2.2",
     "tsx": "catalog:",
     "typescript": "catalog:typescript-5",
     "webdriverio": "10.2.0",
