@@ -6,9 +6,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use hayro::hayro_interpret::hayro_syntax::Pdf;
-use hayro::hayro_interpret::InterpreterSettings;
-use hayro::vello_cpu::color::{AlphaColor, Srgb};
-use hayro::{render, RenderCache, RenderSettings};
+use hayro::vello_cpu::color::palette::css::WHITE;
 use skia_safe::{
     surfaces, AlphaType, Color, ColorType, Data, EncodedImageFormat, Image, ImageInfo, Matrix,
 };
@@ -27,6 +25,7 @@ use crate::scene::paint_data::{BlendMode, Effect, EffectKind};
 use crate::scene::shape::Kind;
 use crate::scene::shapes_pool::{ShapeSource, ShapesPool};
 
+use super::pdf_oracle;
 use super::{base_shape, contains, is_pdf, media_box, solid_fill, BLUE, RED};
 
 fn emit_region(
@@ -151,20 +150,9 @@ fn projected_region_keeps_instance_descendant_blends_at_authored_boundaries() {
     assert!(!report.has(DegradationCode::InstanceNotVectorized));
 
     let pdf = Pdf::new(Arc::new(bytes)).expect("parse projected PDF");
-    let pdf_png = render(
-        &pdf.pages()[0],
-        &RenderCache::new(),
-        &InterpreterSettings::default(),
-        &RenderSettings {
-            x_scale: 3.0,
-            y_scale: 3.0,
-            width: None,
-            height: None,
-            bg_color: AlphaColor::<Srgb>::new([1.0, 1.0, 1.0, 1.0]),
-        },
-    )
-    .into_png()
-    .expect("render projected PDF");
+    let pdf_png = pdf_oracle::rasterize_page(&pdf.pages()[0], 3.0, WHITE)
+        .into_png()
+        .expect("render projected PDF");
     let mut surface = surfaces::raster_n32_premul((450, 120)).expect("reference surface");
     paint_export_roots(
         surface.canvas(),

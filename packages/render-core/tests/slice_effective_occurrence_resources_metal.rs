@@ -8,15 +8,15 @@
 
 #![cfg(all(target_os = "macos", feature = "metal"))]
 
+#[path = "support/pdf_oracle.rs"]
+mod pdf_oracle;
 #[path = "support/text_fixture.rs"]
 mod text_fixture;
 
 use std::sync::Arc;
 
 use hayro::hayro_interpret::hayro_syntax::Pdf;
-use hayro::hayro_interpret::InterpreterSettings;
-use hayro::vello_cpu::color::{AlphaColor, Srgb};
-use hayro::{render, RenderCache, RenderSettings};
+use hayro::vello_cpu::color::palette::css::WHITE;
 use render_core::delta::generated_layout_v2::{
     BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
     IMAGE_FIT_FILL, KIND_FRAME, KIND_IMAGE, KIND_INSTANCE, KIND_RECT, KIND_SLICE, KIND_TEXT,
@@ -486,18 +486,7 @@ fn pdf_rgba(bytes: Vec<u8>) -> (i32, i32, Vec<u8>) {
     let pdf = Pdf::new(Arc::new(bytes)).expect("parse public PDF output");
     let pages = pdf.pages();
     assert_eq!(pages.len(), 1);
-    let pixmap = render(
-        &pages[0],
-        &RenderCache::new(),
-        &InterpreterSettings::default(),
-        &RenderSettings {
-            x_scale: 1.0,
-            y_scale: 1.0,
-            width: None,
-            height: None,
-            bg_color: AlphaColor::<Srgb>::new([1.0, 1.0, 1.0, 1.0]),
-        },
-    );
+    let pixmap = pdf_oracle::rasterize_page(&pages[0], 1.0, WHITE);
     rgba(&pixmap.into_png().expect("encode rendered PDF"))
 }
 

@@ -6,6 +6,9 @@
 //! tile, so a program that samples across a tile boundary does not seam.
 #![cfg(all(target_os = "macos", feature = "metal"))]
 
+#[path = "support/pdf_oracle.rs"]
+mod pdf_oracle;
+
 use render_core::delta::generated_layout_v2::{
     BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, EFFECT_DROP_SHADOW,
     EFFECT_PROGRAM, HEADER_FLAG_BULK, KIND_FRAME, KIND_INSTANCE, KIND_RECT, OFFSET_BLENDMODE,
@@ -1216,24 +1219,10 @@ fn raster_and_pdf_export_preserve_program_pixels_and_bleed() {
 /// Rasterize a one-page PDF at 1 px per point, on white.
 fn pdf_rgba(bytes: &[u8]) -> (i32, i32, Vec<u8>) {
     use hayro::hayro_interpret::hayro_syntax::Pdf;
-    use hayro::hayro_interpret::InterpreterSettings;
-    use hayro::vello_cpu::color::{AlphaColor, Srgb};
-    use hayro::{render, RenderCache, RenderSettings};
+    use hayro::vello_cpu::color::palette::css::WHITE;
     let pdf = Pdf::new(std::sync::Arc::new(bytes.to_vec())).expect("hayro parses the PDF");
     let pages = pdf.pages();
-    let settings = RenderSettings {
-        x_scale: 1.0,
-        y_scale: 1.0,
-        width: None,
-        height: None,
-        bg_color: AlphaColor::<Srgb>::new([1.0, 1.0, 1.0, 1.0]),
-    };
-    let pixmap = render(
-        &pages[0],
-        &RenderCache::new(),
-        &InterpreterSettings::default(),
-        &settings,
-    );
+    let pixmap = pdf_oracle::rasterize_page(&pages[0], 1.0, WHITE);
     decode_rgba(&pixmap.into_png().expect("png"))
 }
 
