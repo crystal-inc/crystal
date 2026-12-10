@@ -7,7 +7,7 @@ the use cases that exist today:
 | ---------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | `base`           | Pure-TS packages (`engine`, `renderer`, `workspace`) | `@eslint/js` recommended + `typescript-eslint` recommended + `eslint-config-prettier` + Turbo env-vars rule |
 | `react-internal` | React component libraries (`ui-kit`)                 | `base` + `eslint-plugin-react` + `eslint-plugin-react-hooks`                                                |
-| `next-js`        | Next.js apps (none yet)                              | `base` + Next.js plugin                                                                                     |
+| `next-js`        | Next.js apps (`apps/landing`)                        | `base` + Next.js plugin                                                                                     |
 | `server`         | Hexagonal backend applications (`apps/server`)       | `base` + `eslint-plugin-boundaries` dependency-direction enforcement                                        |
 
 Each variant is exported as a named `config` array so flat-config consumers can

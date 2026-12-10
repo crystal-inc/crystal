@@ -1,9 +1,12 @@
+import { nextJsConfig } from '@repo/eslint-config/next-js';
 import { defineConfig, globalIgnores } from 'eslint/config';
-import nextVitals from 'eslint-config-next/core-web-vitals';
-import nextTs from 'eslint-config-next/typescript';
+import globals from 'globals';
 
 export default defineConfig([
-  ...nextVitals,
-  ...nextTs,
-  globalIgnores(['.next/**', 'out/**', 'dist/**', 'next-env.d.ts']),
+  ...nextJsConfig,
+  globalIgnores(['dist/**']),
+  {
+    files: ['scripts/**'],
+    languageOptions: { globals: globals.node },
+  },
 ]);
