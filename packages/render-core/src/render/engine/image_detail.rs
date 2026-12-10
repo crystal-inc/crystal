@@ -69,7 +69,11 @@ pub(super) fn update_image_details(state: &mut RenderState) -> bool {
             Step::Done(uploaded) => {
                 state.image_detail_wants.0.remove(&asset);
                 if uploaded {
-                    super::resource_needs::invalidate_resource_users(state, asset);
+                    super::resource_needs::invalidate_resource_users(
+                        state,
+                        asset,
+                        super::resource_needs::ResourceChange::Resolution,
+                    );
                     arrived = true;
                 }
             }
