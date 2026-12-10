@@ -65,6 +65,7 @@ function installScenarioBrowser(
   }> = {},
 ) {
   let screen: 'picker' | 'editor' = options.initialScreen ?? 'picker';
+  let windowHandleReads = 0;
   let accessibilityEnabled = options.initialAccessibilityEnabled ?? false;
   let resetGeneration = screen === 'editor' ? 1 : 0;
   let resetState: 'idle' | 'ready' | 'failed' =
@@ -349,6 +350,12 @@ function installScenarioBrowser(
       },
       async getWindowHandle() {
         return 'window-1';
+      },
+      async getWindowHandles() {
+        windowHandleReads += 1;
+        return windowHandleReads % 2 === 1
+          ? ['window-1']
+          : ['window-1', `window-${windowHandleReads}`];
       },
       async newWindow() {
         screen = 'picker';

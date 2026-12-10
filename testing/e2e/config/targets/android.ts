@@ -15,7 +15,7 @@ import {
 import {
   artifactPath,
   createWdioConfig,
-  E2E_TEST_TIMEOUT_MS,
+  E2E_MOCHA_OPTS,
 } from '../createWdioConfig.ts';
 import {
   createExecutionContext,
@@ -105,7 +105,7 @@ export const config: WebdriverIO.Config = {
   ...baseConfig,
   ...session.connection,
   ...(session.onPrepare === undefined ? {} : { onPrepare: session.onPrepare }),
-  mochaOpts: { timeout: E2E_TEST_TIMEOUT_MS },
+  mochaOpts: E2E_MOCHA_OPTS,
   services: [...(baseConfig.services ?? []), ...session.services],
   capabilities: session.capabilities,
 };
