@@ -1,11 +1,13 @@
 import { useMountEffect } from '@repo/shared/react';
 import { useCrystalImport } from '@/features/crystal-file';
+import { useCatalogNavigation } from '@/features/workspace-catalog';
 import { useImportDestination } from '@/features/workspace-dashboard/dashboard/components/BarImportMenu';
 import {
   claimStarterCanvas,
   settleStarterCanvas,
   useStarterCanvasRequest,
 } from './starterCanvasRequest';
+import { WELCOME_COVER_ID } from './welcomeCover';
 
 /**
  * Opens the welcome canvas for an account that has just finished its onboarding: a new file in
@@ -17,7 +19,11 @@ export function StarterCanvas() {
 }
 
 function OpenStarterCanvas({ userId }: { userId: string }) {
-  const { target, openEditor } = useImportDestination();
+  const { target } = useImportDestination();
+  const { navigate } = useCatalogNavigation();
+  // Opens framed on the Cover, the rest of the brand one zoom-out away.
+  const openEditor = (workspaceId: string) =>
+    navigate({ screen: 'editor', workspaceId, focusNodeId: WELCOME_COVER_ID });
   const importer = useCrystalImport(
     target.location,
     openEditor,

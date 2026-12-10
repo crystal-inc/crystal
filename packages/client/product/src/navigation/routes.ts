@@ -29,6 +29,8 @@ export type Route =
       workspaceId: string;
       conversationId?: string;
       linkId?: string;
+      /** A node a first opening frames, in memory only: the URL never carries it. */
+      focusNodeId?: string;
     }
   | { screen: 'local-unavailable' }
   | { screen: 'bench'; sceneId: string }

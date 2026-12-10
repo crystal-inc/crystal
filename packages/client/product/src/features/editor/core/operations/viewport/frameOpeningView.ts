@@ -1,4 +1,8 @@
-import { fitBoundsToViewport, type ViewportState } from '@repo/engine/geometry';
+import {
+  fitBoundsToViewport,
+  getUnionWorldBounds,
+  type ViewportState,
+} from '@repo/engine/geometry';
 import {
   getVisibleContentBounds,
   type SceneGraphLike,
@@ -13,13 +17,21 @@ import type { CanvasViewStatePorts } from '../../engine/canvasStateBinding';
  * The camera a page opens through when this device has none saved for it: its
  * content fitted into the visible canvas, never magnified past 100% (a page
  * holding one small button opens at its real size), and an empty page with
- * its origin in the middle at 100%.
+ * its origin in the middle at 100%. Given `focus`, the nodes of it on the page
+ * are framed instead of all its content.
  */
 export function openingViewport(
   graph: SceneGraphLike | null,
   visible: CanvasVisibleRect,
+  focus: readonly string[] = [],
 ): ViewportState {
-  const bounds = graph === null ? null : getVisibleContentBounds(graph);
+  const bounds =
+    graph === null
+      ? null
+      : (getUnionWorldBounds(
+          graph,
+          focus.filter((id) => graph.getNode(id) !== undefined),
+        ) ?? getVisibleContentBounds(graph));
   if (bounds === null)
     return {
       x: visible.x + visible.width / 2,
@@ -42,11 +54,14 @@ export function openingViewport(
 export function frameOpeningView(
   ports: Pick<CanvasViewStatePorts, 'viewport' | 'viewportSize'>,
   graph: () => SceneGraphLike | null,
+  focus?: readonly string[],
 ): () => void {
   const frame = (): boolean => {
     const visible = getCanvasVisibleRect(ports.viewportSize);
     if (visible.width === 0 || visible.height === 0) return false;
-    ports.viewport.getState().setViewport(openingViewport(graph(), visible));
+    ports.viewport
+      .getState()
+      .setViewport(openingViewport(graph(), visible, focus));
     return true;
   };
   ports.viewport.getState().resetViewport();

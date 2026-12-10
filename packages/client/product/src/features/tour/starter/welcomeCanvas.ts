@@ -4,6 +4,7 @@ import {
   CRYSTAL_MARK_SIZE,
 } from '@/shared/components/CrystalMark';
 import { COBALT_FIELD_PROGRAM, cobaltFieldFill } from './cobaltField';
+import { WELCOME_COVER_ID } from './welcomeCover';
 
 /** The file a new account opens on: Crystal's brand, live on the canvas. */
 export const WELCOME_CANVAS_NAME = 'Welcome to Crystal';
@@ -86,7 +87,7 @@ const TOKENS = `<Tokens id="brand" name="Brand">
 const HEADLINE_LINE = (line: string) =>
   `<p><span letterSpacing={{"unit":"percent","value":-4}} lineHeight={{"unit":"percent","value":102}}>${line}</span></p>`;
 
-const COVER = `<Frame id="cover" name="Cover" x={0} y={0} w={1440} h={900} fill={${cobaltFieldFill()}} layout="column" distribute="between" gap={0} padding={[56, 72, 72, 72]} wSizing="fixed" hSizing="fixed" clip={true}>
+const COVER = `<Frame id="${WELCOME_COVER_ID}" name="Cover" x={0} y={0} w={1440} h={900} fill={${cobaltFieldFill()}} layout="column" distribute="between" gap={0} padding={[56, 72, 72, 72]} wSizing="fixed" hSizing="fixed" clip={true}>
     ${lockup('cover-lockup', 30, '{brand.color.white}', '{brand.size.title}')}
     ${text('cover-line', 'Headline', { size: '{brand.size.display}', weight: '{brand.weight.semibold}', fill: '{brand.color.white}' }, HEADLINE_LINE('The design canvas') + HEADLINE_LINE('that listens.'))}
   </Frame>`;
