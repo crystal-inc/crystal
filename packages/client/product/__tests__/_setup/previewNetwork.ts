@@ -1,4 +1,4 @@
-import type {} from '@vitest/browser/providers/playwright';
+import type {} from '@vitest/browser-playwright';
 import type { BrowserCommand } from 'vitest/node';
 import type { Page, Route } from 'playwright';
 

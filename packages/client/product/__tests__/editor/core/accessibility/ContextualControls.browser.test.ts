@@ -14,7 +14,7 @@ import {
   SELECTION_ROTATE_ZONE,
 } from '@repo/renderer/config';
 import { uniformValue } from '@repo/shared';
-import { page } from '@vitest/browser/context';
+import { page } from 'vitest/browser';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CanvasAccessibilityController } from '@/features/editor/core/accessibility/CanvasAccessibilityController';
 import type { AccessibilityStateProvider } from '@/features/editor/core/accessibility/CanvasAccessibilityController';

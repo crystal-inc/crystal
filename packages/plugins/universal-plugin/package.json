@@ -35,6 +35,7 @@
     "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
     "@repo/vitest-config": "workspace:*",
+    "@types/node": "catalog:",
     "eslint": "catalog:eslint-9",
     "tsx": "catalog:",
     "typescript": "catalog:typescript-5",

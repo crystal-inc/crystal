@@ -33,9 +33,10 @@
   },
   "devDependencies": {
     "@fast-check/vitest": "catalog:testing",
-    "@repo/typescript-config": "workspace:*",
     "@repo/eslint-config": "workspace:*",
     "@repo/shared": "workspace:*",
+    "@repo/typescript-config": "workspace:*",
+    "@types/node": "catalog:",
     "eslint": "catalog:eslint-9",
     "typescript": "catalog:typescript-5",
     "vitest": "catalog:testing"

@@ -21,6 +21,7 @@
     "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
     "@repo/vitest-config": "workspace:*",
+    "@types/node": "catalog:",
     "eslint": "catalog:eslint-9",
     "fast-check": "catalog:testing",
     "typescript": "catalog:typescript-5",

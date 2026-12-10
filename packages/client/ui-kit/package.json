@@ -60,7 +60,7 @@
     "@testing-library/dom": "catalog:testing",
     "@testing-library/react": "catalog:testing",
     "@testing-library/user-event": "catalog:testing",
-    "@types/node": "^22.15.3",
+    "@types/node": "catalog:",
     "@types/react": "catalog:react-19",
     "@types/react-dom": "catalog:react-19",
     "eslint": "catalog:eslint-9",

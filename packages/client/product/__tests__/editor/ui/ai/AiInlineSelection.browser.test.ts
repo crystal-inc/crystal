@@ -1,7 +1,7 @@
 import { createElement, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import { commands, userEvent } from '@vitest/browser/context';
+import { commands, userEvent } from 'vitest/browser';
 import { expect, it, vi } from 'vitest';
 import { compile } from 'tailwindcss';
 import appCss from '@/styles/index.css?raw';
@@ -13,7 +13,7 @@ import { AiInlineAttachment } from '@/features/editor/ui/ai/AiInlineAttachment';
 import type { chatSelectionCommands } from '@test/_setup/chatSelection';
 import { AiChatInput } from '@/features/editor/ui/ai/AiChatInput';
 
-declare module '@vitest/browser/context' {
+declare module 'vitest/browser' {
   interface BrowserCommands {
     selectChatReference(side: 'left' | 'right'): Promise<void>;
     chatSelectionScreenshot(): Promise<string>;

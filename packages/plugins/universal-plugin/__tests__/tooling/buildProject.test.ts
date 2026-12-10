@@ -57,8 +57,12 @@ describe('buildUniversalPlugin', () => {
       figmaPluginId: '__FIGMA_PLUGIN_ID__',
       figmaPluginIdStatus: 'fixture-placeholder',
     });
-    const loaderPath =
-      '../../../plugin-runtime/src/web/generated/quickjsGuestLoader';
+    const loaderPath = fileURLToPath(
+      new URL(
+        '../../../plugin-runtime/src/web/generated/quickjsGuestLoader.ts',
+        import.meta.url,
+      ),
+    );
     const loader = (await import(loaderPath)) as {
       loadQuickJsGuest(bytes: Uint8Array): Promise<{
         start(program: {
@@ -293,8 +297,12 @@ describe('buildUniversalPlugin', () => {
         ),
       ),
     );
-    const loaderPath =
-      '../../../plugin-runtime/src/web/generated/quickjsGuestLoader';
+    const loaderPath = fileURLToPath(
+      new URL(
+        '../../../plugin-runtime/src/web/generated/quickjsGuestLoader.ts',
+        import.meta.url,
+      ),
+    );
     const loader = (await import(loaderPath)) as {
       loadQuickJsGuest(bytes: Uint8Array): Promise<{
         start(program: {

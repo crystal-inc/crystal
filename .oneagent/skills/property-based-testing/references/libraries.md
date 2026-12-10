@@ -26,7 +26,7 @@ for that shape.
 
 ## `@fast-check/vitest` — the default for new suites
 
-`@fast-check/vitest@^0.3.0` adds `it.prop([...])` / `test.prop` sugar over
+`@fast-check/vitest` adds `it.prop([...])` / `test.prop` sugar over
 `fc.assert(fc.property(...))`, and integrates with vitest's reporter so a
 failing property names itself and prints its seed.
 
@@ -38,12 +38,10 @@ it.prop([fc.integer(), fc.integer()])('addition commutes', (a, b) => {
 });
 ```
 
-It WORKS here, and this is worth stating plainly because an older note in this
-repo claimed the opposite: the 0.3.x line declares its vitest peer as
-`^1 || ^2 || ^3 || ^4`, so it runs on our vitest 3.x. (0.4.0 tightened that peer
-to `^4.1.0`, which would break us — hence the 0.3.0 pin in the workspace
-catalog.) Several suites under `packages/renderer/__tests__/**/invariants/`
-already import it.
+The workspace `testing` catalog pins it next to `vitest`: the 0.6 line declares
+its vitest peer as `^4.1.0 || ^5.0.0` and needs `fast-check` `^4.10.3`, so the
+two move together when vitest does. Several suites under
+`packages/renderer/__tests__/**/invariants/` already import it.
 
 Prefer it for new invariants — `.oneagent/rules/testing-conventions.md` asks for
 it. Keep raw `fc.assert` where you need explicit shrink configuration, seed
@@ -135,17 +133,16 @@ We don't currently set global config — tests opt in per-suite.
 
 ## Installation
 
-Already installed. Root `package.json`:
+Both come from the `testing` catalog in `pnpm-workspace.yaml`. A workspace that
+wants PBT lists them in its `devDependencies` as `catalog:testing`:
 
 ```json
 "devDependencies": {
-  "@fast-check/vitest": "^0.3.0",
-  "fast-check": "^4.7.0",
+  "@fast-check/vitest": "catalog:testing",
+  "fast-check": "catalog:testing",
   ...
 }
 ```
-
-Any workspace that wants PBT can just import — no extra install.
 
 ## Detection in the Codebase
 

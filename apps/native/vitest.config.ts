@@ -5,39 +5,34 @@ import { resolve } from 'node:path';
 import { viteExtensions } from '../../packages/tooling/platform-resolution/src/index';
 import { harfbuzzjsDist, nativePlatformTarget } from './nativeResolution';
 
-const resolution = {
-  alias: {
-    '@': resolve(__dirname, '../../packages/client/product/src'),
-    // The app's own alias for harfbuzz-subset's wasm (`fontNormalizerHost.ts`).
-    '@harfbuzzjs-dist': harfbuzzjsDist,
-  },
-  extensions: viteExtensions(nativePlatformTarget),
-};
-
+// Both projects inherit this root config: the env directory, the resolution
+// and the timeouts.
 export default defineConfig({
   envDir: false,
-  resolve: resolution,
+  resolve: {
+    alias: {
+      '@': resolve(__dirname, '../../packages/client/product/src'),
+      // The app's own alias for harfbuzz-subset's wasm (`fontNormalizerHost.ts`).
+      '@harfbuzzjs-dist': harfbuzzjsDist,
+    },
+    extensions: viteExtensions(nativePlatformTarget),
+  },
   test: {
+    ...testTimeouts,
     projects: [
       {
-        envDir: false,
         define: {
           __NATIVE_PLATFORM_PROBE__: JSON.stringify('tauri'),
         },
-        resolve: resolution,
         test: {
           name: 'unit',
-          ...testTimeouts,
           environment: 'node',
           include: ['__tests__/**/*.test.ts'],
         },
       },
       {
-        envDir: false,
-        resolve: resolution,
         test: {
           name: 'dom',
-          ...testTimeouts,
           environment: 'jsdom',
           setupFiles: [
             '../../packages/client/product/__tests__/_setup/webLocks.ts',

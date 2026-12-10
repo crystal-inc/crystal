@@ -1,8 +1,8 @@
 import { createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import { cdp, page, userEvent } from '@vitest/browser/context';
-import '@vitest/browser/providers/playwright';
+import { cdp, page, userEvent } from 'vitest/browser';
+import type {} from '@vitest/browser-playwright';
 import { expect, it } from 'vitest';
 import { compile } from 'tailwindcss';
 import appCss from '@/styles/index.css?raw';

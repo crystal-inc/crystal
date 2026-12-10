@@ -16,6 +16,8 @@ node_modules
 
 # Testing
 coverage
+# Vitest's run artifacts: failure screenshots, attachments and reports.
+.vitest
 /testing/e2e/artifacts/
 /e2e/artifacts/
 /testing/e2e/.tmp/

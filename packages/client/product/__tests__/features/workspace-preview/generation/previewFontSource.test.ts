@@ -115,12 +115,15 @@ describe('editorPreviewFontSource', () => {
     vi.stubGlobal('document', { fonts });
     vi.stubGlobal(
       'FontFace',
-      vi.fn((family: string) => ({
-        family,
-        load: vi.fn(async function (this: unknown) {
-          return this;
-        }),
-      })),
+      // A `function`, not an arrow: the registry calls it with `new`.
+      vi.fn(function (family: string) {
+        return {
+          family,
+          load: vi.fn(async function (this: unknown) {
+            return this;
+          }),
+        };
+      }),
     );
     const firstHash = await registerFont(
       'Identity Inter',
