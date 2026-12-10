@@ -106,7 +106,7 @@ export function TourCoachMark({
   );
 }
 
-/** A soft ring round the element the step is about, following it as the layout moves. */
+/** A soft ring round the element the step is about, drawn as the app's focus ring, following it as the layout moves. */
 function TourRing({ anchor }: { anchor: HTMLElement }) {
   const bind = (ring: HTMLDivElement | null) => {
     if (!ring) return;
@@ -125,7 +125,7 @@ function TourRing({ anchor }: { anchor: HTMLElement }) {
     <div
       ref={bind}
       aria-hidden='true'
-      className='pointer-events-none fixed shadow-[0_0_0_2px_var(--primary)]'
+      className='pointer-events-none fixed ring-2 ring-foreground/30'
       style={{ zIndex: 59 }}
     />
   );

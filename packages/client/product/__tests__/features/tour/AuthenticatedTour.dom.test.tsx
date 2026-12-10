@@ -208,14 +208,17 @@ describe('the tour', () => {
 
   it('waits while the user is pressing, editing text or in a modal, but not while answering it', async () => {
     const canvas = anchor('canvas');
-    anchor('first');
     show(definitions, { seen: {} });
-    await screen.findByRole('dialog', { name: 'Title first' });
-
+    // A press holds back a step about to appear…
     fireEvent.pointerDown(canvas);
-    expect(screen.queryByRole('dialog')).toBeNull();
+    anchor('first');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     fireEvent.pointerUp(canvas);
     await screen.findByRole('dialog', { name: 'Title first' });
+    // …but a step on screen stays through a click rather than flickering.
+    fireEvent.pointerDown(canvas);
+    expect(screen.getByRole('dialog', { name: 'Title first' })).toBeTruthy();
+    fireEvent.pointerUp(canvas);
 
     act(() => useEditingStore.setState({ nodeId: 'text' }));
     expect(screen.queryByRole('dialog')).toBeNull();

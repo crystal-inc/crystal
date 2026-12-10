@@ -73,8 +73,10 @@ function ShownStep({
   onSkip,
 }: StepProps & { onNext?: () => void }) {
   const anchor = useTourAnchor(step.anchor);
-  const busy = useTourBusy();
+  const [shown, setShown] = useState(false);
+  const busy = useTourBusy(shown);
   if (!anchor || busy) return null;
+  if (!shown) setShown(true);
   return (
     <TourCoachMark
       anchor={anchor}
