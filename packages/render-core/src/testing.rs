@@ -49,22 +49,23 @@ pub fn hover_box_contour(
 /// the `golden_metal` offscreen test (vertical gradient + 3 proportional rects;
 /// no text — text is phase 5). ONE drawing routine so the interactive example
 /// and the golden can't drift apart. GPU-independent: takes any Skia canvas.
-#[allow(deprecated)] // gradient_shader::linear — the stable helper the upstream example uses
 pub fn draw_reference_frame(canvas: &skia_safe::Canvas, w: f32, h: f32) {
-    use skia_safe::{gradient_shader, Color, Color4f, Paint, Point, Rect, TileMode};
+    use crate::render::paints::clamped_straight_gradient;
+    use skia_safe::{gradient, Color, Color4f, Matrix, Paint, Point, Rect};
 
     canvas.clear(Color::WHITE);
 
     // Vertical gradient background.
     let mut bg = Paint::default();
     bg.set_anti_alias(true);
-    bg.set_shader(gradient_shader::linear(
+    let bg_colors = [
+        Color4f::from(Color::from_rgb(40, 60, 120)),
+        Color4f::from(Color::from_rgb(180, 60, 90)),
+    ];
+    bg.set_shader(gradient::shaders::linear_gradient(
         (Point::new(0.0, 0.0), Point::new(0.0, h)),
-        &[Color::from_rgb(40, 60, 120), Color::from_rgb(180, 60, 90)][..],
-        None,
-        TileMode::Clamp,
-        None,
-        None,
+        &clamped_straight_gradient(&bg_colors, &[0.0, 1.0]),
+        None::<&Matrix>,
     ));
     canvas.draw_rect(Rect::from_xywh(0.0, 0.0, w, h), &bg);
 

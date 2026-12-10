@@ -1,5 +1,5 @@
 Name: HarfBuzz
-Version: bundled in the Skia binaries of skia-bindings 0.97.2
+Version: bundled in the Skia binaries of skia-bindings 0.158.0
 License: MIT-Modern-Variant
 Source: https://github.com/harfbuzz/harfbuzz
 

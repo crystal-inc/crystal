@@ -321,7 +321,7 @@ impl RenderState {
         }
         // No CPU wait. On desktop, publication of a later ready frame is ordered
         // after this write by the scene command queue. Skia samples on that same queue.
-        self.ctx.flush_and_submit_surface(&mut surface, None);
+        let _ = self.ctx.flush_and_submit_surface(&mut surface, None);
         self.zoom_overview_leases
             .0
             .push((Arc::downgrade(&metal), allocated));

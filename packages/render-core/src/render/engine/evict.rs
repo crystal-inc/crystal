@@ -103,7 +103,7 @@ pub(super) fn run_priority_eviction_if_over_target(state: &mut RenderState) -> E
     // is paid ONLY if pressure remains (never in steady state), and doubling
     // as BACKPRESSURE there is desirable: under memory pressure a CPU that
     // outruns the GPU is the pathology, not the goal.
-    state.ctx.flush_submit_and_sync_cpu();
+    let _ = state.ctx.flush_submit_and_sync_cpu();
     let (_, resource_bytes, purgeable) = crate::metrics::read_vram(&state.ctx);
 
     match over_target_action(soft_target, resource_bytes, purgeable) {

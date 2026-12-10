@@ -803,7 +803,7 @@ fn measure_snapshot_transport(count: u32) -> serde_json::Value {
             .draw_rect(Rect::from_xywh(x, y, 24.0, 24.0), &paint);
     }
     overlay.canvas().restore();
-    ctx.flush_and_submit();
+    ctx.flush_and_submit().expect("Skia flush");
     let image = overlay.image_snapshot();
     let bake_ms = bake_started.elapsed().as_secs_f64() * 1_000.0;
     let prepare_ms = prepare_started.elapsed().as_secs_f64() * 1_000.0;
@@ -818,7 +818,7 @@ fn measure_snapshot_transport(count: u32) -> serde_json::Value {
             .translate((frame as f32 * 0.5, frame as f32 * 0.5));
         screen.canvas().draw_image(&image, (0, 0), None);
         screen.canvas().restore();
-        ctx.flush_and_submit();
+        ctx.flush_and_submit().expect("Skia flush");
         let elapsed = started.elapsed().as_secs_f64() * 1_000.0;
         if frame > WARMUP_FRAMES {
             move_ms.push(elapsed);
@@ -875,7 +875,7 @@ fn measure_tight_snapshot_transport(count: u32) -> serde_json::Value {
             .draw_rect(Rect::from_xywh(x, y, 24.0, 24.0), &paint);
     }
     overlay.canvas().restore();
-    ctx.flush_and_submit();
+    ctx.flush_and_submit().expect("Skia flush");
     let image = overlay.image_snapshot();
     let prepare_ms = prepare_started.elapsed().as_secs_f64() * 1_000.0;
 
@@ -886,7 +886,7 @@ fn measure_tight_snapshot_transport(count: u32) -> serde_json::Value {
         screen
             .canvas()
             .draw_image(&image, (frame as f32 * 0.5, frame as f32 * 0.5), None);
-        ctx.flush_and_submit();
+        ctx.flush_and_submit().expect("Skia flush");
         let elapsed = started.elapsed().as_secs_f64() * 1_000.0;
         if frame > WARMUP_FRAMES {
             move_ms.push(elapsed);
@@ -937,7 +937,7 @@ fn measure_picture_replay(count: u32) -> serde_json::Value {
             .translate((frame as f32 * 2.0, frame as f32 * 2.0));
         screen.canvas().draw_picture(&picture, None, None);
         screen.canvas().restore();
-        ctx.flush_and_submit();
+        ctx.flush_and_submit().expect("Skia flush");
         let elapsed = started.elapsed().as_secs_f64() * 1_000.0;
         if frame > WARMUP_FRAMES {
             move_ms.push(elapsed);
@@ -974,7 +974,7 @@ fn measure_per_node_image_replay(count: u32) -> serde_json::Value {
     node_surface
         .canvas()
         .draw_rect(Rect::from_wh(24.0, 24.0), &paint);
-    ctx.flush_and_submit();
+    ctx.flush_and_submit().expect("Skia flush");
     let node_image = node_surface.image_snapshot();
     let prepare_ms = prepare_started.elapsed().as_secs_f64() * 1_000.0;
     let columns = (count as f64).sqrt().ceil() as u32;
@@ -994,7 +994,7 @@ fn measure_per_node_image_replay(count: u32) -> serde_json::Value {
             screen.canvas().draw_image(&node_image, (x, y), None);
         }
         screen.canvas().restore();
-        ctx.flush_and_submit();
+        ctx.flush_and_submit().expect("Skia flush");
         let elapsed = started.elapsed().as_secs_f64() * 1_000.0;
         if frame > WARMUP_FRAMES {
             move_ms.push(elapsed);
@@ -1158,7 +1158,7 @@ fn measure_compositor_correctness() -> serde_json::Value {
         .canvas()
         .draw_image(&selected_c_image, (OFFSET, 0.0), None);
 
-    ctx.flush_and_submit();
+    ctx.flush_and_submit().expect("Skia flush");
     let direct_pixels = read_surface(&mut direct, W, H);
     let naive_pixels = read_surface(&mut naive, W, H);
     let island_pixels = read_surface(&mut islands, W, H);

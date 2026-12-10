@@ -739,7 +739,7 @@ impl render_core::native_api::FrameTarget for CountingTarget {
         &mut self,
         ctx: &mut skia_safe::gpu::DirectContext,
     ) -> render_core::native_api::FramePresentOutcome {
-        ctx.flush_and_submit();
+        ctx.flush_and_submit().expect("Skia flush");
         let _ = self.0.send(());
         render_core::native_api::FramePresentOutcome::Presented
     }
@@ -1204,7 +1204,7 @@ fn native_clock_resumes_after_resize_while_older_drawables_remain_held() {
             ctx: &mut DirectContext,
             callback: PresentedFrameCallback,
         ) -> FramePresentOutcome {
-            ctx.flush_and_submit();
+            ctx.flush_and_submit().expect("Skia flush");
             std::thread::sleep(Duration::from_millis(2));
             self.0.send(callback).unwrap();
             FramePresentOutcome::Presented

@@ -44,7 +44,7 @@ fn renderer(dpr: f32) -> RenderState {
 fn pixels(state: &mut RenderState) -> Vec<u8> {
     state.screen.canvas().clear(Color::WHITE);
     blit_chrome(state);
-    state.ctx.flush_submit_and_sync_cpu();
+    state.ctx.flush_submit_and_sync_cpu().expect("Skia flush");
     let info = ImageInfo::new(
         (state.screen.width(), state.screen.height()),
         ColorType::RGBA8888,
@@ -165,7 +165,7 @@ fn coverage_lifetime_follows_renderer_and_budget_not_swapchain_surface() {
         &state.fonts,
         state.lod_flags.show_labels,
     );
-    state.ctx.flush_submit_and_sync_cpu();
+    state.ctx.flush_submit_and_sync_cpu().expect("Skia flush");
     let info = ImageInfo::new((384, 288), ColorType::RGBA8888, AlphaType::Premul, None);
     let mut direct = vec![0; 384 * 288 * 4];
     assert!(state

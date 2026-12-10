@@ -242,7 +242,7 @@ mod tests {
         let os2 = table_offset(&bytes, b"OS/2").expect("Inter has an OS/2 table");
         bytes[os2 + 8..os2 + 10].copy_from_slice(&0x0002u16.to_be_bytes());
         let tf = skia_safe::FontMgr::new()
-            .new_from_data(&bytes, None)
+            .new_from_bytes(&bytes, None)
             .expect("restricted Inter decodes");
 
         assert!(SkiaTypefaceEmbedder::new().embed(&tf).is_ok());

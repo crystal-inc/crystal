@@ -36,8 +36,11 @@ pub(super) fn ramp_stops(stops: &[GradientStop]) -> (Vec<Color4f>, Vec<f32>) {
 }
 
 /// Assemble a clamped, straight-sRGB (D11) `Gradient` spec over prepared
-/// (colors, positions) slices — shared by all four gradient builders.
-pub(super) fn clamped_straight_gradient<'a>(colors: &'a [Color4f], pos: &'a [f32]) -> Gradient<'a> {
+/// (colors, positions) slices — shared by all four gradient builders, and by
+/// the shader warm-up and test reference frame. The warm-up draws two opaque
+/// stops, so it compiles that program only; gradients with more stops or
+/// translucent ones compile others on first use.
+pub(crate) fn clamped_straight_gradient<'a>(colors: &'a [Color4f], pos: &'a [f32]) -> Gradient<'a> {
     Gradient::new(
         gradient::Colors::new(colors, Some(pos), TileMode::Clamp, None::<ColorSpace>),
         straight_srgb(),

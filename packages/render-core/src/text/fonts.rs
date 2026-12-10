@@ -85,14 +85,14 @@ struct RegisteredFace {
 
 /// The font registry. EMSCRIPTEN-SAFE PATTERN:
 /// `FontMgr::new()` is used ONLY to decode bytes into a `Typeface`
-/// (`new_from_data` works for that even on wasm, where building a font manager
+/// (`new_from_bytes` works for that even on wasm, where building a font manager
 /// from system fonts is impossible and `set_asset_font_manager` is unreliable).
 /// The typeface is registered into a `TypefaceFontProvider` under an explicit
 /// alias, and the provider is wrapped as the collection's DEFAULT manager. Every
 /// font — text, fallback chain, emoji — goes through here; OS family names are
 /// never consulted.
 pub struct FontStore {
-    /// Decode-only manager. Never resolves families; just `new_from_data`.
+    /// Decode-only manager. Never resolves families; just `new_from_bytes`.
     decoder: FontMgr,
     collection: FontCollection,
     /// The one logical text-fallback family, with one alias per registered
@@ -221,7 +221,7 @@ impl FontStore {
         // Admission is byte-exact, not a family-name/style/hash comparison.
         // Metadata below still applies even when the physical face is unchanged.
         if previous.is_none_or(|index| self.faces[index].bytes.as_ref() != bytes) {
-            let Some(typeface) = self.decoder.new_from_data(bytes, None) else {
+            let Some(typeface) = self.decoder.new_from_bytes(bytes, None) else {
                 return false;
             };
             let table_bytes = typeface
@@ -508,7 +508,7 @@ impl FontStore {
         store.register(inter, "inter-700-italic", FontFlags::default());
         // Keep a decoded handle to Inter regular for single-line label measuring
         // (C.2 `measure_label`) — avoids re-resolving the provider per call.
-        store.inter_typeface = store.decoder.new_from_data(inter, None);
+        store.inter_typeface = store.decoder.new_from_bytes(inter, None);
         store
     }
 

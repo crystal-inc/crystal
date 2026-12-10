@@ -498,7 +498,7 @@ impl crate::native_api::FrameTarget for TimedOffscreenTarget {
         &mut self,
         ctx: &mut gpu::DirectContext,
     ) -> crate::native_api::FramePresentOutcome {
-        ctx.flush_and_submit();
+        let _ = ctx.flush_and_submit();
         self.timer.close_frame(&self.queue);
         crate::native_api::FramePresentOutcome::Presented
     }
@@ -846,7 +846,7 @@ impl crate::native_api::FrameTarget for LayerTarget {
     ) -> bool {
         // Submit before handing completed pixels off, or before waiting for a
         // drawable on the target without a separate desktop presenter.
-        ctx.flush_and_submit();
+        let _ = ctx.flush_and_submit();
         #[cfg(target_os = "macos")]
         if self.camera.is_some() {
             self.pending_scene = autoreleasepool(|_| self.prepare_desktop_scene(state));
@@ -989,14 +989,14 @@ mod tests {
         let screen = layer_screen_surface(&mut metal.skia, 96, 96).unwrap();
         let mut state = scene_state(metal.skia.clone(), screen);
         state.render(1000., &InstantClock::new());
-        metal.skia.flush_and_submit();
+        metal.skia.flush_and_submit().expect("Skia flush");
         assert_eq!(state.read_screen_rgba_for_test(), expected);
 
         let mut copy = layer_screen_surface(&mut metal.skia, 96, 96).unwrap();
         // Skia reads a never-drawn surface back as zeros; a drawable is not
         // Skia's, so make this stand-in a real, drawn texture first.
         copy.canvas().clear(skia_safe::Color::MAGENTA);
-        metal.skia.flush_and_submit();
+        metal.skia.flush_and_submit().expect("Skia flush");
         let source = surface_texture(state.screen_surface_mut()).unwrap();
         // Write access tells Skia the destination changes outside it.
         let backend = gpu::surfaces::get_backend_texture(

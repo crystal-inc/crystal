@@ -1034,12 +1034,12 @@ pub(super) fn time_compose_passes(
             crate::diagnostics::functions::Function::ComposeSubmit,
         );
         #[cfg(all(debug_assertions, target_os = "macos"))]
-        crate::diagnostics::native_interval::measure(
+        let _ = crate::diagnostics::native_interval::measure(
             || state.ctx.flush_and_submit(),
             |sample, interval| sample.compose_submit = interval,
         );
         #[cfg(not(all(debug_assertions, target_os = "macos")))]
-        state.ctx.flush_and_submit();
+        let _ = state.ctx.flush_and_submit();
     }
     crate::metrics::with_metrics(|m| m.flush_submit_us = crate::metrics::elapsed_us(t));
 }
