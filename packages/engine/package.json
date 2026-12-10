@@ -40,6 +40,7 @@
     "@repo/typescript-config": "workspace:*",
     "@repo/vitest-config": "workspace:*",
     "@types/css-tree": "2.3.11",
+    "@types/node": "catalog:",
     "@types/rbush": "^4.0.0",
     "eslint": "catalog:eslint-9",
     "fast-check": "catalog:testing",

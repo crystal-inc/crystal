@@ -49,7 +49,7 @@
     "@repo/vitest-config": "workspace:*",
     "@testing-library/react": "catalog:testing",
     "@testing-library/user-event": "^14.6.7",
-    "@types/node": "^24.12.0",
+    "@types/node": "catalog:",
     "@types/react": "catalog:react-19",
     "@types/react-dom": "catalog:react-19",
     "@vitejs/plugin-react": "catalog:vite-8",

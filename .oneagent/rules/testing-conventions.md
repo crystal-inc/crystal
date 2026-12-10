@@ -155,7 +155,7 @@ The file-name stem must match the source file under test, e.g. `types.ts` → `t
 
 ## Property-based testing
 
-Prefer `@fast-check/vitest` `it.prop` (and `test.prop`) when writing new invariants — the sugar collapses the boilerplate of `fc.assert(fc.property(...))` and integrates with vitest's test reporter. We pin `^0.3.0` which supports vitest 3.x.
+Prefer `@fast-check/vitest` `it.prop` (and `test.prop`) when writing new invariants — the sugar collapses the boilerplate of `fc.assert(fc.property(...))` and integrates with vitest's test reporter. The `testing` catalog pins it alongside `vitest`, so the two move together.
 
 ```ts
 import { it, fc } from '@fast-check/vitest';
@@ -245,6 +245,10 @@ test: {
   ],
 }
 ```
+
+An inline project inherits the root config (Vitest 5), and its arrays (`plugins`, `setupFiles`, `exclude`) are appended to the root's. Put what every project shares (`resolve`, `plugins`, `testTimeouts`) at the root once, and give a project only its additions: repeating a root plugin in a project runs it twice.
+
+Mock cleanup: `vi.restoreAllMocks()` restores only `vi.spyOn` spies; it no longer resets `vi.fn()` or module mocks. A file that queues answers on module mocks (`mockResolvedValue`, `mockRejectedValueOnce`) resets them after each test (`mockReset()` or `vi.resetAllMocks()`), or an unused answer reaches the next test. `vi.spyOn` on a method that is already a mock returns that same mock, history included.
 
 ### What to test (Trophy, not Pyramid)
 

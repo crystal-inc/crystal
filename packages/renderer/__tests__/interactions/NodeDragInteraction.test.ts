@@ -958,7 +958,10 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
       drag.sample(at(150, 50));
       expect(position('c2')).toBe(0);
       expect(position('c3')).toBeUndefined();
-      const resolve = vi.spyOn(s.context.state, 'tryReleaseLocks');
+      // The fixture's `tryReleaseLocks` is already a mock: count only the
+      // calls from here on.
+      const resolve = vi.mocked(s.context.state.tryReleaseLocks);
+      resolve.mockClear();
       const unrelated = harness.staging.beginDeparture({
         pageId: 'page-1',
         rootIds: ['outside'],

@@ -12,9 +12,16 @@ function captureAbortSignalAbortedGetter(): AbortSignalAbortedGetter {
 }
 
 const abortSignalAbortedGetter = captureAbortSignalAbortedGetter();
-const eventTargetAddEventListener = EventTarget.prototype.addEventListener;
-const eventTargetRemoveEventListener =
-  EventTarget.prototype.removeEventListener;
+// The listener methods come from the same implementation as the `aborted`
+// getter: `AbortSignal`'s own `EventTarget`. In a browser that is the global
+// `EventTarget.prototype`. A host can supply `AbortSignal` separately from its
+// DOM (Vitest's jsdom keeps Node's), and the global `EventTarget` then rejects
+// the signal.
+const signalEventTarget = Object.getPrototypeOf(
+  AbortSignal.prototype,
+) as EventTarget;
+const eventTargetAddEventListener = signalEventTarget.addEventListener;
+const eventTargetRemoveEventListener = signalEventTarget.removeEventListener;
 
 type ProxyDetector = (value: unknown) => boolean;
 

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import * as Renderer from '../../src';
 import {
@@ -7,6 +7,48 @@ import {
   isGenuineAbortSignal,
   removeAbortSignalListener,
 } from '../../src/render-core/abortSignalBoundary';
+
+/**
+ * Vitest's jsdom environment keeps Node's `AbortController` and `AbortSignal`
+ * beside jsdom's DOM. A page and its iframes share one DOM implementation, so a
+ * cross-realm case swaps in jsdom's pair, as a browser page has it, before it
+ * imports a fresh boundary.
+ */
+function useDomRealm(): void {
+  const dom = (
+    globalThis as unknown as {
+      jsdom: {
+        window: {
+          AbortController: typeof AbortController;
+          AbortSignal: typeof AbortSignal;
+        };
+      };
+    }
+  ).jsdom.window;
+  vi.stubGlobal('AbortController', dom.AbortController);
+  vi.stubGlobal('AbortSignal', dom.AbortSignal);
+}
+
+/**
+ * Dispatches a synthetic abort through the signal implementation's own
+ * `EventTarget`, with that implementation's `Event` (a real abort reveals it).
+ */
+function dispatchSyntheticAbort(signal: AbortSignal): void {
+  const signalEventTarget = Object.getPrototypeOf(
+    AbortSignal.prototype,
+  ) as EventTarget;
+  const probe = new AbortController();
+  let SignalEvent: typeof Event = Event;
+  probe.signal.onabort = (event) => {
+    SignalEvent = event.constructor as typeof Event;
+  };
+  probe.abort();
+  signalEventTarget.dispatchEvent.call(signal, new SignalEvent('abort'));
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe('isGenuineAbortSignal', () => {
   it('accepts a local signal but rejects a structural lookalike and prototype forgery', () => {
@@ -113,6 +155,7 @@ describe('isGenuineAbortSignal', () => {
   });
 
   it('preserves genuine signal behavior without a detector and exercises the swallowed proxy trap path', async () => {
+    useDomRealm();
     const descriptor = Object.getOwnPropertyDescriptor(
       process,
       'getBuiltinModule',
@@ -166,14 +209,8 @@ describe('isGenuineAbortSignal', () => {
         controller.signal,
         removedListener,
       );
-      EventTarget.prototype.dispatchEvent.call(
-        controller.signal,
-        new Event('abort'),
-      );
-      EventTarget.prototype.dispatchEvent.call(
-        controller.signal,
-        new Event('abort'),
-      );
+      dispatchSyntheticAbort(controller.signal);
+      dispatchSyntheticAbort(controller.signal);
       expect(retainedListener).toHaveBeenCalledTimes(1);
       expect(removedListener).not.toHaveBeenCalled();
       controller.abort();
@@ -222,7 +259,14 @@ describe('isGenuineAbortSignal', () => {
     }
   });
 
-  it('accepts a genuine iframe signal and preserves cross-realm state and listener behavior', () => {
+  it('accepts a genuine iframe signal and preserves cross-realm state and listener behavior', async () => {
+    useDomRealm();
+    vi.resetModules();
+    const {
+      addAbortSignalListener,
+      isAbortSignalAborted,
+      isGenuineAbortSignal,
+    } = await import('../../src/render-core/abortSignalBoundary');
     const iframe = document.createElement('iframe');
     document.body.append(iframe);
     const contentWindow = iframe.contentWindow as typeof window;
@@ -243,6 +287,7 @@ describe('isGenuineAbortSignal', () => {
     } finally {
       contentWindow.close();
       iframe.remove();
+      vi.resetModules();
     }
   });
 
@@ -326,13 +371,48 @@ describe('AbortSignal state and listeners', () => {
   it('registers once so two synthetic abort events cannot deliver a duplicate callback', () => {
     const signal = new AbortController().signal;
     const listener = vi.fn();
-    const dispatchEvent = EventTarget.prototype.dispatchEvent;
 
     addAbortSignalListener(signal, listener);
-    dispatchEvent.call(signal, new Event('abort'));
-    dispatchEvent.call(signal, new Event('abort'));
+    dispatchSyntheticAbort(signal);
+    dispatchSyntheticAbort(signal);
 
     expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it('listens through the signal implementation, not a global EventTarget from another one', async () => {
+    // A host can supply AbortSignal apart from its DOM (Vitest's jsdom keeps
+    // Node's). Give the boundary a global EventTarget that is not the signal's
+    // and rejects every call, whatever the test environment provides.
+    const foreignAdd = vi.fn(() => {
+      throw new TypeError('not this implementation');
+    });
+    const foreignRemove = vi.fn(() => {
+      throw new TypeError('not this implementation');
+    });
+    function ForeignEventTarget() {}
+    ForeignEventTarget.prototype.addEventListener = foreignAdd;
+    ForeignEventTarget.prototype.removeEventListener = foreignRemove;
+    vi.stubGlobal('EventTarget', ForeignEventTarget);
+    vi.resetModules();
+    try {
+      const boundary =
+        await import('../../src/render-core/abortSignalBoundary');
+      const controller = new AbortController();
+      const kept = vi.fn();
+      const removed = vi.fn();
+
+      boundary.addAbortSignalListener(controller.signal, kept);
+      boundary.addAbortSignalListener(controller.signal, removed);
+      boundary.removeAbortSignalListener(controller.signal, removed);
+      controller.abort();
+
+      expect(kept).toHaveBeenCalledTimes(1);
+      expect(removed).not.toHaveBeenCalled();
+      expect(foreignAdd).not.toHaveBeenCalled();
+      expect(foreignRemove).not.toHaveBeenCalled();
+    } finally {
+      vi.resetModules();
+    }
   });
 
   it('throws native TypeError for invalid runtime misuse instead of silently accepting it', () => {

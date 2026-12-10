@@ -2,7 +2,7 @@ import { createElement, createRef, useImperativeHandle, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { expect, it, vi } from 'vitest';
-import { page, userEvent } from '@vitest/browser/context';
+import { page, userEvent } from 'vitest/browser';
 import { isInputDismissalClickBlocked } from '@repo/shared';
 import { compile } from 'tailwindcss';
 import appCss from '@/styles/index.css?raw';

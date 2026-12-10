@@ -26,7 +26,7 @@
   "devDependencies": {
     "@repo/typescript-config": "workspace:*",
     "@repo/vitest-config": "workspace:*",
-    "@types/node": "^24.12.0",
+    "@types/node": "catalog:",
     "@types/proper-lockfile": "4.1.4",
     "esbuild": "0.27.4",
     "tsx": "catalog:",

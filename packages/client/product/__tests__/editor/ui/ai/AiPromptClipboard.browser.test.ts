@@ -5,7 +5,7 @@ import { AgentChatImageInspection } from '@/features/editor/ui/agent-chat/AgentC
 import { createAgentComposerDrafts } from '@/features/agent/application/agentComposerDrafts';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import { page, userEvent } from '@vitest/browser/context';
+import { page, userEvent } from 'vitest/browser';
 import { expect, it, vi } from 'vitest';
 import { AiInlineAttachment } from '@/features/editor/ui/ai/AiInlineAttachment';
 import { AiChatInput } from '@/features/editor/ui/ai/AiChatInput';

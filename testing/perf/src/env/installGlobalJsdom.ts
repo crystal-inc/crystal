@@ -8,7 +8,7 @@
  * Runs exactly ONCE per process, before any scenario — never per-boot. `bootEditor.ts`'s own
  * `installJsdomStubs` still owns the per-boot surface (canvas, ResizeObserver, …) on top.
  */
-import { builtinEnvironments } from 'vitest/environments';
+import { builtinEnvironments } from 'vitest/runtime';
 
 export async function installGlobalJsdom(): Promise<void> {
   await builtinEnvironments.jsdom.setup(globalThis, {});

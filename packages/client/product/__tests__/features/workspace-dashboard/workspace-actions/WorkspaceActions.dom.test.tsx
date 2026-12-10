@@ -50,8 +50,8 @@ vi.mock('@/features/editor/templates/primary', () => ({
 
 // A spy over the REAL export: the card's call is observable, and a case can
 // still stub one outcome with `mockRejectedValueOnce`. The implementation is
-// given at creation, so `vi.restoreAllMocks()` restores it rather than
-// stripping it.
+// given at creation, so `mockReset()` after each case returns it to the real
+// export and drops an outcome a case queued but did not use.
 const mocks = vi.hoisted(() => ({
   exportCrystalWorkspace: undefined as unknown as Mock<
     typeof import('@/features/crystal-file/exportCrystal').exportCrystalWorkspace
@@ -349,7 +349,7 @@ afterEach(() => {
   });
   window.history.replaceState(null, '', '/');
   vi.restoreAllMocks();
-  mocks.exportCrystalWorkspace.mockClear();
+  mocks.exportCrystalWorkspace.mockReset();
   save.mockClear();
 });
 

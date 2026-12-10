@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { commands, page, userEvent } from '@vitest/browser/context';
+import { commands, page, userEvent } from 'vitest/browser';
 import { expect, it, vi } from 'vitest';
 import { FileViewer } from '@/shared/file-preview/FileViewer';
 import { pdfFixture } from './documentFixtures';
@@ -13,7 +13,7 @@ import themeCss from 'tailwindcss/theme.css?raw';
 import preflightCss from 'tailwindcss/preflight.css?raw';
 import utilitiesCss from 'tailwindcss/utilities.css?raw';
 
-declare module '@vitest/browser/context' {
+declare module 'vitest/browser' {
   interface BrowserCommands {
     blockPreviewExternalRequests(): Promise<void>;
     selectPreviewPdfText(): Promise<void>;

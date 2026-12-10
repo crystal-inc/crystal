@@ -1,7 +1,7 @@
 import { createElement, createRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import { page, userEvent } from '@vitest/browser/context';
+import { page, userEvent } from 'vitest/browser';
 import { expect, it, vi } from 'vitest';
 import { compile } from 'tailwindcss';
 import appCss from '@/styles/index.css?raw';
@@ -185,9 +185,6 @@ it('keeps paste references at the caret, supports undo, and floats previews with
     expect(
       host.contains(document.querySelector('img[alt="reference.png"]')),
     ).toBe(false);
-    await page.screenshot({
-      path: '/private/tmp/crystal-attachments-c-hover.png',
-    });
     await page
       .getByRole('button', { name: 'Open image: reference.png' })
       .click();
@@ -211,9 +208,6 @@ it('keeps paste references at the caret, supports undo, and floats previews with
       )
       .toBeCloseTo(173, 0);
     expect(host.getBoundingClientRect().toJSON()).toEqual(before);
-    await page.screenshot({
-      path: '/private/tmp/crystal-attachments-c-tray-click.png',
-    });
     const imagePreview = page.getByRole('button', {
       name: 'Open image: reference.png',
     });

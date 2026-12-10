@@ -2,7 +2,7 @@ import { createElement, type ComponentProps } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { commands, page } from '@vitest/browser/context';
+import { commands, page } from 'vitest/browser';
 import { expect, it, vi } from 'vitest';
 import { AiAttachmentTrigger } from '@/features/editor/ui/ai/AiAttachmentTrigger';
 import { FileViewer } from '@/shared/file-preview/FileViewer';
@@ -17,7 +17,7 @@ import themeCss from 'tailwindcss/theme.css?raw';
 import preflightCss from 'tailwindcss/preflight.css?raw';
 import utilitiesCss from 'tailwindcss/utilities.css?raw';
 
-declare module '@vitest/browser/context' {
+declare module 'vitest/browser' {
   interface BrowserCommands {
     scrollPreview(): Promise<void>;
     selectPreviewSpreadsheetCell(): Promise<void>;
@@ -387,9 +387,6 @@ for (const kind of ['docx', 'xlsx', 'pptx', 'text', 'markdown'] as const) {
           expect(toolbar.bottom).toBeLessThan(bounds()!.top);
         }
       }
-      await page.screenshot({
-        path: `/private/tmp/crystal-preview-${kind}.png`,
-      });
       expect(document.querySelector('[contenteditable="true"]')).toBeNull();
       expect(document.querySelector('input[type="file"]')).toBeNull();
       expect(document.querySelector('iframe')).toBeNull();
