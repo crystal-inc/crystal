@@ -336,8 +336,14 @@ fn translated_text_pixels_match_forced_fresh_layout() {
     assert!(!retained.prepare_text_read(1));
     settle(&mut retained);
     settle(&mut reference);
-    retained.ctx.flush_submit_and_sync_cpu();
-    reference.ctx.flush_submit_and_sync_cpu();
+    retained
+        .ctx
+        .flush_submit_and_sync_cpu()
+        .expect("Skia flush");
+    reference
+        .ctx
+        .flush_submit_and_sync_cpu()
+        .expect("Skia flush");
     let actual = retained.read_screen_rgba_for_test();
     assert!(
         actual.chunks_exact(4).any(|pixel| pixel != &actual[..4]),

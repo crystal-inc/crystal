@@ -349,7 +349,7 @@ mod metal_tests {
         }
 
         fn end_frame(&mut self, ctx: &mut DirectContext) -> FramePresentOutcome {
-            ctx.flush_and_submit();
+            ctx.flush_and_submit().expect("Skia flush");
             FramePresentOutcome::Presented
         }
     }
@@ -454,7 +454,7 @@ mod metal_tests {
         }
 
         fn end_frame(&mut self, ctx: &mut DirectContext) -> FramePresentOutcome {
-            ctx.flush_and_submit();
+            ctx.flush_and_submit().expect("Skia flush");
             FramePresentOutcome::Presented
         }
     }
@@ -550,7 +550,7 @@ mod metal_tests {
         }
 
         fn end_frame(&mut self, ctx: &mut DirectContext) -> FramePresentOutcome {
-            ctx.flush_and_submit();
+            ctx.flush_and_submit().expect("Skia flush");
             FramePresentOutcome::Presented
         }
     }
@@ -561,7 +561,7 @@ mod metal_tests {
         }
 
         fn end_frame(&mut self, ctx: &mut DirectContext) -> FramePresentOutcome {
-            ctx.flush_and_submit();
+            ctx.flush_and_submit().expect("Skia flush");
             self.frames.fetch_add(1, Ordering::SeqCst);
             FramePresentOutcome::Presented
         }
@@ -712,7 +712,7 @@ mod metal_tests {
         }
 
         fn end_frame(&mut self, ctx: &mut DirectContext) -> FramePresentOutcome {
-            ctx.flush_and_submit();
+            ctx.flush_and_submit().expect("Skia flush");
             FramePresentOutcome::Presented
         }
     }
@@ -1236,7 +1236,7 @@ mod metal_tests {
             }
 
             fn end_frame(&mut self, ctx: &mut DirectContext) -> FramePresentOutcome {
-                ctx.flush_and_submit();
+                ctx.flush_and_submit().expect("Skia flush");
                 if self.ordinal <= 2 {
                     // The render thread exclusively owns export advancement: it
                     // cannot change the observed Active status during this frame.

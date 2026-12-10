@@ -1749,7 +1749,7 @@ fn rounded_inner_shadow_tiles_match_direct_paint_across_zoom() {
             &fill,
         );
         draw_inner_shadows(canvas, &shape, &EffectiveLocal::from_shape(&shape), 1.0);
-        reference_ctx.flush_and_submit();
+        reference_ctx.flush_and_submit().expect("Skia flush");
         let info = ImageInfo::new(
             (SURFACE, SURFACE),
             ColorType::RGBA8888,

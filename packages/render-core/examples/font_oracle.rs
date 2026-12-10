@@ -103,7 +103,7 @@ fn raster(fonts: &FontStore, alias: &str) -> Result<RasterResult, String> {
 fn target_oracle(bytes: &[u8]) -> Result<(FontStore, Vec<u16>), String> {
     let decoder = FontMgr::new();
     let typeface = decoder
-        .new_from_data(bytes, None)
+        .new_from_bytes(bytes, None)
         .ok_or_else(|| "font fixture did not decode".to_string())?;
     let font = Font::from_typeface(typeface, 96.0);
     let glyph_ids: Vec<u16> = PROBE

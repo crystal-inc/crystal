@@ -159,7 +159,7 @@ impl CoverageRasterizer {
         };
         // This route is measured on Metal. Web keeps its existing renderer until
         // coverage format/sample quality has been validated on that backend.
-        if ctx.backend() != gpu::BackendAPI::Metal
+        if ctx.backend() != gpu::ganesh::BackendApi::Metal
             || ctx.abandoned()
             || ctx.max_surface_sample_count_for_color_type(ColorType::Alpha8) < SAMPLES
             || region.allocation.0 > ctx.max_render_target_size()

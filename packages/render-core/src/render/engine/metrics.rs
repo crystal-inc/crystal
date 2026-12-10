@@ -228,7 +228,7 @@ impl RenderState {
     /// screen surface resolves (a bare `image_snapshot().read_pixels` can fail on
     /// a GPU image without the context). Returns `[0; 4]` if the read fails.
     pub fn screen_pixel(&mut self, x: i32, y: i32) -> [u8; 4] {
-        self.ctx.flush_and_submit();
+        let _ = self.ctx.flush_and_submit();
         let info = ImageInfo::new((1, 1), ColorType::RGBA8888, AlphaType::Unpremul, None);
         let mut px = [0u8; 4];
         let ok = self.screen.read_pixels(&info, &mut px, 4, (x, y));

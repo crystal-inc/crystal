@@ -206,7 +206,7 @@ impl render_core::native_api::FrameTarget for FlakyOffscreenTarget {
     }
 
     fn end_frame(&mut self, ctx: &mut skia_safe::gpu::DirectContext) -> FramePresentOutcome {
-        ctx.flush_and_submit();
+        ctx.flush_and_submit().expect("Skia flush");
         FramePresentOutcome::Presented
     }
 }
@@ -404,7 +404,7 @@ impl render_core::native_api::FrameTarget for DeferredPresentedTarget {
         &mut self,
         ctx: &mut skia_safe::gpu::DirectContext,
     ) -> render_core::native_api::FramePresentOutcome {
-        ctx.flush_and_submit();
+        ctx.flush_and_submit().expect("Skia flush");
         render_core::native_api::FramePresentOutcome::Presented
     }
     fn end_frame_observed(
@@ -412,7 +412,7 @@ impl render_core::native_api::FrameTarget for DeferredPresentedTarget {
         ctx: &mut skia_safe::gpu::DirectContext,
         callback: render_core::native_api::PresentedFrameCallback,
     ) -> render_core::native_api::FramePresentOutcome {
-        ctx.flush_and_submit();
+        ctx.flush_and_submit().expect("Skia flush");
         let _ = self.callbacks.send(callback);
         render_core::native_api::FramePresentOutcome::Presented
     }

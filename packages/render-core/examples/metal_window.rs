@@ -7,7 +7,6 @@
 //
 // This is the exact `FrameTarget` (LayerTarget) the Tauri shell reuses in Phase
 // 3. Build proves native Metal links; the interactive run is the visual gate.
-#![allow(deprecated)]
 
 #[cfg(not(target_os = "macos"))]
 fn main() {

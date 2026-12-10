@@ -174,7 +174,7 @@ fn rotated_screen_animation_keeps_css_offset_and_size_through_camera_zoom() {
                 0.,
                 true,
             );
-            ctx.flush_and_submit();
+            ctx.flush_and_submit().expect("Skia flush");
             let info = ImageInfo::new((size, size), ColorType::RGBA8888, AlphaType::Unpremul, None);
             let actual = surface.image_snapshot();
             let mut pixels = vec![0u8; size as usize * size as usize * 4];

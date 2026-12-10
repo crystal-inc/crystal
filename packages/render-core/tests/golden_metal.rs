@@ -246,7 +246,7 @@ mod metal_golden {
         let (mut ctx, mut surface) = render_core::platform::metal::offscreen_pair(SIZE, SIZE)?;
 
         f(surface.canvas(), SIZE as f32, SIZE as f32);
-        ctx.flush_and_submit();
+        ctx.flush_and_submit().expect("Skia flush");
 
         let image = surface.image_snapshot();
         let png = image
@@ -1498,7 +1498,7 @@ mod metal_golden {
         // The SAME shared routine the metal_window example draws — one frame
         // description for both (see render_core::testing).
         render_core::testing::draw_reference_frame(surface.canvas(), SIZE as f32, SIZE as f32);
-        ctx.flush_and_submit();
+        ctx.flush_and_submit().expect("Skia flush");
 
         let image = surface.image_snapshot();
         // A GPU-backed image needs the DirectContext to read its pixels back for

@@ -618,12 +618,12 @@ fn reclaiming_purgeable_scratch_preserves_visible_pixels_and_cached_tiles() {
         scratch.push(surface);
         // Ganesh allocates these deferred targets when their work is flushed.
         // Observe resident bytes, rather than counting uninstantiated proxies.
-        ctx.flush_and_submit();
+        ctx.flush_and_submit().expect("Skia flush");
     }
     assert!(ctx.resource_cache_usage().resource_bytes >= scratch_target);
     // Complete setup work before dropping its handles; this makes the scratch
     // genuinely purgeable, rather than merely submitted and still GPU-pinned.
-    ctx.flush_submit_and_sync_cpu();
+    ctx.flush_submit_and_sync_cpu().expect("Skia flush");
     drop(scratch);
     let pressure = state.vram_report();
     assert!(
