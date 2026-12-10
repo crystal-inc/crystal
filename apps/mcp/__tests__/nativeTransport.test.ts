@@ -28,12 +28,15 @@ import { randomUUID, createHmac } from 'node:crypto';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { parse } from 'smol-toml';
+import { parse as parseToml } from 'smol-toml';
 import {
   CallToolResultSchema,
   type CallToolResult,
 } from '@modelcontextprotocol/sdk/types.js';
 import { isJsonObject } from '@repo/api-contracts/mcp-host/relay';
+
+// Plain objects: smol-toml tables have a null prototype, which strict deep equality checks.
+const parse = (text: string) => structuredClone(parseToml(text));
 
 const imageFixture = {
   type: 'image' as const,

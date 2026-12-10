@@ -48,7 +48,7 @@ function positions() {
 }
 
 it('adds a layer without re-rendering the rows it shifts, keeping their positions exact', async () => {
-  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(
     function (this: HTMLElement) {
       return this.getAttribute('role') === 'tree' ? 480 : 50_000;
     },

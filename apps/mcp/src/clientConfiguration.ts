@@ -310,7 +310,7 @@ function readServers(
     if (errors.length > 0) throw new Error('INVALID_CLIENT_CONFIGURATION');
   } else if (definition.format === 'yaml')
     config = previous?.trim() ? parseYaml(previous) : {};
-  else config = parse(previous ?? '');
+  else config = parseToml(previous ?? '');
   if (!isJsonObject(config)) throw new Error('INVALID_CLIENT_CONFIGURATION');
   const path = definition.servers(config);
   if (definition.format === 'toml-list') {
@@ -405,6 +405,30 @@ function withEntry(
   };
 }
 
+/**
+ * A TOML document as ordinary objects. smol-toml returns null-prototype tables, which
+ * `isDeepStrictEqual` never matches against the plain objects an edit is validated against.
+ */
+function parseToml(text: string): Record<string, unknown> {
+  return withObjectPrototype(parse(text)) as Record<string, unknown>;
+}
+
+function withObjectPrototype(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withObjectPrototype);
+  if (
+    value === null ||
+    typeof value !== 'object' ||
+    Object.getPrototypeOf(value) !== null
+  )
+    return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [
+      key,
+      withObjectPrototype(item),
+    ]),
+  );
+}
+
 const escapeRegExp = (value: string) =>
   value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -419,7 +443,7 @@ function updateServerTables(
   name: string,
   stale: ReadonlySet<string> = new Set(),
 ): string {
-  const config = parse(previous);
+  const config = parseToml(previous);
   const candidate: unknown = config[key];
   const servers = isJsonObject(candidate) ? candidate : {};
   if (isDeepStrictEqual(servers[name], entry) && stale.size === 0)
@@ -447,7 +471,7 @@ function updateServerTables(
     ...config,
     [key]: { ...withoutNames(servers, stale), [name]: entry },
   };
-  if (!isDeepStrictEqual(parse(next), expected))
+  if (!isDeepStrictEqual(parseToml(next), expected))
     throw new Error('INVALID_CLIENT_CONFIGURATION');
   return next;
 }
@@ -465,7 +489,7 @@ function updateServerList(
   name: string,
   stale: ReadonlySet<string> = new Set(),
 ): string {
-  const config = parse(previous);
+  const config = parseToml(previous);
   const list: unknown = config[key];
   const servers = Array.isArray(list) ? list : [];
   const element = { name, ...entry };
@@ -481,7 +505,7 @@ function updateServerList(
   const ours = (group: readonly string[]) => {
     if (!new RegExp(`^\\s*\\[\\[\\s*${escaped}\\s*\\]\\]`).test(group[0] ?? ''))
       return false;
-    const parsed: unknown = parse(group.join('\n'))[key];
+    const parsed: unknown = parseToml(group.join('\n'))[key];
     const own =
       Array.isArray(parsed) && isJsonObject(parsed[0])
         ? parsed[0].name
@@ -510,7 +534,7 @@ function updateServerList(
       element,
     ],
   };
-  if (!isDeepStrictEqual(parse(next), expected))
+  if (!isDeepStrictEqual(parseToml(next), expected))
     throw new Error('INVALID_CLIENT_CONFIGURATION');
   return next.endsWith('\n') ? next : next + '\n';
 }
