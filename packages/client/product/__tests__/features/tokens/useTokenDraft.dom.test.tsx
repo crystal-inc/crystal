@@ -273,8 +273,7 @@ describe('useTokenDraft', () => {
     const baselineUndoDepth = doc.undo.undoStackLength;
 
     let outcome:
-      | Awaited<ReturnType<typeof result.current.setToken>>
-      | undefined;
+      Awaited<ReturnType<typeof result.current.setToken>> | undefined;
     await act(async () => {
       outcome = await result.current.setToken(SET_ID, 'message', {
         name: 'message',

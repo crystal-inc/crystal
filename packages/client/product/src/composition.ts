@@ -25,8 +25,7 @@ export type {
 } from './shared/types/productDataOptions';
 
 export type ProductScreen<Props> =
-  | ComponentType<Props>
-  | LazyExoticComponent<ComponentType<Props>>;
+  ComponentType<Props> | LazyExoticComponent<ComponentType<Props>>;
 
 export interface EditorScreenProps {
   workspaceId: string;

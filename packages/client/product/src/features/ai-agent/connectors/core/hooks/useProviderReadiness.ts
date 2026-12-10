@@ -2,10 +2,7 @@ import { useAgentModels } from '@/features/agent/queries/useAgentModels';
 import type { DeviceAgentAdapterId } from '@repo/api-contracts';
 
 export type ProviderReadiness =
-  | 'ready'
-  | 'setup-needed'
-  | 'checking'
-  | 'unavailable';
+  'ready' | 'setup-needed' | 'checking' | 'unavailable';
 
 /**
  * Whether each device agent can run: the one answer Settings and onboarding show, read from the

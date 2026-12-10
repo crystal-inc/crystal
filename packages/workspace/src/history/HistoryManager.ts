@@ -454,8 +454,7 @@ export class HistoryManager {
    * everything (an open action also keeps what peers create inside it).
    */
   foreignWriteFilter():
-    | ((entity: HistoryEntityPath, key: string) => boolean)
-    | null {
+    ((entity: HistoryEntityPath, key: string) => boolean) | null {
     if (this.scope) return null;
     return (entity, key) => this.followsProperty(propertyKey(entity, key));
   }

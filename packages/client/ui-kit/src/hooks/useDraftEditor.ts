@@ -45,8 +45,7 @@ import { useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react';
 import { useDraftFieldValidation } from './draftValidation';
 
 export type ParseResult<TParsed> =
-  | { ok: true; value: TParsed }
-  | { ok: false; error: string };
+  { ok: true; value: TParsed } | { ok: false; error: string };
 
 export interface DraftEditorConfig<TExternal, TParsed = string> {
   /** The committed value the input mirrors when idle. */

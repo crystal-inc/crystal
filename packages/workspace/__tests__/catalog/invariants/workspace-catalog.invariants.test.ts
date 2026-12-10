@@ -54,25 +54,23 @@ const summaryArbitrary: fc.Arbitrary<WorkspaceSummary> = fc
     trashedAt: fc.option(timestamp, { nil: null }),
     lastOpenedAt: fc.option(fc.integer({ min: 0, max: 8 }), { nil: null }),
   })
-  .map(
-    (value): WorkspaceSummary => ({
-      id: asWorkspaceId(value.id),
-      name: value.name,
-      thumbnail: null,
-      location: {
-        kind: 'project',
-        teamId: asTeamId(value.teamId),
-        projectId: asProjectId(value.projectId),
-      },
-      sortKey: value.sortKey,
-      createdBy: asUserId(value.createdBy),
-      updatedBy: asUserId(value.updatedBy),
-      createdAt: value.createdAt,
-      updatedAt: value.updatedAt,
-      trashedAt: value.trashedAt,
-      lastOpenedAt: value.lastOpenedAt,
-    }),
-  );
+  .map((value): WorkspaceSummary => ({
+    id: asWorkspaceId(value.id),
+    name: value.name,
+    thumbnail: null,
+    location: {
+      kind: 'project',
+      teamId: asTeamId(value.teamId),
+      projectId: asProjectId(value.projectId),
+    },
+    sortKey: value.sortKey,
+    createdBy: asUserId(value.createdBy),
+    updatedBy: asUserId(value.updatedBy),
+    createdAt: value.createdAt,
+    updatedAt: value.updatedAt,
+    trashedAt: value.trashedAt,
+    lastOpenedAt: value.lastOpenedAt,
+  }));
 
 interface RecentSelectionCase {
   workspaces: Workspace[];

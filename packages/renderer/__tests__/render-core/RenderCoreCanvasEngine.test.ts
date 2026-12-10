@@ -1159,8 +1159,7 @@ describe('RenderCoreCanvasEngine', () => {
       const pool = decodeDeltas(buffers);
       for (const id of pool.sortedIds()) {
         const fill = pool.get(id)!.fills[0] as
-          | { paint?: { program?: { wireId: number } } }
-          | undefined;
+          { paint?: { program?: { wireId: number } } } | undefined;
         if (fill?.paint?.program) return fill.paint.program.wireId;
       }
       return undefined;

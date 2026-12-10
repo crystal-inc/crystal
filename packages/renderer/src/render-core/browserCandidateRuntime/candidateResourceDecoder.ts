@@ -800,11 +800,10 @@ export function createCandidateResourceDecoder(
     };
 
     checkBoundary();
-    const prepared = input.requiredResources.map(
-      (required): PreparedEntry =>
-        required.kind === 'font'
-          ? { kind: 'font', required }
-          : prepareImage(required),
+    const prepared = input.requiredResources.map((required): PreparedEntry =>
+      required.kind === 'font'
+        ? { kind: 'font', required }
+        : prepareImage(required),
     );
     const entries = new Array<DecodedEntry>(prepared.length);
     let nextIndex = 0;

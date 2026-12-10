@@ -6,8 +6,7 @@ type FakeFontFace = {
   family: string;
   source: ArrayBuffer;
   descriptors:
-    | { weight?: string; style?: string; unicodeRange?: string }
-    | undefined;
+    { weight?: string; style?: string; unicodeRange?: string } | undefined;
   load: ReturnType<typeof vi.fn>;
 };
 

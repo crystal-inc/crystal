@@ -122,8 +122,7 @@ describe('derived geometry collaboration', () => {
     let receiverView: ReturnType<typeof geometryView> | undefined;
     let authorPublications: ReturnType<typeof observePublications> | undefined;
     let receiverPublications:
-      | ReturnType<typeof observePublications>
-      | undefined;
+      ReturnType<typeof observePublications> | undefined;
     let session: TextStyleLiveEditSession | undefined;
     try {
       const node = createNode('text', {

@@ -57,25 +57,25 @@ const arbColorSpace: fc.Arbitrary<ColorSpace> = fc.constantFrom(
 );
 
 export const arbColorModifier: fc.Arbitrary<ColorModifier> = fc.oneof(
-  fc
-    .tuple(arbSource, arbColorSpace)
-    .map(
-      ([value, space]): ColorModifier => ({ type: 'lighten', value, space }),
-    ),
+  fc.tuple(arbSource, arbColorSpace).map(([value, space]): ColorModifier => ({
+    type: 'lighten',
+    value,
+    space,
+  })),
   fc
     .tuple(arbSource, arbColorSpace)
     .map(([value, space]): ColorModifier => ({ type: 'darken', value, space })),
   fc
     .tuple(arbSource, arbColorSpace)
     .map(([value, space]): ColorModifier => ({ type: 'alpha', value, space })),
-  fc.tuple(arbSource, arbColorSpace, arbSource).map(
-    ([value, space, color]): ColorModifier => ({
+  fc
+    .tuple(arbSource, arbColorSpace, arbSource)
+    .map(([value, space, color]): ColorModifier => ({
       type: 'mix',
       value,
       space,
       color,
-    }),
-  ),
+    })),
 );
 
 const arbEffectPart: fc.Arbitrary<EffectPart> = fc
@@ -104,11 +104,10 @@ export const arbTokenValue: fc.Arbitrary<TokenValue> = fc.oneof(
   // Color with optional modifier
   fc
     .tuple(arbSource, fc.option(arbColorModifier, { nil: undefined }))
-    .map(
-      ([source, modifier]): TokenValue =>
-        modifier === undefined
-          ? { type: 'color', source }
-          : { type: 'color', source, modifier },
+    .map(([source, modifier]): TokenValue =>
+      modifier === undefined
+        ? { type: 'color', source }
+        : { type: 'color', source, modifier },
     ),
   // Composite — typography (parts)
   fc
@@ -119,9 +118,10 @@ export const arbTokenValue: fc.Arbitrary<TokenValue> = fc.oneof(
     })
     .map((parts): TokenValue => ({ type: 'typography', parts })),
   // Composite — typography (whole-source ref)
-  arbReferenceForm.map(
-    (source): TokenValue => ({ type: 'typography', source }),
-  ),
+  arbReferenceForm.map((source): TokenValue => ({
+    type: 'typography',
+    source,
+  })),
   // Composite — border (parts)
   fc
     .record({
@@ -137,10 +137,8 @@ export const arbTokenValue: fc.Arbitrary<TokenValue> = fc.oneof(
       fc.constantFrom<'blur' | 'backgroundBlur'>('blur', 'backgroundBlur'),
       arbSource,
     )
-    .map(
-      ([type, radius]): TokenValue => ({
-        type: 'effect',
-        parts: { type, radius },
-      }),
-    ),
+    .map(([type, radius]): TokenValue => ({
+      type: 'effect',
+      parts: { type, radius },
+    })),
 );

@@ -149,9 +149,7 @@ type FlexLayoutLeafPath =
   | readonly ['flexLayout', 'strokesIncludedInLayout'];
 
 type ChildrenPath =
-  | readonly ['clipContent']
-  | readonly ['flexLayout']
-  | FlexLayoutLeafPath;
+  readonly ['clipContent'] | readonly ['flexLayout'] | FlexLayoutLeafPath;
 
 type FlexItemLeafPath =
   | readonly ['sizing', 'horizontal' | 'vertical']
@@ -160,15 +158,14 @@ type FlexItemLeafPath =
 type ComponentFieldPath<Key extends keyof NodeComponents> =
   Key extends 'instanceOverrides'
     ? never
-    :
-        | (Key extends 'children'
-            ? ChildrenPath
-            : Key extends 'layoutChild'
-              ? DirectPath<NonNullable<NodeComponents[Key]>> | FlexItemLeafPath
-              : DirectPath<NonNullable<NodeComponents[Key]>>)
-        | (Key extends 'componentProperties'
-            ? readonly ['values', string]
-            : never);
+    : | (Key extends 'children'
+          ? ChildrenPath
+          : Key extends 'layoutChild'
+            ? DirectPath<NonNullable<NodeComponents[Key]>> | FlexItemLeafPath
+            : DirectPath<NonNullable<NodeComponents[Key]>>)
+      | (Key extends 'componentProperties'
+          ? readonly ['values', string]
+          : never);
 
 export type NodeFieldTarget = {
   readonly kind: 'node-field';

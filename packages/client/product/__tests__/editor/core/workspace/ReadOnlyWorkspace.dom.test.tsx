@@ -186,11 +186,9 @@ it('an explicit legacy capability still waits for authenticated room access befo
   let refresh!: () => void;
   const retryConnection = vi.fn(async () => undefined);
   const openDocument = vi.fn(async () => doc);
-  const readAccess = vi.fn(
-    async (): Promise<WorkspaceAccessReadResult> => ({
-      kind: 'legacy-realtime',
-    }),
-  );
+  const readAccess = vi.fn(async (): Promise<WorkspaceAccessReadResult> => ({
+    kind: 'legacy-realtime',
+  }));
   const mounted = render(
     <WorkspaceRealtimeProvider
       documentId={doc.id}

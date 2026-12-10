@@ -49,9 +49,11 @@ const outlinePoints = (host: HTMLElement) => {
   const value = outline(host);
   return value?.placement.kind === 'world'
     ? value.placement.quad
-        .reduce<
-          string[]
-        >((points, n, index, quad) => (index % 2 ? points : [...points, `${n},${quad[index + 1]}`]), [])
+        .reduce<string[]>(
+          (points, n, index, quad) =>
+            index % 2 ? points : [...points, `${n},${quad[index + 1]}`],
+          [],
+        )
         .join(' ')
     : undefined;
 };

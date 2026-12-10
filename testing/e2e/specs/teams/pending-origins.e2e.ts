@@ -137,8 +137,7 @@ describe('Teams pending publication origins', () => {
     const ui = teamsUi();
     const sessions: TeamsBrowser[] = [];
     let fault:
-      | Awaited<ReturnType<typeof freezeTeamsDocumentTransport>>
-      | undefined;
+      Awaited<ReturnType<typeof freezeTeamsDocumentTransport>> | undefined;
     try {
       await ui.navigate('/drafts');
       const file = await ui.createWorkspace();
@@ -280,8 +279,7 @@ describe('Teams pending publication origins', () => {
     const ui = teamsUi();
     const observer = await openTeamsBrowser();
     let fault:
-      | Awaited<ReturnType<typeof freezeTeamsDocumentTransport>>
-      | undefined;
+      Awaited<ReturnType<typeof freezeTeamsDocumentTransport>> | undefined;
     try {
       await signInTeamsAccount(owner, observer);
       await ui.navigate('/drafts');

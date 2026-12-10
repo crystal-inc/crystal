@@ -72,10 +72,7 @@ export interface ControlActivationOptions {
    * input to own focus.
    */
   readonly mustBeAimed?:
-    | 'takes-focus'
-    | 'menu-item'
-    | 'opens-menu'
-    | 'requires-pointer-event';
+    'takes-focus' | 'menu-item' | 'opens-menu' | 'requires-pointer-event';
 }
 
 export interface ControlElement {
@@ -465,8 +462,7 @@ async function describePointerAim(
   );
   const parsed: unknown = JSON.parse(serialized);
   return parsed as
-    | PointerAimMiss
-    | Readonly<{ point: Readonly<{ x: number; y: number }> }>;
+    PointerAimMiss | Readonly<{ point: Readonly<{ x: number; y: number }> }>;
 }
 
 const MAC2_AIMED_CONTROL_BOTTOM_EDGE_FRACTION = 0.2;

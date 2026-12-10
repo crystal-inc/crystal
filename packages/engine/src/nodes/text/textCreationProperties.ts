@@ -18,9 +18,7 @@ export interface TextCreationProperties {
 
 export type TextCreationPropertyField = keyof TextCreationProperties;
 export type TextCreationPropertyValueSource =
-  | 'mark'
-  | 'paragraph-attr'
-  | 'container';
+  'mark' | 'paragraph-attr' | 'container';
 
 /**
  * Canonical location of every value inherited by newly created text.

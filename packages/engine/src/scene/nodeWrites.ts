@@ -412,8 +412,7 @@ export function writeComponentPartial<K extends keyof NodeComponents>(
     }
     case 'layoutChild': {
       const current = yNode.get(LAYOUT_CHILD) as
-        | NonNullable<NodeComponents['layoutChild']>
-        | undefined;
+        NonNullable<NodeComponents['layoutChild']> | undefined;
       yNode.set(LAYOUT_CHILD, deepClone({ ...current, ...partial }));
       return;
     }
@@ -1018,8 +1017,7 @@ function writeComponentProperties(
 ): void {
   if (!c.values) return;
   let yMap = yNode.get(COMPONENT_PROPERTIES) as
-    | Y.Map<string | boolean>
-    | undefined;
+    Y.Map<string | boolean> | undefined;
   if (!yMap) {
     yMap = new Y.Map<string | boolean>();
     yNode.set(COMPONENT_PROPERTIES, yMap);

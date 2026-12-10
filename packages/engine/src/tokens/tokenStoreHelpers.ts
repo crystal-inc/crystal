@@ -36,8 +36,7 @@ export function tokenNameConflictFailure(
 
 export function invalidNameFailure(
   validation:
-    | { readonly ok: true }
-    | { readonly ok: false; readonly reason: string },
+    { readonly ok: true } | { readonly ok: false; readonly reason: string },
 ): InvalidTokenNameFailure | undefined {
   return validation.ok
     ? undefined

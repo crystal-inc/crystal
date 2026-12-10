@@ -1056,9 +1056,7 @@ export class SceneGeometryProjection {
     // An explicit scope solves exactly its nodes; the graph is only needed to
     // name a cycle, so it is built then.
     let builtGraph:
-      | GeometryDependencyGraph
-      | GeometryDependencyIndex
-      | undefined =
+      GeometryDependencyGraph | GeometryDependencyIndex | undefined =
       scopeIds !== undefined
         ? undefined
         : (reusableGraph ??
@@ -1080,12 +1078,10 @@ export class SceneGeometryProjection {
         : null;
     let worklist =
       scopeIds !== undefined
-        ? scopeIds.map(
-            (nodeId): GeometryQuantityRef => ({
-              nodeId,
-              quantity: 'final-transform',
-            }),
-          )
+        ? scopeIds.map((nodeId): GeometryQuantityRef => ({
+            nodeId,
+            quantity: 'final-transform',
+          }))
         : options.invalidations !== undefined
           ? planGeometryWorklist(
               dependencyGraphFor(),
@@ -2117,9 +2113,7 @@ export class SceneGeometrySystem implements EngineSystem {
   private unsubscribeSourceConsumers: (() => void) | null = null;
 
   private dependencyGraph:
-    | GeometryDependencyGraph
-    | GeometryDependencyIndex
-    | null = null;
+    GeometryDependencyGraph | GeometryDependencyIndex | null = null;
   /** Per-root index an incremental frame updates in place; see the class. */
   private dependencyForest: GeometryDependencyForest | null = null;
   private dependencyStructuralVersion: number | undefined;
@@ -3170,14 +3164,12 @@ export class SceneGeometrySystem implements EngineSystem {
     graph: SceneGraphLike,
     dirty: DirtyFlags | undefined,
   ): 'wait' | 'ahead' | 'none' {
-    if (
-      !(
-        this.version < 0 ||
-        this.geometryDeferred ||
-        dirty === undefined ||
-        dirty.nodes.has(ALL_SENTINEL)
-      )
-    ) {
+    if (!(
+      this.version < 0 ||
+      this.geometryDeferred ||
+      dirty === undefined ||
+      dirty.nodes.has(ALL_SENTINEL)
+    )) {
       this.sceneTextAhead = null;
       return 'none';
     }

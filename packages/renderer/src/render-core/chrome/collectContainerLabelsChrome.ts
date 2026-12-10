@@ -77,8 +77,7 @@ export interface CollectContainerLabelsChromeInputs {
  * available (non-DOM host) — callers fall back to a font-size box.
  */
 export function createCanvasLabelMeasurer():
-  | ((text: string, fontSize: number) => LabelMeasure)
-  | null {
+  ((text: string, fontSize: number) => LabelMeasure) | null {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');

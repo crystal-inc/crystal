@@ -11,10 +11,7 @@ import type { SceneGraph } from '@repo/engine/scene';
 import { solidFill } from '@repo/paint';
 
 export type SelectionBenchProfile =
-  | 'mixed'
-  | 'plain'
-  | 'auto-layout'
-  | 'instances';
+  'mixed' | 'plain' | 'auto-layout' | 'instances';
 export interface SelectionBenchSelection {
   readonly allSelectionIds: readonly string[];
   readonly smallSelectionIds: readonly string[];

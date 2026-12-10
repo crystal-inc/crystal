@@ -11,8 +11,7 @@ import { editDetachedTextBody, type TextBodyEditor } from './textBody';
  * or an explicitly supplied fragment — the one an editor view is bound to.
  */
 export type TextBodyCommandTarget =
-  | { readonly editTextBody: TextBodyEditor }
-  | (() => Y.XmlFragment | null);
+  { readonly editTextBody: TextBodyEditor } | (() => Y.XmlFragment | null);
 
 function editCommandTarget(
   target: TextBodyCommandTarget,
@@ -112,8 +111,7 @@ function nextDecoration(current: string, axis: 'underline' | 'strike'): string {
 function currentDecoration(state: EditorState): string {
   return (
     (findActiveMark(state, textSchema.marks.textDecoration)?.attrs.value as
-      | string
-      | undefined) ?? 'none'
+      string | undefined) ?? 'none'
   );
 }
 

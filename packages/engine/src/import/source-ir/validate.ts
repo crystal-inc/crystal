@@ -425,8 +425,7 @@ function invalidNodeReason(node: BaseNode): string | null {
   }
   const transform = components.transform as Record<string, unknown> | undefined;
   const appearance = components.appearance as
-    | Record<string, unknown>
-    | undefined;
+    Record<string, unknown> | undefined;
   if (!transform || typeof transform !== 'object')
     return 'transform is missing';
   if (!appearance || typeof appearance !== 'object')
@@ -455,13 +454,10 @@ function invalidNodeReason(node: BaseNode): string | null {
 
   const children = components.children as Record<string, unknown> | undefined;
   const flexLayout = children?.flexLayout as
-    | Record<string, unknown>
-    | null
-    | undefined;
+    Record<string, unknown> | null | undefined;
   if (flexLayout) {
     const distribution = flexLayout.distribution as
-      | Record<string, unknown>
-      | undefined;
+      Record<string, unknown> | undefined;
     const padding = flexLayout.padding as Record<string, unknown> | undefined;
     const gapReason = invalidNumberReason(
       distribution?.gap,
@@ -477,8 +473,7 @@ function invalidNodeReason(node: BaseNode): string | null {
     }
   }
   const layoutChild = components.layoutChild as
-    | Record<string, unknown>
-    | undefined;
+    Record<string, unknown> | undefined;
   if (layoutChild) {
     const bounds = layoutChild.bounds as Record<string, unknown> | undefined;
     for (const axis of ['horizontal', 'vertical'] as const) {

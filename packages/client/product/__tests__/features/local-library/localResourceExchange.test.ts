@@ -339,8 +339,7 @@ it('publishes an import whose font cannot be fetched, keeping the text and its f
   });
   const identity = await catalog.getLocalIdentity();
   let imported:
-    | Awaited<ReturnType<typeof registerImportedWorkspace>>
-    | undefined;
+    Awaited<ReturnType<typeof registerImportedWorkspace>> | undefined;
   try {
     imported = await registerImportedWorkspace({
       catalog,

@@ -22,8 +22,7 @@ function publisherFixture() {
     ): AsyncIterableIterator<ResourceCatalogEvent> {
       const queue: ResourceCatalogEvent[] = [];
       let waiting:
-        | ((result: IteratorResult<ResourceCatalogEvent>) => void)
-        | null = null;
+        ((result: IteratorResult<ResourceCatalogEvent>) => void) | null = null;
       let closed = false;
       const reader = (event: ResourceCatalogEvent) => {
         if (waiting) {

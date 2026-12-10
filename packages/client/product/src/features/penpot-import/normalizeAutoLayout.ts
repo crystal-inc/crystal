@@ -18,17 +18,11 @@ import { bindingTargetKey } from '@repo/engine/tokens';
 const MAX_DIAGNOSTICS = 128;
 
 export type PenpotDirection =
-  | 'row'
-  | 'row-reverse'
-  | 'column'
-  | 'column-reverse';
+  'row' | 'row-reverse' | 'column' | 'column-reverse';
 export type PenpotSizing = 'fix' | 'auto' | 'fill';
 export type PenpotAlignment = 'start' | 'center' | 'end' | 'stretch';
 export type PenpotDistribution =
-  | PenpotAlignment
-  | 'between'
-  | 'around'
-  | 'evenly';
+  PenpotAlignment | 'between' | 'around' | 'evenly';
 export type PenpotAlignSelf = PenpotAlignment | 'auto';
 
 export interface PenpotBounds {
@@ -126,8 +120,7 @@ export interface IncompletePenpotAutoLayoutNormalization {
 }
 
 export type PenpotAutoLayoutNormalization =
-  | NormalizedPenpotAutoLayout
-  | IncompletePenpotAutoLayoutNormalization;
+  NormalizedPenpotAutoLayout | IncompletePenpotAutoLayoutNormalization;
 
 export type PenpotAutoLayoutNormalizationInput =
   | {

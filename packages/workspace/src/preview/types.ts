@@ -2,10 +2,7 @@ import type { ThumbnailReference, WorkspaceId } from '../catalog/types';
 
 export type WorkspacePreviewPreset = 'workspace-card-v1';
 export type WorkspacePreviewStatus =
-  | 'fresh'
-  | 'stale'
-  | 'generating'
-  | 'failed';
+  'fresh' | 'stale' | 'generating' | 'failed';
 
 export interface WorkspacePreviewLease {
   id: string;

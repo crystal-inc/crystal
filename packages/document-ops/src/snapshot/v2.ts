@@ -544,7 +544,7 @@ function prepareChunk(
 
     // Runs of consecutive records of one kind.
     const runs: [number, number][] = [];
-    for (let i = 0; i < input.records.length; ) {
+    for (let i = 0; i < input.records.length;) {
       const kind = input.records[i]!.kind;
       let j = i;
       while (j < input.records.length && input.records[j]!.kind === kind) j++;

@@ -54,11 +54,7 @@ export interface ConsentFence {
   authority: ConsentAuthority | null;
 }
 type AppendResult =
-  | 'stored'
-  | 'duplicate'
-  | 'conflict'
-  | 'capacity-reached'
-  | 'denied';
+  'stored' | 'duplicate' | 'conflict' | 'capacity-reached' | 'denied';
 const RETENTION_MS = 90 * 86400000;
 
 /** Canonical pending facts; separate from project storage. Bounds apply to the whole installation. */
@@ -563,8 +559,8 @@ export class AnalyticsOutbox {
               const getPrevious = sources.get([owner, event.eventId]);
               getPrevious.onsuccess = () => {
                 const previous:
-                  | { fingerprint: string; sourceTime?: string }
-                  | undefined = getPrevious.result;
+                  { fingerprint: string; sourceTime?: string } | undefined =
+                  getPrevious.result;
                 if (previous) {
                   if (
                     previous.fingerprint === fingerprint &&

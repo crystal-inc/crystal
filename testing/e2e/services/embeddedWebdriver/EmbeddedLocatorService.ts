@@ -1,9 +1,7 @@
 import type { Capabilities, Services } from '@wdio/types';
 
 type LookupCommand =
-  | 'findElements'
-  | 'findElementsFromElement'
-  | 'findElementsFromShadowRoot';
+  'findElements' | 'findElementsFromElement' | 'findElementsFromShadowRoot';
 
 export class EmbeddedLocatorService implements Services.ServiceInstance {
   before(

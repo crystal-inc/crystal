@@ -444,10 +444,7 @@ export async function selectComponentSet(harness: Harness): Promise<void> {
 export async function addToComponentThroughInspector(
   harness: Harness,
   item:
-    | 'Variant'
-    | 'Boolean property'
-    | 'Text property'
-    | 'Instance swap property',
+    'Variant' | 'Boolean property' | 'Text property' | 'Instance swap property',
 ): Promise<void> {
   const trigger = await waitForUniqueByAccessibleName(
     harness.target,

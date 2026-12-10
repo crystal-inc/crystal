@@ -470,7 +470,7 @@ function findFromSpecifier(
 
 function importedSpecifiers(content: string): ImportedSpecifier[] {
   const matches: ImportedSpecifier[] = [];
-  for (let cursor = 0; cursor < content.length; ) {
+  for (let cursor = 0; cursor < content.length;) {
     if (
       content[cursor] === '/' &&
       (content[cursor + 1] === '/' || content[cursor + 1] === '*')

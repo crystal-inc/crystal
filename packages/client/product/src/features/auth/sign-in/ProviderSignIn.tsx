@@ -28,8 +28,7 @@ export function ProviderSignIn({
 }: {
   readonly providers: readonly BrowserAuthProvider[];
   readonly signInWithProvider:
-    | ((startUrl: string) => Promise<AuthActionResult>)
-    | null;
+    ((startUrl: string) => Promise<AuthActionResult>) | null;
 }) {
   const [error, setError] = useState<AuthErrorView | null>(null);
   // A newer attempt supersedes an older one, whose late answer must not overwrite the screen.

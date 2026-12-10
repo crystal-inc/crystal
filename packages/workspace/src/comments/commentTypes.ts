@@ -32,10 +32,7 @@ export type CommentAuthor =
   | { readonly kind: 'agent' };
 
 export type CommentHandoffStatus =
-  | 'running'
-  | 'completed'
-  | 'failed'
-  | 'cancelled';
+  'running' | 'completed' | 'failed' | 'cancelled';
 
 /** A thread handed to the agent: the turn working on it and how it went. */
 export interface CommentHandoff {
@@ -72,11 +69,7 @@ export interface CommentThread {
 export const MAX_COMMENT_BODY_LENGTH = 4000;
 
 export type CommentValidationCode =
-  | 'empty'
-  | 'too-long'
-  | 'anchor'
-  | 'not-author'
-  | 'missing';
+  'empty' | 'too-long' | 'anchor' | 'not-author' | 'missing';
 
 export class CommentValidationError extends Error {
   readonly code: CommentValidationCode;

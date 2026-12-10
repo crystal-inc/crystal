@@ -30,30 +30,32 @@ beforeEach(() => {
   });
   mock.owner = 'alice';
   mock.available = true;
-  mock.call.mockReset().mockImplementation(
-    async (
-      workspaceId: string,
-      input: { action: string },
-    ): Promise<CodeProjectResult> =>
-      input.action === 'list'
-        ? {
-            projects: [
-              {
-                id: workspaceId,
-                name: workspaceId,
-                directory: `/source/${workspaceId}`,
-                workspaceId,
-              },
-              {
-                id: 'other',
-                name: 'other',
-                directory: '/source/other',
-                workspaceId: 'other',
-              },
-            ],
-          }
-        : { projects: [] },
-  );
+  mock.call
+    .mockReset()
+    .mockImplementation(
+      async (
+        workspaceId: string,
+        input: { action: string },
+      ): Promise<CodeProjectResult> =>
+        input.action === 'list'
+          ? {
+              projects: [
+                {
+                  id: workspaceId,
+                  name: workspaceId,
+                  directory: `/source/${workspaceId}`,
+                  workspaceId,
+                },
+                {
+                  id: 'other',
+                  name: 'other',
+                  directory: '/source/other',
+                  workspaceId: 'other',
+                },
+              ],
+            }
+          : { projects: [] },
+    );
   mock.pick.mockReset().mockResolvedValue({ status: 'cancelled' });
 });
 afterEach(() => {

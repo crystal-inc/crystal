@@ -325,8 +325,7 @@ export function applyEdit(doc: WorkspaceDoc, edit: Edit): void {
       return;
     case 'editFill': {
       const first = graph.getNode(edit.target)?.components.fills?.fills[0] as
-        | { referenceId?: string }
-        | undefined;
+        { referenceId?: string } | undefined;
       if (!first?.referenceId) return;
       graph.updateCollectionItem(edit.target, 'fills', first.referenceId, {
         opacity: (edit.color % 10) / 10,

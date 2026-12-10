@@ -114,9 +114,7 @@ function isPreview(query: Query) {
 }
 function payload(query: Query) {
   return query.state.data as
-    | PreviewDocument<unknown>
-    | PreviewBytes
-    | undefined;
+    PreviewDocument<unknown> | PreviewBytes | undefined;
 }
 
 /**

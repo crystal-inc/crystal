@@ -1364,7 +1364,7 @@ export class RenderCoreCanvasEngine {
    */
   private async settleApplied(drive: () => boolean): Promise<boolean> {
     let imageRounds = 0;
-    for (let pass = 0; pass < 3; ) {
+    for (let pass = 0; pass < 3;) {
       const drained = drive();
       await this.graphBinding.awaitPendingDeltaApplications();
       if (this.destroyed || this.reloadRequired) return false;

@@ -61,8 +61,7 @@ export function projectRoute(
 }
 
 export type CatalogSelection =
-  | { kind: 'local'; libraryId: string }
-  | { kind: 'unavailable' };
+  { kind: 'local'; libraryId: string } | { kind: 'unavailable' };
 export function catalogSelectionForRoute(
   route: Route,
 ): CatalogSelection | undefined {

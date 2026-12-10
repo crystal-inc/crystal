@@ -329,8 +329,7 @@ describe('writeResolvedValue', () => {
       });
       const plainEffect = () =>
         graph.getNode(plain)?.components.effects?.effects[0] as
-          | BuiltinEffect
-          | undefined;
+          BuiltinEffect | undefined;
       expect(plainEffect()?.offset).toBeUndefined();
       writeResolvedValue(
         graph,
@@ -365,8 +364,7 @@ describe('writeResolvedValue', () => {
       );
 
       const effect = graph.getNode(blur)?.components.effects?.effects[0] as
-        | BuiltinEffect
-        | undefined;
+        BuiltinEffect | undefined;
       expect(effect?.offset).toEqual({ x: 0, y: 8 });
     });
   });

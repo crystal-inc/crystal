@@ -15,9 +15,7 @@ export type StyleTargetProperty =
   | 'explicit';
 
 export type StyleTargetGroupRoute =
-  | 'self'
-  | 'compatible-descendants'
-  | 'unavailable';
+  'self' | 'compatible-descendants' | 'unavailable';
 
 export interface StyleTargetPolicy {
   readonly groupRoute: StyleTargetGroupRoute;

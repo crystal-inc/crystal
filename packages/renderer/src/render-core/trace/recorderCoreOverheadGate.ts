@@ -41,10 +41,7 @@ export const RECORDER_CORE_GATE_POLICY = deepFreeze({
 export type RecorderCoreCrossoverOrientation = 'ABBA' | 'BAAB';
 export type RecorderCoreMode = 'off' | 'light';
 export type RecorderCoreGateStatus =
-  | 'pass'
-  | 'fail'
-  | 'inconclusive'
-  | 'invalid';
+  'pass' | 'fail' | 'inconclusive' | 'invalid';
 
 export interface RecorderCoreObservation {
   readonly mode: RecorderCoreMode;

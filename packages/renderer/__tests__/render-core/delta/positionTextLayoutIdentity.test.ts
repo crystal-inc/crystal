@@ -25,7 +25,7 @@ afterEach(() => {
 function recordOps(buffer: ArrayBuffer): number[] {
   const view = new DataView(buffer);
   const ops: number[] = [];
-  for (let cursor = HEADER_SIZE; cursor < buffer.byteLength; ) {
+  for (let cursor = HEADER_SIZE; cursor < buffer.byteLength;) {
     ops.push(view.getUint8(cursor));
     cursor += RECORD_TAG_V2_SIZE + view.getUint32(cursor + 4, true);
   }

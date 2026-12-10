@@ -150,8 +150,7 @@ export async function createBrowserObservability(config: ObservabilityConfig) {
         // The hint was stamped before SDK exception parsing. Never borrow the current
         // SDK user or receipt when a delayed exception eventually reaches this hook.
         const stamp = hint.data?.crystalDiagnosticSource as
-          | { identity: DiagnosticCollectionIdentity; epoch: number }
-          | undefined;
+          { identity: DiagnosticCollectionIdentity; epoch: number } | undefined;
         const source = stamp?.identity;
         if (
           !disposed &&

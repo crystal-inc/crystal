@@ -47,13 +47,7 @@ export const PILL_MAX_RADIUS_PX = 12;
 const SHORT_TEXT_MAX = 12;
 
 type PillFamily =
-  | 'swatch'
-  | 'number'
-  | 'radius'
-  | 'typography'
-  | 'effect'
-  | 'stroke'
-  | 'text';
+  'swatch' | 'number' | 'radius' | 'typography' | 'effect' | 'stroke' | 'text';
 
 const PILL_FAMILY: Record<TokenType, PillFamily> = {
   color: 'swatch',

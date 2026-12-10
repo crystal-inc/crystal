@@ -217,8 +217,7 @@ function validatePmContent(
   label: string,
 ): void {
   const content = value.content as
-    | readonly Record<string, unknown>[]
-    | undefined;
+    readonly Record<string, unknown>[] | undefined;
   const childTypes = content?.map((child) => child.type) ?? [];
   switch (value.type) {
     case 'doc':

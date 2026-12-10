@@ -47,17 +47,9 @@ export function e2eSpec(relativePath: string): string {
 }
 
 export type PrimarySuiteName =
-  | 'editor'
-  | 'renderer'
-  | 'auth'
-  | 'teams'
-  | 'product-access';
+  'editor' | 'renderer' | 'auth' | 'teams' | 'product-access';
 export type ComposedSuiteName =
-  | 'full'
-  | 'components'
-  | 'creation'
-  | 'smoke'
-  | 'tokens';
+  'full' | 'components' | 'creation' | 'smoke' | 'tokens';
 export type SuiteName = PrimarySuiteName | ComposedSuiteName;
 export type SuiteCost = 'cheap' | 'expensive';
 

@@ -23,10 +23,7 @@ export const E2E_AUTH_CONTROL = {
 
 export type E2EAuthAction = 'sign-in' | 'refresh' | 'sign-out';
 export type E2EAuthSessionState =
-  | 'bootstrapping'
-  | 'authenticated'
-  | 'unauthenticated'
-  | 'failed';
+  'bootstrapping' | 'authenticated' | 'unauthenticated' | 'failed';
 
 export type E2EAuthRequest =
   | Readonly<{

@@ -36,8 +36,7 @@ export function createCatalogSync(
   if (channel) {
     channel.onmessage = (event: MessageEvent<unknown>) => {
       const message = event.data as
-        | { tabId?: unknown; update?: unknown }
-        | undefined;
+        { tabId?: unknown; update?: unknown } | undefined;
       if (
         message?.tabId !== catalogTabId &&
         message?.update instanceof Uint8Array

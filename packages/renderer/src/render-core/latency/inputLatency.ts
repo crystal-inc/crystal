@@ -91,14 +91,10 @@ export interface PresentedFrameConfirmedInputLatency
 }
 
 export type ConfirmedInputLatency =
-  | PixelConfirmedInputLatency
-  | PresentedFrameConfirmedInputLatency;
+  PixelConfirmedInputLatency | PresentedFrameConfirmedInputLatency;
 
 export type UnresolvedInputLatencyKind =
-  | 'superseded'
-  | 'unpainted'
-  | 'timed-out'
-  | 'unsupported';
+  'superseded' | 'unpainted' | 'timed-out' | 'unsupported';
 
 export interface BoundUnresolvedInputLatency extends InputVisualIdentity {
   readonly kind: UnresolvedInputLatencyKind;
@@ -119,8 +115,7 @@ export interface UnboundUnresolvedInputLatency {
 }
 
 export type UnresolvedInputLatency =
-  | BoundUnresolvedInputLatency
-  | UnboundUnresolvedInputLatency;
+  BoundUnresolvedInputLatency | UnboundUnresolvedInputLatency;
 
 /** Every {@link InputGesture}, in the order the overlay lists them. */
 export const INPUT_GESTURES: readonly InputGesture[] = Object.freeze([

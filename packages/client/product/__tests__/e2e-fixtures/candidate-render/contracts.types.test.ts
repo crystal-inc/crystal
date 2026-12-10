@@ -46,10 +46,7 @@ type SnapshotHashMismatchErrorContract = {
 type RasterizerFailedErrorContract = {
   readonly kind: 'rasterizer-failed';
   readonly stage:
-    | 'canonical-root'
-    | 'contact-sheet'
-    | 'responsive-variant'
-    | 'contextual';
+    'canonical-root' | 'contact-sheet' | 'responsive-variant' | 'contextual';
   readonly artifactId: string;
   readonly failures: readonly CandidateRasterizerFailureV1[];
 };

@@ -19,8 +19,7 @@ import {
 } from './valueCodec';
 
 export type TokenPathProjectionConflictKind =
-  | 'ExactPathConflict'
-  | 'TokenGroupConflict';
+  'ExactPathConflict' | 'TokenGroupConflict';
 
 /**
  * A dotted Token path set cannot be projected onto a JSON tree — two Tokens

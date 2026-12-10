@@ -249,8 +249,8 @@ export class PreparedDuplicateForest {
         ? new Map(sources.map((source, index) => [source.id, prepared[index]!]))
         : null;
     const ordered = preparedBySource
-      ? orderedSiblingNodes(graph, sources).map(
-          (source) => preparedBySource.get(source.id)!,
+      ? orderedSiblingNodes(graph, sources).map((source) =>
+          preparedBySource.get(source.id)!,
         )
       : prepared;
     const nodes = rewriteForestReferences(ordered, identity);
@@ -503,7 +503,7 @@ function normalizeDuplicateRoots(
   }
   const selected = new Set(unique);
   return sources.filter((source): source is BaseNode => {
-    for (let parentId = source!.parentId; parentId; ) {
+    for (let parentId = source!.parentId; parentId;) {
       if (selected.has(parentId)) return false;
       parentId = graph.getNode(parentId)?.parentId ?? null;
     }

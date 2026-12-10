@@ -134,18 +134,16 @@ export function createPagePreviewWorkerRuntime(
     findFallbacks() {
       return bundled
         .filter((face) => face.isFallback)
-        .map(
-          (face): PreviewFontResource => ({
-            family: face.family,
-            weight: face.weight,
-            italic: face.italic,
-            bytes: face.bytes,
-            ...(face.subsetTag === undefined
-              ? {}
-              : { subsetTag: face.subsetTag }),
-            isFallback: true,
-          }),
-        );
+        .map((face): PreviewFontResource => ({
+          family: face.family,
+          weight: face.weight,
+          italic: face.italic,
+          bytes: face.bytes,
+          ...(face.subsetTag === undefined
+            ? {}
+            : { subsetTag: face.subsetTag }),
+          isFallback: true,
+        }));
     },
   };
   const renderDependencies = pagePreviewRenderDependencies(fonts);

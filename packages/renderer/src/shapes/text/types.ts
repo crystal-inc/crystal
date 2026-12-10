@@ -10,23 +10,16 @@ export type LineHeightValue =
   | { unit: 'percent'; value: number };
 
 export type LetterSpacingValue =
-  | { unit: 'px'; value: number }
-  | { unit: 'percent'; value: number };
+  { unit: 'px'; value: number } | { unit: 'percent'; value: number };
 
 export type AutoResizeMode =
-  | 'fixed'
-  | 'auto-height'
-  | 'auto-width'
-  | 'auto-both';
+  'fixed' | 'auto-height' | 'auto-width' | 'auto-both';
 export type VerticalAlign = 'top' | 'middle' | 'bottom';
 export type TextTruncation = 'none' | 'ending';
 export type TextAlign = 'left' | 'center' | 'right' | 'justify';
 export type TextCase = 'none' | 'upper' | 'lower' | 'title' | 'small-caps';
 export type TextDecoration =
-  | 'none'
-  | 'underline'
-  | 'strike'
-  | 'underline-strike';
+  'none' | 'underline' | 'strike' | 'underline-strike';
 export type FontStyle = 'normal' | 'italic';
 
 /**

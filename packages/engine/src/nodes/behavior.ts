@@ -6,13 +6,7 @@ import { generateId } from '@repo/shared';
  * executes any of it.
  */
 export type BehaviorKind =
-  | 'hover'
-  | 'press'
-  | 'scroll'
-  | 'load'
-  | 'always'
-  | 'navigate'
-  | 'custom';
+  'hover' | 'press' | 'scroll' | 'load' | 'always' | 'navigate' | 'custom';
 
 /** The unit a number param is emitted with; `''` is a bare number. */
 export type BehaviorParamUnit = 'px' | 'ms' | 's' | '%' | 'deg' | '';

@@ -1027,8 +1027,7 @@ export class WorkspaceCollaboration {
           if (!samePage && !selected) continue;
           const projected = selected ? this.decode(selected, pageId) : {};
           let textSelection:
-            | { nodeId: string; from: number; to: number }
-            | undefined;
+            { nodeId: string; from: number; to: number } | undefined;
           try {
             textSelection =
               samePage && view.textSelection

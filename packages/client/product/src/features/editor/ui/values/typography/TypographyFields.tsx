@@ -2,11 +2,7 @@ import type { ReactNode } from 'react';
 import { PropertyGrid } from '@repo/ui-kit/layout/PropertyGrid';
 
 export type TypographyFieldKey =
-  | 'fontFamily'
-  | 'fontWeight'
-  | 'fontSize'
-  | 'lineHeight'
-  | 'letterSpacing';
+  'fontFamily' | 'fontWeight' | 'fontSize' | 'lineHeight' | 'letterSpacing';
 
 /** One compact layout for scene-bound and authored typography controls. */
 export function TypographyFields({

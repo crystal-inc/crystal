@@ -7,8 +7,7 @@ import { notify } from '@repo/ui-kit/feedback/notify';
  * remaining decision is whether to run its follow-up.
  */
 export type NotifiedActionResult<T> =
-  | { readonly ok: true; readonly value: T }
-  | { readonly ok: false };
+  { readonly ok: true; readonly value: T } | { readonly ok: false };
 
 /**
  * Run one workspace action, report its failure to the user, and hand back what

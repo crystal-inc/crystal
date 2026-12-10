@@ -184,11 +184,9 @@ function copyNode(
   // we gather the remap inputs from the source first.
   const oldParent = placement.parentId as string | null | undefined;
   const oldDefaultVariant = yNode.get(COMPONENT_SET_DEFAULT_VARIANT_ID) as
-    | string
-    | undefined;
+    string | undefined;
   const oldMainComponent = yNode.get(INSTANCE_COMPONENT_SET_ID) as
-    | string
-    | undefined;
+    string | undefined;
   const oldActiveVariant = yNode.get(INSTANCE_VARIANT_ID) as string | undefined;
 
   const cloned = deepCloneYMap(yNode);

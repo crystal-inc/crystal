@@ -430,8 +430,7 @@ export class CompactSceneGraph
   }
 
   captureSettledChildOrder():
-    | ReadonlyMap<string | null, readonly string[]>
-    | undefined {
+    ReadonlyMap<string | null, readonly string[]> | undefined {
     return this.readState() === null
       ? this.nodeIndex.captureChildOrder()
       : undefined;

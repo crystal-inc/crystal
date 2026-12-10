@@ -120,23 +120,26 @@ describe('never-silent gap — image node with missing bytes', () => {
     expect(img?.components.image?.src).toBe(''); // no bytes → empty box
   });
 
-  it(// RESOLVED (fig-import,resolveImageSrc): a warning is surfaced when an IMAGE
-  // paint's bytes aren't in the zip/blob payload (mirrors web-import's "Image
-  // asset missing"). The node still imports as an empty image box (above).
-  'warns when an image node references bytes absent from the file (was silent)', () => {
-    const warnings = warningsFor([
-      tn('RECTANGLE', 'Broken', {
-        fillPaints: [
-          { type: 'IMAGE', image: { hash: new Uint8Array([9]) } },
-        ] as never,
-      }),
-    ]);
-    expect(
-      warnings.some((w) =>
-        /image|asset|missing/i.test(`${w.feature} ${w.reason}`),
-      ),
-    ).toBe(true);
-  });
+  it(
+    // RESOLVED (fig-import,resolveImageSrc): a warning is surfaced when an IMAGE
+    // paint's bytes aren't in the zip/blob payload (mirrors web-import's "Image
+    // asset missing"). The node still imports as an empty image box (above).
+    'warns when an image node references bytes absent from the file (was silent)',
+    () => {
+      const warnings = warningsFor([
+        tn('RECTANGLE', 'Broken', {
+          fillPaints: [
+            { type: 'IMAGE', image: { hash: new Uint8Array([9]) } },
+          ] as never,
+        }),
+      ]);
+      expect(
+        warnings.some((w) =>
+          /image|asset|missing/i.test(`${w.feature} ${w.reason}`),
+        ),
+      ).toBe(true);
+    },
+  );
 });
 
 // ── RESOLVED #4: frame/section with an image background fill + children ───────

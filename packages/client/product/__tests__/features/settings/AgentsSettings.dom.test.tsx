@@ -70,9 +70,10 @@ function model(
 
 it('reads provider readiness and refreshes shared model discovery after a connection', async () => {
   let models: AgentSessionModelOption[] = [];
-  const discover = vi.fn(
-    async (): Promise<AgentModelCatalog> => ({ models, diagnostics: [] }),
-  );
+  const discover = vi.fn(async (): Promise<AgentModelCatalog> => ({
+    models,
+    diagnostics: [],
+  }));
   const prepareProvider = vi.fn<NonNullable<LocalAiHost['prepareProvider']>>(
     async (provider, report) => {
       if (provider === 'codex') models = [...models, model('codex-cli')];

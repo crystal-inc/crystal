@@ -347,8 +347,7 @@ export class CompactHistoryTarget implements HistoryTarget {
     entity: Entity & { type: 'row' },
   ): Record<string, JsonValue> | undefined {
     return this.store.get(entity.kind, entity.id, entity.row) as
-      | Record<string, JsonValue>
-      | undefined;
+      Record<string, JsonValue> | undefined;
   }
 
   readProperty(path: HistoryEntityPath, key: string): HistoryValue {

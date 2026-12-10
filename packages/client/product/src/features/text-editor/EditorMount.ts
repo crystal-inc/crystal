@@ -515,8 +515,8 @@ export function mountTextEditor(
       if (!options.presence && documentPresence) {
         // Reuse the live CRDT mapping rather than rebuilding text per pointer tick.
         const sync:
-          | { binding?: Parameters<typeof getRelativeSelection>[0] }
-          | undefined = ySyncPluginKey.getState(next);
+          { binding?: Parameters<typeof getRelativeSelection>[0] } | undefined =
+          ySyncPluginKey.getState(next);
         if (sync?.binding) {
           const range = getRelativeSelection(sync.binding, next);
           documentPresence.publishRelativeTextSelection({

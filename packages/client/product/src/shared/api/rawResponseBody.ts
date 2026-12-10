@@ -41,8 +41,7 @@ export async function takeRawResponseBody(
   options: { readonly context?: ClientContext },
 ): Promise<Response> {
   const holder = options.context?.[RAW_RESPONSE_BODY] as
-    | RawResponseBodyHolder
-    | undefined;
+    RawResponseBodyHolder | undefined;
   if (!holder || !response.ok) return response;
   const type = response.headers.get('content-type') ?? '';
   if (!type.includes('application/json')) return response;

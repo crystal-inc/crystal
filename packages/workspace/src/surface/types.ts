@@ -77,8 +77,7 @@ export interface SubscriptionOptions {
 export interface NodeFilter {
   type?: BaseNode['type'] | BaseNode['type'][];
   hasComponent?:
-    | keyof BaseNode['components']
-    | (keyof BaseNode['components'])[];
+    keyof BaseNode['components'] | (keyof BaseNode['components'])[];
   custom?: (node: BaseNode) => boolean;
 }
 

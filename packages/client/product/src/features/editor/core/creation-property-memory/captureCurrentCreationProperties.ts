@@ -188,8 +188,7 @@ export function captureCurrentCreationProperties(
 }
 
 export function createCurrentCreationPropertyCapture():
-  | ((targets: readonly SceneTarget[]) => void)
-  | null {
+  ((targets: readonly SceneTarget[]) => void) | null {
   const context = currentCreationPropertyCaptureContext();
   if (!context) return null;
   return (targets) => captureCreationProperties(targets, context);

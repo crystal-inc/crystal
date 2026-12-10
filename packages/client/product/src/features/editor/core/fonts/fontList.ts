@@ -18,11 +18,7 @@ export interface FontEntry {
 }
 
 export type FontCategory =
-  | 'sans-serif'
-  | 'serif'
-  | 'monospace'
-  | 'display'
-  | 'handwriting';
+  'sans-serif' | 'serif' | 'monospace' | 'display' | 'handwriting';
 
 /**
  * Families shown first in the picker, in this order. Everything else in the

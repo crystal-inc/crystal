@@ -38,8 +38,7 @@ interface MenuToolSelection {
 }
 
 type ToolSelection =
-  | MenuToolSelection
-  | Readonly<{ control: string; menu?: never; item?: never }>;
+  MenuToolSelection | Readonly<{ control: string; menu?: never; item?: never }>;
 
 const TOOL_SELECTIONS = {
   rectangle: { menu: 'Shapes', item: 'Rectangle' },

@@ -62,8 +62,7 @@ function collectionArray(
   collection: CollectionKey,
 ): Y.Array<Y.Map<unknown>> | undefined {
   return yNodes.get(nodeId)?.get(COLLECTION_KEYS[collection]) as
-    | Y.Array<Y.Map<unknown>>
-    | undefined;
+    Y.Array<Y.Map<unknown>> | undefined;
 }
 
 function rowId(row: Y.Map<unknown>): string | undefined {

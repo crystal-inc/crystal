@@ -1126,13 +1126,10 @@ describe('projectSceneGeometry', () => {
     const root = createNode('rect');
     root.id = 'root';
     graph.addNode(root);
-    const stages = Array.from(
-      { length: 64 },
-      (_, index): GeometryStage => ({
-        name: `stage-${index}`,
-        project: () => new Map(),
-      }),
-    );
+    const stages = Array.from({ length: 64 }, (_, index): GeometryStage => ({
+      name: `stage-${index}`,
+      project: () => new Map(),
+    }));
 
     expect(() =>
       projectSceneGeometry(graph, {

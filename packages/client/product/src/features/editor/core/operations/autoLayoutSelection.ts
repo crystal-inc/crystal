@@ -77,9 +77,8 @@ export function reduceAutoLayoutSelection(
       ),
       distribution: common(complete.map((value) => value.distribution.mode)),
       gapMode: common(
-        complete.map(
-          (value): FlexGapMode =>
-            value.distribution.mode === 'packed' ? 'fixed' : 'auto',
+        complete.map((value): FlexGapMode =>
+          value.distribution.mode === 'packed' ? 'fixed' : 'auto',
         ),
       ),
       paddingTop: common(complete.map((value) => value.padding.top)),

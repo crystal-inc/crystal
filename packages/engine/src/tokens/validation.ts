@@ -2,8 +2,7 @@ import type { TokenType } from './types';
 import { tokenValueEnvelopeSchema } from './tokenValueSchemas';
 
 export type ValidationResult =
-  | { ok: true }
-  | { ok: false; reason: string; code?: 'MalformedUtf16' };
+  { ok: true } | { ok: false; reason: string; code?: 'MalformedUtf16' };
 
 export interface TokenDataValidationFailure {
   readonly reason:

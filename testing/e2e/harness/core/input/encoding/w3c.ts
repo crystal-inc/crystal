@@ -60,9 +60,7 @@ export interface W3cPointerInputSource {
   readonly id: 'crystal-mouse';
   readonly parameters: Readonly<{ pointerType: 'mouse' }>;
   readonly actions: readonly (
-    | W3cPointerMoveAction
-    | W3cPointerButtonAction
-    | W3cPauseAction
+    W3cPointerMoveAction | W3cPointerButtonAction | W3cPauseAction
   )[];
 }
 
@@ -73,9 +71,7 @@ export interface W3cWheelInputSource {
 }
 
 export type W3cInputSource =
-  | W3cKeyInputSource
-  | W3cPointerInputSource
-  | W3cWheelInputSource;
+  W3cKeyInputSource | W3cPointerInputSource | W3cWheelInputSource;
 
 const W3C_NAMED_KEYS = new Map<string, string>([
   ['Alt', '\uE00A'],

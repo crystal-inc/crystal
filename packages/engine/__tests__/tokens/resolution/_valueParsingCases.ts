@@ -48,8 +48,7 @@ export const BASE_FONT_SIZE = 16;
 export type FailureKind = 'Missing' | 'Conflict' | 'Cycle' | 'Invalid';
 
 export type Expectation =
-  | { readonly is: unknown }
-  | { readonly fails: FailureKind };
+  { readonly is: unknown } | { readonly fails: FailureKind };
 
 export interface ValueParsingCase {
   /**

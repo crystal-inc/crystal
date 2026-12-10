@@ -12,11 +12,7 @@ import {
 } from '../rendering/helpers/selectionGeometry';
 
 export type SelectionControl =
-  | 'outline'
-  | 'resize'
-  | 'rotation'
-  | 'cornerRadius'
-  | 'sizeBadge';
+  'outline' | 'resize' | 'rotation' | 'cornerRadius' | 'sizeBadge';
 
 export interface SelectionControlState {
   readonly enabled: boolean;

@@ -97,7 +97,7 @@ export function splitRunsByCoverage(
       const endCU =
         i + 1 < boundaries.length ? boundaries[i + 1]! : run.text.length;
       const cps: number[] = [];
-      for (let cu = startCU; cu < endCU; ) {
+      for (let cu = startCU; cu < endCU;) {
         const cp = run.text.codePointAt(cu);
         if (cp === undefined) {
           cu += 1;

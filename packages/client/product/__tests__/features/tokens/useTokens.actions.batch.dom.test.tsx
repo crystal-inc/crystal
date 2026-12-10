@@ -75,8 +75,7 @@ describe('useTokenActions simultaneous batches', () => {
       { oldPath: 'b', newPath: 'a' },
     ];
     let renamed:
-      | Awaited<ReturnType<typeof result.current.bulkRenameTokens>>
-      | undefined;
+      Awaited<ReturnType<typeof result.current.bulkRenameTokens>> | undefined;
     await act(async () => {
       renamed = await result.current.bulkRenameTokens('set', pairs);
       expect(renamed.ok).toBe(true);
@@ -124,11 +123,9 @@ describe('useTokenActions simultaneous batches', () => {
     });
     const { result } = renderHook(() => useTokenActions(), { wrapper });
     let missing:
-      | Awaited<ReturnType<typeof result.current.bulkRenameTokens>>
-      | undefined;
+      Awaited<ReturnType<typeof result.current.bulkRenameTokens>> | undefined;
     let group:
-      | Awaited<ReturnType<typeof result.current.renameTokenGroup>>
-      | undefined;
+      Awaited<ReturnType<typeof result.current.renameTokenGroup>> | undefined;
     await act(async () => {
       missing = await result.current.bulkRenameTokens('set', [
         { oldPath: 'missing', newPath: 'next' },

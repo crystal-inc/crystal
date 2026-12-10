@@ -320,8 +320,7 @@ export async function startAuthStack(
     documentTransportFault?: boolean;
     distribution?: boolean;
     localOidc?:
-      | boolean
-      | Readonly<{ coop: 'same-origin' | 'same-origin-allow-popups' }>;
+      boolean | Readonly<{ coop: 'same-origin' | 'same-origin-allow-popups' }>;
   }> = {},
 ): Promise<RunningAuthStack> {
   const log = input.log ?? (() => {});

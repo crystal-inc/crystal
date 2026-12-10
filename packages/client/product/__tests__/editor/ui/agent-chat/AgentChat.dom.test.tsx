@@ -418,15 +418,13 @@ describe('AgentChat compounds', () => {
             turns: buildAgentChatView({
               timeline: foldAgentEvents(
                 EMPTY_AGENT_TIMELINE,
-                payloads.map(
-                  (payload, index): AgentSessionEvent => ({
-                    seq: index + 1,
-                    turnId: 'turn',
-                    sessionPath: [],
-                    payload,
-                    createdAt: '2026-10-29T10:00:00Z',
-                  }),
-                ),
+                payloads.map((payload, index): AgentSessionEvent => ({
+                  seq: index + 1,
+                  turnId: 'turn',
+                  sessionPath: [],
+                  payload,
+                  createdAt: '2026-10-29T10:00:00Z',
+                })),
               ),
               pending: [],
             }),
@@ -556,15 +554,13 @@ describe('AgentChat compounds', () => {
       let timeline = EMPTY_AGENT_TIMELINE;
       let seq = 0;
       const append = (...payloads: AgentSessionEventPayload[]) => {
-        const events = payloads.map(
-          (payload): AgentSessionEvent => ({
-            seq: ++seq,
-            turnId: 't1',
-            sessionPath: [],
-            createdAt: '2026-10-27T10:00:00.000Z',
-            payload,
-          }),
-        );
+        const events = payloads.map((payload): AgentSessionEvent => ({
+          seq: ++seq,
+          turnId: 't1',
+          sessionPath: [],
+          createdAt: '2026-10-27T10:00:00.000Z',
+          payload,
+        }));
         timeline = foldAgentEvents(timeline, events);
       };
       const renderTimeline = () => (
@@ -3599,30 +3595,28 @@ describe('tool grouping and search disclosure', () => {
       'https://images.pexels.com/photos/1/pexels-photo-1.jpeg?w=280';
     const timeline = foldAgentEvents(
       EMPTY_AGENT_TIMELINE,
-      [1, 2].map(
-        (seq): AgentSessionEvent => ({
-          seq,
-          turnId: 'group-turn',
-          sessionPath: [],
-          createdAt: '2026-11-05T00:00:00Z',
-          payload: {
-            kind: 'tool.completed',
-            toolCallId: `search-${seq}`,
-            name: 'search_images',
-            subject: null,
-            count: 0,
-            changedIds: [],
-            lint: null,
-            photoAttributions: [
-              {
-                credit: 'Photo by Author on Pexels',
-                pageUrl: 'https://www.pexels.com/photo/1/',
-                thumbnailUrl,
-              },
-            ],
-          },
-        }),
-      ),
+      [1, 2].map((seq): AgentSessionEvent => ({
+        seq,
+        turnId: 'group-turn',
+        sessionPath: [],
+        createdAt: '2026-11-05T00:00:00Z',
+        payload: {
+          kind: 'tool.completed',
+          toolCallId: `search-${seq}`,
+          name: 'search_images',
+          subject: null,
+          count: 0,
+          changedIds: [],
+          lint: null,
+          photoAttributions: [
+            {
+              credit: 'Photo by Author on Pexels',
+              pageUrl: 'https://www.pexels.com/photo/1/',
+              thumbnailUrl,
+            },
+          ],
+        },
+      })),
     );
     render(
       <AgentChat.Provider value={chat}>

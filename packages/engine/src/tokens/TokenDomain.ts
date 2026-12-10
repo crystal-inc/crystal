@@ -115,8 +115,7 @@ function createTokenDraft<Type extends TokenType>(
     return { type, value: null, complete: false };
   }
   const defaultValue = definition.defaultValue as
-    | TokenValueFor<Type>
-    | undefined;
+    TokenValueFor<Type> | undefined;
   if (!defaultValue) return { type, value: null, complete: false };
   return { type, value: cloneValue(defaultValue), complete: true };
 }

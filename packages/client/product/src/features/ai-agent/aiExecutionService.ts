@@ -35,10 +35,7 @@ export const LOCAL_AI_DEVICE_DISCONNECTED_DIAGNOSTIC: AgentAvailabilityDiagnosti
   };
 
 export type AiDeviceConnectionStatus =
-  | 'idle'
-  | 'connected'
-  | 'reconnecting'
-  | 'lost';
+  'idle' | 'connected' | 'reconnecting' | 'lost';
 
 export interface AiExecutionService {
   getConnectionStatus(): AiDeviceConnectionStatus;

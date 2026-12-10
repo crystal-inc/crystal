@@ -382,7 +382,7 @@ class UpdateParts implements WorkspaceUpdateParts {
     )
       role = { owner: nodeOwner(item.parentSub), kind: 'node' };
     else {
-      for (let entry: Y.Item | null = item; entry; ) {
+      for (let entry: Y.Item | null = item; entry;) {
         const container = entry.parent as Y.AbstractType<unknown>;
         if (entry.parentSub !== null) {
           if (
@@ -631,7 +631,7 @@ class UpdateParts implements WorkspaceUpdateParts {
   private seedFrom(index: number): number {
     const applied = this.applied!;
     const seen = new Set<number>();
-    for (let seed = index; ; ) {
+    for (let seed = index; ;) {
       const struct = this.structs[seed]!;
       let waitsOn: number | undefined;
       if (struct instanceof Y.Item)

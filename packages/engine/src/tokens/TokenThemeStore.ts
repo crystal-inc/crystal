@@ -48,8 +48,7 @@ export type TokenThemeCreateResult =
   | { readonly ok: true; readonly themeId: TokenThemeId }
   | TokenThemeStoreFailure;
 export type TokenThemeMutationResult =
-  | { readonly ok: true }
-  | TokenThemeStoreFailure;
+  { readonly ok: true } | TokenThemeStoreFailure;
 /**
  * Deleting a Token Theme can take its Group with it. The caller is told which, so
  * layers above can finish the removal in their own terms — a node's

@@ -250,8 +250,7 @@ it('reopening an interrupted turn shows its failure and Try again starts a new t
 it('retained legacy history is explained without blocking new library chat', async () => {
   const host = helper();
   let listener:
-    | Parameters<LocalAgentHost['subscribeAgentUpdates']>[0]
-    | undefined;
+    Parameters<LocalAgentHost['subscribeAgentUpdates']>[0] | undefined;
   host.subscribeAgentUpdates = (next) => {
     listener = next;
     return () => {

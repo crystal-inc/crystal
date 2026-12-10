@@ -41,9 +41,7 @@ export function prepareTokenTheme(tokenTheme: TokenTheme): TokenTheme {
   const seenSetIds = new Set<string>();
   for (let index = 0; index < tokenTheme.sets.length; index += 1) {
     const selected = tokenTheme.sets[index] as
-      | TokenThemeSetConfig
-      | null
-      | undefined;
+      TokenThemeSetConfig | null | undefined;
     if (
       selected === null ||
       typeof selected !== 'object' ||

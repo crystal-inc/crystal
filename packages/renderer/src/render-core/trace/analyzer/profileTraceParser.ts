@@ -121,12 +121,7 @@ export type ProfileTraceCapabilityState =
   | 'observed-zero';
 
 export type ProfileTraceCapabilityDimension =
-  | 'producer'
-  | 'subject'
-  | 'scope'
-  | 'version'
-  | 'site'
-  | 'metric';
+  'producer' | 'subject' | 'scope' | 'version' | 'site' | 'metric';
 
 export interface ProfileTraceCapability {
   readonly key: string;

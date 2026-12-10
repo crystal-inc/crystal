@@ -96,12 +96,7 @@ export function transact(ydoc: Y.Doc, origin: unknown, fn: () => void): void {
  *               object per run, identified by `runId`.
  */
 export type LocalOriginKind =
-  | 'local'
-  | 'bootstrap'
-  | 'undo'
-  | 'remote'
-  | 'drag'
-  | 'agent';
+  'local' | 'bootstrap' | 'undo' | 'remote' | 'drag' | 'agent';
 
 /**
  * Structured transaction origin. Observers can discriminate on `kind` and

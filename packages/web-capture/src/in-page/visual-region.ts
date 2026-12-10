@@ -94,8 +94,7 @@ export function isolateVisualRegion({
   // The target's affine transform lives in the editable image node.
   // Descendant transforms are part of its pixels and must remain intact.
   for (const transformed of (state[`${stateKey}_transforms`] as
-    | HTMLElement[]
-    | undefined) ?? [])
+    HTMLElement[] | undefined) ?? [])
     if (ancestors.has(transformed))
       set(transformed, {
         transform: 'matrix(1,0,0,1,0,0)',
@@ -408,8 +407,7 @@ export function restoreVisualRegion({ savedKey }: { savedKey: string }): void {
   const state = globalThis as unknown as Record<string, unknown>;
   const saved = state[savedKey] as Map<Element, string | null> | undefined;
   const scrolls = state[`${savedKey}_scrolls`] as
-    | Map<HTMLElement, { x: number; y: number }>
-    | undefined;
+    Map<HTMLElement, { x: number; y: number }> | undefined;
   delete state[savedKey];
   delete state[`${savedKey}_shift`];
   delete state[`${savedKey}_scrolls`];
