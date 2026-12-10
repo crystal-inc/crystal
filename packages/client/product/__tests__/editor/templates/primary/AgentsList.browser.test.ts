@@ -3,7 +3,7 @@ import '../../../_setup/clientHost';
 import { cleanup, screen } from '@testing-library/react';
 import { createElement, useRef } from 'react';
 import { afterEach, expect, it } from 'vitest';
-import { page } from '@vitest/browser/context';
+import { page } from 'vitest/browser';
 import { compile } from 'tailwindcss';
 import appCss from '@/styles/index.css?raw';
 import tailwindCss from 'tailwindcss/index.css?raw';

@@ -1,8 +1,8 @@
 import { createElement } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import { cdp, page } from '@vitest/browser/context';
-import '@vitest/browser/providers/playwright';
+import { cdp, page } from 'vitest/browser';
+import type {} from '@vitest/browser-playwright';
 import { expect, it, vi } from 'vitest';
 import { compile } from 'tailwindcss';
 import appCss from '@/styles/index.css?raw';
@@ -222,7 +222,6 @@ it('keeps connectors out of chat messages and bounds tool histories without coll
     expect(paragraph('Final response').getBoundingClientRect().left).toBe(
       liveTextLeft,
     );
-    await page.screenshot({ path: '/tmp/crystal-chat-history-layout.png' });
     timeline = EMPTY_AGENT_TIMELINE;
     append(
       {

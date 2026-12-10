@@ -230,13 +230,17 @@ describe('importIntoNewFile', () => {
       ...fakeDocuments,
       open: async (ref: { workspaceId: string }, signal: AbortSignal) => {
         const opened = await fakeDocuments.open(ref as never, signal);
-        const flush = opened.doc.flushPersistence.bind(opened.doc);
-        vi.spyOn(opened.doc, 'flushPersistence').mockImplementation(
-          async () => {
-            await flush();
-            if (++flushes === 1) throw new Error('flush failed');
-          },
-        );
+        // A reopened document is already counted: spying again would reuse
+        // the same spy and make it call itself.
+        if (!vi.isMockFunction(opened.doc.flushPersistence)) {
+          const flush = opened.doc.flushPersistence.bind(opened.doc);
+          vi.spyOn(opened.doc, 'flushPersistence').mockImplementation(
+            async () => {
+              await flush();
+              if (++flushes === 1) throw new Error('flush failed');
+            },
+          );
+        }
         const close = vi.fn(opened.close);
         closes.push(close);
         docs.push(opened.doc);

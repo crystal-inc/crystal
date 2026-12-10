@@ -1,8 +1,8 @@
 import { createElement } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import { cdp } from '@vitest/browser/context';
-import '@vitest/browser/providers/playwright';
+import { cdp } from 'vitest/browser';
+import type {} from '@vitest/browser-playwright';
 import { expect, it } from 'vitest';
 import { MarkdownContent } from '@/shared/markdown/MarkdownContent';
 

@@ -1,8 +1,8 @@
 import { createElement, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
-import { page, userEvent } from '@vitest/browser/context';
-import '@vitest/browser/providers/playwright';
+import { page, userEvent } from 'vitest/browser';
+import type {} from '@vitest/browser-playwright';
 import axios from 'axios';
 import { compile } from 'tailwindcss';
 import appCss from '@/styles/index.css?raw';
@@ -375,7 +375,6 @@ it('positions actual side PM and clips fresh pointer input to its canvas while k
       scroll: [root.scrollLeft, root.scrollTop],
     }),
   );
-  await page.screenshot({ path: '/tmp/cry263-text-pane-browser.png' });
   expect(root.contains(hit)).toBe(false);
   // The same real PM remains editable at its visible interior after clipping.
   await userEvent.click(pm, {

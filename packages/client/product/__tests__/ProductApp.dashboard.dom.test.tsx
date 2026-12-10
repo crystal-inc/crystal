@@ -110,8 +110,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
   getClientHost().localAi = previousLocalAi;
   window.history.replaceState(null, '', '/');
+  // `restoreAllMocks` restores only spies: reset the module mocks too, so an
+  // answer such as `openBenchWorkspace`'s cannot reach the next test.
+  vi.resetAllMocks();
   vi.restoreAllMocks();
-  vi.clearAllMocks();
 });
 
 describe('ProductApp dashboard routing', () => {

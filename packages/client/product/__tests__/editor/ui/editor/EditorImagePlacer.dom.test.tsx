@@ -150,6 +150,11 @@ function attachEscapeCoordinator(): InteractionLayer {
 
 afterEach(() => {
   cleanup();
+  // `restoreAllMocks` restores only spies: drop the module mocks' answers so a
+  // test's results cannot reach the next one.
+  mockedInsertNodeAtPoint.mockReset();
+  mockedConvertImage.mockReset();
+  mockedParseSvg.mockReset();
   vi.restoreAllMocks();
   useToolStore.setState({
     activeTool: 'move',

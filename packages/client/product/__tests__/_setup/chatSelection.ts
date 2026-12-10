@@ -1,4 +1,4 @@
-import type {} from '@vitest/browser/providers/playwright';
+import type {} from '@vitest/browser-playwright';
 import type { BrowserCommand } from 'vitest/node';
 
 /** Drag into just the first pixels of a reference, rather than across its number. */

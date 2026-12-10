@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import { page } from '@vitest/browser/context';
+import { page } from 'vitest/browser';
 import { expect, it, vi } from 'vitest';
 import { DocumentSurface } from '@/shared/file-preview/DocumentSurface';
 

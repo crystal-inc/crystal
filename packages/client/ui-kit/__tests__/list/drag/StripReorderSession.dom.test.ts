@@ -32,6 +32,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   document.body.replaceChildren();
 });
 
@@ -196,7 +197,9 @@ it('slides the siblings on the strong ease-out curve', () => {
 });
 
 it('moves the siblings without sliding when reduced motion is asked for', () => {
-  const matchMedia = vi.spyOn(window, 'matchMedia').mockImplementation(
+  // jsdom implements no `matchMedia`, so there is no method to spy on.
+  vi.stubGlobal(
+    'matchMedia',
     (query: string) =>
       ({
         matches: query === '(prefers-reduced-motion: reduce)',
@@ -215,7 +218,6 @@ it('moves the siblings without sliding when reduced motion is asked for', () => 
   // The dragged slot still follows the pointer exactly.
   session.move(170, 15);
   expect(items[0]!.element.style.transform).toBe('translateX(120px)');
-  matchMedia.mockRestore();
 });
 
 it.each([

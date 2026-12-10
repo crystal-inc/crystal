@@ -24,11 +24,8 @@ class StubFontFace {
 }
 (globalThis as { FontFace?: typeof FontFace }).FontFace =
   StubFontFace as unknown as typeof FontFace;
-(
-  globalThis as { document?: { fonts?: { add?: (f: FontFace) => void } } }
-).document = {
-  fonts: { add: vi.fn() },
-};
+// `document` is a getter in the jsdom environment, so replace it rather than assign.
+vi.stubGlobal('document', { fonts: { add: vi.fn() } });
 
 // Minimal SceneGraph stand-in matching the SceneLike interface the observer
 // expects. We push a text node with a given (family, weight, italic) via
