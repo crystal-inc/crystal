@@ -86,8 +86,7 @@ export interface NativeRuntimeRejectedInvokeEnvelope {
 }
 
 export type NativeRuntimeInvokeEnvelope =
-  | NativeRuntimeResolvedInvokeEnvelope
-  | NativeRuntimeRejectedInvokeEnvelope;
+  NativeRuntimeResolvedInvokeEnvelope | NativeRuntimeRejectedInvokeEnvelope;
 
 type UnknownRecord = Readonly<Record<string, unknown>>;
 

@@ -87,8 +87,7 @@ export function LocalRecoveryImport() {
     }
     let handle: LocalLibraryHandle | undefined,
       catalog:
-        | Awaited<ReturnType<typeof createLocalWorkspaceCatalog>>
-        | undefined,
+        Awaited<ReturnType<typeof createLocalWorkspaceCatalog>> | undefined,
       restored: readonly WorkspaceRef[] | undefined;
     const operation = async () => {
       handle ??= await getClientHost().localLibrary!.open(

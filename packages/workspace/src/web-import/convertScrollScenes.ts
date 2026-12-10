@@ -364,7 +364,7 @@ function removeScrollTravel(
 function pageY(nodes: readonly BaseNode[], page: BaseNode, node: BaseNode) {
   const byId = new Map(nodes.map((each) => [each.id, each]));
   let y = 0;
-  for (let at: BaseNode | undefined = node; at !== page; ) {
+  for (let at: BaseNode | undefined = node; at !== page;) {
     if (!at || at.parentId === null) return null;
     y += at.components.transform.y;
     at = byId.get(at.parentId);

@@ -195,8 +195,7 @@ describe('modifier amount applies unit conversion (rem/em/% → number)', () => 
       modifier: { type: 'alpha', value: source, space: 'srgb' },
     };
     const result = resolveTokenValue(token, 'color', new Map()) as
-      | RGBA
-      | undefined;
+      RGBA | undefined;
     expect(result?.a).toBeCloseTo(expectedAlpha, 5);
   });
 
@@ -207,8 +206,7 @@ describe('modifier amount applies unit conversion (rem/em/% → number)', () => 
       modifier: { type: 'lighten', value: '50%', space: 'srgb' },
     };
     const result = resolveTokenValue(token, 'color', new Map()) as
-      | RGBA
-      | undefined;
+      RGBA | undefined;
     // With the bug (amount=50 instead of 0.5), the OKLCH lightness saturates
     // and produces pure white. With the fix, lightness = 0 + 0.5 = mid-gray.
     expect(result).toBeDefined();

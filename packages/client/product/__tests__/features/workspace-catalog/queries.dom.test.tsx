@@ -91,9 +91,9 @@ function createFakeCatalog() {
     getLocalIdentity: vi.fn(async () => identity),
     getCurrentTeam: vi.fn(async () => team),
     listProjects: vi.fn(async (): Promise<readonly Project[]> => [project]),
-    listWorkspaces: vi.fn(
-      async (): Promise<readonly WorkspaceSummary[]> => [workspace],
-    ),
+    listWorkspaces: vi.fn(async (): Promise<readonly WorkspaceSummary[]> => [
+      workspace,
+    ]),
     createProject: vi.fn(async (input) => {
       listener?.();
       return {

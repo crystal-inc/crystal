@@ -109,8 +109,7 @@ export function revisionSceneSource(
   maxNodes: number,
 ): LiveSceneSource {
   let resolved:
-    | { pageId: string; scope: LiveRevisionScope | undefined }
-    | undefined;
+    { pageId: string; scope: LiveRevisionScope | undefined } | undefined;
   const matches = () =>
     !canvas.document.hasUnpublishedChanges &&
     canvas.document.getRevision() === revision;

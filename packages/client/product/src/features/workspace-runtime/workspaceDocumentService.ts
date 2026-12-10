@@ -265,8 +265,7 @@ export function createWorkspaceDocumentService(
   ): Promise<LocalOpenedWorkspace> {
     const openingKey = workspaceViewIdentity(ref.workspaceId, ref).key;
     let owned:
-      | Awaited<ReturnType<typeof openLocalWorkspaceDocument>>
-      | undefined;
+      Awaited<ReturnType<typeof openLocalWorkspaceDocument>> | undefined;
     let transferred = false;
     try {
       beginOpening(openingKey);

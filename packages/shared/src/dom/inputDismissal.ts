@@ -1,7 +1,5 @@
 export type CanvasClickAction =
-  | 'create-element'
-  | 'select-element'
-  | 'edit-element';
+  'create-element' | 'select-element' | 'edit-element';
 
 /** Extend this list to suppress another click action when a press dismisses an input. Drags remain active. */
 export const INPUT_DISMISSAL_BLOCKED_CLICK_ACTIONS: readonly CanvasClickAction[] =

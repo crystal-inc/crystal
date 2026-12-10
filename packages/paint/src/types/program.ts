@@ -1,10 +1,6 @@
 export type ProgramRole = 'fill' | 'effect';
 export type ProgramInputType =
-  | 'number'
-  | 'color'
-  | 'toggle'
-  | 'choice'
-  | 'point';
+  'number' | 'color' | 'toggle' | 'choice' | 'point';
 export type ProgramInputUnit = 'px' | '%' | 'deg' | 's' | 'ms' | '';
 
 export interface ProgramInputSpec {

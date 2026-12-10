@@ -297,8 +297,7 @@ export function restoreCaptureScrollRegions(
     ({ stateKey, keepRegistry }) => {
       const state = globalThis as unknown as Record<string, unknown>;
       const entries = state[stateKey] as
-        | { el: HTMLElement; left: number; top: number }[]
-        | undefined;
+        { el: HTMLElement; left: number; top: number }[] | undefined;
       for (const entry of entries ?? []) {
         if (
           entry.el.scrollLeft !== entry.left ||
@@ -315,8 +314,7 @@ export function restoreCaptureScrollRegions(
         delete state[`${stateKey}_roots`];
         delete state[`${stateKey}_identity`];
         for (const root of (state[`${stateKey}_componentRoots`] as
-          | string[]
-          | undefined) ?? [])
+          string[] | undefined) ?? [])
           delete state[root];
         delete state[`${stateKey}_componentRoots`];
       }

@@ -33,9 +33,7 @@ type AppearanceBindingField = Extract<
 >;
 type FillBindingField = Extract<CollectionField<'fills'>, 'paint' | 'opacity'>;
 type StrokeBindingField =
-  | Extract<CollectionField<'strokes'>, 'paint' | 'opacity'>
-  | 'width'
-  | 'style';
+  Extract<CollectionField<'strokes'>, 'paint' | 'opacity'> | 'width' | 'style';
 type EffectBindingField =
   | Extract<
       CollectionField<'effects'>,
@@ -360,10 +358,7 @@ export function propertyTargetToBindingTarget(
     return {
       kind: 'transform',
       field: `${bound}${dimension}` as
-        | 'minWidth'
-        | 'maxWidth'
-        | 'minHeight'
-        | 'maxHeight',
+        'minWidth' | 'maxWidth' | 'minHeight' | 'maxHeight',
     };
   }
   if (target.component === 'appearance') {

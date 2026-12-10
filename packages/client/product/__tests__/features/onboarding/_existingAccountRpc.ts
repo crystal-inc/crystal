@@ -3,9 +3,9 @@ import type { OnboardingState } from '@repo/api-contracts';
 import type { apiClient as RealClient } from '@/shared/api/client';
 
 const accountRpc = vi.hoisted(() => ({
-  get: vi.fn(
-    async (): Promise<OnboardingState> => ({ status: 'not_required' }),
-  ),
+  get: vi.fn(async (): Promise<OnboardingState> => ({
+    status: 'not_required',
+  })),
   complete: vi.fn(),
   record: vi.fn(async () => ({ accepted: 0 })),
 }));

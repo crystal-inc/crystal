@@ -209,8 +209,7 @@ export function createFakeCrystal(): FakeCrystal {
       if (rec) {
         const props =
           (rec.components.componentProperties as
-            | { values?: Record<string, unknown> }
-            | undefined) ?? {};
+            { values?: Record<string, unknown> } | undefined) ?? {};
         const values = props.values ?? {};
         values[defId] = value;
         rec.components.componentProperties = { ...props, values };

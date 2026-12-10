@@ -14,10 +14,7 @@ import { type Hex, InvalidPaintError, isValidHex } from './paint';
 
 /** Neutral effect kind — mirrors `@repo/paint`'s `EffectType` by structure. */
 export type EffectType =
-  | 'dropShadow'
-  | 'innerShadow'
-  | 'blur'
-  | 'backgroundBlur';
+  'dropShadow' | 'innerShadow' | 'blur' | 'backgroundBlur';
 
 /**
  * A neutral layer effect (shadow / blur). `color` / `offset` / `spread` are

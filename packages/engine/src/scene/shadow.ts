@@ -273,8 +273,7 @@ const COMPONENT_READERS: ComponentReaders = {
     if (!yNode.has(CHILDREN_CLIP)) return ABSENT;
     const clipContent = yNode.get(CHILDREN_CLIP) as boolean;
     const flexLayout = yNode.get(CHILDREN_FLEX_LAYOUT) as
-      | FlexLayout
-      | undefined;
+      FlexLayout | undefined;
     return flexLayout === undefined
       ? { clipContent }
       : { clipContent, flexLayout };
@@ -491,8 +490,7 @@ function readComponentPropertyDefs(
       field.slice(COMPONENT_PROPERTY_DEF_PREFIX.length),
     );
     const rec = value as
-      | { definition?: ComponentPropertyDef; order?: number }
-      | undefined;
+      { definition?: ComponentPropertyDef; order?: number } | undefined;
     if (rec?.definition)
       byId.set(id, {
         definition: rec.definition,
@@ -625,18 +623,15 @@ function readText(yNode: Y.Map<unknown>): TextComponent {
     'auto-both';
   const verticalAlign =
     (yNode.get(TEXT_VERTICAL_ALIGN) as
-      | TextComponent['verticalAlign']
-      | undefined) ?? 'top';
+      TextComponent['verticalAlign'] | undefined) ?? 'top';
   const textTruncation =
     (yNode.get(TEXT_TRUNCATION) as
-      | TextComponent['textTruncation']
-      | undefined) ?? 'none';
+      TextComponent['textTruncation'] | undefined) ?? 'none';
   const maxLines =
     (yNode.get(TEXT_MAX_LINES) as number | null | undefined) ?? null;
   const leadingTrim =
     (yNode.get(TEXT_LEADING_TRIM) as
-      | TextComponent['leadingTrim']
-      | undefined) ?? 'none';
+      TextComponent['leadingTrim'] | undefined) ?? 'none';
   const hangingPunctuation =
     (yNode.get(TEXT_HANGING_PUNCTUATION) as boolean | undefined) ?? false;
   const hangingList =
@@ -741,8 +736,7 @@ function readComponentProperties(
   yNode: Y.Map<unknown>,
 ): ComponentPropertiesComponent | undefined {
   const yMap = yNode.get(COMPONENT_PROPERTIES) as
-    | Y.Map<string | boolean>
-    | undefined;
+    Y.Map<string | boolean> | undefined;
   if (!yMap) return undefined;
   const values: Record<string, string | boolean> = {};
   let count = 0;

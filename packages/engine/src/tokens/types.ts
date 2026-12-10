@@ -315,9 +315,7 @@ export type TokenWriteFailure =
   | {
       readonly ok: false;
       readonly reason:
-        | 'TokenLocationConflict'
-        | 'StaleSource'
-        | 'DestinationMissing';
+        'TokenLocationConflict' | 'StaleSource' | 'DestinationMissing';
     };
 
 export type TokenWriteResult = { readonly ok: true } | TokenWriteFailure;
@@ -353,8 +351,7 @@ export type TokenMoveFailure =
     };
 
 export type TokenMoveResult =
-  | { readonly ok: true; readonly location: TokenLocation }
-  | TokenMoveFailure;
+  { readonly ok: true; readonly location: TokenLocation } | TokenMoveFailure;
 
 export interface TokenBatchRenameMove {
   readonly tokenId: TokenId;
@@ -373,14 +370,11 @@ export type TokenDuplicateFailure =
   | {
       readonly ok: false;
       readonly reason:
-        | 'Missing'
-        | 'TokenLocationConflict'
-        | 'DestinationMissing';
+        'Missing' | 'TokenLocationConflict' | 'DestinationMissing';
     };
 
 export type TokenDuplicateResult =
-  | { readonly ok: true; readonly tokenId: TokenId }
-  | TokenDuplicateFailure;
+  { readonly ok: true; readonly tokenId: TokenId } | TokenDuplicateFailure;
 
 export interface TokenBatchRemoveInput {
   readonly tokenId: TokenId;
@@ -390,10 +384,7 @@ export interface TokenBatchRemoveInput {
 export type TokenBatchRemoveFailure = {
   readonly ok: false;
   readonly reason:
-    | 'Missing'
-    | 'TokenLocationConflict'
-    | 'StaleSource'
-    | 'DuplicateToken';
+    'Missing' | 'TokenLocationConflict' | 'StaleSource' | 'DuplicateToken';
 };
 
 export type TokenBatchRemoveResult =
@@ -418,8 +409,7 @@ export type TokenBatchRenameFailure =
     };
 
 export type TokenBatchRenameResult =
-  | { readonly ok: true }
-  | TokenBatchRenameFailure;
+  { readonly ok: true } | TokenBatchRenameFailure;
 
 export type TokenBatchDuplicateFailure =
   | TokenNameConflictFailure
@@ -528,9 +518,7 @@ export class TokenConsumerApplyInvariantError extends Error {
 
 export interface TokenSetPreparationFailure {
   readonly reason:
-    | 'TokenPathMissing'
-    | 'IdentityAlreadyLive'
-    | 'PreparedImportTokenInvalid';
+    'TokenPathMissing' | 'IdentityAlreadyLive' | 'PreparedImportTokenInvalid';
   readonly setId: string;
   readonly tokenId: string;
 }

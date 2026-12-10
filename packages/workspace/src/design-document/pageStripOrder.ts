@@ -11,12 +11,7 @@
  */
 
 export type PageGroupColor =
-  | 'gray'
-  | 'blue'
-  | 'green'
-  | 'yellow'
-  | 'orange'
-  | 'purple';
+  'gray' | 'blue' | 'green' | 'yellow' | 'orange' | 'purple';
 
 export const PAGE_GROUP_COLORS: readonly PageGroupColor[] = [
   'blue',
@@ -97,9 +92,7 @@ export function partitionPages(
 
 /** Where a moved entity lands among its destination siblings. `null` means the end. */
 export type PageStripAnchor =
-  | { readonly before: string }
-  | { readonly after: string }
-  | null;
+  { readonly before: string } | { readonly after: string } | null;
 
 /** An orderable entity in one index space: a root page, a group, or a member page. */
 export interface PageStripSibling {

@@ -756,8 +756,7 @@ describe('capability descriptor honesty guardian', () => {
         continue;
 
       const probe = Reflect.get(descriptor, 'probe') as
-        | NonOperationProbe
-        | undefined;
+        NonOperationProbe | undefined;
       expect(
         probe,
         `${descriptor.method}: canonical non-operation probe`,

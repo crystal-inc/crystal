@@ -85,8 +85,7 @@ class TextStyleLiveEditProjection implements LiveEditProjection<
   private readonly geometryScene: OwnedLocalScene;
   private sourceNodeIds = new Set<string>();
   private readonly publisher:
-    | ReturnType<typeof createAuthoredLocalScenePublisher>
-    | undefined;
+    ReturnType<typeof createAuthoredLocalScenePublisher> | undefined;
   private relativeRange: TextRelativeRange | undefined;
   private activeIntent: TextStyleLiveEditIntent | undefined;
   private unsubscribeGraph: (() => void) | undefined;

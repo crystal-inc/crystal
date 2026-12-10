@@ -134,8 +134,7 @@ export interface DecodedStopV2 {
 
 /** The optional 2×3 gradient transform (`f32×6`), or `null` when absent. */
 export type DecodedGradientTransformV2 =
-  | [number, number, number, number, number, number]
-  | null;
+  [number, number, number, number, number, number] | null;
 
 /** A program use: its interned wire id and its knob floats. */
 export interface DecodedProgramUseV2 {

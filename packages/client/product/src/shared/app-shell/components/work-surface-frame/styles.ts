@@ -2,10 +2,7 @@ import type { CSSProperties } from 'react';
 import { WORK_SURFACE_CORNER_RADIUS } from '../../metrics';
 
 export type CornerGradientOrigin =
-  | 'bottom right'
-  | 'bottom left'
-  | 'top right'
-  | 'top left';
+  'bottom right' | 'bottom left' | 'top right' | 'top left';
 
 export function inverseCornerGradient(
   origin: CornerGradientOrigin,

@@ -271,15 +271,13 @@ describe('useEffects', () => {
     expect(
       (
         page.sceneGraph.getNode('a')?.components.effects?.effects[0] as
-          | BuiltinEffect
-          | undefined
+          BuiltinEffect | undefined
       )?.radius,
     ).toBe(12);
     expect(
       (
         page.sceneGraph.getNode('b')?.components.effects?.effects[0] as
-          | BuiltinEffect
-          | undefined
+          BuiltinEffect | undefined
       )?.radius,
     ).toBe(12);
     expect(doc.undo.undoStackLength).toBe(baseline + 1);
@@ -290,15 +288,13 @@ describe('useEffects', () => {
     expect(
       (
         page.sceneGraph.getNode('a')?.components.effects?.effects[0] as
-          | BuiltinEffect
-          | undefined
+          BuiltinEffect | undefined
       )?.radius,
     ).toBe(4);
     expect(
       (
         page.sceneGraph.getNode('b')?.components.effects?.effects[0] as
-          | BuiltinEffect
-          | undefined
+          BuiltinEffect | undefined
       )?.radius,
     ).toBe(4);
   });
@@ -340,8 +336,7 @@ async function setupGesture(): Promise<{
 const radiusOf = (doc: WorkspaceDoc, id: string) =>
   (
     doc.getPages()[0].sceneGraph.getNode(id)?.components.effects?.effects[0] as
-      | BuiltinEffect
-      | undefined
+      BuiltinEffect | undefined
   )?.radius;
 
 const useEffectsHarness = (ids: readonly string[]) => ({

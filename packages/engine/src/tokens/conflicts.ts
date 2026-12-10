@@ -101,8 +101,7 @@ export type TokenThemeGroupRecordUpdateResult =
   | MissingEntityFailure;
 
 export type TokenThemeGroupRecordWriteResult =
-  | TokenThemeGroupRecordCreateResult
-  | TokenThemeGroupRecordUpdateResult;
+  TokenThemeGroupRecordCreateResult | TokenThemeGroupRecordUpdateResult;
 
 export type TokenThemeRecordCreateResult =
   | TokenThemeWriteSuccess
@@ -116,8 +115,7 @@ export type TokenThemeRecordUpdateResult =
   | MissingEntityFailure;
 
 export type TokenThemeRecordWriteResult =
-  | TokenThemeRecordCreateResult
-  | TokenThemeRecordUpdateResult;
+  TokenThemeRecordCreateResult | TokenThemeRecordUpdateResult;
 
 export interface InvalidTokenNameFailure {
   readonly ok: false;

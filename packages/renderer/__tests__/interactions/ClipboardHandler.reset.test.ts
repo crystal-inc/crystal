@@ -349,13 +349,11 @@ describe('ClipboardHandler reset boundary', () => {
       },
     });
     graph.addNode(rect);
-    const stageImagePaint = vi.fn(
-      async (): Promise<ImagePaint> => ({
-        type: 'image',
-        imageHash: 'pasted-image',
-        scaleMode: 'fill',
-      }),
-    );
+    const stageImagePaint = vi.fn(async (): Promise<ImagePaint> => ({
+      type: 'image',
+      imageHash: 'pasted-image',
+      scaleMode: 'fill',
+    }));
     mockedReadFileAsDataURL.mockResolvedValue('data:image/png;base64,AA==');
     mockedGetImageDimensions.mockResolvedValue({ width: 40, height: 20 });
     const commit = vi.fn(async (_label: string, action: () => void) => {

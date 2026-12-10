@@ -999,8 +999,7 @@ export class ChromeProducer {
 
   /** Labels are laid out for the view and one more view on every side. */
   private labelWindow():
-    | { x: number; y: number; width: number; height: number }
-    | undefined {
+    { x: number; y: number; width: number; height: number } | undefined {
     const size = this.canvasCssSize();
     return size
       ? {

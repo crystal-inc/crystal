@@ -27,8 +27,7 @@ export function stripCollectionItemIds(
     yNodes: Y.Map<Y.Map<unknown>>;
   };
   const rows = yNodes.get(nodeId)?.get(STORAGE_KEY[collection]) as
-    | Y.Array<Y.Map<unknown>>
-    | undefined;
+    Y.Array<Y.Map<unknown>> | undefined;
   if (!rows) return;
   ydoc.transact(() => {
     for (const row of rows) {

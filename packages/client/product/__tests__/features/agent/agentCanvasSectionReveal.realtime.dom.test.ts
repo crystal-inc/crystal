@@ -241,9 +241,11 @@ it.each([
         .map((item) =>
           item.placement.kind === 'world'
             ? item.placement.quad
-                .reduce<
-                  string[]
-                >((points, n, index, quad) => (index % 2 ? points : [...points, `${n},${quad[index + 1]}`]), [])
+                .reduce<string[]>(
+                  (points, n, index, quad) =>
+                    index % 2 ? points : [...points, `${n},${quad[index + 1]}`],
+                  [],
+                )
                 .join(' ')
             : '',
         );

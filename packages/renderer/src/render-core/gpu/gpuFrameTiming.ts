@@ -150,10 +150,7 @@ export const GPU_TIMING_DESCRIPTORS: Readonly<
  * responses from the reader.
  */
 export type GpuTimingUnavailableReason =
-  | 'disabled'
-  | 'no-context'
-  | 'extension-missing'
-  | 'context-lost';
+  'disabled' | 'no-context' | 'extension-missing' | 'context-lost';
 
 /** The channel's reportable state — everything the overlay needs to be honest. */
 export interface GpuTimingState {

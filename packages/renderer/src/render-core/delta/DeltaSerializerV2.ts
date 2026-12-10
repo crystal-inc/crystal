@@ -209,8 +209,7 @@ export class DeltaSerializerV2 {
   private readonly getTextLayoutMetrics?: () => TextLayoutMetricsProvider | null;
   private readonly maxInstanceTextMeasurementBytes?: number;
   private readonly instanceResolution:
-    | InstanceOverrideResolutionContext
-    | undefined;
+    InstanceOverrideResolutionContext | undefined;
 
   /** Exact last emitted text revision and geometry/content fingerprint parts.
    * POSITION preserves the content part; live readback still validates both. */
@@ -1723,7 +1722,7 @@ export class DeltaSerializerV2 {
       this.stagedArrivals,
     );
     const climb = (start: string | null | undefined) => {
-      for (let id = start; id != null; ) {
+      for (let id = start; id != null;) {
         if (containers.has(id) || departing?.(id)) break;
         const parent = getNode(id);
         if (!parent?.components.children?.flexLayout) break;

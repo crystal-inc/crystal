@@ -1,10 +1,5 @@
 export type UmamiEventDataValue =
-  | boolean
-  | number
-  | string
-  | null
-  | UmamiEventData
-  | UmamiEventDataValue[];
+  boolean | number | string | null | UmamiEventData | UmamiEventDataValue[];
 
 export interface UmamiEventData {
   [key: string]: UmamiEventDataValue;

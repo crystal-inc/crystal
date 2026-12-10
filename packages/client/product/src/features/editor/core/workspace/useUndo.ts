@@ -214,8 +214,7 @@ function createSelectionSidecar(doc: WorkspaceDoc): SelectionSidecar {
   const onPopped = (event: UndoEvent) => {
     const owner = selectionOwner(doc);
     const snapshot = event.stackItem.meta.get(SELECTION_KEY) as
-      | SelectionSnapshot
-      | undefined;
+      SelectionSnapshot | undefined;
     if (owner && snapshot)
       restoreSelection(snapshot, owner.binding?.state.selection.getState());
     const history = currentHistoryOwner(doc);

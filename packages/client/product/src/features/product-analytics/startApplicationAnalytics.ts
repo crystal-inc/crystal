@@ -45,13 +45,11 @@ export function startApplicationAnalytics(
   const lifetime = new AbortController();
   let disposed = false;
   let browser:
-    | Awaited<ReturnType<typeof createBrowserObservability>>
-    | undefined;
+    Awaited<ReturnType<typeof createBrowserObservability>> | undefined;
   let stopBrowser: (() => Promise<void>) | undefined;
   let stopAuth: (() => void) | undefined;
   let nativeDiagnostics:
-    | ReturnType<typeof createNativeDiagnosticSync>
-    | undefined;
+    ReturnType<typeof createNativeDiagnosticSync> | undefined;
   const store = new AnalyticsOutbox({ name: config.databaseName });
   const analytics = createProductAnalytics({
     store,

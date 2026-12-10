@@ -306,7 +306,7 @@ export function merge3(
 
   // Fixpoint: a group with any (non-excluded) member whose placement is dead is cancelled; a
   // new node whose placement is dead is dropped. Both sets only grow, so this terminates.
-  for (let changed = true; changed; ) {
+  for (let changed = true; changed;) {
     changed = false;
     for (const [topId, members] of groups) {
       if (cancelledTops.has(topId)) continue;

@@ -38,9 +38,7 @@ export interface RecordsDroppedSample {
 }
 
 export type ProfileMeasurementSample =
-  | ReactCommitSample
-  | RenderFrameSample
-  | RecordsDroppedSample;
+  ReactCommitSample | RenderFrameSample | RecordsDroppedSample;
 
 interface ProfileRecordCoordinates {
   v: typeof PROFILE_MEASUREMENT_VERSION;
@@ -59,9 +57,7 @@ export type RecordsDroppedRecord = ProfileRecordCoordinates &
   RecordsDroppedSample;
 
 export type ProfileMeasurementRecord =
-  | ReactCommitRecord
-  | RenderFrameRecord
-  | RecordsDroppedRecord;
+  ReactCommitRecord | RenderFrameRecord | RecordsDroppedRecord;
 
 export function measurementRecord(
   sessionId: string,

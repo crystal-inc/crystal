@@ -3,10 +3,7 @@ import type { BlendMode } from './blend';
 import type { ProgramEffect } from './program';
 
 export type EffectType =
-  | 'dropShadow'
-  | 'innerShadow'
-  | 'blur'
-  | 'backgroundBlur';
+  'dropShadow' | 'innerShadow' | 'blur' | 'backgroundBlur';
 
 /**
  * Every effect type, in the order they are offered to the user.

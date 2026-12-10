@@ -86,8 +86,7 @@ describe('Effect tokens', () => {
       expect(
         (
           graph.getNode(node.id)?.components.effects?.effects[0] as
-            | BuiltinEffect
-            | undefined
+            BuiltinEffect | undefined
         )?.color,
       ).toMatchObject({ r: 1, g: 0, b: 0, a: opacity ? 0.2 : 0.25 });
     },

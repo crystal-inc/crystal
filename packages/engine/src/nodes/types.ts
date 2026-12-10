@@ -275,10 +275,7 @@ export interface EffectsComponent {
 }
 
 export type VertexType =
-  | 'straight'
-  | 'mirrored'
-  | 'asymmetric'
-  | 'disconnected';
+  'straight' | 'mirrored' | 'asymmetric' | 'disconnected';
 
 export interface PathVertex {
   x: number;

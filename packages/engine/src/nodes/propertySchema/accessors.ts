@@ -771,8 +771,7 @@ function nodeCollectionItems(
   component: CollectionItemFieldTarget['component'],
 ): readonly { readonly referenceId?: string }[] {
   const value = node.components[component] as
-    | Record<string, unknown>
-    | undefined;
+    Record<string, unknown> | undefined;
   const items = value?.[component];
   return Array.isArray(items)
     ? (items as readonly { readonly referenceId?: string }[])

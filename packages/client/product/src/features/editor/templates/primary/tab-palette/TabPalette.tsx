@@ -52,15 +52,15 @@ function OpenTabPalette({ onClose }: { onClose(): void }) {
       }
     : null;
   const backdropStyle:
-    | (CSSProperties & Record<`--tab-palette-${string}`, string>)
-    | undefined = bounds
-    ? {
-        '--tab-palette-pane-left': `${bounds.x}px`,
-        '--tab-palette-pane-top': `${bounds.y}px`,
-        '--tab-palette-pane-width': `${bounds.width}px`,
-        '--tab-palette-pane-height': `${bounds.height}px`,
-      }
-    : undefined;
+    (CSSProperties & Record<`--tab-palette-${string}`, string>) | undefined =
+    bounds
+      ? {
+          '--tab-palette-pane-left': `${bounds.x}px`,
+          '--tab-palette-pane-top': `${bounds.y}px`,
+          '--tab-palette-pane-width': `${bounds.width}px`,
+          '--tab-palette-pane-height': `${bounds.height}px`,
+        }
+      : undefined;
   const props = {
     mode,
     onMode: setMode,

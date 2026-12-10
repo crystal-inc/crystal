@@ -43,8 +43,7 @@ export interface WorkspaceActionFailure {
 }
 
 export type WorkspaceCommandResult<T> =
-  | WorkspaceActionSuccess<T>
-  | WorkspaceActionFailure;
+  WorkspaceActionSuccess<T> | WorkspaceActionFailure;
 
 export interface WorkspaceActionCommitted<T = unknown> {
   readonly value: T;

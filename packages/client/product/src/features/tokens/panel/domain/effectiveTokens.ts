@@ -13,9 +13,7 @@ import type {
 } from '@repo/engine/tokens';
 
 export type InactiveReason =
-  | 'set-disabled'
-  | 'set-reference-only'
-  | 'path-not-enabled';
+  'set-disabled' | 'set-reference-only' | 'path-not-enabled';
 
 export interface EffectiveTokenEntry {
   readonly token: MaterializedToken;

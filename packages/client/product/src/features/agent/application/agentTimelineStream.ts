@@ -18,11 +18,7 @@ import {
 } from '../domain/agentTimeline';
 
 export type AgentStreamConnection =
-  | 'connecting'
-  | 'live'
-  | 'reconnecting'
-  | 'lost'
-  | 'closed';
+  'connecting' | 'live' | 'reconnecting' | 'lost' | 'closed';
 export interface AgentPendingTurn {
   readonly turnId: string;
   readonly text: string;

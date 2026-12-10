@@ -54,9 +54,7 @@ export const FILE_OUTPUT_DIR = resolve(E2E_ROOT, 'artifacts/files');
  * a small `.crystal` design that imports strictly with no warnings.
  */
 export type InputDocumentId =
-  | 'clean-import.fig'
-  | 'warnings-import.fig'
-  | 'round-trip.crystal';
+  'clean-import.fig' | 'warnings-import.fig' | 'round-trip.crystal';
 
 /** Absolute path of a committed input document. */
 export function inputDocumentPath(id: InputDocumentId): string {

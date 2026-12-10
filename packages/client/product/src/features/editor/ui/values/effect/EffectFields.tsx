@@ -3,11 +3,7 @@ import type { EffectType } from '@repo/paint';
 import { PropertyGrid } from '@repo/ui-kit/layout/PropertyGrid';
 
 export type EffectFieldKey =
-  | 'color'
-  | 'offsetX'
-  | 'offsetY'
-  | 'radius'
-  | 'spread';
+  'color' | 'offsetX' | 'offsetY' | 'radius' | 'spread';
 
 /** The shared field layout; callers supply scene-bound or token-source controls. */
 export function EffectFields({

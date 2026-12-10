@@ -14,9 +14,7 @@ import { create } from 'zustand';
  * Purely a per-tab signal — not persisted, not in the document.
  */
 export type RendererStatus =
-  | { kind: 'pending' }
-  | { kind: 'ready' }
-  | { kind: 'fatal'; reason: string };
+  { kind: 'pending' } | { kind: 'ready' } | { kind: 'fatal'; reason: string };
 
 interface RendererStatusState {
   status: RendererStatus;

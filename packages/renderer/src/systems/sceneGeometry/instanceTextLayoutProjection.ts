@@ -40,8 +40,7 @@ function occurrenceMeasurementKey(
 }
 
 export function createActiveInstanceTextLayoutProjection():
-  | InstanceTextLayoutProjection
-  | undefined {
+  InstanceTextLayoutProjection | undefined {
   return createInstanceTextLayoutProjection(
     getActiveTextLayoutMetricsProvider(),
   );

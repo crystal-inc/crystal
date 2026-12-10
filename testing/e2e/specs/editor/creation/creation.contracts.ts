@@ -230,8 +230,7 @@ export interface CenterScreenCssTolerance {
 }
 
 export type MatrixPanelState =
-  | Readonly<{ kind: 'panels-open' }>
-  | Readonly<{ kind: 'panels-closed' }>;
+  Readonly<{ kind: 'panels-open' }> | Readonly<{ kind: 'panels-closed' }>;
 
 export type MatrixWindowState =
   | Readonly<{ kind: 'current-window' }>

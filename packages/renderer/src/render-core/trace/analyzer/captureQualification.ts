@@ -12,9 +12,7 @@ import {
 import type { ProfileTraceParseResult } from './profileTraceParser';
 
 export type CaptureQualificationStatus =
-  | 'qualified'
-  | 'disqualified'
-  | 'incomplete';
+  'qualified' | 'disqualified' | 'incomplete';
 
 export interface CaptureQualificationReason {
   readonly code: string;
@@ -39,10 +37,7 @@ export interface CaptureEnvironment {
 }
 
 export type ProbeQualificationState =
-  | 'supported'
-  | 'unsupported'
-  | 'unknown'
-  | 'corrupt';
+  'supported' | 'unsupported' | 'unknown' | 'corrupt';
 
 export interface ProbeQualification {
   readonly probeId: TraceProbeId;

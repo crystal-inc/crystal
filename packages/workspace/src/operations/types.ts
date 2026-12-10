@@ -331,9 +331,7 @@ export interface DeleteComponentPropertyInput {
 
 /** The three fields a child's `componentPropertyRefs` can bind. */
 export type ComponentPropertyRefField =
-  | 'visible'
-  | 'characters'
-  | 'mainComponent';
+  'visible' | 'characters' | 'mainComponent';
 
 /**
  * Bind (or unbind) a child node's visibility / text / nested-instance target to

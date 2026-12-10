@@ -18,10 +18,7 @@ import type { SceneGraphLike } from '../scene/SceneGraphLike';
 
 /** The four boolean shape operations, in the order a designer names them. */
 export type PathCombineOperation =
-  | 'union'
-  | 'subtract'
-  | 'intersect'
-  | 'exclude';
+  'union' | 'subtract' | 'intersect' | 'exclude';
 
 /**
  * Combine several nodes into ONE `path` node carrying the boolean result of

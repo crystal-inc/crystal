@@ -180,8 +180,7 @@ class FakeBrowser {
   private readonly commands = new Map<string, RegisteredCommand>();
   private readonly outcomes: InvokeOutcome[] = [];
   private readonly outerExecuteFailure:
-    | { readonly atCall: number; readonly reason: unknown }
-    | undefined;
+    { readonly atCall: number; readonly reason: unknown } | undefined;
   private readonly stringifyCallbackRejections: boolean;
   private executeCallCount = 0;
 

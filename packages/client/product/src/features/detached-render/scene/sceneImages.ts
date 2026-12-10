@@ -113,13 +113,11 @@ export async function collectSceneImages(
   // is, and an even part of the rest for each one converted.
   const totalPixels = sources.reduce((sum, { pixels }) => sum + pixels, 0);
   const pixelScale = Math.min(1, SCENE_IMAGE_PIXELS / totalPixels);
-  const fits = sources.map(
-    ({ pixels }): ImageFit => ({
-      maxPixels: Math.max(1, Math.floor(pixels * pixelScale)),
-      maxSide: SCENE_IMAGE_SIDE,
-      maxBytes: NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes,
-    }),
-  );
+  const fits = sources.map(({ pixels }): ImageFit => ({
+    maxPixels: Math.max(1, Math.floor(pixels * pixelScale)),
+    maxSide: SCENE_IMAGE_SIDE,
+    maxBytes: NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes,
+  }));
   const byteShares = shareBytes(
     sources.map(({ bytes }, index) =>
       planImageConversion(bytes, SCENE_IMAGE_FORMATS, fits[index]).kind ===

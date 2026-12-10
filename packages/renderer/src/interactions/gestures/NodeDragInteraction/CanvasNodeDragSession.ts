@@ -2217,7 +2217,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     // Re-index each flow run between non-flow anchors, so preview and commit
     // agree on the full order.
     structureOverlay.batch(() => {
-      for (let start = 0; start < newOrder.length; ) {
+      for (let start = 0; start < newOrder.length;) {
         if (!flowIdSet.has(newOrder[start]!)) {
           start++;
           continue;

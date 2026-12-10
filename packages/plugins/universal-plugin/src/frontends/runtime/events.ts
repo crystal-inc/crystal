@@ -24,9 +24,7 @@ import type {
  */
 
 export type NeutralEventKind =
-  | 'selectionchange'
-  | 'pagechange'
-  | 'documentchange';
+  'selectionchange' | 'pagechange' | 'documentchange';
 
 export interface NeutralSelectionChange {
   kind: 'selectionchange';

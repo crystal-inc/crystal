@@ -48,8 +48,7 @@ export interface SettledPenpotAutoLayoutImport {
 }
 
 export type PenpotAutoLayoutSettlement =
-  | SettledPenpotAutoLayoutImport
-  | IncompletePenpotAutoLayoutNormalization;
+  SettledPenpotAutoLayoutImport | IncompletePenpotAutoLayoutNormalization;
 
 export interface SettlePenpotAutoLayoutInput {
   readonly normalized: NormalizedPenpotAutoLayout;
@@ -668,8 +667,8 @@ export function settlePenpotAutoLayout(
         return {
           status: 'settled',
           container: nodesById.get(input.normalized.container.id)!,
-          children: input.normalized.children.map(
-            (node) => nodesById.get(node.id)!,
+          children: input.normalized.children.map((node) =>
+            nodesById.get(node.id)!,
           ),
           nodes,
           rootIds: input.rootIds,

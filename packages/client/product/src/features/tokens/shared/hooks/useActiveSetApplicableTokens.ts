@@ -17,10 +17,7 @@ import { useEnabledTokens } from './useEnabledTokens';
  * — see `applicable`.
  */
 export type ActiveSetEmptyReason =
-  | 'no-sets'
-  | 'set-empty'
-  | 'disabled'
-  | 'shadowed';
+  'no-sets' | 'set-empty' | 'disabled' | 'shadowed';
 
 export interface ActiveSetTokens {
   /** The active Set's name, for a surface that has to say which Set it means. */

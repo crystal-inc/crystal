@@ -504,22 +504,18 @@ export function buildAgentChatView(
   const known = new Set(input.timeline.turns.map((turn) => turn.turnId));
   const waiting = input.pending
     .filter((turn) => !known.has(turn.turnId))
-    .map(
-      (turn): AgentChatTurnView => ({
-        turnId: turn.turnId,
-        userText: turn.text,
-        attachmentCount: turn.attachmentIds?.length ?? 0,
-        ...(turn.fileMentions?.length
-          ? { fileMentions: turn.fileMentions }
-          : {}),
-        ...(turn.localFiles?.length ? { localFiles: turn.localFiles } : {}),
-        pending: true,
-        phase: 'queued',
-        timing: null,
-        items: [],
-        outcome: null,
-      }),
-    );
+    .map((turn): AgentChatTurnView => ({
+      turnId: turn.turnId,
+      userText: turn.text,
+      attachmentCount: turn.attachmentIds?.length ?? 0,
+      ...(turn.fileMentions?.length ? { fileMentions: turn.fileMentions } : {}),
+      ...(turn.localFiles?.length ? { localFiles: turn.localFiles } : {}),
+      pending: true,
+      phase: 'queued',
+      timing: null,
+      items: [],
+      outcome: null,
+    }));
   const turns = [...logged, ...waiting].map((view) =>
     input.stopped &&
     view.turnId === input.stopped.turnId &&

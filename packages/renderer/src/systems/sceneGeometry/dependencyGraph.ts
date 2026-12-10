@@ -1047,8 +1047,7 @@ export class GeometryDependencyForest {
     read: GeometryReadView,
     rootId: string,
     prepared:
-      | ((rootId: string) => PreparedDependencyRoot | undefined)
-      | undefined,
+      ((rootId: string) => PreparedDependencyRoot | undefined) | undefined,
   ): boolean {
     return (
       this.membersByRoot.has(rootId) &&

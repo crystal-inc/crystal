@@ -332,14 +332,12 @@ it('routes external text and image pastes once to the focused chat or canvas', a
         onDraftAttachmentsChange={setAttachments}
         onAttachFiles={(files) => {
           attached(files);
-          return files.map(
-            (file): AiAttachmentRef => ({
-              id: 'pasted-image',
-              kind: 'image',
-              name: file.name,
-              file,
-            }),
-          );
+          return files.map((file): AiAttachmentRef => ({
+            id: 'pasted-image',
+            kind: 'image',
+            name: file.name,
+            file,
+          }));
         }}
         onSubmit={() => {}}
       />
@@ -2115,8 +2113,7 @@ async function seedSimpleInstance(doc: WorkspaceDoc) {
 
 it.each(
   (SPACES_ENABLED ? ['ordinary', 'split'] : ['ordinary']) as readonly (
-    | 'ordinary'
-    | 'split'
+    'ordinary' | 'split'
   )[],
 )(
   'preserves the same workspace instance and token links through %s Page transfer',

@@ -8,11 +8,7 @@ import {
 } from '@repo/shared';
 
 export type LiveEditCancelReason =
-  | 'cancel'
-  | 'pointer-loss'
-  | 'target-deleted'
-  | 'page-swap'
-  | 'destroy';
+  'cancel' | 'pointer-loss' | 'target-deleted' | 'page-swap' | 'destroy';
 
 export interface LiveEditProjection<
   TIntent,

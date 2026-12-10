@@ -68,8 +68,7 @@ export interface PersistedDraftWorkspaceLocation extends PersistedRecord {
 }
 
 export type PersistedWorkspaceLocation =
-  | PersistedProjectWorkspaceLocation
-  | PersistedDraftWorkspaceLocation;
+  PersistedProjectWorkspaceLocation | PersistedDraftWorkspaceLocation;
 
 interface PersistedWorkspaceBase extends PersistedRecord {
   recordType: 'workspace';
@@ -95,8 +94,7 @@ export interface PersistedDraftWorkspace extends PersistedWorkspaceBase {
 }
 
 export type PersistedWorkspace =
-  | PersistedProjectWorkspace
-  | PersistedDraftWorkspace;
+  PersistedProjectWorkspace | PersistedDraftWorkspace;
 
 /**
  * Identity only. `lastOpenedAt` is derived from the visit's grow-only timestamp

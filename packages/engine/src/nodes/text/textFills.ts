@@ -18,8 +18,7 @@ export interface TextFillRun {
 /** Absence inherits the node defaults; an explicit empty list paints no glyphs. */
 export function resolveTextRunFills(
   marks:
-    | readonly { type: string; attrs?: Record<string, unknown> }[]
-    | undefined,
+    readonly { type: string; attrs?: Record<string, unknown> }[] | undefined,
   defaultFills: readonly Fill[],
 ): readonly Fill[] {
   const mark = marks?.find((mark) => mark.type === 'fills');

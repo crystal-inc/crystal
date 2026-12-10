@@ -9,10 +9,7 @@ import {
 import { observeWorkspaceCanonicalApply } from '@/features/editor/core/workspace/workspaceCanonicalActivity';
 
 export type LocalAgentSyncStatus =
-  | 'in-sync'
-  | 'recovering'
-  | 'too-large'
-  | 'legacy-history-retained';
+  'in-sync' | 'recovering' | 'too-large' | 'legacy-history-retained';
 
 const RETRY_BASE_DELAY_MS = 250;
 const RETRY_MAX_DELAY_MS = 30_000;

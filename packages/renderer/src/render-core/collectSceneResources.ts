@@ -363,8 +363,7 @@ type NativeFontResourceV1 = NativeSceneResourceBundleV2['fonts'][number];
 type NativeImageResourceV1 = NativeSceneResourceBundleV2['images'][number];
 type SelectedFontResourceV1 = NativeFontResourceV1 | FrozenSceneFontResourceV1;
 type SelectedImageResourceV1 =
-  | NativeImageResourceV1
-  | FrozenSceneImageResourceV1;
+  NativeImageResourceV1 | FrozenSceneImageResourceV1;
 type CollectionOwnershipV1 = 'detached' | 'owned';
 
 interface SceneResourceLookupV1 {

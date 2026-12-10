@@ -93,12 +93,10 @@ const PROBES: readonly HostProbe[] = [
         backend: createCrystalBackend(g.surface),
         lastBlendMode: () =>
           crystalComps(last(g.nodes)).appearance?.blendMode as
-            | string
-            | undefined,
+            string | undefined,
         lastClipContent: () =>
           crystalComps(last(g.nodes)).children?.clipContent as
-            | boolean
-            | undefined,
+            boolean | undefined,
       };
     },
   },
@@ -252,8 +250,7 @@ describe('HONEST capability — node.dropShadow: advertised map AND the real eff
 
     await createUniversal(backend).createRectangle({ effects: [dropShadow()] });
     const effects = (last(g.nodes)?.components ?? {}).effects as
-      | CrystalEffect[]
-      | undefined;
+      CrystalEffect[] | undefined;
     expect(effects?.length).toBe(1);
     expect(effects?.[0]?.type).toBe('dropShadow');
   });

@@ -14,11 +14,7 @@ export interface PluginHostUi {
 }
 
 export type PluginRuntimeState =
-  | 'starting'
-  | 'running'
-  | 'stopping'
-  | 'failed'
-  | 'crashed';
+  'starting' | 'running' | 'stopping' | 'failed' | 'crashed';
 
 export interface PluginRuntimeView {
   readonly pluginId: string;

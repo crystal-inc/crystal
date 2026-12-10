@@ -395,8 +395,7 @@ export function normalizeCrystalInsertNode(
   if (!geometry.ok) return { ok: false, error: geometry.error };
   const node = geometry.value.node;
   const overrides = geometry.value.componentOverrides as
-    | Record<string, unknown>
-    | undefined;
+    Record<string, unknown> | undefined;
   for (const collection of ['fills', 'strokes', 'effects'] as const) {
     const refusal = programUsageRefusal(collection, overrides?.[collection]);
     if (refusal) return { ok: false, error: refusal };

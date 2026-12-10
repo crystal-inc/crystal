@@ -330,8 +330,7 @@ export function applyOpToLocalScene(
       // effects — read the same-named array slot via a record view so the
       // union key doesn't trip TS's index narrowing.
       const component = node.components[collection] as
-        | Record<string, unknown>
-        | undefined;
+        Record<string, unknown> | undefined;
       const current = (component?.[collection] ?? []) as Record<
         string,
         unknown

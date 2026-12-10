@@ -267,9 +267,7 @@ export interface ProfileRecordingStart {
 }
 
 export type ProfileQualificationCapabilityState =
-  | 'supported'
-  | 'unsupported'
-  | 'unknown';
+  'supported' | 'unsupported' | 'unknown';
 
 export interface ProfileProbeQualificationFact {
   readonly probeId: TraceProbeId;
@@ -312,8 +310,7 @@ export interface ProfileRecordingSession {
 }
 
 export type ProfileRecordingTerminalErrorCode =
-  | 'stale-session'
-  | 'no-active-session';
+  'stale-session' | 'no-active-session';
 
 /** A native session ownership failure that cannot succeed through retry. */
 export class ProfileRecordingTerminalError extends Error {

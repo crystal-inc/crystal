@@ -6,11 +6,7 @@ export type WorkspaceActionSurface =
   | { kind: 'project' };
 
 export type OpenWorkspaceDialog =
-  | 'rename'
-  | 'move'
-  | 'share'
-  | 'duplicate'
-  | null;
+  'rename' | 'move' | 'share' | 'duplicate' | null;
 
 export interface WorkspaceActionItemsModel {
   canShowProject: boolean;

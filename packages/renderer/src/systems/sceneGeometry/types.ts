@@ -248,8 +248,7 @@ export interface GeometryStageContext {
   /** Canonical sizing authority resolved once by the projection coordinator. */
   readonly textLayoutMetrics: TextLayoutMetricsProvider | null;
   readonly activeTextCreationProperties:
-    | GeometryProjectionOptions['activeTextCreationProperties']
-    | undefined;
+    GeometryProjectionOptions['activeTextCreationProperties'] | undefined;
   /** One ledger shared by every stage in this fixpoint pass. */
   readonly textMeasurementAdmission: TextMeasurementAdmission;
   /** Publish a typed diagnostic without making the stage itself stateful. */

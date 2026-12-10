@@ -64,8 +64,7 @@ export function useInstanceCollections<K extends CollectionKey>(
           : target.node;
       const items = (
         source?.components[key] as
-          | Record<K, readonly CollectionItem<K>[]>
-          | undefined
+          Record<K, readonly CollectionItem<K>[]> | undefined
       )?.[key];
       if (items !== undefined && source !== undefined) {
         const targetKey = sceneTargetKey(target.target);

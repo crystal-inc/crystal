@@ -1254,13 +1254,11 @@ export function planEditIntents(
       pending.splice(
         index,
         1,
-        ...cleanup.map(
-          (binding): BindingEditIntent => ({
-            kind: 'clear-binding',
-            target: intent.target,
-            binding,
-          }),
-        ),
+        ...cleanup.map((binding): BindingEditIntent => ({
+          kind: 'clear-binding',
+          target: intent.target,
+          binding,
+        })),
         intent,
       );
       index--;

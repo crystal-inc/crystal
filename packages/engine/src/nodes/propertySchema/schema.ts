@@ -394,8 +394,7 @@ type CurrentFlexItemLeafTarget = Extract<
   {
     readonly component: 'layoutChild';
     readonly path:
-      | readonly ['sizing', ...unknown[]]
-      | readonly ['bounds', ...unknown[]];
+      readonly ['sizing', ...unknown[]] | readonly ['bounds', ...unknown[]];
   }
 >;
 
@@ -432,7 +431,9 @@ type SettableCollectionFields<
 }[keyof Fields];
 
 type SettableCollectionTargets = {
-  [Component in CollectionItemFieldTarget['component']]-?: SettableCollectionFields<
+  [
+    Component in CollectionItemFieldTarget['component']
+  ]-?: SettableCollectionFields<
     Component,
     StableCollectionItemFieldsFor<Component>
   >;
@@ -482,7 +483,9 @@ type BindableCollectionFields<
 }[keyof Fields];
 
 type BindableCollectionTargets = {
-  [Component in CollectionItemFieldTarget['component']]-?: BindableCollectionFields<
+  [
+    Component in CollectionItemFieldTarget['component']
+  ]-?: BindableCollectionFields<
     Component,
     StableCollectionItemFieldsFor<Component>
   >;

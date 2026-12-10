@@ -42,8 +42,7 @@ export type ProgramKnobValue =
 
 /** One edit of a knob: a whole value, or one axis of a point. */
 export type ProgramKnobEdit =
-  | ProgramInputValue
-  | { readonly axis: 0 | 1; readonly value: number };
+  ProgramInputValue | { readonly axis: 0 | 1; readonly value: number };
 
 export function isAxisEdit(
   edit: ProgramKnobEdit,

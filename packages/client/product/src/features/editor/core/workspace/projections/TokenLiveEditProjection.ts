@@ -94,8 +94,7 @@ interface TokenDependentDocumentProjectionOptions {
 class TokenDependentDocumentProjection implements TokenDependentProjection {
   private readonly ownedScene: OwnedLocalScene | undefined;
   private readonly publisher:
-    | ReturnType<typeof createAuthoredDocumentPublisher>
-    | undefined;
+    ReturnType<typeof createAuthoredDocumentPublisher> | undefined;
   private projectedNodeIds = new Set<string>();
 
   private readonly options: TokenDependentDocumentProjectionOptions;

@@ -65,11 +65,7 @@ export const NATIVE_SCENE_SERIALIZED_DOCUMENT_MAX_LENGTH =
 
 /** Recursive readonly projection used by the public wire DTOs. */
 export type NativeSceneReadonly<T> = T extends
-  | string
-  | number
-  | boolean
-  | null
-  | undefined
+  string | number | boolean | null | undefined
   ? T
   : T extends (...args: never[]) => unknown
     ? never

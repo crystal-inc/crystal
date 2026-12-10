@@ -53,7 +53,9 @@ export type NodeCreationPropertySnapshot = {
 }[NodeType];
 
 export type CreationPropertyMemoryByNodeType = {
-  readonly [Type in keyof CreationPropertiesByNodeType]: CreationPropertiesByNodeType[Type] extends object
+  readonly [
+    Type in keyof CreationPropertiesByNodeType
+  ]: CreationPropertiesByNodeType[Type] extends object
     ? SessionStickyPropertyMemory<CreationPropertiesByNodeType[Type]>
     : null;
 };

@@ -32,10 +32,7 @@ export function computeListInfo(ancestors: Block[]): ListInfo | null {
   const prefix = listPrefixFor({
     listType: parentList.type === 'bullet_list' ? 'bullet' : 'ordered',
     bulletStyle: parentList.attrs?.bulletStyle as
-      | 'dot'
-      | 'dash'
-      | 'circle'
-      | undefined,
+      'dot' | 'dash' | 'circle' | undefined,
     itemIndex,
     orderedStart: parentList.attrs?.order as number | undefined,
     level,

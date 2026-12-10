@@ -80,8 +80,7 @@ export function useWorkspaceActions(
     copying.current = true;
     setCopyPending(true);
     let completed:
-      | Awaited<ReturnType<typeof createWorkspaceFromCrystalFile>>
-      | undefined;
+      Awaited<ReturnType<typeof createWorkspaceFromCrystalFile>> | undefined;
     try {
       const { bytes, name } = await readHostedWorkspace(hosted, source);
       hosted.scope.assertActive();

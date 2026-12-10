@@ -490,8 +490,7 @@ describe('WebWorkspacePreviewRenderer', () => {
     });
     const cloud = vi.fn(async () => new Uint8Array([99]));
     let imported:
-      | Awaited<ReturnType<typeof registerImportedWorkspace>>
-      | undefined;
+      Awaited<ReturnType<typeof registerImportedWorkspace>> | undefined;
     try {
       imported = await registerImportedWorkspace({
         catalog,

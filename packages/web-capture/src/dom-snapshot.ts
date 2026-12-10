@@ -1329,7 +1329,7 @@ export function captureDomSnapshot(options: DomSnapshotOptions): DomSnapshot {
         // text and no ancestor effect can extend its paint into this viewport.
         // Keep every ancestor and still visit overflowing/fixed descendants.
         let safe = true;
-        for (let ancestor: Element | null = el; ancestor && safe; ) {
+        for (let ancestor: Element | null = el; ancestor && safe;) {
           const matrix = transforms.get(ancestor)?.matrix;
           const style = ancestor === el ? cs : getComputedStyle(ancestor);
           safe =

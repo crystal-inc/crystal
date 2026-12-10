@@ -15,11 +15,7 @@ export interface CodePreviewSnapshot {
   readonly runtime: CodeProjectPreviewState;
   readonly recoverySessionId: string | null;
   readonly recovery:
-    | 'pending'
-    | 'running'
-    | 'unavailable'
-    | 'failed'
-    | undefined;
+    'pending' | 'running' | 'unavailable' | 'failed' | undefined;
 }
 export type PreviewRecoveryStart = (
   project: CodeProjectReference,

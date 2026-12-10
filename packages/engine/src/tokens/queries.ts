@@ -160,8 +160,7 @@ export function getTokenRecord(
     return { record: flat, layout: 'flat', container: internals.yTokens };
   }
   const nested = internals.ySets.get(setId)?.get(SET_TOKENS) as
-    | Y.Map<Y.Map<unknown>>
-    | undefined;
+    Y.Map<Y.Map<unknown>> | undefined;
   const record = nested?.get(tokenId);
   return record && nested
     ? { record, layout: 'nested', container: nested }

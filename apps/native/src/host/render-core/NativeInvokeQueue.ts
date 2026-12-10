@@ -211,8 +211,7 @@ export class NativeInvokeQueue {
   private readonly groupFor: ((key: string) => string | null) | undefined;
 
   private readonly mergeAdjacentKeys:
-    | ((queued: string, incoming: string) => string | null)
-    | undefined;
+    ((queued: string, incoming: string) => string | null) | undefined;
 
   declare private readonly diagnostics: NativeInvokeDiagnostics | undefined;
   declare private timingSequence: number;

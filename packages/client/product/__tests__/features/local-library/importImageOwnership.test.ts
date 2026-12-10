@@ -127,8 +127,7 @@ it('keeps one native image owner through import handoff and catalog closure, the
     second = new Uint8Array([21, 22, 23]);
   let populated: WorkspaceDoc | undefined;
   let imported:
-    | Awaited<ReturnType<typeof registerImportedWorkspace>>
-    | undefined;
+    Awaited<ReturnType<typeof registerImportedWorkspace>> | undefined;
   let opened:
     | Awaited<ReturnType<NonNullable<typeof services.documents>['open']>>
     | undefined;
@@ -218,8 +217,7 @@ it('audits resources again before publishing a resumed import and preserves its 
     populate,
   };
   let imported:
-    | Awaited<ReturnType<typeof registerImportedWorkspace>>
-    | undefined;
+    Awaited<ReturnType<typeof registerImportedWorkspace>> | undefined;
   try {
     const refused = vi
       .spyOn(catalog, 'createWorkspace')

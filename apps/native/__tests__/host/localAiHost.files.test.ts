@@ -38,15 +38,14 @@ it('returns an opaque revocable preview URL, never a global asset path', async (
 it('hides missing originals and rejects results from a retired principal', async () => {
   let complete!: (value: typeof preview) => void;
   let pending = false;
-  const invoke = vi.fn(
-    async (command: string): Promise<unknown> =>
-      command !== 'local_ai_file'
-        ? null
-        : pending
-          ? new Promise((resolve) => {
-              complete = resolve;
-            })
-          : null,
+  const invoke = vi.fn(async (command: string): Promise<unknown> =>
+    command !== 'local_ai_file'
+      ? null
+      : pending
+        ? new Promise((resolve) => {
+            complete = resolve;
+          })
+        : null,
   );
   const host = createNativeLocalAiHost(invoke, (onmessage) => ({ onmessage }));
   await host.bindPrincipal('alice');

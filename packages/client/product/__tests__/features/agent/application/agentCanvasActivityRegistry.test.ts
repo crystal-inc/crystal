@@ -145,8 +145,7 @@ describe('canvas document activity ownership', () => {
       workspaceId: 'activity-registry',
     });
     let resolve:
-      | ((sessions: readonly AgentSessionSummary[]) => void)
-      | undefined;
+      ((sessions: readonly AgentSessionSummary[]) => void) | undefined;
     const open = vi.fn(() => async () => {
       throw new Error('must not open');
     });

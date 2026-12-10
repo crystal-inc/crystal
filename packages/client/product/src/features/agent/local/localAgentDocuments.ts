@@ -35,10 +35,7 @@ import { untilAborted } from './untilAborted';
  * - then the bridge's own `in-sync` / `recovering` / `too-large`.
  */
 export type LocalAgentDocumentStatus =
-  | 'unavailable'
-  | 'detached'
-  | 'opening'
-  | LocalAgentSyncStatus;
+  'unavailable' | 'detached' | 'opening' | LocalAgentSyncStatus;
 
 type Registered = {
   readonly doc: WorkspaceDoc;

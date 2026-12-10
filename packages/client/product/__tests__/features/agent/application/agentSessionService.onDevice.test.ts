@@ -83,13 +83,11 @@ function setup(
   const hosted = agentApi([crystalModel]);
   const owner = new AbortController();
   let lifetime = new AbortController();
-  const connectDevice = vi.fn(
-    async (): Promise<AiDeviceConnection> => ({
-      kind: 'connected',
-      deviceId: 'mac',
-      connectionId: 'c1',
-    }),
-  );
+  const connectDevice = vi.fn(async (): Promise<AiDeviceConnection> => ({
+    kind: 'connected',
+    deviceId: 'mac',
+    connectionId: 'c1',
+  }));
   let deviceListener:
     | ((device: Extract<AiDeviceConnection, { kind: 'connected' }>) => void)
     | undefined;

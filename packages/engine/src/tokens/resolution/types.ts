@@ -49,8 +49,7 @@ export interface TokenResolutionContext {
 }
 
 export type TokenResolutionContextInput =
-  | ReadonlyMap<string, Token>
-  | TokenResolutionContext;
+  ReadonlyMap<string, Token> | TokenResolutionContext;
 
 export function isResolved<T>(
   result: ResolutionResult<T>,

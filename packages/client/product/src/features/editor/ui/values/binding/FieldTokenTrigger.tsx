@@ -35,10 +35,7 @@ const SURFACE_BACKGROUND: Record<FieldTokenTriggerSurface, string> = {
  * - `inline`: an ordinary flex item, for a slot the layout already reserves.
  */
 export type FieldTokenTriggerPlacement =
-  | 'value-start'
-  | 'after'
-  | 'end'
-  | 'inline';
+  'value-start' | 'after' | 'end' | 'inline';
 
 const PLACEMENT_CLASS: Record<FieldTokenTriggerPlacement, string> = {
   'value-start': 'absolute left-0 top-1/2 z-10 -translate-y-1/2',

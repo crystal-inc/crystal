@@ -228,7 +228,7 @@ function hasAncestor(
   id: string,
   ancestor: string,
 ): boolean {
-  for (let current: string | null | undefined = id; current; ) {
+  for (let current: string | null | undefined = id; current;) {
     if (current === ancestor) return true;
     current = parentOf(current);
   }

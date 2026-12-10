@@ -317,18 +317,16 @@ export function createEditorTabs(
           ...snapshot,
           tabs: [
             ...snapshot.tabs,
-            ...missing.map(
-              (page): EditorTab => ({
-                id: crypto.randomUUID(),
-                resource: {
-                  kind: 'canvas',
-                  workspaceId,
-                  pageId: page.id,
-                  reference,
-                },
-                title: page.name,
-              }),
-            ),
+            ...missing.map((page): EditorTab => ({
+              id: crypto.randomUUID(),
+              resource: {
+                kind: 'canvas',
+                workspaceId,
+                pageId: page.id,
+                reference,
+              },
+              title: page.name,
+            })),
           ],
           activeTabId: snapshot.activeTabId ?? null,
         },

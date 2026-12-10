@@ -7,17 +7,12 @@ import type {
 import { narrowNumber } from './narrowing';
 
 export type MaterializedNumericPropertyValue =
-  | number
-  | LineHeightValue
-  | LetterSpacingValue;
+  number | LineHeightValue | LetterSpacingValue;
 export type NumericPropertyValueIssue =
   | { readonly code: 'unsupported-unit'; readonly unit: NumericPropertyUnit }
   | {
       readonly code:
-        | 'invalid-source'
-        | 'missing-basis'
-        | 'non-finite'
-        | 'out-of-range';
+        'invalid-source' | 'missing-basis' | 'non-finite' | 'out-of-range';
     };
 
 /** Validate the preserved unit before numeric conversion erases its meaning. */

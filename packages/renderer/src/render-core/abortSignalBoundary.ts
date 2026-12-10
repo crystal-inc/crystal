@@ -35,8 +35,7 @@ const nodeProxyDetector: ProxyDetector | undefined = (() => {
       }
     ).process;
     const builtinUtil = runtimeProcess?.getBuiltinModule?.('node:util') as
-      | { types?: { isProxy?: ProxyDetector } }
-      | undefined;
+      { types?: { isProxy?: ProxyDetector } } | undefined;
     return builtinUtil?.types?.isProxy;
   } catch {
     return undefined;

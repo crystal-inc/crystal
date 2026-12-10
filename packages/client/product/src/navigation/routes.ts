@@ -255,10 +255,7 @@ export function parseRoute(
             collection[2] === 'trash'
               ? 'resource-trash'
               : (collection[2] as
-                  | 'drafts'
-                  | 'recents'
-                  | 'favorites'
-                  | 'shared-with-me'),
+                  'drafts' | 'recents' | 'favorites' | 'shared-with-me'),
           libraryId: collection[1],
         };
       const team =
