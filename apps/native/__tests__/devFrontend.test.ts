@@ -14,7 +14,7 @@ describe('signed native development frontend', () => {
       'utf8',
     );
     const html = createNativeDevHtml(source, nativeOrigin);
-    expect(html).toContain('href="https://fonts.googleapis.com"');
+    expect(html).toContain('<title>Crystal</title>');
     expect(html).toContain('<div id="root"></div>');
     expect(html).not.toContain('<base');
     expect(html).not.toContain('src="/src/main.tsx"');
