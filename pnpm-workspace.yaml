@@ -98,12 +98,12 @@ catalogs:
   # oRPC — server contract/runtime + (Plan 2) the web's typed client. Version island:
   # all @orpc/* bump together so contract, server, openapi, zod-converter, and client stay in sync.
   orpc:
-    "@orpc/contract": ^1.14.4
-    "@orpc/server": ^1.14.4
-    "@orpc/openapi": ^1.14.4
-    "@orpc/zod": ^1.14.4
-    "@orpc/client": ^1.14.4
-    "@orpc/tanstack-query": ^1.14.4
+    "@orpc/contract": ^1.17.3
+    "@orpc/server": ^1.17.3
+    "@orpc/openapi": ^1.17.3
+    "@orpc/zod": ^1.17.3
+    "@orpc/client": ^1.17.3
+    "@orpc/tanstack-query": ^1.17.3
 
 # Install settings. pnpm reads them only from this file (not package.json or .npmrc).
 
