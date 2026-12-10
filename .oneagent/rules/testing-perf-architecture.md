@@ -588,11 +588,7 @@ above), so the ratio between two runs is exact, not a regression estimate.
 
 ```ts
 export type ComplexityClass =
-  | 'O(1)'
-  | 'O(log n)'
-  | 'O(n)'
-  | 'O(n log n)'
-  | 'O(n^2)';
+  'O(1)' | 'O(log n)' | 'O(n)' | 'O(n log n)' | 'O(n^2)';
 
 export interface ScalingGate {
   metric: string; // a PerfMetric id, never one of the four UNAVAILABLE_METRICS
