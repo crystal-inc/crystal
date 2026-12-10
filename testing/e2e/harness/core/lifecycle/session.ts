@@ -375,6 +375,24 @@ export async function recoverApplicationSurface(
   return waitForApplicationSurface(target, automationProfile);
 }
 
+/**
+ * Open `url` in a new window and make it the session's current context.
+ * WebdriverIO 10 over BiDi opens the window without switching to it, so the
+ * new handle is found by comparing the handles before and after.
+ */
+async function openWindowAndSwitch(url: string): Promise<string> {
+  const before = new Set(await browser.getWindowHandles());
+  await browser.newWindow(url);
+  const opened = (await browser.getWindowHandles()).find(
+    (handle) => !before.has(handle),
+  );
+  if (opened === undefined) {
+    throw new Error(`No new window context appeared for ${url}`);
+  }
+  await browser.switchToWindow(opened);
+  return opened;
+}
+
 export function createSession(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
@@ -387,8 +405,7 @@ export function createSession(
     if (target.host === 'web') {
       const previousContext = await browser.getWindowHandle();
       const origin = new URL(await browser.getUrl()).origin;
-      await browser.newWindow(`${origin}/`);
-      const freshContext = await browser.getWindowHandle();
+      const freshContext = await openWindowAndSwitch(`${origin}/`);
       await browser.switchToWindow(previousContext);
       await browser.closeWindow();
       await browser.switchToWindow(freshContext);
@@ -411,8 +428,7 @@ export function createSession(
           throw new Error('Independent window contexts are web-only');
         }
         const origin = new URL(await browser.getUrl()).origin;
-        await browser.newWindow(`${origin}/`);
-        return browser.getWindowHandle();
+        return openWindowAndSwitch(`${origin}/`);
       },
       async switchTo(id: string): Promise<void> {
         if (target.host !== 'web') {

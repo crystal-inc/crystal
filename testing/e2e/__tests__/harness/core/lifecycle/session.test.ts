@@ -117,6 +117,7 @@ function installSessionBrowser(
   let navigatingReload = false;
   let currentWindow = 'window-1';
   let nextWindow = 2;
+  const windows = ['window-1'];
   _setGlobal(
     'browser',
     {
@@ -135,11 +136,17 @@ function installSessionBrowser(
         log.push('getWindowHandle');
         return currentWindow;
       },
+      async getWindowHandles() {
+        log.push('getWindowHandles');
+        return [...windows];
+      },
+      // WebdriverIO 10 over BiDi opens the context without switching to it.
       async newWindow(url: string) {
-        currentWindow = `window-${nextWindow}`;
+        const opened = `window-${nextWindow}`;
         nextWindow += 1;
+        windows.push(opened);
         log.push(`newWindow:${url}`);
-        return { handle: currentWindow, type: 'tab' };
+        return { contextId: opened };
       },
       async switchToWindow(id: string) {
         currentWindow = id;
@@ -147,6 +154,7 @@ function installSessionBrowser(
       },
       async closeWindow() {
         log.push(`closeWindow:${currentWindow}`);
+        windows.splice(windows.indexOf(currentWindow), 1);
       },
       async refresh() {
         log.push('refresh');
@@ -463,8 +471,10 @@ test('web fresh session replaces the old tab with a new sessionStorage context',
   assert.deepEqual(log, [
     'getWindowHandle',
     'getUrl',
+    'getWindowHandles',
     'newWindow:http://localhost:5173/',
-    'getWindowHandle',
+    'getWindowHandles',
+    'switchToWindow:window-2',
     'switchToWindow:window-1',
     'closeWindow:window-1',
     'switchToWindow:window-2',
@@ -489,8 +499,10 @@ test('web session contexts can open, select, and close an independent tab', asyn
   assert.deepEqual(log, [
     'getWindowHandle',
     'getUrl',
+    'getWindowHandles',
     'newWindow:http://localhost:5173/',
-    'getWindowHandle',
+    'getWindowHandles',
+    'switchToWindow:window-2',
     'switchToWindow:window-1',
     'closeWindow:window-1',
   ]);
@@ -535,8 +547,10 @@ test('web reset restarts to the picker then rebuilds the workspace through its v
     `$$:${webNameSelector('E2E application storage reset status')}`,
     'getWindowHandle',
     'getUrl',
+    'getWindowHandles',
     'newWindow:http://localhost:5173/',
-    'getWindowHandle',
+    'getWindowHandles',
+    'switchToWindow:window-2',
     'switchToWindow:window-1',
     'closeWindow:window-1',
     'switchToWindow:window-2',
