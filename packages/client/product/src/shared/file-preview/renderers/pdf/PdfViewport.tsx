@@ -1,30 +1,17 @@
-import {
-  useRef,
-  useState,
-  type ReactNode,
-  type ComponentProps,
-  type RefObject,
-} from 'react';
-import { useDocumentState } from '@embedpdf/core/react';
-import {
-  restorePosition,
-  transformSize,
-  type Rotation,
-} from '@embedpdf/models';
+import { useRef, useState, type ReactNode } from 'react';
 import { useMountEffect } from '@repo/shared/react';
+import { RenderLayer, usePictureState } from '@embedpdf/react/render';
 import {
-  GlobalPointerProvider,
-  PagePointerProvider,
-} from '@embedpdf/plugin-interaction-manager/react';
-import { Scroller, useScroll } from '@embedpdf/plugin-scroll/react';
+  SelectionLayer,
+  useSelection,
+  useSelectionEvent,
+} from '@embedpdf/react/selection';
 import {
-  TextSelection,
-  useSelectionCapability,
-  type SelectionScope,
-} from '@embedpdf/plugin-selection/react';
-import { TilingLayer } from '@embedpdf/plugin-tiling/react';
-import { Viewport, useViewportElement } from '@embedpdf/plugin-viewport/react';
-import { useZoom } from '@embedpdf/plugin-zoom/react';
+  Scrollbar,
+  Stage,
+  useStage,
+  useStageState,
+} from '@embedpdf/react/stage';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { ChevronLeft, ChevronRight } from '@repo/ui-kit/icons';
 import {
@@ -32,80 +19,64 @@ import {
   FailedPreview,
   type DocumentRendererProps,
 } from '../../DocumentSurface';
-import { PdfPageImage } from './PdfPageImage';
+import { PdfFallbackFontLoader } from './PdfFallbackFontLoader';
+import { usePdfZoom } from './usePdfZoom';
 
-/** Pointer coordinates must include the preview stage's outer geometric scale. */
-function PreviewPage(props: ComponentProps<typeof PagePointerProvider>) {
-  const state = useDocumentState(props.documentId);
-  const page = state?.document?.pages[props.pageIndex];
-  const rotation = (((page?.rotation ?? 0) + (state?.rotation ?? 0)) %
-    4) as Rotation;
-  const scale = state?.scale ?? 1;
-  return (
-    <PagePointerProvider
-      {...props}
-      convertEventToPoint={(event, element) => {
-        const rect = element.getBoundingClientRect();
-        const position = {
-          x: ((event.clientX - rect.left) * element.offsetWidth) / rect.width,
-          y: ((event.clientY - rect.top) * element.offsetHeight) / rect.height,
-        };
-        return restorePosition(
-          transformSize(page?.size ?? { width: 0, height: 0 }, rotation, scale),
-          position,
-          rotation,
-          scale,
-        );
-      }}
-    />
-  );
-}
-
-/** Share the renderer-owned scrollport with the geometric preview stage. */
-function PdfScrollportBinding({
-  scrollportRef,
-}: {
-  scrollportRef: RefObject<HTMLDivElement | null>;
-}) {
-  const viewport = useViewportElement();
-  useMountEffect(() => {
-    scrollportRef.current = viewport?.current ?? null;
-    return () => {
-      scrollportRef.current = null;
-    };
-  });
+/** Report a page the engine couldn't draw once, so the whole preview fails as one. */
+function PictureFailure({ onError }: { onError(error: unknown): void }) {
+  useMountEffect(() => onError(new Error('The PDF page could not be drawn')));
   return null;
 }
 
-/** Native copy events keep clipboard access synchronous, including WebKit/local files. */
-function PdfTextCopy({
-  selection,
-  children,
+function PdfPage({
+  pageIndex,
+  onError,
 }: {
-  selection: SelectionScope;
-  children: ReactNode;
+  pageIndex: number;
+  onError(error: unknown): void;
 }) {
+  const { status } = usePictureState();
+  return (
+    <div
+      data-preview-content
+      role='region'
+      aria-label={`PDF page ${pageIndex + 1}`}
+      className='absolute inset-0'
+    >
+      <RenderLayer />
+      {/* Opaque highlight multiplied over the page keeps text legible under it. */}
+      <div className='pointer-events-none absolute inset-0 mix-blend-multiply'>
+        <SelectionLayer />
+      </div>
+      {status === 'error' && <PictureFailure onError={onError} />}
+    </div>
+  );
+}
+
+/**
+ * The viewer's own clipboard answers copies on `document` and leaves them to propagate, so the
+ * editor's window-level copy would then overwrite them. Answer copies made inside the preview
+ * here, synchronously from text read when the selection changed (WebKit, local files).
+ */
+function PdfTextCopy({ children }: { children: ReactNode }) {
+  const selection = useSelection();
   const root = useRef<HTMLDivElement>(null);
   const text = useRef('');
-  useMountEffect(() => {
-    let generation = 0;
-    const unsubscribe = selection.onSelectionChange(() => {
-      const current = ++generation;
+  const generation = useRef(0);
+  useSelectionEvent(
+    (capability) => capability.onChanged,
+    () => {
+      const current = ++generation.current;
       text.current = '';
-      selection.getSelectedText().wait(
-        (lines) => {
-          if (current === generation) {
-            text.current = lines.join('\n');
-          }
+      if (!selection.hasSelection() || !selection.canCopy()) return;
+      selection.readText().then(
+        (selected) => {
+          if (current === generation.current) text.current = selected;
         },
         () => {},
       );
-    });
-    return () => {
-      generation++;
-      unsubscribe();
-    };
-  });
+    },
+  );
   return (
     <div
       ref={root}
@@ -131,86 +102,56 @@ function PdfTextCopy({
   );
 }
 
-export function PdfViewport(
-  props: DocumentRendererProps & { documentId: string },
-) {
-  const { documentId, onClose } = props;
-  const { state: scrollState, provides: scroll } = useScroll(documentId);
-  const scrollportRef = useRef<HTMLDivElement | null>(null);
-  const { state: zoomState } = useZoom(documentId);
-  const { provides: selections } = useSelectionCapability();
+export function PdfViewport(props: DocumentRendererProps) {
+  const { onClose } = props;
+  const stage = useStage();
+  const pageIndex = useStageState((state) => state.currentPageIndex);
+  const pageCount = useStageState((state) => state.pageCount);
+  const zoom = usePdfZoom();
   const [error, setError] = useState<unknown>(null);
   if (error) return <FailedPreview {...props} error={error} />;
-  const preview = (
-    <DocumentSurface
-      flow='scroll-viewport'
-      scrollport={scrollportRef}
-      onClose={onClose}
-      navigation={
-        <>
-          <IconButton
-            icon={ChevronLeft}
-            ariaLabel='Previous page'
-            disabled={scrollState.currentPage <= 1}
-            onClick={() => scroll?.scrollToPreviousPage('instant')}
-          />
-          <span className='text-label text-foreground-secondary'>
-            {scrollState.currentPage} / {scrollState.totalPages || '…'}
-          </span>
-          <IconButton
-            icon={ChevronRight}
-            ariaLabel='Next page'
-            disabled={scrollState.currentPage >= scrollState.totalPages}
-            onClick={() => scroll?.scrollToNextPage('instant')}
-          />
-        </>
-      }
-    >
-      <Viewport
-        data-preview-background
-        documentId={documentId}
-        className='select-none overscroll-contain'
+  return (
+    <PdfTextCopy>
+      <DocumentSurface
+        zoom={zoom}
+        onClose={onClose}
+        navigation={
+          <>
+            <IconButton
+              icon={ChevronLeft}
+              ariaLabel='Previous page'
+              disabled={pageIndex <= 0}
+              onClick={() => stage.previousPage()}
+            />
+            <span className='text-label text-foreground-secondary'>
+              {pageIndex + 1} / {pageCount || '…'}
+            </span>
+            <IconButton
+              icon={ChevronRight}
+              ariaLabel='Next page'
+              disabled={pageIndex >= pageCount - 1}
+              onClick={() => stage.nextPage()}
+            />
+          </>
+        }
       >
-        <PdfScrollportBinding scrollportRef={scrollportRef} />
-        <GlobalPointerProvider documentId={documentId}>
-          <Scroller
-            data-preview-background
-            documentId={documentId}
-            renderPage={({ pageIndex, width, height }) => (
-              <PreviewPage
-                key={pageIndex}
-                documentId={documentId}
-                pageIndex={pageIndex}
-                data-preview-content
-                role='region'
-                aria-label={`PDF page ${pageIndex + 1}`}
-                style={{
-                  position: 'relative',
-                  width,
-                  height,
-                  background: '#fff',
-                }}
-              >
-                <PdfPageImage
-                  documentId={documentId}
-                  pageIndex={pageIndex}
-                  scale={Math.min(zoomState.currentZoomLevel, 1)}
-                  onError={setError}
-                />
-                <TilingLayer documentId={documentId} pageIndex={pageIndex} />
-                <TextSelection documentId={documentId} pageIndex={pageIndex} />
-              </PreviewPage>
+        <div data-preview-background className='size-full select-none'>
+          <Stage
+            className='size-full'
+            overlay={
+              <>
+                <Scrollbar axis='y' />
+                <Scrollbar axis='x' />
+              </>
+            }
+          >
+            {(page) => (
+              <PdfPage pageIndex={page.pageIndex} onError={setError} />
             )}
-          />
-        </GlobalPointerProvider>
-      </Viewport>
-    </DocumentSurface>
-  );
-  return selections ? (
-    <PdfTextCopy selection={selections.forDocument(documentId)}>
-      {preview}
+          </Stage>
+        </div>
+        <PdfFallbackFontLoader />
+      </DocumentSurface>
     </PdfTextCopy>
-  ) : (
-    preview
   );
 }

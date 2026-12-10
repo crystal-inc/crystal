@@ -350,39 +350,6 @@ overrides:
   esbuild: 0.27.4
   streamdown@2.7.1>clsx: npm:cn@0.5.0
   streamdown@2.7.1>tailwind-merge: npm:cn@0.5.0
-  '@embedpdf/core@2.15.0>preact': '-'
-  '@embedpdf/core@2.15.0>svelte': '-'
-  '@embedpdf/core@2.15.0>vue': '-'
-  '@embedpdf/engines@2.15.0>preact': '-'
-  '@embedpdf/engines@2.15.0>svelte': '-'
-  '@embedpdf/engines@2.15.0>vue': '-'
-  '@embedpdf/plugin-document-manager@2.15.0>preact': '-'
-  '@embedpdf/plugin-document-manager@2.15.0>svelte': '-'
-  '@embedpdf/plugin-document-manager@2.15.0>vue': '-'
-  '@embedpdf/plugin-interaction-manager@2.15.0>preact': '-'
-  '@embedpdf/plugin-interaction-manager@2.15.0>svelte': '-'
-  '@embedpdf/plugin-interaction-manager@2.15.0>vue': '-'
-  '@embedpdf/plugin-render@2.15.0>preact': '-'
-  '@embedpdf/plugin-render@2.15.0>svelte': '-'
-  '@embedpdf/plugin-render@2.15.0>vue': '-'
-  '@embedpdf/plugin-scroll@2.15.0>preact': '-'
-  '@embedpdf/plugin-scroll@2.15.0>svelte': '-'
-  '@embedpdf/plugin-scroll@2.15.0>vue': '-'
-  '@embedpdf/plugin-selection@2.15.0>preact': '-'
-  '@embedpdf/plugin-selection@2.15.0>svelte': '-'
-  '@embedpdf/plugin-selection@2.15.0>vue': '-'
-  '@embedpdf/plugin-tiling@2.15.0>preact': '-'
-  '@embedpdf/plugin-tiling@2.15.0>svelte': '-'
-  '@embedpdf/plugin-tiling@2.15.0>vue': '-'
-  '@embedpdf/plugin-viewport@2.15.0>preact': '-'
-  '@embedpdf/plugin-viewport@2.15.0>svelte': '-'
-  '@embedpdf/plugin-viewport@2.15.0>vue': '-'
-  '@embedpdf/plugin-zoom@2.15.0>preact': '-'
-  '@embedpdf/plugin-zoom@2.15.0>svelte': '-'
-  '@embedpdf/plugin-zoom@2.15.0>vue': '-'
-  '@embedpdf/utils@2.15.0>preact': '-'
-  '@embedpdf/utils@2.15.0>svelte': '-'
-  '@embedpdf/utils@2.15.0>vue': '-'
 
 pnpmfileChecksum: sha256-vurshS0lv/GUQkwYUcB6AFOmGvfv27zSCqXuKNl4nYY=
 
@@ -516,7 +483,7 @@ importers:
         version: 16.3.3(@typescript-eslint/parser@8.57.1(eslint@9.39.4(jiti@2.7.0)(supports-color@10.2.2))(supports-color@10.2.2)(typescript@5.9.3))(eslint@9.39.4(jiti@2.7.0)(supports-color@10.2.2))(supports-color@10.2.2)(typescript@5.9.3)
       jsdom:
         specifier: catalog:testing
-        version: 29.0.1
+        version: 29.0.1(@noble/hashes@2.5.0)
       typescript:
         specifier: catalog:typescript-5
         version: 5.9.3
@@ -525,7 +492,7 @@ importers:
         version: 8.0.0(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.3)(@types/node@24.12.4)(esbuild@0.27.4)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1)
       vitest:
         specifier: catalog:testing
-        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@8.0.0(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.3)(@types/node@24.12.4)(esbuild@0.27.4)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(webdriverio@10.2.0(supports-color@10.2.2))(yaml@2.9.1)
+        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1(@noble/hashes@2.5.0))(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@8.0.0(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.3)(@types/node@24.12.4)(esbuild@0.27.4)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(webdriverio@10.2.0(supports-color@10.2.2))(yaml@2.9.1)
       wrangler:
         specifier: 4.128.0
         version: 4.128.0
@@ -577,7 +544,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: catalog:testing
-        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
+        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1(@noble/hashes@2.5.0))(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
 
   apps/native:
     dependencies:
@@ -698,7 +665,7 @@ importers:
         version: 4.7.0
       jsdom:
         specifier: catalog:testing
-        version: 29.0.1
+        version: 29.0.1(@noble/hashes@2.5.0)
       playwright:
         specifier: 1.60.0
         version: 1.60.0
@@ -716,7 +683,7 @@ importers:
         version: 8.0.0(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.3)(@types/node@24.12.4)(esbuild@0.27.4)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1)
       vitest:
         specifier: catalog:testing
-        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@8.0.0(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.3)(@types/node@24.12.4)(esbuild@0.27.4)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(webdriverio@10.2.0(supports-color@10.2.2))(yaml@2.9.1)
+        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1(@noble/hashes@2.5.0))(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@8.0.0(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.3)(@types/node@24.12.4)(esbuild@0.27.4)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(webdriverio@10.2.0(supports-color@10.2.2))(yaml@2.9.1)
       yjs:
         specifier: 'catalog:'
         version: 13.6.30(patch_hash=2f0b8e283fc6e4bd87b3fdbb56acd585d506b4a8eb051a49d46c47fab4777f12)
@@ -933,7 +900,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: catalog:testing
-        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.0)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.22.3)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
+        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.0)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1(@noble/hashes@2.5.0))(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.22.3)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
 
   apps/web:
     dependencies:
@@ -1033,7 +1000,7 @@ importers:
         version: 17.4.0
       jsdom:
         specifier: catalog:testing
-        version: 29.0.1
+        version: 29.0.1(@noble/hashes@2.5.0)
       tailwindcss:
         specifier: catalog:tailwind-4
         version: 4.3.3
@@ -1051,7 +1018,7 @@ importers:
         version: 8.0.0(@types/node@24.12.0)(esbuild@0.27.4)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1)
       vitest:
         specifier: catalog:testing
-        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.0)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@8.0.0(@types/node@24.12.0)(esbuild@0.27.4)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
+        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.0)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1(@noble/hashes@2.5.0))(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@8.0.0(@types/node@24.12.0)(esbuild@0.27.4)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
 
   packages/client/product:
     dependencies:
@@ -1061,42 +1028,12 @@ importers:
       '@crystal/universal-plugin':
         specifier: workspace:*
         version: link:../../plugins/universal-plugin
-      '@embedpdf/core':
-        specifier: 2.15.0
-        version: 2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
-      '@embedpdf/engines':
-        specifier: 2.15.0
-        version: 2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
-      '@embedpdf/models':
-        specifier: 2.15.0
-        version: 2.15.0
-      '@embedpdf/pdfium':
-        specifier: 2.15.0
-        version: 2.15.0
-      '@embedpdf/plugin-document-manager':
-        specifier: 2.15.0
-        version: 2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
-      '@embedpdf/plugin-interaction-manager':
-        specifier: 2.15.0
-        version: 2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
-      '@embedpdf/plugin-render':
-        specifier: 2.15.0
-        version: 2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
-      '@embedpdf/plugin-scroll':
-        specifier: 2.15.0
-        version: 2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(@embedpdf/plugin-viewport@2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
-      '@embedpdf/plugin-selection':
-        specifier: 2.15.0
-        version: 2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(@embedpdf/plugin-interaction-manager@2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
-      '@embedpdf/plugin-tiling':
-        specifier: 2.15.0
-        version: 2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(@embedpdf/plugin-render@2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(@embedpdf/plugin-scroll@2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(@embedpdf/plugin-viewport@2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(@embedpdf/plugin-viewport@2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
-      '@embedpdf/plugin-viewport':
-        specifier: 2.15.0
-        version: 2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
-      '@embedpdf/plugin-zoom':
-        specifier: 2.15.0
-        version: 2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(@embedpdf/plugin-scroll@2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(@embedpdf/plugin-viewport@2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(@embedpdf/plugin-viewport@2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
+      '@embedpdf/engine':
+        specifier: 3.6.0
+        version: 3.6.0
+      '@embedpdf/react':
+        specifier: 3.6.0
+        version: 3.6.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       '@extend-ai/react-docx':
         specifier: 0.12.0
         version: 0.12.0(patch_hash=1d310923d2a599ebc8243e60ccbc6cc47b1483f6c6b451cab65a00cdc234c0bd)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
@@ -1316,7 +1253,7 @@ importers:
         version: 4.7.0
       jsdom:
         specifier: catalog:testing
-        version: 29.0.1
+        version: 29.0.1(@noble/hashes@2.5.0)
       playwright:
         specifier: 1.60.0
         version: 1.60.0
@@ -1337,7 +1274,7 @@ importers:
         version: 8.0.0(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.3)(@types/node@24.12.4)(esbuild@0.27.4)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1)
       vitest:
         specifier: catalog:testing
-        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@8.0.0(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.3)(@types/node@24.12.4)(esbuild@0.27.4)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(webdriverio@10.2.0(supports-color@10.2.2))(yaml@2.9.1)
+        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1(@noble/hashes@2.5.0))(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@8.0.0(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.3)(@types/node@24.12.4)(esbuild@0.27.4)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(webdriverio@10.2.0(supports-color@10.2.2))(yaml@2.9.1)
 
   packages/client/ui-kit:
     dependencies:
@@ -1404,13 +1341,13 @@ importers:
         version: 9.39.4(jiti@2.7.0)(supports-color@10.2.2)
       jsdom:
         specifier: catalog:testing
-        version: 29.0.1
+        version: 29.0.1(@noble/hashes@2.5.0)
       typescript:
         specifier: catalog:typescript-5
         version: 5.9.3
       vitest:
         specifier: catalog:testing
-        version: 3.2.4(@types/debug@4.1.12)(@types/node@22.19.15)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
+        version: 3.2.4(@types/debug@4.1.12)(@types/node@22.19.15)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1(@noble/hashes@2.5.0))(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
 
   packages/crystal-format:
     dependencies:
@@ -1459,7 +1396,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: catalog:testing
-        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
+        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1(@noble/hashes@2.5.0))(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
 
   packages/design-render:
     dependencies:
@@ -1499,7 +1436,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: catalog:testing
-        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
+        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1(@noble/hashes@2.5.0))(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
 
   packages/document-ops:
     devDependencies:
@@ -1526,7 +1463,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: catalog:testing
-        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
+        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1(@noble/hashes@2.5.0))(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
 
   packages/engine:
     dependencies:
@@ -1611,13 +1548,13 @@ importers:
         version: 4.7.0
       jsdom:
         specifier: catalog:testing
-        version: 29.0.1
+        version: 29.0.1(@noble/hashes@2.5.0)
       typescript:
         specifier: catalog:typescript-5
         version: 5.9.3
       vitest:
         specifier: catalog:testing
-        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
+        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1(@noble/hashes@2.5.0))(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
 
   packages/paint:
     dependencies:
@@ -1639,7 +1576,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: catalog:testing
-        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
+        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1(@noble/hashes@2.5.0))(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
 
   packages/plugins/plugin-runtime:
     dependencies:
@@ -1670,7 +1607,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: catalog:testing
-        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
+        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1(@noble/hashes@2.5.0))(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
 
   packages/plugins/universal-plugin:
     dependencies:
@@ -1710,7 +1647,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: catalog:testing
-        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
+        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1(@noble/hashes@2.5.0))(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
 
   packages/render-core: {}
 
@@ -1767,13 +1704,13 @@ importers:
         version: 4.7.0
       jsdom:
         specifier: catalog:testing
-        version: 29.0.1
+        version: 29.0.1(@noble/hashes@2.5.0)
       typescript:
         specifier: catalog:typescript-5
         version: 5.9.3
       vitest:
         specifier: catalog:testing
-        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
+        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1(@noble/hashes@2.5.0))(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
 
   packages/server/api-contracts:
     dependencies:
@@ -1813,7 +1750,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: catalog:testing
-        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
+        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1(@noble/hashes@2.5.0))(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
 
   packages/shared:
     devDependencies:
@@ -1852,7 +1789,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: catalog:testing
-        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
+        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1(@noble/hashes@2.5.0))(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
 
   packages/tooling/eslint-config:
     devDependencies:
@@ -1915,7 +1852,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: catalog:testing
-        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
+        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1(@noble/hashes@2.5.0))(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
 
   packages/tooling/third-party-licenses:
     devDependencies:
@@ -1939,7 +1876,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: catalog:testing
-        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
+        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1(@noble/hashes@2.5.0))(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
 
   packages/tooling/typescript-config: {}
 
@@ -1989,7 +1926,7 @@ importers:
         version: 9.39.4(jiti@2.7.0)(supports-color@10.2.2)
       jsdom:
         specifier: catalog:testing
-        version: 29.0.1
+        version: 29.0.1(@noble/hashes@2.5.0)
       playwright:
         specifier: 1.60.0
         version: 1.60.0
@@ -2001,7 +1938,7 @@ importers:
         version: 8.0.0(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.3)(@types/node@24.12.4)(esbuild@0.27.4)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1)
       vitest:
         specifier: catalog:testing
-        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@8.0.0(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.3)(@types/node@24.12.4)(esbuild@0.27.4)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(webdriverio@10.2.0(supports-color@10.2.2))(yaml@2.9.1)
+        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1(@noble/hashes@2.5.0))(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@8.0.0(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.3)(@types/node@24.12.4)(esbuild@0.27.4)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(webdriverio@10.2.0(supports-color@10.2.2))(yaml@2.9.1)
 
   packages/workspace:
     dependencies:
@@ -2059,7 +1996,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: catalog:testing
-        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
+        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1(@noble/hashes@2.5.0))(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
 
   testing/e2e:
     devDependencies:
@@ -2198,7 +2135,7 @@ importers:
         version: 9.39.4(jiti@2.7.0)(supports-color@10.2.2)
       jsdom:
         specifier: catalog:testing
-        version: 29.0.1
+        version: 29.0.1(@noble/hashes@2.5.0)
       tsx:
         specifier: 'catalog:'
         version: 4.23.1
@@ -2210,7 +2147,7 @@ importers:
         version: 8.0.0(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.3)(@types/node@24.12.4)(esbuild@0.27.4)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1)
       vitest:
         specifier: catalog:testing
-        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@8.0.0(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.3)(@types/node@24.12.4)(esbuild@0.27.4)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(webdriverio@10.2.0(supports-color@10.2.2))(yaml@2.9.1)
+        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1(@noble/hashes@2.5.0))(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@8.0.0(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.3)(@types/node@24.12.4)(esbuild@0.27.4)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(webdriverio@10.2.0(supports-color@10.2.2))(yaml@2.9.1)
 
 packages:
 
@@ -2736,113 +2673,178 @@ packages:
   '@electric-sql/pglite@0.5.15':
     resolution: {integrity: sha512-ERZWgaRTxueGV4cvL1tfpAOzFCWTXoUtbCBqnf2FhHDVs/so9eAKaanvrwWF9Dntx7BYsmFQujVQ0/B4S8Mmiw==}
 
-  '@embedpdf/core@2.15.0':
-    resolution: {integrity: sha512-0yaPCgvbE5/cBf+5rHBUsRUm8i6hSl894xjC19HTOmb8DqrhxOxbOQSyjiTbJTQK52zZrNL79SigsPgGHPrYWA==}
+  '@embedpdf/core-acrojs@3.6.0':
+    resolution: {integrity: sha512-hmWuets5mK9dsvUmAHi6qGbH25KOcBxqdPWdr8HIOlbS16sd/uQA/Fro/H0vPmZyzpalxt0yYAQkwwbCvCavlg==}
+
+  '@embedpdf/core-annotation@3.6.0':
+    resolution: {integrity: sha512-W5Abf+Yu3M0tMj6/KxnJio8wVXQGTo2B5fm8BDXFrRf22s/jC3/ZrNlaAj3E7PtOujbEgoATXqMI7gvnNmWk+g==}
+
+  '@embedpdf/core-fonts@3.6.0':
+    resolution: {integrity: sha512-g12n8+wpdaWapI1pIg6H0ljt5t5iqcSZ1PKKNuMD9e/UW2sfaf1rx3XJMMXOKUXrDtXkOpTt/7CCAtZZSOmCMw==}
+
+  '@embedpdf/core-form@3.6.0':
+    resolution: {integrity: sha512-zbEiLWJ3m0o42oBvy5D+17eHvL1dFrrvHVitZV1WXup7yZS+1HFt4GPzs5V9xX8tkV+7Nzzz5f4hX6xwJ2lImA==}
+
+  '@embedpdf/core-geometry@3.6.0':
+    resolution: {integrity: sha512-mNOrhOPuOCsgFEFBZm+USDrTvjVFf0RGFytHspkR4UJjVXZeM2P7CJkR2LAYDP5xzDmuE1HE9BCtkC81ixv/og==}
+
+  '@embedpdf/core-js-sandbox@3.6.0':
+    resolution: {integrity: sha512-VlQg2VGvY9QwwOPzNMV3bz7wSCwq1SN3z0xGrcYa+QPEM5QcZ5iQ19tK9NuxO9gM7fHF9zgOyc6/w7+Zbne6dA==}
+
+  '@embedpdf/core-signature@3.6.0':
+    resolution: {integrity: sha512-wqzwncAA/xbfmRb4R+uQjHYRwwpJ+lEm8x4OPcMBYCFHjxRxuRIEe/DbC0PJLNSAD5ywUrY1JSI30Ny0oqv2DQ==}
+
+  '@embedpdf/core-stage@3.6.0':
+    resolution: {integrity: sha512-/1vFKIUiYpCVB/TpgwPHMzbkgXxfIGHt0K055NBvt+JHwVBds1YDU9tglGCVCzon3KoALrEExAR6LS5daKNL+Q==}
+
+  '@embedpdf/core-text@3.6.0':
+    resolution: {integrity: sha512-qDA4PX0WzkbGobMxVr4KXfZTlGNtzVF2S1F6P+PTsRGwximoRgWv+a8CTlj3hqmTcVpsSzw8QddP6c4+hDrJww==}
+
+  '@embedpdf/core-ui@3.6.0':
+    resolution: {integrity: sha512-3bKbPnLpQrL/8Ul51kc0+2jCqnfKsCim+jKTOQGdbSVwl0AkYa4ygCLOK/qMVpXwwKYR6VDMYG50uOylkuqUSA==}
+
+  '@embedpdf/core@3.6.0':
+    resolution: {integrity: sha512-2LEU4iA/oLotrtSi+XAiJhMyzM7IrEPUDbFgjno/DqC8XUkQPcHBikmoVvlMZp7wzufVvsb/G+CskZlf7tr2Xg==}
+
+  '@embedpdf/default-fallback-fonts@1.0.1':
+    resolution: {integrity: sha512-Z9qeQ2mfjyhjmhLG4+LtTa/78LepJf8uVsE3d2vs741HKOi4/Ki8jyTEcRM/gPdPeCz98d9dXV6428C81A718Q==}
+
+  '@embedpdf/engine-core@3.6.0':
+    resolution: {integrity: sha512-1aG6B7I1i+3kkgn5AoaXIodi5a8QHHWh6szM/P60SoOFoQ9ueg4t/6no2fNDsXRr1uenGJzpLjQLKzUn8vN40w==}
+
+  '@embedpdf/engine-runtime-darwin-arm64@3.6.0':
+    resolution: {integrity: sha512-xQwzejKGrMxXPjsI8BAkwVNyP/wvAe7nv8JVSyj7dS4emv+kyt2QPmVXIo6tERB+YhwZBwS3Bnstk5ghzl0e0w==}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@embedpdf/engine-runtime-darwin-x64@3.6.0':
+    resolution: {integrity: sha512-9I0GbgcBaFiz/4npEQXKt2BrxMjIDILy2KHzOQTd9huw+VKVBjZcullPqzTvsl0+fVIaMJuDQevuYlLtc2Tg4A==}
+    cpu: [x64]
+    os: [darwin]
+
+  '@embedpdf/engine-runtime-linux-arm64@3.6.0':
+    resolution: {integrity: sha512-jjqE7tEz4H/nBRwScv7+lAtqLNPN6ybiQDnPnpZ/T9AcKx1opbIDwjqjSZPgo/IGcNt+TawqvWPV0oc6Um5r7A==}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+
+  '@embedpdf/engine-runtime-linux-x64@3.6.0':
+    resolution: {integrity: sha512-2xPLoi1lmXSntUjEH4urPJ/ogmKaXXMT0B6dK7Cqz6IohMPoYVwxxty9+mHUtCLW6o8aihzJ8t/VJiaXhM5DIg==}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
+  '@embedpdf/engine-runtime-linuxmusl-arm64@3.6.0':
+    resolution: {integrity: sha512-rFk8nB4bIQauJra3QUOxxF7LLNb0T49jg4bzlxvF00dp5V4ngz9+KYCf7xTU7RpYeLkrFhDVwrKUmdNDRzWrvQ==}
+    cpu: [arm64]
+    os: [linux]
+    libc: [musl]
+
+  '@embedpdf/engine-runtime-linuxmusl-x64@3.6.0':
+    resolution: {integrity: sha512-bZZtZuKF9AUQgnznSbQlTh4I5QfY3MQyf0PnZK/EVCp89CiqqAVcf+2unwOB+QYReaP7ySGRJHzMeRB7cmnRaQ==}
+    cpu: [x64]
+    os: [linux]
+    libc: [musl]
+
+  '@embedpdf/engine-runtime-wasm32@3.6.0':
+    resolution: {integrity: sha512-6+odcgwc3VOPOqI4nmFZSA2VlvvoLnmbP6ppcXQ9aNUJsCl/kr6Tsbk+M/w2i4cv06czPLzgweVUNVc0+09NYA==}
+
+  '@embedpdf/engine-runtime-win32-arm64@3.6.0':
+    resolution: {integrity: sha512-4pauSlvXqV2ohdlmVi7c6WbjvVksz0dYSdq2N7oh8L+FoJ0IdOTMG5iBdP/8FRcmku9RmY5bNsj7o9JdA97Fhg==}
+    cpu: [arm64]
+    os: [win32]
+
+  '@embedpdf/engine-runtime-win32-x64@3.6.0':
+    resolution: {integrity: sha512-kRPb+pE25UcyyILUUpg67zYbE1IhuksG5C19ev/w+6q7DZ+kiJKxBCTnwFzMsLfy5D6PGYwno5M8YEsayHh9uw==}
+    cpu: [x64]
+    os: [win32]
+
+  '@embedpdf/engine-runtime@3.6.0':
+    resolution: {integrity: sha512-PcqnHCTPDJKpiX2TWkdhKHUU8c4HFA3bYL94oNOu+lpPqPm/mebHKFYukEWcaEVr6sURKg09duR9Q5fp4mU8XQ==}
+
+  '@embedpdf/engine-services@3.6.0':
+    resolution: {integrity: sha512-65AcmxA0I0FFfx9cpimrc+pcpaaUeRBIkyoE2jBHOtPdS+jgCULpTxa7g2+zJcx4kpl1TafJ0JvngcTDAJo7oQ==}
+
+  '@embedpdf/engine@3.6.0':
+    resolution: {integrity: sha512-iQ47YExAR7w9cHDAgb4EqccoYdYDyJVpxlWX/T8b7GTz+21aCVHFT/mGqvqcdFvHV1QlTf1Z/3OjBVe5tMw8jQ==}
+
+  '@embedpdf/plugin-actions@3.6.0':
+    resolution: {integrity: sha512-VqgxCEH3tVwDWipxez6WSegoVdEjAiVzorBmHYyzArXjutO5ieIpIevzR1JS8oIUKlroHv3GqcTZ92gI6iBbFg==}
+
+  '@embedpdf/plugin-annotation@3.6.0':
+    resolution: {integrity: sha512-6L6XsKUmkwj4QgrPTo7mQ4AT6NheaDSjOgz4o/XIcLx23FMbS0YKbIC5c1vMnct28sblpka7MabgxdBF6HoKng==}
+
+  '@embedpdf/plugin-attachment@3.6.0':
+    resolution: {integrity: sha512-buyF4Bv2vOPM6Ck2VsH0V226v3J6xtDJZ/c3t60Kkd2oTiry2cuvP0nUXS5V43lp7ddFYiU5lbitWdGXxgFnZQ==}
+
+  '@embedpdf/plugin-commands@3.6.0':
+    resolution: {integrity: sha512-TIe2UkTo13AMn1yrgyqFlGpWHvg98RZdneh+W+Kdqj+hTAAZI5XFbUGjdGhDKU+zygp9ARWUAXbH9kIVCPYc3w==}
+
+  '@embedpdf/plugin-fonts@3.6.0':
+    resolution: {integrity: sha512-lbzBBCkUDSI/IxfZU5XEgc4UvLAXe38XGQXLl1q+KMKnQk9KOqbV4p6sAy9s27F3n4RoRM++TBd3mYRL2jYpWg==}
+
+  '@embedpdf/plugin-form@3.6.0':
+    resolution: {integrity: sha512-aCOu/T/1L1GMUulGbc3YO7jd7x3HxZjGSxlm1/ScbInBUKwoS3o+dseK/WNvXYWv/C3C++PEZh4CIlP5LmFaiA==}
+
+  '@embedpdf/plugin-history@3.6.0':
+    resolution: {integrity: sha512-egs0eo/qrpFUcRxGUnZbWZkgJeMea2T+qNDsP+dPQxjLYitwLYqob1N9YTt6x0TbjZG4NHDg+4hacK/JEWaWmA==}
+
+  '@embedpdf/plugin-i18n@3.6.0':
+    resolution: {integrity: sha512-b6RsX882EDrzt490JJrXuH7JmFq+PQbUt3F4ySWcnM3QByTL5MBa25aZUoRe1eWq5lxwfmAjLoef6c88CBMyqA==}
+
+  '@embedpdf/plugin-interaction@3.6.0':
+    resolution: {integrity: sha512-4PZwZAMy0aT28BKbM0b1ejy5XgG0Q3dx4lSws36+LdqbOwpj5k02FTTld5pu0mp/DtuHYNqeFTqPQdRf8JALJg==}
+
+  '@embedpdf/plugin-link@3.6.0':
+    resolution: {integrity: sha512-Zxnc0ymSKMrJQ9G699izylWNR8xn1ObPhggE879XDIWthCs5JVQm0r/7Ut5MNIIzX0EjYmUZOpmSm+TcqiV5uQ==}
+
+  '@embedpdf/plugin-measurement@3.6.0':
+    resolution: {integrity: sha512-TXhGyzSUsMwt3kfFjPMWaJmIdZRsqHZt1MPR1i6VIGt8hDHnBwihT236ncnuVPTtP0IKQSETSO7qGz2VQT93uA==}
+
+  '@embedpdf/plugin-metadata@3.6.0':
+    resolution: {integrity: sha512-21Bhj6QkeneG/mhWqiN4NZZOls3Qah0mVU32WAa2wIba6yw2TIxK4bN9h47lWqNt2Nn9tyGX+w/kjf9PgYebwQ==}
+
+  '@embedpdf/plugin-outline@3.6.0':
+    resolution: {integrity: sha512-zs9laGP7UBffoAC6gpjDSe4PCNDnTmEYYGz+Eg88KWjMezn88KVFe9h+LD01bsyXarN1CFxxSckj7QCiSFLUGQ==}
+
+  '@embedpdf/plugin-page-edit@3.6.0':
+    resolution: {integrity: sha512-lI8AnMmMZ/NXrXt6FJBoW6Z5hHsKGszYt4iK8uWcVtQXxPURosV46wJidmRO2A/bSwqJE7xtUhWZDBTV3HtJnQ==}
+
+  '@embedpdf/plugin-redaction@3.6.0':
+    resolution: {integrity: sha512-4a5oGdEWEQDN99A0tzR/4yLOLuCJNLf+ANhAgupj+/T5jidC7BERuN2u2OSQnZdSH/2FavgNPclav4ftmTPxTw==}
+
+  '@embedpdf/plugin-render@3.6.0':
+    resolution: {integrity: sha512-lLaiRSz+cZcblEyBM86fz+teT7TTXsndbfSzsjtUJngKIA5zaS9nzRTPZLb1CmOgKp9LbpJlt/IBJi5q0OEPcg==}
+
+  '@embedpdf/plugin-search@3.6.0':
+    resolution: {integrity: sha512-JRGIimiXUoLwlcoKEaTfqLbQXjp8Q9PODjwhc1MMPwx3nBSLVtUinl30cKvLuFErLmb4yOPb70ioVSQ7Ckc8GQ==}
+
+  '@embedpdf/plugin-selection@3.6.0':
+    resolution: {integrity: sha512-x2B8sQIbDgwj74YXVbBt6SlJnHGuq37lpJnIBf+1bKVeOpZ9CGpFCtraU0NNA1hnHJGDRQGQtkAfZqeW/EVaDA==}
+
+  '@embedpdf/plugin-shell@3.6.0':
+    resolution: {integrity: sha512-/cJNhrokuDJE7VqDP3sswtBOKk7/xs5HqphrsgjBHv7iKIyeQmJeeBB07+e72pKuqsoks0HlpIAyhtmzGPM0lQ==}
+
+  '@embedpdf/plugin-signature@3.6.0':
+    resolution: {integrity: sha512-1REEbmx+DNW5U/KlvwFlcrGxsAfRTRGz1HcywSDn4a8z7m/fL6Sd2aomrN2HyM4c5spvwVpFiojp03bnh0F02w==}
+
+  '@embedpdf/plugin-stage@3.6.0':
+    resolution: {integrity: sha512-WUnZM0Atc/ZFOoIV51fTSu4uCE+YLKLUcO0tMY7hxzKz1AI4WeH7vtUOBl9v0fPIPga8hQHgJAd8dm2GMyGzpw==}
+
+  '@embedpdf/plugin-stamp@3.6.0':
+    resolution: {integrity: sha512-eJ/nkP6aOohK+8a7s3ZB/Kxm0yBBu2SsrO32PgNuYHkGVswCzBJi8og7I70URLuUC1zQtAWVYo0rpbjWW6I4mA==}
+
+  '@embedpdf/plugin-view-manager@3.6.0':
+    resolution: {integrity: sha512-amIFAcoNxeSaXPJPbBmWa8kjrqenIyhDJymUwZEq3xmHKBtXABhSnX+yzll5GW8Y1L2Dg+MUcazmzizKHk98Aw==}
+
+  '@embedpdf/react@3.6.0':
+    resolution: {integrity: sha512-hlQyZpEbpoMVn6HyeclH8UrB6+T42lswF4E8TDgnvddz8nCxUFxn8cfYamgP6gWH0p/DGiIsLRvJ99nxp2PJkQ==}
     peerDependencies:
-      react: '>=16.8.0'
-      react-dom: '>=16.8.0'
+      react: '>=18'
+      react-dom: '>=18'
 
-  '@embedpdf/engines@2.15.0':
-    resolution: {integrity: sha512-fW5UoqpDRkAWDbGMl3y6ril3l2qXzoYz+klt4O2P8gWzYzhG3fmr0L2+qzjD+BPO+QfYMNNvmBI+teT/nYjm/g==}
-    peerDependencies:
-      react: '>=16.8.0'
-      react-dom: '>=16.8.0'
-
-  '@embedpdf/fonts-arabic@1.0.0':
-    resolution: {integrity: sha512-SnGvQb+LwPZQO2WjjvlmXrJZolJUfLYbLZQSaYUw1vrQyMyJKT4LewvJGG+hZ+Yz2fz7OMIQ+4Gc98mGODZtOg==}
-
-  '@embedpdf/fonts-hebrew@1.0.0':
-    resolution: {integrity: sha512-5HVAKGL7VqPeTxxADDrSqAFBxfmAXdP8fIqrPwJIKkqdK2643bOer8CqnnpO3/nPoFhkzxhttWMB9BGiqSW62w==}
-
-  '@embedpdf/fonts-jp@1.0.0':
-    resolution: {integrity: sha512-BY2tv/mcICUUKf+M/bizf3RU65PMqKClJ/e5o9mgMibxyML0OQvEDwYMRPODQkKgJKXCO3ScHmVvcmXp6kt+fA==}
-
-  '@embedpdf/fonts-kr@1.0.0':
-    resolution: {integrity: sha512-bh88HXSvOBS581kgmihWY7Ijp9hBsvlmXogFG5LSNx9UBAobRcakZiFMGieRBc06hUSkpo7WhjaFM/z/SfQ8dQ==}
-
-  '@embedpdf/fonts-latin@1.0.0':
-    resolution: {integrity: sha512-LLYysdr8O6sRNzhmW3PbF3AeA8xnqvOi4XLFfIfNlW5uEZ+qsJdcfd78Q78sFJMhlaOAYFMziMMsnOzmx463rA==}
-
-  '@embedpdf/fonts-sc@1.0.0':
-    resolution: {integrity: sha512-ETXl7XCwaQLSSvMO3EUDwMNqtL64kX2LlFxarTRi/NsIGGOIxUurGfKtrkmtnKHrWy1jAJSt6oxK2uJhvdvQIw==}
-
-  '@embedpdf/fonts-tc@1.0.0':
-    resolution: {integrity: sha512-rGZJbVD6DYS5BbXdpEMnWkpVF0Knar+bsiyb2o3+YRx7O8eyFubEBQUSUInirQk69HA6fc3GhYCg7TyC/oD76Q==}
-
-  '@embedpdf/models@2.15.0':
-    resolution: {integrity: sha512-gHr+hAN094kmzCB+6J2zaiHS8o4tKeY0IfTOxVEGwqntgKk8LCWD3s+P7dlVY3V8XUVmdyFWhFt7zwm0uw+VMg==}
-
-  '@embedpdf/pdfium@2.15.0':
-    resolution: {integrity: sha512-KgpRND2MYcdbhzb2EMb4WzWcJYrR0A6JXvhMv4WthEHKt6qmNo2v/MC68bpYvpveYT9GNnUnY/+TG5MpXY3pRw==}
-
-  '@embedpdf/plugin-document-manager@2.15.0':
-    resolution: {integrity: sha512-M8EwOuonICSHfOklTMwk0XfyPhG9v9EMDRU9Pvz0zAe1DJzUPtIxUh+CgxtFSSnUeKSfxE7JpTRryrbUW0XcGg==}
-    peerDependencies:
-      '@embedpdf/core': 2.15.0
-      react: '>=16.8.0'
-      react-dom: '>=16.8.0'
-
-  '@embedpdf/plugin-interaction-manager@2.15.0':
-    resolution: {integrity: sha512-YCMvTvu4Fm1KNuEhj+CftzG+T6F1+/QhI7eaYft9Lp5xm3CYSXdR3pNfGwNFy5XkDUDwB1IscLTiU0q75viMCw==}
-    peerDependencies:
-      '@embedpdf/core': 2.15.0
-      react: '>=16.8.0'
-      react-dom: '>=16.8.0'
-
-  '@embedpdf/plugin-render@2.15.0':
-    resolution: {integrity: sha512-EVfn8XsdU10VgrSs9qKo8nqjfUyt2/NWFJtlW3nX4sZ74Pi9xSvEa7/B99/LYZZMa0ENzi+4HKAXiQ6NUXisDg==}
-    peerDependencies:
-      '@embedpdf/core': 2.15.0
-      react: '>=16.8.0'
-      react-dom: '>=16.8.0'
-
-  '@embedpdf/plugin-scroll@2.15.0':
-    resolution: {integrity: sha512-UqjLH3lafrpqN1qcxIpfd1MfWW5Fdf6/4LjneUabHt+3gxy1qd2KU9oPR5wwinsh3vmjn90qURsnqIHL5jnaOg==}
-    peerDependencies:
-      '@embedpdf/core': 2.15.0
-      '@embedpdf/plugin-viewport': 2.15.0
-      react: '>=16.8.0'
-      react-dom: '>=16.8.0'
-
-  '@embedpdf/plugin-selection@2.15.0':
-    resolution: {integrity: sha512-iEnhx0jeQrbze7WHkHhZtF21yfGBuqF2B+V2efLHT2O0a2fnof+PEVaQQRgERSfrwRvLvyEJL9ud54E41ahsRQ==}
-    peerDependencies:
-      '@embedpdf/core': 2.15.0
-      '@embedpdf/plugin-interaction-manager': 2.15.0
-      react: '>=16.8.0'
-      react-dom: '>=16.8.0'
-
-  '@embedpdf/plugin-tiling@2.15.0':
-    resolution: {integrity: sha512-zBjKCToAkL1tYvkIjFCjsbfUzZ0QBPczL3wRy/IdNZ9CQuZrqqqp3xEFrI4Nz2o9XQd9heBlMA9Zo/yieuazqA==}
-    peerDependencies:
-      '@embedpdf/core': 2.15.0
-      '@embedpdf/plugin-render': 2.15.0
-      '@embedpdf/plugin-scroll': 2.15.0
-      '@embedpdf/plugin-viewport': 2.15.0
-      react: '>=16.8.0'
-      react-dom: '>=16.8.0'
-
-  '@embedpdf/plugin-viewport@2.15.0':
-    resolution: {integrity: sha512-MXNBQOitr1cAoCoBKwAR3O78eLtHBbIngOkWqgm6EpWTdoYDBVhZlvVcmwmjheZKjMJFnU3sFr98w6Qwix3Cjg==}
-    peerDependencies:
-      '@embedpdf/core': 2.15.0
-      react: '>=16.8.0'
-      react-dom: '>=16.8.0'
-
-  '@embedpdf/plugin-zoom@2.15.0':
-    resolution: {integrity: sha512-d+YhwqcQNZaaHczVGe4pbaAYQXWO4MEoivcW7jOpE31VnKqEAdjCMye8F0ctcF5OjgbXeb6AKCk4L4fDdLF4mg==}
-    peerDependencies:
-      '@embedpdf/core': 2.15.0
-      '@embedpdf/plugin-scroll': 2.15.0
-      '@embedpdf/plugin-viewport': 2.15.0
-      react: '>=16.8.0'
-      react-dom: '>=16.8.0'
-
-  '@embedpdf/utils@2.15.0':
-    resolution: {integrity: sha512-13UEMPpu5XrxmYI/MPiLtJC3R3b1g8ii3zfhQ3g1WpECybnwTuhBgwqaOvqw3rVCKCnXEgNMs4PBCzLyFpZZTw==}
-    peerDependencies:
-      react: '>=16.8.0'
-      react-dom: '>=16.8.0'
+  '@embedpdf/web@3.6.0':
+    resolution: {integrity: sha512-gsF5D4ij1xoMoKl6wcg8k97SOrSjvLbC86VuBriT/a6dIgK35MfkT+zbn6kUtxcbFfgjFdaNTQsG+7pyRQlzcw==}
 
   '@emnapi/core@1.10.0':
     resolution: {integrity: sha512-yq6OkJ4p82CAfPl0u9mQebQHKPJkY7WrIuk205cTYnYe+k2Z8YBh11FrbRG/H6ihirqcacOgl2BIO8oyMQLeXw==}
@@ -3962,6 +3964,15 @@ packages:
     resolution: {integrity: sha512-LvVYn83nnXPl+Rg98nvcFgjx6nRMTArhSn6RAX/w3ELn54S8A42TYZvsCMdGUqTM8S0wyXbtlQdU6Hi6dykj9g==}
     engines: {node: ^18.14.0 || ^20.0.0 || ^22.0.0 || >=24.0.0}
 
+  '@jitl/quickjs-ffi-types@0.31.0':
+    resolution: {integrity: sha512-1yrgvXlmXH2oNj3eFTrkwacGJbmM0crwipA3ohCrjv52gBeDaD7PsTvFYinlAnqU8iPME3LGP437yk05a2oejw==}
+
+  '@jitl/quickjs-singlefile-browser-release-sync@0.31.0':
+    resolution: {integrity: sha512-JctBiLmRpxEp83gJWhDcBuFqm5X7T683OLmncN9g0chAHkC8+y5cJmgknaAk5Rb/ANDR3pXMMnGdnGXDdysfBQ==}
+
+  '@jitl/quickjs-wasmfile-release-sync@0.31.0':
+    resolution: {integrity: sha512-hYduecOByj9AsAfsJhZh5nA6exokmuFC8cls39+lYmTCGY51bgjJJJwReEu7Ff7vBWaQCL6TeDdVlnp2WYz0jw==}
+
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
 
@@ -4109,6 +4120,10 @@ packages:
     engines: {node: '>= 10'}
     cpu: [x64]
     os: [win32]
+
+  '@noble/hashes@2.5.0':
+    resolution: {integrity: sha512-SJV8dKyHXdSX3YveupF9LGoP5fzCZVsB0uC9m30zc0b3/K6yElQq4VKAaCnw06yr2/sznoE7FrBBFRVtiUi7nA==}
+    engines: {node: '>= 20.19.0'}
 
   '@node-rs/argon2-android-arm-eabi@2.2.1':
     resolution: {integrity: sha512-tvHjNf7XkLsuDKb6VhNZekA/Wq2Qf0yxygxQYWYcUUCawgg3QRDeXMBYa6QVQPHp1fpDXk42euRjVpHmQ5CwFQ==}
@@ -4303,6 +4318,10 @@ packages:
 
   '@paper-design/shaders@0.0.80':
     resolution: {integrity: sha512-pcabvt5xDlFoEhpjUj4b1tGJMfqb0i5mXifWMNQf6z7FoOJYxYDo7F8R6k0JAh5D/7ouxjX5+N0cIq5WURyQ1Q==}
+
+  '@peculiar/utils@4.1.1':
+    resolution: {integrity: sha512-Iw+pcp/fKEmKFhM3GCBXWBnfI/KvgZiAnquogvkQf+ExvrVSaj6H0Exa3nU0LgyNRpgnOFyFFpm4T2jAcvbJ0Q==}
+    engines: {node: ^20.19.0 || >=22.12.0}
 
   '@penpot/plugin-types@1.4.2':
     resolution: {integrity: sha512-O8wU6RSYE8bIVU7g8cSTYi32ppxs3R13dq7X3Nn9tmDaJjBOKOBpVLuoRPIp3fJC65fv8/7om0sdrtFoL5v19g==}
@@ -6100,6 +6119,10 @@ packages:
   asn1@0.2.6:
     resolution: {integrity: sha512-ix/FxPn0MDjeyJ7i/yoHGFt/EX6LyNbxSEhPPXODPL+KB0VPk86UYfL0lMdy+KCnv+fmvIzySwaK5COwqVbWTQ==}
 
+  asn1js@4.1.0:
+    resolution: {integrity: sha512-kcL7adqQpfp+n+18Hh43X5bmN97JSULs26OpJSycfQA6pWXxxPUgMZc+SqfmB3im32zno+u2qxCd7fTJxVai+A==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+
   assertion-error@2.0.1:
     resolution: {integrity: sha512-Izi8RQcffqCeNVgFigKli1ssklIbpHnCYc6AknXGYoB6grJqyeby7jv12JUQgmTAnIDnbck1uxksT4dzN3PWBA==}
     engines: {node: '>=12'}
@@ -6250,6 +6273,9 @@ packages:
   bidi-js@1.0.3:
     resolution: {integrity: sha512-RKshQI1R3YQ+n9YJz2QQ147P66ELpa1FQEg20Dk8oW9t2KgLbpDLLp9aGZ7y8WHSshDknG0bknqGw5/tyCs5tw==}
 
+  bidi-js@1.1.0:
+    resolution: {integrity: sha512-fX1Onk0tdVPC7obPWB5EbJ1z7NVhLq4m2xZLq2YXBkxzMXIGRpNMU88n0EPgWseKl12J7zXs7qrDxPK4sRs2fg==}
+
   bignumber.js@9.3.1:
     resolution: {integrity: sha512-Ko0uX15oIUS7wJ3Rb30Fs6SkVbLmPBAKdlm7q9+ak9bbIeFf0MwuBsQV6z7+X768/cHsfg+WlysDWJcmthjsjQ==}
 
@@ -6322,6 +6348,10 @@ packages:
   bytes@3.1.2:
     resolution: {integrity: sha512-/Nf7TyzTx6S3yRJObOAV7956r8cr2+Oj8AC5dt8wSP3BQAoeX58NoHyCU8P8zGkNXStjTSi6fzO6F0pBdcYbEg==}
     engines: {node: '>= 0.8'}
+
+  bytestreamjs@3.0.0:
+    resolution: {integrity: sha512-QJYdJHpGNj4dAfRrgQAu8V5OEFVgiALJ8YFR4c1BuNYzvoDU86yEg+9SXu/AbGyMaLAn17qdMmwsCc2Ry2nHPg==}
+    engines: {node: ^20.19.0 || >=22.12.0}
 
   cac@6.7.14:
     resolution: {integrity: sha512-b6Ilus+c3RrdDk+JhLKUAQfzzgLEPy6wcXqS7f/xe1EETvsDP6GORG7SFuOs6cID5YkqchW/LXZbX5bc8j7ZcQ==}
@@ -9207,6 +9237,12 @@ packages:
     resolution: {integrity: sha512-wQ0b/W4Fr01qtpHlqSqspcj3EhBvimsdh0KlHhH8HRZnMsEa0ea2fTULOXOS9ccQr3om+GcGRk4e+isrZWV8qQ==}
     engines: {node: '>=16.20.0'}
 
+  pkijs@4.0.1:
+    resolution: {integrity: sha512-hs6jHBg+Y9ZZ9r5w2CHnKXkGPOr3qWfkLfnZGlbNkP2hceGZ6EgjnTS7tqwbugHXx5mCqoSf4TUH2nu1diirnA==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    peerDependencies:
+      asn1js: ^4.0.0
+
   playwright-core@1.60.0:
     resolution: {integrity: sha512-9bW6zvX/m0lEbgTKJ6YppOKx8H3VOPBMOCFh2irXFOT4BbHgrx5hPjwJYLT40Lu+4qtD36qKc/Hn56StUW57IA==}
     engines: {node: '>=18'}
@@ -9417,6 +9453,9 @@ packages:
 
   quick-format-unescaped@4.0.4:
     resolution: {integrity: sha512-tYC1Q1hgyRuHgloV/YXs2w15unPVh8qfu/qCTfhTYamaw7fyhumKa2yGpdSo87vY32rIclj+4fWYQXUMs9EHvg==}
+
+  quickjs-emscripten-core@0.31.0:
+    resolution: {integrity: sha512-oQz8p0SiKDBc1TC7ZBK2fr0GoSHZKA0jZIeXxsnCyCs4y32FStzCW4d1h6E1sE0uHDMbGITbk2zhNaytaoJwXQ==}
 
   quickselect@3.0.0:
     resolution: {integrity: sha512-XdjUArbK4Bm5fLLvlm5KpTFOiOThgfWWI4axAZDWg4E/0mKdZyI9tNEfds27qCi1ze/vwTR16kvmmGhRra3c2g==}
@@ -11696,113 +11735,337 @@ snapshots:
 
   '@electric-sql/pglite@0.5.15': {}
 
-  '@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4)':
+  '@embedpdf/core-acrojs@3.6.0':
     dependencies:
-      '@embedpdf/engines': 2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
-      '@embedpdf/models': 2.15.0
+      '@embedpdf/engine-core': 3.6.0
+
+  '@embedpdf/core-annotation@3.6.0':
+    dependencies:
+      '@embedpdf/core': 3.6.0
+      '@embedpdf/core-geometry': 3.6.0
+      '@embedpdf/core-text': 3.6.0
+      '@embedpdf/engine-core': 3.6.0
+
+  '@embedpdf/core-fonts@3.6.0':
+    dependencies:
+      '@embedpdf/engine-core': 3.6.0
+
+  '@embedpdf/core-form@3.6.0':
+    dependencies:
+      '@embedpdf/core-annotation': 3.6.0
+      '@embedpdf/core-fonts': 3.6.0
+      '@embedpdf/core-text': 3.6.0
+      '@embedpdf/engine-core': 3.6.0
+
+  '@embedpdf/core-geometry@3.6.0': {}
+
+  '@embedpdf/core-js-sandbox@3.6.0':
+    dependencies:
+      '@embedpdf/core-acrojs': 3.6.0
+      '@jitl/quickjs-singlefile-browser-release-sync': 0.31.0
+      '@jitl/quickjs-wasmfile-release-sync': 0.31.0
+      quickjs-emscripten-core: 0.31.0
+
+  '@embedpdf/core-signature@3.6.0':
+    dependencies:
+      '@embedpdf/engine-core': 3.6.0
+      asn1js: 4.1.0
+      pkijs: 4.0.1(asn1js@4.1.0)
+
+  '@embedpdf/core-stage@3.6.0':
+    dependencies:
+      '@embedpdf/core-geometry': 3.6.0
+
+  '@embedpdf/core-text@3.6.0':
+    dependencies:
+      '@embedpdf/core-fonts': 3.6.0
+      '@embedpdf/engine-core': 3.6.0
+      bidi-js: 1.1.0
+
+  '@embedpdf/core-ui@3.6.0': {}
+
+  '@embedpdf/core@3.6.0':
+    dependencies:
+      '@embedpdf/engine-core': 3.6.0
+
+  '@embedpdf/default-fallback-fonts@1.0.1': {}
+
+  '@embedpdf/engine-core@3.6.0':
+    dependencies:
+      zod: 4.6.7
+
+  '@embedpdf/engine-runtime-darwin-arm64@3.6.0':
+    optional: true
+
+  '@embedpdf/engine-runtime-darwin-x64@3.6.0':
+    optional: true
+
+  '@embedpdf/engine-runtime-linux-arm64@3.6.0':
+    optional: true
+
+  '@embedpdf/engine-runtime-linux-x64@3.6.0':
+    optional: true
+
+  '@embedpdf/engine-runtime-linuxmusl-arm64@3.6.0':
+    optional: true
+
+  '@embedpdf/engine-runtime-linuxmusl-x64@3.6.0':
+    optional: true
+
+  '@embedpdf/engine-runtime-wasm32@3.6.0': {}
+
+  '@embedpdf/engine-runtime-win32-arm64@3.6.0':
+    optional: true
+
+  '@embedpdf/engine-runtime-win32-x64@3.6.0':
+    optional: true
+
+  '@embedpdf/engine-runtime@3.6.0':
+    dependencies:
+      detect-libc: 2.1.2
+    optionalDependencies:
+      '@embedpdf/engine-runtime-darwin-arm64': 3.6.0
+      '@embedpdf/engine-runtime-darwin-x64': 3.6.0
+      '@embedpdf/engine-runtime-linux-arm64': 3.6.0
+      '@embedpdf/engine-runtime-linux-x64': 3.6.0
+      '@embedpdf/engine-runtime-linuxmusl-arm64': 3.6.0
+      '@embedpdf/engine-runtime-linuxmusl-x64': 3.6.0
+      '@embedpdf/engine-runtime-wasm32': 3.6.0
+      '@embedpdf/engine-runtime-win32-arm64': 3.6.0
+      '@embedpdf/engine-runtime-win32-x64': 3.6.0
+
+  '@embedpdf/engine-services@3.6.0':
+    dependencies:
+      '@embedpdf/core-fonts': 3.6.0
+      '@embedpdf/engine-core': 3.6.0
+      '@embedpdf/engine-runtime': 3.6.0
+
+  '@embedpdf/engine@3.6.0':
+    dependencies:
+      '@embedpdf/core-fonts': 3.6.0
+      '@embedpdf/default-fallback-fonts': 1.0.1
+      '@embedpdf/engine-core': 3.6.0
+      '@embedpdf/engine-runtime': 3.6.0
+      '@embedpdf/engine-runtime-wasm32': 3.6.0
+      '@embedpdf/engine-services': 3.6.0
+
+  '@embedpdf/plugin-actions@3.6.0':
+    dependencies:
+      '@embedpdf/core': 3.6.0
+      '@embedpdf/core-acrojs': 3.6.0
+      '@embedpdf/core-js-sandbox': 3.6.0
+      '@embedpdf/engine-core': 3.6.0
+
+  '@embedpdf/plugin-annotation@3.6.0':
+    dependencies:
+      '@embedpdf/core': 3.6.0
+      '@embedpdf/core-acrojs': 3.6.0
+      '@embedpdf/core-annotation': 3.6.0
+      '@embedpdf/core-fonts': 3.6.0
+      '@embedpdf/core-geometry': 3.6.0
+      '@embedpdf/engine-core': 3.6.0
+      '@embedpdf/plugin-actions': 3.6.0
+      '@embedpdf/plugin-fonts': 3.6.0
+      '@embedpdf/plugin-interaction': 3.6.0
+      '@embedpdf/plugin-render': 3.6.0
+      '@embedpdf/plugin-selection': 3.6.0
+
+  '@embedpdf/plugin-attachment@3.6.0':
+    dependencies:
+      '@embedpdf/core': 3.6.0
+      '@embedpdf/engine-core': 3.6.0
+      '@embedpdf/plugin-annotation': 3.6.0
+      '@embedpdf/plugin-stage': 3.6.0
+
+  '@embedpdf/plugin-commands@3.6.0':
+    dependencies:
+      '@embedpdf/core': 3.6.0
+      '@embedpdf/core-ui': 3.6.0
+      '@embedpdf/plugin-annotation': 3.6.0
+      '@embedpdf/plugin-i18n': 3.6.0
+      '@embedpdf/plugin-interaction': 3.6.0
+      '@embedpdf/plugin-render': 3.6.0
+      '@embedpdf/plugin-selection': 3.6.0
+      '@embedpdf/plugin-shell': 3.6.0
+      '@embedpdf/plugin-stage': 3.6.0
+
+  '@embedpdf/plugin-fonts@3.6.0':
+    dependencies:
+      '@embedpdf/core': 3.6.0
+      '@embedpdf/core-fonts': 3.6.0
+      '@embedpdf/core-text': 3.6.0
+      '@embedpdf/engine-core': 3.6.0
+
+  '@embedpdf/plugin-form@3.6.0':
+    dependencies:
+      '@embedpdf/core': 3.6.0
+      '@embedpdf/core-acrojs': 3.6.0
+      '@embedpdf/core-annotation': 3.6.0
+      '@embedpdf/core-fonts': 3.6.0
+      '@embedpdf/core-form': 3.6.0
+      '@embedpdf/core-geometry': 3.6.0
+      '@embedpdf/core-js-sandbox': 3.6.0
+      '@embedpdf/engine-core': 3.6.0
+      '@embedpdf/plugin-actions': 3.6.0
+      '@embedpdf/plugin-annotation': 3.6.0
+      '@embedpdf/plugin-fonts': 3.6.0
+      '@embedpdf/plugin-i18n': 3.6.0
+      '@embedpdf/plugin-interaction': 3.6.0
+      '@embedpdf/plugin-render': 3.6.0
+      '@embedpdf/plugin-stage': 3.6.0
+
+  '@embedpdf/plugin-history@3.6.0':
+    dependencies:
+      '@embedpdf/core': 3.6.0
+      '@embedpdf/engine-core': 3.6.0
+
+  '@embedpdf/plugin-i18n@3.6.0':
+    dependencies:
+      '@embedpdf/core': 3.6.0
+
+  '@embedpdf/plugin-interaction@3.6.0':
+    dependencies:
+      '@embedpdf/core': 3.6.0
+      '@embedpdf/core-geometry': 3.6.0
+
+  '@embedpdf/plugin-link@3.6.0':
+    dependencies:
+      '@embedpdf/core': 3.6.0
+      '@embedpdf/core-annotation': 3.6.0
+      '@embedpdf/core-geometry': 3.6.0
+      '@embedpdf/engine-core': 3.6.0
+      '@embedpdf/plugin-actions': 3.6.0
+      '@embedpdf/plugin-annotation': 3.6.0
+      '@embedpdf/plugin-interaction': 3.6.0
+      '@embedpdf/plugin-stage': 3.6.0
+
+  '@embedpdf/plugin-measurement@3.6.0':
+    dependencies:
+      '@embedpdf/core': 3.6.0
+      '@embedpdf/core-geometry': 3.6.0
+      '@embedpdf/engine-core': 3.6.0
+      '@embedpdf/plugin-annotation': 3.6.0
+      '@embedpdf/plugin-interaction': 3.6.0
+
+  '@embedpdf/plugin-metadata@3.6.0':
+    dependencies:
+      '@embedpdf/core': 3.6.0
+
+  '@embedpdf/plugin-outline@3.6.0':
+    dependencies:
+      '@embedpdf/core': 3.6.0
+      '@embedpdf/engine-core': 3.6.0
+      '@embedpdf/plugin-actions': 3.6.0
+      '@embedpdf/plugin-i18n': 3.6.0
+      '@embedpdf/plugin-link': 3.6.0
+      '@embedpdf/plugin-selection': 3.6.0
+      '@embedpdf/plugin-stage': 3.6.0
+
+  '@embedpdf/plugin-page-edit@3.6.0':
+    dependencies:
+      '@embedpdf/core': 3.6.0
+
+  '@embedpdf/plugin-redaction@3.6.0':
+    dependencies:
+      '@embedpdf/core': 3.6.0
+      '@embedpdf/core-geometry': 3.6.0
+      '@embedpdf/engine-core': 3.6.0
+      '@embedpdf/plugin-annotation': 3.6.0
+      '@embedpdf/plugin-search': 3.6.0
+      '@embedpdf/plugin-selection': 3.6.0
+
+  '@embedpdf/plugin-render@3.6.0':
+    dependencies:
+      '@embedpdf/core': 3.6.0
+      '@embedpdf/core-geometry': 3.6.0
+      '@embedpdf/plugin-interaction': 3.6.0
+
+  '@embedpdf/plugin-search@3.6.0':
+    dependencies:
+      '@embedpdf/core': 3.6.0
+      '@embedpdf/core-geometry': 3.6.0
+      '@embedpdf/engine-core': 3.6.0
+      '@embedpdf/plugin-stage': 3.6.0
+
+  '@embedpdf/plugin-selection@3.6.0':
+    dependencies:
+      '@embedpdf/core': 3.6.0
+      '@embedpdf/core-geometry': 3.6.0
+      '@embedpdf/engine-core': 3.6.0
+      '@embedpdf/plugin-interaction': 3.6.0
+
+  '@embedpdf/plugin-shell@3.6.0':
+    dependencies:
+      '@embedpdf/core': 3.6.0
+
+  '@embedpdf/plugin-signature@3.6.0':
+    dependencies:
+      '@embedpdf/core': 3.6.0
+      '@embedpdf/core-signature': 3.6.0
+      '@embedpdf/engine-core': 3.6.0
+      '@embedpdf/plugin-annotation': 3.6.0
+      '@embedpdf/plugin-form': 3.6.0
+      '@embedpdf/plugin-interaction': 3.6.0
+      '@embedpdf/plugin-stamp': 3.6.0
+
+  '@embedpdf/plugin-stage@3.6.0':
+    dependencies:
+      '@embedpdf/core': 3.6.0
+      '@embedpdf/core-geometry': 3.6.0
+      '@embedpdf/core-stage': 3.6.0
+      '@embedpdf/plugin-actions': 3.6.0
+      '@embedpdf/plugin-interaction': 3.6.0
+
+  '@embedpdf/plugin-stamp@3.6.0':
+    dependencies:
+      '@embedpdf/core': 3.6.0
+      '@embedpdf/core-acrojs': 3.6.0
+      '@embedpdf/core-js-sandbox': 3.6.0
+      '@embedpdf/engine-core': 3.6.0
+      '@embedpdf/plugin-actions': 3.6.0
+      '@embedpdf/plugin-annotation': 3.6.0
+      '@embedpdf/plugin-form': 3.6.0
+
+  '@embedpdf/plugin-view-manager@3.6.0':
+    dependencies:
+      '@embedpdf/core': 3.6.0
+
+  '@embedpdf/react@3.6.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4)':
+    dependencies:
+      '@embedpdf/core': 3.6.0
+      '@embedpdf/core-annotation': 3.6.0
+      '@embedpdf/core-geometry': 3.6.0
+      '@embedpdf/core-signature': 3.6.0
+      '@embedpdf/core-stage': 3.6.0
+      '@embedpdf/core-ui': 3.6.0
+      '@embedpdf/plugin-actions': 3.6.0
+      '@embedpdf/plugin-annotation': 3.6.0
+      '@embedpdf/plugin-attachment': 3.6.0
+      '@embedpdf/plugin-commands': 3.6.0
+      '@embedpdf/plugin-fonts': 3.6.0
+      '@embedpdf/plugin-form': 3.6.0
+      '@embedpdf/plugin-history': 3.6.0
+      '@embedpdf/plugin-i18n': 3.6.0
+      '@embedpdf/plugin-interaction': 3.6.0
+      '@embedpdf/plugin-link': 3.6.0
+      '@embedpdf/plugin-measurement': 3.6.0
+      '@embedpdf/plugin-metadata': 3.6.0
+      '@embedpdf/plugin-outline': 3.6.0
+      '@embedpdf/plugin-page-edit': 3.6.0
+      '@embedpdf/plugin-redaction': 3.6.0
+      '@embedpdf/plugin-render': 3.6.0
+      '@embedpdf/plugin-search': 3.6.0
+      '@embedpdf/plugin-selection': 3.6.0
+      '@embedpdf/plugin-shell': 3.6.0
+      '@embedpdf/plugin-signature': 3.6.0
+      '@embedpdf/plugin-stage': 3.6.0
+      '@embedpdf/plugin-stamp': 3.6.0
+      '@embedpdf/plugin-view-manager': 3.6.0
+      '@embedpdf/web': 3.6.0
       react: 19.2.4
       react-dom: 19.2.4(react@19.2.4)
 
-  '@embedpdf/engines@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4)':
-    dependencies:
-      '@embedpdf/fonts-arabic': 1.0.0
-      '@embedpdf/fonts-hebrew': 1.0.0
-      '@embedpdf/fonts-jp': 1.0.0
-      '@embedpdf/fonts-kr': 1.0.0
-      '@embedpdf/fonts-latin': 1.0.0
-      '@embedpdf/fonts-sc': 1.0.0
-      '@embedpdf/fonts-tc': 1.0.0
-      '@embedpdf/models': 2.15.0
-      '@embedpdf/pdfium': 2.15.0
-      react: 19.2.4
-      react-dom: 19.2.4(react@19.2.4)
-
-  '@embedpdf/fonts-arabic@1.0.0': {}
-
-  '@embedpdf/fonts-hebrew@1.0.0': {}
-
-  '@embedpdf/fonts-jp@1.0.0': {}
-
-  '@embedpdf/fonts-kr@1.0.0': {}
-
-  '@embedpdf/fonts-latin@1.0.0': {}
-
-  '@embedpdf/fonts-sc@1.0.0': {}
-
-  '@embedpdf/fonts-tc@1.0.0': {}
-
-  '@embedpdf/models@2.15.0': {}
-
-  '@embedpdf/pdfium@2.15.0': {}
-
-  '@embedpdf/plugin-document-manager@2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)':
-    dependencies:
-      '@embedpdf/core': 2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
-      '@embedpdf/models': 2.15.0
-      react: 19.2.4
-      react-dom: 19.2.4(react@19.2.4)
-
-  '@embedpdf/plugin-interaction-manager@2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)':
-    dependencies:
-      '@embedpdf/core': 2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
-      '@embedpdf/models': 2.15.0
-      react: 19.2.4
-      react-dom: 19.2.4(react@19.2.4)
-
-  '@embedpdf/plugin-render@2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)':
-    dependencies:
-      '@embedpdf/core': 2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
-      '@embedpdf/models': 2.15.0
-      react: 19.2.4
-      react-dom: 19.2.4(react@19.2.4)
-
-  '@embedpdf/plugin-scroll@2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(@embedpdf/plugin-viewport@2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)':
-    dependencies:
-      '@embedpdf/core': 2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
-      '@embedpdf/models': 2.15.0
-      '@embedpdf/plugin-viewport': 2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
-      react: 19.2.4
-      react-dom: 19.2.4(react@19.2.4)
-
-  '@embedpdf/plugin-selection@2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(@embedpdf/plugin-interaction-manager@2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)':
-    dependencies:
-      '@embedpdf/core': 2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
-      '@embedpdf/models': 2.15.0
-      '@embedpdf/plugin-interaction-manager': 2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
-      '@embedpdf/utils': 2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
-      react: 19.2.4
-      react-dom: 19.2.4(react@19.2.4)
-
-  '@embedpdf/plugin-tiling@2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(@embedpdf/plugin-render@2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(@embedpdf/plugin-scroll@2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(@embedpdf/plugin-viewport@2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(@embedpdf/plugin-viewport@2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)':
-    dependencies:
-      '@embedpdf/core': 2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
-      '@embedpdf/models': 2.15.0
-      '@embedpdf/plugin-render': 2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
-      '@embedpdf/plugin-scroll': 2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(@embedpdf/plugin-viewport@2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
-      '@embedpdf/plugin-viewport': 2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
-      react: 19.2.4
-      react-dom: 19.2.4(react@19.2.4)
-
-  '@embedpdf/plugin-viewport@2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)':
-    dependencies:
-      '@embedpdf/core': 2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
-      '@embedpdf/models': 2.15.0
-      react: 19.2.4
-      react-dom: 19.2.4(react@19.2.4)
-
-  '@embedpdf/plugin-zoom@2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(@embedpdf/plugin-scroll@2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(@embedpdf/plugin-viewport@2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(@embedpdf/plugin-viewport@2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)':
-    dependencies:
-      '@embedpdf/core': 2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
-      '@embedpdf/models': 2.15.0
-      '@embedpdf/plugin-scroll': 2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(@embedpdf/plugin-viewport@2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
-      '@embedpdf/plugin-viewport': 2.15.0(@embedpdf/core@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
-      react: 19.2.4
-      react-dom: 19.2.4(react@19.2.4)
-
-  '@embedpdf/utils@2.15.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4)':
-    dependencies:
-      react: 19.2.4
-      react-dom: 19.2.4(react@19.2.4)
+  '@embedpdf/web@3.6.0': {}
 
   '@emnapi/core@1.10.0':
     dependencies:
@@ -11949,7 +12212,9 @@ snapshots:
       '@eslint/core': 0.17.0
       levn: 0.4.1
 
-  '@exodus/bytes@1.15.0': {}
+  '@exodus/bytes@1.15.0(@noble/hashes@2.5.0)':
+    optionalDependencies:
+      '@noble/hashes': 2.5.0
 
   '@extend-ai/react-docx@0.12.0(patch_hash=1d310923d2a599ebc8243e60ccbc6cc47b1483f6c6b451cab65a00cdc234c0bd)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)':
     dependencies:
@@ -11997,7 +12262,7 @@ snapshots:
   '@fast-check/vitest@0.3.0(@types/node@22.19.15)(@vitest/browser@3.2.4)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(vitest@3.2.4)':
     dependencies:
       fast-check: 4.7.0
-      vitest: 3.2.4(@types/debug@4.1.12)(@types/node@22.19.15)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
+      vitest: 3.2.4(@types/debug@4.1.12)(@types/node@22.19.15)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1(@noble/hashes@2.5.0))(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
     transitivePeerDependencies:
       - '@types/node'
       - '@vitest/browser'
@@ -12007,7 +12272,7 @@ snapshots:
   '@fast-check/vitest@0.3.0(@types/node@24.12.0)(@vitest/browser@3.2.4)(tsx@4.22.3)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(vitest@3.2.4)':
     dependencies:
       fast-check: 4.7.0
-      vitest: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.0)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.22.3)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
+      vitest: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.0)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1(@noble/hashes@2.5.0))(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.22.3)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
     transitivePeerDependencies:
       - '@types/node'
       - '@vitest/browser'
@@ -12017,7 +12282,7 @@ snapshots:
   '@fast-check/vitest@0.3.0(@types/node@24.12.4)(@vitest/browser@3.2.4)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(vitest@3.2.4)':
     dependencies:
       fast-check: 4.7.0
-      vitest: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
+      vitest: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1(@noble/hashes@2.5.0))(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
     transitivePeerDependencies:
       - '@types/node'
       - '@vitest/browser'
@@ -12027,7 +12292,7 @@ snapshots:
   '@fast-check/vitest@0.3.0(@types/node@24.12.4)(@vitest/browser@3.2.4)(tsx@4.23.1)(vite@8.0.0(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.3)(@types/node@24.12.4)(esbuild@0.27.4)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(vitest@3.2.4)':
     dependencies:
       fast-check: 4.7.0
-      vitest: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@8.0.0(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.3)(@types/node@24.12.4)(esbuild@0.27.4)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(webdriverio@10.2.0(supports-color@10.2.2))(yaml@2.9.1)
+      vitest: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1(@noble/hashes@2.5.0))(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@8.0.0(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.3)(@types/node@24.12.4)(esbuild@0.27.4)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(webdriverio@10.2.0(supports-color@10.2.2))(yaml@2.9.1)
     transitivePeerDependencies:
       - '@types/node'
       - '@vitest/browser'
@@ -12734,6 +12999,16 @@ snapshots:
       '@types/yargs': 17.0.35
       chalk: 4.1.2
 
+  '@jitl/quickjs-ffi-types@0.31.0': {}
+
+  '@jitl/quickjs-singlefile-browser-release-sync@0.31.0':
+    dependencies:
+      '@jitl/quickjs-ffi-types': 0.31.0
+
+  '@jitl/quickjs-wasmfile-release-sync@0.31.0':
+    dependencies:
+      '@jitl/quickjs-ffi-types': 0.31.0
+
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:
       '@jridgewell/sourcemap-codec': 1.5.5
@@ -12942,6 +13217,8 @@ snapshots:
 
   '@next/swc-win32-x64-msvc@16.3.3':
     optional: true
+
+  '@noble/hashes@2.5.0': {}
 
   '@node-rs/argon2-android-arm-eabi@2.2.1':
     optional: true
@@ -13179,6 +13456,8 @@ snapshots:
       '@types/react': 19.2.14
 
   '@paper-design/shaders@0.0.80': {}
+
+  '@peculiar/utils@4.1.1': {}
 
   '@penpot/plugin-types@1.4.2': {}
 
@@ -13673,7 +13952,7 @@ snapshots:
       '@stryker-mutator/util': 10.1.1
       semver: 7.8.5
       tslib: 2.8.1
-      vitest: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
+      vitest: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1(@noble/hashes@2.5.0))(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
     transitivePeerDependencies:
       - '@types/node'
       - '@vitest/browser'
@@ -14439,7 +14718,7 @@ snapshots:
       magic-string: 0.30.21
       sirv: 3.0.2
       tinyrainbow: 2.0.0
-      vitest: 3.2.4(@types/debug@4.1.12)(@types/node@22.19.15)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
+      vitest: 3.2.4(@types/debug@4.1.12)(@types/node@22.19.15)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1(@noble/hashes@2.5.0))(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
       ws: 8.21.0
     optionalDependencies:
       playwright: 1.60.0
@@ -14462,7 +14741,7 @@ snapshots:
       magic-string: 0.30.21
       sirv: 3.0.2
       tinyrainbow: 2.0.0
-      vitest: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.0)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.22.3)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
+      vitest: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.0)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1(@noble/hashes@2.5.0))(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.22.3)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
       ws: 8.21.0
     optionalDependencies:
       playwright: 1.60.0
@@ -14485,7 +14764,7 @@ snapshots:
       magic-string: 0.30.21
       sirv: 3.0.2
       tinyrainbow: 2.0.0
-      vitest: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.0)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@8.0.0(@types/node@24.12.0)(esbuild@0.27.4)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
+      vitest: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.0)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1(@noble/hashes@2.5.0))(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@8.0.0(@types/node@24.12.0)(esbuild@0.27.4)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
       ws: 8.21.0
     optionalDependencies:
       playwright: 1.60.0
@@ -14508,7 +14787,7 @@ snapshots:
       magic-string: 0.30.21
       sirv: 3.0.2
       tinyrainbow: 2.0.0
-      vitest: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
+      vitest: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1(@noble/hashes@2.5.0))(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
       ws: 8.21.0
     optionalDependencies:
       playwright: 1.60.0
@@ -14531,7 +14810,7 @@ snapshots:
       magic-string: 0.30.21
       sirv: 3.0.2
       tinyrainbow: 2.0.0
-      vitest: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@8.0.0(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.3)(@types/node@24.12.4)(esbuild@0.27.4)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(webdriverio@10.2.0(supports-color@10.2.2))(yaml@2.9.1)
+      vitest: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1(@noble/hashes@2.5.0))(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@8.0.0(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.3)(@types/node@24.12.4)(esbuild@0.27.4)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(webdriverio@10.2.0(supports-color@10.2.2))(yaml@2.9.1)
       ws: 8.21.0
     optionalDependencies:
       playwright: 1.60.0
@@ -14560,7 +14839,7 @@ snapshots:
       std-env: 3.10.0
       test-exclude: 7.0.2
       tinyrainbow: 2.0.0
-      vitest: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
+      vitest: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1(@noble/hashes@2.5.0))(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1)
     optionalDependencies:
       '@vitest/browser': 3.2.4(@types/node@24.12.4)(playwright@1.60.0)(safaridriver@3.0.0)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(vitest@3.2.4)
     transitivePeerDependencies:
@@ -15380,6 +15659,10 @@ snapshots:
     dependencies:
       safer-buffer: 2.1.2
 
+  asn1js@4.1.0:
+    dependencies:
+      '@peculiar/utils': 4.1.1
+
   assertion-error@2.0.1: {}
 
   ast-types-flow@0.0.8: {}
@@ -15501,6 +15784,10 @@ snapshots:
     dependencies:
       require-from-string: 2.0.2
 
+  bidi-js@1.1.0:
+    dependencies:
+      require-from-string: 2.0.2
+
   bignumber.js@9.3.1: {}
 
   bl@4.1.0:
@@ -15596,6 +15883,8 @@ snapshots:
   byline@5.0.0: {}
 
   bytes@3.1.2: {}
+
+  bytestreamjs@3.0.0: {}
 
   cac@6.7.14: {}
 
@@ -15930,10 +16219,10 @@ snapshots:
 
   data-uri-to-buffer@4.0.1: {}
 
-  data-urls@7.0.0:
+  data-urls@7.0.0(@noble/hashes@2.5.0):
     dependencies:
       whatwg-mimetype: 5.0.0
-      whatwg-url: 16.0.1
+      whatwg-url: 16.0.1(@noble/hashes@2.5.0)
     transitivePeerDependencies:
       - '@noble/hashes'
 
@@ -17384,9 +17673,9 @@ snapshots:
     dependencies:
       lru-cache: 11.2.7
 
-  html-encoding-sniffer@6.0.0:
+  html-encoding-sniffer@6.0.0(@noble/hashes@2.5.0):
     dependencies:
-      '@exodus/bytes': 1.15.0
+      '@exodus/bytes': 1.15.0(@noble/hashes@2.5.0)
     transitivePeerDependencies:
       - '@noble/hashes'
 
@@ -17811,17 +18100,17 @@ snapshots:
     dependencies:
       argparse: 3.0.4
 
-  jsdom@29.0.1:
+  jsdom@29.0.1(@noble/hashes@2.5.0):
     dependencies:
       '@asamuzakjp/css-color': 5.0.1
       '@asamuzakjp/dom-selector': 7.0.4
       '@bramus/specificity': 2.4.2
       '@csstools/css-syntax-patches-for-csstree': 1.1.1(css-tree@3.2.1)
-      '@exodus/bytes': 1.15.0
+      '@exodus/bytes': 1.15.0(@noble/hashes@2.5.0)
       css-tree: 3.2.1
-      data-urls: 7.0.0
+      data-urls: 7.0.0(@noble/hashes@2.5.0)
       decimal.js: 10.6.0
-      html-encoding-sniffer: 6.0.0
+      html-encoding-sniffer: 6.0.0(@noble/hashes@2.5.0)
       is-potential-custom-element-name: 1.0.1
       lru-cache: 11.2.7
       parse5: 8.0.0
@@ -17832,7 +18121,7 @@ snapshots:
       w3c-xmlserializer: 5.0.0
       webidl-conversions: 8.0.1
       whatwg-mimetype: 5.0.0
-      whatwg-url: 16.0.1
+      whatwg-url: 16.0.1(@noble/hashes@2.5.0)
       xml-name-validator: 5.0.0
     transitivePeerDependencies:
       - '@noble/hashes'
@@ -19162,6 +19451,13 @@ snapshots:
 
   pkce-challenge@5.0.1: {}
 
+  pkijs@4.0.1(asn1js@4.1.0):
+    dependencies:
+      '@noble/hashes': 2.5.0
+      '@peculiar/utils': 4.1.1
+      asn1js: 4.1.0
+      bytestreamjs: 3.0.0
+
   playwright-core@1.60.0: {}
 
   playwright@1.60.0:
@@ -19385,6 +19681,10 @@ snapshots:
   queue-microtask@1.2.3: {}
 
   quick-format-unescaped@4.0.4: {}
+
+  quickjs-emscripten-core@0.31.0:
+    dependencies:
+      '@jitl/quickjs-ffi-types': 0.31.0
 
   quickselect@3.0.0: {}
 
@@ -21148,7 +21448,7 @@ snapshots:
     optionalDependencies:
       vite: 8.0.0(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.3)(@types/node@24.12.4)(esbuild@0.27.4)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1)
 
-  vitest@3.2.4(@types/debug@4.1.12)(@types/node@22.19.15)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1):
+  vitest@3.2.4(@types/debug@4.1.12)(@types/node@22.19.15)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1(@noble/hashes@2.5.0))(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1):
     dependencies:
       '@types/chai': 5.2.3
       '@vitest/expect': 3.2.4
@@ -21177,7 +21477,7 @@ snapshots:
       '@types/debug': 4.1.12
       '@types/node': 22.19.15
       '@vitest/browser': 3.2.4(@types/node@22.19.15)(playwright@1.60.0)(safaridriver@3.0.0)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(vitest@3.2.4)
-      jsdom: 29.0.1
+      jsdom: 29.0.1(@noble/hashes@2.5.0)
     transitivePeerDependencies:
       - jiti
       - less
@@ -21193,7 +21493,7 @@ snapshots:
       - vite
       - yaml
 
-  vitest@3.2.4(@types/debug@4.1.12)(@types/node@24.12.0)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.22.3)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1):
+  vitest@3.2.4(@types/debug@4.1.12)(@types/node@24.12.0)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1(@noble/hashes@2.5.0))(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.22.3)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1):
     dependencies:
       '@types/chai': 5.2.3
       '@vitest/expect': 3.2.4
@@ -21222,7 +21522,7 @@ snapshots:
       '@types/debug': 4.1.12
       '@types/node': 24.12.0
       '@vitest/browser': 3.2.4(@types/node@24.12.0)(playwright@1.60.0)(safaridriver@3.0.0)(tsx@4.22.3)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(vitest@3.2.4)
-      jsdom: 29.0.1
+      jsdom: 29.0.1(@noble/hashes@2.5.0)
     transitivePeerDependencies:
       - jiti
       - less
@@ -21238,7 +21538,7 @@ snapshots:
       - vite
       - yaml
 
-  vitest@3.2.4(@types/debug@4.1.12)(@types/node@24.12.0)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@8.0.0(@types/node@24.12.0)(esbuild@0.27.4)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1):
+  vitest@3.2.4(@types/debug@4.1.12)(@types/node@24.12.0)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1(@noble/hashes@2.5.0))(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@8.0.0(@types/node@24.12.0)(esbuild@0.27.4)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1):
     dependencies:
       '@types/chai': 5.2.3
       '@vitest/expect': 3.2.4
@@ -21267,7 +21567,7 @@ snapshots:
       '@types/debug': 4.1.12
       '@types/node': 24.12.0
       '@vitest/browser': 3.2.4(@types/node@24.12.0)(playwright@1.60.0)(safaridriver@3.0.0)(tsx@4.23.1)(vite@8.0.0(@types/node@24.12.0)(esbuild@0.27.4)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(vitest@3.2.4)
-      jsdom: 29.0.1
+      jsdom: 29.0.1(@noble/hashes@2.5.0)
     transitivePeerDependencies:
       - jiti
       - less
@@ -21283,7 +21583,7 @@ snapshots:
       - vite
       - yaml
 
-  vitest@3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1):
+  vitest@3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1(@noble/hashes@2.5.0))(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(yaml@2.9.1):
     dependencies:
       '@types/chai': 5.2.3
       '@vitest/expect': 3.2.4
@@ -21312,7 +21612,7 @@ snapshots:
       '@types/debug': 4.1.12
       '@types/node': 24.12.4
       '@vitest/browser': 3.2.4(@types/node@24.12.4)(playwright@1.60.0)(safaridriver@3.0.0)(tsx@4.23.1)(vite@7.3.1(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(vitest@3.2.4)
-      jsdom: 29.0.1
+      jsdom: 29.0.1(@noble/hashes@2.5.0)
     transitivePeerDependencies:
       - jiti
       - less
@@ -21328,7 +21628,7 @@ snapshots:
       - vite
       - yaml
 
-  vitest@3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@8.0.0(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.3)(@types/node@24.12.4)(esbuild@0.27.4)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(webdriverio@10.2.0(supports-color@10.2.2))(yaml@2.9.1):
+  vitest@3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(@vitest/browser@3.2.4)(jiti@2.7.0)(jsdom@29.0.1(@noble/hashes@2.5.0))(lightningcss@1.32.0)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.1)(vite@8.0.0(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.3)(@types/node@24.12.4)(esbuild@0.27.4)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(webdriverio@10.2.0(supports-color@10.2.2))(yaml@2.9.1):
     dependencies:
       '@types/chai': 5.2.3
       '@vitest/expect': 3.2.4
@@ -21357,7 +21657,7 @@ snapshots:
       '@types/debug': 4.1.12
       '@types/node': 24.12.4
       '@vitest/browser': 3.2.4(@types/node@24.12.4)(playwright@1.60.0)(safaridriver@3.0.0)(tsx@4.23.1)(vite@8.0.0(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.3)(@types/node@24.12.4)(esbuild@0.27.4)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.1))(vitest@3.2.4)(webdriverio@10.2.0(supports-color@10.2.2))
-      jsdom: 29.0.1
+      jsdom: 29.0.1(@noble/hashes@2.5.0)
     transitivePeerDependencies:
       - jiti
       - less
@@ -21585,9 +21885,9 @@ snapshots:
 
   whatwg-mimetype@5.0.0: {}
 
-  whatwg-url@16.0.1:
+  whatwg-url@16.0.1(@noble/hashes@2.5.0):
     dependencies:
-      '@exodus/bytes': 1.15.0
+      '@exodus/bytes': 1.15.0(@noble/hashes@2.5.0)
       tr46: 6.0.0
       webidl-conversions: 8.0.1
     transitivePeerDependencies:
