@@ -1,6 +1,7 @@
 import { useMountEffect } from '@repo/shared/react';
-import { useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { createPreviewStage, type PreviewFlow } from './previewStage';
+import { bindPreviewViewportInput } from './previewViewportInput';
 import { FilePreviewToolbar } from './FilePreviewToolbar';
 
 export interface DocumentRendererProps {
@@ -8,6 +9,16 @@ export interface DocumentRendererProps {
   name: string;
   onClose(): void;
   onError?(error?: unknown): void;
+}
+
+/**
+ * Zoom a renderer lays out itself, such as a PDF viewer that scrolls and zooms its own pages.
+ * The preview's toolbar and pinch input drive it; `anchor` is relative to the viewport's centre.
+ */
+export interface RendererZoom {
+  readonly fitted: boolean;
+  fit(): void;
+  zoomBy(factor: number, anchor?: Readonly<{ x: number; y: number }>): void;
 }
 
 export function FailedPreview({
@@ -27,14 +38,15 @@ export function DocumentSurface({
   onClose,
   navigation,
   flow = 'viewport',
-  scrollport,
+  zoom,
   contentSelector,
 }: {
   children: ReactNode;
   onClose(): void;
   navigation?: ReactNode;
   flow?: PreviewFlow;
-  scrollport?: RefObject<HTMLElement | null>;
+  /** The renderer owns layout, scrolling and zoom; the surface only forwards its controls. */
+  zoom?: RendererZoom;
   /** The renderer's actual page/widget surfaces; its surrounding layout is background. */
   contentSelector?: string;
 }) {
@@ -42,7 +54,9 @@ export function DocumentSurface({
   const extent = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const stage = useRef<ReturnType<typeof createPreviewStage> | null>(null);
-  const [fitted, setFitted] = useState(true);
+  const [stageFitted, setFitted] = useState(true);
+  /** Whether the renderer owns zoom, and its `zoomBy`, are read once, at mount. */
+  const [rendererZoom] = useState(zoom);
   const backgroundPressed = useRef(false);
   const isBackground = (target: EventTarget | null) =>
     target instanceof Element &&
@@ -52,13 +66,16 @@ export function DocumentSurface({
       )
       ?.hasAttribute('data-preview-background');
   useMountEffect(() => {
+    if (rendererZoom)
+      return bindPreviewViewportInput(viewport.current!, {
+        zoomBy: (factor, anchor) => rendererZoom.zoomBy(factor, anchor),
+      });
     const controller = createPreviewStage(
       viewport.current!,
       extent.current!,
       content.current!,
       flow,
       setFitted,
-      () => scrollport?.current ?? null,
     );
     stage.current = controller;
     return () => {
@@ -80,12 +97,21 @@ export function DocumentSurface({
     >
       <FilePreviewToolbar
         kind='Document'
-        zoom={{
-          fitted,
-          fit: () => stage.current?.fit(),
-          zoomIn: () => stage.current?.zoomBy(1.25),
-          zoomOut: () => stage.current?.zoomBy(1 / 1.25),
-        }}
+        zoom={
+          zoom
+            ? {
+                fitted: zoom.fitted,
+                fit: () => zoom.fit(),
+                zoomIn: () => zoom.zoomBy(1.25),
+                zoomOut: () => zoom.zoomBy(1 / 1.25),
+              }
+            : {
+                fitted: stageFitted,
+                fit: () => stage.current?.fit(),
+                zoomIn: () => stage.current?.zoomBy(1.25),
+                zoomOut: () => stage.current?.zoomBy(1 / 1.25),
+              }
+        }
         onClose={onClose}
       >
         {navigation}
@@ -95,26 +121,30 @@ export function DocumentSurface({
         data-preview-background
         role='group'
         aria-label='Document viewport'
-        style={{ scrollbarGutter: 'stable' }}
-        className='absolute inset-x-4 bottom-4 top-14 overflow-auto overscroll-contain rounded-xl text-white'
+        style={rendererZoom ? undefined : { scrollbarGutter: 'stable' }}
+        className={`absolute inset-x-4 bottom-4 top-14 overscroll-contain rounded-xl text-white ${rendererZoom ? 'overflow-hidden' : 'overflow-auto'}`}
       >
-        <div
-          ref={extent}
-          data-preview-background
-          style={{ position: 'relative', overflow: 'clip' }}
-        >
+        {rendererZoom ? (
+          children
+        ) : (
           <div
-            ref={content}
-            data-preview-content={contentSelector ? undefined : true}
-            data-preview-background={contentSelector ? true : undefined}
-            style={{
-              position: 'absolute',
-              transformOrigin: '0 0',
-            }}
+            ref={extent}
+            data-preview-background
+            style={{ position: 'relative', overflow: 'clip' }}
           >
-            {children}
+            <div
+              ref={content}
+              data-preview-content={contentSelector ? undefined : true}
+              data-preview-background={contentSelector ? true : undefined}
+              style={{
+                position: 'absolute',
+                transformOrigin: '0 0',
+              }}
+            >
+              {children}
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );

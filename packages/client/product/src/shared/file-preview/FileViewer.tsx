@@ -29,7 +29,10 @@ export function FileViewer({
       ariaLabel={alt || `${kind} preview`}
       surface='bare'
       closeOnOutsideClick
-      initialFocus={kind === 'video' ? initialFocusRef : undefined}
+      // Open on the content, never on the first toolbar control: programmatic focus there is
+      // focus-visible, so its tooltip ("Zoom out") would show until the next click. Media focus
+      // their viewport; a document, with no target here, focuses the dialog itself.
+      initialFocus={initialFocusRef}
       backdropClassName='bg-black/80 cursor-default'
       className='file-viewer'
     >
