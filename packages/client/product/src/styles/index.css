@@ -243,11 +243,6 @@
   }
 }
 
-[data-space-dock-hit] {
-  border-color: transparent;
-}
-
-[data-space-dock-hit]::after,
 [data-chat-file-drop-active]::after {
   content: '';
   position: absolute;
@@ -258,11 +253,6 @@
   background-color: color-mix(in srgb, var(--selection) 6%, transparent);
 }
 
-[data-space-dock-hit]::after {
-  inset: -1px;
-  z-index: 1;
-}
-
 [data-chat-file-drop-active]::after {
   /* The adjacent canvas already contributes the gap on the left. */
   inset: var(--chat-drop-inset) var(--chat-drop-inset) var(--chat-drop-inset) 0;
@@ -270,59 +260,6 @@
   border-radius: var(--chat-drop-radius);
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .space-dock-card-enter {
-    animation: space-dock-card-enter 180ms ease-out both;
-  }
-
-  @keyframes space-dock-card-enter {
-    from {
-      opacity: 0;
-      transform: scale(0.88);
-    }
-
-    65% {
-      opacity: 1;
-      transform: scale(1.025);
-    }
-
-    to {
-      transform: none;
-    }
-  }
-
-  [data-space-pane-arriving] > [data-panel-space-tab-strip] {
-    animation: space-pane-chrome-enter 240ms var(--motion-ease-out) both;
-  }
-
-  [data-space-pane-arriving] > [data-canvas-opening]::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: 30;
-    pointer-events: none;
-    border-radius: inherit;
-    background: var(--space-pane-background);
-    animation: space-pane-cover-enter 240ms var(--motion-ease-out) both;
-  }
-
-  @keyframes space-pane-chrome-enter {
-    from {
-      opacity: 0.22;
-      scale: 0.98;
-    }
-  }
-
-  @keyframes space-pane-cover-enter {
-    from {
-      opacity: 0.78;
-    }
-
-    to {
-      opacity: 0;
-    }
-  }
-}
 
 /* The editor chrome's entrance, played once when an opening file becomes the
    editor (`useEditorChromeEntrance`). The shell carries the phase; each piece
@@ -527,7 +464,6 @@
       color-mix(in srgb, var(--app-work-surface-contour) 25%, transparent);
   --app-toolbar-active-bg: #f1f1f1;
   --page-group-bg: var(--panel-input-bg);
-  --workspace-tab-group-bg: var(--app-surface-bg);
   --page-tab-hover-bg: color-mix(
     in srgb,
     var(--foreground) 4%,
@@ -790,7 +726,6 @@
   --app-switch-thumb-off: #f4f4f4;
   --app-switch-thumb-on: #252525;
   --page-group-bg: var(--panel-input-bg);
-  --workspace-tab-group-bg: var(--app-surface-bg);
   --page-tab-hover-bg: color-mix(
     in srgb,
     var(--foreground) 4%,

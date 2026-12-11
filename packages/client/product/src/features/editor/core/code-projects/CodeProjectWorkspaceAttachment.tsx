@@ -78,15 +78,10 @@ function BoundAttachment({ document }: { document: WorkspaceDoc }) {
           name: project.name,
           workspaceId: document.id,
         };
-        const external = actions.openCodeProjectExternally(
-          ref,
-          project,
-          signal,
-        );
-        if (external) return untilOpened(external, signal);
-        if (!actions.openCodeProject(ref))
+        const outcome = actions.openCodeProject(ref, project, signal);
+        if (!outcome)
           throw new Error('The project preview could not be opened.');
-        owner.previews.entry(ref).opened(project);
+        return untilOpened(outcome, signal);
       },
     );
   });

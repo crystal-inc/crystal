@@ -10,10 +10,6 @@ import {
   WorkspaceDocProvider,
   WorkspaceDocumentBindingProvider,
 } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import {
-  RetainWorkspaceDocumentContext,
-  type RetainWorkspaceDocument,
-} from '@/features/editor/core/workspace/workspaceDocumentHandoff';
 import type { OpenedWorkspace, WorkspaceDocumentService } from './types';
 export function LocalWorkspaceRuntime({
   reference,
@@ -62,42 +58,23 @@ function LocalWorkspaceAcquisition({
   showLocalLibraryRecovery: boolean;
   retry: () => void;
 }) {
-  const [result, setResult] = useState<
-    | {
-        resource: OpenedWorkspace;
-        retain: RetainWorkspaceDocument;
-      }
-    | Error
-    | null
-  >(null);
+  const [result, setResult] = useState<OpenedWorkspace | Error | null>(null);
   useMountEffect(() => {
     const controller = new AbortController();
     let owned: OpenedWorkspace | undefined;
-    let holds = 0;
-    const closeWhenIdle = () => {
-      if (!owned || !controller.signal.aborted || holds > 0) return;
+    const closeWhenAborted = () => {
+      if (!owned || !controller.signal.aborted) return;
       const resource = owned;
       owned = undefined;
       void resource.close().catch(() => {
         /* The document service retains failed drains for retry. */
       });
     };
-    const retain = () => {
-      if (controller.signal.aborted) return;
-      holds++;
-      let retained = true;
-      return () => {
-        if (!retained) return;
-        retained = false;
-        holds--;
-        closeWhenIdle();
-      };
-    };
     void service.open(reference, controller.signal).then(
       (resource) => {
         owned = resource;
-        if (controller.signal.aborted) closeWhenIdle();
-        else setResult({ resource, retain });
+        if (controller.signal.aborted) closeWhenAborted();
+        else setResult(resource);
       },
       (error) => {
         if (!controller.signal.aborted)
@@ -110,7 +87,7 @@ function LocalWorkspaceAcquisition({
     );
     return () => {
       controller.abort();
-      closeWhenIdle();
+      closeWhenAborted();
     };
   });
   // A file of another account's library is no failure: open this account's own.
@@ -128,18 +105,14 @@ function LocalWorkspaceAcquisition({
       </main>
     );
   if (!result) return fallback ?? null;
-  const { resource, retain } = result;
+  const resource = result;
   return (
     <WorkspaceDocumentBindingProvider
       value={{ ref: resource.ref, storage: resource.storage }}
     >
       <LocalWorkspaceTransportScope>
         <WorkspaceDocProvider value={resource.doc}>
-          <RetainWorkspaceDocumentContext
-            value={{ document: resource.doc, retain }}
-          >
-            {children}
-          </RetainWorkspaceDocumentContext>
+          {children}
           <LocalLibraryFailure doc={resource.doc} reference={resource.ref} />
         </WorkspaceDocProvider>
       </LocalWorkspaceTransportScope>

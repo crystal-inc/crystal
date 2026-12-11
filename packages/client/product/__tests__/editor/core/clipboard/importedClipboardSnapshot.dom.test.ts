@@ -1,11 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { WebImportLayerTree } from '@repo/api-contracts';
-import { serializeNodesToHtml } from '@repo/engine/html-export';
 import {
   encodeNativeSceneSnapshot,
   parseNativeSceneSnapshot,
 } from '@repo/engine/serialization';
-import { createTestComponentIndex } from '@repo/engine/testing';
 import { nodeSceneTarget } from '@repo/engine/scene';
 import {
   ClipboardHandler,
@@ -291,20 +289,6 @@ it.each([false, true])(
         encodeNativeSceneSnapshot(target.graph, target.graph.getRootIds()),
       ),
     ).not.toThrow();
-    const secondContent = target.graph.getChildren(variants[1]!.id)[0]!;
-    target.graph.updateNode(secondContent.id, { name: 'Edited second scene' });
-    const exported = serializeNodesToHtml(target.graph, [website.id], {
-      scene: {
-        pageId: 'page',
-        components: createTestComponentIndex(target.graph),
-      },
-      behavior: { host: 'standalone' },
-    });
-    expect(exported.ok).toBe(true);
-    if (!exported.ok) throw new Error(exported.error.kind);
-    expect(exported.html).toContain('Editable scene content 1');
-    // Only the instance's own variant is exported: an import makes no variant switch.
-    expect(exported.html).not.toContain('Edited second scene');
     expect([...target.state.getSelection().targets.values()]).toEqual([
       nodeSceneTarget(website.id),
     ]);

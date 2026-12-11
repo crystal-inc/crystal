@@ -6,7 +6,6 @@
   "types": "src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./bridge/protocol": "./src/bridge/protocol.ts",
     "./fonts/node": "./src/fonts/node-font-loaders.ts",
     "./fonts/browser": "./src/fonts/browser-font-loaders.ts",
     "./hosts/webview": "./src/hosts/webview.ts"
@@ -14,8 +13,7 @@
   "scripts": {
     "test": "vitest run",
     "lint": "eslint . --max-warnings 0",
-    "check-types": "tsc --noEmit",
-    "build:bundle": "vite build --config vite.bundle.config.ts"
+    "check-types": "tsc --noEmit"
   },
   "dependencies": {
     "@repo/api-contracts": "workspace:*",

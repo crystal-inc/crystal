@@ -9,8 +9,6 @@ import {
 } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EditorTabsProvider } from '@/features/editor/core/hooks/useEditorTabs';
-import type { CanvasResourceDescriptor } from '@/features/editor/core/editor-space/editorSpace';
-import type { EditorPane } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { PrimaryLayout } from '@/features/editor/templates/primary/Layout';
 import {
   setPendingEditorPrompt,
@@ -41,40 +39,6 @@ const pageView = vi.hoisted(() => ({
   },
 }));
 const sceneHasRootNodes = vi.hoisted(() => ({ current: false }));
-const spaceView = vi.hoisted(() => ({
-  current: null as { anchor: string; panes: readonly EditorPane[] } | null,
-}));
-
-vi.mock('@/features/editor/core/workspace/EditorSpaceContext', async (load) => {
-  const actual =
-    await load<
-      typeof import('@/features/editor/core/workspace/EditorSpaceContext')
-    >();
-  const { createEditorSpace } =
-    await import('@/features/editor/core/editor-space/editorSpace');
-  const space = createEditorSpace();
-  return {
-    ...actual,
-    useEditorSpace: () => {
-      const editor = actual.useEditorSpace();
-      const stage = spaceView.current;
-      if (!stage) return editor;
-      return {
-        ...editor,
-        anchor: stage.anchor,
-        panelSpace: stage.panes,
-        layout: { maximizedPaneId: null, shares: {} },
-        workArea: { width: 900, height: 620, x: 0, y: 42 },
-        getWorkspaceKey: () => 'workspace-1',
-        space,
-      };
-    },
-  };
-});
-vi.mock('@/features/editor/ui/editor/components/PanelSpaceSurface', () => ({
-  PanelSpaceSurface: () => <section aria-label='Space views' />,
-}));
-
 const navigation = vi.hoisted(() => ({
   navigate: vi.fn(),
   back: vi.fn(),
@@ -196,11 +160,7 @@ vi.mock('@/features/editor/templates/primary/TopBarWorkspace', () => ({
 
 function TestEditor() {
   return (
-    <EditorTabsProvider
-      ownerId='test'
-      createBrowser={() => null}
-      createCanvas={() => null}
-    >
+    <EditorTabsProvider ownerId='test'>
       <PrimaryLayout workspaceId='workspace-1' />
     </EditorTabsProvider>
   );
@@ -228,7 +188,6 @@ afterEach(() => {
     activePageId: 'page-1',
   };
   sceneHasRootNodes.current = false;
-  spaceView.current = null;
 });
 
 describe('editor work space', () => {
@@ -341,7 +300,7 @@ describe('editor work space', () => {
         createdAt: new Date(0).toISOString(),
       },
     ]);
-    const { user, rerender } = await renderEditor(fake);
+    const { user } = await renderEditor(fake);
     await user.click(screen.getByRole('button', { name: 'Agents' }));
     const list = screen.getByRole('navigation', { name: 'Chats' });
     const row = await within(list).findByRole('button', {
@@ -378,10 +337,6 @@ describe('editor work space', () => {
     expect(within(chat).getByRole('textbox', { name: 'Ask AI' })).toBe(
       composer,
     );
-
-    spaceView.current = { anchor: 'space-1', panes: [] };
-    rerender(<TestEditor />);
-    expect(screen.getByRole('region', { name: 'Chat' })).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Show chats' }));
     expect(screen.getByRole('navigation', { name: 'Chats' })).toBe(list);
@@ -447,8 +402,8 @@ describe('editor work space', () => {
     await waitFor(() => expect(document.activeElement).toBe(reopened));
   });
 
-  it('opens Tokens below the titlebar and keeps its panel and trigger across Space changes', async () => {
-    const { user, rerender } = await renderEditor();
+  it('opens Tokens below the titlebar and keeps its panel beside the Agents list', async () => {
+    const { user } = await renderEditor();
     const tokens = screen.getByRole('button', { name: 'Tokens' });
     await user.click(tokens);
     const space = screen.getByRole('region', { name: 'Tokens' });
@@ -465,67 +420,13 @@ describe('editor work space', () => {
       screen.getByRole('heading', { level: 2, name: 'Tokens' }),
     ).toBeTruthy();
     const panel = screen.getByText('Tokens panel');
-    const canvasPane = (workspaceId: string): EditorPane => {
-      const resource: CanvasResourceDescriptor = {
-        kind: 'canvas',
-        key: workspaceId,
-        workspaceId,
-      };
-      return {
-        id: 'space-1',
-        anchor: 'space-1',
-        hidden: false,
-        activeViewId: 'canvas',
-        tabs: [
-          {
-            adapter: {
-              descriptor: { viewId: 'canvas', paneId: 'space-1', resource },
-              commands: {},
-              signal: new AbortController().signal,
-              release() {},
-            },
-            close() {},
-            render: null,
-          },
-        ],
-      };
-    };
-    spaceView.current = {
-      anchor: 'space-1',
-      panes: [canvasPane('workspace-1')],
-    };
-    rerender(<TestEditor />);
-    expect(screen.getByRole('button', { name: 'Tokens' })).toBe(tokens);
-    expect(screen.getByText('Tokens panel')).toBe(panel);
-
-    spaceView.current = {
-      anchor: 'space-1',
-      panes: [canvasPane('another-file')],
-    };
-    rerender(<TestEditor />);
-    expect(screen.getByRole('button', { name: 'Tokens' })).toBe(tokens);
-    expect(screen.getByText('Tokens panel')).toBe(panel);
-
-    await user.click(tokens);
-    expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
-    await user.click(tokens);
-    expect(screen.getByText('Tokens panel')).toBeTruthy();
-    const reopened = screen.getByText('Tokens panel');
-    spaceView.current = {
-      anchor: 'space-1',
-      panes: [canvasPane('workspace-1')],
-    };
-    rerender(<TestEditor />);
-    expect(screen.getByText('Tokens panel')).toBe(reopened);
 
     await user.click(screen.getByRole('button', { name: 'Agents' }));
     expect(screen.getByRole('navigation', { name: 'Chats' })).toBeTruthy();
     expect(screen.getByRole('region', { name: 'Tokens' })).toBeTruthy();
 
-    spaceView.current = null;
-    rerender(<TestEditor />);
     expect(screen.getByRole('button', { name: 'Tokens' })).toBe(tokens);
-    expect(screen.getByText('Tokens panel')).toBe(reopened);
+    expect(screen.getByText('Tokens panel')).toBe(panel);
 
     await user.click(screen.getByRole('button', { name: 'Close Tokens' }));
     expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();

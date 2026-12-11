@@ -93,7 +93,6 @@ const NATIVE_CAPTURE_FAILURES: Readonly<
   'capture-too-large': 'too-large',
   'capture-failed': 'capture-failed',
   'root-not-found': 'capture-failed',
-  expired: 'capture-failed',
   limit: 'too-large',
   unavailable: 'unavailable',
   busy: 'busy',

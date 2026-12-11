@@ -35,6 +35,7 @@ export * from './local-ai/offering';
 export * from './local-ai/execution';
 export * from './local-ai/code-project';
 export * from './browser';
+export * from './compatibility/browser/index';
 export * from './local-ai/contract';
 export * from './profile/contract';
 export * from './onboarding/contract';

@@ -1,5 +1,3 @@
-import { COMMAND_MODIFIER_EVENT } from './tabShortcuts';
-
 /** Owned by the account's tab provider, so a workspace navigation does not
  * restart an in-progress Command hold or lose an already-visible hint. */
 export function createCommandKeyHints() {
@@ -31,8 +29,6 @@ export function createCommandKeyHints() {
         update(
           event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey,
         );
-      const native = (event: CustomEvent<boolean>) =>
-        update(event.detail === true);
       const blur = () => update(false);
       const visibility = () => {
         if (document.hidden) update(false);
@@ -41,7 +37,6 @@ export function createCommandKeyHints() {
         listenToWindow('keydown', keys, true),
         listenToWindow('keyup', keys, true),
         listenToWindow('pointermove', keys, true),
-        listenToWindow(COMMAND_MODIFIER_EVENT, native),
         listenToWindow('blur', blur),
         () => document.removeEventListener('visibilitychange', visibility),
       ];

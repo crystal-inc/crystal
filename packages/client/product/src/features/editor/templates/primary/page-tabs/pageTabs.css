@@ -8,12 +8,6 @@
   container-type: inline-size;
 }
 
-@container (width < 300px) {
-  .editor-tab-divider {
-    margin-inline: 6px;
-  }
-}
-
 .editor-tab-lane {
   display: flex;
   align-items: center;
@@ -28,13 +22,6 @@
 .editor-tab-lane--pages {
   flex: 0 1 auto;
   inline-size: var(--tab-pages-width, 50%);
-}
-
-.editor-tab-lane--spaces {
-  flex: none;
-  inline-size: var(--tab-spaces-width, 50%);
-  min-inline-size: var(--tab-spaces-min, 0px);
-  max-inline-size: 100%;
 }
 
 .editor-tab-viewport {
@@ -62,26 +49,11 @@
   padding: 6px var(--tab-strip-paint-gutter) 7px;
 }
 
-.editor-tab-lane--spaces .editor-tab-viewport {
-  scroll-padding-inline: 16px;
-  scroll-snap-type: x mandatory;
-}
-
-.editor-tab-lane--spaces
-  .editor-tab-viewport:is([data-wheel-scrolling], :has([data-strip-dragging])) {
-  scroll-snap-type: none;
-}
-
 .editor-tab-slot {
   flex: none;
   inline-size: calc(114px - var(--tab-card-shrink));
   min-inline-size: 0;
   margin-inline: 4px;
-}
-
-.editor-tab-slot--space {
-  inline-size: calc(130px - var(--tab-card-shrink));
-  scroll-snap-align: start;
 }
 
 .editor-tab-add {
@@ -183,9 +155,4 @@
   /* The lift eases in rather than snapping on the moment it is grabbed. */
   transition-duration: 120ms;
   transition-timing-function: var(--motion-ease-out);
-}
-
-/* A moving view leaves its strip. A copied page keeps its original slot. */
-.editor-tab-slot[data-strip-detached]:not([data-strip-detached='copy']) {
-  opacity: 0;
 }

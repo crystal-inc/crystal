@@ -20,9 +20,7 @@ export function observeOpeningPlacement(
     const options = { attributes: true, attributeFilter: ['style'] };
     observer.observe(opening, options);
     // The stable canvas opening can move into a new layout box.
-    const pane = opening.parentElement?.closest(
-      '[data-panel-space-pane], [data-canvas-opening]',
-    );
+    const pane = opening.parentElement?.closest('[data-canvas-opening]');
     if (pane) observer.observe(pane, options);
   };
   const placed = () => {

@@ -172,11 +172,7 @@ async function renderEditorAheadOfItsCatalog() {
         })}
       >
         <WorkspacePreviewRuntimeProvider service={previewService()}>
-          <EditorTabsProvider
-            ownerId='workspace-bindings-test'
-            createCanvas={() => null}
-            createBrowser={() => null}
-          >
+          <EditorTabsProvider ownerId='workspace-bindings-test'>
             <PrimaryLayout workspaceId={workspaceId} />
           </EditorTabsProvider>
         </WorkspacePreviewRuntimeProvider>

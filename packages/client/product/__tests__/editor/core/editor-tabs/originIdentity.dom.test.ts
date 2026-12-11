@@ -1,14 +1,9 @@
-import { SPACES_ENABLED } from '@/features/editor/core/editor-tabs/spacesEnabled';
 import { afterEach, expect, it } from 'vitest';
-import {
-  createEditorTabs,
-  editorTabAnchor,
-} from '@/features/editor/core/editor-tabs/editorTabs';
+import { createEditorTabs } from '@/features/editor/core/editor-tabs/editorTabs';
 import { projectTabStrip } from '@/features/editor/core/editor-tabs/tabStripProjection';
 import { createEditorTabsStorage } from '@/features/editor/core/storage/editorTabsStorage';
 import {
   persistWorkspaceRef,
-  storedWorkspaceRefKey,
   type StoredWorkspaceRef,
 } from '@/features/workspace-runtime/storedWorkspaceRef';
 
@@ -33,75 +28,6 @@ const references: StoredWorkspaceRef[] = [
 ];
 afterEach(() => localStorage.clear());
 
-it('restores mixed recent views in visit order for the same file', () => {
-  const storage = createEditorTabsStorage('reader');
-  const tabs = createEditorTabs(storage.read(), storage.write);
-  const reference = references[0]!;
-  const key = storedWorkspaceRefKey(reference);
-  const page = {
-    kind: 'canvas',
-    workspaceId: reference.workspaceId,
-    pageId: 'page',
-    reference,
-    title: 'Canvas',
-  } as const;
-  const web = {
-    kind: 'web',
-    url: 'https://example.test/',
-    title: 'Website',
-  } as const;
-  tabs.rememberView(key, page);
-  tabs.rememberView(key, web);
-  tabs.rememberView(key, page);
-  expect(storage.read()).toMatchObject({ recentViews: { [key]: [page, web] } });
-});
-it.skipIf(!SPACES_ENABLED)(
-  'keeps a browser tab attached to its exact workspace origin across activation and reopen',
-  () => {
-    const storage = createEditorTabsStorage('reader');
-    const tabs = createEditorTabs(storage.read(), storage.write);
-    const canvas = tabs.open(
-      {
-        kind: 'canvas',
-        workspaceId: 'same-id',
-        pageId: 'same-page',
-        reference: references[0],
-      },
-      'Local file',
-    );
-    const browser = tabs.open(
-      {
-        kind: 'browser',
-        contentViewId: 'browser-view',
-        workspaceId: 'same-id',
-        reference: references[2],
-      },
-      'Project preview',
-    );
-    expect(tabs.getSnapshot().contextWorkspaceKey).toBe(
-      storedWorkspaceRefKey(references[2]!),
-    );
-    tabs.activate(canvas.id);
-    tabs.activate(browser.id);
-    expect(tabs.getSnapshot().contextWorkspaceKey).toBe(
-      storedWorkspaceRefKey(references[2]!),
-    );
-    expect(
-      storage.read().tabs.find((tab) => tab.id === browser.id)?.resource,
-    ).toEqual(browser.resource);
-    expect(() =>
-      tabs.open(
-        {
-          kind: 'browser',
-          contentViewId: 'wrong-owner',
-          workspaceId: 'other-id',
-          reference: references[2],
-        },
-        'Invalid preview',
-      ),
-    ).toThrow();
-  },
-);
 it('adopts a confirmed legacy Full tab without changing its id and never claims it for a local library', () => {
   const tabs = createEditorTabs(
     { tabs: [], activeTabId: null, contextWorkspaceId: null },
@@ -125,7 +51,7 @@ it('adopts a confirmed legacy Full tab without changing its id and never claims 
   expect(adopted.id).toBe(legacy.id);
   expect(tabs.getSnapshot().tabs).toHaveLength(1);
 });
-it('keeps main tabs, pane anchors and workspace groups distinct for identical ids in three origins', () => {
+it('keeps main tabs and workspace groups distinct for identical ids in three origins', () => {
   const tabs = createEditorTabs(
     { tabs: [], activeTabId: null, contextWorkspaceId: null },
     () => {},
@@ -143,7 +69,6 @@ it('keeps main tabs, pane anchors and workspace groups distinct for identical id
   );
   expect(tabs.getSnapshot().tabs).toHaveLength(3);
   expect(new Set(opened.map((tab) => tab.id)).size).toBe(3);
-  expect(new Set(opened.map(editorTabAnchor)).size).toBe(3);
   expect(projectTabStrip(tabs.getSnapshot().tabs).sections).toHaveLength(3);
   tabs.updateWorkspace('same-id', [], undefined, references[0]);
   expect(tabs.getSnapshot().tabs.map((tab) => tab.id)).toEqual(
@@ -165,11 +90,7 @@ it('persists logical origins in the current main tab format without retaining a 
       'Page',
     );
   const cold = createEditorTabsStorage('reader').read();
-  expect(
-    cold.tabs.map((tab) =>
-      tab.resource.kind === 'canvas' ? tab.resource.reference : null,
-    ),
-  ).toEqual(references);
+  expect(cold.tabs.map((tab) => tab.resource.reference)).toEqual(references);
   expect(
     Array.from(
       { length: localStorage.length },
@@ -187,14 +108,15 @@ it('refuses a stored tab whose origin names a different document', () => {
         id: 'tab',
         title: 'Page',
         resource: {
-          kind: 'canvas',
+          kind: 'canvas' as const,
           workspaceId: 'same-id',
           pageId: 'page',
-          reference: { ...references[0], workspaceId: 'another-file' },
+          reference: { ...references[0]!, workspaceId: 'another-file' },
         },
       },
     ],
     activeTabId: 'tab',
+    contextWorkspaceId: null,
   };
   expect(() => storage.write(bad)).toThrow();
   expect(storage.read().tabs).toEqual([]);

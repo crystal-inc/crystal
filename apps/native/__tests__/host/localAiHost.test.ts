@@ -616,16 +616,12 @@ it('forwards verified tool readiness and cleans up a subscription that resolves 
 });
 
 it.each([
-  { action: 'list' as const },
   { url: 'http://localhost:5173/', action: 'open' as const },
-  { url: 'http://localhost:5173/', action: 'inspect' as const },
-  { viewId: 'v1', action: 'reload' as const },
-  { viewId: 'v1', action: 'screenshot' as const },
   {
-    viewId: 'v1',
-    action: 'screenshot' as const,
-    viewport: { width: 390, height: 844 },
-    target: { selector: 'main' },
+    url: 'http://localhost:5173/',
+    action: 'place_on_canvas' as const,
+    element: { selector: 'main' },
+    pageId: 'page-1',
   },
 ])(
   'roundtrips a browser $action across reordered JSON keys without changing publication sequence',
@@ -638,7 +634,7 @@ it.each([
     };
     const browserAssignment = { ...assignment, command };
     const result =
-      input.action === 'inspect'
+      input.action === 'open'
         ? {
             result: {
               viewId: command.operationId,
@@ -651,14 +647,12 @@ it.each([
           }
         : {
             result: {
-              views: [
-                {
-                  viewId: 'v1',
-                  title: 'App',
-                  url: 'http://localhost:5173/',
-                  loading: false,
-                },
-              ],
+              placed: {
+                url: input.url,
+                name: 'App',
+                pageId: 'page-1',
+                rootIds: ['root-1'],
+              },
             },
           };
     let respond!: (value: unknown) => void;
@@ -712,7 +706,6 @@ it.each([
       'workspace',
       'user-1',
       async () => result,
-      async () => result,
     );
     try {
       const events = [];
@@ -744,11 +737,18 @@ it.each([
       command: {
         kind: 'browser.execute' as const,
         workspaceId: 'workspace',
-        operationId: 'list',
-        input: { action: 'list' as const },
+        operationId: 'open',
+        input: { action: 'open' as const, url: 'https://example.com/' },
       },
     };
-    const result = { result: { views: [] } };
+    const result = {
+      result: {
+        viewId: 'open',
+        url: 'https://example.com/',
+        title: 'example.com',
+        loading: false,
+      },
+    };
     const invoke = async (name: string, args?: Record<string, unknown>) => {
       if (name === 'local_ai_execute') {
         requestId = args?.requestId;

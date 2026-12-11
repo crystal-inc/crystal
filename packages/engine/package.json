@@ -25,7 +25,6 @@
     "./svg-import": "./src/svg-import/index.ts",
     "./testing": "./src/testing.ts",
     "./tokens": "./src/tokens/index.ts",
-    "./html-export": "./src/html-export/index.ts",
     "./html-export/behavior": "./src/html-export/emitBehavior.ts"
   },
   "scripts": {

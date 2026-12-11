@@ -1,9 +1,7 @@
 import { useEditorLinkNavigation } from '@/features/editor/core/hooks/useEditorLinkNavigation';
-import { ProjectPreviewRecoveryBridge } from '@/features/editor/core/code-projects/ProjectPreviewRecoveryBridge';
 import { DocumentPagesDialog } from './page-tabs/DocumentPagesDialog';
-import { useEditorSpace } from '@/features/editor/core/workspace/EditorSpaceContext';
 import { useWorkspaceViewIdentity } from '@/features/editor/core/workspace/workspaceViewIdentity';
-import { useReducer, useRef, useState, type CSSProperties } from 'react';
+import { useReducer, useRef, useState } from 'react';
 import { motion, useTransform } from 'framer-motion';
 import { Editor } from '@/features/editor/ui/editor';
 import { TokensTitlebarActions } from '@/features/tokens/panel';
@@ -14,7 +12,6 @@ import {
 } from '@/shared/panel';
 import {
   AppShell,
-  CONTROL_HEIGHT,
   RIGHT_CONTROLS_TOP,
   WORK_SURFACE_GUTTER,
   TRAFFIC_LIGHT_RESERVE,
@@ -62,7 +59,6 @@ import { PendingPromptBridge } from './PendingPromptBridge';
 import { hasPendingEditorPrompt } from '@/features/editor/core/pending-prompt/pendingEditorPrompt';
 import { WorkSpaceTokens } from './WorkSpaceTokens';
 import { WorkSpaceComponentsForFile } from './WorkSpaceComponents';
-import { useMainTokensEligibility } from '../../core/hooks/useMainTokensEligibility';
 import { useChatComposerShortcut } from './useChatComposerShortcut';
 import {
   AGENTS_CHAT_DEFAULT_WIDTH,
@@ -109,7 +105,6 @@ import {
 } from './shell/WorkspaceSwitchChrome';
 import { TOOLBAR_EDGE_GAP } from '@/features/editor/ui/toolbar/metrics';
 import { EditorCanvases } from '@/features/editor/ui/editor/components/EditorCanvases';
-import { CanvasPaneDecorations } from '@/features/editor/ui/editor/components/PageCanvas';
 import {
   PageTabConnectedWorkSurfaceFrame,
   PageTabWorkSurfaceBridge,
@@ -120,8 +115,6 @@ import { RendererFatalOverlay } from '@/features/editor/ui/editor/components/Ren
 import { EditorLoadingSurface } from './EditorLoadingSurface';
 import { MainCanvasLoadingPlaceholder } from './MainCanvasLoadingPlaceholder';
 import { useCanvasLoadingPlaceholderLifted } from '@/features/editor/core/hooks/useRendererStatus';
-import { SplitPaneTile } from '@/features/editor/ui/editor/components/SplitPaneTile';
-import { useSplitPaneHalf } from '@/features/editor/core/hooks/useSplitPaneControl';
 import { EditorFailureScreen } from '@/features/editor/ui/status/EditorFailureScreen';
 import { useAgentModels } from '@/features/agent/queries/useAgentModels';
 import { type AgentModelCatalogStatus } from '@/features/ai-agent/domain/aiNotices';
@@ -253,10 +246,6 @@ function PrimaryEditorBody({
   initialSessionId,
 }: NavigationActions & { documentKey: string; initialSessionId?: string }) {
   const { pages, activePageId } = usePages();
-  const editorSpace = useEditorSpace();
-  const inSpace = editorSpace?.panelSpace != null;
-  const mainIsBrowser =
-    editorSpace?.mainContent?.adapter.descriptor.resource.kind === 'browser';
   const doc = useWorkspaceDoc();
   // Keep the entry page after the bridge consumes its prompt so the toolbar
   // stays closed while that page is still empty.
@@ -293,38 +282,12 @@ function PrimaryEditorBody({
   const chromeEntrance = useEditorChromeEntrance(switchingWorkspace);
   const { titlebarRef, toolsRef } = useWorkspaceChromeCapture();
 
-  // Everything floating over the canvases lays itself out in their box — the
-  // pane(s) nested in the frame — rather than in the whole frame: the one box
+  // Everything floating over the canvas lays itself out in its box — the
+  // pane nested in the frame — rather than in the whole frame: the one box
   // both the frame's content and the right-hand overlay column below read.
-  // Until the work area is measured, the panes' uniform inset stands in.
+  // Until the work area is measured, the pane's uniform inset stands in.
   const surfaceLayout = useWorkSurfaceLayout(WORK_SURFACE_PANE_INSET);
   const canvasChrome = surfaceLayout?.chrome ?? UNMEASURED_PANE_INSETS;
-  const mainCanvasShown =
-    !editorSpace?.panelSpace &&
-    !mainIsBrowser &&
-    editorSpace?.layout.maximizedPaneId !== 'side';
-  const sideCanvasShown = !!editorSpace?.side?.adapter.canvasSession;
-  const canvasChromeHidden =
-    !mainCanvasShown && !sideCanvasShown && !surfaceLayout?.panelCanvas;
-  // The canvas controls sit over the right-hand canvas, so in a split the
-  // tile switching or closing a half belongs to that canvas's half.
-  const controlsPaneId =
-    sideCanvasShown && (!mainCanvasShown || editorSpace?.mainSide === 'left')
-      ? 'side'
-      : 'main';
-  const splitTileShown = !!useSplitPaneHalf(controlsPaneId);
-  // Below the tile when there is one, so it never covers the inspector.
-  const controlsShift = splitTileShown ? CONTROL_HEIGHT + 6 : 0;
-  const nonCanvasPaneShown =
-    !!editorSpace?.panelSpace ||
-    mainIsBrowser ||
-    (!!surfaceLayout?.panes.side && !sideCanvasShown);
-  // Keep chrome mounted, but confined to the visible canvas. Insets alone do
-  // not stop a wide module from painting across a browser or a maximized view.
-  const canvasChromeBoundaryStyle: CSSProperties = {
-    overflow: nonCanvasPaneShown ? 'clip' : undefined,
-    visibility: canvasChromeHidden ? 'hidden' : undefined,
-  };
 
   const inspectorCollapsed = useInspectorContent() === 'default';
   const workSpacePanel = useAppShellWorkSpaceController({
@@ -345,7 +308,6 @@ function PrimaryEditorBody({
       sizeKey: EDITOR_STORAGE_KEYS.agentsPanelWidth,
     }),
   });
-  const mainTokens = useMainTokensEligibility();
   const chatTrigger = useRef<HTMLButtonElement>(null);
   const workSpace = useWorkSpaceValue({
     open: !workSpacePanel.state.collapsed,
@@ -396,11 +358,7 @@ function PrimaryEditorBody({
   const { reveal: revealCanvasTokens } = useCanvasTokensActions();
   const activePage = pages.find((page) => page.id === activePageId);
   const showEmptyCanvasIntro =
-    !editorSpace?.panelSpace &&
-    !mainIsBrowser &&
-    mainTokens.eligible &&
-    activePage?.emptyCanvasIntroPending === true &&
-    !hasRootNodes;
+    activePage?.emptyCanvasIntroPending === true && !hasRootNodes;
   // The mark shows once the document has painted, never under the loading bar.
   const canvasLoaded = useCanvasLoadingPlaceholderLifted();
   const navigateLink = useEditorLinkNavigation();
@@ -420,7 +378,6 @@ function PrimaryEditorBody({
       meta={{}}
     >
       <WorkSpaceContext value={workSpace}>
-        <ProjectPreviewRecoveryBridge key={doc.id} />
         <PendingPromptBridge />
         <DocumentPagesDialog />
         <AppShell.Frame
@@ -437,11 +394,7 @@ function PrimaryEditorBody({
           <EditorCanvases
             main={
               <>
-                <Editor.Canvas>
-                  {editorSpace?.borrowedMainId ? (
-                    <CanvasPaneDecorations />
-                  ) : null}
-                </Editor.Canvas>
+                <Editor.Canvas />
                 <MainCanvasLoadingPlaceholder
                   workspaceId={doc.id}
                   reference={getWorkspaceDocumentRef(doc)}
@@ -494,14 +447,10 @@ function PrimaryEditorBody({
                          *  that puts the module on the canvas. */}
                         {workSpace.leftView === 'tokens' ? (
                           <TokensTitlebarActions
-                            onPinToCanvas={
-                              mainTokens.eligible
-                                ? () => {
-                                    revealCanvasTokens();
-                                    workSpacePanel.actions.toggle();
-                                  }
-                                : undefined
-                            }
+                            onPinToCanvas={() => {
+                              revealCanvasTokens();
+                              workSpacePanel.actions.toggle();
+                            }}
                           />
                         ) : null}
                         <AppShell.PanelToggle
@@ -673,26 +622,14 @@ function PrimaryEditorBody({
                       }
                       trailingWidth={agentsChatReveal.width}
                     >
-                      <div
-                        className='pointer-events-none absolute inset-0'
-                        style={canvasChromeBoundaryStyle}
-                        aria-hidden={canvasChromeHidden || undefined}
-                        inert={canvasChromeHidden}
-                      >
+                      <div className='pointer-events-none absolute inset-0'>
                         {/* The empty page's mark, laid over the canvas. */}
                         {showEmptyCanvasIntro && canvasLoaded ? (
                           <EmptyCanvasIntro />
                         ) : null}
-                        {/* The column belongs to whichever canvas is on
-                            screen: Main's, or the side canvas beside a browser
-                            in Main, whose pane the chrome box then holds. */}
-                        {!mainIsBrowser || sideCanvasShown ? (
-                          <div className='pointer-events-none absolute inset-0'>
-                            <SidebarHomeView
-                              mode={inSpace ? 'space' : 'page'}
-                            />
-                          </div>
-                        ) : null}
+                        <div className='pointer-events-none absolute inset-0'>
+                          <SidebarHomeView />
+                        </div>
                         {/* A rail spanning the whole surface, ignoring the
                             pointer so the canvas under it stays live; the
                             cluster inside takes the pointer back over its own
@@ -767,15 +704,12 @@ function PrimaryEditorBody({
           </AppShell.Main>
 
           <motion.div
-            aria-hidden={canvasChromeHidden || undefined}
-            inert={canvasChromeHidden}
             className='pointer-events-none absolute inset-y-0 left-0'
             style={{
-              ...canvasChromeBoundaryStyle,
               // The work area ends where the Agents chat and list begin.
               right: canvasControlsRight,
-              // Split, the column also starts and ends with the panes, so the
-              // inspector and its controls keep their margins from them.
+              // The column also starts and ends with the pane, so the
+              // inspector and its controls keep their margins from it.
               top: canvasChrome.top,
               bottom: canvasChrome?.bottom ?? 0,
             }}
@@ -784,7 +718,7 @@ function PrimaryEditorBody({
               {...inspectorPanel}
               state={{
                 ...inspectorPanel.state,
-                topOffset: RIGHT_CONTROLS_TOP + controlsShift,
+                topOffset: RIGHT_CONTROLS_TOP,
               }}
             >
               {/* The overlay spans the column; only the card takes the
@@ -811,7 +745,6 @@ function PrimaryEditorBody({
               className='flex-col items-end gap-y-1.5'
               data-editor-chrome-enter='right'
             >
-              <SplitPaneTile paneId={controlsPaneId} className='w-full' />
               {inspectorCollapsed ? (
                 <EditorZoomControl key={activePageId} />
               ) : null}
@@ -824,9 +757,7 @@ function PrimaryEditorBody({
                 frame's stacking context is what lets its foreground z-index
                 outrank the empty-canvas mark (z-10) — from inside the canvas's
                 own `z-0` layer no z-index could. */}
-          {!editorSpace?.borrowedMainId ? (
-            <RendererFatalOverlay onBack={returnToDashboard} />
-          ) : null}
+          <RendererFatalOverlay onBack={returnToDashboard} />
         </AppShell.Frame>
       </WorkSpaceContext>
     </AppShell.Provider>

@@ -1,7 +1,6 @@
 import { reorderLayersFromSelection } from '@/features/editor/core/operations/interactive/reorderLayersFromSelection';
 import { isSceneSelectionEditable } from '@/features/editor/core/selection/selectionEditDecision';
 import type { ReactNode } from 'react';
-import { useOpenBrowserPreviewSpace } from '@/features/editor/ui/editor/components/useOpenBrowserPreviewSpace';
 import { canConvertNodeType } from '@repo/engine/operations';
 import { getParentingConfig, hasComponent } from '@repo/engine/nodes';
 import {
@@ -12,7 +11,6 @@ import { canvasSceneContext } from '@/features/editor/core/operations/interactiv
 import { wrapInContainerFromSelection } from '@/features/editor/core/operations/interactive/wrapInContainerFromSelection';
 import { unwrapContainerFromSelection } from '@/features/editor/core/operations/interactive/unwrapContainerFromSelection';
 import { convertNodeTypeFromSelection } from '@/features/editor/core/operations/interactive/convertNodeTypeFromSelection';
-import { canOpenInBrowser as canOpenNodesInBrowser } from '@/features/editor/core/operations/canOpenInBrowser';
 import { useOptionalCanvasSession } from '@/features/editor/core/workspace/CanvasSessionContext';
 import { exportSelectionFromContext } from '@/features/editor/core/operations/interactive/exportSelectionFromContext';
 import {
@@ -44,7 +42,6 @@ export function CanvasContextMenuProvider({
   children: ReactNode;
 }) {
   const canvas = useOptionalCanvasSession();
-  const openBrowser = useOpenBrowserPreviewSpace();
   const selection = useCanvasSelectionStore((s) => s.selection);
   const setSelection = useCanvasSelectionStore((s) => s.setSelection);
   const graph = useCanvasSceneStore((s) => s.graph);
@@ -108,10 +105,6 @@ export function CanvasContextMenuProvider({
     focused.components.strokes.strokes.length > 0;
 
   const canExport = hasSelection;
-  const canOpenInBrowser = canOpenNodesInBrowser({
-    nodes,
-    targetCount: selection.targets.size,
-  });
 
   const canReorderLayers =
     canEditSelection && hasSelection && eligibleIds !== null;
@@ -127,8 +120,7 @@ export function CanvasContextMenuProvider({
     canSelectSameFill ||
     canSelectSameStroke ||
     canSelectSameType ||
-    canExport ||
-    canOpenInBrowser;
+    canExport;
 
   const actions: CanvasContextMenuActions = {
     reorderLayers: (direction) =>
@@ -164,7 +156,6 @@ export function CanvasContextMenuProvider({
       );
     },
     export: () => void exportSelectionFromContext(canvas ?? undefined),
-    openInBrowser: () => openBrowser(ids, graph, canvas),
   };
 
   const value: CanvasContextMenuValue = {
@@ -182,7 +173,6 @@ export function CanvasContextMenuProvider({
       canSelectSameStroke,
       canSelectSameType,
       canExport,
-      canOpenInBrowser,
       hasAnyAction,
     },
   };
