@@ -34,18 +34,6 @@ function viewsInOrder(keys: readonly SidebarView[]) {
   });
 }
 
-/**
- * Which views the File view lists as nav entries inside the left panel, in
- * display order.
- *
- * Empty: Tokens is not a panel view. It is the work space's own region, opened
- * by the workspace-actions button, so routing to it through this registry
- * would be a second way in.
- */
-const PANEL_NAV_VIEW_ORDER = [] as const satisfies readonly SidebarView[];
-
-export const PANEL_NAV_VIEWS = viewsInOrder(PANEL_NAV_VIEW_ORDER);
-
 /** Which views the top bar surfaces as resource chips, in display order.
  *  `file` is the panel's default view and has no chip. Labels and icons come
  *  from `SIDEBAR_VIEWS`. These arrays only decide presence and order, so the
@@ -55,9 +43,3 @@ export const PANEL_NAV_VIEWS = viewsInOrder(PANEL_NAV_VIEW_ORDER);
 const TOP_BAR_VIEW_ORDER = [] as const satisfies readonly SidebarView[];
 
 export const TOP_BAR_VIEWS = viewsInOrder(TOP_BAR_VIEW_ORDER);
-
-/** DOM id of a view's tab button: links the tab to its panel via aria. */
-export const sidebarTabId = (key: SidebarView) => `left-tab-${key}`;
-
-/** DOM id of the single shared tabpanel the active view renders into. */
-export const SIDEBAR_TABPANEL_ID = 'left-view-panel';

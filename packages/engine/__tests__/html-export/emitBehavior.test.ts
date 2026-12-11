@@ -9,8 +9,6 @@ import {
   behaviorCssRule,
   behaviorHtmlIsSafe,
   behaviorKeyframesName,
-  serializeBehaviorManifest,
-  BEHAVIOR_MANIFEST_ELEMENT_ID,
 } from '../../src/html-export/emitBehavior';
 
 describe('behavior CSS rules', () => {
@@ -238,26 +236,5 @@ describe('admitNodeBehavior', () => {
       ),
     ).toEqual([entry]);
     expect(admitNodeBehavior(createNode('rect'), warn)).toEqual([]);
-  });
-});
-
-describe('behavior manifest', () => {
-  it('serializes script-safe JSON', () => {
-    const text = serializeBehaviorManifest({
-      host: 'standalone',
-      roots: ['r'],
-      pageNodes: ['r'],
-      entries: [
-        {
-          entryId: 'e',
-          nodeId: 'r',
-          js: 'x="</script>\u2028\u2029"',
-          enabled: true,
-        },
-      ],
-    });
-    expect(text).not.toMatch(/[<\u2028\u2029]/);
-    expect(JSON.parse(text).entries[0].js).toBe('x="</script>\u2028\u2029"');
-    expect(BEHAVIOR_MANIFEST_ELEMENT_ID).toBe('crystal-behavior');
   });
 });

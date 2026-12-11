@@ -114,6 +114,7 @@ Consumers import through explicit subpaths. There is no root barrel.
 | `@repo/product/editor-engine`         | the canvas-engine composition: plugin registration, the `CanvasStateProvider`, the view-scoped `PresenceProvider`, and the two module-level publications a non-React caller makes (`setCurrentDoc`, `attachSceneGraph`) |
 | `@repo/product/bench`                 | `buildBenchScene` / `buildMixed` / `BENCH_SCENES`: the deterministic stress-scene generators used by the in-app bench screens                                                                                           |
 | `@repo/product/testing`               | `__resetForMeasurement`: puts the editor's module-level singletons back                                                                                                                                                 |
+| `@repo/product/plugin-ui-document`    | `createPluginUiDocument` / `PLUGIN_UI_IFRAME_SANDBOX`: the plugin UI frame, for the browser sandbox e2e                                                                                                                 |
 | `@repo/product/styles.css`            | the product stylesheet                                                                                                                                                                                                  |
 
 `editor-engine` is published for the headless `@repo/perf` harness, which boots

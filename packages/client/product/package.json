@@ -19,6 +19,7 @@
     "./env": "./src/env.ts",
     "./styles.css": "./src/styles/index.css",
     "./testing": "./src/testing.ts",
+    "./plugin-ui-document": "./src/features/plugin-host/ui/pluginUiDocument.ts",
     "./observability": "./src/features/observability/public.ts"
   },
   "scripts": {
@@ -90,7 +91,6 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
-    "@eslint/js": "catalog:eslint-9",
     "@fast-check/vitest": "catalog:testing",
     "@repo/document-ops": "workspace:*",
     "@repo/eslint-config": "workspace:*",

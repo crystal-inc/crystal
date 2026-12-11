@@ -2,7 +2,6 @@ import {
   parseWorkspaceRef,
   type WorkspaceRef,
   type WorkspaceOrigin,
-  type ProjectId,
 } from '@repo/workspace';
 import type { Route } from './routes';
 export function editorWorkspaceRef(
@@ -42,20 +41,6 @@ export function workspaceRoute(
       ? { libraryId: parsed.origin.libraryId }
       : parsed.origin.linkId
         ? { linkId: parsed.origin.linkId }
-        : {}),
-  };
-}
-export function projectRoute(
-  projectId: ProjectId,
-  origin?: WorkspaceOrigin,
-): Extract<Route, { screen: 'project' }> {
-  return {
-    screen: 'project',
-    projectId,
-    ...(origin?.kind === 'local'
-      ? { libraryId: origin.libraryId }
-      : origin?.linkId
-        ? { linkId: origin.linkId }
         : {}),
   };
 }

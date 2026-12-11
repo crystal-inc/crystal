@@ -175,8 +175,3 @@ export function createClientStoragePort(pluginId: string): KVPort {
     },
   };
 }
-
-/** Host lifecycle hook used when an installed plugin is removed/reset. */
-export async function clearClientStorage(pluginId: string): Promise<void> {
-  requireSuccess(await storage.forPlugin(pluginId).clear());
-}

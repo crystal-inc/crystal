@@ -1,16 +1,9 @@
-import type { StoredWorkspaceRef } from '@/features/workspace-runtime/storedWorkspaceRef';
 import type { CanvasSession } from '../workspace/canvasSession';
 
 /** Content identities belong to the editor container, independently of document/rendering types. */
 export interface EditorResourceDescriptor {
   readonly kind: string;
   readonly key: string;
-}
-export interface CanvasResourceDescriptor extends EditorResourceDescriptor {
-  readonly kind: 'canvas';
-  readonly workspaceId: string;
-  readonly reference?: StoredWorkspaceRef;
-  readonly pageId?: string;
 }
 export interface EditorViewDescriptor<
   Resource extends EditorResourceDescriptor = EditorResourceDescriptor,

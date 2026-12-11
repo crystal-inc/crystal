@@ -71,20 +71,6 @@ export function mergedEntries(
   return ordered;
 }
 
-/**
- * Append one effective subtree (`entry` under `parentId`, then its
- * descendants) to `out`, in the same DFS order {@link mergedEntries} uses.
- * `mergedEntries` is exactly this over every effective root in order.
- */
-export function appendMergedSubtree(
-  localScene: LocalScene,
-  entry: { readonly id: string; readonly node: BaseNode },
-  parentId: string | null,
-  out: MergedEntry[],
-): void {
-  appendMergedForest(localScene, [entry], parentId, out);
-}
-
 function appendMergedForest(
   localScene: LocalScene,
   roots: readonly { readonly id: string; readonly node: BaseNode }[],

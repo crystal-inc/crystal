@@ -354,14 +354,3 @@ export function getPluginBridge(): PluginBridge {
   if (!singleton) singleton = createPluginBridge();
   return singleton;
 }
-
-/**
- * TEST-ONLY: dispose + drop the shared bridge so the next {@link getPluginBridge}
- * returns a fresh instance (a new host-window listener, no carried-over iframe
- * registration or `onMessage` callbacks). Never called by production code. It
- * exists so a DOM test's `it` blocks stay isolated across the module singleton.
- */
-export function resetPluginBridgeForTests(): void {
-  singleton?.dispose();
-  singleton = null;
-}

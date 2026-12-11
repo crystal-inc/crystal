@@ -515,7 +515,7 @@ export class WorkspaceDoc {
    *  as one entry.
    *
    *  COALESCE (time-adjacent tracked writes folding into one entry inside
-   *  `Undo.CAPTURE_TIMEOUT`) = this MINUS the stopCapturing boundary. The only
+   *  HistoryManager's `CAPTURE_TIMEOUT`) = this MINUS the stopCapturing boundary. The only
    *  coalescing writer is per-keystroke text typing, via a tracked `ySyncPlugin`
    *  origin (`currentDoc.ts`): NOT this method. `atomic` need not expose the
    *  choice; a first non-text coalesce caller ⇒ add an optional

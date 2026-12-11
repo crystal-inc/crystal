@@ -53,4 +53,3 @@ export const editorTabsV1Schema = z
     )
       context.addIssue({ code: 'custom', message: 'Invalid tab identities' });
   });
-export type EditorTabsV1 = z.infer<typeof editorTabsV1Schema>;
