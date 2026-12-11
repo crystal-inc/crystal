@@ -411,7 +411,7 @@ impl AcpAgents {
         fs::File::open(&version_dir)
             .and_then(|directory| directory.sync_all())
             .map_err(crate::local_ai::downloads::disk::io_error)?;
-        store::touch_used(&agent_dir, version, SystemTime::now())?;
+        stamp_used(&agent_dir, version);
         store::bound(&target, version).ok_or_else(|| COMMAND_MISSING.to_owned())
     }
 
