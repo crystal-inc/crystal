@@ -32,7 +32,7 @@
     "@paper-design/shaders-react": "^0.0.84",
     "@repo/shared": "workspace:*",
     "@repo/ui-kit": "workspace:*",
-    "@tailwindcss/postcss": "^4.3.5",
+    "@tailwindcss/postcss": "catalog:tailwind-4",
     "@types/mdx": "^2.0.14",
     "@vinext/cloudflare": "1.5.0",
     "lenis": "^1.3.30",
@@ -41,7 +41,7 @@
     "react-dom": "catalog:landing-react-19",
     "react-server-dom-webpack": "catalog:landing-react-19",
     "remark-gfm": "^4.0.1",
-    "tailwindcss": "^4.3.5",
+    "tailwindcss": "catalog:tailwind-4",
     "vinext": "1.4.7",
     "zod": "catalog:"
   },
