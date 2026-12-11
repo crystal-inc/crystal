@@ -83,6 +83,8 @@ export const SPACE_WITH_PANES_V1 = {
 
 const id = z.string().min(1);
 const splitShare = z.number().finite().gt(0).lt(1).optional();
+// 1.0.0 ran Zod 3, where an `unknown` field also accepts a missing key.
+const releasedUnknown = z.unknown().optional();
 
 /**
  * The 1.0.0 reader's envelope schema, frozen. Its canvas origin check
@@ -105,7 +107,7 @@ export const releasedEditorSpaceReader = z
               resource: z.object({ kind: id, key: id }).passthrough(),
             }),
             title: z.string().optional(),
-            viewState: z.unknown(),
+            viewState: releasedUnknown,
           }),
         ),
       }),
@@ -117,7 +119,7 @@ export const releasedEditorSpaceReader = z
         .record(id, z.object({ left: splitShare, top: splitShare }))
         .optional(),
     }),
-    mainViews: z.array(z.object({ key: id, viewState: z.unknown() })),
+    mainViews: z.array(z.object({ key: id, viewState: releasedUnknown })),
   })
   .superRefine((value, context) => {
     const totalShare = Object.values(value.layout.shares).reduce(
