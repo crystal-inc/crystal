@@ -26,6 +26,7 @@ import { parse, stringify } from 'smol-toml';
 import { lock } from 'proper-lockfile';
 import { parse as parseYaml, parseDocument } from 'yaml';
 import { isJsonObject } from '@repo/api-contracts/mcp-host/relay';
+import { CRYSTAL_MCP_SERVER_NAME_PATTERN } from '@repo/shared/crystal-mcp-server-name';
 import { commandDirectories } from '@repo/shared/node/command-directories';
 import type {
   McpClientConfiguration,
@@ -117,7 +118,8 @@ export function localServerEntry(
   name: string,
   origin: string,
 ): McpServerEntry {
-  if (!MANAGED_NAME.test(name)) throw new Error('MCP_CLIENT_NAME_INVALID');
+  if (!CRYSTAL_MCP_SERVER_NAME_PATTERN.test(name))
+    throw new Error('MCP_CLIENT_NAME_INVALID');
   const launcher = join(dirname(entrypoint), 'bin', 'node');
   return {
     name,
@@ -187,9 +189,6 @@ function managedEntry(entry: unknown, connectionPath: string): boolean {
   );
 }
 
-/** Every name a Crystal installation registers under (`crystal`, `crystal-dev-3011`, …). */
-const MANAGED_NAME = /^crystal(?:-[a-z0-9-]+)?$/;
-
 /** Only a definite absence counts: an unreadable path may still be live. */
 async function gone(path: string): Promise<boolean> {
   try {
@@ -211,7 +210,11 @@ async function staleRegistrations(
 ): Promise<ReadonlySet<string>> {
   const stale = new Set<string>();
   for (const [name, entry] of Object.entries(servers)) {
-    if (name === keep || !MANAGED_NAME.test(name) || !isJsonObject(entry))
+    if (
+      name === keep ||
+      !CRYSTAL_MCP_SERVER_NAME_PATTERN.test(name) ||
+      !isJsonObject(entry)
+    )
       continue;
     const { command, args } = entry;
     if (
